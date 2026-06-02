@@ -968,3 +968,31 @@ func TestSwapPGCloneSecretRefsInEnvVars(t *testing.T) {
 		t.Error("nil map should return input")
 	}
 }
+
+// TestPreviewRewriteEntries_InClusterDNS is the regression test for the
+// SSR-reads-production bug: a preview frontend's API_URL points at the
+// in-cluster production API (http://gadgets-api-production.kuso.svc.cluster.local),
+// and the per-PR rewrite must redirect that to the preview's OWN in-cluster
+// API service — otherwise the preview SSRs production data (e.g. null prices)
+// while only the browser-side NEXT_PUBLIC_API_URL is rewritten.
+func TestPreviewRewriteEntries_InClusterDNS(t *testing.T) {
+	t.Parallel()
+	got := previewRewriteEntries("gadgets", "api", 36, "kuso", "gadgets.bg", []string{"api.gadgets.bg"})
+
+	// Public host (existing behaviour) preserved.
+	if got["api.gadgets.bg"] != "api-pr-36.gadgets.bg" {
+		t.Errorf("public host rewrite missing/wrong: %q", got["api.gadgets.bg"])
+	}
+	// In-cluster production service DNS → preview service DNS (the fix).
+	wantInCluster := map[string]string{
+		"gadgets-api-production.kuso.svc.cluster.local": "gadgets-api-pr-36.kuso.svc.cluster.local",
+		"gadgets-api-staging.kuso.svc.cluster.local":    "gadgets-api-pr-36.kuso.svc.cluster.local",
+		"gadgets-api-production.kuso.svc":               "gadgets-api-pr-36.kuso.svc",
+		"gadgets-api-production":                        "gadgets-api-pr-36",
+	}
+	for from, want := range wantInCluster {
+		if got[from] != want {
+			t.Errorf("in-cluster rewrite %q = %q, want %q", from, got[from], want)
+		}
+	}
+}
