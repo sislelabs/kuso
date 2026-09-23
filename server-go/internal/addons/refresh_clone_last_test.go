@@ -1,0 +1,55 @@
+package addons
+
+import (
+	"context"
+	"slices"
+	"testing"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"kuso/server/internal/kube"
+)
+
+// envFrom is last-source-wins and every postgres conn publishes the same
+// keys. PreserveEnvFromOrder appends names new to the env, so adding a
+// project addon (psdb) to a staging env that already mounts its own clone
+// would put psdb after db-staging and hand staging production's
+// DIRECT_URL. The refresh must move the env's clone back to the end.
+func TestRefreshEnvSecrets_NewProjectAddonKeepsOwnCloneLast(t *testing.T) {
+	t.Parallel()
+
+	addon := func(name string, labels map[string]string) seed {
+		l := map[string]string{"kuso.sislelabs.com/project": "gadgets"}
+		for k, v := range labels {
+			l[k] = v
+		}
+		return typedSeed(kube.GVRAddons, "KusoAddon", &kube.KusoAddon{
+			ObjectMeta: metav1.ObjectMeta{Name: "gadgets-" + name, Namespace: "kuso", Labels: l},
+			Spec:       kube.KusoAddonSpec{Project: "gadgets", Kind: "postgres"},
+		})
+	}
+	s := fakeService(t,
+		seedProj("gadgets"),
+		addon("db", nil),
+		addon("db-staging", map[string]string{kube.LabelEnv: "staging"}),
+		addon("psdb", nil), // the addon just added to the project
+		seedEnvWithSecrets("gadgets", "api", "staging", "gadgets-api-staging",
+			[]string{"db", "psdb"},
+			[]string{"gadgets-api-secrets", "gadgets-api-staging-secrets", "gadgets-db-staging-conn"}),
+	)
+
+	if err := s.RefreshEnvSecrets(context.Background(), "gadgets"); err != nil {
+		t.Fatalf("RefreshEnvSecrets: %v", err)
+	}
+	after, err := s.Kube.GetKusoEnvironment(context.Background(), "kuso", "gadgets-api-staging")
+	if err != nil {
+		t.Fatalf("get env: %v", err)
+	}
+	got := after.Spec.EnvFromSecrets
+	if !slices.Contains(got, "gadgets-psdb-conn") {
+		t.Fatalf("new subscribed addon not mounted: %v", got)
+	}
+	if got[len(got)-1] != "gadgets-db-staging-conn" {
+		t.Fatalf("env's own clone must be mounted last or a project addon overrides its DATABASE_URL/DIRECT_URL: %v", got)
+	}
+}
