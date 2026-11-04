@@ -49,7 +49,7 @@ func TestSetSubscribedAddons_IsolatedEnvsDoNotGainProductionConns(t *testing.T) 
 		return []string{"gadgets-analytics-conn", "gadgets-db-conn", "gadgets-psdb-conn", "gadgets-storage-conn",
 			"gadgets-db-pr-52-conn", "gadgets-db-staging-conn"}, nil
 	}
-	if _, err := s.SetSubscribedAddons(context.Background(), "gadgets", "api", []string{"db", "psdb", "analytics", "storage"}); err != nil {
+	if _, err := s.SetSubscribedAddons(context.Background(), "gadgets", "api", []string{"db", "psdb", "analytics", "storage"}, nil); err != nil {
 		t.Fatalf("SetSubscribedAddons: %v", err)
 	}
 	get := func(name string) []string {
