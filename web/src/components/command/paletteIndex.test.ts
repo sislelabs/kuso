@@ -254,3 +254,10 @@ describe("parseIndexSnapshot", () => {
     ).toEqual({ projects: [], services: [], envs: [] });
   });
 });
+
+describe("matchScore on project / name labels", () => {
+  it("ranks a service named exactly like the query above a variable that starts with it", () => {
+    expect(matchScore("web", "lumber / web")).toBeGreaterThan(matchScore("web", "WEBSITE_URL"));
+    expect(matchScore("web", "lumber / web")).toBeGreaterThan(matchScore("web", "Logs: lumber / web"));
+  });
+});
