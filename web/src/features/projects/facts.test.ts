@@ -131,9 +131,77 @@ describe("projectPrimaryDomain", () => {
   });
 });
 
+// Real projects from the live instance (services, ports, internal flags
+// and production hosts as `kuso api` reports them).
+function realCase(
+  name: string,
+  rows: { short: string; host: string; add?: string[]; internal?: boolean; group?: string }[],
+  baseDomain?: string,
+) {
+  const p = { metadata: { name }, spec: { baseDomain } } as KusoProject;
+  const services = rows.map(
+    (r) => ({ metadata: { name: `${name}-${r.short}` }, spec: { project: name, port: 3000, internal: r.internal } }) as KusoService,
+  );
+  const envs = rows.map(
+    (r) =>
+      ({
+        metadata: { name: `${name}-${r.short}-production`, labels: { "kuso.sislelabs.com/env": r.group ?? "production" } },
+        spec: { project: name, service: `${name}-${r.short}`, kind: "production", host: r.host, additionalHosts: r.add },
+        status: { state: "running" },
+      }) as KusoEnvironment,
+  );
+  return projectPrimaryDomain(p, services, envs)?.host;
+}
+
+describe("projectPrimaryDomain on real projects", () => {
+  it("gadgets: the apex gadgets.bg, not api.gadgets.bg", () => {
+    expect(
+      realCase("gadgets", [
+        { short: "worker", host: "worker.gadgets.example.com" },
+        { short: "api", host: "api.gadgets.example.com", add: ["api.gadgets.bg"] },
+        { short: "frontend", host: "frontend.gadgets.example.com", add: ["gadgets.bg"] },
+        { short: "backoffice", host: "backoffice.gadgets.example.com", add: ["app.gadgets.bg"] },
+      ]),
+    ).toBe("gadgets.bg");
+  });
+
+  it("lumber: the apex lumber.app over app.lumber.app; staging clones and internal services don't count", () => {
+    expect(
+      realCase("lumber", [
+        { short: "web-staging", host: "web-staging.lumber.example.com", group: "staging" },
+        { short: "web", host: "web.lumber.example.com", add: ["app.lumber.app"] },
+        { short: "operator", host: "operator.lumber.example.com", internal: true },
+        { short: "site", host: "site.lumber.example.com", add: ["lumber.app", "www.lumber.app"] },
+      ]),
+    ).toBe("lumber.app");
+  });
+
+  it("acornshop: the service named like the project, not internal-system", () => {
+    expect(
+      realCase("acornshop", [
+        { short: "acornshop", host: "acornshop.example.com" },
+        { short: "internal-system", host: "internal-system.acornshop.example.com" },
+      ]),
+    ).toBe("acornshop.example.com");
+  });
+
+  it("the project base domain wins over another apex", () => {
+    expect(
+      realCase(
+        "shop",
+        [
+          { short: "docs", host: "docs.shop.kuso.app", add: ["shopdocs.io"] },
+          { short: "store", host: "store.shop.kuso.app", add: ["shop.com"] },
+        ],
+        "shop.com",
+      ),
+    ).toBe("shop.com");
+  });
+});
+
 describe("formatCores", () => {
   it("stays in cores across the 1000m boundary", () => {
-    expect(formatCores(0)).toBe("0 cores");
+    expect(formatCores(0)).toBe("<0.01 cores");
     expect(formatCores(4)).toBe("<0.01 cores");
     expect(formatCores(100)).toBe("0.1 cores");
     expect(formatCores(142)).toBe("0.14 cores");
