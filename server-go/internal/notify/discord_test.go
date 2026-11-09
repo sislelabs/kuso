@@ -25,7 +25,7 @@ func TestDiscordPayload_RichCard(t *testing.T) {
 		Service:     "web",
 		Title:       "✓ Build succeeded · refiner / web",
 		Description: "feat(brand): real Notebook mark",
-		URL:         "/projects/refiner?service=web",
+		URL:         "/projects/refiner/services/web",
 		Severity:    "info",
 		DurationMs:  84_000,
 		Fields: []EventField{
