@@ -65,8 +65,8 @@ func TestSetSubscribedAddons_IsolatedEnvsDoNotGainProductionConns(t *testing.T) 
 			t.Errorf("preview mounts production %s: %v", leak, preview)
 		}
 	}
-	if !slices.Contains(preview, "gadgets-db-pr-52-conn") || !slices.Contains(preview, "gadgets-storage-conn") {
-		t.Errorf("preview lost its clone or shared s3: %v", preview)
+	if !slices.Contains(preview, "gadgets-db-pr-52-conn") || !slices.Contains(preview, "gadgets-storage-readonly") || slices.Contains(preview, "gadgets-storage-conn") {
+		t.Errorf("preview lost its clone or read-only s3 (BLOB-2): %v", preview)
 	}
 	staging := get("gadgets-api-staging")
 	if slices.Contains(staging, "gadgets-analytics-conn") || slices.Contains(staging, "gadgets-db-conn") {
