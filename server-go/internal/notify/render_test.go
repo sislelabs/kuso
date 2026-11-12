@@ -162,3 +162,24 @@ func TestAlertURL(t *testing.T) {
 		t.Errorf("global alert url %q", got)
 	}
 }
+
+func TestDiscordPayload_RunTerminalEventsNameWhoStartedIt(t *testing.T) {
+	cmd := []string{"sh", "-c", "seed"}
+	for _, tc := range []struct {
+		e    Event
+		want string
+	}{
+		{RunFailed("acornshop", "acornshop", "r1", cmd, "sam", "Job has reached the specified backoff limit", 19000), "by sam"},
+		{RunSucceeded("acornshop", "acornshop", "r1", cmd, "sam", 19000), "by sam"},
+		{RunFailed("acornshop", "acornshop", "r1", cmd, "", "boom", 0), "by system"},
+	} {
+		tc.e.Timestamp = time.Now()
+		var vals []string
+		for _, f := range fieldsOf(embedOf(discordPayload(tc.e, ""))) {
+			vals = append(vals, f["value"].(string))
+		}
+		if !strings.Contains(strings.Join(vals, " | "), tc.want) {
+			t.Errorf("%s: fields %q lack %q", tc.e.Title, vals, tc.want)
+		}
+	}
+}
