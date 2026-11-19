@@ -9,6 +9,7 @@ func TestTraefikServiceEnv(t *testing.T) {
 	cases := map[string]string{
 		"kuso-my-web-my-app-web-production-80@kubernetes": "kuso-my-web-my-app-web-production",
 		"kuso-gadgets-api-production-http@kubernetes":                 "kuso-gadgets-api-production",
+		"kuso-e2e-e2e-web-production-activator-80@kubernetes":         "kuso-e2e-e2e-web-production",
 	}
 	for in, want := range cases {
 		got, ok := traefikServiceEnv(in)
