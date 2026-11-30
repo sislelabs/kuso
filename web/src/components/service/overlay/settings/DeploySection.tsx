@@ -7,7 +7,7 @@ import { useService } from "@/features/services";
 import { useSetAutoDeployPaused } from "@/features/builds";
 import { useCanOnProject, Perms } from "@/features/auth";
 import { useSetupStatus } from "@/features/github";
-import { autoDeploySwitchCopy, pushDeployState } from "../AutoDeployBanner";
+import { autoDeploySwitchCopy, pushDeployState, usePushRepoAccess } from "../AutoDeployBanner";
 import { toastError } from "@/lib/errors";
 import { CommandPreview } from "@/components/shared/CommandPreview";
 import { Input } from "@/components/ui/input";
@@ -108,13 +108,17 @@ function AutoDeploySwitch({ project, service, branch }: { project: string; servi
   const setPaused = useSetAutoDeployPaused(project, service);
   const canWrite = useCanOnProject(project, Perms.ServicesWrite);
   const spec = svc.data?.spec;
+  const projectRepoUrl = proj.data?.project.spec.defaultRepo?.url;
+  const githubConfigured = gh.isSuccess ? gh.data.configured : undefined;
+  const repoAccess = usePushRepoAccess(spec, projectRepoUrl, githubConfigured);
   if (!spec || spec.runtime === "image" || (spec.runtime === "worker" && spec.fromService)) return null;
   const paused = !!spec.autoDeployPaused;
   // The same verdict as the Deployments tab's banner.
   const push = pushDeployState({
     spec,
-    projectRepoUrl: proj.data?.project.spec.defaultRepo?.url,
-    githubConfigured: gh.isSuccess ? gh.data.configured : undefined,
+    projectRepoUrl,
+    githubConfigured,
+    repoAccess,
   });
   const copy = push ? autoDeploySwitchCopy(push) : { label: paused ? "Paused" : "Enabled" };
   return (
