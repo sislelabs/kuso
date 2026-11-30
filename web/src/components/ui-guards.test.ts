@@ -60,6 +60,50 @@ describe("form fields", () => {
   });
 });
 
+describe("tables", () => {
+  // ScrollX names the scroller, makes it focusable while it overflows and
+  // shows there is more to the right.
+  it("sit in a ScrollX", () => {
+    const out: string[] = [];
+    for (const f of files) {
+      walk(f.sf, (n) => {
+        if (!ts.isJsxOpeningElement(n) || n.tagName.getText() !== "table") return;
+        for (let p: ts.Node = n.parent.parent; p; p = p.parent) {
+          if (ts.isJsxElement(p) && p.openingElement.tagName.getText() === "ScrollX") return;
+        }
+        out.push(at(f, n));
+      });
+    }
+    // The canvas list view is the page itself and scrolls in its own region.
+    expect(out.filter((p) => !p.startsWith("components/project/ProjectListView.tsx"))).toEqual([]);
+  });
+
+  it("have sentence-case headers", () => {
+    const out: string[] = [];
+    for (const f of files) {
+      walk(f.sf, (n) => {
+        if (!ts.isJsxOpeningElement(n) || !["tr", "th", "thead"].includes(n.tagName.getText())) return;
+        if (/\buppercase\b/.test(attr(n, "className"))) out.push(at(f, n));
+      });
+    }
+    expect(out).toEqual([]);
+  });
+});
+
+describe("charts", () => {
+  // role=img hides that a thing can be operated; a focusable chart is a slider.
+  it("aren't focusable images", () => {
+    const out: string[] = [];
+    for (const f of files) {
+      walk(f.sf, (n) => {
+        if (!ts.isJsxOpeningElement(n) && !ts.isJsxSelfClosingElement(n)) return;
+        if (attr(n, "role") === '"img"' && attr(n, "tabIndex")) out.push(at(f, n));
+      });
+    }
+    expect(out).toEqual([]);
+  });
+});
+
 describe("fixed bars", () => {
   // Anything pinned to the bottom of the viewport hides focus under it
   // (WCAG 2.4.11) unless the scroller reserves and scroll-pads its height.
@@ -94,41 +138,24 @@ describe("single-key shortcuts", () => {
 
 describe("overlay-link cards", () => {
   // A link stretched over a whole card (absolute inset-0) must not swallow
-  // the card's own controls. A control can only rise above it by z-index if
-  // no ancestor inside the card traps it in a stacking context; otherwise
-  // that ancestor has to sit above the link with pointer-events-none and
-  // the control opt back in with pointer-events-auto.
-  it("leave their other controls clickable", () => {
-    const interactive = new Set(["a", "button", "Link", "Button", "input", "select"]);
+  // the card's own controls. A box that makes a stacking context traps the
+  // controls inside it under that link whatever their z-index, so it has to
+  // let the pointer through (its controls opt back in with
+  // pointer-events-auto). tests/e2e/card-hit-test.spec.ts asks the browser.
+  it("have no stacking context that traps their controls", () => {
     const out: string[] = [];
     for (const f of files) {
-      const hasOverlay = (n: ts.Node) => {
-        let found = false;
-        walk(n, (m) => {
-          if (
-            (ts.isJsxSelfClosingElement(m) || ts.isJsxOpeningElement(m)) &&
-            interactive.has(m.tagName.getText()) &&
-            /absolute inset-0/.test(attr(m, "className"))
-          )
-            found = true;
-        });
-        return found;
-      };
-      if (!hasOverlay(f.sf)) continue;
+      let overlay = false;
+      const boxes: ts.JsxOpeningElement[] = [];
       walk(f.sf, (n) => {
         if (!ts.isJsxOpeningElement(n) && !ts.isJsxSelfClosingElement(n)) return;
-        if (!interactive.has(n.tagName.getText())) return;
         const cls = attr(n, "className");
-        if (/absolute inset-0/.test(cls)) return;
-        for (let p: ts.Node = n.parent; p; p = p.parent) {
-          if (!ts.isJsxElement(p) || p.openingElement === n) continue;
-          const pc = attr(p.openingElement, "className");
-          if (/(?<![\w:-])(isolate|opacity-\d|transform|translate-)/.test(pc)) {
-            if (!/pointer-events-none/.test(pc) || !/pointer-events-auto/.test(cls)) out.push(at(f, n));
-            break;
-          }
-        }
+        const link = ["a", "button", "Link"].includes(n.tagName.getText());
+        if (link && /absolute inset-0/.test(cls)) overlay = true;
+        else if (!link && ts.isJsxOpeningElement(n) && /(?<![\w:-])(isolate|opacity-\d|transform)\b/.test(cls)) boxes.push(n);
       });
+      if (!overlay) continue;
+      for (const n of boxes) if (!/pointer-events-none/.test(attr(n, "className"))) out.push(at(f, n));
     }
     expect(out).toEqual([]);
   });

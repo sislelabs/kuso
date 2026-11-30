@@ -118,7 +118,8 @@ export function LiveDeploymentCard({
             </span>
           )}
           <span className="text-[var(--text-secondary)]">in {envGroup}</span>
-          {health && (
+          {/* All ready is the header's line already; say it here only when not. */}
+          {health && health.tone !== "ok" && (
             <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] px-2 py-0.5 text-[var(--text-secondary)]">
               <span aria-hidden className={cn("h-1.5 w-1.5 rounded-full", HEALTH_TONE[health.tone])} />
               {health.label}
