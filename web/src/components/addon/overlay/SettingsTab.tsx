@@ -35,9 +35,10 @@ import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
 import { useAddonOverlayDirty } from "@/components/addon/AddonOverlay";
 import { nodeMatchesLabels, placementLabels } from "./placementLabels";
-import { useCan, Perms } from "@/features/auth";
+import { useCan, useCanOnProject, Perms } from "@/features/auth";
 import { addonBlast } from "@/lib/blast-radius";
 import { poolerForm, poolerPatch } from "./poolerPatch";
+import { UpgradeSection } from "./UpgradeSection";
 
 // addonReconcileState reads the addon CR's real helm-reconcile condition
 // instead of inferring health from the form's dirty flag. "in sync" must
@@ -102,6 +103,7 @@ export function SettingsTab({
   // on. Showing those controls implies kuso can change a managed provider's
   // database, which it can't.
   const isExternal = !!cr?.spec.external?.secretName;
+  const canWrite = useCanOnProject(project, Perms.AddonsWrite);
 
   return (
     <div className="space-y-4 p-5">
@@ -113,6 +115,7 @@ export function SettingsTab({
           {cr?.spec.useInstanceAddon && (
             <ResyncInstanceSection project={project} addon={addon} instance={cr.spec.useInstanceAddon} />
           )}
+          {cr && <UpgradeSection project={project} addon={addon} cr={cr} canWrite={canWrite} />}
           <PlacementSection project={project} addon={addon} cr={cr} />
           <PublicTCPSection project={project} addon={addon} cr={cr} />
           <RepairPasswordSection project={project} addon={addon} cr={cr} />
@@ -352,13 +355,17 @@ function ConfigurationSection({
           </div>
           <div className="space-y-1">
             <label className="text-xs font-medium text-[var(--text-tertiary)]">
-              Tier <FixedTag />
+              Tier
             </label>
             <Select
               size="sm"
+              aria-label="Tier"
               value={size}
-              disabled
-              className="font-mono opacity-60"
+              onChange={(e) => {
+                const v = e.target.value;
+                if (v === "small" || v === "medium" || v === "large") setSize(v);
+              }}
+              className="font-mono"
             >
               <option value="small">Small</option>
               <option value="medium">Medium</option>
@@ -372,17 +379,17 @@ function ConfigurationSection({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="space-y-1">
             <label className="text-xs font-medium text-[var(--text-tertiary)]">
-              Storage size <FixedTag />
+              Storage size
             </label>
             <Input
+              aria-label="Storage size"
               value={storageSize}
               placeholder="e.g. 10Gi"
-              disabled
-              className="h-7 font-mono text-xs opacity-60"
+              onChange={(e) => setStorageSize(e.target.value)}
+              className="h-7 font-mono text-xs"
             />
             <p className="text-hint">
-              Cannot be changed after addon create. To resize, take a backup,
-              delete the addon, recreate at the new size, restore.
+              {addonBlast("storageSize")?.message}
             </p>
           </div>
           <div className="space-y-1">
