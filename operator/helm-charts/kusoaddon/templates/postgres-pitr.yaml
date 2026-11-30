@@ -146,6 +146,9 @@ spec:
             requests:
               cpu: 20m
               memory: 64Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
           volumeMounts:
             - { name: spool, mountPath: /spool }
             - { name: tmp, mountPath: /tmp }
@@ -159,7 +162,8 @@ spec:
           persistentVolumeClaim:
             claimName: {{ printf "%s-spool" $wal | quote }}
         - name: tmp
-          emptyDir: {}
+          emptyDir:
+            sizeLimit: 2Gi
         - name: scripts
           configMap:
             name: {{ printf "%s-scripts" $wal | quote }}

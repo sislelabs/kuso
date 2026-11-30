@@ -75,6 +75,25 @@ func TestPITRChart_RestoreTemplateIsStable(t *testing.T) {
 	if strings.Count(a, "optional: true") < 2 {
 		t.Error("the restore's Secret refs must be optional: the source may be gone")
 	}
+	if !strings.Contains(a, "network-egress-public") {
+		t.Error("the restore can't reach the bucket")
+	}
+	done := renderedKind(t, helmTemplateAddon(t, "postgres", append(base, "restoreFrom.finished=true")...), "StatefulSet", "test-addon")
+	if strings.Contains(done, "network-egress-public") || !strings.Contains(done, "pitr-fetch") {
+		t.Error("a finished restore must lose its internet egress and nothing else")
+	}
+	for _, c := range strings.Split(a, "- name: pitr-fetch")[1:] {
+		if !strings.Contains(strings.Split(c, "volumeMounts")[0], "limits:") {
+			t.Error("restore fetch container without limits")
+		}
+	}
+	if strings.Contains(a, "restore-tmp\n          emptyDir: {}") || strings.Count(a, "sizeLimit") == 0 {
+		t.Error("restore-tmp without a sizeLimit")
+	}
+	w := renderedKind(t, helmTemplateAddon(t, "postgres", "version=16", "backup.pitr.enabled=true"), "Deployment", "test-addon-wal")
+	if !strings.Contains(w, "limits:") || !strings.Contains(w, "sizeLimit") {
+		t.Error("archiver without limits")
+	}
 	if strings.Contains(renderedKind(t, helmTemplateAddon(t, "mysql", "restoreFrom.id=r"), "StatefulSet", "test-addon"), "pitr-") {
 		t.Error("restore containers on mysql")
 	}
