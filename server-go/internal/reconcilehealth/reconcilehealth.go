@@ -24,6 +24,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -80,6 +81,9 @@ const (
 	// production pods and addons. Projects created before env isolation
 	// keep this until an admin turns it on (ISO-5).
 	KindEnvIsolationOff Kind = "env_isolation_off"
+	// KindProjectNotInstalled: the operator never created the project's
+	// helm release.
+	KindProjectNotInstalled Kind = "project_not_installed"
 )
 
 // Action is the machine-readable remediation the auto-remediator knows
@@ -180,6 +184,8 @@ func (s *Scanner) Scan(ctx context.Context, namespace string) (*Report, error) {
 			}
 			rep.Scanned++
 			if iss, ok := ClassifyProject(&projects[i]); ok {
+				rep.Issues = append(rep.Issues, iss)
+			} else if iss, ok := ClassifyProjectInstall(&projects[i], time.Now()); ok {
 				rep.Issues = append(rep.Issues, iss)
 			} else if iss, ok := ClassifyProjectIsolation(&projects[i]); ok {
 				rep.Issues = append(rep.Issues, iss)
@@ -563,6 +569,34 @@ func ClassifyProject(p *kube.KusoProject) (Issue, bool) {
 		}, true
 	}
 	return Issue{}, false
+}
+
+// projectInstallGrace is how long the operator may take to install a new
+// project before its missing release counts as a failure.
+const projectInstallGrace = 15 * time.Minute
+
+// ClassifyProjectInstall flags a project the operator never installed.
+// helm-operator sets no condition when it can't create the release at all
+// (a release of that name already exists), so the failure conditions above
+// stay absent while the project's pods run without its NetworkPolicies.
+func ClassifyProjectInstall(p *kube.KusoProject, now time.Time) (Issue, bool) {
+	if p.DeletionTimestamp != nil || p.CreationTimestamp.IsZero() || now.Sub(p.CreationTimestamp.Time) < projectInstallGrace {
+		return Issue{}, false
+	}
+	if conds, _ := p.Status["conditions"].([]any); len(conds) > 0 {
+		return Issue{}, false
+	}
+	return Issue{
+		Resource:  p.Name,
+		Namespace: p.Namespace,
+		Project:   p.Name,
+		Type:      "project",
+		Kind:      KindProjectNotInstalled,
+		Severity:  SeverityCritical,
+		Summary:   "The operator never installed this project's helm release, so it has no NetworkPolicies or quota.",
+		Detail:    "The usual cause is another kuso resource in the home namespace with the same name as the project (the operator logs \"duplicate release name\").",
+		Fix:       "Rename or delete the service, environment, addon or cron that shares the project's name, or recreate the project under another name.",
+	}, true
 }
 
 // ClassifyProjectIsolation flags a project whose network policy is on but

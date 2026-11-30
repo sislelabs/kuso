@@ -1,8 +1,11 @@
 package kube
 
 import (
+	"context"
 	"errors"
 	"fmt"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 )
 
 // MaxReleaseNameLen is helm's release-name limit. The helm-operator
@@ -36,4 +39,19 @@ func ValidateLabelValue(value string) error {
 			ErrNameTooLong, value, len(value), MaxLabelValueLen)
 	}
 	return nil
+}
+
+// ProjectHoldsRelease reports whether a KusoProject's helm release already
+// uses name in ns. Project CRs install in the home namespace, next to the
+// services, envs, addons and crons of projects that run there; helm refuses
+// the second release of a name without any condition on its CR.
+func (c *Client) ProjectHoldsRelease(ctx context.Context, ns, home, name string) (bool, error) {
+	if ns != home {
+		return false, nil
+	}
+	_, err := c.GetKusoProject(ctx, home, name)
+	if apierrors.IsNotFound(err) {
+		return false, nil
+	}
+	return err == nil, err
 }

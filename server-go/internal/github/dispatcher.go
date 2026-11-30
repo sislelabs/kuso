@@ -27,6 +27,7 @@ import (
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/metrics"
+	"kuso/server/internal/projects"
 	"kuso/server/internal/secrets"
 	"kuso/server/internal/spec"
 	"kuso/server/internal/version"
@@ -1057,6 +1058,32 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 	if existing != nil && existing.DeletionTimestamp != nil {
 		return fmt.Errorf("preview env %s is being deleted; the next push recreates it", envName)
 	}
+	// Service "web" env "x-pr-1" has the CR name of service "web-x"'s PR 1.
+	if existing != nil && !isPreviewOf(existing, proj.Name, serviceFQN) {
+		cerr := fmt.Errorf("environment %s is not a preview of %s; rename one of them", envName, short)
+		d.notifyPreviewRefused(proj.Name, short, pr.Number, cerr)
+		return cerr
+	}
+	// Before anything is cloned: a new preview claims its host, and an
+	// existing one does when previews.baseDomain moved it.
+	if existing == nil {
+		if cerr := projects.CheckReleaseNameFree(ctx, d.Kube, ns, d.Namespace, envName); cerr != nil {
+			d.notifyPreviewRefused(proj.Name, short, pr.Number, cerr)
+			return cerr
+		}
+	}
+	host := fmt.Sprintf("%s-pr-%d.%s", short, pr.Number, baseDomain)
+	if existing == nil || !strings.EqualFold(existing.Spec.Host, host) {
+		all, err := d.Kube.ListKusoEnvironments(ctx, "")
+		if err != nil {
+			return fmt.Errorf("list envs for preview host check: %w", err)
+		}
+		if cerr := projects.CheckPreviewHost(all, host, proj.Name, envName, baseDomain == proj.Spec.BaseDomain); cerr != nil {
+			cerr = fmt.Errorf("preview host: %w", cerr)
+			d.notifyPreviewRefused(proj.Name, short, pr.Number, cerr)
+			return cerr
+		}
+	}
 	// Attach addon connection secrets + project shared secret so the
 	// preview pod has the same DATABASE_URL / REDIS_URL / RESEND_API_KEY
 	// the production env has. Previously previews booted with no envs
@@ -1415,7 +1442,7 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 			// propagate.go scale block also skips Kind=="preview".
 			ReplicaCount:     func() *int { v := 1; return &v }(),
 			Autoscaling:      nil,
-			Host:             fmt.Sprintf("%s-pr-%d.%s", short, pr.Number, baseDomain),
+			Host:             host,
 			TLSEnabled:       true,
 			ClusterIssuer:    "letsencrypt-prod",
 			IngressClassName: "traefik",
@@ -1535,16 +1562,6 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 			return fmt.Errorf("update preview env: %w", err)
 		}
 	} else {
-		// Only a new preview claims its host; an existing one keeps it.
-		all, err := d.Kube.ListKusoEnvironments(ctx, "")
-		if err != nil {
-			return fmt.Errorf("list envs for preview host check: %w", err)
-		}
-		if holder := previewHostHolder(all, env.Spec.Host, env.Name); holder != "" {
-			cerr := fmt.Errorf("preview host %q is already served by %s", env.Spec.Host, holder)
-			d.notifyPreviewRefused(proj.Name, short, pr.Number, cerr)
-			return cerr
-		}
 		if d.prClosedSince(ctx, &pr) {
 			return fmt.Errorf("PR #%d was closed meanwhile", pr.Number)
 		}
@@ -1639,26 +1656,6 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 
 // notifyPreviewRefused reports a preview that was not deployed so the
 // failure is visible outside the server log.
-// previewHostHolder names what already serves host (another env anywhere
-// in the cluster, or the kuso control plane), or "" when it is free. Two
-// Ingresses on one host make Traefik route by tie-break.
-func previewHostHolder(envs []kube.KusoEnvironment, host, self string) string {
-	if strings.EqualFold(host, config.DefaultBaseDomain()) {
-		return "the kuso control plane"
-	}
-	for i := range envs {
-		if envs[i].Name == self {
-			continue
-		}
-		if strings.EqualFold(envs[i].Spec.Host, host) || slices.ContainsFunc(envs[i].Spec.AdditionalHosts, func(h string) bool {
-			return strings.EqualFold(h, host)
-		}) {
-			return "env " + envs[i].Name
-		}
-	}
-	return ""
-}
-
 func (d *Dispatcher) notifyPreviewRefused(project, service string, prNumber int, cause error) {
 	if d.Notifier == nil {
 		return
@@ -1804,8 +1801,21 @@ func envVarsForSeed(in []kube.KusoEnvVar) []envVar {
 	return out
 }
 
+// isPreviewOf reports whether e, found under a preview's derived name, is
+// that service's preview rather than a named env sharing the name.
+func isPreviewOf(e *kube.KusoEnvironment, project, serviceFQN string) bool {
+	short := strings.TrimPrefix(serviceFQN, project+"-")
+	return e.Spec.Project == project && e.Spec.Kind == "preview" &&
+		(e.Spec.Service == serviceFQN || e.Spec.Service == short)
+}
+
 func (d *Dispatcher) deletePreviewEnv(ctx context.Context, project, serviceFQN string, prNumber int) error {
 	envName := fmt.Sprintf("%s-pr-%d", serviceFQN, prNumber)
+	if e, err := d.Kube.GetKusoEnvironment(ctx, d.nsFor(ctx, project), envName); err == nil && !isPreviewOf(e, project, serviceFQN) {
+		return nil
+	} else if err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("get preview env %s: %w", envName, err)
+	}
 	if err := d.Kube.DeleteKusoEnvironment(ctx, d.nsFor(ctx, project), envName); err != nil && !apierrors.IsNotFound(err) {
 		return fmt.Errorf("delete preview env %s: %w", envName, err)
 	}

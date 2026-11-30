@@ -1144,6 +1144,8 @@ type CreateEnvRequest struct {
 	S3ReadWrite bool `json:"s3ReadWrite,omitempty"`
 }
 
+var previewSuffixRE = regexp.MustCompile(`-pr-[0-9]+$`)
+
 // AddEnvironment creates a custom KusoEnvironment for a service.
 func (s *Service) AddEnvironment(ctx context.Context, project, service string, req CreateEnvRequest) (*kube.KusoEnvironment, error) {
 	if req.Name == "" {
@@ -1154,7 +1156,8 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 	}
 	// "activator" / "*-activator": the env's own Service would share the
 	// shape of the chart's per-env activator ExternalName mirror.
-	if req.Name == "production" || strings.HasPrefix(req.Name, "pr-") ||
+	// "x-pr-1" on service "web" is the CR name of service "web-x"'s PR 1.
+	if req.Name == "production" || strings.HasPrefix(req.Name, "pr-") || previewSuffixRE.MatchString(req.Name) ||
 		req.Name == "activator" || strings.HasSuffix(req.Name, "-activator") {
 		return nil, fmt.Errorf("%w: name %q is reserved", ErrInvalid, req.Name)
 	}

@@ -56,26 +56,37 @@ func validateServiceNames(project, service string, envCRNames ...string) error {
 // returned 201. Service and env CR names also prefix their managed Secrets
 // (<name>-secrets), so env "worker" on "api" would share api-worker's.
 func (s *Service) checkReleaseNameFree(ctx context.Context, ns string, names ...string) error {
+	return CheckReleaseNameFree(ctx, s.Kube, ns, s.Namespace, names...)
+}
+
+// CheckReleaseNameFree is checkReleaseNameFree for callers without a
+// Service: home is the namespace project CRs live in.
+func CheckReleaseNameFree(ctx context.Context, k *kube.Client, ns, home string, names ...string) error {
 	for _, n := range names {
-		if _, err := s.Kube.GetKusoService(ctx, ns, n); err == nil {
+		if _, err := k.GetKusoService(ctx, ns, n); err == nil {
 			return fmt.Errorf("%w: name %q is already used by a service in this project", ErrConflict, n)
 		} else if !apierrors.IsNotFound(err) {
 			return fmt.Errorf("check service %s: %w", n, err)
 		}
-		if _, err := s.Kube.GetKusoEnvironment(ctx, ns, n); err == nil {
+		if _, err := k.GetKusoEnvironment(ctx, ns, n); err == nil {
 			return fmt.Errorf("%w: name %q is already used by an environment in this project", ErrConflict, n)
 		} else if !apierrors.IsNotFound(err) {
 			return fmt.Errorf("check environment %s: %w", n, err)
 		}
-		if _, err := s.Kube.GetKusoAddon(ctx, ns, n); err == nil {
+		if _, err := k.GetKusoAddon(ctx, ns, n); err == nil {
 			return fmt.Errorf("%w: name %q is already used by an addon in this project", ErrConflict, n)
 		} else if !apierrors.IsNotFound(err) {
 			return fmt.Errorf("check addon %s: %w", n, err)
 		}
-		if _, err := s.Kube.GetKusoCron(ctx, ns, n); err == nil {
+		if _, err := k.GetKusoCron(ctx, ns, n); err == nil {
 			return fmt.Errorf("%w: name %q is already used by a cron in this project", ErrConflict, n)
 		} else if !apierrors.IsNotFound(err) {
 			return fmt.Errorf("check cron %s: %w", n, err)
+		}
+		if held, err := k.ProjectHoldsRelease(ctx, ns, home, n); err != nil {
+			return fmt.Errorf("check project %s: %w", n, err)
+		} else if held {
+			return fmt.Errorf("%w: name %q is already used by a project", ErrConflict, n)
 		}
 	}
 	return nil
@@ -663,6 +674,9 @@ func orPlaceholder(project string) string {
 func validateBaseDomain(project, baseDomain string) error {
 	control := strings.ToLower(config.DefaultBaseDomain())
 	bd := strings.ToLower(baseDomain)
+	if bd != "" && len(validation.IsDNS1123Subdomain(bd)) > 0 {
+		return fmt.Errorf("%w: base domain %q is not a hostname", ErrInvalid, baseDomain)
+	}
 	if bd == "" || control == "" || (bd != control && !strings.HasSuffix(bd, "."+control)) {
 		return nil
 	}
@@ -714,6 +728,22 @@ func hostConflict(envs []kube.KusoEnvironment, claim hostClaim, project, skipEnv
 		}
 	}
 	return nil
+}
+
+// CheckPreviewHost is the host claim check for a preview env, which the
+// webhook dispatcher creates: the same rules a custom domain goes through.
+// ownBase marks a host under the project's baseDomain, whose place in the
+// instance domain is decided where that is set; one that predates the rule
+// keeps its previews.
+func CheckPreviewHost(envs []kube.KusoEnvironment, host, project, envName string, ownBase bool) error {
+	host = strings.ToLower(strings.TrimSpace(host))
+	if !validHostname(host) {
+		return fmt.Errorf("%w: %q is not a valid hostname", ErrInvalid, host)
+	}
+	if err := reservedHost(host, project); err != nil && (!ownBase || host == strings.ToLower(config.DefaultBaseDomain())) {
+		return err
+	}
+	return hostConflict(envs, hostClaim{host: host}, project, envName)
 }
 
 func servedHosts(e *kube.KusoEnvironment) []string {

@@ -725,6 +725,16 @@ func (s *Service) checkReleaseName(ctx context.Context, ns, fqn string) error {
 	} else if !apierrors.IsNotFound(err) {
 		return fmt.Errorf("preflight addon name: %w", err)
 	}
+	if _, err := s.Kube.GetKusoEnvironment(ctx, ns, fqn); err == nil {
+		return fmt.Errorf("%w: %s is already used by an environment", ErrConflict, fqn)
+	} else if !apierrors.IsNotFound(err) {
+		return fmt.Errorf("preflight environment name: %w", err)
+	}
+	if held, err := s.Kube.ProjectHoldsRelease(ctx, ns, s.Namespace, fqn); err != nil {
+		return fmt.Errorf("preflight project name: %w", err)
+	} else if held {
+		return fmt.Errorf("%w: %s is already used by a project", ErrConflict, fqn)
+	}
 	return nil
 }
 

@@ -204,6 +204,15 @@ func (s *Service) Create(ctx context.Context, req CreateProjectRequest) (*kube.K
 	} else if err != nil && !apierrors.IsNotFound(err) {
 		return nil, fmt.Errorf("preflight: %w", err)
 	}
+	// The project CR's own helm release lives in the home namespace, next to
+	// the services, envs, addons and crons of projects without a namespace
+	// of their own. Sharing a name with one would leave this project without
+	// its NetworkPolicies.
+	if err := s.checkReleaseNameFree(ctx, s.Namespace, req.Name); errors.Is(err, ErrConflict) {
+		return nil, fmt.Errorf("%w: project name %q is taken by a service, environment, addon or cron of another project", ErrConflict, req.Name)
+	} else if err != nil {
+		return nil, fmt.Errorf("preflight: %w", err)
+	}
 
 	previewsEnabled := false
 	previewsTTL := 7
@@ -457,7 +466,16 @@ func (s *Service) Update(ctx context.Context, name string, req UpdateProjectRequ
 				cur.Spec.Previews.TTLDays = *req.Previews.TTLDays
 			}
 			if req.Previews.BaseDomain != nil {
-				cur.Spec.Previews.BaseDomain = strings.TrimSpace(*req.Previews.BaseDomain)
+				v := strings.TrimSpace(*req.Previews.BaseDomain)
+				if v != cur.Spec.Previews.BaseDomain {
+					if v != "" && !isPublicFQDN(v) {
+						return fmt.Errorf("%w: previews.baseDomain %q is not a public FQDN", ErrInvalid, v)
+					}
+					if err := validateBaseDomain(name, v); err != nil {
+						return err
+					}
+				}
+				cur.Spec.Previews.BaseDomain = v
 			}
 			if req.Previews.BasicAuthSecret != nil {
 				cur.Spec.Previews.BasicAuthSecret = strings.TrimSpace(*req.Previews.BasicAuthSecret)

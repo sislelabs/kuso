@@ -24,6 +24,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/validation"
+	"k8s.io/client-go/kubernetes"
 
 	"kuso/server/internal/addons"
 	"kuso/server/internal/audit"
@@ -551,6 +552,17 @@ func (h *BackupsHandler) createRestoreVolume(ctx context.Context, t volbackup.Ta
 		if cur.Annotations[annRestoredVolume] == "" {
 			return http.StatusConflict, fmt.Sprintf("a disk named %s already exists (a removed volume keeps its disk); pick another name", name)
 		}
+		// Env "E" volume "x-y" and env "E-x" volume "y" share a PVC name.
+		if cur.Labels["app.kubernetes.io/instance"] != t.Env.Name || cur.Labels[kube.LabelProject] != t.Project || cur.Labels[volbackup.LabelVolume] != req.Into {
+			return http.StatusConflict, fmt.Sprintf("a disk named %s already belongs to another environment; pick another name", name)
+		}
+		user, err := podMounting(ctx, h.Kube.Clientset, t.Env.Namespace, name)
+		if err != nil {
+			return http.StatusBadGateway, "read pods: " + err.Error()
+		}
+		if user != "" {
+			return http.StatusConflict, fmt.Sprintf("disk %s is in use by pod %s; pick another name", name, user)
+		}
 		return 0, ""
 	} else if !apierrors.IsNotFound(err) {
 		return http.StatusBadGateway, "read volume: " + err.Error()
@@ -601,6 +613,26 @@ func (h *BackupsHandler) createRestoreVolume(ctx context.Context, t volbackup.Ta
 		return http.StatusBadGateway, "create volume: " + err.Error()
 	}
 	return 0, ""
+}
+
+// podMounting names a pod that has the claim mounted or is about to.
+func podMounting(ctx context.Context, cs kubernetes.Interface, ns, claim string) (string, error) {
+	pods, err := cs.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return "", err
+	}
+	for i := range pods.Items {
+		p := &pods.Items[i]
+		if p.Status.Phase == corev1.PodSucceeded || p.Status.Phase == corev1.PodFailed {
+			continue
+		}
+		for _, v := range p.Spec.Volumes {
+			if v.PersistentVolumeClaim != nil && v.PersistentVolumeClaim.ClaimName == claim {
+				return p.Name, nil
+			}
+		}
+	}
+	return "", nil
 }
 
 // VolumeBackupJob is GET .../volumes/{volume}/backups/jobs/{job}.
