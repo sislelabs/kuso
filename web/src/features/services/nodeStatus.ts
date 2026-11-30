@@ -8,6 +8,7 @@ import type { BuildSummary, CronStatus } from "./api";
 import {
   addonStatusFromServer,
   imageTag,
+  notListening,
   pullProblem,
   rolloutFacts,
   stuckFacts,
@@ -122,6 +123,8 @@ export function deriveServiceStatus({ stopped, env, envUnread, latestBuild }: Se
     const named = stuck.pullCause ? capitalize(pullProblem(stuck.pullCause, tag).short) : fromServer.detail;
     return { ...fromServer, label: "Image pull failed", ...(named ? { detail: named } : {}) };
   }
+  const silent = fromServer && stuck?.reason === "not_listening" ? notListening(env?.status) : undefined;
+  if (fromServer && silent) return { ...fromServer, label: `Nothing on port ${silent.port}` };
   const rollout = fromServer ? rolloutFacts(env?.status) : undefined;
   // Until the new pods are ready the previous version is what serves:
   // name both instead of a bare "Deploying" (or, earlier, "Live").

@@ -31,6 +31,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -82,6 +83,9 @@ type envStateInput struct {
 	CrashDetail  string
 	// Stuck is the worst pod issue podreason found (nil = none).
 	Stuck *podreason.Issue
+	// PortHint: a new pod runs while its port doesn't answer (podreason
+	// .NotListening), not long enough to be stuck.
+	PortHint string
 	// Rollout: the Deployment is mid-way between two ReplicaSets
 	// (analyzeRollout over the same pod snapshot).
 	Rollout rollout.Facts
@@ -202,6 +206,9 @@ func deriveEnvState(in envStateInput) (string, string) {
 	if in.Ready == 0 {
 		if failedNote != "" {
 			return stateBuildFailed, "nothing is running"
+		}
+		if in.PortHint != "" {
+			return stateDeploying, in.PortHint
 		}
 		return stateDeploying, fmt.Sprintf("0/%d replicas ready — rollout in progress", in.Desired)
 	}
@@ -363,6 +370,17 @@ func (s *Service) populateRollupState(ctx context.Context, ns string, e *kube.Ku
 			in.CrashLooping, in.CrashDetail = crashLoopSignal(pods)
 			in.Stuck = podreason.Worst(pods, time.Now())
 			in.Rollout = rollout.Analyze(pods, e.Spec.Healthcheck, rollout.DeadlineExceeded(dep), time.Now())
+			if w, pod := portWait(pods, time.Now()); w != nil {
+				listening := s.podListeningPort(ctx, ns, pod)
+				in.PortHint = w.Summary(listening)
+				e.Status["notListening"] = notListeningStatus(w, listening)
+				if in.Stuck != nil && in.Stuck.Kind == podreason.KindNotListening {
+					in.Stuck.Summary = in.PortHint
+				}
+				if in.Rollout.Kind == rollout.KindNotListening {
+					in.Rollout.Cause = "the new version runs but " + strings.TrimPrefix(in.PortHint, "The app is running but ")
+				}
+			}
 		}
 		// The env already asks for a new image but the operator hasn't
 		// rendered it into the Deployment: every pod is still the old

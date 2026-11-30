@@ -53,7 +53,7 @@ import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
 import { AlertTriangle, Check, ExternalLink, Loader2, Pin, Rocket, Undo2, X } from "lucide-react";
 import { StatusChip } from "@/components/ui/status-chip";
-import { imageTag, pullProblem, rolloutFacts } from "@/lib/status";
+import { imageTag, pullProblem, rolloutFacts, notListening } from "@/lib/status";
 import { envGroupName } from "@/lib/env-group";
 import { BuildRow } from "./BuildRow";
 import { buildDurationLabel } from "./deployParts";
@@ -349,6 +349,11 @@ function RolloutFailingCard({
             {facts?.kind === "healthcheck" && onNavigate && (
               <Button size="sm" variant="secondary" onClick={() => onNavigate("settings", "healthcheck")}>
                 Health check settings
+              </Button>
+            )}
+            {facts?.kind === "not_listening" && onNavigate && (
+              <Button size="sm" variant="secondary" onClick={() => onNavigate("settings", "net-port")}>
+                Port settings
               </Button>
             )}
             {onNavigate && facts?.kind !== "crash" && (
@@ -860,6 +865,7 @@ function ImageDeploymentCard({
 }) {
   const envName = env?.metadata?.name;
   const envState = env?.status?.state;
+  const silent = notListening(env?.status);
   const group = envGroupName(env);
   // Same cache entry as useServicePods; polls faster until the rollout settles.
   const pods = useQuery({
@@ -867,7 +873,7 @@ function ImageDeploymentCard({
     queryFn: () => listServicePods(project, service, envName ?? ""),
     enabled: !!envName,
     refetchInterval: (q) => {
-      const st = imageRolloutState(envState, (q.state.data?.pods ?? undefined) as RolloutPod[] | undefined);
+      const st = imageRolloutState(envState, (q.state.data?.pods ?? undefined) as RolloutPod[] | undefined, silent?.summary);
       return (st && st.status === "active") || envState === "deploying" ? 3_000 : 15_000;
     },
   });
@@ -887,7 +893,7 @@ function ImageDeploymentCard({
   }, [settling, qc, project]);
   const podList = pods.data ? ((pods.data.pods ?? []) as RolloutPod[]) : undefined;
   const inFlight = rolloutInFlight(env);
-  const podState = imageRolloutState(envState, podList);
+  const podState = imageRolloutState(envState, podList, silent?.summary);
   // The env already names the new tag, but the operator hasn't rolled it
   // into the pods yet: every ready pod still runs the previous image.
   const state: RolloutState | undefined =
@@ -973,7 +979,12 @@ function ImageDeploymentCard({
       )}
 
       {(state.status === "active" || state.status === "failed") && <RolloutSteps state={state} />}
-      {state.status === "failed" && state.step === "starting" && (
+      {silent && (state.status === "active" || state.status === "failed") && onNavigate && (
+        <Button size="sm" className="mt-3" onClick={() => onNavigate("settings", "net-port")}>
+          {silent.listeningPort ? `Change port to ${silent.listeningPort}` : "Change port"}
+        </Button>
+      )}
+      {state.status === "failed" && state.step === "starting" && !silent && (
         <CrashDiagnosis project={project} service={service} envName={envName} onNavigate={onNavigate} className="mt-4" />
       )}
 
