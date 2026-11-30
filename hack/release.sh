@@ -529,6 +529,40 @@ else
   log "incident-agent image pinned: ${AGENT_IMAGE_PINNED}"
 fi
 
+# ---- 2a''. incident-bot image ---------------------------------------
+#
+# Optional Discord bridge. Nothing rolls it on upgrade, but its manifest
+# must name an image built from this source, so it is rebuilt when
+# build/incident-bot changed and pinned by digest either way.
+BOT_IMAGE=ghcr.io/sislelabs/kuso-incident-bot
+BOT_MANIFEST=deploy/incident-bot.yaml
+BOT_TAG="$(sed -nE "s|^[[:space:]]*image: ${BOT_IMAGE}:([^@[:space:]]+).*|\1|p" "$BOT_MANIFEST")"
+[[ -n "$BOT_TAG" ]] || fail "could not read the incident-bot image tag from ${BOT_MANIFEST}"
+if [[ "${KUSO_RELEASE_SKIP_BUILD:-0}" != "1" ]] \
+    && { [[ "${KUSO_RELEASE_FORCE_BOT:-0}" == "1" ]] || [[ -z "${CRD_GUARD_PREV_TAG:-}" ]] \
+         || ! git diff --quiet "$CRD_GUARD_PREV_TAG" -- build/incident-bot; }; then
+  BOT_TAG="$VERSION"
+  if [[ "$DRY_RUN" == "1" ]]; then
+    dry "make incident-bot-image INCIDENT_BOT_VERSION=${VERSION} (build/incident-bot changed)"
+  else
+    log "build/incident-bot changed since ${CRD_GUARD_PREV_TAG:-<none>}: building the incident-bot image"
+    make incident-bot-image INCIDENT_BOT_VERSION="${VERSION}" >/dev/null \
+      || fail "incident-bot image build failed"
+  fi
+fi
+if [[ "$DRY_RUN" == "1" ]]; then
+  dry "pin ${BOT_IMAGE}:${BOT_TAG} to its registry digest in ${BOT_MANIFEST}"
+else
+  BOT_IMAGE_DIGEST="$(docker buildx imagetools inspect "${BOT_IMAGE}:${BOT_TAG}" --format '{{json .Manifest}}' 2>/dev/null \
+    | python3 -c 'import json,sys; print(json.load(sys.stdin)["digest"])' 2>/dev/null || true)"
+  [[ "$BOT_IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] \
+    || fail "could not resolve the registry digest of ${BOT_IMAGE}:${BOT_TAG} (got '${BOT_IMAGE_DIGEST}')"
+  sed -i.bak -E "s|image: ${BOT_IMAGE}:[^[:space:]]+|image: ${BOT_IMAGE}:${BOT_TAG}@${BOT_IMAGE_DIGEST}|" "$BOT_MANIFEST"
+  rm "${BOT_MANIFEST}.bak"
+  grep -q "image: ${BOT_IMAGE}:${BOT_TAG}@${BOT_IMAGE_DIGEST}" "$BOT_MANIFEST" || fail "incident-bot image pin did not land in ${BOT_MANIFEST}"
+  log "incident-bot image pinned: ${BOT_IMAGE}:${BOT_TAG}@${BOT_IMAGE_DIGEST}"
+fi
+
 # ---- 2b. CHANGELOG -------------------------------------------------
 #
 # git-cliff regenerates the full release history from commit messages.
@@ -1008,7 +1042,7 @@ if [[ "${KUSO_RELEASE_SKIP_VISIBILITY_CHECK:-0}" != "1" && "$DRY_RUN" != "1" ]];
     # returns 200; a private one returns 401 on the manifest step
     # (the token endpoint itself returns 200 for both).
     token=$(curl -sSL "https://ghcr.io/token?scope=repository:${path}:pull&service=ghcr.io" 2>/dev/null \
-      | sed -nE 's/.*"token"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p')
+      | sed -nE 's/.*"token"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' || true)
     if [[ -z "$token" ]]; then
       visibility_failures+=("${img} (token mint failed)")
       continue
@@ -1254,7 +1288,7 @@ INSTALL_MANIFESTS_SHA256="$(sha256_of "$DIST_DIR/install-manifests.tar.gz")"
 # reused-operator and KUSO_RELEASE_SKIP_BUILD paths.
 image_digest() {
   docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' 2>/dev/null \
-    | python3 -c 'import json,sys; print(json.load(sys.stdin)["digest"])' 2>/dev/null
+    | python3 -c 'import json,sys; print(json.load(sys.stdin)["digest"])' 2>/dev/null || true
 }
 pin_image() {
   local ref="$1" digest
@@ -1296,16 +1330,19 @@ if [[ -n "${KUSO_RELEASE_BREAKING:-}" ]]; then
   esac
   log "breaking flag forced by KUSO_RELEASE_BREAKING → breaking=${BREAKING}"
 else
-  PREV_TAG="$(git tag --list 'v*' --sort=-v:refname | grep -v "^${VERSION}\$" | head -1)"
+  PREV_TAG="$CRD_GUARD_PREV_TAG"
   if [[ -z "$PREV_TAG" ]]; then
     BREAKING=false
   else
     # %B is the full message (subject + body). grep -E with multiline -z
     # is tricky in portable bash; instead, scan subject for "!:" and
-    # body for the literal footer string.
-    if git log --format='%s' "${PREV_TAG}..HEAD" | grep -qE '^[a-z]+(\([^)]+\))?!:'; then
+    # body for the literal footer string. Not piped into grep -q: it exits
+    # on the first match, and under pipefail git's SIGPIPE read as "no match".
+    breaking_subjects="$(git log --format='%s' "${PREV_TAG}..HEAD")"
+    breaking_bodies="$(git log --format='%B' "${PREV_TAG}..HEAD")"
+    if grep -qE '^[a-z]+(\([^)]+\))?!:' <<<"$breaking_subjects"; then
       BREAKING=true
-    elif git log --format='%B' "${PREV_TAG}..HEAD" | grep -q '^BREAKING CHANGE'; then
+    elif grep -q '^BREAKING CHANGE' <<<"$breaking_bodies"; then
       BREAKING=true
     else
       BREAKING=false
@@ -1441,7 +1478,7 @@ else
     PUB_B64=""
     if [[ "$DRY_RUN" != "1" ]]; then
       PUB_B64=$(openssl pkey -in "$KUSO_RELEASE_PRIVATE_KEY" -pubout -outform DER 2>/dev/null \
-        | tail -c 32 | openssl base64 -A)
+        | tail -c 32 | openssl base64 -A || true)
     fi
     cat <<NEXT
 
@@ -1466,7 +1503,7 @@ NEXT
 
   if [[ -n "$EMBEDDED_RELEASE_PUB" && -f "$KUSO_RELEASE_PRIVATE_KEY" ]]; then
     KEY_PUB_B64=$(openssl pkey -in "$KUSO_RELEASE_PRIVATE_KEY" -pubout -outform DER 2>/dev/null \
-      | tail -c 32 | openssl base64 -A)
+      | tail -c 32 | openssl base64 -A || true)
     if [[ "$KEY_PUB_B64" != "$EMBEDDED_RELEASE_PUB" ]]; then
       fail "release signing key ${KUSO_RELEASE_PRIVATE_KEY} (public ${KEY_PUB_B64:-<unreadable>}) does not match server-go/internal/updater/releasekey.pub (${EMBEDDED_RELEASE_PUB})"
     fi
@@ -1844,6 +1881,7 @@ if [[ "${KUSO_RELEASE_COMMIT:-0}" == "1" ]]; then
     # The incident-agent digest pin from step 2a'.
     server-go/internal/incidents/jobs.go
     deploy/incident-agent-refresher.yaml
+    deploy/incident-bot.yaml
     # The build-image digest pins from step 4-pre.
     server-go/internal/buildcontroller/imagepins.go
     # The backup-image digest pin from step 4-pre.

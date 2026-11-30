@@ -22,7 +22,7 @@ volumes_df="$(docker system df -v 2>/dev/null | awk 'NF == 3 { print $1, $3 }' |
 printf '  %-18s %-8s %-22s %-12s %s\n' NAME STATE PORTS MEMORY VOLUMES
 for n in $nodes; do
   state="$(docker inspect -f '{{.State.Status}}' "${n}-node" 2>/dev/null || echo missing)"
-  ports="$(docker inspect -f '{{range $k, $v := .HostConfig.PortBindings}}{{range $v}}{{.HostPort}} {{end}}{{end}}' "${n}-node" 2>/dev/null | tr ' ' '\n' | sort -un | xargs)"
+  ports="$(docker inspect -f '{{range $k, $v := .HostConfig.PortBindings}}{{range $v}}{{.HostPort}} {{end}}{{end}}' "${n}-node" 2>/dev/null | tr ' ' '\n' | sort -un | xargs || true)"
   mem="-"
   [[ "$state" == "running" ]] && mem="$(docker stats --no-stream --format '{{.MemUsage}}' "${n}-node" | cut -d/ -f1 | xargs)"
   vols="$(awk -v p="${n}_" 'index($1, p) == 1 { printf "%s=%s ", substr($1, length(p) + 1), $2 }' <<<"$volumes_df")"
