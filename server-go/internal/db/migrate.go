@@ -86,13 +86,16 @@ func (d *DB) runMigrations(ctx context.Context) error {
 	// 2. Bookkeeping table. Created via the baseline path's idempotent
 	//    style so it exists before we read it (and on an old DB that
 	//    predates it).
-	if _, err := d.ExecContext(ctx, `
+	if err := retryCatalogRace(func() error {
+		_, err := d.ExecContext(ctx, `
 		CREATE TABLE IF NOT EXISTS "SchemaMigration" (
 			"version"   INTEGER PRIMARY KEY,
 			"name"      TEXT NOT NULL,
 			"checksum"  TEXT NOT NULL,
 			"appliedAt" TIMESTAMPTZ NOT NULL DEFAULT now()
-		)`); err != nil {
+		)`)
+		return err
+	}); err != nil {
 		return fmt.Errorf("db: ensure SchemaMigration: %w", err)
 	}
 
