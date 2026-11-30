@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"kuso/pkg/kusoApi"
 )
 
 var (
@@ -16,6 +18,7 @@ var (
 	applyDryRun        bool
 	applyRotateSecrets bool
 	applyYes           bool
+	applyAdoptData     bool
 )
 
 func init() {
@@ -23,6 +26,7 @@ func init() {
 	applyCmd.Flags().BoolVar(&applyDryRun, "dry-run", false, "show the plan without writing")
 	applyCmd.Flags().BoolVar(&applyRotateSecrets, "rotate-secrets", false, "re-mint generated ({generate: …}) secrets even if they already exist (default: generate-once)")
 	applyCmd.Flags().BoolVarP(&applyYes, "yes", "y", false, "skip the confirmation when the plan deletes services, addons or crons (prune: true) or makes a destructive change")
+	applyCmd.Flags().BoolVar(&applyAdoptData, "adopt-data", false, "bring back the kept data of deleted addons the file declares, instead of refusing to create them (project admin)")
 	rootCmd.AddCommand(applyCmd)
 }
 
@@ -91,7 +95,9 @@ is not a terminal).`,
 			}
 		}
 
-		resp, err := api.ApplyConfig(project, body, applyDryRun, applyRotateSecrets)
+		resp, err := api.ApplyWith(project, body, kusoApi.ApplyOptions{
+			DryRun: applyDryRun, RotateSecrets: applyRotateSecrets, AdoptData: applyAdoptData,
+		})
 		if err != nil {
 			return fmt.Errorf("apply: %w", err)
 		}

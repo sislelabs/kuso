@@ -1461,8 +1461,16 @@ func (h *ProjectsHandler) Apply(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "plan failed")
 		return
 	}
+	if err := h.Reconciler.MarkRetained(ctx, plan, f.Project); err != nil {
+		h.Logger.Warn("apply: kept addon data not checked", "project", f.Project, "err", err)
+	}
 	if r.URL.Query().Get("dryRun") == "1" {
 		writeJSON(w, http.StatusOK, plan)
+		return
+	}
+	adopt := r.URL.Query().Get("adoptData") == "1"
+	// Same bar as the reattach route: it exposes old data again.
+	if adopt && len(plan.AddonsRetained) > 0 && !requireProjectAccess(ctx, w, h.DB, f.Project, db.ProjectRoleAdmin) {
 		return
 	}
 	if len(plan.ExecChanges) > 0 && !callerCanReadSecrets(ctx, h.DB, f.Project) {
@@ -1480,7 +1488,11 @@ func (h *ProjectsHandler) Apply(w http.ResponseWriter, r *http.Request) {
 	h.Logger.Info("apply: planned", "project", f.Project, "plan", plan.Summary())
 	// ?rotateSecrets=1 forces generated secrets to be re-minted (the
 	// deliberate escape hatch); the default is generate-once.
-	opts := spec.ApplyOpts{RotateSecrets: r.URL.Query().Get("rotateSecrets") == "1"}
+	opts := spec.ApplyOpts{
+		RotateSecrets: r.URL.Query().Get("rotateSecrets") == "1",
+		AdoptData:     adopt,
+		InstanceAdmin: isInstanceAdmin(ctx),
+	}
 	if h.Audit != nil {
 		h.Audit.Log(ctx, audit.Entry{
 			User:     auditUser(ctx),

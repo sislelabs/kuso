@@ -355,6 +355,17 @@ type fakeAddons struct {
 	added   []string
 	updated []addonsUpdateCall
 	deleted []string
+	kept    []addons.RetainedAddon
+	adopted []string
+}
+
+func (f *fakeAddons) ListRetained(context.Context, string) ([]addons.RetainedAddon, error) {
+	return f.kept, nil
+}
+
+func (f *fakeAddons) Reattach(_ context.Context, _, name string, _ addons.ReattachRequest) (*kube.KusoAddon, error) {
+	f.adopted = append(f.adopted, name)
+	return &kube.KusoAddon{}, nil
 }
 
 func (f *fakeAddons) Add(_ context.Context, _ string, req addons.CreateAddonRequest) (*kube.KusoAddon, error) {

@@ -51,10 +51,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 
 	"gopkg.in/yaml.v3"
 
+	"kuso/server/internal/addons"
 	"kuso/server/internal/crons"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/projects"
@@ -541,12 +543,40 @@ type Plan struct {
 	// command). Applying them takes the project admin role.
 	ExecChanges []ExecChange `json:"execChanges,omitempty"`
 
+	// AddonsRetained lists the addons to create whose data an earlier
+	// delete kept. Creating them is refused; ApplyOpts.AdoptData brings
+	// that data back instead.
+	AddonsRetained []RetainedAddon `json:"addonsRetained,omitempty"`
+
+	// badRefs holds, per service, the new ${{ }} refs that can't work.
+	// Apply refuses that service's create or env write.
+	badRefs map[string][]string
 	// svcPatch / svcEnvChanged carry what PlanFor computed to Apply in
 	// the same process, so apply sends exactly the diff the plan shows.
 	// Absent (a hand-built plan) → Apply falls back to the full
 	// declarative request.
 	svcPatch      map[string]projects.PatchServiceRequest
 	svcEnvChanged map[string]bool
+}
+
+// RetainedAddon is the kept data behind an addon the plan would create.
+type RetainedAddon struct {
+	Name    string `json:"name"`
+	Kind    string `json:"kind"`
+	Version string `json:"version,omitempty"`
+	// NeedsAdmin: only an instance admin can bring it back.
+	NeedsAdmin bool `json:"needsAdmin,omitempty"`
+}
+
+// MarkRetained notes which planned addon creates have kept data.
+func (p *Plan) MarkRetained(project string, kept []addons.RetainedAddon) {
+	for _, k := range kept {
+		if !slices.Contains(p.AddonsToCreate, k.Name) {
+			continue
+		}
+		p.AddonsRetained = append(p.AddonsRetained, RetainedAddon{Name: k.Name, Kind: k.Kind, Version: k.Version, NeedsAdmin: k.NeedsAdmin})
+		p.Warnings = append(p.Warnings, fmt.Sprintf("addon:%s: the data of a deleted %s is still there, so apply won't create it empty; bring that data back with --adopt-data, or remove it with: kuso project addon delete %s %s --purge-data", k.Name, k.Name, project, k.Name))
+	}
 }
 
 // ResourceChange is the field-level diff for one resource, keyed
@@ -606,6 +636,7 @@ func PlanFor(ctx context.Context, k *kube.Client, namespace string, f *File) (*P
 	plan := &Plan{
 		svcPatch:      map[string]projects.PatchServiceRequest{},
 		svcEnvChanged: map[string]bool{},
+		badRefs:       map[string][]string{},
 	}
 
 	// Services: by name (the YAML name maps to the short service
@@ -625,6 +656,20 @@ func PlanFor(ctx context.Context, k *kube.Client, namespace string, f *File) (*P
 		}
 	}
 	envs := newEnvDiffer(ctx, k, namespace, f.Project, projectSvcs)
+	liveAddons, err := k.ListKusoAddons(ctx, namespace)
+	if err != nil {
+		return nil, fmt.Errorf("list addons: %w", err)
+	}
+	refs := newRefChecker(ctx, k, namespace, f, projectSvcs, liveAddons, envs)
+	checkRefs := func(name string, live *kube.KusoService, s ServiceSpec) {
+		all, fresh := refs.problems(live, s)
+		for _, msg := range all {
+			plan.Warnings = append(plan.Warnings, "service:"+name+": "+msg)
+		}
+		if len(fresh) > 0 {
+			plan.badRefs[name] = fresh
+		}
+	}
 	liveSvcByShort := map[string]bool{}
 	for i := range liveSvcs {
 		ls := &liveSvcs[i]
@@ -638,6 +683,7 @@ func PlanFor(ctx context.Context, k *kube.Client, namespace string, f *File) (*P
 			plan.ServicesToDelete = append(plan.ServicesToDelete, short)
 			continue
 		}
+		checkRefs(short, ls, desired)
 		req, fields := diffServiceSpec(ls, desired)
 		envFields, crEnvChanged, warns := envs.diff(ls, short, desired)
 		plan.Warnings = append(plan.Warnings, warns...)
@@ -657,6 +703,7 @@ func PlanFor(ctx context.Context, k *kube.Client, namespace string, f *File) (*P
 	for name, s := range desiredSvcs {
 		if !liveSvcByShort[name] {
 			plan.ServicesToCreate = append(plan.ServicesToCreate, name)
+			checkRefs(name, nil, s)
 			if ex := projects.ExecCreateFields(serviceCreateReq(s), f.DefaultRepo); len(ex) > 0 {
 				plan.ExecChanges = append(plan.ExecChanges, ExecChange{Resource: "service:" + name, Fields: ex})
 			}
@@ -671,10 +718,6 @@ func PlanFor(ctx context.Context, k *kube.Client, namespace string, f *File) (*P
 	desiredAddons := map[string]AddonSpec{}
 	for _, a := range f.Addons {
 		desiredAddons[a.Name] = a
-	}
-	liveAddons, err := k.ListKusoAddons(ctx, namespace)
-	if err != nil {
-		return nil, fmt.Errorf("list addons: %w", err)
 	}
 	liveAddonByName := map[string]bool{}
 	for _, la := range liveAddons {

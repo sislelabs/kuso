@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -34,6 +35,8 @@ type addonsReconciler interface {
 	Add(ctx context.Context, project string, req addons.CreateAddonRequest) (*kube.KusoAddon, error)
 	Update(ctx context.Context, project, name string, req addons.UpdateAddonRequest) (*kube.KusoAddon, error)
 	Delete(ctx context.Context, project, addon string) error
+	ListRetained(ctx context.Context, project string) ([]addons.RetainedAddon, error)
+	Reattach(ctx context.Context, project, name string, req addons.ReattachRequest) (*kube.KusoAddon, error)
 }
 
 // cronsReconciler is the slice of crons.Service that Apply uses.
@@ -74,8 +77,28 @@ type Reconciler struct {
 // ApplyOpts tunes a single Apply run. RotateSecrets forces generated
 // secrets to be re-minted even when they already exist (the deliberate
 // escape hatch — a normal apply is generate-once and never rotates).
+//
+// AdoptData brings back the kept data of addons the plan would create
+// (Plan.AddonsRetained). InstanceAdmin: the caller may also bring back data
+// kuso can't tie to this project.
 type ApplyOpts struct {
 	RotateSecrets bool
+	AdoptData     bool
+	InstanceAdmin bool
+}
+
+// MarkRetained fills plan.AddonsRetained. Best-effort: without it an addon
+// create over kept data is still refused.
+func (r *Reconciler) MarkRetained(ctx context.Context, plan *Plan, project string) error {
+	if r.Addons == nil || len(plan.AddonsToCreate) == 0 {
+		return nil
+	}
+	kept, err := r.Addons.ListRetained(ctx, project)
+	if err != nil {
+		return err
+	}
+	plan.MarkRetained(project, kept)
+	return nil
 }
 
 // ApplyResult is what the API returns: the plan we executed plus a
@@ -144,6 +167,14 @@ func (r *Reconciler) Apply(ctx context.Context, plan *Plan, f *File, opts ApplyO
 
 	for _, name := range plan.AddonsToCreate {
 		a := desiredAddons[name]
+		if i := slices.IndexFunc(plan.AddonsRetained, func(k RetainedAddon) bool { return k.Name == name }); i >= 0 && opts.AdoptData {
+			if _, err := r.Addons.Reattach(ctx, f.Project, name, addons.ReattachRequest{
+				Kind: a.Kind, Version: a.Version, Database: a.Database, Admin: opts.InstanceAdmin,
+			}); err != nil {
+				out.Errors = append(out.Errors, StepError{Resource: "addon:" + name, Op: "reattach", Message: err.Error()})
+			}
+			continue
+		}
 		if _, err := r.Addons.Add(ctx, f.Project, addonCreateReq(a)); err != nil {
 			out.Errors = append(out.Errors, StepError{Resource: "addon:" + name, Op: "create", Message: err.Error()})
 			continue
@@ -186,6 +217,11 @@ func (r *Reconciler) Apply(ctx context.Context, plan *Plan, f *File, opts ApplyO
 			})
 			continue
 		}
+		if bad := plan.badRefs[name]; len(bad) > 0 {
+			skippedCreate[name] = true
+			out.Errors = append(out.Errors, StepError{Resource: "service:" + name, Op: "create", Message: strings.Join(bad, "; ")})
+			continue
+		}
 		req := serviceCreateReq(desiredSvcs[name])
 		if _, err := r.Projects.AddService(ctx, f.Project, req); err != nil {
 			out.Errors = append(out.Errors, StepError{Resource: "service:" + name, Op: "create", Message: err.Error()})
@@ -212,6 +248,10 @@ func (r *Reconciler) Apply(ctx context.Context, plan *Plan, f *File, opts ApplyO
 		// mapToEnvVars(nil) returns an empty slice and SetEnv applies
 		// that as a full replace (svc.Spec.EnvVars = []), so omitting
 		// env: clears existing vars rather than leaving them stale.
+		if bad := plan.badRefs[name]; len(bad) > 0 {
+			out.Errors = append(out.Errors, StepError{Resource: "service:" + name, Op: "env", Message: strings.Join(bad, "; ")})
+			continue
+		}
 		envVars := mapToEnvVars(desiredSvcs[name].Env)
 		if err := r.resolveMaskedEnv(ctx, f.Project, name, envVars); err != nil {
 			// Refuse the WHOLE env write, not just the masked key: env
