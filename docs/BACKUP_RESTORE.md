@@ -4,15 +4,16 @@ This is the canonical day-2 doc for protecting the kuso control-plane DB. If you
 
 ## What lives where
 
-kuso has three distinct kinds of state. They have different recovery stories.
+kuso has four distinct kinds of state. They have different recovery stories.
 
 | State | Lives in | Lost if you lose it |
 | --- | --- | --- |
 | Control-plane data | Postgres (`kuso-postgres` CloudNativePG Cluster, or external managed Postgres pointed at by `kuso-postgres-conn`) | Users, sessions, password hashes, TOTP seeds, OAuth tokens, node SSH keys, audit log, webhooks, invites, node metrics, notifications, `LogLine` |
 | Kubernetes-native state | etcd / k3s | All `KusoProject` / `KusoService` / `KusoEnvironment` / `KusoAddon` / `KusoBuild` / `KusoCron` / `KusoRun` CRs, plus every Deployment / Service / Ingress kuso ever created, and all Secrets: the GitHub App key (`kuso-github-app`), instance DSNs (`kuso-instance-shared`), the JWT key (`kuso-server-secrets`), service env values, addon passwords and backup keys |
 | Addon data | Per-addon PVC inside the addon's own StatefulSet (or CNPG cluster volumes for HA Postgres) | Postgres / MySQL / Redis / Mongo data |
+| Service volumes | One PVC per `volumes` entry and environment | Uploads, SQLite files, anything an app keeps on disk |
 
-Back up all three. The database dump holds no kube objects, and a rebuilt cluster without the second row has no projects, no GitHub App and no env values. The [cluster state archive](#the-cluster-state-archive) covers that row; addon volumes have `kuso addon-backup` (below). The registry's images and service volumes have no backup.
+Back up all four. The database dump holds no kube objects, and a rebuilt cluster without the second row has no projects, no GitHub App and no env values. The [cluster state archive](#the-cluster-state-archive) covers that row; addons have `kuso addon-backup` and [service volumes](#service-volumes) have `kuso service volume backup`, both below. The registry's images have no backup.
 
 ## Daily: snapshot the metadata DB
 
@@ -126,6 +127,12 @@ You need a fresh `install.sh` run on a new box, then a `kuso restore` of the las
    kuso addon-backup restore <project> <addon> <key> --confirm <addon> --skip-snapshot
    ```
    An addon with point-in-time recovery shows its old window after the adopt step; `kuso addon-backup pitr restore` brings it back into a new addon.
+   Service volumes work the same way. Adopt each environment's backups, then restore each volume:
+   ```bash
+   kuso api POST admin/backups/adopt -f project=<project> -f environment=<env-cr-name> -f confirm=<project>/<env-cr-name>
+   kuso service volume backup list <project> <service> <volume>
+   kuso service volume backup restore <project> <service> <volume> <key> --confirm <volume> --skip-snapshot --wait
+   ```
 6. Rebuild the images, which lived on the old box: `kuso registry rebuild --all --only-missing`.
 
 For warm-spare DR (faster than re-running install), point `kuso-postgres-conn` at managed Postgres with cross-region replication and snapshot the etcd / k3s state separately. Out of the box this isn't a one-button thing — you wire it up.
@@ -190,6 +197,38 @@ The same controls are on the addon's Backups tab.
 ### S3 addon snapshots are full copies
 
 Each scheduled run of an s3 addon copies the whole bucket into a new `<project>/<addon>/<timestamp>/` prefix. Nothing is shared between snapshots, so the backup bucket holds about bucket size × number of kept snapshots, and every run transfers the whole bucket again. A 50 GiB upload bucket with the default 14-day retention takes roughly 700 GiB, and `retentionDays: 0` (keep forever) grows without limit. Size retention to the bucket, or use a backup provider whose bucket versioning or lifecycle rules you already pay for. Incremental snapshots would need a new snapshot layout that restore understands, which kuso does not have yet.
+
+## Service volumes
+
+```bash
+kuso service volume backup enable  <project> <service> <volume>          # nightly, kept 14 days
+kuso service volume backup status  <project> <service>
+kuso service volume backup run     <project> <service> <volume> --wait   # now, no schedule needed
+kuso service volume backup list    <project> <service> <volume>
+kuso service volume backup restore <project> <service> <volume> <key> --into <new-volume> --wait
+kuso service volume backup restore <project> <service> <volume> <key> --confirm <volume> --wait
+```
+
+The same controls are in the service's settings, under Volumes. Backup storage must be configured first (`kuso backup settings set`).
+
+**What is stored.** One encrypted `.tar.gz` per run under `<project>/.volumes/<environment>/<volume>/`, streamed straight to the bucket, with owners, modes, links, sparse files, extended attributes and ACLs. Device nodes, sockets and `lost+found` are left out. A manifest beside it holds the checksum and a signature; an archive without its manifest is a run that failed, and is neither listed nor restored. Each environment has its own key, in the `<environment>-volumes-backup-key` Secret. `kuso backup keys export` and the cluster state archive both include it.
+
+**Schedules are for production.** Previews, named environments and environment clones never inherit one. You can back up and restore any environment by hand with `--env`. A sleeping or stopped service is backed up too. Marketplace apps with volumes get a nightly schedule when the instance has backup storage; the install notes say which way it went.
+
+**Consistency.** The copy is taken while the app runs. kuso checks whether any file changed meanwhile, tries up to three times to find a quiet moment, and otherwise marks the result `changed`. An embedded database (SQLite, LevelDB) in such a copy can be damaged. `--stop` (the `stopDuring` setting) stops the service for the copy and starts it again: a short outage each run, cut off after an hour. kuso-server does the stopping, so while it is down such a run waits, and a service it has already stopped stays stopped until it is back.
+
+**Restoring.** Everything is verified before anything is unpacked: the checksum, and a signature that ties the archive to this volume.
+
+- `--into <name>` makes a new volume and touches nothing in use. Mount it with `kuso service volume add <project> <service> <name> --mount <path>` once the restore is done. Run it again with the same name to overwrite an attempt.
+- In place (`--confirm <volume>`) stops the service, saves the current files as a `pre-restore` backup (`--skip-snapshot` opts out), unpacks beside them and swaps. It needs free space for both copies. Until the swap, any failure leaves the volume as it was. If the swap itself is interrupted, the restored copy is in `.kuso-restore` and running the restore again finishes it. The service starts again whether the restore worked or not. If its pods don't stop within ten minutes the restore is dropped without running.
+
+**Retention.** Each scheduled run deletes backups older than `retentionDays`, except the newest three of each kind (scheduled, manual, pre-restore). 0 keeps them forever.
+
+**Deleting an environment** deletes its disks. The backups and their key stay. A new environment of the same name doesn't see them until an instance admin adopts them (the command in Path C); until then `kuso backup` lists them as orphans, as `.volumes/<environment>`.
+
+**Health.** `kuso backup health` shows every production volume. One without a working backup is not healthy there; only a scheduled backup that fails sends the backup alert.
+
+**Limits.** The copy needs the node that has the disk: with network storage that attaches to one node, a scheduled run that lands elsewhere waits and fails after six hours. A `ReadWriteOncePod` volume can only be backed up with the service stopped. There is no incremental copy; every run uploads the whole volume.
 
 ## Image registry
 
