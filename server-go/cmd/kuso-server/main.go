@@ -32,6 +32,7 @@ import (
 	"kuso/server/internal/audit"
 	"kuso/server/internal/auth"
 	"kuso/server/internal/backuphealth"
+	"kuso/server/internal/backupjobs"
 	"kuso/server/internal/buildcontroller"
 	"kuso/server/internal/buildkit"
 	"kuso/server/internal/buildkittls"
@@ -1919,6 +1920,9 @@ func main() {
 					Logger:    logger.With("component", "volbackup"),
 					Beat:      func() { serverstate.LoopHeartbeat(serverstate.LoopVolumeBackup) },
 				}).Run(workCtx)
+			})
+			goSafe(logger, "backup-jobs", func() {
+				(&backupjobs.Watcher{Kube: kubeClient, Notify: notifyDisp, Logger: logger.With("component", "backup-jobs")}).Run(workCtx)
 			})
 			goSafe(logger, "clusterstate", func() {
 				(&clusterstate.Archiver{Kube: kubeClient, Namespace: *namespace, Logger: logger.With("component", "clusterstate")}).Run(workCtx)
