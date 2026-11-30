@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -67,6 +68,9 @@ type buildSummary struct {
 	NotPromotedReason string        `json:"notPromotedReason,omitempty"`
 	QueuePosition     int           `json:"queuePosition,omitempty"`
 	LiveEnvs          []string      `json:"liveEnvs,omitempty"`
+	// ServingEnvs: envs whose ready pods run this build; nil when the
+	// server doesn't report it.
+	ServingEnvs []string `json:"servingEnvs"`
 	// Existing is set on a trigger response that coalesced into a build
 	// already in flight instead of starting a new one.
 	Existing bool `json:"existing,omitempty"`
@@ -122,8 +126,16 @@ func promotionNotes(s buildSummary) string {
 	if s.NotPromotedReason != "" {
 		b.WriteString("\n  not promoted: " + s.NotPromotedReason)
 	}
-	if len(s.LiveEnvs) > 0 {
-		b.WriteString("\n  live on: " + strings.Join(s.LiveEnvs, ", "))
+	if s.ServingEnvs == nil && len(s.LiveEnvs) > 0 {
+		b.WriteString("\n  deployed to: " + strings.Join(s.LiveEnvs, ", "))
+	}
+	if len(s.ServingEnvs) > 0 {
+		b.WriteString("\n  serving on: " + strings.Join(s.ServingEnvs, ", "))
+	}
+	for _, e := range s.LiveEnvs {
+		if s.ServingEnvs != nil && !slices.Contains(s.ServingEnvs, e) {
+			b.WriteString("\n  deployed to " + e + " but NOT SERVING there; call wait or diagnose")
+		}
 	}
 	if s.FailureClass != nil && s.FailureClass.Kind != "" {
 		b.WriteString("\n  failure class: " + s.FailureClass.Kind)
@@ -163,7 +175,7 @@ func newestBuild(ctx context.Context, client *kusoclient.Client, args buildStatu
 func registerBuild(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "Build and deploy", effect: overwrite, structured: true}, &mcp.Tool{
 		Name:        "build",
-		Description: "Trigger a build of a service from a branch head or a full commit SHA (ref). REQUIRES confirm=true — a build without compileOnly promotes a new image to the live environment (a production deploy). Mutating; refused in --read-only mode. Returns the created build's id + status. Poll build_status to follow it to succeeded/failed.",
+		Description: "Trigger a build of a service from a branch head or a full commit SHA (ref). REQUIRES confirm=true — a build without compileOnly promotes a new image to the live environment (a production deploy). Mutating; refused in --read-only mode. Returns the build id; pass it to wait, which says whether its pods serve.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args buildArgs) (*mcp.CallToolResult, buildSummary, error) {
 		if args.Project == "" || args.Service == "" {
 			return nil, buildSummary{}, errors.New("project and service are required")
@@ -184,7 +196,7 @@ func registerBuild(server *mcp.Server, client *kusoclient.Client) {
 
 	addTool(server, toolOpts{title: "Build status", effect: reads}, &mcp.Tool{
 		Name:        "build_status",
-		Description: "Get the newest build's status for a service (status is one of pending/building/succeeded/failed/…), optionally only for one env or branch. Read-only. Use after build to follow a deploy; the errorMessage field carries the failure cause for failed builds.",
+		Description: "The newest build of a service, optionally of one env or branch: status, failure cause, and the environments whose pods run it. Read-only. succeeded means built, not serving: use wait for that.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args buildStatusArgs) (*mcp.CallToolResult, buildSummary, error) {
 		if args.Project == "" || args.Service == "" {
 			return nil, buildSummary{}, errors.New("project and service are required")

@@ -59,6 +59,11 @@ func (o toolOpts) annotations() *mcp.ToolAnnotations {
 // a client loads up front, and the text says the same.
 func addTool[In, Out any](server *mcp.Server, o toolOpts, t *mcp.Tool, h mcp.ToolHandlerFor[In, Out]) {
 	t.Annotations = o.annotations()
+	schema, err := inputSchema[In]()
+	if err != nil {
+		panic(fmt.Sprintf("tool %s: %v", t.Name, err)) // a bad struct tag; every test run hits it
+	}
+	t.InputSchema = schema
 	mcp.AddTool(server, t, func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
 		res, out, err := h(ctx, req, in)
 		if err != nil {

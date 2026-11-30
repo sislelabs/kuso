@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"reflect"
 	"regexp"
@@ -116,14 +117,14 @@ func TestManageAddonAdvertisesExactKinds(t *testing.T) {
 	if !ok {
 		t.Fatal("manageAddonArgs has no Kind field")
 	}
-	kindHint := field.Tag.Get("jsonschema")
+	kindHint := field.Tag.Get("enum")
 
 	for _, k := range implementedAddonKinds {
 		if !strings.Contains(desc, k) {
 			t.Errorf("manage_addon description omits implemented kind %q", k)
 		}
 		if !strings.Contains(kindHint, k) {
-			t.Errorf("manage_addon kind jsonschema hint omits implemented kind %q", k)
+			t.Errorf("manage_addon kind enum omits implemented kind %q", k)
 		}
 	}
 	for _, k := range reservedAddonKinds {
@@ -131,7 +132,7 @@ func TestManageAddonAdvertisesExactKinds(t *testing.T) {
 			t.Errorf("manage_addon description advertises reserved kind %q", k)
 		}
 		if strings.Contains(kindHint, k) {
-			t.Errorf("manage_addon kind jsonschema hint advertises reserved kind %q", k)
+			t.Errorf("manage_addon kind enum advertises reserved kind %q", k)
 		}
 	}
 }
@@ -151,7 +152,8 @@ func TestToolDescriptionsReferenceOnlyRegisteredTools(t *testing.T) {
 	}
 	for _, tool := range tools {
 		for _, tok := range snakeToken.FindAllString(tool.Description, -1) {
-			if !registered[tok] {
+			schema, _ := json.Marshal(tool.InputSchema)
+			if !registered[tok] && !strings.Contains(string(schema), `"`+tok+`"`) {
 				t.Errorf("tool %q description references %q, which is not a registered tool", tool.Name, tok)
 			}
 		}

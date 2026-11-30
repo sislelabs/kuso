@@ -87,8 +87,8 @@ func TestToolDefinitionsStaySmall(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("%d bytes of tool definitions", len(raw))
-	if len(raw) > 46_000 {
-		t.Errorf("tool definitions are %d bytes; keep them under 46000", len(raw))
+	if len(raw) > 45_000 {
+		t.Errorf("tool definitions are %d bytes; keep them under 45000", len(raw))
 	}
 }
 
@@ -98,13 +98,36 @@ func TestAnnotationsMatchBehaviour(t *testing.T) {
 	args := map[string]any{
 		"project": "shop", "service": "api", "addon": "db", "name": "x", "host": "h.example.com", "key": "K", "value": "v",
 		"run": "r", "build": "b", "yaml": "project: shop\n", "query": "select 1", "command": []string{"true"}, "repo_url": "https://x/y",
-		"subscribe": []string{"db"}, "envVars": []map[string]string{{"name": "A", "value": "b"}}, "confirm": true,
+		"subscribe": []string{"db"}, "timeoutSeconds": 1, "mountPath": "/data", "envVars": []map[string]string{{"name": "A", "value": "b"}}, "confirm": true,
 	}
-	actions := map[string]string{"manage_addon": "add", "manage_cron": "run", "manage_domain": "add", "manage_environment": "create", "manage_backup": "run", "manage_service": "restart"}
+	actions := map[string]string{"manage_addon": "add", "manage_cron": "run", "manage_domain": "add", "manage_environment": "create", "manage_backup": "run", "manage_service": "restart", "manage_volume": "add"}
+	all := listAllTools(t, newFullSurfaceSession(t))
 	for _, readOnly := range []bool{false, true} {
 		sess, reqs := fullSession(t, readOnly, reply(`{}`))
-		for _, tool := range listAllTools(t, sess) {
-			if readOnly == tool.Annotations.ReadOnlyHint {
+		if readOnly {
+			// A read-only session isn't offered the writers at all.
+			for _, tool := range listAllTools(t, sess) {
+				if !tool.Annotations.ReadOnlyHint {
+					t.Errorf("%s is listed in read-only mode", tool.Name)
+				}
+			}
+			for _, tool := range all {
+				if tool.Annotations.ReadOnlyHint {
+					continue
+				}
+				if res, err := sess.CallTool(context.Background(), &mcp.CallToolParams{Name: tool.Name, Arguments: args}); err == nil && !res.IsError {
+					t.Errorf("%s was not refused in read-only mode", tool.Name)
+				}
+			}
+			for _, r := range reqs() {
+				if r.Method != http.MethodGet {
+					t.Errorf("read-only sent %s %s", r.Method, r.Path)
+				}
+			}
+			continue
+		}
+		for _, tool := range all {
+			if !tool.Annotations.ReadOnlyHint {
 				continue
 			}
 			schema, _ := json.Marshal(tool.InputSchema)
@@ -126,7 +149,7 @@ func TestAnnotationsMatchBehaviour(t *testing.T) {
 				}
 			}
 			before := len(reqs())
-			res, err := sess.CallTool(context.Background(), &mcp.CallToolParams{Name: tool.Name, Arguments: call})
+			_, err := sess.CallTool(context.Background(), &mcp.CallToolParams{Name: tool.Name, Arguments: call})
 			if err != nil {
 				t.Errorf("%s: %v", tool.Name, err)
 				continue
@@ -135,9 +158,6 @@ func TestAnnotationsMatchBehaviour(t *testing.T) {
 				if r.Method != http.MethodGet && !strings.Contains(r.Path, "dryRun=1") && !strings.HasSuffix(r.Path, "/sql/query") {
 					t.Errorf("%s (readOnly=%v) sent %s %s", tool.Name, readOnly, r.Method, r.Path)
 				}
-			}
-			if readOnly && !res.IsError {
-				t.Errorf("%s was not refused in read-only mode", tool.Name)
 			}
 		}
 	}
@@ -347,7 +367,19 @@ func TestManageToolsGateAndSend(t *testing.T) {
 		{"manage_cron", map[string]any{"action": "delete", "name": "n"}, ""},
 		{"manage_cron", map[string]any{"action": "delete", "name": "n", "confirmName": "n"}, `DELETE /api/projects/shop/crons/n `},
 		{"manage_domain", map[string]any{"action": "add", "service": "api", "host": "a.b"}, `POST /api/projects/shop/services/api/domains {"host":"a.b","tls":true}`},
+		{"manage_domain", map[string]any{"action": "add", "service": "api", "host": "a.b", "redirectTo": "c.d", "replace": true, "env": "staging"}, `POST /api/projects/shop/services/api/envs/staging/domains {"host":"a.b","redirectTo":"c.d","replace":true}`},
 		{"manage_domain", map[string]any{"action": "remove", "service": "api", "host": "a.b", "env": "staging"}, ""},
+		{"manage_domain", map[string]any{"action": "nope", "service": "api", "host": "a.b"}, ""},
+		{"manage_environment", map[string]any{"action": "maintenance_on", "service": "api", "name": "production", "message": "back soon"}, `PUT /api/projects/shop/services/api/envs/production/maintenance {"enabled":true,"message":"back soon"}`},
+		{"manage_environment", map[string]any{"action": "protect", "service": "api", "name": "staging"}, `PUT /api/projects/shop/services/api/envs/staging/password {"password":"","username":""}`},
+		{"manage_environment", map[string]any{"action": "unprotect", "service": "api", "name": "staging"}, `DELETE /api/projects/shop/services/api/envs/staging/password `},
+		{"manage_backup", map[string]any{"action": "pitr_enable", "addon": "db"}, `PUT /api/projects/shop/addons/db/pitr {"enabled":true}`},
+		{"manage_backup", map[string]any{"action": "pitr_restore", "addon": "db", "into": "db2"}, ""},
+		{"manage_backup", map[string]any{"action": "pitr_restore", "addon": "db", "into": "db2", "to": "2026-11-30T14:32:07Z"}, `POST /api/projects/shop/addons/db/pitr/restore {"into":"db2","targetTime":"2026-11-30T14:32:07Z"}`},
+		{"manage_volume", map[string]any{"action": "add", "service": "api", "name": "data"}, ""},
+		{"manage_volume", map[string]any{"action": "remove", "service": "api", "name": "data"}, ""},
+		{"run", map[string]any{"service": "api", "command": []string{"x"}, "environment": "staging"}, `POST /api/projects/shop/services/api/envs/staging/runs {"command":["x"]}`},
+		{"run", map[string]any{"service": "api", "command": []string{"x"}}, `POST /api/projects/shop/services/api/runs {"command":["x"]}`},
 		{"manage_domain", map[string]any{"action": "remove", "service": "api", "host": "a.b", "env": "staging", "confirmName": "a.b"}, `DELETE /api/projects/shop/services/api/envs/staging/domains/a.b `},
 		{"manage_environment", map[string]any{"action": "create", "service": "api", "name": "staging"}, ""},
 		{"manage_environment", map[string]any{"action": "create", "service": "api", "name": "staging", "branch": "dev"}, `POST /api/projects/shop/services/api/envs {"branch":"dev","name":"staging","shareAddons":false}`},

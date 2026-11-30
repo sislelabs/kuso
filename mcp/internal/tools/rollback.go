@@ -197,7 +197,7 @@ func registerRollback(server *mcp.Server, client *kusoclient.Client) {
 		if out.ImageTag != "" {
 			text += fmt.Sprintf(" — now serving image tag %s", out.ImageTag)
 		}
-		text += ".\nThe helm-operator rolls the new pod; poll status to watch it become ready."
+		text += ".\nCall wait to see it serving."
 		return &mcp.CallToolResult{
 			Content: []mcp.Content{&mcp.TextContent{Text: text}},
 		}, out, nil
