@@ -50,7 +50,7 @@ kuso build wait <project> <service> [id]        # block on an in-flight build (e
 #   --dry-run prints what would build and creates NOTHING; --compile-only runs a
 #   real build on the shared builder but skips push + promotion.
 kuso redeploy <project> <service>               # alias; --branch <name>, or --ref <full 40-char sha> for one commit
-kuso build rollback <project> <service> <id>    # re-point production at an older successful build (asks; --yes; --env <e>; --previous instead of <id>)
+kuso build rollback <project> <service> <id>    # re-point production at an older successful build (asks; --yes; --env <e>; --previous instead of <id>; another branch's, PR's or env's build, and archived ones from before kuso recorded that, need --force and project admin)
 kuso build retry-release <project> <service> <id>  # re-run a RELEASE FAILED build's hook; promotes on success
 kuso build cancel <project> <service> <id>      # kill an in-flight build
 #   (branch deletes / force-pushes auto-cancel their in-flight builds)
