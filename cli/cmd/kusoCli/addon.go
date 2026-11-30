@@ -262,16 +262,19 @@ var addonUpdateCmd = &cobra.Command{
 	Use:   "update <project> <addon>",
 	Short: "Update a live addon's spec (version, size, HA, storage, database, tls)",
 	Long: `Patch an addon's spec. Only the flags you pass are changed. Some fields
-trigger a rolling restart of the addon pod; storageSize is immutable on most
-storage classes (see docs/EDIT_SAFETY.md before resizing).
+trigger a rolling restart of the addon pod.
+
+--storage-size (or a bigger --size) grows the disk where the storage class can
+expand, and is refused with the reason where it can't; a disk never shrinks.
+--version, --ha and --database can't change on a live addon: use 'kuso project
+addon upgrade' to move a Postgres to a newer major.
 
 --tls flips in-cluster wire TLS on a postgres addon: the DB pod restarts
 serving (or dropping) TLS and the conn secret re-renders with the matching
 sslmode. Subscribed services keep the OLD sslmode until their pods restart —
 redeploy or restart them after the flip.`,
-	Example: `  kuso project addon update analiz analiz-postgres --version 17
+	Example: `  kuso project addon update analiz analiz-postgres --storage-size 50Gi
   kuso project addon update analiz analiz-cache --size medium
-  kuso project addon update analiz analiz-postgres --ha
   kuso project addon update analiz analiz-postgres --tls require`,
 	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -338,7 +341,7 @@ func init() {
 	projectAddonCmd.AddCommand(addonUpdateCmd)
 	addonUpdateCmd.Flags().StringVar(&addonUpdateVersion, "version", "", "chart/image version")
 	addonUpdateCmd.Flags().StringVar(&addonUpdateSize, "size", "", "tier: small|medium|large")
-	addonUpdateCmd.Flags().StringVar(&addonUpdateStorageSize, "storage-size", "", "PVC size, e.g. 20Gi (immutable on most storage classes)")
+	addonUpdateCmd.Flags().StringVar(&addonUpdateStorageSize, "storage-size", "", "disk size, e.g. 20Gi (can only grow, and only where the storage class can expand)")
 	addonUpdateCmd.Flags().StringVar(&addonUpdateDatabase, "database", "", "default database name")
 	addonUpdateCmd.Flags().BoolVar(&addonUpdateHA, "ha", false, "enable high-availability (multi-replica)")
 	addonUpdateCmd.Flags().StringVar(&addonUpdateTLS, "tls", "", "in-cluster wire TLS for postgres: disable|require (restart subscribed services after flipping)")
