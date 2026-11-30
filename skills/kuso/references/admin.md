@@ -46,6 +46,7 @@ kuso group update <id> --name … | kuso group tenancy set <id> --project shop=e
 kuso token list --all
 kuso token create --name n --user <id>            # for someone else
 kuso token revoke <id> --any
+kuso invite create --role editor --expires-in 7d  # prints the link once; list doesn't repeat it
 kuso invite accept <token> --username u --email e --password-stdin --api <url>   # no login needed
 
 # Platform (admin)
