@@ -232,7 +232,7 @@ func runAsJSON(cmd *cobra.Command, args []string, run func(*cobra.Command, []str
 		dec := json.NewDecoder(bytes.NewReader(body))
 		dec.UseNumber()
 		if dec.Decode(&result) == nil {
-			result = pruneResult("", result, text)
+			result = slimJSON(pruneResult("", result, text))
 		}
 	}
 	if jsonResult != nil {

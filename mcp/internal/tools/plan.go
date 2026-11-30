@@ -45,6 +45,8 @@ type planResult struct {
 	// prune is false — reported by the server, not executed. Entries
 	// are "kind:name", e.g. "service:old".
 	WouldDelete []string `json:"wouldDelete,omitempty"`
+	// Errors are the steps apply would refuse.
+	Errors []stepError `json:"errors,omitempty"`
 	// Changes is the field-level diff behind every *ToUpdate entry, plus
 	// addon drift apply won't act on (NotApplied).
 	Changes []resourceChange `json:"changes,omitempty"`
@@ -158,6 +160,9 @@ func registerPlan(server *mcp.Server, client *kusoclient.Client) {
 		// update, `-` for delete, `!` for skipped would-deletes.
 		var b strings.Builder
 		writePlanSections(&b, out)
+		for _, e := range out.Errors {
+			fmt.Fprintf(&b, "  ✖ apply would refuse %s (%s): %s\n", e.Resource, e.Op, e.Message)
+		}
 		if b.Len() == 0 {
 			b.WriteString("Plan: no changes — live state matches the YAML.")
 		} else {

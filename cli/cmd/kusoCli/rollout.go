@@ -1,6 +1,7 @@
 package kusoCli
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,6 +21,16 @@ type rolloutError struct {
 
 func (e *rolloutError) Error() string     { return e.msg }
 func (e *rolloutError) ErrorCode() string { return e.state }
+
+// lastRollout is what the newest poll of a wait saw.
+var lastRollout []rolloutResult
+
+// rolloutResult is one env in the "result" of 'rollout wait -o json'.
+type rolloutResult struct {
+	Service     string `json:"service"`
+	Environment string `json:"environment"`
+	State       string `json:"state"`
+}
 
 const (
 	rolloutSettled = "settled"
@@ -105,6 +116,8 @@ func waitRollout(project string, services, groups []string, timeout time.Duratio
 			return false, fmt.Errorf("decode environments: %w", err)
 		}
 		matched, waiting := 0, 0
+		result := []rolloutResult{}
+		defer func() { lastRollout = result }()
 		for _, e := range envs {
 			svc, group := short(asString(mapAt(e, "spec")["service"]), project), envGroupOf(e)
 			if !envMatches(svc, group, project, services, groups) {
@@ -119,6 +132,7 @@ func waitRollout(project string, services, groups []string, timeout time.Duratio
 				fmt.Printf("  %s: %s\n", key, line)
 				shown[key] = line
 			}
+			result = append(result, rolloutResult{Service: svc, Environment: group, State: asString(status["state"])})
 			switch verdict {
 			case rolloutSettled:
 				delete(failingSince, key)
@@ -180,7 +194,8 @@ func rolloutLine(status map[string]any, verdict string) string {
 	label := serviceStatusLabel(asString(status["state"]))
 	switch verdict {
 	case rolloutFailing:
-		return label + ": " + rolloutReason(status, pollNow())
+		// No ages here: the line is printed again whenever it changes.
+		return label + ": " + cmp.Or(truncate(oneLine(asString(status["applyError"])), 300), envStatusReason(status))
 	case rolloutSettled:
 		if asString(status["state"]) == "sleeping" {
 			return "Sleeping (the new version starts on the next request)"
@@ -329,7 +344,9 @@ done; a stopped one does not.`,
 				services = []string{args[1]}
 				what += "/" + args[1]
 			}
-			if err := waitRollout(args[0], services, []string{group}, timeout); err != nil {
+			err := waitRollout(args[0], services, []string{group}, timeout)
+			jsonResult = lastRollout
+			if err != nil {
 				return err
 			}
 			fmt.Printf("%s (%s) is serving\n", what, group)
