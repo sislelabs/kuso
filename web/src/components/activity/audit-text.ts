@@ -5,6 +5,44 @@
 
 const ACTION_LABELS: Record<string, string> = {
   login: "Signed in",
+  "backup.adopt": "Adopted a backup",
+  "backup.keys_export": "Exported backup keys",
+  "backup.keys_import": "Imported backup keys",
+  "backup.scoped_credential": "Issued a backup credential",
+  "backup.state_download": "Downloaded control-plane state",
+  "buildkit.tls": "Rotated the build TLS certificates",
+  "controlplane.restore_state": "Restored control-plane state",
+  "environment.branch": "Changed an environment's branch",
+  "github.configure": "Configured the GitHub App",
+  "github.manifest_created": "Created the GitHub App",
+  "import.coolify": "Imported from Coolify",
+  "incidentagent.cc_credentials": "Changed the incident agent's credentials",
+  "incidentagent.config": "Changed the incident agent",
+  "incidentagent.discord": "Changed the incident agent's Discord",
+  "node.join": "Joined a node",
+  "node.labels": "Changed node labels",
+  "project.apply": "Applied project config",
+  "project.configAsCode.push": "Pushed project config to the repo",
+  "project.env_isolation": "Changed environment isolation",
+  "registry.credentials_mint": "Issued registry credentials",
+  "registry.probe": "Checked a registry",
+  "service.applyChanges": "Applied staged changes",
+  "service.securityContext": "Changed a service's security context",
+  "service.setEnv": "Changed variables",
+  "settings.auth": "Changed sign-in settings",
+  "settings.build": "Changed build settings",
+  "settings.network": "Changed network settings",
+  "settings.session": "Changed session settings",
+  "sharedsecret.set": "Set a shared secret",
+  "sharedsecret.unset": "Removed a shared secret",
+  "vulns.settings.set": "Changed vulnerability settings",
+  "addon.password_rotate": "Rotated a database password",
+  "addon.reattach": "Reattached a database",
+  "addon.restore_drill": "Ran a restore drill",
+  "addon.s3_revoke": "Revoked S3 credentials",
+  "addon.s3_rotate": "Rotated S3 credentials",
+  "envgroup.create": "Created an environment group",
+  "environment.create": "Created an environment",
   deploy: "Deployed",
   "deploy.rolled": "Rolled out",
   migrate: "Ran a migration",
@@ -84,6 +122,34 @@ const ACTION_LABELS: Record<string, string> = {
   "user.update": "Updated a user",
 };
 
+const PAST: Partial<Record<string, string>> = {
+  add: "Added",
+  approve: "Approved",
+  cancel: "Cancelled",
+  create: "Created",
+  delete: "Deleted",
+  disable: "Disabled",
+  enable: "Enabled",
+  export: "Exported",
+  import: "Imported",
+  issue: "Issued",
+  mint: "Issued",
+  purge: "Purged",
+  read: "Read",
+  remove: "Removed",
+  reset: "Reset",
+  restore: "Restored",
+  revoke: "Revoked",
+  rotate: "Rotated",
+  run: "Ran",
+  set: "Set",
+  start: "Started",
+  stop: "Stopped",
+  test: "Tested",
+  unset: "Removed",
+  update: "Changed",
+};
+
 // auditActionLabel names an action for people. Unknown ids still read as
 // words ("foo.bar_baz" → "Foo bar baz") rather than as an identifier.
 export function auditActionLabel(action: string | undefined): string {
@@ -91,8 +157,28 @@ export function auditActionLabel(action: string | undefined): string {
   if (!a) return "Event";
   const known = ACTION_LABELS[a];
   if (known) return known;
-  const words = a.replace(/[._-]+/g, " ").trim();
-  return words.charAt(0).toUpperCase() + words.slice(1);
+  const words = a
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/[._-]+/g, " ")
+    .trim()
+    .toLowerCase()
+    .split(" ");
+  // "token.revoke" → "Revoked a token", "project.env.delete" → "Deleted a project env".
+  const verb = PAST[words[words.length - 1]];
+  if (verb && words.length > 1) {
+    const noun = words.slice(0, -1).join(" ");
+    return `${verb} ${/s$/.test(noun) ? "" : /^[aeiou]/.test(noun) && !/^us/.test(noun) ? "an " : "a "}${noun}`;
+  }
+  const text = words.join(" ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+// Reads, config edits and routine runs are the bulk of the log; warning
+// colour is kept for what removes something, undoes something or failed.
+const NOTABLE = /(delete|remove|revoke|purge|unset|reject|deactivate|disable|stop|rollback|restore|fail)/i;
+
+export function auditIsNotable(action: string | undefined): boolean {
+  return NOTABLE.test(action ?? "");
 }
 
 export interface AuditMessage {
