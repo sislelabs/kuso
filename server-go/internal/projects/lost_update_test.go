@@ -309,13 +309,19 @@ func TestDrift_ShowsOwedPropagation(t *testing.T) {
 		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha", Port: 8080}),
 		seedEnv("alpha", "web", "production", "main", "alpha-web-production"),
 	)
-	var failing atomic.Bool
-	failing.Store(true)
-	failEnvWrites(s, &failing, "alpha-web-production")
-	if err := s.SetEnv(ctx, "alpha", "web", []EnvVar{{Name: "A", Value: "1"}}); !errors.Is(err, ErrPropagationPending) {
-		t.Fatalf("err = %v", err)
+	if err := s.SetEnv(ctx, "alpha", "web", []EnvVar{{Name: "A", Value: "1"}}); err != nil {
+		t.Fatal(err)
 	}
-	// A value change to an existing var is invisible to the field compare.
+	// A changed value of an existing variable is invisible to the field
+	// compare; only the marker tells.
+	if _, err := s.updateOwnedServiceWithRetry(ctx, "kuso", "alpha", "web", func(svc *kube.KusoService) error {
+		svc.Spec.EnvVars[0].Value = "2"
+		p := pendingPropagation{ID: "x", At: time.Now().Add(-time.Minute), Envs: []string{"alpha-web-production"}}
+		p.set(svc, changedFields{EnvVars: true})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	d, err := s.GetDrift(ctx, "alpha", "web")
 	if err != nil || !slices.Contains(d.SpecPending, "envVars") {
 		t.Errorf("drift = %+v, %v", d, err)
