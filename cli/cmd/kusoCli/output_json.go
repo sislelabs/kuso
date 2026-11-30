@@ -38,7 +38,6 @@ var noGenericOutput = map[string]bool{
 	"kuso project export":         true,
 	"kuso project export-archive": true,
 	"kuso shell":                  true,
-	"kuso version":                true,
 }
 
 const outputGeneric = "generic"
