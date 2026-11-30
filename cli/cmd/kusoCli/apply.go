@@ -259,7 +259,7 @@ func trimTrailing(s, cut string) string {
 
 // errApplyFailed is returned after renderApplyResult has already printed
 // the failing steps, so the message only needs to set the exit code.
-var errApplyFailed = errors.New("apply: one or more steps failed (see above)")
+var errApplyFailed error = &rolloutError{state: "apply_failed", msg: "apply: one or more steps failed (see above)"}
 
 func printApplyResult(body []byte, dryRun bool) error {
 	if renderApplyResult(os.Stdout, os.Stderr, body, dryRun) {
