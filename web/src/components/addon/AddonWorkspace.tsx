@@ -25,6 +25,7 @@ import { useUnsavedEdits } from "@/lib/unsaved-edits";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
 
 import { OverviewTab } from "./overlay/OverviewTab";
+import { LogsTab, addonHasPods } from "./overlay/LogsTab";
 import { BackupsTab } from "./overlay/BackupsTab";
 import { SQLTab } from "./overlay/SQLTab";
 import { SettingsTab } from "./overlay/SettingsTab";
@@ -80,10 +81,11 @@ export function useAddonOverlayDirty(
   }, [api, panelKey, dirty, hasSave, hasDiscard, opts?.saving, opts?.saveError]);
 }
 
-type Tab = "overview" | "backups" | "sql" | "vulnerabilities" | "settings";
+type Tab = "overview" | "logs" | "backups" | "sql" | "vulnerabilities" | "settings";
 // No icons: same tab language as the service overlay.
 const TABS: OverlayTabItem<Tab>[] = [
   { id: "overview", label: "Overview", chord: "o" },
+  { id: "logs", label: "Logs", chord: "l" },
   { id: "backups", label: "Backups", chord: "b" },
   { id: "sql", label: "Data", chord: "q" },
   { id: "vulnerabilities", label: "Vulnerabilities", chord: "u" },
@@ -232,6 +234,7 @@ export function AddonWorkspace({
   const canSQL = useCanOnProject(project, Perms.SQLRead);
   const canWriteAddon = useCanOnProject(project, Perms.AddonsWrite);
   const visibleTabs = TABS.filter((t) => {
+    if (t.id === "logs") return addonHasPods(data);
     if (t.id === "backups") return isPostgres;
     if (t.id === "sql") return isSQLCapable && canSQL;
     if (t.id === "settings") return canWriteAddon;
@@ -296,7 +299,9 @@ export function AddonWorkspace({
                 <Skeleton className="h-32 w-full" />
               </div>
             ) : tab === "overview" ? (
-              <OverviewTab project={project} addon={addon!} kind={kind} cr={data} />
+              <OverviewTab project={project} addon={addon!} kind={kind} cr={data} onLogs={() => guardedSetTab("logs")} />
+            ) : tab === "logs" ? (
+              <LogsTab project={project} addon={serviceShortName(project, addon!)} />
             ) : tab === "backups" ? (
               <BackupsTab project={project} addon={addon!} />
             ) : tab === "sql" ? (

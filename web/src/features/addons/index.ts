@@ -38,6 +38,8 @@ export {
 } from "./pitr";
 export type { PitrState, PitrStatus, PitrWindow, PitrRestore } from "./pitr";
 export type { BackupNowState, BackupSummary, BackupsListState } from "./backups";
+export { lastWords, useAddonEvents, useAddonLogs, useRestartAddon } from "./diagnose";
+export type { AddonEvent, AddonLog } from "./diagnose";
 export { useAddonHealth, runningImageOf } from "./status";
 export type { AddonHealth } from "./status";
 export { addonVersion, addonVersionLabel } from "./version";

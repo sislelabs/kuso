@@ -7,6 +7,7 @@
 package kusoApi
 
 import (
+	"fmt"
 	"net/url"
 	"strings"
 
@@ -520,6 +521,22 @@ func (k *KusoClient) ResyncExternalAddonWith(project, addon string, credentials 
 // such as the PgBouncer pooler) with the reason a pod isn't serving.
 func (k *KusoClient) AddonPods(project, addon string) (*resty.Response, error) {
 	return k.client.Get("/api/projects/" + esc(project) + "/addons/" + esc(addon) + "/pods")
+}
+
+// AddonLogs returns the recent log lines of an addon's pods, including the
+// run before a container's last restart.
+func (k *KusoClient) AddonLogs(project, addon string, tail int) (*resty.Response, error) {
+	return k.client.Get(fmt.Sprintf("/api/projects/%s/addons/%s/logs?tail=%d", esc(project), esc(addon), tail))
+}
+
+// AddonEvents lists recent kube events for an addon's pods and workload.
+func (k *KusoClient) AddonEvents(project, addon string) (*resty.Response, error) {
+	return k.client.Get("/api/projects/" + esc(project) + "/addons/" + esc(addon) + "/events")
+}
+
+// RestartAddon replaces an addon's pods; its data volume stays.
+func (k *KusoClient) RestartAddon(project, addon string) (*resty.Response, error) {
+	return k.client.Post("/api/projects/" + esc(project) + "/addons/" + esc(addon) + "/restart")
 }
 
 // ResyncInstanceAddon re-provisions the per-project DB on a shared

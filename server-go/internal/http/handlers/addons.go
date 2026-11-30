@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -115,6 +116,11 @@ func (h *AddonsHandler) Mount(r chi.Router) {
 	// renders (the pooler). Answers "the Service resolves but refuses
 	// connections", which is otherwise undiagnosable without cluster access.
 	r.Get("/api/projects/{project}/addons/{addon}/pods", h.Pods)
+	// Why a datastore won't boot: its recent log lines and kube events,
+	// and replacing its pods.
+	r.Get("/api/projects/{project}/addons/{addon}/logs", h.Logs)
+	r.Get("/api/projects/{project}/addons/{addon}/events", h.Events)
+	r.Post("/api/projects/{project}/addons/{addon}/restart", h.Restart)
 	r.Get("/api/projects/{project}/addons/{addon}/secret-keys", h.SecretKeys)
 	// Plaintext connection values. Gated behind secrets:read at the
 	// router level so the autocomplete (keys-only) endpoint above
@@ -461,6 +467,65 @@ func (h *AddonsHandler) Pods(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// Logs is Editor, not Viewer like a service's: a datastore logs the
+// statements that fail, data included.
+func (h *AddonsHandler) Logs(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := addonsCtx(r)
+	defer cancel()
+	project := chi.URLParam(r, "project")
+	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
+		return
+	}
+	tail, _ := strconv.ParseInt(r.URL.Query().Get("tail"), 10, 64)
+	out, err := h.Svc.Logs(ctx, project, chi.URLParam(r, "addon"), tail)
+	if err != nil {
+		h.fail(w, "addon logs", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"logs": out})
+}
+
+func (h *AddonsHandler) Events(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := addonsCtx(r)
+	defer cancel()
+	project := chi.URLParam(r, "project")
+	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleViewer) {
+		return
+	}
+	out, err := h.Svc.Events(ctx, project, chi.URLParam(r, "addon"))
+	if err != nil {
+		h.fail(w, "addon events", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"events": out})
+}
+
+func (h *AddonsHandler) Restart(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := addonsCtx(r)
+	defer cancel()
+	project, addon := chi.URLParam(r, "project"), chi.URLParam(r, "addon")
+	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
+		return
+	}
+	restarted, err := h.Svc.Restart(ctx, project, addon)
+	if err != nil {
+		h.fail(w, "restart addon", err)
+		return
+	}
+	if h.Audit != nil {
+		h.Audit.Log(ctx, audit.Entry{
+			User:     auditUser(ctx),
+			Severity: "info",
+			Action:   "addon.restart",
+			Pipeline: project,
+			App:      addon,
+			Resource: "kusoaddon",
+			Message:  fmt.Sprintf("restarted addon %q in project %q (%s)", addon, project, strings.Join(restarted, ", ")),
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"restarted": restarted})
 }
 
 func (h *AddonsHandler) Add(w http.ResponseWriter, r *http.Request) {
