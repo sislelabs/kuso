@@ -40,6 +40,17 @@ func (k *KusoClient) GetProjectUptime(project string) (*resty.Response, error) {
 	return k.client.Get("/api/projects/" + esc(project) + "/uptime")
 }
 
+// FleetUptime is the GET /api/uptime response: every project the caller
+// can see.
+type FleetUptime struct {
+	Enabled  bool                             `json:"enabled"`
+	Projects map[string][]UptimeServiceStatus `json:"projects"`
+}
+
+func (k *KusoClient) GetFleetUptime() (*resty.Response, error) {
+	return k.client.Get("/api/uptime")
+}
+
 func (k *KusoClient) PatchProjectUptime(project string, patch UptimePatch) (*resty.Response, error) {
 	k.client.SetBody(PatchProjectUptimeBody{Uptime: patch})
 	return k.client.Patch("/api/projects/" + esc(project))
