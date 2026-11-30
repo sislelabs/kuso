@@ -4,7 +4,7 @@ package kube
 // exists for the kind (same kinds as AddonBackupCronJobRendered).
 func AddonKindHasBackupProducer(kind string) bool {
 	switch kind {
-	case "postgres", "redis", "mongodb", "mysql", "s3":
+	case "postgres", "redis", "valkey", "mongodb", "mysql", "s3":
 		return true
 	}
 	return false
@@ -35,7 +35,7 @@ func AddonBackupCronJobRendered(a *KusoAddon) bool {
 			return true // external-postgres variant has no ha/instance gate
 		}
 		return a.Spec.UseInstanceAddon == ""
-	case "redis", "mongodb", "mysql", "s3":
+	case "redis", "valkey", "mongodb", "mysql", "s3":
 		return !external && a.Spec.UseInstanceAddon == ""
 	default:
 		return false
