@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
 	"kuso/server/internal/kube"
 )
 
@@ -76,5 +78,24 @@ func TestReuseSource_NotForRefOnBranchBuilds(t *testing.T) {
 	b.Annotations[AnnRefOnBranch] = "true"
 	if got := ReuseSource(b, []*kube.KusoBuild{src}); got != nil {
 		t.Errorf("reused %s, skipping the commit check", got.Name)
+	}
+}
+
+// ISO-01: the kubelet pulls the static builder image with a credential that
+// reads every project's repository.
+func TestCreate_StaticBuilderImageOfAnotherProject(t *testing.T) {
+	svc := &kube.KusoService{
+		ObjectMeta: metav1.ObjectMeta{Name: "alpha-web", Namespace: "kuso"},
+		Spec: kube.KusoServiceSpec{Project: "alpha", Runtime: "static",
+			Static: &kube.KusoStaticSpec{BuilderImage: RegistryHost + "/beta/web:1"}},
+	}
+	s := fakeService(t, seedProject("alpha", "main", "https://github.com/example/alpha", 0),
+		typedSeed(kube.GVRServices, "KusoService", svc))
+	if _, err := s.Create(context.Background(), "alpha", "web", CreateBuildRequest{}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("err = %v, want ErrInvalid", err)
+	}
+	t.Setenv("KUSO_SHARED_IMAGE_PROJECTS", "beta")
+	if _, err := s.Create(context.Background(), "alpha", "web", CreateBuildRequest{}); err != nil {
+		t.Errorf("shared project: %v", err)
 	}
 }

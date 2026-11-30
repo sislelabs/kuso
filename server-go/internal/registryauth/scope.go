@@ -2,6 +2,7 @@ package registryauth
 
 import (
 	"fmt"
+	"os"
 	"strings"
 )
 
@@ -38,4 +39,22 @@ func ForeignRepo(project, repository string) bool {
 // callers wrap it in their own package's invalid-input error.
 func ForeignRepoReason(field, project string) string {
 	return fmt.Sprintf("%s may only name this project's images on the in-cluster registry (%s.../%s/<service>)", field, inClusterRegistryName, project)
+}
+
+// SharedImageProjects lists the projects whose images on the in-cluster
+// registry every build may use as a base (KUSO_SHARED_IMAGE_PROJECTS on
+// kuso-server, comma-separated). Empty by default.
+func SharedImageProjects() []string {
+	return strings.FieldsFunc(os.Getenv("KUSO_SHARED_IMAGE_PROJECTS"), func(r rune) bool { return r == ',' || r == ' ' })
+}
+
+// ForeignBuildImage is ForeignRepo for an image a build step runs, which
+// may also come from a shared project.
+func ForeignBuildImage(project, ref string) bool {
+	for _, p := range append([]string{project}, SharedImageProjects()...) {
+		if !ForeignRepo(p, ref) {
+			return false
+		}
+	}
+	return true
 }
