@@ -77,6 +77,10 @@ backup:
   pitr:
     enabled: false
 
+# variant: single-node postgres with an extension image: pgvector or postgis
+# (empty = the official image). Create-time only.
+variant: ""
+
 # restoreFrom: one-shot point-in-time restore into this (new) addon's empty
 # volume, stamped by kuso-server at create. Never edit it on a live addon.
 restoreFrom: {}

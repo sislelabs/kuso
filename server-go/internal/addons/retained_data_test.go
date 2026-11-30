@@ -168,7 +168,7 @@ func TestUpdate_VersionErrorPointsAtNewName(t *testing.T) {
 	if !errors.Is(err, ErrConflict) {
 		t.Fatalf("got %v, want ErrConflict", err)
 	}
-	if !strings.Contains(err.Error(), "recreate under a new name, then restore") {
+	if !strings.Contains(err.Error(), "addon upgrade <project> <addon> --to 17 --into <new-name>") {
 		t.Errorf("message = %q", err.Error())
 	}
 }

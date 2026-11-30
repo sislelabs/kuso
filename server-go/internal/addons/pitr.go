@@ -89,8 +89,19 @@ func (s *Service) AddRestored(ctx context.Context, project, into string, src *ku
 	return s.Add(ctx, project, CreateAddonRequest{
 		Name: into, Kind: "postgres", Version: version, Size: src.Spec.Size, StorageSize: src.Spec.StorageSize,
 		Database: src.Spec.Database, TLS: src.Spec.TLS, Placement: src.Spec.Placement,
+		Variant: src.Spec.Variant, ImagePin: clonePin(src),
 		Restore: &restoreSource{from: from, appRole: src.Spec.AppRole, spec: src.Spec},
 	})
+}
+
+// clonePin is the source's image pin for a copy of its data directory, whose
+// extension objects need a library at least as new as the source's.
+func clonePin(src *kube.KusoAddon) *kube.KusoAddonImagePin {
+	if src.Spec.Variant == "" || src.Spec.ImagePin == nil {
+		return nil
+	}
+	pin := *src.Spec.ImagePin
+	return &pin
 }
 
 // restoredConns names the conn secrets of addons made by a point-in-time
