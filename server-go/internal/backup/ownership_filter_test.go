@@ -94,3 +94,28 @@ ALTER DEFAULT PRIVILEGES FOR ROLE proja_db GRANT SELECT ON TABLES TO reader;
 		}
 	}
 }
+
+// A dump's preamble loses the settings an older server rejects; a row that
+// reads exactly like one of them is data.
+func TestStripPreambleGUCs(t *testing.T) {
+	const data = `--
+-- Name: notes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.notes (body text);
+
+COPY public.notes (body) FROM stdin;
+SET lock_timeout = 0;
+SET transaction_timeout = 0;
+\.
+`
+	cmd := testsh.Command(t, StripPreambleGUCsShell+"\nstrip_preamble_gucs")
+	cmd.Stdin = strings.NewReader("SET statement_timeout = 0;\nSET lock_timeout = 0;\nSET idle_session_timeout = 0;\nSET transaction_timeout = 0;\nSET client_encoding = 'UTF8';\nDROP TABLE IF EXISTS public.notes;\n" + data)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "SET statement_timeout = 0;\nSET client_encoding = 'UTF8';\nDROP TABLE IF EXISTS public.notes;\n" + data; string(out) != want {
+		t.Errorf("got:\n%s\nwant:\n%s", out, want)
+	}
+}

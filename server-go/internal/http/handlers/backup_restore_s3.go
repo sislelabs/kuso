@@ -142,8 +142,7 @@ func (h *BackupHandler) deleteStagedDump(key string) {
 // truncated dump is refused up front by its missing trailer.
 // The GUC strip mirrors the addon restore: a newer pg_dump writes session
 // settings an older server rejects under ON_ERROR_STOP.
-const controlPlaneApplyShell = `
-direct_dsn() {
+const controlPlaneApplyShell = backup.StripPreambleGUCsShell + `direct_dsn() {
   printf '%s' "$1" | sed -E 's#@kuso-pgbouncer((\.[A-Za-z0-9.-]+)?)(:[0-9]+)?/#@kuso-postgres-rw\1:5432/#'
 }
 apply_dump() { # gz file
@@ -164,7 +163,7 @@ apply_dump() { # gz file
   fi
   _n=1
   until { echo "${_wipe}"; gunzip -c "$1"; } \
-    | grep -vxE "SET (transaction_timeout|idle_session_timeout) = '?[^']*'?;" \
+    | strip_preamble_gucs \
     | psql "${_dsn}" -q -v ON_ERROR_STOP=1 --single-transaction; do
     if [ "${_n}" -ge 3 ]; then
       echo "[restore] failed ${_n} times; every attempt was rolled back, the database is unchanged" >&2
