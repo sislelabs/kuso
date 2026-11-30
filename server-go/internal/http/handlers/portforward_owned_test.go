@@ -65,7 +65,7 @@ func TestResolveAddonTarget_CrossProjectQualifiedNameRejected(t *testing.T) {
 		}},
 		pfService("alpha-bar-pg"), pfReadyPod("alpha-bar-pg-0", "alpha-bar-pg"),
 	)
-	_, _, _, _, err := h.resolveAddonTarget(context.Background(), "alpha", "alpha-bar-pg")
+	_, _, _, _, err := h.resolveAddonTarget(context.Background(), "alpha", "alpha-bar-pg", addonTarget{})
 	if !errors.Is(err, addons.ErrNotFound) {
 		t.Fatalf("resolveAddonTarget(alpha, alpha-bar-pg): got %v, want addons.ErrNotFound", err)
 	}
@@ -81,7 +81,7 @@ func TestResolveAddonTarget_OwnerResolvesAndAuditGetsTrueOwner(t *testing.T) {
 		pfService("alpha-bar-pg"), pfReadyPod("alpha-bar-pg-0", "alpha-bar-pg"),
 	)
 	for _, name := range []string{"pg", "alpha-bar-pg"} { // short + qualified forms
-		ns, pod, port, owner, err := h.resolveAddonTarget(context.Background(), "alpha-bar", name)
+		ns, pod, port, owner, err := h.resolveAddonTarget(context.Background(), "alpha-bar", name, addonTarget{})
 		if err != nil {
 			t.Fatalf("resolveAddonTarget(alpha-bar, %q): %v", name, err)
 		}
@@ -99,7 +99,7 @@ func TestResolveAddonTarget_OwnerResolvesAndAuditGetsTrueOwner(t *testing.T) {
 func TestResolveAddonTarget_MissingAddonIsNotFound(t *testing.T) {
 	t.Parallel()
 	h := portForwardHandlerWith(t, nil)
-	_, _, _, _, err := h.resolveAddonTarget(context.Background(), "alpha", "pg")
+	_, _, _, _, err := h.resolveAddonTarget(context.Background(), "alpha", "pg", addonTarget{})
 	if !errors.Is(err, addons.ErrNotFound) {
 		t.Fatalf("got %v, want addons.ErrNotFound", err)
 	}
@@ -128,5 +128,69 @@ func pfReadyPod(name, app string) *corev1.Pod {
 			Phase:      corev1.PodRunning,
 			Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}},
 		},
+	}
+}
+
+// `kuso dev` tunnels to the endpoint a conn Secret names, not only the
+// addon's first port. Nothing outside the addon may be named.
+func TestResolveAddonTarget_Endpoints(t *testing.T) {
+	t.Parallel()
+	label := func(fqn string) map[string]string { return map[string]string{"kuso.sislelabs.com/addon": fqn} }
+	main := pfService("p-db")
+	main.Spec.Ports = []corev1.ServicePort{
+		{Port: 8123, TargetPort: intstr.FromInt32(8123)},
+		{Port: 9000, TargetPort: intstr.FromString("native")},
+	}
+	pod := pfReadyPod("p-db-0", "p-db")
+	pod.Labels["kuso.sislelabs.com/addon"] = "p-db"
+	pod.Spec.Containers = []corev1.Container{{Ports: []corev1.ContainerPort{
+		{Name: "native", ContainerPort: 9001}, {Name: "client", ContainerPort: 4222},
+	}}}
+	pooler := pfService("p-db-pooler")
+	pooler.Labels = label("p-db")
+	foreign := pfService("p-db-other")
+	foreign.Labels = label("p-db-other")
+	foreignPod := pfReadyPod("p-db-other-0", "p-db-other")
+	foreignPod.Labels["kuso.sislelabs.com/addon"] = "p-db-other"
+	rw := pfService("p-ha-rw")
+	rw.Labels = map[string]string{"cnpg.io/cluster": "p-ha"}
+
+	mk := func(name string) *kube.KusoAddon {
+		return &kube.KusoAddon{ObjectMeta: metav1.ObjectMeta{Name: name}, Spec: kube.KusoAddonSpec{Project: "p", Kind: "postgres"}}
+	}
+	h := portForwardHandlerWith(t, []*kube.KusoAddon{mk("p-db"), mk("p-ha")},
+		main, pod, pooler, pfReadyPod("p-db-pooler-x", "p-db-pooler"), foreign, foreignPod, rw, pfReadyPod("p-ha-1", "p-ha-rw"))
+
+	for _, c := range []struct {
+		addon   string
+		want    addonTarget
+		pod     string
+		port    int32
+		refused bool
+	}{
+		{"db", addonTarget{}, "p-db-0", 8123, false},
+		{"db", addonTarget{Port: 9000}, "p-db-0", 9001, false},
+		{"db", addonTarget{Host: "p-db", Port: 8123}, "p-db-0", 8123, false},
+		{"db", addonTarget{Host: "p-db-pooler", Port: 5432}, "p-db-pooler-x", 5432, false},
+		{"db", addonTarget{Host: "p-db-0.p-db", Port: 4222}, "p-db-0", 4222, false},
+		{"ha", addonTarget{}, "p-ha-1", 5432, false},
+		{"ha", addonTarget{Host: "p-ha-rw", Port: 5432}, "p-ha-1", 5432, false},
+		{"db", addonTarget{Port: 22}, "", 0, true},
+		{"db", addonTarget{Host: "p-db-0.p-db", Port: 22}, "", 0, true},
+		{"db", addonTarget{Host: "p-db-other", Port: 5432}, "", 0, true},
+		{"db", addonTarget{Host: "p-db-other-0.p-db", Port: 5432}, "", 0, true},
+		{"db", addonTarget{Host: "p-ha-rw", Port: 5432}, "", 0, true},
+		{"db", addonTarget{Host: "kubernetes", Port: 443}, "", 0, true},
+	} {
+		_, gotPod, port, _, err := h.resolveAddonTarget(context.Background(), "p", c.addon, c.want)
+		if c.refused {
+			if !errors.Is(err, errAddonTarget) {
+				t.Errorf("%s %+v: got %s:%d %v, want refusal", c.addon, c.want, gotPod, port, err)
+			}
+			continue
+		}
+		if err != nil || gotPod != c.pod || port != c.port {
+			t.Errorf("%s %+v: got %s:%d %v, want %s:%d", c.addon, c.want, gotPod, port, err, c.pod, c.port)
+		}
 	}
 }

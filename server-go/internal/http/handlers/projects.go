@@ -360,6 +360,7 @@ func (h *ProjectsHandler) Mount(r chi.Router) {
 	// that wins over the service-level value for that key (e.g. staging's
 	// NEXT_PUBLIC_ENVIRONMENT=staging vs production's =production).
 	r.Get("/api/projects/{project}/services/{service}/envs/{env}/access", h.GetEnvAccess)
+	r.Get("/api/projects/{project}/services/{service}/envs/{env}/resolved", h.GetResolvedEnv)
 	r.Put("/api/projects/{project}/services/{service}/envs/{env}/password", h.SetEnvPassword)
 	r.Delete("/api/projects/{project}/services/{service}/envs/{env}/password", h.ClearEnvPassword)
 	r.Put("/api/projects/{project}/services/{service}/envs/{env}/maintenance", h.SetEnvMaintenance)

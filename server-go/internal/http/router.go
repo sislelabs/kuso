@@ -445,7 +445,8 @@ func NewRouter(d Deps) http.Handler {
 	// still one block with conditional gates per handler — collapsing
 	// still one block with conditional gates per handler — collapsing
 	// further requires per-handler Module constructors (deferred).
-	mountAuthenticatedRoutes(r, d, authH, ghHandler, bootstrapH)
+	apiSpec := &openAPI{routes: r}
+	apiSpec.mounted(func() { mountAuthenticatedRoutes(r, d, authH, ghHandler, bootstrapH, apiSpec) })
 
 	// Public install scripts. Mounted before the SPA fallback so the
 	// SPA's NotFound handler doesn't catch them and serve index.html
@@ -484,6 +485,7 @@ func mountAuthenticatedRoutes(
 	authH *httphandlers.AuthHandler,
 	ghHandler *httphandlers.GithubHandler,
 	bootstrapH *httphandlers.NodeBootstrapHandler,
+	apiSpec http.Handler,
 ) {
 	r.Group(func(r chi.Router) {
 		r.Use(cookieCSRFMiddleware)
@@ -491,6 +493,7 @@ func mountAuthenticatedRoutes(
 		r.Use(d.Issuer.Middleware())
 		r.Get("/api/auth/session", authH.Session)
 		r.Post("/api/ws/ticket", httphandlers.WSTicket(d.Issuer))
+		r.With(httphandlers.RequireNotPending(d.DB)).Get("/api/openapi.json", apiSpec.ServeHTTP)
 
 		if d.Status != nil {
 			statusH := &httphandlers.StatusHandler{Status: d.Status, Logger: d.Logger}

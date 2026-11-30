@@ -30,6 +30,7 @@ var scopedRoutes = map[string]Access{
 	"GET /api/users/profile":    AccessRead,
 	"GET /api/status":           AccessRead,
 	"GET /api/system/version":   AccessRead,
+	"GET /api/openapi.json":     AccessRead,
 	"GET /api/projects":         AccessRead,
 	"GET /api/projects/summary": AccessRead,
 	"GET /api/projects/pulse":   AccessRead,

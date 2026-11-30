@@ -3,9 +3,32 @@ package kusoCli
 import (
 	"bytes"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"kuso/pkg/kusoApi"
 )
+
+func TestAPISpecFlag(t *testing.T) {
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Method + " " + r.URL.Path
+		_, _ = w.Write([]byte(`{"openapi":"3.0.3"}`))
+	}))
+	defer srv.Close()
+	prev := api
+	api = &kusoApi.KusoClient{}
+	api.Init(srv.URL, "t")
+	t.Cleanup(func() { api, apiSpec = prev, false })
+	out, err := runRoot(t, "api", "--spec")
+	if err != nil || got != "GET /api/openapi.json" || !strings.Contains(out, `"openapi": "3.0.3"`) {
+		t.Errorf("%q %q %v", got, out, err)
+	}
+	if _, err := runRoot(t, "api", "--spec", "projects"); err == nil {
+		t.Error("--spec takes no path")
+	}
+}
 
 func TestRenderAPIResponse(t *testing.T) {
 	for _, tc := range []struct {

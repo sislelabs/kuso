@@ -24,6 +24,7 @@ var (
 	apiInclude bool
 	apiMethodX string
 	apiJQ      string
+	apiSpec    bool
 )
 
 // renderAPIResponse pretty-prints JSON bodies (indent 2), passes other
@@ -75,11 +76,21 @@ ID; values with a leading zero are never coerced.`,
   kuso api DELETE /api/projects/acme/grants/12
   kuso api POST /api/x --data '{"a":1}'
   kuso api GET projects -i
-  kuso api GET projects --jq '.[].name'`,
-	Args: cobra.RangeArgs(1, 2),
+  kuso api GET projects --jq '.[].name'
+  kuso api --spec > openapi.json
+  kuso api --spec --jq '.paths | keys'`,
+	Args: func(cmd *cobra.Command, args []string) error {
+		if apiSpec {
+			return cobra.NoArgs(cmd, args)
+		}
+		return cobra.RangeArgs(1, 2)(cmd, args)
+	},
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
+		}
+		if apiSpec {
+			args = []string{"GET", "/api/openapi.json"}
 		}
 		// METHOD path  OR  path (with -X METHOD, else defaults to GET)
 		var methodArg, pathArg string
@@ -164,5 +175,6 @@ func init() {
 	apiCmd.Flags().BoolVarP(&apiInclude, "include", "i", false, "print response status + headers before the body")
 	apiCmd.Flags().StringVarP(&apiMethodX, "method", "X", "", "HTTP method (alternative to the positional METHOD)")
 	apiCmd.Flags().StringVar(&apiJQ, "jq", "", "filter the JSON response through a jq expression")
+	apiCmd.Flags().BoolVar(&apiSpec, "spec", false, "print the server's OpenAPI 3 spec: every route, its parameters and the access a scoped token needs")
 	rootCmd.AddCommand(apiCmd)
 }
