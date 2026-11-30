@@ -281,9 +281,14 @@ func addonWebUIMinRole(method string) db.ProjectRole {
 }
 
 // isKusoCookie reports whether a cookie name is kuso's own: the session
-// under either name, or any other kuso.* cookie.
+// under either name, the OAuth state and invite token, or any other
+// kuso.* or kuso_* cookie.
 func isKusoCookie(name string) bool {
-	return strings.HasPrefix(name, "kuso.") || strings.EqualFold(name, auth.SessionCookieName)
+	n := strings.ToLower(name)
+	for _, prefix := range []string{"__host-", "__secure-"} {
+		n = strings.TrimPrefix(n, prefix)
+	}
+	return strings.HasPrefix(n, "kuso.") || strings.HasPrefix(n, "kuso_")
 }
 
 // stripKusoCredentials removes the caller's kuso session from a request
