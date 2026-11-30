@@ -1926,6 +1926,11 @@ func (s *Service) refreshEnvSecretsScoped(ctx context.Context, project, onlyScop
 							continue
 						}
 					}
+					// A restored copy's clone carries no RestoreFrom, so its
+					// source decides.
+					if subs == nil && restored[src] && !slices.Contains(live.Spec.EnvFromSecrets, conn) {
+						continue
+					}
 					if !slices.Contains(perEnv, conn) {
 						perEnv = append(perEnv, conn)
 					}

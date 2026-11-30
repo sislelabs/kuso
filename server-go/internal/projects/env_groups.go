@@ -370,6 +370,7 @@ func (s *Service) CreateEnvGroup(ctx context.Context, project string, req Create
 	// clone an unrelated project's postgres into our env. Skip
 	// addons labelled for a different env-group too.
 	var prodAddons []kube.KusoAddon
+	restoredConn := map[string]bool{}
 	for i := range addons {
 		a := addons[i]
 		if a.Labels[labelProject] != project {
@@ -377,6 +378,14 @@ func (s *Service) CreateEnvGroup(ctx context.Context, project string, req Create
 		}
 		if v := a.Labels[labelEnv]; v != "" && v != "production" {
 			continue
+		}
+		if a.Spec.RestoreFrom != nil {
+			restoredConn[a.Name+"-conn"] = true
+			// A point-in-time restore copy publishes its source's keys, so it
+			// joins a group only where a service asked for it by name.
+			if !wantsAddon(services, project, a.Name) {
+				continue
+			}
 		}
 		prodAddons = append(prodAddons, a)
 	}
@@ -738,6 +747,11 @@ func (s *Service) CreateEnvGroup(ctx context.Context, project string, req Create
 		// mount-all for both).
 		subs := item.svc.Spec.SubscribedAddons
 		svcEnvFrom := append(append([]string{}, sharedConn...), subscribedClones(freshConns, freshConnByOrigin, subs, project)...)
+		if subs == nil {
+			for conn := range restoredConn {
+				svcEnvFrom = slices.DeleteFunc(svcEnvFrom, func(n string) bool { return n == conn || n == freshConnByOrigin[conn] })
+			}
+		}
 		svcEnvFrom = append(svcEnvFrom, kube.SharedSecretNames(project)...)
 		if subs != nil {
 			svcEnvFrom = filterEnvFromForSubscription(svcEnvFrom, subs, projectAddonConns, project)
@@ -1800,4 +1814,21 @@ func unmappedProjectHosts(val, domainSuffix string, known map[string]bool) []str
 		out = append(out, h)
 	}
 	return out
+}
+
+// wantsAddon reports whether any of the services names the addon, in its
+// subscription list or in an explicit secret reference.
+func wantsAddon(services []kube.KusoService, project, addonCR string) bool {
+	conn := addonCR + "-conn"
+	for i := range services {
+		if subscribedConnSet(services[i].Spec.SubscribedAddons, project)[conn] {
+			return true
+		}
+		for _, e := range services[i].Spec.EnvVars {
+			if name, _ := secretRefNameOf(e.ValueFrom); name == conn {
+				return true
+			}
+		}
+	}
+	return false
 }

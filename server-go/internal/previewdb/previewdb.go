@@ -757,6 +757,8 @@ func (c *Cloner) cloneReady(ctx context.Context, ns, cloneFQN string, instancePG
 // runSeedJob creates the seed Job and returns its name + the per-run nonce
 // (the same nonce keys the post-seed migrate Job, so a re-seed → re-migrate).
 // jobName is "" when the create was a no-op dedupe (Job already in flight).
+// A seed Job a previous process left running is adopted: a second
+// `pg_dump --clean | psql` into the same database breaks both.
 func (c *Cloner) runSeedJob(ctx context.Context, ns, project, sourceFQN, cloneFQN string) (jobName string, nonce int64, err error) {
 	// Own the Job by the clone addon CR so kube-GC cascades the delete
 	// when DeletePRAddons drops the clone on PR-close (mirrors how
@@ -769,6 +771,17 @@ func (c *Cloner) runSeedJob(ctx context.Context, ns, project, sourceFQN, cloneFQ
 	}
 
 	nonce = time.Now().Unix()
+	running, err := c.runningJobName(ctx, ns, map[string]string{
+		"kuso.sislelabs.com/role":        "preview-seed",
+		"kuso.sislelabs.com/clone-addon": addons.ShortName(project, cloneFQN),
+	})
+	if err != nil {
+		return "", nonce, err
+	}
+	if running != "" {
+		c.Logger.Info("preview db seed already running; waiting for it", "clone", cloneFQN, "job", running)
+		return running, nonce, nil
+	}
 	job := buildSeedJob(ns, project, sourceFQN, cloneFQN, ownerUID, nonce)
 	if _, err := c.Kube.Clientset.BatchV1().Jobs(ns).Create(ctx, job, metav1.CreateOptions{}); err != nil {
 		if apierrors.IsAlreadyExists(err) {
@@ -855,6 +868,9 @@ func buildSeedJob(ns, project, sourceFQN, cloneFQN string, ownerUID types.UID, n
 	// PR-close; this TTL handles the stale-resync case while the PR is
 	// still open.
 	ttl := int32(3600)
+	// A pod stuck pending would otherwise be adopted by every later seed
+	// attempt; nobody waits longer than this anyway.
+	deadline := int64(seedJobWaitBudget / time.Second)
 
 	var owners []metav1.OwnerReference
 	if ownerUID != "" {
@@ -892,6 +908,7 @@ func buildSeedJob(ns, project, sourceFQN, cloneFQN string, ownerUID types.UID, n
 			Completions:             &one,
 			Parallelism:             &one,
 			TTLSecondsAfterFinished: &ttl,
+			ActiveDeadlineSeconds:   &deadline,
 			Template: corev1.PodTemplateSpec{
 				// The project netpols select pods by the project label;
 				// without it the seed pod can't reach either Postgres.

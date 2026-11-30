@@ -921,6 +921,13 @@ func (s *Service) ensureEnvClones(ctx context.Context, ns, project, envScope str
 	}
 	slices.SortFunc(clones, func(a, b kube.KusoAddon) int { return strings.Compare(a.Name, b.Name) })
 	allow := subscribedConnSet(subs, project)
+	var restored map[string]bool
+	if subs == nil {
+		if restored, err = s.restoredConns(ctx, ns, project); err != nil {
+			slog.WarnContext(ctx, "propagate: list addons", "project", project, "env", envScope, "err", err)
+			return list
+		}
+	}
 	out := slices.Clone(list)
 	for i := range clones {
 		conn := clones[i].Name + "-conn"
@@ -943,11 +950,30 @@ func (s *Service) ensureEnvClones(ctx context.Context, ns, project, envScope str
 			continue
 		}
 		if !mounted {
+			if restored[src] {
+				continue // mount-all never picks up a restored copy
+			}
 			out = append(out, conn)
 		}
 		out = slices.DeleteFunc(out, func(n string) bool { return n == src })
 	}
 	return out
+}
+
+// restoredConns names the conn secrets of the project's point-in-time
+// restore copies.
+func (s *Service) restoredConns(ctx context.Context, ns, project string) (map[string]bool, error) {
+	list, err := s.Kube.ListKusoAddonsByLabels(ctx, ns, map[string]string{labelProject: project})
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for i := range list {
+		if list[i].Spec.RestoreFrom != nil {
+			out[list[i].Name+"-conn"] = true
+		}
+	}
+	return out, nil
 }
 
 // recordedCloneSource is the project-level conn a clone addon was minted
