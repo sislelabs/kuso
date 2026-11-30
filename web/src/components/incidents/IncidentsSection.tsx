@@ -296,7 +296,7 @@ function IncidentDetail({ id }: { id: string }) {
             rows={2}
             aria-label="Feedback for the agent"
             placeholder="Reply to the agent (recorded on the incident)…"
-            className="w-full resize-y rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-2 text-xs outline-none focus:border-[var(--border-strong)]"
+            className="w-full resize-y rounded-md border bg-[var(--bg-primary)] p-2 text-xs outline-none focus:border-[var(--focus)]"
           />
           <div className="flex flex-wrap items-center justify-end gap-2">
             <Button

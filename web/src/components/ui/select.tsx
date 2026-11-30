@@ -17,7 +17,7 @@ const selectSizes = {
  *  must keep a raw <select> (e.g. inside a third-party render prop). */
 function selectClassName(size: keyof typeof selectSizes = "default") {
   return cn(
-    "w-full min-w-0 cursor-pointer appearance-none truncate rounded-md border border-[var(--border-default)] bg-input text-[var(--text-primary)] transition-[border-color,box-shadow] outline-none hover:border-[var(--border-strong)] focus-visible:border-[var(--focus)] focus-visible:ring-3 focus-visible:ring-[var(--focus)]/25 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-[var(--danger)]",
+    "w-full min-w-0 cursor-pointer appearance-none truncate rounded-md border bg-input text-[var(--text-primary)] transition-[border-color,box-shadow] outline-none hover:border-[var(--border-strong)] focus-visible:border-[var(--focus)] focus-visible:ring-3 focus-visible:ring-[var(--focus)]/25 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-[var(--danger)]",
     selectSizes[size]
   )
 }
