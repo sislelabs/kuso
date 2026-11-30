@@ -3,7 +3,9 @@ package activator
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -205,5 +207,47 @@ func TestRecordActivity_SkipsWhenAnotherReplicaStamped(t *testing.T) {
 	// "Applying changes…" for two minutes on a service that isn't changing.
 	if m := manager.Load(); m != kube.FieldManagerBookkeeping {
 		t.Errorf("stamp written by field manager %q, want %q", m, kube.FieldManagerBookkeeping)
+	}
+}
+
+// S-6: the activator carries all traffic of a sleep-enabled app, so a busy
+// one must run on reused connections, not a dial per request (which ran a
+// node out of ephemeral ports).
+func TestProxyTransport_ReusesConnectionsUnderLoad(t *testing.T) {
+	var conns atomic.Int64
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(5 * time.Millisecond)
+		_, _ = io.WriteString(w, "ok")
+	}))
+	srv.Config.ConnState = func(_ net.Conn, st http.ConnState) {
+		if st == http.StateNew {
+			conns.Add(1)
+		}
+	}
+	srv.Start()
+	defer srv.Close()
+	tr := newProxyTransport(time.Second, time.Minute)
+	const clients, each = 100, 30
+	var wg sync.WaitGroup
+	for range clients {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range each {
+				req, _ := http.NewRequest(http.MethodGet, srv.URL, nil)
+				resp, err := tr.RoundTrip(req)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				_, _ = io.Copy(io.Discard, resp.Body)
+				_ = resp.Body.Close()
+			}
+		}()
+	}
+	wg.Wait()
+	t.Logf("%d connections for %d requests", conns.Load(), clients*each)
+	if n := conns.Load(); n > clients*each/4 {
+		t.Errorf("%d new connections for %d requests", n, clients*each)
 	}
 }
