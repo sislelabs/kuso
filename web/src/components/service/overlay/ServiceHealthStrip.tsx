@@ -229,15 +229,18 @@ function HealthCells({
   }
 
   const line = (
-    <ul aria-label="Service health" className="mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-[var(--text-secondary)]">
-      {lead ? (
-        <li className="flex min-w-0 max-w-full items-center gap-1.5">
-          {lead}
-          {facts.length > 0 ? <FactDot /> : null}
-        </li>
-      ) : null}
-      {facts.map((f, i) => (
-        <li key={f.id} className="flex min-w-0 items-center gap-1.5">
+    // Every item carries its separator on the left and the row sits that far
+    // left, clipped: whichever item starts a line shows none.
+    <ul
+      aria-label="Service health"
+      className="-ml-3 mt-1 flex min-w-0 flex-wrap items-center gap-y-0.5 text-xs text-[var(--text-secondary)] [clip-path:inset(-4px_-4px_-4px_9px)]"
+    >
+      {lead ? <li className="flex min-w-0 max-w-full items-center pl-3">{lead}</li> : null}
+      {facts.map((f) => (
+        <li key={f.id} className="relative flex min-w-0 items-center pl-3">
+          <span aria-hidden className="absolute left-[4px] text-[var(--text-tertiary)]">
+            ·
+          </span>
           <button
             type="button"
             title={f.title}
@@ -250,7 +253,6 @@ function HealthCells({
           >
             {f.text}
           </button>
-          {i < facts.length - 1 ? <FactDot /> : null}
         </li>
       ))}
     </ul>
@@ -268,14 +270,6 @@ function HealthCells({
         {alert}
       </div>
     </>
-  );
-}
-
-function FactDot() {
-  return (
-    <span aria-hidden className="text-[var(--text-tertiary)]">
-      ·
-    </span>
   );
 }
 

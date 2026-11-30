@@ -239,7 +239,7 @@ function UsageBody({ data, windowDays }: { data: ProjectUsageResponse; windowDay
           </span>
         </header>
         {data.projects.length === 0 ? (
-          <p className="rounded-md border border-dashed border-[var(--border-subtle)] p-6 text-center text-sm text-[var(--text-tertiary)]">
+          <p className="rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-secondary)]/60 p-6 text-center text-sm text-[var(--text-secondary)]">
             No usage recorded in this window yet. kuso measures running projects every 5 minutes, so a new
             install shows numbers a few minutes after its first deploy.
           </p>

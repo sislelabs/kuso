@@ -379,7 +379,7 @@ function IssueRow({ issue }: { issue: ReconcileIssue }) {
               <div className="mb-1 text-xs font-medium text-[var(--text-secondary)]">
                 Detail
               </div>
-              <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-2 font-mono text-xs leading-snug text-[var(--text-secondary)]">
+              <pre tabIndex={0} role="region" aria-label="Error detail" className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-2 font-mono text-xs leading-snug text-[var(--text-secondary)]">
                 {issue.detail}
               </pre>
             </div>
@@ -441,7 +441,7 @@ function CopyableCommand({ command }: { command: string }) {
   };
   return (
     <div className="flex items-stretch gap-2">
-      <pre className="min-w-0 flex-1 overflow-auto whitespace-pre-wrap break-words rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-2 font-mono text-xs leading-snug text-[var(--text-secondary)]">
+      <pre tabIndex={0} role="region" aria-label="Command" className="min-w-0 flex-1 overflow-auto whitespace-pre-wrap break-words rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-2 font-mono text-xs leading-snug text-[var(--text-secondary)]">
         {command}
       </pre>
       <button

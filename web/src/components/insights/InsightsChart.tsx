@@ -76,7 +76,7 @@ export function InsightsChart({
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const ro = new ResizeObserver(([e]) => setWidth(Math.max(280, Math.round(e.contentRect.width))));
+    const ro = new ResizeObserver(([e]) => setWidth(Math.max(200, Math.round(e.contentRect.width))));
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
@@ -162,7 +162,7 @@ export function InsightsChart({
           </g>
         ))}
         {xTicks.map((t) => (
-          <text key={t} x={x(t)} y={HEIGHT - PAD.bottom + 18} textAnchor="middle" className="fill-[var(--text-tertiary)] font-mono text-[10.5px]">
+          <text key={t} x={x(t)} y={HEIGHT - PAD.bottom + 18} textAnchor={x(t) > width - 18 ? "end" : "middle"} className="fill-[var(--text-tertiary)] font-mono text-[10.5px]">
             {clock(t, { hour: "2-digit", minute: "2-digit" })}
           </text>
         ))}

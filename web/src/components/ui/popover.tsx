@@ -13,6 +13,20 @@ function PopoverTrigger({ ...props }: PopoverPrimitive.Trigger.Props) {
   return <PopoverPrimitive.Trigger data-slot="popover-trigger" {...props} />
 }
 
+// A popover is a dialog to assistive tech and needs a name. Unless it has a
+// PopoverTitle or its own label, it takes its trigger's.
+function NamedByTrigger() {
+  const ref = React.useRef<HTMLSpanElement>(null)
+  React.useEffect(() => {
+    const popup = ref.current?.closest<HTMLElement>('[data-slot="popover-content"]')
+    if (!popup || popup.hasAttribute("aria-labelledby")) return
+    const trigger = document.querySelector<HTMLElement>(`[aria-controls="${CSS.escape(popup.id)}"]`)
+    const name = trigger?.getAttribute("aria-label") ?? trigger?.textContent?.trim()
+    if (name) popup.setAttribute("aria-label", name)
+  }, [])
+  return <span ref={ref} hidden />
+}
+
 function PopoverContent({
   className,
   align = "center",
@@ -20,6 +34,7 @@ function PopoverContent({
   side = "bottom",
   sideOffset = 4,
   anchor,
+  children,
   ...props
 }: PopoverPrimitive.Popup.Props &
   Pick<
@@ -43,7 +58,10 @@ function PopoverContent({
             className
           )}
           {...props}
-        />
+        >
+          {children}
+          {!props["aria-label"] && !props["aria-labelledby"] && <NamedByTrigger />}
+        </PopoverPrimitive.Popup>
       </PopoverPrimitive.Positioner>
     </PopoverPrimitive.Portal>
   )

@@ -219,11 +219,17 @@ export function ServiceDeploymentsPanel({ project, service, env, url, onNavigate
         />
       )}
 
-      <ServicePodsSection project={project} service={service} envName={env?.metadata?.name} env={env} />
-      {env ? (
-        <ServiceEventsSection project={project} service={service} envName={env?.metadata?.name} canSeeClusterEvents={canSeeClusterEvents} />
+      {/* Below the fold, and the build list above decides where they sit:
+          drawn first they would be pushed off screen when it lands. */}
+      {isImage || builds.isFetched ? (
+        <>
+          <ServicePodsSection project={project} service={service} envName={env?.metadata?.name} env={env} />
+          {env ? (
+            <ServiceEventsSection project={project} service={service} envName={env?.metadata?.name} canSeeClusterEvents={canSeeClusterEvents} />
+          ) : null}
+          <ServiceAuditSection project={project} service={service} />
+        </>
       ) : null}
-      <ServiceAuditSection project={project} service={service} />
 
       {redeploy.dialog}
     </div>
@@ -607,7 +613,7 @@ function DeployList({
     return (
       <div className="space-y-3">
         {liveCard}
-        <div className="rounded-lg border border-dashed border-[var(--border-default)] px-6 py-8 text-center">
+        <div className="rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-secondary)]/60 px-6 py-8 text-center">
           <p className="text-sm font-medium text-[var(--text-primary)]">
             {envBranch && builds.length > 0 ? (
               <>

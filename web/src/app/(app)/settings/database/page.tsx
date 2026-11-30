@@ -614,7 +614,7 @@ function AdditionalServers() {
       ) : list.isError ? (
         <QueryErrorState what="shared servers" error={list.error} onRetry={() => void list.refetch()} />
       ) : addons.length === 0 ? (
-        <p className="rounded-md border border-dashed border-[var(--border-subtle)] px-3 py-6 text-center text-xs text-[var(--text-tertiary)]">
+        <p className="rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-secondary)]/60 px-3 py-6 text-center text-sm text-[var(--text-secondary)]">
           No additional servers. The primary cluster database above covers most setups; register
           more only if you need separate instances or an external provider.
         </p>

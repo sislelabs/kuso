@@ -182,7 +182,7 @@ export function ServiceTerminalPanel({
       }
     };
     return (
-      <div className="flex flex-col items-center gap-3 rounded-md border border-dashed border-[var(--border-subtle)] px-4 py-10 text-center">
+      <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-secondary)]/60 px-4 py-10 text-center">
         <Moon className="h-5 w-5 text-[var(--text-tertiary)]" />
         <p className="text-sm text-[var(--text-secondary)]">
           {blocked === "stopped" ? "Service is stopped" : "Service is asleep"}

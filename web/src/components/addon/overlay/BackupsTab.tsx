@@ -234,7 +234,7 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
       <div className="space-y-4 p-5">
         {schedule}
         <BackupsHeader project={project} addon={addon} kind={thisAddon?.spec.kind} meta={summary.sentence} />
-        <p className="rounded-md border border-dashed border-[var(--border-subtle)] p-6 text-center text-sm text-[var(--text-tertiary)]">
+        <p className="rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-secondary)]/60 p-6 text-center text-sm text-[var(--text-secondary)]">
           {hasSchedule || sharedInstance
             ? "No backups yet. The first one lands when the schedule fires, or use Back up now at the top."
             : "No backups yet. Turn on a schedule above to back up to S3 automatically."}
