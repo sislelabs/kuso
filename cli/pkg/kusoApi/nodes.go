@@ -37,6 +37,16 @@ type NodeSummary struct {
 	DiskAvailableBytes int64 `json:"diskAvailableBytes"`
 	Pods               int   `json:"pods"`
 	PodsCapacity       int   `json:"podsCapacity"`
+
+	// Conditions are the kubelet's pressure conditions; a "True" one means
+	// the node evicts or refuses pods.
+	Conditions []NodeCondition `json:"conditions"`
+}
+
+type NodeCondition struct {
+	Type    string `json:"type"`
+	Status  string `json:"status"`
+	Message string `json:"message,omitempty"`
 }
 
 // NodeCredentials is the SSH credential block validate/join/remove

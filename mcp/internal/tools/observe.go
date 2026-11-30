@@ -119,15 +119,24 @@ type statusEnv struct {
 }
 
 type statusResult struct {
-	Project      string      `json:"project"`
-	BaseDomain   string      `json:"baseDomain,omitempty"`
-	Environments []statusEnv `json:"environments"`
+	Project      string        `json:"project"`
+	BaseDomain   string        `json:"baseDomain,omitempty"`
+	Environments []statusEnv   `json:"environments"`
+	Addons       []statusAddon `json:"addons,omitempty"`
+}
+
+// statusAddon is an addon's runtime view; State is "live" when it is up.
+type statusAddon struct {
+	Name        string `json:"name"`
+	Kind        string `json:"kind"`
+	State       string `json:"state,omitempty"`
+	StateDetail string `json:"stateDetail,omitempty"`
 }
 
 func registerStatus(server *mcp.Server, client *kusoclient.Client) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "status",
-		Description: "Get a project's runtime rollup: each environment's state (the single answer to 'is it up?': running, degraded, crashlooping, deploying, sleeping, stopped, or a failed build or release hook) with the reason when it isn't running, plus phase, ready/desired replicas, and live URL. Read-only. This is the runtime view (is it up?) — use describe_project for the config view (what's declared).",
+		Description: "Get a project's runtime rollup: each environment's state (the single answer to 'is it up?': running, degraded, crashlooping, deploying, sleeping, stopped, or a failed build or release hook) with the reason when it isn't running, plus phase, ready/desired replicas, live URL, and each addon's state. Read-only. This is the runtime view (is it up?) — use describe_project for the config view (what's declared).",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args statusArgs) (*mcp.CallToolResult, statusResult, error) {
 		if args.Project == "" {
 			return nil, statusResult{}, errors.New("project is required")
@@ -188,6 +197,29 @@ func registerStatus(server *mcp.Server, client *kusoclient.Client) {
 			if se.StateDetail != "" && se.State != "running" {
 				fmt.Fprintf(&b, "    %s\n", se.StateDetail)
 			}
+		}
+		var addons []struct {
+			Metadata struct {
+				Name string `json:"name"`
+			} `json:"metadata"`
+			Spec struct {
+				Kind string `json:"kind"`
+			} `json:"spec"`
+			Status map[string]any `json:"status"`
+		}
+		if err := client.GetJSON(ctx, apiPath("api", "projects", args.Project, "addons"), &addons); err != nil {
+			fmt.Fprintf(&b, "  addons: could not be read (%v)\n", err)
+		}
+		for _, a := range addons {
+			sa := statusAddon{Name: shortServiceName(a.Metadata.Name, out.Project), Kind: a.Spec.Kind}
+			sa.State, _ = a.Status["state"].(string)
+			sa.StateDetail, _ = a.Status["stateDetail"].(string)
+			out.Addons = append(out.Addons, sa)
+			fmt.Fprintf(&b, "  addon %s (%s)  state=%s", sa.Name, sa.Kind, sa.State)
+			if sa.StateDetail != "" && sa.State != "live" {
+				fmt.Fprintf(&b, "  %s", sa.StateDetail)
+			}
+			b.WriteString("\n")
 		}
 		return &mcp.CallToolResult{
 			Content: []mcp.Content{&mcp.TextContent{Text: b.String()}},

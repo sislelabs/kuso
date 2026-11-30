@@ -53,6 +53,9 @@ func Summarize(reason, message string) string {
 	case "InvalidImageName":
 		return "The image name is invalid"
 	case "CreateContainerConfigError":
+		if miss, ok := parseMissing(message); ok {
+			return "The" + strings.TrimPrefix(miss.text(), "the")
+		}
 		if strings.Contains(message, "not found") {
 			return "A secret or config value the container needs is missing"
 		}
@@ -91,7 +94,7 @@ var schedulingCauses = []struct{ needle, text string }{
 	{"unbound immediate persistentvolumeclaims", "The pod's storage volume isn't ready yet"},
 	{"persistentvolumeclaim", "The pod's storage volume isn't ready yet"},
 	{"didn't have free ports", "The port the pod needs is already taken on every node"},
-	{"untolerated taint", "No node accepts the pod (every node is tainted)"},
+	{"untolerated taint", genericTaint},
 }
 
 // SummarizeScheduling explains a PodScheduled=False message.
@@ -99,6 +102,9 @@ func SummarizeScheduling(message string) string {
 	m := strings.ToLower(message)
 	for _, c := range schedulingCauses {
 		if strings.Contains(m, c.needle) {
+			if c.text == genericTaint {
+				return taintSummary()
+			}
 			return c.text
 		}
 	}
@@ -128,7 +134,11 @@ func ForPod(p *corev1.Pod, now time.Time) *Issue {
 				kind = KindCrashLoop
 			}
 			if kind != "" {
-				return &Issue{Kind: kind, Summary: Summarize(w.Reason, w.Message), Message: rawOf(w.Reason, w.Message), Since: sinceOf(p), Pod: p.Name}
+				summary := Summarize(w.Reason, w.Message)
+				if w.Reason == "CreateContainerConfigError" {
+					summary = configSummary(p, list[i].Name, w.Message)
+				}
+				return &Issue{Kind: kind, Summary: summary, Message: rawOf(w.Reason, w.Message), Since: sinceOf(p), Pod: p.Name}
 			}
 		}
 	}
