@@ -32,7 +32,7 @@ func TestClient_BodyDoesNotLeakIntoNextRequest(t *testing.T) {
 	k := &KusoClient{}
 	k.Init(srv.URL, "tok")
 
-	if _, err := k.Login("u", "p"); err != nil {
+	if _, err := k.Login("u", "p", ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := k.RevertRevision("proj", "1"); err != nil {
