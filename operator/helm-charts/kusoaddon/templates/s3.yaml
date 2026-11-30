@@ -242,138 +242,148 @@ data:
   AWS_REGION: {{ "us-east-1" | b64enc | quote }}
 ---
 {{/*
-  Init Job (post-install/upgrade hook): creates the bucket, the bucket-
-  scoped read-write and read-only policies, and the app + read-only
-  users. Every step is idempotent (mb --ignore-existing, policy create
-  overwrites, user add re-sets the same secret), and it never writes a
-  Secret, so a re-run on an existing addon changes nothing.
+  Init Job: creates the bucket, the bucket-scoped read-write and read-only
+  policies, and the app + read-only users. Every step is idempotent (mb
+  --ignore-existing, policy create overwrites, user add re-sets the same
+  secret), and it never writes a Secret.
+
+  A plain Job, not a helm hook: helm waits for a hook with no timeout, so a
+  hook pod that could not start (full node, failed image pull) held one of
+  the operator's KusoAddon workers for good, and four of them stopped every
+  addon on the cluster (SC-2). A Job's pod template is immutable, so the
+  name carries a hash of everything that should re-run it. No TTL: the
+  operator would recreate the reaped Job on every resync. No usable
+  backoffLimit either: a Job that gave up would never be retried, and a
+  crash-looping pod is capped at one restart per 5 minutes. `kuso health`
+  reports one that has not finished.
 */}}
+{{- $init := include "kusoaddon.s3InitPod" (dict "ctx" . "name" $name "bucket" $bucket "rootSource" $rootSource "rootUserKey" $rootUserKey "rootPassKey" $rootPassKey "secretName" $secretName "roName" $roName) -}}
+{{- $initHash := list $init $rootUser $accessKey $secretKey $roAK $roSK | join "|" | sha256sum | trunc 8 }}
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: {{ $name }}-init
+  name: {{ printf "%s-init-%s" ($name | trunc 49 | trimSuffix "-") $initHash }}
   labels:
     {{- include "kusoaddon.labels" . | nindent 4 }}
-  annotations:
-    helm.sh/hook: post-install,post-upgrade
-    helm.sh/hook-weight: "5"
-    helm.sh/hook-delete-policy: before-hook-creation
+    kuso.sislelabs.com/role: s3-init
 spec:
-  ttlSecondsAfterFinished: 600
-  backoffLimit: 4
+  backoffLimit: 2147483647
   template:
-    metadata:
-      # The POD needs the project label, not just the Job. The project's
-      # NetworkPolicies select on kuso.sislelabs.com/project: default-deny
-      # applies to the MinIO pod (which carries it), while
-      # allow-intra-project only permits sources that carry it too. An
-      # unlabelled hook pod is therefore denied ingress to the very
-      # StatefulSet it exists to initialise, so `mc alias set` gets
-      # connection-refused, the Job exhausts backoffLimit, and the
-      # post-upgrade hook fails the whole helm release — an endless
-      # reconcile loop (koreni-storage reached helm revision 2783).
-      #
-      # Only bites in a project namespace that actually has the policies,
-      # which is why addons in the shared `kuso` namespace were unaffected.
-      labels:
-        {{- include "kusoaddon.labels" . | nindent 8 }}
-    spec:
-      restartPolicy: OnFailure
-      {{- include "kusoaddon.podSecurityContext" . | nindent 6 }}
-      containers:
-        - name: init
-          image: "pgsty/mc:RELEASE.2026-10-26T00-00-00Z"
-          {{- include "kusoaddon.containerSecurityContext" . | nindent 10 }}
-          command: [sh, -c]
-          args:
-            - |
-              set -eu
-              # Wait for the StatefulSet's Service to resolve + the
-              # MinIO process to accept connections. Bounded retry so
-              # the Job fails loudly if MinIO never starts.
-              for i in 1 2 3 4 5 6 7 8 9 10; do
-                if mc alias set local "http://{{ $name }}:9000" "${ROOT_USER}" "${ROOT_PASSWORD}" 2>&1; then
-                  break
-                fi
-                echo "==> waiting for MinIO ($i/10)..."
-                sleep 3
-              done
-              # BUCKET comes from env, never interpolated into the script
-              # (K8S-10).
-              mc mb --ignore-existing "local/${BUCKET}"
-              echo "==> bucket ${BUCKET} ready"
+    {{- $init | nindent 4 }}
+{{- end }}
+{{- define "kusoaddon.s3InitPod" -}}
+metadata:
+  # The POD needs the project label, not just the Job. The project's
+  # NetworkPolicies select on kuso.sislelabs.com/project: default-deny
+  # applies to the MinIO pod (which carries it), while
+  # allow-intra-project only permits sources that carry it too. An
+  # unlabelled hook pod is therefore denied ingress to the very
+  # StatefulSet it exists to initialise, so `mc alias set` gets
+  # connection-refused, the Job exhausts backoffLimit, and the
+  # post-upgrade hook fails the whole helm release — an endless
+  # reconcile loop (koreni-storage reached helm revision 2783).
+  #
+  # Only bites in a project namespace that actually has the policies,
+  # which is why addons in the shared `kuso` namespace were unaffected.
+  labels:
+    {{- include "kusoaddon.labels" .ctx | nindent 4 }}
+spec:
+  restartPolicy: OnFailure
+  {{- include "kusoaddon.podSecurityContext" .ctx | nindent 2 }}
+  containers:
+    - name: init
+      image: "pgsty/mc:RELEASE.2026-10-26T00-00-00Z"
+      {{- include "kusoaddon.containerSecurityContext" .ctx | nindent 6 }}
+      command: [sh, -c]
+      args:
+        - |
+          set -eu
+          # Wait for the StatefulSet's Service to resolve + the
+          # MinIO process to accept connections. Bounded retry so
+          # the Job fails loudly if MinIO never starts.
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            if mc alias set local "http://{{ .name }}:9000" "${ROOT_USER}" "${ROOT_PASSWORD}" 2>&1; then
+              break
+            fi
+            echo "==> waiting for MinIO ($i/10)..."
+            sleep 3
+          done
+          # BUCKET comes from env, never interpolated into the script
+          # (K8S-10).
+          mc mb --ignore-existing "local/${BUCKET}"
+          echo "==> bucket ${BUCKET} ready"
 
-              RW_POLICY="kuso-rw-${BUCKET}"
-              RO_POLICY="kuso-ro-${BUCKET}"
-              printf '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetBucketLocation","s3:ListBucket","s3:ListBucketMultipartUploads","s3:ListBucketVersions"],"Resource":["arn:aws:s3:::%s"]},{"Effect":"Allow","Action":["s3:GetObject","s3:GetObjectVersion","s3:GetObjectTagging","s3:PutObject","s3:PutObjectTagging","s3:DeleteObject","s3:DeleteObjectVersion","s3:AbortMultipartUpload","s3:ListMultipartUploadParts"],"Resource":["arn:aws:s3:::%s/*"]}]}\n' "${BUCKET}" "${BUCKET}" > /tmp/rw.json
-              printf '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetBucketLocation","s3:ListBucket"],"Resource":["arn:aws:s3:::%s"]},{"Effect":"Allow","Action":["s3:GetObject"],"Resource":["arn:aws:s3:::%s/*"]}]}\n' "${BUCKET}" "${BUCKET}" > /tmp/ro.json
-              # ensure_user AK SK POLICY: create/refresh the user and make
-              # sure the policy is attached. attach errors when it already
-              # is, so success is judged by user info afterwards.
-              ensure_user() {
-                mc admin policy create local "$3" "/tmp/$4.json" >/dev/null || return 1
-                mc admin user add local "$1" "$2" >/dev/null || return 1
-                mc admin policy attach local "$3" --user "$1" >/dev/null 2>&1 || true
-                # pgsty/mc ships no grep/awk/sed: match with the shell.
-                info=$(mc admin user info local "$1") || return 1
-                case "$info" in *"$3"*) ;; *) return 1 ;; esac
-              }
-              if [ "${APP_KEY}" = "${ROOT_USER}" ]; then
-                # Pre-scoping addon: apps still hold root. Nothing they use
-                # changes until an explicit rotate-credentials. The read-only
-                # user is best-effort here so an older MinIO without the
-                # policy-attach API can't fail the upgrade hook.
-                echo "==> conn Secret still carries root credentials (rotate with: kuso project addon s3 rotate-credentials)"
-                ensure_user "${RO_KEY}" "${RO_SECRET}" "${RO_POLICY}" ro || echo "WARNING: could not set up the read-only user" >&2
-              else
-                ensure_user "${APP_KEY}" "${APP_SECRET}" "${RW_POLICY}" rw
-                ensure_user "${RO_KEY}" "${RO_SECRET}" "${RO_POLICY}" ro
-                echo "==> bucket-scoped app and read-only users ready"
-              fi
-          env:
-            - { name: BUCKET, value: {{ $bucket | quote }} }
-            - name: ROOT_USER
-              valueFrom:
-                secretKeyRef:
-                  name: {{ $rootSource }}
-                  key: {{ $rootUserKey }}
-            - name: ROOT_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: {{ $rootSource }}
-                  key: {{ $rootPassKey }}
-            - name: APP_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: {{ $secretName }}
-                  key: S3_ACCESS_KEY_ID
-            - name: APP_SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: {{ $secretName }}
-                  key: S3_SECRET_ACCESS_KEY
-            - name: RO_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: {{ $roName }}
-                  key: S3_ACCESS_KEY_ID
-            - name: RO_SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: {{ $roName }}
-                  key: S3_SECRET_ACCESS_KEY
-            # mc writes its config under $HOME/.mc. Running as a
-            # non-root UID (per podSecurityContext) means $HOME
-            # defaults to "/" and the mkdir fails with EACCES. The
-            # emptyDir mount below + this HOME pin together give mc
-            # a writable scratch dir without needing to know the
-            # exact UID layout of the mc image.
-            - name: HOME
-              value: /tmp
-          volumeMounts:
-            - name: mc-home
-              mountPath: /tmp
-      volumes:
+          RW_POLICY="kuso-rw-${BUCKET}"
+          RO_POLICY="kuso-ro-${BUCKET}"
+          printf '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetBucketLocation","s3:ListBucket","s3:ListBucketMultipartUploads","s3:ListBucketVersions"],"Resource":["arn:aws:s3:::%s"]},{"Effect":"Allow","Action":["s3:GetObject","s3:GetObjectVersion","s3:GetObjectTagging","s3:PutObject","s3:PutObjectTagging","s3:DeleteObject","s3:DeleteObjectVersion","s3:AbortMultipartUpload","s3:ListMultipartUploadParts"],"Resource":["arn:aws:s3:::%s/*"]}]}\n' "${BUCKET}" "${BUCKET}" > /tmp/rw.json
+          printf '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetBucketLocation","s3:ListBucket"],"Resource":["arn:aws:s3:::%s"]},{"Effect":"Allow","Action":["s3:GetObject"],"Resource":["arn:aws:s3:::%s/*"]}]}\n' "${BUCKET}" "${BUCKET}" > /tmp/ro.json
+          # ensure_user AK SK POLICY: create/refresh the user and make
+          # sure the policy is attached. attach errors when it already
+          # is, so success is judged by user info afterwards.
+          ensure_user() {
+            mc admin policy create local "$3" "/tmp/$4.json" >/dev/null || return 1
+            mc admin user add local "$1" "$2" >/dev/null || return 1
+            mc admin policy attach local "$3" --user "$1" >/dev/null 2>&1 || true
+            # pgsty/mc ships no grep/awk/sed: match with the shell.
+            info=$(mc admin user info local "$1") || return 1
+            case "$info" in *"$3"*) ;; *) return 1 ;; esac
+          }
+          if [ "${APP_KEY}" = "${ROOT_USER}" ]; then
+            # Pre-scoping addon: apps still hold root. Nothing they use
+            # changes until an explicit rotate-credentials. The read-only
+            # user is best-effort here so an older MinIO without the
+            # policy-attach API can't keep this Job from finishing.
+            echo "==> conn Secret still carries root credentials (rotate with: kuso project addon s3 rotate-credentials)"
+            ensure_user "${RO_KEY}" "${RO_SECRET}" "${RO_POLICY}" ro || echo "WARNING: could not set up the read-only user" >&2
+          else
+            ensure_user "${APP_KEY}" "${APP_SECRET}" "${RW_POLICY}" rw
+            ensure_user "${RO_KEY}" "${RO_SECRET}" "${RO_POLICY}" ro
+            echo "==> bucket-scoped app and read-only users ready"
+          fi
+      env:
+        - { name: BUCKET, value: {{ .bucket | quote }} }
+        - name: ROOT_USER
+          valueFrom:
+            secretKeyRef:
+              name: {{ .rootSource }}
+              key: {{ .rootUserKey }}
+        - name: ROOT_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: {{ .rootSource }}
+              key: {{ .rootPassKey }}
+        - name: APP_KEY
+          valueFrom:
+            secretKeyRef:
+              name: {{ .secretName }}
+              key: S3_ACCESS_KEY_ID
+        - name: APP_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: {{ .secretName }}
+              key: S3_SECRET_ACCESS_KEY
+        - name: RO_KEY
+          valueFrom:
+            secretKeyRef:
+              name: {{ .roName }}
+              key: S3_ACCESS_KEY_ID
+        - name: RO_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: {{ .roName }}
+              key: S3_SECRET_ACCESS_KEY
+        # mc writes its config under $HOME/.mc. Running as a
+        # non-root UID (per podSecurityContext) means $HOME
+        # defaults to "/" and the mkdir fails with EACCES. The
+        # emptyDir mount below + this HOME pin together give mc
+        # a writable scratch dir without needing to know the
+        # exact UID layout of the mc image.
+        - name: HOME
+          value: /tmp
+      volumeMounts:
         - name: mc-home
-          emptyDir: {}
+          mountPath: /tmp
+  volumes:
+    - name: mc-home
+      emptyDir: {}
 {{- end }}

@@ -45,6 +45,9 @@ func (s *Scanner) platformIssues(ctx context.Context, ns string) []Issue {
 		out = append(out, iss)
 	}
 	out = append(out, s.manifestIssues(ctx, ns)...)
+	if iss, ok := s.operatorMemoryIssue(ctx); ok {
+		out = append(out, iss)
+	}
 	if strings.TrimSpace(os.Getenv(heartbeatEnv)) == "" {
 		out = append(out, Issue{
 			Resource: "kuso-server", Namespace: ns, Type: platformType,
