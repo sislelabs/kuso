@@ -96,6 +96,9 @@ func (s *Service) accessEnv(ctx context.Context, project, service, envName strin
 	if err != nil {
 		return nil, "", fmt.Errorf("resolve env: %w", err)
 	}
+	if env.DeletionTimestamp != nil {
+		return nil, "", beingDeleted(project, service, envName)
+	}
 	return env, ns, nil
 }
 

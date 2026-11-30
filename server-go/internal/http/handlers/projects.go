@@ -2672,6 +2672,11 @@ func (h *ProjectsHandler) fail(w http.ResponseWriter, op string, err error) {
 		// server fault. As a 500 the CLI printed "internal" while the message
 		// naming the failed ref stayed in the server log.
 		writeErr(w, http.StatusBadRequest, err.Error())
+	case apierrors.IsNotFound(err):
+		// An object the request named that no domain check caught. The kube
+		// message names CRs, so it stays in the log.
+		h.Logger.Warn("projects handler", "op", op, "err", err)
+		writeErr(w, http.StatusNotFound, kindFromOp(op)+" not found")
 	default:
 		h.Logger.Error("projects handler", "op", op, "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal")
