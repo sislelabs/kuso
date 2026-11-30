@@ -64,6 +64,7 @@ import (
 	"kuso/server/internal/nodemetrics"
 	"kuso/server/internal/nodewatch"
 	"kuso/server/internal/notify"
+	"kuso/server/internal/pgupgrade"
 	"kuso/server/internal/pitr"
 	"kuso/server/internal/pkgupdates"
 	"kuso/server/internal/platformdrift"
@@ -422,6 +423,7 @@ func main() {
 	var cfgSvc *config.Service
 	var statSvc *status.Service
 	var addonSvc *addons.Service
+	var upgradeSvc *pgupgrade.Service
 	var cronSvc *crons.Service
 	var runSvc *runs.Service
 	var projectSecretSvc *projectsecrets.Service
@@ -848,6 +850,7 @@ func main() {
 		// service env starts with envFromSecrets pre-populated for
 		// every existing project addon. Without this, services added
 		// AFTER an addon boot without DATABASE_URL etc. and crashloop.
+		upgradeSvc = &pgupgrade.Service{Kube: kc, Addons: addonSvc, Switcher: projSvc, Audit: auditSvc, Logger: logger.With("component", "addon-upgrade")}
 		projSvc.AddonConnSecrets = addonSvc.ConnSecretsForProject
 		projSvc.AutoMountConnSecrets = addonSvc.AutoMountConnSecrets
 		projSvc.ReferenceableConnSecrets = addonSvc.ReferenceableConnSecrets
@@ -1589,6 +1592,7 @@ func main() {
 		Config:                cfgSvc,
 		Status:                statSvc,
 		Addons:                addonSvc,
+		Upgrade:               upgradeSvc,
 		Crons:                 cronSvc,
 		Runs:                  runSvc,
 		ProjectSecrets:        projectSecretSvc,
@@ -1905,6 +1909,9 @@ func main() {
 			goSafe(logger, "clusterstate", func() {
 				(&clusterstate.Archiver{Kube: kubeClient, Namespace: *namespace, Logger: logger.With("component", "clusterstate")}).Run(workCtx)
 			})
+			if upgradeSvc != nil {
+				goSafe(logger, "addon-upgrade", func() { upgradeSvc.Run(workCtx) })
+			}
 			goSafe(logger, "pitr", func() {
 				w := &pitr.Watcher{
 					Kube:      kubeClient,

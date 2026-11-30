@@ -330,6 +330,8 @@ export interface KusoAddonSpec {
   ha?: boolean;
   storageSize?: string;
   database?: string;
+  // variant: postgres image with an extension preinstalled; create-time only.
+  variant?: "pgvector" | "postgis";
   backup?: {
     // 5-field cron expression (e.g. "0 3 * * *"). Empty string =
     // backups disabled (chart drops the CronJob entirely).

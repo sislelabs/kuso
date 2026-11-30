@@ -171,6 +171,7 @@ kuso addon-backup pitr enable  <project> <addon>
 kuso addon-backup pitr status  <project> <addon>     # state and the restorable times
 kuso addon-backup pitr restore <project> <addon> --to 2026-11-30T14:32:07Z --into db-restored --wait
 kuso addon-backup pitr disable <project> <addon>
+kuso addon-backup pitr purge <project> <addon>      # after disable: delete the archive
 ```
 
 The same controls are on the addon's Backups tab.
@@ -304,3 +305,29 @@ not cover.
 - **Continuous WAL streaming of the control-plane database.** Addons have it (see above); the metadata DB does not. Daily snapshots with 30-day retention are the recommended baseline, or a managed Postgres with its own point-in-time recovery.
 - **Automatic restore.** Every restore is a destructive operation; we want the human in the loop.
 - **Cross-region active/active control plane.** Out of scope. Point at a managed Postgres with cross-region replication if you need it; for k8s state use the cluster state archive or datastore snapshots.
+
+## Moving a Postgres to a newer major or a bigger disk
+
+```
+kuso project addon upgrade <project> <addon> --to 17 --into <new> --wait
+kuso project addon upgrade <project> <addon> --into <new> --storage-size 100Gi --wait
+kuso project addon upgrade status <project> <addon>
+kuso project addon upgrade switch <project> <addon> --wait
+kuso project addon upgrade rollback <project> <addon> --wait
+```
+
+The same steps are on the addon's Settings tab. Covers single-node Postgres 16 to 18 that kuso runs.
+
+**Copy.** Creates a new addon with the source's settings (size, disk, tier, TLS, pooler, placement, backup schedule, variant, database name) and its own password, then pipes `pg_dump` into it and compares the two: exact rows per table, every sequence, and counts of tables, indexes, constraints, triggers, functions and large objects. The source keeps serving. No service mounts the copy. Run the command again to copy again.
+
+**Switch.** Makes the source read-only and drops its connections, copies it again, compares, then moves every service and cron of the project: subscriptions and `${{ addon.KEY }}` references. Services that mounted every addon get an explicit list. Writes fail from the first step until each service has restarted, so the copy time is the outage. If the final copy fails or differs in any row, the source becomes writable again and nothing moves. If the server restarts midway it carries on; if the new addon is deleted midway the source becomes writable.
+
+The switch is refused while an environment has its own copy of the addon (staging clones, PR previews), pins a variable to it, or shares it next to its own copies of other addons. Those environments pair with the addon by name and would end up on production's new one. Delete them, switch, create them again.
+
+**Rollback.** Makes the source writable and moves every service back. What was written to the new addon since the switch stays there and is not copied back. Delete the source when you no longer need this.
+
+**Not copied:** extra roles and grants, `ALTER DATABASE`/`ALTER ROLE` settings, other databases on the same addon (the copy refuses), point-in-time recovery, the public TCP endpoint. `kuso.yml` still names the old addon: change it, or the next apply adds the old reference back.
+
+## PITR archive after turning it off
+
+Retention runs in the archiver, so disabling point-in-time recovery also stops pruning: base backups stay in the bucket. `kuso addon-backup pitr purge` deletes the addon's whole archive. Project admins only, refused while archiving is on or a restore still reads it. Scheduled dumps and a deleted same-name predecessor's archive are not touched.

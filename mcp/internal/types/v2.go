@@ -196,6 +196,8 @@ type AddonSpec struct {
 	HA          bool   `json:"ha,omitempty"`
 	StorageSize string `json:"storageSize,omitempty"`
 	Database    string `json:"database,omitempty"`
+	// Variant is the postgres image: "" (official), pgvector or postgis.
+	Variant string `json:"variant,omitempty"`
 	// TLS is the in-cluster wire-TLS mode for kind=postgres
 	// ("" = plaintext, "require" = self-signed server TLS).
 	TLS       string     `json:"tls,omitempty"`

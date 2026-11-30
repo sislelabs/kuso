@@ -1,0 +1,18 @@
+{{- /* Data disk of a single-replica addon. The StatefulSet finds it under the
+       name its volumeClaimTemplate would use and mounts it as is. Rendered
+       here rather than left to the StatefulSet so the operator can grow it. */ -}}
+{{- if include "kusoaddon.ownsDisk" . }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ printf "data-%s-0" (include "kusoaddon.fullname" .) }}
+  labels:
+    {{- include "kusoaddon.selectorLabels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: {{ include "kusoaddon.storageSize" . }}
+{{- end }}

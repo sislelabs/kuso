@@ -1,6 +1,10 @@
 package kusoApi
 
-import "github.com/go-resty/resty/v2"
+import (
+	"net/url"
+
+	"github.com/go-resty/resty/v2"
+)
 
 // PITRRestoreRequest names the time to restore to and the addon to create.
 type PITRRestoreRequest struct {
@@ -29,4 +33,9 @@ func (k *KusoClient) SetAddonPITR(project, addon string, enabled bool) (*resty.R
 func (k *KusoClient) RestoreAddonPITR(project, addon string, req PITRRestoreRequest) (*resty.Response, error) {
 	k.client.SetBody(req)
 	return k.client.Post(pitrPath(project, addon) + "/restore")
+}
+
+// PurgeAddonPITR deletes the archive of an addon whose archiving is off.
+func (k *KusoClient) PurgeAddonPITR(project, addon string) (*resty.Response, error) {
+	return k.client.Delete(pitrPath(project, addon) + "/archive?confirm=" + url.QueryEscape(addon))
 }

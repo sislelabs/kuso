@@ -330,6 +330,15 @@
             "description": "Name of an instance-shared addon (registered by\nadmin via instance secret keyed\nINSTANCE_ADDON_\u003cUPPER\u003e_DSN_ADMIN). The server\ncreates a per-project database on the shared\nserver and writes its DSN into \u003cname\u003e-conn. No\nStatefulSet is rendered.\n",
             "type": "string"
           },
+          "variant": {
+            "description": "Single-node postgres with an extension preinstalled. Set at create; the image digest is pinned in imagePin.",
+            "enum": [
+              "",
+              "pgvector",
+              "postgis"
+            ],
+            "type": "string"
+          },
           "version": {
             "type": "string"
           },

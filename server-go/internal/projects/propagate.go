@@ -963,8 +963,8 @@ func (s *Service) ensureEnvClones(ctx context.Context, ns, project, envScope str
 	return out
 }
 
-// restoredConns names the conn secrets of the project's point-in-time
-// restore copies.
+// restoredConns names the conn secrets of the project's addons no service
+// gets unasked.
 func (s *Service) restoredConns(ctx context.Context, ns, project string) (map[string]bool, error) {
 	list, err := s.Kube.ListKusoAddonsByLabels(ctx, ns, map[string]string{labelProject: project})
 	if err != nil {
@@ -972,7 +972,7 @@ func (s *Service) restoredConns(ctx context.Context, ns, project string) (map[st
 	}
 	out := map[string]bool{}
 	for i := range list {
-		if list[i].Spec.RestoreFrom != nil {
+		if !list[i].AutoMounts() {
 			out[list[i].Name+"-conn"] = true
 		}
 	}

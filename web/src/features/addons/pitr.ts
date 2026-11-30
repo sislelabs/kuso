@@ -44,6 +44,11 @@ export const restorePitr = (project: string, addon: string, targetTime: string, 
     body: { targetTime, into },
   });
 
+export const purgePitr = (project: string, addon: string) =>
+  api<{ objects: number; bytes: number }>(`${base(project, addon)}/archive?confirm=${encodeURIComponent(addon)}`, {
+    method: "DELETE",
+  });
+
 const pad = (n: number) => String(n).padStart(2, "0");
 
 // toLocalInput renders a date for <input type="datetime-local" step="1">.

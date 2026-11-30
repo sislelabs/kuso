@@ -23,6 +23,7 @@ import (
 //	GET  /api/projects/{p}/addons/{a}/pitr
 //	PUT  /api/projects/{p}/addons/{a}/pitr          {enabled}
 //	POST /api/projects/{p}/addons/{a}/pitr/restore  {targetTime, into}
+//	DELETE /api/projects/{p}/addons/{a}/pitr/archive?confirm={a}
 
 // PITRStatus is what the GET returns.
 type PITRStatus struct {
@@ -302,4 +303,66 @@ func (h *BackupsHandler) RestorePITR(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]string{
 		"addon": addons.ShortName(project, created.Name), "targetTime": target.UTC().Format(time.RFC3339Nano), "phase": pitr.RestoreRunning,
 	})
+}
+
+// PurgePITR deletes the archive left behind after archiving was turned off.
+func (h *BackupsHandler) PurgePITR(w http.ResponseWriter, r *http.Request) {
+	project, addon := chi.URLParam(r, "project"), chi.URLParam(r, "addon")
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
+	defer cancel()
+	// Destroys the only copies of past data, like deleting an addon with it.
+	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleAdmin) {
+		return
+	}
+	if r.URL.Query().Get("confirm") != addon {
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("this deletes every base backup and WAL segment archived for %q: pass ?confirm=%s to acknowledge", addon, addon))
+		return
+	}
+	cr, ns, err := h.ownedAddon(ctx, project, addon)
+	if err != nil {
+		writeAddonErr(w, err)
+		return
+	}
+	if cr.PITREnabled() {
+		writeErr(w, http.StatusConflict, "point-in-time recovery is on; its retention prunes the archive. Turn it off first to delete everything")
+		return
+	}
+	if gone, err := pitr.ArchiverGone(ctx, h.Kube, ns, cr.Name); err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	} else if !gone {
+		writeErr(w, http.StatusConflict, "the archiver is still shutting down; retry in a minute")
+		return
+	}
+	prefix := pitr.Prefix(project, cr.Name)
+	list, err := h.Kube.ListKusoAddons(ctx, ns)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, "list addons: "+err.Error())
+		return
+	}
+	for i := range list {
+		if rf := list[i].Spec.RestoreFrom; rf != nil && rf.Prefix == prefix && !rf.Finished {
+			writeErr(w, http.StatusConflict, list[i].Name+" is still being restored from this archive")
+			return
+		}
+	}
+	store, err := pitr.OpenStore(ctx, h.Kube, h.Namespace, cr)
+	if err != nil {
+		if errors.Is(err, pitr.ErrNotConfigured) {
+			writeErr(w, http.StatusPreconditionFailed, "backups not configured: there is no archive to delete")
+			return
+		}
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	purged, err := store.PurgeAddon(ctx, project, cr)
+	if h.Audit != nil {
+		h.Audit.Log(ctx, audit.Entry{User: auditUser(ctx), Severity: "warn", Action: "addon.pitr_purge", Pipeline: project, App: addon,
+			Resource: "kusoaddon", Message: fmt.Sprintf("deleted %d archived objects (%d bytes) of %s, err=%v", purged.Objects, purged.Bytes, cr.Name, err)})
+	}
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, fmt.Sprintf("%d objects deleted, then: %s", purged.Objects, err.Error()))
+		return
+	}
+	writeJSON(w, http.StatusOK, purged)
 }

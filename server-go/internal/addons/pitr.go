@@ -89,16 +89,26 @@ func (s *Service) AddRestored(ctx context.Context, project, into string, src *ku
 	return s.Add(ctx, project, CreateAddonRequest{
 		Name: into, Kind: "postgres", Version: version, Size: src.Spec.Size, StorageSize: src.Spec.StorageSize,
 		Database: src.Spec.Database, TLS: src.Spec.TLS, Placement: src.Spec.Placement,
+		Variant: src.Spec.Variant, ImagePin: clonePin(src),
 		Restore: &restoreSource{from: from, appRole: src.Spec.AppRole, spec: src.Spec},
 	})
 }
 
-// restoredConns names the conn secrets of addons made by a point-in-time
-// restore.
+// clonePin is the source's image pin for a copy of its data directory, whose
+// extension objects need a library at least as new as the source's.
+func clonePin(src *kube.KusoAddon) *kube.KusoAddonImagePin {
+	if src.Spec.Variant == "" || src.Spec.ImagePin == nil {
+		return nil
+	}
+	pin := *src.Spec.ImagePin
+	return &pin
+}
+
+// restoredConns names the conn secrets of addons no service gets unasked.
 func restoredConns(list []kube.KusoAddon) map[string]bool {
 	out := map[string]bool{}
 	for i := range list {
-		if list[i].Spec.RestoreFrom != nil {
+		if !list[i].AutoMounts() {
 			out[connSecretName(list[i].Name)] = true
 		}
 	}
@@ -106,8 +116,7 @@ func restoredConns(list []kube.KusoAddon) map[string]bool {
 }
 
 // AutoMountConnSecrets is ConnSecretsForProject without the addons a
-// service must ask for: a restored copy publishes the same keys as its
-// source, so it is only ever mounted by an explicit subscription.
+// service must ask for (AutoMounts).
 func (s *Service) AutoMountConnSecrets(ctx context.Context, project string) ([]string, error) {
 	list, err := s.listProjectScoped(ctx, project)
 	if err != nil {
@@ -115,7 +124,7 @@ func (s *Service) AutoMountConnSecrets(ctx context.Context, project string) ([]s
 	}
 	out := make([]string, 0, len(list))
 	for i := range list {
-		if list[i].Spec.RestoreFrom == nil {
+		if list[i].AutoMounts() {
 			out = append(out, connSecretName(list[i].Name))
 		}
 	}

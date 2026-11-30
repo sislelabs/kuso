@@ -15,15 +15,24 @@ import (
 func TestAddonTLSRoundTrip(t *testing.T) {
 	t.Parallel()
 
-	req := addonCreateReq(AddonSpec{Name: "db", Kind: "postgres", TLS: "require"})
+	req := addonCreateReq(AddonSpec{Name: "db", Kind: "postgres", TLS: "require", Variant: "postgis"})
+	if req.Variant != "postgis" {
+		t.Errorf("addonCreateReq variant = %q", req.Variant)
+	}
 	if req.TLS != "require" {
 		t.Errorf("addonCreateReq tls = %q, want require", req.TLS)
 	}
 
 	exported := exportAddon("shop", kube.KusoAddon{
 		ObjectMeta: metav1.ObjectMeta{Name: "shop-db", Namespace: "kuso"},
-		Spec:       kube.KusoAddonSpec{Project: "shop", Kind: "postgres", TLS: "require"},
+		Spec:       kube.KusoAddonSpec{Project: "shop", Kind: "postgres", TLS: "require", Variant: "postgis"},
 	})
+	if exported.Variant != "postgis" {
+		t.Errorf("exportAddon variant = %q", exported.Variant)
+	}
+	if d := diffAddon(AddonSpec{Kind: "postgres"}, AddonSpec{Kind: "postgres", Variant: "standard"}); len(d) != 0 {
+		t.Errorf("standard reads as drift: %v", d)
+	}
 	if exported.TLS != "require" {
 		t.Errorf("exportAddon tls = %q, want require", exported.TLS)
 	}

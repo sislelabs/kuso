@@ -75,9 +75,17 @@ func TestPITREndpoints(t *testing.T) {
 	h := backupsHandlerWithAddons(t,
 		a("alpha-db", kube.KusoAddonSpec{Project: "alpha", Kind: "postgres", Version: "18"}),
 		a("alpha-ha", kube.KusoAddonSpec{Project: "alpha", Kind: "postgres", Version: "18", HA: true}),
+		a("alpha-on", kube.KusoAddonSpec{Project: "alpha", Kind: "postgres", Backup: &kube.KusoBackup{PITR: &kube.KusoBackupPITR{Enabled: true}}}),
+		a("alpha-src", kube.KusoAddonSpec{Project: "alpha", Kind: "postgres"}),
+		a("alpha-copy", kube.KusoAddonSpec{Project: "alpha", Kind: "postgres", RestoreFrom: &kube.KusoAddonRestoreFrom{Prefix: "alpha/alpha-src/pitr"}}),
 		a("alpha-bar-db", kube.KusoAddonSpec{Project: "alpha-bar", Kind: "postgres"}))
 	h.Kube.Clientset = k8sfake.NewSimpleClientset()
 
+	purge := func(addon, confirm string) *http.Request {
+		r := pitrRequest(t, "DELETE", "alpha", addon, nil)
+		r.URL.RawQuery = "confirm=" + confirm
+		return r
+	}
 	do := func(f http.HandlerFunc, r *http.Request) (int, string) {
 		rr := httptest.NewRecorder()
 		f(rr, r)
@@ -102,6 +110,12 @@ func TestPITREndpoints(t *testing.T) {
 		"restore without a target": {h.RestorePITR, pitrRequest(t, "POST", "alpha", "db", map[string]any{"targetTime": "2026-09-05T00:00:00Z"}), 400, "required"},
 		"status off":               {h.GetPITR, pitrRequest(t, "GET", "alpha", "db", nil), 200, `"state":"off"`},
 		"status of an unsupported": {h.GetPITR, pitrRequest(t, "GET", "alpha", "ha", nil), 200, `"supported":false`},
+		"purge unconfirmed":        {h.PurgePITR, purge("db", "other"), 400, "acknowledge"},
+		"purge while on":           {h.PurgePITR, purge("on", "on"), 409, "Turn it off"},
+		"purge under a restore":    {h.PurgePITR, purge("src", "src"), 409, "alpha-copy"},
+		"purge a sibling's":        {h.PurgePITR, purge("alpha-bar-db", "alpha-bar-db"), 404, ""},
+		"purge without storage":    {h.PurgePITR, purge("db", "db"), 412, "no archive"},
+		"anonymous purge":          {h.PurgePITR, httptest.NewRequest("DELETE", "/", nil), 401, ""},
 		"anonymous":                {h.SetPITR, httptest.NewRequest("PUT", "/", strings.NewReader(`{"enabled":true}`)), 401, ""},
 	} {
 		if code, body := do(tc.f, tc.r); code != tc.code || !strings.Contains(body, tc.want) {
@@ -115,14 +129,15 @@ func TestPITREndpoints(t *testing.T) {
 
 func TestStripPITROnImport(t *testing.T) {
 	a := &kube.KusoAddon{
-		ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{pitr.CleanupAnnotation: "pending", "keep": "1"}},
+		ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{pitr.CleanupAnnotation: "pending", "keep": "1",
+			kube.AnnotationPGUpgrade: `{"phase":"starting","source":"other-db"}`, kube.AnnotationFrozenFor: "x"}},
 		Spec: kube.KusoAddonSpec{
 			Backup:      &kube.KusoBackup{Schedule: "0 3 * * *", PITR: &kube.KusoBackupPITR{Enabled: true}},
 			RestoreFrom: &kube.KusoAddonRestoreFrom{ID: "x"},
 		},
 	}
 	stripPITR(a)
-	if a.PITREnabled() || a.Spec.RestoreFrom != nil || a.Annotations[pitr.CleanupAnnotation] != "" || a.Annotations["keep"] != "1" || a.Spec.Backup.Schedule == "" {
+	if a.PITREnabled() || a.Spec.RestoreFrom != nil || a.Annotations[pitr.CleanupAnnotation] != "" || a.Annotations["keep"] != "1" || len(a.Annotations) != 1 || a.Spec.Backup.Schedule == "" {
 		t.Errorf("imported addon = %+v %v", a.Spec, a.Annotations)
 	}
 }

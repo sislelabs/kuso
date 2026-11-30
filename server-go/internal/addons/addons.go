@@ -177,6 +177,12 @@ type CreateAddonRequest struct {
 	HA          bool   `json:"ha,omitempty"`
 	StorageSize string `json:"storageSize,omitempty"`
 	Database    string `json:"database,omitempty"`
+	// Variant picks a postgres image with an extension: "pgvector" or
+	// "postgis"; "" / "standard" = the official image.
+	Variant string `json:"variant,omitempty"`
+	// ImagePin overrides the variant's default digest, for a copy that must
+	// run the same build as its source. Internal only.
+	ImagePin *kube.KusoAddonImagePin `json:"-"`
 	// ExtraLabels merge into the CR's metadata.labels at creation
 	// time. The preview-DB clone path uses this to stamp
 	// `kuso.sislelabs.com/preview-pr=<N>` so the env-delete sweep
@@ -228,6 +234,9 @@ type CreateAddonRequest struct {
 	// reattach is the whole spec of an addon brought back over its kept
 	// data (Service.Reattach).
 	reattach *kube.KusoAddonSpec
+	// upgradeFrom is the addon this one is an upgrade copy of
+	// (AddUpgradeTarget).
+	upgradeFrom *kube.KusoAddon
 }
 
 // CRName builds the addon CR name from a project + a name that may
@@ -472,6 +481,7 @@ func (s *Service) Add(ctx context.Context, project string, req CreateAddonReques
 	if err := validateCreateShape(req); err != nil {
 		return nil, err
 	}
+	req.Variant = NormVariant(req.Variant)
 	// SECURITY: spec.database is interpolated into DDL that runs as the
 	// addon's Postgres SUPERUSER (see EnsureBrowserRole / the backup
 	// path). Identifiers can't be bound as parameters, so the only
@@ -608,6 +618,12 @@ func (s *Service) Add(ctx context.Context, project string, req CreateAddonReques
 			return nil, fmt.Errorf("%w: %s", ErrInvalid, msg)
 		}
 	}
+	if err := checkVariant(req, isExternal); err != nil {
+		return nil, err
+	}
+	if req.ImagePin == nil {
+		req.ImagePin = variantPin(req.Variant, req.Version)
+	}
 	// Resolve externalCredentials into a real Secret BEFORE the CR is built —
 	// spec.external is captured below, and resync-external later reads the
 	// name from there.
@@ -647,6 +663,8 @@ func (s *Service) Add(ctx context.Context, project string, req CreateAddonReques
 			HA:               req.HA,
 			StorageSize:      req.StorageSize,
 			Database:         req.Database,
+			Variant:          req.Variant,
+			ImagePin:         req.ImagePin,
 			External:         req.External,
 			UseInstanceAddon: req.UseInstanceAddon,
 			Pooler:           req.Pooler,
@@ -658,6 +676,9 @@ func (s *Service) Add(ctx context.Context, project string, req CreateAddonReques
 	}
 	if req.Restore != nil {
 		req.Restore.apply(&addon.Spec)
+	}
+	if req.upgradeFrom != nil {
+		carryUpgrade(&addon.Spec, req.upgradeFrom)
 	}
 	if req.reattach != nil {
 		addon.Spec = *req.reattach
@@ -725,7 +746,7 @@ func (s *Service) Add(ctx context.Context, project string, req CreateAddonReques
 	}
 	// A restored copy publishes the same keys as its source (DATABASE_URL…);
 	// mounting it would repoint running services at old data.
-	if created.Spec.RestoreFrom != nil {
+	if !created.AutoMounts() {
 		return created, nil
 	}
 	// Pass the just-created addon's conn secret explicitly: the addon
@@ -997,31 +1018,9 @@ type AddonPoolerPatch struct {
 // downstream, just with a worse error.
 var cronExpr5 = regexp.MustCompile(`^[\d\*\/\,\-\?]+\s+[\d\*\/\,\-\?]+\s+[\d\*\/\,\-\?]+\s+[\d\*\/\,\-\?]+\s+[\d\*\/\,\-\?]+$`)
 
-// storageForSize returns the VCT storage request the chart derives from a
-// t-shirt size when storageSize is not explicitly pinned. It MUST stay in
-// step with the `kusoaddon.storageSize` helper in
-// operator/helm-charts/kusoaddon/templates/_helpers.tpl — Update relies on
-// it to detect a size change that would move the (immutable) VCT request.
-func storageForSize(size string) string {
-	switch size {
-	case "medium":
-		return "20Gi"
-	case "large":
-		return "100Gi"
-	default: // "small" and any unknown value fall through to the chart default
-		return "5Gi"
-	}
-}
-
 // Update applies the partial UpdateAddonRequest to a KusoAddon CR.
 // Unset fields stay as they are. Helm-operator picks up the spec
 // change on its next reconcile (or via watch) and re-renders.
-//
-// Note: changing storageSize on a running addon does NOT resize the
-// PVC — that's a kube-side limitation on local-path-provisioner +
-// most static provisioners. The user has to scale to 0 → resize PV
-// → scale back. We log a warning when we see a shrink request; we
-// don't refuse, the operator might know what they're doing.
 func (s *Service) Update(ctx context.Context, project, name string, req UpdateAddonRequest) (*kube.KusoAddon, error) {
 	ns := s.nsFor(ctx, project)
 	fqn := addonCRName(project, name)
@@ -1049,24 +1048,10 @@ func (s *Service) Update(ctx context.Context, project, name string, req UpdateAd
 		// idempotent re-saves still pass. To move versions: back up, delete,
 		// recreate at the new version, then restore.
 		if req.Version != nil && *req.Version != addon.Spec.Version {
-			return fmt.Errorf("%w: changing the version on a live addon is not supported — a new-version engine crash-loops against the old data directory; back up, recreate under a new name, then restore", ErrConflict)
+			return fmt.Errorf("%w: changing the version on a live addon is not supported — a new-version engine crash-loops against the old data directory; %s", ErrConflict, newVersionHint(addon, *req.Version))
 		}
-		// Size drives the VCT storage request when storageSize is empty
-		// (see kusoaddon.storageSize helper: small=5Gi, medium=20Gi,
-		// large=100Gi). A StatefulSet's volumeClaimTemplates are immutable,
-		// so a size change that MOVES the effective storage request wedges
-		// every future helm upgrade with "updates to statefulset spec for
-		// fields other than 'replicas'... are forbidden". Refuse a size
-		// change that would alter the effective storage request; a size
-		// change is still fine when storageSize is pinned (storageSize wins
-		// in the helper, so the request doesn't move) or when the new size
-		// derives the same storage as the old one. No-op patch allowed.
-		if req.Size != nil && *req.Size != addon.Spec.Size {
-			if addon.Spec.StorageSize == "" &&
-				storageForSize(*req.Size) != storageForSize(addon.Spec.Size) {
-				return fmt.Errorf("%w: changing size from %q to %q would move the effective storage request (%s → %s) but the StatefulSet PVC template is immutable; pin storageSize to keep the current volume, or back up, recreate under a new name, then restore", ErrConflict, addon.Spec.Size, *req.Size, storageForSize(addon.Spec.Size), storageForSize(*req.Size))
-			}
-			addon.Spec.Size = *req.Size
+		if err := s.applyStorage(ctx, ns, addon, req.Size, req.StorageSize); err != nil {
+			return err
 		}
 		// HA is IMMUTABLE on a live addon (docs/EDIT_SAFETY.md: size/ha/
 		// storageSize/database are all "❌ No"). Flipping ha switches the
@@ -1079,14 +1064,6 @@ func (s *Service) Update(ctx context.Context, project, name string, req UpdateAd
 		// restore.
 		if req.HA != nil && *req.HA != addon.Spec.HA {
 			return fmt.Errorf("%w: changing HA on a live addon is not supported — it abandons the existing data PVC and bootstraps an empty DB; back up, recreate under a new name, then restore", ErrConflict)
-		}
-		// storageSize and database are likewise immutable post-creation
-		// (EDIT_SAFETY.md): the StatefulSet PVC template can't be resized
-		// in place, and changing the database name orphans the existing
-		// data. Refuse an actual change; allow a no-op so revert/re-save
-		// round-trips cleanly.
-		if req.StorageSize != nil && *req.StorageSize != addon.Spec.StorageSize {
-			return fmt.Errorf("%w: changing storageSize on a live addon is not supported — the StatefulSet PVC template is immutable; back up, recreate under a new name, then restore", ErrConflict)
 		}
 		if req.Database != nil && *req.Database != addon.Spec.Database {
 			return fmt.Errorf("%w: changing the database name on a live addon is not supported — it orphans the existing data; back up, recreate under a new name, then restore", ErrConflict)
@@ -1408,6 +1385,13 @@ func (s *Service) DeleteWith(ctx context.Context, project, name string, opts Del
 	}
 	if !opts.PurgeData {
 		s.recordRetained(ctx, ns, project, cr)
+		if cr.Annotations[kube.AnnotationFrozenFor] != "" {
+			// The setting lives in the kept data; a reattach would come
+			// back read-only with nothing left to say why.
+			if err := s.SetReadOnly(ctx, ns, fqn, false); err != nil {
+				slog.Default().Warn("addon delete: kept database stays read-only", "addon", fqn, "err", err)
+			}
+		}
 	}
 	if err := s.Kube.Dynamic.Resource(kube.GVRAddons).Namespace(ns).
 		Delete(ctx, fqn, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
