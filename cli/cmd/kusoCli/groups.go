@@ -53,6 +53,7 @@ func registerCommandGroups(root *cobra.Command) {
 		// Finding out what's going on.
 		"status":        groupInspect,
 		"logs":          groupInspect,
+		"requests":      groupInspect,
 		"get":           groupInspect,
 		"shell":         groupInspect,
 		"doctor":        groupInspect,

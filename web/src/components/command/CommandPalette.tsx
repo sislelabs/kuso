@@ -920,6 +920,7 @@ export function CommandPalette() {
         { tab: "variables", label: "Variables", icon: <Variable />, keywords: ["env", "secrets", "config"] },
         { tab: "metrics", label: "Metrics", icon: <Activity />, keywords: ["cpu", "memory", "latency"] },
         { tab: "errors", label: "Errors", icon: <TriangleAlert />, keywords: ["exceptions", "crashes"] },
+        { tab: "requests", label: "Requests", icon: <Activity />, keywords: ["http", "access log", "500", "404", "slow"] },
         { tab: "vulnerabilities", label: "Vulnerabilities", icon: <Shield />, keywords: ["cve", "security", "scan"] },
         { tab: "settings", label: "Settings", icon: <Settings />, keywords: ["domain", "scale", "delete", "port"] },
       ];

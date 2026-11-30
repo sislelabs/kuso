@@ -41,6 +41,7 @@ import { ServiceCronsPanel } from "../overlay/ServiceCronsPanel";
 import { ServiceRunsPanel } from "../overlay/ServiceRunsPanel";
 import { ServiceLogsPanel } from "../overlay/ServiceLogsPanel";
 import { ServiceErrorsPanel } from "../overlay/ServiceErrorsPanel";
+import { ServiceRequestsPanel } from "../overlay/ServiceRequestsPanel";
 import { ServiceVulnerabilitiesPanel } from "../overlay/ServiceVulnerabilitiesPanel";
 import { ServiceSettingsPanel } from "../overlay/ServiceSettingsPanel";
 import dynamic from "next/dynamic";
@@ -100,6 +101,7 @@ type Tab =
   | "metrics"
   | "logs"
   | "errors"
+  | "requests"
   | "vulnerabilities"
   | "shell"
   | "crons"
@@ -126,6 +128,7 @@ const ALL_MAIN_TABS: { id: Tab; label: string; chord?: string; alwaysShow?: bool
   { id: "errors", label: "Errors", chord: "e", alwaysShow: true },
   { id: "shell", label: "Shell", chord: "t", alwaysShow: true },
   // Always under More, so every service type shows the same strip.
+  { id: "requests", label: "Requests", chord: "q", alwaysShow: true, secondary: true },
   { id: "vulnerabilities", label: "Vulnerabilities", chord: "u", alwaysShow: true, secondary: true },
   { id: "crons", label: "Crons", chord: "c", secondary: true },
   { id: "runs", label: "Runs", chord: "r", secondary: true },
@@ -1003,6 +1006,15 @@ export function ServiceWorkspace({
                         project={project}
                         service={service ?? ""}
                         onViewLogs={() => guardedSetTab("logs")}
+                        defaultEnv={envGroup}
+                      />,
+                    )}
+                  {tab === "requests" &&
+                    section(
+                      <ServiceRequestsPanel
+                        key={envGroup}
+                        project={project}
+                        service={service ?? ""}
                         defaultEnv={envGroup}
                       />,
                     )}
