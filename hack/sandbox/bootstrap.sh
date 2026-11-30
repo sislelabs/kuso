@@ -73,6 +73,9 @@ if ! kubectl get svc -n traefik traefik >/dev/null 2>&1; then
     --set ports.websecure.expose.default=true \
     --set service.spec.type=LoadBalancer \
     --set providers.kubernetesIngress.allowExternalNameServices=true \
+    --set accessLog.enabled=true --set accessLog.format=json \
+    --set accessLog.fields.headers.defaultMode=drop \
+    --set accessLog.fields.queryParameters.defaultMode=drop \
     --wait --timeout=300s >/dev/null
 fi
 

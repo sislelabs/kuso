@@ -1061,6 +1061,9 @@ kuso logs <project> <service> -f                # tail (^C to stop)
 kuso logs <project> <service> --env <env>       # non-prod env (staging, web-pr-N, ...)
 kuso logs <project> <service> --build <id>      # a build pod's logs
 kuso logs search <project> [service] --q "<query>" [--since 1h] [--limit 100]
+kuso requests <project> [service] [--status 5xx] [--path /x] [--method POST] [--min 500ms] [--env e] [--since 1h]
+     # HTTP requests from the ingress: every error and slow one, 1 in 10 of the rest.
+     # Needs Traefik's access log (opt-in, docs/REQUEST_LOG.md); the command says so when it's off.
                                                 # full-text search the persisted archive
                                                 # query is the --q FLAG, NOT positional
 
