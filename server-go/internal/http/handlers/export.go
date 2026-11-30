@@ -22,6 +22,7 @@ import (
 	"kuso/server/internal/audit"
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/pitr"
 	"kuso/server/internal/projects"
 	"kuso/server/internal/projectsecrets"
 	"kuso/server/internal/version"
@@ -334,6 +335,18 @@ func (h *ExportHandler) ownedSecretData(ctx context.Context, ns, project, name s
 		return nil, err
 	}
 	return secretStringData(sec), nil
+}
+
+// stripPITR drops WAL archiving and a past restore from an imported addon:
+// both belong to the source's data, which an import does not carry.
+func stripPITR(a *kube.KusoAddon) {
+	a.Spec.RestoreFrom = nil
+	if a.Spec.Backup != nil {
+		a.Spec.Backup.PITR = nil
+	}
+	for _, k := range []string{pitr.EnabledAtAnnotation, pitr.CleanupAnnotation, pitr.RestoreResultAnnotation} {
+		delete(a.Annotations, k)
+	}
 }
 
 // externalSourceData returns the external addon's source Secret data when
@@ -742,6 +755,7 @@ func (h *ExportHandler) Import(w http.ResponseWriter, r *http.Request) {
 		sourceAddon := pathTrimSuffix(pathTrimPrefix(path, "addons/"), ".json")
 		applyProjectRename(&a.ObjectMeta, &a.Spec.Project, renameMap)
 		stripServerMeta(&a.ObjectMeta)
+		stripPITR(&a)
 		external := a.Spec.External != nil && a.Spec.External.SecretName != ""
 		if external {
 			a.Spec.External.SecretName = rewriteSecretName(a.Spec.External.SecretName, renameMap)

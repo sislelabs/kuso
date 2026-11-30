@@ -1,0 +1,206 @@
+{{- /*
+Point-in-time recovery for a single-node postgres addon.
+
+Archiver (spec.backup.pitr.enabled): a separate Deployment, so turning it
+on, or a release that changes the backup image, never touches the
+database's pod template. kuso-server refuses the flag on any other addon
+shape; the conditions here cover a CR edited by hand.
+
+Restore scripts (spec.restoreFrom): the init containers live on the
+StatefulSet in postgres.yaml and read these scripts from a ConfigMap, so a
+later change to the scripts doesn't change the pod template either.
+*/ -}}
+{{- $native := and (eq .Values.kind "postgres") (not .Values.ha) (not .Values.external) (not .Values.useInstanceAddon) -}}
+{{- $major := include "kusoaddon.pgMajor" . -}}
+{{- if and $native (((.Values.backup).pitr).enabled) (has $major (list "16" "17" "18")) }}
+{{- $name := include "kusoaddon.fullname" . }}
+{{- $wal := printf "%s-wal" $name }}
+{{- $existing := lookup "v1" "Secret" .Release.Namespace $wal }}
+{{- $pw := "" }}
+{{- if and $existing $existing.data (index $existing.data "password") }}
+{{- $pw = index $existing.data "password" | b64dec }}
+{{- else }}
+{{- $pw = randAlphaNum 32 }}
+{{- end }}
+{{- $cr := lookup "application.kuso.sislelabs.com/v1alpha1" "KusoAddon" .Release.Namespace .Release.Name }}
+{{- $since := "" }}
+{{- $uid := "" }}
+{{- if and $cr $cr.metadata }}
+{{- with $cr.metadata.creationTimestamp }}
+{{- $since = dateInZone "20060102150405" (toDate "2006-01-02T15:04:05Z07:00" . | dateModify "-2m") "UTC" }}
+{{- end }}
+{{- $uid = $cr.metadata.uid | default "" }}
+{{- end }}
+---
+# Password of the kuso_pitr replication role. Never mounted into apps. Not
+# kept on delete: the archiver sets the role's password to this at start.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $wal | quote }}
+  labels:
+    {{- include "kusoaddon.labels" . | nindent 4 }}
+    kuso.sislelabs.com/role: wal-archiver
+type: Opaque
+data:
+  password: {{ $pw | b64enc | quote }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ printf "%s-scripts" $wal | quote }}
+  labels:
+    {{- include "kusoaddon.labels" . | nindent 4 }}
+data:
+  pitr-lib.sh: |
+    {{- .Files.Get "files/pitr-lib.sh" | nindent 4 }}
+  pitr-archive.sh: |
+    {{- .Files.Get "files/pitr-archive.sh" | nindent 4 }}
+---
+# WAL the replication slot has already released but the bucket doesn't hold
+# yet. The kusoaddon selector labels are left off on purpose: they mark an
+# addon's data PVCs, which a plain delete keeps.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ printf "%s-spool" $wal | quote }}
+  labels:
+    kuso.sislelabs.com/project: {{ .Values.project | default "" | quote }}
+    kuso.sislelabs.com/addon: {{ .Release.Name | quote }}
+    kuso.sislelabs.com/role: wal-archiver
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $wal | quote }}
+  labels:
+    {{- include "kusoaddon.labels" . | nindent 4 }}
+    kuso.sislelabs.com/role: wal-archiver
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      kuso.sislelabs.com/role: wal-archiver
+      kuso.sislelabs.com/addon: {{ .Release.Name | quote }}
+  template:
+    metadata:
+      labels:
+        # Same reach as the backup Jobs: the addon's NetworkPolicy admits
+        # its own pods, and uploads need public egress.
+        kuso.sislelabs.com/role: wal-archiver
+        kuso.sislelabs.com/network-egress-public: "true"
+        kuso.sislelabs.com/addon: {{ .Release.Name | quote }}
+        kuso.sislelabs.com/project: {{ .Values.project | default "" | quote }}
+      annotations:
+        kuso.sislelabs.com/scripts: {{ printf "%s%s" (.Files.Get "files/pitr-lib.sh") (.Files.Get "files/pitr-archive.sh") | sha256sum | trunc 16 | quote }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      {{- include "kusoaddon.placement" . | nindent 6 }}
+      containers:
+        - name: archiver
+          image: {{ include "kusoaddon.backupImage" . | quote }}
+          {{- include "kusoaddon.containerSecurityContext" . | nindent 10 }}
+          imagePullPolicy: {{ include "kusoaddon.backupImagePullPolicy" . }}
+          command: ["bash", "/scripts/pitr-archive.sh"]
+          env:
+            - { name: PROJECT, value: {{ .Values.project | default "" | quote }} }
+            - { name: ADDON, value: {{ .Release.Name | quote }} }
+            - { name: POSTGRES_HOST, value: {{ $name | quote }} }
+            - { name: PG_MAJOR, value: {{ $major | quote }} }
+            - { name: PGSSLMODE_WANT, value: {{ ternary "require" "disable" (eq (.Values.tls | default "disable") "require") | quote }} }
+            - { name: ADMIN_USER, value: {{ ternary "postgres" "kuso" (eq (toString .Values.appRole) "true") | quote }} }
+            - { name: ADMIN_PASSWORD_FILE, value: {{ ternary "/etc/pitr/admin/ADMIN_PASSWORD" "/etc/pitr/admin/POSTGRES_PASSWORD" (eq (toString .Values.appRole) "true") | quote }} }
+            - { name: PITR_SECRET_DIR, value: /etc/pitr/role }
+            - { name: KEY_FILE, value: /etc/pitr/key/key }
+            - { name: S3_DIR, value: /etc/pitr/s3 }
+            - { name: BUCKET_OVERRIDE, value: {{ (.Values.backup).bucket | default "" | quote }} }
+            - { name: RETENTION_DAYS, value: {{ include "kusoaddon.backupRetentionDays" . | quote }} }
+            - { name: SLOT_KEEP_MB, value: {{ include "kusoaddon.pitrSlotKeepMB" . | quote }} }
+            - { name: OWNER_SINCE, value: {{ $since | quote }} }
+            - { name: OWNER_UID, value: {{ $uid | quote }} }
+          # The loop tolerates a stopped database or an unreachable bucket;
+          # this only catches a hung process.
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "test $(( $(date +%s) - $(cat /tmp/pitr/heartbeat) )) -lt 3600"]
+            initialDelaySeconds: 60
+            periodSeconds: 60
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 20m
+              memory: 64Mi
+          volumeMounts:
+            - { name: spool, mountPath: /spool }
+            - { name: tmp, mountPath: /tmp }
+            - { name: scripts, mountPath: /scripts, readOnly: true }
+            - { name: role, mountPath: /etc/pitr/role, readOnly: true }
+            - { name: admin, mountPath: /etc/pitr/admin, readOnly: true }
+            - { name: key, mountPath: /etc/pitr/key, readOnly: true }
+            - { name: s3, mountPath: /etc/pitr/s3, readOnly: true }
+      volumes:
+        - name: spool
+          persistentVolumeClaim:
+            claimName: {{ printf "%s-spool" $wal | quote }}
+        - name: tmp
+          emptyDir: {}
+        - name: scripts
+          configMap:
+            name: {{ printf "%s-scripts" $wal | quote }}
+        - name: role
+          secret:
+            secretName: {{ $wal | quote }}
+            defaultMode: 0440
+        # Superuser, for the setup step only: role, pg_hba line, slot bound.
+        - name: admin
+          secret:
+            defaultMode: 0440
+            {{- if .Values.appRole }}
+            secretName: {{ printf "%s-admin" $name | quote }}
+            items: [{ key: ADMIN_PASSWORD, path: ADMIN_PASSWORD }]
+            {{- else }}
+            secretName: {{ include "kusoaddon.connSecretName" . | quote }}
+            items: [{ key: POSTGRES_PASSWORD, path: POSTGRES_PASSWORD }]
+            {{- end }}
+        - name: key
+          secret:
+            secretName: {{ include "kusoaddon.backupKeySecretName" . | quote }}
+            defaultMode: 0440
+        - name: s3
+          secret:
+            secretName: {{ include "kusoaddon.backupS3SecretName" . | quote }}
+            defaultMode: 0440
+            optional: true
+{{- end }}
+{{- if and $native .Values.restoreFrom }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ printf "%s-restore" (include "kusoaddon.fullname" .) | quote }}
+  labels:
+    {{- include "kusoaddon.labels" . | nindent 4 }}
+data:
+  pitr-lib.sh: |
+    {{- .Files.Get "files/pitr-lib.sh" | nindent 4 }}
+  pitr-fetch.sh: |
+    {{- .Files.Get "files/pitr-fetch.sh" | nindent 4 }}
+  pitr-recover.sh: |
+    {{- .Files.Get "files/pitr-recover.sh" | nindent 4 }}
+{{- end }}

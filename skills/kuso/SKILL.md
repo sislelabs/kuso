@@ -414,6 +414,11 @@ kuso addon-backup run <p> <addon>                  # take a scheduled-style dump
 kuso addon-backup download <p> <addon> --key <s3-key>   # fetch a stored dump (admin)
 kuso addon-backup restore <p> <addon> <s3-key>     # in-place or --into <sibling>; overwrites the target, needs --confirm <target>
 
+# Point-in-time recovery: single-node Postgres 16-18. Enabling never restarts
+# the DB. Restore always creates a NEW addon; nothing is subscribed to it.
+kuso addon-backup pitr enable|disable|status <p> <addon>
+kuso addon-backup pitr restore <p> <addon> --to 2026-11-30T14:32:07Z --into <new> --wait
+
 # The S3 bucket + health for all of the above (admin):
 kuso backup settings get / set --bucket ... --endpoint ... --access-key-id ...
 kuso backup health                                  # are backups actually landing?
@@ -1496,7 +1501,7 @@ project addon subscribe/unsubscribe/list   per-service addon mounts (least privi
 domains add/remove/list/status   custom hostnames (--env <n> to scope; else mirrors to production); status = DNS/TLS
 get addons <p>                addons + their conn-secret names
 environment add <p> <s> <n> --branch <b>   long-lived env tracking a branch
-addon-backup download|list|restore|run|schedule|unschedule    addon data backups (download --key = a stored one)
+addon-backup download|list|restore|run|schedule|unschedule|pitr    addon data backups (download --key = a stored one)
 cron list/get/add/add-http/add-command/sync/edit/edit-service/delete[-project]
 marketplace list/info/deploy  one-click apps (gitea, n8n, obsidian-livesync, uptime-kuma, ...)
 import compose <file>         convert docker-compose (dry-run by default)

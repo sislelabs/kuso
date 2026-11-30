@@ -24,6 +24,7 @@ import (
 	"kuso/server/internal/audit"
 	"kuso/server/internal/backup"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/pitr"
 )
 
 // Backup objects are keyed by name (<project>/<addon>/), and outlive the
@@ -394,6 +395,9 @@ func (h *BackupsHandler) restoreKeyOwned(ctx context.Context, project, key strin
 	prefix := project + "/" + owner.Name + "/"
 	if !strings.HasPrefix(key, prefix) {
 		return http.StatusBadRequest, "key must live under the addon's own prefix"
+	}
+	if pitr.IsArchiveKey(prefix, key) {
+		return http.StatusBadRequest, "that is part of the WAL archive, not a dump; use a point-in-time restore"
 	}
 	bucket := owner.BackupBucket(defBucket)
 	t, err := backupKeyTime(ctx, cli, bucket, prefix, key)

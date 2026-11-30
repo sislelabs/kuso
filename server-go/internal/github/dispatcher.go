@@ -51,6 +51,9 @@ type Dispatcher struct {
 	// without DATABASE_URL etc. and crashloop. Wired in main.go from
 	// the addons service. nil = no addon attach (older behaviour).
 	AddonConnSecrets func(ctx context.Context, project string) ([]string, error)
+	// AutoMountConnSecrets narrows it for services that mount everything
+	// (see projects.Service). nil = AddonConnSecrets.
+	AutoMountConnSecrets func(ctx context.Context, project string) ([]string, error)
 	// PreviewDB clones every postgres addon per-PR so reviewers don't
 	// share production data. When wired, the clone's conn secrets
 	// replace the source's in envFromSecrets. nil = previews share
@@ -1073,6 +1076,11 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 	baseSubs := base.Env.Spec.SubscribedAddons
 	if baseSubs == nil {
 		baseSubs = previewSubscribedAddons(ctx, d, ns, serviceFQN)
+	}
+	if baseSubs == nil && d.AutoMountConnSecrets != nil {
+		if secs, err := d.AutoMountConnSecrets(ctx, proj.Name); err == nil {
+			envFromSecrets = secs
+		}
 	}
 	if baseSubs != nil {
 		envFromSecrets = filterConnsBySubscription(envFromSecrets, baseSubs, projectAddonConns, proj.Name)

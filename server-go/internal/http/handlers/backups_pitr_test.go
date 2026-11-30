@@ -1,0 +1,143 @@
+package handlers
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	k8sfake "k8s.io/client-go/kubernetes/fake"
+
+	"kuso/server/internal/auth"
+	"kuso/server/internal/kube"
+	"kuso/server/internal/pitr"
+)
+
+// Archive objects are not dumps: the dump list must not show them, they must
+// not make a dump series look dropped, and they go with a deleted addon.
+func TestPITRObjectsVersusDumps(t *testing.T) {
+	ctx := context.Background()
+	m := newMemS3()
+	p := "alpha/alpha-db/"
+	m.put(stampKey(p, day1), day1)
+	m.put(p+day1.Format("20060102T150405Z")+".db-app.sql.gz", day1)
+	for _, k := range []string{"pitr/current.json", "pitr/status.json", "pitr/20260901T000000Z-1/wal/000000010000000000000001", "pitr/20260901T000000Z-1/base/20260901T000000Z.tar.gz.enc"} {
+		m.put(p+k, day9)
+	}
+	items, total, err := listNewestBackups(ctx, m, "b", p, 10)
+	if err != nil || total != 2 || len(items) != 2 {
+		t.Errorf("dump list = %d %+v %v, want the 2 dumps", total, items, err)
+	}
+	sc := orphanScanner{cli: m, bucket: "b", owner: func(context.Context, string, string) (backupOwnership, bool, bool, error) {
+		return backupOwnership{}, false, false, nil
+	}}
+	if stale, err := sc.droppedDBSeries(ctx, "alpha", "alpha-db"); err != nil || len(stale) != 0 {
+		t.Errorf("WAL uploads made a dump series look dropped: %+v %v", stale, err)
+	}
+	keys, _, err := sc.orphanKeys(ctx, "alpha", "alpha-db")
+	if err != nil || len(keys) != 6 {
+		t.Errorf("a deleted addon's purge covers %d objects (%v), want all 6", len(keys), err)
+	}
+	// A live addon's purge of its predecessor's leftovers keeps its own.
+	sc.owner = func(context.Context, string, string) (backupOwnership, bool, bool, error) {
+		return backupOwnership{since: day5}, true, false, nil
+	}
+	keys, _, _ = sc.orphanKeys(ctx, "alpha", "alpha-db")
+	for _, k := range keys {
+		if strings.Contains(k, "/pitr/") {
+			t.Errorf("the live addon's %s was offered for purge", k)
+		}
+	}
+}
+
+func pitrRequest(t *testing.T, method, project, addon string, body any) *http.Request {
+	t.Helper()
+	raw, _ := json.Marshal(body)
+	r := httptest.NewRequest(method, "/", bytes.NewReader(raw))
+	rc := chi.NewRouteContext()
+	rc.URLParams.Add("project", project)
+	rc.URLParams.Add("addon", addon)
+	ctx := context.WithValue(r.Context(), chi.RouteCtxKey, rc)
+	return r.WithContext(auth.ContextWithClaims(ctx, &auth.Claims{UserID: "u", Permissions: []string{string(auth.PermSettingsAdmin)}}))
+}
+
+func TestPITREndpoints(t *testing.T) {
+	a := func(name string, spec kube.KusoAddonSpec) *kube.KusoAddon {
+		return &kube.KusoAddon{ObjectMeta: metav1.ObjectMeta{Name: name, CreationTimestamp: metav1.NewTime(day1)}, Spec: spec}
+	}
+	h := backupsHandlerWithAddons(t,
+		a("alpha-db", kube.KusoAddonSpec{Project: "alpha", Kind: "postgres", Version: "18"}),
+		a("alpha-ha", kube.KusoAddonSpec{Project: "alpha", Kind: "postgres", Version: "18", HA: true}),
+		a("alpha-bar-db", kube.KusoAddonSpec{Project: "alpha-bar", Kind: "postgres"}))
+	h.Kube.Clientset = k8sfake.NewSimpleClientset()
+
+	do := func(f http.HandlerFunc, r *http.Request) (int, string) {
+		rr := httptest.NewRecorder()
+		f(rr, r)
+		return rr.Code, rr.Body.String()
+	}
+	on := map[string]any{"enabled": true}
+	restore := map[string]any{"targetTime": "2026-09-05T00:00:00Z", "into": "x"}
+	for name, tc := range map[string]struct {
+		f    http.HandlerFunc
+		r    *http.Request
+		code int
+		want string
+	}{
+		"enable without storage":   {h.SetPITR, pitrRequest(t, "PUT", "alpha", "db", on), 412, "backup storage"},
+		"enable on HA":             {h.SetPITR, pitrRequest(t, "PUT", "alpha", "ha", on), 400, "HA"},
+		"enable a sibling's addon": {h.SetPITR, pitrRequest(t, "PUT", "alpha", "alpha-bar-db", on), 404, ""},
+		"enable with no body":      {h.SetPITR, pitrRequest(t, "PUT", "alpha", "db", map[string]any{}), 400, "enabled required"},
+		"status of a sibling's":    {h.GetPITR, pitrRequest(t, "GET", "alpha", "alpha-bar-db", nil), 404, ""},
+		"restore a sibling's":      {h.RestorePITR, pitrRequest(t, "POST", "alpha", "alpha-bar-db", restore), 404, ""},
+		"restore without storage":  {h.RestorePITR, pitrRequest(t, "POST", "alpha", "db", restore), 412, "backup storage"},
+		"restore with a bad time":  {h.RestorePITR, pitrRequest(t, "POST", "alpha", "db", map[string]any{"targetTime": "yesterday", "into": "x"}), 400, "RFC 3339"},
+		"restore without a target": {h.RestorePITR, pitrRequest(t, "POST", "alpha", "db", map[string]any{"targetTime": "2026-09-05T00:00:00Z"}), 400, "required"},
+		"status off":               {h.GetPITR, pitrRequest(t, "GET", "alpha", "db", nil), 200, `"state":"off"`},
+		"status of an unsupported": {h.GetPITR, pitrRequest(t, "GET", "alpha", "ha", nil), 200, `"supported":false`},
+		"anonymous":                {h.SetPITR, httptest.NewRequest("PUT", "/", strings.NewReader(`{"enabled":true}`)), 401, ""},
+	} {
+		if code, body := do(tc.f, tc.r); code != tc.code || !strings.Contains(body, tc.want) {
+			t.Errorf("%s: %d %s, want %d %q", name, code, body, tc.code, tc.want)
+		}
+	}
+	if cr, _ := h.Kube.GetKusoAddon(context.Background(), "kuso", "alpha-db"); cr.PITREnabled() {
+		t.Errorf("a refused enable changed the addon")
+	}
+}
+
+func TestStripPITROnImport(t *testing.T) {
+	a := &kube.KusoAddon{
+		ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{pitr.CleanupAnnotation: "pending", "keep": "1"}},
+		Spec: kube.KusoAddonSpec{
+			Backup:      &kube.KusoBackup{Schedule: "0 3 * * *", PITR: &kube.KusoBackupPITR{Enabled: true}},
+			RestoreFrom: &kube.KusoAddonRestoreFrom{ID: "x"},
+		},
+	}
+	stripPITR(a)
+	if a.PITREnabled() || a.Spec.RestoreFrom != nil || a.Annotations[pitr.CleanupAnnotation] != "" || a.Annotations["keep"] != "1" || a.Spec.Backup.Schedule == "" {
+		t.Errorf("imported addon = %+v %v", a.Spec, a.Annotations)
+	}
+}
+
+func TestPITRKeysAreNotRestorableDumps(t *testing.T) {
+	if pitr.IsArchiveKey("alpha/alpha-db/", stampKey("alpha/alpha-db/", time.Now())) {
+		t.Error("a dump reads as archive")
+	}
+	h := backupsHandlerWithAddons(t, &kube.KusoAddon{ObjectMeta: metav1.ObjectMeta{Name: "alpha-db"}, Spec: kube.KusoAddonSpec{Project: "alpha", Kind: "postgres"}})
+	h.Kube.Clientset = k8sfake.NewSimpleClientset(&corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: backupSecretName, Namespace: "kuso"},
+		Data:       map[string][]byte{"bucket": []byte("b"), "endpoint": []byte("https://s3.example.com"), "accessKeyId": []byte("a"), "secretAccessKey": []byte("s")},
+	})
+	code, msg := h.restoreKeyOwned(context.Background(), "alpha", "alpha/alpha-db/pitr/current.json", nil)
+	if code != 400 || !strings.Contains(msg, "point-in-time") {
+		t.Errorf("restoring an archive object = %d %s", code, msg)
+	}
+}

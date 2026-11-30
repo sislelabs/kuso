@@ -1188,6 +1188,9 @@ type KusoAddonSpec struct {
 	// Only an explicit false skips the addon NetworkPolicies; the
 	// envisolation syncer keeps it in step.
 	ProjectNetworkPolicy *bool `json:"projectNetworkPolicy,omitempty"`
+	// RestoreFrom marks an addon created by a point-in-time restore. Such an
+	// addon is never auto-mounted: it publishes the same keys as its source.
+	RestoreFrom *KusoAddonRestoreFrom `json:"restoreFrom,omitempty"`
 }
 
 // KusoAddonImagePin is spec.imagePin: Image is the tag reference the
@@ -1301,6 +1304,35 @@ type KusoBackup struct {
 	// declared so a server read-modify-write keeps them.
 	Image            string `json:"image,omitempty"`
 	ScratchSizeLimit string `json:"scratchSizeLimit,omitempty"`
+	// PITR is continuous WAL archiving (single-node postgres). Never carried
+	// into a clone, an export or a restored copy: two databases archiving
+	// under one addon's settings would be two histories.
+	PITR *KusoBackupPITR `json:"pitr,omitempty"`
+}
+
+type KusoBackupPITR struct {
+	Enabled bool `json:"enabled"`
+}
+
+// PITREnabled reports whether continuous WAL archiving is on.
+func (a *KusoAddon) PITREnabled() bool {
+	return a != nil && a.Spec.Backup != nil && a.Spec.Backup.PITR != nil && a.Spec.Backup.PITR.Enabled
+}
+
+// KusoAddonRestoreFrom is the one-shot point-in-time restore an addon was
+// created with. Everything the pod template needs is stamped here so later
+// releases or settings changes never edit a restored database's template.
+type KusoAddonRestoreFrom struct {
+	ID          string `json:"id"`
+	SourceAddon string `json:"sourceAddon"`
+	Prefix      string `json:"prefix"`
+	Generation  string `json:"generation"`
+	Base        string `json:"base"`
+	TargetTime  string `json:"targetTime"`
+	Bucket      string `json:"bucket,omitempty"`
+	Image       string `json:"image"`
+	KeySecret   string `json:"keySecret"`
+	S3Secret    string `json:"s3Secret"`
 }
 
 // BackupBucket returns the effective bucket for an addon: its own

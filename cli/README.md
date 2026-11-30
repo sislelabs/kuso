@@ -95,6 +95,7 @@ kuso health [fix <resource>]                  # reconcile health + remediation
 
 # Operations & admin
 kuso addon-backup list|download|restore|schedule <project> <addon>
+kuso addon-backup pitr enable|disable|status|restore <project> <addon>
 kuso backup [settings|health|db-stats]  ·  kuso restore <file>
 kuso cron list|add|add-http|add-command|edit|sync|delete …
 kuso node add-token|list|label|updates|apply-updates …

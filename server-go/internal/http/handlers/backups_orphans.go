@@ -17,6 +17,7 @@ import (
 
 	"kuso/server/internal/addons"
 	"kuso/server/internal/audit"
+	"kuso/server/internal/pitr"
 )
 
 // Backups of a deleted project or addon, and a live addon's same-name
@@ -142,6 +143,9 @@ func (s orphanScanner) droppedDBSeries(ctx context.Context, project, addon strin
 		}
 		for _, o := range page.Contents {
 			key := aws.ToString(o.Key)
+			if pitr.IsArchiveKey(prefix, key) {
+				continue // written every minute; says nothing about dumps
+			}
 			taken := backupObjectTime(prefix, key, aws.ToTime(o.LastModified))
 			if taken.After(newest) {
 				newest = taken

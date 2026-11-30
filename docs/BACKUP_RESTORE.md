@@ -106,6 +106,31 @@ For warm-spare DR (faster than re-running install), point `kuso-postgres-conn` a
 
 HA Postgres addons (CNPG-backed `KusoAddon.spec.ha = true`) get the same scheduled `pg_dump` job, pointed at the `<addon>-rw` primary Service. No CNPG/barman backup is configured for them; see `docs/ADDON_HA.md`.
 
+### Point-in-time recovery (Postgres)
+
+Scheduled dumps bring back last night. Point-in-time recovery (PITR) brings back any second, such as the one before a bad `DELETE`. It covers single-node Postgres 16, 17 and 18 addons that kuso runs. HA, external and instance-shared databases are refused.
+
+```bash
+kuso addon-backup pitr enable  <project> <addon>
+kuso addon-backup pitr status  <project> <addon>     # state and the restorable times
+kuso addon-backup pitr restore <project> <addon> --to 2026-11-30T14:32:07Z --into db-restored --wait
+kuso addon-backup pitr disable <project> <addon>
+```
+
+The same controls are on the addon's Backups tab.
+
+**What enabling does.** kuso starts a small archiver pod (`<addon>-wal`) with a 2Gi spool volume. The database is not restarted. The archiver creates a `kuso_pitr` replication role, adds one `pg_hba.conf` line for it, and caps the WAL that a stalled archiver can pin (`max_slot_wal_keep_size`, a fifth of the volume). It streams WAL, uploads each finished segment encrypted with the addon's backup key, and takes a base backup a day. About once a minute it records how far everything is safely in the bucket. Backup storage must be configured first. Scheduled dumps keep running and are independent.
+
+**Cost.** One pod, one 2Gi volume, a daily base backup (the compressed size of the database) and the WAL, kept for the addon's `retentionDays`. The newest base backup older than the cutoff is kept too, because the cutoff itself can't be restored without it.
+
+**States.** `starting`: no base backup yet. `archiving`: working. `behind`: nothing has reached the bucket for 15 minutes while the database was up. `failed`: an error, named in the detail. `gap`: WAL was lost before it was archived. `behind`, a lasting `failed` and a new gap show up in `kuso backup health` and send the backup alert. A stopped database is not an alert.
+
+**Gaps.** If WAL is lost (the archiver was down past the cap, or an archived object disappeared from the bucket), kuso says so and starts again with a new base backup. `status` then lists two windows. Times between them can't be restored.
+
+**Restoring.** A restore always creates a new addon and never writes to the source. The copy has the source's version, size, storage, placement and database name, its own password and its own backup key, and PITR off. No service is subscribed to it; subscribe one, or copy rows across, after you have looked at the data. The restore checks every object's checksum and signature before Postgres sees it, and fails if a segment is missing or damaged. `status` on the new addon shows progress and the time of the last transaction it holds. Logical-replication subscriptions in the copy are disabled.
+
+**Limits.** Times follow the database server's clock. Custom tablespaces are not supported: the base backup fails and says so. The copy's pod keeps public egress, which it needs for the download. A restored addon keeps `spec.restoreFrom` for life; editing it by hand restarts the database. Export the backup keys (`kuso backup keys export`), because the archive is unreadable without them. Turning PITR off keeps what is already archived until PITR is turned on again (pruning runs in the archiver) or an admin purges the addon's backups.
+
 ### S3 addon snapshots are full copies
 
 Each scheduled run of an s3 addon copies the whole bucket into a new `<project>/<addon>/<timestamp>/` prefix. Nothing is shared between snapshots, so the backup bucket holds about bucket size × number of kept snapshots, and every run transfers the whole bucket again. A 50 GiB upload bucket with the default 14-day retention takes roughly 700 GiB, and `retentionDays: 0` (keep forever) grows without limit. Size retention to the bucket, or use a backup provider whose bucket versioning or lifecycle rules you already pay for. Incremental snapshots would need a new snapshot layout that restore understands, which kuso does not have yet.
@@ -220,6 +245,6 @@ not cover.
 
 ## What we don't do (and probably won't)
 
-- **Continuous WAL streaming.** Plausible future work — `wal-g` or managed-Postgres point-in-time recovery is the right shape. Not bundled today; daily snapshots + 30-day retention is the recommended baseline.
+- **Continuous WAL streaming of the control-plane database.** Addons have it (see above); the metadata DB does not. Daily snapshots with 30-day retention are the recommended baseline, or a managed Postgres with its own point-in-time recovery.
 - **Automatic restore.** Every restore is a destructive operation; we want the human in the loop.
 - **Cross-region active/active control plane.** Out of scope — point at a managed Postgres with cross-region replication if you need it; for k8s state you're on etcd snapshots + a runbook.

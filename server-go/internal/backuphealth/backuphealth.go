@@ -258,6 +258,9 @@ type AddonBackupStatus struct {
 	// ok either.
 	Unsupported bool   `json:"unsupported,omitempty"`
 	Detail      string `json:"detail,omitempty"`
+	// PITR is set when point-in-time recovery is on (ApplyPITR). An
+	// unhealthy archive makes the row unhealthy too.
+	PITR *PITRStatus `json:"pitr,omitempty"`
 }
 
 // unprotectedKinds are the datastores whose unscheduled state is a data
@@ -841,6 +844,12 @@ func (w *Watcher) tick(ctx context.Context) {
 	addons, addonsComplete := ComputeAddons(cctx, w.Kube, w.Namespace)
 	keys := ComputeBackupKeys(cctx, w.Kube, time.Now(), s.Configured)
 	cancel()
+	// Reads the bucket, so it gets its own, longer budget.
+	pctx, pcancel := context.WithTimeout(ctx, time.Minute)
+	if !ApplyPITR(pctx, w.Kube, w.Namespace, addons) {
+		addonsComplete = false
+	}
+	pcancel()
 
 	// A failed read keeps the previous state: no transition, no event.
 	// Carrying verdicts per subsystem was not enough, because severity
@@ -892,7 +901,11 @@ func (w *Watcher) tick(ctx context.Context) {
 		var names []string
 		for i := range addons {
 			if !addons[i].Healthy {
-				names = append(names, addons[i].Addon)
+				name := addons[i].Addon
+				if p := addons[i].PITR; p != nil && !p.Healthy {
+					name += ":pitr" // a new PITR failure on an already-failing addon still alerts
+				}
+				names = append(names, name)
 				details = append(details, "addon "+addons[i].Addon+": "+addons[i].Detail)
 			}
 		}

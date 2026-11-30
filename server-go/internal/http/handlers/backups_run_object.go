@@ -24,6 +24,7 @@ import (
 	"kuso/server/internal/audit"
 	"kuso/server/internal/backup"
 	"kuso/server/internal/db"
+	"kuso/server/internal/pitr"
 )
 
 // RunBackup is POST /api/projects/{p}/addons/{a}/backups/run: an immediate
@@ -171,7 +172,8 @@ func (h *BackupsHandler) DownloadObject(w http.ResponseWriter, r *http.Request) 
 			owned, bucketOverride = true, loc.bucket
 		}
 	} else {
-		owned = backupKeyOwned(project+"/"+cr.Name+"/", key)
+		prefix := project + "/" + cr.Name + "/"
+		owned = backupKeyOwned(prefix, key) && !pitr.IsArchiveKey(prefix, key)
 	}
 	if !owned {
 		writeErr(w, http.StatusBadRequest, "key does not belong to this addon")

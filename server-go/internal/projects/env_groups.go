@@ -591,6 +591,7 @@ func (s *Service) CreateEnvGroup(ctx context.Context, project string, req Create
 		clone.Spec.HA = false
 		clone.Spec.SingleNode = false
 		clone.Spec.Backup = nil
+		clone.Spec.RestoreFrom = nil
 		clone.Spec.External = nil
 		if _, err := s.Kube.CreateKusoAddon(ctx, ns, clone); err != nil {
 			return nil, failCreate(fmt.Errorf("clone addon %s: %w", short, err))

@@ -22,9 +22,12 @@ func (h *BackupHandler) BackupHealth(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, "backup health unavailable: no kube client")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	addons, addonsComplete := backuphealth.ComputeAddons(ctx, h.Kube, h.Namespace)
+	if !backuphealth.ApplyPITR(ctx, h.Kube, h.Namespace, addons) {
+		addonsComplete = false
+	}
 	volumes, volumesComplete := backuphealth.ComputeServiceVolumes(ctx, h.Kube, h.Namespace)
 	cp := backuphealth.Compute(ctx, h.Kube, h.Namespace)
 	keys := backuphealth.ComputeBackupKeys(ctx, h.Kube, time.Now(), cp.Configured)

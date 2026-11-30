@@ -71,6 +71,7 @@ var scopedRoutes = map[string]Access{
 	"GET /api/projects/{project}/addons":                                       AccessRead,
 	"GET /api/projects/{project}/addons/{addon}/pods":                          AccessRead,
 	"GET /api/projects/{project}/addons/{addon}/backups":                       AccessRead,
+	"GET /api/projects/{project}/addons/{addon}/pitr":                          AccessRead,
 	"GET /api/projects/{project}/addons/{addon}/vulns":                         AccessRead,
 	"GET /api/projects/{project}/addons/{addon}/vulns/ignores":                 AccessRead,
 
@@ -185,6 +186,8 @@ var scopedRoutes = map[string]Access{
 	"DELETE /api/projects/{project}/addons/{addon}/public-tcp":          AccessFull,
 	"POST /api/projects/{project}/addons/{addon}/backups/restore":       AccessFull,
 	"POST /api/projects/{project}/addons/{addon}/backups/run":           AccessFull,
+	"PUT /api/projects/{project}/addons/{addon}/pitr":                   AccessFull,
+	"POST /api/projects/{project}/addons/{addon}/pitr/restore":          AccessFull,
 	"POST /api/projects/{project}/addons/{addon}/backups/drill":         AccessFull,
 	"GET /api/projects/{project}/addons/{addon}/backups/drill/{job}":    AccessFull,
 	"GET /api/projects/{project}/addons/{addon}/backups/object":         AccessFull,
