@@ -26,7 +26,8 @@ import {
 } from "lucide-react";
 import { danglingRef } from "./envvars/dangling";
 import { refIssue } from "./envvars/refIssue";
-import { useService, useServiceEnv, useServiceEnvOverrides, useDetectedEnv, useDrift } from "@/features/services";
+import { EnvOnlyDialog, type EnvOnlyDraft } from "./envvars/EnvOnlyDialog";
+import { useService, useServiceEnv, useServiceEnvOverrides, useUnsetEnvScopedVar, useDetectedEnv, useDrift } from "@/features/services";
 import { unsetServiceEnvVar } from "@/features/services/api";
 import { stageEnv, useStagedService, type StagedEnv } from "@/features/staged";
 import { StagedChangesBar } from "@/components/staged/StagedChangesBar";
@@ -148,6 +149,7 @@ export function EnvVarsEditor({
   onAddGithubSignIn,
   restartImpact,
   highlight,
+  envOnly = false,
 }: {
   project: string;
   service: string;
@@ -160,6 +162,9 @@ export function EnvVarsEditor({
   restartImpact?: RestartImpact;
   // Variable name to scroll to + flash once loaded (?highlight=<KEY>).
   highlight?: string | null;
+  // The service runs in several environments, so a value can be set for
+  // just the shown one.
+  envOnly?: boolean;
 }) {
   const qc = useQueryClient();
   // Always the reveal read: the server resolves every value to plaintext for
@@ -279,6 +284,9 @@ export function EnvVarsEditor({
   const [search, setSearch] = useState("");
   const [sharedOpen, setSharedOpen] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
+  const [envOnlyDraft, setEnvOnlyDraft] = useState<EnvOnlyDraft | null>(null);
+  const [envOnlyRemove, setEnvOnlyRemove] = useState<string | null>(null);
+  const unsetOverride = useUnsetEnvScopedVar(project, service, envScope);
   const [refOpen, setRefOpen] = useState(false);
   const [exampleOpen, setExampleOpen] = useState(false);
   const [view, setViewState] = useState<ViewMode>(readViewPref);
@@ -1151,6 +1159,11 @@ export function EnvVarsEditor({
             items={[
               { label: "Edit", onSelect: () => startEdit(r.id), disabled: !canWrite },
               ...(isChanged(r) ? [{ label: "Discard staged change", onSelect: () => revertRow(r) }] : []),
+              {
+                label: `Set only for ${envScope}…`,
+                onSelect: () => setEnvOnlyDraft({ name: r.name, value: "", existing: true }),
+                disabled: !canWrite || !envOnly || overrideNames.has(r.name) || !r.origName,
+              },
               { label: "Copy value", onSelect: () => copy(plaintext ?? "", r.name), disabled: masked || !plaintext },
               { label: "Copy name", onSelect: () => copy(r.name, "name") },
               {
@@ -1208,7 +1221,7 @@ export function EnvVarsEditor({
             {sensitive && <SecretLock />}
             <VarBadge
               tone="warn"
-              title={`Only on ${envScope}. Change with: kuso env set ${project} ${service} ${it.name}=… --env ${envScope}`}
+              title={`Only ${envScope} reads this value.`}
             >
               {envScope} only
             </VarBadge>
@@ -1219,7 +1232,15 @@ export function EnvVarsEditor({
         {eye(key, it.name, sensitive && it.value !== "")}
         <RowMenu
           label={`Actions for ${it.name}`}
-          items={[{ label: "Copy value", onSelect: () => copy(it.value, it.name), disabled: masked || !it.value }]}
+          items={[
+            {
+              label: "Change value…",
+              onSelect: () => setEnvOnlyDraft({ name: it.name, value: it.ref ? "" : it.value, existing: true }),
+              disabled: !canWrite,
+            },
+            { label: "Copy value", onSelect: () => copy(it.value, it.name), disabled: masked || !it.value },
+            { label: "Remove", onSelect: () => setEnvOnlyRemove(it.name), destructive: true, disabled: !canWrite },
+          ]}
         />
       </div>
     );
@@ -1418,6 +1439,8 @@ export function EnvVarsEditor({
               onPaste={() => setPasteOpen(true)}
               onImportExample={canImportExample ? () => setExampleOpen(true) : undefined}
               onGithub={onAddGithubSignIn}
+              onEnvOnly={envOnly ? () => setEnvOnlyDraft({ name: "", value: "", existing: false }) : undefined}
+              envOnlyLabel={`Only for ${envScope}`}
             />
           )}
         </div>
@@ -1603,6 +1626,38 @@ export function EnvVarsEditor({
             () => undefined,
           )
         }
+      />
+      <EnvOnlyDialog
+        project={project}
+        service={service}
+        env={envScope}
+        draft={envOnlyDraft}
+        refNames={refNames}
+        onClose={() => setEnvOnlyDraft(null)}
+      />
+      <ConfirmDialog
+        open={envOnlyRemove != null}
+        title={`Remove ${envOnlyRemove ?? ""} from ${envScope}?`}
+        body={
+          rowNames.has(envOnlyRemove ?? "") || subscribed.includes(envOnlyRemove ?? "")
+            ? `${envScope} goes back to the shared value and restarts. Other environments aren't touched.`
+            : `No shared value exists, so ${envScope} restarts without ${envOnlyRemove ?? "it"}.`
+        }
+        confirmLabel="Remove"
+        pending={unsetOverride.isPending}
+        onCancel={() => setEnvOnlyRemove(null)}
+        onConfirm={() => {
+          const name = envOnlyRemove;
+          if (!name) return;
+          unsetOverride.mutate(
+            { name },
+            {
+              onSuccess: () => toast.success(`Removed ${name} from ${envScope}`),
+              onError: (e) => toastError(e, `Couldn't remove ${name}`),
+              onSettled: () => setEnvOnlyRemove(null),
+            },
+          );
+        }}
       />
       <PasteEnvDialog open={pasteOpen} onOpenChange={setPasteOpen} onApply={applyPaste} />
       <EnvExampleDialog

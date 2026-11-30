@@ -5,7 +5,8 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { ChevronDown, ClipboardPaste, FileDown, Github, KeyRound, Link2, Lock, MoreHorizontal, Plus } from "lucide-react";
+import { ChevronDown, ClipboardPaste, FileDown,
+  Layers, Github, KeyRound, Link2, Lock, MoreHorizontal, Plus } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { DriftReport } from "@/features/services/api";
 import { cn } from "@/lib/utils";
@@ -125,8 +126,13 @@ export function AddMenu({
   onPaste,
   onImportExample,
   onGithub,
+  onEnvOnly,
+  envOnlyLabel,
 }: {
   onNew: () => void;
+  // Set when the service runs in several environments.
+  onEnvOnly?: () => void;
+  envOnlyLabel?: string;
   onReference?: () => void;
   onShared: () => void;
   onPaste: () => void;
@@ -141,6 +147,14 @@ export function AddMenu({
   const items: { icon: ReactNode; label: string; hint: string; run: () => void }[] = [
     { icon: <Plus className="h-3.5 w-3.5" />, label: "New variable", hint: "A plain KEY=value", run: onNew },
   ];
+  if (onEnvOnly) {
+    items.push({
+      icon: <Layers className="h-3.5 w-3.5" />,
+      label: envOnlyLabel ?? "One environment only",
+      hint: "A value the other environments don't get",
+      run: onEnvOnly,
+    });
+  }
   if (onReference) {
     items.push({
       icon: <Link2 className="h-3.5 w-3.5" />,
