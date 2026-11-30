@@ -254,6 +254,9 @@ func projectDeletedMsg(name string, purged bool, body []byte) string {
 		suffix = " (PVCs purged)"
 	}
 	out := fmt.Sprintf("project %s deleted%s\n", name, suffix)
+	if !purged {
+		out += fmt.Sprintf("its volumes and database credentials were kept: a new project %s with the same service and addon names gets that data back, and nothing lists it until then. To erase it, recreate the project and delete it with --purge-data\n", name)
+	}
 	var res struct {
 		Warnings []string `json:"warnings"`
 	}
@@ -1640,9 +1643,14 @@ the data that delete kept. Purged data is gone for good.`,
 		if err := confirmDestructive(addonDeleteYes, prompt); err != nil {
 			return err
 		}
+		mounted := addonSubscribers(args[0], args[1])
 		resp, err := api.DeleteAddonWith(args[0], args[1], addonDeletePurge)
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("delete addon: %w", err)
+		}
+		if len(mounted) > 0 {
+			defer fmt.Printf("it was connected to %s, which restart without its variables; variables that reference it (${{ %s.KEY }}) stay set and need changing: kuso env list %s <service>\n",
+				strings.Join(mounted, ", "), args[1], args[0])
 		}
 		if addonDeletePurge {
 			fmt.Printf("addon %s/%s deleted with its data\n", args[0], args[1])
@@ -1651,6 +1659,27 @@ the data that delete kept. Purged data is gone for good.`,
 		fmt.Printf("addon %s/%s deleted; its data was kept (bring it back with: kuso project addon reattach %s %s --confirm %s; erase it with: kuso project addon delete %s %s --purge-data)\n", args[0], args[1], args[0], args[1], args[1], args[0], args[1])
 		return nil
 	},
+}
+
+// addonSubscribers names the services that mount the addon. Best-effort.
+func addonSubscribers(project, addon string) []string {
+	resp, err := api.GetServices(project)
+	if checkRespErr(resp, err) != nil {
+		return nil
+	}
+	var items []map[string]any
+	if json.Unmarshal(resp.Body(), &items) != nil {
+		return nil
+	}
+	var out []string
+	for _, it := range items {
+		svc := stripPrefix(resourceName(it), project+"-")
+		if sub, err := readSubscribedAddons(project, svc); err == nil && contains(sub.Subscribed, addon) {
+			out = append(out, svc)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // ---------------- project addon connect-external / resync-external ----------------

@@ -2,6 +2,7 @@ package kusoCli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -96,6 +97,24 @@ type cronRunResult struct {
 	Lines []string `json:"lines,omitempty"`
 }
 
+// runCronWhenReady starts the run, waiting out the moment after a cron was
+// added in which the cluster has no CronJob for it yet.
+func runCronWhenReady(project, service, name string) (*resty.Response, error) {
+	deadline := pollNow().Add(90 * time.Second)
+	for told := false; ; told = true {
+		resp, err := api.RunCron(project, service, name)
+		err = checkRespErr(resp, err)
+		var ae *apiError
+		if err == nil || !errors.As(err, &ae) || ae.status != 409 || !strings.Contains(ae.msg, "not set up yet") || !pollNow().Before(deadline) {
+			return resp, err
+		}
+		if !told {
+			fmt.Fprintln(os.Stderr, "the cron was just added; waiting for it to be set up")
+		}
+		pollSleep(3 * time.Second)
+	}
+}
+
 var cronRunCmd = &cobra.Command{
 	Use:   "run <project> [service] <name>",
 	Short: "Run a cron now, outside its schedule",
@@ -114,8 +133,8 @@ when it failed.`,
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
 		project, service, name := cronRef(args)
-		resp, err := api.RunCron(project, service, name)
-		if err := checkRespErr(resp, err); err != nil {
+		resp, err := runCronWhenReady(project, service, name)
+		if err != nil {
 			return fmt.Errorf("run cron: %w", err)
 		}
 		var run jobRun

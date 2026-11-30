@@ -66,6 +66,15 @@ var (
 	cronAddStartingDeadline  int
 )
 
+// cronShortName is the name the cron commands take.
+func cronShortName(project, service, name string) string {
+	name = stripPrefix(name, project+"-")
+	if service != "" {
+		name = stripPrefix(name, stripPrefix(service, project+"-")+"-")
+	}
+	return name
+}
+
 var cronListCmd = &cobra.Command{
 	Use:   "list <project> [service]",
 	Short: "List crons in a project (optionally filtered by service)",
@@ -105,8 +114,8 @@ var cronListCmd = &cobra.Command{
 					}
 				}
 				t.Append([]string{
-					asString(meta["name"]),
-					asString(spec["service"]),
+					cronShortName(args[0], asString(spec["service"]), asString(meta["name"])),
+					stripPrefix(asString(spec["service"]), args[0]+"-"),
 					asString(spec["schedule"]),
 					strconv.FormatBool(spec["suspend"] == true),
 					strings.Join(cmdStrs, " "),

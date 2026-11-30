@@ -94,6 +94,18 @@ var statusCmd = &cobra.Command{
 			return fmt.Errorf("decode: %w", err)
 		}
 
+		// The server lists in cache order, which changes between calls.
+		sort.Slice(rollup.Services, func(i, j int) bool {
+			return rollup.Services[i].Metadata.Name < rollup.Services[j].Metadata.Name
+		})
+		sort.SliceStable(rollup.Environments, func(i, j int) bool {
+			a, b := rollup.Environments[i], rollup.Environments[j]
+			if (a.Spec.Kind == "production") != (b.Spec.Kind == "production") {
+				return a.Spec.Kind == "production"
+			}
+			return a.Metadata.Name < b.Metadata.Name
+		})
+
 		if statusOutput == "json" {
 			// Re-emit the parsed shape so scripts get a stable schema
 			// even if the server adds fields later, plus the per-service

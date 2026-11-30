@@ -4,12 +4,14 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"kuso/server/internal/failures"
+	"kuso/server/internal/kube"
 	"kuso/server/internal/linescan"
 )
 
@@ -132,6 +134,12 @@ func (s *Service) CrashReport(ctx context.Context, project, service, env string)
 		out.Log = []string{}
 	}
 	if cls.Kind != failures.KindGeneric {
+		if r := cls.Remediation; r != nil {
+			// The classifier doesn't know which service it read.
+			rem := *r
+			rem.Fix = strings.ReplaceAll(rem.Fix, "<project> <service>", project+" "+kube.ServiceShort(project, service))
+			cls.Remediation = &rem
+		}
 		out.Classification = &cls
 	}
 	return out, nil
