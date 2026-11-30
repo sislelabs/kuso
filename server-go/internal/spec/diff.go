@@ -156,6 +156,28 @@ func diffServiceSpec(live *kube.KusoService, desired ServiceSpec) (projects.Patc
 		add("domains", from, to, removed)
 	}
 
+	// With a single-writer volume the create default is one replica. A live
+	// service that already pairs one with more keeps its ceiling.
+	if desired.Scale == nil || desired.Scale.Max == 0 {
+		vols := make([]kube.KusoVolume, 0, len(desired.Volumes))
+		for _, v := range desired.Volumes {
+			kv := kube.KusoVolume{Name: v.Name}
+			for _, lv := range ls.Volumes {
+				if lv.Name == v.Name {
+					kv.AccessMode = lv.AccessMode
+				}
+			}
+			vols = append(vols, kv)
+		}
+		if projects.SingleWriterVolume(vols) != "" {
+			maxReplicas := *req.Scale.Min
+			if ls.Scale != nil && ls.Scale.Max > maxReplicas && projects.SingleWriterVolume(ls.Volumes) != "" {
+				maxReplicas = ls.Scale.Max
+			}
+			req.Scale.Max = &maxReplicas
+		}
+	}
+
 	// Scale / Sleep: PatchService overwrites min/max/targetCPU and
 	// enabled/afterMinutes/nonProduction on the live block (sleep.wakeOn
 	// is never touched). No block in the file and none on the CR means
@@ -662,7 +684,7 @@ func diffCron(live, desired CronSpec) (fields, notApplied []FieldChange) {
 		cmp("command", renderList(live.Command), renderList(desired.Command))
 	}
 	if desired.Kind == "http" {
-		cmp("url", live.URL, strings.TrimSpace(desired.URL))
+		cmp("url", strings.TrimSpace(live.URL), strings.TrimSpace(desired.URL))
 	}
 	if desired.Kind == "command" && desired.Image != "" {
 		cmp("image", live.Image, joinImage(splitImage(desired.Image)))
@@ -955,4 +977,54 @@ func renderUptime(u kube.KusoServiceUptime) string {
 		state += " path=" + u.Path
 	}
 	return state
+}
+
+// validatePlannedScale refuses what PatchService would: a replica range
+// that is upside down, or one that newly puts several pods on a
+// single-writer volume.
+func validatePlannedScale(live *kube.KusoService, req projects.PatchServiceRequest) error {
+	vols, scale := live.Spec.Volumes, live.Spec.Scale
+	if req.Volumes != nil {
+		vols = nil
+		for _, v := range *req.Volumes {
+			vols = append(vols, kube.KusoVolume{Name: v.Name, AccessMode: v.AccessMode})
+		}
+	}
+	if req.Scale != nil {
+		scale = &kube.KusoScaleSpec{Max: *req.Scale.Max}
+		scale.SetMin(*req.Scale.Min)
+		if err := checkScaleRange(scale); err != nil {
+			return err
+		}
+	}
+	if projects.ValidateVolumeScale(live.Spec.Volumes, live.Spec.Scale) != nil {
+		return nil
+	}
+	return projects.ValidateVolumeScale(vols, scale)
+}
+
+func validateCreateScale(s ServiceSpec) error {
+	if s.Scale == nil || s.Scale.Max == 0 {
+		return nil // the create default fits the volumes
+	}
+	scale := &kube.KusoScaleSpec{Max: s.Scale.Max}
+	scale.SetMin(1)
+	if s.Scale.Min != nil && *s.Scale.Min > 0 {
+		scale.SetMin(*s.Scale.Min)
+	}
+	if err := checkScaleRange(scale); err != nil {
+		return err
+	}
+	vols := make([]kube.KusoVolume, 0, len(s.Volumes))
+	for _, v := range s.Volumes {
+		vols = append(vols, kube.KusoVolume{Name: v.Name})
+	}
+	return projects.ValidateVolumeScale(vols, scale)
+}
+
+func checkScaleRange(scale *kube.KusoScaleSpec) error {
+	if scale.Max > 0 && scale.MinValue() > scale.Max {
+		return fmt.Errorf("%w: scale.min (%d) must not exceed scale.max (%d)", ErrInvalid, scale.MinValue(), scale.Max)
+	}
+	return nil
 }

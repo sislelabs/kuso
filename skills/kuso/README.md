@@ -47,4 +47,4 @@ Adding a reference: create `references/<name>.md`, add it to `FILES` (what `inst
 
 ## License
 
-MIT — same as kuso itself.
+AGPL-3.0, the same as kuso.

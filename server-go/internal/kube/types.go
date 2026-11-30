@@ -575,7 +575,9 @@ func IsProductionEnv(e *KusoEnvironment) bool {
 
 type KusoDomain struct {
 	Host string `json:"host,omitempty"`
-	TLS  bool   `json:"tls,omitempty"`
+	// TLS is whether the host is served over HTTPS. Not omitempty: the CRD
+	// defaults a missing value to true.
+	TLS bool `json:"tls"`
 	// TLSSecret names a pre-provisioned TLS secret for this host.
 	// Set for wildcard hosts ("*.example.com"): cert-manager can't
 	// HTTP-01 a wildcard, so the operator provisions one DNS-01 cert

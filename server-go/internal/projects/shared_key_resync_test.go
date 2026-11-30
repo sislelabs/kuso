@@ -75,6 +75,29 @@ func TestNamedEnvInheritanceWarnings(t *testing.T) {
 	}
 }
 
+// A ${{ api.URL }} ref follows its env; without an api of that env nothing
+// answers there.
+func TestNamedEnvWarnsAboutSiblingsWithoutIt(t *testing.T) {
+	t.Parallel()
+	env := func(name string) seed {
+		return typedSeed(kube.GVREnvironments, "KusoEnvironment", name, &kube.KusoEnvironment{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "kuso", Labels: map[string]string{labelProject: "alpha"}}})
+	}
+	ref := func(svc string) string {
+		return ExpandServiceKey(ServiceRef{FQN: "alpha-" + svc, NS: "kuso"}, "URL")
+	}
+	s := fakeServiceWithSecrets(t, nil,
+		seedProject("alpha", kube.KusoProjectSpec{}),
+		seedService("alpha", "web", kube.KusoServiceSpec{SharedEnvKeys: []string{}, EnvVars: []kube.KusoEnvVar{
+			{Name: "API_URL", Value: ref("api")}, {Name: "AUTH_URL", Value: ref("auth")}, {Name: "SELF", Value: ref("web")}, {Name: "EXT", Value: "http://x.example.com"}}}),
+		env("alpha-web-production"), env("alpha-api-production"), env("alpha-auth-production"), env("alpha-auth-qa"),
+	)
+	got := s.NamedEnvInheritanceWarnings(context.Background(), "alpha", "web", "qa")
+	if len(got) != 1 || !strings.Contains(got[0], "API_URL points at api") {
+		t.Fatalf("warnings = %q", got)
+	}
+}
+
 // ISO-2: an env-scoped secret overriding a subscribed shared key only
 // reaches the pod once the env's inline shared ref is dropped. After the
 // write, ResyncServiceSharedKey re-resolves: staging (which mounts its own

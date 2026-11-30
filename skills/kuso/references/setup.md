@@ -43,8 +43,10 @@ kuso mcp config                               # no local binary: config for the 
 kuso mcp --http 127.0.0.1:8765                # streamable HTTP at /mcp; callers send their own token
 ```
 
-- Read: `health`, `list_projects`, `describe_project`, `status` (services and addons), `logs` (tail, or search with `query`/`since`), `diagnose` (failed build and fix, last crash, kube events), `build_status`, `list_builds`, `run_status`, `get_env`, `plan`, `sql_tables`, `sql_query`, `get_vulnerabilities`, `list_crons` (with `name`: runs and output), `domain_status`, `list_backups`.
-- Change (each needs `confirm: true`): `bootstrap_project`, `update_project`, `add_service`, `manage_service` (restart, stop, start, wake, scale), `manage_environment`, `manage_domain`, `manage_cron`, `manage_addon`, `subscribe_addon`, `manage_backup`, `set_env`, `set_secret`, `build`, `rollback`, `run`, `apply`.
+- Read: `health`, `list_projects`, `describe_project`, `status` (services and addons), `logs` (tail, or search with `query`/`since`), `wait` (until a change serves, a build or a run ends), `diagnose` (failed build and fix, last crash, kube events), `requests` (ingress request log), `build_status`, `list_builds`, `run_status`, `get_env`, `plan`, `sql_tables`, `sql_query`, `get_vulnerabilities`, `list_crons` (with `name`: runs and output), `domain_status`, `list_backups`.
+- Change (each needs `confirm: true`): `bootstrap_project`, `update_project`, `add_service`, `manage_service` (restart, stop, start, wake, scale), `manage_volume`, `manage_environment` (create, delete, password, maintenance), `manage_domain` (host, path, redirect), `manage_cron`, `manage_addon`, `subscribe_addon`, `manage_backup` (backup, restore, point-in-time recovery), `set_env`, `set_secret`, `build`, `rollback` (a build), `undo` (a settings or variable change), `run`, `apply`.
+- `run` takes `environment`; empty is production. (`env` in it means extra variables.) In every other tool `env` is the environment.
+- A read-only session lists only the reading tools.
 - `apply` needs `confirm` only when the YAML sets `prune: true` or the plan has a destructive change (dropped volume or domain, cleared release hook, scale to 0). Run `plan` first.
 - Deletes and restores also need `confirmName`, the name as the user gave it.
 - `set_env` without `env` reaches every environment, production included. A new addon reaches a service only after `subscribe_addon`.
@@ -58,7 +60,7 @@ Credentials: `KUSO_URL` + `KUSO_TOKEN` win when set, for the CLI and for kuso-mc
 
 ## JSON output and errors
 
-Every command that isn't a stream takes `-o json`. Commands without a renderer of their own print
+Every command takes `-o json` except sessions (`shell`, `exec`, `db connect`) and raw file output; `logs -f -o json` prints one object per line. JSON is compact when stdout is not a terminal, and cluster bookkeeping (uid, resourceVersion, conditions) is left out. Commands without a renderer of their own print
 
 ```json
 {"ok": true, "command": "kuso build trigger", "message": "<the text>", "result": { "id": "…" }}
@@ -69,6 +71,8 @@ where `result` is the API's answer (build id, run name, the one-time token of `t
 ```json
 {"ok": false, "error": "addon shop/db already exists (409)", "code": "conflict", "status": 409, "requestId": "…"}
 ```
+
+`notes` holds what the command wrote to stderr. `run --follow` exits with the command's own code, also under `-o json`, where `result` carries `phase` and `exitCode`. Errors without an API answer have a code too: `network_error`, `timeout`, `command_failed`, or a rollout state.
 
 Codes: `not_found`, `conflict`, `bad_request`, `forbidden`, `unauthorized`, `rate_limited`, `internal`. Large lists say when they are cut: a line on stderr, or the `X-Kuso-Truncated` and `X-Kuso-Next-Offset`/`X-Kuso-Next-After` headers (`kuso api -i` shows them); page with `--limit`/`--offset`/`--after`.
 
@@ -89,4 +93,4 @@ kuso api --spec
 - `dev` runs a local command with that environment's variables; addon hosts become 127.0.0.1 tunnels. `env pull` writes `.env.local` (0600, must be git-ignored); its addon hosts only work in-cluster.
 - Default environment is the only named one, else `staging`. Production, or an environment sharing an addon with production, needs `--production` and confirmation: ask the user first.
 - Needs secrets:read; tunnels need settings:admin (`--no-tunnels` skips them); scoped tokens are refused. Never print pulled values.
-- `kuso api --spec` is OpenAPI 3 of every route; `x-kuso-scoped-token` is the access a scoped token needs. No body schemas.
+- `kuso api --spec` is OpenAPI 3 of every route (large: pass a path prefix, `kuso api --spec projects/{project}/crons`); `x-kuso-scoped-token` is the access a scoped token needs. The common request bodies are described.

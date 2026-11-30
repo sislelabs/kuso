@@ -70,6 +70,10 @@ without a default or bare "- KEY" pass-through env (override with
   kuso import compose docker-compose.yml --project shop --apply`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		asJSON := importOut == "json"
+		if asJSON {
+			importOut = ""
+		}
 		dest, err := importDestFile()
 		if err != nil {
 			return err
@@ -93,6 +97,15 @@ without a default or bare "- KEY" pass-through env (override with
 		yamlOut, err := doc.Marshal()
 		if err != nil {
 			return fmt.Errorf("render kuso.yaml: %w", err)
+		}
+
+		if asJSON && !importApply {
+			if dest != "" {
+				if err := os.WriteFile(dest, yamlOut, 0o600); err != nil {
+					return fmt.Errorf("write %s: %w", dest, err)
+				}
+			}
+			return jsonOut(map[string]any{"ok": true, "project": doc.Project, "yaml": string(yamlOut), "report": rep.Markdown(), "needsAttention": rep.HasFlags()})
 		}
 
 		// Report goes to stderr so stdout stays a clean kuso.yaml that
@@ -144,6 +157,9 @@ without a default or bare "- KEY" pass-through env (override with
 		}
 		if resp.StatusCode() >= 400 {
 			return fmt.Errorf("apply failed: %w", checkRespErr(resp, nil))
+		}
+		if asJSON {
+			return applyResultJSON(resp.Body(), importDryRun)
 		}
 		return printApplyResult(resp.Body(), importDryRun)
 	},

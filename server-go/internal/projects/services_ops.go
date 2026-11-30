@@ -542,10 +542,10 @@ func (s *Service) AddService(ctx context.Context, project string, req CreateServ
 	}
 	// The default autoscale ceiling would put a second pod on a
 	// single-writer volume; with one, the default is a single replica.
-	if singleWriterVolume(createVolumes) != "" && (req.Scale == nil || req.Scale.Max == 0) {
+	if SingleWriterVolume(createVolumes) != "" && (req.Scale == nil || req.Scale.Max == 0) {
 		scale.Max = scale.MinValue()
 	}
-	if err := validateVolumeScale(createVolumes, scale); err != nil {
+	if err := ValidateVolumeScale(createVolumes, scale); err != nil {
 		return nil, err
 	}
 	sleep := &kube.KusoServiceSleep{Enabled: false, AfterMinutes: 30}
@@ -3071,6 +3071,8 @@ func (s *Service) PatchService(ctx context.Context, project, service string, req
 	// flags are captured into `changed` for the post-update propagation.
 	var changed changedFields
 	var oldEffBranch, newEffBranch string
+	var before PatchServiceRequest
+	var undoable bool
 	var oldDomains []kube.KusoDomain
 	// A supplied repo clone token is stored ONCE here, before the retry
 	// loop — storing it inside the closure would re-write the Secret on
@@ -3085,6 +3087,7 @@ func (s *Service) PatchService(ctx context.Context, project, service string, req
 		newRepoTokenSecret = secName
 	}
 	updated, err := s.updateOwnedServiceWithRetry(ctx, ns, project, service, func(svc *kube.KusoService) error {
+		before, undoable = inversePatch(req, svc.Spec)
 		if req.DisplayName != nil {
 			dn := strings.TrimSpace(*req.DisplayName)
 			if dn != "" && !displayNameRE.MatchString(dn) {
@@ -3137,7 +3140,7 @@ func (s *Service) PatchService(ctx context.Context, project, service string, req
 		// Services that already pair a single-writer volume with autoscaling
 		// (the old default) keep working; only a patch that creates the
 		// conflict is refused, so unrelated scale edits don't start failing.
-		volumeScaleWasOK := validateVolumeScale(svc.Spec.Volumes, svc.Spec.Scale) == nil
+		volumeScaleWasOK := ValidateVolumeScale(svc.Spec.Volumes, svc.Spec.Scale) == nil
 		scaleChanged := false
 		if req.Scale != nil {
 			if svc.Spec.Scale == nil {
@@ -3320,7 +3323,7 @@ func (s *Service) PatchService(ctx context.Context, project, service string, req
 			volumesChanged = true
 		}
 		if (req.Volumes != nil || req.Scale != nil) && volumeScaleWasOK {
-			if err := validateVolumeScale(svc.Spec.Volumes, svc.Spec.Scale); err != nil {
+			if err := ValidateVolumeScale(svc.Spec.Volumes, svc.Spec.Scale); err != nil {
 				return err
 			}
 		}
@@ -3644,6 +3647,9 @@ func (s *Service) PatchService(ctx context.Context, project, service string, req
 			req.BuildArgs = &masked
 		}
 		rec := map[string]any{"patch": req}
+		if undoable {
+			rec["before"] = before
+		}
 		if id := revertOf(ctx); id != "" {
 			rec["revertOf"] = id
 		}
@@ -3771,6 +3777,7 @@ func convertDomains(in []ServiceDomain) []kube.KusoDomain {
 	out := make([]kube.KusoDomain, len(in))
 	for i, d := range in {
 		out[i] = kube.KusoDomain(d)
+		out[i].TLS = DomainServesTLS(out[i])
 	}
 	return out
 }
@@ -3860,8 +3867,8 @@ func defaultHost(service, project, baseDomain string) string {
 
 // DomainServesTLS reports whether a custom domain is actually served over
 // HTTPS: wildcards via their pre-provisioned secret, everything else when
-// computeTLSHosts certifies it. The stored tls bit can't say this — the
-// CRD defaults it to true, so false is never persisted.
+// computeTLSHosts certifies it. Domains written before the stored tls bit
+// followed this say true for every host.
 func DomainServesTLS(d kube.KusoDomain) bool {
 	if d.TLSSecret != "" {
 		return true

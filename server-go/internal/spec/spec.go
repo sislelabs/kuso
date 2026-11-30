@@ -53,6 +53,7 @@ import (
 	"io"
 	"slices"
 	"sort"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 
@@ -79,6 +80,9 @@ type File struct {
 	Services      []ServiceSpec      `yaml:"services,omitempty"`
 	Addons        []AddonSpec        `yaml:"addons,omitempty"`
 	Crons         []CronSpec         `yaml:"crons,omitempty"`
+	// plainHosts are the public hosts the file asks to serve without TLS,
+	// which kuso doesn't do. Set by Parse.
+	plainHosts map[string][]string
 	// DefaultRepo is the live project's default repo, set by the caller
 	// before PlanFor. kuso.yaml can't declare it; the plan uses it to tell
 	// a new service on the project's own repo from one that picks other
@@ -311,9 +315,11 @@ func requestLimitsSpec(l *kube.KusoRequestLimits) *RequestLimitsSpec {
 }
 
 type ScaleSpec struct {
-	Min       int `yaml:"min,omitempty"`
-	Max       int `yaml:"max,omitempty"`
-	TargetCPU int `yaml:"targetCPU,omitempty"`
+	// Min is a pointer because an explicit 0 (scale to zero) differs from
+	// an omitted key, which gets the create default like Max and TargetCPU.
+	Min       *int `yaml:"min,omitempty"`
+	Max       int  `yaml:"max,omitempty"`
+	TargetCPU int  `yaml:"targetCPU,omitempty"`
 	// HPA speed overrides; omitted = chart defaults (120s scale-up
 	// window, +1 pod per 60s, 300s scale-down window). The windows are
 	// pointers because 0 is a real value.
@@ -467,6 +473,7 @@ func Parse(raw []byte) (*File, error) {
 		}
 		return nil, fmt.Errorf("%w: %s", ErrInvalid, err.Error())
 	}
+	f.plainHosts = plainHosts(raw)
 	if f.APIVersion != "" && f.APIVersion != "kuso/v1" {
 		return nil, fmt.Errorf("%w: unsupported apiVersion %q (want kuso/v1)", ErrInvalid, f.APIVersion)
 	}
@@ -520,6 +527,32 @@ func Parse(raw []byte) (*File, error) {
 	return &f, nil
 }
 
+// plainHosts finds explicit tls: false entries on public hosts, which the
+// decoded bool can't tell from an omitted key.
+func plainHosts(raw []byte) map[string][]string {
+	var doc struct {
+		Services []struct {
+			Name    string `yaml:"name"`
+			Domains []struct {
+				Host string `yaml:"host"`
+				TLS  *bool  `yaml:"tls"`
+			} `yaml:"domains"`
+		} `yaml:"services"`
+	}
+	if yaml.Unmarshal(raw, &doc) != nil {
+		return nil
+	}
+	out := map[string][]string{}
+	for _, s := range doc.Services {
+		for _, d := range s.Domains {
+			if d.TLS != nil && !*d.TLS && projects.DomainServesTLS(kube.KusoDomain{Host: d.Host}) {
+				out[s.Name] = append(out[s.Name], d.Host)
+			}
+		}
+	}
+	return out
+}
+
 // validRuntime reports whether r is a known service runtime.
 func validRuntime(r string) bool {
 	switch r {
@@ -556,6 +589,8 @@ type Plan struct {
 	// Changes is the field-level diff behind every *ToUpdate entry, plus
 	// addon drift apply does not act on (NotApplied).
 	Changes []ResourceChange `json:"changes,omitempty"`
+	// Errors are the steps apply will refuse. A dry run fails on them.
+	Errors []StepError `json:"errors,omitempty"`
 	// Warnings are things apply can't fix, e.g. a {secret: true} key the
 	// service's Secret doesn't hold.
 	Warnings []string `json:"warnings,omitempty"`
@@ -598,6 +633,16 @@ func (p *Plan) MarkRetained(project string, kept []addons.RetainedAddon) {
 		p.AddonsRetained = append(p.AddonsRetained, RetainedAddon{Name: k.Name, Kind: k.Kind, Version: k.Version, NeedsAdmin: k.NeedsAdmin})
 		p.Warnings = append(p.Warnings, fmt.Sprintf("addon:%s: the data of a deleted %s is still there, so apply won't create it empty; bring that data back with --adopt-data, or remove it with: kuso project addon delete %s %s --purge-data", k.Name, k.Name, project, k.Name))
 	}
+}
+
+// DropRetainedWarnings removes the "won't create it" warnings from a plan
+// that is being applied with AdoptData.
+func (p *Plan) DropRetainedWarnings() {
+	p.Warnings = slices.DeleteFunc(p.Warnings, func(w string) bool {
+		return slices.ContainsFunc(p.AddonsRetained, func(k RetainedAddon) bool {
+			return strings.HasPrefix(w, "addon:"+k.Name+": the data of a deleted ")
+		})
+	})
 }
 
 // ResourceChange is the field-level diff for one resource, keyed
@@ -676,6 +721,9 @@ func PlanFor(ctx context.Context, k *kube.Client, namespace string, f *File) (*P
 			projectSvcs = append(projectSvcs, ls)
 		}
 	}
+	for name, hosts := range f.plainHosts {
+		plan.Warnings = append(plan.Warnings, fmt.Sprintf("service:%s: tls: false has no effect on %s: kuso always serves public hostnames over HTTPS", name, strings.Join(hosts, ", ")))
+	}
 	envs := newEnvDiffer(ctx, k, namespace, f.Project, projectSvcs)
 	liveAddons, err := k.ListKusoAddons(ctx, namespace)
 	if err != nil {
@@ -689,6 +737,7 @@ func PlanFor(ctx context.Context, k *kube.Client, namespace string, f *File) (*P
 		}
 		if len(fresh) > 0 {
 			plan.badRefs[name] = fresh
+			plan.Errors = append(plan.Errors, StepError{Resource: "service:" + name, Op: "env", Message: strings.Join(fresh, "; ")})
 		}
 	}
 	liveSvcByShort := map[string]bool{}
@@ -706,6 +755,9 @@ func PlanFor(ctx context.Context, k *kube.Client, namespace string, f *File) (*P
 		}
 		checkRefs(short, ls, desired)
 		req, fields := diffServiceSpec(ls, desired)
+		if err := validatePlannedScale(ls, req); err != nil {
+			plan.Errors = append(plan.Errors, StepError{Resource: "service:" + short, Op: "update", Message: err.Error()})
+		}
 		envFields, crEnvChanged, warns := envs.diff(ls, short, desired)
 		plan.Warnings = append(plan.Warnings, warns...)
 		fields = append(fields, envFields...)
@@ -725,6 +777,9 @@ func PlanFor(ctx context.Context, k *kube.Client, namespace string, f *File) (*P
 		if !liveSvcByShort[name] {
 			plan.ServicesToCreate = append(plan.ServicesToCreate, name)
 			checkRefs(name, nil, s)
+			if err := validateCreateScale(s); err != nil {
+				plan.Errors = append(plan.Errors, StepError{Resource: "service:" + name, Op: "create", Message: err.Error()})
+			}
 			if ex := projects.ExecCreateFields(serviceCreateReq(s), f.DefaultRepo); len(ex) > 0 {
 				plan.ExecChanges = append(plan.ExecChanges, ExecChange{Resource: "service:" + name, Fields: ex})
 			}
@@ -815,6 +870,7 @@ func PlanFor(ctx context.Context, k *kube.Client, namespace string, f *File) (*P
 	sort.Strings(plan.AddonsUnchanged)
 	sort.Strings(plan.CronsUnchanged)
 	sort.Strings(plan.Warnings)
+	sort.SliceStable(plan.Errors, func(i, j int) bool { return plan.Errors[i].Resource < plan.Errors[j].Resource })
 	sort.Slice(plan.ExecChanges, func(i, j int) bool { return plan.ExecChanges[i].Resource < plan.ExecChanges[j].Resource })
 	sort.SliceStable(plan.Changes, func(i, j int) bool { return plan.Changes[i].Resource < plan.Changes[j].Resource })
 	sort.Strings(plan.ServicesToCreate)
@@ -851,6 +907,7 @@ func PlanFor(ctx context.Context, k *kube.Client, namespace string, f *File) (*P
 		&plan.ServicesToCreate, &plan.ServicesToUpdate, &plan.ServicesToDelete,
 		&plan.AddonsToCreate, &plan.AddonsToUpdate, &plan.AddonsToDelete,
 		&plan.CronsToCreate, &plan.CronsToUpdate, &plan.CronsToDelete,
+		&plan.ServicesUnchanged, &plan.AddonsUnchanged, &plan.CronsUnchanged,
 	} {
 		if *b == nil {
 			*b = []string{}

@@ -213,7 +213,7 @@ func Execute() {
 		}
 		if wantsJSON(cmd, os.Args[1:]) {
 			writeJSONError(os.Stderr, cmd.CommandPath(), err)
-			os.Exit(1)
+			os.Exit(exitCodeOf(err))
 		}
 		// With SilenceErrors set on rootCmd, cobra no longer prints the error
 		// itself — so this is the single place the message is shown, then exit 1.

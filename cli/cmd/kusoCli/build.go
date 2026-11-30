@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -48,6 +49,7 @@ var (
 	buildTriggerFollow      bool
 	buildTriggerEnv         string
 	buildWaitTimeout        time.Duration
+	buildSkipRollout        bool
 )
 
 // buildSummaryRow is the slice of the builds list a wait needs.
@@ -158,12 +160,14 @@ func pickBuildToWait(items []buildSummaryRow) (buildSummaryRow, bool) {
 
 var buildWaitCmd = &cobra.Command{
 	Use:   "wait <project> <service> [build-id]",
-	Short: "Block until a build finishes (default: the service's in-flight build)",
+	Short: "Block until a build is deployed and serving (default: the service's in-flight build)",
 	Long: `Attach to a build that is already running, e.g. one started by a git
-push, and block until it reaches a terminal status. Exits 0 on
-"succeeded" and non-zero on failed / cancelled / release-failed or on
-timeout. Without a build id it waits on the newest unfinished build, or
-reports the newest build when none is running.`,
+push, and block until it has built and the environments it deploys to
+serve it. Exits non-zero when the build fails, is cancelled or its release
+hook fails, when its pods crash, fail their health check or can't start,
+and on timeout. --no-rollout stops at the end of the build. Without a
+build id it waits on the newest unfinished build, or the newest build when
+none is running.`,
 	Example: `  kuso build wait shop web
   kuso build wait shop web shop-web-1a2b3c4d5e6f-x7k2 --timeout 30m`,
 	Args: cobra.RangeArgs(2, 3),
@@ -196,7 +200,10 @@ reports the newest build when none is running.`,
 			return err
 		}
 		fmt.Printf("build %s %s\n", id, status)
-		return nil
+		if buildSkipRollout || status != "succeeded" {
+			return nil
+		}
+		return waitBuildServing(project, service, id, "", buildWaitTimeout)
 	},
 }
 
@@ -246,6 +253,10 @@ var buildTriggerCmd = &cobra.Command{
 				return ferr // non-zero exit on failed/timeout so CI/scripts catch it
 			}
 			fmt.Printf("build %s %s\n", id, status)
+			if buildSkipRollout || status != "succeeded" {
+				return nil
+			}
+			return waitBuildServing(args[0], args[1], id, buildTriggerEnv, buildWaitTimeout)
 		}
 		return nil
 	},
@@ -323,7 +334,10 @@ type buildRow struct {
 	// build of this commit is green. Set only while held.
 	PromoteHold string `json:"promoteHold,omitempty"`
 	// LiveEnvs: env groups this build is currently promoted to.
-	LiveEnvs          []string `json:"liveEnvs,omitempty"`
+	LiveEnvs []string `json:"liveEnvs,omitempty"`
+	// ServingEnvs: env groups whose ready pods run this build. nil on a
+	// server that doesn't report it.
+	ServingEnvs       []string `json:"servingEnvs"`
 	WaitingFor        string   `json:"waitingFor,omitempty"`
 	NotPromotedReason string   `json:"notPromotedReason,omitempty"`
 	CancelReason      string   `json:"cancelReason,omitempty"`
@@ -335,6 +349,21 @@ type buildRow struct {
 		Kind    string `json:"kind"`
 		Summary string `json:"summary"`
 	} `json:"stalled,omitempty"`
+}
+
+// liveText is the LIVE cell: the envs serving the build, then the ones it
+// was deployed to whose pods don't run it (yet).
+func liveText(b buildRow) string {
+	if b.ServingEnvs == nil {
+		return strings.Join(b.LiveEnvs, ",")
+	}
+	out := slices.Clone(b.ServingEnvs)
+	for _, e := range b.LiveEnvs {
+		if !slices.Contains(b.ServingEnvs, e) {
+			out = append(out, e+" (not serving)")
+		}
+	}
+	return strings.Join(out, ",")
 }
 
 // rowReason is the one-line "why" for a build row, or "".
@@ -453,7 +482,7 @@ var buildListCmd = &cobra.Command{
 					sha,
 					b.ImageTag,
 					status,
-					strings.Join(b.LiveEnvs, ","),
+					liveText(b),
 					relativeAge(b.StartedAt),
 				}
 				if showReason {
@@ -563,13 +592,15 @@ func init() {
 
 	buildCmd.AddCommand(buildTriggerCmd)
 	buildCmd.AddCommand(buildWaitCmd)
-	buildWaitCmd.Flags().DurationVar(&buildWaitTimeout, "timeout", 20*time.Minute, "how long to wait for the build to finish")
+	buildWaitCmd.Flags().DurationVar(&buildWaitTimeout, "timeout", 20*time.Minute, "how long to wait for the build, and again for its rollout")
+	buildWaitCmd.Flags().BoolVar(&buildSkipRollout, "no-rollout", false, "stop when the build finishes instead of when its pods serve it")
 	buildTriggerCmd.Flags().StringVar(&buildTriggerBranch, "branch", "", "branch to build (default: project default branch)")
 	buildTriggerCmd.Flags().StringVar(&buildTriggerRef, "ref", "", "full 40-character commit SHA to build (use --branch for a branch head)")
 	buildTriggerCmd.Flags().BoolVar(&buildTriggerDryRun, "dry-run", false, "print what would build without creating a build")
 	buildTriggerCmd.Flags().BoolVar(&buildTriggerCompileOnly, "compile-only", false, "run a real build on the shared builder (compile + assemble image) but skip push and env promotion")
-	buildTriggerCmd.Flags().BoolVarP(&buildTriggerFollow, "follow", "f", false, "block until the build reaches a terminal state; non-zero exit on failure")
-	buildTriggerCmd.Flags().DurationVar(&buildWaitTimeout, "timeout", 20*time.Minute, "with --follow, how long to wait for the build to finish")
+	buildTriggerCmd.Flags().BoolVarP(&buildTriggerFollow, "follow", "f", false, "block until the build is built, deployed and serving; non-zero exit when it or its pods fail")
+	buildTriggerCmd.Flags().DurationVar(&buildWaitTimeout, "timeout", 20*time.Minute, "with --follow, how long to wait for the build, and again for its rollout")
+	buildTriggerCmd.Flags().BoolVar(&buildSkipRollout, "no-rollout", false, "with --follow, stop when the build finishes")
 	buildTriggerCmd.Flags().StringVar(&buildTriggerEnv, "env", "", "build for this environment (staging, preview-pr-N): uses its branch and its build-time env vars")
 
 	buildCmd.AddCommand(buildListCmd)
@@ -715,6 +746,7 @@ confirmation; pass --yes to skip it.`,
 	rollbackCmd.Flags().BoolVar(&buildRollbackPrevious, "previous", false, "roll back to the build before the one live on the env")
 	rollbackCmd.Flags().BoolVar(&buildRollbackForce, "force", false, "allow a build from a different branch, pull request or env (project admin)")
 	rollbackCmd.Flags().BoolVarP(&buildRollbackYes, "yes", "y", false, "skip the confirmation prompt")
+	addRolloutWait(rollbackCmd, "env")
 	buildCmd.AddCommand(rollbackCmd)
 
 	retryReleaseCmd := &cobra.Command{
@@ -784,8 +816,9 @@ as a fresh green build would be. Follow the outcome with
 	redeployCmd.Flags().StringVar(&buildTriggerRef, "ref", "", "full 40-character commit SHA to build (use --branch for a branch head)")
 	redeployCmd.Flags().BoolVar(&buildTriggerDryRun, "dry-run", false, "print what would build without creating a build")
 	redeployCmd.Flags().BoolVar(&buildTriggerCompileOnly, "compile-only", false, "run a real build on the shared builder (compile + assemble image) but skip push and env promotion")
-	redeployCmd.Flags().BoolVarP(&buildTriggerFollow, "follow", "f", false, "block until the build reaches a terminal state; non-zero exit on failure")
-	redeployCmd.Flags().DurationVar(&buildWaitTimeout, "timeout", 20*time.Minute, "with --follow, how long to wait for the build to finish")
+	redeployCmd.Flags().BoolVarP(&buildTriggerFollow, "follow", "f", false, "block until the build is built, deployed and serving; non-zero exit when it or its pods fail")
+	redeployCmd.Flags().DurationVar(&buildWaitTimeout, "timeout", 20*time.Minute, "with --follow, how long to wait for the build, and again for its rollout")
+	redeployCmd.Flags().BoolVar(&buildSkipRollout, "no-rollout", false, "with --follow, stop when the build finishes")
 	redeployCmd.Flags().StringVar(&buildTriggerEnv, "env", "", "build for this environment (staging, preview-pr-N): uses its branch and its build-time env vars")
 	rootCmd.AddCommand(redeployCmd)
 }

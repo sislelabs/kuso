@@ -2,7 +2,7 @@
 
 A [Model Context Protocol](https://modelcontextprotocol.io) server for kuso. It lets MCP-speaking clients (Claude Code, Cursor, Claude Desktop) drive a kuso PaaS instance — list and describe apps, deploy, troubleshoot, manage secrets, etc.
 
-33 tools registered: projects, services, environments, domains, addons, backups, crons, builds and rollback, env vars and secrets, logs and log search, diagnosis, one-shot runs, read-only SQL, image vulnerabilities, and config-as-code plan/apply.
+37 tools registered: projects, services, environments, domains, addons, backups and point-in-time recovery, volumes, crons, builds, waiting for a deploy, rollback and undo, env vars and secrets, logs, log search and the request log, diagnosis, one-shot runs, read-only SQL, image vulnerabilities, and config-as-code plan/apply.
 
 ## Run
 
@@ -67,7 +67,7 @@ with a logged-in `kuso` CLI you can skip the env vars entirely; set
 see the credentials fallback above.)
 
 **Read-only mode.** The example starts in `--read-only` on purpose: it
-refuses every mutating tool (apply, build, rollback, set_env,
+neither lists nor runs a mutating tool (apply, build, rollback, set_env,
 set_secret, run, manage_addon, …) while leaving the whole read surface —
 including `sql_query`, which the server runs in a read-only
 transaction — available. That's the right default when the agent's job
@@ -107,11 +107,15 @@ All tools are project-shaped (intent-grouped, not REST-mirrored). Registered tod
 | `set_secret`        | set secret-backed vars (mutating; `confirm: true`) |
 | `build`             | trigger a build, optionally for one `env` (mutating; `confirm: true`) |
 | `build_status`      | build state for a service, incl. promotion hold / not-promoted reason |
-| `run`               | one-shot Job in a service's context (mutating; `confirm: true`) |
+| `run`               | one-shot command in an `environment` of a service, production when empty (mutating; `confirm: true`) |
 | `run_status`        | a run's phase and failure reason, to follow a `run` to completion (read-only) |
 | `plan`              | diff a kuso.yaml against live state (read-only) |
 | `apply`             | reconcile kuso.yaml (mutating; `confirm: true` when the YAML sets `prune: true` or the plan has a destructive field change such as a dropped volume or domain — other creates/updates apply without it, so `plan` first) |
 | `list_builds`       | recent builds for a service, newest first (read-only) |
+| `wait`              | block until a change serves, or a build or run ends; FAILED carries the reason (read-only) |
+| `undo`              | put back what the newest settings or variable change replaced (mutating; `confirm: true`; without it, names the change) |
+| `requests`          | the ingress request log (read-only) |
+| `manage_volume`     | add, grow or remove a service's disk (mutating; `confirm: true`; remove also needs `confirmName`) |
 | `rollback`          | re-point an env at a previous build's image (mutating; `confirm: true`) |
 | `sql_tables`        | list an addon database's tables (read-only) |
 | `sql_query`         | one read-only SELECT against an addon (read-only) |
@@ -120,13 +124,13 @@ All tools are project-shaped (intent-grouped, not REST-mirrored). Registered tod
 | `list_crons`        | crons; with `name`, one cron's runs and their output (read-only) |
 | `manage_cron`       | add, edit, run or delete a cron (mutating; `confirm: true`; delete also needs `confirmName`) |
 | `domain_status`     | DNS and certificate state per hostname (read-only) |
-| `manage_domain`     | add or remove a hostname (mutating; `confirm: true`; remove also needs `confirmName`) |
-| `manage_environment` | create or delete a staging-style environment (mutating; `confirm: true`; delete also needs `confirmName`) |
-| `list_backups`      | stored backups and recent backup/restore jobs (read-only) |
-| `manage_backup`     | run or restore a backup (mutating; `confirm: true`; restore also needs `confirmName`) |
+| `manage_domain`     | add or remove a hostname, one path of it, or a redirect (mutating; `confirm: true`; remove also needs `confirmName`) |
+| `manage_environment` | create or delete a staging-style environment; password, maintenance page (mutating; `confirm: true`; delete also needs `confirmName`) |
+| `list_backups`      | stored backups, recent backup/restore jobs, point-in-time recovery windows (read-only) |
+| `manage_backup`     | run or restore a backup; turn point-in-time recovery on or off and restore to a time (mutating; `confirm: true`; restore also needs `confirmName`) |
 | `manage_service`    | restart, stop, start, wake or scale (mutating; `confirm: true`) |
 
-`--read-only` disables every mutating tool.
+`--read-only` leaves every mutating tool out of the list and refuses it when called.
 
 Every tool is annotated (`readOnlyHint`, `destructiveHint`, `idempotentHint`, title), so a client can allow the reads and ask before the rest. Results are text, sent once, capped at about 28 KB; a cut result ends in `[truncated: …]` and names the next page or how to narrow it.
 

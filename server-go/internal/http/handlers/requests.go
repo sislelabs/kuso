@@ -120,6 +120,9 @@ func (h *RequestsHandler) list(w http.ResponseWriter, r *http.Request, project, 
 		writeErr(w, http.StatusInternalServerError, "request search failed")
 		return
 	}
+	if len(rows) == 0 && q.BeforeID <= 0 && !requireParent(ctx, w, h.Kube, h.Namespace, project, service) {
+		return
+	}
 	resp := map[string]any{"requests": rows}
 	if q.BeforeID <= 0 {
 		resp["collection"] = h.collection(ctx)

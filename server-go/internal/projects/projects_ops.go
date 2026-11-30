@@ -1241,6 +1241,12 @@ func (s *Service) listEnvsForProjectWithServices(ctx context.Context, project st
 		// After populateLiveStatus so the replica counts it stored on
 		// status.replicas are reused instead of re-fetched.
 		s.populateRollupState(ctx, ns, &e, buildsBySvc)
+		if why := s.envRolloutPending(ns, &e, svcByName[e.Spec.Service]); why != "" {
+			e.Status["rolloutPending"] = why
+		}
+		if phase, msg := extractHelmStatus(e.Status); phase == "Failed" && msg != "" {
+			e.Status["applyError"] = msg
+		}
 		out = append(out, e)
 	}
 	return out, nil

@@ -40,7 +40,7 @@ type Call struct {
 func Handler(version, baseURL string, caller func(*http.Request) *Caller) http.Handler {
 	// Every request builds its own server; without the cache it would infer
 	// every tool schema again.
-	opts := &mcp.ServerOptions{SchemaCache: mcp.NewSchemaCache()}
+	opts := &mcp.ServerOptions{SchemaCache: mcp.NewSchemaCache(), Instructions: tools.Instructions}
 	return mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
 		c := caller(r)
 		if c == nil {

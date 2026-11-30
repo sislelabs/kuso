@@ -29,7 +29,7 @@ of the rest (marked "sampled"), so this is a record of what went wrong and
 not a traffic count; 'kuso metrics' counts every request. Paths are stored
 without query string.
 
-It needs Traefik's access log, which is opt-in: see docs/REQUEST_LOG.md.`,
+It needs Traefik's access log, which is opt-in: see https://github.com/sislelabs/kuso/blob/main/docs/REQUEST_LOG.md.`,
 	Example: `  kuso requests shop api --status 5xx --since 1h
   kuso requests shop api --path /checkout --method POST --min 500ms
   kuso requests shop --status 404,500-504 -o json`,
@@ -148,7 +148,7 @@ func (o requestsResponse) collectionNote() string {
 	case c.Reason == "disabled":
 		return "request recording is off on this instance (KUSO_REQUEST_LOG=off)"
 	case c.Reason == "access-log-off":
-		return "no new requests are recorded: Traefik's access log is off. Turn it on with docs/REQUEST_LOG.md"
+		return "no new requests are recorded: Traefik's access log is off. Turn it on with https://github.com/sislelabs/kuso/blob/main/docs/REQUEST_LOG.md"
 	default:
 		return "could not tell whether requests are being recorded on this instance"
 	}

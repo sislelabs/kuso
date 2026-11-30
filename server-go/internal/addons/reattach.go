@@ -169,7 +169,10 @@ func (s *Service) ListRetained(ctx context.Context, project string) ([]RetainedA
 	}
 	have := make(map[string]bool, len(live))
 	for i := range live {
-		have[live[i].Name] = true
+		// One on its way out is already kept data, not a live addon.
+		if live[i].DeletionTimestamp == nil {
+			have[live[i].Name] = true
+		}
 	}
 	for i := range secs.Items {
 		sec := &secs.Items[i]

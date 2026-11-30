@@ -2,10 +2,12 @@ package kusoCli
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"regexp"
@@ -33,7 +35,7 @@ var noGenericOutput = map[string]bool{
 	"kuso db port-forward":        true,
 	"kuso help":                   true,
 	"kuso import compose":         true,
-	"kuso logs":                   true,
+	"kuso logs":                   true, // renders its own
 	"kuso mcp":                    true,
 	"kuso project export":         true,
 	"kuso project export-archive": true,
@@ -46,7 +48,9 @@ type commandResult struct {
 	OK      bool   `json:"ok"`
 	Command string `json:"command"`
 	Message string `json:"message,omitempty"`
-	Result  any    `json:"result,omitempty"`
+	// Notes is what the command wrote to stderr: warnings and progress.
+	Notes  string `json:"notes,omitempty"`
+	Result any    `json:"result,omitempty"`
 }
 
 type commandError struct {
@@ -56,7 +60,9 @@ type commandError struct {
 	Code      string `json:"code,omitempty"`
 	Status    int    `json:"status,omitempty"`
 	RequestID string `json:"requestId,omitempty"`
+	ExitCode  int    `json:"exitCode,omitempty"`
 	Message   string `json:"message,omitempty"`
+	Notes     string `json:"notes,omitempty"`
 	Result    any    `json:"result,omitempty"`
 }
 
@@ -85,6 +91,7 @@ func newAPIError(status int, body string) *apiError {
 type capturedError struct {
 	err    error
 	text   string
+	notes  string
 	result any
 }
 
@@ -96,16 +103,40 @@ func writeJSONError(w io.Writer, command string, err error) {
 	out := commandError{Command: command, Error: err.Error()}
 	var ce *capturedError
 	if errors.As(err, &ce) {
-		out.Message, out.Result = ce.text, ce.result
+		out.Message, out.Notes, out.Result = ce.text, ce.notes, ce.result
 	}
+	var xe *exitError
+	if errors.As(err, &xe) {
+		out.ExitCode, out.Code = exitCodeOf(err), "command_failed"
+	}
+	out.Code = cmp.Or(errorCode(err), out.Code)
 	var ae *apiError
 	if errors.As(err, &ae) {
-		out.Code, out.Status, out.RequestID = ae.code, ae.status, ae.requestID
+		out.Code, out.Status, out.RequestID = cmp.Or(ae.code, out.Code), ae.status, ae.requestID
 	}
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
 	enc.SetIndent("", "  ")
 	_ = enc.Encode(out)
+}
+
+// errorCode is the code of an error that has no API answer behind it.
+func errorCode(err error) string {
+	var coded interface{ ErrorCode() string }
+	if errors.As(err, &coded) {
+		return coded.ErrorCode()
+	}
+	var ne net.Error
+	if errors.As(err, &ne) {
+		if ne.Timeout() {
+			return "timeout"
+		}
+		return "network_error"
+	}
+	if errors.Is(err, errPollTimeout) {
+		return "timeout"
+	}
+	return ""
 }
 
 // wantsJSON reports whether the command line asked for JSON, also when the
@@ -189,8 +220,9 @@ func runAsJSON(cmd *cobra.Command, args []string, run func(*cobra.Command, []str
 	stdinIsTTYFn = func() bool { return false }
 	defer func() { stdinIsTTYFn = tty }()
 
-	text, err := grabStdout(func() error { return run(cmd, args) })
-	text = strings.TrimSpace(text)
+	jsonResult = nil
+	text, notes, err := grabOutput(func() error { return run(cmd, args) })
+	text, notes = strings.TrimSpace(text), strings.TrimSpace(notes)
 	body := mutation
 	if body == nil {
 		body = read
@@ -200,22 +232,41 @@ func runAsJSON(cmd *cobra.Command, args []string, run func(*cobra.Command, []str
 		dec := json.NewDecoder(bytes.NewReader(body))
 		dec.UseNumber()
 		if dec.Decode(&result) == nil {
-			result = pruneResult("", result, text)
+			result = slimJSON(pruneResult("", result, text))
 		}
 	}
-	if err != nil {
-		return &capturedError{err: err, text: text, result: result}
+	if jsonResult != nil {
+		result = jsonResult
 	}
-	return jsonOut(commandResult{OK: true, Command: cmd.CommandPath(), Message: text, Result: result})
+	if err != nil {
+		return &capturedError{err: err, text: text, notes: notes, result: result}
+	}
+	return jsonOut(commandResult{OK: true, Command: cmd.CommandPath(), Message: text, Notes: notes, Result: result})
 }
 
-func grabStdout(fn func() error) (string, error) {
+// jsonResult replaces the API's answer as "result" when a command knows a
+// better one, e.g. how the run it followed ended.
+var jsonResult any
+
+// grabOutput runs fn and returns what it wrote to stdout and stderr.
+func grabOutput(fn func() error) (stdout, stderr string, err error) {
+	stderr, err = grab(&os.Stderr, func() error {
+		var runErr error
+		stdout, runErr = grab(&os.Stdout, fn)
+		return runErr
+	})
+	return stdout, stderr, err
+}
+
+func grabStdout(fn func() error) (string, error) { return grab(&os.Stdout, fn) }
+
+func grab(f **os.File, fn func() error) (string, error) {
 	r, w, err := os.Pipe()
 	if err != nil {
 		return "", fmt.Errorf("capture output: %w", err)
 	}
-	stdout := os.Stdout
-	os.Stdout = w
+	orig := *f
+	*f = w
 	done := make(chan string, 1)
 	go func() {
 		b, _ := io.ReadAll(r)
@@ -223,7 +274,7 @@ func grabStdout(fn func() error) (string, error) {
 	}()
 	runErr := func() error {
 		defer func() {
-			os.Stdout = stdout
+			*f = orig
 			_ = w.Close()
 		}()
 		return fn()

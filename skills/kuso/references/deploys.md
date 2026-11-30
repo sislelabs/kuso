@@ -24,9 +24,9 @@ git push → GitHub webhook → kuso receives push event
 
 What goes wrong at each step: `references/debugging.md`.
 
-## Release hooks (v0.16+) — migrations the right way
+## Release hooks — migrations the right way
 
-The footgun this replaces: people stuff `migrate up && exec /app/api` into the API's entrypoint. With ≥2 replicas, both pods race the migration; with a long migration, the readiness probe fails before it finishes and the deploy thrashes. **Second footgun (v0.23.0+):** migrations in the *build script* (`prisma migrate deploy && next build`) now break — build-time secrets are withheld, so the migrate step gets an empty `DATABASE_URL`. The release hook is the correct home either way. Keep `prisma generate` (schema-only, no DB) in the build; move `migrate deploy` here.
+The footgun this replaces: people stuff `migrate up && exec /app/api` into the API's entrypoint. With ≥2 replicas, both pods race the migration; with a long migration, the readiness probe fails before it finishes and the deploy thrashes. **Second footgun:** migrations in the *build script* (`prisma migrate deploy && next build`) now break — build-time secrets are withheld, so the migrate step gets an empty `DATABASE_URL`. The release hook is the correct home either way. Keep `prisma generate` (schema-only, no DB) in the build; move `migrate deploy` here.
 
 `spec.release.command` runs as a **separate Job against the NEW build's image** before the image tag is promoted to the env. On non-zero exit, the build is marked `release-failed`, the image is NOT promoted, and existing pods keep running on the previous image. A `build.failed` notify event fires.
 
@@ -60,6 +60,12 @@ kuso project service set <p> <svc> --wait-for-ci on    # kuso.yml: services[].wa
 ```
 
 With `waitForCI` on, builds from a push or PR preview are created **queued** and don't start until every check run and commit status on the commit is green. kuso's own `kuso/*` statuses don't count. A red check cancels the build with `CI failed: <check>`. CI still running after 60 minutes (`KUSO_CI_GATE_TIMEOUT`) also cancels it. A commit that reports no checks within 3 minutes builds anyway. Manual `kuso build trigger` is never held. `kuso build list` shows a held build as queued with the message "waiting for GitHub CI checks to pass".
+
+## Knowing a deploy is live
+
+`succeeded` means the image was built and handed to the cluster, not that its pods run. `build trigger --follow` and `build wait` go on until the pods of every environment it deploys to are ready on the new version, and exit non-zero with the cause when they crash, fail the health check, can't pull or can't be scheduled. After any other change use `kuso rollout wait <p> <s> [--env e]` or the `--wait` flag. A sleeping service counts as done; a stopped one does not. Under `-o json` the error's `code` is the state: `rollout_failing`, `crashlooping`, `stuck`, `release_failed`, `stopped`, `apply_failed`, `not_promoted`, `timeout`.
+
+`build list` shows in LIVE the environments whose pods run the build; `production (not serving)` is a deploy whose pods failed while the previous version kept serving.
 
 ## Preview (PR) environments
 

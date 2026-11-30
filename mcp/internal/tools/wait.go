@@ -1,0 +1,255 @@
+// MCP `wait` tool: block until a deploy serves, a build or a run ends, or
+// the time is up. Without it an agent polls status in a loop and can't
+// tell "deployed" from "deployed and crashing".
+
+package tools
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/sislelabs/kuso/mcp/internal/kusoclient"
+)
+
+type waitArgs struct {
+	Project        string `json:"project" jsonschema:"project name"`
+	Service        string `json:"service,omitempty" jsonschema:"service short name; not needed with run"`
+	Env            string `json:"env,omitempty" jsonschema:"environment; empty = production (with build: every env the build deploys to)"`
+	Build          string `json:"build,omitempty" jsonschema:"wait for this build first, then for its pods"`
+	Run            string `json:"run,omitempty" jsonschema:"wait for this one-shot run instead"`
+	TimeoutSeconds int    `json:"timeoutSeconds,omitempty" jsonschema:"default 45, max 50"`
+}
+
+const (
+	waitDefault = 45 * time.Second
+	waitMax     = 50 * time.Second
+)
+
+// Swapped by tests.
+var (
+	waitPoll = 3 * time.Second
+	waitHold = func(d time.Duration) time.Duration { return d }
+)
+
+func registerWait(server *mcp.Server, client *kusoclient.Client) {
+	addTool(server, toolOpts{title: "Wait for deploy, build or run", effect: reads}, &mcp.Tool{
+		Name:        "wait",
+		Description: "Block until a service's last change (deploy, config, variables, rollback, restart) is serving, or say why it isn't; with build, until that build has built and serves; with run, until that run ends. Read-only. Answers SERVING, FAILED with the reason, or STILL WAITING: then call it again. Use it after every change instead of polling status.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, args waitArgs) (*mcp.CallToolResult, struct{}, error) {
+		if args.Project == "" || args.Service == "" && args.Run == "" {
+			return nil, struct{}{}, errors.New("project and service (or run) are required")
+		}
+		d := waitDefault
+		if args.TimeoutSeconds > 0 {
+			d = min(time.Duration(args.TimeoutSeconds)*time.Second, waitMax)
+		}
+		w := &waiter{client: client, args: args, deadline: time.Now().Add(d), failingSince: map[string]time.Time{}}
+		text, err := w.run(ctx)
+		if err != nil {
+			return nil, struct{}{}, err
+		}
+		return textResult(text), struct{}{}, nil
+	})
+}
+
+type waiter struct {
+	client       *kusoclient.Client
+	args         waitArgs
+	deadline     time.Time
+	last         string
+	failingSince map[string]time.Time
+}
+
+func (w *waiter) run(ctx context.Context) (string, error) {
+	if w.args.Run != "" {
+		return w.poll(ctx, w.runStep)
+	}
+	var envs []string
+	if w.args.Env != "" || w.args.Build == "" {
+		envs = []string{fallback(strings.TrimSpace(w.args.Env), "production")}
+	}
+	if w.args.Build != "" {
+		text, err := w.poll(ctx, func(ctx context.Context) (string, bool, error) {
+			text, done, live, err := w.buildStep(ctx)
+			if len(envs) == 0 {
+				envs = live
+			} else if done && text == "" && !slices.Contains(live, envs[0]) {
+				text = fmt.Sprintf("FAILED: build %s was not deployed to %s", w.args.Build, envs[0])
+			}
+			return text, done, err
+		})
+		if err != nil || text != "" {
+			return text, err
+		}
+	}
+	ok := 0
+	return w.poll(ctx, func(ctx context.Context) (string, bool, error) {
+		text, settled, err := w.rolloutStep(ctx, envs)
+		if err != nil || text != "" {
+			return text, true, err
+		}
+		if !settled {
+			ok = 0
+			return "", false, nil
+		}
+		// One good read can predate the change; two in a row don't.
+		if ok++; ok < 2 {
+			return "", false, nil
+		}
+		return fmt.Sprintf("SERVING: %s/%s (%s)", w.args.Project, w.args.Service, strings.Join(envs, ", ")), true, nil
+	})
+}
+
+// poll runs step until it is done or the time is up. A done step with no
+// text means "go on to the next one".
+func (w *waiter) poll(ctx context.Context, step func(context.Context) (text string, done bool, err error)) (string, error) {
+	for {
+		text, done, err := step(ctx)
+		if err != nil {
+			return "", err
+		}
+		if done {
+			return text, nil
+		}
+		if !time.Now().Add(waitPoll).Before(w.deadline) {
+			return "STILL WAITING: " + w.last + "; call wait again with the same arguments", nil
+		}
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(waitPoll):
+		}
+	}
+}
+
+func (w *waiter) buildStep(ctx context.Context) (text string, done bool, live []string, err error) {
+	var list []buildSummary
+	if err := w.client.GetJSON(ctx, apiPath("api", "projects", w.args.Project, "services", w.args.Service, "builds"), &list); err != nil {
+		return "", false, nil, fmt.Errorf("list builds: %w", err)
+	}
+	i := slices.IndexFunc(list, func(b buildSummary) bool { return b.ID == w.args.Build })
+	if i < 0 {
+		return "", false, nil, fmt.Errorf("build %s is not a build of %s/%s", w.args.Build, w.args.Project, w.args.Service)
+	}
+	b := list[i]
+	w.last = "build " + b.ID + " is " + b.Status + strings.ReplaceAll(promotionNotes(b), "\n  ", "; ")
+	switch b.Status {
+	case "succeeded":
+		if len(b.LiveEnvs) > 0 {
+			return "", true, b.LiveEnvs, nil
+		}
+		if b.NotPromotedReason != "" {
+			return "BUILT, not deployed: " + b.NotPromotedReason, true, nil, nil
+		}
+		return "", false, nil, nil
+	case "failed", "error", "cancelled", "superseded", "timeout", "release-failed":
+		text := "FAILED: build " + b.ID + " " + b.Status + "; diagnose explains it"
+		if b.ErrorMessage != "" {
+			text += "\n" + wrapUntrusted(clip(b.ErrorMessage, 4000))
+		}
+		return text, true, nil, nil
+	}
+	return "", false, nil, nil
+}
+
+// rolloutStep reads the envs once. text is the failure that ends the wait.
+// Mirrors rolloutVerdict in cli/cmd/kusoCli/rollout.go.
+func (w *waiter) rolloutStep(ctx context.Context, want []string) (text string, settled bool, err error) {
+	var envs []struct {
+		Metadata struct {
+			Name   string            `json:"name"`
+			Labels map[string]string `json:"labels"`
+		} `json:"metadata"`
+		Spec struct {
+			Service string `json:"service"`
+			Kind    string `json:"kind"`
+		} `json:"spec"`
+		Status map[string]any `json:"status"`
+	}
+	if err := w.client.GetJSON(ctx, apiPath("api", "projects", w.args.Project, "envs"), &envs); err != nil {
+		return "", false, fmt.Errorf("list environments: %w", err)
+	}
+	matched, waiting := 0, false
+	for _, e := range envs {
+		env := fallback(e.Metadata.Labels["kuso.sislelabs.com/env"], envShortName(e.Metadata.Name, e.Spec.Service, e.Spec.Kind))
+		svc := shortServiceName(e.Spec.Service, w.args.Project)
+		mine := shortServiceName(w.args.Service, w.args.Project)
+		if !slices.Contains(want, env) || svc != mine && svc != mine+"-"+env {
+			continue
+		}
+		matched++
+		str := func(k string) string { s, _ := e.Status[k].(string); return s }
+		state, pending, detail := str("state"), str("rolloutPending"), str("stateDetail")
+		applyErr := str("applyError")
+		failing := applyErr != "" || slices.Contains([]string{"rollout_failing", "crashlooping", "stuck", "release_failed", "build_failed", "no_image"}, state) ||
+			state == "stopped" && !strings.Contains(detail, "kuso starts it again")
+		switch {
+		case pending == "applying":
+			waiting = true
+			delete(w.failingSince, env)
+			w.last = env + ": applying the change"
+		case failing:
+			waiting = true
+			if w.failingSince[env].IsZero() {
+				w.failingSince[env] = time.Now()
+			}
+			w.last = env + " is " + state + ": " + clip(fallback(applyErr, detail), 300)
+			rollout, _ := e.Status["rollout"].(map[string]any)
+			hold := 15 * time.Second
+			switch {
+			case slices.Contains([]string{"stopped", "no_image", "build_failed", "release_failed"}, state):
+				hold = 0
+			case rollout["kind"] == "healthcheck":
+				// A slow starter fails its first checks; a call that ends
+				// before this says STILL WAITING with the state.
+				hold = 35 * time.Second
+			}
+			if time.Since(w.failingSince[env]) >= waitHold(hold) {
+				return fmt.Sprintf("FAILED: %s/%s (%s) does not serve the new version. %s: %s\ndiagnose shows why; undo takes back a config or variable change, rollback an earlier build.",
+					w.args.Project, mine, env, state, clip(fallback(applyErr, detail), 600)), false, nil
+			}
+		case state == "sleeping":
+		case state == "running" && pending == "":
+			delete(w.failingSince, env)
+		default:
+			waiting = true
+			delete(w.failingSince, env)
+			w.last = env + " is " + fallback(state, "unknown")
+			if pending != "" {
+				w.last += ", new pods starting"
+			}
+		}
+	}
+	if matched == 0 {
+		return "", false, fmt.Errorf("%s/%s has no environment %s", w.args.Project, w.args.Service, strings.Join(want, ", "))
+	}
+	return "", !waiting, nil
+}
+
+func (w *waiter) runStep(ctx context.Context) (string, bool, error) {
+	var raw kusoRunCR
+	if err := w.client.GetJSON(ctx, apiPath("api", "projects", w.args.Project, "runs", w.args.Run), &raw); err != nil {
+		return "", false, fmt.Errorf("get run: %w", err)
+	}
+	out := raw.result()
+	w.last = "run " + out.Name + " is " + out.Phase
+	switch out.Phase {
+	case "succeeded", "failed", "cancelled":
+		text := strings.ToUpper(out.Phase) + ": run " + out.Name
+		if code := raw.Metadata.Annotations["kuso.sislelabs.com/run-exit-code"]; code != "" {
+			text += ", exit code " + code
+		}
+		text += "; its output: logs env=run:" + out.Name
+		if out.Message != "" {
+			text += "\n" + wrapUntrusted(clip(out.Message, 4000))
+		}
+		return text, true, nil
+	}
+	return "", false, nil
+}

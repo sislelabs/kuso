@@ -1,0 +1,96 @@
+// MCP `undo` tool: take back a service's newest config or variable change.
+
+package tools
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/sislelabs/kuso/mcp/internal/kusoclient"
+)
+
+type undoArgs struct {
+	Project string `json:"project" jsonschema:"project name"`
+	Service string `json:"service" jsonschema:"service short name (no project prefix)"`
+	Confirm bool   `json:"confirm" jsonschema:"must be true to undo; without it the refusal names the change"`
+}
+
+type revision struct {
+	ID        string          `json:"id"`
+	Summary   string          `json:"summary"`
+	CreatedAt string          `json:"createdAt"`
+	Undoable  bool            `json:"undoable"`
+	Snapshot  json.RawMessage `json:"snapshot"`
+}
+
+// change describes a revision that changed config, or "" for one that
+// didn't. exact: the values it replaced are stored.
+func (r revision) change() (what string, exact bool) {
+	var snap struct {
+		Patch         map[string]json.RawMessage `json:"patch"`
+		Op            string                     `json:"op"`
+		Informational bool                       `json:"informational"`
+		Before        json.RawMessage            `json:"before"`
+	}
+	_ = json.Unmarshal(r.Snapshot, &snap)
+	switch {
+	case r.Undoable:
+		return fallback(r.Summary, "variables"), true
+	case snap.Op == "service.envSecret":
+		return fallback(r.Summary, "variables"), false
+	case snap.Informational:
+		return "", false
+	case len(snap.Patch) > 0:
+		var keys []string
+		for k := range snap.Patch {
+			keys = append(keys, k)
+		}
+		slices.Sort(keys)
+		what = strings.Join(keys, ", ")
+	case snap.Op != "":
+		what = fallback(r.Summary, snap.Op)
+	}
+	return what, len(snap.Before) > 0 && string(snap.Before) != "null"
+}
+
+func registerUndo(server *mcp.Server, client *kusoclient.Client) {
+	addTool(server, toolOpts{title: "Undo config change", effect: overwrite}, &mcp.Tool{
+		Name:        "undo",
+		Description: "Take back a service's newest settings or variable change (port, command, scale, health check, image, domains, addon subscriptions, variables, secrets): the values it replaced are put back, secrets included, and every environment rolls. For a bad build use rollback. Call it without confirm to see which change it would undo. REQUIRES confirm=true. Refused in --read-only mode.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, args undoArgs) (*mcp.CallToolResult, struct{}, error) {
+		if client.ReadOnly() {
+			return nil, struct{}{}, errors.New("kuso-mcp is running in --read-only mode; undo is refused")
+		}
+		if args.Project == "" || args.Service == "" {
+			return nil, struct{}{}, errors.New("project and service are required")
+		}
+		var revs []revision
+		if err := client.GetJSON(ctx, apiPath("api", "projects", args.Project, "revisions", "service", args.Service), &revs); err != nil {
+			return nil, struct{}{}, fmt.Errorf("list changes: %w", err)
+		}
+		slices.SortStableFunc(revs, func(a, b revision) int { return strings.Compare(b.CreatedAt, a.CreatedAt) })
+		for _, r := range revs {
+			what, exact := r.change()
+			if what == "" {
+				continue
+			}
+			if !exact {
+				return nil, struct{}{}, fmt.Errorf("the newest change (%s, %s) stored no earlier value; set it back by hand or use `kuso revision revert`", what, r.CreatedAt)
+			}
+			if !args.Confirm {
+				return nil, struct{}{}, fmt.Errorf("confirm=true is required: this would undo %s from %s and roll every environment", what, r.CreatedAt)
+			}
+			if err := client.PostJSON(ctx, apiPath("api", "projects", args.Project, "revisions", r.ID, "revert")+"?mode=undo", nil, nil); err != nil {
+				return nil, struct{}{}, fmt.Errorf("undo: %w", err)
+			}
+			return textResult(fmt.Sprintf("undid %s from %s; call wait to see it serving", what, r.CreatedAt)), struct{}{}, nil
+		}
+		return nil, struct{}{}, errors.New("no config change to undo")
+	})
+}

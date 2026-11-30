@@ -1,6 +1,7 @@
 package kusoCli
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -28,5 +29,15 @@ func TestRunListListsInsteadOfCreating(t *testing.T) {
 	}
 	if len(got) != 1 || got[0] != "GET /api/projects/alpha/services/web/runs" {
 		t.Fatalf("want one GET of the runs list, got %v", got)
+	}
+	t.Cleanup(func() { outputFormat = "table" })
+	out := captureStdout(t, func() {
+		if _, err := runRoot(t, "run", "list", "alpha", "web", "-o", "json"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	var rows []map[string]any
+	if err := json.Unmarshal([]byte(out), &rows); err != nil || len(rows) != 1 || rows[0]["name"] != "alpha-web-run-1" || rows[0]["phase"] != "succeeded" || rows[0]["metadata"] != nil {
+		t.Errorf("json = %s (%v)", out, err)
 	}
 }

@@ -54,6 +54,9 @@ type revisionSnapshot struct {
 	Branch           string                     `json:"branch,omitempty"`
 	Image            *kube.KusoImage            `json:"image,omitempty"`
 	From             string                     `json:"from,omitempty"`
+	// Before is the snapshot whose replay takes this change back. nil when
+	// the earlier value isn't stored (a list that was never set).
+	Before *revisionSnapshot `json:"before,omitempty"`
 	// RevertOf names the revision this one replayed (a rollback / revert
 	// from History); empty for a direct edit.
 	RevertOf string `json:"revertOf,omitempty"`
@@ -418,10 +421,10 @@ func (s *Service) replayServiceDomains(ctx context.Context, project, service str
 	wantHosts := make(map[string]bool, len(want))
 	for _, d := range want {
 		wantHosts[strings.ToLower(d.Host)] = true
-		if have, ok := cur[strings.ToLower(d.Host)]; ok && have.TLS == d.TLS && have.TLSSecret == d.TLSSecret && have.KusoDomainRules.Equal(d.KusoDomainRules) {
+		if have, ok := cur[strings.ToLower(d.Host)]; ok && have.TLSSecret == d.TLSSecret && have.KusoDomainRules.Equal(d.KusoDomainRules) {
 			continue
 		}
-		if _, err := s.AddDomain(ctx, project, service, AddDomainRequest{Host: d.Host, TLS: d.TLS, TLSSecret: d.TLSSecret, KusoDomainRules: d.KusoDomainRules, Replace: true}); err != nil {
+		if _, err := s.AddDomain(ctx, project, service, AddDomainRequest{Host: d.Host, TLSSecret: d.TLSSecret, KusoDomainRules: d.KusoDomainRules, Replace: true}); err != nil {
 			return err
 		}
 	}
@@ -630,13 +633,18 @@ func recordServiceEnvVars(ctx context.Context, rev *revisionScope, project, serv
 		revisionSnapshot{Op: revOpEnvVars, EnvVars: &vars})
 }
 
-func recordServiceDomains(ctx context.Context, rev *revisionScope, project, service, summary string, updated *kube.KusoService) {
+func recordServiceDomains(ctx context.Context, rev *revisionScope, project, service, summary string, before []kube.KusoDomain, updated *kube.KusoService) {
 	if rev == nil || updated == nil {
 		return
 	}
 	doms := append([]kube.KusoDomain{}, updated.Spec.Domains...)
 	rev.record(ctx, project, "service", shortServiceName(project, service), summary,
-		revisionSnapshot{Op: revOpDomains, Domains: &doms})
+		domainsSnapshot(before, doms))
+}
+
+func domainsSnapshot(before, after []kube.KusoDomain) revisionSnapshot {
+	prev := append([]kube.KusoDomain{}, before...)
+	return revisionSnapshot{Op: revOpDomains, Domains: &after, Before: &revisionSnapshot{Op: revOpDomains, Domains: &prev}}
 }
 
 // recordRename files the rename under the NEW name — the old name's history

@@ -65,7 +65,14 @@ var (
 	logsLines  int
 	logsFollow bool
 	logsBuild  string
+	logsOutput string
 )
+
+type logLine struct {
+	TS   string `json:"ts,omitempty"`
+	Pod  string `json:"pod,omitempty"`
+	Line string `json:"line"`
+}
 
 var logsCmd = &cobra.Command{
 	Use:   "logs <project> <service>",
@@ -97,6 +104,9 @@ log lines until ^C — same surface as the web UI's Logs tab.`,
 			}
 			envSelector = "build:" + logsBuild
 		}
+		if logsOutput != "text" && logsOutput != "json" {
+			return fmt.Errorf("unsupported output format %q (want text or json)", logsOutput)
+		}
 		if logsLines < 1 || logsLines > 2000 {
 			return fmt.Errorf("--lines must be between 1 and 2000 (got %d)", logsLines)
 		}
@@ -120,13 +130,16 @@ log lines until ^C — same surface as the web UI's Logs tab.`,
 			return err
 		}
 		var data struct {
-			Lines []struct {
-				Pod  string `json:"pod"`
-				Line string `json:"line"`
-			} `json:"lines"`
+			Lines []logLine `json:"lines"`
 		}
 		if err := json.Unmarshal(resp.Body(), &data); err != nil {
 			return fmt.Errorf("decode: %w", err)
+		}
+		if logsOutput == "json" {
+			if data.Lines == nil {
+				data.Lines = []logLine{}
+			}
+			return jsonOut(data)
 		}
 		for _, l := range data.Lines {
 			fmt.Printf("[%s] %s\n", l.Pod, l.Line)
@@ -253,6 +266,11 @@ func streamLogs(project, service, env string, tail int) error {
 		}
 		switch f.Type {
 		case "log":
+			if logsOutput == "json" {
+				b, _ := json.Marshal(logLine{Pod: f.Pod, Line: f.Line})
+				fmt.Println(string(b))
+				continue
+			}
 			fmt.Printf("[%s] %s\n", f.Pod, f.Line)
 		case "phase":
 			fmt.Fprintf(os.Stderr, "==> phase: %s\n", f.Value)
@@ -278,5 +296,6 @@ func init() {
 	logsCmd.Flags().StringVar(&logsEnv, "env", "production", "environment (production|preview-pr-N|<custom>)")
 	logsCmd.Flags().IntVar(&logsLines, "lines", 200, "number of lines to show, 1-2000: the newest N across all the env's pods (each pod's last N, merged by timestamp)")
 	logsCmd.Flags().BoolVarP(&logsFollow, "follow", "f", false, "stream live logs over WebSocket until ^C")
+	logsCmd.Flags().StringVarP(&logsOutput, "output", "o", "text", "output format [text, json]; with --follow, one JSON object per line")
 	logsCmd.Flags().StringVar(&logsBuild, "build", "", "tail this `build-id`'s pod logs (ids from kuso build list)")
 }

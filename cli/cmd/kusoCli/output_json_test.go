@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 
@@ -73,6 +74,61 @@ func TestJSONErrors(t *testing.T) {
 	}
 	if !errors.As(fmt.Errorf("x: %w", err), new(*apiError)) {
 		t.Error("the API error must stay reachable")
+	}
+}
+
+// A followed run says how it ended, its exit code is the CLI's, and stderr
+// holds nothing but the JSON error.
+func TestRunFollowJSON(t *testing.T) {
+	t.Cleanup(func() { _ = runCmd.Flags().Set("output", "text"); runFollow = false })
+	phase := `{"metadata":{"name":"r1","annotations":{"kuso.sislelabs.com/run-phase":"failed","kuso.sislelabs.com/run-message":"the command exited with code 3","kuso.sislelabs.com/run-exit-code":"3"}}}`
+	scriptedServer(t, []scriptedResp{
+		{201, `{"metadata":{"name":"r1","annotations":{"kuso.sislelabs.com/run-phase":"pending"}}}`},
+		{200, phase}, {200, `{"lines":[]}`},
+	})
+	var runErr error
+	stderr, _ := grab(&os.Stderr, func() error { _, runErr = jsonRun(t, "run", "p", "web", "-f", "-o", "json", "--", "x"); return nil })
+	if stderr != "" {
+		t.Errorf("stderr = %q", stderr)
+	}
+	if exitCodeOf(runErr) != 3 {
+		t.Errorf("exit code %d, want 3", exitCodeOf(runErr))
+	}
+	var b strings.Builder
+	writeJSONError(&b, "kuso run", runErr)
+	var got struct {
+		ExitCode int       `json:"exitCode"`
+		Notes    string    `json:"notes"`
+		Result   runResult `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(b.String()), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.ExitCode != 3 || got.Result.Phase != "failed" || got.Result.ExitCode == nil || *got.Result.ExitCode != 3 || got.Result.Environment != "production" || !strings.Contains(got.Notes, "production") {
+		t.Errorf("got %s", b.String())
+	}
+}
+
+func TestNetworkErrorHasACode(t *testing.T) {
+	scriptedServer(t, []scriptedResp{{0, ""}})
+	_, err := jsonRun(t, "run", "cancel", "p", "r1", "-o", "json")
+	var b strings.Builder
+	writeJSONError(&b, "x", err)
+	if !strings.Contains(b.String(), `"code": "network_error"`) {
+		t.Errorf("got %s", b.String())
+	}
+}
+
+// Every command whose second argument is a service and whose flags include
+// --wait waits for that service.
+func TestRolloutWaitFlags(t *testing.T) {
+	for _, p := range []string{"env set", "env unset", "env share", "env unshare", "secret set", "secret unset",
+		"service set", "project service set", "service restart", "service apply-changes", "build rollback", "revision undo",
+		"project addon subscribe", "project addon unsubscribe", "apply"} {
+		c, _, err := rootCmd.Find(strings.Fields(p))
+		if err != nil || c.Flags().Lookup("wait") == nil {
+			t.Errorf("kuso %s has no --wait", p)
+		}
 	}
 }
 

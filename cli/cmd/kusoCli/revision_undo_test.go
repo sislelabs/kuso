@@ -51,6 +51,19 @@ func TestPlanUndoRefusesFieldWithoutDefault(t *testing.T) {
 	}
 }
 
+// The first change of a field without a default is undoable.
+func TestPlanUndoUsesTheStoredEarlierValues(t *testing.T) {
+	for name, snap := range map[string]string{
+		"port":   `{"patch":{"port":9000},"before":{"port":8080}}`,
+		"addons": `{"op":"service.subscribedAddons","subscribedAddons":["db"],"before":{"op":"service.subscribedAddons","subscribedAddons":[]}}`,
+	} {
+		plan, err := planUndo([]revisionRow{rev("p", "2026-11-09T10:00:00Z", snap)})
+		if err != nil || !plan.exact {
+			t.Errorf("%s: plan=%+v err=%v", name, plan, err)
+		}
+	}
+}
+
 func TestRevisionChangedText(t *testing.T) {
 	r := rev("x", "2026-11-09T10:00:00Z", `{"patch":{"healthcheck":{},"port":1},"revertOf":"5144e1f1-591a-4fd4"}`)
 	if got := revisionChangedText(r); got != "healthcheck, port (revert of 5144e1f1)" {

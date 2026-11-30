@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -252,6 +254,9 @@ func projectDeletedMsg(name string, purged bool, body []byte) string {
 		suffix = " (PVCs purged)"
 	}
 	out := fmt.Sprintf("project %s deleted%s\n", name, suffix)
+	if !purged {
+		out += fmt.Sprintf("its volumes and database credentials were kept: a new project %s with the same service and addon names gets that data back, and nothing lists it until then. To erase it, recreate the project and delete it with --purge-data\n", name)
+	}
 	var res struct {
 		Warnings []string `json:"warnings"`
 	}
@@ -1335,6 +1340,9 @@ Secret and never returns it. Supply it via --repo-token, on stdin with
 			return err
 		}
 		req.Resources = res
+		if reflect.DeepEqual(req, kusoApi.PatchServiceRequest{}) {
+			return fmt.Errorf("nothing to change: pass at least one setting flag (see 'kuso service set --help')")
+		}
 		resp, err := api.PatchService(args[0], args[1], req)
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("patch service: %w", imageCheckHint(err))
@@ -1539,11 +1547,15 @@ var addonSubscribeCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		// Warn (don't fail) on an addon name that isn't in the project — the
-		// server is authoritative, but a typo is worth surfacing.
-		availSet := map[string]bool{}
-		for _, a := range sub.Available {
-			availSet[a] = true
+		// A just-added addon can be a moment behind in the server's list.
+		for i := 0; i < 3 && len(missingFrom(add, append(sub.Available, sub.Subscribed...))) > 0; i++ {
+			pollSleep(time.Second)
+			if sub, err = readSubscribedAddons(project, service); err != nil {
+				return err
+			}
+		}
+		if unknown := missingFrom(add, append(sub.Available, sub.Subscribed...)); len(unknown) > 0 {
+			return fmt.Errorf("project %s has no addon %s (available: %s)", project, strings.Join(unknown, ", "), namesOrNone(sub.Available))
 		}
 		next := append([]string{}, sub.Subscribed...)
 		seen := map[string]bool{}
@@ -1551,10 +1563,6 @@ var addonSubscribeCmd = &cobra.Command{
 			seen[a] = true
 		}
 		for _, a := range add {
-			if !availSet[a] {
-				fmt.Fprintf(os.Stderr, "warning: %q is not a known addon in project %q (available: %s)\n",
-					a, project, strings.Join(sub.Available, ", "))
-			}
 			if !seen[a] {
 				seen[a] = true
 				next = append(next, a)
@@ -1582,6 +1590,9 @@ var addonUnsubscribeCmd = &cobra.Command{
 		sub, err := readSubscribedAddons(project, service)
 		if err != nil {
 			return err
+		}
+		if unknown := missingFrom(drop, sub.Subscribed); len(unknown) > 0 {
+			return fmt.Errorf("%s/%s is not subscribed to %s (subscribed to: %s)", project, service, strings.Join(unknown, ", "), namesOrNone(sub.Subscribed))
 		}
 		dropSet := map[string]bool{}
 		for _, a := range drop {
@@ -1632,9 +1643,14 @@ the data that delete kept. Purged data is gone for good.`,
 		if err := confirmDestructive(addonDeleteYes, prompt); err != nil {
 			return err
 		}
+		mounted := addonSubscribers(args[0], args[1])
 		resp, err := api.DeleteAddonWith(args[0], args[1], addonDeletePurge)
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("delete addon: %w", err)
+		}
+		if len(mounted) > 0 {
+			defer fmt.Printf("it was connected to %s, which restart without its variables; variables that reference it (${{ %s.KEY }}) stay set and need changing: kuso env list %s <service>\n",
+				strings.Join(mounted, ", "), args[1], args[0])
 		}
 		if addonDeletePurge {
 			fmt.Printf("addon %s/%s deleted with its data\n", args[0], args[1])
@@ -1643,6 +1659,27 @@ the data that delete kept. Purged data is gone for good.`,
 		fmt.Printf("addon %s/%s deleted; its data was kept (bring it back with: kuso project addon reattach %s %s --confirm %s; erase it with: kuso project addon delete %s %s --purge-data)\n", args[0], args[1], args[0], args[1], args[1], args[0], args[1])
 		return nil
 	},
+}
+
+// addonSubscribers names the services that mount the addon. Best-effort.
+func addonSubscribers(project, addon string) []string {
+	resp, err := api.GetServices(project)
+	if checkRespErr(resp, err) != nil {
+		return nil
+	}
+	var items []map[string]any
+	if json.Unmarshal(resp.Body(), &items) != nil {
+		return nil
+	}
+	var out []string
+	for _, it := range items {
+		svc := stripPrefix(resourceName(it), project+"-")
+		if sub, err := readSubscribedAddons(project, svc); err == nil && contains(sub.Subscribed, addon) {
+			out = append(out, svc)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // ---------------- project addon connect-external / resync-external ----------------
@@ -2136,6 +2173,7 @@ func init() {
 	serviceDeleteCmd.Flags().BoolVarP(&serviceDeleteYes, "yes", "y", false, "skip the confirmation prompt")
 	projectServiceCmd.AddCommand(serviceRenameCmd)
 	serviceRenameCmd.Flags().BoolVarP(&serviceRenameYes, "yes", "y", false, "skip the confirmation prompt")
+	addRolloutWait(serviceSetCmd, "")
 	projectServiceCmd.AddCommand(serviceSetCmd)
 	serviceSetCmd.Flags().StringVar(&serviceSetDisplayName, "display-name", "", "free-form label shown on the canvas + overlay header")
 	serviceSetCmd.Flags().Int32Var(&serviceSetPort, "port", 8080, "container port")
@@ -2173,7 +2211,9 @@ func init() {
 	projectCmd.AddCommand(projectAddonCmd)
 	projectAddonCmd.AddCommand(addonAddCmd)
 	projectAddonCmd.AddCommand(addonListCmd)
+	addRolloutWait(addonSubscribeCmd, "")
 	projectAddonCmd.AddCommand(addonSubscribeCmd)
+	addRolloutWait(addonUnsubscribeCmd, "")
 	projectAddonCmd.AddCommand(addonUnsubscribeCmd)
 	addonAddCmd.Flags().StringVar(&addonAddKind, "kind", "", "addon kind (required: "+strings.Join(supportedAddonKinds, ", ")+")")
 	addonAddCmd.Flags().StringVar(&addonAddVersion, "version", "", "engine version (default: the newest kuso supports, e.g. postgres 18)")
@@ -2243,6 +2283,7 @@ func init() {
 	// commands can't have two parents, so we mint a fresh shell and
 	// dispatch to the same RunE + share the flag vars (already
 	// package-level globals).
+	addRolloutWait(serviceSetTopCmd, "")
 	serviceCmd.AddCommand(serviceSetTopCmd)
 	serviceSetTopCmd.Flags().StringVar(&serviceSetDisplayName, "display-name", "", "free-form label shown on the canvas + overlay header")
 	serviceSetTopCmd.Flags().Int32Var(&serviceSetPort, "port", 8080, "container port")

@@ -37,16 +37,26 @@ config-as-code on push.`,
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
-		out, err := resolveLegacyOutFile(exportSpecOutFile, exportSpecLegacyOut, "--out")
-		if err != nil {
-			return err
+		asJSON := exportSpecLegacyOut == "json"
+		if !asJSON {
+			out, err := resolveLegacyOutFile(exportSpecOutFile, exportSpecLegacyOut, "--out")
+			if err != nil {
+				return err
+			}
+			exportSpecOutFile = out
 		}
-		exportSpecOutFile = out
 		resp, err := api.GetProjectSpec(args[0])
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("export: %w", err)
 		}
 		body := resp.Body()
+		if asJSON {
+			var doc map[string]any
+			if err := yaml.Unmarshal(body, &doc); err != nil {
+				return fmt.Errorf("decode: %w", err)
+			}
+			return jsonOut(doc)
+		}
 		note := secretEnvNote(body)
 		if exportSpecOutFile == "" || exportSpecOutFile == "-" {
 			fmt.Print(string(body))

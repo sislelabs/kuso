@@ -12,7 +12,9 @@ import (
 func TestAddonDelete_PurgeDataFlag(t *testing.T) {
 	var queries []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		queries = append(queries, r.Method+" "+r.URL.Path+"?"+r.URL.RawQuery)
+		if r.Method == http.MethodDelete {
+			queries = append(queries, r.Method+" "+r.URL.Path+"?"+r.URL.RawQuery)
+		}
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	t.Cleanup(srv.Close)

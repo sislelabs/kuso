@@ -240,7 +240,7 @@ type updateProjectArgs struct {
 	Branch                  string `json:"branch,omitempty" jsonschema:"new default branch (omit to leave alone)"`
 	GithubInstallationID    int64  `json:"github_installation_id,omitempty" jsonschema:"set the bound GitHub App installation id (omit to leave alone)"`
 	ClearGithubInstallation bool   `json:"clear_github_installation,omitempty" jsonschema:"detach the project from any GitHub App installation"`
-	Previews                string `json:"previews,omitempty" jsonschema:"\"on\" | \"off\" — flip preview env support; omit to leave alone"`
+	Previews                string `json:"previews,omitempty" jsonschema:"preview environments; omit to leave alone" enum:"on,off"`
 	PreviewsTTLDays         int    `json:"previews_ttl_days,omitempty" jsonschema:"new preview env TTL in days (omit to leave alone)"`
 	Confirm                 bool   `json:"confirm" jsonschema:"must be true — guards against accidental edits"`
 }
@@ -327,7 +327,7 @@ type addServiceArgs struct {
 	Project string `json:"project" jsonschema:"project name"`
 	Name    string `json:"name" jsonschema:"service name (e.g. web, api, worker)"`
 	Path    string `json:"path,omitempty" jsonschema:"monorepo subpath (default '.')"`
-	Runtime string `json:"runtime,omitempty" jsonschema:"dockerfile|nixpacks|buildpacks|static|worker|image (default: dockerfile, or image when image is set)"`
+	Runtime string `json:"runtime,omitempty" jsonschema:"default: dockerfile, or image when image is set" enum:"dockerfile,nixpacks,static,worker,image"`
 	Port    int    `json:"port,omitempty" jsonschema:"container port (default: 8080)"`
 	Image   string `json:"image,omitempty" jsonschema:"for runtime image: registry image with its tag, e.g. ghcr.io/acme/app:v1"`
 	// ImagePullSecret, FromService and Command cover the other runtimes'
@@ -458,9 +458,9 @@ func registerAddService(server *mcp.Server, client *kusoclient.Client) {
 
 type manageAddonArgs struct {
 	Project string `json:"project" jsonschema:"project name"`
-	Action  string `json:"action" jsonschema:"add | delete"`
+	Action  string `json:"action" jsonschema:"what to do" enum:"add,delete"`
 	Name    string `json:"name" jsonschema:"addon name (used in connection-secret name)"`
-	Kind    string `json:"kind,omitempty" jsonschema:"required for add: postgres|redis|valkey|mongodb|mysql|rabbitmq|s3|mailpit|nats|meilisearch|clickhouse|redpanda"`
+	Kind    string `json:"kind,omitempty" jsonschema:"required for add" enum:"postgres,redis,valkey,mongodb,mysql,rabbitmq,s3,mailpit,nats,meilisearch,clickhouse,redpanda"`
 	Version string `json:"version,omitempty"`
 	Size    string `json:"size,omitempty" jsonschema:"small|medium|large (default: small)"`
 	HA      bool   `json:"ha,omitempty"`

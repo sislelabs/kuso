@@ -427,6 +427,25 @@ func (s *Service) updateOwnedEnvWithRetry(ctx context.Context, ns, project, name
 	})
 }
 
+// updateNamedEnv is updateOwnedEnvWithRetry for an env the caller named:
+// one that is missing or on its way out is refused by name.
+func (s *Service) updateNamedEnv(ctx context.Context, ns, project, service, envName string, mutate func(*kube.KusoEnvironment) error) (*kube.KusoEnvironment, error) {
+	updated, err := s.updateOwnedEnvWithRetry(ctx, ns, project, envCRNameFor(project, service, envName), func(env *kube.KusoEnvironment) error {
+		if env.DeletionTimestamp != nil {
+			return beingDeleted(project, service, envName)
+		}
+		return mutate(env)
+	})
+	if apierrors.IsNotFound(err) {
+		return nil, fmt.Errorf("%w: service %s/%s has no environment %q", ErrNotFound, project, kube.ServiceShort(project, service), envName)
+	}
+	return updated, err
+}
+
+func beingDeleted(project, service, envName string) error {
+	return fmt.Errorf("%w: environment %q of %s/%s is being deleted", ErrConflict, envName, project, kube.ServiceShort(project, service))
+}
+
 // productionEnvName is the well-known name for a service's production env.
 func productionEnvName(project, service string) string {
 	return fmt.Sprintf("%s-%s-production", project, service)

@@ -348,7 +348,7 @@ func TestEnvList_AddonSecretShowsSource(t *testing.T) {
 			t.Fatalf("list -o json RunE: %v", err)
 		}
 	})
-	if !strings.Contains(out, `"addon": "cache"`) {
+	if !strings.Contains(out, `"addon":"cache"`) {
 		t.Errorf("-o json dropped the addon field:\n%s", out)
 	}
 }

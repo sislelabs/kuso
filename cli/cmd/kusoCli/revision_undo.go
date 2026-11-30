@@ -31,6 +31,8 @@ type revisionSnapshot struct {
 	Op            string                     `json:"op"`
 	Informational bool                       `json:"informational"`
 	RevertOf      string                     `json:"revertOf"`
+	// Before: the values the change replaced, so it can be undone exactly.
+	Before json.RawMessage `json:"before"`
 }
 
 func (r revisionRow) snapshot() revisionSnapshot {
@@ -109,12 +111,14 @@ var revisionDefaults = map[string]struct {
 }
 
 // undoPlan is what `revision undo` does about the newest config change:
-// replay the newest older revision that set exactly the same fields
+// put back the values it replaced (exact) or, for a change recorded
+// before those were kept, replay the newest older revision that set exactly the same fields
 // (target), or, when there is none, PATCH those fields back to their
 // defaults. Mirrors useRolloutRevert in the web.
 type undoPlan struct {
 	change       revisionRow
 	undoVars     bool
+	exact        bool
 	target       *revisionRow
 	defaultPatch *kusoApi.PatchServiceRequest
 	defaultLabel string
@@ -138,6 +142,9 @@ func planUndo(revs []revisionRow) (*undoPlan, error) {
 	}
 	if revisionChangedKeys(change) == nil {
 		return nil, fmt.Errorf("the newest change set %s, and its earlier value is no longer stored; put it back with 'kuso env set'", strings.Join(change.ChangedKeys, ", "))
+	}
+	if len(change.snapshot().Before) > 0 {
+		return &undoPlan{change: change, exact: true}, nil
 	}
 	keys := revisionChangedKeys(change)
 	same := func(a, b []string) bool {
@@ -173,6 +180,9 @@ func (p *undoPlan) describe() string {
 		return fmt.Sprintf("the variable change from %s ago (%s)", relativeAge(p.change.CreatedAt), what)
 	}
 	what := fmt.Sprintf("the %s change from %s ago", strings.Join(revisionChangedKeys(p.change), ", "), relativeAge(p.change.CreatedAt))
+	if p.exact {
+		return what + " by putting back the values it replaced"
+	}
 	if p.target != nil {
 		return fmt.Sprintf("%s by re-applying revision %s (%s ago)", what, p.target.ID, relativeAge(p.target.CreatedAt))
 	}
@@ -191,11 +201,11 @@ var revisionUndoCmd = &cobra.Command{
 "Revert to previous" / "Revert to default" on a failing rollout.
 
 A variable change is undone exactly: every variable it set, changed or
-removed goes back to its earlier value, secrets included. For any other
-change, if an older revision set exactly the same fields, it is replayed. If the
-change set something the service had never set before (a first health
-check, a run command, a release hook), those fields go back to their
-defaults instead. It's a service setting, so every environment rolls.
+removed goes back to its earlier value, secrets included. Any other change
+goes back to the values it replaced, also when it was the first one. (For
+a change recorded by an older server, an older revision that set exactly
+the same fields is replayed, or the fields go back to their defaults.)
+It's a service setting, so every environment rolls.
 --dry-run prints the plan without changing anything.`,
 	Example: `  kuso revision undo shop api --dry-run
   kuso revision undo shop api --yes`,
@@ -224,7 +234,7 @@ defaults instead. It's a service setting, so every environment rolls.
 		if err := confirmDestructive(revisionUndoYes, fmt.Sprintf("%s/%s: undo %s? Every environment rolls.", project, service, plan.describe())); err != nil {
 			return err
 		}
-		if plan.undoVars {
+		if plan.undoVars || plan.exact {
 			resp, err = api.UndoRevision(project, plan.change.ID)
 		} else if plan.target != nil {
 			resp, err = api.RevertRevision(project, plan.target.ID)
@@ -234,12 +244,13 @@ defaults instead. It's a service setting, so every environment rolls.
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("undo: %w", err)
 		}
-		fmt.Printf("%s/%s: undid %s; follow the rollout with 'kuso status %s'\n", project, service, plan.describe(), project)
+		fmt.Printf("%s/%s: undid %s; check the rollout with 'kuso rollout wait %s %s'\n", project, service, plan.describe(), project, service)
 		return nil
 	},
 }
 
 func init() {
+	addRolloutWait(revisionUndoCmd, "")
 	revisionCmd.AddCommand(revisionUndoCmd)
 	revisionUndoCmd.Flags().BoolVarP(&revisionUndoYes, "yes", "y", false, "skip the confirmation prompt")
 	revisionUndoCmd.Flags().BoolVar(&revisionUndoDryRun, "dry-run", false, "print what would be undone and change nothing")

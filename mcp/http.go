@@ -79,7 +79,7 @@ func checkToken(ctx context.Context, kusoURL, token string) error {
 }
 
 func newServer(cfg *config.Config) *mcp.Server {
-	server := mcp.NewServer(&mcp.Implementation{Name: serverName, Version: buildVersion()}, nil)
+	server := mcp.NewServer(&mcp.Implementation{Name: serverName, Version: buildVersion()}, &mcp.ServerOptions{Instructions: tools.Instructions})
 	tools.Register(server, cfg)
 	return server
 }

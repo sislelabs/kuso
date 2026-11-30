@@ -102,7 +102,15 @@ func registerApply(server *mcp.Server, client *kusoclient.Client) {
 		// IsError so it can't be mistaken for a clean apply. The
 		// structured payload still carries the executed plan + errors.
 		if len(out.Errors) > 0 {
-			fmt.Fprintf(&b, "Apply PARTIALLY FAILED — %d step error(s); the remaining steps were applied:\n", len(out.Errors))
+			failed := map[string]bool{}
+			for _, e := range out.Errors {
+				failed[e.Resource] = true
+			}
+			if len(failed) >= out.Plan.changeCount() {
+				fmt.Fprintf(&b, "Apply FAILED: every planned change failed, %d step error(s):\n", len(out.Errors))
+			} else {
+				fmt.Fprintf(&b, "Apply PARTIALLY FAILED: %d of %d planned change(s) failed, the others were applied:\n", len(failed), out.Plan.changeCount())
+			}
 			for _, e := range out.Errors {
 				fmt.Fprintf(&b, "  ✖ %s (%s): %s\n", e.Resource, e.Op, e.Message)
 			}

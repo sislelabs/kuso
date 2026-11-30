@@ -20,7 +20,7 @@ kuso apply                  # only after the dry-run is clean
 
 ## kuso.yml shape
 
-The parser is strict: an unknown key is a hard error from `kuso apply`. Full field list: `docs/KUSO_YML.md` in the kuso repo.
+The parser is strict: an unknown key is a hard error from `kuso apply`. Full field list: https://github.com/sislelabs/kuso/blob/main/docs/KUSO_YML.md.
 
 ```yaml
 apiVersion: kuso/v1
@@ -51,7 +51,7 @@ services:
     path: api
     runtime: dockerfile
     port: 8080
-    # v0.16+ release hook — runs as a Job before image promote
+    # release hook — runs as a Job before image promote
     release:
       command: [./bin/migrate]
       timeoutSeconds: 600
@@ -67,7 +67,7 @@ addons:
     kind: postgres
     version: "16"
     size: small
-    tls: require          # v0.18.123+ — postgres wire TLS (default: disable)
+    tls: require          # postgres wire TLS (default: disable)
     backup:
       schedule: "0 3 * * *"
       retentionDays: 14
@@ -75,7 +75,7 @@ addons:
     kind: redis
   - name: queue
     kind: nats
-    ha: true              # v0.15+ — 3-replica clustered JetStream
+    ha: true              # 3-replica clustered JetStream
 
   # External addon (PlanetScale / Neon / RDS / Hetzner Cloud)
   - name: prod-db
@@ -92,7 +92,7 @@ crons:
   - { name: warm-cache, kind: http, schedule: "*/10 * * * *", url: https://my-product.com/api/warm }
 ```
 
-## Importing a docker-compose project (v0.18+)
+## Importing a docker-compose project
 
 `kuso import compose <docker-compose.yml>` converts a local compose file into kuso resources. Datastore services become managed **addons**; app services become build (`runtime=dockerfile`) or image (`runtime=image`) services; `depends_on` env refs are rewritten to `${{ addon.KEY }}`. Anything kuso has no equivalent for is **reported, never silently dropped**.
 
@@ -108,4 +108,4 @@ Caveats:
 - `build:` services land with a blank `repo:` — set the git repo before they'll build (the report flags this).
 - It does NOT migrate data — move addon data separately (`kuso addon-backup`, or pg_dump/restore).
 - `--apply` refuses risky conversions until you acknowledge them: `--allow-empty-addons` (new addons start empty), `--allow-missing-env-files` (env_file values aren't read), `--allow-unresolved-env` (`${VAR}` with no default, or a bare `- KEY`).
-- kuso has no CMD/args override, so a compose `command:` without `entrypoint:` replaces the image ENTRYPOINT (the report flags it).
+- A service's `command` replaces the image's ENTRYPOINT and CMD together; there is no separate args field. So a compose `command:` without `entrypoint:` drops the image ENTRYPOINT (the report flags it).

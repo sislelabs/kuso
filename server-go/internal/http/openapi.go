@@ -20,7 +20,7 @@ import (
 
 // The OpenAPI document is generated from the mounted routes and the scope
 // table, so it can't list a route that doesn't exist or miss one that does.
-// Request and response bodies are not typed: handlers don't declare them.
+// Handlers don't declare their bodies; oaBodies types the common ones.
 
 type oaDoc struct {
 	OpenAPI    string                            `json:"openapi"`
@@ -81,6 +81,7 @@ type oaMedia struct {
 type oaSchema struct {
 	Type       string              `json:"type,omitempty"`
 	Properties map[string]oaSchema `json:"properties,omitempty"`
+	Items      *oaSchema           `json:"items,omitempty"`
 	Required   []string            `json:"required,omitempty"`
 	Ref        string              `json:"$ref,omitempty"`
 }
@@ -93,8 +94,8 @@ type oaComponents struct {
 
 const oaDescription = `Every route this server mounts.
 
-Generated from the router, so it is complete, but request and response bodies
-and query parameters are not described. Scoped API tokens need the access in
+Generated from the router, so it is complete. The common request bodies are
+described; response bodies and query parameters are not. Scoped API tokens need the access in
 x-kuso-scoped-token and, on a route with {project}, that project; "refused"
 routes need an unscoped token. A caller's role is checked on top of that.
 Operations with an empty security list need no session: they are public, or
@@ -155,7 +156,11 @@ func openAPISpec(routes chi.Routes, authed map[string]bool) (*oaDoc, error) {
 			op.Responses["2XX"] = oaResponse{Description: "Success"}
 		}
 		if slices.Contains([]string{http.MethodPost, http.MethodPut, http.MethodPatch}, method) {
-			op.RequestBody = &oaBody{Content: map[string]oaMedia{"application/json": {}}}
+			media := oaMedia{}
+			if t := oaBodies[method+" "+pattern]; t != nil {
+				media.Schema = oaTypeSchema(t, 0)
+			}
+			op.RequestBody = &oaBody{Content: map[string]oaMedia{"application/json": media}}
 		}
 		key := method + " " + pattern
 		switch access, ok := scoped[key]; {
