@@ -49,9 +49,9 @@ var (
 // silently never Changed() there.
 func addServiceSetFieldFlags(cmd *cobra.Command) {
 	f := cmd.Flags()
-	f.StringSliceVar(&serviceSetCommand, "command", nil, "container argv, replaces the current one (repeat or comma-separate; '' clears)")
+	f.StringArrayVar(&serviceSetCommand, "command", nil, "container command, replaces the current one: one command line, or repeated once per argv word ('' clears)")
 	f.StringVar(&serviceSetDockerfile, "dockerfile", "", "Dockerfile filename relative to the repo path (runtime=dockerfile; '' resets to Dockerfile)")
-	f.StringVar(&serviceSetReleaseCmd, "release-cmd", "", "pre-deploy release hook (migrations), shell-quoted, e.g. 'npx prisma migrate deploy'")
+	f.StringVar(&serviceSetReleaseCmd, "release-cmd", "", "pre-deploy release hook (migrations), e.g. 'npx prisma migrate deploy'; shell syntax is stored as sh -c '...'")
 	f.IntVar(&serviceSetReleaseTimeout, "release-timeout", 0, "release hook timeout in seconds (default 900)")
 	f.BoolVar(&serviceSetReleaseClear, "release-clear", false, "remove the release hook")
 	f.StringVar(&serviceSetSnapshot, "snapshot-before-deploy", "", "snapshot subscribed postgres addons before the release hook runs (on|off)")
@@ -125,11 +125,9 @@ func applyServiceSetFields(cmd *cobra.Command, req *kusoApi.PatchServiceRequest,
 	}
 
 	if changed("command") {
-		argv := make([]string, 0, len(serviceSetCommand))
-		for _, a := range serviceSetCommand {
-			if a != "" {
-				argv = append(argv, a)
-			}
+		argv, err := parseArgvFlag("--command", serviceSetCommand)
+		if err != nil {
+			return err
 		}
 		req.Command = &argv
 	}
@@ -159,10 +157,14 @@ func applyServiceSetFields(cmd *cobra.Command, req *kusoApi.PatchServiceRequest,
 			}
 		}
 		if changed("release-cmd") {
-			rel.Command = splitCmd(serviceSetReleaseCmd)
-			if len(rel.Command) == 0 {
+			if strings.TrimSpace(serviceSetReleaseCmd) == "" {
 				return fmt.Errorf("--release-cmd is empty; use --release-clear to remove the hook")
 			}
+			argv, err := parseCommand("--release-cmd", serviceSetReleaseCmd)
+			if err != nil {
+				return err
+			}
+			rel.Command = argv
 		}
 		if changed("release-timeout") {
 			if serviceSetReleaseTimeout <= 0 {
@@ -345,7 +347,7 @@ var (
 
 func addServiceAddFieldFlags(cmd *cobra.Command) {
 	f := cmd.Flags()
-	f.StringVar(&serviceAddReleaseCmd, "release-cmd", "", "pre-deploy release hook (migrations), shell-quoted, e.g. 'npx prisma migrate deploy'")
+	f.StringVar(&serviceAddReleaseCmd, "release-cmd", "", "pre-deploy release hook (migrations), e.g. 'npx prisma migrate deploy'; shell syntax is stored as sh -c '...'")
 	f.IntVar(&serviceAddReleaseTimeout, "release-timeout", 0, "release hook timeout in seconds (default 900)")
 	f.StringVar(&serviceAddSnapshot, "snapshot-before-deploy", "", "snapshot subscribed postgres addons before the release hook runs (on|off)")
 	f.StringArrayVar(&serviceAddBuildArgs, "build-arg", nil, "build-time KEY=VALUE, repeatable (not for secrets)")
@@ -358,9 +360,9 @@ func addServiceAddFieldFlags(cmd *cobra.Command) {
 func applyServiceAddFields(cmd *cobra.Command, req *kusoApi.CreateServiceRequest) error {
 	changed := cmd.Flags().Changed
 	if changed("release-cmd") {
-		argv := splitCmd(serviceAddReleaseCmd)
-		if len(argv) == 0 {
-			return fmt.Errorf("--release-cmd is empty")
+		argv, err := parseCommand("--release-cmd", serviceAddReleaseCmd)
+		if err != nil {
+			return err
 		}
 		req.Release = &kusoApi.ServiceRelease{Command: argv}
 	}

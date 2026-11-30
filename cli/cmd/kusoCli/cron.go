@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/go-resty/resty/v2"
-	shellwords "github.com/mattn/go-shellwords"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 
@@ -16,22 +15,6 @@ import (
 )
 
 // `kuso cron` — schedule recurring jobs against a service's image.
-
-// splitCmd tokenises a --cmd string the way a shell would, so quoted
-// arguments survive as a single argv entry. `strings.Fields` — the
-// previous approach — split on every space, so `sh -c "echo tick"`
-// (shown verbatim in this command's own --help examples) became
-// ["sh", "-c", "\"echo", "tick\""], mangling the command. shellwords
-// honours single/double quotes + backslash escapes. Falls back to
-// Fields only if the input has an unbalanced quote (a user typo) so we
-// still produce *some* argv rather than erroring on the parse.
-func splitCmd(s string) []string {
-	argv, err := shellwords.Parse(s)
-	if err != nil {
-		return strings.Fields(s)
-	}
-	return argv
-}
 
 // currentProjectCronRepo fetches the named project-scoped cron and
 // returns its current spec.image.repository. Used by `cron edit` to
@@ -161,7 +144,10 @@ and a step without a base ('/5').`,
 		if err := checkCronDeadlines(cronAddTimeout, cronAddStartingDeadline); err != nil {
 			return err
 		}
-		argv := splitCmd(cronAddCmdString)
+		argv, err := parseCommand("--cmd", cronAddCmdString)
+		if err != nil {
+			return err
+		}
 		req := kusoApi.CreateCronRequest{
 			Name:                    cronAddName,
 			Schedule:                cronAddSchedule,
@@ -176,7 +162,7 @@ and a step without a base ('/5').`,
 		if err := checkRespErr(resp, err); err != nil {
 			return err
 		}
-		fmt.Printf("cron %s/%s created\n", args[1], cronAddName)
+		fmt.Printf("cron %s/%s created\n  command: %s\n", args[1], cronAddName, shellArgv(argv))
 		return nil
 	},
 }
@@ -278,10 +264,11 @@ Use ` + "`kuso cron edit`" + ` for project-scoped (http / command) crons.`,
 			req.PinImage = &v
 		}
 		if cmd.Flags().Changed("cmd") {
-			req.Command = splitCmd(cronSetCmdString)
-			if len(req.Command) == 0 {
-				return fmt.Errorf("--cmd is empty; a cron needs a command")
+			argv, err := parseCommand("--cmd", cronSetCmdString)
+			if err != nil {
+				return err
 			}
+			req.Command = argv
 		}
 		if cmd.Flags().Changed("concurrency") {
 			v := cronSetConcurrency
@@ -307,6 +294,9 @@ Use ` + "`kuso cron edit`" + ` for project-scoped (http / command) crons.`,
 			return err
 		}
 		fmt.Printf("cron %s/%s updated\n", args[1], args[2])
+		if req.Command != nil {
+			fmt.Printf("  command: %s\n", shellArgv(req.Command))
+		}
 		return nil
 	},
 }
@@ -383,13 +373,17 @@ var cronAddCommandCmd = &cobra.Command{
 		if pCronName == "" || pCronSchedule == "" || pCronImage == "" || pCronCmdString == "" {
 			return fmt.Errorf("--name, --schedule, --image, --cmd are required")
 		}
+		argv, err := parseCommand("--cmd", pCronCmdString)
+		if err != nil {
+			return err
+		}
 		req := kusoApi.CreateProjectCronRequest{
 			Name:              pCronName,
 			DisplayName:       pCronDisplayName,
 			Kind:              "command",
 			Schedule:          pCronSchedule,
 			Image:             &kusoApi.CronImage{Repository: pCronImage, Tag: pCronImageTag, PullPolicy: pCronPullPolicy, PullSecret: pCronPullSecret},
-			Command:           splitCmd(pCronCmdString),
+			Command:           argv,
 			Suspend:           pCronSuspend,
 			PinImage:          pCronPinImage,
 			ConcurrencyPolicy: pCronConcurrencyPolicy,
@@ -401,7 +395,7 @@ var cronAddCommandCmd = &cobra.Command{
 		if err := checkRespErr(resp, err); err != nil {
 			return err
 		}
-		fmt.Printf("cron %s/%s (command) created\n", args[0], pCronName)
+		fmt.Printf("cron %s/%s (command) created\n  command: %s\n", args[0], pCronName, shellArgv(argv))
 		return nil
 	},
 }
@@ -478,7 +472,11 @@ Service-attached crons (kind=service) use 'kuso cron edit-service'.`,
 			req.PinImage = &v
 		}
 		if cmd.Flags().Changed("cmd") {
-			req.Command = splitCmd(pCronCmdString)
+			argv, err := parseCommand("--cmd", pCronCmdString)
+			if err != nil {
+				return err
+			}
+			req.Command = argv
 		}
 		if cmd.Flags().Changed("concurrency") {
 			v := pCronConcurrencyPolicy
@@ -505,6 +503,9 @@ Service-attached crons (kind=service) use 'kuso cron edit-service'.`,
 			return err
 		}
 		fmt.Printf("cron %s/%s updated\n", args[0], args[1])
+		if req.Command != nil {
+			fmt.Printf("  command: %s\n", shellArgv(req.Command))
+		}
 		return nil
 	},
 }
@@ -543,7 +544,7 @@ func init() {
 	cronCmd.AddCommand(cronAddCommand)
 	cronAddCommand.Flags().StringVar(&cronAddName, "name", "", "cron name (required)")
 	cronAddCommand.Flags().StringVar(&cronAddSchedule, "schedule", "", "5-field cron or @daily-style macro, e.g. '*/15 * * * *', '0 9 * * MON-FRI' (required; see 'kuso cron add --help')")
-	cronAddCommand.Flags().StringVar(&cronAddCmdString, "cmd", "", "command argv (shell-quoted; e.g. 'sh -c \"echo tick\"') (required)")
+	cronAddCommand.Flags().StringVar(&cronAddCmdString, "cmd", "", "command to run; shell syntax (pipes, &&, $VAR) is stored as sh -c '...' (required)")
 	cronAddCommand.Flags().BoolVar(&cronAddSuspend, "suspend", false, "create suspended")
 	cronAddCommand.Flags().BoolVar(&cronAddPinImage, "pin-image", false, "freeze the image instead of following the service's builds")
 	cronAddCommand.Flags().StringVar(&cronAddConcurrencyPolicy, "concurrency", "Forbid", "Allow|Forbid|Replace")
@@ -555,7 +556,7 @@ func init() {
 	cronEditServiceCmd.Flags().StringVar(&cronSetSchedule, "schedule", "", "5-field cron or @daily-style macro, e.g. '*/15 * * * *', '0 9 * * MON-FRI' (see 'kuso cron add --help')")
 	cronEditServiceCmd.Flags().BoolVar(&cronSetSuspend, "suspend", false, "pause the cron (schedule stays saved)")
 	cronEditServiceCmd.Flags().BoolVar(&cronSetPinImage, "pin-image", false, "freeze the image instead of following the service's builds")
-	cronEditServiceCmd.Flags().StringVar(&cronSetCmdString, "cmd", "", "replace the command argv (shell-quoted; e.g. 'sh -c \"echo tick\"')")
+	cronEditServiceCmd.Flags().StringVar(&cronSetCmdString, "cmd", "", "replace the command; shell syntax (pipes, &&, $VAR) is stored as sh -c '...'")
 	cronEditServiceCmd.Flags().StringVar(&cronSetConcurrency, "concurrency", "", "Allow|Forbid|Replace")
 	cronEditServiceCmd.Flags().StringVar(&cronSetDisplayName, "display-name", "", "free-form label shown in the UI")
 	cronEditServiceCmd.Flags().IntVar(&cronSetTimeout, "timeout", 0, "kill a run after this many seconds (0 = no limit)")
@@ -582,7 +583,7 @@ func init() {
 		c.Flags().StringVar(&pCronURL, "url", "", "target URL (kind=http only)")
 		c.Flags().StringVar(&pCronImage, "image", "", "container image repo (kind=command only)")
 		c.Flags().StringVar(&pCronImageTag, "image-tag", "latest", "container image tag")
-		c.Flags().StringVar(&pCronCmdString, "cmd", "", "command argv (shell-quoted; e.g. 'sh -c \"echo tick\"')")
+		c.Flags().StringVar(&pCronCmdString, "cmd", "", "command to run; shell syntax (pipes, &&, $VAR) is stored as sh -c '...'")
 		c.Flags().BoolVar(&pCronSuspend, "suspend", false, "create / set suspended")
 		c.Flags().StringVar(&pCronConcurrencyPolicy, "concurrency", "Forbid", "Allow|Forbid|Replace")
 		c.Flags().IntVar(&pCronTimeout, "timeout", 0, "kill a run after this many seconds (0 = no limit)")
