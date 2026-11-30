@@ -1,6 +1,5 @@
 export {
   useService,
-  useServiceEnv,
   useServiceEnvFor,
   useCronRuns,
   useCronRunLogs,

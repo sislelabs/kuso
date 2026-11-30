@@ -1,3 +1,6 @@
+// The Postgres majors new addons and copies offer, newest first.
+export const POSTGRES_VERSIONS = ["18", "17", "16"] as const;
+
 // addonVersion is the one answer to "which version is this addon": the
 // running image's version beats the spec's pin, which beats the chart
 // default (unknown → ""). Image-tag flavours are dropped ("16-alpine" → "16").

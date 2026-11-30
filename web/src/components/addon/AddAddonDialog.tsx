@@ -3,7 +3,8 @@
 import { Select } from "@/components/ui/select";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { connectionURLKey, createAddon, type CreateAddonBody } from "@/features/addons";
+import { connectionURLKey, createAddon, POSTGRES_VERSIONS, type CreateAddonBody } from "@/features/addons";
+import { connectServices } from "@/features/addons/connectServices";
 import { api } from "@/lib/api-client";
 import { AddonIcon, addonLabel } from "@/components/addon/AddonIcon";
 import { RetainedAddons } from "@/components/addon/RetainedAddons";
@@ -21,7 +22,7 @@ import { Plus } from "lucide-react";
 import { toast } from "sonner";
 import { useServices } from "@/features/projects";
 import { isProductionResource } from "@/lib/env-group";
-import { cn } from "@/lib/utils";
+import { cn, serviceShortName } from "@/lib/utils";
 
 interface Props {
   project: string;
@@ -129,6 +130,7 @@ export function AddAddonDialog({ project, open, onClose }: Props) {
       setHA(false);
       setStorageSize("");
       setRequireTLS(false);
+      setConnectTo(null);
     }
   }, [open]);
 
@@ -159,6 +161,15 @@ export function AddAddonDialog({ project, open, onClose }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kind, open, availableInstanceNames.length]);
 
+  const serviceList = useServices(project);
+  const services = (serviceList.data ?? [])
+    .filter((s) => isProductionResource(s.metadata.labels))
+    .map((s) => serviceShortName(project, s.metadata.name))
+    .sort();
+  // A lone service most likely wants it; with several, the user picks.
+  const [connectTo, setConnectTo] = useState<ReadonlySet<string> | null>(null);
+  const connect = connectTo ?? new Set(services.length === 1 ? services : []);
+
   const create = useMutation({
     mutationFn: () => {
       const body: CreateAddonBody = { name, kind };
@@ -176,10 +187,17 @@ export function AddAddonDialog({ project, open, onClose }: Props) {
       }
       return createAddon(project, body);
     },
-    onSuccess: () => {
-      const verb =
-        mode === "external" ? "connected" : mode === "instance" ? "provisioned" : "created";
-      toast.success(`${addonLabel(kind)} addon "${name}" ${verb}`);
+    onSuccess: async () => {
+      const verb = mode === "external" ? "added" : mode === "instance" ? "provisioned" : "created";
+      const failed = await connectServices(project, name, services, connect);
+      const on = services.filter((s) => connect.has(s) && !failed.includes(s));
+      toast.success(`${addonLabel(kind)} addon "${name}" ${verb}`, {
+        description:
+          on.length > 0 ? `Connected to ${on.join(", ")}.` : "No service uses it yet. Connect one from its Overview.",
+      });
+      if (failed.length > 0) {
+        toast.error(`Couldn't connect ${failed.join(", ")}`, { description: `Connect it from ${name}'s Overview.` });
+      }
       qc.invalidateQueries({ queryKey: ["projects", project] });
       qc.invalidateQueries({ queryKey: ["projects", project, "addons"] });
       onClose();
@@ -407,14 +425,31 @@ export function AddAddonDialog({ project, open, onClose }: Props) {
                           >
                             version
                           </label>
-                          <Input
-                            id="addon-version"
-                            value={version}
-                            onChange={(e) => setVersion(e.target.value)}
-                            placeholder="(newest supported)"
-                            className="mt-1 h-7 font-mono text-xs"
-                            spellCheck={false}
-                          />
+                          {kind === "postgres" ? (
+                            <Select
+                              id="addon-version"
+                              size="sm"
+                              value={version}
+                              onChange={(e) => setVersion(e.target.value)}
+                              wrapperClassName="mt-1"
+                            >
+                              <option value="">Default</option>
+                              {POSTGRES_VERSIONS.map((v) => (
+                                <option key={v} value={v}>
+                                  {v}
+                                </option>
+                              ))}
+                            </Select>
+                          ) : (
+                            <Input
+                              id="addon-version"
+                              value={version}
+                              onChange={(e) => setVersion(e.target.value)}
+                              placeholder="(newest supported)"
+                              className="mt-1 h-7 font-mono text-xs"
+                              spellCheck={false}
+                            />
+                          )}
                         </div>
                         <div>
                           <label
@@ -540,7 +575,18 @@ export function AddAddonDialog({ project, open, onClose }: Props) {
               )}
             </div>
 
-            <AddonRestartNote project={project} />
+            <ConnectServices
+              services={services}
+              connect={connect}
+              onToggle={(svc, on) =>
+                setConnectTo((prev) => {
+                  const next = new Set(prev ?? connect);
+                  if (on) next.add(svc);
+                  else next.delete(svc);
+                  return next;
+                })
+              }
+            />
             {fieldErrors.submit && (
               <div className="px-4 pt-3">
                 <FieldError msg={fieldErrors.submit} />
@@ -574,16 +620,39 @@ export function AddAddonDialog({ project, open, onClose }: Props) {
   );
 }
 
-// Adding an addon hands its connection variables to the project's services,
-// which restarts them.
-function AddonRestartNote({ project }: { project: string }) {
-  const services = useServices(project);
-  const n = (services.data ?? []).filter((s) => isProductionResource(s.metadata.labels)).length;
-  if (n === 0) return null;
+// ConnectServices: which services get the new addon's connection variables.
+function ConnectServices({
+  services,
+  connect,
+  onToggle,
+}: {
+  services: readonly string[];
+  connect: ReadonlySet<string>;
+  onToggle: (service: string, on: boolean) => void;
+}) {
+  if (services.length === 0) return null;
+  const n = services.filter((s) => connect.has(s)).length;
   return (
-    <p className="px-4 pt-3 text-xs text-[var(--text-secondary)]">
-      {n === 1 ? "The project's service restarts once" : `The project's ${n} services restart once`} to get its connection
-      variables, unless they pick their addons themselves. The current pods serve until the new ones are ready.
-    </p>
+    <fieldset className="space-y-1.5 px-4 pt-3">
+      <legend className="text-xs font-medium text-[var(--text-primary)]">Connect to</legend>
+      <div className="flex flex-wrap gap-x-4 gap-y-1">
+        {services.map((s) => (
+          <label key={s} className="flex items-center gap-1.5 font-mono text-xs text-[var(--text-primary)]">
+            <input
+              type="checkbox"
+              checked={connect.has(s)}
+              onChange={(e) => onToggle(s, e.target.checked)}
+              className="h-3.5 w-3.5 accent-[var(--accent)]"
+            />
+            {s}
+          </label>
+        ))}
+      </div>
+      <p className="text-xs text-[var(--text-secondary)]">
+        {n === 0
+          ? "No service gets its connection variables. Connect one later from the addon's Overview."
+          : `${n === 1 ? "It restarts" : `These ${n} restart`} once to get the connection variables. The current pods serve until the new ones are ready.`}
+      </p>
+    </fieldset>
   );
 }

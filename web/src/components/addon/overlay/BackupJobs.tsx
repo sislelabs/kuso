@@ -1,0 +1,90 @@
+"use client";
+
+import { Callout } from "@/components/ui/callout";
+import { isJobDone, useBackupJob, type BackupJob } from "@/features/addons";
+import { describeError } from "@/lib/errors";
+import { relativeTime } from "@/lib/format";
+
+const NOUN: Record<string, string> = { restore: "Restore", backup: "Backup" };
+
+// backupJobTitle: "Restore failed 2m ago", "Backup before a restore running".
+export function backupJobTitle(j: BackupJob, into?: string): string {
+  const noun =
+    j.trigger === "pre-restore" ? "Backup before a restore" : (NOUN[j.kind ?? ""] ?? "Job") + (into ? ` into ${into}` : "");
+  if (j.phase === "Failed") return `${noun} failed ${relativeTime(j.finishedAt || j.startedAt)}`;
+  if (j.phase === "Succeeded") return `${noun} finished ${relativeTime(j.finishedAt)}`;
+  return `${noun} running${j.startedAt ? `, started ${relativeTime(j.startedAt)}` : ""}`;
+}
+
+// BackupJobCallout says how one backup or restore job is going, and why it
+// failed. `canRead`: the reason comes from the job's log, editors only.
+export function BackupJobCallout({
+  project,
+  addon,
+  job,
+  canRead,
+  into,
+}: {
+  project: string;
+  addon: string;
+  job: BackupJob;
+  canRead: boolean;
+  into?: string;
+}) {
+  const failed = job.phase === "Failed";
+  const detail = useBackupJob(project, addon, job.name, canRead && failed);
+  const why = detail.data?.message || job.message;
+  return (
+    <Callout
+      tone={failed ? "danger" : isJobDone(job) ? "success" : "info"}
+      role={failed ? "alert" : "status"}
+      title={backupJobTitle(job, into)}
+    >
+      {failed ? (
+        <>
+          {why ? (
+            <span className="block font-mono text-xs break-words whitespace-pre-wrap">{why}</span>
+          ) : detail.isPending && canRead ? (
+            "Reading why…"
+          ) : detail.isError ? (
+            describeError(detail.error, "The job's log couldn't be read.")
+          ) : (
+            "The job's log is gone."
+          )}
+          {job.kind === "restore" && (
+            <span className="mt-1 block">
+              Check the data before relying on it. A restore that fails because a migration added tables or views works
+              with &ldquo;Drop everything first&rdquo;.
+            </span>
+          )}
+        </>
+      ) : job.kind === "restore" && isJobDone(job) ? (
+        "The data was loaded."
+      ) : (
+        <span className="font-mono text-xs">{job.name}</span>
+      )}
+    </Callout>
+  );
+}
+
+// FollowedRestore tracks a restore this page started into another addon,
+// whose job belongs to that addon.
+export function FollowedRestore({ project, into, job, canRead }: { project: string; into: string; job: string; canRead: boolean }) {
+  const q = useBackupJob(project, into, job);
+  if (q.isError) {
+    return (
+      <Callout tone="warning" title={`Couldn't follow the restore into ${into}`}>
+        {describeError(q.error, "The job couldn't be read.")}
+      </Callout>
+    );
+  }
+  return (
+    <BackupJobCallout
+      project={project}
+      addon={into}
+      job={q.data ?? { name: job, kind: "restore", phase: "Running" }}
+      canRead={canRead}
+      into={into}
+    />
+  );
+}
