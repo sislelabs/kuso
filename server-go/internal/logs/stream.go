@@ -235,11 +235,8 @@ func (s *Service) Stream(ctx context.Context, project, service, env string, tail
 	// stamps kuso.sislelabs.com/run=<release-name> on the pod template;
 	// we select on that. One-shot Jobs only ever produce one pod, so
 	// the per-pod fan-out streamPods uses for env-replica counts works
-	// equally well here (with N=1). When the Job's ttlSecondsAfterFinished
-	// has elapsed and kube garbage-collected the pod, we wait briefly
-	// for re-creation (typical bursty-cluster ~2-3s reconcile lag), then
-	// send phase=completed if still empty so the client closes cleanly
-	// instead of timing out.
+	// equally well here (with N=1). With no pod left the archived output
+	// is sent, then phase=completed so the client closes cleanly.
 	if strings.HasPrefix(env, "run:") {
 		runName := strings.TrimPrefix(env, "run:")
 		// Tenancy gate — same rationale as the build: branch above.
@@ -255,10 +252,17 @@ func (s *Service) Stream(ctx context.Context, project, service, env string, tail
 			return env, fmt.Errorf("list run pods: %w", err)
 		}
 		if len(pods.Items) == 0 {
-			// Pod gone (Job TTL elapsed) — no archive yet for runs.
-			// Send a one-shot info frame so the UI shows "log output
-			// no longer available" rather than spinning forever.
-			_ = sink.Write(Frame{Type: "log", Pod: runName, Line: "── run log no longer available (pod has been garbage-collected) ──"})
+			archived := s.archivedRunLines(ctx, project, runName, 2000, time.Time{})
+			for _, l := range archived {
+				if err := sink.Write(Frame{Type: "log", Pod: runName, Line: l.Line}); err != nil {
+					return env, nil
+				}
+			}
+			if len(archived) > 0 {
+				_ = sink.Write(Frame{Type: "phase", Value: "completed"})
+				return env, nil
+			}
+			_ = sink.Write(Frame{Type: "log", Pod: runName, Line: "── no output: the run hasn't started yet, or its output has expired ──"})
 			_ = sink.Write(Frame{Type: "phase", Value: "completed"})
 			return env, nil
 		}

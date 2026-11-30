@@ -22,6 +22,7 @@ import (
 
 	"kuso/server/internal/kube"
 	"kuso/server/internal/linescan"
+	"kuso/server/internal/runs"
 )
 
 // BuildLogReader is the read-side of the BuildLog archive (db.DB).
@@ -151,10 +152,8 @@ func (s *Service) TailSince(ctx context.Context, project, service, env string, l
 	// run:<KusoRun name> — same shape as build:<...> but for one-shot
 	// task pods. The run pod's label kuso.sislelabs.com/run=<name>
 	// (set by the kusorun helm chart's _helpers.tpl) is the selector.
-	// Once the Job's ttlSecondsAfterFinished elapses (~10 min default)
-	// the pod is GC'd; we don't have a persisted-archive fallback the
-	// way builds do, so post-TTL we return empty + the caller's UI
-	// shows "log output no longer available" rather than 404.
+	// The pod goes away when the run ends; the poller archived its output
+	// before that.
 	if strings.HasPrefix(env, "run:") {
 		runName := strings.TrimPrefix(env, "run:")
 		// Tenancy gate — see the build: branch above. Run output
@@ -163,10 +162,10 @@ func (s *Service) TailSince(ctx context.Context, project, service, env string, l
 			return nil, env, ErrNotFound
 		}
 		out, err := s.tailRunPods(ctx, ns, runName, lines, since)
-		if err == nil {
+		if err == nil && len(out) > 0 {
 			return out, env, nil
 		}
-		return []Line{}, env, nil
+		return s.archivedRunLines(ctx, project, runName, lines, since), env, nil
 	}
 
 	// Verify the env exists — saves the caller a confusing empty result
@@ -418,6 +417,29 @@ func (s *Service) tailRunPods(ctx context.Context, ns, runName string, lines int
 		out = out[len(out)-lines:]
 	}
 	return out, nil
+}
+
+// archivedRunLines is tailRunPods for a run whose pod is gone.
+func (s *Service) archivedRunLines(ctx context.Context, project, runName string, lines int, since time.Time) []Line {
+	if s.BuildLogs == nil {
+		return []Line{}
+	}
+	text, err := s.BuildLogs.GetBuildLog(ctx, project, runs.ArchiveKey(runName))
+	if err != nil || text == "" {
+		return []Line{}
+	}
+	max := 0
+	if !since.IsZero() {
+		max = lines
+	}
+	out := scanRunLines(strings.NewReader(text), runName, since, max)
+	if since.IsZero() && len(out) > lines {
+		out = out[len(out)-lines:]
+	}
+	if out == nil {
+		out = []Line{}
+	}
+	return out
 }
 
 // scanRunLines reads timestamped kubelet log lines, keeping those at or

@@ -3,10 +3,9 @@
 // annotations back onto the KusoRun CR.
 //
 // Same shape as builds.Poller but smaller in scope: there's no env
-// promotion (a run doesn't deploy anything) and no separate archive
-// table (the Job's pod logs flow into LogLine via logship already).
-// All this poller does is the metadata write so the UI / CLI can
-// render "this run succeeded" vs "this run failed with <message>".
+// promotion (a run doesn't deploy anything). It keeps the output (see
+// output.go) and writes the metadata so the UI / CLI can render "this
+// run succeeded" vs "this run failed with <message>".
 //
 // Leader-gated by the caller (cmd/kuso-server starts the Run inside
 // the startSingletons closure). Without that gate, multi-replica
@@ -17,8 +16,10 @@ package runs
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
@@ -154,7 +155,7 @@ func (p *Poller) failIfJobLost(ctx context.Context, ns string, r *kube.KusoRun, 
 		return
 	}
 	const msg = "run job not found: it never started, or was removed before kuso saw it finish"
-	if err := p.markFailed(ctx, ns, r, msg); err != nil {
+	if err := p.markFailed(ctx, ns, r, msg, nil); err != nil {
 		if !apierrors.IsConflict(err) {
 			p.logger().Warn("runs poller: fail lost run", "run", r.Name, "ns", ns, "err", err)
 		}
@@ -185,21 +186,45 @@ func (p *Poller) observe(ctx context.Context, ns string, r *kube.KusoRun) error 
 		}
 	}
 	if cond := jobTerminalCondition(job); cond != nil {
+		pods, perr := p.Svc.runPods(ctx, ns, r.Name)
+		phase := "failed"
 		if cond.Type == batchv1.JobComplete {
+			phase = "succeeded"
+		}
+		if perr == nil {
+			perr = p.Svc.archiveOutput(ctx, ns, r, pods, phase)
+		}
+		if perr != nil {
+			// spec.done deletes the pod, and the output with it.
+			if time.Since(cond.LastTransitionTime.Time) < logRetryFor {
+				return perr
+			}
+			p.logger().Warn("runs poller: run output not kept", "run", r.Name, "ns", ns, "err", perr)
+		}
+		if phase == "succeeded" {
 			if err := p.markSucceeded(ctx, ns, r); err != nil {
 				return ignoreConflict(err)
 			}
 			p.emitTerminal(r, "succeeded", "")
 			return nil
 		}
-		msg := cond.Message
-		if msg == "" {
-			msg = "job failed"
-		}
-		if err := p.markFailed(ctx, ns, r, msg); err != nil {
+		msg, code := failure(r, cond, pods)
+		if err := p.markFailed(ctx, ns, r, msg, code); err != nil {
 			return ignoreConflict(err)
 		}
 		p.emitTerminal(r, "failed", msg)
+		return nil
+	}
+	// A timed-out Job deletes its pod before it turns Failed, so its output
+	// has to be read now.
+	if jobEnding(job) {
+		pods, err := p.Svc.runPods(ctx, ns, r.Name)
+		if err == nil {
+			err = p.Svc.archiveOutput(ctx, ns, r, pods, "failed")
+		}
+		if err != nil {
+			p.logger().Warn("runs poller: output of ending run not kept", "run", r.Name, "ns", ns, "err", err)
+		}
 		return nil
 	}
 	// Job exists but isn't terminal yet. Promote phase=pending →
@@ -207,8 +232,21 @@ func (p *Poller) observe(ctx context.Context, ns string, r *kube.KusoRun) error 
 	// distinguishes "waiting for helm-operator" from "actually
 	// executing." Idempotent: if we already wrote running, the
 	// merge-patch is a no-op.
-	if job.Status.Active > 0 && r.Annotations[annRunPhase] != "running" {
-		return ignoreConflict(p.markRunning(ctx, ns, r))
+	if job.Status.Active == 0 {
+		return nil
+	}
+	issue, err := p.Svc.waitingIssue(ctx, ns, r.Name)
+	if err != nil {
+		return err
+	}
+	if issue != "" {
+		if r.Annotations[annRunPhase] == "pending" && r.Annotations[annRunMessage] == issue {
+			return nil
+		}
+		return ignoreConflict(p.markLive(ctx, ns, r, "pending", issue))
+	}
+	if r.Annotations[annRunPhase] != "running" || r.Annotations[annRunMessage] != "" {
+		return ignoreConflict(p.markLive(ctx, ns, r, "running", ""))
 	}
 	return nil
 }
@@ -290,6 +328,16 @@ func jobTerminalCondition(j *batchv1.Job) *batchv1.JobCondition {
 	return nil
 }
 
+// jobEnding reports a Job that has failed but is still removing its pods.
+func jobEnding(j *batchv1.Job) bool {
+	for i := range j.Status.Conditions {
+		if c := &j.Status.Conditions[i]; c.Type == batchv1.JobFailureTarget && c.Status == "True" {
+			return true
+		}
+	}
+	return false
+}
+
 // isTerminal reports whether a phase annotation means "no more
 // observations needed." We skip these in the poller's hot path so a
 // long-lived install doesn't re-scan thousands of historical runs
@@ -311,8 +359,8 @@ func isTerminal(phase string) bool {
 func (p *Poller) markSucceeded(ctx context.Context, ns string, r *kube.KusoRun) error {
 	now := time.Now().UTC().Format(time.RFC3339)
 	patch := fmt.Sprintf(
-		`{"metadata":{"resourceVersion":%q,"labels":{%q:"succeeded"},"annotations":{%q:"succeeded",%q:%q}},"spec":{"done":true}}`,
-		r.ResourceVersion, labelRunPhase, annRunPhase, annRunCompletedAt, now,
+		`{"metadata":{"resourceVersion":%q,"labels":{%q:"succeeded"},"annotations":{%q:"succeeded",%q:%q,%q:"0",%q:null}},"spec":{"done":true}}`,
+		r.ResourceVersion, labelRunPhase, annRunPhase, annRunCompletedAt, now, annRunExitCode, annRunMessage,
 	)
 	return p.patch(ctx, ns, r.Name, patch)
 }
@@ -320,22 +368,45 @@ func (p *Poller) markSucceeded(ctx context.Context, ns string, r *kube.KusoRun) 
 // markFailed stamps phase=failed + message + completedAt + spec.done.
 // The message comes from the Job's terminal condition; user-facing
 // surfaces (UI run list, CLI `kuso run get`) render it verbatim.
-func (p *Poller) markFailed(ctx context.Context, ns string, r *kube.KusoRun, msg string) error {
-	now := time.Now().UTC().Format(time.RFC3339)
-	patch := fmt.Sprintf(
-		`{"metadata":{"resourceVersion":%q,"labels":{%q:"failed"},"annotations":{%q:"failed",%q:%q,%q:%q}},"spec":{"done":true}}`,
-		r.ResourceVersion, labelRunPhase, annRunPhase, annRunCompletedAt, now, annRunMessage, msg,
-	)
-	return p.patch(ctx, ns, r.Name, patch)
+func (p *Poller) markFailed(ctx context.Context, ns string, r *kube.KusoRun, msg string, exitCode *int32) error {
+	ann := map[string]any{
+		annRunPhase:       "failed",
+		annRunCompletedAt: time.Now().UTC().Format(time.RFC3339),
+		annRunMessage:     msg,
+	}
+	if exitCode != nil {
+		ann[annRunExitCode] = strconv.Itoa(int(*exitCode))
+	}
+	return p.patchRun(ctx, ns, r, "failed", ann, true)
 }
 
-// markRunning is the only non-terminal write the poller does — it
-// flips phase=pending → phase=running once the Job has an active
-// pod. Skipped on re-observations of an already-running CR.
-func (p *Poller) markRunning(ctx context.Context, ns string, r *kube.KusoRun) error {
-	patch := fmt.Sprintf(`{"metadata":{"resourceVersion":%q,"labels":{%q:"running"},"annotations":{%q:"running"}}}`,
-		r.ResourceVersion, labelRunPhase, annRunPhase)
-	return p.patch(ctx, ns, r.Name, patch)
+// markLive writes a non-terminal phase: running once the container runs,
+// pending with the reason while something keeps it from starting.
+func (p *Poller) markLive(ctx context.Context, ns string, r *kube.KusoRun, phase, msg string) error {
+	ann := map[string]any{annRunPhase: phase, annRunMessage: nil}
+	if msg != "" {
+		ann[annRunMessage] = msg
+	}
+	return p.patchRun(ctx, ns, r, phase, ann, false)
+}
+
+// patchRun writes a phase with its annotations, conditional on the
+// resourceVersion r was read at. The message is JSON-encoded, not %q:
+// runtime errors carry bytes Go quoting turns into invalid JSON.
+func (p *Poller) patchRun(ctx context.Context, ns string, r *kube.KusoRun, phase string, ann map[string]any, done bool) error {
+	body := map[string]any{"metadata": map[string]any{
+		"resourceVersion": r.ResourceVersion,
+		"labels":          map[string]any{labelRunPhase: phase},
+		"annotations":     ann,
+	}}
+	if done {
+		body["spec"] = map[string]any{"done": true}
+	}
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return fmt.Errorf("encode run patch: %w", err)
+	}
+	return p.patch(ctx, ns, r.Name, string(raw))
 }
 
 // ignoreConflict drops the 409 a poller write gets when the run changed
