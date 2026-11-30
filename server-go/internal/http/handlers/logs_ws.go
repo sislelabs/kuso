@@ -185,14 +185,19 @@ func (h *LogsWSHandler) Tail(w http.ResponseWriter, r *http.Request) {
 	// for us, but the WS handler is mounted on the public router and
 	// has to roll its own gates. Admins (settings:admin) bypass.
 	project := chi.URLParam(r, "project")
-	if !auth.CallerIsInstanceAdmin(claims) && h.DB != nil {
-		tenancyCtx, tenancyCancel := context.WithTimeout(r.Context(), 5*time.Second)
-		tenancy, terr := h.DB.ListUserTenancyCached(tenancyCtx, claims.UserID)
-		tenancyCancel()
-		if terr != nil || auth.CallerProjectRole(claims, tenancy, project) == "" {
-			writeErr(w, http.StatusForbidden, "forbidden")
-			return
+	canRead := func(ctx context.Context, c *auth.Claims) bool {
+		if auth.CallerIsInstanceAdmin(c) || h.DB == nil {
+			return true
 		}
+		tenancy, err := h.DB.ListUserTenancyCached(ctx, c.UserID)
+		return err == nil && auth.CallerProjectRole(c, tenancy, project) != ""
+	}
+	tenancyCtx, tenancyCancel := context.WithTimeout(r.Context(), 5*time.Second)
+	allowed := canRead(tenancyCtx, claims)
+	tenancyCancel()
+	if !allowed {
+		writeErr(w, http.StatusForbidden, "forbidden")
+		return
 	}
 
 	// Per-user concurrency cap. We charge against the JWT subject so
@@ -242,6 +247,7 @@ func (h *LogsWSHandler) Tail(w http.ResponseWriter, r *http.Request) {
 		cancel()
 		return nil
 	})
+	watchWSAccess(ctx, cancel, conn, h.Issuer, claims, canRead)
 	// We still need to drain incoming frames so gorilla can process
 	// pings/pongs and invoke the close handler. Run it in a goroutine.
 	// Only a pong-wait timeout (dead peer) cancels the stream; other
