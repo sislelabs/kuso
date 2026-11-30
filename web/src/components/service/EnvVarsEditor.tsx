@@ -1298,7 +1298,7 @@ export function EnvVarsEditor({
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
         <div className="flex min-w-0 items-center gap-2">
-          <h3 className="font-heading text-sm font-semibold tracking-tight text-[var(--text-primary)]">Variables</h3>
+          <h2 className="font-heading text-sm font-semibold tracking-tight text-[var(--text-primary)]">Variables</h2>
           <span className="rounded-full bg-[var(--bg-tertiary)] px-2 py-px text-xs tabular-nums text-[var(--text-secondary)]">
             {q && view === "table" ? `${shown.length} of ${total}` : total}
           </span>

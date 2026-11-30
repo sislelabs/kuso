@@ -4,6 +4,7 @@ import type * as React from "react"
 
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip"
 
+import { passEscapeOn } from "@/lib/escape-layer"
 import { cn } from "@/lib/utils"
 
 function TooltipProvider({
@@ -19,8 +20,21 @@ function TooltipProvider({
   )
 }
 
-function Tooltip({ ...props }: TooltipPrimitive.Root.Props) {
-  return <TooltipPrimitive.Root data-slot="tooltip" {...props} />
+function Tooltip({ onOpenChange, ...props }: TooltipPrimitive.Root.Props) {
+  return (
+    <TooltipPrimitive.Root
+      data-slot="tooltip"
+      // Escape hides the tooltip and still reaches the drawer under it.
+      onOpenChange={(open, details) => {
+        if (details.reason === "escape-key") {
+          details.allowPropagation()
+          passEscapeOn(details.event)
+        }
+        onOpenChange?.(open, details)
+      }}
+      {...props}
+    />
+  )
 }
 
 function TooltipTrigger({ ...props }: TooltipPrimitive.Trigger.Props) {

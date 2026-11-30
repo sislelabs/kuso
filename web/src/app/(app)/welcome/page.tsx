@@ -150,7 +150,7 @@ export default function WelcomePage() {
       )}
 
       <p className="mt-4 text-center text-[13px] text-[var(--text-secondary)]">
-        Already migrating from Coolify? <Link href="/settings/import" className="text-[var(--accent)] hover:underline">Import from there</Link> instead.
+        Already migrating from Coolify? <Link href="/settings/import" className="text-[var(--accent)] underline underline-offset-2 hover:no-underline">Import from there</Link> instead.
       </p>
     </div>
   );

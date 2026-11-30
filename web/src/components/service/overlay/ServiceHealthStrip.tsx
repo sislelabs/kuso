@@ -230,26 +230,27 @@ function HealthCells({
 
   const line = (
     <ul aria-label="Service health" className="mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-[var(--text-secondary)]">
-      {lead ? <li className="flex min-w-0 max-w-full items-center">{lead}</li> : null}
+      {lead ? (
+        <li className="flex min-w-0 max-w-full items-center gap-1.5">
+          {lead}
+          {facts.length > 0 ? <FactDot /> : null}
+        </li>
+      ) : null}
       {facts.map((f, i) => (
         <li key={f.id} className="flex min-w-0 items-center gap-1.5">
-          {(i > 0 || lead) && (
-            <span aria-hidden className="text-[var(--text-tertiary)]">
-              ·
-            </span>
-          )}
           <button
             type="button"
             title={f.title}
             aria-label={`${f.text}. ${f.title}`}
             onClick={() => onNavigate(f.tab, f.anchor)}
             className={cn(
-              "min-w-0 truncate whitespace-nowrap rounded-sm hover:text-[var(--text-primary)] hover:underline max-sm:py-1.5",
+              "min-h-6 min-w-0 truncate whitespace-nowrap rounded-sm hover:text-[var(--text-primary)] hover:underline",
               f.tone === "plain" ? undefined : cn("font-medium", TONE_CLASSES[f.tone].text),
             )}
           >
             {f.text}
           </button>
+          {i < facts.length - 1 ? <FactDot /> : null}
         </li>
       ))}
     </ul>
@@ -267,6 +268,14 @@ function HealthCells({
         {alert}
       </div>
     </>
+  );
+}
+
+function FactDot() {
+  return (
+    <span aria-hidden className="text-[var(--text-tertiary)]">
+      ·
+    </span>
   );
 }
 

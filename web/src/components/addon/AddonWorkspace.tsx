@@ -3,7 +3,10 @@
 import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useAddons } from "@/features/projects";
+import dynamic from "next/dynamic";
 import { Skeleton } from "@/components/ui/skeleton";
+import { LoadingState } from "@/components/ui/loading-state";
+import { preloadOnIdle } from "@/lib/preload";
 import { AddonIcon, addonLabel } from "@/components/addon/AddonIcon";
 import { useCanOnProject, Perms } from "@/features/auth";
 import { X, ExternalLink, DatabaseBackup, Maximize2 } from "lucide-react";
@@ -25,10 +28,6 @@ import { useUnsavedEdits } from "@/lib/unsaved-edits";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
 
 import { OverviewTab } from "./overlay/OverviewTab";
-import { BackupsTab } from "./overlay/BackupsTab";
-import { SQLTab } from "./overlay/SQLTab";
-import { SettingsTab } from "./overlay/SettingsTab";
-import { VulnerabilitiesTab } from "./overlay/VulnerabilitiesTab";
 import { OverlayTabs, type OverlayTabItem } from "@/components/service/overlay/OverlayTabs";
 import { useOverlayKeyboard } from "@/components/service/overlay/useOverlayKeyboard";
 import { useLeaveGuard, dirtyPanelKeys, type DirtyPanel } from "@/components/service/overlay/leaveGuard";
@@ -89,6 +88,22 @@ const TABS: OverlayTabItem<Tab>[] = [
   { id: "vulnerabilities", label: "Vulnerabilities", chord: "u" },
   { id: "settings", label: "Settings", chord: "s" },
 ];
+
+// Loaded with the tab, like the service workspace; Overview is the default.
+const tabLoading = () => <LoadingState kind="card" className="m-5" />;
+const TAB_IMPORTS = {
+  backups: () => import("./overlay/BackupsTab"),
+  sql: () => import("./overlay/SQLTab"),
+  vulnerabilities: () => import("./overlay/VulnerabilitiesTab"),
+  settings: () => import("./overlay/SettingsTab"),
+};
+const BackupsTab = dynamic(() => TAB_IMPORTS.backups().then((m) => m.BackupsTab), { ssr: false, loading: tabLoading });
+const SQLTab = dynamic(() => TAB_IMPORTS.sql().then((m) => m.SQLTab), { ssr: false, loading: tabLoading });
+const VulnerabilitiesTab = dynamic(() => TAB_IMPORTS.vulnerabilities().then((m) => m.VulnerabilitiesTab), { ssr: false, loading: tabLoading });
+const SettingsTab = dynamic(() => TAB_IMPORTS.settings().then((m) => m.SettingsTab), { ssr: false, loading: tabLoading });
+
+// Slugs people guess from the label, or that older links carry.
+const TAB_ALIASES: Partial<Record<string, Tab>> = { data: "sql", vulns: "vulnerabilities" };
 
 interface Props {
   variant: WorkspaceVariant;
@@ -203,7 +218,7 @@ export function AddonWorkspace({
   onTabChangeRef.current = onTabChange;
   useEffect(() => {
     if (!addon) return;
-    const requested = defaultTab === "vulns" ? "vulnerabilities" : defaultTab;
+    const requested = (defaultTab && TAB_ALIASES[defaultTab]) ?? defaultTab;
     const valid = TABS.some((t) => t.id === requested);
     setTab(valid ? (requested as Tab) : "overview");
     if (!defaultTab) onTabChangeRef.current?.("overview");
@@ -221,6 +236,12 @@ export function AddonWorkspace({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose, guardedClose]);
+
+  useEffect(() => {
+    if (!open) return;
+    if (tab !== "overview") void TAB_IMPORTS[tab]().catch(() => {});
+    return preloadOnIdle(Object.values(TAB_IMPORTS));
+  }, [open, tab]);
 
   const addons = useAddons(project);
   const data = (addons.data ?? []).find((a) => a.metadata.name === addon);
@@ -247,11 +268,11 @@ export function AddonWorkspace({
   });
 
   // The Data browser is full-bleed on the page; the rest read better at a measure.
-  const width = page ? cn("mx-auto w-full", tab === "sql" ? "h-full max-w-none" : "max-w-5xl lg:px-3 lg:py-2") : "h-full";
+  const width = page ? cn("w-full", tab === "sql" ? "h-full max-w-none" : "max-w-6xl lg:px-3 lg:py-2") : "h-full";
   const activeEntry = Object.values(panels).find((e) => e.dirty && e.onSave);
 
   const content = open ? (
-    <div ref={rootRef} tabIndex={-1} className="flex h-full min-h-0 flex-col outline-none">
+    <div ref={rootRef} tabIndex={-1} className="flex h-full min-h-0 flex-col outline-none short:min-h-[32rem]">
       <AddonHeader
         project={project}
         addon={addon ?? ""}
@@ -352,6 +373,7 @@ function AddonHeader({
   // Same naming as the canvas and the service overlay: the short name is
   // the title, the real resource name sits underneath.
   const displayName = serviceShortName(project, addon);
+  const TitleTag = page ? "h1" : "h2";
   return (
     <header
       className={cn(
@@ -371,9 +393,9 @@ function AddonHeader({
       </span>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
-          <h2 className={cn("truncate font-heading font-semibold tracking-tight", page ? "text-2xl" : "text-lg")} title={addon}>
+          <TitleTag className={cn("truncate font-heading font-semibold tracking-tight", page ? "text-2xl" : "text-lg")} title={addon}>
             {displayName}
-          </h2>
+          </TitleTag>
           {cr && <StatusPill status={health.status} detail={health.detail} />}
         </div>
         <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--text-secondary)]">

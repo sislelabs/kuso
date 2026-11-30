@@ -344,6 +344,9 @@
   --chart-5: #F47A6E;
 }
 
+/* Very short viewports: 300-400% zoom, a phone on its side. */
+@custom-variant short (@media (max-height: 40rem));
+
 @layer base {
   * { @apply border-border; outline-color: var(--focus); }
   /* Thin, theme-coloured scrollbars everywhere. In base so the

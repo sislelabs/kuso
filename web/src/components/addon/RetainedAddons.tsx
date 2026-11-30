@@ -22,7 +22,7 @@ export function RetainedAddons({ project, open, onDone }: { project: string; ope
   if (items.length === 0) return null;
   return (
     <section className="space-y-2 border-b border-[var(--border-subtle)] p-3">
-      <h3 className="text-xs font-medium text-[var(--text-tertiary)]">Deleted, data kept</h3>
+      <h2 className="text-xs font-medium text-[var(--text-tertiary)]">Deleted, data kept</h2>
       <ul className="space-y-2">
         {items.map((r) => (
           <RetainedRow key={r.name} project={project} item={r} onDone={onDone} />

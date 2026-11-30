@@ -106,9 +106,9 @@ export function SQLTab({ project, addon }: { project: string; addon: string }) {
       <aside className="max-h-48 overflow-y-auto border-b border-[var(--border-subtle)] bg-[var(--bg-secondary)]/40 p-3 md:max-h-none md:border-r md:border-b-0">
         {(databases.data ?? []).length > 1 && (
           <>
-            <h4 className="mb-1 text-xs font-medium text-[var(--text-tertiary)]">
+            <h2 className="mb-1 text-xs font-medium text-[var(--text-tertiary)]">
               Database
-            </h4>
+            </h2>
             <Select
               size="sm"
               value={database}
@@ -131,9 +131,9 @@ export function SQLTab({ project, addon }: { project: string; addon: string }) {
             </Select>
           </>
         )}
-        <h4 className="mb-2 text-xs font-medium text-[var(--text-tertiary)]">
+        <h2 className="mb-2 text-xs font-medium text-[var(--text-tertiary)]">
           Tables
-        </h4>
+        </h2>
         {tables.isPending ? (
           <Skeleton className="h-32 w-full" />
         ) : tables.isError ? (

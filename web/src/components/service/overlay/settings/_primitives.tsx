@@ -378,7 +378,7 @@ export function Section({
         />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <h3
+            <h2
               id={headingId}
               data-section-heading
               tabIndex={-1}
@@ -389,7 +389,7 @@ export function Section({
               )}
             >
               {title}
-            </h3>
+            </h2>
             {staged ? <StagedChip /> : commit && <CommitModeChip mode={commit} />}
             {scope !== "none" && (
               <span className="text-xs text-[var(--text-tertiary)]">
@@ -530,7 +530,7 @@ export function Field({
     <div
       id={anchorId}
       data-settings-field={htmlFor ?? anchorId ?? ""}
-      className={cn("min-w-0 space-y-2", FLASH_CLASS, anchorId && "scroll-mt-20 md:scroll-mt-6", className)}
+      className={cn("flex min-w-0 flex-col gap-2", FLASH_CLASS, anchorId && "scroll-mt-20 md:scroll-mt-6", className)}
     >
       <div className="space-y-0.5">
         {htmlFor ? (
@@ -544,7 +544,7 @@ export function Field({
         )}
         {hint && <p className="text-xs leading-relaxed text-[var(--text-secondary)]">{hint}</p>}
       </div>
-      {children}
+      <div className="mt-auto min-w-0 space-y-2">{children}</div>
     </div>
   );
 }
