@@ -17,6 +17,8 @@ import { toastError } from "@/lib/errors";
 import { CellEditor } from "./CellEditor";
 import { InsertRowDialog } from "./InsertRowDialog";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { ScrollX } from "@/components/ui/scroll-x";
+import { QueryErrorState } from "@/components/shared/QueryErrorState";
 
 const PAGE = 100;
 
@@ -171,9 +173,7 @@ export function TableGrid({
   }
   if (rows.isError) {
     return (
-      <pre className="m-3 whitespace-pre-wrap rounded-md border border-[var(--error)]/30 bg-[var(--error-subtle)] p-3 font-mono text-xs text-[var(--error)]">
-        {rows.error instanceof Error ? rows.error.message : "Couldn't load rows"}
-      </pre>
+      <QueryErrorState className="m-3" what="rows" error={rows.error} onRetry={() => void rows.refetch()} />
     );
   }
 
@@ -208,7 +208,7 @@ export function TableGrid({
       </div>
 
       {/* grid */}
-      <div className="min-h-0 flex-1 overflow-auto">
+      <ScrollX label="Table rows" className="min-h-0 flex-1 overflow-y-auto">
         <table className="w-full text-left font-mono text-xs">
           <thead className="sticky top-0 bg-[var(--bg-secondary)] text-[var(--text-tertiary)]">
             <tr>
@@ -312,7 +312,7 @@ export function TableGrid({
             )}
           </tbody>
         </table>
-      </div>
+      </ScrollX>
 
       {/* pagination */}
       <footer className="flex items-center justify-between border-t border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-3 py-1.5 text-xs text-[var(--text-tertiary)] tabular-nums">

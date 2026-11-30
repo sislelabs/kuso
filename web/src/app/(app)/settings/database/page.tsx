@@ -120,9 +120,7 @@ export default function DatabasePage() {
 
       {status.isPending && <Skeleton className="h-40 w-full rounded-md" />}
       {status.isError && (
-        <SettingsNotice tone="error">
-          {(status.error as Error)?.message ?? "Failed to load cluster database status."}
-        </SettingsNotice>
+        <QueryErrorState what="the shared database" error={status.error} onRetry={() => void status.refetch()} />
       )}
       {status.data && status.data.mode === "none" && (
         <NotConfiguredCard

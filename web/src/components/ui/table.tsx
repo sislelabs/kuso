@@ -2,20 +2,19 @@
 
 import * as React from "react"
 
+import { ScrollX } from "@/components/ui/scroll-x"
 import { cn } from "@/lib/utils"
 
-function Table({ className, ...props }: React.ComponentProps<"table">) {
+function Table({ className, label, ...props }: React.ComponentProps<"table"> & { label: string }) {
   return (
-    <div
-      data-slot="table-container"
-      className="relative w-full overflow-x-auto"
-    >
+    <ScrollX label={label}>
       <table
         data-slot="table"
+        aria-label={label}
         className={cn("w-full caption-bottom text-sm", className)}
         {...props}
       />
-    </div>
+    </ScrollX>
   )
 }
 
@@ -60,7 +59,7 @@ function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
     <tr
       data-slot="table-row"
       className={cn(
-        "border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)] transition-colors hover:bg-[var(--bg-secondary)] data-[state=selected]:bg-[var(--selected)] aria-selected:bg-[var(--selected)]",
+        "border-b border-[var(--border-subtle)] bg-[var(--bg-secondary)] transition-colors hover:bg-[var(--bg-tertiary)] data-[state=selected]:bg-[var(--selected)] aria-selected:bg-[var(--selected)]",
         className
       )}
       {...props}

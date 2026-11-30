@@ -150,6 +150,7 @@ export function ProjectsToolbar({
           value={sort}
           onChange={(e) => onSort(e.target.value === "deployed" ? "deployed" : "name")}
           wrapperClassName="max-w-[9.5rem]"
+          className="h-9 rounded-[10px]"
         >
           <option value="name">Name</option>
           <option value="deployed">Recently deployed</option>

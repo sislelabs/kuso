@@ -198,7 +198,7 @@ export default function InstanceSecretsPage() {
             className="m-4"
           />
         ) : visibleKeys.length === 0 ? (
-          <EmptyState title="No instance secrets yet" description="Add one above." className="px-3 py-8" />
+          <EmptyState variant="plain" title="No instance secrets yet" description="Add one above." className="px-3 py-8" />
         ) : (
           <ul className="divide-y divide-[var(--border-subtle)]">
             {visibleKeys.map((k) => (

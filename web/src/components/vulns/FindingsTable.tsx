@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { ArrowRight, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -30,6 +30,45 @@ function VulnIdCell({ f }: { f: VulnFinding }) {
     >
       {f.vulnId}
     </a>
+  );
+}
+
+function IgnoredMark() {
+  return (
+    <span
+      className="inline-flex items-center gap-0.5 text-xs text-[var(--text-tertiary)]"
+      title="Ignored: excluded from the deploy gate and alerts"
+    >
+      <EyeOff aria-hidden className="h-3 w-3" /> Ignored
+    </span>
+  );
+}
+
+// A module path wraps at its slashes, never mid-word.
+function PackageName({ name }: { name: string }) {
+  return name.split("/").map((part, i) => (
+    <Fragment key={i}>
+      {i > 0 && (
+        <>
+          /<wbr />
+        </>
+      )}
+      {part}
+    </Fragment>
+  ));
+}
+
+function Versions({ f }: { f: VulnFinding }) {
+  return (
+    <span className="font-mono text-xs break-words">
+      {f.installedVersion}{" "}
+      <ArrowRight aria-label="fixed in" className="inline h-3 w-3 align-[-1px] text-[var(--text-tertiary)]" />{" "}
+      {isFixable(f) ? (
+        <span className="text-[var(--success)]">{f.fixedVersion}</span>
+      ) : (
+        <span className="text-[var(--text-tertiary)]">no fix</span>
+      )}
+    </span>
   );
 }
 
@@ -119,15 +158,14 @@ export function FindingsTable({
       ) : visible.length === 0 ? (
         <EmptyState size="sm" title="No findings match these filters" />
       ) : (
-        <div className="rounded-md border border-[var(--border-subtle)]">
-          <Table>
+        <div className="@container overflow-hidden rounded-md border border-[var(--border-subtle)]">
+          <Table label="Vulnerabilities">
             <TableHeader>
               <TableRow>
-                <TableHead className="w-24">Severity</TableHead>
-                <TableHead>Vulnerability</TableHead>
-                <TableHead>Package</TableHead>
-                <TableHead>Installed → fixed</TableHead>
-                <TableHead>Title</TableHead>
+                <TableHead className="w-24 @max-md:hidden">Severity</TableHead>
+                <TableHead className="@max-3xl:hidden">Vulnerability</TableHead>
+                <TableHead className="w-full">Package and title</TableHead>
+                <TableHead className="@max-3xl:hidden">Installed → fixed</TableHead>
                 {onIgnore && (
                   <TableHead className="w-20">
                     <span className="sr-only">Actions</span>
@@ -141,43 +179,32 @@ export function FindingsTable({
                   key={`${f.vulnId}|${f.pkgName}|${f.installedVersion}|${f.target ?? ""}`}
                   className={cn(f.ignored && "opacity-60")}
                 >
-                  <TableCell>
+                  <TableCell className="@max-md:hidden">
                     <SeverityBadge severity={f.severity} />
                   </TableCell>
-                  <TableCell>
-                    <div className="flex items-center gap-1.5">
+                  <TableCell className="@max-3xl:hidden">
+                    <VulnIdCell f={f} />
+                    {f.ignored && <IgnoredMark />}
+                  </TableCell>
+                  <TableCell className="min-w-40 space-y-0.5 whitespace-normal">
+                    <div className="flex flex-wrap items-center gap-x-2 text-xs @3xl:hidden">
+                      <span className="@md:hidden">
+                        <SeverityBadge severity={f.severity} />
+                      </span>
                       <VulnIdCell f={f} />
-                      {f.ignored && (
-                        <span
-                          className="inline-flex items-center gap-0.5 text-xs text-[var(--text-tertiary)]"
-                          title="Ignored: excluded from the deploy gate and alerts"
-                        >
-                          <EyeOff className="h-3 w-3" /> Ignored
-                        </span>
-                      )}
+                      {f.ignored && <IgnoredMark />}
+                    </div>
+                    <div className="break-words font-mono text-xs" title={f.target}>
+                      <PackageName name={f.pkgName} />{" "}
+                      <span className="font-sans text-[var(--text-tertiary)]">{f.pkgType}</span>
+                    </div>
+                    {f.title && <div className="line-clamp-2 text-xs text-[var(--text-secondary)]" title={f.title}>{f.title}</div>}
+                    <div className="@3xl:hidden">
+                      <Versions f={f} />
                     </div>
                   </TableCell>
-                  <TableCell className="max-w-56 whitespace-normal">
-                    <span className="font-mono text-xs [overflow-wrap:anywhere]" title={f.target}>
-                      {f.pkgName}
-                    </span>
-                    <span className="ml-1 text-xs text-[var(--text-tertiary)]">{f.pkgType}</span>
-                  </TableCell>
-                  <TableCell className="max-w-64 whitespace-normal">
-                    <span className="inline-flex flex-wrap items-center gap-x-1 font-mono text-xs [overflow-wrap:anywhere]">
-                      {f.installedVersion}
-                      <ArrowRight aria-hidden className="h-3 w-3 shrink-0 text-[var(--text-tertiary)]" />
-                      {isFixable(f) ? (
-                        <span className="text-[var(--success)]">{f.fixedVersion}</span>
-                      ) : (
-                        <span className="text-[var(--text-tertiary)]">no fix</span>
-                      )}
-                    </span>
-                  </TableCell>
-                  <TableCell className="whitespace-normal">
-                    <span className="line-clamp-2 min-w-40 text-xs text-[var(--text-secondary)]" title={f.title}>
-                      {f.title ?? ""}
-                    </span>
+                  <TableCell className="min-w-44 whitespace-normal @max-3xl:hidden">
+                    <Versions f={f} />
                   </TableCell>
                   {onIgnore && (
                     <TableCell className="text-right">

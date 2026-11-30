@@ -38,6 +38,7 @@ import {
   type ResolveCheck,
   type Tone,
 } from "./domainHelpers";
+import { ScrollX } from "@/components/ui/scroll-x";
 
 // DomainsCard lists every hostname this service answers on in the viewed
 // environment (the generated default plus custom and wildcard domains)
@@ -689,7 +690,7 @@ function DnsInstructions({ host, certificate = true }: { host: string; certifica
       <p className="text-xs text-[var(--text-secondary)]">
         At your DNS provider, create {records.length > 1 ? "one of these records" : "this record"}:
       </p>
-      <div className="overflow-x-auto rounded-md border border-[var(--border-subtle)]">
+      <ScrollX label="DNS records" className="rounded-md border border-[var(--border-subtle)]">
         <table className="w-full min-w-[360px] text-left text-xs">
           <thead className="bg-[var(--bg-tertiary)]/50 text-[var(--text-secondary)]">
             <tr>
@@ -718,7 +719,7 @@ function DnsInstructions({ host, certificate = true }: { host: string; certifica
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollX>
       {t.source === "nodes" && (
         <p className="text-xs text-[var(--text-secondary)]">
           These are node addresses (no load balancer found). Use one that is reachable from the internet.
