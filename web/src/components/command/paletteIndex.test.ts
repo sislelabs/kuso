@@ -178,7 +178,7 @@ describe("serviceActions", () => {
 });
 
 function svc(project: string, name: string): PaletteService {
-  return { project, name, group: "production", display: name, query: `service=${name}`, runtime: "nixpacks", status: "live", envVarKeys: [] };
+  return { project, name, group: "production", display: name, query: `service=${name}`, runtime: "nixpacks", status: "live", statusLabel: "Live", envVarKeys: [] };
 }
 
 function rank(services: PaletteService[], query: string, ctx: RankContext): string[] {

@@ -64,7 +64,7 @@ import { liveImagesOf } from "@/features/revisions";
 import { envGroupName } from "@/lib/env-group";
 import type { KusoAddon } from "@/types/projects";
 import { cn } from "@/lib/utils";
-import { TONE_CLASSES } from "@/lib/status";
+import { SERVICE_STATUS, TONE_CLASSES, type ServiceStatus } from "@/lib/status";
 import {
   buildPaletteIndex,
   canRedeploy,
@@ -86,7 +86,6 @@ import {
   type PaletteIndex,
   type PaletteProject,
   type PaletteService,
-  type PaletteStatus,
   type RankContext,
   type RecentItem,
   type ServiceActionKind,
@@ -120,20 +119,11 @@ function currentProjectFromPath(pathname: string | null): string {
   return m && m[1] !== "new" ? decodeURIComponent(m[1]) : "";
 }
 
-const STATUS_STYLE: Record<PaletteStatus, { dot: string; label: string }> = {
-  live: { dot: TONE_CLASSES.success.dot, label: "Live" },
-  deploying: { dot: `${TONE_CLASSES.progress.dot} motion-safe:animate-pulse`, label: "Deploying" },
-  failing: { dot: TONE_CLASSES.danger.dot, label: "Failing" },
-  sleeping: { dot: "bg-[var(--text-tertiary)]", label: "Sleeping" },
-  stopped: { dot: "border border-[var(--text-tertiary)]", label: "Stopped" },
-  idle: { dot: "border border-[var(--text-tertiary)]", label: "Not deployed" },
-};
-
-function StatusBadge({ status, text }: { status: PaletteStatus; text?: string }) {
-  const s = STATUS_STYLE[status];
+function StatusBadge({ status, text }: { status: ServiceStatus; text?: string }) {
+  const s = SERVICE_STATUS[status];
   return (
     <span className="ml-auto inline-flex shrink-0 items-center gap-1.5 text-xs text-[var(--text-tertiary)]">
-      <span aria-hidden className={cn("h-1.5 w-1.5 rounded-full", s.dot)} />
+      <span aria-hidden className={cn("h-1.5 w-1.5 rounded-full", TONE_CLASSES[s.tone].dot, s.pulse && "motion-safe:animate-pulse")} />
       {text ?? s.label}
     </span>
   );
@@ -536,7 +526,7 @@ export function CommandPalette() {
       }}
       icon={<Server />}
       hint={showProject ? undefined : s.runtime}
-      right={<StatusBadge status={s.status} />}
+      right={<StatusBadge status={s.status} text={s.statusLabel} />}
     >
       {showProject ? <PathLabel project={s.project} name={s.display} /> : s.display}
     </Row>
@@ -680,7 +670,7 @@ export function CommandPalette() {
                     }
                   }}
                   icon={ACTION_ICON[a.kind]}
-                  right={<StatusBadge status={a.svc.status} />}
+                  right={<StatusBadge status={a.svc.status} text={a.svc.statusLabel} />}
                 >
                   {a.verb}
                   {!actionTarget && (
@@ -927,7 +917,7 @@ export function CommandPalette() {
       body = (
         <>
           <Group heading={`${svc.display} · ${svc.project}`}>
-            <Row value="open service" keywords={["go", "view"]} onSelect={() => go(serviceHref(svc), recent)} icon={<CornerDownLeft />} right={<StatusBadge status={svc.status} />}>
+            <Row value="open service" keywords={["go", "view"]} onSelect={() => go(serviceHref(svc), recent)} icon={<CornerDownLeft />} right={<StatusBadge status={svc.status} text={svc.statusLabel} />}>
               Open service
             </Row>
             {tabs.map((t) => (

@@ -31,7 +31,18 @@ const TINT_CLASS: Record<(typeof LETTERMARK_TINTS)[number], string> = {
 // brand mark inset with padding, or, when the app has no icon (the
 // endpoint 404s), its initials. Same tile, same border, so a template
 // without artwork doesn't look like a different kind of thing.
-export function AppIcon({ app, title, className }: { app: string; title: string; className?: string }) {
+export function AppIcon({
+  app,
+  title,
+  className,
+  hasIcon = true,
+}: {
+  app: string;
+  title: string;
+  className?: string;
+  // False when the catalog says it carries no artwork; older servers don't say.
+  hasIcon?: boolean;
+}) {
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   return (
@@ -44,7 +55,7 @@ export function AppIcon({ app, title, className }: { app: string; title: string;
       )}
     >
       {!loaded && <span className="text-[42cqh] leading-none">{lettermark(title)}</span>}
-      {!failed && (
+      {hasIcon && !failed && (
         <img
           src={`${env.apiBase}/api/marketplace/${encodeURIComponent(app)}/icon?v=4`}
           alt=""

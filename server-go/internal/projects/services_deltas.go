@@ -277,6 +277,8 @@ func (s *Service) SetEnvVar(ctx context.Context, project, service, name string, 
 	if err != nil {
 		return nil, err
 	}
+	ctx, done := s.captureServiceVars(ctx, ns, project, service)
+	defer done()
 	if req.SecretRef == nil && req.SecretValue == nil {
 		if _, isRef, err := ParseVarRef(req.Value); err != nil {
 			return nil, fmt.Errorf("env var %q: %w", name, err)
@@ -434,6 +436,8 @@ func (s *Service) SetEnvValue(ctx context.Context, project, service, name, value
 	if err != nil {
 		return nil, err
 	}
+	ctx, done := s.captureServiceVars(ctx, ns, project, service)
+	defer done()
 	return s.setEnvValueLocked(ctx, ns, project, service, name, value, chooseEnvStorage(name, value, svc))
 }
 
@@ -592,6 +596,8 @@ func (s *Service) UnsetEnvVar(ctx context.Context, project, service, name string
 		return nil, err
 	}
 
+	ctx, done := s.captureServiceVars(ctx, ns, project, service)
+	defer done()
 	var notFound bool
 	updated, err := s.updateOwnedServiceWithRetry(ctx, ns, project, service, func(svc *kube.KusoService) error {
 		notFound = false

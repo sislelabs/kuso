@@ -382,6 +382,17 @@ func (h *ProjectsHandler) Insights(w http.ResponseWriter, r *http.Request) {
 				})
 			}
 		}
+		imgs, ierr := h.DB.ListImageDeploysSince(ctx, out.Since)
+		if ierr != nil {
+			h.Logger.Warn("insights: image deploys", "err", ierr)
+		}
+		for _, d := range imgs {
+			svc := strings.TrimPrefix(d.Service, d.Project+"-")
+			if projects[d.Project] && (h.Kube == nil || shown[d.Project+"/"+svc]) {
+				out.Deploys = append(out.Deploys, insightsDeploy{Project: d.Project, Service: svc, At: d.At.UTC(), CommitMessage: "Image " + d.Tag})
+			}
+		}
+		sort.SliceStable(out.Deploys, func(i, j int) bool { return out.Deploys[i].At.After(out.Deploys[j].At) })
 		for _, status := range []string{"failed", "release-failed"} {
 			recs, ferr := h.DB.ListBuildRecordsSince(ctx, out.Since, status)
 			if ferr != nil {

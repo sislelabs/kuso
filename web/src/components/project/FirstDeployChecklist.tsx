@@ -137,7 +137,7 @@ export function FirstDeployChecklist({
               onClick={() => onOpenService?.(progress.service, "deployments")}
               className="h-7 rounded-md px-2 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-[var(--focus)]"
             >
-              Watch the build
+              {progress.builds ? "Watch the build" : "Watch the rollout"}
             </button>
           )}
           <button

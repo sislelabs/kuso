@@ -107,6 +107,15 @@ func (s *Service) ApplyServiceChanges(ctx context.Context, project, service stri
 	if _, err := s.GetService(ctx, project, service); err != nil {
 		return nil, err
 	}
+	if len(req.EnvSet)+len(req.EnvUnset) > 0 {
+		ns, err := s.namespaceFor(ctx, project)
+		if err != nil {
+			return nil, err
+		}
+		var done func()
+		ctx, done = s.captureServiceVars(ctx, ns, project, service)
+		defer done()
+	}
 	bctx, batch := withRolloutBatch(ctx)
 	out := &ServiceChangesResult{}
 	add := func(kind, name string, err error) *ServiceChangeResult {

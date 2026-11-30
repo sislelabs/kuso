@@ -663,7 +663,10 @@ func (s *Service) DeleteForService(ctx context.Context, project, service string)
 	if service == "" {
 		return fmt.Errorf("%w: service is required for service secret cleanup", ErrInvalid)
 	}
-	return s.deleteOwnedSecret(ctx, project, service, Name(project, service, ""))
+	return errors.Join(
+		s.deleteOwnedSecret(ctx, project, service, Name(project, service, "")),
+		s.deleteOwnedSecret(ctx, project, service, kube.VarHistorySecretName(project, service)),
+	)
 }
 
 // jsonPointerEscape per RFC 6901: ~ → ~0, / → ~1. Order matters — encode

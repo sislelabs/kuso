@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
 import { ChevronDown, Undo2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
-import { describeRevision, useRevertRevision, type Revision, type RolloutOutcome } from "@/features/revisions";
+import { describeRevision, isVarChange, laterVarChanges, useRevertRevision, useUndoRevision, type Revision, type RolloutOutcome } from "@/features/revisions";
 import { relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { RevisionDiff } from "./RevisionChanges";
@@ -68,8 +68,17 @@ export function RevisionRow({
 }) {
   const [open, setOpen] = useState(false);
   const [showDiff, setShowDiff] = useState(false);
-  const revert = useRevertRevision(project);
+  const replay = useRevertRevision(project);
+  const undoVars = useUndoRevision(project);
   const v = describeRevision(revision);
+  // A variable change is undone to its stored earlier values. One without
+  // them has no Revert: its snapshot masks secrets, so replaying it would
+  // restore only part of what it changed.
+  const vars = isVarChange(revision);
+  const revert = vars ? undoVars : replay;
+  const revertable = vars ? !!revision.undoable : v.revertable;
+  const action = vars ? "Undo" : "Revert";
+  const later = vars ? laterVarChanges(revision, history ?? []) : 0;
   const meta = [
     v.detail,
     revision.actor ? `by ${revision.actor}` : "",
@@ -77,8 +86,8 @@ export function RevisionRow({
   ].filter(Boolean);
   const onConfirm = () =>
     revert.mutate(revision.id, {
-      onSuccess: () => toast.success("Reverted"),
-      onError: (e) => toastError(e, "Revert failed"),
+      onSuccess: () => toast.success(vars ? "Variables restored" : "Reverted"),
+      onError: (e) => toastError(e, `${action} failed`),
       onSettled: () => setOpen(false),
     });
   return (
@@ -95,16 +104,16 @@ export function RevisionRow({
         ))}
       </span>
       {outcome && <OutcomeChip outcome={outcome} />}
-      {canRevert && v.revertable && (
+      {canRevert && revertable && (
         <button
           type="button"
           onClick={() => setOpen(true)}
           disabled={revert.isPending}
-          title="Restore the config from this change"
+          title={vars ? "Put the variables back to what they were before this change" : "Restore the config from this change"}
           className="ml-auto inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-xs text-[var(--text-secondary)] opacity-0 transition-opacity hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-primary)] focus-visible:opacity-100 group-hover/rev:opacity-100 disabled:opacity-50 [@media(hover:none)]:opacity-100"
         >
           <Undo2 className="h-3 w-3" />
-          Revert
+          {action}
         </button>
       )}
       {history && (
@@ -114,7 +123,7 @@ export function RevisionRow({
           onClick={() => setShowDiff((d) => !d)}
           className={cn(
             "inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-primary)]",
-            !(canRevert && v.revertable) && "ml-auto",
+            !(canRevert && revertable) && "ml-auto",
           )}
         >
           Changes
@@ -129,18 +138,19 @@ export function RevisionRow({
     )}
       <ConfirmDialog
         open={open}
-        title={`Revert: ${v.label.toLowerCase()}?`}
+        title={`${action}: ${v.label.toLowerCase()}?`}
         destructive={false}
-        confirmLabel="Revert"
+        confirmLabel={action}
         body={
           <span>
-            Restores the config as it was after this change
+            {vars ? "Restores the variables as they were before this change" : "Restores the config as it was after this change"}
             {revision.summary ? (
               <>
                 {" "}(<span className="font-mono">{revision.summary}</span>)
               </>
             ) : null}
             .
+            {later > 0 && ` ${later} later variable change${later === 1 ? " is" : "s are"} undone with it.`}
           </span>
         }
         pending={revert.isPending}
@@ -157,11 +167,13 @@ export function RevisionGroup({
   project,
   revisions,
   canRevert,
+  history,
   outcome,
 }: {
   project: string;
   revisions: Revision[];
   canRevert: boolean;
+  history: readonly Revision[];
   // The latest rollout's outcome, when one of these changes triggered it.
   outcome?: { id: string; outcome: RolloutOutcome } | null;
 }) {
@@ -199,7 +211,7 @@ export function RevisionGroup({
               project={project}
               revision={r}
               canRevert={canRevert}
-              history={revisions}
+              history={history}
               outcome={inGroup?.id === r.id ? inGroup.outcome : undefined}
             />
           ))}

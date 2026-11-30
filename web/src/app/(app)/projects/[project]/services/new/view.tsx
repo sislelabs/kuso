@@ -594,6 +594,7 @@ export function AddServiceView() {
             last
           >
             <DetectedSettings
+                  pushBuilds={!!picked && !picked.byUrl}
               project={project}
               name={name}
               slug={slug}
@@ -1046,6 +1047,7 @@ function DetectedSettings({
   addonSuggestions,
   addonPicks,
   onToggleAddon,
+  pushBuilds,
 }: {
   project: string;
   name: string;
@@ -1059,6 +1061,8 @@ function DetectedSettings({
   addonSuggestions: AddonSuggestion[];
   addonPicks: Set<string>;
   onToggleAddon: (kind: string) => void;
+  // The repo was picked through the GitHub App, which hears pushes.
+  pushBuilds: boolean;
 }) {
   const detecting = detection.state === "detecting";
   const result = detection.result;
@@ -1102,7 +1106,7 @@ function DetectedSettings({
     },
     { label: "Port", value: port || "8080", why: portWhy, marker: copy.port },
     { label: "Root directory", value: path.trim() || "/", why: path.trim() ? undefined : "Repo root. Set one for a monorepo." },
-    { label: "Branch", value: branch, why: "Every push builds and deploys" },
+    { label: "Branch", value: branch, why: pushBuilds ? "Every push builds and deploys" : "You start each deploy; turn on the deploy hook for pushes" },
   ];
   return (
     <div className="space-y-4">

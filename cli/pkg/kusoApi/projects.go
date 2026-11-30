@@ -7,6 +7,7 @@
 package kusoApi
 
 import (
+	"fmt"
 	"net/url"
 	"strings"
 
@@ -532,6 +533,22 @@ func (k *KusoClient) AddonPods(project, addon string) (*resty.Response, error) {
 	return k.client.Get("/api/projects/" + esc(project) + "/addons/" + esc(addon) + "/pods")
 }
 
+// AddonLogs returns the recent log lines of an addon's pods, including the
+// run before a container's last restart.
+func (k *KusoClient) AddonLogs(project, addon string, tail int) (*resty.Response, error) {
+	return k.client.Get(fmt.Sprintf("/api/projects/%s/addons/%s/logs?tail=%d", esc(project), esc(addon), tail))
+}
+
+// AddonEvents lists recent kube events for an addon's pods and workload.
+func (k *KusoClient) AddonEvents(project, addon string) (*resty.Response, error) {
+	return k.client.Get("/api/projects/" + esc(project) + "/addons/" + esc(addon) + "/events")
+}
+
+// RestartAddon replaces an addon's pods; its data volume stays.
+func (k *KusoClient) RestartAddon(project, addon string) (*resty.Response, error) {
+	return k.client.Post("/api/projects/" + esc(project) + "/addons/" + esc(addon) + "/restart")
+}
+
 // ResyncInstanceAddon re-provisions the per-project DB on a shared
 // instance addon and rotates the password.
 func (k *KusoClient) ResyncInstanceAddon(project, addon string) (*resty.Response, error) {
@@ -678,6 +695,13 @@ func (k *KusoClient) GetRevision(project, id string) (*resty.Response, error) {
 // (secret writes, env creation, renames, crons) return 422.
 func (k *KusoClient) RevertRevision(project, id string) (*resty.Response, error) {
 	return k.RevertRevisionInEnv(project, id, "")
+}
+
+// UndoRevision restores a service's variables to their state from before a
+// variable revision, undoing later variable changes with it. Only for
+// revisions the server lists as undoable.
+func (k *KusoClient) UndoRevision(project, id string) (*resty.Response, error) {
+	return k.client.Post("/api/projects/" + esc(project) + "/revisions/" + esc(id) + "/revert?mode=undo")
 }
 
 // RevertRevisionInEnv replays a service revision onto one environment

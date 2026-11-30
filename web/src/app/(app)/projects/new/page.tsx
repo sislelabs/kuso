@@ -520,7 +520,7 @@ export default function NewProjectPage() {
                     Lowercase letters, digits and dashes. Your app will be at{" "}
                     <span className="font-mono text-[var(--text-primary)]">
                       https://
-                      {defaultServiceHost(serviceSlug || "web", projectName.trim() || "my-product", baseDomain, instanceDomain)}
+                      {defaultServiceHost(serviceSlug || "web", hostProject(projectName), baseDomain, instanceDomain)}
                     </span>
                   </>
                 }
@@ -668,7 +668,7 @@ export default function NewProjectPage() {
                     It will be served at{" "}
                     <span className="font-mono text-[var(--text-primary)]">
                       https://
-                      {defaultServiceHost(serviceSlug || "web", projectName.trim() || "my-product", baseDomain, instanceDomain)}
+                      {defaultServiceHost(serviceSlug || "web", hostProject(projectName), baseDomain, instanceDomain)}
                     </span>
                   </p>
                 </div>
@@ -1095,4 +1095,11 @@ function AdvancedFields({
       </div>
     </Disclosure>
   );
+}
+
+// hostProject stands in for a name that can't be part of a URL yet.
+function hostProject(name: string): string {
+  const n = name.trim();
+  if (!n) return "my-product";
+  return projectNameError(n) ? "<name>" : n;
 }

@@ -71,7 +71,7 @@ function useCollapsedSections(): [ReadonlySet<string>, (key: string) => void] {
   return [collapsed, toggle];
 }
 
-const EMPTY_COUNTS: Record<StatusFilter, number> = { all: 0, live: 0, failing: 0, building: 0, sleeping: 0, stopped: 0 };
+const EMPTY_COUNTS: Record<StatusFilter, number> = { all: 0, live: 0, failing: 0, building: 0, maintenance: 0, sleeping: 0, stopped: 0 };
 
 // ProjectsList renders the toolbar + grouped grid. Every card's health
 // comes from ONE batched /api/projects/summary poll (not a per-card

@@ -2,7 +2,6 @@
 
 import { Suspense, useMemo } from "react";
 import { useSearchParams } from "next/navigation";
-import { CopyButton } from "@/components/ui/copy-button";
 import { EnvVarsEditor } from "@/components/service/EnvVarsEditor";
 import { restartImpactFromEnvs } from "@/components/service/envvars/restartImpact";
 import { useEnvironments } from "@/features/projects";
@@ -49,6 +48,9 @@ function VariablesPanelBody({ project, service, env, highlight }: PanelProps & {
     }
     return Array.from(names).sort((a, b) => (a === "production" ? -1 : b === "production" ? 1 : a.localeCompare(b)));
   }, [envs.data, project, service]);
+  // The per-environment write addresses the env by name; a preview's env is
+  // named after its PR, not its group.
+  const hasOwnEnv = (envs.data ?? []).some((e) => e.metadata.name === `${project}-${service}-${env}`);
   const restartImpact = useMemo(
     () => (envs.data ? restartImpactFromEnvs(envs.data, project, service, envGroupName) : undefined),
     [envs.data, project, service],
@@ -56,13 +58,14 @@ function VariablesPanelBody({ project, service, env, highlight }: PanelProps & {
 
   return (
     <>
-      {groups.length > 1 && <SharedScopeBanner groups={groups} env={env} project={project} service={service} />}
+      {groups.length > 1 && <SharedScopeBanner groups={groups} env={hasOwnEnv ? env : undefined} />}
       <EnvVarsEditor
         project={project}
         service={service}
         env={env}
         restartImpact={restartImpact}
         highlight={highlight}
+        envOnly={groups.length > 1 && hasOwnEnv}
       />
     </>
   );
@@ -74,38 +77,20 @@ function listJoin(items: string[]): string {
 }
 
 // SharedScopeBanner says out loud that a save here lands in every
-// environment, and how to pin a value to just one (the editor marks
-// existing pins "<env> only"; writing one is a CLI action today).
-function SharedScopeBanner({
-  groups,
-  env,
-  project,
-  service,
-}: {
-  groups: string[];
-  env: string;
-  project: string;
-  service: string;
-}) {
+// environment, and how to give just one its own value.
+function SharedScopeBanner({ groups, env }: { groups: string[]; env?: string }) {
   const shown = groups.length > 4 ? [...groups.slice(0, 3), `${groups.length - 3} more`] : groups;
-  const cmd = `kuso env set ${project} ${service} KEY=value --env ${env}`;
   return (
     <div className="mb-4 rounded-md border border-[var(--info)]/30 bg-[var(--info-subtle)] px-3 py-2.5 text-[13px] text-[var(--text-primary)]">
       <p>
         <span className="font-medium">Shared by {listJoin(shown)}.</span>{" "}
         <span className="text-[var(--text-secondary)]">Changes here are staged and apply to every environment when you deploy them.</span>
       </p>
+      {env && (
       <p className="mt-1 text-xs text-[var(--text-secondary)]">
-        {env === "production" ? (
-          <>Values pinned to one environment show an &ldquo;only&rdquo; badge when you switch to that environment.</>
-        ) : (
-          <>
-            Values pinned to {env} show a &ldquo;{env} only&rdquo; badge. To pin one:{" "}
-            <code className="rounded bg-[var(--bg-tertiary)] px-1 font-mono text-[var(--text-primary)]">{cmd}</code>
-            <CopyButton value={cmd} label="Copy command" size="xs" />
-          </>
-        )}
+        To give {env} its own value, use Add → Only for {env}, or a variable&apos;s menu. Those show an &ldquo;{env} only&rdquo; badge.
       </p>
+      )}
     </div>
   );
 }

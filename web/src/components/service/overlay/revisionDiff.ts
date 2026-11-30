@@ -7,7 +7,7 @@ export interface FieldChange {
   after: unknown;
 }
 
-const META_KEYS = new Set(["op", "informational", "service", "env", "from", "keys"]);
+const META_KEYS = new Set(["op", "informational", "service", "env", "from", "keys", "undo", "revertOf"]);
 
 // changedFields flattens what one revision wrote into dotted field paths.
 // A settings save stores its PATCH body as {"patch": {...}}; other ops

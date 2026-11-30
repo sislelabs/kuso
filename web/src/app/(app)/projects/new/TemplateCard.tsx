@@ -41,7 +41,7 @@ export function TemplateCard() {
         <span className="flex flex-col gap-1">
           {shown.map((a) => (
             <span key={a.name} className="flex min-w-0 items-center gap-1.5 text-xs text-[var(--text-secondary)]">
-              <AppIcon app={a.name} title={a.title} className="h-4 w-4 rounded" />
+              <AppIcon app={a.name} title={a.title} hasIcon={a.hasIcon} className="h-4 w-4 rounded" />
               <span className="truncate">{a.title}</span>
             </span>
           ))}

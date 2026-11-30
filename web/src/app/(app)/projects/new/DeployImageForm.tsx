@@ -70,7 +70,7 @@ export function DeployImageForm({
   const nameProblem = (n: string) =>
     projectNameError(n) ?? (taken.has(n) ? `A project named "${n}" already exists.` : null);
   // The same derivation the created service gets (see onDeployImage).
-  const host = firstServiceHost(name.trim() || "my-app", parsed?.name ?? "", baseDomain, instanceDomain);
+  const host = projectNameError(name.trim() || "my-app") ? undefined : firstServiceHost(name.trim() || "my-app", parsed?.name ?? "", baseDomain, instanceDomain);
 
   // The registry follows the image until the user types their own.
   const loginFor: RegistryLoginDraft = {
@@ -193,7 +193,7 @@ export function DeployImageForm({
                 Your app will be at <span className="font-mono text-[var(--text-primary)]">https://{host}</span>
               </>
             ) : (
-              "Its URL is assigned after create."
+              nameProblem(name.trim() || "my-app") ? "Lowercase letters, digits and dashes." : "Its URL is assigned after create."
             )
           }
           error={errors.project ?? (nameTouched && name ? nameProblem(name.trim()) : null)}

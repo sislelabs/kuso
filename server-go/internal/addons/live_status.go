@@ -38,9 +38,11 @@ type addonStateInput struct {
 	Deployed    bool
 	Ready       int
 	Total       int
-	// Young: every live pod is younger than podreason.StallAfter.
+	// Young: every live pod may still be starting (podStarting).
 	Young bool
-	Issue *podreason.Issue
+	// Running is how long the newest not-ready container has been running.
+	Running time.Duration
+	Issue   *podreason.Issue
 }
 
 func deriveAddonState(in addonStateInput) (string, string) {
@@ -68,6 +70,9 @@ func deriveAddonState(in addonStateInput) (string, string) {
 	case in.Ready == 0:
 		if in.Issue != nil {
 			return addonStateFailing, in.Issue.Summary
+		}
+		if in.Running >= time.Minute {
+			return addonStateFailing, fmt.Sprintf("0/%d pods ready after running for %d min; its logs say why", in.Total, int(in.Running.Minutes()))
 		}
 		return addonStateFailing, fmt.Sprintf("0/%d pods ready", in.Total)
 	}
@@ -117,9 +122,9 @@ func (s *Service) WithLiveStatus(list []kube.KusoAddon) []kube.KusoAddon {
 				if podReady(p) {
 					in.Ready++
 				}
-				if now.Sub(p.CreationTimestamp.Time) >= podreason.StallAfter {
-					in.Young = false
-				}
+				starting, running := podStarting(p, now)
+				in.Young = in.Young && starting
+				in.Running = max(in.Running, running)
 			}
 			in.Total = len(live)
 			in.Issue = podreason.Worst(live, now)
@@ -144,6 +149,30 @@ func (s *Service) WithLiveStatus(list []kube.KusoAddon) []kube.KusoAddon {
 		a.Status = st
 	}
 	return list
+}
+
+// addonReadyGrace is how long a datastore's container may run before not
+// being ready means it can't boot. First boots (initdb) take well under a
+// minute; a longer crash recovery reads as failing, with its logs, until
+// it finishes.
+const addonReadyGrace = 3 * time.Minute
+
+// podStarting reports whether a pod may simply still be starting, and how
+// long its not-ready container has been running.
+func podStarting(p *corev1.Pod, now time.Time) (bool, time.Duration) {
+	if podReady(p) {
+		return now.Sub(p.CreationTimestamp.Time) < podreason.StallAfter, 0
+	}
+	var running time.Duration
+	restarts := int32(0)
+	for _, cs := range p.Status.ContainerStatuses {
+		restarts += cs.RestartCount
+		if cs.State.Running != nil && !cs.Ready && !cs.State.Running.StartedAt.IsZero() {
+			running = max(running, now.Sub(cs.State.Running.StartedAt.Time))
+		}
+	}
+	starting := now.Sub(p.CreationTimestamp.Time) < podreason.StallAfter && running < addonReadyGrace && restarts < 3
+	return starting, running
 }
 
 func podReady(p *corev1.Pod) bool {

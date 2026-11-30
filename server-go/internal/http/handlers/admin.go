@@ -532,6 +532,10 @@ func summariseUsers(in []db.UserSummary) []map[string]any {
 			"instanceRole": nullStr(u.InstanceRole),
 			"provider":     nullStr(u.Provider),
 			"groups":       u.Groups,
+			// What they can open: every project for an admin, else the
+			// granted ones. Neither the role nor a group alone opens any.
+			"projects":    append([]string{}, u.Projects...),
+			"allProjects": u.AllProjects,
 		}
 		if !u.CreatedAt.IsZero() {
 			row["createdAt"] = u.CreatedAt.UTC().Format(time.RFC3339)

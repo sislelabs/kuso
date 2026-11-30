@@ -25,7 +25,7 @@ export interface RolloutState {
 
 const PULL_FAILED = new Set(["ImagePullBackOff", "ErrImagePull", "InvalidImageName", "ErrImageNeverPull", "RegistryUnavailable"]);
 const START_FAILED = new Set(["CrashLoopBackOff", "CreateContainerConfigError", "CreateContainerError", "RunContainerError", "Error", "OOMKilled"]);
-const PULLING = new Set(["ContainerCreating", "PodInitializing"]);
+const PULLING = new Set(["ContainerCreating"]);
 
 // imageRolloutState folds env state + pod status into one rollout stage
 // for services that deploy a registry image (no build to show).
@@ -37,6 +37,11 @@ export function imageRolloutState(envState: string | undefined, allPods: readonl
   const pods = allPods.filter(isCurrentPod);
   const total = pods.length;
   const ready = pods.filter((p) => p.ready).length;
+  // The pods are up but the server still counts this as rolling out: the
+  // header says so too, so "Running" waits for it.
+  if (total > 0 && ready === total && envState === "deploying") {
+    return { step: "ready", status: "active", title: "Finishing the rollout", detail: "Every new pod is ready; the rollout is wrapping up.", ready, total };
+  }
   if (total > 0 && ready === total) return { step: "ready", status: "done", title: "Running", ready, total };
 
   const notReady = pods.filter((p) => !p.ready);
@@ -74,8 +79,13 @@ export function imageRolloutState(envState: string | undefined, allPods: readonl
       total,
     };
   }
+  // Init containers run (waiting for addons, preparing volumes) after the
+  // pod is placed and before the app's image matters.
+  if (notReady.some((p) => p.reason === "PodInitializing" || p.reason?.startsWith("Init:"))) {
+    return { step: "pulling", status: "active", title: "Preparing the pod", detail: "Waiting for its addons and setup steps before the app starts.", ready, total };
+  }
   if (notReady.some((p) => (p.reason && PULLING.has(p.reason)) || (p.phase === "Pending" && !p.reason))) {
-    return { step: "pulling", status: "active", title: "Pulling the image", detail: "Large images can take a minute on first deploy.", ready, total };
+    return { step: "pulling", status: "active", title: "Creating the container", detail: "The image is pulled first if this node doesn't have it yet.", ready, total };
   }
   return { step: "starting", status: "active", title: "Starting", detail: "Waiting for the container to pass its health check.", ready, total };
 }

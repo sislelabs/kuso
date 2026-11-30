@@ -402,7 +402,7 @@ export function ServiceSettingsPanel({ project, service, svc, env }: Props) {
         <MobileSectionNav sections={sections} active={active} dirty={dirty} onJump={jump} />
         <div className="grid grid-cols-1 gap-0 pb-28 md:grid-cols-[minmax(0,1fr)_168px]">
           <div className="min-w-0 space-y-6 px-3 py-4 sm:px-4 md:px-6 md:py-6">
-            {!onProduction && env && <EnvBranchSection project={project} env={env} service={service} svc={svc} />}
+            {!onProduction && env && svc?.spec.runtime !== "image" && <EnvBranchSection project={project} env={env} service={service} svc={svc} />}
             <SourceSection
               state={state}
               setState={setState}

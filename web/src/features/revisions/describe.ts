@@ -66,6 +66,17 @@ export function namedKeys(keys: string[]): string {
   return rest.length > 0 ? `${first} +${rest.length} more` : (first ?? "");
 }
 
+// variableLabel names the variables revisions changed: "variable FOO",
+// "variables FOO, BAR +2 more".
+export function variableLabel(revs: readonly Revision[]): string {
+  const names = new Set<string>();
+  for (const r of revs) for (const n of r.changedKeys ?? summaryItems(r.summary ?? "") ?? []) names.add(n);
+  const list = [...names];
+  if (list.length === 0) return "variables";
+  const shown = list.slice(0, 2).join(", ");
+  return `variable${list.length === 1 ? "" : "s"} ${shown}${list.length > 2 ? ` +${list.length - 2} more` : ""}`;
+}
+
 export function describeRevision(rev: Revision): RevisionView {
   const p = probe(rev.snapshot);
   const op = p?.op ?? "";

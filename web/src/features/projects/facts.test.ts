@@ -72,7 +72,7 @@ describe("lastDeployedAt", () => {
   });
 
   it("doesn't call a promotion that never rolled out a deploy", () => {
-    const e = env("web", { promoted: "2026-11-05T10:00:00Z", state: "stuck" });
+    const e = env("unrolled", { promoted: "2026-11-05T10:00:00Z", state: "stuck" });
     expect(lastDeployedAt(e)).toBeUndefined();
     e.status = { ...e.status, state: "rollout_failing", rollout: { since: "2026-11-05T10:00:05Z" } };
     expect(lastDeployedAt(e)).toBeUndefined();
@@ -81,7 +81,7 @@ describe("lastDeployedAt", () => {
   });
 
   it("keeps the promotion that's still serving under a failing config rollout", () => {
-    const e = env("web", { promoted: "2026-11-01T10:00:00Z", state: "rollout_failing" });
+    const e = env("cfgfail", { promoted: "2026-11-01T10:00:00Z", state: "rollout_failing" });
     e.status = { ...e.status, rollout: { since: "2026-11-09T09:03:24Z" } };
     expect(lastDeployedAt(e)).toBe("2026-11-01T10:00:00Z");
   });
@@ -332,5 +332,25 @@ describe("lastDeployedAt on a first deploy", () => {
     expect(lastDeployedAt(e)).toBeUndefined();
     e.status = { ...e.status, state: "running", replicas: { ready: 1, desired: 1 }, rolloutCompletedAt: "2026-11-09T10:00:40Z" };
     expect(lastDeployedAt(e)).toBe("2026-11-09T10:00:40Z");
+  });
+});
+
+describe("lastDeployedAt never jumps back", () => {
+  const at = (status: Record<string, unknown>, promoted?: string) =>
+    ({
+      metadata: { name: "hop-web-production", uid: "hop", annotations: promoted ? { "kuso.sislelabs.com/promoted-at": promoted } : {} },
+      spec: { service: "hop-web" },
+      status,
+    }) as unknown as Parameters<typeof lastDeployedAt>[0];
+
+  it("shows no time while the first deploy rolls out, then the completion", () => {
+    expect(lastDeployedAt(at({ state: "deploying", replicas: { ready: 1 } }, "2026-11-30T10:00:00Z"))).toBeUndefined();
+    expect(lastDeployedAt(at({ state: "running", rolloutCompletedAt: "2026-11-30T10:00:11Z" }, "2026-11-30T10:00:00Z"))).toBe("2026-11-30T10:00:11Z");
+  });
+
+  it("keeps the completed deploy through a failing rollout", () => {
+    expect(
+      lastDeployedAt(at({ state: "rollout_failing", rollout: { failing: true, previousServing: true, since: "2026-11-30T10:00:40Z", previousSince: "2026-11-30T09:40:00Z" } })),
+    ).toBe("2026-11-30T10:00:11Z");
   });
 });

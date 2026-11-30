@@ -60,7 +60,9 @@ function replicasFor(env?: KusoEnvironment): Replicas | null {
   const r = env?.status?.replicas as { ready?: number; desired?: number; max?: number } | undefined;
   if (!r || (r.desired === undefined && r.ready === undefined && r.max === undefined)) return null;
   const ceil = r.max ?? r.desired ?? 0;
-  return { ready: r.ready ?? 0, desired: r.desired ?? ceil, max: ceil };
+  const desired = r.desired ?? ceil;
+  // Mid-rollout the old pods count too; "2/1" isn't a thing to read.
+  return { ready: Math.min(r.ready ?? 0, desired), desired, max: ceil };
 }
 
 export function serviceNodeStatus(data: Pick<ServiceNodeData, "service" | "env" | "latestBuild">): NodeStatus {

@@ -25,6 +25,17 @@ export function isCurrentPod(p: { current?: boolean }): boolean {
   return p.current !== false;
 }
 
+// Waiting reasons of a pod that is on its way up, not in trouble.
+const STARTING = new Set(["ContainerCreating", "PodInitializing"]);
+
+// podFailing tells a pod that can't start from one that simply hasn't yet.
+export function podFailing(p: { ready: boolean; phase?: string; reason?: string; restarts?: number }): boolean {
+  if (p.ready) return false;
+  if (p.phase === "Failed") return true;
+  if (p.reason) return !STARTING.has(p.reason) && !p.reason.startsWith("Init:");
+  return (p.restarts ?? 0) > 0;
+}
+
 export interface ServicePodList {
   namespace: string;
   pods: ServicePod[] | null;
