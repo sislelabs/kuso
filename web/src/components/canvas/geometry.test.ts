@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ADDON_NODE_CHROME, addonNodeWidth, assignPorts, facingSides, slotsFor, nextInDirection, readingOrder, serviceNodeWidth, smallNodeWidth, type Box } from "./geometry";
+import { ADDON_NODE_CHROME, addonNodeWidth, assignPorts, detour, roundedPath, facingSides, slotsFor, nextInDirection, readingOrder, serviceNodeWidth, smallNodeWidth, type Box } from "./geometry";
 
 const box = (id: string, x: number, y: number, w = 200, h = 100): Box => ({ id, x, y, w, h });
 
@@ -116,5 +116,37 @@ describe("assignPorts", () => {
     expect(slotsFor(2)).toEqual([2, 4]);
     expect(slotsFor(3)).toEqual([1, 3, 5]);
     expect(new Set(slotsFor(7)).size).toBe(7);
+  });
+});
+
+describe("detour", () => {
+  // cache | worker | web, as the canvas lays them out.
+  const worker = box("worker", 400, 100, 350, 160);
+  const from = { x: 280, y: 50 };
+  const to = { x: 900, y: 180 };
+
+  it("leaves a clear path alone", () => {
+    expect(detour(from, to, [], 600, 0.5)).toBeNull();
+    expect(detour(from, { x: 900, y: 60 }, [worker], 600, 0.5)).toBeNull();
+  });
+
+  it("bends past the card when the source row is clear", () => {
+    const pts = detour(from, to, [worker], 340, 0.5);
+    expect(pts).toEqual([from, { x: 882, y: 50 }, { x: 882, y: 180 }, to]);
+  });
+
+  it("takes a lane above or below when both rows are blocked", () => {
+    const pts = detour({ x: 280, y: 150 }, to, [worker], 600, 0.5);
+    expect(pts).toHaveLength(6);
+    const lane = pts?.[2].y ?? 150;
+    expect(lane < worker.y || lane > worker.y + worker.h).toBe(true);
+  });
+
+  it("falls back to the plain path when it is walled in", () => {
+    expect(detour({ x: 280, y: 150 }, to, [box("wall", 290, -5000, 600, 10000)], 600, 0.5)).toBeNull();
+  });
+
+  it("draws rounded corners between the two ends", () => {
+    expect(roundedPath([{ x: 0, y: 0 }, { x: 50, y: 0 }, { x: 50, y: 50 }], 10)).toBe("M0,0L40,0Q50,0 50,10L50,50");
   });
 });
