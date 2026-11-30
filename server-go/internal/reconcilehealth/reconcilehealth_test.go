@@ -2,6 +2,7 @@ package reconcilehealth
 
 import (
 	"testing"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -148,6 +149,25 @@ func TestClassifyProjectIsolation(t *testing.T) {
 		}
 		if ok && (iss.Kind != KindEnvIsolationOff || iss.Action != ActionNone || iss.RunbookCmd != "kuso project isolation enable p") {
 			t.Errorf("%s: %+v", tc.name, iss)
+		}
+	}
+}
+
+// ISO-02: "duplicate release name" leaves the CR without any condition.
+func TestClassifyProjectInstall(t *testing.T) {
+	now := time.Now()
+	mk := func(age time.Duration, status map[string]any) *kube.KusoProject {
+		return &kube.KusoProject{ObjectMeta: metav1.ObjectMeta{Name: "p", CreationTimestamp: metav1.NewTime(now.Add(-age))}, Status: status}
+	}
+	if iss, ok := ClassifyProjectInstall(mk(time.Hour, nil), now); !ok || iss.Severity != SeverityCritical || iss.Kind != KindProjectNotInstalled {
+		t.Errorf("never-installed project: %+v %v", iss, ok)
+	}
+	for name, p := range map[string]*kube.KusoProject{
+		"new":       mk(time.Minute, nil),
+		"installed": mk(time.Hour, cond("Deployed", "True", "")),
+	} {
+		if iss, ok := ClassifyProjectInstall(p, now); ok {
+			t.Errorf("%s project flagged: %+v", name, iss)
 		}
 	}
 }

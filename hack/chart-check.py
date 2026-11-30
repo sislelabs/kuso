@@ -180,6 +180,7 @@ def check_names():
 
 
 def check_inject():
+    sys.dont_write_bytecode = True
     import chart_inject
     problems, n, rendered = chart_inject.check(chart_inject.variants())
     # A kind no variant renders is a template the check never saw.

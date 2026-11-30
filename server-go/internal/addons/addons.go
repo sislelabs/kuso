@@ -1564,6 +1564,11 @@ func (s *Service) checkReleaseName(ctx context.Context, ns, fqn string, isClone 
 	} else if !apierrors.IsNotFound(err) {
 		return fmt.Errorf("preflight environment name: %w", err)
 	}
+	if held, err := s.Kube.ProjectHoldsRelease(ctx, ns, s.Namespace, fqn); err != nil {
+		return fmt.Errorf("preflight project name: %w", err)
+	} else if held {
+		return fmt.Errorf("%w: %s is already used by a project", ErrConflict, fqn)
+	}
 	return nil
 }
 

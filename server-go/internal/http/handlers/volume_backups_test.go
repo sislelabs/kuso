@@ -299,6 +299,28 @@ func TestRestoreVolume_InPlaceAndInto(t *testing.T) {
 	if rec := r.do("POST", "alpha/services/web/volumes/data/backups/restore", `{"key":"`+good+`","into":"old"}`); rec.Code != http.StatusConflict || len(r.jobs()) != 0 {
 		t.Errorf("kept disk: %d %s", rec.Code, rec.Body)
 	}
+	// ISO-07: nor one restored for an env whose name runs into this one's
+	// volume name, nor one a pod has mounted. A failed restore is retried.
+	restored := func(instance, volume string) *corev1.PersistentVolumeClaim {
+		return &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: "alpha-web-production-x-y", Namespace: "kuso",
+			Annotations: map[string]string{annRestoredVolume: good},
+			Labels:      map[string]string{"app.kubernetes.io/instance": instance, kube.LabelProject: "alpha", volbackup.LabelVolume: volume}}}
+	}
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "app", Namespace: "kuso"}, Spec: corev1.PodSpec{Volumes: []corev1.Volume{{
+		VolumeSource: corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: "alpha-web-production-x-y"}}}}}}
+	for name, tc := range map[string]struct {
+		objs []runtime.Object
+		want int
+	}{
+		"other env": {[]runtime.Object{restored("alpha-web-production-x", "y")}, http.StatusConflict},
+		"mounted":   {[]runtime.Object{restored("alpha-web-production", "x-y"), pod}, http.StatusConflict},
+		"retry":     {[]runtime.Object{restored("alpha-web-production", "x-y")}, http.StatusCreated},
+	} {
+		r = newVolRig(t, tc.objs...)
+		if rec := r.do("POST", "alpha/services/web/volumes/data/backups/restore", `{"key":"`+good+`","into":"x-y"}`); rec.Code != tc.want {
+			t.Errorf("%s: %d %s, want %d", name, rec.Code, rec.Body, tc.want)
+		}
+	}
 }
 
 func TestDownloadVolumeBackup(t *testing.T) {
