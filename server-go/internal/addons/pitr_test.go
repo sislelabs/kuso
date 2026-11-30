@@ -88,8 +88,8 @@ func TestAddRestored_CarriesDataShapeOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	sp := a.Spec
-	if sp.Version != "16" || sp.Database != "p" || sp.Size != "medium" || sp.StorageSize != "40Gi" || sp.TLS != "require" || sp.AppRole {
-		t.Errorf("data shape not carried (an empty source version runs 16, an unset database is the project): %+v", sp)
+	if sp.Version != "16" || sp.Database != "" || sp.Size != "medium" || sp.StorageSize != "40Gi" || sp.TLS != "require" || sp.AppRole {
+		t.Errorf("data shape not carried (an empty source version runs 16, an unset database stays unset): %+v", sp)
 	}
 	if sp.Placement == nil || sp.Resources == nil || sp.RestoreFrom == nil || *sp.RestoreFrom != restoreFrom {
 		t.Errorf("placement/resources/restoreFrom: %+v", sp)
@@ -102,6 +102,22 @@ func TestAddRestored_CarriesDataShapeOnly(t *testing.T) {
 	}
 	if _, err := s.AddRestored(ctx, "p", "db", src, restoreFrom); !errors.Is(err, ErrConflict) {
 		t.Errorf("restoring into an existing addon = %v, want ErrConflict", err)
+	}
+}
+
+// The default database is the project's name, which need not be a Postgres
+// identifier: the chart quotes it, so the copy must leave it to the chart.
+func TestAddRestored_HyphenatedProject(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := fakeService(t, seedProj("my-app"), seedPITRAddon("my-app-db", kube.KusoAddonSpec{Project: "my-app", Kind: "postgres"}))
+	src, err := s.GetOwned(ctx, "my-app", "db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := s.AddRestored(ctx, "my-app", "db2", src, restoreFrom)
+	if err != nil || a.Spec.Database != "" {
+		t.Fatalf("AddRestored = %+v, %v", a, err)
 	}
 }
 
