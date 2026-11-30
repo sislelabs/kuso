@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SettingsPage, SettingsPageLoading } from "@/components/settings/SettingsPage";
 import { SettingsField, SettingsNotice, SettingsSection } from "@/components/settings/SettingsSection";
+import { PasswordLoginSection } from "@/components/settings/PasswordLoginSection";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
@@ -194,6 +195,8 @@ export default function SessionSettingsPage() {
           </SettingsField>
         </div>
       </SettingsSection>
+
+      <PasswordLoginSection />
     </SettingsPage>
   );
 }

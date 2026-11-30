@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCan, useSession, Perms } from "@/features/auth";
 import { resetUserPassword } from "@/features/profile/api";
+import { resetUserTOTP } from "@/features/profile/totp";
 import { toast } from "sonner";
 import { Plus, Trash2, KeyRound, Copy, Check } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -773,6 +774,28 @@ function CreateUserDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
+// Removing a lost authenticator leaves the user with their password only.
+function ResetTOTPButton({ userId, username }: { userId: string; username: string }) {
+  const [confirming, setConfirming] = useState(false);
+  const reset = useMutation({
+    mutationFn: () => resetUserTOTP(userId),
+    onSuccess: () => toast.success(`Two-factor login removed for ${username}`),
+    onError: (e) => toastError(e, `Couldn't remove two-factor login for ${username}`),
+  });
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      disabled={reset.isPending}
+      onClick={() => (confirming ? reset.mutate() : setConfirming(true))}
+      onBlur={() => setConfirming(false)}
+    >
+      {confirming ? "Click again to remove" : "Remove two-factor login"}
+    </Button>
+  );
+}
+
 function ResetPasswordDialog({
   userId,
   username,
@@ -802,6 +825,12 @@ function ResetPasswordDialog({
           autoFocus
         />
       </Field>
+      <div className="mt-4 space-y-1.5">
+        <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+          Lost authenticator: their password alone signs them in until they set it up again.
+        </p>
+        <ResetTOTPButton userId={userId} username={username} />
+      </div>
       <footer className="mt-4 flex justify-end gap-2">
         <Button variant="ghost" size="sm" onClick={onClose} disabled={reset.isPending}>Cancel</Button>
         <Button size="sm" onClick={() => reset.mutate()} disabled={reset.isPending || password.length < 8}>

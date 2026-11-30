@@ -16,6 +16,7 @@ export default function LoginPage() {
   // Client-only because static export can't see request headers.
   const [host, setHost] = useState<string>("");
   const methods = useAuthMethods();
+  const local = methods.data?.local ?? true;
   const hasSSO = !!(methods.data?.github || methods.data?.oauth2);
   useEffect(() => {
     if (typeof window !== "undefined") setHost(window.location.host);
@@ -35,14 +36,14 @@ export default function LoginPage() {
       </p>
 
       <div className="mt-8">
-        <LoginForm />
+        {local && <LoginForm />}
         {hasSSO && (
           <>
-            <div className="my-5 flex items-center gap-3 text-xs text-[var(--text-tertiary)]">
+            {local && <div className="my-5 flex items-center gap-3 text-xs text-[var(--text-tertiary)]">
               <span className="h-px flex-1 bg-[var(--border-subtle)]" />
               or
               <span className="h-px flex-1 bg-[var(--border-subtle)]" />
-            </div>
+            </div>}
             <SocialButtons />
           </>
         )}
@@ -66,7 +67,9 @@ export default function LoginPage() {
           </div>
           <p>
             Any other user: ask an admin to run{" "}
-            <span className="font-mono text-[var(--text-primary)]">kuso user set-password</span>.
+            <span className="font-mono text-[var(--text-primary)]">kuso user set-password</span>. Lost your
+            authenticator: use a recovery code, or ask for{" "}
+            <span className="font-mono text-[var(--text-primary)]">kuso user totp reset</span>.
           </p>
         </div>
       </details>
