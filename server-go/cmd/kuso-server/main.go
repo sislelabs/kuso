@@ -2635,14 +2635,19 @@ func (a buildRecordLookupAdapter) GetBuildImage(ctx context.Context, project, bu
 type runsNotifyAdapter struct{ d *notify.Dispatcher }
 
 func (a runsNotifyAdapter) Emit(e runs.RunEvent) {
+	var ev notify.Event
 	switch e.Kind {
 	case "started":
-		a.d.Emit(notify.RunStarted(e.Project, e.Service, e.RunName, e.Command, e.UserName))
+		ev = notify.RunStarted(e.Project, e.Service, e.RunName, e.Command, e.UserName)
 	case "succeeded":
-		a.d.Emit(notify.RunSucceeded(e.Project, e.Service, e.RunName, e.Command, e.UserName, e.DurationMs))
+		ev = notify.RunSucceeded(e.Project, e.Service, e.RunName, e.Command, e.UserName, e.DurationMs)
 	case "failed":
-		a.d.Emit(notify.RunFailed(e.Project, e.Service, e.RunName, e.Command, e.UserName, e.Message, e.DurationMs))
+		ev = notify.RunFailed(e.Project, e.Service, e.RunName, e.Command, e.UserName, e.Message, e.DurationMs)
+	default:
+		return
 	}
+	ev.Env = e.Env
+	a.d.Emit(ev)
 }
 
 // preflightCRDs returns the kuso CRDs that DON'T exist on the cluster.

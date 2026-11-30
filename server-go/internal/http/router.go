@@ -395,6 +395,8 @@ func NewRouter(d Deps) http.Handler {
 	if d.Logs != nil && d.Issuer != nil {
 		wsH := &httphandlers.LogsWSHandler{
 			Svc:    d.Logs,
+			Builds: d.Builds,
+			Runs:   d.Runs,
 			Issuer: d.Issuer,
 			DB:     d.DB,
 			Logger: d.Logger,
@@ -539,7 +541,7 @@ func mountAuthenticatedRoutes(
 		// Repo inspection by URL (branches, runtime) — works with no GitHub App.
 		(&httphandlers.ReposHandler{Remote: &gitremote.Inspector{}, Logger: d.Logger}).Mount(r.With(httphandlers.RequireNotPending(d.DB)))
 		if d.Logs != nil {
-			logsH := &httphandlers.LogsHandler{Svc: d.Logs, DB: d.DB, Logger: d.Logger}
+			logsH := &httphandlers.LogsHandler{Svc: d.Logs, Builds: d.Builds, Runs: d.Runs, DB: d.DB, Logger: d.Logger}
 			logsH.Mount(r)
 		}
 		if d.DB != nil && d.Issuer != nil {

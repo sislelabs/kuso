@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	apiv1 "github.com/sislelabs/kuso/api/apiv1"
@@ -100,7 +101,15 @@ func (h *ProjectsHandler) SetEnvScopedVar(w http.ResponseWriter, r *http.Request
 	ctx, cancel := projectCtx(r)
 	defer cancel()
 	project := chi.URLParam(r, "project")
+	if !requireEnvScope(ctx, w, envCRTarget(h.Kube, h.Namespace, project, projects.EnvCRName(project, chi.URLParam(r, "service"), chi.URLParam(r, "env")))) {
+		return
+	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
+		return
+	}
+	// A reference can name another environment's Secret.
+	if envLimited(ctx) && (wire.SecretRef != nil || strings.Contains(wire.Value, "${{")) {
+		writeErr(w, http.StatusForbidden, "forbidden: a token limited to environments can set plain values only, not references")
 		return
 	}
 	// Mask-sentinel guard (defense in depth) — same invariant the bulk

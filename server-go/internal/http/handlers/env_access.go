@@ -17,11 +17,14 @@ import (
 func (h *ProjectsHandler) GetEnvAccess(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := projectCtx(r)
 	defer cancel()
-	project := chi.URLParam(r, "project")
+	project, service, env := chi.URLParam(r, "project"), chi.URLParam(r, "service"), chi.URLParam(r, "env")
+	if !requireEnvScope(ctx, w, serviceEnvTarget(h.Kube, h.Namespace, project, service, env)) {
+		return
+	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleViewer) {
 		return
 	}
-	out, err := h.Svc.GetEnvAccess(ctx, project, chi.URLParam(r, "service"), chi.URLParam(r, "env"))
+	out, err := h.Svc.GetEnvAccess(ctx, project, service, env)
 	if err != nil {
 		h.fail(w, "get env access", err)
 		return
@@ -41,6 +44,9 @@ func (h *ProjectsHandler) SetEnvPassword(w http.ResponseWriter, r *http.Request)
 	ctx, cancel := projectCtx(r)
 	defer cancel()
 	project, service, env := chi.URLParam(r, "project"), chi.URLParam(r, "service"), chi.URLParam(r, "env")
+	if !requireEnvScope(ctx, w, serviceEnvTarget(h.Kube, h.Namespace, project, service, env)) {
+		return
+	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
 		return
 	}
@@ -60,6 +66,9 @@ func (h *ProjectsHandler) ClearEnvPassword(w http.ResponseWriter, r *http.Reques
 	ctx, cancel := projectCtx(r)
 	defer cancel()
 	project, service, env := chi.URLParam(r, "project"), chi.URLParam(r, "service"), chi.URLParam(r, "env")
+	if !requireEnvScope(ctx, w, serviceEnvTarget(h.Kube, h.Namespace, project, service, env)) {
+		return
+	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
 		return
 	}
@@ -83,6 +92,9 @@ func (h *ProjectsHandler) SetEnvMaintenance(w http.ResponseWriter, r *http.Reque
 	ctx, cancel := projectCtx(r)
 	defer cancel()
 	project, service, env := chi.URLParam(r, "project"), chi.URLParam(r, "service"), chi.URLParam(r, "env")
+	if !requireEnvScope(ctx, w, serviceEnvTarget(h.Kube, h.Namespace, project, service, env)) {
+		return
+	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
 		return
 	}
