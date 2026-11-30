@@ -31,9 +31,9 @@ export function LogsTab({ project, addon }: { project: string; addon: string }) 
     <div className="space-y-4 p-5">
       <section aria-labelledby="addon-logs-h" className="space-y-2">
         <div className="flex items-center justify-between gap-2">
-          <h3 id="addon-logs-h" className="text-sm font-semibold text-[var(--text-primary)]">
+          <h2 id="addon-logs-h" className="text-sm font-semibold text-[var(--text-primary)]">
             Logs <span className="font-normal text-[var(--text-secondary)]">· last lines per container</span>
-          </h3>
+          </h2>
           {canRead && <RestartAddonButton project={project} addon={addon} />}
         </div>
         {!canRead ? (
@@ -53,9 +53,9 @@ export function LogsTab({ project, addon }: { project: string; addon: string }) 
         )}
       </section>
       <section aria-labelledby="addon-events-h" className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)]">
-        <h3 id="addon-events-h" className="border-b border-[var(--border-subtle)] px-3 py-2 text-xs font-medium text-[var(--text-tertiary)]">
+        <h2 id="addon-events-h" className="border-b border-[var(--border-subtle)] px-3 py-2 text-xs font-medium text-[var(--text-tertiary)]">
           Events
-        </h3>
+        </h2>
         {events.isPending ? (
           <LoadingState kind="inline" className="px-3 py-3" />
         ) : events.isError ? (

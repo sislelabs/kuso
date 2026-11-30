@@ -163,7 +163,9 @@ export function OverlayTabs<T extends string>({
         aria-selected={selected}
         aria-controls={`${idPrefix}-panel`}
         data-error-count={t.badge && t.badgeTone === "error" ? t.badge : undefined}
-        tabIndex={selected ? 0 : -1}
+        // While the active tab is in More or pinned, the strip still needs a
+        // stop of its own: it scrolls.
+        tabIndex={selected || (t === visible[0] && !visible.some((v) => v.id === active)) ? 0 : -1}
         title={t.chord ? `${t.label} (G then ${t.chord.toUpperCase()})` : t.label}
         onClick={() => onChange(t.id)}
         className={cn(

@@ -175,7 +175,7 @@ export function TopNav() {
         {/* Cluster health and what needs you, read together. */}
         <div className="hidden h-8 items-center gap-px rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-0.5 sm:flex">
           <ServersPopover />
-          <NotificationsButton className="size-7 rounded-md" />
+          <NotificationsButton className="h-7 min-w-7" />
         </div>
         <UserMenu />
       </div>

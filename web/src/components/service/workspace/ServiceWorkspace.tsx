@@ -256,12 +256,17 @@ function EditableTitle({
       type="button"
       onClick={() => setEditing(true)}
       title="Rename (visual label only)"
-      className="group/title flex max-w-full items-center gap-1.5 min-w-0 text-left"
+      className="group/title flex min-w-0 max-w-full items-center gap-1.5 text-left"
     >
-      <span className={cn("font-heading font-semibold tracking-tight truncate", text)}>
+      <span
+        className={cn(
+          "truncate font-heading font-semibold tracking-tight underline decoration-transparent decoration-dotted underline-offset-4 transition-colors group-hover/title:decoration-[var(--text-tertiary)]",
+          text,
+        )}
+      >
         {shown}
       </span>
-      <Pencil className="h-3.5 w-3.5 shrink-0 text-[var(--text-tertiary)] opacity-0 transition-opacity group-hover/title:opacity-100" />
+      <Pencil aria-hidden className="hidden h-3.5 w-3.5 shrink-0 text-[var(--text-tertiary)] pointer-coarse:block" />
     </button>
   );
 }
@@ -458,11 +463,14 @@ export function ServiceWorkspace({
       return;
     }
     let remembered: Tab = "deployments";
-    try {
-      const v = window.sessionStorage.getItem("kuso-service-overlay-tab");
-      if (v && [...ALL_MAIN_TABS, PINNED_TAB].some((t) => t.id === v)) remembered = v as Tab;
-    } catch {
-      // Storage blocked: Deployments it is.
+    // A ?tab= that doesn't exist is a stale link: Deployments, not whatever
+    // tab happened to be open last.
+    if (!defaultTab) {
+      try {
+        remembered = resolveTab(window.sessionStorage.getItem("kuso-service-overlay-tab") ?? undefined) ?? remembered;
+      } catch {
+        // Storage blocked: Deployments it is.
+      }
     }
     setTab(remembered);
     // Write the fallback into the URL so a reload or a shared link lands
@@ -861,7 +869,7 @@ export function ServiceWorkspace({
       )}
     >
       <div className="flex items-start gap-2 sm:gap-3">
-        <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-[var(--bg-tertiary)] text-[var(--text-primary)]">
+        <span className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-[var(--bg-tertiary)] text-[var(--text-primary)]">
           <RuntimeIcon runtime={svc.data?.spec.runtime} />
         </span>
         <div className="min-w-0 flex-1">

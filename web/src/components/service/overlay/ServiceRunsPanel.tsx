@@ -466,9 +466,7 @@ function RunDetail({ project, runName }: { project: string; runName: string }) {
   if (q.isPending) return <Skeleton className="m-3 h-12" />;
   if (q.isError) {
     return (
-      <p className="px-3 py-2 font-mono text-xs text-[var(--error)]">
-        {q.error instanceof Error ? q.error.message : "Couldn't load run"}
-      </p>
+      <QueryErrorState className="m-3" what="run" error={q.error} onRetry={() => void q.refetch()} />
     );
   }
   const r = q.data;
