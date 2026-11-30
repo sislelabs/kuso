@@ -259,3 +259,24 @@ func TestEnsureEnvAddons_CloneCarriesPoolerAndPlacement(t *testing.T) {
 		t.Errorf("clone placement = %+v, want the source's", clone.Spec.Placement)
 	}
 }
+
+// ISO-02: PR code holding a superuser DSN can run shell commands in the
+// clone pod, so the clone's role is no stronger than its source's.
+func TestEnsurePRAddons_CloneFollowsSourceAppRole(t *testing.T) {
+	plain, role, ha := addonCR("alpha", "old", "postgres"), addonCR("alpha", "new", "postgres"), addonCR("alpha", "ha", "postgres")
+	role.Spec.AppRole = true
+	ha.Spec.HA = true
+	c, dyn := newTestCloner(t, "alpha", plain, role, ha)
+	if _, _, err := c.EnsurePRAddons(context.Background(), "alpha", 7, ""); err != nil {
+		t.Fatal(err)
+	}
+	for short, want := range map[string]bool{"old-pr-7": false, "new-pr-7": true, "ha-pr-7": true} {
+		a := getAddon(t, dyn, "alpha-"+short)
+		if a == nil {
+			t.Fatalf("clone %s not created", short)
+		}
+		if a.Spec.AppRole != want {
+			t.Errorf("%s: appRole = %v, want %v", short, a.Spec.AppRole, want)
+		}
+	}
+}

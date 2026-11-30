@@ -293,6 +293,9 @@ func (c *Cloner) EnsureEnvAddonsMapped(ctx context.Context, project, envScope st
 				// previews (previews inherit ENVIRONMENT via shared
 				// secrets).
 				TLS: cloneTLS,
+				// The source's role decides what its dump needs to replay: a
+				// legacy source whose conn user is a superuser clones as one.
+				CloneAppRole: s.Spec.AppRole || s.Spec.HA,
 				// The native chart always emits POOLER_URL (empty when off),
 				// and the clone's conn replaces the source's, so a dropped
 				// pooler hands the app POOLER_URL="".
@@ -832,6 +835,93 @@ func (c *Cloner) latestSeedJobName(ctx context.Context, ns, project, cloneFQN st
 	return latest.Name
 }
 
+// seedScript runs in the seed Job. See buildSeedJob for its env.
+const seedScript = `
+# pipefail: without it the pipeline below takes psql's status, so a dump
+# cut off mid-stream left a partially seeded clone marked as seeded.
+set -eo pipefail
+# Wait for BOTH the source and the freshly-created clone Postgres to
+# actually accept connections before dumping. A per-PR clone is a brand-
+# new StatefulSet — its pod can be "ready" (the SS reports a ready
+# replica) a beat before Postgres is listening on TCP, and the source
+# can blip too. Without this wait the dump raced startup and died with
+# "Connection refused"; with BackoffLimit=0 that was a permanent
+# failure → an EMPTY preview DB. Poll pg_isready up to ~3 min each.
+wait_pg() { # host port user
+  i=0
+  until pg_isready -h "$1" -p "$2" -U "$3" -q; do
+    i=$((i+1))
+    if [ "$i" -ge 90 ]; then echo "==> $1:$2 never became ready" >&2; exit 1; fi
+    echo "==> waiting for $1:$2 ($i)…"; sleep 2
+  done
+}
+echo "==> waiting for source ${SRC_HOST}:${SRC_PORT:-5432} and clone ${DST_HOST}:${DST_PORT:-5432}"
+PGPASSWORD="${SRC_PASSWORD}" wait_pg "${SRC_HOST}" "${SRC_PORT:-5432}" "${SRC_USER}"
+PGPASSWORD="${DST_PASSWORD}" wait_pg "${DST_HOST}" "${DST_PORT:-5432}" "${DST_USER}"
+# Match the client to the servers, as the kusoaddon backup CronJob does.
+# The image ships 16/17/18 under /usr/libexec/postgresql<major>/; the
+# default pg_dump is 18, which writes SET transaction_timeout — unknown
+# before PG17 — so an 18 dump restored into a PG16 clone aborts under
+# ON_ERROR_STOP before creating anything. pg_dump must also be >= the
+# source, so use the newer of the two majors.
+pgbin() { # major tool
+  if [ -n "$1" ] && [ -x "/usr/libexec/postgresql$1/$2" ]; then echo "/usr/libexec/postgresql$1/$2"; return; fi
+  for v in 18 17 16; do
+    if [ -x "/usr/libexec/postgresql$v/$2" ]; then echo "/usr/libexec/postgresql$v/$2"; return; fi
+  done
+  echo "$2"
+}
+pgmajor() { # host user password db
+  n=$(PGPASSWORD="$3" $(pgbin "" psql) -h "$1" -U "$2" -d "$4" -tAc "SHOW server_version_num" 2>/dev/null | tr -dc '0-9')
+  [ -n "$n" ] && echo $((n / 10000))
+}
+SRC_MAJOR=$(pgmajor "${SRC_HOST}" "${SRC_USER}" "${SRC_PASSWORD}" "${SRC_DB}")
+DST_MAJOR=$(pgmajor "${DST_HOST}" "${DST_USER}" "${DST_PASSWORD}" "${DST_DB}")
+MAJOR="${DST_MAJOR}"
+if [ -n "${SRC_MAJOR}" ] && { [ -z "${MAJOR}" ] || [ "${SRC_MAJOR}" -gt "${MAJOR}" ]; }; then MAJOR="${SRC_MAJOR}"; fi
+PG_DUMP=$(pgbin "${MAJOR}" pg_dump)
+PSQL=$(pgbin "${MAJOR}" psql)
+echo "==> dumping ${SRC_HOST}/${SRC_DB} (pg${SRC_MAJOR:-?}) → ${DST_HOST}/${DST_DB} (pg${DST_MAJOR:-?}) with ${PG_DUMP}"
+# A clone whose conn role is no superuser (it has an admin Secret) cannot
+# create or drop untrusted extensions, and the dump does both. Make every
+# extension of the source's public schema up front, untrusted ones as the
+# admin, and drop their statements from the dump. The dump itself is never
+# replayed as admin: its functions and triggers are another env's code.
+EXTS=" "
+if [ -n "${DST_ADMIN_USER:-}" ]; then
+  PGPASSWORD="${SRC_PASSWORD}" "${PSQL}" -h "${SRC_HOST}" -U "${SRC_USER}" -d "${SRC_DB}" -qAt -F ' ' -c "
+    SELECT e.extname, coalesce(v.trusted, false) FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace
+    LEFT JOIN pg_available_extension_versions v ON v.name = e.extname AND v.version = e.extversion
+    WHERE n.nspname = 'public' AND e.extname ~ '^[a-z0-9_-]+$' ORDER BY e.oid" > /tmp/exts
+  while read -r ext trusted; do
+    if [ "$trusted" = t ]; then
+      PGPASSWORD="${DST_PASSWORD}" "${PSQL}" -v ON_ERROR_STOP=1 -q -h "${DST_HOST}" -U "${DST_USER}" -d "${DST_DB}" \
+        -c "CREATE EXTENSION IF NOT EXISTS \"$ext\" SCHEMA public" </dev/null
+    else
+      PGPASSWORD="${DST_ADMIN_PASSWORD}" "${PSQL}" -v ON_ERROR_STOP=1 -q -h "${DST_HOST}" -U "${DST_ADMIN_USER}" -d "${DST_DB}" \
+        -c "CREATE EXTENSION IF NOT EXISTS \"$ext\" SCHEMA public" </dev/null
+    fi
+    EXTS="${EXTS}${ext} "
+  done < /tmp/exts
+fi
+strip_exts() {
+  awk -v exts="${EXTS}" '
+    function known(n) { gsub(/[";]/, "", n); return index(exts, " " n " ") > 0 }
+    copy { if ($0 == "\\.") copy = 0; print; next }
+    /^COPY .* FROM stdin;$/ { copy = 1; print; next }
+    /^DROP EXTENSION IF EXISTS [^ ]+;$/ && known($5) { next }
+    /^CREATE EXTENSION IF NOT EXISTS / && known($6) { next }
+    /^COMMENT ON EXTENSION .*;$/ && known($4) { next }
+    { print }'
+}
+PGPASSWORD="${SRC_PASSWORD}" "${PG_DUMP}" --no-owner --no-acl --clean --if-exists \
+  -h "${SRC_HOST}" -U "${SRC_USER}" "${SRC_DB}" \
+  | strip_exts \
+  | PGPASSWORD="${DST_PASSWORD}" "${PSQL}" -v ON_ERROR_STOP=1 \
+  -h "${DST_HOST}" -U "${DST_USER}" "${DST_DB}"
+echo "==> done"
+`
+
 // buildSeedJob renders the pg_dump|psql seed Job that clones a source
 // postgres addon into a per-PR clone. Pure (no I/O) so the env-var
 // sourcing, owner cascade, and TTL stay unit-testable — these are
@@ -919,58 +1009,7 @@ func buildSeedJob(ns, project, sourceFQN, cloneFQN string, ownerUID types.UID, n
 						// on existing schemas in case the clone
 						// helm-template happened to seed default
 						// tables.
-						Args: []string{`
-# pipefail: without it the pipeline below takes psql's status, so a dump
-# cut off mid-stream left a partially seeded clone marked as seeded.
-set -eo pipefail
-# Wait for BOTH the source and the freshly-created clone Postgres to
-# actually accept connections before dumping. A per-PR clone is a brand-
-# new StatefulSet — its pod can be "ready" (the SS reports a ready
-# replica) a beat before Postgres is listening on TCP, and the source
-# can blip too. Without this wait the dump raced startup and died with
-# "Connection refused"; with BackoffLimit=0 that was a permanent
-# failure → an EMPTY preview DB. Poll pg_isready up to ~3 min each.
-wait_pg() { # host port user
-  i=0
-  until pg_isready -h "$1" -p "$2" -U "$3" -q; do
-    i=$((i+1))
-    if [ "$i" -ge 90 ]; then echo "==> $1:$2 never became ready" >&2; exit 1; fi
-    echo "==> waiting for $1:$2 ($i)…"; sleep 2
-  done
-}
-echo "==> waiting for source ${SRC_HOST}:${SRC_PORT:-5432} and clone ${DST_HOST}:${DST_PORT:-5432}"
-PGPASSWORD="${SRC_PASSWORD}" wait_pg "${SRC_HOST}" "${SRC_PORT:-5432}" "${SRC_USER}"
-PGPASSWORD="${DST_PASSWORD}" wait_pg "${DST_HOST}" "${DST_PORT:-5432}" "${DST_USER}"
-# Match the client to the servers, as the kusoaddon backup CronJob does.
-# The image ships 16/17/18 under /usr/libexec/postgresql<major>/; the
-# default pg_dump is 18, which writes SET transaction_timeout — unknown
-# before PG17 — so an 18 dump restored into a PG16 clone aborts under
-# ON_ERROR_STOP before creating anything. pg_dump must also be >= the
-# source, so use the newer of the two majors.
-pgbin() { # major tool
-  if [ -n "$1" ] && [ -x "/usr/libexec/postgresql$1/$2" ]; then echo "/usr/libexec/postgresql$1/$2"; return; fi
-  for v in 18 17 16; do
-    if [ -x "/usr/libexec/postgresql$v/$2" ]; then echo "/usr/libexec/postgresql$v/$2"; return; fi
-  done
-  echo "$2"
-}
-pgmajor() { # host user password db
-  n=$(PGPASSWORD="$3" $(pgbin "" psql) -h "$1" -U "$2" -d "$4" -tAc "SHOW server_version_num" 2>/dev/null | tr -dc '0-9')
-  [ -n "$n" ] && echo $((n / 10000))
-}
-SRC_MAJOR=$(pgmajor "${SRC_HOST}" "${SRC_USER}" "${SRC_PASSWORD}" "${SRC_DB}")
-DST_MAJOR=$(pgmajor "${DST_HOST}" "${DST_USER}" "${DST_PASSWORD}" "${DST_DB}")
-MAJOR="${DST_MAJOR}"
-if [ -n "${SRC_MAJOR}" ] && { [ -z "${MAJOR}" ] || [ "${SRC_MAJOR}" -gt "${MAJOR}" ]; }; then MAJOR="${SRC_MAJOR}"; fi
-PG_DUMP=$(pgbin "${MAJOR}" pg_dump)
-PSQL=$(pgbin "${MAJOR}" psql)
-echo "==> dumping ${SRC_HOST}/${SRC_DB} (pg${SRC_MAJOR:-?}) → ${DST_HOST}/${DST_DB} (pg${DST_MAJOR:-?}) with ${PG_DUMP}"
-PGPASSWORD="${SRC_PASSWORD}" "${PG_DUMP}" --no-owner --no-acl --clean --if-exists \
-  -h "${SRC_HOST}" -U "${SRC_USER}" "${SRC_DB}" \
-  | PGPASSWORD="${DST_PASSWORD}" "${PSQL}" -v ON_ERROR_STOP=1 \
-  -h "${DST_HOST}" -U "${DST_USER}" "${DST_DB}"
-echo "==> done"
-`},
+						Args: []string{seedScript},
 						// Source HOST/USER/DB from each addon's -conn Secret
 						// rather than constructing them. The Service name is
 						// just the addon CR name (HA writes "<name>-rw" into
@@ -992,6 +1031,9 @@ echo "==> done"
 							envFromSecret("DST_USER", addons.ConnSecretName(cloneFQN), "POSTGRES_USER"),
 							envFromSecret("DST_DB", addons.ConnSecretName(cloneFQN), "POSTGRES_DB"),
 							envFromSecret("DST_PASSWORD", addons.ConnSecretName(cloneFQN), "POSTGRES_PASSWORD"),
+							// Only appRole clones have the admin Secret.
+							envFromSecretOptional("DST_ADMIN_USER", cloneFQN+"-admin", "ADMIN_USER"),
+							envFromSecretOptional("DST_ADMIN_PASSWORD", cloneFQN+"-admin", "ADMIN_PASSWORD"),
 						},
 						SecurityContext: &corev1.SecurityContext{
 							AllowPrivilegeEscalation: ptrBool(false),

@@ -21,11 +21,11 @@ import (
 const adminSecretSuffix = "-admin"
 
 // newAddonGetsAppRole: only a native single-node postgres or a mysql that
-// kuso provisions itself gets the non-superuser app role. Env-scoped clones
-// (previews, env groups) are seeded from a dump of their source, which may
-// need superuser to replay, so they keep the legacy shape.
+// kuso provisions itself gets the non-superuser app role. An env-scoped clone
+// (preview, named env) follows its source: the dump of a source whose conn
+// user is a superuser may need one to replay.
 func newAddonGetsAppRole(req CreateAddonRequest, isExternal bool) bool {
-	if isExternal || req.UseInstanceAddon != "" || req.ExtraLabels[kube.LabelEnv] != "" {
+	if isExternal || req.UseInstanceAddon != "" || (req.ExtraLabels[kube.LabelEnv] != "" && !req.CloneAppRole) {
 		return false
 	}
 	switch req.Kind {
