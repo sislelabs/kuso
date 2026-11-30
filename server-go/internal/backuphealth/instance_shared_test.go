@@ -37,6 +37,7 @@ func instanceKube(t *testing.T, addons []*unstructured.Unstructured, objs ...run
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 		kube.GVRProjects: "KusoProjectList",
 		kube.GVRAddons:   "KusoAddonList",
+		kube.GVRServices: "KusoServiceList",
 	})
 	for _, a := range addons {
 		if err := dyn.Tracker().Create(kube.GVRAddons, a, "kuso"); err != nil {

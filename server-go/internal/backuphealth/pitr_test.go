@@ -17,7 +17,7 @@ import (
 )
 
 func TestApplyPITR(t *testing.T) {
-	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{kube.GVRAddons: "KusoAddonList"})
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{kube.GVRAddons: "KusoAddonList", kube.GVRServices: "KusoServiceList"})
 	for name, on := range map[string]bool{"p-on": true, "p-off": false, "p-err": true} {
 		m, _ := runtime.DefaultUnstructuredConverter.ToUnstructured(&kube.KusoAddon{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "kuso"},
