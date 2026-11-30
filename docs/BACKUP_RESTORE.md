@@ -224,7 +224,7 @@ The same controls are in the service's settings, under Volumes. Backup storage m
 
 **Retention.** Each scheduled run deletes backups older than `retentionDays`, except the newest three of each kind (scheduled, manual, pre-restore). 0 keeps them forever.
 
-**Deleting an environment** deletes its disks. The backups and their key stay. A new environment of the same name doesn't see them until an instance admin adopts them (the command in Path C); until then `kuso backup` lists them as orphans, as `.volumes/<environment>`.
+**Deleting an environment** deletes its disks. The backups and their key stay. A new environment of the same name doesn't see them until an instance admin adopts them (the command in Path C); until then `kuso api GET admin/backups/orphans` lists them as `.volumes/<environment>`.
 
 **Health.** `kuso backup health` shows every production volume. One without a working backup is not healthy there; only a scheduled backup that fails sends the backup alert.
 
