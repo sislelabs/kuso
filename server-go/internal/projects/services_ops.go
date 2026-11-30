@@ -518,6 +518,11 @@ func (s *Service) AddService(ctx context.Context, project string, req CreateServ
 		}
 		if req.Scale.Max > 0 {
 			scale.Max = req.Scale.Max
+			if scale.MinValue() > scale.Max {
+				return nil, fmt.Errorf("%w: scale.min (%d) must not exceed scale.max (%d)", ErrInvalid, scale.MinValue(), scale.Max)
+			}
+		} else if scale.MinValue() > scale.Max {
+			scale.Max = scale.MinValue()
 		}
 		if req.Scale.TargetCPU > 0 {
 			scale.TargetCPU = req.Scale.TargetCPU
@@ -3113,6 +3118,9 @@ func (s *Service) PatchService(ctx context.Context, project, service string, req
 			}
 			if req.Scale.Max != nil {
 				svc.Spec.Scale.Max = *req.Scale.Max
+			}
+			if sc := svc.Spec.Scale; (req.Scale.Min != nil || req.Scale.Max != nil) && sc.Max > 0 && sc.MinValue() > sc.Max {
+				return fmt.Errorf("%w: scale.min (%d) must not exceed scale.max (%d); change both together", ErrInvalid, sc.MinValue(), sc.Max)
 			}
 			if req.Scale.TargetCPU != nil {
 				svc.Spec.Scale.TargetCPU = *req.Scale.TargetCPU
