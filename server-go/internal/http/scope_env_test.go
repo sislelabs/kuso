@@ -72,6 +72,9 @@ func (g *envScopeRig) token(t *testing.T, s auth.TokenScope) string {
 //	web-staging  the env-group "staging" clone of web, also on main
 //	api          production (main) and "old", an unlabelled legacy env
 //
+// Addons: db-qa is qa's own; db is production's; db-used is qa's copy that
+// production mounts, db-ext and db-inst are qa's but live elsewhere.
+//
 // The DB is empty, so a request that gets past the environment check fails
 // with a 500, never with the scope's 403.
 func newEnvScopeRig(t *testing.T) *envScopeRig {
@@ -110,13 +113,14 @@ func newEnvScopeRig(t *testing.T) *envScopeRig {
 	svc("worker", "", "web")
 	svc("web-staging", "staging", "")
 	svc("api", "", "")
+	conns := map[string]string{"alpha-web-production": "alpha-db-used-conn", "alpha-web-qa": "alpha-db-qa-conn"}
 	env := func(name, short, label, branch string) {
 		l := map[string]string{kube.LabelProject: "alpha", kube.LabelService: short}
 		if label != "" {
 			l[kube.LabelEnv] = label
 		}
 		seed(kube.GVREnvironments, "KusoEnvironment", name, l, nil, &kube.KusoEnvironment{Spec: kube.KusoEnvironmentSpec{
-			Project: "alpha", Service: "alpha-" + short, Kind: "production", Branch: branch,
+			Project: "alpha", Service: "alpha-" + short, Kind: "production", Branch: branch, EnvFromSecrets: []string{conns[name]},
 			Image: &kube.KusoImage{Repository: "r/alpha/" + short, Tag: "t"}}})
 	}
 	env("alpha-web-production", "web", "production", "main")
@@ -126,6 +130,19 @@ func newEnvScopeRig(t *testing.T) *envScopeRig {
 	env("alpha-web-staging-production", "web-staging", "staging", "main")
 	env("alpha-api-production", "api", "production", "main")
 	env("alpha-api-old", "api", "", "old")
+	addon := func(short, label string, spec kube.KusoAddonSpec) {
+		l := map[string]string{kube.LabelProject: "alpha"}
+		if label != "" {
+			l[kube.LabelEnv] = label
+		}
+		spec.Project, spec.Kind = "alpha", "postgres"
+		seed(kube.GVRAddons, "KusoAddon", "alpha-"+short, l, nil, &kube.KusoAddon{Spec: spec})
+	}
+	addon("db", "", kube.KusoAddonSpec{})
+	addon("db-qa", "qa", kube.KusoAddonSpec{})
+	addon("db-used", "qa", kube.KusoAddonSpec{})
+	addon("db-ext", "qa", kube.KusoAddonSpec{External: &kube.KusoAddonExternal{SecretName: "s"}})
+	addon("db-inst", "qa", kube.KusoAddonSpec{UseInstanceAddon: "pg"})
 	build := func(name, short, branch string) {
 		seed(kube.GVRBuilds, "KusoBuild", name, nil, map[string]string{"kuso.sislelabs.com/build-phase": "running"},
 			&kube.KusoBuild{Spec: kube.KusoBuildSpec{Project: "alpha", Service: "alpha-" + short, Branch: branch, Ref: strings.Repeat("a", 40)}})
@@ -156,7 +173,7 @@ func newEnvScopeRig(t *testing.T) *envScopeRig {
 	h := NewRouter(Deps{
 		DB: &db.DB{}, LogDB: &db.LogDB{}, Issuer: iss, Kube: kc, Namespace: "kuso",
 		Projects: projects.New(kc, "kuso"), Secrets: secrets.New(kc, "kuso"), Builds: builds.New(kc, "kuso"),
-		Logs: logs.New(kc, "kuso"), Addons: &addons.Service{}, Crons: &crons.Service{},
+		Logs: logs.New(kc, "kuso"), Addons: addons.New(kc, "kuso"), Crons: &crons.Service{},
 		Runs: runs.New(kc, "kuso", nil), ProjectSecrets: &projectsecrets.Service{},
 		UsageHistory: &podusage.Store{}, RegistryAuth: &registryauth.Store{}, InstanceSecrets: &instancesecrets.Service{},
 		Logger: slog.New(slog.DiscardHandler), BaseCtx: t.Context(),
@@ -190,6 +207,7 @@ func TestEnvLimitedTokenCannotTouchProduction(t *testing.T) {
 	tok := g.token(t, auth.TokenScope{Access: auth.AccessFull, Environments: []string{"qa", "staging"}})
 
 	type target struct{ service, env, build, run string }
+	addonNames := []string{"db", "db-used", "db-ext", "db-inst", "alpha-db", "nope"}
 	targets := []target{
 		{"web", "", "b-prod", "r-prod"},
 		{"web", "production", "b-orphan", "r-old"},
@@ -212,8 +230,9 @@ func TestEnvLimitedTokenCannotTouchProduction(t *testing.T) {
 			}
 			continue
 		}
-		for _, tg := range targets {
-			vars := map[string]string{"project": "alpha", "service": tg.service, "env": tg.env, "build": tg.build, "run": tg.run, "name": "FOO"}
+		for i, tg := range targets {
+			vars := map[string]string{"project": "alpha", "service": tg.service, "env": tg.env, "build": tg.build, "run": tg.run, "name": "FOO",
+				"addon": addonNames[i%len(addonNames)]}
 			if strings.Contains(pattern, "{env}") && (tg.env == "" || strings.Contains(tg.env, ":")) {
 				continue
 			}
@@ -325,6 +344,29 @@ func TestEnvLimitedTokenReachesItsEnvironments(t *testing.T) {
 		{"GET", s + "web/events?env=qa", ""},
 		{"GET", s + "web/env?env=qa", ""},
 		{"GET", s + "web/envs/qa/access", ""},
+		{"GET", s + "web/logs/search?env=qa", ""},
+		{"GET", s + "web/logs/search?env=staging", ""},
+		{"GET", "/api/projects/alpha/logs/search?env=qa", ""},
+		{"GET", s + "web/errors?env=qa", ""},
+		{"GET", s + "web/errors/abc?env=qa", ""},
+		{"GET", "/api/projects/alpha/errors/summary?env=qa", ""},
+		{"GET", s + "web/requests?env=qa", ""},
+		{"GET", "/api/projects/alpha/requests?env=qa", ""},
+		{"GET", "/api/projects/alpha/metrics?env=qa", ""},
+		{"GET", "/api/projects/alpha/top?env=qa", ""},
+		{"GET", "/api/kubernetes/envs/alpha-web-qa/metrics", ""},
+		{"GET", "/api/kubernetes/envs/alpha-web-qa/timeseries", ""},
+		{"GET", s + "web/usage/history?env=alpha-web-qa", ""},
+		{"GET", s + "web/envs/qa/domains/status", ""},
+		{"POST", s + "web/wake?env=qa", ""},
+		{"GET", "/api/projects/alpha/addons/db-qa/events", ""},
+		{"GET", "/api/projects/alpha/addons/db-qa/logs", ""},
+		{"GET", "/api/projects/alpha/addons/alpha-db-qa/pods", ""},
+		{"GET", "/api/projects/alpha/addons/db-qa/sql/databases", ""},
+		{"GET", "/api/projects/alpha/addons/db-qa/sql/tables", ""},
+		{"GET", "/api/projects/alpha/addons/db-qa/sql/columns?schema=s&table=t", ""},
+		{"GET", "/api/projects/alpha/addons/db-qa/sql/rows?schema=s&table=t", ""},
+		{"POST", "/api/projects/alpha/addons/db-qa/sql/query", `{"query":"SELECT 1"}`},
 		{"PUT", s + "web/envs/qa/password", `{}`},
 		{"DELETE", s + "web/envs/qa/password", ""},
 		{"PUT", s + "web/envs/staging/maintenance", `{"enabled":true}`},

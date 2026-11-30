@@ -25,6 +25,8 @@ type RequestsHandler struct {
 	LogDB  *db.LogDB
 	Kube   *kube.Client
 	Logger *slog.Logger
+	// Namespace is the home namespace, to resolve a limited token's env.
+	Namespace string
 
 	mu      sync.Mutex
 	state   requestCollection
@@ -78,11 +80,7 @@ func (h *RequestsHandler) Mount(r chi.Router) {
 }
 
 func (h *RequestsHandler) Service(w http.ResponseWriter, r *http.Request) {
-	project, service := chi.URLParam(r, "project"), chi.URLParam(r, "service")
-	if !strings.HasPrefix(service, project+"-") {
-		service = project + "-" + service
-	}
-	h.list(w, r, project, service)
+	h.list(w, r, chi.URLParam(r, "project"), chi.URLParam(r, "service"))
 }
 
 func (h *RequestsHandler) Project(w http.ResponseWriter, r *http.Request) {
@@ -92,8 +90,15 @@ func (h *RequestsHandler) Project(w http.ResponseWriter, r *http.Request) {
 func (h *RequestsHandler) list(w http.ResponseWriter, r *http.Request, project, service string) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
+	service, env, ok := storedEnvFilter(ctx, w, h.Kube, h.Namespace, project, service, r.URL.Query().Get("env"))
+	if !ok {
+		return
+	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleViewer) {
 		return
+	}
+	if service != "" {
+		service = kube.ServiceFQN(project, service)
 	}
 	q, err := requestQuery(r.URL.Query())
 	if err != nil {
@@ -104,7 +109,7 @@ func (h *RequestsHandler) list(w http.ResponseWriter, r *http.Request, project, 
 		writeErr(w, http.StatusServiceUnavailable, "request log storage not configured")
 		return
 	}
-	q.Project, q.Service = project, service
+	q.Project, q.Service, q.Env = project, service, env
 	rows, err := h.LogDB.SearchHTTPRequests(ctx, q)
 	if errors.Is(err, db.ErrLogSearchTooBroad) || errors.Is(err, context.DeadlineExceeded) {
 		writeErr(w, http.StatusUnprocessableEntity, "search too broad: narrow the time range or pick a service")

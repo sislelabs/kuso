@@ -38,6 +38,9 @@ var scopedRoutes = map[string]Access{
 	"GET /api/errors/summary":   AccessRead,
 	"GET /api/uptime":           AccessRead,
 	"GET /api/vulns":            AccessRead,
+	// The env's own project decides (requireEnvAccessAnyNS).
+	"GET /api/kubernetes/envs/{env}/metrics":    AccessRead,
+	"GET /api/kubernetes/envs/{env}/timeseries": AccessRead,
 	// Refuses a path the scope could not open (checkWSPath).
 	"POST /api/ws/ticket": AccessRead,
 

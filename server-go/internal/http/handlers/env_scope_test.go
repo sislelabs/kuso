@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -16,6 +17,7 @@ import (
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/builds"
+	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/projects"
 	"kuso/server/internal/runs"
@@ -188,5 +190,74 @@ func TestEnvLimitedMetadataIsMasked(t *testing.T) {
 		if w.Code != 200 || strings.Contains(w.Body.String(), "value-of-") {
 			t.Errorf("%s: %d %s", path, w.Code, w.Body)
 		}
+	}
+}
+
+// Stored rows are read with the checked env's own label and service, not
+// the caller's words for it.
+func TestEnvLimitedTokenReadsOnlyItsRows(t *testing.T) {
+	f := newEnvScopeFixture(t)
+	d := openTestDB(t)
+	seedInstanceAdmin(t, d, "root")
+	ldb := d.AsLogDB()
+	ctx := t.Context()
+	if _, err := d.ExecContext(ctx, `TRUNCATE "HttpRequest"`); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	var lines []db.LogLine
+	for _, env := range []string{"production", "qa", "demo", "", "p1-web-production"} {
+		lines = append(lines, db.LogLine{Ts: now, Pod: "pod", Project: "p1", Service: "p1-web", Env: env, Line: "line of <" + env + ">"})
+		if err := ldb.InsertHTTPRequests(ctx, []db.HTTPRequest{{Ts: now, Project: "p1", Service: "p1-web", Env: env, Host: "h", Method: "GET", Path: "/of <" + env + ">", Status: 500, Pod: "tr"}}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := d.ExecContext(ctx, `INSERT INTO "ErrorEvent" (ts, project, service, env, pod, fingerprint, message, "rawLine") VALUES ($1,'p1','p1-web',$2,'pod',$3,$4,'raw')`,
+			now, env, "fp", "err of <"+env+">"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := ldb.InsertLogLines(ctx, lines); err != nil {
+		t.Fatal(err)
+	}
+	r := chi.NewRouter()
+	(&LogSearchHandler{DB: d, LogDB: ldb, Logger: quietLogger(), Kube: f.k, Namespace: "kuso"}).Mount(r)
+	(&RequestsHandler{DB: d, LogDB: ldb, Logger: quietLogger(), Kube: f.k, Namespace: "kuso"}).Mount(r)
+	(&ErrorsHandler{DB: d, Logger: quietLogger(), Kube: f.k, Namespace: "kuso"}).Mount(r)
+	get := func(envs []string, path string) *httptest.ResponseRecorder {
+		c := &auth.Claims{UserID: "root", Scope: &auth.TokenScope{Access: auth.AccessRead, Environments: envs}}
+		req := httptest.NewRequest("GET", "/api/projects/p1"+path, nil)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req.WithContext(auth.WithClaimsForTest(req.Context(), c)))
+		return w
+	}
+	for _, path := range []string{
+		"/logs/search", "/services/web/logs/search", "/requests", "/services/web/requests",
+		"/services/web/errors", "/services/web/errors/fp",
+	} {
+		for _, env := range []string{"qa", "p1-web-qa"} {
+			if env != "qa" && !strings.Contains(path, "services") {
+				continue
+			}
+			w := get([]string{"qa"}, path+"?env="+env)
+			body := strings.ReplaceAll(strings.ReplaceAll(w.Body.String(), `\u003c`, "<"), `\u003e`, ">")
+			if w.Code != 200 || !strings.Contains(body, "<qa>") && !strings.Contains(path, "errors/fp") || strings.Count(body, "<") > strings.Count(body, "<qa>") {
+				t.Errorf("%s?env=%s: %d %s", path, env, w.Code, body)
+			}
+			if strings.Contains(path, "errors/fp") && strings.Count(body, `"rawLine"`) != 1 {
+				t.Errorf("%s: %s", path, body)
+			}
+		}
+		for _, env := range []string{"", "production", "p1-web-production", "demo", "nope"} {
+			if w := get([]string{"qa"}, path+"?env="+env); w.Code != 403 {
+				t.Errorf("%s?env=%s: %d %s", path, env, w.Code, w.Body)
+			}
+		}
+		// Rows tagged with production's CR name are production's.
+		if w := get([]string{auth.EnvNonProduction}, path+"?env=p1-web-production"); w.Code != 403 {
+			t.Errorf("%s: %d %s", path, w.Code, w.Body)
+		}
+	}
+	if w := get([]string{"qa"}, "/errors/summary?env=qa"); w.Code != 200 || !strings.Contains(w.Body.String(), `"occurrences":1`) {
+		t.Errorf("summary: %d %s", w.Code, w.Body)
 	}
 }

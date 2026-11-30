@@ -1542,6 +1542,9 @@ func (h *BackupsHandler) SQLTables(w http.ResponseWriter, r *http.Request) {
 	addon := chi.URLParam(r, "addon")
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
+	if !requireEnvScope(ctx, w, addonEnvTargets(h.Kube, h.Namespace, project, addon)) {
+		return
+	}
 	// The SQL browser can SELECT any row — including secret-bearing app
 	// tables (users.password_hash, tokens, etc.). That's the same class
 	// of leak as reading env values, so it's ADMIN-ONLY in role-system v2.
@@ -1700,6 +1703,10 @@ type SQLQueryResponse struct {
 func (h *BackupsHandler) SQLQuery(w http.ResponseWriter, r *http.Request) {
 	project := chi.URLParam(r, "project")
 	addon := chi.URLParam(r, "addon")
+
+	if !requireEnvScope(r.Context(), w, addonEnvTargets(h.Kube, h.Namespace, project, addon)) {
+		return
+	}
 
 	var req SQLQueryRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {

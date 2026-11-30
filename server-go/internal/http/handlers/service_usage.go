@@ -37,13 +37,20 @@ func (h *ServiceUsageHandler) History(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	project := chi.URLParam(r, "project")
 	service := chi.URLParam(r, "service")
+	env := r.URL.Query().Get("env")
+	scoped, ok := scopedEnv(ctx, w, h.Kube, h.Namespace, project, service, env)
+	if !ok {
+		return
+	}
+	if scoped != nil {
+		service, env = scoped.Spec.Service, scoped.Name
+	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleViewer) {
 		return
 	}
 	if !requireParent(ctx, w, h.Kube, h.Namespace, project, service) {
 		return
 	}
-	env := r.URL.Query().Get("env")
 	if env == "" {
 		writeErr(w, http.StatusBadRequest, "missing env")
 		return

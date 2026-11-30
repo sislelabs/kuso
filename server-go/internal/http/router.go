@@ -747,9 +747,9 @@ func mountAuthenticatedRoutes(
 			}
 			sshH := &httphandlers.SSHKeysHandler{DB: d.DB, Audit: d.Audit, Logger: d.Logger}
 			sshH.Mount(r)
-			logSearchH := &httphandlers.LogSearchHandler{DB: d.DB, LogDB: d.LogDB, Logger: d.Logger}
+			logSearchH := &httphandlers.LogSearchHandler{DB: d.DB, LogDB: d.LogDB, Logger: d.Logger, Kube: d.Kube, Namespace: d.Namespace}
 			logSearchH.Mount(r)
-			(&httphandlers.RequestsHandler{DB: d.DB, LogDB: d.LogDB, Kube: d.Kube, Logger: d.Logger}).Mount(r)
+			(&httphandlers.RequestsHandler{DB: d.DB, LogDB: d.LogDB, Kube: d.Kube, Logger: d.Logger, Namespace: d.Namespace}).Mount(r)
 			alertsH := &httphandlers.AlertsHandler{DB: d.DB, Audit: d.Audit, Logger: d.Logger, Notify: d.Notify}
 			alertsH.Mount(r)
 			errH := &httphandlers.ErrorsHandler{DB: d.DB, Logger: d.Logger, Kube: d.Kube, Namespace: d.Namespace}
