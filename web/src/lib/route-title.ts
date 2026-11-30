@@ -1,4 +1,31 @@
-import { SETTINGS_NAV } from "@/components/settings/nav";
+// Section names as the settings nav shows them. Copied rather than imported:
+// the nav carries icons and permissions every page would then load. The test
+// keeps the two equal.
+export const SETTINGS_TITLES: Record<string, string> = {
+  "/settings/config": "Cluster config",
+  "/settings/nodes": "Nodes",
+  "/settings/database": "Shared database",
+  "/settings/instance-secrets": "Instance secrets",
+  "/settings/builds": "Builds",
+  "/settings/sessions": "Sessions",
+  "/settings/backups": "Backups",
+  "/settings/updates": "Updates",
+  "/settings/usage": "Usage & cost",
+  "/settings/health": "Health",
+  "/settings/vulnerabilities": "Vulnerabilities",
+  "/settings/users": "Users",
+  "/settings/groups": "Groups",
+  "/settings/activity": "Activity",
+  "/settings/github": "GitHub App",
+  "/settings/notifications": "Notifications",
+  "/settings/alerts": "Alert rules",
+  "/settings/drains": "Log & metrics drains",
+  "/settings/incident-agent": "Incident agent",
+  "/settings/import": "Import from Coolify",
+  "/settings/import-compose": "Import docker-compose",
+  "/settings/profile": "Profile",
+  "/settings/tokens": "API tokens",
+};
 
 const STATIC: Record<string, string> = {
   "/": "",
@@ -35,8 +62,8 @@ export function routeTitle(pathname: string, open?: string | null): string | nul
   const [root, a, b, c, ...rest] = path.slice(1).split("/").map(decode);
   if (rest.length > 0) return null;
   if (root === "settings") {
-    const item = SETTINGS_NAV.find((it) => it.href === path);
-    return item ? join(item.title, "Settings") : null;
+    const title = SETTINGS_TITLES[path];
+    return title ? join(title, "Settings") : null;
   }
   if (root === "invite" && a && !b) return join("Accept invite");
   if (root !== "projects" || !a) return null;

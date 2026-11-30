@@ -1,5 +1,6 @@
 "use client";
 
+import { plural } from "@/lib/format";
 import Link from "next/link";
 import { Star } from "lucide-react";
 import { useLiveProjectDomain } from "@/features/projects/liveDomain";
@@ -30,10 +31,10 @@ function ServiceNode({ project, s, errs }: { project: string; s: ServiceTile; er
     <li className="min-w-0">
       <Link
         href={`/projects/${project}?service=${encodeURIComponent(s.name)}`}
-        title={[`${s.name}: ${meta.label}`, errs > 0 ? `${errs.toLocaleString()} errors in 24h` : "", s.detail ?? ""]
+        title={[`${s.name}: ${meta.label}`, errs > 0 ? `${plural(errs, "error")} in 24h` : "", s.detail ?? ""]
           .filter(Boolean)
           .join("\n")}
-        aria-label={`${s.name}, ${meta.label}${errs > 0 ? `, ${errs} errors in the last 24 hours` : ""}`}
+        aria-label={`${s.name}, ${meta.label}${errs > 0 ? `, ${plural(errs, "error")} in the last 24 hours` : ""}`}
         className={cn(
           "relative z-30 flex h-6 max-w-[9.5rem] items-center gap-1.5 overflow-hidden rounded-[5px] border pl-1.5 text-xs shadow-node outline-none transition-[border-color,box-shadow] focus-visible:ring-2 focus-visible:ring-[var(--ring)]",
           errs > 0 ? "pr-0" : "pr-2",
@@ -118,6 +119,7 @@ export function ProjectTile({
   onToggleStar,
   actions,
   onContextMenu,
+  heading: Heading,
 }: {
   model: ProjectCardModel;
   errors: ProjectErrorSummary | undefined;
@@ -125,6 +127,8 @@ export function ProjectTile({
   onToggleStar: () => void;
   actions: ProjectCardActions;
   onContextMenu: (e: React.MouseEvent) => void;
+  // h3 under a folder or Starred heading, h2 in a flat list.
+  heading: "h2" | "h3";
 }) {
   const domain = useLiveProjectDomain(model.name, model.primaryDomain);
   const metrics = model.metrics && model.metrics.pods > 0 ? model.metrics : null;
@@ -170,7 +174,7 @@ export function ProjectTile({
               )}
             />
             <div className="min-w-0 flex-1">
-              <h3
+              <Heading
                 className={cn(
                   "flex items-center gap-1.5 font-display text-[15px] font-semibold leading-tight",
                   stopped ? "text-[var(--text-secondary)]" : "text-[var(--text-primary)]",
@@ -179,14 +183,14 @@ export function ProjectTile({
               >
                 <span className="truncate">{model.name}</span>
                 {starred && <Star aria-label="Starred" className="hidden size-3 shrink-0 sm:block fill-current text-[var(--warning)]" />}
-              </h3>
+              </Heading>
               {domain ? (
                 <a
                   href={domain.href}
                   target="_blank"
                   rel="noopener noreferrer"
                   aria-label={`Visit ${domain.host} (opens in new tab)`}
-                  className="relative z-30 block w-fit max-w-full truncate rounded-sm font-mono text-[11.5px] text-[var(--text-tertiary)] outline-none hover:text-[var(--link)] hover:underline focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                  className="relative z-30 block min-h-6 w-fit max-w-full truncate leading-6 rounded-sm font-mono text-[11.5px] text-[var(--text-tertiary)] outline-none hover:text-[var(--link)] hover:underline focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
                 >
                   {domain.host}
                 </a>
