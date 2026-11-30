@@ -1,6 +1,11 @@
 package nodejoin
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -29,6 +34,60 @@ func TestPinnableK3sVersion(t *testing.T) {
 	} {
 		if got := PinnableK3sVersion(in); got != want {
 			t.Errorf("PinnableK3sVersion(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// SEC-R2-9: both installers run the same pinned script, and neither pipes
+// a download into a shell.
+func TestK3sInstallerPinnedEverywhere(t *testing.T) {
+	for _, f := range []string{"../../../hack/install.sh", "../installscripts/scripts/install.sh"} {
+		src, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{K3sInstallerURL, K3sInstallerSHA256} {
+			if !strings.Contains(string(src), want) {
+				t.Errorf("%s doesn't pin %s", f, want)
+			}
+		}
+		for i, line := range strings.Split(string(src), "\n") {
+			if l := strings.TrimSpace(line); !strings.HasPrefix(l, "#") && strings.Contains(l, "https://get.k3s.io") {
+				t.Errorf("%s:%d downloads an unpinned installer: %s", f, i+1, l)
+			}
+		}
+	}
+	if cmd := BuildInstallCommand("https://kp:6443", "tok", nil, "", ""); strings.Contains(cmd, "| sh ") || strings.Contains(cmd, "get.k3s.io") {
+		t.Errorf("join pipes a download into a shell: %s", cmd)
+	}
+}
+
+// The join command runs the downloaded script only when its hash matches.
+func TestBuildInstallCommand_ChecksHash(t *testing.T) {
+	if _, err := exec.LookPath("sha256sum"); err != nil {
+		t.Skip("no sha256sum")
+	}
+	dir := t.TempDir()
+	script := "#!/bin/sh\necho \"ran $K3S_URL $INSTALL_K3S_EXEC\"\n"
+	sum := sha256.Sum256([]byte(script))
+	// Stands in for the download: writes the script to -o's argument.
+	curl := "#!/bin/sh\nwhile [ $# -gt 1 ]; do [ \"$1\" = -o ] && out=$2; shift; done\ncat \"" + dir + "/payload\" > \"$out\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "curl"), []byte(curl), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	good := strings.Replace(BuildInstallCommand("https://kp:6443", "tok", nil, "n1", ""), K3sInstallerSHA256, hex.EncodeToString(sum[:]), 1)
+	for _, c := range []struct {
+		payload string
+		ok      bool
+	}{{script, true}, {script + "evil\n", false}} {
+		if err := os.WriteFile(filepath.Join(dir, "payload"), []byte(c.payload), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("bash", "-c", good)
+		cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"))
+		out, err := cmd.CombinedOutput()
+		if (err == nil) != c.ok || strings.Contains(string(out), "ran https://kp:6443") != c.ok {
+			t.Errorf("payload ok=%v: err=%v out=%s", c.ok, err, out)
 		}
 	}
 }
