@@ -403,6 +403,14 @@ func refuseExecFields(w http.ResponseWriter, fields []string) {
 		strings.Join(fields, ", ")))
 }
 
+// refuseNewBranch answers a non-admin who picked a branch the service
+// doesn't already deploy with those secrets.
+func refuseNewBranch(w http.ResponseWriter, service, branch string) {
+	writeErr(w, http.StatusForbidden, fmt.Sprintf(
+		"forbidden: deploying branch %q of %s requires the project admin role, because its code would run with the service's secrets",
+		branch, service))
+}
+
 // refuseExecUnlessAdmin writes the exec-field 403 and returns true when
 // fields is non-empty and the caller isn't a project admin.
 func refuseExecUnlessAdmin(ctx context.Context, w http.ResponseWriter, dbConn *db.DB, project string, fields []string) bool {
