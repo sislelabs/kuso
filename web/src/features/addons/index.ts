@@ -11,6 +11,8 @@ export {
   useToggleAddonSubscription,
   useAddonBackups,
   useBackupNow,
+  useBackupJobs,
+  useBackupJob,
 } from "./hooks";
 export { getAddonConnection, revealAddonSecret, isSensitiveConnectionKey } from "./connection";
 export type { AddonConnection } from "./connection";
@@ -24,6 +26,9 @@ export {
   backupNowState,
   backupSummary,
   describeCron,
+  isJobDone,
+  isPreRestoreBackup,
+  jobsToShow,
 } from "./backups";
 export {
   getPitr,
@@ -51,9 +56,9 @@ export {
 } from "./upgrade";
 export type { AddonUpgrade, UpgradePhase, StartUpgradeBody } from "./upgrade";
 export type { PitrState, PitrStatus, PitrWindow, PitrRestore } from "./pitr";
-export type { BackupNowState, BackupSummary, BackupsListState } from "./backups";
+export type { BackupJob, BackupNowState, BackupSummary, BackupsListState } from "./backups";
 export { lastWords, useAddonEvents, useAddonLogs, useRestartAddon } from "./diagnose";
 export type { AddonEvent, AddonLog } from "./diagnose";
 export { useAddonHealth, runningImageOf } from "./status";
 export type { AddonHealth } from "./status";
-export { addonVersion, addonVersionLabel } from "./version";
+export { addonVersion, addonVersionLabel, POSTGRES_VERSIONS } from "./version";

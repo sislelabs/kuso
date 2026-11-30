@@ -1,5 +1,6 @@
 "use client";
 
+import { keepFocus } from "@/lib/keep-focus";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { Rocket } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -190,7 +191,7 @@ export function DeployImageForm({
           hint={
             host ? (
               <>
-                Your app will be at <span className="font-mono text-[var(--text-primary)]">https://{host}</span>
+                Your app will be at <span className="font-mono text-[var(--text-primary)]">{host}</span>
               </>
             ) : (
               nameProblem(name.trim() || "my-app") ? "Lowercase letters, digits and dashes." : "Its URL is assigned after create."
@@ -261,7 +262,7 @@ export function DeployImageForm({
         <p className="min-w-0 text-xs text-[var(--text-secondary)]">
           Creates the project and one service that runs this image. No build: it starts as soon as the image is pulled.
         </p>
-        <Button type="button" onClick={submit} disabled={submitting} className="h-9 shrink-0 px-4">
+        <Button type="button" onMouseDown={keepFocus} onClick={submit} disabled={submitting} className="h-9 shrink-0 px-4">
           <Rocket className="h-4 w-4" />
           {submitting ? "Creating…" : "Create & deploy"}
         </Button>

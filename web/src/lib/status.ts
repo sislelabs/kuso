@@ -102,7 +102,7 @@ export function addonStatusFromPods(input: {
 
 // The server's stuck facts (env.status.stuck / addon status.stuck).
 export interface StuckFacts {
-  // unschedulable | image_pull | config_error | crashloop | rollout_stalled
+  // unschedulable | image_pull | config_error | crashloop | rollout_stalled | not_listening | node_down
   reason: string;
   summary: string;
   // Raw scheduler / kubelet text, for a details disclosure.
@@ -126,12 +126,32 @@ export function stuckFacts(status: Record<string, unknown> | undefined): StuckFa
   };
 }
 
+// env.status.notListening: a new pod runs while its port refuses the
+// startup check. listeningPort is the one its own log names.
+export interface NotListening {
+  port: number;
+  listeningPort?: number;
+  summary: string;
+}
+
+export function notListening(status: Record<string, unknown> | undefined): NotListening | undefined {
+  const n = status?.notListening;
+  if (!n || typeof n !== "object") return undefined;
+  const o = n as Record<string, unknown>;
+  if (typeof o.port !== "number" || typeof o.summary !== "string") return undefined;
+  return {
+    port: o.port,
+    summary: o.summary,
+    ...(typeof o.listeningPort === "number" ? { listeningPort: o.listeningPort } : {}),
+  };
+}
+
 // The server's rollout facts (env.status.rollout): sent with state
 // "rollout_failing", and with "deploying" while the previous version
 // still serves (failing false).
 export interface RolloutFacts {
   failing: boolean;
-  // healthcheck | crash | image_pull | config_error | stalled
+  // healthcheck | crash | image_pull | config_error | stalled | not_listening
   kind?: string;
   // "the new version fails its health check (GET /health → 404)"
   cause?: string;

@@ -23,15 +23,15 @@ function probe(snapshot: unknown): SnapshotProbe | null {
 
 const OP_LABEL: Record<string, string> = {
   "": "Settings changed",
-  "service.envVars": "Env vars changed",
-  "service.envSecret": "Secret changed",
+  "service.envVars": "Variables changed",
+  "service.envSecret": "Variables changed",
   "service.sharedEnvKeys": "Shared vars changed",
   "service.subscribedAddons": "Addons changed",
   "service.domains": "Domains changed",
   "service.rename": "Renamed",
   "environment.create": "Environment created",
   "environment.domains": "Domains changed",
-  "environment.overrides": "Env vars changed",
+  "environment.overrides": "Variables changed",
   "environment.branch": "Branch changed",
   "environment.image": "Image changed in one environment",
 };
@@ -66,11 +66,17 @@ export function namedKeys(keys: string[]): string {
   return rest.length > 0 ? `${first} +${rest.length} more` : (first ?? "");
 }
 
+// changedNames are the variables a revision set or removed.
+export function changedNames(rev: Revision): string[] {
+  const keys = (rev.changedKeys ?? []).filter(Boolean);
+  return keys.length > 0 ? keys : (summaryItems(rev.summary ?? "") ?? []);
+}
+
 // variableLabel names the variables revisions changed: "variable FOO",
 // "variables FOO, BAR +2 more".
 export function variableLabel(revs: readonly Revision[]): string {
   const names = new Set<string>();
-  for (const r of revs) for (const n of r.changedKeys ?? summaryItems(r.summary ?? "") ?? []) names.add(n);
+  for (const r of revs) for (const n of changedNames(r)) names.add(n);
   const list = [...names];
   if (list.length === 0) return "variables";
   const shown = list.slice(0, 2).join(", ");
@@ -83,9 +89,9 @@ export function describeRevision(rev: Revision): RevisionView {
   const summary = rev.summary ?? "";
   const label = OP_LABEL[op] ?? "Config changed";
   const items = summaryItems(summary);
-  const changedKeys = (rev.changedKeys ?? []).filter(Boolean);
+  const changedKeys = changedNames(rev);
   let detail = "";
-  if (op === "service.envSecret" && changedKeys.length > 0) {
+  if (label === "Variables changed" && changedKeys.length > 0) {
     detail = namedKeys(changedKeys);
   } else if (items) {
     const noun = op.endsWith("domains") ? "domain" : op.endsWith("subscribedAddons") ? "addon" : "key";

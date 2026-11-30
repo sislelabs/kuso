@@ -19,7 +19,7 @@ import {
   getDetectedEnv,
   getDrift,
   getService,
-  getServiceEnv,
+  getServiceEnvFor,
   getServiceEnvOverrides,
   setEnvScopedVar,
   unsetEnvScopedVar,
@@ -27,6 +27,9 @@ import {
   listRuns,
   listServiceBranches,
   listServiceCrons,
+  listCronRuns,
+  runCronNow,
+  getCronRunLogs,
   getCronSource,
   listStorageClasses,
   patchService,
@@ -63,18 +66,14 @@ export function useService(project: string, service: string) {
   });
 }
 
-// reveal=true fetches values resolved to plaintext (admin-only). Keyed
-// separately from the masked read so flipping reveal doesn't clobber the
-// default cache entry and a non-admin's masked view is never served the
-// (would-be) revealed key. The server still masks for non-admins even
-// when reveal is asked, so this is safe to call for any role.
-export function useServiceEnv(project: string, service: string, reveal = false) {
+// The list as one environment reads it; see getServiceEnvFor. reveal asks for
+// plaintext, which the server only gives to callers with secrets:read, and
+// is part of the key so a masked view is never served a revealed one.
+export function useServiceEnvFor(project: string, service: string, env: string, reveal = true) {
   return useQuery({
-    queryKey: reveal
-      ? ([...serviceEnvQueryKey(project, service), "reveal"] as const)
-      : serviceEnvQueryKey(project, service),
-    queryFn: () => getServiceEnv(project, service, reveal),
-    enabled: !!project && !!service,
+    queryKey: [...serviceEnvQueryKey(project, service), "effective", env, reveal] as const,
+    queryFn: () => getServiceEnvFor(project, service, env, reveal),
+    enabled: !!project && !!service && !!env,
   });
 }
 
@@ -119,10 +118,10 @@ export function useUnsetEnvScopedVar(project: string, service: string, env: stri
 // interval (10s) so a save on the settings panel surfaces the
 // rolling-out indicator within one tick — slower would feel like
 // the UI ate the save.
-export function useDrift(project: string, service: string) {
+export function useDrift(project: string, service: string, env: string) {
   return useQuery({
-    queryKey: ["projects", project, "services", service, "drift"] as const,
-    queryFn: () => getDrift(project, service),
+    queryKey: ["projects", project, "services", service, "drift", env] as const,
+    queryFn: () => getDrift(project, service, env),
     enabled: !!project && !!service,
     refetchInterval: 10_000,
     refetchIntervalInBackground: false,
@@ -348,6 +347,39 @@ export function useServiceCrons(project: string, service: string) {
 
 // useCronSource fetches lazily (enabled once the row is expanded). The
 // key carries the image tag so a redeploy refetches the new commit's file.
+export const cronRunsQueryKey = (project: string, path: string) => ["projects", project, "cron-runs", path] as const;
+
+export function useCronRuns(project: string, path: string) {
+  return useQuery({
+    queryKey: cronRunsQueryKey(project, path),
+    queryFn: () => listCronRuns(path),
+    enabled: !!project && !!path,
+    refetchInterval: (q) => (q.state.data?.some((r) => r.phase === "Running") ? 3_000 : 15_000),
+    refetchIntervalInBackground: false,
+  });
+}
+
+export function useCronRunLogs(project: string, path: string, run: string, running: boolean) {
+  return useQuery({
+    queryKey: [...cronRunsQueryKey(project, path), run, "logs"] as const,
+    queryFn: () => getCronRunLogs(path, run),
+    refetchInterval: running ? 3_000 : false,
+  });
+}
+
+export function useRunCronNow(project: string, path: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    meta: selfHandledErrors,
+    mutationFn: () => runCronNow(path),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: cronRunsQueryKey(project, path) });
+      qc.invalidateQueries({ queryKey: ["projects", project, "crons"] });
+      qc.invalidateQueries({ queryKey: ["projects", project, "services"] });
+    },
+  });
+}
+
 export function useCronSource(project: string, service: string, name: string, imageTag: string, enabled: boolean) {
   return useQuery({
     queryKey: [...cronsQueryKey(project, service), name, "source", imageTag] as const,
@@ -362,10 +394,10 @@ export function useCronSource(project: string, service: string, name: string, im
 // observable, slow (15s) when everything is settled. The poller on
 // the server stamps phase annotations every 5s, so 3s on the client
 // catches transitions within one round-trip.
-export function useRuns(project: string, service: string) {
+export function useRuns(project: string, service: string, env: string) {
   return useQuery({
-    queryKey: runsQueryKey(project, service),
-    queryFn: () => listRuns(project, service),
+    queryKey: [...runsQueryKey(project, service), env] as const,
+    queryFn: () => listRuns(project, service, env),
     enabled: !!project && !!service,
     refetchInterval: (q) => {
       const list = q.state.data ?? [];
@@ -381,11 +413,11 @@ export function useRuns(project: string, service: string) {
   });
 }
 
-export function useCreateRun(project: string, service: string) {
+export function useCreateRun(project: string, service: string, env: string) {
   const qc = useQueryClient();
   return useMutation({
     meta: selfHandledErrors,
-    mutationFn: (body: CreateRunRequest) => createRun(project, service, body),
+    mutationFn: (body: CreateRunRequest) => createRun(project, service, env, body),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: runsQueryKey(project, service) });
     },

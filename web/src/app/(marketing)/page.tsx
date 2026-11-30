@@ -56,7 +56,7 @@ export default function LandingPage() {
             kuso runs on your own Kubernetes cluster. Push to <span className="font-mono">main</span> and
             it builds + rolls a new image. Open a PR and you get a preview URL. Add a Postgres with one
             click and <span className="font-mono">DATABASE_URL</span> shows up as an env var in every
-            service you subscribe (all, by default).
+            service you connect.
           </p>
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
             <Button size="lg" render={<Link href="/login" />} nativeButton={false}>
@@ -90,7 +90,7 @@ export default function LandingPage() {
             <Feature
               Icon={Database}
               title="Shared addons"
-              copy="One Postgres for the whole project. Connection env vars wired into every subscribed service (all, by default)."
+              copy="One Postgres for the whole project. Connection env vars wired into the services you connect."
             />
             <Feature
               Icon={Zap}

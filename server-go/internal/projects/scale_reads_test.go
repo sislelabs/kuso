@@ -139,7 +139,7 @@ func TestGetDrift_ReadsTheServiceFromTheInformer(t *testing.T) {
 	}
 	s := New(kc, "kuso")
 	dyn.ClearActions()
-	d, err := s.GetDrift(context.Background(), "alpha", "web")
+	d, err := s.GetDrift(context.Background(), "alpha", "web", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestGetDrift_ReadsTheServiceFromTheInformer(t *testing.T) {
 			t.Error("drift read the service live")
 		}
 	}
-	if _, err := s.GetDrift(context.Background(), "alpha", "gone"); !errors.Is(err, ErrNotFound) {
+	if _, err := s.GetDrift(context.Background(), "alpha", "gone", ""); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown service: %v", err)
 	}
 }

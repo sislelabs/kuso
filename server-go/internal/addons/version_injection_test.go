@@ -29,9 +29,12 @@ func TestAdd_RejectsVersionThatCouldInjectManifests(t *testing.T) {
 }
 
 func TestAdd_AcceptsRealEngineVersions(t *testing.T) {
-	for _, v := range []string{"", "16", "17", "7.2", "8.0.39", "v1.11.1", "RELEASE.2024-10-13T13-34-11Z", "v24.2.7", "3.13"} {
+	for v, kind := range map[string]string{
+		"": "postgres", "16": "postgres", "17": "postgres", "7.2": "redis", "8.0.39": "mysql", "v1.11.1": "meilisearch",
+		"RELEASE.2024-10-13T13-34-11Z": "s3", "v24.2.7": "redpanda", "3.13": "rabbitmq",
+	} {
 		s := fakeService(t, seedProj("alpha"))
-		if _, err := s.Add(context.Background(), "alpha", CreateAddonRequest{Name: "pg", Kind: "postgres", Version: v}); err != nil {
+		if _, err := s.Add(context.Background(), "alpha", CreateAddonRequest{Name: "pg", Kind: kind, Version: v}); err != nil {
 			t.Errorf("version %q: unexpected error %v", v, err)
 		}
 	}

@@ -27,7 +27,7 @@ import {
 import { danglingRef } from "./envvars/dangling";
 import { refIssue } from "./envvars/refIssue";
 import { EnvOnlyDialog, type EnvOnlyDraft } from "./envvars/EnvOnlyDialog";
-import { useService, useServiceEnv, useServiceEnvOverrides, useUnsetEnvScopedVar, useDetectedEnv, useDrift } from "@/features/services";
+import { useService, useServiceEnvFor, useServiceEnvOverrides, useUnsetEnvScopedVar, useDetectedEnv, useDrift } from "@/features/services";
 import { unsetServiceEnvVar } from "@/features/services/api";
 import { stageEnv, useStagedService, type StagedEnv } from "@/features/staged";
 import { StagedChangesBar } from "@/components/staged/StagedChangesBar";
@@ -92,7 +92,8 @@ import {
   type RefValueInputHandle,
 } from "@/components/service/envvars/refCatalog";
 import { restartNote, type RestartImpact } from "@/components/service/envvars/restartImpact";
-import { addonPageHref } from "@/components/service/workspace/hrefs";
+import { addonPageHref, servicePageHref } from "@/components/service/workspace/hrefs";
+import { isProductionResource } from "@/lib/env-group";
 import { claimEscape } from "@/lib/escape-layer";
 
 // Row + the pure transform helpers live in ./envVarTransforms; raw-mode
@@ -107,7 +108,10 @@ import { claimEscape } from "@/lib/escape-layer";
 interface PendingSave {
   valueWrites: { name: string; value: string }[];
   deletes: string[];
+  lost: string[];
 }
+
+const ENV_SECRET_SOURCE = "env-secret";
 
 type ViewMode = "table" | "raw";
 const VIEW_PREF_KEY = "kuso.envvars.view";
@@ -167,14 +171,15 @@ export function EnvVarsEditor({
   envOnly?: boolean;
 }) {
   const qc = useQueryClient();
-  // Always the reveal read: the server resolves every value to plaintext for
-  // callers with secrets:read and masks it for everyone else, so rows load
-  // with their real values and the eye only toggles masking.
-  const env = useServiceEnv(project, service, true);
+  // Always the reveal read, for the shown environment: the server resolves
+  // every value to what that environment's pods get for callers with
+  // secrets:read and masks it for everyone else, so rows load with their
+  // real values and the eye only toggles masking.
+  const env = useServiceEnvFor(project, service, envScope);
   const overrides = useServiceEnvOverrides(project, service, envScope);
   const detected = useDetectedEnv(project, service);
 
-  const drift = useDrift(project, service);
+  const drift = useDrift(project, service, envScope);
   const addons = useAddons(project);
   const perEnvSecrets = useQuery<{ keys: string[]; env: string | null }>({
     queryKey: ["projects", project, "services", service, "secrets", envScope],
@@ -253,7 +258,10 @@ export function EnvVarsEditor({
   const execNames = useExecEnvNames(canWrite && !canExec).data;
   // Reading the example file is an editor action server-side (it may hold
   // real values); image services have no repo to read it from.
-  const svcSpec = useService(project, service).data?.spec;
+  const svcCR = useService(project, service).data;
+  const svcSpec = svcCR?.spec;
+  // An env-group copy (api-staging) is its environment's own service.
+  const clone = !!svcCR && !isProductionResource(svcCR.metadata.labels);
   const canImportExample = canWriteEnv && !!svcSpec && svcSpec.runtime !== "image";
   const [rows, setRows] = useState<Row[]>([]);
   // Latest rows for callbacks that run after a blur settles.
@@ -306,6 +314,7 @@ export function EnvVarsEditor({
   useEffect(() => {
     if (!env.data) return;
     const incoming = (env.data.envVars ?? [])
+      .filter((v) => v.source !== ENV_SECRET_SOURCE)
       .map((v) => toRow(v, project, addonByConn, knownScopes))
       .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
     if (!dirty) {
@@ -351,7 +360,8 @@ export function EnvVarsEditor({
   const markDirty = () => setDirty(true);
 
   const update = (idx: number, patch: Partial<Row>) => {
-    setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, ...patch } : r)));
+    const typed = patch.value !== undefined && patch.value !== "" ? { lost: undefined } : {};
+    setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, ...patch, ...typed } : r)));
     if (Object.keys(patch).some((k) => k !== "visible" && k !== "id")) markDirty();
   };
   const remove = (idx: number) => {
@@ -372,6 +382,7 @@ export function EnvVarsEditor({
     // that shares a name with another still-present row.
     const present = new Set(current.map((r) => r.name.trim()).filter(Boolean));
     const valueWrites: { name: string; value: string }[] = [];
+    const lost: string[] = [];
     for (const r of current) {
       const name = r.name.trim();
       if (!name) {
@@ -385,6 +396,10 @@ export function EnvVarsEditor({
         return { error: `${name} is listed twice` };
       }
       seen.add(name);
+      if (r.lost && r.value === "") {
+        lost.push(name);
+        continue;
+      }
       // Opaque secret refs can only be kept or removed; removal goes
       // through the deletes channel below.
       if (r.fromSecret) continue;
@@ -410,7 +425,7 @@ export function EnvVarsEditor({
       const name = b.name.trim();
       if (name && !present.has(name)) deletes.push(name);
     }
-    return { valueWrites, deletes };
+    return { valueWrites, deletes, lost };
   };
 
   // Brings the raw text into rows. Returns the reconciled rows, or null
@@ -523,7 +538,18 @@ export function EnvVarsEditor({
     () => (overrides.data?.envVars ?? []).filter((v): v is typeof v & { name: string } => !!v.name),
     [overrides.data],
   );
-  const overrideNames = useMemo(() => new Set(overrideVars.map((v) => v.name)), [overrideVars]);
+  // Keys only this environment's own Secret carries (kuso secret set --env).
+  const envSecrets = useMemo(
+    () =>
+      (env.data?.envVars ?? []).filter(
+        (v): v is typeof v & { name: string } => v.source === ENV_SECRET_SOURCE && !!v.name,
+      ),
+    [env.data],
+  );
+  const overrideNames = useMemo(
+    () => new Set([...overrideVars, ...envSecrets].map((v) => v.name)),
+    [overrideVars, envSecrets],
+  );
   const rowNames = useMemo(() => new Set(rows.map((r) => r.name.trim()).filter(Boolean)), [rows]);
   const subscribed = useMemo(() => sharedSub.data?.subscribed ?? [], [sharedSub.data]);
   // Keyed by name, not row id: a refetch while dirty re-mints baseline ids,
@@ -550,7 +576,7 @@ export function EnvVarsEditor({
   type Item =
     | { kind: "var"; name: string; row: Row; index: number }
     | { kind: "shared"; name: string; source: "project" | "instance" }
-    | { kind: "override"; name: string; value: string; ref: boolean };
+    | { kind: "override"; name: string; value: string; ref: boolean; secret: boolean };
 
   // Keys the addon's conn Secret carries but leaves empty because the
   // addon doesn't provide them now (POOLER_* with the pooler off). They're
@@ -591,10 +617,13 @@ export function EnvVarsEditor({
       if (!rowNames.has(k)) out.push({ kind: "shared", name: k, source: sharedSourceOf.get(k) ?? "project" });
     }
     for (const v of overrideVars) {
-      out.push({ kind: "override", name: v.name, value: v.value ?? "", ref: !!v.valueFrom });
+      out.push({ kind: "override", name: v.name, value: v.value ?? "", ref: !!v.valueFrom, secret: false });
+    }
+    for (const v of envSecrets) {
+      out.push({ kind: "override", name: v.name, value: v.value ?? "", ref: false, secret: true });
     }
     return out.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
-  }, [rows, subscribed, rowNames, sharedSourceOf, overrideVars, editing, unprovidedIds]);
+  }, [rows, subscribed, rowNames, sharedSourceOf, overrideVars, envSecrets, editing, unprovidedIds]);
 
   // Rows added this session that are still open render on top, so typing
   // a name doesn't make the row jump into its sorted slot mid-edit.
@@ -1060,7 +1089,11 @@ export function EnvVarsEditor({
       if (canWrite && editing.has(r.id)) return renderEditRow(r, it.index);
       const isRef = r.value.startsWith("${{");
       const key = `var:${r.id}`;
-      const plaintext = isRef ? r.resolved : r.value;
+      // What this environment's pods read; an edited row shows the edit.
+      const plaintext = isChanged(r) ? (isRef ? undefined : r.value) : isRef ? r.resolved : (r.resolved ?? r.value);
+      // This environment reads its own value (the "<env> only" row), and
+      // the shared one belongs to the others.
+      const notMine = !!r.envOnly && r.value === "" && !isChanged(r);
       // Refs keep their resolved value hidden by default; the ref text
       // itself is shown since it names the source, not the secret.
       const sensitive = isRef || r.fromSecret || isSensitiveVar(r.name, plaintext ?? "");
@@ -1075,7 +1108,9 @@ export function EnvVarsEditor({
       // (${{ db.DIRECT_URL }}) are the same thing to the user: one chip.
       const addonBacked = !!r.addon && !isRef && !!r.secretBacked && !isChanged(r);
       const marker = rowStageMarker({ changed: isChanged(r), staged: isRowStaged(r, stagedEnv), blocked: !!stageError });
-      const refText = isRef ? r.value.replace(/^\$\{\{\s*|\s*\}\}$/g, "") : addonBacked ? `${r.addon}.${r.name}` : null;
+      const refText = isRef
+        ? ((isChanged(r) ? undefined : r.envRef) ?? r.value.replace(/^\$\{\{\s*|\s*\}\}$/g, ""))
+        : addonBacked ? `${r.addon}.${r.name}` : null;
       const badges = (
         <>
           {secretValued && <SecretLock />}
@@ -1103,9 +1138,16 @@ export function EnvVarsEditor({
         </>
       );
       const issue = isRef && !masked ? refIssue(r.value, refNames) : null;
-      const value = issue ? (
+      const value = r.lost ? (
+        <span className="inline-flex items-center gap-1 font-sans text-[var(--warning)]">
+          <AlertTriangle aria-hidden className="h-3.5 w-3.5 shrink-0" />
+          Needs its value again: secrets aren&apos;t kept across a reload
+        </span>
+      ) : notMine ? (
+        <span className="font-sans text-[var(--text-tertiary)]">{envScope} uses its own value</span>
+      ) : issue ? (
         <span className="inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1">
-          <RefChip text={r.value.replace(/^\$\{\{\s*|\s*\}\}$/g, "")} title={issue} />
+          <RefChip text={refText ?? ""} title={issue} />
           <span className="inline-flex min-w-0 items-center gap-1 font-sans text-[var(--warning)]">
             <AlertTriangle aria-hidden className="h-3.5 w-3.5 shrink-0" />
             <span className="min-w-0">{issue}</span>
@@ -1144,6 +1186,7 @@ export function EnvVarsEditor({
           valueText(key, plaintext, sensitive)
         );
       const canReveal = plaintext !== undefined && plaintext !== "";
+      const canEdit = canWrite && !notMine;
       return (
         <div
           key={r.id}
@@ -1151,13 +1194,20 @@ export function EnvVarsEditor({
           className={rowShell(r.name, isChanged(r) ? "border-l-2 border-[var(--accent)] pl-[10px]" : undefined)}
         >
           {nameCell(r.name, badges)}
-          {valueCell(value, canWrite && (isRef || isVisible(key, sensitive)) ? () => startEdit(r.id) : undefined)}
+          {valueCell(value, canEdit && (r.lost || isRef || isVisible(key, sensitive)) ? () => startEdit(r.id) : undefined)}
           {copyBtn(isVisible(key, sensitive) ? plaintext : undefined, r.name)}
           {eye(key, r.name, sensitive && canReveal)}
           <RowMenu
             label={`Actions for ${r.name}`}
             items={[
-              { label: "Edit", onSelect: () => startEdit(r.id), disabled: !canWrite },
+              ...(notMine
+                ? [
+                    {
+                      label: "Edit the shared value in production",
+                      href: servicePageHref(project, service, { tab: "variables", highlight: r.name }),
+                    },
+                  ]
+                : [{ label: "Edit", onSelect: () => startEdit(r.id), disabled: !canEdit }]),
               ...(isChanged(r) ? [{ label: "Discard staged change", onSelect: () => revertRow(r) }] : []),
               {
                 label: `Set only for ${envScope}…`,
@@ -1179,7 +1229,7 @@ export function EnvVarsEditor({
     }
     if (it.kind === "shared") {
       const key = `shared:${it.name}`;
-      const v = sharedValues?.[it.name];
+      const v = overrideNames.has(it.name) ? undefined : sharedValues?.[it.name];
       const sensitive = isSensitiveVar(it.name, v ?? "");
       return (
         <div key={key} data-env-key={it.name} className={rowShell(it.name)}>
@@ -1192,7 +1242,13 @@ export function EnvVarsEditor({
               </VarBadge>
             </>,
           )}
-          {valueCell(valueText(key, v, sensitive))}
+          {valueCell(
+            overrideNames.has(it.name) ? (
+              <span className="font-sans text-[var(--text-tertiary)]">{envScope} uses its own value</span>
+            ) : (
+              valueText(key, v, sensitive)
+            ),
+          )}
           {copyBtn(isVisible(key, sensitive) ? v : undefined, it.name)}
           {eye(key, it.name, sensitive && v !== undefined)}
           <RowMenu
@@ -1212,7 +1268,7 @@ export function EnvVarsEditor({
       );
     }
     const key = `override:${it.name}`;
-    const sensitive = it.ref || isSensitiveVar(it.name, it.value);
+    const sensitive = it.ref || it.secret || isSensitiveVar(it.name, it.value);
     return (
       <div key={key} data-env-key={it.name} className={rowShell(it.name)}>
         {nameCell(
@@ -1221,7 +1277,11 @@ export function EnvVarsEditor({
             {sensitive && <SecretLock />}
             <VarBadge
               tone="warn"
-              title={`Only ${envScope} reads this value.`}
+              title={
+                it.secret
+                  ? `Only ${envScope} reads this value. It's in that environment's own secrets (kuso secret set --env ${envScope}).`
+                  : `Only ${envScope} reads this value.`
+              }
             >
               {envScope} only
             </VarBadge>
@@ -1239,7 +1299,12 @@ export function EnvVarsEditor({
               disabled: !canWrite,
             },
             { label: "Copy value", onSelect: () => copy(it.value, it.name), disabled: masked || !it.value },
-            { label: "Remove", onSelect: () => setEnvOnlyRemove(it.name), destructive: true, disabled: !canWrite },
+            {
+              label: "Remove",
+              onSelect: () => setEnvOnlyRemove(it.name),
+              destructive: true,
+              disabled: !canWrite || it.secret,
+            },
           ]}
         />
       </div>
@@ -1315,7 +1380,10 @@ export function EnvVarsEditor({
   }
   const looseUnprovided = unprovided.filter((r) => !r.addon || !attachedNotes.has(r.addon));
 
-  const total = items.length;
+  // A name with its own value here has two rows (shared and own) but is one
+  // variable to the pods.
+  const countNames = (list: readonly Item[]) => new Set(list.map((i) => i.name)).size;
+  const total = countNames(items);
   const empty = newRows.length === 0 && total === 0;
   const removedNames = (() => {
     if (view === "raw") return [];
@@ -1342,14 +1410,18 @@ export function EnvVarsEditor({
         <div className="flex min-w-0 items-center gap-2">
           <h2 className="font-heading text-sm font-semibold tracking-tight text-[var(--text-primary)]">Variables</h2>
           <span className="rounded-full bg-[var(--bg-tertiary)] px-2 py-px text-xs tabular-nums text-[var(--text-secondary)]">
-            {q && view === "table" ? `${shown.length} of ${total}` : total}
+            {q && view === "table" ? `${countNames(shown)} of ${total}` : total}
           </span>
           {envScope !== "production" && (
             <VarBadge
               tone="warn"
-              title={`Service variables apply to every environment. Values only for ${envScope} show a "${envScope} only" badge.`}
+              title={
+                clone
+                  ? `${service} is ${envScope}'s own copy: its variables reach no other environment.`
+                  : `Service variables apply to every environment. Values only for ${envScope} show a "${envScope} only" badge.`
+              }
             >
-              all environments
+              {clone ? `only ${envScope}` : "all environments"}
             </VarBadge>
           )}
           {masked && (

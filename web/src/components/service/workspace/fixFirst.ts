@@ -1,4 +1,4 @@
-import { rolloutFacts, stuckFacts } from "@/lib/status";
+import { notListening, rolloutFacts, stuckFacts } from "@/lib/status";
 import type { BuildSummary } from "@/features/services";
 import type { KusoEnvironment } from "@/types/projects";
 
@@ -6,7 +6,7 @@ import type { KusoEnvironment } from "@/types/projects";
 // While it applies, it replaces Deploy / Redeploy as the primary button:
 // deploying again would fail the same way.
 export interface FixFirst {
-  id: "branch" | "healthcheck" | "image";
+  id: "branch" | "healthcheck" | "image" | "port";
   label: string;
   // Where the fix lives; "image" opens the header's image picker instead.
   tab: string;
@@ -24,6 +24,10 @@ export function buildMissingBranch(b: Pick<BuildSummary, "errorMessage" | "failu
   );
 }
 
+function latestBuildRunning(b: BuildSummary | undefined): boolean {
+  return ["pending", "queued", "running"].includes((b?.status ?? "").toLowerCase());
+}
+
 export function fixFirstAction({
   env,
   latestBuild,
@@ -37,6 +41,15 @@ export function fixFirstAction({
   const state = env?.status?.state;
   if (state === "rollout_failing" && rolloutFacts(env?.status)?.kind === "healthcheck") {
     return { id: "healthcheck", label: "Fix health check", tab: "settings", anchor: "healthcheck" };
+  }
+  const silent = notListening(env?.status);
+  if (silent && !latestBuildRunning(latestBuild)) {
+    return {
+      id: "port",
+      label: silent.listeningPort ? `Change port to ${silent.listeningPort}` : "Change port",
+      tab: "settings",
+      anchor: "net-port",
+    };
   }
   const pullFailed =
     (state === "stuck" && stuckFacts(env?.status)?.reason === "image_pull") ||

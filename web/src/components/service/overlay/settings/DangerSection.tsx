@@ -320,7 +320,7 @@ function DeleteEnvBlock({
       </Button>
       <ConfirmDialog
         open={open}
-        title={`Delete ${env.crName}?`}
+        title={`Delete ${service} from ${env.group}?`}
         body={
           <p>
             Its pods, environment-scoped variables, volumes and any addon copies made for this environment are deleted
@@ -328,7 +328,7 @@ function DeleteEnvBlock({
           </p>
         }
         confirmLabel="Delete environment"
-        typeToConfirm={env.crName}
+        typeToConfirm={env.group}
         pending={del.isPending}
         onConfirm={() => del.mutate()}
         onCancel={() => setOpen(false)}

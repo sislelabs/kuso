@@ -1,3 +1,5 @@
+import { formatCommand, requireCommand } from "@/lib/command";
+
 export interface CronImage {
   repository?: string;
   tag?: string;
@@ -117,9 +119,7 @@ export interface CronForm {
   imageRepo: string;
   imageTag: string;
   cmd: string;
-  // The argv the form was seeded with. `cmd` is a whitespace-joined
-  // rendering of it, so re-splitting an untouched field would mangle
-  // quoted args like ["sh", "-c", "a b"].
+  // The argv the form was seeded with, so an untouched field isn't sent.
   initialCommand?: string[];
   // Policy knobs + their seeded values (only changed ones are sent).
   policy?: CronPolicy;
@@ -138,14 +138,10 @@ function extras(form: CronForm, withOnFailure: boolean): Record<string, unknown>
   return out;
 }
 
-function argv(cmd: string): string[] {
-  return cmd.trim().split(/\s+/).filter(Boolean);
-}
-
 // Omitted from the PATCH (server keeps spec.command) unless edited.
 function editedCommand(form: CronForm): string[] | undefined {
-  if (form.initialCommand && form.cmd === form.initialCommand.join(" ")) return undefined;
-  return argv(form.cmd);
+  if (form.initialCommand && form.cmd === formatCommand(form.initialCommand)) return undefined;
+  return form.cmd.trim() ? requireCommand(form.cmd) : [];
 }
 
 // Body for PATCH /api/projects/{p}/crons/{name} (kind=http|command).

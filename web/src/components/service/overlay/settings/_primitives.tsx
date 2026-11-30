@@ -10,6 +10,7 @@ import { StagedChip } from "@/components/staged/StagedChip";
 
 export { Switch } from "@/components/ui/switch";
 export { Segmented } from "@/components/ui/segmented";
+import { formatCommand } from "@/lib/command";
 import { cn } from "@/lib/utils";
 import { displayImageTag } from "@/features/services/imageRef";
 
@@ -129,8 +130,8 @@ export interface FormState {
   hcTimeout: string;
   hcThreshold: string;
   // Release hook — a one-off Job that runs before each deploy is
-  // promoted (migrations etc). releaseCommand is the argv joined by
-  // spaces for editing as plain text; empty = no hook. releaseTimeout
+  // promoted (migrations etc). releaseCommand is the argv as command
+  // text (lib/command); empty = no hook. releaseTimeout
   // is the cap in seconds as a string; "" = server default (900).
   releaseCommand: string;
   releaseTimeout: string;
@@ -138,7 +139,7 @@ export interface FormState {
   privateEgress: boolean;
   platformApiEgress: boolean;
   snapshotBeforeDeploy: boolean;
-  // Start command: the stored argv joined by spaces; "" = image default.
+  // Start command: the stored argv as command text; "" = image default.
   startCommand: string;
   // Build-time config. buildArgs is KEY=VALUE per line; publicEnv is
   // one env-var name per line.
@@ -160,6 +161,11 @@ export interface SectionProps {
   // build args). The server requires the project admin role for them.
   canExec?: boolean;
 }
+
+// SettingsEnvContext is the environment a cloned service belongs to
+// ("staging" for api-staging), "" for the project's own service. A clone's
+// service-wide settings reach only that environment.
+export const SettingsEnvContext = createContext("");
 
 export const EXEC_LOCK_HINT =
   "Only a project admin can change this: it picks code that runs with the service's secrets.";
@@ -261,12 +267,12 @@ export function fromSvc(svc?: KusoService): FormState {
     hcPeriod: numStr(svc?.spec.healthcheck?.periodSeconds),
     hcTimeout: numStr(svc?.spec.healthcheck?.timeoutSeconds),
     hcThreshold: numStr(svc?.spec.healthcheck?.failureThreshold),
-    releaseCommand: (svc?.spec.release?.command ?? []).join(" "),
+    releaseCommand: formatCommand(svc?.spec.release?.command ?? []),
     releaseTimeout: svc?.spec.release?.timeoutSeconds ? String(svc.spec.release.timeoutSeconds) : "",
     privateEgress: !!svc?.spec.privateEgress,
     platformApiEgress: !!svc?.spec.platformApiEgress,
     snapshotBeforeDeploy: !!svc?.spec.snapshotBeforeDeploy,
-    startCommand: (svc?.spec.command ?? []).join(" "),
+    startCommand: formatCommand(svc?.spec.command ?? []),
     buildArgs: Object.keys(svc?.spec.buildArgs ?? {})
       .sort()
       .map((k) => `${k}=${svc?.spec.buildArgs?.[k] ?? ""}`)
@@ -357,6 +363,7 @@ export function Section({
   tone?: "default" | "danger";
 }) {
   const headingId = useId();
+  const cloneOf = useContext(SettingsEnvContext);
   const st = useContext(SettingsSaveContext)?.status(id);
   const staged = !!st && st.mode === "staged" && st.dirty;
   const commit: CommitMode | null = st?.mode === "staged" ? "staged" : st?.mode === "immediate" || applies === "now" ? "now" : null;
@@ -395,7 +402,11 @@ export function Section({
             {staged ? <StagedChip /> : commit && <CommitModeChip mode={commit} />}
             {scope !== "none" && (
               <span className="text-xs text-[var(--text-tertiary)]">
-                {scope === "all" ? "Applies to all environments" : `Only the ${scope.env} environment`}
+                {scope !== "all"
+                  ? `Only the ${scope.env} environment`
+                  : cloneOf
+                    ? `Only ${cloneOf}`
+                    : "Applies to all environments"}
               </span>
             )}
             {status && (

@@ -1,3 +1,4 @@
+import { formatCommand } from "@/lib/command";
 import { describe, expect, it } from "vitest";
 import { onFailureCreateField, policyCreateFields, projectCronPatch, serviceCronPatch, type CronForm } from "./cronPatch";
 
@@ -42,7 +43,7 @@ describe("serviceCronPatch", () => {
 
 describe("command round-trip", () => {
   const quoted = ["sh", "-c", "echo a  b"];
-  const seeded: CronForm = { ...base, cmd: quoted.join(" "), initialCommand: quoted };
+  const seeded: CronForm = { ...base, cmd: formatCommand(quoted), initialCommand: quoted };
 
   it("omits an untouched command so quoted argv survives", () => {
     expect(projectCronPatch(seeded)).not.toHaveProperty("command");

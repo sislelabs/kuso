@@ -24,7 +24,7 @@ import { relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { SettingsField, SettingsSection, SettingsSelect } from "./SettingsSection";
 import { TokenScopeChip, TokenScopeFields } from "./TokenScope";
-import { FULL_SCOPE, type TokenScope } from "@/features/profile/token-scope";
+import { NEW_TOKEN_SCOPE, type TokenScope } from "@/features/profile/token-scope";
 
 // The server clamps every token to 365 days, admin-issued ones included.
 const EXPIRY_DAYS = [30, 90, 365] as const;
@@ -39,7 +39,7 @@ export function AdminTokensSection() {
   const [filterUser, setFilterUser] = useState("");
   const [userId, setUserId] = useState("");
   const [name, setName] = useState("");
-  const [scope, setScope] = useState<TokenScope>(FULL_SCOPE);
+  const [scope, setScope] = useState<TokenScope>(NEW_TOKEN_SCOPE);
   const [days, setDays] = useState<(typeof EXPIRY_DAYS)[number]>(90);
   const [issued, setIssued] = useState<(IssuedToken & { username: string }) | null>(null);
   const [copied, setCopied] = useState(false);
@@ -60,7 +60,7 @@ export function AdminTokensSection() {
       const who = users.data?.find((u) => u.id === userId)?.username ?? userId;
       setIssued({ ...r, username: who });
       setName("");
-      setScope(FULL_SCOPE);
+      setScope(NEW_TOKEN_SCOPE);
     },
     onError: (e) => toastError(e, "Failed to issue token"),
     onSettled: () => void invalidate(),

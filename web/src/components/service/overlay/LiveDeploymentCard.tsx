@@ -32,6 +32,7 @@ export function LiveDeploymentCard({
   build,
   previous,
   rolledBackFrom,
+  rolledBackNeverReady,
   repoUrl,
   url,
   deployedAt,
@@ -53,6 +54,8 @@ export function LiveDeploymentCard({
   // Set when a newer successful build exists on this branch: the env was
   // pointed back at `build` and this is what "Undo rollback" restores.
   rolledBackFrom?: DeployBuild;
+  // That build was rolled out here and its pods never became ready.
+  rolledBackNeverReady?: boolean;
   repoUrl?: string;
   url?: string;
   deployedAt?: string;
@@ -266,6 +269,7 @@ export function LiveDeploymentCard({
           service={service}
           envGroup={envGroup}
           from={rolledBackFrom}
+          neverReady={!!rolledBackNeverReady}
           branch={build.branch}
           canDeploy={canDeploy}
         />
@@ -285,6 +289,7 @@ function RolledBackStrip({
   service,
   envGroup,
   from,
+  neverReady,
   branch,
   canDeploy,
 }: {
@@ -292,6 +297,7 @@ function RolledBackStrip({
   service: string;
   envGroup: string;
   from: DeployBuild;
+  neverReady: boolean;
   branch?: string;
   canDeploy: boolean;
 }) {
@@ -301,7 +307,7 @@ function RolledBackStrip({
   return (
     <div className="flex flex-wrap items-center gap-3 border-t border-[var(--border-subtle)] bg-[var(--bg-tertiary)] px-4 py-2.5 text-xs text-[var(--text-secondary)]">
       <p className="min-w-0 flex-1">
-        <span className="font-mono text-[var(--text-primary)]">{sha}</span> is newer and still built. The next push to{" "}
+        <span className="font-mono text-[var(--text-primary)]">{sha}</span> {neverReady ? "is newer, but never became ready here." : "is newer and still built."} The next push to{" "}
         <span className="font-mono text-[var(--text-primary)]">{branch || "the branch"}</span> deploys over this.
       </p>
       {canDeploy && (
@@ -319,11 +325,16 @@ function RolledBackStrip({
         open={confirm}
         title={`Undo rollback on ${envGroup}?`}
         destructive={false}
-        confirmLabel={`Deploy ${sha}`}
+        confirmLabel={neverReady ? `Deploy ${sha} anyway` : `Deploy ${sha}`}
         body={
           <span>
             {envGroup} goes back to <span className="font-mono">{sha}</span>
             {from.commitMessage ? <> ({from.commitMessage})</> : null}. Its image is reused, nothing rebuilds.
+            {neverReady && (
+              <span className="mt-2 block text-[var(--warning)]">
+                {sha} never became ready here. Deploying it again will most likely fail the same way.
+              </span>
+            )}
           </span>
         }
         pending={m.isPending}

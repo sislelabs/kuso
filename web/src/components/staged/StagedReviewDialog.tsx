@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AlertTriangle, Check, CircleAlert, Loader2, RotateCw, X } from "lucide-react";
@@ -8,13 +8,15 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { serviceBlast } from "@/lib/blast-radius";
+import { serviceBlast, volumesBlast } from "@/lib/blast-radius";
 import { getService, listBuilds } from "@/features/services/api";
 import { buildsQueryKey, serviceQueryKey } from "@/features/services/hooks";
 import { buildTriggerMessage } from "@/features/services/buildTrigger";
 import {
   clearApplied,
+  discardLostField,
   fingerprint,
+  lostNames,
   getStagedState,
   setStagedErrors,
   stageEnv,
@@ -38,6 +40,8 @@ import {
   type HealthcheckCheck,
   type ServicePlan,
 } from "./plan";
+
+const LOST_NOTE = "Needs its value again: secrets aren't kept across a reload.";
 
 type Phase = "idle" | "applying" | "done" | "failed";
 
@@ -127,6 +131,7 @@ export function StagedReviewDialog({
     return !!builds && !!svc?.spec.repo?.url && !builds.some((b) => b.status?.toLowerCase() === "succeeded");
   };
   const [message, setMessage] = useState("");
+  const noteRef = useRef<HTMLInputElement>(null);
   const [phase, setPhase] = useState<Record<string, Phase>>({});
   const [busy, setBusy] = useState(false);
   const [sequentialNote, setSequentialNote] = useState(false);
@@ -143,7 +148,9 @@ export function StagedReviewDialog({
   const failingChecks = plans.filter((p) => healthcheckCheck(p.plan, p.staged)?.kind === "failed").map((p) => p.service);
   const refNames = useRefNames(project);
   const badRefs = plans.flatMap((p) => (p.staged.env?.set ?? []).filter((e) => refIssue(e.value, refNames)).map((e) => e.name));
-  const blocked = plans.some((p) => p.plan.settingsError);
+  const lost = plans.flatMap((p) => lostNames(p.staged));
+  const settingsBroken = plans.some((p) => p.plan.settingsError);
+  const blocked = settingsBroken || lost.length > 0;
   // A failed health check test or an unresolved reference needs a second, explicit "Deploy anyway".
   const [riskAccepted, setRiskAccepted] = useState(false);
   const needsConfirm = (failingChecks.length > 0 || badRefs.length > 0) && !riskAccepted;
@@ -239,7 +246,13 @@ export function StagedReviewDialog({
         onOpenChange(o);
       }}
     >
-      <DialogContent className="flex max-h-[min(88dvh,760px)] flex-col gap-0 p-0 sm:max-w-2xl" showCloseButton={!busy}>
+      <DialogContent
+        className="flex max-h-[min(88dvh,760px)] flex-col gap-0 p-0 sm:max-w-2xl"
+        showCloseButton={!busy}
+        // The first focusable control is a row's Discard, one Enter away
+        // from losing a change.
+        initialFocus={noteRef}
+      >
         <DialogHeader className="border-b border-[var(--border-subtle)] px-5 py-4">
           <DialogTitle>Review staged changes</DialogTitle>
           <DialogDescription>
@@ -313,8 +326,12 @@ export function StagedReviewDialog({
                       label={e.name}
                       kind={e.before === null ? "Add variable" : "Change variable"}
                       before={e.before === null ? null : show(e.before, e.sensitive)}
-                      after={show(e.value, e.sensitive)}
-                      error={errors[`env:${e.name}`] ?? refIssue(e.value, refNames) ?? undefined}
+                      after={e.lost ? "" : show(e.value, e.sensitive)}
+                      error={
+                        e.lost
+                          ? LOST_NOTE
+                          : (errors[`env:${e.name}`] ?? refIssue(e.value, refNames) ?? undefined)
+                      }
                       onDiscard={busy ? undefined : () => discardEnv(service, e.name)}
                     />
                   ))}
@@ -327,6 +344,17 @@ export function StagedReviewDialog({
                       after={null}
                       error={errors[`env:${u.name}`]}
                       onDiscard={busy ? undefined : () => discardEnv(service, u.name)}
+                    />
+                  ))}
+                  {(st.settings?.lost ?? []).map((f) => (
+                    <ItemRow
+                      key={`lost:${f}`}
+                      label={f === "repoToken" ? "Repository token" : f}
+                      kind="Setting"
+                      before={null}
+                      after=""
+                      error={LOST_NOTE}
+                      onDiscard={busy ? undefined : () => discardLostField(project, service, f)}
                     />
                   ))}
                   {plan.settingsError && (
@@ -351,7 +379,7 @@ export function StagedReviewDialog({
                           note={
                             plan.builds && isSourcePatchField(f)
                               ? "Applying starts a build from it; the running pods change when that build deploys."
-                              : serviceBlast(f)?.message
+                              : (f === "volumes" ? volumesBlast(plan.baseline.volumes, plan.target.volumes) : serviceBlast(f))?.message
                           }
                           check={check && <HealthcheckCheckLine check={check} />}
                           error={errors.settings}
@@ -377,7 +405,9 @@ export function StagedReviewDialog({
         </div>
         {blocked && !busy && (
           <p role="alert" className="border-t border-[var(--border-subtle)] px-5 py-2 text-xs text-[var(--error)]">
-            Fix or discard the settings marked above before deploying.
+            {lost.length > 0
+              ? `${lost.join(", ")} ${lost.length === 1 ? "needs its value" : "need their values"} again: secrets aren't kept across a reload. Type ${lost.length === 1 ? "it" : "them"} in again, or discard ${lost.length === 1 ? "it" : "them"}.`
+              : "Fix or discard the settings marked above before deploying."}
           </p>
         )}
         {failingChecks.length > 0 && !blocked && !busy && (
@@ -392,6 +422,7 @@ export function StagedReviewDialog({
         )}
         <footer className="flex flex-col gap-2 border-t border-[var(--border-subtle)] px-5 py-3 sm:flex-row sm:items-center">
           <Input
+            ref={noteRef}
             value={message}
             onChange={(e) => setMessage(e.target.value)}
             placeholder="Note for the audit log (optional)"
@@ -478,7 +509,9 @@ function ItemRow({
             </span>
           )}
           {before !== null && after !== null && <span className="text-[var(--text-tertiary)]">→</span>}
-          {after !== null && <span className="min-w-0 break-all text-[var(--text-primary)]">{after || "(empty)"}</span>}
+          {after !== null && error !== LOST_NOTE && (
+            <span className="min-w-0 break-all text-[var(--text-primary)]">{after || "(empty)"}</span>
+          )}
         </div>
         {note && <p className="mt-1 text-xs text-[var(--text-secondary)]">{note}</p>}
         {check}

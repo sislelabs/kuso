@@ -1849,10 +1849,26 @@ func (h *ProjectsHandler) ApplyServiceChanges(w http.ResponseWriter, r *http.Req
 			Pipeline: project,
 			App:      service,
 			Resource: "kusoservice",
-			Message:  fmt.Sprintf("applied staged changes: env %v, patch=%v, note=%q", names, req.Patch != nil, noteForAudit(req.Message)),
+			Message:  stagedAuditMessage(names, req.Patch != nil, noteForAudit(req.Message)),
 		})
 	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+// stagedAuditMessage reads "deployed FOO, BAR and settings: <note>".
+func stagedAuditMessage(names []string, settings bool, note string) string {
+	what := strings.Join(names, ", ")
+	switch {
+	case what == "":
+		what = "settings"
+	case settings:
+		what += " and settings"
+	}
+	msg := "deployed " + what
+	if note != "" {
+		msg += ": " + note
+	}
+	return msg
 }
 
 // noteForAudit caps a user note so one request can't bloat the audit row.
@@ -1975,7 +1991,15 @@ func (h *ProjectsHandler) GetEnv(w http.ResponseWriter, r *http.Request) {
 	// `kuso env set --env` writes) instead of the service-level list. These
 	// were previously unreadable anywhere, so an override could pin a value
 	// on production that no view showed.
-	if envName := r.URL.Query().Get("env"); envName != "" {
+	// &view=effective is the service's whole list as that environment
+	// reads it.
+	if envName := r.URL.Query().Get("env"); envName != "" && r.URL.Query().Get("view") == "effective" {
+		if envLimited(ctx) {
+			writeErr(w, http.StatusForbidden, "this token is limited to environments, and the full list holds values production shares; read the environment's own values without view=effective")
+			return
+		}
+		out, err = h.Svc.GetEnvForEnv(ctx, project, chi.URLParam(r, "service"), envName, reveal)
+	} else if envName != "" {
 		svc, envName := envGroupTarget(ctx, h.Kube, h.Namespace, project, chi.URLParam(r, "service"), envName)
 		out, err = h.Svc.GetEnvScoped(ctx, project, svc, envName, reveal)
 	} else if reveal {
@@ -2005,7 +2029,7 @@ func (h *ProjectsHandler) GetDrift(w http.ResponseWriter, r *http.Request) {
 	if !requireProjectAccess(ctx, w, h.DB, chi.URLParam(r, "project"), db.ProjectRoleViewer) {
 		return
 	}
-	out, err := h.Svc.GetDrift(ctx, chi.URLParam(r, "project"), chi.URLParam(r, "service"))
+	out, err := h.Svc.GetDrift(ctx, chi.URLParam(r, "project"), chi.URLParam(r, "service"), r.URL.Query().Get("env"))
 	if err != nil {
 		h.fail(w, "drift", err)
 		return

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { KusoEnvVar } from "@/types/projects";
+import { reconcileRaw, rowsToRaw } from "./envvars/rawEnv";
 import {
   addonRefFromValueFrom,
   addonShortByConnSecret,
@@ -640,5 +641,39 @@ describe("rowUnchanged with an addon key", () => {
     const by = new Map([["DATABASE_URL", base]]);
     expect(rowUnchanged({ ...base, value: "${{ db.DATABASE_URL }}" }, by)).toBe(true);
     expect(rowUnchanged({ ...base, value: "${{ other.DATABASE_URL }}" }, by)).toBe(false);
+  });
+});
+
+describe("rows read as one environment", () => {
+  const conns = new Map([
+    ["shop-db-conn", "db"],
+    ["shop-db-staging-conn", "db-staging"],
+  ]);
+
+  it("shows the environment's value and addon, and keeps the shared form for edits", () => {
+    const ref = toRow(
+      {
+        name: "DIRECT_URL",
+        value: "postgres://shop-db-staging/x",
+        valueFrom: { secretKeyRef: { name: "shop-db-conn", key: "DIRECT_URL" } },
+        envRef: "db-staging.DIRECT_URL",
+      },
+      "shop",
+      conns,
+    );
+    expect(ref).toMatchObject({ value: "${{ db.DIRECT_URL }}", envRef: "db-staging.DIRECT_URL", resolved: "postgres://shop-db-staging/x" });
+    const addon = toRow({ name: "DATABASE_URL", value: "postgres://shop-db-staging/x", source: "addon-secret", addon: "db-staging" }, "shop", conns);
+    expect(addon).toMatchObject({ addon: "db-staging", value: "postgres://shop-db-staging/x" });
+    const host = toRow({ name: "SITE", value: "https://shop.example.com", envValue: "https://staging.example.com" }, "shop", conns);
+    expect(host).toMatchObject({ value: "https://shop.example.com", resolved: "https://staging.example.com" });
+  });
+
+  it("never writes back or exports a shared value this environment doesn't read", () => {
+    const row = toRow({ name: "TOKEN", envOnly: true }, "shop", conns);
+    expect(row).toMatchObject({ envOnly: true, value: "", secretBacked: true });
+    expect(rowUnchanged(row, new Map([["TOKEN", row]]))).toBe(true);
+    const raw = rowsToRaw([row]);
+    expect(raw).toContain("# TOKEN=");
+    expect(reconcileRaw(raw, [row]).rows).toEqual([row]);
   });
 });

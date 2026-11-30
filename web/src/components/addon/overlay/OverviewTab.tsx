@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Copy, Eye, EyeOff, Check } from "lucide-react";
+import { Copy, Eye, EyeOff } from "lucide-react";
 import { useServices } from "@/features/projects";
 import {
   getAddonConnection,
@@ -16,6 +16,8 @@ import {
   backupsListState,
   type AddonConnection,
   addonVersionLabel,
+  getPitr,
+  pitrQueryKey,
 } from "@/features/addons";
 import { copyText } from "@/lib/clipboard";
 import { StatusDot } from "@/components/ui/status-pill";
@@ -29,6 +31,7 @@ import { toastError } from "@/lib/errors";
 import { LoadingState } from "@/components/ui/loading-state";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { AddonProblemCard, addonHasPods } from "./LogsTab";
+import { RestoreResult } from "./PitrSection";
 import { AddonPodsSection } from "./AddonPodsSection";
 import { CopyButton } from "@/components/ui/copy-button";
 
@@ -76,11 +79,21 @@ export function OverviewTab({
     refetchInterval: (q) =>
       q.state.status === "error" || Object.keys(q.state.data?.values ?? {}).length > 0 ? false : 5_000,
   });
+  // A point-in-time restore made this addon: say so, and how it went.
+  const pitr = useQuery({
+    queryKey: pitrQueryKey(project, addon),
+    queryFn: () => getPitr(project, addon),
+    enabled: kind === "postgres" && !!cr && !cr.spec.external && !cr.spec.useInstanceAddon,
+    refetchInterval: (q) => (q.state.data?.restore?.phase === "running" ? 10_000 : false),
+    meta: { skipGlobalErrorToast: true },
+  });
   const storageSize = storageSizeFromSpec(cr?.spec);
   const tier = cr?.spec.size ?? "small";
   return (
     <div className="space-y-4 p-5">
       <HealthStrip project={project} addon={addon} kind={kind} cr={cr} storageSize={storageSize} tier={tier} />
+
+      {pitr.data?.restore && <RestoreResult restore={pitr.data.restore} />}
 
       {broken && (
         <AddonProblemCard
@@ -88,6 +101,7 @@ export function OverviewTab({
           addon={serviceShortName(project, addon)}
           label={`${serviceShortName(project, addon)} is ${health.status.label.toLowerCase()}`}
           detail={health.detail}
+          changeVersion={cr?.status?.neverStarted === true && cr.spec.kind === "postgres" ? (cr.spec.version ?? "") : undefined}
           onLogs={onLogs}
         />
       )}
@@ -135,8 +149,9 @@ export function OverviewTab({
   );
 }
 
-// UsedBy lists the project's services as chips; a filled chip means the
-// service gets this addon's connection env vars. Editors toggle in place.
+// UsedBy lists the services that get this addon's connection variables,
+// and apart from them the ones that could. Editors connect and disconnect
+// in place.
 // Only services in the addon's own env-group are listed: connecting a
 // staging clone to the production DB (or vice versa) crosses groups.
 // `group` is undefined until the addon CR loads.
@@ -172,6 +187,36 @@ function UsedBy({ project, addon, group }: { project: string; addon: string; gro
     );
   };
 
+  const loaded = subs.every((q) => q.data);
+  const rows = names.map((svc, i) => ({ svc, on: !!subs[i]?.data?.subscribed.includes(addon), ready: !!subs[i]?.data }));
+  const chips = (on: boolean) =>
+    rows
+      .filter((r) => r.on === on)
+      .map(({ svc, ready }) => {
+        const busy = pending === svc || !ready;
+        return (
+          <button
+            key={svc}
+            type="button"
+            disabled={!canWrite || busy}
+            title={canWrite ? undefined : "Requires editor access on this project"}
+            aria-label={on ? `Disconnect ${svc}` : `Connect ${svc}`}
+            onClick={() => setConfirm({ svc, on: !on })}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded border px-1.5 py-0.5 text-xs transition-colors",
+              on
+                ? "border-[var(--accent)]/40 bg-[var(--accent-subtle)] text-[var(--text-primary)]"
+                : "border-[var(--border-subtle)] text-[var(--text-secondary)]",
+              canWrite && !busy && "hover:border-[var(--accent)]/60",
+              busy && "opacity-60",
+            )}
+          >
+            <span className="font-mono">{svc}</span>
+            {canWrite && <span className="text-[var(--text-tertiary)]">{on ? "Disconnect" : "Connect"}</span>}
+          </button>
+        );
+      });
+
   return (
     <section className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)]">
       <div className="flex items-start justify-between gap-3 px-3 py-2">
@@ -184,38 +229,22 @@ function UsedBy({ project, addon, group }: { project: string; addon: string; gro
           <span className="text-xs text-[var(--text-secondary)]">No services in this environment yet</span>
         ) : (
           <div className="flex flex-wrap justify-end gap-1">
-            {names.map((svc, i) => {
-              const q = subs[i];
-              const on = !!q?.data?.subscribed.includes(addon);
-              const busy = pending === svc || !q?.data;
-              return (
-                <button
-                  key={svc}
-                  type="button"
-                  aria-pressed={on}
-                  disabled={!canWrite || busy}
-                  title={canWrite ? (on ? "Disconnect" : "Connect") : undefined}
-                  onClick={() => {
-                    if (!q?.data) return;
-                    setConfirm({ svc, on: !on });
-                  }}
-                  className={cn(
-                    "inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-xs transition-colors",
-                    on
-                      ? "border-[var(--accent)]/40 bg-[var(--accent-subtle)] text-[var(--text-primary)]"
-                      : "border-[var(--border-subtle)] text-[var(--text-tertiary)]",
-                    canWrite && !busy && "hover:border-[var(--accent)]/60",
-                    busy && "opacity-60",
-                  )}
-                >
-                  {on && <Check className="h-3 w-3" />}
-                  {svc}
-                </button>
-              );
-            })}
+            {!loaded ? (
+              <LoadingState kind="inline" />
+            ) : rows.some((r) => r.on) ? (
+              chips(true)
+            ) : (
+              <span className="text-xs text-[var(--text-secondary)]">No service uses it yet</span>
+            )}
           </div>
         )}
       </div>
+      {loaded && rows.some((r) => !r.on) && (
+        <div className="flex items-start justify-between gap-3 border-t border-[var(--border-subtle)] px-3 py-2">
+          <span className="pt-1 text-xs text-[var(--text-secondary)]">Not connected</span>
+          <div className="flex flex-wrap justify-end gap-1">{chips(false)}</div>
+        </div>
+      )}
       <ConfirmDialog
         open={confirm !== null}
         title={confirm?.on ? `Connect ${confirm.svc} to ${addon}?` : `Disconnect ${confirm?.svc ?? ""} from ${addon}?`}

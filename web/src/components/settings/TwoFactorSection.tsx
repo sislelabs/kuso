@@ -15,6 +15,7 @@ import {
 } from "@/features/profile/totp";
 import { SettingsField, SettingsNotice, SettingsSection } from "@/components/settings/SettingsSection";
 import { Button } from "@/components/ui/button";
+import { QRCode } from "@/components/ui/qr-code";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Input } from "@/components/ui/input";
 import { toastError } from "@/lib/errors";
@@ -133,7 +134,10 @@ export function TwoFactorSection() {
     );
     body = (
       <>
-        <SettingsField label="Setup key" hint="Add it to your authenticator app by hand, or open the link on your phone.">
+        <SettingsField label="Scan with your authenticator app">
+          <QRCode value={enrollment.uri} label="QR code to set up two-factor login" />
+        </SettingsField>
+        <SettingsField label="Setup key" hint="For an app that can't scan, or open the link on your phone.">
           <div className="flex items-center gap-1">
             <code className="min-w-0 font-mono text-sm break-all">{groupSecret(enrollment.secret)}</code>
             <CopyButton value={enrollment.secret} label="Copy setup key" size="xs" />

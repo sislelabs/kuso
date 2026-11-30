@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  checkRepoAccess,
   configureGithub,
   detectRuntime,
   getInstallURL,
@@ -93,4 +94,23 @@ export function useConfigureGithub() {
   // The github settings page mutateAsyncs this in a try/catch and toasts
   // the failure itself — opt out of the global toast to avoid doubling.
   return useMutation({ meta: { skipGlobalErrorToast: true }, mutationFn: configureGithub });
+}
+
+export type RepoAccess = "pending" | "ok" | "none" | "unknown";
+
+// useRepoAccess answers whether the GitHub App can see owner/repo, which is
+// also whether its pushes reach kuso. "unknown" when it couldn't be asked.
+export function useRepoAccess(slug: string | null | undefined, installationId: number, enabled: boolean): RepoAccess {
+  const [owner = "", repo = ""] = (slug ?? "").split("/");
+  const q = useQuery({
+    queryKey: ["github", "repo-access", owner, repo, installationId],
+    queryFn: () => checkRepoAccess({ installationId, owner, repo }),
+    enabled: enabled && !!owner && !!repo,
+    staleTime: 5 * 60_000,
+    retry: false,
+    meta: { skipGlobalErrorToast: true },
+  });
+  if (!enabled || !owner || !repo || q.isError) return "unknown";
+  if (!q.data) return "pending";
+  return q.data.ok ? "ok" : "none";
 }

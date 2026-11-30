@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 )
@@ -16,6 +17,25 @@ var nodeSource atomic.Pointer[func() []*corev1.Node]
 
 // SetNodeSource wires the node informer, once, at boot.
 func SetNodeSource(list func() []*corev1.Node) { nodeSource.Store(&list) }
+
+// nodeDown reports whether the node is known and not Ready, and since when.
+func nodeDown(name string) (time.Time, bool) {
+	src := nodeSource.Load()
+	if src == nil || name == "" {
+		return time.Time{}, false
+	}
+	for _, n := range (*src)() {
+		if n.Name != name {
+			continue
+		}
+		for _, c := range n.Status.Conditions {
+			if c.Type == corev1.NodeReady {
+				return c.LastTransitionTime.Time, c.Status != corev1.ConditionTrue
+			}
+		}
+	}
+	return time.Time{}, false
+}
 
 const genericTaint = "No node accepts the pod (every node is tainted)"
 

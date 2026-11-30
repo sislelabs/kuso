@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"regexp"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -34,12 +35,18 @@ func (h *BackupsHandler) addonJobs(ctx context.Context, ns, crName string) ([]ba
 	for i := range jobs {
 		runs[i] = jobRun(&jobs[i])
 		runs[i].Kind = addonJobKind(&jobs[i], crName)
-		if runs[i].Kind != "backup" {
+		switch {
+		case runs[i].Kind != "backup":
 			runs[i].Trigger = "manual"
+		case preRestoreJobRe.MatchString(runs[i].Name):
+			runs[i].Trigger = "pre-restore"
 		}
 	}
 	return jobs, runs, nil
 }
+
+// preRestoreJobRe matches the name startPreRestoreSnapshot gives its Job.
+var preRestoreJobRe = regexp.MustCompile(`-pre-\d+$`)
 
 // addonJobKind classifies a Job of the addon named crName, "" for any other.
 func addonJobKind(j *batchv1.Job, crName string) string {

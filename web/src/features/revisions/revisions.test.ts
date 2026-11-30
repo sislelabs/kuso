@@ -30,7 +30,7 @@ describe("describeRevision", () => {
     const v = describeRevision(
       rev({ summary: "env set A, B; env unset C", snapshot: { op: "service.envVars", envVars: [] } }),
     );
-    expect(v).toEqual({ label: "Env vars changed", detail: "3 keys", revertable: true });
+    expect(v).toEqual({ label: "Variables changed", detail: "A +2 more", revertable: true });
   });
 
   it("marks informational and unparseable snapshots non-revertable", () => {
@@ -46,18 +46,18 @@ describe("describeRevision", () => {
     const secret = { op: "service.envSecret", informational: true };
     expect(
       describeRevision(rev({ summary: "env set STRIPE_KEY (secret)", snapshot: secret, changedKeys: ["STRIPE_KEY"] })),
-    ).toEqual({ label: "Secret changed", detail: "STRIPE_KEY", revertable: false });
+    ).toEqual({ label: "Variables changed", detail: "STRIPE_KEY", revertable: false });
     expect(
       describeRevision(rev({ snapshot: secret, changedKeys: ["A_KEY", "B_KEY", "STRIPE_KEY"] })).detail,
     ).toBe("A_KEY +2 more");
   });
 
-  it("falls back to the key count when the server sends no names", () => {
+  it("falls back to the summary when the server sends no names", () => {
     const secret = { op: "service.envSecret", informational: true };
-    expect(describeRevision(rev({ summary: "env set STRIPE_KEY (secret)", snapshot: secret })).detail).toBe("1 key");
+    expect(describeRevision(rev({ summary: "env set STRIPE_KEY (secret)", snapshot: secret })).detail).toBe("STRIPE_KEY");
     expect(
       describeRevision(rev({ summary: "env set STRIPE_KEY (secret)", snapshot: secret, changedKeys: [] })).detail,
-    ).toBe("1 key");
+    ).toBe("STRIPE_KEY");
   });
 
   it("labels legacy patch rows as settings changes with no detail", () => {

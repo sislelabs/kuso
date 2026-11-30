@@ -183,7 +183,9 @@ export async function setEnvGroupServiceBranch(
 }
 
 export async function listAddons(project: string): Promise<KusoAddon[]> {
-  return api<KusoAddon[]>(`/api/projects/${encodeURIComponent(project)}/addons`);
+  const addons = await api<KusoAddon[]>(`/api/projects/${encodeURIComponent(project)}/addons`);
+  // A deleted addon lingers while its release is uninstalled.
+  return addons.filter((a) => !a.metadata.deletionTimestamp);
 }
 
 export async function addAddon(

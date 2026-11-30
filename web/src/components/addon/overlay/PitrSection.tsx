@@ -161,7 +161,7 @@ export function PitrSection({ project, addon, canWrite }: { project: string; add
   );
 }
 
-function RestoreResult({ restore }: { restore: NonNullable<PitrStatus["restore"]> }) {
+export function RestoreResult({ restore }: { restore: NonNullable<PitrStatus["restore"]> }) {
   const target = utcText(new Date(restore.targetTime));
   if (restore.phase === "done") {
     return (

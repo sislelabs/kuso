@@ -6,6 +6,8 @@ export interface KusoMeta {
   namespace?: string;
   uid?: string;
   creationTimestamp?: string;
+  // Set while a deleted object's resources are being torn down.
+  deletionTimestamp?: string;
   labels?: Record<string, string>;
   annotations?: Record<string, string>;
 }
@@ -206,6 +208,13 @@ export interface KusoEnvVar {
   // envFrom, so the override wins at runtime and the addon Secret is left
   // alone; deleting the override falls back to the addon's value.
   addon?: string;
+  // Set when the list is read as one environment. envValue: its copy of a
+  // plain value when it differs from the shared `value`. envRef: the addon
+  // key it reads, "<addon>.<KEY>". envOnly: it has its own value for this
+  // name; `value` (the shared one) is blank outside production.
+  envValue?: string;
+  envRef?: string;
+  envOnly?: boolean;
 }
 
 export interface KusoService {

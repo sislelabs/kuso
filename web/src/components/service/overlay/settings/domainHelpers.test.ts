@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   hostError,
+  inputPath,
   normalizeHostInput,
   recentAdds,
   recordName,
@@ -120,5 +121,16 @@ describe("recentAdds", () => {
   it("keeps only adds inside the window", () => {
     const now = 10 * 60 * 60 * 1000;
     expect(recentAdds([now - 61 * 60 * 1000, now - 5 * 60 * 1000, now], now)).toHaveLength(2);
+  });
+});
+
+describe("inputPath", () => {
+  it.each([
+    ["https://app.example.com/api/v1?x=1", "/api/v1"],
+    ["app.example.com/api", "/api"],
+    ["https://app.example.com/", ""],
+    ["app.example.com", ""],
+  ])("%s", (raw, want) => {
+    expect(inputPath(raw)).toBe(want);
   });
 });

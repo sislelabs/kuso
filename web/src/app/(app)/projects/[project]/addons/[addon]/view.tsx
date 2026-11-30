@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AddonWorkspace } from "@/components/addon/AddonWorkspace";
 import { ResourcePageShell } from "@/components/service/workspace/ResourcePageShell";
+import { setQueryURL } from "@/lib/query-url";
 import { addonPageHref, resourceFromPath } from "@/components/service/workspace/hrefs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAddons } from "@/features/projects";
@@ -29,9 +30,9 @@ export function AddonPageView() {
       const q = new URLSearchParams(search?.toString() ?? "");
       if (q.get("tab") === next) return;
       q.set("tab", next);
-      router.replace(`${pathname}?${q.toString()}`, { scroll: false });
+      setQueryURL(`${pathname}?${q.toString()}`);
     },
-    [search, pathname, router],
+    [search, pathname],
   );
   const restore = useCallback(
     (held: string) => router.replace(addonPageHref(project, held, { env, tab }), { scroll: false }),

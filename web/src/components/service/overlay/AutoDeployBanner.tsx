@@ -6,6 +6,7 @@ import { Github, GitBranch, Info, PauseCircle, X } from "lucide-react";
 import { useRouteParams } from "@/lib/dynamic-params";
 import type { KusoServiceSpec } from "@/types/projects";
 import { githubRepoSlug } from "@/features/builds";
+import { useRepoAccess, type RepoAccess } from "@/features/github";
 import { Button } from "@/components/ui/button";
 import { Perms, useCan } from "@/features/auth";
 
@@ -32,11 +33,14 @@ export function pushDeployState({
   projectRepoUrl,
   envBranch,
   githubConfigured,
+  repoAccess,
 }: {
   spec: KusoServiceSpec | undefined;
   projectRepoUrl?: string;
   envBranch?: string;
   githubConfigured: boolean | undefined;
+  // Whether the App can see the repository: without it no push event comes.
+  repoAccess: RepoAccess;
 }): PushDeploy | null {
   if (!spec) return null;
   if (spec.runtime === "image") {
@@ -83,7 +87,27 @@ export function pushDeployState({
       instanceWide: true,
     };
   }
+  if (repoAccess === "pending") return null;
+  if (repoAccess === "none") {
+    return {
+      on: false,
+      reason: `kuso's GitHub App isn't installed for ${slug}, so pushes don't start builds.`,
+      hint: "Install it on the repository, or call the deploy hook from your CI.",
+      action: { label: "Deploy hook", tab: "settings", anchor: "deploy" },
+    };
+  }
   return { on: true, repo: slug, branch, watchPaths: spec.watchPaths ?? [] };
+}
+
+// usePushRepoAccess is pushDeployState's repoAccess for a service.
+export function usePushRepoAccess(
+  spec: KusoServiceSpec | undefined,
+  projectRepoUrl: string | undefined,
+  githubConfigured: boolean | undefined,
+): RepoAccess {
+  const url = spec?.repo?.url || projectRepoUrl;
+  const slug = spec && spec.runtime !== "image" && url ? githubRepoSlug(url) : null;
+  return useRepoAccess(slug, spec?.github?.installationId ?? 0, githubConfigured === true);
 }
 
 // autoDeploySwitchCopy is the settings switch's word and reason for the

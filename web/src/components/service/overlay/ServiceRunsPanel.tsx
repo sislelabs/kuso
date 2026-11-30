@@ -26,9 +26,12 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusChip, type StatusChipTone } from "@/components/ui/status-chip";
 import { EmptyState } from "@/components/shared/EmptyState";
+import { CommandPreview } from "@/components/shared/CommandPreview";
 import { LogStream } from "@/components/logs/LogStream";
 import { Play, X, Terminal, AlertCircle, ChevronDown, ChevronRight, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { formatCommand, parseCommand } from "@/lib/command";
+import { ApiError } from "@/lib/api-client";
 import { toastError } from "@/lib/errors";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { cn } from "@/lib/utils";
@@ -36,6 +39,8 @@ import { cn } from "@/lib/utils";
 interface Props {
   project: string;
   service: string;
+  // The environment the page shows: its runs, and where a new one runs.
+  env: string;
 }
 
 type RunPhase = "pending" | "running" | "succeeded" | "failed" | "cancelled" | "unknown";
@@ -72,8 +77,8 @@ function triggerLabel(r: KusoRun): string {
   return "";
 }
 
-export function ServiceRunsPanel({ project, service }: Props) {
-  const runs = useRuns(project, service);
+export function ServiceRunsPanel({ project, service, env }: Props) {
+  const runs = useRuns(project, service, env);
   // A run executes an arbitrary command with the service's secrets
   // mounted, so the server gates creation on secrets:read (admin).
   // Cancelling stays editor-level.
@@ -84,7 +89,7 @@ export function ServiceRunsPanel({ project, service }: Props) {
   return (
     <div className="space-y-4">
       {canRun ? (
-        <NewRunComposer project={project} service={service} />
+        <NewRunComposer project={project} service={service} env={env} />
       ) : (
         <p className="rounded-md border border-dashed border-[var(--border-subtle)] p-3 text-xs text-[var(--text-tertiary)]">
           Starting a run requires the admin role.
@@ -101,7 +106,7 @@ export function ServiceRunsPanel({ project, service }: Props) {
       ) : (runs.data ?? []).length === 0 ? (
         <EmptyState
           size="sm"
-          title="No runs yet"
+          title={env === "production" ? "No runs yet" : `No runs in ${env} yet`}
           description={canRun ? "Start one above for a migration, seed or one-off script." : undefined}
         />
       ) : (
@@ -128,17 +133,20 @@ export function ServiceRunsPanel({ project, service }: Props) {
 // NewRunComposer — single textarea for command + KEY=VAL env list +
 // timeout slider. Deliberately spartan; this is an admin/operator
 // surface, not a dev tool.
-function NewRunComposer({ project, service }: { project: string; service: string }) {
+function NewRunComposer({ project, service, env }: { project: string; service: string; env: string }) {
   const [cmd, setCmd] = useState("");
   const [envText, setEnvText] = useState("");
   const [timeoutSec, setTimeoutSec] = useState(1800);
   const [res, setRes] = useState<RunResourceFields>({ cpuRequest: "", cpuLimit: "", memRequest: "", memLimit: "" });
-  const create = useCreateRun(project, service);
+  const create = useCreateRun(project, service, env);
+  // The server refuses a run in an environment that reads production's
+  // addon until the user says so.
+  const [sharedData, setSharedData] = useState<string | null>(null);
 
-  const onFire = async () => {
-    const parts = parseCommand(cmd);
-    if (parts.length === 0) {
-      toast.error("Command is empty");
+  const onFire = async (allowProductionData = false) => {
+    const parsed = parseCommand(cmd);
+    if (parsed.kind === "error") {
+      toast.error(parsed.error);
       return;
     }
     const envOverlay = parseEnv(envText);
@@ -153,15 +161,22 @@ function NewRunComposer({ project, service }: { project: string; service: string
     }
     try {
       await create.mutateAsync({
-        command: parts,
+        command: parsed.argv,
+        ...(allowProductionData ? { allowProductionData: true } : {}),
         env: envOverlay.length > 0 ? envOverlay : undefined,
         timeoutSeconds: timeoutSec || undefined,
         ...sized,
       });
-      toast.success("Run started");
+      toast.success(`Run started in ${env}`);
       setCmd("");
       setEnvText("");
+      setSharedData(null);
     } catch (e) {
+      if (!allowProductionData && e instanceof ApiError && e.status === 409 && /production data/.test(e.message)) {
+        setSharedData(e.message);
+        return;
+      }
+      setSharedData(null);
       toastError(e, "Failed to start run");
     }
   };
@@ -170,7 +185,7 @@ function NewRunComposer({ project, service }: { project: string; service: string
     <div className="space-y-3 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-4">
       <h2 className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
         <Terminal aria-hidden className="h-3.5 w-3.5" />
-        One-off run
+        One-off run{env === "production" ? "" : ` in ${env}`}
       </h2>
       <div>
         <label htmlFor="run-command" className="text-xs font-medium text-[var(--text-secondary)]">
@@ -180,15 +195,15 @@ function NewRunComposer({ project, service }: { project: string; service: string
           id="run-command"
           value={cmd}
           onChange={(e) => setCmd(e.target.value)}
-          placeholder={`python manage.py migrate\n\n# or, with shell:\nsh -c "rake db:seed && echo done"`}
+          placeholder={`python manage.py migrate\nrake db:seed && echo done`}
           rows={5}
           className="mt-1 w-full resize-y rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--border-strong)] focus:outline-none"
           spellCheck={false}
         />
         <p className="mt-1 text-xs text-[var(--text-secondary)]">
-          Split on spaces, without a shell. Use <code>sh -c &quot;…&quot;</code>{" "}
-          when you need shell expansion.
+          Runs with {env}&apos;s variables and data.
         </p>
+        <CommandPreview value={cmd} />
       </div>
       <div>
         <label htmlFor="run-env-overlay" className="text-xs font-medium text-[var(--text-secondary)]">
@@ -242,40 +257,22 @@ function NewRunComposer({ project, service }: { project: string; service: string
           />
           seconds
         </label>
-        <Button size="sm" onClick={onFire} disabled={create.isPending || !cmd.trim()}>
+        <Button size="sm" onClick={() => void onFire()} disabled={create.isPending || !cmd.trim()}>
           <Play className="h-3.5 w-3.5" />
           {create.isPending ? "Starting…" : "Start run"}
         </Button>
       </div>
+      <ConfirmDialog
+        open={sharedData !== null}
+        title={`Run against production data from ${env}?`}
+        body={`${env} reads one of production's addons, so this command would change production data.`}
+        confirmLabel="Run anyway"
+        pending={create.isPending}
+        onCancel={() => setSharedData(null)}
+        onConfirm={() => void onFire(true)}
+      />
     </div>
   );
-}
-
-// parseCommand splits a multi-line command box on whitespace,
-// honouring (basic) double-quoted segments so `sh -c "cmd a b"`
-// works without forcing the user to escape spaces. The server still
-// gets argv as JSON; this is the client-side tokenizer.
-function parseCommand(s: string): string[] {
-  const out: string[] = [];
-  let buf = "";
-  let inQuote = false;
-  for (let i = 0; i < s.length; i++) {
-    const c = s[i];
-    if (c === '"') {
-      inQuote = !inQuote;
-      continue;
-    }
-    if (!inQuote && /\s/.test(c)) {
-      if (buf) {
-        out.push(buf);
-        buf = "";
-      }
-      continue;
-    }
-    buf += c;
-  }
-  if (buf) out.push(buf);
-  return out;
 }
 
 // parseEnv parses the "KEY=VAL" textarea. Empty lines + lines
@@ -311,7 +308,7 @@ function RunRow({
   const phase = classify(runPhase(run));
   const name = run.metadata.name;
   const created = run.metadata.creationTimestamp;
-  const cmd = (run.spec.command ?? []).join(" ");
+  const cmd = formatCommand(run.spec.command ?? []);
   const msg = runMessage(run);
   const completed = runCompletedAt(run);
   const inflight = phase === "pending" || phase === "running";

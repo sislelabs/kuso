@@ -29,7 +29,12 @@ const PULLING = new Set(["ContainerCreating"]);
 
 // imageRolloutState folds env state + pod status into one rollout stage
 // for services that deploy a registry image (no build to show).
-export function imageRolloutState(envState: string | undefined, allPods: readonly RolloutPod[] | undefined): RolloutState | undefined {
+// silent is the env's notListening summary: up, but its port doesn't answer.
+export function imageRolloutState(
+  envState: string | undefined,
+  allPods: readonly RolloutPod[] | undefined,
+  silent?: string,
+): RolloutState | undefined {
   if (envState === "stopped") return { step: "scheduling", status: "idle", title: "Stopped", detail: "Start the service to roll it out again.", ready: 0, total: 0 };
   if (envState === "sleeping") return { step: "ready", status: "idle", title: "Asleep", detail: "It wakes on the next request.", ready: 0, total: 0 };
   if (!allPods) return undefined;
@@ -44,6 +49,11 @@ export function imageRolloutState(envState: string | undefined, allPods: readonl
   }
   if (total > 0 && ready === total) return { step: "ready", status: "done", title: "Running", ready, total };
 
+  // The env's state is read after the pods': a failing pod under "running"
+  // is the one the last rollout just replaced.
+  if (envState === "running") {
+    return { step: "ready", status: "active", title: "Finishing the rollout", detail: "Pods of the previous attempt are being removed.", ready, total };
+  }
   const notReady = pods.filter((p) => !p.ready);
   const pullFail = notReady.find((p) => p.reason && PULL_FAILED.has(p.reason));
   if (pullFail) {
@@ -86,6 +96,9 @@ export function imageRolloutState(envState: string | undefined, allPods: readonl
   }
   if (notReady.some((p) => (p.reason && PULLING.has(p.reason)) || (p.phase === "Pending" && !p.reason))) {
     return { step: "pulling", status: "active", title: "Creating the container", detail: "The image is pulled first if this node doesn't have it yet.", ready, total };
+  }
+  if (silent) {
+    return { step: "starting", status: stuck ? "failed" : "active", title: "Running, but not answering", detail: `${silent}.`, ready, total };
   }
   return { step: "starting", status: "active", title: "Starting", detail: "Waiting for the container to pass its health check.", ready, total };
 }

@@ -180,3 +180,53 @@ function saveBlob(blob: Blob, filename: string) {
   a.remove();
   URL.revokeObjectURL(url);
 }
+
+// BackupJob is one backup, restore or drill Job the cluster still keeps
+// (handlers.JobRun). Failed jobs carry the reason from their log only when
+// read one by one.
+export interface BackupJob {
+  name: string;
+  kind?: string; // backup | restore | drill
+  trigger?: string; // schedule | manual | pre-restore
+  phase: string; // Running | Succeeded | Failed
+  startedAt?: string;
+  finishedAt?: string;
+  message?: string;
+  exitCode?: number;
+}
+
+export async function listBackupJobs(project: string, addon: string): Promise<BackupJob[]> {
+  return (await api<{ jobs: BackupJob[] | null }>(`${base(project, addon)}/jobs`)).jobs ?? [];
+}
+
+export async function getBackupJob(project: string, addon: string, job: string): Promise<BackupJob> {
+  return api(`${base(project, addon)}/jobs/${encodeURIComponent(job)}`);
+}
+
+export const isJobDone = (j: BackupJob | undefined): boolean => j?.phase === "Succeeded" || j?.phase === "Failed";
+
+// jobsToShow are the jobs a user is waiting on or must know about: anything
+// running, the newest restore, and the newest backup when it failed.
+export function jobsToShow(jobs: readonly BackupJob[]): BackupJob[] {
+  const newest = (kind: string) => jobs.find((j) => j.kind === kind);
+  return jobs.filter(
+    (j) =>
+      (j.kind === "backup" || j.kind === "restore") &&
+      (!isJobDone(j) ||
+        j.name === newest("restore")?.name ||
+        (j.phase === "Failed" && j.name === newest("backup")?.name)),
+  );
+}
+
+// preRestoreBackups are the keys of stored backups taken right before a
+// restore, matched on time: the dump is uploaded while its job runs.
+export function isPreRestoreBackup(when: string | undefined, jobs: readonly BackupJob[]): boolean {
+  const t = Date.parse(when ?? "");
+  if (!Number.isFinite(t)) return false;
+  return jobs.some((j) => {
+    if (j.trigger !== "pre-restore" || j.phase !== "Succeeded") return false;
+    const from = Date.parse(j.startedAt ?? "");
+    const to = Date.parse(j.finishedAt ?? "");
+    return Number.isFinite(from) && Number.isFinite(to) && t >= from - 1000 && t <= to + 5000;
+  });
+}

@@ -380,15 +380,19 @@ func (h *ProjectsHandler) RevertRevision(w http.ResponseWriter, r *http.Request)
 		}
 	}
 	scopedEnv := strings.TrimSpace(r.URL.Query().Get("env"))
-	undo := r.URL.Query().Get("mode") == "undo"
+	undo, dryRun := r.URL.Query().Get("mode") == "undo", r.URL.Query().Get("dryRun") == "true"
 	if rev.Kind == "service" && undo && scopedEnv == "" {
 		if snap, ok := projects.UndoSnapshot(rev.Snapshot); ok {
-			h.undoConfig(ctx, w, rev, snap)
+			h.undoConfig(ctx, w, rev, snap, dryRun)
 			return
 		}
 	}
 	if undo || (scopedEnv == "" && h.varHistoryCovers(ctx, rev)) {
-		h.restoreVars(ctx, w, rev, undo)
+		h.restoreVars(ctx, w, rev, undo, dryRun)
+		return
+	}
+	if dryRun {
+		writeErr(w, http.StatusUnprocessableEntity, "a dry run is only available for undo")
 		return
 	}
 	if !callerCanReadSecrets(ctx, h.DB, rev.Project) {
@@ -451,7 +455,7 @@ func (h *ProjectsHandler) revertImageToEnv(ctx context.Context, rev *db.Revision
 
 // undoConfig takes a service setting change back by replaying the values
 // it replaced, under the same gates as setting them.
-func (h *ProjectsHandler) undoConfig(ctx context.Context, w http.ResponseWriter, rev *db.Revision, snap []byte) {
+func (h *ProjectsHandler) undoConfig(ctx context.Context, w http.ResponseWriter, rev *db.Revision, snap []byte, dryRun bool) {
 	var repo struct {
 		Patch struct {
 			Repo *struct {
@@ -475,6 +479,10 @@ func (h *ProjectsHandler) undoConfig(ctx context.Context, w http.ResponseWriter,
 			refuseExecFields(w, fields)
 			return
 		}
+	}
+	if dryRun {
+		writeJSON(w, http.StatusOK, map[string]any{"status": "planned", "kind": rev.Kind, "variables": []string{}, "changes": []any{}, "config": json.RawMessage(snap)})
+		return
 	}
 	if err := h.Svc.RevertServiceSnapshot(projects.WithRevertOf(ctx, rev.ID), rev.Project, rev.Name, snap); err != nil {
 		if errors.Is(err, projects.ErrNotRevertable) {
@@ -560,8 +568,9 @@ func (h *ProjectsHandler) varHistoryCovers(ctx context.Context, rev *db.Revision
 
 // restoreVars puts variables back to what they were after rev, or with
 // undo before it, taking back every later variable change with it: only
-// that exact earlier state is known to have run.
-func (h *ProjectsHandler) restoreVars(ctx context.Context, w http.ResponseWriter, rev *db.Revision, undo bool) {
+// that exact earlier state is known to have run. dryRun answers with the
+// variables it would touch and changes nothing.
+func (h *ProjectsHandler) restoreVars(ctx context.Context, w http.ResponseWriter, rev *db.Revision, undo, dryRun bool) {
 	service, env, ok := varTarget(rev)
 	if !ok {
 		writeErr(w, http.StatusUnprocessableEntity, "only variable changes can be undone; revert to an earlier revision instead")
@@ -583,6 +592,15 @@ func (h *ProjectsHandler) restoreVars(ctx context.Context, w http.ResponseWriter
 				refuseExecFields(w, fields)
 				return
 			}
+		}
+		if dryRun {
+			changes, cerr := h.Svc.VarUndoChanges(ctx, plan)
+			if cerr != nil {
+				h.fail(w, "plan undo", cerr)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"status": "planned", "kind": rev.Kind, "variables": plan.Names(), "changes": changes})
+			return
 		}
 		err = h.Svc.ApplyVarUndo(projects.WithRevertOf(ctx, rev.ID), plan)
 	}

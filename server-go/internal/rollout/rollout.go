@@ -22,11 +22,12 @@ import (
 
 // Rollout-failure kinds (status.rollout.kind). Wire strings: add, never rename.
 const (
-	KindHealthcheck = "healthcheck"
-	KindCrash       = "crash"
-	KindImagePull   = "image_pull"
-	KindConfig      = "config_error"
-	KindStalled     = "stalled"
+	KindHealthcheck  = "healthcheck"
+	KindCrash        = "crash"
+	KindImagePull    = "image_pull"
+	KindConfig       = "config_error"
+	KindStalled      = "stalled"
+	KindNotListening = "not_listening" // runs, but its port refuses the startup probe
 )
 
 // Facts describes a Deployment caught between two ReplicaSets.
@@ -231,6 +232,8 @@ func Analyze(pods []*corev1.Pod, hc *kube.KusoHealthcheck, deadlineExceeded bool
 			f.Kind, f.Cause = KindImagePull, PullFailureCause(f.PullCause, f.NewImage)
 		case issue != nil && (issue.Kind == podreason.KindConfig || issue.Kind == podreason.KindUnschedulable):
 			f.Kind, f.Cause = KindConfig, "the new version can't start: "+lowerFirst(issue.Summary)
+		case issue != nil && issue.Kind == podreason.KindNotListening:
+			f.Kind, f.Cause = KindNotListening, "the new version runs but "+strings.TrimPrefix(issue.Summary, "The app is running but ")
 		case hcGrace > 0 && (restarts > 0 || age > hcGrace):
 			f.Kind, f.Cause = KindHealthcheck, fmt.Sprintf("the new version fails its health check (GET %s)", hc.Path)
 		case restarts > 0 && (issue != nil || exitCode != 0):

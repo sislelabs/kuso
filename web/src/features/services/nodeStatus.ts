@@ -4,10 +4,11 @@
 // NodeStatus returned here, so they can't disagree with each other.
 
 import type { KusoAddon, KusoEnvironmentSummary } from "@/types/projects";
-import type { BuildSummary } from "./api";
+import type { BuildSummary, CronStatus } from "./api";
 import {
   addonStatusFromServer,
   imageTag,
+  notListening,
   pullProblem,
   rolloutFacts,
   stuckFacts,
@@ -122,6 +123,8 @@ export function deriveServiceStatus({ stopped, env, envUnread, latestBuild }: Se
     const named = stuck.pullCause ? capitalize(pullProblem(stuck.pullCause, tag).short) : fromServer.detail;
     return { ...fromServer, label: "Image pull failed", ...(named ? { detail: named } : {}) };
   }
+  const silent = fromServer && stuck?.reason === "not_listening" ? notListening(env?.status) : undefined;
+  if (fromServer && silent) return { ...fromServer, label: `Nothing on port ${silent.port}` };
   const rollout = fromServer ? rolloutFacts(env?.status) : undefined;
   // Until the new pods are ready the previous version is what serves:
   // name both instead of a bare "Deploying" (or, earlier, "Live").
@@ -235,8 +238,16 @@ export function deriveAddonStatus(addon: KusoAddon): NodeStatus {
   }
 }
 
-export function deriveCronStatus(spec: { suspend?: boolean }): NodeStatus {
-  return spec.suspend ? S("paused", "Paused", "muted") : S("live", "Scheduled", "success");
+// deriveCronStatus says how the newest run went: a schedule alone is not
+// health, and a cron that fails every night must not read green.
+export function deriveCronStatus(cron: { spec: { suspend?: boolean }; status?: CronStatus }): NodeStatus {
+  const last = cron.status?.lastRun;
+  if (last?.phase === "Running") return S("deploying", "Running", "progress");
+  if (last?.phase === "Failed") return S("crashing", "Last run failed", cron.spec.suspend ? "muted" : "error", last.message);
+  if (cron.spec.suspend) return S("paused", "Paused", "muted");
+  return last?.phase === "Succeeded"
+    ? S("live", "Last run succeeded", "success")
+    : S("live", "Scheduled", "muted", "It hasn't run yet");
 }
 
 // lastDeployAt is when the currently served image went live — not when

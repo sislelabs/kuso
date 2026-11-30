@@ -8,6 +8,9 @@ import { Callout } from "@/components/ui/callout";
 import {
   downloadStoredBackup,
   useAddonBackups,
+  useBackupJobs,
+  jobsToShow,
+  isPreRestoreBackup,
   addonBackupsQueryKey,
   backupSummary,
   backupsListState,
@@ -32,6 +35,7 @@ import { cn } from "@/lib/utils";
 import { CronPicker } from "@/components/shared/CronPicker";
 import { useCanOnProject, Perms } from "@/features/auth";
 import { PitrSection } from "./PitrSection";
+import { BackupJobCallout, FollowedRestore } from "./BackupJobs";
 import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
 import { relativeTime } from "@/lib/format";
@@ -147,9 +151,10 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
   // Restore + schedule edits are addons:write mutations; viewers get
   // the buttons disabled with a hint instead of a post-click 403.
   const canWrite = useCanOnProject(project, Perms.AddonsWrite);
-  // There's no restore-progress endpoint yet, so at least keep a visible
-  // record of what was started instead of a toast that vanishes.
-  const [lastRestore, setLastRestore] = useState<{ job: string; key: string; into?: string; at: Date } | null>(null);
+  const jobs = useBackupJobs(project, addon);
+  // A restore into another addon is that addon's job, so it's followed by
+  // name; one into this addon is in `jobs`.
+  const [elsewhere, setElsewhere] = useState<{ job: string; into: string } | null>(null);
   const restore = useMutation({
     mutationFn: ({ key, into, confirm, replace }: { key: string; into?: string; confirm?: string; replace?: boolean }) =>
       // In-place restore (no `into`) is destructive; the server requires
@@ -158,8 +163,8 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
       // the server's type-the-name safeguard.
       restoreBackup(project, addon, key, into, confirm, replace),
     onSuccess: (res, vars) => {
-      toast.success(`Restore job ${res.job} started`);
-      setLastRestore({ job: res.job, key: vars.key, into: vars.into, at: new Date() });
+      toast.success("Restore started");
+      setElsewhere(vars.into ? { job: res.job, into: vars.into } : null);
       setConfirmKey(null);
       qc.invalidateQueries({ queryKey: addonBackupsQueryKey(project, addon) });
     },
@@ -199,10 +204,19 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
     (a) => a.metadata.name !== addonCRName(project, addon) && a.spec.kind === thisAddon?.spec.kind,
   );
 
+  const jobStates = (
+    <>
+      {elsewhere && <FollowedRestore project={project} into={elsewhere.into} job={elsewhere.job} canRead={canWrite} />}
+      {jobsToShow(jobs.data ?? []).map((j) => (
+        <BackupJobCallout key={j.name} project={project} addon={addon} job={j} canRead={canWrite} />
+      ))}
+    </>
+  );
+
   if (list.isPending) {
     return (
       <div className="space-y-4 p-5">
-        {schedule}
+          {schedule}
         <BackupsHeader project={project} addon={addon} kind={thisAddon?.spec.kind} meta="Reading the list from the backup storage…" />
         <Skeleton className="h-24" />
       </div>
@@ -215,6 +229,7 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
     const noS3 = isBackupsNotConfigured(list.error);
     return (
       <div className="space-y-4 p-5">
+        {jobStates}
         {schedule}
         <BackupsHeader project={project} addon={addon} kind={thisAddon?.spec.kind} meta={summary.sentence} />
         {noS3 ? (
@@ -251,6 +266,7 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
   if (items.length === 0) {
     return (
       <div className="space-y-4 p-5">
+        {jobStates}
         {schedule}
         <BackupsHeader project={project} addon={addon} kind={thisAddon?.spec.kind} meta={summary.sentence} />
         <p className="rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-secondary)]/60 p-6 text-center text-sm text-[var(--text-secondary)]">
@@ -266,6 +282,7 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
 
   return (
     <div className="space-y-4 p-5">
+      {jobStates}
       {schedule}
       <BackupsHeader
         project={project}
@@ -273,14 +290,6 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
         kind={thisAddon?.spec.kind}
         meta={`${summary.sentence} · ${items.length} in S3, newest first`}
       />
-      {lastRestore && (
-        <Callout tone="info" role="status" title={`Restore started ${relativeTime(lastRestore.at.toISOString())}`}>
-          Job <span className="font-mono text-xs">{lastRestore.job}</span> is loading{" "}
-          <span className="font-mono text-xs">{tail(lastRestore.key)}</span>
-          {lastRestore.into ? ` into ${lastRestore.into}` : ""}. Progress isn&apos;t tracked here yet; check the
-          job&apos;s logs before relying on the data.
-        </Callout>
-      )}
       {items.length >= BACKUP_LIST_CAP && (
         <p className="text-xs text-[var(--text-tertiary)]">
           Showing the newest {BACKUP_LIST_CAP} objects; older backups are in the bucket but not listed.
@@ -296,6 +305,11 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
               <div className="text-sm text-[var(--text-primary)]" title={b.when}>
                 {b.when ? relativeTime(b.when) : "Unknown time"}
                 <span className="ml-2 text-xs text-[var(--text-tertiary)]">{formatBytes(b.size)}</span>
+                {isPreRestoreBackup(b.when, jobs.data ?? []) && (
+                  <Badge variant="outline" className="ml-2">
+                    Before a restore
+                  </Badge>
+                )}
               </div>
               <div className="mt-0.5 truncate font-mono text-xs text-[var(--text-tertiary)]" title={b.key}>
                 {tail(b.key)}
@@ -331,6 +345,7 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
         item={sorted.find((b) => b.key === confirmKey) ?? null}
         pending={restore.isPending}
         sourceAddon={addon}
+        sourceName={addonShort(project, addon)}
         kind={thisAddon?.spec.kind}
         siblings={siblingAddons.map((a) => addonShort(project, a.metadata.name))}
         onCancel={() => setConfirmKey(null)}
@@ -348,6 +363,7 @@ function ConfirmRestore({
   item,
   pending,
   sourceAddon,
+  sourceName,
   kind,
   siblings,
   onCancel,
@@ -355,7 +371,9 @@ function ConfirmRestore({
 }: {
   item: BackupObject | null;
   pending: boolean;
+  // The API name, and the short name to show.
   sourceAddon: string;
+  sourceName: string;
   kind?: string;
   siblings: string[];
   onCancel: () => void;
@@ -390,14 +408,14 @@ function ConfirmRestore({
               onChange={(e) => setTarget(e.target.value)}
               className="font-mono"
             >
-              <option value="">{sourceAddon} (overwrite)</option>
+              <option value="">{sourceName} (overwrite)</option>
               {siblings.map((s) => (
                 <option key={s} value={s}>
                   {s} (overwrite)
                 </option>
               ))}
             </Select>
-            <p className="text-[var(--error)]">Existing data in {target || sourceAddon} is overwritten.</p>
+            <p className="text-[var(--error)]">Existing data in {target || sourceName} is overwritten.</p>
             {kind === "postgres" && (
               <label className="flex items-start gap-2 text-[var(--text-secondary)]">
                 <input
@@ -419,16 +437,16 @@ function ConfirmRestore({
             )}
             {!inPlace && (
               <p className="text-[var(--text-tertiary)]">
-                {sourceAddon} is left untouched. {target} must be an existing {kind} addon.
+                {sourceName} is left untouched. {target} must be an existing {kind} addon.
               </p>
             )}
           </div>
         )
       }
-      confirmLabel={`Restore into ${target || sourceAddon}`}
+      confirmLabel={`Restore into ${target || sourceName}`}
       // Both paths overwrite the target, so both need it typed; the server
       // enforces it too.
-      typeToConfirm={target || sourceAddon}
+      typeToConfirm={target || sourceName}
       destructive
       pending={pending}
       onConfirm={() => {

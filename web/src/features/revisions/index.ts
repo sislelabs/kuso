@@ -1,13 +1,13 @@
-export { listRevisions, revertRevision, undoRevision } from "./api";
-export type { Revision, RevisionKind } from "./api";
+export { listRevisions, planUndoRevision, revertRevision, undoRevision } from "./api";
+export type { Revision, RevisionKind, VarUndoChange } from "./api";
 export { useRevisions, useRevertRevision, useUndoRevision, revisionsQueryKey } from "./hooks";
-export { describeRevision, summaryItems, envRevisionName, namedKeys, variableLabel } from "./describe";
+export { changedNames, describeRevision, summaryItems, envRevisionName, namedKeys, variableLabel } from "./describe";
 export type { RevisionView } from "./describe";
 export { interleaveTimeline, groupRevisionRuns } from "./timeline";
 export type { TimelineItem, GroupedTimelineItem } from "./timeline";
 export { collapseFlipFlops, imageReleases, imageRef, liveImagesOf, neverRan, shortDigest } from "./imageReleases";
 export type { ImageRelease } from "./imageReleases";
-export { isVarChange, laterVarChanges, planRevert } from "./previous";
+export { isVarChange, mergeVarSets, planRevert } from "./previous";
 export type { RevertPlan, RevertStep } from "./previous";
 export { configRolloutOutcome } from "./outcome";
 export type { RolloutOutcome } from "./outcome";

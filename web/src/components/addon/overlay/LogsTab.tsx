@@ -1,15 +1,18 @@
 "use client";
 
 import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, RotateCw } from "lucide-react";
 import { toast } from "sonner";
+import { Select } from "@/components/ui/select";
+import { updateAddon } from "@/features/projects";
 import { Button } from "@/components/ui/button";
 import { LoadingState } from "@/components/ui/loading-state";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { EventRows } from "@/components/service/overlay/ServiceEventsSection";
 import { collapseEvents } from "@/components/service/overlay/podEvents";
-import { lastWords, useAddonEvents, useAddonLogs, useRestartAddon, type AddonLog } from "@/features/addons";
+import { lastWords, useAddonEvents, useAddonLogs, useRestartAddon, POSTGRES_VERSIONS, type AddonLog } from "@/features/addons";
 import { useCanOnProject, Perms } from "@/features/auth";
 import { ApiError } from "@/lib/api-client";
 import { toastError } from "@/lib/errors";
@@ -95,12 +98,15 @@ export function AddonProblemCard({
   addon,
   label,
   detail,
+  changeVersion,
   onLogs,
 }: {
   project: string;
   addon: string;
   label: string;
   detail?: string;
+  // The version of a Postgres that never started, which may still change.
+  changeVersion?: string;
   onLogs: () => void;
 }) {
   const canRead = useCanOnProject(project, Perms.AddonsWrite);
@@ -128,11 +134,61 @@ export function AddonProblemCard({
             <Button size="sm" variant="secondary" onClick={onLogs}>
               Logs and events
             </Button>
+            {canRead && changeVersion !== undefined && (
+              <ChangeVersionButton project={project} addon={addon} version={changeVersion} />
+            )}
             {canRead && <RestartAddonButton project={project} addon={addon} />}
           </div>
         </div>
       </div>
     </section>
+  );
+}
+
+// ChangeVersionButton picks another Postgres for an addon whose image never
+// started; nothing was written yet, so no data is at stake.
+export function ChangeVersionButton({ project, addon, version }: { project: string; addon: string; version: string }) {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const choices = POSTGRES_VERSIONS.filter((v) => v !== version);
+  const [next, setNext] = useState<string>(choices[0]);
+  const change = useMutation({
+    meta: { skipGlobalErrorToast: true },
+    mutationFn: () => updateAddon(project, addon, { version: next }),
+    onSuccess: () => {
+      toast.success(`${addon} is starting on Postgres ${next}`);
+      qc.invalidateQueries({ queryKey: ["projects", project, "addons"] });
+      setOpen(false);
+    },
+    onError: (e) => toastError(e, "Couldn't change the version"),
+  });
+  return (
+    <>
+      <Button size="sm" variant="secondary" onClick={() => setOpen(true)}>
+        Change version
+      </Button>
+      <ConfirmDialog
+        open={open}
+        title={`Change ${addon}'s version`}
+        destructive={false}
+        confirmLabel="Change version"
+        body={
+          <div className="space-y-2">
+            <p>Postgres {version || "(default)"} never started, so nothing is lost by picking another version.</p>
+            <Select aria-label="Postgres version" size="sm" value={next} onChange={(e) => setNext(e.target.value)}>
+              {choices.map((v) => (
+                <option key={v} value={v}>
+                  Postgres {v}
+                </option>
+              ))}
+            </Select>
+          </div>
+        }
+        pending={change.isPending}
+        onCancel={() => setOpen(false)}
+        onConfirm={() => change.mutate()}
+      />
+    </>
   );
 }
 

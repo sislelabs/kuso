@@ -704,6 +704,12 @@ func (k *KusoClient) UndoRevision(project, id string) (*resty.Response, error) {
 	return k.client.Post("/api/projects/" + esc(project) + "/revisions/" + esc(id) + "/revert?mode=undo")
 }
 
+// PlanUndoRevision is UndoRevision without the writes: it answers with the
+// variables it would add, change and remove.
+func (k *KusoClient) PlanUndoRevision(project, id string) (*resty.Response, error) {
+	return k.client.Post("/api/projects/" + esc(project) + "/revisions/" + esc(id) + "/revert?mode=undo&dryRun=true")
+}
+
 // RevertRevisionInEnv replays a service revision onto one environment
 // only (?env=). The server accepts that for image-only revisions and
 // answers 422 for anything else; env "" is the service-wide replay.
