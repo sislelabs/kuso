@@ -114,7 +114,7 @@ var instanceConfigSetCmd = &cobra.Command{
 //
 // These are separate from the Kuso-CR "settings" above: they're the
 // admin knobs persisted to the Setting table and exposed at
-// GET/PUT /api/admin/settings/{build,session}. Both are admin-only and
+// GET/PUT /api/admin/settings/{build,session,network}. Both are admin-only and
 // return a flat JSON object. `set` takes key=value pairs (values
 // JSON-parsed when possible) and only changes the keys you name.
 
@@ -243,6 +243,40 @@ var sessionSettingsSetCmd = &cobra.Command{
 	},
 }
 
+var networkSettingsCmd = &cobra.Command{
+	Use:   "network-settings",
+	Short: "Read/write the instance network settings (admin)",
+}
+
+var networkSettingsGetCmd = &cobra.Command{
+	Use:   "get",
+	Short: "Show whether app pods and builds are kept off the nodes' public IPs",
+	Args:  cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return runSettingsGet("/api/admin/settings/network")
+	},
+}
+
+var networkSettingsSetCmd = &cobra.Command{
+	Use:   "set blockNodeIPs=true|false",
+	Short: "Keep app pods and builds off the nodes' public IPs",
+	Long: `Adds every node's public IPv4 address to the egress exceptions of every
+project and of the build daemon, or removes them. No pod restarts; it
+applies within a couple of minutes.
+
+Apps can still call their own public domains. A pod that uses a node's IP
+on purpose (SSH to the host, a database published on the host) loses it.
+
+The server refuses when it can't tell that calls to your own domains stay
+inside the cluster. To switch it on anyway:
+  kuso api PUT admin/settings/network -f blockNodeIPs=true -f force=true`,
+	Args:    cobra.ExactArgs(1),
+	Example: "  kuso instance-config network-settings set blockNodeIPs=true",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return runSettingsSet("/api/admin/settings/network", args, true)
+	},
+}
+
 func init() {
 	rootCmd.AddCommand(instanceConfigCmd)
 	instanceConfigCmd.AddCommand(instanceConfigGetCmd)
@@ -256,4 +290,8 @@ func init() {
 	instanceConfigCmd.AddCommand(sessionSettingsCmd)
 	sessionSettingsCmd.AddCommand(sessionSettingsGetCmd)
 	sessionSettingsCmd.AddCommand(sessionSettingsSetCmd)
+
+	instanceConfigCmd.AddCommand(networkSettingsCmd)
+	networkSettingsCmd.AddCommand(networkSettingsGetCmd)
+	networkSettingsCmd.AddCommand(networkSettingsSetCmd)
 }

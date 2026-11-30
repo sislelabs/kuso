@@ -10,6 +10,7 @@ import (
 
 	"kuso/server/internal/buildkit"
 	"kuso/server/internal/buildkittls"
+	"kuso/server/internal/envisolation"
 	"kuso/server/internal/nodejoin"
 )
 
@@ -20,6 +21,7 @@ const (
 	KindBuildkitTLSOff      Kind = "buildkitd_tls_off"
 	KindK3sServerToken      Kind = "k3s_server_token"
 	KindHeartbeatUnset      Kind = "heartbeat_unset"
+	KindNodeIPsReachable    Kind = "node_ips_reachable"
 	platformType                 = "platform"
 	heartbeatEnv                 = "KUSO_HEARTBEAT_URL" // read by internal/health/heartbeat.go
 	k3sTokenSecretName           = "kuso-k3s-token"
@@ -34,6 +36,9 @@ func (s *Scanner) platformIssues(ctx context.Context, ns string) []Issue {
 		out = append(out, iss)
 	}
 	out = append(out, k3sTokenIssues(ns)...)
+	if iss, ok := s.nodeIPIssue(ctx, ns); ok {
+		out = append(out, iss)
+	}
 	if strings.TrimSpace(os.Getenv(heartbeatEnv)) == "" {
 		out = append(out, Issue{
 			Resource: "kuso-server", Namespace: ns, Type: platformType,
@@ -69,6 +74,28 @@ func (s *Scanner) buildkitTLSIssue(ctx context.Context, ns string) (Issue, bool)
 			"another project's build later reads.",
 		Fix:        "Turn on client certificates for kuso-buildkitd (restarts the daemons; running builds are interrupted)",
 		RunbookCmd: "kuso api POST system/buildkit-tls -f enabled=true",
+	}, true
+}
+
+func (s *Scanner) nodeIPIssue(ctx context.Context, ns string) (Issue, bool) {
+	net, err := (&envisolation.Service{Kube: s.Kube, HomeNS: ns}).NetworkSettings(ctx, s.Settings)
+	if err != nil || !net.Exposed {
+		return Issue{}, false
+	}
+	detail := "App pods with internet egress and Dockerfile RUN steps can open connections to the nodes' public IPs (" +
+		strings.Join(net.NodeCIDRs, ", ") + "): the Kubernetes API, the kubelet, SSH and anything else a node listens on. " +
+		"The traffic starts inside the cluster, so a cloud firewall in front of the nodes does not see it. " +
+		"Calls to your own domains keep working: they are rewritten to Traefik first. A pod that uses a node's IP on purpose " +
+		"(SSH to the host, a database published on the host) would lose it."
+	if !net.HairpinSafe {
+		detail += " On this cluster Traefik has no LoadBalancer Service publishing a node IP, so check that apps can still call their own domains after switching; the command refuses without force=true."
+	}
+	return Issue{
+		Resource: "nodes", Namespace: ns, Type: platformType,
+		Kind: KindNodeIPsReachable, Severity: SeverityWarning,
+		Summary: "App pods and builds can reach the nodes' public IPs", Detail: detail,
+		Fix:        "Block node IPs in the egress policies of every project and the build daemon (no pod restarts)",
+		RunbookCmd: "kuso instance-config network-settings set blockNodeIPs=true",
 	}, true
 }
 

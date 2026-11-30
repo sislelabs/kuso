@@ -6,6 +6,15 @@ Which spec fields on a running `KusoEnvironment` (or `KusoService`) can you chan
 
 > If the change rewrites a Deployment podspec, it triggers a rolling restart. If it touches the Ingress, it can break the public URL for ~30s while traefik reloads. If it touches a PVC or Service port, treat as a redeploy. If it touches TLS, it can hit Let's Encrypt rate limits.
 
+## KusoProject
+
+| Field | Live-editable? | What happens |
+| --- | --- | --- |
+| `quota.*` | ⚠️ With caveat | Off by default. `enabled: true` renders a ResourceQuota and a LimitRange in the project's own namespace; a project that still runs in `kuso` gets neither. Running pods are untouched, but the next pod that would exceed the quota is refused: a deploy stalls with the old pods serving, and a build, cron or backup Job fails. A rolling deploy briefly needs room for two copies, and builds and backups count too. Before enabling, add up the limits of everything in the project (`kuso project metrics <p>`) and set `cpu`, `memory` and `pods` to at least twice that; the chart's 8 CPU / 16Gi / 30 pods is a starting point for a small project, not a recommendation. The LimitRange also gives containers without their own limits 1 CPU and 1Gi the next time they start. CR-only: `kubectl -n kuso patch kusoproject <p> --type=merge -p '{"spec":{"quota":{"enabled":true,"cpu":"4","memory":"8Gi","pods":"40"}}}'`. |
+| `networkPolicy.envIsolation`, `isolateNonProdEnvs` | ⚠️ With caveat | No pod restart once env labels are stamped. Use `kuso project isolation enable`, which checks first. Pods that use an addon they don't subscribe to lose it. |
+| `networkPolicy.knownEnvScopes`, `addonScopes`, `nodeBlockCIDRs` | ⚠️ Server-managed | Recomputed by the leader; hand edits are overwritten. Switch node IPs with `kuso instance-config network-settings set blockNodeIPs=true`: no restart, but a pod or build that connects to a node's public IP on purpose (SSH to the host, a database on the host) loses it. |
+| `networkPolicy.extraBlockCIDRs` | ✅ Yes | Adds egress exceptions. No restart; new and open connections to those ranges drop. |
+
 ## KusoEnvironment
 
 | Field | Live-editable? | What happens | Notes |
@@ -33,6 +42,7 @@ Which spec fields on a running `KusoEnvironment` (or `KusoService`) can you chan
 | `stopped` | ⚠️ Downtime by design | Pins replicas to 0, removes the HPA, and routes the Ingress to the activator, which serves a "service stopped" page and refuses to wake. | Propagated from the service (`kuso project service stop/start`). |
 | `maintenance` | ⚠️ Downtime by design | Routes the Ingress to the activator, which answers 503 with the message. No pod restart: the pod template doesn't read it. In-cluster traffic is unaffected. | Per env, set with `kuso environment maintenance on/off`; `kuso.yml` and service saves never touch it. `stopped` wins over it; it wins over wake, serve-stale and WebSocket upgrades. WebSockets already open stay open. Scale-to-zero still applies. Uptime checks pause. Takes effect once the operator re-renders the Ingress (seconds). Refused on previews, workers and internal services. Clones start without it. |
 | `basicAuthSecret`, `basicAuthMarker` | ✅ Yes | Adds a Traefik basicAuth middleware to every host of the env. No pod restart. | Set with `kuso environment protect/unprotect`; don't edit by hand. The hash lives in `<env>-ingress-auth`, owned by the env CR and mounted nowhere. **Breaks `Authorization`-header auth:** the middleware consumes the header and strips it, so bearer-token APIs and webhooks on that env fail. If the Secret goes missing the env answers 403/404 to everyone until `protect` runs again (it does not become public). Previews keep the project's `previews.basicAuthSecret`, and fail closed the same way; the per-env commands answer 409 there. Clones start without a password; an imported project keeps the env blocked until a new one is set. |
+| `ephemeralStorageLimit` | ⚠️ Rolling restart | Default cap (10Gi) on the app container's writable layer, logs and emptyDirs; a pod that passes it is evicted and restarted. Set by kuso-server on envs it creates, empty on older ones. `resources.limits.ephemeral-storage` on the service replaces it; data that must stay belongs on a volume. |
 | `spreadPolicy`, `autoSleep`, `envScope`, `tlsHosts` | ⚠️ Server-managed | Recomputed by the server/scaledown watcher on every write; hand edits are overwritten. `spreadPolicy` and `envScope` rewrite the pod template (rolling restart). | Don't edit by hand. |
 
 ## KusoService (the parent)

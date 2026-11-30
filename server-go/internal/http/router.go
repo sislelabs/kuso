@@ -549,6 +549,9 @@ func mountAuthenticatedRoutes(
 			if d.Builds != nil {
 				settingsH.OnBuildSettingsChange = d.Builds.InvalidateSettingsCache
 			}
+			if d.Kube != nil {
+				settingsH.Network = &envisolation.Service{Kube: d.Kube, HomeNS: d.Namespace}
+			}
 			settingsH.Mount(r)
 
 			// Incident-agent settings console: config knobs + secret upload.
@@ -668,6 +671,7 @@ func mountAuthenticatedRoutes(
 				Images:       builds.NewInClusterImageDeleter(builds.RegistryHost),
 				RegistryHost: builds.RegistryHost,
 				Platform:     true,
+				Settings:     d.DB,
 			}
 			rhRemediator := &remediate.Remediator{Kube: d.Kube, Audit: d.Audit}
 			rhH := &httphandlers.ReconcileHealthHandler{
