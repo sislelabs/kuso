@@ -3,6 +3,7 @@ package pitr
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -56,9 +57,26 @@ func TestWatcher_SealsFinishedRestore(t *testing.T) {
 		t.Fatalf("after the restore: finished=%t annotations=%v", a.Spec.RestoreFrom.Finished, a.Annotations)
 	}
 	pod.Labels = nil
-	if _, err := cs.CoreV1().Pods("kuso").Update(ctx, pod, metav1.UpdateOptions{}); err != nil {
-		t.Fatal(err)
+	update := func() {
+		t.Helper()
+		if _, err := cs.CoreV1().Pods("kuso").Update(ctx, pod, metav1.UpdateOptions{}); err != nil {
+			t.Fatal(err)
+		}
 	}
+	update()
+	w.tick(ctx)
+	// The data is in, but Postgres is not serving it yet.
+	if st, err := RestoreStatus(ctx, kc, "kuso", get()); err != nil || st.Phase != RestoreRunning || st.Message != restoreStarting {
+		t.Fatalf("status before the database is ready = %+v %v", st, err)
+	}
+	pod.Status.ContainerStatuses = []corev1.ContainerStatus{{Name: "postgres", State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff", Message: "back-off"}}}}
+	update()
+	if st, err := RestoreStatus(ctx, kc, "kuso", get()); err != nil || st.Phase != RestoreRunning || !strings.Contains(st.Message, "CrashLoopBackOff") {
+		t.Fatalf("status of a database that won't start = %+v %v", st, err)
+	}
+	pod.Status.ContainerStatuses = nil
+	pod.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}
+	update()
 	w.tick(ctx)
 	if st, err := RestoreStatus(ctx, kc, "kuso", get()); err != nil || st.Phase != RestoreDone {
 		t.Fatalf("status after sealing = %+v %v", st, err)
