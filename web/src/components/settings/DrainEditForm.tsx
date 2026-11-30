@@ -17,6 +17,8 @@ import {
   type DrainType,
 } from "@/features/drains";
 import { SettingsField, SettingsSelect } from "./SettingsSection";
+import { useFieldErrors } from "@/lib/use-field-errors";
+import { FieldError } from "@/components/ui/field-error";
 
 // DrainEditForm edits one drain in place. Stored header values and the
 // HMAC secret come back masked; leaving them alone keeps the originals.
@@ -34,15 +36,13 @@ export function DrainEditForm({
   const [f, setF] = useState<DrainEditFormState>(() => drainToEditForm(drain));
   const set = <K extends keyof DrainEditFormState>(k: K, v: DrainEditFormState[K]) =>
     setF((cur) => ({ ...cur, [k]: v }));
+  const errs = useFieldErrors<"headers">();
   const id = (k: string) => `drain-edit-${drain.id}-${k}`;
 
   const onSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const r = buildDrainUpdate(drain, f);
-    if (!r.ok) {
-      toast.error(r.error);
-      return;
-    }
+    if (!errs.check({ headers: !r.ok && r.error }) || !r.ok) return;
     update.mutate(
       { id: drain.id, body: r.body },
       {
@@ -116,8 +116,10 @@ export function DrainEditForm({
           onChange={(e) => set("headersText", e.target.value)}
           rows={2}
           spellCheck={false}
-          className="w-full resize-y rounded-sm border border-border bg-input px-3 py-2 font-mono text-xs text-[var(--text-primary)] outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+          className="w-full resize-y rounded-sm border bg-input px-3 py-2 font-mono text-xs text-[var(--text-primary)] outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-[var(--danger)]"
+          {...errs.field("headers")}
         />
+        <FieldError {...errs.error("headers")} />
       </SettingsField>
       <SettingsField label="HMAC secret" htmlFor={id("secret")}>
         <Input

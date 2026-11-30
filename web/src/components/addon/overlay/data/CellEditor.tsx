@@ -130,7 +130,7 @@ export function CellEditor({
             onKeyDown={(e) => {
               if (e.key === "Escape") cancel();
             }}
-            className="flex-1 resize-y rounded border border-[var(--border-strong)] bg-[var(--bg-primary)] px-1 py-0.5 font-mono text-xs"
+            className="flex-1 resize-y rounded border bg-[var(--bg-primary)] px-1 py-0.5 font-mono text-xs"
           />
         ) : (
           <input
@@ -144,7 +144,7 @@ export function CellEditor({
               if (e.key === "Enter") commit();
               if (e.key === "Escape") cancel();
             }}
-            className="flex-1 rounded border border-[var(--border-strong)] bg-[var(--bg-primary)] px-1 py-0.5 font-mono text-xs"
+            className="flex-1 rounded border bg-[var(--bg-primary)] px-1 py-0.5 font-mono text-xs"
           />
         )}
       </div>

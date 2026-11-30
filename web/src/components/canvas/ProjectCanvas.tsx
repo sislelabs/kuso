@@ -48,7 +48,7 @@ import { useLatestBuilds, useProjectCrons } from "@/features/services";
 import { useServiceBadges } from "./useServiceBadges";
 import { useCanvasDensity } from "./density";
 import { CanvasShortcutsButton, useCanvasShortcuts } from "./CanvasShortcuts";
-import { isTypingTarget } from "@/lib/shortcuts";
+import { isTypingTarget, singleKeyShortcutsOn } from "@/lib/shortcuts";
 import { servicesQueryKey } from "@/features/projects";
 import { invalidateProjectDescribe } from "@/features/projects/hooks";
 import { anySurfaceOpen } from "@/lib/escape-layer";
@@ -67,6 +67,7 @@ import {
   RotateCcw,
   Trash2,
   Eye,
+  Box as BoxIcon,
   Plus,
   LayoutGrid,
   Rows3,
@@ -766,7 +767,7 @@ export function ProjectCanvas({
   const lastG = useRef(0);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isTypingTarget(e.target)) return;
+      if (!singleKeyShortcutsOn() || isTypingTarget(e.target)) return;
       // An overlay, dialog or menu is open on top of the canvas: its
       // keys belong to it (r/l/v/s would otherwise switch services
       // under an overlay with unsaved edits).
@@ -1605,7 +1606,13 @@ function AddMenuPanel({
 }) {
   const [open, setOpen] = useState(false);
   const itemCls =
-    "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-primary)] focus-visible:bg-[var(--bg-tertiary)] focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent";
+    "flex w-full items-start gap-2.5 rounded-md px-2 py-1.5 text-left text-[13px] text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] focus-visible:bg-[var(--bg-tertiary)] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent [&>svg]:mt-0.5 [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-[var(--text-tertiary)]";
+  const item = (label: string, hint: string) => (
+    <span className="min-w-0">
+      {label}
+      <span className="block text-xs text-[var(--text-tertiary)]">{hint}</span>
+    </span>
+  );
   const needsEditor = "You need editor access on this project";
   return (
     <div className="absolute left-3 top-3 z-10">
@@ -1614,7 +1621,7 @@ function AddMenuPanel({
           <Plus className="h-3.5 w-3.5" />
           Add
         </PopoverTrigger>
-        <PopoverContent align="start" className="w-48 gap-0.5 p-1">
+        <PopoverContent align="start" className="w-64 gap-0.5 p-1">
           {(!canServicesWrite || !canAddonsWrite) && (
             <p className="border-b border-[var(--border-subtle)] px-2 pt-1 pb-2 text-xs text-[var(--text-tertiary)]">
               {needsEditor} to add here.
@@ -1622,13 +1629,13 @@ function AddMenuPanel({
           )}
           {canServicesWrite ? (
             <a href={`/projects/${encodeURIComponent(project)}/services/new`} className={itemCls}>
-              <Plus className="h-3.5 w-3.5" />
-              Service
+              <BoxIcon aria-hidden />
+              {item("Service", "From a repo, an image or a template")}
             </a>
           ) : (
             <button type="button" disabled title={needsEditor} className={itemCls}>
-              <Plus className="h-3.5 w-3.5" />
-              Service
+              <BoxIcon aria-hidden />
+              {item("Service", "From a repo, an image or a template")}
             </button>
           )}
           <button
@@ -1641,8 +1648,8 @@ function AddMenuPanel({
               onAddAddon();
             }}
           >
-            <Database className="h-3.5 w-3.5" />
-            Addon (database, cache, …)
+            <Database aria-hidden />
+            {item("Addon", "Database, cache, queue or storage")}
           </button>
           <button
             type="button"
@@ -1654,8 +1661,8 @@ function AddMenuPanel({
               onAddCron();
             }}
           >
-            <Clock className="h-3.5 w-3.5" />
-            Cron job
+            <Clock aria-hidden />
+            {item("Cron job", "A URL or command on a schedule")}
           </button>
         </PopoverContent>
       </Popover>
@@ -1720,7 +1727,7 @@ function LegendToggle({
       className={
         "inline-flex h-7 items-center gap-2 rounded-md border px-2 text-xs transition-colors " +
         (on
-          ? "border-[var(--border-strong)] bg-[var(--bg-tertiary)] text-[var(--text-primary)] hover:bg-[var(--bg-secondary)]"
+          ? "border-transparent text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)]"
           : "border-transparent text-[var(--text-tertiary)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-secondary)]")
       }
     >
@@ -1730,7 +1737,7 @@ function LegendToggle({
         style={{ background: swatch, opacity: on ? 1 : 0.3 }}
       />
       {label}
-      <span className={on ? "text-[var(--text-secondary)]" : "text-[var(--text-tertiary)]"}>{on ? "On" : "Off"}</span>
+      {!on && <span>hidden</span>}
     </button>
   );
 }

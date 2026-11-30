@@ -39,6 +39,7 @@ import {
   type ResolveCheck,
   type Tone,
 } from "./domainHelpers";
+import { ScrollX } from "@/components/ui/scroll-x";
 
 // DomainsCard lists every hostname this service answers on in the viewed
 // environment (the generated default plus custom and wildcard domains)
@@ -690,7 +691,7 @@ function DnsInstructions({ host, certificate = true }: { host: string; certifica
       <p className="text-xs text-[var(--text-secondary)]">
         At your DNS provider, create {records.length > 1 ? "one of these records" : "this record"}:
       </p>
-      <div className="overflow-x-auto rounded-md border border-[var(--border-subtle)]">
+      <ScrollX label="DNS records" className="rounded-md border border-[var(--border-subtle)]">
         <table className="w-full min-w-[360px] text-left text-xs">
           <thead className="bg-[var(--bg-tertiary)]/50 text-[var(--text-secondary)]">
             <tr>
@@ -719,7 +720,7 @@ function DnsInstructions({ host, certificate = true }: { host: string; certifica
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollX>
       {t.source === "nodes" && (
         <p className="text-xs text-[var(--text-secondary)]">
           These are node addresses (no load balancer found). Use one that is reachable from the internet.
@@ -760,7 +761,9 @@ function AddDomainForm({
   const [secret, setSecret] = useState("");
   const [error, setError] = useState<string | null>(null);
   const hostRef = useRef<HTMLInputElement>(null);
+  const secretRef = useRef<HTMLInputElement>(null);
   const inlineErrorId = "add-domain-host-error";
+  const formErrorId = "add-domain-form-error";
   const host = normalizeHostInput(raw);
   // A pasted URL's path isn't part of the hostname; offer it as the route.
   const pastedPath = inputPath(raw);
@@ -790,6 +793,7 @@ function AddDomainForm({
     }
     if (wildcard && !secret.trim()) {
       setError("Wildcard domains need the name of the TLS secret that holds their certificate");
+      secretRef.current?.focus();
       return;
     }
     const parsed = parseRouting(wildcard ? draftOf({}) : draft);
@@ -864,7 +868,13 @@ function AddDomainForm({
           <Input
             id="add-domain-secret"
             value={secret}
-            onChange={(e) => setSecret(e.target.value)}
+            ref={secretRef}
+            onChange={(e) => {
+              setSecret(e.target.value);
+              setError(null);
+            }}
+            aria-invalid={(!!error && !secret.trim()) || undefined}
+            aria-describedby={error ? formErrorId : undefined}
             placeholder="e.g. wildcard-example-tls"
             spellCheck={false}
             className={monoInputClass}
@@ -910,7 +920,7 @@ function AddDomainForm({
         </Callout>
       )}
       {error && (
-        <p role="alert" className="text-xs text-[var(--error)]">
+        <p id={formErrorId} role="alert" className="text-xs text-[var(--error)]">
           {error}
         </p>
       )}

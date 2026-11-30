@@ -14,8 +14,8 @@ export function AddonPodsSection({ project, addon }: { project: string; addon: s
 
   return (
     <section className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)]">
-      <header className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
-        <h2 className="text-xs font-medium text-[var(--text-tertiary)]">Pods</h2>
+      <header className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-2.5">
+        <h2 className="text-sm font-medium text-[var(--text-primary)]">Pods</h2>
         {pods.data && (
           <span className="font-mono text-xs text-[var(--text-tertiary)]">{pods.data.namespace}</span>
         )}
@@ -31,7 +31,7 @@ export function AddonPodsSection({ project, addon }: { project: string; addon: s
       ) : (
         <ul className="divide-y divide-[var(--border-subtle)]">
           {list.map((p) => (
-            <li key={p.name} className="space-y-0.5 px-3 py-2 font-mono text-xs">
+            <li key={p.name} className="space-y-0.5 px-4 py-2.5 font-mono text-xs">
               <div className="flex items-center gap-2">
                 <span
                   aria-hidden

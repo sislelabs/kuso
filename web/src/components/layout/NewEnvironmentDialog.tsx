@@ -22,6 +22,8 @@ import Link from "next/link";
 import { servicePageHref } from "@/components/service/workspace/hrefs";
 import { serviceShortName } from "@/lib/utils";
 import { ServiceEnvironmentForm } from "./ServiceEnvironmentForm";
+import { useFieldErrors } from "@/lib/use-field-errors";
+import { FieldError } from "@/components/ui/field-error";
 
 interface Props {
   project: string;
@@ -137,24 +139,18 @@ export function NewEnvironmentDialog({ project, open, onClose, onCreated }: Prop
     onError: (e) => toast.error(friendlyApiError(e, "Failed to create environment")),
   });
 
+  const f = useFieldErrors<"name">();
   const submit = () => {
-    if (!name.trim()) {
-      toast.error("Name required");
-      return;
-    }
-    if (name === "production" || name.startsWith("pr-") || name.startsWith("preview-")) {
-      toast.error('Names "production", "pr-*" and "preview-*" are reserved for kuso-managed environments');
-      return;
-    }
-    if (!/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/.test(name)) {
-      toast.error("Name: lowercase, dashes, ≤32 chars");
-      return;
-    }
-    if (services.length === 0) {
-      toast.error("Add a service to the project first");
-      return;
-    }
-    create.mutate();
+    const ok = f.check({
+      name: !name.trim()
+        ? "Enter a name"
+        : name === "production" || name.startsWith("pr-") || name.startsWith("preview-")
+          ? "“production”, “pr-…” and “preview-…” are reserved for environments kuso manages"
+          : !/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/.test(name)
+            ? "Use lowercase letters, digits and dashes, at most 32 characters"
+            : services.length === 0 && "Add a service to the project first",
+    });
+    if (ok) create.mutate();
   };
 
   if (warned) {
@@ -243,8 +239,8 @@ export function NewEnvironmentDialog({ project, open, onClose, onCreated }: Prop
                   : "Add a long-lived environment (staging, qa…) to one service, building from its own branch."}
               </DialogDescription>
               <div role="group" aria-label="Environment scope" className="mt-2 inline-flex w-fit items-center gap-0.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-0.5 text-xs">
-                <PolicyBtn label="whole project" active={scope === "project"} onClick={() => setScope("project")} />
-                <PolicyBtn label="one service" active={scope === "service"} onClick={() => setScope("service")} />
+                <PolicyBtn label="Whole project" active={scope === "project"} onClick={() => setScope("project")} />
+                <PolicyBtn label="One service" active={scope === "service"} onClick={() => setScope("service")} />
               </div>
             </DialogHeader>
 
@@ -266,7 +262,7 @@ export function NewEnvironmentDialog({ project, open, onClose, onCreated }: Prop
             <>
             <div className="flex-1 overflow-y-auto">
               <div className="space-y-3 border-b border-[var(--border-subtle)] p-4">
-                <Field label="name" hint="becomes part of every cloned service's URL" htmlFor="new-env-name">
+                <Field label="Name" hint="Becomes part of every cloned service's URL" htmlFor="new-env-name">
                   <Input
                     id="new-env-name"
                     value={name}
@@ -278,7 +274,9 @@ export function NewEnvironmentDialog({ project, open, onClose, onCreated }: Prop
                     onKeyDown={(e) => {
                       if (e.key === "Enter") submit();
                     }}
+                    {...f.field("name", "new-env-name-hint")}
                   />
+                  <FieldError {...f.error("name")} />
                 </Field>
 
                 <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-3 text-xs text-[var(--text-secondary)]">
@@ -334,7 +332,7 @@ export function NewEnvironmentDialog({ project, open, onClose, onCreated }: Prop
                 <div className="space-y-3 border-b border-[var(--border-subtle)] p-4">
                   <div>
                     <p className="text-xs font-medium text-[var(--text-secondary)] first-letter:uppercase">
-                      addons — pick fresh or shared
+                      Addons: fresh or shared
                     </p>
                     <p className="mt-1 text-xs text-[var(--text-secondary)]">
                       <strong>Fresh</strong> spins up a new pod with its own data. Cloned services
@@ -510,7 +508,7 @@ function Field({
         {label}
       </label>
       {children}
-      {hint && <div className="text-xs text-[var(--text-tertiary)]">{hint}</div>}
+      {hint && <div id={`${htmlFor}-hint`} className="text-xs text-[var(--text-tertiary)]">{hint}</div>}
     </div>
   );
 }

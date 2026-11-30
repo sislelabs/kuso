@@ -2,6 +2,7 @@
 
 import { Select } from "@/components/ui/select";
 import { Search, X } from "lucide-react";
+import { useSingleKeyShortcuts } from "@/lib/shortcuts";
 import { cn } from "@/lib/utils";
 import type { StatusFilter } from "./projectCardModel";
 import type { ProjectSort } from "./useListPrefs";
@@ -51,6 +52,7 @@ export function ProjectsToolbar({
   sort: ProjectSort;
   onSort: (s: ProjectSort) => void;
 }) {
+  const singleKeys = useSingleKeyShortcuts();
   // Deploying / Sleeping only appear when something is in that state —
   // or when the remembered filter points at them.
   const visible = FILTERS.filter(
@@ -120,7 +122,7 @@ export function ProjectsToolbar({
           }}
           placeholder="Filter by project, service or domain"
           aria-label="Search projects"
-          className="h-9 w-full rounded-[10px] border border-[var(--border-subtle)] bg-[var(--bg-secondary)] pl-8 pr-8 text-[13px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] hover:border-[var(--border-subtle)] focus-visible:border-[var(--ring)] focus-visible:ring-2 focus-visible:ring-[var(--ring)]/30 [&::-webkit-search-cancel-button]:hidden"
+          className="h-9 w-full rounded-[10px] border bg-[var(--bg-secondary)] pl-8 pr-8 text-[13px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus-visible:border-[var(--ring)] focus-visible:ring-2 focus-visible:ring-[var(--ring)]/30 [&::-webkit-search-cancel-button]:hidden"
         />
         {query ? (
           <button
@@ -131,14 +133,14 @@ export function ProjectsToolbar({
           >
             <X className="h-3.5 w-3.5" />
           </button>
-        ) : (
+        ) : singleKeys ? (
           <kbd
             aria-hidden
             className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 rounded border border-[var(--border-default)] px-1.5 font-mono text-[10.5px] leading-4 text-[var(--text-tertiary)] md:block"
           >
             /
           </kbd>
-        )}
+        ) : null}
       </div>
 
       <label className="flex shrink-0 items-center gap-2 text-xs text-[var(--text-tertiary)]">
@@ -148,6 +150,7 @@ export function ProjectsToolbar({
           value={sort}
           onChange={(e) => onSort(e.target.value === "deployed" ? "deployed" : "name")}
           wrapperClassName="max-w-[9.5rem]"
+          className="h-9 rounded-[10px]"
         >
           <option value="name">Name</option>
           <option value="deployed">Recently deployed</option>

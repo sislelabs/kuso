@@ -100,15 +100,15 @@ export default function ReviewerPage() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[var(--bg-primary)] text-[var(--text-secondary)]">
+      <main className="flex min-h-screen items-center justify-center bg-[var(--bg-primary)] text-[var(--text-secondary)]">
         Loading…
-      </div>
+      </main>
     );
   }
   // A failed poll keeps the review already on screen.
   if (!token || !view) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[var(--bg-primary)] text-[var(--text-secondary)]">
+      <main className="flex min-h-screen items-center justify-center bg-[var(--bg-primary)] text-[var(--text-secondary)]">
         <div className="max-w-md text-center">
           <h1 className="mb-2 text-xl font-semibold text-[var(--text-primary)]">Link not found</h1>
           <p className="text-sm">
@@ -116,7 +116,7 @@ export default function ReviewerPage() {
             for a fresh link.
           </p>
         </div>
-      </div>
+      </main>
     );
   }
 
@@ -125,7 +125,7 @@ export default function ReviewerPage() {
   const seedRunning = view.seedPhase === "running" || view.seedPhase === "pending";
 
   return (
-    <div className="min-h-screen bg-[var(--bg-primary)] text-[var(--text-primary)]">
+    <main className="min-h-screen bg-[var(--bg-primary)] text-[var(--text-primary)]">
       <div className="mx-auto max-w-3xl px-6 py-12">
         {/* Header */}
         <div className="mb-8 border-b border-[var(--border-subtle)] pb-6">
@@ -233,7 +233,7 @@ export default function ReviewerPage() {
               onChange={(e) => setComment(e.target.value)}
               rows={5}
               aria-label="Comment"
-              className="mb-3 w-full rounded-md border border-[var(--border-default)] bg-input px-3 py-2 text-sm text-[var(--text-primary)] outline-none hover:border-[var(--border-strong)] focus-visible:border-[var(--focus)] focus-visible:ring-3 focus-visible:ring-[var(--focus)]/25"
+              className="mb-3 w-full rounded-md border bg-input px-3 py-2 text-sm text-[var(--text-primary)] outline-none hover:border-[var(--border-strong)] focus-visible:border-[var(--focus)] focus-visible:ring-3 focus-visible:ring-[var(--focus)]/25"
             />
             <div className="flex flex-col gap-2 sm:flex-row">
               <Button size="lg" className="flex-1" onClick={() => submit("approved")} disabled={submitting}>
@@ -265,6 +265,6 @@ export default function ReviewerPage() {
           Powered by kuso · auto-generated reviewer page
         </p>
       </div>
-    </div>
+    </main>
   );
 }

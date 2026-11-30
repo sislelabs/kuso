@@ -338,7 +338,7 @@ export function PasteEnvDialog({
           rows={10}
           aria-label=".env contents"
           placeholder={"API_URL=https://…\nNODE_ENV=production"}
-          className="w-full resize-y rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-3 font-mono text-xs text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus:border-[var(--border-strong)]"
+          className="w-full resize-y rounded-md border bg-[var(--bg-secondary)] p-3 font-mono text-xs text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus:border-[var(--focus)]"
         />
         {error ? (
           <p role="alert" className="text-xs text-[var(--error)]">

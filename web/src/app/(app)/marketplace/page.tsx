@@ -103,7 +103,7 @@ function Marketplace() {
             }}
             placeholder="Search apps"
             aria-label="Search apps"
-            className="h-9 w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)] pl-8 pr-8 text-sm text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus-visible:border-[var(--ring)] focus-visible:ring-2 focus-visible:ring-[var(--ring)]/30 [&::-webkit-search-cancel-button]:hidden"
+            className="h-9 w-full rounded-md border bg-[var(--bg-secondary)] pl-8 pr-8 text-sm text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus-visible:border-[var(--ring)] focus-visible:ring-2 focus-visible:ring-[var(--ring)]/30 [&::-webkit-search-cancel-button]:hidden"
           />
           {q && (
             <button

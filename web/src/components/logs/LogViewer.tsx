@@ -50,6 +50,8 @@ import {
   takePendingLogView,
 } from "./logViewStore";
 import type { LogRange, LogViewState } from "./logViewStore";
+import { useFieldErrors } from "@/lib/use-field-errors";
+import { FieldError } from "@/components/ui/field-error";
 
 // The archive's substring search needs a trigram; shorter queries scan
 // the whole table and the server rejects them.
@@ -418,10 +420,11 @@ export function LogViewer({
   const [showRecent, setShowRecent] = useState(false);
   useEffect(() => setRecent(loadRecentQueries()), []);
 
+  const f = useFieldErrors<"q">();
   const commitQuery = (q: string, toArchive: boolean) => {
     const t = q.trim();
     if (toArchive && t && t.length < MIN_ARCHIVE_QUERY) {
-      toast.error(`Search needs at least ${MIN_ARCHIVE_QUERY} characters`);
+      f.check({ q: `Search needs at least ${MIN_ARCHIVE_QUERY} characters` });
       return;
     }
     if (t) setRecent(rememberQuery(t));
@@ -525,7 +528,7 @@ export function LogViewer({
             commitQuery(draft, true);
           }}
         >
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-tertiary)]" />
+          <Search className="pointer-events-none absolute left-2.5 top-4 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-tertiary)]" />
           <input
             data-primary-search
             value={draft}
@@ -555,9 +558,11 @@ export function LogViewer({
             }
             spellCheck={false}
             autoComplete="off"
-            className="h-8 w-full rounded-md border border-[var(--border-default)] bg-[var(--bg-primary)] pl-8 pr-16 font-mono text-[13px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus-visible:border-[var(--border-strong)] focus-visible:ring-2 focus-visible:ring-[var(--ring)]/30"
+            className="h-8 w-full rounded-md border bg-[var(--bg-primary)] pl-8 pr-16 font-mono text-[13px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus-visible:border-[var(--focus)] focus-visible:ring-2 focus-visible:ring-[var(--ring)]/30 aria-invalid:border-[var(--danger)]"
+            {...f.field("q")}
           />
-          <div className="absolute right-1.5 top-1/2 flex -translate-y-1/2 items-center gap-1">
+          <FieldError {...f.error("q")} />
+          <div className="absolute right-1.5 top-4 flex -translate-y-1/2 items-center gap-1">
             {draft && (
               <button
                 type="button"
@@ -673,7 +678,8 @@ export function LogViewer({
         />
         </div>
         <div className="flex flex-wrap items-center gap-1.5 max-sm:shrink-0 max-sm:justify-end max-sm:gap-1">
-          <div role="group" aria-label="Filter by level" className="hidden items-center gap-0.5 sm:inline-flex">
+          <div role="group" aria-label="Lines in view, filter by level" className="hidden items-center gap-0.5 sm:inline-flex">
+            <span aria-hidden className="mr-1 hidden text-xs text-[var(--text-tertiary)] lg:inline">In view</span>
             {LOG_FILTER_LEVELS.filter((l) => l !== "none" || levelCounts.none > 0 || view.levels.includes(l)).map((l) => (
               <LevelChip key={l} level={l} count={levelCounts[l]} on={view.levels.includes(l)} onClick={() => toggleLevel(l)} errorGroups={errorGroups} />
             ))}
@@ -956,7 +962,7 @@ export function rowDomId(key: string): string {
 
 const LEVEL_META: Record<LogLevel, { label: string; bar: string; text: string; row?: string }> = {
   error: { label: "ERR", bar: "bg-[var(--error)]", text: "text-[var(--error)]", row: "bg-[var(--error-subtle)]" },
-  warn: { label: "WRN", bar: "bg-[var(--warning)]", text: "text-[var(--warning)]", row: "bg-[var(--warning-subtle)]/60" },
+  warn: { label: "WRN", bar: "bg-[var(--building)]", text: "text-[var(--building)]" },
   info: { label: "INF", bar: "bg-[var(--info)]/60", text: "text-[var(--text-tertiary)]" },
   debug: { label: "DBG", bar: "bg-[var(--border-default)]", text: "text-[var(--text-tertiary)]" },
   none: { label: "", bar: "bg-transparent", text: "text-[var(--text-tertiary)]" },
@@ -1197,7 +1203,7 @@ function LevelChip({
   const text = levelCountText(level, count);
   const dot = {
     error: "bg-[var(--error)]",
-    warn: "bg-[var(--warning)]",
+    warn: "bg-[var(--building)]",
     info: "bg-[var(--info)]",
     debug: "bg-[var(--text-tertiary)]",
     none: "border border-[var(--text-tertiary)]",
@@ -1209,7 +1215,7 @@ function LevelChip({
       onClick={onClick}
       title={`${on ? "Show all levels again" : `Show only ${names[level].toLowerCase()} lines`} · ${chipCountHint(level, errorGroups)}`}
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-md border px-2 text-xs transition-colors",
+        "inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border px-2 text-xs transition-colors",
         block ? "h-9 w-full" : "h-7",
         on
           ? "border-[var(--border-default)] bg-[var(--bg-tertiary)] text-[var(--text-primary)]"
@@ -1218,7 +1224,10 @@ function LevelChip({
     >
       <span aria-hidden className={cn("h-1.5 w-1.5 rounded-full", dot)} />
       <span className="tabular-nums">{text.count}</span>
-      <span className={cn(!on && "text-[var(--text-tertiary)]", block && "mr-auto")}>{text.noun}</span>
+      <span className={cn(!on && "text-[var(--text-tertiary)]", block && "mr-auto")}>
+        {block ? text.noun : names[level].toLowerCase()}
+        {!block && <span className="sr-only">: {text.noun}</span>}
+      </span>
     </button>
   );
 }

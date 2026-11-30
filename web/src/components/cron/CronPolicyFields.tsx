@@ -1,5 +1,6 @@
 "use client";
 
+import { useId } from "react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { CONCURRENCY_POLICIES, type CronOnFailureForm, type CronPolicy } from "./cronPatch";
@@ -7,9 +8,9 @@ import { CONCURRENCY_POLICIES, type CronOnFailureForm, type CronPolicy } from ".
 const labelClass = "text-xs font-medium text-[var(--text-tertiary)]";
 
 const CONCURRENCY_HINT: Record<string, string> = {
-  Forbid: "skip a run while the previous one is still going",
-  Allow: "runs may overlap",
-  Replace: "cancel the running job and start the new one",
+  Forbid: "Skip a run while the previous one is still going",
+  Allow: "Runs may overlap",
+  Replace: "Cancel the running job and start the new one",
 };
 
 // CronPolicyFields edits the run policy shared by every cron kind.
@@ -21,12 +22,13 @@ export function CronPolicyFields({
   onChange: (next: CronPolicy) => void;
 }) {
   const current = value.concurrencyPolicy || "Forbid";
+  const policyHintId = useId();
   return (
     <div className="space-y-2">
       <div>
-        <span className={labelClass}>if a run is still going</span>
+        <span className={labelClass}>If a run is still going</span>
         <div className="mt-1 flex flex-wrap items-center gap-2">
-          <div role="group" aria-label="Concurrency policy" className="inline-flex items-center gap-0.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-0.5">
+          <div role="group" aria-label="If a run is still going" aria-describedby={policyHintId} className="inline-flex items-center gap-0.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-0.5">
             {CONCURRENCY_POLICIES.map((p) => (
               <button
                 key={p}
@@ -44,12 +46,12 @@ export function CronPolicyFields({
               </button>
             ))}
           </div>
-          <span className="text-xs text-[var(--text-tertiary)]">{CONCURRENCY_HINT[current]}</span>
+          <span id={policyHintId} className="text-xs text-[var(--text-tertiary)]">{CONCURRENCY_HINT[current]}</span>
         </div>
       </div>
       <div className="grid grid-cols-2 gap-2">
         <label className="block">
-          <span className={labelClass}>timeout (s)</span>
+          <span className={labelClass}>Timeout (seconds)</span>
           <Input
             type="number"
             min={0}
@@ -60,7 +62,7 @@ export function CronPolicyFields({
           />
         </label>
         <label className="block">
-          <span className={labelClass}>missed-run window (s)</span>
+          <span className={labelClass}>Missed-run window (seconds)</span>
           <Input
             type="number"
             min={0}
@@ -92,7 +94,7 @@ export function CronOnFailureFields({
   return (
     <div className="space-y-2">
       <label className="block">
-        <span className={labelClass}>failure webhook</span>
+        <span className={labelClass}>Failure webhook</span>
         <Input
           value={value.webhookURL}
           onChange={(e) => onChange({ ...value, webhookURL: e.target.value })}
@@ -104,7 +106,7 @@ export function CronOnFailureFields({
       {value.webhookURL.trim() && (
         <div className="grid grid-cols-2 gap-2">
           <label className="block">
-            <span className={labelClass}>signing secret</span>
+            <span className={labelClass}>Signing secret</span>
             <Input
               value={value.secretName}
               onChange={(e) => onChange({ ...value, secretName: e.target.value })}
@@ -114,7 +116,7 @@ export function CronOnFailureFields({
             />
           </label>
           <label className="block">
-            <span className={labelClass}>key</span>
+            <span className={labelClass}>Key</span>
             <Input
               value={value.secretKey}
               onChange={(e) => onChange({ ...value, secretKey: e.target.value })}

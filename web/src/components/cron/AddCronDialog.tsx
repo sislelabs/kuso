@@ -12,6 +12,8 @@ import { requireCommand } from "@/lib/command";
 import { toastError } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { CommandPreview } from "@/components/shared/CommandPreview";
+import { useFieldErrors } from "@/lib/use-field-errors";
+import { FieldError } from "@/components/ui/field-error";
 import { CronPicker } from "@/components/shared/CronPicker";
 import { CronOnFailureFields, CronPolicyFields } from "./CronPolicyFields";
 import { onFailureCreateField, onFailureForm, policyCreateFields, policyForm } from "./cronPatch";
@@ -107,32 +109,21 @@ export function AddCronDialog({ project, open, onClose }: Props) {
     onError: (e) => toastError(e, "Failed to add cron"),
   });
 
+  const f = useFieldErrors<"name" | "schedule" | "url" | "image" | "command">();
+
   const onSubmit = () => {
-    if (!name.trim()) {
-      toast.error("Give the cron a name");
-      return;
-    }
-    if (!/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/.test(name.trim())) {
-      toast.error("Name: lowercase, dashes, ≤32 chars");
-      return;
-    }
-    if (!schedule.trim()) {
-      toast.error("Pick a schedule");
-      return;
-    }
-    if (kind === "http" && !url.trim()) {
-      toast.error("HTTP crons need a URL");
-      return;
-    }
-    if (kind === "command" && !imageRepo.trim()) {
-      toast.error("Command crons need an image");
-      return;
-    }
-    if (kind === "command" && !cmd.trim()) {
-      toast.error("Command crons need a command");
-      return;
-    }
-    create.mutate();
+    const n = name.trim();
+    const ok = f.check({
+      name: !n
+        ? "Give the cron a name"
+        : !/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/.test(n) &&
+          "Use lowercase letters, digits and dashes, at most 32 characters",
+      schedule: !schedule.trim() && "Enter a cron expression",
+      url: kind === "http" && !url.trim() && "Enter the URL to call",
+      image: kind === "command" && !imageRepo.trim() && "Enter the image to run",
+      command: kind === "command" && !cmd.trim() && "Enter the command to run",
+    });
+    if (ok) create.mutate();
   };
 
   // A half-filled form shouldn't vanish on a stray backdrop click.
@@ -148,12 +139,20 @@ export function AddCronDialog({ project, open, onClose }: Props) {
     >
       <DialogContent
         showCloseButton={false}
-        className="block max-h-[90vh] gap-0 overflow-y-auto rounded-md p-0 sm:max-w-lg"
+        className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg"
       >
-            <header className="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] px-4 py-3">
+        <form
+          noValidate
+          className="flex min-h-0 flex-1 flex-col short:overflow-y-auto"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!create.isPending) onSubmit();
+          }}
+        >
+            <header className="flex shrink-0 items-start justify-between gap-3 border-b border-[var(--border-subtle)] px-5 py-3.5">
               <div>
                 <DialogTitle className="font-heading text-base font-semibold tracking-tight">
-                  Add cron
+                  Add cron job
                 </DialogTitle>
                 <DialogDescription className="mt-0.5 text-xs text-[var(--text-secondary)]">
                   A recurring job in <span className="font-mono">{project}</span>.
@@ -170,7 +169,7 @@ export function AddCronDialog({ project, open, onClose }: Props) {
               </button>
             </header>
 
-            <div className="space-y-4 px-4 py-4">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4 short:flex-none short:overflow-visible">
               {/* Kind picker */}
               <div className="grid grid-cols-2 gap-2">
                 <KindTile
@@ -178,14 +177,14 @@ export function AddCronDialog({ project, open, onClose }: Props) {
                   onClick={() => setKind("http")}
                   icon={Globe}
                   label="HTTP probe"
-                  hint="curl a URL on schedule"
+                  hint="Call a URL on a schedule"
                 />
                 <KindTile
                   selected={kind === "command"}
                   onClick={() => setKind("command")}
                   icon={Terminal}
                   label="Command"
-                  hint="run an image + argv"
+                  hint="Run an image with arguments"
                 />
               </div>
 
@@ -199,9 +198,11 @@ export function AddCronDialog({ project, open, onClose }: Props) {
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="nightly-cleanup"
-                    className="mt-1 h-7 font-mono text-xs"
+                    className="mt-1 h-8 font-mono text-xs md:text-xs"
                     spellCheck={false}
+                    {...f.field("name")}
                   />
+                  <FieldError {...f.error("name")} />
                 </div>
                 <div>
                   <label htmlFor="cron-new-label" className="text-xs font-medium text-[var(--text-tertiary)]">
@@ -212,7 +213,7 @@ export function AddCronDialog({ project, open, onClose }: Props) {
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
                     placeholder="Nightly Cleanup"
-                    className="mt-1 h-7 text-xs"
+                    className="mt-1 h-8 text-xs md:text-xs"
                     spellCheck={false}
                   />
                 </div>
@@ -221,7 +222,8 @@ export function AddCronDialog({ project, open, onClose }: Props) {
               <div>
                 <p className="text-xs font-medium text-[var(--text-tertiary)]">Schedule</p>
                 <div className="mt-1.5">
-                  <CronPicker value={schedule} onChange={setSchedule} />
+                  <CronPicker value={schedule} onChange={setSchedule} customInputProps={f.field("schedule")} />
+                  <FieldError {...f.error("schedule")} />
                 </div>
               </div>
 
@@ -235,10 +237,12 @@ export function AddCronDialog({ project, open, onClose }: Props) {
                     value={url}
                     onChange={(e) => setUrl(e.target.value)}
                     placeholder="https://api.example.com/cron/cleanup"
-                    className="mt-1 h-7 font-mono text-xs"
+                    className="mt-1 h-8 font-mono text-xs md:text-xs"
                     spellCheck={false}
+                    {...f.field("url", "cron-new-url-hint")}
                   />
-                  <p className="mt-1 text-xs text-[var(--text-tertiary)]">
+                  <FieldError {...f.error("url")} />
+                  <p id="cron-new-url-hint" className="mt-1 text-xs text-[var(--text-tertiary)]">
                     Cron fails on non-2xx. Add auth via the URL (token query
                     string) or hit a sibling service via{" "}
                     <code>${"{{ svc.URL }}/cron/..."}</code> at deploy time.
@@ -258,9 +262,11 @@ export function AddCronDialog({ project, open, onClose }: Props) {
                         value={imageRepo}
                         onChange={(e) => setImageRepo(e.target.value)}
                         placeholder="ghcr.io/owner/repo"
-                        className="mt-1 h-7 font-mono text-xs"
+                        className="mt-1 h-8 font-mono text-xs md:text-xs"
                         spellCheck={false}
+                        {...f.field("image")}
                       />
+                      <FieldError {...f.error("image")} />
                     </div>
                     <div>
                       <label htmlFor="cron-new-tag" className="text-xs font-medium text-[var(--text-tertiary)]">
@@ -271,7 +277,7 @@ export function AddCronDialog({ project, open, onClose }: Props) {
                         value={imageTag}
                         onChange={(e) => setImageTag(e.target.value)}
                         placeholder="latest"
-                        className="mt-1 h-7 font-mono text-xs"
+                        className="mt-1 h-8 font-mono text-xs md:text-xs"
                         spellCheck={false}
                       />
                     </div>
@@ -285,10 +291,12 @@ export function AddCronDialog({ project, open, onClose }: Props) {
                       value={cmd}
                       onChange={(e) => setCmd(e.target.value)}
                       placeholder='sh -c "rake cleanup"'
-                      className="mt-1 h-7 font-mono text-xs"
+                      className="mt-1 h-8 font-mono text-xs md:text-xs"
                       spellCheck={false}
+                      {...f.field("command", "cron-new-command-hint")}
                     />
-                    <CommandPreview value={cmd} />
+                    <FieldError {...f.error("command")} />
+                    <div id="cron-new-command-hint"><CommandPreview value={cmd} /></div>
                   </div>
                 </>
               )}
@@ -302,19 +310,20 @@ export function AddCronDialog({ project, open, onClose }: Props) {
                   onChange={(e) => setSuspend(e.target.checked)}
                   className="h-3.5 w-3.5 cursor-pointer accent-[var(--accent)]"
                 />
-                Create paused — no Jobs run until you unpause it
+                Create paused: nothing runs until you unpause it
               </label>
             </div>
 
-            <footer className="flex items-center justify-end gap-2 border-t border-[var(--border-subtle)] px-4 py-3">
-              <Button variant="ghost" size="sm" onClick={onClose} disabled={create.isPending}>
+            <footer className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--border-subtle)] px-5 py-3">
+              <Button type="button" variant="ghost" size="sm" onClick={onClose} disabled={create.isPending}>
                 Cancel
               </Button>
-              <Button size="sm" onClick={onSubmit} disabled={create.isPending}>
+              <Button type="submit" size="sm" disabled={create.isPending}>
                 <Plus className="h-3 w-3" />
-                {create.isPending ? "Adding…" : "Add cron"}
+                {create.isPending ? "Adding…" : "Add cron job"}
               </Button>
             </footer>
+        </form>
       </DialogContent>
     </Dialog>
   );
@@ -336,6 +345,7 @@ function KindTile({
   return (
     <button
       type="button"
+      aria-pressed={selected}
       onClick={onClick}
       className={cn(
         "flex flex-col items-start gap-1 rounded-md border px-3 py-2 text-left transition-colors",
@@ -346,7 +356,7 @@ function KindTile({
     >
       <Icon className={cn("h-4 w-4", selected ? "text-[var(--accent)]" : "text-[var(--text-tertiary)]")} />
       <span className="text-xs font-medium">{label}</span>
-      <span className="font-mono text-xs text-[var(--text-tertiary)]">{hint}</span>
+      <span className="text-xs text-[var(--text-secondary)]">{hint}</span>
     </button>
   );
 }

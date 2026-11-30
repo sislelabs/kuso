@@ -130,7 +130,7 @@ export function PodSizePresetsSection({ canEdit }: { canEdit: boolean }) {
           services with no requests or limits until you re-pick the default below.
         </p>
       )}
-      {formError && <p className="text-xs text-[var(--error)]">{formError}</p>}
+      {formError && <p role="alert" className="text-xs text-[var(--error)]">{formError}</p>}
       <p className="text-xs text-[var(--text-secondary)]">
         Services already using this preset keep the resources they were given.
       </p>

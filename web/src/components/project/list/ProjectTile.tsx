@@ -36,7 +36,7 @@ function ServiceNode({ project, s, errs }: { project: string; s: ServiceTile; er
           .join("\n")}
         aria-label={`${s.name}, ${meta.label}${errs > 0 ? `, ${plural(errs, "error")} in the last 24 hours` : ""}`}
         className={cn(
-          "relative z-30 flex h-6 max-w-[9.5rem] items-center gap-1.5 overflow-hidden rounded-[5px] border pl-1.5 text-xs shadow-node outline-none transition-[border-color,box-shadow] focus-visible:ring-2 focus-visible:ring-[var(--ring)]",
+          "pointer-events-auto flex h-6 max-w-[9.5rem] items-center gap-1.5 overflow-hidden rounded-[5px] border pl-1.5 text-xs shadow-node outline-none transition-[border-color,box-shadow] focus-visible:ring-2 focus-visible:ring-[var(--ring)]",
           errs > 0 ? "pr-0" : "pr-2",
           loud ? TONE_CLASSES[meta.tone].border : "border-[var(--border-default)]",
           resting
@@ -66,7 +66,10 @@ function ServiceNode({ project, s, errs }: { project: string; s: ServiceTile; er
   );
 }
 
-// The plate: a scrap of the project canvas with its services on it.
+// The plate: a scrap of the project canvas with its services on it. It sits
+// above the card's open link and lets clicks through to it everywhere but
+// on the chips. Its opacity makes it a stacking context, so a z-index on a
+// chip could never lift it over that link.
 function Plate({ model, errors }: { model: ProjectCardModel; errors: ProjectErrorSummary | undefined }) {
   const stopped = model.status === "stopped";
   const shown = model.services.slice(0, MAX_NODES);
@@ -74,12 +77,12 @@ function Plate({ model, errors }: { model: ProjectCardModel; errors: ProjectErro
   return (
     <div
       className={cn(
-        "relative isolate h-[7.5rem] shrink-0 overflow-hidden border-b border-[var(--border-subtle)] bg-[var(--canvas-bg)]",
+        "pointer-events-none relative isolate z-20 h-[7.5rem] shrink-0 overflow-hidden border-b border-[var(--border-subtle)] bg-[var(--canvas-bg)]",
         stopped && "opacity-70",
       )}
     >
       <DraftingGrid className="-z-10 opacity-70" />
-      <div className="relative z-20 flex h-full items-center justify-center px-4 pt-3 pb-3">
+      <div className="flex h-full items-center justify-center px-4 pt-3 pb-3">
         {!model.hasSummary ? (
           <div className="flex gap-2">
             <Skeleton className="h-6 w-20 rounded-[5px]" />
@@ -96,11 +99,15 @@ function Plate({ model, errors }: { model: ProjectCardModel; errors: ProjectErro
               <ServiceNode key={s.name} project={model.name} s={s} errs={errors?.services[s.name]?.occurrences ?? 0} />
             ))}
             {hidden.length > 0 && (
-              <li
-                className="flex h-6 items-center rounded-[5px] bg-[var(--bg-tertiary)] px-1.5 text-[11px] tabular-nums text-[var(--text-secondary)]"
-                title={hidden.map((s) => `${s.name}: ${SERVICE_STATUS[s.status].label}`).join("\n")}
-              >
-                +{hidden.length}
+              <li>
+                <Link
+                  href={`/projects/${model.name}`}
+                  aria-label={`${plural(hidden.length, "more service")} in ${model.name}`}
+                  title={hidden.map((s) => `${s.name}: ${SERVICE_STATUS[s.status].label}`).join("\n")}
+                  className="pointer-events-auto flex h-6 items-center rounded-[5px] bg-[var(--bg-tertiary)] px-1.5 text-[11px] tabular-nums text-[var(--text-secondary)] outline-none hover:text-[var(--text-primary)]"
+                >
+                  +{hidden.length}
+                </Link>
               </li>
             )}
           </ul>
@@ -143,7 +150,7 @@ export function ProjectTile({
         : "—";
 
   return (
-    <li data-roving-cell onContextMenu={onContextMenu} className="min-w-0">
+    <li onContextMenu={onContextMenu} className="min-w-0">
       <article
         className={cn(
           "group relative flex h-[13.75rem] flex-col overflow-hidden rounded-lg border bg-[var(--bg-elevated)] transition-[border-color,box-shadow]",
@@ -154,7 +161,7 @@ export function ProjectTile({
         <Link
           href={`/projects/${model.name}`}
           data-card-link
-          data-roving-item
+          data-grid-item
           aria-label={`Open project ${model.name}`}
           className="absolute inset-0 z-10 outline-none"
         />

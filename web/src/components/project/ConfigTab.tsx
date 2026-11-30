@@ -137,7 +137,7 @@ export function ConfigTab({ project }: { project: string }) {
             spellCheck={false}
             rows={22}
             placeholder={loading ? "loading…" : ""}
-            className="w-full resize-y rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-3 font-mono text-xs leading-relaxed text-[var(--text-secondary)] outline-none focus:border-[var(--accent)] disabled:opacity-60"
+            className="w-full resize-y rounded-md border bg-[var(--bg-primary)] p-3 font-mono text-xs leading-relaxed text-[var(--text-secondary)] outline-none focus:border-[var(--accent)] disabled:opacity-60"
           />
         )}
 

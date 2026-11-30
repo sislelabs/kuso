@@ -123,7 +123,7 @@ export function OverviewTab({
         aria-labelledby="addon-connection-title"
         className="scroll-mt-4 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)]"
       >
-        <header className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-3 py-2">
+        <header className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4 py-2.5">
           <h2 id="addon-connection-title" className="text-sm font-medium text-[var(--text-primary)]">Connection</h2>
           <PublicAccessBadge publicTCP={cr?.spec.publicTCP} />
         </header>
@@ -219,8 +219,8 @@ function UsedBy({ project, addon, group }: { project: string; addon: string; gro
 
   return (
     <section className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)]">
-      <div className="flex items-start justify-between gap-3 px-3 py-2">
-        <span className="pt-1 text-sm font-medium text-[var(--text-primary)]">Used by</span>
+      <div className="flex items-center justify-between gap-3 px-4 py-2.5">
+        <h2 className="text-sm font-medium text-[var(--text-primary)]">Used by</h2>
         {services.isError ? (
           <span className="text-xs text-[var(--error)]">Couldn&apos;t load services</span>
         ) : services.isPending || group === undefined ? (
@@ -383,7 +383,7 @@ function ConnectionRows({
         );
       })}
       {poolerOff && (
-        <li className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] items-center gap-2 px-3 py-2 sm:grid-cols-[180px_minmax(0,1fr)]">
+        <li className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)] items-center gap-2 px-4 py-2 sm:grid-cols-[180px_minmax(0,1fr)]">
           <span className="font-mono text-xs text-[var(--text-secondary)]">POOLER_*</span>
           <span className="text-xs text-[var(--text-tertiary)]">
             Connection pooler not enabled. Turn on PgBouncer in Settings to get pooled URLs.
@@ -421,7 +421,7 @@ function ConnectionRow({
   onCopy: () => void;
 }) {
   return (
-    <li className={cn("px-3 py-2", !last && "border-b border-[var(--border-subtle)]", accent && "bg-[var(--warning-subtle)]")}>
+    <li className={cn("px-4 py-2", !last && "border-b border-[var(--border-subtle)]", accent && "bg-[var(--warning-subtle)]")}>
       <div className="grid grid-cols-[minmax(0,7rem)_minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[180px_minmax(0,1fr)_auto]">
         <span
           className={cn("truncate font-mono text-xs", accent ? "text-[var(--warning)]" : "text-[var(--text-secondary)]")}
@@ -430,11 +430,11 @@ function ConnectionRow({
           {k}
         </span>
         {empty ? (
-          <span className="truncate px-2 py-1 text-xs italic text-[var(--text-tertiary)]">Not set</span>
+          <span className="truncate py-1 text-xs text-[var(--text-tertiary)]">Not set</span>
         ) : (
           <span
             className={cn(
-              "truncate rounded-md bg-[var(--bg-primary)] px-2 py-1 font-mono text-xs",
+              "truncate py-1 font-mono text-xs",
               visible ? "text-[var(--text-primary)]" : "text-[var(--text-tertiary)]",
             )}
             title={visible ? value : "Hidden. Reveal or copy it; both are recorded in the audit log."}
@@ -544,17 +544,17 @@ function HealthStrip({
     },
   ];
   return (
-    <section aria-label="Addon health" className="grid grid-cols-3 gap-px overflow-hidden rounded-lg border border-[var(--border-subtle)] bg-[var(--border-subtle)]">
+    <section aria-label="Addon health" className="grid grid-cols-3 gap-px overflow-hidden rounded-md border border-[var(--border-subtle)] bg-[var(--border-subtle)]">
       {tiles.map((t) => (
-        <div key={t.k} className="min-w-0 bg-[var(--bg-secondary)] px-3 py-2.5">
+        <div key={t.k} className="min-w-0 bg-[var(--bg-secondary)] px-4 py-3">
           <div className="text-xs text-[var(--text-secondary)]">{t.k}</div>
-          <div className="mt-0.5 truncate text-sm font-medium text-[var(--text-primary)]">{t.v}</div>
-          {t.d && <div className="mt-0.5 truncate text-xs text-[var(--text-tertiary)]">{t.d}</div>}
+          <div className="mt-0.5 text-sm font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]">{t.v}</div>
+          {t.d && <div className="mt-0.5 text-xs text-[var(--text-tertiary)] [overflow-wrap:anywhere]">{t.d}</div>}
         </div>
       ))}
       {/* Full width so the whole sentence fits: it's the same backupSummary
           wording the Backups tab shows. */}
-      <div className="col-span-3 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 bg-[var(--bg-secondary)] px-3 py-2 text-xs text-[var(--text-secondary)]">
+      <div className="col-span-3 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 bg-[var(--bg-secondary)] px-4 py-2.5 text-xs text-[var(--text-secondary)]">
         <span>Backups</span>
         {summary ? (
           <span>
@@ -565,7 +565,7 @@ function HealthStrip({
           <span className="text-[var(--text-tertiary)]">Not available for {kind || "this kind"} addons</span>
         )}
       </div>
-      <div className="col-span-3 flex items-center gap-2 bg-[var(--bg-secondary)] px-3 py-2 text-xs text-[var(--text-secondary)]">
+      <div className="col-span-3 flex items-center gap-2 bg-[var(--bg-secondary)] px-4 py-2 text-xs text-[var(--text-secondary)]">
         <span>Name</span>
         <span className="font-mono text-[var(--text-primary)]">{addon}</span>
         <CopyButton value={addon} label="Copy addon name" size="xs" />

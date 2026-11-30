@@ -13,6 +13,7 @@ import { Database, Globe, Package, CheckCircle2, AlertTriangle } from "lucide-re
 import { useCan, Perms } from "@/features/auth";
 import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
+import { ScrollX } from "@/components/ui/scroll-x";
 
 // Coolify import wizard — preview + commit.
 //
@@ -259,7 +260,7 @@ function PreviewTable({
         </span>
       </header>
 
-      <div className="overflow-x-auto rounded-md border border-[var(--border-subtle)]">
+      <ScrollX label="Import plan" className="rounded-md border border-[var(--border-subtle)]">
         <table className="w-full text-xs">
           <thead className="bg-[var(--bg-secondary)] text-[var(--text-tertiary)]">
             <tr>
@@ -324,7 +325,7 @@ function PreviewTable({
             })}
           </tbody>
         </table>
-      </div>
+      </ScrollX>
 
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <Button onClick={onCommit} disabled={pickedCount === 0 || commitPending} size="sm">

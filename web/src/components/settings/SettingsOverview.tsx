@@ -67,7 +67,7 @@ function Tile({
       ? { status: meta("neutral", "Unknown"), value: "Couldn't load", detail: "Open the page for details." }
       : render();
   return (
-    <li className="bg-[var(--bg-secondary)]">
+    <li className="min-w-0 bg-[var(--bg-secondary)]">
       <Link
         href={href}
         className="group flex h-full items-start gap-3 px-4 py-4 transition-colors hover:bg-[var(--bg-tertiary)]/50"
@@ -79,10 +79,12 @@ function Tile({
           <span className="block text-xs font-medium text-[var(--text-secondary)]">{title}</span>
           {state ? (
             <>
-              <span className="mt-1 flex items-center gap-2 text-sm font-medium text-[var(--text-primary)]">
-                <StatusDot status={state.status} />
+              <span className="mt-1 flex items-start gap-2 text-sm font-medium text-[var(--text-primary)]">
+                <span className="flex h-5 shrink-0 items-center">
+                  <StatusDot status={state.status} />
+                </span>
                 <span className="sr-only">{state.status.label}: </span>
-                <span className="truncate">{state.value}</span>
+                <span className="min-w-0 [overflow-wrap:anywhere]">{state.value}</span>
               </span>
               {state.detail &&
                 (state.detailTone === "warning" ? (

@@ -302,7 +302,7 @@ export function AddonWorkspace({
         id="addon-overlay-panel"
         role="tabpanel"
         aria-labelledby={`addon-overlay-tab-${tab}`}
-        className="relative min-h-0 flex-1 overflow-y-auto"
+        className="relative min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
       >
         <AddonOverlayDirtyContext.Provider value={dirtyAPI}>
           <div className={width}>
@@ -351,7 +351,7 @@ export function AddonWorkspace({
 }
 
 const headerButtonClass =
-  "inline-flex h-7 items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-2.5 text-xs font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:border-[var(--border-subtle)] aria-disabled:hover:text-[var(--text-secondary)]";
+  "inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-2.5 text-xs font-medium text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:border-[var(--border-subtle)] aria-disabled:hover:text-[var(--text-secondary)]";
 
 // AddonHeader matches the service overlay's header: icon, name + status
 // pill, a context line, then the actions you reach for on a datastore.
@@ -385,7 +385,7 @@ function AddonHeader({
     <header
       className={cn(
         "flex shrink-0 items-start gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-secondary)]/40",
-        page ? "px-4 py-4 sm:gap-3 sm:px-6 lg:px-8 lg:py-6" : "px-3 py-3 sm:gap-3 sm:px-5 sm:py-4",
+        page ? "px-4 py-4 sm:gap-3 sm:px-6 lg:px-8 lg:py-6" : "px-3 py-3 sm:gap-3 sm:px-5",
       )}
     >
       <span
@@ -398,7 +398,8 @@ function AddonHeader({
       >
         <AddonIcon kind={kind} />
       </span>
-      <div className="min-w-0 flex-1">
+      <div className="flex min-w-0 flex-1 flex-wrap items-start justify-between gap-x-3 gap-y-2">
+        <div className="min-w-0">
         <div className="flex items-center gap-2">
           <TitleTag className={cn("truncate font-heading font-semibold tracking-tight", page ? "text-2xl" : "text-lg")} title={addon}>
             {displayName}
@@ -423,8 +424,9 @@ function AddonHeader({
             <span className="text-[var(--text-tertiary)]">Private network only</span>
           ) : null}
         </div>
+        </div>
         {(backupsApplicable(cr) || cr?.spec.webUI?.enabled) && (
-        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5 sm:flex-row-reverse sm:pt-0.5">
           {backupsApplicable(cr) && (
             <BackupNowButton project={project} addon={addon} cr={cr} onOpenBackups={onOpenBackups} />
           )}

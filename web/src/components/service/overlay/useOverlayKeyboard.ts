@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { NESTED_SURFACE_SELECTOR } from "@/lib/escape-layer";
+import { singleKeyShortcutsOn } from "@/lib/shortcuts";
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
@@ -107,7 +108,7 @@ export function useOverlayKeyboard({
         return;
       }
 
-      if (!insideOrBody || e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(e.target)) return;
+      if (!singleKeyShortcutsOn() || !insideOrBody || e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(e.target)) return;
       const key = e.key.toLowerCase();
       const now = Date.now();
       if (pendingG && now - pendingG < CHORD_TIMEOUT_MS) {
