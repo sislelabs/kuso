@@ -92,6 +92,20 @@ export async function unsetServiceEnvVar(
   );
 }
 
+const envScopedVarPath = (project: string, service: string, env: string, name: string) =>
+  `/api/projects/${encodeURIComponent(project)}/services/${encodeURIComponent(service)}/envs/${encodeURIComponent(env)}/env-vars/${encodeURIComponent(name)}`;
+
+// setEnvScopedVar sets a variable for one environment only; it wins over
+// the service-level value there. ${{ }} references resolve against that
+// environment.
+export async function setEnvScopedVar(project: string, service: string, env: string, name: string, value: string): Promise<void> {
+  return api(envScopedVarPath(project, service, env, name), { method: "PUT", body: { value } });
+}
+
+export async function unsetEnvScopedVar(project: string, service: string, env: string, name: string): Promise<void> {
+  return api(envScopedVarPath(project, service, env, name), { method: "DELETE" });
+}
+
 export interface DetectedEnv {
   // Names surfaced by the build-time env-detect init container
   // (.env.example + source grep). Empty until the next build runs.

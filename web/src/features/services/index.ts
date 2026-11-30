@@ -2,6 +2,8 @@ export {
   useService,
   useServiceEnv,
   useServiceEnvOverrides,
+  useSetEnvScopedVar,
+  useUnsetEnvScopedVar,
   useDetectedEnv,
   useDrift,
   useBuilds,

@@ -18,6 +18,8 @@ import {
   getService,
   getServiceEnv,
   getServiceEnvOverrides,
+  setEnvScopedVar,
+  unsetEnvScopedVar,
   listBuilds,
   listRuns,
   listServiceBranches,
@@ -81,6 +83,28 @@ export function useServiceEnvOverrides(project: string, service: string, env: st
     queryFn: () => getServiceEnvOverrides(project, service, env),
     enabled: !!project && !!service && !!env,
   });
+}
+
+function useEnvScopedVarMutation<T extends { name: string }>(project: string, service: string, run: (v: T) => Promise<void>) {
+  const qc = useQueryClient();
+  return useMutation({
+    meta: selfHandledErrors,
+    mutationFn: run,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: serviceEnvQueryKey(project, service) });
+      qc.invalidateQueries({ queryKey: ["projects", project] });
+    },
+  });
+}
+
+export function useSetEnvScopedVar(project: string, service: string, env: string) {
+  return useEnvScopedVarMutation(project, service, (v: { name: string; value: string }) =>
+    setEnvScopedVar(project, service, env, v.name, v.value),
+  );
+}
+
+export function useUnsetEnvScopedVar(project: string, service: string, env: string) {
+  return useEnvScopedVarMutation(project, service, (v: { name: string }) => unsetEnvScopedVar(project, service, env, v.name));
 }
 
 // useDetectedEnv polls the build-time + crash-time env-var detection
