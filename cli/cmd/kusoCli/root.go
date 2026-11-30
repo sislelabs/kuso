@@ -6,6 +6,7 @@ package kusoCli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -206,6 +207,10 @@ func Execute() {
 	}
 
 	if err := rootCmd.Execute(); err != nil {
+		var child childExitError
+		if errors.As(err, &child) {
+			os.Exit(int(child))
+		}
 		// With SilenceErrors set on rootCmd, cobra no longer prints the error
 		// itself — so this is the single place the message is shown, then exit 1.
 		fmt.Fprintln(os.Stderr, err)

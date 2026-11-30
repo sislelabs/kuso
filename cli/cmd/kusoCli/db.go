@@ -28,7 +28,6 @@ import (
 	"os/signal"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
@@ -112,7 +111,7 @@ func runPortForward(project, addon, bindAddr string, localPort int, _exec string
 	if api == nil {
 		return fmt.Errorf("not logged in; run 'kuso login' first")
 	}
-	wsURL, err := buildPortForwardURL(project, addon)
+	wsURL, err := buildPortForwardURL(tunnelKey{Project: project, Addon: addon})
 	if err != nil {
 		return err
 	}
@@ -143,32 +142,13 @@ func runPortForward(project, addon, bindAddr string, localPort int, _exec string
 		_ = listener.Close()
 	}()
 
-	var wg sync.WaitGroup
-	for {
-		c, err := listener.Accept()
-		if err != nil {
-			if ctx.Err() != nil {
-				break // clean shutdown
-			}
-			return fmt.Errorf("accept: %w", err)
-		}
-		wg.Add(1)
-		go func(local net.Conn) {
-			defer wg.Done()
-			defer local.Close()
-			if err := proxyOneConnection(ctx, local, wsURL, tok); err != nil {
-				fmt.Fprintf(os.Stderr, "[kuso] tunnel: %v\n", err)
-			}
-		}(c)
-	}
-	wg.Wait()
-	return nil
+	return serveTunnel(ctx, listener, wsURL, tok)
 }
 
 // buildPortForwardURL turns the API base URL into the WS URL for the
 // addon port-forward route. Mirrors the http→ws scheme rewrite the
 // logs CLI does.
-func buildPortForwardURL(project, addon string) (string, error) {
+func buildPortForwardURL(k tunnelKey) (string, error) {
 	base := api.BaseURL()
 	if base == "" {
 		return "", fmt.Errorf("no API URL configured")
@@ -185,7 +165,15 @@ func buildPortForwardURL(project, addon string) (string, error) {
 	}
 	u.Path = strings.TrimRight(u.Path, "/") +
 		fmt.Sprintf("/ws/projects/%s/addons/%s/portforward",
-			url.PathEscape(project), url.PathEscape(addon))
+			url.PathEscape(k.Project), url.PathEscape(k.Addon))
+	q := url.Values{}
+	if k.Target != "" {
+		q.Set("target", k.Target)
+	}
+	if k.Port != 0 {
+		q.Set("port", strconv.Itoa(k.Port))
+	}
+	u.RawQuery = q.Encode()
 	return u.String(), nil
 }
 
@@ -194,10 +182,9 @@ func buildPortForwardURL(project, addon string) (string, error) {
 // local connection gets its own WS — matches how kube port-forward
 // multiplexes underneath and keeps the bridge simple.
 func proxyOneConnection(ctx context.Context, local net.Conn, wsURL, tok string) error {
-	dialer := wsDialer([]string{"kuso.bearer", tok})
-	ws, _, err := dialer.DialContext(ctx, wsURL, wsHeader())
+	ws, err := dialTunnel(ctx, wsURL, tok)
 	if err != nil {
-		return fmt.Errorf("ws dial: %w", err)
+		return err
 	}
 	defer ws.Close()
 
