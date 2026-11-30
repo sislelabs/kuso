@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
+	"kuso/server/internal/addons"
 	"kuso/server/internal/auth"
 	"kuso/server/internal/builds"
 	"kuso/server/internal/kube"
@@ -109,4 +111,153 @@ func logTargets(k *kube.Client, homeNS string, b *builds.Service, rs *runs.Servi
 		})
 	}
 	return serviceEnvTarget(k, homeNS, project, service, env)
+}
+
+// scopedEnv resolves the env an env-limited caller names and grants it, so
+// the handler acts on exactly the env that was checked. e is nil for every
+// other caller: the handler keeps its own lookup.
+func scopedEnv(ctx context.Context, w http.ResponseWriter, k *kube.Client, homeNS, project, service, env string) (e *kube.KusoEnvironment, ok bool) {
+	ok = requireEnvScope(ctx, w, envTarget(func(ctx context.Context) (*kube.KusoEnvironment, error) {
+		if k == nil {
+			return nil, errors.New("no kube client")
+		}
+		ns := projectNamespace(ctx, k, homeNS, project)
+		if ns == "" {
+			return nil, errors.New("project namespace unknown")
+		}
+		var err error
+		e, err = k.ResolveServiceEnv(ctx, ns, project, service, env)
+		return e, err
+	}))
+	return e, ok
+}
+
+// storedEnvFilter limits a read of stored rows (logs, errors, requests),
+// which are keyed by env label, to what an env-limited caller may see. The
+// returned service and env replace the caller's: the filter is the checked
+// env's label, whatever form the caller named it in. Other callers get their
+// own values back. An empty service reads the whole project's rows for env.
+func storedEnvFilter(ctx context.Context, w http.ResponseWriter, k *kube.Client, homeNS, project, service, env string) (svc, label string, ok bool) {
+	if !envLimited(ctx) {
+		return service, env, true
+	}
+	if service != "" {
+		e, ok := scopedEnv(ctx, w, k, homeNS, project, service, env)
+		if !ok {
+			return "", "", false
+		}
+		return kube.ServiceShort(project, e.Spec.Service), e.Labels[kube.LabelEnv], true
+	}
+	if n, ok := strings.CutPrefix(env, "pr-"); ok {
+		env = "preview-pr-" + n
+	}
+	return "", env, requireEnvScope(ctx, w, envLabelTarget(k, homeNS, project, env))
+}
+
+// envLabelTarget is the targets func of a request that acts on every env
+// of the project labelled label; at least one must be live. Rows some pods
+// wrote carry an env's CR name where the label belongs, so a label equal to
+// the name of an env out of scope is refused too.
+func envLabelTarget(k *kube.Client, homeNS, project, label string) func(context.Context) ([]string, error) {
+	return func(ctx context.Context) ([]string, error) {
+		envs, err := projectEnvs(ctx, k, homeNS, project)
+		if err != nil {
+			return nil, err
+		}
+		var labels []string
+		live := false
+		for i := range envs {
+			l := envs[i].Labels[kube.LabelEnv]
+			live = live || l == label
+			if l == label || envs[i].Name == label {
+				labels = append(labels, l)
+			}
+		}
+		if !live {
+			return nil, kube.ErrEnvNotFound
+		}
+		return labels, nil
+	}
+}
+
+func projectEnvs(ctx context.Context, k *kube.Client, homeNS, project string) ([]kube.KusoEnvironment, error) {
+	if k == nil {
+		return nil, errors.New("no kube client")
+	}
+	ns := projectNamespace(ctx, k, homeNS, project)
+	if ns == "" {
+		return nil, errors.New("project namespace unknown")
+	}
+	envs, err := k.ListKusoEnvironmentsByLabels(ctx, ns, map[string]string{kube.LabelProject: project})
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(envs, func(e kube.KusoEnvironment) bool { return e.Spec.Project != project }), nil
+}
+
+// addonEnvTargets is the targets func of a read of one addon's contents:
+// the env that owns the addon, and every env and cron of the project that
+// holds one of its credentials. An addon no env owns, an external one and a
+// database on the shared instance server are never one environment's alone.
+func addonEnvTargets(k *kube.Client, homeNS, project, addon string) func(context.Context) ([]string, error) {
+	return func(ctx context.Context) ([]string, error) {
+		if k == nil {
+			return nil, errors.New("no kube client")
+		}
+		ns := projectNamespace(ctx, k, homeNS, project)
+		if ns == "" {
+			return nil, errors.New("project namespace unknown")
+		}
+		a, err := k.GetKusoAddon(ctx, ns, addons.CRName(project, addon))
+		if err != nil {
+			return nil, err
+		}
+		if a.Spec.Project != project {
+			return nil, kube.ErrNotOwned
+		}
+		if isExternalAddon(a) || isInstanceAddon(a) {
+			return nil, errors.New("the addon is not one environment's")
+		}
+		labels := []string{a.Labels[kube.LabelEnv]}
+		envs, err := projectEnvs(ctx, k, homeNS, project)
+		if err != nil {
+			return nil, err
+		}
+		for i := range envs {
+			if holdsAddonSecret(a.Name, envs[i].Spec.EnvFromSecrets, envs[i].Spec.EnvVars) {
+				labels = append(labels, envs[i].Labels[kube.LabelEnv])
+			}
+		}
+		crons, err := k.ListKusoCrons(ctx, ns)
+		if err != nil {
+			return nil, err
+		}
+		for i := range crons {
+			if crons[i].Spec.Project == project && holdsAddonSecret(a.Name, crons[i].Spec.EnvFromSecrets, nil) {
+				labels = append(labels, crons[i].Spec.EnvScope)
+			}
+		}
+		return labels, nil
+	}
+}
+
+// holdsAddonSecret reports whether an env mounts or references any Secret
+// of the addon (-conn, -readonly, -root, -admin).
+func holdsAddonSecret(addonCR string, envFrom []string, vars []kube.KusoEnvVar) bool {
+	of := func(secret string) bool {
+		for _, suffix := range []string{"-conn", "-readonly", "-root", "-admin"} {
+			if secret == addonCR+suffix {
+				return true
+			}
+		}
+		return false
+	}
+	if slices.ContainsFunc(envFrom, of) {
+		return true
+	}
+	return slices.ContainsFunc(vars, func(v kube.KusoEnvVar) bool {
+		ref, _ := v.ValueFrom["secretKeyRef"].(map[string]any)
+		name, _ := ref["name"].(string)
+		return of(name)
+	})
 }

@@ -63,6 +63,10 @@ func (h *ErrorsHandler) Summary(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	project := chi.URLParam(r, "project")
+	_, env, ok := storedEnvFilter(ctx, w, h.Kube, h.Namespace, project, "", r.URL.Query().Get("env"))
+	if !ok {
+		return
+	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleViewer) {
 		return
 	}
@@ -73,7 +77,7 @@ func (h *ErrorsHandler) Summary(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	byProject, err := h.summarize(ctx, []string{project}, r.URL.Query().Get("env"), since)
+	byProject, err := h.summarize(ctx, []string{project}, env, since)
 	if err != nil {
 		h.Logger.Error("errors: summary", "err", err, "project", project)
 		writeErr(w, http.StatusInternalServerError, "internal")
@@ -214,7 +218,10 @@ func (h *ErrorsHandler) List(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	project := chi.URLParam(r, "project")
-	service := chi.URLParam(r, "service")
+	service, env, ok := storedEnvFilter(ctx, w, h.Kube, h.Namespace, project, chi.URLParam(r, "service"), r.URL.Query().Get("env"))
+	if !ok {
+		return
+	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleViewer) {
 		return
 	}
@@ -255,7 +262,7 @@ func (h *ErrorsHandler) List(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// +1 over-fetch: one extra group past the limit proves truncation.
-	groups, err := h.DB.ListErrorGroups(ctx, project, service, r.URL.Query().Get("env"), since, limit+1, offset)
+	groups, err := h.DB.ListErrorGroups(ctx, project, service, env, since, limit+1, offset)
 	if err != nil {
 		h.Logger.Error("errors: list", "err", err, "project", project, "service", service)
 		writeErr(w, http.StatusInternalServerError, "internal")
@@ -282,7 +289,10 @@ func (h *ErrorsHandler) Detail(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	project := chi.URLParam(r, "project")
-	service := chi.URLParam(r, "service")
+	service, env, ok := storedEnvFilter(ctx, w, h.Kube, h.Namespace, project, chi.URLParam(r, "service"), r.URL.Query().Get("env"))
+	if !ok {
+		return
+	}
 	fingerprint := chi.URLParam(r, "fingerprint")
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleViewer) {
 		return
@@ -307,7 +317,7 @@ func (h *ErrorsHandler) Detail(w http.ResponseWriter, r *http.Request) {
 		}
 		window = d
 	}
-	detail, err := h.DB.GetErrorGroupDetail(ctx, project, service, r.URL.Query().Get("env"), fingerprint,
+	detail, err := h.DB.GetErrorGroupDetail(ctx, project, service, env, fingerprint,
 		laterOf(time.Now().Add(-window), serviceBornAt(ctx, h.Kube, h.Namespace, project, service)), window/48, 20)
 	if err != nil {
 		h.Logger.Error("errors: detail", "err", err, "project", project, "service", service)

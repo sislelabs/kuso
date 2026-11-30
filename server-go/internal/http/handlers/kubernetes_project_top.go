@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 
 	"github.com/go-chi/chi/v5"
@@ -47,11 +48,16 @@ type projectTopResponse struct {
 
 // ProjectTop is GET /api/projects/{project}/top: per-container usage vs
 // requests/limits for every live pod in the project (envs, addons,
-// builds, crons), sorted by memory used.
+// builds, crons), sorted by memory used. ?env=<env> keeps only the pods of
+// that environment's services.
 func (h *KubernetesHandler) ProjectTop(w http.ResponseWriter, r *http.Request) {
 	project := chi.URLParam(r, "project")
 	ctx, cancel := kubeCtx(r)
 	defer cancel()
+	env := r.URL.Query().Get("env")
+	if !requireEnvScope(ctx, w, envLabelTarget(h.Kube, h.Namespace, project, env)) {
+		return
+	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleViewer) {
 		return
 	}
@@ -67,6 +73,23 @@ func (h *KubernetesHandler) ProjectTop(w http.ResponseWriter, r *http.Request) {
 		h.Logger.Error("project top: list pods", "project", project, "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal")
 		return
+	}
+	if env != "" {
+		envs, err := projectEnvs(ctx, h.Kube, h.Namespace, project)
+		if err != nil {
+			h.Logger.Error("project top: list envs", "project", project, "err", err)
+			writeErr(w, http.StatusInternalServerError, "internal")
+			return
+		}
+		names := map[string]bool{}
+		for i := range envs {
+			if envs[i].Labels[kube.LabelEnv] == env {
+				names[envs[i].Name] = true
+			}
+		}
+		pods = slices.DeleteFunc(slices.Clone(pods), func(p *corev1.Pod) bool {
+			return !names[p.Labels["app.kubernetes.io/instance"]]
+		})
 	}
 	items, ok := listPodMetricsCached(ctx, h.Kube, ns)
 	out.Metrics = ok

@@ -305,10 +305,18 @@ func (h *ProjectsHandler) GetEnvDomainsStatus(w http.ResponseWriter, r *http.Req
 
 	ctx, cancel := projectCtx(r)
 	defer cancel()
+	scoped, ok := scopedEnv(ctx, w, h.Kube, h.Namespace, project, service, envName)
+	if !ok {
+		return
+	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleViewer) {
 		return
 	}
-	env, err := h.Svc.GetEnvironment(ctx, project, envStatusCRName(project, service, envName))
+	crName := envStatusCRName(project, service, envName)
+	if scoped != nil {
+		crName = scoped.Name
+	}
+	env, err := h.Svc.GetEnvironment(ctx, project, crName)
 	if err != nil {
 		h.fail(w, "get env domains status", err)
 		return

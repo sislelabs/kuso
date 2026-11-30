@@ -87,6 +87,8 @@ var globalRoutes = []string{
 	"GET /api/auth/session",
 	"GET /api/errors/summary",
 	"GET /api/insights",
+	"GET /api/kubernetes/envs/{env}/metrics",
+	"GET /api/kubernetes/envs/{env}/timeseries",
 	"GET /api/openapi.json",
 	"GET /api/projects",
 	"GET /api/projects/pulse",

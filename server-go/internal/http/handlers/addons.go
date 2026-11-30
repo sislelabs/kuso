@@ -468,6 +468,9 @@ func (h *AddonsHandler) Pods(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := addonsCtx(r)
 	defer cancel()
 	project := chi.URLParam(r, "project")
+	if !requireEnvScope(ctx, w, addonEnvTargets(h.Svc.Kube, h.Svc.Namespace, project, chi.URLParam(r, "addon"))) {
+		return
+	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleViewer) {
 		return
 	}
@@ -485,6 +488,9 @@ func (h *AddonsHandler) Logs(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := addonsCtx(r)
 	defer cancel()
 	project := chi.URLParam(r, "project")
+	if !requireEnvScope(ctx, w, addonEnvTargets(h.Svc.Kube, h.Svc.Namespace, project, chi.URLParam(r, "addon"))) {
+		return
+	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
 		return
 	}
@@ -501,6 +507,9 @@ func (h *AddonsHandler) Events(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := addonsCtx(r)
 	defer cancel()
 	project := chi.URLParam(r, "project")
+	if !requireEnvScope(ctx, w, addonEnvTargets(h.Svc.Kube, h.Svc.Namespace, project, chi.URLParam(r, "addon"))) {
+		return
+	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleViewer) {
 		return
 	}
