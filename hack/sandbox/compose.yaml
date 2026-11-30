@@ -31,6 +31,9 @@ services:
       K3S_KUBECONFIG_MODE: "644"
     volumes:
       - k3s:/var/lib/rancher/k3s
+      # buildkitd's hostPath. On the container's own overlay rootfs its
+      # overlayfs snapshots can't be mounted and every Dockerfile build fails.
+      - buildkit:/var/lib/kuso/buildkit
       - kubeconfig:/output
       # Has to be in place before k3s starts; containerd only reads it at boot.
       - ./registries.yaml:/etc/rancher/k3s/registries.yaml:ro
@@ -75,5 +78,6 @@ services:
 
 volumes:
   k3s:
+  buildkit:
   kubeconfig:
   mirror:
