@@ -401,6 +401,12 @@ func (s *Service) Get(ctx context.Context, project, service, name string) (*kube
 	return s.getOwned(ctx, ns, project, fqn)
 }
 
+// GetProject is Get for a project-scoped cron, whose CR name has no service
+// segment.
+func (s *Service) GetProject(ctx context.Context, project, name string) (*kube.KusoCron, error) {
+	return s.getOwned(ctx, s.nsFor(ctx, project), project, project+"-"+name)
+}
+
 func (s *Service) Add(ctx context.Context, project, service string, req CreateCronRequest) (*kube.KusoCron, error) {
 	if req.Name == "" {
 		return nil, fmt.Errorf("%w: name is required", ErrInvalid)

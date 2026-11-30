@@ -50,6 +50,7 @@ func (h *CronsHandler) Mount(r chi.Router) {
 	r.Delete("/api/projects/{project}/services/{service}/crons/{name}", h.Delete)
 	r.Post("/api/projects/{project}/services/{service}/crons/{name}/sync", h.Sync)
 	r.Get("/api/projects/{project}/services/{service}/crons/{name}/source", h.Source)
+	h.mountRuns(r)
 }
 
 // AddProject creates a project-scoped cron (kind=http / kind=command).
