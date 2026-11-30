@@ -98,17 +98,6 @@ func (s *Service) cancelBuild(ctx context.Context, project, buildName, reason st
 		return fmt.Errorf("%w: empty build name", ErrInvalid)
 	}
 	ns := s.nsFor(ctx, project)
-	b, err := s.Kube.GetKusoBuild(ctx, ns, buildName)
-	if apierrors.IsNotFound(err) {
-		return fmt.Errorf("%w: build %s", ErrNotFound, buildName)
-	}
-	if err != nil {
-		return fmt.Errorf("get build: %w", err)
-	}
-	phase := buildPhase(b)
-	if phase == "succeeded" || phase == "failed" || phase == "cancelled" {
-		return fmt.Errorf("%w: build %s already in phase %q", ErrInvalid, buildName, phase)
-	}
 	now := time.Now().UTC().Format(time.RFC3339)
 	// Stamp metadata AND blank spec.image.tag so the helm chart's
 	// `if and .Values.image.tag ...` guard short-circuits — the
@@ -122,16 +111,42 @@ func (s *Service) cancelBuild(ctx context.Context, project, buildName, reason st
 	// release and re-creating the Job. Defanging the chart at the
 	// values level is the only way to make cancel idempotent against
 	// future operator catch-ups.
-	patch := fmt.Sprintf(
-		`{"metadata":{"annotations":{%q:"cancelled",%q:%q,%q:%q,%q:null},"labels":{"kuso.sislelabs.com/build-state":"done"}},"spec":{"done":true,"image":{"tag":""}}}`,
-		annPhase, annCompletedAt, now, annMessage, reason,
-		// Clear any promotion hold: a cancelled build must not render
-		// as "held" nor count as awaiting-the-wave to siblings.
-		annPromoteHold,
-	)
-	if _, perr := s.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace(ns).
-		Patch(ctx, buildName, types.MergePatchType, []byte(patch), metav1.PatchOptions{}); perr != nil {
-		return fmt.Errorf("patch build cancelled: %w", perr)
+	//
+	// The resourceVersion precondition decides against a promotion starting
+	// at the same moment: one that already claimed the build (annPromoting)
+	// is going live and can't be cancelled.
+	var b *kube.KusoBuild
+	for attempt := 0; ; attempt++ {
+		var err error
+		b, err = s.Kube.GetKusoBuild(ctx, ns, buildName)
+		if apierrors.IsNotFound(err) {
+			return fmt.Errorf("%w: build %s", ErrNotFound, buildName)
+		}
+		if err != nil {
+			return fmt.Errorf("get build: %w", err)
+		}
+		phase := buildPhase(b)
+		if phase == "succeeded" || phase == "failed" || phase == "cancelled" {
+			return fmt.Errorf("%w: build %s already in phase %q", ErrInvalid, buildName, phase)
+		}
+		if b.Annotations[annPromoting] != "" {
+			return fmt.Errorf("%w: build %s is already being deployed; roll back to the previous build instead", ErrConflict, buildName)
+		}
+		patch := fmt.Sprintf(
+			`{"metadata":{"resourceVersion":%q,"annotations":{%q:"cancelled",%q:%q,%q:%q,%q:null},"labels":{"kuso.sislelabs.com/build-state":"done"}},"spec":{"done":true,"image":{"tag":""}}}`,
+			b.ResourceVersion, annPhase, annCompletedAt, now, annMessage, reason,
+			// Clear any promotion hold: a cancelled build must not render
+			// as "held" nor count as awaiting-the-wave to siblings.
+			annPromoteHold,
+		)
+		_, perr := s.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace(ns).
+			Patch(ctx, buildName, types.MergePatchType, []byte(patch), metav1.PatchOptions{})
+		if perr == nil {
+			break
+		}
+		if !apierrors.IsConflict(perr) || attempt >= 4 {
+			return fmt.Errorf("patch build cancelled: %w", perr)
+		}
 	}
 	s.deleteCloneTokenSecret(ns, buildName)
 	bg := metav1.DeletePropagationBackground
@@ -211,7 +226,7 @@ func (s *Service) CancelBuildsForRepoRef(ctx context.Context, project, repoFullN
 		}
 		if cerr := s.cancelBuild(ctx, project, b.Name, reason); cerr != nil {
 			// Already-terminal races are expected and benign.
-			if errors.Is(cerr, ErrInvalid) {
+			if errors.Is(cerr, ErrInvalid) || errors.Is(cerr, ErrConflict) {
 				continue
 			}
 			slog.Default().Warn("builds: cancel for ref", "build", b.Name, "branch", branch, "err", cerr)
@@ -249,7 +264,7 @@ func (s *Service) CancelPreviewBuilds(ctx context.Context, project string, previ
 			continue
 		}
 		if cerr := s.cancelBuild(ctx, project, b.Name, reason); cerr != nil {
-			if errors.Is(cerr, ErrInvalid) {
+			if errors.Is(cerr, ErrInvalid) || errors.Is(cerr, ErrConflict) {
 				continue
 			}
 			slog.Default().Warn("builds: cancel preview build", "build", b.Name, "env", target, "err", cerr)
