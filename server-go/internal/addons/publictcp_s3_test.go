@@ -12,7 +12,7 @@ import (
 // while an exposure made before the rule keeps its port.
 func TestEnablePublicTCP_S3RefusedButExistingKept(t *testing.T) {
 	t.Setenv("KUSO_TCP_PROXY_PORTS", "30000-30010")
-	s := fakeService(t, seedProj("alpha"),
+	s := fakeServiceWithSecrets(t, seedProj("alpha"),
 		seedAddonSpec("alpha", "files", kube.KusoAddonSpec{Kind: "s3", Project: "alpha"}),
 		seedAddonSpec("alpha", "legacy", kube.KusoAddonSpec{Kind: "s3", Project: "alpha",
 			PublicTCP: &kube.KusoAddonPublicTCP{Enabled: true, Port: 30004}}),

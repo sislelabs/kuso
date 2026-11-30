@@ -64,7 +64,7 @@ func TestPublicTCPOptions_Normalize(t *testing.T) {
 
 func TestEnablePublicTCP_Restrictions(t *testing.T) {
 	t.Setenv("KUSO_TCP_PROXY_PORTS", "30000-30010")
-	s := fakeService(t, seedProj("alpha"),
+	s := fakeServiceWithSecrets(t, seedProj("alpha"),
 		seedAddonSpec("alpha", "pg", kube.KusoAddonSpec{Kind: "postgres"}))
 	ctx := context.Background()
 	read := func() kube.KusoAddonPublicTCP {

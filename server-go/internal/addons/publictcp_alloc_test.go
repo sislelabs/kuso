@@ -8,6 +8,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
+	kubefake "k8s.io/client-go/kubernetes/fake"
 
 	"kuso/server/internal/kube"
 )
@@ -33,7 +34,7 @@ func TestEnablePublicTCP_BackToBackGetDistinctPortsDespiteStaleCache(t *testing.
 			t.Fatal(err)
 		}
 	}
-	k := &kube.Client{Dynamic: dyn}
+	k := &kube.Client{Dynamic: dyn, Clientset: kubefake.NewSimpleClientset()}
 	k.Cache = kube.NewCache(k)
 	k.Cache.Start()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)

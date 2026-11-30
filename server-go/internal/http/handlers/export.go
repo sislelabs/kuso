@@ -766,6 +766,11 @@ func (h *ExportHandler) Import(w http.ResponseWriter, r *http.Request) {
 			}
 			out.Secrets += n
 		}
+		// The port is the source addon's, and may be taken here.
+		if a.Spec.PublicTCP != nil {
+			a.Spec.PublicTCP = nil
+			out.Warnings = append(out.Warnings, fmt.Sprintf("addon %s: its public TCP endpoint was not imported; enable it again if it is still needed", a.Name))
+		}
 		if _, err := h.Kube.CreateKusoAddon(ctx, ns, &a); err != nil {
 			if apierrors.IsAlreadyExists(err) {
 				out.Warnings = append(out.Warnings, fmt.Sprintf("addon %s already exists, skipping", a.Name))
