@@ -1,11 +1,13 @@
 package podreason
 
 import (
+	"strings"
 	"testing"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/intstr"
 )
 
 func TestSummarizeScheduling(t *testing.T) {
@@ -108,5 +110,47 @@ func TestForPodNamesTheVariableWithAMissingSecret(t *testing.T) {
 		if is == nil || is.Kind != KindConfig || is.Summary != want {
 			t.Errorf("%s\n got %+v\nwant %s", message, is, want)
 		}
+	}
+}
+
+func TestForPod_NotListening(t *testing.T) {
+	now := time.Now()
+	pod := func(container string, ran time.Duration, started bool) *corev1.Pod {
+		return &corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{Name: "web-1", CreationTimestamp: metav1.NewTime(now.Add(-ran))},
+			Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: container, StartupProbe: &corev1.Probe{ProbeHandler: corev1.ProbeHandler{
+				TCPSocket: &corev1.TCPSocketAction{Port: intstr.FromInt32(8080)}}}}}},
+			Status: corev1.PodStatus{Phase: corev1.PodRunning, ContainerStatuses: []corev1.ContainerStatus{{
+				Name: container, Started: &started, State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{StartedAt: metav1.NewTime(now.Add(-ran))}}}}},
+		}
+	}
+	if is := ForPod(pod("app", 3*time.Minute, false), now); is == nil || is.Kind != KindNotListening || !strings.Contains(is.Summary, "port 8080") {
+		t.Errorf("3 min without an answer: %+v", is)
+	}
+	if is := ForPod(pod("app", time.Minute, false), now); is != nil {
+		t.Errorf("a slow start is not a problem yet: %+v", is)
+	}
+	if w := NotListening(pod("app", time.Minute, false), now); w == nil || w.Port != 8080 {
+		t.Errorf("worth saying after a minute: %+v", w)
+	}
+	if is := ForPod(pod("app", 3*time.Minute, true), now); is != nil {
+		t.Errorf("started: %+v", is)
+	}
+	if is := ForPod(pod("postgres", 3*time.Minute, false), now); is != nil {
+		t.Errorf("an addon's slow start: %+v", is)
+	}
+	killed := pod("app", 35*time.Second, false)
+	killed.Status.ContainerStatuses[0].RestartCount = 1
+	killed.Status.ContainerStatuses[0].LastTerminationState.Terminated = &corev1.ContainerStateTerminated{
+		StartedAt: metav1.NewTime(now.Add(-6 * time.Minute)), FinishedAt: metav1.NewTime(now.Add(-time.Minute))}
+	if is := ForPod(killed, now); is == nil || is.Kind != KindNotListening {
+		t.Errorf("killed by the startup probe once: %+v", is)
+	}
+	killed.Status.ContainerStatuses[0].LastTerminationState.Terminated.StartedAt = metav1.NewTime(now.Add(-70 * time.Second))
+	if is := ForPod(killed, now); is != nil {
+		t.Errorf("an app that exited by itself: %+v", is)
+	}
+	if got := (&PortWait{Port: 8080}).Summary(80); !strings.Contains(got, "listens on 80") {
+		t.Error(got)
 	}
 }

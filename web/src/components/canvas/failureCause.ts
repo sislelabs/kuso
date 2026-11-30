@@ -32,6 +32,7 @@ const ROLLOUT_CAUSE: Record<string, string> = {
   image_pull: "Image pull failed",
   config_error: "Config error",
   stalled: "Rollout stalled",
+  not_listening: "Nothing on its port",
 };
 
 type EnvStatus = Record<string, unknown> | undefined;

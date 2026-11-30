@@ -41,3 +41,18 @@ describe("imageRolloutState", () => {
     expect(st).toMatchObject({ status: "failed", detail: "No node has enough memory" });
   });
 });
+
+describe("a container that runs but doesn't answer", () => {
+  const pod = { name: "web-1", phase: "Running", ready: false } as RolloutPod;
+  const silent = "The app is running but nothing is listening on port 8080; its log says it listens on 80";
+
+  it("says so while deploying, and fails once the server calls it stuck", () => {
+    expect(imageRolloutState("deploying", [pod], silent)).toMatchObject({ status: "active", detail: `${silent}.` });
+    expect(imageRolloutState("stuck", [pod], silent)).toMatchObject({ status: "failed", title: "Running, but not answering" });
+  });
+
+  it("never shows a failed rollout under a running env", () => {
+    const pulling = { ...pod, reason: "ImagePullBackOff" } as RolloutPod;
+    expect(imageRolloutState("running", [pulling])?.status).toBe("active");
+  });
+});
