@@ -75,7 +75,8 @@ declare -A alias_map=(
   ["notify"]="status"
   ["notifications"]="status"
   ["templates"]="apply"
-  ["openapi"]="status"
+  ["openapi"]="api"
+  ["openapi.json"]="api"
   ["docs"]="status"
   ["spec"]="apply"
 )

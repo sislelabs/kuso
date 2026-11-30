@@ -44,6 +44,7 @@ func registerCommandGroups(root *cobra.Command) {
 		"build":       groupDeploy,
 		"redeploy":    groupDeploy,
 		"run":         groupDeploy,
+		"dev":         groupDeploy,
 		"apply":       groupDeploy,
 		"service":     groupDeploy,
 		"environment": groupDeploy,

@@ -207,6 +207,10 @@ func Execute() {
 	}
 
 	if cmd, err := rootCmd.ExecuteC(); err != nil {
+		var child childExitError
+		if errors.As(err, &child) {
+			os.Exit(int(child))
+		}
 		if wantsJSON(cmd, os.Args[1:]) {
 			writeJSONError(os.Stderr, cmd.CommandPath(), err)
 			os.Exit(1)

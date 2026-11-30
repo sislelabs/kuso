@@ -80,6 +80,8 @@ kuso domains add|remove|list <project> <service>
 
 # Env vars & secrets
 kuso env list|set|unset|share|unshare <project> <service> …
+kuso env pull <project> <service> [--env staging]  # .env.local; -o json|shell|dotenv
+kuso dev <project> <service> [--env staging] -- <cmd…>  # local command, remote env + addon tunnels
 kuso secret list|set|unset <project> <service> …   # K8s-Secret-backed
 kuso shared-secret list|set|unset <project>        # project-level
 
