@@ -90,7 +90,7 @@ spec:
                             properties:
                               name:
                                 type: string
-                                pattern: "^([a-z0-9][a-z0-9-]*-(conn|shared|secrets)|kuso-instance-shared)$"
+                                pattern: "^([a-z0-9][a-z0-9-]*-(conn|shared|secrets)|kuso-instance-shared)$|^[a-z0-9][a-z0-9-]*-readonly$"
                                 x-kubernetes-validations:
                                   - rule: "self == 'kuso-instance-shared' || !self.startsWith('kuso-')"
                                     message: "control-plane secrets (kuso-*) cannot be referenced from workload CRs"
@@ -149,7 +149,7 @@ spec:
                   type: array
                   items:
                     type: string
-                    pattern: "^([a-z0-9][a-z0-9-]*-(conn|shared|secrets)|kuso-instance-shared)$"
+                    pattern: "^([a-z0-9][a-z0-9-]*-(conn|shared|secrets)|kuso-instance-shared)$|^[a-z0-9][a-z0-9-]*-readonly$"
                     x-kubernetes-validations:
                       - rule: "self == 'kuso-instance-shared' || !self.startsWith('kuso-')"
                         message: "control-plane secrets (kuso-*) cannot be mounted into workload pods"

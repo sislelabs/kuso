@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/util/validation"
 )
 
 // ErrEnvNotFound is returned by ResolveServiceEnv when no env of
@@ -38,6 +39,9 @@ func (c *Client) ResolveServiceEnv(ctx context.Context, ns, project, service, en
 	fqn := service
 	if !strings.HasPrefix(service, project+"-") {
 		fqn = project + "-" + service
+	}
+	if len(validation.IsValidLabelValue(env)) > 0 {
+		return nil, fmt.Errorf("%w: %q of %s", ErrEnvNotFound, env, fqn)
 	}
 
 	labelled, err := c.ListKusoEnvironmentsByLabels(ctx, ns, map[string]string{

@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -285,6 +286,10 @@ var nonMigratedAddonKinds = map[string]bool{
 	"nats": true, "rabbitmq": true, "redpanda": true, "meilisearch": true,
 }
 
+// IsDatabaseKind reports whether an addon kind holds data a migration or
+// seed writes.
+func IsDatabaseKind(kind string) bool { return !nonMigratedAddonKinds[kind] }
+
 // ProductionDataGuard returns a non-empty reason when a non-production env
 // (an env group like staging, or a named env) reaches a PRODUCTION database
 // addon through envFromSecrets or a secretKeyRef. An env group with an addon
@@ -294,32 +299,45 @@ var nonMigratedAddonKinds = map[string]bool{
 // A failed addon list is returned as an error: the hook must not run
 // against a database we couldn't rule out as production's.
 func (r *Runner) ProductionDataGuard(ctx context.Context, ns string, env *kube.KusoEnvironment) (string, error) {
-	group := env.Labels[kube.LabelEnv]
-	if group == "" || group == "production" {
-		return "", nil
-	}
 	if r.Kube == nil {
 		return "", nil
 	}
-	addons, err := r.Kube.ListKusoAddonsByLabels(ctx, ns, map[string]string{kube.LabelProject: env.Spec.Project})
+	hits, err := ProductionAddons(ctx, r.Kube, ns, env, func(kind string) bool { return !IsDatabaseKind(kind) })
 	if err != nil {
 		return "", fmt.Errorf("releaserun: list addons for production-data guard: %w", err)
+	}
+	group := env.Labels[kube.LabelEnv]
+	if len(hits) == 0 {
+		return "", nil
+	}
+	return fmt.Sprintf("release hook not run for %s env %q: it uses production addon(s) %s, so the migration would run against production's data; give this env its own copy of the addon to run migrations here", env.Name, group, strings.Join(hits, ", ")), nil
+}
+
+// ProductionAddons names the production addons a non-production env reaches
+// through envFromSecrets or a secretKeyRef, leaving out kinds ignore
+// accepts. A read-only bucket Secret doesn't count. Production and
+// unlabelled envs always yield none.
+func ProductionAddons(ctx context.Context, k *kube.Client, ns string, env *kube.KusoEnvironment, ignore func(kind string) bool) ([]string, error) {
+	if g := env.Labels[kube.LabelEnv]; g == "" || g == "production" {
+		return nil, nil
+	}
+	addons, err := k.ListKusoAddonsByLabels(ctx, ns, map[string]string{kube.LabelProject: env.Spec.Project})
+	if err != nil {
+		return nil, fmt.Errorf("list addons: %w", err)
 	}
 	prodConn := map[string]string{}
 	for _, a := range addons {
 		if g := a.Labels[kube.LabelEnv]; g != "" && g != "production" {
 			continue
 		}
-		if nonMigratedAddonKinds[a.Spec.Kind] {
+		if ignore != nil && ignore(a.Spec.Kind) {
 			continue
 		}
 		prodConn[a.Name+"-conn"] = a.Name
 	}
 	var hits []string
-	seen := map[string]bool{}
 	add := func(secret string) {
-		if a, ok := prodConn[secret]; ok && !seen[a] {
-			seen[a] = true
+		if a, ok := prodConn[secret]; ok && !slices.Contains(hits, a) {
 			hits = append(hits, a)
 		}
 	}
@@ -332,11 +350,8 @@ func (r *Runner) ProductionDataGuard(ctx context.Context, ns string, env *kube.K
 			add(name)
 		}
 	}
-	if len(hits) == 0 {
-		return "", nil
-	}
 	sort.Strings(hits)
-	return fmt.Sprintf("release hook not run for %s env %q: it uses production addon(s) %s, so the migration would run against production's data; give this env its own copy of the addon to run migrations here", env.Name, group, strings.Join(hits, ", ")), nil
+	return hits, nil
 }
 
 // JobName derives the per-(env, repository:tag) Job name. Exported so the
