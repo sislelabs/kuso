@@ -1,5 +1,6 @@
 "use client";
 
+import { setQueryURL } from "@/lib/query-url";
 import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -101,8 +102,7 @@ export function ProjectDetailView() {
     mutate(next);
     const qs = next.toString();
     const url = qs ? `${pathname}?${qs}` : pathname;
-    if (mode === "push") router.push(url, { scroll: false });
-    else router.replace(url, { scroll: false });
+    setQueryURL(url, mode);
   };
   const openOverlay = (key: "service" | "addon", name: string, tab?: string) => {
     const current = new URLSearchParams(search?.toString() ?? "");
@@ -165,7 +165,7 @@ export function ProjectDetailView() {
     if (m === (narrow ? "canvas" : "list")) next.set("view", m);
     else next.delete("view");
     const qs = next.toString();
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    setQueryURL(qs ? `${pathname}?${qs}` : pathname);
   };
 
   // Env switcher legitimately changes what's on screen and survives

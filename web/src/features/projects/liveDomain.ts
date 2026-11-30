@@ -12,7 +12,7 @@ import type { ProjectDomain } from "./facts";
 interface DomainCheck {
   host: string;
   dns: { status: string };
-  tls: { status: string };
+  tls: { status: string; cause?: string };
 }
 
 // customDomainServing: false only when the status says the domain can't
@@ -48,6 +48,28 @@ function useCustomHostServing(
   if (!host || !status.data) return undefined;
   const d = status.data.domains?.find((x) => x.host.toLowerCase() === host.toLowerCase());
   return customDomainServing(d);
+}
+
+// useNoCertIssuer: the cluster has nothing to issue certificates with, so
+// its hosts answer on plain HTTP whatever the environment's TLS flag says.
+export function useNoCertIssuer(project: string, service: string, envSegment: string, enabled: boolean): boolean {
+  const status = useQuery({
+    queryKey: ["projects", project, "domain-status", service, envSegment],
+    queryFn: () =>
+      api<{ domains?: DomainCheck[] }>(
+        `/api/projects/${encodeURIComponent(project)}/services/${encodeURIComponent(service)}/envs/${encodeURIComponent(envSegment)}/domains/status`,
+      ),
+    enabled: enabled && !!service,
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+    retry: false,
+    meta: { skipGlobalErrorToast: true },
+  });
+  return !!status.data?.domains?.some((d) => d.tls.cause === "cert_manager_missing");
+}
+
+export function schemeFor(url: string | undefined, noIssuer: boolean): string | undefined {
+  return noIssuer ? url?.replace(/^https:/, "http:") : url;
 }
 
 // useLiveProjectDomain swaps a project's custom headline domain for its

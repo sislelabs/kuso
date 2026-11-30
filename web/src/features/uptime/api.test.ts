@@ -29,7 +29,7 @@ describe("uptimeView", () => {
 describe("settledUptime", () => {
   const down = { ...s("down"), lastCheckedAt: "2026-11-30T10:00:00Z" };
   it("drops a failure from before the current pods were ready", () => {
-    expect(settledUptime(down, "2026-11-30T10:00:30Z")?.state).toBe("pending");
+    expect(settledUptime(down, "2026-11-30T10:00:30Z")).toBeUndefined();
     expect(settledUptime(down, "2026-11-30T09:00:00Z")?.state).toBe("down");
     expect(settledUptime(down, undefined)?.state).toBe("down");
   });

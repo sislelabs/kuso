@@ -1,5 +1,6 @@
 "use client";
 
+import { keepFocus } from "@/lib/keep-focus";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { Rocket } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -32,13 +33,6 @@ const monoInputClass = "h-9 font-mono text-[13px]";
 // DeployImageForm is the new-project path for a pre-built container
 // image: no repo, no build. It creates the project and one image service
 // (the add-service image path) named after the image.
-// keepFocus stops a press from blurring the field being edited: what the
-// blur re-renders would move the button from under the pointer, and the
-// click would land on nothing.
-export function keepFocus(e: { preventDefault: () => void }) {
-  e.preventDefault();
-}
-
 export function DeployImageForm({
   taken,
   instanceDomain,

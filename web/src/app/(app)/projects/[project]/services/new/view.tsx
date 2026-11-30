@@ -29,6 +29,7 @@ import { RuntimeIcon } from "@/components/service/RuntimeIcon";
 import { slugifyServiceName } from "@/features/services/slug";
 import { imageRefString, imageRepositoryProblem, imageTagProblem, specImageTag, splitPastedImage } from "@/features/services/imageRef";
 import { FormField, SegmentedControl } from "./FormField";
+import { keepFocus } from "@/lib/keep-focus";
 import { RepoPicker, pickedRepoURL, useRepoSources, type PickedRepo } from "./RepoPicker";
 import { useRepoDetection } from "./useRepoDetection";
 import { detectionCopy, type DetectionCopy, type Provenance } from "./detectionCopy";
@@ -265,6 +266,11 @@ export function AddServiceView() {
   };
 
   const onAdd = async (deploy = true) => {
+    // A press keeps focus in the field (keepFocus), so an image typed with
+    // its tag may not have been split yet.
+    const split = source === "image" ? splitPastedImage(imageRepo) : null;
+    const repository = split?.repository ?? imageRepo;
+    const tag = split?.tag ?? imageTag;
     // Inline per-field errors + focus the first invalid field in visual
     // order. Toasts are for server-side failures only.
     const errs: typeof fieldErrors = {};
@@ -277,8 +283,8 @@ export function AddServiceView() {
       if (tooLong) errs.name = tooLong;
     }
     if (source === "image") {
-      errs.image = imageRepositoryProblem(imageRepo) ?? undefined;
-      errs.tag = imageTagProblem(imageTag) ?? undefined;
+      errs.image = imageRepositoryProblem(repository) ?? undefined;
+      errs.tag = imageTagProblem(tag) ?? undefined;
     }
     if (source === "image" || kind === "web") errs.port = createPortProblem(port);
     if (source === "repo" && kind === "worker" && !fromService) errs.fromService = "Pick the service whose image this worker runs.";
@@ -310,7 +316,7 @@ export function AddServiceView() {
 
     const body =
       source === "image"
-        ? buildCreateServiceBody({ source, name, image: imageRepo.trim(), tag: specImageTag(imageTag), pullSecret, port, sizing: sized })
+        ? buildCreateServiceBody({ source, name, image: repository.trim(), tag: specImageTag(tag), pullSecret, port, sizing: sized })
         : buildCreateServiceBody({
             source,
             name,
@@ -625,6 +631,7 @@ export function AddServiceView() {
                 <Button
                   type="button"
                   variant="secondary"
+                  onMouseDown={keepFocus}
                   onClick={() => void onAdd(false)}
                   disabled={submitDisabled}
                   title="Create the service without building it. Add variables or addons, then deploy from the Deployments tab."
@@ -632,7 +639,7 @@ export function AddServiceView() {
                 >
                   Create without deploying
                 </Button>
-                <Button type="button" onClick={() => void onAdd()} disabled={submitDisabled} className="h-9 px-4">
+                <Button type="button" onMouseDown={keepFocus} onClick={() => void onAdd()} disabled={submitDisabled} className="h-9 px-4">
                   {detection.state === "detecting" ? (
                     <Loader2 className="h-4 w-4 motion-safe:animate-spin" />
                   ) : (
@@ -928,7 +935,8 @@ export function AddServiceView() {
                       <Button
                         type="button"
                         variant="secondary"
-                        onClick={() => void onAdd(false)}
+                        onMouseDown={keepFocus}
+                  onClick={() => void onAdd(false)}
                         disabled={submitDisabled}
                         title="Create the service without building it. Add variables or addons, then deploy from the Deployments tab."
                         className="h-9 px-4"
@@ -936,7 +944,7 @@ export function AddServiceView() {
                         Create without deploying
                       </Button>
                     )}
-                    <Button type="button" onClick={() => void onAdd()} disabled={submitDisabled} className="h-9 px-4">
+                    <Button type="button" onMouseDown={keepFocus} onClick={() => void onAdd()} disabled={submitDisabled} className="h-9 px-4">
                       <Rocket className="h-4 w-4" />
                       {submitLabel}
                     </Button>
