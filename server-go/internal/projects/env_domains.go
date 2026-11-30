@@ -294,6 +294,9 @@ func (s *Service) SetEnvScopedVar(ctx context.Context, project, service, envName
 		if rerr != nil {
 			return nil, rerr
 		}
+		if err := s.checkRefs(ctx, ns, project, service, []EnvVar{{Name: name, Value: req.Value}}, []EnvVar{rewritten}); err != nil {
+			return nil, err
+		}
 		next.Value = rewritten.Value
 		next.ValueFrom = rewritten.ValueFrom
 	} else {

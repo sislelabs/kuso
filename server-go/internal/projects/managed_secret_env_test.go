@@ -167,3 +167,19 @@ func TestAddonConnSecretNames(t *testing.T) {
 		t.Error("managed service secret must not be treated as an addon conn mount")
 	}
 }
+
+// AG-M3: an alias of a mounted key hid the key itself, although the pod
+// has both.
+func TestMergeSecretKeys_AliasDoesNotHideTheKey(t *testing.T) {
+	t.Parallel()
+	alias := []kube.KusoEnvVar{{Name: "OK", ValueFrom: map[string]any{
+		"secretKeyRef": map[string]any{"name": "alpha-db-conn", "key": "DATABASE_URL"}}}}
+	for _, got := range [][]kube.KusoEnvVar{
+		mergeAddonSecretKeys(alias, "alpha-db-conn", "db", []string{"DATABASE_URL"}),
+		mergeManagedSecretKeys(alias, "alpha-db-conn", []string{"DATABASE_URL"}),
+	} {
+		if len(got) != 2 || got[1].Name != "DATABASE_URL" {
+			t.Errorf("got %+v, want the alias and DATABASE_URL", got)
+		}
+	}
+}

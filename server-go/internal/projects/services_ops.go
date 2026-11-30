@@ -2086,6 +2086,10 @@ func (s *Service) GetDetectedEnv(ctx context.Context, project, service string) (
 // for every caller.
 type SetEnvOpts struct {
 	AllowPending bool
+	// CheckRefs refuses a new ${{ }} ref to an unknown addon or key, also
+	// with AllowPending. Off for writers whose addons may not exist yet
+	// (kuso.yml apply checks its refs in the plan).
+	CheckRefs bool
 }
 
 // SetEnv preserves the strict-validation default behaviour. New
@@ -2221,6 +2225,11 @@ func (s *Service) validateAndRewriteEnvVars(ctx context.Context, ns, project, se
 	})
 	if err != nil {
 		return nil, err
+	}
+	if opts.CheckRefs {
+		if err := s.checkRefs(ctx, ns, project, service, envVars, rewritten); err != nil {
+			return nil, err
+		}
 	}
 	// Cross-project ownership guard on every emitted secretKeyRef. This is
 	// the critical check for the AllowPending path (declarative `kuso
