@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"reflect"
 	"slices"
 	"sort"
@@ -66,8 +67,11 @@ func varOp(op string) bool {
 type varCaptureKey struct{}
 
 func varCaptureID(ctx context.Context) string {
-	id, _ := ctx.Value(varCaptureKey{}).(string)
-	return id
+	c, _ := ctx.Value(varCaptureKey{}).(*varCapture)
+	if c == nil {
+		return ""
+	}
+	return c.id
 }
 
 type varReader func(context.Context) (map[string]varState, error)
@@ -113,42 +117,88 @@ func varStates(vars []kube.KusoEnvVar) map[string]varState {
 	return out
 }
 
-func (s *Service) captureServiceVars(ctx context.Context, ns, project, service string) (context.Context, func()) {
-	return s.captureVars(ctx, ns, project, service, s.serviceVarReader(ns, project, service))
+func (s *Service) captureServiceVars(ctx context.Context, ns, project, service string, names ...string) (context.Context, func()) {
+	return s.captureVars(ctx, ns, project, service, s.serviceVarReader(ns, project, service), names...)
 }
 
-func (s *Service) captureEnvVars(ctx context.Context, ns, project, service, envName string) (context.Context, func()) {
-	return s.captureVars(ctx, ns, project, service, s.envVarReader(ns, project, service, envName))
+func (s *Service) captureEnvVars(ctx context.Context, ns, project, service, envName string, names ...string) (context.Context, func()) {
+	return s.captureVars(ctx, ns, project, service, s.envVarReader(ns, project, service, envName), names...)
+}
+
+// varCapture is the change a context belongs to. A grouped one collects the
+// entries of several mutators, each captured under the service lock that
+// mutator holds: one read before and after the whole group would also pick
+// up what others changed in between.
+type varCapture struct {
+	id      string
+	grouped bool
+	changes map[string]varChange
+}
+
+// groupVarCaptures makes the variable changes run under the returned context
+// one history entry, stored by the returned func.
+func (s *Service) groupVarCaptures(ctx context.Context, ns, project, service string) (context.Context, func()) {
+	if varCaptureID(ctx) != "" || s.RecordRevision == nil || s.Kube == nil || s.Kube.Clientset == nil {
+		return ctx, func() {}
+	}
+	c := &varCapture{id: uuid.NewString(), grouped: true, changes: map[string]varChange{}}
+	return context.WithValue(ctx, varCaptureKey{}, c), func() { s.keepVarHistory(ctx, ns, project, service, c.id, c.changes) }
 }
 
 // captureVars reads the variables before a change and returns the func
 // that stores what the change replaced. Only the outermost mutator
-// captures, so a set of changes applied together is one history entry.
-// Best-effort: a change whose history can't be kept is simply recorded as
-// one that can't be undone.
-func (s *Service) captureVars(ctx context.Context, ns, project, service string, read varReader) (context.Context, func()) {
+// captures. names limits the entry to the variables the change is about; a
+// change elsewhere meanwhile is not its to undo. Call it under the service
+// lock. Best-effort: a change whose history can't be kept is simply recorded
+// as one that can't be undone.
+func (s *Service) captureVars(ctx context.Context, ns, project, service string, read varReader, names ...string) (context.Context, func()) {
 	noop := func() {}
-	if varCaptureID(ctx) != "" || s.RecordRevision == nil || s.Kube == nil || s.Kube.Clientset == nil {
+	outer, _ := ctx.Value(varCaptureKey{}).(*varCapture)
+	if (outer != nil && !outer.grouped) || s.RecordRevision == nil || s.Kube == nil || s.Kube.Clientset == nil {
 		return ctx, noop
 	}
 	before, err := read(ctx)
 	if err != nil {
 		return ctx, noop
 	}
-	id := uuid.NewString()
-	return context.WithValue(ctx, varCaptureKey{}, id), func() {
+	c := &varCapture{id: uuid.NewString()}
+	if outer != nil {
+		c.id = outer.id
+	}
+	return context.WithValue(ctx, varCaptureKey{}, c), func() {
 		// The change itself is already written; a caller that went away
 		// must not leave it without its history.
 		wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer cancel()
 		after, err := read(wctx)
-		if err == nil {
-			err = s.storeVarHistory(wctx, ns, project, service, id, diffVarStates(before, after))
-		}
 		if err != nil {
 			slog.WarnContext(wctx, "variable change can't be undone: history not stored",
 				"project", project, "service", service, "err", err)
+			return
 		}
+		diff := diffVarStates(before, after)
+		if len(names) > 0 {
+			maps.DeleteFunc(diff, func(n string, _ varChange) bool { return !slices.Contains(names, n) })
+		}
+		if outer == nil {
+			s.keepVarHistory(ctx, ns, project, service, c.id, diff)
+			return
+		}
+		for n, ch := range diff {
+			if first, ok := outer.changes[n]; ok {
+				ch.Before = first.Before
+			}
+			outer.changes[n] = ch
+		}
+	}
+}
+
+func (s *Service) keepVarHistory(ctx context.Context, ns, project, service, id string, changes map[string]varChange) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if err := s.storeVarHistory(ctx, ns, project, service, id, changes); err != nil {
+		slog.WarnContext(ctx, "variable change can't be undone: history not stored",
+			"project", project, "service", service, "err", err)
 	}
 }
 

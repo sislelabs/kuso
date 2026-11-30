@@ -855,6 +855,7 @@ func main() {
 		upgradeSvc = &pgupgrade.Service{Kube: kc, Addons: addonSvc, Switcher: projSvc, Audit: auditSvc, Logger: logger.With("component", "addon-upgrade")}
 		projSvc.AddonConnSecrets = addonSvc.ConnSecretsForProject
 		projSvc.AutoMountConnSecrets = addonSvc.AutoMountConnSecrets
+		projSvc.RefreshEnvAddons = addonSvc.RefreshEnvScope
 		projSvc.ReferenceableConnSecrets = addonSvc.ReferenceableConnSecrets
 		// shared-secret unset must drop subscriptions before rolling pods —
 		// see projectsecrets.Service.OnKeyRemoved.
@@ -1922,6 +1923,11 @@ func main() {
 			goSafe(logger, "clusterstate", func() {
 				(&clusterstate.Archiver{Kube: kubeClient, Namespace: *namespace, Logger: logger.With("component", "clusterstate")}).Run(workCtx)
 			})
+			if addonSvc != nil {
+				goSafe(logger, "credential-recovery", func() {
+					addonSvc.RunCredentialRecovery(workCtx, logger.With("component", "credential-recovery"))
+				})
+			}
 			if upgradeSvc != nil {
 				goSafe(logger, "addon-upgrade", func() { upgradeSvc.Run(workCtx) })
 			}

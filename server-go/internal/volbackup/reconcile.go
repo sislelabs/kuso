@@ -449,11 +449,11 @@ func (r *Reconciler) holdEnv(ctx context.Context, e *kube.KusoEnvironment, jobs 
 		// First Job for this env, or the next one after the last finished.
 		// The service stays down between them.
 		job = jobs[0]
-		next := hold{Job: job.Name, At: now, Stopped: e.Spec.Stopped}
-		if h != nil {
-			next.Stopped = h.Stopped
-		}
 		if _, err := r.Kube.UpdateKusoEnvironmentWithRetry(ctx, e.Namespace, e.Name, func(c *kube.KusoEnvironment) error {
+			next := hold{Job: job.Name, At: now, Stopped: c.Spec.Stopped}
+			if prev := readHold(c); prev != nil {
+				next.Stopped = prev.Stopped
+			}
 			writeHold(c, next)
 			c.Spec.Stopped = true
 			return nil
@@ -464,8 +464,11 @@ func (r *Reconciler) holdEnv(ctx context.Context, e *kube.KusoEnvironment, jobs 
 		return r.scaleDown(ctx, e)
 	}
 	if !e.Spec.Stopped {
-		// Started by hand meanwhile. The Job may be replacing its files.
+		// Started past the API (kubectl). The Job may be replacing its files;
+		// one that hasn't begun waits out the operator again.
+		h.At = now
 		if _, err := r.Kube.UpdateKusoEnvironmentWithRetry(ctx, e.Namespace, e.Name, func(c *kube.KusoEnvironment) error {
+			writeHold(c, *h)
 			c.Spec.Stopped = true
 			return nil
 		}); err != nil {
@@ -525,20 +528,39 @@ func (r *Reconciler) scaleDown(ctx context.Context, e *kube.KusoEnvironment) err
 // have changed while it was held.
 func (r *Reconciler) release(ctx context.Context, e *kube.KusoEnvironment) error {
 	h := readHold(e)
-	stopped := h != nil && h.Stopped
-	svc, err := r.Kube.GetKusoService(ctx, e.Namespace, e.Spec.Service)
-	switch {
-	case err == nil:
-		stopped = svc.Spec.Stopped
-	case !apierrors.IsNotFound(err):
-		return fmt.Errorf("get service %s: %w", e.Spec.Service, err)
+	wanted := func() (bool, error) {
+		svc, err := r.Kube.GetKusoService(ctx, e.Namespace, e.Spec.Service)
+		switch {
+		case err == nil:
+			return svc.Spec.Stopped, nil
+		case apierrors.IsNotFound(err):
+			return h != nil && h.Stopped, nil
+		}
+		return false, fmt.Errorf("get service %s: %w", e.Spec.Service, err)
 	}
-	if _, err := r.Kube.UpdateKusoEnvironmentWithRetry(ctx, e.Namespace, e.Name, func(c *kube.KusoEnvironment) error {
-		delete(c.Annotations, kube.AnnVolumeHold)
-		c.Spec.Stopped = stopped
+	stopped, err := wanted()
+	if err != nil {
+		return err
+	}
+	give := func() error {
+		if _, err := r.Kube.UpdateKusoEnvironmentWithRetry(ctx, e.Namespace, e.Name, func(c *kube.KusoEnvironment) error {
+			delete(c.Annotations, kube.AnnVolumeHold)
+			c.Spec.Stopped = stopped
+			return nil
+		}); err != nil {
+			return fmt.Errorf("start %s: %w", e.Name, err)
+		}
 		return nil
-	}); err != nil {
-		return fmt.Errorf("start %s: %w", e.Name, err)
+	}
+	if err := give(); err != nil {
+		return err
+	}
+	// A stop or start saved while the hold was on changed nothing on the env.
+	if now, err := wanted(); err == nil && now != stopped {
+		stopped = now
+		if err := give(); err != nil {
+			return err
+		}
 	}
 	r.Logger.Info("volume backup: service released", "env", e.Name, "stopped", stopped)
 	return nil

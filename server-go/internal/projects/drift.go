@@ -314,7 +314,7 @@ func (s *Service) GetDrift(ctx context.Context, project, service string) (*Drift
 	if svc.Spec.PlatformAPIEgress != env.Spec.PlatformAPIEgress {
 		out.SpecPending = append(out.SpecPending, "platformApiEgress")
 	}
-	if svc.Spec.Stopped != env.Spec.Stopped {
+	if svc.Spec.Stopped != env.Spec.Stopped && env.Annotations[kube.AnnVolumeHold] == "" {
 		out.SpecPending = append(out.SpecPending, "stopped")
 	}
 	if !reflect.DeepEqual(svc.Spec.Command, env.Spec.Command) {

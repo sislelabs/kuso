@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
@@ -186,11 +187,10 @@ func (s *Service) SetEnvPassword(ctx context.Context, project, service, envName 
 	if err != nil {
 		return nil, fmt.Errorf("hash password: %w", err)
 	}
-	// A clear that interleaves here deletes the Secret just written and
-	// leaves the env pointing at it.
 	mu := s.lockService(project, service)
 	defer mu.Unlock()
-	if err := s.writeIngressAuthSecret(ctx, ns, project, env, []byte(username+":"+string(hash)+"\n")); err != nil {
+	users := []byte(username + ":" + string(hash) + "\n")
+	if err := s.writeIngressAuthSecret(ctx, ns, project, env, users); err != nil {
 		return nil, err
 	}
 	marker, err := kube.NewIngressAuthMarker()
@@ -209,6 +209,12 @@ func (s *Service) SetEnvPassword(ctx context.Context, project, service, envName 
 	}); err != nil {
 		return nil, fmt.Errorf("update env: %w", err)
 	}
+	// Again, now that the env points at it: a clear on another replica that
+	// read the first write deletes either that (this puts it back) or
+	// nothing (it only deletes what it read).
+	if err := s.writeIngressAuthSecret(ctx, ns, project, env, users); err != nil {
+		return nil, err
+	}
 	s.recordEnvAccessChange(ctx, rev, project, env, "password protection set")
 	return out, nil
 }
@@ -226,6 +232,12 @@ func (s *Service) ClearEnvPassword(ctx context.Context, project, service, envNam
 	if env.Spec.Kind == "preview" {
 		return requireAccessEnv(env)
 	}
+	// Read before the env is cleared: a password set on another replica
+	// meanwhile rewrites the Secret, which must then stay.
+	sec, err := s.ownIngressAuthSecret(ctx, ns, project, env.Name)
+	if err != nil {
+		return err
+	}
 	if env.Spec.BasicAuthSecret != "" {
 		if _, err := s.updateOwnedEnvWithRetry(ctx, ns, project, env.Name, func(e *kube.KusoEnvironment) error {
 			e.Spec.BasicAuthSecret, e.Spec.BasicAuthMarker = "", ""
@@ -235,7 +247,7 @@ func (s *Service) ClearEnvPassword(ctx context.Context, project, service, envNam
 		}
 		s.recordEnvAccessChange(ctx, rev, project, env, "password protection removed")
 	}
-	return s.deleteIngressAuthSecret(ctx, ns, project, env.Name)
+	return s.deleteIngressAuthSecret(ctx, sec)
 }
 
 // SetEnvMaintenance turns the env's maintenance page on or off. Pods are
@@ -339,6 +351,8 @@ func (s *Service) writeIngressAuthSecret(ctx context.Context, ns, project string
 				labelService:                   shortServiceName(project, env.Spec.Service),
 				labelSecretRole:                ingressAuthRole,
 			},
+			// Makes every write a new resourceVersion.
+			Annotations:     map[string]string{"kuso.sislelabs.com/set-at": time.Now().UTC().Format(time.RFC3339Nano)},
 			OwnerReferences: []metav1.OwnerReference{kube.OwnerRefForEnvironment(env)},
 		},
 		Type: corev1.SecretTypeOpaque,
@@ -372,24 +386,36 @@ func isOwnIngressAuthSecret(sec *corev1.Secret, project string) bool {
 	return sec.Labels[labelSecretRole] == ingressAuthRole && sec.Labels[labelProject] == project
 }
 
-func (s *Service) deleteIngressAuthSecret(ctx context.Context, ns, project, envCR string) error {
+// ownIngressAuthSecret is the env's managed password Secret, nil when there
+// is none.
+func (s *Service) ownIngressAuthSecret(ctx context.Context, ns, project, envCR string) (*corev1.Secret, error) {
 	if s.Kube.Clientset == nil {
-		return nil
+		return nil, nil
 	}
 	name := kube.IngressAuthSecretName(envCR)
-	secrets := s.Kube.Clientset.CoreV1().Secrets(ns)
-	cur, err := secrets.Get(ctx, name, metav1.GetOptions{})
+	cur, err := s.Kube.Clientset.CoreV1().Secrets(ns).Get(ctx, name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
-		return nil
+		return nil, nil
 	}
 	if err != nil {
-		return fmt.Errorf("read password secret %s: %w", name, err)
+		return nil, fmt.Errorf("read password secret %s: %w", name, err)
 	}
 	if !isOwnIngressAuthSecret(cur, project) {
+		return nil, nil
+	}
+	return cur, nil
+}
+
+// deleteIngressAuthSecret removes sec unless it was rewritten since.
+func (s *Service) deleteIngressAuthSecret(ctx context.Context, sec *corev1.Secret) error {
+	if sec == nil {
 		return nil
 	}
-	if err := secrets.Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
-		return fmt.Errorf("delete password secret %s: %w", name, err)
+	err := s.Kube.Clientset.CoreV1().Secrets(sec.Namespace).Delete(ctx, sec.Name, metav1.DeleteOptions{
+		Preconditions: &metav1.Preconditions{UID: &sec.UID, ResourceVersion: &sec.ResourceVersion},
+	})
+	if err != nil && !apierrors.IsNotFound(err) && !apierrors.IsConflict(err) {
+		return fmt.Errorf("delete password secret %s: %w", sec.Name, err)
 	}
 	return nil
 }

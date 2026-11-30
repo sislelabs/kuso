@@ -226,9 +226,9 @@ func (s *Service) writeEnvs(ctx context.Context, ns, project, service string, sv
 		}
 		svc = seeded
 	}
-	// Cached typed list — warm informer = slice filter, cold = one
-	// network call.
-	envs, err := s.Kube.ListKusoEnvironmentsByLabels(ctx, ns, map[string]string{
+	// Live: an env created a moment ago isn't in the informer yet, and
+	// nothing would bring the change to it later.
+	envs, err := s.Kube.ListKusoEnvironmentsLive(ctx, ns, map[string]string{
 		labelProject: project,
 		labelService: service,
 	})
