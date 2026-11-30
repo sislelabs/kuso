@@ -89,10 +89,10 @@ if [ -n "${ADMIN_PASSWORD:-}" ]; then q -v pw="${ADMIN_PASSWORD}" <<< "ALTER ROL
 q -v pw="${CONN_PASSWORD}" >/dev/null <<'SQL' || die "cannot reset the inherited roles and settings"
 SELECT 'ALTER ROLE kuso_browser PASSWORD ' || quote_literal(:'pw') WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kuso_browser') \gexec
 SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots;
+SELECT 'ALTER SYSTEM RESET max_slot_wal_keep_size' FROM pg_roles WHERE rolname = 'kuso_pitr' AND pg_size_bytes(current_setting('max_slot_wal_keep_size')) = pg_size_bytes(substring(shobj_description(oid, 'pg_authid') FROM '^kuso max_slot_wal_keep_size=([0-9]+MB)$')) \gexec
 SELECT 'ALTER ROLE kuso_pitr NOLOGIN NOREPLICATION PASSWORD NULL' WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kuso_pitr') \gexec
 SELECT 'DROP OWNED BY kuso_pitr' WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kuso_pitr') \gexec
 SELECT 'DROP ROLE kuso_pitr' WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kuso_pitr') \gexec
-ALTER SYSTEM RESET max_slot_wal_keep_size;
 ALTER SYSTEM RESET archive_mode;
 ALTER SYSTEM RESET archive_command;
 ALTER SYSTEM RESET archive_library;
@@ -107,11 +107,12 @@ for db in $(q -c "SELECT datname FROM pg_database WHERE datallowconn AND datname
 SELECT format('ALTER SUBSCRIPTION %I DISABLE', s.subname) FROM pg_subscription s JOIN pg_database d ON d.oid = s.subdbid WHERE d.datname = current_database() AND s.subenabled \gexec
 SQL
 done
-grep -v '# kuso-pitr$' "${PGDATA}/pg_hba.conf" > "${RST}/hba" && cat "${RST}/hba" > "${PGDATA}/pg_hba.conf" || die "cannot clean pg_hba.conf"
+# Replaced by rename: a crash must not leave an empty pg_hba.conf.
+cp -p "${PGDATA}/pg_hba.conf" "${PGDATA}/pg_hba.conf.kuso" && grep -v '# kuso-pitr$' "${PGDATA}/pg_hba.conf" > "${PGDATA}/pg_hba.conf.kuso" && sync && mv -f "${PGDATA}/pg_hba.conf.kuso" "${PGDATA}/pg_hba.conf" || die "cannot clean pg_hba.conf"
 q -c CHECKPOINT >/dev/null || die "checkpoint failed"
 kill -INT "${PG}"; wait "${PG}" || die "the recovered server did not stop cleanly"
 
-rm -rf "${RST}/wal" "${RST}/hba" "${PGDATA}/recovery.signal"
+rm -rf "${RST}/wal" "${PGDATA}/recovery.signal"
 printf '{"restored":"%s","target":"%s","recoveredTo":"%s","replayedToEnd":%s}' "${RESTORE_ID}" "${TARGET}" "${AT}" "$([ "${TARGETED}" = 1 ] && echo false || echo true)" > "${RST}/done.tmp"
 sync; mv "${RST}/done.tmp" "${RST}/done.json"; sync
 rm -f "${RST}/error"

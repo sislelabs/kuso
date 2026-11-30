@@ -74,8 +74,21 @@ s3_put_json() {
 jstr() { grep -o "\"$2\":\"[^\"]*\"" "$1" | head -1 | cut -d'"' -f4; }
 jnum() { grep -o "\"$2\":[0-9]*" "$1" | head -1 | cut -d: -f2; }
 
-mac() { # text -> HMAC under the addon's backup key
-  printf '%s' "$1" | openssl dgst -sha256 -hmac "$(cat "${KEY_FILE}")" | awk '{print $NF}'
+hex_of() { od -An -v -tx1 | tr -d ' \n'; }
+
+mac() { # text -> HMAC-SHA256 under the addon's backup key
+  # Built from plain digests: openssl only takes an HMAC key as an argument,
+  # where every process in the pod can read it.
+  local k i b ipad="" opad="" x
+  k=$(printf '%s' "$(cat "${KEY_FILE}")" | hex_of)
+  if [ ${#k} -gt 128 ]; then k=$(printf '%s' "$(cat "${KEY_FILE}")" | openssl dgst -sha256 -binary | hex_of); fi
+  if [ -z "${k}" ]; then return 1; fi
+  for (( i = 0; i < 64; i++ )); do
+    b=${k:$(( i * 2 )):2}; b=$(( 16#${b:-00} ))
+    printf -v x '\\x%02x' $(( b ^ 0x36 )); ipad="${ipad}${x}"
+    printf -v x '\\x%02x' $(( b ^ 0x5c )); opad="${opad}${x}"
+  done
+  { printf "${opad}"; { printf "${ipad}"; printf '%s' "$1"; } | openssl dgst -sha256 -binary; } | openssl dgst -sha256 | awk '{print $NF}'
 }
 
 ENC_ARGS=(-aes-256-cbc -pbkdf2 -iter 100000 -md sha256)

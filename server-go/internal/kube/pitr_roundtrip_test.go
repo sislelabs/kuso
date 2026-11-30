@@ -433,6 +433,12 @@ func testPITRRoundTrip(t *testing.T, l *pitrLab) {
 	if got := l.sql(`SHOW max_slot_wal_keep_size`); got != "1GB" {
 		t.Errorf("max_slot_wal_keep_size = %s", got)
 	}
+	if got := l.sql(`SELECT shobj_description(oid, 'pg_authid') FROM pg_roles WHERE rolname = 'kuso_pitr'`); got != "kuso max_slot_wal_keep_size=1024MB" {
+		t.Errorf("kuso's own setting is not recorded: %q", got)
+	}
+	if got := strings.TrimSpace(l.must("exec", l.id+"-db", "stat", "-c", "%a %U", "/var/lib/postgresql/data/pgdata/pg_hba.conf")); got != "600 postgres" {
+		t.Errorf("pg_hba.conf mode = %s", got)
+	}
 
 	l.sql(`INSERT INTO t (v) VALUES ('t1')`)
 	l.sql(`INSERT INTO t (v) SELECT 'load' || g || repeat(md5(g::text), 20) FROM generate_series(1, 60000) g`)
@@ -516,6 +522,101 @@ func testPITRRoundTrip(t *testing.T, l *pitrLab) {
 	}
 	if now := l.must("inspect", "-f", "{{.State.StartedAt}} {{.RestartCount}}", l.id+"-db"); now != started {
 		t.Errorf("the source database restarted: %s -> %s", started, now)
+	}
+}
+
+// An idle target takes two passes. A commit the source makes in between must
+// not reach the second one, nor a restore whose pod restarted.
+func TestPITR_IdleTargetSourceMovesOn_Docker(t *testing.T) {
+	t.Parallel()
+	l := newPITRLab(t, "16", false, false)
+	l.archiver()
+	gen := l.waitArchived(l.dbNow())
+	base := l.waitBase(gen)
+	l.sql(`ALTER SYSTEM SET checkpoint_timeout = '1h'`)
+	l.sql(`SELECT pg_reload_conf()`)
+	l.sql(`INSERT INTO t (v) VALUES ('kept')`)
+	time.Sleep(10 * time.Second)
+	target := l.dbNow()
+	time.Sleep(3 * time.Second)
+	l.waitArchived(target.Add(time.Second))
+
+	r := l.newRestore(gen, base, target)
+	step := func(f func() (string, error)) string {
+		t.Helper()
+		out, err := f()
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		return out
+	}
+	again := func() (string, error) { return r.fetch("ONLY_IF_REPLAY_TO_END=1") }
+	step(func() (string, error) { return r.fetch() })
+	if out := step(r.recover); !strings.Contains(out, "no transaction after the target") {
+		t.Fatalf("the first pass did not find an idle target:\n%s", out)
+	}
+	l.sql(`INSERT INTO t (v) VALUES ('too new')`)
+	l.sql(`SELECT pg_switch_wal()`)
+	l.waitArchived(l.dbNow().Add(time.Second))
+	step(again)
+	if out := step(r.recover); !strings.Contains(out, `"restored"`) {
+		t.Errorf("not restored:\n%s", out)
+	}
+	if got := l.sqlAs(r.boot(), l.admin(), `SELECT string_agg(v, ',') FROM t`); got != "kept" {
+		t.Errorf("restored rows = %q, want kept", got)
+	}
+
+	// The pod restarts between the passes: everything runs again from the
+	// first one, with the newer WAL in the bucket.
+	r2 := l.newRestore(gen, base, target)
+	l.must("run", "--rm", "-u", "999", "-v", r2.vol+":/v", "--entrypoint", "sh", testsh.BackupImageRef, "-c",
+		"mkdir /v/.kuso-restore && printf r1 > /v/.kuso-restore/in-progress && : > /v/.kuso-restore/replay-to-end")
+	r2.all()
+	if got := l.sqlAs(r2.boot(), l.admin(), `SELECT string_agg(v, ',') FROM t`); got != "kept" {
+		t.Errorf("rows after a pod restart = %q, want kept", got)
+	}
+}
+
+// Pointing backups at another bucket mid-run must start a complete archive
+// there: generation, base and WAL, with the break recorded.
+func TestPITR_BucketChange_Docker(t *testing.T) {
+	t.Parallel()
+	l := newPITRLab(t, "16", false, false)
+	l.sql(`ALTER SYSTEM SET max_slot_wal_keep_size = '3GB'`)
+	l.sql(`SELECT pg_reload_conf()`)
+	a := l.archiver()
+	g1 := l.waitArchived(l.dbNow())
+	l.waitBase(g1)
+	if got := l.sql(`SHOW max_slot_wal_keep_size`); got != "3GB" {
+		t.Errorf("the user's max_slot_wal_keep_size became %s", got)
+	}
+	if got := l.sql(`SELECT coalesce(shobj_description(oid, 'pg_authid'), '') FROM pg_roles WHERE rolname = 'kuso_pitr'`); got != "" {
+		t.Errorf("a setting kuso didn't write is recorded as its own: %s", got)
+	}
+	before := l.gens()
+	l.mc("mc mb s3/other >/dev/null")
+	f := filepath.Join(t.TempDir(), "bucket")
+	if err := os.WriteFile(f, []byte("other"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	l.must("cp", f, a+":/pitr/s3/bucket")
+	other := func(key string) string {
+		return l.mc("mc cat s3/other/" + pitrPrefix + "/" + key + " 2>/dev/null || true")
+	}
+	var g2 string
+	l.waitFor("a base and a watermark in the new bucket", func() bool {
+		g2 = jsonField(other("current.json"), "gen")
+		return g2 != "" && strings.Contains(l.mc("mc ls s3/other/"+pitrPrefix+"/"+g2+"/base/ 2>/dev/null || true"), "Z.json") &&
+			other(g2+"/watermark.json") != ""
+	})
+	if g2 == g1 || !strings.Contains(other(g2+"/gen.json"), "bucket changed") {
+		t.Errorf("generation in the new bucket = %s (%s)", g2, other(g2+"/gen.json"))
+	}
+	if strings.Contains(l.mc("mc ls s3/other/"+pitrPrefix+"/"), g1) {
+		t.Errorf("the old generation continued in the new bucket")
+	}
+	if got := l.gens(); strings.Join(got, " ") != strings.Join(before, " ") {
+		t.Errorf("generations in the old bucket = %v, were %v", got, before)
 	}
 }
 
@@ -643,6 +744,10 @@ func TestPITR_Gaps_Docker(t *testing.T) {
 	if got := l.sql(`SELECT wal_status FROM pg_replication_slots`); got != "lost" {
 		t.Fatalf("slot wal_status = %s, want lost", got)
 	}
+	// The 16MB cap is only there to lose the slot; kept, it loses the next
+	// one too whenever the archiver is slow.
+	l.sql(`ALTER SYSTEM SET max_slot_wal_keep_size = '1GB'`)
+	l.sql(`SELECT pg_reload_conf()`)
 	l.archiver()
 	var gens []string
 	l.waitFor("a new generation after a lost slot", func() bool { gens = l.gens(); return len(gens) == 3 })
@@ -685,6 +790,11 @@ func TestPITR_Prune_Docker(t *testing.T) {
 	put(gen+"/base/20200101T000000Z.tar.gz.enc", "x")
 	put(gen+"/base/20200201T000000Z.json", `{"stopTime":"2020-02-01T00:00:01.000000Z","startWAL":"`+segs[2]+`"}`)
 	put(gen+"/base/20200201T000000Z.tar.gz.enc", "x")
+	// Left by a crash between a base's data and its metadata. One young
+	// enough to be an upload in flight stays.
+	put(gen+"/base/20200301T000000Z.tar.gz.enc", "x")
+	young := time.Now().UTC().Add(-12 * time.Hour).Format("20060102T150405Z")
+	put(gen+"/base/"+young+".tar.gz.enc", "x")
 	for _, g := range []string{"20220101T000000Z-1", "20200101T000000Z-1"} {
 		put(g+"/gen.json", "{}")
 		put(g+"/watermark.json", `{"time":"2022-01-02T00:00:00.000000Z","wal":"000000010000000000000001"}`)
@@ -697,6 +807,10 @@ func TestPITR_Prune_Docker(t *testing.T) {
 	}
 	if l.obj(gen+"/base/20200201T000000Z.json") == "" || l.obj(gen+"/base/20200201T000000Z.tar.gz.enc") == "" {
 		t.Errorf("the newest base older than the cutoff was pruned")
+	}
+	l.waitFor("the orphaned base data to go", func() bool { return l.obj(gen+"/base/20200301T000000Z.tar.gz.enc") == "" })
+	if l.obj(gen+"/base/"+young+".tar.gz.enc") == "" {
+		t.Errorf("a base upload that may be in flight was pruned")
 	}
 	if l.obj("20200101T000000Z-1/watermark.json") == "" {
 		t.Errorf("a predecessor's generation was pruned")
