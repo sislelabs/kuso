@@ -379,6 +379,21 @@ func main() {
 		}
 	}
 
+	// Break-glass for a lost authenticator: KUSO_RESET_TOTP_USER=<username>
+	// removes that account's second factor on every boot until it's unset.
+	if u := os.Getenv("KUSO_RESET_TOTP_USER"); u != "" {
+		switch user, err := database.FindUserByUsername(ctx, u); {
+		case err != nil:
+			logger.Warn("two-factor: reset env user", "user", u, "err", err)
+		default:
+			if err := database.DeleteUserTOTP(ctx, user.ID); err != nil && !errors.Is(err, db.ErrNotFound) {
+				logger.Warn("two-factor: reset env user", "user", u, "err", err)
+			} else {
+				logger.Warn("two-factor: KUSO_RESET_TOTP_USER is set; the account has no second factor", "user", u)
+			}
+		}
+	}
+
 	// Approving a user (adding them to a group / giving them an instance
 	// role) never used to remove their kuso-pending membership, so
 	// approved users kept showing "Pending". New approvals clear it at

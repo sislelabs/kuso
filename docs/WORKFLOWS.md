@@ -45,9 +45,16 @@ Conventions:
 
 ### `POST /api/auth/login` ✅
 - Auth: none.
-- Body: `{ "username": "...", "password": "..." }`.
+- Body: `{ "username": "...", "password": "...", "code"?: "..." }`.
 - Response: `{ "access_token": "<jwt>" }`.
 - 401 on bad creds (constant-time, no enumeration).
+- 401 with code `totp_required` when the password was right and the account
+  has two-factor login: send the same body again with `code` (an authenticator
+  or recovery code). A wrong or used code is `totp_invalid`.
+- 403 with code `local_login_disabled` when password login is off.
+- 429 past the caps: per address (an IPv6 /64 counts as one), per address and
+  username, per account (except from the network it last signed in from), and
+  per account for two-factor codes.
 - Trigger: login page; `kuso login` CLI.
 
 ### `GET /api/auth/methods` ✅
@@ -73,6 +80,26 @@ Conventions:
 
 ### `GET /api/auth/oauth2/callback` ✅
 - Same pattern; uses `OAUTH2_CLIENT_USER_INFO_URL` for profile.
+
+### Two-factor login ✅
+- `GET /api/users/profile/totp`, `POST .../enroll` (password), `.../confirm`
+  (code), `.../recovery-codes` (code), `.../disable` (password and code).
+- `DELETE /api/users/id/{id}/totp`: admin reset of another user.
+- Trigger: Settings, Profile; `kuso user totp`.
+- Password logins only. API tokens and GitHub or OAuth2 sign-in don't ask.
+- The last admin lost their authenticator and recovery codes: set
+  `KUSO_RESET_TOTP_USER=<username>` on the kuso-server deployment, let it
+  restart, sign in, then remove it. It removes the factor on every boot while
+  it is set.
+
+### `GET|PUT /api/admin/settings/auth` ✅
+- Auth: instance admin. Body: `{ "localLoginDisabled": bool }`.
+- Turning password login off takes a session that signed in through GitHub or
+  OAuth2, and is refused when neither is configured. API tokens keep working.
+- The switch is ignored while no provider is configured.
+- The provider broke: set `KUSO_FORCE_LOCAL_LOGIN=true` on the kuso-server
+  deployment. Password login works until it is removed.
+- Trigger: Settings, Sessions; `kuso instance-config auth-settings`.
 
 ---
 
