@@ -497,6 +497,11 @@ CREATE TABLE IF NOT EXISTS "BuildRecord" (
     "errorMessage"    TEXT NOT NULL DEFAULT '',
     "createdAt"       TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+-- What the build was made for (SEC-R2-1). NULL "previewEnv" = saved before
+-- the column existed, so unknown; '' = not a preview build.
+ALTER TABLE "BuildRecord" ADD COLUMN IF NOT EXISTS "previewEnv" TEXT;
+ALTER TABLE "BuildRecord" ADD COLUMN IF NOT EXISTS "previewPR" TEXT NOT NULL DEFAULT '';
+ALTER TABLE "BuildRecord" ADD COLUMN IF NOT EXISTS "targetEnv" TEXT NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS "BuildRecord_project_service_idx" ON "BuildRecord"("project","service");
 -- Covers ListBuildRecords' WHERE project,service ORDER BY createdAt DESC LIMIT.
 -- See migrations/0006.

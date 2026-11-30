@@ -424,7 +424,15 @@ if [[ "${KUSO_SKIP_K3S:-0}" != "1" ]] && ! command -v k3s >/dev/null 2>&1; then
   # choice carries to every node added later.
   # Pinned, not "stable channel": a fresh install months from now must
   # get the k3s minor this release was tested against. Bump deliberately.
-  curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="${KUSO_K3S_VERSION:-v1.36.6+k3s1}" INSTALL_K3S_EXEC="${K3S_EXTRA}" sh -
+  # The installer runs as root, so it is a pinned release's script checked
+  # against its sha256, not whatever get.k3s.io serves today. It installs
+  # any KUSO_K3S_VERSION. Bump together with nodejoin.K3sInstallerURL.
+  K3S_INSTALLER_URL="https://raw.githubusercontent.com/k3s-io/k3s/v1.36.6%2Bk3s1/install.sh"
+  K3S_INSTALLER_SHA256="46177d4c99440b4c0311b67233823a8e8a2fc09693f6c89af1a7161e152fbfad"
+  k3s_installer="$(fetch_pinned "$K3S_INSTALLER_URL" "$K3S_INSTALLER_SHA256" "k3s installer")" \
+    || die "could not download a verified k3s installer"
+  INSTALL_K3S_VERSION="${KUSO_K3S_VERSION:-v1.36.6+k3s1}" INSTALL_K3S_EXEC="${K3S_EXTRA}" sh "$k3s_installer"
+  rm -f "$k3s_installer"
   K3S_FRESH=1
 else
   log "k3s already present; skipping install"

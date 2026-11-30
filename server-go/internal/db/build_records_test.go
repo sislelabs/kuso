@@ -133,7 +133,8 @@ func TestBuildRecord_BranchAndProjectDelete(t *testing.T) {
 	ctx := context.Background()
 
 	for _, r := range []BuildRecord{
-		{BuildName: "p-web-1", Project: "p", Service: "web", Branch: "feat/x", Status: "succeeded"},
+		{BuildName: "p-web-1", Project: "p", Service: "web", Branch: "feat/x", Status: "succeeded",
+			PreviewEnv: "p-web-pr-7", PreviewPR: "7", TargetEnv: "staging"},
 		{BuildName: "p-gone-1", Project: "p", Service: "gone", Branch: "main", Status: "succeeded"},
 		{BuildName: "q-web-1", Project: "q", Service: "web", Branch: "main", Status: "succeeded"},
 	} {
@@ -141,11 +142,21 @@ func TestBuildRecord_BranchAndProjectDelete(t *testing.T) {
 			t.Fatalf("save %s: %v", r.BuildName, err)
 		}
 	}
-	if b, err := d.GetBuildBranch(ctx, "p", "p-web-1"); err != nil || b != "feat/x" {
-		t.Errorf("branch = %q, %v; want feat/x", b, err)
+	if p, err := d.GetBuildProvenance(ctx, "p", "p-web-1"); err != nil || p.Branch != "feat/x" ||
+		p.PreviewEnv == nil || *p.PreviewEnv != "p-web-pr-7" || p.PreviewPR != "7" || p.TargetEnv != "staging" {
+		t.Errorf("provenance = %+v, %v", p, err)
 	}
-	if b, err := d.GetBuildBranch(ctx, "p", "missing"); err != nil || b != "" {
-		t.Errorf("missing record: branch = %q, %v; want empty, nil", b, err)
+	if p, err := d.GetBuildProvenance(ctx, "p", "p-gone-1"); err != nil || p.PreviewEnv == nil || *p.PreviewEnv != "" {
+		t.Errorf("push build: provenance = %+v, %v; want a known empty preview", p, err)
+	}
+	if p, err := d.GetBuildProvenance(ctx, "p", "missing"); err != nil || p != (BuildProvenance{}) {
+		t.Errorf("missing record: provenance = %+v, %v; want zero, nil", p, err)
+	}
+	if _, err := d.ExecContext(ctx, `INSERT INTO "BuildRecord"("buildName","project","branch") VALUES('p-old','p','main')`); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := d.GetBuildProvenance(ctx, "p", "p-old"); err != nil || p.PreviewEnv != nil {
+		t.Errorf("record from before the column: provenance = %+v, %v; want unknown", p, err)
 	}
 
 	if err := d.DeleteBuildRecordsForProject(ctx, "p"); err != nil {

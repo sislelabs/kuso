@@ -121,17 +121,19 @@ func TestInvites_Admin_CreateListRevoke(t *testing.T) {
 	}
 	var created struct {
 		Invite struct {
-			ID    string `json:"id"`
-			Token string `json:"token"`
+			ID string `json:"id"`
 		} `json:"invite"`
 		URL string `json:"url"`
 	}
 	_ = json.NewDecoder(createRR.Body).Decode(&created)
-	if created.Invite.ID == "" || created.Invite.Token == "" {
+	_, token, _ := strings.Cut(created.URL, "/invite/")
+	if created.Invite.ID == "" || token == "" {
 		t.Fatalf("Create body shape: %+v", created)
 	}
-	if !strings.Contains(created.URL, "/invite/"+created.Invite.Token) {
-		t.Errorf("invite URL missing token: %s", created.URL)
+	lookupRR := httptest.NewRecorder()
+	r.ServeHTTP(lookupRR, httptest.NewRequest(http.MethodGet, "/api/invites/lookup/"+token, nil))
+	if lookupRR.Code != http.StatusOK || !strings.Contains(lookupRR.Body.String(), token) {
+		t.Errorf("the link doesn't resolve: %d %s", lookupRR.Code, lookupRR.Body)
 	}
 
 	listReq := httptest.NewRequest(http.MethodGet, "/api/invites", nil)
@@ -140,6 +142,10 @@ func TestInvites_Admin_CreateListRevoke(t *testing.T) {
 	r.ServeHTTP(listRR, listReq)
 	if listRR.Code != http.StatusOK {
 		t.Fatalf("List: status=%d body=%s", listRR.Code, listRR.Body.String())
+	}
+	// The link is shown once, on create.
+	if strings.Contains(listRR.Body.String(), token) || strings.Contains(listRR.Body.String(), "/invite/") {
+		t.Errorf("list repeats the link: %s", listRR.Body)
 	}
 	var rows []map[string]any
 	_ = json.NewDecoder(listRR.Body).Decode(&rows)

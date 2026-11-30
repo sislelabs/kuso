@@ -12,8 +12,6 @@ export interface NullTime {
 
 export interface InviteRow {
   id: string;
-  token: string;
-  url: string;
   groupId?: NullString | null;
   instanceRole?: NullString | null;
   createdBy: string;

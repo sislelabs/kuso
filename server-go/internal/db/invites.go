@@ -1,9 +1,9 @@
 package db
 
-// Invite is the durable form of an invitation link. The token field
-// is the URL-shareable secret; the rest configures what the invitee
-// gets when they redeem (group + instance role override + expiry +
-// max-uses cap).
+// Invite is the durable form of an invitation link. Only the sha256 of its
+// URL-shareable token is stored, so the link is shown once, when it is
+// created; the rest configures what the invitee gets when they redeem
+// (group + instance role override + expiry + max-uses cap).
 //
 // Lifecycle:
 //   1. admin POSTs /api/invites with the configuration → CreateInvite
@@ -18,18 +18,38 @@ package db
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
+
+const inviteTokenHashPrefix = "sha256:"
+
+func inviteTokenHash(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return inviteTokenHashPrefix + hex.EncodeToString(sum[:])
+}
+
+// inviteTokenKeys returns the two stored forms a token may have: its hash,
+// and the token itself for a row an older replica wrote during a rollout.
+// A stored hash is never accepted as a token.
+func inviteTokenKeys(token string) (hash, plain string) {
+	hash = inviteTokenHash(token)
+	if strings.HasPrefix(token, inviteTokenHashPrefix) {
+		return hash, hash
+	}
+	return hash, token
+}
 
 // Invite is the wire/DB shape. JSON tags mirror what the HTTP
 // handler emits so List can scan straight into [Invite] without a
 // projection step.
 type Invite struct {
 	ID           string         `json:"id"`
-	Token        string         `json:"token"`
 	GroupID      sql.NullString `json:"groupId,omitempty"`
 	InstanceRole sql.NullString `json:"instanceRole,omitempty"`
 	CreatedBy    string         `json:"createdBy"`
@@ -84,7 +104,7 @@ func (d *DB) CreateInvite(ctx context.Context, in CreateInviteInput) error {
 		`INSERT INTO "Invite"
 			("id","token","groupId","instanceRole","createdBy","expiresAt","maxUses","note")
 		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-		in.ID, in.Token,
+		in.ID, inviteTokenHash(in.Token),
 		nullStringFromPtr(in.GroupID),
 		nullStringFromPtr(in.InstanceRole),
 		in.CreatedBy,
@@ -111,13 +131,14 @@ func (d *DB) CreateInvite(ctx context.Context, in CreateInviteInput) error {
 // ErrNotFound when the token is unknown — the redemption handler
 // maps that to 404, not 401, so probing tokens isn't useful.
 func (d *DB) FindInviteByToken(ctx context.Context, token string) (*Invite, error) {
+	hash, plain := inviteTokenKeys(token)
 	row := d.QueryRowContext(ctx,
-		`SELECT id, token, "groupId", "instanceRole", "createdBy",
+		`SELECT id, "groupId", "instanceRole", "createdBy",
 		        "createdAt", "expiresAt", "maxUses", "usedCount",
 		        "revokedAt", note
-		 FROM "Invite" WHERE token = $1`, token)
+		 FROM "Invite" WHERE token IN ($1, $2)`, hash, plain)
 	var inv Invite
-	err := row.Scan(&inv.ID, &inv.Token, &inv.GroupID, &inv.InstanceRole,
+	err := row.Scan(&inv.ID, &inv.GroupID, &inv.InstanceRole,
 		&inv.CreatedBy, &inv.CreatedAt, &inv.ExpiresAt,
 		&inv.MaxUses, &inv.UsedCount, &inv.RevokedAt, &inv.Note)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -133,7 +154,7 @@ func (d *DB) FindInviteByToken(ctx context.Context, token string) (*Invite, erro
 // the handler does the perm check.
 func (d *DB) ListInvites(ctx context.Context) ([]Invite, error) {
 	rows, err := d.QueryContext(ctx,
-		`SELECT id, token, "groupId", "instanceRole", "createdBy",
+		`SELECT id, "groupId", "instanceRole", "createdBy",
 		        "createdAt", "expiresAt", "maxUses", "usedCount",
 		        "revokedAt", note
 		 FROM "Invite" ORDER BY "createdAt" DESC`)
@@ -144,7 +165,7 @@ func (d *DB) ListInvites(ctx context.Context) ([]Invite, error) {
 	out := make([]Invite, 0, 32)
 	for rows.Next() {
 		var inv Invite
-		if err := rows.Scan(&inv.ID, &inv.Token, &inv.GroupID, &inv.InstanceRole,
+		if err := rows.Scan(&inv.ID, &inv.GroupID, &inv.InstanceRole,
 			&inv.CreatedBy, &inv.CreatedAt, &inv.ExpiresAt,
 			&inv.MaxUses, &inv.UsedCount, &inv.RevokedAt, &inv.Note); err != nil {
 			return nil, fmt.Errorf("db: scan invite: %w", err)
@@ -251,17 +272,18 @@ func (d *DB) RedeemInvite(ctx context.Context, token string) (*Invite, error) {
 // concurrency). When the claim misses, the row is re-read to classify
 // the failure into the sentinel errors.
 func consumeInviteTx(ctx context.Context, tx *Tx, token string) (*Invite, error) {
+	hash, plain := inviteTokenKeys(token)
 	row := tx.QueryRowContext(ctx, `
 		UPDATE "Invite" SET "usedCount" = "usedCount" + 1
-		WHERE token = $1
+		WHERE token IN ($1, $2)
 		  AND "revokedAt" IS NULL
 		  AND ("expiresAt" IS NULL OR "expiresAt" > CURRENT_TIMESTAMP)
 		  AND "usedCount" < "maxUses"
-		RETURNING id, token, "groupId", "instanceRole", "createdBy",
+		RETURNING id, "groupId", "instanceRole", "createdBy",
 		          "createdAt", "expiresAt", "maxUses", "usedCount",
-		          "revokedAt", note`, token)
+		          "revokedAt", note`, hash, plain)
 	var inv Invite
-	err := row.Scan(&inv.ID, &inv.Token, &inv.GroupID, &inv.InstanceRole,
+	err := row.Scan(&inv.ID, &inv.GroupID, &inv.InstanceRole,
 		&inv.CreatedBy, &inv.CreatedAt, &inv.ExpiresAt,
 		&inv.MaxUses, &inv.UsedCount, &inv.RevokedAt, &inv.Note)
 	if err == nil {
@@ -273,7 +295,7 @@ func consumeInviteTx(ctx context.Context, tx *Tx, token string) (*Invite, error)
 	// Claim missed — re-read to say why.
 	row = tx.QueryRowContext(ctx,
 		`SELECT "expiresAt", "maxUses", "usedCount", "revokedAt"
-		 FROM "Invite" WHERE token = $1`, token)
+		 FROM "Invite" WHERE token IN ($1, $2)`, hash, plain)
 	err = row.Scan(&inv.ExpiresAt, &inv.MaxUses, &inv.UsedCount, &inv.RevokedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
@@ -289,7 +311,7 @@ func consumeInviteTx(ctx context.Context, tx *Tx, token string) (*Invite, error)
 	case inv.UsedCount >= inv.MaxUses:
 		return nil, ErrInviteExhausted
 	}
-	return nil, fmt.Errorf("db: invite %q not claimable for unknown reason", token)
+	return nil, errors.New("db: invite not claimable for unknown reason")
 }
 
 // InviteNewUser is the account payload RedeemInviteNewUser creates.

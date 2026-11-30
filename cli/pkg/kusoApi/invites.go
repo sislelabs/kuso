@@ -35,8 +35,8 @@ func (k *KusoClient) CreateInvite(req CreateInviteRequest) (*resty.Response, err
 	return k.client.Post("/api/invites")
 }
 
-// ListInvites returns all invites (newest-first), each annotated with a
-// public url field. GET /api/invites.
+// ListInvites returns all invites (newest-first). The links are not in it:
+// CreateInvite returns them once. GET /api/invites.
 func (k *KusoClient) ListInvites() (*resty.Response, error) {
 	return k.client.Get("/api/invites")
 }

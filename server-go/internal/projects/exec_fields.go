@@ -19,8 +19,8 @@ import (
 // args (NIXPACKS_*_CMD among them) that run with the build env. Setting one is therefore the same capability as reading
 // secret values, and handlers gate it on the project admin role.
 //
-// Clearing a field back to its default is not gated: the default runs the
-// repo's or image's own code, which the field didn't choose.
+// Clearing a field counts too when its default is other code (the project's
+// branch, the image's own command): the gate compares what runs.
 const (
 	ExecFieldRuntime          = "runtime"
 	ExecFieldImage            = "image"
@@ -37,56 +37,62 @@ const (
 	ExecFieldRepoBranch       = "repo.branch"
 	ExecFieldRepoPath         = "repo.path"
 	ExecFieldDockerfile       = "dockerfile"
+	// Publishing a variable that holds a credential reads it.
+	ExecFieldPublicEnv = "publicEnv"
 )
 
 // ExecPatchFields returns the execution-bearing fields req would actually
-// change on cur. Values equal to what's stored (a declarative re-send, a
+// change on cur. It compares what runs before with what would run after,
+// so leaving a field out or sending it empty counts exactly when that
+// falls back to other code: an empty repo branch means the project's
+// default branch. Values equal to what's stored (a declarative re-send, a
 // masked build arg) don't count, so a kuso.yaml re-apply or a settings
-// save that leaves them alone isn't gated.
-func ExecPatchFields(cur *kube.KusoServiceSpec, req PatchServiceRequest) []string {
+// save that leaves them alone isn't gated. projRepo is the project's
+// default repo.
+func ExecPatchFields(cur *kube.KusoServiceSpec, projRepo *kube.KusoRepoRef, req PatchServiceRequest) []string {
 	if cur == nil {
 		cur = &kube.KusoServiceSpec{}
 	}
 	var out []string
-	if req.Runtime != nil && normRuntime(*req.Runtime) != normRuntime(cur.Runtime) {
-		out = append(out, ExecFieldRuntime)
-	}
-	// An empty URL drops the service back to the project's default repo.
-	if req.Repo != nil && strings.TrimSpace(req.Repo.URL) != "" {
-		var c kube.KusoRepoRef
-		if cur.Repo != nil {
-			c = *cur.Repo
+	differs := func(field, want, have string) {
+		if strings.TrimSpace(want) != strings.TrimSpace(have) {
+			out = append(out, field)
 		}
-		if kube.RepoIdentity(req.Repo.URL) != kube.RepoIdentity(c.URL) {
+	}
+	if req.Runtime != nil {
+		differs(ExecFieldRuntime, normRuntime(*req.Runtime), normRuntime(cur.Runtime))
+	}
+	if req.Repo != nil {
+		// PatchService drops the whole repo when the URL is empty.
+		var next *kube.KusoRepoRef
+		if req.Repo.URL != "" {
+			next = &kube.KusoRepoRef{URL: req.Repo.URL, DefaultBranch: req.Repo.Branch, Path: req.Repo.Path}
+		}
+		was, will := effectiveSource(cur.Repo, projRepo), effectiveSource(next, projRepo)
+		if was.URL != will.URL {
 			out = append(out, ExecFieldRepo)
 		}
-		out = appendIfSet(out, ExecFieldRepoBranch, req.Repo.Branch, c.DefaultBranch)
-		if normRepoPath(req.Repo.Path) != normRepoPath(c.Path) {
+		if was.DefaultBranch != will.DefaultBranch {
+			out = append(out, ExecFieldRepoBranch)
+		}
+		if was.Path != will.Path {
 			out = append(out, ExecFieldRepoPath)
 		}
 	}
 	if req.Dockerfile != nil {
-		out = appendIfSet(out, ExecFieldDockerfile, *req.Dockerfile, cur.Dockerfile)
+		differs(ExecFieldDockerfile, normDockerfile(*req.Dockerfile), normDockerfile(cur.Dockerfile))
 	}
 	if req.Image != nil {
-		repo := strings.TrimSpace(req.Image.Repository)
-		if repo != "" {
-			tag := strings.TrimSpace(req.Image.Tag)
-			if tag == "" {
-				tag = "latest"
-			}
-			var curRepo, curTag string
-			if cur.Image != nil {
-				curRepo, curTag = cur.Image.Repository, cur.Image.Tag
-			}
-			if repo != curRepo || tag != curTag {
-				out = append(out, ExecFieldImage)
-			}
+		var repo, tag string
+		if cur.Image != nil {
+			repo, tag = cur.Image.Repository, cur.Image.Tag
 		}
+		differs(ExecFieldImage, imageRef(req.Image.Repository, req.Image.Tag), imageRef(repo, tag))
 	}
-	if req.Command != nil && len(*req.Command) > 0 && !slices.Equal(*req.Command, cur.Command) {
+	if req.Command != nil && !slices.Equal(*req.Command, cur.Command) {
 		out = append(out, ExecFieldCommand)
 	}
+	// Removing the hook runs nothing.
 	if req.Release != nil && !req.Release.Clear && len(req.Release.Command) > 0 {
 		var curCmd []string
 		if cur.Release != nil {
@@ -101,30 +107,74 @@ func ExecPatchFields(cur *kube.KusoServiceSpec, req PatchServiceRequest) []strin
 		if cur.Static != nil {
 			c = *cur.Static
 		}
-		out = appendIfSet(out, ExecFieldBuildCmd, req.Static.BuildCmd, c.BuildCmd)
-		out = appendIfSet(out, ExecFieldStaticBuilder, req.Static.BuilderImage, c.BuilderImage)
-		out = appendIfSet(out, ExecFieldStaticRuntime, req.Static.RuntimeImage, c.RuntimeImage)
+		differs(ExecFieldBuildCmd, req.Static.BuildCmd, c.BuildCmd)
+		differs(ExecFieldStaticBuilder, req.Static.BuilderImage, c.BuilderImage)
+		differs(ExecFieldStaticRuntime, req.Static.RuntimeImage, c.RuntimeImage)
 	}
 	if req.Buildpacks != nil {
 		var c kube.KusoBuildpacksSpec
 		if cur.Buildpacks != nil {
 			c = *cur.Buildpacks
 		}
-		out = appendIfSet(out, ExecFieldBuildpackBuilder, req.Buildpacks.BuilderImage, c.BuilderImage)
-		out = appendIfSet(out, ExecFieldBuildpackLife, req.Buildpacks.LifecycleImage, c.LifecycleImage)
+		differs(ExecFieldBuildpackBuilder, req.Buildpacks.BuilderImage, c.BuilderImage)
+		differs(ExecFieldBuildpackLife, req.Buildpacks.LifecycleImage, c.LifecycleImage)
 	}
-	if req.BuildArgs != nil {
-		for k, v := range *req.BuildArgs {
-			if v == EnvMaskSentinel {
-				continue // resolved to the stored value by unmaskBuildArgs
-			}
-			if old, ok := cur.BuildArgs[k]; !ok || old != v {
-				out = append(out, ExecFieldBuildArgs)
+	if req.BuildArgs != nil && buildArgsChanged(cur.BuildArgs, *req.BuildArgs) {
+		out = append(out, ExecFieldBuildArgs)
+	}
+	if req.PublicEnv != nil {
+		for _, e := range cur.EnvVars {
+			if slices.Contains(*req.PublicEnv, e.Name) && !slices.Contains(cur.PublicEnv, e.Name) && refersToCredential(e.Value, e.ValueFrom) {
+				out = append(out, ExecFieldPublicEnv)
 				break
 			}
 		}
 	}
 	return out
+}
+
+// effectiveSource is what a build of a service with this repo clones, with
+// the fallbacks builds.create applies, normalized for comparison.
+func effectiveSource(repo, projRepo *kube.KusoRepoRef) kube.KusoRepoRef {
+	r, p := coalesce(repo), coalesce(projRepo)
+	if r.URL == "" {
+		r.URL = p.URL
+	}
+	if r.DefaultBranch == "" {
+		r.DefaultBranch = branchOrMain(p.DefaultBranch)
+	}
+	return kube.KusoRepoRef{URL: kube.RepoIdentity(r.URL), DefaultBranch: r.DefaultBranch, Path: normRepoPath(r.Path)}
+}
+
+func buildArgsChanged(cur, next map[string]string) bool {
+	if len(cur) != len(next) {
+		return true
+	}
+	for k, v := range next {
+		old, ok := cur[k]
+		// A masked value is resolved to the stored one by unmaskBuildArgs.
+		if !ok || (v != EnvMaskSentinel && v != old) {
+			return true
+		}
+	}
+	return false
+}
+
+func imageRef(repo, tag string) string {
+	if repo = strings.TrimSpace(repo); repo == "" {
+		return ""
+	}
+	if tag = strings.TrimSpace(tag); tag == "" {
+		tag = "latest"
+	}
+	return repo + ":" + tag
+}
+
+func normDockerfile(d string) string {
+	if d = strings.TrimPrefix(strings.TrimSpace(d), "./"); d == "" {
+		return "Dockerfile"
+	}
+	return d
 }
 
 // ExecCreateFields returns the execution-bearing fields a new service
@@ -152,7 +202,7 @@ func ExecCreateFields(req CreateServiceRequest, projRepo *kube.KusoRepoRef) []st
 			out = append(out, ExecFieldRepoPath)
 		}
 	}
-	if d := strings.TrimPrefix(strings.TrimSpace(req.Dockerfile), "./"); d != "" && d != "Dockerfile" {
+	if normDockerfile(req.Dockerfile) != "Dockerfile" {
 		out = append(out, ExecFieldDockerfile)
 	}
 	if req.Image != nil && strings.TrimSpace(req.Image.Repository) != "" {
@@ -179,14 +229,12 @@ func ExecCreateFields(req CreateServiceRequest, projRepo *kube.KusoRepoRef) []st
 	if len(req.BuildArgs) > 0 {
 		out = append(out, ExecFieldBuildArgs)
 	}
-	var names []string
-	for _, e := range req.EnvVars {
-		names = append(names, e.Name)
-	}
+	out = append(out, ExecEnvSetFields(nil, req.PublicEnv, req.EnvVars)...)
+	values := make([]EnvVar, 0, len(req.EnvValues))
 	for _, e := range req.EnvValues {
-		names = append(names, e.Name)
+		values = append(values, EnvVar{Name: e.Name, Value: e.Value})
 	}
-	return append(out, execEnvFieldsOf(names)...)
+	return append(out, ExecEnvAutoFields(&kube.KusoServiceSpec{PublicEnv: req.PublicEnv, BuildArgs: req.BuildArgs}, values)...)
 }
 
 func appendIfSet(out []string, field, want, have string) []string {
@@ -211,7 +259,9 @@ func normRuntime(rt string) string {
 	return rt
 }
 
-// Env var names that load or choose code (SEC-1/SEC-2). A runtime reads
+// Env var names that load or choose code, or that a library obeys on its
+// own to decide where the app's traffic goes and which certificates it
+// trusts (SEC-1/SEC-2/SEC-R2-5). A runtime reads
 // them before the app's own code runs (NODE_OPTIONS=--import=…,
 // JAVA_TOOL_OPTIONS=-XX:OnOutOfMemoryError=…, LD_PRELOAD, BASH_ENV), or
 // the build reads them to pick its commands, packages or toolchain
@@ -246,7 +296,30 @@ var execEnvNames = map[string]bool{
 	"PHPRC": true, "PHP_INI_SCAN_DIR": true,
 	// .NET.
 	"DOTNET_STARTUP_HOOKS": true, "DOTNET_ADDITIONAL_DEPS": true,
+	"LUA_INIT": true, "LUA_PATH": true, "LUA_CPATH": true,
+	"ELIXIR_ERL_OPTIONS": true, "ERL_FLAGS": true, "ERL_AFLAGS": true, "ERL_ZFLAGS": true, "ERL_LIBS": true,
+	"CLASSPATH": true, "JAVA_HOME": true, "LOADER_PATH": true, "LOGGING_CONFIG": true,
+	"BUNDLE_GEMFILE": true, "BUNDLE_PATH": true, "GEM_HOME": true, "GEM_PATH": true,
+	// Loaded by libc or OpenSSL.
+	"GCONV_PATH": true, "OPENSSL_CONF": true, "OPENSSL_ENGINES": true, "OPENSSL_MODULES": true,
+	// Proxies: HTTP clients send requests, and any credentials in the
+	// proxy URL, to these without the app asking.
+	"HTTP_PROXY": true, "HTTPS_PROXY": true, "ALL_PROXY": true, "NO_PROXY": true, "FTP_PROXY": true,
+	"SOCKS_PROXY": true, "SOCKS5_PROXY": true, "GRPC_PROXY": true, "WS_PROXY": true, "WSS_PROXY": true,
+	"CGI_HTTP_PROXY": true, "NODE_USE_ENV_PROXY": true,
+	// Certificate trust and key logging.
+	"NODE_EXTRA_CA_CERTS": true, "NODE_TLS_REJECT_UNAUTHORIZED": true, "SSL_CERT_FILE": true, "SSL_CERT_DIR": true,
+	"REQUESTS_CA_BUNDLE": true, "CURL_CA_BUNDLE": true, "AWS_CA_BUNDLE": true, "HTTPLIB2_CA_CERTS": true,
+	"PYTHONHTTPSVERIFY": true, "PERL_LWP_SSL_VERIFY_HOSTNAME": true, "DENO_CERT": true, "DENO_TLS_CA_STORE": true,
+	"GIT_SSL_NO_VERIFY": true, "GIT_SSL_CAINFO": true, "SSLKEYLOGFILE": true,
+	// Name resolution, and where database clients look for the server.
+	"HOSTALIASES": true, "LOCALDOMAIN": true, "RES_OPTIONS": true,
+	"PGHOSTADDR": true, "PGSERVICE": true, "PGSERVICEFILE": true, "PGSYSCONFDIR": true, "PGSSLROOTCERT": true,
+	"LIBMYSQL_PLUGINS": true, "LIBMYSQL_PLUGIN_DIR": true,
 	// Toolchains the build runs.
+	"MAKEFLAGS": true, "MAKEFILES": true, "GNUMAKEFLAGS": true,
+	"CFLAGS": true, "CXXFLAGS": true, "CPPFLAGS": true, "LDFLAGS": true,
+	"RUSTUP_DIST_SERVER": true, "RUBYGEMS_HOST": true, "HEX_MIRROR": true,
 	"CC": true, "CXX": true, "CPP": true,
 	"GOFLAGS": true, "GOPROXY": true, "GOSUMDB": true, "GONOSUMDB": true,
 	"GONOSUMCHECK": true, "GOINSECURE": true, "GOPRIVATE": true, "GOTOOLCHAIN": true,
@@ -264,8 +337,14 @@ var execEnvPrefixes = []string{
 	"BP_", "BPE_", "BPL_", "CNB_", // buildpacks build and launch config
 	"PIP_",             // pip index and options
 	"CORECLR_", "COR_", // .NET profilers
-	"CARGO_",      // cargo wrappers and linkers
-	"GIT_CONFIG_", // git config injection (core.sshCommand, …)
+	"CARGO_",         // cargo wrappers and linkers
+	"GIT_CONFIG_",    // git config injection (core.sshCommand, …)
+	"GLOBAL_AGENT_",  // Node proxy agent
+	"UWSGI_",         // uwsgi options, hooks that run commands included
+	"SPRING_CONFIG_", // where Spring loads its config from
+	"COREPACK_",      // where corepack downloads the package manager
+	"CGO_",
+	"PRISMA_ENGINES_", "PRISMA_QUERY_ENGINE_", "PRISMA_SCHEMA_ENGINE_", // engine binaries
 }
 
 // IsExecEnvName reports whether an env var named name loads or chooses
@@ -317,28 +396,31 @@ func execEnvFieldsOf(names []string) []string {
 	return out
 }
 
-// ExecEnvSetFields returns the exec-field labels for the
-// execution-bearing vars in sets whose value or ref differs from the
-// service's stored spec.envVars entry. Re-sending a value already on the
-// CR isn't a change. A value held in the managed Secret compares as
-// absent, so writing it again is gated; non-admins can't read it anyway.
-func ExecEnvSetFields(cur []kube.KusoEnvVar, sets []EnvVar) []string {
+// ExecEnvSetFields returns the exec-field labels for the vars in sets
+// whose value or ref differs from the stored spec.envVars entry and which
+// either load or choose code (IsExecEnvName) or would expose a secret
+// (ExecEnvValueField). Re-sending a value already on the CR isn't a
+// change. A value held in the managed Secret compares as absent, so
+// writing such a name again is gated; non-admins can't read it anyway.
+func ExecEnvSetFields(cur []kube.KusoEnvVar, publicEnv []string, sets []EnvVar) []string {
 	stored := make(map[string]kube.KusoEnvVar, len(cur))
 	for _, e := range cur {
 		stored[e.Name] = e
 	}
-	var changed []string
+	var names, values []string
 	for _, e := range sets {
 		name := strings.TrimSpace(e.Name)
-		if !IsExecEnvName(name) {
+		if old, ok := stored[name]; ok && (old.Value == e.Value && envValueFromEqual(old.ValueFrom, e.ValueFrom) ||
+			e.ValueFrom == nil && sameEnvRef(e.Value, old.ValueFrom)) {
 			continue
 		}
-		if old, ok := stored[name]; ok && old.Value == e.Value && envValueFromEqual(old.ValueFrom, e.ValueFrom) {
-			continue
+		if IsExecEnvName(name) {
+			names = append(names, name)
+		} else if f := ExecEnvValueField(name, e.Value, e.ValueFrom, publicEnv); f != "" {
+			values = append(values, f)
 		}
-		changed = append(changed, name)
 	}
-	return execEnvFieldsOf(changed)
+	return append(execEnvFieldsOf(names), values...)
 }
 
 // RevisionExecFields returns the exec fields replaying a stored revision
@@ -377,13 +459,17 @@ func (s *Service) RevisionExecFields(ctx context.Context, project, kind, name, e
 		if err != nil {
 			return nil, err
 		}
-		return ExecPatchFields(&cur.Spec, req), nil
+		proj, err := s.Get(ctx, project)
+		if err != nil {
+			return nil, err
+		}
+		return ExecPatchFields(&cur.Spec, proj.Spec.DefaultRepo, req), nil
 	case kind == "service" && snap.Op == revOpEnvVars && snap.EnvVars != nil:
 		cur, err := s.GetService(ctx, project, name)
 		if err != nil {
 			return nil, err
 		}
-		return execEnvReplayFields(*snap.EnvVars, cur.Spec.EnvVars), nil
+		return execEnvReplayFields(*snap.EnvVars, cur.Spec.EnvVars, cur.Spec.PublicEnv), nil
 	case kind == "environment" && snap.Op == revOpEnvOverrides && snap.EnvVars != nil:
 		ns, err := s.namespaceFor(ctx, project)
 		if err != nil {
@@ -393,7 +479,7 @@ func (s *Service) RevisionExecFields(ctx context.Context, project, kind, name, e
 		if err != nil {
 			return nil, fmt.Errorf("get env: %w", err)
 		}
-		return execEnvReplayFields(*snap.EnvVars, envOverridesOf(e)), nil
+		return execEnvReplayFields(*snap.EnvVars, envOverridesOf(e), e.Spec.PublicEnv), nil
 	case kind == "environment" && snap.Op == revOpEnvImage && snap.Image != nil:
 		return s.envImageExecFields(ctx, project, snap.Service, snap.Env, snap.Image.Repository)
 	case kind == "environment" && snap.Op == revOpEnvBranch:
@@ -405,7 +491,7 @@ func (s *Service) RevisionExecFields(ctx context.Context, project, kind, name, e
 // execEnvReplayFields compares a snapshot's env list against the current
 // one. Masked snapshot values resolve to the current value, so they never
 // count as a change.
-func execEnvReplayFields(snap, current []kube.KusoEnvVar) []string {
+func execEnvReplayFields(snap, current []kube.KusoEnvVar, publicEnv []string) []string {
 	sets := make([]EnvVar, 0, len(snap))
 	for _, e := range snap {
 		if e.Value == EnvMaskSentinel {
@@ -413,7 +499,7 @@ func execEnvReplayFields(snap, current []kube.KusoEnvVar) []string {
 		}
 		sets = append(sets, EnvVar{Name: e.Name, Value: e.Value, ValueFrom: e.ValueFrom})
 	}
-	return ExecEnvSetFields(current, sets)
+	return ExecEnvSetFields(current, publicEnv, sets)
 }
 
 func (s *Service) envImageExecFields(ctx context.Context, project, service, env, repo string) ([]string, error) {

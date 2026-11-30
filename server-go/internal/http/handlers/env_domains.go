@@ -116,8 +116,8 @@ func (h *ProjectsHandler) SetEnvScopedVar(w http.ResponseWriter, r *http.Request
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
 		return
 	}
-	// A reference can name another environment's Secret.
-	if envLimited(ctx) && (wire.SecretRef != nil || strings.Contains(wire.Value, "${{")) {
+	// A reference can name another environment's Secret, or read this one's.
+	if envLimited(ctx) && (wire.SecretRef != nil || strings.Contains(wire.Value, "${{") || projects.HasEnvExpansion(wire.Value)) {
 		writeErr(w, http.StatusForbidden, "forbidden: a token limited to environments can set plain values only, not references")
 		return
 	}
@@ -135,7 +135,20 @@ func (h *ProjectsHandler) SetEnvScopedVar(w http.ResponseWriter, r *http.Request
 	// A per-env override replaces what the env runs with, and the caller
 	// can't see the stored value, so an execution-bearing name is gated
 	// on every write.
-	if refuseExecUnlessAdmin(ctx, w, h.DB, project, projects.ExecEnvNameFields(chi.URLParam(r, "name"))) {
+	name := chi.URLParam(r, "name")
+	fields := projects.ExecEnvNameFields(name)
+	var ref map[string]any
+	if wire.SecretRef != nil {
+		ref = map[string]any{"secretKeyRef": map[string]any{"name": wire.SecretRef.Name, "key": wire.SecretRef.Key}}
+	}
+	var publicEnv []string
+	if svc, err := h.Svc.GetService(ctx, project, chi.URLParam(r, "service")); err == nil {
+		publicEnv = svc.Spec.PublicEnv
+	}
+	if f := projects.ExecEnvValueField(name, wire.Value, ref, publicEnv); f != "" {
+		fields = append(fields, f)
+	}
+	if refuseExecUnlessAdmin(ctx, w, h.DB, project, fields) {
 		return
 	}
 	req := projects.SetEnvVarRequest{Value: wire.Value}

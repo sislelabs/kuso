@@ -50,7 +50,8 @@ The script fetched by `GET /bootstrap?token=<jti>` runs in this order:
    the node can't pull build images (see Troubleshooting). Both files
    are idempotent and survive reboot.
 6. Tunes `fs.inotify` sysctls (persisted to `/etc/sysctl.d`).
-7. Runs `curl -sfL https://get.k3s.io | K3S_URL=… K3S_TOKEN=… INSTALL_K3S_VERSION=… INSTALL_K3S_EXEC="agent --node-label …" sh -`
+7. Downloads the k3s installer of a pinned release, checks its sha256, and
+   runs it with `K3S_URL=… K3S_TOKEN=… INSTALL_K3S_VERSION=… INSTALL_K3S_EXEC="agent --node-label …"`
    (`INSTALL_K3S_VERSION` pins the control plane's own k3s version when
    it can be read).
 8. Logs `done.` — the new node should appear in `kuso node list`
@@ -181,7 +182,7 @@ POST /bootstrap/register-node
 {
   "nodeName":       "worker-2",
   "labels":         {"region": "eu", "tier": "premium", "arch": "amd64", …},
-  "installCommand": "unset HISTFILE; curl -sfL https://get.k3s.io | K3S_URL=… K3S_TOKEN=… INSTALL_K3S_EXEC=… sh -",
+  "installCommand": "unset HISTFILE; k3si=… && curl … -o … && … sha256sum -c … && K3S_URL=… K3S_TOKEN=… INSTALL_K3S_EXEC=… sh …",
   "registryHost":   "kuso-registry.kuso.svc.cluster.local:5000",
   "registryIP":     "10.43.206.191",
   "registryUsername": "…", "registryPassword": "…", "registryAuthMarker": "…"  // once minted

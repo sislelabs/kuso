@@ -85,6 +85,7 @@ var inviteCreateCmd = &cobra.Command{
 		}
 		fmt.Printf("invite %s created\n\n", asString(data.Invite["id"]))
 		fmt.Println(data.URL)
+		fmt.Fprintln(os.Stderr, "\nThe link is shown once; `kuso invite list` doesn't repeat it.")
 		return nil
 	},
 }
@@ -127,14 +128,15 @@ var inviteListCmd = &cobra.Command{
 			return jsonOut(invites)
 		case "table", "":
 			t := tablewriter.NewWriter(os.Stdout)
-			t.SetHeader([]string{"ID", "MAX USES", "USED", "EXPIRES", "URL"})
+			t.SetHeader([]string{"ID", "MAX USES", "USED", "EXPIRES", "NOTE"})
 			for _, inv := range invites {
+				note, _ := inv["note"].(map[string]any)
 				t.Append([]string{
 					asString(inv["id"]),
 					asString(inv["maxUses"]),
 					asString(inv["usedCount"]),
 					inviteExpiry(inv["expiresAt"]),
-					asString(inv["url"]),
+					asString(note["String"]),
 				})
 			}
 			t.Render()

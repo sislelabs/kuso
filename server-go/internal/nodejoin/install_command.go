@@ -13,6 +13,14 @@ import (
 // the apiserver's gitVersion and INSTALL_K3S_VERSION use.
 var k3sVersionRE = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+\+k3s[0-9]+$`)
 
+// The k3s install script runs as root with the join token in its
+// environment, so it is a pinned release's script, checked against its
+// sha256. It installs any k3s version. Bump together with hack/install.sh.
+const (
+	K3sInstallerURL    = "https://raw.githubusercontent.com/k3s-io/k3s/v1.36.6%2Bk3s1/install.sh"
+	K3sInstallerSHA256 = "46177d4c99440b4c0311b67233823a8e8a2fc09693f6c89af1a7161e152fbfad"
+)
+
 // PinnableK3sVersion returns gitVersion when it is a k3s release tag, else
 // "" (non-k3s apiserver or unknown), meaning "leave the install unpinned".
 func PinnableK3sVersion(gitVersion string) string {
@@ -73,7 +81,10 @@ func BuildInstallCommand(k3sURL, k3sToken string, labels map[string]string, node
 		pin = " INSTALL_K3S_VERSION=" + shEscape(v)
 	}
 	return fmt.Sprintf(
-		`unset HISTFILE; curl -sfL https://get.k3s.io | K3S_URL=%s K3S_TOKEN=%s%s INSTALL_K3S_EXEC=%s sh -`,
+		`unset HISTFILE; k3si="$(mktemp)" && curl -fsSL --retry 3 %s -o "$k3si" && `+
+			`echo "%s  $k3si" | sha256sum -c - >/dev/null && `+
+			`K3S_URL=%s K3S_TOKEN=%s%s INSTALL_K3S_EXEC=%s sh "$k3si"`,
+		shEscape(K3sInstallerURL), K3sInstallerSHA256,
 		shEscape(k3sURL), shEscape(k3sToken), pin, shEscape(execArg),
 	)
 }
