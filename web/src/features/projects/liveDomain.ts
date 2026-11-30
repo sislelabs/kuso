@@ -5,6 +5,7 @@ import { api } from "@/lib/api-client";
 import { ENV_GROUP_LABEL } from "@/lib/env-group";
 import { hostScheme } from "@/lib/host-scheme";
 import type { KusoEnvironmentSummary } from "@/types/projects";
+import { customPublicHost } from "@/features/services/domainRules";
 import type { ProjectDomain } from "./facts";
 
 // The slice of GET .../envs/{env}/domains/status the card needs.
@@ -68,7 +69,7 @@ export interface LiveUrlFallback {
 }
 
 export function liveUrlFallback(env: KusoEnvironmentSummary | undefined, url: string | undefined): LiveUrlFallback | undefined {
-  const custom = env?.spec.additionalHosts?.find((h) => !!h);
+  const custom = customPublicHost(env?.spec)?.host;
   const auto = env?.spec.host;
   if (!url || !custom || !auto) return undefined;
   try {

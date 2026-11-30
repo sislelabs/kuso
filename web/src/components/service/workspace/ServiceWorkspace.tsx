@@ -81,6 +81,7 @@ import { firstRunState } from "../overlay/firstRun";
 import { FirstRunProvider } from "../overlay/firstRunContext";
 import { useLeaveGuard, dirtyPanelKeys, type DirtyPanel } from "../overlay/leaveGuard";
 import { invalidateProjectDescribe } from "@/features/projects/hooks";
+import { customPublicHost } from "@/features/services/domainRules";
 import { hostScheme } from "@/lib/host-scheme";
 import { OverlayDirtyContext, type OverlayDirtyAPI } from "./dirtyContext";
 import { SaveBar } from "./SaveBar";
@@ -573,13 +574,14 @@ export function ServiceWorkspace({
   const svcInternal = !!svc.data?.spec?.internal;
   const envHost = env?.spec?.host;
   const envTLS = env?.spec?.tlsEnabled ?? true;
-  const envCustomHost = env?.spec?.additionalHosts?.find((h) => !!h);
-  const customDomain = svc.data?.spec?.domains?.find((d) => d?.host)?.host;
-  const customTLS = svc.data?.spec?.domains?.find((d) => d?.host)?.tls ?? true;
+  const envCustom = customPublicHost(env?.spec);
+  const specDomain = svc.data?.spec?.domains?.find((d) => d?.host && !d.redirectTo && !d.path);
+  const customDomain = specDomain?.host;
+  const customTLS = specDomain?.tls ?? true;
   const url = svcInternal
     ? undefined
-    : envCustomHost
-      ? `${hostScheme(envTLS, envCustomHost)}://${envCustomHost}`
+    : envCustom
+      ? `${hostScheme(envTLS, envCustom.host)}://${envCustom.host}${envCustom.path}`
       : envHost
         ? `${hostScheme(envTLS, envHost)}://${envHost}`
         : customDomain

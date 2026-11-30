@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   addEnvDomain,
+  type EnvDomainBody,
   clearEnvPassword,
   getEnvAccess,
   setEnvMaintenance,
@@ -385,7 +386,7 @@ export function useEnvDomainMutations(project: string, service: string, env: str
   };
   const add = useMutation({
     meta: selfHandledErrors,
-    mutationFn: (body: { host: string; tlsSecret?: string }) => addEnvDomain(project, service, env, body),
+    mutationFn: (body: EnvDomainBody) => addEnvDomain(project, service, env, body),
     onSuccess,
   });
   const remove = useMutation({

@@ -52,7 +52,7 @@ A push is held to tighter rules than `kuso apply`, because whoever can push to t
 | `waitForCI` | bool | Hold push/preview builds until the commit's GitHub checks are green. |
 | `uptime` | object | Uptime check settings: `disabled` (bool) opts the service out, `path` (string) is the path the check requests. Leave the block out to keep whatever is set in the UI or CLI. |
 | `command` | list of strings | Replaces the image's ENTRYPOINT (it becomes the container `command`); the image's CMD is dropped too. To keep an entrypoint wrapper, put it first in the list. |
-| `domains` | list | `{host, tls, tlsSecret}`. `tlsSecret` is only for wildcard hosts (`*.example.com`) and is required there. |
+| `domains` | list | `{host, tls, tlsSecret, path, stripPath, redirectTo, headers}`. `tlsSecret` is only for wildcard hosts (`*.example.com`) and is required there. The rest need an exact host: `path` (`/api`) serves only that path and everything under it, so another service of the same project can serve the rest of the host; `stripPath` hides it from the app; `redirectTo` sends every request to another hostname; `headers` is a map of response headers. A listed domain is written whole: rules left out are cleared. |
 | `env` | map | See [Env values](#env-values). |
 | `scale` | `{min, max, targetCPU, scaleUpStabilizationSeconds, scaleUpPods, scaleUpPercent, scaleDownStabilizationSeconds}` | If you leave it out, it resets to min 1, max 5, targetCPU 70. `min: 0` means scale to zero. The last four set how fast the autoscaler moves; see [Autoscaling speed](#autoscaling-speed). |
 | `requestLimits` | `{maxConcurrent, ratePerSecond, burst}` | This service's [ingress limits](#ingress-limits). Leave the block out to keep whatever is set in the UI or CLI. |

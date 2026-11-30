@@ -28,6 +28,7 @@ Which spec fields on a running `KusoEnvironment` (or `KusoService`) can you chan
 | `port` | ⚠️ With caveat | Rewrites the container port, the `PORT` env var and the probes (rolling restart) plus the Service `targetPort` → ~5s where new connections fail until traefik picks up the new endpoint. | Match this to what your app actually listens on. |
 | `host` | ⚠️ With caveat | Ingress rewrites the rule. cert-manager re-issues (into the same `<fqn>-tls` secret) if TLS is on and the host is TLS-eligible (`tlsHosts`). **LE prod limit: 5 failed validations/hour, 50 certs/week per eTLD+1.** | Don't churn this in a loop. |
 | `additionalHosts` | ⚠️ With caveat | Each new host gets its own TLS secret (`<fqn>-tls-extra-<host>`), minted independently. Removing one does not affect the others. | Server managed via `propagateDomainsToEnvs`. UI edits flow through `PatchService`. Only hosts the server lists in `tlsHosts` get a cert; the rest are HTTP-only. Wildcard hosts live in `wildcardDomains` with a pre-provisioned secret and never hit cert-manager. |
+| `domainRoutes` | ✅ Yes | Path, strip, redirect and response headers of one host, each rendered as its own Ingress. No pod restart and no new certificate (the host's TLS entry stays on the main Ingress). A wrong `path` or `redirectTo` takes the rest of that host offline until it is corrected. | Server managed through the domains API. Two envs of one project may hold different paths of a host; projects never share one. |
 | `tlsEnabled`, `clusterIssuer` | ⚠️ With caveat | Toggling `tlsEnabled` off/on re-issues. Switching `clusterIssuer` (staging↔prod) re-issues on the new issuer. | Use sparingly; same LE rate limit applies. |
 | `ingressClassName` | ⚠️ With caveat | Ingress is recreated on the new class. ~30s URL gap while traefik / the new controller picks it up. | Almost always "traefik". |
 | `placement` | ⚠️ Triggers reschedule | nodeSelector / affinity changes → pods evicted from non-matching nodes, restarted on the matching ones. | Brief downtime if no matching node has capacity. |
@@ -53,7 +54,7 @@ Edits to `KusoService` propagate down to every `KusoEnvironment` owned by that s
 | --- | --- | --- |
 | `displayName` | ✅ Yes, free | Pure UI label. No reconcile. |
 | `repo` | ✅ Yes | Next build uses the new repo. Existing pods keep running their image. |
-| `domains` | ⚠️ See above | Propagates to every env's `additionalHosts`. |
+| `domains` | ⚠️ See above | Mirrored to the production env's `additionalHosts` and `domainRoutes`. Path, redirect and header changes are Ingress-only: no pod restart, no certificate request. |
 | `envVars` | ✅ Yes | Propagates. Rolling restart of every env. |
 | `port` | ⚠️ With caveat | Propagates. Same caveat as env-level. |
 | `scale.*` | ✅ Yes | Propagates to env `autoscaling`, including the speed keys (`scaleUpStabilizationSeconds`, `scaleUpPods`, `scaleUpPercent`, `scaleDownStabilizationSeconds`). |

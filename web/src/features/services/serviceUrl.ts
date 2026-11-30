@@ -1,6 +1,7 @@
 import type { KusoEnvironmentSummary, KusoServiceSummary } from "@/types/projects";
 import { hostScheme } from "@/lib/host-scheme";
 import { isProductionGroup } from "@/lib/env-group";
+import { customPublicHost } from "./domainRules";
 
 // serviceUrl is the public URL a service answers on in the given env,
 // shared by the canvas node, the list view and the mobile view so all
@@ -12,11 +13,11 @@ import { isProductionGroup } from "@/lib/env-group";
 export function serviceUrl(service: KusoServiceSummary, env?: KusoEnvironmentSummary): string | undefined {
   if (service.spec?.internal || !env) return undefined;
   const envTLS = env?.spec?.tlsEnabled ?? true;
-  const envCustomHost = env?.spec?.additionalHosts?.find((h) => !!h);
-  if (envCustomHost) return `${hostScheme(envTLS, envCustomHost)}://${envCustomHost}`;
+  const custom = customPublicHost(env.spec);
+  if (custom) return `${hostScheme(envTLS, custom.host)}://${custom.host}${custom.path}`;
   const envHost = env?.spec?.host;
   if (envHost) return `${hostScheme(envTLS, envHost)}://${envHost}`;
-  const domain = isProductionGroup(env) ? service.spec.domains?.find((d) => d?.host) : undefined;
+  const domain = isProductionGroup(env) ? service.spec.domains?.find((d) => d?.host && !d.redirectTo && !d.path) : undefined;
   if (domain?.host) return `${(domain.tls ?? true) ? "https" : "http"}://${domain.host}`;
   const fromStatus = env?.status?.url;
   return typeof fromStatus === "string" && fromStatus ? fromStatus : undefined;
