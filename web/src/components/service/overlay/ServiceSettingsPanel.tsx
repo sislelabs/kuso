@@ -401,7 +401,7 @@ export function ServiceSettingsPanel({ project, service, svc, env }: Props) {
       <div ref={rootRef} className="relative">
         <MobileSectionNav sections={sections} active={active} dirty={dirty} onJump={jump} />
         <div className="grid grid-cols-1 gap-0 pb-28 md:grid-cols-[minmax(0,1fr)_168px]">
-          <div className="min-w-0 space-y-6 px-3 py-4 sm:px-4 md:px-6 md:py-6">
+          <div className="min-w-0 space-y-6 px-3 py-4 sm:px-5 md:py-5">
             {!onProduction && env && svc?.spec.runtime !== "image" && <EnvBranchSection project={project} env={env} service={service} svc={svc} />}
             <SourceSection
               state={state}
@@ -472,7 +472,7 @@ export function ServiceSettingsPanel({ project, service, svc, env }: Props) {
             />
           </div>
 
-          <nav aria-label="Settings sections" className="sticky top-0 hidden self-start py-6 pr-4 md:block">
+          <nav aria-label="Settings sections" className="sticky top-0 hidden self-start py-5 pr-5 md:block">
             <Input
               type="search"
               value={find}
@@ -485,7 +485,7 @@ export function ServiceSettingsPanel({ project, service, svc, env }: Props) {
               }}
               placeholder="Find a setting"
               aria-label="Find a setting"
-              className="mb-2 h-7 text-xs"
+              className="mb-2 h-8 text-[13px] md:text-[13px]"
             />
             {railSections.length === 0 && (
               <p className="px-2 py-1.5 text-xs text-[var(--text-tertiary)]">No setting matches.</p>

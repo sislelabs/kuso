@@ -247,7 +247,8 @@ export function ServiceNode({ id, data }: { id: string; data: ServiceNodeData })
               className="truncate text-[var(--text-tertiary)]"
               title={`Last rollout finished ${new Date(deployedAt).toLocaleString()} (a new build or image, a config change or a rollback)`}
             >
-              · rolled out {relativeTime(deployedAt)}
+              · {live?.rolledBack ? "" : "rolled out "}
+              {relativeTime(deployedAt)}
             </span>
           )}
         </span>

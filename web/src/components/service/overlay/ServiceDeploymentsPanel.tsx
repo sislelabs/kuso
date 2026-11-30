@@ -156,7 +156,8 @@ export function ServiceDeploymentsPanel({ project, service, env, url, onNavigate
           {pushDeploy?.on && <AutoDeployBanner state={pushDeploy} />}
         </div>
         <div className="flex items-center gap-2">
-          {uptimeStatus && <UptimeBadge status={uptimeStatus} />}
+          {/* A passing check is in the header line. */}
+          {uptimeStatus && uptimeStatus.state !== "up" && <UptimeBadge status={uptimeStatus} />}
           {!isImage && !canDeploy && (
             <span className="text-xs text-[var(--text-tertiary)]" title="Deploying needs editor access on this project">
               View only

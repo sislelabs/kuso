@@ -233,12 +233,12 @@ function HealthCells({
     // left, clipped: whichever item starts a line shows none.
     <ul
       aria-label="Service health"
-      className="-ml-3 mt-1 flex min-w-0 flex-wrap items-center gap-y-0.5 text-xs text-[var(--text-secondary)] [clip-path:inset(-4px_-4px_-4px_9px)]"
+      className="-ml-4 mt-1 flex min-w-0 flex-wrap items-center gap-y-0.5 text-xs text-[var(--text-secondary)] [clip-path:inset(-4px_-4px_-4px_13px)]"
     >
-      {lead ? <li className="flex min-w-0 max-w-full items-center pl-3">{lead}</li> : null}
+      {lead ? <li className="flex min-w-0 max-w-full items-center pl-4">{lead}</li> : null}
       {facts.map((f) => (
-        <li key={f.id} className="relative flex min-w-0 items-center pl-3">
-          <span aria-hidden className="absolute left-[4px] text-[var(--text-tertiary)]">
+        <li key={f.id} className="relative flex min-w-0 items-center pl-4">
+          <span aria-hidden className="absolute left-[6px] text-[var(--text-tertiary)]">
             ·
           </span>
           <button
@@ -301,7 +301,7 @@ function uptimeFact(
     case "up":
       return {
         ...base,
-        text: v.latencyMs ? `up ${formatLatency(v.latencyMs)}` : "uptime ok",
+        text: v.latencyMs ? `answers in ${formatLatency(v.latencyMs)}` : "uptime ok",
         tone: "plain",
         title: [`${s?.url ?? ""} answered${s?.statusCode ? ` HTTP ${s.statusCode}` : ""}`, checked, stale].filter(Boolean).join(" · "),
       };
