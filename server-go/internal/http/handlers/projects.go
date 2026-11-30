@@ -278,6 +278,7 @@ type ProjectsHandler struct {
 // import the addons package wholesale.
 type AddonReverter interface {
 	RevertAddon(ctx context.Context, project, name string, patch json.RawMessage) error
+	RevertMoves(ctx context.Context, project, name string, patch json.RawMessage) (pooler, bucket bool, err error)
 }
 
 // FirstBuildTrigger is the slice of builds.Service needed to start a
