@@ -135,9 +135,6 @@ func addGenericOutput(c *cobra.Command) {
 	if !c.Runnable() || c.Annotations[groupOnly] != "" || noGenericOutput[c.CommandPath()] || c.Annotations[genericWrapped] != "" {
 		return
 	}
-	if p := c.Parent(); p != nil && noGenericOutput[p.CommandPath()] && p.CommandPath() != "kuso backup" {
-		return
-	}
 	has := c.Flags().Lookup("output") != nil || c.PersistentFlags().Lookup("output") != nil || c.InheritedFlags().Lookup("output") != nil
 	if has && c.Annotations[outputAnnotation] != outputGeneric {
 		return
