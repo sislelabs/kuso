@@ -12,21 +12,15 @@ From your project repo root:
 curl -fsSL https://raw.githubusercontent.com/sislelabs/kuso/main/skills/kuso/install.sh | bash
 ```
 
-That writes `.claude/skills/kuso/SKILL.md` and tracks the install in `.claude/skills/kuso/.installed`. Restart your Claude Code session and `/skills` will show **kuso** in the active list.
+That writes `.claude/skills/kuso/SKILL.md` plus the `references/` files it points at, and records the install in `.claude/skills/kuso/.installed`. Restart your Claude Code session and `/skills` will show **kuso** in the active list.
 
 ## Manual install
 
-If you'd rather not pipe a script:
-
-```bash
-mkdir -p .claude/skills/kuso
-curl -fsSL https://raw.githubusercontent.com/sislelabs/kuso/main/skills/kuso/SKILL.md \
-  -o .claude/skills/kuso/SKILL.md
-```
+Copy `SKILL.md` and `references/` from this directory into `.claude/skills/kuso/` of your project.
 
 ## Update
 
-Re-run the same `curl`. `install.sh` overwrites `SKILL.md` with the version that matches your installed `kuso` CLI (its release tag), or with `main` when there's no CLI on PATH or it's a dev build. To pin a different release, use the commands below. `export` matters: the variable has to be set before the shell expands the URL, and `install.sh` (run by `bash`) reads it too.
+Re-run the same `curl`. `install.sh` replaces the files with the version that matches your installed `kuso` CLI (its release tag), or with `main` when there's no CLI on PATH or it's a dev build. To pin a different release, use the commands below. `export` matters: the variable has to be set before the shell expands the URL, and `install.sh` (run by `bash`) reads it too.
 
 ```bash
 export KUSO_SKILL_REF=v0.27.7
@@ -41,17 +35,9 @@ rm -rf .claude/skills/kuso
 
 ## What's in the skill
 
-- **Mental model** — projects, services, environments (incl. branch-tracking staging envs), addons, builds
-- **The CLI commands you'll actually use**, with concrete shapes and the flag-convention gotchas
-- **Env vars & secrets** — the `env set` vs `secret set` rule, shared secrets, addon subscriptions (least privilege), `${{ ... }}` reference syntax
-- **How a deploy actually flows** — push → build CR → buildkit → release hook → image promote → kube roll
-- **Failure modes** ranked by frequency: GH App not installed, build OOM (fixed with NODE_OPTIONS in the Dockerfile), wrong port, release-failed, exit-127 capability drops
-- **Debugging playbook** — the standard order, starting with `kuso status`
-- **Edit safety** — what's hot-swappable vs. what triggers a rollout
-- **Addons** — kinds, conn-secret keys, TLS, public TCP, backups, the SQL browser
-- **`kuso.yml` shape** for config-as-code, docker-compose import, marketplace apps
+[`SKILL.md`](./SKILL.md) is loaded whenever the skill triggers, so it stays short: the mental model, the rules, the everyday commands, and a table of which reference to open for which task. The [`references/`](./references/) files are read one at a time, when the task needs them: env vars, addons, backups, debugging, deploys, config as code, and so on.
 
-The skill content is in [`SKILL.md`](./SKILL.md). It's a single file by design — every Claude Code session pays the token cost of loading active skills, so we keep it tight.
+Adding a reference: create `references/<name>.md`, add it to `FILES` (what `install.sh` downloads) and to the table in `SKILL.md`. `go test ./cmd/kusoCli -run Skill` in `cli/` checks that, the size of `SKILL.md`, and that every `kuso` command and flag in the code blocks exists.
 
 ## Requirements
 

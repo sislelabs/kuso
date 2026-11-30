@@ -1,0 +1,111 @@
+# Creating a project, service and environment
+
+## Imperative path (recommended) — create everything via subcommands
+
+```bash
+# 1. Project. --repo is REQUIRED. --domain sets the base domain.
+kuso project create papelito \
+  --repo https://github.com/biznesguys/papelito \
+  --domain papelito.example.com
+
+# 2. Addons. Their conn secret injects into every service that
+#    subscribes (references/env-vars.md has the default; tighten in step 5b).
+kuso project addon add papelito db --kind postgres --version 16 --size small
+kuso project addon add papelito storage --kind s3
+kuso project addon add papelito cache --kind redis
+# All IMPLEMENTED kinds (chart renders a real workload + conn secret):
+#   postgres, redis, valkey, mongodb, mysql, rabbitmq, s3, mailpit,
+#   nats, meilisearch, clickhouse, redpanda (Kafka API).
+# RESERVED-but-not-implemented (creating one renders only a "pending"
+# marker — DON'T use as if it works): memcached, elasticsearch,
+# kafka (use redpanda), cockroachdb, couchdb.
+# Postgres wire TLS (off by default): --tls require  (references/addons.md).
+
+# 3. Service from a repo (default: build via dockerfile)
+kuso project service add papelito web \
+  --runtime dockerfile --port 3000
+# 3a. Monorepo with a non-standard Dockerfile name/path (v0.18+):
+#     --dockerfile is RELATIVE to --path; default is "Dockerfile".
+kuso project service add papelito web \
+  --runtime dockerfile --path . --dockerfile apps/web/Dockerfile.dev --port 3000
+
+# 3b. OR: service from a pre-built registry image (no build)
+#     kuso asks the registry first; a tag that doesn't exist is refused (--skip-image-check)
+kuso project service add papelito web \
+  --runtime image \
+  --image-repo ghcr.io/sislelabs/papelito \
+  --image-tag v1.2.3 \
+  --port 3000
+#     Private registry? Store a login, then attach it to the service.
+#     The password is read from stdin and never returned.
+echo "$GHCR_TOKEN" | kuso registry login papelito ghcr.io --username octo --password-stdin
+kuso project service set papelito web --image-pull-secret ghcr.io   # '' detaches
+kuso registry list papelito        # logout refuses while a service uses it
+
+# 4. Domains
+kuso domains add papelito web papelito.example.com
+
+# 5. Env vars — default `kuso env set` (the server stores most values in the
+#    service's managed Secret). `kuso secret set` writes the same Secret; use it
+#    for --env scoping, stdin input, or when the project's CLAUDE.md requires it.
+kuso env set papelito web NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
+kuso secret set papelito web STRIPE_SECRET_KEY sk_live_xxx
+# Values shared across services → project-level shared secret (one K=V/call):
+kuso shared-secret set papelito JWT_SECRET=...        # subscribed services inherit it
+# Addon-conn key whose NAME differs from what your app reads → ${{ }} alias:
+kuso env set papelito web 'S3_ACCESS_KEY=${{ storage.S3_ACCESS_KEY_ID }}'
+
+# 5b. Least privilege: trim a public frontend to no addons + no secrets.
+kuso env share papelito web ENVIRONMENT                # only this shared key
+kuso project addon unsubscribe papelito web db cache   # drop DB/redis conns
+kuso project addon list papelito web                   # verify what's mounted
+
+# 6. The first build starts on its own: `service add` triggers it for
+#    repo-based runtimes and prints whether it started (`--no-build` skips it, so
+#    you can set env vars first). After that, every push
+#    to the tracked branch auto-builds+deploys. Run `kuso build trigger` only if
+#    the add output says the first build did not start.
+#    Monorepo: every push builds every service of the repo unless the service
+#    sets watch paths; then a push builds it only if a changed file matches.
+#    List shared code the service depends on too:
+#      kuso project service set papelito web --watch-paths 'apps/web/**,packages/ui/**'
+#    ('' clears them; kuso.yml: `watchPaths: [...]`). A push whose file
+#    list GitHub truncated builds anyway. `[skip ci]`, `[ci skip]` or
+#    `[skip kuso]` in the head commit message makes kuso ignore the push
+#    entirely (no builds, no kuso.yml apply). PR previews ignore both.
+kuso build list papelito web
+
+# Watch it
+kuso logs papelito web -f
+kuso status papelito
+```
+
+This imperative path is **the safe one**. Use it unless you have a specific reason to prefer config-as-code.
+
+## Persistent environments & branch tracking (v0.18.120+)
+
+Long-lived non-production envs (`staging`, `qa`, `client-demo`) are first-class:
+
+```bash
+# Create a staging env for one service, tracking the develop branch.
+kuso environment add papelito web staging --branch develop   # a branch the service doesn't deploy yet needs project admin
+
+# Options:
+#   --host <fqdn>       custom host for the env (else auto <svc>-staging.<base>)
+#   --seed-from <env>   copy a DB snapshot from another env (e.g. production)
+#   --addons <kinds>    which stateful kinds get their OWN per-env instance
+#   --share-addons      legacy: share production's addons instead (no isolation;
+#                       s3 buckets are mounted read-only unless --s3-read-write)
+kuso environment list papelito
+kuso environment delete papelito papelito-web-staging   # full env name from `environment list`; production can't be deleted
+
+# Per-env extra hostnames:
+kuso environment domain add papelito web staging staging.papelito.bg
+```
+
+- **A new env starts with production's secret values** (the service's managed secrets and shared secrets), unless it has its own: the command lists them. Override with `kuso env set --env <name>` or `kuso secret set --env <name>` before you point it at anything live.
+- **By default a new env gets its own isolated addons** (its own DB/redis), same machinery as PR-preview DB clones. `--share-addons` opts back into sharing production's.
+- **Pushes to the tracked branch auto-build that env** — same webhook flow as production. The first build after creation may need `kuso build trigger <p> <svc> --env <name>`. Pass `--env`, not `--branch`: that builds for this environment only.
+- **Config-as-code stays production-safe:** a push to a non-default branch deploys its **image only**; `kuso.yml` changes are applied from the default branch alone, so a staging branch can't rewrite production-shared settings.
+- Per-env env-var overrides: `kuso env set <p> <svc> --env staging KEY=val`. `kuso env list --env staging` shows the overrides only; the env also gets every service-level variable.
+- `kuso env-group create <p> <name>` clones every service+addon into a whole new env set at once (project-wide staging).

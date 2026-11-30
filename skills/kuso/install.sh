@@ -7,13 +7,14 @@
 #
 # What it does:
 #   1. mkdir -p .claude/skills/kuso
-#   2. download SKILL.md into it
+#   2. download SKILL.md and the references/ it points at (listed in
+#      FILES; a release from before the split has only SKILL.md)
 #   3. print next-steps so the user can verify
 #
 # Which SKILL.md: KUSO_SKILL_REF if set; otherwise the release tag of
 # the installed `kuso` CLI, so the docs match the commands and flags that
 # CLI actually has; otherwise (no CLI, a dev build, or no such tag) main.
-# Re-running overwrites SKILL.md, so after upgrading the CLI, re-curl.
+# Re-running replaces them all, so after upgrading the CLI, re-curl.
 
 set -euo pipefail
 
@@ -34,7 +35,7 @@ fi
 REF="${REF:-main}"
 RAW_BASE="https://raw.githubusercontent.com/sislelabs/kuso/${REF}/skills/kuso"
 
-# We install to .claude/skills/<name>/SKILL.md — the path Claude Code
+# We install to .claude/skills/<name>/ — the path Claude Code
 # looks for project-scoped skills. If the user runs this from a
 # subdirectory that isn't a repo root, we still drop the skill in
 # CWD/.claude/skills/kuso (warning printed). They can move the dir
@@ -48,23 +49,50 @@ fi
 echo "==> installing kuso skill into ${TARGET_DIR}"
 mkdir -p "${TARGET_DIR}"
 
-# Pull the SKILL.md. -f = fail on HTTP error so we don't silently
-# write a 404 page into the skill file. -L follows redirects in case
-# the repo ever moves.
-fail_download() {
-  echo "error: failed to download ${RAW_BASE}/SKILL.md" >&2
-  rm -f "${TARGET_DIR}/SKILL.md.tmp"
-  exit 1
+STAGE="$(mktemp -d)"
+trap 'rm -rf "${STAGE}"' EXIT
+
+# -f = fail on HTTP error so we don't silently write a 404 page into the
+# skill. -L follows redirects in case the repo ever moves.
+fetch() { curl -fsSL "${RAW_BASE}/$1" -o "${STAGE}/$1"; }
+
+# Everything lands in STAGE first, so a download that fails half way leaves
+# the installed skill as it was.
+fetch_all() {
+  rm -rf "${STAGE:?}"/*
+  fetch SKILL.md || return 1
+  if ! fetch FILES 2>/dev/null; then
+    ! grep -q 'references/' "${STAGE}/SKILL.md"
+    return
+  fi
+  while IFS= read -r f; do
+    case "$f" in
+      ""|SKILL.md) continue ;;
+      references/*..*|references/*/*) return 1 ;;
+      references/*.md) ;;
+      *) return 1 ;;
+    esac
+    mkdir -p "${STAGE}/references"
+    fetch "$f" || return 1
+  done < "${STAGE}/FILES"
 }
-if ! curl -fsSL "${RAW_BASE}/SKILL.md" -o "${TARGET_DIR}/SKILL.md.tmp"; then
+
+if ! fetch_all; then
   # Only the auto-detected CLI tag falls back; an explicit ref is honoured.
-  [[ -z "${KUSO_SKILL_REF:-}" && "$REF" != "main" ]] || fail_download
-  echo "warning: no SKILL.md at ${REF}; falling back to main" >&2
+  if [[ -n "${KUSO_SKILL_REF:-}" || "$REF" == "main" ]]; then
+    echo "error: failed to download the skill from ${RAW_BASE}" >&2
+    exit 1
+  fi
+  echo "warning: no skill at ${REF}; falling back to main" >&2
   REF=main
   RAW_BASE="https://raw.githubusercontent.com/sislelabs/kuso/main/skills/kuso"
-  curl -fsSL "${RAW_BASE}/SKILL.md" -o "${TARGET_DIR}/SKILL.md.tmp" || fail_download
+  fetch_all || { echo "error: failed to download the skill from ${RAW_BASE}" >&2; exit 1; }
 fi
-mv "${TARGET_DIR}/SKILL.md.tmp" "${TARGET_DIR}/SKILL.md"
+rm -rf "${TARGET_DIR}/references"
+cp "${STAGE}/SKILL.md" "${TARGET_DIR}/SKILL.md"
+if [[ -d "${STAGE}/references" ]]; then
+  cp -R "${STAGE}/references" "${TARGET_DIR}/references"
+fi
 
 # Track the version we installed so future runs of this script can
 # detect drift / show a "newer version available" hint.

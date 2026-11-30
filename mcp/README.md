@@ -2,19 +2,32 @@
 
 A [Model Context Protocol](https://modelcontextprotocol.io) server for kuso. It lets MCP-speaking clients (Claude Code, Cursor, Claude Desktop) drive a kuso PaaS instance — list and describe apps, deploy, troubleshoot, manage secrets, etc.
 
-**Status:** pre-release and unversioned (`make ship` doesn't build it; unstamped binaries report their VCS revision), but functional: 33 tools registered covering project bootstrap, services, addons, builds, env/secrets, logs, status, one-shot runs, rollback, addon SQL, image vulnerability findings, and config-as-code plan/apply.
+33 tools registered: projects, services, environments, domains, addons, backups, crons, builds and rollback, env vars and secrets, logs and log search, diagnosis, one-shot runs, read-only SQL, image vulnerabilities, and config-as-code plan/apply.
 
 ## Run
 
-Build and run:
+Releases carry `kuso-mcp-<os>-<arch>` next to the CLI, and `install-cli.sh` installs both. The shortest way in is the CLI, which passes on its own instance and login and fetches the matching kuso-mcp (checked against the release's signed checksums) when it isn't there:
+
+```bash
+claude mcp add kuso -- kuso mcp --read-only
+```
+
+From source:
 
 ```bash
 export KUSO_URL=https://kuso.example.com
 export KUSO_TOKEN=<your-api-token>
 make build
-./bin/kuso-mcp                 # full mode
+./bin/kuso-mcp                 # full mode, stdio
 ./bin/kuso-mcp --read-only     # disables mutating tools
+./bin/kuso-mcp --http 127.0.0.1:8765   # streamable HTTP at /mcp
 ```
+
+### HTTP
+
+With `--http` the server speaks streamable HTTP at `/mcp` (`/healthz` for probes). It needs only `KUSO_URL`: every request must carry a kuso API token (`Authorization: Bearer …`), which kuso checks, and every tool call uses that token. `KUSO_TOKEN` is ignored. Requests are stateless, so any number of replicas can sit behind a load balancer. There is no TLS; put it behind your ingress. Requests that reach it on a loopback address with another `Host` header are refused (DNS rebinding protection).
+
+### stdio credentials
 
 Env vars win when set (`KUSO_API_URL`, the name the CLI reads, is
 accepted in place of `KUSO_URL`). When either is missing, kuso-mcp falls back to
@@ -23,8 +36,6 @@ the kuso CLI's config: the URL comes from `~/.kuso/kuso.yaml` (the
 `~/.kuso/credentials.yaml` (written by `kuso login`). So on a machine
 with a logged-in `kuso` CLI you can skip the env vars entirely; set
 `KUSO_URL` to pick a non-current instance from a multi-instance config.
-
-The server speaks MCP over stdio. Wire it up in your client by pointing at the `kuso-mcp` binary.
 
 ### Claude Code config (example)
 
@@ -75,11 +86,11 @@ All tools are project-shaped (intent-grouped, not REST-mirrored). Registered tod
 | `health`            | smoke test: server reachability + read-only flag |
 | `list_projects`     | all projects |
 | `describe_project`  | project + services + envs + addons in one call |
-| `status`            | runtime rollup for a project/service |
-| `logs`              | fetch service logs |
+| `status`            | a project's environments and addons: state, reason, replicas, URL |
+| `logs`              | recent output of running pods, or a search of the stored logs (`query`, `since`, `beforeId`) |
 | `bootstrap_project` | create a project (mutating; `confirm: true`) |
 | `update_project`    | patch project fields (mutating; `confirm: true`) |
-| `add_service`       | add a service (mutating; `confirm: true`) |
+| `add_service`       | add a service from a repo, an `image`, or as a worker (mutating; `confirm: true`) |
 | `manage_addon`      | add / delete addons (mutating; `confirm: true`; delete also needs `confirmName` equal to the addon name) |
 | `subscribe_addon`   | mount or unmount an addon's connection Secret on a service; services with a subscription list only get a new addon once subscribed (mutating; `confirm: true`) |
 | `get_env`           | a service's env vars, including addon `valueFrom` refs (read-only) |
@@ -96,14 +107,26 @@ All tools are project-shaped (intent-grouped, not REST-mirrored). Registered tod
 | `sql_tables`        | list an addon database's tables (read-only) |
 | `sql_query`         | one read-only SELECT against an addon (read-only) |
 | `get_vulnerabilities` | latest CVE scan + findings for a service or addon image (read-only) |
+| `diagnose`          | why a service isn't up: failed build and fix, last crash, kube events (read-only) |
+| `list_crons`        | crons; with `name`, one cron's runs and their output (read-only) |
+| `manage_cron`       | add, edit, run or delete a cron (mutating; `confirm: true`; delete also needs `confirmName`) |
+| `domain_status`     | DNS and certificate state per hostname (read-only) |
+| `manage_domain`     | add or remove a hostname (mutating; `confirm: true`; remove also needs `confirmName`) |
+| `manage_environment` | create or delete a staging-style environment (mutating; `confirm: true`; delete also needs `confirmName`) |
+| `list_backups`      | stored backups and recent backup/restore jobs (read-only) |
+| `manage_backup`     | run or restore a backup (mutating; `confirm: true`; restore also needs `confirmName`) |
+| `manage_service`    | restart, stop, start, wake or scale (mutating; `confirm: true`) |
 
 `--read-only` disables every mutating tool.
+
+Every tool is annotated (`readOnlyHint`, `destructiveHint`, `idempotentHint`, title), so a client can allow the reads and ask before the rest. Results are text, sent once, capped at about 28 KB; a cut result ends in `[truncated: …]` and names the next page or how to narrow it.
 
 ## Layout
 
 ```
 mcp/
-├── main.go               # entrypoint: parses flags, builds server, wires transports
+├── main.go               # entrypoint: parses flags, builds server, stdio
+├── http.go               # streamable HTTP with the caller's token
 ├── go.mod
 ├── Makefile
 ├── internal/
@@ -114,7 +137,7 @@ mcp/
 └── README.md
 ```
 
-Adding a new tool: create a `register<Name>` function in `internal/tools/`, call it from `Register()`, define an args struct (with jsonschema tags) and a result struct.
+Adding a new tool: create a `register<Name>` function in `internal/tools/` that calls `addTool` (annotations and result budget, `common.go`), call it from `Register()`, and define an args struct with jsonschema tags.
 
 ## Tests
 

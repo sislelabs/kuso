@@ -26,7 +26,7 @@ The service is served at `web.shop.example.com`: each service gets `<service>.<p
 
 ## Why kuso?
 
-- **Agent-native, not bolted on.** Every UI action has a typed CLI command (~50 top-level commands, `-o json` on the list and get commands) and a first-party MCP server. There's a [drop-in Claude Code skill](./skills/kuso/) that teaches an agent the full operating surface — deploy, debug, migrate, backup — so "fix the failing deploy" is a one-line request.
+- **Agent-native, not bolted on.** Every UI action has a typed CLI command (~50 top-level commands, `-o json` on every one, errors included) and a first-party MCP server. There's a [drop-in Claude Code skill](./skills/kuso/) that teaches an agent the full operating surface — deploy, debug, migrate, backup — so "fix the failing deploy" is a one-line request.
 - **Deploy = push.** GitHub webhooks drive builds; a merge to `main` *is* the production deploy. Release hooks run your migrations as a gated Job before the new image is promoted — a failed migration never takes down running pods.
 - **Environments that match how teams work.** PR previews with cloned, seeded, isolated databases. Long-lived `staging`/`qa` envs that track their own branch and auto-deploy on push. Per-env config overrides that can't rewrite production.
 - **Sleep, wake, stop.** Idle services scale to zero and wake on the next request via the activator. Payment-webhook paths can pin a service warm. Or hard-stop a service (or a whole project) — deliberately off, with a clean "stopped" page, until you say otherwise.
@@ -83,7 +83,7 @@ From any project repo deployed on kuso:
 curl -fsSL https://raw.githubusercontent.com/sislelabs/kuso/main/skills/kuso/install.sh | bash
 ```
 
-That drops the [kuso Claude Code skill](./skills/kuso/) into `.claude/skills/`, teaching the agent the CLI surface, the deploy lifecycle, the `${{ ... }}` env-reference syntax, and the standard debugging playbook. Prefer MCP? `mcp/` ships a first-party [MCP server](./mcp/) with 24 intent-grouped tools and a `--read-only` mode.
+That drops the [kuso Claude Code skill](./skills/kuso/) into `.claude/skills/`, teaching the agent the CLI surface, the deploy lifecycle, the `${{ ... }}` env-reference syntax, and the standard debugging playbook. Prefer MCP? `claude mcp add kuso -- kuso mcp --read-only` runs the first-party [MCP server](./mcp/): 33 intent-grouped tools over your CLI login, or over HTTP with each caller's own token.
 
 ## A tour in ten commands
 

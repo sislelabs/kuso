@@ -1,0 +1,111 @@
+# kuso.yml, kuso apply, docker-compose import
+
+## Config-as-code caveats — `kuso apply`
+
+`kuso apply` reads `kuso.yml` and reconciles it against the live project. Discipline:
+
+- `--dry-run` prints the plan but doesn't write. **Always run with `--dry-run` first; eyeball every `delete` line before running without it.**
+- Deletes only happen when the file sets `prune: true`. With prune on, `kuso apply` lists what it will delete and asks first; it asks the same for a destructive change (a dropped volume or domain, a cleared release hook, scale to 0). `--yes` skips the prompt (required when not on a TTY, e.g. CI). With `prune: false` (the default) would-be deletions are only reported.
+- A misspelled addon name in `addons:` looks identical to "user wants the live addon deleted." Plan diffs are merciless.
+- (Historical: kuso servers older than the addon-scoping fix could list OTHER projects' addons in `addonsToDelete`. Current servers scope the plan to the file's project — but the dry-run discipline stays.)
+- `--rotate-secrets` re-mints `{generate:}` secrets — only when you mean it.
+
+```bash
+kuso init --project myproj --runtime dockerfile --port 8080
+# edit kuso.yml
+kuso apply --dry-run        # always first
+# Read every line. Confirm only your project's resources appear.
+kuso apply                  # only after the dry-run is clean
+```
+
+## kuso.yml shape
+
+The parser is strict: an unknown key is a hard error from `kuso apply`. Full field list: `docs/KUSO_YML.md` in the kuso repo.
+
+```yaml
+apiVersion: kuso/v1
+project: my-product
+baseDomain: my-product.example.com
+prune: false          # true = delete services/addons/crons missing from this file
+
+services:
+  - name: web
+    repo: https://github.com/me/my-product   # repo is per service; no project-level default
+    branch: main
+    runtime: dockerfile
+    port: 3000
+    domains: [{ host: my-product.com, tls: true }]
+    # NO need to set DATABASE_URL etc. here — addons auto-inject.
+    env:
+      NODE_ENV: production
+      API_URL: ${{ api.URL }}                # in-cluster URL of the api service
+      SESSION_SECRET: { generate: hex32 }    # minted once, stored in the service Secret
+      STRIPE_SECRET_KEY: { secret: true }    # set out-of-band; apply leaves it alone
+    scale: { min: 1, max: 5, targetCPU: 70 }
+    # NOTE: per-service subscriptions (subscribedAddons / sharedEnvKeys) are
+    # NOT expressible in kuso.yml — use `kuso env share/unshare` and
+    # `kuso project addon subscribe/unsubscribe` after apply.
+
+  - name: api
+    repo: https://github.com/me/my-product
+    path: api
+    runtime: dockerfile
+    port: 8080
+    # v0.16+ release hook — runs as a Job before image promote
+    release:
+      command: [./bin/migrate]
+      timeoutSeconds: 600
+    sleep:
+      enabled: true
+      afterMinutes: 30
+    # sleep.wakeOn.excludePaths is NOT a kuso.yml field — set it with
+    # `kuso project service sleep --exclude-path` (references/runtime.md); apply leaves it untouched.
+    scale: { min: 0, max: 5, targetCPU: 70 }
+
+addons:
+  - name: db
+    kind: postgres
+    version: "16"
+    size: small
+    tls: require          # v0.18.123+ — postgres wire TLS (default: disable)
+    backup:
+      schedule: "0 3 * * *"
+      retentionDays: 14
+  - name: cache
+    kind: redis
+  - name: queue
+    kind: nats
+    ha: true              # v0.15+ — 3-replica clustered JetStream
+
+  # External addon (PlanetScale / Neon / RDS / Hetzner Cloud)
+  - name: prod-db
+    kind: postgres
+    external:
+      secretName: tickero-planetscale   # user creates this with DATABASE_URL
+    backup:
+      schedule: "0 3 * * *"
+      retentionDays: 14
+
+# Project crons only (kind: http | command). Service crons (run on a service's
+# image) are created with `kuso cron add`, not kuso.yml.
+crons:
+  - { name: warm-cache, kind: http, schedule: "*/10 * * * *", url: https://my-product.com/api/warm }
+```
+
+## Importing a docker-compose project (v0.18+)
+
+`kuso import compose <docker-compose.yml>` converts a local compose file into kuso resources. Datastore services become managed **addons**; app services become build (`runtime=dockerfile`) or image (`runtime=image`) services; `depends_on` env refs are rewritten to `${{ addon.KEY }}`. Anything kuso has no equivalent for is **reported, never silently dropped**.
+
+```bash
+kuso import compose docker-compose.yml                  # dry-run: prints the report + generated kuso.yaml
+kuso import compose docker-compose.yml --file kuso.yaml  # write the kuso.yaml for review
+kuso import compose docker-compose.yml --apply           # create resources (auto-creates the project first)
+kuso import compose docker-compose.yml --project shop --apply
+```
+
+Caveats:
+- Only **implemented** addon kinds map; images with no managed addon equivalent stay as flagged image services.
+- `build:` services land with a blank `repo:` — set the git repo before they'll build (the report flags this).
+- It does NOT migrate data — move addon data separately (`kuso addon-backup`, or pg_dump/restore).
+- `--apply` refuses risky conversions until you acknowledge them: `--allow-empty-addons` (new addons start empty), `--allow-missing-env-files` (env_file values aren't read), `--allow-unresolved-env` (`${VAR}` with no default, or a bare `- KEY`).
+- kuso has no CMD/args override, so a compose `command:` without `entrypoint:` replaces the image ENTRYPOINT (the report flags it).
