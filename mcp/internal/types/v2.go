@@ -61,6 +61,17 @@ type Volume struct {
 	SizeGi       int    `json:"sizeGi,omitempty"`
 	StorageClass string `json:"storageClass,omitempty"`
 	AccessMode   string `json:"accessMode,omitempty"` // RWO|RWX
+
+	Backup *VolumeBackup `json:"backup,omitempty"`
+}
+
+// VolumeBackup schedules backups of a volume. Omitted on a write it keeps
+// the saved setting; enabled=false turns it off.
+type VolumeBackup struct {
+	Enabled       bool   `json:"enabled"`
+	Schedule      string `json:"schedule,omitempty" jsonschema:"5-field cron expression, UTC"`
+	RetentionDays *int   `json:"retentionDays,omitempty" jsonschema:"prune backups older than N days; 0 keeps them forever, default 14"`
+	StopDuring    bool   `json:"stopDuring,omitempty" jsonschema:"stop the service while its volume is copied (clean copy of an embedded database)"`
 }
 
 // SecurityContext is the opt-in relaxation of kuso's hardened default

@@ -279,13 +279,15 @@ type PatchPlacementRequest struct {
 
 // VolumePatch mirrors the server's projects.VolumePatch. StorageClass and
 // AccessMode are immutable on a bound PVC; the server keeps the stored
-// values when they're omitted for an existing volume.
+// values when they're omitted for an existing volume. It keeps Backup too.
 type VolumePatch struct {
 	Name         string `json:"name"`
 	MountPath    string `json:"mountPath"`
 	SizeGi       int    `json:"sizeGi,omitempty"`
 	StorageClass string `json:"storageClass,omitempty"`
 	AccessMode   string `json:"accessMode,omitempty"`
+
+	Backup *VolumeBackupSettings `json:"backup,omitempty"`
 }
 
 // PatchImageRequest mirrors the server's projects.ServiceImageSpec.
