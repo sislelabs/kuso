@@ -737,6 +737,11 @@ func (h *BackupsHandler) Restore(w http.ResponseWriter, r *http.Request) {
 	//
 	// A project with its own (scoped) key restores through it and gets no
 	// copy of the bucket-wide key (BLOB-R1).
+	release, ok := h.claimRestore(ctx, w, ns, destCR.Name)
+	if !ok {
+		return
+	}
+	defer release()
 	if running, err := h.activeRestore(ctx, ns, destCR.Name, destAddon); err != nil {
 		h.Logger.Error("backup: check running restores", "err", err)
 		writeErr(w, http.StatusBadGateway, err.Error())

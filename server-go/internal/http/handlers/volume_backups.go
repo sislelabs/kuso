@@ -357,6 +357,11 @@ func (h *BackupsHandler) RunVolumeBackup(w http.ResponseWriter, r *http.Request)
 		writeErr(w, http.StatusBadGateway, "read volume: "+err.Error())
 		return
 	}
+	release, ok := h.claimRestore(ctx, w, t.Env.Namespace, t.Env.Name)
+	if !ok {
+		return
+	}
+	defer release()
 	if running, err := h.activeVolumeJob(ctx, t, volbackup.RoleRestore, t.Volume); err != nil {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
@@ -461,6 +466,11 @@ func (h *BackupsHandler) RestoreVolumeBackup(w http.ResponseWriter, r *http.Requ
 		writeErr(w, code, msg)
 		return
 	}
+	release, ok := h.claimRestore(ctx, w, t.Env.Namespace, t.Env.Name)
+	if !ok {
+		return
+	}
+	defer release()
 	if running, err := h.activeVolumeJob(ctx, t, volbackup.RoleRestore, ""); err != nil {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
