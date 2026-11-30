@@ -208,6 +208,8 @@ func (s *Scanner) Scan(ctx context.Context, namespace string) (*Report, error) {
 	}
 
 	backupCheck := s.newBackupSecretCheck(ctx, namespace)
+	now := time.Now()
+	var stalled []string
 	for _, ns := range namespaces {
 		addons, err := s.Kube.ListKusoAddons(ctx, ns)
 		if err != nil {
@@ -224,6 +226,9 @@ func (s *Scanner) Scan(ctx context.Context, namespace string) (*Report, error) {
 		for i := range addons {
 			liveAddons[addons[i].Name] = true
 			rep.Scanned++
+			if untouched(addons[i].ObjectMeta, addons[i].Status, now) {
+				stalled = append(stalled, ns+"/"+addons[i].Name)
+			}
 			issued := true
 			if a := &addons[i]; a.Spec.External == nil {
 				if iss, ok := s.podsDown("addon", a.Labels["kuso.sislelabs.com/project"], a.Labels["kuso.sislelabs.com/addon-kind"], ns, a.Name); ok {
@@ -275,6 +280,9 @@ func (s *Scanner) Scan(ctx context.Context, namespace string) (*Report, error) {
 		imageIssues := s.classifyEnvImages(ctx, envs)
 		for i := range envs {
 			rep.Scanned++
+			if untouched(envs[i].ObjectMeta, envs[i].Status, now) {
+				stalled = append(stalled, ns+"/"+envs[i].Name)
+			}
 			if iss, ok := ClassifyEnv(&envs[i]); ok {
 				rep.Issues = append(rep.Issues, iss)
 			} else if iss, ok := s.podsDown("env", envs[i].Spec.Project, "", ns, envs[i].Name); ok {
@@ -287,6 +295,12 @@ func (s *Scanner) Scan(ctx context.Context, namespace string) (*Report, error) {
 		}
 	}
 
+	if iss, ok := operatorStalledIssue(stalled); ok {
+		rep.Issues = append(rep.Issues, iss)
+	}
+	if s.Kube.Clientset != nil {
+		rep.Issues = append(rep.Issues, s.s3InitIssues(ctx)...)
+	}
 	rep.Issues = append(rep.Issues, s.nodeIssues(ctx)...)
 	if s.Platform {
 		rep.Issues = append(rep.Issues, s.platformIssues(ctx, namespace)...)
