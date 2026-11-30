@@ -27,6 +27,7 @@ export type NodeStatusKind =
   | "stuck"
   | "rollout_failing"
   | "sleeping"
+  | "maintenance"
   | "stopped"
   | "not_deployed"
   | "provisioning"
@@ -129,6 +130,10 @@ export function deriveServiceStatus({ stopped, env, latestBuild }: ServiceStatus
   if (fromServer?.kind === "rollout_failing" && rollout?.kind === "image_pull") {
     const p = pullProblem(rollout.pullCause, imageTag(rollout.newImage));
     return S("rollout_failing", "Rollout stuck", "warning", `${capitalize(p.short)} (${servingNote(rollout)})`);
+  }
+  // Over "Live" only: a problem, a rollout or sleep is still the state to act on.
+  if (fromServer?.kind === "live" && env?.spec.maintenance?.enabled) {
+    return S("maintenance", "Maintenance", "info", env.spec.maintenance.message || "Visitors get the maintenance page");
   }
   if (fromServer) return fromServer;
 
@@ -308,6 +313,7 @@ export function serviceBucketOf(status: NodeStatus): ServiceBucket {
       return "sleeping";
     case "stopped":
     case "paused":
+    case "maintenance":
       return "stopped";
     case "not_deployed":
       return "not_deployed";

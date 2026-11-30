@@ -88,7 +88,34 @@ spec:
                     Secret (htpasswd lines under key "users") a Traefik
                     basicAuth middleware checks in front of this env's
                     ingress. Set on previews from the project's
-                    previews.basicAuthSecret.
+                    previews.basicAuthSecret, and on any other env by
+                    `kuso environment protect`.
+                basicAuthMarker:
+                  type: string
+                  maxLength: 64
+                  pattern: "^[a-f0-9]*$"
+                  description: >-
+                    Random suffix of the request header the basicAuth
+                    middleware sets on authenticated requests. The activator
+                    refuses requests for this env that lack the header, so the
+                    catch-all route can't be used to skip the password.
+                maintenance:
+                  type: object
+                  description: >-
+                    While enabled, ingress traffic is answered with a 503
+                    maintenance page by the activator; pods keep running.
+                    Server-managed, per environment; never set by service
+                    propagation.
+                  properties:
+                    enabled:
+                      type: boolean
+                    message:
+                      type: string
+                      maxLength: 280
+                    retryAfterSeconds:
+                      type: integer
+                      minimum: 0
+                      maximum: 86400
                 disableServiceLinks:
                   type: boolean
                   description: >-

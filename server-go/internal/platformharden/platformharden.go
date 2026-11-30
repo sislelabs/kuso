@@ -213,6 +213,44 @@ func EnsureIngressLimits(ctx context.Context, kc *kube.Client, logger *slog.Logg
 	logger.Info("platformharden: per-service ingress limits switched on", "env", IngressLimitsEnv)
 }
 
+// IngressMiddlewaresOn reports whether the kusoenvironment chart may render
+// Traefik Middlewares: the operator has IngressLimitsEnv=true and the
+// cluster serves the CRD. Mirrors the chart's kusoenvironment.limitsOn; an
+// env that needs a Middleware without it fails its whole helm release.
+func IngressMiddlewaresOn(ctx context.Context, kc *kube.Client) (bool, error) {
+	dep, err := kc.Clientset.AppsV1().Deployments(operatorNamespace).Get(ctx, operatorDeployment, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("get operator deployment: %w", err)
+	}
+	on := false
+	if c := findContainer(dep, operatorContainer); c != nil {
+		for _, e := range c.Env {
+			if e.Name == IngressLimitsEnv {
+				on = e.Value == "true"
+			}
+		}
+	}
+	if !on {
+		return false, nil
+	}
+	rl, err := kc.Clientset.Discovery().ServerResourcesForGroupVersion("traefik.io/v1alpha1")
+	if apierrors.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("discover traefik.io: %w", err)
+	}
+	for _, r := range rl.APIResources {
+		if r.Kind == "Middleware" {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // ingressLimitsPatch returns the patch that sets IngressLimitsEnv on the
 // operator, or nil when the env is already there with any value: an
 // explicit "false" is an operator's decision.

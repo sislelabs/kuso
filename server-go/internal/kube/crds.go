@@ -640,6 +640,17 @@ func OwnerRefForService(s *KusoService) metav1.OwnerReference {
 	}
 }
 
+// OwnerRefForEnvironment makes a same-namespace child go with its env.
+// Not a controller ref, and it doesn't hold up the env's deletion.
+func OwnerRefForEnvironment(e *KusoEnvironment) metav1.OwnerReference {
+	return metav1.OwnerReference{
+		APIVersion: GroupName + "/" + Version,
+		Kind:       "KusoEnvironment",
+		Name:       e.Name,
+		UID:        e.UID,
+	}
+}
+
 // ProjectOwnerRefsForChild returns the KusoProject ownerReference to
 // stamp on a project-scoped child CR (KusoService / KusoAddon), gated on
 // namespace. Kubernetes ownerReferences CANNOT cross namespaces: the GC

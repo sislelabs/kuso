@@ -174,7 +174,7 @@ var environmentListCmd = &cobra.Command{
 			return jsonOut(items)
 		case "table", "":
 			t := tablewriter.NewWriter(os.Stdout)
-			t.SetHeader([]string{"NAME", "SERVICE", "GROUP", "BRANCH", "HOST"})
+			t.SetHeader([]string{"NAME", "SERVICE", "GROUP", "BRANCH", "HOST", "ACCESS"})
 			for _, e := range items {
 				spec := mapAt(e, "spec")
 				t.Append([]string{
@@ -183,6 +183,7 @@ var environmentListCmd = &cobra.Command{
 					envGroupOf(e),
 					asString(spec["branch"]),
 					asString(spec["host"]),
+					envAccessLabel(spec),
 				})
 			}
 			t.Render()

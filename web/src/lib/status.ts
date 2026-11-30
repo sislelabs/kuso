@@ -25,6 +25,7 @@ export type ServiceStatus =
   | "stuck"
   | "rollout_failing"
   | "sleeping"
+  | "maintenance"
   | "stopped"
   | "not_deployed"
   | "unknown";
@@ -43,6 +44,8 @@ export const SERVICE_STATUS: Record<ServiceStatus, StatusMeta> = {
   // previous one keeps serving: needs attention, but the app is up.
   rollout_failing: { label: "Rollout failing", tone: "warning" },
   sleeping: { label: "Sleeping", tone: "neutral" },
+  // Running, but visitors get the maintenance page. Deliberate, so not a warning.
+  maintenance: { label: "Maintenance", tone: "info" },
   stopped: { label: "Stopped", tone: "neutral" },
   not_deployed: { label: "Not deployed", tone: "info" },
   unknown: { label: "Unknown", tone: "neutral" },

@@ -34,6 +34,11 @@ type hostTarget struct {
 	// stopped mirrors spec.stopped: a stopped env serves the stopped page
 	// and is never woken by traffic.
 	stopped bool
+	// maintenance is spec.maintenance while enabled, else nil.
+	maintenance *kube.KusoMaintenance
+	// authHeader is the header a password-protected env's Traefik
+	// middleware puts on authenticated requests; "" = no password.
+	authHeader string
 	// serveStale mirrors spec.sleep.serveStale (stale.go).
 	serveStale bool
 }
@@ -73,6 +78,13 @@ func buildHostIndex(envs []kube.KusoEnvironment, at time.Time) *hostIndex {
 			continue
 		}
 		t := hostTarget{env: e.Name, ns: e.Namespace, stopped: e.Spec.Stopped, serveStale: e.Spec.Sleep != nil && e.Spec.Sleep.ServeStale}
+		if e.Spec.InMaintenance() {
+			t.maintenance = e.Spec.Maintenance
+		}
+		// A preview behind the project-level Secret has no marker.
+		if e.Spec.BasicAuthSecret != "" && e.Spec.BasicAuthMarker != "" {
+			t.authHeader = kube.IngressAuthHeader(e.Spec.BasicAuthMarker)
+		}
 		hosts := append([]string{e.Spec.Host}, e.Spec.AdditionalHosts...)
 		for _, h := range hosts {
 			add(idx.exact, h, t)

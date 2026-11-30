@@ -356,6 +356,10 @@ func (h *ProjectsHandler) Mount(r chi.Router) {
 	// Per-env env-var overrides — write a value onto ONE env CR's envVars
 	// that wins over the service-level value for that key (e.g. staging's
 	// NEXT_PUBLIC_ENVIRONMENT=staging vs production's =production).
+	r.Get("/api/projects/{project}/services/{service}/envs/{env}/access", h.GetEnvAccess)
+	r.Put("/api/projects/{project}/services/{service}/envs/{env}/password", h.SetEnvPassword)
+	r.Delete("/api/projects/{project}/services/{service}/envs/{env}/password", h.ClearEnvPassword)
+	r.Put("/api/projects/{project}/services/{service}/envs/{env}/maintenance", h.SetEnvMaintenance)
 	r.Put("/api/projects/{project}/services/{service}/envs/{env}/env-vars/{name}", h.SetEnvScopedVar)
 	r.Delete("/api/projects/{project}/services/{service}/envs/{env}/env-vars/{name}", h.UnsetEnvScopedVar)
 	// Drift report — pending-changes surface for the service overlay.
@@ -778,6 +782,8 @@ type summaryEnvSpec struct {
 	TLSEnabled      bool          `json:"tlsEnabled,omitempty"`
 	EnvFromSecrets  []string      `json:"envFromSecrets,omitempty"`
 	Image           *summaryImage `json:"image,omitempty"`
+	// Maintenance is set only while it's on.
+	Maintenance *kube.KusoMaintenance `json:"maintenance,omitempty"`
 }
 
 type summaryEnvironment struct {
@@ -843,12 +849,16 @@ func toSummaryEnvironments(envs []kube.KusoEnvironment) []summaryEnvironment {
 		if e.Spec.Image != nil && e.Spec.Image.Tag != "" {
 			img = &summaryImage{Tag: e.Spec.Image.Tag}
 		}
+		var maint *kube.KusoMaintenance
+		if e.Spec.InMaintenance() {
+			maint = e.Spec.Maintenance
+		}
 		out[i] = summaryEnvironment{
 			Metadata: toSummaryMeta(&e.ObjectMeta, kube.AnnPromotedAt),
 			Spec: summaryEnvSpec{
 				Project: e.Spec.Project, Service: e.Spec.Service, Kind: e.Spec.Kind, Branch: e.Spec.Branch,
 				Host: e.Spec.Host, AdditionalHosts: e.Spec.AdditionalHosts, TLSEnabled: e.Spec.TLSEnabled,
-				EnvFromSecrets: e.Spec.EnvFromSecrets, Image: img,
+				EnvFromSecrets: e.Spec.EnvFromSecrets, Image: img, Maintenance: maint,
 			},
 			Status: st,
 		}

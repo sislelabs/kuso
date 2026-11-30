@@ -28,7 +28,7 @@ import { useEnvironments, useProject } from "@/features/projects";
 import { buildRefLabel } from "@/features/builds";
 import { envGroupName, wakeEnvParam } from "@/lib/env-group";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Undo2, RotateCw, Sun, AlertTriangle, ScrollText, Rocket } from "lucide-react";
+import { Undo2, RotateCw, Sun, AlertTriangle, ScrollText, Rocket, Construction } from "lucide-react";
 import type { KusoEnvironment } from "@/types/projects";
 import { useCanOnProject, Perms } from "@/features/auth";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
@@ -68,6 +68,7 @@ import { ServiceHealthStrip } from "../overlay/ServiceHealthStrip";
 import { trimRepeatedCause } from "../overlay/statusCopy";
 import { ExternalLink, X, Pencil, Maximize2 } from "lucide-react";
 import { CopyButton } from "@/components/ui/copy-button";
+import { StatusChip } from "@/components/ui/status-chip";
 import { StatusPill as SharedStatusPill } from "@/components/ui/status-pill";
 import { stuckFacts } from "@/lib/status";
 import { isProblemStatus, nodeServiceStatus, nodeStatusMeta } from "./statusMeta";
@@ -824,6 +825,11 @@ export function ServiceWorkspace({
             <div className="flex min-w-0 items-center gap-2">
               {titleRow}
               <SharedStatusPill status={statusMeta} detail={statusDetail} />
+              {env?.spec.maintenance?.enabled && derived.kind !== "maintenance" ? (
+                <StatusChip tone="info" icon={Construction} title="Visitors get the maintenance page">
+                  Maintenance
+                </StatusChip>
+              ) : null}
               {envChip}
             </div>
             {/* Actions share the title row; what doesn't fit lives in ⋯. */}

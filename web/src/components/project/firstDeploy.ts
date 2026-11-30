@@ -35,7 +35,7 @@ function neverLive(s: ServiceSnapshot): boolean {
   if (s.service.spec.stopped) return false;
   if (lastDeployAt(s.env, s.build)) return false;
   const kind = deriveServiceStatus({ env: s.env, latestBuild: s.build }).kind;
-  return !["live", "degraded", "sleeping", "stopped"].includes(kind);
+  return !["live", "degraded", "sleeping", "maintenance", "stopped"].includes(kind);
 }
 
 // pickFirstDeploy returns the service a project's "first URL" checklist

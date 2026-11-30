@@ -137,6 +137,8 @@ func closedReason(paused string) string {
 	switch paused {
 	case PausedStopped:
 		return "the service was stopped"
+	case PausedMaintenance:
+		return "maintenance mode was turned on"
 	case PausedAsleep:
 		return "the service went to sleep"
 	case PausedScaledToZero:

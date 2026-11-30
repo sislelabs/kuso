@@ -287,6 +287,22 @@ Three distinct states — don't conflate them:
 - **Wake:** `kuso project service wake <p> <s>` forces a sleeping production env up now. Any request to a sleeping env's URL also wakes it.
 - **Hard-stop:** `kuso project service stop <p> <s>` (or `kuso project stop <p>` for everything) pins 0 replicas and does NOT wake on traffic — visitors get a "service stopped" page until `... start`.
 
+### Password and maintenance mode (per environment)
+
+```bash
+kuso environment protect <p> <svc> --env staging                    # generates a password, printed once
+... | kuso environment protect <p> <svc> --env staging --username team --password-stdin
+kuso environment unprotect <p> <svc> --env staging
+kuso environment maintenance on <p> <svc> --env production --message "Back at 14:00 UTC" --retry-after 30m
+kuso environment maintenance off <p> <svc> --env production
+kuso environment access <p> <svc> [--env X] [-o json]               # current state, never the password
+```
+
+- Both apply to ONE environment (`--env`, default production) and never restart pods. They are not in `kuso.yml`, and `kuso apply` leaves them alone. Clones start with neither.
+- `protect` uses HTTP basic auth at the ingress. The `Authorization` header is consumed and removed before the app, so a bearer-token API or a webhook on that env stops working. In-cluster calls skip it. Traefik must have middlewares on (same requirement as ingress limits below), else 409.
+- `maintenance on` answers visitors with a 503 page (JSON for JSON clients) while pods keep running. It doesn't wake a sleeping env and pauses uptime checks. Service status reads `Maintenance`. Use it instead of `service stop` when background work must go on.
+- Preview envs: 409. Their password is the project's `previews.basicAuthSecret`.
+
 ### Autoscaling speed
 
 A service autoscales on CPU when `scale.max > scale.min`. The defaults are deliberately slow: a 120s wait, then +1 pod per 60s, so **min 2 → max 8 takes roughly 8 minutes** of sustained load. Scale-down waits 300s, then removes 1 pod per 60s. For bursty traffic (a ticket on-sale), override per service:
@@ -888,7 +904,7 @@ kuso uptime set-path <project> <service> /health   # kuso.yml: services[].uptime
   not change the pod's kube probes; setting `healthcheck.path` does.
 - A "down" message needs 3 failed checks in a row, and a "recovered" message needs 3 good
   ones. Each service sends at most one "down" per 30 minutes.
-- Stopped, sleeping and image-less services are paused, and the pings never wake a
+- Stopped, sleeping, in-maintenance and image-less services are paused, and the pings never wake a
   sleeping service.
 - A crash-looping service is reported by `pod.crashed`, not by `uptime.down`.
 - `KUSO_UPTIME_DISABLED=true` on kuso-server switches the checks off for the instance.
@@ -996,7 +1012,7 @@ kuso get projects [-o json]                     # all projects
 kuso status <project>                           # rollup: services, URLs, replicas, latest build, open errors
 #   Each env shows state=<raw> (<label>) with the dashboard's labels: Live |
 #   Deploying | Building | Degraded | Rollout failing | Stuck | Failing |
-#   Sleeping | Stopped | Not deployed, plus the plain-language reason.
+#   Sleeping | Maintenance | Stopped | Not deployed, plus the plain-language reason.
 #   Rollout failing = the NEW version fails (health check, crash, image pull)
 #   while the PREVIOUS version keeps serving: the app is up, the change is bad
 #   (undo it: `kuso revision undo`). Stuck = pods can't start (unschedulable,

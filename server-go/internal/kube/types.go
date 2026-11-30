@@ -798,6 +798,19 @@ type KusoEnvironment struct {
 	Status map[string]any      `json:"status,omitempty"`
 }
 
+// KusoMaintenance answers an env's ingress traffic with a 503 page while
+// its pods keep running.
+type KusoMaintenance struct {
+	Enabled           bool   `json:"enabled,omitempty"`
+	Message           string `json:"message,omitempty"`
+	RetryAfterSeconds int    `json:"retryAfterSeconds,omitempty"`
+}
+
+// InMaintenance reports whether the env's maintenance page is on.
+func (s *KusoEnvironmentSpec) InMaintenance() bool {
+	return s.Maintenance != nil && s.Maintenance.Enabled
+}
+
 type KusoEnvironmentSpec struct {
 	Project string `json:"project"`
 	Service string `json:"service"`
@@ -812,12 +825,19 @@ type KusoEnvironmentSpec struct {
 	DisableServiceLinks bool `json:"disableServiceLinks,omitempty"`
 	// BasicAuthSecret puts a Traefik basicAuth middleware (htpasswd
 	// lines under key "users") in front of the env's ingress. Set on
-	// previews from the project's previews.basicAuthSecret.
-	BasicAuthSecret string           `json:"basicAuthSecret,omitempty"`
-	Branch          string           `json:"branch,omitempty"`
-	PullRequest     *KusoPullRequest `json:"pullRequest,omitempty"`
-	TTL             *KusoTTL         `json:"ttl,omitempty"`
-	Image           *KusoImage       `json:"image,omitempty"`
+	// previews from the project's previews.basicAuthSecret, and on other
+	// envs to IngressAuthSecretName by SetEnvPassword.
+	BasicAuthSecret string `json:"basicAuthSecret,omitempty"`
+	// BasicAuthMarker is the random suffix of the header the middleware
+	// sets on authenticated requests (IngressAuthHeader).
+	BasicAuthMarker string `json:"basicAuthMarker,omitempty"`
+	// Maintenance is per-env: no service field mirrors it and nothing
+	// propagates or clones it.
+	Maintenance *KusoMaintenance `json:"maintenance,omitempty"`
+	Branch      string           `json:"branch,omitempty"`
+	PullRequest *KusoPullRequest `json:"pullRequest,omitempty"`
+	TTL         *KusoTTL         `json:"ttl,omitempty"`
+	Image       *KusoImage       `json:"image,omitempty"`
 	// PendingImage holds a runtime=image target that is NOT YET LIVE
 	// because the service has a release hook that must run first. The
 	// imagerelease watcher runs the release Job against this image and,

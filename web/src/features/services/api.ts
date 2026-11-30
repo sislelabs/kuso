@@ -791,6 +791,56 @@ export async function removeEnvDomain(
   return api(`${envDomainsPath(project, service, env)}/${encodeURIComponent(host)}`, { method: "DELETE" });
 }
 
+// ---- Per-env access: ingress password + maintenance mode ----
+
+export interface EnvAccess {
+  password: { enabled: boolean; username?: string; source?: "environment" | "project" };
+  maintenance: EnvMaintenance;
+}
+
+export interface EnvMaintenance {
+  enabled: boolean;
+  message?: string;
+  retryAfterSeconds?: number;
+}
+
+export interface EnvPasswordResult {
+  username: string;
+  // Only when the server generated it; never readable again.
+  password?: string;
+  generated: boolean;
+}
+
+function envPath(project: string, service: string, env: string, leaf: string): string {
+  return `/api/projects/${encodeURIComponent(project)}/services/${encodeURIComponent(service)}/envs/${encodeURIComponent(env)}/${leaf}`;
+}
+
+export async function getEnvAccess(project: string, service: string, env: string): Promise<EnvAccess> {
+  return api(envPath(project, service, env, "access"));
+}
+
+export async function setEnvPassword(
+  project: string,
+  service: string,
+  env: string,
+  body: { username?: string; password?: string },
+): Promise<EnvPasswordResult> {
+  return api(envPath(project, service, env, "password"), { method: "PUT", body });
+}
+
+export async function clearEnvPassword(project: string, service: string, env: string): Promise<void> {
+  await api(envPath(project, service, env, "password"), { method: "DELETE" });
+}
+
+export async function setEnvMaintenance(
+  project: string,
+  service: string,
+  env: string,
+  body: EnvMaintenance,
+): Promise<EnvMaintenance> {
+  return api(envPath(project, service, env, "maintenance"), { method: "PUT", body });
+}
+
 // RepoBranches is GET .../branches: the service repo's branches, listed
 // with the credentials its builds clone with.
 export interface RepoBranches {

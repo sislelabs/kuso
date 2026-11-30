@@ -4,6 +4,10 @@ import { useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   addEnvDomain,
+  clearEnvPassword,
+  getEnvAccess,
+  setEnvMaintenance,
+  setEnvPassword,
   cancelRun,
   createRun,
   deleteRun,
@@ -30,6 +34,7 @@ import {
   wakeService,
   type CreateRunRequest,
   type PatchServiceBody,
+  type EnvMaintenance,
 } from "./api";
 import { envsQueryKey, invalidateProjectDescribe } from "@/features/projects/hooks";
 
@@ -389,6 +394,46 @@ export function useEnvDomainMutations(project: string, service: string, env: str
     onSuccess,
   });
   return { add, remove };
+}
+
+export const envAccessQueryKey = (project: string, service: string, env: string) =>
+  ["projects", project, "services", service, "envs", env, "access"] as const;
+
+export function useEnvAccess(project: string, service: string, env: string, enabled: boolean) {
+  return useQuery({
+    queryKey: envAccessQueryKey(project, service, env),
+    queryFn: () => getEnvAccess(project, service, env),
+    enabled: enabled && !!project && !!service,
+    retry: false,
+    meta: { skipGlobalErrorToast: true },
+  });
+}
+
+// useEnvAccessMutations sets or clears one env's password and maintenance
+// mode. Refreshes the env list too: the header chip reads the env CR.
+export function useEnvAccessMutations(project: string, service: string, env: string) {
+  const qc = useQueryClient();
+  const onSuccess = () => {
+    qc.invalidateQueries({ queryKey: envAccessQueryKey(project, service, env) });
+    qc.invalidateQueries({ queryKey: envsQueryKey(project) });
+    invalidateProjectDescribe(qc, project);
+  };
+  const setPassword = useMutation({
+    meta: selfHandledErrors,
+    mutationFn: (body: { username?: string; password?: string }) => setEnvPassword(project, service, env, body),
+    onSuccess,
+  });
+  const clearPassword = useMutation({
+    meta: selfHandledErrors,
+    mutationFn: () => clearEnvPassword(project, service, env),
+    onSuccess,
+  });
+  const setMaintenance = useMutation({
+    meta: selfHandledErrors,
+    mutationFn: (body: EnvMaintenance) => setEnvMaintenance(project, service, env, body),
+    onSuccess,
+  });
+  return { setPassword, clearPassword, setMaintenance };
 }
 
 export const runQueryKey = (project: string, run: string) => ["projects", project, "runs", run] as const;

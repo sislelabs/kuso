@@ -149,6 +149,20 @@ describe("deriveAddonStatus with the server rollup", () => {
   });
 });
 
+describe("deriveServiceStatus maintenance", () => {
+  const down = (state: string, enabled = true) => {
+    const e = env({ state });
+    return deriveServiceStatus({ env: { ...e, spec: { ...e.spec, maintenance: { enabled } } } });
+  };
+  it("replaces Live and nothing else", () => {
+    expect(down("running")).toMatchObject({ kind: "maintenance", label: "Maintenance", tone: "info" });
+    expect(down("running", false).kind).toBe("live");
+    expect(down("sleeping").kind).toBe("sleeping");
+    expect(down("crashlooping").kind).toBe("crashing");
+    expect(down("stopped").kind).toBe("stopped");
+  });
+});
+
 describe("deriveServiceStatus stuck", () => {
   it("maps the server's stuck state with its reason", () => {
     const env = {
