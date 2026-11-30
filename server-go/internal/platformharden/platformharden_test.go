@@ -203,3 +203,34 @@ func TestBuildPatch_GoMemLimitFollowsTheMemoryLimit(t *testing.T) {
 		t.Errorf("existing GOMEMLIMIT overwritten: %v", e)
 	}
 }
+
+// SC-1: installs that already carry the 614MiB kuso derived from the old
+// 768Mi floor must not keep it under the raised limit.
+func TestBuildPatch_OperatorLegacyGoMemLimitIsRecomputed(t *testing.T) {
+	var tg Target
+	for _, d := range defaults {
+		if d.Deployment == operatorDeployment {
+			tg = d
+		}
+	}
+	dep := deployment("kuso-platform", corev1.ResourceRequirements{
+		Requests: quantities("cpu", "200m", "memory", "192Mi"),
+		Limits:   quantities("cpu", "2", "memory", "768Mi"),
+	})
+	c := &dep.Spec.Template.Spec.Containers[0]
+	c.Name = operatorContainer
+	c.Env = []corev1.EnvVar{{Name: "GOMEMLIMIT", Value: "614MiB"}}
+	got, _ := patched(t, dep, tg, false)
+	if l := got["resources"].(map[string]any)["limits"].(map[string]any)["memory"]; l != "1Gi" {
+		t.Errorf("memory limit = %v", l)
+	}
+	raw, _ := json.Marshal(got["env"])
+	if string(raw) != `[{"name":"GOMEMLIMIT","value":"819MiB"}]` {
+		t.Errorf("env = %s", raw)
+	}
+	c.Env[0].Value = "700MiB"
+	got, _ = patched(t, dep, tg, false)
+	if got["env"] != nil {
+		t.Errorf("operator-set GOMEMLIMIT overwritten: %v", got["env"])
+	}
+}

@@ -54,6 +54,10 @@ type Target struct {
 	// memory limit when it has one and the env is unset. For Go programs
 	// only. 0 = leave alone.
 	GoMemLimitPercent int
+	// LegacyGoMemLimit is a GOMEMLIMIT an earlier kuso stamped, derived
+	// from a lower MemLimit. A value equal to it is recomputed; any other
+	// was set by the operator and stays.
+	LegacyGoMemLimit string
 	// Fallback probe path if we have to write a probe from scratch
 	// (the deployment shipped without one). Empty = skip.
 	ProbePath string
@@ -86,12 +90,13 @@ var defaults = []Target{
 		CPURequest:    "100m",
 		MemRequest:    "192Mi",
 		CPULimit:      "1000m",
-		MemLimit:      "768Mi",
-		// helm-operator caches every Secret in the cluster, helm release
-		// Secrets included, and has no option to filter that cache. Past
-		// this the Go collector works harder instead of the kernel
-		// OOM-killing the operator into a full-fleet replay loop.
+		// A full replay of 2,300 releases peaks at ~610Mi (see
+		// deploy/operator.yaml). At 768Mi that left the collector too
+		// little room, and at larger fleets the kernel OOM-killed the
+		// operator into a replay loop.
+		MemLimit:          "1Gi",
 		GoMemLimitPercent: 80,
+		LegacyGoMemLimit:  "614MiB",
 	},
 	{
 		Namespace:     "cert-manager",
@@ -412,7 +417,7 @@ func goMemLimit(c *corev1.Container, t Target) string {
 		return ""
 	}
 	for _, e := range c.Env {
-		if e.Name == "GOMEMLIMIT" {
+		if e.Name == "GOMEMLIMIT" && (t.LegacyGoMemLimit == "" || e.Value != t.LegacyGoMemLimit) {
 			return ""
 		}
 	}

@@ -201,13 +201,11 @@ spec:
             # that rule (internal/platformharden).
             - name: KUSO_INGRESS_LIMITS
               value: "true"
-            # 80% of the memory limit. helm-operator's cache holds every
-            # Secret in the cluster (helm release Secrets included) and has
-            # no filter option; this makes the GC work harder before the
-            # kernel OOM-kills it. kuso-server's platformharden sets the
-            # same on existing installs.
+            # 80% of the memory limit, so the GC works harder before the
+            # kernel OOM-kills the operator. kuso-server's platformharden
+            # sets the same on existing installs.
             - name: GOMEMLIMIT
-              value: "614MiB"
+              value: "819MiB"
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -234,10 +232,12 @@ spec:
               # kusoaddon/s3.yaml's existing-secret lookup) push the
               # operator past 256Mi under reconcile bursts after a
               # fresh install. 256Mi → OOMKill loop → CRs sit in
-              # `pending` forever with no Job. 768Mi matches the floor
-              # platformharden enforces: the Secret cache grows with
-              # releases × kept revisions (SCL-2).
-              memory: 768Mi
+              # `pending` forever with no Job. 1Gi matches the floor
+              # platformharden enforces. Heap holds every helm release
+              # Secret, the CRs and up to 20 in-flight renders: a replay of
+              # 500 services, 1,500 envs and 300 addons measured ~300Mi live
+              # and ~610Mi peak. A small install stays near its request.
+              memory: 1Gi
             requests:
               cpu: 200m
               memory: 128Mi
