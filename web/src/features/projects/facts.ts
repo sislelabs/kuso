@@ -5,6 +5,7 @@
 import { ENV_GROUP_LABEL, isProductionGroup } from "@/lib/env-group";
 import { formatBytes } from "@/features/project-overview/api";
 import { formatCpu } from "@/lib/format";
+import { rulesFor } from "@/features/services/domainRules";
 import { serviceUrl } from "@/features/services/serviceUrl";
 import { hostScheme } from "@/lib/host-scheme";
 import { rolloutFacts } from "@/lib/status";
@@ -109,9 +110,13 @@ function prodEnvOf(s: KusoServiceSummary, envs: ReadonlyArray<KusoEnvironmentSum
 // Custom hosts a service answers on in production: the env's
 // additionalHosts (where custom domains live now), else spec.domains.
 function customHosts(s: KusoServiceSummary, env: KusoEnvironmentSummary | undefined): string[] {
-  const fromEnv = (env?.spec.additionalHosts ?? []).filter((h): h is string => !!h);
-  if (fromEnv.length) return fromEnv;
-  return (s.spec.domains ?? []).map((d) => d?.host).filter((h): h is string => !!h);
+  // A redirect or one path of a host isn't the project's site.
+  const fromEnv = (env?.spec.additionalHosts ?? []).filter((h) => {
+    const rules = rulesFor(env?.spec, h);
+    return !!h && !rules.redirectTo && !rules.path;
+  });
+  if (env?.spec.additionalHosts?.length) return fromEnv;
+  return (s.spec.domains ?? []).filter((d) => !d?.redirectTo && !d?.path).map((d) => d?.host).filter((h): h is string => !!h);
 }
 
 // Registrable domain with no subdomain ("tickero.bg", "shop.co.uk").

@@ -861,6 +861,19 @@ secrets, no DB/Redis/NATS conns. Previews respect subscriptions too.
 - A service can serve on its auto-host AND its custom hosts simultaneously.
   Make the base domain your real domain (`--domain tickero.bg`) so the primary
   host is `<svc>.tickero.bg` rather than `<svc>.<cluster-base>`.
+- **Path routing.** `kuso domains add <p> api shop.com --path /api --strip-path` serves
+  `/api` and everything under it (not `/apiary`) from `api`, while another service
+  of the SAME project serves the rest of `shop.com`. Two projects can never share a
+  host, on any path. Without `--strip-path` the app sees the full path.
+- **Redirects.** `kuso domains add <p> web www.shop.com --redirect-to shop.com` keeps path
+  and query; GET answers 301, other methods 308. Point both hosts' DNS at the cluster
+  first: the redirecting host needs its own cert.
+- **Response headers.** `--header 'X-Frame-Options: DENY'` (repeatable). `Set-Cookie`,
+  `Location` and message-framing headers are refused.
+- Re-adding a host with routing flags updates it; `--replace` also clears the ones you
+  leave out. `--env <n>` sets them on one environment. Password, maintenance, sleep and
+  request limits apply to every route. Previews and env-group clones don't copy
+  custom domains, so they get no rules either.
 
 ## Alerts — service health, certs, DNS
 
@@ -1141,6 +1154,7 @@ kuso run cancel <project> <run>                           # kill a running one-s
 # Shells + domains
 kuso shell <project> <service>                  # sh -l in a pod via the server (admin role; no kubeconfig needed)
 kuso domains add <project> <service> <host>     # add a custom domain (--no-tls for HTTP-only)
+     [--path /api [--strip-path]] [--redirect-to host] [--header 'N: v'] [--replace]
 kuso domains remove <project> <service> <host>  # alias: rm
 kuso domains list <project> <service>
 kuso domains status <project> <service> [--env e] [--fresh]   # per-host DNS + cert state and what to do
