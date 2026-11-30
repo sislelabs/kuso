@@ -831,6 +831,19 @@ export async function removeEnvDomain(
 export interface EnvAccess {
   password: { enabled: boolean; username?: string; source?: "environment" | "project" };
   maintenance: EnvMaintenance;
+  // Absent on servers older than the allowlist.
+  ipAllowList?: EnvIPAllowList;
+}
+
+export interface EnvIPAllowList {
+  enabled: boolean;
+  ranges?: string[];
+  behindProxy?: boolean;
+  // The ingress carries the rule.
+  applied?: boolean;
+  // Why a mode can't be used on this instance; absent when it can.
+  directReason?: string;
+  proxyReason?: string;
 }
 
 export interface EnvMaintenance {
@@ -865,6 +878,19 @@ export async function setEnvPassword(
 
 export async function clearEnvPassword(project: string, service: string, env: string): Promise<void> {
   await api(envPath(project, service, env, "password"), { method: "DELETE" });
+}
+
+export async function setEnvIPAllowList(
+  project: string,
+  service: string,
+  env: string,
+  body: { ranges: string[]; behindProxy: boolean },
+): Promise<EnvIPAllowList> {
+  return api(envPath(project, service, env, "ip-allowlist"), { method: "PUT", body });
+}
+
+export async function clearEnvIPAllowList(project: string, service: string, env: string): Promise<void> {
+  await api(envPath(project, service, env, "ip-allowlist"), { method: "DELETE" });
 }
 
 export async function setEnvMaintenance(

@@ -7,6 +7,8 @@ import {
   type EnvDomainBody,
   clearEnvPassword,
   getEnvAccess,
+  clearEnvIPAllowList,
+  setEnvIPAllowList,
   setEnvMaintenance,
   setEnvPassword,
   cancelRun,
@@ -473,7 +475,17 @@ export function useEnvAccessMutations(project: string, service: string, env: str
     mutationFn: (body: EnvMaintenance) => setEnvMaintenance(project, service, env, body),
     onSuccess,
   });
-  return { setPassword, clearPassword, setMaintenance };
+  const setIPAllowList = useMutation({
+    meta: selfHandledErrors,
+    mutationFn: (body: { ranges: string[]; behindProxy: boolean }) => setEnvIPAllowList(project, service, env, body),
+    onSuccess,
+  });
+  const clearIPAllowList = useMutation({
+    meta: selfHandledErrors,
+    mutationFn: () => clearEnvIPAllowList(project, service, env),
+    onSuccess,
+  });
+  return { setPassword, clearPassword, setIPAllowList, clearIPAllowList, setMaintenance };
 }
 
 export const runQueryKey = (project: string, run: string) => ["projects", project, "runs", run] as const;

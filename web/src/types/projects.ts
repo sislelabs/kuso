@@ -247,6 +247,8 @@ export interface KusoEnvironmentSpec {
   // Set while the env sits behind a password: its own, or the project's
   // preview Secret.
   basicAuthSecret?: string;
+  // Only these client addresses reach the env's hosts.
+  ipAllowList?: { ranges?: string[]; behindProxy?: boolean };
   // Visitors get a 503 page while enabled; pods keep running.
   maintenance?: { enabled?: boolean; message?: string; retryAfterSeconds?: number };
   // envFromSecrets is the list of Kubernetes Secret names that get

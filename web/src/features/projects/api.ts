@@ -836,3 +836,33 @@ export async function importProjectArchive(file: Blob, policy: ImportPolicy): Pr
   if (!res.ok) throw await archiveError(res);
   return (await res.json()) as ImportProjectResult;
 }
+
+// PreviewPassword is GET /api/projects/{p}/previews/password.
+export interface PreviewPassword {
+  enabled: boolean;
+  username?: string;
+  // "secret": a Secret somebody named by hand.
+  source?: "generated" | "secret";
+  secret?: string;
+  previews: number;
+  total: number;
+}
+
+function previewPasswordPath(project: string): string {
+  return `/api/projects/${encodeURIComponent(project)}/previews/password`;
+}
+
+export async function getPreviewPassword(project: string): Promise<PreviewPassword> {
+  return api<PreviewPassword>(previewPasswordPath(project));
+}
+
+export async function setPreviewPassword(
+  project: string,
+  body: { username?: string; password?: string },
+): Promise<{ username: string; password?: string; generated: boolean }> {
+  return api(previewPasswordPath(project), { method: "PUT", body });
+}
+
+export async function clearPreviewPassword(project: string): Promise<void> {
+  await api(previewPasswordPath(project), { method: "DELETE" });
+}

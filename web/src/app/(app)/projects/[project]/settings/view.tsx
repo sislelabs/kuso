@@ -50,6 +50,7 @@ import {
 import { useInstallations } from "@/features/github";
 import { SharedSecretsCard } from "@/components/project/SharedSecretsCard";
 import { RegistryCredentialsCard } from "@/components/project/RegistryCredentialsCard";
+import { PreviewPasswordField } from "@/components/project/PreviewPasswordField";
 import { ConfigTab } from "@/components/project/ConfigTab";
 import { ProjectAccessPanel } from "@/components/project/ProjectAccessPanel";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
@@ -445,6 +446,7 @@ export function ProjectSettingsView() {
                       />
                     </Field>
                   </FieldGrid>
+                  <PreviewPasswordField project={projectName} canWrite={canWrite} />
                   <Callout>
                     Each preview gets its own Postgres and Redis. Postgres starts as a copy of staging&apos;s database, or
                     empty when staging shares production&apos;s, so reviewers never touch production data. A server started
