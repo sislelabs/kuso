@@ -9,10 +9,13 @@
          scalars of another type (2026, no, on, 1e3, 0x1f) render quoted.
          Helm decodes manifests untyped, so an unquoted label or name
          becomes an int/bool and the apiserver rejects the whole release.
+  kinds  Every kind a watched chart's templates name shows up in some render
+         of the matrix, so a new template can't go to the apiserver check
+         without a fixture.
   render Write a matrix of rendered manifests to DIR, one file per render,
          for `kubectl apply --dry-run=server` (hack/ci/apiserver-validate.sh).
 
-Usage: hack/chart-check.py [rbac] [names] [render DIR]   (default: rbac names)
+Usage: hack/chart-check.py [rbac] [names] [kinds] [render DIR]   (default: rbac names kinds)
 Needs helm on PATH and PyYAML.
 """
 import json
@@ -119,7 +122,8 @@ def helm_template(chart, release, values, namespace="kuso"):
     try:
         res = subprocess.run(
             ["helm", "template", release, os.path.join(CHARTS, chart),
-             "--namespace", namespace, "-f", vals],
+             "--namespace", namespace, "-f", vals,
+             "--api-versions", "traefik.io/v1alpha1/Middleware"],
             capture_output=True, text=True)
     finally:
         os.unlink(vals)
@@ -132,6 +136,8 @@ def matrix(p, s):
     env = {"project": p, "service": s, "image": img, "host": f"{s}.example.com",
            "tlsHosts": [f"{s}.example.com"]}
     yield "kusoproject", p, {"quota": {"enabled": True}}
+    yield "kusoproject", f"{p}-ns", {"namespace": f"kuso-{p}", "quota": {"enabled": True},
+                                     "extraBlockCIDRs": ["203.0.113.4/32"]}
     yield "kusoservice", f"{p}-{s}", {"project": p}
     yield "kusoenvironment", f"{p}-{s}-production", env
     yield "kusoenvironment", f"{p}-{s}-scaled", {**env, "replicaCount": 2,
@@ -139,6 +145,16 @@ def matrix(p, s):
     yield "kusoenvironment", f"{p}-{s}-rwo", {**env, "volumes": [{"name": "data", "mountPath": "/data", "size": "1Gi"}]}
     yield "kusoenvironment", f"{p}-{s}-sleepy", {**env, "sleep": {"enabled": True}}
     yield "kusoenvironment", f"{p}-{s}-worker", {**env, "runtime": "worker"}
+    yield "kusoenvironment", f"{p}-{s}-maint", {**env, "maintenance": {"enabled": True, "message": "back soon"}}
+    yield "kusoenvironment", f"{p}-{s}-routed", {
+        **env, "additionalHosts": ["www.example.com", "api.example.com"],
+        "tlsHosts": [f"{s}.example.com", "www.example.com", "api.example.com"],
+        "ingressLimitsEnabled": "true", "ingressLimits": {"enabled": True},
+        "basicAuthSecret": f"{p}-{s}-auth", "basicAuthMarker": "abc",
+        "domainRoutes": [{"host": "www.example.com", "redirectTo": f"{s}.example.com"},
+                         {"host": "api.example.com", "path": "/v1", "stripPath": True,
+                          "headers": {"X-Frame-Options": "DENY"}}],
+        "wildcardDomains": [{"host": "*.example.org", "tlsSecret": "wild"}]}
     yield "kusocron", f"{p}-{s}-nightly", {"project": p, "service": s, "schedule": "0 3 * * *",
                                            "image": img, "command": ["true"]}
     yield "kusocron", f"{p}-{s}-ping", {"project": p, "service": s, "schedule": "*/5 * * * *",
@@ -153,7 +169,17 @@ def matrix(p, s):
                                   "sourceRanges": ["203.0.113.0/24"], "maxConnections": 10}}
         yield "kusoaddon", f"{p}-{k}", base
         if k in ADDON_HA_KINDS:
-            yield "kusoaddon", f"{p}-{k}-ha", {"project": p, "kind": k, "ha": True}
+            yield "kusoaddon", f"{p}-{k}-ha", {"project": p, "kind": k, "ha": True, "pooler": {"enabled": k == "postgres"}}
+    pitr = {"schedule": "0 2 * * *", "bucket": "b", "pitr": {"enabled": True}}
+    yield "kusoaddon", f"{p}-pitr", {"project": p, "kind": "postgres", "version": "17",
+                                     "variant": "postgis", "backup": pitr}
+    yield "kusoaddon", f"{p}-restored", {
+        "project": p, "kind": "postgres", "version": "17", "variant": "pgvector", "appRole": True,
+        "tls": "require", "backup": pitr, "placement": {"nodes": ["n1"]},
+        "restoreFrom": {"id": "r1", "sourceAddon": "src", "prefix": f"{p}/{p}-src/pitr",
+                        "generation": "20261130T000000Z-1", "base": "20261130T000000Z",
+                        "targetTime": "2026-11-30T01:00:00Z", "bucket": "b",
+                        "image": "ghcr.io/sislelabs/kuso-backup:v1", "keySecret": "k", "s3Secret": "s"}}
 
 
 def check_names():
@@ -172,6 +198,27 @@ def check_names():
                     print(f"names: {chart} (project/service={edge!r}) line {n}: unquoted: {line.strip()}",
                           file=sys.stderr)
                     ok = False
+    return ok
+
+
+def check_kinds():
+    seen = {}
+    for chart, release, values in matrix("alpha", "web"):
+        rc, out, err = helm_template(chart, release, values)
+        if rc != 0:
+            print(f"kinds: {chart} {release}: helm template failed: {err.strip()}", file=sys.stderr)
+            return False
+        for doc in yaml.safe_load_all(out):
+            if doc:
+                api = doc["apiVersion"]
+                seen.setdefault(chart, set()).add((api.split("/")[0] if "/" in api else "", doc["kind"]))
+    ok = True
+    for chart in watched_charts():
+        for group, kind, src in sorted(template_gvks(chart)):
+            if (group, kind) not in seen.get(chart, set()):
+                print(f"kinds: {src}: no render in matrix() produces {group or 'core'}/{kind}; add a fixture",
+                      file=sys.stderr)
+                ok = False
     return ok
 
 
@@ -194,7 +241,7 @@ def render(outdir):
 
 def main(argv):
     if not argv:
-        argv = ["rbac", "names"]
+        argv = ["rbac", "names", "kinds"]
     ok = True
     i = 0
     while i < len(argv):
@@ -203,6 +250,8 @@ def main(argv):
             ok &= check_rbac()
         elif cmd == "names":
             ok &= check_names()
+        elif cmd == "kinds":
+            ok &= check_kinds()
         elif cmd == "render" and i + 1 < len(argv):
             ok &= render(argv[i + 1])
             i += 1
