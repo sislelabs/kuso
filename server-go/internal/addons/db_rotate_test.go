@@ -40,6 +40,13 @@ func TestAdd_AppRoleOnlyOnNewNativeDB(t *testing.T) {
 	if newAddonGetsAppRole(CreateAddonRequest{Kind: "postgres"}, true) || newAddonGetsAppRole(CreateAddonRequest{Kind: "postgres", UseInstanceAddon: "shared"}, false) {
 		t.Error("external / instance addons must not get appRole")
 	}
+	clone := CreateAddonRequest{Kind: "postgres", ExtraLabels: map[string]string{"kuso.sislelabs.com/env": "staging"}}
+	if newAddonGetsAppRole(clone, false) {
+		t.Error("a clone of a superuser source must keep its shape")
+	}
+	if clone.CloneAppRole = true; !newAddonGetsAppRole(clone, false) {
+		t.Error("a clone of an appRole source must get appRole")
+	}
 }
 
 func TestRotatedConnData(t *testing.T) {

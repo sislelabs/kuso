@@ -186,6 +186,9 @@ type CreateAddonRequest struct {
 	// ExtraAnnotations are stamped on the CR at creation. Internal only,
 	// like ExtraLabels: the env-addon cloner records a clone's source here.
 	ExtraAnnotations map[string]string `json:"-"`
+	// CloneAppRole: the env-scoped clone's source connects as a
+	// non-superuser, so the clone can too. Internal only.
+	CloneAppRole bool `json:"-"`
 	// External, when set, switches the addon into connect-to-existing
 	// mode: no StatefulSet is provisioned; kuso mirrors the user-
 	// provided Secret as the addon's <name>-conn so envFromSecrets
