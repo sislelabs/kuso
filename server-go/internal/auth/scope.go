@@ -38,7 +38,20 @@ func (a Access) rank() int {
 type TokenScope struct {
 	Access   Access   `json:"access"`
 	Projects []string `json:"projects,omitempty"`
+	// Environments limits the token to environments with those names. Empty
+	// means every environment. Production is never reachable through a
+	// non-empty list.
+	Environments []string `json:"environments,omitempty"`
 }
+
+// EnvNonProduction in Environments means every environment except
+// production.
+const EnvNonProduction = "non-production"
+
+const productionEnv = "production"
+
+// MaxScopeEnvironments: see MaxScopeProjects.
+const MaxScopeEnvironments = 20
 
 // MaxScopeProjects keeps the claim small enough for an Authorization
 // header.
@@ -49,9 +62,10 @@ var ErrInvalidScope = errors.New("invalid token scope")
 
 var scopeProjectRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
-// NewTokenScope validates a requested scope. Full access to every
-// project is nil, so such a token's claims are what they always were.
-func NewTokenScope(access string, projects []string) (*TokenScope, error) {
+// NewTokenScope validates a requested scope. Full access to every project
+// and environment is nil, so such a token's claims are what they always
+// were.
+func NewTokenScope(access string, projects, environments []string) (*TokenScope, error) {
 	a := Access(access)
 	if a == "" {
 		a = AccessFull
@@ -70,10 +84,80 @@ func NewTokenScope(access string, projects []string) (*TokenScope, error) {
 	if len(ps) > MaxScopeProjects {
 		return nil, fmt.Errorf("%w: at most %d projects", ErrInvalidScope, MaxScopeProjects)
 	}
-	if a == AccessFull && len(ps) == 0 {
+	for _, e := range environments {
+		if e == productionEnv {
+			return nil, fmt.Errorf("%w: a token can't be limited to production; leave the environments out to include it", ErrInvalidScope)
+		}
+		if !scopeProjectRE.MatchString(e) {
+			return nil, fmt.Errorf("%w: %q is not an environment name", ErrInvalidScope, e)
+		}
+	}
+	es := slices.Clone(environments)
+	slices.Sort(es)
+	es = slices.Compact(es)
+	if len(es) > MaxScopeEnvironments {
+		return nil, fmt.Errorf("%w: at most %d environments", ErrInvalidScope, MaxScopeEnvironments)
+	}
+	if a == AccessFull && len(ps) == 0 && len(es) == 0 {
 		return nil, nil
 	}
-	return &TokenScope{Access: a, Projects: ps}, nil
+	return &TokenScope{Access: a, Projects: ps, Environments: es}, nil
+}
+
+// EnvLimited reports whether the scope names environments.
+func (s *TokenScope) EnvLimited() bool {
+	return s != nil && len(s.Environments) > 0
+}
+
+// AllowsEnvironment reports whether the scope covers environments with this
+// kuso.sislelabs.com/env label. An unlabelled (legacy) environment can't be
+// told from production, so an env-limited scope refuses it too.
+func (s *TokenScope) AllowsEnvironment(label string) bool {
+	if !s.EnvLimited() {
+		return true
+	}
+	if label == "" || label == productionEnv {
+		return false
+	}
+	return slices.Contains(s.Environments, label) || slices.Contains(s.Environments, EnvNonProduction)
+}
+
+// envState is what an env-limited token may do within one request.
+type envState int
+
+const (
+	// envDenied is the zero value, so a handler that never checks the
+	// environment refuses the token.
+	envDenied envState = iota
+	// envMetadata: read project metadata as a viewer.
+	envMetadata
+	// envGranted: the request acts on environments the scope covers.
+	envGranted
+)
+
+// EnvLimited reports whether the caller's token is limited to environments.
+func (c *Claims) EnvLimited() bool {
+	return c != nil && c.Scope.EnvLimited()
+}
+
+// GrantEnvironments opens the request to an env-limited token when its
+// scope covers every label and there is at least one. Callers pass the
+// labels of all environments the request is about to act on. Always true
+// for other callers.
+func (c *Claims) GrantEnvironments(labels ...string) bool {
+	if !c.EnvLimited() {
+		return true
+	}
+	if len(labels) == 0 {
+		return false
+	}
+	for _, l := range labels {
+		if !c.Scope.AllowsEnvironment(l) {
+			return false
+		}
+	}
+	c.env = envGranted
+	return true
 }
 
 // AllowsProject reports whether the scope covers project.
@@ -89,10 +173,14 @@ func (s *TokenScope) String() string {
 	if s == nil {
 		return string(AccessFull) + " access"
 	}
-	if len(s.Projects) == 0 {
-		return string(s.Access) + " access"
+	out := string(s.Access) + " access"
+	if len(s.Projects) > 0 {
+		out += ", limited to " + strings.Join(s.Projects, ", ")
 	}
-	return string(s.Access) + " access, limited to " + strings.Join(s.Projects, ", ")
+	if len(s.Environments) > 0 {
+		out += ", environments " + strings.Join(s.Environments, ", ")
+	}
+	return out
 }
 
 // CallerProjectRole is the caller's effective role on project: the
@@ -103,6 +191,12 @@ func CallerProjectRole(c *Claims, t db.GroupTenancy, project string) db.ProjectR
 		return role
 	}
 	if role == "" || !c.Scope.AllowsProject(project) {
+		return ""
+	}
+	if c.EnvLimited() && c.env != envGranted {
+		if c.env == envMetadata {
+			return db.ProjectRoleViewer
+		}
 		return ""
 	}
 	switch c.Scope.Access {

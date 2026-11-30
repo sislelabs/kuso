@@ -11,13 +11,17 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"kuso/server/internal/builds"
 	"kuso/server/internal/db"
 	"kuso/server/internal/logs"
+	"kuso/server/internal/runs"
 )
 
 // LogsHandler exposes the log tail route.
 type LogsHandler struct {
 	Svc    *logs.Service
+	Builds *builds.Service
+	Runs   *runs.Service
 	DB     *db.DB
 	Logger *slog.Logger
 }
@@ -63,6 +67,9 @@ func (h *LogsHandler) Tail(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := logsCtx(r)
 	defer cancel()
+	if !requireEnvScope(ctx, w, logTargets(h.Svc.Kube, h.Svc.Namespace, h.Builds, h.Runs, chi.URLParam(r, "project"), chi.URLParam(r, "service"), env)) {
+		return
+	}
 	if !requireProjectAccess(ctx, w, h.DB, chi.URLParam(r, "project"), db.ProjectRoleViewer) {
 		return
 	}

@@ -1911,6 +1911,9 @@ func (h *ProjectsHandler) GetEnv(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := projectCtx(r)
 	defer cancel()
 	project := chi.URLParam(r, "project")
+	if !requireEnvScope(ctx, w, serviceEnvTarget(h.Kube, h.Namespace, project, chi.URLParam(r, "service"), r.URL.Query().Get("env"))) {
+		return
+	}
 	// Editor-or-above may LIST env vars (they need the key names to set
 	// values), but only admin may see the VALUES — editors get masked
 	// values. requireProjectAccess admits viewer too; we still mask for
@@ -2121,6 +2124,9 @@ func (h *ProjectsHandler) CrashReport(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := projectCtx(r)
 	defer cancel()
 	project := chi.URLParam(r, "project")
+	if !requireEnvScope(ctx, w, serviceEnvTarget(h.Kube, h.Namespace, project, chi.URLParam(r, "service"), r.URL.Query().Get("env"))) {
+		return
+	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleViewer) {
 		return
 	}
@@ -2138,6 +2144,9 @@ func (h *ProjectsHandler) ListPods(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	project := chi.URLParam(r, "project")
 	service := chi.URLParam(r, "service")
+	if !requireEnvScope(ctx, w, serviceEnvTarget(h.Kube, h.Namespace, project, service, r.URL.Query().Get("env"))) {
+		return
+	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleViewer) {
 		return
 	}
@@ -2180,6 +2189,9 @@ func (h *ProjectsHandler) ListPodEvents(w http.ResponseWriter, r *http.Request) 
 	defer cancel()
 	project := chi.URLParam(r, "project")
 	service := chi.URLParam(r, "service")
+	if !requireEnvScope(ctx, w, serviceEnvTarget(h.Kube, h.Namespace, project, service, r.URL.Query().Get("env"))) {
+		return
+	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleViewer) {
 		return
 	}

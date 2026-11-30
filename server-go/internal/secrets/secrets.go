@@ -15,6 +15,7 @@
 package secrets
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -472,6 +473,53 @@ func (s *Service) scopedSecret(ctx context.Context, ns, project, service, env st
 		}
 	}
 	return name, envCR, nil
+}
+
+// ScopeTargets returns the env labels whose pods a write of key at (service,
+// env) can reach; key "" is a read. env "" is the service-wide Secret, so
+// every env of the service counts.
+func (s *Service) ScopeTargets(ctx context.Context, project, service, env, key string) ([]string, error) {
+	ns := s.nsFor(ctx, project)
+	svc, err := s.Kube.GetOwnedService(ctx, ns, project, serviceCRName(project, service))
+	if err != nil {
+		return nil, fmt.Errorf("get service: %w", err)
+	}
+	svcLabel := svc.Labels[kube.LabelEnv]
+	if svcLabel == "" {
+		svcLabel = "production"
+	}
+	if env == "" {
+		out := []string{svcLabel}
+		envs, err := s.Kube.ListKusoEnvironmentsByLabels(ctx, ns, map[string]string{kube.LabelProject: project})
+		if err != nil {
+			return nil, fmt.Errorf("list envs: %w", err)
+		}
+		for i := range envs {
+			if envs[i].Spec.Service == svc.Name {
+				out = append(out, envs[i].Labels[kube.LabelEnv])
+			}
+		}
+		return out, nil
+	}
+	e, err := s.findEnv(ctx, project, service, env)
+	if err != nil {
+		return nil, err
+	}
+	out := []string{e.Labels[kube.LabelEnv]}
+	// keyChanged re-resolves every env of a service subscribed to the key.
+	if slices.Contains(svc.Spec.SharedEnvKeys, key) {
+		out = append(out, svcLabel)
+	}
+	// "<project>-<service>-<env>-secrets" is also the service-wide Secret of
+	// a service named "<service>-<env>".
+	twin, err := s.Kube.GetKusoService(ctx, ns, strings.TrimSuffix(Name(project, service, env), "-secrets"))
+	switch {
+	case err == nil:
+		out = append(out, cmp.Or(twin.Labels[kube.LabelEnv], "production"))
+	case !apierrors.IsNotFound(err):
+		return nil, fmt.Errorf("get service: %w", err)
+	}
+	return out, nil
 }
 
 // upsertKey creates the Secret stamped with the project label, so later

@@ -420,6 +420,9 @@ func (s *Service) UnsetEnvScopedVar(ctx context.Context, project, service, envNa
 	return updated, nil
 }
 
+// EnvCRName is the env CR SetEnvScopedVar writes for (service, env).
+func EnvCRName(project, service, env string) string { return envCRNameFor(project, service, env) }
+
 // envCRNameFor returns the kube CR name for a (project, service, env)
 // tuple. Production = "<project>-<service>-production"; custom envs
 // follow the same shape. Mirror of the construction in AddService.
