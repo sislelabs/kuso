@@ -143,6 +143,7 @@ func NewRouter(d Deps) http.Handler {
 	r.Use(requestIDHeader)
 	r.Use(chimw.Recoverer)
 	r.Use(slogRequest(d.Logger))
+	r.Use(finishWrites)
 	// Cap request bodies at 1 MiB. Every JSON handler in this app
 	// is small (project / service / addon specs are kilobytes); the
 	// log-shipper / WS endpoints don't go through this router. A
