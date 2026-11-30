@@ -169,29 +169,29 @@ function HealthSummary({
   const first = line.problems[0];
   const fullTitle = [line.text, uptimeOff ? "uptime checks off" : "", title].filter(Boolean).join("\n");
   return (
-    <span className="inline-flex min-w-0 shrink-0 items-center gap-1.5 whitespace-nowrap" title={fullTitle}>
+    <span className="inline-flex min-w-0 shrink items-center gap-1.5 whitespace-nowrap" title={fullTitle}>
       <span aria-hidden className="hidden text-[var(--text-tertiary)] lg:inline">·</span>
       {line.tone === "ok" ? (
-        <Activity aria-hidden className={cn("h-3 w-3", tone)} />
+        <Activity aria-hidden className={cn("h-3 w-3 shrink-0", tone)} />
       ) : (
-        <AlertCircle aria-hidden className={cn("h-3 w-3", tone)} />
+        <AlertCircle aria-hidden className={cn("h-3 w-3 shrink-0", tone)} />
       )}
       {!line.issues ? (
-        <span>uptime ok</span>
+        <span className="truncate">uptime ok</span>
       ) : first && onOpenService ? (
         <button
           type="button"
           onClick={() => onOpenService(first)}
           title={`Open ${first}`}
           className={cn(
-            "rounded-sm font-medium underline decoration-dotted underline-offset-2 outline-none hover:decoration-solid focus-visible:ring-2 focus-visible:ring-[var(--ring)]",
+            "min-w-0 truncate rounded-sm font-medium underline decoration-dotted underline-offset-2 outline-none hover:decoration-solid focus-visible:ring-2 focus-visible:ring-[var(--ring)]",
             tone,
           )}
         >
           {line.issues}
         </button>
       ) : (
-        <span className={cn("font-medium", tone)}>{line.issues}</span>
+        <span className={cn("truncate font-medium", tone)}>{line.issues}</span>
       )}
     </span>
   );
