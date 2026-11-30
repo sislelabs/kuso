@@ -49,7 +49,7 @@ export function TokenScopeFields({
                 value={a.id}
                 checked={value.access === a.id}
                 onChange={() => onChange({ ...value, access: a.id })}
-                className="mt-0.5 accent-[var(--accent)]"
+                className="mt-1 size-3.5 shrink-0 accent-[var(--accent)]"
               />
               <span>
                 <span className="block text-sm font-medium text-[var(--text-primary)]">{a.label}</span>
@@ -86,7 +86,7 @@ export function TokenScopeFields({
                           : value.projects.filter((p) => p !== name),
                       })
                     }
-                    className="h-4 w-4 accent-[var(--accent)]"
+                    className="size-4 shrink-0 accent-[var(--accent)]"
                   />
                   <label htmlFor={id} className="font-mono text-[13px] text-[var(--text-primary)]">
                     {name}

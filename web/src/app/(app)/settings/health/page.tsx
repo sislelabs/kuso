@@ -44,6 +44,7 @@ import {
 import { cn } from "@/lib/utils";
 import { AppRollupSection } from "@/components/health/AppRollupSection";
 import { KubeEventsSection } from "@/components/health/KubeEventsSection";
+import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { SettingsPage } from "@/components/settings/SettingsPage";
 import { SettingsNotice, SettingsSection } from "@/components/settings/SettingsSection";
 
@@ -107,7 +108,7 @@ function SeverityPill({ severity, count }: { severity: Severity; count?: number 
 }
 
 export default function HealthPage() {
-  const { data, isPending, isError, error } = useReconcileHealth();
+  const { data, isPending, isError, error, refetch } = useReconcileHealth();
 
   return (
     <SettingsPage
@@ -122,9 +123,7 @@ export default function HealthPage() {
           <Skeleton className="h-16 w-full" />
         </div>
       ) : isError ? (
-        <SettingsNotice tone="error" title="Couldn't load reconcile health">
-          {error instanceof Error ? error.message : "Unknown error"}
-        </SettingsNotice>
+        <QueryErrorState what="reconcile health" error={error} onRetry={() => void refetch()} />
       ) : !data ? null : (
         <HealthBody report={data} />
       )}

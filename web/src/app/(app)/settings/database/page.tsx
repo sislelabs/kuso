@@ -207,7 +207,7 @@ function NotConfiguredCard({
         className="group rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-4 text-left transition-colors hover:border-[var(--accent)] hover:bg-[var(--bg-tertiary)]/40"
       >
         <Server className="h-5 w-5 text-[var(--text-secondary)] transition-colors group-hover:text-[var(--accent)]" />
-        <h3 className="mt-2 text-sm font-semibold tracking-tight">Run on this cluster</h3>
+        <h2 className="mt-2 text-sm font-semibold tracking-tight">Run on this cluster</h2>
         <p className="mt-1 text-xs text-[var(--text-secondary)]">
           Kuso provisions a Postgres StatefulSet in this cluster. One-click; uses cluster storage.
         </p>
@@ -221,7 +221,7 @@ function NotConfiguredCard({
         className="group rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-4 text-left transition-colors hover:border-[var(--accent)] hover:bg-[var(--bg-tertiary)]/40"
       >
         <Cloud className="h-5 w-5 text-[var(--text-secondary)] transition-colors group-hover:text-[var(--accent)]" />
-        <h3 className="mt-2 text-sm font-semibold tracking-tight">Point at an external Postgres</h3>
+        <h2 className="mt-2 text-sm font-semibold tracking-tight">Point at an external Postgres</h2>
         <p className="mt-1 text-xs text-[var(--text-secondary)]">
           Use Neon, RDS, Supabase, an EC2 box — anything reachable from this cluster. Paste a DSN.
         </p>

@@ -74,6 +74,9 @@ export default function ClusterConfigPage() {
   // the page never saw.
   const loaded = settings.isSuccess;
 
+  const formDirty = JSON.stringify(draft) !== JSON.stringify(settings.data ?? {});
+  const rawDirty = rawJson !== JSON.stringify(settings.data ?? {}, null, 2);
+
   const setField = (key: string, val: string) => {
     setDraft((cur) => {
       const next = { ...cur, [key]: val };
@@ -124,7 +127,7 @@ export default function ClusterConfigPage() {
       <SettingsSection
         title="Certificates"
         footer={
-          <Button size="sm" onClick={onSaveFriendly} disabled={!canEdit || !loaded || save.isPending}>
+          <Button size="sm" onClick={onSaveFriendly} disabled={!canEdit || !loaded || save.isPending || !formDirty}>
             <Save className="h-3 w-3" />
             {save.isPending ? "Saving…" : "Save"}
           </Button>
@@ -173,7 +176,7 @@ export default function ClusterConfigPage() {
               >
                 Sync from form
               </Button>
-              <Button size="sm" onClick={onSaveRaw} disabled={!canEdit || !loaded || save.isPending}>
+              <Button size="sm" onClick={onSaveRaw} disabled={!canEdit || !loaded || save.isPending || !rawDirty}>
                 <Save className="h-3 w-3" />
                 {save.isPending ? "Saving…" : "Save raw"}
               </Button>
