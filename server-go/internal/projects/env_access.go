@@ -186,6 +186,10 @@ func (s *Service) SetEnvPassword(ctx context.Context, project, service, envName 
 	if err != nil {
 		return nil, fmt.Errorf("hash password: %w", err)
 	}
+	// A clear that interleaves here deletes the Secret just written and
+	// leaves the env pointing at it.
+	mu := s.lockService(project, service)
+	defer mu.Unlock()
 	if err := s.writeIngressAuthSecret(ctx, ns, project, env, []byte(username+":"+string(hash)+"\n")); err != nil {
 		return nil, err
 	}
@@ -212,6 +216,8 @@ func (s *Service) SetEnvPassword(ctx context.Context, project, service, envName 
 // ClearEnvPassword makes the env public again. A password that isn't the
 // env's own (a preview's, set on the project) is refused.
 func (s *Service) ClearEnvPassword(ctx context.Context, project, service, envName string) error {
+	mu := s.lockService(project, service)
+	defer mu.Unlock()
 	ctx, rev := s.beginRevision(ctx)
 	env, ns, err := s.accessEnv(ctx, project, service, envName)
 	if err != nil {

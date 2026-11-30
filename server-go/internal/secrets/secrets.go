@@ -29,6 +29,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/util/retry"
 
 	"kuso/server/internal/kube"
 )
@@ -402,15 +403,26 @@ func (s *Service) unsetKey(ctx context.Context, project, service, env, key strin
 		return ErrNotFound
 	}
 	if res.empty {
-		if err := s.deleteSecret(ctx, ns, name); err != nil {
-			return err
-		}
 		if envCR != nil {
 			if err := s.detachFromEnv(ctx, ns, envCR.Name, name); err != nil {
 				return err
 			}
 		} else if err := s.detachFromAllEnvs(ctx, project, service, name); err != nil {
 			return err
+		}
+		// Another replica may have recreated it and found it still
+		// attached, just before the detach above.
+		if sec, err := s.read(ctx, ns, name); err != nil {
+			return err
+		} else if sec != nil {
+			if envCR != nil {
+				err = s.attachToEnv(ctx, ns, envCR.Name, name)
+			} else {
+				err = s.attachToAllEnvs(ctx, project, service, name)
+			}
+			if err != nil {
+				return err
+			}
 		}
 	}
 	if envCR != nil {
@@ -507,7 +519,18 @@ type removeResult struct {
 	empty   bool
 }
 
-func (s *Service) removeKey(ctx context.Context, ns, name, key string) (removeResult, error) {
+// removeKey drops key, and the Secret with it when it was the last one. That
+// delete is conditional on the Secret still being the one just read, since
+// another replica may have set a key in between.
+func (s *Service) removeKey(ctx context.Context, ns, name, key string) (res removeResult, err error) {
+	err = retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+		res, err = s.tryRemoveKey(ctx, ns, name, key)
+		return err
+	})
+	return res, err
+}
+
+func (s *Service) tryRemoveKey(ctx context.Context, ns, name, key string) (removeResult, error) {
 	sec, err := s.read(ctx, ns, name)
 	if err != nil {
 		return removeResult{}, err
@@ -519,6 +542,12 @@ func (s *Service) removeKey(ctx context.Context, ns, name, key string) (removeRe
 		return removeResult{existed: false}, nil
 	}
 	if len(sec.Data) == 1 {
+		err := s.Kube.Clientset.CoreV1().Secrets(ns).Delete(ctx, name, metav1.DeleteOptions{
+			Preconditions: &metav1.Preconditions{UID: &sec.UID, ResourceVersion: &sec.ResourceVersion},
+		})
+		if err != nil && !apierrors.IsNotFound(err) {
+			return removeResult{}, fmt.Errorf("delete secret %s: %w", name, err)
+		}
 		return removeResult{existed: true, empty: true}, nil
 	}
 	escaped := jsonPointerEscape(key)

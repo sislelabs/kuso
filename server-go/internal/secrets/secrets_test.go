@@ -8,12 +8,14 @@ import (
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 
 	"kuso/server/internal/kube"
 )
@@ -287,6 +289,63 @@ func TestUnsetKey_RemovesAndCascades(t *testing.T) {
 	envCR, _ := s.findEnv(context.Background(), "alpha", "web", "production")
 	if len(envCR.Spec.EnvFromSecrets) != 0 {
 		t.Errorf("envFromSecrets not detached: %+v", envCR.Spec.EnvFromSecrets)
+	}
+}
+
+// CON-05: another replica's set between the last-key read and the delete, or
+// between the delete and the detach, must not be lost.
+func TestUnsetKey_LastKeyRaces(t *testing.T) {
+	t.Parallel()
+	const name = "alpha-web-secrets"
+	mk := func(keys ...string) *corev1.Secret {
+		sec := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "kuso", Labels: map[string]string{kube.LabelProject: "alpha"}}, Data: map[string][]byte{}}
+		for _, k := range keys {
+			sec.Data[k] = []byte("v")
+		}
+		return sec
+	}
+	gvr := corev1.SchemeGroupVersion.WithResource("secrets")
+	for _, when := range []string{"before delete", "after delete"} {
+		t.Run(when, func(t *testing.T) {
+			ctx := context.Background()
+			s := fakeService(t, seedEnv("alpha-web-production", "alpha", "web", "production", []string{name}))
+			cs := s.Kube.Clientset.(*fake.Clientset)
+			if err := cs.Tracker().Add(mk("OLD")); err != nil {
+				t.Fatal(err)
+			}
+			var raced bool
+			cs.PrependReactor("delete", "secrets", func(a k8stesting.Action) (bool, runtime.Object, error) {
+				if raced {
+					return false, nil, nil
+				}
+				raced = true
+				if when == "after delete" {
+					_ = cs.Tracker().Delete(gvr, "kuso", name)
+					return true, nil, cs.Tracker().Add(mk("NEW"))
+				}
+				if err := cs.Tracker().Update(gvr, mk("OLD", "NEW"), "kuso"); err != nil {
+					t.Error(err)
+				}
+				if a.(k8stesting.DeleteActionImpl).DeleteOptions.Preconditions == nil {
+					return false, nil, nil
+				}
+				return true, nil, apierrors.NewConflict(schema.GroupResource{Resource: "secrets"}, name, errors.New("rv changed"))
+			})
+			if err := s.UnsetKey(ctx, "alpha", "web", "", "OLD"); err != nil {
+				t.Fatal(err)
+			}
+			sec, err := cs.CoreV1().Secrets("kuso").Get(ctx, name, metav1.GetOptions{})
+			if err != nil {
+				t.Fatalf("the other replica's secret is gone: %v", err)
+			}
+			if _, ok := sec.Data["NEW"]; !ok {
+				t.Errorf("keys = %v, want NEW kept", sec.Data)
+			}
+			env, _ := s.findEnv(ctx, "alpha", "web", "production")
+			if len(env.Spec.EnvFromSecrets) != 1 {
+				t.Errorf("secret with a live key is not mounted: %v", env.Spec.EnvFromSecrets)
+			}
+		})
 	}
 }
 
