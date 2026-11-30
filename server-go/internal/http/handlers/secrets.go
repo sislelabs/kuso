@@ -46,6 +46,11 @@ func (h *SecretsHandler) List(w http.ResponseWriter, r *http.Request) {
 	env := r.URL.Query().Get("env")
 	ctx, cancel := secretsCtx(r)
 	defer cancel()
+	if !requireEnvScope(ctx, w, func(ctx context.Context) ([]string, error) {
+		return h.Svc.ScopeTargets(ctx, chi.URLParam(r, "project"), chi.URLParam(r, "service"), env, "")
+	}) {
+		return
+	}
 	if !requireProjectAccess(ctx, w, h.DB, chi.URLParam(r, "project"), db.ProjectRoleEditor) {
 		return
 	}
@@ -88,6 +93,11 @@ func (h *SecretsHandler) Set(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := secretsCtx(r)
 	defer cancel()
+	if !requireEnvScope(ctx, w, func(ctx context.Context) ([]string, error) {
+		return h.Svc.ScopeTargets(ctx, chi.URLParam(r, "project"), chi.URLParam(r, "service"), req.Env, req.Key)
+	}) {
+		return
+	}
 	if !requireProjectAccess(ctx, w, h.DB, chi.URLParam(r, "project"), db.ProjectRoleEditor) {
 		return
 	}

@@ -20,6 +20,9 @@ var ErrScope = errors.New("this API token's scope does not allow this request")
 // without one must either say nothing about projects or filter its answer
 // with CallerProjectRole.
 //
+// Every entry is also classified in envRoutes (scope_env_routes.go) for
+// tokens limited to environments.
+//
 // Out of every scope on purpose: tokens, users, groups, roles, grants,
 // invites, passwords, ssh keys, and everything instance-wide.
 var scopedRoutes = map[string]Access{
@@ -159,6 +162,8 @@ var scopedRoutes = map[string]Access{
 	"DELETE /api/projects/{project}/services/{service}/deploy-hook":                  AccessFull,
 	"GET /api/projects/{project}/services/{service}/runs":                            AccessFull,
 	"POST /api/projects/{project}/services/{service}/runs":                           AccessFull,
+	"GET /api/projects/{project}/services/{service}/envs/{env}/runs":                 AccessFull,
+	"POST /api/projects/{project}/services/{service}/envs/{env}/runs":                AccessFull,
 	"GET /api/projects/{project}/services/{service}/crons":                           AccessFull,
 	"POST /api/projects/{project}/services/{service}/crons":                          AccessFull,
 	"GET /api/projects/{project}/services/{service}/crons/{name}":                    AccessFull,
@@ -229,7 +234,13 @@ func CheckTokenScope(r *http.Request, c *Claims) error {
 		return nil
 	}
 	pattern := chi.RouteContext(r.Context()).RoutePattern()
-	return c.Scope.check(r.Method, pattern, chi.URLParam(r, "project"))
+	if err := c.Scope.check(r.Method, pattern, chi.URLParam(r, "project")); err != nil {
+		return err
+	}
+	if c.EnvLimited() && envRoutes[r.Method+" "+pattern] == EnvMetadata {
+		c.env = envMetadata
+	}
+	return nil
 }
 
 func (s *TokenScope) check(method, pattern, project string) error {
@@ -242,6 +253,9 @@ func (s *TokenScope) check(method, pattern, project string) error {
 	}
 	if strings.Contains(pattern, "{project}") && !s.AllowsProject(project) {
 		return fmt.Errorf("%w: the token has %s; this needs a token that includes project %q", ErrScope, s, project)
+	}
+	if s.EnvLimited() && envRoutes[method+" "+pattern] == EnvRefused {
+		return fmt.Errorf("%w: the token has %s; this request isn't limited to one environment and could affect production", ErrScope, s)
 	}
 	return nil
 }

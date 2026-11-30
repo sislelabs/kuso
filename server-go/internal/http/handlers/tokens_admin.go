@@ -56,13 +56,14 @@ func (h *TokensAdminHandler) ListAll(w http.ResponseWriter, r *http.Request) {
 	for _, t := range rows {
 		scope := viewStoredScope(t.Scope)
 		out = append(out, map[string]any{
-			"access":    scope.Access,
-			"projects":  scope.Projects,
-			"id":        t.ID,
-			"name":      nullStr(t.Name),
-			"createdAt": t.CreatedAt.UTC().Format(time.RFC3339),
-			"expiresAt": t.ExpiresAt.UTC().Format(time.RFC3339),
-			"isActive":  t.IsActive,
+			"access":       scope.Access,
+			"projects":     scope.Projects,
+			"environments": scope.Environments,
+			"id":           t.ID,
+			"name":         nullStr(t.Name),
+			"createdAt":    t.CreatedAt.UTC().Format(time.RFC3339),
+			"expiresAt":    t.ExpiresAt.UTC().Format(time.RFC3339),
+			"isActive":     t.IsActive,
 			"user": map[string]any{
 				"id": t.UserID, "username": t.Username, "email": t.Email,
 			},
@@ -121,7 +122,7 @@ func (h *TokensAdminHandler) IssueForUser(w http.ResponseWriter, r *http.Request
 		}
 		return
 	}
-	scope, ok := requestedTokenScope(ctx, w, h.DB, user.ID, req.Access, req.Projects)
+	scope, ok := requestedTokenScope(ctx, w, h.DB, user.ID, req.Access, req.Projects, req.Environments)
 	if !ok {
 		return
 	}
