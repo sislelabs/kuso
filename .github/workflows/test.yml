@@ -222,10 +222,11 @@ jobs:
           python3 -c 'import yaml' 2>/dev/null || sudo apt-get install -y python3-yaml
 
       # Static checks: operator RBAC covers every kind the charts render,
-      # YAML-ambiguous names (2026, no, on) render quoted, and the release
-      # CRD guard still flags every breaking schema change.
+      # YAML-ambiguous names (2026, no, on) render quoted, no string field
+      # of a CR can inject YAML into a chart, and the release CRD guard
+      # still flags every breaking schema change.
       - name: chart checks
-        run: python3 hack/chart-check.py rbac names
+        run: python3 hack/chart-check.py rbac names inject
 
       - name: CRD guard fixtures
         run: python3 hack/crd_guard_test.py

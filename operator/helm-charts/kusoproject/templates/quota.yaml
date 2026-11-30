@@ -12,7 +12,7 @@ kind: ResourceQuota
 metadata:
   {{- /* Project ns, like the netpols: in the release ns (kuso) one
          project's quota would cap every project and kuso itself. */}}
-  namespace: {{ .Values.namespace | default .Release.Namespace }}
+  namespace: {{ .Values.namespace | default .Release.Namespace | quote }}
   name: {{ .Release.Name }}-quota
   labels:
     {{- include "kusoproject.labels" . | nindent 4 }}
@@ -34,7 +34,7 @@ spec:
 apiVersion: v1
 kind: LimitRange
 metadata:
-  namespace: {{ .Values.namespace | default .Release.Namespace }}
+  namespace: {{ .Values.namespace | default .Release.Namespace | quote }}
   name: {{ .Release.Name }}-limits
   labels:
     {{- include "kusoproject.labels" . | nindent 4 }}

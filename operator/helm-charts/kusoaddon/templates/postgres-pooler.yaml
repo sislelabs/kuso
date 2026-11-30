@@ -45,6 +45,13 @@ pod restart to re-render — rare, operator-driven, acceptable.
 {{- $backendPort := "5432" -}}
 {{- if $externalPooled -}}
 {{- $backendHost = required "pooler.host is required when pooler.externalBackend is set (the external provider's hostname)" .Values.pooler.host -}}
+{{- /* Both land in pgbouncer.ini, where whitespace starts another setting. */ -}}
+{{- if not (regexMatch "^[A-Za-z0-9._:,-]{1,512}$" (toString $backendHost)) -}}
+{{- fail "pooler.host is not a hostname" -}}
+{{- end -}}
+{{- if not (has (toString (.Values.pooler.serverTLSSslmode | default "require")) (list "require" "verify-ca" "verify-full")) -}}
+{{- fail "pooler.serverTLSSslmode must be require, verify-ca or verify-full" -}}
+{{- end -}}
 {{- $backendPort = default "5432" (toString .Values.pooler.port) -}}
 {{- end -}}
 {{- $ini := dict "Values" .Values "authQuery" $authQuery "externalPooled" $externalPooled "backendHost" $backendHost "backendPort" $backendPort -}}

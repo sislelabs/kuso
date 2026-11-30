@@ -146,7 +146,7 @@ nodeSelector:
   kubernetes.io/arch: amd64
   {{- end }}
   {{- range $k, $v := $valueLabels }}
-  {{ printf "kuso.sislelabs.com/%s" $k }}: {{ $v | quote }}
+  {{ printf "kuso.sislelabs.com/%s" $k | quote }}: {{ $v | quote }}
   {{- end }}
 {{- end }}
 {{- if or .nodes $flagLabels }}

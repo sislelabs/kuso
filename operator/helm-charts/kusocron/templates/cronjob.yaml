@@ -20,7 +20,7 @@ spec:
      otherwise pin every http cron suspended forever. Only apply the
      guard to non-http kinds, which do carry a service/command image. */}}
   suspend: {{ if and (ne (default "service" .Values.kind) "http") (not (.Values.image).repository) }}true{{ else }}{{ .Values.suspend }}{{ end }}
-  concurrencyPolicy: {{ .Values.concurrencyPolicy }}
+  concurrencyPolicy: {{ with .Values.concurrencyPolicy }}{{ . | quote }}{{ end }}
   {{- /* startingDeadlineSeconds bounds how far behind the controller
      will look for missed schedules. Without it, a CronJob that misses
      >100 consecutive schedules (e.g. suspended over a long window, or a
@@ -135,7 +135,7 @@ spec:
           {{- if $valueLabels }}
           nodeSelector:
             {{- range $k, $v := $valueLabels }}
-            {{ printf "kuso.sislelabs.com/%s" $k }}: {{ $v | quote }}
+            {{ printf "kuso.sislelabs.com/%s" $k | quote }}: {{ $v | quote }}
             {{- end }}
           {{- end }}
           {{- if or .nodes $flagLabels }}
@@ -264,8 +264,13 @@ spec:
                   echo "==> ok"
               {{- else }}
               {{- $tagRef := printf "%s:%s" (.Values.image).repository ((.Values.image).tag | default "latest") }}
-              image: "{{ $tagRef }}{{ if and (.Values.image).digest (eq ((.Values.image).digestRef | default "") $tagRef) }}@{{ (.Values.image).digest }}{{ end }}"
-              imagePullPolicy: {{ (.Values.image).pullPolicy }}
+              {{- $ref := $tagRef }}
+              {{- if and (.Values.image).digest (eq ((.Values.image).digestRef | default "") $tagRef) }}
+              {{- if not (regexMatch "^sha256:[a-f0-9]{64}$" (toString (.Values.image).digest)) }}{{ fail "image.digest is not a sha256 digest" }}{{ end }}
+              {{- $ref = printf "%s@%s" $tagRef (.Values.image).digest }}
+              {{- end }}
+              image: {{ $ref | quote }}
+              imagePullPolicy: {{ with (.Values.image).pullPolicy }}{{ . | quote }}{{ end }}
               command:
                 {{- range .Values.command }}
                 - {{ . | quote }}

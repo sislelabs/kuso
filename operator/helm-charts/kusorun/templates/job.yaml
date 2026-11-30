@@ -74,7 +74,7 @@ spec:
       {{- if $valueLabels }}
       nodeSelector:
         {{- range $k, $v := $valueLabels }}
-        {{ printf "kuso.sislelabs.com/%s" $k }}: {{ $v | quote }}
+        {{ printf "kuso.sislelabs.com/%s" $k | quote }}: {{ $v | quote }}
         {{- end }}
       {{- end }}
       {{- if or .nodes $flagLabels }}
@@ -133,8 +133,13 @@ spec:
       containers:
         - name: run
           {{- $tagRef := printf "%s:%s" (.Values.image).repository (.Values.image).tag }}
-          image: "{{ $tagRef }}{{ if and (.Values.image).digest (eq ((.Values.image).digestRef | default "") $tagRef) }}@{{ (.Values.image).digest }}{{ end }}"
-          imagePullPolicy: {{ (.Values.image).pullPolicy }}
+          {{- $ref := $tagRef }}
+          {{- if and (.Values.image).digest (eq ((.Values.image).digestRef | default "") $tagRef) }}
+          {{- if not (regexMatch "^sha256:[a-f0-9]{64}$" (toString (.Values.image).digest)) }}{{ fail "image.digest is not a sha256 digest" }}{{ end }}
+          {{- $ref = printf "%s@%s" $tagRef (.Values.image).digest }}
+          {{- end }}
+          image: {{ $ref | quote }}
+          imagePullPolicy: {{ with (.Values.image).pullPolicy }}{{ . | quote }}{{ end }}
           {{- /* Same rendering as kusoenvironment's app container: the
                  service's opt-in relaxation (spec.securityContext) on top
                  of drop ALL. */}}

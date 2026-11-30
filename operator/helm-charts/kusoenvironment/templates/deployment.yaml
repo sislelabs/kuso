@@ -181,7 +181,7 @@ spec:
       {{- if $valueLabels }}
       nodeSelector:
         {{- range $k, $v := $valueLabels }}
-        {{ printf "kuso.sislelabs.com/%s" $k }}: {{ $v | quote }}
+        {{ printf "kuso.sislelabs.com/%s" $k | quote }}: {{ $v | quote }}
         {{- end }}
       {{- end }}
       {{- if or .nodes $flagLabels }}
@@ -295,8 +295,13 @@ spec:
                honoured only while digestRef still names this repository:tag,
                so a merge-patched tag (rollback) drops a stale pin. */}}
           {{- $tagRef := printf "%s:%s" $image.repository ($image.tag | default "latest") }}
-          image: "{{ $tagRef }}{{ if and $image.digest (eq ($image.digestRef | default "") $tagRef) }}@{{ $image.digest }}{{ end }}"
-          imagePullPolicy: {{ $image.pullPolicy }}
+          {{- $ref := $tagRef }}
+          {{- if and $image.digest (eq ($image.digestRef | default "") $tagRef) }}
+          {{- if not (regexMatch "^sha256:[a-f0-9]{64}$" (toString $image.digest)) }}{{ fail "image.digest is not a sha256 digest" }}{{ end }}
+          {{- $ref = printf "%s@%s" $tagRef $image.digest }}
+          {{- end }}
+          image: {{ $ref | quote }}
+          imagePullPolicy: {{ with $image.pullPolicy }}{{ . | quote }}{{ end }}
           securityContext:
             allowPrivilegeEscalation: {{ if and .Values.securityContext .Values.securityContext.allowPrivilegeEscalation }}true{{ else }}false{{ end }}
             capabilities:

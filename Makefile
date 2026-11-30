@@ -164,7 +164,7 @@ verify: typecheck test verify-parity verify-sandbox chart-check
 # chart-check: the text-level chart/CRD checks from CI's `charts` job
 # (operator RBAC coverage, YAML-ambiguous names, CRD guard fixtures).
 chart-check:
-	@python3 hack/chart-check.py rbac names
+	@python3 hack/chart-check.py rbac names inject
 	@python3 hack/crd_guard_test.py
 
 # chart-apiserver: CI's apiserver dry-run against a throwaway kind cluster.
