@@ -29,6 +29,7 @@ export {
   getPitr,
   setPitr,
   restorePitr,
+  purgePitr,
   pitrQueryKey,
   toLocalInput,
   fromLocalInput,
@@ -36,6 +37,19 @@ export {
   inWindows,
   utcText,
 } from "./pitr";
+export {
+  getUpgrade,
+  startUpgrade,
+  switchUpgrade,
+  rollbackUpgrade,
+  upgradeQueryKey,
+  upgradeSupported,
+  upgradeTargets,
+  upgradePhaseText,
+  canSwitch,
+  canRollBack,
+} from "./upgrade";
+export type { AddonUpgrade, UpgradePhase, StartUpgradeBody } from "./upgrade";
 export type { PitrState, PitrStatus, PitrWindow, PitrRestore } from "./pitr";
 export type { BackupNowState, BackupSummary, BackupsListState } from "./backups";
 export { useAddonHealth, runningImageOf } from "./status";

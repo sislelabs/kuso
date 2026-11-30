@@ -12,6 +12,7 @@ export interface CreateAddonBody {
   version?: string;
   ha?: boolean;
   storageSize?: string;
+  variant?: "pgvector" | "postgis";
   tls?: "disable" | "require";
 }
 

@@ -90,6 +90,7 @@ export function AddAddonDialog({ project, open, onClose }: Props) {
   const [version, setVersion] = useState<string>("");
   const [ha, setHA] = useState(false);
   const [storageSize, setStorageSize] = useState<string>("");
+  const [variant, setVariant] = useState<"" | "pgvector" | "postgis">("");
   // requireTLS opts a managed postgres addon into in-cluster wire TLS
   // (spec.tls=require) so its conn string advertises sslmode=require —
   // for apps that mandate encrypted DB connections in production.
@@ -169,6 +170,7 @@ export function AddAddonDialog({ project, open, onClose }: Props) {
         if (ha) body.ha = true;
         if (storageSize.trim()) body.storageSize = storageSize.trim();
         if (kind === "postgres" && requireTLS) body.tls = "require";
+        if (kind === "postgres" && variant) body.variant = variant;
       }
       return createAddon(project, body);
     },
@@ -429,6 +431,29 @@ export function AddAddonDialog({ project, open, onClose }: Props) {
                           />
                         </div>
                       </div>
+                      {kind === "postgres" && (
+                        <div>
+                          <label htmlFor="addon-variant" className="text-xs font-medium text-[var(--text-tertiary)]">
+                            variant
+                          </label>
+                          <Select
+                            id="addon-variant"
+                            size="sm"
+                            value={variant}
+                            onChange={(e) => {
+                              const v = e.target.value;
+                              if (v === "" || v === "pgvector" || v === "postgis") setVariant(v);
+                            }}
+                          >
+                            <option value="">Standard</option>
+                            <option value="pgvector">pgvector</option>
+                            <option value="postgis">PostGIS (amd64 nodes)</option>
+                          </Select>
+                          <p className="mt-1 text-xs text-[var(--text-tertiary)]">
+                            The extension is created for you. Versions 16 to 18, not with high availability.
+                          </p>
+                        </div>
+                      )}
                       <label className="flex items-center gap-2 font-mono text-xs text-[var(--text-secondary)]">
                         <input
                           type="checkbox"

@@ -177,19 +177,19 @@ const ADDON_BLAST: Record<string, BlastInfo> = {
   version: {
     level: "danger",
     message:
-      "Engine version is immutable post-create. The only path is: backup → delete → create new → restore.",
+      "Engine version is immutable post-create. Postgres moves to a newer major by copying into a new addon (below).",
   },
   size: {
-    level: "danger",
-    message: "Tier/size is immutable — the StatefulSet PVC template can't change in place.",
+    level: "warn",
+    message: "Restarts the addon. With no storage size set, a bigger tier also needs a bigger disk.",
   },
   ha: {
     level: "danger",
     message: "The HA toggle is immutable post-create — recreate the addon to change it.",
   },
   storageSize: {
-    level: "danger",
-    message: "Storage size is immutable — the PVC template can't grow in place.",
+    level: "warn",
+    message: "Can only grow, and only where the storage supports it; otherwise it is refused with the reason.",
   },
   database: {
     level: "danger",
