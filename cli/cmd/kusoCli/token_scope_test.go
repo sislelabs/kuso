@@ -28,6 +28,28 @@ func TestTokenCreateScope(t *testing.T) {
 	}
 }
 
+func TestTokenCreateEnv(t *testing.T) {
+	answer := `{"name":"agent","token":"jwt.x.y","expiresAt":"2027-01-01T00:00:00Z","access":"full","projects":[],"environments":["staging"]}`
+	p := newParityServer(t, map[string]string{"POST /api/tokens/my": answer})
+	tokenCreateEnv = nil
+	t.Cleanup(func() { tokenCreateEnv = nil })
+	out, err := runParity(t, "token", "create", "--name", "agent", "--env", "staging")
+	if err != nil || !strings.Contains(out, "jwt.x.y") || !strings.Contains(out, "full access in staging") {
+		t.Fatalf("create: %v\n%s", err, out)
+	}
+	body := p.find(t, "POST", "/api/tokens/my").Body
+	if body["access"] != "full" || !reflect.DeepEqual(body["environments"], []any{"staging"}) {
+		t.Errorf("body: %v", body)
+	}
+	// A server that knows projects but not environments.
+	newParityServer(t, map[string]string{"POST /api/tokens/my": strings.Replace(answer, `,"environments":["staging"]`, "", 1)})
+	tokenCreateEnv = nil
+	out, err = runParity(t, "token", "create", "--name", "agent", "--env", "staging")
+	if err == nil || strings.Contains(out+err.Error(), "jwt.x.y") {
+		t.Errorf("wider token handed out: %v\n%s", err, out)
+	}
+}
+
 // An older server ignores the scope and issues a full token; the CLI must
 // not hand that out as a scoped one.
 func TestTokenCreateRefusesUnscopedAnswer(t *testing.T) {

@@ -12,6 +12,9 @@ type CreateTokenRequest struct {
 	Access string `json:"access,omitempty"`
 	// Projects limits the token; empty is every project its owner can reach.
 	Projects []string `json:"projects,omitempty"`
+	// Environments limits the token to environments with those names, or
+	// "non-production"; empty is every environment.
+	Environments []string `json:"environments,omitempty"`
 }
 
 func (k *KusoClient) ListTokens() (*resty.Response, error) {
