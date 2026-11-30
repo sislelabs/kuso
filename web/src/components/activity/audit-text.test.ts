@@ -9,6 +9,10 @@ describe("auditActionLabel", () => {
     expect(auditActionLabel("service.terminal")).toBe("Opened a terminal");
     expect(auditActionLabel("user.instance-role.update")).toBe("Changed a user's role");
     expect(auditActionLabel("widget.frob_now")).toBe("Widget frob now");
+    expect(auditActionLabel("token.revoke")).toBe("Revoked a token");
+    expect(auditActionLabel("user.create")).toBe("Created a user");
+    expect(auditActionLabel("invite.create")).toBe("Created an invite");
+    expect(auditActionLabel("service.applyChanges")).toBe("Applied staged changes");
     expect(auditActionLabel("")).toBe("Event");
   });
 });

@@ -13,7 +13,8 @@ import { SettingsPage } from "@/components/settings/SettingsPage";
 import { SettingsNotice } from "@/components/settings/SettingsSection";
 import { UserBadge } from "@/components/activity/UserBadge";
 import { AuditMessage } from "@/components/activity/AuditMessage";
-import { auditActionLabel } from "@/components/activity/audit-text";
+import { auditActionLabel, auditIsNotable } from "@/components/activity/audit-text";
+import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { cn } from "@/lib/utils";
 import { collapseRuns } from "@/lib/collapse-runs";
@@ -24,7 +25,7 @@ import { collapseRuns } from "@/lib/collapse-runs";
 function actionTone(action: string, severity: string): string {
   if (/(_read|\.read|download)$/.test(action)) return "text-[var(--text-primary)]";
   if (severity === "error") return "text-[var(--error)]";
-  if (severity === "warn" || severity === "warning") return "text-[var(--warning)]";
+  if ((severity === "warn" || severity === "warning") && auditIsNotable(action)) return "text-[var(--warning)]";
   return "text-[var(--text-primary)]";
 }
 
@@ -119,9 +120,7 @@ export default function ActivityPage() {
             Instance-wide audit needs admin. Set the project filter to see entries for projects you can access.
           </SettingsNotice>
         ) : (
-          <SettingsNotice tone="error" title="Couldn't load the audit log">
-            {(query.error as Error).message}
-          </SettingsNotice>
+          <QueryErrorState what="the audit log" error={query.error} onRetry={() => void query.refetch()} />
         )
       ) : filtered.length === 0 ? (
         <EmptyState title="No matching entries" description="Nothing in the audit log matches these filters." className="p-8" />
@@ -129,7 +128,7 @@ export default function ActivityPage() {
         <div role="table" aria-label="Audit log" className="overflow-hidden rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)]">
           <div
             role="row"
-            className={cn("hidden border-b border-[var(--border-subtle)] px-4 py-2 text-xs font-medium text-[var(--text-secondary)] md:grid", AUDIT_GRID)}
+            className={cn("hidden border-b border-[var(--border-subtle)] px-4 py-2 text-xs font-medium text-[var(--text-secondary)] xl:grid", AUDIT_GRID)}
           >
             <span role="columnheader">When</span>
             <span role="columnheader">Who</span>
@@ -148,7 +147,7 @@ export default function ActivityPage() {
                 >
                   <span
                     role="cell"
-                    className="col-start-2 row-start-1 whitespace-nowrap text-xs text-[var(--text-secondary)] md:col-start-auto md:row-start-auto md:text-sm"
+                    className="col-start-2 row-start-1 whitespace-nowrap text-xs text-[var(--text-secondary)] xl:col-start-auto xl:row-start-auto xl:text-sm"
                     title={
                       r.timestamp
                         ? count > 1 && last.timestamp
@@ -159,10 +158,10 @@ export default function ActivityPage() {
                   >
                     {r.timestamp ? relativeTime(r.timestamp) : "—"}
                   </span>
-                  <span role="cell" className="col-start-1 row-start-1 min-w-0 md:col-start-auto md:row-start-auto">
+                  <span role="cell" className="col-start-1 row-start-1 min-w-0 xl:col-start-auto xl:row-start-auto">
                     <UserBadge id={r.user} />
                   </span>
-                  <span role="cell" className="col-span-2 min-w-0 md:col-span-1">
+                  <span role="cell" className="col-span-2 min-w-0 xl:col-span-1">
                     <span className={cn("text-sm", actionTone(r.action, r.severity))} title={r.action}>
                       {auditActionLabel(r.action)}
                     </span>
@@ -175,10 +174,10 @@ export default function ActivityPage() {
                       </span>
                     )}
                   </span>
-                  <span role="cell" className="col-span-2 min-w-0 truncate text-xs text-[var(--text-secondary)] md:col-span-1 md:text-sm" title={r.resource ? `${target} (${r.resource})` : target}>
+                  <span role="cell" className="col-span-2 min-w-0 truncate text-xs text-[var(--text-secondary)] xl:col-span-1 xl:text-sm" title={r.resource ? `${target} (${r.resource})` : target}>
                     {target ? <span className="font-mono text-xs">{target}</span> : <span className="text-[var(--text-tertiary)]">—</span>}
                   </span>
-                  <span role="cell" className="col-span-2 min-w-0 text-xs text-[var(--text-secondary)] md:col-span-1 md:text-sm">
+                  <span role="cell" className="col-span-2 min-w-0 text-xs text-[var(--text-secondary)] xl:col-span-1 xl:text-sm">
                     {r.message ? <AuditMessage action={r.action} message={r.message} /> : <span className="text-[var(--text-tertiary)]">—</span>}
                   </span>
                 </div>
@@ -198,7 +197,7 @@ export default function ActivityPage() {
 }
 
 const AUDIT_GRID =
-  "md:grid-cols-[84px_minmax(0,140px)_minmax(0,180px)_minmax(0,160px)_minmax(0,1fr)] md:items-center md:gap-4";
+  "xl:grid-cols-[84px_minmax(0,130px)_minmax(0,170px)_minmax(0,160px)_minmax(0,1fr)] xl:items-center xl:gap-4";
 
 function FilterInput({
   label,
