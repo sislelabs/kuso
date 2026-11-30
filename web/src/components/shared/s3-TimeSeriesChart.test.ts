@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { niceTicks, seriesMarks, seriesShape, timeTicks, yAxisWidth } from "./s3-TimeSeriesChart";
+import { axisLabels, niceTicks, seriesMarks, seriesShape, timeTicks, yAxisWidth } from "./s3-TimeSeriesChart";
 import type { Point } from "./s3-TimeSeriesChart";
 
 describe("niceTicks", () => {
@@ -86,5 +86,11 @@ describe("seriesMarks", () => {
     const ms = seriesMarks(seriesShape(pts, step * 2.5), true);
     expect(kinds(ms)).toEqual(["area:30", "area:30", "line:30", "line:30", "dot:1"]);
     expect(kinds(seriesMarks(seriesShape(pts, step * 2.5), false))).toEqual(["line:30", "line:30", "dot:1"]);
+  });
+});
+
+describe("axisLabels", () => {
+  it("prints 0 at the baseline and never repeats a label", () => {
+    expect(axisLabels([0, 0.2, 0.4, 2], (v) => (v < 1 ? "<1 mCPU" : `${v} mCPU`))).toEqual(["0", "<1 mCPU", "", "2 mCPU"]);
   });
 });

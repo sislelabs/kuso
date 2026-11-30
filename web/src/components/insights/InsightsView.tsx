@@ -84,7 +84,7 @@ function Delta({ effect, def }: { effect: DeployEffect | null; def: MetricDef })
 }
 
 function Spark({ points, empty }: { points: InsightsPoint[]; empty: string }) {
-  if (points.length < 2) return <span className="w-14 shrink-0 text-right text-[11px] text-[var(--text-placeholder)]">{empty}</span>;
+  if (points.length === 0) return <span className="w-14 shrink-0 text-right text-2xs text-[var(--text-tertiary)]">{empty}</span>;
   const W = 56;
   const H = 16;
   const t0 = points[0][0];

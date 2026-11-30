@@ -38,7 +38,7 @@ function formatPercent(v: number): string {
 }
 
 export const METRICS: readonly MetricDef[] = [
-  { key: "requests", label: "Requests", format: formatRate, tick: formatRate, source: "traffic", higherIsWorse: false },
+  { key: "requests", label: "Requests", format: formatRate, tick: formatRate, source: "traffic", higherIsWorse: false, tickUnit: 0.1 },
   { key: "cpu", label: "CPU", format: formatCpu, tick: formatCpu, source: "usage", higherIsWorse: true },
   { key: "memory", label: "Memory", format: formatMemory, tick: formatMemory, source: "usage", higherIsWorse: true, tickUnit: MiB },
   { key: "p95", label: "p95 latency", format: formatLatency, tick: formatLatency, source: "traffic", higherIsWorse: true },
