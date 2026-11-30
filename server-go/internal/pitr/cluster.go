@@ -233,11 +233,31 @@ func RestoreStatus(ctx context.Context, kc *kube.Client, ns string, cr *kube.Kus
 		// Not over until the copy has lost its internet access, so the
 		// restart that takes doesn't come after a "done".
 		res.Phase, res.Message = RestoreRunning, restoreSealing
+	} else if res.Phase == RestoreDone && !podReady(p) {
+		// "done" means it can be queried.
+		res.Phase, res.Message = RestoreRunning, restoreStarting
+		for _, c := range p.Status.ContainerStatuses {
+			if w := c.State.Waiting; w != nil && w.Reason != "" && w.Reason != "PodInitializing" && w.Reason != "ContainerCreating" {
+				res.Message += ": " + strings.TrimSpace(w.Reason+" "+w.Message)
+			}
+		}
 	}
 	return &res, nil
 }
 
-const restoreSealing = "restored; restarting the copy without internet access"
+const (
+	restoreSealing  = "restored; restarting the copy without internet access"
+	restoreStarting = "restored; the database is starting"
+)
+
+func podReady(p *corev1.Pod) bool {
+	for _, c := range p.Status.Conditions {
+		if c.Type == corev1.PodReady {
+			return c.Status == corev1.ConditionTrue
+		}
+	}
+	return false
+}
 
 func fromPod(p *corev1.Pod, res *RestoreResult) {
 	for _, c := range p.Status.InitContainerStatuses {
