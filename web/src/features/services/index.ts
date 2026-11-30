@@ -80,6 +80,7 @@ export type {
   CreateRunRequest,
   StorageClassOption,
   EnvAccess,
+  EnvIPAllowList,
   EnvMaintenance,
   EnvPasswordResult,
 } from "./api";

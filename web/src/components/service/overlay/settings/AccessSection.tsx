@@ -4,17 +4,18 @@ import { useId, useState } from "react";
 import { Lock } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { CopyButton } from "@/components/ui/copy-button";
 import { Input } from "@/components/ui/input";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { useEnvAccess, useEnvAccessMutations, type EnvAccess } from "@/features/services";
 import { toastError } from "@/lib/errors";
 import type { KusoEnvironment } from "@/types/projects";
-import { Callout, Code, Field, FieldGrid, Section, WithSuffix, inputClass, monoInputClass, textareaClass } from "./_primitives";
-import { MAX_MESSAGE, accessStatus, maintenanceBody, messageError, minutesError, passwordError, usernameError } from "./accessForm";
+import { Callout, Code, Field, FieldGrid, Section, WithSuffix, inputClass, textareaClass } from "./_primitives";
+import { MAX_MESSAGE, accessStatus, maintenanceBody, messageError, minutesError } from "./accessForm";
+import { AllowListControl } from "./AllowListControl";
+import { PasswordEditor } from "./PasswordEditor";
 
-// AccessSection: password protection and maintenance mode for the viewed
-// environment only. Both apply on click and neither restarts pods.
+// AccessSection: password, IP allowlist and maintenance mode for the viewed
+// environment only. All apply on click and none restarts pods.
 export function AccessSection({
   project,
   service,
@@ -54,7 +55,7 @@ export function AccessSection({
         </Callout>
       ) : preview ? (
         <Callout>
-          Preview environments take their password from the project&apos;s preview settings and have no maintenance mode.
+          Preview environments take their password from the project&apos;s preview settings and have no IP allowlist or maintenance mode.
         </Callout>
       ) : access.isError && !access.data ? (
         <p className="text-xs text-[var(--text-tertiary)]">Couldn&apos;t load access settings. A newer kuso server may be needed.</p>
@@ -64,6 +65,19 @@ export function AccessSection({
         <>
           <PasswordControl project={project} service={service} envName={envName} access={access.data} canWrite={canWrite} />
           <div className="border-t border-[var(--border-subtle)]" />
+          {access.data.ipAllowList && (
+            <>
+              <AllowListControl
+                key={JSON.stringify(access.data.ipAllowList.ranges ?? [])}
+                project={project}
+                service={service}
+                envName={envName}
+                list={access.data.ipAllowList}
+                canWrite={canWrite}
+              />
+              <div className="border-t border-[var(--border-subtle)]" />
+            </>
+          )}
           <MaintenanceControl
             key={JSON.stringify(access.data.maintenance)}
             project={project}
@@ -88,144 +102,16 @@ interface ControlProps {
 
 function PasswordControl({ project, service, envName, access, canWrite }: ControlProps) {
   const { setPassword, clearPassword } = useEnvAccessMutations(project, service, envName);
-  const ids = useId();
-  const on = access.password.enabled;
-  const [editing, setEditing] = useState(false);
-  const [removing, setRemoving] = useState(false);
-  const [username, setUsername] = useState(access.password.username ?? "");
-  const [password, setPasswordText] = useState("");
-  // The generated password: held here until dismissed, never refetched.
-  const [issued, setIssued] = useState<{ username: string; password: string } | null>(null);
-
-  const userErr = usernameError(username);
-  const pwErr = passwordError(password);
-
-  const save = async () => {
-    try {
-      const out = await setPassword.mutateAsync({
-        ...(username.trim() ? { username: username.trim() } : {}),
-        ...(password ? { password } : {}),
-      });
-      setIssued(out.password ? { username: out.username, password: out.password } : null);
-      setPasswordText("");
-      setEditing(false);
-      toast.success(on ? "Password changed" : `Password set. ${envName} asks for it within a few seconds.`);
-    } catch (e) {
-      toastError(e, "Couldn't set the password");
-    }
-  };
-
-  const remove = async () => {
-    try {
-      await clearPassword.mutateAsync();
-      setIssued(null);
-      toast.success(`Password removed. ${envName} is public within a few seconds.`);
-    } catch (e) {
-      toastError(e, "Couldn't remove the password");
-    } finally {
-      setRemoving(false);
-    }
-  };
-
   return (
-    <Field
-      label="Password"
-      hint={
-        on ? (
-          <>
-            Visitors must sign in{access.password.username ? <> as <Code>{access.password.username}</Code></> : null}.
-          </>
-        ) : (
-          "Off. Anyone with the URL can open it."
-        )
-      }
-    >
-      {issued && (
-        <div className="rounded-md border border-[var(--success)]/40 bg-[var(--success-subtle)] p-3 text-xs">
-          <p className="text-[var(--text-primary)]">Copy the password now. kuso never shows it again.</p>
-          <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1">
-            <dt className="text-[var(--text-secondary)]">Username</dt>
-            <dd className="font-mono text-[var(--text-primary)]">{issued.username}</dd>
-            <dt className="text-[var(--text-secondary)]">Password</dt>
-            <dd className="flex min-w-0 items-center gap-1 font-mono text-[var(--text-primary)]">
-              <span className="min-w-0 break-all">{issued.password}</span>
-              <CopyButton value={issued.password} label="Copy password" />
-            </dd>
-          </dl>
-          <Button type="button" variant="ghost" size="sm" className="mt-2" onClick={() => setIssued(null)}>
-            Dismiss
-          </Button>
-        </div>
-      )}
-      {canWrite && editing ? (
-        <form
-          className="space-y-3"
-          autoComplete="off"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!userErr && !pwErr) void save();
-          }}
-        >
-          <FieldGrid>
-            <Field label="Username" htmlFor={`${ids}-user`} hint={userErr ?? "Blank uses visitor."}>
-              <Input
-                id={`${ids}-user`}
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                aria-invalid={!!userErr}
-                autoComplete="off"
-                spellCheck={false}
-                placeholder="visitor"
-                className={monoInputClass}
-              />
-            </Field>
-            <Field label="Password" htmlFor={`${ids}-pw`} hint={pwErr ?? "Blank generates one. 8 characters or more."}>
-              <Input
-                id={`${ids}-pw`}
-                type="password"
-                value={password}
-                onChange={(e) => setPasswordText(e.target.value)}
-                aria-invalid={!!pwErr}
-                autoComplete="new-password"
-                className={monoInputClass}
-              />
-            </Field>
-          </FieldGrid>
-          <Callout tone="warning">
-            The password travels in the <Code>Authorization</Code> header and kuso removes it before the app sees the request. An API
-            here that expects its own <Code>Authorization</Code> header, and webhooks, stop working.
-          </Callout>
-          <div className="flex gap-2">
-            <Button type="submit" size="sm" disabled={setPassword.isPending || !!userErr || !!pwErr}>
-              {setPassword.isPending ? "Saving…" : on ? "Change password" : "Set password"}
-            </Button>
-            <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(false)}>
-              Cancel
-            </Button>
-          </div>
-        </form>
-      ) : canWrite ? (
-        <div className="flex gap-2">
-          <Button type="button" variant="outline" size="sm" onClick={() => setEditing(true)}>
-            {on ? "Change password" : "Set password"}
-          </Button>
-          {on && (
-            <Button type="button" variant="ghost" size="sm" onClick={() => setRemoving(true)}>
-              Remove
-            </Button>
-          )}
-        </div>
-      ) : null}
-      <ConfirmDialog
-        open={removing}
-        title={`Make ${envName} public?`}
-        body={<p className="text-[13px]">Anyone with the URL can open it as soon as the ingress updates.</p>}
-        confirmLabel="Remove password"
-        pending={clearPassword.isPending}
-        onConfirm={() => void remove()}
-        onCancel={() => setRemoving(false)}
-      />
-    </Field>
+    <PasswordEditor
+      enabled={access.password.enabled}
+      username={access.password.username}
+      subject={envName}
+      offHint="Off. Anyone with the URL can open it."
+      canWrite={canWrite}
+      save={setPassword}
+      clear={clearPassword}
+    />
   );
 }
 
