@@ -189,6 +189,13 @@ func (s *Scanner) Scan(ctx context.Context, namespace string) (*Report, error) {
 		}
 	}
 
+	for _, ns := range s.leftoverNamespaces(ctx) {
+		if !seenNS[ns] {
+			seenNS[ns] = true
+			namespaces = append(namespaces, ns)
+		}
+	}
+
 	if iss, ok := s.registryAuthOff(ctx, namespace); ok {
 		rep.Scanned++
 		rep.Issues = append(rep.Issues, iss)

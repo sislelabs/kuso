@@ -110,3 +110,25 @@ func TestDeleteOrphan_DeletesWhenAddonGone(t *testing.T) {
 		t.Errorf("kuso-postgres-conn: got %v, want ErrNotOrphan", err)
 	}
 }
+
+// H5: a deleted project's own namespace dropped out of the orphan scan, so
+// the data left in it became invisible.
+func TestScan_CoversNamespacesOfDeletedProjects(t *testing.T) {
+	t.Parallel()
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
+		kube.GVRAddons: "KusoAddonList", kube.GVRProjects: "KusoProjectList", kube.GVREnvironments: "KusoEnvironmentList",
+	})
+	pvc := addonDataPVC("data-gone-db-0", "kuso-gone", "gone-db")
+	cs := kubefake.NewSimpleClientset(&pvc, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{
+		Name: "kuso-gone", Labels: map[string]string{kube.ManagedByLabel: kube.ManagedByValue}}})
+	rep, err := (&Scanner{Kube: &kube.Client{Dynamic: dyn, Clientset: cs}}).Scan(context.Background(), "kuso")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, iss := range rep.Issues {
+		if iss.Kind == KindOrphanAddonPVC && iss.Resource == "data-gone-db-0" && iss.Namespace == "kuso-gone" {
+			return
+		}
+	}
+	t.Errorf("orphan not reported: %+v", rep.Issues)
+}

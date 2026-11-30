@@ -73,6 +73,27 @@ func (s *Scanner) addonPVCs(ctx context.Context, ns string) ([]corev1.Persistent
 	return list.Items, true
 }
 
+// leftoverNamespaces lists the namespaces kuso manages, so data a deleted
+// project left in its own namespace stays visible. Best-effort.
+func (s *Scanner) leftoverNamespaces(ctx context.Context) []string {
+	if s.Kube == nil || s.Kube.Clientset == nil {
+		return nil
+	}
+	list, err := s.Kube.Clientset.CoreV1().Namespaces().List(ctx, metav1.ListOptions{
+		LabelSelector: kube.ManagedByLabel + "=" + kube.ManagedByValue,
+	})
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for i := range list.Items {
+		if list.Items[i].DeletionTimestamp == nil {
+			out = append(out, list.Items[i].Name)
+		}
+	}
+	return out
+}
+
 // ErrNotOrphan means the resource still has an owning addon (or isn't an
 // addon resource at all) and must not be deleted as an orphan.
 var ErrNotOrphan = errors.New("reconcilehealth: not an orphan")

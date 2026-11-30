@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -717,6 +718,15 @@ func (s *Service) DeleteWithOptions(ctx context.Context, name string, opts Delet
 	if err := s.deleteProjectCRs(ctx, kube.GVRCrons, ns, name); err != nil {
 		return err
 	}
+	// Data of addons deleted earlier: only their kept conn Secrets, which
+	// the sweep below removes, say whose it is.
+	var retained retainedAddonData
+	if opts.PurgeData {
+		var rerr error
+		if retained, rerr = s.retainedAddonData(ctx, name, ns, deletedAddons, cleanupFail); rerr != nil {
+			return fmt.Errorf("purge-data: %w", rerr)
+		}
+	}
 	// Project-scoped Secrets created imperatively by kuso-server (NOT by
 	// any helm chart, so the operator's CR-delete cascade never reaches
 	// them). Left behind, they orphan in the shared `kuso` namespace and
@@ -843,12 +853,15 @@ func (s *Service) DeleteWithOptions(ctx context.Context, name string, opts Delet
 		}
 		// HA Postgres replica PVCs belong to the kept CNPG Cluster and
 		// carry neither label swept below; deleting the Cluster cascades them.
-		for _, addonFQN := range deletedPostgres {
+		for _, addonFQN := range append(deletedPostgres, retained.addons...) {
 			if err := addons.PurgeHAPostgres(ctx, s.Kube, ns, addonFQN); err != nil {
 				cleanupFail("CNPGCluster", addonFQN, err)
 			}
 		}
 		seen := map[string]bool{}
+		for _, pvc := range retained.pvcs {
+			seen[pvc] = true
+		}
 		// Pass 1: project-label sweep. Catches non-StatefulSet PVCs
 		// (chart Deployments + future addons that DO propagate the
 		// project label).
@@ -895,6 +908,83 @@ func (s *Service) DeleteWithOptions(ctx context.Context, name string, opts Delet
 		return fmt.Errorf("%w: project %s deleted, but cleanup left orphans: %w", ErrCleanupOrphans, name, errors.Join(cleanupErrs...))
 	}
 	return nil
+}
+
+// retainedAddonData is what earlier addon deletes left of a project.
+type retainedAddonData struct {
+	addons []string
+	pvcs   []string
+}
+
+// retainedAddonData finds the kept data of addons project deleted before
+// it was deleted itself. In a namespace only this project uses that is
+// every addon volume without a live addon. In a shared one the kept conn
+// Secret's project label decides; a volume without one that looks like
+// this project's is reported, not deleted.
+func (s *Service) retainedAddonData(ctx context.Context, project, ns string, deleted []string, fail func(kind, name string, err error)) (retainedAddonData, error) {
+	var out retainedAddonData
+	if s.Kube.Clientset == nil {
+		return out, nil
+	}
+	live, err := s.Kube.ListKusoAddons(ctx, ns)
+	if err != nil {
+		return out, fmt.Errorf("list addons: %w", err)
+	}
+	foreign := map[string]bool{}
+	for i := range live {
+		if live[i].Labels[labelProject] != project {
+			foreign[live[i].Name] = true
+		}
+	}
+	secs, err := s.Kube.Clientset.CoreV1().Secrets(ns).List(ctx, metav1.ListOptions{LabelSelector: "app.kubernetes.io/name=kusoaddon"})
+	if err != nil {
+		return out, fmt.Errorf("list connection secrets: %w", err)
+	}
+	owner := map[string]string{}
+	for _, fqn := range deleted {
+		owner[fqn] = project
+	}
+	for i := range secs.Items {
+		sec := &secs.Items[i]
+		if fqn := sec.Labels["app.kubernetes.io/instance"]; fqn != "" && sec.Name == fqn+"-conn" {
+			owner[fqn] = sec.Labels[labelProject]
+		}
+	}
+	exclusive := ns != s.Namespace
+	all, err := s.Kube.ListKusoProjects(ctx, s.Namespace)
+	if err != nil {
+		return out, fmt.Errorf("list projects: %w", err)
+	}
+	for i := range all {
+		if all[i].Name != project && all[i].Spec.Namespace == ns {
+			exclusive = false
+		}
+	}
+	for fqn, p := range owner {
+		if p == project && !foreign[fqn] {
+			out.addons = append(out.addons, fqn)
+		}
+	}
+	slices.Sort(out.addons)
+	pvcs, err := s.Kube.Clientset.CoreV1().PersistentVolumeClaims(ns).List(ctx, metav1.ListOptions{LabelSelector: "app.kubernetes.io/name=kusoaddon"})
+	if err != nil {
+		return out, fmt.Errorf("list addon volumes: %w", err)
+	}
+	for i := range pvcs.Items {
+		pvc := &pvcs.Items[i]
+		fqn := pvc.Labels["app.kubernetes.io/instance"]
+		p, known := owner[fqn]
+		switch {
+		case fqn == "" || foreign[fqn] || pvc.DeletionTimestamp != nil:
+		case known && p == project, exclusive:
+			out.pvcs = append(out.pvcs, pvc.Name)
+		case !known && strings.HasPrefix(fqn, project+"-") && pvc.Labels[labelProject] == "":
+			if !slices.ContainsFunc(live, func(a kube.KusoAddon) bool { return a.Name == fqn }) {
+				fail("PVC", pvc.Name, fmt.Errorf("data of a deleted addon %s; no connection secret says whose it is, so it was kept (see kuso health orphans)", fqn))
+			}
+		}
+	}
+	return out, nil
 }
 
 // deleteExternalAddonSecrets mirrors addons.deleteExternalSecrets for the
