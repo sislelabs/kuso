@@ -18,6 +18,8 @@ import { SERVICE_DISPLAY_NAME_RE, friendlyApiError, serviceSlugError } from "@/f
 import { useRegistryCredentials } from "@/features/registry-credentials";
 import { addonLabel } from "@/components/addon/AddonIcon";
 import { SIZE_NONE, sizingBody, type SizingInput } from "@/features/services/createSizing";
+import { CommandPreview } from "@/components/shared/CommandPreview";
+import { parseCommand } from "@/lib/command";
 import { buildCreateServiceBody, createPortProblem } from "@/features/services/createServiceBody";
 import { createServiceWithEnv } from "@/features/services/createServiceFlow";
 import { listPodSizes } from "@/features/cluster-config/api";
@@ -136,6 +138,7 @@ export function AddServiceView() {
     repo?: string;
     runtime?: string;
     fromService?: string;
+    command?: string;
     sizing?: string;
     env?: string;
     port?: string;
@@ -280,6 +283,10 @@ export function AddServiceView() {
     if (source === "image" || kind === "web") errs.port = createPortProblem(port);
     if (source === "repo" && kind === "worker" && !fromService) errs.fromService = "Pick the service whose image this worker runs.";
     if (source === "repo" && picked && kind === "web" && !runtime) errs.runtime = "Pick a runtime.";
+    if (source === "repo" && kind === "worker" && command.trim()) {
+      const parsed = parseCommand(command);
+      if (parsed.kind === "error") errs.command = parsed.error;
+    }
     const sized = sizingBody(sizing, podSizes.data ?? []);
     if ("error" in sized) errs.sizing = sized.error;
     if (env.errors.length > 0) {
@@ -822,6 +829,7 @@ export function AddServiceView() {
                             className={monoInputClass}
                           />
                         </FormField>
+                        <CommandPreview value={command} />
                       </>
                     )}
                   </>

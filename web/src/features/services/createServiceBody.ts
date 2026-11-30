@@ -1,3 +1,4 @@
+import { requireCommand } from "@/lib/command";
 import { slugifyServiceName } from "./slug";
 import type { SizingBody } from "./createSizing";
 
@@ -114,7 +115,7 @@ export function buildCreateServiceBody(input: CreateServiceInput): CreateService
   const runtime = input.kind === "worker" ? "worker" : input.runtime;
   const path = input.repo.path?.trim();
   const token = input.repo.token?.trim();
-  const command = input.command?.trim().split(/\s+/).filter(Boolean) ?? [];
+  const command = input.command?.trim() ? requireCommand(input.command) : [];
   const dockerfile = input.dockerfile?.trim();
   return {
     ...base,

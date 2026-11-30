@@ -66,13 +66,14 @@ type ProjectsAPI interface {
 	ApplyServiceChanges(ctx context.Context, project, service string, req projects.ServiceChangesRequest) (*projects.ServiceChangesResult, error)
 	GetEnv(ctx context.Context, project, service string) ([]projects.EnvVar, error)
 	GetEnvScoped(ctx context.Context, project, service, envName string, reveal bool) ([]projects.EnvVar, error)
+	GetEnvForEnv(ctx context.Context, project, service, envName string, reveal bool) ([]projects.EnvVar, error)
 	// GetEnvRevealed resolves every value to plaintext (admin-only reveal).
 	GetEnvRevealed(ctx context.Context, project, service string) ([]projects.EnvVar, error)
 	// ResolveEnv is one environment's full plaintext environment (secrets:read).
 	ResolveEnv(ctx context.Context, project, service, envName string) (*projects.ResolvedEnv, error)
 	SetEnvWithOpts(ctx context.Context, project, service string, envVars []projects.EnvVar, opts projects.SetEnvOpts) error
 	GetDetectedEnv(ctx context.Context, project, service string) ([]string, string, error)
-	GetDrift(ctx context.Context, project, service string) (*projects.DriftReport, error)
+	GetDrift(ctx context.Context, project, service, envName string) (*projects.DriftReport, error)
 	// Per-service shared-secret subscription. See
 	// projects.shared_env_ops.go for the rationale.
 	ListSubscribableSharedKeys(ctx context.Context, project, service string) (*projects.SubscribableSharedKeys, error)

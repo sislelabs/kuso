@@ -2,6 +2,7 @@ package projects
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -192,10 +193,10 @@ func (s *Service) cachedOwnedService(ctx context.Context, ns, project, service s
 	return s.getOwnedService(ctx, ns, project, service)
 }
 
-// GetDrift returns the drift summary for (project, service)'s
-// production env. Always returns a populated report — empty
-// SpecPending + false RolloutPending means everything is in sync.
-func (s *Service) GetDrift(ctx context.Context, project, service string) (*DriftReport, error) {
+// GetDrift returns the drift summary for one of a service's environments
+// ("" = production). Always returns a populated report — empty SpecPending
+// + false RolloutPending means everything is in sync.
+func (s *Service) GetDrift(ctx context.Context, project, service, envName string) (*DriftReport, error) {
 	ns, err := s.namespaceFor(ctx, project)
 	if err != nil {
 		return nil, err
@@ -204,38 +205,22 @@ func (s *Service) GetDrift(ctx context.Context, project, service string) (*Drift
 	if err != nil {
 		return nil, err
 	}
-	// Env CR's metadata.labels carry the SHORT service name
-	// ("kuso-demo-todo-web"), not the FQ form. Helm chart label
-	// templates emit it that way for canvas grouping. Pre-fix, the
-	// FQ-form selector matched zero envs and the drift call hit the
-	// "no production env" early return — UI silently saw an empty
-	// report on every poll, podsStale stayed nil, the badge never
-	// appeared.
-	shortSvc := kube.ServiceShort(project, service)
-	if shortSvc == "" {
-		shortSvc = service
-	}
-	// The env CR itself carries `kuso.sislelabs.com/env=production`
-	// in metadata.labels (set by the server at create time). The
-	// `env-kind` label only lives on chart-rendered children
-	// (Deployment, Service, etc.) — wrong key for the CR list.
-	// Cached typed list (pass-4 P1-1) — drift is polled every 10s
-	// per open service overlay, so hot-path performance matters.
-	envs, err := s.Kube.ListKusoEnvironmentsByLabels(ctx, ns, map[string]string{
-		kube.LabelProject: project,
-		kube.LabelService: shortSvc,
-		kube.LabelEnv:     "production",
-	})
-	if err != nil {
-		return nil, fmt.Errorf("list envs for drift: %w", err)
-	}
 	out := &DriftReport{SpecPending: []string{}, PodsStale: []string{}}
-	if len(envs) == 0 {
-		// No production env yet — likely a freshly-created service.
-		// Not drift; the create flow will land the env CR shortly.
+	// Cached list: drift is polled every 10s per open service page.
+	e, err := s.Kube.ResolveServiceEnv(ctx, ns, project, service, envName)
+	if errors.Is(err, kube.ErrEnvNotFound) {
+		// No env yet: the create flow will land the env CR shortly.
 		return out, nil
 	}
-	env := envs[0]
+	if err != nil {
+		return nil, fmt.Errorf("resolve env for drift: %w", err)
+	}
+	env := *e
+	if e.Spec.Service != kube.ServiceFQN(project, service) {
+		if svc, err = s.cachedOwnedService(ctx, ns, project, shortServiceName(project, e.Spec.Service)); err != nil {
+			return nil, err
+		}
+	}
 	out.EnvName = env.Name
 
 	// Compare propagated fields. The list mirrors what
@@ -358,6 +343,12 @@ func (s *Service) GetDrift(ctx context.Context, project, service string) (*Drift
 		if !reflect.DeepEqual(ResolvePlacement(proj.Spec.Placement, svc.Spec.Placement), env.Spec.Placement) {
 			out.SpecPending = append(out.SpecPending, "placement")
 		}
+	}
+
+	// Named and preview envs keep some of these fields for themselves, so a
+	// difference there isn't pending; only the marker below counts.
+	if !strings.HasSuffix(env.Name, "-production") {
+		out.SpecPending = []string{}
 	}
 
 	// A value change to an existing variable is invisible to the compares

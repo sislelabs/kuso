@@ -88,7 +88,7 @@ func TestGetDrift_PortlessWorkerIsNotPending(t *testing.T) {
 		}),
 		env,
 	)
-	d, err := s.GetDrift(context.Background(), "alpha", "jobs")
+	d, err := s.GetDrift(context.Background(), "alpha", "jobs", "")
 	if err != nil {
 		t.Fatalf("GetDrift: %v", err)
 	}
@@ -144,7 +144,7 @@ func TestGetDrift_SleepingEnvIsNotScalePending(t *testing.T) {
 				}),
 				env,
 			)
-			d, err := s.GetDrift(context.Background(), "alpha", "web")
+			d, err := s.GetDrift(context.Background(), "alpha", "web", "")
 			if err != nil {
 				t.Fatalf("GetDrift: %v", err)
 			}
@@ -182,5 +182,24 @@ func TestCompareDeploymentToEnv_IgnoresFinishedPods(t *testing.T) {
 	env.Spec.Image.Tag = "1.29"
 	if got := compareDeploymentToEnv(context.Background(), s, "kuso", env); len(got) != 1 || got[0] != "image" {
 		t.Fatalf("podsStale = %v, want [image] when the running pod lags the spec", got)
+	}
+}
+
+func TestGetDrift_ReadsTheNamedEnvironment(t *testing.T) {
+	t.Parallel()
+	s := fakeService(t,
+		seedProject("alpha", kube.KusoProjectSpec{}),
+		seedService("alpha", "web", kube.KusoServiceSpec{Port: 9000}),
+		seedEnvWithVars("alpha", "web", "production", "main", "alpha-web-production"),
+		seedEnvWithVars("alpha", "web", "staging", "dev", "alpha-web-staging"),
+	)
+	for env, want := range map[string]string{"": "alpha-web-production", "staging": "alpha-web-staging"} {
+		d, err := s.GetDrift(context.Background(), "alpha", "web", env)
+		if err != nil || d.EnvName != want {
+			t.Errorf("%q: %+v, %v; want %s", env, d, err, want)
+		}
+		if env == "staging" && len(d.SpecPending) != 0 {
+			t.Errorf("staging reports production-only drift: %v", d.SpecPending)
+		}
 	}
 }

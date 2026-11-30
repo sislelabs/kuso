@@ -1,4 +1,4 @@
-import { deriveAddonStatus, deriveCronStatus, deriveServiceStatus, type BuildSummary, type NodeStatus } from "@/features/services";
+import { deriveAddonStatus, deriveCronStatus, deriveServiceStatus, type BuildSummary, type CronStatus, type NodeStatus } from "@/features/services";
 import { cronsForEnv } from "@/features/projects/facts";
 import { describeCron } from "@/lib/format-time";
 import { serviceShortName } from "@/lib/utils";
@@ -101,7 +101,7 @@ export interface RailCron {
 export function railCrons(
   project: string,
   env: string,
-  crons: ReadonlyArray<{ metadata: { name: string }; spec: { service?: string; schedule?: string; suspend?: boolean; displayName?: string } }>,
+  crons: ReadonlyArray<{ metadata: { name: string }; spec: { service?: string; schedule?: string; suspend?: boolean; displayName?: string }; status?: CronStatus }>,
   services: KusoService[],
 ): RailCron[] {
   return cronsForEnv(crons, services, env, project)
@@ -112,7 +112,7 @@ export function railCrons(
         display: c.spec.displayName?.trim() || name,
         schedule: c.spec.schedule ? describeCron(c.spec.schedule) : "",
         service: c.spec.service ? serviceShortName(project, c.spec.service) : undefined,
-        status: deriveCronStatus(c.spec),
+        status: deriveCronStatus(c),
       };
     })
     .sort((a, b) => a.display.localeCompare(b.display));

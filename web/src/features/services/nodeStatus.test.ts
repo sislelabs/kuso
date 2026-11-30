@@ -263,8 +263,15 @@ describe("podServingSplit", () => {
 
 describe("deriveCronStatus", () => {
   it("suspended crons are paused", () => {
-    expect(deriveCronStatus({ suspend: true }).kind).toBe("paused");
-    expect(deriveCronStatus({}).kind).toBe("live");
+    expect(deriveCronStatus({ spec: { suspend: true } }).kind).toBe("paused");
+    expect(deriveCronStatus({ spec: {} })).toMatchObject({ kind: "live", tone: "muted" });
+  });
+
+  it("is never green while the last run failed", () => {
+    const ran = (phase: string) => ({ spec: {}, status: { lastRun: { name: "r", phase } } });
+    expect(deriveCronStatus(ran("Failed"))).toMatchObject({ kind: "crashing", tone: "error" });
+    expect(deriveCronStatus(ran("Running")).label).toBe("Running");
+    expect(deriveCronStatus(ran("Succeeded")).tone).toBe("success");
   });
 });
 

@@ -9,6 +9,7 @@ import { useCanOnProject, Perms } from "@/features/auth";
 import { useSetupStatus } from "@/features/github";
 import { autoDeploySwitchCopy, pushDeployState } from "../AutoDeployBanner";
 import { toastError } from "@/lib/errors";
+import { CommandPreview } from "@/components/shared/CommandPreview";
 import { Input } from "@/components/ui/input";
 import { Section, Field, SwitchField, Callout, Code, EXEC_LOCK_HINT, monoInputClass, type SectionProps } from "./_primitives";
 
@@ -62,6 +63,7 @@ export function DeploySection({
           className={monoInputClass}
           spellCheck={false}
         />
+        <CommandPreview value={state.startCommand} />
       </Field>
       {!isImage && (
         <SwitchField

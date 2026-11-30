@@ -997,7 +997,7 @@ func TestGetDrift_DomainDivergenceIsNotPending(t *testing.T) {
 		}),
 		envSeed,
 	)
-	d, err := s.GetDrift(context.Background(), "alpha", "web")
+	d, err := s.GetDrift(context.Background(), "alpha", "web", "")
 	if err != nil {
 		t.Fatalf("GetDrift: %v", err)
 	}

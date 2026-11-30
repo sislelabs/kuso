@@ -171,7 +171,7 @@ export function ProjectListView({ project, selectedEnv, services, addons, envs, 
             <GroupRow label="Crons" count={cronRows.length} />
             {cronRows.map((c) => {
               const name = c.spec.displayName?.trim() || serviceShortName(project, c.metadata.name);
-              const status = deriveCronStatus(c.spec);
+              const status = deriveCronStatus(c);
               const kind = (c.spec.kind || "service").toLowerCase();
               return (
                 <Row key={c.metadata.name} onOpen={() => setEditCron(c.metadata.name)}>

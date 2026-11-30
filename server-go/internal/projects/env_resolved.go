@@ -72,6 +72,38 @@ func (s *Service) ResolveEnv(ctx context.Context, project, service, envName stri
 		return nil, errors.New("resolve env: no kube client")
 	}
 
+	out := &ResolvedEnv{
+		Environment: env.Name,
+		Name:        env.Labels[labelEnv],
+		Production:  isProductionEnv(env),
+		Vars:        []ResolvedEnvVar{},
+		Unresolved:  []string{},
+		Addons:      []ResolvedAddon{},
+	}
+	if out.Name == "" {
+		out.Name = envName
+	}
+
+	vals, unresolved, err := s.podEnvValues(ctx, project, ns, env)
+	if err != nil {
+		return nil, err
+	}
+	out.Unresolved = append(out.Unresolved, unresolved...)
+	for _, v := range vals {
+		out.Vars = append(out.Vars, v)
+	}
+	sort.Slice(out.Vars, func(i, j int) bool { return out.Vars[i].Name < out.Vars[j].Name })
+	sort.Strings(out.Unresolved)
+
+	if out.Addons, err = s.resolvedAddons(ctx, project, ns, env); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// podEnvValues is what env's app container gets, by name, and the names
+// whose Secret or key is missing.
+func (s *Service) podEnvValues(ctx context.Context, project, ns string, env *kube.KusoEnvironment) (map[string]ResolvedEnvVar, []string, error) {
 	secrets := map[string]map[string]string{}
 	read := func(name string) (map[string]string, error) {
 		if d, ok := secrets[name]; ok {
@@ -93,18 +125,7 @@ func (s *Service) ResolveEnv(ctx context.Context, project, service, envName stri
 		return d, nil
 	}
 
-	out := &ResolvedEnv{
-		Environment: env.Name,
-		Name:        env.Labels[labelEnv],
-		Production:  isProductionEnv(env),
-		Vars:        []ResolvedEnvVar{},
-		Unresolved:  []string{},
-		Addons:      []ResolvedAddon{},
-	}
-	if out.Name == "" {
-		out.Name = envName
-	}
-
+	var unresolved []string
 	// Same order as the kubelet: envFrom (a later Secret wins), then env
 	// (wins over envFrom), expanding references to what came before.
 	vals := map[string]ResolvedEnvVar{}
@@ -114,7 +135,7 @@ func (s *Service) ResolveEnv(ctx context.Context, project, service, envName stri
 	for _, name := range env.Spec.EnvFromSecrets {
 		data, rerr := read(name)
 		if rerr != nil {
-			return nil, rerr
+			return nil, nil, rerr
 		}
 		for k, v := range data {
 			set(k, v, secretSource(project, name))
@@ -134,7 +155,7 @@ func (s *Service) ResolveEnv(ctx context.Context, project, service, envName stri
 		if skr != nil {
 			data, rerr := read(skr.name)
 			if rerr != nil {
-				return nil, rerr
+				return nil, nil, rerr
 			}
 			if v, ok := data[skr.key]; ok {
 				set(e.Name, v, secretSource(project, skr.name))
@@ -143,19 +164,10 @@ func (s *Service) ResolveEnv(ctx context.Context, project, service, envName stri
 		}
 		if len(e.ValueFrom) > 0 {
 			delete(vals, e.Name)
-			out.Unresolved = append(out.Unresolved, e.Name)
+			unresolved = append(unresolved, e.Name)
 		}
 	}
-	for _, v := range vals {
-		out.Vars = append(out.Vars, v)
-	}
-	sort.Slice(out.Vars, func(i, j int) bool { return out.Vars[i].Name < out.Vars[j].Name })
-	sort.Strings(out.Unresolved)
-
-	if out.Addons, err = s.resolvedAddons(ctx, project, ns, env); err != nil {
-		return nil, err
-	}
-	return out, nil
+	return vals, unresolved, nil
 }
 
 // isProductionEnv goes by the group label: spec.kind is "production" on

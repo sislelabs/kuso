@@ -27,6 +27,18 @@ export async function getServiceEnv(
   );
 }
 
+// The service's whole list as one environment reads it: addon keys and refs
+// resolve to that environment's addons, never production's.
+export async function getServiceEnvFor(
+  project: string,
+  service: string,
+  env: string,
+): Promise<{ envVars: KusoEnvVar[]; masked?: boolean; revealed?: boolean }> {
+  return api(
+    `/api/projects/${encodeURIComponent(project)}/services/${encodeURIComponent(service)}/env?env=${encodeURIComponent(env)}&view=effective&reveal=true`,
+  );
+}
+
 // One environment's own overrides (what `kuso env set --env` writes), not
 // the merged effective set. Values are resolved for callers with
 // secrets:read and masked for everyone else, like the service-level read.
@@ -164,9 +176,9 @@ export interface DriftReport {
   helmReleasePhase?: string;
 }
 
-export async function getDrift(project: string, service: string): Promise<DriftReport> {
+export async function getDrift(project: string, service: string, env: string): Promise<DriftReport> {
   return api(
-    `/api/projects/${encodeURIComponent(project)}/services/${encodeURIComponent(service)}/drift`,
+    `/api/projects/${encodeURIComponent(project)}/services/${encodeURIComponent(service)}/drift?env=${encodeURIComponent(env)}`,
   );
 }
 
@@ -582,8 +594,58 @@ export interface KusoCron {
     concurrencyPolicy?: string;
     activeDeadlineSeconds?: number;
     image?: { repository?: string; tag?: string };
+    kind?: string;
+    displayName?: string;
+    pinImage?: boolean;
   };
-  status?: Record<string, unknown>;
+  status?: CronStatus;
+}
+
+// CronRun is one Job the cron started (handlers.JobRun).
+export interface CronRun {
+  name: string;
+  trigger?: string; // schedule | manual
+  phase: string; // Running | Succeeded | Failed
+  startedAt?: string;
+  finishedAt?: string;
+  message?: string;
+  exitCode?: number;
+}
+
+export interface CronStatus {
+  lastScheduleTime?: string;
+  lastSuccessfulTime?: string;
+  active?: number;
+  lastRun?: CronRun;
+}
+
+// cronPath is the API path of a cron: service crons live under their
+// service, http and command crons under the project.
+export function cronPath(
+  project: string,
+  cron: { metadata: { name: string }; spec: { kind?: string; service?: string } },
+): string {
+  const base = `/api/projects/${encodeURIComponent(project)}`;
+  const short = (fqn: string) => (fqn.startsWith(`${project}-`) ? fqn.slice(project.length + 1) : fqn);
+  if (!cron.spec.service || (cron.spec.kind ?? "service") !== "service") {
+    return `${base}/crons/${encodeURIComponent(short(cron.metadata.name))}`;
+  }
+  const svc = short(cron.spec.service);
+  const name = short(cron.metadata.name);
+  const tail = name.startsWith(`${svc}-`) ? name.slice(svc.length + 1) : name;
+  return `${base}/services/${encodeURIComponent(svc)}/crons/${encodeURIComponent(tail)}`;
+}
+
+export async function listCronRuns(path: string): Promise<CronRun[]> {
+  return (await api<{ runs: CronRun[] | null }>(`${path}/runs`)).runs ?? [];
+}
+
+export async function runCronNow(path: string): Promise<CronRun> {
+  return api(`${path}/run`, { method: "POST" });
+}
+
+export async function getCronRunLogs(path: string, run: string): Promise<{ run: CronRun; lines: string[] | null }> {
+  return api(`${path}/runs/${encodeURIComponent(run)}/logs`);
 }
 
 export interface CreateCronBody {
@@ -735,21 +797,24 @@ export interface CreateRunRequest {
   timeoutSeconds?: number;
   // k8s ResourceRequirements for the run container; absent = chart default.
   resources?: { requests?: Record<string, string>; limits?: Record<string, string> };
+  // Run in an environment that shares an addon with production anyway.
+  allowProductionData?: boolean;
 }
 
-export async function listRuns(project: string, service: string): Promise<KusoRun[]> {
-  return api(`/api/projects/${encodeURIComponent(project)}/services/${encodeURIComponent(service)}/runs`);
+const runsPath = (project: string, service: string, env: string) =>
+  `/api/projects/${encodeURIComponent(project)}/services/${encodeURIComponent(service)}/envs/${encodeURIComponent(env)}/runs`;
+
+export async function listRuns(project: string, service: string, env: string): Promise<KusoRun[]> {
+  return api(runsPath(project, service, env));
 }
 
 export async function createRun(
   project: string,
   service: string,
+  env: string,
   body: CreateRunRequest,
 ): Promise<KusoRun> {
-  return api(
-    `/api/projects/${encodeURIComponent(project)}/services/${encodeURIComponent(service)}/runs`,
-    { method: "POST", body },
-  );
+  return api(runsPath(project, service, env), { method: "POST", body });
 }
 
 // cancelRun stamps phase=cancelled and tears down the underlying

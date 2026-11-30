@@ -10,6 +10,7 @@ import { StagedChip } from "@/components/staged/StagedChip";
 
 export { Switch } from "@/components/ui/switch";
 export { Segmented } from "@/components/ui/segmented";
+import { formatCommand } from "@/lib/command";
 import { cn } from "@/lib/utils";
 import { displayImageTag } from "@/features/services/imageRef";
 
@@ -129,8 +130,8 @@ export interface FormState {
   hcTimeout: string;
   hcThreshold: string;
   // Release hook — a one-off Job that runs before each deploy is
-  // promoted (migrations etc). releaseCommand is the argv joined by
-  // spaces for editing as plain text; empty = no hook. releaseTimeout
+  // promoted (migrations etc). releaseCommand is the argv as command
+  // text (lib/command); empty = no hook. releaseTimeout
   // is the cap in seconds as a string; "" = server default (900).
   releaseCommand: string;
   releaseTimeout: string;
@@ -138,7 +139,7 @@ export interface FormState {
   privateEgress: boolean;
   platformApiEgress: boolean;
   snapshotBeforeDeploy: boolean;
-  // Start command: the stored argv joined by spaces; "" = image default.
+  // Start command: the stored argv as command text; "" = image default.
   startCommand: string;
   // Build-time config. buildArgs is KEY=VALUE per line; publicEnv is
   // one env-var name per line.
@@ -261,12 +262,12 @@ export function fromSvc(svc?: KusoService): FormState {
     hcPeriod: numStr(svc?.spec.healthcheck?.periodSeconds),
     hcTimeout: numStr(svc?.spec.healthcheck?.timeoutSeconds),
     hcThreshold: numStr(svc?.spec.healthcheck?.failureThreshold),
-    releaseCommand: (svc?.spec.release?.command ?? []).join(" "),
+    releaseCommand: formatCommand(svc?.spec.release?.command ?? []),
     releaseTimeout: svc?.spec.release?.timeoutSeconds ? String(svc.spec.release.timeoutSeconds) : "",
     privateEgress: !!svc?.spec.privateEgress,
     platformApiEgress: !!svc?.spec.platformApiEgress,
     snapshotBeforeDeploy: !!svc?.spec.snapshotBeforeDeploy,
-    startCommand: (svc?.spec.command ?? []).join(" "),
+    startCommand: formatCommand(svc?.spec.command ?? []),
     buildArgs: Object.keys(svc?.spec.buildArgs ?? {})
       .sort()
       .map((k) => `${k}=${svc?.spec.buildArgs?.[k] ?? ""}`)

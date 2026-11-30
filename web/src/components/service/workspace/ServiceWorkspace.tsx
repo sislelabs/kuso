@@ -503,14 +503,14 @@ export function ServiceWorkspace({
   const proj = useProject(project);
   const listed = service ? proj.data?.services.some((s) => s.metadata.name === `${project}-${service}`) : false;
   const known = service && (svc.isSuccess || listed) ? service : "";
-  const drift = useDrift(project, known);
+  const drift = useDrift(project, known, envParam);
   const envs = useEnvironments(project);
   // Crons + Runs only show when the service has at least one (or the
   // user can create them). Shares cache keys with the panels.
   const canCreateJobs = useCanOnProject(project, Perms.SecretsRead);
   // Only viewers need the lists to decide whether the tabs exist.
   const crons = useServiceCrons(project, canCreateJobs && tab !== "crons" ? "" : known);
-  const runs = useRuns(project, canCreateJobs && tab !== "runs" ? "" : known);
+  const runs = useRuns(project, canCreateJobs && tab !== "runs" ? "" : known, envParam);
   const builds = useBuilds(project, known);
   // Build-time failure kinds carry the classifier's lineHint + remediation
   // on the build record; the bell link only has ?kind=.
@@ -1009,10 +1009,10 @@ export function ServiceWorkspace({
                   {tab === "variables" &&
                     section(
                       <ServiceVariablesPanel
-                        key={`${project}/${service ?? ""}`}
+                        key={`${project}/${service ?? ""}/${envGroup}`}
                         project={project}
                         service={service ?? ""}
-                        env={env?.metadata?.labels?.["kuso.sislelabs.com/env"] ?? env?.spec?.kind ?? "production"}
+                        env={envGroup}
                       />,
                     )}
                   {tab === "metrics" &&
@@ -1082,12 +1082,14 @@ export function ServiceWorkspace({
                         key={`${project}/${service ?? ""}`}
                         project={project}
                         service={service ?? ""}
+                        env={envGroup}
+                        runsHere={!env || env.metadata.name.endsWith("-production")}
                         // Deep link (canvas "Add cron…") into an empty
                         // list opens the create form straight away.
                         defaultAdding={defaultTab === "crons" && crons.data?.length === 0}
                       />,
                     )}
-                  {tab === "runs" && section(<ServiceRunsPanel key={`${project}/${service ?? ""}`} project={project} service={service ?? ""} />)}
+                  {tab === "runs" && section(<ServiceRunsPanel key={`${project}/${service ?? ""}/${envGroup}`} project={project} service={service ?? ""} env={envGroup} />)}
                   {tab === "settings" && (
                     // The settings panel pads itself (sticky section nav +
                     // sectioned form). Keyed on identity so switching to

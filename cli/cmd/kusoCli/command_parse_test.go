@@ -1,48 +1,37 @@
 package kusoCli
 
 import (
+	"encoding/json"
+	"os"
 	"reflect"
 	"testing"
 )
 
+// The vectors are shared with web/src/lib/command.test.ts, so the dashboard
+// and the CLI store the same argv for the same text.
 func TestParseCommand(t *testing.T) {
-	sh := func(s string) []string { return []string{"sh", "-c", s} }
-	cases := []struct {
-		in   string
-		want []string
-	}{
-		{"rails runner Cleanup.run", []string{"rails", "runner", "Cleanup.run"}},
-		{`sh -c "echo tick"`, []string{"sh", "-c", "echo tick"}},
-		{`sh -c 'a; b | c > d'`, []string{"sh", "-c", "a; b | c > d"}},
-		{`sh -c "rm -rf /tmp/*"`, []string{"sh", "-c", "rm -rf /tmp/*"}},
-		{`bash -lc "for i in 1 2; do echo $i; done"`, []string{"bash", "-lc", "for i in 1 2; do echo $i; done"}},
-		{`./bin "" last`, []string{"./bin", "", "last"}},
-		{`rails runner Cleanup.run(1)`, []string{"rails", "runner", "Cleanup.run(1)"}},
-		{`curl http://x/?a=1\&b=2`, []string{"curl", "http://x/?a=1&b=2"}},
-		{`./notify #ops costs 5$`, []string{"./notify", "#ops", "costs", "5$"}},
-
-		{"cd /app && ./sweep | tee x", sh("cd /app && ./sweep | tee x")},
-		{"./a; ./b", sh("./a; ./b")},
-		{"echo $HOME > /tmp/x", sh("echo $HOME > /tmp/x")},
-		{`echo "$HOME"`, sh(`echo "$HOME"`)},
-		{"npx a; b && c", sh("npx a; b && c")},
-		{"psql < dump.sql", sh("psql < dump.sql")},
-		{"echo `date`", sh("echo `date`")},
-		{"echo $(date)", sh("echo $(date)")},
-		{"NODE_ENV=test node x.js", sh("NODE_ENV=test node x.js")},
-		{"(cd x)", sh("(cd x)")},
-		{"./a\n./b", sh("./a\n./b")},
-		{"./a &", sh("./a &")},
+	raw, err := os.ReadFile("testdata/command_vectors.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct {
+		In    string   `json:"in"`
+		Want  []string `json:"want"`
+		Error bool     `json:"error"`
+	}
+	if err := json.Unmarshal(raw, &cases); err != nil {
+		t.Fatal(err)
 	}
 	for _, c := range cases {
-		got, err := parseCommand("--cmd", c.in)
-		if err != nil || !reflect.DeepEqual(got, c.want) {
-			t.Errorf("parseCommand(%q) = %#v, %v; want %#v", c.in, got, err, c.want)
+		got, err := parseCommand("--cmd", c.In)
+		if c.Error {
+			if err == nil {
+				t.Errorf("parseCommand(%q) = %#v, want an error", c.In, got)
+			}
+			continue
 		}
-	}
-	for _, in := range []string{"", "   ", `sh -c "oops`, `sh -c 'oops`} {
-		if got, err := parseCommand("--cmd", in); err == nil {
-			t.Errorf("parseCommand(%q) = %#v, want an error", in, got)
+		if err != nil || !reflect.DeepEqual(got, c.Want) {
+			t.Errorf("parseCommand(%q) = %#v, %v; want %#v", c.In, got, err, c.Want)
 		}
 	}
 }

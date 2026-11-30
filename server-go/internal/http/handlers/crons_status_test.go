@@ -61,3 +61,25 @@ func TestCronJobName(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+func TestWithCronJobStatus_NewestRun(t *testing.T) {
+	at := func(min int) metav1.Time { return metav1.NewTime(time.Date(2026, 11, 7, 10, min, 0, 0, time.UTC)) }
+	job := func(name, cron string, created metav1.Time, cond batchv1.JobConditionType) *batchv1.Job {
+		return &batchv1.Job{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "kuso", CreationTimestamp: created,
+				OwnerReferences: []metav1.OwnerReference{{Kind: "CronJob", Name: cron}}},
+			Status: batchv1.JobStatus{Conditions: []batchv1.JobCondition{{Type: cond, Status: corev1.ConditionTrue, Message: "boom", LastTransitionTime: created}}},
+		}
+	}
+	cs := fake.NewSimpleClientset(
+		&batchv1.CronJob{ObjectMeta: metav1.ObjectMeta{Name: "a", Namespace: "kuso", Labels: map[string]string{"app.kubernetes.io/name": "kusocron"}}},
+		job("a-1", "a", at(1), batchv1.JobComplete),
+		job("a-2", "a", at(2), batchv1.JobFailed),
+		job("b-9", "b", at(9), batchv1.JobComplete),
+	)
+	out := withCronJobStatus(context.Background(), &kube.Client{Clientset: cs}, []kube.KusoCron{{ObjectMeta: metav1.ObjectMeta{Name: "a", Namespace: "kuso"}}})
+	run, _ := out[0].Status["lastRun"].(JobRun)
+	if run.Name != "a-2" || run.Phase != "Failed" || run.Message != "boom" {
+		t.Errorf("lastRun = %+v", out[0].Status["lastRun"])
+	}
+}

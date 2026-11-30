@@ -1,4 +1,5 @@
 import type { PatchServiceBody } from "@/features/services";
+import { formatCommand, parseCommand } from "@/lib/command";
 import type { FormState } from "./_primitives";
 
 // Mirrors the server's envNameValid: build-arg keys and public-env names
@@ -48,11 +49,12 @@ export function extraServicePatch(
     body.snapshotBeforeDeploy = state.snapshotBeforeDeploy;
   }
   if (state.startCommand !== base.startCommand) {
-    // The text is the stored argv joined by spaces; whitespace-only edits
-    // re-send the original argv so quoted args survive.
-    const argv = state.startCommand.trim().split(/\s+/).filter(Boolean);
-    const same = originalCommand && argv.join(" ") === originalCommand.join(" ");
-    if (!same) body.command = argv;
+    const parsed = state.startCommand.trim()
+      ? parseCommand(state.startCommand)
+      : ({ kind: "ok", argv: [] } as const);
+    if (parsed.kind === "error") return { error: `Start command: ${parsed.error}` };
+    const same = formatCommand(parsed.argv) === formatCommand(originalCommand ?? []);
+    if (!same) body.command = [...parsed.argv];
   }
   if (state.buildArgs !== base.buildArgs) {
     const parsed = parseBuildArgs(state.buildArgs);
