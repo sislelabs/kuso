@@ -210,7 +210,7 @@ func (h *BackupsHandler) DownloadObject(w http.ResponseWriter, r *http.Request) 
 	keyNS, keyName := ns, backup.KeySecretName(cr.Name)
 	if loc != nil {
 		keyNS, keyName = loc.keyNS, loc.keyName
-		if !loc.ownsAt(key, backupObjectTime(loc.prefix, key, aws.ToTime(out.LastModified))) {
+		if !h.tenantOwnership(ctx, cli, bucket, loc).owns(backupObjectTime(loc.prefix, key, aws.ToTime(out.LastModified))) {
 			writeErr(w, http.StatusBadRequest, "key does not belong to this addon")
 			return
 		}

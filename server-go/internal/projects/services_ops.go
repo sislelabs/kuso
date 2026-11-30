@@ -1686,6 +1686,8 @@ func (s *Service) RenameService(ctx context.Context, project, oldName, newName s
 			for k, v := range oldEnv.Annotations {
 				envAnnotations[k] = v
 			}
+			// The new name is another backup prefix.
+			delete(envAnnotations, kube.AnnotationBackupOwner)
 		}
 		newEnv := &kube.KusoEnvironment{
 			ObjectMeta: metav1.ObjectMeta{

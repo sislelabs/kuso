@@ -39,7 +39,9 @@ import (
 //     marker names the CR's UID. The marker is written once, on the
 //     first boot after upgrade, for every addon that exists then
 //     (ClaimLegacyBackupOwners), so legitimate owners whose CR predates
-//     the marker scheme keep their history.
+//     the marker scheme keep their history;
+//   - a CR that provably replaced an earlier one of the same identity
+//     (kube.AnnotationBackupOwner) also owns what that one owned.
 //
 // Anything else is a predecessor's data: invisible to the new owner, kept
 // in the bucket, and removable only through the audited admin purge. An
@@ -82,12 +84,11 @@ type backupOwnership struct {
 	claimed bool
 }
 
-func ownershipFor(created time.Time, uid string, marker *backupOwnerRecord) backupOwnership {
-	o := backupOwnership{since: created.Add(-backupOwnerSkew)}
-	if marker != nil && uid != "" && marker.AddonUID == uid {
-		o.claimed = true
+func ownershipFor(owner kube.BackupOwner, marker *backupOwnerRecord) backupOwnership {
+	return backupOwnership{
+		since:   owner.Since.Add(-backupOwnerSkew),
+		claimed: marker != nil && owner.Claims(marker.AddonUID),
 	}
-	return o
 }
 
 func (o backupOwnership) owns(taken time.Time) bool {
@@ -130,7 +131,17 @@ func (h *BackupsHandler) addonBackupOwnership(ctx context.Context, cli s3ObjectR
 	if err != nil {
 		h.Logger.Warn("backup: read owner marker; showing only objects newer than the addon", "prefix", prefix, "err", err)
 	}
-	return ownershipFor(cr.CreationTimestamp.Time, string(cr.UID), marker)
+	return ownershipFor(kube.BackupOwnerOf(cr), marker)
+}
+
+// tenantOwnership is addonBackupOwnership for an instance-shared tenant,
+// whose dumps and marker live under the instance addon's prefix.
+func (h *BackupsHandler) tenantOwnership(ctx context.Context, cli s3ObjectReader, bucket string, loc *instanceTenantBackupLoc) backupOwnership {
+	marker, err := readBackupOwner(ctx, cli, bucket, loc.markerPrefix())
+	if err != nil {
+		h.Logger.Warn("backup: read tenant owner marker; showing only dumps newer than the addon", "prefix", loc.markerPrefix(), "err", err)
+	}
+	return ownershipFor(loc.owner, marker)
 }
 
 func isOwnerMarkerKey(key string) bool {
@@ -225,8 +236,8 @@ func claimLegacyBackupOwners(ctx context.Context, cli backupClaimClient, default
 // adoptBackupPrefix rewrites prefix's owner marker to name cr, so every
 // dump under it, a predecessor's included, becomes cr's. It returns the
 // UID the marker named before ("" when there was none).
-func adoptBackupPrefix(ctx context.Context, cli backupClaimClient, bucket, project string, cr *kube.KusoAddon, now time.Time) (string, error) {
-	return claimBackupPrefix(ctx, cli, bucket, project+"/"+cr.Name+"/", backupOwnerRecord{AddonUID: string(cr.UID), Project: project, Addon: cr.Name, ClaimedAt: now.UTC()})
+func adoptBackupPrefix(ctx context.Context, cli backupClaimClient, bucket, prefix, project string, cr *kube.KusoAddon, now time.Time) (string, error) {
+	return claimBackupPrefix(ctx, cli, bucket, prefix, backupOwnerRecord{AddonUID: string(cr.UID), Project: project, Addon: cr.Name, ClaimedAt: now.UTC()})
 }
 
 func claimBackupPrefix(ctx context.Context, cli backupClaimClient, bucket, prefix string, rec backupOwnerRecord) (string, error) {
@@ -283,13 +294,9 @@ func (h *BackupsHandler) AdoptBackups(w http.ResponseWriter, r *http.Request) {
 		h.adoptVolumeBackups(ctx, w, req)
 		return
 	}
-	cr, _, err := h.ownedAddon(ctx, req.Project, req.Addon)
+	cr, ns, err := h.ownedAddon(ctx, req.Project, req.Addon)
 	if err != nil {
 		writeAddonErr(w, err)
-		return
-	}
-	if cr.Spec.UseInstanceAddon != "" {
-		writeErr(w, http.StatusBadRequest, "an instance-shared database has no backup prefix of its own")
 		return
 	}
 	cli, bucket, err := h.s3Client(ctx)
@@ -298,7 +305,23 @@ func (h *BackupsHandler) AdoptBackups(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	bucket = cr.BackupBucket(bucket)
-	prev, err := adoptBackupPrefix(ctx, cli, bucket, req.Project, cr, time.Now())
+	prefix := req.Project + "/" + cr.Name + "/"
+	if cr.Spec.UseInstanceAddon != "" {
+		loc, err := h.instanceTenantBackups(ctx, ns, cr)
+		if err != nil {
+			writeErr(w, http.StatusBadGateway, "resolve instance backups: "+err.Error())
+			return
+		}
+		if loc == nil {
+			writeErr(w, http.StatusBadRequest, "kuso does not run the shared server of this database, so it has no backups of it")
+			return
+		}
+		prefix = loc.markerPrefix()
+		if loc.bucket != "" {
+			bucket = loc.bucket
+		}
+	}
+	prev, err := adoptBackupPrefix(ctx, cli, bucket, prefix, req.Project, cr, time.Now())
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
@@ -307,10 +330,10 @@ func (h *BackupsHandler) AdoptBackups(w http.ResponseWriter, r *http.Request) {
 		h.Audit.Log(ctx, audit.Entry{
 			User: auditUser(ctx), Severity: "critical", Action: "backup.adopt",
 			Pipeline: req.Project, App: cr.Name, Resource: "backup",
-			Message: fmt.Sprintf("addon %s (uid %s) adopted the backups under s3://%s/%s/%s/ (previous owner uid %q)", cr.Name, cr.UID, bucket, req.Project, cr.Name, prev),
+			Message: fmt.Sprintf("addon %s (uid %s) adopted the backups under s3://%s/%s (previous owner uid %q)", cr.Name, cr.UID, bucket, prefix, prev),
 		})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"prefix": req.Project + "/" + cr.Name + "/", "previousUID": prev})
+	writeJSON(w, http.StatusOK, map[string]any{"prefix": prefix, "previousUID": prev})
 }
 
 // adoptVolumeBackups gives a live environment the volume backups an earlier
@@ -417,7 +440,7 @@ func (h *BackupsHandler) restoreKeyOwned(ctx context.Context, project, key strin
 		if err != nil {
 			return http.StatusBadGateway, "stat backup: " + err.Error()
 		}
-		if !tenantLoc.ownsAt(key, t) {
+		if !h.tenantOwnership(ctx, cli, bucket, tenantLoc).owns(t) {
 			return http.StatusBadRequest, "backup belongs to a previous database of the same name"
 		}
 		return 0, ""
