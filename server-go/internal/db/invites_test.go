@@ -2,7 +2,9 @@ package db
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -269,5 +271,61 @@ func TestRedeemInviteNewUser_GrantsProjects(t *testing.T) {
 	invs, err := d.ListInvites(ctx)
 	if err != nil || len(invs) != 1 || len(invs[0].Projects) != 2 {
 		t.Errorf("listed invites = %+v, %v", invs, err)
+	}
+}
+
+// SEC-R2-6: the stored token is a hash, so neither the list nor a copy of
+// the database yields a working link, and the hash is not itself a token.
+func TestInviteTokenStoredHashed(t *testing.T) {
+	d := openTestDB(t)
+	ctx := context.Background()
+	if err := d.CreateInvite(ctx, CreateInviteInput{ID: "i-h", Token: "tok-h", CreatedBy: "admin", MaxUses: 2}); err != nil {
+		t.Fatal(err)
+	}
+	var stored string
+	if err := d.QueryRowContext(ctx, `SELECT token FROM "Invite" WHERE id = 'i-h'`).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(stored, "tok-h") {
+		t.Fatalf("stored token = %q, want a hash", stored)
+	}
+	invs, err := d.ListInvites(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := json.Marshal(invs); strings.Contains(string(b), "tok-h") || strings.Contains(string(b), stored) {
+		t.Errorf("list carries the token: %s", b)
+	}
+	if _, err := d.FindInviteByToken(ctx, "tok-h"); err != nil {
+		t.Errorf("find by token: %v", err)
+	}
+	if _, err := d.FindInviteByToken(ctx, stored); !errors.Is(err, ErrNotFound) {
+		t.Errorf("find by the stored hash: %v, want ErrNotFound", err)
+	}
+	if _, err := d.RedeemInvite(ctx, stored); !errors.Is(err, ErrNotFound) {
+		t.Errorf("redeem the stored hash: %v, want ErrNotFound", err)
+	}
+
+	// Links from before the upgrade: a row an older replica wrote in the
+	// clear, then the same row after the migration.
+	if _, err := d.ExecContext(ctx, `INSERT INTO "Invite" ("id","token","createdBy","maxUses") VALUES ('i-old','tok-old','admin',5)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.RedeemInvite(ctx, "tok-old"); err != nil {
+		t.Errorf("redeem an unmigrated link: %v", err)
+	}
+	mig, err := migrationsFS.ReadFile("migrations/0021_hash_invite_tokens.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := d.ExecContext(ctx, string(mig)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tok := range []string{"tok-old", "tok-h"} {
+		if _, err := d.RedeemInvite(ctx, tok); err != nil {
+			t.Errorf("redeem %s after the migration: %v", tok, err)
+		}
 	}
 }

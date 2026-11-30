@@ -5,7 +5,9 @@ package handlers
 //
 // Routes:
 //   POST   /api/invites             — admin: mint a fresh invite
-//   GET    /api/invites             — admin: list (newest-first)
+//   GET    /api/invites             — admin: list (newest-first), without
+//                                     the links: those are shown once, on
+//                                     create
 //   DELETE /api/invites/{id}        — admin: revoke (soft) or delete
 //   GET    /api/invites/lookup/{token} — public: read-only summary
 //                                        for the signup page
@@ -294,17 +296,7 @@ func (h *InvitesHandler) List(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "internal")
 		return
 	}
-	// Annotate each row with the public URL so the admin doesn't have
-	// to reconstruct it.
-	type withURL struct {
-		db.Invite
-		URL string `json:"url"`
-	}
-	out := make([]withURL, 0, len(invs))
-	for _, inv := range invs {
-		out = append(out, withURL{Invite: inv, URL: inviteURL(r, inv.Token)})
-	}
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, invs)
 }
 
 // ---------- Revoke ----------
@@ -373,7 +365,7 @@ func (h *InvitesHandler) Lookup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := inviteSummary{
-		Token:    inv.Token,
+		Token:    token,
 		UsesLeft: inv.MaxUses - inv.UsedCount,
 	}
 	if inv.GroupID.Valid {
