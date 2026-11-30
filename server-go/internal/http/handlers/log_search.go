@@ -12,13 +12,13 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 
 	"kuso/server/internal/db"
+	"kuso/server/internal/kube"
 	"kuso/server/internal/logship"
 )
 
@@ -79,9 +79,7 @@ func (h *LogSearchHandler) Search(w http.ResponseWriter, r *http.Request) {
 	// `WHERE service = ?` matched zero rows on every search and the
 	// UI showed "No log lines from this service in the last 1h"
 	// even when 400k rows existed.
-	if !strings.HasPrefix(service, project+"-") {
-		service = project + "-" + service
-	}
+	service = kube.ServiceFQN(project, service)
 	h.search(w, r, project, service)
 }
 

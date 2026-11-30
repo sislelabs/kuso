@@ -211,7 +211,7 @@ func (s *Service) GetDrift(ctx context.Context, project, service string) (*Drift
 	// "no production env" early return — UI silently saw an empty
 	// report on every poll, podsStale stayed nil, the badge never
 	// appeared.
-	shortSvc := strings.TrimPrefix(service, project+"-")
+	shortSvc := kube.ServiceShort(project, service)
 	if shortSvc == "" {
 		shortSvc = service
 	}

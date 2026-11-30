@@ -12,7 +12,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"sync"
 	"time"
 
@@ -350,10 +349,7 @@ const (
 // would 404. Mirrors the HasPrefix guard used by the sibling delta
 // helpers (services_deltas.go, wake.go, pods_ops.go).
 func serviceCRName(project, service string) string {
-	if strings.HasPrefix(service, project+"-") {
-		return service
-	}
-	return fmt.Sprintf("%s-%s", project, service)
+	return kube.ServiceFQN(project, service)
 }
 
 // serviceOwnedByProject reports whether a fetched service CR actually

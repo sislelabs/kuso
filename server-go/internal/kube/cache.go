@@ -217,7 +217,11 @@ func NewCache(c *Client) *Cache {
 		gi := factory.ForResource(gvr)
 		inf := gi.Informer()
 		_ = inf.SetTransform(slimCR)
-		_ = inf.AddIndexers(cache.Indexers{crByProjectIndexKey: projectIndexFunc})
+		indexers := cache.Indexers{crByProjectIndexKey: projectIndexFunc}
+		if gvr == GVRServices {
+			indexers[serviceByNameIndexKey] = serviceNameIndexFunc
+		}
+		_ = inf.AddIndexers(indexers)
 		informers[gvr] = informerEntry{
 			lister:  gi.Lister(),
 			synced:  inf.HasSynced,

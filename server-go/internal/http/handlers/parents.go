@@ -3,7 +3,6 @@ package handlers
 import (
 	"context"
 	"net/http"
-	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -38,7 +37,7 @@ func requireParent(ctx context.Context, w http.ResponseWriter, kc *kube.Client, 
 	if v, _, _ := unstructured.NestedString(p.Object, "spec", "namespace"); v != "" {
 		ns = v
 	}
-	short := strings.TrimPrefix(service, project+"-")
+	short := kube.ServiceShort(project, service)
 	if _, err := lookupCR(ctx, kc, kube.GVRServices, ns, project+"-"+short); apierrors.IsNotFound(err) {
 		writeErr(w, http.StatusNotFound, "service "+project+"/"+short+" not found")
 		return false

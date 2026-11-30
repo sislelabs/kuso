@@ -31,6 +31,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 
+	"kuso/server/internal/kube"
 	"kuso/server/internal/linescan"
 )
 
@@ -94,10 +95,7 @@ func (s *Service) Stream(ctx context.Context, project, service, env string, tail
 	if env == "" {
 		env = "production"
 	}
-	fqn := service
-	if !strings.HasPrefix(service, project+"-") {
-		fqn = project + "-" + service
-	}
+	fqn := kube.ServiceFQN(project, service)
 	ns := s.nsFor(ctx, project)
 
 	// Build-pod stream: env="build:<KusoBuild name>". The chart names

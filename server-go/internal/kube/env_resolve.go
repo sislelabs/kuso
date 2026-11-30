@@ -35,10 +35,7 @@ func (c *Client) ResolveServiceEnv(ctx context.Context, ns, project, service, en
 	if env == "" {
 		env = "production"
 	}
-	fqn := service
-	if !strings.HasPrefix(service, project+"-") {
-		fqn = project + "-" + service
-	}
+	fqn := ServiceFQN(project, service)
 
 	labelled, err := c.ListKusoEnvironmentsByLabels(ctx, ns, map[string]string{
 		LabelProject: project,

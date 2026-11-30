@@ -17,11 +17,10 @@ import (
 // CR name so GetService / lockService (which take the short name)
 // don't 404. Mirrors the convention used elsewhere in this package.
 func shortServiceName(project, fqn string) string {
-	prefix := project + "-"
-	if strings.HasPrefix(fqn, prefix) {
-		return strings.TrimPrefix(fqn, prefix)
+	if !strings.HasPrefix(fqn, project+"-") {
+		return fqn
 	}
-	return fqn
+	return kube.ServiceShort(project, fqn)
 }
 
 // MigrateLegacySharedEnvKeys walks every service in every project and

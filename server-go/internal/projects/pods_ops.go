@@ -61,10 +61,7 @@ func (s *Service) resolveOwnedEnv(ctx context.Context, project, service, env str
 	if env == "" {
 		env = "production"
 	}
-	fqn := service
-	if !strings.HasPrefix(service, project+"-") {
-		fqn = project + "-" + service
-	}
+	fqn := kube.ServiceFQN(project, service)
 	envName := env
 	if !strings.Contains(env, "-") {
 		envName = fqn + "-" + env

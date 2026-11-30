@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -58,6 +57,6 @@ func (h *ServiceUsageHandler) History(w http.ResponseWriter, r *http.Request) {
 		}
 		rng = min(d, podusage.Retention)
 	}
-	key := podusage.Key{Project: project, Service: strings.TrimPrefix(service, project+"-"), Env: env}
+	key := podusage.Key{Project: project, Service: kube.ServiceShort(project, service), Env: env}
 	writeJSON(w, http.StatusOK, h.Store.History(key, time.Now(), rng, usageHistoryMaxPoints))
 }

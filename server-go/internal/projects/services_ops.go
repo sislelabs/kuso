@@ -2035,10 +2035,7 @@ func (s *Service) GetDetectedEnv(ctx context.Context, project, service string) (
 	// Builds carry both labels project+service. Service label uses
 	// the FQ form (project-service) on the CR, matching how the
 	// build poller writes them.
-	fqService := service
-	if !strings.HasPrefix(service, project+"-") {
-		fqService = project + "-" + service
-	}
+	fqService := kube.ServiceFQN(project, service)
 	raw, err := s.Kube.ListKusoBuildsByLabels(ctx, ns, map[string]string{
 		kube.LabelProject: project,
 		kube.LabelService: builds.ServiceLabelValue(fqService),

@@ -28,10 +28,7 @@ func envGroupTarget(ctx context.Context, k *kube.Client, homeNS, project, servic
 	if err != nil {
 		return service, env
 	}
-	fqn := service
-	if !strings.HasPrefix(service, project+"-") {
-		fqn = project + "-" + service
-	}
+	fqn := kube.ServiceFQN(project, service)
 	if e.Spec.Service == fqn {
 		return service, env
 	}
