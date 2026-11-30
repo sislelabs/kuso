@@ -140,24 +140,16 @@ jobs:
           cache: true
           cache-dependency-path: "**/go.sum"
 
-      # Fails only on vulnerabilities the code can reach.
+      # Every step below is a step of hack/ci/audit.sh, which `make audit`
+      # runs whole; `!cancelled()` so one red step doesn't hide the next.
       - name: govulncheck
-        run: |
-          set -euo pipefail
-          GOWORK=off go install golang.org/x/vuln/cmd/govulncheck@v1.6.0
-          vuln="$(go env GOPATH)/bin/govulncheck"
-          for m in $(go list -m -f '{{.Dir}}'); do
-            echo "::group::govulncheck $m"
-            (cd "$m" && "$vuln" ./...)
-            echo "::endgroup::"
-          done
-          (cd build/incident-bot && GOWORK=off "$vuln" ./...)
+        run: hack/ci/audit.sh vuln
 
-      # Only files this push touched: some older files are not formatted.
       - name: gofmt (changed files)
+        if: ${{ !cancelled() }}
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: hack/ci/gofmt-changed.sh "$BASE"
+        run: hack/ci/audit.sh gofmt
 
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
         with:
@@ -168,28 +160,35 @@ jobs:
           node-version: 24
 
       - name: pnpm audit
-        working-directory: web
-        run: pnpm audit --audit-level high
+        if: ${{ !cancelled() }}
+        run: hack/ci/audit.sh pnpm
 
-      - name: shellcheck
-        run: git ls-files -z '*.sh' | xargs -0 shellcheck -S error
+      - name: shellcheck + silent-exit
+        if: ${{ !cancelled() }}
+        run: hack/ci/audit.sh shell
 
       - name: embedded install scripts match hack/
-        run: |
-          diff hack/install.sh server-go/internal/installscripts/scripts/install.sh
-          diff hack/install-cli.sh server-go/internal/installscripts/scripts/install-cli.sh
+        if: ${{ !cancelled() }}
+        run: hack/ci/audit.sh scripts
 
       - name: sandbox manifests match deploy/
-        run: hack/sandbox/check-drift.sh
+        if: ${{ !cancelled() }}
+        run: hack/ci/audit.sh sandbox
 
   # The *_Docker tests run real images (backup prune in the backup image,
   # the s3 snapshot round trip against two MinIOs) and skip unless
   # KUSO_TEST_DOCKER=1. Their own job so they run alongside the main one;
-  # once opted in, a missing image fails instead of skipping.
+  # once opted in, a missing image fails instead of skipping. Only packages
+  # that have such tests are compiled; kube (half the tests, the PITR and
+  # dump round trips) runs on its own runner.
   docker:
-    name: go test (docker-backed)
+    name: go test (docker-backed, ${{ matrix.shard }})
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [kube, rest]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
@@ -206,7 +205,7 @@ jobs:
       - name: go test -run '_Docker$'
         env:
           KUSO_TEST_DOCKER: "1"
-        run: cd server-go && go test -race -run '_Docker$' ./...
+        run: make test-docker SHARD=${{ matrix.shard }}
 
   charts:
     name: charts + CRDs vs apiserver
@@ -222,10 +221,11 @@ jobs:
           python3 -c 'import yaml' 2>/dev/null || sudo apt-get install -y python3-yaml
 
       # Static checks: operator RBAC covers every kind the charts render,
-      # YAML-ambiguous names (2026, no, on) render quoted, and the release
+      # YAML-ambiguous names (2026, no, on) render quoted, every templated
+      # kind has a fixture for the apiserver dry-run below, and the release
       # CRD guard still flags every breaking schema change.
       - name: chart checks
-        run: python3 hack/chart-check.py rbac names
+        run: python3 hack/chart-check.py rbac names kinds
 
       - name: CRD guard fixtures
         run: python3 hack/crd_guard_test.py

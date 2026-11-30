@@ -37,6 +37,7 @@ help:
 	@echo "                    # package on a throwaway postgres:16-alpine) — what CI runs"
 	@echo "  make test-docker  # the *_Docker tests that run real images (CI runs them too)"
 	@echo "  make test-pkg PKG=./internal/addons/... [RUN=TestX] [ARGS=-count=2]"
+	@echo "  make audit        # CI's audit job: gofmt, shellcheck, govulncheck, pnpm audit, drift"
 	@echo "  make test-changed # packages touched since origin/main + dependents"
 	@echo "  make test-db-up / test-db-down   # keep this worktree's test DB alive"
 	@echo ""
@@ -102,6 +103,7 @@ typecheck:
 # parallel.
 test:
 	@go test $$(go list -m -f '{{.Path}}/...')
+	@cd build/incident-bot && GOWORK=off go vet ./... && GOWORK=off go test ./...
 
 # test-db: the CI-equivalent run (go test -race ./... in every module with
 # KUSO_TEST_PG_DSN set). ~30 test files t.Skip() without the DSN, so
@@ -134,12 +136,23 @@ TESTDB = TEST_PG_PORT="$(TEST_PG_PORT)" TEST_PG_CONTAINER="$(TEST_PG_CONTAINER)"
 .PHONY: test-pkg test-changed test-db-up test-db-down test-docker
 test-db:
 	@$(TESTDB) all
+	@cd build/incident-bot && GOWORK=off go vet ./... && GOWORK=off go test -race ./...
 
 # test-docker: the tests that run real images (backup prune in the backup
 # image, the s3 snapshot round trip against two MinIOs). They skip unless
 # KUSO_TEST_DOCKER=1 and are selected by their _Docker name suffix.
+# SHARD=kube or SHARD=rest runs half of them (CI's two jobs).
+SHARD ?=
 test-docker:
-	@cd server-go && KUSO_TEST_DOCKER=1 go test -race -run '_Docker$$' ./...
+	@cd server-go && pkgs="$$(grep -rlE 'func Test[A-Za-z0-9_]+_Docker\(' --include='*_test.go' . | xargs -n1 dirname | sort -u)"; \
+	case "$(SHARD)" in \
+	  kube) pkgs="$$(echo "$$pkgs" | grep -x './internal/kube')" ;; \
+	  rest) pkgs="$$(echo "$$pkgs" | grep -vx './internal/kube')" ;; \
+	  "") ;; \
+	  *) echo "unknown SHARD=$(SHARD)" >&2; exit 2 ;; \
+	esac; \
+	[ -n "$$pkgs" ] || { echo "no _Docker tests found" >&2; exit 1; }; \
+	KUSO_TEST_DOCKER=1 go test -race -timeout 25m -run '_Docker$$' $$pkgs
 
 test-pkg:
 	@if [ -z "$(PKG)" ]; then echo "usage: make test-pkg PKG=./internal/addons/... [RUN=TestName] [ARGS=...]" >&2; exit 2; fi
@@ -159,13 +172,25 @@ test-db-down:
 # CLI command. Not airtight — it's a heuristic — but it surfaces the
 # common "added an endpoint, forgot the CLI" mistake before review.
 .PHONY: verify verify-parity update-goldens chart-check chart-apiserver
-verify: typecheck test verify-parity verify-sandbox chart-check
+verify: typecheck test verify-parity audit chart-check
+
+# audit: every step of CI's `audit` job (gofmt, shellcheck, embedded install
+# scripts, sandbox drift, govulncheck, pnpm audit). audit-fast skips the two
+# that need the network; the pre-push hook runs it on every push.
+.PHONY: audit audit-fast
+audit:
+	@hack/ci/audit.sh
+
+audit-fast:
+	@hack/ci/audit.sh fast
 
 # chart-check: the text-level chart/CRD checks from CI's `charts` job
-# (operator RBAC coverage, YAML-ambiguous names, CRD guard fixtures).
+# (operator RBAC coverage, YAML-ambiguous names, fixture coverage, CRD guard
+# and release-impact fixtures).
 chart-check:
-	@python3 hack/chart-check.py rbac names
+	@python3 hack/chart-check.py rbac names kinds
 	@python3 hack/crd_guard_test.py
+	@python3 hack/release_impact_test.py
 
 # chart-apiserver: CI's apiserver dry-run against a throwaway kind cluster.
 chart-apiserver:
