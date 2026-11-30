@@ -256,6 +256,7 @@ def variants():
     placement = {"labels": {"key": "v"}, "nodes": ["n1"]}
     env = {"image": img, "host": "web.example.com", "additionalHosts": ["shop.example.com"],
            "tlsHosts": ["web.example.com"], "stopped": False, "internal": False, "runtime": "dockerfile",
+           "ipAllowList": {"ranges": ["203.0.113.0/24"]},
            "basicAuthSecret": "auth", "ingressClassName": "traefik", "ingressLimitsEnabled": True,
            "volumes": [{"name": "data", "mountPath": "/data", "sizeGi": 1}], "placement": placement,
            "wildcardDomains": [{"host": "*.example.com", "tlsSecret": "wild"}],
