@@ -259,3 +259,28 @@ func TestHostClaims_InstanceDomainSubtree(t *testing.T) {
 		t.Errorf("HostClaimProblems = %v, want the one squatted host flagged", got)
 	}
 }
+
+// ISO-06: project "b" could generate or type "a-b.<KUSO_DOMAIN>", the main
+// host of project "a-b", while that project wasn't serving there.
+func TestHostClaims_OtherProjectsApex(t *testing.T) {
+	t.Setenv("KUSO_DOMAIN", "kuso.example.com")
+	ctx := context.Background()
+	for _, withOwner := range []bool{true, false} {
+		seeds := []seed{
+			seedProject("b", kube.KusoProjectSpec{}),
+			seedService("b", "b", kube.KusoServiceSpec{Project: "b"}),
+			seedHostedEnv("b", "b", "production", "b-b-production", "b.kuso.example.com"),
+			seedHostedEnv("b", "b", "a", "b-b-a", "other.b.kuso.example.com"),
+		}
+		if withOwner {
+			seeds = append(seeds, seedProject("a-b", kube.KusoProjectSpec{}))
+		}
+		s := fakeService(t, seeds...)
+		if err := s.checkHostsFree(ctx, "b", "", "a-b.kuso.example.com"); errors.Is(err, ErrConflict) != withOwner {
+			t.Errorf("generated host, owner exists=%t: err = %v", withOwner, err)
+		}
+		if err := s.checkClaimedHostsFree(ctx, "b", "", "a-b.kuso.example.com"); errors.Is(err, ErrConflict) != withOwner {
+			t.Errorf("typed host, owner exists=%t: err = %v", withOwner, err)
+		}
+	}
+}
