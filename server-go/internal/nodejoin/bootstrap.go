@@ -482,7 +482,7 @@ fi
 # k3s shared secret. The redacted line below is the most we can show
 # without re-extracting K3S_URL from $INSTALL_CMD (which would defeat
 # the redaction).
-log "running: curl -sfL https://get.k3s.io | K3S_URL=*** K3S_TOKEN=*** INSTALL_K3S_EXEC=... sh -"
+log "running the k3s installer (pinned, sha256 checked): K3S_URL=*** K3S_TOKEN=*** INSTALL_K3S_EXEC=..."
 
 if ! sh -c "$INSTALL_CMD"; then
   err "k3s install failed — check the output above for the actual error"
