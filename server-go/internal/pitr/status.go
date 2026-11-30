@@ -95,7 +95,7 @@ func Judge(a *Archive, db Database, since, now time.Time) Verdict {
 	}
 	started, _ := GenerationStart(cur.ID)
 	age := now.Sub(started)
-	usable := cur.usable()
+	usable := cur.live()
 	switch {
 	case len(usable) == 0 && st.State == StateFailed && age > BehindAfter:
 		v.Healthy = false

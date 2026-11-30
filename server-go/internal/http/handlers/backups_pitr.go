@@ -242,7 +242,7 @@ func (h *BackupsHandler) RestorePITR(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, fmt.Sprintf("the archive at that time is Postgres %d, this addon runs %d", base.PGMajor, pitr.Major(cr)))
 		return
 	}
-	if err := store.CheckChain(ctx, prefix, gen, base); err != nil {
+	if err := store.CheckChain(ctx, prefix, gen, base, target); err != nil {
 		if errors.Is(err, pitr.ErrMissingWAL) {
 			writeErr(w, http.StatusConflict, err.Error()+"; that time can't be restored")
 			return
