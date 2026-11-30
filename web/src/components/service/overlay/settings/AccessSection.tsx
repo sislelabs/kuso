@@ -109,7 +109,7 @@ function PasswordControl({ project, service, envName, access, canWrite }: Contro
       setIssued(out.password ? { username: out.username, password: out.password } : null);
       setPasswordText("");
       setEditing(false);
-      toast.success(on ? "Password changed" : `${envName} now asks for a password`);
+      toast.success(on ? "Password changed" : `Password set. ${envName} asks for it within a few seconds.`);
     } catch (e) {
       toastError(e, "Couldn't set the password");
     }
@@ -119,7 +119,7 @@ function PasswordControl({ project, service, envName, access, canWrite }: Contro
     try {
       await clearPassword.mutateAsync();
       setIssued(null);
-      toast.success(`${envName} is public`);
+      toast.success(`Password removed. ${envName} is public within a few seconds.`);
     } catch (e) {
       toastError(e, "Couldn't remove the password");
     } finally {
@@ -246,7 +246,7 @@ function MaintenanceControl({ project, service, envName, access, canWrite }: Con
   const apply = async (enabled: boolean) => {
     try {
       await setMaintenance.mutateAsync(maintenanceBody(enabled, message, minutes));
-      toast.success(!enabled ? `${envName} serves traffic again` : current.enabled ? "Maintenance page updated" : "Maintenance is on");
+      toast.success(!enabled ? `${envName} serves traffic again` : current.enabled ? "Maintenance page updated" : "Maintenance is on within a few seconds");
     } catch (e) {
       toastError(e, "Couldn't change maintenance mode");
     } finally {

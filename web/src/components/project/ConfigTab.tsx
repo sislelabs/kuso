@@ -5,6 +5,8 @@ import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
 import { useQueryClient } from "@tanstack/react-query";
 import { Play, Rocket, RotateCcw } from "lucide-react";
+import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { useCanOnProject, Perms } from "@/features/auth";
 import { Button } from "@/components/ui/button";
 import { useUnsavedEdits } from "@/lib/unsaved-edits";
 import {
@@ -13,6 +15,8 @@ import {
   type ConfigApplyResult,
   type ConfigPlan,
 } from "@/features/projects";
+
+const NO_WRITE = "Applying a config needs editor access on this project";
 
 // ConfigTab — config-as-code panel for a project. Renders the project's
 // live state as an editable kuso.yaml document, lets the user dry-run a
@@ -26,6 +30,7 @@ export function ConfigTab({ project }: { project: string }) {
   // tracked so "Reset to live" and the dirty indicator have something
   // to compare against.
   const qc = useQueryClient();
+  const canWrite = useCanOnProject(project, Perms.ServicesWrite);
   const [text, setText] = useState("");
   const [live, setLive] = useState("");
   const [loading, setLoading] = useState(true);
@@ -71,6 +76,21 @@ export function ConfigTab({ project }: { project: string }) {
     }
   };
 
+  // Applying changes the running project, so it goes through the plan: the
+  // dialog shows the exact dry run of what is about to happen.
+  const [confirm, setConfirm] = useState<ConfigPlan | null>(null);
+  const onReview = async () => {
+    setBusy(true);
+    setResult(null);
+    try {
+      setConfirm(await applyConfig(project, text, true));
+    } catch (e) {
+      toastError(e, "This config can't be applied");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const onApply = async () => {
     setBusy(true);
     setPlan(null);
@@ -93,6 +113,7 @@ export function ConfigTab({ project }: { project: string }) {
       toastError(e, "Apply failed");
     } finally {
       setBusy(false);
+      setConfirm(null);
     }
   };
 
@@ -111,6 +132,8 @@ export function ConfigTab({ project }: { project: string }) {
             value={loading ? "" : text}
             onChange={(e) => setText(e.target.value)}
             disabled={loading || busy}
+            readOnly={!canWrite}
+            aria-label="Project config (kuso.yaml)"
             spellCheck={false}
             rows={22}
             placeholder={loading ? "loading…" : ""}
@@ -124,7 +147,8 @@ export function ConfigTab({ project }: { project: string }) {
             variant="outline"
             size="sm"
             onClick={onDryRun}
-            disabled={loading || busy || !!loadError}
+            disabled={loading || busy || !!loadError || !canWrite}
+            title={canWrite ? undefined : NO_WRITE}
           >
             <Play className="h-4 w-4" />
             Dry run
@@ -132,11 +156,12 @@ export function ConfigTab({ project }: { project: string }) {
           <Button
             type="button"
             size="sm"
-            onClick={onApply}
-            disabled={loading || busy || !!loadError}
+            onClick={() => void onReview()}
+            disabled={loading || busy || !!loadError || !canWrite}
+            title={canWrite ? undefined : NO_WRITE}
           >
             <Rocket className="h-4 w-4" />
-            Apply
+            Review and apply…
           </Button>
           <Button
             type="button"
@@ -148,12 +173,23 @@ export function ConfigTab({ project }: { project: string }) {
             <RotateCcw className="h-4 w-4" />
             Reset to live
           </Button>
+          {!canWrite && <span className="text-xs text-[var(--text-secondary)]">{NO_WRITE}</span>}
           {dirty && !loading && (
             <span className="text-xs text-[var(--warning)]">Edited</span>
           )}
         </div>
       </div>
 
+      <ConfirmDialog
+        open={confirm !== null}
+        title={`Apply this config to ${project}?`}
+        destructive={!!confirm && confirm.servicesToDelete.length + confirm.addonsToDelete.length + confirm.cronsToDelete.length > 0}
+        confirmLabel="Apply"
+        body={confirm && <PlanView plan={confirm} title="What changes" />}
+        pending={busy}
+        onConfirm={() => void onApply()}
+        onCancel={() => setConfirm(null)}
+      />
       {plan && <PlanView plan={plan} title="Dry run — planned changes" />}
       {result && <ResultView result={result} />}
     </div>

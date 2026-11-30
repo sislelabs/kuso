@@ -12,7 +12,7 @@ import { useProject } from "@/features/projects";
 import { useSetupStatus } from "@/features/github";
 import { isCurrentPod, listServicePods, useServicePods } from "@/features/pods";
 import { imageRolloutState, ROLLOUT_STEPS, type RolloutPod, type RolloutState } from "@/features/services/imageRollout";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CopyButton } from "@/components/ui/copy-button";
 import { relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -865,6 +865,20 @@ function ImageDeploymentCard({
       return (st && st.status === "active") || envState === "deploying" ? 3_000 : 15_000;
     },
   });
+  const qc = useQueryClient();
+  // Pods are read more often than the env: once they're all ready, ask for
+  // the env's state so every surface turns "Live" together.
+  const settling = envState === "deploying" && !!pods.data?.pods?.length && (pods.data.pods as RolloutPod[]).filter(isCurrentPod).every((p) => p.ready);
+  useEffect(() => {
+    if (!settling) return;
+    const refresh = () => {
+      void qc.invalidateQueries({ queryKey: ["projects", project, "envs"] });
+      void qc.invalidateQueries({ queryKey: ["projects", project], exact: true });
+    };
+    refresh();
+    const id = window.setInterval(refresh, 2_000);
+    return () => window.clearInterval(id);
+  }, [settling, qc, project]);
   const podList = pods.data ? ((pods.data.pods ?? []) as RolloutPod[]) : undefined;
   const inFlight = rolloutInFlight(env);
   const podState = imageRolloutState(envState, podList);
@@ -1054,8 +1068,12 @@ function ImageReleaseHistory({
   // While the newest image rolls out (or fails to), the release before it
   // still serves; it isn't "replaced" yet. Without pod info, the newest
   // other image is the best reading.
+  const inFlight = rolloutInFlight(env);
+  // A rollout that moves no image (a variable, a setting) is about the
+  // config: this release is the one serving on both sides of it.
+  const configOnly = !!inFlight?.newImage && inFlight.newImage === inFlight.previousImage;
   const servingId =
-    rolloutInFlight(env)
+    inFlight && !configOnly
       ? releases.find((r) => !r.current && (servingRef ? r.ref === servingRef : r.ref !== currentRef))?.revision.id
       : undefined;
 
@@ -1128,7 +1146,9 @@ function ImageReleaseHistory({
                 r.current
                   ? reverting
                     ? RELEASE_OUTCOME.active
-                    : RELEASE_OUTCOME[rollout.status]
+                    : configOnly
+                      ? RELEASE_OUTCOME.done
+                      : RELEASE_OUTCOME[rollout.status]
                   : r.revision.id === servingId
                     ? SERVING_PREVIOUS
                     : undefined

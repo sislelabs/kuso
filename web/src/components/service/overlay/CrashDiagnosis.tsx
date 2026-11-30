@@ -3,6 +3,7 @@
 import { ShieldAlert } from "lucide-react";
 import { exitMeaning, useCrashReport, type CrashReport } from "@/features/builds";
 import { Button } from "@/components/ui/button";
+import { fillCommand } from "@/lib/fix-command";
 import { CopyButton } from "@/components/ui/copy-button";
 import { relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -31,7 +32,7 @@ export function CrashDiagnosis({
   const q = useCrashReport(project, service, envName, true);
   const crash = q.data;
   if (!crash) return null;
-  if (!framed) return <CrashDetails crash={crash} onNavigate={onNavigate} className={className} />;
+  if (!framed) return <CrashDetails project={project} service={service} crash={crash} onNavigate={onNavigate} className={className} />;
   return (
     <section
       aria-labelledby="crash-diagnosis-h"
@@ -40,16 +41,20 @@ export function CrashDiagnosis({
       <h4 id="crash-diagnosis-h" className="mb-2 text-sm font-semibold text-[var(--text-primary)]">
         Why it keeps crashing
       </h4>
-      <CrashDetails crash={crash} onNavigate={onNavigate} />
+      <CrashDetails project={project} service={service} crash={crash} onNavigate={onNavigate} />
     </section>
   );
 }
 
 function CrashDetails({
+  project,
+  service,
   crash,
   onNavigate,
   className,
 }: {
+  project: string;
+  service: string;
   crash: CrashReport;
   onNavigate?: (tab: string, anchor?: string) => void;
   className?: string;
@@ -95,10 +100,10 @@ function CrashDetails({
             )}
             {cls.remediation?.fix && (
               <span className="inline-flex min-w-0 items-center gap-1 rounded-md border border-[var(--border-subtle)] px-2 py-1 font-mono text-xs text-[var(--text-secondary)]">
-                <span className="min-w-0 truncate" title={cls.remediation.fix}>
-                  {cls.remediation.fix}
+                <span className="min-w-0 truncate" title={fillCommand(cls.remediation.fix, project, service)}>
+                  {fillCommand(cls.remediation.fix, project, service)}
                 </span>
-                <CopyButton value={cls.remediation.fix} label="Copy command" size="xs" />
+                <CopyButton value={fillCommand(cls.remediation.fix, project, service)} label="Copy command" size="xs" />
               </span>
             )}
           </div>

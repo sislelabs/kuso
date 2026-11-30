@@ -4,6 +4,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
 import { api } from "@/lib/api-client";
+import type { KusoProject } from "@/types/projects";
+import type { ProjectSummaryItem } from "./api";
 import { stopProject, startProject } from "./api";
 import {
   envsQueryKey,
@@ -104,8 +106,15 @@ export function useDeleteProject() {
     meta: { skipGlobalErrorToast: true },
     mutationFn: (args: DeleteProjectArgs) => deleteProject(args),
     onSuccess: (_data, { name }) => {
-      qc.invalidateQueries({ queryKey: projectsQueryKey });
       qc.removeQueries({ queryKey: projectQueryKey(name) });
+      // Teardown takes a few seconds, during which the server still lists
+      // the emptied project. Drop it here and ask again once that's over.
+      const drop = () => {
+        qc.setQueryData<KusoProject[]>(projectsQueryKey, (list) => list?.filter((p) => p.metadata.name !== name));
+        qc.setQueryData<ProjectSummaryItem[]>(projectsSummaryQueryKey, (list) => list?.filter((i) => i.project.metadata.name !== name));
+      };
+      drop();
+      window.setTimeout(() => void qc.invalidateQueries({ queryKey: projectsQueryKey }), 8_000);
     },
   });
 }

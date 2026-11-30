@@ -7,9 +7,8 @@ import { toast } from "sonner";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useRouteParams } from "@/lib/dynamic-params";
 import { useProject, useAddons } from "@/features/projects";
-import { Card, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { ApiError } from "@/lib/api-client";
 import { ServiceOverlay } from "@/components/service/ServiceOverlay";
@@ -277,20 +276,11 @@ export function ProjectDetailView() {
 
   if (project.isError) {
     return (
-      <div className="p-6 lg:p-8">
-        <Card>
-          <CardContent className="space-y-3 p-6 text-sm">
-            <p className="text-[var(--error)]">Failed to load project: {project.error?.message}</p>
-            <div className="flex items-center gap-2">
-              <Button type="button" variant="outline" size="sm" onClick={() => void project.refetch()}>
-                Retry
-              </Button>
-              <Link href="/projects" className="text-xs text-[var(--text-secondary)] underline-offset-2 hover:underline">
-                Back to projects
-              </Link>
-            </div>
-          </CardContent>
-        </Card>
+      <div className="space-y-3 p-6 lg:p-8">
+        <QueryErrorState what={`the project ${projectName}`} error={project.error} onRetry={() => void project.refetch()} />
+        <Link href="/projects" className="text-xs text-[var(--text-secondary)] underline-offset-2 hover:underline">
+          Back to projects
+        </Link>
       </div>
     );
   }

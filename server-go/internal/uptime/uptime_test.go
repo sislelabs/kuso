@@ -648,3 +648,34 @@ func TestProbeAllSurvivesPanickingProbe(t *testing.T) {
 		t.Fatalf("probed %d targets, want %d (every non-panicking one)", len(got), 2*probeWorkers)
 	}
 }
+
+// UX L1: the first check of a fresh deploy usually beats the pod, and the
+// whole dashboard said "uptime failing" until the next one a minute later.
+func TestFirstMissedCheckIsNotAResult(t *testing.T) {
+	a := tgt("shop", "web")
+	h := newHarness(a)
+	state := func() string {
+		rows, _ := h.store.ListUptimeStates(context.Background(), "")
+		return Status("shop", []Target{a}, rows, h.now)[0].State
+	}
+	h.failing[a.URL] = true
+	h.ticks(1)
+	if got := state(); got != "pending" {
+		t.Fatalf("after the first miss: %q, want pending", got)
+	}
+	h.ticks(1)
+	if got := state(); got != "failing" {
+		t.Fatalf("after the second miss: %q, want failing", got)
+	}
+	h.ticks(1)
+	if got := h.notify.titles(); len(got) != 1 {
+		t.Fatalf("the outage must still alert on its third miss: %v", got)
+	}
+	h.failing[a.URL] = false
+	h.ticks(5)
+	h.failing[a.URL] = true
+	h.ticks(1)
+	if got := state(); got != "failing" {
+		t.Fatalf("a miss after it was up: %q, want failing", got)
+	}
+}

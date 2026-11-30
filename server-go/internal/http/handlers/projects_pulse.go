@@ -170,6 +170,18 @@ func (h *ProjectsHandler) Pulse(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if h.DB != nil {
+		imgs, ierr := h.DB.ListImageDeploysSince(ctx, out.Since)
+		if ierr != nil {
+			h.Logger.Warn("projects pulse: image deploys", "err", ierr)
+		}
+		for _, d := range imgs {
+			if projects[d.Project] {
+				out.Deploys = append(out.Deploys, pulseDeploy{Project: d.Project, Service: d.Service, At: d.At.UTC()})
+			}
+		}
+		sort.SliceStable(out.Deploys, func(i, j int) bool { return out.Deploys[i].At.After(out.Deploys[j].At) })
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 
