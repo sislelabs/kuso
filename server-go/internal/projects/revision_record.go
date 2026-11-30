@@ -50,6 +50,7 @@ type revisionSnapshot struct {
 	Domains          *[]kube.KusoDomain         `json:"domains,omitempty"`
 	AdditionalHosts  *[]string                  `json:"additionalHosts,omitempty"`
 	WildcardDomains  *[]kube.KusoWildcardDomain `json:"wildcardDomains,omitempty"`
+	DomainRoutes     *[]kube.KusoDomainRoute    `json:"domainRoutes,omitempty"`
 	Branch           string                     `json:"branch,omitempty"`
 	Image            *kube.KusoImage            `json:"image,omitempty"`
 	From             string                     `json:"from,omitempty"`
@@ -222,9 +223,42 @@ func envVarsSummary(before, after []kube.KusoEnvVar) string {
 func domainHostsOf(ds []kube.KusoDomain) []string {
 	out := make([]string, 0, len(ds))
 	for _, d := range ds {
-		out = append(out, d.Host)
+		out = append(out, domainLabel(d.Host, d.KusoDomainRules))
 	}
 	return out
+}
+
+// domainLabel names a domain in a History summary, so an edit of its rules
+// shows as a change.
+func domainLabel(host string, r kube.KusoDomainRules) string {
+	out := host + r.Path
+	if r.StripPath {
+		out += " (strip path)"
+	}
+	if r.RedirectTo != "" {
+		out += " → " + r.RedirectTo
+	}
+	if len(r.Headers) > 0 {
+		hs := make([]string, 0, len(r.Headers))
+		for k, v := range r.Headers {
+			hs = append(hs, k+": "+v)
+		}
+		sort.Strings(hs)
+		out += " (" + strings.Join(hs, ", ") + ")"
+	}
+	return out
+}
+
+// envDomainLabels is envHostsOf plus the rules, for History summaries.
+func envDomainLabels(env *kube.KusoEnvironment) []string {
+	hosts := envHostsOf(env)
+	if !routeOf(env, env.Spec.Host).IsZero() {
+		hosts = append(hosts, env.Spec.Host)
+	}
+	for i, h := range hosts {
+		hosts[i] = domainLabel(h, routeOf(env, h))
+	}
+	return hosts
 }
 
 // envHostsOf is every user-managed host on an env: additional + wildcard.
@@ -239,7 +273,8 @@ func envHostsOf(env *kube.KusoEnvironment) []string {
 func envDomainsSnapshot(service, envName string, env *kube.KusoEnvironment) revisionSnapshot {
 	hosts := append([]string{}, env.Spec.AdditionalHosts...)
 	wild := append([]kube.KusoWildcardDomain{}, env.Spec.WildcardDomains...)
-	return revisionSnapshot{Op: revOpEnvDomains, Service: service, Env: envName, AdditionalHosts: &hosts, WildcardDomains: &wild}
+	routes := append([]kube.KusoDomainRoute{}, env.Spec.DomainRoutes...)
+	return revisionSnapshot{Op: revOpEnvDomains, Service: service, Env: envName, AdditionalHosts: &hosts, WildcardDomains: &wild, DomainRoutes: &routes}
 }
 
 // envOverridesOf returns the env CR entries the user pinned per-env
@@ -267,7 +302,7 @@ func (s *Service) recordEnvDomainsChange(ctx context.Context, scope *revisionSco
 	if scope == nil || after == nil {
 		return
 	}
-	added, removed := stringsDiff(before, envHostsOf(after))
+	added, removed := stringsDiff(before, envDomainLabels(after))
 	summary := joinSummary("domain add", added, "domain remove", removed)
 	if summary == "" {
 		return
@@ -377,10 +412,10 @@ func (s *Service) replayServiceDomains(ctx context.Context, project, service str
 	wantHosts := make(map[string]bool, len(want))
 	for _, d := range want {
 		wantHosts[strings.ToLower(d.Host)] = true
-		if have, ok := cur[strings.ToLower(d.Host)]; ok && have.TLS == d.TLS && have.TLSSecret == d.TLSSecret {
+		if have, ok := cur[strings.ToLower(d.Host)]; ok && have.TLS == d.TLS && have.TLSSecret == d.TLSSecret && have.KusoDomainRules.Equal(d.KusoDomainRules) {
 			continue
 		}
-		if _, err := s.AddDomain(ctx, project, service, AddDomainRequest{Host: d.Host, TLS: d.TLS, TLSSecret: d.TLSSecret}); err != nil {
+		if _, err := s.AddDomain(ctx, project, service, AddDomainRequest{Host: d.Host, TLS: d.TLS, TLSSecret: d.TLSSecret, KusoDomainRules: d.KusoDomainRules, Replace: true}); err != nil {
 			return err
 		}
 	}
@@ -469,6 +504,16 @@ func (s *Service) replayEnvDomains(ctx context.Context, project string, snap rev
 			want[w.Host] = w.TLSSecret
 		}
 	}
+	wantRules := map[string]kube.KusoDomainRules{}
+	if snap.DomainRoutes != nil {
+		for _, r := range *snap.DomainRoutes {
+			wantRules[r.Host] = r.KusoDomainRules
+			// The primary host isn't in the lists above but can carry rules.
+			if strings.EqualFold(r.Host, env.Spec.Host) {
+				want[r.Host] = ""
+			}
+		}
+	}
 	curWild := map[string]string{}
 	for _, w := range env.Spec.WildcardDomains {
 		curWild[w.Host] = w.TLSSecret
@@ -485,10 +530,20 @@ func (s *Service) replayEnvDomains(ctx context.Context, project string, snap rev
 		}
 	}
 	for h, secret := range want {
-		if have[h] && curWild[h] == secret {
+		put := EnvDomain{Host: h, TLSSecret: secret}
+		rulesMatch := true
+		// A snapshot from before rules existed says nothing about them.
+		if rules, ok := wantRules[h]; snap.DomainRoutes != nil && secret == "" {
+			if !ok {
+				rules = kube.KusoDomainRules{}
+			}
+			put.Rules = &rules
+			rulesMatch = routeOf(env, h).Equal(rules)
+		}
+		if have[h] && curWild[h] == secret && rulesMatch {
 			continue
 		}
-		if _, err := s.AddEnvDomain(ctx, project, snap.Service, snap.Env, h, secret); err != nil {
+		if _, err := s.PutEnvDomain(ctx, project, snap.Service, snap.Env, put); err != nil {
 			return err
 		}
 	}
@@ -498,7 +553,7 @@ func (s *Service) replayEnvDomains(ctx context.Context, project string, snap rev
 			"project", project, "service", snap.Service, "env", snap.Env, "err", err)
 		return nil
 	}
-	s.recordEnvDomainsChange(ctx, scope, project, snap.Service, snap.Env, before, after)
+	s.recordEnvDomainsChange(ctx, scope, project, snap.Service, snap.Env, envDomainLabels(env), after)
 	return nil
 }
 

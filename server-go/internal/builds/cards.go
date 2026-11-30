@@ -547,13 +547,13 @@ func lookupBuildTargets(ctx context.Context, kc *kube.Client, ns, homeNS string,
 	}
 	defaultBranch := effectiveDefaultBranch(pp, svc)
 	var domainURL string
-	if svc != nil && len(svc.Spec.Domains) > 0 {
-		if host := strings.TrimSpace(svc.Spec.Domains[0].Host); host != "" {
+	if svc != nil {
+		if d, ok := kube.PublicDomain(svc.Spec.Domains); ok {
 			scheme := "https"
-			if !svc.Spec.Domains[0].TLS {
+			if !d.TLS {
 				scheme = "http"
 			}
-			domainURL = scheme + "://" + host
+			domainURL = scheme + "://" + strings.TrimSpace(d.Host) + d.Path
 		}
 	}
 

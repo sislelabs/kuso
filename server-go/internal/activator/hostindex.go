@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"sync"
 	"time"
 
+	"kuso/server/internal/hostroute"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/scaledown"
 )
@@ -44,14 +44,16 @@ type hostTarget struct {
 	authUnverifiable bool
 	// serveStale mirrors spec.sleep.serveStale (stale.go).
 	serveStale bool
+	// strip is the path prefix to remove before proxying (Traefik strips
+	// it only when it routes straight to the app).
+	strip string
 }
 
 // hostIndex is one env LIST turned into host lookups. It is rebuilt
 // whole, so the request path never LISTs per Host header and a flood of
 // random hosts costs a map miss instead of a cluster-wide LIST.
 type hostIndex struct {
-	exact map[string]hostTarget
-	wild  map[string]hostTarget // "*.<suffix>" → target
+	routes *hostroute.Index[hostTarget]
 	// activity is each env's last-activity stamp (ns/name → time) as of
 	// this snapshot, so the activator can skip a stamp another replica
 	// already wrote.
@@ -60,16 +62,7 @@ type hostIndex struct {
 }
 
 func buildHostIndex(envs []kube.KusoEnvironment, at time.Time) *hostIndex {
-	idx := &hostIndex{exact: map[string]hostTarget{}, wild: map[string]hostTarget{}, activity: map[string]time.Time{}, at: at}
-	add := func(m map[string]hostTarget, h string, t hostTarget) {
-		h = strings.ToLower(strings.TrimSpace(h))
-		if h == "" {
-			return
-		}
-		if _, taken := m[h]; !taken {
-			m[h] = t
-		}
-	}
+	idx := &hostIndex{routes: hostroute.New[hostTarget](), activity: map[string]time.Time{}, at: at}
 	for i := range envs {
 		e := &envs[i]
 		if ts, err := time.Parse(time.RFC3339, e.Annotations[scaledown.LastActivityAnnotation]); err == nil {
@@ -91,34 +84,15 @@ func buildHostIndex(envs []kube.KusoEnvironment, at time.Time) *hostIndex {
 				t.authHeader = kube.IngressAuthHeader(e.Spec.BasicAuthMarker)
 			}
 		}
-		hosts := append([]string{e.Spec.Host}, e.Spec.AdditionalHosts...)
-		for _, h := range hosts {
-			add(idx.exact, h, t)
-			if strings.HasPrefix(h, "*.") {
-				add(idx.wild, h, t)
-			}
-		}
-		for _, w := range e.Spec.WildcardDomains {
-			add(idx.wild, w.Host, t)
-		}
+		idx.routes.AddEnv(e, t)
 	}
 	return idx
 }
 
-// lookup resolves host: an exact host wins over any wildcard, and
-// wildcards have one-label semantics ("*.example.com" covers
-// "a.example.com", not "example.com" or "a.b.example.com").
-func (idx *hostIndex) lookup(host string) (hostTarget, bool) {
-	host = strings.ToLower(host)
-	if t, ok := idx.exact[host]; ok {
-		return t, true
-	}
-	if dot := strings.IndexByte(host, '.'); dot > 0 {
-		if t, ok := idx.wild["*"+host[dot:]]; ok {
-			return t, true
-		}
-	}
-	return hostTarget{}, false
+func (idx *hostIndex) lookup(host, path string) (hostTarget, bool) {
+	m, ok := idx.routes.Lookup(host, path)
+	m.Target.strip = m.Strip
+	return m.Target, ok
 }
 
 // hostResolver serves host lookups from the last successful env LIST.
@@ -204,15 +178,15 @@ func (r *hostResolver) lastActivity(key string) (time.Time, bool) {
 	return ts, ok
 }
 
-// resolve returns the target for host, errHostNotFound when a snapshot
+// resolve returns the target for host and path, errHostNotFound when a snapshot
 // exists and no env claims it, or the LIST error when there has never
 // been a successful snapshot.
-func (r *hostResolver) resolve(ctx context.Context, host string) (hostTarget, bool, error) {
+func (r *hostResolver) resolve(ctx context.Context, host, path string) (hostTarget, bool, error) {
 	idx, stale, err := r.snapshot(ctx)
 	if err != nil {
 		return hostTarget{}, false, fmt.Errorf("activator: list envs: %w", err)
 	}
-	t, ok := idx.lookup(host)
+	t, ok := idx.lookup(host, path)
 	if !ok {
 		return hostTarget{}, stale, errHostNotFound
 	}

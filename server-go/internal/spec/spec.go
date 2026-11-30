@@ -281,7 +281,8 @@ type DomainSpec struct {
 	TLS  bool   `yaml:"tls,omitempty"`
 	// TLSSecret names a pre-provisioned TLS secret; required for (and
 	// only valid with) wildcard hosts ("*.example.com").
-	TLSSecret string `yaml:"tlsSecret,omitempty"`
+	TLSSecret            string `yaml:"tlsSecret,omitempty"`
+	kube.KusoDomainRules `yaml:",inline"`
 }
 
 // RequestLimitsSpec mirrors kube.KusoRequestLimits: per Traefik replica

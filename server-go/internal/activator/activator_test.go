@@ -38,7 +38,7 @@ func TestHostMatches(t *testing.T) {
 	env.Spec.Host = "Primary.Example.com"
 	env.Spec.AdditionalHosts = []string{"www.example.com", "alt.example.org"}
 	idx := buildHostIndex([]kube.KusoEnvironment{env}, time.Now())
-	hostMatches := func(h string) bool { _, ok := idx.lookup(h); return ok }
+	hostMatches := func(h string) bool { _, ok := idx.lookup(h, "/"); return ok }
 
 	yes := []string{"primary.example.com", "PRIMARY.example.com", "www.example.com", "alt.example.org"}
 	for _, h := range yes {
