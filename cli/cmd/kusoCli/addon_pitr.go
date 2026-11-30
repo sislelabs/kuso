@@ -16,6 +16,8 @@ var (
 	pitrStatusOutput  string
 	pitrRestoreOutput string
 	pitrDisableYes    bool
+	pitrPurgeYes      bool
+	pitrPurgeOutput   string
 	pitrRestoreTo     string
 	pitrRestoreInto   string
 	pitrRestoreWait   bool
@@ -125,9 +127,9 @@ var addonPITRDisableCmd = &cobra.Command{
 	Use:   "disable <project> <addon>",
 	Short: "Stop archiving WAL (already archived times stay restorable)",
 	Long: `Stops the archiver and removes its replication role and slot from the
-database. What is already archived stays in the bucket until a later
-'pitr enable' prunes it or the addon's backups are purged. Asks for
-confirmation; pass --yes to skip it.`,
+database. Retention stops with it: what is already archived stays in the
+bucket until 'pitr purge' deletes it or a later 'pitr enable' prunes it.
+Asks for confirmation; pass --yes to skip it.`,
 	Example: "  kuso addon-backup pitr disable myproj db",
 	Args:    cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -143,6 +145,42 @@ confirmation; pass --yes to skip it.`,
 			return err
 		}
 		fmt.Printf("point-in-time recovery off for %s/%s\n", args[0], args[1])
+		return nil
+	},
+}
+
+var addonPITRPurgeCmd = &cobra.Command{
+	Use:   "purge <project> <addon>",
+	Short: "Delete the archive left behind after 'pitr disable'",
+	Long: `Deletes every base backup and WAL segment archived for the addon. Refused
+while archiving is on or a restore still reads the archive. Scheduled dumps
+are not touched. Project admins only. Asks you to type the addon's name; pass
+--yes to skip that.`,
+	Example: "  kuso addon-backup pitr purge myproj db",
+	Args:    cobra.ExactArgs(2),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		if api == nil {
+			return fmt.Errorf("not logged in; run 'kuso login' first")
+		}
+		if err := confirmTypedName(pitrPurgeYes, args[1], fmt.Sprintf(
+			"Delete the whole recovery archive of %s/%s? It can't be restored to a point in time after this.", args[0], args[1])); err != nil {
+			return err
+		}
+		resp, err := api.PurgeAddonPITR(args[0], args[1])
+		if err := checkRespErr(resp, err); err != nil {
+			return err
+		}
+		var out struct {
+			Objects int   `json:"objects"`
+			Bytes   int64 `json:"bytes"`
+		}
+		if err := json.Unmarshal(resp.Body(), &out); err != nil {
+			return fmt.Errorf("decode: %w", err)
+		}
+		if pitrPurgeOutput == "json" {
+			return jsonOut(out)
+		}
+		fmt.Printf("deleted %d objects (%.1f MB) of %s/%s\n", out.Objects, float64(out.Bytes)/1e6, args[0], args[1])
 		return nil
 	},
 }
@@ -258,8 +296,10 @@ point-in-time recovery off. --wait blocks until the restore ends.`,
 
 func init() {
 	addonBackupCmd.AddCommand(addonPITRCmd)
-	addonPITRCmd.AddCommand(addonPITREnableCmd, addonPITRDisableCmd, addonPITRStatusCmd, addonPITRRestoreCmd)
+	addonPITRCmd.AddCommand(addonPITREnableCmd, addonPITRDisableCmd, addonPITRStatusCmd, addonPITRRestoreCmd, addonPITRPurgeCmd)
 	addonPITRDisableCmd.Flags().BoolVarP(&pitrDisableYes, "yes", "y", false, "skip the confirmation prompt")
+	addonPITRPurgeCmd.Flags().BoolVarP(&pitrPurgeYes, "yes", "y", false, "skip the confirmation prompt")
+	addonPITRPurgeCmd.Flags().StringVarP(&pitrPurgeOutput, "output", "o", "table", "output format [table, json]")
 	addonPITRStatusCmd.Flags().StringVarP(&pitrStatusOutput, "output", "o", "table", "output format [table, json]")
 	addonPITRRestoreCmd.Flags().StringVar(&pitrRestoreTo, "to", "", "time to restore to, RFC 3339 (e.g. 2026-11-30T14:32:07Z)")
 	addonPITRRestoreCmd.Flags().StringVar(&pitrRestoreInto, "into", "", "name of the new addon to create")
