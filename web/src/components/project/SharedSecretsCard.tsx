@@ -182,16 +182,16 @@ export function SharedSecretsCard({ project }: { project: string }) {
       {/* Stored list */}
       <section className="space-y-2">
         <header>
-          <h4 className="text-xs text-[var(--text-secondary)] font-medium">
+          <h3 className="text-xs text-[var(--text-secondary)] font-medium">
             Stored ({stored.length})
-          </h4>
+          </h3>
         </header>
         {list.isPending ? (
           <LoadingState kind="inline" className="px-3 py-2" label="loading secrets…" />
         ) : list.isError ? (
           <QueryErrorState what="project secrets" error={list.error} onRetry={() => void list.refetch()} />
         ) : stored.length === 0 ? (
-          <p className="rounded-md border border-dashed border-[var(--border-subtle)] px-3 py-6 text-center text-xs text-[var(--text-tertiary)]">
+          <p className="rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-secondary)]/60 px-3 py-6 text-center text-sm text-[var(--text-secondary)]">
             No project secrets yet. Pick an integration above or add manually below.
           </p>
         ) : (
@@ -223,9 +223,9 @@ export function SharedSecretsCard({ project }: { project: string }) {
       {/* Manual add */}
       <section className="space-y-2">
         <header>
-          <h4 className="text-xs text-[var(--text-secondary)] font-medium">
+          <h3 className="text-xs text-[var(--text-secondary)] font-medium">
             Add manually
-          </h4>
+          </h3>
         </header>
         <ManualAddRow
           onAdd={saveOrConfirm}

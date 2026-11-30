@@ -53,7 +53,7 @@ export function PlatformImages() {
   if (!q.data) return <Skeleton className="h-40 w-full" />;
   if (q.data.images.length === 0) {
     return (
-      <p className="rounded-md border border-dashed border-[var(--border-subtle)] p-6 text-center text-sm text-[var(--text-secondary)]">
+      <p className="rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-secondary)]/60 p-6 text-center text-sm text-[var(--text-secondary)]">
         No platform images recorded yet. They are inventoried by the nightly sweep; &ldquo;Scan everything now&rdquo;
         runs it immediately.
       </p>

@@ -130,6 +130,7 @@ export function MobileIncidentView({
 
       <ProjectAlerts project={project} onSelectService={onSelectService} />
 
+      <h2 className="sr-only">Services</h2>
       {rows.map((r) => (
         <MobileServiceCard
           key={r.svc.metadata.name}

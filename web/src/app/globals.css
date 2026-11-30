@@ -353,6 +353,19 @@
      scrollbar-none / [scrollbar-width:none] utilities still win. */
   * { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
   body { @apply bg-background text-foreground; }
+  /* Chrome fills an unchecked native box grey in dark mode, which reads as
+     disabled. Draw it as an outline; the checked state stays native. */
+  input:is([type="checkbox"], [type="radio"]):not(:checked, :indeterminate) {
+    appearance: none;
+    flex-shrink: 0;
+    min-width: 13px;
+    min-height: 13px;
+    border: 1.5px solid var(--border-strong);
+    border-radius: 3px;
+    background: transparent;
+  }
+  input[type="radio"]:not(:checked) { border-radius: 50%; }
+  input:is([type="checkbox"], [type="radio"]):disabled { opacity: 0.5; }
   html { @apply font-sans; font-feature-settings: "cv11", "ss01"; }
   button, a, input, textarea, select, [data-slot] {
     transition-timing-function: cubic-bezier(0.33, 1, 0.68, 1);

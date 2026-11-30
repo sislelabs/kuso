@@ -194,7 +194,6 @@ export function BuildRow({
               <span className="line-clamp-2 break-words">{buildTitle(b)}</span>
               <span className="sr-only">{`, ${m.label}. ${isOpen ? "Hide" : "Show"} build log`}</span>
             </button>
-            <TriggerNote trigger={trigger} className="mt-0.5" />
             <StatusBadge s={s} queuePos={b.queuePosition} />
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-[var(--text-secondary)]">
@@ -213,6 +212,12 @@ export function BuildRow({
             <time dateTime={ts} title={ts ? new Date(ts).toLocaleString() : undefined}>
               {ts ? relativeTime(ts) : "—"}
             </time>
+            {trigger && (
+              <>
+                <Dot />
+                <TriggerNote trigger={trigger} />
+              </>
+            )}
             {runningSince ? (
               <>
                 <Dot />

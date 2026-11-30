@@ -609,7 +609,7 @@ function ChartCard({
       {loading ? (
         <div className="h-[128px] animate-pulse rounded bg-[var(--bg-tertiary)]/50 motion-reduce:animate-none" />
       ) : empty ? (
-        <div className="flex h-[128px] items-center justify-center rounded border border-dashed border-[var(--border-subtle)] px-4 text-center">
+        <div className="flex h-[128px] items-center justify-center rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-secondary)]/60 px-4 text-center">
           {empty}
         </div>
       ) : (

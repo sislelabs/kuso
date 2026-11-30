@@ -219,11 +219,11 @@ export function ServiceErrorsPanel({ project, service, onViewLogs, defaultEnv = 
       ) : errors.isError ? (
         <QueryErrorState what="errors" error={errors.error} onRetry={() => void errors.refetch()} />
       ) : groups.length === 0 && view === "resolved" ? (
-        <p className="rounded-lg border border-dashed border-[var(--border-subtle)] px-6 py-8 text-center text-sm text-[var(--text-secondary)]">
+        <p className="rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-secondary)]/60 px-6 py-8 text-center text-sm text-[var(--text-secondary)]">
           Nothing resolved {rangeWords}. A resolved group moves back to Open, marked Recurred, when it happens again.
         </p>
       ) : groups.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-[var(--border-subtle)] px-6 py-10 text-center">
+        <div className="rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-secondary)]/60 px-6 py-10 text-center">
           <p className="text-sm font-medium text-[var(--text-primary)]">No unresolved errors {rangeWords}</p>
           <p className="mx-auto mt-1 max-w-md text-[13px] text-[var(--text-secondary)]">
             The scanner watches this service&apos;s runtime logs for ERROR, Exception, panic and Traceback lines. Build and
