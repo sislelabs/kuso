@@ -854,6 +854,7 @@ func main() {
 		upgradeSvc = &pgupgrade.Service{Kube: kc, Addons: addonSvc, Switcher: projSvc, Audit: auditSvc, Logger: logger.With("component", "addon-upgrade")}
 		projSvc.AddonConnSecrets = addonSvc.ConnSecretsForProject
 		projSvc.AutoMountConnSecrets = addonSvc.AutoMountConnSecrets
+		projSvc.RefreshEnvAddons = addonSvc.RefreshEnvScope
 		projSvc.ReferenceableConnSecrets = addonSvc.ReferenceableConnSecrets
 		// shared-secret unset must drop subscriptions before rolling pods —
 		// see projectsecrets.Service.OnKeyRemoved.

@@ -682,6 +682,14 @@ func (s *Service) CreateEnvGroup(ctx context.Context, project string, req Create
 		ordered = append(ordered, envGroupSvc{short: short, fqn: services[i].Name, svc: &services[i]})
 	}
 	sortByShort(ordered)
+	// Copying addons can take minutes; clone what each service is now.
+	for i := range ordered {
+		live, err := s.Kube.GetKusoService(ctx, ns, ordered[i].fqn)
+		if err != nil {
+			return nil, failCreate(fmt.Errorf("re-read service %s: %w", ordered[i].short, err))
+		}
+		ordered[i].svc = live
+	}
 
 	// Sibling rename map: every service we're about to clone,
 	// short → short-<env>. Used by rewriteEnvVarsForGroup to
@@ -1039,6 +1047,7 @@ func (s *Service) CreateEnvGroup(ctx context.Context, project string, req Create
 			usesAnyConn(svcEnvFrom, envEnvVars, freshConns) {
 			releaseEnvs = append(releaseEnvs, createdEnv)
 		}
+		s.levelNewEnv(ctx, ns, project, newSvcShort, createdEnv, createdClone.Spec, nil)
 	}
 	// Only once the whole group exists: a failure above rolls every env back.
 	if s.RunEnvRelease != nil {

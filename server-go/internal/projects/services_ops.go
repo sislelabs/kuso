@@ -973,6 +973,7 @@ func (s *Service) AddService(ctx context.Context, project string, req CreateServ
 		dropSecrets(secretValues)
 		return nil, fmt.Errorf("create production env: %w", err)
 	}
+	s.levelNewEnv(ctx, ns, project, req.Name, env, created.Spec, nil)
 	// An image service's first tag is the oldest release it can roll back
 	// to, so it gets a replayable revision like every later tag change.
 	if created.Spec.Runtime == "image" && created.Spec.Image != nil && s.RecordRevision != nil {
@@ -1167,6 +1168,7 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 	if err != nil {
 		return nil, err
 	}
+	readSpec := svc.Spec
 	proj, err := s.Kube.GetKusoProject(ctx, s.Namespace, project)
 	if err != nil {
 		return nil, fmt.Errorf("get project: %w", err)
@@ -1174,6 +1176,10 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 	ns, err := s.namespaceFor(ctx, project)
 	if err != nil {
 		return nil, err
+	}
+	readConns, err := s.addonConnsLive(ctx, ns, project)
+	if err != nil {
+		return nil, fmt.Errorf("list addons: %w", err)
 	}
 
 	envCRName := fmt.Sprintf("%s-%s-%s", project, service, req.Name)
@@ -1486,6 +1492,7 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 	if err != nil {
 		return nil, fmt.Errorf("create env: %w", err)
 	}
+	s.levelNewEnv(ctx, ns, project, service, created, readSpec, readConns)
 	rev.record(ctx, project, "environment", envRevisionName(project, service, req.Name),
 		fmt.Sprintf("env %s: create (branch %s)", req.Name, req.Branch),
 		revisionSnapshot{Op: revOpEnvCreate, Informational: true, Service: shortServiceName(project, service), Env: req.Name, Branch: req.Branch})
