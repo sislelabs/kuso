@@ -72,7 +72,7 @@ var backupCmd = &cobra.Command{
 
 Admin role required. The dump contains user creds, SSH keys, and
 audit logs: treat the output like a credential. It holds no CRs or kube
-Secrets; those are in `+"`kuso backup state`"+`. To restore:
+Secrets; those are in ` + "`kuso backup state`" + `. To restore:
 
     kuso restore <file>`,
 	RunE: func(cmd *cobra.Command, args []string) error {
