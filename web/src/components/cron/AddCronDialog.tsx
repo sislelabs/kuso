@@ -8,8 +8,10 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { X, Plus, Globe, Terminal } from "lucide-react";
 import { toast } from "sonner";
+import { requireCommand } from "@/lib/command";
 import { toastError } from "@/lib/errors";
 import { cn } from "@/lib/utils";
+import { CommandPreview } from "@/components/shared/CommandPreview";
 import { CronPicker } from "@/components/shared/CronPicker";
 import { CronOnFailureFields, CronPolicyFields } from "./CronPolicyFields";
 import { onFailureCreateField, onFailureForm, policyCreateFields, policyForm } from "./cronPatch";
@@ -79,10 +81,7 @@ export function AddCronDialog({ project, open, onClose }: Props) {
           repository: imageRepo.trim(),
           ...(imageTag.trim() ? { tag: imageTag.trim() } : {}),
         };
-        body.command = cmd
-          .trim()
-          .split(/\s+/)
-          .filter(Boolean);
+        body.command = cmd.trim() ? requireCommand(cmd) : [];
       }
       return api(`/api/projects/${encodeURIComponent(project)}/crons`, {
         method: "POST",
@@ -289,9 +288,7 @@ export function AddCronDialog({ project, open, onClose }: Props) {
                       className="mt-1 h-7 font-mono text-xs"
                       spellCheck={false}
                     />
-                    <p className="mt-1 font-mono text-xs text-[var(--text-tertiary)]">
-                      Whitespace-split into argv. First element is the binary.
-                    </p>
+                    <CommandPreview value={cmd} />
                   </div>
                 </>
               )}

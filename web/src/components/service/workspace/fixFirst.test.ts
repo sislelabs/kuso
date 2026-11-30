@@ -32,3 +32,13 @@ describe("fixFirstAction", () => {
     expect(fixFirstAction({ env: env({ state: "running" }), latestBuild: build({ status: "succeeded" }), isImage: false })).toBeUndefined();
   });
 });
+
+it("offers the port when the app runs but doesn't answer", () => {
+  const status = { state: "deploying", notListening: { port: 8080, listeningPort: 80, summary: "s" } };
+  const env = { metadata: { name: "x" }, spec: {}, status } as unknown as Parameters<typeof fixFirstAction>[0]["env"];
+  expect(fixFirstAction({ env, latestBuild: undefined, isImage: true })).toMatchObject({
+    id: "port",
+    label: "Change port to 80",
+    anchor: "net-port",
+  });
+});

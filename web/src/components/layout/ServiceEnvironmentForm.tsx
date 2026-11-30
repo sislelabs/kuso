@@ -30,7 +30,7 @@ export function ServiceEnvironmentForm({
   onCreated,
 }: {
   project: string;
-  services: { metadata: { name: string }; spec: { repo?: { defaultBranch?: string } } }[];
+  services: { metadata: { name: string }; spec: { runtime?: string; repo?: { defaultBranch?: string } } }[];
   onCancel: () => void;
   onCreated: (envName: string) => void;
 }) {
@@ -54,19 +54,23 @@ export function ServiceEnvironmentForm({
     (addons.data ?? []).some((a) => a.spec?.kind === k && isProductionResource(a.metadata.labels)),
   );
   const seedSources = (groups.data ?? []).filter((g) => g.kind !== "preview").map((g) => g.name);
-  const defaultBranch =
-    services.find((s) => serviceShortName(project, s.metadata.name) === service)?.spec.repo?.defaultBranch ?? "main";
+  const picked = services.find((s) => serviceShortName(project, s.metadata.name) === service)?.spec;
+  const defaultBranch = picked?.repo?.defaultBranch ?? "main";
+  // An image service has no branch to build; the API still records one.
+  const isImage = picked?.runtime === "image";
 
   const create = useMutation({
     mutationFn: async () => {
-      const body = buildServiceEnvBody(form);
+      const body = buildServiceEnvBody(isImage ? { ...form, branch: defaultBranch } : form);
       if ("error" in body) throw new Error(body.error);
       return createEnvironment(project, service, body);
     },
     onSuccess: (res) => {
       qc.invalidateQueries({ queryKey: ["projects", project] });
       toast.success(
-        `Environment "${form.name.trim()}" added to ${service}. Push to ${form.branch.trim()} or trigger a build to deploy it.`,
+        isImage
+          ? `Environment "${form.name.trim()}" added to ${service}. It deploys the service's image.`
+          : `Environment "${form.name.trim()}" added to ${service}. Push to ${form.branch.trim()} or trigger a build to deploy it.`,
         { duration: 8000 },
       );
       // Secrets it reads with production's value; a per-env value needs
@@ -116,16 +120,18 @@ export function ServiceEnvironmentForm({
               autoFocus
             />
           </Label>
-          <Label text="branch" htmlFor="svc-env-branch">
-            <Input
-              id="svc-env-branch"
-              value={form.branch}
-              onChange={(e) => set({ branch: e.target.value })}
-              placeholder={defaultBranch}
-              className="h-8 font-mono text-xs"
-              spellCheck={false}
-            />
-          </Label>
+          {!isImage && (
+            <Label text="branch" htmlFor="svc-env-branch">
+              <Input
+                id="svc-env-branch"
+                value={form.branch}
+                onChange={(e) => set({ branch: e.target.value })}
+                placeholder={defaultBranch}
+                className="h-8 font-mono text-xs"
+                spellCheck={false}
+              />
+            </Label>
+          )}
         </div>
         <Label text="host" htmlFor="svc-env-host" hint="optional; default <service>-<env>.<project domain>">
           <Input
@@ -209,7 +215,7 @@ export function ServiceEnvironmentForm({
         <Button type="button" variant="ghost" size="sm" onClick={onCancel} disabled={create.isPending}>
           Cancel
         </Button>
-        <Button type="submit" size="sm" disabled={create.isPending || !service || !form.name.trim() || !form.branch.trim()}>
+        <Button type="submit" size="sm" disabled={create.isPending || !service || !form.name.trim() || (!isImage && !form.branch.trim())}>
           <Plus className="h-3 w-3" />
           {create.isPending ? "Creating…" : "Create environment"}
         </Button>

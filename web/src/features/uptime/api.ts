@@ -118,3 +118,16 @@ export function uptimeView(s: UptimeServiceStatus | undefined): UptimeView {
       return { state: "unknown", label: "Unknown", stale };
   }
 }
+
+// settledUptime drops a failing answer from before the current pods were
+// ready: "down" next to "Live" is the last check of the version they
+// replaced, and the next check is at most a minute away.
+export function settledUptime(
+  s: UptimeServiceStatus | undefined,
+  rolloutCompletedAt: string | undefined,
+): UptimeServiceStatus | undefined {
+  if (!s || (s.state !== "down" && s.state !== "failing")) return s;
+  const checked = Date.parse(s.lastCheckedAt ?? "");
+  const rolled = Date.parse(rolloutCompletedAt ?? "");
+  return Number.isFinite(checked) && Number.isFinite(rolled) && checked < rolled ? undefined : s;
+}

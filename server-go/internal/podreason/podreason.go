@@ -24,11 +24,76 @@ const (
 	KindConfig        = "config_error"
 	KindCrashLoop     = "crashloop"
 	KindRolloutStall  = "rollout_stalled"
+	KindNotListening  = "not_listening"
+	KindNodeDown      = "node_down"
 )
 
 // StallAfter is how long a pod may stay not-ready, with no more specific
 // reason, before its rollout counts as stuck.
 const StallAfter = 10 * time.Minute
+
+// NotListeningAfter is how long an app may run without answering its
+// startup port before that counts as a problem rather than a slow start;
+// NotListeningHint is when it is worth saying.
+const (
+	NotListeningAfter = 2 * time.Minute
+	NotListeningHint  = 30 * time.Second
+)
+
+// startupKill is the shortest run a startup probe's kill can end (the chart
+// allows 300s); a shorter one is the app's own exit.
+const startupKill = 4 * time.Minute
+
+// PortWait is an app container that runs while its startup port doesn't
+// answer.
+type PortWait struct {
+	Port int32
+	// For is how long the current run has lasted, Killed that an earlier
+	// run ended the same way.
+	For    time.Duration
+	Killed bool
+}
+
+// NotListening reports an app that is up but whose port refuses the TCP
+// startup probe. nil for addons, jobs and workers, which have none.
+func NotListening(p *corev1.Pod, now time.Time) *PortWait {
+	if p == nil || p.DeletionTimestamp != nil {
+		return nil
+	}
+	var port int32
+	for _, c := range p.Spec.Containers {
+		if c.Name == "app" && c.StartupProbe != nil && c.StartupProbe.TCPSocket != nil {
+			port = int32(c.StartupProbe.TCPSocket.Port.IntValue())
+		}
+	}
+	if port == 0 {
+		return nil
+	}
+	for i := range p.Status.ContainerStatuses {
+		cs := &p.Status.ContainerStatuses[i]
+		if cs.Name != "app" || cs.State.Running == nil || cs.Started == nil || *cs.Started {
+			continue
+		}
+		w := &PortWait{Port: port, For: now.Sub(cs.State.Running.StartedAt.Time)}
+		if t := cs.LastTerminationState.Terminated; t != nil && t.FinishedAt.Sub(t.StartedAt.Time) >= startupKill {
+			w.Killed = true
+		}
+		if w.For >= NotListeningHint {
+			return w
+		}
+	}
+	return nil
+}
+
+// Summary is the sentence shown for it; listening is the port the app says
+// it uses, 0 when unknown.
+func (w *PortWait) Summary(listening int32) string {
+	s := fmt.Sprintf("The app is running but nothing is listening on port %d", w.Port)
+	if listening > 0 && listening != w.Port {
+		s += fmt.Sprintf("; its log says it listens on %d", listening)
+	}
+	return s
+}
 
 // Issue is why one pod isn't serving.
 type Issue struct {
@@ -215,6 +280,18 @@ func ForPod(p *corev1.Pod, now time.Time) *Issue {
 	if podReady(p) {
 		return nil
 	}
+	if since, down := nodeDown(p.Spec.NodeName); down {
+		return &Issue{Kind: KindNodeDown, Summary: "Node " + p.Spec.NodeName + " isn't responding, so its pods can't run", Message: "node " + p.Spec.NodeName + " is NotReady", Since: since, Pod: p.Name}
+	}
+	if w := NotListening(p, now); w != nil && (w.Killed || w.For >= NotListeningAfter) {
+		return &Issue{
+			Kind:    KindNotListening,
+			Summary: w.Summary(0),
+			Message: fmt.Sprintf("running for %s, the TCP startup probe on port %d has not passed", roundDur(w.For), w.Port),
+			Since:   now.Add(-w.For),
+			Pod:     p.Name,
+		}
+	}
 	since := p.CreationTimestamp.Time
 	if since.IsZero() || now.Sub(since) < StallAfter {
 		return nil
@@ -275,7 +352,7 @@ func Worst(pods []*corev1.Pod, now time.Time) *Issue {
 	var best *Issue
 	rank := func(k string) int {
 		switch k {
-		case KindUnschedulable, KindImagePull, KindConfig:
+		case KindUnschedulable, KindImagePull, KindConfig, KindNodeDown:
 			return 0
 		case KindCrashLoop:
 			return 1

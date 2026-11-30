@@ -16,7 +16,7 @@ const row = (name: string, value: string, extra: Partial<Row> = {}): Row => ({
 describe("env staging", () => {
   it("round-trips a plan through the staged form", () => {
     const base = [row("A", "1"), row("B", "2"), row("SECRET_KEY", "", { secretBacked: true })];
-    const staged = toStagedEnv({ valueWrites: [{ name: "A", value: "9" }, { name: "C", value: "3" }], deletes: ["B"] }, base, [])!;
+    const staged = toStagedEnv({ valueWrites: [{ name: "A", value: "9" }, { name: "C", value: "3" }], deletes: ["B"], lost: [] }, base, [])!;
     expect(staged.set).toEqual([
       { name: "A", value: "9", before: "1", sensitive: false },
       { name: "C", value: "3", before: null, sensitive: false },
@@ -27,7 +27,7 @@ describe("env staging", () => {
   });
 
   it("returns undefined for an empty plan", () => {
-    expect(toStagedEnv({ valueWrites: [], deletes: [] }, [], [])).toBeUndefined();
+    expect(toStagedEnv({ valueWrites: [], deletes: [], lost: [] }, [], [])).toBeUndefined();
   });
 });
 
@@ -57,4 +57,11 @@ describe("row stage markers", () => {
     const blank = { set: [{ name: "EMPTY_OK", value: "", before: null, sensitive: false }], unset: [] };
     expect(isEmptyDraft(row("EMPTY_OK", "", { origName: undefined }), blank)).toBe(false);
   });
+});
+
+it("keeps a lost secret staged and unset until it's typed again", () => {
+  const staged = { set: [{ name: "DB_PASSWORD", value: "", before: null, sensitive: true, lost: true }], unset: [] };
+  const rows = applyStagedEnv([], staged);
+  expect(rows).toMatchObject([{ name: "DB_PASSWORD", value: "", lost: true }]);
+  expect(toStagedEnv({ valueWrites: [], deletes: [], lost: ["DB_PASSWORD"] }, [], rows)).toEqual(staged);
 });

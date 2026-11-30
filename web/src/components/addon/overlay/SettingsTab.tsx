@@ -30,12 +30,13 @@ import {
   X,
 } from "lucide-react";
 import { useNodes } from "@/features/cluster";
-import { cn } from "@/lib/utils";
+import { cn, serviceShortName } from "@/lib/utils";
 import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
 import { useAddonOverlayDirty } from "@/components/addon/AddonOverlay";
 import { nodeMatchesLabels, placementLabels } from "./placementLabels";
 import { useCan, useCanOnProject, Perms } from "@/features/auth";
+import { POSTGRES_VERSIONS } from "@/features/addons";
 import { addonBlast } from "@/lib/blast-radius";
 import { poolerForm, poolerPatch } from "./poolerPatch";
 import { UpgradeSection } from "./UpgradeSection";
@@ -79,6 +80,7 @@ export function SettingsTab({
   const qc = useQueryClient();
   const [confirming, setConfirming] = useState(false);
   const [purgeData, setPurgeData] = useState(false);
+  const short = serviceShortName(project, addon);
   const del = useMutation({
     mutationFn: () =>
       purgeData
@@ -88,7 +90,7 @@ export function SettingsTab({
           )
         : deleteAddon(project, addon),
     onSuccess: () => {
-      toast.success(`Addon ${addon} deleted`);
+      toast.success(`Addon ${short} deleted`);
       qc.invalidateQueries({ queryKey: ["projects", project] });
       qc.invalidateQueries({ queryKey: ["projects", project, "addons"] });
       // Connection details (DSN, TLS, pooler) render from this cache.
@@ -144,7 +146,7 @@ export function SettingsTab({
         </Button>
         <ConfirmDialog
           open={confirming}
-          title={isExternal ? `Disconnect ${addon}?` : `Delete ${addon}?`}
+          title={isExternal ? `Disconnect ${short}?` : `Delete ${short}?`}
           body={
             isExternal ? (
               <p>Services in this project lose the connection immediately.</p>
@@ -163,12 +165,12 @@ export function SettingsTab({
                 <p className="text-xs text-[var(--text-tertiary)]">
                   {purgeData
                     ? "Data and credentials are deleted. No undo."
-                    : `Data is kept. Bring ${addon} back from Add addon; the name can't be used for a new addon until the data is deleted.`}
+                    : `Data is kept. Bring ${short} back from Add addon; the name can't be used for a new addon until the data is deleted.`}
                 </p>
               </div>
             )
           }
-          typeToConfirm={addon}
+          typeToConfirm={short}
           confirmLabel={isExternal ? "Disconnect" : purgeData ? "Delete with data" : "Delete"}
           pending={del.isPending}
           onConfirm={() => del.mutate()}
@@ -237,6 +239,7 @@ function ConfigurationSection({
     initial.requireTLS,
   ]);
 
+  const versionOpen = cr?.status?.neverStarted === true && cr.spec.kind === "postgres";
   const dirty =
     version !== initial.version ||
     size !== initial.size ||
@@ -330,7 +333,12 @@ function ConfigurationSection({
           }
           if (rs === "synced") {
             return (
-              <span className="font-mono text-xs text-[var(--success)]">in sync</span>
+              <span
+                title="The settings below are applied. Whether the addon is healthy is on the Overview."
+                className="font-mono text-xs text-[var(--text-tertiary)]"
+              >
+                settings applied
+              </span>
             );
           }
           // Unknown reconcile state (no conditions yet) — don't assert green.
@@ -341,17 +349,36 @@ function ConfigurationSection({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="space-y-1">
             <label htmlFor="addon-settings-version" className="text-xs font-medium text-[var(--text-tertiary)]">
-              Version <FixedTag />
+              Version {!versionOpen && <FixedTag />}
             </label>
-            <Input
-              id="addon-settings-version"
-              value={version}
-              placeholder="Chart default"
-              disabled
-              className="h-7 font-mono text-xs opacity-60"
-            />
+            {versionOpen ? (
+              <Select
+                id="addon-settings-version"
+                size="sm"
+                aria-label="Version"
+                value={version}
+                onChange={(e) => setVersion(e.target.value)}
+              >
+                {!POSTGRES_VERSIONS.some((v) => v === version) && <option value={version}>{version || "Default"}</option>}
+                {POSTGRES_VERSIONS.map((v) => (
+                  <option key={v} value={v}>
+                    {v}
+                  </option>
+                ))}
+              </Select>
+            ) : (
+              <Input
+                id="addon-settings-version"
+                value={version}
+                placeholder="Chart default"
+                disabled
+                className="h-7 font-mono text-xs opacity-60"
+              />
+            )}
             <p className="text-hint">
-              {addonBlast("version")?.message}
+              {versionOpen
+                ? "It never started, so the version can still change."
+                : addonBlast("version")?.message}
             </p>
           </div>
           <div className="space-y-1">

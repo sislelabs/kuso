@@ -25,6 +25,7 @@ import {
   causeOf,
   diagnose,
   hostError,
+  inputPath,
   normalizeHostInput,
   recentAdds,
   registrableDomain,
@@ -761,6 +762,8 @@ function AddDomainForm({
   const hostRef = useRef<HTMLInputElement>(null);
   const inlineErrorId = "add-domain-host-error";
   const host = normalizeHostInput(raw);
+  // A pasted URL's path isn't part of the hostname; offer it as the route.
+  const pastedPath = inputPath(raw);
   const wildcard = host.startsWith("*.");
   const validationError = raw.trim() ? hostError(host) : null;
   const duplicate = !!host && existing.includes(host);
@@ -831,6 +834,18 @@ function AddDomainForm({
           aria-errormessage={validationError || duplicate ? inlineErrorId : undefined}
           className={monoInputClass}
         />
+        {pastedPath && !draft.path.trim() && !wildcard && !validationError && (
+          <p className="text-xs text-[var(--text-secondary)]">
+            A domain has no path, so <Code>{pastedPath}</Code> isn&apos;t part of it.{" "}
+            <button
+              type="button"
+              onClick={() => setDraft((d) => ({ ...d, path: pastedPath }))}
+              className="font-medium text-[var(--text-primary)] underline underline-offset-2"
+            >
+              Route only {pastedPath}
+            </button>
+          </p>
+        )}
         {(validationError || duplicate) && (
           <p id={inlineErrorId} className="text-xs text-[var(--error)]">
             {validationError ?? `${host} is already on this environment`}
@@ -857,7 +872,10 @@ function AddDomainForm({
         </div>
       )}
       {!wildcard && (
-        <details className="rounded-md border border-[var(--border-subtle)] px-3 py-2">
+        <details
+          className="rounded-md border border-[var(--border-subtle)] px-3 py-2"
+          open={draft.path.trim() ? true : undefined}
+        >
           <summary className="cursor-pointer select-none text-[13px] text-[var(--text-primary)]">
             Path, redirect and headers
           </summary>

@@ -130,6 +130,7 @@ func TestEnvLimitedTokenActsOnItsEnv(t *testing.T) {
 		{"forced rollback", "POST", "/services/web/builds/b/rollback", `{"env":"qa","force":true}`, 403},
 		{"rollback of production", "POST", "/services/web/builds/b/rollback", `{}`, 403},
 		{"qa env vars", "GET", "/services/web/env?env=qa", ``, 200},
+		{"qa list with shared values", "GET", "/services/web/env?env=qa&view=effective&reveal=true", ``, 403},
 		{"production env vars", "GET", "/services/web/env?env=production", ``, 403},
 		{"service env vars", "GET", "/services/web/env", ``, 403},
 	} {

@@ -23,7 +23,7 @@ import {
   type HealthProblem,
 } from "@/features/services";
 import { errorsEnvScope, useServiceErrorCount } from "@/features/errors";
-import { useLiveServiceUrl } from "@/features/projects/liveDomain";
+import { schemeFor, useLiveServiceUrl, useNoCertIssuer } from "@/features/projects/liveDomain";
 import { useEnvironments, useProject } from "@/features/projects";
 import { buildRefLabel } from "@/features/builds";
 import { envGroupName, wakeEnvParam } from "@/lib/env-group";
@@ -57,7 +57,7 @@ import { StatusPill as SharedStatusPill } from "@/components/ui/status-pill";
 import { stuckFacts } from "@/lib/status";
 import { isProblemStatus, nodeServiceStatus, nodeStatusMeta } from "./statusMeta";
 import { toast } from "sonner";
-import { toastError } from "@/lib/errors";
+import { describeError, toastError } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { escapeHandledAbove } from "@/lib/escape-layer";
 import { useUnsavedEdits } from "@/lib/unsaved-edits";
@@ -503,14 +503,14 @@ export function ServiceWorkspace({
   const proj = useProject(project);
   const listed = service ? proj.data?.services.some((s) => s.metadata.name === `${project}-${service}`) : false;
   const known = service && (svc.isSuccess || listed) ? service : "";
-  const drift = useDrift(project, known);
+  const drift = useDrift(project, known, envParam);
   const envs = useEnvironments(project);
   // Crons + Runs only show when the service has at least one (or the
   // user can create them). Shares cache keys with the panels.
   const canCreateJobs = useCanOnProject(project, Perms.SecretsRead);
   // Only viewers need the lists to decide whether the tabs exist.
   const crons = useServiceCrons(project, canCreateJobs && tab !== "crons" ? "" : known);
-  const runs = useRuns(project, canCreateJobs && tab !== "runs" ? "" : known);
+  const runs = useRuns(project, canCreateJobs && tab !== "runs" ? "" : known, envParam);
   const builds = useBuilds(project, known);
   // Build-time failure kinds carry the classifier's lineHint + remediation
   // on the build record; the bell link only has ?kind=.
@@ -614,7 +614,8 @@ export function ServiceWorkspace({
           ? `${customTLS ? "https" : "http"}://${customDomain}`
           : (env?.status?.url as string | undefined);
   // Same host the project card and canvas show while a custom domain is still pending.
-  const liveUrl = useLiveServiceUrl(project, service ?? "", env, url) ?? url;
+  const noIssuer = useNoCertIssuer(project, known, envParam, !!env && !!url?.startsWith("https://"));
+  const liveUrl = schemeFor(useLiveServiceUrl(project, service ?? "", env, url) ?? url, noIssuer);
   const rollingNow = !!drift.data?.rolloutPending;
   const rolloutSlow = useRolloutSlow(rollingNow, drift.data?.lastSpecMutation);
   const envGroup = env ? envGroupName(env) : envParam;
@@ -960,14 +961,26 @@ export function ServiceWorkspace({
           aria-labelledby={`svc-overlay-tab-${tab}`}
           className="relative flex-1 min-h-0 overflow-hidden"
         >
+          {svc.isError && svc.data && (
+            <div className={cn("pt-3", page ? "px-4 sm:px-6 lg:px-8" : "px-5")}>
+              <p role="status" className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-[var(--warning)]/40 bg-[var(--warning-subtle)] px-3 py-2 text-[13px] text-[var(--text-primary)]">
+                {describeError(svc.error, "The service couldn't be refreshed.")} Showing what was loaded before.
+                <button type="button" onClick={() => void svc.refetch()} className="font-medium underline underline-offset-2">
+                  Try again
+                </button>
+              </p>
+            </div>
+          )}
           {svc.isPending ? (
             <div className={cn("space-y-3", pad, width)}>
               <Skeleton className="h-8 w-48" />
               <Skeleton className="h-32 w-full" />
               <Skeleton className="h-32 w-full" />
             </div>
-          ) : svc.isError ? (
-            <p className={cn("text-sm text-[var(--error)]", pad, width)}>Failed to load service: {svc.error?.message}</p>
+          ) : !svc.data ? (
+            <div className={cn(pad, width)}>
+              <QueryErrorState what="service" error={svc.error} onRetry={() => void svc.refetch()} />
+            </div>
           ) : envUnread && ENV_TABS.has(tab) ? (
             <div className={cn("space-y-3", pad, width)}>
               {envUnread === "pending" ? (
@@ -1009,10 +1022,10 @@ export function ServiceWorkspace({
                   {tab === "variables" &&
                     section(
                       <ServiceVariablesPanel
-                        key={`${project}/${service ?? ""}`}
+                        key={`${project}/${service ?? ""}/${envGroup}`}
                         project={project}
                         service={service ?? ""}
-                        env={env?.metadata?.labels?.["kuso.sislelabs.com/env"] ?? env?.spec?.kind ?? "production"}
+                        env={envGroup}
                       />,
                     )}
                   {tab === "metrics" &&
@@ -1082,12 +1095,14 @@ export function ServiceWorkspace({
                         key={`${project}/${service ?? ""}`}
                         project={project}
                         service={service ?? ""}
+                        env={envGroup}
+                        runsHere={!env || env.metadata.name.endsWith("-production")}
                         // Deep link (canvas "Add cron…") into an empty
                         // list opens the create form straight away.
                         defaultAdding={defaultTab === "crons" && crons.data?.length === 0}
                       />,
                     )}
-                  {tab === "runs" && section(<ServiceRunsPanel key={`${project}/${service ?? ""}`} project={project} service={service ?? ""} />)}
+                  {tab === "runs" && section(<ServiceRunsPanel key={`${project}/${service ?? ""}/${envGroup}`} project={project} service={service ?? ""} env={envGroup} />)}
                   {tab === "settings" && (
                     // The settings panel pads itself (sticky section nav +
                     // sectioned form). Keyed on identity so switching to
@@ -1139,7 +1154,6 @@ const PROBLEM_LABEL: Record<string, string> = {
   degraded: "Degraded",
   build_failed: "Build failed",
   release_failed: "Release failed",
-  stuck: "Stuck",
 };
 
 function HealthBanner({

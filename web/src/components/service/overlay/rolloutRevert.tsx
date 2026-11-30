@@ -93,7 +93,7 @@ export function useRolloutRevert(project: string, service: string, env: KusoEnvi
             <p>
               {onlyEnv && env
                 ? `Only ${envGroupName(env)} rolls.`
-                : `It's a service setting, so every environment of ${service} rolls again${env ? `, starting with ${envGroupName(env)}` : ""}.`}
+                : `It's a service setting, so every environment ${service} runs in rolls again${env ? `, starting with ${envGroupName(env)}` : ""}.`}
             </p>
           </div>
         )
@@ -162,7 +162,7 @@ function describeStep(step: RevertStep, plan: RevertPlan) {
     case "replay":
       return (
         <>
-          <strong>{describeChange(step.change)}</strong> taken back: the config from {relativeTime(step.target.createdAt)}
+          <strong>{describeChange(step.change)}</strong> back to its value from {relativeTime(step.target.createdAt)}. Newer changes to other settings stay
         </>
       );
     case "default":

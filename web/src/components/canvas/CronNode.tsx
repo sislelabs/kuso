@@ -3,6 +3,7 @@
 import { Clock, MoreHorizontal } from "lucide-react";
 import { describeCron, formatAbsoluteTime } from "@/lib/format-time";
 import { nextRuns } from "@/lib/cron-next";
+import { formatCommand } from "@/lib/command";
 import { cn } from "@/lib/utils";
 import { deriveCronStatus, STATUS_TONE } from "@/features/services";
 import { NodeHandles } from "./NodeHandles";
@@ -71,10 +72,10 @@ function summary(project: string, spec: CronNodeData["cron"]["spec"]): string {
     case "http":
       return spec.url ? spec.url.replace(/^https?:\/\//, "") : "(no url)";
     case "command":
-      return (spec.command ?? []).join(" ") || "(no command)";
+      return formatCommand(spec.command ?? []) || "(no command)";
     case "service":
       // The service it runs in is on the footer; this row says what runs.
-      return (spec.command ?? []).join(" ") || "(no command)";
+      return formatCommand(spec.command ?? []) || "(no command)";
     default:
       return "";
   }
@@ -88,7 +89,7 @@ export function CronNode({ id, data }: { id: string; data: CronNodeData }) {
   const suspended = !!data.cron.spec.suspend;
   const detail = summary(data.project, data.cron.spec);
 
-  const status = deriveCronStatus(data.cron.spec);
+  const status = deriveCronStatus(data.cron);
   const tone = STATUS_TONE[status.tone];
   const kindLabel =
     kind === "http"

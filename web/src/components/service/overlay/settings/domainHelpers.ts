@@ -15,6 +15,15 @@ export function normalizeHostInput(raw: string): string {
   return h.replace(/\.$/, "");
 }
 
+// inputPath is the path of a pasted URL, "" for a bare host or "/".
+export function inputPath(raw: string): string {
+  const rest = raw.trim().replace(/^[a-z][a-z0-9+.-]*:\/\//i, "");
+  const i = rest.indexOf("/");
+  if (i < 0) return "";
+  const path = rest.slice(i).split(/[?#]/)[0].replace(/\/+$/, "");
+  return path;
+}
+
 export function hostError(host: string): string | null {
   if (!host) return "Enter a domain, e.g. app.example.com";
   if (!HOSTNAME_RE.test(host)) return `"${host}" isn't a valid domain name`;

@@ -40,6 +40,10 @@ func (u *undoRecorder) PlanVarUndo(_ context.Context, _, service, env string, re
 	return &projects.VarUndo{}, nil
 }
 
+func (u *undoRecorder) VarUndoChanges(context.Context, *projects.VarUndo) ([]projects.VarUndoChange, error) {
+	return []projects.VarUndoChange{{Name: "B", Action: "remove"}}, nil
+}
+
 func (u *undoRecorder) ApplyVarUndo(context.Context, *projects.VarUndo) error {
 	u.applied++
 	return nil
@@ -87,6 +91,9 @@ func TestRevertRevisionUndoMode(t *testing.T) {
 	if code != http.StatusOK || rec.applied != 1 || fmt.Sprint(rec.planned) != "[[web@ set-b set-a]]" {
 		t.Errorf("undo set-a: %d %+v", code, rec)
 	}
+	if code, rec = call("set-a", "?mode=undo&dryRun=true"); code != http.StatusOK || rec.applied != 0 || len(rec.planned) != 1 {
+		t.Errorf("a dry run must plan and change nothing: %d %+v", code, rec)
+	}
 	// A plain revert to a variable revision takes back what came after it,
 	// secrets included, instead of replaying a list with masked values.
 	code, rec = call("good", "")
@@ -101,6 +108,12 @@ func TestRevertRevisionUndoMode(t *testing.T) {
 	}
 	if code, rec = call("port2", "?mode=undo"); code != http.StatusOK || rec.applied != 0 || rec.replay != `{"patch":{"port": 8080}}` {
 		t.Errorf("undo of a settings change with its earlier value: %d %+v", code, rec)
+	}
+	if code, rec = call("port2", "?mode=undo&dryRun=true"); code != http.StatusOK || rec.replay != "" {
+		t.Errorf("a dry run of a settings undo must change nothing: %d %+v", code, rec)
+	}
+	if code, rec = call("good", "?dryRun=true&mode=revert"); rec.legacy != 0 || (rec.applied != 0 && code == http.StatusOK) {
+		t.Errorf("a dry run of a plain revert must change nothing: %d %+v", code, rec)
 	}
 	// The newest set has nothing after it, so a plain revert replays it as before.
 	if code, rec = call("set-a", ""); code != http.StatusOK || rec.applied != 0 || rec.legacy != 1 {

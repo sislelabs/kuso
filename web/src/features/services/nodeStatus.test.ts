@@ -263,8 +263,15 @@ describe("podServingSplit", () => {
 
 describe("deriveCronStatus", () => {
   it("suspended crons are paused", () => {
-    expect(deriveCronStatus({ suspend: true }).kind).toBe("paused");
-    expect(deriveCronStatus({}).kind).toBe("live");
+    expect(deriveCronStatus({ spec: { suspend: true } }).kind).toBe("paused");
+    expect(deriveCronStatus({ spec: {} })).toMatchObject({ kind: "live", tone: "muted" });
+  });
+
+  it("is never green while the last run failed", () => {
+    const ran = (phase: string) => ({ spec: {}, status: { lastRun: { name: "r", phase } } });
+    expect(deriveCronStatus(ran("Failed"))).toMatchObject({ kind: "crashing", tone: "error" });
+    expect(deriveCronStatus(ran("Running")).label).toBe("Running");
+    expect(deriveCronStatus(ran("Succeeded")).tone).toBe("success");
   });
 });
 
@@ -284,4 +291,15 @@ describe("lastDeployAt", () => {
     expect(lastDeployAt(undefined)).toBeUndefined();
     expect(lastDeployAt(env({ lastDeployedAt: "garbage" }))).toBeUndefined();
   });
+});
+
+it("names the port when nothing listens on it", () => {
+  const status = {
+    state: "stuck",
+    stateDetail: "The app is running but nothing is listening on port 8080",
+    stuck: { reason: "not_listening", summary: "s" },
+    notListening: { port: 8080, summary: "s" },
+  };
+  const e = { metadata: { name: "e" }, spec: {}, status } as unknown as Parameters<typeof deriveServiceStatus>[0]["env"];
+  expect(deriveServiceStatus({ env: e })).toMatchObject({ kind: "stuck", label: "Nothing on port 8080", tone: "error" });
 });

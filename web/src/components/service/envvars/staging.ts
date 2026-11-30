@@ -5,6 +5,8 @@ import { isSensitiveVar } from "./sensitivity";
 interface Plan {
   valueWrites: { name: string; value: string }[];
   deletes: string[];
+  // Staged names still waiting for their value.
+  lost: string[];
 }
 
 // The deployed value as the editor knows it; undefined when it's held off
@@ -21,7 +23,7 @@ function knownValue(b: Row | undefined): string | undefined {
 export function toStagedEnv(plan: Plan, baseline: readonly Row[], rows: readonly Row[]): StagedEnv | undefined {
   const byName = new Map(baseline.map((b) => [b.name.trim(), b]));
   const rowByName = new Map(rows.map((r) => [r.name.trim(), r]));
-  const set = plan.valueWrites.map((w) => {
+  const set: StagedEnv["set"] = plan.valueWrites.map((w) => {
     const b = byName.get(w.name);
     const r = rowByName.get(w.name);
     return {
@@ -33,6 +35,9 @@ export function toStagedEnv(plan: Plan, baseline: readonly Row[], rows: readonly
       sensitive: isSensitiveVar(w.name, w.value) || (!!b && isSensitiveVar(b.name, b.value)) || !!r?.fromSecret,
     };
   });
+  for (const name of plan.lost) {
+    set.push({ name, value: "", before: byName.has(name) ? undefined : null, sensitive: true, lost: true });
+  }
   const unset = plan.deletes.map((name) => {
     const b = byName.get(name);
     return { name, before: knownValue(b), sensitive: !!b && (b.fromSecret || isSensitiveVar(name, b.value)) };
@@ -75,9 +80,17 @@ export function applyStagedEnv(baseline: readonly Row[], staged: StagedEnv | und
   for (const s of staged.set) {
     const i = out.findIndex((r) => r.name.trim() === s.name);
     if (i >= 0) {
-      out[i] = { ...out[i], value: s.value, fromSecret: false, origValueFrom: undefined, visible: true };
+      out[i] = { ...out[i], value: s.value, fromSecret: false, origValueFrom: undefined, visible: true, ...(s.lost ? { lost: true } : {}) };
     } else {
-      out.push({ id: rid(), name: s.name, value: s.value, fromSecret: false, secretBacked: false, visible: true });
+      out.push({
+        id: rid(),
+        name: s.name,
+        value: s.value,
+        fromSecret: false,
+        secretBacked: false,
+        visible: true,
+        ...(s.lost ? { lost: true } : {}),
+      });
     }
   }
   return out.sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));

@@ -8,6 +8,7 @@ import { ResourcePageShell } from "@/components/service/workspace/ResourcePageSh
 import { resourceFromPath, servicePageHref } from "@/components/service/workspace/hrefs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useProject } from "@/features/projects";
+import { setQueryURL } from "@/lib/query-url";
 import { placeService, shortNameFromURL } from "@/lib/env-target";
 
 // ServicePageView is the full-page service workspace. The URL is the
@@ -44,9 +45,9 @@ export function ServicePageView() {
       // A tab switch dismisses the failure banner and any highlight.
       q.delete("kind");
       q.delete("highlight");
-      router.replace(`${pathname}?${q.toString()}`, { scroll: false });
+      setQueryURL(`${pathname}?${q.toString()}`);
     },
-    [search, pathname, router],
+    [search, pathname],
   );
   const restore = useCallback(
     (held: string, heldEnv?: string) => {

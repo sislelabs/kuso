@@ -229,6 +229,22 @@ It's a service setting, so every environment rolls.
 		}
 		if revisionUndoDryRun {
 			fmt.Printf("would undo %s\n", plan.describe())
+			if !plan.undoVars {
+				return nil
+			}
+			resp, err := api.PlanUndoRevision(project, plan.change.ID)
+			if err := checkRespErr(resp, err); err != nil {
+				return fmt.Errorf("plan undo: %w", err)
+			}
+			var planned struct {
+				Changes []struct{ Name, Action string } `json:"changes"`
+			}
+			if err := json.Unmarshal(resp.Body(), &planned); err != nil {
+				return fmt.Errorf("decode: %w", err)
+			}
+			for _, c := range planned.Changes {
+				fmt.Printf("  %s %s\n", c.Action, c.Name)
+			}
 			return nil
 		}
 		if err := confirmDestructive(revisionUndoYes, fmt.Sprintf("%s/%s: undo %s? Every environment rolls.", project, service, plan.describe())); err != nil {

@@ -1,6 +1,7 @@
 "use client";
 
 import { Rocket } from "lucide-react";
+import { CommandPreview } from "@/components/shared/CommandPreview";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { Section, Field, SwitchField, WithSuffix, ExecLockNote, monoInputClass, type SectionProps } from "./_primitives";
@@ -31,6 +32,7 @@ export function ReleaseSection({ state, setState, canExec = true }: SectionProps
           className={monoInputClass}
           spellCheck={false}
         />
+        <CommandPreview value={state.releaseCommand} />
       </Field>
       <Field label="Timeout" hint="Blank uses the server default of 900 seconds." htmlFor="release-timeout">
         <WithSuffix suffix="seconds">

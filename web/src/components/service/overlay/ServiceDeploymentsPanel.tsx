@@ -46,6 +46,7 @@ import {
   useReverting,
   useRevisions,
   type ImageRelease,
+  mergeVarSets,
 } from "@/features/revisions";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import type { KusoEnvironment } from "@/types/projects";
@@ -53,12 +54,12 @@ import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
 import { AlertTriangle, Check, ExternalLink, Loader2, Pin, Rocket, Undo2, X } from "lucide-react";
 import { StatusChip } from "@/components/ui/status-chip";
-import { imageTag, pullProblem, rolloutFacts } from "@/lib/status";
+import { imageTag, pullProblem, rolloutFacts, notListening } from "@/lib/status";
 import { envGroupName } from "@/lib/env-group";
 import { BuildRow } from "./BuildRow";
 import { buildDurationLabel } from "./deployParts";
 import { LiveDeploymentCard, type LiveHealth } from "./LiveDeploymentCard";
-import { AutoDeployBanner, pushDeployState } from "./AutoDeployBanner";
+import { AutoDeployBanner, pushDeployState, usePushRepoAccess } from "./AutoDeployBanner";
 import { buildMissingBranch } from "../workspace/fixFirst";
 import { RevisionGroup, RevisionRow } from "./RevisionRow";
 import { ServicePodsSection } from "./ServicePodsSection";
@@ -69,7 +70,7 @@ import { useRolloutRevert } from "./rolloutRevert";
 import { CrashDiagnosis } from "./CrashDiagnosis";
 import { FirstDeployProgress, FirstLiveCard } from "./FirstDeployProgress";
 import { UptimeBadge } from "@/components/uptime/UptimeBadge";
-import { useProjectUptime } from "@/features/uptime";
+import { settledUptime, useProjectUptime } from "@/features/uptime";
 
 interface Props {
   project: string;
@@ -129,7 +130,7 @@ export function ServiceDeploymentsPanel({ project, service, env, url, onNavigate
   // ping can still reach a draining pod); the status card carries the truth.
   const uptimeStatus =
     group === "production" && derived.tone !== "error"
-      ? (uptime.data?.services ?? []).find((s) => s.service === service)
+      ? settledUptime((uptime.data?.services ?? []).find((s) => s.service === service), env?.status?.rolloutCompletedAt)
       : undefined;
 
   const setPaused = useSetAutoDeployPaused(project, service);
@@ -139,11 +140,15 @@ export function ServiceDeploymentsPanel({ project, service, env, url, onNavigate
       onError: (e) => toastError(e, "Couldn't resume auto-deploy"),
     });
 
+  const projectRepoUrl = proj.data?.project.spec.defaultRepo?.url;
+  const githubConfigured = gh.isSuccess ? gh.data.configured : undefined;
+  const repoAccess = usePushRepoAccess(svc.data?.spec, projectRepoUrl, githubConfigured);
   const pushDeploy = pushDeployState({
     spec: svc.data?.spec,
-    projectRepoUrl: proj.data?.project.spec.defaultRepo?.url,
+    projectRepoUrl,
     envBranch: env?.spec?.branch,
-    githubConfigured: gh.isSuccess ? gh.data.configured : undefined,
+    githubConfigured,
+    repoAccess,
   });
 
   return (
@@ -351,6 +356,11 @@ function RolloutFailingCard({
                 Health check settings
               </Button>
             )}
+            {facts?.kind === "not_listening" && onNavigate && (
+              <Button size="sm" variant="secondary" onClick={() => onNavigate("settings", "net-port")}>
+                Port settings
+              </Button>
+            )}
             {onNavigate && facts?.kind !== "crash" && (
               <Button size="sm" variant="ghost" onClick={() => onNavigate("logs")}>
                 Logs
@@ -499,7 +509,7 @@ function DeployList({
     !firstDeploy && succeededCount === 1 && live && live.id === newest?.id && health?.tone === "ok" && !!url && recentlyFinished(live, 30);
 
   const history = visible.filter((b) => b.id !== liveId && !(firstDeploy && b.id === newest?.id));
-  const revisions = [...(serviceRevs.data ?? []), ...(envRevs.data ?? [])];
+  const revisions = mergeVarSets([...(serviceRevs.data ?? []), ...(envRevs.data ?? [])]);
   const outcome = configRolloutOutcome(revisions, env);
   const timeline = groupRevisionRuns(interleaveTimeline(history, filter === "builds" ? [] : revisions));
   const liveIdx = live ? builds.indexOf(live) : -1;
@@ -554,6 +564,7 @@ function DeployList({
       build={live}
       previous={previousSucceeded(builds, live)}
       rolledBackFrom={rolledBackFrom}
+      rolledBackNeverReady={!!rolledBackFrom && neverReady(rolledBackFrom)}
       repoUrl={repoUrl}
       url={url}
       // A rolled-back card and its history marker name one moment: the
@@ -860,6 +871,7 @@ function ImageDeploymentCard({
 }) {
   const envName = env?.metadata?.name;
   const envState = env?.status?.state;
+  const silent = notListening(env?.status);
   const group = envGroupName(env);
   // Same cache entry as useServicePods; polls faster until the rollout settles.
   const pods = useQuery({
@@ -867,7 +879,7 @@ function ImageDeploymentCard({
     queryFn: () => listServicePods(project, service, envName ?? ""),
     enabled: !!envName,
     refetchInterval: (q) => {
-      const st = imageRolloutState(envState, (q.state.data?.pods ?? undefined) as RolloutPod[] | undefined);
+      const st = imageRolloutState(envState, (q.state.data?.pods ?? undefined) as RolloutPod[] | undefined, silent?.summary);
       return (st && st.status === "active") || envState === "deploying" ? 3_000 : 15_000;
     },
   });
@@ -887,7 +899,7 @@ function ImageDeploymentCard({
   }, [settling, qc, project]);
   const podList = pods.data ? ((pods.data.pods ?? []) as RolloutPod[]) : undefined;
   const inFlight = rolloutInFlight(env);
-  const podState = imageRolloutState(envState, podList);
+  const podState = imageRolloutState(envState, podList, silent?.summary);
   // The env already names the new tag, but the operator hasn't rolled it
   // into the pods yet: every ready pod still runs the previous image.
   const state: RolloutState | undefined =
@@ -973,7 +985,12 @@ function ImageDeploymentCard({
       )}
 
       {(state.status === "active" || state.status === "failed") && <RolloutSteps state={state} />}
-      {state.status === "failed" && state.step === "starting" && (
+      {silent && (state.status === "active" || state.status === "failed") && onNavigate && (
+        <Button size="sm" className="mt-3" onClick={() => onNavigate("settings", "net-port")}>
+          {silent.listeningPort ? `Change port to ${silent.listeningPort}` : "Change port"}
+        </Button>
+      )}
+      {state.status === "failed" && state.step === "starting" && !silent && (
         <CrashDiagnosis project={project} service={service} envName={envName} onNavigate={onNavigate} className="mt-4" />
       )}
 
@@ -1057,7 +1074,7 @@ function ImageReleaseHistory({
     return <QueryErrorState what="release history" error={serviceRevs.error} onRetry={() => void serviceRevs.refetch()} />;
   }
   // Env revisions carry this env's own image rollbacks.
-  const { releases: all, other: config } = imageReleases([...(serviceRevs.data ?? []), ...(envRevs.data ?? [])], image);
+  const { releases: all, other: config } = imageReleases(mergeVarSets([...(serviceRevs.data ?? []), ...(envRevs.data ?? [])]), image);
   const live = liveImagesOf(env?.metadata?.annotations);
   // A release that never became ready stays its own row: folding it into
   // "N earlier switches" after a rollback would hide the failure.

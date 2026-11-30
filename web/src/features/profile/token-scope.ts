@@ -23,6 +23,9 @@ export interface TokenScopeFields {
 
 export const FULL_SCOPE: TokenScope = { access: "full", projects: [], environments: [] };
 
+// What a new token form starts with: wider access is a choice, not a default.
+export const NEW_TOKEN_SCOPE: TokenScope = { access: "read", projects: [], environments: [] };
+
 export function scopeRequest(s: TokenScope): Partial<TokenScope> {
   return s.access === "full" && s.projects.length === 0 && s.environments.length === 0 ? {} : s;
 }

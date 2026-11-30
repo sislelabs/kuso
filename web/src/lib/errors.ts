@@ -50,9 +50,22 @@ const TECHNICAL = [
 // ("addon demo/db already exists"); transport and decode errors aren't.
 export function isHumanMessage(msg: string): boolean {
   const m = msg.trim();
-  if (m === "" || m.length > 300) return false;
+  if (m === "" || m.length >= 400) return false;
   if (BARE.has(m.toLowerCase().replace(/[.!]+$/, ""))) return false;
   return !TECHNICAL.some((re) => re.test(m));
+}
+
+// The sentinel chain the server wraps a reason in ("projects: invalid: ",
+// "patch service: addons: conflict: ") says nothing the reason doesn't.
+const WRAP = /^(?:[a-z][\w /.-]{0,40}: ){0,4}?(?:invalid|conflict|not found|forbidden|bad request): (?=\S)/;
+
+export function stripWrap(msg: string): string {
+  let m = msg.trim();
+  for (let prev = ""; prev !== m; ) {
+    prev = m;
+    m = m.replace(WRAP, "");
+  }
+  return m;
 }
 
 function sentence(msg: string): string {
@@ -93,7 +106,8 @@ export function describeError(e: unknown, fallback: string): string {
   if (isNetworkError(e)) return NETWORK;
   if (isAbort(e)) return "The request took too long and was cancelled. Try again.";
   if (e instanceof ApiError) {
-    const human = isHumanMessage(e.message) ? sentence(e.message) : null;
+    const reason = stripWrap(e.message);
+    const human = isHumanMessage(reason) ? sentence(reason) : null;
     // 401 and 5xx: the generic sentence is more useful than whatever the
     // server put there ("unauthorized", "kube: patch …"), except a short
     // human 5xx message, which we keep alongside.
@@ -103,6 +117,8 @@ export function describeError(e: unknown, fallback: string): string {
       return human && e.status === 500 ? `${base} (${human.replace(/\.$/, "")})` : base;
     }
     if (human) {
+      // A wrong password or code is a 403 too, but it isn't about the role.
+      if (e.status === 403 && /\b(incorrect|wrong|expired)\b/i.test(human)) return human;
       if (e.status === 403) return `You don't have permission to do that: ${human.charAt(0).toLowerCase()}${human.slice(1)}`;
       return human;
     }

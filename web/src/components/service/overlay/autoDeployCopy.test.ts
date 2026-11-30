@@ -6,13 +6,19 @@ const spec = { runtime: "dockerfile", repo: { url: "https://github.com/acme/api"
 
 describe("autoDeploySwitchCopy", () => {
   it("says blocked, not plain Enabled, when the GitHub App is missing", () => {
-    const state = pushDeployState({ spec, githubConfigured: false })!;
+    const state = pushDeployState({ spec, githubConfigured: false, repoAccess: "unknown" })!;
     const copy = autoDeploySwitchCopy(state);
     expect(copy.label).toBe("Enabled · blocked");
     expect(copy.blocked).toMatch(/connect the GitHub App/);
   });
   it("is Enabled when pushes really deploy, Paused when paused", () => {
-    expect(autoDeploySwitchCopy(pushDeployState({ spec, githubConfigured: true })!)).toEqual({ label: "Enabled" });
-    expect(autoDeploySwitchCopy(pushDeployState({ spec: { ...spec, autoDeployPaused: true }, githubConfigured: false })!).label).toBe("Paused");
+    expect(autoDeploySwitchCopy(pushDeployState({ spec, githubConfigured: true, repoAccess: "ok" })!)).toEqual({ label: "Enabled" });
+    expect(autoDeploySwitchCopy(pushDeployState({ spec: { ...spec, autoDeployPaused: true }, githubConfigured: false, repoAccess: "unknown" })!).label).toBe("Paused");
+  });
+  it("never says pushes deploy when the App can't see the repository", () => {
+    const state = pushDeployState({ spec, githubConfigured: true, repoAccess: "none" })!;
+    expect(state).toMatchObject({ on: false, reason: expect.stringContaining("acme/api") });
+    expect(autoDeploySwitchCopy(state).label).toBe("Enabled · blocked");
+    expect(pushDeployState({ spec, githubConfigured: true, repoAccess: "pending" })).toBeNull();
   });
 });

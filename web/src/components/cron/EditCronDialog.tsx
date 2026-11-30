@@ -10,10 +10,15 @@ import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { X, Globe, Terminal, Box, Clock, Save, Trash2, RefreshCw, Package, KeyRound } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { toast } from "sonner";
+import { CronRuns } from "./CronRuns";
+import { cronPath } from "@/features/services/api";
+import { formatCommand } from "@/lib/command";
 import { toastError } from "@/lib/errors";
 import { claimEscape, escapeHandledAbove } from "@/lib/escape-layer";
+import { useCanOnProject, Perms } from "@/features/auth";
 import { useModalFocus } from "@/lib/use-modal-focus";
 import { cn, serviceShortName } from "@/lib/utils";
+import { CommandPreview } from "@/components/shared/CommandPreview";
 import { CronPicker } from "@/components/shared/CronPicker";
 import { nextRuns } from "@/lib/cron-next";
 import {
@@ -132,7 +137,7 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
     setUrl(cron.spec.url ?? "");
     setSuspend(!!cron.spec.suspend);
     setPinImage(!!cron.spec.pinImage);
-    setCmd((cron.spec.command ?? []).join(" "));
+    setCmd(formatCommand(cron.spec.command ?? []));
     setImageRepo(cron.spec.image?.repository ?? "");
     setImageTag(cron.spec.image?.tag ?? "latest");
     setPolicy(policyForm(cron.spec));
@@ -140,6 +145,7 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
   }, [cron]);
 
   const qc = useQueryClient();
+  const canRun = useCanOnProject(project, Perms.ServicesWrite);
 
   const isProjectScoped = cron
     ? !cron.spec.service || (cron.spec.kind ?? "service") !== "service"
@@ -331,6 +337,8 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
             </header>
 
             <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
+              <CronRuns project={project} path={cronPath(project, cron)} canRun={canRun} />
+
               <div>
                 <label htmlFor="cron-edit-label" className="text-xs font-medium text-[var(--text-tertiary)]">
                   Label
@@ -506,6 +514,7 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
                       className="mt-1 h-7 font-mono text-xs"
                       spellCheck={false}
                     />
+                    <CommandPreview value={cmd} />
                   </div>
                 </>
               )}
@@ -523,6 +532,7 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
                     className="mt-1 h-7 font-mono text-xs"
                     spellCheck={false}
                   />
+                  <CommandPreview value={cmd} />
                 </div>
               )}
 
@@ -613,9 +623,7 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
             pending={del.isPending}
             body={
               <p className="text-xs text-[var(--text-secondary)]">
-                Removes the KusoCron and its kube CronJob.{" "}
-                {kind === "http" ? "Probe" : kind === "command" ? "Job" : "Cron"} runs stop
-                immediately.
+                Its schedule and run history are removed, and a run in progress is stopped.
               </p>
             }
             onConfirm={() => del.mutate()}

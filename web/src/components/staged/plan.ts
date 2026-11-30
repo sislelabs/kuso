@@ -84,7 +84,7 @@ export function planService(
     else if (Object.keys(res.body).length) patch = res.body;
   }
   const patchFields = Object.keys(patch ?? {});
-  const envSet = (staged.env?.set ?? []).map((e) => ({ name: e.name, value: e.value }));
+  const envSet = (staged.env?.set ?? []).filter((e) => !e.lost).map((e) => ({ name: e.name, value: e.value }));
   const envUnset = (staged.env?.unset ?? []).map((u) => u.name);
   const builtFromSource = !!svc && target.runtime !== "image";
   const builds =
@@ -152,8 +152,9 @@ export function healthcheckCheck(plan: ServicePlan, staged: StagedService): Heal
 export function reviewItemCount(svc: KusoService | undefined, staged: StagedService | undefined): number {
   if (!staged) return 0;
   const env = (staged.env?.set.length ?? 0) + (staged.env?.unset.length ?? 0);
+  const lost = staged.settings?.lost?.length ?? 0;
   const fields = Object.keys(staged.settings?.fields ?? {}).length;
-  if (!svc || fields === 0) return env + fields;
+  if (!svc || fields === 0) return env + fields + lost;
   const plan = planService(svc, staged);
-  return env + plan.patchFields.length + (plan.settingsError ? 1 : 0);
+  return env + lost + plan.patchFields.length + (plan.settingsError ? 1 : 0);
 }

@@ -249,6 +249,17 @@ type EnvVar struct {
 	// edit writes a normal service var of the same name, which takes
 	// precedence over the envFrom mount.
 	Addon string `json:"addon,omitempty"`
+	// The three below are set by GetEnvForEnv only.
+	//
+	// EnvValue is the environment's copy of a plain value when it differs
+	// from the shared Value (service and public host refs follow the env).
+	EnvValue string `json:"envValue,omitempty"`
+	// EnvRef names the addon key the environment reads, "<addon>.<KEY>". A
+	// staging env reads its own clone, not the addon ValueFrom names.
+	EnvRef string `json:"envRef,omitempty"`
+	// EnvOnly: the environment has its own value for this name, so it does
+	// not read this one. Value is blank outside production.
+	EnvOnly bool `json:"envOnly,omitempty"`
 }
 
 // PatchRequestLimits edits a requestLimits block on a service or a

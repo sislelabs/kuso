@@ -11,7 +11,7 @@ import { useCanOnProject, Perms } from "@/features/auth";
 import { useEnvironments, setEnvGroupServiceBranch } from "@/features/projects";
 import { useQueryClient } from "@tanstack/react-query";
 import { stripRepoCredentials } from "@/lib/format";
-import { envGroupName } from "@/lib/env-group";
+import { envGroupName, isProductionResource, resourceGroup } from "@/lib/env-group";
 import type { KusoService } from "@/types/projects";
 import {
   Github,
@@ -37,10 +37,11 @@ import { cn } from "@/lib/utils";
 
 import { useOverlayDirty } from "@/components/service/ServiceOverlay";
 import { DiffConfirmDialog, type DiffEntry } from "@/components/shared/DiffConfirmDialog";
-import { serviceBlast } from "@/lib/blast-radius";
+import { serviceBlast, volumesBlast } from "@/lib/blast-radius";
 import {
   Code,
   Section,
+  SettingsEnvContext,
   SettingsSaveProvider,
   fromSvc,
   monoInputClass,
@@ -338,12 +339,15 @@ export function ServiceSettingsPanel({ project, service, svc, env }: Props) {
   const diffEntries: DiffEntry[] = pendingSave
     ? Object.keys(pendingSave.body).map((field) => {
         const [before, after] = fieldDiffValues(field, baseline, pendingSave.target);
-        return { field, before, after, warning: serviceBlast(field) ?? undefined };
+        return { field, before, after, warning:
+            (field === "volumes" ? volumesBlast(baseline.volumes, pendingSave.target.volumes) : serviceBlast(field)) ?? undefined,
+        };
       })
     : [];
 
   // Uptime checks ping the HTTP port, so workers and internal-only
   // services have nothing to check. Domains need a public ingress.
+  const cloneEnv = isProductionResource(svc?.metadata.labels) ? "" : resourceGroup(svc?.metadata.labels);
   const uptimeApplies = state.runtime !== "worker" && !state.internal;
   const domainsApply = !baseline.internal;
   const accessApplies = state.runtime !== "worker" && !baseline.internal;
@@ -397,6 +401,7 @@ export function ServiceSettingsPanel({ project, service, svc, env }: Props) {
   }, []);
 
   return (
+    <SettingsEnvContext.Provider value={cloneEnv}>
     <SettingsSaveProvider value={saveApi}>
       <div ref={rootRef} className="relative">
         <MobileSectionNav sections={sections} active={active} dirty={dirty} onJump={jump} />
@@ -555,6 +560,7 @@ export function ServiceSettingsPanel({ project, service, svc, env }: Props) {
         />
       </div>
     </SettingsSaveProvider>
+    </SettingsEnvContext.Provider>
   );
 }
 

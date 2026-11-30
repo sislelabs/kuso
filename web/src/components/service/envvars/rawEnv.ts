@@ -164,6 +164,7 @@ function quoteValue(v: string): string {
 }
 
 function readonlyReason(r: Row): string {
+  if (r.envOnly) return "this environment has its own value";
   if (r.addon) return `from addon ${r.addon}`;
   if (r.fromSecret) return "mounted secret reference";
   return "secret value not readable";
@@ -181,6 +182,10 @@ export function rowsToRaw(rows: Row[], opts: { hideSecrets?: boolean } = {}): st
   for (const r of sorted) {
     if (isReadonlyInRaw(r)) {
       readonly.push(`# ${r.name}=${READONLY_MARKER}  (${readonlyReason(r)})`);
+      continue;
+    }
+    if (r.lost) {
+      editable.push(`${r.name}=${HIDDEN_MARKER}`);
       continue;
     }
     if (opts.hideSecrets && !r.value.includes("${{") && isSensitiveVar(r.name, r.value)) {
@@ -201,6 +206,7 @@ export function rowsToRaw(rows: Row[], opts: { hideSecrets?: boolean } = {}): st
 // keptOutOfBulk (the old paste dialog's rule) is stricter than needed here
 // because reconcileRaw keeps each row's origin flags by name.
 export function isReadonlyInRaw(r: Row): boolean {
+  if (r.envOnly && r.value === "") return true;
   if (r.managed && !r.fromSecret && r.value !== "" && r.value !== ENV_MASK_SENTINEL) return false;
   return keptOutOfBulk(r) || r.value === ENV_MASK_SENTINEL;
 }
@@ -245,7 +251,7 @@ export function reconcileRaw(text: string, current: Row[]): ReconcileResult {
       out.push(prev);
       continue;
     }
-    out.push({ ...prev, value: e.value, fromSecret: false, origValueFrom: undefined, resolved: undefined });
+    out.push({ ...prev, value: e.value, fromSecret: false, origValueFrom: undefined, resolved: undefined, lost: undefined });
   }
   for (const r of current) {
     const n = r.name.trim();

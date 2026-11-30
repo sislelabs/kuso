@@ -522,6 +522,11 @@ func (s *Service) Add(ctx context.Context, project string, req CreateAddonReques
 			return nil, err
 		}
 	}
+	if req.External == nil && req.UseInstanceAddon == "" && len(req.ExternalCredentials) == 0 {
+		if err := checkEngineVersion(req.Kind, req.Version); err != nil {
+			return nil, err
+		}
+	}
 	if req.Version == "" && req.External == nil && req.UseInstanceAddon == "" {
 		req.Version = DefaultAddonVersion(req.Kind, req.HA)
 	}
@@ -1014,6 +1019,24 @@ func (s *Service) Update(ctx context.Context, project, name string, req UpdateAd
 	// bumped RV on our stale snapshot and resent, silently
 	// overwriting the operator's status block). Same fix shape as
 	// F-03 on the service side.
+	// An addon no pod of which ever ran has no data directory to clash with,
+	// so its version may still change.
+	var unstarted []corev1.Pod
+	if req.Version != nil && s.Kube.Clientset != nil {
+		cr, _, pods, perr := s.addonPods(ctx, project, name)
+		if perr != nil {
+			return nil, perr
+		}
+		if *req.Version != cr.Spec.Version {
+			first, nerr := s.neverStarted(ctx, ns, cr, pods)
+			if nerr != nil {
+				return nil, nerr
+			}
+			if first {
+				unstarted = pods
+			}
+		}
+	}
 	updated, err := s.Kube.UpdateKusoAddonWithRetry(ctx, ns, fqn, func(addon *kube.KusoAddon) error {
 		// Ownership guard: a pre-qualified name can resolve to a sibling
 		// project's CR when project names overlap (foo vs foo-bar).
@@ -1030,6 +1053,20 @@ func (s *Service) Update(ctx context.Context, project, name string, req UpdateAd
 		// rule); a no-op patch (same value) is allowed so RevertAddon and
 		// idempotent re-saves still pass. To move versions: back up, delete,
 		// recreate at the new version, then restore.
+		if req.Version != nil && *req.Version != addon.Spec.Version && len(unstarted) > 0 {
+			if *req.Version == "" || !addonVersionRe.MatchString(*req.Version) {
+				return fmt.Errorf("%w: version must be an image tag", ErrInvalid)
+			}
+			if err := checkEngineVersion(addon.Spec.Kind, *req.Version); err != nil {
+				return err
+			}
+			if err := checkVariant(CreateAddonRequest{Kind: addon.Spec.Kind, Variant: addon.Spec.Variant, Version: *req.Version}, false); err != nil {
+				return err
+			}
+			addon.Spec.Version = *req.Version
+			addon.Spec.ImagePin = variantPin(addon.Spec.Variant, *req.Version)
+			setNeverStarted(addon)
+		}
 		if req.Version != nil && *req.Version != addon.Spec.Version {
 			return fmt.Errorf("%w: changing the version on a live addon is not supported — a new-version engine crash-loops against the old data directory; %s", ErrConflict, newVersionHint(addon, *req.Version))
 		}
@@ -1144,6 +1181,11 @@ func (s *Service) Update(ctx context.Context, project, name string, req UpdateAd
 			return nil, fmt.Errorf("%w: addon %s/%s", ErrNotFound, project, name)
 		}
 		return nil, fmt.Errorf("update addon: %w", err)
+	}
+	if len(unstarted) > 0 {
+		if err := s.deletePods(ctx, ns, unstarted); err != nil {
+			return nil, err
+		}
 	}
 	// POOLER_* keys of an external addon's conn Secret are computed only
 	// at mirror time, so a pooler toggle must re-mirror or

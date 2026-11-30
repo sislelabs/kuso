@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { KusoEnvironment, KusoProject, KusoService } from "@/types/projects";
 import {
+  noURLNote,
   lastDeployedAt,
   projectLastDeployedAt,
   projectPrimaryDomain,
@@ -121,7 +122,7 @@ describe("projectPrimaryDomain", () => {
     expect(projectPrimaryDomain(project, services, [env("a"), env("b"), env("c")])?.host).toBe("a.shop.kuso.app");
   });
 
-  it("skips internal, port-less and env-group clone services", () => {
+  it("skips internal, explicitly port-less and env-group clone services", () => {
     const services = [
       svc("a", { internal: true }),
       svc("b", { port: 0 }),
@@ -147,8 +148,14 @@ describe("projectPrimaryDomain", () => {
     });
   });
 
+  it("serves a blank port, which is 8080", () => {
+    expect(projectPrimaryDomain(project, [svc("web", { port: undefined })], [env("web")])?.host).toBe("web.shop.kuso.app");
+    expect(noURLNote([svc("web", { port: undefined })])).toBe("No public URL");
+    expect(noURLNote([svc("web", { internal: true }), svc("jobs", { runtime: "worker" })])).toBe("Internal only");
+  });
+
   it("is undefined when nothing is public", () => {
-    expect(projectPrimaryDomain(project, [svc("worker", { port: undefined })], [env("worker")])).toBeUndefined();
+    expect(projectPrimaryDomain(project, [svc("worker", { port: undefined, runtime: "worker" })], [env("worker")])).toBeUndefined();
     expect(projectPrimaryDomain(project, [], [])).toBeUndefined();
   });
 });

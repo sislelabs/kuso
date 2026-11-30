@@ -1,6 +1,7 @@
 import { stripRepoCredentials } from "@/lib/format";
 import { isProductionGroup, isProductionResource } from "@/lib/env-group";
-import { projectLastDeployedAt, projectPrimaryDomain, type ProjectDomain } from "@/features/projects/facts";
+import { projectLastDeployedAt, noURLNote,
+  projectPrimaryDomain, type ProjectDomain } from "@/features/projects/facts";
 import type { KusoEnvironmentSummary, KusoProject, KusoServiceSummary } from "@/types/projects";
 import type { ProjectSummaryItem, ProjectSummaryMetrics } from "@/features/projects";
 import { SERVICE_STATUS, type ServiceStatus, type StatusTone } from "@/lib/status";
@@ -57,6 +58,8 @@ export interface ProjectCardModel {
   // The full pick, so the card can swap in the auto host while a custom
   // domain isn't serving (useLiveProjectDomain).
   primaryDomain?: ProjectDomain;
+  // Shown in place of a domain.
+  noURLNote: string;
   repo?: string;
   repoHref?: string;
   publicURL?: string;
@@ -259,6 +262,7 @@ export function buildCardModel(project: KusoProject, summary: (Omit<ProjectSumma
     domain,
     domainHref,
     primaryDomain: primary,
+    noURLNote: noURLNote(services),
     repo,
     repoHref: repoWebURL(repoRaw) ?? undefined,
     publicURL,

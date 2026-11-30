@@ -31,6 +31,7 @@ export type {
   ConfigureResponse,
   ManifestResponse,
 } from "./api";
+export { useRepoAccess, type RepoAccess } from "./hooks";
 export { classifyRepoReadFailure } from "./repoReadFailure";
 export type { RepoReadFailure, RepoReadFailureKind, RepoReadAction } from "./repoReadFailure";
 export { repoOwner, repoOwners, sortReposByPush } from "./repoList";

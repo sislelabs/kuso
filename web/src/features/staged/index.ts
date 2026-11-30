@@ -5,6 +5,8 @@ export {
   hasUnpersistedStaged,
   discardProject,
   discardService,
+  discardLostField,
+  lostNames,
   getStagedState,
   recordHealthcheckTest,
   resetStaged,
