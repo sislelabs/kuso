@@ -1854,6 +1854,13 @@ func (s *Service) refreshEnvSecretsScoped(ctx context.Context, project, onlyScop
 				svcName = project + "-" + live.Labels[kube.LabelService]
 			}
 			subs := effectiveSubscription(live.Spec.SubscribedAddons, svcSubs[svcName], project)
+			if len(subs) < len(live.Spec.SubscribedAddons) {
+				// The list snapshot lacks something the env mirrors: either the
+				// mirror is stale, or the service subscribed since the list.
+				if svc, err := s.Kube.GetKusoService(ctx, ns, svcName); err == nil {
+					subs = effectiveSubscription(live.Spec.SubscribedAddons, svc.Spec.SubscribedAddons, project)
+				}
+			}
 			// Carry forward this env's OWN env-scoped addon conns.
 			//
 			// baseSecrets is project-scoped by construction (see

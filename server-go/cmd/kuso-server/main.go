@@ -1227,6 +1227,12 @@ func main() {
 					platformharden.EnsureIngressLimits(workCtx, kc, logger)
 				})
 			}
+			// Replays service saves whose env writes didn't all land. Not in
+			// the heartbeat registry: a pass over a stuck cluster can outlast
+			// its interval.
+			if projSvc != nil {
+				goSafe(logger, "propagation-repair", func() { projSvc.RunPropagationRepair(workCtx) })
+			}
 			// Per-service shared-secret subscription migration
 			// (v0.16.11). Seeds spec.sharedEnvKeys for any service
 			// still on the legacy "nil = mount all" path; idempotent

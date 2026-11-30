@@ -37,8 +37,6 @@ func (s *Service) refreshServiceCrons(ctx context.Context, ns, project, service 
 	if err != nil {
 		return fmt.Errorf("list crons: %w", err)
 	}
-	envFrom := slices.Clone(prod.Spec.EnvFromSecrets)
-	env := crons.EnvForCron(prod.Spec.EnvVars)
 	var errs []error
 	for i := range list {
 		c := &list[i]
@@ -48,12 +46,18 @@ func (s *Service) refreshServiceCrons(ctx context.Context, ns, project, service 
 		if c.Spec.Service != fqn && c.Spec.Service != short {
 			continue
 		}
-		if slices.Equal(c.Spec.EnvFromSecrets, envFrom) && reflect.DeepEqual(c.Spec.Env, env) {
+		if slices.Equal(c.Spec.EnvFromSecrets, prod.Spec.EnvFromSecrets) && reflect.DeepEqual(c.Spec.Env, crons.EnvForCron(prod.Spec.EnvVars)) {
 			continue
 		}
 		if _, uerr := s.Kube.UpdateKusoCronWithRetry(ctx, ns, c.Name, func(live *kube.KusoCron) error {
-			live.Spec.EnvFromSecrets = slices.Clone(envFrom)
-			live.Spec.Env = env
+			// Re-read under the cron's resourceVersion so two refreshes
+			// can't leave the older env behind.
+			prod, err := s.Kube.GetKusoEnvironment(ctx, ns, prod.Name)
+			if err != nil {
+				return err
+			}
+			live.Spec.EnvFromSecrets = slices.Clone(prod.Spec.EnvFromSecrets)
+			live.Spec.Env = crons.EnvForCron(prod.Spec.EnvVars)
 			return nil
 		}); uerr != nil {
 			errs = append(errs, fmt.Errorf("update cron %s: %w", c.Name, uerr))

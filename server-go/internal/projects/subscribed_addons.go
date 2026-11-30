@@ -393,6 +393,7 @@ func (s *Service) SetSubscribedAddons(ctx context.Context, project, service stri
 			}
 		}
 		svc.Spec.SubscribedAddons = clean
+		markPropagation(svc, changedFields{EnvVars: true})
 		return nil
 	})
 	if err != nil {
@@ -402,12 +403,7 @@ func (s *Service) SetSubscribedAddons(ctx context.Context, project, service stri
 	rev.record(ctx, project, "service", shortServiceName(project, service),
 		joinSummary("addon subscribe", added, "addon unsubscribe", removed),
 		revisionSnapshot{Op: revOpSubscribedAddons, SubscribedAddons: &clean})
-	if err := s.propagateChangedToEnvs(ctx, ns, project, service, updated, changedFields{EnvVars: true}); err != nil {
-		// Best-effort propagation; service spec is the source of
-		// truth, next save retries.
-		return updated, nil
-	}
-	return updated, nil
+	return updated, s.propagateChangedToEnvs(ctx, ns, project, service, updated, changedFields{EnvVars: true})
 }
 
 // cleanAddonNames trims, dedupes and sorts a subscription list, dropping

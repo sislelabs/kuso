@@ -35,8 +35,8 @@ func TestPatchService_RecordsRevisionEvenWhenPropagationFails(t *testing.T) {
 	}
 
 	port := int32(3000)
-	if _, err := s.PatchService(context.Background(), "alpha", "web", PatchServiceRequest{Port: &port}); err != nil {
-		t.Fatalf("PatchService: %v", err)
+	if _, err := s.PatchService(context.Background(), "alpha", "web", PatchServiceRequest{Port: &port}); !errors.Is(err, ErrPropagationPending) {
+		t.Fatalf("PatchService: %v, want ErrPropagationPending", err)
 	}
 	if len(recorded) != 1 || recorded[0] != "alpha/service/web" {
 		t.Fatalf("recorded revisions = %v, want [alpha/service/web]", recorded)
