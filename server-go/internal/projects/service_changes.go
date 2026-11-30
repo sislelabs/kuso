@@ -113,7 +113,7 @@ func (s *Service) ApplyServiceChanges(ctx context.Context, project, service stri
 			return nil, err
 		}
 		var done func()
-		ctx, done = s.captureServiceVars(ctx, ns, project, service)
+		ctx, done = s.groupVarCaptures(ctx, ns, project, service)
 		defer done()
 	}
 	bctx, batch := withRolloutBatch(ctx)

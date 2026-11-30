@@ -322,7 +322,7 @@ func (s *Service) SetEnvScopedVar(ctx context.Context, project, service, envName
 		return nil, err
 	}
 	envCRName := envCRNameFor(project, service, envName)
-	ctx, done := s.captureEnvVars(ctx, ns, project, service, envName)
+	ctx, done := s.captureEnvVars(ctx, ns, project, service, envName, name)
 	defer done()
 
 	next := kube.KusoEnvVar{Name: name}
@@ -442,7 +442,7 @@ func (s *Service) UnsetEnvScopedVar(ctx context.Context, project, service, envNa
 		return nil, err
 	}
 	envCRName := envCRNameFor(project, service, envName)
-	ctx, done := s.captureEnvVars(ctx, ns, project, service, envName)
+	ctx, done := s.captureEnvVars(ctx, ns, project, service, envName, name)
 	defer done()
 	var notFound bool
 	updated, err := s.updateOwnedEnvWithRetry(ctx, ns, project, envCRName, func(env *kube.KusoEnvironment) error {
