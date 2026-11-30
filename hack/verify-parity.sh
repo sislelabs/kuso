@@ -35,7 +35,7 @@ api_nouns="$(
     server-go/internal/http/handlers/ 2>/dev/null \
     | sed -E 's|.*"/api/([a-zA-Z][a-zA-Z0-9_-]*).*|\1|' \
     | sort -u
-)"
+)" || { echo "verify-parity: no routes found under server-go/internal/http/handlers" >&2; exit 1; }
 
 # --- 2. CLI commands ---------------------------------------------
 # cobra commands declare `Use: "<word> ..."`; we want the first word.
@@ -43,7 +43,7 @@ cli_nouns="$(
   grep -rh -E 'Use:\s*"' cli/cmd/kusoCli/ 2>/dev/null \
     | sed -E 's|.*Use:[[:space:]]*"([a-zA-Z][a-zA-Z0-9_-]*).*|\1|' \
     | sort -u
-)"
+)" || { echo "verify-parity: no commands found under cli/cmd/kusoCli" >&2; exit 1; }
 
 # --- 3. Manual-mapping aliases ------------------------------------
 # A handful of API nouns map onto a CLI noun with a different name.
@@ -89,7 +89,7 @@ for noun in $api_nouns; do
   candidates="${alias_map[$noun]:-$noun ${noun%s}}"
   hit=""
   for cand in $candidates; do
-    if echo "$cli_nouns" | grep -qx "$cand"; then
+    if grep -qx "$cand" <<<"$cli_nouns"; then
       hit="$cand"
       break
     fi
@@ -141,15 +141,15 @@ verb_specs=(
 
 cli_use_words="$(
   grep -rh -E 'Use:\s*"' cli/cmd/kusoCli/ 2>/dev/null \
-    | sed -E 's|.*Use:[[:space:]]*"([a-zA-Z][a-zA-Z0-9_-]*).*|\1|'
+    | sed -E 's|.*Use:[[:space:]]*"([a-zA-Z][a-zA-Z0-9_-]*).*|\1|' || true
 )"
 cli_alias_words="$(
   grep -rhoE 'Aliases:[[:space:]]*\[\]string\{[^}]*\}' cli/cmd/kusoCli/ 2>/dev/null \
-    | grep -oE '"[a-zA-Z][a-zA-Z0-9_-]*"' | tr -d '"'
+    | grep -oE '"[a-zA-Z][a-zA-Z0-9_-]*"' | tr -d '"' || true
 )"
 all_cli_words="$(printf '%s\n%s\n' "$cli_use_words" "$cli_alias_words" | sort -u)"
 
-has_word() { echo "$all_cli_words" | grep -qx "$1"; }
+has_word() { grep -qx "$1" <<<"$all_cli_words"; }
 verb_satisfied() {
   case "$1" in
     delete) has_word delete || has_word rm ;;

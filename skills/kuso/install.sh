@@ -21,7 +21,7 @@ set -euo pipefail
 cli_release_tag() {
   command -v kuso >/dev/null 2>&1 || return 0
   local v
-  v="$(kuso version 2>/dev/null | sed -n 's/^Version: //p' | head -n1)"
+  v="$(kuso version 2>/dev/null | sed -n 's/^Version: //p' | head -n1 || true)"
   if [[ "$v" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     echo "$v"
   fi

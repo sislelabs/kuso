@@ -135,7 +135,7 @@ verify_signature() {
     *) rm -f "$sig"; warn "signature of SHA256SUMS not checked (needs OpenSSL 3)"; return 0 ;;
   esac
   raw="$(mktemp)"; pub="$(mktemp)"
-  tr -d '[:space:]' < "$sig" | openssl base64 -d -A > "$raw"
+  tr -d '[:space:]' < "$sig" | openssl base64 -d -A > "$raw" || true
   # The fixed DER prefix of an Ed25519 public key, then its 32 bytes.
   { printf '\060\052\060\005\006\003\053\145\160\003\041\000'; printf '%s' "$RELEASE_PUBKEY" | openssl base64 -d -A; } > "$pub"
   ok=0
@@ -240,6 +240,6 @@ echo "Verify:    kuso version"
 echo "Next:      kuso login --api https://your-kuso.example.com -u admin"
 echo "Agents:    claude mcp add kuso -- kuso mcp --read-only"
 echo
-echo "If your kuso instance still uses the install-default Let's Encrypt"
-echo "*staging* cert, run with KUSO_INSECURE=1 until you flip to prod:"
+echo "If your instance was installed with --le-staging (an untrusted test"
+echo "certificate), use KUSO_INSECURE=1 until it has a real one:"
 echo "    KUSO_INSECURE=1 kuso login --api https://your-kuso.example.com -u admin"

@@ -56,7 +56,7 @@ if [[ "$KEEP_CLUSTER" -eq 0 && "$ASSUME_YES" -eq 0 ]]; then
   warn "This DELETES the k3s cluster and every kuso PVC on this host (databases, volumes)."
   warn "There is no undo. Back up first: kuso backup + kuso project export-archive per project."
   printf 'Type "delete" to proceed: '
-  read -r reply
+  read -r reply || die "no answer on stdin; pass --yes to skip the prompt"
   [[ "$reply" == "delete" ]] || die "aborted"
 fi
 
@@ -198,11 +198,12 @@ helm finalizers, so they must go while the operator is still running.
   kubectl delete ns kuso-operator-system kuso
 
   # 3. Cluster-scoped leftovers.
-  kubectl delete validatingadmissionpolicybinding,validatingadmissionpolicy \
-    kuso-server-rbac-scope kuso-activator-scope kuso-pod-hardening-audit --ignore-not-found
+  kubectl get validatingadmissionpolicybinding,validatingadmissionpolicy -o name | grep -E '/kuso-' | xargs -r kubectl delete
   kubectl get clusterrole,clusterrolebinding -o name | grep -E '/kuso-' | xargs -r kubectl delete
   kubectl get crd -o name | grep 'application\.kuso\.sislelabs\.com' | xargs -r kubectl delete
   kubectl delete priorityclass kuso-platform --ignore-not-found
+  # The issuers kuso created; skip if your own ingresses use them.
+  kubectl delete clusterissuer letsencrypt-staging letsencrypt-prod --ignore-not-found
 
 Traefik, cert-manager and CloudNativePG may serve other workloads; they are left alone.
 EOF

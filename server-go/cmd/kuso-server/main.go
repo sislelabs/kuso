@@ -323,8 +323,8 @@ func main() {
 			os.Exit(2)
 		}
 		if v := os.Getenv("KUSO_ADMIN_PASSWORD_FORCE_RESET"); v == "true" || v == "1" {
-			if _, err := database.EnsureAdminPassword(ctx, username, hash); err != nil && !errors.Is(err, db.ErrNotFound) {
-				logger.Warn("admin: force reset password", "err", err)
+			if _, err := database.EnsureAdminPassword(ctx, username, hash); err != nil {
+				logger.Warn("admin: force reset password", "username", username, "err", err)
 			} else {
 				logger.Warn("admin: KUSO_ADMIN_PASSWORD_FORCE_RESET applied — REMOVE THE FLAG after this boot")
 			}
