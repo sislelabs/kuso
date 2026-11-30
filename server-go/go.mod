@@ -10,11 +10,15 @@ replace github.com/sislelabs/kuso/coolify => ../coolify
 
 replace github.com/sislelabs/kuso/compose => ../compose
 
+replace github.com/sislelabs/kuso/deploy => ../deploy
+
 require github.com/sislelabs/kuso/coolify v0.0.0
 
 require github.com/sislelabs/kuso/api/apiv1 v0.0.0
 
 require github.com/sislelabs/kuso/compose v0.0.0
+
+require github.com/sislelabs/kuso/deploy v0.0.0
 
 require (
 	github.com/aws/aws-sdk-go-v2 v1.41.7

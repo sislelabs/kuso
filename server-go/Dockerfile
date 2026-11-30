@@ -51,7 +51,7 @@ FROM golang:1.26.11-bookworm AS build
 ARG VERSION=v0.2.0-dev
 
 # server-go/go.mod has `replace` directives pointing at the in-repo
-# api/apiv1, coolify, and compose modules. Those paths are relative to
+# api/apiv1, coolify, compose and deploy modules. Those paths are relative to
 # server-go/, so we lay the workspace out at /workspace/{server-go,
 # api/apiv1,coolify,compose} inside the container so the replaces
 # resolve. WORKDIR drops into server-go/ so subsequent `go mod
@@ -64,6 +64,7 @@ WORKDIR /workspace
 COPY api/apiv1/go.mod api/apiv1/go.sum* ./api/apiv1/
 COPY coolify/go.mod coolify/go.sum* ./coolify/
 COPY compose/go.mod compose/go.sum* ./compose/
+COPY deploy/go.mod ./deploy/
 COPY server-go/go.mod server-go/go.sum* ./server-go/
 
 WORKDIR /workspace/server-go
@@ -74,6 +75,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 COPY api/apiv1/ /workspace/api/apiv1/
 COPY coolify/ /workspace/coolify/
 COPY compose/ /workspace/compose/
+COPY deploy/ /workspace/deploy/
 COPY server-go/ /workspace/server-go/
 
 # Replace the placeholder web/dist with the real SPA bundle.

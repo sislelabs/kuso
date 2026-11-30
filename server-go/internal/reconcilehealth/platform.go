@@ -11,15 +11,20 @@ import (
 	"kuso/server/internal/buildkit"
 	"kuso/server/internal/buildkittls"
 	"kuso/server/internal/nodejoin"
+	"kuso/server/internal/platformdrift"
+	"kuso/server/internal/version"
 )
 
 // Platform posture: settings whose safe value isn't switched on by an
 // upgrade, because flipping them on a live install could break builds,
 // joins or paging. They are reported here, never paged.
 const (
-	KindBuildkitTLSOff      Kind = "buildkitd_tls_off"
-	KindK3sServerToken      Kind = "k3s_server_token"
-	KindHeartbeatUnset      Kind = "heartbeat_unset"
+	KindBuildkitTLSOff Kind = "buildkitd_tls_off"
+	KindK3sServerToken Kind = "k3s_server_token"
+	KindHeartbeatUnset Kind = "heartbeat_unset"
+	// KindPlatformManifest: a platform object still runs an older manifest
+	// than this release ships (warning), or was edited by hand (info).
+	KindPlatformManifest    Kind = "platform_manifest"
 	platformType                 = "platform"
 	heartbeatEnv                 = "KUSO_HEARTBEAT_URL" // read by internal/health/heartbeat.go
 	k3sTokenSecretName           = "kuso-k3s-token"
@@ -34,6 +39,7 @@ func (s *Scanner) platformIssues(ctx context.Context, ns string) []Issue {
 		out = append(out, iss)
 	}
 	out = append(out, k3sTokenIssues(ns)...)
+	out = append(out, s.manifestIssues(ctx, ns)...)
 	if strings.TrimSpace(os.Getenv(heartbeatEnv)) == "" {
 		out = append(out, Issue{
 			Resource: "kuso-server", Namespace: ns, Type: platformType,
@@ -44,6 +50,35 @@ func (s *Scanner) platformIssues(ctx context.Context, ns string) []Issue {
 			Fix:        "Create a check on healthchecks.io (or similar) and set KUSO_HEARTBEAT_URL on kuso-server",
 			RunbookCmd: "kubectl -n kuso set env deploy/kuso-server KUSO_HEARTBEAT_URL=https://hc-ping.com/<uuid>",
 		})
+	}
+	return out
+}
+
+func (s *Scanner) manifestIssues(ctx context.Context, ns string) []Issue {
+	items, err := platformdrift.Check(ctx, s.Kube, ns)
+	if err != nil {
+		return nil
+	}
+	var out []Issue
+	for _, it := range items {
+		iss := Issue{
+			Resource: it.Name, Namespace: ns, Type: platformType, Kind: KindPlatformManifest,
+			Detail: "Differs in: " + strings.Join(it.Fields, ", "),
+			Fix: "Review the diff, then apply deploy/" + it.File + " as cluster-admin. " +
+				"kubectl apply also resets fields the manifest sets that were edited on this cluster.",
+			RunbookCmd: "kubectl diff -f https://raw.githubusercontent.com/sislelabs/kuso/" + version.Version() + "/deploy/" + it.File,
+		}
+		switch it.State {
+		case platformdrift.StateOutdated:
+			iss.Severity = SeverityWarning
+			iss.Summary = it.Kind + " " + it.Name + " is older than this kuso release; upgrades don't apply it"
+		case platformdrift.StateEdited:
+			iss.Severity = SeverityInfo
+			iss.Summary = it.Kind + " " + it.Name + " was edited on this cluster where this release changed it"
+		default:
+			continue
+		}
+		out = append(out, iss)
 	}
 	return out
 }
