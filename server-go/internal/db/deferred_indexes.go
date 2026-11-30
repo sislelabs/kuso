@@ -38,6 +38,9 @@ const deferredIndexTable = "LogLine"
 
 var deferredIndexes = []deferredIndex{
 	{name: "LogLine_project_service_id_idx", def: `("project", "service", "id" DESC)`, migration: 12},
+	// Serves env-filtered log search: without it a quiet env's lines are
+	// found by reading every line of its service.
+	{name: "LogLine_project_service_env_id_idx", def: `("project", "service", "env", "id" DESC)`},
 	{name: logTrigramIndex, def: `USING GIN ("line" gin_trgm_ops)`},
 }
 
