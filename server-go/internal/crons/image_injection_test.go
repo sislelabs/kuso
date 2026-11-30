@@ -14,7 +14,7 @@ import (
 // `imagePullPolicy: <pullPolicy>` unquoted, so a quote or newline in any
 // of the three injects extra manifests (a privileged DaemonSet in
 // kube-system was reproducible).
-var injectingImages = []kube.KusoImage{
+var injectingImages = []ImageRef{
 	{Repository: "alpine\"\n---\napiVersion: apps/v1\nkind: DaemonSet", Tag: "3"},
 	{Repository: "alpine", Tag: "3\"\n---\nkind: Pod"},
 	{Repository: "alpine", Tag: "3", PullPolicy: "Always\n---\nkind: Pod"},
@@ -55,7 +55,7 @@ func TestUpdateProject_RejectsInjectingImage(t *testing.T) {
 }
 
 func TestAddProject_AcceptsRealImageRefs(t *testing.T) {
-	for _, img := range []kube.KusoImage{
+	for _, img := range []ImageRef{
 		{Repository: "alpine", Tag: "3.20"},
 		{Repository: "ghcr.io/sislelabs/kuso-backup", Tag: "latest", PullPolicy: "Always"},
 		{Repository: "registry.local:5000/team/app", Tag: "main-mucrejj6", PullPolicy: "IfNotPresent"},
@@ -79,7 +79,7 @@ func TestAddProject_CommandCronRunsAsProduction(t *testing.T) {
 	for kind, want := range map[string]string{"command": "production", "http": "production"} {
 		req := CreateProjectCronRequest{Name: "job-" + kind, Kind: kind, Schedule: "0 * * * *"}
 		if kind == "command" {
-			req.Command, req.Image = []string{"true"}, &kube.KusoImage{Repository: "alpine", Tag: "3.20"}
+			req.Command, req.Image = []string{"true"}, &ImageRef{Repository: "alpine", Tag: "3.20"}
 		} else {
 			req.URL = "https://example.com/ping"
 		}

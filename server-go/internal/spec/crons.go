@@ -4,7 +4,6 @@ import (
 	"strings"
 
 	"kuso/server/internal/crons"
-	"kuso/server/internal/kube"
 )
 
 // cronCreateReq maps a kuso.yaml CronSpec to the crons domain create
@@ -23,7 +22,7 @@ func cronCreateReq(c CronSpec) crons.CreateProjectCronRequest {
 	}
 	if c.Kind == "command" && c.Image != "" {
 		repo, tag := splitImage(c.Image)
-		req.Image = &kube.KusoImage{Repository: repo, Tag: tag}
+		req.Image = &crons.ImageRef{Repository: repo, Tag: tag}
 	}
 	return req
 }
@@ -47,7 +46,7 @@ func cronUpdateReq(c CronSpec) crons.UpdateProjectCronRequest {
 	}
 	if c.Kind == "command" && c.Image != "" {
 		repo, tag := splitImage(c.Image)
-		req.Image = &kube.KusoImage{Repository: repo, Tag: tag}
+		req.Image = &crons.ImageRef{Repository: repo, Tag: tag}
 	}
 	return req
 }

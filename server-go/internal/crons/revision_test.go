@@ -51,7 +51,7 @@ func TestCronMutationsRecordRevisions(t *testing.T) {
 	}
 	hookURL := "https://hooks.example.com/T000/SECRET-hook-path"
 	cmd := []string{"curl", "-H", "Authorization: Bearer cron-cmd-token"}
-	img := &kube.KusoImage{Repository: "alpine", Tag: "3"}
+	img := &ImageRef{Repository: "alpine", Tag: "3"}
 	if _, err := s.UpdateProject(ctx, "alpha", "ping", UpdateProjectCronRequest{
 		Schedule:  &sched,
 		Image:     img,
