@@ -124,6 +124,7 @@ func (h *ProjectsHandler) ListRevisions(w http.ResponseWriter, r *http.Request) 
 		redactRevisionSnapshotIfNeeded(ctx, h.DB, project, &out[i])
 		out[i].ChangedKeys = projects.RevisionChangedKeys(out[i].Snapshot)
 	}
+	h.markUndoable(ctx, project, out)
 	resolveRevisionActors(ctx, out, h.usernameForID)
 	writeJSON(w, http.StatusOK, out)
 }
@@ -292,7 +293,8 @@ func redactSnapshotValue(v any) any {
 	}
 }
 
-// RevertRevision replays the stored snapshot back through the
+// RevertRevision with ?mode=undo restores the variables to their state from
+// before the revision (see undoVarRevision). Otherwise it replays the stored snapshot back through the
 // matching update path (service, environment, addon). Informational
 // revisions — ones that record a change without replayable state —
 // get a 422 naming why.
@@ -359,6 +361,10 @@ func (h *ProjectsHandler) RevertRevision(w http.ResponseWriter, r *http.Request)
 		}
 	}
 	scopedEnv := strings.TrimSpace(r.URL.Query().Get("env"))
+	if undo := r.URL.Query().Get("mode") == "undo"; undo || (scopedEnv == "" && h.varHistoryCovers(ctx, rev)) {
+		h.restoreVars(ctx, w, rev, undo)
+		return
+	}
 	if !callerCanReadSecrets(ctx, h.DB, rev.Project) {
 		fields, ferr := h.Svc.RevisionExecFields(ctx, rev.Project, rev.Kind, rev.Name, scopedEnv, rev.Snapshot)
 		if ferr != nil {
@@ -415,6 +421,115 @@ func (h *ProjectsHandler) revertImageToEnv(ctx context.Context, rev *db.Revision
 		return fmt.Errorf("%w: the revision has no image to roll back to", projects.ErrNotRevertable)
 	}
 	return h.Svc.SetEnvironmentImage(ctx, rev.Project, rev.Name, env, img.Repository, img.Tag)
+}
+
+// markUndoable flags the variable revisions whose earlier values are still
+// stored. One Secret read per service, and only when a row could be undone.
+func (h *ProjectsHandler) markUndoable(ctx context.Context, project string, revs []db.Revision) {
+	held := map[string]map[string]bool{}
+	for i := range revs {
+		service, _, undo, ok := projects.RevisionUndoRef(revs[i].Snapshot)
+		if !ok || undo == "" || h.Svc == nil {
+			continue
+		}
+		if revs[i].Kind == "service" {
+			service = revs[i].Name
+		}
+		ids, read := held[service]
+		if !read {
+			ids, _ = h.Svc.UndoableVarHistory(ctx, project, service)
+			held[service] = ids
+		}
+		revs[i].Undoable = ids[undo]
+	}
+}
+
+// varRun is the variable changes to take back, newest first: those after
+// rev, and with undo rev itself. A set applied together is one change, so
+// the rest of rev's own set never counts as "after" it.
+func (h *ProjectsHandler) varRun(ctx context.Context, rev *db.Revision, undo bool) ([]projects.VarRevision, error) {
+	all, err := h.DB.ListRevisions(ctx, rev.Project, rev.Kind, rev.Name, db.RevisionMaxPerCR)
+	if err != nil {
+		return nil, err
+	}
+	_, _, own, _ := projects.RevisionUndoRef(rev.Snapshot)
+	var run []projects.VarRevision
+	for i := range all {
+		_, _, id, isVar := projects.RevisionUndoRef(all[i].Snapshot)
+		if isVar && (undo || (id != own || own == "") && all[i].ID != rev.ID) {
+			run = append(run, projects.VarRevision{ID: all[i].ID, Summary: all[i].Summary, Snapshot: all[i].Snapshot})
+		}
+		if all[i].ID == rev.ID {
+			return run, nil
+		}
+	}
+	return nil, sql.ErrNoRows
+}
+
+// varTarget is the service and environment a variable revision belongs to.
+func varTarget(rev *db.Revision) (service, env string, ok bool) {
+	service, env, _, ok = projects.RevisionUndoRef(rev.Snapshot)
+	switch rev.Kind {
+	case "service":
+		return rev.Name, "", ok
+	case "environment":
+		return service, env, ok && service != "" && env != ""
+	}
+	return "", "", false
+}
+
+// varHistoryCovers reports whether a plain revert of rev can restore the
+// exact state after it. A masked list alone can't: it keeps today's value
+// for every secret. Rows from before values were kept replay as they did.
+func (h *ProjectsHandler) varHistoryCovers(ctx context.Context, rev *db.Revision) bool {
+	service, env, ok := varTarget(rev)
+	if !ok {
+		return false
+	}
+	run, err := h.varRun(ctx, rev, false)
+	if err != nil || len(run) == 0 {
+		return false
+	}
+	_, err = h.Svc.PlanVarUndo(ctx, rev.Project, service, env, run)
+	return err == nil
+}
+
+// restoreVars puts variables back to what they were after rev, or with
+// undo before it, taking back every later variable change with it: only
+// that exact earlier state is known to have run.
+func (h *ProjectsHandler) restoreVars(ctx context.Context, w http.ResponseWriter, rev *db.Revision, undo bool) {
+	service, env, ok := varTarget(rev)
+	if !ok {
+		writeErr(w, http.StatusUnprocessableEntity, "only variable changes can be undone; revert to an earlier revision instead")
+		return
+	}
+	run, err := h.varRun(ctx, rev, undo)
+	if errors.Is(err, sql.ErrNoRows) {
+		http.Error(w, "revision not found", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		h.fail(w, "undo revision", err)
+		return
+	}
+	plan, err := h.Svc.PlanVarUndo(ctx, rev.Project, service, env, run)
+	if err == nil {
+		if !callerCanReadSecrets(ctx, h.DB, rev.Project) {
+			if fields := projects.ExecEnvNameFields(plan.Names()...); len(fields) > 0 {
+				refuseExecFields(w, fields)
+				return
+			}
+		}
+		err = h.Svc.ApplyVarUndo(projects.WithRevertOf(ctx, rev.ID), plan)
+	}
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, map[string]any{"status": "reverted", "kind": rev.Kind, "variables": plan.Names()})
+	case errors.Is(err, projects.ErrNotRevertable):
+		writeErr(w, http.StatusUnprocessableEntity, fmt.Sprintf("%s can't be undone: %s", rev.Summary, err.Error()))
+	default:
+		h.fail(w, "undo variables", err)
+	}
 }
 
 var (

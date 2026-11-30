@@ -2134,6 +2134,8 @@ func (s *Service) SetEnvWithOpts(ctx context.Context, project, service string, e
 	// concurrent spec edit on another pod isn't clobbered. Ownership-
 	// checked so a pre-qualified service name can't write onto a sibling
 	// project's CR (see updateOwnedServiceWithRetry).
+	ctx, done := s.captureServiceVars(ctx, ns, project, service)
+	defer done()
 	var before []kube.KusoEnvVar
 	updated, err := s.updateOwnedServiceWithRetry(ctx, ns, project, service, func(svc *kube.KusoService) error {
 		before = svc.Spec.EnvVars

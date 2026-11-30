@@ -45,6 +45,9 @@ type Revision struct {
 	// ChangedKeys names the env keys a secret write touched. Derived by
 	// the handler from the snapshot on read; never stored, never values.
 	ChangedKeys []string `json:"changedKeys,omitempty"`
+	// Undoable: a variable change whose earlier values are still stored,
+	// so revert?mode=undo can restore them. Set by the handler on read.
+	Undoable bool `json:"undoable,omitempty"`
 }
 
 // InsertRevision appends a row. The caller already validated the

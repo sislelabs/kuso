@@ -656,6 +656,13 @@ func (k *KusoClient) RevertRevision(project, id string) (*resty.Response, error)
 	return k.RevertRevisionInEnv(project, id, "")
 }
 
+// UndoRevision restores a service's variables to their state from before a
+// variable revision, undoing later variable changes with it. Only for
+// revisions the server lists as undoable.
+func (k *KusoClient) UndoRevision(project, id string) (*resty.Response, error) {
+	return k.client.Post("/api/projects/" + esc(project) + "/revisions/" + esc(id) + "/revert?mode=undo")
+}
+
 // RevertRevisionInEnv replays a service revision onto one environment
 // only (?env=). The server accepts that for image-only revisions and
 // answers 422 for anything else; env "" is the service-wide replay.

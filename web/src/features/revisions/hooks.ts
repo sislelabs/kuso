@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { listRevisions, revertRevision, type Revision, type RevisionKind } from "./api";
+import { listRevisions, revertRevision, undoRevision, type Revision, type RevisionKind } from "./api";
 
 export const revisionsQueryKey = (project: string, kind: RevisionKind, name: string) =>
   ["projects", project, "revisions", kind, name] as const;
@@ -20,6 +20,17 @@ export function useRevertRevision(project: string) {
     meta: { skipGlobalErrorToast: true },
     mutationFn: (arg: string | { id: string; env?: string }) =>
       typeof arg === "string" ? revertRevision(project, arg) : revertRevision(project, arg.id, arg.env),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["projects", project] });
+    },
+  });
+}
+
+export function useUndoRevision(project: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    meta: { skipGlobalErrorToast: true },
+    mutationFn: (id: string) => undoRevision(project, id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["projects", project] });
     },

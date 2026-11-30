@@ -1,5 +1,5 @@
 import type { Revision } from "./api";
-import { changedKeys } from "./previous";
+import { isConfigChange } from "./previous";
 
 export interface RolloutOutcome {
   label: string;
@@ -27,7 +27,7 @@ export function configRolloutOutcome(
   if (!env) return null;
   let newest: Revision | undefined;
   for (const r of revisions) {
-    if (changedKeys(r) === null) continue;
+    if (!isConfigChange(r)) continue;
     if (!newest || Date.parse(r.createdAt) > Date.parse(newest.createdAt)) newest = r;
   }
   if (!newest) return null;

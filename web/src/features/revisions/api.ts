@@ -16,6 +16,9 @@ export interface Revision {
   // Key names a secret write touched (never values). Absent on servers
   // older than this field.
   changedKeys?: string[];
+  // A variable change whose earlier values are still stored, so it can be
+  // undone exactly. Absent on servers older than this field.
+  undoable?: boolean;
 }
 
 export async function listRevisions(
@@ -40,6 +43,16 @@ export async function revertRevision(
   const qs = env ? `?env=${encodeURIComponent(env)}` : "";
   return api(
     `/api/projects/${encodeURIComponent(project)}/revisions/${encodeURIComponent(id)}/revert${qs}`,
+    { method: "POST" },
+  );
+}
+
+// undoRevision restores the variables to their state before the revision,
+// taking every later variable change back with it. Only for rows the
+// server lists as undoable: an older server would replay the row instead.
+export async function undoRevision(project: string, id: string): Promise<{ status: string; kind: string; variables?: string[] }> {
+  return api(
+    `/api/projects/${encodeURIComponent(project)}/revisions/${encodeURIComponent(id)}/revert?mode=undo`,
     { method: "POST" },
   );
 }
