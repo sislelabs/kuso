@@ -494,6 +494,22 @@ spec:
                       sizeGi: { type: integer }
                       storageClass: { type: string }
                       accessMode: { type: string }
+                      # Scheduled backups of the volume's contents. Only the
+                      # production env carries it.
+                      backup:
+                        type: object
+                        properties:
+                          enabled: { type: boolean }
+                          schedule:
+                            type: string
+                            description: 5-field cron expression, UTC.
+                          retentionDays:
+                            type: integer
+                            minimum: 0
+                            description: Backups older than this are pruned. 0 keeps them forever, unset is 14.
+                          stopDuring:
+                            type: boolean
+                            description: Stop the service while its volume is copied.
             status:
               type: object
               x-kubernetes-preserve-unknown-fields: true

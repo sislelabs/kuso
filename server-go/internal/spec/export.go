@@ -188,6 +188,7 @@ func exportService(project string, cr kube.KusoService) ServiceSpec {
 			Name:      v.Name,
 			MountPath: v.MountPath,
 			SizeGi:    v.SizeGi,
+			Backup:    exportVolumeBackup(v.Backup),
 		})
 	}
 	if cr.Spec.Static != nil {
@@ -372,4 +373,11 @@ func exportPlacement(p *kube.KusoPlacement) *PlacementSpec {
 		out.Nodes = append([]string(nil), p.Nodes...)
 	}
 	return out
+}
+
+func exportVolumeBackup(b *kube.KusoVolumeBackup) *VolumeBackupSpec {
+	if b == nil {
+		return nil
+	}
+	return &VolumeBackupSpec{Enabled: b.Enabled, Schedule: b.Schedule, RetentionDays: b.RetentionDays, StopDuring: b.StopDuring}
 }

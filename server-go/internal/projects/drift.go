@@ -307,7 +307,7 @@ func (s *Service) GetDrift(ctx context.Context, project, service string) (*Drift
 	if !reflect.DeepEqual(svc.Spec.Command, env.Spec.Command) {
 		out.SpecPending = append(out.SpecPending, "command")
 	}
-	if !reflect.DeepEqual(svc.Spec.Volumes, env.Spec.Volumes) {
+	if !reflect.DeepEqual(kube.VolumesForEnv(svc.Spec.Volumes, kube.IsProductionEnv(&env)), env.Spec.Volumes) {
 		out.SpecPending = append(out.SpecPending, "volumes")
 	}
 	if !reflect.DeepEqual(svc.Spec.Resources, env.Spec.Resources) {

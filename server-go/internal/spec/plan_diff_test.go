@@ -42,7 +42,7 @@ func seedRichService(project, service string) planSeed {
 			RequestLimits:   &kube.KusoRequestLimits{MaxConcurrent: 200, RatePerSecond: 50},
 			Sleep:           &kube.KusoServiceSleep{Enabled: true, AfterMinutes: 20, NonProduction: "off", WakeOn: &kube.KusoServiceWake{ExcludePaths: []string{"/hook"}}},
 			Placement:       &kube.KusoPlacement{Labels: map[string]string{"region": "eu"}, Nodes: []string{"n1"}},
-			Volumes:         []kube.KusoVolume{{Name: "data", MountPath: "/data", SizeGi: 5, StorageClass: "longhorn", AccessMode: "ReadWriteMany"}},
+			Volumes:         []kube.KusoVolume{{Name: "data", MountPath: "/data", SizeGi: 5, StorageClass: "longhorn", AccessMode: "ReadWriteMany", Backup: &kube.KusoVolumeBackup{Enabled: true, Schedule: "30 2 * * *", StopDuring: true}}},
 			Static:          &kube.KusoStaticSpec{BuilderImage: "node:22", RuntimeImage: "nginx:1", BuildCmd: "npm run build", OutputDir: "dist"},
 			Buildpacks:      &kube.KusoBuildpacksSpec{BuilderImage: "paketo/builder", LifecycleImage: "lifecycle:0.20"},
 			Image:           &kube.KusoImage{Repository: "ghcr.io/me/api", Tag: "2.0"},

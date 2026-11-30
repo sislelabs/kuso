@@ -361,6 +361,24 @@ type VolumeSpec struct {
 	Name      string `yaml:"name"`
 	MountPath string `yaml:"mountPath"`
 	SizeGi    int    `yaml:"sizeGi,omitempty"`
+	// Backup omitted leaves the live setting alone; a kuso.yml written
+	// before backups existed must not turn them off.
+	Backup *VolumeBackupSpec `yaml:"backup,omitempty"`
+}
+
+// VolumeBackupSpec schedules backups of a volume's contents.
+type VolumeBackupSpec struct {
+	Enabled       bool   `yaml:"enabled"`
+	Schedule      string `yaml:"schedule,omitempty"`
+	RetentionDays *int   `yaml:"retentionDays,omitempty"`
+	StopDuring    bool   `yaml:"stopDuring,omitempty"`
+}
+
+func (b *VolumeBackupSpec) patch() *projects.VolumeBackupPatch {
+	if b == nil {
+		return nil
+	}
+	return &projects.VolumeBackupPatch{Enabled: b.Enabled, Schedule: b.Schedule, RetentionDays: b.RetentionDays, StopDuring: b.StopDuring}
 }
 
 type StaticSpec struct {

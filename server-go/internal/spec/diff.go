@@ -256,6 +256,9 @@ func diffServiceSpec(live *kube.KusoService, desired ServiceSpec) (projects.Patc
 		if lv, ok := liveVols[vols[i].Name]; ok {
 			vols[i].StorageClass = lv.StorageClass
 			vols[i].AccessMode = lv.AccessMode
+			if vols[i].Backup == nil {
+				vols[i].Backup = projects.VolumeBackupPatchFrom(lv.Backup)
+			}
 		}
 	}
 	from, to = renderKubeVolumes(ls.Volumes), renderVolumePatches(vols)
@@ -722,13 +725,16 @@ func renderServiceDomains(in []projects.ServiceDomain) string {
 	return renderDomains(kd)
 }
 
-func renderVolume(name, mount string, size int, class, mode string) string {
+func renderVolume(name, mount string, size int, class, mode string, bk *kube.KusoVolumeBackup) string {
 	s := fmt.Sprintf("%s:%s(%dGi", name, mount, size)
 	if class != "" {
 		s += " " + class
 	}
 	if mode != "" {
 		s += " " + mode
+	}
+	if bk != nil {
+		s += " backup=" + renderVolumeBackup(bk)
 	}
 	return s + ")"
 }
@@ -739,9 +745,23 @@ func renderKubeVolumes(in []kube.KusoVolume) string {
 	}
 	parts := make([]string, 0, len(in))
 	for _, v := range in {
-		parts = append(parts, renderVolume(v.Name, v.MountPath, v.SizeGi, v.StorageClass, v.AccessMode))
+		parts = append(parts, renderVolume(v.Name, v.MountPath, v.SizeGi, v.StorageClass, v.AccessMode, v.Backup))
 	}
 	return "[" + strings.Join(parts, ", ") + "]"
+}
+
+func renderVolumeBackup(b *kube.KusoVolumeBackup) string {
+	if !b.Enabled {
+		return "off"
+	}
+	s := b.Schedule
+	if b.RetentionDays != nil {
+		s += fmt.Sprintf(" keep %dd", *b.RetentionDays)
+	}
+	if b.StopDuring {
+		s += " stopDuring"
+	}
+	return s
 }
 
 func renderVolumePatches(in []projects.VolumePatch) string {
@@ -750,7 +770,7 @@ func renderVolumePatches(in []projects.VolumePatch) string {
 	}
 	parts := make([]string, 0, len(in))
 	for _, v := range in {
-		parts = append(parts, renderVolume(v.Name, v.MountPath, v.SizeGi, v.StorageClass, v.AccessMode))
+		parts = append(parts, renderVolume(v.Name, v.MountPath, v.SizeGi, v.StorageClass, v.AccessMode, v.Backup.Normalized()))
 	}
 	return "[" + strings.Join(parts, ", ") + "]"
 }

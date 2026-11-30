@@ -66,6 +66,8 @@ const (
 type envStateInput struct {
 	// Stopped is env.spec.stopped — the explicit hard stop.
 	Stopped bool
+	// VolumeHold: stopped by kuso while a volume is backed up or restored.
+	VolumeHold bool
 	// SleepMarked: the env is (or recently was) under sleep control —
 	// spec.sleep.enabled, or scaledown's pre-sleep-replicas annotation.
 	SleepMarked bool
@@ -135,6 +137,9 @@ type envStateInput struct {
 //  11. degraded       — some but not all replicas ready.
 //  12. running        — all desired replicas ready.
 func deriveEnvState(in envStateInput) (string, string) {
+	if in.VolumeHold {
+		return stateStopped, "stopped while a volume backup or restore runs; kuso starts it again afterwards"
+	}
 	if in.Stopped {
 		return stateStopped, "stopped via kuso stop; will not wake on traffic"
 	}
@@ -330,7 +335,8 @@ func (s *Service) populateRollupState(ctx context.Context, ns string, e *kube.Ku
 		e.Status = map[string]any{}
 	}
 	in := envStateInput{
-		Stopped: e.Spec.Stopped,
+		Stopped:    e.Spec.Stopped,
+		VolumeHold: e.Annotations[kube.AnnVolumeHold] != "",
 		SleepMarked: (e.Spec.Sleep != nil && e.Spec.Sleep.Enabled) ||
 			e.Annotations[scaledown.PreSleepReplicasAnnotation] != "",
 		HasImage: (e.Spec.Image != nil && e.Spec.Image.Repository != "") ||
