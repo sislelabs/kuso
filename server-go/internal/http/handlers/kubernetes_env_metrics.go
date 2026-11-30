@@ -32,7 +32,7 @@ const promBaseURL = "http://kuso-prometheus.kuso.svc.cluster.local:9090"
 // promHTTPClient is a small client we reuse for PromQL proxying. The
 // in-cluster prometheus is on the same network — short timeout is
 // fine and keeps misbehaving prom from wedging the kuso server.
-var promHTTPClient = &http.Client{Timeout: 10 * time.Second}
+var promHTTPClient = &http.Client{Timeout: 10 * time.Second, Transport: newPromTransport()}
 
 // envMetricsResponse is the JSON wire shape: a list of per-pod
 // resource snapshots plus the timestamp the metrics-server emitted.
