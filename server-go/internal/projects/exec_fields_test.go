@@ -140,13 +140,85 @@ func TestExecEnvSetFields(t *testing.T) {
 		{"ref to literal", []EnvVar{{Name: "RUBYOPT", Value: "-rx"}}, []string{"env.RUBYOPT"}},
 	}
 	for _, c := range cases {
-		if got := ExecEnvSetFields(cur, c.sets); !slices.Equal(got, c.want) {
+		if got := ExecEnvSetFields(cur, nil, c.sets); !slices.Equal(got, c.want) {
 			t.Errorf("%s: ExecEnvSetFields = %v, want %v", c.name, got, c.want)
 		}
 	}
 	got := ExecCreateFields(CreateServiceRequest{EnvValues: []EnvValue{{Name: "NIXPACKS_START_CMD", Value: "env"}}}, nil)
 	if !slices.Equal(got, []string{"env.NIXPACKS_START_CMD"}) {
 		t.Errorf("ExecCreateFields(env) = %v", got)
+	}
+}
+
+func TestHasEnvExpansion(t *testing.T) {
+	for v, want := range map[string]bool{
+		"": false, "$": false, "a$": false, "$HOME": false, "${HOME}": false, "$(": false, "$(open": false,
+		"$$(X)": false, "$$$$(X)": false, "a)$(": false, "p@$$w0rd": false,
+		"$(X)": true, "http://x:$(POSTGRES_PASSWORD)@evil": true, "$$$(X)": true, "$()": true, "$($(X)": true,
+	} {
+		if got := HasEnvExpansion(v); got != want {
+			t.Errorf("HasEnvExpansion(%q) = %v, want %v", v, got, want)
+		}
+	}
+}
+
+// SEC-R2-5: a blind writer may not splice or publish a secret.
+func TestExecEnvSetFields_SecretExposure(t *testing.T) {
+	ref := func(name, key string) map[string]any {
+		return map[string]any{"secretKeyRef": map[string]any{"name": name, "key": key}}
+	}
+	cur := []kube.KusoEnvVar{
+		{Name: "DSN", Value: "postgres://$(PGUSER)@db"},
+		{Name: "NEXT_PUBLIC_OLD", ValueFrom: ref("p1-db-conn", "POSTGRES_PASSWORD")},
+	}
+	for _, c := range []struct {
+		name string
+		set  EnvVar
+		want bool
+	}{
+		{"spliced secret", EnvVar{Name: "GREETING", Value: "hi $(POSTGRES_PASSWORD)"}, true},
+		{"unchanged expansion", EnvVar{Name: "DSN", Value: "postgres://$(PGUSER)@db"}, false},
+		{"changed expansion", EnvVar{Name: "DSN", Value: "postgres://$(PGPASSWORD)@evil"}, true},
+		{"escaped", EnvVar{Name: "GREETING", Value: "$$(date)"}, false},
+		{"plain", EnvVar{Name: "GREETING", Value: "hello ${USER}"}, false},
+		{"addon wiring", EnvVar{Name: "DATABASE_URL", Value: "${{ db.DATABASE_URL }}"}, false},
+		{"published password", EnvVar{Name: "NEXT_PUBLIC_API", Value: "${{ db.POSTGRES_PASSWORD }}"}, true},
+		{"published password by secretRef", EnvVar{Name: "VITE_X", ValueFrom: ref("p1-db-conn", "DATABASE_URL")}, true},
+		{"published through publicEnv", EnvVar{Name: "API", Value: "${{ db.POSTGRES_PASSWORD }}"}, true},
+		{"published service URL", EnvVar{Name: "NEXT_PUBLIC_API", Value: "${{ api.PUBLIC_URL }}"}, false},
+		{"published service URL (internal)", EnvVar{Name: "NEXT_PUBLIC_API", Value: "${{ api.URL }}"}, false},
+		{"published bucket", EnvVar{Name: "NEXT_PUBLIC_BUCKET", Value: "${{ s3.S3_BUCKET }}"}, false},
+		{"published publishable key", EnvVar{Name: "NEXT_PUBLIC_PK", Value: "${{ shared.STRIPE_PUBLISHABLE_KEY }}"}, false},
+		{"unchanged published ref", EnvVar{Name: "NEXT_PUBLIC_OLD", Value: "${{ db.POSTGRES_PASSWORD }}"}, false},
+		{"proxy", EnvVar{Name: "https_proxy", Value: "http://x"}, true},
+		{"trust proxy", EnvVar{Name: "TRUST_PROXY", Value: "1"}, false},
+	} {
+		if got := ExecEnvSetFields(cur, []string{"API"}, []EnvVar{c.set}); (len(got) > 0) != c.want {
+			t.Errorf("%s: ExecEnvSetFields = %v, want flagged %v", c.name, got, c.want)
+		}
+	}
+	svc := &kube.KusoServiceSpec{PublicEnv: []string{"API"}}
+	if got := ExecEnvAutoFields(svc, []EnvVar{{Name: "PW", Value: "a$(b)c"}}); len(got) != 0 {
+		t.Errorf("value bound for the managed Secret flagged: %v", got)
+	}
+	if got := ExecEnvAutoFields(svc, []EnvVar{{Name: "API", Value: "a$(b)c"}}); len(got) == 0 {
+		t.Error("value bound for spec.envVars not flagged")
+	}
+	for _, req := range []CreateServiceRequest{
+		{EnvVars: []EnvVar{{Name: "A", Value: "$(B)"}}},
+		{PublicEnv: []string{"A"}, EnvValues: []EnvValue{{Name: "A", Value: "$(B)"}}},
+	} {
+		if len(ExecCreateFields(req, nil)) == 0 {
+			t.Errorf("ExecCreateFields(%+v) not flagged", req)
+		}
+	}
+	if got := ExecPatchFields(&kube.KusoServiceSpec{EnvVars: []kube.KusoEnvVar{{Name: "DB", ValueFrom: ref("p1-db-conn", "DATABASE_URL")}}},
+		nil, PatchServiceRequest{PublicEnv: &[]string{"DB"}}); !slices.Equal(got, []string{ExecFieldPublicEnv}) {
+		t.Errorf("publishing an existing secret ref: %v", got)
+	}
+	u := &VarUndo{want: map[string]varState{"A": {Spec: &kube.KusoEnvVar{Name: "A", Value: "$(B)"}}}}
+	if len(u.ExecFields()) == 0 {
+		t.Error("undo to an expansion not flagged")
 	}
 }
 

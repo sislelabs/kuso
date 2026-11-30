@@ -1727,7 +1727,7 @@ func (h *ProjectsHandler) SetEnvVar(w http.ResponseWriter, r *http.Request) {
 	case wire.SecretValue != nil:
 		set.Value = *wire.SecretValue
 	}
-	if h.refuseExecEnvSets(ctx, w, project, service, []projects.EnvVar{set}) {
+	if h.refuseExecEnvSets(ctx, w, project, service, []projects.EnvVar{set}, wire.Auto || wire.SecretValue != nil) {
 		return
 	}
 	// Unified "one secret primitive" write: the server decides storage.
@@ -1798,7 +1798,7 @@ func (h *ProjectsHandler) ApplyServiceChanges(w http.ResponseWriter, r *http.Req
 		for _, e := range req.EnvSet {
 			sets = append(sets, projects.EnvVar{Name: e.Name, Value: e.Value})
 		}
-		fields := projects.ExecEnvSetFields(cur.Spec.EnvVars, sets)
+		fields := projects.ExecEnvAutoFields(&cur.Spec, sets)
 		if req.Patch != nil {
 			proj, err := h.Svc.Get(ctx, project)
 			if err != nil {
@@ -2070,7 +2070,7 @@ func (h *ProjectsHandler) SetEnv(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if h.refuseExecEnvSets(ctx, w, project, service, envVars) {
+	if h.refuseExecEnvSets(ctx, w, project, service, envVars, false) {
 		return
 	}
 	if err := h.Svc.SetEnvWithOpts(ctx,

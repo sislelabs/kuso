@@ -59,6 +59,16 @@ func TestPlanFor_ExecChanges(t *testing.T) {
 	if len(envOnly.ExecChanges) != 1 || envOnly.ExecChanges[0].Fields[0] != "env.NODE_OPTIONS" {
 		t.Errorf("changed NODE_OPTIONS: ExecChanges = %+v, want env.NODE_OPTIONS", envOnly.ExecChanges)
 	}
+
+	// SEC-R2-5: a kuso.yml value may not splice a secret in either.
+	spliced := plan(&File{Project: "shop", Services: []ServiceSpec{
+		{Name: "api", Runtime: "dockerfile", Port: 8080, Command: []string{"./run"},
+			Env: map[string]EnvValue{"NODE_OPTIONS": {Value: "--max-old-space-size=512"}, "A": {Value: "$(PGPASSWORD)"}}},
+		{Name: "web", Runtime: "dockerfile", Port: 8080, Env: map[string]EnvValue{"A": {Value: "$(PGPASSWORD)"}}},
+	}})
+	if len(spliced.ExecChanges) != 2 {
+		t.Errorf("spliced secrets: ExecChanges = %+v, want api and web", spliced.ExecChanges)
+	}
 }
 
 // SEC-R2-4: dropping or emptying a key in kuso.yml falls back to its
