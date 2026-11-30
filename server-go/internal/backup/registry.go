@@ -149,7 +149,7 @@ echo "==> piping into psql"
 # These preamble lines are session settings, not data: dropping one costs
 # nothing (the dump still sets the ones the server knows), while keeping
 # it costs the whole restore. Strip only the known-forward-compatible
-# GUCs, by exact match, before the pipe. Anything else still reaches psql
+# GUCs, by exact match, from the preamble. Anything else still reaches psql
 # and still aborts loudly under ON_ERROR_STOP.
 # The download proved egress works, not that the DB's ingress policy has
 # admitted this pod yet. Wait for the server before psql, bounded to 60s.
@@ -165,7 +165,7 @@ pg_target_ready() {
   if [ -n "${RESTORE_DSN}" ]; then pg_isready -d "${RESTORE_DSN}" -q
   else pg_isready -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" -q; fi
 }
-` + pgOwnershipFilterShell + pgReplaceShell + stripExtsShell + `
+` + StripPreambleGUCsShell + pgOwnershipFilterShell + pgReplaceShell + stripExtsShell + `
 pg_apply() {
   if [ -n "${RESTORE_DSN}" ]; then psql -v ON_ERROR_STOP=1 --single-transaction "${RESTORE_DSN}"
   else PGPASSWORD="${POSTGRES_PASSWORD}" psql -v ON_ERROR_STOP=1 --single-transaction -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" "${POSTGRES_DB}"; fi
@@ -190,7 +190,7 @@ if [ "${EXTS}" != " " ]; then echo "==> keeping the extensions this database alr
 if ! { pg_replace_sql
   if [ "${EXTS}" != " " ]; then echo ` + shellQuote(keptExtRowsSQL) + `; fi
   gunzip -c /tmp/dump.sql.gz \
-    | grep -vxE "SET (transaction_timeout|idle_session_timeout|lock_timeout) = '?[^']*'?;" \
+    | strip_preamble_gucs \
     | pg_ownership_filter | strip_exts; } \
   | pg_apply 2>/tmp/psql.err; then
   cat /tmp/psql.err >&2
@@ -203,6 +203,21 @@ cat /tmp/psql.err >&2
 echo "==> done"
 `
 }
+
+// StripPreambleGUCsShell defines strip_preamble_gucs, a filter that drops the
+// session settings a newer pg_dump writes ahead of the first object and an
+// older server may not know (lock_timeout it knows, but the dump's 0 would
+// undo the caller's). Past the first object every line is data or a
+// definition, and a row may well read "SET lock_timeout = 0;".
+const StripPreambleGUCsShell = `
+strip_preamble_gucs() {
+  awk '
+    body { print; next }
+    /^(-- (Data for )?Name: |COPY )/ { body = 1 }
+    /^SET (transaction_timeout|idle_session_timeout|lock_timeout) = [^ ]*;$/ { next }
+    { print }'
+}
+`
 
 // pgOwnershipFilterShell defines pg_ownership_filter. Dumps keep their
 // OWNER TO and GRANT/REVOKE lines, and a restore applies them as the
@@ -404,8 +419,25 @@ until nc -z -w2 "${MONGO_H}" "${MONGO_P}" 2>/dev/null; do
   if [ "${_i}" -ge 30 ]; then echo "==> mongodb ${MONGO_H}:${MONGO_P} unreachable after 60s" >&2; exit 1; fi
   echo "==> waiting for mongodb ${MONGO_H}:${MONGO_P} (${_i})"; sleep 2
 done
+# A database in the URI makes mongorestore skip every collection of any other
+# one and still exit 0, so a dump taken from a database of another name
+# restored nothing. The archive holds one database; name the destination's
+# instead.
+MONGO_DB=$(echo "${MONGO_URL}" | sed -nE 's#^[^/]*//[^/]+/([^?]+).*#\1#p')
+set -- --archive=/tmp/dump.archive.gz --gzip --drop
+if [ -n "${MONGO_DB}" ]; then
+  MONGO_SERVER=$(echo "${MONGO_URL}" | sed -E 's#^([^/]*//[^/]+)/[^?]*#\1/#')
+  case "${MONGO_SERVER}" in
+    *[?\&]authSource=*) ;;
+    *\?*) MONGO_SERVER="${MONGO_SERVER}&authSource=${MONGO_DB}" ;;
+    *) MONGO_SERVER="${MONGO_SERVER}?authSource=${MONGO_DB}" ;;
+  esac
+  set -- "$@" --uri "${MONGO_SERVER}" --nsFrom '$db$.$coll$' --nsTo "${MONGO_DB}."'$coll$'
+else
+  set -- "$@" --uri "${MONGO_URL}"
+fi
 echo "==> restoring via mongorestore"
-mongorestore --uri "${MONGO_URL}" --archive=/tmp/dump.archive.gz --gzip --drop
+mongorestore "$@"
 echo "==> done"
 `
 }
