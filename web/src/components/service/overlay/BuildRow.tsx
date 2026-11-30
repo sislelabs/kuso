@@ -188,7 +188,7 @@ export function BuildRow({
               type="button"
               onClick={onToggle}
               aria-expanded={isOpen}
-              aria-controls={logId}
+              aria-controls={isOpen ? logId : undefined}
               className="min-w-0 flex-1 text-left text-sm font-medium text-[var(--text-primary)] hover:underline hover:underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] rounded-sm"
             >
               <span className="line-clamp-2 break-words">{buildTitle(b)}</span>
@@ -294,7 +294,7 @@ export function BuildRow({
               <button
                 type="button"
                 onClick={viewFailure}
-                aria-controls={logId}
+                aria-controls={isOpen ? logId : undefined}
                 className="text-xs font-medium text-[var(--text-primary)] underline underline-offset-2 hover:text-[var(--link)]"
               >
                 View failure
@@ -331,7 +331,7 @@ export function BuildRow({
             type="button"
             onClick={onToggle}
             aria-expanded={isOpen}
-            aria-controls={logId}
+            aria-controls={isOpen ? logId : undefined}
             aria-label={isOpen ? "Hide build log" : "Show build log"}
             className="inline-flex h-7 w-7 items-center justify-center rounded text-[var(--text-tertiary)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-primary)]"
           >

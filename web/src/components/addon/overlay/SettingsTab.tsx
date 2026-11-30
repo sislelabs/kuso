@@ -119,9 +119,9 @@ export function SettingsTab({
         </>
       )}
       <section className="rounded-md border border-[var(--error)]/30 bg-[var(--error-subtle)] p-4">
-        <h4 className="text-sm font-semibold">
+        <h2 className="text-sm font-semibold">
           {isExternal ? "Disconnect addon" : "Delete addon"}
-        </h4>
+        </h2>
         <p className="mt-1 text-xs text-[var(--text-secondary)]">
           {isExternal
             ? "Removes the connection. The external database is untouched."
@@ -299,7 +299,7 @@ function ConfigurationSection({
       <header className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
         <div className="flex items-center gap-2">
           <Settings className="h-3.5 w-3.5 text-[var(--text-tertiary)]" />
-          <h4 className="text-sm font-semibold">Configuration</h4>
+          <h2 className="text-sm font-semibold">Configuration</h2>
         </div>
         {(() => {
           // Truthful status: dirty form → "unsaved"; otherwise reflect the
@@ -559,7 +559,7 @@ function ExternalSummarySection({
   return (
     <section className="space-y-3 rounded-md border border-[var(--border-subtle)] p-4">
       <div>
-        <h4 className="text-sm font-semibold">Externally managed</h4>
+        <h2 className="text-sm font-semibold">Externally managed</h2>
         <p className="mt-1 text-xs text-[var(--text-secondary)]">
           This addon points at a database kuso doesn&apos;t run. Engine version,
           tier, storage, backups and availability are all managed by the
@@ -664,7 +664,7 @@ function ResyncInstanceSection({
   });
   return (
     <section className="rounded-md border border-[var(--border-subtle)] p-4">
-      <h4 className="text-sm font-semibold">Shared instance</h4>
+      <h2 className="text-sm font-semibold">Shared instance</h2>
       <p className="mt-1 text-xs text-[var(--text-secondary)]">
         This addon&apos;s database lives on the instance-shared postgres{" "}
         <span className="font-mono">{instance}</span>. Resync re-creates the
@@ -783,7 +783,7 @@ function PlacementSection({
       <header className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
         <div className="flex items-center gap-2">
           <MapPin className="h-3.5 w-3.5 text-[var(--text-tertiary)]" />
-          <h4 className="text-sm font-semibold">Placement</h4>
+          <h2 className="text-sm font-semibold">Placement</h2>
         </div>
         <span className="font-mono text-xs text-[var(--text-tertiary)]">
           {!hasEffectiveRules
@@ -1003,7 +1003,7 @@ function RepairPasswordSection({
   if (kind !== "postgres") return null;
   return (
     <section className="rounded-md border border-[var(--warning)]/30 bg-[var(--warning-subtle)] p-4">
-      <h4 className="text-sm font-semibold">Resync password</h4>
+      <h2 className="text-sm font-semibold">Resync password</h2>
       <p className="mt-1 text-xs text-[var(--text-secondary)]">
         Re-applies the connection-secret&apos;s password to the running database
         user (postgres only). Use after an empty re-bootstrap when the running
@@ -1124,7 +1124,7 @@ function PublicTCPSection({
       <header className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
         <div className="flex items-center gap-2">
           <Globe className="h-3.5 w-3.5 text-[var(--text-tertiary)]" />
-          <h4 className="text-sm font-semibold">Public TCP endpoint</h4>
+          <h2 className="text-sm font-semibold">Public TCP endpoint</h2>
         </div>
         <span
           className={cn(

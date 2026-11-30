@@ -34,29 +34,12 @@ import { useCanOnProject, Perms } from "@/features/auth";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { Skeleton } from "@/components/ui/skeleton";
+import { LoadingState } from "@/components/ui/loading-state";
+import { preloadOnIdle } from "@/lib/preload";
+import dynamic from "next/dynamic";
 import { RuntimeIcon } from "@/components/service/RuntimeIcon";
 import { ServiceDeploymentsPanel } from "../overlay/ServiceDeploymentsPanel";
-import { ServiceVariablesPanel } from "../overlay/ServiceVariablesPanel";
-import { ServiceMetricsPanel } from "../overlay/ServiceMetricsPanel";
-import { ServiceCronsPanel } from "../overlay/ServiceCronsPanel";
-import { ServiceRunsPanel } from "../overlay/ServiceRunsPanel";
-import { ServiceLogsPanel } from "../overlay/ServiceLogsPanel";
-import { ServiceErrorsPanel } from "../overlay/ServiceErrorsPanel";
-import { ServiceVulnerabilitiesPanel } from "../overlay/ServiceVulnerabilitiesPanel";
-import { ServiceSettingsPanel } from "../overlay/ServiceSettingsPanel";
-import dynamic from "next/dynamic";
-import { LoadingState } from "@/components/ui/loading-state";
 
-// @xterm/xterm is one of the heaviest deps in the bundle and only matters
-// once the user opens the Shell tab, so it gets its own lazy chunk (and,
-// like ReactFlow, it touches browser globals the static prerender lacks).
-const ServiceTerminalPanel = dynamic(
-  () => import("../overlay/ServiceTerminalPanel").then((m) => m.ServiceTerminalPanel),
-  {
-    ssr: false,
-    loading: () => <LoadingState kind="card" className="m-5" />,
-  },
-);
 import { FailureBanner } from "../overlay/FailureBanner";
 import { FirstLiveHostContext } from "../overlay/FirstDeployProgress";
 import { FirstLiveNotice } from "./FirstLiveNotice";
@@ -93,6 +76,32 @@ import { opensInPage, setComplexTabsInPage } from "./peekPref";
 import { PackageX } from "lucide-react";
 import { useReverting } from "@/features/revisions";
 import { revealSettingsTarget } from "@/components/service/overlay/settings/reveal";
+
+// Each tab loads with the tab, not with the page: together they are most of
+// a service page's JavaScript and only one is on screen. Deployments, the
+// default tab, stays in the main bundle. @xterm also touches browser globals
+// the static prerender lacks.
+const panelLoading = () => <LoadingState kind="card" className="m-5" />;
+const PANEL_IMPORTS = {
+  variables: () => import("../overlay/ServiceVariablesPanel"),
+  metrics: () => import("../overlay/ServiceMetricsPanel"),
+  logs: () => import("../overlay/ServiceLogsPanel"),
+  errors: () => import("../overlay/ServiceErrorsPanel"),
+  vulnerabilities: () => import("../overlay/ServiceVulnerabilitiesPanel"),
+  shell: () => import("../overlay/ServiceTerminalPanel"),
+  crons: () => import("../overlay/ServiceCronsPanel"),
+  runs: () => import("../overlay/ServiceRunsPanel"),
+  settings: () => import("../overlay/ServiceSettingsPanel"),
+};
+const ServiceVariablesPanel = dynamic(() => PANEL_IMPORTS.variables().then((m) => m.ServiceVariablesPanel), { ssr: false, loading: panelLoading });
+const ServiceMetricsPanel = dynamic(() => PANEL_IMPORTS.metrics().then((m) => m.ServiceMetricsPanel), { ssr: false, loading: panelLoading });
+const ServiceLogsPanel = dynamic(() => PANEL_IMPORTS.logs().then((m) => m.ServiceLogsPanel), { ssr: false, loading: panelLoading });
+const ServiceErrorsPanel = dynamic(() => PANEL_IMPORTS.errors().then((m) => m.ServiceErrorsPanel), { ssr: false, loading: panelLoading });
+const ServiceVulnerabilitiesPanel = dynamic(() => PANEL_IMPORTS.vulnerabilities().then((m) => m.ServiceVulnerabilitiesPanel), { ssr: false, loading: panelLoading });
+const ServiceTerminalPanel = dynamic(() => PANEL_IMPORTS.shell().then((m) => m.ServiceTerminalPanel), { ssr: false, loading: panelLoading });
+const ServiceCronsPanel = dynamic(() => PANEL_IMPORTS.crons().then((m) => m.ServiceCronsPanel), { ssr: false, loading: panelLoading });
+const ServiceRunsPanel = dynamic(() => PANEL_IMPORTS.runs().then((m) => m.ServiceRunsPanel), { ssr: false, loading: panelLoading });
+const ServiceSettingsPanel = dynamic(() => PANEL_IMPORTS.settings().then((m) => m.ServiceSettingsPanel), { ssr: false, loading: panelLoading });
 
 type Tab =
   | "deployments"
@@ -230,7 +239,7 @@ function EditableTitle({
       type="button"
       onClick={() => setEditing(true)}
       title="Rename (visual label only)"
-      className="group/title flex items-center gap-1.5 min-w-0 text-left"
+      className="group/title flex max-w-full items-center gap-1.5 min-w-0 text-left"
     >
       <span className={cn("font-heading font-semibold tracking-tight truncate", text)}>
         {shown}
@@ -276,15 +285,9 @@ interface Props {
   frame?: (args: WorkspaceFrameArgs) => React.ReactNode;
 }
 
-// Per-tab content width on the full page. Logs and settings use the room;
-// reading-heavy tabs stay at a comfortable measure.
-const PAGE_WIDTH: Partial<Record<Tab, string>> = {
-  logs: "max-w-none",
-  settings: "max-w-6xl",
-  metrics: "max-w-6xl",
-  errors: "max-w-6xl",
-  shell: "max-w-none",
-};
+// Content width on the full page: one measure for every tab, so switching
+// never moves the column; the two terminal-like tabs take the whole width.
+const FULL_WIDTH_TABS: ReadonlySet<Tab> = new Set(["logs", "shell"]);
 
 // Tabs that describe the running environment: with no environment list they
 // would call a live service "not deployed".
@@ -478,6 +481,15 @@ export function ServiceWorkspace({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose, guardedClose]);
 
+  // The open tab's code starts loading with the data it will show, not
+  // after it; the rest follow once the browser is idle.
+  useEffect(() => {
+    if (!open) return;
+    if (tab !== "deployments") void PANEL_IMPORTS[tab]().catch(() => {});
+    const { shell: _shell, ...rest } = PANEL_IMPORTS;
+    return preloadOnIdle(Object.values(rest));
+  }, [open, tab]);
+
   const svc = useService(project, service ?? "");
   // The per-service queries below wait until the service is known to
   // exist: the project listing (usually cached from the canvas) or the
@@ -490,8 +502,10 @@ export function ServiceWorkspace({
   const envs = useEnvironments(project);
   // Crons + Runs only show when the service has at least one (or the
   // user can create them). Shares cache keys with the panels.
-  const crons = useServiceCrons(project, known);
-  const runs = useRuns(project, known);
+  const canCreateJobs = useCanOnProject(project, Perms.SecretsRead);
+  // Only viewers need the lists to decide whether the tabs exist.
+  const crons = useServiceCrons(project, canCreateJobs && tab !== "crons" ? "" : known);
+  const runs = useRuns(project, canCreateJobs && tab !== "runs" ? "" : known);
   const builds = useBuilds(project, known);
   // Build-time failure kinds carry the classifier's lineHint + remediation
   // on the build record; the bell link only has ?kind=.
@@ -502,7 +516,6 @@ export function ServiceWorkspace({
         : undefined,
     [builds.data, failureKind],
   );
-  const canCreateJobs = useCanOnProject(project, Perms.SecretsRead);
   const showCrons = canCreateJobs || (crons.data?.length ?? -1) !== 0;
   const showRuns = canCreateJobs || (runs.data?.length ?? -1) !== 0;
   // Shell is project-admin only on the server; a terminal that can only
@@ -748,12 +761,13 @@ export function ServiceWorkspace({
     <span className="text-[var(--text-tertiary)]">No public URL yet</span>
   );
 
+  const TitleTag = page ? "h1" : "h2";
   const titleRow = service ? (
-    <EditableTitle
+    <TitleTag className="min-w-0"><EditableTitle
       project={project}
       service={service}
       displayName={svc.data?.spec.displayName?.trim() || ""}
-    />
+    /></TitleTag>
   ) : null;
 
   // Every env group this service runs in, so a rollback can say which
@@ -882,7 +896,7 @@ export function ServiceWorkspace({
   const pad = page ? "px-4 py-5 sm:px-6 lg:px-8 lg:py-6" : "p-5";
   // Left-aligned, not centred: the column starts on the header/tab grid
   // line so the page reads as one sheet; the cap only limits line length.
-  const width = page ? cn("w-full", PAGE_WIDTH[tab] ?? "max-w-5xl") : undefined;
+  const width = page ? cn("w-full", FULL_WIDTH_TABS.has(tab) ? "max-w-none" : "max-w-6xl") : undefined;
   const section = (children: React.ReactNode, fill = false) => (
     <div className={cn(pad, width, fill && "h-full")}>{children}</div>
   );
@@ -920,7 +934,7 @@ export function ServiceWorkspace({
       </div>
     </div>
   ) : (
-    <div ref={rootRef} tabIndex={-1} className="flex h-full min-h-0 flex-col outline-none">
+    <div ref={rootRef} tabIndex={-1} className="flex h-full min-h-0 flex-col outline-none short:min-h-[32rem]">
       <FirstRunProvider value={firstRunCtx}>
         <FirstLiveHostContext.Provider value>
         {header}
@@ -1443,7 +1457,7 @@ function UrlPill({ url }: { url: string }) {
         href={url}
         target="_blank"
         rel="noreferrer"
-        className="inline-flex min-w-0 items-center gap-1 font-mono text-xs text-[var(--text-primary)] hover:underline"
+        className="inline-flex min-h-6 min-w-0 items-center gap-1 font-mono text-xs text-[var(--text-primary)] hover:underline"
       >
         <span className="truncate">{display}</span>
         <ExternalLink aria-hidden className="h-3 w-3 shrink-0 text-[var(--text-tertiary)]" />

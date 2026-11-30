@@ -150,9 +150,9 @@ export function ServiceDeploymentsPanel({ project, service, env, url, onNavigate
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 space-y-1">
-          <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+          <h2 className="text-sm font-semibold text-[var(--text-primary)]">
             Deployments <span className="font-normal text-[var(--text-secondary)]">· {group}</span>
-          </h3>
+          </h2>
           {pushDeploy?.on && <AutoDeployBanner state={pushDeploy} />}
         </div>
         <div className="flex items-center gap-2">
@@ -640,7 +640,7 @@ function DeployList({
       {(history.length > 0 || revisions.length > 0) && (
         <section aria-labelledby="deploy-history-h" className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h4 id="deploy-history-h" className="text-xs font-medium text-[var(--text-secondary)]">
+            <h3 id="deploy-history-h" className="text-xs font-medium text-[var(--text-secondary)]">
               History
               <span className="ml-1.5 font-normal text-[var(--text-tertiary)]">
                 {history.length} build{history.length === 1 ? "" : "s"}
@@ -648,7 +648,7 @@ function DeployList({
                   ? ` · ${revisions.length} config change${revisions.length === 1 ? "" : "s"}`
                   : ""}
               </span>
-            </h4>
+            </h3>
             {revisions.length > 0 && (
               <Segmented size="sm" label="Show in history" options={FILTER_OPTIONS} value={filter} onChange={setFilter} />
             )}
@@ -1062,7 +1062,7 @@ function ImageReleaseHistory({
   return (
     <section aria-labelledby="image-history-h" className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 id="image-history-h" className="text-xs font-medium text-[var(--text-secondary)]">
+        <h3 id="image-history-h" className="text-xs font-medium text-[var(--text-secondary)]">
           Releases
           <span className="ml-1.5 font-normal text-[var(--text-tertiary)]">
             {all.length} image change{all.length === 1 ? "" : "s"}
@@ -1070,7 +1070,7 @@ function ImageReleaseHistory({
               ? ` · ${config.length} config change${config.length === 1 ? "" : "s"}`
               : ""}
           </span>
-        </h4>
+        </h3>
         {config.length > 0 && (
           <Segmented
             size="sm"

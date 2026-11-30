@@ -1356,7 +1356,7 @@ function StatusLine({
 
 function LoadingRows() {
   return (
-    <div className="space-y-1.5 px-3 py-2" aria-label="Loading logs">
+    <div role="status" className="space-y-1.5 px-3 py-2" aria-label="Loading logs">
       {[72, 54, 88, 40, 66, 80, 48].map((w, i) => (
         <div key={i} className="flex gap-3">
           <div className="h-3.5 w-[6.5rem] animate-pulse rounded bg-[var(--bg-tertiary)] motion-reduce:animate-none" />

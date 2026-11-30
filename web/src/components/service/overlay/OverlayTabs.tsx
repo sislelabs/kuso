@@ -238,17 +238,13 @@ export function OverlayTabs<T extends string>({
             <Popover open={moreOpen} onOpenChange={setMoreOpen}>
               <PopoverTrigger
                 data-more-trigger=""
-                // While a secondary tab is active the trigger stands in for
-                // it: same id (the panel's aria-labelledby resolves) and the
-                // tablist's one tab stop.
-                {...(activeInMore
-                  ? {
-                      role: "tab",
-                      id: `${idPrefix}-tab-${activeInMore.id}`,
-                      "aria-selected": true,
-                      "aria-controls": `${idPrefix}-panel`,
-                    }
-                  : {})}
+                // A tablist may only own tabs. While a secondary tab is active
+                // the trigger stands in for it: same id (the panel's
+                // aria-labelledby resolves) and the tablist's one tab stop.
+                role="tab"
+                aria-selected={!!activeInMore}
+                aria-haspopup="dialog"
+                id={activeInMore ? `${idPrefix}-tab-${activeInMore.id}` : undefined}
                 tabIndex={activeInMore ? 0 : -1}
                 aria-label={`More tabs: ${overflow.map((t) => t.label).join(", ")}${activeInMore ? ` (showing ${activeInMore.label})` : ""}`}
                 className={cn(

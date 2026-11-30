@@ -119,7 +119,7 @@ function BackupsHeader({
   return (
     <header className="flex flex-wrap items-center justify-between gap-3">
       <div className="min-w-0">
-        <h3 className="font-heading text-sm font-semibold tracking-tight">Backups</h3>
+        <h2 className="font-heading text-sm font-semibold tracking-tight">Backups</h2>
         {meta && <p className="mt-0.5 text-xs text-[var(--text-tertiary)]">{meta}</p>}
       </div>
       <div className="flex flex-wrap items-center gap-2">
@@ -491,7 +491,7 @@ function BackupScheduleEditor({
   return (
     <section className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-4">
       <header className="mb-3 flex items-center justify-between">
-        <h3 className="font-heading text-sm font-semibold tracking-tight">Schedule</h3>
+        <h2 className="font-heading text-sm font-semibold tracking-tight">Schedule</h2>
         <Badge variant={enabled ? "success" : "neutral"}>{enabled ? "On" : "Off"}</Badge>
       </header>
 

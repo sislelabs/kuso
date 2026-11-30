@@ -15,7 +15,7 @@ export function AddonPodsSection({ project, addon }: { project: string; addon: s
   return (
     <section className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)]">
       <header className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
-        <h3 className="text-xs font-medium text-[var(--text-tertiary)]">Pods</h3>
+        <h2 className="text-xs font-medium text-[var(--text-tertiary)]">Pods</h2>
         {pods.data && (
           <span className="font-mono text-xs text-[var(--text-tertiary)]">{pods.data.namespace}</span>
         )}

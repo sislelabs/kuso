@@ -24,9 +24,9 @@ export function ServiceAuditSection({
   return (
     <section className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)]">
       <header className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
-        <h3 className="text-xs font-medium text-[var(--text-tertiary)]">
+        <h2 className="text-xs font-medium text-[var(--text-tertiary)]">
           Audit trail
-        </h3>
+        </h2>
         {audit.data && audit.data.count > rows.length && (
           <span className="font-mono text-xs text-[var(--text-tertiary)]">
             latest {rows.length} of {audit.data.count}

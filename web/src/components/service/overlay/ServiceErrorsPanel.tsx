@@ -125,7 +125,7 @@ export function ServiceErrorsPanel({ project, service, onViewLogs, defaultEnv = 
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <h3 className="text-sm font-semibold text-[var(--text-primary)]">Errors</h3>
+          <h2 className="text-sm font-semibold text-[var(--text-primary)]">Errors</h2>
           <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-[var(--text-secondary)]" title={ERRORS_MEANING}>
             {errors.isError || errors.isPending
               ? rangeWords.charAt(0).toUpperCase() + rangeWords.slice(1)
@@ -537,7 +537,7 @@ function ErrorDetail({
     <div id={id} className="space-y-4 border-t border-[var(--border-subtle)] bg-[var(--bg-primary)] p-4">
       <section>
         <div className="mb-1.5 flex items-baseline justify-between gap-2">
-          <h4 className="text-xs font-medium text-[var(--text-secondary)]">Occurrences · last {timeRangeSpan(since)}</h4>
+          <h3 className="text-xs font-medium text-[var(--text-secondary)]">Occurrences · last {timeRangeSpan(since)}</h3>
           {detail.data === null && <span className="text-xs text-[var(--text-tertiary)]">{unavailableNotice("History")}</span>}
         </div>
         {detail.isPending ? (
@@ -551,13 +551,13 @@ function ErrorDetail({
 
       <section>
         <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-2">
-          <h4 className="text-xs font-medium text-[var(--text-secondary)]">
+          <h3 className="text-xs font-medium text-[var(--text-secondary)]">
             {traceLines.length > 1 ? "Stack trace" : "Sample"}
             <span className="ml-1.5 font-normal text-[var(--text-tertiary)]">
               latest · {fmtClock(latest.ts, true).slice(0, -4)}
               {latest.pod ? ` · ${latest.pod.split("-").slice(-2).join("-")}` : ""}
             </span>
-          </h4>
+          </h3>
           <button
             type="button"
             onClick={() => void copy(traceLines.length > 1 ? traceLines.map((l) => stripAnsi(l.line)).join("\n") : stripAnsi(latest.rawLine), "trace")}
@@ -580,7 +580,7 @@ function ErrorDetail({
 
       {detail.data && detail.data.occurrences.length > 0 && (
         <section>
-          <h4 className="mb-1.5 text-xs font-medium text-[var(--text-secondary)]">Recent occurrences</h4>
+          <h3 className="mb-1.5 text-xs font-medium text-[var(--text-secondary)]">Recent occurrences</h3>
           <ul className="divide-y divide-[var(--border-subtle)] overflow-hidden rounded-md border border-[var(--border-subtle)]">
             {detail.data.occurrences.slice(0, 10).map((o, i) => (
               <li key={`${o.ts}-${i}`} className="flex items-center gap-3 px-3 py-1.5 text-xs">

@@ -59,14 +59,14 @@ export function ServiceEventsSection({
       className="scroll-mt-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)]"
     >
       <header className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-3 py-2">
-        <h3 id="pod-events-h" className="text-xs font-medium text-[var(--text-tertiary)]">
+        <h2 id="pod-events-h" className="text-xs font-medium text-[var(--text-tertiary)]">
           Pod events
           {warnings > 0 && (
             <span className="ml-1.5 font-normal text-[var(--warning)]">
               {warnings} {warnings === 1 ? "warning" : "warnings"}
             </span>
           )}
-        </h3>
+        </h2>
         {canSeeClusterEvents && (
           <Link href="/settings/health#kube-events" className="text-xs text-[var(--text-secondary)] underline-offset-2 hover:underline">
             All cluster events

@@ -37,9 +37,9 @@ export function CrashDiagnosis({
       aria-labelledby="crash-diagnosis-h"
       className={cn("rounded-lg border border-[var(--error)]/40 bg-[var(--bg-secondary)] p-4", className)}
     >
-      <h4 id="crash-diagnosis-h" className="mb-2 text-sm font-semibold text-[var(--text-primary)]">
+      <h3 id="crash-diagnosis-h" className="mb-2 text-sm font-semibold text-[var(--text-primary)]">
         Why it keeps crashing
-      </h4>
+      </h3>
       <CrashDetails crash={crash} onNavigate={onNavigate} />
     </section>
   );
