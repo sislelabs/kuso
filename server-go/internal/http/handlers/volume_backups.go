@@ -30,6 +30,7 @@ import (
 	"kuso/server/internal/audit"
 	"kuso/server/internal/backup"
 	"kuso/server/internal/backuphealth"
+	"kuso/server/internal/backupjobs"
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/volbackup"
@@ -142,7 +143,7 @@ func (h *BackupsHandler) volumeOwnership(ctx context.Context, cli s3ObjectReader
 	if err != nil {
 		h.Logger.Warn("volume backup: read owner marker; showing only objects newer than the environment", "prefix", prefix, "err", err)
 	}
-	return ownershipFor(t.Env.CreationTimestamp.Time, string(t.Env.UID), marker)
+	return ownershipFor(kube.BackupOwnerOf(t.Env), marker)
 }
 
 func volumeBackupKind(name string) string {
@@ -671,33 +672,11 @@ func (h *BackupsHandler) VolumeBackupJob(w http.ResponseWriter, r *http.Request)
 		st.Phase = "Stopping"
 	}
 	if st.Phase == "Failed" {
-		st.Message = h.volumeJobError(ctx, t.Env.Namespace, job.Name)
+		if st.Message = backupjobs.Reason(ctx, h.Kube, job); st.Message == "" {
+			st.Message = "the job failed; see the log of Job " + job.Name
+		}
 	}
 	writeJSON(w, http.StatusOK, st)
-}
-
-// volumeJobError is the last ERROR line of the Job's pod, whichever of its
-// containers failed.
-func (h *BackupsHandler) volumeJobError(ctx context.Context, ns, job string) string {
-	fallback := "the job failed; see the log of Job " + job
-	pods, err := h.Kube.Clientset.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{LabelSelector: "job-name=" + job})
-	if err != nil || len(pods.Items) == 0 {
-		return fallback
-	}
-	tail := int64(100)
-	for _, c := range []string{"restore", "backup", "snapshot"} {
-		raw, err := h.Kube.Clientset.CoreV1().Pods(ns).GetLogs(pods.Items[0].Name, &corev1.PodLogOptions{Container: c, TailLines: &tail}).DoRaw(ctx)
-		if err != nil {
-			continue
-		}
-		lines := strings.Split(string(raw), "\n")
-		for i := len(lines) - 1; i >= 0; i-- {
-			if msg, ok := strings.CutPrefix(lines[i], "ERROR: "); ok {
-				return msg
-			}
-		}
-	}
-	return fallback
 }
 
 // DownloadVolumeBackup is GET .../volumes/{volume}/backups/object?key=…: the

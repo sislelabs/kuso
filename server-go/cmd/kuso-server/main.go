@@ -32,6 +32,7 @@ import (
 	"kuso/server/internal/audit"
 	"kuso/server/internal/auth"
 	"kuso/server/internal/backuphealth"
+	"kuso/server/internal/backupjobs"
 	"kuso/server/internal/buildcontroller"
 	"kuso/server/internal/buildkit"
 	"kuso/server/internal/buildkittls"
@@ -1920,12 +1921,20 @@ func main() {
 					Beat:      func() { serverstate.LoopHeartbeat(serverstate.LoopVolumeBackup) },
 				}).Run(workCtx)
 			})
+			goSafe(logger, "backup-jobs", func() {
+				(&backupjobs.Watcher{Kube: kubeClient, Notify: notifyDisp, Logger: logger.With("component", "backup-jobs")}).Run(workCtx)
+			})
 			goSafe(logger, "clusterstate", func() {
 				(&clusterstate.Archiver{Kube: kubeClient, Namespace: *namespace, Logger: logger.With("component", "clusterstate")}).Run(workCtx)
 			})
 			if addonSvc != nil {
 				goSafe(logger, "credential-recovery", func() {
 					addonSvc.RunCredentialRecovery(workCtx, logger.With("component", "credential-recovery"))
+				})
+				goSafe(logger, "collation-watch", func() {
+					addonSvc.RunCollationWatch(workCtx, logger.With("component", "collation-watch"), func(project, addon, databases string) {
+						notifyDisp.Emit(notify.AddonCollationChanged(project, addon, databases))
+					})
 				})
 			}
 			if upgradeSvc != nil {

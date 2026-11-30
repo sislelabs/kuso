@@ -39,7 +39,7 @@ func TestAdoptBackupPrefix_HandsPredecessorDumpsToLiveAddon(t *testing.T) {
 	if n := visible(); n != 1 {
 		t.Fatalf("before adopt: %d dumps visible, want only the addon's own", n)
 	}
-	prev, err := adoptBackupPrefix(ctx, cli, "b", "acme", &recreated, day9)
+	prev, err := adoptBackupPrefix(ctx, cli, "b", prefix, "acme", &recreated, day9)
 	if err != nil || prev != "uid-old" {
 		t.Fatalf("adopt: prev=%q err=%v", prev, err)
 	}

@@ -18,6 +18,7 @@ import (
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/go-chi/chi/v5"
 	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -57,6 +58,7 @@ func (h *BackupsHandler) RunBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	job := manualJobFromCronJob(cj, time.Now())
+	keepFailedPods(job)
 	created, err := h.Kube.Clientset.BatchV1().Jobs(ns).Create(ctx, job, metav1.CreateOptions{})
 	if err != nil {
 		h.Logger.Error("backup: create manual backup job", "err", err)
@@ -75,6 +77,12 @@ func (h *BackupsHandler) RunBackup(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	writeJSON(w, http.StatusAccepted, map[string]string{"job": created.Name})
+}
+
+// keepFailedPods: under OnFailure a Job that gives up takes its pod, and with
+// it the log that says why.
+func keepFailedPods(job *batchv1.Job) {
+	job.Spec.Template.Spec.RestartPolicy = corev1.RestartPolicyNever
 }
 
 // manualJobFromCronJob mirrors `kubectl create job --from=cronjob/...`: the
@@ -210,7 +218,7 @@ func (h *BackupsHandler) DownloadObject(w http.ResponseWriter, r *http.Request) 
 	keyNS, keyName := ns, backup.KeySecretName(cr.Name)
 	if loc != nil {
 		keyNS, keyName = loc.keyNS, loc.keyName
-		if !loc.ownsAt(key, backupObjectTime(loc.prefix, key, aws.ToTime(out.LastModified))) {
+		if !h.tenantOwnership(ctx, cli, bucket, loc).owns(backupObjectTime(loc.prefix, key, aws.ToTime(out.LastModified))) {
 			writeErr(w, http.StatusBadRequest, "key does not belong to this addon")
 			return
 		}

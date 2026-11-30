@@ -24,8 +24,10 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 
+	"kuso/server/internal/addons"
 	"kuso/server/internal/backup"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/pitr"
 )
 
 const schemaVersion = 1
@@ -187,13 +189,88 @@ func cleanAnnotations(in map[string]string) map[string]string {
 	return out
 }
 
+// ownsBackups: the kinds whose identity decides who owns a backup. A
+// project's is compared, an addon's or environment's is carried over.
+var ownsBackups = map[string]bool{"KusoProject": true, "KusoAddon": true, "KusoEnvironment": true}
+
+// addonDropSpec and addonDropAnnotations describe what was once done to the
+// database the old cluster had. Carried onto the empty one a restore brings
+// up, they would be done again, or claim to have been.
+var (
+	addonDropSpec        = []string{"restoreFrom"}
+	addonDropAnnotations = []string{pitr.CleanupAnnotation, pitr.RestoreResultAnnotation, kube.AnnotationPGUpgrade, kube.AnnotationFrozenFor}
+)
+
+// dropOneShots readies an archived object for a cluster without its data.
+func dropOneShots(u *unstructured.Unstructured) {
+	if u.GetKind() != "KusoAddon" {
+		return
+	}
+	ann := u.GetAnnotations()
+	if _, copied, _ := unstructured.NestedMap(u.Object, "spec", "restoreFrom"); copied {
+		if ann == nil {
+			ann = map[string]string{}
+		}
+		// Still a copy of another addon, which no service may get unasked.
+		ann[kube.AnnotationStandby] = "true"
+	}
+	for _, k := range addonDropSpec {
+		unstructured.RemoveNestedField(u.Object, "spec", k)
+	}
+	for _, k := range addonDropAnnotations {
+		delete(ann, k)
+	}
+	u.SetAnnotations(cleanAnnotations(ann))
+}
+
+// carryBackups keeps u's claim on the backups its original owned only while
+// u is still in the project it was archived from; another project of that
+// name must be handed them by an admin.
+func carryBackups(u *unstructured.Unstructured, sameProject map[string]bool) {
+	if u.GetKind() == "KusoProject" || u.GetAnnotations()[kube.AnnotationBackupOwner] == "" {
+		return
+	}
+	project, _, _ := unstructured.NestedString(u.Object, "spec", "project")
+	if sameProject[project] || project == pitr.InstanceProject {
+		return
+	}
+	ann := u.GetAnnotations()
+	delete(ann, kube.AnnotationBackupOwner)
+	u.SetAnnotations(cleanAnnotations(ann))
+}
+
+// sameLineage reports whether live is the archived project or was restored
+// from it.
+func sameLineage(archived, live *unstructured.Unstructured) bool {
+	var was kube.BackupOwner
+	if json.Unmarshal([]byte(archived.GetAnnotations()[kube.AnnotationBackupOwner]), &was) != nil {
+		return false
+	}
+	own := kube.BackupOwnerOf(live)
+	for _, uid := range was.UIDs {
+		if own.Claims(string(uid)) {
+			return true
+		}
+	}
+	return false
+}
+
 func cleanObject(u unstructured.Unstructured, gvr schema.GroupVersionResource, kind string) unstructured.Unstructured {
 	out := *u.DeepCopy()
 	out.SetGroupVersionKind(gvr.GroupVersion().WithKind(kind))
 	for _, f := range []string{"uid", "resourceVersion", "generation", "creationTimestamp", "managedFields", "finalizers", "selfLink"} {
 		unstructured.RemoveNestedField(out.Object, "metadata", f)
 	}
-	out.SetAnnotations(cleanAnnotations(out.GetAnnotations()))
+	ann := cleanAnnotations(out.GetAnnotations())
+	// Restore re-creates the object under a new UID and creation time, which
+	// is what decides whose backups are whose.
+	if v := kube.BackupOwnerOf(&u).Annotation(); v != "" && ownsBackups[kind] {
+		if ann == nil {
+			ann = map[string]string{}
+		}
+		ann[kube.AnnotationBackupOwner] = v
+	}
+	out.SetAnnotations(ann)
 	unstructured.RemoveNestedField(out.Object, "status")
 	return out
 }
@@ -337,8 +414,11 @@ func Restore(ctx context.Context, kc *kube.Client, homeNS string, a *Archive, op
 	for _, k := range kinds {
 		gvrOf[k.kind] = k.gvr
 	}
+	sameProject := map[string]bool{}
 	for i := range a.Objects {
 		u := a.Objects[i].DeepCopy()
+		dropOneShots(u)
+		carryBackups(u, sameProject)
 		kind, ns := u.GetKind(), u.GetNamespace()
 		what := kind + " " + ns + "/" + u.GetName()
 		gvr, ok := gvrOf[kind]
@@ -351,12 +431,18 @@ func Restore(ctx context.Context, kc *kube.Client, homeNS string, a *Archive, op
 		switch {
 		case err == nil:
 			uids[what] = cur.GetUID()
-			if reflect.DeepEqual(cur.Object["spec"], u.Object["spec"]) {
+			if kind == "KusoProject" {
+				sameProject[u.GetName()] = sameLineage(u, cur)
+			}
+			if reflect.DeepEqual(cur.Object["spec"], a.Objects[i].Object["spec"]) {
 				rep.Unchanged = append(rep.Unchanged, what)
 			} else {
 				rep.Kept = append(rep.Kept, what)
 			}
 		case apierrors.IsNotFound(err):
+			if kind == "KusoProject" {
+				sameProject[u.GetName()] = true
+			}
 			if !opts.DryRun {
 				u.SetOwnerReferences(relink(u.GetOwnerReferences(), ns, uids))
 				created, err := res.Create(ctx, u, metav1.CreateOptions{})
@@ -365,6 +451,9 @@ func Restore(ctx context.Context, kc *kube.Client, homeNS string, a *Archive, op
 					continue
 				}
 				uids[what] = created.GetUID()
+				if err := queueTenant(ctx, kc, created); err != nil {
+					fail(what, err)
+				}
 			}
 			rep.Created = append(rep.Created, what)
 		default:
@@ -385,6 +474,20 @@ func Restore(ctx context.Context, kc *kube.Client, homeNS string, a *Archive, op
 		}
 	}
 	return rep, nil
+}
+
+// queueTenant: an instance-shared addon is a database on another server,
+// which the operator does not create.
+func queueTenant(ctx context.Context, kc *kube.Client, u *unstructured.Unstructured) error {
+	if u.GetKind() != "KusoAddon" {
+		return nil
+	}
+	if shared, _, _ := unstructured.NestedString(u.Object, "spec", "useInstanceAddon"); shared == "" {
+		return nil
+	}
+	return addons.QueueInstanceProvision(ctx, kc, &kube.KusoAddon{
+		ObjectMeta: metav1.ObjectMeta{Name: u.GetName(), Namespace: u.GetNamespace(), UID: u.GetUID()},
+	})
 }
 
 // relink points owner references at the new cluster's objects. An owner

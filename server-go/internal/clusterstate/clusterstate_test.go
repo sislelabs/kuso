@@ -40,10 +40,11 @@ func dyn(t *testing.T, objs ...*unstructured.Unstructured) *dynamicfake.FakeDyna
 			}
 		}
 	}
-	// The fake doesn't assign UIDs.
+	// The fake doesn't assign UIDs or creation times.
 	d.PrependReactor("create", "*", func(a k8stesting.Action) (bool, runtime.Object, error) {
 		u := a.(k8stesting.CreateAction).GetObject().(*unstructured.Unstructured)
 		u.SetUID("new-" + u.GetUID() + "x")
+		u.SetCreationTimestamp(metav1.Now())
 		return false, nil, nil
 	})
 	return d

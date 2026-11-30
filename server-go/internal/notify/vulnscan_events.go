@@ -147,6 +147,24 @@ func AddonImageUpdated(project, addon, image, digest string, fixedBefore, fixedA
 	}
 }
 
+// AddonCollationChanged: the postgres image an addon now runs sorts text
+// differently from the one its indexes were built with.
+func AddonCollationChanged(project, addon, databases string) Event {
+	o := VulnOwner{Kind: "addon", Project: project, Addon: addon}
+	msg := "The image's text sort order changed under existing indexes: " + databases +
+		". Until they are rebuilt, lookups on text can miss rows. In each database run: REINDEX DATABASE CONCURRENTLY <name>; ALTER DATABASE <name> REFRESH COLLATION VERSION;"
+	return Event{
+		Type:        EventAddonImageUpdated,
+		Title:       "⚠ Postgres indexes need a rebuild · " + o.label(),
+		Description: msg,
+		Body:        msg,
+		Project:     project,
+		URL:         o.link(),
+		Severity:    "warn",
+		Extra:       map[string]string{"ownerKind": "addon", "addon": addon},
+	}
+}
+
 // AddonImageRolledBack: an image update never got Ready and the addon
 // was pinned back to the image it ran before.
 func AddonImageRolledBack(project, addon, image, failedDigest, msg string) Event {

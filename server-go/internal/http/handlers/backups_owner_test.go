@@ -106,6 +106,11 @@ func stampKey(prefix string, t time.Time) string {
 	return prefix + t.Format("20060102T150405Z") + ".sql.gz"
 }
 
+func ownerOf(uid string, created time.Time) kube.BackupOwner {
+	cr := addonCR("acme", "acme-db", uid, created)
+	return kube.BackupOwnerOf(&cr)
+}
+
 // BLOB-3/4: a re-created same-name addon must not see the deleted one's
 // dumps, while its own dumps stay visible.
 func TestBackupOwnership_PredecessorDumpsHidden(t *testing.T) {
@@ -118,7 +123,7 @@ func TestBackupOwnership_PredecessorDumpsHidden(t *testing.T) {
 	cli.put(mine, day9)
 
 	recreated := addonCR("acme", "acme-db", "uid-new", day5)
-	own := ownershipFor(recreated.CreationTimestamp.Time, string(recreated.UID), nil)
+	own := ownershipFor(kube.BackupOwnerOf(&recreated), nil)
 	items, total, err := listOwnedBackups(context.Background(), cli, "b", prefix, 10, func(o BackupObject) bool {
 		return own.owns(backupObjectTime(prefix, o.Key, o.When))
 	})
@@ -133,16 +138,16 @@ func TestBackupOwnership_PredecessorDumpsHidden(t *testing.T) {
 // Legitimate owners keep their history: the CR predates its dumps, or
 // the upgrade-time marker claims them for its UID.
 func TestBackupOwnership_LegitimateOwnerSeesHistory(t *testing.T) {
-	if !ownershipFor(day1.Add(-time.Hour), "u", nil).owns(day1) {
+	if !ownershipFor(ownerOf("u", day1.Add(-time.Hour)), nil).owns(day1) {
 		t.Error("dump taken after the CR was created must be owned")
 	}
-	if ownershipFor(day5, "u", nil).owns(day1) {
+	if ownershipFor(ownerOf("u", day5), nil).owns(day1) {
 		t.Error("dump older than the CR without a marker must not be owned")
 	}
-	if !ownershipFor(day5, "u", &backupOwnerRecord{AddonUID: "u"}).owns(day1) {
+	if !ownershipFor(ownerOf("u", day5), &backupOwnerRecord{AddonUID: "u"}).owns(day1) {
 		t.Error("marker naming the CR's UID must claim older dumps")
 	}
-	if ownershipFor(day5, "u2", &backupOwnerRecord{AddonUID: "u"}).owns(day1) {
+	if ownershipFor(ownerOf("u2", day5), &backupOwnerRecord{AddonUID: "u"}).owns(day1) {
 		t.Error("a marker for a different UID must not claim")
 	}
 	if got := backupObjectTime("p/a/", "p/a/20260901T040000Z/file.txt", time.Time{}); !got.Equal(day1) {
@@ -207,7 +212,7 @@ func TestOrphanScannerAndPurge(t *testing.T) {
 	live := addonCR("acme", "acme-db", "uid", day5)
 	sc := orphanScanner{cli: cli, bucket: "b", owner: func(_ context.Context, project, addon string) (backupOwnership, bool, bool, error) {
 		if project == "acme" && addon == "acme-db" {
-			return ownershipFor(live.CreationTimestamp.Time, string(live.UID), nil), true, false, nil
+			return ownershipFor(kube.BackupOwnerOf(&live), nil), true, false, nil
 		}
 		return backupOwnership{}, false, false, nil
 	}}

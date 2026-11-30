@@ -708,6 +708,9 @@ func (s *Service) Add(ctx context.Context, project string, req CreateAddonReques
 		if err != nil {
 			return nil, fmt.Errorf("provision instance addon db: %w", err)
 		}
+		if addon.Labels[kube.LabelEnv] == "" {
+			s.carryTenantBackups(ctx, ns, projUID, addon, !createdInstanceDB)
+		}
 	}
 	created, err := createAddon(ctx, s, ns, addon)
 	if err != nil {
