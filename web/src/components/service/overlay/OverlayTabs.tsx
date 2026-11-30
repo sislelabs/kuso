@@ -32,6 +32,19 @@ const BADGE_TONE = {
   neutral: "bg-[var(--bg-tertiary)] text-[var(--text-secondary)]",
 } as const;
 
+// The fade on either edge covers this much of the strip.
+const EDGE = 24;
+
+// clearScrollLeft is the scroll offset that puts a tab fully between the
+// two edge fades, moving as little as possible. A tab wider than the gap
+// aligns to its start.
+export function clearScrollLeft(t: { left: number; width: number; scrollLeft: number; clientWidth: number }): number {
+  const min = t.left + t.width + EDGE - t.clientWidth;
+  const max = Math.max(0, t.left - EDGE);
+  if (min > max) return max;
+  return Math.min(max, Math.max(min, t.scrollLeft));
+}
+
 // OverlayTabs is an ARIA tablist for the service/addon overlays. The order
 // never changes with width: primary tabs sit in a strip that scrolls
 // sideways (with fade edges) when it doesn't fit, and `secondary` tabs
@@ -54,6 +67,7 @@ export function OverlayTabs<T extends string>({
   label: string;
 }) {
   const stripRef = useRef<HTMLDivElement>(null);
+  const userScrolled = useRef(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [fade, setFade] = useState({ left: false, right: false });
   // Error counts on tabs scrolled out of view, per side, so a phone user
@@ -95,16 +109,27 @@ export function OverlayTabs<T extends string>({
 
   // Bring the active tab into view without moving the page.
   useEffect(() => {
+    userScrolled.current = false;
+  }, [active]);
+  useEffect(() => {
+    if (userScrolled.current) return;
     const el = stripRef.current;
     const tab = el?.querySelector<HTMLElement>(`#${CSS.escape(`${idPrefix}-tab-${active}`)}`);
     if (!el || !tab) return;
-    const left = tab.offsetLeft - el.offsetLeft;
-    if (left < el.scrollLeft) el.scrollLeft = left - 8;
-    else if (left + tab.offsetWidth > el.scrollLeft + el.clientWidth) el.scrollLeft = left + tab.offsetWidth - el.clientWidth + 8;
+    el.scrollLeft = clearScrollLeft({
+      left: tab.offsetLeft,
+      width: tab.offsetWidth,
+      scrollLeft: el.scrollLeft,
+      clientWidth: el.clientWidth,
+    });
     updateFade();
-  }, [active, idPrefix, updateFade]);
+    // The chevrons and error badges appear after the scroll and narrow the
+    // strip, and badges widen tabs when counts load: settle again then,
+    // until the user scrolls the strip themselves.
+  }, [active, idPrefix, updateFade, fade.left, fade.right, hiddenErrors, visible]);
 
   const pageStrip = (dir: 1 | -1) => {
+    userScrolled.current = true;
     const el = stripRef.current;
     if (!el) return;
     el.scrollBy({ left: dir * el.clientWidth * 0.7, behavior: "smooth" });
@@ -190,6 +215,9 @@ export function OverlayTabs<T extends string>({
           <div
             ref={stripRef}
             onScroll={updateFade}
+            onWheel={() => (userScrolled.current = true)}
+            onTouchMove={() => (userScrolled.current = true)}
+            onKeyDown={() => (userScrolled.current = true)}
             className={cn(
               "relative flex min-w-0 flex-1 items-center overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
               phone && "gap-1.5 px-1",
