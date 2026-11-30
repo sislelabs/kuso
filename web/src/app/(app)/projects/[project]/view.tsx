@@ -241,7 +241,10 @@ export function ProjectDetailView() {
   const project = useProject(projectName);
   const addons = useAddons(projectName);
 
-  if (project.isPending || addons.isPending) {
+  // isFetched, not isPending: a failed addons query goes back to pending
+  // whenever a child that also reads it mounts, and gating on that unmounts
+  // the child again, so the page never leaves this skeleton.
+  if (project.isPending || !addons.isFetched) {
     return (
       <div className="p-6 lg:p-8">
         <Skeleton className="mb-4 h-8 w-48" />
@@ -471,7 +474,7 @@ export function ProjectDetailView() {
             role="alert"
             className="shrink-0 border-b border-[var(--error)]/30 bg-[var(--error-subtle)] px-6 py-2 text-xs text-[var(--error)]"
           >
-            Couldn&apos;t load addons, so databases are missing from this canvas: {addons.error?.message}{" "}
+            Couldn&apos;t load addons, so databases are missing from this view: {addons.error?.message}{" "}
             <button type="button" className="underline underline-offset-2" onClick={() => void addons.refetch()}>
               Retry
             </button>
