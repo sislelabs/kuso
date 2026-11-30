@@ -617,9 +617,16 @@ const vulnIgnoreCols = `"id","scope","project","service","vulnId","reason","expi
 // ListVulnIgnores returns one owner's ignores (expired included),
 // newest first.
 func (d *DB) ListVulnIgnores(ctx context.Context, scope, project, service string) ([]VulnIgnore, error) {
-	rows, err := d.QueryContext(ctx, `SELECT `+vulnIgnoreCols+` FROM "VulnIgnore"
-		WHERE "scope" = $1 AND "project" = $2 AND "service" = $3 ORDER BY "createdAt" DESC, "id" DESC`,
-		scope, project, service)
+	return d.queryVulnIgnores(ctx, `WHERE "scope" = $1 AND "project" = $2 AND "service" = $3`, scope, project, service)
+}
+
+// ListAllVulnIgnores returns every ignore of every owner.
+func (d *DB) ListAllVulnIgnores(ctx context.Context) ([]VulnIgnore, error) {
+	return d.queryVulnIgnores(ctx, "")
+}
+
+func (d *DB) queryVulnIgnores(ctx context.Context, where string, args ...any) ([]VulnIgnore, error) {
+	rows, err := d.QueryContext(ctx, `SELECT `+vulnIgnoreCols+` FROM "VulnIgnore" `+where+` ORDER BY "createdAt" DESC, "id" DESC`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list vuln ignores: %w", err)
 	}

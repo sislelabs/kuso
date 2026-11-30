@@ -85,13 +85,16 @@ var deployRoutes = []string{
 // globalRoutes name no project. The list ones filter their answer.
 var globalRoutes = []string{
 	"GET /api/auth/session",
+	"GET /api/errors/summary",
 	"GET /api/insights",
 	"GET /api/projects",
 	"GET /api/projects/pulse",
 	"GET /api/projects/summary",
 	"GET /api/status",
 	"GET /api/system/version",
+	"GET /api/uptime",
 	"GET /api/users/profile",
+	"GET /api/vulns",
 	"POST /api/ws/ticket",
 }
 
