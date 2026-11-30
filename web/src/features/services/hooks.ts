@@ -265,6 +265,21 @@ export function usePatchService(project: string, service: string) {
   });
 }
 
+// useDeployImage points the service at another image. `force` deploys one
+// the registry says it doesn't have, after the form said so.
+export function useDeployImage(project: string, service: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    meta: selfHandledErrors,
+    mutationFn: ({ repository, tag, force }: { repository: string; tag: string; force: boolean }) =>
+      patchService(project, service, { image: { repository, tag } }, { skipImageCheck: force }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: serviceQueryKey(project, service) });
+      qc.invalidateQueries({ queryKey: ["projects", project] });
+    },
+  });
+}
+
 export function useDeleteService(project: string, service: string) {
   const qc = useQueryClient();
   return useMutation({

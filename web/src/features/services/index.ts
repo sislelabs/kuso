@@ -11,6 +11,7 @@ export {
   useStopService,
   useStartService,
   useDeleteService,
+  useDeployImage,
   usePatchService,
   useServiceBranches,
   useRuns,

@@ -14,6 +14,7 @@ export type ProjectStatus =
   | "failing"
   | "building"
   | "sleeping"
+  | "maintenance"
   | "stopped"
   | "pending"
   | "empty";
@@ -85,7 +86,7 @@ const STATUS_HEALTH: Record<ServiceStatus, ServiceHealth> = {
   stuck: "failing",
   rollout_failing: "failing",
   sleeping: "sleeping",
-  maintenance: "stopped",
+  maintenance: "maintenance",
   stopped: "stopped",
   not_deployed: "pending",
   unknown: "pending",
@@ -110,6 +111,7 @@ export function worstTone(statuses: ReadonlyArray<ServiceStatus>): StatusTone {
 const SUMMARY_ORDER: ReadonlyArray<ServiceStatus> = [
   "failing",
   "stuck",
+  "rollout_failing",
   "degraded",
   "deploying",
   "building",
@@ -162,6 +164,7 @@ export function rollupStatus(health: ReadonlyArray<ServiceHealth>): ProjectStatu
   if (has("failing")) return "failing";
   if (has("building")) return "building";
   if (has("live")) return "live";
+  if (has("maintenance")) return "maintenance";
   if (has("sleeping")) return "sleeping";
   if (health.every((h) => h === "stopped")) return "stopped";
   return "pending";
@@ -282,7 +285,7 @@ export function matchesQuery(m: ProjectCardModel, q: string): boolean {
   return needle.split(/\s+/).every((t) => hay.includes(t));
 }
 
-export type StatusFilter = "all" | "live" | "failing" | "building" | "sleeping" | "stopped";
+export type StatusFilter = "all" | "live" | "failing" | "building" | "maintenance" | "sleeping" | "stopped";
 
 export function matchesStatus(m: ProjectCardModel, f: StatusFilter): boolean {
   return f === "all" || m.status === f;
@@ -300,8 +303,8 @@ export function formatBytes(b: number): string {
   return `${Math.round(b / MiB)} MiB`;
 }
 
-const FOLDED_ORDER: ReadonlyArray<ProjectStatus> = ["failing", "building", "live", "sleeping", "stopped", "empty"];
-const FOLDED_WORD: Partial<Record<ProjectStatus, string>> = { empty: "empty" };
+const FOLDED_ORDER: ReadonlyArray<ProjectStatus> = ["failing", "building", "live", "maintenance", "sleeping", "stopped", "empty"];
+const FOLDED_WORD: Partial<Record<ProjectStatus, string>> = { empty: "empty", maintenance: "in maintenance" };
 
 // collapsedSummary is what a folded group still tells you: how many of
 // each state it hides, problems first ("1 failing · 4 live").

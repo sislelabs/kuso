@@ -311,9 +311,10 @@ export function serviceBucketOf(status: NodeStatus): ServiceBucket {
       return "in_flight";
     case "sleeping":
       return "sleeping";
+    case "maintenance":
+      return "maintenance";
     case "stopped":
     case "paused":
-    case "maintenance":
       return "stopped";
     case "not_deployed":
       return "not_deployed";

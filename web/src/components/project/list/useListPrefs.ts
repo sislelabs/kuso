@@ -12,7 +12,7 @@ export interface ListPrefs {
 
 const KEY = "kuso.projects.list";
 const DEFAULTS: ListPrefs = { status: "all", sort: "name" };
-const STATUSES: ReadonlyArray<StatusFilter> = ["all", "live", "failing", "building", "sleeping", "stopped"];
+const STATUSES: ReadonlyArray<StatusFilter> = ["all", "live", "failing", "building", "maintenance", "sleeping", "stopped"];
 
 function parse(raw: string | null): ListPrefs {
   if (!raw) return DEFAULTS;
