@@ -1462,22 +1462,24 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 			// own scale-down lifecycle and scheduling. TestPreviewEnv-
 			// LiteralCoversServiceDerivedFields encodes that split.
 			//
-			// DisableServiceLinks is set here as well as on create because
-			// the resync below replaces the spec wholesale.
-			DisableServiceLinks:  true,
-			BasicAuthSecret:      previewAuthSecret(proj),
-			BasicAuthMarker:      authMarker,
-			Internal:             svcInternal,
-			PrivateEgress:        svcPrivateEgress,
-			PlatformAPIEgress:    svcPlatformAPIEgress,
-			Resources:            svcResources,
-			Volumes:              svcVolumes,
-			SecurityContext:      svcSecurityContext,
-			RequestLimits:        kube.ResolveRequestLimits(proj.Spec.RequestLimits, svcRequestLimits),
-			Healthcheck:          svcHealthcheck,
-			TCPLiveness:          svcTCPLiveness,
-			PublicEnv:            svcPublicEnv,
-			SnapshotBeforeDeploy: svcSnapshotBeforeDeploy,
+			// DisableServiceLinks and EphemeralStorageLimit are set here as
+			// well as on create because the resync below replaces the spec
+			// wholesale.
+			DisableServiceLinks:   true,
+			EphemeralStorageLimit: kube.DefaultEphemeralStorageLimit,
+			BasicAuthSecret:       previewAuthSecret(proj),
+			BasicAuthMarker:       authMarker,
+			Internal:              svcInternal,
+			PrivateEgress:         svcPrivateEgress,
+			PlatformAPIEgress:     svcPlatformAPIEgress,
+			Resources:             svcResources,
+			Volumes:               svcVolumes,
+			SecurityContext:       svcSecurityContext,
+			RequestLimits:         kube.ResolveRequestLimits(proj.Spec.RequestLimits, svcRequestLimits),
+			Healthcheck:           svcHealthcheck,
+			TCPLiveness:           svcTCPLiveness,
+			PublicEnv:             svcPublicEnv,
+			SnapshotBeforeDeploy:  svcSnapshotBeforeDeploy,
 		},
 	}
 

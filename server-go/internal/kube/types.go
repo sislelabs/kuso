@@ -827,6 +827,10 @@ type KusoEnvironmentSpec struct {
 	// for every Service in the namespace (ISO-13). Set on env CRs created
 	// since it exists (CreateKusoEnvironment), so no running pod rolls.
 	DisableServiceLinks bool `json:"disableServiceLinks,omitempty"`
+	// EphemeralStorageLimit caps the app container's writable layer, logs
+	// and emptyDirs, so one app can't fill the node's disk. Set on env CRs
+	// created since it exists; resources.limits["ephemeral-storage"] wins.
+	EphemeralStorageLimit string `json:"ephemeralStorageLimit,omitempty"`
 	// BasicAuthSecret puts a Traefik basicAuth middleware (htpasswd
 	// lines under key "users") in front of the env's ingress. Set on
 	// previews from the project's previews.basicAuthSecret, and on other
@@ -1127,7 +1131,7 @@ type KusoAddonSpec struct {
 	// they would with a native addon, but no StatefulSet/PVC is
 	// created. Set External XOR set the native fields above.
 	External *KusoAddonExternal `json:"external,omitempty"`
-	// PodHardening drops the SA token from addon pods. Set only at
+	// PodHardening drops the SA token from addon pods. Set at
 	// create (kube.CreateKusoAddon, addons.createAddon): turning it on
 	// for a live addon changes its pod template and restarts the DB.
 	PodHardening bool `json:"podHardening,omitempty"`

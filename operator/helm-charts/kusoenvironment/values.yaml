@@ -201,6 +201,12 @@ secretsRev: ""
 # resources: per-env CPU/mem limits and requests.
 resources: {}
 
+# ephemeralStorageLimit: ephemeral-storage limit of the app container when
+# resources names none (kuso-server sets it on envs it creates; empty keeps
+# an older env's pod template). The small request only keeps Kubernetes from
+# defaulting the request to the limit.
+ephemeralStorageLimit: ""
+
 # securityContext: opt-in extra Linux capabilities / privilege escalation
 # for images that self-drop root at runtime (setpriv/gosu/su-exec).
 # Default (empty) = drop ALL caps, allowPrivilegeEscalation false.

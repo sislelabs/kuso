@@ -13,7 +13,10 @@ import (
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 
@@ -501,5 +504,35 @@ func TestAddonUpdaterLeavesThirdPartyImagesToManualUpdate(t *testing.T) {
 func TestAutoUpdateAddonsDefaultsOff(t *testing.T) {
 	if db.DefaultVulnScanSettings().AutoUpdateAddons {
 		t.Fatal("addon auto-update must be opt-in")
+	}
+}
+
+func TestPinAddonImage_HardensInTheSameRestart(t *testing.T) {
+	ctx := context.Background()
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{kube.GVRAddons: "KusoAddonList"})
+	k := &kube.Client{Dynamic: dyn}
+	for name, pooler := range map[string]*kube.KusoAddonPooler{"plain": nil, "pooled": {Enabled: true}} {
+		m, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&kube.KusoAddon{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "kuso"},
+			Spec:       kube.KusoAddonSpec{Project: "p", Kind: "postgres", Pooler: pooler},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		u := &unstructured.Unstructured{Object: m}
+		u.SetGroupVersionKind(kube.GVRAddons.GroupVersion().WithKind("KusoAddon"))
+		if err := dyn.Tracker().Create(kube.GVRAddons, u, "kuso"); err != nil {
+			t.Fatal(err)
+		}
+		if err := (KubeAddons{Kube: k}).PinAddonImage(ctx, "kuso", name, kube.KusoAddonImagePin{Image: "postgres:16", Digest: newDigest}); err != nil {
+			t.Fatal(err)
+		}
+		a, err := k.GetKusoAddon(ctx, "kuso", name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.Spec.ImagePin == nil || a.Spec.PodHardening != (pooler == nil) {
+			t.Errorf("%s: pin=%v hardening=%v", name, a.Spec.ImagePin, a.Spec.PodHardening)
+		}
 	}
 }

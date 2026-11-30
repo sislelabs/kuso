@@ -122,6 +122,13 @@ spec:
                     Render enableServiceLinks=false on the pod (no Docker-link
                     env vars for every Service in the namespace). Set by
                     kuso-server on env CRs it creates.
+                ephemeralStorageLimit:
+                  type: string
+                  description: >-
+                    Default ephemeral-storage limit of the app container
+                    (writable layer, logs, emptyDirs). Set by kuso-server on
+                    env CRs it creates; an ephemeral-storage entry in
+                    resources wins.
                 branch:
                   type: string
                   default: main

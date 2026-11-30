@@ -504,10 +504,17 @@ func (c *Client) DeleteKusoEnvironment(ctx context.Context, namespace, name stri
 	return deleteCR(ctx, c, GVREnvironments, namespace, name)
 }
 
+// DefaultEphemeralStorageLimit is generous: it exists to stop a runaway log
+// or upload directory, not to size an app's scratch space.
+const DefaultEphemeralStorageLimit = "10Gi"
+
 // CreateKusoEnvironment creates a new KusoEnvironment CR. Used by the
 // preview-env flow.
 func (c *Client) CreateKusoEnvironment(ctx context.Context, namespace string, e *KusoEnvironment) (*KusoEnvironment, error) {
 	e.Spec.DisableServiceLinks = true
+	if e.Spec.EphemeralStorageLimit == "" {
+		e.Spec.EphemeralStorageLimit = DefaultEphemeralStorageLimit
+	}
 	return create[KusoEnvironment](ctx, c, GVREnvironments, "KusoEnvironment", namespace, e)
 }
 

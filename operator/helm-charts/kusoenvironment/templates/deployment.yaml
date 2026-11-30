@@ -532,6 +532,16 @@ spec:
           {{- $res = merge (dict "requests" $req) $res }}
           {{- end }}
           {{- end }}
+          {{- if .Values.ephemeralStorageLimit }}
+          {{- $req := (get $res "requests") | default dict }}
+          {{- $lim := (get $res "limits") | default dict }}
+          {{- if not (or (hasKey $req "ephemeral-storage") (hasKey $lim "ephemeral-storage")) }}
+          {{- $_ := set $req "ephemeral-storage" "100Mi" }}
+          {{- $_ := set $lim "ephemeral-storage" .Values.ephemeralStorageLimit }}
+          {{- $_ := set $res "requests" $req }}
+          {{- $_ := set $res "limits" $lim }}
+          {{- end }}
+          {{- end }}
           resources:
             {{- toYaml $res | nindent 12 }}
           {{- with $volumes }}

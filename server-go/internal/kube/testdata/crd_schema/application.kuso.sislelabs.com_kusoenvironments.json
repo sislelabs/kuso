@@ -171,6 +171,10 @@
             },
             "type": "array"
           },
+          "ephemeralStorageLimit": {
+            "description": "Default ephemeral-storage limit of the app container (writable layer, logs, emptyDirs). Set by kuso-server on env CRs it creates; an ephemeral-storage entry in resources wins.",
+            "type": "string"
+          },
           "healthcheck": {
             "description": "Resolved HTTP health check (propagated from the service). When `path` is set the chart renders HTTP readiness + liveness probes against it instead of the default TCP readiness/startup probes.",
             "properties": {
