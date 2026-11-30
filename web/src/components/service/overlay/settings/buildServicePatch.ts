@@ -348,7 +348,7 @@ export function fieldDiffValues(field: string, base: FormState, next: FormState)
         .filter((v) => v.name && v.mountPath)
         .map(
           (v) =>
-            `${v.name}→${v.mountPath} (${[`${v.sizeGi}Gi`, v.accessMode, v.storageClass].filter(Boolean).join(", ")})`,
+            `${v.name}→${v.mountPath} (${[`${v.sizeGi}Gi`, v.accessMode, v.storageClass, v.backup?.enabled && `backup ${v.backup.schedule ?? "nightly"}`].filter(Boolean).join(", ")})`,
         )
         .join(", "),
     previews: (s) => (s.previewsDisabled ? "disabled" : "enabled"),
