@@ -273,7 +273,7 @@ function AttentionLink({ row }: { row: AttentionRow }) {
 
 // Higher is worse for every metric here, so a rise reads red.
 function EffectBadge({ pct }: { pct: number | undefined }) {
-  if (pct === undefined) return <span className="text-[var(--text-placeholder)]">—</span>;
+  if (pct === undefined) return <span className="text-[var(--text-tertiary)]">—</span>;
   if (Math.abs(pct) < 5) return <span className="text-xs text-[var(--text-tertiary)]">≈ same</span>;
   const up = pct > 0;
   return (

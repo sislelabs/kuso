@@ -61,6 +61,11 @@ export function yAxisWidth(labels: string[]): number {
   return Math.min(96, Math.max(30, Math.ceil(longest * 7.4) + 12));
 }
 
+export function axisLabels(ticks: readonly number[], format: (v: number) => string): string[] {
+  const all = ticks.map((v) => (v === 0 ? "0" : format(v)));
+  return all.map((l, i) => (i > 0 && l === all[i - 1] ? "" : l));
+}
+
 export function TimeSeriesChart({
   points,
   domain,
@@ -109,7 +114,10 @@ export function TimeSeriesChart({
   }, [valid, thresholds, minYMax]);
   const yTicks = useMemo(() => niceTicks(yMax / tickUnit, 4).map((v) => v * tickUnit), [yMax, tickUnit]);
   const yTop = yTicks[yTicks.length - 1];
-  const left = useMemo(() => yAxisWidth(yTicks.map((v) => format(v))), [yTicks, format]);
+  // The baseline is plain 0, and a tick that rounds to the same text as the
+  // one below it stays blank rather than repeating it.
+  const yLabels = useMemo(() => axisLabels(yTicks, format), [yTicks, format]);
+  const left = useMemo(() => yAxisWidth(yLabels), [yLabels]);
   const plotW = Math.max(0, width - left - M.right);
 
   const x = (t: number) => left + ((t - t0) / Math.max(1, t1 - t0)) * plotW;
@@ -205,11 +213,11 @@ export function TimeSeriesChart({
             </clipPath>
           </defs>
           {/* grid + y labels */}
-          {yTicks.map((v) => (
+          {yTicks.map((v, i) => (
             <g key={v}>
               <line x1={left} x2={left + plotW} y1={y(v)} y2={y(v)} stroke="var(--border-subtle)" strokeWidth={1} shapeRendering="crispEdges" />
               <text x={left - 8} y={y(v)} dy="0.32em" textAnchor="end" className="fill-[var(--text-tertiary)] text-xs tabular-nums">
-                {format(v)}
+                {yLabels[i]}
               </text>
             </g>
           ))}

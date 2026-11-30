@@ -424,11 +424,9 @@ function ResourceCharts({
   perPod: { pod: string; cpu: number; mem: number }[];
 }) {
   const last = samples[samples.length - 1];
-  // Window: just past the oldest sample (at least 5 minutes) so the
-  // first few samples aren't squashed into the right edge, at most the range.
-  const first = samples[0]?.t ?? now;
-  const span = Math.min(rangeMs, Math.max(5 * 60_000, now - first + 60_000));
-  const domain: [number, number] = [now - span, now];
+  // The same window as the traffic charts above, so deploy markers and the
+  // shared crosshair line up; usage history stops at 24h.
+  const domain: [number, number] = [now - Math.min(rangeMs, HISTORY_MAX_MS), now];
   const cpu: Point[] = samples.map((s) => [s.t, s.cpuMillicores]);
   const mem: Point[] = samples.map((s) => [s.t, s.memBytes]);
   const shape = seriesShape(cpu, gapMs, domain);
