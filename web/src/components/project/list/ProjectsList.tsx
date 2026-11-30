@@ -265,6 +265,7 @@ export function ProjectsList({
       {items.map((e) => (
         <ProjectTile
           key={e.model.name}
+          heading={hasSections ? "h3" : "h2"}
           model={e.model}
           errors={fleetErrors.byProject.get(e.model.name)}
           starred={e.starred}
@@ -315,6 +316,7 @@ export function ProjectsList({
           errorsStale={fleetErrors.stale}
           topErrorProject={fleet.top}
           pulse={pulse.data}
+          loading={pulse.isPending || (nodes.canRead && nodes.isPending)}
           capacity={capacity}
           fallbackLastDeploy={fleet.lastDeploy}
         />

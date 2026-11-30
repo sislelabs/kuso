@@ -11,9 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { ApiError } from "@/lib/api-client";
-import { ServiceOverlay } from "@/components/service/ServiceOverlay";
-import { AddonOverlay } from "@/components/addon/AddonOverlay";
-import { AddAddonDialog } from "@/components/addon/AddAddonDialog";
+import { preloadOnIdle } from "@/lib/preload";
 import { MobileIncidentView } from "@/components/project/MobileIncidentView";
 import { ProjectStatusStrip } from "@/components/project/ProjectStatusStrip";
 import { TopNavPortal } from "@/components/layout/TopNav";
@@ -43,6 +41,14 @@ const ProjectCanvas = dynamic(
     loading: () => <Skeleton className="h-[600px] w-full" />,
   },
 );
+
+// The peeks carry the whole workspace; they load once the canvas is up, or
+// straight away when the URL opens one.
+const importServiceOverlay = () => import("@/components/service/ServiceOverlay");
+const importAddonOverlay = () => import("@/components/addon/AddonOverlay");
+const ServiceOverlay = dynamic(() => importServiceOverlay().then((m) => m.ServiceOverlay), { ssr: false });
+const AddonOverlay = dynamic(() => importAddonOverlay().then((m) => m.AddonOverlay), { ssr: false });
+const AddAddonDialog = dynamic(() => import("@/components/addon/AddAddonDialog").then((m) => m.AddAddonDialog), { ssr: false });
 
 // Search params that describe the open overlay; dropped together on close.
 const OVERLAY_PARAMS = ["service", "addon", "tab", "kind", "highlight"] as const;
@@ -237,6 +243,12 @@ export function ProjectDetailView() {
       el.removeEventListener("keydown", onKey, true);
     };
   });
+
+  // Mounted on first use and kept, so closing still plays its exit.
+  const [peeked, setPeeked] = useState({ service: false, addon: false });
+  if (selectedService && !peeked.service) setPeeked((p) => ({ ...p, service: true }));
+  if (selectedAddon && !peeked.addon) setPeeked((p) => ({ ...p, addon: true }));
+  useEffect(() => preloadOnIdle([importServiceOverlay, importAddonOverlay]), []);
 
   const project = useProject(projectName);
   const addons = useAddons(projectName);
@@ -458,6 +470,8 @@ export function ProjectDetailView() {
 
   return (
     <>
+      {/* Phones get the mobile view's own heading. */}
+      <h1 className="sr-only max-sm:hidden">{projectName}</h1>
       <MobileIncidentView
         project={projectName}
         selectedEnv={selectedEnv}
@@ -531,7 +545,7 @@ export function ProjectDetailView() {
         )}
       </div>
 
-      <ServiceOverlay
+      {peeked.service && <ServiceOverlay
         project={projectName}
         service={selectedService}
         env={selectedEnv}
@@ -541,9 +555,9 @@ export function ProjectDetailView() {
         onRestore={(s) => selectService(s)}
         onOpenPage={(s, tab) => openServicePage(s, tab)}
         onClose={closeOverlay}
-      />
+      />}
 
-      <AddonOverlay
+      {peeked.addon && <AddonOverlay
         project={projectName}
         addon={selectedAddon}
         defaultTab={selectedAddon ? selectedTab : undefined}
@@ -551,7 +565,7 @@ export function ProjectDetailView() {
         onRestore={(a) => selectAddon(a)}
         onOpenPage={(a, tab) => openAddonPage(stripPrefix(a), tab)}
         onClose={closeOverlay}
-      />
+      />}
     </>
   );
 }

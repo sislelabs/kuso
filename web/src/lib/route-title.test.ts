@@ -1,7 +1,8 @@
 import { readdirSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { routeTitle } from "./route-title";
+import { SETTINGS_NAV } from "@/components/settings/nav";
+import { SETTINGS_TITLES, routeTitle } from "./route-title";
 
 // Every page.tsx under app/, as the URL it serves.
 function routes(): string[] {
@@ -29,6 +30,10 @@ describe("routeTitle", () => {
       expect(titles.get(t ?? ""), `${r} shares its title`).toBeUndefined();
       titles.set(t ?? "", r);
     }
+  });
+
+  it("uses the settings nav's own titles", () => {
+    expect(SETTINGS_TITLES).toEqual(Object.fromEntries(SETTINGS_NAV.map((it) => [it.href, it.title])));
   });
 
   it("leads with the most specific part", () => {
