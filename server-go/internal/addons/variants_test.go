@@ -105,6 +105,7 @@ func storageClient() *kubefake.Clientset {
 
 func TestUpdate_StorageGrowth(t *testing.T) {
 	t.Parallel()
+	phase := corev1.ClaimBound
 	run := func(spec kube.KusoAddonSpec, class string, owned bool, req UpdateAddonRequest) (*kube.KusoAddon, error) {
 		s := fakeService(t, seedProj("alpha"), seedAddonSpec("alpha", "pg", spec))
 		cs := storageClient()
@@ -120,6 +121,7 @@ func TestUpdate_StorageGrowth(t *testing.T) {
 				ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "kuso", Annotations: ann, Labels: labels},
 				Spec: corev1.PersistentVolumeClaimSpec{StorageClassName: &class, Resources: corev1.VolumeResourceRequirements{
 					Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("5Gi")}}},
+				Status: corev1.PersistentVolumeClaimStatus{Phase: phase},
 			}, metav1.CreateOptions{}); err != nil {
 				t.Fatal(err)
 			}
@@ -162,6 +164,10 @@ func TestUpdate_StorageGrowth(t *testing.T) {
 		if _, err := run(c.spec, c.class, c.owned, c.req); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: err = %v, want a conflict saying %q", name, err, c.want)
 		}
+	}
+	phase = corev1.ClaimPending
+	if _, err := run(pg, "grows", true, UpdateAddonRequest{StorageSize: str("30Gi")}); !errors.Is(err, ErrConflict) {
+		t.Errorf("an unbound disk can't be resized: %v", err)
 	}
 	if _, err := run(pg, "grows", true, UpdateAddonRequest{StorageSize: str("ten")}); !errors.Is(err, ErrInvalid) {
 		t.Errorf("bad quantity: %v", err)

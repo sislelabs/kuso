@@ -141,6 +141,9 @@ func (s *Service) diskGrowth(ctx context.Context, ns string, a *kube.KusoAddon) 
 		return "its disk doesn't exist yet; wait until the addon is running", nil
 	}
 	for i := range pvcs {
+		if pvcs[i].Status.Phase != corev1.ClaimBound {
+			return "its disk isn't provisioned yet; wait until the addon is running", nil
+		}
 		sc := ""
 		if n := pvcs[i].Spec.StorageClassName; n != nil {
 			sc = *n
