@@ -568,6 +568,10 @@ type RestoreRequest struct {
 	// SkipSnapshot skips the automatic backup of the destination taken
 	// before the restore overwrites it.
 	SkipSnapshot bool `json:"skipSnapshot,omitempty"`
+	// Replace (postgres) empties the destination database in the restore's
+	// transaction first, so objects newer than the backup neither block it
+	// nor survive it.
+	Replace bool `json:"replace,omitempty"`
 }
 
 // Restore creates a one-shot Job that downloads the backup and pipes
@@ -697,6 +701,10 @@ func (h *BackupsHandler) Restore(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if req.Replace && destCR.Spec.Kind != "postgres" {
+		writeErr(w, http.StatusBadRequest, "replace is for postgres addons only")
+		return
+	}
 	// The restore Job's env sources BUCKET/S3_ENDPOINT/AWS creds from the
 	// kuso-backup-s3 Secret, which SetSettings only ever writes into the
 	// HOME namespace. For a project with a per-project execution namespace,
@@ -767,6 +775,9 @@ func (h *BackupsHandler) Restore(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.AllowUnverified {
 		restoreEnv = append(restoreEnv, corev1.EnvVar{Name: "ALLOW_UNVERIFIED", Value: "1"})
+	}
+	if req.Replace {
+		restoreEnv = append(restoreEnv, corev1.EnvVar{Name: "RESTORE_REPLACE", Value: "1"})
 	}
 	if destCR.Name != srcCR.Name {
 		restoreEnv = append(restoreEnv, corev1.EnvVar{Name: "RESTORE_STRIP_OWNERSHIP", Value: "1"})
@@ -840,7 +851,7 @@ func (h *BackupsHandler) Restore(w http.ResponseWriter, r *http.Request) {
 			Pipeline: project,
 			App:      destAddon,
 			Resource: "kusoaddon",
-			Message:  fmt.Sprintf("restore from key=%s into project=%s addon=%s job=%s", req.Key, project, destAddon, created.Name),
+			Message:  fmt.Sprintf("restore from key=%s into project=%s addon=%s job=%s replace=%t", req.Key, project, destAddon, created.Name, req.Replace),
 		})
 	}
 	resp["job"] = created.Name

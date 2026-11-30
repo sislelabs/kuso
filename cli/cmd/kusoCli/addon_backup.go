@@ -68,6 +68,7 @@ var addonBackupRestoreInto string
 var addonBackupRestoreConfirm string
 var addonBackupRestoreAllowUnverified bool
 var addonBackupRestoreSkipSnapshot bool
+var addonBackupRestoreReplace bool
 
 // resolveRestoreConfirm computes the `confirm` value to send and
 // rejects an unconfirmed restore. The dumps are --clean, so the
@@ -96,7 +97,11 @@ The target addon must already exist + be the same engine as the source.
 
 Before overwriting, the destination's scheduled backup runs once and the
 restore waits for that snapshot to upload (--skip-snapshot opts out). Only
-one restore may run against a destination at a time.`,
+one restore may run against a destination at a time.
+
+A postgres backup only drops what it contains. When a migration has added
+objects since, the restore rolls back; --replace empties the database first,
+in the same transaction, so the result is exactly the backup.`,
 	Example: `  kuso addon-backup restore myproj postgres myproj/postgres/20260504T030000Z.sql.gz --confirm postgres
   kuso addon-backup restore myproj postgres myproj/postgres/20260504T030000Z.sql.gz --into postgres-rehearse --confirm postgres-rehearse`,
 	Args: cobra.ExactArgs(3),
@@ -111,7 +116,7 @@ one restore may run against a destination at a time.`,
 		if err != nil {
 			return err
 		}
-		req := kusoApi.RestoreBackupRequest{Key: args[2], Into: addonBackupRestoreInto, Confirm: confirm, AllowUnverified: addonBackupRestoreAllowUnverified, SkipSnapshot: addonBackupRestoreSkipSnapshot}
+		req := kusoApi.RestoreBackupRequest{Key: args[2], Into: addonBackupRestoreInto, Confirm: confirm, AllowUnverified: addonBackupRestoreAllowUnverified, SkipSnapshot: addonBackupRestoreSkipSnapshot, Replace: addonBackupRestoreReplace}
 		resp, err := api.RestoreAddonBackup(args[0], args[1], req)
 		if err := checkRespErr(resp, err); err != nil {
 			return err
@@ -446,6 +451,7 @@ func init() {
 	addonBackupCmd.AddCommand(addonBackupRestoreCmd)
 	addonBackupRestoreCmd.Flags().StringVar(&addonBackupRestoreInto, "into", "", "destination addon (empty = restore in-place, DESTRUCTIVE)")
 	addonBackupRestoreCmd.Flags().StringVar(&addonBackupRestoreConfirm, "confirm", "", "echo the destination addon name (the addon, or --into) to acknowledge the overwrite")
+	addonBackupRestoreCmd.Flags().BoolVar(&addonBackupRestoreReplace, "replace", false, "postgres: drop everything in the destination database first, in the same transaction")
 	addonBackupRestoreCmd.Flags().BoolVar(&addonBackupRestoreAllowUnverified, "allow-unverified", false, "restore a backup that has no checksum manifest (taken before manifests existed)")
 	addonBackupRestoreCmd.Flags().BoolVar(&addonBackupRestoreSkipSnapshot, "skip-snapshot", false, "don't back up the destination before overwriting it")
 	addonBackupCmd.AddCommand(addonBackupDownloadCmd)
