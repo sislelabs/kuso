@@ -108,6 +108,8 @@ func (h *BackupHandler) Mount(r chi.Router) {
 	r.Get("/api/admin/restore/{jobName}", h.RestoreStatus)
 	r.Get("/api/admin/backup-health", h.BackupHealth)
 	r.Get("/api/admin/backup/keys", h.ExportBackupKeys)
+	r.Get("/api/admin/backup/state", h.DownloadState)
+	r.Post("/api/admin/restore/state", h.RestoreState)
 	r.Post("/api/admin/backup/keys", h.ImportBackupKeys)
 }
 

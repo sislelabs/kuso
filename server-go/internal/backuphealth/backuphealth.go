@@ -75,6 +75,9 @@ type Status struct {
 	Stale                bool   `json:"stale"`
 	Healthy              bool   `json:"healthy"`
 	Detail               string `json:"detail"`
+	// ClusterState is the archive of CRs and Secrets uploaded next to the
+	// dump; nil while the control-plane backup isn't configured.
+	ClusterState *ClusterStateStatus `json:"clusterState,omitempty"`
 	// Indeterminate: a transient (non-NotFound) kube read failed while
 	// computing this status — Healthy may be wrong in either
 	// direction. The watcher carries its previous verdict across
@@ -170,8 +173,18 @@ func Compute(ctx context.Context, kc *kube.Client, namespace string) Status {
 		s.Indeterminate = true
 	}
 
+	stateOK := true
+	if s.Configured {
+		cst, err := computeClusterState(ctx, kc, namespace, time.Now())
+		if err != nil {
+			s.Indeterminate = true
+		} else {
+			s.ClusterState = &cst
+			stateOK = cst.Healthy
+		}
+	}
 	s.Healthy = s.Configured && len(s.MissingKeys) == 0 && !s.EncryptionKeyMissing &&
-		s.CronJobPresent && !s.Suspended && !s.Stale
+		s.CronJobPresent && !s.Suspended && !s.Stale && stateOK
 	s.Detail = detail(s)
 	return s
 }
@@ -1286,6 +1299,8 @@ func detail(s Status) string {
 		return "Control-plane backups are configured but none have succeeded yet."
 	case s.Stale:
 		return "Control-plane backups are configured but the last successful backup is stale — backups may have silently stopped. Check the kuso-postgres-backup CronJob."
+	case s.ClusterState != nil && !s.ClusterState.Healthy:
+		return "The control-plane database is backed up, but the archive of CRs and Secrets is not: " + s.ClusterState.Detail
 	default:
 		return "Control-plane backups healthy."
 	}
