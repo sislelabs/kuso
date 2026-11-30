@@ -12,6 +12,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 
 	"kuso/server/internal/kube"
 	"kuso/server/internal/scaledown"
@@ -179,15 +180,27 @@ func extractHelmStatus(status map[string]any) (phase, lastError string) {
 	return "", ""
 }
 
+// cachedOwnedService is GetService from the informer; a cold cache or a
+// miss (a service created this moment) reads live.
+func (s *Service) cachedOwnedService(ctx context.Context, ns, project, service string) (*kube.KusoService, error) {
+	if u, found, ok := s.Kube.Cache.GetCR(kube.GVRServices, ns, serviceCRName(project, service)); ok && found {
+		var svc kube.KusoService
+		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(u.Object, &svc); err == nil && serviceOwnedByProject(&svc, project) {
+			return &svc, nil
+		}
+	}
+	return s.getOwnedService(ctx, ns, project, service)
+}
+
 // GetDrift returns the drift summary for (project, service)'s
 // production env. Always returns a populated report — empty
 // SpecPending + false RolloutPending means everything is in sync.
 func (s *Service) GetDrift(ctx context.Context, project, service string) (*DriftReport, error) {
-	svc, err := s.GetService(ctx, project, service)
+	ns, err := s.namespaceFor(ctx, project)
 	if err != nil {
 		return nil, err
 	}
-	ns, err := s.namespaceFor(ctx, project)
+	svc, err := s.cachedOwnedService(ctx, ns, project, service)
 	if err != nil {
 		return nil, err
 	}

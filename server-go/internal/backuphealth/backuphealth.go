@@ -41,6 +41,7 @@ import (
 
 	"kuso/server/internal/kube"
 	"kuso/server/internal/notify"
+	"kuso/server/internal/platformdrift"
 	"kuso/server/internal/serverstate"
 )
 
@@ -78,6 +79,9 @@ type Status struct {
 	// ClusterState is the archive of CRs and Secrets uploaded next to the
 	// dump; nil while the control-plane backup isn't configured.
 	ClusterState *ClusterStateStatus `json:"clusterState,omitempty"`
+	// Manifest compares the installed CronJob with the shipped one; nil
+	// when it isn't installed.
+	Manifest *ManifestStatus `json:"manifest,omitempty"`
 	// Indeterminate: a transient (non-NotFound) kube read failed while
 	// computing this status — Healthy may be wrong in either
 	// direction. The watcher carries its previous verdict across
@@ -183,8 +187,17 @@ func Compute(ctx context.Context, kc *kube.Client, namespace string) Status {
 			stateOK = cst.Healthy
 		}
 	}
+	manifestOK := true
+	if it, ok := platformdrift.BackupCronJob(ctx, kc, namespace); ok {
+		m := judgeManifest(it, time.Since(processStart))
+		s.Manifest = &m
+		manifestOK = m.Healthy
+		if it.State == platformdrift.StateUnverified {
+			s.Indeterminate = true
+		}
+	}
 	s.Healthy = s.Configured && len(s.MissingKeys) == 0 && !s.EncryptionKeyMissing &&
-		s.CronJobPresent && !s.Suspended && !s.Stale && stateOK
+		s.CronJobPresent && !s.Suspended && !s.Stale && stateOK && manifestOK
 	s.Detail = detail(s)
 	return s
 }
@@ -1301,6 +1314,8 @@ func detail(s Status) string {
 		return "Control-plane backups are configured but the last successful backup is stale — backups may have silently stopped. Check the kuso-postgres-backup CronJob."
 	case s.ClusterState != nil && !s.ClusterState.Healthy:
 		return "The control-plane database is backed up, but the archive of CRs and Secrets is not: " + s.ClusterState.Detail
+	case s.Manifest != nil && !s.Manifest.Healthy:
+		return s.Manifest.Detail
 	default:
 		return "Control-plane backups healthy."
 	}

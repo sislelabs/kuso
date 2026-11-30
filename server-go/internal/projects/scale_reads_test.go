@@ -114,3 +114,44 @@ func TestEventCacheDropsExpiredEntries(t *testing.T) {
 	}
 	eventCache.Clear()
 }
+
+// S-9: the drift poll (every 10s per open service) read the service live.
+func TestGetDrift_ReadsTheServiceFromTheInformer(t *testing.T) {
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
+		kube.GVRKuso: "KusoList", kube.GVRProjects: "KusoProjectList", kube.GVRServices: "KusoServiceList", kube.GVREnvironments: "KusoEnvironmentList",
+		kube.GVRAddons: "KusoAddonList", kube.GVRBuilds: "KusoBuildList", kube.GVRCrons: "KusoCronList", kube.GVRRuns: "KusoRunList",
+	})
+	for _, sd := range []seed{
+		seedProject("alpha", kube.KusoProjectSpec{}),
+		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha", Port: 9000}),
+		seedEnv("alpha", "web", "production", "main", "alpha-web-production"),
+	} {
+		if err := dyn.Tracker().Create(sd.gvr, sd.obj, sd.obj.GetNamespace()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	kc := &kube.Client{Dynamic: dyn, Clientset: kubefake.NewSimpleClientset()}
+	kc.Cache = kube.NewCache(kc)
+	kc.Cache.Start()
+	t.Cleanup(kc.Cache.Stop)
+	if !kc.Cache.WaitForSync(t.Context()) {
+		t.Fatal("cache never synced")
+	}
+	s := New(kc, "kuso")
+	dyn.ClearActions()
+	d, err := s.GetDrift(context.Background(), "alpha", "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.EnvName != "alpha-web-production" || len(d.SpecPending) == 0 {
+		t.Errorf("report = %+v, want the env and its port drift", d)
+	}
+	for _, a := range dyn.Actions() {
+		if a.GetVerb() == "get" && a.GetResource() == kube.GVRServices {
+			t.Error("drift read the service live")
+		}
+	}
+	if _, err := s.GetDrift(context.Background(), "alpha", "gone"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("unknown service: %v", err)
+	}
+}
