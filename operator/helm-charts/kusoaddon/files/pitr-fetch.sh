@@ -34,6 +34,15 @@ tries=$(cat "${RST}/tries" 2>/dev/null || echo 0)
 if [ "${tries}" -ge 5 ]; then say "restore failed: $(cat "${RST}/error" 2>/dev/null) (gave up after ${tries} tries; delete this addon and restore again)"; exit 1; fi
 echo $(( tries + 1 )) > "${RST}/tries"
 rm -rf "${PGDATA:?}"
+# The second pass replays exactly what the first one proved holds nothing
+# past TARGET: the archive has grown since. A first pass starts over.
+CAP=""
+if [ "${ONLY_IF_REPLAY_TO_END:-}" = "1" ]; then
+  CAP=$(cat "${RST}/first-end" 2>/dev/null)
+  is_seg "${CAP}" || die "the first recovery pass left no end"
+else
+  rm -f "${RST}/replay-to-end" "${RST}/first-end"
+fi
 rm -rf "${RST}/wal" "${RST}/fetched" "${RST}/dl" "${RST}/recovery.log" "${RST}/recovered" "${RST}/started"
 mkdir -p "${PGDATA}" "${RST}/wal" "${RST}/dl" || die "cannot write to the data volume"
 chmod 700 "${PGDATA}"
@@ -79,7 +88,7 @@ WT=$(jstr "${WORK}/wm.json" time); WW=$(jstr "${WORK}/wm.json" wal)
 if [ "$(jstr "${WORK}/wm.json" mac)" != "$(mac "kuso-pitr-mark:${GEN}:${WT}:${WW}")" ]; then die "watermark signature MISMATCH"; fi
 if [[ "${WT}" < "${TARGET}" ]]; then die "the archive only reaches ${WT}, before ${TARGET}"; fi
 keys=$(s3_keys "${G}/wal/") || die "cannot list the archived WAL"
-printf '%s\n' "${keys}" | sed -n 's|.*/wal/\([0-9A-F]\{24\}\)$|\1|p' | sort | awk -v s="${SWAL}" '$0 >= s' > "${WORK}/names"
+printf '%s\n' "${keys}" | sed -n 's|.*/wal/\([0-9A-F]\{24\}\)$|\1|p' | sort | awk -v s="${SWAL}" -v e="${CAP}" '$0 >= s && (e == "" || $0 <= e)' > "${WORK}/names"
 want="${SWAL}"; END=""; reached=0
 while [ "${reached}" = 0 ]; do
   : > "${WORK}/batch"; n=0
@@ -102,8 +111,11 @@ while [ "${reached}" = 0 ]; do
   done < "${WORK}/batch"
 done
 rm -rf "${RST}/dl"
-if [ "${reached}" = 0 ] && [[ "${END}" < "${WW}" ]]; then die "archived WAL segment after ${END} is missing"; fi
+if [ -n "${CAP}" ]; then
+  if [ "${END}" != "${CAP}" ]; then die "archived WAL segment after ${END} is missing"; fi
+elif [ "${reached}" = 0 ] && [[ "${END}" < "${WW}" ]]; then die "archived WAL segment after ${END} is missing"; fi
 if [[ "${END}" < "${EWAL}" ]]; then die "archived WAL ends before the base backup does"; fi
+printf '%s' "${END}" > "${RST}/first-end"
 printf '%s %s\n' "${END}" "${SEGSIZE}" > "${RST}/fetched"
 sync
 log "fetched WAL ${SWAL}..${END}"
