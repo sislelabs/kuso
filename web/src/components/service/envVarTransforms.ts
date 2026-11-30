@@ -192,7 +192,7 @@ export function toRow(
       origName: v.name ?? "",
     };
   }
-  const ref = addonRefFromValueFrom(v.valueFrom, addonByConn);
+  const ref = addonRefFromValueFrom(v.valueFrom, addonByConn) || pendingRef(v.valueFrom, project);
   if (ref) {
     // A resolved addon/shared ref. Editable as a ${{ addon.KEY }} value;
     // secret-backed so the eye can reveal the underlying plaintext.
@@ -248,6 +248,18 @@ export function addonRefFromValueFrom(
   const short = addonByConn.get(skr.name);
   if (!short) return "";
   return `\${{ ${short}.${skr.key} }}`;
+}
+
+// pendingRef renders a ref to an addon the project doesn't have (yet). The
+// server stores ${{ nope.URL }} as a ref to <project>-nope-conn; shown as
+// anything else it no longer matched what was typed, so a deployed row
+// stayed "staged" forever.
+function pendingRef(vf: Record<string, unknown> | undefined, project: string): string {
+  const skr = vf?.secretKeyRef as { name?: string; key?: string } | undefined;
+  const prefix = `${project}-`;
+  if (!skr?.name || !skr.key || !skr.name.startsWith(prefix) || !skr.name.endsWith("-conn")) return "";
+  const name = skr.name.slice(prefix.length, -"-conn".length);
+  return name ? `\${{ ${name}.${skr.key} }}` : "";
 }
 
 // rowDiffLabel renders a Row's value for the confirm-dialog diff without
@@ -518,5 +530,8 @@ export function envApplyFailureMessage(applied: string[], failed: string, reason
 // Secret), re-resolved refs and recorded a revision per key.
 export function rowUnchanged(r: Row, baselineByName: ReadonlyMap<string, Row>): boolean {
   const b = baselineByName.get(r.name.trim());
-  return !!b && !b.fromSecret && b.value === r.value;
+  if (!b || b.fromSecret) return false;
+  // Referencing the key the addon already injects under this name.
+  if (b.addon && !b.value.startsWith("${{") && r.value.replace(/\s+/g, "") === `\${{${b.addon}.${b.name.trim()}}}`) return true;
+  return b.value === r.value;
 }

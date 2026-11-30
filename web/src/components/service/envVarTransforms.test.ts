@@ -619,3 +619,26 @@ describe("envApplyFailureMessage", () => {
     expect(envApplyFailureMessage([], "A", "boom")).toContain("Nothing was changed");
   });
 });
+
+describe("a reference to an addon that isn't there", () => {
+  const stored = { name: "REF", valueFrom: { secretKeyRef: { name: "proj-nope-conn", key: "URL" } } };
+
+  it("reads back as what was typed, so a deployed row is no longer staged", () => {
+    const row = toRow(stored, "proj", new Map());
+    expect(row).toMatchObject({ value: "${{ nope.URL }}", fromSecret: false });
+    expect(rowUnchanged({ ...row, value: "${{ nope.URL }}" }, new Map([["REF", row]]))).toBe(true);
+  });
+
+  it("leaves other secrets opaque", () => {
+    expect(toRow({ name: "K", valueFrom: { secretKeyRef: { name: "elsewhere", key: "K" } } }, "proj", new Map()).fromSecret).toBe(true);
+  });
+});
+
+describe("rowUnchanged with an addon key", () => {
+  it("treats a reference to the key the addon already injects as no change", () => {
+    const base = toRow({ name: "DATABASE_URL", value: "postgres://x", source: "addon-secret", addon: "db" }, "proj", new Map());
+    const by = new Map([["DATABASE_URL", base]]);
+    expect(rowUnchanged({ ...base, value: "${{ db.DATABASE_URL }}" }, by)).toBe(true);
+    expect(rowUnchanged({ ...base, value: "${{ other.DATABASE_URL }}" }, by)).toBe(false);
+  });
+});

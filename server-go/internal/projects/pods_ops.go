@@ -159,7 +159,7 @@ func (s *Service) ListPods(ctx context.Context, project, service, env string) (*
 			sum.Image = p.Spec.Containers[0].Image
 		}
 		if reason != "" {
-			sum.Summary = podreason.Summarize(reason, message)
+			sum.Summary = podreason.SummarizeContainer(p, waitingContainer(p), reason, message)
 		}
 		out.Pods = append(out.Pods, sum)
 	}
@@ -237,3 +237,15 @@ func podWaitReason(p *corev1.Pod) (string, string) {
 // Compile-time check that we depend on the GetKusoEnvironment shape we
 // expect. If kube.Client ever drops this method this file won't build.
 var _ = (*kube.Client)(nil)
+
+// waitingContainer names the container podWaitReason spoke for.
+func waitingContainer(p *corev1.Pod) string {
+	for _, list := range [][]corev1.ContainerStatus{p.Status.InitContainerStatuses, p.Status.ContainerStatuses} {
+		for i := range list {
+			if w := list[i].State.Waiting; w != nil && w.Reason != "" {
+				return list[i].Name
+			}
+		}
+	}
+	return ""
+}

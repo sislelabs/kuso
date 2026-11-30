@@ -10,8 +10,9 @@ import { useAddons, useProject } from "@/features/projects";
 import { listAddonSecretKeys } from "@/features/services/api";
 import { cloneBaseName, groupReferenceNames, resourceGroup } from "@/lib/env-group";
 import { claimEscape } from "@/lib/escape-layer";
-import { cn } from "@/lib/utils";
+import { cn, serviceShortName } from "@/lib/utils";
 import { ENV_NAME_RE } from "@/components/service/envVarTransforms";
+import type { RefNames } from "./refIssue";
 import { applyRefPick, findRefTrigger, rankMatches } from "./refAutocomplete";
 
 export type RefTargetKind = "service" | "addon";
@@ -57,6 +58,29 @@ export function useRefTargets(project: string, excludeService: string): { target
     ];
   }, [proj.data, addons.data, project, excludeService]);
   return { targets, loading: proj.isPending || addons.isPending };
+}
+
+// useRefNames is every name the server would resolve a ${{ }} ref to:
+// short and full names, and the base names of env-group copies.
+export function useRefNames(project: string): RefNames | undefined {
+  const proj = useProject(project);
+  const addons = useAddons(project);
+  return useMemo(() => {
+    if (!proj.data || !addons.data) return undefined;
+    const names = (items: readonly { metadata: { name: string; labels?: Record<string, string> } }[]) => {
+      const out = new Set<string>();
+      for (const i of items) {
+        const short = serviceShortName(project, i.metadata.name);
+        for (const n of [short, i.metadata.name, cloneBaseName(short, resourceGroup(i.metadata.labels))]) out.add(n);
+      }
+      return out;
+    };
+    return {
+      services: names(proj.data.services),
+      addons: names(addons.data),
+      serviceKeys: new Set(SERVICE_REF_KEYS.map((k) => k.key)),
+    };
+  }, [proj.data, addons.data, project]);
 }
 
 export interface RefKey {
