@@ -1313,6 +1313,7 @@ func (d *Dispatcher) sendWebhookSync(ctx context.Context, url, secret string, e 
 //   - Discord et al.: the secret is the last `/`-segment
 //     (`/.../<id>/<token>`); drop it, keeping the id so different
 //     channels stay distinguishable in logs.
+//
 // stripURLFromErr drops the URL a *url.Error wraps around its cause,
 // keeping the cause (and its type, for errors.As) intact.
 func stripURLFromErr(err error) error {
