@@ -112,8 +112,9 @@ external: {}
 useInstanceAddon: ""
 
 # podHardening: drop the ServiceAccount token from addon pods. Set by
-# kuso-server on every addon it creates; existing addons stay false (their
-# pod template, and so the running DB, is untouched) until opted in.
+# kuso-server on every addon it creates and on an older, unpooled one when an
+# image update restarts it; until then it stays false (the
+# pod template, and so the running DB, is untouched).
 podHardening: false
 
 # envScope: the non-production env this addon is a clone for (set by

@@ -134,6 +134,13 @@ func (k KubeAddons) PinAddonImage(ctx context.Context, namespace, name string, p
 	_, err := k.Kube.UpdateKusoAddonWithRetry(ctx, namespace, name, func(a *kube.KusoAddon) error {
 		p := pin
 		a.Spec.ImagePin = &p
+		// The pin restarts the addon anyway, so an addon from before
+		// podHardening drops its ServiceAccount token in the same restart.
+		// Not with a pooler: its Deployment would roll too, while the
+		// rollout holds clients in it.
+		if a.Spec.Pooler == nil || !a.Spec.Pooler.Enabled {
+			a.Spec.PodHardening = true
+		}
 		return nil
 	})
 	return err
