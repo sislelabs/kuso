@@ -563,7 +563,7 @@ func lookupBuildTargets(ctx context.Context, kc *kube.Client, ns, homeNS string,
 		if e.Spec.Service != "" && e.Spec.Service != fqn {
 			continue
 		}
-		if !promotionBranchMatches(b.Spec.Branch, e.Spec.Branch, defaultBranch) {
+		if !targetEnvAllows(b, e) || !promotionBranchMatches(b.Spec.Branch, e.Spec.Branch, defaultBranch) {
 			continue
 		}
 		// Env-GROUP label, not spec.kind — clones set kind=production

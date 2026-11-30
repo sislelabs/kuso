@@ -159,6 +159,9 @@ func (h *BuildsHandler) LatestPerService(w http.ResponseWriter, r *http.Request)
 		if !pred(b.Spec.Branch) {
 			continue
 		}
+		if t := b.Annotations[builds.AnnTargetEnv]; envFilter != "" && t != "" && t != envFilter {
+			continue
+		}
 		seen[short] = true
 		out[short] = toBuildSummary(b)
 	}

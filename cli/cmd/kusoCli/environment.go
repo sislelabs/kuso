@@ -77,7 +77,7 @@ var runEnvironmentAdd = func(cmd *cobra.Command, args []string) error {
 			fmt.Printf("  %v\n", w)
 		}
 	}
-	fmt.Printf("trigger the first build with: kuso build trigger %s %s --branch %s\n", args[0], args[1], environmentAddBranch)
+	fmt.Printf("trigger the first build with: kuso build trigger %s %s --env %s\n", args[0], args[1], args[2])
 	return nil
 }
 

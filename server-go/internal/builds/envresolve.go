@@ -26,6 +26,13 @@ func envGroupName(e *kube.KusoEnvironment, fqn string) string {
 	return suffix
 }
 
+// targetEnvAllows reports whether b may land on e: any env for a build
+// triggered without one, else only the env group it was asked for.
+func targetEnvAllows(b *kube.KusoBuild, e *kube.KusoEnvironment) bool {
+	t := b.Annotations[AnnTargetEnv]
+	return t == "" || t == envGroupName(e, e.Spec.Service)
+}
+
 // serviceEnvs lists the env CRs belonging to project/service. Env labels
 // carry the SHORT service name; spec.service (the FQN) is re-checked so a
 // label collision across overlapping project names can't leak in.
@@ -178,11 +185,17 @@ func isProductionEnv(e *kube.KusoEnvironment) bool {
 // buildEnvSource picks the env whose vars a build of branch bakes in, or
 // nil for the service's own (production-scoped) vars. Staging / custom /
 // preview envs carry env vars re-scoped onto their own addon clones, so
-// a build that only lands on them must not bake production's. When the
-// branch also reaches production, production wins: that image serves
-// production traffic. explicit (the env the caller asked for) narrows the
-// candidates to itself.
+// a build that only lands on them must not bake production's. A build
+// asked for one env lands only there (AnnTargetEnv) and bakes its vars;
+// otherwise, when the branch also reaches production, production wins:
+// that image serves production traffic.
 func buildEnvSource(envs []kube.KusoEnvironment, branch, defaultBranch string, explicit *kube.KusoEnvironment) *kube.KusoEnvironment {
+	if explicit != nil {
+		if isProductionEnv(explicit) {
+			return nil
+		}
+		return explicit
+	}
 	var pick *kube.KusoEnvironment
 	for i := range envs {
 		e := &envs[i]
@@ -192,7 +205,7 @@ func buildEnvSource(envs []kube.KusoEnvironment, branch, defaultBranch string, e
 		if isProductionEnv(e) {
 			return nil
 		}
-		if pick == nil && (explicit == nil || e.Name == explicit.Name) {
+		if pick == nil {
 			pick = e
 		}
 	}

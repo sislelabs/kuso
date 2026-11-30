@@ -141,10 +141,10 @@ func promotionHoldVerdict(b *kube.KusoBuild, all []kube.KusoBuild) string {
 		if s.Name == b.Name || s.Spec.Service == b.Spec.Service || s.Spec.Project != b.Spec.Project {
 			continue
 		}
-		if !samePromotionScope(s, b) {
+		if !forgives(s, b) {
 			continue
 		}
-		if isBranchHeadBuild(s) {
+		if isBranchHeadBuild(s) || !samePromotionScope(s, b) {
 			// Manual builds were never wave members (they used to carry
 			// synthetic refs); a resolved SHA mustn't change that. They
 			// still count for forgiveness via branchBySvc.
@@ -234,7 +234,18 @@ func previewScope(b *kube.KusoBuild) string {
 	if env := b.Annotations[AnnPreviewEnv]; env != "" {
 		return "env:" + env
 	}
+	if env := b.Annotations[AnnTargetEnv]; env != "" {
+		return "target:" + env
+	}
 	return ""
+}
+
+// forgives reports whether s, a sibling service's build outside b's wave,
+// may stand in for that sibling's failed wave build: the same scope, or a
+// production-only redeploy of the branch b deploys.
+func forgives(s, b *kube.KusoBuild) bool {
+	return samePromotionScope(s, b) || (s.Spec.Branch == b.Spec.Branch &&
+		previewScope(b) == "" && s.Annotations[AnnTargetEnv] == "production")
 }
 
 // newerBuildOf returns the name of the newest SAME-BRANCH build for

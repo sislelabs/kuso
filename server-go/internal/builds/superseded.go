@@ -75,7 +75,7 @@ func (s *Service) builtCommits(ctx context.Context, ns, project, service, branch
 		if runtime.DefaultUnstructuredConverter.FromUnstructured(raw.Items[i].Object, b) != nil {
 			continue
 		}
-		if b.Spec.Service != fqn || b.Spec.Branch != branch || b.Spec.DryRun || b.Annotations[AnnPreviewEnv] != "" ||
+		if b.Spec.Service != fqn || b.Spec.Branch != branch || b.Spec.DryRun || b.Annotations[AnnPreviewEnv] != "" || b.Annotations[AnnTargetEnv] != "" ||
 			b.Spec.Ref == sha || !shaRE.MatchString(b.Spec.Ref) {
 			continue
 		}
