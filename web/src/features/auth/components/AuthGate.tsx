@@ -84,22 +84,19 @@ function AuthError({ retrying, onRetry }: { retrying: boolean; onRetry: () => vo
   );
 }
 
-// AuthSkeleton renders a sidebar+content placeholder while the auth
+// AuthSkeleton renders the top bar + content placeholder while the auth
 // gate is in flight. Same shape regardless of which gate state we're
 // in (loading, redirecting unauth, redirecting pending) so the user
 // sees a consistent "still figuring it out" frame instead of a blink.
 function AuthSkeleton() {
   return (
-    <div className="flex h-screen">
-      <div className="hidden w-[260px] border-r border-[var(--border-subtle)] bg-[var(--bg-secondary)] lg:block">
-        <div className="space-y-3 p-4">
-          <Skeleton className="h-8 w-32" />
-          <Skeleton className="h-6 w-full" />
-          <Skeleton className="h-6 w-full" />
-          <Skeleton className="h-6 w-3/4" />
-        </div>
+    <div role="status" aria-label="Loading" className="flex h-dvh flex-col">
+      <div className="flex h-12 shrink-0 items-center gap-3 border-b border-[var(--border-subtle)] px-3">
+        <Skeleton className="size-6" />
+        <Skeleton className="h-8 w-44" />
+        <Skeleton className="ml-auto h-8 w-20 sm:w-64" />
       </div>
-      <div className="flex-1 p-8">
+      <div className="min-h-0 flex-1 p-6 lg:p-8">
         <Skeleton className="mb-4 h-8 w-48" />
         <Skeleton className="h-32 w-full" />
       </div>

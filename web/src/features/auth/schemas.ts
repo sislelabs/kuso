@@ -42,10 +42,9 @@ export const loginSchema = {
     const username = typeof input.username === "string" ? input.username : "";
     const password = typeof input.password === "string" ? input.password : "";
 
-    // Matches the previous z.string().min(1, "required") on both fields.
     // Note: no trim — a password of spaces was valid before and stays so.
-    if (username.length < 1) fieldErrors.username = ["required"];
-    if (password.length < 1) fieldErrors.password = ["required"];
+    if (username.length < 1) fieldErrors.username = ["Enter your username or email"];
+    if (password.length < 1) fieldErrors.password = ["Enter your password"];
 
     if (fieldErrors.username || fieldErrors.password) {
       return {
