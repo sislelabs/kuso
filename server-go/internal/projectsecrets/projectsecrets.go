@@ -61,6 +61,8 @@ type Service struct {
 type UnsetResult struct {
 	Rolled       int `json:"rolled"`
 	Unsubscribed int `json:"unsubscribed"`
+	// Missing: there was no such key, so nothing changed.
+	Missing bool `json:"missing,omitempty"`
 }
 
 func New(k *kube.Client, namespace string) *Service {
@@ -280,7 +282,7 @@ func (s *Service) UnsetKey(ctx context.Context, project, key string) (UnsetResul
 		return UnsetResult{}, err
 	}
 	if missing {
-		return UnsetResult{}, nil
+		return UnsetResult{Missing: true}, nil
 	}
 	var res UnsetResult
 	if s.OnKeyRemoved != nil {

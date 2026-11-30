@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 
@@ -337,7 +338,7 @@ var envUnsetCmd = &cobra.Command{
 			res, err := applyServiceChanges(project, service, kusoApi.ServiceChangesRequest{EnvUnset: keys})
 			if err != errChangesUnsupported {
 				if res != nil {
-					fmt.Printf("unset %d env var(s) on %s/%s (%s)\n", appliedCount(res, "env-unset"), project, service, rolloutNote(res))
+					fmt.Printf("%s (%s)\n", unsetEnvLine(appliedCount(res, "env-unset"), keys, project, service), rolloutNote(res))
 				}
 				return err
 			}
@@ -370,7 +371,7 @@ var envUnsetCmd = &cobra.Command{
 				return fmt.Errorf("unset %s: %w", k, checkRespErr(resp, nil))
 			}
 		}
-		fmt.Printf("unset %d env var(s) on %s/%s\n", removed, project, service)
+		fmt.Println(unsetEnvLine(removed, keys, project, service))
 		return nil
 	},
 }
@@ -585,6 +586,13 @@ Examples:
 		if err != nil {
 			return err
 		}
+		available := append([]string{}, existing.Subscribed...)
+		for _, src := range existing.Sources {
+			available = append(available, src.Keys...)
+		}
+		if unknown := missingFrom(addKeys, available); len(unknown) > 0 {
+			return fmt.Errorf("no project or instance shared secret has %s; set it first: kuso shared-secret set %s %s <value>", strings.Join(unknown, ", "), project, unknown[0])
+		}
 		baseline := append([]string{}, existing.Subscribed...)
 		seen := map[string]bool{}
 		for _, k := range baseline {
@@ -606,6 +614,31 @@ Examples:
 		fmt.Printf("subscribed %s/%s — now subscribed to %d shared key(s)\n", project, service, serverSharedKeyCount(resp.Body(), len(baseline)))
 		return nil
 	},
+}
+
+func unsetEnvLine(removed int, keys []string, project, service string) string {
+	if removed == 0 {
+		return fmt.Sprintf("nothing to unset: %s not set on %s/%s", strings.Join(keys, ", "), project, service)
+	}
+	return fmt.Sprintf("unset %d env var(s) on %s/%s", removed, project, service)
+}
+
+// missingFrom is the names in want that have doesn't list.
+func missingFrom(want, have []string) []string {
+	var out []string
+	for _, w := range want {
+		if !slices.Contains(have, w) {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+func namesOrNone(s []string) string {
+	if len(s) == 0 {
+		return "none"
+	}
+	return strings.Join(s, ", ")
 }
 
 // serverSharedKeyCount decodes spec.sharedEnvKeys from a KusoService PUT
@@ -635,6 +668,9 @@ var envUnshareCmd = &cobra.Command{
 		existing, err := readSubscription(project, service)
 		if err != nil {
 			return err
+		}
+		if unknown := missingFrom(drop, existing.Subscribed); len(unknown) > 0 {
+			return fmt.Errorf("%s/%s does not subscribe to %s", project, service, strings.Join(unknown, ", "))
 		}
 		dropSet := map[string]bool{}
 		for _, k := range drop {
@@ -672,6 +708,12 @@ func init() {
 	envSetCmd.Flags().BoolVar(&envSecretFlag, "secret", false, "store the value as a managed secret in <service>-secrets (envFrom-mounted) instead of a plaintext literal")
 	envUnsetCmd.Flags().StringVar(&envScopeFlag, "env", "", "scope to one `environment` by name (e.g. production, staging, preview-pr-12); empty = service-level (all envs)")
 	envUnsetCmd.Flags().BoolVarP(&envUnsetYes, "yes", "y", false, "skip the confirmation prompt")
+
+	for _, c := range []*cobra.Command{envSetCmd, envUnsetCmd, secretSetCmd, secretUnsetCmd} {
+		addRolloutWait(c, "env")
+	}
+	addRolloutWait(envShareCmd, "")
+	addRolloutWait(envUnshareCmd, "")
 
 	rootCmd.AddCommand(secretCmd)
 	secretCmd.AddCommand(secretListCmd, secretSetCmd, secretUnsetCmd)

@@ -80,7 +80,10 @@ func TestWaveSummaryCard(t *testing.T) {
 		"b-scuba-cms": ok("cms"),
 		"b-scuba-web": {Phase: "failed", Label: "web", DurationMs: 60000},
 	}
-	none := func(*kube.KusoBuild) waveMemberResult { t.Fatal("fallback used for a recorded member"); return waveMemberResult{} }
+	none := func(*kube.KusoBuild) waveMemberResult {
+		t.Fatal("fallback used for a recorded member")
+		return waveMemberResult{}
+	}
 	card := waveSummaryCard(&all[0], members, results, none)
 	if card.Title != "⚠ Deployed 2 of 3 · scuba" || card.Severity != "warn" {
 		t.Errorf("title %q severity %q", card.Title, card.Severity)

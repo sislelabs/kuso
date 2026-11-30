@@ -467,6 +467,10 @@ type buildSummary struct {
 	// LiveEnvs names the env groups this build is currently promoted to
 	// (the env's promoted-build annotation). Set by List only.
 	LiveEnvs []string `json:"liveEnvs,omitempty"`
+	// ServingEnvs names the env groups whose ready pods run this build:
+	// a promotion whose rollout fails is in LiveEnvs but not here. null
+	// when the server has no pod information. Set by List only.
+	ServingEnvs []string `json:"servingEnvs"`
 	// WaitingFor names what a queued build waits on beyond the queue
 	// (e.g. "GitHub CI checks").
 	WaitingFor string `json:"waitingFor,omitempty"`
@@ -712,8 +716,16 @@ func (h *BuildsHandler) List(w http.ResponseWriter, r *http.Request) {
 // stampPromotion fills LiveEnvs, and NotPromotedReason for green builds
 // that are live nowhere because no env deploys their branch.
 func stampPromotion(out []buildSummary, idx *builds.PromotionIndex) {
+	tags := make([]builds.BuildTag, len(out))
+	for i := range out {
+		tags[i] = builds.BuildTag{Name: out[i].ID, Tag: out[i].ImageTag, Succeeded: out[i].Status == "succeeded"}
+	}
+	serving := idx.ServingEnvs(tags)
 	for i := range out {
 		out[i].LiveEnvs = idx.LiveEnvs(out[i].ID)
+		if serving != nil {
+			out[i].ServingEnvs = append([]string{}, serving[out[i].ID]...)
+		}
 		if out[i].Status == "succeeded" && len(out[i].LiveEnvs) == 0 && out[i].NotPromotedReason == "" {
 			out[i].NotPromotedReason = idx.NotPromotedReason(out[i].Branch)
 		}

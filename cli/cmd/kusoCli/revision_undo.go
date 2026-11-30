@@ -234,12 +234,13 @@ defaults instead. It's a service setting, so every environment rolls.
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("undo: %w", err)
 		}
-		fmt.Printf("%s/%s: undid %s; follow the rollout with 'kuso status %s'\n", project, service, plan.describe(), project)
+		fmt.Printf("%s/%s: undid %s; check the rollout with 'kuso rollout wait %s %s'\n", project, service, plan.describe(), project, service)
 		return nil
 	},
 }
 
 func init() {
+	addRolloutWait(revisionUndoCmd, "")
 	revisionCmd.AddCommand(revisionUndoCmd)
 	revisionUndoCmd.Flags().BoolVarP(&revisionUndoYes, "yes", "y", false, "skip the confirmation prompt")
 	revisionUndoCmd.Flags().BoolVar(&revisionUndoDryRun, "dry-run", false, "print what would be undone and change nothing")

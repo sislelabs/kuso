@@ -65,7 +65,7 @@ var runCmd = &cobra.Command{
 		if where == "" {
 			where = "production"
 		}
-		fmt.Fprintf(cmd.ErrOrStderr(), "Running in the %s environment, with its image and secrets.\n", where)
+		fmt.Fprintf(os.Stderr, "Running in the %s environment, with its image and secrets.\n", where)
 		req := kusoApi.CreateRunRequest{
 			Command:        command,
 			Env:            envVars,
@@ -106,11 +106,24 @@ var runCmd = &cobra.Command{
 		fmt.Fprintf(os.Stderr, "run %s created (phase=%s)\n  command: %s\n",
 			runName, phase, strings.Join(command, " "))
 
+		result := runResult{Name: runName, Environment: where, Phase: phase, Command: command}
+		jsonResult = &result
 		if !runFollow {
 			return nil
 		}
-		return streamRunUntilDone(project, service, runName)
+		return streamRunUntilDone(project, service, &result)
 	},
+}
+
+// runResult is the "result" of 'kuso run -o json'. ExitCode is set once a
+// followed run's command has exited.
+type runResult struct {
+	Name        string   `json:"name"`
+	Environment string   `json:"environment"`
+	Phase       string   `json:"phase"`
+	Command     []string `json:"command"`
+	ExitCode    *int     `json:"exitCode,omitempty"`
+	Reason      string   `json:"reason,omitempty"`
 }
 
 // streamRunUntilDone polls the run's phase, streams its logs once
@@ -122,7 +135,8 @@ var runCmd = &cobra.Command{
 // is a bigger lift than this CLI-side polling. Cadence (1s while
 // pending, 2s while running) keeps cost down on long migrations
 // while staying snappy on quick ones.
-func streamRunUntilDone(project, service, runName string) error {
+func streamRunUntilDone(project, service string, out *runResult) error {
+	runName := out.Name
 	var cur runLogCursor
 	waiting := ""
 	fetch := func(since string, n int) ([]runLogLine, error) {
@@ -154,14 +168,24 @@ func streamRunUntilDone(project, service, runName string) error {
 			}
 		}
 		msg := data.Metadata.Annotations["kuso.sislelabs.com/run-message"]
+		out.Phase, out.Reason = phase, msg
+		if code, err := strconv.Atoi(data.Metadata.Annotations["kuso.sislelabs.com/run-exit-code"]); err == nil {
+			out.ExitCode = &code
+		}
 		switch phase {
 		case "succeeded":
+			if out.ExitCode == nil {
+				out.ExitCode = new(int)
+			}
 			return nil
 		case "failed":
 			if msg == "" {
 				msg = "run failed"
 			}
-			code, _ := strconv.Atoi(data.Metadata.Annotations["kuso.sislelabs.com/run-exit-code"])
+			code := 0
+			if out.ExitCode != nil {
+				code = *out.ExitCode
+			}
 			return &exitError{msg: msg, code: code}
 		case "cancelled":
 			return fmt.Errorf("run cancelled")
