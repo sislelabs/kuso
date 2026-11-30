@@ -2596,6 +2596,9 @@ func (a buildArchiveAdapter) SaveBuildRecord(ctx context.Context, r builds.Build
 		TriggeredBy:     r.TriggeredBy,
 		TriggeredByUser: r.TriggeredByUser,
 		ErrorMessage:    r.ErrorMessage,
+		PreviewEnv:      r.PreviewEnv,
+		PreviewPR:       r.PreviewPR,
+		TargetEnv:       r.TargetEnv,
 	})
 }
 
@@ -2635,16 +2638,19 @@ func (a imageRecordsAdapter) ClearImageTag(ctx context.Context, project, buildNa
 // "<RegistryHost>/<project>/<service>" convention.
 type buildRecordLookupAdapter struct{ d *db.DB }
 
-func (a buildRecordLookupAdapter) GetBuildImage(ctx context.Context, project, buildName string) (repo, tag, phase, branch string, ok bool, err error) {
+func (a buildRecordLookupAdapter) GetBuildImage(ctx context.Context, project, buildName string) (builds.ArchivedBuildImage, bool, error) {
 	svc, tag, phase, ok, err := a.d.GetBuildImage(ctx, project, buildName)
 	if err != nil || !ok {
-		return "", "", "", "", ok, err
+		return builds.ArchivedBuildImage{}, ok, err
 	}
-	branch, err = a.d.GetBuildBranch(ctx, project, buildName)
+	p, err := a.d.GetBuildProvenance(ctx, project, buildName)
 	if err != nil {
-		return "", "", "", "", false, err
+		return builds.ArchivedBuildImage{}, false, err
 	}
-	return fmt.Sprintf("%s/%s/%s", builds.RegistryHost, project, svc), tag, phase, branch, true, nil
+	return builds.ArchivedBuildImage{
+		Repo: fmt.Sprintf("%s/%s/%s", builds.RegistryHost, project, svc), Tag: tag, Phase: phase,
+		Branch: p.Branch, PreviewEnv: p.PreviewEnv, PreviewPR: p.PreviewPR, TargetEnv: p.TargetEnv,
+	}, true, nil
 }
 
 // runsNotifyAdapter satisfies runs.EventEmitter by mapping the
