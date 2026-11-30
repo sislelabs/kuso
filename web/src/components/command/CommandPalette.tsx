@@ -1149,12 +1149,13 @@ export function CommandTrigger({ wide = false }: { wide?: boolean }) {
         "inline-flex h-8 items-center gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-2.5 text-xs text-[var(--text-tertiary)] transition-colors hover:border-[var(--border-default)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-secondary)]",
         wide && "w-full text-[13px]",
       )}
-      aria-label="Open command palette"
+      aria-label={wide ? "Jump to a project, service or action" : "Search"}
+      title="Open the command palette"
       aria-keyshortcuts="Meta+K Control+K"
     >
       <Search className="h-3.5 w-3.5 shrink-0" />
-      <span className="hidden truncate sm:inline">{wide ? "Jump to a project, service or action" : "Search"}</span>
-      <span className={cn("hidden items-center gap-0.5 sm:inline-flex", wide ? "ml-auto" : "ml-2")}>
+      <span className={cn("truncate", wide ? "inline" : "hidden lg:inline")}>{wide ? "Jump to a project, service or action" : "Search"}</span>
+      <span className={cn("items-center gap-0.5", wide ? "ml-auto inline-flex" : "hidden")}>
         <Kbd>{mod}</Kbd>
         <Kbd>K</Kbd>
       </span>

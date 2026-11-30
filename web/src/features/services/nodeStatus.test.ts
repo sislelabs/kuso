@@ -32,6 +32,13 @@ describe("deriveServiceStatus", () => {
     );
   });
 
+  it("an unread environment list is not proof of anything", () => {
+    expect(kind({ envUnread: "pending" })).toBe("unknown");
+    expect(kind({ envUnread: "error" })).toBe("unknown");
+    expect(kind({})).toBe("not_deployed");
+    expect(kind({ envUnread: "pending", stopped: true })).toBe("stopped");
+  });
+
   it("an in-flight build wins over the server rollup", () => {
     for (const s of ["pending", "queued", "running"]) {
       expect(kind({ env: env({ state: "running" }), latestBuild: build(s) })).toBe("building");

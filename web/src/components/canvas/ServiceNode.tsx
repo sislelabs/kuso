@@ -1,5 +1,6 @@
 "use client";
 
+import { plural } from "@/lib/format";
 import { useLiveServiceUrl } from "@/features/projects/liveDomain";
 import { lastDeployedAt } from "@/features/projects/facts";
 import { useState } from "react";
@@ -108,7 +109,7 @@ export function ServiceNode({ id, data }: { id: string; data: ServiceNodeData })
       tabIndex={data.__tabIndex ?? -1}
       role="group"
       aria-roledescription="service"
-      aria-label={[displayName, status.label, cause ?? "", data.errors?.occurrences ? `${data.errors.occurrences} errors in 24h` : ""]
+      aria-label={[displayName, status.label, cause ?? "", data.errors?.occurrences ? `${plural(data.errors.occurrences, "error")} in 24h` : ""]
         .filter(Boolean)
         .join(", ")}
       onContextMenu={(e) => data.__onContext?.(e, neverServed ? undefined : url)}

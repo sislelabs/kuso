@@ -44,6 +44,7 @@ import {
 import { cn } from "@/lib/utils";
 import { AppRollupSection } from "@/components/health/AppRollupSection";
 import { KubeEventsSection } from "@/components/health/KubeEventsSection";
+import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { SettingsPage } from "@/components/settings/SettingsPage";
 import { SettingsNotice, SettingsSection } from "@/components/settings/SettingsSection";
 
@@ -107,7 +108,7 @@ function SeverityPill({ severity, count }: { severity: Severity; count?: number 
 }
 
 export default function HealthPage() {
-  const { data, isPending, isError, error } = useReconcileHealth();
+  const { data, isPending, isError, error, refetch } = useReconcileHealth();
 
   return (
     <SettingsPage
@@ -122,9 +123,7 @@ export default function HealthPage() {
           <Skeleton className="h-16 w-full" />
         </div>
       ) : isError ? (
-        <SettingsNotice tone="error" title="Couldn't load reconcile health">
-          {error instanceof Error ? error.message : "Unknown error"}
-        </SettingsNotice>
+        <QueryErrorState what="reconcile health" error={error} onRetry={() => void refetch()} />
       ) : !data ? null : (
         <HealthBody report={data} />
       )}
@@ -380,7 +379,7 @@ function IssueRow({ issue }: { issue: ReconcileIssue }) {
               <div className="mb-1 text-xs font-medium text-[var(--text-secondary)]">
                 Detail
               </div>
-              <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-2 font-mono text-xs leading-snug text-[var(--text-secondary)]">
+              <pre tabIndex={0} role="region" aria-label="Error detail" className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-2 font-mono text-xs leading-snug text-[var(--text-secondary)]">
                 {issue.detail}
               </pre>
             </div>
@@ -442,7 +441,7 @@ function CopyableCommand({ command }: { command: string }) {
   };
   return (
     <div className="flex items-stretch gap-2">
-      <pre className="min-w-0 flex-1 overflow-auto whitespace-pre-wrap break-words rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-2 font-mono text-xs leading-snug text-[var(--text-secondary)]">
+      <pre tabIndex={0} role="region" aria-label="Command" className="min-w-0 flex-1 overflow-auto whitespace-pre-wrap break-words rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-2 font-mono text-xs leading-snug text-[var(--text-secondary)]">
         {command}
       </pre>
       <button

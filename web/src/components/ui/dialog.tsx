@@ -3,6 +3,7 @@
 import * as React from "react"
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog"
 
+import { markFocus, returnFocus } from "@/lib/focus-return"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { XIcon } from "lucide-react"
@@ -39,6 +40,18 @@ function DialogOverlay({
   )
 }
 
+// A dialog rendered as `{open && <Dialog open>}` unmounts without base-ui's
+// close phase, so nothing hands focus back and it falls to <body>.
+function ReturnFocusOnUnmount() {
+  React.useEffect(() => {
+    const point = markFocus()
+    return () => {
+      requestAnimationFrame(() => returnFocus(point, null))
+    }
+  }, [])
+  return null
+}
+
 function DialogContent({
   className,
   children,
@@ -49,6 +62,7 @@ function DialogContent({
 }) {
   return (
     <DialogPortal>
+      {props.finalFocus === undefined && <ReturnFocusOnUnmount />}
       <DialogOverlay />
       <DialogPrimitive.Popup
         data-slot="dialog-content"

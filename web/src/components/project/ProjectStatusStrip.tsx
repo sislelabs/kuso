@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import dynamic from "next/dynamic";
 import { Activity, AlertCircle, ScrollText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useProjectMetrics } from "@/features/project-overview";
@@ -11,9 +12,10 @@ import type { KusoEnvironment, KusoService } from "@/types/projects";
 import { useProjectUptime } from "@/features/uptime";
 import { uptimeTitle } from "@/components/uptime/UptimeBadge";
 import { cn, serviceShortName } from "@/lib/utils";
-import { ProjectLogsSheet } from "./ProjectLogsSheet";
 import { ViewToggle } from "./ViewToggle";
 import type { ProjectViewMode } from "./projectViewPref";
+
+const ProjectLogsSheet = dynamic(() => import("./ProjectLogsSheet").then((m) => m.ProjectLogsSheet), { ssr: false });
 
 // ProjectStatusStrip is the project page's toolbar in the top bar: the
 // view toggle, the selected env-group's resource rollup (`kuso project
@@ -42,6 +44,8 @@ export function ProjectStatusStrip({
   const metrics = useProjectMetrics(project, selectedEnv);
   const uptime = useProjectUptime(project);
   const [logsOpen, setLogsOpen] = useState(false);
+  const [logsUsed, setLogsUsed] = useState(false);
+  if (logsOpen && !logsUsed) setLogsUsed(true);
 
   return (
     <div className="flex min-w-0 items-center gap-2 text-xs text-[var(--text-secondary)]">
@@ -70,13 +74,15 @@ export function ProjectStatusStrip({
         <span className="hidden xl:inline">Logs</span>
       </Button>
       {/* Keyed so the sheet's env filter (seeded once from defaultEnv) resets on env switch. */}
-      <ProjectLogsSheet
-        key={selectedEnv}
-        project={project}
-        open={logsOpen}
-        onOpenChange={setLogsOpen}
-        defaultEnv={selectedEnv}
-      />
+      {logsUsed && (
+        <ProjectLogsSheet
+          key={selectedEnv}
+          project={project}
+          open={logsOpen}
+          onOpenChange={setLogsOpen}
+          defaultEnv={selectedEnv}
+        />
+      )}
     </div>
   );
 }
@@ -169,29 +175,29 @@ function HealthSummary({
   const first = line.problems[0];
   const fullTitle = [line.text, uptimeOff ? "uptime checks off" : "", title].filter(Boolean).join("\n");
   return (
-    <span className="inline-flex min-w-0 shrink-0 items-center gap-1.5 whitespace-nowrap" title={fullTitle}>
+    <span className="inline-flex min-w-0 shrink items-center gap-1.5 whitespace-nowrap" title={fullTitle}>
       <span aria-hidden className="hidden text-[var(--text-tertiary)] lg:inline">·</span>
       {line.tone === "ok" ? (
-        <Activity aria-hidden className={cn("h-3 w-3", tone)} />
+        <Activity aria-hidden className={cn("h-3 w-3 shrink-0", tone)} />
       ) : (
-        <AlertCircle aria-hidden className={cn("h-3 w-3", tone)} />
+        <AlertCircle aria-hidden className={cn("h-3 w-3 shrink-0", tone)} />
       )}
       {!line.issues ? (
-        <span>uptime ok</span>
+        <span className="truncate">uptime ok</span>
       ) : first && onOpenService ? (
         <button
           type="button"
           onClick={() => onOpenService(first)}
           title={`Open ${first}`}
           className={cn(
-            "rounded-sm font-medium underline decoration-dotted underline-offset-2 outline-none hover:decoration-solid focus-visible:ring-2 focus-visible:ring-[var(--ring)]",
+            "min-w-0 truncate rounded-sm font-medium underline decoration-dotted underline-offset-2 outline-none hover:decoration-solid focus-visible:ring-2 focus-visible:ring-[var(--ring)]",
             tone,
           )}
         >
           {line.issues}
         </button>
       ) : (
-        <span className={cn("font-medium", tone)}>{line.issues}</span>
+        <span className={cn("truncate font-medium", tone)}>{line.issues}</span>
       )}
     </span>
   );

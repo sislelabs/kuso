@@ -68,7 +68,7 @@ export function AddonImageUpdatePanel({
     <section className="space-y-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
-          <h3 className="text-sm font-semibold">Image updates</h3>
+          <h2 className="text-sm font-semibold">Image updates</h2>
           <p className="text-xs text-[var(--text-secondary)]">
             {update.auto
               ? `On. Each night between ${hour(update.windowHourUTC)} and ${hour(update.windowHourUTC + 4)} UTC, kuso moves this addon onto the newest build of its version once that build is scanned and has no more fixable critical/high findings. The version never changes. The new image is pulled first, so the restart itself is short; with the connection pooler on, pooled queries wait through it instead of failing.`

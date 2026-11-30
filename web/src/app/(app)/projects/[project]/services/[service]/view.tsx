@@ -36,10 +36,6 @@ export function ServicePageView() {
     if (moveTo) router.replace(moveTo, { scroll: false });
   }, [moveTo, router]);
 
-  useEffect(() => {
-    if (service) document.title = `${service} · ${project} · kuso`;
-  }, [service, project]);
-
   const changeTab = useCallback(
     (next: string) => {
       const q = new URLSearchParams(search?.toString() ?? "");

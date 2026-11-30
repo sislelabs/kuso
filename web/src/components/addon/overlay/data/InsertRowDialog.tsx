@@ -109,13 +109,13 @@ export function InsertRowDialog({
               const kind = inputKindFor(c);
               return (
                 <div key={c.name} className="grid grid-cols-[140px_1fr] items-start gap-2">
-                  <label className="pt-1.5 font-mono text-xs text-[var(--text-secondary)]">
+                  <p className="pt-1.5 font-mono text-xs text-[var(--text-secondary)]">
                     {c.name}
                     <span className="block text-xs text-[var(--text-tertiary)]">
                       {c.dataType}
                       {c.default ? " · has default" : c.nullable ? " · nullable" : " · required"}
                     </span>
-                  </label>
+                  </p>
                   <div className="space-y-0.5">
                     <div className="flex items-center gap-1">
                       <label className="flex items-center gap-1 font-mono text-xs text-[var(--text-tertiary)]">
@@ -144,6 +144,7 @@ export function InsertRowDialog({
                       (kind === "bool" || kind === "enum" ? (
                         <Select
                           size="sm"
+                          aria-label={c.name}
                           value={fs.raw}
                           onChange={(e) => set(c.name, { raw: e.target.value })}
                           className="font-mono"
@@ -157,6 +158,7 @@ export function InsertRowDialog({
                         </Select>
                       ) : kind === "json" ? (
                         <textarea
+                          aria-label={c.name}
                           value={fs.raw}
                           onChange={(e) => set(c.name, { raw: e.target.value })}
                           rows={2}
@@ -166,6 +168,7 @@ export function InsertRowDialog({
                         />
                       ) : (
                         <input
+                          aria-label={c.name}
                           value={fs.raw}
                           onChange={(e) => set(c.name, { raw: e.target.value })}
                           inputMode={kind === "number" ? "decimal" : undefined}

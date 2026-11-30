@@ -212,15 +212,23 @@ export function TableGrid({
         <table className="w-full text-left font-mono text-xs">
           <thead className="sticky top-0 bg-[var(--bg-secondary)] text-[var(--text-tertiary)]">
             <tr>
-              {editable && <th className="w-8 border-b border-[var(--border-subtle)] px-2 py-1.5" />}
+              {editable && (
+                <th className="w-8 border-b border-[var(--border-subtle)] px-2 py-1.5">
+                  <span className="sr-only">Row actions</span>
+                </th>
+              )}
               {data.columns.map((c) => (
                 <th
                   key={c}
-                  className="cursor-pointer border-b border-[var(--border-subtle)] px-2 py-1.5 font-medium hover:text-[var(--text-secondary)]"
-                  onClick={() => toggleSort(c)}
+                  className="border-b border-[var(--border-subtle)] px-2 py-1 font-medium"
+                  aria-sort={orderBy === c ? (dir === "asc" ? "ascending" : "descending") : undefined}
                   title={colByName.get(c)?.dataType}
                 >
-                  <span className="inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => toggleSort(c)}
+                    className="inline-flex min-h-6 items-center gap-1 rounded-sm hover:text-[var(--text-secondary)]"
+                  >
                     {pk.includes(c) && <span className="text-[var(--warning)]">★</span>}
                     {c}
                     {orderBy === c &&
@@ -229,7 +237,7 @@ export function TableGrid({
                       ) : (
                         <ArrowDown className="h-3 w-3" />
                       ))}
-                  </span>
+                  </button>
                 </th>
               ))}
             </tr>
@@ -279,7 +287,7 @@ export function TableGrid({
                       ) : (
                         <div className="px-2 py-1 text-[var(--text-secondary)]">
                           {isNull ? (
-                            <span className="italic text-[var(--text-tertiary)]/60">null</span>
+                            <span className="italic text-[var(--text-tertiary)]">null</span>
                           ) : cell.length > 200 ? (
                             cell.slice(0, 200) + "…"
                           ) : (

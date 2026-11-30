@@ -76,10 +76,10 @@ export function VulnSettingsForm({ initial }: { initial: VulnScanSettings }) {
               value={m.id}
               checked={draft.mode === m.id}
               onChange={() => set("mode", m.id)}
-              className="mt-0.5 accent-[var(--accent)]"
+              className="mt-1 size-3.5 shrink-0 accent-[var(--accent)]"
             />
-            <span>
-              <span className="text-sm font-medium">{m.label}</span>
+            <span className="min-w-0">
+              <span className="block text-sm font-medium">{m.label}</span>
               <span className="mt-0.5 block text-xs text-[var(--text-secondary)]">{m.hint}</span>
             </span>
           </label>
@@ -95,7 +95,7 @@ export function VulnSettingsForm({ initial }: { initial: VulnScanSettings }) {
             type="checkbox"
             checked={draft.scanAddons}
             onChange={(e) => set("scanAddons", e.target.checked)}
-            className="h-4 w-4 accent-[var(--accent)]"
+            className="size-4 shrink-0 accent-[var(--accent)]"
           />
           Scan addon images nightly (postgres, redis, …)
         </label>
@@ -105,7 +105,7 @@ export function VulnSettingsForm({ initial }: { initial: VulnScanSettings }) {
             checked={draft.autoUpdateAddons && draft.scanAddons}
             disabled={!draft.scanAddons}
             onChange={(e) => set("autoUpdateAddons", e.target.checked)}
-            className="mt-0.5 h-4 w-4 accent-[var(--accent)]"
+            className="mt-0.5 size-4 shrink-0 accent-[var(--accent)]"
           />
           <span>
             Auto-update addon images
@@ -123,7 +123,7 @@ export function VulnSettingsForm({ initial }: { initial: VulnScanSettings }) {
             type="checkbox"
             checked={draft.scanPlatform}
             onChange={(e) => set("scanPlatform", e.target.checked)}
-            className="h-4 w-4 accent-[var(--accent)]"
+            className="size-4 shrink-0 accent-[var(--accent)]"
           />
           Scan platform images nightly (kuso, operator, traefik, …)
         </label>

@@ -1008,7 +1008,6 @@ const LogRow = memo(function LogRow({
           "shrink-0 select-none tabular-nums text-[var(--text-tertiary)] max-sm:w-auto",
           withDate ? "w-[10.5rem]" : r.approx ? "w-[7.5rem]" : "w-[6.5rem]",
           (r.cont || r.backlog) && "max-sm:hidden",
-          r.backlog && "opacity-60",
         )}
         title={
           r.backlog
@@ -1022,7 +1021,7 @@ const LogRow = memo(function LogRow({
       </span>
       <span
         className={cn("w-7 shrink-0 select-none text-xs font-semibold leading-[1.85] max-sm:w-auto", meta.text, (r.cont || r.level === "none") && "max-sm:hidden")}
-        aria-label={r.level === "none" ? undefined : `level ${r.level}`}
+        aria-hidden={r.level === "none" || undefined}
       >
         {r.cont ? "" : meta.label}
       </span>
@@ -1159,13 +1158,13 @@ function ArrivalCell({ ts }: { ts: string }) {
   );
 }
 
-// HH:MM:SS with the milliseconds de-emphasised.
+// HH:MM:SS, with milliseconds where there is room.
 function ClockCell({ ts }: { ts: string }) {
   const s = fmtClock(ts, false);
   return (
     <>
       {s.slice(0, 8)}
-      <span className="opacity-60 max-sm:hidden">{s.slice(8)}</span>
+      <span className="max-sm:hidden">{s.slice(8)}</span>
     </>
   );
 }
@@ -1308,8 +1307,8 @@ function StatusLine({
     return (
       <div className="flex min-w-0 items-center gap-2 text-xs text-[var(--text-secondary)]">
         <span aria-hidden className={cn("h-2 w-2 shrink-0 rounded-full", state.dot)} />
-        <span className="font-medium text-[var(--text-primary)]">{state.text}</span>
-        <span className="text-[var(--text-tertiary)]">· {shown}</span>
+        <span className="shrink-0 font-medium text-[var(--text-primary)]">{state.text}</span>
+        <span className="min-w-0 truncate text-[var(--text-tertiary)]" title={shown}>· {shown}</span>
         {approxTimes && <ArrivalTimesInfo label="≈ times" />}
         {(connection === "reconnecting" || connection === "ended" || connection === "failed") && (
           <button type="button" onClick={onReconnect} className="inline-flex items-center gap-1 rounded px-1 text-[var(--text-primary)] underline-offset-2 hover:underline">
@@ -1357,7 +1356,7 @@ function StatusLine({
 
 function LoadingRows() {
   return (
-    <div className="space-y-1.5 px-3 py-2" aria-label="Loading logs">
+    <div role="status" className="space-y-1.5 px-3 py-2" aria-label="Loading logs">
       {[72, 54, 88, 40, 66, 80, 48].map((w, i) => (
         <div key={i} className="flex gap-3">
           <div className="h-3.5 w-[6.5rem] animate-pulse rounded bg-[var(--bg-tertiary)] motion-reduce:animate-none" />

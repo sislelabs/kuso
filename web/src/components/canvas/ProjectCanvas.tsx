@@ -14,7 +14,6 @@ import {
   type OnNodesChange,
   type Connection,
   type ReactFlowInstance,
-  type BuiltInEdge,
   type Viewport,
   ConnectionMode,
   applyNodeChanges,
@@ -43,6 +42,7 @@ import {
   type ContextMenuEntry,
 } from "./CanvasContextMenu";
 import { planConnection } from "./connect";
+import { RoutedEdge } from "./RoutedEdge";
 import { assignPorts, nextInDirection, readingOrder, type Box, type Direction, type EdgePorts } from "./geometry";
 import { useLatestBuilds, useProjectCrons } from "@/features/services";
 import { useServiceBadges } from "./useServiceBadges";
@@ -83,6 +83,8 @@ import { toastError } from "@/lib/errors";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { peekWidthNow } from "@/components/service/workspace/PeekFrame";
+
+const edgeTypes = { routed: RoutedEdge };
 
 const nodeTypes = {
   service: ServiceNode,
@@ -622,7 +624,7 @@ export function ProjectCanvas({
   // Keyboard on the canvas. "?" is global; the Canvas group is
   // registered so the help dialog lists these keys (CANVAS_SHORTCUTS).
   useCanvasShortcuts();
-  const rf = useRef<ReactFlowInstance<Node, BuiltInEdge> | null>(null);
+  const rf = useRef<ReactFlowInstance<Node, Edge> | null>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
   // Set once the user pans or zooms; from then on nothing refits.
   const userMovedRef = useRef(false);
@@ -1345,8 +1347,9 @@ export function ProjectCanvas({
                   : undefined,
           },
         }))}
-        edges={litLast(visibleEdges, hotNodes).map((e) => styleEdge(e, hotNodes, ports))}
+        edges={litLast(visibleEdges, hotNodes).map((e) => styleEdge(e, hotNodes, ports, boxes))}
         nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
         onNodesChange={onNodesChange}
         onNodeClick={onNodeClick}
         onPaneClick={onPaneClick}
@@ -1753,15 +1756,15 @@ const EDGE_COLOR: Record<EdgeData["kind"], string> = {
 // busy graph reads as separate lanes instead of one overlapping bundle.
 // Mounted-but-unreferenced addon edges stay faint at rest.
 // Never animated — a moving dash read as "in progress" on every edge.
-function styleEdge(e: Edge, hot: Set<string>, ports: Map<string, EdgePorts>): BuiltInEdge {
+function styleEdge(e: Edge, hot: Set<string>, ports: Map<string, EdgePorts>, boxes: readonly Box[]): Edge {
   const d = (e.data ?? { kind: "ref" }) as EdgeData;
   const lit = hot.has(e.source) || hot.has(e.target);
   const dimmed = hot.size > 0 && !lit;
   const p = ports.get(e.id);
   return {
     ...e,
-    type: "smoothstep",
-    pathOptions: { borderRadius: 18, offset: 24, stepPosition: p?.stepPosition ?? 0.5 },
+    type: "routed",
+    data: { ...e.data, stepPosition: p?.stepPosition ?? 0.5, boxes },
     sourceHandle: p?.sourceHandle,
     targetHandle: p?.targetHandle,
     animated: false,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,6 +16,8 @@ import { CronPolicyFields } from "@/components/cron/CronPolicyFields";
 import { policyCreateFields, policyForm } from "@/components/cron/cronPatch";
 import { cn } from "@/lib/utils";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { EmptyState } from "@/components/shared/EmptyState";
+import { StatusChip } from "@/components/ui/status-chip";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
 
 interface Props {
@@ -42,6 +44,11 @@ export function ServiceCronsPanel({ project, service, defaultAdding }: Props) {
   const canWrite = useCanOnProject(project, Perms.ServicesWrite);
   const canCreate = useCanOnProject(project, Perms.SecretsRead);
   const [adding, setAdding] = useState(!!defaultAdding && canCreate);
+  const addRef = useRef<HTMLButtonElement>(null);
+  const closeForm = () => {
+    setAdding(false);
+    addRef.current?.focus();
+  };
 
   // Shared with the overlay shell's tab-visibility logic: same query
   // key + queryFn, so opening the Crons tab doesn't double-fetch the
@@ -49,16 +56,18 @@ export function ServiceCronsPanel({ project, service, defaultAdding }: Props) {
   const list = useServiceCrons(project, service);
 
   return (
-    <div className="space-y-3 p-5">
+    <div className="space-y-3">
       <header className="flex items-center justify-between">
         <div>
-          <h3 className="font-mono text-sm font-medium">Crons</h3>
-          <p className="text-xs text-[var(--text-tertiary)]">
+          <h2 className="text-sm font-semibold text-[var(--text-primary)]">Crons</h2>
+          <p className="text-xs text-[var(--text-secondary)]">
             Recurring jobs that run the parent service&apos;s image with a custom command.
           </p>
         </div>
-        {canCreate && !adding && (
-          <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
+        {/* Stays mounted while the form is open so focus has somewhere to
+            come back to. */}
+        {canCreate && (
+          <Button ref={addRef} size="sm" variant="outline" aria-expanded={adding} onClick={() => setAdding(true)}>
             <Plus className="h-3.5 w-3.5" /> Add cron
           </Button>
         )}
@@ -68,9 +77,9 @@ export function ServiceCronsPanel({ project, service, defaultAdding }: Props) {
         <CronCreateForm
           project={project}
           service={service}
-          onClose={() => setAdding(false)}
+          onClose={closeForm}
           onCreated={() => {
-            setAdding(false);
+            closeForm();
             qc.invalidateQueries({
               queryKey: ["projects", project],
             });
@@ -84,16 +93,11 @@ export function ServiceCronsPanel({ project, service, defaultAdding }: Props) {
         <QueryErrorState what="crons" error={list.error} onRetry={() => void list.refetch()} />
       ) : (list.data ?? []).length === 0 ? (
         adding ? null : (
-          <div className="flex flex-col items-center gap-2 rounded-md border border-dashed border-[var(--border-subtle)] px-4 py-6 text-center text-xs text-[var(--text-tertiary)]">
-            No crons yet.
-            {canCreate ? (
-              <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
-                <Plus className="h-3.5 w-3.5" /> Add cron
-              </Button>
-            ) : (
-              <span className="font-mono text-xs">Adding a cron requires the admin role.</span>
-            )}
-          </div>
+          <EmptyState
+            size="sm"
+            title="No crons yet"
+            description={canCreate ? undefined : "Adding a cron requires the admin role."}
+          />
         )
       ) : (
         <ul className="divide-y divide-[var(--border-subtle)] rounded-md border border-[var(--border-subtle)]">
@@ -178,9 +182,7 @@ function CronRow({
           </span>
         </button>
         {cron.spec.suspend && (
-          <span className="rounded bg-[var(--warning-subtle)] px-1.5 py-0.5 font-mono text-xs text-[var(--warning)]">
-            suspended
-          </span>
+          <StatusChip tone="warning">Paused</StatusChip>
         )}
         {canWrite && (
           <div className="flex items-center gap-1">
@@ -356,7 +358,7 @@ function CronCreateForm({
       className="space-y-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-3"
     >
       <div className="flex items-center justify-between">
-        <p className="text-xs font-medium text-[var(--text-tertiary)]">
+        <p className="text-sm font-medium text-[var(--text-primary)]">
           New cron
         </p>
         <button
@@ -369,13 +371,16 @@ function CronCreateForm({
         </button>
       </div>
       <Input
+        aria-label="Cron name"
+        autoFocus
         value={name}
         onChange={(e) => setName(e.target.value)}
-        placeholder="cron name (e.g. nightly-cleanup)"
+        placeholder="Name, e.g. nightly-cleanup"
         className="h-7 font-mono text-xs"
       />
       <CronPicker value={schedule} onChange={setSchedule} />
       <Input
+        aria-label="Command"
         value={cmd}
         onChange={(e) => setCmd(e.target.value)}
         placeholder="rails runner Cleanup.run    OR    sh -c &quot;curl … &amp;&amp; …&quot;"
@@ -385,9 +390,9 @@ function CronCreateForm({
         type="button"
         onClick={() => setShowOptions((v) => !v)}
         aria-expanded={showOptions}
-        className="font-mono text-xs text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
+        className="text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
       >
-        {showOptions ? "− fewer options" : "+ more options"}
+        {showOptions ? "Fewer options" : "More options"}
       </button>
       {showOptions && (
         <div className="space-y-2">

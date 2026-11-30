@@ -85,6 +85,17 @@ function compact(n: number): string {
   return String(Math.round(n));
 }
 
+function PendingCell({ label }: { label: string }) {
+  return (
+    <div className={cell}>
+      <div className="min-w-0">
+        <div className={big}>—</div>
+        <div className={small}>{label}</div>
+      </div>
+    </div>
+  );
+}
+
 export interface FleetStripCapacity {
   label: string;
   memUsed: number;
@@ -108,6 +119,7 @@ export function FleetStrip({
   errorsStale,
   topErrorProject,
   pulse,
+  loading,
   capacity,
   fallbackLastDeploy,
   vulns,
@@ -125,6 +137,9 @@ export function FleetStrip({
   errorsStale: boolean;
   topErrorProject: { name: string; count: number } | undefined;
   pulse: ProjectsPulse | undefined;
+  // Reads that can add a cell are still running: hold their places so the
+  // strip doesn't re-wrap and push the grid down when they land.
+  loading: boolean;
   capacity: FleetStripCapacity | undefined;
   fallbackLastDeploy: { name: string; at: string } | undefined;
   vulns: FleetRead<FleetVulns>;
@@ -161,6 +176,7 @@ export function FleetStrip({
         </div>
       )}
 
+      {show("requests") && loading && !pulse && <PendingCell label="requests, last 24h" />}
       {show("requests") && requests && requestTotal !== undefined && (
         <Link href="/insights?v=compare&m=requests" className={cn(cell, cellLink)}>
           <div className="min-w-0">
@@ -186,7 +202,7 @@ export function FleetStrip({
             <div className={small}>
               {errors && topErrorProject ? (
                 <>
-                  errors, {topErrorProject.count === errors ? "all" : "most"} from{" "}
+                  {errors === 1 ? "error" : "errors"}, {topErrorProject.count === errors ? "all" : "most"} from{" "}
                   <Link href={`/projects/${topErrorProject.name}`} className={inlineLink}>
                     {topErrorProject.name}
                   </Link>
@@ -286,6 +302,7 @@ export function FleetStrip({
         </Link>
       )}
 
+      {show("capacity") && loading && !capacity && <PendingCell label="memory in use" />}
       {show("capacity") && capacity && capacity.memUsed > 0 && (
         <Link href="/insights?v=compare&m=memory" className={cn(cell, cellLink)}>
           <div className="min-w-0">

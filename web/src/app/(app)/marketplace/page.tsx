@@ -160,7 +160,7 @@ function Marketplace() {
       ) : market.isError ? (
         <QueryErrorState what="the marketplace" error={market.error} onRetry={() => void market.refetch()} />
       ) : filtered.length === 0 ? (
-        <div className="flex flex-col items-center rounded-lg border border-dashed border-[var(--border-subtle)] px-6 py-14 text-center">
+        <div className="flex flex-col items-center rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-secondary)]/60 px-6 py-14 text-center">
           <SearchX className="h-6 w-6 text-[var(--text-tertiary)]" aria-hidden />
           <p className="mt-3 text-sm font-medium text-[var(--text-primary)]">No apps match</p>
           <p className="mt-1 text-[13px] text-[var(--text-secondary)]">Try another search or category.</p>

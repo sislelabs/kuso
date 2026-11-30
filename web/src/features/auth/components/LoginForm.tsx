@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useLogin } from "../hooks";
 import { loginSchema } from "../schemas";
-import { isCodeRequired, loginErrorMessage } from "../loginError";
+import { isBadCredentials, isCodeRequired, loginErrorMessage } from "../loginError";
 
 export function LoginForm() {
   const login = useLogin();
@@ -17,6 +17,7 @@ export function LoginForm() {
   // is reserved for server-side outcomes (bad credentials, network).
   const [fieldErrors, setFieldErrors] = useState<{ username?: string; password?: string }>({});
   const [formError, setFormError] = useState<string | null>(null);
+  const [badCredentials, setBadCredentials] = useState(false);
   // null until the server asks for a two-factor code.
   const [code, setCode] = useState<string | null>(null);
   const usernameRef = useRef<HTMLInputElement>(null);
@@ -25,6 +26,7 @@ export function LoginForm() {
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     setFormError(null);
+    setBadCredentials(false);
     const parsed = loginSchema.safeParse({ username, password });
     if (!parsed.success) {
       const flat = parsed.error.flatten().fieldErrors;
@@ -46,6 +48,7 @@ export function LoginForm() {
         return;
       }
       setFormError(loginErrorMessage(e));
+      setBadCredentials(isBadCredentials(e));
     }
   }
 
@@ -64,11 +67,12 @@ export function LoginForm() {
             setCode(null);
             setFieldErrors((prev) => (prev.username ? { ...prev, username: undefined } : prev));
           }}
-          aria-invalid={fieldErrors.username ? true : undefined}
+          aria-invalid={fieldErrors.username || badCredentials ? true : undefined}
+          aria-describedby={fieldErrors.username ? "username-error" : badCredentials ? "login-error" : undefined}
           required
         />
         {fieldErrors.username && (
-          <p role="alert" className="font-mono text-xs text-[var(--error)]">
+          <p id="username-error" role="alert" className="text-sm text-[var(--error)]">
             {fieldErrors.username}
           </p>
         )}
@@ -86,11 +90,12 @@ export function LoginForm() {
             setPassword(e.target.value);
             setFieldErrors((prev) => (prev.password ? { ...prev, password: undefined } : prev));
           }}
-          aria-invalid={fieldErrors.password ? true : undefined}
+          aria-invalid={fieldErrors.password || badCredentials ? true : undefined}
+          aria-describedby={fieldErrors.password ? "password-error" : badCredentials ? "login-error" : undefined}
           required
         />
         {fieldErrors.password && (
-          <p role="alert" className="font-mono text-xs text-[var(--error)]">
+          <p id="password-error" role="alert" className="text-sm text-[var(--error)]">
             {fieldErrors.password}
           </p>
         )}
@@ -100,6 +105,8 @@ export function LoginForm() {
           <Label htmlFor="code">Two-factor code</Label>
           <Input
             id="code"
+            aria-describedby={formError ? "code-hint login-error" : "code-hint"}
+            aria-invalid={formError ? true : undefined}
             name="code"
             autoComplete="one-time-code"
             autoFocus
@@ -108,18 +115,18 @@ export function LoginForm() {
             className="font-mono"
             required
           />
-          <p className="text-xs text-[var(--text-secondary)]">
+          <p id="code-hint" className="text-xs text-[var(--text-secondary)]">
             From your authenticator app, or one of your recovery codes.
           </p>
         </div>
       )}
       {formError && (
-        <p role="alert" className="font-mono text-xs text-[var(--error)]">
+        <p id="login-error" role="alert" className="text-sm text-[var(--error)]">
           {formError}
         </p>
       )}
       <Button type="submit" className="w-full" disabled={login.isPending}>
-        {login.isPending ? "signing in…" : "Sign in"}
+        {login.isPending ? "Signing in…" : "Sign in"}
       </Button>
     </form>
   );

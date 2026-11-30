@@ -95,7 +95,7 @@ export function TopNav() {
 
   return (
     <header className="sticky top-0 z-40 flex h-12 shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-primary)] pr-2 sm:gap-3 sm:pr-3 lg:pr-4">
-      <nav aria-label="Location" className="flex h-full min-w-0 items-center gap-2 sm:gap-3">
+      <nav aria-label="Location" className="flex h-full min-w-0 items-center gap-2 sm:shrink-0 sm:gap-3">
         {/* The mark sits in its own cell, like the corner of a title block. */}
         <Link
           href="/projects"
@@ -357,7 +357,7 @@ function ProjectPicker({ currentProject }: { currentProject: string }) {
         ) : (
           <LayoutGrid className="size-3.5 shrink-0 text-[var(--text-tertiary)]" aria-hidden />
         )}
-        <span className="truncate max-w-[34vw] sm:max-w-[200px]">{label}</span>
+        <span className="truncate max-w-[34vw] sm:max-w-[96px] lg:max-w-[140px] xl:max-w-[200px]">{label}</span>
         <ChevronDown className="size-3.5 shrink-0 text-[var(--text-tertiary)]" aria-hidden />
       </PopoverTrigger>
       <PopoverContent align="start" className="w-72 gap-0 rounded-md p-0">
@@ -520,7 +520,7 @@ function EnvironmentSwitcher({ project }: { project: string }) {
                 ? "Preview environment:"
                 : "Environment:"}
           </span>
-          <span className="truncate max-w-[88px] text-[13px] sm:max-w-[160px]">{currentEnv}</span>
+          <span className="truncate max-w-[88px] text-[13px] lg:max-w-[120px] xl:max-w-[160px]">{currentEnv}</span>
           <ChevronDown className="size-3.5 text-[var(--text-tertiary)]" aria-hidden />
         </PopoverTrigger>
         <PopoverContent align="start" className="w-72 gap-0 rounded-md p-0">

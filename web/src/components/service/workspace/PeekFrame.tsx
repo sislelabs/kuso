@@ -147,7 +147,7 @@ export function PeekFrame({
             transition={{ type: "spring", stiffness: 320, damping: 34, mass: 0.8 }}
             style={{ "--peek-w": `${shown}px` } as React.CSSProperties}
             className={cn(
-              "relative z-10 ml-auto flex h-full w-full flex-col bg-[var(--bg-primary)] shadow-[var(--shadow-lg)] sm:max-w-[var(--peek-w)] sm:border-l sm:border-[var(--border-subtle)]",
+              "relative z-10 ml-auto flex h-full w-full flex-col short:overflow-y-auto bg-[var(--bg-primary)] shadow-[var(--shadow-lg)] sm:max-w-[var(--peek-w)] sm:border-l sm:border-[var(--border-subtle)]",
               dragging && "select-none",
             )}
           >

@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { ArrowRight, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { EmptyState } from "@/components/shared/EmptyState";
 import { cn } from "@/lib/utils";
 import {
   SEVERITIES,
@@ -49,7 +50,7 @@ function FilterChip({
       aria-pressed={active}
       onClick={onClick}
       className={cn(
-        "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-xs transition-colors",
+        "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs transition-colors",
         active
           ? "border-[var(--border-strong)] bg-[var(--bg-tertiary)] text-[var(--text-primary)]"
           : "border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]",
@@ -101,26 +102,22 @@ export function FindingsTable({
             onClick={() => toggleSeverity(s)}
             className={severities.has(s) ? SEVERITY_TONE[s].text : undefined}
           >
-            {s.toLowerCase()} <span className="text-[var(--text-tertiary)]">{counts[s]}</span>
+            {s.charAt(0) + s.slice(1).toLowerCase()} <span className="tabular-nums text-[var(--text-tertiary)]">{counts[s]}</span>
           </FilterChip>
         ))}
         <span className="mx-1 h-4 w-px bg-[var(--border-subtle)]" />
         <FilterChip active={fixableOnly} onClick={() => setFixableOnly((v) => !v)}>
-          fixable only
+          Fixable only
         </FilterChip>
         <FilterChip active={showIgnored} onClick={() => setShowIgnored((v) => !v)}>
-          show ignored
+          Show ignored
         </FilterChip>
       </div>
 
       {findings.length === 0 ? (
-        <p className="rounded-md border border-dashed border-[var(--border-subtle)] p-6 text-center text-sm text-[var(--text-secondary)]">
-          No known vulnerabilities in this image.
-        </p>
+        <EmptyState size="sm" title="No known vulnerabilities in this image" />
       ) : visible.length === 0 ? (
-        <p className="rounded-md border border-dashed border-[var(--border-subtle)] p-6 text-center text-sm text-[var(--text-secondary)]">
-          No findings match these filters.
-        </p>
+        <EmptyState size="sm" title="No findings match these filters" />
       ) : (
         <div className="rounded-md border border-[var(--border-subtle)]">
           <Table>
@@ -131,7 +128,11 @@ export function FindingsTable({
                 <TableHead>Package</TableHead>
                 <TableHead>Installed → fixed</TableHead>
                 <TableHead>Title</TableHead>
-                {onIgnore && <TableHead className="w-20" />}
+                {onIgnore && (
+                  <TableHead className="w-20">
+                    <span className="sr-only">Actions</span>
+                  </TableHead>
+                )}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -151,21 +152,21 @@ export function FindingsTable({
                           className="inline-flex items-center gap-0.5 text-xs text-[var(--text-tertiary)]"
                           title="Ignored: excluded from the deploy gate and alerts"
                         >
-                          <EyeOff className="h-3 w-3" /> ignored
+                          <EyeOff className="h-3 w-3" /> Ignored
                         </span>
                       )}
                     </div>
                   </TableCell>
-                  <TableCell>
-                    <span className="font-mono text-xs" title={f.target}>
+                  <TableCell className="max-w-56 whitespace-normal">
+                    <span className="font-mono text-xs [overflow-wrap:anywhere]" title={f.target}>
                       {f.pkgName}
                     </span>
                     <span className="ml-1 text-xs text-[var(--text-tertiary)]">{f.pkgType}</span>
                   </TableCell>
-                  <TableCell>
-                    <span className="inline-flex items-center gap-1 font-mono text-xs">
+                  <TableCell className="max-w-64 whitespace-normal">
+                    <span className="inline-flex flex-wrap items-center gap-x-1 font-mono text-xs [overflow-wrap:anywhere]">
                       {f.installedVersion}
-                      <ArrowRight className="h-3 w-3 text-[var(--text-tertiary)]" />
+                      <ArrowRight aria-hidden className="h-3 w-3 shrink-0 text-[var(--text-tertiary)]" />
                       {isFixable(f) ? (
                         <span className="text-[var(--success)]">{f.fixedVersion}</span>
                       ) : (
@@ -173,8 +174,8 @@ export function FindingsTable({
                       )}
                     </span>
                   </TableCell>
-                  <TableCell className="max-w-[320px]">
-                    <span className="line-clamp-2 text-xs text-[var(--text-secondary)]" title={f.title}>
+                  <TableCell className="whitespace-normal">
+                    <span className="line-clamp-2 min-w-40 text-xs text-[var(--text-secondary)]" title={f.title}>
                       {f.title ?? ""}
                     </span>
                   </TableCell>

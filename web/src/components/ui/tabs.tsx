@@ -269,18 +269,19 @@ export function Tabs({
 
   return (
     <div ref={containerRef} data-slot="tabs" className={cn("relative min-w-0 border-b border-[var(--border-subtle)]", mode === "more" && "pb-1", className)}>
-      {/* Invisible copy of every tab, used only to measure natural widths. */}
+      {/* Invisible copy of every tab, used only to measure natural widths.
+          Clipped, or the page could be scrolled sideways to it. */}
+      <div aria-hidden inert className="pointer-events-none invisible absolute inset-x-0 top-0 h-0 overflow-hidden">
       <div
         ref={measureRef}
-        aria-hidden
-        inert
-        className="pointer-events-none invisible absolute top-0 left-0 flex gap-1 whitespace-nowrap"
+        className="flex w-max gap-1 whitespace-nowrap"
       >
         {items.map((item) => (
           <span key={item.value} className={tabClass(size)}>
             <TabContent item={item} />
           </span>
         ))}
+      </div>
       </div>
       {mode === "scroll" ? (
         <div className="relative">

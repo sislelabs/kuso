@@ -89,7 +89,7 @@ export function PitrSection({ project, addon, canWrite }: { project: string; add
   return (
     <section className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-4">
       <header className="mb-3 flex items-center justify-between">
-        <h3 className="font-heading text-sm font-semibold tracking-tight">Point-in-time recovery</h3>
+        <h2 className="font-heading text-sm font-semibold tracking-tight">Point-in-time recovery</h2>
         {st.supported && <Badge variant={badge.variant}>{badge.label}</Badge>}
       </header>
       <div className="space-y-3">
@@ -229,7 +229,7 @@ function RestoreForm({
       }}
     >
       <div>
-        <h4 className="text-xs font-medium text-[var(--text-secondary)]">Restore to a point in time</h4>
+        <h3 className="text-xs font-medium text-[var(--text-secondary)]">Restore to a point in time</h3>
         <p className="mt-0.5 text-xs text-[var(--text-tertiary)]">
           Creates a new addon with the data as it was. {short} is not changed and no service is moved.
         </p>

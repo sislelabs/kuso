@@ -77,3 +77,13 @@ export function formatLatency(ms: number): string {
   if (ms < 1000) return `${Math.max(0, Math.round(ms))} ms`;
   return `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0).replace(/\.0$/, "")} s`;
 }
+
+// plural: "1 error", "2 errors".
+export function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n.toLocaleString()} ${n === 1 ? one : many}`;
+}
+
+// approx marks an estimate; a bound like "<0.1" is already inexact.
+export function approx(text: string): string {
+  return text.startsWith("<") ? text : `≈${text}`;
+}

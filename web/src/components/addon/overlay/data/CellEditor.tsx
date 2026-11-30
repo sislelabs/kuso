@@ -59,9 +59,9 @@ export function CellEditor({
         title="double-click to edit"
       >
         {isNull ? (
-          <span className="italic text-[var(--text-tertiary)]/60">null</span>
+          <span className="italic text-[var(--text-tertiary)]">null</span>
         ) : value === "" ? (
-          <span className="text-[var(--text-tertiary)]/40">&nbsp;</span>
+          <span className="text-[var(--text-tertiary)]">&nbsp;</span>
         ) : value.length > 200 ? (
           value.slice(0, 200) + "…"
         ) : (
@@ -84,16 +84,19 @@ export function CellEditor({
                 : "bg-[var(--bg-tertiary)] text-[var(--text-tertiary)]"
             }`}
             title="toggle NULL"
+            aria-label="NULL"
+            aria-pressed={draftNull}
           >
             ∅
           </button>
         )}
         {draftNull ? (
-          <span className="flex-1 px-1 text-xs italic text-[var(--text-tertiary)]/60">null</span>
+          <span className="flex-1 px-1 text-xs italic text-[var(--text-tertiary)]">null</span>
         ) : kind === "bool" ? (
           <Select
             size="sm"
             autoFocus
+            aria-label={`${col.name} value`}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             wrapperClassName="flex-1"
@@ -105,6 +108,7 @@ export function CellEditor({
           <Select
             size="sm"
             autoFocus
+            aria-label={`${col.name} value`}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             wrapperClassName="flex-1"
@@ -118,6 +122,7 @@ export function CellEditor({
         ) : kind === "json" ? (
           <textarea
             autoFocus
+            aria-label={`${col.name} value`}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             rows={3}
@@ -130,6 +135,7 @@ export function CellEditor({
         ) : (
           <input
             autoFocus
+            aria-label={`${col.name} value`}
             type={kind === "number" ? "text" : "text"}
             inputMode={kind === "number" ? "decimal" : undefined}
             value={draft}

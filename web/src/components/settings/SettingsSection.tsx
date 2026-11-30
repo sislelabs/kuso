@@ -101,7 +101,7 @@ export function SettingsField({
   className?: string;
 }) {
   return (
-    <div className={cn("space-y-2", className)}>
+    <div className={cn("flex flex-col gap-2", className)}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <label htmlFor={htmlFor} className="block text-sm font-medium text-[var(--text-primary)]">
@@ -111,7 +111,9 @@ export function SettingsField({
         </div>
         {aside && <div className="shrink-0">{aside}</div>}
       </div>
-      {children}
+      {/* Side by side, fields stretch to the tallest hint; the controls
+          still share one line. */}
+      <div className="mt-auto space-y-2">{children}</div>
       {error && <p className="text-xs text-[var(--error)]">{error}</p>}
     </div>
   );

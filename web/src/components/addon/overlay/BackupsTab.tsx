@@ -119,7 +119,7 @@ function BackupsHeader({
   return (
     <header className="flex flex-wrap items-center justify-between gap-3">
       <div className="min-w-0">
-        <h3 className="font-heading text-sm font-semibold tracking-tight">Backups</h3>
+        <h2 className="font-heading text-sm font-semibold tracking-tight">Backups</h2>
         {meta && <p className="mt-0.5 text-xs text-[var(--text-tertiary)]">{meta}</p>}
       </div>
       <div className="flex flex-wrap items-center gap-2">
@@ -253,7 +253,7 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
       <div className="space-y-4 p-5">
         {schedule}
         <BackupsHeader project={project} addon={addon} kind={thisAddon?.spec.kind} meta={summary.sentence} />
-        <p className="rounded-md border border-dashed border-[var(--border-subtle)] p-6 text-center text-sm text-[var(--text-tertiary)]">
+        <p className="rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-secondary)]/60 p-6 text-center text-sm text-[var(--text-secondary)]">
           {hasSchedule || sharedInstance
             ? "No backups yet. The first one lands when the schedule fires, or use Back up now at the top."
             : "No backups yet. Turn on a schedule above to back up to S3 automatically."}
@@ -510,7 +510,7 @@ function BackupScheduleEditor({
   return (
     <section className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-4">
       <header className="mb-3 flex items-center justify-between">
-        <h3 className="font-heading text-sm font-semibold tracking-tight">Schedule</h3>
+        <h2 className="font-heading text-sm font-semibold tracking-tight">Schedule</h2>
         <Badge variant={enabled ? "success" : "neutral"}>{enabled ? "On" : "Off"}</Badge>
       </header>
 

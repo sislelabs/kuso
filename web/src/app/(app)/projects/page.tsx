@@ -6,7 +6,7 @@ import Link from "next/link";
 import { DraftingGrid } from "@/components/layout/DraftingGrid";
 import { useRouter } from "next/navigation";
 import { Compass, LayoutGrid, Plus, Store } from "lucide-react";
-import { useProjects } from "@/features/projects";
+import { useProjects, useProjectsSummary } from "@/features/projects";
 import { useGithubRepos } from "@/features/github";
 import { useCan, Perms } from "@/features/auth";
 import { Button } from "@/components/ui/button";
@@ -75,14 +75,18 @@ export default function ProjectsPage() {
     {showGettingStarted && <GettingStartedCard onDismiss={dismissGettingStarted} />}
     </>
   );
-  const hasList = !isPending && !isError && !!data && count > 0;
+  // The strip and problem list above the grid come from the summary; drawing
+  // the grid first would shove it down when they land.
+  const summary = useProjectsSummary();
+  const settling = !isPending && count > 0 && !summary.isFetched;
+  const hasList = !isPending && !isError && !!data && count > 0 && !settling;
 
   return (
     <div className="mx-auto max-w-[96rem] px-4 py-6 sm:px-6 lg:px-10 lg:py-9">
       {!hasList && header("Projects", "Each project is one product. Connect a repo and kuso builds it on every push.")}
 
 
-      {isPending && (
+      {(isPending || settling) && (
         <>
           <div className="mb-6 h-10 w-full border-b border-[var(--border-subtle)]" />
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(17.5rem,1fr))] gap-4" aria-busy="true" aria-label="Loading projects">
