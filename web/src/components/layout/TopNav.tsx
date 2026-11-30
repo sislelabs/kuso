@@ -66,13 +66,12 @@ import { buildCardModel } from "@/components/project/list/projectCardModel";
 import { useTheme } from "next-themes";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Kbd } from "@/components/ui/kbd";
-import { openShortcutsHelp } from "@/lib/shortcuts";
+import { openShortcutsHelp, useSingleKeyShortcuts } from "@/lib/shortcuts";
 import { classifyError } from "@/lib/error-kind";
 import { NotificationsButton } from "./Notifications";
 import { useQueryClient } from "@tanstack/react-query";
 import { ServersPopover } from "./ServersPopover";
 import { CommandTrigger } from "@/components/command/CommandPalette";
-import { useRovingToolbar } from "./useRovingToolbar";
 import { NewEnvironmentDialog } from "./NewEnvironmentDialog";
 
 // TopNav is the persistent shell across every authenticated page. Left:
@@ -91,7 +90,6 @@ export function TopNav() {
   const projectQuery = useProject(currentProject);
   const projectMissing = projectQuery.isError && classifyError(projectQuery.error) === "not-found";
   const projectScoped = !!currentProject && !settingsCrumbs && !projectMissing;
-  const toolbarRef = useRovingToolbar<HTMLDivElement>();
 
   return (
     <header className="sticky top-0 z-40 flex h-12 shrink-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-primary)] pr-2 sm:gap-3 sm:pr-3 lg:pr-4">
@@ -166,7 +164,7 @@ export function TopNav() {
       />
 
       {/* One tab stop for the global actions; arrows move along the row. */}
-      <div ref={toolbarRef} role="toolbar" aria-label="Global actions" className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
+      <div role="group" aria-label="Global actions" className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
         {/* Search + global actions live in the bottom bar on phones. */}
         <div className="hidden w-64 xl:block 2xl:w-80">
           <CommandTrigger wide />
@@ -674,6 +672,7 @@ function EnvironmentSwitcher({ project }: { project: string }) {
 }
 
 function UserMenu() {
+  const singleKeys = useSingleKeyShortcuts();
   const { data: session } = useSession();
   const signOut = useSignOut();
   const user = session?.user;
@@ -730,7 +729,7 @@ function UserMenu() {
         >
           <Keyboard className="size-4" aria-hidden />
           <span className="flex-1">Keyboard shortcuts</span>
-          <Kbd>?</Kbd>
+          {singleKeys && <Kbd>?</Kbd>}
         </button>
         <ThemeRow />
         <div className="my-1 h-px bg-[var(--border-subtle)]" />
