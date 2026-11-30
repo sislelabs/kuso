@@ -207,4 +207,8 @@ data:
     {{- .Files.Get "files/pitr-fetch.sh" | nindent 4 }}
   pitr-recover.sh: |
     {{- .Files.Get "files/pitr-recover.sh" | nindent 4 }}
+  {{- if .Values.restoreFrom.finished }}
+  # Here rather than in the pod template, which must not change.
+  finished: "true"
+  {{- end }}
 {{- end }}
