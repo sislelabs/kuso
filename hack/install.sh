@@ -125,6 +125,8 @@ Flags / env:
   --no-dns-check (KUSO_SKIP_DNS_CHECK=1) skip the pre-flight DNS resolve
   --github-wizard (KUSO_GITHUB_WIZARD=1) interactive GitHub App setup
   KUSO_ADMIN_PASSWORD                    override the generated admin password
+  KUSO_BLOCK_NODE_IPS=on|off             keep app pods and builds off the nodes'
+                                         public IPs (default on for fresh installs)
   KUSO_SKIP_K3S=1                        assume k3s + traefik already installed
   KUSO_K3S_VERSION                       pin the k3s release (default: v1.36.6+k3s1)
   KUSO_TCP_PROXY_PORTS                   traefik entrypoint pool for addon
@@ -1466,6 +1468,8 @@ kubectl delete clusterrolebinding kuso-server-cluster-admin --ignore-not-found 2
 # rewrite to whatever the user requested via --server-version. The
 # regex matches `kuso-server-go:vX.Y.Z` regardless of the embedded
 # tag so an upgrade-via-install works without surgery on the YAML.
+FRESH_SERVER=0
+kubectl get deployment kuso-server -n kuso >/dev/null 2>&1 || FRESH_SERVER=1
 kuso_manifest "deploy/server-go.yaml" \
   | sed -E "s|kuso-server-go:v[0-9]+\\.[0-9]+\\.[0-9]+([-A-Za-z0-9.]*)?|kuso-server-go:${KUSO_SERVER_IMAGE_REF}|g" \
   | kubectl apply -f - >/dev/null
@@ -1487,6 +1491,20 @@ if [[ -n "${PUBLIC_IP:-}" ]]; then
   kubectl set env deployment/kuso-server -n kuso \
     "KUSO_K3S_URL=https://${PUBLIC_IP}:6443" >/dev/null 2>&1 \
     || warn "could not set KUSO_K3S_URL (node-join will fall back to the ClusterIP)"
+fi
+
+# Keep app pods and builds off the nodes' public IPs. Only on a fresh
+# install with the k3s + Traefik set up above, where a call to an app's own
+# domain is rewritten to Traefik before NetworkPolicy; an existing install
+# may have pods that use a node IP, and switches it on with
+#   kuso instance-config network-settings set blockNodeIPs=true
+if [[ "$FRESH_SERVER" == "1" && "${KUSO_SKIP_K3S:-0}" != "1" && -z "${KUSO_BLOCK_NODE_IPS:-}" ]]; then
+  KUSO_BLOCK_NODE_IPS=on
+fi
+if [[ -n "${KUSO_BLOCK_NODE_IPS:-}" ]]; then
+  kubectl set env deployment/kuso-server -n kuso \
+    "KUSO_BLOCK_NODE_IPS=${KUSO_BLOCK_NODE_IPS}" >/dev/null 2>&1 \
+    || warn "could not set KUSO_BLOCK_NODE_IPS (app pods can reach the nodes' public IPs)"
 fi
 
 # Public-TCP allocator pool: only wire the env var when EVERY traefik

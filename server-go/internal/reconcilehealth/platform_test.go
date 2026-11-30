@@ -51,6 +51,18 @@ func TestPlatformPosture(t *testing.T) {
 		t.Fatalf("safe install still flagged: %v", got)
 	}
 
+	// Nodes with public IPs, nothing blocking them.
+	n := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "n1"}, Status: corev1.NodeStatus{
+		Addresses: []corev1.NodeAddress{{Type: corev1.NodeInternalIP, Address: "5.75.1.2"}}}}
+	s = &Scanner{Kube: &kube.Client{Clientset: fake.NewSimpleClientset(dep, tlsOn, n)}}
+	if got := platformKinds(s); got[KindNodeIPsReachable] != SeverityWarning {
+		t.Fatalf("exposed node IPs not flagged: %v", got)
+	}
+	t.Setenv("KUSO_BLOCK_NODE_IPS", "on")
+	if got := platformKinds(s); len(got) != 0 {
+		t.Fatalf("blocked node IPs still flagged: %v", got)
+	}
+
 	// No build daemon at all (nothing to authenticate): no TLS issue.
 	s = &Scanner{Kube: &kube.Client{Clientset: fake.NewSimpleClientset()}}
 	if _, ok := platformKinds(s)[KindBuildkitTLSOff]; ok {

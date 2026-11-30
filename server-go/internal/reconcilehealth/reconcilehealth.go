@@ -28,6 +28,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"kuso/server/internal/envisolation"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/safego"
 )
@@ -145,6 +146,8 @@ type Scanner struct {
 	// Platform adds the platform-posture checks (platform.go), which read
 	// this process's env; set on the instance that serves the report.
 	Platform bool
+	// Settings is read by the platform checks. nil = env only.
+	Settings envisolation.SettingReader
 }
 
 // ImageProber is the slice of builds.ImageDeleter the scanner needs: a HEAD

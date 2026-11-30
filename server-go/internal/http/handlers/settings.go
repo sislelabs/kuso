@@ -14,6 +14,7 @@ import (
 	"kuso/server/internal/audit"
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/envisolation"
 )
 
 // SettingsHandler exposes /api/admin/settings/* — admin-only knobs
@@ -23,6 +24,9 @@ type SettingsHandler struct {
 	DB     *db.DB
 	Audit  *audit.Service
 	Logger *slog.Logger
+	// Network reads node and ingress state for settings/network; nil
+	// without a cluster.
+	Network *envisolation.Service
 
 	// OnBuildSettingsChange, when non-nil, is invoked after a
 	// successful PutBuild. main.go wires it to
@@ -41,6 +45,8 @@ func (h *SettingsHandler) Mount(r chi.Router) {
 	r.Put("/api/admin/settings/build", h.PutBuild)
 	r.Get("/api/admin/settings/session", h.GetSession)
 	r.Put("/api/admin/settings/session", h.PutSession)
+	r.Get("/api/admin/settings/network", h.GetNetwork)
+	r.Put("/api/admin/settings/network", h.PutNetwork)
 }
 
 // maxSessionTTLSeconds bounds the configurable session lifetime at

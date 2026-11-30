@@ -345,8 +345,8 @@ spec:
 # A Dockerfile that fetches from a private-network host (ADD http://10.x,
 # a LAN package mirror, an external registry on a private IP) fails; add
 # an allow rule for that CIDR per install.
-# Not covered: node PUBLIC IPs (apiserver :6443, kubelet :10250). Add them
-# to `except` per install, same as the project chart's extraBlockCIDRs.
+# Node PUBLIC IPs (apiserver :6443, kubelet :10250) are added to `except`
+# by kuso-server while the blockNodeIPs network setting is on.
 # IPv4 only; a dual-stack cluster needs a matching ::/0 rule.
 #
 # No ingress rule here: ingress stays governed by kuso-buildkitd-ingress
