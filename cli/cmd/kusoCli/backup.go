@@ -70,8 +70,9 @@ var backupCmd = &cobra.Command{
 	Long: `Streams /api/admin/backup as gzipped pg_dump SQL and writes it to
 --file (default: kuso-backup-<timestamp>.sql.gz in the current dir).
 
-Admin role required. The dump contains user creds, JWT secrets, and
-audit logs — treat the output like a credential. To restore:
+Admin role required. The dump contains user creds, SSH keys, and
+audit logs: treat the output like a credential. It holds no CRs or kube
+Secrets; those are in `+"`kuso backup state`"+`. To restore:
 
     kuso restore <file>`,
 	RunE: func(cmd *cobra.Command, args []string) error {
