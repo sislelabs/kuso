@@ -6,6 +6,7 @@ package kusoCli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -209,6 +210,22 @@ func Execute() {
 		// With SilenceErrors set on rootCmd, cobra no longer prints the error
 		// itself — so this is the single place the message is shown, then exit 1.
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		os.Exit(exitCodeOf(err))
 	}
+}
+
+// exitError is an error that decides the process's exit code.
+type exitError struct {
+	msg  string
+	code int
+}
+
+func (e *exitError) Error() string { return e.msg }
+
+func exitCodeOf(err error) int {
+	var e *exitError
+	if errors.As(err, &e) && e.code > 0 {
+		return e.code
+	}
+	return 1
 }

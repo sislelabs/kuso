@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -97,8 +98,8 @@ var runCmd = &cobra.Command{
 }
 
 // streamRunUntilDone polls the run's phase, streams its logs once
-// the pod has produced any, and exits with the run's exit code (1
-// for failed/cancelled, 0 for succeeded).
+// the pod has produced any, and exits with the command's exit
+// code (1 when it never ran or the run was cancelled).
 //
 // The poll loop is the simplest correct shape — there's no
 // server-side `runs/{run}/follow` WebSocket today and adding one
@@ -107,6 +108,7 @@ var runCmd = &cobra.Command{
 // while staying snappy on quick ones.
 func streamRunUntilDone(project, service, runName string) error {
 	var cur runLogCursor
+	waiting := ""
 	fetch := func(since string, n int) ([]runLogLine, error) {
 		return fetchRunPage(project, service, runName, since, n)
 	}
@@ -135,20 +137,25 @@ func streamRunUntilDone(project, service, runName string) error {
 				fmt.Println(ln)
 			}
 		}
+		msg := data.Metadata.Annotations["kuso.sislelabs.com/run-message"]
 		switch phase {
 		case "succeeded":
 			return nil
 		case "failed":
-			msg := data.Metadata.Annotations["kuso.sislelabs.com/run-message"]
 			if msg == "" {
 				msg = "run failed"
 			}
-			return fmt.Errorf("%s", msg)
+			code, _ := strconv.Atoi(data.Metadata.Annotations["kuso.sislelabs.com/run-exit-code"])
+			return &exitError{msg: msg, code: code}
 		case "cancelled":
 			return fmt.Errorf("run cancelled")
 		case "running":
 			time.Sleep(2 * time.Second)
 		default:
+			if msg != "" && msg != waiting {
+				waiting = msg
+				fmt.Fprintf(os.Stderr, "waiting: %s\n", msg)
+			}
 			time.Sleep(1 * time.Second)
 		}
 	}

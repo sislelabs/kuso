@@ -74,6 +74,9 @@ type Service struct {
 	// nil emitter is silent. Same shape builds.Service uses to
 	// avoid an import cycle with notify.
 	Notifier EventEmitter
+
+	// LogArchive keeps run output past the pod. Nil keeps none.
+	LogArchive LogArchive
 }
 
 // namespaceResolver mirrors the interface in builds + addons.
@@ -366,6 +369,11 @@ func (s *Service) Cancel(ctx context.Context, project, name string) error {
 	switch phase {
 	case "succeeded", "failed", "cancelled":
 		return fmt.Errorf("%w: run %s already in phase %q", ErrInvalid, name, phase)
+	}
+	if pods, perr := s.runPods(ctx, ns, name); perr != nil {
+		s.Logger.Warn("runs: output of cancelled run not kept", "err", perr, "run", name)
+	} else if aerr := s.archiveOutput(ctx, ns, r, pods, "cancelled"); aerr != nil {
+		s.Logger.Warn("runs: output of cancelled run not kept", "err", aerr, "run", name)
 	}
 	// Patch the CR's annotations + flip spec.done so the helm chart
 	// renders zero objects on the next reconcile. Same shape the

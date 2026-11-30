@@ -823,6 +823,9 @@ func main() {
 		runSvc = runs.New(kc, *namespace, logger.With("component", "runs"))
 		runSvc.NSResolver = nsResolver
 		runSvc.Notifier = runsNotifyAdapter{notifyDisp}
+		if database != nil {
+			runSvc.LogArchive = database
+		}
 		projectSecretSvc = projectsecrets.New(kc, *namespace)
 		projectSecretSvc.NSResolver = nsResolver
 		instanceSecretSvc = instancesecrets.New(kc, *namespace)
