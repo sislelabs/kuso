@@ -81,7 +81,7 @@ export default function GroupsSettingsPage() {
     >
       <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-[240px_1fr]">
         {/* Left: group list */}
-        <aside className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)]">
+        <aside aria-label="Groups" className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)]">
           <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
             <h2 className="text-sm font-semibold tracking-tight">Groups</h2>
             <button
@@ -103,6 +103,7 @@ export default function GroupsSettingsPage() {
               <Input
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
+                aria-label="Group name"
                 placeholder="group name"
                 className="h-7 flex-1 text-xs"
                 autoFocus
@@ -177,7 +178,7 @@ export default function GroupsSettingsPage() {
         </aside>
 
         {/* Right: editor */}
-        <main>
+        <div className="min-w-0">
           {selected ? (
             <GroupEditor
               key={selected}
@@ -186,11 +187,11 @@ export default function GroupsSettingsPage() {
               onDeleted={() => setSelected(null)}
             />
           ) : (
-            <p className="rounded-md border border-dashed border-[var(--border-subtle)] p-8 text-center text-sm text-[var(--text-tertiary)]">
-              Pick a group on the left, or click <span className="font-medium text-[var(--text-secondary)]">New</span> to create one.
+            <p className="rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-secondary)]/60 p-8 text-center text-sm text-[var(--text-secondary)]">
+              Pick a group, or click <span className="font-medium text-[var(--text-secondary)]">New</span> to create one.
             </p>
           )}
-        </main>
+        </div>
       </div>
     </SettingsPage>
   );

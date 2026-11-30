@@ -24,6 +24,8 @@ import { relativeTime } from "@/lib/format";
 import { runResources, type RunResourceFields } from "@/features/services/runResources";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { StatusChip, type StatusChipTone } from "@/components/ui/status-chip";
+import { EmptyState } from "@/components/shared/EmptyState";
 import { LogStream } from "@/components/logs/LogStream";
 import { Play, X, Terminal, AlertCircle, ChevronDown, ChevronRight, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -51,27 +53,14 @@ function classify(phase: string): RunPhase {
   }
 }
 
-function phaseBadge(p: RunPhase) {
-  const map: Record<RunPhase, { label: string; cls: string }> = {
-    pending:   { label: "PENDING",   cls: "bg-[var(--bg-tertiary)] text-[var(--text-secondary)] border-[var(--border-subtle)]" },
-    running:   { label: "RUNNING",   cls: "bg-[var(--building-subtle)] text-[var(--building)] border-[var(--building)]/30" },
-    succeeded: { label: "SUCCEEDED", cls: "bg-[var(--success-subtle)] text-[var(--success)] border-[var(--success)]/30" },
-    failed:    { label: "FAILED",    cls: "bg-[var(--error-subtle)] text-[var(--error)] border-[var(--error)]/30" },
-    cancelled: { label: "CANCELLED", cls: "bg-[var(--bg-tertiary)] text-[var(--text-tertiary)] border-[var(--border-subtle)]" },
-    unknown:   { label: "UNKNOWN",   cls: "bg-[var(--bg-tertiary)] text-[var(--text-tertiary)] border-[var(--border-subtle)]" },
-  };
-  const m = map[p];
-  return (
-    <span
-      className={cn(
-        "inline-flex shrink-0 items-center rounded px-1.5 py-0.5 font-mono text-xs font-semibold border",
-        m.cls,
-      )}
-    >
-      {m.label}
-    </span>
-  );
-}
+const PHASE_CHIP: Record<RunPhase, { label: string; tone: StatusChipTone }> = {
+  pending: { label: "Pending", tone: "neutral" },
+  running: { label: "Running", tone: "building" },
+  succeeded: { label: "Succeeded", tone: "success" },
+  failed: { label: "Failed", tone: "danger" },
+  cancelled: { label: "Cancelled", tone: "neutral" },
+  unknown: { label: "Unknown", tone: "neutral" },
+};
 
 // triggerLabel mirrors ServiceDeploymentsPanel's labelling.
 function triggerLabel(r: KusoRun): string {
@@ -110,9 +99,11 @@ export function ServiceRunsPanel({ project, service }: Props) {
       ) : runs.isError ? (
         <QueryErrorState what="runs" error={runs.error} onRetry={() => void runs.refetch()} />
       ) : (runs.data ?? []).length === 0 ? (
-        <p className="rounded-md border border-dashed border-[var(--border-subtle)] p-6 text-center text-sm text-[var(--text-tertiary)]">
-          No runs yet.{canRun ? " Start one above for a migration, seed or one-off script." : ""}
-        </p>
+        <EmptyState
+          size="sm"
+          title="No runs yet"
+          description={canRun ? "Start one above for a migration, seed or one-off script." : undefined}
+        />
       ) : (
         <ul className="space-y-2">
           {(runs.data ?? []).map((r) => (
@@ -177,32 +168,34 @@ function NewRunComposer({ project, service }: { project: string; service: string
 
   return (
     <div className="space-y-3 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-4">
-      <div className="flex items-center gap-2 text-xs font-medium text-[var(--text-tertiary)]">
-        <Terminal className="h-3.5 w-3.5" />
-        Fire a one-shot run
-      </div>
+      <h2 className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
+        <Terminal aria-hidden className="h-3.5 w-3.5" />
+        One-off run
+      </h2>
       <div>
-        <label className="font-mono text-xs text-[var(--text-tertiary)]">
-          command
+        <label htmlFor="run-command" className="text-xs font-medium text-[var(--text-secondary)]">
+          Command
         </label>
         <textarea
+          id="run-command"
           value={cmd}
           onChange={(e) => setCmd(e.target.value)}
           placeholder={`python manage.py migrate\n\n# or, with shell:\nsh -c "rake db:seed && echo done"`}
-          rows={3}
+          rows={5}
           className="mt-1 w-full resize-y rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--border-strong)] focus:outline-none"
           spellCheck={false}
         />
-        <p className="mt-1 font-mono text-xs text-[var(--text-tertiary)]">
-          parsed as argv (space-separated). Use <code>sh -c &quot;…&quot;</code>{" "}
+        <p className="mt-1 text-xs text-[var(--text-secondary)]">
+          Split on spaces, without a shell. Use <code>sh -c &quot;…&quot;</code>{" "}
           when you need shell expansion.
         </p>
       </div>
       <div>
-        <label className="font-mono text-xs text-[var(--text-tertiary)]">
-          env overlay (optional; one KEY=VALUE per line)
+        <label htmlFor="run-env-overlay" className="text-xs font-medium text-[var(--text-secondary)]">
+          Environment overrides <span className="font-normal text-[var(--text-tertiary)]">(optional; one KEY=VALUE per line)</span>
         </label>
         <textarea
+          id="run-env-overlay"
           value={envText}
           onChange={(e) => setEnvText(e.target.value)}
           placeholder="MIGRATE_VERSION=20260518"
@@ -212,16 +205,16 @@ function NewRunComposer({ project, service }: { project: string; service: string
         />
       </div>
       <div>
-        <label className="font-mono text-xs text-[var(--text-tertiary)]">
-          resources (optional; blank = default)
-        </label>
+        <p className="text-xs font-medium text-[var(--text-secondary)]">
+          Resources <span className="font-normal text-[var(--text-tertiary)]">(optional; blank = default)</span>
+        </p>
         <div className="mt-1 grid grid-cols-2 gap-2 sm:grid-cols-4">
           {(
             [
-              ["cpuRequest", "cpu request", "250m"],
-              ["cpuLimit", "cpu limit", "1"],
-              ["memRequest", "memory request", "256Mi"],
-              ["memLimit", "memory limit", "1Gi"],
+              ["cpuRequest", "CPU request", "250m"],
+              ["cpuLimit", "CPU limit", "1"],
+              ["memRequest", "Memory request", "256Mi"],
+              ["memLimit", "Memory limit", "1Gi"],
             ] as const
           ).map(([key, label, ph]) => (
             <input
@@ -237,8 +230,8 @@ function NewRunComposer({ project, service }: { project: string; service: string
         </div>
       </div>
       <div className="flex items-center justify-between gap-3">
-        <label className="flex items-center gap-2 font-mono text-xs text-[var(--text-tertiary)]">
-          timeout
+        <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+          Timeout
           <input
             type="number"
             value={timeoutSec}
@@ -251,7 +244,7 @@ function NewRunComposer({ project, service }: { project: string; service: string
         </label>
         <Button size="sm" onClick={onFire} disabled={create.isPending || !cmd.trim()}>
           <Play className="h-3.5 w-3.5" />
-          {create.isPending ? "Starting…" : "Fire run"}
+          {create.isPending ? "Starting…" : "Start run"}
         </Button>
       </div>
     </div>
@@ -338,12 +331,12 @@ function RunRow({
           onClick={onToggle}
           className="flex flex-1 items-center gap-3 text-left"
         >
-          {phaseBadge(phase)}
+          <StatusChip tone={PHASE_CHIP[phase].tone}>{PHASE_CHIP[phase].label}</StatusChip>
           <div className="min-w-0 flex-1">
             <div className="truncate font-mono text-xs text-[var(--text-primary)]" title={cmd}>
               {cmd || <span className="text-[var(--text-tertiary)]">(no command)</span>}
             </div>
-            <div className="mt-0.5 font-mono text-xs text-[var(--text-tertiary)]">
+            <div className="mt-0.5 text-xs text-[var(--text-secondary)]">
               {created ? relativeTime(created) : "—"}
               {completed && phase !== "running" && phase !== "pending" && (
                 <>
@@ -385,6 +378,8 @@ function RunRow({
           onClick={onToggle}
           className="rounded p-1 text-[var(--text-tertiary)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-primary)]"
           title={isOpen ? "Hide logs" : "Show logs"}
+          aria-label={`${isOpen ? "Hide" : "Show"} logs of run ${name}`}
+          aria-expanded={isOpen}
         >
           {isOpen ? (
             <ChevronDown className="h-4 w-4 shrink-0" />
@@ -428,10 +423,10 @@ function CancelRunButton({
         onClick={() => setConfirming(true)}
         disabled={m.isPending}
         title="Cancel this run"
-        className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 py-1 font-mono text-xs text-[var(--text-secondary)] hover:border-[var(--error)]/40 hover:bg-[var(--error-subtle)] hover:text-[var(--error)] disabled:opacity-50"
+        className="inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 py-1 text-xs text-[var(--text-secondary)] hover:border-[var(--error)]/40 hover:bg-[var(--error-subtle)] hover:text-[var(--error)] disabled:opacity-50"
       >
         <X className="h-3 w-3" />
-        {m.isPending ? "…" : "cancel"}
+        {m.isPending ? "Cancelling…" : "Cancel"}
       </button>
       <ConfirmDialog
         open={confirming}
@@ -475,20 +470,20 @@ function RunDetail({ project, runName }: { project: string; runName: string }) {
   const fmtRes = (m?: Record<string, string>) =>
     m ? Object.entries(m).map(([k, v]) => `${k} ${v}`).join(", ") : "";
   const rows: [string, string][] = [
-    ["run", r.metadata.name],
-    ["phase", runPhase(r)],
-    ["image", img ? `${img.repository}${img.tag ? `:${img.tag}` : ""}` : "—"],
-    ["timeout", r.spec.timeoutSeconds ? `${r.spec.timeoutSeconds}s` : "default"],
-    ["resources", [fmtRes(res?.requests) && `requests ${fmtRes(res?.requests)}`, fmtRes(res?.limits) && `limits ${fmtRes(res?.limits)}`].filter(Boolean).join(" · ") || "default"],
-    ["env", (r.spec.env ?? []).map((e) => e.name).join(", ") || "—"],
+    ["Run", r.metadata.name],
+    ["Status", PHASE_CHIP[classify(runPhase(r))].label],
+    ["Image", img ? `${img.repository}${img.tag ? `:${img.tag}` : ""}` : "—"],
+    ["Timeout", r.spec.timeoutSeconds ? `${r.spec.timeoutSeconds}s` : "default"],
+    ["Resources", [fmtRes(res?.requests) && `requests ${fmtRes(res?.requests)}`, fmtRes(res?.limits) && `limits ${fmtRes(res?.limits)}`].filter(Boolean).join(" · ") || "default"],
+    ["Variables", (r.spec.env ?? []).map((e) => e.name).join(", ") || "—"],
   ];
   const msg = runMessage(r);
-  if (msg) rows.push(["message", msg]);
+  if (msg) rows.push(["Message", msg]);
   return (
     <dl className="grid grid-cols-[80px_minmax(0,1fr)] gap-x-3 gap-y-1 border-b border-[var(--border-subtle)] px-3 py-2 font-mono text-xs">
       {rows.map(([k, v]) => (
         <div key={k} className="contents">
-          <dt className="text-[var(--text-tertiary)]">{k}</dt>
+          <dt className="font-sans text-[var(--text-tertiary)]">{k}</dt>
           <dd className="break-all text-[var(--text-secondary)]">{v}</dd>
         </div>
       ))}

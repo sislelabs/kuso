@@ -115,6 +115,8 @@ export default function BuildSettingsPage() {
     cpuLimit: "1500m",
     cpuRequest: "200m",
   });
+  const [baseline, setBaseline] = useState<BuildSettingsResponse | null>(null);
+  const [savedCap, setSavedCap] = useState(false);
   const [saving, setSaving] = useState(false);
   const [capEdited, setCapEdited] = useState(false);
 
@@ -122,6 +124,7 @@ export default function BuildSettingsPage() {
     api<BuildSettingsResponse>("/api/admin/settings/build")
       .then((d) => {
         setS(d);
+        setBaseline(d);
         setLoaded(true);
       })
       .catch((e) => {
@@ -131,6 +134,9 @@ export default function BuildSettingsPage() {
       });
   }, []);
 
+  // Pinning the auto-sized cap at its current value is a change too.
+  const dirty = JSON.stringify(s) !== JSON.stringify(baseline) || (capEdited && s.maxConcurrentSet === false && !savedCap);
+
   const save = async () => {
     setSaving(true);
     try {
@@ -138,6 +144,8 @@ export default function BuildSettingsPage() {
         method: "PUT",
         body: buildSettingsPayload(s, capEdited),
       });
+      setBaseline(s);
+      setSavedCap(true);
       toast.success("Saved. New limits apply to the next build.");
     } catch (e) {
       toastError(e, "Save failed");
@@ -227,7 +235,8 @@ export default function BuildSettingsPage() {
           <Button
             size="sm"
             onClick={save}
-            disabled={saving || loadFailed}
+            disabled={saving || loadFailed || !dirty}
+            disabledReason={!loadFailed && !dirty ? "No changes to save" : undefined}
             title={loadFailed ? "Current settings failed to load. Reload the page to edit." : undefined}
           >
             {saving ? "Saving…" : "Save"}

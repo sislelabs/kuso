@@ -265,6 +265,7 @@ export function ProjectsList({
       {items.map((e) => (
         <ProjectTile
           key={e.model.name}
+          heading={hasSections ? "h3" : "h2"}
           model={e.model}
           errors={fleetErrors.byProject.get(e.model.name)}
           starred={e.starred}
@@ -315,6 +316,7 @@ export function ProjectsList({
           errorsStale={fleetErrors.stale}
           topErrorProject={fleet.top}
           pulse={pulse.data}
+          loading={pulse.isPending || (nodes.canRead && nodes.isPending)}
           capacity={capacity}
           fallbackLastDeploy={fleet.lastDeploy}
         />
@@ -337,7 +339,7 @@ export function ProjectsList({
       )}
 
       {visible.length === 0 ? (
-        <div className="flex flex-col items-center rounded-lg border border-dashed border-[var(--border-subtle)] px-6 py-14 text-center">
+        <div className="flex flex-col items-center rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-secondary)]/60 px-6 py-14 text-center">
           <SearchX className="h-6 w-6 text-[var(--text-tertiary)]" aria-hidden />
           <p className="mt-3 text-sm font-medium text-[var(--text-primary)]">No projects match</p>
           <p className="mt-1 max-w-sm text-[13px] text-[var(--text-secondary)]">

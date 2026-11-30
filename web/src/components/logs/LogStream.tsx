@@ -159,6 +159,7 @@ export function LogStream({ project, service, env = "production", height = "40vh
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           placeholder="filter — type a substring, or /regex"
+          aria-label="Filter log lines"
           className="h-6 w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-primary)] py-0.5 pl-6 pr-16 font-mono text-xs text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus:border-[var(--border-strong)] focus:outline-none"
           spellCheck={false}
         />

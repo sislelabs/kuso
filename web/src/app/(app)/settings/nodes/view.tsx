@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "motion/react";
 import { api, ApiError } from "@/lib/api-client";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -271,7 +272,15 @@ export function NodesView() {
           <Skeleton className="h-32 w-full" />
         </div>
       ) : nodes.isError ? (
-        <SettingsNotice tone="error" title="Failed to load nodes">
+        <SettingsNotice
+          tone="error"
+          title="Failed to load nodes"
+          action={
+            <Button size="sm" variant="outline" onClick={() => void nodes.refetch()}>
+              Retry
+            </Button>
+          }
+        >
           {nodes.error?.message}
         </SettingsNotice>
       ) : (
@@ -381,7 +390,7 @@ function NodeCard({
       <header className="flex items-start gap-3 px-4 pt-4 sm:px-5">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-            <h3 className="truncate font-mono text-sm font-semibold text-[var(--text-primary)]">{node.name}</h3>
+            <h2 className="truncate font-mono text-sm font-semibold text-[var(--text-primary)]">{node.name}</h2>
             <Badge variant={status.tone} title={status.title}>
               <span aria-hidden className="size-1.5 rounded-full bg-current" />
               {status.text}
@@ -706,7 +715,7 @@ function Chip({ label, onRemove }: { label: Label; onRemove: () => void }) {
       <span className="font-medium">{label.key}</span>
       {label.value && (
         <>
-          <span className="text-[var(--text-tertiary)]/60">=</span>
+          <span className="text-[var(--text-tertiary)]">=</span>
           <span>{label.value}</span>
         </>
       )}
@@ -778,16 +787,18 @@ function DraftEditor({
         value={draftKey}
         onChange={(e) => onChangeKey(e.target.value)}
         onKeyDown={onKeyKeyDown}
+        aria-label="Label key"
         placeholder="key"
         list="kuso-node-label-suggestions"
         className="h-6 w-24 border-0 bg-transparent font-mono text-xs focus-visible:ring-0"
       />
-      <span className="font-mono text-xs text-[var(--text-tertiary)]/60">=</span>
+      <span className="font-mono text-xs text-[var(--text-tertiary)]">=</span>
       <Input
         ref={valueRef}
         value={draftValue}
         onChange={(e) => onChangeValue(e.target.value)}
         onKeyDown={onValueKeyDown}
+        aria-label="Label value"
         placeholder="value"
         className="h-6 w-24 border-0 bg-transparent font-mono text-xs focus-visible:ring-0"
       />
@@ -1214,46 +1225,28 @@ function AddNodeModal({
   // until it passes — the cheap UX safeguard, not a hard block.
   const joinDisabled = !host.trim() || !keyId || join.isPending || !validation?.ok;
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !join.isPending && !validate.isPending) onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, join.isPending, validate.isPending]);
-
   const busy = join.isPending || validate.isPending;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      onClick={() => !busy && onClose()}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-6"
+    <Dialog
+      open
+      onOpenChange={(next) => {
+        if (!next && !busy) onClose();
+      }}
+      disablePointerDismissal={busy}
     >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)] shadow-[var(--shadow-lg)]"
+      <DialogContent
+        className="block gap-0 rounded-md bg-[var(--bg-secondary)] p-0 sm:max-w-xl"
+        showCloseButton={!busy}
       >
-        <header className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-3">
-          <div>
-            <h2 className="text-sm font-medium">Add node</h2>
-            <p className="text-xs text-[var(--text-tertiary)]">
-              {mode === "bootstrap"
-                ? "Paste one command on the new VM"
-                : "k3s agent join: validate, then install"}
-            </p>
-          </div>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onClose}
-            aria-label="Close"
-            className="rounded p-1 text-[var(--text-tertiary)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-primary)] disabled:opacity-40"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </header>
+        <DialogHeader className="gap-0.5 border-b border-[var(--border-subtle)] px-4 py-3 pr-10">
+          <DialogTitle className="text-sm font-medium">Add node</DialogTitle>
+          <DialogDescription className="text-xs text-[var(--text-secondary)]">
+            {mode === "bootstrap"
+              ? "Paste one command on the new VM"
+              : "k3s agent join: validate, then install"}
+          </DialogDescription>
+        </DialogHeader>
         {/* Tab strip — Bootstrap is the recommended path; SSH is
             kept for legacy / firewall-asymmetric environments. */}
         <div className="flex border-b border-[var(--border-subtle)] px-4 pt-3">
@@ -1265,6 +1258,7 @@ function AddNodeModal({
               key={tab.id}
               type="button"
               disabled={busy}
+              aria-pressed={mode === tab.id}
               onClick={() => setMode(tab.id)}
               className={cn(
                 "mr-1 -mb-px min-h-10 border-b-2 px-3 py-2 text-[13px] font-medium transition disabled:opacity-40",
@@ -1297,6 +1291,7 @@ function AddNodeModal({
               <Skeleton className="h-8 w-full" />
             ) : (
               <SettingsSelect
+                aria-label="SSH key"
                 value={keyId}
                 onChange={(e) => {
                   setKeyId(e.target.value);
@@ -1385,8 +1380,9 @@ function AddNodeModal({
             </p>
             <div className="grid grid-cols-3 gap-2">
               <div className="col-span-2 space-y-1">
-                <label className="text-xs text-[var(--text-tertiary)]">Host / IP</label>
+                <label htmlFor="add-node-host-ip" className="text-xs text-[var(--text-tertiary)]">Host / IP</label>
                 <Input
+                  id="add-node-host-ip"
                   value={host}
                   onChange={(e) => {
                     setHost(e.target.value);
@@ -1397,8 +1393,9 @@ function AddNodeModal({
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-xs text-[var(--text-tertiary)]">Port</label>
+                <label htmlFor="add-node-port" className="text-xs text-[var(--text-tertiary)]">Port</label>
                 <Input
+                  id="add-node-port"
                   value={port}
                   onChange={(e) => {
                     setPort(e.target.value);
@@ -1410,8 +1407,9 @@ function AddNodeModal({
             </div>
             <div className="mt-2 grid grid-cols-2 gap-2">
               <div className="space-y-1">
-                <label className="text-xs text-[var(--text-tertiary)]">SSH user</label>
+                <label htmlFor="add-node-ssh-user" className="text-xs text-[var(--text-tertiary)]">SSH user</label>
                 <Input
+                  id="add-node-ssh-user"
                   value={user}
                   onChange={(e) => {
                     setUser(e.target.value);
@@ -1421,10 +1419,11 @@ function AddNodeModal({
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-xs text-[var(--text-tertiary)]">
+                <label htmlFor="add-node-region-label" className="text-xs text-[var(--text-tertiary)]">
                   Region label (optional)
                 </label>
                 <Input
+                  id="add-node-region-label"
                   value={region}
                   onChange={(e) => setRegion(e.target.value)}
                   placeholder="eu"
@@ -1488,8 +1487,8 @@ function AddNodeModal({
           </Button>
         </footer>
         )}
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -1622,10 +1621,11 @@ function BootstrapBody({
               </p>
               <div className="grid grid-cols-2 gap-2">
                 <div className="space-y-1">
-                  <label className="text-xs text-[var(--text-tertiary)]">
+                  <label htmlFor="add-node-region" className="text-xs text-[var(--text-tertiary)]">
                     Region
                   </label>
                   <Input
+                    id="add-node-region"
                     value={region}
                     onChange={(e) => setRegion(e.target.value)}
                     placeholder="eu"
@@ -1633,10 +1633,11 @@ function BootstrapBody({
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-xs text-[var(--text-tertiary)]">
+                  <label htmlFor="add-node-tier" className="text-xs text-[var(--text-tertiary)]">
                     Tier
                   </label>
                   <Input
+                    id="add-node-tier"
                     value={tier}
                     onChange={(e) => setTier(e.target.value)}
                     placeholder="premium"
@@ -1645,10 +1646,11 @@ function BootstrapBody({
                 </div>
               </div>
               <div className="mt-2 space-y-1">
-                <label className="text-xs text-[var(--text-tertiary)]">
+                <label htmlFor="add-node-node-name-override" className="text-xs text-[var(--text-tertiary)]">
                   Node name override (optional)
                 </label>
                 <Input
+                  id="add-node-node-name-override"
                   value={nodeName}
                   onChange={(e) => setNodeName(e.target.value)}
                   placeholder="defaults to VM hostname"
@@ -1813,6 +1815,7 @@ function NewKeyForm({ onCreated }: { onCreated: (k: SSHKey) => void }) {
       <Input
         value={name}
         onChange={(e) => setName(e.target.value)}
+        aria-label="Key name"
         placeholder="key name (e.g. workers-eu)"
         className="h-7 text-xs"
       />
@@ -1828,6 +1831,7 @@ function NewKeyForm({ onCreated }: { onCreated: (k: SSHKey) => void }) {
           <textarea
             value={publicKey}
             onChange={(e) => setPublicKey(e.target.value)}
+            aria-label="Public key"
             placeholder="ssh-ed25519 AAAA… user@host"
             spellCheck={false}
             rows={2}
@@ -1836,6 +1840,7 @@ function NewKeyForm({ onCreated }: { onCreated: (k: SSHKey) => void }) {
           <textarea
             value={privateKey}
             onChange={(e) => setPrivateKey(e.target.value)}
+            aria-label="Private key"
             placeholder="-----BEGIN OPENSSH PRIVATE KEY-----&#10;…"
             spellCheck={false}
             rows={4}
@@ -1870,45 +1875,23 @@ function NodeHistoryModal({
     staleTime: 60_000,
   });
 
-  // Esc to close — same affordance as every other overlay in the app.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
   const samples = history.data?.samples ?? [];
   const title = metric === "cpu" ? "CPU" : metric === "mem" ? "RAM" : "Disk";
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-6"
+    <Dialog
+      open
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
     >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-2xl rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)] shadow-[var(--shadow-lg)]"
-      >
-        <header className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-3">
-          <div>
-            <h2 className="text-sm font-medium">{node.name}</h2>
-            <p className="text-xs text-[var(--text-tertiary)]">
-              {title} · last 7 days · sampled every 5 min
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="rounded p-1 text-[var(--text-tertiary)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-primary)]"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </header>
+      <DialogContent className="block gap-0 rounded-md bg-[var(--bg-secondary)] p-0 sm:max-w-2xl">
+        <DialogHeader className="gap-0.5 border-b border-[var(--border-subtle)] px-4 py-3 pr-10">
+          <DialogTitle className="text-sm font-medium">{node.name}</DialogTitle>
+          <DialogDescription className="text-xs text-[var(--text-secondary)]">
+            {title} · last 7 days · sampled every 5 min
+          </DialogDescription>
+        </DialogHeader>
         <div className="p-4">
           {history.isPending ? (
             <Skeleton className="h-40 w-full" />
@@ -1926,8 +1909,8 @@ function NodeHistoryModal({
           )}
           <TopConsumers node={node} metric={metric} />
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 

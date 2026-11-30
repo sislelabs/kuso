@@ -314,7 +314,7 @@ export default function DrainsPage() {
           </>
         }
       >
-        <pre className="overflow-x-auto rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-3 font-mono text-xs text-[var(--text-secondary)]">
+        <pre tabIndex={0} role="region" aria-label="Example configuration" className="overflow-x-auto rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-3 font-mono text-xs text-[var(--text-secondary)]">
 {`scrape_configs:
   - job_name: kuso
     scheme: https

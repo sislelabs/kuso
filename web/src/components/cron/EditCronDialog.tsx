@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api-client";
@@ -11,6 +11,8 @@ import { X, Globe, Terminal, Box, Clock, Save, Trash2, RefreshCw, Package, KeyRo
 import type { LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
+import { claimEscape, escapeHandledAbove } from "@/lib/escape-layer";
+import { useModalFocus } from "@/lib/use-modal-focus";
 import { cn, serviceShortName } from "@/lib/utils";
 import { CronPicker } from "@/components/shared/CronPicker";
 import { nextRuns } from "@/lib/cron-next";
@@ -243,6 +245,21 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
     onError: (e) => toastError(e, "Sync failed"),
   });
 
+  const panelRef = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  const open = !!cron;
+  useModalFocus(open, panelRef);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || escapeHandledAbove(e, panelRef.current)) return;
+      claimEscape(e);
+      onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
   if (!cron) return null;
   const kind = (cron.spec.kind ?? "service").toLowerCase();
   const Icon = KIND_ICONS[kind] ?? Clock;
@@ -267,7 +284,7 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
   return (
     <AnimatePresence>
       {cron && (
-        <div className="fixed inset-0 z-[55] flex" role="dialog" aria-modal="true">
+        <div className="fixed inset-0 z-[55] flex" role="dialog" aria-modal="true" aria-labelledby={titleId}>
           {/* Backdrop — same shape as ServiceOverlay so the cron
               edit feels like the same kind of object the user is
               editing as a service: a slide-from-right side panel,
@@ -275,6 +292,7 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
           <motion.button
             type="button"
             aria-label="Close"
+            tabIndex={-1}
             onClick={onClose}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -283,6 +301,7 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
             className="absolute inset-0 bg-[var(--scrim)] backdrop-blur-[2px]"
           />
           <motion.div
+            ref={panelRef}
             initial={{ x: "100%" }}
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
@@ -293,7 +312,7 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
               <div className="flex min-w-0 items-start gap-2">
                 <Icon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text-tertiary)]" />
                 <div className="min-w-0">
-                  <h2 className="truncate font-heading text-base font-semibold tracking-tight">
+                  <h2 id={titleId} className="truncate font-heading text-base font-semibold tracking-tight">
                     {displayName.trim() || cronTail}
                   </h2>
                   <p className="mt-0.5 truncate font-mono text-xs text-[var(--text-tertiary)]">
@@ -313,10 +332,11 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
 
             <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
               <div>
-                <label className="text-xs font-medium text-[var(--text-tertiary)]">
-                  label
+                <label htmlFor="cron-edit-label" className="text-xs font-medium text-[var(--text-tertiary)]">
+                  Label
                 </label>
                 <Input
+                  id="cron-edit-label"
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
                   placeholder={cronTail}
@@ -326,9 +346,7 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[var(--text-tertiary)]">
-                  schedule
-                </label>
+                <p className="text-xs font-medium text-[var(--text-tertiary)]">Schedule</p>
                 <div className="mt-1.5">
                   <CronPicker value={schedule} onChange={setSchedule} />
                 </div>
@@ -432,10 +450,11 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
 
               {kind === "http" && (
                 <div>
-                  <label className="text-xs font-medium text-[var(--text-tertiary)]">
+                  <label htmlFor="cron-edit-url" className="text-xs font-medium text-[var(--text-tertiary)]">
                     URL
                   </label>
                   <Input
+                    id="cron-edit-url"
                     value={url}
                     onChange={(e) => setUrl(e.target.value)}
                     placeholder="https://api.example.com/cron/cleanup"
@@ -449,10 +468,11 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
                 <>
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_120px]">
                     <div>
-                      <label className="text-xs font-medium text-[var(--text-tertiary)]">
-                        image
+                      <label htmlFor="cron-edit-image" className="text-xs font-medium text-[var(--text-tertiary)]">
+                        Image
                       </label>
                       <Input
+                        id="cron-edit-image"
                         value={imageRepo}
                         onChange={(e) => setImageRepo(e.target.value)}
                         placeholder="ghcr.io/owner/repo"
@@ -461,10 +481,11 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
                       />
                     </div>
                     <div>
-                      <label className="text-xs font-medium text-[var(--text-tertiary)]">
-                        tag
+                      <label htmlFor="cron-edit-tag" className="text-xs font-medium text-[var(--text-tertiary)]">
+                        Tag
                       </label>
                       <Input
+                        id="cron-edit-tag"
                         value={imageTag}
                         onChange={(e) => setImageTag(e.target.value)}
                         placeholder="latest"
@@ -474,10 +495,11 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
                     </div>
                   </div>
                   <div>
-                    <label className="text-xs font-medium text-[var(--text-tertiary)]">
-                      command
+                    <label htmlFor="cron-edit-command" className="text-xs font-medium text-[var(--text-tertiary)]">
+                      Command
                     </label>
                     <Input
+                      id="cron-edit-command"
                       value={cmd}
                       onChange={(e) => setCmd(e.target.value)}
                       placeholder='sh -c "rake cleanup"'
@@ -490,10 +512,11 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
 
               {kind === "service" && (
                 <div>
-                  <label className="text-xs font-medium text-[var(--text-tertiary)]">
-                    command
+                  <label htmlFor="cron-edit-command-2" className="text-xs font-medium text-[var(--text-tertiary)]">
+                    Command
                   </label>
                   <Input
+                    id="cron-edit-command-2"
                     value={cmd}
                     onChange={(e) => setCmd(e.target.value)}
                     placeholder="rails runner Cleanup.run"

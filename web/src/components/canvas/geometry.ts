@@ -181,3 +181,71 @@ export function addonNodeWidth(name: string, statusRow: string, cveChip: boolean
   const row = Math.round(ADDON_NODE_CHROME - 8 + statusRow.length * 7 + (cveChip ? 84 : 0));
   return Math.min(SMALL_NODE_MAX_WIDTH, Math.max(smallNodeWidth(name, ADDON_NODE_CHROME), row));
 }
+
+export interface Pt {
+  x: number;
+  y: number;
+}
+
+// Clear space kept between a detour and the cards it goes round.
+const LANE_GAP = 18;
+
+function crosses(a: Pt, b: Pt, box: Box): boolean {
+  const pad = 4;
+  return (
+    Math.max(a.x, b.x) > box.x - pad &&
+    Math.min(a.x, b.x) < box.x + box.w + pad &&
+    Math.max(a.y, b.y) > box.y - pad &&
+    Math.min(a.y, b.y) < box.y + box.h + pad
+  );
+}
+
+const blocked = (pts: readonly Pt[], boxes: readonly Box[]) =>
+  pts.some((p, i) => i > 0 && boxes.some((b) => crosses(pts[i - 1], p, b)));
+
+// detour routes a left-to-right edge round the cards between its two ends:
+// an edge that ran behind one would come out the other side reading as that
+// card's own connection. Null when the plain path is already clear, or when
+// no simple way round exists. `spread` (0..1) keeps parallel detours apart.
+export function detour(from: Pt, to: Pt, boxes: readonly Box[], plainX: number, spread: number): Pt[] | null {
+  if (to.x - from.x < LANE_GAP * 2) return null;
+  const bend = (x: number): Pt[] => [from, { x, y: from.y }, { x, y: to.y }, to];
+  if (!blocked(bend(plainX), boxes)) return null;
+  const jitter = (spread - 0.5) * LANE_GAP;
+  const near = from.x + LANE_GAP + jitter / 2;
+  const far = to.x - LANE_GAP - jitter / 2;
+  for (const x of [far, near]) {
+    const pts = bend(x);
+    if (!blocked(pts, boxes)) return pts;
+  }
+  const mid = (from.y + to.y) / 2;
+  const lanes = boxes
+    .filter((b) => b.x < to.x && b.x + b.w > from.x)
+    .flatMap((b) => [b.y - LANE_GAP + jitter / 2, b.y + b.h + LANE_GAP + jitter / 2])
+    .sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid));
+  for (const y of lanes) {
+    const pts = [from, { x: near, y: from.y }, { x: near, y }, { x: far, y }, { x: far, y: to.y }, to];
+    if (!blocked(pts, boxes)) return pts;
+  }
+  return null;
+}
+
+// roundedPath draws an orthogonal polyline with rounded corners.
+export function roundedPath(pts: readonly Pt[], radius: number): string {
+  let d = `M${pts[0].x},${pts[0].y}`;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const [a, c, b] = [pts[i - 1], pts[i], pts[i + 1]];
+    const la = Math.hypot(c.x - a.x, c.y - a.y);
+    const lb = Math.hypot(b.x - c.x, b.y - c.y);
+    const r = Math.min(radius, la / 2, lb / 2);
+    if (r < 0.5) {
+      d += `L${c.x},${c.y}`;
+      continue;
+    }
+    const p = { x: c.x + ((a.x - c.x) / la) * r, y: c.y + ((a.y - c.y) / la) * r };
+    const q = { x: c.x + ((b.x - c.x) / lb) * r, y: c.y + ((b.y - c.y) / lb) * r };
+    d += `L${p.x},${p.y}Q${c.x},${c.y} ${q.x},${q.y}`;
+  }
+  const end = pts[pts.length - 1];
+  return `${d}L${end.x},${end.y}`;
+}

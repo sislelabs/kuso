@@ -80,7 +80,7 @@ export function ProjectsToolbar({
                   active
                     ? "bg-[var(--bg-elevated)] text-[var(--text-primary)] shadow-[inset_0_1px_0_rgb(255_255_255/0.06),0_1px_3px_rgb(0_0_0/0.4)]"
                     : empty
-                      ? "text-[var(--text-placeholder)] hover:text-[var(--text-secondary)]"
+                      ? "text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]"
                       : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]",
                 )}
               >
@@ -90,7 +90,7 @@ export function ProjectsToolbar({
                   <span
                     className={cn(
                       "tabular-nums",
-                      active ? "text-[var(--text-secondary)]" : empty ? "text-[var(--text-placeholder)]" : "text-[var(--text-tertiary)]",
+                      active ? "text-[var(--text-secondary)]" : empty ? "text-[var(--text-tertiary)]" : "text-[var(--text-tertiary)]",
                     )}
                   >
                     {n}
@@ -134,7 +134,7 @@ export function ProjectsToolbar({
         ) : (
           <kbd
             aria-hidden
-            className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 rounded border border-[var(--border-default)] px-1.5 font-mono text-[10.5px] leading-4 text-[var(--text-placeholder)] md:block"
+            className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 rounded border border-[var(--border-default)] px-1.5 font-mono text-[10.5px] leading-4 text-[var(--text-tertiary)] md:block"
           >
             /
           </kbd>

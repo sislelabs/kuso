@@ -53,12 +53,14 @@ export default function SessionSettingsPage() {
     ttlSeconds: 30 * DAY,
     neverExpire: false,
   });
+  const [baseline, setBaseline] = useState<SessionSettings | null>(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     api<SessionSettings>("/api/admin/settings/session")
       .then((d) => {
         setS(d);
+        setBaseline(d);
         setLoaded(true);
       })
       .catch((e) => {
@@ -68,10 +70,13 @@ export default function SessionSettingsPage() {
       });
   }, []);
 
+  const dirty = s.ttlSeconds !== baseline?.ttlSeconds || s.neverExpire !== baseline?.neverExpire;
+
   const save = async () => {
     setSaving(true);
     try {
       await api("/api/admin/settings/session", { method: "PUT", body: s });
+      setBaseline(s);
       toast.success("Saved. Applies the next time someone signs in.");
     } catch (e) {
       toastError(e, "Save failed");
@@ -120,7 +125,8 @@ export default function SessionSettingsPage() {
           <Button
             size="sm"
             onClick={save}
-            disabled={saving || loadFailed}
+            disabled={saving || loadFailed || !dirty}
+            disabledReason={!loadFailed && !dirty ? "No changes to save" : undefined}
             title={loadFailed ? "Current settings failed to load. Reload the page to edit." : undefined}
           >
             {saving ? "Saving…" : "Save"}

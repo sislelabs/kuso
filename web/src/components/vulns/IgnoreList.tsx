@@ -29,7 +29,7 @@ export function IgnoreList({ owner, canEdit }: { owner: VulnOwner; canEdit: bool
 
   return (
     <section className="space-y-2">
-      <h3 className="text-sm font-semibold">Ignored vulnerabilities</h3>
+      <h2 className="text-sm font-semibold">Ignored vulnerabilities</h2>
       {ignores.isError ? (
         <QueryErrorState what="ignores" error={ignores.error} onRetry={() => void ignores.refetch()} />
       ) : !ignores.data ? (

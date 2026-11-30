@@ -31,7 +31,7 @@ import {
   useServiceUsageHistory,
 } from "@/features/service-metrics";
 import type { ResourceSample, TimeseriesResponse } from "@/features/service-metrics";
-import { formatCpu } from "@/lib/format";
+import { approx, formatCpu, plural } from "@/lib/format";
 import { envGroupName } from "@/lib/env-group";
 import { unavailableNotice } from "@/features/system-version";
 import { cn } from "@/lib/utils";
@@ -206,7 +206,7 @@ export function ServiceMetricsPanel({ project, service, env, memoryLimit, onView
     <div className="@container space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <h3 className="text-sm font-semibold text-[var(--text-primary)]">Metrics</h3>
+          <h2 className="text-sm font-semibold text-[var(--text-primary)]">Metrics</h2>
           <p className="text-xs text-[var(--text-secondary)]">{envGroupName(env)}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -244,14 +244,14 @@ export function ServiceMetricsPanel({ project, service, env, memoryLimit, onView
             <ChartCard
               title="Requests"
               titleNote={reqScale.perBucket ? reqScale.unit : undefined}
-              value={reqStats.avg === null ? "—" : reqScale.perBucket ? `≈${fmtRequestCount(reqTotal)}` : fmtRate(reqStats.avg)}
-              valueNote={reqScale.perBucket ? `requests in ${rangeLabel(range)}` : "avg / s"}
+              value={reqStats.avg === null ? "—" : reqScale.perBucket ? requestTotalText(reqTotal) : fmtRate(reqStats.avg)}
+              valueNote={reqScale.perBucket ? `${reqTotal >= 0.95 && reqTotal < 1.05 ? "request" : "requests"} in ${rangeLabel(range)}` : "avg / s"}
               foot={
                 reqStats.max === null
                   ? undefined
                   : reqScale.perBucket
                     ? `peak ${fmtRequestCount(reqStats.max)} ${reqScale.unit} · under 1 request/s`
-                    : `peak ${fmtRate(reqStats.max)}/s · ≈${fmtCount(reqTotal)} requests`
+                    : `peak ${fmtRate(reqStats.max)}/s · ≈${plural(Math.round(reqTotal), "request")}`
               }
               loading={traffic.isPending}
               empty={!traffic.isPending && req.length === 0 ? <NoTraffic state={trafficState} /> : undefined}
@@ -424,11 +424,9 @@ function ResourceCharts({
   perPod: { pod: string; cpu: number; mem: number }[];
 }) {
   const last = samples[samples.length - 1];
-  // Window: just past the oldest sample (at least 5 minutes) so the
-  // first few samples aren't squashed into the right edge, at most the range.
-  const first = samples[0]?.t ?? now;
-  const span = Math.min(rangeMs, Math.max(5 * 60_000, now - first + 60_000));
-  const domain: [number, number] = [now - span, now];
+  // The same window as the traffic charts above, so deploy markers and the
+  // shared crosshair line up; usage history stops at 24h.
+  const domain: [number, number] = [now - Math.min(rangeMs, HISTORY_MAX_MS), now];
   const cpu: Point[] = samples.map((s) => [s.t, s.cpuMillicores]);
   const mem: Point[] = samples.map((s) => [s.t, s.memBytes]);
   const shape = seriesShape(cpu, gapMs, domain);
@@ -552,9 +550,9 @@ function DeployLegend({ markers }: { markers: ChartMarker[] }) {
 function SectionHeading({ id, title, note }: { id: string; title: string; note: string }) {
   return (
     <div className="flex flex-wrap items-baseline gap-x-2">
-      <h4 id={id} className="text-[13px] font-medium text-[var(--text-primary)]">
+      <h3 id={id} className="text-[13px] font-medium text-[var(--text-primary)]">
         {title}
-      </h4>
+      </h3>
       <span className="text-xs text-[var(--text-tertiary)]">{note}</span>
     </div>
   );
@@ -611,7 +609,7 @@ function ChartCard({
       {loading ? (
         <div className="h-[128px] animate-pulse rounded bg-[var(--bg-tertiary)]/50 motion-reduce:animate-none" />
       ) : empty ? (
-        <div className="flex h-[128px] items-center justify-center rounded border border-dashed border-[var(--border-subtle)] px-4 text-center">
+        <div className="flex h-[128px] items-center justify-center rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-secondary)]/60 px-4 text-center">
           {empty}
         </div>
       ) : (
@@ -654,9 +652,16 @@ function NoTraffic({ state }: { state: TimeseriesResponse["traffic"] }) {
   );
 }
 
+// The total is a rate times a window: whole requests read as a count, and
+// anything under one is only "<1".
+function requestTotalText(n: number): string {
+  if (n === 0) return "0";
+  return n < 0.95 ? "<1" : approx(Math.round(n) < 1000 ? String(Math.round(n)) : fmtRequestCount(n));
+}
+
 function EmptyPanel({ children }: { children: ReactNode }) {
   return (
-    <div className="rounded-lg border border-dashed border-[var(--border-subtle)] px-6 py-10 text-center text-sm text-[var(--text-secondary)]">
+    <div className="rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-secondary)]/60 px-6 py-10 text-center text-sm text-[var(--text-secondary)]">
       {children}
     </div>
   );
@@ -692,11 +697,6 @@ function fmtRate(v: number): string {
   return `${(v / 1000).toFixed(1)}K`;
 }
 
-function fmtCount(n: number): string {
-  if (n < 1000) return Math.round(n).toLocaleString();
-  if (n < 1_000_000) return `${(n / 1000).toFixed(1)}K`;
-  return `${(n / 1_000_000).toFixed(1)}M`;
-}
 
 function fmtPct(v: number): string {
   if (v === 0) return "0%";

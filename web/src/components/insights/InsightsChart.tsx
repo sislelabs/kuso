@@ -76,7 +76,7 @@ export function InsightsChart({
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const ro = new ResizeObserver(([e]) => setWidth(Math.max(280, Math.round(e.contentRect.width))));
+    const ro = new ResizeObserver(([e]) => setWidth(Math.max(200, Math.round(e.contentRect.width))));
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
@@ -88,7 +88,9 @@ export function InsightsChart({
 
   const { yMax, yStep } = useMemo(() => {
     const peak = Math.max(0, ...series.flatMap((s) => s.points.map((p) => p[1])));
-    const step = niceStep(peak > 0 ? (peak * 1.08) / tickUnit : 1) * tickUnit;
+    // Never finer than one unit: the labels round to it, so smaller steps
+    // would print the same tick twice.
+    const step = Math.max(1, niceStep(peak > 0 ? (peak * 1.08) / tickUnit : 1)) * tickUnit;
     return { yStep: step, yMax: Math.max(step, Math.ceil((peak * 1.08) / step) * step) };
   }, [series, tickUnit]);
 
@@ -160,7 +162,7 @@ export function InsightsChart({
           </g>
         ))}
         {xTicks.map((t) => (
-          <text key={t} x={x(t)} y={HEIGHT - PAD.bottom + 18} textAnchor="middle" className="fill-[var(--text-tertiary)] font-mono text-[10.5px]">
+          <text key={t} x={x(t)} y={HEIGHT - PAD.bottom + 18} textAnchor={x(t) > width - 18 ? "end" : "middle"} className="fill-[var(--text-tertiary)] font-mono text-[10.5px]">
             {clock(t, { hour: "2-digit", minute: "2-digit" })}
           </text>
         ))}
@@ -175,16 +177,6 @@ export function InsightsChart({
               className="fill-[var(--bg-tertiary)]"
               opacity={0.55}
             />
-            {x(noDataBefore.t) - PAD.left > 220 && (
-              <text
-                x={(PAD.left + Math.min(x(noDataBefore.t), width - PAD.right)) / 2}
-                y={PAD.top + plotH / 2}
-                textAnchor="middle"
-                className="fill-[var(--text-tertiary)] text-[12px]"
-              >
-                {noDataBefore.label}
-              </text>
-            )}
           </g>
         )}
         {paths.map((s) => (
@@ -241,6 +233,14 @@ export function InsightsChart({
         )}
       </svg>
 
+      {noDataBefore && x(noDataBefore.t) - PAD.left > 120 && (
+        <p
+          className="pointer-events-none absolute flex items-center justify-center px-3 text-center text-xs text-balance text-[var(--text-tertiary)]"
+          style={{ left: PAD.left, top: PAD.top, width: Math.min(x(noDataBefore.t), width - PAD.right) - PAD.left, height: plotH }}
+        >
+          {noDataBefore.label}
+        </p>
+      )}
       {hoverT !== null && hasData && (
         <div
           aria-hidden

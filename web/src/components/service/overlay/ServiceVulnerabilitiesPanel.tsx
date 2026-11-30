@@ -20,6 +20,12 @@ const MODE_HINT: Record<VulnMode, string> = {
 };
 
 const POLICIES: VulnPolicy[] = ["inherit", "enforce", "report", "off"];
+const POLICY_LABEL: Record<VulnPolicy, string> = {
+  inherit: "Instance default",
+  enforce: "Enforce",
+  report: "Report",
+  off: "Off",
+};
 
 function PolicyRow({
   project,
@@ -39,7 +45,7 @@ function PolicyRow({
     <section className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-4 py-3">
       <div className="min-w-0">
         <p className="text-sm">
-          Mode: <span className="font-mono font-semibold">{effectiveMode}</span>
+          Mode: <span className="font-semibold">{POLICY_LABEL[effectiveMode]}</span>
           {policy === "inherit" && <span className="ml-1 text-xs text-[var(--text-tertiary)]">(instance default)</span>}
         </p>
         <p className="text-xs text-[var(--text-secondary)]">{MODE_HINT[effectiveMode]}</p>
@@ -53,21 +59,20 @@ function PolicyRow({
             disabled={setPolicy.isPending}
             onChange={(e) =>
               setPolicy.mutate(e.target.value as VulnPolicy, {
-                onSuccess: (r) => toast.success(`Vulnerability policy set to ${r.mode}`),
+                onSuccess: (r) => toast.success(`Vulnerability policy set to ${POLICY_LABEL[r.mode].toLowerCase()}`),
               })
             }
-            className="font-mono"
             wrapperClassName="w-auto"
           >
             {POLICIES.map((p) => (
               <option key={p} value={p}>
-                {p}
+                {POLICY_LABEL[p]}
               </option>
             ))}
           </Select>
         </label>
       ) : (
-        <span className="text-xs text-[var(--text-tertiary)]">Policy: <span className="font-mono">{policy}</span></span>
+        <span className="text-xs text-[var(--text-tertiary)]">Policy: {POLICY_LABEL[policy]}</span>
       )}
     </section>
   );
@@ -102,7 +107,7 @@ export function ServiceVulnerabilitiesPanel({
       modeOff={data?.effectiveMode === "off"}
       modeOffHint={
         data?.policy === "off"
-          ? "This service's policy is off. Choose inherit, report or enforce above to scan it."
+          ? "This service's policy is off. Choose another policy above to scan it."
           : "Vulnerability scanning is disabled for this instance. An admin can enable it under Settings → Vulnerability scanning."
       }
       header={

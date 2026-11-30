@@ -77,7 +77,7 @@ export function ResourcePageShell({
         </div>
         <ResourceRail resources={resources} loading={proj.isPending} active={active} hrefFor={hrefFor} cronHref={cronHref} />
       </aside>
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col short:overflow-y-auto">
         <div className="flex h-11 shrink-0 items-center gap-1 border-b border-[var(--border-subtle)] px-2 sm:px-4 lg:hidden">
           <Link
             href={projectCanvasHref(project, env)}
@@ -90,7 +90,7 @@ export function ResourcePageShell({
           <span aria-hidden className="text-[var(--border-strong)] select-none">/</span>
           <ResourceSwitcher resources={resources} active={active} hrefFor={hrefFor} cronHref={cronHref} />
         </div>
-        <div className="min-h-0 flex-1">{children}</div>
+        <div className="min-h-0 flex-1 short:min-h-[32rem] short:shrink-0">{children}</div>
       </div>
       <StagedChangesBar project={project} />
     </div>

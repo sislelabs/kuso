@@ -200,9 +200,11 @@ export function CronPicker({
     lo: number,
     hi: number,
     width: string,
+    label: string,
   ) => (
     <input
       type="number"
+      aria-label={label}
       value={val}
       min={lo}
       max={hi}
@@ -258,7 +260,7 @@ export function CronPicker({
       {mode === "hourly" && (
         <div className="flex items-center gap-1.5 font-mono text-xs text-[var(--text-secondary)]">
           <span>at</span>
-          {numberInput(minute, setMinute, 0, 59, "w-16")}
+          {numberInput(minute, setMinute, 0, 59, "w-16", "Minute")}
           <span>minutes past every hour</span>
         </div>
       )}
@@ -266,9 +268,9 @@ export function CronPicker({
       {mode === "daily" && (
         <div className="flex items-center gap-1.5 font-mono text-xs text-[var(--text-secondary)]">
           <span>every day at</span>
-          {numberInput(hour, setHour, 0, 23, "w-14")}
+          {numberInput(hour, setHour, 0, 23, "w-14", "Hour (UTC)")}
           <span>:</span>
-          {numberInput(minute, setMinute, 0, 59, "w-14")}
+          {numberInput(minute, setMinute, 0, 59, "w-14", "Minute")}
           <span>UTC</span>
         </div>
       )}
@@ -298,9 +300,9 @@ export function CronPicker({
           </div>
           <div className="flex items-center gap-1.5 font-mono text-xs text-[var(--text-secondary)]">
             <span>at</span>
-            {numberInput(hour, setHour, 0, 23, "w-14")}
+            {numberInput(hour, setHour, 0, 23, "w-14", "Hour (UTC)")}
             <span>:</span>
-            {numberInput(minute, setMinute, 0, 59, "w-14")}
+            {numberInput(minute, setMinute, 0, 59, "w-14", "Minute")}
             <span>UTC</span>
           </div>
         </div>
@@ -309,11 +311,11 @@ export function CronPicker({
       {mode === "monthly" && (
         <div className="flex flex-wrap items-center gap-1.5 font-mono text-xs text-[var(--text-secondary)]">
           <span>day</span>
-          {numberInput(dom, setDom, 1, 28, "w-14")}
+          {numberInput(dom, setDom, 1, 28, "w-14", "Day of the month")}
           <span>at</span>
-          {numberInput(hour, setHour, 0, 23, "w-14")}
+          {numberInput(hour, setHour, 0, 23, "w-14", "Hour (UTC)")}
           <span>:</span>
-          {numberInput(minute, setMinute, 0, 59, "w-14")}
+          {numberInput(minute, setMinute, 0, 59, "w-14", "Minute")}
           <span>UTC · max day 28 (months vary)</span>
         </div>
       )}
@@ -322,6 +324,7 @@ export function CronPicker({
         <div className="space-y-1">
           <input
             type="text"
+            aria-label="Cron expression"
             value={custom}
             disabled={disabled}
             onChange={(e) => {

@@ -122,9 +122,9 @@ export function SettingsTab({
         </>
       )}
       <section className="rounded-md border border-[var(--error)]/30 bg-[var(--error-subtle)] p-4">
-        <h4 className="text-sm font-semibold">
+        <h2 className="text-sm font-semibold">
           {isExternal ? "Disconnect addon" : "Delete addon"}
-        </h4>
+        </h2>
         <p className="mt-1 text-xs text-[var(--text-secondary)]">
           {isExternal
             ? "Removes the connection. The external database is untouched."
@@ -302,7 +302,7 @@ function ConfigurationSection({
       <header className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
         <div className="flex items-center gap-2">
           <Settings className="h-3.5 w-3.5 text-[var(--text-tertiary)]" />
-          <h4 className="text-sm font-semibold">Configuration</h4>
+          <h2 className="text-sm font-semibold">Configuration</h2>
         </div>
         {(() => {
           // Truthful status: dirty form → "unsaved"; otherwise reflect the
@@ -340,10 +340,11 @@ function ConfigurationSection({
       <div className="space-y-3 p-3">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="space-y-1">
-            <label className="text-xs font-medium text-[var(--text-tertiary)]">
+            <label htmlFor="addon-settings-version" className="text-xs font-medium text-[var(--text-tertiary)]">
               Version <FixedTag />
             </label>
             <Input
+              id="addon-settings-version"
               value={version}
               placeholder="Chart default"
               disabled
@@ -354,10 +355,11 @@ function ConfigurationSection({
             </p>
           </div>
           <div className="space-y-1">
-            <label className="text-xs font-medium text-[var(--text-tertiary)]">
+            <label htmlFor="addon-settings-tier" className="text-xs font-medium text-[var(--text-tertiary)]">
               Tier
             </label>
             <Select
+              id="addon-settings-tier"
               size="sm"
               aria-label="Tier"
               value={size}
@@ -378,11 +380,11 @@ function ConfigurationSection({
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="space-y-1">
-            <label className="text-xs font-medium text-[var(--text-tertiary)]">
+            <label htmlFor="addon-settings-storage-size" className="text-xs font-medium text-[var(--text-tertiary)]">
               Storage size
             </label>
             <Input
-              aria-label="Storage size"
+              id="addon-settings-storage-size"
               value={storageSize}
               placeholder="e.g. 10Gi"
               onChange={(e) => setStorageSize(e.target.value)}
@@ -393,10 +395,11 @@ function ConfigurationSection({
             </p>
           </div>
           <div className="space-y-1">
-            <label className="text-xs font-medium text-[var(--text-tertiary)]">
+            <label htmlFor="addon-settings-default-database" className="text-xs font-medium text-[var(--text-tertiary)]">
               Default database <FixedTag />
             </label>
             <Input
+              id="addon-settings-default-database"
               value={database}
               placeholder="Project name"
               disabled
@@ -562,7 +565,7 @@ function ExternalSummarySection({
   return (
     <section className="space-y-3 rounded-md border border-[var(--border-subtle)] p-4">
       <div>
-        <h4 className="text-sm font-semibold">Externally managed</h4>
+        <h2 className="text-sm font-semibold">Externally managed</h2>
         <p className="mt-1 text-xs text-[var(--text-secondary)]">
           This addon points at a database kuso doesn&apos;t run. Engine version,
           tier, storage, backups and availability are all managed by the
@@ -667,7 +670,7 @@ function ResyncInstanceSection({
   });
   return (
     <section className="rounded-md border border-[var(--border-subtle)] p-4">
-      <h4 className="text-sm font-semibold">Shared instance</h4>
+      <h2 className="text-sm font-semibold">Shared instance</h2>
       <p className="mt-1 text-xs text-[var(--text-secondary)]">
         This addon&apos;s database lives on the instance-shared postgres{" "}
         <span className="font-mono">{instance}</span>. Resync re-creates the
@@ -786,7 +789,7 @@ function PlacementSection({
       <header className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
         <div className="flex items-center gap-2">
           <MapPin className="h-3.5 w-3.5 text-[var(--text-tertiary)]" />
-          <h4 className="text-sm font-semibold">Placement</h4>
+          <h2 className="text-sm font-semibold">Placement</h2>
         </div>
         <span className="font-mono text-xs text-[var(--text-tertiary)]">
           {!hasEffectiveRules
@@ -819,6 +822,7 @@ function PlacementSection({
               {haveAnyLabels ? (
                 <Select
                   size="sm"
+                  aria-label={`Rule ${i + 1} label key`}
                   value={r.key}
                   onChange={(e) => updLabel(i, { key: e.target.value, value: "" })}
                   className="font-mono"
@@ -833,6 +837,7 @@ function PlacementSection({
                 </Select>
               ) : (
                 <Input
+                  aria-label={`Rule ${i + 1} label key`}
                   value={r.key}
                   onChange={(e) => updLabel(i, { key: e.target.value })}
                   placeholder="region"
@@ -842,6 +847,7 @@ function PlacementSection({
               {valuesForKey && valuesForKey.size > 0 ? (
                 <Select
                   size="sm"
+                  aria-label={`Rule ${i + 1} label value`}
                   value={r.value}
                   onChange={(e) => updLabel(i, { value: e.target.value })}
                   className="font-mono"
@@ -856,6 +862,7 @@ function PlacementSection({
                 </Select>
               ) : (
                 <Input
+                  aria-label={`Rule ${i + 1} label value`}
                   value={r.value}
                   onChange={(e) => updLabel(i, { value: e.target.value })}
                   placeholder={r.key.trim() ? "value (blank = any)" : "eu"}
@@ -1002,7 +1009,7 @@ function RepairPasswordSection({
   if (kind !== "postgres") return null;
   return (
     <section className="rounded-md border border-[var(--warning)]/30 bg-[var(--warning-subtle)] p-4">
-      <h4 className="text-sm font-semibold">Resync password</h4>
+      <h2 className="text-sm font-semibold">Resync password</h2>
       <p className="mt-1 text-xs text-[var(--text-secondary)]">
         Re-applies the connection-secret&apos;s password to the running database
         user (postgres only). Use after an empty re-bootstrap when the running
@@ -1123,7 +1130,7 @@ function PublicTCPSection({
       <header className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
         <div className="flex items-center gap-2">
           <Globe className="h-3.5 w-3.5 text-[var(--text-tertiary)]" />
-          <h4 className="text-sm font-semibold">Public TCP endpoint</h4>
+          <h2 className="text-sm font-semibold">Public TCP endpoint</h2>
         </div>
         <span
           className={cn(

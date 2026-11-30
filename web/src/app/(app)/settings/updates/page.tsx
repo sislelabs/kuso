@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { useCan, Perms } from "@/features/auth";
-import { CheckCircle2, AlertTriangle, RefreshCw } from "lucide-react";
+import { CheckCircle2, AlertTriangle, CircleHelp, RefreshCw } from "lucide-react";
 import { SettingsPage, SettingsPageLoading } from "@/components/settings/SettingsPage";
 import { SettingsNotice, SettingsSection } from "@/components/settings/SettingsSection";
 import { Markdown } from "@/components/settings/Markdown";
@@ -128,15 +128,22 @@ export default function UpdatesPage() {
       : `Update available: ${v.latest} (manual upgrade required)`
     : pollFailed
       ? "Couldn't check for updates"
-      : "You're up to date";
-  const StatusIcon = v.needsUpdate || pollFailed ? AlertTriangle : CheckCircle2;
+      : v.checksDisabled
+        ? "Update checks are off"
+        : checked
+          ? "You're up to date"
+          : "Not checked yet";
+  const verified = !v.checksDisabled && !!checked;
+  const StatusIcon = v.needsUpdate || pollFailed ? AlertTriangle : verified ? CheckCircle2 : CircleHelp;
   const iconColor = pollFailed && !v.needsUpdate
     ? "text-[var(--error)]"
     : v.needsUpdate
       ? v.canAutoUpgrade
         ? "text-[var(--accent)]"
         : "text-[var(--warning)]"
-      : "text-[var(--success)]";
+      : verified
+        ? "text-[var(--success)]"
+        : "text-[var(--text-tertiary)]";
 
   return (
     // The refresh endpoint needs system:update and 503s with checks off.

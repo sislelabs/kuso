@@ -29,6 +29,13 @@ function CountTile({ severity, count, fixable }: { severity: Severity; count: nu
   );
 }
 
+const SCAN_REASON: Partial<Record<string, string>> = {
+  gate: "deploy gate",
+  nightly: "nightly sweep",
+  manual: "manual rescan",
+  build: "after a build",
+};
+
 function shortDigest(d: string): string {
   const hex = d.startsWith("sha256:") ? d.slice(7) : d;
   return `sha256:${hex.slice(0, 12)}`;
@@ -55,19 +62,19 @@ export function ScanSummary({ image, actions }: { image: VulnImageReport; action
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--text-secondary)]">
             <span
               className={cn(
-                "inline-flex items-center gap-1 rounded px-1.5 py-px font-mono text-xs",
+                "inline-flex items-center gap-1 rounded px-1.5 py-px text-xs",
                 STATUS_TONE[scan.status],
               )}
             >
               {isScanActive(scan) && <Loader2 className="h-3 w-3 animate-spin" />}
-              {scan.status}
+              {scan.status.charAt(0).toUpperCase() + scan.status.slice(1)}
             </span>
             <span title={scan.finishedAt ?? scan.createdAt}>
               {scan.finishedAt
                 ? `scanned ${relativeTime(scan.finishedAt)}`
                 : `requested ${relativeTime(scan.createdAt)}`}
             </span>
-            <span>({scan.reason})</span>
+            <span>{SCAN_REASON[scan.reason] ?? scan.reason}</span>
             {scan.dbUpdatedAt && (
               <span title={scan.dbUpdatedAt}>vuln DB {new Date(scan.dbUpdatedAt).toLocaleDateString()}</span>
             )}

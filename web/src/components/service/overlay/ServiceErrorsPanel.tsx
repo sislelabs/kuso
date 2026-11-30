@@ -125,7 +125,7 @@ export function ServiceErrorsPanel({ project, service, onViewLogs, defaultEnv = 
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <h3 className="text-sm font-semibold text-[var(--text-primary)]">Errors</h3>
+          <h2 className="text-sm font-semibold text-[var(--text-primary)]">Errors</h2>
           <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-[var(--text-secondary)]" title={ERRORS_MEANING}>
             {errors.isError || errors.isPending
               ? rangeWords.charAt(0).toUpperCase() + rangeWords.slice(1)
@@ -219,11 +219,11 @@ export function ServiceErrorsPanel({ project, service, onViewLogs, defaultEnv = 
       ) : errors.isError ? (
         <QueryErrorState what="errors" error={errors.error} onRetry={() => void errors.refetch()} />
       ) : groups.length === 0 && view === "resolved" ? (
-        <p className="rounded-lg border border-dashed border-[var(--border-subtle)] px-6 py-8 text-center text-sm text-[var(--text-secondary)]">
+        <p className="rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-secondary)]/60 px-6 py-8 text-center text-sm text-[var(--text-secondary)]">
           Nothing resolved {rangeWords}. A resolved group moves back to Open, marked Recurred, when it happens again.
         </p>
       ) : groups.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-[var(--border-subtle)] px-6 py-10 text-center">
+        <div className="rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-secondary)]/60 px-6 py-10 text-center">
           <p className="text-sm font-medium text-[var(--text-primary)]">No unresolved errors {rangeWords}</p>
           <p className="mx-auto mt-1 max-w-md text-[13px] text-[var(--text-secondary)]">
             The scanner watches this service&apos;s runtime logs for ERROR, Exception, panic and Traceback lines. Build and
@@ -537,7 +537,7 @@ function ErrorDetail({
     <div id={id} className="space-y-4 border-t border-[var(--border-subtle)] bg-[var(--bg-primary)] p-4">
       <section>
         <div className="mb-1.5 flex items-baseline justify-between gap-2">
-          <h4 className="text-xs font-medium text-[var(--text-secondary)]">Occurrences · last {timeRangeSpan(since)}</h4>
+          <h3 className="text-xs font-medium text-[var(--text-secondary)]">Occurrences · last {timeRangeSpan(since)}</h3>
           {detail.data === null && <span className="text-xs text-[var(--text-tertiary)]">{unavailableNotice("History")}</span>}
         </div>
         {detail.isPending ? (
@@ -551,13 +551,13 @@ function ErrorDetail({
 
       <section>
         <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-2">
-          <h4 className="text-xs font-medium text-[var(--text-secondary)]">
+          <h3 className="text-xs font-medium text-[var(--text-secondary)]">
             {traceLines.length > 1 ? "Stack trace" : "Sample"}
             <span className="ml-1.5 font-normal text-[var(--text-tertiary)]">
               latest · {fmtClock(latest.ts, true).slice(0, -4)}
               {latest.pod ? ` · ${latest.pod.split("-").slice(-2).join("-")}` : ""}
             </span>
-          </h4>
+          </h3>
           <button
             type="button"
             onClick={() => void copy(traceLines.length > 1 ? traceLines.map((l) => stripAnsi(l.line)).join("\n") : stripAnsi(latest.rawLine), "trace")}
@@ -580,7 +580,7 @@ function ErrorDetail({
 
       {detail.data && detail.data.occurrences.length > 0 && (
         <section>
-          <h4 className="mb-1.5 text-xs font-medium text-[var(--text-secondary)]">Recent occurrences</h4>
+          <h3 className="mb-1.5 text-xs font-medium text-[var(--text-secondary)]">Recent occurrences</h3>
           <ul className="divide-y divide-[var(--border-subtle)] overflow-hidden rounded-md border border-[var(--border-subtle)]">
             {detail.data.occurrences.slice(0, 10).map((o, i) => (
               <li key={`${o.ts}-${i}`} className="flex items-center gap-3 px-3 py-1.5 text-xs">

@@ -14,6 +14,7 @@
 // folks who care about node attribution.
 
 import { SettingsPage } from "@/components/settings/SettingsPage";
+import { EmptyState } from "@/components/shared/EmptyState";
 import { SettingsNotice } from "@/components/settings/SettingsSection";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -21,7 +22,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Segmented } from "@/components/ui/segmented";
 import { api } from "@/lib/api-client";
 import { describeError } from "@/lib/errors";
-import { formatCpu } from "@/lib/format";
+import { approx, formatCpu } from "@/lib/format";
+import { Button } from "@/components/ui/button";
 import { useProjects } from "@/features/projects";
 import { Cpu, MemoryStick, Server, Folder, ChevronDown, ChevronRight, Database, Archive } from "lucide-react";
 import { CostRatesSection } from "@/components/settings/CostRatesSection";
@@ -157,7 +159,15 @@ export default function UsagePage() {
           <Skeleton className="h-72 w-full" />
         </div>
       ) : byProject.isError ? (
-        <SettingsNotice tone="error" title="Couldn't load usage">
+        <SettingsNotice
+          tone="error"
+          title="Couldn't load usage"
+          action={
+            <Button size="sm" variant="outline" onClick={() => void byProject.refetch()}>
+              Retry
+            </Button>
+          }
+        >
           {describeError(byProject.error, "Try again in a moment.")}
         </SettingsNotice>
       ) : !byProject.data ? null : (
@@ -207,7 +217,7 @@ function UsageBody({ data, windowDays }: { data: ProjectUsageResponse; windowDay
         />
         <Card
           label="CPU, next 30 days"
-          big={`≈${qty(cpuHours)} CPU-hours`}
+          big={`${approx(qty(cpuHours))} CPU-hours`}
           hint={`About ${formatCpu((cpuHours / HOURS_IN_30_DAYS) * 1000)} in use on average, at the current rate`}
           icon={<Cpu className="h-4 w-4" />}
         />
@@ -229,7 +239,7 @@ function UsageBody({ data, windowDays }: { data: ProjectUsageResponse; windowDay
           </span>
         </header>
         {data.projects.length === 0 ? (
-          <p className="rounded-md border border-dashed border-[var(--border-subtle)] p-6 text-center text-sm text-[var(--text-tertiary)]">
+          <p className="rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-secondary)]/60 p-6 text-center text-sm text-[var(--text-secondary)]">
             No usage recorded in this window yet. kuso measures running projects every 5 minutes, so a new
             install shows numbers a few minutes after its first deploy.
           </p>
@@ -464,13 +474,19 @@ function NodeBreakdown({ windowDays }: { windowDays: number }) {
           {q.isPending ? (
             <Skeleton className="h-16 w-full" />
           ) : q.isError ? (
-            <SettingsNotice tone="error" title="Couldn't load the node breakdown">
+            <SettingsNotice
+              tone="error"
+              title="Couldn't load the node breakdown"
+              action={
+            <Button size="sm" variant="outline" onClick={() => void q.refetch()}>
+              Retry
+            </Button>
+          }
+            >
               {describeError(q.error, "Try again in a moment.")}
             </SettingsNotice>
           ) : !q.data || q.data.totals.length === 0 ? (
-            <p className="rounded-md border border-dashed border-[var(--border-subtle)] p-6 text-center text-sm text-[var(--text-tertiary)]">
-              No samples in the selected window.
-            </p>
+            <EmptyState size="sm" title="No samples in the selected window" />
           ) : (
             <ul className="space-y-2">
               {q.data.totals.map((t) => {

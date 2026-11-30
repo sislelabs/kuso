@@ -44,7 +44,11 @@ export function ServersPopover() {
   return (
     <Popover>
       <PopoverTrigger
-        aria-label={`Cluster nodes: ${ready} of ${total} ready${pressured ? `, ${pressured} under resource pressure` : ""}`}
+        aria-label={
+          nodes.data
+            ? `Cluster nodes: ${ready} of ${total} ready${pressured ? `, ${pressured} under resource pressure` : ""}`
+            : "Cluster nodes"
+        }
         title="Cluster nodes"
         className="inline-flex h-7 items-center gap-2 rounded-md px-2 text-xs font-medium whitespace-nowrap text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-primary)] data-[popup-open]:bg-[var(--bg-elevated)] data-[popup-open]:shadow-[var(--shadow-sm)]"
       >
@@ -65,7 +69,7 @@ export function ServersPopover() {
           )}
         </span>
         <span className="tabular-nums">
-          {ready}/{total}
+          {nodes.data ? `${ready}/${total}` : "–"}
           <span className="hidden md:inline"> nodes</span>
         </span>
       </PopoverTrigger>

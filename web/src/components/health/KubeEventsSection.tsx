@@ -34,7 +34,7 @@ export function KubeEventsSection() {
           </p>
         </div>
         <form
-          className="flex items-center gap-2"
+          className="flex flex-wrap items-center gap-2"
           onSubmit={(e) => {
             e.preventDefault();
             setNamespace(nsInput.trim());
@@ -62,7 +62,7 @@ export function KubeEventsSection() {
       ) : events.isError ? (
         <QueryErrorState what="Kubernetes events" error={events.error} onRetry={() => void events.refetch()} />
       ) : rows.length === 0 ? (
-        <p className="rounded-md border border-dashed border-[var(--border-subtle)] p-6 text-center text-sm text-[var(--text-tertiary)]">
+        <p className="rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-secondary)]/60 p-6 text-center text-sm text-[var(--text-secondary)]">
           {warningsOnly ? "No warning events" : "No events"} in {namespace || "the kuso namespace"}.
         </p>
       ) : (

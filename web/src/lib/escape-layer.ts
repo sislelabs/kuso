@@ -12,6 +12,14 @@
 export const NESTED_SURFACE_SELECTOR =
   '[aria-modal="true"], [data-slot="dialog-content"], [data-slot="popover-content"], [data-escape-layer]';
 
+// Tooltips close on Escape but don't own the key: the same press still
+// closes the drawer or dialog the tooltip sits on.
+const passedOn = new WeakSet<object>();
+
+export function passEscapeOn(e: object): void {
+  passedOn.add(e);
+}
+
 export function claimEscape(e: Pick<KeyboardEvent, "preventDefault">): void {
   e.preventDefault();
 }
@@ -33,7 +41,7 @@ export function escapeHandledAbove(
   root: Surface | null,
   nested: Surface[] = queryNested(),
 ): boolean {
-  if (e.defaultPrevented) return true;
+  if (e.defaultPrevented && !passedOn.has(e)) return true;
   return nested.some((el) => el !== root && !(root && el.contains(root)));
 }
 

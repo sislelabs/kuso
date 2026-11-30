@@ -14,6 +14,7 @@ import { addonBackupCoverageText, addonBackupFailingText, summarizeAddonBackups 
 import { useSystemVersion } from "@/features/system-version";
 import { countTeam, pendingInviteCount, type InviteRow } from "@/features/users";
 import { api } from "@/lib/api-client";
+import { plural } from "@/lib/format";
 import type { StatusMeta, StatusTone } from "@/lib/status";
 
 // The settings landing page is a status board, not a second copy of the
@@ -46,10 +47,6 @@ interface TileState {
 }
 
 const meta = (tone: StatusTone, label: string): StatusMeta => ({ tone, label });
-
-function plural(n: number, one: string, many = `${one}s`) {
-  return `${n} ${n === 1 ? one : many}`;
-}
 
 function Tile({
   href,
