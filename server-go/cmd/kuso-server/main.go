@@ -1684,10 +1684,10 @@ func main() {
 			goSafe(logger, "nodewatch", func() { watcher.Run(workCtx) })
 			// Event-driven with a slow safety tick, so no heartbeat.
 			isoSyncer := &envisolation.Syncer{
-				Kube:         kubeClient,
-				HomeNS:       *namespace,
-				Logger:       logger.With("component", "envisolation-sync"),
-				BlockNodeIPs: envisolation.NodeIPBlockEnabled(),
+				Kube:     kubeClient,
+				HomeNS:   *namespace,
+				Logger:   logger.With("component", "envisolation-sync"),
+				Settings: database,
 			}
 			goSafe(logger, "envisolation-sync", func() { isoSyncer.Run(workCtx) })
 			// Uptime checks: ping every production web service and notify

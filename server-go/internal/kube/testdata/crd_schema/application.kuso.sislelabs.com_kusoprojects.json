@@ -81,6 +81,13 @@
           "networkPolicy": {
             "description": "Per-project NetworkPolicy knobs read by the kusoproject\nchart (see its values.yaml). Without this schema the\napiserver pruned the block, so e.g. extraBlockCIDRs (the\ncontrol-plane public IP on cloud installs) could never\nbe set. Unset fields keep the chart defaults.\n",
             "properties": {
+              "addonScopes": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Env each addon CR belongs to (\"production\" or an env scope). kuso-server keeps it equal to the addon CRs; with envIsolation it keeps an env's addon clones from reaching other envs.",
+                "type": "object"
+              },
               "enabled": {
                 "type": "boolean"
               },
@@ -116,7 +123,7 @@
                 "type": "array"
               },
               "nodeBlockCIDRs": {
-                "description": "Public node IPs excepted from public egress. Written by kuso-server from the Node objects when KUSO_BLOCK_NODE_IPS=on is set on kuso-server.",
+                "description": "Public node IPs excepted from public egress. Written by kuso-server from the Node objects while the network blockNodeIPs setting (or KUSO_BLOCK_NODE_IPS on kuso-server) is on.",
                 "items": {
                   "type": "string"
                 },

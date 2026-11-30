@@ -235,8 +235,9 @@ spec:
                       items: { type: string }
                       description: >-
                         Public node IPs excepted from public egress. Written
-                        by kuso-server from the Node objects when
-                        KUSO_BLOCK_NODE_IPS=on is set on kuso-server.
+                        by kuso-server from the Node objects while the
+                        network blockNodeIPs setting (or
+                        KUSO_BLOCK_NODE_IPS on kuso-server) is on.
                     extraIngressNamespaces:
                       type: array
                       items: { type: string }
@@ -265,6 +266,14 @@ spec:
                         read from the project's env CRs. kuso-server keeps it
                         equal to those scopes so a new env re-renders the
                         project at once.
+                    addonScopes:
+                      type: object
+                      additionalProperties: { type: string }
+                      description: >-
+                        Env each addon CR belongs to ("production" or an env
+                        scope). kuso-server keeps it equal to the addon CRs;
+                        with envIsolation it keeps an env's addon clones from
+                        reaching other envs.
                     instanceDBEgress:
                       type: boolean
                       description: >-

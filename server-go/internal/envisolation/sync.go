@@ -3,8 +3,8 @@ package envisolation
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"net"
-	"os"
 	"slices"
 	"sort"
 	"strings"
@@ -13,12 +13,13 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/tools/cache"
 
 	"kuso/server/internal/kube"
 )
 
-// Syncer keeps two project spec fields equal to cluster state, so the
+// Syncer keeps three project spec fields equal to cluster state, so the
 // project release re-renders as soon as that state changes instead of on
 // the operator's 30-minute periodic reconcile:
 //
@@ -27,6 +28,8 @@ import (
 //     lookup, but only at render time; without this write a new env group,
 //     named env or preview ran on the flat project-wide rule for up to 30
 //     minutes.
+//   - spec.networkPolicy.addonScopes: which env each addon CR belongs to
+//     (ISO-02), for projects with env isolation on.
 //   - spec.networkPolicy.nodeBlockCIDRs: the public IPv4 addresses of the
 //     cluster's nodes (ISO-7), excepted from public egress so pods can't
 //     reach node-bound services (kubelet, apiserver, etcd) over them.
@@ -38,22 +41,11 @@ type Syncer struct {
 	Kube   *kube.Client
 	HomeNS string
 	Logger *slog.Logger
-	// BlockNodeIPs writes nodeBlockCIDRs. When false the field is cleared.
-	BlockNodeIPs bool
+	// Settings holds the node-IP block toggle (NodeIPBlock). Off clears
+	// nodeBlockCIDRs; an unreadable setting leaves it as it is.
+	Settings SettingReader
 	// Interval is the safety-net full pass; env events trigger one sooner.
 	Interval time.Duration
-}
-
-// NodeIPBlockEnabled reads KUSO_BLOCK_NODE_IPS; off unless explicitly on.
-// Blocking node public IPs is only safe where a pod calling its own public
-// URL is DNAT'd to traefik before policy evaluation, which isn't verified
-// on every install, so it stays opt-in.
-func NodeIPBlockEnabled() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("KUSO_BLOCK_NODE_IPS"))) {
-	case "1", "true", "on", "yes":
-		return true
-	}
-	return false
 }
 
 func (s *Syncer) Run(ctx context.Context) {
@@ -69,7 +61,11 @@ func (s *Syncer) Run(ctx context.Context) {
 		}
 	}
 	if s.Kube.Cache != nil {
-		if inf := s.Kube.Cache.CRDInformer(kube.GVREnvironments); inf != nil {
+		for _, gvr := range []schema.GroupVersionResource{kube.GVREnvironments, kube.GVRAddons} {
+			inf := s.Kube.Cache.CRDInformer(gvr)
+			if inf == nil {
+				continue
+			}
 			reg, err := inf.AddEventHandler(cache.ResourceEventHandlerFuncs{
 				AddFunc: func(any) { signal() },
 				UpdateFunc: func(oldObj, newObj any) {
@@ -82,7 +78,7 @@ func (s *Syncer) Run(ctx context.Context) {
 			if err == nil {
 				defer func() { _ = inf.RemoveEventHandler(reg) }()
 			} else {
-				s.Logger.Warn("envisolation sync: AddEventHandler", "err", err)
+				s.Logger.Warn("envisolation sync: AddEventHandler", "resource", gvr.Resource, "err", err)
 			}
 		}
 	}
@@ -128,23 +124,36 @@ func (s *Syncer) SyncAll(ctx context.Context) {
 		return
 	}
 	nodeCIDRs, nodesOK := []string(nil), true
-	if s.BlockNodeIPs {
+	if on, _, err := NodeIPBlock(ctx, s.Settings); err != nil {
+		s.Logger.Warn("envisolation sync: node-IP block setting", "err", err)
+		nodesOK = false
+	} else if on {
 		nodeCIDRs, nodesOK = s.nodeCIDRs(ctx)
+	}
+	if nodesOK {
+		if err := s.syncBuildkitEgress(ctx, nodeCIDRs); err != nil {
+			s.Logger.Warn("envisolation sync: buildkitd egress policy", "err", err)
+		}
 	}
 	for i := range projects {
 		p := &projects[i]
 		disabled := p.Spec.NetworkPolicy != nil && p.Spec.NetworkPolicy.Enabled != nil && !*p.Spec.NetworkPolicy.Enabled
-		s.syncAddonNetworkPolicy(ctx, p, disabled)
+		ns := p.Spec.Namespace
+		if ns == "" {
+			ns = s.HomeNS
+		}
+		addons, addonsErr := s.Kube.ListKusoAddons(ctx, ns)
+		if addonsErr != nil {
+			s.Logger.Warn("envisolation sync: list addons", "project", p.Name, "err", addonsErr)
+		} else {
+			s.syncAddonNetworkPolicy(ctx, p, ns, addons, disabled)
+		}
 		if disabled {
 			continue
 		}
 		var scopes []string
 		wantScopes := nonProdIsolated(p)
 		if wantScopes {
-			ns := p.Spec.Namespace
-			if ns == "" {
-				ns = s.HomeNS
-			}
 			envs, err := s.Kube.ListKusoEnvironments(ctx, ns)
 			if err != nil {
 				s.Logger.Warn("envisolation sync: list envs", "project", p.Name, "err", err)
@@ -156,7 +165,9 @@ func (s *Syncer) SyncAll(ctx context.Context) {
 		cur := p.Spec.NetworkPolicy
 		scopesChanged := wantScopes && (cur == nil || !slices.Equal(cur.KnownEnvScopes, scopes))
 		nodesChanged := nodesOK && !slices.Equal(curNodeCIDRs(cur), nodeCIDRs)
-		if !scopesChanged && !nodesChanged {
+		addonScopes := AddonScopes(p.Name, addons)
+		addonsChanged := enabled(p) && addonsErr == nil && !maps.Equal(cur.AddonScopes, addonScopes)
+		if !scopesChanged && !nodesChanged && !addonsChanged {
 			continue
 		}
 		_, err := s.Kube.UpdateKusoProjectWithRetry(ctx, s.HomeNS, p.Name, func(live *kube.KusoProject) error {
@@ -165,6 +176,9 @@ func (s *Syncer) SyncAll(ctx context.Context) {
 			}
 			if scopesChanged {
 				live.Spec.NetworkPolicy.KnownEnvScopes = scopes
+			}
+			if addonsChanged {
+				live.Spec.NetworkPolicy.AddonScopes = addonScopes
 			}
 			if nodesChanged {
 				live.Spec.NetworkPolicy.NodeBlockCIDRs = nodeCIDRs
@@ -176,7 +190,7 @@ func (s *Syncer) SyncAll(ctx context.Context) {
 			continue
 		}
 		s.Logger.Info("envisolation sync: project re-rendered", "project", p.Name,
-			"knownEnvScopes", scopes, "scopesChanged", scopesChanged, "nodeBlockCIDRs", nodeCIDRs, "nodesChanged", nodesChanged)
+			"knownEnvScopes", scopes, "scopesChanged", scopesChanged, "addonsChanged", addonsChanged, "nodeBlockCIDRs", nodeCIDRs, "nodesChanged", nodesChanged)
 	}
 }
 
@@ -185,16 +199,7 @@ func (s *Syncer) SyncAll(ctx context.Context) {
 // without the project policies beside them cut the addon off from
 // kuso-server, jobs and DNS. Enabled projects get the field cleared, so
 // their addons render exactly as before.
-func (s *Syncer) syncAddonNetworkPolicy(ctx context.Context, p *kube.KusoProject, disabled bool) {
-	ns := p.Spec.Namespace
-	if ns == "" {
-		ns = s.HomeNS
-	}
-	addons, err := s.Kube.ListKusoAddons(ctx, ns)
-	if err != nil {
-		s.Logger.Warn("envisolation sync: list addons", "project", p.Name, "err", err)
-		return
-	}
+func (s *Syncer) syncAddonNetworkPolicy(ctx context.Context, p *kube.KusoProject, ns string, addons []kube.KusoAddon, disabled bool) {
 	for i := range addons {
 		a := &addons[i]
 		if a.Spec.Project != p.Name || a.DeletionTimestamp != nil || addonNetpolInStep(a.Spec.ProjectNetworkPolicy, disabled) {
@@ -253,6 +258,30 @@ func EnvScopes(project string, envs []kube.KusoEnvironment) []string {
 		out = append(out, sc)
 	}
 	sort.Strings(out)
+	return out
+}
+
+// AddonScopes maps each of project's addon CRs to the env scope it is a
+// clone for, or "production". The chart's lookup builds the same map.
+func AddonScopes(project string, addons []kube.KusoAddon) map[string]string {
+	out := map[string]string{}
+	for i := range addons {
+		a := &addons[i]
+		if a.Spec.Project != project || a.DeletionTimestamp != nil {
+			continue
+		}
+		scope := a.Spec.EnvScope
+		if scope == "" {
+			scope = a.Labels[kube.LabelEnv]
+		}
+		if scope == "" {
+			scope = "production"
+		}
+		out[a.Name] = scope
+	}
+	if len(out) == 0 {
+		return nil
+	}
 	return out
 }
 

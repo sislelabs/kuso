@@ -32,6 +32,51 @@
 {{- end -}}
 {{- end -}}
 {{- end -}}
+{{- /* Which env each addon of the project belongs to (ISO-02). Addon pods
+       carry no env label, so the rules below name them by release.
+       addonScopes is kuso-server's copy; the lookup is what a render sees
+       before the server wrote it, and wins where the two differ. An addon
+       in neither is admitted only by its own <addon>-subscribers rule. */ -}}
+{{- $addonScopes := dict -}}
+{{- if (.Values.networkPolicy).envIsolation -}}
+{{- range $name, $scope := (.Values.networkPolicy).addonScopes | default dict -}}
+{{- $_ := set $addonScopes $name (toString $scope) -}}
+{{- end -}}
+{{- $addons := lookup "application.kuso.sislelabs.com/v1alpha1" "KusoAddon" (.Values.namespace | default .Release.Namespace) "" -}}
+{{- range (($addons | default dict).items | default list) -}}
+{{- if eq (toString ((.spec).project)) $.Release.Name -}}
+{{- $scope := (.spec).envScope | default (get ((.metadata).labels | default dict) "kuso.sislelabs.com/env") | default "production" -}}
+{{- $_ := set $addonScopes .metadata.name (toString $scope) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- $prodAddons := list -}}
+{{- $scopedAddons := dict -}}
+{{- range $name, $scope := $addonScopes -}}
+{{- if eq $scope "production" -}}
+{{- $prodAddons = append $prodAddons $name -}}
+{{- else -}}
+{{- $_ := set $scopedAddons $scope (append (get $scopedAddons $scope | default list) $name) -}}
+{{- end -}}
+{{- end -}}
+{{- /* Pods with no env identity: legacy env pods and kuso's own Jobs
+       (backup, restore, drill, seed, snapshot, s3-admin). Keyed on
+       addon-kind, which only addon server pods carry, not on addon, which
+       backup Jobs carry too. */ -}}
+{{- $unlabelledPeer := dict "podSelector" (dict
+      "matchLabels" (dict "kuso.sislelabs.com/project" .Release.Name)
+      "matchExpressions" (list
+        (dict "key" "kuso.sislelabs.com/env" "operator" "DoesNotExist")
+        (dict "key" "kuso.sislelabs.com/addon-kind" "operator" "DoesNotExist")
+        (dict "key" "app.kubernetes.io/component" "operator" "NotIn" "values" (list "kusobuild")))) -}}
+{{- /* Production addon servers: ClickHouse reading Redpanda, MinIO calling a
+       webhook, postgres_fdw. */ -}}
+{{- $prodPeers := list $unlabelledPeer -}}
+{{- if $prodAddons -}}
+{{- $prodPeers = append $prodPeers (dict "podSelector" (dict
+      "matchLabels" (dict "kuso.sislelabs.com/project" .Release.Name)
+      "matchExpressions" (list (dict "key" "kuso.sislelabs.com/addon" "operator" "In" "values" ($prodAddons | sortAlpha))))) -}}
+{{- end -}}
 # Default-deny ingress and egress for every pod owned by THIS project.
 # Sibling projects + platform pods are unaffected (their labels don't
 # match). Companion allow-policies below open just enough holes to
@@ -146,9 +191,10 @@ spec:
 ---
 {{- range $scope := $isolatedScopes }}
 # Non-production env {{ $scope }} (ISO-4): its pods accept project traffic
-# only from pods of the same env (an env group's services share one env
-# label) and from unlabelled pods, like production. Previews, other named
-# envs and build pods are refused. Addon pods keep their own policy.
+# only from pods and addons of the same env (an env group's services share
+# one env label), from production addons and from unlabelled pods.
+# Previews, other named envs and build pods are refused. Addon pods keep
+# their own policy.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -172,12 +218,14 @@ spec:
             matchLabels:
               kuso.sislelabs.com/project: {{ $.Release.Name | quote }}
               kuso.sislelabs.com/env: {{ $scope | quote }}
+        {{- toYaml $prodPeers | nindent 8 }}
+        {{- with get $scopedAddons $scope }}
         - podSelector:
             matchLabels:
               kuso.sislelabs.com/project: {{ $.Release.Name | quote }}
             matchExpressions:
-              - { key: kuso.sislelabs.com/env, operator: DoesNotExist }
-              - { key: app.kubernetes.io/component, operator: NotIn, values: ["kusobuild"] }
+              - { key: kuso.sislelabs.com/addon, operator: In, values: {{ . | sortAlpha | toJson }} }
+        {{- end }}
 ---
 {{- end }}
 {{- if (.Values.networkPolicy).envIsolation }}
@@ -201,8 +249,8 @@ spec:
             {{- toYaml $projectSelector | nindent 12 }}
 ---
 # Production env pods accept project traffic only from other production
-# pods and from pods that carry no env label at all (legacy pods, release /
-# seed / restore Jobs, crons, runs). Pods labelled as a preview, env group
+# pods and addons and from pods that carry no env label at all (legacy pods,
+# seed / restore Jobs). Pods labelled as a preview, env group
 # or named env, and build pods (which run PR code for buildpacks builds),
 # are refused. Addon pods are gated by their own <addon>-subscribers policy
 # rendered by the kusoaddon chart.
@@ -227,18 +275,14 @@ spec:
             matchLabels:
               kuso.sislelabs.com/project: {{ .Release.Name | quote }}
               kuso.sislelabs.com/env: production
-        - podSelector:
-            matchLabels:
-              kuso.sislelabs.com/project: {{ .Release.Name | quote }}
-            matchExpressions:
-              - { key: kuso.sislelabs.com/env, operator: DoesNotExist }
-              - { key: app.kubernetes.io/component, operator: NotIn, values: ["kusobuild"] }
+        {{- toYaml $prodPeers | nindent 8 }}
 ---
 # Addon pods with envIsolation on: until the addon's own subscribers policy
 # exists (it is rendered by the addon release, which may reconcile after
 # this one), keep the legacy reachability for unlabelled pods so nothing
-# that worked before loses its database. Labelled env pods and build pods
-# get in only through the addon's subscribers policy.
+# that worked before loses its database. Production addons may also dial
+# each other. Labelled env pods, build pods and an env's addon clones get in
+# only through the addon's subscribers policy.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -255,13 +299,36 @@ spec:
   policyTypes: [Ingress]
   ingress:
     - from:
+        {{- toYaml $prodPeers | nindent 8 }}
+---
+{{- range $scope := keys $scopedAddons | sortAlpha }}
+{{- $names := get $scopedAddons $scope | sortAlpha }}
+# Addon clones of env {{ $scope }} may dial each other, as production's do.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  namespace: {{ $.Values.namespace | default $.Release.Namespace }}
+  name: {{ printf "%s-intra-addon-%s" ($.Release.Name | trunc 40 | trimSuffix "-") (sha256sum $scope | trunc 10) }}
+  labels:
+    {{- include "kusoproject.labels" $ | nindent 4 }}
+  annotations:
+    kuso.sislelabs.com/env: {{ $scope | quote }}
+spec:
+  podSelector:
+    matchLabels:
+      kuso.sislelabs.com/project: {{ $.Release.Name | quote }}
+    matchExpressions:
+      - { key: kuso.sislelabs.com/addon, operator: In, values: {{ $names | toJson }} }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
         - podSelector:
             matchLabels:
-              kuso.sislelabs.com/project: {{ .Release.Name | quote }}
+              kuso.sislelabs.com/project: {{ $.Release.Name | quote }}
             matchExpressions:
-              - { key: kuso.sislelabs.com/env, operator: DoesNotExist }
-              - { key: app.kubernetes.io/component, operator: NotIn, values: ["kusobuild"] }
+              - { key: kuso.sislelabs.com/addon, operator: In, values: {{ $names | toJson }} }
 ---
+{{- end }}
 {{- end }}
 # Ingress from the kuso platform namespace — kuso-server streams logs,
 # performs exec, scrapes metrics, and traefik forwards user HTTP

@@ -104,6 +104,11 @@ networkPolicy:
   # {"enabled":true,"nonProductionEnvs":true}.
   isolateNonProdEnvs: false
   knownEnvScopes: []
+  # With envIsolation on: the env each addon of the project belongs to
+  # (addon CR name -> "production" or an env scope). Addon pods carry no env
+  # label, so this is how a preview's database clone is kept away from
+  # production. Written by kuso-server; the chart also reads the addon CRs.
+  addonScopes: {}
   # Legacy egress from every project pod to the shared instance Postgres.
   # false leaves only the per-instance-addon, subscriber-scoped rule.
   instanceDBEgress: true
