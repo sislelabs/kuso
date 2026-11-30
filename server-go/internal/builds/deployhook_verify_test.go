@@ -2,23 +2,79 @@ package builds
 
 import (
 	"context"
+	"errors"
 	"testing"
+	"time"
+
+	"kuso/server/internal/kube"
 )
 
-type offBranchChecker struct{}
-
-func (offBranchChecker) CheckRepoAccess(context.Context, int64, string, string) error { return nil }
-func (offBranchChecker) CommitOnBranch(context.Context, int64, string, string, string, string) (bool, error) {
-	return false, nil
+type branchChecker struct {
+	on  bool
+	err error
 }
 
-// LINT-2: a failed project read skipped the commit-on-branch check, so a
-// leaked hook URL could deploy an off-branch commit during a kube blip.
-func TestVerifyHookRef_FailsClosedWhenProjectUnreadable(t *testing.T) {
+func (*branchChecker) CheckRepoAccess(context.Context, int64, string, string) error { return nil }
+func (c *branchChecker) CommitOnBranch(context.Context, int64, string, string, string, string) (bool, error) {
+	return c.on, c.err
+}
+
+// S-1/S-3: a caller limited to tracked branches may not name an arbitrary
+// commit on one either. GitHub answers early when the App can see the
+// repo; everything else is stamped for the clone step to check.
+func TestCreate_TrackedBranchOnlyRefMustBeOnBranch(t *testing.T) {
 	t.Parallel()
-	s := fakeService(t, seedService("alpha", "web"))
-	s.RepoAccess = offBranchChecker{}
-	if err := s.VerifyHookRef(context.Background(), "alpha", "web", []string{"main"}, "deadbeef"); err == nil {
-		t.Fatal("VerifyHookRef passed an unverified commit when the project could not be read")
+	const sha = "2222220123456789abcdef0123456789abcdef01"
+	cases := []struct {
+		name         string
+		installation int64
+		checker      *branchChecker
+		ref          string
+		admin        bool
+		wantErr      error
+		wantStamp    bool
+	}{
+		{name: "off-branch commit", installation: 42, checker: &branchChecker{}, ref: sha, wantErr: ErrForbidden},
+		{name: "commit on the branch", installation: 42, checker: &branchChecker{on: true}, ref: sha, wantStamp: true},
+		{name: "lookup failed", installation: 42, checker: &branchChecker{err: errors.New("502")}, ref: sha, wantStamp: true},
+		{name: "repo the App can't see", checker: &branchChecker{}, ref: sha, wantStamp: true},
+		{name: "branch head", installation: 42, checker: &branchChecker{}},
+		{name: "admin", installation: 42, checker: &branchChecker{}, ref: sha, admin: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := fakeService(t,
+				seedProject("alpha", "main", "https://github.com/example/alpha", tc.installation),
+				seedService("alpha", "web"),
+			)
+			s.RepoAccess = tc.checker
+			b, err := s.Create(context.Background(), "alpha", "web", CreateBuildRequest{
+				Branch: "main", Ref: tc.ref, TriggeredBy: "user", TrackedBranchOnly: !tc.admin,
+			})
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("err = %v, want %v", err, tc.wantErr)
+			}
+			if err != nil {
+				return
+			}
+			if got := b.Annotations[AnnRefOnBranch] != ""; got != tc.wantStamp {
+				t.Errorf("stamped for the clone check = %v, want %v", got, tc.wantStamp)
+			}
+		})
+	}
+}
+
+// A sibling's image of the same commit was checked against the sibling's
+// branch, if at all.
+func TestReuseSource_NotForRefOnBranchBuilds(t *testing.T) {
+	now := time.Now()
+	src := reuseBuild("a", "render", now.Add(-time.Minute))
+	b := reuseBuild("b", "web", now)
+	if ReuseSource(b, []*kube.KusoBuild{src}) == nil {
+		t.Fatal("fixture should be reusable")
+	}
+	b.Annotations[AnnRefOnBranch] = "true"
+	if got := ReuseSource(b, []*kube.KusoBuild{src}); got != nil {
+		t.Errorf("reused %s, skipping the commit check", got.Name)
 	}
 }

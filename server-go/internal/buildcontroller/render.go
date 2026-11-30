@@ -383,12 +383,16 @@ if ! git clone --depth 1 --branch "$BRANCH" "$AUTH_URL" /workspace/src; then
 fi
 `
 
+	refCheck := ""
+	if b != nil && b.Annotations[builds.AnnRefOnBranch] != "" {
+		refCheck = refOnBranchScript
+	}
 	script := `set -e
 cd /workspace
 ` + cloneCmd + `
 cd /workspace/src
 REF=` + shellQuote(ref) + `
-if echo "$REF" | grep -Eq '^[0-9a-f]{40}$'; then
+` + refCheck + `if echo "$REF" | grep -Eq '^[0-9a-f]{40}$'; then
   if ! git checkout "$REF" 2>/dev/null; then
     if [ -n "$PR" ] && git fetch --depth 1 origin "refs/pull/$PR/head" && git checkout "$REF" 2>/dev/null; then
       :
@@ -423,6 +427,35 @@ git remote set-url origin "$(printf '%s' ` + shellQuote(repoURL) + ` | sed -E 's
 	}
 	return c
 }
+
+// refOnBranchScript fails the clone unless REF is the cloned branch's head
+// or an ancestor of it (builds.AnnRefOnBranch). Git hosts serve any commit
+// of a repo's fork network by SHA, so being fetchable proves nothing. The
+// main clone is shallow: history comes from a separate bare repo, commits
+// only where the host supports filters. A branch wins over a same-named
+// tag, as in clone --branch. For a preview the PR head counts too, since a
+// fork PR's commits are on no branch of this repo.
+const refOnBranchScript = `
+kuso_ref_on() {
+  rm -rf /workspace/.kuso-ref-check
+  git init -q --bare /workspace/.kuso-ref-check
+  git -C /workspace/.kuso-ref-check remote add origin "$AUTH_URL"
+  git -C /workspace/.kuso-ref-check fetch -q --no-tags --filter=tree:0 origin "$1" 2>/dev/null &&
+    git -C /workspace/.kuso-ref-check merge-base --is-ancestor "$REF" FETCH_HEAD 2>/dev/null
+}
+if [ "$REF" != "$(git rev-parse HEAD)" ]; then
+  rc=0; git ls-remote --exit-code "$AUTH_URL" "refs/heads/$BRANCH" >/dev/null || rc=$?
+  if [ "$rc" != 2 ] && kuso_ref_on "refs/heads/$BRANCH"; then :
+  elif [ "$rc" = 2 ] && kuso_ref_on "refs/tags/$BRANCH"; then :
+  elif [ -n "$PR" ] && kuso_ref_on "refs/pull/$PR/head"; then :
+  else
+    rm -rf /workspace/.kuso-ref-check
+    echo "ERROR: commit $REF is not on branch $BRANCH, so it can't be built by someone without the project admin role" >&2
+    exit 1
+  fi
+  rm -rf /workspace/.kuso-ref-check
+fi
+`
 
 // buildNeedsCloneToken reports whether a build must clone with a token: a
 // GitHub App installation OR a stored token secret (any provider).
