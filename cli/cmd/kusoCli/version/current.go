@@ -2,6 +2,7 @@ package version
 
 import (
 	_ "embed"
+	"encoding/json"
 	"fmt"
 	"github.com/spf13/cobra"
 	"net/http"
@@ -14,9 +15,19 @@ var (
 		Use:   "version",
 		Short: "Print the version number of kusoCli",
 		Long:  "Print the version number of kusoCli",
-		Run: func(cmd *cobra.Command, args []string) {
-			fmt.Println(GetVersionInfo())
-			fmt.Println("Server: " + serverVersionLine())
+		RunE: func(cmd *cobra.Command, args []string) error {
+			switch output {
+			case "json":
+				enc := json.NewEncoder(cmd.OutOrStdout())
+				enc.SetIndent("", "  ")
+				return enc.Encode(currentInfo())
+			case "text":
+				fmt.Println(GetVersionInfo())
+				fmt.Println("Server: " + serverVersionLine())
+				return nil
+			default:
+				return fmt.Errorf("unsupported output format %q (want text or json)", output)
+			}
 		},
 	}
 	subLatestCmd = &cobra.Command{
@@ -198,6 +209,31 @@ func versionCheck() (string, error) {
 //	cmd := exec.Command("kuso", "upgrade", "check")
 //	return cmd
 //}
+
+var output string
+
+type versionInfo struct {
+	Version     string `json:"version"`
+	Repository  string `json:"repository"`
+	Server      string `json:"server,omitempty"`
+	ServerError string `json:"serverError,omitempty"`
+}
+
+func currentInfo() versionInfo {
+	out := versionInfo{Version: GetVersion(), Repository: GetGitModelUrl()}
+	if ServerVersion == nil {
+		out.ServerError = "no instance configured"
+	} else if v, err := ServerVersion(); err != nil {
+		out.ServerError = err.Error()
+	} else {
+		out.Server = v
+	}
+	return out
+}
+
+func init() {
+	versionCmd.Flags().StringVarP(&output, "output", "o", "text", "output format [text, json]")
+}
 
 func CliCommand() *cobra.Command {
 	versionCmd.AddCommand(subLatestCmd)
