@@ -9,11 +9,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useCan, Perms } from "@/features/auth";
 import { useNodes } from "@/features/cluster";
 import { useDrains } from "@/features/drains";
-import { useSetupStatus } from "@/features/github";
+import { useInstallations, useSetupStatus } from "@/features/github";
 import { addonBackupCoverageText, addonBackupFailingText, summarizeAddonBackups } from "@/components/health/backupCoverage";
 import { useSystemVersion } from "@/features/system-version";
 import { countTeam, pendingInviteCount, type InviteRow } from "@/features/users";
 import { api } from "@/lib/api-client";
+import { plural } from "@/lib/format";
 import type { StatusMeta, StatusTone } from "@/lib/status";
 
 // The settings landing page is a status board, not a second copy of the
@@ -46,10 +47,6 @@ interface TileState {
 }
 
 const meta = (tone: StatusTone, label: string): StatusMeta => ({ tone, label });
-
-function plural(n: number, one: string, many = `${one}s`) {
-  return `${n} ${n === 1 ? one : many}`;
-}
 
 function Tile({
   href,
@@ -250,6 +247,7 @@ function UsersTile() {
 
 function IntegrationsTile() {
   const github = useSetupStatus();
+  const installs = useInstallations({ enabled: github.data?.configured === true });
   const channels = useQuery({
     queryKey: ["admin", "notifications"],
     queryFn: async () => {
@@ -268,9 +266,19 @@ function IntegrationsTile() {
         const gh = github.data?.configured ?? false;
         const nCh = channels.data?.length;
         const nDr = drains.data?.length;
+        // Registered but installed on no account means no repository access.
+        const uninstalled = gh && installs.data?.length === 0;
         return {
-          status: gh ? meta("success", "Connected") : meta("warning", "Not connected"),
-          value: gh ? "GitHub App connected" : "GitHub App not connected",
+          status: uninstalled
+            ? meta("warning", "Not installed")
+            : gh
+              ? meta("success", "Connected")
+              : meta("warning", "Not connected"),
+          value: uninstalled
+            ? "GitHub App registered, not installed"
+            : gh
+              ? "GitHub App connected"
+              : "GitHub App not connected",
           detail:
             [
               nCh === undefined ? null : nCh === 0 ? "no notification channels" : plural(nCh, "notification channel"),

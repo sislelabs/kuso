@@ -272,7 +272,15 @@ export function NodesView() {
           <Skeleton className="h-32 w-full" />
         </div>
       ) : nodes.isError ? (
-        <SettingsNotice tone="error" title="Failed to load nodes">
+        <SettingsNotice
+          tone="error"
+          title="Failed to load nodes"
+          action={
+            <Button size="sm" variant="outline" onClick={() => void nodes.refetch()}>
+              Retry
+            </Button>
+          }
+        >
           {nodes.error?.message}
         </SettingsNotice>
       ) : (
@@ -382,7 +390,7 @@ function NodeCard({
       <header className="flex items-start gap-3 px-4 pt-4 sm:px-5">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-            <h3 className="truncate font-mono text-sm font-semibold text-[var(--text-primary)]">{node.name}</h3>
+            <h2 className="truncate font-mono text-sm font-semibold text-[var(--text-primary)]">{node.name}</h2>
             <Badge variant={status.tone} title={status.title}>
               <span aria-hidden className="size-1.5 rounded-full bg-current" />
               {status.text}

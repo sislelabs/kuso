@@ -185,6 +185,8 @@ function ProfilePage() {
   }
 
   const user = profile.data;
+  const identityDirty =
+    firstName !== (user.firstName ?? "") || lastName !== (user.lastName ?? "") || email !== (user.email ?? "");
   const fullName = [user?.firstName, user?.lastName].filter(Boolean).join(" ").trim();
   const displayName = fullName || user?.username || "Profile";
   const initial = (fullName?.[0] ?? user?.username?.[0] ?? user?.email?.[0] ?? "U").toUpperCase();
@@ -232,7 +234,12 @@ function ProfilePage() {
           title="Identity"
           description="How you appear to the rest of your team."
           footer={
-            <Button type="submit" size="sm" disabled={savingProfile}>
+            <Button
+              type="submit"
+              size="sm"
+              disabled={savingProfile || !identityDirty}
+              disabledReason={!savingProfile && !identityDirty ? "No changes to save" : undefined}
+            >
               <Save className="h-3.5 w-3.5" />
               {savingProfile ? "Saving…" : "Save"}
             </Button>
@@ -258,7 +265,7 @@ function ProfilePage() {
           description="Applies to local sign-in. Accounts created through GitHub or OAuth sign in there instead."
           footerHint="At least 8 characters."
           footer={
-            <Button type="submit" size="sm" disabled={savingPw}>
+            <Button type="submit" size="sm" disabled={savingPw || !pwOld || !pwNew || !pwNew2}>
               <KeyRound className="h-3.5 w-3.5" />
               {savingPw ? "Changing…" : "Change password"}
             </Button>

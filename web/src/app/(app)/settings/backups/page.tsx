@@ -10,7 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
-import { relativeTime } from "@/lib/format";
+import { plural, relativeTime } from "@/lib/format";
 import { Save, Check, ShieldAlert, ShieldCheck } from "lucide-react";
 import { SettingsPage } from "@/components/settings/SettingsPage";
 import { StatusPill } from "@/components/ui/status-pill";
@@ -277,14 +277,14 @@ function MaintenanceHealthBanners({ s3 }: { s3: "yes" | "no" | "unknown" }) {
       ) : null}
       {health.data.backupKeys && !health.data.backupKeys.healthy ? (
         <SettingsNotice tone="error" title="Backup encryption keys exist only in this cluster">
-          {health.data.backupKeys.overdue.length} backup key(s)
+          {plural(health.data.backupKeys.overdue.length, "backup key")}
           {health.data.backupKeys.controlPlaneOverdue ? ", including the control-plane database key," : ""} have never been
           exported. If the cluster is lost, every backup they encrypted is unreadable. Run{" "}
           <code>kuso backup keys export --file &lt;path&gt;</code> and store the file off-cluster.
         </SettingsNotice>
       ) : (health.data.backupKeysUnexported?.length ?? 0) > 0 ? (
         <SettingsNotice tone="warning" title="New backup keys not exported yet">
-          {health.data.backupKeysUnexported?.length} backup key(s) have never been exported. Run{" "}
+          {plural(health.data.backupKeysUnexported?.length ?? 0, "backup key")} {health.data.backupKeysUnexported?.length === 1 ? "has" : "have"} never been exported. Run{" "}
           <code>kuso backup keys export</code> and store the file off-cluster.
         </SettingsNotice>
       ) : null}
