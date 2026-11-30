@@ -22,14 +22,14 @@ func TestExecPatchFields_OnlyRealChanges(t *testing.T) {
 		Image:     &ServiceImageSpec{Repository: "ghcr.io/acme/web"},
 		BuildArgs: &map[string]string{"TOKEN": EnvMaskSentinel},
 	}
-	if got := ExecPatchFields(cur, same); len(got) != 0 {
+	if got := ExecPatchFields(cur, nil, same); len(got) != 0 {
 		t.Errorf("unchanged values flagged: %v", got)
 	}
 	changed := PatchServiceRequest{
 		Image:     &ServiceImageSpec{Repository: "ghcr.io/acme/web", Tag: "2"},
 		BuildArgs: &map[string]string{"NIXPACKS_BUILD_CMD": "printenv"},
 	}
-	got := ExecPatchFields(cur, changed)
+	got := ExecPatchFields(cur, nil, changed)
 	if !slices.Contains(got, ExecFieldImage) || !slices.Contains(got, ExecFieldBuildArgs) {
 		t.Errorf("ExecPatchFields = %v, want image and buildArgs", got)
 	}
@@ -37,7 +37,7 @@ func TestExecPatchFields_OnlyRealChanges(t *testing.T) {
 
 // SEC-1 (2026-11-12): the repo, branch, path and Dockerfile pick the code
 // a service's secrets run with. A redacted or reformatted echo of the
-// stored repo isn't a change; clearing back to the default isn't gated.
+// stored repo isn't a change.
 func TestExecPatchFields_Repo(t *testing.T) {
 	cur := &kube.KusoServiceSpec{
 		Repo:       &kube.KusoRepoRef{URL: "https://bot:tok@github.com/acme/web.git", DefaultBranch: "main", Path: "apps/web"},
@@ -48,11 +48,10 @@ func TestExecPatchFields_Repo(t *testing.T) {
 		{Repo: &PatchRepoRequest{URL: "https://github.com/acme/web", Branch: "main", Path: "./apps/web/"}},
 		{Repo: &PatchRepoRequest{URL: "git@github.com:ACME/web.git", Branch: "main", Path: "apps/web"}},
 		{Repo: &PatchRepoRequest{URL: "https://github.com/acme/web", Path: "apps/web"}},
-		{Repo: &PatchRepoRequest{}},
 		{Dockerfile: str("")},
 		{Dockerfile: str("Dockerfile")},
 	} {
-		if got := ExecPatchFields(cur, req); len(got) != 0 {
+		if got := ExecPatchFields(cur, nil, req); len(got) != 0 {
 			t.Errorf("%+v flagged: %v", req.Repo, got)
 		}
 	}
@@ -66,7 +65,7 @@ func TestExecPatchFields_Repo(t *testing.T) {
 		{PatchServiceRequest{Repo: &PatchRepoRequest{URL: "https://github.com/acme/web", Branch: "main", Path: "tools/x"}}, ExecFieldRepoPath},
 		{PatchServiceRequest{Dockerfile: str("Dockerfile.evil")}, ExecFieldDockerfile},
 	} {
-		if got := ExecPatchFields(cur, c.req); !slices.Contains(got, c.want) {
+		if got := ExecPatchFields(cur, nil, c.req); !slices.Contains(got, c.want) {
 			t.Errorf("ExecPatchFields(%+v) = %v, want %s", c.req.Repo, got, c.want)
 		}
 	}

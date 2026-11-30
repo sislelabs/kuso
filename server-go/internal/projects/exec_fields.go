@@ -19,8 +19,8 @@ import (
 // args (NIXPACKS_*_CMD among them) that run with the build env. Setting one is therefore the same capability as reading
 // secret values, and handlers gate it on the project admin role.
 //
-// Clearing a field back to its default is not gated: the default runs the
-// repo's or image's own code, which the field didn't choose.
+// Clearing a field counts too when its default is other code (the project's
+// branch, the image's own command): the gate compares what runs.
 const (
 	ExecFieldRuntime          = "runtime"
 	ExecFieldImage            = "image"
@@ -40,53 +40,57 @@ const (
 )
 
 // ExecPatchFields returns the execution-bearing fields req would actually
-// change on cur. Values equal to what's stored (a declarative re-send, a
+// change on cur. It compares what runs before with what would run after,
+// so leaving a field out or sending it empty counts exactly when that
+// falls back to other code: an empty repo branch means the project's
+// default branch. Values equal to what's stored (a declarative re-send, a
 // masked build arg) don't count, so a kuso.yaml re-apply or a settings
-// save that leaves them alone isn't gated.
-func ExecPatchFields(cur *kube.KusoServiceSpec, req PatchServiceRequest) []string {
+// save that leaves them alone isn't gated. projRepo is the project's
+// default repo.
+func ExecPatchFields(cur *kube.KusoServiceSpec, projRepo *kube.KusoRepoRef, req PatchServiceRequest) []string {
 	if cur == nil {
 		cur = &kube.KusoServiceSpec{}
 	}
 	var out []string
-	if req.Runtime != nil && normRuntime(*req.Runtime) != normRuntime(cur.Runtime) {
-		out = append(out, ExecFieldRuntime)
-	}
-	// An empty URL drops the service back to the project's default repo.
-	if req.Repo != nil && strings.TrimSpace(req.Repo.URL) != "" {
-		var c kube.KusoRepoRef
-		if cur.Repo != nil {
-			c = *cur.Repo
+	differs := func(field, want, have string) {
+		if strings.TrimSpace(want) != strings.TrimSpace(have) {
+			out = append(out, field)
 		}
-		if kube.RepoIdentity(req.Repo.URL) != kube.RepoIdentity(c.URL) {
+	}
+	if req.Runtime != nil {
+		differs(ExecFieldRuntime, normRuntime(*req.Runtime), normRuntime(cur.Runtime))
+	}
+	if req.Repo != nil {
+		// PatchService drops the whole repo when the URL is empty.
+		var next *kube.KusoRepoRef
+		if req.Repo.URL != "" {
+			next = &kube.KusoRepoRef{URL: req.Repo.URL, DefaultBranch: req.Repo.Branch, Path: req.Repo.Path}
+		}
+		was, will := effectiveSource(cur.Repo, projRepo), effectiveSource(next, projRepo)
+		if was.URL != will.URL {
 			out = append(out, ExecFieldRepo)
 		}
-		out = appendIfSet(out, ExecFieldRepoBranch, req.Repo.Branch, c.DefaultBranch)
-		if normRepoPath(req.Repo.Path) != normRepoPath(c.Path) {
+		if was.DefaultBranch != will.DefaultBranch {
+			out = append(out, ExecFieldRepoBranch)
+		}
+		if was.Path != will.Path {
 			out = append(out, ExecFieldRepoPath)
 		}
 	}
 	if req.Dockerfile != nil {
-		out = appendIfSet(out, ExecFieldDockerfile, *req.Dockerfile, cur.Dockerfile)
+		differs(ExecFieldDockerfile, normDockerfile(*req.Dockerfile), normDockerfile(cur.Dockerfile))
 	}
 	if req.Image != nil {
-		repo := strings.TrimSpace(req.Image.Repository)
-		if repo != "" {
-			tag := strings.TrimSpace(req.Image.Tag)
-			if tag == "" {
-				tag = "latest"
-			}
-			var curRepo, curTag string
-			if cur.Image != nil {
-				curRepo, curTag = cur.Image.Repository, cur.Image.Tag
-			}
-			if repo != curRepo || tag != curTag {
-				out = append(out, ExecFieldImage)
-			}
+		var repo, tag string
+		if cur.Image != nil {
+			repo, tag = cur.Image.Repository, cur.Image.Tag
 		}
+		differs(ExecFieldImage, imageRef(req.Image.Repository, req.Image.Tag), imageRef(repo, tag))
 	}
-	if req.Command != nil && len(*req.Command) > 0 && !slices.Equal(*req.Command, cur.Command) {
+	if req.Command != nil && !slices.Equal(*req.Command, cur.Command) {
 		out = append(out, ExecFieldCommand)
 	}
+	// Removing the hook runs nothing.
 	if req.Release != nil && !req.Release.Clear && len(req.Release.Command) > 0 {
 		var curCmd []string
 		if cur.Release != nil {
@@ -101,30 +105,66 @@ func ExecPatchFields(cur *kube.KusoServiceSpec, req PatchServiceRequest) []strin
 		if cur.Static != nil {
 			c = *cur.Static
 		}
-		out = appendIfSet(out, ExecFieldBuildCmd, req.Static.BuildCmd, c.BuildCmd)
-		out = appendIfSet(out, ExecFieldStaticBuilder, req.Static.BuilderImage, c.BuilderImage)
-		out = appendIfSet(out, ExecFieldStaticRuntime, req.Static.RuntimeImage, c.RuntimeImage)
+		differs(ExecFieldBuildCmd, req.Static.BuildCmd, c.BuildCmd)
+		differs(ExecFieldStaticBuilder, req.Static.BuilderImage, c.BuilderImage)
+		differs(ExecFieldStaticRuntime, req.Static.RuntimeImage, c.RuntimeImage)
 	}
 	if req.Buildpacks != nil {
 		var c kube.KusoBuildpacksSpec
 		if cur.Buildpacks != nil {
 			c = *cur.Buildpacks
 		}
-		out = appendIfSet(out, ExecFieldBuildpackBuilder, req.Buildpacks.BuilderImage, c.BuilderImage)
-		out = appendIfSet(out, ExecFieldBuildpackLife, req.Buildpacks.LifecycleImage, c.LifecycleImage)
+		differs(ExecFieldBuildpackBuilder, req.Buildpacks.BuilderImage, c.BuilderImage)
+		differs(ExecFieldBuildpackLife, req.Buildpacks.LifecycleImage, c.LifecycleImage)
 	}
-	if req.BuildArgs != nil {
-		for k, v := range *req.BuildArgs {
-			if v == EnvMaskSentinel {
-				continue // resolved to the stored value by unmaskBuildArgs
-			}
-			if old, ok := cur.BuildArgs[k]; !ok || old != v {
-				out = append(out, ExecFieldBuildArgs)
-				break
-			}
-		}
+	if req.BuildArgs != nil && buildArgsChanged(cur.BuildArgs, *req.BuildArgs) {
+		out = append(out, ExecFieldBuildArgs)
 	}
 	return out
+}
+
+// effectiveSource is what a build of a service with this repo clones, with
+// the fallbacks builds.create applies, normalized for comparison.
+func effectiveSource(repo, projRepo *kube.KusoRepoRef) kube.KusoRepoRef {
+	r, p := coalesce(repo), coalesce(projRepo)
+	if r.URL == "" {
+		r.URL = p.URL
+	}
+	if r.DefaultBranch == "" {
+		r.DefaultBranch = branchOrMain(p.DefaultBranch)
+	}
+	return kube.KusoRepoRef{URL: kube.RepoIdentity(r.URL), DefaultBranch: r.DefaultBranch, Path: normRepoPath(r.Path)}
+}
+
+func buildArgsChanged(cur, next map[string]string) bool {
+	if len(cur) != len(next) {
+		return true
+	}
+	for k, v := range next {
+		old, ok := cur[k]
+		// A masked value is resolved to the stored one by unmaskBuildArgs.
+		if !ok || (v != EnvMaskSentinel && v != old) {
+			return true
+		}
+	}
+	return false
+}
+
+func imageRef(repo, tag string) string {
+	if repo = strings.TrimSpace(repo); repo == "" {
+		return ""
+	}
+	if tag = strings.TrimSpace(tag); tag == "" {
+		tag = "latest"
+	}
+	return repo + ":" + tag
+}
+
+func normDockerfile(d string) string {
+	if d = strings.TrimPrefix(strings.TrimSpace(d), "./"); d == "" {
+		return "Dockerfile"
+	}
+	return d
 }
 
 // ExecCreateFields returns the execution-bearing fields a new service
@@ -152,7 +192,7 @@ func ExecCreateFields(req CreateServiceRequest, projRepo *kube.KusoRepoRef) []st
 			out = append(out, ExecFieldRepoPath)
 		}
 	}
-	if d := strings.TrimPrefix(strings.TrimSpace(req.Dockerfile), "./"); d != "" && d != "Dockerfile" {
+	if normDockerfile(req.Dockerfile) != "Dockerfile" {
 		out = append(out, ExecFieldDockerfile)
 	}
 	if req.Image != nil && strings.TrimSpace(req.Image.Repository) != "" {
@@ -377,7 +417,11 @@ func (s *Service) RevisionExecFields(ctx context.Context, project, kind, name, e
 		if err != nil {
 			return nil, err
 		}
-		return ExecPatchFields(&cur.Spec, req), nil
+		proj, err := s.Get(ctx, project)
+		if err != nil {
+			return nil, err
+		}
+		return ExecPatchFields(&cur.Spec, proj.Spec.DefaultRepo, req), nil
 	case kind == "service" && snap.Op == revOpEnvVars && snap.EnvVars != nil:
 		cur, err := s.GetService(ctx, project, name)
 		if err != nil {
