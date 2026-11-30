@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { X, AlertTriangle, AlertCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { claimEscape } from "@/lib/escape-layer";
+import { useModalFocus } from "@/lib/use-modal-focus";
 
 interface Props {
   open: boolean;
@@ -49,53 +50,17 @@ export function ConfirmDialog({
 }: Props) {
   const [text, setText] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
-  // panelRef scopes the focus trap; restoreRef remembers who had focus
-  // before we opened so we can hand it back on close (a11y: focus must
-  // not vanish to <body> when a modal dismisses).
   const panelRef = useRef<HTMLDivElement>(null);
-  const restoreRef = useRef<HTMLElement | null>(null);
   // Stable id so aria-labelledby on the dialog can point at the title.
   const titleId = useId();
 
   // Reset the typed text every time we open. Otherwise users
   // accidentally bypass the gate by reusing a prior session's input.
   useEffect(() => {
-    if (open) {
-      setText("");
-      // Remember the trigger so we can restore focus on close.
-      restoreRef.current =
-        document.activeElement instanceof HTMLElement
-          ? document.activeElement
-          : null;
-      // Defer focus until the spring-in lands, otherwise the focus
-      // ring jumps before the modal is visually settled. When there's
-      // a typed-name gate, land on that input; otherwise focus the
-      // first focusable in the panel so keyboard users start inside
-      // the trap rather than on <body>.
-      window.setTimeout(() => {
-        if (inputRef.current) {
-          inputRef.current.focus();
-          return;
-        }
-        const first = panelRef.current?.querySelector<HTMLElement>(
-          'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
-        );
-        first?.focus();
-      }, 80);
-    }
+    if (open) setText("");
   }, [open]);
 
-  // Restore focus to the opener when the dialog closes/unmounts.
-  useEffect(() => {
-    if (open) return;
-    const el = restoreRef.current;
-    restoreRef.current = null;
-    // Only restore if focus is still loose (on <body>) — don't yank it
-    // away if the caller already moved focus somewhere intentional.
-    if (el && (document.activeElement === document.body || document.activeElement === null)) {
-      el.focus();
-    }
-  }, [open]);
+  useModalFocus(open, panelRef, inputRef);
 
   useEffect(() => {
     if (!open) return;
@@ -103,31 +68,6 @@ export function ConfirmDialog({
       if (confirmDialogKeyAction(e.key) === "cancel") {
         claimEscape(e);
         onCancel();
-        return;
-      }
-      // Focus trap: keep Tab / Shift+Tab cycling inside the panel so
-      // keyboard focus can't escape to page content behind the modal.
-      if (e.key === "Tab") {
-        const panel = panelRef.current;
-        if (!panel) return;
-        const focusables = Array.from(
-          panel.querySelectorAll<HTMLElement>(
-            'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-          ),
-        ).filter((el) => el.offsetParent !== null || el === document.activeElement);
-        if (focusables.length === 0) return;
-        const firstEl = focusables[0];
-        const lastEl = focusables[focusables.length - 1];
-        const active = document.activeElement as HTMLElement | null;
-        if (e.shiftKey) {
-          if (active === firstEl || !panel.contains(active)) {
-            e.preventDefault();
-            lastEl.focus();
-          }
-        } else if (active === lastEl || !panel.contains(active)) {
-          e.preventDefault();
-          firstEl.focus();
-        }
       }
     };
     // Capture phase so this runs before an enclosing overlay's window

@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "motion/react";
 import { api, ApiError } from "@/lib/api-client";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -1214,46 +1215,28 @@ function AddNodeModal({
   // until it passes — the cheap UX safeguard, not a hard block.
   const joinDisabled = !host.trim() || !keyId || join.isPending || !validation?.ok;
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !join.isPending && !validate.isPending) onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, join.isPending, validate.isPending]);
-
   const busy = join.isPending || validate.isPending;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      onClick={() => !busy && onClose()}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-6"
+    <Dialog
+      open
+      onOpenChange={(next) => {
+        if (!next && !busy) onClose();
+      }}
+      disablePointerDismissal={busy}
     >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)] shadow-[var(--shadow-lg)]"
+      <DialogContent
+        className="block gap-0 rounded-md bg-[var(--bg-secondary)] p-0 sm:max-w-xl"
+        showCloseButton={!busy}
       >
-        <header className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-3">
-          <div>
-            <h2 className="text-sm font-medium">Add node</h2>
-            <p className="text-xs text-[var(--text-tertiary)]">
-              {mode === "bootstrap"
-                ? "Paste one command on the new VM"
-                : "k3s agent join: validate, then install"}
-            </p>
-          </div>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onClose}
-            aria-label="Close"
-            className="rounded p-1 text-[var(--text-tertiary)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-primary)] disabled:opacity-40"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </header>
+        <DialogHeader className="gap-0.5 border-b border-[var(--border-subtle)] px-4 py-3 pr-10">
+          <DialogTitle className="text-sm font-medium">Add node</DialogTitle>
+          <DialogDescription className="text-xs text-[var(--text-secondary)]">
+            {mode === "bootstrap"
+              ? "Paste one command on the new VM"
+              : "k3s agent join: validate, then install"}
+          </DialogDescription>
+        </DialogHeader>
         {/* Tab strip — Bootstrap is the recommended path; SSH is
             kept for legacy / firewall-asymmetric environments. */}
         <div className="flex border-b border-[var(--border-subtle)] px-4 pt-3">
@@ -1265,6 +1248,7 @@ function AddNodeModal({
               key={tab.id}
               type="button"
               disabled={busy}
+              aria-pressed={mode === tab.id}
               onClick={() => setMode(tab.id)}
               className={cn(
                 "mr-1 -mb-px min-h-10 border-b-2 px-3 py-2 text-[13px] font-medium transition disabled:opacity-40",
@@ -1488,8 +1472,8 @@ function AddNodeModal({
           </Button>
         </footer>
         )}
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -1870,45 +1854,23 @@ function NodeHistoryModal({
     staleTime: 60_000,
   });
 
-  // Esc to close — same affordance as every other overlay in the app.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
   const samples = history.data?.samples ?? [];
   const title = metric === "cpu" ? "CPU" : metric === "mem" ? "RAM" : "Disk";
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-6"
+    <Dialog
+      open
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
     >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-2xl rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)] shadow-[var(--shadow-lg)]"
-      >
-        <header className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-3">
-          <div>
-            <h2 className="text-sm font-medium">{node.name}</h2>
-            <p className="text-xs text-[var(--text-tertiary)]">
-              {title} · last 7 days · sampled every 5 min
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="rounded p-1 text-[var(--text-tertiary)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-primary)]"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </header>
+      <DialogContent className="block gap-0 rounded-md bg-[var(--bg-secondary)] p-0 sm:max-w-2xl">
+        <DialogHeader className="gap-0.5 border-b border-[var(--border-subtle)] px-4 py-3 pr-10">
+          <DialogTitle className="text-sm font-medium">{node.name}</DialogTitle>
+          <DialogDescription className="text-xs text-[var(--text-secondary)]">
+            {title} · last 7 days · sampled every 5 min
+          </DialogDescription>
+        </DialogHeader>
         <div className="p-4">
           {history.isPending ? (
             <Skeleton className="h-40 w-full" />
@@ -1926,8 +1888,8 @@ function NodeHistoryModal({
           )}
           <TopConsumers node={node} metric={metric} />
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
