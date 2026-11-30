@@ -190,6 +190,7 @@ type pushEvent struct {
 	After      string `json:"after"`   // head SHA of the push (40-char hex); all-zeros on a branch delete
 	Deleted    bool   `json:"deleted"` // true when this push deleted the ref
 	Created    bool   `json:"created"`
+	Forced     bool   `json:"forced"`
 	Repository struct {
 		FullName      string `json:"full_name"`
 		DefaultBranch string `json:"default_branch"`
@@ -518,6 +519,7 @@ func (d *Dispatcher) onPush(ctx context.Context, body []byte) error {
 			// rollbacks pinpoint-able.
 			req := builds.CreateBuildRequest{
 				Branch:      branch,
+				Forced:      p.Forced,
 				TriggeredBy: "webhook",
 				// pusher.name is the authenticated GitHub user who
 				// pushed; head_commit.author.username is git-config
@@ -576,11 +578,7 @@ func (d *Dispatcher) onPullRequest(ctx context.Context, body []byte) error {
 	case "reopened":
 		d.clearPRClosed(ctx, repoFullName, pr.Number)
 	case "opened", "synchronize":
-		sentAt := pr.PullRequest.UpdatedAt
-		if sentAt.IsZero() {
-			sentAt = pr.PullRequest.CreatedAt
-		}
-		if d.sentBeforeClose(ctx, repoFullName, pr.Number, pr.Action, sentAt) {
+		if d.prClosedSince(ctx, &pr) {
 			d.Logger.Info("preview skipped: PR already closed", "repo", repoFullName, "pr", pr.Number, "action", pr.Action)
 			return nil
 		}
@@ -711,6 +709,13 @@ func (d *Dispatcher) onPullRequest(ctx context.Context, body []byte) error {
 					continue
 				}
 				previewDeployed++
+			}
+			// A close handled by another replica meanwhile may have run its
+			// teardown before the preview existed.
+			if d.prClosedSince(ctx, &pr) {
+				d.Logger.Info("PR closed while its preview was being set up; tearing down", "project", proj.Name, "pr", pr.Number)
+				d.teardownPreview(ctx, &proj, svcItems, pr, previewsOn)
+				continue
 			}
 			if len(noBase) > 0 {
 				d.reportPreviewSkipped(ctx, &proj, pr, previewBaseName(requestedBase), noBase, previewDeployed == 0)
@@ -1539,6 +1544,9 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 			cerr := fmt.Errorf("preview host %q is already served by %s", env.Spec.Host, holder)
 			d.notifyPreviewRefused(proj.Name, short, pr.Number, cerr)
 			return cerr
+		}
+		if d.prClosedSince(ctx, &pr) {
+			return fmt.Errorf("PR #%d was closed meanwhile", pr.Number)
 		}
 		if _, err := d.Kube.CreateKusoEnvironment(ctx, ns, env); err != nil {
 			return fmt.Errorf("create preview env: %w", err)

@@ -232,3 +232,13 @@ func (d *Dispatcher) sentBeforeClose(ctx context.Context, repo string, number in
 	}
 	return action == "synchronize"
 }
+
+// prClosedSince reports whether pr's close was recorded after this
+// delivery was sent.
+func (d *Dispatcher) prClosedSince(ctx context.Context, pr *prEvent) bool {
+	sentAt := pr.PullRequest.UpdatedAt
+	if sentAt.IsZero() {
+		sentAt = pr.PullRequest.CreatedAt
+	}
+	return d.sentBeforeClose(ctx, pr.Repository.FullName, pr.Number, pr.Action, sentAt)
+}
