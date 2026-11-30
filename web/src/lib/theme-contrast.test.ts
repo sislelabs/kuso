@@ -31,10 +31,9 @@ function resolver(vars: Record<string, string>) {
 }
 
 const SURFACES = ["bg-primary", "bg-secondary", "bg-tertiary", "bg-elevated", "canvas-bg"];
-const TEXT = ["text-primary", "text-secondary", "text-tertiary", "muted-foreground", "accent", "link", "success", "warning", "error", "building", "info", "destructive"];
-// Placeholder is intentionally fainter than any real value but still legible.
+const TEXT = ["text-primary", "text-secondary", "text-tertiary", "muted-foreground", "accent", "link", "success", "warning", "error", "building", "info", "destructive", "text-placeholder"];
 // btn-primary-bg: the primary button must stand out from the page as a shape, not only by its label.
-const NON_TEXT = ["text-placeholder", "border-strong", "focus", "selected-border", "btn-primary-bg"];
+const NON_TEXT = ["border-strong", "focus", "selected-border", "btn-primary-bg"];
 // Canvas wires carry meaning (which service reads which addon), so they
 // need 3:1 against the canvas ground they're drawn on.
 const WIRES = ["edge-addon", "edge-ref", "edge-lit"];

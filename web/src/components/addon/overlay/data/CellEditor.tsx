@@ -59,9 +59,9 @@ export function CellEditor({
         title="double-click to edit"
       >
         {isNull ? (
-          <span className="italic text-[var(--text-tertiary)]/60">null</span>
+          <span className="italic text-[var(--text-tertiary)]">null</span>
         ) : value === "" ? (
-          <span className="text-[var(--text-tertiary)]/40">&nbsp;</span>
+          <span className="text-[var(--text-tertiary)]">&nbsp;</span>
         ) : value.length > 200 ? (
           value.slice(0, 200) + "…"
         ) : (
@@ -91,7 +91,7 @@ export function CellEditor({
           </button>
         )}
         {draftNull ? (
-          <span className="flex-1 px-1 text-xs italic text-[var(--text-tertiary)]/60">null</span>
+          <span className="flex-1 px-1 text-xs italic text-[var(--text-tertiary)]">null</span>
         ) : kind === "bool" ? (
           <Select
             size="sm"

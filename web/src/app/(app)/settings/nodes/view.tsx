@@ -707,7 +707,7 @@ function Chip({ label, onRemove }: { label: Label; onRemove: () => void }) {
       <span className="font-medium">{label.key}</span>
       {label.value && (
         <>
-          <span className="text-[var(--text-tertiary)]/60">=</span>
+          <span className="text-[var(--text-tertiary)]">=</span>
           <span>{label.value}</span>
         </>
       )}
@@ -784,7 +784,7 @@ function DraftEditor({
         list="kuso-node-label-suggestions"
         className="h-6 w-24 border-0 bg-transparent font-mono text-xs focus-visible:ring-0"
       />
-      <span className="font-mono text-xs text-[var(--text-tertiary)]/60">=</span>
+      <span className="font-mono text-xs text-[var(--text-tertiary)]">=</span>
       <Input
         ref={valueRef}
         value={draftValue}

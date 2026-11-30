@@ -297,13 +297,13 @@ export function sqlCellDisplay(cell: string, isNull: boolean | undefined): SQLCe
 function SQLCell({ cell }: { cell: SQLCellDisplay }) {
   switch (cell.kind) {
     case "null":
-      return <span className="text-[var(--text-tertiary)]/60 italic">null</span>;
+      return <span className="text-[var(--text-tertiary)] italic">null</span>;
     case "empty":
-      return <span className="text-[var(--text-tertiary)]/60">&apos;&apos;</span>;
+      return <span className="text-[var(--text-tertiary)]">&apos;&apos;</span>;
     case "ambiguous":
       return (
         <span
-          className="text-[var(--text-tertiary)]/60"
+          className="text-[var(--text-tertiary)]"
           title="Empty string or NULL: this runner can't tell them apart yet. Use Browse, or IS NULL in the query."
         >
           ∅
