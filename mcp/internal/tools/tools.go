@@ -18,7 +18,7 @@
 //   get_env            a service's env vars incl. valueFrom refs (read-only)
 //   set_env            upsert/remove individual env vars (mutating)
 //   set_secret         upsert one secret key on a service (mutating)
-//   logs               tail a service's recent logs (read-only)
+//   logs               tail or search a service's logs (read-only)
 //   status             a project's runtime rollup (read-only)
 //   run                fire a one-shot task pod against a service
 //                      (migrations, seeds, scripts) — mutating
@@ -30,6 +30,16 @@
 //   sql_tables         list an addon database's tables (read-only)
 //   sql_query          run one read-only SELECT against an addon
 //                      (read-only; server enforces a read-only tx)
+//   diagnose           why a service isn't up: failed build + fix, last
+//                      crash, kube events (read-only)
+//   list_crons         crons, one cron's runs and their output (read-only)
+//   manage_cron        add | edit | run | delete a cron (mutating)
+//   domain_status      DNS + certificate state per hostname (read-only)
+//   manage_domain      add | remove a hostname (mutating)
+//   manage_environment create | delete an environment (mutating)
+//   list_backups       stored backups + backup/restore jobs (read-only)
+//   manage_backup      run | restore a backup (mutating)
+//   manage_service     restart | stop | start | wake | scale (mutating)
 //   get_vulnerabilities latest CVE scan + findings for a service or
 //                      addon image (read-only)
 //
@@ -71,5 +81,11 @@ func Register(server *mcp.Server, cfg *config.Config) {
 	registerRun(server, client)
 	registerRollback(server, client)
 	registerDB(server, client)
+	registerDiagnose(server, client)
+	registerCrons(server, client)
+	registerDomains(server, client)
+	registerEnvironments(server, client)
+	registerBackups(server, client)
+	registerManageService(server, client)
 	registerVulns(server, client)
 }

@@ -1,0 +1,390 @@
+// MCP tools for the rest of a service's life: domains, environments,
+// addon backups, and restart / stop / scale.
+
+package tools
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/sislelabs/kuso/mcp/internal/kusoclient"
+)
+
+// ---------- domains ----------
+
+type domainStatusArgs struct {
+	Project string `json:"project" jsonschema:"project name"`
+	Service string `json:"service" jsonschema:"service short name (no project prefix)"`
+	Env     string `json:"env,omitempty" jsonschema:"environment; empty = production"`
+	Fresh   bool   `json:"fresh,omitempty" jsonschema:"check now instead of using the result of the last 30 seconds"`
+}
+
+type manageDomainArgs struct {
+	Project     string `json:"project" jsonschema:"project name"`
+	Service     string `json:"service" jsonschema:"service short name (no project prefix)"`
+	Action      string `json:"action" jsonschema:"add | remove"`
+	Host        string `json:"host" jsonschema:"hostname, e.g. app.example.com"`
+	Env         string `json:"env,omitempty" jsonschema:"one environment; empty = the service (its production env)"`
+	NoTLS       bool   `json:"noTLS,omitempty" jsonschema:"add without a certificate (HTTP only)"`
+	ConfirmName string `json:"confirmName,omitempty" jsonschema:"required for remove: the hostname typed again"`
+	Confirm     bool   `json:"confirm" jsonschema:"must be true to actually change routing"`
+}
+
+func registerDomains(server *mcp.Server, client *kusoclient.Client) {
+	addTool(server, toolOpts{title: "Domain DNS and TLS", effect: reads}, &mcp.Tool{
+		Name:        "domain_status",
+		Description: "Every hostname an environment serves, with its DNS and certificate state, and the IPs its DNS should point at. Read-only.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, args domainStatusArgs) (*mcp.CallToolResult, struct{}, error) {
+		if args.Project == "" || args.Service == "" {
+			return nil, struct{}{}, errors.New("project and service are required")
+		}
+		var out struct {
+			ExpectedIPs []string `json:"expectedIPs"`
+			Domains     []struct {
+				Host string `json:"host"`
+				Kind string `json:"kind"`
+				DNS  struct {
+					Status   string   `json:"status"`
+					Resolved []string `json:"resolved"`
+					Message  string   `json:"message"`
+				} `json:"dns"`
+				TLS struct {
+					Status   string `json:"status"`
+					NotAfter string `json:"notAfter"`
+					Reason   string `json:"reason"`
+					Message  string `json:"message"`
+					Cause    string `json:"cause"`
+				} `json:"tls"`
+			} `json:"domains"`
+		}
+		env := fallback(strings.TrimSpace(args.Env), "production")
+		path := apiPath("api", "projects", args.Project, "services", args.Service, "envs", env, "domains", "status")
+		if args.Fresh {
+			path += "?fresh=1"
+		}
+		if err := client.GetJSON(ctx, path, &out); err != nil {
+			return nil, struct{}{}, fmt.Errorf("domain status: %w", err)
+		}
+		var lines []string
+		for _, d := range out.Domains {
+			ln := fmt.Sprintf("  %s (%s)  dns=%s", d.Host, d.Kind, d.DNS.Status)
+			if len(d.DNS.Resolved) > 0 {
+				ln += " [" + strings.Join(d.DNS.Resolved, ", ") + "]"
+			}
+			ln += "  tls=" + d.TLS.Status
+			if d.TLS.NotAfter != "" {
+				ln += " until " + d.TLS.NotAfter
+			}
+			for _, s := range []string{d.DNS.Message, d.TLS.Cause, d.TLS.Reason, d.TLS.Message} {
+				if s != "" {
+					ln += "; " + clip(s, 300)
+				}
+			}
+			lines = append(lines, ln)
+		}
+		head := fmt.Sprintf("%d host(s) on %s/%s [%s]; DNS should point at %s\n", len(lines), args.Project, args.Service, env, strings.Join(out.ExpectedIPs, ", "))
+		return textResult(head + listText(lines, "use the CLI for the rest: kuso domains status")), struct{}{}, nil
+	})
+
+	addTool(server, toolOpts{title: "Add or remove domain", effect: overwrite, idempotent: true}, &mcp.Tool{
+		Name:        "manage_domain",
+		Description: "Add or remove a custom hostname on a service or one of its environments. No pod restarts. After adding, check domain_status: DNS must point at the cluster before a certificate is issued. remove cuts traffic to that host and also needs confirmName. REQUIRES confirm=true. Refused in --read-only mode.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, args manageDomainArgs) (*mcp.CallToolResult, struct{}, error) {
+		if err := refuseMutation(client, "manage_domain", args.Confirm, "changing domains changes which traffic reaches the service"); err != nil {
+			return nil, struct{}{}, err
+		}
+		if args.Project == "" || args.Service == "" || args.Host == "" {
+			return nil, struct{}{}, errors.New("project, service and host are required")
+		}
+		seg := []string{"api", "projects", args.Project, "services", args.Service}
+		if env := strings.TrimSpace(args.Env); env != "" {
+			seg = append(seg, "envs", env)
+		}
+		seg = append(seg, "domains")
+		switch args.Action {
+		case "add":
+			body := map[string]any{"host": args.Host}
+			if args.Env == "" {
+				body["tls"] = !args.NoTLS
+			} else if args.NoTLS {
+				return nil, struct{}{}, errors.New("noTLS is not available per environment")
+			}
+			if err := client.PostJSON(ctx, apiPath(seg...), body, nil); err != nil {
+				return nil, struct{}{}, fmt.Errorf("add domain: %w", err)
+			}
+			return textResult("added " + args.Host + "; check domain_status for DNS and the certificate"), struct{}{}, nil
+		case "remove":
+			if args.ConfirmName != args.Host {
+				return nil, struct{}{}, fmt.Errorf("remove cuts traffic to %s: pass confirmName equal to the hostname (got %q)", args.Host, args.ConfirmName)
+			}
+			if err := client.DeleteJSON(ctx, apiPath(append(seg, args.Host)...)); err != nil {
+				return nil, struct{}{}, fmt.Errorf("remove domain: %w", err)
+			}
+			return textResult("removed " + args.Host), struct{}{}, nil
+		}
+		return nil, struct{}{}, fmt.Errorf("unknown action %q (want add | remove)", args.Action)
+	})
+}
+
+// ---------- environments ----------
+
+type manageEnvironmentArgs struct {
+	Project     string `json:"project" jsonschema:"project name"`
+	Service     string `json:"service" jsonschema:"service short name (no project prefix)"`
+	Action      string `json:"action" jsonschema:"create | delete"`
+	Name        string `json:"name" jsonschema:"environment name, e.g. staging"`
+	Branch      string `json:"branch,omitempty" jsonschema:"create: the git branch it deploys (required)"`
+	Host        string `json:"host,omitempty" jsonschema:"create: custom hostname (default: <service>-<name>.<base domain>)"`
+	SeedFrom    string `json:"seedFrom,omitempty" jsonschema:"create: copy the databases of this environment, e.g. production (default: empty databases)"`
+	ShareAddons bool   `json:"shareAddons,omitempty" jsonschema:"create: use production's addons instead of its own (no isolation)"`
+	ConfirmName string `json:"confirmName,omitempty" jsonschema:"required for delete: the environment name typed again"`
+	Confirm     bool   `json:"confirm" jsonschema:"must be true to actually create or delete"`
+}
+
+func registerEnvironments(server *mcp.Server, client *kusoclient.Client) {
+	addTool(server, toolOpts{title: "Create or delete environment", effect: overwrite}, &mcp.Tool{
+		Name:        "manage_environment",
+		Description: "Create a long-lived environment of a service (staging, qa) that deploys a git branch, by default with its own empty databases, or delete one. It starts with production's secret values; the result lists them. Pushes to the branch deploy it; for the first deploy call build with env set to its name. delete removes the environment and its own addons with their data, and also needs confirmName. Production can't be deleted. REQUIRES confirm=true. Refused in --read-only mode.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, args manageEnvironmentArgs) (*mcp.CallToolResult, struct{}, error) {
+		if err := refuseMutation(client, "manage_environment", args.Confirm, "it creates or deletes workloads and databases"); err != nil {
+			return nil, struct{}{}, err
+		}
+		if args.Project == "" || args.Service == "" || args.Name == "" {
+			return nil, struct{}{}, errors.New("project, service and name are required")
+		}
+		switch args.Action {
+		case "create":
+			if args.Branch == "" {
+				return nil, struct{}{}, errors.New("branch is required")
+			}
+			body := map[string]any{"name": args.Name, "branch": args.Branch, "shareAddons": args.ShareAddons}
+			if args.Host != "" {
+				body["host"] = args.Host
+			}
+			if args.SeedFrom != "" {
+				body["seedFrom"] = args.SeedFrom
+			}
+			var out struct {
+				Spec struct {
+					Host string `json:"host"`
+				} `json:"spec"`
+				Warnings []string `json:"warnings"`
+			}
+			if err := client.PostJSON(ctx, apiPath("api", "projects", args.Project, "services", args.Service, "envs"), body, &out); err != nil {
+				return nil, struct{}{}, fmt.Errorf("create environment: %w", err)
+			}
+			text := fmt.Sprintf("environment %s of %s/%s created (branch %s, host %s); deploy it with build env=%s", args.Name, args.Project, args.Service, args.Branch, out.Spec.Host, args.Name)
+			for _, w := range out.Warnings {
+				text += "\nwarning: starts with production's value: " + clip(w, 300)
+			}
+			return textResult(text), struct{}{}, nil
+		case "delete":
+			if args.ConfirmName != args.Name {
+				return nil, struct{}{}, fmt.Errorf("delete removes environment %q and its own data: pass confirmName equal to its name (got %q)", args.Name, args.ConfirmName)
+			}
+			if args.Name == "production" {
+				return nil, struct{}{}, errors.New("the production environment can't be deleted")
+			}
+			cr := args.Project + "-" + shortServiceName(args.Service, args.Project) + "-" + args.Name
+			if err := client.DeleteJSON(ctx, apiPath("api", "projects", args.Project, "envs", cr)); err != nil {
+				return nil, struct{}{}, fmt.Errorf("delete environment: %w", err)
+			}
+			return textResult("environment " + cr + " deleted"), struct{}{}, nil
+		}
+		return nil, struct{}{}, fmt.Errorf("unknown action %q (want create | delete)", args.Action)
+	})
+}
+
+// ---------- backups ----------
+
+type listBackupsArgs struct {
+	Project string `json:"project" jsonschema:"project name"`
+	Addon   string `json:"addon" jsonschema:"addon name"`
+	Job     string `json:"job,omitempty" jsonschema:"show one backup or restore job: its phase and, if it failed, why (needs the editor role)"`
+	Limit   int    `json:"limit,omitempty" jsonschema:"max stored backups to return (default 20, max 100)"`
+	Offset  int    `json:"offset,omitempty" jsonschema:"skip this many newer backups"`
+}
+
+type manageBackupArgs struct {
+	Project      string `json:"project" jsonschema:"project name"`
+	Addon        string `json:"addon" jsonschema:"addon name"`
+	Action       string `json:"action" jsonschema:"run | restore"`
+	Key          string `json:"key,omitempty" jsonschema:"restore: the backup key, from list_backups"`
+	Into         string `json:"into,omitempty" jsonschema:"restore: an existing addon of the same kind to overwrite instead of this one"`
+	Replace      bool   `json:"replace,omitempty" jsonschema:"restore, postgres: empty the database first, in the same transaction"`
+	SkipSnapshot bool   `json:"skipSnapshot,omitempty" jsonschema:"restore: don't back up the destination before overwriting it"`
+	ConfirmName  string `json:"confirmName,omitempty" jsonschema:"required for restore: the name of the addon that gets overwritten (addon, or into), as the user named it"`
+	Confirm      bool   `json:"confirm" jsonschema:"must be true"`
+}
+
+func registerBackups(server *mcp.Server, client *kusoclient.Client) {
+	addTool(server, toolOpts{title: "Addon backups", effect: reads}, &mcp.Tool{
+		Name:        "list_backups",
+		Description: "An addon's stored backups, newest first, and its recent backup, restore and drill jobs with their phase; with job, that job's outcome. Read-only. Poll it after manage_backup until the job's phase is Succeeded or Failed.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, args listBackupsArgs) (*mcp.CallToolResult, struct{}, error) {
+		if args.Project == "" || args.Addon == "" {
+			return nil, struct{}{}, errors.New("project and addon are required")
+		}
+		base := []string{"api", "projects", args.Project, "addons", args.Addon, "backups"}
+		if args.Job != "" {
+			var run jobRun
+			if err := client.GetJSON(ctx, apiPath(append(base, "jobs", args.Job)...), &run); err != nil {
+				return nil, struct{}{}, fmt.Errorf("backup job: %w", err)
+			}
+			msg := run.Message
+			run.Message = ""
+			text := strings.TrimSpace(run.line())
+			if msg != "" {
+				text += "\nreason (from the job's log):\n" + wrapUntrusted(clip(msg, 4000))
+			}
+			return textResult(text), struct{}{}, nil
+		}
+		var jobs struct {
+			Jobs []jobRun `json:"jobs"`
+		}
+		var lines []string
+		if err := client.GetJSON(ctx, apiPath(append(base, "jobs")...), &jobs); err != nil {
+			lines = append(lines, "  jobs: "+err.Error())
+		}
+		for i, r := range jobs.Jobs {
+			if i == 10 {
+				lines = append(lines, fmt.Sprintf("  …and %d older", len(jobs.Jobs)-i))
+				break
+			}
+			lines = append(lines, r.line())
+		}
+		text := fmt.Sprintf("%d recent job(s):\n%s\n", len(jobs.Jobs), strings.Join(lines, "\n"))
+
+		var objs []struct {
+			Key  string `json:"key"`
+			Size int64  `json:"size"`
+			When string `json:"when"`
+		}
+		if err := client.GetJSON(ctx, apiPath(base...), &objs); err != nil {
+			return textResult(text + "stored backups: " + err.Error()), struct{}{}, nil
+		}
+		sort.SliceStable(objs, func(i, j int) bool { return objs[i].When > objs[j].When })
+		limit := min(fallbackInt(args.Limit, 20), 100)
+		from := min(max(args.Offset, 0), len(objs))
+		page := objs[from:min(from+limit, len(objs))]
+		lines = lines[:0]
+		for _, o := range page {
+			lines = append(lines, fmt.Sprintf("  %s  %d bytes  %s", o.Key, o.Size, o.When))
+		}
+		text += fmt.Sprintf("%d stored backup(s), newest first:\n%s", len(objs), listText(lines, "pass a smaller limit"))
+		if next := from + len(page); next < len(objs) {
+			text += fmt.Sprintf("[truncated: %d-%d of %d; pass offset=%d for the next page]", from+1, next, len(objs), next)
+		}
+		return textResult(text), struct{}{}, nil
+	})
+
+	addTool(server, toolOpts{title: "Run or restore backup", effect: overwrite}, &mcp.Tool{
+		Name:        "manage_backup",
+		Description: "run: take the addon's scheduled backup now. restore: overwrite a database with a stored backup (key from list_backups); kuso backs the destination up first, and this also needs confirmName, the addon that gets overwritten. Both start a job and return at once: poll list_backups with job. Only restore when the user asked for it. REQUIRES confirm=true. Refused in --read-only mode.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, args manageBackupArgs) (*mcp.CallToolResult, struct{}, error) {
+		if err := refuseMutation(client, "manage_backup", args.Confirm, "it writes a backup or overwrites a database"); err != nil {
+			return nil, struct{}{}, err
+		}
+		if args.Project == "" || args.Addon == "" {
+			return nil, struct{}{}, errors.New("project and addon are required")
+		}
+		base := []string{"api", "projects", args.Project, "addons", args.Addon, "backups"}
+		var out struct {
+			Job         string `json:"job"`
+			SnapshotJob string `json:"snapshotJob"`
+			Warning     string `json:"warning"`
+		}
+		dest := args.Addon
+		switch args.Action {
+		case "run":
+			if err := client.PostJSON(ctx, apiPath(append(base, "run")...), nil, &out); err != nil {
+				return nil, struct{}{}, fmt.Errorf("run backup: %w", err)
+			}
+		case "restore":
+			if args.Key == "" {
+				return nil, struct{}{}, errors.New("key is required (see list_backups)")
+			}
+			dest = fallback(args.Into, args.Addon)
+			if args.ConfirmName != dest {
+				return nil, struct{}{}, fmt.Errorf("restore overwrites addon %q: pass confirmName equal to its name (got %q)", dest, args.ConfirmName)
+			}
+			body := map[string]any{"key": args.Key, "confirm": args.ConfirmName, "replace": args.Replace, "skipSnapshot": args.SkipSnapshot}
+			if args.Into != "" {
+				body["into"] = args.Into
+			}
+			if err := client.PostJSON(ctx, apiPath(append(base, "restore")...), body, &out); err != nil {
+				return nil, struct{}{}, fmt.Errorf("restore: %w", err)
+			}
+		default:
+			return nil, struct{}{}, fmt.Errorf("unknown action %q (want run | restore)", args.Action)
+		}
+		text := fmt.Sprintf("%s job %s started; poll list_backups (project=%s, addon=%s, job=%s)", args.Action, out.Job, args.Project, dest, out.Job)
+		if out.SnapshotJob != "" {
+			text += "\nit waits for the pre-restore snapshot job " + out.SnapshotJob
+		}
+		if out.Warning != "" {
+			text += "\nwarning: " + out.Warning
+		}
+		return textResult(text), struct{}{}, nil
+	})
+}
+
+// ---------- service lifecycle ----------
+
+type manageServiceArgs struct {
+	Project string `json:"project" jsonschema:"project name"`
+	Service string `json:"service" jsonschema:"service short name (no project prefix)"`
+	Action  string `json:"action" jsonschema:"restart | stop | start | wake | scale"`
+	Env     string `json:"env,omitempty" jsonschema:"restart only: environment; empty = production"`
+	Min     int    `json:"min,omitempty" jsonschema:"scale: minimum replicas, at least 1"`
+	Max     int    `json:"max,omitempty" jsonschema:"scale: maximum replicas; equal to min = no autoscaling"`
+	Confirm bool   `json:"confirm" jsonschema:"must be true; stop takes the service offline until it is started again"`
+}
+
+func registerManageService(server *mcp.Server, client *kusoclient.Client) {
+	addTool(server, toolOpts{title: "Restart, stop or scale service", effect: overwrite, idempotent: true}, &mcp.Tool{
+		Name:        "manage_service",
+		Description: "restart rolls an environment's pods on their current image. stop pins the service to zero and shows visitors a stopped page until start; wake brings a sleeping production env up. scale sets minimum and maximum replicas. To undo a bad deploy use rollback, not restart. REQUIRES confirm=true. Refused in --read-only mode.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, args manageServiceArgs) (*mcp.CallToolResult, struct{}, error) {
+		if err := refuseMutation(client, "manage_service", args.Confirm, "it changes what is running"); err != nil {
+			return nil, struct{}{}, err
+		}
+		if args.Project == "" || args.Service == "" {
+			return nil, struct{}{}, errors.New("project and service are required")
+		}
+		base := []string{"api", "projects", args.Project, "services", args.Service}
+		if args.Env != "" && args.Action != "restart" {
+			return nil, struct{}{}, fmt.Errorf("env applies to restart only; %s acts on the whole service", args.Action)
+		}
+		var err error
+		switch args.Action {
+		case "restart":
+			err = client.PostJSON(ctx, apiPath(append(base, "restart")...), map[string]string{"env": args.Env}, nil)
+		case "stop", "start", "wake":
+			err = client.PostJSON(ctx, apiPath(append(base, args.Action)...), nil, nil)
+		case "scale":
+			if args.Min < 0 || args.Max < 0 || args.Min == 0 && args.Max == 0 {
+				return nil, struct{}{}, errors.New("scale needs min and/or max, at least 1 (use stop for none)")
+			}
+			scale := map[string]int{}
+			if args.Min > 0 {
+				scale["min"] = args.Min
+			}
+			if args.Max > 0 {
+				scale["max"] = args.Max
+			}
+			err = client.PatchJSON(ctx, apiPath(base...), map[string]any{"scale": scale}, nil)
+		default:
+			return nil, struct{}{}, fmt.Errorf("unknown action %q (want restart | stop | start | wake | scale)", args.Action)
+		}
+		if err != nil {
+			return nil, struct{}{}, fmt.Errorf("%s: %w", args.Action, err)
+		}
+		return textResult(fmt.Sprintf("%s of %s/%s accepted; check status", args.Action, args.Project, args.Service)), struct{}{}, nil
+	})
+}

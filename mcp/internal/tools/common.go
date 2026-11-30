@@ -1,0 +1,224 @@
+package tools
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/sislelabs/kuso/mcp/internal/kusoclient"
+)
+
+// Byte budgets. A tool result goes into the model's context whole, so no
+// tool may answer with more than maxResultBytes; maxBodyBytes is what a
+// tool trims its own list or log to, leaving room for the summary and the
+// untrusted fence around it.
+const (
+	maxBodyBytes   = 20_000
+	maxResultBytes = 28_000
+)
+
+// effect is what a tool does to the instance. It becomes the tool's
+// annotations, which clients use to auto-allow reads and to warn before
+// destructive calls.
+type effect int
+
+const (
+	reads     effect = iota
+	adds             // creates or changes something, nothing is lost
+	overwrite        // replaces or removes live state
+)
+
+type toolOpts struct {
+	title      string
+	effect     effect
+	idempotent bool
+	// structured also sends the typed result as structuredContent. Only
+	// for small fixed-size results: anything that grows goes out once, as
+	// text, or the model pays for it twice.
+	structured bool
+}
+
+func (o toolOpts) annotations() *mcp.ToolAnnotations {
+	destructive, openWorld := o.effect == overwrite, false
+	return &mcp.ToolAnnotations{
+		Title:           o.title,
+		ReadOnlyHint:    o.effect == reads,
+		DestructiveHint: &destructive,
+		IdempotentHint:  o.idempotent || o.effect == reads,
+		OpenWorldHint:   &openWorld,
+	}
+}
+
+// addTool registers a tool with its annotations and the result budget. No
+// output schema is declared: the schemas were half of the tool definitions
+// a client loads up front, and the text says the same.
+func addTool[In, Out any](server *mcp.Server, o toolOpts, t *mcp.Tool, h mcp.ToolHandlerFor[In, Out]) {
+	t.Annotations = o.annotations()
+	mcp.AddTool(server, t, func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
+		res, out, err := h(ctx, req, in)
+		if err != nil {
+			return nil, nil, errors.New(capResult(err.Error()))
+		}
+		for _, c := range res.Content {
+			if tc, ok := c.(*mcp.TextContent); ok {
+				tc.Text = capResult(tc.Text)
+			}
+		}
+		if o.structured {
+			return res, out, nil
+		}
+		return res, nil, nil
+	})
+}
+
+func textResult(s string) *mcp.CallToolResult {
+	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: s}}}
+}
+
+// refuseMutation is the gate of every mutating tool.
+func refuseMutation(client *kusoclient.Client, tool string, confirm bool, why string) error {
+	if client.ReadOnly() {
+		return fmt.Errorf("kuso-mcp is running in --read-only mode; %s is refused", tool)
+	}
+	if !confirm {
+		return fmt.Errorf("confirm=true is required: %s", why)
+	}
+	return nil
+}
+
+// cutBytes cuts s to at most n bytes on a rune boundary.
+func cutBytes(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
+}
+
+// clip shortens one cell or line, saying how much is gone.
+func clip(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	cut := cutBytes(s, n)
+	return fmt.Sprintf("%s…[+%d bytes]", cut, len(s)-len(cut))
+}
+
+// headLines keeps the first lines that fit in n bytes and reports how many
+// it kept.
+func headLines(lines []string, n int) (string, int) {
+	var b strings.Builder
+	for i, ln := range lines {
+		if b.Len()+len(ln)+1 > n {
+			return b.String(), i
+		}
+		b.WriteString(ln)
+		b.WriteByte('\n')
+	}
+	return b.String(), len(lines)
+}
+
+// tailLines is headLines from the other end: the newest lines that fit.
+func tailLines(lines []string, n int) (string, int) {
+	size, from := 0, len(lines)
+	for from > 0 && size+len(lines[from-1])+1 <= n {
+		from--
+		size += len(lines[from]) + 1
+	}
+	if from == len(lines) {
+		return "", 0
+	}
+	return strings.Join(lines[from:], "\n") + "\n", len(lines) - from
+}
+
+// listText renders lines inside the body budget, naming what was left out
+// and how to get it.
+func listText(lines []string, more string) string {
+	for i, ln := range lines {
+		lines[i] = clip(ln, maxBodyBytes/4)
+	}
+	body, kept := headLines(lines, maxBodyBytes)
+	if kept < len(lines) {
+		body += fmt.Sprintf("[truncated: %d of %d shown; %s]\n", kept, len(lines), more)
+	}
+	return body
+}
+
+// capResult is the last guard on every result. It re-closes an untrusted
+// fence it had to cut through, so the fence always ends.
+func capResult(s string) string {
+	if len(s) <= maxResultBytes {
+		return s
+	}
+	cut := cutBytes(s, maxResultBytes)
+	if strings.Count(cut, untrustedOpen) > strings.Count(cut, untrustedClose) {
+		cut += "\n" + untrustedClose
+	}
+	return cut + fmt.Sprintf("\n[truncated: %d of %d bytes shown]", len(cut), len(s))
+}
+
+// compactJSON renders v without the empty fields a decoded CR is full of.
+// subscribedAddons is kept as is: null (mount every addon) and [] (mount
+// none) mean different things.
+func compactJSON(v any) string {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return ""
+	}
+	var doc any
+	if json.Unmarshal(raw, &doc) != nil {
+		return string(raw)
+	}
+	var b strings.Builder
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(pruneEmpty(doc))
+	return strings.TrimSpace(b.String())
+}
+
+// argvJSON renders an argv so that its quoting is unambiguous.
+func argvJSON(argv []string) string {
+	var b strings.Builder
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(argv)
+	return strings.TrimSpace(b.String())
+}
+
+func pruneEmpty(v any) any {
+	switch t := v.(type) {
+	case map[string]any:
+		for k, e := range t {
+			if k == "subscribedAddons" {
+				continue
+			}
+			if e = pruneEmpty(e); e == nil {
+				delete(t, k)
+			} else {
+				t[k] = e
+			}
+		}
+		if len(t) == 0 {
+			return nil
+		}
+	case []any:
+		for i := range t {
+			t[i] = pruneEmpty(t[i])
+		}
+		if len(t) == 0 {
+			return nil
+		}
+	case string:
+		if t == "" {
+			return nil
+		}
+	}
+	return v
+}
