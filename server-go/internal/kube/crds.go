@@ -159,6 +159,26 @@ func (c *Client) ListKusoAddonsByLabels(ctx context.Context, namespace string, l
 	})
 }
 
+// ListKusoAddonsLive is ListKusoAddonsByLabels from the apiserver: for a
+// rewrite that would drop what a lagging informer hasn't seen yet.
+func (c *Client) ListKusoAddonsLive(ctx context.Context, namespace string, labels map[string]string) ([]KusoAddon, error) {
+	return listLive[KusoAddon](ctx, c, GVRAddons, namespace, labels)
+}
+
+// ListKusoEnvironmentsLive is ListKusoEnvironmentsByLabels from the
+// apiserver: for a walk that must not miss an env created a moment ago.
+func (c *Client) ListKusoEnvironmentsLive(ctx context.Context, namespace string, labels map[string]string) ([]KusoEnvironment, error) {
+	return listLive[KusoEnvironment](ctx, c, GVREnvironments, namespace, labels)
+}
+
+func listLive[T any](ctx context.Context, c *Client, gvr schema.GroupVersionResource, namespace string, labels map[string]string) ([]T, error) {
+	raw, err := c.Dynamic.Resource(gvr).Namespace(namespace).List(ctx, metav1.ListOptions{LabelSelector: LabelSelector(labels)})
+	if err != nil {
+		return nil, fmt.Errorf("kube: list %s in %q: %w", gvr.Resource, namespace, err)
+	}
+	return decodeList[T](raw, gvr)
+}
+
 // GetKusoAddon fetches one KusoAddon by name.
 func (c *Client) GetKusoAddon(ctx context.Context, namespace, name string) (*KusoAddon, error) {
 	return get[KusoAddon](ctx, c, GVRAddons, namespace, name)
@@ -449,7 +469,22 @@ func (c *Client) UpdateKusoEnvironmentWithRetry(ctx context.Context, namespace, 
 	if err := c.paceEnvWrite(ctx); err != nil {
 		return nil, err
 	}
-	return updateWithRetry[KusoEnvironment](ctx, c, GVREnvironments, "KusoEnvironment", namespace, name, mutate)
+	return updateWithRetry[KusoEnvironment](ctx, c, GVREnvironments, "KusoEnvironment", namespace, name, keepHeldEnvStopped(mutate))
+}
+
+// keepHeldEnvStopped makes every env write leave a held env stopped: only
+// the write that drops AnnVolumeHold may start it. Its volume Job may be
+// replacing the files under the app.
+func keepHeldEnvStopped(mutate func(*KusoEnvironment) error) func(*KusoEnvironment) error {
+	return func(e *KusoEnvironment) error {
+		if err := mutate(e); err != nil {
+			return err
+		}
+		if e.Annotations[AnnVolumeHold] != "" {
+			e.Spec.Stopped = true
+		}
+		return nil
+	}
 }
 
 // FieldManagerBookkeeping owns kuso-server env CR writes that change
@@ -466,7 +501,7 @@ func (c *Client) UpdateKusoEnvironmentBookkeeping(ctx context.Context, namespace
 	if err := c.paceEnvWrite(ctx); err != nil {
 		return nil, err
 	}
-	return updateWithRetryAs[KusoEnvironment](ctx, c, GVREnvironments, "KusoEnvironment", namespace, name, FieldManagerBookkeeping, mutate)
+	return updateWithRetryAs[KusoEnvironment](ctx, c, GVREnvironments, "KusoEnvironment", namespace, name, FieldManagerBookkeeping, keepHeldEnvStopped(mutate))
 }
 
 // UpdateKusoAddonWithRetry — same shape for addon CRs. Addon settings

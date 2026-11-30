@@ -382,6 +382,10 @@ func (a *Activator) serve(w http.ResponseWriter, r *http.Request) {
 	wctx, cancel := context.WithTimeout(context.WithValue(ctx, wakeTriggerKey{}, r), a.holdTimeout)
 	defer cancel()
 	if err := a.wakeAndWait(wctx, ns, env); err != nil {
+		if errors.Is(err, scaledown.ErrStopped) {
+			writeActivatorPage(w, r, http.StatusServiceUnavailable, stoppedPageHTML, "This service is stopped.\n")
+			return
+		}
 		if errors.Is(err, errNotDeployed) {
 			w.Header().Set("Retry-After", "30")
 			w.Header().Set("Cache-Control", "no-store")
