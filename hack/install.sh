@@ -137,6 +137,8 @@ Flags / env:
   KUSO_ACCESS_LOG=off|errors|all         traefik JSON access log that feeds the
                                          request log (default off; errors = 4xx,
                                          5xx and slow requests only)
+  KUSO_REGISTRY_STORAGE=100Gi            size of a new registry volume (default
+                                         20Gi; sizing: docs/LOG_PARTITIONING.md)
   KUSO_SKIP_ARCH_CHECK=1                 skip the amd64-only architecture guard
                                          (only with self-built images)
   KUSO_REF                               git ref for manifests (default: the
@@ -913,7 +915,15 @@ if [[ "$REG_MINT" == "1" ]] && ! kubectl -n kuso get secret kuso-registry-auth >
   kubectl -n kuso label secret kuso-registry-auth app.kubernetes.io/name=kuso-registry --overwrite >/dev/null
 fi
 if [[ "$REG_MINT" == "1" ]]; then rm -f "$REG_MINT_FILE"; fi
-kuso_manifest "deploy/registry.yaml" | kubectl apply -f - >/dev/null
+# An existing volume keeps its size: a claim can't shrink, and local-path
+# can't grow one, so applying any other size would fail the re-run.
+REGISTRY_STORAGE="$(kubectl -n kuso get pvc kuso-registry-data -o jsonpath='{.spec.resources.requests.storage}' 2>/dev/null || true)"
+REGISTRY_STORAGE="${REGISTRY_STORAGE:-${KUSO_REGISTRY_STORAGE:-20Gi}}"
+[[ "$REGISTRY_STORAGE" =~ ^[0-9]+(\.[0-9]+)?[KMGT]i?$ ]] \
+  || die "KUSO_REGISTRY_STORAGE must be a size such as 100Gi, got '${REGISTRY_STORAGE}'"
+kuso_manifest "deploy/registry.yaml" \
+  | sed -E "s|^( +storage:) 20Gi$|\1 ${REGISTRY_STORAGE}|" \
+  | kubectl apply -f - >/dev/null
 kuso_manifest "deploy/vulnscan-egress.yaml" | kubectl apply -f - >/dev/null \
   || warn "deploy/vulnscan-egress.yaml apply failed — vulnerability scans run without an egress policy"
 # With auth just minted the registry waits for kuso-server to hash the
