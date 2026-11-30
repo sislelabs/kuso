@@ -237,6 +237,15 @@ func TestResultsStayInsideTheBudget(t *testing.T) {
 	}
 }
 
+// One wide value must not push every other row out of the result.
+func TestSQLClipsWideValues(t *testing.T) {
+	sess, _ := fullSession(t, true, reply(`{"columns":["a"],"rows":[["`+strings.Repeat("x", 30_000)+`"],["second"]]}`))
+	text, isErr, err := callText(t, sess, "sql_query", map[string]any{"project": "shop", "addon": "db", "query": "select 1"})
+	if err != nil || isErr || !strings.Contains(text, "second") || !strings.Contains(text, "…[+") {
+		t.Errorf("%v %v\n%s", err, isErr, text)
+	}
+}
+
 func TestCapResultClosesTheFence(t *testing.T) {
 	got := capResult(wrapUntrusted(strings.Repeat("é", maxResultBytes)))
 	if len(got) > maxResultBytes+300 || strings.Count(got, untrustedClose) != 1 || !strings.Contains(got, "[truncated") {
