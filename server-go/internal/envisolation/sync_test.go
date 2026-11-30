@@ -68,7 +68,7 @@ func TestSyncAll_WritesScopesAndNodeCIDRs(t *testing.T) {
 		add(kube.GVREnvironments, "KusoEnvironment", &e)
 	}
 	cs := fake.NewSimpleClientset(node("n1", corev1.NodeAddress{Type: corev1.NodeInternalIP, Address: "5.75.1.2"}))
-	s := &Syncer{Kube: &kube.Client{Clientset: cs, Dynamic: dyn}, HomeNS: "kuso", BlockNodeIPs: true,
+	s := &Syncer{Kube: &kube.Client{Clientset: cs, Dynamic: dyn}, HomeNS: "kuso", Settings: fakeSettings{v: "on"},
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
 
 	s.SyncAll(context.Background())

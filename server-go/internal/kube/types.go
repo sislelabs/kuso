@@ -120,6 +120,10 @@ type KusoProjectNetworkPolicy struct {
 	// KnownEnvScopes adds env scopes the chart treats as isolated on top
 	// of the ones it reads from the project's env CRs.
 	KnownEnvScopes []string `json:"knownEnvScopes,omitempty"`
+	// AddonScopes maps each addon CR of an env-isolated project to
+	// "production" or the env scope it is a clone for. Written by the
+	// server (envisolation.Syncer).
+	AddonScopes map[string]string `json:"addonScopes,omitempty"`
 	// InstanceDBEgress: nil/true keeps the legacy project-wide egress to
 	// the instance Postgres; false leaves only the per-addon rule.
 	InstanceDBEgress *bool `json:"instanceDBEgress,omitempty"`
