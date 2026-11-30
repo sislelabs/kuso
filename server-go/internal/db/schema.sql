@@ -794,3 +794,23 @@ CREATE INDEX IF NOT EXISTS "ProjectGrant_group_idx" ON "ProjectGrant"("groupId")
 -- at most one grant per (project, grantee)
 CREATE UNIQUE INDEX IF NOT EXISTS "ProjectGrant_user_uq"  ON "ProjectGrant"("project","userId")  WHERE "userId"  IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS "ProjectGrant_group_uq" ON "ProjectGrant"("project","groupId") WHERE "groupId" IS NOT NULL;
+
+-- Second factor for password logins (internal/auth/totp.go). One row per
+-- account; "confirmedAt" NULL is an enrolment the user hasn't proved yet
+-- and does not affect login. "lastStep" is the last time step a code was
+-- accepted for, so a code works once. The older "User"."twoFa*" columns
+-- are unused.
+CREATE TABLE IF NOT EXISTS "UserTOTP" (
+    "userId"      TEXT PRIMARY KEY REFERENCES "User"("id") ON DELETE CASCADE,
+    "secret"      TEXT NOT NULL,
+    "confirmedAt" TIMESTAMPTZ,
+    "lastStep"    BIGINT NOT NULL DEFAULT 0,
+    "createdAt"   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Unused recovery codes, as SHA-256 hashes. Using one deletes its row.
+CREATE TABLE IF NOT EXISTS "UserRecoveryCode" (
+    "userId"   TEXT NOT NULL REFERENCES "User"("id") ON DELETE CASCADE,
+    "codeHash" TEXT NOT NULL,
+    PRIMARY KEY ("userId", "codeHash")
+);

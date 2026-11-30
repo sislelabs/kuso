@@ -36,6 +36,7 @@ import (
 
 	"kuso/server/internal/audit"
 	"kuso/server/internal/auth"
+	"kuso/server/internal/config"
 	"kuso/server/internal/db"
 )
 
@@ -44,6 +45,7 @@ import (
 type InvitesHandler struct {
 	DB     *db.DB
 	Issuer *auth.Issuer
+	Config *config.Service
 	Audit  *audit.Service
 	Logger *slog.Logger
 }
@@ -412,6 +414,10 @@ func (h *InvitesHandler) RedeemLocal(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := invCtx(r)
 	defer cancel()
+
+	if !requireLocalLogin(ctx, w, h.DB, h.Config) {
+		return
+	}
 
 	// Pre-flight: make sure the username + email aren't already
 	// taken, for a friendly 409. The real guarantee is the unique

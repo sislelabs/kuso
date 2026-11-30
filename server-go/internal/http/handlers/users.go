@@ -51,6 +51,12 @@ func (h *UsersHandler) Mount(r chi.Router) {
 	r.Put("/api/users/profile", h.UpdateProfile)
 	r.Put("/api/users/profile/password", h.UpdateMyPassword)
 	r.Post("/api/users/profile/avatar", h.UpdateMyAvatar)
+	r.Get("/api/users/profile/totp", h.TOTPStatus)
+	r.Post("/api/users/profile/totp/enroll", h.TOTPEnroll)
+	r.Post("/api/users/profile/totp/confirm", h.TOTPConfirm)
+	r.Post("/api/users/profile/totp/recovery-codes", h.TOTPRecoveryCodes)
+	r.Post("/api/users/profile/totp/disable", h.TOTPDisable)
+	r.Delete("/api/users/id/{id}/totp", h.ResetTOTP)
 }
 
 func usersCtx(r *http.Request) (context.Context, context.CancelFunc) {
