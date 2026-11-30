@@ -167,6 +167,11 @@ fi
 # carried through to the final "done" status (MANIFESTS_WARNING) so the
 # UI and `kuso upgrade` show that a manual apply is still owed.
 MANIFESTS_WARNING=""
+# manual_apply_list <bundle>: the objects the bundle's header comments name
+# (hack/release-impact.py --bundle-header), comma-separated.
+manual_apply_list() {
+  sed -n 's/^# kuso-manual-apply: //p' "$1" | paste -sd, - | sed 's/,/, /g' | cut -c1-600
+}
 # KUSO_SKIP_MANIFESTS=1 is set by the server on a downgrade, for the same
 # reason as KUSO_SKIP_CRDS: the older bundle carries older RBAC/policy
 # (and may predate the sha256 field), while the installed newer bundle
@@ -181,6 +186,11 @@ elif [ -n "${KUSO_MANIFESTS_URL:-}" ]; then
     # CRDs are already applied at this point, but no RBAC from an
     # unverified bundle and no image roll happens.
     verify_sha256 "$TMP_MANIFESTS" "${KUSO_MANIFESTS_SHA256:-}" "upgrade-manifests.yaml"
+    manual=$(manual_apply_list "$TMP_MANIFESTS")
+    if [ -n "$manual" ]; then
+      echo "==> this release changes manifests the updater can't apply: ${manual}"
+      MANIFESTS_WARNING="apply by hand if you run them: ${manual}"
+    fi
     # server-side apply, non-fatal: capture output, warn on failure.
     if apply_out=$(kubectl apply -f "$TMP_MANIFESTS" 2>&1); then
       echo "==> applied upgrade manifests"
@@ -188,7 +198,7 @@ elif [ -n "${KUSO_MANIFESTS_URL:-}" ]; then
       echo "==> WARNING: upgrade-manifests apply incomplete (continuing with image roll):"
       echo "$apply_out" | sed 's/^/    /'
       forbidden=$(echo "$apply_out" | { grep -iE 'forbidden|error' || true; } | head -3 | tr '\n' ' ' | cut -c1-300)
-      MANIFESTS_WARNING="some platform manifests (RBAC/policy) were NOT applied and need a manual kubectl apply as cluster-admin: ${forbidden}"
+      MANIFESTS_WARNING="${MANIFESTS_WARNING:+${MANIFESTS_WARNING}; }some platform manifests (RBAC/policy) were NOT applied and need a manual kubectl apply as cluster-admin: ${forbidden}"
       write_status "applying-manifests" "partial — ${MANIFESTS_WARNING}; continuing"
     fi
   else
@@ -410,6 +420,33 @@ if [ "${OPERATOR_ROLLED:-}" = "1" ] && [ "$RELEASES_BEFORE" != "unavailable" ]; 
     echo "==> WARNING: ${n} helm release(s) failing since the operator roll:"
     printf '%s\n' "$new_failures" | sed 's/^/    /'
     MANIFESTS_WARNING="${MANIFESTS_WARNING:+${MANIFESTS_WARNING}; }${n} helm release(s) started failing after the operator roll (${names% }) — check the kuso-operator logs"
+  fi
+fi
+
+# manifests_behind prints the platform objects the new server found running
+# an older manifest than it ships (internal/platformdrift; published when it
+# takes the leader lease). Non-zero when it published nothing in time.
+manifests_behind() {
+  local deadline report
+  deadline=$(( $(date +%s) + ${KUSO_MANIFEST_REPORT_SECONDS:-60} ))
+  while :; do
+    report=$(kubectl get -n "$NS" configmap kuso-platform-manifests -o jsonpath='{.data.report}' 2>/dev/null || true)
+    if [ -n "$report" ] && [ "$(printf '%s' "$report" | jq -r '.serverVersion // empty' 2>/dev/null || true)" = "$KUSO_TARGET_VERSION" ]; then
+      printf '%s' "$report" | jq -r '.behind // [] | join(", ")'
+      return 0
+    fi
+    [ "$(date +%s)" -ge "$deadline" ] && return 1
+    sleep 5
+  done
+}
+if [ "${KUSO_SKIP_MANIFESTS:-}" != "1" ]; then
+  if behind=$(manifests_behind); then
+    if [ -n "$behind" ]; then
+      echo "==> WARNING: still running older platform manifests: ${behind}"
+      MANIFESTS_WARNING="${MANIFESTS_WARNING:+${MANIFESTS_WARNING}; }still running older platform manifests, apply by hand: $(printf '%s' "$behind" | cut -c1-600)"
+    fi
+  else
+    echo "==> the new server reported nothing about platform manifests"
   fi
 fi
 

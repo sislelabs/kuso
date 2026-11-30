@@ -238,7 +238,7 @@ if [[ "${KUSO_RELEASE_ALLOW_DIRTY:-0}" != "1" ]]; then
   # The image builds COPY these directories wholesale, so an untracked
   # file in them ships in an image that matches no commit CI tested.
   # Scoped to the build inputs so local notes elsewhere don't block a ship.
-  untracked="$(git ls-files --others --exclude-standard -- web server-go api coolify compose operator build)"
+  untracked="$(git ls-files --others --exclude-standard -- web server-go api coolify compose deploy operator build)"
   if [[ -n "$untracked" ]]; then
     fail "untracked files would be copied into the release images (commit, delete or gitignore them, or set KUSO_RELEASE_ALLOW_DIRTY=1):
 $untracked"
@@ -360,9 +360,9 @@ fi
 
 # ---- 1c. release-impact report -------------------------------------
 #
-# Two things a release can do to live clusters that the image roll hides:
-# RBAC the updater can't apply (escalation prevention; it reports "done"
-# regardless), and a changed pod template that restarts every env/addon
+# Three things a release can do to live clusters that the image roll hides:
+# RBAC the updater can't apply (escalation prevention), a changed workload
+# manifest it doesn't apply, and a changed pod template that restarts every env/addon
 # at once when the operator rolls. Both are printed here and appended to
 # the GitHub release notes; an addon pod-template change also blocks the
 # ship unless acknowledged (below).
@@ -628,7 +628,9 @@ operator_should_build() {
     # No previous tag → can't diff. Build to be safe.
     return 0
   fi
-  if ! git diff --quiet "$last"..HEAD -- operator/; then
+  # build/backup/ counts: the kusoaddon chart inside the operator image is
+  # the only thing that names the backup image.
+  if ! git diff --quiet "$last"..HEAD -- operator/ build/backup/; then
     return 0
   fi
   return 1
@@ -1171,6 +1173,18 @@ with open(sys.argv[1], "w") as fh:
     yaml.safe_dump_all(out, fh, sort_keys=False)
 print(f"upgrade-manifests: bundled {len(out)} docs")
 PYMANIFESTS
+
+# Changed objects nothing can check on the live cluster go into the bundle
+# as comment lines, so the (signed) bundle itself tells the updater what to
+# put in its final status.
+if [[ -n "$CRD_GUARD_PREV_TAG" ]]; then
+  MANUAL_APPLY_HEADER="$(python3 hack/release-impact.py --bundle-header "$CRD_GUARD_PREV_TAG")" \
+    || fail "release-impact --bundle-header failed"
+  if [[ -n "$MANUAL_APPLY_HEADER" ]]; then
+    { printf '%s\n' "$MANUAL_APPLY_HEADER"; cat "$DIST_DIR/upgrade-manifests.yaml"; } > "$DIST_DIR/upgrade-manifests.yaml.new"
+    mv "$DIST_DIR/upgrade-manifests.yaml.new" "$DIST_DIR/upgrade-manifests.yaml"
+  fi
+fi
 
 # sha256 of the two applied payloads goes INTO release.json, so the
 # Ed25519 signature below covers them too. The updater Job verifies

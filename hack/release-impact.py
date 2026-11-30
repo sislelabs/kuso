@@ -2,8 +2,18 @@
 """Release-impact report: what a release does to live clusters beyond its images.
 
 Usage: hack/release-impact.py PREV_TAG
+       hack/release-impact.py --bundle-header PREV_TAG
 
 Prints a markdown block (nothing when there is nothing to report) covering:
+
+  Manifests  Deployments, DaemonSets, CronJobs, ConfigMaps, admission
+             policies and anything else in deploy/*.yaml the upgrade bundle
+             doesn't carry.
+
+--bundle-header instead prints one comment line per changed object of a kind
+kuso-server can't compare with the live cluster (internal/platformdrift), for
+the top of upgrade-manifests.yaml. The updater reports those in its final
+status; the ones it can compare are reported by the new server.
 
   RBAC   Roles/ClusterRoles in deploy/*.yaml changed since PREV_TAG that the
          updater cannot apply: it runs as kuso-server, and Kubernetes'
@@ -21,6 +31,7 @@ import difflib
 import glob
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -82,6 +93,69 @@ def rbac_docs(ref):
             if d.get("kind") in ("Role", "ClusterRole"):
                 out[(d["kind"], d["metadata"]["name"], f)] = d
     return out
+
+
+# Keep in step with SAFE_KINDS in hack/release.sh (bundle builder).
+BUNDLED_KINDS = {
+    "ServiceAccount", "Role", "RoleBinding", "ClusterRole", "ClusterRoleBinding",
+    "PriorityClass", "NetworkPolicy", "PodDisruptionBudget",
+}
+# Compared with the live cluster by internal/platformdrift.
+LIVE_CHECKED_KINDS = {"Deployment", "DaemonSet", "CronJob", "ConfigMap"}
+# Delivered by kuso-server on boot (internal/platformdrift/deliver.go).
+SELF_DELIVERED = {("CronJob", "kuso-postgres-backup")}
+OWN_IMAGE = re.compile(r"(ghcr\.io/sislelabs/[a-z0-9-]+)[:@][^\s\"]+")
+
+
+def deploy_docs(ref):
+    """{(kind, name, file): doc} for every doc in deploy/ at ref (None = worktree)."""
+    out = {}
+    if ref is None:
+        sources = [(os.path.relpath(f, ROOT), open(f).read())
+                   for f in sorted(glob.glob(os.path.join(ROOT, "deploy", "*.yaml")))]
+    else:
+        ls = git("ls-tree", "--name-only", ref, "deploy/")
+        sources = [(f, git("show", f"{ref}:{f}").stdout) for f in ls.stdout.split() if f.endswith(".yaml")]
+    for f, text in sources:
+        for d in load_docs(text):
+            out[(d.get("kind"), (d.get("metadata") or {}).get("name"), f)] = d
+    return out
+
+
+def manifest_changes(old, new):
+    """[(kind, name, file, "added"|"changed"|"removed")] for docs the bundle
+    doesn't carry. kuso's own image tags move every release and are rolled
+    by the updater, so they don't count."""
+    def norm(d):
+        return OWN_IMAGE.sub(r"\1", json.dumps(d, sort_keys=True, default=str))
+    out = []
+    for key in sorted(set(old) | set(new), key=str):
+        if key[0] in BUNDLED_KINDS:
+            continue
+        if key not in old:
+            out.append((*key, "added"))
+        elif key not in new:
+            out.append((*key, "removed"))
+        elif norm(old[key]) != norm(new[key]):
+            out.append((*key, "changed"))
+    return out
+
+
+def manifests_section(prev):
+    changes = [c for c in manifest_changes(deploy_docs(prev), deploy_docs(None)) if c[:2] not in SELF_DELIVERED]
+    if not changes:
+        return ""
+    lines = [f"- `{kind}/{name}` ({f}) {what}." for kind, name, f, what in changes]
+    return ("### Platform manifests to apply by hand\n\n"
+            "`kuso upgrade` doesn't apply these. On every cluster, check `kubectl diff -f <file>` and then "
+            "`kubectl apply -f <file>` as cluster-admin (it resets fields the file sets that you edited). "
+            "Skip components you don't run; delete removed ones.\n\n" + "\n".join(lines) + "\n")
+
+
+def bundle_header(prev):
+    return "".join(f"# kuso-manual-apply: {kind}/{name} ({f})\n"
+                   for kind, name, f, what in manifest_changes(deploy_docs(prev), deploy_docs(None))
+                   if what != "removed" and kind not in LIVE_CHECKED_KINDS)
 
 
 def expand(rules):
@@ -227,12 +301,18 @@ def pods_section(prev):
 
 
 def main(argv):
+    header = argv[:1] == ["--bundle-header"]
+    if header:
+        argv = argv[1:]
     if len(argv) != 1:
         raise SystemExit(__doc__)
     prev = argv[0]
     if git("rev-parse", "--verify", "--quiet", f"{prev}^{{commit}}").returncode != 0:
         raise SystemExit(f"release-impact: unknown ref {prev}")
-    sections = [s for s in (rbac_section(prev), pods_section(prev)) if s]
+    if header:
+        sys.stdout.write(bundle_header(prev))
+        return 0
+    sections = [s for s in (rbac_section(prev), manifests_section(prev), pods_section(prev)) if s]
     if sections:
         print("\n".join(sections))
     return 0
