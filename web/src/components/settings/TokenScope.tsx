@@ -1,14 +1,16 @@
 "use client";
 
 import { Badge } from "@/components/ui/badge";
-import { useProjects } from "@/features/projects";
+import { useProjects, useProjectsSummary } from "@/features/projects";
 import {
   FULL_SCOPE,
+  NON_PRODUCTION,
   scopeLabel,
   type TokenAccess,
   type TokenScope,
   type TokenScopeFields as Fields,
 } from "@/features/profile/token-scope";
+import { envGroupLabel } from "@/lib/env-group";
 import { cn } from "@/lib/utils";
 import { SettingsField } from "./SettingsSection";
 
@@ -29,6 +31,16 @@ export function TokenScopeFields({
 }) {
   const projects = useProjects();
   const names = (projects.data ?? []).map((p) => p.metadata.name).sort();
+  const summary = useProjectsSummary();
+  const found = (summary.data ?? [])
+    .filter((i) => value.projects.length === 0 || value.projects.includes(i.project.metadata.name))
+    .flatMap((i) => i.environments.map(envGroupLabel))
+    .filter((n) => n !== undefined && n !== "" && n !== "production");
+  // A picked environment stays listed when its project is unpicked, so it
+  // can be unpicked too.
+  const envNames = [...new Set([...found, ...value.environments])]
+    .filter((n): n is string => n !== undefined && n !== NON_PRODUCTION)
+    .sort();
   return (
     <>
       <SettingsField label="Access" hint="A token never gets more than its owner currently has.">
@@ -68,44 +80,81 @@ export function TokenScopeFields({
         }
         error={projects.isError ? "Couldn't load projects." : undefined}
       >
-        {names.length > 0 && (
-          <ul className="flex max-h-40 flex-wrap gap-x-4 gap-y-1.5 overflow-y-auto">
-            {names.map((name) => {
-              const id = `${idPrefix}-project-${name}`;
-              return (
-                <li key={name} className="flex items-center gap-2">
-                  <input
-                    id={id}
-                    type="checkbox"
-                    checked={value.projects.includes(name)}
-                    onChange={(e) =>
-                      onChange({
-                        ...value,
-                        projects: e.target.checked
-                          ? [...value.projects, name]
-                          : value.projects.filter((p) => p !== name),
-                      })
-                    }
-                    className="h-4 w-4 accent-[var(--accent)]"
-                  />
-                  <label htmlFor={id} className="font-mono text-[13px] text-[var(--text-primary)]">
-                    {name}
-                  </label>
-                </li>
-              );
-            })}
-          </ul>
-        )}
+        <CheckList
+          idPrefix={`${idPrefix}-project`}
+          names={names}
+          checked={value.projects}
+          onToggle={(projects) => onChange({ ...value, projects })}
+        />
+      </SettingsField>
+      <SettingsField
+        label="Environments"
+        hint={
+          value.environments.length === 0
+            ? "None picked: every environment, production included."
+            : "Anything that could change production is refused: service settings, domains, addons, the shell, and builds of a branch production deploys."
+        }
+        error={summary.isError ? "Couldn't load environments." : undefined}
+      >
+        <CheckList
+          idPrefix={`${idPrefix}-env`}
+          names={[NON_PRODUCTION, ...envNames]}
+          checked={value.environments}
+          onToggle={(environments) =>
+            onChange({
+              ...value,
+              environments: environments.includes(NON_PRODUCTION) ? [NON_PRODUCTION] : environments,
+            })
+          }
+        />
       </SettingsField>
     </>
   );
 }
 
+function CheckList({
+  idPrefix,
+  names,
+  checked,
+  onToggle,
+}: {
+  idPrefix: string;
+  names: string[];
+  checked: string[];
+  onToggle: (names: string[]) => void;
+}) {
+  if (names.length === 0) return null;
+  return (
+    <ul className="flex max-h-40 flex-wrap gap-x-4 gap-y-1.5 overflow-y-auto">
+      {names.map((name) => {
+        const id = `${idPrefix}-${name}`;
+        return (
+          <li key={name} className="flex items-center gap-2">
+            <input
+              id={id}
+              type="checkbox"
+              checked={checked.includes(name)}
+              onChange={(e) =>
+                onToggle(e.target.checked ? [...checked, name] : checked.filter((n) => n !== name))
+              }
+              className="h-4 w-4 accent-[var(--accent)]"
+            />
+            <label htmlFor={id} className="font-mono text-[13px] text-[var(--text-primary)]">
+              {name}
+            </label>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export function TokenScopeChip({ token }: { token: Fields }) {
   const projects = token.projects ?? [];
-  const full = (token.access ?? FULL_SCOPE.access) === "full" && projects.length === 0;
+  const environments = token.environments ?? [];
+  const full = (token.access ?? FULL_SCOPE.access) === "full" && projects.length === 0 && environments.length === 0;
   return (
-    <Badge variant={full ? "neutral" : "info"} title={projects.length > 0 ? projects.join(", ") : undefined}>
+    <Badge variant={full ? "neutral" : "info"} title={[...projects, ...environments].join(", ") || undefined}>
       {scopeLabel(token)}
     </Badge>
   );

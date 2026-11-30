@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 
 	"kuso/server/internal/audit"
 	"kuso/server/internal/db"
+	"kuso/server/internal/kube"
 )
 
 // restartRequest is the restart body. env is the env-group label
@@ -40,6 +42,11 @@ func (h *BuildsHandler) Restart(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := buildsCtx(r)
 	defer cancel()
 	project, service := chi.URLParam(r, "project"), chi.URLParam(r, "service")
+	if !requireEnvScope(ctx, w, envTarget(func(ctx context.Context) (*kube.KusoEnvironment, error) {
+		return h.Svc.ResolveEnv(ctx, project, service, req.Env)
+	})) {
+		return
+	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
 		return
 	}
@@ -71,6 +78,11 @@ func (h *BuildsHandler) RetryRelease(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := buildsCtx(r)
 	defer cancel()
 	project, service, build := chi.URLParam(r, "project"), chi.URLParam(r, "service"), chi.URLParam(r, "build")
+	if !requireEnvScope(ctx, w, func(ctx context.Context) ([]string, error) {
+		return h.Svc.BuildTargets(ctx, project, service, build, true)
+	}) {
+		return
+	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
 		return
 	}

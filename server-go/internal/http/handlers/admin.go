@@ -248,10 +248,11 @@ func (h *AdminHandler) ListGroups(w http.ResponseWriter, r *http.Request) {
 // ---- tokens (current user) -----------------------------------------------
 
 type createTokenRequest struct {
-	Name      string   `json:"name"`
-	ExpiresAt string   `json:"expiresAt"`
-	Access    string   `json:"access"`
-	Projects  []string `json:"projects"`
+	Name         string   `json:"name"`
+	ExpiresAt    string   `json:"expiresAt"`
+	Access       string   `json:"access"`
+	Projects     []string `json:"projects"`
+	Environments []string `json:"environments"`
 }
 
 type createTokenResponse struct {
@@ -263,19 +264,20 @@ type createTokenResponse struct {
 
 // tokenScopeView is how every token answer shows a scope.
 type tokenScopeView struct {
-	Access   string   `json:"access"`
-	Projects []string `json:"projects"`
+	Access       string   `json:"access"`
+	Projects     []string `json:"projects"`
+	Environments []string `json:"environments"`
 }
 
 func viewTokenScope(s *auth.TokenScope) tokenScopeView {
 	if s == nil {
-		return tokenScopeView{Access: string(auth.AccessFull), Projects: []string{}}
+		s = &auth.TokenScope{Access: auth.AccessFull}
 	}
-	projects := s.Projects
-	if projects == nil {
-		projects = []string{}
+	return tokenScopeView{
+		Access:       string(s.Access),
+		Projects:     append([]string{}, s.Projects...),
+		Environments: append([]string{}, s.Environments...),
 	}
-	return tokenScopeView{Access: string(s.Access), Projects: projects}
 }
 
 // viewStoredScope shows a Token row's scope column. The column is display
@@ -286,7 +288,7 @@ func viewStoredScope(stored string) tokenScopeView {
 	}
 	var s auth.TokenScope
 	if err := json.Unmarshal([]byte(stored), &s); err != nil {
-		return tokenScopeView{Access: "unknown", Projects: []string{}}
+		return tokenScopeView{Access: "unknown", Projects: []string{}, Environments: []string{}}
 	}
 	return viewTokenScope(&s)
 }
@@ -302,8 +304,8 @@ func storedScope(s *auth.TokenScope) (string, error) {
 // requestedTokenScope validates the scope of a token for ownerID. Naming
 // a project the owner can't reach is refused: the scope would never grant
 // it, so it is a typo. On false the response is already written.
-func requestedTokenScope(ctx context.Context, w http.ResponseWriter, d *db.DB, ownerID, access string, projects []string) (*auth.TokenScope, bool) {
-	scope, err := auth.NewTokenScope(access, projects)
+func requestedTokenScope(ctx context.Context, w http.ResponseWriter, d *db.DB, ownerID, access string, projects, environments []string) (*auth.TokenScope, bool) {
+	scope, err := auth.NewTokenScope(access, projects, environments)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return nil, false
@@ -387,7 +389,7 @@ func (h *AdminHandler) CreateMyToken(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := adminCtx(r)
 	defer cancel()
-	scope, ok := requestedTokenScope(ctx, w, h.DB, claims.UserID, req.Access, req.Projects)
+	scope, ok := requestedTokenScope(ctx, w, h.DB, claims.UserID, req.Access, req.Projects, req.Environments)
 	if !ok {
 		return
 	}
@@ -473,13 +475,14 @@ func (h *AdminHandler) ListMyTokens(w http.ResponseWriter, r *http.Request) {
 	for _, t := range rows {
 		scope := viewStoredScope(t.Scope)
 		out = append(out, map[string]any{
-			"access":    scope.Access,
-			"projects":  scope.Projects,
-			"id":        t.ID,
-			"name":      nullStr(t.Name),
-			"createdAt": t.CreatedAt.UTC().Format(time.RFC3339),
-			"expiresAt": t.ExpiresAt.UTC().Format(time.RFC3339),
-			"isActive":  t.IsActive,
+			"access":       scope.Access,
+			"projects":     scope.Projects,
+			"environments": scope.Environments,
+			"id":           t.ID,
+			"name":         nullStr(t.Name),
+			"createdAt":    t.CreatedAt.UTC().Format(time.RFC3339),
+			"expiresAt":    t.ExpiresAt.UTC().Format(time.RFC3339),
+			"isActive":     t.IsActive,
 		})
 	}
 	writeJSON(w, http.StatusOK, out)

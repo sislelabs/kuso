@@ -1,0 +1,390 @@
+package http
+
+import (
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
+	kubefake "k8s.io/client-go/kubernetes/fake"
+
+	"kuso/server/internal/addons"
+	"kuso/server/internal/auth"
+	"kuso/server/internal/builds"
+	"kuso/server/internal/crons"
+	"kuso/server/internal/db"
+	httphandlers "kuso/server/internal/http/handlers"
+	"kuso/server/internal/instancesecrets"
+	"kuso/server/internal/kube"
+	"kuso/server/internal/logs"
+	"kuso/server/internal/podusage"
+	"kuso/server/internal/projects"
+	"kuso/server/internal/projectsecrets"
+	"kuso/server/internal/registryauth"
+	"kuso/server/internal/runs"
+	"kuso/server/internal/secrets"
+)
+
+type envScopeRig struct {
+	r   chi.Router
+	iss *auth.Issuer
+	dyn *dynamicfake.FakeDynamicClient
+	cs  *kubefake.Clientset
+}
+
+// writes lists every change the kube fakes saw since the last call.
+func (g *envScopeRig) writes() []string {
+	var out []string
+	for _, a := range append(g.dyn.Actions(), g.cs.Actions()...) {
+		switch a.GetVerb() {
+		case "get", "list", "watch":
+		default:
+			out = append(out, a.GetVerb()+" "+a.GetResource().Resource)
+		}
+	}
+	g.dyn.ClearActions()
+	g.cs.ClearActions()
+	return out
+}
+
+func (g *envScopeRig) token(t *testing.T, s auth.TokenScope) string {
+	t.Helper()
+	tok, err := g.iss.Sign(auth.Claims{UserID: "root", Permissions: []string{"settings:admin"}, Scope: &s})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tok
+}
+
+// newEnvScopeRig is the real router over a project "alpha":
+//
+//	web          production (main) and named env qa (branch qa)
+//	worker       builds from web; production and qa
+//	web-staging  the env-group "staging" clone of web, also on main
+//	api          production (main) and "old", an unlabelled legacy env
+//
+// The DB is empty, so a request that gets past the environment check fails
+// with a 500, never with the scope's 403.
+func newEnvScopeRig(t *testing.T) *envScopeRig {
+	t.Helper()
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
+		kube.GVRProjects: "KusoProjectList", kube.GVRServices: "KusoServiceList",
+		kube.GVREnvironments: "KusoEnvironmentList", kube.GVRAddons: "KusoAddonList",
+		kube.GVRCrons: "KusoCronList", kube.GVRRuns: "KusoRunList", kube.GVRBuilds: "KusoBuildList",
+	})
+	seed := func(gvr schema.GroupVersionResource, kind, name string, labels, annos map[string]string, obj any) {
+		t.Helper()
+		m, err := runtime.DefaultUnstructuredConverter.ToUnstructured(obj)
+		if err != nil {
+			t.Fatal(err)
+		}
+		u := &unstructured.Unstructured{Object: m}
+		u.SetGroupVersionKind(gvr.GroupVersion().WithKind(kind))
+		u.SetName(name)
+		u.SetNamespace("kuso")
+		u.SetLabels(labels)
+		u.SetAnnotations(annos)
+		if err := dyn.Tracker().Create(gvr, u, "kuso"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seed(kube.GVRProjects, "KusoProject", "alpha", nil, nil, &kube.KusoProject{Spec: kube.KusoProjectSpec{
+		DefaultRepo: &kube.KusoRepoRef{URL: "https://github.com/acme/a", DefaultBranch: "main"}}})
+	svc := func(short, env, from string) {
+		l := map[string]string{kube.LabelProject: "alpha"}
+		if env != "" {
+			l[kube.LabelEnv] = env
+		}
+		seed(kube.GVRServices, "KusoService", "alpha-"+short, l, nil, &kube.KusoService{Spec: kube.KusoServiceSpec{Project: "alpha", FromService: from}})
+	}
+	svc("web", "", "")
+	svc("worker", "", "web")
+	svc("web-staging", "staging", "")
+	svc("api", "", "")
+	env := func(name, short, label, branch string) {
+		l := map[string]string{kube.LabelProject: "alpha", kube.LabelService: short}
+		if label != "" {
+			l[kube.LabelEnv] = label
+		}
+		seed(kube.GVREnvironments, "KusoEnvironment", name, l, nil, &kube.KusoEnvironment{Spec: kube.KusoEnvironmentSpec{
+			Project: "alpha", Service: "alpha-" + short, Kind: "production", Branch: branch,
+			Image: &kube.KusoImage{Repository: "r/alpha/" + short, Tag: "t"}}})
+	}
+	env("alpha-web-production", "web", "production", "main")
+	env("alpha-web-qa", "web", "qa", "qa")
+	env("alpha-worker-production", "worker", "production", "main")
+	env("alpha-worker-qa", "worker", "qa", "qa")
+	env("alpha-web-staging-production", "web-staging", "staging", "main")
+	env("alpha-api-production", "api", "production", "main")
+	env("alpha-api-old", "api", "", "old")
+	build := func(name, short, branch string) {
+		seed(kube.GVRBuilds, "KusoBuild", name, nil, map[string]string{"kuso.sislelabs.com/build-phase": "running"},
+			&kube.KusoBuild{Spec: kube.KusoBuildSpec{Project: "alpha", Service: "alpha-" + short, Branch: branch, Ref: strings.Repeat("a", 40)}})
+	}
+	build("b-prod", "web", "main")
+	build("b-qa", "web", "qa")
+	build("b-orphan", "web", "nobody")
+	build("b-staging", "web-staging", "main")
+	run := func(name, short, envCR string) {
+		var annos map[string]string
+		if envCR != "" {
+			annos = map[string]string{runs.AnnRunEnv: envCR}
+		}
+		seed(kube.GVRRuns, "KusoRun", name, nil, annos, &kube.KusoRun{Spec: kube.KusoRunSpec{Project: "alpha", Service: "alpha-" + short}})
+	}
+	run("r-prod", "web", "alpha-web-production")
+	run("r-old", "web", "")
+	run("r-gone", "web", "alpha-web-deleted")
+	run("r-qa", "web", "alpha-web-qa")
+
+	iss, err := auth.NewIssuer("test-secret", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs := kubefake.NewSimpleClientset()
+	kc := &kube.Client{Clientset: cs, Dynamic: dyn}
+	t.Cleanup(func() { httphandlers.SetRateLimiterDB(nil) })
+	h := NewRouter(Deps{
+		DB: &db.DB{}, LogDB: &db.LogDB{}, Issuer: iss, Kube: kc, Namespace: "kuso",
+		Projects: projects.New(kc, "kuso"), Secrets: secrets.New(kc, "kuso"), Builds: builds.New(kc, "kuso"),
+		Logs: logs.New(kc, "kuso"), Addons: &addons.Service{}, Crons: &crons.Service{},
+		Runs: runs.New(kc, "kuso", nil), ProjectSecrets: &projectsecrets.Service{},
+		UsageHistory: &podusage.Store{}, RegistryAuth: &registryauth.Store{}, InstanceSecrets: &instancesecrets.Service{},
+		Logger: slog.New(slog.DiscardHandler), BaseCtx: t.Context(),
+	})
+	return &envScopeRig{r: h.(chi.Router), iss: iss, dyn: dyn, cs: cs}
+}
+
+// do sends a request and reports whether the token's scope refused it.
+func (g *envScopeRig) do(tok, method, target, body string) (refused bool, w *httptest.ResponseRecorder) {
+	w = call(g.r, tok, method, target, body)
+	return w.Code == http.StatusForbidden && strings.Contains(w.Body.String(), "API token's scope"), w
+}
+
+// fill replaces a route's parameters.
+func fill(pattern string, vars map[string]string) string {
+	return routeParam.ReplaceAllStringFunc(pattern, func(p string) string {
+		if v, ok := vars[strings.Trim(p, "{}")]; ok {
+			return v
+		}
+		return "x1"
+	})
+}
+
+// TestEnvLimitedTokenCannotTouchProduction calls every scoped route with a
+// full-access token limited to staging and qa, every way there is to name
+// production (or something that can't be told from it), and requires a
+// refusal and no change in the cluster.
+func TestEnvLimitedTokenCannotTouchProduction(t *testing.T) {
+	g := newEnvScopeRig(t)
+	rules := auth.EnvRoutes()
+	tok := g.token(t, auth.TokenScope{Access: auth.AccessFull, Environments: []string{"qa", "staging"}})
+
+	type target struct{ service, env, build, run string }
+	targets := []target{
+		{"web", "", "b-prod", "r-prod"},
+		{"web", "production", "b-orphan", "r-old"},
+		{"web", "alpha-web-production", "nope", "r-gone"},
+		{"web", "web-production", "b-staging", "nope"},
+		{"alpha-web", "production", "b-prod", "r-prod"},
+		{"worker", "production", "b-prod", "r-prod"},
+		{"api", "old", "b-prod", "r-prod"},
+		{"api", "alpha-api-old", "b-prod", "r-prod"},
+		{"web", "nope", "b-prod", "r-prod"},
+		{"web", "build:b-prod", "b-prod", "r-prod"},
+		{"web", "run:r-old", "b-prod", "r-old"},
+	}
+	for key, need := range auth.ScopedRoutes() {
+		method, pattern, _ := strings.Cut(key, " ")
+		rule := rules[key]
+		if rule == auth.EnvMetadata {
+			if method != http.MethodGet && key != "POST /api/ws/ticket" {
+				t.Errorf("%s changes something and is open to env-limited tokens as metadata", key)
+			}
+			continue
+		}
+		for _, tg := range targets {
+			vars := map[string]string{"project": "alpha", "service": tg.service, "env": tg.env, "build": tg.build, "run": tg.run, "name": "FOO"}
+			if strings.Contains(pattern, "{env}") && (tg.env == "" || strings.Contains(tg.env, ":")) {
+				continue
+			}
+			path := fill(pattern, vars)
+			if !strings.Contains(pattern, "{env}") {
+				path += "?env=" + url.QueryEscape(tg.env)
+			}
+			for _, body := range []string{
+				`{"command":["true"],"env":[],"environment":"` + tg.env + `","key":"FOO","value":"x"}`,
+				`{"command":["true"],"environment":"` + tg.env + `","allowProductionData":true}`,
+				`{"env":"` + tg.env + `","key":"FOO","value":"x"}`,
+				`{"env":"` + tg.env + `","branch":"main","force":true}`,
+				`{"branch":"main"}`,
+				`{"branch":"nobody"}`,
+				`{"branch":"main","ref":"` + strings.Repeat("a", 40) + `"}`,
+				`{}`,
+			} {
+				// Bodies that a handler can't decode prove nothing.
+				isRun := strings.HasSuffix(pattern, "/runs")
+				if isRun && !strings.Contains(body, "command") || !isRun && strings.Contains(body, `"env":[]`) {
+					continue
+				}
+				refused, w := g.do(tok, method, path, body)
+				if !refused {
+					t.Errorf("%s (%s) %s %s: %d %s", key, need, path, body, w.Code, w.Body)
+				}
+				if wr := g.writes(); len(wr) > 0 {
+					t.Errorf("%s %s %s changed the cluster: %v", key, path, body, wr)
+				}
+			}
+		}
+	}
+}
+
+// Through a service that is staging's own, production is still out of reach.
+func TestEnvLimitedTokenOnCloneService(t *testing.T) {
+	g := newEnvScopeRig(t)
+	tok := g.token(t, auth.TokenScope{Access: auth.AccessFull, Environments: []string{"staging"}})
+	const s = "/api/projects/alpha/services/web-staging"
+	for _, c := range []struct{ method, path, body string }{
+		{"POST", s + "/restart", `{"env":"alpha-web-production"}`},
+		{"POST", s + "/envs/alpha-web-production/runs", `{"command":["true"]}`},
+		{"POST", s + "/builds/b-prod/rollback", `{"env":"alpha-web-production"}`},
+		{"POST", s + "/builds/b-prod/cancel", `{}`},
+		// A build of one commit of production's branch can hold back
+		// production's builds of that commit.
+		{"POST", s + "/builds", `{"ref":"` + strings.Repeat("a", 40) + `"}`},
+		{"POST", s + "/builds/b-staging/cancel", `{}`},
+		{"POST", s + "/builds/b-staging/retry-release", `{}`},
+		{"GET", s + "/logs?env=alpha-web-production", ""},
+		{"GET", s + "/logs?env=run:r-prod", ""},
+		{"PUT", "/api/projects/alpha/services/web/envs/staging-production/env-vars/FOO", `{"value":"${{ db.URL }}"}`},
+		{"PATCH", s, `{}`},
+		{"PUT", s + "/subscribed-addons", `{}`},
+		{"PUT", s + "/shared-env-keys", `{}`},
+		{"POST", s + "/domains", `{}`},
+		{"GET", "/ws/projects/alpha/services/web-staging/terminal", ""},
+	} {
+		w := call(g.r, tok, c.method, c.path, c.body)
+		// The reference in an override is refused after the role check.
+		if strings.Contains(c.body, "${{") {
+			if w.Code == http.StatusNoContent {
+				t.Errorf("%s %s set a reference", c.method, c.path)
+			}
+			continue
+		}
+		if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "API token's scope") {
+			t.Errorf("%s %s %s: %d %s", c.method, c.path, c.body, w.Code, w.Body)
+		}
+	}
+	if wr := g.writes(); len(wr) > 0 {
+		t.Errorf("changed the cluster: %v", wr)
+	}
+}
+
+// The same token gets past the check for its own environments. The empty
+// DB then fails the request with a 500.
+func TestEnvLimitedTokenReachesItsEnvironments(t *testing.T) {
+	g := newEnvScopeRig(t)
+	tok := g.token(t, auth.TokenScope{Access: auth.AccessFull, Environments: []string{"qa", "staging"}})
+	staging := g.token(t, auth.TokenScope{Access: auth.AccessFull, Environments: []string{"staging"}})
+	nonProd := g.token(t, auth.TokenScope{Access: auth.AccessFull, Environments: []string{auth.EnvNonProduction}})
+	read := g.token(t, auth.TokenScope{Access: auth.AccessRead, Environments: []string{"qa"}})
+	const s = "/api/projects/alpha/services/"
+	for _, c := range []struct{ method, path, body string }{
+		{"POST", s + "web/builds", `{"env":"qa"}`},
+		{"POST", s + "web/builds", `{"branch":"qa"}`},
+		{"POST", s + "web-staging/builds", `{}`},
+		{"POST", s + "web/builds/b-qa/cancel", `{}`},
+		{"POST", s + "web/builds/b-qa/retry-release", `{}`},
+		{"POST", s + "web/builds/b-qa/rollback", `{"env":"qa"}`},
+		{"POST", s + "web/restart", `{"env":"qa"}`},
+		{"POST", s + "web/envs/qa/runs", `{"command":["true"]}`},
+		{"POST", s + "web/envs/staging/runs", `{"command":["true"]}`},
+		{"POST", s + "web-staging/runs", `{"command":["true"]}`},
+		{"GET", s + "web/envs/qa/runs", ""},
+		{"GET", s + "web-staging/runs", ""},
+		{"GET", "/api/projects/alpha/runs/r-qa", ""},
+		{"POST", "/api/projects/alpha/runs/r-qa/cancel", ""},
+		{"DELETE", "/api/projects/alpha/runs/r-qa", ""},
+		{"GET", s + "web/logs?env=qa", ""},
+		{"GET", s + "web/logs?env=staging", ""},
+		{"GET", s + "web/logs?env=run:r-qa", ""},
+		{"GET", s + "web/logs?env=build:b-qa", ""},
+		{"GET", s + "web-staging/logs?env=build:b-staging", ""},
+		{"GET", "/ws/projects/alpha/services/web/logs?env=qa", ""},
+		{"GET", s + "web/pods?env=qa", ""},
+		{"GET", s + "web/crash?env=qa", ""},
+		{"GET", s + "web/events?env=qa", ""},
+		{"GET", s + "web/env?env=qa", ""},
+		{"GET", s + "web/envs/qa/access", ""},
+		{"PUT", s + "web/envs/qa/password", `{}`},
+		{"DELETE", s + "web/envs/qa/password", ""},
+		{"PUT", s + "web/envs/staging/maintenance", `{"enabled":true}`},
+		{"PUT", s + "web/envs/qa/env-vars/FOO", `{"value":"x"}`},
+		{"GET", s + "web/secrets?env=qa", ""},
+		{"POST", s + "web/secrets", `{"key":"FOO","value":"x","env":"qa"}`},
+		{"POST", s + "web-staging/secrets", `{"key":"FOO","value":"x"}`},
+	} {
+		for name, tk := range map[string]string{"listed": tok, auth.EnvNonProduction: nonProd} {
+			if _, w := g.do(tk, c.method, c.path, c.body); w.Code != http.StatusInternalServerError {
+				t.Errorf("%s token, %s %s %s: %d %s, want it past the environment check", name, c.method, c.path, c.body, w.Code, w.Body)
+			}
+		}
+		// Not listed: refused like production.
+		if strings.Contains(c.path+c.body, "qa") {
+			if refused, w := g.do(staging, c.method, c.path, c.body); !refused {
+				t.Errorf("staging-only token, %s %s: %d %s", c.method, c.path, w.Code, w.Body)
+			}
+		}
+		if c.method != http.MethodGet {
+			if refused, w := g.do(read, c.method, c.path, c.body); !refused {
+				t.Errorf("read token, %s %s: %d %s", c.method, c.path, w.Code, w.Body)
+			}
+		}
+	}
+	if wr := g.writes(); len(wr) > 0 {
+		t.Errorf("requests with no project role changed the cluster: %v", wr)
+	}
+}
+
+// Every scoped route needs a decision about env-limited tokens. Adding a
+// route to scopedRoutes fails here until it is in envRoutes too.
+func TestEnvRoutesClassified(t *testing.T) {
+	scoped, rules := auth.ScopedRoutes(), auth.EnvRoutes()
+	for key := range scoped {
+		if _, ok := rules[key]; !ok {
+			t.Errorf("%s is not classified in envRoutes", key)
+		}
+	}
+	for key := range rules {
+		if _, ok := scoped[key]; !ok {
+			t.Errorf("envRoutes lists %s, which is not a scoped route", key)
+		}
+	}
+}
+
+// A route a build doesn't classify is refused, whatever its access.
+func TestEnvLimitedTokenRefusedOnUnlistedRoutes(t *testing.T) {
+	g := newEnvScopeRig(t)
+	tok := g.token(t, auth.TokenScope{Access: auth.AccessFull, Environments: []string{"qa"}})
+	rules := auth.EnvRoutes()
+	for _, rt := range walkRoutes(t, g.r) {
+		if rules[rt.String()] != auth.EnvRefused || slices.Contains(publicRoutes, rt.String()) {
+			continue
+		}
+		if refused, w := g.do(tok, rt.method, fill(rt.pattern, map[string]string{"project": "alpha", "service": "web", "env": "qa"}), "{}"); !refused {
+			t.Errorf("%s: %d %s", rt, w.Code, w.Body)
+		}
+	}
+	if wr := g.writes(); len(wr) > 0 {
+		t.Errorf("changed the cluster: %v", wr)
+	}
+}

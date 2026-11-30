@@ -22,13 +22,17 @@ import (
 	"github.com/gorilla/websocket"
 
 	"kuso/server/internal/auth"
+	"kuso/server/internal/builds"
 	"kuso/server/internal/db"
 	"kuso/server/internal/logs"
+	"kuso/server/internal/runs"
 )
 
 // LogsWSHandler exposes the WS log tail.
 type LogsWSHandler struct {
 	Svc    *logs.Service
+	Builds *builds.Service
+	Runs   *runs.Service
 	Issuer *auth.Issuer
 	DB     *db.DB
 	Logger *slog.Logger
@@ -193,6 +197,11 @@ func (h *LogsWSHandler) Tail(w http.ResponseWriter, r *http.Request) {
 		return err == nil && auth.CallerProjectRole(c, tenancy, project) != ""
 	}
 	tenancyCtx, tenancyCancel := context.WithTimeout(r.Context(), 5*time.Second)
+	if err := checkEnvScope(tenancyCtx, claims, logTargets(h.Svc.Kube, h.Svc.Namespace, h.Builds, h.Runs, project, chi.URLParam(r, "service"), r.URL.Query().Get("env"))); err != nil {
+		tenancyCancel()
+		writeErr(w, http.StatusForbidden, "forbidden: "+err.Error())
+		return
+	}
 	allowed := canRead(tenancyCtx, claims)
 	tenancyCancel()
 	if !allowed {

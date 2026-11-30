@@ -86,7 +86,7 @@ kuso shared-secret list|set|unset <project>        # project-level
 # Builds, runs, logs, debugging
 kuso build trigger|list|latest|rollback|cancel|why <project> <service>
 kuso redeploy <project> <service>
-kuso run <project> <service> -- <cmd…>        # one-shot Job
+kuso run <project> <service> [--env staging] -- <cmd…>  # one-shot Job
 kuso logs <project> <service> [-f]  ·  kuso logs search --q "…"
 kuso shell <project> <service>
 kuso service errors|pods|drift <project> <service>
@@ -145,7 +145,13 @@ kuso login --api https://kuso.example.com --token '<that token>'
 ```
 
 `--access` is `read`, `deploy` or `full` (default); `--project` repeats and
-limits the token to those projects.
+limits the token to those projects. `--env` repeats too and limits it to
+environments with those names, or to all but production with
+`--env non-production`:
+
+```sh
+kuso token create --name agent --project my-app --env staging
+```
 
 ### Flip previews on an existing project
 

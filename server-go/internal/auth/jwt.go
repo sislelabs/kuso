@@ -54,6 +54,9 @@ type Claims struct {
 	Scope *TokenScope `json:"scope,omitempty"`
 	// ParentID is the jti of the token a WebSocket ticket was minted from.
 	ParentID string `json:"parentId,omitempty"`
+	// env is per-request state set by CheckTokenScope and
+	// GrantEnvironments; never part of the token.
+	env envState
 
 	jwt.RegisteredClaims
 }
@@ -139,6 +142,32 @@ type signingKey struct {
 // authority; it rejects the unknown kid instead.
 const scopedKidSuffix = ".scoped"
 
+// envScopedKidSuffix does the same for scopes with environments: a server
+// that knows scopes but not environments would let the token reach
+// production. It must not end in scopedKidSuffix.
+const envScopedKidSuffix = ".envscoped"
+
+// kidSuffix is the kid suffix a token with scope s carries.
+func kidSuffix(s *TokenScope) string {
+	switch {
+	case s == nil:
+		return ""
+	case s.EnvLimited():
+		return envScopedKidSuffix
+	}
+	return scopedKidSuffix
+}
+
+// splitKid separates a kid from its scope suffix.
+func splitKid(kid string) (base, suffix string) {
+	for _, suf := range []string{scopedKidSuffix, envScopedKidSuffix} {
+		if b, ok := strings.CutSuffix(kid, suf); ok {
+			return b, suf
+		}
+	}
+	return kid, ""
+}
+
 // KeyID is the `kid` header stamped on tokens signed with secret: a
 // truncated SHA-256 of the secret under a fixed label, so it names the
 // key without revealing it.
@@ -201,7 +230,7 @@ func (i *Issuer) verificationKeys(t *jwt.Token) (any, error) {
 	if !ok {
 		return nil, errors.New("auth: kid header is not a string")
 	}
-	kid, _ = strings.CutSuffix(kid, scopedKidSuffix)
+	kid, _ = splitKid(kid)
 	if kid == i.kid {
 		return i.secret, nil
 	}
@@ -257,10 +286,7 @@ func (i *Issuer) signWith(c Claims, expiresAt time.Time, omitExp bool) (string, 
 	}
 
 	tok := jwt.NewWithClaims(jwt.SigningMethodHS256, c)
-	tok.Header["kid"] = i.kid
-	if c.Scope != nil {
-		tok.Header["kid"] = i.kid + scopedKidSuffix
-	}
+	tok.Header["kid"] = i.kid + kidSuffix(c.Scope)
 	signed, err := tok.SignedString(i.secret)
 	if err != nil {
 		return "", fmt.Errorf("auth: sign: %w", err)
@@ -288,7 +314,7 @@ func (i *Issuer) Verify(tokenStr string) (*Claims, error) {
 		return nil, errors.New("auth: token invalid")
 	}
 	kid, _ := tok.Header["kid"].(string)
-	if strings.HasSuffix(kid, scopedKidSuffix) != (c.Scope != nil) {
+	if _, suffix := splitKid(kid); suffix != kidSuffix(c.Scope) {
 		return nil, errors.New("auth: token scope does not match its kid")
 	}
 	if c.Scope != nil {
