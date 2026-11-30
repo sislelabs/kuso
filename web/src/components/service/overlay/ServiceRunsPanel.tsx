@@ -182,10 +182,11 @@ function NewRunComposer({ project, service }: { project: string; service: string
         Fire a one-shot run
       </div>
       <div>
-        <label className="font-mono text-xs text-[var(--text-tertiary)]">
-          command
+        <label htmlFor="run-command" className="font-mono text-xs text-[var(--text-tertiary)]">
+          Command
         </label>
         <textarea
+          id="run-command"
           value={cmd}
           onChange={(e) => setCmd(e.target.value)}
           placeholder={`python manage.py migrate\n\n# or, with shell:\nsh -c "rake db:seed && echo done"`}
@@ -199,10 +200,11 @@ function NewRunComposer({ project, service }: { project: string; service: string
         </p>
       </div>
       <div>
-        <label className="font-mono text-xs text-[var(--text-tertiary)]">
-          env overlay (optional; one KEY=VALUE per line)
+        <label htmlFor="run-env-overlay" className="font-mono text-xs text-[var(--text-tertiary)]">
+          Env overlay (optional; one KEY=VALUE per line)
         </label>
         <textarea
+          id="run-env-overlay"
           value={envText}
           onChange={(e) => setEnvText(e.target.value)}
           placeholder="MIGRATE_VERSION=20260518"
@@ -212,9 +214,9 @@ function NewRunComposer({ project, service }: { project: string; service: string
         />
       </div>
       <div>
-        <label className="font-mono text-xs text-[var(--text-tertiary)]">
-          resources (optional; blank = default)
-        </label>
+        <p className="text-xs font-medium text-[var(--text-secondary)]">
+          Resources <span className="font-normal text-[var(--text-tertiary)]">(optional; blank = default)</span>
+        </p>
         <div className="mt-1 grid grid-cols-2 gap-2 sm:grid-cols-4">
           {(
             [

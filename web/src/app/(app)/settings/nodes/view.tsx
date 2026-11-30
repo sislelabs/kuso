@@ -779,6 +779,7 @@ function DraftEditor({
         value={draftKey}
         onChange={(e) => onChangeKey(e.target.value)}
         onKeyDown={onKeyKeyDown}
+        aria-label="Label key"
         placeholder="key"
         list="kuso-node-label-suggestions"
         className="h-6 w-24 border-0 bg-transparent font-mono text-xs focus-visible:ring-0"
@@ -789,6 +790,7 @@ function DraftEditor({
         value={draftValue}
         onChange={(e) => onChangeValue(e.target.value)}
         onKeyDown={onValueKeyDown}
+        aria-label="Label value"
         placeholder="value"
         className="h-6 w-24 border-0 bg-transparent font-mono text-xs focus-visible:ring-0"
       />
@@ -1281,6 +1283,7 @@ function AddNodeModal({
               <Skeleton className="h-8 w-full" />
             ) : (
               <SettingsSelect
+                aria-label="SSH key"
                 value={keyId}
                 onChange={(e) => {
                   setKeyId(e.target.value);
@@ -1369,8 +1372,9 @@ function AddNodeModal({
             </p>
             <div className="grid grid-cols-3 gap-2">
               <div className="col-span-2 space-y-1">
-                <label className="text-xs text-[var(--text-tertiary)]">Host / IP</label>
+                <label htmlFor="add-node-host-ip" className="text-xs text-[var(--text-tertiary)]">Host / IP</label>
                 <Input
+                  id="add-node-host-ip"
                   value={host}
                   onChange={(e) => {
                     setHost(e.target.value);
@@ -1381,8 +1385,9 @@ function AddNodeModal({
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-xs text-[var(--text-tertiary)]">Port</label>
+                <label htmlFor="add-node-port" className="text-xs text-[var(--text-tertiary)]">Port</label>
                 <Input
+                  id="add-node-port"
                   value={port}
                   onChange={(e) => {
                     setPort(e.target.value);
@@ -1394,8 +1399,9 @@ function AddNodeModal({
             </div>
             <div className="mt-2 grid grid-cols-2 gap-2">
               <div className="space-y-1">
-                <label className="text-xs text-[var(--text-tertiary)]">SSH user</label>
+                <label htmlFor="add-node-ssh-user" className="text-xs text-[var(--text-tertiary)]">SSH user</label>
                 <Input
+                  id="add-node-ssh-user"
                   value={user}
                   onChange={(e) => {
                     setUser(e.target.value);
@@ -1405,10 +1411,11 @@ function AddNodeModal({
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-xs text-[var(--text-tertiary)]">
+                <label htmlFor="add-node-region-label" className="text-xs text-[var(--text-tertiary)]">
                   Region label (optional)
                 </label>
                 <Input
+                  id="add-node-region-label"
                   value={region}
                   onChange={(e) => setRegion(e.target.value)}
                   placeholder="eu"
@@ -1606,10 +1613,11 @@ function BootstrapBody({
               </p>
               <div className="grid grid-cols-2 gap-2">
                 <div className="space-y-1">
-                  <label className="text-xs text-[var(--text-tertiary)]">
+                  <label htmlFor="add-node-region" className="text-xs text-[var(--text-tertiary)]">
                     Region
                   </label>
                   <Input
+                    id="add-node-region"
                     value={region}
                     onChange={(e) => setRegion(e.target.value)}
                     placeholder="eu"
@@ -1617,10 +1625,11 @@ function BootstrapBody({
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="text-xs text-[var(--text-tertiary)]">
+                  <label htmlFor="add-node-tier" className="text-xs text-[var(--text-tertiary)]">
                     Tier
                   </label>
                   <Input
+                    id="add-node-tier"
                     value={tier}
                     onChange={(e) => setTier(e.target.value)}
                     placeholder="premium"
@@ -1629,10 +1638,11 @@ function BootstrapBody({
                 </div>
               </div>
               <div className="mt-2 space-y-1">
-                <label className="text-xs text-[var(--text-tertiary)]">
+                <label htmlFor="add-node-node-name-override" className="text-xs text-[var(--text-tertiary)]">
                   Node name override (optional)
                 </label>
                 <Input
+                  id="add-node-node-name-override"
                   value={nodeName}
                   onChange={(e) => setNodeName(e.target.value)}
                   placeholder="defaults to VM hostname"
@@ -1797,6 +1807,7 @@ function NewKeyForm({ onCreated }: { onCreated: (k: SSHKey) => void }) {
       <Input
         value={name}
         onChange={(e) => setName(e.target.value)}
+        aria-label="Key name"
         placeholder="key name (e.g. workers-eu)"
         className="h-7 text-xs"
       />
@@ -1812,6 +1823,7 @@ function NewKeyForm({ onCreated }: { onCreated: (k: SSHKey) => void }) {
           <textarea
             value={publicKey}
             onChange={(e) => setPublicKey(e.target.value)}
+            aria-label="Public key"
             placeholder="ssh-ed25519 AAAA… user@host"
             spellCheck={false}
             rows={2}
@@ -1820,6 +1832,7 @@ function NewKeyForm({ onCreated }: { onCreated: (k: SSHKey) => void }) {
           <textarea
             value={privateKey}
             onChange={(e) => setPrivateKey(e.target.value)}
+            aria-label="Private key"
             placeholder="-----BEGIN OPENSSH PRIVATE KEY-----&#10;…"
             spellCheck={false}
             rows={4}

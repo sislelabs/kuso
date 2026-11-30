@@ -1273,6 +1273,7 @@ function MentionPicker({
           <input
             value={roleID}
             onChange={(e) => onChange("role:" + e.target.value)}
+            aria-label="Role ID"
             placeholder="role ID"
             className="mt-1 h-7 w-full rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 font-mono text-xs"
             spellCheck={false}

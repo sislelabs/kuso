@@ -369,6 +369,7 @@ function CronCreateForm({
         </button>
       </div>
       <Input
+        aria-label="Cron name"
         value={name}
         onChange={(e) => setName(e.target.value)}
         placeholder="cron name (e.g. nightly-cleanup)"
@@ -376,6 +377,7 @@ function CronCreateForm({
       />
       <CronPicker value={schedule} onChange={setSchedule} />
       <Input
+        aria-label="Command"
         value={cmd}
         onChange={(e) => setCmd(e.target.value)}
         placeholder="rails runner Cleanup.run    OR    sh -c &quot;curl … &amp;&amp; …&quot;"

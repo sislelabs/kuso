@@ -337,10 +337,11 @@ function ConfigurationSection({
       <div className="space-y-3 p-3">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="space-y-1">
-            <label className="text-xs font-medium text-[var(--text-tertiary)]">
+            <label htmlFor="addon-settings-version" className="text-xs font-medium text-[var(--text-tertiary)]">
               Version <FixedTag />
             </label>
             <Input
+              id="addon-settings-version"
               value={version}
               placeholder="Chart default"
               disabled
@@ -351,10 +352,11 @@ function ConfigurationSection({
             </p>
           </div>
           <div className="space-y-1">
-            <label className="text-xs font-medium text-[var(--text-tertiary)]">
+            <label htmlFor="addon-settings-tier" className="text-xs font-medium text-[var(--text-tertiary)]">
               Tier <FixedTag />
             </label>
             <Select
+              id="addon-settings-tier"
               size="sm"
               value={size}
               disabled
@@ -371,10 +373,11 @@ function ConfigurationSection({
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="space-y-1">
-            <label className="text-xs font-medium text-[var(--text-tertiary)]">
+            <label htmlFor="addon-settings-storage-size" className="text-xs font-medium text-[var(--text-tertiary)]">
               Storage size <FixedTag />
             </label>
             <Input
+              id="addon-settings-storage-size"
               value={storageSize}
               placeholder="e.g. 10Gi"
               disabled
@@ -386,10 +389,11 @@ function ConfigurationSection({
             </p>
           </div>
           <div className="space-y-1">
-            <label className="text-xs font-medium text-[var(--text-tertiary)]">
+            <label htmlFor="addon-settings-default-database" className="text-xs font-medium text-[var(--text-tertiary)]">
               Default database <FixedTag />
             </label>
             <Input
+              id="addon-settings-default-database"
               value={database}
               placeholder="Project name"
               disabled
@@ -812,6 +816,7 @@ function PlacementSection({
               {haveAnyLabels ? (
                 <Select
                   size="sm"
+                  aria-label={`Rule ${i + 1} label key`}
                   value={r.key}
                   onChange={(e) => updLabel(i, { key: e.target.value, value: "" })}
                   className="font-mono"
@@ -826,6 +831,7 @@ function PlacementSection({
                 </Select>
               ) : (
                 <Input
+                  aria-label={`Rule ${i + 1} label key`}
                   value={r.key}
                   onChange={(e) => updLabel(i, { key: e.target.value })}
                   placeholder="region"
@@ -835,6 +841,7 @@ function PlacementSection({
               {valuesForKey && valuesForKey.size > 0 ? (
                 <Select
                   size="sm"
+                  aria-label={`Rule ${i + 1} label value`}
                   value={r.value}
                   onChange={(e) => updLabel(i, { value: e.target.value })}
                   className="font-mono"
@@ -849,6 +856,7 @@ function PlacementSection({
                 </Select>
               ) : (
                 <Input
+                  aria-label={`Rule ${i + 1} label value`}
                   value={r.value}
                   onChange={(e) => updLabel(i, { value: e.target.value })}
                   placeholder={r.key.trim() ? "value (blank = any)" : "eu"}

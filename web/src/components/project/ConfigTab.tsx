@@ -108,6 +108,7 @@ export function ConfigTab({ project }: { project: string }) {
           </p>
         ) : (
           <textarea
+            aria-label="Project configuration (YAML)"
             value={loading ? "" : text}
             onChange={(e) => setText(e.target.value)}
             disabled={loading || busy}

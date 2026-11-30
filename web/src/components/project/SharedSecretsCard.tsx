@@ -155,6 +155,7 @@ export function SharedSecretsCard({ project }: { project: string }) {
             </button>
           </div>
           <Input
+            aria-label="New secret value"
             value={editingValue}
             onChange={(e) => setEditingValue(e.target.value)}
             type="password"
@@ -383,6 +384,7 @@ function ManualAddRow({
       className="flex items-center gap-2"
     >
       <Input
+        aria-label="Secret key"
         value={k}
         onChange={(e) => setK(e.target.value)}
         placeholder="ENV_VAR_NAME"
@@ -391,6 +393,7 @@ function ManualAddRow({
         autoComplete="off"
       />
       <Input
+        aria-label="Secret value"
         value={v}
         onChange={(e) => setV(e.target.value)}
         type="password"

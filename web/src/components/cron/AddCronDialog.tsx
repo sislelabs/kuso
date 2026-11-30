@@ -192,10 +192,11 @@ export function AddCronDialog({ project, open, onClose }: Props) {
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="text-xs font-medium text-[var(--text-tertiary)]">
-                    name
+                  <label htmlFor="cron-new-name" className="text-xs font-medium text-[var(--text-tertiary)]">
+                    Name
                   </label>
                   <Input
+                    id="cron-new-name"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="nightly-cleanup"
@@ -204,10 +205,11 @@ export function AddCronDialog({ project, open, onClose }: Props) {
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-medium text-[var(--text-tertiary)]">
-                    label (optional)
+                  <label htmlFor="cron-new-label" className="text-xs font-medium text-[var(--text-tertiary)]">
+                    Label (optional)
                   </label>
                   <Input
+                    id="cron-new-label"
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
                     placeholder="Nightly Cleanup"
@@ -218,9 +220,7 @@ export function AddCronDialog({ project, open, onClose }: Props) {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[var(--text-tertiary)]">
-                  schedule
-                </label>
+                <p className="text-xs font-medium text-[var(--text-tertiary)]">Schedule</p>
                 <div className="mt-1.5">
                   <CronPicker value={schedule} onChange={setSchedule} />
                 </div>
@@ -228,10 +228,11 @@ export function AddCronDialog({ project, open, onClose }: Props) {
 
               {kind === "http" && (
                 <div>
-                  <label className="text-xs font-medium text-[var(--text-tertiary)]">
+                  <label htmlFor="cron-new-url" className="text-xs font-medium text-[var(--text-tertiary)]">
                     URL
                   </label>
                   <Input
+                    id="cron-new-url"
                     value={url}
                     onChange={(e) => setUrl(e.target.value)}
                     placeholder="https://api.example.com/cron/cleanup"
@@ -250,10 +251,11 @@ export function AddCronDialog({ project, open, onClose }: Props) {
                 <>
                   <div className="grid grid-cols-[1fr_120px] gap-2">
                     <div>
-                      <label className="text-xs font-medium text-[var(--text-tertiary)]">
-                        image
+                      <label htmlFor="cron-new-image" className="text-xs font-medium text-[var(--text-tertiary)]">
+                        Image
                       </label>
                       <Input
+                        id="cron-new-image"
                         value={imageRepo}
                         onChange={(e) => setImageRepo(e.target.value)}
                         placeholder="ghcr.io/owner/repo"
@@ -262,10 +264,11 @@ export function AddCronDialog({ project, open, onClose }: Props) {
                       />
                     </div>
                     <div>
-                      <label className="text-xs font-medium text-[var(--text-tertiary)]">
-                        tag
+                      <label htmlFor="cron-new-tag" className="text-xs font-medium text-[var(--text-tertiary)]">
+                        Tag
                       </label>
                       <Input
+                        id="cron-new-tag"
                         value={imageTag}
                         onChange={(e) => setImageTag(e.target.value)}
                         placeholder="latest"
@@ -275,10 +278,11 @@ export function AddCronDialog({ project, open, onClose }: Props) {
                     </div>
                   </div>
                   <div>
-                    <label className="text-xs font-medium text-[var(--text-tertiary)]">
-                      command
+                    <label htmlFor="cron-new-command" className="text-xs font-medium text-[var(--text-tertiary)]">
+                      Command
                     </label>
                     <Input
+                      id="cron-new-command"
                       value={cmd}
                       onChange={(e) => setCmd(e.target.value)}
                       placeholder='sh -c "rake cleanup"'
