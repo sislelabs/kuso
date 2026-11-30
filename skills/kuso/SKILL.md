@@ -12,7 +12,7 @@ This skill is current to **v0.53.1**. Run `kuso version` to see what's on the us
 
 ## Read only what the task needs
 
-This page is the model, the rules and the everyday commands. Details are in `references/`, next to this file. Open the one that matches and skip the rest. `kuso <command> --help` is the authority on flags.
+Details are in `references/`, next to this file. Open the one that matches and skip the rest. `kuso <command> --help` is the authority on flags.
 
 | Task | Read |
 |---|---|
@@ -48,12 +48,12 @@ This page is the model, the rules and the everyday commands. Details are in `ref
 
 1. **Look before you change**: `kuso status <p>`, `kuso build why`, `kuso service crash|events`. Say what you will change on production before doing it.
 2. **Staging is `--env staging`, everywhere.** `kuso env set` without `--env` reaches every environment. `kuso build trigger <p> <s> --env staging` builds for that environment; naming only a branch does not.
-3. **Read data with `kuso db sql`, change it with a migration** (release hook, or `kuso run`). `kuso run` uses production's real secrets.
+3. **Read data with `kuso db sql`, change it with a migration** (release hook, or `kuso run`). `kuso run` uses production's real secrets unless you pass `--env`.
 4. **Never paste a credential into a command.** Use stdin (`secret set … -`, `login --token -`, `registry login --password-stdin`). Addon credentials are already in the pod's environment.
 5. **`--purge-data`, `prune: true`, `db row`, restores and deletes are irreversible or close to it.** Only when the user asked for that, by name. Run `kuso apply --dry-run` before every `kuso apply` and read each delete line.
-6. **Wait with the CLI, never a poll loop**: `build trigger --follow`, `build wait`, `run --follow`, `cron run --wait`, `addon-backup run|restore --wait`, `upgrade status --wait`.
+6. **A change is done when it serves.** Wait with the CLI, never a poll loop: `build trigger --follow`, `build wait`, `rollout wait` (after anything else; or `--wait` on the command), `run --follow`, `cron run --wait`. Non-zero means it failed, with the reason.
 7. **Destructive commands need `--yes` when there is no terminal.** They refuse with exit 1 and say so; nothing runs half way.
-8. **Script with `-o json`.** Every command except streams has it, errors included (`{"ok": false, "error", "code", "status"}`). Never scrape ids out of prose.
+8. **Script with `-o json`.** Errors are one object on stderr (`{"ok": false, "error", "code", "status"}`). Never scrape ids out of prose.
 9. A command that prints success and did something else is a kuso bug. Report it; don't work around it with `kubectl`.
 
 ## Argument shapes that differ
@@ -71,7 +71,7 @@ This page is the model, the rules and the everyday commands. Details are in `ref
 | `logs search` | the text is `--q "…"`, not positional; at least 3 characters |
 | `environment delete` | the full name from `kuso environment list` (`<project>-<service>-<env>`) |
 
-`Error: accepts N arg(s), received M` means the shape is wrong; the error ends with the usage line.
+`accepts N arg(s), received M` means the shape is wrong.
 
 ## Everyday commands
 
@@ -92,11 +92,11 @@ kuso db tables|sql <p> <addon> ["SELECT …"]     # read-only
 # Change
 kuso env set <p> <s> KEY=val [--env staging]
 kuso secret set <p> <s> KEY -                   # value on stdin
-kuso build trigger <p> <s> [--env staging] --follow
+kuso build trigger <p> <s> [--env staging] --follow   # until it serves, or why not
 kuso build rollback <p> <s> --previous --yes    # undo a bad deploy
 kuso revision undo <p> <s> --dry-run            # undo a bad config change
 kuso service restart <p> <s>
-kuso run <p> <s> --follow -- <cmd>
+kuso run <p> <s> [--env staging] --follow -- <cmd>
 kuso cron run <p> <s> <name> --wait
 kuso domains add <p> <s> app.example.com;  kuso domains status <p> <s>
 kuso addon-backup run <p> <addon> --wait
@@ -113,7 +113,7 @@ kuso api GET projects/<p>/…                     # any endpoint without a comma
 4. Running but wrong: `kuso logs search`, `kuso service errors --since-deploy`, `kuso env list`.
 5. Undo first when production is down: `kuso build rollback --previous` for a deploy, `kuso revision undo` for a config change.
 
-Frequent causes: the app ignores `$PORT`; a build step needs a secret (secrets exist at runtime only, so move it to a release hook); a `${{ addon.KEY }}` with the wrong key name (there is no `${{ db.URL }}`; postgres is `DATABASE_URL`); the service isn't subscribed to the addon; a migration in the entrypoint instead of a release hook. More in `references/debugging.md`.
+Frequent causes: the app ignores `$PORT`; a build step needs a secret (secrets exist at runtime only, so move it to a release hook); a `${{ addon.KEY }}` with the wrong key name (there is no `${{ db.URL }}`; postgres is `DATABASE_URL`); the service isn't subscribed to the addon; a migration in the entrypoint instead of a release hook.
 
 ## Best practices
 

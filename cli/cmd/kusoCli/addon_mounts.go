@@ -108,11 +108,11 @@ func printAddonMounts(w io.Writer, project, addon string) {
 func addonHANote(kind string) string {
 	switch kind {
 	case "nats":
-		return "warning: single-pod NATS drops in-flight JetStream messages on pod loss; pass --ha for 3 replicas (docs/ADDON_HA.md)"
+		return "warning: single-pod NATS drops in-flight JetStream messages on pod loss; pass --ha for 3 replicas (https://github.com/sislelabs/kuso/blob/main/docs/ADDON_HA.md)"
 	case "redis":
-		return "warning: single-pod Redis fails reads and writes for ~30-60s on pod loss; pass --ha for 3 Redis + 3 Sentinel (docs/ADDON_HA.md)"
+		return "warning: single-pod Redis fails reads and writes for ~30-60s on pod loss; pass --ha for 3 Redis + 3 Sentinel (https://github.com/sislelabs/kuso/blob/main/docs/ADDON_HA.md)"
 	case "postgres":
-		return "note: single-pod Postgres; pass --ha for 3 CloudNativePG replicas with automatic failover (docs/ADDON_HA.md)"
+		return "note: single-pod Postgres; pass --ha for 3 CloudNativePG replicas with automatic failover (https://github.com/sislelabs/kuso/blob/main/docs/ADDON_HA.md)"
 	}
 	return ""
 }

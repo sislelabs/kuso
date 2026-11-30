@@ -76,4 +76,4 @@ kuso requests <p> web --status 5xx --since 1h
 kuso requests <p> --min 500ms
 ```
 
-Every error and slow request, 1 in 10 of the rest. It needs Traefik's access log (opt-in, docs/REQUEST_LOG.md); the command says so when it is off.
+Every error and slow request, 1 in 10 of the rest. It needs Traefik's access log, which an admin turns on once (https://github.com/sislelabs/kuso/blob/main/docs/REQUEST_LOG.md); the command says so when it is off.
