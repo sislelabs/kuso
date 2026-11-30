@@ -99,6 +99,13 @@ export function projectLastDeployedAt(envs: ReadonlyArray<KusoEnvironmentSummary
   return newest(envs.filter(isProductionGroup).map(lastDeployedAt));
 }
 
+// noURLNote says why a project has no public URL: "Internal only" is a
+// choice every web service made, not the absence of one.
+export function noURLNote(services: ReadonlyArray<KusoServiceSummary>): string {
+  const web = services.filter((s) => isProductionService(s) && s.spec.runtime !== "worker");
+  return web.length > 0 && web.every((s) => s.spec.internal) ? "Internal only" : "No public URL";
+}
+
 export interface ProjectDomain {
   host: string;
   href: string;
@@ -161,7 +168,8 @@ export function projectPrimaryDomain(
   const base = project.spec.baseDomain?.toLowerCase();
   const ranked = services
     .filter((s) => (!s.spec.project || s.spec.project === name) && isProductionService(s))
-    .filter((s) => !s.spec.internal && (s.spec.port ?? 0) > 0)
+    // A blank port is the 8080 default, served like any other.
+    .filter((s) => !s.spec.internal && s.spec.runtime !== "worker" && s.spec.port !== 0)
     .map((s) => {
       const env = prodEnvOf(s, environments);
       // Services without a production env (staging clones) aren't public here.

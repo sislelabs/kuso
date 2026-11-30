@@ -195,7 +195,7 @@ export function ProjectTile({
                   {domain.host}
                 </a>
               ) : (
-                <p className="text-[11.5px] text-[var(--text-tertiary)]">Internal only</p>
+                <p className="text-[11.5px] text-[var(--text-tertiary)]">{model.noURLNote}</p>
               )}
             </div>
             <div className="relative z-30 -mr-1.5 flex shrink-0 items-center">

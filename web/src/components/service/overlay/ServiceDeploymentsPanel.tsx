@@ -59,7 +59,7 @@ import { envGroupName } from "@/lib/env-group";
 import { BuildRow } from "./BuildRow";
 import { buildDurationLabel } from "./deployParts";
 import { LiveDeploymentCard, type LiveHealth } from "./LiveDeploymentCard";
-import { AutoDeployBanner, pushDeployState } from "./AutoDeployBanner";
+import { AutoDeployBanner, pushDeployState, usePushRepoAccess } from "./AutoDeployBanner";
 import { buildMissingBranch } from "../workspace/fixFirst";
 import { RevisionGroup, RevisionRow } from "./RevisionRow";
 import { ServicePodsSection } from "./ServicePodsSection";
@@ -140,11 +140,15 @@ export function ServiceDeploymentsPanel({ project, service, env, url, onNavigate
       onError: (e) => toastError(e, "Couldn't resume auto-deploy"),
     });
 
+  const projectRepoUrl = proj.data?.project.spec.defaultRepo?.url;
+  const githubConfigured = gh.isSuccess ? gh.data.configured : undefined;
+  const repoAccess = usePushRepoAccess(svc.data?.spec, projectRepoUrl, githubConfigured);
   const pushDeploy = pushDeployState({
     spec: svc.data?.spec,
-    projectRepoUrl: proj.data?.project.spec.defaultRepo?.url,
+    projectRepoUrl,
     envBranch: env?.spec?.branch,
-    githubConfigured: gh.isSuccess ? gh.data.configured : undefined,
+    githubConfigured,
+    repoAccess,
   });
 
   return (
