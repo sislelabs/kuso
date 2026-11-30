@@ -228,8 +228,15 @@ func RestoreStatus(ctx context.Context, kc *kube.Client, ns string, cr *kube.Kus
 		return nil, fmt.Errorf("read restored pod: %w", err)
 	}
 	fromPod(p, &res)
+	if res.Phase == RestoreDone && p.Labels[kube.LabelEgressPublic] != "" {
+		// Not over until the copy has lost its internet access, so the
+		// restart that takes doesn't come after a "done".
+		res.Phase, res.Message = RestoreRunning, restoreSealing
+	}
 	return &res, nil
 }
+
+const restoreSealing = "restored; restarting the copy without internet access"
 
 func fromPod(p *corev1.Pod, res *RestoreResult) {
 	for _, c := range p.Status.InitContainerStatuses {

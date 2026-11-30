@@ -628,6 +628,9 @@ data:
     requests:
       cpu: 100m
       memory: 128Mi
+    limits:
+      cpu: "2"
+      memory: 1Gi
   volumeMounts:
     - { name: data, mountPath: /var/lib/postgresql/data }
     - { name: restore-tmp, mountPath: /tmp }
@@ -662,7 +665,8 @@ data:
 
 {{- define "kusoaddon.pitrRestoreVolumes" -}}
 - name: restore-tmp
-  emptyDir: {}
+  emptyDir:
+    sizeLimit: 1Gi
 - name: restore-scripts
   configMap:
     name: {{ printf "%s-restore" (include "kusoaddon.fullname" .) | quote }}

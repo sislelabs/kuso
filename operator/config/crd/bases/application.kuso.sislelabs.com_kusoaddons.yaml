@@ -213,6 +213,11 @@ spec:
                       type: string
                     s3Secret:
                       type: string
+                    finished:
+                      type: boolean
+                      description: >-
+                        Set by the kuso server when the restore is done;
+                        the pod restarts without internet egress.
                 publicTCP:
                   type: object
                   description: >-

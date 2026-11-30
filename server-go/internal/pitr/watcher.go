@@ -107,6 +107,17 @@ func (w *Watcher) reportRestore(ctx context.Context, ns string, a *kube.KusoAddo
 		w.Logger.Warn("pitr: restore status", "addon", a.Name, "err", err)
 		return
 	}
+	if res.Message == restoreSealing && !a.Spec.RestoreFrom.Finished {
+		if _, err := w.Kube.UpdateKusoAddonWithRetry(ctx, ns, a.Name, func(a *kube.KusoAddon) error {
+			if a.Spec.RestoreFrom != nil {
+				a.Spec.RestoreFrom.Finished = true
+			}
+			return nil
+		}); err != nil {
+			w.Logger.Warn("pitr: mark restore finished", "addon", a.Name, "err", err)
+		}
+		return
+	}
 	if res.Phase == RestoreRunning || res.Phase == prev.Phase {
 		return
 	}
