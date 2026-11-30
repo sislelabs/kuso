@@ -836,6 +836,9 @@ func (s *Service) findEnv(ctx context.Context, project, service, env string) (*k
 		if !kube.EnvOwnedBy(e, project, fqn) {
 			continue
 		}
+		if e.DeletionTimestamp != nil {
+			continue
+		}
 		if e.Name == env || e.Labels[kube.LabelEnv] == env {
 			return e, nil
 		}
