@@ -23,6 +23,7 @@ import (
 	"kuso/server/internal/cronsched"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/registryauth"
+	"kuso/server/internal/registrycreds"
 )
 
 type Service struct {
@@ -66,12 +67,43 @@ var (
 	ErrInvalid  = errors.New("crons: invalid")
 )
 
-// imageRefRe mirrors projects.ociImageRE. The kusocron chart renders
-// repository/tag inside a quoted `image:` line and pullPolicy bare, so a
-// quote or newline in any of them would inject extra manifests.
+// imageRefRe mirrors projects.ociImageRE.
 var imageRefRe = regexp.MustCompile(`^[a-zA-Z0-9._/:@-]+$`)
 
-func validateImage(img *kube.KusoImage) error {
+// ImageRef is the image a client may set on a command cron. Not
+// kube.KusoImage: its digest pin belongs to build promotion.
+type ImageRef struct {
+	Repository string `json:"repository,omitempty"`
+	Tag        string `json:"tag,omitempty"`
+	PullPolicy string `json:"pullPolicy,omitempty"`
+	// PullSecret references one of the project's registry credentials, by
+	// registry host or Secret name.
+	PullSecret string `json:"pullSecret,omitempty"`
+}
+
+// resolveImage validates a client's image and turns it into the stored
+// one. Projects share a namespace by default, so the pull secret must be
+// the project's own credential, not any Secret the kubelet can read there.
+func (s *Service) resolveImage(ctx context.Context, project string, img *ImageRef) (*kube.KusoImage, error) {
+	if err := validateImage(img); err != nil || img == nil {
+		return nil, err
+	}
+	out := &kube.KusoImage{Repository: img.Repository, Tag: img.Tag, PullPolicy: img.PullPolicy}
+	if strings.TrimSpace(img.PullSecret) == "" {
+		return out, nil
+	}
+	name, err := registrycreds.New(s.Kube, s.nsFor(ctx, project)).Resolve(ctx, project, img.PullSecret)
+	switch {
+	case errors.Is(err, registrycreds.ErrNotFound), errors.Is(err, registrycreds.ErrInvalid):
+		return nil, fmt.Errorf("%w: image.pullSecret: %s", ErrInvalid, err.Error())
+	case err != nil:
+		return nil, err
+	}
+	out.PullSecret = name
+	return out, nil
+}
+
+func validateImage(img *ImageRef) error {
 	if img == nil {
 		return nil
 	}
@@ -171,8 +203,8 @@ type CreateProjectCronRequest struct {
 	// URL: required when Kind=http.
 	URL string `json:"url,omitempty"`
 	// Image + Command: required when Kind=command.
-	Image   *kube.KusoImage `json:"image,omitempty"`
-	Command []string        `json:"command,omitempty"`
+	Image   *ImageRef `json:"image,omitempty"`
+	Command []string  `json:"command,omitempty"`
 	// Optional knobs — same defaults as CreateCronRequest.
 	Suspend                 bool   `json:"suspend,omitempty"`
 	PinImage                bool   `json:"pinImage,omitempty"`
@@ -203,16 +235,16 @@ type UpdateCronRequest struct {
 // stay on the per-service Update endpoint (which knows how to
 // re-resolve image + envFromSecrets from the parent service env).
 type UpdateProjectCronRequest struct {
-	DisplayName             *string         `json:"displayName,omitempty"`
-	Schedule                *string         `json:"schedule,omitempty"`
-	Suspend                 *bool           `json:"suspend,omitempty"`
-	PinImage                *bool           `json:"pinImage,omitempty"`
-	URL                     *string         `json:"url,omitempty"`
-	Image                   *kube.KusoImage `json:"image,omitempty"`
-	Command                 []string        `json:"command,omitempty"`
-	ConcurrencyPolicy       *string         `json:"concurrencyPolicy,omitempty"`
-	ActiveDeadlineSeconds   *int            `json:"activeDeadlineSeconds,omitempty"`
-	StartingDeadlineSeconds *int            `json:"startingDeadlineSeconds,omitempty"`
+	DisplayName             *string   `json:"displayName,omitempty"`
+	Schedule                *string   `json:"schedule,omitempty"`
+	Suspend                 *bool     `json:"suspend,omitempty"`
+	PinImage                *bool     `json:"pinImage,omitempty"`
+	URL                     *string   `json:"url,omitempty"`
+	Image                   *ImageRef `json:"image,omitempty"`
+	Command                 []string  `json:"command,omitempty"`
+	ConcurrencyPolicy       *string   `json:"concurrencyPolicy,omitempty"`
+	ActiveDeadlineSeconds   *int      `json:"activeDeadlineSeconds,omitempty"`
+	StartingDeadlineSeconds *int      `json:"startingDeadlineSeconds,omitempty"`
 	// OnFailure: nil = leave alone. Send a non-nil struct with
 	// Clear=true to drop the webhook entirely.
 	OnFailure *OnFailureUpdate `json:"onFailure,omitempty"`
@@ -504,6 +536,7 @@ func (s *Service) AddProject(ctx context.Context, project string, req CreateProj
 	if err := validateSchedule(req.Schedule); err != nil {
 		return nil, err
 	}
+	var image *kube.KusoImage
 	switch req.Kind {
 	case "http":
 		if strings.TrimSpace(req.URL) == "" {
@@ -516,7 +549,8 @@ func (s *Service) AddProject(ctx context.Context, project string, req CreateProj
 		if len(req.Command) == 0 {
 			return nil, fmt.Errorf("%w: kind=command requires command", ErrInvalid)
 		}
-		if err := validateImage(req.Image); err != nil {
+		var err error
+		if image, err = s.resolveImage(ctx, project, req.Image); err != nil {
 			return nil, err
 		}
 		if registryauth.ForeignRepo(project, req.Image.Repository) {
@@ -573,7 +607,7 @@ func (s *Service) AddProject(ctx context.Context, project string, req CreateProj
 			URL:                     req.URL,
 			Schedule:                req.Schedule,
 			Command:                 req.Command,
-			Image:                   req.Image,
+			Image:                   image,
 			DisplayName:             req.DisplayName,
 			Suspend:                 req.Suspend,
 			PinImage:                req.PinImage,
@@ -925,7 +959,8 @@ func (s *Service) UpdateProject(ctx context.Context, project, name string, req U
 			return nil, fmt.Errorf("%w: concurrencyPolicy must be Allow|Forbid|Replace", ErrInvalid)
 		}
 	}
-	if err := validateImage(req.Image); err != nil {
+	image, err := s.resolveImage(ctx, project, req.Image)
+	if err != nil {
 		return nil, err
 	}
 	// Ownership-check the onFailure signing-key secretRef BEFORE it can be
@@ -969,7 +1004,7 @@ func (s *Service) UpdateProject(ctx context.Context, project, name string, req U
 				registryauth.ForeignRepo(project, req.Image.Repository) {
 				return fmt.Errorf("%w: %s", ErrInvalid, registryauth.ForeignRepoReason("image.repository", project))
 			}
-			cr.Spec.Image = req.Image
+			cr.Spec.Image = image
 		}
 		if req.Command != nil {
 			cr.Spec.Command = req.Command
