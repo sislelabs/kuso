@@ -80,3 +80,33 @@ func TestForPod(t *testing.T) {
 		t.Fatalf("worst: %+v", w)
 	}
 }
+
+func TestForPodNamesTheVariableWithAMissingSecret(t *testing.T) {
+	ref := func(name, secret, key string) corev1.EnvVar {
+		return corev1.EnvVar{Name: name, ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{
+			LocalObjectReference: corev1.LocalObjectReference{Name: secret}, Key: key}}}
+	}
+	pod := func(message string) *corev1.Pod {
+		return &corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"kuso.sislelabs.com/project": "shop"}},
+			Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "app", Env: []corev1.EnvVar{
+				ref("REF", "shop-nope-conn", "URL"), ref("DATABASE_URL", "shop-db-conn", "DATABASE_URL"), ref("POOL", "shop-db-conn", "POOL"),
+			}}}},
+			Status: corev1.PodStatus{Phase: corev1.PodPending, ContainerStatuses: []corev1.ContainerStatus{{
+				Name: "app", State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CreateContainerConfigError", Message: message}},
+			}}},
+		}
+	}
+	for message, want := range map[string]string{
+		`secret "shop-nope-conn" not found`:                       "Variable REF can't be read: nope has no connection secret (shop-nope-conn); no addon has that name, or it isn't ready yet",
+		`couldn't find key POOL in Secret kuso-shop/shop-db-conn`: "Variable POOL can't be read: the secret shop-db-conn has no key POOL",
+		`secret "shop-db-conn" not found`:                         "Variables DATABASE_URL, POOL can't be read: db has no connection secret (shop-db-conn); no addon has that name, or it isn't ready yet",
+		`secret "other" not found`:                                "The secret other doesn't exist",
+		`container has runAsNonRoot and image will run as root`:   "The container's configuration is invalid",
+	} {
+		is := ForPod(pod(message), time.Now())
+		if is == nil || is.Kind != KindConfig || is.Summary != want {
+			t.Errorf("%s\n got %+v\nwant %s", message, is, want)
+		}
+	}
+}

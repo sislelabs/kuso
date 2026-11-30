@@ -11,6 +11,7 @@ interface Plan {
 // the CR and wasn't revealed (secret-backed, blank on read).
 function knownValue(b: Row | undefined): string | undefined {
   if (!b) return undefined;
+  if (b.addon && !b.value.startsWith("${{")) return `\${{ ${b.addon}.${b.name.trim()} }}`;
   if ((b.secretBacked || b.fromSecret) && b.value === "") return undefined;
   return b.value;
 }

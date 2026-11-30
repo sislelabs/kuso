@@ -25,6 +25,7 @@ import {
   X,
 } from "lucide-react";
 import { danglingRef } from "./envvars/dangling";
+import { refIssue } from "./envvars/refIssue";
 import { useService, useServiceEnv, useServiceEnvOverrides, useDetectedEnv, useDrift } from "@/features/services";
 import { unsetServiceEnvVar } from "@/features/services/api";
 import { stageEnv, useStagedService, type StagedEnv } from "@/features/staged";
@@ -84,6 +85,7 @@ import { RawEnvEditor, type RawEnvEditorHandle } from "@/components/service/envv
 import { EnvExampleDialog } from "@/components/service/envvars/EnvExampleDialog";
 import {
   AddReferenceDialog,
+  useRefNames,
   RefValueInput,
   unavailableKeyReason,
   type RefValueInputHandle,
@@ -123,6 +125,14 @@ function writeViewPref(v: ViewMode) {
   } catch {
     // Private mode / blocked storage: the toggle still works for this visit.
   }
+}
+
+// pasteErrorText lists every line a paste was refused for.
+function pasteErrorText(errors: readonly RawIssue[]): string {
+  const shown = errors.slice(0, 3).map((e) => `line ${e.line}: ${e.message}`);
+  const rest = errors.slice(3).map((e) => e.line);
+  const text = [...shown, ...(rest.length > 0 ? [`also line${rest.length === 1 ? "" : "s"} ${rest.join(", ")}`] : [])].join("; ");
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}. Nothing was added.`;
 }
 
 // addonEmptyNote explains an addon key that arrives empty. Pooler keys
@@ -211,6 +221,7 @@ export function EnvVarsEditor({
     }
   };
   const addonByConn = useMemo(() => addonShortByConnSecret(addons.data ?? [], project), [addons.data, project]);
+  const refNames = useRefNames(project);
   const addonNames = useMemo(() => new Set(addonByConn.values()), [addonByConn]);
   // Known env scopes so literalToRef can strip the env-scope segment a
   // resolved service URL carries back to the short service name. Without
@@ -713,8 +724,7 @@ export function EnvVarsEditor({
   const applyPaste = (text: string): string | null => {
     const { entries, errors } = parseRawEnv(text);
     if (errors.length) {
-      const first = errors[0];
-      return `Line ${first.line}: ${first.message}${errors.length > 1 ? ` (and ${errors.length - 1} more)` : ""}. Nothing was added.`;
+      return pasteErrorText(errors);
     }
     if (entries.length === 0) return "No KEY=value lines found.";
     stageEntries(entries);
@@ -1024,6 +1034,8 @@ export function EnvVarsEditor({
           <p className="text-xs text-[var(--warning)]">{reserved}</p>
         ) : !canExec && isExecEnvName(execNames, name) ? (
           <p className="text-xs text-[var(--warning)]">{EXEC_ENV_HINT}</p>
+        ) : refIssue(r.value, refNames) ? (
+          <p className="text-xs text-[var(--warning)]">{refIssue(r.value, refNames)}</p>
         ) : buildTimePrefix(name) ? (
           <p className="text-xs text-[var(--text-tertiary)]">
             {buildTimePrefix(name)}* is inlined into the browser bundle: changing it needs a rebuild, and it&apos;s
@@ -1082,7 +1094,16 @@ export function EnvVarsEditor({
           )}
         </>
       );
-      const value = dangling ? (
+      const issue = isRef && !masked ? refIssue(r.value, refNames) : null;
+      const value = issue ? (
+        <span className="inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1">
+          <RefChip text={r.value.replace(/^\$\{\{\s*|\s*\}\}$/g, "")} title={issue} />
+          <span className="inline-flex min-w-0 items-center gap-1 font-sans text-[var(--warning)]">
+            <AlertTriangle aria-hidden className="h-3.5 w-3.5 shrink-0" />
+            <span className="min-w-0">{issue}</span>
+          </span>
+        </span>
+      ) : dangling ? (
         <span className="inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 font-sans">
           <span
             className="inline-flex min-w-0 items-center gap-1 text-[var(--warning)]"
