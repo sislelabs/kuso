@@ -3,11 +3,11 @@
 #
 # Why this is critical: the in-cluster kuso-postgres StatefulSet is the
 # single source of truth for users, audit logs, notification configs,
-# build metadata, the github-app installation map, addon connection
-# secrets, and node-bootstrap tokens. Lose its PVC and every project
-# in the cluster orphans. Addon backups (handlers/backups.go) only
-# cover user databases — the kuso DB itself was never being backed up
-# until this CronJob.
+# build metadata, the github-app installation map and node-bootstrap
+# tokens. Addon backups (handlers/backups.go) only cover user databases.
+# CRs and Secrets (GitHub App key, env values, addon passwords) are not in
+# the DB: kuso-server uploads them itself, with this Secret and key, under
+# <prefix>/state/ (internal/clusterstate).
 #
 # Strategy: pg_dump daily to S3-compatible object storage into rotating
 # daily/weekly/monthly slots. The schedule is opt-in via the

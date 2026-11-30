@@ -33,6 +33,7 @@ done
 
 STATE=starting; DETAIL="starting"
 GEN=""; SYSID=""; TLI=""; SEGSIZE=""; LAST_SEG=""; LAST_MARK=""
+STORE=""; MOVED=0
 BASE_PID=""; BASE_OK_AT=0; BASE_TRY_AT=0; BASE_ERR=""; HAVE_BASE=0
 RECV_PID=""; RECV_FAILS=0; RECV_AT=0; GAP_NOTE=""; MARK_AT=0; PUB_AT=0; AUDIT_AT=0; SETUP_AT=0; SETUP_OK=0
 
@@ -86,10 +87,14 @@ SQL
   if [ "${have}" = "0" ]; then
     hba=$(sq -c "SHOW hba_file") || { SETUP_ERR="cannot read hba_file"; return 1; }
     case "${hba}" in *[!A-Za-z0-9/._-]*) SETUP_ERR="unexpected hba_file path"; return 1 ;; esac
-    sq -c "COPY (SELECT '${want}') TO PROGRAM 'f=${hba}; l=\$(cat); grep -v \"# kuso-pitr\$\" \"\$f\" > \"\$f.kuso\" && printf \"%s\\n\" \"\$l\" >> \"\$f.kuso\" && cat \"\$f.kuso\" > \"\$f\" && rm -f \"\$f.kuso\"'" >/dev/null || { SETUP_ERR="cannot add the pg_hba rule for ${ROLE}"; return 1; }
+    sq -c "COPY (SELECT '${want}') TO PROGRAM 'f=${hba}; l=\$(cat); cp -p \"\$f\" \"\$f.kuso\" && grep -v \"# kuso-pitr\$\" \"\$f\" > \"\$f.kuso\" && printf \"%s\\n\" \"\$l\" >> \"\$f.kuso\" && sync && mv -f \"\$f.kuso\" \"\$f\"'" >/dev/null || { SETUP_ERR="cannot add the pg_hba rule for ${ROLE}"; return 1; }
   fi
   cur=$(sq -c "SHOW max_slot_wal_keep_size") || { SETUP_ERR="cannot read max_slot_wal_keep_size"; return 1; }
+  # The cap applies to every slot, the user's own included, so a value
+  # already set stays. The role's comment records the one kuso wrote; only
+  # that one is ever reset.
   if [ "${cur}" = "-1" ]; then
+    sq -c "COMMENT ON ROLE ${ROLE} IS 'kuso max_slot_wal_keep_size=${SLOT_KEEP_MB}MB'" >/dev/null || { SETUP_ERR="cannot bound the WAL kept for the slot"; return 1; }
     sq -c "ALTER SYSTEM SET max_slot_wal_keep_size = '${SLOT_KEEP_MB}MB'" >/dev/null || { SETUP_ERR="cannot bound the WAL kept for the slot"; return 1; }
   fi
   sq -c "SELECT pg_reload_conf()" >/dev/null || { SETUP_ERR="cannot reload the configuration"; return 1; }
@@ -159,13 +164,36 @@ remote_bases() { # GEN -> sorted stamps of complete base backups
   printf '%s\n' "${keys}" | sed -n 's|.*/base/\([0-9]\{8\}T[0-9]\{6\}Z\)\.json$|\1|p' | sort
 }
 
+# check_store: 0 the generation's own bucket (or none open yet), 1 the
+# settings are changing under us. A different bucket has none of this
+# archive, so the generation is closed and the next step opens one there.
+check_store() {
+  local now="${S3_ENDPOINT}|${BUCKET}"
+  load_s3 || return 1
+  # The mounted files are read one by one; a half-updated pair is not a move.
+  if [ "${S3_ENDPOINT}|${BUCKET}" != "${now}" ]; then return 1; fi
+  if [ "${now}" = "${STORE}" ]; then return 0; fi
+  if [ -n "${GEN}" ]; then
+    log "backup storage changed; starting a new archive there"
+    stop_receiver; kill_base
+    GEN=""; PENDING_T=""; PENDING_C=""; READY_T=""; READY_C=""
+    LAST_SEG=""; LAST_MARK=""; HAVE_BASE=0; BASE_OK_AT=0; BASE_TRY_AT=0; BASE_ERR=""; MARK_AT=0
+    MOVED=1
+  fi
+  STORE="${now}"
+}
+
 # resume_generation: pick up the generation in current.json if it is this
 # addon's, this database system's, and its archived chain has no hole.
 resume_generation() {
   local st gen segs bases first newest want
   s3_get "${PITR_PREFIX}/current.json" "${WORK}/current.json"; st=$?
   if [ ${st} = 1 ]; then return 1; fi
-  if [ ${st} = 2 ]; then new_generation "enabled"; return; fi
+  if [ ${st} = 2 ]; then
+    if [ "${MOVED}" = 1 ]; then new_generation "the backup bucket changed" || return 1; MOVED=0; return 0; fi
+    new_generation "enabled"; return
+  fi
+  MOVED=0
   gen=$(jstr "${WORK}/current.json" gen)
   if [ "$(jstr "${WORK}/current.json" addonUID)" != "${OWNER_UID:-}" ]; then new_generation "enabled"; return; fi
   if [ "$(jstr "${WORK}/current.json" sysid)" != "${CUR_SYSID}" ]; then new_generation "the database was re-created (system identifier changed)"; return; fi
@@ -440,7 +468,7 @@ all_gens() {
 # closed generation goes once its watermark is past the cutoff.
 prune() {
   if [ "${RETENTION_DAYS:-0}" -le 0 ]; then return 0; fi
-  local cutoff bases b keep="" start gens g wm keys segs
+  local cutoff bases b keep="" start gens g wm keys segs stale
   cutoff="$(date -u -d "@$(( $(date +%s) - RETENTION_DAYS * 86400 ))" +%Y-%m-%dT%H:%M:%S.000000Z)" || return 1
   bases=$(remote_bases "${GEN}") || return 1
   for b in ${bases}; do
@@ -458,6 +486,16 @@ prune() {
     segs=$(remote_segs "${GEN}") || return 1
     printf '%s\n' "${segs}" | awk -v s="${start}" '$0 != "" && $0 < s' | sed "s|^|${PITR_PREFIX}/${GEN}/wal/|" | rm_keys || return 1
   fi
+  # Base data without metadata: the upload or a prune died in between, and
+  # nothing can restore it. Two days is past any upload still running.
+  stale="$(date -u -d "@$(( $(date +%s) - 172800 ))" +%Y%m%dT%H%M%SZ)" || return 1
+  keys=$(s3_keys "${PITR_PREFIX}/${GEN}/base/") || return 1
+  for b in $(printf '%s\n' "${keys}" | sed -n 's|.*/base/\([0-9]\{8\}T[0-9]\{6\}Z\)\.tar\.gz\.enc$|\1|p'); do
+    if [[ "${b}" < "${stale}" ]] && ! printf '%s\n' "${keys}" | grep -qxF "${PITR_PREFIX}/${GEN}/base/${b}.json"; then
+      printf '%s\n' "${PITR_PREFIX}/${GEN}/base/${b}.tar.gz.enc" | rm_keys || return 1
+      log "pruned base data without metadata ${b}"
+    fi
+  done
   gens=$(all_gens) || return 1
   for g in ${gens}; do
     if [ "${g}" = "${GEN}" ] || [ -z "${GEN}" ]; then continue; fi
@@ -518,6 +556,7 @@ trap shutdown TERM INT
 step() {
   if [ -z "${PGBIN}" ]; then set_state failed "this backup image has no Postgres ${PG_MAJOR} tools"; return; fi
   if ! load_s3; then set_state failed "backup storage is not configured"; return; fi
+  if ! check_store; then set_state waiting "backup storage settings are changing"; return; fi
   if [ ! -s "${KEY_FILE}" ]; then set_state failed "the backup encryption key is missing"; return; fi
   if ! nc -z -w3 "${POSTGRES_HOST}" 5432 2>/dev/null; then set_state waiting "the database is not reachable"; return; fi
   # A failed login re-runs setup: the data directory may have been
@@ -557,6 +596,6 @@ UPLOAD_ERR=""
 while :; do
   beat
   step
-  if load_s3; then publish; fi
+  if load_s3 && check_store; then publish; fi
   sleep "${TICK}" & wait $!
 done

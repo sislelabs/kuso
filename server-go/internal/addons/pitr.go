@@ -86,13 +86,9 @@ func (s *Service) AddRestored(ctx context.Context, project, into string, src *ku
 	if version == "" {
 		version = fmt.Sprint(pitr.Major(src)) // what the chart runs for an empty version
 	}
-	database := src.Spec.Database
-	if database == "" {
-		database = project
-	}
 	return s.Add(ctx, project, CreateAddonRequest{
 		Name: into, Kind: "postgres", Version: version, Size: src.Spec.Size, StorageSize: src.Spec.StorageSize,
-		Database: database, TLS: src.Spec.TLS, Placement: src.Spec.Placement,
+		Database: src.Spec.Database, TLS: src.Spec.TLS, Placement: src.Spec.Placement,
 		Restore: &restoreSource{from: from, appRole: src.Spec.AppRole, spec: src.Spec},
 	})
 }
@@ -127,7 +123,8 @@ func (s *Service) AutoMountConnSecrets(ctx context.Context, project string) ([]s
 	return out, nil
 }
 
-// pitrCleanupShell runs in the postgres container as its superuser. Both
+// pitrCleanupShell resets max_slot_wal_keep_size only while it still holds
+// the value the archiver recorded writing. It runs in the postgres container as its superuser. Both
 // steps tolerate having been done already.
 const pitrCleanupShell = `set -e
 p() { psql -X -v ON_ERROR_STOP=1 -h /var/run/postgresql -U "$1" -d postgres -tAq; }
@@ -135,12 +132,12 @@ p "$1" <<'SQL'
 SELECT pg_terminate_backend(active_pid) FROM pg_replication_slots WHERE slot_name = 'kuso_pitr' AND active;
 SELECT pg_sleep(1);
 SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name = 'kuso_pitr';
+SELECT 'ALTER SYSTEM RESET max_slot_wal_keep_size' FROM pg_roles WHERE rolname = 'kuso_pitr' AND pg_size_bytes(current_setting('max_slot_wal_keep_size')) = pg_size_bytes(substring(shobj_description(oid, 'pg_authid') FROM '^kuso max_slot_wal_keep_size=([0-9]+MB)$')) \gexec
 SELECT 'DROP OWNED BY kuso_pitr' WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kuso_pitr') \gexec
 SELECT 'DROP ROLE kuso_pitr' WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kuso_pitr') \gexec
-ALTER SYSTEM RESET max_slot_wal_keep_size;
 SQL
 f="$PGDATA/pg_hba.conf"
-if grep -q '# kuso-pitr$' "$f"; then grep -v '# kuso-pitr$' "$f" > "$f.kuso" && cat "$f.kuso" > "$f" && rm -f "$f.kuso"; fi
+if grep -q '# kuso-pitr$' "$f"; then cp -p "$f" "$f.kuso" && grep -v '# kuso-pitr$' "$f" > "$f.kuso" && sync && mv -f "$f.kuso" "$f"; fi
 echo 'SELECT pg_reload_conf();' | p "$1"
 `
 

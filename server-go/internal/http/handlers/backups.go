@@ -568,6 +568,10 @@ type RestoreRequest struct {
 	// SkipSnapshot skips the automatic backup of the destination taken
 	// before the restore overwrites it.
 	SkipSnapshot bool `json:"skipSnapshot,omitempty"`
+	// Replace (postgres) empties the destination database in the restore's
+	// transaction first, so objects newer than the backup neither block it
+	// nor survive it.
+	Replace bool `json:"replace,omitempty"`
 }
 
 // Restore creates a one-shot Job that downloads the backup and pipes
@@ -689,12 +693,27 @@ func (h *BackupsHandler) Restore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Resolve the restore shell by the destination addon's kind before any
-	// side effect: an unrestorable kind (redis: manual only) is a 400, not
-	// a mirrored Secret plus a doomed Job. (src/dest kinds are already
+	// side effect: an unrestorable kind is a 400, not a mirrored Secret plus
+	// a doomed Job. (src/dest kinds are already
 	// validated equal above when restoring into a sibling.)
 	restoreShell, err := restoreScriptForKind(destCR.Spec.Kind)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	loaderImage := ""
+	if isRedisKind(destCR.Spec.Kind) {
+		if isExternalAddon(destCR) {
+			writeErr(w, http.StatusBadRequest, "restoring into an external "+destCR.Spec.Kind+" is not supported; restore into a kuso addon")
+			return
+		}
+		if loaderImage, err = h.redisLoaderImage(ctx, ns, destCR); err != nil {
+			writeErr(w, http.StatusConflict, err.Error())
+			return
+		}
+	}
+	if req.Replace && destCR.Spec.Kind != "postgres" {
+		writeErr(w, http.StatusBadRequest, "replace is for postgres addons only")
 		return
 	}
 	// The restore Job's env sources BUCKET/S3_ENDPOINT/AWS creds from the
@@ -768,6 +787,9 @@ func (h *BackupsHandler) Restore(w http.ResponseWriter, r *http.Request) {
 	if req.AllowUnverified {
 		restoreEnv = append(restoreEnv, corev1.EnvVar{Name: "ALLOW_UNVERIFIED", Value: "1"})
 	}
+	if req.Replace {
+		restoreEnv = append(restoreEnv, corev1.EnvVar{Name: "RESTORE_REPLACE", Value: "1"})
+	}
 	if destCR.Name != srcCR.Name {
 		restoreEnv = append(restoreEnv, corev1.EnvVar{Name: "RESTORE_STRIP_OWNERSHIP", Value: "1"})
 	}
@@ -783,6 +805,9 @@ func (h *BackupsHandler) Restore(w http.ResponseWriter, r *http.Request) {
 	job := buildRestoreJob(ns, jobName, project, destAddon, addon, restoreShell,
 		append([]corev1.EnvVar{{Name: "KEY", Value: req.Key}}, restoreEnv...))
 	job.Labels[labelRestoreDest] = destCR.Name
+	if loaderImage != "" {
+		addRedisLoader(job, loaderImage)
+	}
 
 	resp := map[string]string{}
 	if !req.SkipSnapshot {
@@ -797,9 +822,9 @@ func (h *BackupsHandler) Restore(w http.ResponseWriter, r *http.Request) {
 		}
 		if snap != nil {
 			resp["snapshotJob"] = snap.Name
-			job.Spec.Template.Spec.InitContainers = append(job.Spec.Template.Spec.InitContainers,
+			job.Spec.Template.Spec.InitContainers = append([]corev1.Container{
 				snapshotWaitContainer(credSecret, destCR.BackupBucket(""), project+"/"+destCR.Name+"/", since,
-					snapshotSeries(req.Key), siblingDB, destCR.Name+"-conn"))
+					snapshotSeries(req.Key), siblingDB, destCR.Name+"-conn")}, job.Spec.Template.Spec.InitContainers...)
 			deadline := *job.Spec.ActiveDeadlineSeconds + int64(snapshotWait.Seconds())
 			job.Spec.ActiveDeadlineSeconds = &deadline
 		}
@@ -840,7 +865,7 @@ func (h *BackupsHandler) Restore(w http.ResponseWriter, r *http.Request) {
 			Pipeline: project,
 			App:      destAddon,
 			Resource: "kusoaddon",
-			Message:  fmt.Sprintf("restore from key=%s into project=%s addon=%s job=%s", req.Key, project, destAddon, created.Name),
+			Message:  fmt.Sprintf("restore from key=%s into project=%s addon=%s job=%s replace=%t", req.Key, project, destAddon, created.Name, req.Replace),
 		})
 	}
 	resp["job"] = created.Name
@@ -899,9 +924,6 @@ func restoreScriptForKind(kind string) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("addon kind %q is not restorable", kind)
 	}
-	if m, ok := p.(backup.ManualRestorer); ok && m.ManualRestore() {
-		return "", fmt.Errorf("addon kind %q backups must be restored manually; automated restore is not supported", kind)
-	}
 	return p.RestoreScript(), nil
 }
 
@@ -923,6 +945,14 @@ func restoreConnEnv(kind, releaseName string, external bool) []corev1.EnvVar {
 	if kind == "mongodb" {
 		return []corev1.EnvVar{
 			envFromSecret("MONGO_URL", releaseName+"-conn", "MONGO_URL"),
+		}
+	}
+	if isRedisKind(kind) {
+		return []corev1.EnvVar{
+			envFromSecret("REDIS_HOST", releaseName+"-conn", "REDIS_HOST"),
+			envFromSecret("REDIS_PASSWORD", releaseName+"-conn", "REDIS_PASSWORD"),
+			envFromSecretOptional("REDIS_SENTINEL_HOST", releaseName+"-conn", "REDIS_SENTINEL_HOST"),
+			envFromSecretOptional("REDIS_MASTER_NAME", releaseName+"-conn", "REDIS_MASTER_NAME"),
 		}
 	}
 	if kind == "s3" {
@@ -952,6 +982,52 @@ func restoreConnEnv(kind, releaseName string, external bool) []corev1.EnvVar {
 		envFromSecret("POSTGRES_DB", releaseName+"-conn", "POSTGRES_DB"),
 		envFromSecret("POSTGRES_PASSWORD", releaseName+"-conn", "POSTGRES_PASSWORD"),
 	}
+}
+
+func isRedisKind(kind string) bool { return kind == "redis" || kind == "valkey" }
+
+// redisLoaderImage is the image the destination runs, so a restore loads the
+// dump with the same engine and version.
+func (h *BackupsHandler) redisLoaderImage(ctx context.Context, ns string, dest *kube.KusoAddon) (string, error) {
+	sts, err := h.Kube.Clientset.AppsV1().StatefulSets(ns).Get(ctx, dest.Name, metav1.GetOptions{})
+	if err != nil {
+		return "", fmt.Errorf("read %s: %w", dest.Name, err)
+	}
+	for _, c := range sts.Spec.Template.Spec.Containers {
+		if c.Name == dest.Spec.Kind {
+			return c.Image, nil
+		}
+	}
+	return "", fmt.Errorf("%s has no %s container", dest.Name, dest.Spec.Kind)
+}
+
+// addRedisLoader turns a restore Job's container into the fetch step and
+// adds the container that loads what it fetched.
+func addRedisLoader(job *batchv1.Job, image string) {
+	pod := &job.Spec.Template.Spec
+	mount := corev1.VolumeMount{Name: "work", MountPath: backup.RedisWorkDir}
+	fetch := pod.Containers[0]
+	fetch.Name = "fetch"
+	fetch.VolumeMounts = append(fetch.VolumeMounts, mount)
+	pod.InitContainers = append(pod.InitContainers, fetch)
+	load := corev1.Container{
+		Name: "restore", Image: image, ImagePullPolicy: corev1.PullIfNotPresent,
+		Command: []string{"sh", "-c"}, Args: []string{backup.RedisLoadScript},
+		VolumeMounts: []corev1.VolumeMount{mount},
+		SecurityContext: &corev1.SecurityContext{
+			AllowPrivilegeEscalation: ptrBool(false),
+			RunAsNonRoot:             ptrBool(true),
+			RunAsUser:                ptrInt64(999),
+			Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
+		},
+	}
+	for _, e := range fetch.Env {
+		if strings.HasPrefix(e.Name, "REDIS_") {
+			load.Env = append(load.Env, e)
+		}
+	}
+	pod.Containers = []corev1.Container{load}
+	pod.Volumes = append(pod.Volumes, corev1.Volume{Name: "work", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}})
 }
 
 // restoreS3Env returns the S3 credential env shared by all restore kinds.

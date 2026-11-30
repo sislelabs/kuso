@@ -165,7 +165,7 @@ func TestUncoveredDetail(t *testing.T) {
 		{"clickhouse unsupported", mk("clickhouse", nil), "no scheduled-backup support"},
 		{"meilisearch unsupported", mk("meilisearch", nil), "no scheduled-backup support"},
 		{"rabbitmq unsupported", mk("rabbitmq", nil), "no scheduled-backup support"},
-		{"valkey unsupported", mk("valkey", nil), "no scheduled-backup support"},
+		{"valkey", mk("valkey", nil), "set spec.backup.schedule"},
 	}
 	for _, tc := range cases {
 		tc := tc

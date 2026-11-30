@@ -1060,6 +1060,9 @@ func maxBodyBytes(n int64) func(http.Handler) http.Handler {
 				if r.URL.Path == "/api/admin/restore" {
 					limit = httphandlers.MaxControlPlaneRestoreBytes
 				}
+				if r.URL.Path == "/api/admin/restore/state" {
+					limit = httphandlers.MaxStateArchiveBytes
+				}
 				r.Body = http.MaxBytesReader(w, r.Body, limit)
 			}
 			next.ServeHTTP(w, r)

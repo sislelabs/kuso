@@ -103,6 +103,9 @@ func (h *AddonsHandler) Mount(r chi.Router) {
 	r.Get("/api/instance-addons/{name}/overview", h.InstanceOverview)
 	r.Post("/api/projects/{project}/addons", h.Add)
 	r.Delete("/api/projects/{project}/addons/{addon}", h.Delete)
+	// Deleted addons whose data was kept, and bringing one back.
+	r.Get("/api/projects/{project}/retained-addons", h.ListRetained)
+	r.Post("/api/projects/{project}/addons/{addon}/reattach", h.Reattach)
 	// Edit version / size / HA / storageSize / database.
 	r.Patch("/api/projects/{project}/addons/{addon}", h.Update)
 	// Pin the addon's StatefulSet to a subset of nodes. PUT replaces

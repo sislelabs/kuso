@@ -160,7 +160,7 @@ export function SettingsTab({
                 <p className="text-xs text-[var(--text-tertiary)]">
                   {purgeData
                     ? "Data and credentials are deleted. No undo."
-                    : `Data is kept. The name ${addon} can't be reused until it's deleted.`}
+                    : `Data is kept. Bring ${addon} back from Add addon; the name can't be used for a new addon until the data is deleted.`}
                 </p>
               </div>
             )

@@ -164,7 +164,7 @@ func TestTick_PersistentFailedReadRaisesUnreadable(t *testing.T) {
 	}
 
 	w.tick(ctx) // the maxIncompleteTicks-th consecutive failure
-	if got := persisted(t, cs); got != "unreadable(addon-backups)|warn" {
+	if got := persisted(t, cs); got != "backup,registry-gc,unreadable(addon-backups)|warn" {
 		t.Fatalf("state after %d consecutive failed reads = %q, want the unreadable state", maxIncompleteTicks, got)
 	}
 	w.tick(ctx)

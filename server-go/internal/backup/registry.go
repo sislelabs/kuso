@@ -10,7 +10,8 @@ func NewDefaultRegistry() *Registry {
 	r := &Registry{byKind: map[string]Producer{}}
 	for _, p := range []Producer{
 		postgresProducer{},
-		redisProducer{},
+		redisProducer{"redis"},
+		redisProducer{"valkey"},
 		mongoProducer{},
 		mysqlProducer{},
 		s3Producer{},
@@ -164,7 +165,7 @@ pg_target_ready() {
   if [ -n "${RESTORE_DSN}" ]; then pg_isready -d "${RESTORE_DSN}" -q
   else pg_isready -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" -q; fi
 }
-` + pgOwnershipFilterShell + `
+` + pgOwnershipFilterShell + pgReplaceShell + `
 pg_apply() {
   if [ -n "${RESTORE_DSN}" ]; then psql -v ON_ERROR_STOP=1 --single-transaction "${RESTORE_DSN}"
   else PGPASSWORD="${POSTGRES_PASSWORD}" psql -v ON_ERROR_STOP=1 --single-transaction -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" "${POSTGRES_DB}"; fi
@@ -178,10 +179,18 @@ done
 # lock_timeout is stripped too: the dump resets it to 0, which would undo
 # the PGOPTIONS lock_timeout the restore handler sets so a restore queued
 # behind an app's lock fails and rolls back instead of waiting for hours.
-gunzip -c /tmp/dump.sql.gz \
-  | grep -vxE "SET (transaction_timeout|idle_session_timeout|lock_timeout) = '?[^']*'?;" \
-  | pg_ownership_filter \
-  | pg_apply
+if ! { pg_replace_sql
+  gunzip -c /tmp/dump.sql.gz \
+    | grep -vxE "SET (transaction_timeout|idle_session_timeout|lock_timeout) = '?[^']*'?;" \
+    | pg_ownership_filter; } \
+  | pg_apply 2>/tmp/psql.err; then
+  cat /tmp/psql.err >&2
+  if grep -qE "other objects depend on it|already exists" /tmp/psql.err; then
+    echo "==> the database has objects newer than this backup, so nothing was restored. Retry with replace (CLI --replace) to drop everything in the database first, in the same transaction, or restore into an empty addon with --into." >&2
+  fi
+  exit 1
+fi
+cat /tmp/psql.err >&2
 echo "==> done"
 `
 }
@@ -208,28 +217,158 @@ pg_ownership_filter() {
 }
 `
 
-// --- redis ------------------------------------------------------------
+// pgReplaceShell defines pg_replace_sql: with RESTORE_REPLACE=1 it prints SQL
+// that empties the database ahead of the dump, inside the restore's one
+// transaction. A --clean dump only drops what it contains, so anything a
+// later migration built on top of it makes the restore fail or stays behind.
+// Extensions and what they own stay: the conn role usually can't re-create
+// them. An object the conn role doesn't own fails the whole restore.
+const pgReplaceShell = `
+pg_replace_sql() {
+  if [ "${RESTORE_REPLACE:-}" != "1" ]; then return 0; fi
+  echo "==> replacing: everything in the database is dropped first, in the restore's transaction" >&2
+  cat <<'KUSOSQL'
+SET client_min_messages = warning;
+DO $kuso$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT n.oid, n.nspname FROM pg_namespace n
+    WHERE n.nspname NOT IN ('public', 'information_schema') AND n.nspname !~ '^pg_'
+      AND NOT EXISTS (SELECT 1 FROM pg_extension e WHERE e.extnamespace = n.oid)
+      AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_namespace'::regclass AND d.objid = n.oid AND d.deptype = 'e')
+  LOOP
+    EXECUTE format('DROP SCHEMA IF EXISTS %I CASCADE', r.nspname);
+  END LOOP;
+  FOR r IN SELECT c.oid, n.nspname, c.relname,
+      CASE c.relkind WHEN 'v' THEN 'VIEW' WHEN 'm' THEN 'MATERIALIZED VIEW' WHEN 'S' THEN 'SEQUENCE' WHEN 'f' THEN 'FOREIGN TABLE' ELSE 'TABLE' END AS what
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname <> 'information_schema' AND n.nspname !~ '^pg_' AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
+      AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')
+  LOOP
+    IF EXISTS (SELECT 1 FROM pg_class WHERE oid = r.oid) THEN
+      EXECUTE format('DROP %s %I.%I CASCADE', r.what, r.nspname, r.relname);
+    END IF;
+  END LOOP;
+  FOR r IN SELECT p.oid, n.nspname, p.proname, pg_get_function_identity_arguments(p.oid) AS args
+    FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname <> 'information_schema' AND n.nspname !~ '^pg_'
+      AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype IN ('e', 'i'))
+  LOOP
+    IF EXISTS (SELECT 1 FROM pg_proc WHERE oid = r.oid) THEN
+      EXECUTE format('DROP ROUTINE %I.%I(%s) CASCADE', r.nspname, r.proname, r.args);
+    END IF;
+  END LOOP;
+  FOR r IN SELECT t.oid, n.nspname, t.typname, t.typtype
+    FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace LEFT JOIN pg_class c ON c.oid = t.typrelid
+    WHERE n.nspname <> 'information_schema' AND n.nspname !~ '^pg_'
+      AND (t.typtype IN ('e', 'd', 'r') OR (t.typtype = 'c' AND c.relkind = 'c'))
+      AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_type'::regclass AND d.objid = t.oid AND d.deptype = 'e')
+  LOOP
+    IF EXISTS (SELECT 1 FROM pg_type WHERE oid = r.oid) THEN
+      EXECUTE format('DROP %s %I.%I CASCADE', CASE r.typtype WHEN 'd' THEN 'DOMAIN' ELSE 'TYPE' END, r.nspname, r.typname);
+    END IF;
+  END LOOP;
+END
+$kuso$;
+KUSOSQL
+}
+`
 
-type redisProducer struct{}
+// --- redis / valkey ----------------------------------------------------
 
-func (redisProducer) Kind() string        { return "redis" }
+type redisProducer struct{ kind string }
+
+func (p redisProducer) Kind() string      { return p.kind }
 func (redisProducer) PayloadKind() string { return "redis_rdb" }
 func (redisProducer) ArtifactExt() string { return "rdb.gz" }
-func (redisProducer) ManualRestore() bool { return true }
 
-// Redis restore is not wired into the UI restore path today (the current
-// Restore handler is postgres-only). Provide the script for completeness
-// + future use; it verifies the manifest identically.
+// RestoreScript only fetches and verifies the RDB into RedisWorkDir. The
+// dataset is loaded by RedisLoadScript in the destination's own image.
 func (redisProducer) RestoreScript() string {
 	return `
 set -eo pipefail
 ` + s3FetchShell + `echo "==> downloading s3://${BUCKET}/${KEY}"
 s3_fetch "s3://${BUCKET}/${KEY}" /tmp/dump.rdb.gz
 verify_manifest /tmp/dump.rdb.gz
-echo "==> restoring rdb is manual (redis restore not yet automated)" >&2
-exit 1
+gunzip -c /tmp/dump.rdb.gz > ` + RedisWorkDir + `/dump.rdb
+chmod 0644 ` + RedisWorkDir + `/dump.rdb
+echo "==> fetched"
 `
 }
+
+// RedisWorkDir is the volume the fetch and load containers share.
+const RedisWorkDir = "/work"
+
+// RedisLoadScript runs in the destination addon's own image, so the RDB is
+// read by the engine and version it will live in. A private server loads the
+// RDB and rewrites it as plain commands; only then is the destination
+// emptied and the commands replayed into it. Dropping an RDB into the
+// destination's volume would do nothing: it runs with an append-only file,
+// which is all it reads at start. Not atomic: a replay that dies halfway
+// leaves part of the keys, and running the restore again fixes it.
+const RedisLoadScript = `
+set -eu
+SERVER=$(command -v valkey-server || command -v redis-server)
+CLI=$(command -v valkey-cli || command -v redis-cli)
+export REDISCLI_AUTH="${REDIS_PASSWORD}"
+cd ` + RedisWorkDir + `
+here() { REDISCLI_AUTH="" "${CLI}" -p 6399 "$@"; }
+there() { "${CLI}" -h "${HOST}" -p 6379 --no-auth-warning "$@"; }
+info() { "$1" INFO "$2" | tr -d '\r' | sed -n "s/^$3://p"; }
+keys() { "$1" INFO keyspace | tr -d '\r' | sed -n 's/^db[0-9]*:keys=\([0-9]*\).*/\1/p' | awk '{ n += $1 } END { print n + 0 }'; }
+
+rm -rf appendonlydir appendonly.aof
+"${SERVER}" --port 6399 --bind 127.0.0.1 --dir ` + RedisWorkDir + ` --dbfilename dump.rdb --save "" --appendonly no --aof-use-rdb-preamble no --daemonize no > server.log 2>&1 &
+PID=$!
+echo "==> loading the backup into a private server"
+until [ "$(here ping 2>/dev/null)" = "PONG" ]; do
+  if ! kill -0 ${PID} 2>/dev/null; then echo "==> this backup can't be loaded by $("${SERVER}" --version); the database was NOT touched" >&2; tail -5 server.log >&2; exit 1; fi
+  sleep 1
+done
+here CONFIG SET appendonly yes >/dev/null
+while [ "$(info here persistence aof_rewrite_in_progress)" != "0" ] || [ "$(info here persistence aof_rewrite_scheduled)" != "0" ]; do sleep 1; done
+if [ "$(info here persistence aof_last_bgrewrite_status)" != "ok" ]; then echo "==> could not convert the backup; the database was NOT touched" >&2; tail -5 server.log >&2; exit 1; fi
+AOF=$(ls appendonlydir/*.base.aof 2>/dev/null || ls appendonly.aof)
+WANT=$(keys here)
+
+HOST="${REDIS_HOST}"
+i=0
+until [ "$(there ping 2>/dev/null)" = "PONG" ]; do
+  i=$((i+1))
+  if [ ${i} -ge 30 ]; then echo "==> ${HOST}:6379 unreachable after 60s; the database was NOT touched" >&2; exit 1; fi
+  sleep 2
+done
+if [ -n "${REDIS_SENTINEL_HOST:-}" ]; then
+  HOST=$("${CLI}" -h "${REDIS_SENTINEL_HOST}" -p 26379 --no-auth-warning SENTINEL get-master-addr-by-name "${REDIS_MASTER_NAME}" | head -n 1)
+fi
+if [ -z "${HOST}" ] || [ "$(there ROLE | head -n 1)" != "master" ]; then echo "==> ${HOST:-sentinel} is not the primary; the database was NOT touched" >&2; exit 1; fi
+
+echo "==> replacing the data on ${HOST} with ${WANT} keys"
+there FLUSHALL >/dev/null
+there FUNCTION FLUSH >/dev/null 2>&1 || true
+if [ -s "${AOF}" ]; then
+  if ! there --pipe --pipe-timeout 600 < "${AOF}" > pipe.log 2>&1; then
+    tail -20 pipe.log >&2
+    echo "==> the restore stopped partway, so the database holds only part of the backup; run the restore again" >&2
+    exit 1
+  fi
+  tail -1 pipe.log
+fi
+echo "==> restored: ${WANT} keys in the backup, $(keys there) in the database (keys expire, and apps may be writing)"
+# The replay only appended to the destination's append-only file. Compact it
+# and make sure it is on disk before calling this done.
+if [ "$(info there persistence aof_enabled)" = "1" ]; then
+  there BGREWRITEAOF >/dev/null
+  sleep 1
+  while [ "$(info there persistence aof_rewrite_in_progress)" != "0" ] || [ "$(info there persistence aof_rewrite_scheduled)" != "0" ]; do sleep 1; done
+  if [ "$(info there persistence aof_last_bgrewrite_status)" != "ok" ] || [ "$(info there persistence aof_last_write_status)" != "ok" ]; then
+    echo "==> the data is restored in memory but the server can't write its append-only file; check its volume before restarting it" >&2
+    exit 1
+  fi
+fi
+here SHUTDOWN NOSAVE >/dev/null 2>&1 || true
+echo "==> done"
+`
 
 // --- mongodb ----------------------------------------------------------
 

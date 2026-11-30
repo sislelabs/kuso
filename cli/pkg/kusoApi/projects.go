@@ -472,6 +472,26 @@ func (k *KusoClient) DeleteAddonWith(project, addon string, purgeData bool) (*re
 	return k.client.Delete(path)
 }
 
+// ListRetainedAddons lists deleted addons whose data was kept.
+func (k *KusoClient) ListRetainedAddons(project string) (*resty.Response, error) {
+	return k.client.Get("/api/projects/" + esc(project) + "/retained-addons")
+}
+
+// ReattachAddonRequest: Kind, Version and Database are only for addons
+// deleted before the server recorded their settings.
+type ReattachAddonRequest struct {
+	Confirm  string `json:"confirm"`
+	Kind     string `json:"kind,omitempty"`
+	Version  string `json:"version,omitempty"`
+	Database string `json:"database,omitempty"`
+}
+
+// ReattachAddon brings a deleted addon back over its kept data.
+func (k *KusoClient) ReattachAddon(project, addon string, req ReattachAddonRequest) (*resty.Response, error) {
+	k.client.SetBody(req)
+	return k.client.Post("/api/projects/" + esc(project) + "/addons/" + esc(addon) + "/reattach")
+}
+
 // UpdateAddonRequest aliases the apiv1 wire shape. The legacy
 // nested-Backup field shape is preserved verbatim.
 type UpdateAddonRequest = apiv1.UpdateAddonRequest

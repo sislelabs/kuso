@@ -45,8 +45,8 @@ func TestApplyPITR(t *testing.T) {
 		return rows, ok
 	}
 	rows, ok := run(pitr.Verdict{State: pitr.StateBehind, Detail: "no WAL archived for 20m0s", LastArchivedAt: time.Now()})
-	if ok {
-		t.Error("an unreadable archive must not read as a complete evaluation")
+	if !ok {
+		t.Error("one unreadable archive must not make the whole sweep incomplete")
 	}
 	if rows[0].Healthy || rows[0].PITR == nil || rows[0].Unprotected || !rows[0].Covered {
 		t.Errorf("behind row = %+v", rows[0])
@@ -54,7 +54,7 @@ func TestApplyPITR(t *testing.T) {
 	if rows[1].PITR != nil || !rows[1].Healthy || !rows[1].Unprotected {
 		t.Errorf("row without pitr changed: %+v", rows[1])
 	}
-	if rows[2].PITR == nil || rows[2].PITR.State != "unknown" {
+	if rows[2].PITR == nil || rows[2].PITR.State != "unknown" || !rows[2].PITR.Unreadable {
 		t.Errorf("unreadable row = %+v", rows[2])
 	}
 	if AddonsHealthy(rows) || AddonsWorstSeverity(rows) != "warn" {
