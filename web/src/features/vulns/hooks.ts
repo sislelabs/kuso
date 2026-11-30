@@ -29,6 +29,7 @@ const POLL_MS = 3_000;
 export const vulnKeys = {
   all: ["vulns"] as const,
   project: (project: string) => ["vulns", "project", project] as const,
+  fleet: ["vulns", "fleet"] as const,
   owner: (o: VulnOwner) => ["vulns", o.kind, o.project, o.name] as const,
   findings: (o: VulnOwner) =>
     ["vulns", o.kind, o.project, o.name, "findings", o.kind === "service" ? o.env : ""] as const,
@@ -42,6 +43,7 @@ function invalidateOwner(qc: QueryClient, o: VulnOwner) {
   void qc.invalidateQueries({ queryKey: vulnKeys.owner(o) });
   // The project rollup feeds the canvas badges.
   void qc.invalidateQueries({ queryKey: vulnKeys.project(o.project) });
+  void qc.invalidateQueries({ queryKey: vulnKeys.fleet });
 }
 
 // When a polled scan settles, the project rollup (canvas badges) is stale.
@@ -52,6 +54,7 @@ function useInvalidateOnScanSettled(scan: VulnScanSummary | null | undefined, pr
   useEffect(() => {
     if (wasActive.current && !active) {
       void qc.invalidateQueries({ queryKey: vulnKeys.project(project) });
+      void qc.invalidateQueries({ queryKey: vulnKeys.fleet });
     }
     wasActive.current = active;
   }, [active, project, qc]);

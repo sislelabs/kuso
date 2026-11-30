@@ -43,6 +43,7 @@ export {
   cancelBuild,
   listErrors,
   getProjectErrorSummary,
+  getFleetErrorSummary,
   triggerBuild,
   runPhase,
   runMessage,

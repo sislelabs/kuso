@@ -77,9 +77,10 @@ export function OverviewView({ data, dim }: { data: Insights; dim: boolean }) {
   const projects = useProjects();
   const summary = useProjectsSummary();
   const isAdmin = useCan(Perms.SettingsAdmin);
-  const names = useMemo(() => (projects.data ?? []).map((p) => p.metadata.name), [projects.data]);
-  const vulns = useFleetVulns(names, true);
-  const uptime = useFleetUptime(names, true);
+  const vulnsRead = useFleetVulns(true);
+  const uptimeRead = useFleetUptime(true);
+  const vulns = vulnsRead.data;
+  const uptime = uptimeRead.data;
   const backups = useFleetBackups(isAdmin);
   const nodes = useNodes({ poll: true });
 
@@ -100,6 +101,8 @@ export function OverviewView({ data, dim }: { data: Insights; dim: boolean }) {
     for (const u of uptime?.bad ?? []) {
       rows.push({ tone: "danger", kind: "Down", title: u.project === u.service ? u.project : `${u.project} / ${u.service}`, detail: "uptime check failing", href: serviceHref(u.project, u.service) });
     }
+    if (uptimeRead.failed) rows.push({ tone: "warning", kind: "Uptime", title: "Uptime checks couldn't be read", detail: "the list here may be incomplete" });
+    if (vulnsRead.failed) rows.push({ tone: "warning", kind: "CVEs", title: "CVE counts couldn't be read", detail: "the table below may be out of date" });
     for (const b of liveFailedBuilds(data)) {
       rows.push({
         tone: "warning",
@@ -125,7 +128,7 @@ export function OverviewView({ data, dim }: { data: Insights; dim: boolean }) {
       rows.push({ tone: "warning", kind: "CVE scan failed", title: `${f.project} / ${f.name}`, detail: f.error?.split("\n")[0], href: f.href });
     }
     return rows.sort((a, b) => (a.tone === b.tone ? 0 : a.tone === "danger" ? -1 : 1));
-  }, [summary.data, projects.data, uptime, data, backups, nodes.data, vulns]);
+  }, [summary.data, projects.data, uptime, data, backups, nodes.data, vulns, uptimeRead.failed, vulnsRead.failed]);
 
   const outliers = useMemo(() => findOutliers(data), [data]);
   const waste = useMemo(() => findWaste(data, publicServiceIds(summary.data ?? [])), [data, summary.data]);
@@ -198,7 +201,7 @@ export function OverviewView({ data, dim }: { data: Insights; dim: boolean }) {
         </Section>
       </div>
 
-      <SecurityTable vulns={vulns} lastDeploy={lastDeployByProject(summary.data ?? [], projects.data ?? [])} />
+      <SecurityTable vulns={vulns} failed={vulnsRead.failed} lastDeploy={lastDeployByProject(summary.data ?? [], projects.data ?? [])} />
 
       <Section title="Recent changes" count={changes.length}>
         {changes.length === 0 ? (
@@ -287,7 +290,7 @@ function lastDeployByProject(summary: readonly ProjectSummaryItem[], projects: P
 
 const STALE_MS = 30 * 24 * 3600 * 1000;
 
-function SecurityTable({ vulns, lastDeploy }: { vulns: FleetVulns | undefined; lastDeploy: Map<string, string | undefined> }) {
+function SecurityTable({ vulns, failed, lastDeploy }: { vulns: FleetVulns | undefined; failed: boolean; lastDeploy: Map<string, string | undefined> }) {
   const all = useMemo(
     () =>
       [...(vulns?.byProject ?? new Map()).entries()]
@@ -300,7 +303,9 @@ function SecurityTable({ vulns, lastDeploy }: { vulns: FleetVulns | undefined; l
   const clean = all.length - rows.length;
   return (
     <Section title="Security by project" count={rows.filter((r) => r.critical > 0).length}>
-      {!vulns ? (
+      {!vulns && failed ? (
+        <p className="px-4 py-4 text-[13px] text-[var(--text-secondary)]">CVE counts couldn&apos;t be read. Retrying in a few minutes.</p>
+      ) : !vulns ? (
         <div className="space-y-2 p-4">
           <Skeleton className="h-5 w-full" />
           <Skeleton className="h-5 w-full" />

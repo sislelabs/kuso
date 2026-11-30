@@ -57,10 +57,11 @@ export function useProjects() {
 // near-fresh data without hammering the API — and only while the tab is
 // visible (refetchIntervalInBackground: false), matching the polling
 // discipline of the queries it replaces.
-export function useProjectsSummary() {
+export function useProjectsSummary({ enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: projectsSummaryQueryKey,
     queryFn: getProjectsSummary,
+    enabled,
     refetchInterval: 30_000,
     refetchIntervalInBackground: false,
     staleTime: 25_000,

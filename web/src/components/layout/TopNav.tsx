@@ -324,8 +324,16 @@ function ProjectPicker({ currentProject }: { currentProject: string }) {
 
   const label = currentProject || "All projects";
   // Health per project from the batched summary the home page polls;
-  // neutral until it has loaded (never a guessed green).
-  const summary = useProjectsSummary();
+  // neutral until it has loaded (never a guessed green). It covers the
+  // whole fleet, so it is only read while the list is open; the closed
+  // picker's dot comes from the project's own describe, which the page
+  // already polls.
+  const summary = useProjectsSummary({ enabled: open });
+  const current = useProject(currentProject);
+  const currentTone = useMemo(
+    () => (current.data ? buildCardModel(current.data.project, current.data).tone : "neutral"),
+    [current.data],
+  );
   const tones = useMemo(() => {
     const m = new Map<string, StatusTone>();
     for (const item of summary.data ?? []) {
@@ -334,7 +342,7 @@ function ProjectPicker({ currentProject }: { currentProject: string }) {
     }
     return m;
   }, [summary.data]);
-  const toneOf = (name: string): StatusTone => tones.get(name) ?? "neutral";
+  const toneOf = (name: string): StatusTone => tones.get(name) ?? (name === currentProject ? currentTone : "neutral");
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -343,7 +351,7 @@ function ProjectPicker({ currentProject }: { currentProject: string }) {
         className="inline-flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 text-[13px] font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] data-[popup-open]:bg-[var(--bg-elevated)] data-[popup-open]:shadow-[var(--shadow-sm)]"
       >
         {currentProject ? (
-          <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", TONE_CLASSES[toneOf(currentProject)].dot)} />
+          <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", TONE_CLASSES[currentTone].dot)} />
         ) : (
           <LayoutGrid className="size-3.5 shrink-0 text-[var(--text-tertiary)]" aria-hidden />
         )}

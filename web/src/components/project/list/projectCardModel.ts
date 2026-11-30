@@ -205,7 +205,7 @@ export function repoWebURL(raw?: string): string | null {
   return `https://${s}`;
 }
 
-export function buildCardModel(project: KusoProject, summary: ProjectSummaryItem | undefined): ProjectCardModel {
+export function buildCardModel(project: KusoProject, summary: (Omit<ProjectSummaryItem, "metrics"> & Partial<ProjectSummaryItem>) | undefined): ProjectCardModel {
   const name = project.metadata.name;
   const allServices = summary?.services ?? [];
   // Env-group clones (staging etc.) are separate KusoService CRs; the

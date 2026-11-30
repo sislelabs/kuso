@@ -130,8 +130,7 @@ export function ProjectsList({
     [projects, byProject, summaryByName],
   );
 
-  const names = useMemo(() => projects.map((p) => p.metadata.name), [projects]);
-  const fleetErrors = useFleetErrorSummaries(names);
+  const fleetErrors = useFleetErrorSummaries();
   const errorsUnavailable = fleetErrors.unavailable;
 
   const fleet = useMemo(() => {
@@ -161,8 +160,8 @@ export function ProjectsList({
   }, [entries, fleetErrors.byProject]);
 
   const [panels, setPanels] = usePanelPrefs();
-  const vulns = useFleetVulns(names, panels.includes("cves"));
-  const uptime = useFleetUptime(names, panels.includes("uptime"));
+  const vulns = useFleetVulns(panels.includes("cves"));
+  const uptime = useFleetUptime(panels.includes("uptime"));
   const backups = useFleetBackups(canManage && panels.includes("backups"));
   const pulse = useProjectsPulse();
   // Node usage is admin-only; it shares ServersPopover's query so the
@@ -312,6 +311,8 @@ export function ProjectsList({
           stopped={fleet.stopped}
           broken={fleet.attention.some((a) => a.tone === "danger" || a.tone === "warning")}
           errors={fleet.errors}
+          errorsFailed={fleetErrors.failed}
+          errorsStale={fleetErrors.stale}
           topErrorProject={fleet.top}
           pulse={pulse.data}
           capacity={capacity}
