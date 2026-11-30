@@ -184,6 +184,10 @@ export function rowsToRaw(rows: Row[], opts: { hideSecrets?: boolean } = {}): st
       readonly.push(`# ${r.name}=${READONLY_MARKER}  (${readonlyReason(r)})`);
       continue;
     }
+    if (r.lost) {
+      editable.push(`${r.name}=${HIDDEN_MARKER}`);
+      continue;
+    }
     if (opts.hideSecrets && !r.value.includes("${{") && isSensitiveVar(r.name, r.value)) {
       editable.push(`${r.name}=${HIDDEN_MARKER}`);
       continue;
@@ -247,7 +251,7 @@ export function reconcileRaw(text: string, current: Row[]): ReconcileResult {
       out.push(prev);
       continue;
     }
-    out.push({ ...prev, value: e.value, fromSecret: false, origValueFrom: undefined, resolved: undefined });
+    out.push({ ...prev, value: e.value, fromSecret: false, origValueFrom: undefined, resolved: undefined, lost: undefined });
   }
   for (const r of current) {
     const n = r.name.trim();

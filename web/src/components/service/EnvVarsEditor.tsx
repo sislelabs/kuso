@@ -107,6 +107,7 @@ import { claimEscape } from "@/lib/escape-layer";
 interface PendingSave {
   valueWrites: { name: string; value: string }[];
   deletes: string[];
+  lost: string[];
 }
 
 const ENV_SECRET_SOURCE = "env-secret";
@@ -355,7 +356,8 @@ export function EnvVarsEditor({
   const markDirty = () => setDirty(true);
 
   const update = (idx: number, patch: Partial<Row>) => {
-    setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, ...patch } : r)));
+    const typed = patch.value !== undefined && patch.value !== "" ? { lost: undefined } : {};
+    setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, ...patch, ...typed } : r)));
     if (Object.keys(patch).some((k) => k !== "visible" && k !== "id")) markDirty();
   };
   const remove = (idx: number) => {
@@ -376,6 +378,7 @@ export function EnvVarsEditor({
     // that shares a name with another still-present row.
     const present = new Set(current.map((r) => r.name.trim()).filter(Boolean));
     const valueWrites: { name: string; value: string }[] = [];
+    const lost: string[] = [];
     for (const r of current) {
       const name = r.name.trim();
       if (!name) {
@@ -389,6 +392,10 @@ export function EnvVarsEditor({
         return { error: `${name} is listed twice` };
       }
       seen.add(name);
+      if (r.lost && r.value === "") {
+        lost.push(name);
+        continue;
+      }
       // Opaque secret refs can only be kept or removed; removal goes
       // through the deletes channel below.
       if (r.fromSecret) continue;
@@ -414,7 +421,7 @@ export function EnvVarsEditor({
       const name = b.name.trim();
       if (name && !present.has(name)) deletes.push(name);
     }
-    return { valueWrites, deletes };
+    return { valueWrites, deletes, lost };
   };
 
   // Brings the raw text into rows. Returns the reconciled rows, or null
@@ -1127,7 +1134,12 @@ export function EnvVarsEditor({
         </>
       );
       const issue = isRef && !masked ? refIssue(r.value, refNames) : null;
-      const value = notMine ? (
+      const value = r.lost ? (
+        <span className="inline-flex items-center gap-1 font-sans text-[var(--warning)]">
+          <AlertTriangle aria-hidden className="h-3.5 w-3.5 shrink-0" />
+          Needs its value again: secrets aren&apos;t kept across a reload
+        </span>
+      ) : notMine ? (
         <span className="font-sans text-[var(--text-tertiary)]">{envScope} uses its own value</span>
       ) : issue ? (
         <span className="inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1">
@@ -1178,7 +1190,7 @@ export function EnvVarsEditor({
           className={rowShell(r.name, isChanged(r) ? "border-l-2 border-[var(--accent)] pl-[10px]" : undefined)}
         >
           {nameCell(r.name, badges)}
-          {valueCell(value, canEdit && (isRef || isVisible(key, sensitive)) ? () => startEdit(r.id) : undefined)}
+          {valueCell(value, canEdit && (r.lost || isRef || isVisible(key, sensitive)) ? () => startEdit(r.id) : undefined)}
           {copyBtn(isVisible(key, sensitive) ? plaintext : undefined, r.name)}
           {eye(key, r.name, sensitive && canReveal)}
           <RowMenu

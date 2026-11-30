@@ -28,7 +28,8 @@ function hydrate() {
 }
 
 // persistable drops what must not touch storage: secret-looking variable
-// values and write-only fields. They stay staged in memory for this visit.
+// values and write-only fields. Their names stay, marked lost, so a reload
+// can't quietly deploy the rest without them.
 export function persistable(s: StagedState): StagedState {
   const out: StagedState = {};
   for (const [project, services] of Object.entries(s)) {
@@ -37,14 +38,21 @@ export function persistable(s: StagedState): StagedState {
       const next: StagedService = {};
       if (svc.env) {
         const env: StagedEnv = {
-          set: svc.env.set.filter((e) => !e.sensitive),
+          set: svc.env.set.map((e) =>
+            e.sensitive ? { ...e, value: "", before: e.before === null ? null : undefined, lost: true } : e,
+          ),
           unset: svc.env.unset.map((u) => (u.sensitive ? { ...u, before: undefined } : u)),
         };
         if (env.set.length || env.unset.length) next.env = env;
       }
       if (svc.settings) {
         const fields = Object.fromEntries(Object.entries(svc.settings.fields).filter(([k]) => !VOLATILE_FIELDS.has(k)));
-        if (Object.keys(fields).length) next.settings = { fields, base: svc.settings.base };
+        const lost = [
+          ...new Set([...(svc.settings.lost ?? []), ...Object.keys(svc.settings.fields).filter((k) => VOLATILE_FIELDS.has(k))]),
+        ];
+        if (Object.keys(fields).length || lost.length) {
+          next.settings = { fields, base: svc.settings.base, ...(lost.length ? { lost } : {}) };
+        }
       }
       if (svc.healthcheckTest) next.healthcheckTest = svc.healthcheckTest;
       if (next.env || next.settings) p[service] = next;
@@ -67,7 +75,7 @@ function persist() {
 
 function isEmptyService(s: StagedService): boolean {
   const env = s.env && (s.env.set.length > 0 || s.env.unset.length > 0);
-  const settings = s.settings && Object.keys(s.settings.fields).length > 0;
+  const settings = s.settings && (Object.keys(s.settings.fields).length > 0 || !!s.settings.lost?.length);
   // An error with nothing left staged (a rollout that didn't start) still
   // has to reach the review dialog.
   const errors = s.errors && Object.keys(s.errors).length > 0;
@@ -114,11 +122,26 @@ export function stageEnv(project: string, service: string, env: StagedEnv | unde
 }
 
 export function stageSettings(project: string, service: string, settings: StagedSettings | undefined) {
-  commit(project, service, (prev) => ({
-    ...prev,
-    settings: settings && Object.keys(settings.fields).length ? settings : undefined,
-    errors: withoutKey(prev.errors, (k) => k === "settings"),
-  }));
+  commit(project, service, (prev) => {
+    // A lost field stays until it's typed again or everything is discarded.
+    const lost = settings ? (prev.settings?.lost ?? []).filter((k) => !(k in settings.fields)) : [];
+    return {
+      ...prev,
+      settings:
+        settings && (Object.keys(settings.fields).length || lost.length)
+          ? { fields: settings.fields, base: settings.base, ...(lost.length ? { lost } : {}) }
+          : undefined,
+      errors: withoutKey(prev.errors, (k) => k === "settings"),
+    };
+  });
+}
+
+// discardLostField gives up on a lost write-only field.
+export function discardLostField(project: string, service: string, field: string) {
+  commit(project, service, (prev) => {
+    const lost = (prev.settings?.lost ?? []).filter((k) => k !== field);
+    return { ...prev, settings: prev.settings && { ...prev.settings, lost: lost.length ? lost : undefined } };
+  });
 }
 
 // Records the last health check test. A service with nothing staged
@@ -184,12 +207,17 @@ export function hasUnpersistedStaged(project: string): boolean {
   const live = state[project];
   if (!live) return false;
   const kept = persistable({ [project]: live })[project] ?? {};
-  return Object.entries(live).some(([service, svc]) => countServiceChanges(svc) !== countServiceChanges(kept[service]));
+  return Object.entries(live).some(([service, svc]) => lostNames(svc).length < lostNames(kept[service]).length);
+}
+
+// lostNames: staged items whose value went with a reload.
+export function lostNames(s: StagedService | undefined): string[] {
+  return [...(s?.env?.set ?? []).filter((e) => e.lost).map((e) => e.name), ...(s?.settings?.lost ?? [])];
 }
 
 export function countServiceChanges(s: StagedService | undefined): number {
   if (!s) return 0;
-  return (s.env?.set.length ?? 0) + (s.env?.unset.length ?? 0) + Object.keys(s.settings?.fields ?? {}).length;
+  return (s.env?.set.length ?? 0) + (s.env?.unset.length ?? 0) + Object.keys(s.settings?.fields ?? {}).length + (s.settings?.lost?.length ?? 0);
 }
 
 export function useStagedProject(project: string): StagedProject | undefined {

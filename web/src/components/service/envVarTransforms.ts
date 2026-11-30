@@ -79,6 +79,8 @@ export interface Row {
   envRef?: string;
   // envOnly: the selected environment has its own value for this name.
   envOnly?: boolean;
+  // lost: staged, but its secret value went with a reload.
+  lost?: boolean;
 }
 
 // rid mints a fresh id for a Row. Math.random is fine — these
