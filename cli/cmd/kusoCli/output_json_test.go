@@ -26,13 +26,13 @@ func jsonRun(t *testing.T, args ...string) (map[string]any, error) {
 
 func TestGenericJSONOutput(t *testing.T) {
 	t.Cleanup(func() { outputFormat = "table" })
-	scriptedServer(t, []scriptedResp{{201, `{"metadata":{"name":"shop-web-abc","managedFields":[1]},"spec":{"env":[{"name":"K","value":"hunter2"}],"passwordSecret":"x"}}`}})
+	scriptedServer(t, []scriptedResp{{201, `{"metadata":{"name":"shop-web-abc","managedFields":[1]},"spec":{"env":[{"name":"K","value":"hunter2"}],"repoToken":"ghp_x","tokenName":"kept"}}`}})
 	out, err := jsonRun(t, "run", "cancel", "shop", "r1", "-o", "json")
 	if err != nil || out["ok"] != true || out["command"] != "kuso run cancel" || !strings.Contains(out["message"].(string), "cancelled") {
 		t.Fatalf("got %v, %v", out, err)
 	}
 	b, _ := json.Marshal(out["result"])
-	if !strings.Contains(string(b), "shop-web-abc") || strings.Contains(string(b), "hunter2") || strings.Contains(string(b), "managedFields") {
+	if !strings.Contains(string(b), "shop-web-abc") || strings.Contains(string(b), "hunter2") || strings.Contains(string(b), "ghp_x") || !strings.Contains(string(b), "kept") || strings.Contains(string(b), "managedFields") {
 		t.Errorf("result = %s", b)
 	}
 
