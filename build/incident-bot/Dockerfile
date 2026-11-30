@@ -5,7 +5,7 @@
 # the workspace disabled (GOWORK=off) against the module's own go.mod/go.sum.
 #
 #   docker build -t ghcr.io/sislelabs/kuso-incident-bot:vX.Y.Z build/incident-bot
-FROM golang:1.26-alpine AS build
+FROM golang:1.26.11-alpine AS build
 ENV CGO_ENABLED=0 GOWORK=off
 WORKDIR /src
 
