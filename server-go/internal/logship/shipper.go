@@ -242,6 +242,9 @@ type Shipper struct {
 	// openSem bounds concurrent stream opens (maxConcurrentOpens).
 	openSem chan struct{}
 
+	// requests is the HTTP request log (requests.go).
+	requests *requestLog
+
 	// runCtx is the lifecycle context set by Run. Detached out-of-band
 	// flushes (kicked from append() when the buffer exceeds the batch
 	// threshold) use this so they get cancelled on shutdown — the
@@ -269,6 +272,7 @@ func New(d *db.LogDB, k *kube.Client, namespace string, logger *slog.Logger) *Sh
 		// keeps the contract honest.
 		runCtx: context.Background(),
 	}
+	s.requests = newRequestLog(s)
 	s.openLogs = func(ctx context.Context, ns, pod string, opts *corev1.PodLogOptions) (io.ReadCloser, error) {
 		return s.Kube.Clientset.CoreV1().Pods(ns).GetLogs(pod, opts).Stream(ctx)
 	}
@@ -366,6 +370,7 @@ func (s *Shipper) Run(ctx context.Context) {
 	// Per-service rate-cap counter reset — every rateWindow, zero the
 	// counters and warn about any service that got throttled.
 	safego.Go(s.Logger, "logship-rate-reset", s.sideLoop(func() { s.resetRateCounters(ctx) }))
+	safego.Go(s.Logger, "logship-requests", s.sideLoop(func() { s.runRequests(ctx) }))
 
 	// Pod watcher — list pods on a slow ticker, start follow
 	// streams for new ones, drop streams for vanished pods.
@@ -1051,4 +1056,5 @@ func (s *Shipper) prune(ctx context.Context) {
 	if n > 0 {
 		s.Logger.Debug("logship pruned", "rows", n)
 	}
+	s.pruneRequests(pctx)
 }
