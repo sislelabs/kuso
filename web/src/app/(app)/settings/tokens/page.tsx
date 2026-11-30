@@ -22,7 +22,7 @@ import { cn } from "@/lib/utils";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { AdminTokensSection } from "@/components/settings/AdminTokensSection";
 import { TokenScopeChip, TokenScopeFields } from "@/components/settings/TokenScope";
-import { FULL_SCOPE, type TokenScope } from "@/features/profile/token-scope";
+import { NEW_TOKEN_SCOPE, type TokenScope } from "@/features/profile/token-scope";
 import { useCan, Perms } from "@/features/auth";
 
 // Preset expiry choices. There is no "Never": the server clamps every
@@ -58,7 +58,7 @@ export default function TokensPage() {
   });
 
   const [name, setName] = useState("");
-  const [scope, setScope] = useState<TokenScope>(FULL_SCOPE);
+  const [scope, setScope] = useState<TokenScope>(NEW_TOKEN_SCOPE);
   const [preset, setPreset] = useState<string>("30 days");
   const [customDays, setCustomDays] = useState(30);
   const [issued, setIssued] = useState<IssueTokenResponse | null>(null);
@@ -82,7 +82,7 @@ export default function TokensPage() {
       const r = await issue.mutateAsync({ name: name.trim(), expiresAt: expiresAtFor(), scope });
       setIssued(r);
       setName("");
-      setScope(FULL_SCOPE);
+      setScope(NEW_TOKEN_SCOPE);
     } catch (err) {
       toastError(err, "Failed to issue token");
     }

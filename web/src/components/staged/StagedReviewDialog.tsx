@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { serviceBlast } from "@/lib/blast-radius";
+import { serviceBlast, volumesBlast } from "@/lib/blast-radius";
 import { getService, listBuilds } from "@/features/services/api";
 import { buildsQueryKey, serviceQueryKey } from "@/features/services/hooks";
 import { buildTriggerMessage } from "@/features/services/buildTrigger";
@@ -379,7 +379,7 @@ export function StagedReviewDialog({
                           note={
                             plan.builds && isSourcePatchField(f)
                               ? "Applying starts a build from it; the running pods change when that build deploys."
-                              : serviceBlast(f)?.message
+                              : (f === "volumes" ? volumesBlast(plan.baseline.volumes, plan.target.volumes) : serviceBlast(f))?.message
                           }
                           check={check && <HealthcheckCheckLine check={check} />}
                           error={errors.settings}

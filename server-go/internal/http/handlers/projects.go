@@ -1840,10 +1840,26 @@ func (h *ProjectsHandler) ApplyServiceChanges(w http.ResponseWriter, r *http.Req
 			Pipeline: project,
 			App:      service,
 			Resource: "kusoservice",
-			Message:  fmt.Sprintf("applied staged changes: env %v, patch=%v, note=%q", names, req.Patch != nil, noteForAudit(req.Message)),
+			Message:  stagedAuditMessage(names, req.Patch != nil, noteForAudit(req.Message)),
 		})
 	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+// stagedAuditMessage reads "deployed FOO, BAR and settings: <note>".
+func stagedAuditMessage(names []string, settings bool, note string) string {
+	what := strings.Join(names, ", ")
+	switch {
+	case what == "":
+		what = "settings"
+	case settings:
+		what += " and settings"
+	}
+	msg := "deployed " + what
+	if note != "" {
+		msg += ": " + note
+	}
+	return msg
 }
 
 // noteForAudit caps a user note so one request can't bloat the audit row.

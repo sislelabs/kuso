@@ -162,6 +162,11 @@ export interface SectionProps {
   canExec?: boolean;
 }
 
+// SettingsEnvContext is the environment a cloned service belongs to
+// ("staging" for api-staging), "" for the project's own service. A clone's
+// service-wide settings reach only that environment.
+export const SettingsEnvContext = createContext("");
+
 export const EXEC_LOCK_HINT =
   "Only a project admin can change this: it picks code that runs with the service's secrets.";
 
@@ -358,6 +363,7 @@ export function Section({
   tone?: "default" | "danger";
 }) {
   const headingId = useId();
+  const cloneOf = useContext(SettingsEnvContext);
   const st = useContext(SettingsSaveContext)?.status(id);
   const staged = !!st && st.mode === "staged" && st.dirty;
   const commit: CommitMode | null = st?.mode === "staged" ? "staged" : st?.mode === "immediate" || applies === "now" ? "now" : null;
@@ -396,7 +402,11 @@ export function Section({
             {staged ? <StagedChip /> : commit && <CommitModeChip mode={commit} />}
             {scope !== "none" && (
               <span className="text-xs text-[var(--text-tertiary)]">
-                {scope === "all" ? "Applies to all environments" : `Only the ${scope.env} environment`}
+                {scope !== "all"
+                  ? `Only the ${scope.env} environment`
+                  : cloneOf
+                    ? `Only ${cloneOf}`
+                    : "Applies to all environments"}
               </span>
             )}
             {status && (

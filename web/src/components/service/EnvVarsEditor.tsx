@@ -93,6 +93,7 @@ import {
 } from "@/components/service/envvars/refCatalog";
 import { restartNote, type RestartImpact } from "@/components/service/envvars/restartImpact";
 import { addonPageHref, servicePageHref } from "@/components/service/workspace/hrefs";
+import { isProductionResource } from "@/lib/env-group";
 import { claimEscape } from "@/lib/escape-layer";
 
 // Row + the pure transform helpers live in ./envVarTransforms; raw-mode
@@ -257,7 +258,10 @@ export function EnvVarsEditor({
   const execNames = useExecEnvNames(canWrite && !canExec).data;
   // Reading the example file is an editor action server-side (it may hold
   // real values); image services have no repo to read it from.
-  const svcSpec = useService(project, service).data?.spec;
+  const svcCR = useService(project, service).data;
+  const svcSpec = svcCR?.spec;
+  // An env-group copy (api-staging) is its environment's own service.
+  const clone = !!svcCR && !isProductionResource(svcCR.metadata.labels);
   const canImportExample = canWriteEnv && !!svcSpec && svcSpec.runtime !== "image";
   const [rows, setRows] = useState<Row[]>([]);
   // Latest rows for callbacks that run after a blur settles.
@@ -1411,9 +1415,13 @@ export function EnvVarsEditor({
           {envScope !== "production" && (
             <VarBadge
               tone="warn"
-              title={`Service variables apply to every environment. Values only for ${envScope} show a "${envScope} only" badge.`}
+              title={
+                clone
+                  ? `${service} is ${envScope}'s own copy: its variables reach no other environment.`
+                  : `Service variables apply to every environment. Values only for ${envScope} show a "${envScope} only" badge.`
+              }
             >
-              all environments
+              {clone ? `only ${envScope}` : "all environments"}
             </VarBadge>
           )}
           {masked && (

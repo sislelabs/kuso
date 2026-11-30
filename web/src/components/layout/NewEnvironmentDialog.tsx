@@ -18,6 +18,9 @@ import { Plus, Database, Share2, Sparkles, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { isProductionResource } from "@/lib/env-group";
+import Link from "next/link";
+import { servicePageHref } from "@/components/service/workspace/hrefs";
+import { serviceShortName } from "@/lib/utils";
 import { ServiceEnvironmentForm } from "./ServiceEnvironmentForm";
 
 interface Props {
@@ -176,8 +179,24 @@ export function NewEnvironmentDialog({ project, open, onClose, onCreated }: Prop
           <div className="flex-1 space-y-3 overflow-y-auto p-4">
             <ul className="space-y-1 rounded-md border border-[var(--warning)]/40 bg-[var(--warning-subtle)] p-3 font-mono text-xs text-[var(--text-primary)]">
               {(warned.warnings ?? []).map((w) => (
-                <li key={w} className="break-all">
+                <li key={w} className="[overflow-wrap:anywhere]">
                   {w}
+                  {warnedService(w, services.map((s) => serviceShortName(project, s.metadata.name)), warned.name) && (
+                    <>
+                      {" "}
+                      <Link
+                        href={servicePageHref(
+                          project,
+                          warnedService(w, services.map((s) => serviceShortName(project, s.metadata.name)), warned.name) ?? "",
+                          { env: warned.name, tab: "variables" },
+                        )}
+                        onClick={finish}
+                        className="font-sans font-medium underline underline-offset-2 hover:text-[var(--link)]"
+                      >
+                        Open variables
+                      </Link>
+                    </>
+                  )}
                 </li>
               ))}
             </ul>
@@ -186,7 +205,7 @@ export function NewEnvironmentDialog({ project, open, onClose, onCreated }: Prop
                 <p className="font-medium text-[var(--text-primary)]">Rewritten to point at the clones</p>
                 <ul className="mt-1 space-y-0.5 font-mono text-xs">
                   {warned.rewrittenEnvVars.map((r) => (
-                    <li key={r} className="break-all">
+                    <li key={r} className="[overflow-wrap:anywhere]">
                       {r}
                     </li>
                   ))}
@@ -362,10 +381,11 @@ export function NewEnvironmentDialog({ project, open, onClose, onCreated }: Prop
                   </ul>
                   <p className="flex items-start gap-1.5 text-xs text-[var(--text-tertiary)]">
                     <Share2 className="mt-0.5 h-3 w-3 shrink-0" />
-                    Tip: caches (redis, nats, memcached) are typically safe to share. Stateful
-                    stores (postgres, mongodb, mysql) usually want{" "}
-                    <span className="font-medium">fresh</span> so a staging migration doesn&apos;t
-                    corrupt production.
+                    <span>
+                      Tip: caches (redis, nats, memcached) are typically safe to share. Stateful stores (postgres,
+                      mongodb, mysql) usually want <span className="font-medium">fresh</span> so a staging migration
+                      doesn&apos;t corrupt production.
+                    </span>
                   </p>
                 </div>
               )}
@@ -409,6 +429,14 @@ export function NewEnvironmentDialog({ project, open, onClose, onCreated }: Prop
       </DialogContent>
     </Dialog>
   );
+}
+
+// warnedService is the new environment's service a warning ("api-staging:
+// 2 secret(s) …", "api: API_URL still points …") is about.
+function warnedService(warning: string, shorts: readonly string[], env: string): string | undefined {
+  const name = warning.split(":", 1)[0];
+  if (shorts.includes(name)) return `${name}-${env}`;
+  return shorts.some((s) => `${s}-${env}` === name) ? name : undefined;
 }
 
 function PolicyBtn({

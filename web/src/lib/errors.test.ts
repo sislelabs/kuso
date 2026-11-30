@@ -114,3 +114,23 @@ describe("toastError", () => {
     expect(opts.description).toBeUndefined();
   });
 });
+
+describe("a reason behind wrap prefixes", () => {
+  const volume =
+    'projects: invalid: volume "data" is ReadWriteOnce, so only one replica can use it, but the service scales to 5; set min and max replicas to 1 (kuso service set --replicas 1 --max-replicas 1), or use a ReadWriteMany volume';
+
+  it("is shown, without the prefixes", () => {
+    expect(describeError(err(400, { error: volume }), FB)).toMatch(/^Volume "data" is ReadWriteOnce, so only one replica/);
+    expect(describeError(err(400, { error: `patch service: ${volume}` }), FB)).toMatch(/^Volume "data"/);
+    expect(describeError(err(400, { error: `bad request: ${volume}` }), FB)).toMatch(/^Volume "data"/);
+  });
+
+  it("keeps a colon that is part of the reason", () => {
+    expect(describeError(err(400, { error: "port: must be a number" }), FB)).toBe("Port: must be a number.");
+    expect(describeError(err(404, { error: "not found" }), FB)).toMatch(/no longer exists/);
+  });
+
+  it("doesn't call a wrong password a missing permission", () => {
+    expect(describeError(err(403, { error: "current password incorrect" }), FB)).toBe("Current password incorrect.");
+  });
+});
