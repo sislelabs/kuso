@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { VulnImageReport } from "@/features/vulns";
-import { summarizeVulns } from "./fleetPanels";
+import { summarizeFleetUptime, summarizeVulns } from "./fleetPanels";
 
 const counts = (critical: number, high: number) => ({ critical, high, medium: 0, low: 0, unknown: 0, fixableCritical: critical, fixableHigh: 0 });
 const img = (o: Partial<VulnImageReport> & { digest: string; c: [number, number]; status?: string }): VulnImageReport =>
@@ -26,5 +26,14 @@ describe("summarizeVulns", () => {
     expect(s.other).toEqual({ critical: 11, high: 3 });
     expect(s.worst?.label).toBe("b / api");
     expect(s.worst?.href).toBe("/projects/b?service=api&tab=vulnerabilities");
+  });
+});
+
+describe("summarizeFleetUptime", () => {
+  it("adds up every project and names the failing checks", () => {
+    const check = (service: string, state: string) => ({ service, env: "e", state, url: "" });
+    expect(
+      summarizeFleetUptime({ enabled: true, projects: { a: [check("web", "up")], b: [check("api", "down"), check("job", "paused")], c: [] } }),
+    ).toEqual({ enabled: true, up: 1, checked: 2, bad: [{ project: "b", service: "api" }] });
   });
 });

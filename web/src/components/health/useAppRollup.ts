@@ -3,32 +3,32 @@
 import { useQuery } from "@tanstack/react-query";
 import { ApiError } from "@/lib/api-client";
 import { listAddons, useProjectsSummary } from "@/features/projects";
-import { getProjectUptime } from "@/features/uptime";
-import { getProjectErrorSummary } from "@/features/services";
+import { getFleetUptime } from "@/features/uptime";
+import { getFleetErrorSummary } from "@/features/services";
 import { buildAppRollup, type AppRollup, type ProjectProbe } from "./appRollup";
 
-// Projects probed at once. Each probe is three light requests, so this
-// caps the burst at 12 in flight however many projects there are.
+// Projects probed at once.
 const PROBE_CONCURRENCY = 4;
 
-async function probeProject(project: string): Promise<ProjectProbe> {
-  const [addons, uptime, errors] = await Promise.all([
-    listAddons(project).catch(() => null),
-    getProjectUptime(project).catch(() => null),
-    getProjectErrorSummary(project, "24h").catch((e: unknown) =>
-      e instanceof ApiError && e.status === 404 ? ("unsupported" as const) : null,
-    ),
-  ]);
-  return { project, addons, uptime, errors };
-}
-
 export async function probeAll(projects: string[], concurrency = PROBE_CONCURRENCY): Promise<ProjectProbe[]> {
+  const [uptime, errors] = await Promise.all([
+    getFleetUptime().catch(() => null),
+    getFleetErrorSummary("24h").catch((e: unknown) => (e instanceof ApiError && e.status === 404 ? ("unsupported" as const) : null)),
+  ]);
   const out: ProjectProbe[] = new Array(projects.length);
   let next = 0;
   const worker = async () => {
     while (next < projects.length) {
       const i = next++;
-      out[i] = await probeProject(projects[i]);
+      const project = projects[i];
+      const checks = uptime?.projects[project];
+      const services = errors === "unsupported" ? undefined : errors?.projects[project];
+      out[i] = {
+        project,
+        addons: await listAddons(project).catch(() => null),
+        uptime: uptime && checks ? { enabled: uptime.enabled, services: checks } : null,
+        errors: errors === "unsupported" ? errors : errors && services ? { since: errors.since, services } : null,
+      };
     }
   };
   await Promise.all(Array.from({ length: Math.min(concurrency, projects.length) }, worker));
@@ -45,9 +45,9 @@ export interface AppRollupState {
 }
 
 // useAppRollup composes the app-level rollup client-side: the batched
-// /api/projects/summary (shared with the projects dashboard cache) plus
-// one bounded, slow-polling sweep of per-project probes. A server-side
-// rollup endpoint would replace the sweep.
+// /api/projects/summary (shared with the projects dashboard cache), the
+// fleet uptime and errors reads, and one bounded, slow-polling sweep of
+// each project's addons.
 export function useAppRollup(): AppRollupState {
   const summary = useProjectsSummary();
   const projects = (summary.data ?? []).map((i) => i.project.metadata.name).sort();

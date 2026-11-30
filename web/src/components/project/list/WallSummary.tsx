@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import type { ProjectsPulse } from "@/features/projects";
 import type { AttentionItem } from "./fleetModel";
 import { formatBytes } from "./projectCardModel";
-import { DEFAULT_PANELS, PANELS, type FleetBackups, type FleetUptime, type FleetVulns, type PanelKey } from "./fleetPanels";
+import { DEFAULT_PANELS, PANELS, type FleetBackups, type FleetRead, type FleetUptime, type FleetVulns, type PanelKey } from "./fleetPanels";
 
 const inlineLink =
   "rounded-sm text-[var(--text-primary)] underline decoration-[var(--border-strong)] underline-offset-[3px] outline-none hover:decoration-[var(--text-primary)] focus-visible:ring-2 focus-visible:ring-[var(--ring)]";
@@ -72,6 +72,13 @@ const big = "whitespace-nowrap font-display text-[17px] font-semibold leading-ti
 const unit = "font-sans text-[13px] font-medium text-[var(--text-tertiary)] [font-stretch:100%]";
 const small = "truncate text-xs text-[var(--text-tertiary)]";
 
+const note = "truncate text-xs text-[var(--warning)]";
+
+// The last refresh failed: the figure above is missing or from before it.
+function StaleNote({ missing = false }: { missing?: boolean }) {
+  return <div className={note}>{missing ? "couldn't be read" : "last refresh failed"}</div>;
+}
+
 function compact(n: number): string {
   if (n >= 10_000) return `${Math.round(n / 1000)}k`;
   if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
@@ -97,12 +104,14 @@ export function FleetStrip({
   stopped,
   broken,
   errors,
+  errorsFailed,
+  errorsStale,
   topErrorProject,
   pulse,
   capacity,
   fallbackLastDeploy,
   vulns,
-  uptime,
+  uptime: uptimeRead,
   backups,
 }: {
   panels: readonly PanelKey[];
@@ -112,14 +121,18 @@ export function FleetStrip({
   stopped: number;
   broken: boolean;
   errors: number | undefined;
+  errorsFailed: readonly string[];
+  errorsStale: boolean;
   topErrorProject: { name: string; count: number } | undefined;
   pulse: ProjectsPulse | undefined;
   capacity: FleetStripCapacity | undefined;
   fallbackLastDeploy: { name: string; at: string } | undefined;
-  vulns: FleetVulns | undefined;
-  uptime: FleetUptime | undefined;
+  vulns: FleetRead<FleetVulns>;
+  uptime: FleetRead<FleetUptime>;
   backups: FleetBackups | undefined;
 }) {
+  const uptime = uptimeRead.data;
+  const errorsPartial = errorsStale || errorsFailed.length > 0;
   const requests = pulse?.requestsAvailable ? pulse.requests : undefined;
   const requestTotal = requests ? requests.reduce((n, [, v]) => n + v, 0) * ((pulse?.stepSeconds ?? 600) / 60) : undefined;
   const deploys = pulse?.deploys ?? [];
@@ -164,7 +177,7 @@ export function FleetStrip({
             <div
               className={cn(
                 big,
-                errors === 0 && "text-[var(--success)]",
+                errors === 0 && !errorsPartial && "text-[var(--success)]",
                 errors !== undefined && errors > 0 && "text-[var(--danger)]",
               )}
             >
@@ -182,6 +195,13 @@ export function FleetStrip({
                 "errors, last 24h"
               )}
             </div>
+            {errorsFailed.length > 0 ? (
+              <div className={note} title={errorsFailed.join(", ")}>
+                {errorsFailed.length} {errorsFailed.length === 1 ? "project" : "projects"} not counted
+              </div>
+            ) : (
+              errorsStale && <StaleNote />
+            )}
           </div>
         </div>
       )}
@@ -198,7 +218,9 @@ export function FleetStrip({
                 ? "bg-[var(--text-tertiary)]"
                 : uptime.bad.length > 0
                   ? "bg-[var(--danger)]"
-                  : "bg-[var(--success)]",
+                  : uptimeRead.failed
+                    ? "bg-[var(--text-tertiary)]"
+                    : "bg-[var(--success)]",
             )}
           />
           <div className="min-w-0">
@@ -231,6 +253,7 @@ export function FleetStrip({
                 "every check passing"
               )}
             </div>
+            {uptimeRead.failed && <StaleNote missing={!uptime} />}
           </div>
         </div>
       )}
@@ -325,7 +348,8 @@ export function FleetStrip({
 
 // CVE totals for production, with staging and addons as a second line.
 // The cell opens the worst production image's vulnerabilities.
-function CvesCell({ vulns }: { vulns: FleetVulns | undefined }) {
+function CvesCell({ vulns: read }: { vulns: FleetRead<FleetVulns> }) {
+  const vulns = read.data;
   const prod = vulns?.production;
   const showCritical = !prod || prod.critical > 0;
   const n = prod ? (showCritical ? prod.critical : prod.high) : undefined;
@@ -333,13 +357,14 @@ function CvesCell({ vulns }: { vulns: FleetVulns | undefined }) {
   const otherN = vulns ? vulns.other.critical : 0;
   const body = (
     <div className="min-w-0">
-      <div className={cn(big, prod && prod.critical > 0 && "text-[var(--danger)]", clean && "text-[var(--success)]")}>
+      <div className={cn(big, prod && prod.critical > 0 && "text-[var(--danger)]", clean && !read.failed && "text-[var(--success)]")}>
         {n === undefined ? "—" : n}
         <span className={unit}> {clean ? "CVEs in production" : showCritical ? "critical in production" : "high in production"}</span>
       </div>
       <div className={small}>
         {!vulns ? "CVEs in running images" : otherN > 0 ? `+${otherN} in staging & addons` : clean ? `none critical or high in ${prod?.images ?? 0} images` : "none in staging & addons"}
       </div>
+      {read.failed && <StaleNote missing={!vulns} />}
     </div>
   );
   if (!vulns?.worst) return <div className={cell}>{body}</div>;
