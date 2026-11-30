@@ -101,7 +101,15 @@ exit $rc
 {{- end -}}
 
 {{/*
-Ingress backend Service for sleep/stop routing. In the activator's own
+"true" when the env's Ingress routes to the activator: it sleeps, is
+stopped, or is in maintenance (pods keep running; only routing changes).
+*/}}
+{{- define "kusoenvironment.useActivator" -}}
+{{- if or (and .Values.sleep .Values.sleep.enabled) .Values.autoSleep .Values.stopped (and .Values.maintenance .Values.maintenance.enabled) -}}true{{- end -}}
+{{- end -}}
+
+{{/*
+Ingress backend Service for sleep/stop/maintenance routing. In the activator's own
 namespace that's kuso-activator itself; elsewhere it's the per-env
 ExternalName mirror rendered by activator-service.yaml.
 */}}

@@ -137,6 +137,13 @@ platformApiEgress: false
 # service. Mirrors KusoService.spec.stopped.
 stopped: false
 
+# maintenance: while enabled, the Ingress routes to the activator, which
+# answers 503 with the message. Must never reach the pod template.
+#   enabled: true
+#   message: "Back at 14:00 UTC"
+#   retryAfterSeconds: 600
+maintenance: {}
+
 # tlsEnabled: when true, attach cert-manager.io/cluster-issuer annotation and
 # request a per-host cert via Ingress.spec.tls. Defaults to true; override to
 # false on bare-IP installs without cert-manager.

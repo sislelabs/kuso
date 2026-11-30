@@ -233,6 +233,11 @@ export interface KusoEnvironmentSpec {
   // TLS secret (Let's Encrypt can't HTTP-01 a wildcard).
   wildcardDomains?: { host: string; tlsSecret?: string }[];
   tlsEnabled?: boolean;
+  // Set while the env sits behind a password: its own, or the project's
+  // preview Secret.
+  basicAuthSecret?: string;
+  // Visitors get a 503 page while enabled; pods keep running.
+  maintenance?: { enabled?: boolean; message?: string; retryAfterSeconds?: number };
   // envFromSecrets is the list of Kubernetes Secret names that get
   // envFrom-mounted into every pod for this env. The server stamps
   // every project addon's "<addon>-conn" secret into here at create
@@ -302,7 +307,7 @@ export interface KusoEnvironmentSummary {
   metadata: SummaryMeta;
   spec: Pick<
     KusoEnvironmentSpec,
-    "project" | "service" | "kind" | "branch" | "host" | "additionalHosts" | "tlsEnabled" | "envFromSecrets"
+    "project" | "service" | "kind" | "branch" | "host" | "additionalHosts" | "tlsEnabled" | "envFromSecrets" | "maintenance"
   > & { image?: { tag?: string } };
   status?: KusoEnvironment["status"];
 }

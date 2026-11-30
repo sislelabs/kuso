@@ -21,6 +21,7 @@ import (
 // Pause reasons.
 const (
 	PausedStopped      = "stopped"
+	PausedMaintenance  = "maintenance"
 	PausedAsleep       = "asleep"
 	PausedNoImage      = "no-image"
 	PausedScaledToZero = "scaled-to-zero"
@@ -141,6 +142,8 @@ func BuildTargets(
 			t.Unknown = true
 		case env.Spec.Stopped || svc.Spec.Stopped:
 			t.Paused = PausedStopped
+		case env.Spec.InMaintenance():
+			t.Paused = PausedMaintenance
 		case !w.Exists:
 			t.Paused = PausedNoDeployment
 		case w.Replicas == 0 && env.Annotations[scaledown.PreSleepReplicasAnnotation] != "":

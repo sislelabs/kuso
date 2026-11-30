@@ -95,3 +95,24 @@ func EnvScopeSecretName(project, service, scope string) string {
 	}
 	return EnvSecretName(project, service, scope)
 }
+
+// IngressAuthSecretName is the Secret holding an env's own ingress
+// password (htpasswd under key "users"). Keyed on the env CR name.
+func IngressAuthSecretName(envCR string) string {
+	return envCR + ingressAuthSuffix
+}
+
+// IsIngressAuthSecretName reports whether name is reserved for a managed
+// ingress password.
+func IsIngressAuthSecretName(name string) bool {
+	return strings.HasSuffix(name, ingressAuthSuffix)
+}
+
+const ingressAuthSuffix = "-ingress-auth"
+
+// IngressAuthHeader is the request header the env's basicAuth middleware
+// sets once the password checked out. MUST match headerField in the
+// kusoenvironment chart.
+func IngressAuthHeader(marker string) string {
+	return "X-Kuso-Access-" + marker
+}

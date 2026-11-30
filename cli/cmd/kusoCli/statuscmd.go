@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"kuso/pkg/kusoApi"
+
 	"github.com/spf13/cobra"
 )
 
@@ -88,6 +90,9 @@ var statusCmd = &cobra.Command{
 					Kind    string `json:"kind"`
 					Host    string `json:"host"`
 					Branch  string `json:"branch"`
+					// Set only when the env is protected / in maintenance.
+					BasicAuthSecret string                  `json:"basicAuthSecret,omitempty"`
+					Maintenance     *kusoApi.EnvMaintenance `json:"maintenance,omitempty"`
 				} `json:"spec"`
 				Status map[string]any `json:"status"`
 			} `json:"environments"`
@@ -167,7 +172,8 @@ var statusCmd = &cobra.Command{
 				state, _ := e.Status["state"].(string)
 				stateCol := ""
 				if state != "" {
-					stateCol = fmt.Sprintf("  state=%s (%s)", state, serviceStatusLabel(state))
+					maint := map[string]any{"maintenance": map[string]any{"enabled": e.Spec.Maintenance != nil && e.Spec.Maintenance.Enabled}}
+					stateCol = fmt.Sprintf("  state=%s (%s)", state, envStatusLabel(maint, e.Status))
 				}
 				fmt.Printf("  %s  %-10s replicas=%s%s\n", e.Spec.Kind, phase, replicaInfo, stateCol)
 				// The plain-language reason for any state that isn't Live,
@@ -178,6 +184,16 @@ var statusCmd = &cobra.Command{
 				}
 				for _, line := range envStatusFacts(e.Status, time.Now()) {
 					fmt.Printf("    %s\n", line)
+				}
+				if m := e.Spec.Maintenance; m != nil && m.Enabled {
+					line := "maintenance on: visitors get a 503"
+					if m.Message != "" {
+						line += " (" + m.Message + ")"
+					}
+					fmt.Printf("    %s\n", line)
+				}
+				if e.Spec.BasicAuthSecret != "" {
+					fmt.Printf("    password protected\n")
 				}
 				if url != "" {
 					fmt.Printf("    %s\n", url)

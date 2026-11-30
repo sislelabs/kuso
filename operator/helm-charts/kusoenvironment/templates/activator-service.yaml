@@ -1,5 +1,5 @@
 {{- $activatorNs := "kuso" -}}
-{{- $useActivator := or (and .Values.sleep .Values.sleep.enabled) .Values.autoSleep .Values.stopped -}}
+{{- $useActivator := include "kusoenvironment.useActivator" . -}}
 {{- if and $useActivator
       (ne .Release.Namespace $activatorNs)
       (not (eq (default "" .Values.runtime) "worker"))

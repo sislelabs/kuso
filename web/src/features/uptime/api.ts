@@ -73,6 +73,8 @@ function pausedLabel(reason: string | undefined): string {
       return "Not deployed";
     case "stopped":
       return "Stopped";
+    case "maintenance":
+      return "Maintenance";
     case "asleep":
       return "Asleep";
     default:

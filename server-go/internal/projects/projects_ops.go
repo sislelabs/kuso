@@ -333,6 +333,9 @@ func validatePreviewAuthSecret(name string) error {
 	if len(name) > 253 || !previewAuthSecretRE.MatchString(name) || strings.HasPrefix(name, "kuso-") {
 		return fmt.Errorf("%w: previews basicAuthSecret %q must be a Secret name in the project's namespace (not kuso-*)", ErrInvalid, name)
 	}
+	if kube.IsIngressAuthSecretName(name) {
+		return fmt.Errorf("%w: previews basicAuthSecret %q is an environment's own password; create a separate Secret", ErrInvalid, name)
+	}
 	return nil
 }
 

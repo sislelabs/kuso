@@ -190,12 +190,13 @@ var getServicesCmd = &cobra.Command{
 				repo := mapAt(spec, "repo")
 				short := stripPrefix(resourceName(s), args[0]+"-")
 				status := mapAt(prod[resourceName(s)], "status")
+				prodSpec := mapAt(prod[resourceName(s)], "spec")
 				t.Append([]string{
 					short,
 					asString(spec["runtime"]),
 					asString(spec["port"]),
 					asString(repo["path"]),
-					serviceStatusLabel(asString(status["state"])),
+					envStatusLabel(prodSpec, status),
 					envStatusShortReason(status),
 				})
 			}
@@ -249,7 +250,7 @@ var getEnvsCmd = &cobra.Command{
 					envGroupOf(e),
 					asString(spec["branch"]),
 					asString(spec["host"]),
-					serviceStatusLabel(asString(status["state"])),
+					envStatusLabel(spec, status),
 					envStatusShortReason(status),
 				})
 			}

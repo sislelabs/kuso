@@ -42,6 +42,17 @@ func serviceStatusLabel(state string) string {
 	return state
 }
 
+// envStatusLabel is serviceStatusLabel with maintenance folded in: a live
+// env reads "Maintenance", any other state keeps its own label. Mirrors
+// deriveServiceStatus in nodeStatus.ts.
+func envStatusLabel(spec, status map[string]any) string {
+	state := asString(status["state"])
+	if state == "running" && envInMaintenance(spec) {
+		return "Maintenance"
+	}
+	return serviceStatusLabel(state)
+}
+
 // serverStateCause names the cause a label hides: crashloops and failed
 // builds are both "Failing". Mirrors serverStateCause in status.ts.
 func serverStateCause(state string) string {

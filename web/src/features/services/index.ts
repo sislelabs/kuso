@@ -23,6 +23,8 @@ export {
   useCronSource,
   useStorageClasses,
   useEnvDomainMutations,
+  useEnvAccess,
+  useEnvAccessMutations,
   serviceQueryKey,
   serviceEnvQueryKey,
   buildsQueryKey,
@@ -73,6 +75,9 @@ export type {
   KusoRun,
   CreateRunRequest,
   StorageClassOption,
+  EnvAccess,
+  EnvMaintenance,
+  EnvPasswordResult,
 } from "./api";
 export {
   deriveServiceStatus,

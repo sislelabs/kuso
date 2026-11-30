@@ -31,6 +31,7 @@ import {
   HeartPulse,
   BellRing,
   Puzzle,
+  Lock,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -60,6 +61,7 @@ import { StagedChangesBar } from "@/components/staged/StagedChangesBar";
 import { overlaySettings } from "@/components/staged/plan";
 import { SourceSection } from "./settings/SourceSection";
 import { DomainsCard, useCertIssuer } from "./settings/DomainsCard";
+import { AccessSection } from "./settings/AccessSection";
 import { IntegrationsSection } from "./settings/IntegrationsSection";
 import { NetworkingSection } from "./settings/NetworkingSection";
 import { ScaleSection } from "./settings/ScaleSection";
@@ -91,6 +93,7 @@ interface Props {
 const SECTIONS = [
   { id: "source", label: "Source", icon: Github },
   { id: "domains", label: "Domains", icon: Globe },
+  { id: "access", label: "Access", icon: Lock },
   { id: "networking", label: "Networking", icon: Network },
   { id: "scale", label: "Scale", icon: Layers3 },
   { id: "sleep", label: "Sleep", icon: Moon },
@@ -111,6 +114,7 @@ const SECTIONS = [
 const SECTION_KEYWORDS: Record<string, string> = {
   source: "repo repository branch git github gitlab token root directory monorepo watch paths deploy hook slug rename display name",
   domains: "domain hostname dns tls https certificate url",
+  access: "password protect basic auth private maintenance mode 503",
   networking: "port internal public expose protocol",
   scale: "replicas autoscale cpu memory size resources instances",
   sleep: "idle scale to zero wake",
@@ -342,6 +346,7 @@ export function ServiceSettingsPanel({ project, service, svc, env }: Props) {
   // services have nothing to check. Domains need a public ingress.
   const uptimeApplies = state.runtime !== "worker" && !state.internal;
   const domainsApply = !baseline.internal;
+  const accessApplies = state.runtime !== "worker" && !baseline.internal;
   // Workers have no port, so the chart renders no probes at all.
   const healthcheckApplies = state.runtime !== "worker";
   // Sign-in helpers need a public URL for the OAuth callback.
@@ -351,6 +356,7 @@ export function ServiceSettingsPanel({ project, service, svc, env }: Props) {
       (s.id !== "uptime" || uptimeApplies) &&
       (s.id !== "integrations" || integrationsApply) &&
       (s.id !== "domains" || domainsApply) &&
+      (s.id !== "access" || accessApplies) &&
       (s.id !== "healthcheck" || healthcheckApplies),
   );
 
@@ -406,6 +412,17 @@ export function ServiceSettingsPanel({ project, service, svc, env }: Props) {
             />
             {domainsApply && (
               <DomainsCard
+                project={project}
+                service={service}
+                envName={envName}
+                env={activeEnv}
+                envLoading={envs.isLoading}
+                canWrite={canWrite}
+              />
+            )}
+            {accessApplies && (
+              <AccessSection
+                key={activeEnv?.metadata.name ?? envName}
                 project={project}
                 service={service}
                 envName={envName}

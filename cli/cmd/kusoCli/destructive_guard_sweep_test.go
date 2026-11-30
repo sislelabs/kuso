@@ -92,6 +92,9 @@ var guardedCommands = []struct {
 	{"node cleanup", nodeCleanupCmd, []string{"recoverable"}},
 	{"revision revert", revisionRevertCmd, []string{"overwritten"}},
 	{"addon-backup unschedule", addonBackupUnscheduleCmd, []string{"no new backups"}},
+	{"environment protect", environmentProtectCmd, []string{"Authorization"}},
+	{"environment unprotect", environmentUnprotectCmd, []string{"public"}},
+	{"environment maintenance on", environmentMaintenanceOnCmd, []string{"503"}},
 	{"vulns ignore rm", vulnsIgnoreRmCmd, []string{"deploy gate"}},
 }
 

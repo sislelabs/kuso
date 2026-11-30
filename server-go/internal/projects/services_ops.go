@@ -1687,7 +1687,14 @@ func (s *Service) RenameService(ctx context.Context, project, oldName, newName s
 		newEnv.Spec.Host = newHost
 		newEnv.Spec.EnvVars = renameSecretRefs(oldEnv.Spec.EnvVars, secretRename)
 		newEnv.Spec.EnvFromSecrets = renameSecretList(oldEnv.Spec.EnvFromSecrets, secretRename)
-		if _, err := s.Kube.CreateKusoEnvironment(ctx, ns, newEnv); err != nil {
+		if oldEnv.Spec.BasicAuthSecret == kube.IngressAuthSecretName(oldEnv.Name) {
+			newEnv.Spec.BasicAuthSecret = kube.IngressAuthSecretName(newEnvName)
+		}
+		createdEnv, err := s.Kube.CreateKusoEnvironment(ctx, ns, newEnv)
+		if err == nil {
+			err = s.copyIngressAuthForRename(ctx, ns, project, &oldEnv, createdEnv)
+		}
+		if err != nil {
 			// Best-effort cleanup so we don't half-rename. The new
 			// service CR is also rolled back to keep the rename
 			// transactional from the caller's POV.

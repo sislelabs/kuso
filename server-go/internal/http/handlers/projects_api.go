@@ -85,6 +85,10 @@ type ProjectsAPI interface {
 	AddEnvDomain(ctx context.Context, project, service, envName, host, tlsSecret string) (*kube.KusoEnvironment, error)
 	RemoveEnvDomain(ctx context.Context, project, service, envName, host string) (*kube.KusoEnvironment, error)
 	SetEnvDomains(ctx context.Context, project, service, envName string, hosts []string) (*kube.KusoEnvironment, error)
+	GetEnvAccess(ctx context.Context, project, service, envName string) (*projects.EnvAccess, error)
+	SetEnvPassword(ctx context.Context, project, service, envName string, req projects.SetEnvPasswordRequest) (*projects.SetEnvPasswordResult, error)
+	ClearEnvPassword(ctx context.Context, project, service, envName string) error
+	SetEnvMaintenance(ctx context.Context, project, service, envName string, req projects.EnvMaintenance) (*projects.EnvMaintenance, error)
 	SetEnvScopedVar(ctx context.Context, project, service, envName, name string, req projects.SetEnvVarRequest) (*kube.KusoEnvironment, error)
 	UnsetEnvScopedVar(ctx context.Context, project, service, envName, name string) (*kube.KusoEnvironment, error)
 

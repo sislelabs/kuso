@@ -521,6 +521,11 @@ func (s *Service) deleteEnvironment(ctx context.Context, project, env string, fo
 				"project", project, "env", env, "service", svcShort, "err", cerr)
 		}
 	}
+	// The env's own ingress password. Its owner reference covers deletes
+	// that bypass this cascade.
+	if aerr := s.deleteIngressAuthSecret(ctx, ns, project, env); aerr != nil {
+		cleanupFail("Secret", kube.IngressAuthSecretName(env), aerr)
+	}
 	// Phase 5: delete the cert-manager TLS Secrets for this env. The
 	// kusoenvironment Ingress only carries the cert-manager.io/cluster-issuer
 	// annotation — cert-manager (not helm) creates the backing Certificate

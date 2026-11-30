@@ -30,6 +30,7 @@ const (
 	revOpEnvDomains       = "environment.domains"
 	revOpEnvOverrides     = "environment.overrides"
 	revOpEnvBranch        = "environment.branch"
+	revOpEnvAccess        = "environment.access"
 )
 
 // revisionSnapshot is the stored shape for every mutation except

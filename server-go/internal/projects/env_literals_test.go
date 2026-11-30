@@ -30,6 +30,8 @@ import (
 //     Autoscaling, SpreadPolicy — computed/env-scoped, not a 1:1 service copy.
 //   - AdditionalHosts/TLSHosts/WildcardDomains — per-env (custom envs get
 //     ONLY their own host; see the AddEnvironment comment).
+//   - BasicAuthSecret/BasicAuthMarker/Maintenance — per-env access settings a
+//     new env must never inherit (TestEnvAccess_ClonesStartWithNeither).
 //   - PullRequest/TTL/EnvOverrides/SecretsRev — preview/marker/server state.
 //   - EnvVars/EnvFromSecrets/SharedEnvKeys/SubscribedAddons — resolved
 //     per-env (rescoped, subscription-filtered) rather than copied verbatim.

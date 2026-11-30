@@ -708,6 +708,9 @@ func (h *ExportHandler) Import(w http.ResponseWriter, r *http.Request) {
 		}
 		rewriteEnvSecretRefs(&e.Spec, renameMap)
 		stripServerMeta(&e.ObjectMeta)
+		if warn := resetImportedAccess(&e); warn != "" {
+			out.Warnings = append(out.Warnings, warn)
+		}
 		// Re-attach the ownerRef to the freshly-imported parent service
 		// so kube GC continues to cascade on delete after restore.
 		if parent, gerr := h.Kube.GetKusoService(ctx, ns, e.Spec.Service); gerr == nil && parent != nil {
@@ -1062,4 +1065,17 @@ func (h *ExportHandler) nsFor(ctx context.Context, project string) string {
 		return ns
 	}
 	return h.Namespace
+}
+
+// resetImportedAccess drops an imported env's maintenance mode and points
+// its own password at the Secret name of the (possibly renamed) env. The
+// hash is not in the bundle, so the env answers nobody until a password is
+// set or protection is removed: an imported copy must not come up public.
+func resetImportedAccess(e *kube.KusoEnvironment) string {
+	e.Spec.Maintenance = nil
+	if !kube.IsIngressAuthSecretName(e.Spec.BasicAuthSecret) {
+		return ""
+	}
+	e.Spec.BasicAuthSecret = kube.IngressAuthSecretName(e.Name)
+	return fmt.Sprintf("env %s is password protected and its password is not in the bundle; it stays blocked until you run `kuso environment protect` or `unprotect`", e.Name)
 }
