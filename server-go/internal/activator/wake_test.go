@@ -158,6 +158,9 @@ func TestDoWake_ReadsEnvOnce(t *testing.T) {
 			})
 			dyn.ClearActions()
 			a := New(&kube.Client{Clientset: cs, Dynamic: dyn}, slog.Default())
+			// Dependency wakes read the env too, off the request path.
+			deps := make(chan string, 1)
+			a.wakeDeps = func(_ context.Context, _ *kube.Client, _ *slog.Logger, _, env string, _ time.Time) { deps <- env }
 			if err := a.doWake(context.Background(), ns, name); !errors.Is(err, tc.wantErr) {
 				t.Fatalf("doWake err = %v, want %v", err, tc.wantErr)
 			}
@@ -176,6 +179,11 @@ func TestDoWake_ReadsEnvOnce(t *testing.T) {
 			}
 			if *dep.Spec.Replicas != tc.wantRepl {
 				t.Errorf("replicas = %d, want %d", *dep.Spec.Replicas, tc.wantRepl)
+			}
+			if tc.wantErr == nil {
+				if env := <-deps; env != name {
+					t.Errorf("dependencies woken for %q, want %q", env, name)
+				}
 			}
 		})
 	}

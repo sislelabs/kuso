@@ -494,3 +494,22 @@ func TestStaleVaryMatchesOnlyRequestsLackingVariedHeaders(t *testing.T) {
 		t.Error("an RSC request must not get the stored HTML variant")
 	}
 }
+
+// CON-14: a copy a peer captured earlier must not replace a newer one.
+func TestStaleCache_OlderCopyLoses(t *testing.T) {
+	t.Parallel()
+	c := newStaleCache(1<<20, 1<<20, 1<<20, time.Hour)
+	now := time.Now()
+	put := func(body string, at time.Time) {
+		c.put(&staleEntry{key: "k", env: "e", status: 200, body: []byte(body), stored: at})
+	}
+	put("new", now)
+	put("old", now.Add(-time.Minute))
+	if e, ok := c.get("k", now); !ok || string(e.body) != "new" {
+		t.Fatalf("held entry = %+v, want the newer copy", e)
+	}
+	put("newer", now.Add(time.Second))
+	if e, _ := c.get("k", now); string(e.body) != "newer" {
+		t.Fatalf("held entry = %q, want newer", e.body)
+	}
+}

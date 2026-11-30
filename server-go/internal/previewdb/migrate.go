@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -197,9 +198,25 @@ const (
 // createMigrateJob creates job, or adopts an existing Job of the same name
 // when it is the same run (same nonce and image tag) — a dedupe, whose
 // outcome the caller can wait on. Any other existing Job is an error: its
-// result says nothing about whether THIS migration ran.
+// result says nothing about whether THIS migration ran. A migration of the
+// same env still running (left by a previous process) is waited out first.
 func (c *Cloner) createMigrateJob(ctx context.Context, ns string, job *batchv1.Job) error {
-	_, err := c.Kube.Clientset.BatchV1().Jobs(ns).Create(ctx, job, metav1.CreateOptions{})
+	same := map[string]string{
+		"kuso.sislelabs.com/role":        job.Labels["kuso.sislelabs.com/role"],
+		"kuso.sislelabs.com/clone-addon": job.Labels["kuso.sislelabs.com/clone-addon"],
+		"kuso.sislelabs.com/env":         job.Labels["kuso.sislelabs.com/env"],
+	}
+	prev, err := c.runningJobName(ctx, ns, same)
+	if err != nil {
+		return err
+	}
+	if prev != "" && prev != job.Name {
+		_ = c.waitForJobComplete(ctx, ns, prev, 10*time.Minute)
+		if still, err := c.runningJobName(ctx, ns, same); err != nil || still != "" {
+			return fmt.Errorf("migrate job %s is still running (%v)", prev, err)
+		}
+	}
+	_, err = c.Kube.Clientset.BatchV1().Jobs(ns).Create(ctx, job, metav1.CreateOptions{})
 	if err == nil {
 		return nil
 	}
@@ -217,6 +234,32 @@ func (c *Cloner) createMigrateJob(ctx context.Context, ns string, job *batchv1.J
 		}
 	}
 	return nil
+}
+
+// runningJobName returns the newest unfinished, undeleted Job matching
+// labels, or "".
+func (c *Cloner) runningJobName(ctx context.Context, ns string, labels map[string]string) (string, error) {
+	jobs, err := c.Kube.Clientset.BatchV1().Jobs(ns).List(ctx, metav1.ListOptions{LabelSelector: kube.LabelSelector(labels)})
+	if err != nil {
+		return "", fmt.Errorf("list jobs: %w", err)
+	}
+	var newest *batchv1.Job
+	for i := range jobs.Items {
+		j := &jobs.Items[i]
+		finished := slices.ContainsFunc(j.Status.Conditions, func(cond batchv1.JobCondition) bool {
+			return (cond.Type == batchv1.JobComplete || cond.Type == batchv1.JobFailed) && cond.Status == corev1.ConditionTrue
+		})
+		if finished || j.Status.Succeeded > 0 || j.DeletionTimestamp != nil {
+			continue
+		}
+		if newest == nil || j.CreationTimestamp.After(newest.CreationTimestamp.Time) {
+			newest = j
+		}
+	}
+	if newest == nil {
+		return "", nil
+	}
+	return newest.Name, nil
 }
 
 // uniqueJobName returns "<prefix>-<nonce>" within kube's 63-char name limit.

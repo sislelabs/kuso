@@ -163,6 +163,7 @@ func (s *Service) migrateOneService(ctx context.Context, ns, project, shortServi
 			return kube.ErrAbortRetry
 		}
 		svc.Spec.SharedEnvKeys = append([]string{}, keys...)
+		markPropagation(svc, changedFields{EnvVars: true})
 		return nil
 	})
 	if err != nil {
@@ -171,12 +172,7 @@ func (s *Service) migrateOneService(ctx context.Context, ns, project, shortServi
 		}
 		return nil, fmt.Errorf("update service: %w", err)
 	}
-	if err := s.propagateChangedToEnvs(ctx, ns, project, shortService, updated, changedFields{EnvVars: true}); err != nil {
-		// Best-effort: service spec is the source of truth, next
-		// edit will retry propagation.
-		return updated, nil
-	}
-	return updated, nil
+	return updated, s.propagateChangedToEnvs(ctx, ns, project, shortService, updated, changedFields{EnvVars: true})
 }
 
 // seedSharedEnvKeys persists the mount-all equivalent subscription on a
@@ -231,6 +227,7 @@ func (s *Service) dropAdminKeySubscriptions(ctx context.Context, ns, project, sh
 		svc.Spec.SharedEnvKeys = slices.DeleteFunc(slices.Clone(svc.Spec.SharedEnvKeys), func(k string) bool {
 			return instancesecrets.IsAdminDSNKey(k) && !slices.Contains(available, k)
 		})
+		markPropagation(svc, changedFields{EnvVars: true})
 		return nil
 	})
 	if errors.Is(err, kube.ErrAbortRetry) {

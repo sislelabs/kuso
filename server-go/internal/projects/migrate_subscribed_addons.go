@@ -99,6 +99,7 @@ func (s *Service) migrateOneServiceAddons(ctx context.Context, ns, project, shor
 			return kube.ErrAbortRetry
 		}
 		svc.Spec.SubscribedAddons = append([]string{}, addons...)
+		markPropagation(svc, changedFields{EnvVars: true})
 		return nil
 	})
 	if err != nil {
@@ -107,8 +108,5 @@ func (s *Service) migrateOneServiceAddons(ctx context.Context, ns, project, shor
 		}
 		return nil, fmt.Errorf("update service: %w", err)
 	}
-	if err := s.propagateChangedToEnvs(ctx, ns, project, shortService, updated, changedFields{EnvVars: true}); err != nil {
-		return updated, nil
-	}
-	return updated, nil
+	return updated, s.propagateChangedToEnvs(ctx, ns, project, shortService, updated, changedFields{EnvVars: true})
 }

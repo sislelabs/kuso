@@ -498,11 +498,13 @@ func (s *Service) Update(ctx context.Context, name string, req UpdateProjectRequ
 	s.invalidateNamespace(name)
 	// The env CR carries the project default resolved with the service's
 	// own block, so a new default has to be restamped on every env.
-	// Best-effort like the propagations below.
+	// A failure is owed to the repair loop and reported at the end.
+	var pending []error
 	if requestLimitsChanged {
 		if perr := s.propagateProjectRequestLimits(ctx, name); perr != nil {
 			slog.Warn("propagate requestLimits failed; some envs may still carry the old project default",
 				"project", name, "err", perr)
+			pending = append(pending, perr)
 		}
 	}
 	// Propagate a baseDomain change to every owned env. Without this
@@ -525,8 +527,7 @@ func (s *Service) Update(ctx context.Context, name string, req UpdateProjectRequ
 	}
 	// Propagate a default-branch change to envs still tracking the old
 	// branch. Build promotion filters on env.Spec.Branch, so skipping
-	// this leaves every existing env deploying nothing, silently. Same
-	// best-effort contract as the baseDomain propagation above.
+	// this leaves every existing env deploying nothing, silently.
 	if !req.ClearDefaultRepo && req.DefaultRepo != nil && req.DefaultRepo.DefaultBranch != "" {
 		newBranch := ""
 		if out.Spec.DefaultRepo != nil {
@@ -540,7 +541,11 @@ func (s *Service) Update(ctx context.Context, name string, req UpdateProjectRequ
 			// to re-stamp.
 			slog.Warn("propagate defaultBranch failed; some envs may still track the old branch and will not promote builds",
 				"project", name, "from", prevDefaultBranch, "to", newBranch, "err", perr)
+			pending = append(pending, perr)
 		}
+	}
+	if len(pending) > 0 {
+		return out, fmt.Errorf("%w: %w", ErrPropagationPending, errors.Join(pending...))
 	}
 	return out, nil
 }

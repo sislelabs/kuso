@@ -57,6 +57,8 @@ const wakeOpTimeout = 30 * time.Second
 type Activator struct {
 	kc     *kube.Client
 	logger *slog.Logger
+	// wakeDeps is scaledown.WakeDependencies; a field for tests.
+	wakeDeps func(ctx context.Context, kc *kube.Client, logger *slog.Logger, ns, name string, now time.Time)
 
 	// holdTimeout bounds how long a single request waits for the target
 	// to become Ready before we give up and serve a "still starting"
@@ -204,6 +206,7 @@ func New(kc *kube.Client, logger *slog.Logger) *Activator {
 		),
 		staleWakes: map[string]staleWake{},
 		nowFn:      time.Now,
+		wakeDeps:   scaledown.WakeDependencies,
 	}
 	a.hosts = &hostResolver{
 		// Every env kind: non-production envs (named, env-group clones,
@@ -690,9 +693,12 @@ var errStampFresh = errors.New("activator: activity stamp already fresh")
 func newProxyTransport(retryBudget, headerTimeout time.Duration) http.RoundTripper {
 	dialer := &net.Dialer{Timeout: 2 * time.Second, KeepAlive: 30 * time.Second}
 	base := &http.Transport{
-		Proxy:                 http.ProxyFromEnvironment,
-		DialContext:           dialer.DialContext,
-		MaxIdleConns:          100,
+		Proxy:       http.ProxyFromEnvironment,
+		DialContext: dialer.DialContext,
+		// Go's default of 2 idle connections per host made a busy app dial
+		// for nearly every request until the node ran out of ports.
+		MaxIdleConns:          512,
+		MaxIdleConnsPerHost:   64,
 		IdleConnTimeout:       90 * time.Second,
 		TLSHandshakeTimeout:   5 * time.Second,
 		ExpectContinueTimeout: time.Second,
@@ -962,7 +968,7 @@ func (a *Activator) doWake(ctx context.Context, ns, name string) error {
 	go func() {
 		dctx, cancel := context.WithTimeout(context.Background(), wakeOpTimeout)
 		defer cancel()
-		scaledown.WakeDependencies(dctx, a.kc, a.logger, ns, name, a.now())
+		a.wakeDeps(dctx, a.kc, a.logger, ns, name, a.now())
 	}()
 	return nil
 }

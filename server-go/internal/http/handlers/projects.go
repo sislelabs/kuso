@@ -2441,6 +2441,11 @@ func (h *ProjectsHandler) fail(w http.ResponseWriter, op string, err error) {
 		writeErr(w, http.StatusConflict, err.Error())
 	case errors.Is(err, projects.ErrInvalid):
 		writeErr(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, projects.ErrPropagationPending):
+		// Saved, but some pods still run the old config. The detail names
+		// env CRs and kube errors, so it stays in the log.
+		h.Logger.Warn("projects handler", "op", op, "err", err)
+		writeErr(w, http.StatusServiceUnavailable, projects.ErrPropagationPending.Error())
 	case errors.Is(err, projects.ErrCompositeVarRef):
 		writeErr(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, projects.ErrUnknownVarRef):

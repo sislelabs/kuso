@@ -246,6 +246,9 @@ func (c *staleCache) put(e *staleEntry) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if old, ok := c.entries[e.key]; ok {
+		if old.stored.After(e.stored) {
+			return // a peer's push of an older capture
+		}
 		c.removeLocked(old)
 	}
 	pe := c.envs[e.env]
