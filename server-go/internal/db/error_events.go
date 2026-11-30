@@ -68,6 +68,10 @@ const (
 // sibling test mirrors errorscan's rule (same millisecond, a shared
 // prefix of at least 16 bytes and half the shorter first line). Every
 // reader below applies it to the row aliased e, so counts agree.
+//
+// OFFSET 0 keeps it a per-row probe of the (project, service, ts) index.
+// Without it the planner may turn it into a hash anti-join on pod alone,
+// which is quadratic in the errors per pod.
 const hideSplitContinuation = `NOT EXISTS (
 		SELECT 1 FROM "ErrorEvent" sib
 		 WHERE sib.project = e.project AND sib.service = e.service AND sib.pod = e.pod
@@ -78,7 +82,8 @@ const hideSplitContinuation = `NOT EXISTS (
 		        OR (sib.ts >= e.ts - interval '1 millisecond'
 		            AND length(split_part(e."rawLine", E'\n', 1)) >= 16
 		            AND left(sib."rawLine", greatest(16, least(length(split_part(sib."rawLine", E'\n', 1)), length(split_part(e."rawLine", E'\n', 1))) / 2))
-		              = left(e."rawLine", greatest(16, least(length(split_part(sib."rawLine", E'\n', 1)), length(split_part(e."rawLine", E'\n', 1))) / 2)))))`
+		              = left(e."rawLine", greatest(16, least(length(split_part(sib."rawLine", E'\n', 1)), length(split_part(e."rawLine", E'\n', 1))) / 2))))
+		 OFFSET 0)`
 
 // InsertErrorEvent appends an occurrence row.
 func (d *DB) InsertErrorEvent(ctx context.Context, e ErrorEvent) error {
@@ -303,51 +308,56 @@ func (d *DB) GetErrorGroupDetail(ctx context.Context, project, service, env, fin
 
 // ServiceErrorSummary is one service's error rollup over a window.
 type ServiceErrorSummary struct {
+	Project     string    `json:"project"`
 	Service     string    `json:"service"`
 	Occurrences int64     `json:"occurrences"`
 	Groups      int64     `json:"groups"`
 	LastSeen    time.Time `json:"lastSeen"`
 }
 
-// SummarizeProjectErrors returns per-service error counts for a whole
-// project in one query, so the canvas doesn't fan out one ListErrorGroups
-// call per service. Service is the stored FQ `<project>-<service>` name.
-// Services with no errors in the window are absent. env, when non-empty,
-// restricts to one environment like ListErrorGroups.
+// SummarizeErrors returns per-service error counts for whole projects in
+// one query, so the canvas and the home page don't fan out one
+// ListErrorGroups call per service. Service is the stored FQ
+// `<project>-<service>` name. Services with no errors in the window are
+// absent. env, when non-empty, restricts to one environment like
+// ListErrorGroups.
 //
-// bornAt optionally maps an FQ service name to the moment its current
-// incarnation was created; that service's events from before it are
-// skipped, so a re-created name doesn't inherit the old one's errors.
-func (d *DB) SummarizeProjectErrors(ctx context.Context, project, env string, since time.Time, bornAt map[string]time.Time) ([]ServiceErrorSummary, error) {
-	names := make([]string, 0, len(bornAt))
-	births := make([]string, 0, len(bornAt))
-	for n, t := range bornAt {
-		if !t.IsZero() {
-			names = append(names, n)
-			births = append(births, t.UTC().Format(time.RFC3339Nano))
+// bornAt optionally maps project → FQ service name → the moment its
+// current incarnation was created; that service's events from before it
+// are skipped, so a re-created name doesn't inherit the old one's errors.
+func (d *DB) SummarizeErrors(ctx context.Context, projects []string, env string, since time.Time, bornAt map[string]map[string]time.Time) ([]ServiceErrorSummary, error) {
+	var bornProjects, bornServices, births []string
+	for p, services := range bornAt {
+		for n, t := range services {
+			if !t.IsZero() {
+				bornProjects = append(bornProjects, p)
+				bornServices = append(bornServices, n)
+				births = append(births, t.UTC().Format(time.RFC3339Nano))
+			}
 		}
 	}
 	rows, err := d.QueryContext(ctx, `
-		SELECT service, COUNT(*), COUNT(DISTINCT fingerprint), MAX(ts)
+		SELECT e.project, e.service, COUNT(*), COUNT(DISTINCT fingerprint), MAX(ts)
 		FROM "ErrorEvent" e
-		LEFT JOIN unnest($6::text[], $7::timestamptz[]) AS b(svc, born) ON b.svc = e.service
-		WHERE project = $1 AND service <> '' AND ts >= $2 AND ($3 = '' OR env = $3)
+		LEFT JOIN unnest($6::text[], $7::text[], $8::timestamptz[]) AS b(proj, svc, born) ON b.proj = e.project AND b.svc = e.service
+		WHERE e.project = ANY($1) AND e.service <> '' AND ts >= $2 AND ($3 = '' OR env = $3)
 		  AND (b.born IS NULL OR ts >= b.born)
 		  AND NOT ("rawLine" ~ $4 OR pod ~ $5)
 		  AND `+hideSplitContinuation+`
-		GROUP BY service
-		ORDER BY service`,
-		project, since.UTC(), env, BuildkitStepPattern, ReleasePodPattern, pq.StringArray(names), pq.StringArray(births),
+		GROUP BY e.project, e.service
+		ORDER BY e.project, e.service`,
+		pq.Array(projects), since.UTC(), env, BuildkitStepPattern, ReleasePodPattern,
+		pq.Array(bornProjects), pq.Array(bornServices), pq.Array(births),
 	)
 	if err != nil {
-		return nil, fmt.Errorf("SummarizeProjectErrors: %w", err)
+		return nil, fmt.Errorf("SummarizeErrors: %w", err)
 	}
 	defer rows.Close()
 	out := []ServiceErrorSummary{}
 	for rows.Next() {
 		var s ServiceErrorSummary
 		var last sql.NullTime
-		if err := rows.Scan(&s.Service, &s.Occurrences, &s.Groups, &last); err != nil {
+		if err := rows.Scan(&s.Project, &s.Service, &s.Occurrences, &s.Groups, &last); err != nil {
 			return nil, fmt.Errorf("scan ServiceErrorSummary: %w", err)
 		}
 		if last.Valid {

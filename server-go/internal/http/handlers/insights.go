@@ -13,7 +13,9 @@ import (
 	"golang.org/x/sync/errgroup"
 	"golang.org/x/sync/singleflight"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
+	"k8s.io/client-go/dynamic"
 
 	"kuso/server/internal/hostcheck"
 	"kuso/server/internal/kube"
@@ -313,13 +315,17 @@ func (h *ProjectsHandler) Insights(w http.ResponseWriter, r *http.Request) {
 			fillTraffic(out.Services, byEnvKey, tr)
 		}
 		if h.Kube.Dynamic != nil {
-			for ns := range namespaces {
-				certs, cerr := hostcheck.ListCertificatesIn(ctx, h.Kube.Dynamic, ns)
-				if cerr != nil {
-					continue
-				}
-				out.CertProblems = append(out.CertProblems, certProblems(certs, hostProject, now)...)
+			certs, cerr := h.insightsCerts.list(ctx, h.Kube.Dynamic)
+			if cerr != nil && !apierrors.IsNotFound(cerr) { // no cert-manager
+				h.Logger.Warn("insights: list certificates", "err", cerr)
 			}
+			own := make([]hostcheck.Cert, 0, len(certs))
+			for _, c := range certs {
+				if _, ok := namespaces[c.Namespace]; ok {
+					own = append(own, c)
+				}
+			}
+			out.CertProblems = append(out.CertProblems, certProblems(own, hostProject, now)...)
 		}
 	}
 	for i := range out.Services {
@@ -480,6 +486,40 @@ func sortedTimes(m map[float64]float64) []float64 {
 
 // certProblems keeps the certificates that cover one of the caller's
 // hosts and have something wrong with them, one row per host.
+// certCacheTTL is how long /api/insights reuses the cluster's Certificates.
+const certCacheTTL = time.Minute
+
+// certCache holds every Certificate in the cluster, or the error of the
+// last attempt to list them. Zero value is ready to use.
+type certCache struct {
+	mu    sync.Mutex
+	at    time.Time
+	certs []hostcheck.Cert
+	err   error
+	sf    singleflight.Group
+}
+
+func (c *certCache) list(ctx context.Context, dyn dynamic.Interface) ([]hostcheck.Cert, error) {
+	c.mu.Lock()
+	if !c.at.IsZero() && time.Since(c.at) < certCacheTTL {
+		defer c.mu.Unlock()
+		return c.certs, c.err
+	}
+	c.mu.Unlock()
+	v, err, _ := c.sf.Do("", func() (any, error) {
+		// Shared by every waiter: it must not die with one request.
+		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		certs, err := hostcheck.ListCertificates(fctx, dyn)
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.at, c.certs, c.err = time.Now(), certs, err
+		return certs, err
+	})
+	certs, _ := v.([]hostcheck.Cert)
+	return certs, err
+}
+
 func certProblems(certs []hostcheck.Cert, hostProject map[string]string, now time.Time) []insightsCertProblem {
 	var out []insightsCertProblem
 	for _, c := range certs {

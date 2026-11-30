@@ -8,6 +8,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"kuso/server/internal/db"
+	"kuso/server/internal/kube"
 	"kuso/server/internal/uptime"
 )
 
@@ -17,10 +18,14 @@ type UptimeHandler struct {
 	DB      *db.DB
 	Cluster uptime.Cluster
 	Logger  *slog.Logger
+	// Kube + Namespace list the projects for the fleet endpoint.
+	Kube      *kube.Client
+	Namespace string
 }
 
 func (h *UptimeHandler) Mount(r chi.Router) {
 	r.Get("/api/projects/{project}/uptime", h.ProjectStatus)
+	r.Get("/api/uptime", h.FleetStatus)
 }
 
 // ProjectStatus returns one entry per production web service.
@@ -46,4 +51,31 @@ func (h *UptimeHandler) ProjectStatus(w http.ResponseWriter, r *http.Request) {
 		"enabled":  !uptime.Disabled(),
 		"services": uptime.Status(project, targets, rows, time.Now()),
 	})
+}
+
+// FleetStatus is ProjectStatus for every project the caller can view.
+func (h *UptimeHandler) FleetStatus(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	names, ok := visibleProjectNames(ctx, w, h.Kube, h.Namespace, h.DB, h.Logger)
+	if !ok {
+		return
+	}
+	targets, err := h.Cluster.Targets(ctx, "")
+	if err != nil {
+		h.Logger.Error("fleet uptime: read targets", "err", err)
+		writeErr(w, http.StatusInternalServerError, "read uptime targets")
+		return
+	}
+	rows, err := h.DB.ListUptimeStates(ctx, "")
+	if err != nil {
+		h.Logger.Error("fleet uptime: read state", "err", err)
+		writeErr(w, http.StatusInternalServerError, "read uptime state")
+		return
+	}
+	now := time.Now()
+	projects := make(map[string][]uptime.ServiceStatus, len(names))
+	for _, p := range names {
+		projects[p] = uptime.Status(p, targets, rows, now)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"enabled": !uptime.Disabled(), "projects": projects})
 }

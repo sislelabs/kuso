@@ -57,6 +57,10 @@ func (s stubLive) ProjectImages(context.Context, string) ([]db.VulnImage, error)
 	return out, nil
 }
 
+func (s stubLive) AllImages(ctx context.Context) ([]db.VulnImage, error) {
+	return s.ProjectImages(ctx, "")
+}
+
 const vulnDigest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
 func vulnsTestDB(t *testing.T) *db.DB {

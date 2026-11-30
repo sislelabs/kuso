@@ -155,20 +155,22 @@ func (r *Reports) ImageReports(ctx context.Context, imgs []db.VulnImage) ([]Imag
 	if err != nil {
 		return nil, err
 	}
-	ignoresByOwner := map[string][]db.VulnIgnore{}
+	ignores, err := r.DB.ListAllVulnIgnores(ctx)
+	if err != nil {
+		return nil, err
+	}
+	type owner struct{ scope, project, name string }
+	ignoresByOwner := map[owner][]db.VulnIgnore{}
+	for _, ig := range ignores {
+		k := owner{ig.Scope, ig.Project, ig.Service}
+		ignoresByOwner[k] = append(ignoresByOwner[k], ig)
+	}
 	out := make([]ImageReport, 0, len(imgs))
 	for _, im := range imgs {
 		rep := imageReport(im)
 		if sc, ok := latest[im.Digest]; ok {
-			k := OwnerKey(im)
-			igs, cached := ignoresByOwner[k]
-			if !cached {
-				if igs, err = r.OwnerIgnores(ctx, im); err != nil {
-					return nil, err
-				}
-				ignoresByOwner[k] = igs
-			}
-			sum, err := r.summary(ctx, sc, igs)
+			scope, project, name := IgnoreScope(im)
+			sum, err := r.summary(ctx, sc, ignoresByOwner[owner{scope, project, name}])
 			if err != nil {
 				return nil, err
 			}

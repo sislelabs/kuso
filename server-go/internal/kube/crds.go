@@ -199,39 +199,53 @@ func (c *Client) ListKusoBuildsByLabels(ctx context.Context, namespace string, l
 // nil keeps everything. Served from the informer when warm, so rejected
 // objects cost neither a DeepCopy nor a reflect decode.
 func (c *Client) ListKusoBuildsFiltered(ctx context.Context, namespace, selector string, keep func(*unstructured.Unstructured) bool) ([]KusoBuild, error) {
+	return listFiltered[KusoBuild](ctx, c, GVRBuilds, namespace, selector, keep)
+}
+
+// ListKusoEnvironmentsFiltered is ListKusoBuildsFiltered for environments.
+func (c *Client) ListKusoEnvironmentsFiltered(ctx context.Context, namespace, selector string, keep func(*unstructured.Unstructured) bool) ([]KusoEnvironment, error) {
+	return listFiltered[KusoEnvironment](ctx, c, GVREnvironments, namespace, selector, keep)
+}
+
+// ListKusoProjectsFiltered is ListKusoBuildsFiltered for projects.
+func (c *Client) ListKusoProjectsFiltered(ctx context.Context, namespace, selector string, keep func(*unstructured.Unstructured) bool) ([]KusoProject, error) {
+	return listFiltered[KusoProject](ctx, c, GVRProjects, namespace, selector, keep)
+}
+
+func listFiltered[T any](ctx context.Context, c *Client, gvr schema.GroupVersionResource, namespace, selector string, keep func(*unstructured.Unstructured) bool) ([]T, error) {
 	sel, err := labels.Parse(selector)
 	if err != nil {
-		return nil, fmt.Errorf("kube: parse build selector %q: %w", selector, err)
+		return nil, fmt.Errorf("kube: parse %s selector %q: %w", gvr.Resource, selector, err)
 	}
 	var items []*unstructured.Unstructured
 	cached := false
 	if c.Cache != nil {
-		items, cached = c.Cache.ListFromCacheShared(GVRBuilds, namespace, sel)
+		items, cached = c.Cache.ListFromCacheShared(gvr, namespace, sel)
 	}
 	if !cached {
-		raw, err := c.Dynamic.Resource(GVRBuilds).Namespace(namespace).List(ctx, metav1.ListOptions{LabelSelector: selector})
+		raw, err := c.Dynamic.Resource(gvr).Namespace(namespace).List(ctx, metav1.ListOptions{LabelSelector: selector})
 		if err != nil {
-			return nil, fmt.Errorf("kube: list builds in %q: %w", namespace, err)
+			return nil, fmt.Errorf("kube: list %s in %q: %w", gvr.Resource, namespace, err)
 		}
 		items = make([]*unstructured.Unstructured, len(raw.Items))
 		for i := range raw.Items {
 			items[i] = &raw.Items[i]
 		}
 	}
-	out := make([]KusoBuild, 0, len(items))
+	out := make([]T, 0, len(items))
 	for _, u := range items {
 		if keep != nil && !keep(u) {
 			continue
 		}
-		var b KusoBuild
+		var item T
 		src := u
 		if cached {
 			src = u.DeepCopy()
 		}
-		if err := fromUnstructured(src, &b); err != nil {
-			return nil, fmt.Errorf("kube: decode build: %w", err)
+		if err := fromUnstructured(src, &item); err != nil {
+			return nil, fmt.Errorf("kube: decode %s: %w", gvr.Resource, err)
 		}
-		out = append(out, b)
+		out = append(out, item)
 	}
 	return out, nil
 }

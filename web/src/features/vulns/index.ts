@@ -2,6 +2,7 @@ export * from "./types";
 export {
   vulnOwnerPath,
   getProjectVulns,
+  getFleetVulns,
   getServiceVulns,
   getAddonVulns,
   rescanVulns,

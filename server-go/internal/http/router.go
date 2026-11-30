@@ -171,7 +171,7 @@ func NewRouter(d Deps) http.Handler {
 	// of pollers); past it we 503-fast so callers retry or the LB
 	// sees the failure. SSE / WS log streams are excluded — they
 	// hold a request for minutes by design and would saturate the
-	// semaphore.
+	// semaphore. So are the kubelet's probes.
 	r.Use(inFlightLimit(100))
 	// Boot-time CRD-stale gate. When the schema preflight at boot
 	// surfaces fields this build expects to write but the live CRDs
@@ -580,7 +580,7 @@ func mountAuthenticatedRoutes(
 			invitesH := &httphandlers.InvitesHandler{DB: d.DB, Issuer: d.Issuer, Audit: d.Audit, Logger: d.Logger}
 			invitesH.Mount(r)
 			if d.Kube != nil {
-				(&httphandlers.UptimeHandler{DB: d.DB, Cluster: uptime.KubeCluster{Kube: d.Kube}, Logger: d.Logger}).Mount(r)
+				(&httphandlers.UptimeHandler{DB: d.DB, Cluster: uptime.KubeCluster{Kube: d.Kube}, Logger: d.Logger, Kube: d.Kube, Namespace: d.Namespace}).Mount(r)
 				if d.RegistryAuth != nil {
 					(&httphandlers.RegistryAuthHandler{Store: d.RegistryAuth, Audit: d.Audit, Logger: d.Logger}).Mount(r)
 				}
@@ -607,6 +607,8 @@ func mountAuthenticatedRoutes(
 						Namespace: d.Namespace,
 					},
 					OnSettingsChange: d.VulnGateInvalidate,
+					Kube:             d.Kube,
+					Namespace:        d.Namespace,
 					Audit:            d.Audit,
 					Logger:           d.Logger,
 				}).Mount(r)
@@ -1136,8 +1138,10 @@ func inFlightLimit(n int) func(http.Handler) http.Handler {
 	sem := make(chan struct{}, n)
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			// Long-lived streams bypass the limiter entirely.
-			if isStreamingPath(r.URL.Path) {
+			// Long-lived streams bypass the limiter entirely, and so do
+			// the probes: a burst of API calls must not read as a dead
+			// or unready replica.
+			if isStreamingPath(r.URL.Path) || r.URL.Path == "/healthz" || r.URL.Path == "/readyz" {
 				next.ServeHTTP(w, r)
 				return
 			}

@@ -15,8 +15,8 @@ partitioning by day moves prune from "delete 50k rows / repeat" to
 ## Size budget
 
 Retention is by time, so it doesn't bound size. The control-plane
-Postgres volume is 10Gi by default, and at ~630 bytes per stored line
-(heap plus indexes) a week at ~28 lines/s cluster-wide fills it. The
+Postgres volume is 10Gi by default, and at ~820 bytes per stored line
+(heap plus indexes) a week at ~21 lines/s cluster-wide fills it. The
 log shipper also keeps the table under a byte budget:
 
 - `KUSO_LOG_MAX_BYTES` (bytes or a quantity such as `4Gi`; `0` turns
@@ -36,6 +36,37 @@ log shipper also keeps the table under a byte budget:
   `VACUUM FULL "LogLine"` in a maintenance window (it locks the table)
   or switch to partitioning below, which frees space when a day is
   dropped.
+
+## Sizing for a target
+
+A stored line costs about 820 bytes: 770 measured on 3M lines, plus 52
+for the per-environment index. Longer lines cost more. History is the budget divided by that and by the cluster-wide line
+rate. With the defaults (10Gi volume, 4Gi budget):
+
+| Lines/s, cluster-wide | History kept | Volume for 7 days |
+| --- | --- | --- |
+| 10 | 6 days | 12Gi |
+| 30 | 2 days | 35Gi |
+| 100 | 15 hours | 116Gi |
+| 500 (the ingest cap) | 3 hours | 580Gi |
+
+The last column is `lines/s x 604800 x 820 / 0.4`, which leaves the other
+60% of the volume for the other tables, WAL and bloat. Growing the volume
+raises the default budget with it. Two cheaper levers:
+
+- `KUSO_LOG_SEARCH_INDEX=none` drops the substring index, about 310 bytes
+  a line, for roughly 1.6x the history. Substring search then scans.
+- `KUSO_LOG_RETENTION_WARN_HOURS` sets how little history raises the
+  `log-retention` alarm (24 hours by default). If the rate only supports a
+  few hours, send the logs to a drain and lower it.
+
+The 20Gi registry volume is the other size to check before a cluster
+grows. It keeps the last 5 images per service, so 500 services with 5
+images each have 8 MB per image to live in. Allow
+`services x 5 x new bytes per build` (layers shared between builds are
+stored once), and add room for the build cache. Both volumes need a
+StorageClass that can expand to grow in place; k3s's default local-path
+can't.
 
 ## When to turn it on
 

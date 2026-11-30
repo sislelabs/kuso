@@ -288,6 +288,19 @@ export async function getProjectErrorSummary(project: string, since = "24h"): Pr
   return api(`/api/projects/${encodeURIComponent(project)}/errors/summary?since=${encodeURIComponent(since)}`);
 }
 
+// FleetErrorSummary is GET /api/errors/summary: the summary of every
+// project the caller can see. `failed` projects could not be read: they
+// are absent from `projects`, and not free of errors.
+export interface FleetErrorSummary {
+  since: string;
+  projects: Record<string, ProjectErrorSummary["services"]>;
+  failed: string[];
+}
+
+export async function getFleetErrorSummary(since = "24h"): Promise<FleetErrorSummary> {
+  return api(`/api/errors/summary?since=${encodeURIComponent(since)}`);
+}
+
 // cancelBuild stops an in-flight build. 204 on success; 400 if the
 // build is already in a terminal phase (succeeded/failed/cancelled);
 // 404 for an unknown build id.

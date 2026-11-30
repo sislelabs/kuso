@@ -14,6 +14,8 @@ import (
 	"fmt"
 	"strconv"
 	"time"
+
+	"github.com/lib/pq"
 )
 
 // BuildSettings carries the live view of the build-resource knobs.
@@ -260,6 +262,27 @@ func (d *DB) GetSetting(ctx context.Context, key string) (string, error) {
 		return "", fmt.Errorf("GetSetting %s: %w", key, err)
 	}
 	return v, nil
+}
+
+// GetSettings is GetSetting for several keys; unset keys are absent.
+func (d *DB) GetSettings(ctx context.Context, keys []string) (map[string]string, error) {
+	out := map[string]string{}
+	if len(keys) == 0 {
+		return out, nil
+	}
+	rows, err := d.QueryContext(ctx, `SELECT key, value FROM "Setting" WHERE key = ANY($1) AND value <> ''`, pq.Array(keys))
+	if err != nil {
+		return nil, fmt.Errorf("GetSettings: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			return nil, fmt.Errorf("scan setting: %w", err)
+		}
+		out[k] = v
+	}
+	return out, rows.Err()
 }
 
 // SetSetting upserts a single Setting key/value (raw, no JSON quoting).

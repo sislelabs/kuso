@@ -63,3 +63,33 @@ func TestNamespaceFor_NotFoundCachesHome(t *testing.T) {
 		t.Fatal("NotFound is definitive and should be cached")
 	}
 }
+
+// A project the informer holds resolves without a live GET; a project it
+// doesn't hold yet still asks the API server.
+func TestNamespaceFor_WarmCacheSkipsTheAPI(t *testing.T) {
+	t.Parallel()
+	c := fakeClient(t, seed(GVRProjects, "KusoProject", "kuso", "acme",
+		map[string]any{"namespace": "kuso-acme"}))
+	c.Cache = NewCache(c)
+	c.Cache.Start()
+	t.Cleanup(c.Cache.Stop)
+	if !c.Cache.WaitForSync(t.Context()) {
+		t.Fatal("cache never synced")
+	}
+	dyn := c.Dynamic.(*dynamicfake.FakeDynamicClient)
+	gets := func() (n int) {
+		for _, a := range dyn.Actions() {
+			if a.GetVerb() == "get" {
+				n++
+			}
+		}
+		return n
+	}
+	r := NewProjectNamespaceResolver(c, "kuso")
+	if got := r.NamespaceFor(t.Context(), "acme"); got != "kuso-acme" || gets() != 0 {
+		t.Errorf("acme: %q with %d GETs, want kuso-acme with none", got, gets())
+	}
+	if got := r.NamespaceFor(t.Context(), "ghost"); got != "kuso" || gets() != 1 {
+		t.Errorf("ghost: %q with %d GETs, want kuso with one", got, gets())
+	}
+}

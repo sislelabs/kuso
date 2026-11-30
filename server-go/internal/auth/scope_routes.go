@@ -31,6 +31,9 @@ var scopedRoutes = map[string]Access{
 	"GET /api/projects/summary": AccessRead,
 	"GET /api/projects/pulse":   AccessRead,
 	"GET /api/insights":         AccessRead,
+	"GET /api/errors/summary":   AccessRead,
+	"GET /api/uptime":           AccessRead,
+	"GET /api/vulns":            AccessRead,
 	// Refuses a path the scope could not open (checkWSPath).
 	"POST /api/ws/ticket": AccessRead,
 

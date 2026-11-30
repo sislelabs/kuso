@@ -900,7 +900,7 @@ sends `uptime.down` / `uptime.recovered` notifications. Every project is checked
 it opts out. Workers, internal services, previews and staging are never pinged.
 
 ```bash
-kuso uptime status <project>                    # up / failing / down / paused / disabled per service
+kuso uptime status [project]                    # up / failing / down / paused / disabled per service (no project: all of them)
 kuso uptime disable <project> [service]         # opt a project or one service out
 kuso uptime enable <project> [service]
 kuso uptime set-path <project> <service> /health   # kuso.yml: services[].uptime.path
@@ -943,7 +943,7 @@ To unblock a `vuln-blocked` build, pick one:
    instance mode.
 
 ```bash
-kuso vulns list <project>                             # every service/addon image: status, C/H/M/L, fixable C/H
+kuso vulns list [project]                             # every service/addon image: status, C/H/M/L, fixable C/H (no project: all of them)
 kuso vulns show <p> <svc> [--env staging] [--severity CRITICAL,HIGH] [--fixable] [--hide-ignored] [--origin app,os,image]
 kuso vulns show <p> --addon <addon>
 kuso vulns scan <p> <svc> [--env E] --wait            # rescan the live image; non-zero exit if the scan failed
@@ -1034,6 +1034,7 @@ kuso service errors <project> <service> [--since 6h|--since-deploy] [--env <e>] 
                                                 # error groups (FINGERPRINT, open/recurred/resolved)
 kuso service errors show|resolve|reopen <project> <service> <fingerprint>
                                                 # occurrences / hide until it recurs / un-hide
+kuso service errors summary [--since 6h] [--env <e>]   # error counts of every service in every project
 kuso service crash <project> <service> [--env <e>]   # why the container last died: exit, log tail, diagnosis
 kuso service events <project> <service> [--env <e>]  # recent pod/deployment kube events
 kuso service metrics <project> <service> [--range 24h]  # CPU/mem, traffic, pod usage history
