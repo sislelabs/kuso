@@ -764,12 +764,12 @@ func TestOAuth_CallbackClearsStateCookie(t *testing.T) {
 	r, _, gm, _ := newOAuthHarness(t)
 	rr := drive(t, r, gm)
 	for _, c := range rr.Result().Cookies() {
-		if c.Name == "kuso_oauth_state" {
+		if c.Name == "__Host-kuso_oauth_state" {
 			if c.MaxAge >= 0 {
 				t.Fatalf("state cookie not expired: MaxAge=%d", c.MaxAge)
 			}
 			return
 		}
 	}
-	t.Fatalf("callback did not clear kuso_oauth_state: %+v", rr.Result().Cookies())
+	t.Fatalf("callback did not clear the state cookie: %+v", rr.Result().Cookies())
 }

@@ -27,30 +27,40 @@ func resolvedKey(project, fqService string) string {
 
 func (h *ErrorsHandler) loadResolved(ctx context.Context, project, fqService string) (map[string]time.Time, error) {
 	raw, err := h.DB.GetSetting(ctx, resolvedKey(project, fqService))
-	if err != nil || raw == "" {
-		return map[string]time.Time{}, err
+	if err != nil {
+		return nil, err
 	}
+	return h.decodeResolved(raw, project, fqService), nil
+}
+
+func (h *ErrorsHandler) decodeResolved(raw, project, fqService string) map[string]time.Time {
 	out := map[string]time.Time{}
+	if raw == "" {
+		return out
+	}
 	if jerr := json.Unmarshal([]byte(raw), &out); jerr != nil {
 		// A corrupt mark only un-hides groups; don't fail the read.
 		h.Logger.Warn("errors: decode resolved marks", "project", project, "service", fqService, "err", jerr)
-		return map[string]time.Time{}, nil
+		return map[string]time.Time{}
 	}
-	return out, nil
+	return out
 }
 
-func (h *ErrorsHandler) saveResolved(ctx context.Context, project, fqService string, marks map[string]time.Time) error {
-	cutoff := time.Now().Add(-resolvedRetention)
-	for fp, at := range marks {
-		if at.Before(cutoff) {
-			delete(marks, fp)
+// updateResolved changes the marks under the Setting's row lock, so two
+// resolves at once both stick.
+func (h *ErrorsHandler) updateResolved(ctx context.Context, project, fqService string, change func(map[string]time.Time)) error {
+	return h.DB.UpdateSettingLocked(ctx, resolvedKey(project, fqService), auditUser(ctx), func(raw string) (string, error) {
+		marks := h.decodeResolved(raw, project, fqService)
+		change(marks)
+		cutoff := time.Now().Add(-resolvedRetention)
+		for fp, at := range marks {
+			if at.Before(cutoff) {
+				delete(marks, fp)
+			}
 		}
-	}
-	b, err := json.Marshal(marks)
-	if err != nil {
-		return err
-	}
-	return h.DB.SetSetting(ctx, resolvedKey(project, fqService), string(b), auditUser(ctx))
+		b, err := json.Marshal(marks)
+		return string(b), err
+	})
 }
 
 // applyResolved stamps resolvedAt on groups and, unless include is set,
@@ -94,19 +104,14 @@ func (h *ErrorsHandler) Resolve(w http.ResponseWriter, r *http.Request) {
 	if !strings.HasPrefix(service, project+"-") {
 		service = project + "-" + service
 	}
-	marks, err := h.loadResolved(ctx, project, service)
-	if err != nil {
-		h.Logger.Error("errors: load resolved", "err", err, "project", project, "service", service)
-		writeErr(w, http.StatusInternalServerError, "internal")
-		return
-	}
 	now := time.Now().UTC()
-	if r.Method == http.MethodDelete {
-		delete(marks, fingerprint)
-	} else {
-		marks[fingerprint] = now
-	}
-	if err := h.saveResolved(ctx, project, service, marks); err != nil {
+	if err := h.updateResolved(ctx, project, service, func(marks map[string]time.Time) {
+		if r.Method == http.MethodDelete {
+			delete(marks, fingerprint)
+		} else {
+			marks[fingerprint] = now
+		}
+	}); err != nil {
 		h.Logger.Error("errors: save resolved", "err", err, "project", project, "service", service)
 		writeErr(w, http.StatusInternalServerError, "internal")
 		return

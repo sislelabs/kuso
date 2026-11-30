@@ -61,7 +61,7 @@ Conventions:
 - Trigger: every web-UI page on first paint; CLI `kuso user profile`.
 
 ### `GET /api/auth/github` ✅ (only when `GITHUB_CLIENT_*` are set)
-- Auth: none. Sets `kuso_oauth_state` cookie, redirects to GitHub.
+- Auth: none. Sets `kuso_oauth_state` cookie (`__Host-` prefixed over HTTPS), redirects to GitHub.
 
 ### `GET /api/auth/github/callback` ✅
 - Auth: none. Validates state cookie, exchanges code, upserts the

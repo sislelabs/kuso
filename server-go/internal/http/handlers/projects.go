@@ -2617,8 +2617,9 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_, _ = w.Write(append(stripCRServerFields(b), '\n'))
 }
 
-// stripCRServerFields drops status.deployedRelease.manifest and
-// metadata.managedFields from any CR in an encoded response. The helm
+// stripCRServerFields drops status.deployedRelease.manifest,
+// metadata.managedFields and an environment's spec.basicAuthMarker from
+// any CR in an encoded response. The helm
 // operator renders conn Secrets and literal env values into that
 // manifest, and viewers can read every CR list. It works on the encoded
 // bytes so the caller's (often informer-cached) objects stay untouched.
@@ -2630,6 +2631,8 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 // allocated per env to send 1.9 KB (SCL-6).
 func stripCRServerFields(b []byte) []byte {
 	b = removeJSONKey(b, "managedFields")
+	// The header suffix that gets a request past an environment's password.
+	b = removeJSONKey(b, "basicAuthMarker")
 	if !bytes.Contains(b, []byte(`"deployedRelease"`)) || !bytes.Contains(b, []byte(`"manifest"`)) {
 		return b
 	}
