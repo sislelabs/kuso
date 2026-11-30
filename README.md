@@ -85,7 +85,7 @@ curl -fsSL https://raw.githubusercontent.com/sislelabs/kuso/main/skills/kuso/ins
 
 That drops the [kuso Claude Code skill](./skills/kuso/) into `.claude/skills/`, teaching the agent the CLI surface, the deploy lifecycle, the `${{ ... }}` env-reference syntax, and the standard debugging playbook. Prefer MCP? `mcp/` ships a first-party [MCP server](./mcp/) with 24 intent-grouped tools and a `--read-only` mode.
 
-## A tour in ten commands
+## A tour in eleven commands
 
 ```bash
 kuso status shop                                  # what's running, where, on which build
@@ -93,6 +93,7 @@ kuso logs shop web -f                             # stream logs; `logs search --
 kuso build why shop web                           # classified failure cause + suggested fix
 kuso env set shop web FEATURE_X=1                 # rolls a new pod; per-env with --env staging
 kuso environment add shop web staging --branch develop --seed-from production
+kuso dev shop web --env staging -- pnpm dev       # run locally with staging's env and addons
 kuso db sql shop db "SELECT count(*) FROM users"  # query an addon without exposing it
 kuso addon-backup download shop db                # on-demand pg_dump to your laptop
 kuso run shop api -- ./bin/console               # one-shot Job with the service's env
@@ -129,9 +130,10 @@ Previews follow the same flow per PR, with their own cloned database, and are to
 | HA addons (CloudNativePG, Redis Sentinel) | [docs/ADDON_HA.md](./docs/ADDON_HA.md) |
 | Sharing one Postgres server across projects | [docs/SHARED_ADDONS.md](./docs/SHARED_ADDONS.md) |
 | Prometheus metrics + what to alert on | [docs/METRICS.md](./docs/METRICS.md) |
+| Running a service locally with its environment | [docs/LOCAL_DEV.md](./docs/LOCAL_DEV.md) |
 | Server environment variables | [docs/ENV_REFERENCE.md](./docs/ENV_REFERENCE.md) |
 | HTTP API: main workflows with request/response shapes | [docs/WORKFLOWS.md](./docs/WORKFLOWS.md) (not a full list) |
-| HTTP API: every route | `server-go/internal/http/router.go` and each handler's `Mount` in `server-go/internal/http/handlers/`; call any of them with `kuso api <METHOD> <path>` |
+| HTTP API: every route | `kuso api --spec` (OpenAPI 3, paths and access only), or `server-go/internal/http/router.go` and each handler's `Mount` in `server-go/internal/http/handlers/`; call any of them with `kuso api <METHOD> <path>` |
 | GitHub App manual setup | [docs/GITHUB_APP_SETUP.md](./docs/GITHUB_APP_SETUP.md) |
 
 ## Repo layout

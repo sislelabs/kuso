@@ -34,6 +34,12 @@ Conventions:
 - Response: `{ "status": "ok", "version": "<embedded>" }`.
 - Trigger: kuberprobes, uptime monitors.
 
+### `GET /api/openapi.json` ✅
+- Auth: bearer, scoped tokens included.
+- Response: OpenAPI 3 document of every route, with the access a scoped token
+  needs in `x-kuso-scoped-token`. Bodies and query parameters are not described.
+- Trigger: `kuso api --spec`.
+
 ### `GET /api/status` ✅
 - Auth: none (public; the web UI footer reads it pre-login).
 - Response: `{ status, version, kubernetesVersion, operatorVersion }`.
@@ -316,6 +322,12 @@ Wire envelope: `{ success: bool, data?: ..., message?: string }`.
 ### `GET /api/projects/{project}/services/{service}/env` ✅
 - `{ envVars: [{ name, value, valueFrom }] }`. Secret-backed entries
   redact the value.
+
+### `GET /api/projects/{project}/services/{service}/envs/{env}/resolved` ✅
+- Auth: `secrets:read` on the project. Scoped tokens are refused. Audited, `no-store`.
+- Response: `{ environment, name, production, vars: [{name, value, source, exec?}], unresolved, addons: [{project, name, kind, host, namespace, ha?, inCluster, mounted, usedByProduction}] }`,
+  every variable the environment's app sees, in plaintext.
+- Trigger: `kuso env pull`, `kuso dev` (see `docs/LOCAL_DEV.md`).
 
 ### `POST /api/projects/{project}/services/{service}/env` ✅
 - Body: `{ envVars: [...] }`. Replaces the service's env list wholesale.
