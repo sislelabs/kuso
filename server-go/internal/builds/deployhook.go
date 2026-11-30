@@ -76,6 +76,10 @@ func (s *Service) EnsureDeployHook(ctx context.Context, project, service string,
 	}
 	secrets := s.Kube.Clientset.CoreV1().Secrets(ns)
 	if _, err := secrets.Create(ctx, sec, metav1.CreateOptions{}); apierrors.IsAlreadyExists(err) {
+		if !rotate {
+			// Another enable won the race; its caller already has that URL.
+			return s.DeployHookToken(ctx, project, service)
+		}
 		if _, err := secrets.Update(ctx, sec, metav1.UpdateOptions{}); err != nil {
 			return "", fmt.Errorf("rotate deploy hook: %w", err)
 		}
