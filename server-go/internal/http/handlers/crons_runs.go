@@ -27,7 +27,7 @@ import (
 type JobRun struct {
 	Name       string `json:"name"`
 	Kind       string `json:"kind,omitempty"`    // addon backup jobs: backup | restore | drill
-	Trigger    string `json:"trigger,omitempty"` // schedule | manual
+	Trigger    string `json:"trigger,omitempty"` // schedule | manual | pre-restore
 	Phase      string `json:"phase"`             // Running | Succeeded | Failed
 	StartedAt  string `json:"startedAt,omitempty"`
 	FinishedAt string `json:"finishedAt,omitempty"`

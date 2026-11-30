@@ -16,6 +16,7 @@ import (
 //	status.state       live | provisioning | degraded | failing | stuck | external
 //	status.stateDetail human reason
 //	status.pods        {ready, total} over the addon's live pods
+//	status.neverStarted no container has run yet (the version may still change)
 //	status.stuck       {reason, summary, message, since} when state=stuck
 //
 // The canvas, Health page and addon overview read these so a Deployed
@@ -105,6 +106,7 @@ func (s *Service) WithLiveStatus(list []kube.KusoAddon) []kube.KusoAddon {
 			continue
 		}
 		in := addonStateInput{External: external}
+		neverStarted := false
 		in.Failed, in.FailMessage, in.Deployed = helmConditions(a.Status)
 		if !external {
 			pods, ok := s.Kube.Cache.ListPodsByInstance(a.Namespace, a.Name)
@@ -113,12 +115,14 @@ func (s *Service) WithLiveStatus(list []kube.KusoAddon) []kube.KusoAddon {
 			}
 			live := make([]*corev1.Pod, 0, len(pods))
 			in.Young = true
+			unstarted := !a.Spec.HA
 			for _, p := range pods {
 				if p.DeletionTimestamp != nil ||
 					p.Status.Phase == corev1.PodSucceeded || p.Status.Phase == corev1.PodFailed {
 					continue
 				}
 				live = append(live, p)
+				unstarted = unstarted && podNeverStarted(p)
 				if podReady(p) {
 					in.Ready++
 				}
@@ -127,6 +131,7 @@ func (s *Service) WithLiveStatus(list []kube.KusoAddon) []kube.KusoAddon {
 				in.Running = max(in.Running, running)
 			}
 			in.Total = len(live)
+			neverStarted = unstarted && len(live) > 0
 			in.Issue = podreason.Worst(live, now)
 		}
 		state, detail := deriveAddonState(in)
@@ -138,6 +143,9 @@ func (s *Service) WithLiveStatus(list []kube.KusoAddon) []kube.KusoAddon {
 		st["stateDetail"] = detail
 		if !external {
 			st["pods"] = map[string]any{"ready": in.Ready, "total": in.Total}
+		}
+		if neverStarted {
+			st["neverStarted"] = true
 		}
 		if state == addonStateStuck && in.Issue != nil {
 			stuck := map[string]any{"reason": in.Issue.Kind, "summary": in.Issue.Summary, "message": in.Issue.Message}

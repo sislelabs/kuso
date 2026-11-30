@@ -36,6 +36,7 @@ import { toastError } from "@/lib/errors";
 import { useAddonOverlayDirty } from "@/components/addon/AddonOverlay";
 import { nodeMatchesLabels, placementLabels } from "./placementLabels";
 import { useCan, useCanOnProject, Perms } from "@/features/auth";
+import { POSTGRES_VERSIONS } from "@/features/addons";
 import { addonBlast } from "@/lib/blast-radius";
 import { poolerForm, poolerPatch } from "./poolerPatch";
 import { UpgradeSection } from "./UpgradeSection";
@@ -237,6 +238,7 @@ function ConfigurationSection({
     initial.requireTLS,
   ]);
 
+  const versionOpen = cr?.status?.neverStarted === true && cr.spec.kind === "postgres";
   const dirty =
     version !== initial.version ||
     size !== initial.size ||
@@ -330,7 +332,12 @@ function ConfigurationSection({
           }
           if (rs === "synced") {
             return (
-              <span className="font-mono text-xs text-[var(--success)]">in sync</span>
+              <span
+                title="The settings below are applied. Whether the addon is healthy is on the Overview."
+                className="font-mono text-xs text-[var(--text-tertiary)]"
+              >
+                settings applied
+              </span>
             );
           }
           // Unknown reconcile state (no conditions yet) — don't assert green.
@@ -341,17 +348,36 @@ function ConfigurationSection({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="space-y-1">
             <label htmlFor="addon-settings-version" className="text-xs font-medium text-[var(--text-tertiary)]">
-              Version <FixedTag />
+              Version {!versionOpen && <FixedTag />}
             </label>
-            <Input
-              id="addon-settings-version"
-              value={version}
-              placeholder="Chart default"
-              disabled
-              className="h-7 font-mono text-xs opacity-60"
-            />
+            {versionOpen ? (
+              <Select
+                id="addon-settings-version"
+                size="sm"
+                aria-label="Version"
+                value={version}
+                onChange={(e) => setVersion(e.target.value)}
+              >
+                {!POSTGRES_VERSIONS.some((v) => v === version) && <option value={version}>{version || "Default"}</option>}
+                {POSTGRES_VERSIONS.map((v) => (
+                  <option key={v} value={v}>
+                    {v}
+                  </option>
+                ))}
+              </Select>
+            ) : (
+              <Input
+                id="addon-settings-version"
+                value={version}
+                placeholder="Chart default"
+                disabled
+                className="h-7 font-mono text-xs opacity-60"
+              />
+            )}
             <p className="text-hint">
-              {addonBlast("version")?.message}
+              {versionOpen
+                ? "It never started, so the version can still change."
+                : addonBlast("version")?.message}
             </p>
           </div>
           <div className="space-y-1">

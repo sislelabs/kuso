@@ -33,9 +33,10 @@ export async function getServiceEnvFor(
   project: string,
   service: string,
   env: string,
+  reveal: boolean,
 ): Promise<{ envVars: KusoEnvVar[]; masked?: boolean; revealed?: boolean }> {
   return api(
-    `/api/projects/${encodeURIComponent(project)}/services/${encodeURIComponent(service)}/env?env=${encodeURIComponent(env)}&view=effective&reveal=true`,
+    `/api/projects/${encodeURIComponent(project)}/services/${encodeURIComponent(service)}/env?env=${encodeURIComponent(env)}&view=effective${reveal ? "&reveal=true" : ""}`,
   );
 }
 

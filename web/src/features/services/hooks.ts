@@ -19,7 +19,6 @@ import {
   getDetectedEnv,
   getDrift,
   getService,
-  getServiceEnv,
   getServiceEnvFor,
   getServiceEnvOverrides,
   setEnvScopedVar,
@@ -67,26 +66,13 @@ export function useService(project: string, service: string) {
   });
 }
 
-// reveal=true fetches values resolved to plaintext (admin-only). Keyed
-// separately from the masked read so flipping reveal doesn't clobber the
-// default cache entry and a non-admin's masked view is never served the
-// (would-be) revealed key. The server still masks for non-admins even
-// when reveal is asked, so this is safe to call for any role.
-export function useServiceEnv(project: string, service: string, reveal = false) {
+// The list as one environment reads it; see getServiceEnvFor. reveal asks for
+// plaintext, which the server only gives to callers with secrets:read, and
+// is part of the key so a masked view is never served a revealed one.
+export function useServiceEnvFor(project: string, service: string, env: string, reveal = true) {
   return useQuery({
-    queryKey: reveal
-      ? ([...serviceEnvQueryKey(project, service), "reveal"] as const)
-      : serviceEnvQueryKey(project, service),
-    queryFn: () => getServiceEnv(project, service, reveal),
-    enabled: !!project && !!service,
-  });
-}
-
-// The list as one environment reads it; see getServiceEnvFor.
-export function useServiceEnvFor(project: string, service: string, env: string) {
-  return useQuery({
-    queryKey: [...serviceEnvQueryKey(project, service), "effective", env] as const,
-    queryFn: () => getServiceEnvFor(project, service, env),
+    queryKey: [...serviceEnvQueryKey(project, service), "effective", env, reveal] as const,
+    queryFn: () => getServiceEnvFor(project, service, env, reveal),
     enabled: !!project && !!service && !!env,
   });
 }

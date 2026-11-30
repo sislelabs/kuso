@@ -267,6 +267,15 @@ func (s *Service) Restart(ctx context.Context, project, addon string) ([]string,
 		}
 	}
 	if len(broken) > 0 {
+		first, err := s.neverStarted(ctx, ns, cr, pods)
+		if err != nil {
+			return nil, err
+		}
+		if first {
+			if err := s.markNeverStarted(ctx, ns, project, cr.Name); err != nil {
+				return nil, err
+			}
+		}
 		for _, name := range broken {
 			if derr := s.Kube.Clientset.CoreV1().Pods(ns).Delete(ctx, name, metav1.DeleteOptions{}); derr != nil && !apierrors.IsNotFound(derr) {
 				return nil, fmt.Errorf("restart pod %s: %w", name, derr)

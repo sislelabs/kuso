@@ -1,3 +1,4 @@
+import { POSTGRES_VERSIONS } from "./version";
 import { api, ApiError } from "@/lib/api-client";
 import type { KusoAddonSpec } from "@/types/projects";
 
@@ -75,7 +76,7 @@ export function upgradeSupported(spec: KusoAddonSpec, envScope: string | undefin
 // another variant) and newer ones.
 export function upgradeTargets(version: string | undefined): string[] {
   const major = Number.parseInt(version || "16", 10);
-  return ["16", "17", "18"].filter((v) => Number(v) >= major);
+  return [...POSTGRES_VERSIONS].reverse().filter((v) => Number(v) >= major);
 }
 
 export const canSwitch = (u: AddonUpgrade) =>

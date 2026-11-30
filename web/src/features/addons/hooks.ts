@@ -5,7 +5,15 @@ import { toast } from "sonner";
 import { ApiError } from "@/lib/api-client";
 import { toastError } from "@/lib/errors";
 import { listBackups } from "@/features/projects";
-import { addonBackupsQueryKey, isBackupsNotConfigured, runBackupNow } from "./backups";
+import {
+  addonBackupsQueryKey,
+  getBackupJob,
+  isBackupsNotConfigured,
+  isJobDone,
+  listBackupJobs,
+  runBackupNow,
+} from "./backups";
+import type { BackupJob } from "./backups";
 import { getSubscribedAddons, setSubscribedAddons, type SubscribedAddons } from "./api";
 import { invalidateProjectDescribe } from "@/features/projects/hooks";
 import { putSubscriptionRebased } from "./subscriptionDelta";
@@ -66,6 +74,38 @@ export function useAddonBackups(project: string, addon: string, enabled = true) 
   });
 }
 
+// useBackupJobs lists the addon's recent backup and restore jobs, quickly
+// while one is running. Seeing one finish refreshes the stored backups.
+export function useBackupJobs(project: string, addon: string) {
+  const qc = useQueryClient();
+  return useQuery({
+    queryKey: [...addonBackupsQueryKey(project, addon), "jobs"] as const,
+    queryFn: async () => {
+      const key = [...addonBackupsQueryKey(project, addon), "jobs"];
+      const before = qc.getQueryData<BackupJob[]>(key) ?? [];
+      const jobs = await listBackupJobs(project, addon);
+      if (before.some((b) => !isJobDone(b) && isJobDone(jobs.find((j) => j.name === b.name)))) {
+        void qc.invalidateQueries({ queryKey: addonBackupsQueryKey(project, addon), exact: true });
+      }
+      return jobs;
+    },
+    refetchInterval: (q) => (q.state.data?.some((j) => !isJobDone(j)) ? 3_000 : 20_000),
+    refetchIntervalInBackground: false,
+    meta: { skipGlobalErrorToast: true },
+  });
+}
+
+// useBackupJob follows one job to its end, with the reason when it failed.
+export function useBackupJob(project: string, addon: string, job: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: [...addonBackupsQueryKey(project, addon), "jobs", job ?? ""] as const,
+    queryFn: () => getBackupJob(project, addon, job ?? ""),
+    enabled: enabled && !!job,
+    refetchInterval: (q) => (isJobDone(q.state.data) || q.state.status === "error" ? false : 3_000),
+    meta: { skipGlobalErrorToast: true },
+  });
+}
+
 // useBackupNow runs the addon's scheduled backup job once, on demand.
 export function useBackupNow(project: string, addon: string) {
   const qc = useQueryClient();
@@ -73,7 +113,7 @@ export function useBackupNow(project: string, addon: string) {
     mutationFn: () => runBackupNow(project, addon),
     onSuccess: (res) => {
       toast.success("Backup started", {
-        description: `Job ${res.job}. It shows up under Backups once the upload finishes.`,
+        description: `Follow it under Backups (job ${res.job}).`,
       });
       void qc.invalidateQueries({ queryKey: addonBackupsQueryKey(project, addon) });
     },

@@ -18,7 +18,7 @@ import {
   useStopService,
   useStartService,
   useRestartService,
-  useServiceEnv,
+  useServiceEnvFor,
   type BuildSummary,
   type NodeStatus,
 } from "@/features/services";
@@ -564,7 +564,7 @@ function MobileServiceCard({
         </Popover>
       </div>
 
-      {envOpen && <MobileEnvReadout project={project} service={shortName} />}
+      {envOpen && <MobileEnvReadout project={project} service={shortName} env={envGroupName(env)} />}
       <ConfirmDialog
         open={confirmingStop}
         title={`Stop ${shortName}`}
@@ -583,8 +583,8 @@ function MobileServiceCard({
 // question. It honours the server's masked flag: an editor without
 // secrets:read gets names only, values hidden — the exact boundary the
 // desktop editor enforces. Editing stays on desktop.
-function MobileEnvReadout({ project, service }: { project: string; service: string }) {
-  const q = useServiceEnv(project, service);
+function MobileEnvReadout({ project, service, env }: { project: string; service: string; env: string }) {
+  const q = useServiceEnvFor(project, service, env, false);
   const vars: KusoEnvVar[] = q.data?.envVars ?? [];
   const masked = q.data?.masked === true;
 
@@ -606,7 +606,13 @@ function MobileEnvReadout({ project, service }: { project: string; service: stri
               <span className="text-[var(--text-secondary)]">{v.name}</span>
               <span className="text-[var(--text-tertiary)]">=</span>
               <span className="break-all text-[var(--text-primary)]">
-                {v.valueFrom ? "<secret-ref>" : masked ? "••••••••" : (v.value ?? "")}
+                {v.envOnly
+                  ? `<${env} uses its own value>`
+                  : v.valueFrom || v.source
+                    ? "<secret-ref>"
+                    : masked
+                      ? "••••••••"
+                      : (v.envValue ?? v.value ?? "")}
               </span>
             </li>
           ))}
