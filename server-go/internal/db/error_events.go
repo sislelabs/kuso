@@ -68,6 +68,10 @@ const (
 // sibling test mirrors errorscan's rule (same millisecond, a shared
 // prefix of at least 16 bytes and half the shorter first line). Every
 // reader below applies it to the row aliased e, so counts agree.
+//
+// OFFSET 0 keeps it a per-row probe of the (project, service, ts) index.
+// Without it the planner may turn it into a hash anti-join on pod alone,
+// which is quadratic in the errors per pod.
 const hideSplitContinuation = `NOT EXISTS (
 		SELECT 1 FROM "ErrorEvent" sib
 		 WHERE sib.project = e.project AND sib.service = e.service AND sib.pod = e.pod
@@ -78,7 +82,8 @@ const hideSplitContinuation = `NOT EXISTS (
 		        OR (sib.ts >= e.ts - interval '1 millisecond'
 		            AND length(split_part(e."rawLine", E'\n', 1)) >= 16
 		            AND left(sib."rawLine", greatest(16, least(length(split_part(sib."rawLine", E'\n', 1)), length(split_part(e."rawLine", E'\n', 1))) / 2))
-		              = left(e."rawLine", greatest(16, least(length(split_part(sib."rawLine", E'\n', 1)), length(split_part(e."rawLine", E'\n', 1))) / 2)))))`
+		              = left(e."rawLine", greatest(16, least(length(split_part(sib."rawLine", E'\n', 1)), length(split_part(e."rawLine", E'\n', 1))) / 2))))
+		 OFFSET 0)`
 
 // InsertErrorEvent appends an occurrence row.
 func (d *DB) InsertErrorEvent(ctx context.Context, e ErrorEvent) error {
