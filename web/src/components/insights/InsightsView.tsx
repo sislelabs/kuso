@@ -31,6 +31,7 @@ import {
 } from "./insightsModel";
 import { InsightsChart, type ChartDeploy, type ChartSeries } from "./InsightsChart";
 import { OverviewView } from "./OverviewView";
+import { ScrollX } from "@/components/ui/scroll-x";
 
 const panel = "rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]";
 const MAX_DEPLOY_ROWS = 10;
@@ -291,10 +292,10 @@ function Loaded({
 
       <section>
         <h2 className="mb-2.5 font-heading text-[15px] font-semibold text-[var(--text-primary)]">{def.label} for the selected services</h2>
-        <div className={cn(panel, "overflow-x-auto")}>
+        <ScrollX label="Figures for the selected services" className={panel}>
           <table className="w-full min-w-[36rem] text-right text-[13px]">
             <thead>
-              <tr className="border-b border-[var(--border-subtle)] font-mono text-[11px] uppercase tracking-wide text-[var(--text-tertiary)]">
+              <tr className="border-b border-[var(--border-subtle)] text-xs text-[var(--text-tertiary)]">
                 <th className="px-4 py-2.5 text-left font-medium">Service</th>
                 <th className="px-4 py-2.5 font-medium">Now</th>
                 <th className="px-4 py-2.5 font-medium">Average</th>
@@ -345,7 +346,7 @@ function Loaded({
               })}
             </tbody>
           </table>
-        </div>
+        </ScrollX>
       </section>
 
       <section>

@@ -150,7 +150,7 @@ function IncidentRow({
 }) {
   const target = [incident.project, incident.service].filter(Boolean).join("/") || incident.targetKey;
   return (
-    <li className="bg-[var(--bg-primary)]">
+    <li className="bg-[var(--bg-secondary)]">
       <button
         type="button"
         onClick={onToggle}
@@ -213,7 +213,7 @@ function IncidentDetail({ id }: { id: string }) {
   const contextJSON = inc.contextPack == null ? "" : JSON.stringify(inc.contextPack, null, 2);
 
   return (
-    <div className="space-y-3 border-t border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-3 py-3 text-xs">
+    <div className="space-y-3 border-t border-[var(--border-subtle)] bg-[var(--bg-primary)] px-3 py-3 text-xs">
       <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1.5 text-xs">
         <dt className="text-[var(--text-tertiary)]">ID</dt>
         <dd className="break-all font-mono text-[var(--text-secondary)]">{inc.id}</dd>

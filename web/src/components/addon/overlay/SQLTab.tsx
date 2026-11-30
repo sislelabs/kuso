@@ -16,6 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
 import { TableGrid } from "./data/TableGrid";
+import { ScrollX } from "@/components/ui/scroll-x";
 
 export function SQLTab({ project, addon }: { project: string; addon: string }) {
   // Two sub-modes: "browse" (structured table grid, default) and "sql" (the
@@ -329,7 +330,7 @@ function SQLResults({
     );
   }
   return (
-    <div className="overflow-auto rounded-md border border-[var(--border-subtle)]">
+    <ScrollX label="Query result" className="rounded-md border border-[var(--border-subtle)]">
       <table className="w-full text-left font-mono text-xs">
         <thead className="bg-[var(--bg-secondary)] text-[var(--text-tertiary)]">
           <tr>
@@ -370,6 +371,6 @@ function SQLResults({
         </span>
         <span>{resp.elapsed}</span>
       </footer>
-    </div>
+    </ScrollX>
   );
 }

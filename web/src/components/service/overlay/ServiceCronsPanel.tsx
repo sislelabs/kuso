@@ -19,6 +19,7 @@ import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { StatusChip } from "@/components/ui/status-chip";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
+import { ScrollX } from "@/components/ui/scroll-x";
 
 interface Props {
   project: string;
@@ -285,7 +286,7 @@ function CronSourceView({
           </a>
         )}
       </div>
-      <div className="relative max-h-[28rem] overflow-auto border-t border-[var(--border-subtle)]">
+      <ScrollX label="Run log" className="max-h-[28rem] overflow-y-auto border-t border-[var(--border-subtle)]">
         <table className="w-full border-collapse font-mono text-xs leading-5">
           <tbody>
             {lines.map((line, i) => (
@@ -300,7 +301,7 @@ function CronSourceView({
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollX>
       {data.truncated && (
         <p className="border-t border-[var(--border-subtle)] px-3 py-1.5 font-mono text-xs text-[var(--text-tertiary)]">
           Truncated at 256 KB. Open on GitHub for the rest.

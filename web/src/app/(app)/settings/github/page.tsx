@@ -470,7 +470,7 @@ function ConfiguredPanel({
           )}
           <dt className="text-[var(--text-secondary)]">Webhook URL</dt>
           <dd className="flex min-w-0 items-center gap-1.5 font-mono text-[var(--text-primary)]">
-            <span className="truncate">{webhookURL()}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{webhookURL()}</span>
             <CopyChip value={webhookURL()} />
           </dd>
         </dl>

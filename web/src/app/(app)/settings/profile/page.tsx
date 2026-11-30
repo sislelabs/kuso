@@ -206,7 +206,7 @@ function ProfilePage() {
           </Avatar>
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-medium text-[var(--text-primary)]">{displayName}</div>
-            <div className="truncate text-sm text-[var(--text-secondary)]">
+            <div className="text-sm text-[var(--text-secondary)] [overflow-wrap:anywhere]">
               {user?.username}
               {user?.email ? ` · ${user.email}` : ""}
             </div>

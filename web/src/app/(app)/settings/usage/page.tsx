@@ -328,7 +328,7 @@ function AggregateRow({
       <span className="w-3.5 shrink-0" aria-hidden />
       {icon}
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium text-[var(--text-primary)]">{title}</span>
+        <span className="block text-sm font-medium text-[var(--text-primary)]">{title}</span>
         <span className="block text-xs text-[var(--text-tertiary)]">{detail}</span>
       </span>
       <ShareBar pct={sum((r) => r.sharePct)} />
@@ -377,7 +377,7 @@ function ProjectTable({
                 <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-tertiary)]" />
               )}
               <Folder className="h-4 w-4 shrink-0 text-[var(--text-tertiary)]" />
-              <span className="min-w-0 flex-1 truncate font-mono text-sm font-medium">
+              <span className="min-w-0 flex-1 font-mono text-sm font-medium [overflow-wrap:anywhere]">
                 {r.project}
               </span>
               <ShareBar pct={r.sharePct} />

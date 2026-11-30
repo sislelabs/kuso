@@ -144,7 +144,7 @@ export default function DrainsPage() {
         ) : list.isError ? (
           <QueryErrorState what="drains" error={list.error} onRetry={() => void list.refetch()} />
         ) : drains.length === 0 ? (
-          <EmptyState title="No drains yet" description="Add one below." className="px-3 py-8" />
+          <EmptyState variant="plain" title="No drains yet" description="Add one below." className="px-3 py-8" />
         ) : (
           <ul className="divide-y divide-[var(--border-subtle)]">
             {drains.map((d) => (

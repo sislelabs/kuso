@@ -297,9 +297,10 @@ function UrlCell({ url }: { url: string }) {
   const [copied, setCopied] = useState(false);
   const display = url.replace(/^https?:\/\//, "");
   return (
-    <span className="inline-flex max-w-[200px] items-center gap-1 lg:max-w-[280px]">
+    <span className="inline-flex max-w-[17rem] items-center gap-1 lg:max-w-[22rem]">
       <a
         href={url}
+        title={display}
         target="_blank"
         rel="noreferrer"
         className="inline-flex min-w-0 items-center gap-1 font-mono text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:underline"

@@ -311,7 +311,6 @@ export function ProjectsList({
           backups={backups}
           running={fleet.running}
           stopped={fleet.stopped}
-          broken={fleet.attention.some((a) => a.tone === "danger" || a.tone === "warning")}
           errors={fleet.errors}
           errorsFailed={fleetErrors.failed}
           errorsStale={fleetErrors.stale}

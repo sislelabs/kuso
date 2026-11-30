@@ -23,6 +23,7 @@ import { useReserveBarSpace } from "@/components/staged/StagedChangesBar";
 import { nodePressures, roleLabels } from "@/components/layout/nodeHealth";
 import { useFieldErrors } from "@/lib/use-field-errors";
 import { FieldError } from "@/components/ui/field-error";
+import { QueryErrorState } from "@/components/shared/QueryErrorState";
 
 interface Label {
   key: string;
@@ -275,17 +276,7 @@ export function NodesView() {
           <Skeleton className="h-32 w-full" />
         </div>
       ) : nodes.isError ? (
-        <SettingsNotice
-          tone="error"
-          title="Failed to load nodes"
-          action={
-            <Button size="sm" variant="outline" onClick={() => void nodes.refetch()}>
-              Retry
-            </Button>
-          }
-        >
-          {nodes.error?.message}
-        </SettingsNotice>
+        <QueryErrorState what="nodes" error={nodes.error} onRetry={() => void nodes.refetch()} />
       ) : (
         <ul className="space-y-3">
           {(nodes.data ?? []).map((n) => (
