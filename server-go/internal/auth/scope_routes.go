@@ -172,6 +172,8 @@ var scopedRoutes = map[string]Access{
 
 	"POST /api/projects/{project}/addons":                               AccessFull,
 	"PATCH /api/projects/{project}/addons/{addon}":                      AccessFull,
+	"GET /api/projects/{project}/retained-addons":                       AccessFull,
+	"POST /api/projects/{project}/addons/{addon}/reattach":              AccessFull,
 	"DELETE /api/projects/{project}/addons/{addon}":                     AccessFull,
 	"PUT /api/projects/{project}/addons/{addon}/placement":              AccessFull,
 	"GET /api/projects/{project}/addons/{addon}/secret-keys":            AccessFull,

@@ -1523,8 +1523,9 @@ var addonDeleteCmd = &cobra.Command{
 	Use:     "delete <project> <name>",
 	Aliases: []string{"rm"},
 	Short:   "Delete an addon (its data volume and credentials are kept unless --purge-data)",
-	Long: `Delete an addon. By default its data volume and credentials are kept, and
-re-adding the same name is refused until they are removed. --purge-data
+	Long: `Delete an addon. By default its data volume and credentials are kept:
+'kuso project addon reattach' brings the addon back over them, and adding a new
+one under the same name is refused until they are removed. --purge-data
 removes them too. It also works after an earlier plain delete, to clear
 the data that delete kept. Purged data is gone for good.`,
 	Example: `  kuso project addon delete shop db
@@ -1549,7 +1550,7 @@ the data that delete kept. Purged data is gone for good.`,
 			fmt.Printf("addon %s/%s deleted with its data\n", args[0], args[1])
 			return nil
 		}
-		fmt.Printf("addon %s/%s deleted; its data was kept (erase it with: kuso project addon delete %s %s --purge-data)\n", args[0], args[1], args[0], args[1])
+		fmt.Printf("addon %s/%s deleted; its data was kept (bring it back with: kuso project addon reattach %s %s --confirm %s; erase it with: kuso project addon delete %s %s --purge-data)\n", args[0], args[1], args[0], args[1], args[1], args[0], args[1])
 		return nil
 	},
 }

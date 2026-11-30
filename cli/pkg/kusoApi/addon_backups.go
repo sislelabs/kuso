@@ -20,6 +20,8 @@ type RestoreBackupRequest struct {
 	Confirm string `json:"confirm,omitempty"`
 	// AllowUnverified restores a backup with no checksum manifest.
 	AllowUnverified bool `json:"allowUnverified,omitempty"`
+	// Replace empties a postgres destination in the restore's transaction.
+	Replace bool `json:"replace,omitempty"`
 	// SkipSnapshot skips the automatic backup of the destination taken
 	// before it is overwritten.
 	SkipSnapshot bool `json:"skipSnapshot,omitempty"`

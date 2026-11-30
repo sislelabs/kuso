@@ -55,3 +55,27 @@ func TestBuildRestoreJob_PostgresWaitsBeforeConnecting(t *testing.T) {
 		t.Error("restore Job's S3 download has no retry")
 	}
 }
+
+// A redis restore fetches in the backup image and loads in the addon's own,
+// which gets the database credentials and nothing else.
+func TestAddRedisLoader(t *testing.T) {
+	t.Parallel()
+	env := append(restoreConnEnv("redis", "e2e-cache", false), restoreS3Env("")...)
+	job := buildRestoreJob("kuso-e2e", "e2e-cache-restore-1", "e2e", "cache", "cache", "fetch", env)
+	addRedisLoader(job, "redis:8-alpine")
+	pod := job.Spec.Template.Spec
+	if len(pod.InitContainers) != 1 || pod.InitContainers[0].Args[0] != "fetch" || pod.InitContainers[0].Image != backup.Image() {
+		t.Fatalf("init containers = %+v", pod.InitContainers)
+	}
+	if len(pod.Containers) != 1 || pod.Containers[0].Image != "redis:8-alpine" || pod.Containers[0].Args[0] != backup.RedisLoadScript {
+		t.Fatalf("containers = %+v", pod.Containers)
+	}
+	for _, e := range pod.Containers[0].Env {
+		if !strings.HasPrefix(e.Name, "REDIS_") {
+			t.Errorf("the loader got %s", e.Name)
+		}
+	}
+	if len(pod.Containers[0].Env) != 4 || pod.Containers[0].VolumeMounts[0] != pod.InitContainers[0].VolumeMounts[0] {
+		t.Errorf("loader env/mounts = %+v", pod.Containers[0])
+	}
+}

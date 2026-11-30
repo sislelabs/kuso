@@ -90,8 +90,9 @@ spec:
         # The <name> Service below selects on this so :5432 traffic
         # never lands on a pooler pod (which only listens on :6432).
         kuso.sislelabs.com/component: postgres
-        {{- if .Values.restoreFrom }}
-        # The restore init containers download from the backup bucket.
+        {{- if and .Values.restoreFrom (not (.Values.restoreFrom).finished) }}
+        # The restore init containers download from the backup bucket. Gone
+        # once kuso-server marks the restore finished.
         kuso.sislelabs.com/network-egress-public: "true"
         {{- end }}
     spec:

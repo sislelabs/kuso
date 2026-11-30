@@ -1341,6 +1341,9 @@ type KusoAddonRestoreFrom struct {
 	Image       string `json:"image"`
 	KeySecret   string `json:"keySecret"`
 	S3Secret    string `json:"s3Secret"`
+	// Finished is set once the restore is done. The one spec change a
+	// restored database ever sees: it restarts without internet egress.
+	Finished bool `json:"finished,omitempty"`
 }
 
 // BackupBucket returns the effective bucket for an addon: its own
