@@ -1361,6 +1361,7 @@ var (
 	// addonAddStorageSize / addonAddDatabase mirror `addon update`.
 	addonAddStorageSize string
 	addonAddDatabase    string
+	addonAddVariant     string
 	addonAddPooler      bool
 	addonAddPoolSize    int32
 )
@@ -1432,6 +1433,9 @@ After the add, the command prints which services mount it.`,
 		if cmd.Flags().Changed("pool-size") && !addonAddPooler {
 			return fmt.Errorf("--pool-size needs --pooler")
 		}
+		if addonAddVariant != "" && addonAddKind != "postgres" {
+			return fmt.Errorf("--variant only supports --kind postgres")
+		}
 		if addonAddPoolSize < 0 {
 			return fmt.Errorf("--pool-size must be >= 0 (0 = the default of 25)")
 		}
@@ -1444,6 +1448,7 @@ After the add, the command prints which services mount it.`,
 			TLS:         addonAddTLS,
 			StorageSize: addonAddStorageSize,
 			Database:    addonAddDatabase,
+			Variant:     addonAddVariant,
 		}
 		if addonAddPooler {
 			req.Pooler = &kusoApi.AddonPoolerSpec{Enabled: true, PoolSize: addonAddPoolSize}
@@ -2174,7 +2179,8 @@ func init() {
 	addonAddCmd.Flags().StringVar(&addonAddVersion, "version", "", "engine version (default: the newest kuso supports, e.g. postgres 18)")
 	addonAddCmd.Flags().StringVar(&addonAddSize, "size", "small", "small|medium|large")
 	addonAddCmd.Flags().BoolVar(&addonAddHA, "ha", false, "use clustered chart variant where supported")
-	addonAddCmd.Flags().StringVar(&addonAddStorageSize, "storage-size", "", "PVC size, e.g. 20Gi (default from --size; can't change later on most storage classes)")
+	addonAddCmd.Flags().StringVar(&addonAddStorageSize, "storage-size", "", "PVC size, e.g. 20Gi (default from --size; growing it later needs a storage class that can expand)")
+	addonAddCmd.Flags().StringVar(&addonAddVariant, "variant", "", "postgres only: standard|pgvector|postgis (extension preinstalled; postgis needs an amd64 node; can't change later)")
 	addonAddCmd.Flags().StringVar(&addonAddDatabase, "database", "", "default database name")
 	addonAddCmd.Flags().BoolVar(&addonAddPooler, "pooler", false, "put a PgBouncer pooler in front (postgres only; reach it via ${{ <addon>.POOLER_URL }})")
 	addonAddCmd.Flags().Int32Var(&addonAddPoolSize, "pool-size", 0, "pooler default_pool_size (with --pooler; 0 = default 25)")

@@ -106,6 +106,7 @@ func (h *BackupsHandler) Mount(r chi.Router) {
 	r.Get("/api/projects/{project}/addons/{addon}/pitr", h.GetPITR)
 	r.Put("/api/projects/{project}/addons/{addon}/pitr", h.SetPITR)
 	r.Post("/api/projects/{project}/addons/{addon}/pitr/restore", h.RestorePITR)
+	r.Delete("/api/projects/{project}/addons/{addon}/pitr/archive", h.PurgePITR)
 	// Direct on-demand dump, streamed to the caller. Independent of the
 	// kuso-backup-s3 config, so it works when List/Restore return 503.
 	r.Get("/api/projects/{project}/addons/{addon}/backups/download", h.Download)

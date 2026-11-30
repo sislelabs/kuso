@@ -378,13 +378,15 @@ type BuildpacksSpec struct {
 // AddonSpec mirrors KusoAddonSpec. external and useInstanceAddon are
 // mutually exclusive with each other and with the native fields.
 type AddonSpec struct {
-	Name             string             `yaml:"name"`
-	Kind             string             `yaml:"kind"`
-	Version          string             `yaml:"version,omitempty"`
-	Size             string             `yaml:"size,omitempty"`
-	HA               bool               `yaml:"ha,omitempty"`
-	StorageSize      string             `yaml:"storageSize,omitempty"`
-	Database         string             `yaml:"database,omitempty"`
+	Name        string `yaml:"name"`
+	Kind        string `yaml:"kind"`
+	Version     string `yaml:"version,omitempty"`
+	Size        string `yaml:"size,omitempty"`
+	HA          bool   `yaml:"ha,omitempty"`
+	StorageSize string `yaml:"storageSize,omitempty"`
+	Database    string `yaml:"database,omitempty"`
+	// Variant: pgvector | postgis (kind=postgres, create-time only).
+	Variant          string             `yaml:"variant,omitempty"`
 	Pooler           *AddonPoolerSpec   `yaml:"pooler,omitempty"`
 	Backup           *AddonBackupSpec   `yaml:"backup,omitempty"`
 	Placement        *PlacementSpec     `yaml:"placement,omitempty"`

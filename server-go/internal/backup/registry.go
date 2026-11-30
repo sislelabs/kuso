@@ -165,7 +165,7 @@ pg_target_ready() {
   if [ -n "${RESTORE_DSN}" ]; then pg_isready -d "${RESTORE_DSN}" -q
   else pg_isready -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" -q; fi
 }
-` + pgOwnershipFilterShell + pgReplaceShell + `
+` + pgOwnershipFilterShell + pgReplaceShell + stripExtsShell + `
 pg_apply() {
   if [ -n "${RESTORE_DSN}" ]; then psql -v ON_ERROR_STOP=1 --single-transaction "${RESTORE_DSN}"
   else PGPASSWORD="${POSTGRES_PASSWORD}" psql -v ON_ERROR_STOP=1 --single-transaction -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" "${POSTGRES_DB}"; fi
@@ -176,13 +176,22 @@ until pg_target_ready; do
   if [ "${_i}" -ge 30 ]; then echo "==> postgres ${POSTGRES_HOST:-(external)} unreachable after 60s" >&2; exit 1; fi
   echo "==> waiting for postgres ${POSTGRES_HOST:-(external)} (${_i})"; sleep 2
 done
+# Extensions the conn role does not own stay as they are: an app role can
+# neither drop nor create pgvector or PostGIS, and the dump does both.
+pg_query() {
+  if [ -n "${RESTORE_DSN}" ]; then psql -X -qAt "${RESTORE_DSN}" -c "$1"
+  else PGPASSWORD="${POSTGRES_PASSWORD}" psql -X -qAt -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -c "$1"; fi
+}
+EXTS=" $(pg_query ` + shellQuote(keptExtsSQL) + ` | tr '\n' ' ')"
+if [ "${EXTS}" != " " ]; then echo "==> keeping the extensions this database already has:${EXTS}"; fi
 # lock_timeout is stripped too: the dump resets it to 0, which would undo
 # the PGOPTIONS lock_timeout the restore handler sets so a restore queued
 # behind an app's lock fails and rolls back instead of waiting for hours.
 if ! { pg_replace_sql
+  if [ "${EXTS}" != " " ]; then echo ` + shellQuote(keptExtRowsSQL) + `; fi
   gunzip -c /tmp/dump.sql.gz \
     | grep -vxE "SET (transaction_timeout|idle_session_timeout|lock_timeout) = '?[^']*'?;" \
-    | pg_ownership_filter; } \
+    | pg_ownership_filter | strip_exts; } \
   | pg_apply 2>/tmp/psql.err; then
   cat /tmp/psql.err >&2
   if grep -qE "other objects depend on it|already exists" /tmp/psql.err; then

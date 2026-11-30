@@ -19,6 +19,7 @@ import (
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/pgupgrade"
 )
 
 // apiv1CreateAddonToDomain converts the wire shape to the internal
@@ -35,6 +36,7 @@ func apiv1CreateAddonToDomain(in apiv1.CreateAddonRequest) addons.CreateAddonReq
 		HA:               in.HA,
 		StorageSize:      in.StorageSize,
 		Database:         in.Database,
+		Variant:          in.Variant,
 		UseInstanceAddon: in.UseInstanceAddon,
 		TLS:              in.TLS,
 		// Dropping this silently created the source Secret but left the addon
@@ -95,6 +97,8 @@ type AddonsHandler struct {
 	DB     *db.DB
 	Audit  *audit.Service
 	Logger *slog.Logger
+	// Upgrade copies a postgres addon into a new one; nil without a cluster.
+	Upgrade *pgupgrade.Service
 }
 
 // Mount registers the routes onto the given chi router.
@@ -106,6 +110,12 @@ func (h *AddonsHandler) Mount(r chi.Router) {
 	// Deleted addons whose data was kept, and bringing one back.
 	r.Get("/api/projects/{project}/retained-addons", h.ListRetained)
 	r.Post("/api/projects/{project}/addons/{addon}/reattach", h.Reattach)
+	// Copy a postgres addon into a new one (newer major, bigger disk, other
+	// variant) and switch services to it; see addons_upgrade.go.
+	r.Get("/api/projects/{project}/addons/{addon}/upgrade", h.GetUpgrade)
+	r.Post("/api/projects/{project}/addons/{addon}/upgrade", h.StartUpgrade)
+	r.Post("/api/projects/{project}/addons/{addon}/upgrade/switch", h.SwitchUpgrade)
+	r.Post("/api/projects/{project}/addons/{addon}/upgrade/rollback", h.RollbackUpgrade)
 	// Edit version / size / HA / storageSize / database.
 	r.Patch("/api/projects/{project}/addons/{addon}", h.Update)
 	// Pin the addon's StatefulSet to a subset of nodes. PUT replaces

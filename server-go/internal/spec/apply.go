@@ -581,6 +581,7 @@ func addonCreateReq(a AddonSpec) addons.CreateAddonRequest {
 		HA:               a.HA,
 		StorageSize:      a.StorageSize,
 		Database:         a.Database,
+		Variant:          a.Variant,
 		UseInstanceAddon: a.UseInstanceAddon,
 		TLS:              a.TLS,
 	}

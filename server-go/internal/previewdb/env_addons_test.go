@@ -182,6 +182,7 @@ func TestEnsureEnvAddons_NameSuffixPreservesPrNNaming(t *testing.T) {
 func TestEnsureEnvAddons_CloneCarriesTLS(t *testing.T) {
 	src := addonCR("alpha", "pg", "postgres")
 	src.Spec.TLS = "require"
+	src.Spec.Version, src.Spec.Variant, src.Spec.AppRole = "17", "pgvector", true
 	c, dyn := newTestCloner(t, "alpha", src)
 
 	if _, err := c.EnsureEnvAddons(context.Background(), "alpha", "preview-pr-37", EnvAddonOpts{
@@ -194,6 +195,9 @@ func TestEnsureEnvAddons_CloneCarriesTLS(t *testing.T) {
 	clone := getAddon(t, dyn, "alpha-pg-pr-37")
 	if clone == nil {
 		t.Fatalf("clone alpha-pg-pr-37 not created")
+	}
+	if clone.Spec.Variant != "pgvector" || clone.Spec.ImagePin == nil || !clone.Spec.AppRole {
+		t.Errorf("clone variant = %q pin = %v appRole = %v; a dump of the source can't replay into it", clone.Spec.Variant, clone.Spec.ImagePin, clone.Spec.AppRole)
 	}
 	if clone.Spec.TLS != "require" {
 		t.Fatalf("clone tls = %q, want require (source spec.tls dropped by the cloner)", clone.Spec.TLS)

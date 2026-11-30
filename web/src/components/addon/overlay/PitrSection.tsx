@@ -9,6 +9,7 @@ import {
   getPitr,
   inWindows,
   pitrQueryKey,
+  purgePitr,
   restorePitr,
   setPitr,
   toLocalInput,
@@ -24,6 +25,7 @@ import { Callout } from "@/components/ui/callout";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { useProjectRole } from "@/features/auth";
 import { relativeTime } from "@/lib/format";
 import { toastError } from "@/lib/errors";
 
@@ -41,6 +43,8 @@ const STATE_BADGE: Record<PitrState, { label: string; variant: "neutral" | "succ
 export function PitrSection({ project, addon, canWrite }: { project: string; addon: string; canWrite: boolean }) {
   const qc = useQueryClient();
   const [confirmOff, setConfirmOff] = useState(false);
+  const [confirmPurge, setConfirmPurge] = useState(false);
+  const isAdmin = useProjectRole(project) === "admin";
   const q = useQuery({
     queryKey: pitrQueryKey(project, addon),
     queryFn: () => getPitr(project, addon),
@@ -58,6 +62,16 @@ export function PitrSection({ project, addon, canWrite }: { project: string; add
       qc.invalidateQueries({ queryKey: addonsQueryKey(project) });
     },
     onError: (e) => toastError(e, "Couldn't change point-in-time recovery"),
+  });
+
+  const purge = useMutation({
+    mutationFn: () => purgePitr(project, addon),
+    onSuccess: (r) => {
+      toast.success(`Deleted ${r.objects} archived objects`);
+      setConfirmPurge(false);
+      qc.invalidateQueries({ queryKey: pitrQueryKey(project, addon) });
+    },
+    onError: (e) => toastError(e, "Couldn't delete the archive"),
   });
 
   if (q.isPending) return null;
@@ -117,7 +131,22 @@ export function PitrSection({ project, addon, canWrite }: { project: string; add
             </p>
           )
         )}
+        {!st.enabled && st.windows.length > 0 && isAdmin && (
+          <Button size="sm" variant="outline" disabled={purge.isPending} onClick={() => setConfirmPurge(true)}>
+            Delete the archive
+          </Button>
+        )}
       </div>
+      <ConfirmDialog
+        open={confirmPurge}
+        title="Delete the recovery archive?"
+        body="Every base backup and WAL segment archived for this addon is deleted. It can't be restored to a point in time after this. Scheduled backups are kept."
+        typeToConfirm={addon}
+        confirmLabel="Delete archive"
+        pending={purge.isPending}
+        onConfirm={() => purge.mutate()}
+        onCancel={() => setConfirmPurge(false)}
+      />
       <ConfirmDialog
         open={confirmOff}
         title="Turn off point-in-time recovery?"

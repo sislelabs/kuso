@@ -121,6 +121,12 @@ toleration so the kuso.sislelabs.com/region NoSchedule taint
 doesn't block scheduling.
 */}}
 {{- define "kusoaddon.placement" -}}
+{{- /* postgis/postgis is published for amd64 only. */ -}}
+{{- $amd64 := and (eq .Values.kind "postgres") (eq (.Values.variant | default "") "postgis") }}
+{{- if and $amd64 (not .Values.placement) }}
+nodeSelector:
+  kubernetes.io/arch: amd64
+{{- end }}
 {{- with .Values.placement }}
 {{- /*
   Value labels → nodeSelector (exact match). Empty-value labels are
@@ -134,8 +140,11 @@ doesn't block scheduling.
 {{- range $k, $v := .labels }}
 {{- if $v }}{{ $_ := set $valueLabels $k $v }}{{ else }}{{ $flagLabels = append $flagLabels $k }}{{ end }}
 {{- end }}
-{{- if $valueLabels }}
+{{- if or $valueLabels $amd64 }}
 nodeSelector:
+  {{- if $amd64 }}
+  kubernetes.io/arch: amd64
+  {{- end }}
   {{- range $k, $v := $valueLabels }}
   {{ printf "kuso.sislelabs.com/%s" $k }}: {{ $v | quote }}
   {{- end }}
@@ -202,6 +211,39 @@ layer also covers a CR applied directly with kubectl.
 100Gi
 {{- else -}}
 5Gi
+{{- end -}}
+{{- end -}}
+
+{{- /*
+kusoaddon.ownsDisk: "true" when this release renders the data PVC itself
+(data-pvc.yaml) so storageSize can grow. Only for addons created since that
+exists: a PVC a StatefulSet made from its template can't be adopted.
+*/ -}}
+{{- define "kusoaddon.ownsDisk" -}}
+{{- $single := list "mysql" "mongodb" "valkey" "rabbitmq" "clickhouse" "meilisearch" "redpanda" "s3" -}}
+{{- $orHA := list "postgres" "redis" "nats" -}}
+{{- if and (or (has .Values.kind $single) (and (has .Values.kind $orHA) (not .Values.ha))) (not .Values.external) (not .Values.useInstanceAddon) -}}
+{{- $name := include "kusoaddon.fullname" . -}}
+{{- $pvc := lookup "v1" "PersistentVolumeClaim" .Release.Namespace (printf "data-%s-0" $name) -}}
+{{- if $pvc -}}
+{{- if eq (get ($pvc.metadata.annotations | default dict) "meta.helm.sh/release-name") .Release.Name -}}true{{- end -}}
+{{- else if not (lookup "apps/v1" "StatefulSet" .Release.Namespace $name) -}}
+true
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{- /* Size in the StatefulSet's volumeClaimTemplates: immutable, so it stays
+       what it was created with while the PVC itself grows. */ -}}
+{{- define "kusoaddon.vctStorage" -}}
+{{- $sts := dict -}}
+{{- if include "kusoaddon.ownsDisk" . -}}
+{{- $sts = lookup "apps/v1" "StatefulSet" .Release.Namespace (include "kusoaddon.fullname" .) | default dict -}}
+{{- end -}}
+{{- if $sts.spec -}}
+{{- (index $sts.spec.volumeClaimTemplates 0).spec.resources.requests.storage -}}
+{{- else -}}
+{{- include "kusoaddon.storageSize" . -}}
 {{- end -}}
 {{- end -}}
 
@@ -556,6 +598,27 @@ a password nothing matches. Empty without appRole.
 {{- end -}}
 {{- end -}}
 
+{{- /*
+Image of a single-node postgres, without digest. The variant references must
+match addons.postgresVariants (kuso-server), which stamps the digest of the
+same reference into spec.imagePin when the addon is created. The minor tags
+are fixed on purpose: raising one here restarts live databases onto it.
+*/ -}}
+{{- define "kusoaddon.postgresRef" -}}
+{{- $major := include "kusoaddon.pgMajor" . -}}
+{{- if eq (.Values.variant | default "") "pgvector" -}}
+pgvector/pgvector:pg{{ $major }}
+{{- else if eq (.Values.variant | default "") "postgis" -}}
+postgis/postgis:{{ $major }}-3.6
+{{- else -}}
+postgres:{{ .Values.version | default "16" }}
+{{- end -}}
+{{- end -}}
+
+{{- define "kusoaddon.variantExtension" -}}
+{{- get (dict "pgvector" "vector" "postgis" "postgis") (.Values.variant | default "") -}}
+{{- end -}}
+
 {{- /* kusoaddon.adminSecret renders <fullname>-admin: (list $ <fullname> <user> <password>). */ -}}
 {{- define "kusoaddon.adminSecret" -}}
 {{- $root := index . 0 -}}
@@ -602,7 +665,7 @@ data:
 {{- define "kusoaddon.pitrRestoreInit" -}}
 {{- $r := .Values.restoreFrom -}}
 {{- $name := include "kusoaddon.fullname" . -}}
-{{- $pg := include "kusoaddon.image" (list $ (printf "postgres:%s" (.Values.version | default "16"))) -}}
+{{- $pg := include "kusoaddon.image" (list $ (include "kusoaddon.postgresRef" .)) -}}
 {{- range $i, $round := list "" "-again" }}
 - name: pitr-fetch{{ $round }}
   image: {{ $r.image | quote }}

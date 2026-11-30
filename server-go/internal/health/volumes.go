@@ -259,6 +259,7 @@ const (
 	dataVolumeClearPct = 70
 	// controlPlaneCluster is the CNPG cluster holding kuso's own database.
 	controlPlaneCluster = "kuso-postgres"
+	controlPlaneOwner   = "control-plane database"
 )
 
 // dataVolume is one database PVC mounted by a running pod.
@@ -279,7 +280,7 @@ func dataVolumeTargets(pods []corev1.Pod) []dataVolume {
 		}
 		owner := p.Labels["kuso.sislelabs.com/addon"]
 		if owner == "" && p.Labels["cnpg.io/cluster"] == controlPlaneCluster {
-			owner = "control-plane database"
+			owner = controlPlaneOwner
 		}
 		if owner == "" || p.Labels["kuso.sislelabs.com/role"] != "" {
 			continue
@@ -365,12 +366,21 @@ func (w *Watcher) checkDataVolumes(ctx context.Context) {
 		}
 		w.send(notify.AlertFired(
 			fmt.Sprintf("Database volume %d%% full", pct),
-			fmt.Sprintf("%s/%s (%s) uses %s of its %s. A full volume stops the database accepting writes; grow the addon's storageSize or free space.",
-				v.Namespace, v.PVC, v.Owner, gib(usage.UsedBytes), gib(q.Value())),
+			fmt.Sprintf("%s/%s (%s) uses %s of its %s. A full volume stops the database accepting writes. %s",
+				v.Namespace, v.PVC, v.Owner, gib(usage.UsedBytes), gib(q.Value()), dataVolumeAdvice(v.Owner)),
 			sev,
 			map[string]string{"pvc": v.PVC, "namespace": v.Namespace},
 		))
 	}
+}
+
+// dataVolumeAdvice names only what can work: kuso grows a disk where the
+// storage supports it and refuses with the reason otherwise.
+func dataVolumeAdvice(owner string) string {
+	if owner == controlPlaneOwner {
+		return "This is kuso's own database: free space, or expand its disk with your storage provider."
+	}
+	return "Free space, or grow it with `kuso project addon update <project> <addon> --storage-size <size>`. Where the storage can't grow that command says so; then copy a Postgres into a bigger addon with `kuso project addon upgrade`."
 }
 
 func setFired(m map[string]bool, k string, on bool) {

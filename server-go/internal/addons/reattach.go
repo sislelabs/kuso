@@ -218,7 +218,8 @@ func (s *Service) Reattach(ctx context.Context, project, name string, req Reatta
 	spec.Project = project
 	// Public addresses may have been taken since, and an old image pin may
 	// be gone from the registry.
-	spec.PublicTCP, spec.WebUI, spec.ImagePin = nil, nil, nil
+	spec.PublicTCP, spec.WebUI = nil, nil
+	spec.ImagePin = variantPin(spec.Variant, spec.Version)
 	if b := spec.Backup; b != nil && b.PITR != nil && !b.PITR.Enabled {
 		b.PITR = nil
 	}

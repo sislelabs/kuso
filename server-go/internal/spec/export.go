@@ -300,6 +300,7 @@ func exportAddon(project string, cr kube.KusoAddon) AddonSpec {
 		HA:               cr.Spec.HA,
 		StorageSize:      cr.Spec.StorageSize,
 		Database:         cr.Spec.Database,
+		Variant:          cr.Spec.Variant,
 		UseInstanceAddon: cr.Spec.UseInstanceAddon,
 		TLS:              cr.Spec.TLS,
 	}
