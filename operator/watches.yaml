@@ -34,12 +34,21 @@
 # history does not accumulate. kuso-server's helmhistory pruner is off by
 # default and kept only as a fallback (KUSO_HELM_HISTORY_PRUNE=dryrun|on).
 #
-# Secret cache: addon charts render Secrets, so helm-operator opens a
-# dependent watch on Secrets through an unfiltered, cluster-wide
-# controller-runtime cache. v1.42 exposes no label/field selector for
-# that cache (nor for the release-storage Secrets), so every Secret in the
-# cluster sits in operator heap. The lever is the memory limit +
-# GOMEMLIMIT in deploy/operator.yaml.
+# Dependent watches: off for every kind except KusoProject. helm-operator
+# opens one unfiltered, cluster-wide unstructured informer per kind a chart
+# renders, so an addon (which renders Secrets) put every Secret in the
+# cluster in operator heap, helm release Secrets included. At 2,300 releases
+# that OOM-killed the operator during every replay (SC-1). They also did
+# nothing: our charts leave metadata.namespace out, so helm-operator decides
+# the objects can't carry owner references and watches by annotation, while
+# the objects it creates carry owner references and no annotation. A deleted
+# Deployment or Service is repaired by the next reconcile (a CR edit or the
+# period below), with the watches on or off. KusoProject's chart does set
+# the namespace, so its watch works, and it renders no Secrets.
+#
+# What remains in heap is one typed informer per namespace holding the
+# release Secrets (50-180 KB each: the chart is embedded), the CRs and the
+# in-flight renders. The memory limit is in deploy/operator.yaml.
 - group: application.kuso.sislelabs.com
   version: v1alpha1
   kind: KusoProject
@@ -57,6 +66,7 @@
   version: v1alpha1
   kind: KusoService
   chart: helm-charts/kusoservice
+  watchDependentResources: false
   # Service + Environment are the highest-cardinality kinds (one Service
   # and >=1 Environment per app). At hundreds of each, a 3m periodic
   # resync means ~600 full helm renders every 3 minutes — reconcile lag
@@ -71,6 +81,7 @@
   version: v1alpha1
   kind: KusoEnvironment
   chart: helm-charts/kusoenvironment
+  watchDependentResources: false
   reconcilePeriod: 30m
   maxConcurrentReconciles: 8
   # Per-service ingress limits render only when the operator Deployment
@@ -82,6 +93,7 @@
   version: v1alpha1
   kind: KusoAddon
   chart: helm-charts/kusoaddon
+  watchDependentResources: false
   # Addons are stateful and rarely change after creation; spec edits still
   # reconcile immediately via the watch. The periodic resync only exists to
   # self-heal drift, so a slow cadence is plenty. Crucially it bounds the
@@ -120,6 +132,7 @@
   version: v1alpha1
   kind: KusoCron
   chart: helm-charts/kusocron
+  watchDependentResources: false
   # Schedule/command edits arrive through the watch; the period only
   # self-heals the rendered CronJob. 30m, like the other kinds.
   reconcilePeriod: 30m
@@ -128,6 +141,7 @@
   version: v1alpha1
   kind: KusoRun
   chart: helm-charts/kusorun
+  watchDependentResources: false
   # Runs are terminal-by-design — once the chart renders the Job
   # there's nothing for the operator to do until spec.done flips, and
   # that flip arrives through the watch, not the periodic resync. The
