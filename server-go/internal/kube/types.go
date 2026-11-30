@@ -1325,6 +1325,25 @@ type KusoBackupPITR struct {
 	Enabled bool `json:"enabled"`
 }
 
+// AnnotationStandby marks an addon no service gets unless it asks: the copy
+// an upgrade is being made into, and after the switch the old one.
+const AnnotationStandby = "kuso.sislelabs.com/standby"
+
+// AnnotationFrozenFor, on a Postgres addon, names the addon its database is
+// read-only for while services move there (internal/pgupgrade).
+const AnnotationFrozenFor = "kuso.sislelabs.com/pg-upgrade-frozen-for"
+
+// AnnotationPGUpgrade, on the addon an upgrade copies into, holds the
+// upgrade's state (internal/pgupgrade).
+const AnnotationPGUpgrade = "kuso.sislelabs.com/pg-upgrade"
+
+// AutoMounts reports whether a service without a subscription list mounts
+// the addon. A copy of another addon publishes the same keys as its source,
+// so mounting it unasked would repoint running services at other data.
+func (a *KusoAddon) AutoMounts() bool {
+	return a.Spec.RestoreFrom == nil && a.Annotations[AnnotationStandby] == ""
+}
+
 // PITREnabled reports whether continuous WAL archiving is on.
 func (a *KusoAddon) PITREnabled() bool {
 	return a != nil && a.Spec.Backup != nil && a.Spec.Backup.PITR != nil && a.Spec.Backup.PITR.Enabled

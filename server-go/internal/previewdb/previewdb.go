@@ -219,9 +219,9 @@ func (c *Cloner) EnsureEnvAddonsMapped(ctx context.Context, project, envScope st
 		if isPreviewCloneName(shortSrc) {
 			continue
 		}
-		// A point-in-time restore copy is cloned only once a service asked
-		// for it: a mount-all env would otherwise pick its clone up.
-		if s.Spec.RestoreFrom != nil {
+		// A copy of another addon is cloned only once a service asked for
+		// it: a mount-all env would otherwise pick its clone up.
+		if !s.AutoMounts() {
 			wanted, err := c.explicitlySubscribed(ctx, ns, project, shortSrc)
 			if err != nil {
 				return nil, nil, err

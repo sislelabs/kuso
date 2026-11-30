@@ -104,12 +104,11 @@ func clonePin(src *kube.KusoAddon) *kube.KusoAddonImagePin {
 	return &pin
 }
 
-// restoredConns names the conn secrets of addons made by a point-in-time
-// restore.
+// restoredConns names the conn secrets of addons no service gets unasked.
 func restoredConns(list []kube.KusoAddon) map[string]bool {
 	out := map[string]bool{}
 	for i := range list {
-		if list[i].Spec.RestoreFrom != nil {
+		if !list[i].AutoMounts() {
 			out[connSecretName(list[i].Name)] = true
 		}
 	}
@@ -117,8 +116,7 @@ func restoredConns(list []kube.KusoAddon) map[string]bool {
 }
 
 // AutoMountConnSecrets is ConnSecretsForProject without the addons a
-// service must ask for: a restored copy publishes the same keys as its
-// source, so it is only ever mounted by an explicit subscription.
+// service must ask for (AutoMounts).
 func (s *Service) AutoMountConnSecrets(ctx context.Context, project string) ([]string, error) {
 	list, err := s.listProjectScoped(ctx, project)
 	if err != nil {
@@ -126,7 +124,7 @@ func (s *Service) AutoMountConnSecrets(ctx context.Context, project string) ([]s
 	}
 	out := make([]string, 0, len(list))
 	for i := range list {
-		if list[i].Spec.RestoreFrom == nil {
+		if list[i].AutoMounts() {
 			out = append(out, connSecretName(list[i].Name))
 		}
 	}

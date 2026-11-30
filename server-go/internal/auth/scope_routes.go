@@ -76,6 +76,7 @@ var scopedRoutes = map[string]Access{
 	"GET /api/projects/{project}/addons/{addon}/backups":                       AccessRead,
 	"GET /api/projects/{project}/addons/{addon}/pitr":                          AccessRead,
 	"GET /api/projects/{project}/addons/{addon}/vulns":                         AccessRead,
+	"GET /api/projects/{project}/addons/{addon}/upgrade":                       AccessRead,
 	"GET /api/projects/{project}/addons/{addon}/vulns/ignores":                 AccessRead,
 
 	// Deploys of what the service is already configured to run.
@@ -193,6 +194,10 @@ var scopedRoutes = map[string]Access{
 	"POST /api/projects/{project}/addons/{addon}/backups/run":           AccessFull,
 	"PUT /api/projects/{project}/addons/{addon}/pitr":                   AccessFull,
 	"POST /api/projects/{project}/addons/{addon}/pitr/restore":          AccessFull,
+	"DELETE /api/projects/{project}/addons/{addon}/pitr/archive":        AccessFull,
+	"POST /api/projects/{project}/addons/{addon}/upgrade":               AccessFull,
+	"POST /api/projects/{project}/addons/{addon}/upgrade/switch":        AccessFull,
+	"POST /api/projects/{project}/addons/{addon}/upgrade/rollback":      AccessFull,
 	"POST /api/projects/{project}/addons/{addon}/backups/drill":         AccessFull,
 	"GET /api/projects/{project}/addons/{addon}/backups/drill/{job}":    AccessFull,
 	"GET /api/projects/{project}/addons/{addon}/backups/object":         AccessFull,

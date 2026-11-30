@@ -277,9 +277,9 @@ func fromPod(p *corev1.Pod, res *RestoreResult) {
 	}
 }
 
-// archiverGone reports whether neither the archiver Deployment nor a pod of
+// ArchiverGone reports whether neither the archiver Deployment nor a pod of
 // it is left.
-func archiverGone(ctx context.Context, kc *kube.Client, ns, addonCR string) (bool, error) {
+func ArchiverGone(ctx context.Context, kc *kube.Client, ns, addonCR string) (bool, error) {
 	_, err := kc.Clientset.AppsV1().Deployments(ns).Get(ctx, ArchiverName(addonCR), metav1.GetOptions{})
 	if err == nil {
 		return false, nil
