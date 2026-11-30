@@ -129,5 +129,5 @@ export function settledUptime(
   if (!s || (s.state !== "down" && s.state !== "failing")) return s;
   const checked = Date.parse(s.lastCheckedAt ?? "");
   const rolled = Date.parse(rolloutCompletedAt ?? "");
-  return Number.isFinite(checked) && Number.isFinite(rolled) && checked < rolled ? { ...s, state: "pending" } : s;
+  return Number.isFinite(checked) && Number.isFinite(rolled) && checked < rolled ? undefined : s;
 }

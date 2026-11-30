@@ -216,8 +216,7 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
   if (list.isPending) {
     return (
       <div className="space-y-4 p-5">
-        {schedule}
-        {jobStates}
+          {schedule}
         <BackupsHeader project={project} addon={addon} kind={thisAddon?.spec.kind} meta="Reading the list from the backup storage…" />
         <Skeleton className="h-24" />
       </div>
@@ -230,8 +229,8 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
     const noS3 = isBackupsNotConfigured(list.error);
     return (
       <div className="space-y-4 p-5">
-        {schedule}
         {jobStates}
+        {schedule}
         <BackupsHeader project={project} addon={addon} kind={thisAddon?.spec.kind} meta={summary.sentence} />
         {noS3 ? (
           <Callout tone="info" title="Off-site backups aren't set up yet">
@@ -267,8 +266,8 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
   if (items.length === 0) {
     return (
       <div className="space-y-4 p-5">
-        {schedule}
         {jobStates}
+        {schedule}
         <BackupsHeader project={project} addon={addon} kind={thisAddon?.spec.kind} meta={summary.sentence} />
         <p className="rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-secondary)]/60 p-6 text-center text-sm text-[var(--text-secondary)]">
           {hasSchedule || sharedInstance
@@ -283,6 +282,7 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
 
   return (
     <div className="space-y-4 p-5">
+      {jobStates}
       {schedule}
       <BackupsHeader
         project={project}
@@ -290,7 +290,6 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
         kind={thisAddon?.spec.kind}
         meta={`${summary.sentence} · ${items.length} in S3, newest first`}
       />
-      {jobStates}
       {items.length >= BACKUP_LIST_CAP && (
         <p className="text-xs text-[var(--text-tertiary)]">
           Showing the newest {BACKUP_LIST_CAP} objects; older backups are in the bucket but not listed.

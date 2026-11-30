@@ -1985,6 +1985,10 @@ func (h *ProjectsHandler) GetEnv(w http.ResponseWriter, r *http.Request) {
 	// &view=effective is the service's whole list as that environment
 	// reads it.
 	if envName := r.URL.Query().Get("env"); envName != "" && r.URL.Query().Get("view") == "effective" {
+		if envLimited(ctx) {
+			writeErr(w, http.StatusForbidden, "this token is limited to environments, and the full list holds values production shares; read the environment's own values without view=effective")
+			return
+		}
 		out, err = h.Svc.GetEnvForEnv(ctx, project, chi.URLParam(r, "service"), envName, reveal)
 	} else if envName != "" {
 		svc, envName := envGroupTarget(ctx, h.Kube, h.Namespace, project, chi.URLParam(r, "service"), envName)
