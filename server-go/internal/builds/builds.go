@@ -720,9 +720,10 @@ type CreateBuildRequest struct {
 	// empty and bakes that env's build-time vars instead of production's.
 	Env string `json:"env,omitempty"`
 	// TrackedBranchOnly refuses a branch no environment of the service
-	// deploys. Such a build bakes the production env's build-time secrets,
-	// so the handler sets this for callers who can't read those secrets
-	// (SEC-1). Never read from the JSON body.
+	// deploys, and a Ref that is not a commit of the built branch. Such a
+	// build bakes the production env's build-time secrets, so the handlers
+	// set this for callers who can't read those secrets (SEC-1). Never read
+	// from the JSON body.
 	TrackedBranchOnly bool `json:"-"`
 }
 
@@ -992,6 +993,12 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 	if userRef && !shaRE.MatchString(req.Ref) {
 		return nil, false, fmt.Errorf("%w: ref %q is not a full 40-character commit SHA (use branch to build a branch head)", ErrInvalid, req.Ref)
 	}
+	refOnBranch := req.TrackedBranchOnly && shaRE.MatchString(req.Ref)
+	if refOnBranch && (targetEnv == nil || targetEnv.Spec.Kind != "preview") {
+		if err := s.checkRefOnBranch(ctx, installationID, repoURL, branch, req.Ref); err != nil {
+			return nil, false, err
+		}
+	}
 	if manual {
 		sha = s.resolveBranchHead(ctx, installationID, repoURL, branch, project, service, ns, repoTokenSecretOf(svcCR))
 	}
@@ -1235,6 +1242,9 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 	}
 	if manual && !syntheticRef {
 		annos[annRefFromBranch] = "true"
+	}
+	if refOnBranch {
+		annos[AnnRefOnBranch] = "true"
 	}
 	annos[annImageTag] = ImageTag(tagRef)
 	annos[annTriggeredAt] = time.Now().UTC().Format(time.RFC3339Nano)

@@ -161,6 +161,10 @@ func ReuseSource(b *kube.KusoBuild, candidates []*kube.KusoBuild) *kube.KusoBuil
 	if b == nil || b.Annotations[AnnReuseFallback] != "" || b.Annotations[AnnReuseFrom] != "" {
 		return nil
 	}
+	// The source's commit was checked against its own branch, if at all.
+	if b.Annotations[AnnRefOnBranch] != "" {
+		return nil
+	}
 	key, ok := reuseKey(b)
 	if !ok {
 		return nil
