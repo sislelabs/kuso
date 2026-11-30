@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Copies one service volume to the backup bucket (kuso-backup image).
 # Run by the scheduled, on-demand and pre-restore Jobs (internal/volbackup).
 #

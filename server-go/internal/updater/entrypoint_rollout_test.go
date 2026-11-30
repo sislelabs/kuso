@@ -68,3 +68,22 @@ func TestEntrypointFailingReleases(t *testing.T) {
 		t.Errorf("a failed read must be distinguishable from none failing, got %q", out)
 	}
 }
+
+// With many failing releases, `printf | head` died of SIGPIPE under pipefail:
+// the ERR trap then reported a finished upgrade as failed.
+func TestEntrypointSummariesSurviveLongLists(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "build", "updater", "entrypoint.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"names", "forbidden"} {
+		line := regexp.MustCompile(`(?m)^ *` + name + `=\$\(.*$`).FindString(string(raw))
+		if line == "" {
+			t.Fatalf("%s assignment not found", name)
+		}
+		got := runBash(t, "set -euo pipefail\nlist=$(for i in $(seq 1 20000); do echo \"error KusoEnvironment/shop/web-$i\"; done)\nnew_failures=$list apply_out=$list\n"+line+"\necho \"$"+name+"\"")
+		if !strings.Contains(got, "web-1 ") || strings.Contains(got, "web-6 ") {
+			t.Errorf("%s = %.200q", name, got)
+		}
+	}
+}

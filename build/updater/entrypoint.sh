@@ -198,7 +198,7 @@ elif [ -n "${KUSO_MANIFESTS_URL:-}" ]; then
     else
       echo "==> WARNING: upgrade-manifests apply incomplete (continuing with image roll):"
       echo "$apply_out" | sed 's/^/    /'
-      forbidden=$(echo "$apply_out" | { grep -iE 'forbidden|error' || true; } | head -3 | tr '\n' ' ' | cut -c1-300)
+      forbidden=$(echo "$apply_out" | { grep -iE 'forbidden|error' || true; } | sed -n '1,3p' | tr '\n' ' ' | cut -c1-300)
       MANIFESTS_WARNING="${MANIFESTS_WARNING:+${MANIFESTS_WARNING}; }some platform manifests (RBAC/policy) were NOT applied and need a manual kubectl apply as cluster-admin: ${forbidden}"
       write_status "applying-manifests" "partial — ${MANIFESTS_WARNING}; continuing"
     fi
@@ -453,7 +453,7 @@ if [ "${OPERATOR_ROLLED:-}" = "1" ] && [ "$RELEASES_BEFORE" != "unavailable" ]; 
   done
   if [ -n "$new_failures" ]; then
     n=$(printf '%s\n' "$new_failures" | wc -l | tr -d ' ')
-    names=$(printf '%s\n' "$new_failures" | head -5 | tr '\n' ' ')
+    names=$(printf '%s\n' "$new_failures" | sed -n '1,5p' | tr '\n' ' ')
     echo "==> WARNING: ${n} helm release(s) failing since the operator roll:"
     printf '%s\n' "$new_failures" | sed 's/^/    /'
     MANIFESTS_WARNING="${MANIFESTS_WARNING:+${MANIFESTS_WARNING}; }${n} helm release(s) started failing after the operator roll (${names% }) — check the kuso-operator logs"

@@ -21,6 +21,9 @@ agent-target.local.json
 *.swp
 *.swo
 
+# Python
+__pycache__/
+
 # Node
 node_modules/
 dist/

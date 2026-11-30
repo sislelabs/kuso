@@ -21,9 +21,34 @@ var remoteCmd = &cobra.Command{
 	Args:    cobra.NoArgs,
 	Aliases: []string{"r", "remotes"},
 	Short:   "Manage configured kuso instances",
-	Run: func(cmd *cobra.Command, args []string) {
+	RunE: func(cmd *cobra.Command, args []string) error {
+		if remoteOutput == "json" {
+			return jsonOut(remoteRows())
+		}
 		printRemotes()
+		return nil
 	},
+}
+
+var remoteOutput string
+
+type remoteRow struct {
+	Name          string `json:"name"`
+	APIURL        string `json:"apiUrl"`
+	Active        bool   `json:"active"`
+	Authenticated bool   `json:"authenticated"`
+	Config        string `json:"config"`
+}
+
+func remoteRows() []remoteRow {
+	rows := make([]remoteRow, 0, len(instanceNameList))
+	for _, name := range instanceNameList {
+		rows = append(rows, remoteRow{
+			Name: name, APIURL: instanceList[name].ApiUrl, Active: name == currentInstanceName,
+			Authenticated: credentialsConfig.GetString(name) != "", Config: instanceList[name].ConfigPath,
+		})
+	}
+	return rows
 }
 
 var remoteCreateCmd = &cobra.Command{
@@ -91,6 +116,7 @@ Prompts for confirmation unless --yes.`,
 
 func init() {
 	rootCmd.AddCommand(remoteCmd)
+	remoteCmd.Flags().StringVarP(&remoteOutput, "output", "o", "table", "output format [table, json]")
 	remoteCmd.AddCommand(remoteCreateCmd, remoteSelectCmd, remoteDeleteCmd)
 	remoteDeleteCmd.Flags().BoolVarP(&remoteDeleteYes, "yes", "y", false, "skip the confirmation prompt")
 }
@@ -107,16 +133,14 @@ func printRemotes() {
 	t.SetRowSeparator("")
 	t.SetTablePadding("\t")
 	t.SetNoWhiteSpace(true)
-	for _, name := range instanceNameList {
-		active := ""
-		if name == currentInstanceName {
-			active = "✔"
+	tick := func(b bool) string {
+		if b {
+			return "✔"
 		}
-		auth := ""
-		if credentialsConfig.GetString(name) != "" {
-			auth = "✔"
-		}
-		t.Append([]string{active, auth, name, instanceList[name].ApiUrl, instanceList[name].ConfigPath})
+		return ""
+	}
+	for _, r := range remoteRows() {
+		t.Append([]string{tick(r.Active), tick(r.Authenticated), r.Name, r.APIURL, r.Config})
 	}
 	t.Render()
 }

@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Second restore init container (the addon's postgres image): replay to
 # TARGET on a private socket, then make the copy this addon's own. Safe to
 # re-run: an interrupted replay continues, the SQL is idempotent, and

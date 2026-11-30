@@ -450,6 +450,6 @@ var (
 	// ErrCleanupOrphans: the delete itself succeeded but a cleanup step
 	// left something behind. Callers treat it as success with a warning.
 	ErrCleanupOrphans = errors.New("projects: deleted with leftovers")
-	ErrConflict = errors.New("projects: conflict")
-	ErrInvalid  = errors.New("projects: invalid")
+	ErrConflict       = errors.New("projects: conflict")
+	ErrInvalid        = errors.New("projects: invalid")
 )

@@ -47,7 +47,7 @@ done
 [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "repo must be owner/name"
 
 remote_sha() {
-  git ls-remote "https://github.com/${repo}" "$1" 2>/dev/null | awk 'NR==1 {print $1}'
+  git ls-remote "https://github.com/${repo}" "$1" 2>/dev/null | awk 'NR==1 {print $1}' || true
 }
 
 if [[ "$kind" == "push" ]]; then

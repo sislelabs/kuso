@@ -42,6 +42,7 @@
 #   KUSO_SERVER_VERSION / --server-version  server image tag
 #   KUSO_REPO   / --repo        github source for raw manifests
 #   KUSO_ADMIN_PASSWORD         override the auto-generated admin password
+#                               (on a re-run, changes the account's password)
 #   KUSO_SKIP_K3S=1             assume k3s + traefik already installed
 #   KUSO_K3S_VERSION            pin the k3s release (e.g. v1.35.4+k3s1);
 #                               default: v1.36.6+k3s1 (bump deliberately)
@@ -124,7 +125,8 @@ Flags / env:
                                          not browser-trusted)
   --no-dns-check (KUSO_SKIP_DNS_CHECK=1) skip the pre-flight DNS resolve
   --github-wizard (KUSO_GITHUB_WIZARD=1) interactive GitHub App setup
-  KUSO_ADMIN_PASSWORD                    override the generated admin password
+  KUSO_ADMIN_PASSWORD                    override the generated admin password; on a
+                                         re-run, changes the admin account's password
   KUSO_BLOCK_NODE_IPS=on|off             keep app pods and builds off the nodes'
                                          public IPs (default on for fresh installs)
   KUSO_SKIP_K3S=1                        assume k3s + traefik already installed
@@ -205,7 +207,7 @@ prepare_manifests() {
   # DER SubjectPublicKeyInfo for Ed25519: fixed 12-byte prefix + raw key.
   { printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00'
     printf '%s' "$KUSO_RELEASE_PUBKEY" | openssl base64 -d -A; } > "${dir}/pub.der"
-  tr -d '[:space:]' < "${dir}/release.json.sig" | openssl base64 -d -A > "${dir}/sig.raw"
+  tr -d '[:space:]' < "${dir}/release.json.sig" | openssl base64 -d -A > "${dir}/sig.raw" || true
   openssl pkeyutl -verify -pubin -keyform DER -inkey "${dir}/pub.der" -rawin \
       -in "${dir}/release.json" -sigfile "${dir}/sig.raw" >/dev/null 2>&1 \
     || die "release.json signature verification FAILED for ${KUSO_SERVER_VERSION} (tampered release, or openssl older than 3.0) — refusing to install. ${unverified_hint}"
@@ -241,7 +243,7 @@ kuso_manifest() {
   if [[ -n "$KUSO_MANIFEST_TREE" ]]; then
     cat "${KUSO_MANIFEST_TREE}/$1"
   else
-    curl -sfL "${KUSO_RAW}/$1"
+    curl -fsSL "${KUSO_RAW}/$1"
   fi
 }
 
@@ -360,13 +362,13 @@ if [[ "${KUSO_SKIP_DNS_CHECK:-0}" != "1" ]]; then
   # service is down or rate-limits us.
   PUBLIC_IP=""
   for url in https://api.ipify.org https://ifconfig.me/ip https://icanhazip.com; do
-    PUBLIC_IP=$(curl -fsSL --max-time 5 "$url" 2>/dev/null | tr -d '\n')
+    PUBLIC_IP=$(curl -fsSL --max-time 5 "$url" 2>/dev/null | tr -d '\n' || true)
     [[ -n "$PUBLIC_IP" ]] && break
   done
   if [[ -z "$PUBLIC_IP" ]]; then
     warn "couldn't determine this host's public IP — skipping DNS check"
   else
-    RESOLVED=$(getent hosts "$KUSO_DOMAIN" | awk '{print $1}' | head -1)
+    RESOLVED=$(getent hosts "$KUSO_DOMAIN" | awk '{print $1}' | head -1 || true)
     if [[ -z "$RESOLVED" ]]; then
       die "DNS lookup for ${KUSO_DOMAIN} returned no answer.
 
@@ -679,7 +681,7 @@ fi
 # kusoenvironment's preStop sleep needs Kubernetes >= 1.30; the chart drops
 # the hook below that (each rollout then loses a request or two), so this
 # is a heads-up, not a failure.
-kube_minor="$(kubectl get --raw /version 2>/dev/null | sed -n 's/.*"minor": *"\([0-9]*\).*/\1/p' | head -n1)"
+kube_minor="$(kubectl get --raw /version 2>/dev/null | sed -n 's/.*"minor": *"\([0-9]*\).*/\1/p' | head -n1 || true)"
 if [[ -n "$kube_minor" ]] && (( kube_minor < 30 )); then
   warn "Kubernetes 1.${kube_minor} is older than the 1.30 kuso is tested on; upgrade k3s when you can."
 fi
@@ -1176,9 +1178,9 @@ fi
 # Re-runs of install.sh must NOT regenerate secrets. Rerolling the
 # admin password locks the operator out, and rerolling JWT_SECRET
 # invalidates every active session. So: if kuso-server-secrets
-# already exists, decode its values and reuse them. Explicit env-var
-# overrides (KUSO_ADMIN_PASSWORD=...) still win — that's the
-# documented "rotate the password" path.
+# already exists, decode its values and reuse them. An explicit
+# KUSO_ADMIN_PASSWORD still wins; kuso-server ignores it once users
+# exist, so section 11c applies it to the admin account.
 kubectl create namespace kuso 2>/dev/null || true
 
 EXISTING_ADMIN=""
@@ -1231,7 +1233,7 @@ else
     JWT_SECRET="$(random_string)"
   fi
   METRICS_SCRAPE_TOKEN="${EXISTING_METRICS_SCRAPE:-$(random_string)}"
-  if [[ -n "$EXISTING_ADMIN" ]]; then
+  if [[ -n "$EXISTING_ADMIN" && "$ADMIN_PASSWORD" == "$EXISTING_ADMIN" ]]; then
     log "reusing existing kuso-server-secrets (admin password unchanged)"
   fi
 fi
@@ -1621,7 +1623,7 @@ fi
 # light a partial pool and produce dead public endpoints.
 if [[ -n "$TCP_POOL_LO" ]]; then
   present_entrypoints="$(kubectl get svc -n traefik traefik \
-    -o jsonpath='{.spec.ports[*].name}' 2>/dev/null | tr ' ' '\n')"
+    -o jsonpath='{.spec.ports[*].name}' 2>/dev/null | tr ' ' '\n' || true)"
   missing_ports=()
   for p in $(seq "$TCP_POOL_LO" "$TCP_POOL_HI"); do
     grep -qx "tcp-${p}" <<<"$present_entrypoints" || missing_ports+=("$p")
@@ -1798,16 +1800,54 @@ if [[ "$KUSO_LE_ENV" == "staging" && "${KUSO_LE_AUTO_FLIP:-1}" == "1" ]]; then
   fi
 fi
 
+# -------- 11c. admin password --------
+#
+# The Secret only seeds the first admin. On a re-run, set the account's
+# password by booting kuso-server once with the force-reset flag.
+reset_admin_password() {
+  local ok=0
+  kubectl -n kuso set env deployment/kuso-server KUSO_ADMIN_PASSWORD_FORCE_RESET=true >/dev/null || return 1
+  if kubectl -n kuso rollout status deployment/kuso-server --timeout=300s >/dev/null \
+      && grep -q 'KUSO_ADMIN_PASSWORD_FORCE_RESET applied' \
+        <<<"$(kubectl -n kuso logs -l app.kubernetes.io/name=kuso-server --tail=-1 2>/dev/null || true)"; then
+    ok=1
+  fi
+  # Left set, every later boot would undo a password changed in the dashboard.
+  if ! kubectl -n kuso set env deployment/kuso-server KUSO_ADMIN_PASSWORD_FORCE_RESET- >/dev/null; then
+    warn "remove the reset flag by hand: kubectl -n kuso set env deployment/kuso-server KUSO_ADMIN_PASSWORD_FORCE_RESET-"
+  fi
+  [[ "$ok" == "1" ]]
+}
+
+# seeded: first boot uses it. unchanged: the Secret already held it.
+# reset: applied just now. unapplied: the live password is something else.
+ADMIN_PW_STATE=seeded
+if [[ "$FRESH_SERVER" == "0" ]]; then
+  if [[ -n "$EXISTING_ADMIN" && "$ADMIN_PASSWORD" == "$EXISTING_ADMIN" ]]; then
+    ADMIN_PW_STATE=unchanged
+  elif [[ -n "${KUSO_ADMIN_PASSWORD:-}" ]]; then
+    log "setting the admin password (restarts kuso-server twice)"
+    if reset_admin_password; then ADMIN_PW_STATE=reset; else ADMIN_PW_STATE=unapplied; fi
+  else
+    ADMIN_PW_STATE=unapplied
+  fi
+fi
+
 # -------- 12. summary --------
 echo
 log "kuso is up"
 echo
 echo "  UI:        https://${KUSO_DOMAIN}/"
 echo "  Admin:     admin"
-if [[ -n "$EXISTING_ADMIN" && "$ADMIN_PASSWORD" == "$EXISTING_ADMIN" ]]; then
-  echo "  Password:  unchanged from the previous install. To print it:"
-  echo "    kubectl -n kuso get secret kuso-admin-credentials -o jsonpath='{.data.password}' | base64 -d; echo"
-  echo "  (If the password was changed in the dashboard since then, this value is out of date.)"
+if [[ "$ADMIN_PW_STATE" == "unchanged" || "$ADMIN_PW_STATE" == "unapplied" ]]; then
+  if [[ "$ADMIN_PW_STATE" == "unchanged" ]]; then
+    echo "  Password:  unchanged from the previous install. To print it:"
+    echo "    kubectl -n kuso get secret kuso-admin-credentials -o jsonpath='{.data.password}' | base64 -d; echo"
+    echo "  (If the password was changed in the dashboard since then, this value is out of date.)"
+  else
+    echo "  Password:  NOT CHANGED. The accounts keep the passwords they had; the value now in"
+    echo "             kuso-admin-credentials applies only after a force-reset (below)."
+  fi
   echo
   echo "  Lost UI access entirely? Force-reset from the configured secret:"
   echo "    kubectl -n kuso patch secret kuso-admin-credentials --type=merge \\"
@@ -1864,7 +1904,7 @@ if kubectl get secret -n kuso kuso-github-app >/dev/null 2>&1; then
 else
   GH_LINE="    ⚠ GitHub App — not yet (finish in dashboard → Settings → GitHub)"
 fi
-if [[ -n "$EXISTING_ADMIN" && "$ADMIN_PASSWORD" == "$EXISTING_ADMIN" ]]; then
+if [[ "$ADMIN_PW_STATE" == "unchanged" || "$ADMIN_PW_STATE" == "unapplied" ]]; then
   PW_DISPLAY="password unchanged, see above"
 else
   PW_DISPLAY="$ADMIN_PASSWORD"

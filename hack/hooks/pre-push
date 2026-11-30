@@ -52,7 +52,7 @@ if [[ -z "${changed// /}" ]]; then
   changed="$(git diff --name-only origin/main 2>/dev/null || true)"
 fi
 
-touched() { grep -qE "^$1" <<<"$changed"; }
+touched() { grep -qE "^($1)" <<<"$changed"; }
 
 fail=0
 step() { # step <name> <cmd...>
@@ -64,7 +64,9 @@ step() { # step <name> <cmd...>
   fi
 }
 
-# Path membership is the sole trigger (test.yml re-runs everything anyway).
+# Path membership is the sole trigger (test.yml re-runs everything anyway),
+# except for the offline half of CI's audit job, which takes seconds.
+step "audit (gofmt, shellcheck, install scripts, sandbox drift)" hack/ci/audit.sh fast
 
 # ---- Go modules: vet + build + test ----------------------------------
 # git exports GIT_DIR (absolute in a linked worktree) to hooks; tests
@@ -93,11 +95,20 @@ fi
 if touched 'api/'; then
   step "api/apiv1 (go vet/build/test)" go_module api/apiv1
 fi
+if touched 'build/incident-bot/'; then
+  export GOWORK=off
+  step "incident-bot (go vet/build/test)" go_module build/incident-bot
+  unset GOWORK
+fi
+if [[ "${KUSO_HOOK_FULL:-}" == "1" ]]; then
+  step "audit (govulncheck, pnpm audit)" hack/ci/audit.sh vuln pnpm
+fi
 
 # ---- web: typecheck + lint (+ build only in FULL mode) ---------------
 if touched 'web/' || touched 'scripts/build-frontend.sh'; then
   step "web (tsc --noEmit)" bash -c 'cd web && pnpm exec tsc --noEmit'
   step "web (eslint)"       bash -c 'cd web && pnpm lint'
+  step "web (vitest)"       bash -c 'cd web && pnpm test'
   if [[ "${KUSO_HOOK_FULL:-}" == "1" ]]; then
     step "web (next build)" bash -c 'cd web && pnpm build'
   else
@@ -106,6 +117,13 @@ if touched 'web/' || touched 'scripts/build-frontend.sh'; then
 fi
 
 # ---- operator: helm lint (+ kind CRD dry-run only in FULL mode) ------
+if touched 'operator/|deploy/|hack/'; then
+  if command -v helm >/dev/null 2>&1 && python3 -c 'import yaml' 2>/dev/null; then
+    step "charts (chart-check, CRD guard, release impact)" make chart-check
+  else
+    echo "==> charts: helm or PyYAML not installed — skipping chart-check" >&2
+  fi
+fi
 if touched 'operator/'; then
   if command -v helm >/dev/null 2>&1; then
     step "operator (helm lint)" bash -c '
