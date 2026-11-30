@@ -238,8 +238,10 @@ type ServiceImage struct {
 // TLSSecret is required for wildcard hosts ("*.example.com") and names
 // the pre-provisioned wildcard cert secret; see ServiceDomain.TLSSecret.
 type AddDomainRequest struct {
-	Host      string `json:"host"`
-	TLS       bool   `json:"tls"`
+	Host string `json:"host"`
+	// TLS false is refused for a public hostname (always HTTPS) and needed
+	// for one that can't get a certificate; nil lets the server decide.
+	TLS       *bool  `json:"tls,omitempty"`
 	TLSSecret string `json:"tlsSecret,omitempty"`
 	DomainRules
 	// Replace overwrites an existing entry for the host, rules included.

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"kuso/server/internal/kube"
+	"kuso/server/internal/projects"
 	"kuso/server/internal/secrets"
 )
 
@@ -28,11 +29,11 @@ func Export(ctx context.Context, k *kube.Client, namespace, project string) (*Fi
 	f := &File{APIVersion: "kuso/v1", Project: project}
 
 	// Project: pull baseDomain off the KusoProject CR if present.
-	projects, err := k.ListKusoProjects(ctx, namespace)
+	projectCRs, err := k.ListKusoProjects(ctx, namespace)
 	if err != nil {
 		return nil, fmt.Errorf("list projects: %w", err)
 	}
-	for _, p := range projects {
+	for _, p := range projectCRs {
 		if p.Name == project {
 			f.BaseDomain = p.Spec.BaseDomain
 			if p.Spec.Uptime != nil && p.Spec.Uptime.Disabled {
@@ -53,12 +54,18 @@ func Export(ctx context.Context, k *kube.Client, namespace, project string) (*Fi
 	// Export re-emits `{generate: KIND}` rather than dropping them (their
 	// values live only in the per-service Secret, never on the CR).
 	secSvc := secrets.New(k, namespace)
+	svcRefs := serviceRefValues(project, namespace, liveSvcs)
 	for _, ls := range liveSvcs {
 		if ls.Spec.Project != project || envScoped(ls.Labels) {
 			continue
 		}
 		svc := exportService(project, ls)
 		shortName := svc.Name
+		for key, v := range svc.Env {
+			if ref := svcRefs[v.Value]; ref != "" {
+				svc.Env[key] = EnvValue{Value: ref}
+			}
+		}
 		if gk, gerr := secSvc.GeneratedKinds(ctx, project, shortName); gerr == nil {
 			for key, kind := range gk {
 				if svc.Env == nil {
@@ -159,7 +166,7 @@ func exportService(project string, cr kube.KusoService) ServiceSpec {
 	}
 	if cr.Spec.Scale != nil {
 		s.Scale = &ScaleSpec{
-			Min:       cr.Spec.Scale.MinValue(),
+			Min:       intPtrAlways(cr.Spec.Scale.MinValue()),
 			Max:       cr.Spec.Scale.Max,
 			TargetCPU: cr.Spec.Scale.TargetCPU,
 
@@ -225,6 +232,22 @@ func exportService(project string, cr kube.KusoService) ServiceSpec {
 	}
 	s.Env = exportEnv(project, cr.Spec.EnvVars)
 	return s
+}
+
+// serviceRefValues maps the in-cluster addresses a ${{ svc.URL }} or
+// ${{ svc.HOST }} ref is stored as back to the ref.
+func serviceRefValues(project, ns string, svcs []kube.KusoService) map[string]string {
+	out := map[string]string{}
+	for _, s := range svcs {
+		if s.Spec.Project != project || envScoped(s.Labels) {
+			continue
+		}
+		ref := projects.ServiceRef{FQN: s.Name, NS: ns}
+		for _, key := range []string{"HOST", "URL"} {
+			out[projects.ExpandServiceKey(ref, key)] = "${{ " + shortName(project, s.Name) + "." + key + " }}"
+		}
+	}
+	return out
 }
 
 // exportEnv maps a service's env vars back into the flat
@@ -334,6 +357,7 @@ func exportCron(project string, cr kube.KusoCron) CronSpec {
 		URL:      cr.Spec.URL,
 		Command:  cr.Spec.Command,
 		Suspend:  cr.Spec.Suspend,
+		PinImage: cr.Spec.PinImage,
 	}
 	if c.Kind == "" {
 		// Empty Kind defaults to "service" on the CR; spec.Parse

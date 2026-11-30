@@ -46,7 +46,8 @@ import (
 // AddDomainRequest is the wire shape for POST .../domains.
 type AddDomainRequest struct {
 	Host string `json:"host"`
-	TLS  bool   `json:"tls"`
+	// TLS is what the caller asked for: nil leaves it to the host.
+	TLS *bool `json:"tls,omitempty"`
 	// TLSSecret names a pre-provisioned TLS secret; required for (and
 	// only valid with) wildcard hosts. See kube.KusoWildcardDomain.
 	TLSSecret string `json:"tlsSecret,omitempty"`
@@ -83,8 +84,11 @@ func (s *Service) AddDomain(ctx context.Context, project, service string, req Ad
 		if !validHostname(host) {
 			return nil, fmt.Errorf("%w: %q is not a valid hostname", ErrInvalid, host)
 		}
-		if req.TLS && !isPublicFQDN(host) {
+		if req.TLS != nil && *req.TLS && !isPublicFQDN(host) {
 			return nil, fmt.Errorf("%w: %q can't get a Let's Encrypt cert (not a public FQDN — single-label or reserved TLD); add it with TLS off if you only need HTTP routing", ErrInvalid, host)
+		}
+		if req.TLS != nil && !*req.TLS && isPublicFQDN(host) {
+			return nil, fmt.Errorf("%w: %q is a public hostname, which kuso always serves over HTTPS; add it without turning TLS off", ErrInvalid, host)
 		}
 	}
 
@@ -116,23 +120,23 @@ func (s *Service) AddDomain(ctx context.Context, project, service string, req Ad
 		dupConflict = false
 		for i := range svc.Spec.Domains {
 			if strings.EqualFold(svc.Spec.Domains[i].Host, host) {
-				// The stored tls bit can't be false (the CRD defaults it
-				// to true and omitempty drops false), so it can't tell a
-				// re-add apart; only the secret can.
 				cur := &svc.Spec.Domains[i]
 				sameRules := cur.KusoDomainRules.Equal(rules) || (rules.IsZero() && !req.Replace)
 				if cur.TLSSecret == req.TLSSecret && sameRules {
 					dupConflict = true
 					return kube.ErrAbortRetry
 				}
-				cur.TLS, cur.TLSSecret = req.TLS, req.TLSSecret
+				cur.TLSSecret = req.TLSSecret
+				cur.TLS = DomainServesTLS(*cur)
 				if !sameRules {
 					cur.KusoDomainRules = rules
 				}
 				return checkRedirectChains(serviceDomains(svc.Spec.Domains))
 			}
 		}
-		svc.Spec.Domains = append(svc.Spec.Domains, kube.KusoDomain{Host: host, TLS: req.TLS, TLSSecret: req.TLSSecret, KusoDomainRules: rules})
+		added := kube.KusoDomain{Host: host, TLSSecret: req.TLSSecret, KusoDomainRules: rules}
+		added.TLS = DomainServesTLS(added)
+		svc.Spec.Domains = append(svc.Spec.Domains, added)
 		return checkRedirectChains(serviceDomains(svc.Spec.Domains))
 	})
 	if dupConflict {
@@ -151,8 +155,7 @@ func (s *Service) AddDomain(ctx context.Context, project, service string, req Ad
 	// env behavior is exactly what v0.16.19 removed to stop staging from
 	// claiming production's domain). AddEnvDomain is idempotent + reuses
 	// the cross-env conflict check + computeTLSHosts. computeTLSHosts
-	// certifies every public FQDN regardless of the tls bit; a host that
-	// can't get a Let's Encrypt cert routes over plain HTTP only.
+	// certifies every public FQDN; a host that can't get a Let's Encrypt cert routes over plain HTTP only.
 	put := EnvDomain{Host: host, TLSSecret: req.TLSSecret}
 	if !wildcard && (req.Replace || !rules.IsZero()) {
 		put.Rules = &rules
