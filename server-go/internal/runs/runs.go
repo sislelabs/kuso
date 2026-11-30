@@ -33,6 +33,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -42,6 +43,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 
 	"kuso/server/internal/kube"
+	"kuso/server/internal/releaserun"
 )
 
 // Sentinel errors map to HTTP status in the handler layer.
@@ -101,6 +103,7 @@ type RunEvent struct {
 	Kind       string // "started" | "succeeded" | "failed"
 	Project    string
 	Service    string
+	Env        string
 	RunName    string
 	Command    []string
 	UserName   string // empty for system / api-triggered runs
@@ -115,10 +118,22 @@ func New(k *kube.Client, namespace string, logger *slog.Logger) *Service {
 	return &Service{Kube: k, Namespace: namespace, Logger: logger}
 }
 
-// CreateRunRequest is the body of POST /api/projects/{p}/services/{s}/runs.
+// CreateRunRequest is the body of POST /api/projects/{p}/services/{s}/runs
+// and .../services/{s}/envs/{env}/runs.
 // Trigger fields are server-stamped from request context (auth claims).
 type CreateRunRequest struct {
-	Command        []string `json:"command"`
+	Command []string `json:"command"`
+	// Environment names the env to run in, as everywhere else: "staging",
+	// "preview-pr-7" or a CR name. Empty is production. Taken from the path,
+	// never the body: a server from before it existed would ignore a body
+	// field and run the command in production, but answers 404 to the path.
+	Environment string `json:"-"`
+	// AllowProductionData permits a run in a non-production env that uses
+	// production's database.
+	AllowProductionData bool `json:"allowProductionData,omitempty"`
+	// Isolated refuses an env that reaches any production addon. Set for
+	// tokens limited to environments; never read from the body.
+	Isolated       bool     `json:"-"`
 	Env            []EnvVar `json:"env,omitempty"`
 	TimeoutSeconds int      `json:"timeoutSeconds,omitempty"`
 	// Resources overrides the run container's requests/limits; nil keeps
@@ -180,20 +195,18 @@ func (s *Service) Create(ctx context.Context, project, service string, req Creat
 		return nil, fmt.Errorf("internal: generated name %q does not satisfy CR naming", name)
 	}
 	ns := s.nsFor(ctx, project)
-	// Resolve image + envFromSecrets + placement from the parent
-	// service's production env. Snapshotting at create time (not
-	// reconcile time) means a build that lands while the run is
-	// in-flight doesn't switch the run to a new image mid-task.
-	// Owned lookup: in the shared namespace "<project>-<service>-production"
-	// can name another project's env (project "a" service "b-c" vs project
-	// "a-b" service "c"), and the run would inherit its image and secrets.
-	envCR, err := s.Kube.GetOwnedEnv(ctx, ns, project, fqn, fqn+"-production")
+	// Snapshotting image + envFromSecrets + placement at create time (not
+	// reconcile time) means a build that lands while the run is in-flight
+	// doesn't switch the run to a new image mid-task.
+	envCR, err := s.ResolveEnv(ctx, project, service, req.Environment)
 	if err != nil {
-		if kube.IsNotFoundOrNotOwned(err) {
-			return nil, fmt.Errorf("%w: production env %s-production not found — deploy the service before adding runs", ErrInvalid, fqn)
-		}
-		return nil, fmt.Errorf("lookup production env: %w", err)
+		return nil, err
 	}
+	if err := s.checkEnv(ctx, ns, envCR, req); err != nil {
+		return nil, err
+	}
+	// An env-group's env lives on the group's clone of the service.
+	fqn = envCR.Spec.Service
 	// Seed the run's env with the service's own plain env vars, THEN apply the
 	// caller's --env overlay on top (overlay wins). This makes `kuso run` see the
 	// same configured env (DATABASE_URL aliases, app URLs, feature flags, …) the
@@ -201,7 +214,7 @@ func (s *Service) Create(ctx context.Context, project, service string, req Creat
 	// service's resolved env") and what migration/seed/script tasks expect.
 	envOverlay := mergeRunEnv(envCR.Spec.EnvVars, req.Env)
 	if envCR.Spec.Image == nil || envCR.Spec.Image.Tag == "" {
-		return nil, fmt.Errorf("%w: production env has no image yet — wait for first deploy", ErrInvalid)
+		return nil, fmt.Errorf("%w: %s env has no image yet — wait for first deploy", ErrInvalid, envLabel(envCR))
 	}
 	// Egress follows the parent service so the run pod gets the same
 	// NetworkPolicy egress labels as the service's pods. Prefer the
@@ -213,6 +226,11 @@ func (s *Service) Create(ctx context.Context, project, service string, req Creat
 		privateEgress, platformAPIEgress = svc.Spec.PrivateEgress, svc.Spec.PlatformAPIEgress
 	} else if !apierrors.IsNotFound(serr) {
 		privateEgress, platformAPIEgress = true, false
+	}
+	if !isProduction(envCR) {
+		// Never more egress than the env's own pods.
+		privateEgress = privateEgress || envCR.Spec.PrivateEgress
+		platformAPIEgress = platformAPIEgress && envCR.Spec.PlatformAPIEgress
 	}
 	run := &kube.KusoRun{
 		TypeMeta: metav1.TypeMeta{
@@ -232,7 +250,10 @@ func (s *Service) Create(ctx context.Context, project, service string, req Creat
 			Annotations: map[string]string{
 				"kuso.sislelabs.com/run-phase":      "pending",
 				"kuso.sislelabs.com/run-started-at": time.Now().UTC().Format(time.RFC3339),
+				AnnRunEnv:                           envCR.Name,
+				AnnRunEnvLabel:                      envLabel(envCR),
 			},
+			OwnerReferences: runOwners(envCR),
 		},
 		Spec: kube.KusoRunSpec{
 			Project:           project,
@@ -266,13 +287,135 @@ func (s *Service) Create(ctx context.Context, project, service string, req Creat
 		s.Notifier.Emit(RunEvent{
 			Kind:     "started",
 			Project:  project,
-			Service:  service,
+			Service:  serviceShort(project, fqn),
+			Env:      envLabel(envCR),
 			RunName:  name,
 			Command:  req.Command,
 			UserName: req.TriggeredByUser,
 		})
 	}
 	return out, nil
+}
+
+const (
+	// AnnRunEnv is the env CR a run was created from, AnnRunEnvLabel its
+	// env label. Runs from before they existed ran in production.
+	AnnRunEnv      = "kuso.sislelabs.com/run-env"
+	AnnRunEnvLabel = "kuso.sislelabs.com/run-env-label"
+)
+
+// EnvOf is the name of the env CR run was created from.
+func EnvOf(run *kube.KusoRun) string {
+	if n := run.Annotations[AnnRunEnv]; n != "" {
+		return n
+	}
+	return run.Spec.Service + "-production"
+}
+
+// ResolveEnv finds the env a run naming env executes in; empty is the
+// service's production env.
+func (s *Service) ResolveEnv(ctx context.Context, project, service, env string) (*kube.KusoEnvironment, error) {
+	ns := s.nsFor(ctx, project)
+	if env != "" {
+		e, err := s.Kube.ResolveServiceEnv(ctx, ns, project, service, env)
+		if errors.Is(err, kube.ErrEnvNotFound) {
+			return nil, fmt.Errorf("%w: environment %q of service %s/%s", ErrNotFound, env, project, service)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("resolve env: %w", err)
+		}
+		return e, nil
+	}
+	// Owned lookup: in the shared namespace "<project>-<service>-production"
+	// can name another project's env (project "a" service "b-c" vs project
+	// "a-b" service "c"), and the run would inherit its image and secrets.
+	fqn := project + "-" + service
+	e, err := s.Kube.GetOwnedEnv(ctx, ns, project, fqn, fqn+"-production")
+	if err != nil {
+		if kube.IsNotFoundOrNotOwned(err) {
+			return nil, fmt.Errorf("%w: production env %s-production not found — deploy the service before adding runs", ErrInvalid, fqn)
+		}
+		return nil, fmt.Errorf("lookup production env: %w", err)
+	}
+	return e, nil
+}
+
+// RunEnv finds the env an existing run was created from.
+func (s *Service) RunEnv(ctx context.Context, project, name string) (*kube.KusoEnvironment, error) {
+	run, err := s.Get(ctx, project, name)
+	if err != nil {
+		return nil, err
+	}
+	e, err := s.Kube.GetOwnedEnv(ctx, s.nsFor(ctx, project), project, run.Spec.Service, EnvOf(run))
+	if err != nil {
+		return nil, fmt.Errorf("env of run %s: %w", name, err)
+	}
+	return e, nil
+}
+
+// checkEnv refuses envs a run would be unsafe in.
+func (s *Service) checkEnv(ctx context.Context, ns string, env *kube.KusoEnvironment, req CreateRunRequest) error {
+	if env.DeletionTimestamp != nil {
+		return fmt.Errorf("%w: environment %s is being deleted", ErrConflict, envLabel(env))
+	}
+	if isProduction(env) {
+		return nil
+	}
+	probe := *env
+	if probe.Labels[kube.LabelEnv] == "" {
+		probe.Labels = map[string]string{kube.LabelEnv: envLabel(env)}
+	}
+	hits, err := releaserun.ProductionAddons(ctx, s.Kube, ns, &probe, func(kind string) bool {
+		if req.Isolated {
+			return kind == "mailpit"
+		}
+		return !releaserun.IsDatabaseKind(kind)
+	})
+	if err != nil {
+		return fmt.Errorf("check production data: %w", err)
+	}
+	if len(hits) == 0 || (req.AllowProductionData && !req.Isolated) {
+		return nil
+	}
+	if req.Isolated {
+		return fmt.Errorf("%w: environment %s uses production's %s, which this API token may not reach", ErrConflict, envLabel(env), strings.Join(hits, ", "))
+	}
+	return fmt.Errorf("%w: environment %s uses production's %s, so the command would run against production data; give the environment its own copy, or set allowProductionData (kuso run --allow-production-data) if that is what you want", ErrConflict, envLabel(env), strings.Join(hits, ", "))
+}
+
+func isProduction(e *kube.KusoEnvironment) bool {
+	l := e.Labels[kube.LabelEnv]
+	return l == "production" || (l == "" && e.Spec.Kind != "preview" && e.Spec.Kind != "custom")
+}
+
+// envLabel is the env's user-facing name.
+func envLabel(e *kube.KusoEnvironment) string {
+	if l := e.Labels[kube.LabelEnv]; l != "" {
+		return l
+	}
+	if suffix, ok := strings.CutPrefix(e.Name, e.Spec.Service+"-"); ok {
+		return suffix
+	}
+	return e.Name
+}
+
+// runOwners ties a run to its env, so closing a PR or deleting a staging
+// env also stops what still runs in it. Production runs stay unowned: their
+// history outlives a service's env.
+func runOwners(e *kube.KusoEnvironment) []metav1.OwnerReference {
+	if isProduction(e) || e.UID == "" {
+		return nil
+	}
+	return []metav1.OwnerReference{kube.OwnerRefForEnvironment(e)}
+}
+
+// ListInEnv is List limited to the runs created from env.
+func (s *Service) ListInEnv(ctx context.Context, project string, env *kube.KusoEnvironment) ([]kube.KusoRun, error) {
+	all, err := s.List(ctx, project, strings.TrimPrefix(env.Spec.Service, project+"-"))
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(all, func(r kube.KusoRun) bool { return EnvOf(&r) != env.Name }), nil
 }
 
 // List returns every KusoRun for a project (and optionally one

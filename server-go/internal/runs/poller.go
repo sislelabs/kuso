@@ -235,6 +235,7 @@ func (p *Poller) emitTerminal(r *kube.KusoRun, kind, message string) {
 		Kind:       kind,
 		Project:    r.Spec.Project,
 		Service:    serviceShort(r.Spec.Project, r.Spec.Service),
+		Env:        r.Annotations[AnnRunEnvLabel],
 		RunName:    r.Name,
 		Command:    r.Spec.Command,
 		UserName:   r.Spec.TriggeredByUser,
