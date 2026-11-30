@@ -86,6 +86,8 @@ var scopedRoutes = map[string]Access{
 	"GET /api/projects/{project}/addons/{addon}/pitr":                             AccessRead,
 	"GET /api/projects/{project}/addons/{addon}/vulns":                            AccessRead,
 	"GET /api/projects/{project}/addons/{addon}/vulns/ignores":                    AccessRead,
+	"GET /api/projects/{project}/requests":                                        AccessRead,
+	"GET /api/projects/{project}/services/{service}/requests":                     AccessRead,
 
 	// Deploys of what the service is already configured to run.
 	"POST /api/projects/{project}/services/{service}/builds":                       AccessDeploy,

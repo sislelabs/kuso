@@ -187,7 +187,7 @@ func TestSlimEnvKeepsAccessFields(t *testing.T) {
 	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(o.(*unstructured.Unstructured).Object, &e); err != nil {
 		t.Fatal(err)
 	}
-	tgt, _ := buildHostIndex([]kube.KusoEnvironment{e}, time.Now()).lookup("h.example.com")
+	tgt, _ := buildHostIndex([]kube.KusoEnvironment{e}, time.Now()).lookup("h.example.com", "/")
 	if tgt.maintenance == nil || tgt.maintenance.Message != "m" || tgt.authHeader != "X-Kuso-Access-ab" {
 		t.Fatalf("target = %+v", tgt)
 	}

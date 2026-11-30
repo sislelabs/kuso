@@ -155,7 +155,7 @@ func exportService(project string, cr kube.KusoService) ServiceSpec {
 	}
 	s.WatchPaths = cr.Spec.WatchPaths
 	for _, d := range cr.Spec.Domains {
-		s.Domains = append(s.Domains, DomainSpec{Host: d.Host, TLS: d.TLS, TLSSecret: d.TLSSecret})
+		s.Domains = append(s.Domains, DomainSpec(d))
 	}
 	if cr.Spec.Scale != nil {
 		s.Scale = &ScaleSpec{

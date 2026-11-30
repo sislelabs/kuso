@@ -7,6 +7,9 @@ import (
 	"testing"
 )
 
+// jsonSet marks a set passed with --set-json.
+const jsonSet = "json:"
+
 // renderEnvWithIngress renders the whole kusoenvironment chart for a
 // public service in namespace kuso.
 func renderEnvWithIngress(t *testing.T, sets ...string) string {
@@ -23,6 +26,10 @@ func renderEnvWithIngress(t *testing.T, sets ...string) string {
 	}
 	for _, s := range sets {
 		if s == noTraefikCRDs {
+			continue
+		}
+		if js, ok := strings.CutPrefix(s, jsonSet); ok {
+			args = append(args, "--set-json", js)
 			continue
 		}
 		args = append(args, "--set", s)

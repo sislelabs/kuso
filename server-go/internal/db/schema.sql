@@ -413,6 +413,29 @@ CREATE INDEX IF NOT EXISTS "LogLine_ts_idx" ON "LogLine"("ts");
 -- startupProbe.
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
 
+-- HTTP requests from the ingress access log, one row per stored request
+-- (errors and slow ones, plus a sample of the rest). Paths are stored
+-- without query string and with credential-like segments masked; no
+-- header, client address or body is ever kept. "service" is the FQ name
+-- and "env" the env group, as on LogLine.
+CREATE TABLE IF NOT EXISTS "HttpRequest" (
+    "id" BIGSERIAL PRIMARY KEY,
+    "ts" TIMESTAMPTZ NOT NULL,
+    "project" TEXT NOT NULL,
+    "service" TEXT NOT NULL,
+    "env" TEXT NOT NULL DEFAULT '',
+    "pod" TEXT NOT NULL DEFAULT '',
+    "host" TEXT NOT NULL,
+    "method" TEXT NOT NULL,
+    "path" TEXT NOT NULL,
+    "status" SMALLINT NOT NULL,
+    "durationMs" BIGINT NOT NULL,
+    "bytes" BIGINT NOT NULL DEFAULT 0,
+    "sampled" BOOLEAN NOT NULL DEFAULT FALSE
+);
+CREATE INDEX IF NOT EXISTS "HttpRequest_project_service_id_idx" ON "HttpRequest"("project","service","id" DESC);
+CREATE INDEX IF NOT EXISTS "HttpRequest_ts_idx" ON "HttpRequest"("ts");
+
 -- v0.9.7: missing-env-var hints scraped from runtime crash logs by the
 -- log shipper. One row per (project, service, name); upsert on hit so
 -- a crashloop emitting the same line 1000×/sec doesn't blow up storage.

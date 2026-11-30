@@ -132,6 +132,9 @@ Flags / env:
   KUSO_TCP_PROXY_PORTS                   traefik entrypoint pool for addon
                                          public-TCP endpoints (default
                                          30000-30019; 0 disables)
+  KUSO_ACCESS_LOG=off|errors|all         traefik JSON access log that feeds the
+                                         request log (default off; errors = 4xx,
+                                         5xx and slow requests only)
   KUSO_SKIP_ARCH_CHECK=1                 skip the amd64-only architecture guard
                                          (only with self-built images)
   KUSO_REF                               git ref for manifests (default: the
@@ -725,6 +728,30 @@ TRAEFIK_HA_ARGS=(
   --set podDisruptionBudget.minAvailable=1
   --set-json "affinity=${TRAEFIK_AFFINITY}"
 )
+# Request log (docs/REQUEST_LOG.md): kuso-server reads traefik's access log
+# off its pods. Opt-in, because on a busy proxy every line is CPU and disk.
+# Query strings, headers and client addresses are never written.
+TRAEFIK_ACCESS_LOG_ARGS=()
+case "${KUSO_ACCESS_LOG:-off}" in
+  off) ;;
+  errors|all)
+    TRAEFIK_ACCESS_LOG_ARGS=(
+      --set accessLog.enabled=true
+      --set accessLog.format=json
+      --set accessLog.bufferingSize=1000
+      --set accessLog.fields.defaultMode=drop
+      --set accessLog.fields.headers.defaultMode=drop
+      --set accessLog.fields.queryParameters.defaultMode=drop
+    )
+    for f in RequestHost RequestMethod RequestPath DownstreamStatus DownstreamContentSize Duration; do
+      TRAEFIK_ACCESS_LOG_ARGS+=(--set "accessLog.fields.names.${f}=keep")
+    done
+    if [[ "$KUSO_ACCESS_LOG" == errors ]]; then
+      TRAEFIK_ACCESS_LOG_ARGS+=(--set accessLog.filters.statusCodes=400-599 --set accessLog.filters.minDuration=1s)
+    fi
+    ;;
+  *) die "KUSO_ACCESS_LOG must be off, errors or all; got: ${KUSO_ACCESS_LOG}" ;;
+esac
 if ! kubectl get svc -n traefik traefik >/dev/null 2>&1; then
   log "installing traefik${TCP_POOL_LO:+ (with public-TCP entrypoints tcp-${TCP_POOL_LO}..tcp-${TCP_POOL_HI})}"
   helm repo add traefik https://traefik.github.io/charts >/dev/null 2>&1 || true
@@ -741,6 +768,7 @@ if ! kubectl get svc -n traefik traefik >/dev/null 2>&1; then
     --set service.spec.type=LoadBalancer \
     --set providers.kubernetesIngress.allowExternalNameServices=true \
     "${TRAEFIK_HA_ARGS[@]}" \
+    ${TRAEFIK_ACCESS_LOG_ARGS[@]+"${TRAEFIK_ACCESS_LOG_ARGS[@]}"} \
     "${TCP_POOL_ARGS[@]}" \
     --wait --timeout=180s >/dev/null
 else
@@ -758,6 +786,12 @@ else
     warn "  helm upgrade traefik traefik/traefik -n traefik --reuse-values \\"
     warn "    \$(for p in \$(seq ${TCP_POOL_LO} ${TCP_POOL_HI}); do printf -- '--set ports.tcp-%s.port=%s --set ports.tcp-%s.expose.default=true --set ports.tcp-%s.protocol=TCP ' \$p \$p \$p \$p; done)"
     warn "then re-run this installer to wire KUSO_TCP_PROXY_PORTS onto kuso-server."
+  fi
+  if (( ${#TRAEFIK_ACCESS_LOG_ARGS[@]} > 0 )) && ! kubectl get deploy -n traefik traefik \
+      -o jsonpath='{.spec.template.spec.containers[*].args}' 2>/dev/null | grep -q -- '--accesslog=true'; then
+    warn "traefik writes no access log, so no requests are recorded. kuso never reconfigures an existing traefik."
+    warn "To turn it on (rolls traefik once, one pod at a time; chart 42+, older charts: docs/REQUEST_LOG.md):"
+    warn "  helm upgrade traefik traefik/traefik -n traefik --reuse-values --version <installed chart version> ${TRAEFIK_ACCESS_LOG_ARGS[*]}"
   fi
   traefik_replicas="$(kubectl get deploy -n traefik traefik -o jsonpath='{.spec.replicas}' 2>/dev/null || true)"
   if [[ "$traefik_replicas" == "1" ]]; then

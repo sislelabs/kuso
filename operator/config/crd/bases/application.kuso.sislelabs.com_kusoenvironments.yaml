@@ -276,6 +276,32 @@ spec:
                     properties:
                       host: { type: string }
                       tlsSecret: { type: string }
+                domainRoutes:
+                  type: array
+                  description: Routing rules of the hosts above that have any. Each is rendered as its own Ingress. Server-managed from KusoService.spec.domains and the environment domains API.
+                  items:
+                    type: object
+                    required: [host]
+                    properties:
+                      host: { type: string }
+                      path:
+                        type: string
+                        maxLength: 200
+                        pattern: "^(/[A-Za-z0-9._~-]+)*$"
+                        description: Serve only this path and everything under it; empty = the whole host. Another service of the same project may serve other paths of the host.
+                      stripPath:
+                        type: boolean
+                        description: Remove path before the request reaches the app.
+                      redirectTo:
+                        type: string
+                        maxLength: 253
+                        pattern: "^[a-z0-9.-]*$"
+                        description: Redirect every request to this hostname (301, or 308 for anything but GET), keeping path and query.
+                      headers:
+                        type: object
+                        maxProperties: 20
+                        additionalProperties: { type: string, maxLength: 2048 }
+                        description: Response headers set on every response.
                 internal:
                   type: boolean
                   description: When true, skip the Ingress entirely. Service still exists for in-cluster DNS access; no public domain or TLS. Mirrors KusoService.spec.internal.

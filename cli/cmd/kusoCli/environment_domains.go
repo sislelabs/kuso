@@ -18,6 +18,8 @@ import (
 	"fmt"
 
 	"github.com/spf13/cobra"
+
+	"kuso/pkg/kusoApi"
 )
 
 var environmentDomainCmd = &cobra.Command{
@@ -25,23 +27,32 @@ var environmentDomainCmd = &cobra.Command{
 	Aliases: []string{"domains"},
 	Short:   "Manage an environment's additional hostnames (per-env routing)",
 	Long: `Bind extra DNS names to ONE environment (staging, preview-pr-N, …) instead
-of the service as a whole. A host may only be claimed by one env in the
-project at a time — adding a host already routed elsewhere returns 409.`,
+of the service as a whole. A host may only be claimed by one env at a time,
+except that services of one project may split it with --path. Adding a
+host already routed elsewhere returns 409.`,
 }
 
-var envDomainAddTLSSecret string
+var (
+	envDomainAddTLSSecret string
+	envDomainAddRules     domainRuleFlags
+)
 
 var environmentDomainAddCmd = &cobra.Command{
-	Use:     "add <project> <service> <env> <host>",
-	Short:   "Add one hostname to an environment's additionalHosts",
-	Example: `  kuso environment domain add scubatony api staging api-staging.example.com`,
-	Args:    cobra.ExactArgs(4),
+	Use:   "add <project> <service> <env> <host>",
+	Short: "Add one hostname to an environment's additionalHosts",
+	Example: `  kuso environment domain add scubatony api staging api-staging.example.com
+  kuso environment domain add scubatony api staging staging.example.com --path /api --strip-path`,
+	Args: cobra.ExactArgs(4),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
 		project, service, env, host := args[0], args[1], args[2], args[3]
-		resp, err := api.AddEnvDomain(project, service, env, host, envDomainAddTLSSecret)
+		req := kusoApi.AddDomainRequest{Host: host, TLSSecret: envDomainAddTLSSecret}
+		if err := envDomainAddRules.apply(&req); err != nil {
+			return err
+		}
+		resp, err := api.AddEnvDomain(project, service, env, req)
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("add env domain: %w", err)
 		}
@@ -131,6 +142,7 @@ func init() {
 	// environmentCmd is the package-level var defined in environment.go.
 	environmentCmd.AddCommand(environmentDomainCmd)
 	environmentDomainAddCmd.Flags().StringVar(&envDomainAddTLSSecret, "tls-secret", "", "pre-provisioned TLS secret name (required for wildcard hosts)")
+	envDomainAddRules.register(environmentDomainAddCmd)
 	environmentDomainCmd.AddCommand(environmentDomainAddCmd)
 	environmentDomainRmCmd.Flags().BoolVarP(&envDomainRmYes, "yes", "y", false, "skip the confirmation prompt")
 	environmentDomainCmd.AddCommand(environmentDomainRmCmd)

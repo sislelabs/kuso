@@ -10,6 +10,7 @@ import (
 	apiv1 "github.com/sislelabs/kuso/api/apiv1"
 
 	"kuso/server/internal/db"
+	"kuso/server/internal/kube"
 	"kuso/server/internal/projects"
 )
 
@@ -48,10 +49,14 @@ func (h *ProjectsHandler) SetEnvDomains(w http.ResponseWriter, r *http.Request) 
 // Body: { "host": "api-staging.example.com" }
 // Wildcard hosts need a pre-provisioned cert secret:
 // Body: { "host": "*.example.com", "tlsSecret": "wildcard-example-tls" }
+// Routing rules of an exact host (path, stripPath, redirectTo, headers)
+// are set when any is given; "replace": true also clears them.
 func (h *ProjectsHandler) AddEnvDomain(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Host      string `json:"host"`
 		TLSSecret string `json:"tlsSecret"`
+		apiv1.DomainRules
+		Replace bool `json:"replace"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
@@ -63,7 +68,11 @@ func (h *ProjectsHandler) AddEnvDomain(w http.ResponseWriter, r *http.Request) {
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
 		return
 	}
-	updated, err := h.Svc.AddEnvDomain(ctx, project, chi.URLParam(r, "service"), chi.URLParam(r, "env"), body.Host, body.TLSSecret)
+	put := projects.EnvDomain{Host: body.Host, TLSSecret: body.TLSSecret}
+	if rules := kube.KusoDomainRules(body.DomainRules); body.Replace || !rules.IsZero() {
+		put.Rules = &rules
+	}
+	updated, err := h.Svc.PutEnvDomain(ctx, project, chi.URLParam(r, "service"), chi.URLParam(r, "env"), put)
 	if err != nil {
 		h.fail(w, "add env domain", err)
 		return

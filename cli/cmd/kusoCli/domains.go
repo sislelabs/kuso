@@ -3,6 +3,7 @@ package kusoCli
 import (
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -68,6 +69,10 @@ var domainsListCmd = &cobra.Command{
 				Spec struct {
 					Host            string   `json:"host"`
 					AdditionalHosts []string `json:"additionalHosts"`
+					DomainRoutes    []struct {
+						Host string `json:"host"`
+						kusoApi.DomainRules
+					} `json:"domainRoutes"`
 				} `json:"spec"`
 			}
 			if err := json.Unmarshal(resp.Body(), &env); err != nil {
@@ -78,9 +83,13 @@ var domainsListCmd = &cobra.Command{
 				fmt.Println(string(b))
 				return nil
 			}
-			fmt.Printf("%s\t(auto-domain)\n", env.Spec.Host)
+			rules := map[string]string{}
+			for _, r := range env.Spec.DomainRoutes {
+				rules[strings.ToLower(r.Host)] = describeDomainRules(r.DomainRules)
+			}
+			fmt.Printf("%s\t(auto-domain)%s\n", env.Spec.Host, rules[strings.ToLower(env.Spec.Host)])
 			for _, h := range env.Spec.AdditionalHosts {
-				fmt.Printf("%s\t(custom, env=%s)\n", h, domainsEnv)
+				fmt.Printf("%s\t(custom, env=%s)%s\n", h, domainsEnv, rules[strings.ToLower(h)])
 			}
 			if len(env.Spec.AdditionalHosts) == 0 {
 				fmt.Printf("no custom domains on %s/%s env=%s\n", project, service, domainsEnv)
@@ -97,6 +106,7 @@ var domainsListCmd = &cobra.Command{
 				Domains []struct {
 					Host string `json:"host"`
 					TLS  bool   `json:"tls"`
+					kusoApi.DomainRules
 				} `json:"domains"`
 			} `json:"spec"`
 		}
@@ -123,7 +133,7 @@ var domainsListCmd = &cobra.Command{
 			if !d.TLS {
 				tls = "no-tls"
 			}
-			fmt.Printf("%s\t%s\n", d.Host, tls)
+			fmt.Printf("%s\t%s%s\n", d.Host, tls, describeDomainRules(d.DomainRules))
 		}
 		return nil
 	},
@@ -132,8 +142,84 @@ var domainsListCmd = &cobra.Command{
 var (
 	domainsAddNoTLS     bool
 	domainsAddTLSSecret string
+	domainsAddRules     domainRuleFlags
 	domainsRemoveYes    bool
 )
+
+// domainRuleFlags are the routing flags shared by `domains add` and
+// `environment domain add`.
+type domainRuleFlags struct {
+	path, redirectTo string
+	stripPath        bool
+	headers          []string
+	replace          bool
+}
+
+func (f *domainRuleFlags) register(cmd *cobra.Command) {
+	cmd.Flags().StringVar(&f.path, "path", "", "serve only this path and everything under it (e.g. /api)")
+	cmd.Flags().BoolVar(&f.stripPath, "strip-path", false, "remove --path before the request reaches the app")
+	cmd.Flags().StringVar(&f.redirectTo, "redirect-to", "", "redirect every request to this hostname, keeping path and query")
+	cmd.Flags().StringArrayVar(&f.headers, "header", nil, "response header to set, as 'Name: value' (repeatable)")
+	cmd.Flags().BoolVar(&f.replace, "replace", false, "overwrite an existing entry for the host, clearing rules not given here")
+}
+
+// apply puts the flags on req.
+func (f *domainRuleFlags) apply(req *kusoApi.AddDomainRequest) error {
+	req.DomainRules = kusoApi.DomainRules{Path: f.path, StripPath: f.stripPath, RedirectTo: f.redirectTo}
+	req.Replace = f.replace
+	for _, h := range f.headers {
+		name, value, ok := strings.Cut(h, ":")
+		name = strings.TrimSpace(name)
+		if !ok || name == "" {
+			return fmt.Errorf("--header %q: want 'Name: value'", h)
+		}
+		if req.Headers == nil {
+			req.Headers = map[string]string{}
+		}
+		req.Headers[name] = strings.TrimSpace(value)
+	}
+	return nil
+}
+
+func describeDomainRules(r kusoApi.DomainRules) string {
+	var parts []string
+	if r.Path != "" {
+		parts = append(parts, "path="+r.Path)
+	}
+	if r.StripPath {
+		parts = append(parts, "strip-path")
+	}
+	if r.RedirectTo != "" {
+		parts = append(parts, "redirect-to="+r.RedirectTo)
+	}
+	names := make([]string, 0, len(r.Headers))
+	for name := range r.Headers {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		parts = append(parts, name+": "+r.Headers[name])
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "\t" + strings.Join(parts, "; ")
+}
+
+// carryDomainRules copies the rules of hosts that stay in the list, so a
+// plain host list doesn't reset them.
+func carryDomainRules(next, cur []kusoApi.PatchServiceDomain) {
+	for i := range next {
+		for _, c := range cur {
+			if strings.EqualFold(c.Host, next[i].Host) {
+				next[i].DomainRules = c.DomainRules
+				if next[i].TLSSecret == "" {
+					next[i].TLSSecret = c.TLSSecret
+				}
+			}
+		}
+	}
+}
 
 var domainsAddCmd = &cobra.Command{
 	Use:   "add <project> <service> <host>",
@@ -146,9 +232,20 @@ cert-manager will mint a Let's Encrypt cert on first request to the
 host (HTTP-01 challenge). If the host doesn't resolve to the cluster
 yet you'll see traefik default-cert during the propagation window.
 
-Adding a host that is already bound with the same TLS settings fails
-with 409 and changes nothing. Adding it again with a different --no-tls
-or --tls-secret updates that host's TLS settings.
+Adding a host that is already bound with the same settings fails with
+409 and changes nothing. Adding it again with a different --no-tls,
+--tls-secret or routing flag updates that host; --replace also clears
+the routing flags you leave out.
+
+Routing. --path serves one path of the host, so another service of the
+same project can serve the rest; --strip-path hides that path from the
+app. --redirect-to sends every request to another hostname (301, or 308
+for anything but GET) keeping path and query. --header sets a response
+header.
+
+  kuso domains add shop api shop.com --path /api --strip-path
+  kuso domains add shop web www.shop.com --redirect-to shop.com
+  kuso domains add shop web shop.com --replace --header 'X-Frame-Options: DENY'
 
 Wildcard hosts ("*.example.com") route every matching subdomain and
 require --tls-secret — the name of a pre-provisioned wildcard cert
@@ -167,6 +264,10 @@ lifts the ~50 certs/week LE ceiling for many-tenant platforms:
 			return fmt.Errorf("host must be non-empty")
 		}
 		project, service := args[0], args[1]
+		req := kusoApi.AddDomainRequest{Host: host, TLS: !domainsAddNoTLS, TLSSecret: domainsAddTLSSecret}
+		if err := domainsAddRules.apply(&req); err != nil {
+			return err
+		}
 
 		// --env: bind directly to that environment's additionalHosts.
 		if domainsEnv != "" {
@@ -178,7 +279,7 @@ lifts the ~50 certs/week LE ceiling for many-tenant platforms:
 				return fmt.Errorf("--no-tls is not supported with --env: per-environment domains are always TLS-enabled; " +
 					"drop --env to set a plaintext host at the service level")
 			}
-			resp, err := api.AddEnvDomain(project, service, domainsEnv, host, domainsAddTLSSecret)
+			resp, err := api.AddEnvDomain(project, service, domainsEnv, req)
 			if err := checkRespErr(resp, err); err != nil {
 				return fmt.Errorf("add env domain: %w", err)
 			}
@@ -187,7 +288,6 @@ lifts the ~50 certs/week LE ceiling for many-tenant platforms:
 			return nil
 		}
 
-		req := kusoApi.AddDomainRequest{Host: host, TLS: !domainsAddNoTLS, TLSSecret: domainsAddTLSSecret}
 		resp, err := api.AddDomain(project, service, req)
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("add domain: %w", err)
@@ -253,6 +353,7 @@ var domainsRemoveCmd = &cobra.Command{
 func init() {
 	domainsAddCmd.Flags().BoolVar(&domainsAddNoTLS, "no-tls", false, "skip the cert-manager TLS entry (HTTP-only host)")
 	domainsAddCmd.Flags().StringVar(&domainsAddTLSSecret, "tls-secret", "", "pre-provisioned TLS secret name (required for wildcard hosts)")
+	domainsAddRules.register(domainsAddCmd)
 	domainsRemoveCmd.Flags().BoolVarP(&domainsRemoveYes, "yes", "y", false, "skip the confirmation prompt")
 	// --env on the group: scope add/remove/list to one environment. Empty
 	// (default) = service-level (the server mirrors to production).

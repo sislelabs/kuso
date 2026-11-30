@@ -50,8 +50,12 @@ type Placement struct {
 
 // Domain is one custom domain on a service.
 type Domain struct {
-	Host string `json:"host,omitempty"`
-	TLS  bool   `json:"tls,omitempty"`
+	Host       string            `json:"host,omitempty"`
+	TLS        bool              `json:"tls,omitempty"`
+	Path       string            `json:"path,omitempty"`
+	StripPath  bool              `json:"stripPath,omitempty"`
+	RedirectTo string            `json:"redirectTo,omitempty"`
+	Headers    map[string]string `json:"headers,omitempty"`
 }
 
 // Volume is one persistent disk mounted into every pod of a service.

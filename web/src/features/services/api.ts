@@ -1,5 +1,5 @@
 import { api } from "@/lib/api-client";
-import type { KusoEnvVar, KusoEnvironment, KusoService } from "@/types/projects";
+import type { DomainRules, KusoEnvVar, KusoEnvironment, KusoService } from "@/types/projects";
 
 export async function getService(project: string, service: string): Promise<KusoService> {
   return api(`/api/projects/${encodeURIComponent(project)}/services/${encodeURIComponent(service)}`);
@@ -413,7 +413,7 @@ export interface PatchServiceBody {
   image?: { repository: string; tag?: string; pullSecret?: string };
   // watchPaths replaces the push-build globs; [] restores the default.
   watchPaths?: string[];
-  domains?: { host: string; tls?: boolean; tlsSecret?: string }[];
+  domains?: ({ host: string; tls?: boolean; tlsSecret?: string } & DomainRules)[];
   // Speed overrides: -1 resets a stabilization window to the default
   // (0 is a real value there); 0 resets scaleUpPods / scaleUpPercent.
   scale?: {
@@ -786,11 +786,15 @@ function envDomainsPath(project: string, service: string, env: string): string {
   return `/api/projects/${encodeURIComponent(project)}/services/${encodeURIComponent(service)}/envs/${encodeURIComponent(env)}/domains`;
 }
 
+// replace: true sets the host's rules to exactly the ones given, clearing
+// the rest; without it only given rules change anything.
+export type EnvDomainBody = { host: string; tlsSecret?: string; replace?: boolean } & DomainRules;
+
 export async function addEnvDomain(
   project: string,
   service: string,
   env: string,
-  body: { host: string; tlsSecret?: string },
+  body: EnvDomainBody,
 ): Promise<KusoEnvironment> {
   return api(envDomainsPath(project, service, env), { method: "POST", body });
 }
