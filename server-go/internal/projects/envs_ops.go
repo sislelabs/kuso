@@ -523,7 +523,11 @@ func (s *Service) deleteEnvironment(ctx context.Context, project, env string, fo
 	}
 	// The env's own ingress password. Its owner reference covers deletes
 	// that bypass this cascade.
-	if aerr := s.deleteIngressAuthSecret(ctx, ns, project, env); aerr != nil {
+	auth, aerr := s.ownIngressAuthSecret(ctx, ns, project, env)
+	if aerr == nil {
+		aerr = s.deleteIngressAuthSecret(ctx, auth)
+	}
+	if aerr != nil {
 		cleanupFail("Secret", kube.IngressAuthSecretName(env), aerr)
 	}
 	// Phase 5: delete the cert-manager TLS Secrets for this env. The
