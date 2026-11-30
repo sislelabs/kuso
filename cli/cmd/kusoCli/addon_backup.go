@@ -3,7 +3,6 @@ package kusoCli
 import (
 	"compress/gzip"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -275,7 +274,7 @@ func downloadRespErr(resp *resty.Response, err error) error {
 	if resp.StatusCode() >= 300 {
 		defer resp.RawBody().Close()
 		body, _ := io.ReadAll(io.LimitReader(resp.RawBody(), 64<<10))
-		return errors.New(apiErrorMessage(resp.StatusCode(), string(body)))
+		return newAPIError(resp.StatusCode(), string(body))
 	}
 	return nil
 }

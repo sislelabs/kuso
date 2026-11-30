@@ -32,6 +32,15 @@ import (
 
 func init() {
 	rootCmd.AddCommand(doctorCmd)
+	doctorCmd.Flags().StringVarP(&doctorOutput, "output", "o", "text", "output format [text, json]")
+}
+
+var doctorOutput string
+
+type doctorCheck struct {
+	Check  string `json:"check"`
+	Result string `json:"result"` // pass | warn | fail
+	Detail string `json:"detail,omitempty"`
 }
 
 var doctorCmd = &cobra.Command{
@@ -48,7 +57,15 @@ var doctorCmd = &cobra.Command{
 
 Use it after a fresh install or when something feels off — the
 output names the next concrete step for every finding.`,
-	RunE: func(cmd *cobra.Command, args []string) error {
+	RunE: func(cmd *cobra.Command, args []string) (err error) {
+		checks := []doctorCheck{}
+		if doctorOutput == "json" {
+			defer func() {
+				if jerr := jsonOut(map[string]any{"ok": err == nil, "checks": checks}); jerr != nil {
+					err = jerr
+				}
+			}()
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 
@@ -63,6 +80,10 @@ output names the next concrete step for every finding.`,
 			case "fail":
 				tag = "FAIL"
 				fail = true
+			}
+			if doctorOutput == "json" {
+				checks = append(checks, doctorCheck{Check: label, Result: strings.ToLower(tag), Detail: detail})
+				return
 			}
 			fmt.Printf("[%s] %s\n", tag, label)
 			if detail != "" {

@@ -29,6 +29,10 @@ type KusoClient struct {
 	bearerToken string
 	host        string
 	client      *request
+
+	// OnResponse, when set, sees every answered request. Only -o json uses
+	// it, to report what the API returned.
+	OnResponse func(method string, status int, body []byte)
 }
 
 // request keeps the `k.client.SetBody(x); k.client.Post(p)` call shape
@@ -163,6 +167,12 @@ func (k *KusoClient) newResty(timeout time.Duration) *resty.Client {
 	rc.OnBeforeRequest(func(_ *resty.Client, _ *resty.Request) error {
 		if strings.TrimSpace(k.baseURL) == "" {
 			return ErrNotConfigured
+		}
+		return nil
+	})
+	rc.OnAfterResponse(func(_ *resty.Client, r *resty.Response) error {
+		if k.OnResponse != nil {
+			k.OnResponse(r.Request.Method, r.StatusCode(), r.Body())
 		}
 		return nil
 	})

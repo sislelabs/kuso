@@ -16,9 +16,4 @@ func TestOutputContract(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "only prints JSON") {
 		t.Errorf("banner must refuse -o table, got %v", err)
 	}
-	// env set -o json printed human text.
-	_, err = runRoot(t, "env", "set", "p", "s", "K=V", "-o", "json")
-	if err == nil || !strings.Contains(err.Error(), "no machine-readable output") {
-		t.Errorf("text-only mutator must refuse -o json, got %v", err)
-	}
 }
