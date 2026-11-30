@@ -2,6 +2,7 @@ package backuphealth
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"kuso/server/internal/kube"
@@ -14,7 +15,11 @@ type PITRStatus struct {
 	LastArchivedAt string `json:"lastArchivedAt,omitempty"`
 	Healthy        bool   `json:"healthy"`
 	Detail         string `json:"detail,omitempty"`
+	// Unreadable: the archive couldn't be read, so the state is unknown.
+	Unreadable bool `json:"unreadable,omitempty"`
 }
+
+const pitrCheckTimeout = 15 * time.Second
 
 // pitrChecker judges one addon's archive; pitr.Check in production.
 type pitrChecker func(ctx context.Context, ns, project string, a *kube.KusoAddon) (pitr.Verdict, error)
@@ -28,8 +33,9 @@ func clusterPITR(kc *kube.Client, homeNS string) pitrChecker {
 
 // ApplyPITR adds the archiving verdict to the rows of addons that have
 // point-in-time recovery on. The verdict comes from what is in the bucket,
-// so an archiver that runs but uploads nothing reads as behind. false: an
-// archive couldn't be read, so its row's verdict is unknown.
+// so an archiver that runs but uploads nothing reads as behind. An archive
+// that can't be read is reported on its own row (PITR.Unreadable); false
+// means the addons themselves couldn't be listed.
 func ApplyPITR(ctx context.Context, kc *kube.Client, namespace string, rows []AddonBackupStatus) bool {
 	if kc == nil || kc.Clientset == nil {
 		return true
@@ -40,6 +46,13 @@ func ApplyPITR(ctx context.Context, kc *kube.Client, namespace string, rows []Ad
 func applyPITR(ctx context.Context, kc *kube.Client, check pitrChecker, rows []AddonBackupStatus) bool {
 	complete := true
 	byNS := map[string]map[string]*kube.KusoAddon{}
+	type result struct {
+		row     *AddonBackupStatus
+		addon   *kube.KusoAddon
+		verdict pitr.Verdict
+		err     error
+	}
+	var todo []*result
 	for i := range rows {
 		r := &rows[i]
 		if r.Kind != "postgres" {
@@ -61,10 +74,28 @@ func applyPITR(ctx context.Context, kc *kube.Client, check pitrChecker, rows []A
 		if !a.PITREnabled() {
 			continue
 		}
-		v, err := check(ctx, r.Namespace, r.Project, a)
-		if err != nil {
-			complete = false
-			r.PITR = &PITRStatus{State: "unknown", Healthy: true, Detail: "the WAL archive can't be read: " + err.Error()}
+		todo = append(todo, &result{row: r, addon: a})
+	}
+	// Each archive gets its own budget, so one bucket that hangs doesn't
+	// make every other archive unreadable too.
+	sem := make(chan struct{}, 8)
+	var wg sync.WaitGroup
+	for _, t := range todo {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			cctx, cancel := context.WithTimeout(ctx, pitrCheckTimeout)
+			defer cancel()
+			t.verdict, t.err = check(cctx, t.row.Namespace, t.row.Project, t.addon)
+		}()
+	}
+	wg.Wait()
+	for _, t := range todo {
+		r, v := t.row, t.verdict
+		if t.err != nil {
+			r.PITR = &PITRStatus{State: "unknown", Healthy: true, Unreadable: true, Detail: "the WAL archive can't be read: " + t.err.Error()}
 			continue
 		}
 		p := &PITRStatus{State: v.State, Healthy: v.Healthy, Detail: v.Detail}
@@ -88,4 +119,34 @@ func applyPITR(ctx context.Context, kc *kube.Client, check pitrChecker, rows []A
 		}
 	}
 	return complete
+}
+
+// settlePITRReads counts consecutive failed archive reads. Under the bound
+// it returns false: the verdict of that addon is still open. Past it the
+// failure becomes the row's own verdict, so one unreadable archive alerts
+// by name and never mutes anything else.
+func (w *Watcher) settlePITRReads(rows []AddonBackupStatus) bool {
+	settled := true
+	seen := map[string]int{}
+	for i := range rows {
+		r := &rows[i]
+		if r.PITR == nil || !r.PITR.Unreadable {
+			continue
+		}
+		key := r.Namespace + "/" + r.Addon
+		n := w.pitrUnread[key] + 1
+		seen[key] = n
+		if n < maxIncompleteTicks {
+			settled = false
+			continue
+		}
+		r.PITR.Healthy, r.Healthy = false, false
+		if r.Detail != "" {
+			r.Detail = r.PITR.Detail + " · " + r.Detail
+		} else {
+			r.Detail = r.PITR.Detail
+		}
+	}
+	w.pitrUnread = seen
+	return settled
 }

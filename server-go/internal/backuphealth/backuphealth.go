@@ -92,9 +92,13 @@ func Compute(ctx context.Context, kc *kube.Client, namespace string) Status {
 		return s
 	}
 
+	// A success older than the Secret was a run that had nothing to upload
+	// to, and proves nothing about it.
+	var configuredAt time.Time
 	if sec, err := kc.Clientset.CoreV1().Secrets(namespace).
 		Get(ctx, secretName, metav1.GetOptions{}); err == nil {
 		s.Configured = true
+		configuredAt = sec.CreationTimestamp.Time
 		for _, k := range requiredSecretKeys {
 			if len(sec.Data[k]) == 0 && sec.StringData[k] == "" {
 				s.MissingKeys = append(s.MissingKeys, k)
@@ -131,6 +135,9 @@ func Compute(ctx context.Context, kc *kube.Client, namespace string) Status {
 		if cj.Status.LastSuccessfulTime != nil {
 			cronSuccess = cj.Status.LastSuccessfulTime.Time
 		}
+		if cronSuccess.Before(configuredAt) {
+			cronSuccess = time.Time{}
+		}
 	} else if !apierrors.IsNotFound(err) {
 		s.Indeterminate = true
 	}
@@ -139,6 +146,9 @@ func Compute(ctx context.Context, kc *kube.Client, namespace string) Status {
 		LabelSelector: jobLabel,
 	}); err == nil {
 		success, failure := newestTerminalTimes(jobs.Items)
+		if success.Before(configuredAt) {
+			success = time.Time{}
+		}
 		// Prefer whichever success is newer: a surviving Job (fresh, within
 		// its TTL) or the CronJob's lastSuccessfulTime (survives Job GC).
 		if cronSuccess.After(success) {
@@ -807,6 +817,10 @@ type Watcher struct {
 	// persistWarned: a failed state write is logged at warn once, then
 	// quietly; a restart may re-notify until it works again.
 	persistWarned bool
+	// pitrCheck overrides the archive check in tests.
+	pitrCheck pitrChecker
+	// pitrUnread counts consecutive failed archive reads per addon.
+	pitrUnread map[string]int
 }
 
 func (w *Watcher) Run(ctx context.Context) {
@@ -846,39 +860,47 @@ func (w *Watcher) tick(ctx context.Context) {
 	cancel()
 	// Reads the bucket, so it gets its own, longer budget.
 	pctx, pcancel := context.WithTimeout(ctx, time.Minute)
-	if !ApplyPITR(pctx, w.Kube, w.Namespace, addons) {
+	check := w.pitrCheck
+	if check == nil {
+		check = clusterPITR(w.Kube, w.Namespace)
+	}
+	if w.Kube != nil && w.Kube.Clientset != nil && !applyPITR(pctx, w.Kube, check, addons) {
 		addonsComplete = false
 	}
 	pcancel()
+	pitrSettled := w.settlePITRReads(addons)
 
 	// A failed read keeps the previous state: no transition, no event.
 	// Carrying verdicts per subsystem was not enough, because severity
 	// and (after a restart) the addon part still moved, so one flake sent
 	// two spurious alerts. The next complete tick decides.
-	incomplete := s.Indeterminate || gc.Indeterminate || !addonsComplete || !keys.Complete
+	incomplete := s.Indeterminate || gc.Indeterminate || !addonsComplete || !keys.Complete || !pitrSettled
 	if !incomplete {
 		w.incompleteTicks = 0
 	} else if w.incompleteTicks++; w.incompleteTicks < maxIncompleteTicks {
 		w.Logger.Warn("backup health: evaluation incomplete, keeping previous state",
-			"backup", !s.Indeterminate, "registryGC", !gc.Indeterminate, "addons", addonsComplete, "keys", keys.Complete)
+			"backup", !s.Indeterminate, "registryGC", !gc.Indeterminate, "addons", addonsComplete, "keys", keys.Complete, "pitr", pitrSettled)
 		return
 	}
 	backupOK, gcOK, addonsOK, keysOK := s.Healthy, gc.Healthy, AddonsHealthy(addons), keys.Healthy
 	var unreadable []string
 	if incomplete {
-		// Past the bound: the real verdict is unknown, so report which
-		// checks can't be read rather than a guess about their health.
-		backupOK, gcOK, addonsOK, keysOK = true, true, true, true
+		// Past the bound: report which checks can't be read rather than a
+		// guess about their health. What was read keeps its verdict (an
+		// addon whose read failed has no row at all).
 		if s.Indeterminate {
+			backupOK = true
 			unreadable = append(unreadable, "backup")
 		}
 		if gc.Indeterminate {
+			gcOK = true
 			unreadable = append(unreadable, "registry-gc")
 		}
 		if !addonsComplete {
 			unreadable = append(unreadable, "addon-backups")
 		}
 		if !keys.Complete {
+			keysOK = true
 			unreadable = append(unreadable, "backup-keys")
 		}
 	}
@@ -923,10 +945,9 @@ func (w *Watcher) tick(ctx context.Context) {
 			"backup health can't read %s (%d consecutive failed checks); backup failures there are not being detected — check kuso-server logs and RBAC",
 			strings.Join(unreadable, ", "), w.incompleteTicks))
 	}
-	severity := alertSeverity(s, gc)
-	if len(unreadable) > 0 {
-		severity = "warn"
-	}
+	judged, judgedGC := s, gc
+	judged.Healthy, judgedGC.Healthy = backupOK, gcOK
+	severity := alertSeverity(judged, judgedGC)
 	if !keysOK && keys.ControlPlaneOverdue {
 		// The control-plane key seals the dump a rebuilt cluster restores
 		// from first; losing it makes the whole DR path dead on arrival.
@@ -1028,7 +1049,7 @@ type unhealthyReport struct {
 func failedEvent(r unhealthyReport) notify.Event {
 	what := "Control-plane backup unhealthy"
 	switch {
-	case len(r.unreadable) > 0:
+	case len(r.unreadable) > 0 && r.backupOK && r.gcOK && len(r.failingAddons) == 0 && len(r.keys.Overdue) == 0:
 		what = "Backup health can't be checked"
 	case !r.backupOK:
 		// control-plane backup outranks the rest; keep the default
