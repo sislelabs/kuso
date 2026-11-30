@@ -514,6 +514,11 @@ func (s *Service) Add(ctx context.Context, project string, req CreateAddonReques
 	if req.Version != "" && !addonVersionRe.MatchString(req.Version) {
 		return nil, fmt.Errorf("%w: version must be an image tag (letters, digits, '.', '_', '-'; max 128 chars)", ErrInvalid)
 	}
+	if req.Pooler != nil {
+		if err := validatePooler(*req.Pooler); err != nil {
+			return nil, err
+		}
+	}
 	if req.Version == "" && req.External == nil && req.UseInstanceAddon == "" {
 		req.Version = DefaultAddonVersion(req.Kind, req.HA)
 	}
@@ -1144,20 +1149,12 @@ func (s *Service) Update(ctx context.Context, project, name string, req UpdateAd
 			if addon.Spec.Pooler == nil {
 				addon.Spec.Pooler = &kube.KusoAddonPooler{}
 			}
-			if req.Pooler.Enabled != nil {
-				addon.Spec.Pooler.Enabled = *req.Pooler.Enabled
-			}
-			if req.Pooler.ExternalBackend != nil {
-				addon.Spec.Pooler.ExternalBackend = *req.Pooler.ExternalBackend
-			}
-			if req.Pooler.Host != nil {
-				addon.Spec.Pooler.Host = *req.Pooler.Host
-			}
-			if req.Pooler.Port != nil {
-				addon.Spec.Pooler.Port = *req.Pooler.Port
-			}
-			if req.Pooler.PoolSize != nil {
-				addon.Spec.Pooler.PoolSize = *req.Pooler.PoolSize
+			before := poolerTarget(addon.Spec.Pooler)
+			req.Pooler.apply(addon.Spec.Pooler)
+			if poolerTarget(addon.Spec.Pooler) != before || req.Pooler.PoolSize != nil {
+				if err := validatePooler(*addon.Spec.Pooler); err != nil {
+					return err
+				}
 			}
 		}
 		return nil

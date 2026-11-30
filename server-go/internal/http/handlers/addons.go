@@ -310,6 +310,12 @@ func (h *AddonsHandler) ResyncExternal(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if keys := addons.EndpointKeys(body.Credentials); len(keys) > 0 && !callerCanReadSecrets(ctx, h.DB, chi.URLParam(r, "project")) {
+		writeErr(w, http.StatusForbidden, fmt.Sprintf(
+			"forbidden: changing %s requires the project admin role, because the password kept with it would be sent to the new endpoint",
+			strings.Join(keys, ", ")))
+		return
+	}
 	if err := h.Svc.ResyncExternal(ctx, chi.URLParam(r, "project"), chi.URLParam(r, "addon"), body.Credentials); err != nil {
 		h.fail(w, "resync external addon", err)
 		return
@@ -551,6 +557,10 @@ func (h *AddonsHandler) Add(w http.ResponseWriter, r *http.Request) {
 	}
 	project := chi.URLParam(r, "project")
 	req := apiv1CreateAddonToDomain(wire)
+	if req.AdoptsWithPoolerTarget() && !callerCanReadSecrets(ctx, h.DB, project) {
+		refusePoolerTarget(w)
+		return
+	}
 	out, err := h.Svc.Add(ctx, project, req)
 	if err != nil && !(errors.Is(err, addons.ErrEnvRefresh) && out != nil) {
 		h.fail(w, "add addon", err)
@@ -621,12 +631,30 @@ func (h *AddonsHandler) Update(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	out, err := h.Svc.Update(ctx, chi.URLParam(r, "project"), chi.URLParam(r, "addon"), apiv1UpdateAddonToDomain(wire))
+	req := apiv1UpdateAddonToDomain(wire)
+	if req.Pooler != nil && !callerCanReadSecrets(ctx, h.DB, chi.URLParam(r, "project")) {
+		cur, err := h.Svc.GetOwned(ctx, chi.URLParam(r, "project"), chi.URLParam(r, "addon"))
+		if err != nil {
+			h.fail(w, "update addon", err)
+			return
+		}
+		if addons.PoolerTargetChanged(cur.Spec, req.Pooler) {
+			refusePoolerTarget(w)
+			return
+		}
+	}
+	out, err := h.Svc.Update(ctx, chi.URLParam(r, "project"), chi.URLParam(r, "addon"), req)
 	if err != nil {
 		h.fail(w, "update addon", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// refusePoolerTarget answers a caller who may not read the addon's password
+// but picked the host the pooler would send it to.
+func refusePoolerTarget(w http.ResponseWriter) {
+	writeErr(w, http.StatusForbidden, "forbidden: changing the pooler's host, port or external backend requires the project admin role, because the addon's password is sent there")
 }
 
 // Placement updates spec.placement on a KusoAddon CR. Body shape

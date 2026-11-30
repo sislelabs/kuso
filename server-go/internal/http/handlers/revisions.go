@@ -360,6 +360,25 @@ func (h *ProjectsHandler) RevertRevision(w http.ResponseWriter, r *http.Request)
 			}
 		}
 	}
+	if rev.Kind == "addon" && h.AddonReverter != nil && !projects.RevisionInformational(rev.Snapshot) {
+		var snap struct {
+			Patch json.RawMessage `json:"patch"`
+		}
+		if json.Unmarshal(rev.Snapshot, &snap) == nil && len(snap.Patch) > 0 {
+			pooler, bucket, merr := h.AddonReverter.RevertMoves(ctx, rev.Project, rev.Name, snap.Patch)
+			switch {
+			case merr != nil:
+				h.fail(w, "revert addon", merr)
+				return
+			case pooler && !callerCanReadSecrets(ctx, h.DB, rev.Project):
+				refusePoolerTarget(w)
+				return
+			case bucket && !isInstanceAdmin(ctx):
+				writeErr(w, http.StatusForbidden, "changing an addon's backup bucket needs an instance admin")
+				return
+			}
+		}
+	}
 	scopedEnv := strings.TrimSpace(r.URL.Query().Get("env"))
 	if undo := r.URL.Query().Get("mode") == "undo"; undo || (scopedEnv == "" && h.varHistoryCovers(ctx, rev)) {
 		h.restoreVars(ctx, w, rev, undo)
