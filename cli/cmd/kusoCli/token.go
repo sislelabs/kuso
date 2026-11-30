@@ -39,6 +39,7 @@ var (
 	tokenCreateUser    string
 	tokenCreateAccess  string
 	tokenCreateProject []string
+	tokenCreateEnv     []string
 	tokenRevokeYes     bool
 	tokenRevokeAny     bool
 	tokenListAll       bool
@@ -56,9 +57,18 @@ never gets more than its owner currently has:
   read     status, builds, logs and metrics; no env values or secrets
   deploy   read, plus build, cancel, restart, rollback
   full     everything its owner can do (default)
-A token limited by --access or --project can't manage tokens, users or
-the instance.`,
+A token limited by --access, --project or --env can't manage tokens,
+users or the instance.
+
+--env limits the token to environments with that name ("staging",
+"preview-pr-7"), or to every one but production with "non-production".
+It may build, restart, roll back, run commands, set variables and read
+logs there, and see the project's status. Anything that could change
+production, or that isn't about one environment, is refused: service
+settings, domains, addons, creating or deleting environments, the shell,
+and builds of a branch production deploys.`,
 	Example: `  kuso token create --name 'github-actions' --access deploy --project shop
+  kuso token create --name agent --project shop --env staging
   kuso token create --name agent --access read
   kuso token create --name ci --expires 2027-01-01
   kuso token create --name deploy-bot --user clx0abc123`,
@@ -82,8 +92,10 @@ the instance.`,
 			Name:      tokenCreateName,
 			ExpiresAt: exp.Format(time.RFC3339),
 			Projects:  tokenCreateProject,
+
+			Environments: tokenCreateEnv,
 		}
-		if tokenCreateAccess != "full" || len(tokenCreateProject) > 0 {
+		if tokenCreateAccess != "full" || len(tokenCreateProject) > 0 || len(tokenCreateEnv) > 0 {
 			req.Access = tokenCreateAccess
 		}
 		var resp *resty.Response
@@ -101,17 +113,20 @@ the instance.`,
 			ExpiresAt string   `json:"expiresAt"`
 			Access    string   `json:"access"`
 			Projects  []string `json:"projects"`
+
+			Environments []string `json:"environments"`
 		}
 		// The token is shown exactly once — a swallowed decode error
 		// here would print an empty token and lose it forever.
 		if err := json.Unmarshal(resp.Body(), &data); err != nil {
 			return fmt.Errorf("decode response: %w", err)
 		}
-		// A server from before scopes ignores them and issues a full token.
-		if req.Access != "" && (data.Access != req.Access || !sameProjects(data.Projects, req.Projects)) {
-			return fmt.Errorf("the server ignored --access/--project and issued a full token, not shown here: revoke %q ('kuso token list', 'kuso token revoke <id>') and upgrade the server", data.Name)
+		// A server from before scopes (or environments) ignores them and
+		// issues a wider token.
+		if req.Access != "" && (data.Access != req.Access || !sameSet(data.Projects, req.Projects) || !sameSet(data.Environments, req.Environments)) {
+			return fmt.Errorf("the server ignored --access, --project or --env and issued a wider token, not shown here: revoke %q ('kuso token list', 'kuso token revoke <id>') and upgrade the server", data.Name)
 		}
-		fmt.Printf("Token %q created with %s. Expires %s.\n\n", data.Name, scopeText(data.Access, data.Projects), data.ExpiresAt)
+		fmt.Printf("Token %q created with %s. Expires %s.\n\n", data.Name, scopeText(data.Access, data.Projects, data.Environments), data.ExpiresAt)
 		fmt.Println("  --- This token is shown ONCE. Save it now. ---")
 		fmt.Println()
 		fmt.Println(data.Token)
@@ -208,7 +223,7 @@ var tokenRevokeCmd = &cobra.Command{
 	},
 }
 
-func sameProjects(got, want []string) bool {
+func sameSet(got, want []string) bool {
 	seen := map[string]bool{}
 	for _, p := range want {
 		seen[p] = true
@@ -224,25 +239,31 @@ func sameProjects(got, want []string) bool {
 	return true
 }
 
-func scopeText(access string, projects []string) string {
+func scopeText(access string, projects, environments []string) string {
 	if access == "" {
 		access = "full" // a server from before scopes
 	}
-	if len(projects) == 0 {
-		return access + " access"
+	out := access + " access"
+	if len(projects) > 0 {
+		out += " to " + strings.Join(projects, ", ")
 	}
-	return access + " access to " + strings.Join(projects, ", ")
+	if len(environments) > 0 {
+		out += " in " + strings.Join(environments, ", ")
+	}
+	return out
 }
 
 // tokenScopeText is the SCOPE cell of a token list row.
 func tokenScopeText(tok map[string]any) string {
-	var projects []string
-	if list, ok := tok["projects"].([]any); ok {
-		for _, p := range list {
-			projects = append(projects, asString(p))
+	list := func(key string) []string {
+		var out []string
+		items, _ := tok[key].([]any)
+		for _, v := range items {
+			out = append(out, asString(v))
 		}
+		return out
 	}
-	return scopeText(asString(tok["access"]), projects)
+	return scopeText(asString(tok["access"]), list("projects"), list("environments"))
 }
 
 // listAllTokens renders GET /api/tokens: every user's tokens.
@@ -320,5 +341,6 @@ func init() {
 	tokenListCmd.Flags().BoolVar(&tokenListAll, "all", false, "list every user's tokens (admin)")
 	tokenCreateCmd.Flags().StringVar(&tokenCreateAccess, "access", "full", "what the token may do: read, deploy or full")
 	tokenCreateCmd.Flags().StringArrayVar(&tokenCreateProject, "project", nil, "limit the token to this project (repeatable)")
+	tokenCreateCmd.Flags().StringArrayVar(&tokenCreateEnv, "env", nil, "limit the token to this `environment`, or non-production (repeatable)")
 	tokenCreateCmd.Flags().StringVar(&tokenCreateUser, "user", "", "issue the token for this user id instead of yourself (admin)")
 }
