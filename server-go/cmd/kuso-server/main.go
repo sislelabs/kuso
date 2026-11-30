@@ -647,6 +647,7 @@ func main() {
 		// Give runtime=image envs created before they stamped promoted-at a
 		// deploy time, so "deployed N ago" isn't blank for them.
 		goSafe(logger, "heal-image-promoted-at", func() { projSvc.HealImagePromotedAt(ctx, logger) })
+		goSafe(logger, "heal-ingress-auth-markers", func() { projSvc.HealIngressAuthMarkers(ctx, logger) })
 		secSvc = secrets.New(kc, *namespace)
 		secSvc.NSResolver = nsResolver
 		// Wire the per-env Secret cleanup hook so DeleteEnvironment in

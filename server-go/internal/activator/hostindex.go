@@ -39,6 +39,9 @@ type hostTarget struct {
 	// authHeader is the header a password-protected env's Traefik
 	// middleware puts on authenticated requests; "" = no password.
 	authHeader string
+	// authUnverifiable: the env has a password but no marker, so no request
+	// can be told to have passed it.
+	authUnverifiable bool
 	// serveStale mirrors spec.sleep.serveStale (stale.go).
 	serveStale bool
 }
@@ -81,9 +84,12 @@ func buildHostIndex(envs []kube.KusoEnvironment, at time.Time) *hostIndex {
 		if e.Spec.InMaintenance() {
 			t.maintenance = e.Spec.Maintenance
 		}
-		// A preview behind the project-level Secret has no marker.
-		if e.Spec.BasicAuthSecret != "" && e.Spec.BasicAuthMarker != "" {
-			t.authHeader = kube.IngressAuthHeader(e.Spec.BasicAuthMarker)
+		if e.Spec.BasicAuthSecret != "" {
+			if e.Spec.BasicAuthMarker == "" {
+				t.authUnverifiable = true
+			} else {
+				t.authHeader = kube.IngressAuthHeader(e.Spec.BasicAuthMarker)
+			}
 		}
 		hosts := append([]string{e.Spec.Host}, e.Spec.AdditionalHosts...)
 		for _, h := range hosts {

@@ -80,6 +80,7 @@ func TestDispatch_PROpened_PreviewAuthAndServiceLinks(t *testing.T) {
 	proj := seedProj("alpha", "https://github.com/example/alpha", "main", true, 5)
 	proj.obj.Object["spec"].(map[string]any)["previews"].(map[string]any)["basicAuthSecret"] = "alpha-preview-auth"
 	d := newDispatcher(t, proj, seedSvc("alpha", "api"))
+	marker := ""
 	for _, action := range []string{`"opened"`, `"synchronize"`} {
 		if err := d.Dispatch(context.Background(), "pull_request", []byte(strings.Replace(prOpened7, `"opened"`, action, 1))); err != nil {
 			t.Fatalf("Dispatch %s: %v", action, err)
@@ -91,5 +92,12 @@ func TestDispatch_PROpened_PreviewAuthAndServiceLinks(t *testing.T) {
 		if env.Spec.BasicAuthSecret != "alpha-preview-auth" || !env.Spec.DisableServiceLinks {
 			t.Errorf("%s: basicAuthSecret=%q disableServiceLinks=%v", action, env.Spec.BasicAuthSecret, env.Spec.DisableServiceLinks)
 		}
+		if len(env.Spec.BasicAuthMarker) != 32 {
+			t.Errorf("%s: marker = %q", action, env.Spec.BasicAuthMarker)
+		}
+		if marker != "" && env.Spec.BasicAuthMarker != marker {
+			t.Errorf("%s: a push changed the marker", action)
+		}
+		marker = env.Spec.BasicAuthMarker
 	}
 }
