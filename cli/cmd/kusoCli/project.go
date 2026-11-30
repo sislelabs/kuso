@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -1335,6 +1337,9 @@ Secret and never returns it. Supply it via --repo-token, on stdin with
 			return err
 		}
 		req.Resources = res
+		if reflect.DeepEqual(req, kusoApi.PatchServiceRequest{}) {
+			return fmt.Errorf("nothing to change: pass at least one setting flag (see 'kuso service set --help')")
+		}
 		resp, err := api.PatchService(args[0], args[1], req)
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("patch service: %w", imageCheckHint(err))
@@ -1539,11 +1544,15 @@ var addonSubscribeCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		// Warn (don't fail) on an addon name that isn't in the project — the
-		// server is authoritative, but a typo is worth surfacing.
-		availSet := map[string]bool{}
-		for _, a := range sub.Available {
-			availSet[a] = true
+		// A just-added addon can be a moment behind in the server's list.
+		for i := 0; i < 3 && len(missingFrom(add, append(sub.Available, sub.Subscribed...))) > 0; i++ {
+			pollSleep(time.Second)
+			if sub, err = readSubscribedAddons(project, service); err != nil {
+				return err
+			}
+		}
+		if unknown := missingFrom(add, append(sub.Available, sub.Subscribed...)); len(unknown) > 0 {
+			return fmt.Errorf("project %s has no addon %s (available: %s)", project, strings.Join(unknown, ", "), namesOrNone(sub.Available))
 		}
 		next := append([]string{}, sub.Subscribed...)
 		seen := map[string]bool{}
@@ -1551,10 +1560,6 @@ var addonSubscribeCmd = &cobra.Command{
 			seen[a] = true
 		}
 		for _, a := range add {
-			if !availSet[a] {
-				fmt.Fprintf(os.Stderr, "warning: %q is not a known addon in project %q (available: %s)\n",
-					a, project, strings.Join(sub.Available, ", "))
-			}
 			if !seen[a] {
 				seen[a] = true
 				next = append(next, a)
@@ -1582,6 +1587,9 @@ var addonUnsubscribeCmd = &cobra.Command{
 		sub, err := readSubscribedAddons(project, service)
 		if err != nil {
 			return err
+		}
+		if unknown := missingFrom(drop, sub.Subscribed); len(unknown) > 0 {
+			return fmt.Errorf("%s/%s is not subscribed to %s (subscribed to: %s)", project, service, strings.Join(unknown, ", "), namesOrNone(sub.Subscribed))
 		}
 		dropSet := map[string]bool{}
 		for _, a := range drop {
@@ -2136,6 +2144,7 @@ func init() {
 	serviceDeleteCmd.Flags().BoolVarP(&serviceDeleteYes, "yes", "y", false, "skip the confirmation prompt")
 	projectServiceCmd.AddCommand(serviceRenameCmd)
 	serviceRenameCmd.Flags().BoolVarP(&serviceRenameYes, "yes", "y", false, "skip the confirmation prompt")
+	addRolloutWait(serviceSetCmd, "")
 	projectServiceCmd.AddCommand(serviceSetCmd)
 	serviceSetCmd.Flags().StringVar(&serviceSetDisplayName, "display-name", "", "free-form label shown on the canvas + overlay header")
 	serviceSetCmd.Flags().Int32Var(&serviceSetPort, "port", 8080, "container port")
@@ -2173,7 +2182,9 @@ func init() {
 	projectCmd.AddCommand(projectAddonCmd)
 	projectAddonCmd.AddCommand(addonAddCmd)
 	projectAddonCmd.AddCommand(addonListCmd)
+	addRolloutWait(addonSubscribeCmd, "")
 	projectAddonCmd.AddCommand(addonSubscribeCmd)
+	addRolloutWait(addonUnsubscribeCmd, "")
 	projectAddonCmd.AddCommand(addonUnsubscribeCmd)
 	addonAddCmd.Flags().StringVar(&addonAddKind, "kind", "", "addon kind (required: "+strings.Join(supportedAddonKinds, ", ")+")")
 	addonAddCmd.Flags().StringVar(&addonAddVersion, "version", "", "engine version (default: the newest kuso supports, e.g. postgres 18)")
@@ -2243,6 +2254,7 @@ func init() {
 	// commands can't have two parents, so we mint a fresh shell and
 	// dispatch to the same RunE + share the flag vars (already
 	// package-level globals).
+	addRolloutWait(serviceSetTopCmd, "")
 	serviceCmd.AddCommand(serviceSetTopCmd)
 	serviceSetTopCmd.Flags().StringVar(&serviceSetDisplayName, "display-name", "", "free-form label shown on the canvas + overlay header")
 	serviceSetTopCmd.Flags().Int32Var(&serviceSetPort, "port", 8080, "container port")

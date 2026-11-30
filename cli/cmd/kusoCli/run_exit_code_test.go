@@ -1,6 +1,7 @@
 package kusoCli
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -28,12 +29,18 @@ func TestFollowedRunExitsWithTheCommandsCode(t *testing.T) {
 	defer func() { api = nil }()
 
 	var err error
-	out := captureStdout(t, func() { err = streamRunUntilDone("alpha", "web", "r") })
+	out := captureStdout(t, func() { err = streamRunUntilDone("alpha", "web", &runResult{Name: "r"}) })
 	if err == nil || exitCodeOf(err) != 7 {
 		t.Errorf("err = %v, exit code %d, want 7", err, exitCodeOf(err))
 	}
 	if !strings.Contains(out, "boom") {
 		t.Errorf("output not printed: %q", out)
+	}
+	var b strings.Builder
+	writeJSONError(&b, "kuso run", err)
+	var got commandError
+	if json.Unmarshal([]byte(b.String()), &got) != nil || got.ExitCode != 7 || got.Code != "command_failed" {
+		t.Errorf("json error = %s", b.String())
 	}
 	if got := exitCodeOf(fmt.Errorf("x")); got != 1 {
 		t.Errorf("plain error exits %d, want 1", got)

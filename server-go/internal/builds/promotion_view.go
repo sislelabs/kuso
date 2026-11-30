@@ -3,9 +3,14 @@ package builds
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
+	"strings"
+
+	corev1 "k8s.io/api/core/v1"
 
 	"kuso/server/internal/kube"
+	"kuso/server/internal/rollout"
 )
 
 // Exported annotation keys the build-summary API reads.
@@ -21,6 +26,19 @@ type PromotionIndex struct {
 	fqn           string
 	defaultBranch string
 	live          map[string][]string
+	serving       []envServing
+}
+
+// envServing is what one env's ready pods run.
+type envServing struct {
+	group, promoted string
+	// idle: no pods at all (asleep, stopped), so the promoted build is
+	// what the env would run.
+	idle bool
+	// current: a ready pod runs the env's own image.
+	current bool
+	// tags of ready pods running another image.
+	otherTags map[string]bool
 }
 
 // PromotionIndex reads project/service's envs once. A build is live on
@@ -38,8 +56,75 @@ func (s *Service) PromotionIndex(ctx context.Context, project, service string) (
 		if b := envs[i].Annotations[annPromotedBuild]; b != "" {
 			x.live[b] = append(x.live[b], envGroupName(&envs[i], fqn))
 		}
+		if pods, ok := s.Kube.Cache.ListPodsByInstance(ns, envs[i].Name); ok {
+			x.serving = append(x.serving, servingOf(&envs[i], envGroupName(&envs[i], fqn), pods))
+		}
 	}
 	return x, nil
+}
+
+func servingOf(e *kube.KusoEnvironment, group string, pods []*corev1.Pod) envServing {
+	out := envServing{group: group, promoted: e.Annotations[annPromotedBuild], idle: true, otherTags: map[string]bool{}}
+	want := ""
+	if e.Spec.Image != nil {
+		want = e.Spec.Image.Ref()
+	}
+	for _, p := range pods {
+		// The hash label leaves out release-hook and other Job pods.
+		if p == nil || p.DeletionTimestamp != nil || p.Labels["pod-template-hash"] == "" ||
+			p.Status.Phase == corev1.PodSucceeded || p.Status.Phase == corev1.PodFailed {
+			continue
+		}
+		out.idle = false
+		ready := slices.ContainsFunc(p.Status.Conditions, func(c corev1.PodCondition) bool {
+			return c.Type == corev1.PodReady && c.Status == corev1.ConditionTrue
+		})
+		if !ready {
+			continue
+		}
+		img := rollout.AppImage(&p.Spec)
+		if img == want {
+			out.current = true
+			continue
+		}
+		ref, _, _ := strings.Cut(img, "@")
+		if tag := rollout.ImageTag(ref); tag != "" {
+			out.otherTags[tag] = true
+		}
+	}
+	return out
+}
+
+// ServingEnvs lists the env groups whose ready pods run each build, keyed
+// by build name. builds is newest first. nil when no pod information is
+// available. Unlike LiveEnvs, a promotion whose pods never became ready
+// doesn't count, and the build still serving in its place does.
+func (x *PromotionIndex) ServingEnvs(builds []BuildTag) map[string][]string {
+	if x == nil || len(x.serving) == 0 {
+		return nil
+	}
+	out := map[string][]string{}
+	for _, e := range x.serving {
+		if e.promoted != "" && (e.idle || e.current) {
+			out[e.promoted] = append(out[e.promoted], e.group)
+		}
+		for tag := range e.otherTags {
+			i := slices.IndexFunc(builds, func(b BuildTag) bool { return b.Tag == tag && b.Name != e.promoted && b.Succeeded })
+			if i >= 0 {
+				out[builds[i].Name] = append(out[builds[i].Name], e.group)
+			}
+		}
+	}
+	for _, groups := range out {
+		sort.Strings(groups)
+	}
+	return out
+}
+
+// BuildTag is the part of a build ServingEnvs matches pods against.
+type BuildTag struct {
+	Name, Tag string
+	Succeeded bool
 }
 
 // LiveEnvs lists the env groups currently running build (nil when none).

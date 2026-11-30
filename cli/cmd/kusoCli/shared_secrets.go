@@ -188,10 +188,14 @@ var sharedSecretUnsetCmd = &cobra.Command{
 			return err
 		}
 		var body struct {
-			Rolled       int `json:"rolled"`
-			Unsubscribed int `json:"unsubscribed"`
+			Rolled       int  `json:"rolled"`
+			Unsubscribed int  `json:"unsubscribed"`
+			Missing      bool `json:"missing"`
 		}
 		_ = json.Unmarshal(resp.Body(), &body)
+		if body.Missing {
+			return fmt.Errorf("%s has no shared secret %s", args[0], args[1])
+		}
 		fmt.Printf("unset %s on %s — %s\n", args[1], args[0], unsetMsg(body.Rolled, body.Unsubscribed))
 		return nil
 	},

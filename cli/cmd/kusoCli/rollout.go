@@ -1,0 +1,343 @@
+package kusoCli
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/go-resty/resty/v2"
+	"github.com/spf13/cobra"
+)
+
+// rolloutError is a deploy that isn't serving: the env's state and why.
+type rolloutError struct {
+	state string
+	msg   string
+}
+
+func (e *rolloutError) Error() string     { return e.msg }
+func (e *rolloutError) ErrorCode() string { return e.state }
+
+const (
+	rolloutSettled = "settled"
+	rolloutWaiting = "waiting"
+	rolloutFailing = "failing"
+)
+
+// rolloutVerdict reads one env's status. A failing verdict is provisional
+// (a slow starter fails its first health checks); rolloutFailHold decides
+// when it stands.
+func rolloutVerdict(status map[string]any) string {
+	state, pending := asString(status["state"]), asString(status["rolloutPending"])
+	if pending == "applying" {
+		return rolloutWaiting
+	}
+	if asString(status["applyError"]) != "" {
+		return rolloutFailing
+	}
+	switch state {
+	case "rollout_failing", "crashlooping", "stuck", "release_failed", "build_failed", "no_image":
+		return rolloutFailing
+	case "stopped":
+		// A volume backup stops the env and starts it again.
+		if strings.Contains(asString(status["stateDetail"]), "kuso starts it again") {
+			return rolloutWaiting
+		}
+		return rolloutFailing
+	case "sleeping":
+		return rolloutSettled
+	case "running":
+		if pending == "" {
+			return rolloutSettled
+		}
+	}
+	return rolloutWaiting
+}
+
+// rolloutFailHold is how long a failing state must last before the wait
+// gives up on it.
+func rolloutFailHold(status map[string]any) time.Duration {
+	switch asString(status["state"]) {
+	case "stopped", "no_image", "build_failed", "release_failed":
+		return 0
+	}
+	if asString(mapAt(status, "rollout")["kind"]) == "healthcheck" {
+		return time.Minute
+	}
+	return 20 * time.Second
+}
+
+// rolloutReason is the text a failed wait ends with.
+func rolloutReason(status map[string]any, now time.Time) string {
+	if e := asString(status["applyError"]); e != "" {
+		return "kuso could not apply the change: " + truncate(oneLine(e), 300)
+	}
+	out := envStatusReason(status)
+	if facts := envStatusFacts(status, now); len(facts) > 0 {
+		out += " (" + strings.Join(facts, "; ") + ")"
+	}
+	return out
+}
+
+// waitRollout blocks until every matching env of project serves its last
+// change, or one of them has failed to. services and groups narrow the
+// match; empty means all.
+func waitRollout(project string, services, groups []string, timeout time.Duration) error {
+	target := project
+	if len(services) == 1 {
+		target += "/" + services[0]
+	}
+	shown := map[string]string{}
+	failingSince := map[string]time.Time{}
+	okPolls := 0
+	last := ""
+	p := newPoller(3*time.Second, timeout, 24)
+	// The first read must not predate the change being waited for.
+	p.sleep(2 * time.Second)
+	err := p.run("poll rollout", func() (*resty.Response, error) {
+		return api.GetEnvironments(project)
+	}, func(body []byte) (bool, error) {
+		var envs []map[string]any
+		if err := json.Unmarshal(body, &envs); err != nil {
+			return false, fmt.Errorf("decode environments: %w", err)
+		}
+		matched, waiting := 0, 0
+		for _, e := range envs {
+			svc, group := short(asString(mapAt(e, "spec")["service"]), project), envGroupOf(e)
+			if !envMatches(svc, group, project, services, groups) {
+				continue
+			}
+			matched++
+			status := mapAt(e, "status")
+			key := svc + " (" + group + ")"
+			verdict := rolloutVerdict(status)
+			line := rolloutLine(status, verdict)
+			if shown[key] != line {
+				fmt.Printf("  %s: %s\n", key, line)
+				shown[key] = line
+			}
+			switch verdict {
+			case rolloutSettled:
+				delete(failingSince, key)
+			case rolloutWaiting:
+				delete(failingSince, key)
+				waiting++
+				last = key + ": " + line
+			case rolloutFailing:
+				waiting++
+				if failingSince[key].IsZero() {
+					failingSince[key] = p.now()
+				}
+				if p.now().Sub(failingSince[key]) >= rolloutFailHold(status) {
+					return false, rolloutFailure(project, svc, group, status, p.now())
+				}
+				last = key + ": " + line
+			}
+		}
+		if matched == 0 {
+			return false, &apiError{msg: fmt.Sprintf("%s has no %s environment", target, strings.Join(groups, "/")), status: 404, code: "not_found"}
+		}
+		if waiting > 0 {
+			okPolls = 0
+			return false, nil
+		}
+		okPolls++
+		return okPolls >= 2, nil
+	})
+	if errors.Is(err, errPollTimeout) {
+		return &rolloutError{state: "timeout", msg: fmt.Sprintf("%s is not serving after %s: %s", target, timeout, last)}
+	}
+	return err
+}
+
+// envMatches reports whether an env is one being waited for. With no env
+// named, a clone (web-staging for web) is not the service itself.
+func envMatches(svc, group, project string, services, groups []string) bool {
+	if len(groups) > 0 && !slices.Contains(groups, group) {
+		return false
+	}
+	if len(services) == 0 {
+		return true
+	}
+	return slices.ContainsFunc(services, func(s string) bool {
+		s = stripPrefix(s, project+"-")
+		return svc == s || svc == s+"-"+group
+	})
+}
+
+func rolloutLine(status map[string]any, verdict string) string {
+	switch asString(status["rolloutPending"]) {
+	case "applying":
+		return "applying the change"
+	case "starting":
+		if verdict == rolloutWaiting {
+			return "starting the new pods"
+		}
+	}
+	label := serviceStatusLabel(asString(status["state"]))
+	switch verdict {
+	case rolloutFailing:
+		return label + ": " + rolloutReason(status, pollNow())
+	case rolloutSettled:
+		if asString(status["state"]) == "sleeping" {
+			return "Sleeping (the new version starts on the next request)"
+		}
+	}
+	return label
+}
+
+func rolloutFailure(project, svc, group string, status map[string]any, now time.Time) error {
+	state := asString(status["state"])
+	if asString(status["applyError"]) != "" {
+		state = "apply_failed"
+	}
+	msg := fmt.Sprintf("%s/%s (%s) is not serving the new version. %s: %s", project, svc, group,
+		serviceStatusLabel(asString(status["state"])), rolloutReason(status, now))
+	env := ""
+	if group != "production" {
+		env = " --env " + group
+	}
+	switch state {
+	case "rollout_failing", "crashlooping", "stuck":
+		msg += fmt.Sprintf("\n  look:      kuso service crash %s %s%s\n  roll back: kuso build rollback %s %s --previous%s, or kuso revision undo %s %s for a config change",
+			project, svc, env, project, svc, env, project, svc)
+	case "stopped":
+		msg += fmt.Sprintf("\n  start it: kuso project service start %s %s", project, svc)
+	}
+	return &rolloutError{state: state, msg: msg}
+}
+
+// waitBuildServing waits for a succeeded build's environments to serve it.
+func waitBuildServing(project, service, id, env string, timeout time.Duration) error {
+	var groups []string
+	reason := ""
+	p := newPoller(3*time.Second, 30*time.Second, 24)
+	err := p.run("poll builds", func() (*resty.Response, error) {
+		return api.ListBuilds(project, service)
+	}, func(body []byte) (bool, error) {
+		var items []buildRow
+		if err := json.Unmarshal(body, &items); err != nil {
+			return false, fmt.Errorf("decode builds: %w", err)
+		}
+		for _, b := range items {
+			if b.ID == id {
+				groups, reason = b.LiveEnvs, b.NotPromotedReason
+			}
+		}
+		return len(groups) > 0 || reason != "", nil
+	})
+	if err != nil && !errors.Is(err, errPollTimeout) {
+		return err
+	}
+	if env != "" {
+		if !slices.Contains(groups, env) {
+			return &rolloutError{state: "not_promoted", msg: fmt.Sprintf("build %s was not deployed to %s%s", id, env, prefixed(": ", reason))}
+		}
+		groups = []string{env}
+	}
+	if len(groups) == 0 {
+		if reason != "" {
+			fmt.Printf("build %s is not deployed: %s\n", id, reason)
+			return nil
+		}
+		return &rolloutError{state: "not_promoted", msg: fmt.Sprintf("build %s succeeded but no environment runs it: a newer build or a rollback was deployed instead (kuso build list %s %s)", id, project, service)}
+	}
+	fmt.Printf("waiting for %s/%s (%s) to serve build %s\n", project, service, strings.Join(groups, ", "), id)
+	if err := waitRollout(project, []string{service}, groups, timeout); err != nil {
+		return err
+	}
+	fmt.Printf("build %s is serving on %s\n", id, strings.Join(groups, ", "))
+	return nil
+}
+
+func prefixed(prefix, s string) string {
+	if s == "" {
+		return ""
+	}
+	return prefix + s
+}
+
+// addRolloutWait gives a command that changes a service's pods --wait.
+// args[0] and args[1] are the project and service; envFlag is the
+// command's env flag, "" when it changes every environment. Without an env
+// it waits for production.
+func addRolloutWait(c *cobra.Command, envFlag string) {
+	var wait bool
+	var timeout time.Duration
+	c.Flags().BoolVar(&wait, "wait", false, "block until the change is serving; non-zero exit if its pods fail")
+	c.Flags().DurationVar(&timeout, "wait-timeout", 10*time.Minute, "with --wait, how long to wait")
+	run := c.RunE
+	c.RunE = func(cmd *cobra.Command, args []string) error {
+		if err := run(cmd, args); err != nil || !wait {
+			return err
+		}
+		if f := cmd.Flags().Lookup("dry-run"); f != nil && f.Value.String() == "true" {
+			return nil
+		}
+		group := "production"
+		if envFlag != "" {
+			if g := cmd.Flags().Lookup(envFlag).Value.String(); g != "" {
+				group = g
+			}
+		}
+		if err := waitRollout(args[0], []string{args[1]}, []string{group}, timeout); err != nil {
+			return err
+		}
+		fmt.Printf("%s/%s (%s) is serving the change\n", args[0], args[1], group)
+		return nil
+	}
+}
+
+func init() {
+	var env string
+	var timeout time.Duration
+	rolloutCmd := &cobra.Command{
+		Use:   "rollout",
+		Short: "Wait for a deploy to be serving",
+	}
+	waitCmd := &cobra.Command{
+		Use:   "wait <project> [service]",
+		Short: "Block until the last change is serving, or say why it isn't",
+		Long: `Block until every pod of the service's environment runs its last change
+(build, config, variables, restart, rollback) and is ready. Exits non-zero
+with the reason when the new pods crash, fail their health check, can't
+pull their image or can't be scheduled, and on timeout. Without a service
+it waits for every service in the environment.
+
+Use it after any command that changes pods; 'build trigger --follow',
+'build wait' and the --wait flag on env set, service set, restart,
+rollback, undo and apply already include it. A sleeping service counts as
+done; a stopped one does not.`,
+		Example: `  kuso rollout wait shop web
+  kuso rollout wait shop web --env staging --timeout 5m
+  kuso rollout wait shop`,
+		Args: cobra.RangeArgs(1, 2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if api == nil {
+				return fmt.Errorf("not logged in; run 'kuso login' first")
+			}
+			group := env
+			if group == "" {
+				group = "production"
+			}
+			var services []string
+			what := args[0]
+			if len(args) == 2 {
+				services = []string{args[1]}
+				what += "/" + args[1]
+			}
+			if err := waitRollout(args[0], services, []string{group}, timeout); err != nil {
+				return err
+			}
+			fmt.Printf("%s (%s) is serving\n", what, group)
+			return nil
+		},
+	}
+	waitCmd.Flags().StringVar(&env, "env", "", "environment to wait for (default production)")
+	waitCmd.Flags().DurationVar(&timeout, "timeout", 10*time.Minute, "how long to wait")
+	rolloutCmd.AddCommand(waitCmd)
+	rootCmd.AddCommand(rolloutCmd)
+}

@@ -67,7 +67,7 @@ func TestUnsetKey_ReportsUnsubscribedAndRolled(t *testing.T) {
 	// Absent key: nothing to report, hook must not run.
 	hookKey = ""
 	res, err = s.UnsetKey(context.Background(), project, "NOPE")
-	if err != nil || res != (UnsetResult{}) || hookKey != "" {
+	if err != nil || res != (UnsetResult{Missing: true}) || hookKey != "" {
 		t.Fatalf("absent key: res=%+v err=%v hook=%q", res, err, hookKey)
 	}
 }
