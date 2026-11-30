@@ -79,10 +79,12 @@ type Generation struct {
 	ID string
 	// Reason it was started; "enabled" unless something broke the chain.
 	Reason string
-	// Missing is a segment an audit found gone; nothing that needs it or
-	// anything before it is restorable.
-	Missing string
-	Bases   []Base
+	// Missing is a segment an audit found gone. What is before it can be
+	// restored up to HoleMark, the last mark archived ahead of it; a base
+	// after it reaches the watermark.
+	Missing  string
+	HoleMark time.Time
+	Bases    []Base
 	// Mark: every commit up to MarkTime is in segments <= MarkWAL.
 	MarkTime time.Time
 	MarkWAL  string
@@ -285,7 +287,89 @@ func (s Store) loadGeneration(ctx context.Context, prefix, id string) (Generatio
 		}
 	}
 	g.Bases = kept
+	if g.Missing != "" {
+		var first Base
+		for _, b := range g.Bases {
+			if b.StopWAL < g.Missing && (first.Stamp == "" || b.StartWAL < first.StartWAL) {
+				first = b
+			}
+		}
+		if first.Stamp != "" {
+			mark, err := s.markBefore(ctx, dir, g.Missing, first.StopWAL, first.SegSize)
+			if err != nil {
+				return g, err
+			}
+			g.HoleMark = mark
+		}
+	}
 	return g, nil
+}
+
+// maxMarkWalk bounds how far back markBefore looks. The archiver marks a
+// segment about once a minute.
+const maxMarkWalk = 1024
+
+// markBefore is the newest mark in the segments between oldest and end
+// (exclusive): every commit up to it is in WAL before end. Zero without one.
+func (s Store) markBefore(ctx context.Context, dir, end, oldest string, segSize int64) (time.Time, error) {
+	const batch = 8
+	for walked := 0; walked < maxMarkWalk; walked += batch {
+		var marks [batch]time.Time
+		var errs [batch]error
+		var wg sync.WaitGroup
+		n := 0
+		for ; n < batch; n++ {
+			end = prevSegment(end, segSize)
+			if end == "" || end < oldest {
+				break
+			}
+			wg.Add(1)
+			go func(i int, name string) {
+				defer wg.Done()
+				marks[i], errs[i] = s.segmentMark(ctx, dir+"wal/"+name)
+			}(n, end)
+		}
+		wg.Wait()
+		if err := errors.Join(errs[:]...); err != nil {
+			return time.Time{}, err
+		}
+		for _, m := range marks {
+			if !m.IsZero() {
+				return m, nil
+			}
+		}
+		if n < batch {
+			break
+		}
+	}
+	return time.Time{}, nil
+}
+
+// segmentMark reads the mark in an archived segment's header, zero when it
+// has none. The signature is checked by the restore, which holds the key.
+func (s Store) segmentMark(ctx context.Context, key string) (time.Time, error) {
+	res, err := s.Client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(s.Bucket), Key: aws.String(key), Range: aws.String("bytes=0-399")})
+	if err != nil {
+		if notFound(err) {
+			return time.Time{}, nil
+		}
+		return time.Time{}, fmt.Errorf("read %s: %w", key, err)
+	}
+	defer res.Body.Close()
+	head, err := io.ReadAll(io.LimitReader(res.Body, 400))
+	if err != nil {
+		return time.Time{}, fmt.Errorf("read %s: %w", key, err)
+	}
+	line, _, _ := strings.Cut(string(head), "\n")
+	f := strings.Fields(line)
+	if len(f) != 4 || f[0] != "KUSOWAL1" {
+		return time.Time{}, nil
+	}
+	t, err := time.Parse(TimeFormat, f[3])
+	if err != nil {
+		return time.Time{}, nil
+	}
+	return t, nil
 }
 
 // loadBase returns a zero Base when the object vanished (pruned meanwhile).
@@ -314,31 +398,57 @@ func (s Store) loadBase(ctx context.Context, dir, stamp string) (Base, error) {
 		Bytes: m.Bytes, PGMajor: m.PGMajor, SegSize: m.SegSize, Timeline: m.Timeline, SystemID: m.SystemID}, nil
 }
 
-// usable returns the bases that can be restored from: whole chain archived
-// past the base's end, and not affected by a missing segment.
+// reach is the last time b can be restored to, zero when it can't be used:
+// its whole chain must be archived past the base's end.
+func (g *Generation) reach(b Base) time.Time {
+	end, wal := g.MarkTime, g.MarkWAL
+	if g.Missing != "" && b.StartWAL <= g.Missing {
+		end, wal = g.HoleMark, prevSegment(g.Missing, b.SegSize)
+	}
+	if end.After(g.MarkTime) {
+		end = g.MarkTime // the restore refuses a target past the watermark
+	}
+	if end.IsZero() || end.Before(b.StopTime) || wal < b.StopWAL {
+		return time.Time{}
+	}
+	return end
+}
+
+// usable returns the bases that can be restored from, oldest first.
 func (g *Generation) usable() []Base {
 	var out []Base
 	for _, b := range g.Bases {
-		if g.Missing != "" && b.StartWAL <= g.Missing {
-			continue
+		if !g.reach(b).IsZero() {
+			out = append(out, b)
 		}
-		if g.MarkTime.IsZero() || g.MarkTime.Before(b.StopTime) || g.MarkWAL < b.StopWAL {
-			continue
-		}
-		out = append(out, b)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].StopTime.Before(out[j].StopTime) })
 	return out
 }
 
+// live returns the usable bases whose chain still grows (not cut by a hole).
+func (g *Generation) live() []Base {
+	var out []Base
+	for _, b := range g.usable() {
+		if g.Missing == "" || b.StartWAL > g.Missing {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
 // Windows returns the restorable spans, oldest first. Each belongs to one
-// generation, so none spans a gap.
+// generation and one side of a hole, so none spans a gap.
 func (a *Archive) Windows() []Window {
 	out := []Window{}
 	for i := range a.Generations {
 		g := &a.Generations[i]
-		if b := g.usable(); len(b) > 0 {
-			out = append(out, Window{Generation: g.ID, Start: b[0].StopTime, End: g.MarkTime})
+		for _, b := range g.usable() {
+			end := g.reach(b)
+			if n := len(out); n > 0 && out[n-1].Generation == g.ID && out[n-1].End.Equal(end) {
+				continue
+			}
+			out = append(out, Window{Generation: g.ID, Start: b.StopTime, End: end})
 		}
 	}
 	return out
@@ -357,7 +467,7 @@ func (a *Archive) Pick(target time.Time) (*Generation, Base, error) {
 		}
 		bases := g.usable()
 		for j := len(bases) - 1; j >= 0; j-- {
-			if !bases[j].StopTime.After(target) {
+			if !bases[j].StopTime.After(target) && !target.After(g.reach(bases[j])) {
 				return g, bases[j], nil
 			}
 		}
@@ -388,12 +498,26 @@ func NextSegment(name string, segSize int64) string {
 	return fmt.Sprintf("%08X%08X%08X", tli, hi, lo+1)
 }
 
+// prevSegment is the WAL segment before name on the same timeline, "" for
+// the first one.
+func prevSegment(name string, segSize int64) string {
+	var tli, hi, lo uint32
+	if _, err := fmt.Sscanf(name, "%08X%08X%08X", &tli, &hi, &lo); err != nil || segSize <= 0 || (hi == 0 && lo == 0) {
+		return ""
+	}
+	if lo == 0 {
+		return fmt.Sprintf("%08X%08X%08X", tli, hi-1, uint64(0x100000000)/uint64(segSize)-1)
+	}
+	return fmt.Sprintf("%08X%08X%08X", tli, hi, lo-1)
+}
+
 // ErrMissingWAL: the archive has a hole where the restore would need it.
 var ErrMissingWAL = errors.New("archived WAL is missing")
 
-// CheckChain verifies every segment from base's first through the
-// generation's watermark is in the bucket.
-func (s Store) CheckChain(ctx context.Context, prefix string, g *Generation, b Base) error {
+// CheckChain verifies every segment a restore of b to target reads is in
+// the bucket: through the generation's watermark, or, where the chain has a
+// hole, through a segment whose mark is at or past target.
+func (s Store) CheckChain(ctx context.Context, prefix string, g *Generation, b Base, target time.Time) error {
 	dir := prefix + "/" + g.ID + "/wal/"
 	want, done := b.StartWAL, false
 	hole := ""
@@ -421,6 +545,15 @@ func (s Store) CheckChain(ctx context.Context, prefix string, g *Generation, b B
 	if !done {
 		if hole == "" {
 			hole = want
+		}
+		if hole > b.StopWAL {
+			mark, err := s.markBefore(ctx, prefix+"/"+g.ID+"/", hole, b.StopWAL, b.SegSize)
+			if err != nil {
+				return err
+			}
+			if !mark.Before(target) {
+				return nil
+			}
 		}
 		return fmt.Errorf("%w: segment %s", ErrMissingWAL, hole)
 	}

@@ -150,6 +150,67 @@ func TestBrokenGenerationIsNotOffered(t *testing.T) {
 	}
 }
 
+// A hole ends a window; it doesn't erase the days before it. The window
+// ends at the last mark written before the hole.
+func TestHoleEndsTheWindow(t *testing.T) {
+	f := fakeS3{}
+	f.gen(genA, "enabled", day(8, 12), 300)
+	a1 := f.base(genA, day(1, 1), 10, 11)
+	a2 := f.base(genA, day(4, 1), 140, 141)
+	f.base(genA, day(4, 20), 149, 151) // its own WAL is lost
+	a3 := f.base(genA, day(5, 1), 200, 201)
+	f.wal(genA, 8, 310)
+	f[pfx+"/"+genA+"/wal/"+seg(146)] = "KUSOWAL1 sha mac " + day(4, 10).Format(TimeFormat) + "\nciphertext"
+	f[pfx+"/"+genA+"/wal/"+seg(148)] = "KUSOWAL1 sha mac -\nciphertext"
+	f[pfx+"/"+genA+"/wal/"+seg(160)] = "KUSOWAL1 sha mac " + day(4, 15).Format(TimeFormat) + "\nciphertext"
+	delete(f, pfx+"/"+genA+"/wal/"+seg(150))
+	f[pfx+"/"+genA+"/broken.json"] = `{"missing":"` + seg(150) + `"}`
+	a := load(t, f, nil)
+	want := []Window{{genA, day(1, 1), day(4, 10)}, {genA, day(5, 1), day(8, 12)}}
+	if w := a.Windows(); len(w) != 2 || w[0] != want[0] || w[1] != want[1] {
+		t.Fatalf("windows = %+v, want %+v", w, want)
+	}
+	s := Store{Client: f, Bucket: "b"}
+	for _, tc := range []struct {
+		at   time.Time
+		base string
+	}{{day(2, 0), a1}, {day(4, 10), a2}, {day(6, 0), a3}, {day(4, 11), ""}, {day(4, 21), ""}} {
+		g, b, err := a.Pick(tc.at)
+		if tc.base == "" {
+			if !errors.Is(err, ErrOutsideWindow) {
+				t.Errorf("Pick(%s) = %s %v, want ErrOutsideWindow", tc.at, b.Stamp, err)
+			}
+			continue
+		}
+		if err != nil || b.Stamp != tc.base {
+			t.Errorf("Pick(%s) = %s %v, want %s", tc.at, b.Stamp, err, tc.base)
+			continue
+		}
+		if err := s.CheckChain(context.Background(), pfx, g, b, tc.at); err != nil {
+			t.Errorf("CheckChain(%s): %v", tc.at, err)
+		}
+	}
+	// A hole no audit has seen yet, after everything the target needs.
+	f.wal(genA, 150, 150)
+	delete(f, pfx+"/"+genA+"/broken.json")
+	delete(f, pfx+"/"+genA+"/wal/"+seg(250))
+	g, b, err := load(t, f, nil).Pick(day(4, 5))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CheckChain(context.Background(), pfx, g, b, day(4, 5)); err != nil {
+		t.Errorf("hole after the target: %v", err)
+	}
+	if err := s.CheckChain(context.Background(), pfx, g, b, day(7, 0)); !errors.Is(err, ErrMissingWAL) {
+		t.Errorf("hole before the target: %v", err)
+	}
+	// The live generation's health never rests on bases before its hole.
+	f[pfx+"/"+genA+"/broken.json"] = `{"missing":"` + seg(250) + `"}`
+	if g := load(t, f, nil).Generations[0]; len(g.live()) != 0 {
+		t.Errorf("live bases = %+v, want none", g.live())
+	}
+}
+
 // A base whose end time the watermark hasn't reached opens no window.
 func TestUnfinishedBaseOpensNoWindow(t *testing.T) {
 	f := fakeS3{}
@@ -183,7 +244,7 @@ func TestCheckChain(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return s.CheckChain(context.Background(), pfx, g, b)
+		return s.CheckChain(context.Background(), pfx, g, b, day(2, 0))
 	}
 	if err := check(); err != nil {
 		t.Errorf("whole chain: %v", err)
