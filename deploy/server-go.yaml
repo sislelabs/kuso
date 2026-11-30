@@ -676,6 +676,9 @@ spec:
             - { containerPort: 3000, name: http }
           env:
             - { name: KUSO_HTTP_ADDR, value: ":3000" }
+            # 80% of the memory limit, so the GC works harder before the
+            # kernel OOM-kills the pod.
+            - { name: GOMEMLIMIT, value: "614MiB" }
             # Postgres DSN. The install script + the kuso-postgres-
             # dsn-stamp Job (deploy/postgres.yaml) compose this and
             # write it into the kuso-postgres-conn Secret. By default
