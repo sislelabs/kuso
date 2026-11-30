@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Shared by pitr-archive.sh and pitr-fetch.sh (both run in the kuso-backup
 # image under bash). Object layout under s3://$BUCKET/$PITR_PREFIX/:
 #

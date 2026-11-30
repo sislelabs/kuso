@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Restores one volume backup (kuso-backup image) into the volume mounted at
 # VOLUME_DIR. The archive is verified in full before anything is unpacked,
 # unpacked beside the current files, and swapped in only when that finished,

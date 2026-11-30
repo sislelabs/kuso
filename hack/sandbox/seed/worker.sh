@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # Log generator for shop/worker: an INFO line every 10s, a WARN every 40s,
 # and an ERROR with a multi-line stack every 60s (alternating Go-style
 # "at" frames and a Python traceback, so the Errors tab gets two groups).

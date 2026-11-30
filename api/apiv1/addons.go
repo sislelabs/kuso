@@ -57,12 +57,12 @@ type AddonExternalSpec struct {
 // /api/projects/{p}/addons/{a}. Pointer fields distinguish
 // "leave alone" (nil) from "set to zero".
 type UpdateAddonRequest struct {
-	Version     *string             `json:"version,omitempty"`
-	Size        *string             `json:"size,omitempty"`
-	HA          *bool               `json:"ha,omitempty"`
-	StorageSize *string             `json:"storageSize,omitempty"`
-	Database    *string             `json:"database,omitempty"`
-	Backup      *UpdateAddonBackup  `json:"backup,omitempty"`
+	Version     *string            `json:"version,omitempty"`
+	Size        *string            `json:"size,omitempty"`
+	HA          *bool              `json:"ha,omitempty"`
+	StorageSize *string            `json:"storageSize,omitempty"`
+	Database    *string            `json:"database,omitempty"`
+	Backup      *UpdateAddonBackup `json:"backup,omitempty"`
 	// Pooler toggles the opt-in PgBouncer pooler. Nil = leave alone.
 	Pooler *AddonPoolerPatch `json:"pooler,omitempty"`
 	// TLS flips in-cluster wire TLS on a kind=postgres addon

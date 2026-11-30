@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # WAL archiver for one Postgres addon (Deployment <addon>-wal). Streams WAL
 # with pg_receivewal into a spool volume, uploads each finished segment and
 # takes daily base backups. Never restarts or reconfigures the database
@@ -27,9 +28,7 @@ mkdir -p "${WORK}" "${WAL_DIR}" "${MARKS}" "${SEALED}"
 export HOME="${WORK}" LC_ALL=C PGCONNECT_TIMEOUT=10 PGAPPNAME=kuso-pitr
 
 PGBIN=""
-for v in "${PG_MAJOR}"; do
-  if [ -x "/usr/libexec/postgresql${v}/pg_receivewal" ]; then PGBIN="/usr/libexec/postgresql${v}"; fi
-done
+if [ -x "/usr/libexec/postgresql${PG_MAJOR}/pg_receivewal" ]; then PGBIN="/usr/libexec/postgresql${PG_MAJOR}"; fi
 
 STATE=starting; DETAIL="starting"
 GEN=""; SYSID=""; TLI=""; SEGSIZE=""; LAST_SEG=""; LAST_MARK=""
