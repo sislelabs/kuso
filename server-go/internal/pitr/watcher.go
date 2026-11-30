@@ -170,7 +170,7 @@ func (w *Watcher) cleanup(ctx context.Context, ns string, a *kube.KusoAddon) {
 	if w.Cleanup == nil {
 		return
 	}
-	gone, err := archiverGone(ctx, w.Kube, ns, a.Name)
+	gone, err := ArchiverGone(ctx, w.Kube, ns, a.Name)
 	if err != nil {
 		w.Logger.Warn("pitr: check archiver", "addon", a.Name, "err", err)
 		return

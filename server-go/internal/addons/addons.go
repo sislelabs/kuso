@@ -234,6 +234,9 @@ type CreateAddonRequest struct {
 	// reattach is the whole spec of an addon brought back over its kept
 	// data (Service.Reattach).
 	reattach *kube.KusoAddonSpec
+	// upgradeFrom is the addon this one is an upgrade copy of
+	// (AddUpgradeTarget).
+	upgradeFrom *kube.KusoAddon
 }
 
 // CRName builds the addon CR name from a project + a name that may
@@ -674,6 +677,9 @@ func (s *Service) Add(ctx context.Context, project string, req CreateAddonReques
 	if req.Restore != nil {
 		req.Restore.apply(&addon.Spec)
 	}
+	if req.upgradeFrom != nil {
+		carryUpgrade(&addon.Spec, req.upgradeFrom)
+	}
 	if req.reattach != nil {
 		addon.Spec = *req.reattach
 	}
@@ -740,7 +746,7 @@ func (s *Service) Add(ctx context.Context, project string, req CreateAddonReques
 	}
 	// A restored copy publishes the same keys as its source (DATABASE_URL…);
 	// mounting it would repoint running services at old data.
-	if created.Spec.RestoreFrom != nil {
+	if !created.AutoMounts() {
 		return created, nil
 	}
 	// Pass the just-created addon's conn secret explicitly: the addon
@@ -1379,6 +1385,13 @@ func (s *Service) DeleteWith(ctx context.Context, project, name string, opts Del
 	}
 	if !opts.PurgeData {
 		s.recordRetained(ctx, ns, project, cr)
+		if cr.Annotations[kube.AnnotationFrozenFor] != "" {
+			// The setting lives in the kept data; a reattach would come
+			// back read-only with nothing left to say why.
+			if err := s.SetReadOnly(ctx, ns, fqn, false); err != nil {
+				slog.Default().Warn("addon delete: kept database stays read-only", "addon", fqn, "err", err)
+			}
+		}
 	}
 	if err := s.Kube.Dynamic.Resource(kube.GVRAddons).Namespace(ns).
 		Delete(ctx, fqn, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {

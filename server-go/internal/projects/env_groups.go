@@ -379,9 +379,9 @@ func (s *Service) CreateEnvGroup(ctx context.Context, project string, req Create
 		if v := a.Labels[labelEnv]; v != "" && v != "production" {
 			continue
 		}
-		if a.Spec.RestoreFrom != nil {
+		if !a.AutoMounts() {
 			restoredConn[a.Name+"-conn"] = true
-			// A point-in-time restore copy publishes its source's keys, so it
+			// A copy of another addon publishes its source's keys, so it
 			// joins a group only where a service asked for it by name.
 			if !wantsAddon(services, project, a.Name) {
 				continue

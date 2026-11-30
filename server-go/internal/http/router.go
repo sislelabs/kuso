@@ -43,6 +43,7 @@ import (
 	"kuso/server/internal/logs"
 	"kuso/server/internal/migration"
 	"kuso/server/internal/notify"
+	"kuso/server/internal/pgupgrade"
 	"kuso/server/internal/podusage"
 	"kuso/server/internal/projects"
 	"kuso/server/internal/projectsecrets"
@@ -81,6 +82,7 @@ type Deps struct {
 	Config          *config.Service
 	Status          *status.Service
 	Addons          *addons.Service
+	Upgrade         *pgupgrade.Service
 	Crons           *crons.Service
 	Runs            *runs.Service
 	ProjectSecrets  *projectsecrets.Service
@@ -691,7 +693,7 @@ func mountAuthenticatedRoutes(
 			(&httphandlers.BuildkitTLSHandler{Store: d.Builds.BuildkitTLS, Audit: d.Audit, Logger: d.Logger}).Mount(r)
 		}
 		if d.Addons != nil {
-			addonsH := &httphandlers.AddonsHandler{Svc: d.Addons, DB: d.DB, Audit: d.Audit, Logger: d.Logger}
+			addonsH := &httphandlers.AddonsHandler{Svc: d.Addons, DB: d.DB, Audit: d.Audit, Logger: d.Logger, Upgrade: d.Upgrade}
 			addonsH.Mount(r)
 			webuiH := &httphandlers.AddonWebUIHandler{Svc: d.Addons, DB: d.DB, Logger: d.Logger}
 			webuiH.Mount(r)

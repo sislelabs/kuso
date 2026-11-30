@@ -337,14 +337,15 @@ func (h *ExportHandler) ownedSecretData(ctx context.Context, ns, project, name s
 	return secretStringData(sec), nil
 }
 
-// stripPITR drops WAL archiving and a past restore from an imported addon:
-// both belong to the source's data, which an import does not carry.
+// stripPITR drops WAL archiving, a past restore and an upgrade from an
+// imported addon: they belong to the source's data, which an import does not
+// carry.
 func stripPITR(a *kube.KusoAddon) {
 	a.Spec.RestoreFrom = nil
 	if a.Spec.Backup != nil {
 		a.Spec.Backup.PITR = nil
 	}
-	for _, k := range []string{pitr.EnabledAtAnnotation, pitr.CleanupAnnotation, pitr.RestoreResultAnnotation} {
+	for _, k := range []string{pitr.EnabledAtAnnotation, pitr.CleanupAnnotation, pitr.RestoreResultAnnotation, kube.AnnotationPGUpgrade, kube.AnnotationFrozenFor} {
 		delete(a.Annotations, k)
 	}
 }
