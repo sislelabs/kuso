@@ -42,12 +42,15 @@ var marketplaceListCmd = &cobra.Command{
 		}
 		var body struct {
 			Apps []struct {
-				Name, Title, Category, Description string
+				Name     string `json:"name"`
+				Title    string `json:"title"`
+				Category string `json:"category"`
 			} `json:"apps"`
 		}
 		if err := json.Unmarshal(resp.Body(), &body); err != nil {
 			return err
 		}
+		jsonResult = body.Apps
 		for _, a := range body.Apps {
 			fmt.Printf("%-16s %-12s %s\n", a.Name, a.Category, a.Title)
 		}
