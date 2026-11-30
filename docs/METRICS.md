@@ -7,7 +7,7 @@ generates it and mounts it into the bundled Prometheus), an admin JWT,
 or `KUSO_METRICS_PUBLIC=true`. The deploy YAML
 (`deploy/server-go.yaml`) sets `prometheus.io/scrape="true"` on the
 pod template; the in-cluster Prometheus
-(`deploy/prometheus.yaml`) picks it up via the `kubernetes-pods` job
+(`deploy/prometheus.yaml`) picks it up via the `kuso-server` job
 — no extra ServiceMonitor needed. Installs made before the
 annotation was corrected have `prometheus.io/port: "8080"` and never
 scrape the server. The updater doesn't re-apply `deploy/server-go.yaml`,

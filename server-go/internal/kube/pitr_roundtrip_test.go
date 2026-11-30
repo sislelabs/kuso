@@ -757,9 +757,18 @@ func TestPITR_Gaps_Docker(t *testing.T) {
 
 	// An archived segment vanishes from the bucket: the audit at the next
 	// start marks the chain broken and begins again.
-	segs := l.segs(g3)
 	start := jsonField(l.obj(g3+"/base/"+l.bases(g3)[0]+".json"), "startWAL")
-	victim := segs[sort.SearchStrings(segs, start)+1]
+	l.sql(`INSERT INTO t (v) VALUES ('after the base')`)
+	l.sql(`SELECT pg_switch_wal()`)
+	var victim string
+	l.waitFor("a segment after the base's first", func() bool {
+		segs := l.segs(g3)
+		i := sort.SearchStrings(segs, start) + 1
+		if i < len(segs) {
+			victim = segs[i]
+		}
+		return victim != ""
+	})
 	l.mc("mc rm -q s3/backups/" + pitrPrefix + "/" + g3 + "/wal/" + victim + " >/dev/null")
 	l.must("kill", "-s", "KILL", fmt.Sprintf("%s-wal%d", l.id, l.n))
 	l.archiver()

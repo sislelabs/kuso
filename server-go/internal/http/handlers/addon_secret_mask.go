@@ -15,7 +15,7 @@ const connPasswordMask = "••••••••"
 var nonSensitiveConnKeyRe = regexp.MustCompile(`(?i)(^|_)(HOST|HOSTNAME|PORT|DATABASE|DB|USER|USERNAME|REGION|BUCKET|SSLMODE)$`)
 
 // urlUserinfoPasswordRe is the fallback detector for `scheme://user:pass@`
-// values url.Parse rejects (e.g. multi-host mongodb URIs).
+// values url.Parse rejects.
 var urlUserinfoPasswordRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://[^/?#@]*:[^@]*@`)
 
 // connQuerySecretRe names query parameters that may carry credentials

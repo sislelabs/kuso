@@ -55,12 +55,12 @@ jobs:
           --health-retries 10
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
-          # go.work pins 1.26.0; setup-go reads it so CI and the
-          # workspace can't drift.
+          # setup-go reads the toolchain line, so CI and the workspace
+          # can't drift.
           go-version-file: go.work
           cache: true
           # No go.sum at the root (it's a go.work workspace); without this
@@ -118,6 +118,70 @@ jobs:
           (cd server-go && go build -o "$RUNNER_TEMP/pgtestexec" ./cmd/pgtestexec)
           go test -race -exec "$RUNNER_TEMP/pgtestexec" $(go list -m -f '{{.Path}}/...')
 
+      # Not in go.work (its Discord dependency stays out of the workspace).
+      - name: go test (incident-bot)
+        working-directory: build/incident-bot
+        env:
+          GOWORK: "off"
+        run: go vet ./... && go test -race ./...
+
+  audit:
+    name: vulnerabilities + scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.work
+          cache: true
+          cache-dependency-path: "**/go.sum"
+
+      # Fails only on vulnerabilities the code can reach.
+      - name: govulncheck
+        run: |
+          set -euo pipefail
+          GOWORK=off go install golang.org/x/vuln/cmd/govulncheck@v1.6.0
+          vuln="$(go env GOPATH)/bin/govulncheck"
+          for m in $(go list -m -f '{{.Dir}}'); do
+            echo "::group::govulncheck $m"
+            (cd "$m" && "$vuln" ./...)
+            echo "::endgroup::"
+          done
+          (cd build/incident-bot && GOWORK=off "$vuln" ./...)
+
+      # Only files this push touched: some older files are not formatted.
+      - name: gofmt (changed files)
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: hack/ci/gofmt-changed.sh "$BASE"
+
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+        with:
+          package_json_file: web/package.json
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+
+      - name: pnpm audit
+        working-directory: web
+        run: pnpm audit --audit-level high
+
+      - name: shellcheck
+        run: git ls-files -z '*.sh' | xargs -0 shellcheck -S error
+
+      - name: embedded install scripts match hack/
+        run: |
+          diff hack/install.sh server-go/internal/installscripts/scripts/install.sh
+          diff hack/install-cli.sh server-go/internal/installscripts/scripts/install-cli.sh
+
+      - name: sandbox manifests match deploy/
+        run: hack/sandbox/check-drift.sh
+
   # The *_Docker tests run real images (backup prune in the backup image,
   # the s3 snapshot round trip against two MinIOs) and skip unless
   # KUSO_TEST_DOCKER=1. Their own job so they run alongside the main one;
@@ -127,9 +191,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.work
           cache: true
@@ -149,7 +213,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       - name: tools
         run: |
@@ -166,10 +230,13 @@ jobs:
       - name: CRD guard fixtures
         run: python3 hack/crd_guard_test.py
 
+      - name: release impact fixtures
+        run: python3 hack/release_impact_test.py
+
       # The text checks can't see what only the apiserver rejects: a
       # document with no apiVersion, a label that decodes as int/bool, a
       # field the apiserver doesn't serve, a CRD that won't install.
-      - uses: helm/kind-action@v1
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
         with:
           cluster_name: kuso-ci
 
@@ -185,15 +252,15 @@ jobs:
         working-directory: web
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
         with:
           # Defaults to the repo-root package.json, which doesn't exist;
           # the version comes from web/package.json's packageManager.
           package_json_file: web/package.json
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 24
           cache: pnpm

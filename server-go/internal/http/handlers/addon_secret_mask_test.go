@@ -35,7 +35,7 @@ func TestMaskConnValues(t *testing.T) {
 	}{
 		{"DATABASE_URL", "postgres://app:s3cret@p1-pg:5432/app?sslmode=disable", "postgres://app:" + connPasswordMask + "@p1-pg:5432/app?sslmode=disable", true},
 		{"REDIS_URL", "redis://p1-redis:6379", "", true},
-		{"MONGODB_URI", "mongodb://root:pw@m1:27017,m2:27017/admin", "", true},
+		{"MONGODB_URI", "mongodb://root:pw@m1:27017,m2:27017/admin", "mongodb://root:" + connPasswordMask + "@m1:27017,m2:27017/admin", true},
 		{"POSTGRES_HOST", "p1-pg.kuso.svc", "p1-pg.kuso.svc", false},
 		{"POSTGRES_PORT", "5432", "5432", false},
 		{"POSTGRES_DB", "app", "app", false},

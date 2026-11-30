@@ -166,6 +166,8 @@ func TestControlPlaneBackupRestore_Docker(t *testing.T) {
 		t.Error("a dump sealed with another key was accepted")
 	}
 
+	// name must not be a file dump() left in dir: those belong to uid 999 and
+	// on Linux (no Docker Desktop ownership mapping) can't be overwritten.
 	restore := func(gz []byte, name string) {
 		t.Helper()
 		if err := os.WriteFile(filepath.Join(dir, name), gz, 0o644); err != nil {
@@ -182,5 +184,5 @@ func TestControlPlaneBackupRestore_Docker(t *testing.T) {
 		}
 	}
 	restore(decrypt(encrypted), "plain.sql.gz")
-	restore(decrypt(legacy), "legacy.sql.gz")
+	restore(decrypt(legacy), "legacy-plain.sql.gz")
 }

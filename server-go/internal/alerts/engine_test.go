@@ -448,11 +448,44 @@ func TestEvaluateNodeThresholds(t *testing.T) {
 		}
 	})
 
-	t.Run("zero capacity fails safe", func(t *testing.T) {
+	// A rule with nothing to judge is blind, not quiet.
+	wantBlind := func(t *testing.T, kind string) {
+		t.Helper()
+		fired, body, err := e.evaluate(ctx, &db.AlertRule{ID: "r-node", Kind: kind, ThresholdFloat: f64(80), WindowSeconds: 300}, now)
+		if fired || err == nil {
+			t.Errorf("%s with no usable sample: fired=%v body=%q err=%v, want an error", kind, fired, body, err)
+		}
+	}
+
+	t.Run("zero capacity is an error", func(t *testing.T) {
 		reset()
 		insert(db.NodeMetric{Node: "n1", Ts: now, CPUUsedMilli: 900, CPUCapacityMilli: 0})
-		if fired, body := evalRule(db.AlertKindNodeCPU, 80); fired {
-			t.Errorf("zero capacity must not fire (unreadable input), got %q", body)
+		wantBlind(t, db.AlertKindNodeCPU)
+	})
+
+	t.Run("disk is judged without cpu figures", func(t *testing.T) {
+		reset()
+		insert(db.NodeMetric{Node: "n1", Ts: now, DiskAvailBytes: 10, DiskCapacityBytes: 100})
+		if fired, _ := evalRule(db.AlertKindNodeDisk, 85); !fired {
+			t.Error("disk rule did not fire on a disk-only sample")
+		}
+		wantBlind(t, db.AlertKindNodeMem)
+	})
+
+	t.Run("newer disk-only sample does not hide the cpu figure", func(t *testing.T) {
+		reset()
+		insert(db.NodeMetric{Node: "n1", Ts: now.Add(-4 * time.Minute), CPUUsedMilli: 900, CPUCapacityMilli: 1000})
+		insert(db.NodeMetric{Node: "n1", Ts: now, DiskAvailBytes: 90, DiskCapacityBytes: 100})
+		if fired, _ := evalRule(db.AlertKindNodeCPU, 80); !fired {
+			t.Error("cpu rule lost the sample that had cpu figures")
+		}
+	})
+
+	t.Run("a database error is an error", func(t *testing.T) {
+		canceled, cancel := context.WithCancel(ctx)
+		cancel()
+		if _, _, err := e.evaluate(canceled, &db.AlertRule{ID: "r-node", Kind: db.AlertKindNodeCPU}, now); err == nil {
+			t.Error("NodeMetric read error was reported as quiet")
 		}
 	})
 
@@ -483,10 +516,8 @@ func TestEvaluateNodeThresholds(t *testing.T) {
 		}
 	})
 
-	t.Run("no samples stays quiet", func(t *testing.T) {
+	t.Run("no samples is an error", func(t *testing.T) {
 		reset()
-		if fired, body := evalRule(db.AlertKindNodeCPU, 80); fired {
-			t.Errorf("no metric rows must not fire, got %q", body)
-		}
+		wantBlind(t, db.AlertKindNodeCPU)
 	})
 }

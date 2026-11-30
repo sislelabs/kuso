@@ -11,6 +11,7 @@ import (
 
 	"kuso/server/internal/db"
 	"kuso/server/internal/notify"
+	"kuso/server/internal/safego"
 	"kuso/server/internal/serverstate"
 )
 
@@ -82,6 +83,9 @@ func (s *Sweeper) log() *slog.Logger {
 
 // Run ticks until ctx ends, beating the liveness heartbeat every tick.
 func (s *Sweeper) Run(ctx context.Context) {
+	if s.Updater != nil {
+		safego.Go(s.log(), "addon-pooler-resume", func() { s.Updater.resumeLoop(ctx) })
+	}
 	t := time.NewTicker(SweepInterval)
 	defer t.Stop()
 	for {
