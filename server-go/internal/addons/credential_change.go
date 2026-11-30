@@ -212,6 +212,23 @@ func (s *Service) updateConnSecret(ctx context.Context, ns, name string, mutate 
 	return err
 }
 
+// QueueInstanceProvision has RunCredentialRecovery create a tenant addon's
+// database and role, retrying until the shared server is up.
+func QueueInstanceProvision(ctx context.Context, k *kube.Client, a *kube.KusoAddon) error {
+	_, err := k.Clientset.CoreV1().Secrets(a.Namespace).Create(ctx, &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: a.Name + credentialChangeSuffix, Namespace: a.Namespace,
+			Labels:          map[string]string{credentialChangeLabel: credentialKindInstance, "app.kubernetes.io/managed-by": "kuso-server"},
+			OwnerReferences: []metav1.OwnerReference{kube.OwnerRefForAddon(a)},
+		},
+		Type: corev1.SecretTypeOpaque,
+	}, metav1.CreateOptions{})
+	if err != nil && !apierrors.IsAlreadyExists(err) {
+		return fmt.Errorf("queue database creation: %w", err)
+	}
+	return nil
+}
+
 // RunCredentialRecovery finishes credential changes their server never got to
 // finish. Leader-gated.
 func (s *Service) RunCredentialRecovery(ctx context.Context, logger *slog.Logger) {

@@ -142,7 +142,7 @@ func (h *BackupsHandler) volumeOwnership(ctx context.Context, cli s3ObjectReader
 	if err != nil {
 		h.Logger.Warn("volume backup: read owner marker; showing only objects newer than the environment", "prefix", prefix, "err", err)
 	}
-	return ownershipFor(t.Env.CreationTimestamp.Time, string(t.Env.UID), marker)
+	return ownershipFor(kube.BackupOwnerOf(t.Env), marker)
 }
 
 func volumeBackupKind(name string) string {

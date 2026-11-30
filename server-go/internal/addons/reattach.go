@@ -35,6 +35,17 @@ type retainedRecord struct {
 	// re-created project of the same name has another one.
 	ProjectUID string `json:"projectUID,omitempty"`
 	DeletedAt  string `json:"deletedAt"`
+	// BackupOwner is kube.BackupOwner of the deleted addon.
+	BackupOwner string `json:"backupOwner,omitempty"`
+}
+
+// backupOwner is the annotation that carries a deleted addon's backups over
+// to its replacement: nil unless both belong to the same project.
+func (r *retainedRecord) backupOwner(projectUID string) map[string]string {
+	if r == nil || r.BackupOwner == "" || projectUID == "" || r.ProjectUID != projectUID {
+		return nil
+	}
+	return map[string]string{kube.AnnotationBackupOwner: r.BackupOwner}
 }
 
 // RetainedAddon is a deleted addon whose data volumes are still there.
@@ -64,15 +75,37 @@ type ReattachRequest struct {
 // recordRetained notes the spec of an addon about to be deleted with its
 // data kept. Best-effort: without it a reattach needs the settings by hand.
 func (s *Service) recordRetained(ctx context.Context, ns, project string, cr *kube.KusoAddon) {
-	if s.Kube.Clientset == nil || cr.Spec.External != nil || cr.Spec.UseInstanceAddon != "" || cr.Labels[kube.LabelEnv] != "" {
+	if s.Kube.Clientset == nil || cr.Spec.External != nil || cr.Labels[kube.LabelEnv] != "" {
 		return
 	}
-	rec := retainedRecord{Spec: cr.Spec, DeletedAt: time.Now().UTC().Format(time.RFC3339)}
+	rec := retainedRecord{Spec: cr.Spec, DeletedAt: time.Now().UTC().Format(time.RFC3339), BackupOwner: kube.BackupOwnerOf(cr).Annotation()}
 	if p, err := s.Kube.GetKusoProject(ctx, s.Namespace, project); err == nil {
 		rec.ProjectUID = string(p.UID)
 	}
 	if err := s.annotateConn(ctx, ns, cr.Name, &rec); err != nil && !apierrors.IsNotFound(err) {
 		slog.Default().Warn("addon delete: settings not recorded for a later reattach", "addon", cr.Name, "err", err)
+	}
+}
+
+// carryTenantBackups: an instance database that outlived its addon is this
+// one's again, and so are its dumps.
+func (s *Service) carryTenantBackups(ctx context.Context, ns, projectUID string, addon *kube.KusoAddon, kept bool) {
+	sec, err := s.Kube.Clientset.CoreV1().Secrets(ns).Get(ctx, connSecretName(addon.Name), metav1.GetOptions{})
+	if err != nil {
+		slog.Default().Warn("instance addon: older backups not carried over; an instance admin can adopt them", "addon", addon.Name, "err", err)
+		return
+	}
+	rec := readRecord(sec)
+	if rec == nil {
+		return
+	}
+	if kept && rec.Spec.UseInstanceAddon == addon.Spec.UseInstanceAddon {
+		for k, v := range rec.backupOwner(projectUID) {
+			metav1.SetMetaDataAnnotation(&addon.ObjectMeta, k, v)
+		}
+	}
+	if err := s.annotateConn(ctx, ns, addon.Name, nil); err != nil {
+		slog.Default().Warn("instance addon: clear the recorded settings", "addon", addon.Name, "err", err)
 	}
 }
 
@@ -223,7 +256,7 @@ func (s *Service) Reattach(ctx context.Context, project, name string, req Reatta
 	if b := spec.Backup; b != nil && b.PITR != nil && !b.PITR.Enabled {
 		b.PITR = nil
 	}
-	created, err := s.Add(ctx, project, CreateAddonRequest{Name: ShortName(project, fqn), Kind: spec.Kind, Version: spec.Version, HA: spec.HA, reattach: &spec})
+	created, err := s.Add(ctx, project, CreateAddonRequest{Name: ShortName(project, fqn), Kind: spec.Kind, Version: spec.Version, HA: spec.HA, reattach: &spec, ExtraAnnotations: rec.backupOwner(uid)})
 	if created != nil {
 		if aerr := s.annotateConn(ctx, ns, fqn, nil); aerr != nil {
 			slog.Default().Warn("addon reattach: clear the recorded settings", "addon", fqn, "err", aerr)

@@ -102,8 +102,9 @@ func (s Store) ownsFrom(ctx context.Context, project string, cr *kube.KusoAddon)
 	if _, err := s.getJSON(ctx, project+"/"+cr.Name+"/.kuso-owner.json", &rec); err != nil {
 		return nil, err
 	}
-	claimed := cr.UID != "" && rec.AddonUID == string(cr.UID)
-	since := cr.CreationTimestamp.Add(-2 * time.Minute)
+	owner := kube.BackupOwnerOf(cr)
+	claimed := owner.Claims(rec.AddonUID)
+	since := owner.Since.Add(-2 * time.Minute)
 	return func(t time.Time) bool { return claimed || !t.Before(since) }, nil
 }
 

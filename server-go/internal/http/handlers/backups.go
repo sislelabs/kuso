@@ -405,19 +405,22 @@ type instanceTenantBackupLoc struct {
 	bucket string // the instance addon's bucket override, "" = instance-wide
 	prefix string
 	db     string
-	// since: dumps older than the tenant CR belong to a predecessor whose
-	// database mapped to the same name (BLOB-3).
-	since time.Time
+	// owner decides which of db's dumps are this tenant's: one older than
+	// its CR may be a predecessor's whose database mapped to the same name
+	// (BLOB-3).
+	owner kube.BackupOwner
 	// The instance addon's backup key Secret (home namespace).
 	keyNS, keyName string
 }
 
-// ownsAt is owns plus the predecessor cut-off.
-func (l *instanceTenantBackupLoc) ownsAt(key string, taken time.Time) bool {
-	return l.owns(key) && !taken.Before(l.since)
+// markerPrefix holds the tenant's owner marker. A prefix of its own, so the
+// instance addon's marker and the retention prune never meet it.
+func (l *instanceTenantBackupLoc) markerPrefix() string {
+	return l.prefix + ".tenants/" + l.db + "/"
 }
 
-// owns reports whether key is one of this tenant's per-database dumps.
+// owns reports whether key is one of this tenant's per-database dumps,
+// whichever addon of that name took it.
 func (l *instanceTenantBackupLoc) owns(key string) bool {
 	rest, ok := strings.CutPrefix(key, l.prefix)
 	if !ok || strings.Contains(rest, "/") {
@@ -453,7 +456,7 @@ func (h *BackupsHandler) instanceTenantBackups(ctx context.Context, ns string, c
 	}
 	return &instanceTenantBackupLoc{
 		bucket: backing.BackupBucket(""), prefix: proj + "/" + backing.Name + "/", db: dbName,
-		since: cr.CreationTimestamp.Add(-backupOwnerSkew),
+		owner: kube.BackupOwnerOf(cr),
 		keyNS: h.Namespace, keyName: backup.KeySecretName(backing.Name),
 	}, nil
 }
@@ -509,8 +512,9 @@ func (h *BackupsHandler) List(w http.ResponseWriter, r *http.Request) {
 				writeErr(w, http.StatusBadGateway, "list failed: "+err.Error())
 				return
 			}
+			own := h.tenantOwnership(ctx, cli, bucket, loc)
 			for _, it := range all {
-				if loc.ownsAt(it.Key, backupObjectTime(loc.prefix, it.Key, it.When)) {
+				if loc.owns(it.Key) && own.owns(backupObjectTime(loc.prefix, it.Key, it.When)) {
 					items = append(items, it)
 				}
 			}
