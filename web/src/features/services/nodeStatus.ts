@@ -90,6 +90,9 @@ function serverState(state: string | undefined, detail?: string): NodeStatus | n
 export interface ServiceStatusInput {
   stopped?: boolean;
   env?: KusoEnvironmentSummary;
+  // Why env is missing when the list itself hasn't arrived: absent from an
+  // unread list says nothing about whether the service is deployed.
+  envUnread?: "pending" | "error";
   latestBuild?: BuildSummary;
 }
 
@@ -101,7 +104,7 @@ export interface ServiceStatusInput {
 //   3. the server's unified rollup (env.status.state), which already
 //      folds pod health in.
 //   4. client heuristics for older servers that don't send state.
-export function deriveServiceStatus({ stopped, env, latestBuild }: ServiceStatusInput): NodeStatus {
+export function deriveServiceStatus({ stopped, env, envUnread, latestBuild }: ServiceStatusInput): NodeStatus {
   if (stopped) return S("stopped", "Stopped", "muted");
 
   const build = (latestBuild?.status ?? "").toLowerCase();
@@ -137,6 +140,11 @@ export function deriveServiceStatus({ stopped, env, latestBuild }: ServiceStatus
   }
   if (fromServer) return fromServer;
 
+  if (!env && envUnread) {
+    return envUnread === "pending"
+      ? S("unknown", "Checking…", "muted")
+      : S("unknown", "Unknown", "muted", "Environments couldn't be loaded");
+  }
   if (!env) return S("not_deployed", "Not deployed", "info");
   if (env.status?.ready) return S("live", "Live", "success", detail);
 

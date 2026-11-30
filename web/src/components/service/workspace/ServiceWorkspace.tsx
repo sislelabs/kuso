@@ -32,6 +32,7 @@ import { Undo2, RotateCw, Sun, AlertTriangle, ScrollText, Rocket, Construction }
 import type { KusoEnvironment } from "@/types/projects";
 import { useCanOnProject, Perms } from "@/features/auth";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { Skeleton } from "@/components/ui/skeleton";
 import { RuntimeIcon } from "@/components/service/RuntimeIcon";
 import { ServiceDeploymentsPanel } from "../overlay/ServiceDeploymentsPanel";
@@ -284,6 +285,10 @@ const PAGE_WIDTH: Partial<Record<Tab, string>> = {
   errors: "max-w-6xl",
   shell: "max-w-none",
 };
+
+// Tabs that describe the running environment: with no environment list they
+// would call a live service "not deployed".
+const ENV_TABS: ReadonlySet<Tab> = new Set(["deployments", "metrics", "logs", "shell"]);
 
 // ServiceWorkspace is everything about one service: header, health
 // strip, tabs and panels, the unified SaveBar and the leave guard. It is
@@ -567,6 +572,10 @@ export function ServiceWorkspace({
     return parts[parts.length - 1] === envParam;
   });
 
+  // isFetched stays true through a failed query's refetches, so an outage
+  // reads as one steady error instead of flickering back to loading.
+  const envUnread = envs.data ? undefined : envs.isFetched ? "error" : "pending";
+
   // URL fallback chain, mirroring the canvas ServiceNode so the header
   // and the node agree: internal → none; env custom domain; env auto
   // host; service custom domain; legacy env.status.url.
@@ -596,6 +605,7 @@ export function ServiceWorkspace({
   const derived = deriveServiceStatus({
     stopped: !!svc.data?.spec?.stopped,
     env,
+    envUnread,
     latestBuild: service ? latestBuilds.data?.[service] : undefined,
   });
   const stateDetail = env?.status?.stateDetail || undefined;
@@ -603,7 +613,7 @@ export function ServiceWorkspace({
   const statusMeta = nodeStatusMeta(derived);
   const statusDetail = derived.detail || (derived.kind === "stuck" ? stuckFacts(env?.status)?.summary : undefined);
   // The full page has no canvas behind it to announce rollout changes.
-  useAnnounceChange(statusMeta.label, (l) => `${service}: ${l}`, page && !!service);
+  useAnnounceChange(envUnread ? undefined : statusMeta.label, (l) => `${service}: ${l}`, page && !!service);
 
   const stopped = !!svc.data?.spec?.stopped;
   // A state the problem table doesn't name yet (a newer server rollup)
@@ -732,6 +742,8 @@ export function ServiceWorkspace({
     <span className="text-[var(--text-tertiary)]">Background worker · no public endpoint</span>
   ) : svcInternal ? (
     <span className="text-[var(--text-tertiary)]">Internal only · no public endpoint</span>
+  ) : envUnread ? (
+    <span className="text-[var(--text-tertiary)]">{envUnread === "pending" ? "Loading…" : "Public URL unknown"}</span>
   ) : (
     <span className="text-[var(--text-tertiary)]">No public URL yet</span>
   );
@@ -936,6 +948,18 @@ export function ServiceWorkspace({
             </div>
           ) : svc.isError ? (
             <p className={cn("text-sm text-[var(--error)]", pad, width)}>Failed to load service: {svc.error?.message}</p>
+          ) : envUnread && ENV_TABS.has(tab) ? (
+            <div className={cn("space-y-3", pad, width)}>
+              {envUnread === "pending" ? (
+                <>
+                  <Skeleton className="h-8 w-48" />
+                  <Skeleton className="h-32 w-full" />
+                  <Skeleton className="h-32 w-full" />
+                </>
+              ) : (
+                <QueryErrorState what="environments" error={envs.error ?? envs.failureReason} onRetry={() => void envs.refetch()} />
+              )}
+            </div>
           ) : (
             <OverlayDirtyContext.Provider value={dirtyAPI}>
               <AnimatePresence mode="wait">
