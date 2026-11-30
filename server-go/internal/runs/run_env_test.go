@@ -55,6 +55,9 @@ func runEnvService(t *testing.T, envs []*kube.KusoEnvironment, addons map[string
 		if strings.Contains(name, "cache") {
 			a.Spec.Kind = "redis"
 		}
+		if strings.Contains(name, "media") {
+			a.Spec.Kind = "s3"
+		}
 		if label != "" {
 			a.Labels[kube.LabelEnv] = label
 		}
@@ -152,7 +155,7 @@ func TestCreate_RefusesUnsafeEnvs(t *testing.T) {
 				"secretKeyRef": map[string]any{"name": secret, "key": "URL"}}})
 		}
 	}
-	addons := map[string]string{"alpha-db": "", "alpha-cache": "", "alpha-db-qa": "qa"}
+	addons := map[string]string{"alpha-db": "", "alpha-cache": "", "alpha-db-qa": "qa", "alpha-media": "", "alpha-media-qa": "qa"}
 	for _, c := range []struct {
 		name                          string
 		env                           *kube.KusoEnvironment
@@ -162,6 +165,9 @@ func TestCreate_RefusesUnsafeEnvs(t *testing.T) {
 		{"production database", runEnv("alpha-web-qa", "web", "qa", "custom", mounts("alpha-db-conn")), ErrConflict, nil, ErrConflict},
 		{"production database by reference", runEnv("alpha-web-qa", "web", "qa", "custom", ref("alpha-db-conn")), ErrConflict, nil, ErrConflict},
 		{"production cache", runEnv("alpha-web-qa", "web", "qa", "custom", mounts("alpha-cache-conn")), nil, nil, ErrConflict},
+		{"production bucket, read-only", runEnv("alpha-web-qa", "web", "qa", "custom", mounts("alpha-media-readonly")), nil, nil, ErrConflict},
+		{"production bucket, read-only by reference", runEnv("alpha-web-qa", "web", "qa", "custom", ref("alpha-media-readonly")), nil, nil, ErrConflict},
+		{"own bucket, read-only", runEnv("alpha-web-qa", "web", "qa", "custom", mounts("alpha-media-qa-readonly")), nil, nil, nil},
 		{"unlabelled named env", runEnv("alpha-web-qa", "web", "", "custom", mounts("alpha-db-conn")), ErrConflict, nil, ErrConflict},
 		{"no image", runEnv("alpha-web-qa", "web", "qa", "custom", func(e *kube.KusoEnvironment) { e.Spec.Image = nil }), ErrInvalid, ErrInvalid, ErrInvalid},
 		{"deleting", runEnv("alpha-web-qa", "web", "qa", "custom", func(e *kube.KusoEnvironment) {
