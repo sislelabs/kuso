@@ -144,7 +144,9 @@ kuso project addon pooler enable <p> <addon> --external-backend on --host <provi
 
 `--pool-size` is PgBouncer's `default_pool_size` (0 = 25). With an external
 backend keep it below what the provider leaves you (PlanetScale's 25-slot plan:
-6).
+6). Changing the host, port or external backend needs the project admin role,
+since the addon's password is sent there; so does `resync-external --set` of
+anything but the credentials themselves (a host, an endpoint, a port).
 
 ## Public (external) addon access — the `:PORT` NodePort + `PUBLIC_URL`
 
