@@ -18,6 +18,9 @@ Activator variables go on `deploy/kuso-activator`. Durations use Go syntax (`90s
 | `KUSO_UPDATE_KILL_SWITCH` | off | `true` refuses to start any update, from the dashboard or the CLI. |
 | `KUSO_UPDATE_MIN_AGE_HOURS` | `24` | A release younger than this shows "manual upgrade required" instead of an Update button. `0` removes the wait. |
 | `KUSO_UPDATE_CHANNEL` | stable | `canary` skips the age wait. |
+| `KUSO_FORCE_LOCAL_LOGIN` | off | `true` allows password login even when it was turned off (break-glass). |
+| `KUSO_RESET_TOTP_USER` | none | Username whose two-factor login is removed at boot (break-glass). Unset it afterwards. |
+| `KUSO_SHARED_IMAGE_PROJECTS` | none | Comma-separated projects whose in-cluster images every build may use as a base. |
 | `KUSO_UPDATER_DISABLED` | off | `true` stops the release check and the update endpoints. |
 | `KUSO_REQUIRE_SIGNATURES` | `true` | `false` accepts releases without a valid signature. |
 | `KUSO_RELEASE_PUBLIC_KEY` | embedded key | Base64 Ed25519 key. Only used when the build embeds none, or with the next variable. |

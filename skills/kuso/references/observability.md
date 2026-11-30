@@ -68,3 +68,12 @@ kuso drain list / delete <id>
 Drains forward exactly what the log viewer stores (post per-service rate cap), batched (500 lines / 2s), retried 4x on 5xx/429/network errors, then dropped. A slow sink drops its own lines (`kuso_drain_lines_dropped_total{reason=buffer_full|send_failed}` on `/metrics`) and never slows log collection. Shipping runs on the leader replica only; config edits apply within ~30s. `/v1/logs` and `/loki/api/v1/push` are appended to base URLs. `service` is the short name; `env` is the env CR name.
 
 Metrics are pull-only: scrape `GET /api/metrics/export` (Prometheus text, bearer = admin API token or `KUSO_METRICS_SCRAPE_TOKEN`) for per-env `kuso_env_http_requests_per_second`, `_5xx_per_second`, `_p95_latency_seconds`, `kuso_env_cpu_cores`, `kuso_env_memory_bytes`, `kuso_env_pods` labelled project/service/env.
+
+## HTTP request log
+
+```bash
+kuso requests <p> web --status 5xx --since 1h
+kuso requests <p> --min 500ms
+```
+
+Every error and slow request, 1 in 10 of the rest. It needs Traefik's access log (opt-in, docs/REQUEST_LOG.md); the command says so when it is off.

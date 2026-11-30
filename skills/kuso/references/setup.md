@@ -75,3 +75,15 @@ Codes: `not_found`, `conflict`, `bad_request`, `forbidden`, `unauthorized`, `rat
 
 Without a terminal these refuse unless you pass `--yes`: `env unset`, `build rollback`, `service stop`, `environment protect|unprotect|delete`, `environment maintenance on`, `domains remove`, `revision undo|revert`, `cron delete`, `project delete`, `addon delete`, `apply` with deletions, `upgrade`, and the other deletes. Restores need `--confirm <destination addon>` instead.
 
+## Local development and the API spec
+
+```bash
+kuso dev <p> <s> --env staging -- npm run dev
+kuso env pull <p> <s> --env staging
+kuso api --spec
+```
+
+- `dev` runs a local command with that environment's variables; addon hosts become 127.0.0.1 tunnels. `env pull` writes `.env.local` (0600, must be git-ignored); its addon hosts only work in-cluster.
+- Default environment is the only named one, else `staging`. Production, or an environment sharing an addon with production, needs `--production` and confirmation: ask the user first.
+- Needs secrets:read; tunnels need settings:admin (`--no-tunnels` skips them); scoped tokens are refused. Never print pulled values.
+- `kuso api --spec` is OpenAPI 3 of every route; `x-kuso-scoped-token` is the access a scoped token needs. No body schemas.

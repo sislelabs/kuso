@@ -182,3 +182,16 @@ s3 addons can't be exposed this way: MinIO speaks plain HTTP, so kuso refuses.
 - **Auth is the addon's own protocol auth ONLY** — kuso adds no extra gate, so
   the endpoint is internet-reachable by anyone with the creds. Prefer a
   firewall/allowlist in front, and disable when done. Not every kind supports it.
+
+## Variants, growth and major upgrades
+
+```bash
+kuso project addon add <p> db --kind postgres --version 17 --variant pgvector
+kuso project addon update <p> db --storage-size 40Gi
+kuso project addon upgrade <p> db --to 17 --into db17 --wait
+kuso project addon upgrade status <p> db17
+```
+
+- `--variant pgvector|postgis` is fixed at create; postgres 16-18, single node; the extension is already created.
+- Storage only grows, and only where the storage class can expand. A 409 says why and what to do.
+- `upgrade` copies into a new addon and compares it; services are NOT moved. `upgrade switch` moves them with a write outage for the length of the copy; `upgrade rollback` loses writes made since. Ask the user before both.

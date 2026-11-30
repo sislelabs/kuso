@@ -17,3 +17,15 @@
 - A service can serve on its auto-host AND its custom hosts simultaneously.
   Make the base domain your real domain (`--domain tickero.bg`) so the primary
   host is `<svc>.tickero.bg` rather than `<svc>.<cluster-base>`.
+
+## Path routing, redirects, headers
+
+```bash
+kuso domains add <p> api shop.com --path /api --strip-path
+kuso domains add <p> web www.shop.com --redirect-to shop.com
+kuso domains add <p> web shop.com --header 'X-Frame-Options: DENY'
+```
+
+- A path serves itself and everything under it (`/api`, not `/apiary`); without `--strip-path` the app sees the full path. Two services of ONE project may split a host; two projects never can.
+- Redirects keep path and query (GET 301, others 308). The redirecting host needs DNS and its own certificate.
+- Re-adding a host updates its rules; `--replace` clears the ones left out; `--env <n>` sets them on one environment. Previews and env-group clones get no rules.

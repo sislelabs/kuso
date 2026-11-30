@@ -38,3 +38,12 @@ kuso cron edit tickero refund-deadline-sweep --on-failure-clear
 The signing secret must be an addon conn Secret of the project (a name ending in `-conn`); the CRD rejects anything else. Editing the webhook always needs `--on-failure-webhook`, since the URL and secret are replaced together.
 
 The watcher polls Jobs labeled `kuso.sislelabs.com/cron` every 30s; on terminal failure it POSTs `{project, service, cron, jobName, startedAt, finishedAt, logsURL}` with `X-Kuso-Signature: sha256=<hex>` when `secretRef` is set, retrying 3x with linear backoff. It also emits `cron.failed` to notify subscribers — make sure the Discord/Slack channel subscribes to that event.
+
+## One-off runs in another environment
+
+```bash
+kuso run <p> <s> --env staging --follow -- npm run seed
+kuso logs <p> <s> --env run:<name>
+```
+
+`--env` names the environment (default production); variables are `--set-env K=V`. A run on an environment that uses production's database is refused unless `--allow-production-data`. Output is kept after the run ends.
