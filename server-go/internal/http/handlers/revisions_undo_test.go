@@ -19,6 +19,7 @@ import (
 type undoRecorder struct {
 	ProjectsAPI
 	planned [][]string
+	replay  string
 	applied int
 	legacy  int
 }
@@ -48,7 +49,8 @@ func (u *undoRecorder) RevisionExecFields(context.Context, string, string, strin
 	return nil, nil
 }
 
-func (u *undoRecorder) RevertServiceSnapshot(context.Context, string, string, []byte) error {
+func (u *undoRecorder) RevertServiceSnapshot(_ context.Context, _, _ string, snap []byte) error {
+	u.replay = string(snap)
 	u.legacy++
 	return nil
 }
@@ -61,6 +63,7 @@ func TestRevertRevisionUndoMode(t *testing.T) {
 		{"legacy", `{"op":"service.envVars","envVars":[]}`},
 		{"good", `{"op":"service.envSecret","informational":true,"keys":["A"],"undo":"u1"}`},
 		{"port", `{"patch":{"port":8080}}`},
+		{"port2", `{"patch":{"port":9000},"before":{"port":8080}}`},
 		{"set-a", `{"op":"service.envVars","envVars":[],"undo":"u2"}`},
 		{"set-b", `{"op":"service.envSecret","informational":true,"keys":["B"],"undo":"u2"}`},
 	} {
@@ -95,6 +98,9 @@ func TestRevertRevisionUndoMode(t *testing.T) {
 	}
 	if code, rec = call("port", "?mode=undo"); code != http.StatusUnprocessableEntity || rec.applied != 0 {
 		t.Errorf("undo of a settings change: %d %+v", code, rec)
+	}
+	if code, rec = call("port2", "?mode=undo"); code != http.StatusOK || rec.applied != 0 || rec.replay != `{"patch":{"port": 8080}}` {
+		t.Errorf("undo of a settings change with its earlier value: %d %+v", code, rec)
 	}
 	// The newest set has nothing after it, so a plain revert replays it as before.
 	if code, rec = call("set-a", ""); code != http.StatusOK || rec.applied != 0 || rec.legacy != 1 {

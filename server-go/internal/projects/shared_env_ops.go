@@ -221,7 +221,9 @@ func (s *Service) SetSharedEnvKeys(ctx context.Context, project, service string,
 	added, removed := stringsDiff(before, clean)
 	rev.record(ctx, project, "service", shortServiceName(project, service),
 		joinSummary("env share", added, "env unshare", removed),
-		revisionSnapshot{Op: revOpSharedEnvKeys, SharedEnvKeys: &clean})
+		revisionSnapshot{Op: revOpSharedEnvKeys, SharedEnvKeys: &clean, Before: listBefore(before, func(l *[]string) *revisionSnapshot {
+			return &revisionSnapshot{Op: revOpSharedEnvKeys, SharedEnvKeys: l}
+		})})
 	// Propagate to envs — sharedEnvKeys flows through the EnvVars
 	// branch of propagateChangedToEnvs (which we extended to resolve
 	// subscribed keys to valueFrom entries).

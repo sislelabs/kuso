@@ -380,7 +380,14 @@ func (h *ProjectsHandler) RevertRevision(w http.ResponseWriter, r *http.Request)
 		}
 	}
 	scopedEnv := strings.TrimSpace(r.URL.Query().Get("env"))
-	if undo := r.URL.Query().Get("mode") == "undo"; undo || (scopedEnv == "" && h.varHistoryCovers(ctx, rev)) {
+	undo := r.URL.Query().Get("mode") == "undo"
+	if rev.Kind == "service" && undo && scopedEnv == "" {
+		if snap, ok := projects.UndoSnapshot(rev.Snapshot); ok {
+			h.undoConfig(ctx, w, rev, snap)
+			return
+		}
+	}
+	if undo || (scopedEnv == "" && h.varHistoryCovers(ctx, rev)) {
 		h.restoreVars(ctx, w, rev, undo)
 		return
 	}
@@ -440,6 +447,44 @@ func (h *ProjectsHandler) revertImageToEnv(ctx context.Context, rev *db.Revision
 		return fmt.Errorf("%w: the revision has no image to roll back to", projects.ErrNotRevertable)
 	}
 	return h.Svc.SetEnvironmentImage(ctx, rev.Project, rev.Name, env, img.Repository, img.Tag)
+}
+
+// undoConfig takes a service setting change back by replaying the values
+// it replaced, under the same gates as setting them.
+func (h *ProjectsHandler) undoConfig(ctx context.Context, w http.ResponseWriter, rev *db.Revision, snap []byte) {
+	var repo struct {
+		Patch struct {
+			Repo *struct {
+				URL            string `json:"url"`
+				InstallationID int64  `json:"installationId"`
+			} `json:"repo"`
+		} `json:"patch"`
+	}
+	if json.Unmarshal(snap, &repo) == nil && repo.Patch.Repo != nil {
+		if !h.requireRepoBound(ctx, w, rev.Project, []string{repo.Patch.Repo.URL}, []int64{repo.Patch.Repo.InstallationID}) {
+			return
+		}
+	}
+	if !callerCanReadSecrets(ctx, h.DB, rev.Project) {
+		fields, err := h.Svc.RevisionExecFields(ctx, rev.Project, rev.Kind, rev.Name, "", snap)
+		if err != nil {
+			h.fail(w, "undo revision", err)
+			return
+		}
+		if len(fields) > 0 {
+			refuseExecFields(w, fields)
+			return
+		}
+	}
+	if err := h.Svc.RevertServiceSnapshot(projects.WithRevertOf(ctx, rev.ID), rev.Project, rev.Name, snap); err != nil {
+		if errors.Is(err, projects.ErrNotRevertable) {
+			writeErr(w, http.StatusUnprocessableEntity, fmt.Sprintf("%s can't be undone: %s", rev.Summary, err.Error()))
+			return
+		}
+		h.fail(w, "undo revision", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "reverted", "kind": rev.Kind})
 }
 
 // markUndoable flags the variable revisions whose earlier values are still

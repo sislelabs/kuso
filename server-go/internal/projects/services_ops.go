@@ -3069,6 +3069,8 @@ func (s *Service) PatchService(ctx context.Context, project, service string, req
 	// flags are captured into `changed` for the post-update propagation.
 	var changed changedFields
 	var oldEffBranch, newEffBranch string
+	var before PatchServiceRequest
+	var undoable bool
 	var oldDomains []kube.KusoDomain
 	// A supplied repo clone token is stored ONCE here, before the retry
 	// loop — storing it inside the closure would re-write the Secret on
@@ -3083,6 +3085,7 @@ func (s *Service) PatchService(ctx context.Context, project, service string, req
 		newRepoTokenSecret = secName
 	}
 	updated, err := s.updateOwnedServiceWithRetry(ctx, ns, project, service, func(svc *kube.KusoService) error {
+		before, undoable = inversePatch(req, svc.Spec)
 		if req.DisplayName != nil {
 			dn := strings.TrimSpace(*req.DisplayName)
 			if dn != "" && !displayNameRE.MatchString(dn) {
@@ -3642,6 +3645,9 @@ func (s *Service) PatchService(ctx context.Context, project, service string, req
 			req.BuildArgs = &masked
 		}
 		rec := map[string]any{"patch": req}
+		if undoable {
+			rec["before"] = before
+		}
 		if id := revertOf(ctx); id != "" {
 			rec["revertOf"] = id
 		}
