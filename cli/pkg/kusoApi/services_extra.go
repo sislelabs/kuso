@@ -12,11 +12,16 @@ import (
 )
 
 // WakeService kicks a slept (scale-to-zero) service back to its
-// configured minimum replicas. POST .../services/{s}/wake, no body.
+// configured minimum replicas. POST .../services/{s}/wake, no body. An
+// empty env is production.
 // Server returns 202 Accepted — the wake is asynchronous; the pod
 // comes up on the next reconcile.
-func (k *KusoClient) WakeService(project, service string) (*resty.Response, error) {
-	return k.client.Post("/api/projects/" + esc(project) + "/services/" + esc(service) + "/wake")
+func (k *KusoClient) WakeService(project, service, env string) (*resty.Response, error) {
+	path := "/api/projects/" + esc(project) + "/services/" + esc(service) + "/wake"
+	if env != "" {
+		path += "?env=" + esc(env)
+	}
+	return k.client.Post(path)
 }
 
 // GetServiceDrift returns the drift report for a service: whether the
