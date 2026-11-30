@@ -64,3 +64,5 @@ kuso token create --name agent --project shop --env staging
 ```
 
 `--env non-production` is everything but production. Such a token is refused anything production shares: service settings, domains, addons, the shell, and builds of a branch production deploys.
+
+Reads of its own environment work: `logs`, `logs search --env staging`, `service errors --env`, `requests --env`, `service metrics`, `project top --env`, `service events|crash|pods --env`, `domains status --env`, `service wake --env`. Name the environment every time; without it the read covers production and is refused. `db sql` (read-only), `project addon logs|events` work on an addon that belongs to that environment alone: not external, not on the shared instance server, and not mounted by any other environment.

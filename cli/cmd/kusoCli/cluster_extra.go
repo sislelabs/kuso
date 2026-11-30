@@ -132,14 +132,14 @@ marker, so the failure watcher no longer treats it as a node it cordoned.`,
 	},
 }
 
-var projectMetricsOutput string
+var projectMetricsOutput, projectMetricsEnv string
 
 var projectMetricsCmd = &cobra.Command{
 	Use:   "metrics <project>",
 	Short: "Show a project's current CPU, memory and pod count",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		resp, err := api.RawGet("/api/projects/" + url.PathEscape(args[0]) + "/metrics")
+		resp, err := api.RawGet("/api/projects/" + url.PathEscape(args[0]) + "/metrics" + envQuery(projectMetricsEnv))
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("metrics: %w", err)
 		}
@@ -173,5 +173,6 @@ func init() {
 	getEventsCmd.Flags().StringVar(&getEventsType, "type", "", "only events of this type: Warning or Normal")
 	nodeCmd.AddCommand(nodeUncordonCmd)
 	projectCmd.AddCommand(projectMetricsCmd)
+	projectMetricsCmd.Flags().StringVar(&projectMetricsEnv, "env", "", "count this environment's pods (default production)")
 	projectMetricsCmd.Flags().StringVarP(&projectMetricsOutput, "output", "o", "table", "output format [table, json]")
 }
