@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -8,7 +9,9 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"kuso/server/internal/kube"
 	"kuso/server/internal/marketplace"
 )
 
@@ -18,6 +21,9 @@ import (
 // compose importer.
 type MarketplaceHandler struct {
 	Logger *slog.Logger
+	// Kube and Namespace answer whether the instance has backup storage.
+	Kube      *kube.Client
+	Namespace string
 }
 
 func (h *MarketplaceHandler) Mount(r chi.Router) {
@@ -120,6 +126,9 @@ func (h *MarketplaceHandler) Render(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f, notes, err := marketplace.RenderTemplate(e.Manifest, e.TemplateYAML, req.Project, req.Answers)
+	if err == nil {
+		notes = append(notes, marketplace.DefaultVolumeBackups(f, h.backupsConfigured(r.Context()))...)
+	}
 	if errors.Is(err, marketplace.ErrRender) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
@@ -137,6 +146,17 @@ func (h *MarketplaceHandler) Render(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, MarketplaceRenderResponse{
 		Project: req.Project, YAML: string(out), Notes: notes,
 	})
+}
+
+// backupsConfigured reports whether the instance has a backup bucket. An
+// unreadable setting counts as none: the note then says the data has no
+// backup, and the user can turn one on.
+func (h *MarketplaceHandler) backupsConfigured(ctx context.Context) bool {
+	if h.Kube == nil || h.Kube.Clientset == nil {
+		return false
+	}
+	_, err := h.Kube.Clientset.CoreV1().Secrets(h.Namespace).Get(ctx, kube.BackupSecretName, metav1.GetOptions{})
+	return err == nil
 }
 
 func (h *MarketplaceHandler) log() *slog.Logger {
