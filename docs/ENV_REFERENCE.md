@@ -74,7 +74,7 @@ Activator variables go on `deploy/kuso-activator`. Durations use Go syntax (`90s
 | `KUSO_ALLOW_INSECURE_JWT` | off | `1` lets a fresh install start with a weak `JWT_SECRET`. Development only. |
 | `KUSO_TRUSTED_PROXIES` | Traefik pods | Comma-separated CIDRs whose `X-Forwarded-For` is believed. |
 | `KUSO_TRUSTED_ORIGINS` | own origin | Comma-separated extra origins allowed to open WebSockets. |
-| `KUSO_BLOCK_ANON_WS` | off | `true` refuses WebSockets without an Origin. This breaks `kuso shell` and `kuso logs -f`. |
+| `KUSO_BLOCK_ANON_WS` | off | `true` refuses WebSockets without an Origin. This breaks `kuso shell`, `exec`, `cp` and `logs -f`. |
 | `KUSO_WS_PER_USER` | `8` | Open log and shell streams per user and replica. |
 | `KUSO_DEV_CORS` | off | `1` allows any localhost origin. Development only. |
 | `KUSO_CONSOLE_CONFINE` | on | `off` drops the content security policy around addon consoles. |

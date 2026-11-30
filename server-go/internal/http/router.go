@@ -412,12 +412,13 @@ func NewRouter(d Deps) http.Handler {
 	// a WS upgrade); the handler rolls its own JWT + tenancy gate.
 	if d.Projects != nil && d.Kube != nil && d.Issuer != nil {
 		termH := &httphandlers.TerminalWSHandler{
-			Svc:    d.Projects,
-			Kube:   d.Kube,
-			Issuer: d.Issuer,
-			DB:     d.DB,
-			Audit:  d.Audit,
-			Logger: d.Logger,
+			Namespace: d.Namespace,
+			Svc:       d.Projects,
+			Kube:      d.Kube,
+			Issuer:    d.Issuer,
+			DB:        d.DB,
+			Audit:     d.Audit,
+			Logger:    d.Logger,
 		}
 		termH.Mount(r)
 	}

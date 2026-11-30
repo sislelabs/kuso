@@ -1,0 +1,295 @@
+package handlers
+
+// exec_ws.go runs one command in a service's pod without a TTY, for `kuso
+// exec` and `kuso cp`. Same gate, slots and audit as the terminal, and it is
+// in no token scope.
+//
+//	GET /ws/projects/{project}/services/{service}/exec?env=X&pod=Y&container=Z
+//
+// Client frames: first a text frame {"command":["ls"],"stdin":true}; then
+// stdin as binary frames, ended by the text frame {"eof":true}.
+// Server frames: output as binary frames whose first byte is the stream
+// (1 stdout, 2 stderr), then one text frame {"exitCode":0} or
+// {"error":"..."}.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/gorilla/websocket"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/client-go/tools/remotecommand"
+	utilexec "k8s.io/client-go/util/exec"
+
+	"kuso/server/internal/audit"
+	"kuso/server/internal/auth"
+)
+
+const (
+	execStdout = 1
+	execStderr = 2
+
+	execMaxArgs     = 256
+	execMaxArgBytes = 32 << 10
+	// execMaxBytes caps each direction of one exec.
+	execMaxBytes = 1 << 30
+	execMaxTime  = 30 * time.Minute
+)
+
+type execRequest struct {
+	Command []string `json:"command"`
+	Stdin   bool     `json:"stdin"`
+}
+
+type execResult struct {
+	ExitCode *int   `json:"exitCode,omitempty"`
+	Error    string `json:"error,omitempty"`
+}
+
+func (req execRequest) validate() error {
+	if len(req.Command) == 0 || req.Command[0] == "" {
+		return errors.New("command required")
+	}
+	size := 0
+	for _, a := range req.Command {
+		size += len(a)
+		if strings.ContainsRune(a, 0) {
+			return errors.New("an argument contains a NUL byte")
+		}
+	}
+	if len(req.Command) > execMaxArgs || size > execMaxArgBytes {
+		return fmt.Errorf("the command is too long (max %d arguments, %d KiB)", execMaxArgs, execMaxArgBytes>>10)
+	}
+	return nil
+}
+
+// Exec runs one command in one pod of the service.
+func (h *TerminalWSHandler) Exec(w http.ResponseWriter, r *http.Request) {
+	if h.ConsoleEnabled != nil && !h.ConsoleEnabled() {
+		writeErr(w, http.StatusForbidden, "forbidden: shell access is disabled on this instance (kuso.console.enabled is false)")
+		return
+	}
+	claims, respHeader, ok := authenticateWS(w, r, h.Issuer)
+	if !ok {
+		return
+	}
+	// The scope table doesn't list this route; a token with a scope must
+	// not get a shell even if it one day does.
+	if claims.Scope != nil {
+		writeErr(w, http.StatusForbidden, "forbidden: "+auth.ErrScope.Error()+": no limited token may run commands in a live pod")
+		return
+	}
+	r = r.WithContext(auth.ContextWithClaims(r.Context(), claims))
+	project, service := chi.URLParam(r, "project"), chi.URLParam(r, "service")
+	if !callerHasProjectPerm(r.Context(), h.DB, project, auth.PermShellExec) {
+		writeErr(w, http.StatusForbidden, "forbidden: shell access requires the admin role")
+		return
+	}
+	if !h.acquireSlot(claims.UserID) {
+		writeErr(w, http.StatusTooManyRequests, "too many concurrent shell sessions")
+		return
+	}
+	defer h.releaseSlot(claims.UserID)
+
+	q := r.URL.Query()
+	rctx, rcancel := context.WithTimeout(r.Context(), 10*time.Second)
+	podSvc, podEnv := envGroupTarget(rctx, h.Kube, h.Namespace, project, service, q.Get("env"))
+	podList, err := h.Svc.ListPods(rctx, project, podSvc, podEnv)
+	rcancel()
+	if err != nil || podList == nil || len(podList.Pods) == 0 {
+		writeErr(w, http.StatusServiceUnavailable, "no running pods for this service in that environment")
+		return
+	}
+	pod := pickPod(podList.Pods, q.Get("pod"))
+	if pod == nil {
+		writeErr(w, http.StatusServiceUnavailable, "requested pod not found or not ready")
+		return
+	}
+	container := q.Get("container")
+	if container == "" && len(pod.Containers) > 0 {
+		container = pod.Containers[0]
+	}
+	if !slices.Contains(pod.Containers, container) {
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("pod %s has no container %q (it has %s)", pod.Name, container, strings.Join(pod.Containers, ", ")))
+		return
+	}
+
+	conn, err := upgrader.Upgrade(w, r, respHeader)
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+	conn.SetReadLimit(wsTerminalMaxInbound)
+
+	ctx, cancel := context.WithTimeout(r.Context(), execMaxTime)
+	defer cancel()
+	watchWSAccess(ctx, cancel, conn, h.Issuer, claims, func(ctx context.Context, _ *auth.Claims) bool {
+		return (h.ConsoleEnabled == nil || h.ConsoleEnabled()) && callerHasProjectPerm(ctx, h.DB, project, auth.PermShellExec)
+	})
+	ka := startWSKeepalive(ctx, conn)
+	out := &wsStdout{conn: conn}
+
+	var req execRequest
+	mt, first, err := ka.read()
+	if err != nil {
+		return
+	}
+	if mt != websocket.TextMessage || json.Unmarshal(first, &req) != nil {
+		err = errors.New(`the first frame must be {"command":[...]}`)
+	} else {
+		err = req.validate()
+	}
+	if err != nil {
+		finishExec(out, execResult{Error: err.Error()})
+		return
+	}
+	if h.Audit != nil {
+		cmd := redactRunCommand(strings.Join(req.Command, " "))
+		if len(cmd) > 512 {
+			cmd = strings.ToValidUTF8(cmd[:512], "") + "…"
+		}
+		h.Audit.Log(r.Context(), audit.Entry{
+			User:     claims.UserID,
+			Severity: "warn",
+			Action:   "service.exec",
+			Pipeline: project,
+			Phase:    podEnv,
+			App:      service,
+			Resource: "kuspod",
+			Message:  fmt.Sprintf("ran %q in pod %s (container %s)", cmd, pod.Name, container),
+		})
+	}
+
+	stdinR, stdinW := io.Pipe()
+	defer stdinR.Close()
+	if !req.Stdin {
+		_ = stdinR.Close()
+	}
+	go readExecStdin(ka, stdinW, cancel)
+
+	stdout := &execOut{w: out, stream: execStdout, over: cancel}
+	stderr := &execOut{w: out, stream: execStderr, over: cancel}
+	opts := remotecommand.StreamOptions{Stdout: stdout, Stderr: stderr}
+	if req.Stdin {
+		opts.Stdin = stdinR
+	}
+	run := h.execInPod
+	if h.testExec != nil {
+		run = h.testExec
+	}
+	err = run(ctx, podList.Namespace, pod.Name, container, req, opts)
+
+	res := execResult{}
+	var exit utilexec.ExitError
+	switch {
+	case stdout.truncated.Load() || stderr.truncated.Load():
+		res.Error = fmt.Sprintf("the command wrote more than %d MiB; output stopped there", execMaxBytes>>20)
+	case errors.As(err, &exit) && exit.Exited():
+		code := exit.ExitStatus()
+		res.ExitCode = &code
+	case err == nil:
+		code := 0
+		res.ExitCode = &code
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		res.Error = fmt.Sprintf("stopped after %s; the command may still be running in the pod", execMaxTime)
+	default:
+		res.Error = err.Error()
+	}
+	h.Logger.Info("service exec", "user", claims.Username, "project", project, "service", service, "pod", pod.Name,
+		"stdoutBytes", stdout.sent.Load(), "err", res.Error)
+	finishExec(out, res)
+}
+
+// execInPod runs the command over the kubelet's exec stream.
+func (h *TerminalWSHandler) execInPod(ctx context.Context, ns, pod, container string, req execRequest, opts remotecommand.StreamOptions) error {
+	u := h.Kube.Clientset.CoreV1().RESTClient().
+		Post().
+		Resource("pods").
+		Name(pod).
+		Namespace(ns).
+		SubResource("exec").
+		VersionedParams(&corev1.PodExecOptions{
+			Container: container,
+			Command:   req.Command,
+			Stdin:     req.Stdin,
+			Stdout:    true,
+			Stderr:    true,
+		}, scheme.ParameterCodec).URL()
+	ex, err := remotecommand.NewSPDYExecutor(h.Kube.Config, "POST", u)
+	if err != nil {
+		return err
+	}
+	return ex.StreamWithContext(ctx, opts)
+}
+
+// readExecStdin feeds binary frames to the command until {"eof":true}. A
+// client that goes away ends the session; frames past the cap end it too.
+func readExecStdin(ka *wsKeepalive, w *io.PipeWriter, cancel context.CancelFunc) {
+	left := int64(execMaxBytes)
+	for {
+		mt, data, err := ka.read()
+		if err != nil {
+			cancel()
+			_ = w.CloseWithError(io.ErrUnexpectedEOF)
+			return
+		}
+		if mt == websocket.TextMessage {
+			var c struct {
+				EOF bool `json:"eof"`
+			}
+			if json.Unmarshal(data, &c) == nil && c.EOF {
+				_ = w.Close()
+			}
+			continue
+		}
+		if left -= int64(len(data)); left < 0 {
+			_ = w.CloseWithError(fmt.Errorf("more than %d MiB of input", execMaxBytes>>20))
+			cancel()
+			return
+		}
+		// An error means the command stopped reading; keep draining so a
+		// close or a pong is still seen.
+		_, _ = w.Write(data)
+	}
+}
+
+// execOut sends one output stream as tagged binary frames, up to a cap.
+type execOut struct {
+	w         *wsStdout
+	stream    byte
+	sent      atomic.Int64
+	over      context.CancelFunc
+	truncated atomic.Bool
+}
+
+func (e *execOut) Write(p []byte) (int, error) {
+	if e.sent.Add(int64(len(p))) > execMaxBytes {
+		e.truncated.Store(true)
+		e.over()
+		return 0, errors.New("output cap reached")
+	}
+	if _, err := e.w.Write(append([]byte{e.stream}, p...)); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
+func finishExec(out *wsStdout, res execResult) {
+	b, _ := json.Marshal(res)
+	out.mu.Lock()
+	defer out.mu.Unlock()
+	_ = out.conn.SetWriteDeadline(time.Now().Add(wsWriteTimeout))
+	_ = out.conn.WriteMessage(websocket.TextMessage, b)
+	_ = out.conn.WriteControl(websocket.CloseMessage,
+		websocket.FormatCloseMessage(websocket.CloseNormalClosure, "done"), time.Now().Add(2*time.Second))
+}
