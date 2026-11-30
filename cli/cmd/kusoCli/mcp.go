@@ -48,14 +48,23 @@ client at 'kuso mcp'. A kuso-mcp next to the CLI or on PATH is used;
 otherwise the one of this CLI's release is downloaded to ~/.kuso/bin after
 its signed checksum is verified.
 
+The instance also serves the same tools at <instance>/mcp, which needs no
+local binary: 'kuso mcp config' prints the client config. Run at a terminal
+instead of by a client, 'kuso mcp' prints it too.
+
 --read-only refuses every tool that changes anything. --http serves
 streamable HTTP at /mcp instead of stdio; every caller must then send its own
 kuso API token as a bearer token, and this CLI's login is not used.`,
 	Example: `  claude mcp add kuso -- kuso mcp --read-only
+  kuso mcp config
   kuso mcp --http 127.0.0.1:8765
   kuso mcp install`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
+		if mcpHTTPAddr == "" && mcpAtTerminal() {
+			mcpConfigReadOnly = mcpReadOnly
+			return mcpConfigCmd.RunE(cmd, nil)
+		}
 		bin, err := findMCP(cmd.Context())
 		if err != nil {
 			return err

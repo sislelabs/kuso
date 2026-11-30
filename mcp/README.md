@@ -23,6 +23,15 @@ make build
 ./bin/kuso-mcp --http 127.0.0.1:8765   # streamable HTTP at /mcp
 ```
 
+### Hosted by the instance
+
+Every kuso server answers MCP (streamable HTTP, stateless) at `<instance>/mcp`, so a client needs a URL and an API token, not this binary. `kuso mcp config` prints the config for Claude Code and Cursor.
+
+- Send the token as `Authorization: Bearer …`. Cookies are ignored; other origins and foreign `Host` names are refused.
+- The token decides what the tools may do. A `read` token and any token without a scope only read; `deploy` and `full` tokens limited to projects or environments can also change things. `?readonly=1` on the URL refuses every write.
+- Each tool call becomes API requests with that token, run inside the server, so scopes, limits and audit rows are those of the API. Calls of writing tools are audited as `mcp.tool`.
+- 240 requests a minute per token, 16 calls at a time per replica, no JSON-RPC batches. `KUSO_MCP_HTTP=off` on the server removes the endpoint.
+
 ### HTTP
 
 With `--http` the server speaks streamable HTTP at `/mcp` (`/healthz` for probes). It needs only `KUSO_URL`: every request must carry a kuso API token (`Authorization: Bearer …`), which kuso checks, and every tool call uses that token. `KUSO_TOKEN` is ignored. Requests are stateless, so any number of replicas can sit behind a load balancer. There is no TLS; put it behind your ingress. Requests that reach it on a loopback address with another `Host` header are refused (DNS rebinding protection).
@@ -127,6 +136,7 @@ Every tool is annotated (`readOnlyHint`, `destructiveHint`, `idempotentHint`, ti
 mcp/
 ├── main.go               # entrypoint: parses flags, builds server, stdio
 ├── http.go               # streamable HTTP with the caller's token
+├── embed/                # the same tools for the kuso server's own /mcp
 ├── go.mod
 ├── Makefile
 ├── internal/

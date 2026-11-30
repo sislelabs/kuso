@@ -13,6 +13,7 @@ description: Use when touching mcp/ — adding or changing a kuso-mcp tool, desi
 mcp/
 ├── main.go                  # entrypoint, stdio
 ├── http.go                  # --http: stateless streamable HTTP
+├── embed/                   # imported by server-go for <instance>/mcp
 ├── go.mod                   # module: github.com/sislelabs/kuso/mcp
 ├── Makefile                 # build, test, vet, run, clean
 ├── internal/
@@ -85,7 +86,7 @@ KUSO_URL=https://example.com KUSO_TOKEN=fake make run
 ## Why a separate module?
 
 `mcp/` is a separate Go module from `cli/` for two reasons:
-- Different dependency surface — the MCP SDK is heavy and `cli/` doesn't need it.
+- Different dependency surface — the MCP SDK is heavy and `cli/` doesn't need it. (`server-go` imports `mcp/embed`; `mcp/` must not import `server-go`.)
 - Different release cadence — MCP tool changes ship fast; CLI changes are user-facing and want more care.
 
 The two modules can still share types via a future shared `internal/` package promoted to the repo root if duplication becomes painful. For now, prefer copying small types over premature sharing.

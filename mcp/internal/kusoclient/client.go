@@ -35,7 +35,7 @@ const maxResponseBytes = 16 << 20
 func New(cfg *config.Config) *Client {
 	return &Client{
 		cfg:  cfg,
-		http: &http.Client{Timeout: requestTimeout},
+		http: &http.Client{Timeout: requestTimeout, Transport: cfg.Transport},
 	}
 }
 
