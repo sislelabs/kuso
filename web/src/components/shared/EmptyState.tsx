@@ -63,9 +63,9 @@ export function EmptyState({
           {icon}
         </div>
       )}
-      <h3 className={cn("font-display font-semibold text-[var(--text-primary)]", size === "sm" ? "text-sm" : "text-base")}>
+      <h2 className={cn("font-display font-semibold text-[var(--text-primary)]", size === "sm" ? "text-sm" : "text-base")}>
         {title}
-      </h3>
+      </h2>
       {description && <p className="mt-1.5 max-w-md text-sm text-[var(--text-secondary)]">{description}</p>}
       {hasActions && (
         <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
