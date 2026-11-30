@@ -3,6 +3,7 @@ package projects
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	batchv1 "k8s.io/api/batch/v1"
@@ -331,4 +332,79 @@ func TestDeleteProject_PurgeKeepsBackupKeys(t *testing.T) {
 	if f.secretExists(t, e2eNS, "e2e-db-conn") {
 		t.Error("conn Secret should still be purged")
 	}
+}
+
+func retainedConn(ns, fqn, project string) *corev1.Secret {
+	return &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: fqn + "-conn", Namespace: ns,
+		Labels:      map[string]string{labelProject: project, "app.kubernetes.io/name": "kusoaddon", "app.kubernetes.io/instance": fqn},
+		Annotations: map[string]string{"helm.sh/resource-policy": "keep"}}}
+}
+
+func (f deleteNSFixture) addonPVC(t *testing.T, ns, fqn string) {
+	t.Helper()
+	if _, err := f.cs.CoreV1().PersistentVolumeClaims(ns).Create(context.Background(), &corev1.PersistentVolumeClaim{
+		ObjectMeta: metav1.ObjectMeta{Name: "data-" + fqn + "-0", Namespace: ns,
+			Labels: map[string]string{"app.kubernetes.io/name": "kusoaddon", "app.kubernetes.io/instance": fqn}},
+	}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f deleteNSFixture) pvcExists(ns, fqn string) bool {
+	_, err := f.cs.CoreV1().PersistentVolumeClaims(ns).Get(context.Background(), "data-"+fqn+"-0", metav1.GetOptions{})
+	return err == nil
+}
+
+// H5: --purge-data said "PVCs purged" but kept the data of addons removed
+// before the project was.
+func TestDeleteProject_PurgeTakesEarlierRemovedAddons(t *testing.T) {
+	t.Run("shared namespace", func(t *testing.T) {
+		f := newDeleteNSFixture(t, "kuso", nil,
+			retainedConn("kuso", "e2e-cache", "e2e"), retainedConn("kuso", "e2e-api-old", "e2e-api"))
+		for _, fqn := range []string{"e2e-db", "e2e-cache", "e2e-api-old"} {
+			f.addonPVC(t, "kuso", fqn)
+		}
+		if err := f.s.DeleteWithOptions(context.Background(), "e2e", DeleteProjectOptions{PurgeData: true}); err != nil {
+			t.Fatal(err)
+		}
+		if f.pvcExists("kuso", "e2e-db") || f.pvcExists("kuso", "e2e-cache") {
+			t.Error("data of the project's addons survived the purge")
+		}
+		if !f.pvcExists("kuso", "e2e-api-old") {
+			t.Error("another project's kept data was deleted")
+		}
+	})
+	t.Run("data nobody can be tied to is reported", func(t *testing.T) {
+		f := newDeleteNSFixture(t, "kuso", nil)
+		f.addonPVC(t, "kuso", "e2e-mystery")
+		err := f.s.DeleteWithOptions(context.Background(), "e2e", DeleteProjectOptions{PurgeData: true})
+		if !errors.Is(err, ErrCleanupOrphans) || !strings.Contains(err.Error(), "data-e2e-mystery-0") {
+			t.Errorf("err = %v, want the kept volume named", err)
+		}
+		if !f.pvcExists("kuso", "e2e-mystery") {
+			t.Error("deleted a volume that can't be tied to the project")
+		}
+	})
+	t.Run("own namespace", func(t *testing.T) {
+		key := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "e2e-db-backup-key", Namespace: e2eNS,
+			Labels: map[string]string{labelProject: "e2e", backup.KeyRoleLabel: backup.KeyRoleValue}}}
+		f := newDeleteNSFixture(t, e2eNS, kusoCreatedNS(e2eNS), key)
+		f.addonPVC(t, e2eNS, "e2e-cache")
+		if err := f.s.DeleteWithOptions(context.Background(), "e2e", DeleteProjectOptions{PurgeData: true}); err != nil {
+			t.Fatal(err)
+		}
+		if f.pvcExists(e2eNS, "e2e-cache") {
+			t.Error("data of an earlier removed addon survived the purge")
+		}
+	})
+	t.Run("kept without purge", func(t *testing.T) {
+		f := newDeleteNSFixture(t, "kuso", nil, retainedConn("kuso", "e2e-cache", "e2e"))
+		f.addonPVC(t, "kuso", "e2e-cache")
+		if err := f.s.Delete(context.Background(), "e2e"); err != nil {
+			t.Fatal(err)
+		}
+		if !f.pvcExists("kuso", "e2e-cache") {
+			t.Error("a plain delete removed data")
+		}
+	})
 }
