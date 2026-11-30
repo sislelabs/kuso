@@ -4190,6 +4190,8 @@ func (p *Poller) promoteToCrons(ctx context.Context, ns string, b *kube.KusoBuil
 	return p.Svc.repointCrons(ctx, ns, b.Spec.Project, sourceShortName, *b.Spec.Image, p.logger())
 }
 
+var errEnvMovedOn = errors.New("production env runs another image")
+
 // repointCrons moves every non-pinned KusoCron that inherits
 // project/sourceShortName's image to img, refreshing the env it inherits
 // from the production env. Shared by build promotion and rollback.
@@ -4230,26 +4232,36 @@ func (s *Service) repointCrons(ctx context.Context, ns, project, sourceShortName
 		if c.Spec.Service != sourceShortName && cronShort != sourceShortName {
 			continue
 		}
-		if c.Spec.Image != nil && c.Spec.Image.Tag == img.Tag {
-			continue
-		}
 		name := c.Name
-		// Refresh the env the cron inherits along with the image: vars
-		// set since the cron was created otherwise never reach it.
-		prod, perr := s.Kube.GetKusoEnvironment(ctx, ns, c.Spec.Service+"-production")
-		if perr != nil && !strings.HasPrefix(c.Spec.Service, project+"-") {
-			prod, perr = s.Kube.GetKusoEnvironment(ctx, ns, project+"-"+c.Spec.Service+"-production")
-		}
 		if _, uerr := s.Kube.UpdateKusoCronWithRetry(ctx, ns, name, func(live *kube.KusoCron) error {
+			if live.Spec.Image != nil && live.Spec.Image.Tag == img.Tag {
+				return kube.ErrAbortRetry
+			}
+			// Refresh the env the cron inherits along with the image: vars
+			// set since the cron was created otherwise never reach it.
+			prod, perr := s.Kube.GetKusoEnvironment(ctx, ns, c.Spec.Service+"-production")
+			if perr != nil && !strings.HasPrefix(c.Spec.Service, project+"-") {
+				prod, perr = s.Kube.GetKusoEnvironment(ctx, ns, project+"-"+c.Spec.Service+"-production")
+			}
+			// Read after the cron, so the last of a racing promote and
+			// rollback to write it saw where the env ended up.
+			if perr == nil && prod.Spec.Image != nil && prod.Spec.Image.Tag != "" && prod.Spec.Image.Tag != img.Tag {
+				return errEnvMovedOn
+			}
 			pinned := img
 			live.Spec.Image = &pinned
-			if perr == nil && prod != nil {
+			if perr == nil {
 				live.Spec.EnvFromSecrets = prod.Spec.EnvFromSecrets
 				live.Spec.Env = cronspkg.EnvForCron(prod.Spec.EnvVars)
 				live.Spec.SecurityContext = prod.Spec.SecurityContext
 			}
 			return nil
-		}); uerr != nil {
+		}); errors.Is(uerr, kube.ErrAbortRetry) {
+			continue
+		} else if errors.Is(uerr, errEnvMovedOn) {
+			log.Info("not repointing cron: production has moved to another image", "cron", name, "tag", img.Tag)
+			continue
+		} else if uerr != nil {
 			log.Warn("promote cron image failed", "cron", name, "err", uerr)
 			continue
 		}

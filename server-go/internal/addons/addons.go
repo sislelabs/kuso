@@ -43,6 +43,9 @@ type Service struct {
 	// Optional: nil → no history recorded (CLI / tests).
 	RecordRevision func(ctx context.Context, project, kind, name, summary string, snapshot []byte)
 
+	// execFn replaces the pod exec in tests.
+	execFn func(ctx context.Context, ns, pod, container string, argv []string) (stdout, stderr string, err error)
+
 	// refreshMu serialises env refreshes per project (project -> *sync.Mutex).
 	refreshMu sync.Map
 
@@ -701,22 +704,9 @@ func (s *Service) Add(ctx context.Context, project string, req CreateAddonReques
 		if req.Kind != "postgres" {
 			return nil, fmt.Errorf("%w: useInstanceAddon only supports kind=postgres", ErrInvalid)
 		}
-		adminDSN, err := s.instanceAdminDSN(ctx, req.UseInstanceAddon)
-		if err != nil {
-			return nil, err
-		}
-		var dsn, pw string
-		// Re-assert the password of an existing conn Secret instead of
-		// minting one: an Add that loses the create race to an identical
-		// one would otherwise rotate the winner's role under its running
-		// pods. A re-add over a retained Secret keeps its password too.
-		keepPW := string(s.connSecretData(ctx, ns, connSecretName(fqn))["POSTGRES_PASSWORD"])
-		dsn, pw, createdInstanceDB, err = s.provisionInstanceAddonDB(ctx, adminDSN, project, req.Name, keepPW, 0)
+		createdInstanceDB, _, err = s.provisionInstanceConn(ctx, instanceConn{ns: ns, fqn: fqn, project: project, name: req.Name, instance: req.UseInstanceAddon})
 		if err != nil {
 			return nil, fmt.Errorf("provision instance addon db: %w", err)
-		}
-		if err := s.writeInstanceAddonConnSecret(ctx, ns, fqn, dsn, pw, s.instanceHasPooler(ctx, dsn)); err != nil {
-			return nil, fmt.Errorf("write conn secret: %w", err)
 		}
 	}
 	created, err := createAddon(ctx, s, ns, addon)
@@ -777,31 +767,16 @@ func (s *Service) Add(ctx context.Context, project string, req CreateAddonReques
 // (its CR is <project>-<addonShort>); instanceName is the shared instance the
 // clone points at (clone.Spec.UseInstanceAddon).
 //
-// Idempotent: if the <addon>-conn secret already exists we no-op, so a retry
-// of a partially-completed clone is safe (CREATE DATABASE / CREATE USER are
-// themselves idempotent, but skipping avoids minting a fresh password that
-// wouldn't match the surviving DB role).
+// Idempotent: the password of an existing <addon>-conn secret is re-asserted,
+// so a retry of a partially-completed clone is safe.
 func (s *Service) ProvisionInstanceAddon(ctx context.Context, project, addonShort, instanceName string) error {
 	ns := s.nsFor(ctx, project)
 	fqn := addonCRName(project, addonShort)
-	if _, err := s.Kube.Clientset.CoreV1().Secrets(ns).Get(ctx, connSecretName(fqn), metav1.GetOptions{}); err == nil {
-		// Conn secret already present — DB + role were provisioned on a
-		// prior run. Re-running would mint a new password that no longer
-		// matches the existing role, so leave it be.
-		return nil
-	} else if !apierrors.IsNotFound(err) {
-		return fmt.Errorf("preflight conn secret: %w", err)
-	}
-	adminDSN, err := s.instanceAdminDSN(ctx, instanceName)
-	if err != nil {
-		return err
-	}
-	dsn, pw, _, err := s.provisionInstanceAddonDB(ctx, adminDSN, project, addonShort, "", 0)
-	if err != nil {
+	if _, _, err := s.provisionInstanceConn(ctx, instanceConn{ns: ns, fqn: fqn, project: project, name: addonShort, instance: instanceName}); err != nil {
+		if errors.Is(err, ErrConflict) {
+			return err
+		}
 		return fmt.Errorf("%w: provision instance addon db: %w", ErrInvalid, err)
-	}
-	if err := s.writeInstanceAddonConnSecret(ctx, ns, fqn, dsn, pw, s.instanceHasPooler(ctx, dsn)); err != nil {
-		return fmt.Errorf("%w: write conn secret: %w", ErrInvalid, err)
 	}
 	return nil
 }
@@ -1696,6 +1671,11 @@ func (s *Service) RefreshEnvSecrets(ctx context.Context, project string) error {
 	return s.refreshEnvSecrets(ctx, project)
 }
 
+// RefreshEnvScope is RefreshEnvSecrets for the envs in one scope.
+func (s *Service) RefreshEnvScope(ctx context.Context, project, scope string) error {
+	return s.refreshEnvSecretsScoped(ctx, project, scope, nil, nil)
+}
+
 // refreshEnvSecrets is the core of RefreshEnvSecrets. extraConnSecrets
 // names conn secrets that MUST be included even if the addon
 // label-list does not return them yet.
@@ -1725,22 +1705,21 @@ func (s *Service) refreshEnvSecretsFiltered(ctx context.Context, project string,
 	return s.refreshEnvSecretsScoped(ctx, project, "", extraConnSecrets, excludeConnSecrets)
 }
 
-// refreshEnvSecretsScoped is refreshEnvSecretsFiltered limited to the envs
-// whose env label is onlyScope ("" = every env in the project).
-func (s *Service) refreshEnvSecretsScoped(ctx context.Context, project, onlyScope string, extraConnSecrets []string, excludeConnSecrets map[string]bool) error {
-	// Serialise refreshes per project and read the addon set live, not from
-	// the informer cache: each refresh rewrites envFromSecrets wholesale, so
-	// two concurrent adds that each saw a stale list (missing the other's
-	// addon) dropped each other's conn from every env.
-	mu, _ := s.refreshMu.LoadOrStore(project, &sync.Mutex{})
-	mu.(*sync.Mutex).Lock()
-	defer mu.(*sync.Mutex).Unlock()
+// connSets is what a refresh derives from the project's addons.
+type connSets struct {
+	addonList         []kube.KusoAddon
+	baseSecrets       []string
+	projectAddonConns []string
+	restored          map[string]bool
+}
+
+func (s *Service) connSets(ctx context.Context, project string, extraConnSecrets []string, excludeConnSecrets map[string]bool) (*connSets, error) {
 	// The unfiltered list: addons below strips env-scoped clones (they must
 	// not mount project-wide), but each env still needs to find the clone
 	// minted FOR IT. Matched by env label further down.
 	addonList, err := s.listLive(ctx, project)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	addons := make([]kube.KusoAddon, 0, len(addonList))
 	for _, a := range addonList {
@@ -1776,13 +1755,6 @@ func (s *Service) refreshEnvSecretsScoped(ctx context.Context, project, onlyScop
 	// Explicitly-passed conn secrets — the read-after-write hand-off.
 	for _, name := range extraConnSecrets {
 		addSecret(name)
-	}
-	ns := s.nsFor(ctx, project)
-	envs, err := s.Kube.ListKusoEnvironmentsByLabels(ctx, ns, map[string]string{
-		kube.LabelProject: project,
-	})
-	if err != nil {
-		return fmt.Errorf("list envs: %w", err)
 	}
 	// Pre-compute the addon-conn allow-list per service so we can apply
 	// the v0.16.23 subscription guarantee even on addon-add/-delete
@@ -1832,8 +1804,28 @@ func (s *Service) refreshEnvSecretsScoped(ctx context.Context, project, onlyScop
 	for _, conn := range extraConnSecrets {
 		addAddonConn(conn)
 	}
+	return &connSets{addonList: addonList, baseSecrets: baseSecrets, projectAddonConns: projectAddonConns, restored: restoredConns(addons)}, nil
+}
+
+// refreshEnvSecretsScoped is refreshEnvSecretsFiltered limited to the envs
+// whose env label is onlyScope ("" = every env in the project).
+func (s *Service) refreshEnvSecretsScoped(ctx context.Context, project, onlyScope string, extraConnSecrets []string, excludeConnSecrets map[string]bool) error {
+	// Serialise refreshes per project and read the addon set live, not from
+	// the informer cache: each refresh rewrites envFromSecrets wholesale, so
+	// two concurrent adds that each saw a stale list (missing the other's
+	// addon) dropped each other's conn from every env. The mutex only saves
+	// conflict retries; connSets is what holds across replicas.
+	mu, _ := s.refreshMu.LoadOrStore(project, &sync.Mutex{})
+	mu.(*sync.Mutex).Lock()
+	defer mu.(*sync.Mutex).Unlock()
+	ns := s.nsFor(ctx, project)
+	envs, err := s.Kube.ListKusoEnvironmentsLive(ctx, ns, map[string]string{
+		kube.LabelProject: project,
+	})
+	if err != nil {
+		return fmt.Errorf("list envs: %w", err)
+	}
 	svcSubs := s.serviceSubscriptions(ctx, ns, project)
-	restored := restoredConns(addons)
 	var errs []error
 	for i := range envs {
 		env := &envs[i]
@@ -1846,7 +1838,15 @@ func (s *Service) refreshEnvSecretsScoped(ctx context.Context, project, onlyScop
 		// the merge-patch here lost subscription state if another
 		// write landed between our List and Patch.
 		_, err := s.Kube.UpdateKusoEnvironmentWithRetry(ctx, ns, env.Name, func(live *kube.KusoEnvironment) error {
-			perEnv := slices.Clone(baseSecrets)
+			// Listed after the env was read: the write fails if another
+			// replica's refresh wrote the env since, so the last writer is
+			// always one that saw the newest addons.
+			sets, err := s.connSets(ctx, project, extraConnSecrets, excludeConnSecrets)
+			if err != nil {
+				return err
+			}
+			addonList, projectAddonConns, restored := sets.addonList, sets.projectAddonConns, sets.restored
+			perEnv := sets.baseSecrets
 			svcName := live.Spec.Service
 			if svcName == "" && live.Labels[kube.LabelService] != "" {
 				svcName = project + "-" + live.Labels[kube.LabelService]

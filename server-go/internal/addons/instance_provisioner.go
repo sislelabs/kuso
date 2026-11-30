@@ -553,6 +553,57 @@ func randPassword() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
+type instanceConn struct {
+	ns, fqn, project, name, instance string
+	connLimit                        int
+}
+
+// provisionInstanceConn provisions an instance addon's database and role and
+// writes its conn Secret, one caller at a time across replicas: two that both
+// found no Secret would each mint a password, and the role could keep one
+// while the Secret keeps the other. An existing Secret's password is
+// re-asserted, so an Add that loses the create race, or a re-add over a
+// retained Secret, never rotates the role under running pods. changed reports
+// whether an existing or new Secret's content moved.
+func (s *Service) provisionInstanceConn(ctx context.Context, c instanceConn) (createdDB, changed bool, err error) {
+	adminDSN, err := s.instanceAdminDSN(ctx, c.instance)
+	if err != nil {
+		return false, false, err
+	}
+	ctx, cancel := detachedChange(ctx, dbChangeBudget)
+	defer cancel()
+	ch, err := s.beginCredentialChange(ctx, c.ns, c.fqn, credentialKindInstance, nil, dbChangeBudget, func() (map[string][]byte, error) {
+		return nil, nil
+	})
+	if err != nil {
+		return false, false, err
+	}
+	defer ch.finish(ctx)
+	var before map[string][]byte
+	sec, err := s.Kube.Clientset.CoreV1().Secrets(c.ns).Get(ctx, connSecretName(c.fqn), metav1.GetOptions{})
+	switch {
+	case err == nil:
+		before = sec.Data
+	case !apierrors.IsNotFound(err):
+		return false, false, fmt.Errorf("read conn secret: %w", err)
+	}
+	dsn, pw, createdDB, err := s.provisionInstanceAddonDB(ctx, adminDSN, c.project, c.name, string(before["POSTGRES_PASSWORD"]), c.connLimit)
+	if err != nil {
+		return false, false, err
+	}
+	// Keep an existing tenant's pooled/direct mode: flipping it rewrites
+	// DATABASE_URL and restarts every consumer. Only a missing Secret
+	// picks the mode afresh.
+	pooled := s.instanceHasPooler(ctx, dsn)
+	if before != nil {
+		pooled = len(before["POOLER_HOST"]) > 0
+	}
+	if err := s.writeInstanceAddonConnSecret(ctx, c.ns, c.fqn, dsn, pw, pooled); err != nil {
+		return createdDB, false, fmt.Errorf("write conn secret: %w", err)
+	}
+	return createdDB, !connDataEqual(before, s.connSecretData(ctx, c.ns, connSecretName(c.fqn))), nil
+}
+
 // ResyncInstanceAddon re-runs the provisioner for an instance-shared
 // addon. Useful if the per-project DSN secret was deleted. The role keeps
 // the password from the existing conn Secret: rotating it here broke every
@@ -577,30 +628,18 @@ func (s *Service) ResyncInstanceAddon(ctx context.Context, project, name string)
 	if addon.Spec.UseInstanceAddon == "" {
 		return fmt.Errorf("%w: addon %s/%s does not use an instance addon", ErrInvalid, project, name)
 	}
-	adminDSN, err := s.instanceAdminDSN(ctx, addon.Spec.UseInstanceAddon)
-	if err != nil {
-		return err
-	}
 	short, err := s.resolveInstanceAddonName(ctx, ns, addon, project)
 	if err != nil {
 		return err
 	}
-	before := s.connSecretData(ctx, ns, connSecretName(fqn))
-	dsn, pw, _, err := s.provisionInstanceAddonDB(ctx, adminDSN, project, short, string(before["POSTGRES_PASSWORD"]), instanceConnLimitOverride(addon))
+	_, changed, err := s.provisionInstanceConn(ctx, instanceConn{
+		ns: ns, fqn: fqn, project: project, name: short,
+		instance: addon.Spec.UseInstanceAddon, connLimit: instanceConnLimitOverride(addon),
+	})
 	if err != nil {
 		return fmt.Errorf("provision: %w", err)
 	}
-	// Keep an existing tenant's pooled/direct mode: flipping it rewrites
-	// DATABASE_URL and restarts every consumer. Only a missing Secret
-	// picks the mode afresh.
-	pooled := s.instanceHasPooler(ctx, dsn)
-	if before != nil {
-		pooled = len(before["POOLER_HOST"]) > 0
-	}
-	if err := s.writeInstanceAddonConnSecret(ctx, ns, fqn, dsn, pw, pooled); err != nil {
-		return err
-	}
-	if !connDataEqual(before, s.connSecretData(ctx, ns, connSecretName(fqn))) {
+	if changed {
 		s.restartConnConsumers(ctx, ns, connSecretName(fqn))
 	}
 	return nil

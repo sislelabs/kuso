@@ -108,10 +108,16 @@ func (s *Service) ownedS3Addon(ctx context.Context, project, name string) (*kube
 // RotateS3Credentials mints a new bucket-scoped app user and swaps it
 // into the addon's conn Secret. See the file comment.
 func (s *Service) RotateS3Credentials(ctx context.Context, project, name string, opts S3RotateOptions) (*S3RotateResult, error) {
+	return s.rotateS3Credentials(ctx, project, name, opts, false)
+}
+
+func (s *Service) rotateS3Credentials(ctx context.Context, project, name string, opts S3RotateOptions, resumeOnly bool) (*S3RotateResult, error) {
 	a, ns, err := s.ownedS3Addon(ctx, project, name)
 	if err != nil {
 		return nil, err
 	}
+	ctx, cancel := detachedChange(ctx, s3ChangeBudget)
+	defer cancel()
 	secrets := s.Kube.Clientset.CoreV1().Secrets(ns)
 	root, err := secrets.Get(ctx, a.Name+s3RootSuffix, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
@@ -120,80 +126,55 @@ func (s *Service) RotateS3Credentials(ctx context.Context, project, name string,
 	if err != nil {
 		return nil, fmt.Errorf("read root secret: %w", err)
 	}
-	conn, err := secrets.Get(ctx, connSecretName(a.Name), metav1.GetOptions{})
-	if err != nil {
-		return nil, fmt.Errorf("read conn secret: %w", err)
-	}
-	if prev := conn.Annotations[annS3PreviousKey]; prev != "" {
-		return nil, fmt.Errorf("%w: the previous key %s is not revoked yet; restart the services using %s, then revoke it first", ErrConflict, prev, conn.Name)
-	}
-	oldKey := string(conn.Data["S3_ACCESS_KEY_ID"])
-	bucket := string(conn.Data["S3_BUCKET"])
-	if oldKey == "" || bucket == "" {
-		return nil, fmt.Errorf("%w: conn secret %s lacks S3_ACCESS_KEY_ID/S3_BUCKET", ErrInvalid, conn.Name)
-	}
-	rootUser := string(root.Data["MINIO_ROOT_USER"])
-	wasRoot := oldKey == rootUser
-	if wasRoot {
-		// A pre-scoping MinIO reads its root from the conn Secret, which is
-		// about to hold the app user. Re-point it at the root Secret first
-		// (what the chart renders once the addon is no longer legacy), so a
-		// MinIO restart between the swap and the next reconcile can never
-		// boot with the app key as root. The root Secret was seeded from
-		// these same values; refuse if they have since diverged.
-		if string(root.Data["MINIO_ROOT_PASSWORD"]) != string(conn.Data["S3_SECRET_ACCESS_KEY"]) {
-			return nil, fmt.Errorf("%w: %s and %s disagree on the root password; not rotating", ErrConflict, root.Name, conn.Name)
+	connName := connSecretName(a.Name)
+	ch, err := s.beginCredentialChange(ctx, ns, a.Name, credentialKindS3, a, s3ChangeBudget, func() (map[string][]byte, error) {
+		if resumeOnly {
+			return nil, errNothingToResume
 		}
-		if err := s.pointMinIOAtRootSecret(ctx, ns, a.Name, root.Name); err != nil {
+		conn, err := secrets.Get(ctx, connName, metav1.GetOptions{})
+		if err != nil {
+			return nil, fmt.Errorf("read conn secret: %w", err)
+		}
+		if prev := conn.Annotations[annS3PreviousKey]; prev != "" {
+			return nil, fmt.Errorf("%w: the previous key %s is not revoked yet; restart the services using %s, then revoke it first", ErrConflict, prev, connName)
+		}
+		if len(conn.Data["S3_ACCESS_KEY_ID"]) == 0 || len(conn.Data["S3_BUCKET"]) == 0 {
+			return nil, fmt.Errorf("%w: conn secret %s lacks S3_ACCESS_KEY_ID/S3_BUCKET", ErrInvalid, connName)
+		}
+		newKey, err := randString(20)
+		if err != nil {
 			return nil, err
 		}
-	}
-	newKey, err := randString(20)
+		newSecret, err := randString(40)
+		if err != nil {
+			return nil, err
+		}
+		data := map[string][]byte{credKeyAccessKey: []byte(newKey), credKeyNew: []byte(newSecret), credKeyOldKey: conn.Data["S3_ACCESS_KEY_ID"]}
+		if opts.RotateRoot {
+			data[credKeyRotateRoot] = []byte("true")
+		}
+		return data, nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	newSecret, err := randString(40)
-	if err != nil {
-		return nil, err
-	}
-	script := s3RotateScript
-	env := []corev1.EnvVar{
-		{Name: "MINIO_HOST", Value: a.Name},
-		{Name: "BUCKET", Value: bucket},
-		{Name: "RW_POLICY_JSON", Value: fmt.Sprintf(s3RWPolicyFmt, bucket, bucket)},
-	}
-	if err := s.runS3AdminJob(ctx, ns, a, "rotate", script, root.Name, env, map[string][]byte{
-		"NEW_KEY": []byte(newKey), "NEW_SECRET": []byte(newSecret),
-	}); err != nil {
+	opts.RotateRoot = opts.RotateRoot || ch.get(credKeyRotateRoot) == "true"
+	newKey, oldKey := ch.get(credKeyAccessKey), ch.get(credKeyOldKey)
+	wasRoot := oldKey == string(root.Data["MINIO_ROOT_USER"])
+	if err := s.swapS3AppKey(ctx, ch, ns, a, root, wasRoot); err != nil {
 		return nil, err
 	}
 
-	upd := conn.DeepCopy()
-	for _, k := range []string{"S3_ACCESS_KEY_ID", "AWS_ACCESS_KEY_ID"} {
-		upd.Data[k] = []byte(newKey)
-	}
-	for _, k := range []string{"S3_SECRET_ACCESS_KEY", "AWS_SECRET_ACCESS_KEY"} {
-		upd.Data[k] = []byte(newSecret)
-	}
-	if !wasRoot {
-		if upd.Annotations == nil {
-			upd.Annotations = map[string]string{}
-		}
-		upd.Annotations[annS3PreviousKey] = oldKey
-	}
-	if _, err := secrets.Update(ctx, upd, metav1.UpdateOptions{}); err != nil {
-		return nil, fmt.Errorf("write rotated conn secret (the new MinIO user exists but is unused; retrying is safe): %w", err)
-	}
 	res := &S3RotateResult{AccessKeyID: newKey, PreviousWasRoot: wasRoot}
 	if wasRoot {
-		res.Message = "conn Secret now holds a bucket-scoped user instead of MinIO root. MinIO restarts once to read root from " + root.Name + ". Restart the services that use " + conn.Name + "."
+		res.Message = "conn Secret now holds a bucket-scoped user instead of MinIO root. MinIO restarts once to read root from " + root.Name + ". Restart the services that use " + connName + "."
 	} else {
 		res.PreviousAccessKeyID = oldKey
-		res.Message = "restart the services that use " + conn.Name + ", then revoke the previous key"
+		res.Message = "restart the services that use " + connName + ", then revoke the previous key"
 	}
 	if opts.RotateRoot {
-		if err := s.rotateS3RootPassword(ctx, ns, a, root.Name); err != nil {
-			return nil, fmt.Errorf("the app key was rotated (%s now holds %s) but the root password was not: %w", conn.Name, newKey, err)
+		if err := s.rotateS3RootPassword(ctx, ch, ns, a, root.Name); err != nil {
+			return nil, fmt.Errorf("the app key was rotated (%s now holds %s) but the root password was not: %w", connName, newKey, err)
 		}
 		res.RootRotated = true
 		res.Message += " The MinIO root password was replaced and MinIO restarted: anything still using the old root key"
@@ -202,39 +183,128 @@ func (s *Service) RotateS3Credentials(ctx context.Context, project, name string,
 		}
 		res.Message += " is now refused."
 	}
+	ch.finish(ctx)
 	return res, nil
 }
 
-// rotateS3RootPassword writes a new root password into the root Secret,
-// restarts MinIO onto it, and proves the new password works. A failed
-// restart patch puts the old password back so the Secret never disagrees
-// with a running MinIO.
-func (s *Service) rotateS3RootPassword(ctx context.Context, ns string, a *kube.KusoAddon, rootName string) error {
-	secrets := s.Kube.Clientset.CoreV1().Secrets(ns)
-	cur, err := secrets.Get(ctx, rootName, metav1.GetOptions{})
+// swapS3AppKey creates the recorded app user in MinIO and writes it into the
+// conn Secret. Until that write nothing uses the new user, so an error before
+// it drops the change.
+func (s *Service) swapS3AppKey(ctx context.Context, ch *credentialChange, ns string, a *kube.KusoAddon, root *corev1.Secret, wasRoot bool) error {
+	connName := connSecretName(a.Name)
+	newKey, oldKey := ch.get(credKeyAccessKey), ch.get(credKeyOldKey)
+	conn, err := s.Kube.Clientset.CoreV1().Secrets(ns).Get(ctx, connName, metav1.GetOptions{})
 	if err != nil {
-		return fmt.Errorf("read root secret: %w", err)
+		ch.release(ctx)
+		return fmt.Errorf("read conn secret: %w", err)
 	}
-	oldPass := append([]byte(nil), cur.Data["MINIO_ROOT_PASSWORD"]...)
-	newPass, err := randString(40)
-	if err != nil {
+	switch string(conn.Data["S3_ACCESS_KEY_ID"]) {
+	case newKey:
+		return nil
+	case oldKey:
+	default:
+		ch.finish(ctx)
+		return fmt.Errorf("%w: %s was rewritten while a rotation was unfinished; rotate again", ErrConflict, connName)
+	}
+	if wasRoot {
+		// A pre-scoping MinIO reads its root from the conn Secret, which is
+		// about to hold the app user. Re-point it at the root Secret first
+		// (what the chart renders once the addon is no longer legacy), so a
+		// MinIO restart between the swap and the next reconcile can never
+		// boot with the app key as root. The root Secret was seeded from
+		// these same values; refuse if they have since diverged.
+		if string(root.Data["MINIO_ROOT_PASSWORD"]) != string(conn.Data["S3_SECRET_ACCESS_KEY"]) {
+			ch.finish(ctx)
+			return fmt.Errorf("%w: %s and %s disagree on the root password; not rotating", ErrConflict, root.Name, connName)
+		}
+		if err := s.pointMinIOAtRootSecret(ctx, ns, a.Name, root.Name); err != nil {
+			ch.finish(ctx)
+			return err
+		}
+	}
+	bucket := string(conn.Data["S3_BUCKET"])
+	env := []corev1.EnvVar{
+		{Name: "MINIO_HOST", Value: a.Name},
+		{Name: "BUCKET", Value: bucket},
+		{Name: "RW_POLICY_JSON", Value: fmt.Sprintf(s3RWPolicyFmt, bucket, bucket)},
+	}
+	if err := s.runS3AdminJob(ctx, ns, a, "rotate", s3RotateScript, root.Name, env, map[string][]byte{
+		"NEW_KEY": []byte(newKey), "NEW_SECRET": []byte(ch.get(credKeyNew)),
+	}); err != nil {
+		ch.finish(ctx)
 		return err
 	}
-	upd := cur.DeepCopy()
-	upd.Data["MINIO_ROOT_PASSWORD"] = []byte(newPass)
-	written, err := secrets.Update(ctx, upd, metav1.UpdateOptions{})
+	err = s.updateConnSecret(ctx, ns, connName, func(sec *corev1.Secret) (bool, error) {
+		switch string(sec.Data["S3_ACCESS_KEY_ID"]) {
+		case newKey:
+			return false, nil
+		case oldKey:
+		default:
+			return false, fmt.Errorf("%w: %s changed while its key was rotated", ErrConflict, connName)
+		}
+		for _, k := range []string{"S3_ACCESS_KEY_ID", "AWS_ACCESS_KEY_ID"} {
+			sec.Data[k] = []byte(newKey)
+		}
+		for _, k := range []string{"S3_SECRET_ACCESS_KEY", "AWS_SECRET_ACCESS_KEY"} {
+			sec.Data[k] = []byte(ch.get(credKeyNew))
+		}
+		if !wasRoot {
+			metav1.SetMetaDataAnnotation(&sec.ObjectMeta, annS3PreviousKey, oldKey)
+		}
+		return true, nil
+	})
 	if err != nil {
+		ch.release(ctx)
+		return fmt.Errorf("write rotated conn secret (the new MinIO user exists but is unused; kuso retries on its own): %w", err)
+	}
+	return nil
+}
+
+// rotateS3RootPassword writes a new root password into the root Secret,
+// restarts MinIO onto it, and proves the new password works. The password is
+// recorded first: a server lost before the restart leaves a Secret the
+// running MinIO doesn't know, and the resumed change restarts it.
+func (s *Service) rotateS3RootPassword(ctx context.Context, ch *credentialChange, ns string, a *kube.KusoAddon, rootName string) error {
+	if ch.get(credKeyRoot) == "" {
+		newPass, err := randString(40)
+		if err != nil {
+			return err
+		}
+		if err := ch.save(ctx, credKeyRoot, newPass); err != nil {
+			ch.release(ctx)
+			return err
+		}
+	}
+	newPass := ch.get(credKeyRoot)
+	var oldPass []byte
+	if err := s.updateConnSecret(ctx, ns, rootName, func(sec *corev1.Secret) (bool, error) {
+		if string(sec.Data["MINIO_ROOT_PASSWORD"]) == newPass {
+			return false, nil
+		}
+		oldPass = append([]byte(nil), sec.Data["MINIO_ROOT_PASSWORD"]...)
+		sec.Data["MINIO_ROOT_PASSWORD"] = []byte(newPass)
+		return true, nil
+	}); err != nil {
+		ch.release(ctx)
 		return fmt.Errorf("write new root password: %w", err)
 	}
 	if err := s.restartMinIOOnRootSecret(ctx, ns, a.Name, rootName); err != nil {
-		back := written.DeepCopy()
-		back.Data["MINIO_ROOT_PASSWORD"] = oldPass
-		if _, rerr := secrets.Update(ctx, back, metav1.UpdateOptions{}); rerr != nil {
+		if len(oldPass) == 0 {
+			ch.release(ctx)
+			return err
+		}
+		if rerr := s.updateConnSecret(ctx, ns, rootName, func(sec *corev1.Secret) (bool, error) {
+			sec.Data["MINIO_ROOT_PASSWORD"] = oldPass
+			return true, nil
+		}); rerr != nil {
+			ch.release(ctx)
 			return fmt.Errorf("%w; putting the old root password back into %s also failed (%v): restart MinIO by hand so it reads the new one", err, rootName, rerr)
 		}
+		ch.finish(ctx)
 		return err
 	}
 	if err := s.runS3AdminJob(ctx, ns, a, "rootcheck", s3RootCheckScript, rootName, []corev1.EnvVar{{Name: "MINIO_HOST", Value: a.Name}}, nil); err != nil {
+		ch.finish(ctx)
 		return fmt.Errorf("MinIO was restarted onto the new root password in %s but has not confirmed it (it may still be starting; check its pod): %w", rootName, err)
 	}
 	return nil
@@ -266,6 +336,8 @@ func (s *Service) RevokePreviousS3Credentials(ctx context.Context, project, name
 	if err != nil {
 		return "", err
 	}
+	ctx, cancel := detachedChange(ctx, s3ChangeBudget)
+	defer cancel()
 	secrets := s.Kube.Clientset.CoreV1().Secrets(ns)
 	conn, err := secrets.Get(ctx, connSecretName(a.Name), metav1.GetOptions{})
 	if err != nil {
@@ -293,9 +365,13 @@ echo "==> previous app user removed"
 		map[string][]byte{"OLD_KEY": []byte(prev)}); err != nil {
 		return "", err
 	}
-	upd := conn.DeepCopy()
-	delete(upd.Annotations, annS3PreviousKey)
-	if _, err := secrets.Update(ctx, upd, metav1.UpdateOptions{}); err != nil {
+	if err := s.updateConnSecret(ctx, ns, conn.Name, func(sec *corev1.Secret) (bool, error) {
+		if sec.Annotations[annS3PreviousKey] != prev {
+			return false, nil
+		}
+		delete(sec.Annotations, annS3PreviousKey)
+		return true, nil
+	}); err != nil {
 		return "", fmt.Errorf("clear previous-key annotation: %w", err)
 	}
 	return prev, nil

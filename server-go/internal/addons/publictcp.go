@@ -11,8 +11,8 @@ package addons
 // admin knows to widen the Traefik install. Free-port detection scans
 // every KusoAddon cluster-wide for an existing spec.publicTCP.port —
 // no separate database table; the CR itself is the source of truth.
-// Allocation contention is negligible (admins click a toggle) and
-// guarded by a per-process mutex.
+// A ConfigMap per port, created before the CR is written, keeps two replicas
+// from handing out the same one (claimPublicTCPPort).
 
 import (
 	"context"
@@ -23,7 +23,9 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -31,16 +33,8 @@ import (
 	"kuso/server/internal/kube"
 )
 
-// publicTCPMu serialises allocator runs so two concurrent EnablePublicTCP
-// calls within ONE kuso-server replica can't both hand out the same port.
-// It is NOT a cluster-wide lock: two DIFFERENT replicas each allocating
-// for a different addon can both pass the initial scan and pick the same
-// free port, because the CR patch is keyed per-addon (the addon-CR patch
-// CAS detects concurrent writes to the SAME addon, not to the shared port
-// pool). Cross-replica double-allocation is closed by re-scanning the
-// in-use set inside the addon's UpdateKusoAddonWithRetry mutate closure
-// (see EnablePublicTCP): the loser of a race sees the winner's port
-// already taken and advances to the next free one instead of colliding.
+// publicTCPMu saves two enables on this replica from walking over each
+// other's claims. claimPublicTCPPort is what holds across replicas.
 var publicTCPMu sync.Mutex
 
 // PublicTCPPool returns the inclusive [lo, hi] range configured for
@@ -236,15 +230,9 @@ func (s *Service) EnablePublicTCP(ctx context.Context, project, name string, opt
 	if err != nil {
 		return nil, fmt.Errorf("scan in-use ports: %w", err)
 	}
-	picked := int32(0)
-	for p := lo; p <= hi; p++ {
-		if !inUse[p] {
-			picked = p
-			break
-		}
-	}
-	if picked == 0 {
-		return nil, ErrPublicTCPPoolExhausted
+	picked, err := s.claimPublicTCPPort(ctx, lo, hi, inUse, ns+"/"+fqn)
+	if err != nil {
+		return nil, err
 	}
 
 	updated, err := s.Kube.UpdateKusoAddonWithRetry(ctx, ns, fqn, func(a *kube.KusoAddon) error {
@@ -254,40 +242,10 @@ func (s *Service) EnablePublicTCP(ctx context.Context, project, name string, opt
 		if !addonOwnedByProject(a, project) {
 			return fmt.Errorf("%w: addon %s/%s", ErrNotFound, project, name)
 		}
-		// Re-check inside the retry loop: a concurrent EnablePublicTCP
-		// for a DIFFERENT addon could have grabbed our port between
-		// the scan and the patch. The mutex covers single-replica
-		// kuso-server; multi-replica relies on this re-scan.
+		// Another replica may have enabled this same addon since the read.
 		if a.Spec.PublicTCP != nil && a.Spec.PublicTCP.Enabled && a.Spec.PublicTCP.Port > 0 {
-			picked = a.Spec.PublicTCP.Port
 			opts.applyTo(a.Spec.PublicTCP)
 			return nil
-		}
-		// Re-scan the cluster-wide in-use set from inside the mutate
-		// closure (which re-runs on every 409 retry). The per-process
-		// mutex only serialises allocator runs within ONE replica; two
-		// replicas each allocating for a DIFFERENT addon can both pass
-		// the outer scan and pick the same free port, because the CR
-		// patch is keyed per-addon — it is NOT a shared lock across the
-		// pool. Re-verifying here means a lost race sees the winner's
-		// port already taken and advances to the next free one, so we
-		// retry-and-advance instead of double-allocating.
-		fresh, scanErr := s.usedPublicTCPPorts(ctx)
-		if scanErr != nil {
-			return fmt.Errorf("re-scan in-use ports: %w", scanErr)
-		}
-		if fresh[picked] {
-			next := int32(0)
-			for p := lo; p <= hi; p++ {
-				if !fresh[p] {
-					next = p
-					break
-				}
-			}
-			if next == 0 {
-				return ErrPublicTCPPoolExhausted
-			}
-			picked = next
 		}
 		a.Spec.PublicTCP = &kube.KusoAddonPublicTCP{Enabled: true, Port: picked}
 		opts.applyTo(a.Spec.PublicTCP)
@@ -297,6 +255,61 @@ func (s *Service) EnablePublicTCP(ctx context.Context, project, name string, opt
 		return nil, fmt.Errorf("patch addon: %w", err)
 	}
 	return updated.Spec.PublicTCP, nil
+}
+
+const (
+	publicTCPClaimPrefix = "kuso-public-tcp-port-"
+	publicTCPClaimTTL    = 2 * time.Minute
+)
+
+// claimPublicTCPPort picks a free port and claims it in a ConfigMap. The CR
+// write is per addon, so it can't stop two replicas giving one port to two
+// addons, and Traefik would then route one's clients to the other. A claim
+// whose addon doesn't hold the port after a while is free again.
+func (s *Service) claimPublicTCPPort(ctx context.Context, lo, hi int32, inUse map[int32]bool, addon string) (int32, error) {
+	if s.Kube.Clientset == nil {
+		return 0, errors.New("no kube client")
+	}
+	cms := s.Kube.Clientset.CoreV1().ConfigMaps(s.Namespace)
+	for p := lo; p <= hi; p++ {
+		if inUse[p] {
+			continue
+		}
+		claim := &corev1.ConfigMap{
+			ObjectMeta: metav1.ObjectMeta{
+				Name: publicTCPClaimPrefix + strconv.Itoa(int(p)), Namespace: s.Namespace,
+				Labels: map[string]string{"app.kubernetes.io/managed-by": "kuso-server"},
+			},
+			Data: map[string]string{"addon": addon, "at": time.Now().UTC().Format(time.RFC3339)},
+		}
+		_, err := cms.Create(ctx, claim, metav1.CreateOptions{})
+		if err == nil {
+			return p, nil
+		}
+		if !apierrors.IsAlreadyExists(err) {
+			return 0, fmt.Errorf("claim port %d: %w", p, err)
+		}
+		cur, err := cms.Get(ctx, claim.Name, metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return 0, fmt.Errorf("read claim of port %d: %w", p, err)
+		}
+		if at, err := time.Parse(time.RFC3339, cur.Data["at"]); err == nil && cur.Data["addon"] != addon && time.Since(at) < publicTCPClaimTTL {
+			continue
+		}
+		claim.ResourceVersion = cur.ResourceVersion
+		_, err = cms.Update(ctx, claim, metav1.UpdateOptions{})
+		if apierrors.IsConflict(err) || apierrors.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return 0, fmt.Errorf("claim port %d: %w", p, err)
+		}
+		return p, nil
+	}
+	return 0, ErrPublicTCPPoolExhausted
 }
 
 // restrictPublicTCP applies opts to an addon whose port is already
