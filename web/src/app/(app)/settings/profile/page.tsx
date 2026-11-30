@@ -18,6 +18,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { ErrorBoundary } from "@/components/shared/ErrorBoundary";
 import { SettingsPage, SettingsPageLoading } from "@/components/settings/SettingsPage";
 import { SettingsField, SettingsNotice, SettingsSection } from "@/components/settings/SettingsSection";
+import { TwoFactorSection } from "@/components/settings/TwoFactorSection";
 import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
 import { Save, KeyRound, ImageUp } from "lucide-react";
@@ -189,7 +190,7 @@ function ProfilePage() {
   const initial = (fullName?.[0] ?? user?.username?.[0] ?? user?.email?.[0] ?? "U").toUpperCase();
 
   return (
-    <SettingsPage title="Profile" description="Your name, email, avatar and password.">
+    <SettingsPage title="Profile" description="Your name, email, avatar, password and two-factor login.">
       <SettingsSection
         title="Avatar"
         description="Shown in the top bar and next to your actions in the activity log."
@@ -297,6 +298,8 @@ function ProfilePage() {
           </div>
         </SettingsSection>
       </form>
+
+      <TwoFactorSection />
     </SettingsPage>
   );
 }
