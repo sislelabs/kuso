@@ -1,4 +1,5 @@
 import type { Revision } from "./api";
+import { changedNames } from "./describe";
 
 // What a revision changed: the top-level keys of a PATCH snapshot
 // ({patch:{healthcheck:…}}), or the op of a whole-list snapshot
@@ -38,17 +39,24 @@ export function isConfigChange(rev: Revision): boolean {
 
 export const revertedId = (rev: Revision): string => snapshotField(rev, "revertOf");
 
-// laterVarChanges counts the variable changes an undo of rev takes back
-// with it. Revisions of one applied set share an undo entry and count once.
-export function laterVarChanges(rev: Revision, history: readonly Revision[]): number {
-  const own = snapshotField(rev, "undo");
-  const sets = new Set<string>();
-  for (const r of history) {
-    if (r.kind !== rev.kind || r.name !== rev.name || !isVarChange(r) || at(r) <= at(rev)) continue;
-    const id = snapshotField(r, "undo") || r.id;
-    if (id !== own) sets.add(id);
+// mergeVarSets folds the revisions of one deployed set of variables, which
+// are stored one per kind of storage and undone together, into one row.
+export function mergeVarSets(revs: readonly Revision[]): Revision[] {
+  const out: Revision[] = [];
+  const at = new Map<string, number>();
+  for (const r of revs) {
+    const undo = isVarChange(r) ? snapshotField(r, "undo") : "";
+    const key = undo ? `${r.kind}/${r.name}/${undo}` : "";
+    const i = key ? at.get(key) : undefined;
+    if (i === undefined) {
+      if (key) at.set(key, out.length);
+      out.push(r);
+      continue;
+    }
+    const names = [...new Set([...changedNames(out[i]), ...changedNames(r)])].sort();
+    out[i] = { ...out[i], changedKeys: names, undoable: out[i].undoable && r.undoable };
   }
-  return sets.size;
+  return out;
 }
 
 // Service fields whose change replaces the pods. A field missing here never

@@ -99,6 +99,7 @@ type ProjectsAPI interface {
 	SetEnvMaintenance(ctx context.Context, project, service, envName string, req projects.EnvMaintenance) (*projects.EnvMaintenance, error)
 	SetEnvScopedVar(ctx context.Context, project, service, envName, name string, req projects.SetEnvVarRequest) (*kube.KusoEnvironment, error)
 	PlanVarUndo(ctx context.Context, project, service, env string, revs []projects.VarRevision) (*projects.VarUndo, error)
+	VarUndoChanges(ctx context.Context, u *projects.VarUndo) ([]projects.VarUndoChange, error)
 	ApplyVarUndo(ctx context.Context, u *projects.VarUndo) error
 	UndoableVarHistory(ctx context.Context, project, service string) (map[string]bool, error)
 	UnsetEnvScopedVar(ctx context.Context, project, service, envName, name string) (*kube.KusoEnvironment, error)

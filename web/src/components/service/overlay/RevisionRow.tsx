@@ -1,11 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { toastError } from "@/lib/errors";
+import { describeError, toastError } from "@/lib/errors";
 import { ChevronDown, Undo2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
-import { describeRevision, isVarChange, laterVarChanges, useRevertRevision, useUndoRevision, type Revision, type RolloutOutcome } from "@/features/revisions";
+import { describeRevision, isVarChange, planUndoRevision, useRevertRevision, useUndoRevision, changedNames, type Revision, type RolloutOutcome, type VarUndoChange } from "@/features/revisions";
 import { relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { RevisionDiff } from "./RevisionChanges";
@@ -78,7 +79,16 @@ export function RevisionRow({
   const revert = vars ? undoVars : replay;
   const revertable = vars ? !!revision.undoable : v.revertable;
   const action = vars ? "Undo" : "Revert";
-  const later = vars ? laterVarChanges(revision, history ?? []) : 0;
+  // Undoing goes back to the state before this change, so later changes go
+  // too: ask the server for the exact list before offering it.
+  const plan = useQuery({
+    queryKey: ["projects", project, "revisions", revision.id, "undo-plan"],
+    queryFn: () => planUndoRevision(project, revision.id),
+    enabled: open && vars,
+    staleTime: 0,
+    retry: false,
+    meta: { skipGlobalErrorToast: true },
+  });
   const meta = [
     v.detail,
     revision.actor ? `by ${revision.actor}` : "",
@@ -142,22 +152,64 @@ export function RevisionRow({
         destructive={false}
         confirmLabel={action}
         body={
-          <span>
-            {vars ? "Restores the variables as they were before this change" : "Restores the config as it was after this change"}
-            {revision.summary ? (
-              <>
-                {" "}(<span className="font-mono">{revision.summary}</span>)
-              </>
-            ) : null}
-            .
-            {later > 0 && ` ${later} later variable change${later === 1 ? " is" : "s are"} undone with it.`}
-          </span>
+          vars ? (
+            <UndoPlan plan={plan} own={changedNames(revision)} oneEnv={revision.kind === "environment"} />
+          ) : (
+            <span>
+              Puts back the settings this change saved
+              {revision.summary && revision.summary !== "patch" ? (
+                <>
+                  {" "}(<span className="font-mono">{revision.summary}</span>)
+                </>
+              ) : null}
+              . Other settings keep their current values. Pods restart if one of them needs it.
+            </span>
+          )
         }
         pending={revert.isPending}
         onConfirm={onConfirm}
         onCancel={() => setOpen(false)}
       />
     </li>
+  );
+}
+
+const UNDO_VERB: Record<VarUndoChange["action"], string> = {
+  add: "Comes back",
+  change: "Goes back to its earlier value",
+  remove: "Is removed",
+};
+
+// UndoPlan lists every variable the undo touches, the ones later changes
+// set marked as such.
+function UndoPlan({
+  plan,
+  own,
+  oneEnv,
+}: {
+  plan: UseQueryResult<VarUndoChange[]>;
+  own: readonly string[];
+  oneEnv: boolean;
+}) {
+  if (plan.isPending) return <span>Working out what changes…</span>;
+  if (plan.isError) return <span className="text-[var(--error)]">{describeError(plan.error, "Couldn't work out what changes.")}</span>;
+  if (plan.data.length === 0) return <span>The variables already are as they were.</span>;
+  return (
+    <div className="space-y-2">
+      <p>Puts the variables back to how they were before this change:</p>
+      <ul className="space-y-1">
+        {plan.data.map((c) => (
+          <li key={c.name} className="flex flex-wrap items-baseline gap-x-2">
+            <span className="font-mono text-[var(--text-primary)]">{c.name}</span>
+            <span>
+              {UNDO_VERB[c.action]}
+              {own.length > 0 && !own.includes(c.name) ? " (changed later)" : ""}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p>{oneEnv ? "This environment's pods restart once." : "The service's pods restart once, in every environment."}</p>
+    </div>
   );
 }
 

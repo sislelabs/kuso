@@ -46,6 +46,7 @@ import {
   useReverting,
   useRevisions,
   type ImageRelease,
+  mergeVarSets,
 } from "@/features/revisions";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import type { KusoEnvironment } from "@/types/projects";
@@ -504,7 +505,7 @@ function DeployList({
     !firstDeploy && succeededCount === 1 && live && live.id === newest?.id && health?.tone === "ok" && !!url && recentlyFinished(live, 30);
 
   const history = visible.filter((b) => b.id !== liveId && !(firstDeploy && b.id === newest?.id));
-  const revisions = [...(serviceRevs.data ?? []), ...(envRevs.data ?? [])];
+  const revisions = mergeVarSets([...(serviceRevs.data ?? []), ...(envRevs.data ?? [])]);
   const outcome = configRolloutOutcome(revisions, env);
   const timeline = groupRevisionRuns(interleaveTimeline(history, filter === "builds" ? [] : revisions));
   const liveIdx = live ? builds.indexOf(live) : -1;
@@ -1068,7 +1069,7 @@ function ImageReleaseHistory({
     return <QueryErrorState what="release history" error={serviceRevs.error} onRetry={() => void serviceRevs.refetch()} />;
   }
   // Env revisions carry this env's own image rollbacks.
-  const { releases: all, other: config } = imageReleases([...(serviceRevs.data ?? []), ...(envRevs.data ?? [])], image);
+  const { releases: all, other: config } = imageReleases(mergeVarSets([...(serviceRevs.data ?? []), ...(envRevs.data ?? [])]), image);
   const live = liveImagesOf(env?.metadata?.annotations);
   // A release that never became ready stays its own row: folding it into
   // "N earlier switches" after a rollback would hide the failure.
