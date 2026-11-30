@@ -50,6 +50,8 @@ type Claims struct {
 	UserGroups  []string `json:"userGroups"`
 	Permissions []string `json:"permissions"`
 	Strategy    string   `json:"strategy"`
+	// Scope is nil for sessions and unrestricted tokens.
+	Scope *TokenScope `json:"scope,omitempty"`
 
 	jwt.RegisteredClaims
 }
@@ -130,6 +132,11 @@ type signingKey struct {
 	secret []byte
 }
 
+// scopedKidSuffix marks scoped tokens in the kid header. A server from
+// before scopes existed would ignore the claim and grant the owner's full
+// authority; it rejects the unknown kid instead.
+const scopedKidSuffix = ".scoped"
+
 // KeyID is the `kid` header stamped on tokens signed with secret: a
 // truncated SHA-256 of the secret under a fixed label, so it names the
 // key without revealing it.
@@ -192,6 +199,7 @@ func (i *Issuer) verificationKeys(t *jwt.Token) (any, error) {
 	if !ok {
 		return nil, errors.New("auth: kid header is not a string")
 	}
+	kid, _ = strings.CutSuffix(kid, scopedKidSuffix)
 	if kid == i.kid {
 		return i.secret, nil
 	}
@@ -230,6 +238,9 @@ func (i *Issuer) signWith(c Claims, expiresAt time.Time, omitExp bool) (string, 
 		c.ExpiresAt = jwt.NewNumericDate(expiresAt)
 	}
 	c.Subject = c.UserID
+	if c.Scope != nil {
+		c.Permissions = []string{}
+	}
 	// Always emit a JTI (JWT ID). Revocation lives keyed on this in
 	// the RevokedToken table; without one, logout / role-demotion /
 	// leaked-CLI-token can't invalidate a specific bearer. 16 random
@@ -245,6 +256,9 @@ func (i *Issuer) signWith(c Claims, expiresAt time.Time, omitExp bool) (string, 
 
 	tok := jwt.NewWithClaims(jwt.SigningMethodHS256, c)
 	tok.Header["kid"] = i.kid
+	if c.Scope != nil {
+		tok.Header["kid"] = i.kid + scopedKidSuffix
+	}
 	signed, err := tok.SignedString(i.secret)
 	if err != nil {
 		return "", fmt.Errorf("auth: sign: %w", err)
@@ -271,6 +285,13 @@ func (i *Issuer) Verify(tokenStr string) (*Claims, error) {
 	if !tok.Valid {
 		return nil, errors.New("auth: token invalid")
 	}
+	kid, _ := tok.Header["kid"].(string)
+	if strings.HasSuffix(kid, scopedKidSuffix) != (c.Scope != nil) {
+		return nil, errors.New("auth: token scope does not match its kid")
+	}
+	if c.Scope != nil {
+		c.Permissions = []string{}
+	}
 	return &c, nil
 }
 
@@ -288,6 +309,7 @@ func (i *Issuer) SignWSTicket(c Claims, path string) (string, error) {
 	t := Claims{
 		UserID: c.UserID, Username: c.Username, Role: c.Role,
 		UserGroups: c.UserGroups, Permissions: c.Permissions, Strategy: c.Strategy,
+		Scope: c.Scope,
 	}
 	t.Audience = jwt.ClaimStrings{wsTicketAudPrefix + path}
 	return i.signWith(t, time.Now().Add(WSTicketTTL), false)

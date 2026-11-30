@@ -8,6 +8,10 @@ import "github.com/go-resty/resty/v2"
 type CreateTokenRequest struct {
 	Name      string `json:"name"`
 	ExpiresAt string `json:"expiresAt"` // RFC3339
+	// Access is read, deploy or full; "" is full.
+	Access string `json:"access,omitempty"`
+	// Projects limits the token; empty is every project its owner can reach.
+	Projects []string `json:"projects,omitempty"`
 }
 
 func (k *KusoClient) ListTokens() (*resty.Response, error) {

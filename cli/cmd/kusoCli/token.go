@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/go-resty/resty/v2"
@@ -36,6 +37,8 @@ var (
 	tokenCreateName    string
 	tokenCreateExpires string
 	tokenCreateUser    string
+	tokenCreateAccess  string
+	tokenCreateProject []string
 	tokenRevokeYes     bool
 	tokenRevokeAny     bool
 	tokenListAll       bool
@@ -46,9 +49,17 @@ var tokenCreateCmd = &cobra.Command{
 	Args:  cobra.NoArgs,
 	Short: "Create a new API token. Prints the token ONCE — save it.",
 	Long: `Create a long-lived API token for yourself, or with --user for
-another user (admin). The token carries that user's permissions and is
-capped at one year.`,
-	Example: `  kuso token create --name 'github-actions' --expires 90d
+another user (admin), capped at one year.
+
+--access narrows what it may do, --project where. Either way the token
+never gets more than its owner currently has:
+  read     status, builds, logs and metrics; no env values or secrets
+  deploy   read, plus build, cancel, restart, rollback
+  full     everything its owner can do (default)
+A token limited by --access or --project can't manage tokens, users or
+the instance.`,
+	Example: `  kuso token create --name 'github-actions' --access deploy --project shop
+  kuso token create --name agent --access read
   kuso token create --name ci --expires 2027-01-01
   kuso token create --name deploy-bot --user clx0abc123`,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -62,9 +73,18 @@ capped at one year.`,
 		if err != nil {
 			return err
 		}
+		switch tokenCreateAccess {
+		case "read", "deploy", "full":
+		default:
+			return fmt.Errorf("--access must be read, deploy or full, got %q", tokenCreateAccess)
+		}
 		req := kusoApi.CreateTokenRequest{
 			Name:      tokenCreateName,
 			ExpiresAt: exp.Format(time.RFC3339),
+			Projects:  tokenCreateProject,
+		}
+		if tokenCreateAccess != "full" || len(tokenCreateProject) > 0 {
+			req.Access = tokenCreateAccess
 		}
 		var resp *resty.Response
 		if tokenCreateUser != "" {
@@ -76,16 +96,22 @@ capped at one year.`,
 			return err
 		}
 		var data struct {
-			Name      string `json:"name"`
-			Token     string `json:"token"`
-			ExpiresAt string `json:"expiresAt"`
+			Name      string   `json:"name"`
+			Token     string   `json:"token"`
+			ExpiresAt string   `json:"expiresAt"`
+			Access    string   `json:"access"`
+			Projects  []string `json:"projects"`
 		}
 		// The token is shown exactly once — a swallowed decode error
 		// here would print an empty token and lose it forever.
 		if err := json.Unmarshal(resp.Body(), &data); err != nil {
 			return fmt.Errorf("decode response: %w", err)
 		}
-		fmt.Printf("Token %q created. Expires %s.\n\n", data.Name, data.ExpiresAt)
+		// A server from before scopes ignores them and issues a full token.
+		if req.Access != "" && (data.Access != req.Access || !sameProjects(data.Projects, req.Projects)) {
+			return fmt.Errorf("the server ignored --access/--project and issued a full token, not shown here: revoke %q ('kuso token list', 'kuso token revoke <id>') and upgrade the server", data.Name)
+		}
+		fmt.Printf("Token %q created with %s. Expires %s.\n\n", data.Name, scopeText(data.Access, data.Projects), data.ExpiresAt)
 		fmt.Println("  --- This token is shown ONCE. Save it now. ---")
 		fmt.Println()
 		fmt.Println(data.Token)
@@ -126,11 +152,12 @@ var tokenListCmd = &cobra.Command{
 			// No LAST USED column: the server never records token use
 			// (the Token."lastUsed" column is never written), so it was
 			// always blank.
-			t.SetHeader([]string{"ID", "NAME", "CREATED", "EXPIRES"})
+			t.SetHeader([]string{"ID", "NAME", "SCOPE", "CREATED", "EXPIRES"})
 			for _, tok := range items {
 				t.Append([]string{
 					asString(tok["id"]),
 					asString(tok["name"]),
+					tokenScopeText(tok),
 					asString(tok["createdAt"]),
 					asString(tok["expiresAt"]),
 				})
@@ -181,6 +208,43 @@ var tokenRevokeCmd = &cobra.Command{
 	},
 }
 
+func sameProjects(got, want []string) bool {
+	seen := map[string]bool{}
+	for _, p := range want {
+		seen[p] = true
+	}
+	if len(got) != len(seen) {
+		return false
+	}
+	for _, p := range got {
+		if !seen[p] {
+			return false
+		}
+	}
+	return true
+}
+
+func scopeText(access string, projects []string) string {
+	if access == "" {
+		access = "full" // a server from before scopes
+	}
+	if len(projects) == 0 {
+		return access + " access"
+	}
+	return access + " access to " + strings.Join(projects, ", ")
+}
+
+// tokenScopeText is the SCOPE cell of a token list row.
+func tokenScopeText(tok map[string]any) string {
+	var projects []string
+	if list, ok := tok["projects"].([]any); ok {
+		for _, p := range list {
+			projects = append(projects, asString(p))
+		}
+	}
+	return scopeText(asString(tok["access"]), projects)
+}
+
 // listAllTokens renders GET /api/tokens: every user's tokens.
 func listAllTokens() error {
 	resp, err := api.ListAllTokens()
@@ -195,13 +259,14 @@ func listAllTokens() error {
 		return jsonOut(items)
 	}
 	t := tablewriter.NewWriter(os.Stdout)
-	t.SetHeader([]string{"ID", "USER", "NAME", "ACTIVE", "CREATED", "EXPIRES"})
+	t.SetHeader([]string{"ID", "USER", "NAME", "SCOPE", "ACTIVE", "CREATED", "EXPIRES"})
 	for _, tok := range items {
 		user, _ := tok["user"].(map[string]any)
 		t.Append([]string{
 			asString(tok["id"]),
 			asString(user["username"]),
 			asString(tok["name"]),
+			tokenScopeText(tok),
 			boolText(tok["isActive"]),
 			asString(tok["createdAt"]),
 			asString(tok["expiresAt"]),
@@ -253,5 +318,7 @@ func init() {
 	tokenRevokeCmd.Flags().BoolVarP(&tokenRevokeYes, "yes", "y", false, "skip the confirmation prompt")
 	tokenRevokeCmd.Flags().BoolVar(&tokenRevokeAny, "any", false, "revoke any user's token by id (admin)")
 	tokenListCmd.Flags().BoolVar(&tokenListAll, "all", false, "list every user's tokens (admin)")
+	tokenCreateCmd.Flags().StringVar(&tokenCreateAccess, "access", "full", "what the token may do: read, deploy or full")
+	tokenCreateCmd.Flags().StringArrayVar(&tokenCreateProject, "project", nil, "limit the token to this project (repeatable)")
 	tokenCreateCmd.Flags().StringVar(&tokenCreateUser, "user", "", "issue the token for this user id instead of yourself (admin)")
 }

@@ -168,14 +168,26 @@ func (h *AdminHandler) Profile(w http.ResponseWriter, r *http.Request) {
 	// back to empty (the server gates still enforce; UI just hides).
 	instanceRole := ""
 	projectRoles := map[string]string{}
-	adminAll := auth.Has(claims.Permissions, auth.PermSettingsAdmin)
+	adminAll := auth.CallerIsInstanceAdmin(claims)
 	if tenancy, terr := h.DB.ListUserTenancyCached(ctx, claims.UserID); terr == nil {
-		instanceRole = string(tenancy.InstanceRole)
+		if claims.Scope == nil {
+			instanceRole = string(tenancy.InstanceRole)
+		}
 		for _, m := range tenancy.ProjectMemberships {
-			projectRoles[m.Project] = string(m.Role)
+			if role := auth.CallerProjectRole(claims, tenancy, m.Project); role != "" {
+				projectRoles[m.Project] = string(role)
+			}
+		}
+		// An instance admin holds no membership rows to list.
+		if claims.Scope != nil {
+			for _, p := range claims.Scope.Projects {
+				if role := auth.CallerProjectRole(claims, tenancy, p); role != "" {
+					projectRoles[p] = string(role)
+				}
+			}
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	resp := map[string]any{
 		"id":           u.ID,
 		"username":     u.Username,
 		"email":        u.Email,
@@ -190,7 +202,11 @@ func (h *AdminHandler) Profile(w http.ResponseWriter, r *http.Request) {
 		// admin); the per-project map is then irrelevant to the client.
 		"adminAll":     adminAll,
 		"projectRoles": projectRoles,
-	})
+	}
+	if claims.Scope != nil {
+		resp["scope"] = claims.Scope
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (h *AdminHandler) ListRoles(w http.ResponseWriter, r *http.Request) {
@@ -232,14 +248,91 @@ func (h *AdminHandler) ListGroups(w http.ResponseWriter, r *http.Request) {
 // ---- tokens (current user) -----------------------------------------------
 
 type createTokenRequest struct {
-	Name      string `json:"name"`
-	ExpiresAt string `json:"expiresAt"`
+	Name      string   `json:"name"`
+	ExpiresAt string   `json:"expiresAt"`
+	Access    string   `json:"access"`
+	Projects  []string `json:"projects"`
 }
 
 type createTokenResponse struct {
 	Name      string `json:"name"`
 	Token     string `json:"token"`
 	ExpiresAt string `json:"expiresAt"`
+	tokenScopeView
+}
+
+// tokenScopeView is how every token answer shows a scope.
+type tokenScopeView struct {
+	Access   string   `json:"access"`
+	Projects []string `json:"projects"`
+}
+
+func viewTokenScope(s *auth.TokenScope) tokenScopeView {
+	if s == nil {
+		return tokenScopeView{Access: string(auth.AccessFull), Projects: []string{}}
+	}
+	projects := s.Projects
+	if projects == nil {
+		projects = []string{}
+	}
+	return tokenScopeView{Access: string(s.Access), Projects: projects}
+}
+
+// viewStoredScope shows a Token row's scope column. The column is display
+// only; the signed claim is what's enforced.
+func viewStoredScope(stored string) tokenScopeView {
+	if stored == "" {
+		return viewTokenScope(nil)
+	}
+	var s auth.TokenScope
+	if err := json.Unmarshal([]byte(stored), &s); err != nil {
+		return tokenScopeView{Access: "unknown", Projects: []string{}}
+	}
+	return viewTokenScope(&s)
+}
+
+func storedScope(s *auth.TokenScope) (string, error) {
+	if s == nil {
+		return "", nil
+	}
+	b, err := json.Marshal(s)
+	return string(b), err
+}
+
+// requestedTokenScope validates the scope of a token for ownerID. Naming
+// a project the owner can't reach is refused: the scope would never grant
+// it, so it is a typo. On false the response is already written.
+func requestedTokenScope(ctx context.Context, w http.ResponseWriter, d *db.DB, ownerID, access string, projects []string) (*auth.TokenScope, bool) {
+	scope, err := auth.NewTokenScope(access, projects)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return nil, false
+	}
+	if scope == nil || len(scope.Projects) == 0 {
+		return scope, true
+	}
+	tenancy, err := d.ListUserTenancyCached(ctx, ownerID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal")
+		return nil, false
+	}
+	for _, p := range scope.Projects {
+		if auth.ProjectRoleFor(tenancy, p) == "" {
+			writeErr(w, http.StatusBadRequest, "invalid token scope: the token's owner has no access to project "+strconv.Quote(p))
+			return nil, false
+		}
+	}
+	return scope, true
+}
+
+// requireUnscoped refuses callers holding a scoped token. The route table
+// already does; minting is the one place a miss would hand out authority.
+func requireUnscoped(w http.ResponseWriter, r *http.Request) bool {
+	if c, ok := auth.ClaimsFromContext(r.Context()); ok && c.Scope != nil {
+		writeErr(w, http.StatusForbidden, "forbidden: a scoped API token can't create API tokens")
+		return false
+	}
+	return true
 }
 
 // CreateMyToken issues a long-lived JWT for the current user and stores
@@ -250,7 +343,7 @@ func (h *AdminHandler) CreateMyToken(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
-	if !requireNotPending(r.Context(), w, h.DB) {
+	if !requireUnscoped(w, r) || !requireNotPending(r.Context(), w, h.DB) {
 		return
 	}
 	var req createTokenRequest
@@ -292,6 +385,18 @@ func (h *AdminHandler) CreateMyToken(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	ctx, cancel := adminCtx(r)
+	defer cancel()
+	scope, ok := requestedTokenScope(ctx, w, h.DB, claims.UserID, req.Access, req.Projects)
+	if !ok {
+		return
+	}
+	scopeCol, err := storedScope(scope)
+	if err != nil {
+		h.fail(w, "token scope", err)
+		return
+	}
+
 	id, err := newID()
 	if err != nil {
 		h.Logger.Error("token id", "err", err)
@@ -306,6 +411,7 @@ func (h *AdminHandler) CreateMyToken(w http.ResponseWriter, r *http.Request) {
 		UserGroups:  claims.UserGroups,
 		Permissions: claims.Permissions,
 		Strategy:    "token",
+		Scope:       scope,
 	}
 	// Pin the JWT jti to the Token row id so deleting the row can revoke
 	// the exact bearer (see DeleteMyToken → RevokeToken). Without this
@@ -328,22 +434,22 @@ func (h *AdminHandler) CreateMyToken(w http.ResponseWriter, r *http.Request) {
 		ExpiresAt: expiresAt,
 		IsActive:  true,
 		CreatedAt: time.Now().UTC(),
+		Scope:     scopeCol,
 	}
 	row.Name.Valid = true
 	row.Name.String = req.Name
 
-	ctx, cancel := adminCtx(r)
-	defer cancel()
 	if err := h.DB.CreateToken(ctx, row); err != nil {
 		h.fail(w, "create token", err)
 		return
 	}
 	auditAccess(r.Context(), h.Audit, "critical", "token.create", "token/"+id,
-		"minted API token "+strconv.Quote(req.Name)+" expiring "+expiresAt.UTC().Format(time.RFC3339))
+		"minted API token "+strconv.Quote(req.Name)+" with "+scope.String()+", expiring "+expiresAt.UTC().Format(time.RFC3339))
 	writeJSON(w, http.StatusOK, createTokenResponse{
-		Name:      req.Name,
-		Token:     jwt,
-		ExpiresAt: expiresAt.UTC().Format(time.RFC3339),
+		Name:           req.Name,
+		Token:          jwt,
+		ExpiresAt:      expiresAt.UTC().Format(time.RFC3339),
+		tokenScopeView: viewTokenScope(scope),
 	})
 }
 
@@ -365,7 +471,10 @@ func (h *AdminHandler) ListMyTokens(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]map[string]any, 0, len(rows))
 	for _, t := range rows {
+		scope := viewStoredScope(t.Scope)
 		out = append(out, map[string]any{
+			"access":    scope.Access,
+			"projects":  scope.Projects,
 			"id":        t.ID,
 			"name":      nullStr(t.Name),
 			"createdAt": t.CreatedAt.UTC().Format(time.RFC3339),

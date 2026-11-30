@@ -208,6 +208,9 @@ func (h *AuthHandler) Session(w http.ResponseWriter, r *http.Request) {
 		"userGroups":      claims.UserGroups,
 		"permissions":     claims.Permissions,
 	}
+	if claims.Scope != nil {
+		resp["scope"] = claims.Scope
+	}
 	if h.Config != nil {
 		feats := h.Config.Features()
 		// Field names match what the TS server emits so the Vue client's

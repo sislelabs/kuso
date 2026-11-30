@@ -23,6 +23,8 @@ import {
 import { relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { SettingsField, SettingsSection, SettingsSelect } from "./SettingsSection";
+import { TokenScopeChip, TokenScopeFields } from "./TokenScope";
+import { FULL_SCOPE, type TokenScope } from "@/features/profile/token-scope";
 
 // The server clamps every token to 365 days, admin-issued ones included.
 const EXPIRY_DAYS = [30, 90, 365] as const;
@@ -37,6 +39,7 @@ export function AdminTokensSection() {
   const [filterUser, setFilterUser] = useState("");
   const [userId, setUserId] = useState("");
   const [name, setName] = useState("");
+  const [scope, setScope] = useState<TokenScope>(FULL_SCOPE);
   const [days, setDays] = useState<(typeof EXPIRY_DAYS)[number]>(90);
   const [issued, setIssued] = useState<(IssuedToken & { username: string }) | null>(null);
   const [copied, setCopied] = useState(false);
@@ -51,15 +54,16 @@ export function AdminTokensSection() {
 
   const issue = useMutation({
     meta: { skipGlobalErrorToast: true },
-    mutationFn: (v: { userId: string; name: string; expiresAt: string }) =>
-      issueTokenForUser(v.userId, v.name, v.expiresAt),
+    mutationFn: (v: { userId: string; name: string; expiresAt: string; scope: TokenScope }) =>
+      issueTokenForUser(v.userId, v.name, v.expiresAt, v.scope),
     onSuccess: (r) => {
       const who = users.data?.find((u) => u.id === userId)?.username ?? userId;
       setIssued({ ...r, username: who });
       setName("");
-      void invalidate();
+      setScope(FULL_SCOPE);
     },
     onError: (e) => toastError(e, "Failed to issue token"),
+    onSettled: () => void invalidate(),
   });
 
   const revoke = useMutation({
@@ -92,6 +96,7 @@ export function AdminTokensSection() {
       userId,
       name: name.trim(),
       expiresAt: new Date(Date.now() + days * 86400_000).toISOString(),
+      scope,
     });
   };
 
@@ -113,8 +118,7 @@ export function AdminTokensSection() {
           All users&apos; tokens
         </h2>
         <p className="mt-1 max-w-2xl text-sm text-[var(--text-secondary)]">
-          Admin view (user:write). A token carries its user&apos;s permissions as of when it was issued; revoke and
-          re-issue after changing someone&apos;s role.
+          Admin view (user:write). A token follows its user&apos;s current permissions, narrowed by its scope.
         </p>
       </div>
 
@@ -163,6 +167,7 @@ export function AdminTokensSection() {
               />
             </SettingsField>
           </div>
+          <TokenScopeFields idPrefix="admin-token" value={scope} onChange={setScope} />
           <SettingsField label="Expires in">
             <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Expires in">
               {EXPIRY_DAYS.map((d) => (
@@ -249,6 +254,7 @@ export function AdminTokensSection() {
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
                       <span className="font-medium text-[var(--text-primary)]">{t.name || "(unnamed)"}</span>
                       <span className="text-[var(--text-secondary)]">{t.user.username}</span>
+                      <TokenScopeChip token={t} />
                       {(expired || !t.isActive) && (
                         <span className="rounded bg-[var(--bg-tertiary)] px-1.5 py-0.5 text-xs text-[var(--text-tertiary)]">
                           {expired ? "Expired" : "Inactive"}

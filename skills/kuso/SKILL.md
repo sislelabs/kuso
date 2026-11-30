@@ -1161,7 +1161,7 @@ kuso upgrade --version vX.Y.Z                   # upgrades the SERVER, not the C
 kuso upgrade status --wait                      # block on a running update (started anywhere); non-zero on failure
 kuso revision list <project> <kind> <name>      # kind ∈ {service, environment, addon, cron}
 kuso revision revert <project> <id>             # replay an old snapshot
-kuso token create --name ci --expires 90d       # long-lived API token (printed ONCE)
+kuso token create --name ci --access deploy --project shop   # scoped API token (printed ONCE); --access read|deploy|full
 
 # Admin-only (settings:admin role)
 kuso db sql|tables|columns|rows <p> <addon> ... # read-only SQL browser (postgres + clickhouse)

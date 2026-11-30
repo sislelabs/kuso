@@ -54,7 +54,10 @@ func (h *TokensAdminHandler) ListAll(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]map[string]any, 0, len(rows))
 	for _, t := range rows {
+		scope := viewStoredScope(t.Scope)
 		out = append(out, map[string]any{
+			"access":    scope.Access,
+			"projects":  scope.Projects,
 			"id":        t.ID,
 			"name":      nullStr(t.Name),
 			"createdAt": t.CreatedAt.UTC().Format(time.RFC3339),
@@ -69,15 +72,12 @@ func (h *TokensAdminHandler) ListAll(w http.ResponseWriter, r *http.Request) {
 }
 
 // IssueForUser mints a token JWT for an arbitrary user. Admin-only.
-// Body shape mirrors the user-self path: {name, expiresAt}.
+// Body shape mirrors the user-self path: {name, expiresAt, access, projects}.
 func (h *TokensAdminHandler) IssueForUser(w http.ResponseWriter, r *http.Request) {
-	if !requireUserWrite(w, r) {
+	if !requireUnscoped(w, r) || !requireUserWrite(w, r) {
 		return
 	}
-	var req struct {
-		Name      string `json:"name"`
-		ExpiresAt string `json:"expiresAt"`
-	}
+	var req createTokenRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Name == "" {
 		writeErr(w, http.StatusBadRequest, "name required")
 		return
@@ -121,6 +121,16 @@ func (h *TokensAdminHandler) IssueForUser(w http.ResponseWriter, r *http.Request
 		}
 		return
 	}
+	scope, ok := requestedTokenScope(ctx, w, h.DB, user.ID, req.Access, req.Projects)
+	if !ok {
+		return
+	}
+	scopeCol, err := storedScope(scope)
+	if err != nil {
+		h.Logger.Error("token scope", "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal")
+		return
+	}
 	roleName, _ := h.DB.UserRoleName(ctx, user.ID)
 	if roleName == "" {
 		roleName = "none"
@@ -144,6 +154,7 @@ func (h *TokensAdminHandler) IssueForUser(w http.ResponseWriter, r *http.Request
 	tokenClaims := auth.Claims{
 		UserID: user.ID, Username: user.Username, Role: roleName,
 		UserGroups: groups, Permissions: perms, Strategy: "token",
+		Scope: scope,
 	}
 	tokenClaims.ID = id
 	jwt, err := h.Issuer.SignWithExpiry(tokenClaims, expiresAt)
@@ -158,6 +169,7 @@ func (h *TokensAdminHandler) IssueForUser(w http.ResponseWriter, r *http.Request
 		ExpiresAt: expiresAt,
 		IsActive:  true,
 		CreatedAt: time.Now().UTC(),
+		Scope:     scopeCol,
 	}
 	row.Name.Valid = true
 	row.Name.String = req.Name
@@ -171,11 +183,12 @@ func (h *TokensAdminHandler) IssueForUser(w http.ResponseWriter, r *http.Request
 		Severity: "warn",
 		Action:   "token.issue",
 		Resource: "token/" + id,
-		Message: fmt.Sprintf("issued API token %q for user %q (%s) expires=%s",
-			req.Name, user.Username, user.ID, expiresAt.UTC().Format(time.RFC3339)),
+		Message: fmt.Sprintf("issued API token %q for user %q (%s) with %s expires=%s",
+			req.Name, user.Username, user.ID, scope, expiresAt.UTC().Format(time.RFC3339)),
 	})
-	writeJSON(w, http.StatusOK, map[string]any{
-		"name": req.Name, "token": jwt, "expiresAt": expiresAt.UTC().Format(time.RFC3339),
+	writeJSON(w, http.StatusOK, createTokenResponse{
+		Name: req.Name, Token: jwt, ExpiresAt: expiresAt.UTC().Format(time.RFC3339),
+		tokenScopeView: viewTokenScope(scope),
 	})
 }
 

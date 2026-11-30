@@ -332,7 +332,7 @@ func requireProjectAccess(
 		return false
 	}
 	// Admins see everything.
-	if auth.Has(claims.Permissions, auth.PermSettingsAdmin) {
+	if auth.CallerIsInstanceAdmin(claims) {
 		return true
 	}
 	if dbConn == nil {
@@ -351,7 +351,7 @@ func requireProjectAccess(
 		writeErr(w, http.StatusForbidden, "forbidden")
 		return false
 	}
-	role := auth.ProjectRoleFor(tenancy, project)
+	role := auth.CallerProjectRole(claims, tenancy, project)
 	if role == "" {
 		writeErr(w, http.StatusForbidden, "forbidden")
 		return false
@@ -374,7 +374,7 @@ func callerHasProjectPerm(ctx context.Context, dbConn *db.DB, project string, wa
 	if !ok {
 		return false
 	}
-	if auth.Has(claims.Permissions, auth.PermSettingsAdmin) {
+	if auth.CallerIsInstanceAdmin(claims) {
 		return true // instance admin → admin on every project
 	}
 	if dbConn == nil {
@@ -384,7 +384,7 @@ func callerHasProjectPerm(ctx context.Context, dbConn *db.DB, project string, wa
 	if err != nil {
 		return false
 	}
-	return auth.HasProjectPerm(auth.ProjectRoleFor(tenancy, project), want)
+	return auth.CallerHasProjectPerm(claims, tenancy, project, want)
 }
 
 // callerCanReadSecrets — may the caller see env VALUES / addon

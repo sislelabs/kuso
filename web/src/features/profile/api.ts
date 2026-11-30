@@ -1,4 +1,11 @@
 import { api } from "@/lib/api-client";
+import {
+  assertScopeApplied,
+  FULL_SCOPE,
+  scopeRequest,
+  type TokenScope,
+  type TokenScopeFields,
+} from "./token-scope";
 import type { UserProfile } from "@/types/api";
 
 export async function getMyProfile(): Promise<UserProfile> {
@@ -32,7 +39,7 @@ export async function resetUserPassword(userId: string, password: string): Promi
   });
 }
 
-export interface TokenSummary {
+export interface TokenSummary extends TokenScopeFields {
   id: string;
   name: string;
   createdAt: string;
@@ -40,7 +47,7 @@ export interface TokenSummary {
   isActive: boolean;
 }
 
-export interface IssueTokenResponse {
+export interface IssueTokenResponse extends TokenScopeFields {
   name: string;
   token: string;
   expiresAt: string;
@@ -54,9 +61,14 @@ export async function listMyTokens(): Promise<TokenSummary[]> {
 // the JWT exp claim and stores a 100y sentinel in the DB row.
 export async function issueMyToken(
   name: string,
-  expiresAt: string
+  expiresAt: string,
+  scope: TokenScope = FULL_SCOPE
 ): Promise<IssueTokenResponse> {
-  return api("/api/tokens/my", { method: "POST", body: { name, expiresAt } });
+  const issued = await api<IssueTokenResponse>("/api/tokens/my", {
+    method: "POST",
+    body: { name, expiresAt, ...scopeRequest(scope) },
+  });
+  return assertScopeApplied(scope, issued);
 }
 
 export async function revokeMyToken(id: string): Promise<void> {

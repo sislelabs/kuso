@@ -73,6 +73,10 @@ func authenticateWS(w http.ResponseWriter, r *http.Request, issuer *auth.Issuer)
 		return nil, nil, false
 	}
 	issuer.ResolvePermissions(r.Context(), claims)
+	if err := auth.CheckTokenScope(r, claims); err != nil {
+		writeErr(w, http.StatusForbidden, "forbidden: "+err.Error())
+		return nil, nil, false
+	}
 	// Echo the subprotocol the client offered so the handshake settles
 	// (browsers and Traefik reject a reply naming one it didn't offer).
 	resp := http.Header{}
@@ -118,6 +122,10 @@ func WSTicket(issuer *auth.Issuer) http.HandlerFunc {
 		}
 		if !strings.HasPrefix(body.Path, "/ws/") || strings.ContainsAny(body.Path, "?#") || strings.Contains(body.Path, "..") {
 			writeErr(w, http.StatusBadRequest, "path must be a /ws/ route without a query")
+			return
+		}
+		if err := claims.CheckWSPath(body.Path); err != nil {
+			writeErr(w, http.StatusForbidden, "forbidden: "+err.Error())
 			return
 		}
 		tok, err := issuer.SignWSTicket(*claims, body.Path)

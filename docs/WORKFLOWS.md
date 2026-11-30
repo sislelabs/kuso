@@ -156,17 +156,36 @@ Conventions:
 
 ### `GET /api/tokens/my` ✅
 - The current user's tokens.
-- Response: `[{ id, name, createdAt, expiresAt, isActive }]`.
+- Response: `[{ id, name, access, projects, createdAt, expiresAt, isActive }]`.
 
 ### `POST /api/tokens/my` ✅
-- Body: `{ name, expiresAt }` (RFC 3339).
-- Response: `{ name, token, expiresAt }`. The JWT is only returned here;
-  the row stores metadata, never the secret.
+- Body: `{ name, expiresAt, access?, projects? }` (`expiresAt` is RFC 3339).
+  - `access`: `read`, `deploy` or `full` (default).
+  - `projects`: names the token is limited to; empty means every project the
+    owner can reach.
+- Response: `{ name, token, expiresAt, access, projects }`. The JWT is only
+  returned here; the row stores metadata, never the secret.
+- The scope is in the signed token and can't be changed after issue. A token
+  gets its scope or its owner's current permissions, whichever is less.
+
+| Access   | Allows                                                                 |
+| -------- | ---------------------------------------------------------------------- |
+| `read`   | Status, builds, logs, errors and metrics. No env values, secrets, exports, crons, runs, shell or SQL. |
+| `deploy` | `read`, plus build, cancel, retry release, rollback and restart.        |
+| `full`   | Everything the owner can do, or everything in `projects` if set.        |
+
+- A token with `read` or `deploy` access, or with `projects`, can't manage
+  tokens, users, groups, grants or the instance, whoever owns it. Port-forward,
+  addon consoles and the `/api/kubernetes` routes are closed to it too.
+- Other calls answer 403 with the scope they need. The route table is
+  `server-go/internal/auth/scope_routes.go`; a route missing from it is refused.
+- Logs are readable at every access level, so anything an app prints is too.
+- Servers older than this feature reject scoped tokens with 401.
 
 ### `DELETE /api/tokens/my/{id}` ✅
 
 ### `GET /api/tokens` ✅ (admin)
-- All tokens with `{ user: {id, username, email} }` join.
+- All tokens with `{ user: {id, username, email} }` join and the scope fields.
 
 ### `POST /api/tokens/user/{userId}` ✅ (admin)
 - Body same as `/my`. Mints for an arbitrary user.

@@ -87,6 +87,10 @@ CREATE TABLE IF NOT EXISTS "Token" (
     CONSTRAINT "Token_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
 );
 
+-- The token's scope as JSON, '' for full access. Display only: the signed
+-- claim is what's enforced.
+ALTER TABLE "Token" ADD COLUMN IF NOT EXISTS "scope" TEXT NOT NULL DEFAULT '';
+
 CREATE TABLE IF NOT EXISTS "Permission" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "resource" TEXT NOT NULL,

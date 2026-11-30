@@ -569,8 +569,11 @@ func redactServiceRepoIfNeeded(_ context.Context, _ *db.DB, _ string, svc *kube.
 // honest and retryable; the silent full-list disclosure is neither.
 func (h *ProjectsHandler) filterProjectsForCaller(ctx context.Context, w http.ResponseWriter, all []kube.KusoProject) ([]kube.KusoProject, bool) {
 	claims, ok := auth.ClaimsFromContext(ctx)
-	if !ok || auth.Has(claims.Permissions, auth.PermSettingsAdmin) || h.DB == nil {
+	if !ok || auth.CallerIsInstanceAdmin(claims) || (h.DB == nil && claims.Scope == nil) {
 		return all, true
+	}
+	if h.DB == nil {
+		return nil, true
 	}
 	tenancy, terr := h.DB.ListUserTenancyCached(ctx, claims.UserID)
 	if terr != nil {
@@ -584,7 +587,12 @@ func (h *ProjectsHandler) filterProjectsForCaller(ctx context.Context, w http.Re
 	}
 	filtered := all[:0]
 	for _, p := range all {
-		if _, ok := allowed[p.Name]; ok {
+		_, ok := allowed[p.Name]
+		// A scoped token of an instance admin has no membership rows.
+		if claims.Scope != nil {
+			ok = auth.CallerProjectRole(claims, tenancy, p.Name) != ""
+		}
+		if ok {
 			filtered = append(filtered, p)
 		}
 	}

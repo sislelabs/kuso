@@ -21,6 +21,8 @@ import { relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { AdminTokensSection } from "@/components/settings/AdminTokensSection";
+import { TokenScopeChip, TokenScopeFields } from "@/components/settings/TokenScope";
+import { FULL_SCOPE, type TokenScope } from "@/features/profile/token-scope";
 import { useCan, Perms } from "@/features/auth";
 
 // Preset expiry choices. There is no "Never": the server clamps every
@@ -42,9 +44,9 @@ export default function TokensPage() {
     // Handled by the caller's try/catch toast — opt out of the global
     // mutation-error toast to avoid doubling.
     meta: { skipGlobalErrorToast: true },
-    mutationFn: ({ name, expiresAt }: { name: string; expiresAt: string }) =>
-      issueMyToken(name, expiresAt),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["tokens"] }),
+    mutationFn: ({ name, expiresAt, scope }: { name: string; expiresAt: string; scope: TokenScope }) =>
+      issueMyToken(name, expiresAt, scope),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["tokens"] }),
   });
   const [revoking, setRevoking] = useState<{ id: string; name: string } | null>(null);
   const revoke = useMutation({
@@ -56,6 +58,7 @@ export default function TokensPage() {
   });
 
   const [name, setName] = useState("");
+  const [scope, setScope] = useState<TokenScope>(FULL_SCOPE);
   const [preset, setPreset] = useState<string>("30 days");
   const [customDays, setCustomDays] = useState(30);
   const [issued, setIssued] = useState<IssueTokenResponse | null>(null);
@@ -76,9 +79,10 @@ export default function TokensPage() {
       return;
     }
     try {
-      const r = await issue.mutateAsync({ name: name.trim(), expiresAt: expiresAtFor() });
+      const r = await issue.mutateAsync({ name: name.trim(), expiresAt: expiresAtFor(), scope });
       setIssued(r);
       setName("");
+      setScope(FULL_SCOPE);
     } catch (err) {
       toastError(err, "Failed to issue token");
     }
@@ -119,7 +123,7 @@ export default function TokensPage() {
       <form onSubmit={onIssue}>
         <SettingsSection
           title="New token"
-          description="Tokens carry your current permissions and stop working when they expire."
+          description="A token can do what its access allows and you still can, until it expires."
           footerHint={`Tokens last at most ${MAX_TOKEN_DAYS} days.`}
           footer={
             <Button size="sm" type="submit" disabled={issue.isPending}>
@@ -138,6 +142,7 @@ export default function TokensPage() {
               required
             />
           </SettingsField>
+          <TokenScopeFields idPrefix="token" value={scope} onChange={setScope} />
           <SettingsField label="Expires" hint="When the token stops working.">
             <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Expiry">
               {PRESETS.map((p) => {
@@ -222,6 +227,7 @@ export default function TokensPage() {
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5 text-sm font-medium text-[var(--text-primary)]">
                     <span className="truncate">{t.name}</span>
+                    <TokenScopeChip token={t} />
                     {isInfinite(t.expiresAt) && (
                       <span
                         className="inline-flex items-center gap-1 rounded bg-[var(--warning-subtle)] px-1.5 py-0.5 text-xs text-[var(--warning)]"

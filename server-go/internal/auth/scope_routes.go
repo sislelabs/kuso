@@ -1,0 +1,270 @@
+package auth
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+)
+
+// ErrScope is a request the token's scope refuses.
+var ErrScope = errors.New("this API token's scope does not allow this request")
+
+// scopedRoutes is every route a scoped token may call, with the access
+// it needs. Anything absent is refused, so a new route stays closed to
+// scoped tokens until it is classified here.
+//
+// A route with {project} is checked against the token's projects. A route
+// without one must either say nothing about projects or filter its answer
+// with CallerProjectRole.
+//
+// Out of every scope on purpose: tokens, users, groups, roles, grants,
+// invites, passwords, ssh keys, and everything instance-wide.
+var scopedRoutes = map[string]Access{
+	"GET /api/auth/session":     AccessRead,
+	"GET /api/users/profile":    AccessRead,
+	"GET /api/status":           AccessRead,
+	"GET /api/system/version":   AccessRead,
+	"GET /api/projects":         AccessRead,
+	"GET /api/projects/summary": AccessRead,
+	"GET /api/projects/pulse":   AccessRead,
+	"GET /api/insights":         AccessRead,
+	// Refuses a path the scope could not open (checkWSPath).
+	"POST /api/ws/ticket": AccessRead,
+
+	"GET /ws/projects/{project}/services/{service}/logs":     AccessRead,
+	"GET /ws/projects/{project}/services/{service}/terminal": AccessFull,
+
+	// Reads: viewer-level answers with no env values, secrets or commands.
+	"GET /api/projects/{project}":                                              AccessRead,
+	"GET /api/projects/{project}/metrics":                                      AccessRead,
+	"GET /api/projects/{project}/top":                                          AccessRead,
+	"GET /api/projects/{project}/uptime":                                       AccessRead,
+	"GET /api/projects/{project}/vulns":                                        AccessRead,
+	"GET /api/projects/{project}/builds/latest":                                AccessRead,
+	"GET /api/projects/{project}/logs/search":                                  AccessRead,
+	"GET /api/projects/{project}/errors/summary":                               AccessRead,
+	"GET /api/projects/{project}/envs":                                         AccessRead,
+	"GET /api/projects/{project}/envs/{env}":                                   AccessRead,
+	"GET /api/projects/{project}/env-groups":                                   AccessRead,
+	"GET /api/projects/{project}/env-groups/{name}":                            AccessRead,
+	"GET /api/projects/{project}/notifications/mute":                           AccessRead,
+	"GET /api/projects/{project}/services":                                     AccessRead,
+	"GET /api/projects/{project}/services/{service}":                           AccessRead,
+	"GET /api/projects/{project}/services/{service}/builds":                    AccessRead,
+	"GET /api/projects/{project}/services/{service}/logs":                      AccessRead,
+	"GET /api/projects/{project}/services/{service}/logs/search":               AccessRead,
+	"GET /api/projects/{project}/services/{service}/errors":                    AccessRead,
+	"GET /api/projects/{project}/services/{service}/errors/{fingerprint}":      AccessRead,
+	"GET /api/projects/{project}/services/{service}/pods":                      AccessRead,
+	"GET /api/projects/{project}/services/{service}/crash":                     AccessRead,
+	"GET /api/projects/{project}/services/{service}/events":                    AccessRead,
+	"GET /api/projects/{project}/services/{service}/drift":                     AccessRead,
+	"GET /api/projects/{project}/services/{service}/usage/history":             AccessRead,
+	"GET /api/projects/{project}/services/{service}/envs/{env}/domains/status": AccessRead,
+	"GET /api/projects/{project}/services/{service}/vulns":                     AccessRead,
+	"GET /api/projects/{project}/services/{service}/vulns/policy":              AccessRead,
+	"GET /api/projects/{project}/services/{service}/vulns/ignores":             AccessRead,
+	"GET /api/projects/{project}/addons":                                       AccessRead,
+	"GET /api/projects/{project}/addons/{addon}/pods":                          AccessRead,
+	"GET /api/projects/{project}/addons/{addon}/backups":                       AccessRead,
+	"GET /api/projects/{project}/addons/{addon}/vulns":                         AccessRead,
+	"GET /api/projects/{project}/addons/{addon}/vulns/ignores":                 AccessRead,
+
+	// Deploys of what the service is already configured to run.
+	"POST /api/projects/{project}/services/{service}/builds":                       AccessDeploy,
+	"POST /api/projects/{project}/services/{service}/builds/{build}/cancel":        AccessDeploy,
+	"POST /api/projects/{project}/services/{service}/builds/{build}/rollback":      AccessDeploy,
+	"POST /api/projects/{project}/services/{service}/builds/{build}/retry-release": AccessDeploy,
+	"POST /api/projects/{project}/services/{service}/restart":                      AccessDeploy,
+
+	// Project-limited full tokens: the rest of one project's surface.
+	"PATCH /api/projects/{project}":                                             AccessFull,
+	"DELETE /api/projects/{project}":                                            AccessFull,
+	"POST /api/projects/{project}/stop":                                         AccessFull,
+	"POST /api/projects/{project}/start":                                        AccessFull,
+	"POST /api/projects/{project}/apply":                                        AccessFull,
+	"GET /api/projects/{project}/spec":                                          AccessFull,
+	"POST /api/projects/{project}/export":                                       AccessFull,
+	"PUT /api/projects/{project}/notifications/mute":                            AccessFull,
+	"DELETE /api/projects/{project}/notifications/mute":                         AccessFull,
+	"GET /api/projects/{project}/env-isolation":                                 AccessFull,
+	"PUT /api/projects/{project}/env-isolation":                                 AccessFull,
+	"POST /api/projects/{project}/env-isolation/stamp":                          AccessFull,
+	"GET /api/projects/{project}/revisions/{kind}/{name}":                       AccessFull,
+	"GET /api/projects/{project}/revisions/{id}":                                AccessFull,
+	"POST /api/projects/{project}/revisions/{id}/revert":                        AccessFull,
+	"DELETE /api/projects/{project}/envs/{env}":                                 AccessFull,
+	"POST /api/projects/{project}/env-groups":                                   AccessFull,
+	"DELETE /api/projects/{project}/env-groups/{name}":                          AccessFull,
+	"PATCH /api/projects/{project}/env-groups/{name}/services/{service}/branch": AccessFull,
+	"GET /api/projects/{project}/shared-secrets":                                AccessFull,
+	"PUT /api/projects/{project}/shared-secrets":                                AccessFull,
+	"DELETE /api/projects/{project}/shared-secrets/{key}":                       AccessFull,
+	"GET /api/projects/{project}/registry-credentials":                          AccessFull,
+	"POST /api/projects/{project}/registry-credentials":                         AccessFull,
+	"DELETE /api/projects/{project}/registry-credentials/{registry}":            AccessFull,
+	"GET /api/projects/{project}/crons":                                         AccessFull,
+	"POST /api/projects/{project}/crons":                                        AccessFull,
+	"PATCH /api/projects/{project}/crons/{name}":                                AccessFull,
+	"DELETE /api/projects/{project}/crons/{name}":                               AccessFull,
+	"GET /api/projects/{project}/runs/{run}":                                    AccessFull,
+	"POST /api/projects/{project}/runs/{run}/cancel":                            AccessFull,
+	"DELETE /api/projects/{project}/runs/{run}":                                 AccessFull,
+
+	"POST /api/projects/{project}/services":                                          AccessFull,
+	"PATCH /api/projects/{project}/services/{service}":                               AccessFull,
+	"DELETE /api/projects/{project}/services/{service}":                              AccessFull,
+	"POST /api/projects/{project}/services/{service}/domains":                        AccessFull,
+	"DELETE /api/projects/{project}/services/{service}/domains/{host}":               AccessFull,
+	"PUT /api/projects/{project}/services/{service}/env-vars/{name}":                 AccessFull,
+	"DELETE /api/projects/{project}/services/{service}/env-vars/{name}":              AccessFull,
+	"POST /api/projects/{project}/services/{service}/changes":                        AccessFull,
+	"POST /api/projects/{project}/services/{service}/rename":                         AccessFull,
+	"GET /api/projects/{project}/services/{service}/env":                             AccessFull,
+	"POST /api/projects/{project}/services/{service}/env":                            AccessFull,
+	"GET /api/projects/{project}/services/{service}/env/detected":                    AccessFull,
+	"GET /api/projects/{project}/services/{service}/env-example":                     AccessFull,
+	"GET /api/projects/{project}/services/{service}/branches":                        AccessFull,
+	"GET /api/projects/{project}/services/{service}/image-check":                     AccessFull,
+	"GET /api/projects/{project}/services/{service}/shared-env-keys":                 AccessFull,
+	"PUT /api/projects/{project}/services/{service}/shared-env-keys":                 AccessFull,
+	"GET /api/projects/{project}/services/{service}/subscribed-addons":               AccessFull,
+	"PUT /api/projects/{project}/services/{service}/subscribed-addons":               AccessFull,
+	"POST /api/projects/{project}/services/{service}/envs":                           AccessFull,
+	"PUT /api/projects/{project}/services/{service}/envs/{env}/domains":              AccessFull,
+	"POST /api/projects/{project}/services/{service}/envs/{env}/domains":             AccessFull,
+	"DELETE /api/projects/{project}/services/{service}/envs/{env}/domains/{host}":    AccessFull,
+	"PUT /api/projects/{project}/services/{service}/envs/{env}/env-vars/{name}":      AccessFull,
+	"DELETE /api/projects/{project}/services/{service}/envs/{env}/env-vars/{name}":   AccessFull,
+	"POST /api/projects/{project}/services/{service}/wake":                           AccessFull,
+	"POST /api/projects/{project}/services/{service}/stop":                           AccessFull,
+	"POST /api/projects/{project}/services/{service}/start":                          AccessFull,
+	"POST /api/projects/{project}/services/{service}/healthcheck/test":               AccessFull,
+	"GET /api/projects/{project}/services/{service}/secrets":                         AccessFull,
+	"POST /api/projects/{project}/services/{service}/secrets":                        AccessFull,
+	"DELETE /api/projects/{project}/services/{service}/secrets/{key}":                AccessFull,
+	"GET /api/projects/{project}/services/{service}/deploy-hook":                     AccessFull,
+	"POST /api/projects/{project}/services/{service}/deploy-hook":                    AccessFull,
+	"DELETE /api/projects/{project}/services/{service}/deploy-hook":                  AccessFull,
+	"GET /api/projects/{project}/services/{service}/runs":                            AccessFull,
+	"POST /api/projects/{project}/services/{service}/runs":                           AccessFull,
+	"GET /api/projects/{project}/services/{service}/crons":                           AccessFull,
+	"POST /api/projects/{project}/services/{service}/crons":                          AccessFull,
+	"GET /api/projects/{project}/services/{service}/crons/{name}":                    AccessFull,
+	"PATCH /api/projects/{project}/services/{service}/crons/{name}":                  AccessFull,
+	"DELETE /api/projects/{project}/services/{service}/crons/{name}":                 AccessFull,
+	"POST /api/projects/{project}/services/{service}/crons/{name}/sync":              AccessFull,
+	"GET /api/projects/{project}/services/{service}/crons/{name}/source":             AccessFull,
+	"POST /api/projects/{project}/services/{service}/errors/{fingerprint}/resolve":   AccessFull,
+	"DELETE /api/projects/{project}/services/{service}/errors/{fingerprint}/resolve": AccessFull,
+	"POST /api/projects/{project}/services/{service}/vulns/scan":                     AccessFull,
+	"PUT /api/projects/{project}/services/{service}/vulns/policy":                    AccessFull,
+	"POST /api/projects/{project}/services/{service}/vulns/ignores":                  AccessFull,
+	"DELETE /api/projects/{project}/services/{service}/vulns/ignores/{id}":           AccessFull,
+
+	"POST /api/projects/{project}/addons":                               AccessFull,
+	"PATCH /api/projects/{project}/addons/{addon}":                      AccessFull,
+	"DELETE /api/projects/{project}/addons/{addon}":                     AccessFull,
+	"PUT /api/projects/{project}/addons/{addon}/placement":              AccessFull,
+	"GET /api/projects/{project}/addons/{addon}/secret-keys":            AccessFull,
+	"GET /api/projects/{project}/addons/{addon}/secret":                 AccessFull,
+	"POST /api/projects/{project}/addons/{addon}/resync-external":       AccessFull,
+	"POST /api/projects/{project}/addons/{addon}/resync-instance":       AccessFull,
+	"POST /api/projects/{project}/addons/{addon}/repair-password":       AccessFull,
+	"POST /api/projects/{project}/addons/{addon}/rotate-password":       AccessFull,
+	"POST /api/projects/{project}/addons/{addon}/s3/rotate-credentials": AccessFull,
+	"POST /api/projects/{project}/addons/{addon}/s3/revoke-previous":    AccessFull,
+	"POST /api/projects/{project}/addons/{addon}/public-tcp":            AccessFull,
+	"DELETE /api/projects/{project}/addons/{addon}/public-tcp":          AccessFull,
+	"POST /api/projects/{project}/addons/{addon}/backups/restore":       AccessFull,
+	"POST /api/projects/{project}/addons/{addon}/backups/run":           AccessFull,
+	"POST /api/projects/{project}/addons/{addon}/backups/drill":         AccessFull,
+	"GET /api/projects/{project}/addons/{addon}/backups/drill/{job}":    AccessFull,
+	"GET /api/projects/{project}/addons/{addon}/backups/object":         AccessFull,
+	"GET /api/projects/{project}/addons/{addon}/backups/download":       AccessFull,
+	"GET /api/projects/{project}/addons/{addon}/sql/databases":          AccessFull,
+	"GET /api/projects/{project}/addons/{addon}/sql/tables":             AccessFull,
+	"GET /api/projects/{project}/addons/{addon}/sql/columns":            AccessFull,
+	"GET /api/projects/{project}/addons/{addon}/sql/rows":               AccessFull,
+	"POST /api/projects/{project}/addons/{addon}/sql/query":             AccessFull,
+	"POST /api/projects/{project}/addons/{addon}/sql/rows":              AccessFull,
+	"PATCH /api/projects/{project}/addons/{addon}/sql/rows":             AccessFull,
+	"DELETE /api/projects/{project}/addons/{addon}/sql/rows":            AccessFull,
+	"POST /api/projects/{project}/addons/{addon}/vulns/scan":            AccessFull,
+	"POST /api/projects/{project}/addons/{addon}/vulns/update-image":    AccessFull,
+	"POST /api/projects/{project}/addons/{addon}/vulns/ignores":         AccessFull,
+	"DELETE /api/projects/{project}/addons/{addon}/vulns/ignores/{id}":  AccessFull,
+}
+
+// ScopedRoutes returns a copy of the route table, keyed "METHOD pattern".
+func ScopedRoutes() map[string]Access {
+	out := make(map[string]Access, len(scopedRoutes))
+	for k, v := range scopedRoutes {
+		out[k] = v
+	}
+	return out
+}
+
+// CheckTokenScope refuses a request the caller's token scope does not
+// cover; nil for unscoped callers. It reads the route chi already
+// matched, so it must run after routing: inside a Group, or from a
+// handler. Middleware and the WebSocket upgraders both call it.
+func CheckTokenScope(r *http.Request, c *Claims) error {
+	if c == nil || c.Scope == nil {
+		return nil
+	}
+	pattern := chi.RouteContext(r.Context()).RoutePattern()
+	return c.Scope.check(r.Method, pattern, chi.URLParam(r, "project"))
+}
+
+func (s *TokenScope) check(method, pattern, project string) error {
+	need, ok := scopedRoutes[method+" "+pattern]
+	if !ok {
+		return fmt.Errorf("%w: the token has %s; use a token with full access to every project", ErrScope, s)
+	}
+	if s.Access.rank() < need.rank() {
+		return fmt.Errorf("%w: the token has %s; this needs %s access", ErrScope, s, need)
+	}
+	if strings.Contains(pattern, "{project}") && !s.AllowsProject(project) {
+		return fmt.Errorf("%w: the token has %s; this needs a token that includes project %q", ErrScope, s, project)
+	}
+	return nil
+}
+
+// CheckWSPath refuses a WebSocket ticket for a path the scope could not
+// open; nil for unscoped callers.
+func (c *Claims) CheckWSPath(path string) error {
+	if c.Scope == nil {
+		return nil
+	}
+	for key := range scopedRoutes {
+		pattern, ok := strings.CutPrefix(key, http.MethodGet+" ")
+		if !ok || !strings.HasPrefix(pattern, "/ws/") {
+			continue
+		}
+		if project, ok := matchPattern(pattern, path); ok {
+			return c.Scope.check(http.MethodGet, pattern, project)
+		}
+	}
+	return c.Scope.check(http.MethodGet, path, "")
+}
+
+func matchPattern(pattern, path string) (project string, ok bool) {
+	ps, segs := strings.Split(pattern, "/"), strings.Split(path, "/")
+	if len(ps) != len(segs) {
+		return "", false
+	}
+	for i, p := range ps {
+		switch {
+		case p == "{project}":
+			project = segs[i]
+		case strings.HasPrefix(p, "{"):
+		case p != segs[i]:
+			return "", false
+		}
+	}
+	return project, true
+}

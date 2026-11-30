@@ -138,10 +138,13 @@ kuso secret set my-app web SENTRY_DSN "$dsn" --env production
 ### Long-lived API tokens (CI)
 
 ```sh
-kuso token create --name 'github-actions' --expires 90d
+kuso token create --name 'github-actions' --access deploy --project my-app --expires 90d
 # print the token ONCE — save it. Then use:
 kuso login --api https://kuso.example.com --token '<that token>'
 ```
+
+`--access` is `read`, `deploy` or `full` (default); `--project` repeats and
+limits the token to those projects.
 
 ### Flip previews on an existing project
 
