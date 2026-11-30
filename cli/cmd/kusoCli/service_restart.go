@@ -42,6 +42,7 @@ environment (staging, preview-pr-N).`,
 
 func init() {
 	serviceRestartCmd.Flags().StringVar(&serviceRestartEnv, "env", "", "environment to restart (default production)")
+	addRolloutWait(serviceRestartCmd, "env")
 	projectServiceCmd.AddCommand(serviceRestartCmd)
 	serviceCmd.AddCommand(aliasOf(serviceRestartCmd))
 }

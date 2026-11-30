@@ -94,6 +94,14 @@ func runServiceErrors(cmd *cobra.Command, args []string) error {
 	if err := json.Unmarshal(resp.Body(), &groups); err != nil {
 		return fmt.Errorf("decode response: %w", err)
 	}
+	// A container that exits without logging an error has no group here.
+	if bad, err := failingRollouts(args[0], args[1]); err == nil {
+		for _, r := range bad {
+			if env == "" || r.Environment == env {
+				fmt.Fprintf(os.Stderr, "note: %s (%s) is %s: %s (kuso service crash %s %s --env %s)\n", args[1], r.Environment, r.State, r.Reason, args[0], args[1], r.Environment)
+			}
+		}
+	}
 	switch outputFormat {
 	case "json":
 		return jsonOut(groups)

@@ -58,8 +58,8 @@ var buildWhyCmd = &cobra.Command{
 	Short: "Explain why a build failed (classified failure + remediation)",
 	Long: `Fetch a service's builds and explain a failed one: a classified summary
 plus the suggested remediation, including a copy-pasteable fix. With no
-buildId it picks the most recent failed or release-failed build; pass a
-buildId to explain a specific one.`,
+buildId it explains a rollout whose pods are failing, else the most recent
+failed or release-failed build; pass a buildId to explain a specific one.`,
 	Example: `  kuso build why analiz api
   kuso build why analiz api build-abc123`,
 	Args: cobra.RangeArgs(2, 3),
@@ -79,6 +79,25 @@ buildId to explain a specific one.`,
 		var items []buildWhyRow
 		if err := json.Unmarshal(resp.Body(), &items); err != nil {
 			return fmt.Errorf("decode: %w", err)
+		}
+
+		// A build that deployed but whose pods fail has no failed build to
+		// explain; the rollout is the answer, and the newest one.
+		if wantID == "" {
+			bad, err := failingRollouts(project, service)
+			if err != nil {
+				return err
+			}
+			if len(bad) > 0 {
+				if outputFormat == "json" {
+					return jsonOut(map[string]any{"status": "rollout_failing", "rollouts": bad})
+				}
+				for _, r := range bad {
+					fmt.Printf("the last build deployed, but %s (%s) does not serve it. %s: %s\n", service, r.Environment, r.State, r.Reason)
+				}
+				fmt.Printf("\nwhy its pods fail: kuso service crash %s %s\nroll back:         kuso build rollback %s %s --previous\n", project, service, project, service)
+				return nil
+			}
 		}
 
 		// Locate the target build. With an explicit id we match exactly;
@@ -104,7 +123,10 @@ buildId to explain a specific one.`,
 			}
 			if target == nil {
 				// Nothing failed is a successful answer, not an error.
-				fmt.Fprintf(os.Stderr, "no failed builds for %s/%s — nothing to explain\n", project, service)
+				if outputFormat == "json" {
+					return jsonOut(map[string]any{"status": "ok", "message": "no failed builds and no failing rollout"})
+				}
+				fmt.Fprintf(os.Stderr, "no failed builds for %s/%s and no failing rollout: nothing to explain\n", project, service)
 				return nil
 			}
 		}
@@ -170,6 +192,37 @@ buildId to explain a specific one.`,
 		}
 		return nil
 	},
+}
+
+type failingRollout struct {
+	Environment string `json:"environment"`
+	State       string `json:"state"`
+	Reason      string `json:"reason"`
+}
+
+// failingRollouts is the service's envs whose newest version doesn't serve.
+func failingRollouts(project, service string) ([]failingRollout, error) {
+	resp, err := api.GetEnvironments(project)
+	if err := checkRespErr(resp, err); err != nil {
+		return nil, fmt.Errorf("list environments: %w", err)
+	}
+	var envs []map[string]any
+	if err := json.Unmarshal(resp.Body(), &envs); err != nil {
+		return nil, fmt.Errorf("decode environments: %w", err)
+	}
+	var out []failingRollout
+	for _, e := range envs {
+		svc, group := short(asString(mapAt(e, "spec")["service"]), project), envGroupOf(e)
+		if !envMatches(svc, group, project, []string{service}, nil) {
+			continue
+		}
+		status := mapAt(e, "status")
+		switch asString(status["state"]) {
+		case "rollout_failing", "crashlooping", "stuck":
+			out = append(out, failingRollout{group, serviceStatusLabel(asString(status["state"])), rolloutReason(status, pollNow())})
+		}
+	}
+	return out, nil
 }
 
 // isFailedStatus reports whether a build status is a terminal failure:

@@ -133,7 +133,7 @@ func TestMCPFollowsTheToken(t *testing.T) {
 		{"deploy, asked for read-only", "/mcp?readonly=1", deploy, true},
 	} {
 		var list mcpAnswer
-		if err := json.Unmarshal(mcpPost(g.r, c.path, c.tok, mcpList, nil).Body.Bytes(), &list); err != nil || len(list.Result.Tools) < 30 {
+		if err := json.Unmarshal(mcpPost(g.r, c.path, c.tok, mcpList, nil).Body.Bytes(), &list); err != nil || (len(list.Result.Tools) < 30) != c.readOnly || len(list.Result.Tools) < 15 {
 			t.Errorf("%s: %d tools, %v", c.name, len(list.Result.Tools), err)
 		}
 		a := mcpCall(t, g.r, c.path, c.tok, "build", `{"project":"alpha","service":"web","confirm":true}`)

@@ -29,11 +29,10 @@ key (409 otherwise). Some project scaffolds' CLAUDE.md mandate `secret set` for
 provider secrets (`STRIPE_SECRET_KEY`, `RESEND_API_KEY`, webhook signing
 secrets); follow that when it says so.
 
-## Build-time vs runtime: secrets are NOT available during the build (v0.23.0+)
+## Build-time vs runtime: secrets are NOT available during the build
 
 **The rule:** a `secret set` / addon-conn / any `secretKeyRef`-sourced value is
-available to your app **at runtime only**, never during the image build. As of
-v0.23.0 kuso deliberately **withholds** secret-sourced env vars from the build so
+available to your app **at runtime only**, never during the image build. kuso deliberately **withholds** secret-sourced env vars from the build so
 they can't be baked into published image layers (where anyone with registry read
 could recover them via `docker history`). This closed a real credential-leak; the
 tradeoff is that a build step which reads a secret now gets an **empty value**.
@@ -66,11 +65,11 @@ the build log: `secret-sourced build env vars are no longer passed as build-args
 in `--public-env` or `--build-arg`; any other `env set` value lands in the managed
 Secret and the build never sees it. The
 `NEXT_PUBLIC_*`-style build-time-inlining problem has its own mechanism
-(`publicEnv` sentinels — see docs/FRONTEND_BUILD_TIME_ENVS.md; set the names with
+(`publicEnv` sentinels — see https://github.com/sislelabs/kuso/blob/main/docs/FRONTEND_BUILD_TIME_ENVS.md; set the names with
 `service set --public-env NEXT_PUBLIC_API_URL`, repeatable, `--public-env-clear` to drop). Only
 `secretKeyRef`-sourced values are withheld.
 
-**Dedicated non-secret build-time channel: `buildArgs` (v0.23.1+).** When you want
+**Dedicated non-secret build-time channel: `buildArgs`.** When you want
 a value available at build time that is NOT part of the app's runtime env, set it
 as a service `buildArgs` entry (a plain `KEY: value` map in `kuso.yml`'s
 `services[].buildArgs`, or `kuso project service set <p> <svc> --build-arg KEY=value`
@@ -95,9 +94,9 @@ The `${{ ... }}` must be the ENTIRE value (no `prefix-${{ ... }}-suffix`).
 1. **Addon key (rename/alias)** — `${{ <addon-name>.<KEY> }}` → a `secretKeyRef` into `<project>-<addon>-conn`.
 2. **Service-to-service URL** — `${{ api.URL }}` → `http://<project>-api-<env>.<ns>.svc.cluster.local` (in-cluster, resolves per-env, **no port**: the in-cluster Service listens on 80 and forwards to the app's port). Keys: `URL` (same as `INTERNAL_URL`), `HOST`, `PORT` (always `80`, not the app's port), `PUBLIC_HOST`, `PUBLIC_URL` (`https://<public host>`, empty when the service has no ingress). Use `URL` for SERVER-SIDE calls (a Next.js app's `API_URL`); the browser-facing `NEXT_PUBLIC_API_URL` should be `PUBLIC_URL` or the literal public https URL.
 
-`kuso run` jobs resolve `${{ }}` aliases too (v0.18.116+ — on older servers a
-`DATABASE_URI: ${{ db.DATABASE_URL }}` alias was dropped in runs; if you hit
-that, map it inside the job: `sh -c 'export DATABASE_URI="${DATABASE_URI:-$DATABASE_URL}"; <cmd>'`).
+`kuso run` jobs resolve `${{ }}` aliases too.
+
+A service ref follows the environment it is read in: in staging `${{ api.URL }}` is staging's `api`. If `api` has no staging environment, nothing answers there; `environment add` warns, and you set the variable for that environment.
 
 ## Subscriptions — least privilege (don't leak DB creds into a frontend)
 

@@ -72,7 +72,7 @@ addTool(server, toolOpts{title: "Domain DNS and TLS", effect: reads}, &mcp.Tool{
 })
 ```
 
-`surface_test.go` runs every tool: annotations, read-only refusal, result size and fence, and the total size of the definitions (under 46 KB). Update the tool count in `mcp/README.md`; a test compares it.
+`surface_test.go` runs every tool: annotations, read-only refusal, result size and fence, and the total size of the definitions (under 45 KB). Update the tool count in `mcp/README.md`; a test compares it.
 
 ## Local testing
 

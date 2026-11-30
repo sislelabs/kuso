@@ -158,6 +158,7 @@ the rest are applied and rolled out. Values are stored the way
 			return err
 		},
 	}
+	addRolloutWait(c, "")
 	c.Flags().StringArrayVar(&sets, "set", nil, "KEY=VALUE to write, repeatable")
 	c.Flags().StringArrayVar(&unsets, "unset", nil, "KEY to remove, repeatable")
 	c.Flags().StringVar(&patchFile, "patch-file", "", "JSON service patch to apply in the same rollout ('-' reads stdin)")

@@ -19,6 +19,7 @@ import (
 
 	apiv1 "github.com/sislelabs/kuso/api/apiv1"
 	"gopkg.in/yaml.v3"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
@@ -1463,8 +1464,13 @@ func (h *ProjectsHandler) Apply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if p, perr := h.Kube.GetKusoProject(ctx, h.Namespace, f.Project); perr == nil && p != nil {
-		f.DefaultRepo = p.Spec.DefaultRepo
+	proj, perr := h.Kube.GetKusoProject(ctx, h.Namespace, f.Project)
+	if apierrors.IsNotFound(perr) {
+		writeErr(w, http.StatusNotFound, fmt.Sprintf("project %q does not exist; create it first: kuso project create %s", f.Project, f.Project))
+		return
+	}
+	if perr == nil && proj != nil {
+		f.DefaultRepo = proj.Spec.DefaultRepo
 	}
 	plan, err := spec.PlanFor(ctx, h.Kube, spec.ExecNamespace(ctx, h.Kube, h.Namespace, f.Project), f)
 	if err != nil {
@@ -1513,6 +1519,9 @@ func (h *ProjectsHandler) Apply(w http.ResponseWriter, r *http.Request) {
 			Resource: "project/" + f.Project,
 			Message:  clipMessage("applied kuso.yaml: " + plan.Summary()),
 		})
+	}
+	if adopt {
+		plan.DropRetainedWarnings()
 	}
 	res, err := h.Reconciler.Apply(ctx, plan, f, opts)
 	if err != nil {
@@ -2663,6 +2672,11 @@ func (h *ProjectsHandler) fail(w http.ResponseWriter, op string, err error) {
 		// server fault. As a 500 the CLI printed "internal" while the message
 		// naming the failed ref stayed in the server log.
 		writeErr(w, http.StatusBadRequest, err.Error())
+	case apierrors.IsNotFound(err):
+		// An object the request named that no domain check caught. The kube
+		// message names CRs, so it stays in the log.
+		h.Logger.Warn("projects handler", "op", op, "err", err)
+		writeErr(w, http.StatusNotFound, kindFromOp(op)+" not found")
 	default:
 		h.Logger.Error("projects handler", "op", op, "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal")

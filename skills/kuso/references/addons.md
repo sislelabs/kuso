@@ -107,15 +107,15 @@ Rules that save you:
   env takes a pre-deploy Postgres snapshot automatically; for a manual one use
   the backup surface before you start.
 - **`kuso run` carries REAL production secrets** — the same `envFromSecrets` the
-  service runs with. A "quick test" here writes to live data. `kuso run` has no
-  env selector — it always uses production. To test against staging, use a
-  separate staging service/project, or a read-only `kuso db sql` first.
+  service runs with. A "quick test" here writes to live data. Without `--env` it runs
+  in production. To try it first, run it in staging, which has its own databases
+  (`kuso run <p> <s> --env staging -- …`), or look with a read-only `kuso db sql`.
 - **Read before you write.** `kuso db sql "SELECT count(*) …"` to confirm the row
   count you expect, then make the change, then re-check.
 - **Never paste credentials into a command.** They're already in the pod's env —
   `kuso run` inherits them; `kuso db …` resolves them server-side.
 
-## Addon TLS (postgres, v0.18.123+)
+## Addon TLS (postgres)
 
 - **Default is `sslmode=disable`** — the managed postgres serves plaintext and
   `DATABASE_URL`/`DIRECT_URL` say so. Apps that reject non-TLS DSNs need the

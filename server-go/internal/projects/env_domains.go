@@ -108,7 +108,7 @@ func (s *Service) PutEnvDomain(ctx context.Context, project, service, envName st
 	}
 
 	var before []string
-	updated, err := s.updateOwnedEnvWithRetry(ctx, ns, project, envCRName, func(env *kube.KusoEnvironment) error {
+	updated, err := s.updateNamedEnv(ctx, ns, project, service, envName, func(env *kube.KusoEnvironment) error {
 		before = envDomainLabels(env)
 		if wildcard {
 			// Idempotent upsert: same host re-add updates the secret
@@ -168,9 +168,8 @@ func (s *Service) RemoveEnvDomain(ctx context.Context, project, service, envName
 	if err != nil {
 		return nil, err
 	}
-	envCRName := envCRNameFor(project, service, envName)
 	var before []string
-	updated, err := s.updateOwnedEnvWithRetry(ctx, ns, project, envCRName, func(env *kube.KusoEnvironment) error {
+	updated, err := s.updateNamedEnv(ctx, ns, project, service, envName, func(env *kube.KusoEnvironment) error {
 		before = envDomainLabels(env)
 		out := env.Spec.AdditionalHosts[:0]
 		for _, h := range env.Spec.AdditionalHosts {
@@ -268,7 +267,7 @@ func (s *Service) SetEnvDomains(ctx context.Context, project, service, envName s
 	}
 
 	var before []string
-	updated, err := s.updateOwnedEnvWithRetry(ctx, ns, project, envCRName, func(env *kube.KusoEnvironment) error {
+	updated, err := s.updateNamedEnv(ctx, ns, project, service, envName, func(env *kube.KusoEnvironment) error {
 		before = envDomainLabels(env)
 		env.Spec.AdditionalHosts = clean
 		for _, r := range slices.Clone(env.Spec.DomainRoutes) {
@@ -321,7 +320,6 @@ func (s *Service) SetEnvScopedVar(ctx context.Context, project, service, envName
 	if err != nil {
 		return nil, err
 	}
-	envCRName := envCRNameFor(project, service, envName)
 	ctx, done := s.captureEnvVars(ctx, ns, project, service, envName, name)
 	defer done()
 
@@ -366,7 +364,7 @@ func (s *Service) SetEnvScopedVar(ctx context.Context, project, service, envName
 
 	var cloneByOrigin map[string]string
 	cloneMapLoaded := false
-	updated, err := s.updateOwnedEnvWithRetry(ctx, ns, project, envCRName, func(env *kube.KusoEnvironment) error {
+	updated, err := s.updateNamedEnv(ctx, ns, project, service, envName, func(env *kube.KusoEnvironment) error {
 		// The resolvers above target production (<svc>-production, the
 		// project-level <addon>-conn). This var is pinned as an override and
 		// never re-scoped by propagation, so scope it to THIS env now —
@@ -441,11 +439,10 @@ func (s *Service) UnsetEnvScopedVar(ctx context.Context, project, service, envNa
 	if err != nil {
 		return nil, err
 	}
-	envCRName := envCRNameFor(project, service, envName)
 	ctx, done := s.captureEnvVars(ctx, ns, project, service, envName, name)
 	defer done()
 	var notFound bool
-	updated, err := s.updateOwnedEnvWithRetry(ctx, ns, project, envCRName, func(env *kube.KusoEnvironment) error {
+	updated, err := s.updateNamedEnv(ctx, ns, project, service, envName, func(env *kube.KusoEnvironment) error {
 		notFound = false
 		out := make([]kube.KusoEnvVar, 0, len(env.Spec.EnvVars))
 		found := false

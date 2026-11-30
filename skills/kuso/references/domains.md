@@ -5,9 +5,9 @@
 - `kuso project create <p> --domain <base>` / `kuso project update <p> --domain <base>`
   sets the project base domain. Each service's auto-host is `<svc>.<base>`
   (the service whose short name == project gets the apex `<base>`). Changing it
-  rewrites every env still on the old default host and re-mints certs (v0.17.26+).
+  rewrites every env still on the old default host and re-mints certs.
 - **Custom domains** (`tickero.bg`, `api.tickero.bg`) are added with
-  `kuso domains add <p> <svc> <host>` (`--no-tls` for HTTP-only). They land as the
+  `kuso domains add <p> <svc> <host>` (a public host is always HTTPS; `--no-tls` is for a name that can't get a certificate). They land as the
   env's `additionalHosts` and get their own LE cert. `--env <name>` scopes to one
   env; without it the host is mirrored onto the PRODUCTION env. DNS must already
   point at the cluster IP — kuso doesn't manage your registrar. `kuso domains add`

@@ -111,7 +111,7 @@ func TestExport_RoundTripsToNoOpPlan(t *testing.T) {
 	if s.Placement == nil || s.Placement.Labels["region"] != "eu" {
 		t.Fatalf("service placement not exported: %+v", s.Placement)
 	}
-	if s.Scale == nil || s.Scale.Min != 2 || s.Scale.Max != 6 || s.Scale.TargetCPU != 65 {
+	if s.Scale == nil || *s.Scale.Min != 2 || s.Scale.Max != 6 || s.Scale.TargetCPU != 65 {
 		t.Fatalf("service scale not exported: %+v", s.Scale)
 	}
 	if len(s.Domains) != 1 || s.Domains[0].Host != "api.shop.example.com" || !s.Domains[0].TLS {

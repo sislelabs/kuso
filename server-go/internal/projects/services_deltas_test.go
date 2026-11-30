@@ -8,6 +8,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
@@ -63,7 +64,7 @@ func TestAddDomain_AppendsToEmptyList(t *testing.T) {
 
 	got, err := s.AddDomain(context.Background(), "alpha", "web", AddDomainRequest{
 		Host: "api.example.com",
-		TLS:  true,
+		TLS:  &tlsOn,
 	})
 	if err != nil {
 		t.Fatalf("AddDomain: %v", err)
@@ -88,7 +89,7 @@ func TestAddDomain_PropagatesToProductionEnv(t *testing.T) {
 
 	if _, err := s.AddDomain(context.Background(), "alpha", "web", AddDomainRequest{
 		Host: "shop.example.com",
-		TLS:  true,
+		TLS:  &tlsOn,
 	}); err != nil {
 		t.Fatalf("AddDomain: %v", err)
 	}
@@ -124,6 +125,51 @@ func containsHost(hosts []string, h string) bool {
 	return false
 }
 
+var tlsOn, tlsOff = true, false
+
+// The CRD defaults tls to true, so a false has to reach the wire, and what
+// is stored has to say how the host is really served.
+func TestDomainTLSIsStoredAsServed(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := fakeService(t,
+		seedProject("alpha", kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "x"}}),
+		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha", Port: 8080}),
+		seedEnv("alpha", "web", "production", "main", "alpha-web-production"),
+	)
+	check := func(step string, want map[string]bool) {
+		t.Helper()
+		u, err := s.Kube.Dynamic.Resource(kube.GVRServices).Namespace("kuso").Get(ctx, "alpha-web", metav1.GetOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		list, _, _ := unstructured.NestedSlice(u.Object, "spec", "domains")
+		got := map[string]any{}
+		for _, d := range list {
+			m := d.(map[string]any)
+			got[m["host"].(string)] = m["tls"]
+		}
+		for host, tls := range want {
+			if got[host] != tls {
+				t.Errorf("%s: stored tls of %s = %v, want %v", step, host, got[host], tls)
+			}
+		}
+	}
+	if _, err := s.AddDomain(ctx, "alpha", "web", AddDomainRequest{Host: "shop.agent-a.test", TLS: &tlsOff}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddDomain(ctx, "alpha", "web", AddDomainRequest{Host: "shop.example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{"shop.agent-a.test": false, "shop.example.com": true}
+	check("add", want)
+	if _, err := s.PatchService(ctx, "alpha", "web", PatchServiceRequest{Domains: &[]ServiceDomain{
+		{Host: "shop.agent-a.test", TLS: true}, {Host: "shop.example.com"}}}); err != nil {
+		t.Fatal(err)
+	}
+	check("patch", want)
+}
+
 func TestAddDomain_Rejects(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -131,17 +177,15 @@ func TestAddDomain_Rejects(t *testing.T) {
 		req     AddDomainRequest
 		wantErr error
 	}{
-		{"DuplicateReturnsConflict", AddDomainRequest{Host: "api.example.com", TLS: true}, ErrConflict},
-		// The CRD defaults domains[].tls to true and omitempty drops false, so a
-		// stored domain always reads tls:true. Re-adding it with --no-tls used to
-		// miss the duplicate check and rewrite the domain on every call.
-		{"DuplicateNoTLSIsConflict", AddDomainRequest{Host: "api.example.com", TLS: false}, ErrConflict},
-		{"InvalidHostname/empty", AddDomainRequest{Host: "", TLS: true}, ErrInvalid},
-		{"InvalidHostname/blank", AddDomainRequest{Host: "  ", TLS: true}, ErrInvalid},
-		{"InvalidHostname/leading-dash", AddDomainRequest{Host: "-leading.dash.com", TLS: true}, ErrInvalid},
-		{"InvalidHostname/trailing-dash", AddDomainRequest{Host: "trailing.dash-.com", TLS: true}, ErrInvalid},
-		{"InvalidHostname/double-dot", AddDomainRequest{Host: "double..dot.com", TLS: true}, ErrInvalid},
-		{"InvalidHostname/leading-dot", AddDomainRequest{Host: ".leading.dot", TLS: true}, ErrInvalid},
+		{"DuplicateReturnsConflict", AddDomainRequest{Host: "api.example.com", TLS: &tlsOn}, ErrConflict},
+		{"PublicHostWithoutTLS", AddDomainRequest{Host: "new.example.com", TLS: &tlsOff}, ErrInvalid},
+		{"UncertifiableHostWithTLS", AddDomainRequest{Host: "shop.local", TLS: &tlsOn}, ErrInvalid},
+		{"InvalidHostname/empty", AddDomainRequest{Host: "", TLS: &tlsOn}, ErrInvalid},
+		{"InvalidHostname/blank", AddDomainRequest{Host: "  ", TLS: &tlsOn}, ErrInvalid},
+		{"InvalidHostname/leading-dash", AddDomainRequest{Host: "-leading.dash.com", TLS: &tlsOn}, ErrInvalid},
+		{"InvalidHostname/trailing-dash", AddDomainRequest{Host: "trailing.dash-.com", TLS: &tlsOn}, ErrInvalid},
+		{"InvalidHostname/double-dot", AddDomainRequest{Host: "double..dot.com", TLS: &tlsOn}, ErrInvalid},
+		{"InvalidHostname/leading-dot", AddDomainRequest{Host: ".leading.dot", TLS: &tlsOn}, ErrInvalid},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -223,7 +267,7 @@ func TestAddDomain_ConcurrentAddsAllSurvive(t *testing.T) {
 		h := h
 		go func() {
 			defer wg.Done()
-			if _, err := s.AddDomain(context.Background(), "alpha", "web", AddDomainRequest{Host: h, TLS: true}); err != nil {
+			if _, err := s.AddDomain(context.Background(), "alpha", "web", AddDomainRequest{Host: h, TLS: &tlsOn}); err != nil {
 				errs <- err
 			}
 		}()

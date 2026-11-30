@@ -264,7 +264,7 @@ lifts the ~50 certs/week LE ceiling for many-tenant platforms:
 			return fmt.Errorf("host must be non-empty")
 		}
 		project, service := args[0], args[1]
-		req := kusoApi.AddDomainRequest{Host: host, TLS: !domainsAddNoTLS, TLSSecret: domainsAddTLSSecret}
+		req := kusoApi.AddDomainRequest{Host: host, TLS: kusoApi.BoolPtr(!domainsAddNoTLS), TLSSecret: domainsAddTLSSecret}
 		if err := domainsAddRules.apply(&req); err != nil {
 			return err
 		}
@@ -351,7 +351,7 @@ var domainsRemoveCmd = &cobra.Command{
 }
 
 func init() {
-	domainsAddCmd.Flags().BoolVar(&domainsAddNoTLS, "no-tls", false, "skip the cert-manager TLS entry (HTTP-only host)")
+	domainsAddCmd.Flags().BoolVar(&domainsAddNoTLS, "no-tls", false, "for a host that can't get a certificate (not a public name): route it over HTTP only; refused for public hostnames, which are always HTTPS")
 	domainsAddCmd.Flags().StringVar(&domainsAddTLSSecret, "tls-secret", "", "pre-provisioned TLS secret name (required for wildcard hosts)")
 	domainsAddRules.register(domainsAddCmd)
 	domainsRemoveCmd.Flags().BoolVarP(&domainsRemoveYes, "yes", "y", false, "skip the confirmation prompt")

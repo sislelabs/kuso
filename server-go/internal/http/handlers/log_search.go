@@ -142,6 +142,11 @@ func (h *LogSearchHandler) search(w http.ResponseWriter, r *http.Request, projec
 		writeErr(w, http.StatusInternalServerError, "search failed")
 		return
 	}
+	// Archived lines outlive their service, so only an empty first page for
+	// a name that doesn't exist is a 404 (a typo, not "no lines").
+	if len(rows) == 0 && beforeID <= 0 && afterID <= 0 && !requireParent(ctx, w, h.Kube, h.Namespace, project, service) {
+		return
+	}
 	// nextBeforeId is the cursor for the following (older) page. A short
 	// page means we hit the end of the archive, so the cursor is omitted
 	// and the client stops asking. Rows are newest-first, so the oldest

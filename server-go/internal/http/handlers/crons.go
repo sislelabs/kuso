@@ -18,6 +18,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"kuso/server/internal/audit"
+	"kuso/server/internal/auth"
 	"kuso/server/internal/crons"
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
@@ -172,7 +173,7 @@ func (h *CronsHandler) ListForProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out = withCronJobStatus(ctx, h.Svc.Kube, out)
-	writeJSON(w, http.StatusOK, maskCronsIfNeeded(ctx, h.DB, project, out))
+	writeJSON(w, http.StatusOK, scopedCrons(ctx, maskCronsIfNeeded(ctx, h.DB, project, out)))
 }
 
 func (h *CronsHandler) List(w http.ResponseWriter, r *http.Request) {
@@ -191,7 +192,7 @@ func (h *CronsHandler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out = withCronJobStatus(ctx, h.Svc.Kube, out)
-	writeJSON(w, http.StatusOK, maskCronsIfNeeded(ctx, h.DB, project, out))
+	writeJSON(w, http.StatusOK, scopedCrons(ctx, maskCronsIfNeeded(ctx, h.DB, project, out)))
 }
 
 func (h *CronsHandler) Get(w http.ResponseWriter, r *http.Request) {
@@ -343,6 +344,26 @@ func (h *CronsHandler) fail(w http.ResponseWriter, op string, err error) {
 		h.Logger.Error("crons handler", "op", op, "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal")
 	}
+}
+
+// scopedCrons is the list for a read or deploy token: what runs when and
+// how it went, without what it runs (no scope below full sees commands).
+func scopedCrons(ctx context.Context, in []kube.KusoCron) []kube.KusoCron {
+	c, _ := auth.ClaimsFromContext(ctx)
+	if c == nil || c.Scope == nil || c.Scope.Access == auth.AccessFull {
+		return in
+	}
+	out := make([]kube.KusoCron, len(in))
+	for i := range in {
+		out[i] = in[i]
+		sp := in[i].Spec
+		out[i].Annotations = nil
+		out[i].Spec = kube.KusoCronSpec{
+			Project: sp.Project, Kind: sp.Kind, Service: sp.Service, Schedule: sp.Schedule, Suspend: sp.Suspend,
+			ConcurrencyPolicy: sp.ConcurrencyPolicy, EnvScope: sp.EnvScope, DisplayName: sp.DisplayName,
+		}
+	}
+	return out
 }
 
 // maskCronsIfNeeded hides each cron's failure-webhook URL (Slack/Discord

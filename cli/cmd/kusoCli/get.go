@@ -11,6 +11,7 @@ import (
 	"github.com/go-resty/resty/v2"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 )
 
 // checkRespErr converts a (resty.Response, err) pair into a single
@@ -380,8 +381,54 @@ func stripPrefix(s, prefix string) string {
 
 func jsonOut(v any) error {
 	enc := json.NewEncoder(os.Stdout)
-	enc.SetIndent("", "  ")
-	return enc.Encode(v)
+	enc.SetEscapeHTML(false)
+	// Indentation is a quarter of the output, and a program doesn't need it.
+	if stdoutIsTTYFn() {
+		enc.SetIndent("", "  ")
+	}
+	return enc.Encode(slimJSON(v))
+}
+
+var stdoutIsTTYFn = func() bool { return term.IsTerminal(int(os.Stdout.Fd())) }
+
+// slimJSON drops what only Kubernetes reads from the resources in v.
+func slimJSON(v any) any {
+	switch t := v.(type) {
+	case []map[string]any:
+		for i := range t {
+			slimJSON(t[i])
+		}
+	case []any:
+		for i := range t {
+			t[i] = slimJSON(t[i])
+		}
+	case map[string]any:
+		if meta, ok := t["metadata"].(map[string]any); ok && meta["name"] != nil {
+			delete(t, "apiVersion")
+			for _, k := range []string{"uid", "resourceVersion", "generation", "finalizers", "ownerReferences", "managedFields", "selfLink"} {
+				delete(meta, k)
+			}
+			if anns, ok := meta["annotations"].(map[string]any); ok {
+				for k := range anns {
+					if strings.HasPrefix(k, "kubectl.kubernetes.io/") || strings.HasPrefix(k, "meta.helm.sh/") || strings.HasPrefix(k, "helm.sdk.operatorframework.io/") {
+						delete(anns, k)
+					}
+				}
+			}
+			if st, ok := t["status"].(map[string]any); ok {
+				delete(st, "conditions")
+				delete(st, "deployedRelease")
+			}
+		}
+		for k, e := range t {
+			if e == nil {
+				delete(t, k)
+				continue
+			}
+			t[k] = slimJSON(e)
+		}
+	}
+	return v
 }
 
 // joinAny renders a JSON array value (as decoded into []any) as a

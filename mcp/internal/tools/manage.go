@@ -27,10 +27,15 @@ type domainStatusArgs struct {
 type manageDomainArgs struct {
 	Project     string `json:"project" jsonschema:"project name"`
 	Service     string `json:"service" jsonschema:"service short name (no project prefix)"`
-	Action      string `json:"action" jsonschema:"add | remove"`
+	Action      string `json:"action" jsonschema:"what to do" enum:"add,remove"`
 	Host        string `json:"host" jsonschema:"hostname, e.g. app.example.com"`
 	Env         string `json:"env,omitempty" jsonschema:"one environment; empty = the service (its production env)"`
-	NoTLS       bool   `json:"noTLS,omitempty" jsonschema:"add without a certificate (HTTP only)"`
+	NoTLS       bool   `json:"noTLS,omitempty" jsonschema:"add a name that can't get a certificate (not public) over HTTP; refused for public hostnames"`
+	TLSSecret   string `json:"tlsSecret,omitempty" jsonschema:"add: existing wildcard certificate Secret, for *.hosts"`
+	Path        string `json:"path,omitempty" jsonschema:"add: serve only this path and below, e.g. /api"`
+	StripPath   bool   `json:"stripPath,omitempty" jsonschema:"add: remove path before the app sees it"`
+	RedirectTo  string `json:"redirectTo,omitempty" jsonschema:"add: redirect every request to this hostname"`
+	Replace     bool   `json:"replace,omitempty" jsonschema:"add: overwrite the host's existing routing"`
 	ConfirmName string `json:"confirmName,omitempty" jsonschema:"required for remove: the hostname typed again"`
 	Confirm     bool   `json:"confirm" jsonschema:"must be true to actually change routing"`
 }
@@ -93,7 +98,7 @@ func registerDomains(server *mcp.Server, client *kusoclient.Client) {
 
 	addTool(server, toolOpts{title: "Add or remove domain", effect: overwrite, idempotent: true}, &mcp.Tool{
 		Name:        "manage_domain",
-		Description: "Add or remove a custom hostname on a service or one of its environments. No pod restarts. After adding, check domain_status: DNS must point at the cluster before a certificate is issued. remove cuts traffic to that host and also needs confirmName. REQUIRES confirm=true. Refused in --read-only mode.",
+		Description: "Add or remove a custom hostname, or one path of it, or a redirect, on a service or one of its environments. No pod restarts. After adding, check domain_status: DNS must point at the cluster before a certificate is issued. remove cuts traffic to that host and also needs confirmName. REQUIRES confirm=true. Refused in --read-only mode.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args manageDomainArgs) (*mcp.CallToolResult, struct{}, error) {
 		if err := refuseMutation(client, "manage_domain", args.Confirm, "changing domains changes which traffic reaches the service"); err != nil {
 			return nil, struct{}{}, err
@@ -109,6 +114,11 @@ func registerDomains(server *mcp.Server, client *kusoclient.Client) {
 		switch args.Action {
 		case "add":
 			body := map[string]any{"host": args.Host}
+			for k, v := range map[string]any{"tlsSecret": args.TLSSecret, "path": args.Path, "stripPath": args.StripPath, "redirectTo": args.RedirectTo, "replace": args.Replace} {
+				if v != "" && v != false {
+					body[k] = v
+				}
+			}
 			if args.Env == "" {
 				body["tls"] = !args.NoTLS
 			} else if args.NoTLS {
@@ -136,12 +146,16 @@ func registerDomains(server *mcp.Server, client *kusoclient.Client) {
 type manageEnvironmentArgs struct {
 	Project     string `json:"project" jsonschema:"project name"`
 	Service     string `json:"service" jsonschema:"service short name (no project prefix)"`
-	Action      string `json:"action" jsonschema:"create | delete"`
-	Name        string `json:"name" jsonschema:"environment name, e.g. staging"`
+	Action      string `json:"action" jsonschema:"what to do" enum:"create,delete,protect,unprotect,maintenance_on,maintenance_off"`
+	Name        string `json:"name" jsonschema:"environment name, e.g. staging; production only for protect and maintenance"`
 	Branch      string `json:"branch,omitempty" jsonschema:"create: the git branch it deploys (required)"`
 	Host        string `json:"host,omitempty" jsonschema:"create: custom hostname (default: <service>-<name>.<base domain>)"`
 	SeedFrom    string `json:"seedFrom,omitempty" jsonschema:"create: copy the databases of this environment, e.g. production (default: empty databases)"`
 	ShareAddons bool   `json:"shareAddons,omitempty" jsonschema:"create: use production's addons instead of its own (no isolation)"`
+	Username    string `json:"username,omitempty" jsonschema:"protect: default kuso"`
+	Password    string `json:"password,omitempty" jsonschema:"protect: empty = kuso generates one and returns it once"`
+	Message     string `json:"message,omitempty" jsonschema:"maintenance_on: text shown to visitors"`
+	RetryAfter  int    `json:"retryAfterSeconds,omitempty" jsonschema:"maintenance_on: when visitors should come back"`
 	ConfirmName string `json:"confirmName,omitempty" jsonschema:"required for delete: the environment name typed again"`
 	Confirm     bool   `json:"confirm" jsonschema:"must be true to actually create or delete"`
 }
@@ -149,7 +163,7 @@ type manageEnvironmentArgs struct {
 func registerEnvironments(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "Create or delete environment", effect: overwrite}, &mcp.Tool{
 		Name:        "manage_environment",
-		Description: "Create a long-lived environment of a service (staging, qa) that deploys a git branch, by default with its own empty databases, or delete one. It starts with production's secret values; the result lists them. Pushes to the branch deploy it; for the first deploy call build with env set to its name. delete removes the environment and its own addons with their data, and also needs confirmName. Production can't be deleted. REQUIRES confirm=true. Refused in --read-only mode.",
+		Description: "Create a long-lived environment of a service (staging, qa) that deploys a git branch, by default with its own empty databases, or delete one. It starts with production's secret values; the result lists them. Pushes to the branch deploy it; for the first deploy call build with env set to its name. delete removes the environment and its own addons with their data, and also needs confirmName. Production can't be deleted. protect puts a password in front of it; maintenance_on answers every visitor with a 503 page (the pods keep running). REQUIRES confirm=true. Refused in --read-only mode.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args manageEnvironmentArgs) (*mcp.CallToolResult, struct{}, error) {
 		if err := refuseMutation(client, "manage_environment", args.Confirm, "it creates or deletes workloads and databases"); err != nil {
 			return nil, struct{}{}, err
@@ -195,9 +209,51 @@ func registerEnvironments(server *mcp.Server, client *kusoclient.Client) {
 				return nil, struct{}{}, fmt.Errorf("delete environment: %w", err)
 			}
 			return textResult("environment " + cr + " deleted"), struct{}{}, nil
+		case "protect", "unprotect", "maintenance_on", "maintenance_off":
+			text, err := setEnvAccess(ctx, client, args)
+			if err != nil {
+				return nil, struct{}{}, fmt.Errorf("%s: %w", args.Action, err)
+			}
+			return textResult(text), struct{}{}, nil
 		}
-		return nil, struct{}{}, fmt.Errorf("unknown action %q (want create | delete)", args.Action)
+		return nil, struct{}{}, fmt.Errorf("unknown action %q (want create | delete | protect | unprotect | maintenance_on | maintenance_off)", args.Action)
 	})
+}
+
+func setEnvAccess(ctx context.Context, client *kusoclient.Client, args manageEnvironmentArgs) (string, error) {
+	base := []string{"api", "projects", args.Project, "services", args.Service, "envs", args.Name}
+	where := args.Project + "/" + args.Service + " (" + args.Name + ")"
+	switch args.Action {
+	case "protect":
+		var out struct {
+			Username  string `json:"username"`
+			Password  string `json:"password"`
+			Generated bool   `json:"generated"`
+		}
+		if err := client.PutJSON(ctx, apiPath(append(base, "password")...), map[string]string{"username": args.Username, "password": args.Password}, &out); err != nil {
+			return "", err
+		}
+		text := where + " is password protected, username " + out.Username
+		if out.Generated {
+			text += ", password " + out.Password + " (shown once)"
+		}
+		return text, nil
+	case "unprotect":
+		return where + " is open again", client.DeleteJSON(ctx, apiPath(append(base, "password")...))
+	}
+	on := args.Action == "maintenance_on"
+	body := map[string]any{"enabled": on}
+	if on && args.Message != "" {
+		body["message"] = args.Message
+	}
+	if on && args.RetryAfter > 0 {
+		body["retryAfterSeconds"] = args.RetryAfter
+	}
+	text := where + ": maintenance off"
+	if on {
+		text = where + ": maintenance on, visitors get a 503"
+	}
+	return text, client.PutJSON(ctx, apiPath(append(base, "maintenance")...), body, nil)
 }
 
 // ---------- backups ----------
@@ -213,9 +269,10 @@ type listBackupsArgs struct {
 type manageBackupArgs struct {
 	Project      string `json:"project" jsonschema:"project name"`
 	Addon        string `json:"addon" jsonschema:"addon name"`
-	Action       string `json:"action" jsonschema:"run | restore"`
+	Action       string `json:"action" jsonschema:"what to do" enum:"run,restore,pitr_enable,pitr_disable,pitr_restore"`
 	Key          string `json:"key,omitempty" jsonschema:"restore: the backup key, from list_backups"`
-	Into         string `json:"into,omitempty" jsonschema:"restore: an existing addon of the same kind to overwrite instead of this one"`
+	Into         string `json:"into,omitempty" jsonschema:"restore: an existing addon of the same kind to overwrite instead of this one; pitr_restore: name of the NEW addon"`
+	To           string `json:"to,omitempty" jsonschema:"pitr_restore: RFC 3339 time, e.g. 2026-11-30T14:32:07Z"`
 	Replace      bool   `json:"replace,omitempty" jsonschema:"restore, postgres: empty the database first, in the same transaction"`
 	SkipSnapshot bool   `json:"skipSnapshot,omitempty" jsonschema:"restore: don't back up the destination before overwriting it"`
 	ConfirmName  string `json:"confirmName,omitempty" jsonschema:"required for restore: the name of the addon that gets overwritten (addon, or into), as the user named it"`
@@ -225,7 +282,7 @@ type manageBackupArgs struct {
 func registerBackups(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "Addon backups", effect: reads}, &mcp.Tool{
 		Name:        "list_backups",
-		Description: "An addon's stored backups, newest first, and its recent backup, restore and drill jobs with their phase; with job, that job's outcome. Read-only. Poll it after manage_backup until the job's phase is Succeeded or Failed.",
+		Description: "An addon's stored backups, newest first, its recent backup, restore and drill jobs with their phase, and for Postgres whether point-in-time recovery is on and which times it can restore; with job, that job's outcome. Read-only. Poll it after manage_backup until the job's phase is Succeeded or Failed.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args listBackupsArgs) (*mcp.CallToolResult, struct{}, error) {
 		if args.Project == "" || args.Addon == "" {
 			return nil, struct{}{}, errors.New("project and addon are required")
@@ -258,7 +315,7 @@ func registerBackups(server *mcp.Server, client *kusoclient.Client) {
 			}
 			lines = append(lines, r.line())
 		}
-		text := fmt.Sprintf("%d recent job(s):\n%s\n", len(jobs.Jobs), strings.Join(lines, "\n"))
+		text := fmt.Sprintf("%d recent job(s):\n%s\n", len(jobs.Jobs), strings.Join(lines, "\n")) + pitrText(ctx, client, args.Project, args.Addon)
 
 		var objs []struct {
 			Key  string `json:"key"`
@@ -283,15 +340,83 @@ func registerBackups(server *mcp.Server, client *kusoclient.Client) {
 		return textResult(text), struct{}{}, nil
 	})
 
+	registerManageBackup(server, client)
+}
+
+// pitrText is point-in-time recovery's state, "" for an addon (or server)
+// that doesn't have it.
+func pitrText(ctx context.Context, client *kusoclient.Client, project, addon string) string {
+	var st struct {
+		Enabled   bool   `json:"enabled"`
+		Supported bool   `json:"supported"`
+		State     string `json:"state"`
+		Detail    string `json:"detail"`
+		Windows   []struct {
+			From string `json:"from"`
+			To   string `json:"to"`
+		} `json:"windows"`
+		Restore *struct {
+			Phase       string `json:"phase"`
+			SourceAddon string `json:"sourceAddon"`
+			TargetTime  string `json:"targetTime"`
+			RecoveredTo string `json:"recoveredTo"`
+			Message     string `json:"message"`
+		} `json:"restore"`
+	}
+	if client.GetJSON(ctx, apiPath("api", "projects", project, "addons", addon, "pitr"), &st) != nil {
+		return ""
+	}
+	text := ""
+	if r := st.Restore; r != nil {
+		text += fmt.Sprintf("restored from %s to %s: %s %s %s\n", r.SourceAddon, r.TargetTime, r.Phase, r.RecoveredTo, clip(r.Message, 500))
+	}
+	if st.Supported {
+		text += fmt.Sprintf("point-in-time recovery: enabled=%v %s %s\n", st.Enabled, st.State, clip(st.Detail, 300))
+		for _, w := range st.Windows {
+			text += fmt.Sprintf("  restorable: %s to %s\n", w.From, w.To)
+		}
+	}
+	return text
+}
+
+func managePITR(ctx context.Context, client *kusoclient.Client, args manageBackupArgs) (string, error) {
+	base := []string{"api", "projects", args.Project, "addons", args.Addon, "pitr"}
+	if args.Action != "pitr_restore" {
+		on := args.Action == "pitr_enable"
+		if err := client.PutJSON(ctx, apiPath(base...), map[string]bool{"enabled": on}, nil); err != nil {
+			return "", err
+		}
+		if on {
+			return "point-in-time recovery is on; list_backups shows the restorable times once the first base backup is done", nil
+		}
+		return "point-in-time recovery is off; times archived so far stay restorable", nil
+	}
+	if args.To == "" || args.Into == "" {
+		return "", errors.New("to and into (a new addon name) are required")
+	}
+	if err := client.PostJSON(ctx, apiPath(append(base, "restore")...), map[string]string{"targetTime": args.To, "into": args.Into}, nil); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("restoring %s as of %s into the new addon %s; poll list_backups addon=%s. Nothing uses it until subscribe_addon", args.Addon, args.To, args.Into, args.Into), nil
+}
+
+func registerManageBackup(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "Run or restore backup", effect: overwrite}, &mcp.Tool{
 		Name:        "manage_backup",
-		Description: "run: take the addon's scheduled backup now. restore: overwrite a database with a stored backup (key from list_backups); kuso backs the destination up first, and this also needs confirmName, the addon that gets overwritten. Both start a job and return at once: poll list_backups with job. Only restore when the user asked for it. REQUIRES confirm=true. Refused in --read-only mode.",
+		Description: "run: take the addon's scheduled backup now. restore: overwrite a database with a stored backup (key from list_backups); kuso backs the destination up first, and this also needs confirmName, the addon that gets overwritten. pitr_enable / pitr_disable archive a Postgres continuously; pitr_restore creates a NEW addon with the data of a past second and touches nothing else. Jobs return at once: poll list_backups. Only restore when the user asked for it. REQUIRES confirm=true. Refused in --read-only mode.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args manageBackupArgs) (*mcp.CallToolResult, struct{}, error) {
 		if err := refuseMutation(client, "manage_backup", args.Confirm, "it writes a backup or overwrites a database"); err != nil {
 			return nil, struct{}{}, err
 		}
 		if args.Project == "" || args.Addon == "" {
 			return nil, struct{}{}, errors.New("project and addon are required")
+		}
+		if strings.HasPrefix(args.Action, "pitr_") {
+			text, err := managePITR(ctx, client, args)
+			if err != nil {
+				return nil, struct{}{}, fmt.Errorf("%s: %w", args.Action, err)
+			}
+			return textResult(text), struct{}{}, nil
 		}
 		base := []string{"api", "projects", args.Project, "addons", args.Addon, "backups"}
 		var out struct {
@@ -321,7 +446,7 @@ func registerBackups(server *mcp.Server, client *kusoclient.Client) {
 				return nil, struct{}{}, fmt.Errorf("restore: %w", err)
 			}
 		default:
-			return nil, struct{}{}, fmt.Errorf("unknown action %q (want run | restore)", args.Action)
+			return nil, struct{}{}, fmt.Errorf("unknown action %q (want run | restore | pitr_enable | pitr_disable | pitr_restore)", args.Action)
 		}
 		text := fmt.Sprintf("%s job %s started; poll list_backups (project=%s, addon=%s, job=%s)", args.Action, out.Job, args.Project, dest, out.Job)
 		if out.SnapshotJob != "" {
@@ -339,7 +464,7 @@ func registerBackups(server *mcp.Server, client *kusoclient.Client) {
 type manageServiceArgs struct {
 	Project string `json:"project" jsonschema:"project name"`
 	Service string `json:"service" jsonschema:"service short name (no project prefix)"`
-	Action  string `json:"action" jsonschema:"restart | stop | start | wake | scale"`
+	Action  string `json:"action" jsonschema:"what to do" enum:"restart,stop,start,wake,scale"`
 	Env     string `json:"env,omitempty" jsonschema:"restart only: environment; empty = production"`
 	Min     int    `json:"min,omitempty" jsonschema:"scale: minimum replicas, at least 1"`
 	Max     int    `json:"max,omitempty" jsonschema:"scale: maximum replicas; equal to min = no autoscaling"`
@@ -385,6 +510,6 @@ func registerManageService(server *mcp.Server, client *kusoclient.Client) {
 		if err != nil {
 			return nil, struct{}{}, fmt.Errorf("%s: %w", args.Action, err)
 		}
-		return textResult(fmt.Sprintf("%s of %s/%s accepted; check status", args.Action, args.Project, args.Service)), struct{}{}, nil
+		return textResult(fmt.Sprintf("%s of %s/%s accepted; call wait to see it serving", args.Action, args.Project, args.Service)), struct{}{}, nil
 	})
 }

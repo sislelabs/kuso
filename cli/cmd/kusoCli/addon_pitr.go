@@ -225,7 +225,8 @@ var addonPITRRestoreCmd = &cobra.Command{
 	Long: `Creates a NEW addon holding the source's data as of --to (RFC 3339). The
 source is never touched, and no service is subscribed to the copy. The copy
 has the same version, size, storage and database name, its own password, and
-point-in-time recovery off. --wait blocks until the restore ends.`,
+point-in-time recovery off. --wait blocks until the restore has ended and the
+new addon accepts connections.`,
 	Example: `  kuso addon-backup pitr restore myproj db --to 2026-11-30T14:32:07Z --into db-restored --wait
   kuso addon-backup pitr restore myproj db --to 2026-11-30T16:32:07+02:00 --into db-restored`,
 	Args: cobra.ExactArgs(2),
@@ -273,6 +274,10 @@ point-in-time recovery off. --wait blocks until the restore ends.`,
 				msg, err := pitrRestoreOutcome(args[0], started.Addon, *st.Restore)
 				if err != nil {
 					return err
+				}
+				// The restored database restarts once more as a normal addon.
+				if err := waitAddonLive(args[0], started.Addon, 10*time.Minute); err != nil {
+					return fmt.Errorf("restored, but the new addon is not up: %w", err)
 				}
 				if pitrRestoreOutput == "json" {
 					return jsonOut(st.Restore)

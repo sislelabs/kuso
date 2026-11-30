@@ -46,7 +46,9 @@ kuso logs search <project> [service] --q "<query>" [--since 1h] [--limit 100]
 kuso build list <project> <service>             # newest first; status = pending|running|succeeded|failed|release-failed|cancelled
 kuso build why <project> <service> [id]         # classified failure cause + suggested fix
 kuso build trigger <project> <service>          # manual rebuild of the default branch
-kuso build wait <project> <service> [id]        # block on an in-flight build (e.g. from a push); non-zero on failure (--timeout)
+kuso build wait <project> <service> [id]        # block until it is built AND its pods serve; non-zero when either fails
+#   (--no-rollout stops at the end of the build; LIVE in build list is what pods run)
+kuso rollout wait <project> [service] [--env e] # block until the last change of any kind serves, or say why it doesn't
 #   --dry-run prints what would build and creates NOTHING; --compile-only runs a
 #   real build on the shared builder but skips push + promotion.
 kuso redeploy <project> <service>               # alias; --branch <name>, or --ref <full 40-char sha> for one commit
@@ -55,11 +57,8 @@ kuso build retry-release <project> <service> <id>  # re-run a RELEASE FAILED bui
 kuso build cancel <project> <service> <id>      # kill an in-flight build
 #   (branch deletes / force-pushes auto-cancel their in-flight builds)
 
-# Env vars & secrets — references/env-vars.md has the env-set-vs-secret-set rule.
+# Env vars & secrets: references/env-vars.md
 kuso env list <project> <service>               # vars, managed secrets (masked; -r reveals, admin), addon/shared refs
-kuso env set <project> <service> KEY=val KEY2=val2     # service-level; multiple K=V OK
-kuso env set <project> <service> --env <name> KEY=val  # per-env override (wins over service)
-kuso env unset <project> <service> KEY [KEY...]        # --env <name> to drop an override
 #   Several keys in one env set/unset roll the pods ONCE (batched), not once per key.
 kuso service apply-changes <project> <service> --set K=V... --unset K... [--patch-file p.json] [-m note]
                                                 # vars + a spec patch in ONE rollout
@@ -98,7 +97,7 @@ kuso service branches <project> <service>       # the repo's remote branches (* 
 
 # Undo a bad config change (the dashboard's Revert to previous / Revert to default)
 kuso revision list <project> service <service>  # CHANGED column: fields / env keys / (revert of X)
-kuso revision undo <project> <service> [--dry-run]   # replays the previous value, or the default
+kuso revision undo <project> <service> [--dry-run]   # puts back the values the newest change replaced, the first change too
 kuso revision revert <project> <id> [--env <e>] # --env: image-only revision onto ONE env
 #   --previews off opts this service out of PR previews; on follows the project.
 #   Sleep (incl. wakeOn --exclude-path): `kuso project service sleep`.
@@ -108,24 +107,17 @@ kuso project service volume add <p> <s> data --mount /data --size 5 [--storage-c
 kuso project service placement show|set|clear <project> <service> [--label k=v]... [--node n]...
 kuso project service deploy-hook <project> <service>   # show URL; --enable / --rotate / --disable
 
-# Crons
+# Crons: references/crons.md
 kuso cron list <project> [service]
-kuso cron add <project> <service> --name N --schedule '*/5 * * * *' --cmd '...'
-kuso cron add-command <project> --name N --schedule '...' --image IMG --image-tag TAG --cmd '...'
-kuso cron add-http <project> --name N --schedule '...' --url 'https://...'
-kuso cron sync <project> <service> <name>       # re-resolve image/env from production
-kuso cron edit <project> <name> [--schedule ...] [--suspend ...]   # project crons (http/command)
-kuso cron edit-service <project> <service> <name> [--schedule ...] [--cmd ...] [--concurrency ...] \
-       [--display-name ...] [--timeout SEC] [--starting-deadline SEC]   # service crons
-kuso cron get <project> <service> <name>       # one service cron
-kuso cron run|runs|logs <project> [<service>] <name>   # run now (--wait) / recent runs / output
 kuso cron delete <project> <service> <name>     # kind=service
 kuso cron delete-project <project> <name>       # kind=http|command
 
 # One-shot runs (migrations, seeds, console)
 kuso run <project> <service> -- sh -c 'rake db:seed'      # NOTE: -- separator, not --cmd
 kuso run <project> <service> --follow -- <cmd>            # -f streams logs + blocks; non-zero exit when the run fails
-kuso run <project> <service> --set-env DEBUG=1 --timeout-seconds 600 -- <cmd>  # always runs against production
+kuso run <project> <service> --set-env DEBUG=1 --timeout-seconds 600 -- <cmd>  # production
+kuso run <project> <service> --env staging -- <cmd>       # in another environment: its image, variables and databases
+#   the service's volumes are not mounted in a run; use 'kuso exec' to work on them
 kuso run <project> <service> --memory 2Gi --cpu 1 -- <cmd>  # raise the run container's limits
 kuso run cancel <project> <run>                           # kill a running one-shot
 kuso logs <project> <service> --env run:<run>             # output of an earlier run
@@ -134,7 +126,7 @@ kuso logs <project> <service> --env run:<run>             # output of an earlier
 kuso shell <project> <service>                  # sh -l in a pod via the server (admin role; no kubeconfig needed)
 kuso exec <project> <service> [--env E] [-i] -- <cmd>   # one command in the running pod; separate stdout/stderr, its exit code
 kuso cp <project> <service> :/in/pod ./here      # copy out; './here :/in/pod' copies in (needs tar in the image; 1 GiB; no links)
-kuso domains add <project> <service> <host>     # add a custom domain (--no-tls for HTTP-only)
+kuso domains add <project> <service> <host>     # add a custom domain (--no-tls for a name that can't get a certificate)
 kuso domains remove <project> <service> <host>  # alias: rm
 kuso domains list <project> <service>
 kuso domains status <project> <service> [--env e] [--fresh]   # per-host DNS + cert state and what to do
@@ -183,8 +175,10 @@ kuso revision revert <project> <id>             # replay an old snapshot
 kuso token create --name ci --access deploy --project shop   # scoped API token (printed ONCE); --access read|deploy|full
 
 # Wait instead of polling
-#   build trigger --follow | build wait | cron run --wait | addon-backup run|restore --wait |
+#   build trigger --follow | build wait | rollout wait | cron run --wait | addon-backup run|restore --wait |
 #   addon-backup pitr restore --wait | run --follow | upgrade status --wait
+#   --wait on env|secret set/unset, env share/unshare, service set/restart/apply-changes,
+#   addon subscribe/unsubscribe, build rollback, revision undo and apply waits for the pods too
 
 # Admin-only (settings:admin role)
 kuso db sql|tables|columns|rows <p> <addon> ... # read-only SQL browser (postgres + clickhouse)
@@ -192,10 +186,10 @@ kuso db connect <project> <addon> [--exec]      # tunnel + client from laptop
 kuso db port-forward <project> <addon>          # open local TCP port
 # GOTCHA — both `db` tunnels front the kube pods/portforward subresource. If the
 # tunnel LISTENS locally but every connection dies with "connection terminated
-# unexpectedly", the server tells you the RBAC fix since v0.18.118; when the
+# unexpectedly", the server tells you the RBAC fix; when the
 # tunnel is unavailable, run DB work IN-CLUSTER via `kuso run` instead.
 kuso backup settings get|set / backup health    # addon-backup S3 bucket config
-kuso backup state download|restore               # CRs + Secrets, sealed (the DB dump has neither); see docs/BACKUP_RESTORE.md
+kuso backup state download|restore               # CRs + Secrets, sealed (the DB dump has neither); see https://github.com/sislelabs/kuso/blob/main/docs/BACKUP_RESTORE.md
 kuso instance-secret list                       # instance-wide shared secrets
 kuso role list|create|edit|delete               # RBAC roles
 kuso node add-token / pending / list / label    # cluster node bootstrap + labels

@@ -28,9 +28,12 @@ type runArgs struct {
 	Project        string     `json:"project" jsonschema:"project name"`
 	Service        string     `json:"service" jsonschema:"service short name (no project prefix)"`
 	Command        []string   `json:"command" jsonschema:"argv to exec in the run container; use sh -c when shell expansion is needed"`
-	Env            []runEnvKV `json:"env,omitempty" jsonschema:"optional env-var overlay; merged on top of the service's resolved envFromSecrets"`
+	Environment    string     `json:"environment,omitempty" jsonschema:"environment whose image, variables and databases it uses (staging, preview-pr-N); empty = PRODUCTION"`
+	Env            []runEnvKV `json:"env,omitempty" jsonschema:"extra variables (not an environment)"`
 	TimeoutSeconds int        `json:"timeoutSeconds,omitempty" jsonschema:"max run duration in seconds; 0 = use server default (1800)"`
-	Confirm        bool       `json:"confirm,omitempty" jsonschema:"must be true — run executes an ARBITRARY command against the live service image + real envFromSecrets (prod DB/secrets); guards against an unintended production command"`
+	// AllowProductionData mirrors the server's guard.
+	AllowProductionData bool `json:"allowProductionData,omitempty" jsonschema:"run in a non-production environment that shares production's database anyway"`
+	Confirm             bool `json:"confirm,omitempty" jsonschema:"must be true: the command can change the environment's live data"`
 }
 
 type runEnvKV struct {
@@ -43,6 +46,8 @@ type runRequest struct {
 	Command        []string   `json:"command"`
 	Env            []runEnvKV `json:"env,omitempty"`
 	TimeoutSeconds int        `json:"timeoutSeconds,omitempty"`
+
+	AllowProductionData bool `json:"allowProductionData,omitempty"`
 }
 
 // runResult is the shape we extract from the server's response (the
@@ -92,7 +97,7 @@ func (r kusoRunCR) result() runResult {
 func registerRun(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "Run one-shot command", effect: overwrite, structured: true}, &mcp.Tool{
 		Name:        "run",
-		Description: "Fire a one-shot task pod against a service's most-recent succeeded build image. Same image + envFromSecrets the service runs with, plus an optional env overlay. Used for migrations, seeds, one-off scripts. REQUIRES confirm=true — the command runs with the service's real (production) secrets, so it can mutate live data. Mutating — refused in --read-only mode.",
+		Description: "Run a one-off command (migration, seed, script) in a fresh pod with the image and variables of the service's environment: PRODUCTION unless environment names another. The service's volumes are not mounted. Returns at once: follow it with wait (run=<name>). REQUIRES confirm=true: the command can change that environment's data. Refused in --read-only mode.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args runArgs) (*mcp.CallToolResult, runResult, error) {
 		if args.Project == "" || args.Service == "" {
 			return nil, runResult{}, errors.New("project and service are required")
@@ -101,24 +106,29 @@ func registerRun(server *mcp.Server, client *kusoclient.Client) {
 			return nil, runResult{}, errors.New("command (argv) is required")
 		}
 		if !args.Confirm {
-			return nil, runResult{}, errors.New("confirm=true is required — run executes an arbitrary command against the live service image with its real (production) envFromSecrets")
+			return nil, runResult{}, fmt.Errorf("confirm=true is required: this runs a command with the variables and databases of the %s environment", fallback(args.Environment, "production"))
 		}
 		body := runRequest{
 			Command:        args.Command,
 			Env:            args.Env,
 			TimeoutSeconds: args.TimeoutSeconds,
+
+			AllowProductionData: args.AllowProductionData,
 		}
 		// The server returns the full KusoRun CR. Decode just the
 		// metadata + spec fields we need; the rest pass through
 		// unobserved.
 		var raw kusoRunCR
 		path := apiPath("api", "projects", args.Project, "services", args.Service, "runs")
+		if env := strings.TrimSpace(args.Environment); env != "" {
+			path = apiPath("api", "projects", args.Project, "services", args.Service, "envs", env, "runs")
+		}
 		if err := client.PostJSON(ctx, path, body, &raw); err != nil {
 			return nil, runResult{}, fmt.Errorf("create run: %w", err)
 		}
 		out := raw.result()
-		text := fmt.Sprintf("run %s created (phase=%s)\n  command: %s\n  follow it with run_status (project=%s, run=%s); its output is in logs with env=run:%s",
-			out.Name, out.Phase, strings.Join(args.Command, " "), args.Project, out.Name, out.Name)
+		text := fmt.Sprintf("run %s created in %s (phase=%s)\n  command: %s\n  follow it with wait (project=%s, run=%s); its output is in logs with env=run:%s",
+			out.Name, fallback(args.Environment, "production"), out.Phase, strings.Join(args.Command, " "), args.Project, out.Name, out.Name)
 		return &mcp.CallToolResult{
 			Content: []mcp.Content{&mcp.TextContent{Text: text}},
 		}, out, nil
@@ -126,7 +136,7 @@ func registerRun(server *mcp.Server, client *kusoclient.Client) {
 
 	addTool(server, toolOpts{title: "Run status", effect: reads}, &mcp.Tool{
 		Name:        "run_status",
-		Description: "Get a one-shot run's phase (pending, running, succeeded, failed, cancelled) and, for a failed run, the failure reason. Read-only. Poll it after run until the phase is terminal; read the run's output with logs env=run:<name>.",
+		Description: "Get a one-shot run's phase (pending, running, succeeded, failed, cancelled) and, for a failed run, the failure reason. Read-only. To block until it ends use wait; its output: logs env=run:<name>.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args runStatusArgs) (*mcp.CallToolResult, runResult, error) {
 		if args.Project == "" || args.Run == "" {
 			return nil, runResult{}, errors.New("project and run are required")

@@ -170,7 +170,7 @@ func TestMutationsRecordOneRevision(t *testing.T) {
 		{
 			name: "AddDomain",
 			run: func(ctx context.Context, s *Service) error {
-				_, err := s.AddDomain(ctx, "alpha", "web", AddDomainRequest{Host: "x.example.com", TLS: true})
+				_, err := s.AddDomain(ctx, "alpha", "web", AddDomainRequest{Host: "x.example.com", TLS: &tlsOn})
 				return err
 			},
 			kind: "service", resource: "web", summary: "domain add x.example.com",
@@ -367,11 +367,11 @@ func TestRevertServiceSnapshotReplaysDomains(t *testing.T) {
 	s := revisionFixture(t, kube.KusoServiceSpec{})
 	got := captureRevisions(s)
 	ctx := aliceCtx()
-	if _, err := s.AddDomain(ctx, "alpha", "web", AddDomainRequest{Host: "a.example.com", TLS: true}); err != nil {
+	if _, err := s.AddDomain(ctx, "alpha", "web", AddDomainRequest{Host: "a.example.com", TLS: &tlsOn}); err != nil {
 		t.Fatal(err)
 	}
 	first := (*got)[0].snapshot
-	if _, err := s.AddDomain(ctx, "alpha", "web", AddDomainRequest{Host: "b.example.com", TLS: true}); err != nil {
+	if _, err := s.AddDomain(ctx, "alpha", "web", AddDomainRequest{Host: "b.example.com", TLS: &tlsOn}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.RevertServiceSnapshot(ctx, "alpha", "web", first); err != nil {
