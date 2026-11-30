@@ -35,6 +35,7 @@ func apiv1CreateAddonToDomain(in apiv1.CreateAddonRequest) addons.CreateAddonReq
 		HA:               in.HA,
 		StorageSize:      in.StorageSize,
 		Database:         in.Database,
+		Variant:          in.Variant,
 		UseInstanceAddon: in.UseInstanceAddon,
 		TLS:              in.TLS,
 		// Dropping this silently created the source Secret but left the addon

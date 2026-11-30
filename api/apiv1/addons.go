@@ -14,6 +14,9 @@ type CreateAddonRequest struct {
 	HA          bool   `json:"ha,omitempty"`
 	StorageSize string `json:"storageSize,omitempty"`
 	Database    string `json:"database,omitempty"`
+	// Variant (kind=postgres, create-time only): "pgvector" or "postgis"
+	// runs an image with that extension; "" / "standard" = the official one.
+	Variant string `json:"variant,omitempty"`
 	// External, when set, switches the addon into connect-to-
 	// existing mode: no StatefulSet is provisioned; kuso mirrors
 	// the user-provided Secret as the addon's <name>-conn so

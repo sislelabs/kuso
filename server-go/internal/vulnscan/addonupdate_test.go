@@ -464,6 +464,8 @@ func TestAutoRollEligible(t *testing.T) {
 		"pgsty/minio:latest":                            false,
 		"bitnami/minio:2024":                            false,
 		"edoburu/pgbouncer:v1":                          false,
+		"pgvector/pgvector:pg17":                        false,
+		"postgis/postgis:17-3.6":                        false,
 		"ghcr.io/someone/postgresql:16":                 false,
 	} {
 		if got := AutoRollEligible(ref); got != want {

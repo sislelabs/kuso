@@ -1192,6 +1192,9 @@ type KusoAddonSpec struct {
 	// tag, so a version change drops a stale pin by itself. Stamped by
 	// the addon image updater (vulnscan.AddonUpdater).
 	ImagePin *KusoAddonImagePin `json:"imagePin,omitempty"`
+	// Variant picks a single-node postgres image with an extension
+	// preinstalled: "pgvector" or "postgis". Create-time only.
+	Variant string `json:"variant,omitempty"`
 	// ProjectNetworkPolicy mirrors the project's networkPolicy.enabled.
 	// Only an explicit false skips the addon NetworkPolicies; the
 	// envisolation syncer keeps it in step.

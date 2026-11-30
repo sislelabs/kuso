@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"kuso/server/internal/addons"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/projects"
 	"kuso/server/internal/registrycreds"
@@ -607,6 +608,7 @@ func diffAddon(live, desired AddonSpec) []FieldChange {
 		{"size", live.Size, desired.Size},
 		{"storageSize", live.StorageSize, desired.StorageSize},
 		{"database", live.Database, desired.Database},
+		{"variant", live.Variant, addons.NormVariant(desired.Variant)},
 		{"tls", live.TLS, desired.TLS},
 	} {
 		if p.to != "" {

@@ -4,13 +4,12 @@
        failover. Both branches emit the same `<name>-conn` Secret
        shape so consumer apps round-trip unchanged. */}}
 {{- if and (eq .Values.kind "postgres") (not .Values.ha) (not .Values.external) (not .Values.useInstanceAddon) -}}
-{{- $version := .Values.version | default "16" -}}
 {{- $database := .Values.database | default .Values.project -}}
 {{- /* Fast-restart settings ride along with the first image pin rather than
        rendering for every addon: changing the pod template restarts the
        database, and doing that to every addon at release time is the
        uncontrolled restart the image updater exists to avoid. */ -}}
-{{- $pinned := eq ((.Values.imagePin | default dict).image | default "") (printf "postgres:%s" $version) -}}
+{{- $pinned := eq ((.Values.imagePin | default dict).image | default "") (include "kusoaddon.postgresRef" .) -}}
 {{- $name := include "kusoaddon.fullname" . -}}
 {{- $secretName := include "kusoaddon.connSecretName" . -}}
 {{/*
@@ -114,7 +113,7 @@ spec:
       # Only rendered when spec.tls=require.
       initContainers:
         - name: tls-prep
-          image: {{ include "kusoaddon.image" (list $ (printf "postgres:%s" $version)) }}
+          image: {{ include "kusoaddon.image" (list $ (include "kusoaddon.postgresRef" .)) }}
           {{- include "kusoaddon.containerSecurityContext" . | nindent 10 }}
           command:
             - sh
@@ -138,7 +137,7 @@ spec:
       {{- end }}
       containers:
         - name: postgres
-          image: {{ include "kusoaddon.image" (list $ (printf "postgres:%s" $version)) }}
+          image: {{ include "kusoaddon.image" (list $ (include "kusoaddon.postgresRef" .)) }}
           {{- include "kusoaddon.containerSecurityContext" . | nindent 10 }}
           ports:
             - name: postgres
@@ -269,7 +268,7 @@ spec:
         accessModes: [ReadWriteOnce]
         resources:
           requests:
-            storage: {{ include "kusoaddon.storageSize" . }}
+            storage: {{ include "kusoaddon.vctStorage" . }}
 ---
 apiVersion: v1
 kind: Service
@@ -441,5 +440,20 @@ data:
     DO $kuso$ BEGIN EXECUTE format('ALTER DATABASE %I OWNER TO kuso', current_database()); END $kuso$;
     ALTER SCHEMA public OWNER TO kuso;
     EOSQL
+{{- with include "kusoaddon.variantExtension" . }}
+  # Neither extension is trusted, so the app role cannot create it. template1
+  # too: scratch databases (restore drills) start from it.
+  20-kuso-variant.sh: |
+    #!/usr/bin/env bash
+    set -eo pipefail
+    for db in template1 "$POSTGRES_DB"; do
+      psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --no-password --dbname "$db" <<'EOSQL'
+    CREATE EXTENSION IF NOT EXISTS {{ . }} SCHEMA public;
+    {{- if eq . "postgis" }}
+    GRANT SELECT, INSERT, UPDATE, DELETE ON public.spatial_ref_sys TO kuso;
+    {{- end }}
+    EOSQL
+    done
+{{- end }}
 {{- end }}
 {{- end }}

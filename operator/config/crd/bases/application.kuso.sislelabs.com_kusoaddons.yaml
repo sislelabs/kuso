@@ -284,6 +284,12 @@ spec:
                     chain or you pin the CA.
                 storageSize:
                   type: string
+                variant:
+                  type: string
+                  enum: ["", pgvector, postgis]
+                  description: >-
+                    Single-node postgres with an extension preinstalled.
+                    Set at create; the image digest is pinned in imagePin.
                 resources:
                   type: object
                   x-kubernetes-preserve-unknown-fields: true
