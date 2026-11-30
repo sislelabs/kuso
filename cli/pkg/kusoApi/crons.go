@@ -1,7 +1,11 @@
 // KusoCron API client. Mirrors /api/projects/{p}/services/{s}/crons.
 package kusoApi
 
-import "github.com/go-resty/resty/v2"
+import (
+	"strconv"
+
+	"github.com/go-resty/resty/v2"
+)
 
 type CreateCronRequest struct {
 	Name                  string   `json:"name"`
@@ -141,4 +145,26 @@ func (k *KusoClient) UpdateProjectCron(project, name string, req UpdateProjectCr
 // crons go through DeleteCron (different CR-name shape).
 func (k *KusoClient) DeleteProjectCron(project, name string) (*resty.Response, error) {
 	return k.client.Delete("/api/projects/" + esc(project) + "/crons/" + esc(name))
+}
+
+// cronPath is the API path of a service cron, or of a project cron when
+// service is empty.
+func cronPath(project, service, name string) string {
+	if service == "" {
+		return "/api/projects/" + esc(project) + "/crons/" + esc(name)
+	}
+	return "/api/projects/" + esc(project) + "/services/" + esc(service) + "/crons/" + esc(name)
+}
+
+// RunCron starts the cron's job now. 202 {"name","phase"}.
+func (k *KusoClient) RunCron(project, service, name string) (*resty.Response, error) {
+	return k.client.Post(cronPath(project, service, name) + "/run")
+}
+
+func (k *KusoClient) ListCronRuns(project, service, name string) (*resty.Response, error) {
+	return k.client.Get(cronPath(project, service, name) + "/runs")
+}
+
+func (k *KusoClient) CronRunLogs(project, service, name, run string, lines int) (*resty.Response, error) {
+	return k.client.Get(cronPath(project, service, name) + "/runs/" + esc(run) + "/logs?lines=" + strconv.Itoa(lines))
 }

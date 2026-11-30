@@ -61,3 +61,16 @@ func TestDiskUsedCell_NoDataIsDash(t *testing.T) {
 		t.Fatalf("real disk data rendered as -")
 	}
 }
+
+func TestGetEvents_LimitsAndDropsNoise(t *testing.T) {
+	eventsFakeServer(t, "["+strings.Repeat(`{"type":"Normal","metadata":{"name":"e","managedFields":[{"x":1}]}},`, 59)+`{"type":"Normal"}]`)
+	out := captureStdout(t, func() {
+		if _, err := runRoot(t, "get", "events", "-o", "json"); err != nil {
+			t.Fatalf("get events: %v", err)
+		}
+	})
+	var got []map[string]any
+	if err := json.Unmarshal([]byte(out), &got); err != nil || len(got) != 50 || strings.Contains(out, "managedFields") {
+		t.Fatalf("%d events, err %v", len(got), err)
+	}
+}

@@ -173,7 +173,7 @@ func (k *KusoClient) GetService(project, service string) (*resty.Response, error
 
 func (k *KusoClient) AddService(project string, req CreateServiceRequest) (*resty.Response, error) {
 	k.client.SetBody(req)
-	return k.client.Post("/api/projects/" + esc(project) + "/services")
+	return k.client.Post("/api/projects/" + esc(project) + "/services" + k.imageCheckQuery())
 }
 
 func (k *KusoClient) DeleteService(project, service string) (*resty.Response, error) {
@@ -362,7 +362,18 @@ type PatchScaleRequest struct {
 // races under concurrent edits.
 func (k *KusoClient) PatchService(project, service string, req PatchServiceRequest) (*resty.Response, error) {
 	k.client.SetBody(req)
-	return k.client.Patch("/api/projects/" + esc(project) + "/services/" + esc(service))
+	return k.client.Patch("/api/projects/" + esc(project) + "/services/" + esc(service) + k.imageCheckQuery())
+}
+
+// SkipImageCheck makes AddService and PatchService accept an image the
+// registry says doesn't exist.
+func (k *KusoClient) SkipImageCheck(skip bool) { k.skipImageCheck = skip }
+
+func (k *KusoClient) imageCheckQuery() string {
+	if k.skipImageCheck {
+		return "?skipImageCheck=true"
+	}
+	return ""
 }
 
 // AddDomain appends a single domain to a service. The server applies

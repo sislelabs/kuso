@@ -30,7 +30,7 @@ var statusCmd = &cobra.Command{
 	Args:    cobra.MaximumNArgs(1),
 	Short:   "Show the project rollup: services, URLs, replicas, last build, addons.",
 	Example: "  kuso status\n  kuso status my-product",
-	Run: func(cmd *cobra.Command, args []string) {
+	RunE: func(cmd *cobra.Command, args []string) error {
 		project := ""
 		if len(args) > 0 {
 			project = args[0]
@@ -45,21 +45,14 @@ var statusCmd = &cobra.Command{
 			}
 		}
 		if project == "" {
-			fmt.Fprintln(os.Stderr, "error: pass <project> or run from a directory containing kuso.yml (or kuso.yaml)")
-			os.Exit(1)
+			return fmt.Errorf("pass <project> or run from a directory containing kuso.yml (or kuso.yaml)")
 		}
 		resp, err := api.GetProjectFull(project)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "status:", err)
-			os.Exit(1)
+		if err == nil && resp.StatusCode() == 404 {
+			return &apiError{msg: fmt.Sprintf("project %q not found", project), status: 404, code: "not_found"}
 		}
-		if resp.StatusCode() == 404 {
-			fmt.Fprintf(os.Stderr, "project %q not found\n", project)
-			os.Exit(1)
-		}
-		if resp.StatusCode() >= 400 {
-			fmt.Fprintf(os.Stderr, "status failed: %s\n", apiErrorMessage(resp.StatusCode(), string(resp.Body())))
-			os.Exit(1)
+		if err := checkRespErr(resp, err); err != nil {
+			return fmt.Errorf("status: %w", err)
 		}
 
 		var rollup struct {
@@ -98,8 +91,7 @@ var statusCmd = &cobra.Command{
 			} `json:"environments"`
 		}
 		if err := json.Unmarshal(resp.Body(), &rollup); err != nil {
-			fmt.Fprintln(os.Stderr, "decode:", err)
-			os.Exit(1)
+			return fmt.Errorf("decode: %w", err)
 		}
 
 		if statusOutput == "json" {
@@ -108,6 +100,7 @@ var statusCmd = &cobra.Command{
 			// last build and the addons the table shows (they were
 			// missing, so scripts couldn't get the advertised rollup).
 			type svcOut struct {
+				Name      string       `json:"name"`
 				Metadata  any          `json:"metadata"`
 				Spec      any          `json:"spec"`
 				LastBuild *statusBuild `json:"lastBuild"`
@@ -117,9 +110,25 @@ var statusCmd = &cobra.Command{
 				Services     []svcOut         `json:"services"`
 				Environments any              `json:"environments"`
 				Addons       []map[string]any `json:"addons"`
-			}{Project: rollup.Project, Environments: rollup.Environments, Services: []svcOut{}, Addons: []map[string]any{}}
+			}{Project: rollup.Project, Services: []svcOut{}, Addons: []map[string]any{}}
+			type envOut struct {
+				Name        string         `json:"name"`
+				ServiceName string         `json:"serviceName"`
+				Metadata    any            `json:"metadata"`
+				Spec        any            `json:"spec"`
+				Status      map[string]any `json:"status"`
+			}
+			envs := []envOut{}
+			for _, e := range rollup.Environments {
+				envs = append(envs, envOut{
+					Name:        envShortName(e.Metadata.Name, e.Spec.Service, e.Spec.Kind),
+					ServiceName: short(e.Spec.Service, rollup.Project.Metadata.Name),
+					Metadata:    e.Metadata, Spec: e.Spec, Status: e.Status,
+				})
+			}
+			doc.Environments = envs
 			for _, s := range rollup.Services {
-				so := svcOut{Metadata: s.Metadata, Spec: s.Spec}
+				so := svcOut{Name: short(s.Metadata.Name, rollup.Project.Metadata.Name), Metadata: s.Metadata, Spec: s.Spec}
 				if br, err := api.ListBuilds(project, short(s.Metadata.Name, rollup.Project.Metadata.Name)); err == nil && br.StatusCode() < 300 {
 					var builds []statusBuild
 					if json.Unmarshal(br.Body(), &builds) == nil {
@@ -131,13 +140,7 @@ var statusCmd = &cobra.Command{
 			if ar, err := api.GetAddonsForProject(project); err == nil && ar.StatusCode() < 300 {
 				_ = json.Unmarshal(ar.Body(), &doc.Addons)
 			}
-			out, err := json.MarshalIndent(doc, "", "  ")
-			if err != nil {
-				fmt.Fprintln(os.Stderr, "encode:", err)
-				os.Exit(1)
-			}
-			fmt.Println(string(out))
-			return
+			return jsonOut(doc)
 		}
 
 		fmt.Printf("project %s\n", rollup.Project.Metadata.Name)
@@ -175,7 +178,7 @@ var statusCmd = &cobra.Command{
 					maint := map[string]any{"maintenance": map[string]any{"enabled": e.Spec.Maintenance != nil && e.Spec.Maintenance.Enabled}}
 					stateCol = fmt.Sprintf("  state=%s (%s)", state, envStatusLabel(maint, e.Status))
 				}
-				fmt.Printf("  %s  %-10s replicas=%s%s\n", e.Spec.Kind, phase, replicaInfo, stateCol)
+				fmt.Printf("  %s  %-10s replicas=%s%s\n", envShortName(e.Metadata.Name, e.Spec.Service, e.Spec.Kind), phase, replicaInfo, stateCol)
 				// The plain-language reason for any state that isn't Live,
 				// plus the failing-rollout / stuck facts behind it. Quiet
 				// when healthy to keep the screen calm.
@@ -229,7 +232,20 @@ var statusCmd = &cobra.Command{
 				fmt.Print(addonsStatusLines(project, addons))
 			}
 		}
+		return nil
 	},
+}
+
+// envShortName is the name --env takes: "staging" for shop-web-staging.
+// Production keeps its name and an unrecognised shape falls back to kind.
+func envShortName(crName, service, kind string) string {
+	if kind == "production" {
+		return kind
+	}
+	if n, ok := strings.CutPrefix(crName, service+"-"); ok && n != "" {
+		return n
+	}
+	return kind
 }
 
 type statusBuild struct {

@@ -8,12 +8,12 @@ import (
 
 // Many commands inherit a persistent -o from their group, so they
 // accepted -o json and printed text anyway, while JSON-only views
-// accepted -o table and printed JSON. Commands are tagged here and
-// enforceOutputContracts rejects a format they can't honour.
+// accepted -o table and printed JSON. Commands are tagged here;
+// enforceOutputContracts rejects a format they can't honour and gives the
+// rest a generic -o json (output_json.go).
 const (
 	outputAnnotation = "kuso.output"
 	outputJSONOnly   = "json"
-	outputTextOnly   = "none"
 )
 
 func markOutput(kind string, cmds ...*cobra.Command) {
@@ -26,11 +26,15 @@ func markOutput(kind string, cmds ...*cobra.Command) {
 }
 
 func init() {
-	markOutput(outputTextOnly,
+	// These inherit their group's -o but have no renderer of their own.
+	markOutput(outputGeneric,
 		envSetCmd, envUnsetCmd, envShareCmd, envUnshareCmd,
 		secretSetCmd, secretUnsetCmd,
 		roleCreateCmd, roleEditCmd, roleDeleteCmd,
-		githubRefreshCmd, githubConfigureCmd,
+		githubRefreshCmd, githubConfigureCmd, githubOauthAppPrepareCmd, githubOauthAppSetCmd,
+		instanceConfigSetCmd, buildSettingsSetCmd, sessionSettingsSetCmd, networkSettingsSetCmd, authSettingsSetCmd,
+		instanceConfigPodSizeCreateCmd, instanceConfigPodSizeEditCmd, instanceConfigPodSizeDeleteCmd, instanceConfigPodSizeDefaultCmd,
+		instanceConfigRunpackDeleteCmd,
 	)
 	markOutput(outputJSONOnly,
 		instanceConfigGetCmd, buildSettingsGetCmd, sessionSettingsGetCmd,
@@ -51,13 +55,8 @@ func checkOutputContract(cmd *cobra.Command) error {
 		return nil
 	}
 	v := f.Value.String()
-	switch kind {
-	case outputJSONOnly:
-		if v != "json" {
-			return fmt.Errorf("%s only prints JSON; -o %s is not supported", cmd.CommandPath(), v)
-		}
-	case outputTextOnly:
-		return fmt.Errorf("%s has no machine-readable output; drop -o %s", cmd.CommandPath(), v)
+	if kind == outputJSONOnly && v != "json" {
+		return fmt.Errorf("%s only prints JSON; -o %s is not supported", cmd.CommandPath(), v)
 	}
 	return nil
 }
@@ -68,6 +67,7 @@ func enforceOutputContracts(root *cobra.Command) {
 		if c.Annotations[outputAnnotation] != "" && c.PreRunE == nil {
 			c.PreRunE = func(cmd *cobra.Command, _ []string) error { return checkOutputContract(cmd) }
 		}
+		addGenericOutput(c)
 		for _, sub := range c.Commands() {
 			walk(sub)
 		}

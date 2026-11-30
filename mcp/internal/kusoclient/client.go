@@ -27,6 +27,10 @@ type Client struct {
 // apply isn't cancelled mid-way by the client hanging up.
 const requestTimeout = 60 * time.Second
 
+// maxResponseBytes bounds what one API answer may take in memory; every
+// tool trims far below it.
+const maxResponseBytes = 16 << 20
+
 // New returns a Client backed by an http.Client with a sensible timeout.
 func New(cfg *config.Config) *Client {
 	return &Client{
@@ -85,6 +89,12 @@ func (c *Client) GetJSON(ctx context.Context, path string, out any) error {
 	return c.doJSON(ctx, http.MethodGet, path, nil, out)
 }
 
+// GetJSONHeader is GetJSON that also returns the response headers, which
+// carry the paging cursors of large lists.
+func (c *Client) GetJSONHeader(ctx context.Context, path string, out any) (http.Header, error) {
+	return c.do(ctx, http.MethodGet, path, nil, out)
+}
+
 // PostJSON issues a POST with a JSON body and decodes the JSON response.
 func (c *Client) PostJSON(ctx context.Context, path string, body, out any) error {
 	if c.cfg.ReadOnly {
@@ -117,7 +127,7 @@ func (c *Client) PostRaw(ctx context.Context, path, contentType string, body []b
 		return fmt.Errorf("kuso server request failed: %w", err)
 	}
 	defer resp.Body.Close()
-	respBody, _ := io.ReadAll(resp.Body)
+	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return &APIError{Status: resp.StatusCode, Path: path, Body: string(respBody)}
 	}
@@ -197,7 +207,7 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) (ht
 	}
 	defer resp.Body.Close()
 
-	respBody, _ := io.ReadAll(resp.Body)
+	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, &APIError{Status: resp.StatusCode, Path: path, Body: string(respBody)}
 	}

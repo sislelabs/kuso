@@ -2,6 +2,7 @@ package kusoCli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -385,9 +386,48 @@ func addRequestLimitFlags(cmd *cobra.Command, capFallback, rateFallback string) 
 
 // runServiceAdd is shared by both `kuso project service add` and the
 // top-level `kuso service add` aliases. Same flags, same behavior.
+var serviceSkipImageCheck bool
+
+// splitImageFlags accepts "repo:tag" in --image-repo: the tag moves to
+// --image-tag, and giving both is an error.
+func splitImageFlags(repo, tag *string) error {
+	r := *repo
+	i := strings.LastIndexByte(r, ':')
+	if i < 0 || i < strings.LastIndexByte(r, '/') || strings.Contains(r, "@") {
+		return nil
+	}
+	if *tag != "" && *tag != r[i+1:] {
+		return fmt.Errorf("--image-repo %s already carries a tag; pass the repository alone with --image-tag %s", r, *tag)
+	}
+	*repo, *tag = r[:i], r[i+1:]
+	return nil
+}
+
+// imageCheckHint names the flag instead of the HTTP parameter.
+func imageCheckHint(err error) error {
+	var ae *apiError
+	if errors.As(err, &ae) {
+		ae.msg = strings.ReplaceAll(ae.msg, "?skipImageCheck=true", "--skip-image-check")
+	}
+	return err
+}
+
+// checkReplicasFlag refuses replica counts below 1: "--replicas 0" reads as
+// "stop" or "sleep", and each has its own command.
+func checkReplicasFlag(name string, v int) error {
+	if (name != "replicas" && name != "max-replicas") || v > 0 {
+		return nil
+	}
+	return fmt.Errorf("--%s must be at least 1 (got %d); to run none, use 'kuso project service stop', or 'kuso project service sleep <project> <service> on' to scale to zero when idle", name, v)
+}
+
 var runServiceAdd = func(cmd *cobra.Command, args []string) error {
 	if api == nil {
 		return fmt.Errorf("not logged in; run 'kuso login' first")
+	}
+	command, err := parseArgvFlag("--command", serviceAddCommand)
+	if err != nil {
+		return err
 	}
 	req := kusoApi.CreateServiceRequest{
 		Name:       args[1],
@@ -399,7 +439,7 @@ var runServiceAdd = func(cmd *cobra.Command, args []string) error {
 			Path:          serviceAddPath,
 			DefaultBranch: serviceAddBranch,
 		},
-		Command:        serviceAddCommand,
+		Command:        command,
 		SkipFirstBuild: serviceAddNoBuild,
 	}
 	// Build a ServiceScale only when the user actually set a flag —
@@ -407,6 +447,13 @@ var runServiceAdd = func(cmd *cobra.Command, args []string) error {
 	// (Min=1, Max=5) with explicit 0s, which the operator interprets
 	// as "scale to zero", which is almost never what `--replicas 0`
 	// would mean to a user typing the flag.
+	for name, v := range map[string]int{"replicas": serviceAddMinReplicas, "max-replicas": serviceAddMaxReplicas} {
+		if cmd.Flags().Changed(name) {
+			if err := checkReplicasFlag(name, v); err != nil {
+				return err
+			}
+		}
+	}
 	if serviceAddMinReplicas > 0 || serviceAddMaxReplicas > 0 {
 		req.Scale = &kusoApi.ServiceScale{
 			Min: serviceAddMinReplicas,
@@ -419,6 +466,10 @@ var runServiceAdd = func(cmd *cobra.Command, args []string) error {
 			req.Scale.Max = serviceAddMinReplicas
 		}
 	}
+	if err := splitImageFlags(&serviceAddImageRepo, &serviceAddImageTag); err != nil {
+		return err
+	}
+	api.SkipImageCheck(serviceSkipImageCheck)
 	// runtime=image: point kuso at a pre-built image instead of a
 	// repo. The server requires image.repository when runtime is
 	// "image" and rejects the request otherwise; the CLI mirrors
@@ -449,7 +500,7 @@ var runServiceAdd = func(cmd *cobra.Command, args []string) error {
 		// repo path so the server-side spec stays clean (the worker
 		// CR has no Repo block at all).
 		req.Repo = nil
-		if len(serviceAddCommand) == 0 {
+		if len(command) == 0 {
 			fmt.Fprintf(cmd.ErrOrStderr(), "warning: --runtime=worker without --command runs the image's default ENTRYPOINT; usually you want --command ./worker (or similar)\n")
 		}
 	} else if serviceAddFromService != "" {
@@ -485,7 +536,7 @@ var runServiceAdd = func(cmd *cobra.Command, args []string) error {
 	}
 	resp, err := api.AddService(args[0], req)
 	if err := checkRespErr(resp, err); err != nil {
-		return fmt.Errorf("add service: %w", err)
+		return fmt.Errorf("add service: %w", imageCheckHint(err))
 	}
 	var created struct {
 		FirstBuild *serviceFirstBuild `json:"firstBuild"`
@@ -503,6 +554,12 @@ var runServiceAdd = func(cmd *cobra.Command, args []string) error {
 		}
 	}
 	fmt.Print(serviceAddedSummary(args[0], args[1], host, created.FirstBuild))
+	if len(req.Command) > 0 {
+		fmt.Printf("  command: %s\n", shellArgv(req.Command))
+	}
+	if req.Release != nil {
+		fmt.Printf("  release hook: %s\n", shellArgv(req.Release.Command))
+	}
 	return nil
 }
 
@@ -983,6 +1040,10 @@ Secret and never returns it. Supply it via --repo-token, on stdin with
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
+		if err := splitImageFlags(&serviceSetImageRepo, &serviceSetImageTag); err != nil {
+			return err
+		}
+		api.SkipImageCheck(serviceSkipImageCheck)
 		req := kusoApi.PatchServiceRequest{}
 		if cmd.Flags().Changed("display-name") {
 			v := serviceSetDisplayName
@@ -1100,6 +1161,9 @@ Secret and never returns it. Supply it via --repo-token, on stdin with
 		for _, f := range scaleFlags {
 			if !cmd.Flags().Changed(f.name) {
 				continue
+			}
+			if err := checkReplicasFlag(f.name, f.val); err != nil {
+				return err
 			}
 			if req.Scale == nil {
 				req.Scale = &kusoApi.PatchScaleRequest{}
@@ -1258,9 +1322,15 @@ Secret and never returns it. Supply it via --repo-token, on stdin with
 		req.Resources = res
 		resp, err := api.PatchService(args[0], args[1], req)
 		if err := checkRespErr(resp, err); err != nil {
-			return fmt.Errorf("patch service: %w", err)
+			return fmt.Errorf("patch service: %w", imageCheckHint(err))
 		}
 		fmt.Printf("service %s/%s updated\n", args[0], args[1])
+		if req.Command != nil && len(*req.Command) > 0 {
+			fmt.Printf("  command: %s\n", shellArgv(*req.Command))
+		}
+		if req.Release != nil && !req.Release.Clear {
+			fmt.Printf("  release hook: %s\n", shellArgv(req.Release.Command))
+		}
 		return nil
 	},
 }
@@ -2036,7 +2106,8 @@ func init() {
 	serviceAddCmd.Flags().StringVar(&serviceAddImageRepo, "image-repo", "", "(runtime=image) registry image, e.g. ghcr.io/owner/app")
 	serviceAddCmd.Flags().StringVar(&serviceAddImageTag, "image-tag", "", "(runtime=image) tag — defaults to 'latest' server-side")
 	serviceAddCmd.Flags().StringVar(&serviceAddFromService, "from-service", "", "(runtime=worker) sibling service whose image to reuse, e.g. api")
-	serviceAddCmd.Flags().StringSliceVar(&serviceAddCommand, "command", nil, "(runtime=worker) container argv, e.g. --command ./worker")
+	serviceAddCmd.Flags().StringArrayVar(&serviceAddCommand, "command", nil, "(runtime=worker) container command: one command line, or repeated once per argv word")
+	serviceAddCmd.Flags().BoolVar(&serviceSkipImageCheck, "skip-image-check", false, "don't ask the registry whether the image exists")
 	serviceAddCmd.Flags().IntVar(&serviceAddMinReplicas, "replicas", 0, "minimum replica count (HPA min). Defaults to 1; set 2+ for rolling-update gap-free + node-drain survival.")
 	serviceAddCmd.Flags().BoolVar(&serviceAddNoBuild, "no-build", false, "create the service without starting its first build (set env vars first, then kuso build trigger)")
 	serviceAddCmd.Flags().IntVar(&serviceAddMaxReplicas, "max-replicas", 0, "maximum replica count (HPA max). Defaults to 5, or --replicas value if higher.")
@@ -2057,8 +2128,9 @@ func init() {
 	serviceSetCmd.Flags().StringVar(&serviceSetWaitForCI, "wait-for-ci", "", "hold push/PR builds until the commit's GitHub CI checks pass (on|off)")
 	serviceSetCmd.Flags().StringVar(&serviceSetStrictBuildSecrets, "strict-build-secrets", "", strictBuildSecretsHelp)
 	serviceSetCmd.Flags().StringVar(&serviceSetAutoDeploy, "auto-deploy", "", "build on GitHub pushes (on|off); off pauses push deploys, manual deploys still work")
-	serviceSetCmd.Flags().IntVar(&serviceSetMinReplicas, "replicas", 0, "set minimum replica count (HPA min). 0 keeps current value.")
-	serviceSetCmd.Flags().IntVar(&serviceSetMaxReplicas, "max-replicas", 0, "set maximum replica count (HPA max). 0 keeps current value.")
+	serviceSetCmd.Flags().BoolVar(&serviceSkipImageCheck, "skip-image-check", false, "don't ask the registry whether the image exists")
+	serviceSetCmd.Flags().IntVar(&serviceSetMinReplicas, "replicas", 0, "set minimum replica count (HPA min), at least 1 and not above the maximum")
+	serviceSetCmd.Flags().IntVar(&serviceSetMaxReplicas, "max-replicas", 0, "set maximum replica count (HPA max), at least 1")
 	serviceSetCmd.Flags().IntVar(&serviceSetScaleUpWindow, "scale-up-stabilization", 0, "seconds the autoscaler waits before adding pods (0-3600, default 120; -1 resets)")
 	serviceSetCmd.Flags().IntVar(&serviceSetScaleUpPods, "scale-up-pods", 0, "pods the autoscaler may add per 60s (1-100, default 1; 0 resets)")
 	serviceSetCmd.Flags().IntVar(&serviceSetScaleUpPercent, "scale-up-percent", 0, "also allow adding this % of current pods per 60s, whichever is more (1-1000; 0 removes)")
@@ -2140,7 +2212,8 @@ func init() {
 	serviceAddTopCmd.Flags().StringVar(&serviceAddImageRepo, "image-repo", "", "(runtime=image) registry image, e.g. ghcr.io/owner/app")
 	serviceAddTopCmd.Flags().StringVar(&serviceAddImageTag, "image-tag", "", "(runtime=image) tag — defaults to 'latest' server-side")
 	serviceAddTopCmd.Flags().StringVar(&serviceAddFromService, "from-service", "", "(runtime=worker) sibling service whose image to reuse, e.g. api")
-	serviceAddTopCmd.Flags().StringSliceVar(&serviceAddCommand, "command", nil, "(runtime=worker) container argv, e.g. --command ./worker")
+	serviceAddTopCmd.Flags().StringArrayVar(&serviceAddCommand, "command", nil, "(runtime=worker) container command: one command line, or repeated once per argv word")
+	serviceAddTopCmd.Flags().BoolVar(&serviceSkipImageCheck, "skip-image-check", false, "don't ask the registry whether the image exists")
 	serviceAddTopCmd.Flags().IntVar(&serviceAddMinReplicas, "replicas", 0, "minimum replica count (HPA min). Defaults to 1; set 2+ for rolling-update gap-free + node-drain survival.")
 	serviceAddTopCmd.Flags().BoolVar(&serviceAddNoBuild, "no-build", false, "create the service without starting its first build (set env vars first, then kuso build trigger)")
 	serviceAddTopCmd.Flags().IntVar(&serviceAddMaxReplicas, "max-replicas", 0, "maximum replica count (HPA max). Defaults to 5, or --replicas value if higher.")
@@ -2161,8 +2234,9 @@ func init() {
 	serviceSetTopCmd.Flags().StringVar(&serviceSetWaitForCI, "wait-for-ci", "", "hold push/PR builds until the commit's GitHub CI checks pass (on|off)")
 	serviceSetTopCmd.Flags().StringVar(&serviceSetStrictBuildSecrets, "strict-build-secrets", "", strictBuildSecretsHelp)
 	serviceSetTopCmd.Flags().StringVar(&serviceSetAutoDeploy, "auto-deploy", "", "build on GitHub pushes (on|off); off pauses push deploys, manual deploys still work")
-	serviceSetTopCmd.Flags().IntVar(&serviceSetMinReplicas, "replicas", 0, "set minimum replica count (HPA min). 0 keeps current value.")
-	serviceSetTopCmd.Flags().IntVar(&serviceSetMaxReplicas, "max-replicas", 0, "set maximum replica count (HPA max). 0 keeps current value.")
+	serviceSetTopCmd.Flags().BoolVar(&serviceSkipImageCheck, "skip-image-check", false, "don't ask the registry whether the image exists")
+	serviceSetTopCmd.Flags().IntVar(&serviceSetMinReplicas, "replicas", 0, "set minimum replica count (HPA min), at least 1 and not above the maximum")
+	serviceSetTopCmd.Flags().IntVar(&serviceSetMaxReplicas, "max-replicas", 0, "set maximum replica count (HPA max), at least 1")
 	serviceSetTopCmd.Flags().IntVar(&serviceSetScaleUpWindow, "scale-up-stabilization", 0, "seconds the autoscaler waits before adding pods (0-3600, default 120; -1 resets)")
 	serviceSetTopCmd.Flags().IntVar(&serviceSetScaleUpPods, "scale-up-pods", 0, "pods the autoscaler may add per 60s (1-100, default 1; 0 resets)")
 	serviceSetTopCmd.Flags().IntVar(&serviceSetScaleUpPercent, "scale-up-percent", 0, "also allow adding this % of current pods per 60s, whichever is more (1-1000; 0 removes)")

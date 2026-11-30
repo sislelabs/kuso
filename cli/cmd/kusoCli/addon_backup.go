@@ -3,7 +3,6 @@ package kusoCli
 import (
 	"compress/gzip"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"mime"
@@ -103,6 +102,7 @@ A postgres backup only drops what it contains. When a migration has added
 objects since, the restore rolls back; --replace empties the database first,
 in the same transaction, so the result is exactly the backup.`,
 	Example: `  kuso addon-backup restore myproj postgres myproj/postgres/20260504T030000Z.sql.gz --confirm postgres
+  kuso addon-backup restore myproj postgres myproj/postgres/20260504T030000Z.sql.gz --confirm postgres --wait
   kuso addon-backup restore myproj postgres myproj/postgres/20260504T030000Z.sql.gz --into postgres-rehearse --confirm postgres-rehearse`,
 	Args: cobra.ExactArgs(3),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -127,6 +127,9 @@ in the same transaction, so the result is exactly the backup.`,
 			Warning     string `json:"warning"`
 		}
 		_ = json.Unmarshal(resp.Body(), &body)
+		if addonBackupRestoreOutput == "json" {
+			return restoreJSON(args[0], resp.Body(), confirm, body.Job)
+		}
 		dest := args[1] + " (in-place / destructive)"
 		if addonBackupRestoreInto != "" {
 			dest = addonBackupRestoreInto + " (non-destructive)"
@@ -138,6 +141,18 @@ in the same transaction, so the result is exactly the backup.`,
 			fmt.Fprintf(os.Stderr, "warning: %s\n", body.Warning)
 		}
 		fmt.Printf("restore job %s started → %s\n", body.Job, dest)
+		if !addonBackupRestoreWait {
+			fmt.Printf("  follow it: kuso addon-backup status %s %s %s\n", args[0], confirm, body.Job)
+			return nil
+		}
+		run, err := waitAddonJob(args[0], confirm, body.Job, addonBackupRestoreTimeout)
+		if err != nil {
+			return err
+		}
+		if err := run.failure("restore job"); err != nil {
+			return err
+		}
+		fmt.Printf("restored %s into %s\n", args[2], confirm)
 		return nil
 	},
 }
@@ -259,7 +274,7 @@ func downloadRespErr(resp *resty.Response, err error) error {
 	if resp.StatusCode() >= 300 {
 		defer resp.RawBody().Close()
 		body, _ := io.ReadAll(io.LimitReader(resp.RawBody(), 64<<10))
-		return errors.New(apiErrorMessage(resp.StatusCode(), string(body)))
+		return newAPIError(resp.StatusCode(), string(body))
 	}
 	return nil
 }
@@ -476,8 +491,8 @@ var addonBackupRunCmd = &cobra.Command{
 	Short: "Run the addon's scheduled backup now",
 	Long: `Start the addon's scheduled backup immediately (the same job its cron
 schedule runs), writing a dump to the configured bucket. Needs a backup
-schedule ('addon-backup schedule'). Follow it with 'addon-backup list'.`,
-	Example: `  kuso addon-backup run myproj db`,
+schedule ('addon-backup schedule'). --wait blocks until it ends.`,
+	Example: `  kuso addon-backup run myproj db --wait`,
 	Args:    cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
@@ -491,7 +506,32 @@ schedule ('addon-backup schedule'). Follow it with 'addon-backup list'.`,
 			Job string `json:"job"`
 		}
 		_ = json.Unmarshal(resp.Body(), &out)
-		fmt.Printf("backup started for %s/%s (job %s)\n", args[0], args[1], out.Job)
+		if addonBackupRunOutput != "json" {
+			fmt.Printf("backup started for %s/%s (job %s)\n", args[0], args[1], out.Job)
+		}
+		run := jobRun{Name: out.Job, Kind: "backup", Trigger: "manual", Phase: "Running"}
+		if addonBackupRunWait {
+			if run, err = waitAddonJob(args[0], args[1], out.Job, addonBackupWaitTimeout); err != nil {
+				return err
+			}
+		}
+		if addonBackupRunOutput == "json" {
+			if err := jsonOut(run); err != nil {
+				return err
+			}
+		}
+		if !addonBackupRunWait {
+			if addonBackupRunOutput != "json" {
+				fmt.Printf("  follow it: kuso addon-backup status %s %s %s\n", args[0], args[1], out.Job)
+			}
+			return nil
+		}
+		if err := run.failure("backup job"); err != nil {
+			return err
+		}
+		if addonBackupRunOutput != "json" {
+			fmt.Println("backup finished")
+		}
 		return nil
 	},
 }

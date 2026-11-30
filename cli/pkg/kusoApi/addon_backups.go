@@ -77,3 +77,13 @@ func (k *KusoClient) DownloadAddonBackupObject(project, addon, key string) (*res
 func (k *KusoClient) RunAddonBackup(project, addon string) (*resty.Response, error) {
 	return k.client.Post("/api/projects/" + esc(project) + "/addons/" + esc(addon) + "/backups/run")
 }
+
+// ListAddonBackupJobs lists the addon's recent backup, restore and drill
+// Jobs.
+func (k *KusoClient) ListAddonBackupJobs(project, addon string) (*resty.Response, error) {
+	return k.client.Get("/api/projects/" + esc(project) + "/addons/" + esc(addon) + "/backups/jobs")
+}
+
+func (k *KusoClient) AddonBackupJob(project, addon, job string) (*resty.Response, error) {
+	return k.client.Get("/api/projects/" + esc(project) + "/addons/" + esc(addon) + "/backups/jobs/" + esc(job))
+}

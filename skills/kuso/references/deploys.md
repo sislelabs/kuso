@@ -1,0 +1,82 @@
+# How deploys, release hooks and CI gates work
+
+## How a deployment actually flows
+
+```
+git push → GitHub webhook → kuso receives push event
+  → matches services whose default branch OR a persistent env's tracked branch == pushed branch
+  → creates a KusoBuild CR with the commit SHA
+  → kuso-server's build controller renders a build Job
+    → init: clone (with App-installation token if private)
+    → init: env-detect (scans repo for ${process.env.X} usages)
+    → buildctl client: the shared kuso-buildkitd daemon builds the image, pushes to the in-cluster registry
+  → on success: build poller checks for spec.release.command
+    → IF release.command set:
+        → create <env>-release-<short-tag> Job with the new image + env's envVars/envFromSecrets
+        → poll until Complete or Failed (or timeout)
+        → on Failed/timeout: mark build release-failed, do NOT promote, fire notify event
+        → on Complete: proceed to image promote
+    → ELSE: skip directly to image promote
+  → patches env.spec.image.tag → operator reconciles → updates Deployment template
+  → kube rolls a new ReplicaSet (maxSurge:1, maxUnavailable:0 — zero downtime)
+  → old pod terminates once new pod's readinessProbe passes
+```
+
+What goes wrong at each step: `references/debugging.md`.
+
+## Release hooks (v0.16+) — migrations the right way
+
+The footgun this replaces: people stuff `migrate up && exec /app/api` into the API's entrypoint. With ≥2 replicas, both pods race the migration; with a long migration, the readiness probe fails before it finishes and the deploy thrashes. **Second footgun (v0.23.0+):** migrations in the *build script* (`prisma migrate deploy && next build`) now break — build-time secrets are withheld, so the migrate step gets an empty `DATABASE_URL`. The release hook is the correct home either way. Keep `prisma generate` (schema-only, no DB) in the build; move `migrate deploy` here.
+
+`spec.release.command` runs as a **separate Job against the NEW build's image** before the image tag is promoted to the env. On non-zero exit, the build is marked `release-failed`, the image is NOT promoted, and existing pods keep running on the previous image. A `build.failed` notify event fires.
+
+Set it with `service set` (or `service add`, or `kuso.yml`'s `services[].release` + `kuso apply`):
+
+```bash
+# --release-cmd: a plain command is split into an argv; shell syntax (&&, |, ;, $VAR) is stored as
+# sh -c '<line>'. The command prints what was stored. --release-timeout is seconds (default 900).
+# Passing only one of them keeps the other's current value.
+kuso project service set tickero api --release-cmd 'npx prisma migrate deploy' --release-timeout 600
+# Back up subscribed postgres addons right before the hook runs (one-click restore on failure):
+kuso project service set tickero api --snapshot-before-deploy on
+
+# Trigger a build — the release Job fires automatically before promote
+kuso build trigger tickero api
+
+# Inspect a failed release: build why classifies it, or read the Job logs
+kuso build why tickero api
+```
+
+Job naming: `<env-name>-release-<short-image-tag>`. Re-deploying the same tag is a no-op (Job exists, already succeeded). The Job runs with the env's effective envVars + envFromSecrets (so `DATABASE_URL` etc. are available) and waits for addons to be reachable first.
+
+To clear the hook: `kuso project service set <p> <svc> --release-clear`.
+
+## GitHub commit statuses and wait-for-CI
+
+Every build of a real commit on a GitHub repo posts a commit status: context `kuso/<service>`, or `kuso/<service> (<env>)` for a non-production env or PR preview. It goes `pending` (queued / waiting for CI / building), then `success` when deployed, `failure` on a build, release-hook or CI failure, and `error` when cancelled or superseded. The status links to the service's Deployments tab. This needs the GitHub App's **Commit statuses: write** and **Checks: read** permissions. Installs made before these were added must accept the new permissions on GitHub first. Until then, statuses fail quietly (server log only).
+
+```bash
+kuso project service set <p> <svc> --wait-for-ci on    # kuso.yml: services[].waitForCI: true
+```
+
+With `waitForCI` on, builds from a push or PR preview are created **queued** and don't start until every check run and commit status on the commit is green. kuso's own `kuso/*` statuses don't count. A red check cancels the build with `CI failed: <check>`. CI still running after 60 minutes (`KUSO_CI_GATE_TIMEOUT`) also cancels it. A commit that reports no checks within 3 minutes builds anyway. Manual `kuso build trigger` is never held. `kuso build list` shows a held build as queued with the message "waiting for GitHub CI checks to pass".
+
+## Preview (PR) environments
+
+- Enable: `kuso project update <p> --previews=on --github-installation <id>`
+  (find the install id with `kuso github installations`; the GitHub App must be
+  installed on the repo's org). Auto-expire: `--previews-ttl <days>`.
+- On PR open/reopen/sync kuso spawns `<svc>-pr-<N>` envs (+ a cloned, seeded,
+  isolated preview DB `<addon>-pr-<N>` and an empty per-PR redis), builds from
+  the PR branch, and tears them down on close/merge (in-flight preview builds
+  are auto-cancelled). Previews are pinned to 1 replica, no autoscaling. s3 and
+  other addon kinds stay shared with production.
+- Only production services get previews. Env-group clones (`api-qa` from
+  `kuso env-group create <p> qa`) never do.
+- **Preview host base**: `kuso project update <p> --previews-domain <base>` makes
+  preview hosts `<svc>-pr-N.<base>` (e.g. `frontend-pr-35.tickero.bg`) instead of
+  the cluster base. Needs wildcard DNS for `*.<base>`.
+- Previews respect each service's subscriptions — a no-addons frontend preview
+  correctly carries no addon conns; only db-subscribers get the `<addon>-pr-N`
+  clone (never production, never non-subscribers). Shared-secret keys follow
+  `sharedEnvKeys` the same way production does.

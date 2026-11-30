@@ -107,7 +107,7 @@ type setSecretRequest struct {
 }
 
 func registerGetEnv(server *mcp.Server, client *kusoclient.Client) {
-	mcp.AddTool(server, &mcp.Tool{
+	addTool(server, toolOpts{title: "Read env vars", effect: reads}, &mcp.Tool{
 		Name:        "get_env",
 		Description: "List a service's env vars, including valueFrom secretKeyRef entries (addon / shared-secret refs) and kuso-managed secret keys. Values are masked unless the token may read secrets. Read-only. Call this before set_env to see what is already there.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args getEnvArgs) (*mcp.CallToolResult, getEnvResult, error) {
@@ -122,25 +122,27 @@ func registerGetEnv(server *mcp.Server, client *kusoclient.Client) {
 		if err := client.GetJSON(ctx, path, &out); err != nil {
 			return nil, getEnvResult{}, fmt.Errorf("get env: %w", err)
 		}
-		var b strings.Builder
-		fmt.Fprintf(&b, "%d env var(s) on %s", len(out.EnvVars), args.Service)
-		if out.Masked {
-			b.WriteString(" (values masked)")
+		head := fmt.Sprintf("%d env var(s) on %s", len(out.EnvVars), args.Service)
+		if env := strings.TrimSpace(args.Env); env != "" {
+			head += " [env=" + env + ", overrides only: it also gets the service-level vars]"
 		}
-		b.WriteString(":\n")
+		if out.Masked {
+			head += " (values masked)"
+		}
+		lines := make([]string, 0, len(out.EnvVars))
 		for _, e := range out.EnvVars {
 			switch {
 			case e.ValueFrom != nil:
-				fmt.Fprintf(&b, "  %s  <from %s>\n", e.Name, describeValueFrom(e.ValueFrom))
+				lines = append(lines, fmt.Sprintf("  %s  <from %s>", e.Name, describeValueFrom(e.ValueFrom)))
+			case e.Addon != "":
+				lines = append(lines, fmt.Sprintf("  %s  <from addon %s>", e.Name, e.Addon))
 			case e.Source != "":
-				fmt.Fprintf(&b, "  %s=%s  (%s)\n", e.Name, e.Value, e.Source)
+				lines = append(lines, fmt.Sprintf("  %s=%s  (%s)", e.Name, clip(e.Value, 500), e.Source))
 			default:
-				fmt.Fprintf(&b, "  %s=%s\n", e.Name, e.Value)
+				lines = append(lines, fmt.Sprintf("  %s=%s", e.Name, clip(e.Value, 500)))
 			}
 		}
-		return &mcp.CallToolResult{
-			Content: []mcp.Content{&mcp.TextContent{Text: b.String()}},
-		}, out, nil
+		return textResult(head + ":\n" + listText(lines, "the rest are in the kuso CLI: kuso env list")), out, nil
 	})
 }
 
@@ -154,7 +156,7 @@ func describeValueFrom(vf map[string]any) string {
 }
 
 func registerSetEnv(server *mcp.Server, client *kusoclient.Client) {
-	mcp.AddTool(server, &mcp.Tool{
+	addTool(server, toolOpts{title: "Set env vars", effect: overwrite, idempotent: true}, &mcp.Tool{
 		Name:        "set_env",
 		Description: "Create/overwrite the env vars listed in envVars and remove the names listed in unset. This is the same write as `kuso env set`: the server decides storage, so a ${{ addon.KEY }} value becomes an addon secret ref, a build-relevant name stays a spec literal, and everything else (API keys included) becomes a managed secret. Per-key: env vars you don't mention (including addon refs) are left untouched. Without env the write is service-level and applies to EVERY environment including production (all keys in one rollout); pass env to write per-env overrides on just that environment (stored as given). REQUIRES confirm=true (a write to the live service; pods roll). Use get_env to read the current list first. Use set_secret only to scope a secret to one env or to override a project-shared key. Mutating; refused in --read-only mode.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args setEnvArgs) (*mcp.CallToolResult, struct{}, error) {
@@ -236,7 +238,7 @@ func setServiceEnv(ctx context.Context, client *kusoclient.Client, args setEnvAr
 }
 
 func registerSetSecret(server *mcp.Server, client *kusoclient.Client) {
-	mcp.AddTool(server, &mcp.Tool{
+	addTool(server, toolOpts{title: "Set secret", effect: overwrite, idempotent: true}, &mcp.Tool{
 		Name:        "set_secret",
 		Description: "Upsert ONE secret-typed key into a service's Secret (single-key, not a whole-list replace). Optionally scope to one env. REQUIRES confirm=true (a secret write to the live service, possibly overwriting an existing credential). If it would shadow a project-shared key the server returns 409 (code \"shadowed\") — retry with force=true to override intentionally. Mutating; refused in --read-only mode.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args setSecretArgs) (*mcp.CallToolResult, struct{}, error) {

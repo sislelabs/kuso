@@ -2,7 +2,6 @@ package kusoCli
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -29,7 +28,7 @@ func checkRespErr(resp *resty.Response, err error) error {
 		return fmt.Errorf("nil response")
 	}
 	if resp.StatusCode() >= 300 {
-		return errors.New(apiErrorMessage(resp.StatusCode(), string(resp.Body())))
+		return newAPIError(resp.StatusCode(), string(resp.Body()))
 	}
 	return nil
 }

@@ -1,0 +1,50 @@
+# Backups, restore, point-in-time recovery
+
+## Backups — addon data and control plane
+
+```bash
+# On-demand dump straight to your disk — no S3 config needed (editor role).
+# postgres → .sql.gz, s3 → .tar.gz; other kinds not supported.
+kuso addon-backup download <p> <addon> [--file dump.sql.gz] [--force]
+
+# Scheduled dumps to the cluster-wide S3 bucket:
+kuso addon-backup schedule <p> <addon> --schedule '0 3 * * *' --retention 14
+kuso addon-backup list <p> <addon>                 # stored dumps
+kuso addon-backup run <p> <addon> --wait           # take a scheduled-style dump now and block until it ends
+kuso addon-backup download <p> <addon> --key <s3-key>   # fetch a stored dump (admin)
+kuso addon-backup restore <p> <addon> <s3-key> --confirm <target> --wait   # in-place or --into <sibling>; overwrites the target
+                                                   # postgres, mysql, mongodb, s3, redis, valkey; --replace (postgres) drops objects newer than the dump first
+kuso addon-backup status <p> <addon> [job]         # recent backup/restore/drill jobs, or one with its failure reason
+kuso project addon retained <p>                    # deleted addons whose data was kept
+kuso project addon reattach <p> <addon> --confirm <addon>   # bring one back over its data
+
+# Point-in-time recovery: single-node Postgres 16-18. Enabling never restarts
+# the DB. Restore always creates a NEW addon; nothing is subscribed to it.
+kuso addon-backup pitr enable|disable|status <p> <addon>
+kuso addon-backup pitr restore <p> <addon> --to 2026-11-30T14:32:07Z --into <new> --wait
+
+# The S3 bucket + health for all of the above (admin):
+kuso backup settings get
+kuso backup settings set --bucket ... --endpoint ... --access-key-id ...
+kuso backup health                                  # are backups actually landing?
+kuso backup --file kuso-backup-$(date +%s).sql.gz # control-plane DB dump
+```
+
+## External-DB backups — PlanetScale / Neon / Supabase / RDS
+
+When your addon is `external` (BYO managed Postgres via `spec.external.secretName`; create one with `kuso project addon connect-external <p> <name> --kind postgres --secret <secret>` or `--set DATABASE_URL=…`), kuso renders a `pg_dump` CronJob that snapshots to the cluster-wide S3 bucket:
+
+```yaml
+apiVersion: application.kuso.sislelabs.com/v1alpha1
+kind: KusoAddon
+spec:
+  project: tickero
+  kind: postgres
+  external:
+    secretName: tickero-planetscale   # user creates this Secret with DATABASE_URL
+  backup:
+    schedule: "0 3 * * *"
+    retentionDays: 14
+```
+
+The user must create the source Secret with `DATABASE_URL=postgres://...` and configure the S3 bucket (`kuso backup settings set`, or Settings → Backups in the UI). Without it, the CronJob installs but every run fails — `kuso addon-backup list` and `kuso backup health` will tell you. Uses `pg_dump --no-owner --no-acl`, which is what managed providers recommend.

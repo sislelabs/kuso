@@ -52,6 +52,7 @@ func newRecordingSession(t *testing.T, handler func(r *http.Request) (int, strin
 	registerApply(server, client)
 	registerAddService(server, client)
 	registerRun(server, client)
+	registerDiagnose(server, client)
 	serverT, clientT := mcp.NewInMemoryTransports()
 	ctx := context.Background()
 	if _, err := server.Connect(ctx, serverT, nil); err != nil {
@@ -199,10 +200,6 @@ func TestStatus_SurfacesStateAndDetail(t *testing.T) {
 	if !strings.Contains(text, "state=crashlooping") || !strings.Contains(text, "CrashLoopBackOff (7 restarts)") {
 		t.Fatalf("status text lost state/stateDetail:\n%s", text)
 	}
-	raw, _ := json.Marshal(res.StructuredContent)
-	if !strings.Contains(string(raw), `"state":"crashlooping"`) {
-		t.Fatalf("structured output missing state: %s", raw)
-	}
 }
 
 // The rollback endpoint returns the re-pointed KusoEnvironment CR, not a
@@ -256,11 +253,11 @@ func TestListBuilds_SaysWhenOlderBuildsExist(t *testing.T) {
 	if err != nil || isErr {
 		t.Fatalf("list_builds failed: err=%v text=%s", err, text)
 	}
-	if !strings.Contains(text, "Older builds exist") {
+	if !strings.Contains(text, "older builds exist") {
 		t.Fatalf("want an older-builds note, got:\n%s", text)
 	}
 	text, _, _ = callText(t, sess, "list_builds", map[string]any{"project": "shop", "service": "api", "limit": 5})
-	if strings.Contains(text, "Older builds exist") {
+	if strings.Contains(text, "older builds exist") {
 		t.Fatalf("no note expected when everything fits, got:\n%s", text)
 	}
 }

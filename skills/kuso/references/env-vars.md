@@ -1,0 +1,149 @@
+# Env vars, secrets, references, subscriptions
+
+## Env vars & secrets — the complete model
+
+There are four places a variable can live. Pick by scope. Default to `env set` /
+`shared-secret set`; use `secret set` for the cases in the note under the table.
+
+| Where | Set with | Scope |
+|---|---|---|
+| Service-level | `kuso env set <p> <svc> KEY=val` | all envs of one service (propagates to production + previews) |
+| Per-env override | `kuso env set <p> <svc> --env <name> KEY=val` | ONE env only; wins over the service-level value for that key |
+| Project shared | `kuso shared-secret set <p> KEY=value` | every service that subscribes (see subscriptions) |
+| Addon-injected | (automatic) | the `<project>-<addon>-conn` Secret, mounted per subscription |
+
+**The default: `kuso env set` / `kuso shared-secret set`.** You don't pick
+plain-vs-secret: `env set` (service-level) lets the server choose storage. A
+`${{ }}` ref becomes a `secretKeyRef`; a name listed in `publicEnv` or
+`buildArgs` stays a literal on `spec.envVars` so the build can read it; every
+other value — JWT secrets and API tokens included — goes to the managed Secret
+`<project>-<service>-secrets`, off the CR and the rendered spec. Those keys show
+in `kuso env list` and the Variables tab with masked values (`env list --reveal`
+for admins). `env set --secret` forces the managed-Secret path.
+
+**`secret set` writes that same Secret** (its keys show in `kuso secret list <p>
+<svc>`, which never returns values, and in `env list`). Use it when you need what
+`env set` lacks: `--env <name>` scoping to a per-env Secret, VALUE `-`/`--from-file`
+to keep the value out of shell history, or `--force` to shadow a project-shared
+key (409 otherwise). Some project scaffolds' CLAUDE.md mandate `secret set` for
+provider secrets (`STRIPE_SECRET_KEY`, `RESEND_API_KEY`, webhook signing
+secrets); follow that when it says so.
+
+## Build-time vs runtime: secrets are NOT available during the build (v0.23.0+)
+
+**The rule:** a `secret set` / addon-conn / any `secretKeyRef`-sourced value is
+available to your app **at runtime only**, never during the image build. As of
+v0.23.0 kuso deliberately **withholds** secret-sourced env vars from the build so
+they can't be baked into published image layers (where anyone with registry read
+could recover them via `docker history`). This closed a real credential-leak; the
+tradeoff is that a build step which reads a secret now gets an **empty value**.
+
+Concretely, the next build of an affected app fails (or silently bakes wrong
+config) with **nothing obviously pointing at the cause** except a WARNING line in
+the build log: `secret-sourced build env vars are no longer passed as build-args`.
+
+**What breaks, and the fix:**
+
+- **`prisma migrate deploy` (or any DB-connecting step) in the build script.**
+  It needs a live `DATABASE_URL`, now empty at build time. Fix: move it to a
+  **release hook** (`kuso.yml` `release: { command: [...] }`, or `service set --release-cmd`)
+  — it then runs post-build, pre-promote, WITH runtime secrets and last-green
+  semantics (a failed migration blocks promotion instead of half-deploying). See
+  `references/deploys.md`. Keep schema-only steps like `prisma generate` in the build —
+  they read the schema file, no DB connection, so they're unaffected.
+- **A Dockerfile that does `ARG DATABASE_URL` and consumes it at build time.**
+  For `dockerfile` builds only, secrets are still reachable at build time via a
+  **BuildKit secret mount** — but not as a build-arg. Migrate:
+  `RUN --mount=type=secret,id=DATABASE_URL   DATABASE_URL="$(cat /run/secrets/DATABASE_URL)" your-build-step`
+  The value exists only for that RUN, never in a layer.
+- **`nixpacks` / `static` builds needing a secret at build time.** No mount escape
+  hatch exists (nixpacks bakes build env into layers). The value is withheld
+  entirely — consume it at **runtime** instead (release hook + the env mounts the
+  deployed pod already gets).
+
+**Only literals on the spec reach the build** (as `--build-arg` for dockerfile,
+`ENV` for nixpacks). `env set` keeps a value there only when its name is declared
+in `--public-env` or `--build-arg`; any other `env set` value lands in the managed
+Secret and the build never sees it. The
+`NEXT_PUBLIC_*`-style build-time-inlining problem has its own mechanism
+(`publicEnv` sentinels — see docs/FRONTEND_BUILD_TIME_ENVS.md; set the names with
+`service set --public-env NEXT_PUBLIC_API_URL`, repeatable, `--public-env-clear` to drop). Only
+`secretKeyRef`-sourced values are withheld.
+
+**Dedicated non-secret build-time channel: `buildArgs` (v0.23.1+).** When you want
+a value available at build time that is NOT part of the app's runtime env, set it
+as a service `buildArgs` entry (a plain `KEY: value` map in `kuso.yml`'s
+`services[].buildArgs`, or `kuso project service set <p> <svc> --build-arg KEY=value`
+— repeatable, and it replaces ALL build args, so pass every one; `--build-args-clear`
+removes them). It flows to both dockerfile
+builds (as `--build-arg`) and nixpacks builds (as build-time `ENV`), and — unlike
+runtime env — is the *explicit* build-time-constant channel. It can only hold plain
+literals: a `secretKeyRef` can never be routed through `buildArgs` (the server drops
+any secret-shaped value defensively), so it is safe to persist in image layers by
+design. Use it for build-time toggles/versions/public config; never for secrets
+(those go to a release hook or `--mount=type=secret`).
+
+**Agent playbook when a build newly fails after an upgrade:** check the build log
+for the `secret-sourced build env vars` WARNING; if present, the app was relying
+on a build-time secret. Move the offending step to a release hook (DB/migration
+work) or a `--mount=type=secret` RUN (dockerfile build-time need), then re-trigger.
+
+## `${{ ... }}` reference syntax
+
+The `${{ ... }}` must be the ENTIRE value (no `prefix-${{ ... }}-suffix`).
+
+1. **Addon key (rename/alias)** — `${{ <addon-name>.<KEY> }}` → a `secretKeyRef` into `<project>-<addon>-conn`.
+2. **Service-to-service URL** — `${{ api.URL }}` → `http://<project>-api-<env>.<ns>.svc.cluster.local` (in-cluster, resolves per-env, **no port**: the in-cluster Service listens on 80 and forwards to the app's port). Keys: `URL` (same as `INTERNAL_URL`), `HOST`, `PORT` (always `80`, not the app's port), `PUBLIC_HOST`, `PUBLIC_URL` (`https://<public host>`, empty when the service has no ingress). Use `URL` for SERVER-SIDE calls (a Next.js app's `API_URL`); the browser-facing `NEXT_PUBLIC_API_URL` should be `PUBLIC_URL` or the literal public https URL.
+
+`kuso run` jobs resolve `${{ }}` aliases too (v0.18.116+ — on older servers a
+`DATABASE_URI: ${{ db.DATABASE_URL }}` alias was dropped in runs; if you hit
+that, map it inside the job: `sh -c 'export DATABASE_URI="${DATABASE_URI:-$DATABASE_URL}"; <cmd>'`).
+
+## Subscriptions — least privilege (don't leak DB creds into a frontend)
+
+Each service carries two opt-in lists: `sharedEnvKeys` (which shared-secret
+keys it inherits) and `subscribedAddons` (which addon conn secrets it mounts).
+
+- **New service:** `kuso project service add` leaves both lists unset. Unset
+  means legacy mount-all: the service gets every shared key and every addon
+  conn, including ones added later.
+- **That lasts until the next kuso-server restart** (every upgrade is one).
+  On boot kuso writes each unset list as the keys/addons that exist at that
+  moment, which is `[]` if there were none. From then on, a shared key or
+  addon added later reaches **no** service until you subscribe it.
+- `kuso shared-secret set` reports how many services subscribe to the key.
+  "no service subscribes" means the value landed but no pod sees it; run
+  `kuso env share <p> <service> KEY`.
+
+Check a service's lists with `kuso get services <p> -o json` (the
+`sharedEnvKeys` and `subscribedAddons` fields). Lock a service down to only
+what it needs:
+
+```bash
+# Shared-secret keys: env share/unshare. After trimming, verify with the UI
+# or the service spec's sharedEnvKeys — the CLI count messages can mislead.
+kuso env unshare <p> frontend JWT_SECRET TICKET_SIGNING_SECRET EPAY_SECRET ...
+kuso env share   <p> frontend ENVIRONMENT          # frontend keeps only this
+
+# Addon subscriptions — first-class CLI verbs:
+kuso project addon list <p> frontend               # what's mounted now
+kuso project addon unsubscribe <p> frontend db cache queue
+kuso project addon subscribe <p> backoffice storage   # only S3 for this one
+```
+
+An explicitly-empty subscription list means "mount nothing" (an UNSET list is
+legacy mount-all). A public Next.js frontend should end up with
+`sharedEnvKeys=[ENVIRONMENT]` and no addon subscriptions — no JWT/payment
+secrets, no DB/Redis/NATS conns. Previews respect subscriptions too.
+
+## Validation gotchas (the app refuses to boot if these are wrong)
+
+- Prod apps often reject `sslmode=disable` DSNs. kuso's managed postgres is
+  **plaintext by default** — flip `--tls require` (`references/addons.md`) or point the
+  app at `DATABASE_URL` as-is if it tolerates it. Prisma migrations: use
+  `DIRECT_URL` for `directUrl` (a pooled URL breaks advisory locks).
+- A migration release hook needs the addon ready; the release Job's
+  wait-for-addons step handles that. For `kuso run` one-shots against a
+  just-created addon, wrap in a retry: `sh -c 'for i in $(seq 1 30); do nc -z -w2 <addon-host> 5432 && exec ./cmd; sleep 2; done'`.
+- `PORT` is reserved — kuso injects it (= the service port); you cannot
+  override it via `env set`.
