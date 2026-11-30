@@ -183,14 +183,18 @@ Conventions:
 
 ### `GET /api/tokens/my` ✅
 - The current user's tokens.
-- Response: `[{ id, name, access, projects, createdAt, expiresAt, isActive }]`.
+- Response: `[{ id, name, access, projects, environments, createdAt, expiresAt, isActive }]`.
 
 ### `POST /api/tokens/my` ✅
-- Body: `{ name, expiresAt, access?, projects? }` (`expiresAt` is RFC 3339).
+- Body: `{ name, expiresAt, access?, projects?, environments? }` (`expiresAt` is RFC 3339).
   - `access`: `read`, `deploy` or `full` (default).
   - `projects`: names the token is limited to; empty means every project the
     owner can reach.
-- Response: `{ name, token, expiresAt, access, projects }`. The JWT is only
+  - `environments`: names such as `staging` or `preview-pr-7`, or
+    `non-production` for all but production. Empty means every environment.
+    `production` is refused. A custom environment someone named `live` counts
+    as non-production.
+- Response: `{ name, token, expiresAt, access, projects, environments }`. The JWT is only
   returned here; the row stores metadata, never the secret.
 - The scope is in the signed token and can't be changed after issue. A token
   gets its scope or its owner's current permissions, whichever is less.
@@ -207,7 +211,33 @@ Conventions:
 - Other calls answer 403 with the scope they need. The route table is
   `server-go/internal/auth/scope_routes.go`; a route missing from it is refused.
 - Logs are readable at every access level, so anything an app prints is too.
-- Servers older than this feature reject scoped tokens with 401.
+- Servers older than this feature reject scoped tokens with 401, and servers
+  without environments reject tokens that have them.
+
+A token with `environments` is refused unless the request acts only on those
+environments:
+
+- Allowed there, within its access: build, cancel, retry release, restart,
+  roll back to a build of the same branch, run commands, set override and
+  secret values, password, maintenance, logs, pods, events, crash reports.
+- Allowed as a viewer: project, service, environment, addon and build lists,
+  with every env value masked.
+- Refused: service and project settings, service-wide variables and secrets
+  of a service production uses, domains, addons, SQL, backups, crons, shared
+  secrets, revisions, creating or deleting environments, the shell, and
+  removing an override or secret (production's value would take its place).
+  Overrides take plain values only, not `${{ }}` or Secret references.
+- A build is refused when its branch is one production deploys, for the
+  service or a `fromService` worker, or the default branch of a service that
+  isn't an env-group clone (its crons follow that branch).
+- A run is refused in an environment that uses a production addon.
+- Environments without a `kuso.sislelabs.com/env` label count as production.
+- A value production shares with the environment (a project shared secret, an
+  inherited service variable) is readable by code running there. Give the
+  environment its own value first if the token must not see it.
+
+Each route's rule is in `server-go/internal/auth/scope_env_routes.go`; a route
+missing from it is refused.
 
 ### `DELETE /api/tokens/my/{id}` ✅
 

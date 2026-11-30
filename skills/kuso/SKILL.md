@@ -41,7 +41,7 @@ The CLI is rooted at `kuso <command>`. Run `kuso <command> --help` whenever shap
 | Command | Command argv syntax |
 |---|---|
 | `cron add` / `cron add-command` / `cron add-http` | `--cmd '<shell string>'` flag (`add-http` uses `--url`) |
-| `run` | `--` separator: `kuso run <p> <s> -- sh -c '...'` |
+| `run` | `--` separator: `kuso run <p> <s> [--env staging] -- sh -c '...'`; `--env` names an environment, variables are `--set-env K=V` |
 | `env set` | `KEY=VALUE` (multiple per command); `--env <name>` scopes to one environment |
 | `env unset` | `KEY [KEY ...]`; `--env <name>` for a per-env override |
 | `env share` / `env unshare` | `<p> <s> KEY [KEY ...]` — subscribe/unsubscribe a service to project/instance shared-secret keys |
@@ -732,7 +732,7 @@ one that works** — each step down widens the blast radius.
 | # | Path | Use when | Cost / risk |
 |---|------|----------|-------------|
 | 1 | `kuso db sql/tables/columns/rows` | Reading data, inspecting schema, debugging | None — proxied through the API, audited, read-oriented, nothing exposed |
-| 2 | `kuso run <p> <s> -- <cmd>` | Writes, migrations, backfills, seeds | Runs with the service's real prod env; one-shot pod, no open port |
+| 2 | `kuso run <p> <s> -- <cmd>` | Writes, migrations, backfills, seeds | Runs with the service's real prod env (or another env's with `--env`); one-shot pod, no open port |
 | 3 | `kuso db port-forward` / `db connect` | Interactive session, a tool that needs a real socket (psql, DBeaver, `\copy`) | Local socket only, dies with the process — no public exposure |
 | 4 | `kuso project addon public-tcp enable` | An **external, long-lived** consumer genuinely outside the cluster (managed BI, a SaaS ETL, a teammate's GUI) | **Internet-exposed.** Addon protocol auth is the ONLY gate |
 
@@ -1134,7 +1134,8 @@ kuso cron delete-project <project> <name>       # kind=http|command
 # One-shot runs (migrations, seeds, console)
 kuso run <project> <service> -- sh -c 'rake db:seed'      # NOTE: -- separator, not --cmd
 kuso run <project> <service> --follow -- <cmd>            # -f streams logs + blocks; exit code = the run's
-kuso run <project> <service> --set-env DEBUG=1 --timeout-seconds 600 -- <cmd>  # always runs against production
+kuso run <project> <service> --set-env DEBUG=1 --timeout-seconds 600 -- <cmd>
+kuso run <project> <service> --env staging -- <cmd>       # that env's image, vars, secrets, placement, egress; default production. 409 if it uses production's database (--allow-production-data overrides)
 kuso run <project> <service> --memory 2Gi --cpu 1 -- <cmd>  # raise the run container's limits
 kuso run cancel <project> <run>                           # kill a running one-shot
 
@@ -1187,6 +1188,7 @@ kuso upgrade status --wait                      # block on a running update (sta
 kuso revision list <project> <kind> <name>      # kind ∈ {service, environment, addon, cron}
 kuso revision revert <project> <id>             # replay an old snapshot
 kuso token create --name ci --access deploy --project shop   # scoped API token (printed ONCE); --access read|deploy|full
+kuso token create --name agent --project shop --env staging  # may only act on staging; `--env non-production` = all but production
 
 # Admin-only (settings:admin role)
 kuso db sql|tables|columns|rows <p> <addon> ... # read-only SQL browser (postgres + clickhouse)
@@ -1234,7 +1236,7 @@ kuso audit --app <p>[/<svc>]                      # who changed what (no --app =
 kuso get events [--namespace ns] [--type Warning] # kube events, no kubectl needed
 kuso env detected <p> <s>                         # env names the code/crash logs reference
 kuso service restart <p> <s> [--env e]            # roll pods without a rebuild
-kuso run list <p> <s>                             # past one-shot runs
+kuso run list <p> <s> [--env e]                   # past one-shot runs; an env-group clone's are listed under <s>-<group> or --env
 kuso project grant add <p> --user u --role editor # per-project access
 kuso notifications create discord|slack|webhook|… --url … [--events build.failed,…]
 kuso remote select <name>                         # switch between configured instances
