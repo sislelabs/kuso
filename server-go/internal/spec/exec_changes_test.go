@@ -2,8 +2,10 @@ package spec
 
 import (
 	"context"
+	"maps"
 	"testing"
 
+	"gopkg.in/yaml.v3"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"kuso/server/internal/kube"
@@ -56,5 +58,69 @@ func TestPlanFor_ExecChanges(t *testing.T) {
 	}})
 	if len(envOnly.ExecChanges) != 1 || envOnly.ExecChanges[0].Fields[0] != "env.NODE_OPTIONS" {
 		t.Errorf("changed NODE_OPTIONS: ExecChanges = %+v, want env.NODE_OPTIONS", envOnly.ExecChanges)
+	}
+}
+
+// SEC-R2-4: dropping or emptying a key in kuso.yml falls back to its
+// default, so when that default is other code the plan must flag it.
+func TestPlanFor_ExecChangesOnDefaults(t *testing.T) {
+	live := &kube.KusoService{
+		ObjectMeta: metav1.ObjectMeta{Name: "shop-api", Namespace: "kuso"},
+		Spec: kube.KusoServiceSpec{Project: "shop", Runtime: "nixpacks", Port: 8080, Command: []string{"./run"},
+			Repo:       &kube.KusoRepoRef{URL: "https://github.com/acme/api", DefaultBranch: "production", Path: "apps/api"},
+			Static:     &kube.KusoStaticSpec{BuildCmd: "make", OutputDir: "dist"},
+			Buildpacks: &kube.KusoBuildpacksSpec{BuilderImage: "b:1"},
+			Image:      &kube.KusoImage{Repository: "ghcr.io/acme/api", Tag: "v1"},
+			BuildArgs:  map[string]string{"A": "1"}},
+	}
+	base, err := yaml.Marshal(exportService("shop", *live))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys map[string]any
+	if err := yaml.Unmarshal(base, &keys); err != nil {
+		t.Fatal(err)
+	}
+	execKeys := map[string]bool{"repo": true, "branch": true, "path": true, "runtime": true, "static": true,
+		"buildpacks": true, "image": true, "command": true, "buildArgs": true}
+	flagged := map[string]bool{}
+	for key := range keys {
+		for how, v := range map[string]any{"omitted": nil, "empty": "", "null": nil, "emptyList": []any{}, "emptyMap": map[string]any{}} {
+			m := maps.Clone(keys)
+			if m[key] = v; how == "omitted" {
+				delete(m, key)
+			}
+			doc, err := yaml.Marshal(map[string]any{"project": "shop", "services": []any{m}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			f, err := Parse(doc)
+			if err != nil {
+				continue
+			}
+			f.DefaultRepo = &kube.KusoRepoRef{URL: "https://github.com/acme/api", DefaultBranch: "main"}
+			k, ns := fakeKube(t, typedPlanSeed(kube.GVRServices, "KusoService", "shop-api", live))
+			p, err := PlanFor(context.Background(), k, ns, f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, c := range p.Changes {
+				for _, fc := range c.Fields {
+					if execKeys[fc.Field] && len(p.ExecChanges) == 0 {
+						t.Errorf("%s %s: %s changes from %s to %s without being flagged", key, how, fc.Field, fc.From, fc.To)
+					}
+				}
+			}
+			for _, e := range p.ExecChanges {
+				for _, field := range e.Fields {
+					flagged[field] = true
+				}
+			}
+		}
+	}
+	for _, want := range []string{"repo.branch", "repo.path", "command", "image", "static.buildCmd", "buildpacks.builderImage", "buildArgs"} {
+		if !flagged[want] {
+			t.Errorf("no mutation flagged %s (the test lost its coverage)", want)
+		}
 	}
 }

@@ -1601,7 +1601,12 @@ func (h *ProjectsHandler) PatchService(w http.ResponseWriter, r *http.Request) {
 			h.fail(w, "patch service", err)
 			return
 		}
-		if f := projects.ExecPatchFields(&cur.Spec, req); len(f) > 0 {
+		proj, err := h.Svc.Get(ctx, project)
+		if err != nil {
+			h.fail(w, "patch service", err)
+			return
+		}
+		if f := projects.ExecPatchFields(&cur.Spec, proj.Spec.DefaultRepo, req); len(f) > 0 {
 			refuseExecFields(w, f)
 			return
 		}
@@ -1795,7 +1800,12 @@ func (h *ProjectsHandler) ApplyServiceChanges(w http.ResponseWriter, r *http.Req
 		}
 		fields := projects.ExecEnvSetFields(cur.Spec.EnvVars, sets)
 		if req.Patch != nil {
-			fields = append(projects.ExecPatchFields(&cur.Spec, *req.Patch), fields...)
+			proj, err := h.Svc.Get(ctx, project)
+			if err != nil {
+				h.fail(w, "apply service changes", err)
+				return
+			}
+			fields = append(projects.ExecPatchFields(&cur.Spec, proj.Spec.DefaultRepo, *req.Patch), fields...)
 		}
 		if len(fields) > 0 {
 			refuseExecFields(w, fields)
