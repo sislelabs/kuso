@@ -25,12 +25,12 @@ import (
 )
 
 type runArgs struct {
-	Project        string         `json:"project" jsonschema:"project name"`
-	Service        string         `json:"service" jsonschema:"service short name (no project prefix)"`
-	Command        []string       `json:"command" jsonschema:"argv to exec in the run container; use sh -c when shell expansion is needed"`
-	Env            []runEnvKV     `json:"env,omitempty" jsonschema:"optional env-var overlay; merged on top of the service's resolved envFromSecrets"`
-	TimeoutSeconds int            `json:"timeoutSeconds,omitempty" jsonschema:"max run duration in seconds; 0 = use server default (1800)"`
-	Confirm        bool           `json:"confirm,omitempty" jsonschema:"must be true — run executes an ARBITRARY command against the live service image + real envFromSecrets (prod DB/secrets); guards against an unintended production command"`
+	Project        string     `json:"project" jsonschema:"project name"`
+	Service        string     `json:"service" jsonschema:"service short name (no project prefix)"`
+	Command        []string   `json:"command" jsonschema:"argv to exec in the run container; use sh -c when shell expansion is needed"`
+	Env            []runEnvKV `json:"env,omitempty" jsonschema:"optional env-var overlay; merged on top of the service's resolved envFromSecrets"`
+	TimeoutSeconds int        `json:"timeoutSeconds,omitempty" jsonschema:"max run duration in seconds; 0 = use server default (1800)"`
+	Confirm        bool       `json:"confirm,omitempty" jsonschema:"must be true — run executes an ARBITRARY command against the live service image + real envFromSecrets (prod DB/secrets); guards against an unintended production command"`
 }
 
 type runEnvKV struct {
@@ -90,8 +90,8 @@ func (r kusoRunCR) result() runResult {
 }
 
 func registerRun(server *mcp.Server, client *kusoclient.Client) {
-	mcp.AddTool(server, &mcp.Tool{
-		Name: "run",
+	addTool(server, toolOpts{title: "Run one-shot command", effect: overwrite, structured: true}, &mcp.Tool{
+		Name:        "run",
 		Description: "Fire a one-shot task pod against a service's most-recent succeeded build image. Same image + envFromSecrets the service runs with, plus an optional env overlay. Used for migrations, seeds, one-off scripts. REQUIRES confirm=true — the command runs with the service's real (production) secrets, so it can mutate live data. Mutating — refused in --read-only mode.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args runArgs) (*mcp.CallToolResult, runResult, error) {
 		if args.Project == "" || args.Service == "" {
@@ -124,7 +124,7 @@ func registerRun(server *mcp.Server, client *kusoclient.Client) {
 		}, out, nil
 	})
 
-	mcp.AddTool(server, &mcp.Tool{
+	addTool(server, toolOpts{title: "Run status", effect: reads}, &mcp.Tool{
 		Name:        "run_status",
 		Description: "Get a one-shot run's phase (pending, running, succeeded, failed, cancelled) and, for a failed run, the failure reason. Read-only. Poll it after run until the phase is terminal; read the run's output with logs env=run:<name>.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args runStatusArgs) (*mcp.CallToolResult, runResult, error) {
@@ -142,7 +142,7 @@ func registerRun(server *mcp.Server, client *kusoclient.Client) {
 		}
 		if out.Message != "" {
 			// The reason can carry the container's own output.
-			text += "\n  message (untrusted run output):\n" + wrapUntrusted(out.Message)
+			text += "\n  message (untrusted run output):\n" + wrapUntrusted(clip(out.Message, 8000))
 		}
 		out.Message = fenceUntrusted(out.Message)
 		return &mcp.CallToolResult{

@@ -55,6 +55,21 @@ type buildSummaryRow struct {
 	ID           string `json:"id"`
 	Status       string `json:"status"`
 	ErrorMessage string `json:"errorMessage,omitempty"`
+	// WaitingFor and QueuePosition say why a build isn't moving.
+	WaitingFor    string `json:"waitingFor,omitempty"`
+	QueuePosition int    `json:"queuePosition,omitempty"`
+}
+
+// progress is the line a wait prints when it changes.
+func (b buildSummaryRow) progress() string {
+	s := b.Status
+	if b.QueuePosition > 0 {
+		s += fmt.Sprintf(" (queue position %d)", b.QueuePosition)
+	}
+	if b.WaitingFor != "" {
+		s += " (waiting for " + b.WaitingFor + ")"
+	}
+	return s
 }
 
 // classifyBuildStatus decides whether a build summary status is terminal.
@@ -89,7 +104,7 @@ const buildMissingGrace = time.Minute
 // Transport errors and 5xx (the server restarting mid-deploy) are retried
 // for about two minutes.
 func pollBuildToTerminal(project, service, buildID string, timeout time.Duration) (string, error) {
-	last := ""
+	last, shown := "", ""
 	var missingSince time.Time
 	p := newPoller(5*time.Second, timeout, 24)
 	err := p.run("poll builds", func() (*resty.Response, error) {
@@ -104,10 +119,11 @@ func pollBuildToTerminal(project, service, buildID string, timeout time.Duration
 				continue
 			}
 			missingSince = time.Time{}
-			if b.Status != last {
-				fmt.Printf("  build %s: %s\n", buildID, b.Status)
-				last = b.Status
+			if line := b.progress(); line != shown {
+				fmt.Printf("  build %s: %s\n", buildID, line)
+				shown = line
 			}
+			last = b.Status
 			return classifyBuildStatus(buildID, b)
 		}
 		if missingSince.IsZero() {
@@ -188,7 +204,10 @@ var buildTriggerCmd = &cobra.Command{
 	Use:     "trigger <project> <service>",
 	Aliases: []string{"redeploy", "deploy"},
 	Short:   "Trigger a build for a service (defaults to the project's default branch)",
-	Args:    cobra.ExactArgs(2),
+	Example: `  kuso build trigger shop web --follow
+  kuso build trigger shop web --env staging
+  kuso build trigger shop web --dry-run`,
+	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")

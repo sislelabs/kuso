@@ -33,12 +33,7 @@ type Config struct {
 // for the token — so a logged-in CLI needs no extra env plumbing.
 // ReadOnly defaults to false; callers set it from CLI flags.
 func FromEnv() (*Config, error) {
-	envURL := strings.TrimRight(strings.TrimSpace(os.Getenv("KUSO_URL")), "/")
-	if envURL == "" {
-		// KUSO_API_URL is the name the kuso CLI reads; accept it so one
-		// exported variable configures both.
-		envURL = strings.TrimRight(strings.TrimSpace(os.Getenv("KUSO_API_URL")), "/")
-	}
+	envURL := urlFromEnv()
 	envToken := strings.TrimSpace(os.Getenv("KUSO_TOKEN"))
 	if envURL != "" && envToken != "" {
 		return &Config{URL: envURL, Token: envToken}, nil
@@ -71,6 +66,33 @@ func FromEnv() (*Config, error) {
 	}
 
 	return &Config{URL: resolvedURL, Token: resolvedToken}, nil
+}
+
+func urlFromEnv() string {
+	// KUSO_API_URL is the name the kuso CLI reads; accept it so one
+	// exported variable configures both.
+	for _, k := range []string{"KUSO_URL", "KUSO_API_URL"} {
+		if v := strings.TrimRight(strings.TrimSpace(os.Getenv(k)), "/"); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// URLFromEnv resolves only the server URL, for the HTTP transport, which
+// needs no token of its own.
+func URLFromEnv() (string, error) {
+	if v := urlFromEnv(); v != "" {
+		return v, nil
+	}
+	_, instURL, err := loadCLIConfig().pickInstance("")
+	if err != nil {
+		return "", err
+	}
+	if v := strings.TrimRight(strings.TrimSpace(instURL), "/"); v != "" {
+		return v, nil
+	}
+	return "", errors.New("KUSO_URL is not set and no kuso CLI config was found (~/.kuso/kuso.yaml); set KUSO_URL or run `kuso login`")
 }
 
 // cliConfig is the read-only view of the kuso CLI's on-disk state:

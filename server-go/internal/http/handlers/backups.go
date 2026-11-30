@@ -100,6 +100,8 @@ func (h *BackupsHandler) Mount(r chi.Router) {
 	r.Post("/api/projects/{project}/addons/{addon}/backups/run", h.RunBackup)
 	r.Post("/api/projects/{project}/addons/{addon}/backups/drill", h.Drill)
 	r.Get("/api/projects/{project}/addons/{addon}/backups/drill/{job}", h.DrillStatus)
+	r.Get("/api/projects/{project}/addons/{addon}/backups/jobs", h.ListJobs)
+	r.Get("/api/projects/{project}/addons/{addon}/backups/jobs/{job}", h.JobStatus)
 	r.Get("/api/projects/{project}/addons/{addon}/backups/object", h.DownloadObject)
 	r.Get("/api/projects/{project}/addons/{addon}/pitr", h.GetPITR)
 	r.Put("/api/projects/{project}/addons/{addon}/pitr", h.SetPITR)

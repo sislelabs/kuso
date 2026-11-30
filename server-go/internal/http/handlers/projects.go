@@ -1292,6 +1292,9 @@ func (h *ProjectsHandler) AddService(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if h.refuseMissingImage(ctx, w, r, project, addReq.Name, addReq.Image) {
+		return
+	}
 	out, err := h.Svc.AddService(ctx, project, addReq)
 	if err != nil {
 		h.fail(w, "add service", err)

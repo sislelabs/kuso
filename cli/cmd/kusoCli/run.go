@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -355,8 +356,9 @@ var runListCmd = &cobra.Command{
 		}
 		var runs []struct {
 			Metadata struct {
-				Name        string            `json:"name"`
-				Annotations map[string]string `json:"annotations"`
+				Name              string            `json:"name"`
+				CreationTimestamp string            `json:"creationTimestamp"`
+				Annotations       map[string]string `json:"annotations"`
 			} `json:"metadata"`
 			Spec struct {
 				Command []string `json:"command"`
@@ -369,6 +371,9 @@ var runListCmd = &cobra.Command{
 			fmt.Println("No runs.")
 			return nil
 		}
+		sort.SliceStable(runs, func(i, j int) bool {
+			return runs[i].Metadata.CreationTimestamp > runs[j].Metadata.CreationTimestamp
+		})
 		t := tablewriter.NewWriter(os.Stdout)
 		t.SetHeader([]string{"NAME", "PHASE", "STARTED", "COMMAND"})
 		for _, r := range runs {

@@ -80,3 +80,31 @@ func TestPatchService_GrandfathersExistingVolumeScaleConflict(t *testing.T) {
 		t.Errorf("scale edit on a pre-existing RWO+autoscale service: %v", err)
 	}
 }
+
+func TestScaleMinAboveStoredMaxIsRefused(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	sc := &kube.KusoScaleSpec{Max: 2}
+	sc.SetMin(1)
+	s := fakeService(t,
+		seedProject("alpha", kube.KusoProjectSpec{BaseDomain: "alpha.example.com", DefaultRepo: &kube.KusoRepoRef{URL: "https://github.com/x/y", DefaultBranch: "main"}}),
+		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha", Port: 3000, Scale: sc}),
+	)
+	one, five := 1, 5
+	if _, err := s.PatchService(ctx, "alpha", "web", PatchServiceRequest{Scale: &PatchScaleRequest{Min: &five}}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("min 5 over max 2: err=%v, want invalid", err)
+	}
+	if _, err := s.PatchService(ctx, "alpha", "web", PatchServiceRequest{Scale: &PatchScaleRequest{Min: &five, Max: &five}}); err != nil {
+		t.Errorf("min and max together: %v", err)
+	}
+	if _, err := s.PatchService(ctx, "alpha", "web", PatchServiceRequest{Scale: &PatchScaleRequest{Max: &one}}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("max 1 under min 5: err=%v, want invalid", err)
+	}
+	svc, err := s.AddService(ctx, "alpha", CreateServiceRequest{Name: "big", Runtime: "dockerfile", Port: 3000, Scale: &ServiceScale{Min: 8}})
+	if err != nil || svc.Spec.Scale.Max != 8 {
+		t.Errorf("create with min 8 and no max: %+v, %v; want max 8", svc, err)
+	}
+	if _, err := s.AddService(ctx, "alpha", CreateServiceRequest{Name: "bad", Runtime: "dockerfile", Port: 3000, Scale: &ServiceScale{Min: 8, Max: 2}}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("create with min 8, max 2: err=%v, want invalid", err)
+	}
+}

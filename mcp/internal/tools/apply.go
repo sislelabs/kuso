@@ -61,7 +61,7 @@ type stepError struct {
 }
 
 func registerApply(server *mcp.Server, client *kusoclient.Client) {
-	mcp.AddTool(server, &mcp.Tool{
+	addTool(server, toolOpts{title: "Apply kuso.yml", effect: overwrite, idempotent: true}, &mcp.Tool{
 		Name:        "apply",
 		Description: "Apply a desired-state kuso.yml to a live project — reconciles services + addons + crons (create/update/delete, prune-gated; wouldDelete reports skipped prune candidates). Mutating; refused in --read-only mode. Call plan first to preview the blast radius. When the YAML sets prune: true (which DELETES live services/addons/crons absent from the YAML), or the plan has a destructive field change (volume or domain removal, release hook cleared, scale to 0), you MUST also pass confirm=true. Returns the executed plan plus any per-step errors (apply does not abort on one bad resource — it surfaces every failure). Any per-step error marks the tool result as an error: treat that as a partially-failed apply, not success.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args applyArgs) (*mcp.CallToolResult, applyResult, error) {

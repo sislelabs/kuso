@@ -2,8 +2,8 @@ package kusoCli
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -79,7 +79,7 @@ var logsSearchCmd = &cobra.Command{
 			return err
 		}
 		if code >= 300 {
-			return errors.New(apiErrorMessage(code, string(body)))
+			return newAPIError(code, string(body))
 		}
 		if logsSearchOutput == "json" {
 			fmt.Println(string(body))
@@ -97,6 +97,10 @@ var logsSearchCmd = &cobra.Command{
 		}
 		if err := json.Unmarshal(body, &out); err != nil {
 			return fmt.Errorf("decode: %w", err)
+		}
+		if len(out.Lines) == 0 {
+			fmt.Fprintln(os.Stderr, "no matching log lines")
+			return nil
 		}
 		// Print oldest-first so a tail-follow user sees chronological
 		// output. Server returns newest-first; reverse here.

@@ -23,6 +23,9 @@ type vulnsArgs struct {
 	Addon    string `json:"addon,omitempty" jsonschema:"addon name; set exactly one of service or addon"`
 	Env      string `json:"env,omitempty" jsonschema:"service environment; empty = production (services only)"`
 	Severity string `json:"severity,omitempty" jsonschema:"comma-separated severities to include, e.g. CRITICAL,HIGH; empty = all"`
+	Fixable  bool   `json:"fixable,omitempty" jsonschema:"only findings that have a fixed version"`
+	Limit    int    `json:"limit,omitempty" jsonschema:"max findings to return (default 50, max 100)"`
+	Offset   int    `json:"offset,omitempty" jsonschema:"skip this many findings (the next page is named in the result)"`
 }
 
 type vulnCounts struct {
@@ -83,7 +86,8 @@ type vulnsOutput struct {
 	EffectiveMode string        `json:"effectiveMode,omitempty"`
 	Image         *vulnImage    `json:"image"`
 	Findings      []vulnFinding `json:"findings"`
-	Truncated     int           `json:"truncated,omitempty"`
+	Offset        int           `json:"offset,omitempty"`
+	Total         int           `json:"total"`
 }
 
 const vulnsMaxFindings = 100
@@ -91,15 +95,15 @@ const vulnsMaxFindings = 100
 var vulnSeverityRank = map[string]int{"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3, "UNKNOWN": 4}
 
 func registerVulns(server *mcp.Server, client *kusoclient.Client) {
-	mcp.AddTool(server, &mcp.Tool{
+	addTool(server, toolOpts{title: "Image vulnerabilities", effect: reads}, &mcp.Tool{
 		Name:        "get_vulnerabilities",
-		Description: "Latest CVE scan of a service's or addon's live image: gate mode, counts, scan status, and findings (CRITICAL first, ignored ones marked, max 100). Read-only. In enforce mode a fixable CRITICAL that is not ignored blocks a build's promotion (build failure class vuln-blocked); the fix is a rebuild with a patched base/package, an ignore with a reason, or the service policy set to report — all via the kuso CLI (`kuso vulns …`).",
-	}, func(ctx context.Context, _ *mcp.CallToolRequest, args vulnsArgs) (*mcp.CallToolResult, vulnsOutput, error) {
+		Description: "Latest CVE scan of a service's or addon's live image: gate mode, counts, scan status, and findings (CRITICAL first, ignored ones marked, 50 per page). Read-only. In enforce mode a fixable CRITICAL that is not ignored blocks a build's promotion (build failure class vuln-blocked); the fix is a rebuild with a patched base/package, an ignore with a reason, or the service policy set to report — all via the kuso CLI (`kuso vulns …`).",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, args vulnsArgs) (*mcp.CallToolResult, struct{}, error) {
 		if args.Project == "" || (args.Service == "") == (args.Addon == "") {
-			return nil, vulnsOutput{}, errors.New("project and exactly one of service or addon are required")
+			return nil, struct{}{}, errors.New("project and exactly one of service or addon are required")
 		}
 		if args.Addon != "" && args.Env != "" {
-			return nil, vulnsOutput{}, errors.New("env applies to services only")
+			return nil, struct{}{}, errors.New("env applies to services only")
 		}
 		path := apiPath("api", "projects", args.Project, "services", args.Service, "vulns")
 		if args.Addon != "" {
@@ -117,10 +121,15 @@ func registerVulns(server *mcp.Server, client *kusoclient.Client) {
 		}
 		var resp vulnsResponse
 		if err := client.GetJSON(ctx, path, &resp); err != nil {
-			return nil, vulnsOutput{}, fmt.Errorf("get vulnerabilities: %w", err)
+			return nil, struct{}{}, fmt.Errorf("get vulnerabilities: %w", err)
 		}
 
-		findings := append([]vulnFinding(nil), resp.Findings...)
+		var findings []vulnFinding
+		for _, f := range resp.Findings {
+			if !args.Fixable || f.FixedVersion != "" {
+				findings = append(findings, f)
+			}
+		}
 		sort.SliceStable(findings, func(i, j int) bool {
 			ri, rj := vulnRank(findings[i].Severity), vulnRank(findings[j].Severity)
 			if ri != rj {
@@ -129,14 +138,15 @@ func registerVulns(server *mcp.Server, client *kusoclient.Client) {
 			return findings[i].VulnID < findings[j].VulnID
 		})
 		out := vulnsOutput{Project: args.Project, Service: args.Service, Addon: args.Addon, EffectiveMode: resp.EffectiveMode, Image: resp.Image}
-		if len(findings) > vulnsMaxFindings {
-			out.Truncated = len(findings) - vulnsMaxFindings
-			findings = findings[:vulnsMaxFindings]
+		limit := args.Limit
+		if limit <= 0 {
+			limit = 50
 		}
-		out.Findings = findings
-		return &mcp.CallToolResult{
-			Content: []mcp.Content{&mcp.TextContent{Text: vulnsText(out)}},
-		}, out.fenced(), nil
+		out.Total = len(findings)
+		out.Offset = min(max(args.Offset, 0), len(findings))
+		findings = findings[out.Offset:]
+		out.Findings = findings[:min(limit, vulnsMaxFindings, len(findings))]
+		return textResult(vulnsText(out)), struct{}{}, nil
 	})
 }
 
@@ -145,28 +155,6 @@ func vulnRank(s string) int {
 		return r
 	}
 	return len(vulnSeverityRank)
-}
-
-// fenced wraps the free-text fields (advisory titles, scanner errors) for
-// structuredContent. Package names stay bare: package-manager naming
-// rules keep them short tokens, and fencing each one would bury the data.
-func (o vulnsOutput) fenced() vulnsOutput {
-	if o.Image != nil {
-		img := *o.Image
-		if img.Scan != nil {
-			s := *img.Scan
-			s.Error = fenceUntrusted(s.Error)
-			img.Scan = &s
-		}
-		o.Image = &img
-	}
-	fs := make([]vulnFinding, len(o.Findings))
-	for i, f := range o.Findings {
-		f.Title = fenceUntrusted(f.Title)
-		fs[i] = f
-	}
-	o.Findings = fs
-	return o
 }
 
 func vulnsText(o vulnsOutput) string {
@@ -206,7 +194,7 @@ func vulnsText(o vulnsOutput) string {
 		b.WriteString("\n  no findings match")
 		return b.String()
 	}
-	var lines strings.Builder
+	lines := make([]string, 0, len(o.Findings))
 	for _, f := range o.Findings {
 		fixed := f.FixedVersion
 		if fixed == "" {
@@ -216,11 +204,12 @@ func vulnsText(o vulnsOutput) string {
 		if f.Ignored {
 			ign = " [ignored]"
 		}
-		fmt.Fprintf(&lines, "%s %s %s %s -> %s%s %s\n", f.Severity, f.VulnID, f.PkgName, f.InstalledVersion, fixed, ign, f.Title)
+		lines = append(lines, fmt.Sprintf("%s %s %s %s -> %s%s [%s] %s", f.Severity, f.VulnID, f.PkgName, f.InstalledVersion, fixed, ign, fallback(f.Origin, "?"), clip(f.Title, 120)))
 	}
-	b.WriteString("\n  findings (package names/titles come from the scanned image):\n" + wrapUntrusted(lines.String()))
-	if o.Truncated > 0 {
-		fmt.Fprintf(&b, "\n  … %d more not shown", o.Truncated)
+	body, shown := headLines(lines, maxBodyBytes)
+	b.WriteString("\n  findings (package names/titles come from the scanned image):\n" + wrapUntrusted(body))
+	if next := o.Offset + shown; next < o.Total {
+		fmt.Fprintf(&b, "\n[truncated: findings %d-%d of %d shown; pass offset=%d for the next page]", o.Offset+1, next, o.Total, next)
 	}
 	return b.String()
 }
