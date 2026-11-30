@@ -106,37 +106,72 @@ func Collect(ctx context.Context, kc *kube.Client, homeNS string) (*Archive, err
 		}
 	}
 	sort.Strings(a.Namespaces[1:])
-	for _, ns := range a.Namespaces {
-		list, err := kc.Clientset.CoreV1().Secrets(ns).List(ctx, metav1.ListOptions{})
+	// Cluster-wide and paged, not one LIST per namespace and kind: at 100
+	// projects that was 700 sequential calls and ~1 MB of helm release
+	// Secrets per namespace, past the caller's two minutes.
+	order := make(map[string]int, len(a.Namespaces))
+	for i, ns := range a.Namespaces {
+		order[ns] = i
+	}
+	err = eachPage(func(opts metav1.ListOptions) (string, error) {
+		opts.FieldSelector = "type!=helm.sh/release.v1"
+		list, err := kc.Clientset.CoreV1().Secrets("").List(ctx, opts)
 		if err != nil {
-			return nil, fmt.Errorf("list secrets in %s: %w", ns, err)
+			return "", err
 		}
 		for i := range list.Items {
 			s := &list.Items[i]
-			if skipSecret(s) {
+			if _, ours := order[s.Namespace]; !ours || skipSecret(s) {
 				continue
 			}
-			a.Secrets = append(a.Secrets, Secret{Namespace: ns, Name: s.Name, Type: s.Type, Labels: s.Labels,
+			a.Secrets = append(a.Secrets, Secret{Namespace: s.Namespace, Name: s.Name, Type: s.Type, Labels: s.Labels,
 				Annotations: cleanAnnotations(s.Annotations), Owners: s.OwnerReferences, Data: s.Data})
 		}
+		return list.Continue, nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list secrets: %w", err)
 	}
+	sort.SliceStable(a.Secrets, func(i, j int) bool { return order[a.Secrets[i].Namespace] < order[a.Secrets[j].Namespace] })
 	for _, k := range kinds {
-		for _, ns := range a.Namespaces {
-			list, err := kc.Dynamic.Resource(k.gvr).Namespace(ns).List(ctx, metav1.ListOptions{})
+		from := len(a.Objects)
+		err := eachPage(func(opts metav1.ListOptions) (string, error) {
+			list, err := kc.Dynamic.Resource(k.gvr).List(ctx, opts)
 			if err != nil {
-				if apierrors.IsNotFound(err) && k.gvr == kube.GVRKuso {
-					continue // an install without the config CRD
-				}
-				return nil, fmt.Errorf("list %s in %s: %w", k.gvr.Resource, ns, err)
+				return "", err
 			}
 			for i := range list.Items {
-				if list.Items[i].GetDeletionTimestamp() == nil {
-					a.Objects = append(a.Objects, cleanObject(list.Items[i], k.gvr, k.kind))
+				u := &list.Items[i]
+				if _, ours := order[u.GetNamespace()]; ours && u.GetDeletionTimestamp() == nil {
+					a.Objects = append(a.Objects, cleanObject(*u, k.gvr, k.kind))
 				}
 			}
+			return list.GetContinue(), nil
+		})
+		if err != nil {
+			if apierrors.IsNotFound(err) && k.gvr == kube.GVRKuso {
+				continue // an install without the config CRD
+			}
+			return nil, fmt.Errorf("list %s: %w", k.gvr.Resource, err)
 		}
+		objs := a.Objects[from:]
+		sort.SliceStable(objs, func(i, j int) bool { return order[objs[i].GetNamespace()] < order[objs[j].GetNamespace()] })
 	}
 	return a, nil
+}
+
+const listPage = 500
+
+// eachPage calls list until it returns no continue token.
+func eachPage(list func(metav1.ListOptions) (string, error)) error {
+	opts := metav1.ListOptions{Limit: listPage}
+	for {
+		next, err := list(opts)
+		if err != nil || next == "" {
+			return err
+		}
+		opts = metav1.ListOptions{Limit: listPage, Continue: next}
+	}
 }
 
 func cleanAnnotations(in map[string]string) map[string]string {
