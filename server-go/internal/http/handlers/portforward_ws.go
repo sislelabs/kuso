@@ -143,6 +143,10 @@ func (h *PortForwardWSHandler) PortForward(w http.ResponseWriter, r *http.Reques
 		return nil
 	})
 
+	watchWSAccess(ctx, cancel, conn, h.Issuer, claims, func(_ context.Context, c *auth.Claims) bool {
+		return auth.Has(c.Permissions, auth.PermSettingsAdmin)
+	})
+
 	// Open the kube port-forward stream pair (data + error) for ONE
 	// TCP connection. The kuso WS carries that data stream end-to-end.
 	dataStream, errorStream, closeStreams, err := h.openPortForwardStreams(ctx, ns, podName, port)

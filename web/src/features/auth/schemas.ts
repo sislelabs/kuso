@@ -14,10 +14,12 @@
 export type LoginInput = {
   username: string;
   password: string;
+  // Two-factor or recovery code, once the server asked for one.
+  code?: string;
 };
 
 type FieldErrors = {
-  [K in keyof LoginInput]?: string[];
+  [K in "username" | "password"]?: string[];
 };
 
 type ParseFailure = {

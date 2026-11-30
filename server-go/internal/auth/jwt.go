@@ -52,6 +52,8 @@ type Claims struct {
 	Strategy    string   `json:"strategy"`
 	// Scope is nil for sessions and unrestricted tokens.
 	Scope *TokenScope `json:"scope,omitempty"`
+	// ParentID is the jti of the token a WebSocket ticket was minted from.
+	ParentID string `json:"parentId,omitempty"`
 
 	jwt.RegisteredClaims
 }
@@ -309,7 +311,7 @@ func (i *Issuer) SignWSTicket(c Claims, path string) (string, error) {
 	t := Claims{
 		UserID: c.UserID, Username: c.Username, Role: c.Role,
 		UserGroups: c.UserGroups, Permissions: c.Permissions, Strategy: c.Strategy,
-		Scope: c.Scope,
+		Scope: c.Scope, ParentID: c.ID,
 	}
 	t.Audience = jwt.ClaimStrings{wsTicketAudPrefix + path}
 	return i.signWith(t, time.Now().Add(WSTicketTTL), false)

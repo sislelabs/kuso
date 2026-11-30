@@ -204,12 +204,17 @@ func (k *KusoClient) ensureReady() error {
 // ---------- Auth ----------
 
 // Login posts username/password to /api/auth/login. The response body
-// carries the access_token the CLI persists into credentials.yaml.
-func (k *KusoClient) Login(username, password string) (*resty.Response, error) {
+// carries the access_token the CLI persists into credentials.yaml. code is
+// a two-factor or recovery code, empty for accounts without one.
+func (k *KusoClient) Login(username, password, code string) (*resty.Response, error) {
 	if err := k.ensureReady(); err != nil {
 		return nil, err
 	}
-	k.client.SetBody(map[string]string{"username": username, "password": password})
+	body := map[string]string{"username": username, "password": password}
+	if code != "" {
+		body["code"] = code
+	}
+	k.client.SetBody(body)
 	return k.client.Post("/api/auth/login")
 }
 

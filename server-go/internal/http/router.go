@@ -348,7 +348,7 @@ func NewRouter(d Deps) http.Handler {
 	// Invite redemption is public — the invitee has no JWT yet.
 	// Token entropy (128 bits / base64url) is the security boundary.
 	if d.DB != nil && d.Issuer != nil {
-		invitesPub := &httphandlers.InvitesHandler{DB: d.DB, Issuer: d.Issuer, Logger: d.Logger}
+		invitesPub := &httphandlers.InvitesHandler{DB: d.DB, Issuer: d.Issuer, Config: d.Config, Logger: d.Logger}
 		invitesPub.MountPublic(r)
 	}
 
@@ -545,7 +545,7 @@ func mountAuthenticatedRoutes(
 		if d.DB != nil && d.Issuer != nil {
 			adminH := &httphandlers.AdminHandler{DB: d.DB, Issuer: d.Issuer, Audit: d.Audit, Logger: d.Logger}
 			adminH.Mount(r)
-			settingsH := &httphandlers.SettingsHandler{DB: d.DB, Audit: d.Audit, Logger: d.Logger}
+			settingsH := &httphandlers.SettingsHandler{DB: d.DB, Config: d.Config, Audit: d.Audit, Logger: d.Logger}
 			if d.Builds != nil {
 				settingsH.OnBuildSettingsChange = d.Builds.InvalidateSettingsCache
 			}

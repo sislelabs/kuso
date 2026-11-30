@@ -539,6 +539,9 @@ func (s *Service) checkHostsFree(ctx context.Context, project, skipEnv string, h
 		if err := reservedHost(h, project); err != nil {
 			return err
 		}
+		if err := s.refuseOtherProjectApex(ctx, h, project); err != nil {
+			return err
+		}
 		check = append(check, h)
 	}
 	if len(check) == 0 {
@@ -551,6 +554,28 @@ func (s *Service) checkHostsFree(ctx context.Context, project, skipEnv string, h
 	for _, h := range check {
 		if err := hostConflict(envs, h, project, skipEnv); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// refuseOtherProjectApex refuses "<env>-<project>.<KUSO_DOMAIN>" when that
+// label is the name of another project, which owns it whether or not it
+// serves there yet.
+func (s *Service) refuseOtherProjectApex(ctx context.Context, host, project string) error {
+	control := strings.ToLower(config.DefaultBaseDomain())
+	env, ok := envSuffixLabel(host, project, control)
+	if !ok {
+		return nil
+	}
+	list, err := s.Kube.ListKusoProjects(ctx, s.Namespace)
+	if err != nil {
+		return fmt.Errorf("list projects for host check: %w", err)
+	}
+	owner := env + "-" + project
+	for i := range list {
+		if list[i].Name == owner {
+			return fmt.Errorf("%w: %q is the main host of project %q", ErrConflict, host, owner)
 		}
 	}
 	return nil

@@ -216,7 +216,7 @@ Long-lived non-production envs (`staging`, `qa`, `client-demo`) are first-class:
 
 ```bash
 # Create a staging env for one service, tracking the develop branch.
-kuso environment add papelito web staging --branch develop
+kuso environment add papelito web staging --branch develop   # a branch the service doesn't deploy yet needs project admin
 
 # Options:
 #   --host <fqdn>       custom host for the env (else auto <svc>-staging.<base>)
@@ -1238,6 +1238,9 @@ kuso migrate coolify --coolify-url … --coolify-token …   # dry-run unless --
 # Access (admin)
 kuso user get|set <id> [--email …] [--active=false]
 kuso user profile set-password [--stdin]          # your own; revokes ALL your tokens → kuso login again
+kuso user totp status|enable|disable|recovery-codes  # your own two-factor login; kuso login --code <code>
+kuso user totp reset <user>                       # admin: user lost their authenticator
+kuso instance-config auth-settings get            # whether password login is off
 kuso group update <id> --name … | kuso group tenancy set <id> --project shop=editor
 kuso token list --all | token create --user <id> | token revoke <id> --any
 kuso invite accept <token> --username u --email e --password-stdin --api <url>   # no login needed

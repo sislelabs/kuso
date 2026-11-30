@@ -12,10 +12,13 @@ func ResetPodMetricsCacheForTesting() {
 	podMetricsCache.mu.Unlock()
 }
 
-// ResetRateLimiterForTesting wipes the LoginAttempt table so a test
+// ResetRateLimiterForTesting wipes the LoginAttempt table and the in-process fallback so a test
 // run that shares a Postgres-backed test process doesn't trip the
 // cap on the 11th login-flow test. No-op when no DB is wired.
 func ResetRateLimiterForTesting() {
+	limiterFallback.mu.Lock()
+	limiterFallback.buckets = map[string]localBucket{}
+	limiterFallback.mu.Unlock()
 	limiterDBMu.RLock()
 	d := limiterDB
 	limiterDBMu.RUnlock()

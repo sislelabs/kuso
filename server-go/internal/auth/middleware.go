@@ -161,6 +161,10 @@ func (i *Issuer) CheckRevoked(ctx context.Context, c *Claims) bool {
 	if c.IssuedAt != nil {
 		iat = c.IssuedAt.Time
 	}
+	// A ticket, and the socket it opened, dies with the token it came from.
+	if c.ParentID != "" && i.revoked(ctx, c.ParentID, c.UserID, iat) {
+		return true
+	}
 	return i.revoked(ctx, c.ID, c.UserID, iat)
 }
 

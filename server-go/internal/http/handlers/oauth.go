@@ -32,7 +32,20 @@ type OAuthHandler struct {
 }
 
 // stateCookie is the short-lived cookie name for OAuth state values.
-const stateCookie = "kuso_oauth_state"
+// The state cookie is __Host- prefixed over HTTPS so a tenant app on a
+// subdomain can't plant one and finish the login as its own account. Plain
+// HTTP dev hosts can't set a __Host- cookie and keep the bare name.
+const (
+	stateCookie       = "kuso_oauth_state"
+	stateCookieSecure = "__Host-" + stateCookie
+)
+
+func stateCookieName(r *http.Request) string {
+	if isHTTPS(r) {
+		return stateCookieSecure
+	}
+	return stateCookie
+}
 
 // inviteOAuthCookie pins an invite token to the GH OAuth round-trip
 // so the callback knows which invite to redeem after upsert. Mirror
@@ -631,7 +644,7 @@ func (h *OAuthHandler) requireOAuthDB(w http.ResponseWriter) bool {
 
 func setStateCookie(w http.ResponseWriter, r *http.Request, state string) {
 	http.SetCookie(w, &http.Cookie{
-		Name: stateCookie, Value: state, Path: "/",
+		Name: stateCookieName(r), Value: state, Path: "/",
 		HttpOnly: true, SameSite: http.SameSiteLaxMode,
 		MaxAge: 600,
 		// Secure tracks the actual scheme so OAuth works on plain-HTTP
@@ -645,14 +658,14 @@ func setStateCookie(w http.ResponseWriter, r *http.Request, state string) {
 // it; the server-side row is single-use, the cookie should be too.
 func clearStateCookie(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{
-		Name: stateCookie, Value: "", Path: "/",
+		Name: stateCookieName(r), Value: "", Path: "/",
 		HttpOnly: true, SameSite: http.SameSiteLaxMode,
 		MaxAge: -1, Secure: isHTTPS(r),
 	})
 }
 
 func verifyStateCookie(r *http.Request) bool {
-	c, err := r.Cookie(stateCookie)
+	c, err := r.Cookie(stateCookieName(r))
 	if err != nil || c.Value == "" {
 		return false
 	}
