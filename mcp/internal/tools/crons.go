@@ -176,7 +176,7 @@ func cronRunsText(ctx context.Context, client *kusoclient.Client, args listCrons
 
 type manageCronArgs struct {
 	Project        string   `json:"project" jsonschema:"project name"`
-	Action         string   `json:"action" jsonschema:"add | edit | run | delete"`
+	Action         string   `json:"action" jsonschema:"what to do" enum:"add,edit,run,delete"`
 	Name           string   `json:"name" jsonschema:"cron name"`
 	Service        string   `json:"service,omitempty" jsonschema:"the service the cron belongs to; empty = a project cron"`
 	Schedule       string   `json:"schedule,omitempty" jsonschema:"5-field cron expression or @daily-style macro"`

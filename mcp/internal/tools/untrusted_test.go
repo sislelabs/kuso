@@ -40,7 +40,7 @@ func TestWrapUntrusted_NeutralizesFenceSpoof(t *testing.T) {
 	// The real close sentinel must appear exactly once — the trailer the
 	// wrapper itself writes. Any spoofed copy inside the body must have
 	// been defanged.
-	if n := strings.Count(got, "kuso-mcp:9f3c1a7e"); n != 2 {
+	if n := strings.Count(got, fenceSentinel); n != 2 {
 		// 2 = the genuine open marker + the genuine close marker.
 		t.Fatalf("expected exactly the 2 genuine sentinels, found %d; spoof not neutralized:\n%s", n, got)
 	}

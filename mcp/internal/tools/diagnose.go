@@ -177,8 +177,10 @@ func diagnoseEvents(ctx context.Context, client *kusoclient.Client, args diagnos
 		lines = append(lines, fmt.Sprintf("  %s %s %s %s x%d: %s", e.LastSeen, e.Type, e.Reason, e.Object, e.Count, clip(fallback(e.Summary, e.Message), 400)))
 	}
 	body, shown := headLines(lines, 6000)
+	note := ""
 	if shown < len(lines) {
-		body += fmt.Sprintf("[truncated: %d of %d events shown]\n", shown, len(lines))
+		note = fmt.Sprintf("[truncated: %d of %d events shown]\n", shown, len(lines))
 	}
-	return "events:\n" + body
+	// Kubelet messages quote image names, commands and probe answers.
+	return "events:\n" + wrapUntrusted(body) + note
 }
