@@ -39,6 +39,10 @@ func (u *undoRecorder) PlanVarUndo(_ context.Context, _, service, env string, re
 	return &projects.VarUndo{}, nil
 }
 
+func (u *undoRecorder) VarUndoChanges(context.Context, *projects.VarUndo) ([]projects.VarUndoChange, error) {
+	return []projects.VarUndoChange{{Name: "B", Action: "remove"}}, nil
+}
+
 func (u *undoRecorder) ApplyVarUndo(context.Context, *projects.VarUndo) error {
 	u.applied++
 	return nil
@@ -83,6 +87,9 @@ func TestRevertRevisionUndoMode(t *testing.T) {
 	code, rec := call("set-a", "?mode=undo")
 	if code != http.StatusOK || rec.applied != 1 || fmt.Sprint(rec.planned) != "[[web@ set-b set-a]]" {
 		t.Errorf("undo set-a: %d %+v", code, rec)
+	}
+	if code, rec = call("set-a", "?mode=undo&dryRun=true"); code != http.StatusOK || rec.applied != 0 || len(rec.planned) != 1 {
+		t.Errorf("a dry run must plan and change nothing: %d %+v", code, rec)
 	}
 	// A plain revert to a variable revision takes back what came after it,
 	// secrets included, instead of replaying a list with masked values.

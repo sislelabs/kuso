@@ -162,7 +162,7 @@ function describeStep(step: RevertStep, plan: RevertPlan) {
     case "replay":
       return (
         <>
-          <strong>{describeChange(step.change)}</strong> taken back: the config from {relativeTime(step.target.createdAt)}
+          <strong>{describeChange(step.change)}</strong> back to its value from {relativeTime(step.target.createdAt)}. Newer changes to other settings stay
         </>
       );
     case "default":

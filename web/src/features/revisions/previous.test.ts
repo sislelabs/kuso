@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isConfigChange, laterVarChanges, planRevert } from "./previous";
+import { isConfigChange, mergeVarSets, planRevert } from "./previous";
 import type { Revision } from "./api";
 
 const when = (minutesAgo: number) => new Date(Date.UTC(2026, 10, 9, 12, 0) - minutesAgo * 60_000).toISOString();
@@ -103,10 +103,13 @@ describe("planRevert", () => {
 });
 
 describe("variable changes", () => {
-  it("counts a set applied together once", () => {
-    const list = [secret("c", 1, "u3"), secret("b2", 2, "u2"), vars("b1", 2.1, "u2"), vars("a", 9, "u1")];
-    expect(laterVarChanges(list[3], list)).toBe(2);
-    expect(laterVarChanges(list[2], list)).toBe(1);
+  it("shows a set deployed together as one row naming all of it", () => {
+    const b2 = { ...secret("b2", 2, "u2"), changedKeys: ["TOKEN"] };
+    const b1 = { ...vars("b1", 2.1, "u2"), changedKeys: ["FOO", "BAR"] };
+    const list = [secret("c", 1, "u3"), b2, b1, vars("a", 9, "u1")];
+    const merged = mergeVarSets(list);
+    expect(merged.map((r) => r.id)).toEqual(["c", "b2", "a"]);
+    expect(merged[1].changedKeys).toEqual(["BAR", "FOO", "TOKEN"]);
   });
 
   it("sees a secret write as a config change", () => {

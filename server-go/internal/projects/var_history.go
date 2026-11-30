@@ -393,6 +393,40 @@ func (s *Service) PlanVarUndo(ctx context.Context, project, service, env string,
 	return u, nil
 }
 
+// VarUndoChange is one variable an undo would touch. No value is in it.
+type VarUndoChange struct {
+	Name string `json:"name"`
+	// Action is "add" (it comes back), "change" or "remove".
+	Action string `json:"action"`
+}
+
+// VarUndoChanges is what applying u would do to each variable, by name.
+func (s *Service) VarUndoChanges(ctx context.Context, u *VarUndo) ([]VarUndoChange, error) {
+	read := s.serviceVarReader(u.ns, u.project, u.service)
+	if u.env != "" {
+		read = s.envVarReader(u.ns, u.project, u.service, u.env)
+	}
+	cur, err := read(ctx)
+	if err != nil {
+		return nil, err
+	}
+	unset := func(v varState) bool { return v.Spec == nil && v.Secret == nil }
+	out := []VarUndoChange{}
+	for _, name := range u.Names() {
+		have, want := cur[name], u.want[name]
+		switch {
+		case reflect.DeepEqual(have, want):
+		case unset(want):
+			out = append(out, VarUndoChange{Name: name, Action: "remove"})
+		case unset(have):
+			out = append(out, VarUndoChange{Name: name, Action: "add"})
+		default:
+			out = append(out, VarUndoChange{Name: name, Action: "change"})
+		}
+	}
+	return out, nil
+}
+
 // ApplyVarUndo writes the planned state in one rollout and records it as a
 // revision of its own.
 func (s *Service) ApplyVarUndo(ctx context.Context, u *VarUndo) error {

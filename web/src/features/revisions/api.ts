@@ -47,6 +47,20 @@ export async function revertRevision(
   );
 }
 
+export interface VarUndoChange {
+  name: string;
+  action: "add" | "change" | "remove";
+}
+
+// planUndoRevision names what undoRevision would do, and changes nothing.
+export async function planUndoRevision(project: string, id: string): Promise<VarUndoChange[]> {
+  const res = await api<{ changes?: VarUndoChange[] }>(
+    `/api/projects/${encodeURIComponent(project)}/revisions/${encodeURIComponent(id)}/revert?mode=undo&dryRun=true`,
+    { method: "POST" },
+  );
+  return res.changes ?? [];
+}
+
 // undoRevision restores the variables to their state before the revision,
 // taking every later variable change back with it. Only for rows the
 // server lists as undoable: an older server would replay the row instead.
