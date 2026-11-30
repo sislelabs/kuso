@@ -357,12 +357,12 @@ function ProvisionDialog({
         <div className="mt-4 space-y-3">
           <Picker label="Size" value={size} onChange={setSize} options={["small", "medium", "large"]} />
           <div>
-            <label className="text-xs font-medium text-[var(--text-secondary)]">Version</label>
-            <Input value={version} onChange={(e) => setVersion(e.target.value)} className="mt-1 h-7 font-mono text-xs" placeholder="16" />
+            <label htmlFor="instance-pg-version" className="text-xs font-medium text-[var(--text-secondary)]">Version</label>
+            <Input id="instance-pg-version" value={version} onChange={(e) => setVersion(e.target.value)} className="mt-1 h-7 font-mono text-xs" placeholder="16" />
           </div>
           <div>
-            <label className="text-xs font-medium text-[var(--text-secondary)]">Storage size</label>
-            <Input value={storageSize} onChange={(e) => setStorageSize(e.target.value)} className="mt-1 h-7 font-mono text-xs" placeholder="20Gi" />
+            <label htmlFor="instance-pg-storage-size" className="text-xs font-medium text-[var(--text-secondary)]">Storage size</label>
+            <Input id="instance-pg-storage-size" value={storageSize} onChange={(e) => setStorageSize(e.target.value)} className="mt-1 h-7 font-mono text-xs" placeholder="20Gi" />
           </div>
           <div className="flex items-start gap-3">
             <Switch on={ha} onChange={setHa} labelledBy="instance-pg-ha" describedBy="instance-pg-ha-hint" className="mt-0.5" />
@@ -417,8 +417,9 @@ function ExternalDialog({
           Paste a superuser DSN. Kuso will test the connection (SELECT 1) before saving. The password never leaves this server.
         </p>
         <div className="mt-4">
-          <label className="text-xs font-medium text-[var(--text-secondary)]">DSN</label>
+          <label htmlFor="instance-pg-dsn" className="text-xs font-medium text-[var(--text-secondary)]">DSN</label>
           <Input
+            id="instance-pg-dsn"
             type="password"
             autoComplete="off"
             value={dsn}
@@ -462,13 +463,14 @@ function Picker({
   options: string[];
 }) {
   return (
-    <div>
-      <label className="text-xs font-medium text-[var(--text-secondary)]">{label}</label>
+    <div role="group" aria-label={label}>
+      <p className="text-xs font-medium text-[var(--text-secondary)]">{label}</p>
       <div className="mt-1 flex gap-1">
         {options.map((o) => (
           <button
             key={o}
             type="button"
+            aria-pressed={value === o}
             onClick={() => onChange(o)}
             className={`flex-1 rounded-md border px-2 py-1 font-mono text-xs transition-colors ${
               value === o

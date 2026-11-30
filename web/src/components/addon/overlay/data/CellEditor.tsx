@@ -84,6 +84,8 @@ export function CellEditor({
                 : "bg-[var(--bg-tertiary)] text-[var(--text-tertiary)]"
             }`}
             title="toggle NULL"
+            aria-label="NULL"
+            aria-pressed={draftNull}
           >
             ∅
           </button>
@@ -94,6 +96,7 @@ export function CellEditor({
           <Select
             size="sm"
             autoFocus
+            aria-label={`${col.name} value`}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             wrapperClassName="flex-1"
@@ -105,6 +108,7 @@ export function CellEditor({
           <Select
             size="sm"
             autoFocus
+            aria-label={`${col.name} value`}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             wrapperClassName="flex-1"
@@ -118,6 +122,7 @@ export function CellEditor({
         ) : kind === "json" ? (
           <textarea
             autoFocus
+            aria-label={`${col.name} value`}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             rows={3}
@@ -130,6 +135,7 @@ export function CellEditor({
         ) : (
           <input
             autoFocus
+            aria-label={`${col.name} value`}
             type={kind === "number" ? "text" : "text"}
             inputMode={kind === "number" ? "decimal" : undefined}
             value={draft}

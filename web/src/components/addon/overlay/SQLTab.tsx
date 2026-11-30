@@ -232,6 +232,7 @@ export function SQLTab({ project, addon }: { project: string; addon: string }) {
           <>
             <div className="border-b border-[var(--border-subtle)] p-3">
               <textarea
+                aria-label="SQL query"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 spellCheck={false}

@@ -103,6 +103,7 @@ export default function GroupsSettingsPage() {
               <Input
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
+                aria-label="Group name"
                 placeholder="group name"
                 className="h-7 flex-1 text-xs"
                 autoFocus
