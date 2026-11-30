@@ -15,6 +15,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
+	kubefake "k8s.io/client-go/kubernetes/fake"
 
 	"kuso/server/internal/addons"
 	"kuso/server/internal/auth"
@@ -39,7 +40,7 @@ func TestEnablePublicTCP_RestrictionBody(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := &AddonsHandler{
-		Svc:    addons.New(&kube.Client{Dynamic: dyn}, "kuso"),
+		Svc:    addons.New(&kube.Client{Dynamic: dyn, Clientset: kubefake.NewSimpleClientset()}, "kuso"),
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
 	r := chi.NewRouter()

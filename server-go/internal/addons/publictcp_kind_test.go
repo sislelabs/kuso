@@ -13,7 +13,7 @@ import (
 // refuse those kinds up front.
 func TestEnablePublicTCP_RejectsUnsupportedKinds(t *testing.T) {
 	t.Setenv("KUSO_TCP_PROXY_PORTS", "30000-30010")
-	s := fakeService(t, seedProj("alpha"),
+	s := fakeServiceWithSecrets(t, seedProj("alpha"),
 		seedAddonSpec("alpha", "mail", kube.KusoAddonSpec{Kind: "mailpit", Project: "alpha"}),
 		seedAddonSpec("alpha", "cache", kube.KusoAddonSpec{Kind: "redis", Project: "alpha", HA: true}),
 		seedAddonSpec("alpha", "q", kube.KusoAddonSpec{Kind: "valkey", Project: "alpha"}),
