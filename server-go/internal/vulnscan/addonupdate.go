@@ -104,6 +104,10 @@ type AddonUpdateState struct {
 	// than updatingStale is treated as dead (server restarted mid-roll).
 	StartedAt *time.Time `json:"startedAt,omitempty"`
 	Manual    bool       `json:"manual,omitempty"`
+	// PausedAt is set (and saved) before the addon's pooler is paused and
+	// cleared after it is resumed. PAUSE outlives this process, so a value
+	// older than pauseStranded means the server died in between.
+	PausedAt *time.Time `json:"pausedAt,omitempty"`
 	// RolledBack is a digest that was pinned and never got Ready; it is
 	// not tried again until the tag moves on.
 	RolledBack string `json:"rolledBack,omitempty"`
@@ -157,6 +161,8 @@ type AddonUpdater struct {
 	// Timings, overridable in tests (zero = default).
 	RolloutWait time.Duration
 	PollEvery   time.Duration
+	// OpenPG opens a rollout's admin connections; nil = openPG.
+	OpenPG func(ctx context.Context, a kube.KusoAddon) *pgControl
 }
 
 func (u *AddonUpdater) launch(f func()) {
@@ -319,7 +325,7 @@ func (u *AddonUpdater) Tick(ctx context.Context, settings db.VulnScanSettings) e
 		}
 		st, known := states[key]
 		if st.Image != ref {
-			st, known = AddonUpdateState{Image: ref}, false // new addon or version change
+			st, known = AddonUpdateState{Image: ref, PausedAt: st.PausedAt}, false // new addon or version change
 		}
 		if !auto {
 			if known {
@@ -535,8 +541,12 @@ func (u *AddonUpdater) saveTick(ctx context.Context, next map[string]AddonUpdate
 	})
 }
 
+func (u *AddonUpdater) trySave(ctx context.Context, a kube.KusoAddon, st AddonUpdateState) error {
+	return u.updateStates(ctx, func(states map[string]AddonUpdateState) { states[stateKey(a)] = st })
+}
+
 func (u *AddonUpdater) saveOne(ctx context.Context, a kube.KusoAddon, st AddonUpdateState) {
-	if err := u.updateStates(ctx, func(states map[string]AddonUpdateState) { states[stateKey(a)] = st }); err != nil {
+	if err := u.trySave(ctx, a, st); err != nil {
 		u.log().Warn("addon update: save state", "addon", a.Name, "err", err)
 	}
 }
