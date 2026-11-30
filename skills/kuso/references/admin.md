@@ -1,0 +1,58 @@
+# Admin and inspection commands
+
+## Admin & inspection commands
+
+The rest of the web UI's admin and inspection screens. Commands marked
+(admin) return 403 for other users. Changes go live as soon as the command
+returns, so preview them with `--dry-run` where it exists.
+
+```bash
+# Inspect
+kuso service metrics <p> <s> [--env staging] [--range 24h] [-o json]  # pod CPU/mem + req/s, 5xx ratio, p95
+kuso logs search <p> --q 'timeout' --since 1h     # whole project; add a service to narrow it
+kuso get storageclasses | kuso get domains        # (admin) volume classes; every Ingress host
+kuso github status | kuso github tree <owner/repo> [--path apps]   # app config; pick a monorepo subpath
+kuso notifications event-types                    # values for --events / --mention-on
+kuso health orphans                               # leftover conn Secrets / PVCs of deleted addons
+
+# Single-row DB edits (admin). The full primary key is required, the row is
+# returned, and delete prompts unless --yes. Bulk or schema changes still
+# belong in a migration (references/addons.md).
+kuso db row insert <p> <addon> --table todo --set title=x [--null col]
+kuso db row update <p> <addon> --table todo --where id=7 --set done=true
+kuso db row delete <p> <addon> --table todo --where id=7 --yes
+
+kuso env-group set-branch <p> <group> <service> <branch>   # one service on another branch (not production)
+kuso node remove <node> --dry-run                 # (admin) list the volumes that would be lost
+
+# More inspection / ops
+kuso audit --app <p>[/<svc>]                      # who changed what (no --app = instance-wide, admin)
+kuso get events [--namespace ns] [--type Warning] # kube events, no kubectl needed
+kuso env detected <p> <s>                         # env names the code/crash logs reference
+kuso service restart <p> <s> [--env e]            # roll pods without a rebuild
+kuso run list <p> <s>                             # past one-shot runs
+kuso project grant add <p> --user u --role editor # per-project access
+kuso notifications create discord|slack|webhook|… --url … [--events build.failed,…]
+kuso remote select <name>                         # switch between configured instances
+kuso migrate coolify --coolify-url … --coolify-token …   # dry-run unless --apply
+
+# Access (admin)
+kuso user get|set <id> [--email …] [--active=false]
+kuso user profile set-password [--stdin]          # your own; revokes ALL your tokens → kuso login again
+kuso user totp status|enable|disable|recovery-codes  # your own two-factor login; kuso login --code <code>
+kuso user totp reset <user>                       # admin: user lost their authenticator
+kuso instance-config auth-settings get            # whether password login is off
+kuso group update <id> --name … | kuso group tenancy set <id> --project shop=editor
+kuso token list --all
+kuso token create --name n --user <id>            # for someone else
+kuso token revoke <id> --any
+kuso invite accept <token> --username u --email e --password-stdin --api <url>   # no login needed
+
+# Platform (admin)
+kuso drain get|update <id> [--header K=V] [--remove-header K] [--enabled=false]
+kuso incident-agent settings get
+kuso incident-agent settings set --enabled[=false] [--cooldown-hours N] [--dry-run]
+kuso incident-agent set-discord --bot-token-file - --channel <id> [--dry-run]
+kuso incident feedback <id> --text "…"            # records a reply; never approves a fix
+kuso health orphans delete --kind orphan_addon_pvc --namespace ns --name n [--dry-run]   # data is gone
+```

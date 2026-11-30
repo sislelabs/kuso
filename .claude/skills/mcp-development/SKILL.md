@@ -5,13 +5,14 @@ description: Use when touching mcp/ — adding or changing a kuso-mcp tool, desi
 
 # kuso-mcp development
 
-`kuso-mcp` is the Model Context Protocol server that lets agents drive a kuso PaaS. It speaks MCP over stdio and calls the kuso server REST API under the hood.
+`kuso-mcp` is the Model Context Protocol server that lets agents drive a kuso PaaS. It speaks MCP over stdio (or streamable HTTP with `--http`, where each request carries the caller's own kuso token) and calls the kuso server REST API under the hood.
 
 ## Layout
 
 ```
 mcp/
-├── main.go                  # entrypoint
+├── main.go                  # entrypoint, stdio
+├── http.go                  # --http: stateless streamable HTTP
 ├── go.mod                   # module: github.com/sislelabs/kuso/mcp
 ├── Makefile                 # build, test, vet, run, clean
 ├── internal/
@@ -23,7 +24,9 @@ mcp/
 │   ├── types/               # shared request/response types
 │   └── tools/               # one file per verb group: tools.go, projects.go,
 │       └── ...              #   build.go, env.go, observe.go, run.go, apply.go,
-│                            #   plan.go, health.go, rollback.go, db.go, vulns.go
+│                            #   plan.go, health.go, rollback.go, db.go, vulns.go,
+│                            #   diagnose.go, crons.go, manage.go; common.go has
+│                            #   addTool, the annotations and the byte budgets
 └── README.md
 ```
 
@@ -37,7 +40,9 @@ These come from the original PRD (Workstream B, no longer in the repo) and Anthr
 
 2. **Composite tools beat chains.** `describe_project(name)` rolls up project metadata + services + environments + addons in one response. `status` and `logs` (in `observe.go`) bundle runtime state the same way. Agents make worse decisions when they have to chain three tools to inspect a project.
 
-3. **Every tool returns structured data + a human-readable summary.** The SDK's `CallToolResult` has `Content` (the human summary) and a typed return value (the structured data). Use both.
+3. **One payload, bounded.** Register through `addTool` (`common.go`), never `mcp.AddTool`. Results are text; `structured: true` adds structuredContent for small fixed-size results only, so nothing big is sent twice. No output schemas: they were half of what a client loads up front. Trim lists and logs with `listText`/`headLines`/`tailLines` to `maxBodyBytes`, and say what was cut and how to get it (`offset`, a cursor). Clip single values with `clip`.
+
+   **Annotate.** `effect` is `reads`, `adds` or `overwrite`; a test checks that it matches what the tool sends and that `confirm` exists exactly on the writers. Put reads and writes of one resource in separate tools (`list_crons` / `manage_cron`), so a client can allow the read.
 
 4. **Destructive operations require an explicit `confirm: true` arg.** This is enforced in the tool itself, not the SDK. Examples: `run`, `apply`, `manage_addon(action="delete")`.
 
@@ -48,31 +53,25 @@ These come from the original PRD (Workstream B, no longer in the repo) and Anthr
 ## Adding a new tool
 
 1. Create or extend a file in `internal/tools/` named after the verb group (e.g. `projects.go`, `env.go`, `observe.go`).
-2. Define an args struct with `json:""` and `jsonschema:""` tags. The jsonschema tag is the description the agent sees.
-3. Define a result struct (also exported, also tagged) so callers get typed JSON.
-4. Write a `register<Name>(server, client)` function that calls `mcp.AddTool`. The handler returns `(*mcp.CallToolResult, <YourResult>, error)`.
+2. Define an args struct with `json:""` and `jsonschema:""` tags. The jsonschema tag is the description the agent sees (it must not start with `word=`).
+3. Return text with `textResult`; a result struct only when `structured: true`.
+4. Write a `register<Name>(server, client)` function that calls `addTool`. Mutating tools start with `refuseMutation`.
 5. Call your `register<Name>` from `Register()` in `tools.go`.
 6. Write a test in the same package (table-driven, hits a stub HTTP server).
 
-Example from `health.go`:
+Example:
 
 ```go
-type healthArgs struct{}
-type healthResult struct {
-    ServerURL string `json:"server_url"`
-    ReadOnly  bool   `json:"read_only"`
-    Status    string `json:"status"`
-}
-
-func registerHealth(server *mcp.Server, client *kusoclient.Client) {
-    mcp.AddTool(server, &mcp.Tool{
-        Name:        "health",
-        Description: "...",
-    }, func(ctx context.Context, _ *mcp.CallToolRequest, _ healthArgs) (*mcp.CallToolResult, healthResult, error) {
-        ...
-    })
-}
+addTool(server, toolOpts{title: "Domain DNS and TLS", effect: reads}, &mcp.Tool{
+    Name:        "domain_status",
+    Description: "...",
+}, func(ctx context.Context, _ *mcp.CallToolRequest, args domainStatusArgs) (*mcp.CallToolResult, struct{}, error) {
+    ...
+    return textResult(head + listText(lines, "how to get the rest")), struct{}{}, nil
+})
 ```
+
+`surface_test.go` runs every tool: annotations, read-only refusal, result size and fence, and the total size of the definitions (under 46 KB). Update the tool count in `mcp/README.md`; a test compares it.
 
 ## Local testing
 
