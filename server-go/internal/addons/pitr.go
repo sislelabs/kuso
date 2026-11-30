@@ -86,13 +86,9 @@ func (s *Service) AddRestored(ctx context.Context, project, into string, src *ku
 	if version == "" {
 		version = fmt.Sprint(pitr.Major(src)) // what the chart runs for an empty version
 	}
-	database := src.Spec.Database
-	if database == "" {
-		database = project
-	}
 	return s.Add(ctx, project, CreateAddonRequest{
 		Name: into, Kind: "postgres", Version: version, Size: src.Spec.Size, StorageSize: src.Spec.StorageSize,
-		Database: database, TLS: src.Spec.TLS, Placement: src.Spec.Placement,
+		Database: src.Spec.Database, TLS: src.Spec.TLS, Placement: src.Spec.Placement,
 		Restore: &restoreSource{from: from, appRole: src.Spec.AppRole, spec: src.Spec},
 	})
 }
