@@ -10,11 +10,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { TimeRangePicker } from "@/components/shared/TimeRangePicker";
 import { useEnvironments } from "@/features/projects";
-import { collectionNote, listRequests, type HTTPRequest, type RequestFilters } from "@/features/requests/api";
+import { collectionNote, listRequests, REQUEST_LOG_DOC, type HTTPRequest, type RequestFilters } from "@/features/requests/api";
 import { serviceEnvOptions } from "@/lib/env-group";
 import { formatLatency } from "@/lib/format";
 import { formatAbsoluteTime } from "@/lib/format-time";
 import { cn } from "@/lib/utils";
+import { ScrollX } from "@/components/ui/scroll-x";
 
 const RANGES = ["1h", "24h", "7d"] as const;
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
@@ -77,7 +78,7 @@ export function ServiceRequestsPanel({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
-          <h3 className="text-sm font-semibold text-[var(--text-primary)]">Requests</h3>
+          <h2 className="text-sm font-semibold text-[var(--text-primary)]">Requests</h2>
           <p className="text-xs text-[var(--text-secondary)]">
             {collection?.enabled && !collection.errorsOnly
               ? `Every error and every request over ${formatLatency(collection.slowMs)}, plus 1 in ${collection.sampleEvery} of the rest. Query strings are never stored.`
@@ -152,11 +153,24 @@ export function ServiceRequestsPanel({
       {note && (
         <p role="status" className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-tertiary)]/50 px-3 py-2 text-xs text-[var(--text-secondary)]">
           {note}
+          {collection?.enabled === false && (
+            <>
+              {" "}
+              <a
+                href={REQUEST_LOG_DOC}
+                target="_blank"
+                rel="noreferrer"
+                className="text-[var(--link)] underline underline-offset-2"
+              >
+                How to turn it on<span className="sr-only"> (opens in a new tab)</span>
+              </a>
+            </>
+          )}
         </p>
       )}
 
       {query.isPending ? (
-        <div className="space-y-2" aria-label="Loading requests">
+        <div className="space-y-2" role="status" aria-label="Loading requests">
           {[0, 1, 2, 3].map((i) => (
             <Skeleton key={i} className="h-8 w-full" />
           ))}
@@ -169,7 +183,7 @@ export function ServiceRequestsPanel({
         </p>
       ) : (
         <>
-          <div className="overflow-x-auto rounded-md border border-[var(--border-subtle)]">
+          <ScrollX label="Requests" className="rounded-md border border-[var(--border-subtle)]">
             <table className="w-full min-w-[560px] text-left text-xs">
               <thead className="bg-[var(--bg-tertiary)]/50 text-[var(--text-secondary)]">
                 <tr>
@@ -186,7 +200,7 @@ export function ServiceRequestsPanel({
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollX>
           {query.hasNextPage && (
             <div className="flex justify-center">
               <Button

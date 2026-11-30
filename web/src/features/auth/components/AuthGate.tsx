@@ -4,12 +4,13 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { classifyError, errorMessage } from "@/lib/error-kind";
 import { useSession, usePending } from "../hooks";
 
 export function AuthGate({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { data, isPending, isError, isFetching, refetch } = useSession();
+  const { data, isPending, isError, error, isFetching, refetch } = useSession();
   const pending = usePending();
 
   useEffect(() => {
@@ -44,7 +45,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   // Network/server failure — the session may still be perfectly valid,
   // we just couldn't verify it. Offer a retry instead of dumping the
   // user on /login (which would read as "you were logged out").
-  if (isError) return <AuthError retrying={isFetching} onRetry={() => void refetch()} />;
+  if (isError) return <AuthError error={error} retrying={isFetching} onRetry={() => void refetch()} />;
 
   // Unauthenticated → effect above redirects to /login. Render
   // nothing in the meantime so we don't flash the app shell.
@@ -67,20 +68,24 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
 // reason (network down, server 5xx mid-roll). The session itself may
 // still be valid, so we keep the user where they are and let them
 // retry rather than redirecting to /login.
-function AuthError({ retrying, onRetry }: { retrying: boolean; onRetry: () => void }) {
+function AuthError({ error, retrying, onRetry }: { error: unknown; retrying: boolean; onRetry: () => void }) {
+  const unreachable = classifyError(error) === "network";
   return (
-    <div className="flex h-screen items-center justify-center">
-      <div className="max-w-sm text-center">
-        <h1 className="mb-2 text-lg font-semibold">Can&apos;t reach the server</h1>
+    <main className="flex h-dvh items-center justify-center p-4">
+      <div role="alert" className="max-w-sm text-center">
+        <h1 className="mb-2 text-lg font-semibold">
+          {unreachable ? "Can't reach the server" : "The server couldn't check your session"}
+        </h1>
         <p className="mb-4 text-sm text-[var(--text-secondary)]">
-          Checking your session failed — this is usually a network blip or the
-          server restarting, not a sign-out.
+          {unreachable
+            ? "Check your connection, or the server may be restarting. You are still signed in."
+            : `It answered with an error (${errorMessage(error)}). It may be restarting; you are still signed in.`}
         </p>
         <Button size="sm" onClick={onRetry} disabled={retrying}>
           {retrying ? "Retrying…" : "Retry"}
         </Button>
       </div>
-    </div>
+    </main>
   );
 }
 

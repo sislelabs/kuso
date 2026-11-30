@@ -94,6 +94,7 @@ import {
 import { restartNote, type RestartImpact } from "@/components/service/envvars/restartImpact";
 import { addonPageHref } from "@/components/service/workspace/hrefs";
 import { claimEscape } from "@/lib/escape-layer";
+import { QueryErrorState } from "@/components/shared/QueryErrorState";
 
 // Row + the pure transform helpers live in ./envVarTransforms; raw-mode
 // parsing, diffing and the sensitivity heuristic live in ./envvars. This
@@ -836,9 +837,7 @@ export function EnvVarsEditor({
   }
   if (env.isError) {
     return (
-      <div className="rounded-md border border-[var(--error)]/40 bg-[var(--error-subtle)] px-3 py-3 text-sm text-[var(--error)]">
-        Couldn&apos;t load variables: {env.error?.message}
-      </div>
+      <QueryErrorState what="variables" error={env.error} onRetry={() => void env.refetch()} />
     );
   }
 

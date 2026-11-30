@@ -54,6 +54,7 @@ import { AccessCheck, RepoReadFailureCallout, RuntimeExplainer } from "../[proje
 import { EnvPastePanel, useDotenv } from "../[project]/services/new/EnvPastePanel";
 import { reportCreateOutcome } from "../[project]/services/new/reportCreateOutcome";
 import { servicePageHref } from "@/components/service/workspace/hrefs";
+import { tallViewport } from "@/lib/tall-viewport";
 
 type Secondary = "archive" | "empty" | null;
 
@@ -766,7 +767,7 @@ export default function NewProjectPage() {
                   spellCheck={false}
                   autoComplete="off"
                   className={monoInputClass}
-                  autoFocus
+                  autoFocus={tallViewport()}
                 />
               </FormField>
               <FormField label="Description" hint="Shown on the projects list." optional htmlFor="project-description">

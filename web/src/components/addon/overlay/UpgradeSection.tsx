@@ -73,7 +73,7 @@ export function UpgradeSection({
 
   return (
     <section className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-4">
-      <h4 className="text-sm font-semibold">Upgrade or move to a bigger disk</h4>
+      <h2 className="text-sm font-semibold">Upgrade or move to a bigger disk</h2>
       <p className="mt-1 text-xs text-[var(--text-tertiary)]">
         Copies this database into a new addon and compares the two. Services move only when you switch.
       </p>

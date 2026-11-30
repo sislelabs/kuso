@@ -21,6 +21,7 @@ import { LoadingState } from "@/components/ui/loading-state";
 import { Github } from "lucide-react";
 import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
+import { tallViewport } from "@/lib/tall-viewport";
 
 interface InviteSummary {
   token: string;
@@ -200,7 +201,7 @@ export function InviteRedeemView() {
                   onChange={(e) => setUsername(e.target.value)}
                   className="h-9 text-sm"
                   required
-                  autoFocus
+                  autoFocus={tallViewport()}
                   spellCheck={false}
                 />
               </Field>

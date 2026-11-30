@@ -154,7 +154,12 @@ function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
             its G shortcuts (G then S is that panel&apos;s Settings) win over the global ones.
           </DialogDescription>
         </DialogHeader>
-        <div className="grid min-h-0 grid-cols-1 gap-x-8 gap-y-6 overflow-y-auto overscroll-contain px-5 py-5 sm:grid-cols-2">
+        <div
+          tabIndex={0}
+          role="region"
+          aria-label="Shortcuts"
+          className="grid min-h-0 grid-cols-1 gap-x-8 gap-y-6 overflow-y-auto overscroll-contain px-5 py-5 focus-visible:outline-offset-[-2px] sm:grid-cols-2"
+        >
           {sections.map((g, i) => (
             <ShortcutList key={`${g.title}-${i}`} title={g.title} items={g.items} singleKeys={singleKeys} />
           ))}

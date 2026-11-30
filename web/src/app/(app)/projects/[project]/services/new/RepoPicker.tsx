@@ -20,6 +20,7 @@ import { Perms, useCan, useSession } from "@/features/auth";
 import { ApiError } from "@/lib/api-client";
 import { RepoUrlForm, type RepoByUrl } from "@/components/service/RepoUrlForm";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
+import { tallViewport } from "@/lib/tall-viewport";
 
 type SourceTab = "app" | "url" | "token";
 
@@ -244,7 +245,7 @@ export function RepoPicker({
             data-primary-search
             data-no-draft
             className="h-9 min-w-0 flex-1 text-[13px]"
-            autoFocus={autoFocus}
+            autoFocus={autoFocus && tallViewport()}
           />
           {ownerFilter}
         </div>

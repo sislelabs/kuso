@@ -100,15 +100,15 @@ export default function ReviewerPage() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[var(--bg-primary)] text-[var(--text-secondary)]">
+      <main className="flex min-h-screen items-center justify-center bg-[var(--bg-primary)] text-[var(--text-secondary)]">
         Loading…
-      </div>
+      </main>
     );
   }
   // A failed poll keeps the review already on screen.
   if (!token || !view) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[var(--bg-primary)] text-[var(--text-secondary)]">
+      <main className="flex min-h-screen items-center justify-center bg-[var(--bg-primary)] text-[var(--text-secondary)]">
         <div className="max-w-md text-center">
           <h1 className="mb-2 text-xl font-semibold text-[var(--text-primary)]">Link not found</h1>
           <p className="text-sm">
@@ -116,7 +116,7 @@ export default function ReviewerPage() {
             for a fresh link.
           </p>
         </div>
-      </div>
+      </main>
     );
   }
 
@@ -125,7 +125,7 @@ export default function ReviewerPage() {
   const seedRunning = view.seedPhase === "running" || view.seedPhase === "pending";
 
   return (
-    <div className="min-h-screen bg-[var(--bg-primary)] text-[var(--text-primary)]">
+    <main className="min-h-screen bg-[var(--bg-primary)] text-[var(--text-primary)]">
       <div className="mx-auto max-w-3xl px-6 py-12">
         {/* Header */}
         <div className="mb-8 border-b border-[var(--border-subtle)] pb-6">
@@ -265,6 +265,6 @@ export default function ReviewerPage() {
           Powered by kuso · auto-generated reviewer page
         </p>
       </div>
-    </div>
+    </main>
   );
 }
