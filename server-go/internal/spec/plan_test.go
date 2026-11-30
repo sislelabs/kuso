@@ -7,12 +7,15 @@ import (
 	"strings"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
+	kubefake "k8s.io/client-go/kubernetes/fake"
 
+	"kuso/server/internal/addons"
 	"kuso/server/internal/kube"
 )
 
@@ -202,5 +205,97 @@ func TestPlanFor_PruneSkipsServiceCrons(t *testing.T) {
 	}
 	if len(plan.CronsToDelete) != 1 || plan.CronsToDelete[0] != "stale-cron" {
 		t.Fatalf("want only the project cron pruned, got %+v", plan.CronsToDelete)
+	}
+}
+
+// AG-M1: a plan names refs that can't work, and apply refuses what they
+// would break; refs to addons the file itself declares are fine.
+func TestPlanAndApply_BadRefs(t *testing.T) {
+	ctx := context.Background()
+	k, ns := fakeKube(t, seedPlanAddon("alpha", "db"), seedPlanService("alpha", "old"))
+	k.Clientset = kubefake.NewSimpleClientset(&corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "alpha-db-conn", Namespace: ns}, Data: map[string][]byte{"DATABASE_URL": nil}})
+	f := &File{Project: "alpha",
+		Addons: []AddonSpec{{Name: "db", Kind: "postgres"}, {Name: "cache", Kind: "redis"}},
+		Services: []ServiceSpec{
+			{Name: "old", Env: map[string]EnvValue{"A": {Value: "${{ db.URL }}"}}},
+			{Name: "new", Env: map[string]EnvValue{"B": {Value: "${{ nope.X }}"}}},
+			{Name: "fine", Env: map[string]EnvValue{"C": {Value: "${{ cache.REDIS_URL }}"}, "D": {Value: "${{ new.URL }}"}, "E": {Value: "${{ db.DATABASE_URL }}"}}},
+		}}
+	plan, err := PlanFor(ctx, k, ns, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	warns := strings.Join(plan.Warnings, "\n")
+	for _, want := range []string{`service:old: env var "A"`, "it offers DATABASE_URL", `service:new: env var "B"`} {
+		if !strings.Contains(warns, want) {
+			t.Errorf("warnings %q lack %q", warns, want)
+		}
+	}
+	if strings.Contains(warns, "service:fine") {
+		t.Errorf("good refs warned about: %s", warns)
+	}
+	fp := &fakeProjects{}
+	res, err := (&Reconciler{Projects: fp, Addons: &fakeAddons{}, Crons: &fakeCrons{}}).Apply(ctx, plan, f, ApplyOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Errors) != 2 {
+		t.Errorf("step errors = %+v, want old's env and new's create", res.Errors)
+	}
+	if len(fp.created) != 1 || fp.created[0].req.Name != "fine" {
+		t.Errorf("created = %+v, want only fine", fp.created)
+	}
+	for _, e := range fp.envSet {
+		if e.service != "fine" {
+			t.Errorf("env written on %s despite its bad ref", e.service)
+		}
+	}
+}
+
+// A broken ref the service already stores is reported but doesn't block
+// the rest of the file.
+func TestPlan_StoredBrokenRefOnlyWarns(t *testing.T) {
+	ctx := context.Background()
+	k, ns := fakeKube(t, typedPlanSeed(kube.GVRServices, "KusoService", "alpha-old", &kube.KusoService{
+		ObjectMeta: metav1.ObjectMeta{Name: "alpha-old"},
+		Spec: kube.KusoServiceSpec{Project: "alpha", EnvVars: []kube.KusoEnvVar{{Name: "A", ValueFrom: map[string]any{
+			"secretKeyRef": map[string]any{"name": "alpha-gone-conn", "key": "URL"}}}}},
+	}))
+	plan, err := PlanFor(ctx, k, ns, &File{Project: "alpha", Services: []ServiceSpec{
+		{Name: "old", Env: map[string]EnvValue{"A": {Value: "${{ gone.URL }}"}, "B": {Value: "x"}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Warnings) != 1 || len(plan.badRefs) != 0 {
+		t.Errorf("warnings %v, blocked %v", plan.Warnings, plan.badRefs)
+	}
+}
+
+// AG-M9: re-applying a file whose addon was pruned could not bring the
+// kept data back.
+func TestApply_AdoptsKeptAddonData(t *testing.T) {
+	ctx := context.Background()
+	k, ns := fakeKube(t)
+	f := &File{Project: "alpha", Addons: []AddonSpec{{Name: "db", Kind: "postgres"}, {Name: "new", Kind: "redis"}}}
+	for _, adopt := range []bool{false, true} {
+		plan, err := PlanFor(ctx, k, ns, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fa := &fakeAddons{kept: []addons.RetainedAddon{{Name: "db", Kind: "postgres", Version: "16"}, {Name: "other", Kind: "redis"}}}
+		r := &Reconciler{Projects: &fakeProjects{}, Addons: fa, Crons: &fakeCrons{}}
+		if err := r.MarkRetained(ctx, plan, "alpha"); err != nil {
+			t.Fatal(err)
+		}
+		if len(plan.AddonsRetained) != 1 || plan.AddonsRetained[0].Name != "db" || !strings.Contains(strings.Join(plan.Warnings, ""), "--adopt-data") {
+			t.Fatalf("plan = %+v %v", plan.AddonsRetained, plan.Warnings)
+		}
+		if _, err := r.Apply(ctx, plan, f, ApplyOpts{AdoptData: adopt}); err != nil {
+			t.Fatal(err)
+		}
+		if adopt != (len(fa.adopted) == 1) || adopt == strings.Contains(strings.Join(fa.added, ","), "db") {
+			t.Errorf("adopt=%v: adopted %v, added %v", adopt, fa.adopted, fa.added)
+		}
 	}
 }

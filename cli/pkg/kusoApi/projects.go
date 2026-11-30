@@ -601,13 +601,27 @@ func (k *KusoClient) AddonSecretKeys(project, addon string) (*resty.Response, er
 // rotateSecrets=true forces generated secrets ({generate: …}) to be
 // re-minted even if they already exist (default is generate-once).
 func (k *KusoClient) Apply(project string, yamlBody []byte, dryRun, rotateSecrets bool) (*resty.Response, error) {
+	return k.ApplyWith(project, yamlBody, ApplyOptions{DryRun: dryRun, RotateSecrets: rotateSecrets})
+}
+
+// ApplyOptions are the apply endpoint's switches. AdoptData brings back the
+// kept data of addons the plan would create.
+type ApplyOptions struct {
+	DryRun, RotateSecrets, AdoptData bool
+}
+
+// ApplyWith POSTs a kuso.yaml body with every switch.
+func (k *KusoClient) ApplyWith(project string, yamlBody []byte, opts ApplyOptions) (*resty.Response, error) {
 	url := "/api/projects/" + esc(project) + "/apply"
 	q := []string{}
-	if dryRun {
+	if opts.DryRun {
 		q = append(q, "dryRun=1")
 	}
-	if rotateSecrets {
+	if opts.RotateSecrets {
 		q = append(q, "rotateSecrets=1")
+	}
+	if opts.AdoptData {
+		q = append(q, "adoptData=1")
 	}
 	if len(q) > 0 {
 		url += "?" + strings.Join(q, "&")
