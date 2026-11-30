@@ -20,6 +20,7 @@ import (
 	"kuso/server/internal/audit"
 	"kuso/server/internal/backup"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/volbackup"
 )
 
 // Backup encryption keys (one <addon>-backup-key Secret per addon) are the
@@ -66,7 +67,7 @@ func (h *BackupHandler) ExportBackupKeys(w http.ResponseWriter, r *http.Request)
 			Secret:    s.Name,
 			Project:   s.Labels[kube.LabelProject],
 			Addon:     s.Labels["kuso.sislelabs.com/addon"],
-			AddonKind: s.Labels["kuso.sislelabs.com/addon-kind"],
+			AddonKind: backupKeyKind(s),
 			KeyID:     backup.KeyID(key),
 			Key:       key,
 		})
@@ -112,6 +113,14 @@ func (h *BackupHandler) ExportBackupKeys(w http.ResponseWriter, r *http.Request)
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// backupKeyKind is the addon kind, or "volume" for a service's volume key.
+func backupKeyKind(s corev1.Secret) string {
+	if _, ok := backup.EnvForVolumeKeySecret(s.Name); ok && s.Labels[volbackup.LabelEnv] != "" {
+		return "volume"
+	}
+	return s.Labels["kuso.sislelabs.com/addon-kind"]
 }
 
 // parseRecipient returns nil for an empty recipient (plaintext export).
@@ -232,6 +241,11 @@ func (h *BackupHandler) importBackupKey(ctx context.Context, k apiv1.BackupKey) 
 		},
 		Type: corev1.SecretTypeOpaque,
 		Data: map[string][]byte{backup.KeySecretKey: []byte(k.Key)},
+	}
+	if env, ok := backup.EnvForVolumeKeySecret(k.Secret); ok && k.AddonKind == "volume" {
+		// kuso-server owns these; no chart adopts them.
+		sec.Labels = volbackup.KeyLabels(k.Project, env)
+		sec.Annotations = map[string]string{backup.KeyExportedAtAnnotation: sec.Annotations[backup.KeyExportedAtAnnotation]}
 	}
 	if _, err := secrets.Create(ctx, sec, metav1.CreateOptions{}); err != nil {
 		res.Status, res.Detail = "error", "create Secret: "+err.Error()

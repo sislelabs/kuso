@@ -42,12 +42,9 @@ func (h *BackupHandler) BackupHealth(w http.ResponseWriter, r *http.Request) {
 		"addonBackups":         addons,
 		"addonBackupsHealthy":  backuphealth.AddonsHealthy(addons),
 		"addonBackupsComplete": addonsComplete,
-		// Per-service app-data PVC coverage. Additive: services that
-		// declare spec.volumes render RWO PVCs (kusoenvironment pvc.yaml)
-		// that NO kuso chart backs up. Before these rows the banner stayed
-		// green while that data was silently unprotected. Every row is
-		// covered=false + healthy=true (a coverage gap is surfaced, not
-		// paged on). serviceVolumesComplete=false → a list failed mid-sweep.
+		// Per-service volume backups. A volume without a working backup is
+		// healthy=false here; the watcher only alerts on scheduled ones.
+		// serviceVolumesComplete=false → a list failed mid-sweep.
 		"serviceVolumes":         volumes,
 		"serviceVolumesHealthy":  backuphealth.ServiceVolumesHealthy(volumes),
 		"serviceVolumesComplete": volumesComplete,
