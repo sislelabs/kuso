@@ -11,6 +11,9 @@ export interface StagedEnvSet {
   // Secret-looking values are kept in memory only and shown by
   // fingerprint, never in clear, in the review.
   sensitive: boolean;
+  // The value went with a reload (secrets are never stored): `value` is
+  // blank, and the set can't deploy until it's typed again or discarded.
+  lost?: boolean;
 }
 
 export interface StagedEnvUnset {
@@ -30,6 +33,8 @@ export interface StagedEnv {
 export interface StagedSettings {
   fields: Record<string, unknown>;
   base: Record<string, unknown>;
+  // Write-only fields whose value went with a reload, like a lost variable.
+  lost?: string[];
 }
 
 // The last "Test path" run from the health check card, so the review can

@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { useCanOnProject, Perms } from "@/features/auth";
 import { useQueries } from "@tanstack/react-query";
-import { discardProject, hasUnpersistedStaged, useStagedProject } from "@/features/staged";
+import { discardProject, hasUnpersistedStaged, lostNames, useStagedProject } from "@/features/staged";
 import { getService } from "@/features/services/api";
 import { serviceQueryKey } from "@/features/services/hooks";
 import { reviewItemCount } from "./plan";
@@ -103,6 +103,7 @@ export function StagedChangesBar({
   const changes = counts.reduce((n, c) => n + c, 0);
   const changedServices = services.filter((_, i) => (counts[i] ?? 0) > 0);
   useWarnOnUnload(project);
+  const lost = services.reduce((n, s) => n + lostNames(staged?.[s]).length, 0);
   const failed = services.some((s) => Object.keys(staged?.[s]?.errors ?? {}).length > 0);
 
   // ⌘⇧Enter / Ctrl⇧Enter opens the review from anywhere on the page.
@@ -157,6 +158,11 @@ export function StagedChangesBar({
                   <span className="text-[var(--text-secondary)]"> across {changedServices.length} services</span>
                 )}
                 {changedServices.length === 1 && <span className="text-[var(--text-secondary)]"> to {changedServices[0]}</span>}
+                {lost > 0 && (
+                  <span className="text-[var(--warning)]">
+                    {" "}· {lost} {lost === 1 ? "needs its value" : "need their values"} again
+                  </span>
+                )}
                 {failed && <span className="text-[var(--error)]"> · some failed</span>}
               </span>
             </span>

@@ -5,6 +5,7 @@ import {
   countServiceChanges,
   getStagedState,
   hasUnpersistedStaged,
+  lostNames,
   persistable,
   recordHealthcheckTest,
   resetStaged,
@@ -97,5 +98,38 @@ describe("hasUnpersistedStaged", () => {
     });
     expect(hasUnpersistedStaged("p")).toBe(true);
     expect(hasUnpersistedStaged("other")).toBe(false);
+  });
+});
+
+describe("a reload", () => {
+  it("keeps the names of secrets it can't keep, so the rest isn't deployed without them", () => {
+    __resetStagedForTests();
+    stageEnv("p", "api", {
+      set: [
+        { name: "FOO", value: "1", before: null, sensitive: false },
+        { name: "DB_PASSWORD", value: "s3cret", before: null, sensitive: true },
+      ],
+      unset: [],
+    });
+    stageSettings("p", "api", { fields: { repoToken: "glpat-x" }, base: {} });
+    const kept = persistable(getStagedState()).p?.api;
+    expect(kept?.env?.set.map((e) => [e.name, e.value, !!e.lost])).toEqual([
+      ["FOO", "1", false],
+      ["DB_PASSWORD", "", true],
+    ]);
+    expect(lostNames(kept)).toEqual(["DB_PASSWORD", "repoToken"]);
+    expect(countServiceChanges(kept)).toBe(3);
+  });
+
+  it("keeps a lost field while other settings are edited", () => {
+    __resetStagedForTests();
+    stageSettings("p", "api", { fields: { port: "1" }, base: {} });
+    const lost = { fields: { port: "1" }, base: {}, lost: ["repoToken"] };
+    const svc = getStagedState().p?.api;
+    if (svc) svc.settings = lost;
+    stageSettings("p", "api", { fields: { port: "2" }, base: {} });
+    expect(lostNames(getStagedState().p?.api)).toEqual(["repoToken"]);
+    stageSettings("p", "api", { fields: { repoToken: "x" }, base: {} });
+    expect(lostNames(getStagedState().p?.api)).toEqual([]);
   });
 });
