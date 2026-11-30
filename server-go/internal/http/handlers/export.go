@@ -1040,6 +1040,7 @@ func stripServerMeta(m *metav1.ObjectMeta) {
 	m.ManagedFields = nil
 	m.OwnerReferences = nil
 	m.Finalizers = nil
+	delete(m.Annotations, kube.AnnotationBackupOwner)
 }
 
 // importOverwriteWait bounds how long an overwrite import waits for

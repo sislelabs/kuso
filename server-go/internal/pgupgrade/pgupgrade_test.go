@@ -272,6 +272,54 @@ func TestUpgrade_FailedSwitchThawsSource(t *testing.T) {
 	}
 }
 
+// An environment made while the final copy ran would stay paired with the
+// old addon, so the switch stops before anything moves.
+func TestUpgrade_BlockerDuringFinalCopy(t *testing.T) {
+	l := newLab(t, kube.KusoAddonSpec{Version: "16"})
+	l.toCopied()
+	l.now = l.now.Add(time.Minute)
+	v, err := l.s.Switch(context.Background(), "p", "db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.want(l.tick(), FinalCopying)
+	l.a.blockers = []string{"environment staging has its own copy of it"}
+	l.finish(v.Job, batchv1.JobComplete)
+	v = l.tick()
+	l.want(v, SwitchFailed)
+	l.tick()
+	if !strings.Contains(v.Message, "staging") || len(l.sw.calls) != 0 || l.a.readOnly["p-db"] {
+		t.Errorf("message %q calls %v readOnly %v", v.Message, l.sw.calls, l.a.readOnly)
+	}
+}
+
+// The source deleted while services move: the target has the only data left,
+// and some services may already use it.
+func TestUpgrade_SourceDeletedWhileSwitching(t *testing.T) {
+	for _, phase := range []string{Switching, RollingBack} {
+		l := newLab(t, kube.KusoAddonSpec{Version: "16"})
+		l.toCopied()
+		ctx := context.Background()
+		if _, err := l.s.Kube.UpdateKusoAddonWithRetry(ctx, "kuso", "p-db17", func(a *kube.KusoAddon) error {
+			a.Annotations[stateAnnotation] = encode(State{Phase: phase, Source: "p-db", Since: l.now})
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := l.s.Kube.Dynamic.Resource(kube.GVRAddons).Namespace("kuso").Delete(ctx, "p-db", metav1.DeleteOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		l.s.Tick(ctx)
+		st, _ := stateOf(l.get("p-db17"))
+		if st.Phase != Switched || !strings.Contains(st.Message, "no way back") || len(st.Warnings) != 1 || len(l.sw.calls) != 1 || l.sw.calls[0] != (switchCall{"db", "db17"}) {
+			t.Errorf("%s: %+v calls %v", phase, st, l.sw.calls)
+		}
+		if !l.get("p-db17").AutoMounts() {
+			t.Errorf("%s: the addon that is left is not mounted", phase)
+		}
+	}
+}
+
 func TestUpgrade_FreezeFailureGivesUp(t *testing.T) {
 	l := newLab(t, kube.KusoAddonSpec{Version: "16"})
 	l.toCopied()

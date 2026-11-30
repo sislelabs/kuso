@@ -11,6 +11,7 @@ PGDATA="${PGDATA:-${DATA}/pgdata}"
 RST="${DATA}/.kuso-restore"
 WORK="${WORK:-/tmp/pitr}"
 TERMLOG="${TERMLOG:-/dev/termination-log}"
+FINISHED="${FINISHED:-/scripts/finished}"
 export HOME="${WORK}" LC_ALL=C
 rm -rf "${WORK:?}"; mkdir -p "${WORK}"
 
@@ -18,6 +19,9 @@ say() { log "$*"; printf '%s' "$*" | cut -c1-2000 > "${TERMLOG}" 2>/dev/null || 
 die() { printf '%s\n' "$*" > "${RST}/error" 2>/dev/null; say "restore failed: $*"; exit 1; }
 
 if [ -f "${RST}/done.json" ]; then log "already restored"; exit 0; fi
+# The restored volume is gone and this one replaced it. Its past is not
+# coming back by itself: the database starts empty, as any addon's would.
+if [ -f "${FINISHED}" ] && [ ! -e "${RST}/in-progress" ]; then log "the restore finished on another volume; nothing to do"; exit 0; fi
 
 if [ "${ONLY_IF_REPLAY_TO_END:-}" = "1" ] && [ ! -f "${RST}/replay-to-end" ]; then die "the first recovery pass did not finish"; fi
 
@@ -89,12 +93,14 @@ WT=$(jstr "${WORK}/wm.json" time); WW=$(jstr "${WORK}/wm.json" wal)
 if [ "$(jstr "${WORK}/wm.json" mac)" != "$(mac "kuso-pitr-mark:${GEN}:${WT}:${WW}")" ]; then die "watermark signature MISMATCH"; fi
 if [[ "${WT}" < "${TARGET}" ]]; then die "the archive only reaches ${WT}, before ${TARGET}"; fi
 keys=$(s3_keys "${G}/wal/") || die "cannot list the archived WAL"
-printf '%s\n' "${keys}" | sed -n 's|.*/wal/\([0-9A-F]\{24\}\)$|\1|p' | sort | awk -v s="${SWAL}" -v e="${CAP}" '$0 >= s && (e == "" || $0 <= e)' > "${WORK}/names"
+printf '%s\n' "${keys}" | sed -n 's|.*/wal/\([0-9A-F]\{24\}\)$|\1|p' | sort | awk -v s="${SWAL}" -v e="${CAP}" '$0 >= s && (e == "" || $0 <= e)' > "${WORK}/names" || die "cannot write to ${WORK} (is the node's disk full?)"
 want="${SWAL}"; END=""; reached=0
 while [ "${reached}" = 0 ]; do
-  : > "${WORK}/batch"; n=0
+  : > "${WORK}/batch" || die "cannot write to ${WORK} (is the node's disk full?)"
+  n=0
   while [ ${n} -lt 32 ] && grep -qxF "${want}" "${WORK}/names"; do
-    echo "${want}" >> "${WORK}/batch"; next_seg "${want}" "${SEGSIZE}"; want="${NEXT}"; n=$(( n + 1 ))
+    echo "${want}" >> "${WORK}/batch" || die "cannot write to ${WORK} (is the node's disk full?)"
+    next_seg "${want}" "${SEGSIZE}"; want="${NEXT}"; n=$(( n + 1 ))
   done
   if [ ${n} = 0 ]; then
     if [ -n "$(awk -v s="${want}" '$0 > s' "${WORK}/names" | head -1)" ] || [ -z "${END}" ]; then die "archived WAL segment ${want} is missing"; fi

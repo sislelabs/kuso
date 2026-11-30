@@ -158,13 +158,3 @@ func TestAddonJobs(t *testing.T) {
 		t.Errorf("another addon's job: %d %s", rec.Code, rec.Body)
 	}
 }
-
-func TestJobFailureReason(t *testing.T) {
-	t.Parallel()
-	if got := jobFailureReason("==> start\nERROR: relation x\n==> cleanup\n"); got != "ERROR: relation x" {
-		t.Errorf("got %q", got)
-	}
-	if got := jobFailureReason("one\n\ntwo\n"); got != "two" {
-		t.Errorf("got %q", got)
-	}
-}

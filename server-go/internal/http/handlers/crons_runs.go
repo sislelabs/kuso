@@ -26,7 +26,7 @@ import (
 // job endpoints report it.
 type JobRun struct {
 	Name       string `json:"name"`
-	Kind       string `json:"kind,omitempty"`    // addon backup jobs: backup | restore | drill
+	Kind       string `json:"kind,omitempty"`    // addon backup jobs: backup | restore | drill | pitr-restore
 	Trigger    string `json:"trigger,omitempty"` // schedule | manual
 	Phase      string `json:"phase"`             // Running | Succeeded | Failed
 	StartedAt  string `json:"startedAt,omitempty"`

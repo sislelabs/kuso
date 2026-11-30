@@ -578,7 +578,15 @@ func (s *Service) provisionInstanceConn(ctx context.Context, c instanceConn) (cr
 	if err != nil {
 		return false, false, err
 	}
-	defer ch.finish(ctx)
+	defer func() {
+		// A queued or interrupted one is tried again until it works; one that
+		// can't is the caller's to report.
+		if err != nil && ch.resumed && !errors.Is(err, ErrConflict) && !errors.Is(err, ErrInvalid) {
+			ch.release(ctx)
+			return
+		}
+		ch.finish(ctx)
+	}()
 	var before map[string][]byte
 	sec, err := s.Kube.Clientset.CoreV1().Secrets(c.ns).Get(ctx, connSecretName(c.fqn), metav1.GetOptions{})
 	switch {

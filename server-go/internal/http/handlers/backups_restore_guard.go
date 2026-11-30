@@ -109,6 +109,7 @@ func (h *BackupsHandler) startPreRestoreSnapshot(ctx context.Context, ns string,
 	// its pod, strictly after this.
 	since := time.Now().UTC().Truncate(time.Second)
 	job := manualJobFromCronJob(cj, since)
+	keepFailedPods(job)
 	// No retention prune: the snapshot is the series' newest dump, so its
 	// prune could push the very dump being restored past KEEP_MIN and delete
 	// it mid-restore. The prune skips at RETENTION_DAYS=0; the next

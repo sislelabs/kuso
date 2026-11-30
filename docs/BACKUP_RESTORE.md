@@ -119,21 +119,36 @@ You need a fresh `install.sh` run on a new box, then a `kuso restore` of the las
    kuso backup state restore daily-30.json.gz.enc --key-file cp-key --dry-run
    kuso backup state restore daily-30.json.gz.enc --key-file cp-key
    ```
-   It creates what is missing and changes nothing that exists. Secrets the installer made, such as `kuso-server-secrets`, are listed as kept; replace one with `--overwrite kuso/<name>` if you want the old one. Addons come up empty, with their old passwords and backup keys.
-5. Restore each addon's data. A re-created addon only lists dumps taken after it was created, so first hand it the old ones:
+   It creates what is missing and changes nothing that exists. Secrets the installer made, such as `kuso-server-secrets`, are listed as kept; replace one with `--overwrite kuso/<name>` if you want the old one. Addons come up empty, with their old passwords and backup keys. An addon that was itself a point-in-time restore comes up empty too, without running that restore again.
+   Databases on the shared instance server get their role and database back, with the old password, within a minute or two of that server being ready; `kuso addon-backup list` works before that, a restore does not.
+5. Restore each addon's data, databases on the shared server included:
    ```bash
-   kuso api POST admin/backups/adopt -f project=<project> -f addon=<addon-cr-name> -f confirm=<project>/<addon-cr-name>
    kuso addon-backup list <project> <addon>
    kuso addon-backup restore <project> <addon> <key> --confirm <addon> --skip-snapshot
+   kuso addon-backup status <project> <addon>
    ```
-   An addon with point-in-time recovery shows its old window after the adopt step; `kuso addon-backup pitr restore` brings it back into a new addon.
-   Service volumes work the same way. Adopt each environment's backups, then restore each volume:
+   An addon with point-in-time recovery shows its old window; `kuso addon-backup pitr restore` brings it back into a new addon.
+   Service volumes work the same way:
    ```bash
-   kuso api POST admin/backups/adopt -f project=<project> -f environment=<env-cr-name> -f confirm=<project>/<env-cr-name>
    kuso service volume backup list <project> <service> <volume>
    kuso service volume backup restore <project> <service> <volume> <key> --confirm <volume> --skip-snapshot --wait
    ```
+   If the old backups are not listed (the archive was taken before kuso recorded who owns them, or the project was made by hand instead of restored), [adopt](#adopting-older-backups) them first.
+   Retention does not touch the old backups until you adopt them, so nothing prunes them while an addon is still empty. Adopt once the data is back.
 6. Rebuild the images, which lived on the old box: `kuso registry rebuild --all --only-missing`.
+
+`hack/dr-rehearsal.sh` runs steps 4 and 5 against throwaway containers.
+
+### Adopting older backups
+
+A re-created addon or environment of the same name is not shown what its predecessor left in the bucket, because it may belong to somebody else. kuso carries the backups over by itself when the same project reattaches a deleted addon, adds a deleted shared-server database again, or is brought back by a state restore. Otherwise an instance admin hands them over:
+
+```bash
+kuso api POST admin/backups/adopt -f project=<project> -f addon=<addon-cr-name> -f confirm=<project>/<addon-cr-name>
+kuso api POST admin/backups/adopt -f project=<project> -f environment=<env-cr-name> -f confirm=<project>/<env-cr-name>
+```
+
+A database on the shared server gets the dumps of that database only. Adopting also puts the older backups under the addon's retention.
 
 For warm-spare DR (faster than re-running install), point `kuso-postgres-conn` at managed Postgres with cross-region replication and snapshot the etcd / k3s state separately. Out of the box this isn't a one-button thing — you wire it up.
 
@@ -146,6 +161,10 @@ HA Postgres addons (CNPG-backed `KusoAddon.spec.ha = true`) get the same schedul
 ### Restoring over a database that has moved on (Postgres)
 
 A dump drops and re-creates what it contains. If a migration has added a table, view or foreign key since, the restore can't drop the old table under it: it fails and changes nothing. If nothing depends on the old objects, the newer ones stay behind. `--replace` (a checkbox in the restore dialog) empties the database first, in the same transaction, so you get exactly the dump or no change at all. Extensions stay. `--into <empty addon>` is the other way out.
+
+### MySQL and MongoDB
+
+A restore replaces every table or collection the dump holds and leaves the ones it doesn't. Anything a later migration added is still there afterwards. For exactly the dump, restore into an empty addon with `--into`. Neither is atomic: a restore that dies halfway leaves part of the data, and running it again fixes it.
 
 ### Redis and Valkey
 
@@ -167,7 +186,7 @@ kuso project addon retained <project>
 kuso project addon reattach <project> <addon> --confirm <addon>
 ```
 
-The Add addon dialog lists the same. kuso records the addon's settings when it is deleted, so it returns with the same engine version, size, database and backup schedule. Services have to subscribe again, public TCP stays off, and the older backups are listed once an instance admin adopts them (the command in Path C). It takes a project admin. An instance admin is needed for an addon deleted before kuso recorded its settings, which also needs `--version`, and for data left by an earlier project of the same name. With `--purge-data` there is nothing left to bring back; add the addon again, adopt its backups and restore one.
+The Add addon dialog lists the same. kuso records the addon's settings when it is deleted, so it returns with the same engine version, size, database and backup schedule. Services have to subscribe again, public TCP stays off, and the older backups are listed again. If the settings or the project can't be matched, an instance admin [adopts](#adopting-older-backups) them. It takes a project admin. An instance admin is needed for an addon deleted before kuso recorded its settings, which also needs `--version`, and for data left by an earlier project of the same name. With `--purge-data` there is nothing left to bring back; add the addon again, adopt its backups and restore one.
 
 ### Point-in-time recovery (Postgres)
 
@@ -193,11 +212,17 @@ The same controls are on the addon's Backups tab.
 
 **Restoring.** A restore always creates a new addon and never writes to the source. The copy has the source's version, size, storage, placement and database name, its own password and its own backup key, and PITR off. No service is subscribed to it; subscribe one, or copy rows across, after you have looked at the data. The restore checks every object's checksum and signature before Postgres sees it, and fails if a segment is missing or damaged. `status` on the new addon shows progress and the time of the last transaction it holds. Logical-replication subscriptions in the copy are disabled. When the data is in, the copy restarts once without the internet access the download needed; `status` says done after that.
 
-**Limits.** Times follow the database server's clock. Custom tablespaces are not supported: the base backup fails and says so. `max_slot_wal_keep_size` applies to every replication slot: while it is unset, enabling PITR sets it, which also caps WAL kept for your own logical slots, so a consumer that falls further behind than that loses its slot. Set your own value first and kuso leaves it alone, also when PITR is turned off. A restored addon keeps `spec.restoreFrom` for life; editing it by hand restarts the database. Export the backup keys (`kuso backup keys export`), because the archive is unreadable without them. Turning PITR off keeps what is already archived until PITR is turned on again (pruning runs in the archiver) or an admin purges the addon's backups.
+**Limits.** Times follow the database server's clock. Custom tablespaces are not supported: the base backup fails and says so. `max_slot_wal_keep_size` applies to every replication slot: while it is unset, enabling PITR sets it, which also caps WAL kept for your own logical slots, so a consumer that falls further behind than that loses its slot. Set your own value first and kuso leaves it alone, also when PITR is turned off. A restored addon keeps `spec.restoreFrom` for life; editing it by hand restarts the database. If its volume is lost it starts empty; the old restore does not run again. Export the backup keys (`kuso backup keys export`), because the archive is unreadable without them. Turning PITR off keeps what is already archived until PITR is turned on again (pruning runs in the archiver) or an admin purges the addon's backups.
 
 ### S3 addon snapshots are full copies
 
 Each scheduled run of an s3 addon copies the whole bucket into a new `<project>/<addon>/<timestamp>/` prefix. Nothing is shared between snapshots, so the backup bucket holds about bucket size × number of kept snapshots, and every run transfers the whole bucket again. A 50 GiB upload bucket with the default 14-day retention takes roughly 700 GiB, and `retentionDays: 0` (keep forever) grows without limit. Size retention to the bucket, or use a backup provider whose bucket versioning or lifecycle rules you already pay for. Incremental snapshots would need a new snapshot layout that restore understands, which kuso does not have yet.
+
+### How a backup or restore ended
+
+`kuso addon-backup status <project> <addon> [job]` lists the addon's backup, restore and restore-test Jobs with their outcome, and says why one failed. A point-in-time restore is in the list of the addon it created; it is done when that database answers queries. Volumes have the same on `kuso service volume backup restore --wait`.
+
+A restore that finishes or fails, and a manual backup or restore test that fails, also sends a notification (`backup.succeeded`, `backup.failed`). The text leaves out anything the database quoted from its rows; `status` shows the full message to those who may restore. Scheduled backups report through backup health instead.
 
 ## Service volumes
 
@@ -225,7 +250,7 @@ The same controls are in the service's settings, under Volumes. Backup storage m
 
 **Retention.** Each scheduled run deletes backups older than `retentionDays`, except the newest three of each kind (scheduled, manual, pre-restore). 0 keeps them forever.
 
-**Deleting an environment** deletes its disks. The backups and their key stay. A new environment of the same name doesn't see them until an instance admin adopts them (the command in Path C); until then `kuso api GET admin/backups/orphans` lists them as `.volumes/<environment>`.
+**Deleting an environment** deletes its disks. The backups and their key stay. A new environment of the same name doesn't see them until an instance admin [adopts](#adopting-older-backups) them; until then `kuso api GET admin/backups/orphans` lists them as `.volumes/<environment>`.
 
 **Health.** `kuso backup health` shows every production volume. One without a working backup is not healthy there; only a scheduled backup that fails sends the backup alert.
 
@@ -359,7 +384,7 @@ The same steps are on the addon's Settings tab. Covers single-node Postgres 16 t
 
 **Copy.** Creates a new addon with the source's settings (size, disk, tier, TLS, pooler, placement, backup schedule, variant, database name) and its own password, then pipes `pg_dump` into it and compares the two: exact rows per table, every sequence, and counts of tables, indexes, constraints, triggers, functions and large objects. The source keeps serving. No service mounts the copy. Run the command again to copy again.
 
-**Switch.** Makes the source read-only and drops its connections, copies it again, compares, then moves every service and cron of the project: subscriptions and `${{ addon.KEY }}` references. Services that mounted every addon get an explicit list. Writes fail from the first step until each service has restarted, so the copy time is the outage. If the final copy fails or differs in any row, the source becomes writable again and nothing moves. If the server restarts midway it carries on; if the new addon is deleted midway the source becomes writable.
+**Switch.** Makes the source read-only and drops its connections, copies it again, compares, then moves every service and cron of the project: subscriptions and `${{ addon.KEY }}` references. Services that mounted every addon get an explicit list. Writes fail from the first step until each service has restarted, so the copy time is the outage. If the final copy fails or differs in any row, the source becomes writable again and nothing moves. If the server restarts midway it carries on; if the new addon is deleted midway the source becomes writable; if the source is deleted while services move, the rest move to the new addon and there is no rollback.
 
 The switch is refused while an environment has its own copy of the addon (staging clones, PR previews), pins a variable to it, or shares it next to its own copies of other addons. Those environments pair with the addon by name and would end up on production's new one. Delete them, switch, create them again.
 

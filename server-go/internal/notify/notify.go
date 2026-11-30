@@ -177,8 +177,8 @@ var EventCatalogue = []EventTypeInfo{
 	{EventNodeRecovered, "Node recovered", "nodes", ""},
 	{EventNodeUpdatesAvailable, "Host updates available", "nodes", ""},
 	{EventNodeUpdatesApplied, "Host updates applied", "nodes", ""},
-	{EventBackupOK, "Backup succeeded", "backups", ""},
-	{EventBackupFailed, "Backup failed", "backups", "@here"},
+	{EventBackupOK, "Backup recovered or restore finished", "backups", ""},
+	{EventBackupFailed, "Backup or restore failed", "backups", "@here"},
 	// Group "other", not a new "security" group: the web settings page
 	// renders a fixed group list and would hide unknown groups.
 	{EventVulnsFound, "New vulnerabilities found", "other", ""},
@@ -1313,6 +1313,7 @@ func (d *Dispatcher) sendWebhookSync(ctx context.Context, url, secret string, e 
 //   - Discord et al.: the secret is the last `/`-segment
 //     (`/.../<id>/<token>`); drop it, keeping the id so different
 //     channels stay distinguishable in logs.
+//
 // stripURLFromErr drops the URL a *url.Error wraps around its cause,
 // keeping the cause (and its type, for errors.As) intact.
 func stripURLFromErr(err error) error {

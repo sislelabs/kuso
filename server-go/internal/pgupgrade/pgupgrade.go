@@ -430,8 +430,18 @@ func (s *Service) step(ctx context.Context, target *kube.KusoAddon, st State) er
 	}
 	src, err := s.Kube.GetKusoAddon(ctx, target.Namespace, st.Source)
 	if apierrors.IsNotFound(err) {
-		if st.Phase == Starting || st.Phase == Copying {
+		switch st.Phase {
+		case Starting, Copying:
 			return to(Failed, "the source addon is gone")
+		case Switching, RollingBack:
+			// Some services have moved, so "nothing moved" would be a lie,
+			// and the target holds the only data left: finish moving there.
+			if err := s.move(ctx, target, project, addons.ShortName(project, st.Source), addons.ShortName(project, target.Name), "", target.Name, &st); err != nil {
+				return s.note(ctx, target, st, err)
+			}
+			msg := st.Source + " was deleted while services were being moved, so there is no way back; check that every service is subscribed to " + target.Name
+			st.Warnings = append(st.Warnings, msg)
+			return to(Switched, msg)
 		}
 		return to(SwitchFailed, "the source addon is gone")
 	}
@@ -475,6 +485,15 @@ func (s *Service) step(ctx context.Context, target *kube.KusoAddon, st State) er
 			if st.Phase == Copying {
 				return to(Copied, "")
 			}
+			// The final copy can take hours: an environment made meanwhile
+			// must not be left paired with the old addon.
+			blockers, err := s.Addons.UpgradeBlockers(ctx, project, src)
+			if err != nil {
+				return err
+			}
+			if len(blockers) > 0 {
+				return to(SwitchFailed, strings.Join(blockers, "; "))
+			}
 			return to(Switching, "")
 		}
 		return nil
@@ -517,13 +536,16 @@ func (s *Service) note(ctx context.Context, target *kube.KusoAddon, st State, ca
 	return cause
 }
 
-// move points every service at another addon and checks that it took.
+// move points every service at another addon and checks that it took. An
+// empty fromCR is an addon that no longer exists.
 func (s *Service) move(ctx context.Context, target *kube.KusoAddon, project, from, to, fromCR, toCR string, st *State) error {
 	if err := s.Addons.SetStandby(ctx, target.Namespace, toCR, false); err != nil {
 		return err
 	}
-	if err := s.Addons.SetStandby(ctx, target.Namespace, fromCR, true); err != nil {
-		return err
+	if fromCR != "" {
+		if err := s.Addons.SetStandby(ctx, target.Namespace, fromCR, true); err != nil {
+			return err
+		}
 	}
 	moved, err := s.Switcher.SwitchAddon(ctx, project, from, to)
 	if len(moved) > 0 {
@@ -532,7 +554,7 @@ func (s *Service) move(ctx context.Context, target *kube.KusoAddon, project, fro
 	if err != nil {
 		return err
 	}
-	left, err := s.Addons.EnvsReading(ctx, project, fromCR)
+	left, err := s.Addons.EnvsReading(ctx, project, addons.CRName(project, from))
 	if err != nil {
 		return err
 	}
