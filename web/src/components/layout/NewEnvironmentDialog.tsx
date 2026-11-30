@@ -377,7 +377,7 @@ export function NewEnvironmentDialog({ project, open, onClose, onCreated }: Prop
                   "Add a service first"
                 ) : (
                   <>
-                    Will create {services.length} services
+                    Will create {services.length} {services.length === 1 ? "service" : "services"}
                     {addonShorts.filter((a) => policy[a.short] === "fresh").length > 0 && (
                       <>
                         {" "}+ {addonShorts.filter((a) => policy[a.short] === "fresh").length}{" "}

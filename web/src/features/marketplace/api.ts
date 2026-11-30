@@ -22,6 +22,8 @@ export interface MarketplaceApp {
   firstRunSetup?: boolean;
   // Login the app ships with, e.g. "admin/umami".
   defaultCredentials?: string;
+  // Absent on servers older than this field.
+  hasIcon?: boolean;
 }
 
 export interface RenderResult {

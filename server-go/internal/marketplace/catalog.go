@@ -62,6 +62,7 @@ func load() {
 			return
 		}
 		icon, _ := fs.ReadFile(templatesFS, path.Join(base, "icon.svg")) // optional
+		m.HasIcon = len(icon) > 0
 		loaded[slug] = &Entry{Manifest: m, TemplateYAML: tmpl, Icon: icon}
 	}
 }

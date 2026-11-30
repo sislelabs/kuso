@@ -249,7 +249,12 @@ func (w *Watcher) Tick(ctx context.Context) {
 			}
 			st, d = Decide(st, o, Signals{PodsBad: t.PodsBad, RollingOut: t.RollingOut}, now)
 			row.Paused = ""
-			row.LastCheckedAt = now
+			// The first check of a new target races its first pod. A miss
+			// counts toward the streak but isn't a result to show: the
+			// target stays "waiting for first check" until the next one.
+			if firstMiss := row.LastCheckedAt.IsZero() && o == OutcomeFail && st.FailStreak == 1; !firstMiss {
+				row.LastCheckedAt = now
+			}
 			row.LastStatusCode = res.StatusCode
 			row.LastLatencyMs = int(res.Latency / time.Millisecond)
 			row.LastError = res.Error

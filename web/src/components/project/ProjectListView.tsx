@@ -119,7 +119,7 @@ export function ProjectListView({ project, selectedEnv, services, addons, envs, 
                   <td className={cn(cellCls, "hidden whitespace-nowrap tabular-nums text-[var(--text-secondary)] lg:table-cell")}>
                     {r && (r.ready !== undefined || r.desired !== undefined) ? (
                       <span title={r.max && r.max > (r.desired ?? 0) ? `Autoscales up to ${r.max}` : undefined}>
-                        {r.ready ?? 0}/{r.desired ?? r.max ?? 0}
+                        {Math.min(r.ready ?? 0, r.desired ?? r.max ?? 0)}/{r.desired ?? r.max ?? 0}
                         {r.max && r.max > (r.desired ?? 0) ? (
                           <span className="text-[var(--text-tertiary)]"> · max {r.max}</span>
                         ) : null}

@@ -734,7 +734,16 @@ export async function applyConfig(
       credentials: "include",
     },
   );
-  if (!res.ok) throw new Error((await res.text()) || `apply failed: ${res.status}`);
+  if (!res.ok) {
+    const text = await res.text();
+    let parsed: unknown = text;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      /* a plain-text body is the message */
+    }
+    throw new ApiError(res.status, parsed, `apply failed: ${res.status}`);
+  }
   if (dryRun) return normalizePlan((await res.json()) as WirePlan | null);
   const result = (await res.json()) as { plan?: WirePlan | null; errors?: ConfigStepError[] | null };
   return { plan: normalizePlan(result.plan), errors: result.errors ?? undefined };

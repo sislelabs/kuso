@@ -111,6 +111,45 @@ func (d *DB) ListRevisions(ctx context.Context, project, kind, name string, limi
 	return out, rows.Err()
 }
 
+// ImageDeploy is one image a service or environment was pointed at. Image
+// services never build, so these are their deploys.
+type ImageDeploy struct {
+	Project string
+	Service string
+	Tag     string
+	At      time.Time
+}
+
+// ListImageDeploysSince returns the image changes recorded since t, newest
+// first.
+func (d *DB) ListImageDeploysSince(ctx context.Context, t time.Time) ([]ImageDeploy, error) {
+	rows, err := d.QueryContext(ctx, `
+		SELECT "project",
+		       CASE WHEN "kind" = 'service' THEN "name" ELSE COALESCE("snapshot"->>'service', '') END,
+		       COALESCE("snapshot"->'patch'->'image'->>'tag', "snapshot"->'image'->>'tag', ''),
+		       "createdAt"
+		FROM "Revision"
+		WHERE "createdAt" >= $1
+		  AND (("kind" = 'service' AND "snapshot"->'patch'->'image' IS NOT NULL)
+		    OR ("kind" = 'environment' AND "snapshot"->>'op' = 'environment.image'))
+		ORDER BY "createdAt" DESC
+		LIMIT 1000
+	`, t)
+	if err != nil {
+		return nil, fmt.Errorf("list image deploys: %w", err)
+	}
+	defer rows.Close()
+	var out []ImageDeploy
+	for rows.Next() {
+		var r ImageDeploy
+		if err := rows.Scan(&r.Project, &r.Service, &r.Tag, &r.At); err != nil {
+			return nil, fmt.Errorf("scan image deploy: %w", err)
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 // GetRevision loads one revision by id. Returned err wraps sql.ErrNoRows
 // when the id doesn't exist so callers can distinguish "missing" from
 // "DB error" via errors.Is.
