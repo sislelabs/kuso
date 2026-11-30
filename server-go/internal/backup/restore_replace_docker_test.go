@@ -85,9 +85,9 @@ case "$src" in *.manifest.json) printf '{"sha256":"%s"}' "$(sha256sum /dump.gz |
 	for q, want := range map[string]string{
 		`SELECT m || (h -> 'k') FROM a`: "okv",
 		`SELECT to_regclass('newer') IS NULL AND to_regclass('v') IS NULL AND to_regnamespace('s2') IS NULL AND to_regtype('newtype') IS NULL AND to_regproc('g') IS NULL`: "t",
-		`SELECT to_regclass('s.b') IS NOT NULL AND f(1) = 1`:                      "t",
-		`SELECT count(*) FROM pg_extension WHERE extname = 'hstore'`:              "1",
-		`INSERT INTO a (m) VALUES ('ok') RETURNING id`:                            "2\nINSERT 0 1",
+		`SELECT to_regclass('s.b') IS NOT NULL AND f(1) = 1`:                                                                             "t",
+		`SELECT count(*) FROM pg_extension WHERE extname = 'hstore'`:                                                                     "1",
+		`INSERT INTO a (m) VALUES ('ok') RETURNING id`:                                                                                   "2\nINSERT 0 1",
 		`SELECT nspowner::regrole || ' ' || has_schema_privilege('kuso', 'public', 'create') FROM pg_namespace WHERE nspname = 'public'`: "pg_database_owner true",
 	} {
 		if got := sqlAs("kuso", q); got != want {

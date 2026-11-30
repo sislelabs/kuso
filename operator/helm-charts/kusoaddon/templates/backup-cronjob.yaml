@@ -477,7 +477,7 @@ spec:
 {{- end }}
 
 {{- /*
-Redis backup. Runs `redis-cli --rdb /tmp/dump.rdb` against the addon's
+Redis and Valkey backup. Runs `redis-cli --rdb /tmp/dump.rdb` against the addon's
 in-cluster Service, then uploads the dump to S3 with the same
 project/addon/timestamp.rdb.gz key shape as Postgres backups. Pruning
 mirrors the Postgres prune step.
@@ -487,7 +487,7 @@ SAVE-equivalent on the server and streams the snapshot down to the
 client; we never need to copy a file out of the addon pod, so this
 works even when the addon is on a different node.
 */ -}}
-{{- if and (.Values.backup).schedule (eq .Values.kind "redis") (not .Values.external) (not .Values.useInstanceAddon) }}
+{{- if and (.Values.backup).schedule (has .Values.kind (list "redis" "valkey")) (not .Values.external) (not .Values.useInstanceAddon) }}
 ---
 apiVersion: batch/v1
 kind: CronJob
@@ -585,7 +585,7 @@ spec:
                   seal /tmp/dump.rdb.gz
                   aws s3 cp --endpoint-url "${S3_ENDPOINT}" /tmp/dump.rdb.gz "s3://${BUCKET}/${KEY}"
                   echo "==> upload done (sha256=${SHA} bytes=${BYTES})"
-                  printf '{"schemaVersion":1,"createdAt":"%s","project":"%s","addon":"%s","addonKind":"redis","producer":"redis_rdb","artifacts":[{"key":"%s","sha256":"%s","bytes":%s,"payloadKind":"redis_rdb"%s}]}\n' \
+                  printf '{"schemaVersion":1,"createdAt":"%s","project":"%s","addon":"%s","addonKind":"{{ .Values.kind }}","producer":"redis_rdb","artifacts":[{"key":"%s","sha256":"%s","bytes":%s,"payloadKind":"redis_rdb"%s}]}\n' \
                     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${PROJECT}" "${ADDON}" "${KEY}" "${SHA}" "${BYTES}" "${ENC_JSON}" > /tmp/manifest.json
                   aws s3 cp --endpoint-url "${S3_ENDPOINT}" /tmp/manifest.json "s3://${BUCKET}/${KEY}.manifest.json"
                   rm -f /tmp/dump.rdb /tmp/dump.rdb.gz /tmp/manifest.json
@@ -1114,7 +1114,7 @@ races this Secret just uploads plaintext, as before.
 Back it up: losing this Secret makes the addon's encrypted dumps
 unrecoverable. kubectl -n <ns> get secret <addon>-backup-key -o yaml.
 */ -}}
-{{- if or (and (.Values.backup).schedule (or (has .Values.kind (list "postgres" "redis" "mongodb" "mysql")) (and (eq .Values.kind "s3") (not .Values.external))) (not .Values.useInstanceAddon)) (and (((.Values.backup).pitr).enabled) (eq .Values.kind "postgres") (not .Values.ha) (not .Values.external) (not .Values.useInstanceAddon)) }}
+{{- if or (and (.Values.backup).schedule (or (has .Values.kind (list "postgres" "redis" "valkey" "mongodb" "mysql")) (and (eq .Values.kind "s3") (not .Values.external))) (not .Values.useInstanceAddon)) (and (((.Values.backup).pitr).enabled) (eq .Values.kind "postgres") (not .Values.ha) (not .Values.external) (not .Values.useInstanceAddon)) }}
 {{- $keyName := include "kusoaddon.backupKeySecretName" . }}
 {{- $existingKey := lookup "v1" "Secret" .Release.Namespace $keyName }}
 {{- $key := "" }}
