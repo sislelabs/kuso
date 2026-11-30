@@ -8,12 +8,14 @@
 #   - /etc/kuso/github-app.{env,pem}  (plaintext GitHub App credentials —
 #     these otherwise persist and are silently inherited by a re-install)
 #   - the /etc/hosts entry for the in-cluster registry
-#   - /etc/rancher/k3s/registries.yaml
+#   - kuso's entries in /etc/rancher/k3s/registries.yaml (the file itself
+#     when nothing else is in it)
+#   - the k3s service drop-in that raises its CPU/IO weight
 #
 # What it does NOT touch (data-loss guard): nothing outside the above. If
 # you installed onto a PRE-EXISTING k3s (KUSO_SKIP_K3S=1), pass
 # --keep-cluster to leave k3s alone and only remove kuso's host files;
-# you'll then need to delete the kuso namespaces yourself.
+# the script then prints the commands that remove kuso from the cluster.
 #
 # Usage:
 #   sudo hack/uninstall.sh [--keep-cluster] [--yes]
@@ -66,7 +68,7 @@ if [[ "$KEEP_CLUSTER" -eq 0 ]]; then
     warn "k3s-uninstall.sh not found — k3s may not have been installed by us; skipping cluster teardown"
   fi
 else
-  log "--keep-cluster: leaving k3s in place; delete kuso namespaces manually if desired"
+  log "--keep-cluster: leaving k3s in place"
 fi
 
 # Host files the installer wrote. Removed regardless of --keep-cluster: the
@@ -77,15 +79,131 @@ if [[ -e /etc/kuso/github-app.env || -e /etc/kuso/github-app.pem ]]; then
   rmdir /etc/kuso 2>/dev/null || true
 fi
 
-if [[ -f /etc/rancher/k3s/registries.yaml ]]; then
-  log "removing /etc/rancher/k3s/registries.yaml"
-  rm -f /etc/rancher/k3s/registries.yaml
+# merge_registries FILE HOST [USER PASS]: print FILE with kuso's registry
+# HOST added (its old entry and marker replaced). Other mirrors and configs
+# are kept. KUSO_REG_REMOVE=1 only removes the kuso entry. Non-zero when the
+# file uses a layout this can't edit safely.
+merge_registries() {
+  local file="$1" host="$2" user="${3:-}" pass="${4:-}" marker=""
+  [[ -f "$file" ]] || file=/dev/null
+  if [[ -n "$pass" ]]; then
+    marker=$(printf '%s' "$user:$pass" | sha256sum | cut -c1-16)
+  fi
+  REG_HOST="$host" REG_USER="$user" REG_PASS="$pass" REG_MARKER="$marker" \
+  awk -v remove="${KUSO_REG_REMOVE:-0}" '
+    function indent(l) { match(l, /^ */); return RLENGTH }
+    function key(l) { sub(/^ +/, "", l); sub(/: *(#.*)?$/, "", l); gsub(/["\047]/, "", l); return l }
+    function pad(n,  s) { s = ""; while (n-- > 0) s = s " "; return s }
+    function entry(sec,  p) {
+      p = pad(step[sec] ? step[sec] : 2)
+      if (sec == "mirrors") {
+        print p "\"" ENVIRON["REG_HOST"] "\":"
+        print p "  endpoint:"
+        print p "    - \"http://" ENVIRON["REG_HOST"] "\""
+        return
+      }
+      print p "\"" ENVIRON["REG_HOST"] "\":"
+      print p "  tls:"
+      print p "    insecure_skip_verify: true"
+      if (ENVIRON["REG_PASS"] != "") {
+        print p "  auth:"
+        print p "    username: \"" ENVIRON["REG_USER"] "\""
+        print p "    password: \"" ENVIRON["REG_PASS"] "\""
+      }
+    }
+    /\t/ { bad = 1 }
+    { line[++n] = $0 }
+    /^[^ #]/ {
+      sec = $0; sub(/:.*/, "", sec)
+      if (sec == "mirrors" || sec == "configs") {
+        if ($0 !~ /^[a-z]+: *(\{\})? *(#.*)?$/) bad = 1
+      } else if ($0 !~ /^---/) { sec = "" }
+    }
+    sec != "" && /^ +[^ #]/ && !step[sec] { step[sec] = indent($0) }
+    END {
+      if (bad) exit 3
+      sec = ""; skip = 0
+      for (i = 1; i <= n; i++) {
+        l = line[i]
+        if (l ~ /^# kuso-registry-auth: /) continue
+        if (l ~ /^[^ #]/) {
+          skip = 0
+          sec = l; sub(/:.*/, "", sec)
+          if (sec == "mirrors" || sec == "configs") {
+            seen[sec] = 1
+            print sec ":"
+            if (!remove) entry(sec)
+            continue
+          }
+        } else if (l ~ /^ *[^ ]/ && (sec == "mirrors" || sec == "configs")) {
+          if (indent(l) <= step[sec]) skip = (l !~ /^ *#/ && key(l) == ENVIRON["REG_HOST"])
+          if (skip) continue
+        }
+        print l
+      }
+      if (!remove) {
+        if (!seen["mirrors"]) { print "mirrors:"; entry("mirrors") }
+        if (!seen["configs"]) { print "configs:"; entry("configs") }
+        if (ENVIRON["REG_MARKER"] != "") print "# kuso-registry-auth: " ENVIRON["REG_MARKER"]
+      }
+    }
+  ' "$file"
+}
+
+REG_FILE=/etc/rancher/k3s/registries.yaml
+if [[ -f "$REG_FILE" ]]; then
+  if ( umask 077; KUSO_REG_REMOVE=1 merge_registries "$REG_FILE" "kuso-registry.kuso.svc.cluster.local:5000" > "${REG_FILE}.new" ); then
+    if grep -qvE '^ *(#.*)?$|^(mirrors|configs): *$' "${REG_FILE}.new"; then
+      log "removing the kuso registry from ${REG_FILE} (other entries kept)"
+      mv "${REG_FILE}.new" "$REG_FILE"
+    else
+      log "removing ${REG_FILE}"
+      rm -f "$REG_FILE" "${REG_FILE}.new"
+    fi
+  else
+    rm -f "${REG_FILE}.new"
+    warn "${REG_FILE}: could not edit it; remove the kuso-registry entries by hand"
+  fi
 fi
+rm -f /etc/rancher/k3s/kuso-registry-auth.env
 
 if grep -q '\bkuso-registry\.kuso\.svc\.cluster\.local\b' /etc/hosts 2>/dev/null; then
   log "removing kuso-registry /etc/hosts entry"
   sed -i.kuso-uninstall.bak -E '/kuso-registry\.kuso\.svc\.cluster\.local/d' /etc/hosts
 fi
 
-log "kuso uninstalled. If you kept the cluster, remove kuso namespaces with:"
-log "  kubectl get ns -o name | grep -E 'kuso' | xargs -r kubectl delete"
+if [[ -f /etc/systemd/system/k3s.service.d/10-resource-protection.conf ]]; then
+  log "removing the k3s resource-protection drop-in (takes effect on the next k3s restart)"
+  rm -f /etc/systemd/system/k3s.service.d/10-resource-protection.conf
+  rmdir /etc/systemd/system/k3s.service.d 2>/dev/null || true
+  systemctl daemon-reload 2>/dev/null || true
+fi
+
+log "kuso host files removed."
+if [[ "$KEEP_CLUSTER" -eq 1 ]]; then
+  cat <<'EOF'
+
+To remove kuso from the cluster, in this order. The custom resources carry
+helm finalizers, so they must go while the operator is still running.
+
+  # 1. Every project and everything in it.
+  for k in kusocrons kusoruns kusobuilds kusoenvironments kusoaddons kusoservices kusoprojects; do
+    kubectl delete "$k.application.kuso.sislelabs.com" -A --all
+  done
+
+  # 2. Project namespaces kuso created, then its own two. Nothing else.
+  kubectl get ns -o json | jq -r '.items[]
+    | select(.metadata.annotations["kuso.sislelabs.com/namespace-created-by-kuso"] != null) | .metadata.name' \
+    | xargs -r kubectl delete ns
+  kubectl delete ns kuso-operator-system kuso
+
+  # 3. Cluster-scoped leftovers.
+  kubectl delete validatingadmissionpolicybinding,validatingadmissionpolicy \
+    kuso-server-rbac-scope kuso-activator-scope kuso-pod-hardening-audit --ignore-not-found
+  kubectl get clusterrole,clusterrolebinding -o name | grep -E '/kuso-' | xargs -r kubectl delete
+  kubectl get crd -o name | grep 'application\.kuso\.sislelabs\.com' | xargs -r kubectl delete
+  kubectl delete priorityclass kuso-platform --ignore-not-found
+
+Traefik, cert-manager and CloudNativePG may serve other workloads; they are left alone.
+EOF
+fi

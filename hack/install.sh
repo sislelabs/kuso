@@ -449,18 +449,76 @@ EOF
 systemctl daemon-reload 2>/dev/null || true
 
 # -------- 2. registry trust + /etc/hosts --------
-log "writing /etc/rancher/k3s/registries.yaml (insecure HTTP for in-cluster registry)"
-mkdir -p /etc/rancher/k3s
-cat > /etc/rancher/k3s/registries.yaml <<EOF
-mirrors:
-  "kuso-registry.kuso.svc.cluster.local:5000":
-    endpoint:
-      - "http://kuso-registry.kuso.svc.cluster.local:5000"
-configs:
-  "kuso-registry.kuso.svc.cluster.local:5000":
-    tls:
-      insecure_skip_verify: true
-EOF
+# merge_registries FILE HOST [USER PASS]: print FILE with kuso's registry
+# HOST added (its old entry and marker replaced). Other mirrors and configs
+# are kept. KUSO_REG_REMOVE=1 only removes the kuso entry. Non-zero when the
+# file uses a layout this can't edit safely.
+merge_registries() {
+  local file="$1" host="$2" user="${3:-}" pass="${4:-}" marker=""
+  [[ -f "$file" ]] || file=/dev/null
+  if [[ -n "$pass" ]]; then
+    marker=$(printf '%s' "$user:$pass" | sha256sum | cut -c1-16)
+  fi
+  REG_HOST="$host" REG_USER="$user" REG_PASS="$pass" REG_MARKER="$marker" \
+  awk -v remove="${KUSO_REG_REMOVE:-0}" '
+    function indent(l) { match(l, /^ */); return RLENGTH }
+    function key(l) { sub(/^ +/, "", l); sub(/: *(#.*)?$/, "", l); gsub(/["\047]/, "", l); return l }
+    function pad(n,  s) { s = ""; while (n-- > 0) s = s " "; return s }
+    function entry(sec,  p) {
+      p = pad(step[sec] ? step[sec] : 2)
+      if (sec == "mirrors") {
+        print p "\"" ENVIRON["REG_HOST"] "\":"
+        print p "  endpoint:"
+        print p "    - \"http://" ENVIRON["REG_HOST"] "\""
+        return
+      }
+      print p "\"" ENVIRON["REG_HOST"] "\":"
+      print p "  tls:"
+      print p "    insecure_skip_verify: true"
+      if (ENVIRON["REG_PASS"] != "") {
+        print p "  auth:"
+        print p "    username: \"" ENVIRON["REG_USER"] "\""
+        print p "    password: \"" ENVIRON["REG_PASS"] "\""
+      }
+    }
+    /\t/ { bad = 1 }
+    { line[++n] = $0 }
+    /^[^ #]/ {
+      sec = $0; sub(/:.*/, "", sec)
+      if (sec == "mirrors" || sec == "configs") {
+        if ($0 !~ /^[a-z]+: *(\{\})? *(#.*)?$/) bad = 1
+      } else if ($0 !~ /^---/) { sec = "" }
+    }
+    sec != "" && /^ +[^ #]/ && !step[sec] { step[sec] = indent($0) }
+    END {
+      if (bad) exit 3
+      sec = ""; skip = 0
+      for (i = 1; i <= n; i++) {
+        l = line[i]
+        if (l ~ /^# kuso-registry-auth: /) continue
+        if (l ~ /^[^ #]/) {
+          skip = 0
+          sec = l; sub(/:.*/, "", sec)
+          if (sec == "mirrors" || sec == "configs") {
+            seen[sec] = 1
+            print sec ":"
+            if (!remove) entry(sec)
+            continue
+          }
+        } else if (l ~ /^ *[^ ]/ && (sec == "mirrors" || sec == "configs")) {
+          if (indent(l) <= step[sec]) skip = (l !~ /^ *#/ && key(l) == ENVIRON["REG_HOST"])
+          if (skip) continue
+        }
+        print l
+      }
+      if (!remove) {
+        if (!seen["mirrors"]) { print "mirrors:"; entry("mirrors") }
+        if (!seen["configs"]) { print "configs:"; entry("configs") }
+        if (ENVIRON["REG_MARKER"] != "") print "# kuso-registry-auth: " ENVIRON["REG_MARKER"]
+      }
+    }
+  ' "$file"
+}
 # Re-run on an existing install: keep the kuso-registry credential, or a
 # registry with auth enabled would refuse this node's pulls after the
 # restart below. Fresh installs have no Secret yet and skip this.
@@ -468,14 +526,7 @@ if command -v kubectl >/dev/null 2>&1 && [ -f /etc/rancher/k3s/k3s.yaml ]; then
   REG_USER=$(KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl -n kuso get secret kuso-registry-auth -o jsonpath='{.data.username}' 2>/dev/null | base64 -d 2>/dev/null || true)
   REG_PASS=$(KUBECONFIG=/etc/rancher/k3s/k3s.yaml kubectl -n kuso get secret kuso-registry-auth -o jsonpath='{.data.password}' 2>/dev/null | base64 -d 2>/dev/null || true)
   if [ -n "$REG_USER" ] && [ -n "$REG_PASS" ]; then
-    REG_MARKER=$(printf '%s' "$REG_USER:$REG_PASS" | sha256sum | cut -c1-16)
-    cat >> /etc/rancher/k3s/registries.yaml <<EOF
-    auth:
-      username: "$REG_USER"
-      password: "$REG_PASS"
-# kuso-registry-auth: $REG_MARKER
-EOF
-    log "kept the kuso-registry credential in registries.yaml"
+    log "keeping the kuso-registry credential in registries.yaml"
   fi
 fi
 # Fresh installs start with registry auth ON: mint the credential here so
@@ -497,18 +548,33 @@ if [[ -z "${REG_USER:-}" && "${KUSO_REGISTRY_AUTH:-1}" != "0" ]] \
     REG_PASS=$(od -An -tx1 -N24 /dev/urandom | tr -d ' \n')
   fi
   REG_USER=kuso
-  ( umask 077; printf 'REG_PASS=%s\n' "$REG_PASS" > "$REG_MINT_FILE" )
-  REG_MARKER=$(printf '%s' "$REG_USER:$REG_PASS" | sha256sum | cut -c1-16)
-  cat >> /etc/rancher/k3s/registries.yaml <<EOF
-    auth:
-      username: "$REG_USER"
-      password: "$REG_PASS"
-# kuso-registry-auth: $REG_MARKER
-EOF
+  ( umask 077; mkdir -p /etc/rancher/k3s; printf 'REG_PASS=%s\n' "$REG_PASS" > "$REG_MINT_FILE" )
   REG_MINT=1
   log "minted the kuso-registry credential (registry auth on)"
 fi
-chmod 600 /etc/rancher/k3s/registries.yaml
+
+REG_FILE=/etc/rancher/k3s/registries.yaml
+log "adding the in-cluster registry to ${REG_FILE} (insecure HTTP)"
+mkdir -p /etc/rancher/k3s
+# No credential unless both halves are known.
+if [[ -z "${REG_USER:-}" || -z "${REG_PASS:-}" ]]; then REG_USER=""; REG_PASS=""; fi
+if ! ( umask 077; merge_registries "$REG_FILE" "kuso-registry.kuso.svc.cluster.local:5000" "$REG_USER" "$REG_PASS" > "${REG_FILE}.new" ); then
+  rm -f "${REG_FILE}.new"
+  die "${REG_FILE} has a layout the installer can't extend (inline mappings or tabs). Rewrite its mirrors: and configs: sections in block style and re-run; nothing in it was changed."
+fi
+if [[ -f "$REG_FILE" ]] && ! cmp -s "$REG_FILE" "${REG_FILE}.new"; then
+  cp -p "$REG_FILE" "${REG_FILE}.bak.$(date +%s)"
+fi
+mv "${REG_FILE}.new" "$REG_FILE"
+chmod 600 "$REG_FILE"
+
+# pg_instances LIVE HA: how many control-plane Postgres instances to apply.
+pg_instances() {
+  local live="$1" want=1
+  if [[ "$2" == "1" || "$2" == "true" ]]; then want=3; fi
+  if [[ "$live" =~ ^[0-9]+$ ]] && (( live > want )); then want="$live"; fi
+  echo "$want"
+}
 
 ensure_registry_hosts_entry() {
   local ip="$1"
@@ -997,10 +1063,14 @@ else
   #
   # KUSO_POSTGRES_SINGLE_NODE is honoured for back-compat with older
   # install commands but is a no-op now (single-node is the default).
+  #
+  # A cluster that already runs more keeps its size on a re-run, whatever
+  # the flag says now: applying 1 would drop its standbys.
   PG_MANIFEST=$(kuso_manifest "deploy/postgres.yaml")
-  if [[ "${KUSO_POSTGRES_HA:-0}" == "1" || "${KUSO_POSTGRES_HA:-false}" == "true" ]]; then
-    log "KUSO_POSTGRES_HA: scaling kuso-postgres Cluster to 3 instances (primary + 2 standbys)"
-    PG_MANIFEST=$(echo "$PG_MANIFEST" | sed 's/^  instances: 1$/  instances: 3/' \
+  PG_INSTANCES=$(pg_instances "$(kubectl -n kuso get clusters.postgresql.cnpg.io kuso-postgres -o jsonpath='{.spec.instances}' 2>/dev/null || true)" "${KUSO_POSTGRES_HA:-0}")
+  if [[ "$PG_INSTANCES" -gt 1 ]]; then
+    log "kuso-postgres Cluster: ${PG_INSTANCES} instances (primary + standbys)"
+    PG_MANIFEST=$(echo "$PG_MANIFEST" | sed "s/^  instances: 1\$/  instances: ${PG_INSTANCES}/" \
       | sed 's/    enablePodAntiAffinity: false/    enablePodAntiAffinity: true/')
   fi
   echo "$PG_MANIFEST" | kubectl apply -f - >/dev/null
@@ -1410,14 +1480,8 @@ EOF
   log "GitHub App credentials saved to /etc/kuso/github-app.{env,pem}"
 }
 
-# GITHUB_CONFIGURED tracks whether any of the seeding paths ran, so the
-# end-of-run summary can show a ✓ vs ⚠ without re-deriving it. The
-# kubectl secret check below is the authoritative fallback (covers the
-# case where a path failed mid-seed).
-GITHUB_CONFIGURED=0
 if [[ "${KUSO_GITHUB_WIZARD:-0}" == "1" ]]; then
   run_github_wizard
-  GITHUB_CONFIGURED=1
 elif [[ -n "${KUSO_GITHUB_APP_ENV:-}" ]]; then
   if [[ ! -r "$KUSO_GITHUB_APP_ENV" ]]; then
     die "KUSO_GITHUB_APP_ENV=$KUSO_GITHUB_APP_ENV not readable"
@@ -1426,7 +1490,6 @@ elif [[ -n "${KUSO_GITHUB_APP_ENV:-}" ]]; then
     die "KUSO_GITHUB_APP_PEM must point at a readable .pem file"
   fi
   gh_seed_from_env_file "$KUSO_GITHUB_APP_ENV" "$KUSO_GITHUB_APP_PEM"
-  GITHUB_CONFIGURED=1
 elif [[ -r /etc/kuso/github-app.env && -r /etc/kuso/github-app.pem ]]; then
   # Re-install: pick up existing credentials saved by an earlier wizard run.
   # We surface the App slug + ID so it's obvious *which* App is being used —
@@ -1439,7 +1502,6 @@ elif [[ -r /etc/kuso/github-app.env && -r /etc/kuso/github-app.pem ]]; then
   warn "  slug=${EXISTING_SLUG:-?}  id=${EXISTING_ID:-?}"
   warn "  to start fresh: rm /etc/kuso/github-app.{env,pem} and rerun with --github-wizard"
   gh_seed_from_env_file /etc/kuso/github-app.env /etc/kuso/github-app.pem
-  GITHUB_CONFIGURED=1
 fi
 
 # -------- 10. operator --------
@@ -1535,7 +1597,7 @@ kuso_manifest "deploy/kuso-activator.yaml" \
 #   pkg-probe.yaml             per-node DaemonSet that writes the host
 #                              package-update advisory annotations the
 #                              nodes page + pkgupdates apply path read.
-#   postgres-backup.yaml       hourly control-plane pg_dump→S3 CronJob.
+#   postgres-backup.yaml       daily control-plane pg_dump→S3 CronJob.
 #                              Safe to apply unconfigured: it no-ops
 #                              (exit 0) until the operator creates the
 #                              kuso-postgres-backup Secret; the backup-
@@ -1548,8 +1610,9 @@ kuso_manifest "deploy/kuso-activator.yaml" \
 # when enabling the incident agent:
 #   kubectl apply -f deploy/incident-agent-refresher.yaml
 #
-# Like CRDs, these are refreshed by re-running install.sh — the image
-# auto-updater only flips image tags and does not (re)apply manifests.
+# Re-running install.sh refreshes these. `kuso upgrade` does not apply
+# them, except that kuso-server keeps the backup CronJob current itself
+# (internal/platformdrift) and reports the rest in Settings → Health.
 for aux in incident-agent-rbac pkg-probe postgres-backup; do
   log "applying deploy/${aux}.yaml"
   kuso_manifest "deploy/${aux}.yaml" | kubectl apply -f - >/dev/null \
@@ -1736,9 +1799,7 @@ EOF
 fi
 
 # --- final at-a-glance summary of what got provisioned + how to verify ---
-# Prefer the tracked flag, but fall back to the authoritative secret
-# check so a mid-seed failure doesn't claim a ✓ it can't back up.
-if [[ "${GITHUB_CONFIGURED:-0}" == "1" ]] || kubectl get secret -n kuso kuso-github-app >/dev/null 2>&1; then
+if kubectl get secret -n kuso kuso-github-app >/dev/null 2>&1; then
   GH_LINE="    ✓ GitHub App — configured"
 else
   GH_LINE="    ⚠ GitHub App — not yet (finish in dashboard → Settings → GitHub)"
