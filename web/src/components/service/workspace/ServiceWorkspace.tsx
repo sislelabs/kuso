@@ -41,6 +41,7 @@ import { ServiceCronsPanel } from "../overlay/ServiceCronsPanel";
 import { ServiceRunsPanel } from "../overlay/ServiceRunsPanel";
 import { ServiceLogsPanel } from "../overlay/ServiceLogsPanel";
 import { ServiceErrorsPanel } from "../overlay/ServiceErrorsPanel";
+import { ServiceRequestsPanel } from "../overlay/ServiceRequestsPanel";
 import { ServiceVulnerabilitiesPanel } from "../overlay/ServiceVulnerabilitiesPanel";
 import { ServiceSettingsPanel } from "../overlay/ServiceSettingsPanel";
 import dynamic from "next/dynamic";
@@ -81,6 +82,7 @@ import { firstRunState } from "../overlay/firstRun";
 import { FirstRunProvider } from "../overlay/firstRunContext";
 import { useLeaveGuard, dirtyPanelKeys, type DirtyPanel } from "../overlay/leaveGuard";
 import { invalidateProjectDescribe } from "@/features/projects/hooks";
+import { customPublicHost } from "@/features/services/domainRules";
 import { hostScheme } from "@/lib/host-scheme";
 import { OverlayDirtyContext, type OverlayDirtyAPI } from "./dirtyContext";
 import { SaveBar } from "./SaveBar";
@@ -99,6 +101,7 @@ type Tab =
   | "metrics"
   | "logs"
   | "errors"
+  | "requests"
   | "vulnerabilities"
   | "shell"
   | "crons"
@@ -125,6 +128,7 @@ const ALL_MAIN_TABS: { id: Tab; label: string; chord?: string; alwaysShow?: bool
   { id: "errors", label: "Errors", chord: "e", alwaysShow: true },
   { id: "shell", label: "Shell", chord: "t", alwaysShow: true },
   // Always under More, so every service type shows the same strip.
+  { id: "requests", label: "Requests", chord: "q", alwaysShow: true, secondary: true },
   { id: "vulnerabilities", label: "Vulnerabilities", chord: "u", alwaysShow: true, secondary: true },
   { id: "crons", label: "Crons", chord: "c", secondary: true },
   { id: "runs", label: "Runs", chord: "r", secondary: true },
@@ -573,13 +577,14 @@ export function ServiceWorkspace({
   const svcInternal = !!svc.data?.spec?.internal;
   const envHost = env?.spec?.host;
   const envTLS = env?.spec?.tlsEnabled ?? true;
-  const envCustomHost = env?.spec?.additionalHosts?.find((h) => !!h);
-  const customDomain = svc.data?.spec?.domains?.find((d) => d?.host)?.host;
-  const customTLS = svc.data?.spec?.domains?.find((d) => d?.host)?.tls ?? true;
+  const envCustom = customPublicHost(env?.spec);
+  const specDomain = svc.data?.spec?.domains?.find((d) => d?.host && !d.redirectTo && !d.path);
+  const customDomain = specDomain?.host;
+  const customTLS = specDomain?.tls ?? true;
   const url = svcInternal
     ? undefined
-    : envCustomHost
-      ? `${hostScheme(envTLS, envCustomHost)}://${envCustomHost}`
+    : envCustom
+      ? `${hostScheme(envTLS, envCustom.host)}://${envCustom.host}${envCustom.path}`
       : envHost
         ? `${hostScheme(envTLS, envHost)}://${envHost}`
         : customDomain
@@ -1001,6 +1006,15 @@ export function ServiceWorkspace({
                         project={project}
                         service={service ?? ""}
                         onViewLogs={() => guardedSetTab("logs")}
+                        defaultEnv={envGroup}
+                      />,
+                    )}
+                  {tab === "requests" &&
+                    section(
+                      <ServiceRequestsPanel
+                        key={envGroup}
+                        project={project}
+                        service={service ?? ""}
                         defaultEnv={envGroup}
                       />,
                     )}

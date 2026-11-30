@@ -1073,6 +1073,21 @@ Secret and never returns it. Supply it via --repo-token, on stdin with
 				doms = append(doms, kusoApi.PatchServiceDomain{Host: p, TLS: true})
 			}
 			// Empty list = clear all custom domains; non-empty = replace.
+			if len(doms) > 0 {
+				resp, err := api.GetService(args[0], args[1])
+				if err := checkRespErr(resp, err); err != nil {
+					return fmt.Errorf("get service: %w", err)
+				}
+				var cur struct {
+					Spec struct {
+						Domains []kusoApi.PatchServiceDomain `json:"domains"`
+					} `json:"spec"`
+				}
+				if err := json.Unmarshal(resp.Body(), &cur); err != nil {
+					return fmt.Errorf("decode service: %w", err)
+				}
+				carryDomainRules(doms, cur.Spec.Domains)
+			}
 			req.Domains = &doms
 		}
 		if cmd.Flags().Changed("internal") {

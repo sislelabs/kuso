@@ -192,6 +192,58 @@ write; this covers CRs written around it. Returns JSON (fromJsonArray).
 {{- if and (eq (toString .Values.ingressLimitsEnabled) "true") (eq (toString .Values.ingressClassName) "traefik") (.Capabilities.APIVersions.Has "traefik.io/v1alpha1/Middleware") -}}true{{- end -}}
 {{- end -}}
 
+{{- /* TLS Secret of one host. The primary keeps the pre-custom-domain name. */ -}}
+{{- define "kusoenvironment.tlsSecretName" -}}
+{{- if eq .host .ctx.Values.host -}}
+{{- printf "%s-tls" (include "kusoenvironment.fullname" .ctx) -}}
+{{- else -}}
+{{- printf "%s-tls-extra-%s" (include "kusoenvironment.fullname" .ctx) (regexReplaceAll "[^a-z0-9-]" (lower .host) "-") -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "kusoenvironment.ingressBackend" -}}
+backend:
+  service:
+    {{- if include "kusoenvironment.useActivator" . }}
+    name: {{ include "kusoenvironment.activatorService" . }}
+    port:
+      number: 80
+    {{- else }}
+    name: {{ include "kusoenvironment.fullname" . }}
+    port:
+      name: http
+    {{- end }}
+{{- end -}}
+
+{{- /* Usable domainRoutes (JSON): entries for hosts the env serves, first
+       one per host. The server validates every field on write; the checks
+       here keep a CR written around it from putting anything else into a
+       Traefik rule or Middleware. An unusable path drops the whole host
+       rather than serving it at "/". */ -}}
+{{- define "kusoenvironment.routes" -}}
+{{- $out := list -}}
+{{- $seen := dict -}}
+{{- $hosts := list -}}
+{{- range .hosts -}}{{- $hosts = append $hosts (lower .) -}}{{- end -}}
+{{- range (.ctx.Values.domainRoutes | default list) -}}
+{{- if kindIs "map" . -}}
+{{- $host := lower (toString (default "" .host)) -}}
+{{- $path := toString (default "" .path) -}}
+{{- if and (has $host $hosts) (not (hasKey $seen $host)) -}}
+{{- $_ := set $seen $host true -}}
+{{- $to := toString (default "" .redirectTo) -}}
+{{- $headers := dict -}}
+{{- range $n, $v := (.headers | default dict) -}}
+{{- if and (regexMatch "^[A-Za-z0-9-]{1,128}$" $n) (regexMatch "^[ -~]+$" (toString $v)) -}}{{- $_ := set $headers $n (toString $v) -}}{{- end -}}
+{{- end -}}
+{{- if not (regexMatch "^[a-z0-9.-]{1,253}$" $to) -}}{{- $to = "" -}}{{- end -}}
+{{- $out = append $out (dict "host" $host "path" $path "ok" (regexMatch "^(/[A-Za-z0-9._~-]+)*$" $path) "stripPath" (eq (toString .stripPath) "true") "redirectTo" $to "headers" $headers) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- toJson $out -}}
+{{- end -}}
+
 {{- define "kusoenvironment.limitsBase" -}}
 {{- include "kusoenvironment.fullname" . | trunc 52 | trimSuffix "-" -}}
 {{- end -}}

@@ -836,11 +836,13 @@ func (s *Service) AddService(ctx context.Context, project string, req CreateServ
 	envAdditionalHosts := domainHosts(created.Spec.Domains)
 	envTLSHosts := computeTLSHosts(envHost, envAdditionalHosts)
 	envWildcardDomains := wildcardDomainsOf(created.Spec.Domains)
+	envDomainRoutes := domainRoutesOf(created.Spec.Domains)
 	if created.Spec.Runtime == "worker" {
 		envHost = ""
 		envAdditionalHosts = nil
 		envTLSHosts = nil
 		envWildcardDomains = nil
+		envDomainRoutes = nil
 	}
 	// Pre-build holding state: a build-based service is born with no image
 	// (the build pipeline patches spec.image on the first successful build).
@@ -892,6 +894,7 @@ func (s *Service) AddService(ctx context.Context, project string, req CreateServ
 			AdditionalHosts:   envAdditionalHosts,
 			TLSHosts:          envTLSHosts,
 			WildcardDomains:   envWildcardDomains,
+			DomainRoutes:      envDomainRoutes,
 			Internal:          created.Spec.Internal,
 			PrivateEgress:     created.Spec.PrivateEgress,
 			PlatformAPIEgress: created.Spec.PlatformAPIEgress,
@@ -2461,9 +2464,9 @@ func (s *Service) buildServiceResolver(ctx context.Context, project, ns, caller 
 		// Custom domain takes precedence over the auto-domain.
 		var publicHost string
 		var publicTLS bool
-		if len(svc.Spec.Domains) > 0 && svc.Spec.Domains[0].Host != "" {
-			publicHost = svc.Spec.Domains[0].Host
-			publicTLS = DomainServesTLS(svc.Spec.Domains[0])
+		if d, ok := kube.PublicDomain(svc.Spec.Domains); ok {
+			publicHost = d.Host
+			publicTLS = DomainServesTLS(d)
 		} else if env := envByServiceGroup[svcGroup{svc.Name, serviceGroup(svc)}]; env != nil && env.Spec.Host != "" {
 			publicHost = env.Spec.Host
 			publicTLS = env.Spec.SchemeFor(env.Spec.Host) == "https"
@@ -3641,14 +3644,19 @@ func (s *Service) mirrorDomainDiffToProduction(ctx context.Context, project, ser
 	for _, d := range after {
 		h := strings.ToLower(d.Host)
 		next[h] = true
-		if old, ok := prev[h]; ok && old.TLSSecret == d.TLSSecret {
+		old, ok := prev[h]
+		if ok && old.TLSSecret == d.TLSSecret && old.KusoDomainRules.Equal(d.KusoDomainRules) {
 			continue
 		}
 		tlsSecret := ""
 		if strings.HasPrefix(h, "*.") {
 			tlsSecret = d.TLSSecret
 		}
-		if _, err := s.AddEnvDomain(ctx, project, service, "production", h, tlsSecret); !tolerable(err) {
+		put := EnvDomain{Host: h, TLSSecret: tlsSecret}
+		if !strings.HasPrefix(h, "*.") {
+			put.Rules = &d.KusoDomainRules
+		}
+		if _, err := s.PutEnvDomain(ctx, project, service, "production", put); !tolerable(err) {
 			errs = append(errs, err)
 		}
 	}
@@ -3733,7 +3741,7 @@ func convertDomains(in []ServiceDomain) []kube.KusoDomain {
 	}
 	out := make([]kube.KusoDomain, len(in))
 	for i, d := range in {
-		out[i] = kube.KusoDomain{Host: d.Host, TLS: d.TLS, TLSSecret: d.TLSSecret}
+		out[i] = kube.KusoDomain(d)
 	}
 	return out
 }

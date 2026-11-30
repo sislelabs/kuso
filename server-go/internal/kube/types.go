@@ -2,6 +2,7 @@ package kube
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -538,7 +539,60 @@ type KusoDomain struct {
 	// HTTP-01 a wildcard, so the operator provisions one DNS-01 cert
 	// out of band and the chart serves it directly (no per-host LE
 	// issuance for covered subdomains).
-	TLSSecret string `json:"tlsSecret,omitempty"`
+	TLSSecret       string `json:"tlsSecret,omitempty"`
+	KusoDomainRules `json:",inline"`
+}
+
+// KusoDomainRules is how one exact host is routed beyond "everything on
+// this host goes to the service". Set on KusoService.spec.domains and
+// carried to the environment as spec.domainRoutes.
+type KusoDomainRules struct {
+	// Path limits the domain to a path and everything under it
+	// ("/api"); empty = the whole host. Another service of the same
+	// project may serve other paths of the host.
+	Path string `json:"path,omitempty" yaml:"path,omitempty"`
+	// StripPath removes Path before the request reaches the app.
+	StripPath bool `json:"stripPath,omitempty" yaml:"stripPath,omitempty"`
+	// RedirectTo is a hostname every request is redirected to (path and
+	// query kept) instead of reaching the app.
+	RedirectTo string `json:"redirectTo,omitempty" yaml:"redirectTo,omitempty"`
+	// Headers are set on every response.
+	Headers map[string]string `json:"headers,omitempty" yaml:"headers,omitempty"`
+}
+
+// IsZero reports whether the domain is routed plainly.
+func (r KusoDomainRules) IsZero() bool {
+	return r.Path == "" && !r.StripPath && r.RedirectTo == "" && len(r.Headers) == 0
+}
+
+// Equal compares two rule sets; nil and empty headers are the same.
+func (r KusoDomainRules) Equal(o KusoDomainRules) bool {
+	return r.Path == o.Path && r.StripPath == o.StripPath && r.RedirectTo == o.RedirectTo && maps.Equal(r.Headers, o.Headers)
+}
+
+// KusoDomainRoute is the rules of one of an environment's hosts.
+type KusoDomainRoute struct {
+	Host            string `json:"host"`
+	KusoDomainRules `json:",inline"`
+}
+
+// PublicDomain is the domain a service's public URL is built from: the
+// first that serves the whole host, else the first that serves the app
+// at all. A redirect is never it.
+func PublicDomain(ds []KusoDomain) (KusoDomain, bool) {
+	var found KusoDomain
+	for _, d := range ds {
+		if d.Host == "" || d.RedirectTo != "" {
+			continue
+		}
+		if d.Path == "" {
+			return d, true
+		}
+		if found.Host == "" {
+			found = d
+		}
+	}
+	return found, found.Host != ""
 }
 
 // KusoWildcardDomain is one wildcard host served by an env with a
@@ -904,6 +958,9 @@ type KusoEnvironmentSpec struct {
 	// chart) so ingress-shim never tries to issue for them. Never
 	// included in TLSHosts. Managed via the domains API with tlsSecret.
 	WildcardDomains []KusoWildcardDomain `json:"wildcardDomains,omitempty"`
+	// DomainRoutes holds the routing rules of the hosts above that have
+	// any. An entry for a host the env no longer serves is ignored.
+	DomainRoutes []KusoDomainRoute `json:"domainRoutes,omitempty"`
 	// Internal=true mirrors KusoService.spec.internal so the chart can
 	// gate Ingress emission off the env CR alone (chart never reads
 	// the service spec). Propagated via propagateInternalToEnvs.

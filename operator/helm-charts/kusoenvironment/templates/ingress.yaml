@@ -89,6 +89,15 @@
     {{- end -}}
   {{- end -}}
 {{- end -}}
+{{- /* Hosts with routing rules get an Ingress of their own (below): a
+       middleware annotation applies to the whole Ingress. Their TLS
+       entries stay on the main one, so cert-manager keeps the same
+       Certificate and Secret it already manages for the host. */ -}}
+{{- $routes := include "kusoenvironment.routes" (dict "ctx" . "hosts" $hosts) | fromJsonArray -}}
+{{- $ruled := list -}}
+{{- range $routes -}}{{- $ruled = append $ruled (lower .host) -}}{{- end -}}
+{{- $mainHosts := list -}}
+{{- range $hosts -}}{{- if not (has (lower .) $ruled) -}}{{- $mainHosts = append $mainHosts . -}}{{- end -}}{{- end -}}
 {{- /* HTTP→HTTPS redirect (traefik redirectScheme Middleware, the same
        mechanism the dashboard Ingress uses). A middleware on an Ingress
        applies to EVERY host on it, so the redirect is added only when
@@ -102,9 +111,9 @@
        holds traefik.io middlewares RBAC and the CRD exists — rendering
        a Middleware without it fails the whole release. No HSTS. */ -}}
 {{- $redirectMain := false -}}
-{{- if and $hosts .Values.tlsEnabled $tlsHosts (include "kusoenvironment.limitsOn" .) -}}
+{{- if and $mainHosts .Values.tlsEnabled $tlsHosts (include "kusoenvironment.limitsOn" .) -}}
   {{- $redirectMain = true -}}
-  {{- range $hosts -}}{{- if not (has . $tlsHosts) -}}{{- $redirectMain = false -}}{{- end -}}{{- end -}}
+  {{- range $mainHosts -}}{{- if not (has . $tlsHosts) -}}{{- $redirectMain = false -}}{{- end -}}{{- end -}}
 {{- end -}}
 {{- $redirectWild := false -}}
 {{- if and .Values.wildcardDomains .Values.tlsEnabled (include "kusoenvironment.limitsOn" .) -}}
@@ -112,7 +121,9 @@
   {{- range .Values.wildcardDomains -}}{{- if not .tlsSecret -}}{{- $redirectWild = false -}}{{- end -}}{{- end -}}
 {{- end -}}
 {{- $redirectRef := printf "%s-%s-redirect@kubernetescrd" .Release.Namespace (include "kusoenvironment.limitsBase" .) -}}
-{{- if or $redirectMain $redirectWild }}
+{{- $redirectRoute := false -}}
+{{- range $routes -}}{{- if and $.Values.tlsEnabled (has .host $tlsHosts) (include "kusoenvironment.limitsOn" $) -}}{{- $redirectRoute = true -}}{{- end -}}{{- end -}}
+{{- if or $redirectMain $redirectWild $redirectRoute }}
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:
@@ -153,7 +164,7 @@ spec:
     {{- end }}
 ---
 {{- end }}
-{{- if $hosts }}
+{{- if $mainHosts }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -204,11 +215,7 @@ spec:
              of the position in the TLS-eligible list. Otherwise
              the primary's secretName flips to a non-primary one
              whenever the primary itself is filtered out. */}}
-      {{- if eq $h $.Values.host }}
-      secretName: {{ printf "%s-tls" (include "kusoenvironment.fullname" $) | quote }}
-      {{- else }}
-      secretName: {{ printf "%s-tls-extra-%s" (include "kusoenvironment.fullname" $) (regexReplaceAll "[^a-z0-9-]" (lower $h) "-") | quote }}
-      {{- end }}
+      secretName: {{ include "kusoenvironment.tlsSecretName" (dict "ctx" $ "host" $h) | quote }}
     {{- end }}
   {{- end }}
   rules:
@@ -230,7 +237,7 @@ spec:
            env routes to its own 0-endpoint Service and traefik returns a
            bare "no available server" instead. */ -}}
     {{- $useActivator := include "kusoenvironment.useActivator" . -}}
-    {{- range $hosts }}
+    {{- range $mainHosts }}
     - host: {{ . | quote }}
       http:
         paths:
@@ -248,6 +255,116 @@ spec:
                   name: http
                 {{- end }}
     {{- end }}
+{{- end }}
+{{- /* One Ingress per host with rules (spec.domainRoutes). A path is
+       served as Exact "/p" plus Prefix "/p/", because Traefik's Prefix is
+       a plain string prefix: "/p" alone would also take "/pa". Those
+       routers carry an explicit priority (longest path first) since
+       Traefik otherwise ranks by rule length and would put the sibling
+       service's whole-host router above the Exact one. It can stay far
+       above every default: such a router only matches under its own
+       path, which the server keeps clear of the ACME challenge. */ -}}
+{{- $limitsOn := include "kusoenvironment.limitsOn" . -}}
+{{- range $r := $routes }}
+{{- if $r.ok }}
+{{- $base := printf "%s-%s" (include "kusoenvironment.limitsBase" $) (printf "%s%s" $r.host $r.path | sha256sum | trunc 8) -}}
+{{- $strip := and $limitsOn $r.stripPath $r.path (not (include "kusoenvironment.useActivator" $)) -}}
+{{- $redirect := and $limitsOn $r.redirectTo -}}
+{{- $headers := and $limitsOn $r.headers -}}
+{{- $tls := and $.Values.tlsEnabled (has $r.host $tlsHosts) -}}
+{{- if $strip }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: {{ $base }}-strip
+  labels:
+    {{- include "kusoenvironment.labels" $ | nindent 4 }}
+spec:
+  stripPrefix:
+    prefixes:
+      - {{ $r.path | quote }}
+{{- end }}
+{{- if $redirect }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: {{ $base }}-to
+  labels:
+    {{- include "kusoenvironment.labels" $ | nindent 4 }}
+spec:
+  redirectRegex:
+    regex: '^(https?)://[^/]+(.*)$'
+    replacement: {{ printf "${1}://%s${2}" $r.redirectTo | quote }}
+    permanent: true
+{{- end }}
+{{- if $headers }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: {{ $base }}-headers
+  labels:
+    {{- include "kusoenvironment.labels" $ | nindent 4 }}
+spec:
+  headers:
+    customResponseHeaders:
+      {{- range $name, $value := $r.headers }}
+      {{ $name | quote }}: {{ $value | quote }}
+      {{- end }}
+{{- end }}
+{{- $rmw := list -}}
+{{- if and $tls $limitsOn }}{{- $rmw = append $rmw $redirectRef -}}{{- end -}}
+{{- if $headers }}{{- $rmw = append $rmw (printf "%s-%s-headers@kubernetescrd" $.Release.Namespace $base) -}}{{- end -}}
+{{- if $authRef }}{{- $rmw = append $rmw $authRef -}}{{- end -}}
+{{- with include "kusoenvironment.limitMiddlewares" $ }}{{- $rmw = append $rmw . -}}{{- end -}}
+{{- if $redirect }}{{- $rmw = append $rmw (printf "%s-%s-to@kubernetescrd" $.Release.Namespace $base) -}}{{- end -}}
+{{- if $strip }}{{- $rmw = append $rmw (printf "%s-%s-strip@kubernetescrd" $.Release.Namespace $base) -}}{{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ printf "%s-route-%s" (include "kusoenvironment.fullname" $) (printf "%s%s" $r.host $r.path | sha256sum | trunc 8) }}
+  labels:
+    {{- include "kusoenvironment.labels" $ | nindent 4 }}
+  {{- if or $rmw $r.path (and $tls (not $mainHosts)) }}
+  annotations:
+    {{- if and $tls (not $mainHosts) }}
+    cert-manager.io/cluster-issuer: {{ $.Values.clusterIssuer | quote }}
+    {{- end }}
+    {{- if $r.path }}
+    traefik.ingress.kubernetes.io/router.priority: {{ add 10000 (len $r.path) | quote }}
+    {{- end }}
+    {{- if $rmw }}
+    traefik.ingress.kubernetes.io/router.middlewares: {{ join "," $rmw | quote }}
+    {{- end }}
+  {{- end }}
+spec:
+  ingressClassName: {{ $.Values.ingressClassName | quote }}
+  {{- if $tls }}
+  tls:
+    - hosts:
+        - {{ $r.host | quote }}
+      secretName: {{ include "kusoenvironment.tlsSecretName" (dict "ctx" $ "host" $r.host) | quote }}
+  {{- end }}
+  rules:
+    - host: {{ $r.host | quote }}
+      http:
+        paths:
+          {{- if $r.path }}
+          - path: {{ $r.path | quote }}
+            pathType: Exact
+            {{- include "kusoenvironment.ingressBackend" $ | nindent 12 }}
+          - path: {{ printf "%s/" $r.path | quote }}
+            pathType: Prefix
+            {{- include "kusoenvironment.ingressBackend" $ | nindent 12 }}
+          {{- else }}
+          - path: /
+            pathType: Prefix
+            {{- include "kusoenvironment.ingressBackend" $ | nindent 12 }}
+          {{- end }}
+{{- end }}
 {{- end }}
 {{- /* Wildcard hosts (spec.wildcardDomains): a SEPARATE Ingress with
        NO cert-manager annotation. Each entry serves "*.example.com"

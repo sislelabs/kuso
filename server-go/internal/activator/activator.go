@@ -320,7 +320,7 @@ func (a *Activator) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 
-	t, err := a.resolveTarget(ctx, host)
+	t, err := a.resolveTarget(ctx, host, r.URL.Path)
 	env, ns, stopped := t.env, t.ns, t.stopped
 	if errors.Is(err, errHostNotFound) {
 		if ok, muted := a.missLog.allow(a.now()); ok {
@@ -414,6 +414,13 @@ func (a *Activator) serve(w http.ResponseWriter, r *http.Request) {
 		Host:   fmt.Sprintf("%s.%s.svc.cluster.local:80", env, ns),
 	}
 	proxy := httputil.NewSingleHostReverseProxy(target)
+	if t.strip != "" {
+		direct := proxy.Director
+		proxy.Director = func(out *http.Request) {
+			stripPrefix(out, t.strip)
+			direct(out)
+		}
+	}
 	proxy.Transport = a.proxyTransport
 	proxy.ErrorHandler = func(rw http.ResponseWriter, _ *http.Request, perr error) {
 		a.logger.Warn("activator: proxy error", "ns", ns, "env", env, "err", perr)
@@ -465,6 +472,30 @@ func (a *Activator) serve(w http.ResponseWriter, r *http.Request) {
 		a.kickWake(ns, env)
 	}))
 	proxy.ServeHTTP(w, r)
+}
+
+// stripPrefix removes prefix from out's path and records it, as Traefik's
+// stripPrefix middleware does on the direct route. Only the decoded path
+// is cut when the encoded one spells the prefix differently.
+func stripPrefix(out *http.Request, prefix string) {
+	cut := func(p string) (string, bool) {
+		rest, ok := strings.CutPrefix(p, prefix)
+		if ok && !strings.HasPrefix(rest, "/") {
+			rest = "/" + rest
+		}
+		return rest, ok
+	}
+	rest, ok := cut(out.URL.Path)
+	if !ok {
+		return
+	}
+	out.URL.Path = rest
+	if raw, ok := cut(out.URL.RawPath); ok {
+		out.URL.RawPath = raw
+	} else {
+		out.URL.RawPath = ""
+	}
+	out.Header.Set("X-Forwarded-Prefix", prefix)
 }
 
 // uptimeUserAgentPrefix is the User-Agent of kuso's own uptime checks
@@ -1212,12 +1243,12 @@ func (a *Activator) endpointReadyLegacy(ctx context.Context, ns, name string) (b
 // additional hosts or wildcard covers the request host. errHostNotFound
 // means no env claims it; any other error means the lookup failed.
 func (a *Activator) resolveByHost(ctx context.Context, host string) (env, ns string, stopped bool, err error) {
-	t, err := a.resolveTarget(ctx, host)
+	t, err := a.resolveTarget(ctx, host, "/")
 	return t.env, t.ns, t.stopped, err
 }
 
-func (a *Activator) resolveTarget(ctx context.Context, host string) (hostTarget, error) {
-	t, stale, err := a.hosts.resolve(ctx, host)
+func (a *Activator) resolveTarget(ctx context.Context, host, path string) (hostTarget, error) {
+	t, stale, err := a.hosts.resolve(ctx, host, path)
 	if err != nil {
 		return hostTarget{}, err
 	}

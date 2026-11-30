@@ -50,6 +50,7 @@ type (
 	// EnvVar carries the same json tags) and rewriting every
 	// caller costs more than it earns.
 	AddDomainRequest  = apiv1.AddDomainRequest
+	DomainRules       = apiv1.DomainRules
 	SetEnvVarRequest  = apiv1.SetEnvVarRequest
 	SecretRefBody     = apiv1.SecretRefBody
 	UpdateAddonBackup = apiv1.UpdateAddonBackup
@@ -394,12 +395,8 @@ func (k *KusoClient) RemoveDomain(project, service, host string) (*resty.Respons
 // production env — this targets the named env exactly (staging,
 // preview-pr-N, ...). 409 if another env in the project already claims the
 // host.
-func (k *KusoClient) AddEnvDomain(project, service, env, host, tlsSecret string) (*resty.Response, error) {
-	body := map[string]string{"host": host}
-	if tlsSecret != "" {
-		body["tlsSecret"] = tlsSecret
-	}
-	k.client.SetBody(body)
+func (k *KusoClient) AddEnvDomain(project, service, env string, req AddDomainRequest) (*resty.Response, error) {
+	k.client.SetBody(req)
 	return k.client.Post("/api/projects/" + esc(project) + "/services/" + esc(service) + "/envs/" + esc(env) + "/domains")
 }
 

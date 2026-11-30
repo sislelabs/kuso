@@ -81,7 +81,7 @@ export interface KusoServiceSpec {
   // image with this command instead of its default ENTRYPOINT).
   command?: string[];
   port?: number;
-  domains?: { host?: string; tls?: boolean; tlsSecret?: string }[];
+  domains?: ({ host?: string; tls?: boolean; tlsSecret?: string } & DomainRules)[];
   envVars?: KusoEnvVar[];
   scale?: {
     min?: number;
@@ -229,6 +229,8 @@ export interface KusoEnvironmentSpec {
   // spec.domains no longer propagates here. The chart renders one
   // Ingress rule per (host, ...additionalHosts).
   additionalHosts?: string[];
+  // domainRoutes: the routing rules of the hosts above that have any.
+  domainRoutes?: ({ host: string } & DomainRules)[];
   // wildcardDomains: per-env wildcard hosts served with a pre-provisioned
   // TLS secret (Let's Encrypt can't HTTP-01 a wildcard).
   wildcardDomains?: { host: string; tlsSecret?: string }[];
@@ -303,11 +305,19 @@ export interface KusoServiceSummary {
   };
 }
 
+// How an exact host is routed. See KusoDomainRules on the server.
+export interface DomainRules {
+  path?: string;
+  stripPath?: boolean;
+  redirectTo?: string;
+  headers?: Record<string, string>;
+}
+
 export interface KusoEnvironmentSummary {
   metadata: SummaryMeta;
   spec: Pick<
     KusoEnvironmentSpec,
-    "project" | "service" | "kind" | "branch" | "host" | "additionalHosts" | "tlsEnabled" | "envFromSecrets" | "maintenance"
+    "project" | "service" | "kind" | "branch" | "host" | "additionalHosts" | "domainRoutes" | "tlsEnabled" | "envFromSecrets" | "maintenance"
   > & { image?: { tag?: string } };
   status?: KusoEnvironment["status"];
 }

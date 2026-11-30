@@ -16,7 +16,9 @@ import { api, ApiError } from "@/lib/api-client";
 import { hostScheme } from "@/lib/host-scheme";
 import { cn } from "@/lib/utils";
 import { clashingHosts, useIngressDomains } from "@/features/host-clash";
-import type { KusoEnvironment } from "@/types/projects";
+import { ruleLabels, rulesFor } from "@/features/services/domainRules";
+import type { DomainRules, KusoEnvironment } from "@/types/projects";
+import { draftOf, parseRouting, RoutingFields, RoutingForm, type RoutingDraft } from "./DomainRouting";
 import { Section, Callout, Code, monoInputClass } from "./_primitives";
 import {
   BUDGET_WARN_AT,
@@ -154,6 +156,17 @@ export function DomainsCard({
                 statusLoading={status.isLoading}
                 statusUnavailable={statusUnavailable}
                 forceOpen={justAdded.includes(r.host)}
+                rules={rulesFor(env.spec, r.host)}
+                saving={add.isPending}
+                onSaveRules={async (rules) => {
+                  try {
+                    await add.mutateAsync({ host: r.host, replace: true, ...rules });
+                    toast.success(`Routing of ${r.host} saved`);
+                    return null;
+                  } catch (e) {
+                    return e instanceof Error ? e.message : "Couldn't save the routing";
+                  }
+                }}
                 canWrite={canWrite}
                 checking={rechecking}
                 onCheck={() => void checkAgain()}
@@ -176,9 +189,9 @@ export function DomainsCard({
                 existing={rows.map((r) => r.host.toLowerCase())}
                 pending={add.isPending}
                 onCancel={() => setAdding(false)}
-                onAdd={async (host, tlsSecret) => {
+                onAdd={async (host, tlsSecret, rules) => {
                   try {
-                    await add.mutateAsync({ host, ...(tlsSecret ? { tlsSecret } : {}) });
+                    await add.mutateAsync({ host, ...(tlsSecret ? { tlsSecret } : {}), ...rules });
                     noteDomainAdd(host);
                     const rec =
                       ingress.data && ingress.data.source !== "none" ? suggestRecords(host, ingress.data)[0] : undefined;
@@ -315,6 +328,9 @@ function DomainRow({
   statusLoading,
   statusUnavailable,
   forceOpen,
+  rules,
+  saving,
+  onSaveRules,
   canWrite,
   checking,
   onCheck,
@@ -330,6 +346,9 @@ function DomainRow({
   statusLoading: boolean;
   statusUnavailable: boolean;
   forceOpen: boolean;
+  rules: DomainRules;
+  saving: boolean;
+  onSaveRules: (rules: DomainRules) => Promise<string | null>;
   canWrite: boolean;
   checking: boolean;
   onCheck: () => void;
@@ -349,7 +368,9 @@ function DomainRow({
   const autoOpen = needsDns && (dnsWrong || (summary ? summary.pending && resolve?.state !== "match" : forceOpen));
   const [userOpen, setUserOpen] = useState<boolean | null>(null);
   const open = userOpen ?? autoOpen;
-  const url = `${hostScheme(tlsEnabled, host)}://${host}`;
+  const [routing, setRouting] = useState(false);
+  const labels = ruleLabels(rules);
+  const url = `${hostScheme(tlsEnabled, host)}://${host}${rules.path ?? ""}`;
   const Icon = kind === "wildcard" ? Lock : Globe;
 
   return (
@@ -367,7 +388,10 @@ function DomainRow({
               title={`Open ${url}`}
               className="group inline-flex min-w-0 items-center gap-1 font-mono text-[13px] text-[var(--text-primary)] hover:underline"
             >
-              <span className="truncate">{host}</span>
+              <span className="truncate">
+                {host}
+                {rules.path}
+              </span>
               <ExternalLink className="h-3 w-3 shrink-0 text-[var(--text-tertiary)] group-hover:text-[var(--text-primary)]" />
             </a>
           )}
@@ -387,6 +411,17 @@ function DomainRow({
               {open ? "Hide DNS" : "DNS"}
             </Button>
           )}
+          {canWrite && kind !== "wildcard" && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              aria-expanded={routing}
+              onClick={() => setRouting(!routing)}
+            >
+              Routing
+            </Button>
+          )}
           {canWrite && kind !== "auto" && (
             <button
               type="button"
@@ -400,6 +435,23 @@ function DomainRow({
           )}
         </div>
       </div>
+      {labels.length > 0 && (
+        <p className="mt-1.5 pl-5.5 text-xs text-[var(--text-secondary)]">{labels.join(" · ")}</p>
+      )}
+      {routing && (
+        <RoutingForm
+          host={host}
+          rules={rules}
+          ownHost={kind === "auto"}
+          pending={saving}
+          onCancel={() => setRouting(false)}
+          onSave={async (next) => {
+            const err = await onSaveRules(next);
+            if (!err) setRouting(false);
+            return err;
+          }}
+        />
+      )}
       {kind === "wildcard" && tlsSecret && (
         <p className="mt-1.5 pl-5.5 text-xs text-[var(--text-secondary)]">
           Served with TLS secret <Code>{tlsSecret}</Code>.
@@ -700,9 +752,10 @@ function AddDomainForm({
   pending: boolean;
   onCancel: () => void;
   // Resolves to an error message, or null on success.
-  onAdd: (host: string, tlsSecret?: string) => Promise<string | null>;
+  onAdd: (host: string, tlsSecret: string | undefined, rules: DomainRules) => Promise<string | null>;
 }) {
   const [raw, setRaw] = useState("");
+  const [draft, setDraft] = useState<RoutingDraft>(() => draftOf({}));
   const [secret, setSecret] = useState("");
   const [error, setError] = useState<string | null>(null);
   const hostRef = useRef<HTMLInputElement>(null);
@@ -712,9 +765,10 @@ function AddDomainForm({
   const validationError = raw.trim() ? hostError(host) : null;
   const duplicate = !!host && existing.includes(host);
   // Another ingress already serving the host is blocking: the second one
-  // would race it for traffic.
+  // would race it for traffic. Limited to a path it may share the host
+  // with another service of this project; the server knows which.
   const ingressHosts = useIngressDomains();
-  const clash = !!host && !validationError && !duplicate && clashingHosts([host], ingressHosts.data ?? []).length > 0;
+  const clash = !!host && !validationError && !duplicate && !draft.path.trim() && clashingHosts([host], ingressHosts.data ?? []).length > 0;
   const ready = !!host && !validationError && !duplicate && !clash && (!wildcard || !!secret.trim());
   const recent = host && !validationError ? recentDomainAdds(registrableDomain(host)) : 0;
 
@@ -735,7 +789,12 @@ function AddDomainForm({
       setError("Wildcard domains need the name of the TLS secret that holds their certificate");
       return;
     }
-    setError(await onAdd(host, wildcard ? secret.trim() : undefined));
+    const parsed = parseRouting(wildcard ? draftOf({}) : draft);
+    if (!parsed.ok) {
+      setError(parsed.error);
+      return;
+    }
+    setError(await onAdd(host, wildcard ? secret.trim() : undefined, parsed.rules));
   };
 
   return (
@@ -797,10 +856,27 @@ function AddDomainForm({
           />
         </div>
       )}
+      {!wildcard && (
+        <details className="rounded-md border border-[var(--border-subtle)] px-3 py-2">
+          <summary className="cursor-pointer select-none text-[13px] text-[var(--text-primary)]">
+            Path, redirect and headers
+          </summary>
+          <div className="pt-3 pb-1">
+            <RoutingFields
+              id="add-domain"
+              draft={draft}
+              onChange={(d) => {
+                setDraft(d);
+                setError(null);
+              }}
+            />
+          </div>
+        </details>
+      )}
       {host && !validationError && !wildcard && (
         <>
           <DnsInstructions host={host} certificate={certs === "auto"} />
-          <HostClashHint hosts={[host]} />
+          {!draft.path.trim() && <HostClashHint hosts={[host]} />}
         </>
       )}
       {!wildcard && certs === "auto" && (

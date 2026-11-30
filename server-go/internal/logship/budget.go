@@ -223,6 +223,8 @@ func (s *Shipper) enforceBudget(ctx context.Context) {
 		return
 	}
 	cfg := s.resolveBudgetConfig(ctx)
+	// Stored requests come out of the same budget.
+	cfg.MaxBytes -= s.enforceRequestBudget(ctx, ldb, cfg.MaxBytes)
 	sctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	st, err := ldb.LogStorageStats(sctx)
 	cancel()

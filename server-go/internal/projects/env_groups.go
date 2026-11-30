@@ -1737,6 +1737,7 @@ func (s *Service) copyManagedServiceSecret(ctx context.Context, ns, srcShort, ds
 func (s *Service) envGroupHostMap(ctx context.Context, ns, project, baseDomain, group string, ordered []envGroupSvc) (prodToClone map[string]string, cloneHosts map[string]bool) {
 	prodToClone = map[string]string{}
 	cloneHosts = map[string]bool{}
+	byPath := map[string]bool{}
 	for _, item := range ordered {
 		newHost := strings.ToLower(buildEnvHost(baseDomain, project, item.short, group))
 		cloneHosts[newHost] = true
@@ -1748,16 +1749,20 @@ func (s *Service) envGroupHostMap(ctx context.Context, ns, project, baseDomain, 
 		} else {
 			hosts = append(hosts, defaultHost(item.short, project, baseDomain))
 		}
+		shared := map[string]bool{}
 		for _, d := range item.svc.Spec.Domains {
 			hosts = append(hosts, d.Host)
+			shared[strings.ToLower(d.Host)] = d.Path != ""
 		}
 		for _, h := range hosts {
 			h = strings.ToLower(strings.TrimSpace(h))
 			if h == "" || strings.Contains(h, "*") {
 				continue
 			}
-			if _, taken := prodToClone[h]; !taken {
+			// A host split by path belongs to the service at its root.
+			if _, taken := prodToClone[h]; !taken || (byPath[h] && !shared[h]) {
 				prodToClone[h] = newHost
+				byPath[h] = shared[h]
 			}
 		}
 	}

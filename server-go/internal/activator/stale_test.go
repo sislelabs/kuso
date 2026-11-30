@@ -475,7 +475,7 @@ func TestSlimEnvKeepsServeStale(t *testing.T) {
 	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(out.(*unstructured.Unstructured).Object, &e); err != nil {
 		t.Fatal(err)
 	}
-	if !buildHostIndex([]kube.KusoEnvironment{e}, time.Now()).exact["h.example.com"].serveStale {
+	if tgt, _ := buildHostIndex([]kube.KusoEnvironment{e}, time.Now()).lookup("h.example.com", "/"); !tgt.serveStale {
 		t.Fatal("serveStale lost between the informer transform and the host index")
 	}
 }

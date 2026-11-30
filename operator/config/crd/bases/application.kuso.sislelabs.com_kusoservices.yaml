@@ -103,6 +103,24 @@ spec:
                       host: { type: string }
                       tls: { type: boolean, default: true }
                       tlsSecret: { type: string, description: "Pre-provisioned TLS secret name; required for wildcard hosts (*.example.com) — routes every matching subdomain with one DNS-01 wildcard cert instead of per-host Let's Encrypt issuance." }
+                      path:
+                        type: string
+                        maxLength: 200
+                        pattern: "^(/[A-Za-z0-9._~-]+)*$"
+                        description: Serve only this path and everything under it; empty = the whole host. Another service of the same project may serve other paths of the host.
+                      stripPath:
+                        type: boolean
+                        description: Remove path before the request reaches the app.
+                      redirectTo:
+                        type: string
+                        maxLength: 253
+                        pattern: "^[a-z0-9.-]*$"
+                        description: Redirect every request to this hostname (301, or 308 for anything but GET), keeping path and query.
+                      headers:
+                        type: object
+                        maxProperties: 20
+                        additionalProperties: { type: string, maxLength: 2048 }
+                        description: Response headers set on every response.
                 internal:
                   type: boolean
                   description: When true, skip the Ingress entirely. The in-cluster Service still exists so sibling pods can reach the service via ${{ svc.URL }}, but no public domain or TLS is provisioned. Mirrored onto every KusoEnvironment owned by this service.

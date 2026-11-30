@@ -46,8 +46,33 @@
           "domains": {
             "items": {
               "properties": {
+                "headers": {
+                  "additionalProperties": {
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  "description": "Response headers set on every response.",
+                  "maxProperties": 20,
+                  "type": "object"
+                },
                 "host": {
                   "type": "string"
+                },
+                "path": {
+                  "description": "Serve only this path and everything under it; empty = the whole host. Another service of the same project may serve other paths of the host.",
+                  "maxLength": 200,
+                  "pattern": "^(/[A-Za-z0-9._~-]+)*$",
+                  "type": "string"
+                },
+                "redirectTo": {
+                  "description": "Redirect every request to this hostname (301, or 308 for anything but GET), keeping path and query.",
+                  "maxLength": 253,
+                  "pattern": "^[a-z0-9.-]*$",
+                  "type": "string"
+                },
+                "stripPath": {
+                  "description": "Remove path before the request reaches the app.",
+                  "type": "boolean"
                 },
                 "tls": {
                   "default": true,

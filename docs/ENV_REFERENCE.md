@@ -131,6 +131,10 @@ Activator variables go on `deploy/kuso-activator`. Durations use Go syntax (`90s
 | `KUSO_LOG_MAX_LINES_PER_MIN_TOTAL` | `30000` | Lines stored per minute in total. |
 | `KUSO_LOG_SEARCH_INDEX` | on | `none` drops the substring index: slower search, about 1.7 times more history. |
 | `KUSO_LOG_PARTITIONING` | off | `true` converts the log table to daily partitions once. See [LOG_PARTITIONING.md](LOG_PARTITIONING.md). |
+| `KUSO_REQUEST_LOG` | on | `off` stores no HTTP requests. Requests are only collected while Traefik writes a JSON access log. See [REQUEST_LOG.md](REQUEST_LOG.md). |
+| `KUSO_REQUEST_LOG_SLOW_MS` | `1000` | A request at least this long is always stored, whatever its status. |
+| `KUSO_REQUEST_LOG_SAMPLE_EVERY` | `10` | One in this many successful requests is stored. |
+| `KUSO_REQUEST_LOG_MAX_PER_MIN` | `600` | Requests stored per service and minute. They also count as log lines. |
 | `KUSO_LOGSHIP_DISABLED` | off | `true` stores no app logs. |
 | `KUSO_AUDIT` | on | `false` writes no audit log. |
 | `KUSO_AUDIT_ENABLED` | on | Feature flag reported to the dashboard. |

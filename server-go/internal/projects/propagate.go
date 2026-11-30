@@ -546,6 +546,7 @@ func (s *Service) writeEnvs(ctx context.Context, ns, project, service string, sv
 						if scope := env.Labels[labelEnv]; scope == "" || scope == "production" {
 							env.Spec.AdditionalHosts = domainHosts(svc.Spec.Domains)
 							env.Spec.WildcardDomains = wildcardDomainsOf(svc.Spec.Domains)
+							env.Spec.DomainRoutes = domainRoutesOf(svc.Spec.Domains)
 						}
 						env.Spec.TLSHosts = computeTLSHosts(host, env.Spec.AdditionalHosts)
 					}
@@ -796,8 +797,10 @@ func (s *Service) namedEnvPublicHosts(ctx context.Context, ns, project, envScope
 			continue
 		}
 		for _, d := range svc.Spec.Domains {
-			if d.Host != "" {
-				out[strings.ToLower(d.Host)] = to
+			h := strings.ToLower(d.Host)
+			// A host split by path belongs to the service at its root.
+			if _, taken := out[h]; h != "" && (d.Path == "" || !taken) {
+				out[h] = to
 			}
 		}
 		if h := host[svcScope{svc.Name, "production"}]; h != "" {
