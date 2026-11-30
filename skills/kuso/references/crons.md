@@ -17,7 +17,7 @@ kuso cron edit-service <p> <svc> <name> --cmd './bin/sweep --all' --concurrency 
 kuso cron get <p> <svc> <name> [-o json]                                  # one service cron
 # Deadlines (seconds) on every add/edit: --timeout kills a run that's still going
 # (0 = no limit); --starting-deadline skips a missed run once it's that late (default 300).
-# add-command / edit: --pull-policy Always|IfNotPresent|Never, --pull-secret <dockerconfigjson-secret>
+# add-command / edit: --pull-policy Always|IfNotPresent|Never, --pull-secret <registry from 'kuso registry list'>
 # --schedule: 5-field cron (`*/15 * * * *`, names OK: `0 9 * * MON-FRI`, `0 0 1 JAN *`)
 # or @yearly/@annually/@monthly/@weekly/@daily/@midnight/@hourly. Rejected: @every, @reboot, `?`, seconds field.
 ```

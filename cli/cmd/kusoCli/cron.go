@@ -591,7 +591,7 @@ func init() {
 		c.Flags().StringVar(&pCronOnFailureWebhook, "on-failure-webhook", "", "URL to POST to when a run fails")
 		c.Flags().StringVar(&pCronOnFailureSecret, "on-failure-secret", "", "addon conn Secret key that signs the failure webhook, as <secret>:<key> (e.g. myproj-db-conn:POSTGRES_PASSWORD)")
 		c.Flags().StringVar(&pCronPullPolicy, "pull-policy", "", "image pull policy (kind=command): Always|IfNotPresent|Never")
-		c.Flags().StringVar(&pCronPullSecret, "pull-secret", "", "kubernetes.io/dockerconfigjson Secret for a private image (kind=command)")
+		c.Flags().StringVar(&pCronPullSecret, "pull-secret", "", "registry credential (host or secret name from 'kuso registry list') for a private image (kind=command)")
 	}
 	cronEditCmd.Flags().BoolVar(&pCronOnFailureClear, "on-failure-clear", false, "remove the failure webhook")
 	cronCmd.AddCommand(cronAddHTTPCmd)
