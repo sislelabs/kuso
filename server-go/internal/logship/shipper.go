@@ -87,6 +87,8 @@ const (
 	// is ingest time, and the previous leader may have died holding an
 	// unflushed buffer: a few duplicate lines beat a gap.
 	resumeOverlap = 2 * time.Second
+	// resumeLookback bounds how far back a pod's resume point is searched.
+	resumeLookback = 24 * time.Hour
 	// resumeDedupeMax bounds the stored lines read to dedupe that rewind.
 	resumeDedupeMax            = 2000
 	defaultContainerAnnotation = "kubectl.kubernetes.io/default-container"
@@ -634,7 +636,13 @@ func (s *Shipper) streamContainer(ctx context.Context, ns string, pod corev1.Pod
 	if !seeded {
 		// No in-memory cursor: first sight of this container, or a
 		// fresh leader. Resume after what an earlier run stored.
-		stored, err := s.lastStoredTs(ctx, project, service, pod.Name, pod.CreationTimestamp.Time)
+		// The lookback is bounded: for a pod that never logged, the query
+		// reads its whole service's history since then.
+		from := pod.CreationTimestamp.Time
+		if floor := time.Now().Add(-resumeLookback); from.Before(floor) {
+			from = floor
+		}
+		stored, err := s.lastStoredTs(ctx, project, service, pod.Name, from)
 		if err != nil {
 			// Fall back to a bounded tail rather than skip the pod.
 			s.Logger.Debug("logship resume point", "pod", pod.Name, "err", err)
@@ -649,6 +657,11 @@ func (s *Shipper) streamContainer(ctx context.Context, ns string, pod corev1.Pod
 					}
 				}
 			}
+		}
+		if err == nil && stored.IsZero() && from.After(pod.CreationTimestamp.Time) && !pod.CreationTimestamp.IsZero() {
+			// Nothing stored inside the lookback. A tail would store the
+			// older lines again on every leader change.
+			lastTs, nAtLast = from, 0
 		}
 		s.mu.Lock()
 		st.seeded, st.lastTs, st.nAtLast = true, lastTs, nAtLast

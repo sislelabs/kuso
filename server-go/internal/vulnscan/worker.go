@@ -107,7 +107,9 @@ func (w *Worker) Step(ctx context.Context) error {
 		for _, s := range running {
 			w.advance(ctx, s)
 		}
-		return nil
+		// A scan that just finished frees the slot: claim now rather than
+		// next tick, which adds up over a night's thousand scans (the
+		// claim is a no-op while one is still running).
 	}
 	next, err := w.Store.ClaimNextVulnScan(ctx)
 	if err != nil || next == nil {
