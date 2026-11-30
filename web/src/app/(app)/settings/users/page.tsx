@@ -106,12 +106,12 @@ export default function UsersPage() {
         <div
           role="table"
           aria-label="Users"
-          className="overflow-hidden rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)]"
+          className="@container overflow-hidden rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)]"
         >
           <div
             role="row"
             className={cn(
-              "hidden border-b border-[var(--border-subtle)] px-4 py-2 text-xs font-medium text-[var(--text-secondary)] md:grid",
+              "hidden border-b border-[var(--border-subtle)] px-4 py-2 text-xs font-medium text-[var(--text-secondary)] @3xl:grid",
               USER_GRID,
             )}
           >
@@ -161,7 +161,8 @@ export default function UsersPage() {
 
 // Fixed last column: the header row has no controls in it, so an `auto`
 // track sized differently from the rows' and pushed every header off its column.
-const USER_GRID = "md:grid-cols-[minmax(0,1.5fr)_168px_minmax(0,0.9fr)_minmax(0,0.9fr)_112px_116px] md:items-center md:gap-4";
+const USER_GRID =
+  "@3xl:grid-cols-[minmax(0,1.9fr)_9.5rem_minmax(0,0.9fr)_minmax(0,0.8fr)_7rem_7.25rem] @3xl:items-center @3xl:gap-4";
 
 // ---------- Invitations ----------
 
@@ -515,8 +516,12 @@ function UserRowItem({
   const groups = u.groups ?? [];
   const visibleGroups = groups.filter((g) => g !== "kuso-pending");
   return (
-    <div role="row" className={cn("grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-3 px-4 py-3", USER_GRID)}>
-      <div role="cell" className="flex min-w-0 items-center gap-3">
+    <div role="row" className={cn(
+        "grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-3 px-4 py-3 @lg:grid-cols-[9.5rem_minmax(0,1fr)_minmax(0,1fr)_auto] @lg:gap-x-4",
+        USER_GRID,
+      )}
+    >
+      <div role="cell" className="flex min-w-0 items-center gap-3 @lg:col-span-3 @3xl:col-span-1">
         <span className="relative shrink-0">
           <UserAvatar user={{ username: u.username }} size={32} />
           <span
@@ -534,7 +539,7 @@ function UserRowItem({
               onClick={onShowAccess}
               title={`See what ${u.username} can access`}
               className={cn(
-                "truncate rounded-sm text-left text-sm font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-[var(--ring)]",
+                "max-w-full rounded-sm text-left text-sm font-medium [overflow-wrap:anywhere] outline-none hover:underline focus-visible:ring-2 focus-visible:ring-[var(--ring)]",
                 u.isActive ? "text-[var(--text-primary)]" : "text-[var(--text-secondary)]",
               )}
             >
@@ -579,12 +584,12 @@ function UserRowItem({
               </Tag>
             )}
           </div>
-          {u.email && <div className="truncate text-xs text-[var(--text-secondary)]">{u.email}</div>}
+          {u.email && <div className="text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]">{u.email}</div>}
         </div>
       </div>
 
-      <div role="cell" className="col-span-2 md:col-span-1">
-        <span className="mb-1 block text-xs text-[var(--text-secondary)] md:hidden">Instance role</span>
+      <div role="cell" className="col-span-2 @lg:col-span-1">
+        <span className="mb-1 block text-xs text-[var(--text-secondary)] @3xl:hidden">Instance role</span>
         {canWrite ? (
           <SettingsSelect
             aria-label={`Instance role for ${u.username}`}
@@ -596,7 +601,7 @@ function UserRowItem({
             }}
             className="h-8"
           >
-            <option value="">Inherit from groups</option>
+            <option value="">From groups</option>
             <option value="admin">Admin</option>
             <option value="editor">Editor</option>
             <option value="viewer">Viewer</option>
@@ -607,7 +612,7 @@ function UserRowItem({
       </div>
 
       <div role="cell" className="min-w-0 text-sm text-[var(--text-secondary)]">
-        <span className="mb-1 block text-xs md:hidden">Groups</span>
+        <span className="mb-1 block text-xs @3xl:hidden">Groups</span>
         {visibleGroups.length === 0 ? (
           <span className="text-[var(--text-tertiary)]">None</span>
         ) : (
@@ -621,23 +626,23 @@ function UserRowItem({
       </div>
 
       <div role="cell" className="min-w-0 text-sm text-[var(--text-secondary)]">
-        <span className="mb-1 block text-xs md:hidden">Projects</span>
+        <span className="mb-1 block text-xs @3xl:hidden">Projects</span>
         <ProjectsCell u={u} onShowAccess={onShowAccess} />
       </div>
 
       <div role="cell" className="text-sm text-[var(--text-secondary)]">
-        <span className="mb-1 block text-xs md:hidden">Last seen</span>
+        <span className="mb-1 block text-xs @3xl:hidden">Last seen</span>
         {u.lastLogin || u.id === currentUserId ? (
           <span title={u.lastLogin ? new Date(u.lastLogin).toLocaleString() : undefined} className="whitespace-nowrap">
-            {presenceLabel(u, currentUserId)}
+            {presenceLabel(u, currentUserId).replace(/^Last seen /, "")}
           </span>
         ) : (
           <span className="whitespace-nowrap text-[var(--text-tertiary)]">{lastSeenLabel(u.lastLogin, Date.now(), u.provider)}</span>
         )}
       </div>
 
-      {/* Mobile: actions sit top-right; desktop: they're the last column. */}
-      <div role="cell" className="col-start-2 row-start-1 flex items-center justify-end gap-1 md:col-start-auto md:row-start-auto md:justify-start">
+      {/* Stacked: actions sit top-right; wide: they're the last column. */}
+      <div role="cell" className="col-start-2 row-start-1 flex items-center justify-end gap-1 @lg:col-start-4 @3xl:col-start-auto @3xl:row-start-auto @3xl:justify-start">
         {canWrite && (
           <>
             {invited ? (

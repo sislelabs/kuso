@@ -20,6 +20,8 @@ import { cn } from "@/lib/utils";
 import { useCan, Perms } from "@/features/auth";
 import { ControlPlaneBackupSection } from "@/components/settings/ControlPlaneBackupSection";
 import { addonBackupCoverageText, summarizeAddonBackups } from "@/components/health/backupCoverage";
+import { useFieldErrors } from "@/lib/use-field-errors";
+import { FieldError } from "@/components/ui/field-error";
 
 interface HealthEntry {
   healthy: boolean;
@@ -371,6 +373,7 @@ export default function BackupSettingsPage() {
     queryKey: ["admin", "backup-settings"],
     queryFn: () => api<BackupSettings>("/api/admin/backup-settings"),
   });
+  const f = useFieldErrors<S3Field>();
   const [form, setForm] = useState<BackupSettings>({
     bucket: "",
     endpoint: "",
@@ -419,15 +422,13 @@ export default function BackupSettingsPage() {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            if (!form.bucket || !form.endpoint || !form.accessKeyId) {
-              toast.error("bucket, endpoint, accessKeyId are required");
-              return;
-            }
-            if (!form.hasSecret && !form.secretAccessKey) {
-              toast.error("secret access key required on first save");
-              return;
-            }
-            save.mutate(form);
+            const ok = f.check({
+              bucket: !form.bucket && "Enter the bucket name",
+              endpoint: !form.endpoint && "Enter the endpoint URL",
+              accessKeyId: !form.accessKeyId && "Enter the access key ID",
+              secret: !form.hasSecret && !form.secretAccessKey && "Enter the secret access key",
+            });
+            if (ok) save.mutate(form);
           }}
         >
           <SettingsSection
@@ -455,6 +456,8 @@ export default function BackupSettingsPage() {
                 label="Bucket"
                 hint="S3 bucket name."
                 value={form.bucket}
+                errors={f}
+                name="bucket"
                 onChange={(v) => setForm((s) => ({ ...s, bucket: v }))}
               />
               <Field
@@ -469,6 +472,8 @@ export default function BackupSettingsPage() {
               hint="An https:// URL for any S3-compatible store."
               placeholder="e.g. https://s3.fr-par.scw.cloud"
               value={form.endpoint}
+              errors={f}
+              name="endpoint"
               onChange={(v) => setForm((s) => ({ ...s, endpoint: v }))}
             />
             {/^http:\/\//i.test(form.endpoint.trim()) && (
@@ -495,6 +500,8 @@ export default function BackupSettingsPage() {
               <Field
                 label="Access key ID"
                 value={form.accessKeyId}
+                errors={f}
+                name="accessKeyId"
                 onChange={(v) => setForm((s) => ({ ...s, accessKeyId: v }))}
               />
               <Field
@@ -502,6 +509,8 @@ export default function BackupSettingsPage() {
                 hint={form.hasSecret ? "Leave empty to keep the current key." : "Required."}
                 type="password"
                 value={form.secretAccessKey ?? ""}
+                errors={f}
+                name="secret"
                 onChange={(v) => setForm((s) => ({ ...s, secretAccessKey: v }))}
               />
             </div>
@@ -512,6 +521,8 @@ export default function BackupSettingsPage() {
   );
 }
 
+type S3Field = "bucket" | "endpoint" | "accessKeyId" | "secret";
+
 function Field({
   label,
   hint,
@@ -519,9 +530,13 @@ function Field({
   onChange,
   type = "text",
   placeholder,
+  errors,
+  name,
 }: {
   label: string;
   hint?: string;
+  errors?: ReturnType<typeof useFieldErrors<S3Field>>;
+  name?: S3Field;
   value: string;
   onChange: (v: string) => void;
   type?: "text" | "password";
@@ -539,7 +554,9 @@ function Field({
         className="font-mono"
         autoComplete="off"
         spellCheck={false}
+        {...(errors && name ? errors.field(name) : {})}
       />
+      {errors && name && <FieldError {...errors.error(name)} />}
     </SettingsField>
   );
 }

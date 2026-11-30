@@ -18,6 +18,7 @@ import {
   registryLoginComplete,
   type RegistryLoginDraft,
 } from "../[project]/services/new/ImageHelp";
+import { tallViewport } from "@/lib/tall-viewport";
 
 export interface DeployImageInput {
   projectName: string;
@@ -137,7 +138,7 @@ export function DeployImageForm({
           aria-invalid={errors.image ? true : undefined}
           spellCheck={false}
           autoComplete="off"
-          autoFocus
+          autoFocus={tallViewport()}
           className={monoInputClass}
         />
       </FormField>

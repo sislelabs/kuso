@@ -18,6 +18,8 @@ export type Shortcut = {
   description: string;
   /** Keys pressed one after another rather than together. */
   sequence?: boolean;
+  /** A bare key that the single-key switch turns off. */
+  singleKey?: boolean;
 };
 export type ShortcutGroup = { id: number; title: string; items: readonly Shortcut[] };
 
@@ -65,6 +67,53 @@ export function setShortcutsHelpOpen(open: boolean) {
 }
 export function useShortcutsHelpOpen(): boolean {
   return useSyncExternalStore(subscribe, () => helpOpen, () => false);
+}
+
+// Single-character shortcuts can be switched off (WCAG 2.1.4): they fire
+// by accident with speech input and for anyone who brushes a key. The
+// choice is kept per browser; every handler of bare keys checks
+// singleKeyShortcutsOn() at the moment a key arrives.
+const SINGLE_KEY_PREF = "kuso.shortcuts.singleKey";
+let singleKeyOff: boolean | undefined;
+
+export function singleKeyShortcutsOn(): boolean {
+  if (singleKeyOff === undefined) {
+    try {
+      singleKeyOff = window.localStorage.getItem(SINGLE_KEY_PREF) === "off";
+    } catch {
+      singleKeyOff = false;
+    }
+  }
+  return !singleKeyOff;
+}
+
+export function setSingleKeyShortcuts(on: boolean) {
+  singleKeyOff = !on;
+  try {
+    if (on) window.localStorage.removeItem(SINGLE_KEY_PREF);
+    else window.localStorage.setItem(SINGLE_KEY_PREF, "off");
+  } catch {
+    // Storage blocked: the choice still holds for this page.
+  }
+  emit();
+}
+
+const subscribeSingleKey = (l: () => void) => {
+  const onStorage = (e: StorageEvent) => {
+    if (e.key !== SINGLE_KEY_PREF && e.key !== null) return;
+    singleKeyOff = undefined;
+    l();
+  };
+  window.addEventListener("storage", onStorage);
+  const off = subscribe(l);
+  return () => {
+    window.removeEventListener("storage", onStorage);
+    off();
+  };
+};
+
+export function useSingleKeyShortcuts(): boolean {
+  return useSyncExternalStore(subscribeSingleKey, singleKeyShortcutsOn, () => true);
 }
 
 /** True when a keystroke belongs to a text field, not to app shortcuts. */

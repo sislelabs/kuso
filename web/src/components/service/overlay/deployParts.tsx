@@ -76,7 +76,7 @@ export function CommitRef({ build, repoUrl, className }: { build: DeployBuild; r
           target="_blank"
           rel="noreferrer"
           title={`View ${full} on GitHub`}
-          className="font-mono text-[var(--text-primary)] underline-offset-2 hover:underline"
+          className="inline-flex min-h-6 items-center font-mono text-[var(--text-primary)] underline-offset-2 hover:underline"
         >
           {short}
         </a>
@@ -109,7 +109,7 @@ export function CompareLink({
       target="_blank"
       rel="noreferrer"
       title={`Changes since ${buildRefLabel(from, 7)}`}
-      className="inline-flex items-center gap-1 text-[var(--text-secondary)] underline-offset-2 hover:text-[var(--text-primary)] hover:underline"
+      className="inline-flex min-h-6 items-center gap-1 text-[var(--text-secondary)] underline-offset-2 hover:text-[var(--text-primary)] hover:underline"
     >
       <GitCompare aria-hidden className="h-3.5 w-3.5" />
       {label}

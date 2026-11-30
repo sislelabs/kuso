@@ -63,6 +63,9 @@ export async function listRequests(
   return { ...res, requests: res.requests ?? [] };
 }
 
+// Where an operator reads how to turn recording on.
+export const REQUEST_LOG_DOC = "https://github.com/sislelabs/kuso/blob/main/docs/REQUEST_LOG.md";
+
 // collectionNote explains a list that is empty or partial by design.
 export function collectionNote(c: RequestCollection | undefined): string | null {
   if (!c) return null;
@@ -75,7 +78,7 @@ export function collectionNote(c: RequestCollection | undefined): string | null 
     case "disabled":
       return "Request recording is off on this instance (KUSO_REQUEST_LOG=off on kuso-server).";
     case "access-log-off":
-      return "No new requests are recorded: Traefik's access log is off. An admin can turn it on, which restarts the Traefik pods once. See docs/REQUEST_LOG.md.";
+      return "No new requests are recorded: Traefik's access log is off. Turning it on restarts the Traefik pods once.";
     default:
       return "Couldn't tell whether requests are being recorded on this instance.";
   }

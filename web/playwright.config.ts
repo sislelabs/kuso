@@ -35,7 +35,15 @@ export default defineConfig({
   projects: [
     {
       name: "mobile-chromium",
+      testMatch: /mobile-.*\.spec\.ts/,
       use: { ...devices["iPhone 13"] },
+    },
+    {
+      // API mocked in the spec, so it needs no server behind it.
+      // KUSO_E2E_CHANNEL=chrome uses the installed Chrome.
+      name: "desktop-chromium",
+      testMatch: /card-hit-test\.spec\.ts/,
+      use: { ...devices["Desktop Chrome"], channel: process.env.KUSO_E2E_CHANNEL },
     },
   ],
   // Boot the dev server for local runs. CI sets KUSO_E2E_BASE_URL

@@ -62,7 +62,7 @@ export function PlatformImages() {
 
   return (
     <div className="rounded-md border border-[var(--border-subtle)]">
-      <Table>
+      <Table label="Platform images">
         <TableHeader>
           <TableRow>
             <TableHead className="w-6" />

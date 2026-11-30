@@ -199,7 +199,7 @@ export default function ImportComposePage() {
               value={composeText}
               onChange={(e) => setComposeText(e.target.value)}
               placeholder="services:&#10;  web:&#10;    build: .&#10;    ports: [&quot;80:3000&quot;]&#10;  db:&#10;    image: postgres:16"
-              className="h-48 w-full resize-y rounded-sm border border-border bg-input p-3 font-mono text-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+              className="h-48 w-full resize-y rounded-sm border bg-input p-3 font-mono text-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
               required
             />
           </SettingsField>

@@ -9,6 +9,7 @@ import { useCan, Perms } from "@/features/auth";
 import { eventTime, useKubeEvents } from "@/features/kube-events";
 import { relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { ScrollX } from "@/components/ui/scroll-x";
 
 // KubeEventsSection is the web view of `kuso get events [--namespace]`:
 // the newest 200 kube Events in one namespace. Admin-only server-side.
@@ -66,7 +67,7 @@ export function KubeEventsSection() {
           {warningsOnly ? "No warning events" : "No events"} in {namespace || "the kuso namespace"}.
         </p>
       ) : (
-        <div className="overflow-x-auto rounded-md border border-[var(--border-subtle)]">
+        <ScrollX label="Kubernetes events" className="rounded-md border border-[var(--border-subtle)]">
           <table className="w-full text-left text-xs">
             <thead className="border-b border-[var(--border-subtle)] bg-[var(--bg-secondary)] text-xs text-[var(--text-tertiary)]">
               <tr>
@@ -109,7 +110,7 @@ export function KubeEventsSection() {
               })}
             </tbody>
           </table>
-        </div>
+        </ScrollX>
       )}
     </section>
   );

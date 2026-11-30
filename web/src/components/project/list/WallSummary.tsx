@@ -69,10 +69,11 @@ const cell = "flex min-w-0 flex-[1_1_9.5rem] items-center gap-3 border-b border-
 const cellLink =
   "outline-none transition-colors hover:bg-[var(--bg-tertiary)] focus-visible:bg-[var(--bg-tertiary)] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ring)]";
 const big = "whitespace-nowrap font-display text-[17px] font-semibold leading-tight text-[var(--text-primary)] [font-stretch:108%] tabular-nums";
-const unit = "font-sans text-[13px] font-medium text-[var(--text-tertiary)] [font-stretch:100%]";
-const small = "truncate text-xs text-[var(--text-tertiary)]";
+const unit = "ml-1 font-sans text-[13px] font-medium text-[var(--text-secondary)] [font-stretch:100%]";
+const of = "ml-1 font-sans text-[13px] font-medium text-[var(--text-tertiary)] [font-stretch:100%]";
+const small = "text-xs text-[var(--text-tertiary)] [overflow-wrap:anywhere]";
 
-const note = "truncate text-xs text-[var(--warning)]";
+const note = "text-xs text-[var(--warning)]";
 
 // The last refresh failed: the figure above is missing or from before it.
 function StaleNote({ missing = false }: { missing?: boolean }) {
@@ -113,7 +114,6 @@ export function FleetStrip({
   isAdmin,
   running,
   stopped,
-  broken,
   errors,
   errorsFailed,
   errorsStale,
@@ -131,7 +131,6 @@ export function FleetStrip({
   isAdmin: boolean;
   running: number;
   stopped: number;
-  broken: boolean;
   errors: number | undefined;
   errorsFailed: readonly string[];
   errorsStale: boolean;
@@ -164,12 +163,13 @@ export function FleetStrip({
             aria-hidden
             className={cn(
               "size-2 shrink-0 rounded-full",
-              broken ? "bg-[var(--danger)]" : "bg-[var(--success)] shadow-[0_0_0_4px_var(--success-subtle)]",
+              running > 0 ? "bg-[var(--success)] shadow-[0_0_0_4px_var(--success-subtle)]" : "bg-[var(--text-tertiary)]",
             )}
           />
           <div className="min-w-0">
             <div className={big}>
-              {running} <span className={unit}>running</span>
+              {running}
+              <span className={unit}>running</span>
             </div>
             <div className={small}>{stopped} stopped</div>
           </div>
@@ -180,8 +180,11 @@ export function FleetStrip({
       {show("requests") && requests && requestTotal !== undefined && (
         <Link href="/insights?v=compare&m=requests" className={cn(cell, cellLink)}>
           <div className="min-w-0">
-            <div className={big}>{compact(requestTotal)}</div>
-            <div className={small}>requests, last 24h</div>
+            <div className={big}>
+              {compact(requestTotal)}
+              <span className={unit}>{Math.round(requestTotal) === 1 ? "request" : "requests"}</span>
+            </div>
+            <div className={small}>last 24h</div>
           </div>
           <Sparkline points={requests} className="hidden h-7 w-24 shrink-0 sm:block" />
         </Link>
@@ -198,17 +201,18 @@ export function FleetStrip({
               )}
             >
               {errors === undefined ? "—" : errors.toLocaleString()}
+              <span className={unit}>{errors === 1 ? "error" : "errors"}</span>
             </div>
             <div className={small}>
               {errors && topErrorProject ? (
                 <>
-                  {errors === 1 ? "error" : "errors"}, {topErrorProject.count === errors ? "all" : "most"} from{" "}
+                  last 24h, {topErrorProject.count === errors ? "all" : "most"} from{" "}
                   <Link href={`/projects/${topErrorProject.name}`} className={inlineLink}>
                     {topErrorProject.name}
                   </Link>
                 </>
               ) : (
-                "errors, last 24h"
+                "last 24h"
               )}
             </div>
             {errorsFailed.length > 0 ? (
@@ -244,7 +248,8 @@ export function FleetStrip({
               {uptime && uptime.enabled && uptime.checked > 0 ? (
                 <>
                   {uptime.up}
-                  <span className={unit}> / {uptime.checked} up</span>
+                  <span className={of}>/ {uptime.checked}</span>
+                  <span className={unit}>up</span>
                 </>
               ) : (
                 "—"
@@ -281,7 +286,8 @@ export function FleetStrip({
               {backups ? (
                 <>
                   {backups.covered - backups.failing}
-                  <span className={unit}> / {backups.total}</span>
+                  <span className={of}>/ {backups.total}</span>
+                  <span className={unit}>backed up</span>
                 </>
               ) : (
                 "—"
@@ -308,7 +314,7 @@ export function FleetStrip({
           <div className="min-w-0">
             <div className={big}>
               {formatBytes(capacity.memUsed)}
-              {capacity.memTotal ? <span className={unit}> / {formatBytes(capacity.memTotal)}</span> : null}
+              {capacity.memTotal ? <span className={of}>/ {formatBytes(capacity.memTotal)}</span> : null}
             </div>
             <div className={small}>
               {capacity.label}, CPU {formatCpu(capacity.cpuUsedMilli)}
@@ -321,13 +327,16 @@ export function FleetStrip({
       {show("deploys") && (
         <div className={cn(cell, "flex-[2_1_19rem] sm:flex-[2_1_26rem]")}>
           <div className="min-w-0 shrink-0">
-            <div className={big}>{pulse ? deploys.length : last ? relativeTime(last.at) : "—"}</div>
+            <div className={big}>
+              {pulse ? deploys.length : last ? relativeTime(last.at) : "—"}
+              {pulse && <span className={unit}>{deploys.length === 1 ? "deploy" : "deploys"}</span>}
+            </div>
             <div className={small}>
-              {pulse ? "deploys" : "since the last deploy"}
+              {pulse ? "last 24h" : "since the last deploy"}
               {last && (
                 <>
                   {" "}
-                  · {pulse ? "last " : ""}
+                  · {pulse ? "latest " : ""}
                   <Link href={`/projects/${last.name}`} className={inlineLink}>
                     {last.name}
                   </Link>
@@ -376,7 +385,7 @@ function CvesCell({ vulns: read }: { vulns: FleetRead<FleetVulns> }) {
     <div className="min-w-0">
       <div className={cn(big, prod && prod.critical > 0 && "text-[var(--danger)]", clean && !read.failed && "text-[var(--success)]")}>
         {n === undefined ? "—" : n}
-        <span className={unit}> {clean ? "CVEs in production" : showCritical ? "critical in production" : "high in production"}</span>
+        <span className={unit}>{clean ? "CVEs in production" : showCritical ? "critical in production" : "high in production"}</span>
       </div>
       <div className={small}>
         {!vulns ? "CVEs in running images" : otherN > 0 ? `+${otherN} in staging & addons` : clean ? `none critical or high in ${prod?.images ?? 0} images` : "none in staging & addons"}
@@ -470,16 +479,16 @@ function ProblemBox({ items, label, className }: { items: ReadonlyArray<Attentio
             <li key={`${a.project}/${a.service}`}>
               <Link
                 href={`/projects/${a.project}?service=${encodeURIComponent(a.service)}`}
-                className="flex min-w-0 items-center gap-3 bg-[var(--bg-elevated)]/70 px-4 py-2.5 text-[13px] outline-none hover:bg-[var(--bg-elevated)] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ring)]"
+                className="flex min-w-0 items-center gap-x-3 gap-y-0.5 bg-[var(--bg-elevated)]/70 px-4 py-2.5 text-[13px] max-sm:flex-wrap outline-none hover:bg-[var(--bg-elevated)] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ring)]"
               >
                 <span aria-hidden className={cn("size-2 shrink-0 rounded-full", TONE_CLASSES[a.tone].dot, meta.pulse && "motion-safe:animate-pulse")} />
-                <span className="shrink-0 font-medium text-[var(--text-primary)]">
+                <span className="min-w-0 font-medium text-[var(--text-primary)] [overflow-wrap:anywhere] sm:shrink-0">
                   {a.project}
                   <span className="px-1 text-[var(--text-tertiary)]">/</span>
                   {a.service}
                 </span>
                 <span className={cn("shrink-0 font-medium", TONE_CLASSES[a.tone].text)}>{meta.label}</span>
-                {a.detail && <span className="min-w-0 truncate text-[var(--text-secondary)]">{a.detail}</span>}
+                {a.detail && <span className="min-w-0 text-[var(--text-secondary)] max-sm:order-last max-sm:basis-full max-sm:pl-5 sm:truncate" title={a.detail}>{a.detail}</span>}
                 <span aria-hidden className="ml-auto shrink-0 text-xs text-[var(--text-tertiary)]">
                   Open
                 </span>

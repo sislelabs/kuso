@@ -380,7 +380,7 @@ function CredentialsSection({
             spellCheck={false}
             aria-label="Credentials JSON"
             placeholder='{"claudeAiOauth":{"accessToken":"...","refreshToken":"...","expiresAt":...,"subscriptionType":"max"}}'
-            className="w-full resize-y rounded-sm border border-border bg-input px-3 py-2 font-mono text-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+            className="w-full resize-y rounded-sm border bg-input px-3 py-2 font-mono text-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
           />
         </SettingsField>
       )}

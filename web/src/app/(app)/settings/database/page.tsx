@@ -17,6 +17,8 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { SharedDatabaseOverview } from "@/components/settings/SharedDatabaseOverview";
+import { useFieldErrors } from "@/lib/use-field-errors";
+import { FieldError } from "@/components/ui/field-error";
 
 // /settings/database — first-class home for the cluster-shared
 // Postgres. One of three states:
@@ -118,9 +120,7 @@ export default function DatabasePage() {
 
       {status.isPending && <Skeleton className="h-40 w-full rounded-md" />}
       {status.isError && (
-        <SettingsNotice tone="error">
-          {(status.error as Error)?.message ?? "Failed to load cluster database status."}
-        </SettingsNotice>
+        <QueryErrorState what="the shared database" error={status.error} onRetry={() => void status.refetch()} />
       )}
       {status.data && status.data.mode === "none" && (
         <NotConfiguredCard
@@ -541,23 +541,22 @@ function AdditionalServers() {
   const [pendingUnregister, setPendingUnregister] = useState<string | null>(null);
   // Register is an upsert: re-using a name swaps that server's DSN.
   const [pendingReplace, setPendingReplace] = useState<{ name: string; dsn: string } | null>(null);
+  const f = useFieldErrors<"name" | "dsn">();
 
   const onSubmit = () => {
     const name = newName.trim().toLowerCase();
     const dsn = newDSN.trim();
-    if (!name || !dsn) return;
-    if (!/^[a-z][a-z0-9-]{0,30}[a-z0-9]?$/.test(name)) {
-      toast.error("Name: lowercase, dashes, ≤32 chars, must start with a letter");
-      return;
-    }
-    if (!/^postgres(ql)?:\/\//.test(dsn)) {
-      toast.error("DSN must start with postgres:// or postgresql://");
-      return;
-    }
-    if (name === "pg") {
-      toast.error('"pg" is reserved for the primary cluster database above');
-      return;
-    }
+    const ok = f.check({
+      name: !name
+        ? "Enter a name"
+        : !/^[a-z][a-z0-9-]{0,30}[a-z0-9]?$/.test(name)
+          ? "Start with a letter; use lowercase letters, digits and dashes, at most 32 characters"
+          : name === "pg" && '"pg" is reserved for the primary cluster database above',
+      dsn: !dsn
+        ? "Enter the superuser DSN"
+        : !/^postgres(ql)?:\/\//.test(dsn) && "The DSN starts with postgres:// or postgresql://",
+    });
+    if (!ok) return;
     if (!list.isSuccess) return;
     if (list.data.addons?.some((a) => a.name === name)) {
       setPendingReplace({ name, dsn });
@@ -676,8 +675,10 @@ function AdditionalServers() {
               className="h-8 font-mono text-xs"
               spellCheck={false}
               autoComplete="off"
+              {...f.field("name", "add-server-name-hint")}
             />
-            <p className="mt-1 text-xs text-[var(--text-secondary)]">
+            <FieldError {...f.error("name")} />
+            <p id="add-server-name-hint" className="mt-1 text-xs text-[var(--text-secondary)]">
               Lowercase, dashes, ≤32 chars. Projects reference this name when opting in.
             </p>
           </div>
@@ -697,7 +698,9 @@ function AdditionalServers() {
               className="h-8 font-mono text-xs"
               spellCheck={false}
               autoComplete="off"
+              {...f.field("dsn")}
             />
+            <FieldError {...f.error("dsn")} />
             <p className="mt-1 text-xs text-[var(--text-secondary)]">
               Needs CREATE DATABASE + CREATE ROLE. The password never round-trips back to the browser.
             </p>

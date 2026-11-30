@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, type ComponentProps } from "react";
 
 // CronPicker — friendly schedule editor that emits a 5-field UTC cron
 // expression. Replaces the textbox-with-cheatsheet pattern that
@@ -30,6 +30,9 @@ export interface CronPickerProps {
   // hideCustom drops the "Custom" tab entirely. Useful when the
   // surrounding form needs to constrain users to the friendly modes.
   hideCustom?: boolean;
+  // Extra attributes for the custom expression input (aria-invalid and
+  // friends from the surrounding form's validation).
+  customInputProps?: ComponentProps<"input">;
 }
 
 type Mode = "hourly" | "daily" | "weekly" | "monthly" | "custom";
@@ -147,6 +150,7 @@ export function CronPicker({
   onChange,
   disabled,
   hideCustom,
+  customInputProps,
 }: CronPickerProps) {
   const initialParsed = parseSchedule(value);
   const [mode, setMode] = useState<Mode>(initialParsed.mode);
@@ -225,7 +229,7 @@ export function CronPicker({
           dom: onSet === setDom ? clamped : dom,
         });
       }}
-      className={`h-7 ${width} rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 text-center font-mono text-[12px] text-[var(--text-primary)] disabled:opacity-50`}
+      className={`h-7 ${width} rounded-md border bg-[var(--bg-primary)] px-2 text-center font-mono text-[12px] text-[var(--text-primary)] disabled:opacity-50`}
     />
   );
 
@@ -333,7 +337,8 @@ export function CronPicker({
             }}
             placeholder="e.g. 0 */6 * * *"
             spellCheck={false}
-            className="h-7 w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 font-mono text-[12px] text-[var(--text-primary)] disabled:opacity-50"
+            className="h-7 w-full rounded-md border bg-[var(--bg-primary)] px-2 font-mono text-[12px] text-[var(--text-primary)] disabled:opacity-50 aria-invalid:border-[var(--danger)]"
+            {...customInputProps}
           />
           <p className="font-mono text-xs text-[var(--text-tertiary)]">
             Five fields: minute hour day-of-month month day-of-week. UTC.

@@ -16,6 +16,9 @@ export default function GlobalError({
 }) {
   return (
     <html lang="en">
+      <head>
+        <title>Something broke · kuso</title>
+      </head>
       <body
         style={{
           margin: 0,
@@ -29,7 +32,7 @@ export default function GlobalError({
             "ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif",
         }}
       >
-        <div style={{ maxWidth: 420, padding: 24, textAlign: "center" }}>
+        <main style={{ maxWidth: 420, padding: 24, textAlign: "center" }}>
           <p
             style={{
               margin: 0,
@@ -104,7 +107,7 @@ export default function GlobalError({
               Go to projects
             </a>
           </div>
-        </div>
+        </main>
       </body>
     </html>
   );

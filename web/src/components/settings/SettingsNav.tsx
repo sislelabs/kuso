@@ -138,7 +138,7 @@ function SettingsNavList({
           placeholder="Find a setting"
           aria-label="Find a setting"
           {...(primarySearch ? { "data-primary-search": "" } : {})}
-          className="h-8 w-full rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-secondary)] pl-8 pr-7 text-sm text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 [&::-webkit-search-cancel-button]:hidden"
+          className="h-8 w-full rounded-sm border bg-[var(--bg-secondary)] pl-8 pr-7 text-sm text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 [&::-webkit-search-cancel-button]:hidden"
         />
         {searching && (
           <button
@@ -325,7 +325,7 @@ export function SettingsOverviewList() {
           placeholder="Find a setting"
           aria-label="Find a setting"
           {...(!desktop ? { "data-primary-search": "" } : {})}
-          className="h-10 w-full rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-secondary)] pl-9 pr-3 text-sm text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+          className="h-10 w-full rounded-sm border bg-[var(--bg-secondary)] pl-9 pr-3 text-sm text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
         />
       </div>
       {searching ? (

@@ -29,7 +29,7 @@ interface DetailLine {
 
 const LEVEL_PILL: Record<LogLevel, string> = {
   error: "border-[var(--error)]/40 bg-[var(--error-subtle)] text-[var(--error)]",
-  warn: "border-[var(--warning)]/40 bg-[var(--warning-subtle)] text-[var(--warning)]",
+  warn: "border-[var(--building)]/40 bg-[var(--building-subtle)] text-[var(--building)]",
   info: "border-[var(--info)]/40 bg-[var(--info-subtle)] text-[var(--info)]",
   debug: "border-[var(--border-default)] text-[var(--text-secondary)]",
   none: "border-[var(--border-default)] text-[var(--text-tertiary)]",

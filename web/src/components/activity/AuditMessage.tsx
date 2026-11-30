@@ -34,7 +34,7 @@ export function AuditMessage({
             type="button"
             aria-expanded={open}
             onClick={() => setOpen((v) => !v)}
-            className="mt-0.5 text-xs text-[var(--text-tertiary)] underline-offset-2 hover:text-[var(--text-secondary)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+            className="mt-0.5 min-h-6 text-xs text-[var(--text-tertiary)] underline-offset-2 hover:text-[var(--text-secondary)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
           >
             {open ? "Hide details" : "Details"}
           </button>

@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { formatBytes } from "@/components/project/list/projectCardModel";
+import { ScrollX } from "@/components/ui/scroll-x";
 
 interface InstanceDatabase {
   name: string;
@@ -116,7 +117,7 @@ export function SharedDatabaseOverview({ name }: { name: string }) {
         </div>
       )}
 
-      <div className="overflow-x-auto">
+      <ScrollX label="Databases">
         <table className="w-full min-w-[40rem] text-[13px]">
           <thead>
             <tr className="text-left text-xs text-[var(--text-tertiary)]">
@@ -183,7 +184,7 @@ export function SharedDatabaseOverview({ name }: { name: string }) {
             ))}
           </tbody>
         </table>
-      </div>
+      </ScrollX>
     </section>
   );
 }

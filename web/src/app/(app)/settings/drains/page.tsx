@@ -29,6 +29,8 @@ import {
   SettingsSection,
   SettingsSelect,
 } from "@/components/settings/SettingsSection";
+import { useFieldErrors } from "@/lib/use-field-errors";
+import { FieldError } from "@/components/ui/field-error";
 
 // /settings/drains — forward app logs to external sinks, plus the
 // scrape endpoint for metrics. Admin-only: a drain ships every matching
@@ -71,6 +73,7 @@ export default function DrainsPage() {
   const [name, setName] = useState("");
   const [project, setProject] = useState("");
   const [headersText, setHeadersText] = useState("");
+  const errs = useFieldErrors<"headers">();
   const [secret, setSecret] = useState("");
 
   if (!isAdmin) {
@@ -95,10 +98,7 @@ export default function DrainsPage() {
 
   const onSubmit = () => {
     const parsed = parseHeaderLines(headersText);
-    if (!parsed.ok) {
-      toast.error(`Header ${parsed.error}`);
-      return;
-    }
+    if (!errs.check({ headers: !parsed.ok && `Header ${parsed.error}` }) || !parsed.ok) return;
     create.mutate(
       { type, url: url.trim(), name: name.trim(), project: project.trim(), headers: parsed.headers, secret },
       {
@@ -144,7 +144,7 @@ export default function DrainsPage() {
         ) : list.isError ? (
           <QueryErrorState what="drains" error={list.error} onRetry={() => void list.refetch()} />
         ) : drains.length === 0 ? (
-          <EmptyState title="No drains yet" description="Add one below." className="px-3 py-8" />
+          <EmptyState variant="plain" title="No drains yet" description="Add one below." className="px-3 py-8" />
         ) : (
           <ul className="divide-y divide-[var(--border-subtle)]">
             {drains.map((d) => (
@@ -285,8 +285,10 @@ export default function DrainsPage() {
               rows={2}
               spellCheck={false}
               placeholder={"Authorization: Bearer …\nX-Scope-OrgID: tenant-1"}
-              className="w-full resize-y rounded-sm border border-border bg-input px-3 py-2 font-mono text-xs text-[var(--text-primary)] outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+              className="w-full resize-y rounded-sm border bg-input px-3 py-2 font-mono text-xs text-[var(--text-primary)] outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-[var(--danger)]"
+              {...errs.field("headers")}
             />
+            <FieldError {...errs.error("headers")} />
           </SettingsField>
           <SettingsField label="HMAC secret" htmlFor="drain-secret" hint="Optional. Signs each batch with X-Kuso-Signature.">
             <Input

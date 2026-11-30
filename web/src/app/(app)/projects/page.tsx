@@ -9,11 +9,11 @@ import { Compass, LayoutGrid, Plus, Store } from "lucide-react";
 import { useProjects, useProjectsSummary } from "@/features/projects";
 import { useGithubRepos } from "@/features/github";
 import { useCan, Perms } from "@/features/auth";
-import { Button } from "@/components/ui/button";
 import { ProjectsList } from "@/components/project/list/ProjectsList";
 import { ProjectTileSkeleton } from "@/components/project/list/ProjectTile";
 import { GettingStartedCard } from "@/components/project/list/GettingStartedCard";
 import { useGettingStartedDismissed } from "@/components/project/list/useListPrefs";
+import { QueryErrorState } from "@/components/shared/QueryErrorState";
 
 const primaryLink =
   "inline-flex h-9 items-center gap-1.5 rounded-md border border-[var(--btn-primary-border)] bg-[var(--btn-primary-bg)] px-3.5 text-[13px] font-medium text-[var(--btn-primary-fg)] shadow-[var(--shadow-sm)] outline-none transition-colors hover:bg-[var(--btn-primary-bg-hover)] focus-visible:ring-2 focus-visible:ring-[var(--ring)]";
@@ -98,13 +98,7 @@ export default function ProjectsPage() {
       )}
 
       {isError && (
-        <div role="alert" className="rounded-lg border border-[var(--error)]/30 bg-[var(--error-subtle)] p-4">
-          <p className="text-sm text-[var(--text-primary)]">Couldn&apos;t load projects</p>
-          <p className="mt-1 text-[13px] text-[var(--text-secondary)]">{error?.message ?? "Unknown error"}</p>
-          <Button variant="outline" size="sm" className="mt-3" onClick={() => refetch()}>
-            Retry
-          </Button>
-        </div>
+        <QueryErrorState what="projects" error={error} onRetry={() => void refetch()} />
       )}
 
       {!isPending && !isError && count === 0 && (

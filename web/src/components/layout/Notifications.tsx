@@ -313,11 +313,19 @@ export function NotificationsButton({ className }: { className?: string }) {
         aria-label={count.n > 0 ? `Notifications, ${bellUnreadLabel(count)}` : "Notifications"}
         title="Notifications"
         className={cn(
-          "relative inline-flex size-8 items-center justify-center rounded-md text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-primary)] data-[popup-open]:bg-[var(--bg-tertiary)]",
+          "inline-flex h-8 min-w-8 items-center justify-center gap-1 rounded-md px-1.5 text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-primary)] data-[popup-open]:bg-[var(--bg-tertiary)]",
           className,
         )}
       >
-        <BellIcon unread={count} />
+        <Bell className="size-4 shrink-0" aria-hidden />
+        {count.n > 0 && (
+          <span
+            aria-hidden
+            className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--text-primary)] px-1 text-2xs leading-none font-semibold tabular-nums text-[var(--bg-primary)]"
+          >
+            {bellBadgeText(count)}
+          </span>
+        )}
       </PopoverTrigger>
       <PopoverContent align="end" className="w-96 max-w-[calc(100vw-1rem)] gap-0 p-0">
         <FeedPanel state={state} onClose={() => onOpenChange(false)} />

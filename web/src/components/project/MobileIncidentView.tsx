@@ -187,7 +187,7 @@ export function MobileIncidentView({
                   <Clock className="h-4 w-4 shrink-0 text-[var(--text-tertiary)]" aria-hidden />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium">{c.display}</span>
-                    <span className="block truncate text-[13px] text-[var(--text-tertiary)]">
+                    <span className="block text-[13px] text-[var(--text-tertiary)]">
                       {c.schedule}
                       {c.service ? ` · runs in ${c.service}` : ""}
                     </span>

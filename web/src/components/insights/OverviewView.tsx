@@ -26,6 +26,7 @@ import {
   type AttentionRow,
   type Tone,
 } from "./overviewModel";
+import { ScrollX } from "@/components/ui/scroll-x";
 
 const panel = "rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]";
 const h2 = "font-heading text-[15px] font-semibold text-[var(--text-primary)]";
@@ -167,10 +168,10 @@ export function OverviewView({ data, dim }: { data: Insights; dim: boolean }) {
                   <Link href={compareHref(o.id, o.metric)} className={cn(rowLink, "grid-cols-[1rem_minmax(0,1fr)]")}>
                     <ToneIcon tone={o.tone} />
                     <span className="min-w-0">
-                      <span className="block truncate text-[var(--text-primary)]">
+                      <span className="block text-[var(--text-primary)] [overflow-wrap:anywhere]">
                         {o.label} <span className="text-[var(--text-tertiary)]">· {o.kind}</span>
                       </span>
-                      <span className="block truncate text-xs text-[var(--text-tertiary)]">{o.detail}</span>
+                      <span className="block text-xs text-[var(--text-tertiary)] [overflow-wrap:anywhere]">{o.detail}</span>
                     </span>
                   </Link>
                 </li>
@@ -188,10 +189,10 @@ export function OverviewView({ data, dim }: { data: Insights; dim: boolean }) {
                 <li key={i} className="border-b border-[var(--border-subtle)] last:border-0">
                   <Link href={compareHref(w.id, w.kind === "CPU reserved" ? "cpu" : w.kind === "Idle" ? "requests" : "memory")} className={cn(rowLink, "grid-cols-[minmax(0,1fr)]")}>
                     <span className="min-w-0">
-                      <span className="block truncate text-[var(--text-primary)]">
+                      <span className="block text-[var(--text-primary)] [overflow-wrap:anywhere]">
                         {w.label} <span className="text-[var(--text-tertiary)]">· {w.kind}</span>
                       </span>
-                      <span className="block truncate text-xs text-[var(--text-tertiary)]">{w.detail}</span>
+                      <span className="block text-xs text-[var(--text-tertiary)] [overflow-wrap:anywhere]">{w.detail}</span>
                     </span>
                   </Link>
                 </li>
@@ -207,10 +208,10 @@ export function OverviewView({ data, dim }: { data: Insights; dim: boolean }) {
         {changes.length === 0 ? (
           <p className="px-4 py-4 text-[13px] text-[var(--text-tertiary)]">No deploys in the last {data.range}.</p>
         ) : (
-          <div className="overflow-x-auto">
+          <ScrollX label="Recent changes">
             <table className="w-full min-w-[40rem] text-[13px]">
               <thead>
-                <tr className="border-b border-[var(--border-subtle)] font-mono text-[11px] uppercase tracking-wide text-[var(--text-tertiary)]">
+                <tr className="border-b border-[var(--border-subtle)] text-xs text-[var(--text-tertiary)]">
                   <th className="px-4 py-2.5 text-left font-medium">When</th>
                   <th className="px-4 py-2.5 text-left font-medium">Deploy</th>
                   {(["memory", "p95", "errorRate"] as MetricKey[]).map((m) => (
@@ -224,15 +225,15 @@ export function OverviewView({ data, dim }: { data: Insights; dim: boolean }) {
                 {changes.map((c) => (
                   <tr key={`${c.project}-${c.commitSha}-${c.at}`} className="border-b border-[var(--border-subtle)] last:border-0">
                     <td className="whitespace-nowrap px-4 py-2.5 font-mono text-xs text-[var(--text-tertiary)]">{relativeTime(new Date(c.at * 1000).toISOString())}</td>
-                    <td className="max-w-0 px-4 py-2.5">
+                    <td className="w-1/2 min-w-52 px-4 py-2.5">
                       <Link
                         href={c.ids.length ? `/insights?v=compare&m=memory&s=${encodeURIComponent(c.ids.slice(0, 5).join(","))}` : `/projects/${encodeURIComponent(c.project)}`}
-                        className="block truncate text-[var(--text-primary)] hover:underline"
+                        className="block text-[var(--text-primary)] [overflow-wrap:anywhere] hover:underline"
                       >
                         {c.project}
                         <span className="text-[var(--text-tertiary)]"> / {c.services.join(", ")}</span>
                       </Link>
-                      {c.commitMessage && <span className="block truncate text-xs text-[var(--text-tertiary)]">{c.commitMessage}</span>}
+                      {c.commitMessage && <span className="line-clamp-2 text-xs text-[var(--text-tertiary)] [overflow-wrap:anywhere]" title={c.commitMessage}>{c.commitMessage}</span>}
                     </td>
                     {(["memory", "p95", "errorRate"] as MetricKey[]).map((m) => (
                       <td key={m} className="whitespace-nowrap px-4 py-2.5 text-right">
@@ -243,7 +244,7 @@ export function OverviewView({ data, dim }: { data: Insights; dim: boolean }) {
                 ))}
               </tbody>
             </table>
-          </div>
+          </ScrollX>
         )}
       </Section>
     </div>
@@ -255,13 +256,13 @@ function AttentionLink({ row }: { row: AttentionRow }) {
     <>
       <ToneIcon tone={row.tone} />
       <span className="whitespace-nowrap text-xs font-medium text-[var(--text-secondary)]">{row.kind}</span>
-      <span className="min-w-0">
-        <span className="block truncate text-[var(--text-primary)]">{row.title}</span>
-        {row.detail && <span className="block truncate text-xs text-[var(--text-tertiary)]">{row.detail}</span>}
+      <span className="min-w-0 max-sm:col-start-2">
+        <span className="block text-[var(--text-primary)] [overflow-wrap:anywhere]">{row.title}</span>
+        {row.detail && <span className="block text-xs text-[var(--text-tertiary)] [overflow-wrap:anywhere]">{row.detail}</span>}
       </span>
     </>
   );
-  const cls = cn(rowLink, "grid-cols-[1rem_7.5rem_minmax(0,1fr)]");
+  const cls = cn(rowLink, "grid-cols-[1rem_minmax(0,1fr)] gap-y-0.5 sm:grid-cols-[1rem_7.5rem_minmax(0,1fr)]");
   return row.href ? (
     <Link href={row.href} className={cls}>
       {body}
@@ -311,10 +312,10 @@ function SecurityTable({ vulns, failed, lastDeploy }: { vulns: FleetVulns | unde
           <Skeleton className="h-5 w-full" />
         </div>
       ) : (
-        <div className="overflow-x-auto">
+        <ScrollX label="Security by project">
           <table className="w-full min-w-[44rem] text-[13px]">
             <thead>
-              <tr className="border-b border-[var(--border-subtle)] font-mono text-[11px] uppercase tracking-wide text-[var(--text-tertiary)]">
+              <tr className="border-b border-[var(--border-subtle)] text-xs text-[var(--text-tertiary)]">
                 <th className="px-4 py-2.5 text-left font-medium">Project</th>
                 <th className="px-4 py-2.5 text-right font-medium">Critical</th>
                 <th className="px-4 py-2.5 text-right font-medium">High</th>
@@ -356,7 +357,7 @@ function SecurityTable({ vulns, failed, lastDeploy }: { vulns: FleetVulns | unde
               {clean} more {clean === 1 ? "project has" : "projects have"} no critical or high CVEs.
             </p>
           )}
-        </div>
+        </ScrollX>
       )}
     </Section>
   );

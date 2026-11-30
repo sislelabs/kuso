@@ -181,9 +181,21 @@ export function TimeSeriesChart({
         <svg
           width={width}
           height={height}
-          role="img"
+          {...(valid.length === 0
+            ? { role: "img" }
+            : {
+                role: "slider",
+                tabIndex: 0,
+                "aria-roledescription": "chart",
+                "aria-orientation": "horizontal",
+                "aria-valuemin": 0,
+                "aria-valuemax": valid.length - 1,
+                "aria-valuenow": nearest ? valid.indexOf(nearest) : valid.length - 1,
+                "aria-valuetext": nearest
+                  ? `${format(nearest[1])}, ${fmtFull(nearest[0])}${onPick && pickHint ? `, ${pickHint.replace(/^Click/, "press Enter")}` : ""}`
+                  : `latest ${format(valid[valid.length - 1][1])}`,
+              })}
           aria-label={ariaLabel}
-          tabIndex={0}
           onPointerMove={onMove}
           onPointerLeave={() => {
             setOwner(false);
@@ -282,7 +294,7 @@ export function TimeSeriesChart({
       )}
       {tipLeft !== null && showTip && (
         <div
-          role="status"
+          aria-hidden
           // A strip over the card's headline row, never on the plot: while
           // the pointer is on the chart, the headline reads the hovered point.
           className="pointer-events-none absolute inset-x-0 bottom-full z-10 mb-1.5 flex h-8 min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap rounded-md border border-[var(--border-default)] bg-[var(--bg-elevated)] px-2 text-xs shadow-[var(--shadow-md)]"

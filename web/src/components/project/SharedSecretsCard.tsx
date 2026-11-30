@@ -16,6 +16,8 @@ import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { ApiError } from "@/lib/api-client";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { LoadingState } from "@/components/ui/loading-state";
+import { useFieldErrors } from "@/lib/use-field-errors";
+import { FieldError } from "@/components/ui/field-error";
 
 // Project-level shared secrets card. Each row is one env var in the
 // "<project>-shared" Secret; services opt in per key from their
@@ -89,10 +91,6 @@ export function SharedSecretsCard({ project }: { project: string }) {
   const onSave = () => {
     const k = editingKey.trim();
     if (!k || !editingValue || !listReady) return;
-    if (!/^[A-Z][A-Z0-9_]*$/.test(k)) {
-      toast.error("Use SCREAMING_SNAKE_CASE for env var names");
-      return;
-    }
     // Overwriting an existing shared key changes the value for every
     // service subscribed to it — those pods pick up the new value on
     // their next restart. Confirm before clobbering; adding a brand-new
@@ -364,13 +362,14 @@ function ManualAddRow({
 }) {
   const [k, setK] = useState("");
   const [v, setV] = useState("");
+  const f = useFieldErrors<"key">();
   const submit = () => {
     const key = k.trim();
     if (!key || !v) return;
-    if (!/^[A-Z][A-Z0-9_]*$/.test(key)) {
-      toast.error("Use SCREAMING_SNAKE_CASE for env var names");
-      return;
-    }
+    const ok = f.check({
+      key: !/^[A-Z][A-Z0-9_]*$/.test(key) && "Use capital letters, digits and underscores, for example API_KEY",
+    });
+    if (!ok) return;
     onAdd(key, v);
     setK("");
     setV("");
@@ -381,17 +380,21 @@ function ManualAddRow({
         e.preventDefault();
         submit();
       }}
-      className="flex items-center gap-2"
+      className="flex items-start gap-2"
     >
-      <Input
-        aria-label="Secret key"
-        value={k}
-        onChange={(e) => setK(e.target.value)}
-        placeholder="ENV_VAR_NAME"
-        className="h-8 flex-1 font-mono text-xs"
-        spellCheck={false}
-        autoComplete="off"
-      />
+      <div className="min-w-0 flex-1">
+        <Input
+          aria-label="Secret key"
+          value={k}
+          onChange={(e) => setK(e.target.value)}
+          placeholder="ENV_VAR_NAME"
+          className="h-8 font-mono text-xs"
+          spellCheck={false}
+          autoComplete="off"
+          {...f.field("key")}
+        />
+        <FieldError {...f.error("key")} />
+      </div>
       <Input
         aria-label="Secret value"
         value={v}

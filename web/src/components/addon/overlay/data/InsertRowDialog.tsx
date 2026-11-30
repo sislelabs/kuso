@@ -164,7 +164,7 @@ export function InsertRowDialog({
                           rows={2}
                           spellCheck={false}
                           placeholder="{}"
-                          className="w-full resize-y rounded border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-1.5 py-1 font-mono text-xs"
+                          className="w-full resize-y rounded border bg-[var(--bg-primary)] px-1.5 py-1 font-mono text-xs"
                         />
                       ) : (
                         <input
@@ -172,7 +172,7 @@ export function InsertRowDialog({
                           value={fs.raw}
                           onChange={(e) => set(c.name, { raw: e.target.value })}
                           inputMode={kind === "number" ? "decimal" : undefined}
-                          className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-1.5 py-1 font-mono text-xs"
+                          className="w-full rounded border bg-[var(--bg-primary)] px-1.5 py-1 font-mono text-xs"
                         />
                       ))}
                     {errs[c.name] && (

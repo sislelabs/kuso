@@ -64,7 +64,7 @@ export function DisplayNameField({ project, service }: { project: string; servic
       htmlFor="svc-display-name"
       hint={<span id={hintId}>Shown on the canvas and in the header. Doesn&apos;t change URLs or DNS, and doesn&apos;t restart anything.</span>}
     >
-      <div className="flex items-center gap-2">
+      <div className="relative">
         <Input
           id="svc-display-name"
           value={value}
@@ -92,7 +92,7 @@ export function DisplayNameField({ project, service }: { project: string; servic
           maxLength={60}
           spellCheck={false}
         />
-        <span aria-live="polite" className="w-16 shrink-0 text-xs">
+        <span aria-live="polite" className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs">
           {patch.isPending ? (
             <span className="text-[var(--text-tertiary)]">Saving…</span>
           ) : savedFlash ? (

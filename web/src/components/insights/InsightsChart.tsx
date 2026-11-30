@@ -137,13 +137,31 @@ export function InsightsChart({
   const hx = hoverT === null ? 0 : x(hoverT);
   const tipLeft = hx > width * 0.6;
   const hasData = series.some((s) => s.points.length > 0);
+  const readout = (t: number) =>
+    [
+      clock(t, { weekday: "short", hour: "2-digit", minute: "2-digit" }),
+      ...series.map((s) => {
+        const p = nearest(s.points, t);
+        return `${s.label} ${p && Math.abs(p[0] - t) <= stepSeconds * 2 ? format(p[1]) : "no data"}`;
+      }),
+    ].join(", ");
 
   return (
     <div ref={ref} className={cn("relative transition-opacity", dim && "opacity-60")}>
       <svg
-        role="img"
+        {...(hasData
+          ? {
+              role: "slider",
+              tabIndex: 0,
+              "aria-roledescription": "chart",
+              "aria-orientation": "horizontal",
+              "aria-valuemin": t0,
+              "aria-valuemax": t1,
+              "aria-valuenow": Math.round(hoverT ?? t1),
+              "aria-valuetext": readout(hoverT ?? t1),
+            }
+          : { role: "img" })}
         aria-label={ariaLabel}
-        tabIndex={0}
         width={width}
         height={HEIGHT}
         viewBox={`0 0 ${width} ${HEIGHT}`}
