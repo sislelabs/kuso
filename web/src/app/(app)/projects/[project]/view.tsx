@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import { toast } from "sonner";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useRouteParams } from "@/lib/dynamic-params";
 import { useProject, useAddons } from "@/features/projects";
@@ -28,6 +29,7 @@ import {
   type ProjectViewMode,
 } from "@/components/project/projectViewPref";
 import { Package } from "lucide-react";
+import { placeService, shortNameFromURL } from "@/lib/env-target";
 import { addonPageHref, servicePageHref } from "@/components/service/workspace/hrefs";
 import { opensInPage } from "@/components/service/workspace/peekPref";
 import { StagedChangesBar } from "@/components/staged";
@@ -62,20 +64,18 @@ export function ProjectDetailView() {
   // overlay; tab switches replace it; reload and shared links restore
   // exactly what was on screen. The bell and ⌘K palette open overlays the
   // same way, by navigating to the URL.
-  //
-  // Notifications have written both the short and the "<project>-" FQ
-  // service name over time; the overlay queries by short name.
+  const project = useProject(projectName);
+  const addons = useAddons(projectName);
   const stripPrefix = (s: string) => {
     const p = projectName + "-";
     return s.startsWith(p) ? s.slice(p.length) : s;
   };
   const urlService = search?.get("service");
   const urlAddon = search?.get("addon");
-  const selectedService = urlService ? stripPrefix(urlService) : null;
+  const selectedService = urlService ? shortNameFromURL(projectName, urlService, project.data?.services) : null;
   // The addon overlay addresses addons by full CR name (<project>-<addon>).
-  const selectedAddon = !selectedService && urlAddon
-    ? urlAddon.startsWith(projectName + "-") ? urlAddon : `${projectName}-${urlAddon}`
-    : null;
+  const addonShort = !urlService && urlAddon ? shortNameFromURL(projectName, urlAddon, addons.data) : null;
+  const selectedAddon = addonShort ? `${projectName}-${addonShort}` : null;
   const selectedTab = search?.get("tab") ?? undefined;
   // ?kind=<failures.Kind> from a bell failure notification: the overlay
   // shows a FailureBanner on the routed tab until the user switches tabs.
@@ -238,8 +238,29 @@ export function ProjectDetailView() {
     };
   });
 
-  const project = useProject(projectName);
-  const addons = useAddons(projectName);
+  // A service opened under an env it doesn't run in would be the production
+  // one under that env's name: go to the env's own copy, or close it.
+  const place =
+    selectedService && project.data
+      ? placeService(projectName, selectedService, selectedEnv, project.data.services, project.data.environments)
+      : null;
+  const placeKey =
+    place?.kind === "elsewhere" ? `${place.service}|${place.env}` : place?.kind === "absent" && !project.isFetching ? "absent" : "";
+  useEffect(() => {
+    if (!placeKey) return;
+    const next = new URLSearchParams(search?.toString() ?? "");
+    if (placeKey === "absent") {
+      for (const k of OVERLAY_PARAMS) next.delete(k);
+      toast(`${selectedService} doesn't run in ${selectedEnv}`);
+    } else {
+      const [service, env] = placeKey.split("|");
+      next.set("service", service);
+      if (env === "production") next.delete("env");
+      else next.set("env", env);
+    }
+    router.replace(`${pathname}?${next.toString()}`, { scroll: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one redirect per placement
+  }, [placeKey]);
 
   if (project.isPending || addons.isPending) {
     return (
@@ -530,7 +551,7 @@ export function ProjectDetailView() {
 
       <ServiceOverlay
         project={projectName}
-        service={selectedService}
+        service={place?.kind === "here" ? selectedService : null}
         env={selectedEnv}
         defaultTab={selectedService ? selectedTab : undefined}
         failureKind={failureKind}
