@@ -11,6 +11,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/labels"
 
 	"kuso/server/internal/health"
@@ -174,15 +175,21 @@ type KubeCluster struct {
 func (k KubeCluster) Targets(ctx context.Context, project string) ([]Target, error) {
 	// Empty ns → cluster-wide. A failed list must read as "unknown", not
 	// "nothing to check": the caller prunes rows for missing targets.
-	projects, err := k.Kube.ListKusoProjects(ctx, "")
+	sel := map[string]string{}
+	if project != "" {
+		sel[kube.LabelProject] = project
+	}
+	projects, err := k.Kube.ListKusoProjectsFiltered(ctx, "", "", func(u *unstructured.Unstructured) bool {
+		return project == "" || u.GetName() == project
+	})
 	if err != nil {
 		return nil, fmt.Errorf("list projects: %w", err)
 	}
-	services, err := k.Kube.ListKusoServices(ctx, "")
+	services, err := k.Kube.ListKusoServicesByLabels(ctx, "", sel)
 	if err != nil {
 		return nil, fmt.Errorf("list services: %w", err)
 	}
-	allEnvs, err := k.Kube.ListKusoEnvironments(ctx, "")
+	allEnvs, err := k.Kube.ListKusoEnvironmentsFiltered(ctx, "", kube.LabelSelector(sel), maybeProduction)
 	if err != nil {
 		return nil, fmt.Errorf("list environments: %w", err)
 	}
@@ -231,6 +238,14 @@ func (k KubeCluster) Targets(ctx context.Context, project string) ([]Target, err
 		workload[key] = WorkloadOf(dep, newestPod[key], now)
 	}
 	return BuildTargets(projects, services, envs, workload, podsBad), nil
+}
+
+// maybeProduction drops the previews and other non-production envs before
+// they are decoded; isTargetEnv decides on the rest.
+func maybeProduction(u *unstructured.Unstructured) bool {
+	env := kube.KusoEnvironment{ObjectMeta: metav1.ObjectMeta{Labels: u.GetLabels()}}
+	env.Spec.Kind, _, _ = unstructured.NestedString(u.Object, "spec", "kind")
+	return scaledown.IsProductionEnv(nil, &env)
 }
 
 func (k KubeCluster) pods(ctx context.Context, project string) ([]*corev1.Pod, error) {
