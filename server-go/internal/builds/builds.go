@@ -900,6 +900,12 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 		return nil, false, fmt.Errorf("%w: %s", ErrInvalid, BuildpacksUnsupported)
 	}
 
+	// The kubelet pulls the static builder image with the node credential,
+	// which no BuildKit source policy covers.
+	if st := svcCR.Spec.Static; st != nil && registryauth.ForeignBuildImage(project, st.BuilderImage) {
+		return nil, false, fmt.Errorf("%w: %s", ErrInvalid, registryauth.ForeignRepoReason("static.builderImage", project))
+	}
+
 	repoURL := ""
 	repoPath := "."
 	if svcCR.Spec.Repo != nil {

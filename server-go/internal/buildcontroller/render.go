@@ -1423,6 +1423,9 @@ if [ -n "${CACHE_MOUNT_NS:-}" ]; then
   set -- "$@" --opt "build-arg:BUILDKIT_CACHE_MOUNT_NS=${CACHE_MOUNT_NS}"
 fi
 
+printf '%s' "$KUSO_SOURCE_POLICY" > /tmp/kuso-source-policy.json
+set -- "$@" --source-policy-file /tmp/kuso-source-policy.json
+
 echo "==> buildkit: daemon=$BUILDKIT_HOST"
 echo "==> buildkit: image=$IMAGE cache=$CACHE df=$DF ctx=$CTX dryRun=${DRY_RUN:-0}"
 echo "==> buildkit: build-arg keys=${KUSO_BUILDENV_KEYS:-<none>}"
