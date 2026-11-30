@@ -243,8 +243,38 @@ var sessionSettingsSetCmd = &cobra.Command{
 	},
 }
 
+var authSettingsCmd = &cobra.Command{
+	Use:   "auth-settings",
+	Short: "Read/write the instance login settings (admin)",
+}
+
+var authSettingsGetCmd = &cobra.Command{
+	Use:   "get",
+	Short: "Show login settings (whether password login is off)",
+	Args:  cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return runSettingsGet("/api/admin/settings/auth")
+	},
+}
+
+var authSettingsSetCmd = &cobra.Command{
+	Use:   "set localLoginDisabled=<true|false>",
+	Short: "Turn password login off or on",
+	Long: `Turn password login off or on. Turning it off needs a session that signed
+in through GitHub or OAuth2, so do it in the dashboard after signing in that
+way; turning it back on works with any admin token. If the provider breaks,
+set KUSO_FORCE_LOCAL_LOGIN=true on the kuso-server deployment.`,
+	Args:    cobra.ExactArgs(1),
+	Example: `  kuso instance-config auth-settings set localLoginDisabled=false`,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return runSettingsSet("/api/admin/settings/auth", args, true)
+	},
+}
+
 func init() {
 	rootCmd.AddCommand(instanceConfigCmd)
+	instanceConfigCmd.AddCommand(authSettingsCmd)
+	authSettingsCmd.AddCommand(authSettingsGetCmd, authSettingsSetCmd)
 	instanceConfigCmd.AddCommand(instanceConfigGetCmd)
 	instanceConfigCmd.AddCommand(instanceConfigSetCmd)
 	instanceConfigGetCmd.Flags().StringVarP(&outputFormatJSONOnly, "output", "o", "json", "output format: json")
