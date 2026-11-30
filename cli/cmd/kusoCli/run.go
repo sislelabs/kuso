@@ -5,6 +5,7 @@
 //   kuso run <project> <service> -- <command…>
 //   kuso run alpha web -- python manage.py migrate
 //   kuso run alpha web --set-env FOO=bar -- ./scripts/seed.sh
+//   kuso run alpha web --env staging -- ./scripts/seed.sh
 //
 // The trailing args (after --) are the argv for the run container.
 // We avoid shell expansion on the CLI side; users who need a shell
@@ -30,7 +31,9 @@ import (
 var (
 	runTimeoutSeconds int
 	runSetEnvFlags    []string
-	runEnvFlags       []string // deprecated --env KEY=VALUE, kept for one release
+	runEnvName        string
+	runListEnv        string
+	runAllowProdData  bool
 	runFollow         bool
 	runMemory         string
 	runCPU            string
@@ -49,15 +52,24 @@ var runCmd = &cobra.Command{
 		}
 		project, service := args[0], args[1]
 		command := args[2:]
-		envVars, err := parseRunEnvFlags(append(append([]string{}, runSetEnvFlags...), runEnvFlags...))
+		if strings.Contains(runEnvName, "=") {
+			return fmt.Errorf("--env names an environment; use --set-env %s to set a variable", runEnvName)
+		}
+		envVars, err := parseRunEnvFlags(runSetEnvFlags)
 		if err != nil {
 			return err
 		}
-		fmt.Fprintln(cmd.ErrOrStderr(), "Runs use the production environment's image and secrets.")
+		where := runEnvName
+		if where == "" {
+			where = "production"
+		}
+		fmt.Fprintf(cmd.ErrOrStderr(), "Running in the %s environment, with its image and secrets.\n", where)
 		req := kusoApi.CreateRunRequest{
 			Command:        command,
 			Env:            envVars,
 			TimeoutSeconds: runTimeoutSeconds,
+
+			AllowProductionData: runAllowProdData,
 		}
 		if runMemory != "" || runCPU != "" {
 			limits := map[string]string{}
@@ -69,7 +81,10 @@ var runCmd = &cobra.Command{
 			}
 			req.Resources = &kusoApi.RunResources{Limits: limits}
 		}
-		resp, err := api.CreateRun(project, service, req)
+		resp, err := api.CreateRun(project, service, runEnvName, req)
+		if err == nil && runEnvName != "" && resp.StatusCode() == 404 && strings.Contains(string(resp.Body()), "no API route") {
+			return fmt.Errorf("this server can only run in production; upgrade it to use --env")
+		}
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("create run: %w", err)
 		}
@@ -338,7 +353,7 @@ var runListCmd = &cobra.Command{
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
-		resp, err := api.ListRuns(args[0], args[1])
+		resp, err := api.ListRuns(args[0], args[1], runListEnv)
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("list runs: %w", err)
 		}
@@ -409,12 +424,11 @@ func init() {
 	runCmd.Flags().StringVar(&runMemory, "memory", "", "memory limit for the run container, e.g. 2Gi (requests default to the limit)")
 	runCmd.Flags().StringVar(&runCPU, "cpu", "", "CPU limit for the run container, e.g. 1 or 500m (requests default to the limit)")
 	runCmd.Flags().StringArrayVarP(&runSetEnvFlags, "set-env", "e", nil, "extra env var as `KEY=VALUE`, repeatable")
-	// Separate slice: two pflag string arrays sharing one pointer reset
-	// each other on first Set, dropping values.
-	runCmd.Flags().StringArrayVar(&runEnvFlags, "env", nil, "extra env var as `KEY=VALUE` (deprecated: use --set-env)")
-	_ = runCmd.Flags().MarkDeprecated("env", "use --set-env (or -e); --env will name an environment in a later release")
+	runCmd.Flags().StringVar(&runEnvName, "env", "", "`environment` to run in (staging, preview-pr-N); default production")
+	runCmd.Flags().BoolVar(&runAllowProdData, "allow-production-data", false, "run in a non-production environment even though it uses production's database")
 	runCmd.Flags().BoolVarP(&runFollow, "follow", "f", false, "stream logs + block until the run completes; exit code matches the run's exit code")
 	runCmd.AddCommand(runListCmd)
+	runListCmd.Flags().StringVar(&runListEnv, "env", "", "only runs in this `environment`")
 	runListCmd.Flags().StringVarP(&outputFormat, "output", "o", "table", "output format [table, json]")
 	runCmd.AddCommand(runCancelCmd)
 	runCmd.AddCommand(runDeleteCmd)
