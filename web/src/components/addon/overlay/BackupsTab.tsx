@@ -151,12 +151,12 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
   // record of what was started instead of a toast that vanishes.
   const [lastRestore, setLastRestore] = useState<{ job: string; key: string; into?: string; at: Date } | null>(null);
   const restore = useMutation({
-    mutationFn: ({ key, into, confirm }: { key: string; into?: string; confirm?: string }) =>
+    mutationFn: ({ key, into, confirm, replace }: { key: string; into?: string; confirm?: string; replace?: boolean }) =>
       // In-place restore (no `into`) is destructive; the server requires
       // `confirm` to echo the addon name. We forward exactly what the
       // user typed in the dialog — auto-supplying it here would defeat
       // the server's type-the-name safeguard.
-      restoreBackup(project, addon, key, into, confirm),
+      restoreBackup(project, addon, key, into, confirm, replace),
     onSuccess: (res, vars) => {
       toast.success(`Restore job ${res.job} started`);
       setLastRestore({ job: res.job, key: vars.key, into: vars.into, at: new Date() });
@@ -194,11 +194,9 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
       setDownloading(null);
     }
   };
-  // Sibling postgres addons in the project — used as cross-restore
-  // targets (non-destructive path). Postgres-only because the
-  // existing restore Job assumes pg_dump format.
+  // Same-kind siblings are the cross-restore targets.
   const siblingAddons = (allAddons.data ?? []).filter(
-    (a) => a.metadata.name !== addonCRName(project, addon) && a.spec.kind === "postgres",
+    (a) => a.metadata.name !== addonCRName(project, addon) && a.spec.kind === thisAddon?.spec.kind,
   );
 
   if (list.isPending) {
@@ -314,12 +312,13 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
         item={sorted.find((b) => b.key === confirmKey) ?? null}
         pending={restore.isPending}
         sourceAddon={addon}
+        kind={thisAddon?.spec.kind}
         siblings={siblingAddons.map((a) => addonShort(project, a.metadata.name))}
         onCancel={() => setConfirmKey(null)}
-        onConfirm={(key, into, confirm) => {
+        onConfirm={(key, into, confirm, replace) => {
           // The dialog stays open (pending) until the server accepts the
           // job, so a rejected restore shows its error in context.
-          restore.mutate({ key, into, confirm });
+          restore.mutate({ key, into, confirm, replace });
         }}
       />
     </div>
@@ -330,6 +329,7 @@ function ConfirmRestore({
   item,
   pending,
   sourceAddon,
+  kind,
   siblings,
   onCancel,
   onConfirm,
@@ -337,16 +337,21 @@ function ConfirmRestore({
   item: BackupObject | null;
   pending: boolean;
   sourceAddon: string;
+  kind?: string;
   siblings: string[];
   onCancel: () => void;
-  onConfirm: (key: string, into?: string, confirm?: string) => void;
+  onConfirm: (key: string, into?: string, confirm?: string, replace?: boolean) => void;
 }) {
   const [target, setTarget] = useState<string>("");
+  const [replace, setReplace] = useState(false);
   const inPlace = target === "";
   // Reset to in-place every time a new backup is picked so the user
   // explicitly opts into the cross-addon path each time.
   useEffect(() => {
-    if (item) setTarget("");
+    if (item) {
+      setTarget("");
+      setReplace(false);
+    }
   }, [item]);
   return (
     <ConfirmDialog
@@ -373,23 +378,42 @@ function ConfirmRestore({
                 </option>
               ))}
             </Select>
-            <p className="text-[var(--error)]">Existing tables in {target || sourceAddon} are overwritten.</p>
+            <p className="text-[var(--error)]">Existing data in {target || sourceAddon} is overwritten.</p>
+            {kind === "postgres" && (
+              <label className="flex items-start gap-2 text-[var(--text-secondary)]">
+                <input
+                  type="checkbox"
+                  className="mt-0.5"
+                  checked={replace}
+                  onChange={(e) => setReplace(e.target.checked)}
+                />
+                <span>
+                  Drop everything in the database first. Needed when a migration has added tables or views since this
+                  backup; without it such a restore fails and changes nothing.
+                </span>
+              </label>
+            )}
+            {(kind === "redis" || kind === "valkey") && (
+              <p className="text-[var(--text-tertiary)]">
+                Every key is removed and the backup&apos;s keys are loaded. Stop the apps that write to it first.
+              </p>
+            )}
             {!inPlace && (
               <p className="text-[var(--text-tertiary)]">
-                {sourceAddon} is left untouched. {target} must be an existing postgres addon.
+                {sourceAddon} is left untouched. {target} must be an existing {kind} addon.
               </p>
             )}
           </div>
         )
       }
       confirmLabel={`Restore into ${target || sourceAddon}`}
-      // Both paths drop and recreate the target's tables (the dumps are
-      // --clean), so both need the target typed; the server enforces it too.
+      // Both paths overwrite the target, so both need it typed; the server
+      // enforces it too.
       typeToConfirm={target || sourceAddon}
       destructive
       pending={pending}
       onConfirm={() => {
-        if (item) onConfirm(item.key, target || undefined, target || sourceAddon);
+        if (item) onConfirm(item.key, target || undefined, target || sourceAddon, replace);
       }}
       onCancel={onCancel}
     />

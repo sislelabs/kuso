@@ -374,11 +374,14 @@ export async function restoreBackup(
   // For an in-place restore the server requires `confirm` to equal the
   // destination addon name (acknowledging data loss, mirroring delete).
   // Ignored when restoring into a distinct sibling addon.
-  confirm?: string
+  confirm?: string,
+  // Postgres: drop everything in the destination first, in the same
+  // transaction.
+  replace?: boolean
 ): Promise<{ job: string }> {
   return api(
     `/api/projects/${encodeURIComponent(project)}/addons/${encodeURIComponent(addon)}/backups/restore`,
-    { method: "POST", body: { key, into, confirm } }
+    { method: "POST", body: { key, into, confirm, replace: replace || undefined } }
   );
 }
 
