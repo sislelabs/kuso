@@ -105,12 +105,13 @@ done
 
 STARTED_AT="$(now)"
 
-# failing_releases prints kind/ns/name of every KusoEnvironment and
-# KusoAddon whose helm release is failing, sorted. Non-zero when the CRs
+# failing_releases prints kind/ns/name of every kuso CR whose helm release
+# is failing, sorted. Non-zero when the CRs
 # can't be read, so callers can tell "none failing" from "unknown".
 failing_releases() {
   local out
-  out=$(kubectl get kusoenvironments.application.kuso.sislelabs.com,kusoaddons.application.kuso.sislelabs.com \
+  local g=application.kuso.sislelabs.com
+  out=$(kubectl get "kusoenvironments.$g,kusoaddons.$g,kusoservices.$g,kusoprojects.$g,kusocrons.$g,kusoruns.$g" \
     -A -o json 2>/dev/null) || return 1
   printf '%s' "$out" | jq -r '.items[]
     | select(any(.status.conditions[]?; (.type == "ReleaseFailed" or .type == "Irreconcilable") and .status == "True"))
@@ -207,6 +208,42 @@ elif [ -n "${KUSO_MANIFESTS_URL:-}" ]; then
   fi
 else
   echo "==> no upgrade-manifests bundle in this release; skipping (pre-bundle release)"
+fi
+
+# backup_first runs the control-plane backup once and prints why there is
+# no fresh copy when it can't. The new server may migrate the schema, and a
+# reverted image keeps it. Nothing to do when backups aren't configured.
+backup_first() {
+  local job suspended deadline cond
+  kubectl get -n "$NS" secret kuso-postgres-backup >/dev/null 2>&1 || return 0
+  suspended=$(kubectl get -n "$NS" cronjob kuso-postgres-backup -o jsonpath='{.spec.suspend}' 2>/dev/null) || return 0
+  [ "$suspended" = "true" ] && return 0
+  job="kuso-postgres-backup-upgrade-$(date +%s)"
+  if ! kubectl create job -n "$NS" "$job" --from=cronjob/kuso-postgres-backup >/dev/null 2>&1; then
+    echo "the pre-upgrade backup could not be started"
+    return 0
+  fi
+  deadline=$(( $(date +%s) + ${KUSO_BACKUP_FIRST_SECONDS:-240} ))
+  while :; do
+    cond=$(kubectl get -n "$NS" job "$job" -o jsonpath='{.status.conditions[?(@.status=="True")].type}' 2>/dev/null || true)
+    case "$cond" in
+      *Complete*) return 0 ;;
+      *Failed*) echo "the pre-upgrade backup job ${job} failed"; return 0 ;;
+    esac
+    if [ "$(date +%s)" -ge "$deadline" ]; then
+      echo "the pre-upgrade backup job ${job} had not finished when the server was rolled"
+      return 0
+    fi
+    sleep 5
+  done
+}
+if [ "${KUSO_SKIP_CRDS:-}" != "1" ]; then
+  write_status "backing-up" "control-plane backup before the server roll"
+  backup_warning=$(backup_first)
+  if [ -n "$backup_warning" ]; then
+    echo "==> WARNING: ${backup_warning}"
+    MANIFESTS_WARNING="${MANIFESTS_WARNING:+${MANIFESTS_WARNING}; }${backup_warning}"
+  fi
 fi
 
 write_status "rolling-server" "${KUSO_SERVER_IMAGE}"

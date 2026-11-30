@@ -33,7 +33,7 @@ The service is served at `web.shop.example.com`: each service gets `<service>.<p
 - **Managed addons with batteries.** Postgres (optionally HA via CloudNativePG — 3 replicas, ~30s failover), Redis/Valkey, MySQL, MongoDB, RabbitMQ, ClickHouse, Redpanda (Kafka API), NATS, S3-compatible storage, Meilisearch, Mailpit. Connection secrets auto-inject; per-service subscriptions keep DB creds out of your public frontend; scheduled and on-demand backups included.
 - **A marketplace for the usual suspects.** `kuso marketplace deploy n8n` — 45 apps including Gitea, Metabase, n8n, Obsidian LiveSync, Plausible, Umami, Uptime Kuma, Vaultwarden, rendered into ordinary kuso services you manage like everything else.
 - **Self-healing, not just self-hosting.** `kuso doctor` diagnoses first-run setup (DNS, TLS, webhook delivery). `kuso health` flags stuck helm releases and drift cluster-wide, with one-command remediation. Failed builds come back with a classified cause and a suggested fix (`kuso build why`), not a raw log dump.
-- **Zero-downtime self-update.** Each instance checks GitHub for new releases. When one is out, Settings → Updates shows an Update button, and `kuso upgrade` does the same from the CLI (it upgrades the server, not the CLI, and asks before starting): an in-cluster Job swaps the images, rolls the operator and applies CRDs. Nothing updates until you click or run it. No ssh from your laptop.
+- **Zero-downtime self-update.** Each instance checks GitHub for new releases. When one is out, Settings → Updates shows an Update button once the release is a day old (`KUSO_UPDATE_MIN_AGE_HOURS`), and `kuso upgrade` does the same from the CLI (it upgrades the server, not the CLI, and asks before starting): an in-cluster Job swaps the images, rolls the operator and applies CRDs. Nothing updates until you click or run it. Platform workloads your install customised are not overwritten: the update status and Settings → Health name any that need a manual `kubectl apply`. No ssh from your laptop.
 - **Built to scale up.** Postgres-backed, stateless, multi-replica control plane. Multi-node clusters with token-based bootstrap (NAT-friendly), label-driven placement, auto-cordon on node failure. Point the control plane at managed Postgres when you outgrow the bundled one.
 - **Honest about what's missing.** Multi-region active/active, edge functions, a WAF, a Grafana clone — not on the roadmap. Cloudflare and managed Postgres already do those well. kuso does the control plane and the cluster, and does them properly.
 
@@ -83,7 +83,7 @@ From any project repo deployed on kuso:
 curl -fsSL https://raw.githubusercontent.com/sislelabs/kuso/main/skills/kuso/install.sh | bash
 ```
 
-That drops the [kuso Claude Code skill](./skills/kuso/) into `.claude/skills/`, teaching the agent the CLI surface, the deploy lifecycle, the `${{ ... }}` env-reference syntax, and the standard debugging playbook. Prefer MCP? `mcp/` ships a first-party [MCP server](./mcp/) with 23 intent-grouped tools and a `--read-only` mode.
+That drops the [kuso Claude Code skill](./skills/kuso/) into `.claude/skills/`, teaching the agent the CLI surface, the deploy lifecycle, the `${{ ... }}` env-reference syntax, and the standard debugging playbook. Prefer MCP? `mcp/` ships a first-party [MCP server](./mcp/) with 24 intent-grouped tools and a `--read-only` mode.
 
 ## A tour in ten commands
 
@@ -129,6 +129,7 @@ Previews follow the same flow per PR, with their own cloned database, and are to
 | HA addons (CloudNativePG, Redis Sentinel) | [docs/ADDON_HA.md](./docs/ADDON_HA.md) |
 | Sharing one Postgres server across projects | [docs/SHARED_ADDONS.md](./docs/SHARED_ADDONS.md) |
 | Prometheus metrics + what to alert on | [docs/METRICS.md](./docs/METRICS.md) |
+| Server environment variables | [docs/ENV_REFERENCE.md](./docs/ENV_REFERENCE.md) |
 | HTTP API: main workflows with request/response shapes | [docs/WORKFLOWS.md](./docs/WORKFLOWS.md) (not a full list) |
 | HTTP API: every route | `server-go/internal/http/router.go` and each handler's `Mount` in `server-go/internal/http/handlers/`; call any of them with `kuso api <METHOD> <path>` |
 | GitHub App manual setup | [docs/GITHUB_APP_SETUP.md](./docs/GITHUB_APP_SETUP.md) |

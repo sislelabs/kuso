@@ -19,6 +19,7 @@
 package updater
 
 import (
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	_ "embed"
@@ -30,6 +31,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -667,14 +669,44 @@ func compareTags(a, b string) int {
 			return 1
 		}
 	}
-	// Same numeric, fall back to lexical (handles -rc vs no suffix).
-	if a < b {
+	return comparePre(preRelease(a), preRelease(b))
+}
+
+func preRelease(v string) string {
+	v, _, _ = strings.Cut(v, "+")
+	_, pre, _ := strings.Cut(v, "-")
+	return pre
+}
+
+// comparePre orders semver pre-release suffixes: none is newest, numeric
+// parts compare as numbers and sort before words.
+func comparePre(a, b string) int {
+	switch {
+	case a == b:
+		return 0
+	case a == "":
+		return 1
+	case b == "":
 		return -1
 	}
-	if a > b {
-		return 1
+	as, bs := strings.Split(a, "."), strings.Split(b, ".")
+	for i := 0; i < len(as) && i < len(bs); i++ {
+		if as[i] == bs[i] {
+			continue
+		}
+		an, aErr := strconv.ParseUint(as[i], 10, 64)
+		bn, bErr := strconv.ParseUint(bs[i], 10, 64)
+		switch {
+		case aErr == nil && bErr == nil:
+			return cmp.Compare(an, bn)
+		case aErr == nil:
+			return -1
+		case bErr == nil:
+			return 1
+		}
+		return strings.Compare(as[i], bs[i])
 	}
-	return 0
+	return cmp.Compare(len(as), len(bs))
 }
 
 func splitVer(s string) [3]int {

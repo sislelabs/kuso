@@ -19,7 +19,7 @@ import (
 	"kuso/server/internal/db"
 )
 
-// TrivyImage is aquasec/trivy:0.76.1 pinned by its multi-arch index
+// TrivyImage is aquasec/trivy:0.76.2 pinned by its multi-arch index
 // digest. To bump: `docker buildx imagetools inspect aquasec/trivy:<v>`
 // (no pull needed) and take the top-level "Digest"; re-check the report
 // shape in trivyReport against pkg/types/report.go at that tag.

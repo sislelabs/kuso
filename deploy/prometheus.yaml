@@ -46,18 +46,42 @@ data:
           - source_labels: [__name__]
             action: keep
             regex: traefik_service_requests_total|traefik_service_request_duration_seconds_bucket
+      # kuso-server's own /metrics is admin-gated: this scrape carries a
+      # shared bearer token that install.sh writes into both
+      # kuso-server-secrets (env: KUSO_METRICS_SCRAPE_TOKEN) and the
+      # Secret kuso-prometheus-scrape (key: token), mounted below. Its own
+      # job so the token never goes to an app pod. credentials_file lets
+      # the secret rotate without a config rebuild.
+      - job_name: kuso-server
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: [kuso]
+        authorization:
+          type: Bearer
+          credentials_file: /etc/prometheus/secrets/scrape-token/token
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name, __meta_kubernetes_pod_label_kuso_sislelabs_com_project]
+            action: keep
+            regex: kuso-server;
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+            action: replace
+            target_label: __metrics_path__
+            regex: (.+)
+          - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
+            action: replace
+            regex: ([^:]+)(?::\d+)?;(\d+)
+            replacement: $1:$2
+            target_label: __address__
+          - source_labels: [__meta_kubernetes_namespace]
+            action: replace
+            target_label: namespace
+          - source_labels: [__meta_kubernetes_pod_name]
+            action: replace
+            target_label: pod
       # Pods that opt in via prometheus.io/scrape="true" + path/port
       # annotations. Lets users expose /metrics from their own apps
       # and have it picked up automatically.
-      #
-      # /metrics on kuso-server itself is admin-gated since v0.9.38;
-      # we authenticate this scrape with a shared bearer token that
-      # install.sh writes into both kuso-server-secrets (env:
-      # KUSO_METRICS_SCRAPE_TOKEN) and the Secret kuso-prometheus-
-      # scrape (key: token) which we mount below at
-      # /etc/prometheus/secrets/scrape-token. authorization.type is
-      # the default ("Bearer"); credentials_file lets the secret
-      # rotate without a config rebuild.
       - job_name: kubernetes-pods
         # Per-target caps: these are tenant /metrics endpoints, and this
         # Prometheus has a 1Gi limit. A target over either cap fails its
@@ -73,13 +97,13 @@ data:
           - role: pod
             namespaces:
               names: [kuso]
-        authorization:
-          type: Bearer
-          credentials_file: /etc/prometheus/secrets/scrape-token/token
         relabel_configs:
           - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
             action: keep
             regex: "true"
+          - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name, __meta_kubernetes_pod_label_kuso_sislelabs_com_project]
+            action: drop
+            regex: kuso-server;
           - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
             action: replace
             target_label: __metrics_path__
