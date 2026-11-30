@@ -189,7 +189,8 @@ const attentionPredicate = `(("severity" IN ('warn','error') OR "type" = 'alert.
 // source.
 const platformRecoveryComponent = `CASE "NotificationEvent"."type"
 		  WHEN 'platform.unhealthy' THEN NULLIF("NotificationEvent"."extra", '')::jsonb->>'component'
-		  WHEN 'alert.engine_degraded' THEN 'alert engine (Prometheus)'
+		  WHEN 'alert.engine_degraded' THEN CASE NULLIF("NotificationEvent"."extra", '')::jsonb->>'source'
+		    WHEN 'rules' THEN 'alert engine (rules)' ELSE 'alert engine (Prometheus)' END
 		  ELSE CASE NULLIF("NotificationEvent"."extra", '')::jsonb->>'source'
 		    WHEN 'traffic stopped' THEN 'ingress traffic'
 		    WHEN '5xx on every host' THEN 'ingress (5xx on every host)'

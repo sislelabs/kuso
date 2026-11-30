@@ -2,6 +2,7 @@ package notify
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -67,5 +68,20 @@ func AlertEngineDegraded(failures int, lastErr string) Event {
 		Title:       "✗ Alert engine degraded · Prometheus unreachable",
 		Description: desc,
 		Body:        desc,
+	}
+}
+
+// AlertRulesFailing: alert rules that can't be evaluated, so they can't
+// fire. source tells it apart from the Prometheus outage above.
+func AlertRulesFailing(rules []string, failures int, lastErr string) Event {
+	desc := fmt.Sprintf("%d alert rule(s) failed %d checks in a row and cannot fire: %s. Last error: %s",
+		len(rules), failures, strings.Join(rules, ", "), lastErr)
+	return Event{
+		Type:        EventAlertEngineDown,
+		Severity:    "error",
+		Title:       "✗ Alert engine degraded · rules not evaluated",
+		Description: desc,
+		Body:        desc,
+		Extra:       map[string]string{"source": "rules"},
 	}
 }

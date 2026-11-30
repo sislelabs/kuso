@@ -101,6 +101,9 @@ type Engine struct {
 	// platform is the built-in Prometheus / traffic check state
 	// (platform.go). Only touched from Run's goroutine.
 	platform platformState
+	// ruleFails counts consecutive failed evaluations per rule ID. Written
+	// by the rule workers, guarded by mu.
+	ruleFails map[string]ruleFailure
 	// promScalarFn is a test seam for promScalar; nil queries Prometheus.
 	promScalarFn func(ctx context.Context, q string) (float64, error)
 }
@@ -112,6 +115,10 @@ func (e *Engine) emit(ev notify.Event) {
 	}
 	e.Notify.Emit(ev)
 }
+
+// nodeSampleMaxAge is three sampler intervals: older figures don't say
+// anything about the node now.
+const nodeSampleMaxAge = 15 * time.Minute
 
 // lastFiredMaxEntries bounds the in-memory throttle map. Rule counts
 // are tiny in practice; the cap only guards against a pathological
@@ -189,6 +196,7 @@ func (e *Engine) tick(ctx context.Context) {
 		runnable = append(runnable, r)
 	}
 	e.evalRules(ctx, runnable, now)
+	e.ruleHealthTick(rules, now)
 }
 
 // evalRules evaluates the runnable rules with bounded concurrency and
@@ -244,6 +252,7 @@ func (e *Engine) evalOne(ctx context.Context, r *db.AlertRule, now time.Time) {
 		evalFn = e.evaluate
 	}
 	fired, body, err := evalFn(ctx, r, now)
+	e.noteRuleResult(r, err)
 	if err != nil {
 		e.Logger.Warn("alert evaluate", "rule", r.Name, "err", err)
 		return
@@ -400,31 +409,24 @@ func (e *Engine) evaluateNode(ctx context.Context, kind string, threshold float6
 		}
 	}
 	var hot []string
+	judged := 0
 	for _, nodeName := range nodeNames {
-		samples, err := e.DB.ListNodeMetrics(listCtx, nodeName, time.Now().Add(-15*time.Minute))
-		if err != nil || len(samples) == 0 {
+		samples, err := e.DB.ListNodeMetrics(listCtx, nodeName, time.Now().Add(-nodeSampleMaxAge))
+		if err != nil {
+			return false, "", fmt.Errorf("read node samples: %w", err)
+		}
+		pct, ok := latestNodePct(samples, kind)
+		if !ok {
 			continue
 		}
-		latest := samples[len(samples)-1]
-		var pct float64
-		switch kind {
-		case db.AlertKindNodeCPU:
-			if latest.CPUCapacityMilli > 0 {
-				pct = float64(latest.CPUUsedMilli) / float64(latest.CPUCapacityMilli) * 100
-			}
-		case db.AlertKindNodeMem:
-			if latest.MemCapacityBytes > 0 {
-				pct = float64(latest.MemUsedBytes) / float64(latest.MemCapacityBytes) * 100
-			}
-		case db.AlertKindNodeDisk:
-			if latest.DiskCapacityBytes > 0 {
-				used := latest.DiskCapacityBytes - latest.DiskAvailBytes
-				pct = float64(used) / float64(latest.DiskCapacityBytes) * 100
-			}
-		}
+		judged++
 		if pct >= threshold {
 			hot = append(hot, fmt.Sprintf("%s=%.1f%%", nodeName, pct))
 		}
+	}
+	if judged == 0 && len(nodeNames) > 0 {
+		return false, "", fmt.Errorf("no node has a %s sample from the last %s (is metrics-server running?)",
+			strings.TrimPrefix(kind, "node_"), nodeSampleMaxAge)
 	}
 	if len(hot) == 0 {
 		return false, "", nil
@@ -432,6 +434,28 @@ func (e *Engine) evaluateNode(ctx context.Context, kind string, threshold float6
 	resource := strings.TrimPrefix(kind, "node_")
 	body := fmt.Sprintf("Node %s ≥ %.0f%% on: %s", strings.ToUpper(resource), threshold, strings.Join(hot, ", "))
 	return true, body, nil
+}
+
+// latestNodePct is the newest sample's usage for kind. A sample without
+// that figure (metrics-server or the kubelet didn't answer) has a zero
+// capacity and is skipped.
+func latestNodePct(samples []db.NodeMetric, kind string) (float64, bool) {
+	for i := len(samples) - 1; i >= 0; i-- {
+		m := samples[i]
+		var used, capacity int64
+		switch kind {
+		case db.AlertKindNodeCPU:
+			used, capacity = m.CPUUsedMilli, m.CPUCapacityMilli
+		case db.AlertKindNodeMem:
+			used, capacity = m.MemUsedBytes, m.MemCapacityBytes
+		case db.AlertKindNodeDisk:
+			used, capacity = m.DiskCapacityBytes-m.DiskAvailBytes, m.DiskCapacityBytes
+		}
+		if capacity > 0 {
+			return float64(used) / float64(capacity) * 100, true
+		}
+	}
+	return 0, false
 }
 
 // summary trims a string to maxLen bytes with a trailing ellipsis. Used

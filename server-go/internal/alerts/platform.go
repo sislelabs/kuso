@@ -3,8 +3,10 @@ package alerts
 import (
 	"context"
 	"fmt"
+	"sort"
 	"time"
 
+	"kuso/server/internal/db"
 	"kuso/server/internal/notify"
 )
 
@@ -75,6 +77,70 @@ type platformState struct {
 	all5xxStreak int
 	all5xxDown   bool
 	all5xxAt     time.Time
+
+	rulesDegraded   bool
+	rulesDegradedAt time.Time
+}
+
+type ruleFailure struct {
+	count int
+	err   string
+}
+
+// noteRuleResult records one evaluation. HTTP rules are left out: their
+// failures mean Prometheus is unreachable, which platformTick reports.
+func (e *Engine) noteRuleResult(r *db.AlertRule, err error) {
+	if r.Kind == db.AlertKindHTTP5xxRate || r.Kind == db.AlertKindHTTPP95Latency {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if err == nil {
+		delete(e.ruleFails, r.ID)
+		return
+	}
+	if e.ruleFails == nil {
+		e.ruleFails = map[string]ruleFailure{}
+	}
+	e.ruleFails[r.ID] = ruleFailure{count: e.ruleFails[r.ID].count + 1, err: err.Error()}
+}
+
+// ruleHealthTick reports rules that keep failing to evaluate: such a rule
+// can never fire, which looks the same as a healthy one.
+func (e *Engine) ruleHealthTick(rules []db.AlertRule, now time.Time) {
+	names := map[string]string{}
+	for _, r := range rules {
+		if r.Enabled {
+			names[r.ID] = r.Name
+		}
+	}
+	var failing []string
+	var lastErr string
+	e.mu.Lock()
+	for id, f := range e.ruleFails {
+		name, ok := names[id]
+		if !ok {
+			delete(e.ruleFails, id)
+			continue
+		}
+		if f.count >= promFailThreshold {
+			failing = append(failing, name)
+			lastErr = f.err
+		}
+	}
+	e.mu.Unlock()
+	sort.Strings(failing)
+	st := &e.platform
+	switch {
+	case len(failing) > 0 && !st.rulesDegraded:
+		if e.emitDurable(notify.AlertRulesFailing(failing, promFailThreshold, lastErr)) {
+			st.rulesDegraded, st.rulesDegradedAt = true, now
+		}
+	case len(failing) == 0 && st.rulesDegraded:
+		if e.emitDurable(notify.PlatformRecovered("alert engine (rules)", now.Sub(st.rulesDegradedAt))) {
+			st.rulesDegraded = false
+		}
+	}
 }
 
 // promScalar runs an instant query whose result is a single unlabelled

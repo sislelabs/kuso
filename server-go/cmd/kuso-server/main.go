@@ -66,6 +66,7 @@ import (
 	"kuso/server/internal/notify"
 	"kuso/server/internal/pitr"
 	"kuso/server/internal/pkgupdates"
+	"kuso/server/internal/platformdrift"
 	"kuso/server/internal/platformharden"
 	"kuso/server/internal/podsizes"
 	"kuso/server/internal/podusage"
@@ -1249,6 +1250,9 @@ func main() {
 			if projSvc != nil {
 				goSafe(logger, "propagation-repair", func() { projSvc.RunPropagationRepair(workCtx) })
 			}
+			goSafe(logger, "platform-manifests", func() {
+				platformdrift.Run(workCtx, kc, *namespace, logger.With("component", "platform-manifests"))
+			})
 			// Per-service shared-secret subscription migration
 			// (v0.16.11). Seeds spec.sharedEnvKeys for any service
 			// still on the legacy "nil = mount all" path; idempotent

@@ -2154,7 +2154,7 @@ function Sparkline({
   const innerW = W - pad.left - pad.right;
   const innerH = H - pad.top - pad.bottom;
 
-  const points = samples.map((s) => {
+  const points = samples.flatMap((s) => {
     let pct = 0;
     let used = 0;
     let cap = 0;
@@ -2169,8 +2169,10 @@ function Sparkline({
       cap = s.diskCapacityBytes;
       used = cap - s.diskAvailBytes;
     }
-    if (cap > 0) pct = Math.min(100, (used / cap) * 100);
-    return { ts: new Date(s.ts).getTime(), pct, used, cap };
+    // Capacity 0 means this figure could not be read for the sample.
+    if (cap <= 0) return [];
+    pct = Math.min(100, (used / cap) * 100);
+    return [{ ts: new Date(s.ts).getTime(), pct, used, cap }];
   });
 
   // Live "now" point, computed off the same NodeSummary the inline

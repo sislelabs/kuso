@@ -37,7 +37,11 @@ const (
 	terminateWait   = 3 * time.Minute
 	defaultRollWait = 5 * time.Minute
 	// maxPause stays under the pooler's query_wait_timeout (30s).
-	maxPause        = 25 * time.Second
+	maxPause = 25 * time.Second
+	// pauseStranded exceeds the longest pause a live rollout makes (5s
+	// PAUSE, 30s drain, maxPause, 10s RESUME).
+	pauseStranded   = 90 * time.Second
+	resumeEvery     = 30 * time.Second
 	defaultPollTick = time.Second
 )
 
@@ -82,7 +86,7 @@ func (u *AddonUpdater) rollout(a kube.KusoAddon, st AddonUpdateState) {
 
 	var pg *pgControl
 	if u.Kube != nil && a.Spec.Kind == "postgres" && !a.Spec.HA {
-		pg = u.openPG(ctx, a)
+		pg = u.pgControl(ctx, a)
 	}
 	var before []corev1.Pod
 	if pg != nil {
@@ -99,13 +103,16 @@ func (u *AddonUpdater) rollout(a kube.KusoAddon, st AddonUpdateState) {
 	u.emit(a, st, st.Manual)
 
 	if pg != nil {
-		if u.waitTerminating(ctx, before) {
+		if u.waitTerminating(ctx, before) && u.markPaused(ctx, a, &st, pg) {
 			pg.pauseAndDrain(ctx, u.log())
 			defer pg.resume(u.log())
 			readyCtx, done := context.WithTimeout(ctx, maxPause)
 			u.waitReady(readyCtx, a, st.Latest)
 			done()
-			pg.resume(u.log())
+			if pg.resume(u.log()) {
+				st.PausedAt = nil
+				u.saveOne(ctx, a, st)
+			}
 		}
 	}
 	if u.waitReady(ctx, a, st.Latest) {
@@ -116,6 +123,100 @@ func (u *AddonUpdater) rollout(a kube.KusoAddon, st AddonUpdateState) {
 	}
 	st.StartedAt = nil
 	u.saveOne(ctx, a, st)
+}
+
+func (u *AddonUpdater) pgControl(ctx context.Context, a kube.KusoAddon) *pgControl {
+	if u.OpenPG != nil {
+		return u.OpenPG(ctx, a)
+	}
+	return u.openPG(ctx, a)
+}
+
+// markPaused records the pause before it happens. False (nothing may be
+// paused) when the record can't be saved: without it nobody would resume
+// the pooler if this process died.
+func (u *AddonUpdater) markPaused(ctx context.Context, a kube.KusoAddon, st *AddonUpdateState, pg *pgControl) bool {
+	if pg.pooler == nil {
+		return true
+	}
+	t := u.now()
+	st.PausedAt = &t
+	if err := u.trySave(ctx, a, *st); err != nil {
+		st.PausedAt = nil
+		u.log().Warn("addon update: not pausing the pooler, its pause couldn't be recorded", "addon", a.Name, "err", err)
+		return false
+	}
+	return true
+}
+
+// resumeLoop resumes poolers a dead server left paused until ctx ends.
+func (u *AddonUpdater) resumeLoop(ctx context.Context) {
+	t := time.NewTicker(resumeEvery)
+	defer t.Stop()
+	for {
+		if err := u.ResumeStranded(ctx); err != nil && ctx.Err() == nil {
+			u.log().Warn("addon update: resume paused poolers", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// ResumeStranded resumes every pooler whose recorded pause is older than
+// any live rollout would hold it. A pooler that can't be reached keeps its
+// record and is tried again.
+func (u *AddonUpdater) ResumeStranded(ctx context.Context) error {
+	states, err := LoadAddonUpdateStates(ctx, u.DB)
+	if err != nil {
+		return err
+	}
+	stranded := map[string]time.Time{}
+	for k, st := range states {
+		if st.PausedAt != nil && u.now().Sub(*st.PausedAt) >= pauseStranded {
+			stranded[k] = *st.PausedAt
+		}
+	}
+	if len(stranded) == 0 {
+		return nil
+	}
+	addons, err := u.Addons.ListAddons(ctx)
+	if err != nil {
+		return err
+	}
+	for _, a := range addons {
+		k := stateKey(a)
+		pausedAt, ok := stranded[k]
+		if !ok {
+			continue
+		}
+		pg := u.pgControl(ctx, a)
+		if pg == nil || pg.pooler == nil {
+			if pg != nil {
+				pg.close()
+			}
+			u.log().Warn("addon update: pooler was left paused and can't be reached", "addon", a.Name)
+			continue
+		}
+		pg.paused = true
+		resumed := pg.resume(u.log())
+		pg.close()
+		if !resumed {
+			continue
+		}
+		u.log().Warn("addon update: resumed a pooler left paused by an interrupted rollout", "addon", a.Name)
+		if err := u.updateStates(ctx, func(m map[string]AddonUpdateState) {
+			if st, ok := m[k]; ok && st.PausedAt != nil && st.PausedAt.Equal(pausedAt) {
+				st.PausedAt = nil
+				m[k] = st
+			}
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // mainPods are the addon's own workload pods (see MainImage).
@@ -464,17 +565,19 @@ func (c *pgControl) refusingConnections(ctx context.Context) bool {
 	return err != nil && strings.Contains(err.Error(), "shutting down")
 }
 
-func (c *pgControl) resume(log interface{ Warn(string, ...any) }) {
+// resume reports whether the pooler is known to be running.
+func (c *pgControl) resume(log interface{ Warn(string, ...any) }) bool {
 	if c.pooler == nil || !c.paused {
-		return
+		return true
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if _, err := c.pooler.ExecContext(ctx, "RESUME"); err != nil && !strings.Contains(err.Error(), "not paused") {
 		log.Warn("addon update: pgbouncer RESUME", "err", err)
-		return
+		return false
 	}
 	c.paused = false
+	return true
 }
 
 func (c *pgControl) close() {

@@ -22,6 +22,7 @@ func TestNotificationAttention_PlatformRecoveryClosesEpisode(t *testing.T) {
 		{Type: "ingress.down", Title: "ingress probe down", Severity: "error", Extra: map[string]string{"source": "probe through Traefik"}},
 		{Type: "ingress.down", Title: "ingress traffic stopped", Severity: "error", Extra: map[string]string{"source": "traffic stopped"}},
 		{Type: "alert.engine_degraded", Title: "alert engine degraded", Severity: "error"},
+		{Type: "alert.engine_degraded", Title: "rules failing", Severity: "error", Extra: map[string]string{"source": "rules"}},
 		{Type: "platform.recovered", Title: "buildkitd recovered", Severity: "info", Extra: map[string]string{"component": "buildkitd"}},
 		{Type: "platform.recovered", Title: "traefik recovered", Severity: "info", Extra: map[string]string{"component": "ingress (Traefik)"}},
 		{Type: "platform.recovered", Title: "prometheus recovered", Severity: "info", Extra: map[string]string{"component": "alert engine (Prometheus)"}},
@@ -39,7 +40,7 @@ func TestNotificationAttention_PlatformRecoveryClosesEpisode(t *testing.T) {
 	for _, e := range list {
 		got = append(got, e.Title)
 	}
-	want := map[string]bool{"registry unhealthy": true, "ingress traffic stopped": true}
+	want := map[string]bool{"registry unhealthy": true, "ingress traffic stopped": true, "rules failing": true}
 	if len(got) != len(want) {
 		t.Fatalf("attention = %v, want only %v", got, want)
 	}
@@ -48,7 +49,14 @@ func TestNotificationAttention_PlatformRecoveryClosesEpisode(t *testing.T) {
 			t.Fatalf("attention = %v, want only %v", got, want)
 		}
 	}
+	if n, _ := d.CountUnreadNotificationEventsForUser(ctx, "carol", true); n != 3 {
+		t.Errorf("attention unread = %d, want 3", n)
+	}
+	if err := d.InsertNotificationEvent(ctx, NotificationEvent{Type: "platform.recovered", Title: "rules recovered", Severity: "info",
+		Extra: map[string]string{"component": "alert engine (rules)"}}); err != nil {
+		t.Fatal(err)
+	}
 	if n, _ := d.CountUnreadNotificationEventsForUser(ctx, "carol", true); n != 2 {
-		t.Errorf("attention unread = %d, want 2", n)
+		t.Errorf("attention unread = %d after the rules recovered, want 2", n)
 	}
 }

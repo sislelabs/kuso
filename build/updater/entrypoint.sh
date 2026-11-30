@@ -105,12 +105,13 @@ done
 
 STARTED_AT="$(now)"
 
-# failing_releases prints kind/ns/name of every KusoEnvironment and
-# KusoAddon whose helm release is failing, sorted. Non-zero when the CRs
+# failing_releases prints kind/ns/name of every kuso CR whose helm release
+# is failing, sorted. Non-zero when the CRs
 # can't be read, so callers can tell "none failing" from "unknown".
 failing_releases() {
   local out
-  out=$(kubectl get kusoenvironments.application.kuso.sislelabs.com,kusoaddons.application.kuso.sislelabs.com \
+  local g=application.kuso.sislelabs.com
+  out=$(kubectl get "kusoenvironments.$g,kusoaddons.$g,kusoservices.$g,kusoprojects.$g,kusocrons.$g,kusoruns.$g" \
     -A -o json 2>/dev/null) || return 1
   printf '%s' "$out" | jq -r '.items[]
     | select(any(.status.conditions[]?; (.type == "ReleaseFailed" or .type == "Irreconcilable") and .status == "True"))
@@ -167,6 +168,11 @@ fi
 # carried through to the final "done" status (MANIFESTS_WARNING) so the
 # UI and `kuso upgrade` show that a manual apply is still owed.
 MANIFESTS_WARNING=""
+# manual_apply_list <bundle>: the objects the bundle's header comments name
+# (hack/release-impact.py --bundle-header), comma-separated.
+manual_apply_list() {
+  sed -n 's/^# kuso-manual-apply: //p' "$1" | paste -sd, - | sed 's/,/, /g' | cut -c1-600
+}
 # KUSO_SKIP_MANIFESTS=1 is set by the server on a downgrade, for the same
 # reason as KUSO_SKIP_CRDS: the older bundle carries older RBAC/policy
 # (and may predate the sha256 field), while the installed newer bundle
@@ -181,6 +187,11 @@ elif [ -n "${KUSO_MANIFESTS_URL:-}" ]; then
     # CRDs are already applied at this point, but no RBAC from an
     # unverified bundle and no image roll happens.
     verify_sha256 "$TMP_MANIFESTS" "${KUSO_MANIFESTS_SHA256:-}" "upgrade-manifests.yaml"
+    manual=$(manual_apply_list "$TMP_MANIFESTS")
+    if [ -n "$manual" ]; then
+      echo "==> this release changes manifests the updater can't apply: ${manual}"
+      MANIFESTS_WARNING="apply by hand if you run them: ${manual}"
+    fi
     # server-side apply, non-fatal: capture output, warn on failure.
     if apply_out=$(kubectl apply -f "$TMP_MANIFESTS" 2>&1); then
       echo "==> applied upgrade manifests"
@@ -188,7 +199,7 @@ elif [ -n "${KUSO_MANIFESTS_URL:-}" ]; then
       echo "==> WARNING: upgrade-manifests apply incomplete (continuing with image roll):"
       echo "$apply_out" | sed 's/^/    /'
       forbidden=$(echo "$apply_out" | { grep -iE 'forbidden|error' || true; } | head -3 | tr '\n' ' ' | cut -c1-300)
-      MANIFESTS_WARNING="some platform manifests (RBAC/policy) were NOT applied and need a manual kubectl apply as cluster-admin: ${forbidden}"
+      MANIFESTS_WARNING="${MANIFESTS_WARNING:+${MANIFESTS_WARNING}; }some platform manifests (RBAC/policy) were NOT applied and need a manual kubectl apply as cluster-admin: ${forbidden}"
       write_status "applying-manifests" "partial — ${MANIFESTS_WARNING}; continuing"
     fi
   else
@@ -197,6 +208,42 @@ elif [ -n "${KUSO_MANIFESTS_URL:-}" ]; then
   fi
 else
   echo "==> no upgrade-manifests bundle in this release; skipping (pre-bundle release)"
+fi
+
+# backup_first runs the control-plane backup once and prints why there is
+# no fresh copy when it can't. The new server may migrate the schema, and a
+# reverted image keeps it. Nothing to do when backups aren't configured.
+backup_first() {
+  local job suspended deadline cond
+  kubectl get -n "$NS" secret kuso-postgres-backup >/dev/null 2>&1 || return 0
+  suspended=$(kubectl get -n "$NS" cronjob kuso-postgres-backup -o jsonpath='{.spec.suspend}' 2>/dev/null) || return 0
+  [ "$suspended" = "true" ] && return 0
+  job="kuso-postgres-backup-upgrade-$(date +%s)"
+  if ! kubectl create job -n "$NS" "$job" --from=cronjob/kuso-postgres-backup >/dev/null 2>&1; then
+    echo "the pre-upgrade backup could not be started"
+    return 0
+  fi
+  deadline=$(( $(date +%s) + ${KUSO_BACKUP_FIRST_SECONDS:-240} ))
+  while :; do
+    cond=$(kubectl get -n "$NS" job "$job" -o jsonpath='{.status.conditions[?(@.status=="True")].type}' 2>/dev/null || true)
+    case "$cond" in
+      *Complete*) return 0 ;;
+      *Failed*) echo "the pre-upgrade backup job ${job} failed"; return 0 ;;
+    esac
+    if [ "$(date +%s)" -ge "$deadline" ]; then
+      echo "the pre-upgrade backup job ${job} had not finished when the server was rolled"
+      return 0
+    fi
+    sleep 5
+  done
+}
+if [ "${KUSO_SKIP_CRDS:-}" != "1" ]; then
+  write_status "backing-up" "control-plane backup before the server roll"
+  backup_warning=$(backup_first)
+  if [ -n "$backup_warning" ]; then
+    echo "==> WARNING: ${backup_warning}"
+    MANIFESTS_WARNING="${MANIFESTS_WARNING:+${MANIFESTS_WARNING}; }${backup_warning}"
+  fi
 fi
 
 write_status "rolling-server" "${KUSO_SERVER_IMAGE}"
@@ -410,6 +457,33 @@ if [ "${OPERATOR_ROLLED:-}" = "1" ] && [ "$RELEASES_BEFORE" != "unavailable" ]; 
     echo "==> WARNING: ${n} helm release(s) failing since the operator roll:"
     printf '%s\n' "$new_failures" | sed 's/^/    /'
     MANIFESTS_WARNING="${MANIFESTS_WARNING:+${MANIFESTS_WARNING}; }${n} helm release(s) started failing after the operator roll (${names% }) — check the kuso-operator logs"
+  fi
+fi
+
+# manifests_behind prints the platform objects the new server found running
+# an older manifest than it ships (internal/platformdrift; published when it
+# takes the leader lease). Non-zero when it published nothing in time.
+manifests_behind() {
+  local deadline report
+  deadline=$(( $(date +%s) + ${KUSO_MANIFEST_REPORT_SECONDS:-60} ))
+  while :; do
+    report=$(kubectl get -n "$NS" configmap kuso-platform-manifests -o jsonpath='{.data.report}' 2>/dev/null || true)
+    if [ -n "$report" ] && [ "$(printf '%s' "$report" | jq -r '.serverVersion // empty' 2>/dev/null || true)" = "$KUSO_TARGET_VERSION" ]; then
+      printf '%s' "$report" | jq -r '.behind // [] | join(", ")'
+      return 0
+    fi
+    [ "$(date +%s)" -ge "$deadline" ] && return 1
+    sleep 5
+  done
+}
+if [ "${KUSO_SKIP_MANIFESTS:-}" != "1" ]; then
+  if behind=$(manifests_behind); then
+    if [ -n "$behind" ]; then
+      echo "==> WARNING: still running older platform manifests: ${behind}"
+      MANIFESTS_WARNING="${MANIFESTS_WARNING:+${MANIFESTS_WARNING}; }still running older platform manifests, apply by hand: $(printf '%s' "$behind" | cut -c1-600)"
+    fi
+  else
+    echo "==> the new server reported nothing about platform manifests"
   fi
 fi
 
