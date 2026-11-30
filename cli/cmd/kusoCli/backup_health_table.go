@@ -48,7 +48,18 @@ type backupHealthView struct {
 		Project string   `json:"project"`
 		Volumes []string `json:"volumes"`
 		Covered bool     `json:"covered"`
+		Exempt  bool     `json:"exempt"`
 		Detail  string   `json:"detail"`
+		// Absent on servers that can't back volumes up.
+		Items []struct {
+			Volume        string `json:"volume"`
+			Scheduled     bool   `json:"scheduled"`
+			Schedule      string `json:"schedule"`
+			Healthy       bool   `json:"healthy"`
+			Unprotected   bool   `json:"unprotected"`
+			LastSuccessAt string `json:"lastSuccessAt"`
+			Detail        string `json:"detail"`
+		} `json:"items"`
 	} `json:"serviceVolumes"`
 	ServiceVolumesComplete bool     `json:"serviceVolumesComplete"`
 	BackupKeysUnexported   []string `json:"backupKeysUnexported"`
@@ -58,7 +69,7 @@ type backupHealthView struct {
 		Overdue []string `json:"overdue"`
 		Detail  string   `json:"detail"`
 	} `json:"backupKeys"`
-	Bucket                 *struct {
+	Bucket *struct {
 		Bucket           string   `json:"bucket"`
 		InsecureEndpoint bool     `json:"insecureEndpoint"`
 		Versioning       string   `json:"versioning"`
@@ -133,15 +144,24 @@ func renderBackupHealth(w io.Writer, h backupHealthView) {
 	}
 
 	if len(h.ServiceVolumes) > 0 {
-		fmt.Fprintln(w, "\nservice volumes (not backed up by kuso):")
+		fmt.Fprintln(w, "\nservice volumes:")
 		t := tablewriter.NewWriter(w)
-		t.SetHeader([]string{"SERVICE", "VOLUMES", "COVERED"})
+		t.SetHeader([]string{"SERVICE", "VOLUME", "SCHEDULE", "LAST SUCCESS", "HEALTH", "DETAIL"})
 		for _, v := range h.ServiceVolumes {
 			name := v.Service
 			if v.Project != "" {
 				name = v.Project + "/" + strings.TrimPrefix(v.Service, v.Project+"-")
 			}
-			t.Append([]string{name, strings.Join(v.Volumes, ", "), boolText(v.Covered)})
+			if len(v.Items) == 0 {
+				health := "UNPROTECTED"
+				if v.Exempt {
+					health = "clone"
+				}
+				t.Append([]string{name, strings.Join(v.Volumes, ", "), "-", "-", health, v.Detail})
+			}
+			for _, i := range v.Items {
+				t.Append([]string{name, i.Volume, orDash(i.Schedule), orDash(i.LastSuccessAt), volumeHealthWord(i.Healthy, i.Unprotected, i.Scheduled), i.Detail})
+			}
 		}
 		t.Render()
 	}
