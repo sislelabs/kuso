@@ -56,6 +56,9 @@ type revisionSnapshot struct {
 	// RevertOf names the revision this one replayed (a rollback / revert
 	// from History); empty for a direct edit.
 	RevertOf string `json:"revertOf,omitempty"`
+	// Undo names the var-history entry holding the variables' values from
+	// before this change. Revisions applied as one set share it.
+	Undo string `json:"undo,omitempty"`
 }
 
 type revertOfKey struct{}
@@ -90,6 +93,9 @@ func (r *revisionScope) record(ctx context.Context, project, kind, name, summary
 		return
 	}
 	snap.RevertOf = revertOf(ctx)
+	if varOp(snap.Op) {
+		snap.Undo = varCaptureID(ctx)
+	}
 	b, err := json.Marshal(snap)
 	if err != nil {
 		slog.WarnContext(ctx, "revision: marshal snapshot", "project", project, "kind", kind, "name", name, "err", err)

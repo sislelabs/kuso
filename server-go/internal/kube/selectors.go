@@ -78,6 +78,13 @@ func ServiceSecretName(project, service string) string {
 	return project + "-" + service + "-secrets"
 }
 
+// VarHistorySecretName is the Secret holding the earlier values of a
+// service's recently changed variables, so a revert can put them back. It
+// is never mounted and its name isn't referenceable from an env var.
+func VarHistorySecretName(project, service string) string {
+	return project + "-" + service + "-var-history"
+}
+
 // EnvSecretName returns the env-scoped secret name:
 // <project>-<service>-<sanitized-env>-secrets. The env name is
 // lowercased and any character outside [a-z0-9-] becomes "-" so the

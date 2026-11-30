@@ -335,6 +335,11 @@ function RolloutFailingCard({
                 {revert.toDefault ? "Revert to default" : "Revert to previous"}
               </Button>
             )}
+            {revert.varsToFix && onNavigate && (
+              <Button size="sm" variant="secondary" onClick={() => onNavigate("variables")}>
+                Variables
+              </Button>
+            )}
             {facts?.kind === "healthcheck" && onNavigate && (
               <Button size="sm" variant="secondary" onClick={() => onNavigate("settings", "healthcheck")}>
                 Health check settings
@@ -348,7 +353,9 @@ function RolloutFailingCard({
           </div>
           {!revert.available && revert.loaded && (
             <p className="pt-1 text-xs text-[var(--text-tertiary)]">
-              {change
+              {revert.varsToFix
+                ? `kuso no longer holds the earlier value of ${revert.varsToFix}, so it can't undo the change. Set it in Variables.`
+                : change
                 ? `kuso has no earlier value of this setting to go back to. Fix it in Settings, or ${rollbackHint}.`
                 : `Fix the cause in Settings, or ${rollbackHint}.`}
             </p>
@@ -666,6 +673,7 @@ function DeployList({
                     project={project}
                     revisions={item.revisions}
                     canRevert={canDeploy}
+                    history={revisions}
                     outcome={outcome}
                   />
                 );
@@ -1093,6 +1101,7 @@ function ImageReleaseHistory({
                 project={project}
                 revisions={item.revisions}
                 canRevert={canDeploy}
+                history={config}
                 outcome={outcome}
               />
             );
@@ -1104,6 +1113,7 @@ function ImageReleaseHistory({
                 project={project}
                 revision={item.revision}
                 canRevert={canDeploy}
+                history={config}
                 outcome={outcome?.id === item.revision.id ? outcome.outcome : undefined}
               />
             );
