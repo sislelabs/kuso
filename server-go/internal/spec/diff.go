@@ -568,17 +568,22 @@ func (d *envDiffer) diff(live *kube.KusoService, service string, desired Service
 }
 
 // execEnvChanges returns the exec-field labels of planned env changes
-// that set or change a name projects.IsExecEnvName covers. Removing one
-// isn't gated, like clearing any exec field.
-func execEnvChanges(envFields []FieldChange) []string {
-	var names []string
+// that set or change a name projects.IsExecEnvName covers, or to a value
+// projects.ExecEnvValueField refuses. Removing one isn't gated: without
+// the variable nothing extra loads.
+func execEnvChanges(envFields []FieldChange, desired ServiceSpec) []string {
+	var names, values []string
 	for _, c := range envFields {
 		name, ok := strings.CutPrefix(c.Field, "env.")
-		if ok && !strings.HasPrefix(c.To, "(removed") {
-			names = append(names, name)
+		if !ok || strings.HasPrefix(c.To, "(removed") {
+			continue
+		}
+		names = append(names, name)
+		if f := projects.ExecEnvValueField(name, desired.Env[name].Value, nil, desired.PublicEnv); f != "" {
+			values = append(values, f)
 		}
 	}
-	return projects.ExecEnvNameFields(names...)
+	return append(projects.ExecEnvNameFields(names...), values...)
 }
 
 func missingSecretWarning(project, service, key string) string {

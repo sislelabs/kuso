@@ -399,7 +399,7 @@ func callerCanReadSecrets(ctx context.Context, dbConn *db.DB, project string) bo
 // same project admin requirement as runs, crons and the pod shell (SEC-1).
 func refuseExecFields(w http.ResponseWriter, fields []string) {
 	writeErr(w, http.StatusForbidden, fmt.Sprintf(
-		"forbidden: changing %s requires the project admin role, because it runs code with the service's secrets",
+		"forbidden: changing %s requires the project admin role, because it runs code with the service's secrets or exposes them",
 		strings.Join(fields, ", ")))
 }
 
@@ -422,11 +422,12 @@ func refuseExecUnlessAdmin(ctx context.Context, w http.ResponseWriter, dbConn *d
 }
 
 // refuseExecEnvSets gates env writes on a service whose names load or
-// choose code (projects.IsExecEnvName). Values equal to the stored
-// spec.envVars entry don't count, so the service lookup only happens for
-// a non-admin writing such a name. Returns true when it answered.
-func (h *ProjectsHandler) refuseExecEnvSets(ctx context.Context, w http.ResponseWriter, project, service string, sets []projects.EnvVar) bool {
-	if len(projects.ExecEnvSetFields(nil, sets)) == 0 || callerCanReadSecrets(ctx, h.DB, project) {
+// choose code (projects.IsExecEnvName) or whose value would expose a
+// secret (projects.ExecEnvValueField). Values equal to the stored
+// spec.envVars entry don't count. Returns true when it answered.
+// auto is for the write whose storage the server chooses.
+func (h *ProjectsHandler) refuseExecEnvSets(ctx context.Context, w http.ResponseWriter, project, service string, sets []projects.EnvVar, auto bool) bool {
+	if callerCanReadSecrets(ctx, h.DB, project) {
 		return false
 	}
 	cur, err := h.Svc.GetService(ctx, project, service)
@@ -434,7 +435,11 @@ func (h *ProjectsHandler) refuseExecEnvSets(ctx context.Context, w http.Response
 		h.fail(w, "set env", err)
 		return true
 	}
-	return refuseExecUnlessAdmin(ctx, w, h.DB, project, projects.ExecEnvSetFields(cur.Spec.EnvVars, sets))
+	fields := projects.ExecEnvSetFields(cur.Spec.EnvVars, cur.Spec.PublicEnv, sets)
+	if auto {
+		fields = projects.ExecEnvAutoFields(&cur.Spec, sets)
+	}
+	return refuseExecUnlessAdmin(ctx, w, h.DB, project, fields)
 }
 
 // callerCanRunSQL — may the caller use the SQL browser (list tables /

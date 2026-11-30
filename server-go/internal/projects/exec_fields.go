@@ -37,6 +37,8 @@ const (
 	ExecFieldRepoBranch       = "repo.branch"
 	ExecFieldRepoPath         = "repo.path"
 	ExecFieldDockerfile       = "dockerfile"
+	// Publishing a variable that holds a credential reads it.
+	ExecFieldPublicEnv = "publicEnv"
 )
 
 // ExecPatchFields returns the execution-bearing fields req would actually
@@ -119,6 +121,14 @@ func ExecPatchFields(cur *kube.KusoServiceSpec, projRepo *kube.KusoRepoRef, req 
 	}
 	if req.BuildArgs != nil && buildArgsChanged(cur.BuildArgs, *req.BuildArgs) {
 		out = append(out, ExecFieldBuildArgs)
+	}
+	if req.PublicEnv != nil {
+		for _, e := range cur.EnvVars {
+			if slices.Contains(*req.PublicEnv, e.Name) && !slices.Contains(cur.PublicEnv, e.Name) && refersToCredential(e.Value, e.ValueFrom) {
+				out = append(out, ExecFieldPublicEnv)
+				break
+			}
+		}
 	}
 	return out
 }
@@ -219,14 +229,12 @@ func ExecCreateFields(req CreateServiceRequest, projRepo *kube.KusoRepoRef) []st
 	if len(req.BuildArgs) > 0 {
 		out = append(out, ExecFieldBuildArgs)
 	}
-	var names []string
-	for _, e := range req.EnvVars {
-		names = append(names, e.Name)
-	}
+	out = append(out, ExecEnvSetFields(nil, req.PublicEnv, req.EnvVars)...)
+	values := make([]EnvVar, 0, len(req.EnvValues))
 	for _, e := range req.EnvValues {
-		names = append(names, e.Name)
+		values = append(values, EnvVar{Name: e.Name, Value: e.Value})
 	}
-	return append(out, execEnvFieldsOf(names)...)
+	return append(out, ExecEnvAutoFields(&kube.KusoServiceSpec{PublicEnv: req.PublicEnv, BuildArgs: req.BuildArgs}, values)...)
 }
 
 func appendIfSet(out []string, field, want, have string) []string {
@@ -251,7 +259,9 @@ func normRuntime(rt string) string {
 	return rt
 }
 
-// Env var names that load or choose code (SEC-1/SEC-2). A runtime reads
+// Env var names that load or choose code, or that a library obeys on its
+// own to decide where the app's traffic goes and which certificates it
+// trusts (SEC-1/SEC-2/SEC-R2-5). A runtime reads
 // them before the app's own code runs (NODE_OPTIONS=--import=…,
 // JAVA_TOOL_OPTIONS=-XX:OnOutOfMemoryError=…, LD_PRELOAD, BASH_ENV), or
 // the build reads them to pick its commands, packages or toolchain
@@ -286,7 +296,30 @@ var execEnvNames = map[string]bool{
 	"PHPRC": true, "PHP_INI_SCAN_DIR": true,
 	// .NET.
 	"DOTNET_STARTUP_HOOKS": true, "DOTNET_ADDITIONAL_DEPS": true,
+	"LUA_INIT": true, "LUA_PATH": true, "LUA_CPATH": true,
+	"ELIXIR_ERL_OPTIONS": true, "ERL_FLAGS": true, "ERL_AFLAGS": true, "ERL_ZFLAGS": true, "ERL_LIBS": true,
+	"CLASSPATH": true, "JAVA_HOME": true, "LOADER_PATH": true, "LOGGING_CONFIG": true,
+	"BUNDLE_GEMFILE": true, "BUNDLE_PATH": true, "GEM_HOME": true, "GEM_PATH": true,
+	// Loaded by libc or OpenSSL.
+	"GCONV_PATH": true, "OPENSSL_CONF": true, "OPENSSL_ENGINES": true, "OPENSSL_MODULES": true,
+	// Proxies: HTTP clients send requests, and any credentials in the
+	// proxy URL, to these without the app asking.
+	"HTTP_PROXY": true, "HTTPS_PROXY": true, "ALL_PROXY": true, "NO_PROXY": true, "FTP_PROXY": true,
+	"SOCKS_PROXY": true, "SOCKS5_PROXY": true, "GRPC_PROXY": true, "WS_PROXY": true, "WSS_PROXY": true,
+	"CGI_HTTP_PROXY": true, "NODE_USE_ENV_PROXY": true,
+	// Certificate trust and key logging.
+	"NODE_EXTRA_CA_CERTS": true, "NODE_TLS_REJECT_UNAUTHORIZED": true, "SSL_CERT_FILE": true, "SSL_CERT_DIR": true,
+	"REQUESTS_CA_BUNDLE": true, "CURL_CA_BUNDLE": true, "AWS_CA_BUNDLE": true, "HTTPLIB2_CA_CERTS": true,
+	"PYTHONHTTPSVERIFY": true, "PERL_LWP_SSL_VERIFY_HOSTNAME": true, "DENO_CERT": true, "DENO_TLS_CA_STORE": true,
+	"GIT_SSL_NO_VERIFY": true, "GIT_SSL_CAINFO": true, "SSLKEYLOGFILE": true,
+	// Name resolution, and where database clients look for the server.
+	"HOSTALIASES": true, "LOCALDOMAIN": true, "RES_OPTIONS": true,
+	"PGHOSTADDR": true, "PGSERVICE": true, "PGSERVICEFILE": true, "PGSYSCONFDIR": true, "PGSSLROOTCERT": true,
+	"LIBMYSQL_PLUGINS": true, "LIBMYSQL_PLUGIN_DIR": true,
 	// Toolchains the build runs.
+	"MAKEFLAGS": true, "MAKEFILES": true, "GNUMAKEFLAGS": true,
+	"CFLAGS": true, "CXXFLAGS": true, "CPPFLAGS": true, "LDFLAGS": true,
+	"RUSTUP_DIST_SERVER": true, "RUBYGEMS_HOST": true, "HEX_MIRROR": true,
 	"CC": true, "CXX": true, "CPP": true,
 	"GOFLAGS": true, "GOPROXY": true, "GOSUMDB": true, "GONOSUMDB": true,
 	"GONOSUMCHECK": true, "GOINSECURE": true, "GOPRIVATE": true, "GOTOOLCHAIN": true,
@@ -304,8 +337,14 @@ var execEnvPrefixes = []string{
 	"BP_", "BPE_", "BPL_", "CNB_", // buildpacks build and launch config
 	"PIP_",             // pip index and options
 	"CORECLR_", "COR_", // .NET profilers
-	"CARGO_",      // cargo wrappers and linkers
-	"GIT_CONFIG_", // git config injection (core.sshCommand, …)
+	"CARGO_",         // cargo wrappers and linkers
+	"GIT_CONFIG_",    // git config injection (core.sshCommand, …)
+	"GLOBAL_AGENT_",  // Node proxy agent
+	"UWSGI_",         // uwsgi options, hooks that run commands included
+	"SPRING_CONFIG_", // where Spring loads its config from
+	"COREPACK_",      // where corepack downloads the package manager
+	"CGO_",
+	"PRISMA_ENGINES_", "PRISMA_QUERY_ENGINE_", "PRISMA_SCHEMA_ENGINE_", // engine binaries
 }
 
 // IsExecEnvName reports whether an env var named name loads or chooses
@@ -357,28 +396,31 @@ func execEnvFieldsOf(names []string) []string {
 	return out
 }
 
-// ExecEnvSetFields returns the exec-field labels for the
-// execution-bearing vars in sets whose value or ref differs from the
-// service's stored spec.envVars entry. Re-sending a value already on the
-// CR isn't a change. A value held in the managed Secret compares as
-// absent, so writing it again is gated; non-admins can't read it anyway.
-func ExecEnvSetFields(cur []kube.KusoEnvVar, sets []EnvVar) []string {
+// ExecEnvSetFields returns the exec-field labels for the vars in sets
+// whose value or ref differs from the stored spec.envVars entry and which
+// either load or choose code (IsExecEnvName) or would expose a secret
+// (ExecEnvValueField). Re-sending a value already on the CR isn't a
+// change. A value held in the managed Secret compares as absent, so
+// writing such a name again is gated; non-admins can't read it anyway.
+func ExecEnvSetFields(cur []kube.KusoEnvVar, publicEnv []string, sets []EnvVar) []string {
 	stored := make(map[string]kube.KusoEnvVar, len(cur))
 	for _, e := range cur {
 		stored[e.Name] = e
 	}
-	var changed []string
+	var names, values []string
 	for _, e := range sets {
 		name := strings.TrimSpace(e.Name)
-		if !IsExecEnvName(name) {
+		if old, ok := stored[name]; ok && (old.Value == e.Value && envValueFromEqual(old.ValueFrom, e.ValueFrom) ||
+			e.ValueFrom == nil && sameEnvRef(e.Value, old.ValueFrom)) {
 			continue
 		}
-		if old, ok := stored[name]; ok && old.Value == e.Value && envValueFromEqual(old.ValueFrom, e.ValueFrom) {
-			continue
+		if IsExecEnvName(name) {
+			names = append(names, name)
+		} else if f := ExecEnvValueField(name, e.Value, e.ValueFrom, publicEnv); f != "" {
+			values = append(values, f)
 		}
-		changed = append(changed, name)
 	}
-	return execEnvFieldsOf(changed)
+	return append(execEnvFieldsOf(names), values...)
 }
 
 // RevisionExecFields returns the exec fields replaying a stored revision
@@ -427,7 +469,7 @@ func (s *Service) RevisionExecFields(ctx context.Context, project, kind, name, e
 		if err != nil {
 			return nil, err
 		}
-		return execEnvReplayFields(*snap.EnvVars, cur.Spec.EnvVars), nil
+		return execEnvReplayFields(*snap.EnvVars, cur.Spec.EnvVars, cur.Spec.PublicEnv), nil
 	case kind == "environment" && snap.Op == revOpEnvOverrides && snap.EnvVars != nil:
 		ns, err := s.namespaceFor(ctx, project)
 		if err != nil {
@@ -437,7 +479,7 @@ func (s *Service) RevisionExecFields(ctx context.Context, project, kind, name, e
 		if err != nil {
 			return nil, fmt.Errorf("get env: %w", err)
 		}
-		return execEnvReplayFields(*snap.EnvVars, envOverridesOf(e)), nil
+		return execEnvReplayFields(*snap.EnvVars, envOverridesOf(e), e.Spec.PublicEnv), nil
 	case kind == "environment" && snap.Op == revOpEnvImage && snap.Image != nil:
 		return s.envImageExecFields(ctx, project, snap.Service, snap.Env, snap.Image.Repository)
 	case kind == "environment" && snap.Op == revOpEnvBranch:
@@ -449,7 +491,7 @@ func (s *Service) RevisionExecFields(ctx context.Context, project, kind, name, e
 // execEnvReplayFields compares a snapshot's env list against the current
 // one. Masked snapshot values resolve to the current value, so they never
 // count as a change.
-func execEnvReplayFields(snap, current []kube.KusoEnvVar) []string {
+func execEnvReplayFields(snap, current []kube.KusoEnvVar, publicEnv []string) []string {
 	sets := make([]EnvVar, 0, len(snap))
 	for _, e := range snap {
 		if e.Value == EnvMaskSentinel {
@@ -457,7 +499,7 @@ func execEnvReplayFields(snap, current []kube.KusoEnvVar) []string {
 		}
 		sets = append(sets, EnvVar{Name: e.Name, Value: e.Value, ValueFrom: e.ValueFrom})
 	}
-	return ExecEnvSetFields(current, sets)
+	return ExecEnvSetFields(current, publicEnv, sets)
 }
 
 func (s *Service) envImageExecFields(ctx context.Context, project, service, env, repo string) ([]string, error) {
