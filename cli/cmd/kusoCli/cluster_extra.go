@@ -17,14 +17,16 @@ import (
 var (
 	getEventsNamespace string
 	getEventsType      string
+	getEventsLimit     int
 )
 
 var getEventsCmd = &cobra.Command{
 	Use:   "events",
 	Short: "Show recent Kubernetes events (admin), newest first",
-	Long: `Show the newest 200 Kubernetes events in a namespace (default: the kuso
-namespace). Projects with their own namespace pass --namespace. --type
-keeps only events of that type (Warning or Normal).`,
+	Long: `Show the newest Kubernetes events in a namespace (default: the kuso
+namespace): 50, or --limit up to the 200 the server keeps. Projects with
+their own namespace pass --namespace. --type keeps only events of that type
+(Warning or Normal). A cut list says so on stderr.`,
 	Example: `  kuso get events
   kuso get events --type Warning
   kuso get events --namespace koreni -o json`,
@@ -61,10 +63,11 @@ keeps only events of that type (Warning or Normal).`,
 			out := make([]map[string]any, 0, len(raw))
 			for _, e := range raw {
 				if t, _ := e["type"].(string); eventTypeMatches(t) {
+					delete(mapAt(e, "metadata"), "managedFields")
 					out = append(out, e)
 				}
 			}
-			return jsonOut(out)
+			return jsonOut(out[:eventsShown(len(out))])
 		case "table", "":
 		default:
 			return fmt.Errorf("unsupported output format %q", outputFormat)
@@ -78,7 +81,7 @@ keeps only events of that type (Warning or Normal).`,
 				kept = append(kept, e)
 			}
 		}
-		events = kept
+		events = kept[:eventsShown(len(kept))]
 		if len(events) == 0 {
 			fmt.Println("no events")
 			return nil
@@ -98,6 +101,15 @@ keeps only events of that type (Warning or Normal).`,
 		t.Render()
 		return nil
 	},
+}
+
+// eventsShown applies --limit to n events and says when it cut any.
+func eventsShown(n int) int {
+	if getEventsLimit <= 0 || n <= getEventsLimit {
+		return n
+	}
+	fmt.Fprintf(os.Stderr, "showing the newest %d of %d events; raise --limit for more\n", getEventsLimit, n)
+	return getEventsLimit
 }
 
 func eventTypeMatches(t string) bool {
@@ -157,6 +169,7 @@ var projectMetricsCmd = &cobra.Command{
 func init() {
 	getCmd.AddCommand(getEventsCmd)
 	getEventsCmd.Flags().StringVar(&getEventsNamespace, "namespace", "", "namespace to read (default: the kuso namespace)")
+	getEventsCmd.Flags().IntVar(&getEventsLimit, "limit", 50, "newest events to show (0 = all the server keeps)")
 	getEventsCmd.Flags().StringVar(&getEventsType, "type", "", "only events of this type: Warning or Normal")
 	nodeCmd.AddCommand(nodeUncordonCmd)
 	projectCmd.AddCommand(projectMetricsCmd)
