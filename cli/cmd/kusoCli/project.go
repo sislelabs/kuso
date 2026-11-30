@@ -1921,13 +1921,13 @@ var addonResyncInstanceCmd = &cobra.Command{
 
 var addonRepairPasswordCmd = &cobra.Command{
 	Use:   "repair-password <project> <name>",
-	Short: "Fix postgres password drift: ALTER USER inside the pod to match the conn secret",
-	Long: `Recovers from a known race in the kusoaddon helm chart where
-the conn secret's POSTGRES_PASSWORD diverges from the actual password
-on disk in the postgres data directory. Result: the SQL console and
-any client that reads the conn secret get "password authentication
-failed". The repair re-aligns by running ALTER USER inside the pod
-via the local trust unix socket.`,
+	Short: "Fix postgres/mysql password drift: ALTER USER inside the pod to match the conn secret",
+	Long: `Re-aligns a database that no longer accepts the password in its conn
+secret ("password authentication failed" in the SQL console and in apps) by
+running ALTER USER inside the pod. If a rotate-password was cut off half-way,
+it is finished instead (kuso also does that on its own every minute). On mysql
+this signs in with the conn secret's password, the one of an interrupted
+rotation, or the addon's root credential.`,
 	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {

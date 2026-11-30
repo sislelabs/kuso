@@ -2,16 +2,20 @@ package addons
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/lib/pq"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/util/exec"
 
 	"kuso/server/internal/kube"
 )
@@ -90,9 +94,8 @@ func rotatedConnData(kind string, data map[string][]byte, newPw string) (map[str
 }
 
 // RotateDBPassword gives a native postgres or mysql addon's app user a new
-// password: the database first, then the conn Secret, then a restart of
-// the pooler and of every env reading the Secret. If the Secret write
-// fails the database is set back, so the two never disagree.
+// password: recorded first (credential_change.go), then the database, then
+// the conn Secret, then a restart of the pooler and of every env reading it.
 func (s *Service) RotateDBPassword(ctx context.Context, project, name string) (*DBRotateResult, error) {
 	a, err := s.GetOwned(ctx, project, name)
 	if err != nil {
@@ -110,61 +113,149 @@ func (s *Service) RotateDBPassword(ctx context.Context, project, name string) (*
 		return nil, fmt.Errorf("%w: password rotation supports postgres and mysql, not %s", ErrInvalid, a.Spec.Kind)
 	}
 	ns := s.nsFor(ctx, project)
-	secrets := s.Kube.Clientset.CoreV1().Secrets(ns)
-	conn, err := secrets.Get(ctx, connSecretName(a.Name), metav1.GetOptions{})
+	ctx, cancel := detachedChange(ctx, dbChangeBudget)
+	defer cancel()
+	for {
+		ch, err := s.beginCredentialChange(ctx, ns, a.Name, credentialKindDB, a, dbChangeBudget, func() (map[string][]byte, error) {
+			conn, err := s.Kube.Clientset.CoreV1().Secrets(ns).Get(ctx, connSecretName(a.Name), metav1.GetOptions{})
+			if err != nil {
+				return nil, fmt.Errorf("read conn secret: %w", err)
+			}
+			newPw, err := randString(32)
+			if err != nil {
+				return nil, err
+			}
+			if _, err := rotatedConnData(a.Spec.Kind, conn.Data, newPw); err != nil {
+				return nil, err
+			}
+			return map[string][]byte{credKeyNew: []byte(newPw), credKeyOld: conn.Data[dbPasswordKeys[a.Spec.Kind].pass]}, nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		res, err := s.applyDBPassword(ctx, ch, a, ns)
+		if err != nil || res != nil {
+			return res, err
+		}
+		// Only an interrupted repair was left to finish; now rotate.
+	}
+}
+
+// applyDBPassword drives a recorded password change to the point where the
+// database and the conn Secret agree, and drops the record. Safe to repeat
+// from any point. The conn Secret wins over the record when something else
+// rewrote it meanwhile. A nil result means no password changed (a repair).
+func (s *Service) applyDBPassword(ctx context.Context, ch *credentialChange, a *kube.KusoAddon, ns string) (*DBRotateResult, error) {
+	connName := connSecretName(a.Name)
+	keys := dbPasswordKeys[a.Spec.Kind]
+	newPw, oldPw := ch.get(credKeyNew), ch.get(credKeyOld)
+	repair := newPw == oldPw
+	stop := ch.release
+	if repair {
+		stop = ch.finish // nothing to carry over; the next repair starts again
+	}
+	conn, err := s.Kube.Clientset.CoreV1().Secrets(ns).Get(ctx, connName, metav1.GetOptions{})
 	if err != nil {
+		stop(ctx)
 		return nil, fmt.Errorf("read conn secret: %w", err)
 	}
-	newPw, err := randString(32)
-	if err != nil {
-		return nil, err
+	user, cur := string(conn.Data[keys.user]), string(conn.Data[keys.pass])
+	if user == "" || cur == "" {
+		stop(ctx)
+		return nil, fmt.Errorf("%w: conn secret lacks %s/%s", ErrInvalid, keys.user, keys.pass)
 	}
-	data, err := rotatedConnData(a.Spec.Kind, conn.Data, newPw)
-	if err != nil {
-		return nil, err
+	superseded := cur != newPw && cur != oldPw
+	if superseded {
+		newPw = cur
 	}
-	keys := dbPasswordKeys[a.Spec.Kind]
-	user := string(conn.Data[keys.user])
-	oldPw := string(conn.Data[keys.pass])
-
-	// A mysql addon from before appRole has no admin Secret: its root shares
-	// the app password, so a leaked DSN is a root credential. Root moves with
-	// the app user there; otherwise the old password would stay a way in.
-	legacyMySQLRoot := false
-	if a.Spec.Kind == "mysql" {
-		if _, err := secrets.Get(ctx, a.Name+adminSecretSuffix, metav1.GetOptions{}); apierrors.IsNotFound(err) {
-			legacyMySQLRoot = true
-		} else if err != nil {
-			return nil, fmt.Errorf("read admin secret: %w", err)
+	legacyRoot, err := s.setDBPassword(ctx, ns, a, user, newPw, oldPw, ch.get(credKeyNew))
+	switch {
+	case err == nil:
+	case repair:
+		stop(ctx)
+		return nil, err
+	default:
+		var exit exec.CodeExitError
+		if errors.As(err, &exit) && !ch.resumed && cur == oldPw {
+			// The command ran and reported failure. Setting the password the
+			// Secret holds settles which one the database has.
+			if _, rerr := s.setDBPassword(ctx, ns, a, user, oldPw, newPw); rerr == nil {
+				ch.finish(ctx)
+				return nil, fmt.Errorf("%w (the password is unchanged)", err)
+			}
+		}
+		stop(ctx)
+		return nil, fmt.Errorf("%w: %w; whether the database took the new password is unknown. It is recorded and kuso retries every minute; repair-password retries now", ErrConflict, err)
+	}
+	if !superseded && !repair {
+		err = s.updateConnSecret(ctx, ns, connName, func(sec *corev1.Secret) (bool, error) {
+			switch string(sec.Data[keys.pass]) {
+			case newPw:
+				return false, nil
+			case oldPw:
+			default:
+				return false, fmt.Errorf("%w: %s changed while its password was rotated", ErrConflict, connName)
+			}
+			data, err := rotatedConnData(a.Spec.Kind, sec.Data, newPw)
+			if err != nil {
+				return false, err
+			}
+			sec.Data = data
+			return true, nil
+		})
+		if err != nil {
+			stop(ctx)
+			return nil, fmt.Errorf("%w: the database has the new password but writing %s failed: %w; kuso retries every minute, repair-password retries now", ErrConflict, connName, err)
 		}
 	}
-
-	set := func(pw, authPw string) error {
-		if a.Spec.Kind == "postgres" {
-			return s.alterPostgresPassword(ctx, ns, a.Name, user, pw)
-		}
-		return s.alterMySQLPassword(ctx, ns, a.Name, user, authPw, pw, legacyMySQLRoot)
-	}
-	if err := set(newPw, oldPw); err != nil {
-		return nil, err
-	}
-	upd := conn.DeepCopy()
-	upd.Data = data
-	if _, err := secrets.Update(ctx, upd, metav1.UpdateOptions{}); err != nil {
-		if rerr := set(oldPw, newPw); rerr != nil {
-			return nil, fmt.Errorf("write conn secret: %w; setting the old password back also failed (%v): the database now expects a password %s does not hold, run repair-password", err, rerr, conn.Name)
-		}
-		return nil, fmt.Errorf("write conn secret (the database password was set back, nothing changed): %w", err)
+	switch {
+	case repair:
+		ch.finish(ctx)
+		return nil, nil
+	case superseded:
+		ch.finish(ctx)
+		return nil, fmt.Errorf("%w: %s was rewritten while a rotation was unfinished; the database now has the password it holds. Rotate again", ErrConflict, connName)
 	}
 	s.restartPooler(ctx, ns, a.Name)
-	s.restartConnConsumers(ctx, ns, conn.Name)
+	s.restartConnConsumers(ctx, ns, connName)
+	ch.finish(ctx)
 
-	res := &DBRotateResult{User: user, RootRotated: legacyMySQLRoot}
-	res.Message = fmt.Sprintf("%s has a new password in %s; services using it are restarting. Sessions opened with the old password stay connected until they close.", user, conn.Name)
-	if legacyMySQLRoot {
+	res := &DBRotateResult{User: user, RootRotated: legacyRoot}
+	res.Message = fmt.Sprintf("%s has a new password in %s; services using it are restarting. Sessions opened with the old password stay connected until they close.", user, connName)
+	if legacyRoot {
 		res.Message += " This addon predates separate root credentials, so root moved to the new password too."
 	}
 	return res, nil
+}
+
+// setDBPassword makes the database expect pw for the app user. auth lists
+// the passwords it may expect now; mysql has no other way in.
+func (s *Service) setDBPassword(ctx context.Context, ns string, a *kube.KusoAddon, user, pw string, auth ...string) (legacyRoot bool, err error) {
+	if a.Spec.Kind == "postgres" {
+		return false, s.alterPostgresPassword(ctx, ns, a.Name, user, pw)
+	}
+	// A mysql addon from before appRole has no admin Secret: its root shares
+	// the app password, so a leaked DSN is a root credential. Root moves with
+	// the app user there; otherwise the old password would stay a way in.
+	admin, err := s.Kube.Clientset.CoreV1().Secrets(ns).Get(ctx, a.Name+adminSecretSuffix, metav1.GetOptions{})
+	if err != nil && !apierrors.IsNotFound(err) {
+		return false, fmt.Errorf("read admin secret: %w", err)
+	}
+	legacyRoot = err != nil
+	var logins []mysqlLogin
+	for _, p := range append(auth, pw) {
+		l := mysqlLogin{user, p}
+		if legacyRoot {
+			l.user = "root"
+		}
+		if p != "" && !slices.Contains(logins, l) {
+			logins = append(logins, l)
+		}
+	}
+	if !legacyRoot {
+		logins = append(logins, mysqlLogin{"root", string(admin.Data["ADMIN_PASSWORD"])})
+	}
+	return legacyRoot, s.alterMySQLPassword(ctx, ns, a.Name, user, pw, legacyRoot, logins)
 }
 
 // alterPostgresPassword runs ALTER ROLE inside the addon pod over the local
@@ -177,38 +268,55 @@ func (s *Service) alterPostgresPassword(ctx context.Context, ns, fqn, user, pw s
 	}
 	esc := strings.ReplaceAll(pw, "'", "''")
 	stmt := fmt.Sprintf(`ALTER ROLE %s WITH PASSWORD '%s'`, pq.QuoteIdentifier(user), esc)
-	_, stderr, err := s.execInPod(ctx, ns, pod, "postgres", []string{
-		"psql", "-v", "ON_ERROR_STOP=1", "-U", psqlUser, "-d", "postgres", "-h", "/var/run/postgresql", "-c", stmt,
-	})
+	args := []string{"psql", "-v", "ON_ERROR_STOP=1", "-U", psqlUser, "-d", "postgres"}
+	_, stderr, err := s.execInPod(ctx, ns, pod, "postgres", append(slices.Clone(args), "-h", "/var/run/postgresql", "-c", stmt))
+	if err == nil {
+		return nil
+	}
+	// Some images set PGHOST differently.
+	_, stderr2, err := s.execInPod(ctx, ns, pod, "postgres", append(args, "-c", stmt))
 	if err != nil {
-		return fmt.Errorf("set postgres password: %v: %s", err, redactSecret(stderr, pw, esc))
+		return fmt.Errorf("set postgres password: %w: %s (fallback: %s)", err, redactSecret(stderr, pw, esc), redactSecret(stderr2, pw, esc))
 	}
 	return nil
 }
 
-// alterMySQLPassword authenticates as the app user with authPw (MySQL lets
-// an account change its own password, so no root credential is needed) and
-// sets pw. withRoot also moves root, for addons whose root shares it.
-func (s *Service) alterMySQLPassword(ctx context.Context, ns, fqn, user, authPw, pw string, withRoot bool) error {
+type mysqlLogin struct{ user, pw string }
+
+// alterMySQLPassword sets the app user's password, trying each login until
+// the server accepts one (an account may change its own password, so the app
+// user will do). withRoot also moves root, for addons whose root shares it.
+func (s *Service) alterMySQLPassword(ctx context.Context, ns, fqn, user, pw string, withRoot bool, logins []mysqlLogin) error {
 	lit := func(v string) string {
 		return "'" + strings.ReplaceAll(strings.ReplaceAll(v, `\`, `\\`), "'", `\'`) + "'"
 	}
-	authUser := user
-	stmt := "ALTER USER CURRENT_USER() IDENTIFIED BY " + lit(pw)
-	if withRoot {
-		authUser = "root"
-		stmt = fmt.Sprintf("ALTER USER %s@'%%' IDENTIFIED BY %[2]s; ALTER USER IF EXISTS 'root'@'%%' IDENTIFIED BY %[2]s; ALTER USER IF EXISTS 'root'@'localhost' IDENTIFIED BY %[2]s",
-			lit(user), lit(pw))
+	secrets := []string{pw}
+	for _, l := range logins {
+		secrets = append(secrets, l.pw)
 	}
-	// The password travels as a positional argument, not inside the -c
-	// script, so it never needs shell quoting.
-	_, stderr, err := s.execInPod(ctx, ns, fqn+"-0", "mysql", []string{
-		"sh", "-c", `MYSQL_PWD="$1" mysql -h 127.0.0.1 -u "$2" -e "$3"`, "sh", authPw, authUser, stmt,
-	})
-	if err != nil {
-		return fmt.Errorf("set mysql password: %v: %s", err, redactSecret(stderr, pw, authPw))
+	err := fmt.Errorf("%w: no password to sign in with", ErrInvalid)
+	for _, l := range logins {
+		stmt := fmt.Sprintf("ALTER USER %s@'%%' IDENTIFIED BY %s", lit(user), lit(pw))
+		switch {
+		case withRoot:
+			stmt += fmt.Sprintf("; ALTER USER IF EXISTS 'root'@'%%' IDENTIFIED BY %[1]s; ALTER USER IF EXISTS 'root'@'localhost' IDENTIFIED BY %[1]s", lit(pw))
+		case l.user == user:
+			stmt = "ALTER USER CURRENT_USER() IDENTIFIED BY " + lit(pw)
+		}
+		// The password travels as a positional argument, not inside the -c
+		// script, so it never needs shell quoting.
+		_, stderr, xerr := s.execInPod(ctx, ns, fqn+"-0", "mysql", []string{
+			"sh", "-c", `MYSQL_PWD="$1" mysql -h 127.0.0.1 -u "$2" -e "$3"`, "sh", l.pw, l.user, stmt,
+		})
+		if xerr == nil {
+			return nil
+		}
+		err = fmt.Errorf("set mysql password: %w: %s", xerr, redactSecret(stderr, secrets...))
+		if !strings.Contains(stderr, "ERROR 1045") {
+			return err
+		}
 	}
-	return nil
+	return err
 }
 
 // restartPooler rolls the PgBouncer Deployment, whose userlist is rendered
