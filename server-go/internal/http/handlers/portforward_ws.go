@@ -6,7 +6,12 @@ package handlers
 // any local tool against a cluster-internal database without the
 // addon being publicly reachable.
 //
-//	GET /ws/projects/{project}/addons/{addon}/portforward
+//	GET /ws/projects/{project}/addons/{addon}/portforward[?target=&port=]
+//
+// Without a target the tunnel goes to the addon's own Service on its first
+// port. target names one of the addon's other Services ("<addon>-pooler")
+// or pods ("<addon>-0.<addon>") as its conn Secret spells them, and port a
+// port it declares.
 //
 // The kuso server fronts the kube `pods/portforward` subresource so
 // the browser/CLI never needs cluster credentials. Each WS connection
@@ -29,6 +34,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -37,6 +43,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/gorilla/websocket"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/transport/spdy"
@@ -64,7 +71,9 @@ type PortForwardWSHandler struct {
 	active map[string]int
 }
 
-const maxPortForwardsPerUser = 8
+// One stream is one TCP connection, so this has to fit an app's connection
+// pools (`kuso dev`), not just a few psql tabs.
+const maxPortForwardsPerUser = 64
 
 // Mount registers the route on the public router (the WS handler
 // rolls its own JWT + admin gate, like the logs/terminal WS).
@@ -97,7 +106,17 @@ func (h *PortForwardWSHandler) PortForward(w http.ResponseWriter, r *http.Reques
 
 	// Resolve the addon's Service: pick the Ready pod + targetPort.
 	rctx, rcancel := context.WithTimeout(r.Context(), 10*time.Second)
-	ns, podName, port, ownerProject, err := h.resolveAddonTarget(rctx, project, addon)
+	want := addonTarget{Host: r.URL.Query().Get("target")}
+	if p := r.URL.Query().Get("port"); p != "" {
+		n, perr := strconv.ParseUint(p, 10, 16)
+		if perr != nil || n == 0 {
+			rcancel()
+			writeErr(w, http.StatusBadRequest, "port must be 1-65535")
+			return
+		}
+		want.Port = int32(n)
+	}
+	ns, podName, port, ownerProject, err := h.resolveAddonTarget(rctx, project, addon, want)
 	rcancel()
 	if err != nil {
 		// An addon that doesn't exist under this project — including a
@@ -106,6 +125,10 @@ func (h *PortForwardWSHandler) PortForward(w http.ResponseWriter, r *http.Reques
 		// resource, so existence isn't leaked.
 		if errors.Is(err, addons.ErrNotFound) {
 			writeErr(w, http.StatusNotFound, err.Error())
+			return
+		}
+		if errors.Is(err, errAddonTarget) {
+			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
 		// 503: a present-but-unhealthy addon is "not available right
@@ -192,10 +215,20 @@ func (h *PortForwardWSHandler) PortForward(w http.ResponseWriter, r *http.Reques
 	)
 }
 
+// addonTarget picks one of an addon's endpoints; the zero value is its own
+// Service's first port.
+type addonTarget struct {
+	Host string
+	Port int32
+}
+
+// errAddonTarget is a target or port the addon does not own.
+var errAddonTarget = errors.New("not an endpoint of this addon")
+
 // resolveAddonTarget finds the namespace, a Ready pod, and the
-// container target port for an addon. The Service for an addon is
-// named after the addon CR (e.g. "distill-db"); we read its selector
-// + first port and list pods matching.
+// container target port for an addon endpoint. The Service for an addon
+// is named after the addon CR (e.g. "distill-db"); we read its selector
+// + ports and list pods matching.
 //
 // Ownership: the addon CR is fetched via GetOwned, which verifies the
 // resolved CR's spec.project matches the URL's project. A raw
@@ -204,7 +237,9 @@ func (h *PortForwardWSHandler) PortForward(w http.ResponseWriter, r *http.Reques
 // passing addon="foo-bar-pg" would otherwise tunnel straight into
 // foo-bar's database. The returned ownerProject is the CR's actual
 // owner (for the audit trail), never the caller-supplied URL param.
-func (h *PortForwardWSHandler) resolveAddonTarget(ctx context.Context, project, addon string) (ns, podName string, port int32, ownerProject string, err error) {
+// Any other Service or pod must carry this addon's label for the same
+// reason: "foo-pg-x" is also how another addon's Service may be named.
+func (h *PortForwardWSHandler) resolveAddonTarget(ctx context.Context, project, addon string, want addonTarget) (ns, podName string, port int32, ownerProject string, err error) {
 	cr, err := h.Svc.GetOwned(ctx, project, addon)
 	if err != nil {
 		return "", "", 0, "", err
@@ -218,20 +253,66 @@ func (h *PortForwardWSHandler) resolveAddonTarget(ctx context.Context, project, 
 	ns = h.Svc.NamespaceFor(ctx, project)
 	fqn := cr.Name
 
-	svc, err := h.Kube.Clientset.CoreV1().Services(ns).Get(ctx, fqn, metav1.GetOptions{})
-	if err != nil {
-		return "", "", 0, "", fmt.Errorf("get service %s/%s: %w", ns, fqn, err)
+	svcName, pod := fqn, ""
+	if want.Host != "" {
+		svcName = want.Host
+		if p, rest, ok := strings.Cut(want.Host, "."); ok {
+			pod, svcName = p, rest
+		}
 	}
+	services := h.Kube.Clientset.CoreV1().Services(ns)
+	svc, err := services.Get(ctx, svcName, metav1.GetOptions{})
+	if want.Host == "" && apierrors.IsNotFound(err) {
+		// HA Postgres is a CloudNativePG cluster: only -rw, -ro and -r.
+		svc, err = services.Get(ctx, fqn+"-rw", metav1.GetOptions{})
+	}
+	if err != nil {
+		if want.Host != "" && apierrors.IsNotFound(err) {
+			return "", "", 0, "", fmt.Errorf("%w: %s", errAddonTarget, want.Host)
+		}
+		return "", "", 0, "", fmt.Errorf("get service %s/%s: %w", ns, svcName, err)
+	}
+	if svc.Name != fqn && !labelledForAddon(svc.Labels, fqn) {
+		return "", "", 0, "", fmt.Errorf("%w: %s", errAddonTarget, want.Host)
+	}
+
+	if pod != "" {
+		p, perr := h.Kube.Clientset.CoreV1().Pods(ns).Get(ctx, pod, metav1.GetOptions{})
+		if apierrors.IsNotFound(perr) || perr == nil && !labelledForAddon(p.Labels, fqn) {
+			return "", "", 0, "", fmt.Errorf("%w: %s", errAddonTarget, want.Host)
+		}
+		if perr != nil {
+			return "", "", 0, "", fmt.Errorf("get pod %s: %w", pod, perr)
+		}
+		if p.Status.Phase != corev1.PodRunning || !isPodReady(p) {
+			return "", "", 0, "", fmt.Errorf("pod %s is not Ready", pod)
+		}
+		for _, c := range p.Spec.Containers {
+			for _, cp := range c.Ports {
+				if want.Port == 0 || cp.ContainerPort == want.Port {
+					return ns, p.Name, cp.ContainerPort, ownerProject, nil
+				}
+			}
+		}
+		return "", "", 0, "", fmt.Errorf("%w: pod %s has no port %d", errAddonTarget, pod, want.Port)
+	}
+
 	if len(svc.Spec.Ports) == 0 {
-		return "", "", 0, "", fmt.Errorf("service %s has no ports", fqn)
+		return "", "", 0, "", fmt.Errorf("service %s has no ports", svc.Name)
 	}
 	// targetPort is what the pod listens on; that's the port-forward
 	// target. When it's a name (e.g. "postgres") we need to resolve
-	// it against the pod's container port — pickPodForService does
-	// that lookup at the same time as picking the pod.
+	// it against the pod's container port.
 	tp := svc.Spec.Ports[0].TargetPort
+	if want.Port != 0 {
+		i := slices.IndexFunc(svc.Spec.Ports, func(p corev1.ServicePort) bool { return p.Port == want.Port })
+		if i < 0 {
+			return "", "", 0, "", fmt.Errorf("%w: service %s has no port %d", errAddonTarget, svc.Name, want.Port)
+		}
+		tp = svc.Spec.Ports[i].TargetPort
+	}
 	if len(svc.Spec.Selector) == 0 {
-		return "", "", 0, "", fmt.Errorf("service %s has no selector (headless?) — cannot resolve a pod", fqn)
+		return "", "", 0, "", fmt.Errorf("service %s has no selector (headless?) — cannot resolve a pod", svc.Name)
 	}
 	sel := labelSelector(svc.Spec.Selector)
 	pods, err := h.Kube.Clientset.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{LabelSelector: sel})
@@ -250,13 +331,19 @@ func (h *PortForwardWSHandler) resolveAddonTarget(ctx context.Context, project, 
 		}
 	}
 	if chosen == nil {
-		return "", "", 0, "", fmt.Errorf("no Ready pod for service %s", fqn)
+		return "", "", 0, "", fmt.Errorf("no Ready pod for service %s", svc.Name)
 	}
 	resolved, err := resolveTargetPort(chosen, tp)
 	if err != nil {
 		return "", "", 0, "", err
 	}
 	return ns, chosen.Name, resolved, ownerProject, nil
+}
+
+// labelledForAddon reports whether an object belongs to the addon CR fqn:
+// the chart's label, or CloudNativePG's on what it creates for an HA one.
+func labelledForAddon(labels map[string]string, fqn string) bool {
+	return labels["kuso.sislelabs.com/addon"] == fqn || labels["cnpg.io/cluster"] == fqn
 }
 
 // openPortForwardStreams opens a single TCP-equivalent stream pair on
