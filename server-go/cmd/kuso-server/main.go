@@ -89,6 +89,7 @@ import (
 	"kuso/server/internal/updater"
 	"kuso/server/internal/uptime"
 	"kuso/server/internal/version"
+	"kuso/server/internal/volbackup"
 	"kuso/server/internal/vulnscan"
 )
 
@@ -1700,6 +1701,7 @@ func main() {
 						serverstate.LoopLogship,
 						serverstate.LoopAlerts,
 						serverstate.LoopBackupHealth,
+						serverstate.LoopVolumeBackup,
 						serverstate.LoopIncidents,
 						serverstate.LoopAutoRemediate,
 						serverstate.LoopUptime,
@@ -1904,6 +1906,16 @@ func main() {
 					Notify:    notifyDisp,
 					Namespace: *namespace,
 					Logger:    logger.With("component", "backupwatch"),
+				}).Run(workCtx)
+			})
+			serverstate.RegisterLoop(serverstate.LoopVolumeBackup, volbackup.MaxTick)
+			goSafe(logger, "volbackup", func() {
+				(&volbackup.Reconciler{
+					Kube:      kubeClient,
+					Namespace: *namespace,
+					Notify:    notifyDisp,
+					Logger:    logger.With("component", "volbackup"),
+					Beat:      func() { serverstate.LoopHeartbeat(serverstate.LoopVolumeBackup) },
 				}).Run(workCtx)
 			})
 			goSafe(logger, "clusterstate", func() {

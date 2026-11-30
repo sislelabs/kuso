@@ -1,5 +1,5 @@
 import { api } from "@/lib/api-client";
-import type { DomainRules, KusoEnvVar, KusoEnvironment, KusoService } from "@/types/projects";
+import type { DomainRules, KusoEnvVar, KusoEnvironment, KusoService, KusoVolumeBackup } from "@/types/projects";
 
 export async function getService(project: string, service: string): Promise<KusoService> {
   return api(`/api/projects/${encodeURIComponent(project)}/services/${encodeURIComponent(service)}`);
@@ -533,6 +533,8 @@ export interface VolumePatch {
   sizeGi?: number;
   storageClass?: string;
   accessMode?: string;
+  // Omitted keeps the saved setting; enabled:false turns it off.
+  backup?: KusoVolumeBackup;
 }
 
 export async function patchService(

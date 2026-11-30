@@ -12,6 +12,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
+	kubefake "k8s.io/client-go/kubernetes/fake"
 
 	"kuso/server/internal/kube"
 )
@@ -224,7 +225,7 @@ func fakeKube(t *testing.T, objs ...*unstructured.Unstructured) *kube.Client {
 			t.Fatalf("seed %s/%s: %v", o.GetKind(), o.GetName(), err)
 		}
 	}
-	return &kube.Client{Dynamic: dyn}
+	return &kube.Client{Dynamic: dyn, Clientset: kubefake.NewSimpleClientset()}
 }
 
 func svcCR(namespace, name string, spec map[string]any) *unstructured.Unstructured {
@@ -261,11 +262,8 @@ func vol(name, mountPath string) map[string]any {
 	return map[string]any{"name": name, "mountPath": mountPath}
 }
 
-// TestComputeServiceVolumes verifies that services declaring spec.volumes
-// surface as uncovered rows (covered=false, healthy=true) while services
-// with no volumes are omitted — the core "green banner while PVC data is
-// unprotected" fix. Every row is healthy (a coverage gap is surfaced, not
-// paged on), so this never changes alerting behavior.
+// A service with volumes nobody backs up is listed and is not healthy; one
+// with no volumes is left out.
 func TestComputeServiceVolumes(t *testing.T) {
 	t.Parallel()
 	kc := fakeKube(t,
@@ -273,51 +271,38 @@ func TestComputeServiceVolumes(t *testing.T) {
 			"project": "alpha",
 			"volumes": []any{vol("uploads", "/data/uploads")},
 		}),
-		svcCR("kuso", "api", map[string]any{
-			"project": "alpha",
-			// no volumes → omitted
-		}),
+		svcCR("kuso", "api", map[string]any{"project": "alpha"}),
 		svcCR("kuso", "worker", map[string]any{
 			"project": "alpha",
 			"volumes": []any{vol("cache", "/var/cache"), vol("state", "/var/lib/state")},
 		}),
 	)
 	rows, complete := ComputeServiceVolumes(context.Background(), kc, "kuso")
-	if !complete {
-		t.Fatalf("expected complete evaluation, got incomplete")
+	if !complete || len(rows) != 2 {
+		t.Fatalf("complete=%v rows=%+v, want web and worker", complete, rows)
 	}
 	byName := map[string]ServiceVolumeBackupStatus{}
 	for _, r := range rows {
 		byName[r.Service] = r
 	}
-	if _, ok := byName["api"]; ok {
-		t.Errorf("service with no volumes must be omitted; got a row for 'api'")
+	web := byName["web"]
+	if web.Covered || web.ScheduleConfigured || web.Healthy || web.Project != "alpha" {
+		t.Errorf("an unscheduled volume must be uncovered and unhealthy: %+v", web)
 	}
-	web, ok := byName["web"]
-	if !ok {
-		t.Fatalf("expected a row for 'web'")
+	if len(web.Volumes) != 1 || web.Volumes[0] != "uploads" || len(web.Items) != 1 || !web.Items[0].Unprotected {
+		t.Errorf("web volumes = %v, items = %+v", web.Volumes, web.Items)
 	}
-	if web.Covered || web.ScheduleConfigured {
-		t.Errorf("web must be uncovered/unscheduled (no mechanism exists): %+v", web)
+	if !strings.Contains(web.Detail, "no backup schedule") {
+		t.Errorf("web.Detail must name the gap: %q", web.Detail)
 	}
-	if !web.Healthy {
-		t.Errorf("web must be healthy (coverage gap surfaces, not pages): %+v", web)
+	if byName["worker"].VolumeCount != 2 {
+		t.Errorf("worker.VolumeCount = %d, want 2", byName["worker"].VolumeCount)
 	}
-	if web.Project != "alpha" {
-		t.Errorf("web.Project = %q, want alpha", web.Project)
+	if ServiceVolumesHealthy(rows) {
+		t.Error("the rollup must not be healthy with uncovered volumes")
 	}
-	if len(web.Volumes) != 1 || web.Volumes[0] != "uploads" || web.VolumeCount != 1 {
-		t.Errorf("web volumes = %v (count %d), want [uploads]/1", web.Volumes, web.VolumeCount)
-	}
-	if !strings.Contains(web.Detail, "not protected") && !strings.Contains(web.Detail, "no scheduled backup") {
-		t.Errorf("web.Detail must name the coverage gap: %q", web.Detail)
-	}
-	worker := byName["worker"]
-	if worker.VolumeCount != 2 {
-		t.Errorf("worker.VolumeCount = %d, want 2", worker.VolumeCount)
-	}
-	if !ServiceVolumesHealthy(rows) {
-		t.Errorf("ServiceVolumesHealthy must be true — every row is healthy by design")
+	if got := FailingVolumes(rows); len(got) != 0 {
+		t.Errorf("a volume nobody scheduled is not an alert: %+v", got)
 	}
 }
 
@@ -356,19 +341,6 @@ func TestComputeServiceVolumesNilClient(t *testing.T) {
 	rows, complete := ComputeServiceVolumes(context.Background(), nil, "kuso")
 	if len(rows) != 0 || !complete {
 		t.Errorf("nil client: rows=%v complete=%v, want []/true", rows, complete)
-	}
-}
-
-// TestServiceVolumesUncoveredDetail locks the honesty message: it must
-// name the specific volumes and state plainly that the data is NOT backed
-// up by kuso — the whole point of the visibility fix.
-func TestServiceVolumesUncoveredDetail(t *testing.T) {
-	t.Parallel()
-	got := serviceVolumesUncoveredDetail([]string{"uploads", "state"})
-	for _, want := range []string{"uploads", "state", "no scheduled backup", "NOT protected"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("detail = %q, want substring %q", got, want)
-		}
 	}
 }
 

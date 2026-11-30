@@ -58,13 +58,17 @@ func newServiceVolumeCmd() *cobra.Command {
 				return nil
 			}
 			t := tablewriter.NewWriter(os.Stdout)
-			t.SetHeader([]string{"NAME", "MOUNT", "SIZE", "STORAGE CLASS", "ACCESS MODE"})
+			t.SetHeader([]string{"NAME", "MOUNT", "SIZE", "STORAGE CLASS", "ACCESS MODE", "BACKUP"})
 			for _, v := range vols {
 				size := "default"
 				if v.SizeGi > 0 {
 					size = strconv.Itoa(v.SizeGi) + "Gi"
 				}
-				t.Append([]string{v.Name, v.MountPath, size, orDash(v.StorageClass), orDash(v.AccessMode)})
+				backup := "off"
+				if v.Backup != nil && v.Backup.Enabled {
+					backup = v.Backup.Schedule
+				}
+				t.Append([]string{v.Name, v.MountPath, size, orDash(v.StorageClass), orDash(v.AccessMode), backup})
 			}
 			t.Render()
 			return nil
@@ -148,13 +152,13 @@ Prompts for confirmation unless --yes.`,
 			if err := checkRespErr(resp, err); err != nil {
 				return fmt.Errorf("remove volume: %w", err)
 			}
-			fmt.Printf("volume %s removed from %s/%s (PVC kept)\n", args[2], args[0], args[1])
+			fmt.Printf("volume %s removed from %s/%s (PVC and stored backups kept)\n", args[2], args[0], args[1])
 			return nil
 		},
 	}
 	rm.Flags().BoolVarP(&serviceVolumeRmYes, "yes", "y", false, "skip the confirmation prompt")
 
-	group.AddCommand(list, add, rm)
+	group.AddCommand(list, add, rm, newServiceVolumeBackupCmd())
 	return group
 }
 

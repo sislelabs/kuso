@@ -84,6 +84,7 @@ const (
 	LoopCronWatch      = "cronwatch"
 	LoopPkgUpdates     = "pkgupdates"
 	LoopBackupHealth   = "backuphealth"
+	LoopVolumeBackup   = "volbackup"
 	LoopIncidents      = "incidents"
 	LoopAutoRemediate  = "auto-remediate"
 	LoopLogship        = "logship"

@@ -790,7 +790,7 @@ func mountAuthenticatedRoutes(
 		(&httphandlers.ImportComposeHandler{Logger: d.Logger}).Mount(r)
 		// App marketplace — read-only catalog + render. The UI/CLI feed
 		// the rendered kuso.yaml back through POST /api/projects/{p}/apply.
-		(&httphandlers.MarketplaceHandler{Logger: d.Logger}).Mount(r)
+		(&httphandlers.MarketplaceHandler{Logger: d.Logger, Kube: d.Kube, Namespace: d.Namespace}).Mount(r)
 		if bootstrapH != nil {
 			bootstrapH.MountAdmin(r)
 		}

@@ -435,7 +435,16 @@ export function ServiceSettingsPanel({ project, service, svc, env }: Props) {
             <ScaleSection state={state} setState={setState} environments={serviceEnvCount} />
             <SleepSection state={state} setState={setState} />
             <PlacementSection state={state} setState={setState} />
-            <VolumesSection state={state} setState={setState} existingVolumes={baseline.volumes} />
+            <VolumesSection
+              state={state}
+              setState={setState}
+              existingVolumes={baseline.volumes}
+              project={project}
+              service={service}
+              envName={envName}
+              canWrite={canWrite}
+              canDownload={canExec}
+            />
             <BuildSection state={state} setState={setState} project={project} canExec={canExec} />
             <DeploySection project={project} service={service} state={state} setState={setState} canExec={canExec} />
             <ReleaseSection state={state} setState={setState} canExec={canExec} />

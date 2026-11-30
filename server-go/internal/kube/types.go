@@ -529,6 +529,48 @@ type KusoVolume struct {
 	SizeGi       int    `json:"sizeGi,omitempty"`
 	StorageClass string `json:"storageClass,omitempty"`
 	AccessMode   string `json:"accessMode,omitempty"` // RWO|RWX, default RWO
+	// Backup schedules backups of the volume's contents. Only the
+	// production env carries it (VolumesForEnv).
+	Backup *KusoVolumeBackup `json:"backup,omitempty"`
+}
+
+// KusoVolumeBackup schedules encrypted backups of one service volume.
+type KusoVolumeBackup struct {
+	Enabled bool `json:"enabled"`
+	// Schedule is a 5-field cron expression in UTC.
+	Schedule string `json:"schedule,omitempty"`
+	// RetentionDays prunes older backups; 0 keeps them forever, nil is 14.
+	RetentionDays *int `json:"retentionDays,omitempty"`
+	// StopDuring stops the service while its volume is copied.
+	StopDuring bool `json:"stopDuring,omitempty"`
+}
+
+// VolumesForEnv is what an env CR carries of its service's volumes. A
+// schedule belongs to production: a preview or an env clone would back up
+// throwaway data on a schedule nobody asked for.
+func VolumesForEnv(vols []KusoVolume, production bool) []KusoVolume {
+	if production || len(vols) == 0 {
+		return vols
+	}
+	out := make([]KusoVolume, len(vols))
+	for i, v := range vols {
+		v.Backup = nil
+		out[i] = v
+	}
+	return out
+}
+
+// AnnVolumeHold is set on an env while kuso keeps it stopped for a volume
+// backup or restore. spec.stopped then is the pause, not the user's choice.
+const AnnVolumeHold = "kuso.sislelabs.com/volume-hold"
+
+// IsProductionEnv reports whether e is its service's production env. Env
+// group clones also carry kind=production, so the env label decides.
+func IsProductionEnv(e *KusoEnvironment) bool {
+	if g := e.Labels[LabelEnv]; g != "" {
+		return g == "production"
+	}
+	return e.Spec.Kind == "production"
 }
 
 type KusoDomain struct {

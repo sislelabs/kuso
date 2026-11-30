@@ -14,10 +14,14 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
 	"kuso/server/internal/addons"
 	"kuso/server/internal/audit"
+	"kuso/server/internal/backup"
+	"kuso/server/internal/kube"
 	"kuso/server/internal/pitr"
+	"kuso/server/internal/volbackup"
 )
 
 // Backups of a deleted project or addon, and a live addon's same-name
@@ -32,10 +36,11 @@ import (
 // BackupOrphan is one prefix holding objects no live addon owns.
 type BackupOrphan struct {
 	Project string `json:"project"`
-	Addon   string `json:"addon"`
-	// Reason: "addon-deleted" (no live addon of that name in that
-	// project) or "predecessor" (objects older than the live addon that
-	// its owner marker doesn't claim).
+	// Addon is ".volumes/<environment>" for service volume backups.
+	Addon string `json:"addon"`
+	// Reason: "addon-deleted" or "environment-deleted" (no live owner of
+	// that name in that project), or "predecessor" (objects older than the
+	// live owner that its marker doesn't claim).
 	Reason  string    `json:"reason"`
 	Objects int       `json:"objects"`
 	Bytes   int64     `json:"bytes"`
@@ -85,8 +90,12 @@ func (s orphanScanner) orphanKeys(ctx context.Context, project, addon string) (k
 		return nil, orphan, err
 	}
 	orphan.Reason = "predecessor"
+	_, isVolumes := volumeOrphanEnv(addon)
 	if !live {
 		orphan.Reason = "addon-deleted"
+		if isVolumes {
+			orphan.Reason = "environment-deleted"
+		}
 	}
 	prefix := project + "/" + addon + "/"
 	p := s3.NewListObjectsV2Paginator(s.cli, &s3.ListObjectsV2Input{Bucket: aws.String(s.bucket), Prefix: aws.String(prefix)})
@@ -97,7 +106,11 @@ func (s orphanScanner) orphanKeys(ctx context.Context, project, addon string) (k
 		}
 		for _, o := range page.Contents {
 			key := aws.ToString(o.Key)
-			taken := backupObjectTime(prefix, key, aws.ToTime(o.LastModified))
+			stampPrefix := prefix
+			if isVolumes {
+				stampPrefix = key[:strings.LastIndex(key, "/")+1]
+			}
+			taken := backupObjectTime(stampPrefix, key, aws.ToTime(o.LastModified))
 			if live && (isOwnerMarkerKey(key) || own.owns(taken)) {
 				continue
 			}
@@ -188,6 +201,25 @@ func (s orphanScanner) scan(ctx context.Context) ([]BackupOrphan, error) {
 			return nil, err
 		}
 		for _, a := range addonNames {
+			if a == backup.VolumeSegment() {
+				if reservedBackupProject(p) {
+					continue
+				}
+				envs, err := s.childPrefixes(ctx, p+"/"+a+"/")
+				if err != nil {
+					return nil, err
+				}
+				for _, e := range envs {
+					_, o, err := s.orphanKeys(ctx, p, a+"/"+e)
+					if err != nil {
+						return nil, fmt.Errorf("%s/%s/%s: %w", p, a, e, err)
+					}
+					if o.Objects > 0 {
+						out = append(out, o)
+					}
+				}
+				continue
+			}
 			stale, err := s.droppedDBSeries(ctx, p, a)
 			if err != nil {
 				return nil, fmt.Errorf("%s/%s: %w", p, a, err)
@@ -237,6 +269,16 @@ func (h *BackupsHandler) orphanScanner(ctx context.Context) (orphanScanner, erro
 		return orphanScanner{}, err
 	}
 	return orphanScanner{cli: cli, bucket: bucket, owner: func(ctx context.Context, project, addon string) (backupOwnership, bool, bool, error) {
+		if env, ok := volumeOrphanEnv(addon); ok {
+			t, err := h.volumeEnvTarget(ctx, project, env)
+			if apierrors.IsNotFound(err) {
+				return backupOwnership{}, false, false, nil
+			}
+			if err != nil {
+				return backupOwnership{}, false, false, err
+			}
+			return h.volumeOwnership(ctx, cli, bucket, t), true, false, nil
+		}
 		cr, _, err := h.ownedAddon(ctx, project, addon)
 		if errors.Is(err, addons.ErrNotFound) {
 			return backupOwnership{}, false, false, nil
@@ -298,6 +340,25 @@ func (h *BackupsHandler) ListOrphanBackups(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, out)
 }
 
+// volumeOrphanEnv returns the env CR of a volume backup prefix, which orphans
+// name as the addon ".volumes/<env>".
+func volumeOrphanEnv(addon string) (string, bool) {
+	env, ok := strings.CutPrefix(addon, backup.VolumeSegment()+"/")
+	return env, ok && env != ""
+}
+
+// volumeEnvTarget reads the live env CR of a volume prefix.
+func (h *BackupsHandler) volumeEnvTarget(ctx context.Context, project, env string) (volbackup.Target, error) {
+	e, err := h.Kube.GetKusoEnvironment(ctx, h.projectNamespace(ctx, project), env)
+	if err != nil {
+		return volbackup.Target{}, err
+	}
+	if e.Spec.Project != project {
+		return volbackup.Target{}, apierrors.NewNotFound(kube.GVREnvironments.GroupResource(), env)
+	}
+	return volbackup.Target{Project: project, Env: e}, nil
+}
+
 // PurgeOrphanRequest names one prefix to purge. Confirm must echo
 // "<project>/<addon>".
 type PurgeOrphanRequest struct {
@@ -315,7 +376,11 @@ func (h *BackupsHandler) PurgeOrphanBackups(w http.ResponseWriter, r *http.Reque
 		writeErr(w, http.StatusBadRequest, "project and addon required")
 		return
 	}
-	if strings.ContainsAny(req.Project+req.Addon, "/\x00") || strings.Contains(req.Project+req.Addon, "..") || reservedBackupProject(req.Project) {
+	name := req.Addon
+	if env, ok := volumeOrphanEnv(req.Addon); ok {
+		name = env
+	}
+	if strings.ContainsAny(req.Project+name, "/\x00") || strings.Contains(req.Project+req.Addon, "..") || reservedBackupProject(req.Project) {
 		writeErr(w, http.StatusBadRequest, "invalid project or addon")
 		return
 	}

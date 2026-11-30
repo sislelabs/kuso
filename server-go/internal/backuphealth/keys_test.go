@@ -87,7 +87,7 @@ func TestTick_UnexportedKeysAlert(t *testing.T) {
 		cpKey,
 	)
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
-		map[schema.GroupVersionResource]string{kube.GVRProjects: "KusoProjectList", kube.GVRAddons: "KusoAddonList"})
+		map[schema.GroupVersionResource]string{kube.GVRProjects: "KusoProjectList", kube.GVRAddons: "KusoAddonList", kube.GVRServices: "KusoServiceList"})
 	kc := &kube.Client{Clientset: cs, Dynamic: dyn}
 	w := newProcess(kc)
 	w.tick(ctx)

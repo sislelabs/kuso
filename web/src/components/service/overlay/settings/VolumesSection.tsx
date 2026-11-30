@@ -4,7 +4,9 @@ import { HardDrive, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useStorageClasses } from "@/features/services";
+import { useVolumeBackupStatus } from "@/features/services/volumeBackups";
 import { cn } from "@/lib/utils";
+import { VolumeBackupList, VolumeBackupSettings } from "./VolumeBackups";
 import { Section, Field, Segmented, Callout, monoInputClass, type SectionProps, type VolumeRow } from "./_primitives";
 
 const ACCESS_MODES = [
@@ -19,7 +21,20 @@ export function VolumesSection({
   state,
   setState,
   existingVolumes,
-}: SectionProps & { existingVolumes: VolumeRow[] }) {
+  project,
+  service,
+  envName,
+  canWrite,
+  canDownload,
+}: SectionProps & {
+  existingVolumes: VolumeRow[];
+  project: string;
+  service: string;
+  envName: string;
+  canWrite: boolean;
+  canDownload: boolean;
+}) {
+  const backups = useVolumeBackupStatus(project, service, envName, existingVolumes.length > 0);
   const hasNew = state.volumes.some((v) => !existingVolumes.some((e) => e.name === v.name));
   const classes = useStorageClasses(hasNew);
   const add = () =>
@@ -44,7 +59,7 @@ export function VolumesSection({
       icon={HardDrive}
       status={state.volumes.length === 0 ? "None" : `${state.volumes.length} volume${state.volumes.length === 1 ? "" : "s"}`}
       description="Persistent disks mounted into every pod. Use them for SQLite, uploads or anything that must survive a restart."
-      footerNote="Adding or resizing a volume redeploys the service."
+      footerNote="Adding or resizing a volume redeploys the service. Backup settings don't."
     >
       {state.volumes.length === 0 ? (
         <p className="text-xs text-[var(--text-tertiary)]">No volumes. Pods start with an empty filesystem on every deploy.</p>
@@ -116,6 +131,17 @@ export function VolumesSection({
                     </p>
                   )
                 )}
+                <VolumeBackupSettings id={`vol-backup-${i}`} value={v.backup} onChange={(backup) => update(i, { backup })} />
+                {saved && backups.data && (
+                  <VolumeBackupList
+                    volume={{ project, service, volume: v.name, env: envName }}
+                    state={backups.data.production ? backups.data.volumes.find((b) => b.volume === v.name) : undefined}
+                    storageConfigured={backups.data.storageConfigured}
+                    existing={existingVolumes.map((e) => e.name)}
+                    canWrite={canWrite}
+                    canDownload={canDownload}
+                  />
+                )}
               </div>
             );
           })}
@@ -124,7 +150,7 @@ export function VolumesSection({
       {removedSaved.length > 0 && (
         <Callout tone="warning">
           Removing <span className="font-mono">{removedSaved.map((r) => r.name).join(", ")}</span> unmounts it. The disk
-          and its data are kept but nothing mounts it any more.
+          and its data are kept but nothing mounts it any more, and its scheduled backups stop.
         </Callout>
       )}
       <Button type="button" variant="outline" size="xs" onClick={add}>
