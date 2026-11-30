@@ -95,8 +95,8 @@ is not a terminal).`,
 		if err != nil {
 			return fmt.Errorf("apply: %w", err)
 		}
-		if resp.StatusCode() >= 400 {
-			return fmt.Errorf("apply failed (%d): %s", resp.StatusCode(), resp.String())
+		if err := checkRespErr(resp, nil); err != nil {
+			return fmt.Errorf("apply failed: %w", err)
 		}
 		return printApplyResult(resp.Body(), applyDryRun)
 	},
@@ -111,8 +111,8 @@ func confirmApplyDeletes(project string, body []byte) error {
 	if err != nil {
 		return fmt.Errorf("plan: %w", err)
 	}
-	if resp.StatusCode() >= 400 {
-		return fmt.Errorf("plan failed (%d): %s", resp.StatusCode(), resp.String())
+	if err := checkRespErr(resp, nil); err != nil {
+		return fmt.Errorf("plan failed: %w", err)
 	}
 	var plan applyPlan
 	if err := json.Unmarshal(resp.Body(), &plan); err != nil {

@@ -16,6 +16,10 @@ func enforceArgContracts(root *cobra.Command) {
 	walk = func(c *cobra.Command) {
 		if c != root && c.HasSubCommands() && !c.Runnable() {
 			c.Args = unknownSubcommand
+			if c.Annotations == nil {
+				c.Annotations = map[string]string{}
+			}
+			c.Annotations[groupOnly] = "1"
 			c.RunE = func(cmd *cobra.Command, _ []string) error { return cmd.Help() }
 		} else if c.Runnable() && c.Args != nil && c.Annotations[argsUsageWrapped] == "" {
 			c.Args = withUsageLine(c.Args)
@@ -46,7 +50,11 @@ func unknownSubcommand(cmd *cobra.Command, args []string) error {
 	return fmt.Errorf("%s\nRun '%s --help' for usage", msg, cmd.CommandPath())
 }
 
-const argsUsageWrapped = "kuso.args-usage-wrapped"
+const (
+	argsUsageWrapped = "kuso.args-usage-wrapped"
+	// groupOnly marks a command that only holds subcommands.
+	groupOnly = "kuso.group-only"
+)
 
 // withUsageLine appends the command's usage line to an arg-count error.
 // Root has SilenceUsage set, so without this a wrong arg count prints only
