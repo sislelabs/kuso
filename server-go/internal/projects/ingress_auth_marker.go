@@ -8,7 +8,7 @@ import (
 )
 
 func needsIngressAuthMarker(e *kube.KusoEnvironment) bool {
-	return e.Spec.BasicAuthSecret != "" && e.Spec.BasicAuthMarker == ""
+	return (e.Spec.BasicAuthSecret != "" || e.Spec.IPAllowList != nil) && e.Spec.BasicAuthMarker == ""
 }
 
 // HealIngressAuthMarkers gives password-protected envs from before markers

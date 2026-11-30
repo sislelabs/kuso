@@ -90,6 +90,11 @@ type ProjectsAPI interface {
 	GetEnvAccess(ctx context.Context, project, service, envName string) (*projects.EnvAccess, error)
 	SetEnvPassword(ctx context.Context, project, service, envName string, req projects.SetEnvPasswordRequest) (*projects.SetEnvPasswordResult, error)
 	ClearEnvPassword(ctx context.Context, project, service, envName string) error
+	SetEnvIPAllowList(ctx context.Context, project, service, env string, req projects.SetEnvIPAllowListRequest) (*projects.EnvIPAllowList, error)
+	ClearEnvIPAllowList(ctx context.Context, project, service, env string) error
+	GetPreviewPassword(ctx context.Context, project string) (*projects.PreviewPassword, error)
+	SetPreviewPassword(ctx context.Context, project string, req projects.SetEnvPasswordRequest) (*projects.SetEnvPasswordResult, error)
+	ClearPreviewPassword(ctx context.Context, project string) error
 	SetEnvMaintenance(ctx context.Context, project, service, envName string, req projects.EnvMaintenance) (*projects.EnvMaintenance, error)
 	SetEnvScopedVar(ctx context.Context, project, service, envName, name string, req projects.SetEnvVarRequest) (*kube.KusoEnvironment, error)
 	PlanVarUndo(ctx context.Context, project, service, env string, revs []projects.VarRevision) (*projects.VarUndo, error)

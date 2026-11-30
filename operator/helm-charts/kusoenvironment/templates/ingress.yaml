@@ -164,6 +164,53 @@ spec:
     {{- end }}
 ---
 {{- end }}
+{{- /* Address allowlist. Like the password it must never be skipped: no
+       Middleware support, or a range that isn't one, fails the render, and
+       requests that passed are marked so the activator's catch-all route
+       can't serve an env whose router Traefik dropped. With a password the
+       basicAuth middleware sets the mark. */ -}}
+{{- $allowRefs := list -}}
+{{- $allow := .Values.ipAllowList | default dict -}}
+{{- if and (or $hosts .Values.wildcardDomains) $allow.ranges }}
+{{- if not (include "kusoenvironment.limitsOn" .) }}
+{{- fail "ipAllowList needs Traefik Middlewares (ingressLimitsEnabled + traefik ingress class)" }}
+{{- end }}
+{{- range $allow.ranges }}
+{{- if not (regexMatch "^[0-9a-f:.]+/[0-9]{1,3}$" (toString .)) }}{{- fail (printf "ipAllowList: %q is not a CIDR range" (toString .)) }}{{- end }}
+{{- end }}
+{{- $allowRefs = append $allowRefs (printf "%s-%s-allow@kubernetescrd" .Release.Namespace (include "kusoenvironment.limitsBase" .)) }}
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: {{ include "kusoenvironment.limitsBase" . }}-allow
+  labels:
+    {{- include "kusoenvironment.labels" . | nindent 4 }}
+spec:
+  ipAllowList:
+    sourceRange:
+      {{- range $allow.ranges }}
+      - {{ . | quote }}
+      {{- end }}
+    {{- if eq (toString $allow.behindProxy) "true" }}
+    ipStrategy:
+      depth: 1
+    {{- end }}
+---
+{{- if and .Values.basicAuthMarker (not .Values.basicAuthSecret) }}
+{{- $allowRefs = append $allowRefs (printf "%s-%s-allow-mark@kubernetescrd" .Release.Namespace (include "kusoenvironment.limitsBase" .)) }}
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: {{ include "kusoenvironment.limitsBase" . }}-allow-mark
+  labels:
+    {{- include "kusoenvironment.labels" . | nindent 4 }}
+spec:
+  headers:
+    customRequestHeaders:
+      {{ printf "X-Kuso-Access-%s" .Values.basicAuthMarker }}: "1"
+---
+{{- end }}
+{{- end }}
 {{- if $mainHosts }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
@@ -173,6 +220,7 @@ metadata:
     {{- include "kusoenvironment.labels" . | nindent 4 }}
   {{- $mw := list -}}
   {{- if $redirectMain }}{{- $mw = append $mw $redirectRef -}}{{- end -}}
+  {{- range $allowRefs }}{{- $mw = append $mw . -}}{{- end -}}
   {{- if $authRef }}{{- $mw = append $mw $authRef -}}{{- end -}}
   {{- with include "kusoenvironment.limitMiddlewares" . }}{{- $mw = append $mw . -}}{{- end -}}
   {{- if or (and .Values.tlsEnabled $tlsHosts) $mw }}
@@ -316,6 +364,7 @@ spec:
 {{- end }}
 {{- $rmw := list -}}
 {{- if and $tls $limitsOn }}{{- $rmw = append $rmw $redirectRef -}}{{- end -}}
+{{- range $allowRefs }}{{- $rmw = append $rmw . -}}{{- end -}}
 {{- if $headers }}{{- $rmw = append $rmw (printf "%s-%s-headers@kubernetescrd" $.Release.Namespace $base) -}}{{- end -}}
 {{- if $authRef }}{{- $rmw = append $rmw $authRef -}}{{- end -}}
 {{- with include "kusoenvironment.limitMiddlewares" $ }}{{- $rmw = append $rmw . -}}{{- end -}}
@@ -399,6 +448,7 @@ metadata:
          the request limits (SEC-5). */ -}}
   {{- $wmw := list -}}
   {{- if $redirectWild }}{{- $wmw = append $wmw $redirectRef -}}{{- end -}}
+  {{- range $allowRefs }}{{- $wmw = append $wmw . -}}{{- end -}}
   {{- if $authRef }}{{- $wmw = append $wmw $authRef -}}{{- end -}}
   {{- with include "kusoenvironment.limitMiddlewares" . }}{{- $wmw = append $wmw . -}}{{- end }}
   annotations:

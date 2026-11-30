@@ -36,7 +36,7 @@ type hostTarget struct {
 	stopped bool
 	// maintenance is spec.maintenance while enabled, else nil.
 	maintenance *kube.KusoMaintenance
-	// authHeader is the header a password-protected env's Traefik
+	// authHeader is the header a password- or IP-protected env's Traefik
 	// middleware puts on authenticated requests; "" = no password.
 	authHeader string
 	// authUnverifiable: the env has a password but no marker, so no request
@@ -77,7 +77,7 @@ func buildHostIndex(envs []kube.KusoEnvironment, at time.Time) *hostIndex {
 		if e.Spec.InMaintenance() {
 			t.maintenance = e.Spec.Maintenance
 		}
-		if e.Spec.BasicAuthSecret != "" {
+		if e.Spec.BasicAuthSecret != "" || e.Spec.IPAllowList != nil {
 			if e.Spec.BasicAuthMarker == "" {
 				t.authUnverifiable = true
 			} else {

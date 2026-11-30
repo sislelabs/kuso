@@ -369,6 +369,8 @@ func TestEnvLimitedTokenReachesItsEnvironments(t *testing.T) {
 		{"POST", "/api/projects/alpha/addons/db-qa/sql/query", `{"query":"SELECT 1"}`},
 		{"PUT", s + "web/envs/qa/password", `{}`},
 		{"DELETE", s + "web/envs/qa/password", ""},
+		{"PUT", s + "web/envs/qa/ip-allowlist", `{"ranges":["192.0.2.1"]}`},
+		{"DELETE", s + "web/envs/qa/ip-allowlist", ""},
 		{"PUT", s + "web/envs/staging/maintenance", `{"enabled":true}`},
 		{"PUT", s + "web/envs/qa/env-vars/FOO", `{"value":"x"}`},
 		{"GET", s + "web/secrets?env=qa", ""},
