@@ -9,12 +9,14 @@ PGDATA="${PGDATA:-${DATA}/pgdata}"
 RST="${DATA}/.kuso-restore"
 SOCK="${SOCK:-/tmp/kuso-restore}"
 TERMLOG="${TERMLOG:-/dev/termination-log}"
+FINISHED="${FINISHED:-/scripts/finished}"
 export LC_ALL=C PGDATA
 
 say() { echo "$*" >&2; printf '%s' "$*" | cut -c1-2000 > "${TERMLOG}" 2>/dev/null || true; }
 die() { say "restore failed: $*"; pg_ctl -D "${PGDATA}" -m fast -w -t 120 stop >/dev/null 2>&1; exit 1; }
 
 if [ -f "${RST}/done.json" ]; then cat "${RST}/done.json" > "${TERMLOG}" 2>/dev/null; exit 0; fi
+if [ -f "${FINISHED}" ] && [ ! -e "${RST}/in-progress" ]; then exit 0; fi
 [ -f "${RST}/fetched" ] || die "nothing was fetched to recover"
 read -r END SEGSIZE < "${RST}/fetched"
 case "$(postgres --version)" in *" ${PG_MAJOR}."*) ;; *) die "$(postgres --version) is not Postgres ${PG_MAJOR}" ;; esac
