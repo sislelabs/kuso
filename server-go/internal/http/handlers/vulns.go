@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -40,6 +41,8 @@ type VulnLive interface {
 	ServiceImage(ctx context.Context, project, service, env string) (*db.VulnImage, error)
 	AddonImage(ctx context.Context, project string, a *kube.KusoAddon) (*db.VulnImage, error)
 	ProjectImages(ctx context.Context, project string) ([]db.VulnImage, error)
+	// AllImages is ProjectImages for every project.
+	AllImages(ctx context.Context) ([]db.VulnImage, error)
 }
 
 // VulnsHandler serves vulnerability scanning (docs/VULN_SCANNING.md).
@@ -54,6 +57,9 @@ type VulnsHandler struct {
 	Updater *vulnscan.AddonUpdater
 	// OnSettingsChange drops the gate's cached settings.
 	OnSettingsChange func()
+	// Kube + Namespace list the projects for the fleet endpoint.
+	Kube      *kube.Client
+	Namespace string
 	// Audit records policy and ignore writes. nil = not audited.
 	Audit  *audit.Service
 	Logger *slog.Logger
@@ -62,6 +68,7 @@ type VulnsHandler struct {
 
 func (h *VulnsHandler) Mount(r chi.Router) {
 	r.Get("/api/projects/{project}/vulns", h.ProjectList)
+	r.Get("/api/vulns", h.FleetList)
 
 	r.Get("/api/projects/{project}/services/{service}/vulns", h.ServiceShow)
 	r.Post("/api/projects/{project}/services/{service}/vulns/scan", h.ServiceScan)
@@ -224,6 +231,36 @@ func (h *VulnsHandler) ProjectList(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, "list images", err)
 		return
 	}
+	reps, err := h.reports().ImageReports(ctx, imgs)
+	if err != nil {
+		h.fail(w, "list images", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"mode": st.Mode, "images": reps})
+}
+
+// FleetList is ProjectList for every project the caller can view.
+func (h *VulnsHandler) FleetList(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	names, ok := visibleProjectNames(ctx, w, h.Kube, h.Namespace, h.DB, h.Logger)
+	if !ok {
+		return
+	}
+	visible := make(map[string]bool, len(names))
+	for _, n := range names {
+		visible[n] = true
+	}
+	st, err := h.settings(ctx)
+	if err != nil {
+		h.fail(w, "read settings", err)
+		return
+	}
+	imgs, err := h.Live.AllImages(ctx)
+	if err != nil {
+		h.fail(w, "list images", err)
+		return
+	}
+	imgs = slices.DeleteFunc(imgs, func(im db.VulnImage) bool { return !visible[im.Project] })
 	reps, err := h.reports().ImageReports(ctx, imgs)
 	if err != nil {
 		h.fail(w, "list images", err)

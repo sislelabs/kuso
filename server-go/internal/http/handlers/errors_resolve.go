@@ -26,17 +26,40 @@ func resolvedKey(project, fqService string) string {
 }
 
 func (h *ErrorsHandler) loadResolved(ctx context.Context, project, fqService string) (map[string]time.Time, error) {
-	raw, err := h.DB.GetSetting(ctx, resolvedKey(project, fqService))
+	key := resolvedKey(project, fqService)
+	raw, err := h.DB.GetSetting(ctx, key)
 	if err != nil || raw == "" {
 		return map[string]time.Time{}, err
 	}
-	out := map[string]time.Time{}
-	if jerr := json.Unmarshal([]byte(raw), &out); jerr != nil {
-		// A corrupt mark only un-hides groups; don't fail the read.
-		h.Logger.Warn("errors: decode resolved marks", "project", project, "service", fqService, "err", jerr)
-		return map[string]time.Time{}, nil
+	return h.decodeResolved(key, raw), nil
+}
+
+// loadResolvedFor reads the marks of every summarised service in one
+// query, keyed by resolvedKey.
+func (h *ErrorsHandler) loadResolvedFor(ctx context.Context, rows []db.ServiceErrorSummary) (map[string]map[string]time.Time, error) {
+	keys := make([]string, len(rows))
+	for i, s := range rows {
+		keys[i] = resolvedKey(s.Project, s.Service)
+	}
+	raw, err := h.DB.GetSettings(ctx, keys)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]map[string]time.Time, len(raw))
+	for k, v := range raw {
+		out[k] = h.decodeResolved(k, v)
 	}
 	return out, nil
+}
+
+func (h *ErrorsHandler) decodeResolved(key, raw string) map[string]time.Time {
+	out := map[string]time.Time{}
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		// A corrupt mark only un-hides groups; don't fail the read.
+		h.Logger.Warn("errors: decode resolved marks", "key", key, "err", err)
+		return map[string]time.Time{}
+	}
+	return out
 }
 
 func (h *ErrorsHandler) saveResolved(ctx context.Context, project, fqService string, marks map[string]time.Time) error {
@@ -119,14 +142,9 @@ func (h *ErrorsHandler) Resolve(w http.ResponseWriter, r *http.Request) {
 }
 
 // discountResolved removes resolved, not-recurred groups from a service's
-// summary so the badge clears once every group is resolved. It reads the
-// service's groups only when it has resolve marks.
-func (h *ErrorsHandler) discountResolved(ctx context.Context, project, env string, since time.Time, s *db.ServiceErrorSummary) error {
-	marks, err := h.loadResolved(ctx, project, s.Service)
-	if err != nil || len(marks) == 0 {
-		return err
-	}
-	groups, err := h.DB.ListErrorGroups(ctx, project, s.Service, env, since, 200, 0)
+// summary so the badge clears once every group is resolved.
+func (h *ErrorsHandler) discountResolved(ctx context.Context, env string, since time.Time, marks map[string]time.Time, s *db.ServiceErrorSummary) error {
+	groups, err := h.DB.ListErrorGroups(ctx, s.Project, s.Service, env, since, 200, 0)
 	if err != nil {
 		return fmt.Errorf("list groups: %w", err)
 	}
