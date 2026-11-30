@@ -2,8 +2,10 @@ package updater
 
 import (
 	"context"
+	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -28,5 +30,55 @@ func TestStartUpdate_RefusesWhileUpdateRunning(t *testing.T) {
 	_, err := s.StartUpdate(context.Background(), "v9.9.9")
 	if err == nil || !strings.Contains(err.Error(), "kuso-update-2") {
 		t.Fatalf("err = %v, want refusal naming the running job", err)
+	}
+}
+
+// CON-13: two replicas whose running-update checks both came back empty.
+func TestStartUpdate_TwoReplicasStartOneJob(t *testing.T) {
+	a, cs := pinnedService(t, "v0.32.4", "v0.33.0")
+	b, _ := pinnedService(t, "v0.32.4", "v0.33.0")
+	b.Kube = a.Kube
+	// The manifest download sits between the check and the Job create.
+	inner, raced := a.client.Transport, false
+	a.client.Transport = rtFunc(func(r *http.Request) (*http.Response, error) {
+		if !raced {
+			raced = true
+			if _, err := b.StartUpdate(context.Background(), "v0.33.0"); err != nil {
+				t.Errorf("first replica: %v", err)
+			}
+			if err := b.writeStatus(context.Background(), UpdateStatus{Phase: "applying"}); err != nil {
+				t.Error(err)
+			}
+			time.Sleep(1100 * time.Millisecond) // past the old name's 1s granularity
+		}
+		return inner.RoundTrip(r)
+	})
+	if _, err := a.StartUpdate(context.Background(), "v0.33.0"); err == nil || !strings.Contains(err.Error(), "already") {
+		t.Errorf("second replica err = %v, want a refusal", err)
+	}
+	jobs, err := cs.BatchV1().Jobs("kuso").List(context.Background(), metav1.ListOptions{})
+	if err != nil || len(jobs.Items) != 1 {
+		t.Fatalf("updater jobs = %d (%v), want 1", len(jobs.Items), err)
+	}
+	if st, _ := a.Status(context.Background()); st.Phase == "failed" {
+		t.Errorf("the refused start marked the running update %q", st.Phase)
+	}
+}
+
+// A finished update must not block the next one's name.
+func TestStartUpdate_RunsAgainAfterFinishedJob(t *testing.T) {
+	s, cs := pinnedService(t, "v0.32.4", "v0.33.0")
+	first, err := s.StartUpdate(context.Background(), "v0.33.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := createdJob(t, cs, first)
+	j.Status.Failed = 1
+	if _, err := cs.BatchV1().Jobs("kuso").UpdateStatus(context.Background(), j, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.StartUpdate(context.Background(), "v0.33.0")
+	if err != nil || second == first {
+		t.Fatalf("second start = %q, %v (first %q)", second, err, first)
 	}
 }

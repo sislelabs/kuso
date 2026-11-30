@@ -193,3 +193,83 @@ func TestResumePendingSeeds_SeededAtSurvivesJobTTL(t *testing.T) {
 	}
 }
 
+func runningJob(name, role string, extra map[string]string) *batchv1.Job {
+	labels := map[string]string{"kuso.sislelabs.com/role": role, "kuso.sislelabs.com/clone-addon": "pg-pr-9"}
+	for k, v := range extra {
+		labels[k] = v
+	}
+	return &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "kuso", Labels: labels}, Status: batchv1.JobStatus{Active: 1}}
+}
+
+func listJobs(t *testing.T, c *Cloner) []string {
+	t.Helper()
+	l, err := c.Kube.Clientset.BatchV1().Jobs("kuso").List(context.Background(), metav1.ListOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for i := range l.Items {
+		out = append(out, l.Items[i].Name)
+	}
+	return out
+}
+
+// CON-10: the server restarted while the seed Job runs. A second
+// `pg_dump --clean | psql` into the same database wrecks both.
+func TestSeedAndMigrate_WaitsForRunningSeedJob(t *testing.T) {
+	const running = "alpha-pg-pr-9-seed-from-pg-1780000000"
+	c, dyn := newTestCloner(t, "alpha", func() *kube.KusoAddon {
+		a := addonCR("alpha", "pg-pr-9", "postgres")
+		a.Labels[kube.LabelEnv] = "preview-pr-9"
+		return a
+	}())
+	c.Namespace = "kuso"
+	cs := kubefake.NewSimpleClientset(runningJob(running, "preview-seed", nil))
+	c.Kube.Clientset = cs
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- c.seedAndMigrate(ctx, "kuso", "alpha", "alpha-pg", "alpha-pg-pr-9", "preview-pr-9") }()
+	time.Sleep(200 * time.Millisecond)
+	if got := listJobs(t, c); !slices.Equal(got, []string{running}) {
+		t.Errorf("jobs = %v, want only the running seed", got)
+	}
+	job, _ := cs.BatchV1().Jobs("kuso").Get(ctx, running, metav1.GetOptions{})
+	job.Status = batchv1.JobStatus{Succeeded: 1, Conditions: []batchv1.JobCondition{{Type: batchv1.JobComplete, Status: "True"}}}
+	if _, err := cs.BatchV1().Jobs("kuso").UpdateStatus(ctx, job, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if a := getAddon(t, dyn, "alpha-pg-pr-9"); a.Annotations[seededAtAnnotation] == "" {
+		t.Error("the adopted seed's completion was not recorded")
+	}
+}
+
+// The migration has the same shape: the resumed one must not run beside the
+// Job the previous process started.
+func TestCreateMigrateJob_WaitsForRunningMigration(t *testing.T) {
+	c, _ := newTestCloner(t, "alpha")
+	labels := map[string]string{"kuso.sislelabs.com/env": "alpha-web-preview-pr-9"}
+	cs := kubefake.NewSimpleClientset(runningJob("old-migrate", "preview-migrate", labels))
+	c.Kube.Clientset = cs
+	next := runningJob("new-migrate", "preview-migrate", labels)
+	done := make(chan error, 1)
+	go func() { done <- c.createMigrateJob(context.Background(), "kuso", next) }()
+	time.Sleep(200 * time.Millisecond)
+	if got := listJobs(t, c); !slices.Equal(got, []string{"old-migrate"}) {
+		t.Errorf("jobs = %v: second migration started beside the first", got)
+	}
+	job, _ := cs.BatchV1().Jobs("kuso").Get(context.Background(), "old-migrate", metav1.GetOptions{})
+	job.Status = batchv1.JobStatus{Conditions: []batchv1.JobCondition{{Type: batchv1.JobFailed, Status: "True"}}}
+	if _, err := cs.BatchV1().Jobs("kuso").UpdateStatus(context.Background(), job, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if got := listJobs(t, c); !slices.Contains(got, "new-migrate") {
+		t.Errorf("jobs = %v: migration never ran", got)
+	}
+}

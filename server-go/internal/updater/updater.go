@@ -21,8 +21,10 @@ package updater
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
 	_ "embed"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,6 +32,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -824,6 +827,10 @@ func (s *Service) StartUpdateWith(ctx context.Context, targetVersion string, opt
 		return "", errors.New("an update is already being started")
 	}
 	defer s.startMu.Unlock()
+	jobName, err := s.nextUpdateJobName(ctx)
+	if err != nil {
+		return "", fmt.Errorf("check for a running update: %w", err)
+	}
 	if active, err := s.activeUpdateJob(ctx); err != nil {
 		return "", fmt.Errorf("check for a running update: %w", err)
 	} else if active != "" {
@@ -945,14 +952,15 @@ func (s *Service) StartUpdateWith(ctx context.Context, targetVersion string, opt
 	if opts.AllowUnverified {
 		env["KUSO_ALLOW_UNVERIFIED_ASSETS"] = "1"
 	}
-	jobName := fmt.Sprintf("kuso-update-%d", time.Now().Unix())
 	job := &batchv1Job{
 		Name:      jobName,
 		Namespace: s.Namespace,
 		Image:     updaterImg,
 		Env:       env,
 	}
-	if err := s.applyJob(ctx, job); err != nil {
+	if err := s.applyJob(ctx, job); apierrors.IsAlreadyExists(err) {
+		return "", fmt.Errorf("an update is already being started by another replica (job %s)", jobName)
+	} else if err != nil {
 		_ = s.writeStatus(ctx, UpdateStatus{Phase: "failed", Message: err.Error(), Updated: time.Now().UTC()})
 		return "", err
 	}
@@ -961,6 +969,28 @@ func (s *Service) StartUpdateWith(ctx context.Context, targetVersion string, opt
 	// server process before it touches the operator, so an in-process
 	// watchdog died with the old pod on every real upgrade.
 	return jobName, nil
+}
+
+// nextUpdateJobName derives the next Job's name from the ones that exist,
+// so replicas that both see no running update pick the same name
+// and only one create succeeds. Read before activeUpdateJob: a Job created
+// after this read either shows up there or collides.
+func (s *Service) nextUpdateJobName(ctx context.Context) (string, error) {
+	jobs, err := s.Kube.Clientset.BatchV1().Jobs(s.Namespace).List(ctx, metav1.ListOptions{
+		LabelSelector: "app.kubernetes.io/managed-by=kuso-server",
+	})
+	if err != nil {
+		return "", err
+	}
+	var have []string
+	for i := range jobs.Items {
+		if j := &jobs.Items[i]; strings.HasPrefix(j.Name, "kuso-update-") {
+			have = append(have, j.Name+"/"+string(j.UID))
+		}
+	}
+	slices.Sort(have)
+	sum := sha256.Sum256([]byte(strings.Join(have, ",")))
+	return "kuso-update-" + hex.EncodeToString(sum[:5]), nil
 }
 
 // activeUpdateJob returns the name of an updater Job that hasn't

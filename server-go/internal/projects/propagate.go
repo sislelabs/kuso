@@ -32,6 +32,8 @@ import (
 	"strings"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+
 	"kuso/server/internal/addons"
 	"kuso/server/internal/imagerelease"
 	"kuso/server/internal/kube"
@@ -124,6 +126,34 @@ type changedFields struct {
 	// spec edits land as one env update (one rollout) instead of a
 	// separate secretsRev patch. Not a bool, so any() ignores it.
 	SecretsRev string
+	// BranchFrom (space-separated) and BranchTo restamp the envs tracking
+	// one of the old branches; envs on any other branch stay pinned.
+	BranchFrom string
+	BranchTo   string
+}
+
+func (c changedFields) none() bool {
+	return !c.any() && c.SecretsRev == "" && c.BranchTo == ""
+}
+
+// union adds next's changes to c. Reflective for the same reason as any.
+func (c changedFields) union(next changedFields) changedFields {
+	dst, src := reflect.ValueOf(&c).Elem(), reflect.ValueOf(next)
+	for i := 0; i < src.NumField(); i++ {
+		if src.Field(i).Kind() == reflect.Bool && src.Field(i).Bool() {
+			dst.Field(i).SetBool(true)
+		}
+	}
+	if next.SecretsRev != "" {
+		c.SecretsRev = next.SecretsRev
+	}
+	if next.BranchTo != "" {
+		from := append(strings.Fields(c.BranchFrom+" "+c.BranchTo), strings.Fields(next.BranchFrom)...)
+		slices.Sort(from)
+		from = slices.DeleteFunc(slices.Compact(from), func(b string) bool { return b == next.BranchTo })
+		c.BranchFrom, c.BranchTo = strings.Join(from, " "), next.BranchTo
+	}
+	return c
 }
 
 // any reports whether any field changed.
@@ -163,17 +193,36 @@ func sleepTuningOnly(changed changedFields, envSleep *kube.KusoEnvSleep, svcSlee
 // Long-term fix is to teach the chart to merge both CRs; until then
 // this is the single place to keep correct.
 func (s *Service) propagateChangedToEnvs(ctx context.Context, ns, project, service string, svc *kube.KusoService, changed changedFields) error {
-	if !changed.any() && changed.SecretsRev == "" {
+	if changed.none() {
 		return nil
 	}
 	if b := rolloutBatchFrom(ctx); b != nil {
 		b.record(changed)
 		return nil
 	}
+	return s.propagate(ctx, ns, project, service, svc, changed, readPropagation(svc))
+}
+
+// propagate writes explicit plus whatever owed still holds, then clears the
+// owed marker, or leaves one naming the envs that failed.
+func (s *Service) propagate(ctx context.Context, ns, project, service string, svc *kube.KusoService, explicit changedFields, owed *pendingPropagation) error {
+	changed := owed.changed().union(explicit)
+	failed, err := s.writeEnvs(ctx, ns, project, service, svc, changed, explicit, owed)
+	if err != nil {
+		s.owePropagation(ctx, ns, svc.Name, changed, owed, failed)
+		return fmt.Errorf("%w: %w", ErrPropagationPending, err)
+	}
+	s.clearPropagation(ctx, ns, svc.Name, owed)
+	return nil
+}
+
+// writeEnvs mirrors changed onto the service's envs. On error it returns the
+// envs that still need the write, nil meaning all of them.
+func (s *Service) writeEnvs(ctx context.Context, ns, project, service string, svc *kube.KusoService, changed, explicit changedFields, owed *pendingPropagation) ([]string, error) {
 	if changed.EnvVars && svc.Spec.SharedEnvKeys == nil {
 		seeded, err := s.seedSharedEnvKeys(ctx, ns, project, svc)
 		if err != nil {
-			return fmt.Errorf("seed sharedEnvKeys: %w", err)
+			return nil, fmt.Errorf("seed sharedEnvKeys: %w", err)
 		}
 		svc = seeded
 	}
@@ -184,7 +233,10 @@ func (s *Service) propagateChangedToEnvs(ctx context.Context, ns, project, servi
 		labelService: service,
 	})
 	if err != nil {
-		return fmt.Errorf("list envs for propagation: %w", err)
+		return nil, fmt.Errorf("list envs for propagation: %w", err)
+	}
+	if explicit.none() && owed != nil {
+		envs = slices.DeleteFunc(slices.Clone(envs), func(e kube.KusoEnvironment) bool { return !owed.covers(e.Name) })
 	}
 	// Debug: surface the count + names so we can tell from the logs
 	// whether propagation actually walked both envs of a service.
@@ -198,12 +250,9 @@ func (s *Service) propagateChangedToEnvs(ctx context.Context, ns, project, servi
 			"count", len(envs), "envs", names,
 			"changed_envvars", changed.EnvVars)
 	}
-	// Resolve the effective placement once before the loop when
-	// Placement is changed — calling GetKusoProject inside the loop
-	// produces N+1 apiserver GETs for a service with N envs. The
-	// project spec doesn't change during propagation, so one fetch
-	// suffices. Best-effort: a project-fetch error falls back to
-	// copying the raw service placement.
+	// The project is read once, before the loop: calling GetKusoProject
+	// per env produces N+1 apiserver GETs. Best-effort for placement: a
+	// fetch error falls back to copying the raw service placement.
 	// A worker's envs are born hostless; leaving worker needs the default
 	// host back or the env gets no Ingress.
 	var baseDomain string
@@ -218,17 +267,13 @@ func (s *Service) propagateChangedToEnvs(ctx context.Context, ns, project, servi
 		if perr != nil {
 			// Without the project's block the env would be stamped with the
 			// service's alone, silently dropping the project default.
-			return fmt.Errorf("resolve request limits: get project: %w", perr)
+			return nil, fmt.Errorf("resolve request limits: get project: %w", perr)
 		}
 		projectRequestLimits = proj.Spec.RequestLimits
 	}
-	var effectivePlacement *kube.KusoPlacement
+	var placementProject *kube.KusoProject
 	if changed.Placement {
-		if proj, perr := s.Kube.GetKusoProject(ctx, s.Namespace, project); perr == nil {
-			effectivePlacement = ResolvePlacement(proj.Spec.Placement, svc.Spec.Placement)
-		} else {
-			effectivePlacement = svc.Spec.Placement
-		}
+		placementProject, _ = s.Kube.GetKusoProject(ctx, s.Namespace, project)
 	}
 	// Collect per-env failures instead of returning on the first one.
 	// A single bad env (e.g. one stuck mid-reconcile) must not block the
@@ -240,6 +285,7 @@ func (s *Service) propagateChangedToEnvs(ctx context.Context, ns, project, servi
 	// the caller can see propagation was incomplete even though the
 	// service spec itself saved.
 	var propagateErrs []error
+	failed := []string{}
 	for i := range envs {
 		envName := envs[i].Name
 		// RMW with retry-on-409: re-fetch the env CR, apply the
@@ -255,7 +301,18 @@ func (s *Service) propagateChangedToEnvs(ctx context.Context, ns, project, servi
 		if sleepTuningOnly(changed, envs[i].Spec.Sleep, svc.Spec.Sleep) {
 			update = s.Kube.UpdateKusoEnvironmentBookkeeping
 		}
-		_, err := update(ctx, ns, envName, func(env *kube.KusoEnvironment) error {
+		mutate := func(env *kube.KusoEnvironment) error {
+			// Read the service after the env: the env write fails if another
+			// replica wrote the env since, so the last writer is always one
+			// that saw the newest spec. Propagating the caller's snapshot
+			// let an older save land over a newer one.
+			svc, err := s.liveService(ctx, ns, svc)
+			if err != nil {
+				return err
+			}
+			if changed.BranchTo != "" && slices.Contains(strings.Fields(changed.BranchFrom), env.Spec.Branch) {
+				env.Spec.Branch = changed.BranchTo
+			}
 			// publicEnv is a build-time concern (sentinel names to
 			// substitute at pod start); mirror it onto the env CR on every
 			// propagation pass — cheap, idempotent, and decoupled from the
@@ -390,7 +447,11 @@ func (s *Service) propagateChangedToEnvs(ctx context.Context, ns, project, servi
 				env.Spec.EnvFromSecrets = kube.CloneConnsLast(prunedFrom, envScope)
 			}
 			if changed.Placement {
-				env.Spec.Placement = effectivePlacement
+				if placementProject != nil {
+					env.Spec.Placement = ResolvePlacement(placementProject.Spec.Placement, svc.Spec.Placement)
+				} else {
+					env.Spec.Placement = svc.Spec.Placement
+				}
 			}
 			if changed.Volumes {
 				env.Spec.Volumes = svc.Spec.Volumes
@@ -414,7 +475,7 @@ func (s *Service) propagateChangedToEnvs(ctx context.Context, ns, project, servi
 			// is withheld behind pendingImage so an un-migrated image
 			// never serves. The imagerelease watcher runs the hook and
 			// promotes pendingImage→image.
-			if changed.Image && svc.Spec.Runtime == "image" {
+			if changed.Image && svc.Spec.Runtime == "image" && (explicit.Image || !imageArrived(env, svc.Spec.Image)) {
 				if svc.Spec.Image != nil &&
 					svc.Spec.Release != nil && len(svc.Spec.Release.Command) > 0 {
 					env.Spec.PendingImage = svc.Spec.Image
@@ -512,26 +573,76 @@ func (s *Service) propagateChangedToEnvs(ctx context.Context, ns, project, servi
 				env.Spec.Command = svc.Spec.Command
 			}
 			return nil
-		})
+		}
+		err := updateConflictTolerant(ctx, func() error { _, err := update(ctx, ns, envName, mutate); return err })
+		if apierrors.IsNotFound(err) {
+			continue // deleted since the list
+		}
 		if err != nil {
 			slog.WarnContext(ctx, "propagate: update env failed",
 				"env", envName, "err", err)
+			failed = append(failed, envName)
 			propagateErrs = append(propagateErrs, fmt.Errorf("update env %s: %w", envName, err))
 			continue
 		}
 		slog.InfoContext(ctx, "propagate: env updated", "env", envName)
 	}
+	if len(propagateErrs) > 0 {
+		propagateErrs = []error{fmt.Errorf("propagate to %d/%d env(s) failed: %w",
+			len(failed), len(envs), errors.Join(propagateErrs...))}
+	}
 	if changed.EnvVars {
 		if err := s.refreshServiceCrons(ctx, ns, project, service); err != nil {
-			slog.WarnContext(ctx, "propagate: refresh service crons failed",
-				"project", project, "service", service, "err", err)
+			propagateErrs = append(propagateErrs, fmt.Errorf("refresh service crons: %w", err))
+		}
+	}
+	if changed.PrivateEgress || changed.PlatformAPIEgress {
+		if err := s.propagateEgressToCrons(ctx, ns, project, svc); err != nil {
+			propagateErrs = append(propagateErrs, fmt.Errorf("propagate egress to crons: %w", err))
 		}
 	}
 	if len(propagateErrs) > 0 {
-		return fmt.Errorf("propagate to %d/%d env(s) failed: %w",
-			len(propagateErrs), len(envs), errors.Join(propagateErrs...))
+		return failed, errors.Join(propagateErrs...)
 	}
-	return nil
+	return nil, nil
+}
+
+// liveService re-reads svc from the apiserver. A service deleted meanwhile
+// keeps the caller's copy; its envs are on their way out too.
+func (s *Service) liveService(ctx context.Context, ns string, svc *kube.KusoService) (*kube.KusoService, error) {
+	live, err := s.Kube.GetKusoService(ctx, ns, svc.Name)
+	if apierrors.IsNotFound(err) {
+		return svc, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if live.Spec.SharedEnvKeys == nil {
+		live.Spec.SharedEnvKeys = svc.Spec.SharedEnvKeys
+	}
+	return live, nil
+}
+
+// updateConflictTolerant gives an env write a second and third round of
+// conflict retries: one round spans about 300ms, less than the operator's
+// status patches take while it rolls a release.
+func updateConflictTolerant(ctx context.Context, update func() error) error {
+	err := update()
+	for i := 0; i < 2 && apierrors.IsConflict(err); i++ {
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(400 * time.Millisecond):
+		}
+		err = update()
+	}
+	return err
+}
+
+// imageArrived reports whether env already runs img or has it queued behind
+// its release hook; writing it again would re-run the hook.
+func imageArrived(env *kube.KusoEnvironment, img *kube.KusoImage) bool {
+	return reflect.DeepEqual(env.Spec.Image, img) || reflect.DeepEqual(env.Spec.PendingImage, img)
 }
 
 // propagateBaseDomain rewrites the Host on every owned env that still
@@ -605,7 +716,7 @@ func (s *Service) propagateBaseDomain(ctx context.Context, project, oldBase, new
 //     (preview envs track PR branches; custom env-groups pin their own)
 //   - envs of services with an explicit spec.repo.defaultBranch are
 //     left alone — the user pinned those by name, and the service-level
-//     patch path (propagateServiceBranch) owns them.
+//     patch path (PatchService) owns them.
 func (s *Service) propagateDefaultBranch(ctx context.Context, project, oldBranch, newBranch string) error {
 	if oldBranch == "" || newBranch == "" || oldBranch == newBranch {
 		return nil
@@ -643,41 +754,7 @@ func (s *Service) propagateDefaultBranch(ctx context.Context, project, oldBranch
 			live.Spec.Branch = newBranch
 			return nil
 		}); uerr != nil {
-			errs = append(errs, fmt.Errorf("update env %s: %w", env.Name, uerr))
-			continue
-		}
-		slog.InfoContext(ctx, "propagate: env branch restamped",
-			"env", env.Name, "from", oldBranch, "to", newBranch)
-	}
-	return errors.Join(errs...)
-}
-
-// propagateServiceBranch is the service-level analogue: after a
-// service's spec.repo.defaultBranch changes (PatchService req.Repo),
-// restamp this service's envs that tracked the old effective branch.
-// Same "only move what matched the old value" guard as above — preview
-// envs on PR branches and custom-branch envs stay put.
-func (s *Service) propagateServiceBranch(ctx context.Context, ns, project, service, oldBranch, newBranch string) error {
-	if oldBranch == "" || newBranch == "" || oldBranch == newBranch {
-		return nil
-	}
-	envs, err := s.Kube.ListKusoEnvironmentsByLabels(ctx, ns, map[string]string{
-		labelProject: project,
-		labelService: service,
-	})
-	if err != nil {
-		return fmt.Errorf("list envs: %w", err)
-	}
-	var errs []error
-	for i := range envs {
-		env := &envs[i]
-		if env.Spec.Branch != oldBranch {
-			continue
-		}
-		if _, uerr := s.Kube.UpdateKusoEnvironmentWithRetry(ctx, ns, env.Name, func(live *kube.KusoEnvironment) error {
-			live.Spec.Branch = newBranch
-			return nil
-		}); uerr != nil {
+			s.owePropagation(ctx, ns, env.Spec.Service, changedFields{BranchFrom: oldBranch, BranchTo: newBranch}, nil, []string{env.Name})
 			errs = append(errs, fmt.Errorf("update env %s: %w", env.Name, uerr))
 			continue
 		}
@@ -844,6 +921,13 @@ func (s *Service) ensureEnvClones(ctx context.Context, ns, project, envScope str
 	}
 	slices.SortFunc(clones, func(a, b kube.KusoAddon) int { return strings.Compare(a.Name, b.Name) })
 	allow := subscribedConnSet(subs, project)
+	var restored map[string]bool
+	if subs == nil {
+		if restored, err = s.restoredConns(ctx, ns, project); err != nil {
+			slog.WarnContext(ctx, "propagate: list addons", "project", project, "env", envScope, "err", err)
+			return list
+		}
+	}
 	out := slices.Clone(list)
 	for i := range clones {
 		conn := clones[i].Name + "-conn"
@@ -866,11 +950,30 @@ func (s *Service) ensureEnvClones(ctx context.Context, ns, project, envScope str
 			continue
 		}
 		if !mounted {
+			if restored[src] {
+				continue // mount-all never picks up a restored copy
+			}
 			out = append(out, conn)
 		}
 		out = slices.DeleteFunc(out, func(n string) bool { return n == src })
 	}
 	return out
+}
+
+// restoredConns names the conn secrets of the project's point-in-time
+// restore copies.
+func (s *Service) restoredConns(ctx context.Context, ns, project string) (map[string]bool, error) {
+	list, err := s.Kube.ListKusoAddonsByLabels(ctx, ns, map[string]string{labelProject: project})
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for i := range list {
+		if list[i].Spec.RestoreFrom != nil {
+			out[list[i].Name+"-conn"] = true
+		}
+	}
+	return out, nil
 }
 
 // recordedCloneSource is the project-level conn a clone addon was minted
@@ -1003,6 +1106,10 @@ func (s *Service) propagateEgressToCrons(ctx context.Context, ns, project string
 			continue
 		}
 		if _, uerr := s.Kube.UpdateKusoCronWithRetry(ctx, ns, c.Name, func(live *kube.KusoCron) error {
+			svc, err := s.liveService(ctx, ns, svc)
+			if err != nil {
+				return err
+			}
 			live.Spec.PrivateEgress = svc.Spec.PrivateEgress
 			live.Spec.PlatformAPIEgress = svc.Spec.PlatformAPIEgress
 			return nil

@@ -6,10 +6,12 @@ import (
 	"testing"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	kubefake "k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 
 	"kuso/server/internal/kube"
 )
@@ -80,5 +82,36 @@ func TestAdd_StaleEnvMirrorDoesNotMountUnsubscribedAddon(t *testing.T) {
 	}
 	if slices.Contains(env.Spec.EnvFromSecrets, "alpha-storage-conn") {
 		t.Fatalf("re-added addon mounted on an env whose service unsubscribed: %v", env.Spec.EnvFromSecrets)
+	}
+}
+
+// CON-02's shape: a subscribe that lands after the refresh listed the
+// services must not have its mount narrowed away by that older list.
+func TestRefresh_OlderServiceListKeepsNewSubscription(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := staleSubscriptionService(t,
+		seedProj("alpha"),
+		seedPlainAddon("alpha", "storage"), seedPlainAddon("alpha", "db"),
+		seedSubscribedService("alpha", "web", []string{"db", "storage"}),
+		seedEnvWithSecrets("alpha", "web", "production", "alpha-web-production",
+			[]string{"db", "storage"}, []string{"alpha-db-conn", "alpha-storage-conn"}),
+	)
+	old := seedSubscribedService("alpha", "web", []string{"db"}).obj
+	s.Kube.Dynamic.(*dynamicfake.FakeDynamicClient).PrependReactor("list", "kusoservices", func(k8stesting.Action) (bool, runtime.Object, error) {
+		l := &unstructured.UnstructuredList{Items: []unstructured.Unstructured{*old}}
+		l.SetAPIVersion("application.kuso.sislelabs.com/v1alpha1")
+		l.SetKind("KusoServiceList")
+		return true, l, nil
+	})
+	if err := s.RefreshEnvSecrets(ctx, "alpha"); err != nil {
+		t.Fatal(err)
+	}
+	env, err := s.Kube.GetKusoEnvironment(ctx, "kuso", "alpha-web-production")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(env.Spec.EnvFromSecrets, "alpha-storage-conn") {
+		t.Fatalf("new subscription dropped: %v", env.Spec.EnvFromSecrets)
 	}
 }
