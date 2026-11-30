@@ -31,6 +31,7 @@ var (
 	loginUsername string
 	loginPassword string
 	loginToken    string
+	loginCode     string
 )
 
 var loginCmd = &cobra.Command{
@@ -47,6 +48,7 @@ trading credentials.`,
 	Example: `  kuso login
   kuso login https://kuso.example.com
   kuso login --api https://kuso.example.com -u admin -p '<password>'
+  kuso login --api https://kuso.example.com -u admin -p '<password>' --code 123456
   kuso login --api https://kuso.example.com --token <jwt>`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if len(args) == 1 {
@@ -96,6 +98,7 @@ func init() {
 	loginCmd.Flags().StringVar(&loginInstance, "instance", "", "Instance name in ~/.kuso/kuso.yaml (defaults to the API hostname)")
 	loginCmd.Flags().StringVarP(&loginUsername, "username", "u", "", "Username (non-interactive)")
 	loginCmd.Flags().StringVarP(&loginPassword, "password", "p", "", "Password (non-interactive)")
+	loginCmd.Flags().StringVar(&loginCode, "code", "", "Two-factor or recovery code, for accounts with two-factor login")
 	loginCmd.Flags().StringVar(&loginToken, "token", "", "Pre-issued JWT or API token; skips username/password")
 }
 
@@ -165,7 +168,14 @@ func runUsernamePasswordLogin() error {
 		pass = string(bytePw)
 	}
 
-	resp, err := api.Login(user, pass)
+	resp, err := api.Login(user, pass, loginCode)
+	if err == nil && loginCode == "" && loginNeedsCode(resp.StatusCode(), resp.Body()) && stdinIsTTYFn() {
+		code := strings.TrimSpace(promptLine("Two-factor code (or a recovery code)", "", ""))
+		if code == "" {
+			return errors.New("login failed: a two-factor code is required")
+		}
+		resp, err = api.Login(user, pass, code)
+	}
 	if err != nil {
 		// Promote the most common day-1 error — TLS unknown-CA from a
 		// fresh install on Let's Encrypt staging — into a usable hint.
@@ -248,10 +258,30 @@ func hostFromURL(raw string) string {
 	return u.Hostname()
 }
 
+// loginNeedsCode reports a login the server accepted the password of but
+// wants a second factor for.
+func loginNeedsCode(status int, body []byte) bool {
+	return status == 401 && errEnvelopeCode(body) == "totp_required"
+}
+
+func errEnvelopeCode(body []byte) string {
+	var env struct {
+		Code string `json:"code"`
+	}
+	_ = json.Unmarshal(body, &env)
+	return env.Code
+}
+
 // loginFailedMessage turns a failed /api/auth/login response into one
 // line. 401 here means bad credentials, not an expired token, so the
 // generic "run kuso login" hint would be circular.
 func loginFailedMessage(status int, body string) string {
+	switch errEnvelopeCode([]byte(body)) {
+	case "totp_required":
+		return "login failed: this account needs a two-factor code; pass --code"
+	case "totp_invalid":
+		return "login failed: two-factor code incorrect or already used"
+	}
 	if status == 401 {
 		return "login failed: wrong username or password"
 	}

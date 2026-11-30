@@ -149,6 +149,10 @@ func (h *TerminalWSHandler) Terminal(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 
+	watchWSAccess(ctx, cancel, conn, h.Issuer, claims, func(ctx context.Context, _ *auth.Claims) bool {
+		return (h.ConsoleEnabled == nil || h.ConsoleEnabled()) && callerHasProjectPerm(ctx, h.DB, project, auth.PermShellExec)
+	})
+
 	// stdinPipe carries bytes from the WS read loop to the kube exec
 	// stream. resizeCh carries TTY size changes. Both close when the
 	// client disconnects so the exec stream unwinds.

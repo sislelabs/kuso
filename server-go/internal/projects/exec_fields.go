@@ -396,6 +396,8 @@ func (s *Service) RevisionExecFields(ctx context.Context, project, kind, name, e
 		return execEnvReplayFields(*snap.EnvVars, envOverridesOf(e)), nil
 	case kind == "environment" && snap.Op == revOpEnvImage && snap.Image != nil:
 		return s.envImageExecFields(ctx, project, snap.Service, snap.Env, snap.Image.Repository)
+	case kind == "environment" && snap.Op == revOpEnvBranch:
+		return s.envBranchReplayExecFields(ctx, project, snap.revisionSnapshot)
 	}
 	return nil, nil
 }

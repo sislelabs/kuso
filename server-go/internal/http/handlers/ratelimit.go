@@ -8,10 +8,9 @@
 // bypass vectors.
 //
 // The check is one atomic INSERT-on-conflict (see
-// db.AllowLoginAttempt). If the DB is unreachable we fail-open
-// rather than locking everyone out — the alternative is hard-
-// failing /login on a transient DB blip, which is worse than
-// briefly degrading the limiter.
+// db.AllowLoginAttempt). If that query fails the check falls back to
+// counting in this process, so a DB blip neither locks everyone out
+// nor lifts the cap.
 package handlers
 
 import (
@@ -20,6 +19,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -36,8 +36,8 @@ const (
 )
 
 // limiterDB is the Postgres handle the limiter writes through. Set
-// once at boot via SetRateLimiterDB; nil = fail-open (every request
-// allowed) with a warning logged on first use.
+// once at boot via SetRateLimiterDB; nil = every request allowed (a server
+// without a database).
 var (
 	limiterDBMu sync.RWMutex
 	limiterDB   *db.DB
@@ -58,14 +58,25 @@ func SetRateLimiterDB(d *db.DB) {
 // every user out of /login.
 const loginPerIPMax = 60
 
+// loginPerAccountMax caps guesses at one account from every address
+// together. Attempts from the address the account last signed in from
+// don't count, so a distributed guesser can't lock its owner out.
+const (
+	loginPerAccountMax    = 50
+	loginPerAccountWindow = 15 * time.Minute
+)
+
 // allowAttemptFn is the bucket check; swapped in tests so the keying
 // can be exercised without Postgres.
 var allowAttemptFn = allowAttempt
 
 // allowAttempt returns (true, 0) when key is under max, (false,
-// retryAfter) when over. Fails open on DB error so a Postgres outage
-// doesn't lock the whole login surface.
+// retryAfter) when over.
 func allowAttempt(ctx context.Context, key string, max int) (bool, time.Duration) {
+	return allowIn(ctx, key, max, rateLimitWindow)
+}
+
+func allowIn(ctx context.Context, key string, max int, window time.Duration) (bool, time.Duration) {
 	limiterDBMu.RLock()
 	d := limiterDB
 	limiterDBMu.RUnlock()
@@ -74,12 +85,80 @@ func allowAttempt(ctx context.Context, key string, max int) (bool, time.Duration
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	res, err := d.AllowLoginAttempt(ctx, key, max, rateLimitWindow)
+	res, err := d.AllowLoginAttempt(ctx, key, max, window)
 	if err != nil {
-		// Fail open — see package doc.
-		return true, 0
+		return limiterFallback.allow(key, max, window, time.Now())
 	}
 	return res.Allowed, res.RetryAfter
+}
+
+// localLimiter counts in this process while Postgres can't.
+type localLimiter struct {
+	mu      sync.Mutex
+	buckets map[string]localBucket
+}
+
+type localBucket struct {
+	count   int
+	resetAt time.Time
+}
+
+var limiterFallback = &localLimiter{buckets: map[string]localBucket{}}
+
+func (l *localLimiter) allow(key string, max int, window time.Duration, now time.Time) (bool, time.Duration) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.buckets) > 10_000 {
+		for k, b := range l.buckets {
+			if !now.Before(b.resetAt) {
+				delete(l.buckets, k)
+			}
+		}
+	}
+	b := l.buckets[key]
+	if !now.Before(b.resetAt) {
+		b = localBucket{resetAt: now.Add(window)}
+	}
+	b.count++
+	l.buckets[key] = b
+	if b.count > max {
+		return false, b.resetAt.Sub(now)
+	}
+	return true, 0
+}
+
+// ipBucket is the limiter key for an address: one IPv6 client controls a
+// whole /64, so the /64 is the unit.
+func ipBucket(ip string) string {
+	a, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip
+	}
+	if a = a.Unmap().WithZone(""); a.Is4() {
+		return a.String()
+	}
+	p, err := a.Prefix(64)
+	if err != nil {
+		return ip
+	}
+	return p.String()
+}
+
+// allowAccountLogin applies the per-account cap; user is nil when the name
+// matched nobody. On false the response is written.
+func allowAccountLogin(ctx context.Context, w http.ResponseWriter, r *http.Request, name string, user *db.User) bool {
+	key := "login-user:" + strings.ToLower(strings.TrimSpace(name))
+	if user != nil {
+		key = "login-user:" + user.ID
+		if user.LastIP.String != "" && ipBucket(user.LastIP.String) == ipBucket(clientIP(r)) {
+			return true
+		}
+	}
+	if ok, retryAfter := allowIn(ctx, key, loginPerAccountMax, loginPerAccountWindow); !ok {
+		writeTooMany(w, retryAfter)
+		return false
+	}
+	return true
 }
 
 func writeTooMany(w http.ResponseWriter, retryAfter time.Duration) {
@@ -96,7 +175,7 @@ func writeTooMany(w http.ResponseWriter, retryAfter time.Duration) {
 // doesn't 429 the others.
 func withRateLimit(scope string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if ok, retryAfter := allowAttemptFn(r.Context(), scope+":"+clientIP(r), rateLimitMax); !ok {
+		if ok, retryAfter := allowAttemptFn(r.Context(), scope+":"+ipBucket(clientIP(r)), rateLimitMax); !ok {
 			writeTooMany(w, retryAfter)
 			return
 		}
@@ -130,7 +209,7 @@ func loginUsername(r *http.Request) string {
 // and per-IP login buckets.
 func RateLimitedLogin(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		ip := clientIP(r)
+		ip := ipBucket(clientIP(r))
 		if ok, retryAfter := allowAttemptFn(r.Context(), "login-ip:"+ip, loginPerIPMax); !ok {
 			writeTooMany(w, retryAfter)
 			return

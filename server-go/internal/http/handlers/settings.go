@@ -13,6 +13,7 @@ import (
 
 	"kuso/server/internal/audit"
 	"kuso/server/internal/auth"
+	"kuso/server/internal/config"
 	"kuso/server/internal/db"
 	"kuso/server/internal/envisolation"
 )
@@ -22,6 +23,7 @@ import (
 // concurrency cap. Future toggles land here without a new package.
 type SettingsHandler struct {
 	DB     *db.DB
+	Config *config.Service
 	Audit  *audit.Service
 	Logger *slog.Logger
 	// Network reads node and ingress state for settings/network; nil
@@ -47,6 +49,8 @@ func (h *SettingsHandler) Mount(r chi.Router) {
 	r.Put("/api/admin/settings/session", h.PutSession)
 	r.Get("/api/admin/settings/network", h.GetNetwork)
 	r.Put("/api/admin/settings/network", h.PutNetwork)
+	r.Get("/api/admin/settings/auth", h.GetAuth)
+	r.Put("/api/admin/settings/auth", h.PutAuth)
 }
 
 // maxSessionTTLSeconds bounds the configurable session lifetime at

@@ -1042,16 +1042,99 @@ func (h *ProjectsHandler) Update(w http.ResponseWriter, r *http.Request) {
 	if upd.GitHub != nil {
 		updInsts = append(updInsts, upd.GitHub.InstallationID)
 	}
-	if !h.requireRepoBound(ctx, w, chi.URLParam(r, "project"), updURLs, updInsts) {
+	project := chi.URLParam(r, "project")
+	if !h.requireRepoBound(ctx, w, project, updURLs, updInsts) {
 		return
 	}
-	out, err := h.Svc.Update(ctx, chi.URLParam(r, "project"), upd)
+	var before []byte
+	gated := (upd.DefaultRepo != nil || upd.ClearDefaultRepo) && !callerCanReadSecrets(ctx, h.DB, project)
+	if gated || h.Audit != nil {
+		cur, err := h.Svc.Get(ctx, project)
+		if err != nil {
+			h.fail(w, "update project", err)
+			return
+		}
+		if gated {
+			if f := projects.ExecProjectFields(cur.Spec.DefaultRepo, upd); len(f) > 0 {
+				refuseExecFields(w, f)
+				return
+			}
+		}
+		before, _ = json.Marshal(cur.Spec)
+	}
+	out, err := h.Svc.Update(ctx, project, upd)
 	if err != nil {
 		h.fail(w, "update project", err)
 		return
 	}
+	if h.Audit != nil {
+		after, _ := json.Marshal(out.Spec)
+		if changes := specChanges(before, after); len(changes) > 0 {
+			h.Audit.Log(ctx, audit.Entry{
+				User:     auditUser(ctx),
+				Severity: "warn",
+				Action:   "project.update",
+				Pipeline: project,
+				Resource: "project/" + project,
+				Message:  clipMessage("changed " + strings.Join(changes, "; ")),
+			})
+		}
+	}
 	redactProjectRepoIfNeeded(ctx, h.DB, out)
 	writeJSON(w, http.StatusOK, out)
+}
+
+// specChanges lists what differs between two JSON-encoded specs as
+// "path: old -> new", with credentials stripped from URLs.
+func specChanges(before, after []byte) []string {
+	var b, a map[string]any
+	if json.Unmarshal(before, &b) != nil || json.Unmarshal(after, &a) != nil {
+		return nil
+	}
+	old, cur := map[string]string{}, map[string]string{}
+	flattenSpec("", b, old)
+	flattenSpec("", a, cur)
+	var out []string
+	for k, v := range cur {
+		if o, ok := old[k]; !ok {
+			out = append(out, k+": (none) -> "+v)
+		} else if o != v {
+			out = append(out, k+": "+o+" -> "+v)
+		}
+	}
+	for k, v := range old {
+		if _, ok := cur[k]; !ok {
+			out = append(out, k+": "+v+" -> (none)")
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func flattenSpec(prefix string, v any, out map[string]string) {
+	if m, ok := v.(map[string]any); ok {
+		for k, c := range m {
+			if prefix != "" {
+				k = prefix + "." + k
+			}
+			flattenSpec(k, c, out)
+		}
+		return
+	}
+	if s, ok := v.(string); ok {
+		out[prefix] = kube.StripRepoURLCredentials(s)
+		return
+	}
+	b, _ := json.Marshal(v)
+	out[prefix] = string(b)
+}
+
+func clipMessage(s string) string {
+	const limit = 1000
+	if len(s) <= limit {
+		return s
+	}
+	return strings.ToValidUTF8(s[:limit], "") + "…"
 }
 
 func (h *ProjectsHandler) Delete(w http.ResponseWriter, r *http.Request) {
@@ -1392,6 +1475,16 @@ func (h *ProjectsHandler) Apply(w http.ResponseWriter, r *http.Request) {
 	// ?rotateSecrets=1 forces generated secrets to be re-minted (the
 	// deliberate escape hatch); the default is generate-once.
 	opts := spec.ApplyOpts{RotateSecrets: r.URL.Query().Get("rotateSecrets") == "1"}
+	if h.Audit != nil {
+		h.Audit.Log(ctx, audit.Entry{
+			User:     auditUser(ctx),
+			Severity: "warn",
+			Action:   "project.apply",
+			Pipeline: f.Project,
+			Resource: "project/" + f.Project,
+			Message:  clipMessage("applied kuso.yaml: " + plan.Summary()),
+		})
+	}
 	res, err := h.Reconciler.Apply(ctx, plan, f, opts)
 	if err != nil {
 		h.Logger.Error("apply: execute", "err", err)
@@ -2248,15 +2341,38 @@ func (h *ProjectsHandler) AddEnvironment(w http.ResponseWriter, r *http.Request)
 	if !requireProjectAccess(ctx, w, h.DB, chi.URLParam(r, "project"), db.ProjectRoleEditor) {
 		return
 	}
-	project := chi.URLParam(r, "project")
+	project, service := chi.URLParam(r, "project"), chi.URLParam(r, "service")
+	if !callerCanReadSecrets(ctx, h.DB, project) {
+		f, err := h.Svc.NewEnvExecFields(ctx, project, service, req)
+		if err != nil {
+			h.fail(w, "add environment", err)
+			return
+		}
+		if len(f) > 0 {
+			refuseNewBranch(w, service, req.Branch)
+			return
+		}
+	}
 	out, err := h.Svc.AddEnvironment(ctx,
 		project,
-		chi.URLParam(r, "service"),
+		service,
 		req,
 	)
 	if err != nil {
 		h.fail(w, "add environment", err)
 		return
+	}
+	if h.Audit != nil {
+		h.Audit.Log(ctx, audit.Entry{
+			User:     auditUser(ctx),
+			Severity: "warn",
+			Action:   "environment.create",
+			Pipeline: project,
+			App:      service,
+			Phase:    req.Name,
+			Resource: "kusoenvironment",
+			Message:  fmt.Sprintf("created environment %s/%s/%s on branch %s (shares production addons: %t)", project, service, req.Name, req.Branch, req.ShareAddons),
+		})
 	}
 	h.Svc.EnrichEnvWithManagedSecretKeys(ctx, project, out)
 	maskEnvIfNeeded(ctx, h.DB, project, out)
@@ -2363,6 +2479,17 @@ func (h *ProjectsHandler) CreateEnvGroup(w http.ResponseWriter, r *http.Request)
 		h.fail(w, "create env-group", err)
 		return
 	}
+	if h.Audit != nil {
+		h.Audit.Log(ctx, audit.Entry{
+			User:     auditUser(ctx),
+			Severity: "warn",
+			Action:   "envgroup.create",
+			Pipeline: project,
+			Phase:    body.Name,
+			Resource: "kusoenvironment",
+			Message:  fmt.Sprintf("created env-group %s/%s", project, body.Name),
+		})
+	}
 	writeJSON(w, http.StatusCreated, out)
 }
 
@@ -2416,14 +2543,38 @@ func (h *ProjectsHandler) SetEnvGroupServiceBranch(w http.ResponseWriter, r *htt
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
+	group, service := chi.URLParam(r, "name"), chi.URLParam(r, "service")
+	if !callerCanReadSecrets(ctx, h.DB, project) {
+		f, err := h.Svc.EnvGroupBranchExecFields(ctx, project, group, service, body.Branch)
+		if err != nil {
+			h.fail(w, "set env-group service branch", err)
+			return
+		}
+		if len(f) > 0 {
+			refuseNewBranch(w, service, body.Branch)
+			return
+		}
+	}
 	if err := h.Svc.SetServiceBranchInEnv(ctx,
 		project,
-		chi.URLParam(r, "name"),
-		chi.URLParam(r, "service"),
+		group,
+		service,
 		body.Branch,
 	); err != nil {
 		h.fail(w, "set env-group service branch", err)
 		return
+	}
+	if h.Audit != nil {
+		h.Audit.Log(ctx, audit.Entry{
+			User:     auditUser(ctx),
+			Severity: "warn",
+			Action:   "environment.branch",
+			Pipeline: project,
+			App:      service,
+			Phase:    group,
+			Resource: "kusoenvironment",
+			Message:  fmt.Sprintf("%s/%s in env-group %s now deploys branch %s", project, service, group, body.Branch),
+		})
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -2471,8 +2622,9 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_, _ = w.Write(append(stripCRServerFields(b), '\n'))
 }
 
-// stripCRServerFields drops status.deployedRelease.manifest and
-// metadata.managedFields from any CR in an encoded response. The helm
+// stripCRServerFields drops status.deployedRelease.manifest,
+// metadata.managedFields and an environment's spec.basicAuthMarker from
+// any CR in an encoded response. The helm
 // operator renders conn Secrets and literal env values into that
 // manifest, and viewers can read every CR list. It works on the encoded
 // bytes so the caller's (often informer-cached) objects stay untouched.
@@ -2484,6 +2636,8 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 // allocated per env to send 1.9 KB (SCL-6).
 func stripCRServerFields(b []byte) []byte {
 	b = removeJSONKey(b, "managedFields")
+	// The header suffix that gets a request past an environment's password.
+	b = removeJSONKey(b, "basicAuthMarker")
 	if !bytes.Contains(b, []byte(`"deployedRelease"`)) || !bytes.Contains(b, []byte(`"manifest"`)) {
 		return b
 	}

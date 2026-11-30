@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useLogin } from "../hooks";
 import { loginSchema } from "../schemas";
-import { loginErrorMessage } from "../loginError";
+import { isCodeRequired, loginErrorMessage } from "../loginError";
 
 export function LoginForm() {
   const login = useLogin();
@@ -17,6 +17,8 @@ export function LoginForm() {
   // is reserved for server-side outcomes (bad credentials, network).
   const [fieldErrors, setFieldErrors] = useState<{ username?: string; password?: string }>({});
   const [formError, setFormError] = useState<string | null>(null);
+  // null until the server asks for a two-factor code.
+  const [code, setCode] = useState<string | null>(null);
   const usernameRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
 
@@ -37,8 +39,12 @@ export function LoginForm() {
     }
     setFieldErrors({});
     try {
-      await login.mutateAsync(parsed.data);
+      await login.mutateAsync(code ? { ...parsed.data, code } : parsed.data);
     } catch (e) {
+      if (isCodeRequired(e)) {
+        setCode("");
+        return;
+      }
       setFormError(loginErrorMessage(e));
     }
   }
@@ -55,6 +61,7 @@ export function LoginForm() {
           value={username}
           onChange={(e) => {
             setUsername(e.target.value);
+            setCode(null);
             setFieldErrors((prev) => (prev.username ? { ...prev, username: undefined } : prev));
           }}
           aria-invalid={fieldErrors.username ? true : undefined}
@@ -88,6 +95,24 @@ export function LoginForm() {
           </p>
         )}
       </div>
+      {code !== null && (
+        <div className="space-y-1.5">
+          <Label htmlFor="code">Two-factor code</Label>
+          <Input
+            id="code"
+            name="code"
+            autoComplete="one-time-code"
+            autoFocus
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            className="font-mono"
+            required
+          />
+          <p className="text-xs text-[var(--text-secondary)]">
+            From your authenticator app, or one of your recovery codes.
+          </p>
+        </div>
+      )}
       {formError && (
         <p role="alert" className="font-mono text-xs text-[var(--error)]">
           {formError}

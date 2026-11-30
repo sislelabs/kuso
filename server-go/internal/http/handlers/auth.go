@@ -71,6 +71,8 @@ type AuthHandler struct {
 type loginRequest struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
+	// Code is a two-factor or recovery code, for accounts that have one.
+	Code string `json:"code"`
 }
 
 // loginResponse mirrors {access_token: string} from the TS controller.
@@ -96,6 +98,9 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
+	if !requireLocalLogin(ctx, w, h.DB, h.Config) {
+		return
+	}
 
 	// The login field is a single identifier: accept the account's
 	// username OR its email. Users reach for their email by default, and
@@ -106,6 +111,9 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	user, err := h.DB.FindUserByUsername(ctx, req.Username)
 	if err != nil && strings.Contains(req.Username, "@") {
 		user, err = h.DB.FindUserByEmail(ctx, req.Username)
+	}
+	if !allowAccountLogin(ctx, w, r, req.Username, user) {
+		return
 	}
 	if err != nil {
 		// Constant-time miss branch so user-enumeration timing is
@@ -120,6 +128,9 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := auth.VerifyPassword(user.Password, req.Password); err != nil {
 		writeErr(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	if !h.loginSecondFactor(ctx, w, user, req.Code) {
 		return
 	}
 
@@ -188,6 +199,13 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewEncoder(w).Encode(loginResponse{AccessToken: tok}); err != nil {
 		h.Logger.Error("auth: write response", "err", err)
 	}
+}
+
+func (h *AuthHandler) auditLogin(ctx context.Context, userID, action, msg string) {
+	if h.Audit == nil {
+		return
+	}
+	h.Audit.Log(ctx, audit.Entry{User: userID, Severity: "warn", Action: action, Resource: "user", Message: msg})
 }
 
 // Session implements GET /api/auth/session — returns the verified user's
@@ -265,8 +283,12 @@ func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
 }
 
 // Methods returns {local, github, oauth2} matching /api/auth/methods.
-func (h *AuthHandler) Methods(w http.ResponseWriter, _ *http.Request) {
-	out := map[string]bool{"local": true, "github": false, "oauth2": false}
+func (h *AuthHandler) Methods(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	// On a read error show the form; Login refuses for itself.
+	local, err := localLoginAllowed(ctx, h.DB, h.Config)
+	out := map[string]bool{"local": local || err != nil, "github": false, "oauth2": false}
 	if h.Config != nil {
 		feats := h.Config.Features()
 		out["github"] = feats.GithubAuth
