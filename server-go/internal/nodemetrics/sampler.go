@@ -102,11 +102,7 @@ func (s *Sampler) tick(ctx context.Context) {
 	}
 }
 
-// sampleOnce writes one row per node with whatever data we can
-// scrape. Missing metrics-server is non-fatal — capacity comes from
-// the node status, usage stays at 0. The chart still renders the
-// timestamp so the user can see "we tried, the cluster didn't
-// answer." Better than a hole.
+// sampleOnce writes one row per node with whatever data we can scrape.
 func (s *Sampler) sampleOnce(ctx context.Context) error {
 	if s.Kube.Clientset == nil {
 		return errors.New("kube clientset not wired")
@@ -139,46 +135,42 @@ func (s *Sampler) sampleOnce(ctx context.Context) error {
 	missing := 0
 	defer func() {
 		if missing > 0 {
-			s.Logger.Warn("nodemetrics: no metrics-server usage; skipped sample", "nodes", missing)
+			s.Logger.Warn("nodemetrics: no metrics-server usage; cpu and memory left out of the sample", "nodes", missing)
 		}
 	}()
 	for _, n := range nodes {
-		cpuCap := n.Status.Capacity.Cpu().MilliValue()
-		memCap, _ := n.Status.Capacity.Memory().AsInt64()
-		// No usage sample (metrics-server down or not yet scraped this
-		// node): write nothing rather than a 0% row, which read as an
-		// idle node in the history and kept the CPU/memory alerts from
-		// ever firing.
-		u, ok := usage[n.Name]
-		if !ok {
+		row, ok := metricRow(n, usage, disks, now)
+		if _, hasUsage := usage[n.Name]; !hasUsage {
 			missing++
+		}
+		if !ok {
 			continue
-		}
-		cpuUse, memUse := u.cpuMilli, u.memBytes
-		// Disk comes from the kubelet /stats/summary. Capacity minus
-		// Allocatable ephemeral-storage is a FIXED kubelet reservation,
-		// so using them as used-vs-free showed a constant ~5%; without
-		// a Summary answer the disk fields stay 0, which the disk alert
-		// and the history treat as "no data".
-		var diskCap, diskAvail int64
-		if fs, ok := disks[n.Name]; ok {
-			diskCap = fs.CapacityBytes
-			diskAvail = fs.AvailableBytes
-		}
-		row := db.NodeMetric{
-			Node: n.Name, Ts: now,
-			CPUUsedMilli:      cpuUse,
-			CPUCapacityMilli:  cpuCap,
-			MemUsedBytes:      memUse,
-			MemCapacityBytes:  memCap,
-			DiskAvailBytes:    diskAvail,
-			DiskCapacityBytes: diskCap,
 		}
 		if err := s.DB.InsertNodeMetric(ctx, row); err != nil {
 			s.Logger.Warn("insert node metric", "node", n.Name, "err", err)
 		}
 	}
 	return nil
+}
+
+// metricRow builds a node's row. A source that didn't answer leaves its
+// capacity at 0, which the alerts and the history treat as "no data": a
+// 0%-used row would read as an idle node. False when neither answered.
+// Disk figures come from the kubelet /stats/summary; the node object's
+// capacity minus allocatable is a fixed kubelet reservation.
+func metricRow(n *corev1.Node, usages map[string]usage, disks map[string]kube.NodeFS, now time.Time) (db.NodeMetric, bool) {
+	row := db.NodeMetric{Node: n.Name, Ts: now}
+	u, hasUsage := usages[n.Name]
+	if hasUsage {
+		row.CPUUsedMilli, row.CPUCapacityMilli = u.cpuMilli, n.Status.Capacity.Cpu().MilliValue()
+		row.MemUsedBytes = u.memBytes
+		row.MemCapacityBytes, _ = n.Status.Capacity.Memory().AsInt64()
+	}
+	fs, hasDisk := disks[n.Name]
+	if hasDisk {
+		row.DiskCapacityBytes, row.DiskAvailBytes = fs.CapacityBytes, fs.AvailableBytes
+	}
+	return row, hasUsage || hasDisk
 }
 
 type usage struct {

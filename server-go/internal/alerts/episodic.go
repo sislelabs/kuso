@@ -143,6 +143,7 @@ func (e *Engine) evalEpisode(ctx context.Context, r *db.AlertRule, now time.Time
 		fn = e.evaluateEpisodic
 	}
 	f, err := fn(ctx, r, now)
+	e.noteRuleResult(r, err)
 	if err != nil {
 		e.Logger.Warn("alert evaluate", "rule", r.Name, "err", err)
 		return

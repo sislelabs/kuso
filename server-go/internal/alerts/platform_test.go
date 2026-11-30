@@ -3,9 +3,11 @@ package alerts
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
+	"kuso/server/internal/db"
 	"kuso/server/internal/notify"
 )
 
@@ -225,5 +227,46 @@ func TestPlatformPrometheusDownEmitsOnce(t *testing.T) {
 	runTicks(e, 1)
 	if n := countType(got, notify.EventPlatformRecovered); n != 1 {
 		t.Fatalf("recovered count = %d, want 1", n)
+	}
+}
+
+// A rule that errors every tick can never fire; that used to be a log
+// line only.
+func TestPlatformFailingRuleEmitsOnce(t *testing.T) {
+	var got []notify.Event
+	e := newPlatformEngine(&scriptedProm{}, &got)
+	fail := errors.New("no node has a fresh cpu sample")
+	e.evaluateFn = func(context.Context, *db.AlertRule, time.Time) (bool, string, error) { return false, "", fail }
+	rules := []db.AlertRule{{ID: "r1", Name: "Node CPU", Kind: db.AlertKindNodeCPU, Enabled: true}}
+	tick := func(n int) {
+		for i := 0; i < n; i++ {
+			now := time.Now().UTC()
+			e.evalRules(context.Background(), rules, now)
+			e.ruleHealthTick(rules, now)
+		}
+	}
+	tick(promFailThreshold - 1)
+	if n := countType(got, notify.EventAlertEngineDown); n != 0 {
+		t.Fatalf("degraded fired before %d failures", promFailThreshold)
+	}
+	tick(3)
+	if n := countType(got, notify.EventAlertEngineDown); n != 1 {
+		t.Fatalf("degraded count = %d, want 1", n)
+	}
+	if !strings.Contains(got[0].Description, "Node CPU") || got[0].Extra["source"] != "rules" {
+		t.Errorf("event = %+v, want it to name the rule and carry source=rules", got[0])
+	}
+	fail = nil
+	tick(1)
+	if n := countType(got, notify.EventPlatformRecovered); n != 1 {
+		t.Fatalf("recovered count = %d, want 1", n)
+	}
+
+	// A rule deleted or disabled while failing must not hold it open.
+	fail = errors.New("boom")
+	tick(promFailThreshold)
+	e.ruleHealthTick(nil, time.Now().UTC())
+	if n := countType(got, notify.EventPlatformRecovered); n != 2 {
+		t.Fatalf("recovered count = %d after the rule went away, want 2", n)
 	}
 }
