@@ -61,7 +61,9 @@ func TestMongoBackupRestore_Docker(t *testing.T) {
 	js("neighbour", `db.keep.insertOne({_id:1})`)
 
 	const key = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZab"
-	url := func(db string) string { return "MONGO_URL=mongodb://kuso:app-pw@" + id + "-db:27017/" + db + "?authSource=admin" }
+	url := func(db string) string {
+		return "MONGO_URL=mongodb://kuso:app-pw@" + id + "-db:27017/" + db + "?authSource=admin"
+	}
 	inImage := func(sh string, extra ...string) (string, error) {
 		args := []string{"run", "--rm", "--network", id, "-v", id + "-store:/store", "-u", "0"}
 		for _, e := range append([]string{"BUCKET=backups", "S3_ENDPOINT=http://unused", "PROJECT=alpha", "ADDON=alpha-mongo", "RETENTION_DAYS=0", "BACKUP_ENCRYPTION_KEY=" + key}, extra...) {
