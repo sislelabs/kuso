@@ -279,7 +279,7 @@ export function TableGrid({
                       ) : (
                         <div className="px-2 py-1 text-[var(--text-secondary)]">
                           {isNull ? (
-                            <span className="italic text-[var(--text-tertiary)]/60">null</span>
+                            <span className="italic text-[var(--text-tertiary)]">null</span>
                           ) : cell.length > 200 ? (
                             cell.slice(0, 200) + "…"
                           ) : (
