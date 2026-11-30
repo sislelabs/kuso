@@ -393,8 +393,13 @@ func (s *Service) AddService(ctx context.Context, project string, req CreateServ
 		if err != nil {
 			return nil, err
 		}
+		bk := v.Backup.Normalized()
+		if err := checkVolumeBackupAllowed(&kube.KusoService{}, v, bk); err != nil {
+			return nil, err
+		}
 		createVolumes = append(createVolumes, kube.KusoVolume{
 			Name: v.Name, MountPath: v.MountPath, SizeGi: v.SizeGi, StorageClass: v.StorageClass, AccessMode: mode,
+			Backup: bk,
 		})
 	}
 	if len(createVolumes) == 0 {
@@ -1429,7 +1434,7 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 			SharedEnvKeys:     svc.Spec.SharedEnvKeys,
 			SubscribedAddons:  svc.Spec.SubscribedAddons,
 			Placement:         ResolvePlacement(proj.Spec.Placement, svc.Spec.Placement),
-			Volumes:           svc.Spec.Volumes,
+			Volumes:           kube.VolumesForEnv(svc.Spec.Volumes, false),
 			Resources:         svc.Spec.Resources,
 			Runtime:           svc.Spec.Runtime,
 			Command:           svc.Spec.Command,
@@ -2831,6 +2836,8 @@ type VolumePatch struct {
 	SizeGi       int    `json:"sizeGi,omitempty"`
 	StorageClass string `json:"storageClass,omitempty"`
 	AccessMode   string `json:"accessMode,omitempty"`
+	// Backup nil keeps the volume's saved setting; enabled=false turns it off.
+	Backup *VolumeBackupPatch `json:"backup,omitempty"`
 }
 
 // PatchPlacementRequest mirrors KusoPlacement on the wire. When the
@@ -3258,6 +3265,13 @@ func (s *Service) PatchService(ctx context.Context, project, service string, req
 						v.AccessMode = old.AccessMode
 					}
 				}
+				bk := v.Backup.Normalized()
+				if bk == nil {
+					bk = prevVol[v.Name].Backup
+				}
+				if err := checkVolumeBackupAllowed(svc, v, bk); err != nil {
+					return err
+				}
 				mode, err := normalizeAccessMode(v.AccessMode)
 				if err != nil {
 					return err
@@ -3268,6 +3282,7 @@ func (s *Service) PatchService(ctx context.Context, project, service string, req
 					SizeGi:       v.SizeGi,
 					StorageClass: v.StorageClass,
 					AccessMode:   mode,
+					Backup:       bk,
 				})
 			}
 			svc.Spec.Volumes = next

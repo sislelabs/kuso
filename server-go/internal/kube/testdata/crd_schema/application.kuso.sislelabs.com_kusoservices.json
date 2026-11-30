@@ -529,6 +529,27 @@
                 "accessMode": {
                   "type": "string"
                 },
+                "backup": {
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "retentionDays": {
+                      "description": "Backups older than this are pruned. 0 keeps them forever, unset is 14.",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "schedule": {
+                      "description": "5-field cron expression, UTC.",
+                      "type": "string"
+                    },
+                    "stopDuring": {
+                      "description": "Stop the service while its volume is copied.",
+                      "type": "boolean"
+                    }
+                  },
+                  "type": "object"
+                },
                 "mountPath": {
                   "type": "string"
                 },

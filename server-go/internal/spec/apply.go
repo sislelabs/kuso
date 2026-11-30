@@ -300,7 +300,7 @@ func serviceCreateReq(s ServiceSpec) projects.CreateServiceRequest {
 		req.Placement = &kube.KusoPlacement{Labels: s.Placement.Labels, Nodes: s.Placement.Nodes}
 	}
 	for _, v := range s.Volumes {
-		req.Volumes = append(req.Volumes, projects.VolumePatch{Name: v.Name, MountPath: v.MountPath, SizeGi: v.SizeGi})
+		req.Volumes = append(req.Volumes, projects.VolumePatch{Name: v.Name, MountPath: v.MountPath, SizeGi: v.SizeGi, Backup: v.Backup.patch()})
 	}
 	if s.Scale != nil {
 		req.Scale = &projects.ServiceScale{
@@ -443,7 +443,7 @@ func servicePatchReq(s ServiceSpec) projects.PatchServiceRequest {
 
 	volumes := make([]projects.VolumePatch, 0, len(s.Volumes))
 	for _, v := range s.Volumes {
-		volumes = append(volumes, projects.VolumePatch{Name: v.Name, MountPath: v.MountPath, SizeGi: v.SizeGi})
+		volumes = append(volumes, projects.VolumePatch{Name: v.Name, MountPath: v.MountPath, SizeGi: v.SizeGi, Backup: v.Backup.patch()})
 	}
 
 	// Static / Buildpacks / Command are set unconditionally — a

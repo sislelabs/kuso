@@ -974,7 +974,7 @@ func (s *Service) CreateEnvGroup(ctx context.Context, project string, req Create
 				EnvVars:         envEnvVars,
 				Image:           inheritImage,
 				Placement:       ResolvePlacement(proj.Spec.Placement, item.svc.Spec.Placement),
-				Volumes:         item.svc.Spec.Volumes,
+				Volumes:         kube.VolumesForEnv(item.svc.Spec.Volumes, false),
 				Resources:       item.svc.Spec.Resources,
 				SecurityContext: item.svc.Spec.SecurityContext,
 				RequestLimits:   kube.ResolveRequestLimits(proj.Spec.RequestLimits, item.svc.Spec.RequestLimits),
@@ -1509,6 +1509,7 @@ func cloneServiceSpec(in kube.KusoServiceSpec, project, env string) kube.KusoSer
 	// the copied hosts as if the clone served them. Domains on a clone
 	// are an explicit opt-in after creation, same as the env level.
 	out.Domains = nil
+	out.Volumes = kube.VolumesForEnv(in.Volumes, false)
 	// A verbatim displayName made the clone indistinguishable from its
 	// base on every surface that renders titles (canvas node header,
 	// build notifications — the bukvite "two identical Discord cards"

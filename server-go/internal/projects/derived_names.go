@@ -794,6 +794,9 @@ func validateVolumes(vols []VolumePatch) error {
 		if v.SizeGi < 0 {
 			return fmt.Errorf("%w: volume %q: sizeGi must be >= 0", ErrInvalid, v.Name)
 		}
+		if err := validateVolumeBackup(v); err != nil {
+			return err
+		}
 		names[v.Name], paths[v.MountPath] = true, true
 	}
 	return nil
