@@ -93,6 +93,10 @@ RUN apk add --no-cache \
 #                backup-cronjob.yaml and the restore script pass the flag;
 #                TestMySQLBackupRestore_Docker proves it against mysql:8.4.
 
+# GNU tar for service volume backups: busybox tar drops sparse files, xattrs
+# and ACLs.
+RUN apk add --no-cache tar
+
 # Run as non-root so a compromised CronJob can't touch the host.
 RUN adduser -D -u 1001 kuso
 USER 1001
