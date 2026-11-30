@@ -576,6 +576,108 @@ data:
   ADMIN_PASSWORD: {{ index . 3 | b64enc | quote }}
 {{- end -}}
 
+{{- /* Postgres major the addon runs, from its version tag ("16.4" -> 16). */ -}}
+{{- define "kusoaddon.pgMajor" -}}
+{{- regexFind "^[0-9]+" (toString (.Values.version | default "16")) -}}
+{{- end -}}
+
+{{- /* WAL a dead archiver's slot may hold on the database volume: a fifth of
+       it, at least 512MB, never more than half. */ -}}
+{{- define "kusoaddon.pitrSlotKeepMB" -}}
+{{- $q := include "kusoaddon.storageSize" . -}}
+{{- $n := regexFind "^[0-9]+(\\.[0-9]+)?" $q | float64 -}}
+{{- $u := regexReplaceAll "^[0-9]+(\\.[0-9]+)?" $q "" -}}
+{{- $per := get (dict "Ki" 0.000977 "Mi" 1.0 "Gi" 1024.0 "Ti" 1048576.0 "Pi" 1073741824.0 "Ei" 1099511627776.0 "K" 0.00095 "M" 0.95 "G" 953.0 "T" 953674.0 "P" 953674316.0 "E" 953674316406.0 "" 0.00000095) $u -}}
+{{- $mb := mulf $n $per | int -}}
+{{- min (max 512 (div $mb 5)) (max 64 (div $mb 2)) -}}
+{{- end -}}
+
+{{- /* kusoaddon.pitrRestoreInit: the init containers that fill a restored
+       addon's empty volume. Everything volatile (image, Secret names) is
+       stamped into spec.restoreFrom at create, so no release or settings
+       change ever edits this pod template. Two fetch/recover rounds: the
+       second runs only when the target is past the last archived commit.
+       Secret refs are optional because a finished restore must keep
+       starting after the source is gone. */ -}}
+{{- define "kusoaddon.pitrRestoreInit" -}}
+{{- $r := .Values.restoreFrom -}}
+{{- $name := include "kusoaddon.fullname" . -}}
+{{- $pg := include "kusoaddon.image" (list $ (printf "postgres:%s" (.Values.version | default "16"))) -}}
+{{- range $i, $round := list "" "-again" }}
+- name: pitr-fetch{{ $round }}
+  image: {{ $r.image | quote }}
+  {{- include "kusoaddon.containerSecurityContext" $ | nindent 2 }}
+  imagePullPolicy: {{ ternary "IfNotPresent" "Always" (contains "@sha256:" (toString $r.image)) }}
+  command: ["bash", "/scripts/pitr-fetch.sh"]
+  env:
+    - { name: RESTORE_ID, value: {{ $r.id | quote }} }
+    - { name: PITR_PREFIX, value: {{ $r.prefix | quote }} }
+    - { name: GEN, value: {{ $r.generation | quote }} }
+    - { name: BASE, value: {{ $r.base | quote }} }
+    - { name: TARGET, value: {{ $r.targetTime | quote }} }
+    - { name: PG_MAJOR, value: {{ include "kusoaddon.pgMajor" $ | quote }} }
+    - { name: BUCKET_OVERRIDE, value: {{ $r.bucket | default "" | quote }} }
+    - { name: S3_DIR, value: /etc/pitr/s3 }
+    - { name: KEY_FILE, value: /etc/pitr/key/key }
+    - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+    - { name: WORK, value: /tmp/pitr }
+    {{- if $i }}
+    - { name: ONLY_IF_REPLAY_TO_END, value: "1" }
+    {{- end }}
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+  volumeMounts:
+    - { name: data, mountPath: /var/lib/postgresql/data }
+    - { name: restore-tmp, mountPath: /tmp }
+    - { name: restore-scripts, mountPath: /scripts, readOnly: true }
+    - { name: restore-key, mountPath: /etc/pitr/key, readOnly: true }
+    - { name: restore-s3, mountPath: /etc/pitr/s3, readOnly: true }
+- name: pitr-recover{{ $round }}
+  image: {{ $pg }}
+  {{- include "kusoaddon.containerSecurityContext" $ | nindent 2 }}
+  command: ["bash", "/scripts/pitr-recover.sh"]
+  env:
+    - { name: RESTORE_ID, value: {{ $r.id | quote }} }
+    - { name: TARGET, value: {{ $r.targetTime | quote }} }
+    - { name: PG_MAJOR, value: {{ include "kusoaddon.pgMajor" $ | quote }} }
+    - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+    - { name: POSTGRES_DB, value: {{ $.Values.database | default $.Values.project | quote }} }
+    - { name: SUPERUSER, value: {{ ternary "postgres" "kuso" (eq (toString $.Values.appRole) "true") }} }
+    - name: CONN_PASSWORD
+      valueFrom: { secretKeyRef: { name: {{ include "kusoaddon.connSecretName" $ }}, key: POSTGRES_PASSWORD } }
+    {{- if $.Values.appRole }}
+    - name: ADMIN_PASSWORD
+      valueFrom: { secretKeyRef: { name: {{ printf "%s-admin" $name }}, key: ADMIN_PASSWORD } }
+    {{- end }}
+  resources:
+    {{- include "kusoaddon.resources" $ | nindent 4 }}
+  volumeMounts:
+    - { name: data, mountPath: /var/lib/postgresql/data }
+    - { name: restore-tmp, mountPath: /tmp }
+    - { name: restore-scripts, mountPath: /scripts, readOnly: true }
+{{- end }}
+{{- end -}}
+
+{{- define "kusoaddon.pitrRestoreVolumes" -}}
+- name: restore-tmp
+  emptyDir: {}
+- name: restore-scripts
+  configMap:
+    name: {{ printf "%s-restore" (include "kusoaddon.fullname" .) | quote }}
+- name: restore-key
+  secret:
+    secretName: {{ .Values.restoreFrom.keySecret | quote }}
+    defaultMode: 0440
+    optional: true
+- name: restore-s3
+  secret:
+    secretName: {{ .Values.restoreFrom.s3Secret | quote }}
+    defaultMode: 0440
+    optional: true
+{{- end -}}
+
 {{- /* The kuso-backup image every backup CronJob runs. The jobs get DB
        passwords, S3 credentials and the backup key, so a release pins it:
        hack/release.sh rewrites the line below to the release's tag@digest

@@ -25,6 +25,18 @@ export {
   backupSummary,
   describeCron,
 } from "./backups";
+export {
+  getPitr,
+  setPitr,
+  restorePitr,
+  pitrQueryKey,
+  toLocalInput,
+  fromLocalInput,
+  windowBounds,
+  inWindows,
+  utcText,
+} from "./pitr";
+export type { PitrState, PitrStatus, PitrWindow, PitrRestore } from "./pitr";
 export type { BackupNowState, BackupSummary, BackupsListState } from "./backups";
 export { useAddonHealth, runningImageOf } from "./status";
 export type { AddonHealth } from "./status";

@@ -327,6 +327,7 @@ export interface KusoAddonSpec {
     // 0 = keep forever; >0 = prune objects older than N days each
     // backup run.
     retentionDays?: number;
+    pitr?: { enabled: boolean };
   };
   // tls: in-cluster wire TLS on a kind=postgres addon. "require"
   // serves TLS via a self-signed cert and the conn secret advertises

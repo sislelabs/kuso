@@ -1,6 +1,6 @@
 # Postgres Point-in-Time Recovery (PITR) — Design
 
-> **Current status (2026-11-10):** Not implemented. There is no PITR/WAL archiving in the codebase.
+> **Current status (2026-11-30):** Implemented for single-node Postgres, with a different design. See [As built](#as-built-2026-11-30) at the end; where the two differ, that section is right. HA (CNPG) is not covered.
 
 **Date:** 2026-05-21
 **Status:** Draft — for review before implementation
@@ -166,3 +166,13 @@ subcommand.
 - `kuso-backup` image bundles WAL-G → image rebuild.
 - New endpoints + restore Job template → server + chart changes.
 - Ship via `make ship`.
+
+## As built (2026-11-30)
+
+- **No WAL-G, no `archive_command`, no sidecar.** A separate `<addon>-wal` Deployment runs `pg_receivewal` on a physical slot from the existing kuso-backup image, so enabling never restarts the database and a new backup image never touches it. Scripts: `operator/helm-charts/kusoaddon/files/pitr-*.sh`.
+- **Dumps stay.** The `pg_dump` CronJob is independent of PITR.
+- **Generations.** Objects live under `<project>/<addon>/pitr/<generation>/`. A generation is one unbroken WAL chain of one database system. Any gap, invalidated slot, re-created or rolled-back data directory, or hole found by the daily audit starts a new one with a new base backup. A window belongs to one generation, so it can't span a gap.
+- **Watermark.** Each minute the archiver reads the database clock, then the insert LSN, switches WAL, and publishes the time (minus 2 seconds) once every segment up to that LSN is uploaded and read back. The window ends there. Segment headers carry the same marks, signed, so a restore fetches exactly the WAL it needs.
+- **Restore is only into a new addon.** `spec.restoreFrom` renders init containers on that addon's StatefulSet: fetch and verify, recover on a private socket, then a second pass without a target when no commit after the target is archived. Markers on the volume make it idempotent.
+- **Health** is judged by kuso-server from the bucket (`server-go/internal/pitr`), not from the archiver running.
+- **API:** `GET`/`PUT /api/projects/{p}/addons/{a}/pitr`, `POST .../pitr/restore`.

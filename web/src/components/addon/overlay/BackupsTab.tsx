@@ -31,6 +31,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { CronPicker } from "@/components/shared/CronPicker";
 import { useCanOnProject, Perms } from "@/features/auth";
+import { PitrSection } from "./PitrSection";
 import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
 import { relativeTime } from "@/lib/format";
@@ -176,7 +177,10 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
       which dumps it on its own schedule. Those backups are listed below.
     </Callout>
   ) : (
-    <BackupScheduleEditor project={project} addon={addon} thisAddon={thisAddon} canWrite={canWrite} />
+    <>
+      <BackupScheduleEditor project={project} addon={addon} thisAddon={thisAddon} canWrite={canWrite} />
+      <PitrSection project={project} addon={addon} canWrite={canWrite} />
+    </>
   );
   const canDownload = useCanOnProject(project, Perms.SecretsRead);
   const [downloading, setDownloading] = useState<string | null>(null);

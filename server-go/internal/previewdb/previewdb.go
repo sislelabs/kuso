@@ -219,6 +219,17 @@ func (c *Cloner) EnsureEnvAddonsMapped(ctx context.Context, project, envScope st
 		if isPreviewCloneName(shortSrc) {
 			continue
 		}
+		// A point-in-time restore copy is cloned only once a service asked
+		// for it: a mount-all env would otherwise pick its clone up.
+		if s.Spec.RestoreFrom != nil {
+			wanted, err := c.explicitlySubscribed(ctx, ns, project, shortSrc)
+			if err != nil {
+				return nil, nil, err
+			}
+			if !wanted {
+				continue
+			}
+		}
 		// Instance-pg addons clone differently (a per-env database on the
 		// shared server, not a StatefulSet); addons.Add handles that when
 		// UseInstanceAddon is carried through.
@@ -1035,6 +1046,23 @@ func clonePooler(p *kube.KusoAddonPooler) *kube.KusoAddonPooler {
 	out.ExternalBackend = false
 	out.Host, out.Port = "", 0
 	return &out
+}
+
+// explicitlySubscribed reports whether a service lists the addon in its
+// subscribedAddons.
+func (c *Cloner) explicitlySubscribed(ctx context.Context, ns, project, short string) (bool, error) {
+	svcs, err := c.Kube.ListKusoServicesByLabels(ctx, ns, map[string]string{kube.LabelProject: project})
+	if err != nil {
+		return false, fmt.Errorf("list services: %w", err)
+	}
+	for i := range svcs {
+		for _, sub := range svcs[i].Spec.SubscribedAddons {
+			if addons.ShortName(project, sub) == short {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }
 
 func clonePlacement(p *kube.KusoPlacement) *kube.KusoPlacement {

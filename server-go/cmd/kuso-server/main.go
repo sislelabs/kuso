@@ -63,6 +63,7 @@ import (
 	"kuso/server/internal/nodemetrics"
 	"kuso/server/internal/nodewatch"
 	"kuso/server/internal/notify"
+	"kuso/server/internal/pitr"
 	"kuso/server/internal/pkgupdates"
 	"kuso/server/internal/platformharden"
 	"kuso/server/internal/podsizes"
@@ -821,6 +822,7 @@ func main() {
 		// every existing project addon. Without this, services added
 		// AFTER an addon boot without DATABASE_URL etc. and crashloop.
 		projSvc.AddonConnSecrets = addonSvc.ConnSecretsForProject
+		projSvc.AutoMountConnSecrets = addonSvc.AutoMountConnSecrets
 		projSvc.ReferenceableConnSecrets = addonSvc.ReferenceableConnSecrets
 		// shared-secret unset must drop subscriptions before rolling pods —
 		// see projectsecrets.Service.OnKeyRemoved.
@@ -1374,6 +1376,7 @@ func main() {
 				// project secret is appended in dispatcher.ensurePreviewEnv.
 				if addonSvc != nil {
 					disp.AddonConnSecrets = addonSvc.ConnSecretsForProject
+					disp.AutoMountConnSecrets = addonSvc.AutoMountConnSecrets
 					// Per-PR postgres clones so reviewers don't share
 					// production data. Default ON as of v0.17.4 — the
 					// shared-prod fallback (every preview reads/writes
@@ -1862,6 +1865,19 @@ func main() {
 					Namespace: *namespace,
 					Logger:    logger.With("component", "backupwatch"),
 				}).Run(workCtx)
+			})
+			goSafe(logger, "pitr", func() {
+				w := &pitr.Watcher{
+					Kube:      kubeClient,
+					Namespace: *namespace,
+					Notify:    notifyDisp,
+					Audit:     auditSvc,
+					Logger:    logger.With("component", "pitr"),
+				}
+				if addonSvc != nil {
+					w.Cleanup = addonSvc.CleanupPITR
+				}
+				w.Run(workCtx)
 			})
 			// Unattended auto-remediation loop. OPT-IN and OFF by
 			// default — the Enabled closure reads the KUSO_AUTO_REMEDIATE

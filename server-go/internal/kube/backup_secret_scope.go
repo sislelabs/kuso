@@ -79,8 +79,8 @@ func (c *Client) dropSharedBackupCopy(ctx context.Context, ns string) error {
 	return nil
 }
 
-// backupSecretReferenced reports whether a CronJob, or an unfinished Job,
-// in ns reads the shared backup Secret.
+// backupSecretReferenced reports whether a CronJob, a Deployment (the WAL
+// archiver), or an unfinished Job in ns reads the shared backup Secret.
 func (c *Client) backupSecretReferenced(ctx context.Context, ns string) (bool, error) {
 	cjs, err := c.Clientset.BatchV1().CronJobs(ns).List(ctx, metav1.ListOptions{})
 	if err != nil {
@@ -88,6 +88,15 @@ func (c *Client) backupSecretReferenced(ctx context.Context, ns string) (bool, e
 	}
 	for i := range cjs.Items {
 		if podSpecReadsSecret(&cjs.Items[i].Spec.JobTemplate.Spec.Template.Spec, backupSecretName) {
+			return true, nil
+		}
+	}
+	deps, err := c.Clientset.AppsV1().Deployments(ns).List(ctx, metav1.ListOptions{LabelSelector: "kuso.sislelabs.com/role=wal-archiver"})
+	if err != nil {
+		return false, fmt.Errorf("kube: list archivers in %s: %w", ns, err)
+	}
+	for i := range deps.Items {
+		if podSpecReadsSecret(&deps.Items[i].Spec.Template.Spec, backupSecretName) {
 			return true, nil
 		}
 	}

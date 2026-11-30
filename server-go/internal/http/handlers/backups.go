@@ -34,6 +34,7 @@ import (
 	"kuso/server/internal/db"
 	"kuso/server/internal/httpx"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/pitr"
 )
 
 // BackupsHandler exposes /api/admin/backup-settings (CRUD on the
@@ -100,6 +101,9 @@ func (h *BackupsHandler) Mount(r chi.Router) {
 	r.Post("/api/projects/{project}/addons/{addon}/backups/drill", h.Drill)
 	r.Get("/api/projects/{project}/addons/{addon}/backups/drill/{job}", h.DrillStatus)
 	r.Get("/api/projects/{project}/addons/{addon}/backups/object", h.DownloadObject)
+	r.Get("/api/projects/{project}/addons/{addon}/pitr", h.GetPITR)
+	r.Put("/api/projects/{project}/addons/{addon}/pitr", h.SetPITR)
+	r.Post("/api/projects/{project}/addons/{addon}/pitr/restore", h.RestorePITR)
 	// Direct on-demand dump, streamed to the caller. Independent of the
 	// kuso-backup-s3 config, so it works when List/Restore return 503.
 	r.Get("/api/projects/{project}/addons/{addon}/backups/download", h.Download)
@@ -307,8 +311,8 @@ func listOwnedBackups(ctx context.Context, cli s3.ListObjectsV2APIClient, bucket
 		}
 		for _, o := range page.Contents {
 			key := aws.ToString(o.Key)
-			if isManifestKey(key) || isOwnerMarkerKey(key) {
-				continue // sidecar, not a restorable backup
+			if isManifestKey(key) || isOwnerMarkerKey(key) || pitr.IsArchiveKey(prefix, key) {
+				continue // sidecar or WAL archive, not a restorable dump
 			}
 			when := time.Time{}
 			if o.LastModified != nil {

@@ -182,6 +182,37 @@ spec:
                     digest:
                       type: string
                       pattern: '^sha256:[a-f0-9]{64}$'
+                restoreFrom:
+                  type: object
+                  description: >-
+                    One-shot point-in-time restore into this addon's empty
+                    volume. Stamped by the kuso server when it creates the
+                    addon and kept for its lifetime: changing or removing
+                    it restarts the database.
+                  properties:
+                    id:
+                      type: string
+                    sourceAddon:
+                      type: string
+                    prefix:
+                      type: string
+                      pattern: '^[A-Za-z0-9._/-]+$'
+                    generation:
+                      type: string
+                      pattern: '^[0-9]{8}T[0-9]{6}Z-[0-9]+$'
+                    base:
+                      type: string
+                      pattern: '^[0-9]{8}T[0-9]{6}Z$'
+                    targetTime:
+                      type: string
+                    bucket:
+                      type: string
+                    image:
+                      type: string
+                    keySecret:
+                      type: string
+                    s3Secret:
+                      type: string
                 publicTCP:
                   type: object
                   description: >-
@@ -311,6 +342,17 @@ spec:
                       description: >-
                         Size cap on the dump scratch emptyDir. Unset = 3x
                         storageSize; external addons stay uncapped.
+                    pitr:
+                      type: object
+                      description: >-
+                        Point-in-time recovery: continuous WAL archiving to
+                        the backup bucket. Single-node kuso-managed postgres
+                        16-18 only. Set through the kuso API, which checks
+                        backup storage first and cleans up on disable.
+                      properties:
+                        enabled:
+                          type: boolean
+                          default: false
                 # Hard placement: addons schedule on nodes whose labels
                 # match. Same shape as KusoService.spec.placement —
                 # operator helm chart turns this into nodeSelector +

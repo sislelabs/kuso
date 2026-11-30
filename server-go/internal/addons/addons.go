@@ -219,6 +219,9 @@ type CreateAddonRequest struct {
 	// nightly dump once backup S3 is configured); "" = no scheduled
 	// backups; otherwise a 5-field cron expression.
 	BackupSchedule *string `json:"backupSchedule,omitempty"`
+	// Restore makes this the target of a point-in-time restore. Internal
+	// only: AddRestored fills it.
+	Restore *restoreSource `json:"-"`
 }
 
 // CRName builds the addon CR name from a project + a name that may
@@ -647,6 +650,9 @@ func (s *Service) Add(ctx context.Context, project string, req CreateAddonReques
 			AppRole:          newAddonGetsAppRole(req, isExternal),
 		},
 	}
+	if req.Restore != nil {
+		req.Restore.apply(&addon.Spec)
+	}
 	if req.External != nil && req.External.SecretName != "" {
 		if err := s.mirrorExternalSecret(ctx, ns, fqn, req.External, req.Pooler); err != nil {
 			if apierrors.IsNotFound(err) {
@@ -706,6 +712,11 @@ func (s *Service) Add(ctx context.Context, project string, req CreateAddonReques
 	// themselves (the dispatcher's swapPGCloneSecrets), so leave placement
 	// to that path and skip the project-wide refresh here.
 	if created.Labels[kube.LabelEnv] != "" {
+		return created, nil
+	}
+	// A restored copy publishes the same keys as its source (DATABASE_URL…);
+	// mounting it would repoint running services at old data.
+	if created.Spec.RestoreFrom != nil {
 		return created, nil
 	}
 	// Pass the just-created addon's conn secret explicitly: the addon
@@ -1824,6 +1835,7 @@ func (s *Service) refreshEnvSecretsScoped(ctx context.Context, project, onlyScop
 		addAddonConn(conn)
 	}
 	svcSubs := s.serviceSubscriptions(ctx, ns, project)
+	restored := restoredConns(addons)
 	var errs []error
 	for i := range envs {
 		env := &envs[i]
@@ -1917,6 +1929,12 @@ func (s *Service) refreshEnvSecretsScoped(ctx context.Context, project, onlyScop
 						perEnv = slices.DeleteFunc(perEnv, func(n string) bool { return n == src })
 					}
 				}
+			}
+			// Mount-all never picks up a restored copy by itself.
+			if subs == nil {
+				perEnv = slices.DeleteFunc(perEnv, func(n string) bool {
+					return restored[n] && !slices.Contains(live.Spec.EnvFromSecrets, n)
+				})
 			}
 			// Apply the per-service addon subscription filter when the
 			// env CR carries one. nil = legacy mount-all.

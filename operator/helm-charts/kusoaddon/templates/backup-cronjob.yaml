@@ -1114,7 +1114,7 @@ races this Secret just uploads plaintext, as before.
 Back it up: losing this Secret makes the addon's encrypted dumps
 unrecoverable. kubectl -n <ns> get secret <addon>-backup-key -o yaml.
 */ -}}
-{{- if and (.Values.backup).schedule (or (has .Values.kind (list "postgres" "redis" "mongodb" "mysql")) (and (eq .Values.kind "s3") (not .Values.external))) (not .Values.useInstanceAddon) }}
+{{- if or (and (.Values.backup).schedule (or (has .Values.kind (list "postgres" "redis" "mongodb" "mysql")) (and (eq .Values.kind "s3") (not .Values.external))) (not .Values.useInstanceAddon)) (and (((.Values.backup).pitr).enabled) (eq .Values.kind "postgres") (not .Values.ha) (not .Values.external) (not .Values.useInstanceAddon)) }}
 {{- $keyName := include "kusoaddon.backupKeySecretName" . }}
 {{- $existingKey := lookup "v1" "Secret" .Release.Namespace $keyName }}
 {{- $key := "" }}

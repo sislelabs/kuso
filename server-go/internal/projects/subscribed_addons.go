@@ -150,6 +150,24 @@ func hasCloneOf(mounted []string, projectConn string, projectAddonSet map[string
 	return false
 }
 
+// seedConnSecrets is the addon conn list a new env starts from. A service
+// with no subscription list mounts everything that auto-mounts; one with a
+// list is filtered by the caller, so it needs the full set.
+func (s *Service) seedConnSecrets(ctx context.Context, project string, subscribed []string) []string {
+	list := s.AddonConnSecrets
+	if subscribed == nil && s.AutoMountConnSecrets != nil {
+		list = s.AutoMountConnSecrets
+	}
+	if list == nil {
+		return nil
+	}
+	secs, err := list(ctx, project)
+	if err != nil {
+		return nil
+	}
+	return secs
+}
+
 // listProjectAddonConnSecrets resolves the full list of addon-conn
 // secret names owned by the project, using the wired AddonConnSecrets
 // callback. Returns the empty slice when the callback isn't wired
@@ -288,6 +306,15 @@ type SubscribableAddons struct {
 	Available  []string `json:"available"`
 }
 
+func shortConnNames(project string, conns []string) []string {
+	out := make([]string, 0, len(conns))
+	for _, c := range conns {
+		out = append(out, strings.TrimPrefix(strings.TrimSuffix(c, "-conn"), project+"-"))
+	}
+	sort.Strings(out)
+	return out
+}
+
 // ListSubscribableAddons returns the (subscribed, available) pair so
 // the dashboard can render a chip per addon with the right state.
 // Names are short-form ("pg" not "tickero-pg") for UI consumption.
@@ -313,7 +340,7 @@ func (s *Service) ListSubscribableAddons(ctx context.Context, project, service s
 		// the last server restart is unset too. Reporting [] made the UI
 		// and CLI believe it mounted nothing, and `addon unsubscribe`
 		// (current minus one) then dropped every addon.
-		subscribed = append([]string{}, shortAvailable...)
+		subscribed = shortConnNames(project, s.seedConnSecrets(ctx, project, nil))
 	}
 	return &SubscribableAddons{
 		Subscribed: subscribed,

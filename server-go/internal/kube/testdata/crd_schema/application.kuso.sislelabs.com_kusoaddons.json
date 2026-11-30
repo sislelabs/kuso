@@ -28,6 +28,16 @@
                 "description": "Overrides the kuso-backup image the release pins. The backup Jobs hold DB passwords, S3 credentials and the backup key, so pin it by digest.",
                 "type": "string"
               },
+              "pitr": {
+                "description": "Point-in-time recovery: continuous WAL archiving to the backup bucket. Single-node kuso-managed postgres 16-18 only. Set through the kuso API, which checks backup storage first and cleans up on disable.",
+                "properties": {
+                  "enabled": {
+                    "default": false,
+                    "type": "boolean"
+                  }
+                },
+                "type": "object"
+              },
               "retentionDays": {
                 "default": 14,
                 "type": "integer"
@@ -245,6 +255,45 @@
           "resources": {
             "type": "object",
             "x-kubernetes-preserve-unknown-fields": true
+          },
+          "restoreFrom": {
+            "description": "One-shot point-in-time restore into this addon's empty volume. Stamped by the kuso server when it creates the addon and kept for its lifetime: changing or removing it restarts the database.",
+            "properties": {
+              "base": {
+                "pattern": "^[0-9]{8}T[0-9]{6}Z$",
+                "type": "string"
+              },
+              "bucket": {
+                "type": "string"
+              },
+              "generation": {
+                "pattern": "^[0-9]{8}T[0-9]{6}Z-[0-9]+$",
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "image": {
+                "type": "string"
+              },
+              "keySecret": {
+                "type": "string"
+              },
+              "prefix": {
+                "pattern": "^[A-Za-z0-9._/-]+$",
+                "type": "string"
+              },
+              "s3Secret": {
+                "type": "string"
+              },
+              "sourceAddon": {
+                "type": "string"
+              },
+              "targetTime": {
+                "type": "string"
+              }
+            },
+            "type": "object"
           },
           "singleNode": {
             "default": false,

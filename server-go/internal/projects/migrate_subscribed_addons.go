@@ -69,7 +69,7 @@ func (s *Service) MigrateLegacySubscribedAddons(ctx context.Context, logger *slo
 // (without "<project>-" prefix and "-conn" suffix) for every addon
 // in the project. Empty when no AddonConnSecrets resolver is wired.
 func (s *Service) collectAvailableAddonShortNames(ctx context.Context, project string) []string {
-	full := s.listProjectAddonConnSecrets(ctx, project)
+	full := s.seedConnSecrets(ctx, project, nil)
 	out := make([]string, 0, len(full))
 	for _, name := range full {
 		s := strings.TrimSuffix(name, "-conn")

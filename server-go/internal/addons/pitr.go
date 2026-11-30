@@ -1,0 +1,157 @@
+package addons
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"time"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+
+	"kuso/server/internal/kube"
+	"kuso/server/internal/pitr"
+)
+
+// SetPITR turns continuous WAL archiving of a single-node postgres addon on
+// or off. The caller has checked that backup storage is configured. Turning
+// it off leaves the archived objects to retention and marks the database
+// for cleanup (pitr.Watcher).
+func (s *Service) SetPITR(ctx context.Context, project, name string, enabled bool) (*kube.KusoAddon, error) {
+	ns := s.nsFor(ctx, project)
+	updated, err := s.Kube.UpdateKusoAddonWithRetry(ctx, ns, addonCRName(project, name), func(a *kube.KusoAddon) error {
+		if !addonOwnedByProject(a, project) {
+			return fmt.Errorf("%w: addon %s/%s", ErrNotFound, project, name)
+		}
+		if enabled {
+			if why := pitr.Unsupported(a); why != "" {
+				return fmt.Errorf("%w: %s", ErrInvalid, why)
+			}
+		}
+		was := a.PITREnabled()
+		if !enabled && (a.Spec.Backup == nil || a.Spec.Backup.PITR == nil) {
+			return nil
+		}
+		if a.Spec.Backup == nil {
+			a.Spec.Backup = &kube.KusoBackup{RetentionDays: DefaultBackupRetentionDays}
+		}
+		a.Spec.Backup.PITR = &kube.KusoBackupPITR{Enabled: enabled}
+		if a.Annotations == nil {
+			a.Annotations = map[string]string{}
+		}
+		switch {
+		case enabled:
+			delete(a.Annotations, pitr.CleanupAnnotation)
+			if !was {
+				a.Annotations[pitr.EnabledAtAnnotation] = time.Now().UTC().Format(time.RFC3339)
+			}
+		case was:
+			a.Annotations[pitr.CleanupAnnotation] = "pending"
+			delete(a.Annotations, pitr.EnabledAtAnnotation)
+		}
+		return nil
+	})
+	if apierrors.IsNotFound(err) {
+		return nil, fmt.Errorf("%w: addon %s/%s", ErrNotFound, project, name)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("set point-in-time recovery: %w", err)
+	}
+	return updated, nil
+}
+
+// restoreSource is what a restored copy must share with its source: the
+// data directory decides the database name and which roles exist.
+type restoreSource struct {
+	from    kube.KusoAddonRestoreFrom
+	appRole bool
+	spec    kube.KusoAddonSpec
+}
+
+func (r *restoreSource) apply(spec *kube.KusoAddonSpec) {
+	from := r.from
+	spec.RestoreFrom = &from
+	spec.AppRole = r.appRole
+	spec.Resources = r.spec.Resources
+	spec.Backup = nil
+	if b := r.spec.Backup; b != nil && (b.Schedule != "" || b.Bucket != "") {
+		spec.Backup = &kube.KusoBackup{Schedule: b.Schedule, RetentionDays: b.RetentionDays, Bucket: b.Bucket}
+	}
+}
+
+// AddRestored creates the addon a point-in-time restore fills: same engine
+// version, size, storage, placement and database as src, nothing subscribed
+// to it, its own password, and WAL archiving off.
+func (s *Service) AddRestored(ctx context.Context, project, into string, src *kube.KusoAddon, from kube.KusoAddonRestoreFrom) (*kube.KusoAddon, error) {
+	version := src.Spec.Version
+	if version == "" {
+		version = fmt.Sprint(pitr.Major(src)) // what the chart runs for an empty version
+	}
+	database := src.Spec.Database
+	if database == "" {
+		database = project
+	}
+	return s.Add(ctx, project, CreateAddonRequest{
+		Name: into, Kind: "postgres", Version: version, Size: src.Spec.Size, StorageSize: src.Spec.StorageSize,
+		Database: database, TLS: src.Spec.TLS, Placement: src.Spec.Placement,
+		Restore: &restoreSource{from: from, appRole: src.Spec.AppRole, spec: src.Spec},
+	})
+}
+
+// restoredConns names the conn secrets of addons made by a point-in-time
+// restore.
+func restoredConns(list []kube.KusoAddon) map[string]bool {
+	out := map[string]bool{}
+	for i := range list {
+		if list[i].Spec.RestoreFrom != nil {
+			out[connSecretName(list[i].Name)] = true
+		}
+	}
+	return out
+}
+
+// AutoMountConnSecrets is ConnSecretsForProject without the addons a
+// service must ask for: a restored copy publishes the same keys as its
+// source, so it is only ever mounted by an explicit subscription.
+func (s *Service) AutoMountConnSecrets(ctx context.Context, project string) ([]string, error) {
+	list, err := s.listProjectScoped(ctx, project)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(list))
+	for i := range list {
+		if list[i].Spec.RestoreFrom == nil {
+			out = append(out, connSecretName(list[i].Name))
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+// pitrCleanupShell runs in the postgres container as its superuser. Both
+// steps tolerate having been done already.
+const pitrCleanupShell = `set -e
+p() { psql -X -v ON_ERROR_STOP=1 -h /var/run/postgresql -U "$1" -d postgres -tAq; }
+p "$1" <<'SQL'
+SELECT pg_terminate_backend(active_pid) FROM pg_replication_slots WHERE slot_name = 'kuso_pitr' AND active;
+SELECT pg_sleep(1);
+SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name = 'kuso_pitr';
+SELECT 'DROP OWNED BY kuso_pitr' WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kuso_pitr') \gexec
+SELECT 'DROP ROLE kuso_pitr' WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kuso_pitr') \gexec
+ALTER SYSTEM RESET max_slot_wal_keep_size;
+SQL
+f="$PGDATA/pg_hba.conf"
+if grep -q '# kuso-pitr$' "$f"; then grep -v '# kuso-pitr$' "$f" > "$f.kuso" && cat "$f.kuso" > "$f" && rm -f "$f.kuso"; fi
+echo 'SELECT pg_reload_conf();' | p "$1"
+`
+
+// CleanupPITR undoes what the archiver set up in the database.
+func (s *Service) CleanupPITR(ctx context.Context, ns, fqn string) error {
+	pod, user, err := s.postgresExecTarget(ctx, ns, fqn, "kuso")
+	if err != nil {
+		return err
+	}
+	if _, stderr, err := s.execInPod(ctx, ns, pod, "postgres", []string{"sh", "-c", pitrCleanupShell, "sh", user}); err != nil {
+		return fmt.Errorf("drop replication role and slot: %w: %s", err, stderr)
+	}
+	return nil
+}

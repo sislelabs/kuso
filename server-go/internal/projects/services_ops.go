@@ -780,12 +780,7 @@ func (s *Service) AddService(ctx context.Context, project string, req CreateServ
 	// app crashloops with "DATABASE_URL not set". The addons package
 	// also fans out attach to envs on its own when an addon is added,
 	// but that path runs on the OPPOSITE order (addon before service).
-	var envFromSecrets []string
-	if s.AddonConnSecrets != nil {
-		if secs, err := s.AddonConnSecrets(ctx, project); err == nil {
-			envFromSecrets = secs
-		}
-	}
+	envFromSecrets := s.seedConnSecrets(ctx, project, created.Spec.SubscribedAddons)
 	// Always include the project's shared secret. The Secret may not
 	// exist yet — the env helm chart marks the entry optional:true so
 	// the pod boots cleanly even when no shared secret has been set.
@@ -1213,12 +1208,7 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 	// opted into a subset. Without this filter, AddEnvironment used
 	// to bypass the entire subscription guarantee on day-1 of every
 	// staging/qa env (B2.1+B3.1 from the v0.17.0 audit).
-	var envFromSecrets []string
-	if s.AddonConnSecrets != nil {
-		if secs, err := s.AddonConnSecrets(ctx, project); err == nil {
-			envFromSecrets = secs
-		}
-	}
+	envFromSecrets := s.seedConnSecrets(ctx, project, svc.Spec.SubscribedAddons)
 	envFromSecrets = append(envFromSecrets, kube.SharedSecretNames(project)...)
 	// Managed <project>-<service>-secrets mount — same seed as the
 	// AddService production env (optional:true, safe pre-creation).

@@ -72,6 +72,14 @@ backup:
   # from that Secret, so the same IAM principal must be able to write
   # to whatever bucket is named here.
   bucket: ""
+  # pitr.enabled: continuous WAL archiving for a single-node postgres 16-18
+  # addon (templates/postgres-pitr.yaml). Independent of schedule.
+  pitr:
+    enabled: false
+
+# restoreFrom: one-shot point-in-time restore into this (new) addon's empty
+# volume, stamped by kuso-server at create. Never edit it on a live addon.
+restoreFrom: {}
 
 # placement: pin the addon's StatefulSet to a subset of nodes. Same
 # shape as the kusoenvironment chart's placement field. Empty =

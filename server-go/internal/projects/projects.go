@@ -67,6 +67,10 @@ type Service struct {
 	// env is created with empty envFromSecrets and the user has to
 	// re-attach secrets manually after creating the addon.
 	AddonConnSecrets func(ctx context.Context, project string) ([]string, error)
+	// AutoMountConnSecrets is AddonConnSecrets without addons that must be
+	// subscribed to explicitly (point-in-time restore copies). It seeds
+	// services that mount everything. nil = AddonConnSecrets.
+	AutoMountConnSecrets func(ctx context.Context, project string) ([]string, error)
 
 	// ReferenceableConnSecrets is AddonConnSecrets plus env-scoped clones,
 	// used ONLY to resolve a ${{ <addon>.<KEY> }} the user wrote by hand.

@@ -36,7 +36,9 @@ func TestCreateEnvGroup_CloneStripsPublicTCPHABackup(t *testing.T) {
 		Kind:      "postgres",
 		HA:        true,
 		PublicTCP: &kube.KusoAddonPublicTCP{Enabled: true, Port: 30001},
-		Backup:    &kube.KusoBackup{Schedule: "0 3 * * *"},
+		Backup:    &kube.KusoBackup{Schedule: "0 3 * * *", PITR: &kube.KusoBackupPITR{Enabled: true}},
+		// Inherited, the clone's StatefulSet would restore production data.
+		RestoreFrom: &kube.KusoAddonRestoreFrom{ID: "r1"},
 	})
 	sum, err := s.CreateEnvGroup(context.Background(), "acme", CreateEnvGroupRequest{Name: "staging"})
 	if err != nil {
@@ -49,7 +51,7 @@ func TestCreateEnvGroup_CloneStripsPublicTCPHABackup(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get clone: %v", err)
 	}
-	if clone.Spec.PublicTCP != nil || clone.Spec.HA || clone.Spec.Backup != nil {
+	if clone.Spec.PublicTCP != nil || clone.Spec.HA || clone.Spec.Backup != nil || clone.Spec.RestoreFrom != nil {
 		t.Fatalf("clone kept prod-only config: publicTCP=%+v ha=%v backup=%+v", clone.Spec.PublicTCP, clone.Spec.HA, clone.Spec.Backup)
 	}
 }
