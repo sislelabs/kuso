@@ -419,7 +419,7 @@ kuso project addon reattach <p> <addon> --confirm <addon>   # bring one back ove
 
 # Point-in-time recovery: single-node Postgres 16-18. Enabling never restarts
 # the DB. Restore always creates a NEW addon; nothing is subscribed to it.
-kuso addon-backup pitr enable|disable|status <p> <addon>
+kuso addon-backup pitr enable|disable|status|purge <p> <addon>
 kuso addon-backup pitr restore <p> <addon> --to 2026-11-30T14:32:07Z --into <new> --wait
 
 # The S3 bucket + health for all of the above (admin):
@@ -1154,13 +1154,17 @@ kuso project update <name> [--domain <d>] [--previews=on|off] [--previews-ttl <d
        [--incident-monitoring on|off]
 kuso project addon add <project> <name> --kind <kind> [--version <v>] \
        [--size small|medium|large] [--ha] [--tls disable|require] \
-       [--storage-size 20Gi] [--database <name>] [--pooler [--pool-size N]]
+       [--storage-size 20Gi] [--database <name>] [--pooler [--pool-size N]] \
+       [--variant pgvector|postgis]   # postgres 16-18: extension already created
 kuso project addon pooler enable|set|disable <project> <addon> [--pool-size N] \
        [--external-backend on|off --host h --port p]
-kuso project addon update <project> <addon> [--tls ...] [--version ...] [--size ...]
-       # NB: version/ha/storageSize/database changes are rejected (409) on live addons,
-       # and size too unless it keeps the same storage request — migrate via
-       # addon-backup instead. --tls flips live (restart consumers after).
+kuso project addon update <project> <addon> [--tls ...] [--storage-size ...] [--size ...]
+       # storage only grows, and only where the storage class can expand (409 says why).
+       # version/ha/database are 409 on live addons. --tls flips live (restart consumers after).
+kuso project addon upgrade <project> <addon> --to 17 --into <new> [--storage-size N] --wait
+       # copies a postgres into a new addon and compares; services are NOT moved
+kuso project addon upgrade status|switch|rollback <project> <addon> [--wait] [--yes]
+       # switch = write outage for the length of the copy; rollback loses writes since
 kuso project addon placement show|set|clear <project> <addon>   # pin to labeled nodes
 kuso project service add <project> <name> --runtime <rt> [--port N] [--path <subdir>] \
        [--dockerfile <rel>] [--replicas N] [--max-replicas N] \
