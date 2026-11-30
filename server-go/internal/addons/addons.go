@@ -222,6 +222,9 @@ type CreateAddonRequest struct {
 	// Restore makes this the target of a point-in-time restore. Internal
 	// only: AddRestored fills it.
 	Restore *restoreSource `json:"-"`
+	// reattach is the whole spec of an addon brought back over its kept
+	// data (Service.Reattach).
+	reattach *kube.KusoAddonSpec
 }
 
 // CRName builds the addon CR name from a project + a name that may
@@ -541,9 +544,9 @@ func (s *Service) Add(ctx context.Context, project string, req CreateAddonReques
 	if err != nil {
 		return nil, fmt.Errorf("check for retained data: %w", err)
 	}
-	if len(pvcs) > 0 {
+	if len(pvcs) > 0 && req.reattach == nil {
 		if req.ExtraLabels["kuso.sislelabs.com/preview-pr"] == "" {
-			return nil, fmt.Errorf("%w: data from a previous %s still exists (%s) — pick another name, or remove it for good with: kuso project addon delete %s %s --purge-data", ErrConflict, req.Name, strings.Join(pvcs, ", "), project, req.Name)
+			return nil, fmt.Errorf("%w: data from a previous %s still exists (%s) — bring it back with: kuso project addon reattach %s %s, pick another name, or remove it for good with: kuso project addon delete %s %s --purge-data", ErrConflict, req.Name, strings.Join(pvcs, ", "), project, req.Name, project, req.Name)
 		}
 		s.deleteCloneDataPVCs(ctx, ns, fqn)
 		s.deleteCloneConnSecret(ctx, ns, fqn)
@@ -652,6 +655,9 @@ func (s *Service) Add(ctx context.Context, project string, req CreateAddonReques
 	}
 	if req.Restore != nil {
 		req.Restore.apply(&addon.Spec)
+	}
+	if req.reattach != nil {
+		addon.Spec = *req.reattach
 	}
 	if req.External != nil && req.External.SecretName != "" {
 		if err := s.mirrorExternalSecret(ctx, ns, fqn, req.External, req.Pooler); err != nil {
@@ -1396,6 +1402,9 @@ func (s *Service) DeleteWith(ctx context.Context, project, name string, opts Del
 			slog.Default().Warn("addon delete: retained instance-pg role still has LOGIN",
 				"project", project, "addon", name, "instance", cr.Spec.UseInstanceAddon, "err", derr)
 		}
+	}
+	if !opts.PurgeData {
+		s.recordRetained(ctx, ns, project, cr)
 	}
 	if err := s.Kube.Dynamic.Resource(kube.GVRAddons).Namespace(ns).
 		Delete(ctx, fqn, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {

@@ -279,6 +279,32 @@ export async function disableAddonPublicTCP(
   );
 }
 
+// A deleted addon whose data volumes were kept.
+export interface RetainedAddon {
+  name: string;
+  kind: string;
+  version?: string;
+  deletedAt?: string;
+  volumes: string[];
+  needsAdmin: boolean;
+  needsVersion: boolean;
+}
+
+export async function listRetainedAddons(project: string): Promise<RetainedAddon[]> {
+  return api<RetainedAddon[]>(`/api/projects/${encodeURIComponent(project)}/retained-addons`);
+}
+
+export async function reattachAddon(
+  project: string,
+  addon: string,
+  body: { confirm: string; version?: string },
+): Promise<void> {
+  return api(
+    `/api/projects/${encodeURIComponent(project)}/addons/${encodeURIComponent(addon)}/reattach`,
+    { method: "POST", body },
+  );
+}
+
 export async function deleteAddon(project: string, addon: string): Promise<void> {
   // ?confirm=<addon> is required server-side to acknowledge data
   // loss. The UI's confirm dialog already has the user type the

@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { connectionURLKey, createAddon, type CreateAddonBody } from "@/features/addons";
 import { api } from "@/lib/api-client";
 import { AddonIcon, addonLabel } from "@/components/addon/AddonIcon";
+import { RetainedAddons } from "@/components/addon/RetainedAddons";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import {
@@ -223,6 +224,8 @@ export function AddAddonDialog({ project, open, onClose }: Props) {
                 <span className="font-mono text-[var(--text-secondary)]">{project}</span>.
               </DialogDescription>
             </DialogHeader>
+
+            <RetainedAddons project={project} open={open} onDone={onClose} />
 
             {/* Kind picker grid */}
             <div className="grid grid-cols-3 gap-2 border-b border-[var(--border-subtle)] p-3">
