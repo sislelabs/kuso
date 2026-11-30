@@ -116,7 +116,9 @@ func (s *Service) AddDomain(ctx context.Context, project, service string, req Ad
 		return nil, err
 	}
 	var dupConflict bool
+	var before []kube.KusoDomain
 	updated, err := s.updateOwnedServiceWithRetry(ctx, ns, project, service, func(svc *kube.KusoService) error {
+		before = slices.Clone(svc.Spec.Domains)
 		dupConflict = false
 		for i := range svc.Spec.Domains {
 			if strings.EqualFold(svc.Spec.Domains[i].Host, host) {
@@ -168,7 +170,7 @@ func (s *Service) AddDomain(ctx context.Context, project, service string, req Ad
 			return updated, fmt.Errorf("mirror domain to production env: %w", perr)
 		}
 	}
-	recordServiceDomains(ctx, rev, project, service, "domain add "+host, updated)
+	recordServiceDomains(ctx, rev, project, service, "domain add "+host, before, updated)
 	return updated, nil
 }
 
@@ -197,7 +199,9 @@ func (s *Service) RemoveDomain(ctx context.Context, project, service, host strin
 		return nil, err
 	}
 	var notFound bool
+	var before []kube.KusoDomain
 	updated, err := s.updateOwnedServiceWithRetry(ctx, ns, project, service, func(svc *kube.KusoService) error {
+		before = slices.Clone(svc.Spec.Domains)
 		notFound = false
 		out := make([]kube.KusoDomain, 0, len(svc.Spec.Domains))
 		found := false
@@ -229,7 +233,7 @@ func (s *Service) RemoveDomain(ctx context.Context, project, service, host strin
 			return updated, fmt.Errorf("mirror domain removal to production env: %w", perr)
 		}
 	}
-	recordServiceDomains(ctx, rev, project, service, "domain remove "+host, updated)
+	recordServiceDomains(ctx, rev, project, service, "domain remove "+host, before, updated)
 	return updated, nil
 }
 

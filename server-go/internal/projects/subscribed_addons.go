@@ -402,7 +402,9 @@ func (s *Service) SetSubscribedAddons(ctx context.Context, project, service stri
 	added, removed := stringsDiff(before, clean)
 	rev.record(ctx, project, "service", shortServiceName(project, service),
 		joinSummary("addon subscribe", added, "addon unsubscribe", removed),
-		revisionSnapshot{Op: revOpSubscribedAddons, SubscribedAddons: &clean})
+		revisionSnapshot{Op: revOpSubscribedAddons, SubscribedAddons: &clean, Before: listBefore(before, func(l *[]string) *revisionSnapshot {
+			return &revisionSnapshot{Op: revOpSubscribedAddons, SubscribedAddons: l}
+		})})
 	return updated, s.propagateChangedToEnvs(ctx, ns, project, service, updated, changedFields{EnvVars: true})
 }
 
