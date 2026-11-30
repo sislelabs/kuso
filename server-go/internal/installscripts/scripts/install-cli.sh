@@ -8,16 +8,19 @@
 #      (sislelabs/kuso releases). Binaries are named
 #      kuso-${OS}-${ARCH} — produced by hack/release.sh on every
 #      tagged version.
-#      The binary is checked against the release's SHA256SUMS. A release
-#      without one (or a host without sha256sum/shasum) is refused unless
-#      KUSO_CLI_ALLOW_UNVERIFIED=1.
+#      The binary is checked against the release's SHA256SUMS, and
+#      SHA256SUMS against the kuso release key when OpenSSL 3 is on PATH.
+#      A release without one (or a host without sha256sum/shasum) is
+#      refused unless KUSO_CLI_ALLOW_UNVERIFIED=1.
 #   2. Fall back to building the same tag from source if git + Go are
 #      on PATH (the CLI module path is `kuso`, so `go install` from
 #      GitHub can't resolve it).
 #   3. Print a manual-build hint if neither works.
 #
 # Drops the binary into ~/.local/bin/kuso (or /usr/local/bin when run
-# as root). Honors KUSO_CLI_VERSION=vX.Y.Z to pin a specific tag.
+# as root), and kuso-mcp (the MCP server for AI agents) next to it;
+# KUSO_CLI_SKIP_MCP=1 leaves that out. Honors KUSO_CLI_VERSION=vX.Y.Z to
+# pin a specific tag.
 #
 # Why no curl|sudo bash? sudo is only required if you want
 # /usr/local/bin (i.e. you're already root). Otherwise ~/.local/bin
@@ -28,6 +31,11 @@ set -eu
 
 REPO="${KUSO_CLI_REPO:-sislelabs/kuso}"
 VERSION="${KUSO_CLI_VERSION:-latest}"
+# server-go/internal/updater/releasekey.pub; release.sh refuses to ship
+# when the two differ.
+RELEASE_PUBKEY="PA/PGYRHPzk4HkFDek3poIQjFeOyMc+5Nq5zBLhnRks="
+# The newest release whose SHA256SUMS has no signature.
+LAST_UNSIGNED="0.53.1"
 
 # --- helpers ---------------------------------------------------------
 
@@ -79,6 +87,8 @@ if [ "$VERSION" = "latest" ]; then
 fi
 
 ASSET="kuso-${OS}-${ARCH}${EXT}"
+MCP_ASSET="kuso-mcp-${OS}-${ARCH}${EXT}"
+MCP_DEST="$(dirname "$DEST")/kuso-mcp${EXT}"
 URL=""
 if [ -n "${VERSION:-}" ]; then
   URL="https://github.com/${REPO}/releases/download/${VERSION}/${ASSET}"
@@ -101,35 +111,92 @@ unverified() {
   die "$1 — refusing to install an unverified binary. Set KUSO_CLI_ALLOW_UNVERIFIED=1 to accept it"
 }
 
-# verify_checksum <file>: dies on a mismatch, and on a missing
-# SHA256SUMS or hashing tool unless KUSO_CLI_ALLOW_UNVERIFIED=1.
-verify_checksum() {
+# newer <a> <b>: true when version a (X.Y.Z) is newer than b.
+newer() {
+  awk -v a="$1" -v b="$2" 'BEGIN {
+    sub(/^v/, "", a); sub(/-.*/, "", a); split(a, x, "."); split(b, y, ".")
+    for (i = 1; i <= 3; i++) { if (x[i]+0 > y[i]+0) exit 0; if (x[i]+0 < y[i]+0) exit 1 }
+    exit 1
+  }'
+}
+
+# verify_signature <SHA256SUMS file>: dies when the release key did not sign
+# it. Releases up to LAST_UNSIGNED have no signature; without OpenSSL 3
+# there is nothing to check it with.
+verify_signature() {
+  sig="$(mktemp)"
+  if ! curl -fsSL -o "$sig" "https://github.com/${REPO}/releases/download/${VERSION}/SHA256SUMS.sig" 2>/dev/null; then
+    rm -f "$sig"
+    newer "$VERSION" "$LAST_UNSIGNED" && unverified "release ${VERSION} has no SHA256SUMS.sig"
+    return 0
+  fi
+  case "$(openssl version 2>/dev/null)" in
+    "OpenSSL 3"*|"OpenSSL 4"*) ;;
+    *) rm -f "$sig"; warn "signature of SHA256SUMS not checked (needs OpenSSL 3)"; return 0 ;;
+  esac
+  raw="$(mktemp)"; pub="$(mktemp)"
+  tr -d '[:space:]' < "$sig" | openssl base64 -d -A > "$raw"
+  # The fixed DER prefix of an Ed25519 public key, then its 32 bytes.
+  { printf '\060\052\060\005\006\003\053\145\160\003\041\000'; printf '%s' "$RELEASE_PUBKEY" | openssl base64 -d -A; } > "$pub"
+  ok=0
+  openssl pkeyutl -verify -pubin -keyform DER -inkey "$pub" -rawin -in "$1" -sigfile "$raw" >/dev/null 2>&1 && ok=1
+  rm -f "$sig" "$raw" "$pub"
+  [ "$ok" = "1" ] || die "SHA256SUMS of ${VERSION} is not signed by the kuso release key — refusing to install"
+  log "signature verified"
+}
+
+# fetch_sums: downloads and checks SHA256SUMS into $SUMS; $SUMS stays empty
+# when there is none and that was accepted.
+SUMS=""
+fetch_sums() {
   SUMS="$(mktemp)"
   if ! curl -fsSL -o "$SUMS" "https://github.com/${REPO}/releases/download/${VERSION}/SHA256SUMS" 2>/dev/null; then
     rm -f "$SUMS"
+    SUMS=""
     unverified "release ${VERSION} has no SHA256SUMS"
     return 0
   fi
-  want="$(awk -v a="$ASSET" '$2 == a || $2 == "*"a {print $1}' "$SUMS" | head -n1)"
-  rm -f "$SUMS"
-  [ -n "$want" ] || die "SHA256SUMS for ${VERSION} has no entry for ${ASSET} — refusing to install"
+  verify_signature "$SUMS"
+}
+
+# verify_checksum <file> <asset>: dies on a mismatch, and on a missing
+# SHA256SUMS or hashing tool unless KUSO_CLI_ALLOW_UNVERIFIED=1.
+verify_checksum() {
+  [ -n "$SUMS" ] || return 0
+  want="$(awk -v a="$2" '$2 == a || $2 == "*"a {print $1}' "$SUMS" | head -n1)"
+  [ -n "$want" ] || die "SHA256SUMS for ${VERSION} has no entry for $2 — refusing to install"
   got="$(sha256_file "$1")"
   if [ -z "$got" ]; then
     unverified "no sha256sum/shasum on PATH"
     return 0
   fi
-  [ "$got" = "$want" ] || die "checksum mismatch for ${ASSET}: got ${got}, SHA256SUMS says ${want} — refusing to install"
-  log "checksum verified (${got})"
+  [ "$got" = "$want" ] || die "checksum mismatch for $2: got ${got}, SHA256SUMS says ${want} — refusing to install"
+  log "checksum of $2 verified (${got})"
 }
 
 if [ -n "$URL" ]; then
   log "trying ${URL}"
   TMP="$(mktemp)"
   if curl -fsSL -o "$TMP" "$URL" 2>/dev/null && [ -s "$TMP" ]; then
-    verify_checksum "$TMP" || { rm -f "$TMP"; exit 1; }
+    fetch_sums
+    verify_checksum "$TMP" "$ASSET"
     chmod +x "$TMP"
     mv "$TMP" "$DEST"
     log "installed kuso ${VERSION} to ${DEST}"
+    if [ "${KUSO_CLI_SKIP_MCP:-0}" != "1" ]; then
+      TMP="$(mktemp)"
+      # Releases up to LAST_UNSIGNED have no kuso-mcp.
+      if curl -fsSL -o "$TMP" "https://github.com/${REPO}/releases/download/${VERSION}/${MCP_ASSET}" 2>/dev/null && [ -s "$TMP" ]; then
+        verify_checksum "$TMP" "$MCP_ASSET"
+        chmod +x "$TMP"
+        mv "$TMP" "$MCP_DEST"
+        log "installed kuso-mcp ${VERSION} to ${MCP_DEST}"
+      else
+        rm -f "$TMP"
+        warn "release ${VERSION} has no ${MCP_ASSET}; the CLI works without it"
+      fi
+    fi
+    [ -n "$SUMS" ] && rm -f "$SUMS"
   else
     rm -f "$TMP"
     warn "no published binary at ${URL}"
@@ -147,6 +214,9 @@ if [ -z "$URL" ]; then
     SRC="$(mktemp -d)"
     if git clone --quiet --depth 1 --branch "$REF" "https://github.com/${REPO}.git" "$SRC" \
         && (cd "$SRC/cli" && go build -ldflags "-X kuso/cmd/kusoCli/version.ldflagsVersion=${REF}" -o "$DEST" ./cmd); then
+      if [ "${KUSO_CLI_SKIP_MCP:-0}" != "1" ]; then
+        (cd "$SRC/mcp" && go build -ldflags "-X main.serverVersion=${REF}" -o "$MCP_DEST" .) || warn "building kuso-mcp failed; the CLI works without it"
+      fi
       rm -rf "$SRC"
       log "installed kuso ${REF} (built from source) to ${DEST}"
     else
@@ -168,6 +238,7 @@ esac
 echo
 echo "Verify:    kuso version"
 echo "Next:      kuso login --api https://your-kuso.example.com -u admin"
+echo "Agents:    claude mcp add kuso -- kuso mcp --read-only"
 echo
 echo "If your kuso instance still uses the install-default Let's Encrypt"
 echo "*staging* cert, run with KUSO_INSECURE=1 until you flip to prod:"

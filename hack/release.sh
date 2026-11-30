@@ -24,7 +24,8 @@
 #      flag was the historical footgun: a default `docker build` on
 #      a Mac produces arm64 and silently breaks every amd64 cluster.
 #   4b. emits dist/release.json + dist/crds.yaml.
-#   4c. cross-builds CLI binaries (darwin/linux × amd64/arm64).
+#   4c. cross-builds the kuso CLI and kuso-mcp (darwin/linux/windows ×
+#       amd64/arm64) and signs their SHA256SUMS.
 #   4d. (KUSO_RELEASE_GH=1) cuts the GitHub release with all assets.
 #   5. (DEV ONLY, KUSO_RELEASE_ROLL=1) ssh into the configured cluster
 #      and `kubectl set image`. Used by `make local-roll` for the dev
@@ -1357,6 +1358,32 @@ cat > "$DIST_DIR/release.json" <<EOF
 EOF
 log "wrote ${DIST_DIR}/release.json (breaking=${BREAKING})"
 
+# sign_release_file writes <file>.sig (base64 Ed25519) and verifies it the
+# way the updater and the installers will, before anything is published.
+sign_release_file() {
+  local file="$1" sig="$1.sig" raw pub
+  log "signing $(basename "$file") with ${KUSO_RELEASE_PRIVATE_KEY}"
+  if [[ "$DRY_RUN" == "1" ]]; then
+    dry "openssl pkeyutl -sign -inkey \"$KUSO_RELEASE_PRIVATE_KEY\" -rawin -in \"$file\" | base64 > \"$sig\""
+    return 0
+  fi
+  openssl pkeyutl -sign -inkey "$KUSO_RELEASE_PRIVATE_KEY" -rawin -in "$file" | openssl base64 -A > "$sig"
+  if [[ "$(uname)" == "Darwin" ]]; then
+    printf '\n' >> "$sig"
+  fi
+  log "wrote ${sig} ($(wc -c < "$sig") bytes)"
+  raw="$(mktemp)"
+  pub="$(mktemp)"
+  tr -d '[:space:]' < "$sig" | openssl base64 -d -A > "$raw"
+  openssl pkey -in "$KUSO_RELEASE_PRIVATE_KEY" -pubout -out "$pub" 2>/dev/null
+  if ! openssl pkeyutl -verify -pubin -inkey "$pub" -rawin -in "$file" -sigfile "$raw" >/dev/null 2>&1; then
+    rm -f "$raw" "$pub"
+    fail "$(basename "$sig") does not verify against ${KUSO_RELEASE_PRIVATE_KEY}'s public key"
+  fi
+  rm -f "$raw" "$pub"
+  log "$(basename "$sig") verified"
+}
+
 # ---- 4b2. release.json signature -----------------------------------
 #
 # Ed25519 signature over the raw release.json bytes. The kuso updater
@@ -1384,6 +1411,13 @@ EMBEDDED_RELEASE_PUB="$(tr -d '[:space:]' < server-go/internal/updater/releaseke
 # install.sh verifies release.json with its own inline copy of the key.
 if [[ -n "$EMBEDDED_RELEASE_PUB" ]] && ! grep -qF "KUSO_RELEASE_PUBKEY=\"${EMBEDDED_RELEASE_PUB}\"" hack/install.sh; then
   fail "hack/install.sh KUSO_RELEASE_PUBKEY does not match server-go/internal/updater/releasekey.pub; fresh installs would reject this release"
+fi
+# So do install-cli.sh and the CLI ('kuso mcp').
+if [[ -n "$EMBEDDED_RELEASE_PUB" ]]; then
+  grep -qF "RELEASE_PUBKEY=\"${EMBEDDED_RELEASE_PUB}\"" hack/install-cli.sh \
+    || fail "hack/install-cli.sh RELEASE_PUBKEY does not match server-go/internal/updater/releasekey.pub"
+  [[ "$(tr -d '[:space:]' < cli/cmd/kusoCli/releasekey.pub)" == "$EMBEDDED_RELEASE_PUB" ]] \
+    || fail "cli/cmd/kusoCli/releasekey.pub does not match server-go/internal/updater/releasekey.pub"
 fi
 
 if [[ "${KUSO_RELEASE_UNSIGNED:-0}" == "1" ]]; then
@@ -1438,32 +1472,7 @@ NEXT
     fi
   fi
 
-  log "signing release.json with ${KUSO_RELEASE_PRIVATE_KEY}"
-  if [[ "$DRY_RUN" == "1" ]]; then
-    dry "openssl pkeyutl -sign -inkey \"$KUSO_RELEASE_PRIVATE_KEY\" -rawin -in \"$DIST_DIR/release.json\" | base64 > \"$DIST_DIR/release.json.sig\""
-  else
-    openssl pkeyutl -sign -inkey "$KUSO_RELEASE_PRIVATE_KEY" -rawin \
-      -in "$DIST_DIR/release.json" \
-      | openssl base64 -A \
-      > "$DIST_DIR/release.json.sig"
-    if [[ "$(uname)" == "Darwin" ]]; then
-      printf '\n' >> "$DIST_DIR/release.json.sig"
-    fi
-    log "wrote ${DIST_DIR}/release.json.sig ($(wc -c < "$DIST_DIR/release.json.sig") bytes)"
-    # Round-trip: verify the uploaded form of the signature the way the
-    # updater will, before anything is published.
-    SIG_RAW="$(mktemp)"
-    SIG_PUB="$(mktemp)"
-    tr -d '[:space:]' < "$DIST_DIR/release.json.sig" | openssl base64 -d -A > "$SIG_RAW"
-    openssl pkey -in "$KUSO_RELEASE_PRIVATE_KEY" -pubout -out "$SIG_PUB" 2>/dev/null
-    if ! openssl pkeyutl -verify -pubin -inkey "$SIG_PUB" -rawin \
-        -in "$DIST_DIR/release.json" -sigfile "$SIG_RAW" >/dev/null 2>&1; then
-      rm -f "$SIG_RAW" "$SIG_PUB"
-      fail "release.json.sig does not verify against ${KUSO_RELEASE_PRIVATE_KEY}'s public key"
-    fi
-    rm -f "$SIG_RAW" "$SIG_PUB"
-    log "release.json.sig verified"
-  fi
+  sign_release_file "$DIST_DIR/release.json"
 fi
 
 # ---- 4c. CLI binaries ----------------------------------------------
@@ -1475,11 +1484,13 @@ fi
 
 KUSO_RELEASE_CLI="${KUSO_RELEASE_CLI:-1}"
 if [[ "${KUSO_RELEASE_CLI}" == "1" ]] && command -v go >/dev/null 2>&1; then
-  log "cross-building CLI binaries (darwin/linux/windows × amd64/arm64) in parallel"
+  log "cross-building kuso and kuso-mcp (darwin/linux/windows × amd64/arm64) in parallel"
   CLI_LDFLAGS="-X kuso/cmd/kusoCli/version.ldflagsVersion=${VERSION}"
+  MCP_LDFLAGS="-X main.serverVersion=${VERSION}"
   if [[ "$DRY_RUN" == "1" ]]; then
     for target in darwin-arm64 darwin-amd64 linux-amd64 linux-arm64 windows-amd64 windows-arm64; do
       dry "(cd cli && GOOS=${target%-*} GOARCH=${target#*-} go build -ldflags='$CLI_LDFLAGS' -o ${DIST_DIR}/kuso-${target}$([[ $target == windows-* ]] && echo .exe) ./cmd)"
+      dry "(cd mcp && GOOS=${target%-*} GOARCH=${target#*-} CGO_ENABLED=0 go build -ldflags='$MCP_LDFLAGS' -o ${DIST_DIR}/kuso-mcp-${target}$([[ $target == windows-* ]] && echo .exe) .)"
     done
   else
     # Fan out the four targets concurrently. They have no shared
@@ -1491,13 +1502,18 @@ if [[ "${KUSO_RELEASE_CLI}" == "1" ]] && command -v go >/dev/null 2>&1; then
     for target in darwin-arm64 darwin-amd64 linux-amd64 linux-arm64 windows-amd64 windows-arm64; do
       GOOS="${target%-*}"
       GOARCH="${target#*-}"
-      out="${DIST_DIR}/kuso-${target}"
-      [[ "$GOOS" == "windows" ]] && out="${out}.exe"
+      ext=""
+      [[ "$GOOS" == "windows" ]] && ext=".exe"
       (
         cd cli && GOOS="$GOOS" GOARCH="$GOARCH" \
-          go build -ldflags="$CLI_LDFLAGS" -o "$out" ./cmd
+          go build -ldflags="$CLI_LDFLAGS" -o "${DIST_DIR}/kuso-${target}${ext}" ./cmd
       ) &
-      build_pids+=("$!:$target")
+      build_pids+=("$!:kuso-$target")
+      (
+        cd mcp && GOOS="$GOOS" GOARCH="$GOARCH" CGO_ENABLED=0 \
+          go build -ldflags="$MCP_LDFLAGS" -o "${DIST_DIR}/kuso-mcp-${target}${ext}" .
+      ) &
+      build_pids+=("$!:kuso-mcp-$target")
     done
     fail_targets=()
     for entry in "${build_pids[@]}"; do
@@ -1511,7 +1527,7 @@ if [[ "${KUSO_RELEASE_CLI}" == "1" ]] && command -v go >/dev/null 2>&1; then
       fail "CLI build failed for: ${fail_targets[*]}"
     fi
     ls -lh "$DIST_DIR"/kuso-* | awk '{print "    " $5 "  " $9}'
-    # install-cli.sh verifies the downloaded binary against this.
+    # install-cli.sh and 'kuso mcp' verify what they download against this.
     (
       cd "$DIST_DIR"
       for f in kuso-*; do
@@ -1519,6 +1535,10 @@ if [[ "${KUSO_RELEASE_CLI}" == "1" ]] && command -v go >/dev/null 2>&1; then
       done
     ) > "$DIST_DIR/SHA256SUMS"
     log "wrote ${DIST_DIR}/SHA256SUMS"
+  fi
+  [[ "$DRY_RUN" == "1" ]] || rm -f "$DIST_DIR/SHA256SUMS.sig"
+  if [[ "${KUSO_RELEASE_UNSIGNED:-0}" != "1" ]]; then
+    sign_release_file "$DIST_DIR/SHA256SUMS"
   fi
 else
   warn "go not on PATH (or KUSO_RELEASE_CLI=0) — skipping CLI binaries; install-cli.sh will fall back to source"
@@ -1579,9 +1599,8 @@ if [[ "${KUSO_RELEASE_GH:-0}" == "1" ]]; then
     # Collect CLI assets if they exist; the * glob would fail-fast under
     # `set -e` if dist/kuso-* is empty, so check first.
     CLI_ASSETS=()
-    for f in "$DIST_DIR"/kuso-darwin-arm64 "$DIST_DIR"/kuso-darwin-amd64 \
-             "$DIST_DIR"/kuso-linux-amd64 "$DIST_DIR"/kuso-linux-arm64 \
-             "$DIST_DIR"/kuso-windows-amd64.exe "$DIST_DIR"/kuso-windows-arm64.exe; do
+    for f in "$DIST_DIR"/kuso-{darwin-arm64,darwin-amd64,linux-amd64,linux-arm64,windows-amd64.exe,windows-arm64.exe} \
+             "$DIST_DIR"/kuso-mcp-{darwin-arm64,darwin-amd64,linux-amd64,linux-arm64,windows-amd64.exe,windows-arm64.exe}; do
       [[ -f "$f" ]] && CLI_ASSETS+=("$f")
     done
     if [[ "$DRY_RUN" == "1" ]]; then
@@ -1627,6 +1646,7 @@ if [[ "${KUSO_RELEASE_GH:-0}" == "1" ]]; then
       fi
       if [[ ${#CLI_ASSETS[@]} -gt 0 && -f "$DIST_DIR/SHA256SUMS" ]]; then
         ALL_ASSETS+=( "$DIST_DIR/SHA256SUMS" )
+        [[ -f "$DIST_DIR/SHA256SUMS.sig" ]] && ALL_ASSETS+=( "$DIST_DIR/SHA256SUMS.sig" )
       fi
       for asset in "${ALL_ASSETS[@]}"; do
         ok=0
