@@ -116,7 +116,7 @@ export function ProjectCardMenu({ model, actions }: { model: ProjectCardModel; a
             placeholder="New folder name"
             aria-label="New folder name"
             maxLength={60}
-            className="h-7 min-w-0 flex-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 text-[13px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus:border-[var(--ring)]"
+            className="h-7 min-w-0 flex-1 rounded-md border bg-[var(--bg-primary)] px-2 text-[13px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus:border-[var(--ring)]"
           />
         </form>
 

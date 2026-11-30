@@ -9,10 +9,14 @@ import {
   isMac,
   isTypingTarget,
   setShortcutsHelpOpen,
+  setSingleKeyShortcuts,
+  singleKeyShortcutsOn,
   useShortcutGroups,
   useShortcutsHelpOpen,
+  useSingleKeyShortcuts,
   type Shortcut,
 } from "@/lib/shortcuts";
+import { Switch } from "@/components/ui/switch";
 import { globalKeyBlocked } from "./globalKeyGuard";
 
 const GO_TO: Record<string, { href: string; label: string }> = {
@@ -26,6 +30,7 @@ const SEQUENCE_TIMEOUT_MS = 1200;
 //   ?      open the shortcuts help (lists global + page-registered keys)
 //   /      focus the page's primary search ([data-primary-search])
 //   g p/s/m  go to projects / settings / marketplace
+// All of them are bare keys, so the switch in the dialog turns them off.
 // Keys typed into fields, or with ⌘/Ctrl/Alt held, are left alone.
 export function KeyboardShortcuts() {
   const router = useRouter();
@@ -34,7 +39,7 @@ export function KeyboardShortcuts() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (!singleKeyShortcutsOn() || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
       const target = e.target instanceof Element ? e.target : null;
       if (globalKeyBlocked(target, isTypingTarget(e.target), open, document)) return;
 
@@ -108,6 +113,7 @@ function isRegisteredAnnouncement(detail: unknown): boolean {
 
 function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const registered = useShortcutGroups();
+  const singleKeys = useSingleKeyShortcuts();
   const [mod, setMod] = useState("Ctrl");
   useEffect(() => setMod(isMac() ? "⌘" : "Ctrl"), []);
 
@@ -123,8 +129,8 @@ function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
 
   const global: Shortcut[] = [
     { keys: [mod, "K"], description: "Search and run commands" },
-    { keys: ["/"], description: "Focus search on this page" },
-    { keys: ["?"], description: "Show keyboard shortcuts" },
+    { keys: ["/"], singleKey: true, description: "Focus search on this page" },
+    { keys: ["?"], singleKey: true, description: "Show keyboard shortcuts" },
     ...Object.entries(GO_TO).map(([k, v]) => ({ keys: ["G", k.toUpperCase()], sequence: true, description: v.label })),
     { keys: ["Esc"], description: "Close dialog, panel or overlay" },
   ];
@@ -150,27 +156,60 @@ function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
         </DialogHeader>
         <div className="grid min-h-0 grid-cols-1 gap-x-8 gap-y-6 overflow-y-auto overscroll-contain px-5 py-5 sm:grid-cols-2">
           {sections.map((g, i) => (
-            <ShortcutList key={`${g.title}-${i}`} title={g.title} items={g.items} />
+            <ShortcutList key={`${g.title}-${i}`} title={g.title} items={g.items} singleKeys={singleKeys} />
           ))}
+        </div>
+        <div className="flex shrink-0 items-center justify-between gap-4 border-t border-[var(--border-subtle)] px-5 py-3">
+          <div className="min-w-0">
+            <p id="single-key-label" className="text-[13px] font-medium text-[var(--text-primary)]">
+              Single-key shortcuts
+            </p>
+            <p id="single-key-hint" className="text-hint">
+              Off leaves {mod} K, Esc, Enter and the arrow keys. Saved in this browser.
+            </p>
+          </div>
+          <Switch
+            on={singleKeys}
+            onChange={setSingleKeyShortcuts}
+            labelledBy="single-key-label"
+            describedBy="single-key-hint"
+          />
         </div>
       </DialogContent>
     </Dialog>
   );
 }
 
-function ShortcutList({ title, items }: { title: string; items: readonly Shortcut[] }) {
+function ShortcutList({
+  title,
+  items,
+  singleKeys,
+}: {
+  title: string;
+  items: readonly Shortcut[];
+  singleKeys: boolean;
+}) {
   return (
     <section>
       <h3 className="mb-2 text-xs font-medium text-[var(--text-tertiary)]">{title}</h3>
       <dl className="space-y-1.5">
-        {items.map((s) => (
-          <div key={s.description + s.keys.join("+")} className="flex items-center justify-between gap-4">
-            <dt className="text-[13px] text-[var(--text-secondary)]">{s.description}</dt>
-            <dd className="shrink-0">
-              <KbdCombo keys={s.keys} sequence={s.sequence} />
-            </dd>
-          </div>
-        ))}
+        {items.map((s) => {
+          const off = !singleKeys && (s.singleKey || s.sequence);
+          return (
+            <div key={s.description + s.keys.join("+")} className="flex items-center justify-between gap-4">
+              <dt className={off ? "text-[13px] text-[var(--text-tertiary)]" : "text-[13px] text-[var(--text-secondary)]"}>
+                {s.description}
+              </dt>
+              <dd className="shrink-0">
+                {off ? (
+                  <span className="text-xs text-[var(--text-tertiary)]">Off</span>
+                ) : (
+                  <KbdCombo keys={s.keys} sequence={s.sequence} />
+                )}
+              </dd>
+            </div>
+          );
+        })}
       </dl>
     </section>
   );

@@ -48,7 +48,7 @@ import { useLatestBuilds, useProjectCrons } from "@/features/services";
 import { useServiceBadges } from "./useServiceBadges";
 import { useCanvasDensity } from "./density";
 import { CanvasShortcutsButton, useCanvasShortcuts } from "./CanvasShortcuts";
-import { isTypingTarget } from "@/lib/shortcuts";
+import { isTypingTarget, singleKeyShortcutsOn } from "@/lib/shortcuts";
 import { servicesQueryKey } from "@/features/projects";
 import { invalidateProjectDescribe } from "@/features/projects/hooks";
 import { anySurfaceOpen } from "@/lib/escape-layer";
@@ -766,7 +766,7 @@ export function ProjectCanvas({
   const lastG = useRef(0);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isTypingTarget(e.target)) return;
+      if (!singleKeyShortcutsOn() || isTypingTarget(e.target)) return;
       // An overlay, dialog or menu is open on top of the canvas: its
       // keys belong to it (r/l/v/s would otherwise switch services
       // under an overlay with unsaved edits).

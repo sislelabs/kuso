@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { getShortcutGroups, isTypingTarget, registerShortcuts } from "./shortcuts";
+import { afterEach, vi } from "vitest";
+import {
+  getShortcutGroups,
+  isTypingTarget,
+  registerShortcuts,
+  setSingleKeyShortcuts,
+  singleKeyShortcutsOn,
+} from "./shortcuts";
 
 describe("shortcut registry", () => {
   it("lists registered groups and drops them on cleanup", () => {
@@ -10,6 +17,26 @@ describe("shortcut registry", () => {
     expect(getShortcutGroups().map((g) => g.title)).toEqual(["Logs"]);
     offB();
     expect(getShortcutGroups()).toHaveLength(0);
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("remembers that single-key shortcuts are off", () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("window", {
+      localStorage: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => store.set(k, v),
+        removeItem: (k: string) => store.delete(k),
+      },
+    });
+    expect(singleKeyShortcutsOn()).toBe(true);
+    setSingleKeyShortcuts(false);
+    expect(singleKeyShortcutsOn()).toBe(false);
+    expect([...store.values()]).toEqual(["off"]);
+    setSingleKeyShortcuts(true);
+    expect(singleKeyShortcutsOn()).toBe(true);
+    expect(store.size).toBe(0);
   });
 
   it("ignores non-element targets", () => {

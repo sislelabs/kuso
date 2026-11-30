@@ -1,6 +1,6 @@
 "use client";
 
-import { useRovingGrid } from "@/lib/use-roving-grid";
+import { useArrowGrid, useArrowGridShortcuts } from "@/lib/use-arrow-grid";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowUpRight, Box, ChevronDown, ExternalLink, Folder, Pause, Power, SearchX, Settings, Star } from "lucide-react";
@@ -97,6 +97,7 @@ export function ProjectsList({
   const [query, setQuery] = useState("");
   const [prefs, setPrefs] = useListPrefs();
   const [collapsed, toggleSection] = useCollapsedSections();
+  useArrowGridShortcuts();
 
   const { byProject } = useProjectPrefs();
   const setPref = useSetProjectPref();
@@ -500,10 +501,9 @@ function Section({
   );
 }
 
-// One tab stop per wall: arrows move between tiles (see useRovingGrid).
 // Every tile is the same size, so columns come from the width alone.
 function CardGrid({ children }: { children: React.ReactNode }) {
-  const ref = useRovingGrid<HTMLUListElement>();
+  const ref = useArrowGrid<HTMLUListElement>();
   return (
     <ul ref={ref} className="grid grid-cols-[repeat(auto-fill,minmax(17.5rem,1fr))] gap-4">
       {children}
