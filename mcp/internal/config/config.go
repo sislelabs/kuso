@@ -4,6 +4,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -23,6 +24,9 @@ type Config struct {
 
 	// ReadOnly disables tools that mutate state when true.
 	ReadOnly bool
+
+	// Transport carries the API calls. nil is the network.
+	Transport http.RoundTripper
 }
 
 // FromEnv resolves the kuso-mcp configuration. Environment variables win:

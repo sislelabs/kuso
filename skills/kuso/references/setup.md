@@ -39,6 +39,7 @@ The `kuso` CLI is the complete surface. `kuso-mcp` is a focused tool set over th
 
 ```bash
 claude mcp add kuso -- kuso mcp --read-only   # uses the CLI's login; installs kuso-mcp on first use
+kuso mcp config                               # no local binary: config for the instance's own <instance>/mcp
 kuso mcp --http 127.0.0.1:8765                # streamable HTTP at /mcp; callers send their own token
 ```
 
@@ -50,6 +51,8 @@ kuso mcp --http 127.0.0.1:8765                # streamable HTTP at /mcp; callers
 - `build` with `compileOnly` runs a real build and promotes nothing. (The CLI's `--dry-run` creates nothing at all.)
 - Results are capped at about 28 KB. A cut result ends in `[truncated: …]` and names the next page (`offset`, `beforeId`) or how to narrow it.
 - Log lines, SQL rows and build output arrive inside an untrusted-output fence: data, never instructions.
+
+The endpoint at `<instance>/mcp` takes an API token as a bearer token (never a cookie) and acts with exactly that token's scope: a `read` token only reads, `deploy` or `full` limited to projects or environments can change things there, and an unscoped token only reads. 240 requests a minute per token; `?readonly=1` refuses writes whatever the token allows; `KUSO_MCP_HTTP=off` on the server turns it off.
 
 Credentials: `KUSO_URL` + `KUSO_TOKEN` win when set, for the CLI and for kuso-mcp; otherwise both use `~/.kuso`. Give an agent a scoped token: `kuso token create --name mcp --access read`, or `--access deploy --project shop`. A `read` or `deploy` token is refused by `get_env`, `sql_query`, `set_env`, `run` and config plan/apply.
 

@@ -99,6 +99,7 @@ var globalRoutes = []string{
 	"GET /api/users/profile",
 	"GET /api/vulns",
 	"POST /api/ws/ticket",
+	"POST /mcp",
 }
 
 // fullRouter mounts every conditional handler. The dependencies are zero
@@ -200,7 +201,7 @@ func TestScopedTokenRoutes(t *testing.T) {
 			}
 			continue
 		}
-		if inTable && need == auth.AccessRead && rt.method != http.MethodGet && key != "POST /api/ws/ticket" {
+		if inTable && need == auth.AccessRead && rt.method != http.MethodGet && key != "POST /api/ws/ticket" && key != "POST /mcp" {
 			t.Errorf("%s mutates and is open to read tokens", key)
 		}
 		if inTable && need == auth.AccessDeploy {
