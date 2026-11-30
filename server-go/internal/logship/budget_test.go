@@ -3,6 +3,7 @@ package logship
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -163,5 +164,35 @@ func TestAppend_DropsWhilePaused(t *testing.T) {
 	}
 	if len(shipped(s)) != 0 {
 		t.Fatal("paused line was buffered")
+	}
+}
+
+// SC-3: a volume filled by another table paused log ingest for good: no
+// rows were over the log budget, so nothing was pruned and the reusable
+// share the resume needs never came.
+func TestDecideBudget_PauseFreesSpaceToResume(t *testing.T) {
+	const gib = int64(1) << 30
+	cfg := budgetConfig{MaxBytes: 4 * gib, VolumeBytes: 10 * gib}
+	st := statsWithLive(2*gib/1000, 2*gib, 95*gib/10)
+	d := decideBudget(cfg, st, budgetState{})
+	if !d.Pause || d.PruneRows == 0 {
+		t.Fatalf("pause = %v, prune = %d; want a pause that prunes", d.Pause, d.PruneRows)
+	}
+	st.LiveRows -= d.PruneRows
+	if after := decideBudget(cfg, st, budgetState{paused: true}); after.Pause {
+		t.Fatalf("still paused after the prune: %+v", after)
+	}
+	cfg.MaxBytes = 0
+	if off := decideBudget(cfg, statsWithLive(2*gib/1000, 2*gib, 95*gib/10), budgetState{}); off.PruneRows != 0 {
+		t.Fatal("KUSO_LOG_MAX_BYTES=0 must never delete lines")
+	}
+}
+
+func TestDiskAdviceNamesTheLargestTable(t *testing.T) {
+	if a := diskAdvice(db.LogStorageStats{LargestTable: "LogLine_2026_11_30"}); a != diskWarnAdvisory {
+		t.Errorf("log partition: %q", a)
+	}
+	if a := diskAdvice(db.LogStorageStats{LargestTable: "Audit", LargestTableBytes: 3 << 30}); !strings.Contains(a, "Audit (3.0Gi)") || strings.Contains(a, "LogLine") {
+		t.Errorf("other table: %q", a)
 	}
 }

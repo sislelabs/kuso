@@ -1,5 +1,5 @@
 // Package errorscan walks LogLine rows looking for error patterns
-// and writes one ErrorEvent row per match. Runs as a singleton
+// and writes one ErrorEvent row per pod, error and minute. Runs as a singleton
 // goroutine in kuso-server (R4 compliant — uses workerCtx so a
 // SIGTERM gives it time to flush).
 //
@@ -105,6 +105,10 @@ type Scanner struct {
 	g *grouper
 	// fedTo is the last LogLine id fed to g by this process.
 	fedTo int64
+	// pending holds the errors recorded since the last saveProgress, one
+	// per minute row; kept is the rows each env already has in a minute.
+	pending map[eventKey]*db.ErrorEvent
+	kept    map[minuteKey]map[eventKey]struct{}
 	// replayTo is the scannedTo of a previous process: chains starting at
 	// or below it may have been recorded already and are deduplicated.
 	replayTo int64
@@ -356,7 +360,60 @@ func (s *Scanner) scanBatch(ctx context.Context, from int64, batch int) (int, in
 	return scanned, maxID, nil
 }
 
-// record writes one finished error chain as an ErrorEvent.
+// maxRowsPerMinute caps the distinct (pod, fingerprint) rows one env adds
+// per minute. An app whose messages defeat the fingerprint (a random token
+// per line) would otherwise store every line. What is past it is counted
+// in one row.
+const (
+	maxRowsPerMinute    = 30
+	overflowFingerprint = "overflow"
+	overflowMessage     = "Other errors: this environment logged more than 30 different errors in a minute"
+)
+
+type eventKey struct {
+	project, service, env, pod, fingerprint string
+	minute                                  int64
+}
+
+type minuteKey struct {
+	project, service, env string
+	minute                int64
+}
+
+// add folds e into the pending rows.
+func (s *Scanner) add(e db.ErrorEvent) {
+	if s.pending == nil {
+		s.pending = map[eventKey]*db.ErrorEvent{}
+		s.kept = map[minuteKey]map[eventKey]struct{}{}
+	}
+	minute := e.Ts.Unix() / 60
+	k := eventKey{e.Project, e.Service, e.Env, e.Pod, e.Fingerprint, minute}
+	mk := minuteKey{e.Project, e.Service, e.Env, minute}
+	if s.kept[mk] == nil {
+		s.kept[mk] = map[eventKey]struct{}{}
+	}
+	if _, ok := s.kept[mk][k]; !ok {
+		if len(s.kept[mk]) >= maxRowsPerMinute {
+			e.Pod, e.Fingerprint, e.Message = "", overflowFingerprint, overflowMessage
+			k.pod, k.fingerprint = "", overflowFingerprint
+		} else {
+			s.kept[mk][k] = struct{}{}
+		}
+	}
+	if p := s.pending[k]; p != nil {
+		p.Count++
+		p.RawLine = e.RawLine
+		p.LastLogID = max(p.LastLogID, e.LastLogID)
+		if e.Ts.After(p.Ts) {
+			p.Ts = e.Ts
+		}
+		return
+	}
+	e.Count = 1
+	s.pending[k] = &e
+}
+
+// record folds one finished error chain into its minute's ErrorEvent.
 func (s *Scanner) record(ctx context.Context, c *errorChain) {
 	title := canonicalTitle(c.title, c.lines)
 	e := db.ErrorEvent{
@@ -368,11 +425,12 @@ func (s *Scanner) record(ctx context.Context, c *errorChain) {
 		Message:     truncateForMessage(title),
 		RawLine:     truncateForRaw(c.raw()),
 		Ts:          c.head.ts,
+		LastLogID:   c.head.id,
 	}
 	if c.head.id <= s.replayTo {
 		// A previous process may have recorded this chain before it
 		// stopped; the watermark only promised the held ones were not.
-		dup, err := s.DB.ErrorEventExists(ctx, e.Project, e.Service, e.Pod, e.Fingerprint, e.Ts)
+		dup, err := s.DB.ErrorEventRecorded(ctx, e, c.head.id)
 		if err != nil {
 			s.Logger.Warn("errorscan: dedupe", "err", err)
 			return
@@ -381,10 +439,7 @@ func (s *Scanner) record(ctx context.Context, c *errorChain) {
 			return
 		}
 	}
-	if err := s.DB.InsertErrorEvent(ctx, e); err != nil {
-		s.Logger.Warn("errorscan: insert", "err", err)
-		return
-	}
+	s.add(e)
 	s.matched++
 }
 

@@ -1,8 +1,15 @@
 package errorscan
 
 import (
+	"cmp"
 	"context"
+	"errors"
+	"slices"
 	"time"
+
+	"github.com/lib/pq"
+
+	"kuso/server/internal/db"
 )
 
 // logship flushes LogLine about once a second, so the lines of one
@@ -18,6 +25,9 @@ const (
 	// maxHold bounds how long a chain is held, measured on this
 	// process's clock, in case the node clock runs ahead.
 	maxHold = 2 * time.Minute
+	// keptMinutes is how far behind the newest error a late line may still
+	// fall and be counted against its minute's row cap.
+	keptMinutes = 10
 )
 
 func (s *Scanner) clock() time.Time {
@@ -54,10 +64,34 @@ func (s *Scanner) saveProgress(ctx context.Context) error {
 	if head := s.g.oldestHead(); head > 0 && head-1 < wm {
 		wm = head - 1
 	}
-	if err := s.DB.SaveScannerWatermark(ctx, scannedToKey, s.fedTo); err != nil {
-		return err
+	events := make([]db.ErrorEvent, 0, len(s.pending))
+	for _, e := range s.pending {
+		events = append(events, *e)
 	}
-	return s.DB.SaveScannerWatermark(ctx, watermarkKey, wm)
+	// Sorted so two writers could never lock the rows in opposite orders.
+	slices.SortFunc(events, func(a, b db.ErrorEvent) int { return cmp.Compare(a.LastLogID, b.LastLogID) })
+	if err := s.DB.RecordErrors(ctx, events, map[string]int64{scannedToKey: s.fedTo, watermarkKey: wm}); err != nil {
+		// Values Postgres refuses would be refused again on every tick.
+		var pqErr *pq.Error
+		if !errors.As(err, &pqErr) || (pqErr.Code.Class() != "22" && pqErr.Code.Class() != "23") {
+			return err
+		}
+		s.Logger.Error("errorscan: dropping errors the database refuses", "rows", len(events), "err", err)
+		if err := s.DB.RecordErrors(ctx, nil, map[string]int64{scannedToKey: s.fedTo, watermarkKey: wm}); err != nil {
+			return err
+		}
+	}
+	clear(s.pending)
+	var newest int64
+	for k := range s.kept {
+		newest = max(newest, k.minute)
+	}
+	for k := range s.kept {
+		if k.minute < newest-keptMinutes {
+			delete(s.kept, k)
+		}
+	}
+	return nil
 }
 
 // flushSettled closes the chains nothing can still extend.

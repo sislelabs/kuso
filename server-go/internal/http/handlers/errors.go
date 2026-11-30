@@ -31,6 +31,8 @@ type ErrorsHandler struct {
 	// Kube + Namespace let List 404 an unknown project/service. Optional.
 	Kube      *kube.Client
 	Namespace string
+
+	summaries errorSummaryCache
 }
 
 // Mount registers the route. JWT-protected — the caller's project
@@ -73,11 +75,12 @@ func (h *ErrorsHandler) Summary(w http.ResponseWriter, r *http.Request) {
 	if !requireParent(ctx, w, h.Kube, h.Namespace, project, "") {
 		return
 	}
-	since, ok := summarySince(w, r)
+	window, ok := summaryWindow(w, r)
 	if !ok {
 		return
 	}
-	byProject, err := h.summarize(ctx, []string{project}, env, since)
+	since := time.Now().Add(-window)
+	byProject, err := h.summarizeCached(ctx, []string{project}, env, window)
 	if err != nil {
 		h.Logger.Error("errors: summary", "err", err, "project", project)
 		writeErr(w, http.StatusInternalServerError, "internal")
@@ -108,13 +111,13 @@ func (h *ErrorsHandler) FleetSummary(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	since, ok := summarySince(w, r)
+	window, ok := summaryWindow(w, r)
 	if !ok {
 		return
 	}
 	env := r.URL.Query().Get("env")
 	out := fleetErrorSummaryResponse{
-		Since:    since.UTC(),
+		Since:    time.Now().Add(-window).UTC(),
 		Projects: make(map[string]map[string]errorSummaryServiceResponse, len(names)),
 		Failed:   []string{},
 	}
@@ -123,7 +126,7 @@ func (h *ErrorsHandler) FleetSummary(w http.ResponseWriter, r *http.Request) {
 	g.SetLimit(2)
 	for chunk := range slices.Chunk(names, fleetSummaryChunk) {
 		g.Go(func() error {
-			byProject, err := h.summarize(ctx, chunk, env, since)
+			byProject, err := h.summarizeCached(ctx, chunk, env, window)
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {
@@ -144,18 +147,18 @@ func (h *ErrorsHandler) FleetSummary(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// summarySince reads ?since= (default 24h, max 30d).
-func summarySince(w http.ResponseWriter, r *http.Request) (time.Time, bool) {
+// summaryWindow reads ?since= (default 24h, max 30d).
+func summaryWindow(w http.ResponseWriter, r *http.Request) (time.Duration, bool) {
 	window := 24 * time.Hour
 	if v := r.URL.Query().Get("since"); v != "" {
 		d, err := parseRangeDuration(v)
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, fmt.Sprintf("invalid since %q: use a Go duration (30m, 6h) or days/weeks (7d, 2w), max 30d", v))
-			return time.Time{}, false
+			return 0, false
 		}
 		window = min(d, 30*24*time.Hour)
 	}
-	return time.Now().Add(-window), true
+	return window, true
 }
 
 // summarize returns project → short service name → counts. Every project

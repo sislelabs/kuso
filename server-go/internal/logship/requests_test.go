@@ -211,13 +211,13 @@ func TestRequests_FlushRetry(t *testing.T) {
 
 func TestRequestPrune(t *testing.T) {
 	t.Parallel()
-	if rows, held := requestPrune(1000, 50, 10); rows != 0 || held != 50 {
+	if rows, held := sharePrune(requestBudgetShare, 1000, 50, 10); rows != 0 || held != 50 {
 		t.Errorf("under budget: %d, %d", rows, held)
 	}
-	if rows, held := requestPrune(1000, 200, 10); rows != 11 || held != 100 {
+	if rows, held := sharePrune(requestBudgetShare, 1000, 200, 10); rows != 11 || held != 100 {
 		t.Errorf("over budget: prune %d, hold %d; want 11, 100", rows, held)
 	}
-	if rows, held := requestPrune(0, 200, 10); rows != 0 || held != 0 {
+	if rows, held := sharePrune(requestBudgetShare, 0, 200, 10); rows != 0 || held != 0 {
 		t.Errorf("no budget: %d, %d", rows, held)
 	}
 }
