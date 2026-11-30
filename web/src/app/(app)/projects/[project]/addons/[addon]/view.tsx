@@ -6,6 +6,8 @@ import { AddonWorkspace } from "@/components/addon/AddonWorkspace";
 import { ResourcePageShell } from "@/components/service/workspace/ResourcePageShell";
 import { addonPageHref, resourceFromPath } from "@/components/service/workspace/hrefs";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useAddons } from "@/features/projects";
+import { shortNameFromURL } from "@/lib/env-target";
 
 // AddonPageView is the full-page addon workspace:
 // /projects/<p>/addons/<short name>?env=&tab=.
@@ -17,7 +19,8 @@ export function AddonPageView() {
   const router = useRouter();
   const res = hydrated ? resourceFromPath(pathname) : null;
   const project = res?.project ?? "";
-  const short = res ? (res.name.startsWith(`${project}-`) ? res.name.slice(project.length + 1) : res.name) : "";
+  const addons = useAddons(project);
+  const short = res ? (shortNameFromURL(project, res.name, addons.data ?? (addons.isError ? [] : undefined)) ?? "") : "";
   const env = search?.get("env") ?? "production";
   const tab = search?.get("tab") ?? undefined;
 

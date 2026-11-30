@@ -2,6 +2,7 @@
 
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { ApiError } from "@/lib/api-client";
 import { toastError } from "@/lib/errors";
 import { listBackups } from "@/features/projects";
 import { addonBackupsQueryKey, isBackupsNotConfigured, runBackupNow } from "./backups";
@@ -60,7 +61,8 @@ export function useAddonBackups(project: string, addon: string, enabled = true) 
     enabled: enabled && !!project && !!addon,
     refetchInterval: (q) => (isBackupsNotConfigured(q.state.error) ? false : 30_000),
     // A 503 "S3 not set up" is an answer, not a blip worth retrying.
-    retry: (n, e) => !isBackupsNotConfigured(e) && n < 2,
+    // So is the storage not answering: the server waited for it already.
+    retry: (n, e) => !(e instanceof ApiError) && n < 2,
   });
 }
 

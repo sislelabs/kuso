@@ -24,6 +24,7 @@ const FILTERS: ReadonlyArray<{
     hint: "A service is crashing, degraded, or its build or release failed. Errors in the logs are counted separately on each card.",
   },
   { id: "building", label: "Deploying", dot: "bg-[var(--building)]" },
+  { id: "maintenance", label: "Maintenance", dot: "bg-[var(--info)]" },
   { id: "sleeping", label: "Sleeping", dot: "bg-[var(--info)]" },
   {
     id: "stopped",

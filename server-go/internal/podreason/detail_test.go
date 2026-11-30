@@ -43,8 +43,8 @@ func TestForPod_NamesTheVariableBehindAMissingSecret(t *testing.T) {
 			{Name: "PLAIN", Value: "x"}, ref("REF", "shop-nope-conn", "URL"), ref("BAD", "shop-db-conn", "URL"), ref("OK", "shop-db-conn", "DATABASE_URL")}}}
 	})
 	for msg, want := range map[string]string{
-		`secret "shop-nope-conn" not found`:                     "The variable REF can't be set: the secret shop-nope-conn doesn't exist",
-		`couldn't find key URL in Secret kuso/shop-db-conn`:     "The variable BAD can't be set: the secret shop-db-conn has no key URL",
+		`secret "shop-nope-conn" not found`:                     "Variable REF can't be read: nope has no connection secret (shop-nope-conn); no addon has that name, or it isn't ready yet",
+		`couldn't find key URL in Secret kuso/shop-db-conn`:     "Variable BAD can't be read: the secret shop-db-conn has no key URL",
 		`secret "envfrom-only" not found`:                       "The secret envfrom-only doesn't exist",
 		`container has runAsNonRoot and image will run as root`: "The container's configuration is invalid",
 	} {

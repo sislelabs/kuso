@@ -61,3 +61,23 @@ func TestRevisionChangedText(t *testing.T) {
 		t.Errorf("secret write: got %q", got)
 	}
 }
+
+// H1: a secret write was skipped as "not replayable", so undo replayed an
+// older, possibly broken, variable list instead of undoing it.
+func TestPlanUndoUndoesTheNewestVariableChange(t *testing.T) {
+	secret := rev("secret", "2026-11-30T10:30:00Z", `{"op":"service.envSecret","informational":true,"keys":["FOO"],"undo":"u"}`)
+	secret.ChangedKeys = []string{"FOO"}
+	older := []revisionRow{
+		rev("fix", "2026-11-30T10:00:00Z", `{"op":"service.envVars","envVars":[]}`),
+		rev("broken", "2026-11-30T09:00:00Z", `{"op":"service.envVars","envVars":[{"name":"REF"}]}`),
+	}
+	secret.Undoable = true
+	plan, err := planUndo(append([]revisionRow{secret}, older...))
+	if err != nil || !plan.undoVars || plan.change.ID != "secret" || plan.target != nil {
+		t.Fatalf("plan=%+v err=%v; want an undo of the secret write", plan, err)
+	}
+	secret.Undoable = false
+	if _, err := planUndo(append([]revisionRow{secret}, older...)); err == nil || !strings.Contains(err.Error(), "FOO") {
+		t.Fatalf("err=%v; want a refusal naming FOO", err)
+	}
+}

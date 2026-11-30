@@ -66,18 +66,25 @@ export interface DriftLike {
   rolloutPending?: boolean;
   specPending?: string[];
   helmError?: string;
+  lastSpecMutation?: string;
 }
+
+// A save takes a reconcile to reach the pods. Until that has had its time,
+// a difference is the change on its way, not something to restart for.
+const SETTLE_MS = 45_000;
 
 // needsRestart: pods run an older config and nothing is rolling them.
 // Only for a settled, healthy env — a stuck rollout (crashloop, or an
 // image pull that leaves the state at "deploying") also leaves pods
 // stale, but a restart won't fix that.
-export function needsRestart(drift: DriftLike | undefined, serverState: string | undefined): boolean {
+export function needsRestart(drift: DriftLike | undefined, serverState: string | undefined, now: number = Date.now()): boolean {
   if (!drift) return false;
   if (serverState && serverState !== "running") return false;
   if (drift.rolloutPending) return false;
   if (drift.helmError) return false;
   if (drift.specPending && drift.specPending.length > 0) return false;
+  const saved = Date.parse(drift.lastSpecMutation ?? "");
+  if (Number.isFinite(saved) && now - saved < SETTLE_MS) return false;
   return !!drift.podsStale && drift.podsStale.length > 0;
 }
 

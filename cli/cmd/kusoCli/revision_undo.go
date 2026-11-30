@@ -23,6 +23,7 @@ type revisionRow struct {
 	CreatedAt   string          `json:"createdAt"`
 	Snapshot    json.RawMessage `json:"snapshot"`
 	ChangedKeys []string        `json:"changedKeys,omitempty"`
+	Undoable    bool            `json:"undoable,omitempty"`
 }
 
 type revisionSnapshot struct {
@@ -113,6 +114,7 @@ var revisionDefaults = map[string]struct {
 // defaults. Mirrors useRolloutRevert in the web.
 type undoPlan struct {
 	change       revisionRow
+	undoVars     bool
 	target       *revisionRow
 	defaultPatch *kusoApi.PatchServiceRequest
 	defaultLabel string
@@ -122,7 +124,7 @@ func planUndo(revs []revisionRow) (*undoPlan, error) {
 	sorted := sortRevisionsNewestFirst(revs)
 	idx := -1
 	for i, r := range sorted {
-		if revisionChangedKeys(r) != nil {
+		if revisionChangedKeys(r) != nil || r.snapshot().Op == "service.envSecret" {
 			idx = i
 			break
 		}
@@ -131,6 +133,12 @@ func planUndo(revs []revisionRow) (*undoPlan, error) {
 		return nil, fmt.Errorf("no config change to undo")
 	}
 	change := sorted[idx]
+	if change.Undoable {
+		return &undoPlan{change: change, undoVars: true}, nil
+	}
+	if revisionChangedKeys(change) == nil {
+		return nil, fmt.Errorf("the newest change set %s, and its earlier value is no longer stored; put it back with 'kuso env set'", strings.Join(change.ChangedKeys, ", "))
+	}
 	keys := revisionChangedKeys(change)
 	same := func(a, b []string) bool {
 		return strings.Join(a, "\x00") == strings.Join(b, "\x00")
@@ -157,6 +165,13 @@ func planUndo(revs []revisionRow) (*undoPlan, error) {
 // describe reads after "undo" / "undid": "the healthcheck change from 2m
 // ago by re-applying revision <id> (17h ago)".
 func (p *undoPlan) describe() string {
+	if p.undoVars {
+		what := p.change.Summary
+		if what == "" {
+			what = "variables changed"
+		}
+		return fmt.Sprintf("the variable change from %s ago (%s)", relativeAge(p.change.CreatedAt), what)
+	}
 	what := fmt.Sprintf("the %s change from %s ago", strings.Join(revisionChangedKeys(p.change), ", "), relativeAge(p.change.CreatedAt))
 	if p.target != nil {
 		return fmt.Sprintf("%s by re-applying revision %s (%s ago)", what, p.target.ID, relativeAge(p.target.CreatedAt))
@@ -175,7 +190,9 @@ var revisionUndoCmd = &cobra.Command{
 	Long: `Undo the newest replayable config change on a service: the dashboard's
 "Revert to previous" / "Revert to default" on a failing rollout.
 
-If an older revision set exactly the same fields, it is replayed. If the
+A variable change is undone exactly: every variable it set, changed or
+removed goes back to its earlier value, secrets included. For any other
+change, if an older revision set exactly the same fields, it is replayed. If the
 change set something the service had never set before (a first health
 check, a run command, a release hook), those fields go back to their
 defaults instead. It's a service setting, so every environment rolls.
@@ -207,7 +224,9 @@ defaults instead. It's a service setting, so every environment rolls.
 		if err := confirmDestructive(revisionUndoYes, fmt.Sprintf("%s/%s: undo %s? Every environment rolls.", project, service, plan.describe())); err != nil {
 			return err
 		}
-		if plan.target != nil {
+		if plan.undoVars {
+			resp, err = api.UndoRevision(project, plan.change.ID)
+		} else if plan.target != nil {
 			resp, err = api.RevertRevision(project, plan.target.ID)
 		} else {
 			resp, err = api.PatchService(project, service, *plan.defaultPatch)

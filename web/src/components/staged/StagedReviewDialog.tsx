@@ -25,6 +25,8 @@ import {
 import { buildServicePatch } from "@/components/service/overlay/settings/buildServicePatch";
 import type { KusoService } from "@/types/projects";
 import { snapshotRollout, trackRollout } from "@/features/projects/rolloutToast";
+import { refIssue } from "@/components/service/envvars/refIssue";
+import { useRefNames } from "@/components/service/envvars/refCatalog";
 import { applyStagedService, refreshServiceQueries } from "./applyStaged";
 import {
   healthcheckCheck,
@@ -73,6 +75,8 @@ function show(value: string | null | undefined, sensitive: boolean): string {
   if (value === undefined) return "hidden";
   if (value === null) return "";
   if (value === "") return '""';
+  // A reference names the source, never the secret behind it.
+  if (/^\$\{\{[^}]*\}\}$/.test(value.trim())) return value.trim();
   return sensitive ? fingerprint(value) : value;
 }
 
@@ -137,10 +141,12 @@ export function StagedReviewDialog({
   const anyRestart = plans.some((p) => p.plan.restarts);
   const anyBuild = plans.some((p) => p.plan.builds);
   const failingChecks = plans.filter((p) => healthcheckCheck(p.plan, p.staged)?.kind === "failed").map((p) => p.service);
+  const refNames = useRefNames(project);
+  const badRefs = plans.flatMap((p) => (p.staged.env?.set ?? []).filter((e) => refIssue(e.value, refNames)).map((e) => e.name));
   const blocked = plans.some((p) => p.plan.settingsError);
-  // A failed health check test needs a second, explicit "Deploy anyway".
+  // A failed health check test or an unresolved reference needs a second, explicit "Deploy anyway".
   const [riskAccepted, setRiskAccepted] = useState(false);
-  const needsConfirm = failingChecks.length > 0 && !riskAccepted;
+  const needsConfirm = (failingChecks.length > 0 || badRefs.length > 0) && !riskAccepted;
   const hasFailures = plans.some((p) => Object.keys(p.staged.errors ?? {}).length > 0);
 
   const deploy = async () => {
@@ -237,8 +243,8 @@ export function StagedReviewDialog({
         <DialogHeader className="border-b border-[var(--border-subtle)] px-5 py-4">
           <DialogTitle>Review staged changes</DialogTitle>
           <DialogDescription>
-            Each service gets one deploy with everything below. Domains and deletes aren&apos;t staged; they apply
-            when you make them.
+            Each service gets one deploy with everything below. Domains, environment-only variables and deleting
+            whole resources aren&apos;t staged; those apply when you make them.
           </DialogDescription>
         </DialogHeader>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
@@ -308,7 +314,7 @@ export function StagedReviewDialog({
                       kind={e.before === null ? "Add variable" : "Change variable"}
                       before={e.before === null ? null : show(e.before, e.sensitive)}
                       after={show(e.value, e.sensitive)}
-                      error={errors[`env:${e.name}`]}
+                      error={errors[`env:${e.name}`] ?? refIssue(e.value, refNames) ?? undefined}
                       onDiscard={busy ? undefined : () => discardEnv(service, e.name)}
                     />
                   ))}
@@ -417,7 +423,7 @@ export function StagedReviewDialog({
                   <Loader2 className="animate-spin" /> Applying…
                 </>
               ) : needsConfirm ? (
-                "Deploy despite failed test…"
+                failingChecks.length > 0 ? "Deploy despite failed test…" : "Deploy with unresolved reference…"
               ) : riskAccepted ? (
                 "Deploy anyway"
               ) : hasFailures ? (

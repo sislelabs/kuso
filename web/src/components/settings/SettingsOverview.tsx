@@ -9,7 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useCan, Perms } from "@/features/auth";
 import { useNodes } from "@/features/cluster";
 import { useDrains } from "@/features/drains";
-import { useSetupStatus } from "@/features/github";
+import { useInstallations, useSetupStatus } from "@/features/github";
 import { addonBackupCoverageText, addonBackupFailingText, summarizeAddonBackups } from "@/components/health/backupCoverage";
 import { useSystemVersion } from "@/features/system-version";
 import { countTeam, pendingInviteCount, type InviteRow } from "@/features/users";
@@ -250,6 +250,8 @@ function UsersTile() {
 
 function IntegrationsTile() {
   const github = useSetupStatus();
+  // The App exists once set up; it does nothing until an org installs it.
+  const installs = useInstallations({ enabled: !!github.data?.configured });
   const channels = useQuery({
     queryKey: ["admin", "notifications"],
     queryFn: async () => {
@@ -265,12 +267,13 @@ function IntegrationsTile() {
       title="Integrations"
       query={github}
       render={() => {
-        const gh = github.data?.configured ?? false;
+        const app = github.data?.configured ?? false;
+        const gh = app && installs.data?.length !== 0;
         const nCh = channels.data?.length;
         const nDr = drains.data?.length;
         return {
           status: gh ? meta("success", "Connected") : meta("warning", "Not connected"),
-          value: gh ? "GitHub App connected" : "GitHub App not connected",
+          value: gh ? "GitHub App connected" : app ? "GitHub App not installed anywhere" : "GitHub App not connected",
           detail:
             [
               nCh === undefined ? null : nCh === 0 ? "no notification channels" : plural(nCh, "notification channel"),

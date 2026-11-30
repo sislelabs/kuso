@@ -30,12 +30,14 @@ import {
   useProjects,
   useProjectsSummary,
   useEnvGroups,
+  useAddons,
   useProject,
   deleteEnvGroup,
   envGroupsQueryKey,
 } from "@/features/projects";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { envGroupLabel } from "@/lib/env-group";
+import { envSwitchHref, projectCanvasHref } from "@/components/service/workspace/hrefs";
 import { pullRequestUrl } from "@/lib/pull-request-url";
 import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
@@ -427,13 +429,20 @@ function EnvironmentSwitcher({ project }: { project: string }) {
     services: number;
     href: string;
   };
+  const projectData = useProject(project);
+  const addonData = useAddons(project);
   const envs = useMemo<EnvRow[]>(() => {
     const list = groups.data ?? [];
     return list.map((g) => {
-      const params = new URLSearchParams(search?.toString() ?? "");
-      params.set("env", g.name);
-      const qs = params.toString();
-      const href = qs ? `${pathname}?${qs}` : pathname;
+      const href = envSwitchHref({
+        project,
+        pathname: pathname ?? "/",
+        search: search?.toString() ?? "",
+        env: g.name,
+        services: projectData.data?.services,
+        environments: projectData.data?.environments,
+        addons: addonData.data,
+      });
       return {
         name: g.name,
         kind:
@@ -446,13 +455,12 @@ function EnvironmentSwitcher({ project }: { project: string }) {
         href,
       };
     });
-  }, [groups.data, pathname, search]);
+  }, [groups.data, pathname, search, project, projectData.data, addonData.data]);
 
   const currentEnv = search?.get("env") ?? "production";
 
   // PR context for a preview env: number, branch and a GitHub link, read
   // off the env CRs the project describe already returns.
-  const projectData = useProject(project);
   const preview = useMemo(() => {
     const d = projectData.data;
     if (!d || currentEnv === "production") return null;
@@ -641,10 +649,8 @@ function EnvironmentSwitcher({ project }: { project: string }) {
             setConfirmDelete(false);
             qc.invalidateQueries({ queryKey: envGroupsQueryKey(project) });
             qc.invalidateQueries({ queryKey: ["projects", project] });
-            const next = new URLSearchParams(search?.toString() ?? "");
-            next.delete("env");
-            const qs = next.toString();
-            router.replace(qs ? `${pathname}?${qs}` : (pathname ?? "/"), { scroll: false });
+            // The page open may belong to the deleted environment.
+            router.replace(projectCanvasHref(project), { scroll: false });
           } catch (err) {
             toastError(err, "Failed to delete environment");
           } finally {
@@ -657,11 +663,11 @@ function EnvironmentSwitcher({ project }: { project: string }) {
         project={project}
         open={showNewEnv}
         onClose={() => setShowNewEnv(false)}
-        onCreated={(name) => {
-          const next = new URLSearchParams(search?.toString() ?? "");
-          next.set("env", name);
-          router.replace(`${pathname}?${next.toString()}`, { scroll: false });
-        }}
+        onCreated={(name) =>
+          // The new env's copies aren't listed yet; its canvas is where they
+          // all show up.
+          router.push(projectCanvasHref(project, name))
+        }
       />
     </>
   );

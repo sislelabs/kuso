@@ -8,6 +8,7 @@ import { AlertTriangle, BellPlus, Check, Loader2, MoreHorizontal, Package, Play,
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
 import { snapshotRollout, trackRollout } from "@/features/projects/rolloutToast";
+import { ApiError } from "@/lib/api-client";
 import { toastError } from "@/lib/errors";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -20,7 +21,7 @@ import {
   useService,
   useStartService,
   useStopService,
-  usePatchService,
+  useDeployImage,
   useTriggerBuild,
 } from "@/features/services";
 import { parseImageRef } from "@/features/services/imageRef";
@@ -396,7 +397,7 @@ function DeployImageControl({
 }) {
   const svc = useService(project, service).data;
   const envs = useEnvironments(project).data;
-  const patch = usePatchService(project, service);
+  const deploy = useDeployImage(project, service);
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState("");
@@ -419,18 +420,22 @@ function DeployImageControl({
   }, [parsed.repository, parsed.tag]);
   const typing = settled.repository !== parsed.repository || settled.tag !== parsed.tag;
   const check = useImageCheck(project, service, settled.repository, settled.tag, open && !parsed.error && !unchanged && !typing);
-  const missing = !typing && !parsed.error && !unchanged && check.data?.status === "not_found";
+  // The server asks the registry again on save and may know first.
+  const [refused, setRefused] = useState("");
+  const ref = `${parsed.repository}:${parsed.tag}`;
+  const missing = !typing && !parsed.error && !unchanged && (check.data?.status === "not_found" || refused === ref);
 
   const submit = async () => {
     setTouched(true);
     if (parsed.error || !parsed.tag) return;
     try {
       const snap = await snapshotRollout(project, service);
-      await patch.mutateAsync({ image: { repository: parsed.repository, tag: parsed.tag } });
+      await deploy.mutateAsync({ repository: parsed.repository, tag: parsed.tag, force: missing });
       trackRollout(snap, { label: `${service} on ${parsed.tag}`, qc, startedText: `Deploying ${parsed.repository}:${parsed.tag}` });
       setOpen(false);
     } catch (e) {
-      toastError(e, "Couldn't deploy the image");
+      if (e instanceof ApiError && e.code === "image_not_found") setRefused(ref);
+      else toastError(e, "Couldn't deploy the image");
     }
   };
 
@@ -442,6 +447,7 @@ function DeployImageControl({
         if (o) {
           setValue(currentTag);
           setTouched(false);
+          setRefused("");
         }
       }}
     >
@@ -460,11 +466,11 @@ function DeployImageControl({
             <Button
               size="sm"
               variant={secondary ? "secondary" : undefined}
-              disabled={!canWrite || patch.isPending}
+              disabled={!canWrite || deploy.isPending}
               className="h-7 px-2.5 text-xs"
             >
               <Package className="h-3 w-3" />
-              {patch.isPending ? "Deploying…" : (label ?? "Deploy image…")}
+              {deploy.isPending ? "Deploying…" : (label ?? "Deploy image…")}
             </Button>
           }
         />
@@ -512,7 +518,7 @@ function DeployImageControl({
               ) : missing ? (
                 <span className="flex items-start gap-1.5 text-[var(--warning)]" title={check.data?.detail}>
                   <AlertTriangle aria-hidden className="mt-px h-3.5 w-3.5 shrink-0" />
-                  <span>Tag not found in the registry. Deploying it would fail to pull.</span>
+                  <span>Tag not found in the registry. New pods can&apos;t pull it unless it is pushed first.</span>
                 </span>
               ) : check.data?.status === "found" ? (
                 <span className="flex items-center gap-1.5 text-[var(--text-secondary)]">
@@ -531,9 +537,9 @@ function DeployImageControl({
               size="sm"
               variant={missing ? "secondary" : undefined}
               className="h-7 px-2.5 text-xs"
-              disabled={!!parsed.error || unchanged || patch.isPending}
+              disabled={!!parsed.error || unchanged || deploy.isPending}
             >
-              {patch.isPending ? "Deploying…" : missing ? "Deploy anyway" : "Deploy"}
+              {deploy.isPending ? "Deploying…" : missing ? "Deploy anyway" : "Deploy"}
             </Button>
           </div>
         </form>

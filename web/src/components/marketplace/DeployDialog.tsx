@@ -251,7 +251,7 @@ export function DeployDialog({
     >
       <DialogContent className="block max-h-[90vh] overflow-y-auto p-0 sm:max-w-lg" showCloseButton={!deploying}>
         <div className="flex items-start gap-3 border-b border-[var(--border-subtle)] p-5 pr-12">
-          <AppIcon app={app.name} title={app.title} className="h-11 w-11" />
+          <AppIcon app={app.name} title={app.title} hasIcon={app.hasIcon} className="h-11 w-11" />
           <div className="min-w-0">
             <DialogTitle className="font-heading text-lg font-semibold tracking-tight text-[var(--text-primary)]">
               Deploy {app.title}

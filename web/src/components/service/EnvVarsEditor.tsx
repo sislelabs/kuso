@@ -25,7 +25,9 @@ import {
   X,
 } from "lucide-react";
 import { danglingRef } from "./envvars/dangling";
-import { useService, useServiceEnv, useServiceEnvOverrides, useDetectedEnv, useDrift } from "@/features/services";
+import { refIssue } from "./envvars/refIssue";
+import { EnvOnlyDialog, type EnvOnlyDraft } from "./envvars/EnvOnlyDialog";
+import { useService, useServiceEnv, useServiceEnvOverrides, useUnsetEnvScopedVar, useDetectedEnv, useDrift } from "@/features/services";
 import { unsetServiceEnvVar } from "@/features/services/api";
 import { stageEnv, useStagedService, type StagedEnv } from "@/features/staged";
 import { StagedChangesBar } from "@/components/staged/StagedChangesBar";
@@ -84,6 +86,7 @@ import { RawEnvEditor, type RawEnvEditorHandle } from "@/components/service/envv
 import { EnvExampleDialog } from "@/components/service/envvars/EnvExampleDialog";
 import {
   AddReferenceDialog,
+  useRefNames,
   RefValueInput,
   unavailableKeyReason,
   type RefValueInputHandle,
@@ -125,6 +128,14 @@ function writeViewPref(v: ViewMode) {
   }
 }
 
+// pasteErrorText lists every line a paste was refused for.
+function pasteErrorText(errors: readonly RawIssue[]): string {
+  const shown = errors.slice(0, 3).map((e) => `line ${e.line}: ${e.message}`);
+  const rest = errors.slice(3).map((e) => e.line);
+  const text = [...shown, ...(rest.length > 0 ? [`also line${rest.length === 1 ? "" : "s"} ${rest.join(", ")}`] : [])].join("; ");
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}. Nothing was added.`;
+}
+
 // addonEmptyNote explains an addon key that arrives empty. Pooler keys
 // are the common case: they stay blank while the addon's pooler is off.
 function addonEmptyNote(addon: string, key: string): string {
@@ -138,6 +149,7 @@ export function EnvVarsEditor({
   onAddGithubSignIn,
   restartImpact,
   highlight,
+  envOnly = false,
 }: {
   project: string;
   service: string;
@@ -150,6 +162,9 @@ export function EnvVarsEditor({
   restartImpact?: RestartImpact;
   // Variable name to scroll to + flash once loaded (?highlight=<KEY>).
   highlight?: string | null;
+  // The service runs in several environments, so a value can be set for
+  // just the shown one.
+  envOnly?: boolean;
 }) {
   const qc = useQueryClient();
   // Always the reveal read: the server resolves every value to plaintext for
@@ -211,6 +226,7 @@ export function EnvVarsEditor({
     }
   };
   const addonByConn = useMemo(() => addonShortByConnSecret(addons.data ?? [], project), [addons.data, project]);
+  const refNames = useRefNames(project);
   const addonNames = useMemo(() => new Set(addonByConn.values()), [addonByConn]);
   // Known env scopes so literalToRef can strip the env-scope segment a
   // resolved service URL carries back to the short service name. Without
@@ -268,6 +284,9 @@ export function EnvVarsEditor({
   const [search, setSearch] = useState("");
   const [sharedOpen, setSharedOpen] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
+  const [envOnlyDraft, setEnvOnlyDraft] = useState<EnvOnlyDraft | null>(null);
+  const [envOnlyRemove, setEnvOnlyRemove] = useState<string | null>(null);
+  const unsetOverride = useUnsetEnvScopedVar(project, service, envScope);
   const [refOpen, setRefOpen] = useState(false);
   const [exampleOpen, setExampleOpen] = useState(false);
   const [view, setViewState] = useState<ViewMode>(readViewPref);
@@ -713,8 +732,7 @@ export function EnvVarsEditor({
   const applyPaste = (text: string): string | null => {
     const { entries, errors } = parseRawEnv(text);
     if (errors.length) {
-      const first = errors[0];
-      return `Line ${first.line}: ${first.message}${errors.length > 1 ? ` (and ${errors.length - 1} more)` : ""}. Nothing was added.`;
+      return pasteErrorText(errors);
     }
     if (entries.length === 0) return "No KEY=value lines found.";
     stageEntries(entries);
@@ -1024,6 +1042,8 @@ export function EnvVarsEditor({
           <p className="text-xs text-[var(--warning)]">{reserved}</p>
         ) : !canExec && isExecEnvName(execNames, name) ? (
           <p className="text-xs text-[var(--warning)]">{EXEC_ENV_HINT}</p>
+        ) : refIssue(r.value, refNames) ? (
+          <p className="text-xs text-[var(--warning)]">{refIssue(r.value, refNames)}</p>
         ) : buildTimePrefix(name) ? (
           <p className="text-xs text-[var(--text-tertiary)]">
             {buildTimePrefix(name)}* is inlined into the browser bundle: changing it needs a rebuild, and it&apos;s
@@ -1082,7 +1102,16 @@ export function EnvVarsEditor({
           )}
         </>
       );
-      const value = dangling ? (
+      const issue = isRef && !masked ? refIssue(r.value, refNames) : null;
+      const value = issue ? (
+        <span className="inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1">
+          <RefChip text={r.value.replace(/^\$\{\{\s*|\s*\}\}$/g, "")} title={issue} />
+          <span className="inline-flex min-w-0 items-center gap-1 font-sans text-[var(--warning)]">
+            <AlertTriangle aria-hidden className="h-3.5 w-3.5 shrink-0" />
+            <span className="min-w-0">{issue}</span>
+          </span>
+        </span>
+      ) : dangling ? (
         <span className="inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 font-sans">
           <span
             className="inline-flex min-w-0 items-center gap-1 text-[var(--warning)]"
@@ -1130,6 +1159,11 @@ export function EnvVarsEditor({
             items={[
               { label: "Edit", onSelect: () => startEdit(r.id), disabled: !canWrite },
               ...(isChanged(r) ? [{ label: "Discard staged change", onSelect: () => revertRow(r) }] : []),
+              {
+                label: `Set only for ${envScope}…`,
+                onSelect: () => setEnvOnlyDraft({ name: r.name, value: "", existing: true }),
+                disabled: !canWrite || !envOnly || overrideNames.has(r.name) || !r.origName,
+              },
               { label: "Copy value", onSelect: () => copy(plaintext ?? "", r.name), disabled: masked || !plaintext },
               { label: "Copy name", onSelect: () => copy(r.name, "name") },
               {
@@ -1187,7 +1221,7 @@ export function EnvVarsEditor({
             {sensitive && <SecretLock />}
             <VarBadge
               tone="warn"
-              title={`Only on ${envScope}. Change with: kuso env set ${project} ${service} ${it.name}=… --env ${envScope}`}
+              title={`Only ${envScope} reads this value.`}
             >
               {envScope} only
             </VarBadge>
@@ -1198,7 +1232,15 @@ export function EnvVarsEditor({
         {eye(key, it.name, sensitive && it.value !== "")}
         <RowMenu
           label={`Actions for ${it.name}`}
-          items={[{ label: "Copy value", onSelect: () => copy(it.value, it.name), disabled: masked || !it.value }]}
+          items={[
+            {
+              label: "Change value…",
+              onSelect: () => setEnvOnlyDraft({ name: it.name, value: it.ref ? "" : it.value, existing: true }),
+              disabled: !canWrite,
+            },
+            { label: "Copy value", onSelect: () => copy(it.value, it.name), disabled: masked || !it.value },
+            { label: "Remove", onSelect: () => setEnvOnlyRemove(it.name), destructive: true, disabled: !canWrite },
+          ]}
         />
       </div>
     );
@@ -1397,6 +1439,8 @@ export function EnvVarsEditor({
               onPaste={() => setPasteOpen(true)}
               onImportExample={canImportExample ? () => setExampleOpen(true) : undefined}
               onGithub={onAddGithubSignIn}
+              onEnvOnly={envOnly ? () => setEnvOnlyDraft({ name: "", value: "", existing: false }) : undefined}
+              envOnlyLabel={`Only for ${envScope}`}
             />
           )}
         </div>
@@ -1582,6 +1626,38 @@ export function EnvVarsEditor({
             () => undefined,
           )
         }
+      />
+      <EnvOnlyDialog
+        project={project}
+        service={service}
+        env={envScope}
+        draft={envOnlyDraft}
+        refNames={refNames}
+        onClose={() => setEnvOnlyDraft(null)}
+      />
+      <ConfirmDialog
+        open={envOnlyRemove != null}
+        title={`Remove ${envOnlyRemove ?? ""} from ${envScope}?`}
+        body={
+          rowNames.has(envOnlyRemove ?? "") || subscribed.includes(envOnlyRemove ?? "")
+            ? `${envScope} goes back to the shared value and restarts. Other environments aren't touched.`
+            : `No shared value exists, so ${envScope} restarts without ${envOnlyRemove ?? "it"}.`
+        }
+        confirmLabel="Remove"
+        pending={unsetOverride.isPending}
+        onCancel={() => setEnvOnlyRemove(null)}
+        onConfirm={() => {
+          const name = envOnlyRemove;
+          if (!name) return;
+          unsetOverride.mutate(
+            { name },
+            {
+              onSuccess: () => toast.success(`Removed ${name} from ${envScope}`),
+              onError: (e) => toastError(e, `Couldn't remove ${name}`),
+              onSettled: () => setEnvOnlyRemove(null),
+            },
+          );
+        }}
       />
       <PasteEnvDialog open={pasteOpen} onOpenChange={setPasteOpen} onApply={applyPaste} />
       <EnvExampleDialog

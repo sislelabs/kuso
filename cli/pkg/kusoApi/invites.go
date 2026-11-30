@@ -16,6 +16,16 @@ type CreateInviteRequest struct {
 	ExpiresIn    string `json:"expiresIn,omitempty"`
 	MaxUses      int    `json:"maxUses,omitempty"`
 	Note         string `json:"note,omitempty"`
+	// Projects the invitee can open; without any (and without a group that
+	// has some) they sign up to an empty dashboard.
+	Projects []InviteProject `json:"projects,omitempty"`
+}
+
+// InviteProject is one project an invite grants. Role "" inherits the
+// invitee's instance role.
+type InviteProject struct {
+	Project string `json:"project"`
+	Role    string `json:"role,omitempty"`
 }
 
 // CreateInvite mints a fresh invite. POST /api/invites. The 201 body is

@@ -39,6 +39,16 @@ type Invite struct {
 	UsedCount    int            `json:"usedCount"`
 	RevokedAt    sql.NullTime   `json:"revokedAt,omitempty"`
 	Note         sql.NullString `json:"note,omitempty"`
+	// Projects the invite grants on redemption. Filled by ListInvites and
+	// CreateInvite's caller; redemption reads the rows itself.
+	Projects []InviteProject `json:"projects,omitempty"`
+}
+
+// InviteProject is one project an invite grants. Role "" inherits the
+// user's instance role.
+type InviteProject struct {
+	Project string      `json:"project"`
+	Role    ProjectRole `json:"role,omitempty"`
 }
 
 // CreateInviteInput collapses the optional fields into a single
@@ -54,6 +64,7 @@ type CreateInviteInput struct {
 	ExpiresAt    *time.Time
 	MaxUses      int
 	Note         *string
+	Projects     []InviteProject
 }
 
 // CreateInvite persists a fresh invite. Caller mints id + token; we
@@ -64,7 +75,12 @@ func (d *DB) CreateInvite(ctx context.Context, in CreateInviteInput) error {
 	if maxUses <= 0 {
 		maxUses = 1
 	}
-	_, err := d.ExecContext(ctx,
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("db: create invite: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO "Invite"
 			("id","token","groupId","instanceRole","createdBy","expiresAt","maxUses","note")
 		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
@@ -75,8 +91,17 @@ func (d *DB) CreateInvite(ctx context.Context, in CreateInviteInput) error {
 		nullTimeFromPtr(in.ExpiresAt),
 		maxUses,
 		nullStringFromPtr(in.Note),
-	)
-	if err != nil {
+	); err != nil {
+		return fmt.Errorf("db: create invite: %w", err)
+	}
+	for _, p := range in.Projects {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO "InviteProject" ("inviteId","project","role") VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`,
+			in.ID, p.Project, string(p.Role)); err != nil {
+			return fmt.Errorf("db: create invite: project %s: %w", p.Project, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("db: create invite: %w", err)
 	}
 	return nil
@@ -125,6 +150,34 @@ func (d *DB) ListInvites(ctx context.Context) ([]Invite, error) {
 			return nil, fmt.Errorf("db: scan invite: %w", err)
 		}
 		out = append(out, inv)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	byInvite, err := d.inviteProjects(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].Projects = byInvite[out[i].ID]
+	}
+	return out, nil
+}
+
+func (d *DB) inviteProjects(ctx context.Context) (map[string][]InviteProject, error) {
+	rows, err := d.QueryContext(ctx, `SELECT "inviteId", "project", "role" FROM "InviteProject" ORDER BY "project"`)
+	if err != nil {
+		return nil, fmt.Errorf("db: list invite projects: %w", err)
+	}
+	defer rows.Close()
+	out := map[string][]InviteProject{}
+	for rows.Next() {
+		var id string
+		var p InviteProject
+		if err := rows.Scan(&id, &p.Project, &p.Role); err != nil {
+			return nil, fmt.Errorf("db: scan invite project: %w", err)
+		}
+		out[id] = append(out[id], p)
 	}
 	return out, rows.Err()
 }
@@ -335,14 +388,25 @@ func applyInviteGrantsTx(ctx context.Context, tx *Tx, inv *Invite, userID string
 			}
 		}
 	}
+	// An existing grant on the project wins: a link never changes access
+	// the user already has there.
+	res, err := tx.ExecContext(ctx, `
+		INSERT INTO "ProjectGrant" (id, project, "userId", "roleOverride", "createdAt")
+		SELECT md5(random()::text || clock_timestamp()::text || project), project, $2, NULLIF(role, ''), now()
+		  FROM "InviteProject" WHERE "inviteId" = $1
+		ON CONFLICT ("project","userId") WHERE "userId" IS NOT NULL DO NOTHING`, inv.ID, userID)
+	if err != nil {
+		return fmt.Errorf("db: redeem invite: grant projects: %w", err)
+	}
+	granted, _ := res.RowsAffected()
 	if inv.GroupID.Valid && inv.GroupID.String != "" {
 		if _, err := tx.ExecContext(ctx,
 			`INSERT INTO "_UserToUserGroup" ("A", "B") VALUES ($1, $2) ON CONFLICT DO NOTHING`,
 			userID, inv.GroupID.String); err != nil {
 			return fmt.Errorf("db: redeem invite: add to group: %w", err)
 		}
-	} else {
-		// No group configured → pending, so an admin can find them.
+	} else if granted == 0 {
+		// No group and no project configured → pending, so an admin can find them.
 		// Mirrors AddUserToPendingGroup but stays inside the tx.
 		now := prismaNow()
 		if _, err := tx.ExecContext(ctx, `

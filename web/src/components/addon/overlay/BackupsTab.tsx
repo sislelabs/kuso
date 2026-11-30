@@ -200,7 +200,13 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
   );
 
   if (list.isPending) {
-    return <Skeleton className="m-5 h-40" />;
+    return (
+      <div className="space-y-4 p-5">
+        {schedule}
+        <BackupsHeader project={project} addon={addon} kind={thisAddon?.spec.kind} meta="Reading the list from the backup storage…" />
+        <Skeleton className="h-24" />
+      </div>
+    );
   }
   if (list.isError) {
     const msg = list.error instanceof Error ? list.error.message : "load failed";
@@ -220,8 +226,21 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
             (admin), then turn on a schedule above. You can still download a fresh dump any time.
           </Callout>
         ) : (
-          <Callout tone="warning" title="Couldn't list backups">
-            <span className="font-mono text-xs">{msg}</span>
+          <Callout tone="warning" title="The backup storage didn't answer">
+            kuso couldn&apos;t list the stored backups. Check the S3 endpoint and credentials in{" "}
+            <a href="/settings/backups" className="text-[var(--link)] underline underline-offset-2">
+              Settings → Backups
+            </a>
+            . Scheduled backups fail too until it answers; a fresh dump can still be downloaded.
+            <details className="mt-2">
+              <summary className="cursor-pointer text-xs text-[var(--text-secondary)]">Details</summary>
+              <p className="mt-1 break-words font-mono text-xs text-[var(--text-secondary)]">{msg}</p>
+            </details>
+            <div className="mt-2">
+              <Button size="sm" variant="secondary" onClick={() => void list.refetch()} disabled={list.isFetching}>
+                {list.isFetching ? "Trying…" : "Try again"}
+              </Button>
+            </div>
           </Callout>
         )}
       </div>

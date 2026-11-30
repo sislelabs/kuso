@@ -28,6 +28,7 @@ import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
 import { LoadingState } from "@/components/ui/loading-state";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { AddonProblemCard, addonHasPods } from "./LogsTab";
 import { AddonPodsSection } from "./AddonPodsSection";
 import { CopyButton } from "@/components/ui/copy-button";
 
@@ -52,12 +53,16 @@ export function OverviewTab({
   addon,
   kind,
   cr,
+  onLogs,
 }: {
   project: string;
   addon: string;
   kind: string;
   cr?: import("@/types/projects").KusoAddon;
+  onLogs: () => void;
 }) {
+  const health = useAddonHealth(project, addon, cr);
+  const broken = addonHasPods(cr) && (health.status.tone === "danger" || health.status.tone === "warning");
   const canReadSecrets = useCanOnProject(project, Perms.SecretsRead);
   // The connection secret is provisioned async by the operator; it can
   // take a few seconds after the addon is created. Refetch slowly when
@@ -76,6 +81,16 @@ export function OverviewTab({
   return (
     <div className="space-y-4 p-5">
       <HealthStrip project={project} addon={addon} kind={kind} cr={cr} storageSize={storageSize} tier={tier} />
+
+      {broken && (
+        <AddonProblemCard
+          project={project}
+          addon={serviceShortName(project, addon)}
+          label={`${serviceShortName(project, addon)} is ${health.status.label.toLowerCase()}`}
+          detail={health.detail}
+          onLogs={onLogs}
+        />
+      )}
 
       <UsedBy
         project={project}

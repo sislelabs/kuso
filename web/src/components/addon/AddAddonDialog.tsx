@@ -19,6 +19,8 @@ import {
 } from "@/components/ui/dialog";
 import { Plus } from "lucide-react";
 import { toast } from "sonner";
+import { useServices } from "@/features/projects";
+import { isProductionResource } from "@/lib/env-group";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -538,6 +540,7 @@ export function AddAddonDialog({ project, open, onClose }: Props) {
               )}
             </div>
 
+            <AddonRestartNote project={project} />
             {fieldErrors.submit && (
               <div className="px-4 pt-3">
                 <FieldError msg={fieldErrors.submit} />
@@ -568,5 +571,19 @@ export function AddAddonDialog({ project, open, onClose }: Props) {
             </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+// Adding an addon hands its connection variables to the project's services,
+// which restarts them.
+function AddonRestartNote({ project }: { project: string }) {
+  const services = useServices(project);
+  const n = (services.data ?? []).filter((s) => isProductionResource(s.metadata.labels)).length;
+  if (n === 0) return null;
+  return (
+    <p className="px-4 pt-3 text-xs text-[var(--text-secondary)]">
+      {n === 1 ? "The project's service restarts once" : `The project's ${n} services restart once`} to get its connection
+      variables, unless they pick their addons themselves. The current pods serve until the new ones are ready.
+    </p>
   );
 }

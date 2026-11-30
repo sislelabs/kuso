@@ -74,6 +74,7 @@ export interface AppRollup {
     total: number;
     running: number;
     sleeping: number;
+    maintenance: number;
     stopped: number;
     inFlight: number;
     notDeployed: number;
@@ -140,6 +141,7 @@ function rollupServices(items: ProjectSummaryItem[]): AppRollup["services"] {
     total: 0,
     running: 0,
     sleeping: 0,
+    maintenance: 0,
     stopped: 0,
     inFlight: 0,
     notDeployed: 0,
@@ -152,6 +154,7 @@ function rollupServices(items: ProjectSummaryItem[]): AppRollup["services"] {
     out.total += t.total;
     out.running += t.running;
     out.sleeping += t.sleeping;
+    out.maintenance += t.maintenance;
     out.stopped += t.stopped;
     out.inFlight += t.in_flight;
     out.notDeployed += t.not_deployed;

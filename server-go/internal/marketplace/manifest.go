@@ -52,6 +52,9 @@ type Manifest struct {
 	// DefaultCredentials is the login the app ships with (e.g.
 	// "admin/umami") that must be changed right after deploying.
 	DefaultCredentials string `yaml:"defaultCredentials,omitempty" json:"defaultCredentials,omitempty"`
+	// HasIcon: the catalog carries artwork, so clients don't ask for an
+	// icon that isn't there.
+	HasIcon bool `yaml:"-" json:"hasIcon"`
 }
 
 var (

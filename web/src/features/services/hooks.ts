@@ -19,6 +19,8 @@ import {
   getService,
   getServiceEnv,
   getServiceEnvOverrides,
+  setEnvScopedVar,
+  unsetEnvScopedVar,
   listBuilds,
   listRuns,
   listServiceBranches,
@@ -82,6 +84,28 @@ export function useServiceEnvOverrides(project: string, service: string, env: st
     queryFn: () => getServiceEnvOverrides(project, service, env),
     enabled: !!project && !!service && !!env,
   });
+}
+
+function useEnvScopedVarMutation<T extends { name: string }>(project: string, service: string, run: (v: T) => Promise<void>) {
+  const qc = useQueryClient();
+  return useMutation({
+    meta: selfHandledErrors,
+    mutationFn: run,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: serviceEnvQueryKey(project, service) });
+      qc.invalidateQueries({ queryKey: ["projects", project] });
+    },
+  });
+}
+
+export function useSetEnvScopedVar(project: string, service: string, env: string) {
+  return useEnvScopedVarMutation(project, service, (v: { name: string; value: string }) =>
+    setEnvScopedVar(project, service, env, v.name, v.value),
+  );
+}
+
+export function useUnsetEnvScopedVar(project: string, service: string, env: string) {
+  return useEnvScopedVarMutation(project, service, (v: { name: string }) => unsetEnvScopedVar(project, service, env, v.name));
 }
 
 // useDetectedEnv polls the build-time + crash-time env-var detection
@@ -259,6 +283,21 @@ export function usePatchService(project: string, service: string) {
   return useMutation({
     meta: selfHandledErrors,
     mutationFn: (body: PatchServiceBody) => patchService(project, service, body),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: serviceQueryKey(project, service) });
+      qc.invalidateQueries({ queryKey: ["projects", project] });
+    },
+  });
+}
+
+// useDeployImage points the service at another image. `force` deploys one
+// the registry says it doesn't have, after the form said so.
+export function useDeployImage(project: string, service: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    meta: selfHandledErrors,
+    mutationFn: ({ repository, tag, force }: { repository: string; tag: string; force: boolean }) =>
+      patchService(project, service, { image: { repository, tag } }, { skipImageCheck: force }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: serviceQueryKey(project, service) });
       qc.invalidateQueries({ queryKey: ["projects", project] });

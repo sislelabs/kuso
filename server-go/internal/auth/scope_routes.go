@@ -97,6 +97,8 @@ var scopedRoutes = map[string]Access{
 	"POST /api/projects/{project}/services/{service}/volumes/{volume}/backups/run":       AccessFull,
 	"POST /api/projects/{project}/services/{service}/volumes/{volume}/backups/restore":   AccessFull,
 	"GET /api/projects/{project}/services/{service}/volumes/{volume}/backups/object":     AccessFull,
+	"GET /api/projects/{project}/addons/{addon}/events":                                  AccessRead,
+	"GET /api/projects/{project}/addons/{addon}/logs":                                    AccessRead,
 
 	// Deploys of what the service is already configured to run.
 	"POST /api/projects/{project}/services/{service}/builds":                       AccessDeploy,
@@ -208,6 +210,7 @@ var scopedRoutes = map[string]Access{
 	"POST /api/projects/{project}/addons/{addon}/resync-external":       AccessFull,
 	"POST /api/projects/{project}/addons/{addon}/resync-instance":       AccessFull,
 	"POST /api/projects/{project}/addons/{addon}/repair-password":       AccessFull,
+	"POST /api/projects/{project}/addons/{addon}/restart":               AccessFull,
 	"POST /api/projects/{project}/addons/{addon}/rotate-password":       AccessFull,
 	"POST /api/projects/{project}/addons/{addon}/s3/rotate-credentials": AccessFull,
 	"POST /api/projects/{project}/addons/{addon}/s3/revoke-previous":    AccessFull,

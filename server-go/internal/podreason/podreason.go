@@ -8,6 +8,8 @@ package podreason
 
 import (
 	"fmt"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -75,6 +77,73 @@ func Summarize(reason, message string) string {
 	return reason
 }
 
+var (
+	missingSecretRE = regexp.MustCompile(`secret "([^"]+)" not found`)
+	missingKeyRE    = regexp.MustCompile(`couldn't find key (\S+) in Secret (?:[^/\s]+/)?(\S+)`)
+)
+
+// SummarizeContainer is Summarize with the pod at hand: a missing Secret or
+// key is named along with the variables that read it, which is what the
+// user has to fix. Names only; no value is ever in scope here.
+func SummarizeContainer(p *corev1.Pod, container, reason, message string) string {
+	if reason != "CreateContainerConfigError" {
+		return Summarize(reason, message)
+	}
+	var secret, key string
+	if m := missingKeyRE.FindStringSubmatch(message); m != nil {
+		key, secret = m[1], m[2]
+	} else if m := missingSecretRE.FindStringSubmatch(message); m != nil {
+		secret = m[1]
+	}
+	if secret == "" {
+		return configSummary(p, container, message)
+	}
+	what := fmt.Sprintf("the secret %s doesn't exist", secret)
+	if addon, ok := strings.CutSuffix(secret, "-conn"); ok {
+		if project := p.Labels["kuso.sislelabs.com/project"]; project != "" {
+			addon = strings.TrimPrefix(addon, project+"-")
+		}
+		what = fmt.Sprintf("%s has no connection secret (%s); no addon has that name, or it isn't ready yet", addon, secret)
+	}
+	if key != "" {
+		what = fmt.Sprintf("the secret %s has no key %s", secret, key)
+	}
+	vars := secretVars(p, container, secret, key)
+	switch {
+	case len(vars) == 0:
+		return strings.ToUpper(what[:1]) + what[1:]
+	case len(vars) == 1:
+		return fmt.Sprintf("Variable %s can't be read: %s", vars[0], what)
+	case len(vars) > 3:
+		return fmt.Sprintf("Variables %s and %d more can't be read: %s", strings.Join(vars[:3], ", "), len(vars)-3, what)
+	}
+	return fmt.Sprintf("Variables %s can't be read: %s", strings.Join(vars, ", "), what)
+}
+
+// secretVars names the container's variables that read secret (and key,
+// when one is given) and aren't optional.
+func secretVars(p *corev1.Pod, container, secret, key string) []string {
+	var out []string
+	for _, list := range [][]corev1.Container{p.Spec.InitContainers, p.Spec.Containers} {
+		for _, c := range list {
+			if c.Name != container {
+				continue
+			}
+			for _, e := range c.Env {
+				if e.ValueFrom == nil || e.ValueFrom.SecretKeyRef == nil {
+					continue
+				}
+				ref := e.ValueFrom.SecretKeyRef
+				if ref.Name != secret || (key != "" && ref.Key != key) || (ref.Optional != nil && *ref.Optional) || slices.Contains(out, e.Name) {
+					continue
+				}
+				out = append(out, e.Name)
+			}
+		}
+	}
+	return out
+}
+
 // schedulingCauses is checked in order; the first hit names the cause.
 var schedulingCauses = []struct{ needle, text string }{
 	{"node.kubernetes.io/disk-pressure", "The node is low on disk, so the pod can't be scheduled"},
@@ -134,11 +203,7 @@ func ForPod(p *corev1.Pod, now time.Time) *Issue {
 				kind = KindCrashLoop
 			}
 			if kind != "" {
-				summary := Summarize(w.Reason, w.Message)
-				if w.Reason == "CreateContainerConfigError" {
-					summary = configSummary(p, list[i].Name, w.Message)
-				}
-				return &Issue{Kind: kind, Summary: summary, Message: rawOf(w.Reason, w.Message), Since: sinceOf(p), Pod: p.Name}
+				return &Issue{Kind: kind, Summary: SummarizeContainer(p, list[i].Name, w.Reason, w.Message), Message: rawOf(w.Reason, w.Message), Since: sinceOf(p), Pod: p.Name}
 			}
 		}
 	}

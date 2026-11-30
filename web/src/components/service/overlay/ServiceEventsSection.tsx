@@ -98,52 +98,59 @@ export function ServiceEventsSection({
       ) : events.length === 0 ? (
         <p className="px-3 py-3 text-xs text-[var(--text-tertiary)]">No recent events for this service&apos;s pods.</p>
       ) : (
-        <ul className="divide-y divide-[var(--border-subtle)]">
-          {events.slice(0, SHOWN).map((e, i) => {
-            const warn = e.type === "Warning";
-            const Icon = warn ? AlertTriangle : Info;
-            return (
-              <li key={`${e.object}-${e.reason}-${e.lastSeen ?? e.firstSeen ?? ""}-${i}`} className="flex gap-2 px-3 py-2 text-xs">
-                <Icon aria-hidden className={cn("mt-0.5 h-3.5 w-3.5 shrink-0", warn ? "text-[var(--warning)]" : "text-[var(--text-tertiary)]")} />
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-baseline gap-x-1.5">
-                    <span className={cn("font-medium", warn ? "text-[var(--warning)]" : "text-[var(--text-primary)]")}>{e.reason}</span>
-                    {e.count > 1 && <span className="text-[var(--text-tertiary)]">×{e.count}</span>}
-                    <span className="truncate font-mono text-[var(--text-tertiary)]" title={e.object}>
-                      {e.object}
-                    </span>
-                    {(e.lastSeen || e.firstSeen) && (
-                      <time
-                        dateTime={e.lastSeen || e.firstSeen}
-                        title={eventWhen(e)}
-                        className="ml-auto text-[var(--text-tertiary)]"
-                      >
-                        {relativeTime(e.lastSeen || e.firstSeen || "")}
-                      </time>
-                    )}
-                  </div>
-                  {e.summary ? (
-                    <>
-                      <p className="mt-0.5 break-words text-[var(--text-primary)]">{e.summary}</p>
-                      {e.message && e.message !== e.summary && (
-                        <details className="mt-0.5">
-                          <summary className="cursor-pointer text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]">
-                            Details
-                          </summary>
-                          <p className="mt-0.5 break-words font-mono text-[var(--text-secondary)]">{e.message}</p>
-                        </details>
-                      )}
-                    </>
-                  ) : (
-                    <p className="mt-0.5 break-words text-[var(--text-secondary)]">{e.message}</p>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+        <EventRows events={events} />
       )}
     </section>
+  );
+}
+
+// EventRows renders kube events, newest first.
+export function EventRows({ events }: { events: readonly ServicePodEvent[] }) {
+  return (
+    <ul className="divide-y divide-[var(--border-subtle)]">
+      {events.slice(0, SHOWN).map((e, i) => {
+        const warn = e.type === "Warning";
+        const Icon = warn ? AlertTriangle : Info;
+        return (
+          <li key={`${e.object}-${e.reason}-${e.lastSeen ?? e.firstSeen ?? ""}-${i}`} className="flex gap-2 px-3 py-2 text-xs">
+            <Icon aria-hidden className={cn("mt-0.5 h-3.5 w-3.5 shrink-0", warn ? "text-[var(--warning)]" : "text-[var(--text-tertiary)]")} />
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-baseline gap-x-1.5">
+                <span className={cn("font-medium", warn ? "text-[var(--warning)]" : "text-[var(--text-primary)]")}>{e.reason}</span>
+                {e.count > 1 && <span className="text-[var(--text-tertiary)]">×{e.count}</span>}
+                <span className="truncate font-mono text-[var(--text-tertiary)]" title={e.object}>
+                  {e.object}
+                </span>
+                {(e.lastSeen || e.firstSeen) && (
+                  <time
+                    dateTime={e.lastSeen || e.firstSeen}
+                    title={eventWhen(e)}
+                    className="ml-auto text-[var(--text-tertiary)]"
+                  >
+                    {relativeTime(e.lastSeen || e.firstSeen || "")}
+                  </time>
+                )}
+              </div>
+              {e.summary ? (
+                <>
+                  <p className="mt-0.5 break-words text-[var(--text-primary)]">{e.summary}</p>
+                  {e.message && e.message !== e.summary && (
+                    <details className="mt-0.5">
+                      <summary className="cursor-pointer text-[var(--text-tertiary)] hover:text-[var(--text-secondary)]">
+                        Details
+                      </summary>
+                      <p className="mt-0.5 break-words font-mono text-[var(--text-secondary)]">{e.message}</p>
+                    </details>
+                  )}
+                </>
+              ) : (
+                <p className="mt-0.5 break-words text-[var(--text-secondary)]">{e.message}</p>
+              )}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

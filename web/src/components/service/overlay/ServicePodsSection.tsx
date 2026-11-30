@@ -2,7 +2,7 @@
 
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { Skeleton } from "@/components/ui/skeleton";
-import { isCurrentPod, useServicePods } from "@/features/pods";
+import { isCurrentPod, podFailing, useServicePods } from "@/features/pods";
 import { podServingSplit, rolloutInFlight } from "@/features/services";
 import type { KusoEnvironment } from "@/types/projects";
 import { cn } from "@/lib/utils";
@@ -78,9 +78,9 @@ export function ServicePodsSection({
                     ? "bg-[var(--text-tertiary)]"
                     : p.ready
                       ? "bg-[var(--success)]"
-                      : p.phase === "Pending"
-                        ? "bg-[var(--warning)]"
-                        : "bg-[var(--error)]",
+                      : podFailing(p)
+                        ? "bg-[var(--error)]"
+                        : "bg-[var(--building)]",
                 )}
               />
               <span className="min-w-0 flex-1 truncate text-[var(--text-primary)]" title={p.name}>
@@ -96,8 +96,8 @@ export function ServicePodsSection({
                   previous
                 </span>
               ) : (
-                <span className={p.ready ? "text-[var(--text-secondary)]" : "text-[var(--warning)]"}>
-                  {p.ready ? "ready" : (p.phase || "not ready").toLowerCase()}
+                <span className={podFailing(p) ? "text-[var(--error)]" : "text-[var(--text-secondary)]"} title={p.summary || p.message}>
+                  {p.ready ? "ready" : podFailing(p) ? (p.reason ?? "failing") : "starting"}
                 </span>
               )}
             </li>

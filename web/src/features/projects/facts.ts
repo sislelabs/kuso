@@ -53,11 +53,21 @@ export function lastDeployedAt(env: KusoEnvironmentSummary | undefined): string 
     const ready = (env.status?.replicas as { ready?: number } | undefined)?.ready ?? 0;
     return ready > 0 ? computed : undefined;
   }
+  // A failing rollout serves what it served before, so the last completion
+  // seen still holds; pods replaced since would otherwise move it.
+  const done = env.status?.rolloutCompletedAt;
+  if (done) completedDeploy.set(key, done);
+  if (env.status?.state === "rollout_failing") {
+    const seen = completedDeploy.get(key);
+    const since = Date.parse(rolloutFacts(env.status)?.since ?? "");
+    return seen && (!Number.isFinite(since) || Date.parse(seen) <= since) ? newest([seen, computed]) : computed;
+  }
   if (computed) settledDeploy.set(key, computed);
   return computed;
 }
 
 const settledDeploy = new Map<string, string>();
+const completedDeploy = new Map<string, string>();
 
 // promotedIfLive drops a promotion stamp whose rollout never finished: an
 // image that can't be pulled or a version failing its health check was
@@ -79,8 +89,8 @@ export function promotedIfLive(env: KusoEnvironmentSummary): string | undefined 
     const ready = (env.status?.replicas as { ready?: number } | undefined)?.ready ?? 0;
     return ready > 0 ? promoted : undefined;
   }
-  // The promoted image is still rolling out over the previous version.
-  if (state === "deploying" && rolloutFacts(env.status)) return undefined;
+  // The promoted image is still rolling out.
+  if (state === "deploying" && (rolloutFacts(env.status) || !Number.isFinite(done))) return undefined;
   return promoted;
 }
 

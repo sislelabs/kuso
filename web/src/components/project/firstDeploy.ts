@@ -1,5 +1,7 @@
 import type { KusoEnvironment, KusoService } from "@/types/projects";
 import { deriveServiceStatus, lastDeployAt, serviceUrl, type BuildSummary } from "@/features/services";
+import { liveImagesOf } from "@/features/revisions";
+import { rolloutFacts } from "@/lib/status";
 import { serviceShortName } from "@/lib/utils";
 
 export type StepState = "done" | "active" | "failed" | "todo";
@@ -18,6 +20,8 @@ export interface FirstDeployProgress {
   steps: FirstDeployStep[];
   live: boolean;
   failed: boolean;
+  // There is a build to watch; an image service only rolls out.
+  builds: boolean;
 }
 
 export interface ServiceSnapshot {
@@ -34,6 +38,10 @@ const FAILED = ["failed", "error", "cancelled", "release-failed"];
 function neverLive(s: ServiceSnapshot): boolean {
   if (s.service.spec.stopped) return false;
   if (lastDeployAt(s.env, s.build)) return false;
+  // Mid-rollout the completion stamp is gone; what served before says the
+  // service has been live.
+  if (rolloutFacts(s.env?.status)?.previousServing || (liveImagesOf(s.env?.metadata?.annotations)?.refs.size ?? 0) > 0) return false;
+  if (((s.env?.status?.replicas as { ready?: number } | undefined)?.ready ?? 0) > 0) return false;
   const kind = deriveServiceStatus({ env: s.env, latestBuild: s.build }).kind;
   return !["live", "degraded", "sleeping", "maintenance", "stopped"].includes(kind);
 }
@@ -135,6 +143,7 @@ export function firstDeployProgress(project: string, s: ServiceSnapshot): FirstD
     url,
     steps,
     live: isLive,
+    builds: !isImage,
     failed: steps.some((st) => st.state === "failed"),
   };
 }

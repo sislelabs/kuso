@@ -45,6 +45,9 @@ type Revision struct {
 	// ChangedKeys names the env keys a secret write touched. Derived by
 	// the handler from the snapshot on read; never stored, never values.
 	ChangedKeys []string `json:"changedKeys,omitempty"`
+	// Undoable: a variable change whose earlier values are still stored,
+	// so revert?mode=undo can restore them. Set by the handler on read.
+	Undoable bool `json:"undoable,omitempty"`
 }
 
 // InsertRevision appends a row. The caller already validated the
@@ -103,6 +106,45 @@ func (d *DB) ListRevisions(ctx context.Context, project, kind, name string, limi
 			return nil, fmt.Errorf("scan revision: %w", err)
 		}
 		r.Snapshot = json.RawMessage(snap)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// ImageDeploy is one image a service or environment was pointed at. Image
+// services never build, so these are their deploys.
+type ImageDeploy struct {
+	Project string
+	Service string
+	Tag     string
+	At      time.Time
+}
+
+// ListImageDeploysSince returns the image changes recorded since t, newest
+// first.
+func (d *DB) ListImageDeploysSince(ctx context.Context, t time.Time) ([]ImageDeploy, error) {
+	rows, err := d.QueryContext(ctx, `
+		SELECT "project",
+		       CASE WHEN "kind" = 'service' THEN "name" ELSE COALESCE("snapshot"->>'service', '') END,
+		       COALESCE("snapshot"->'patch'->'image'->>'tag', "snapshot"->'image'->>'tag', ''),
+		       "createdAt"
+		FROM "Revision"
+		WHERE "createdAt" >= $1
+		  AND (("kind" = 'service' AND "snapshot"->'patch'->'image' IS NOT NULL)
+		    OR ("kind" = 'environment' AND "snapshot"->>'op' = 'environment.image'))
+		ORDER BY "createdAt" DESC
+		LIMIT 1000
+	`, t)
+	if err != nil {
+		return nil, fmt.Errorf("list image deploys: %w", err)
+	}
+	defer rows.Close()
+	var out []ImageDeploy
+	for rows.Next() {
+		var r ImageDeploy
+		if err := rows.Scan(&r.Project, &r.Service, &r.Tag, &r.At); err != nil {
+			return nil, fmt.Errorf("scan image deploy: %w", err)
+		}
 		out = append(out, r)
 	}
 	return out, rows.Err()
