@@ -4,14 +4,16 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"regexp"
-	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	batchv1 "k8s.io/api/batch/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"kuso/server/internal/backupjobs"
 	"kuso/server/internal/db"
+	"kuso/server/internal/kube"
+	"kuso/server/internal/pitr"
 )
 
 // addonJobs lists the backup, restore and drill Jobs of one addon the
@@ -59,6 +61,21 @@ func addonJobKind(j *batchv1.Job, crName string) string {
 	return ""
 }
 
+// pitrRestoreRun is the point-in-time restore that filled cr, which is the
+// database's own first start rather than a Job; nil when there was none.
+func (h *BackupsHandler) pitrRestoreRun(ctx context.Context, ns string, cr *kube.KusoAddon) (*JobRun, error) {
+	res, err := pitr.RestoreStatus(ctx, h.Kube, ns, cr)
+	if err != nil || res == nil {
+		return nil, err
+	}
+	run := &JobRun{Name: cr.Spec.RestoreFrom.ID, Kind: "pitr-restore", Trigger: "manual", Message: res.Message,
+		Phase: map[string]string{pitr.RestoreRunning: "Running", pitr.RestoreDone: "Succeeded", pitr.RestoreFailed: "Failed"}[res.Phase]}
+	if !cr.CreationTimestamp.IsZero() {
+		run.StartedAt = cr.CreationTimestamp.UTC().Format(time.RFC3339)
+	}
+	return run, nil
+}
+
 // ListJobs is GET …/backups/jobs.
 func (h *BackupsHandler) ListJobs(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := backupCtx(r)
@@ -76,6 +93,14 @@ func (h *BackupsHandler) ListJobs(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
+	}
+	restored, err := h.pitrRestoreRun(ctx, ns, cr)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	if restored != nil {
+		runs = append(runs, *restored) // the oldest: it came before everything else
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"jobs": runs})
 }
@@ -95,47 +120,34 @@ func (h *BackupsHandler) JobStatus(w http.ResponseWriter, r *http.Request) {
 		writeAddonErr(w, err)
 		return
 	}
-	_, runs, err := h.addonJobs(ctx, ns, cr.Name)
+	jobs, runs, err := h.addonJobs(ctx, ns, cr.Name)
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	for _, run := range runs {
+	for i, run := range runs {
 		if run.Name != name {
 			continue
 		}
-		if run.Phase == "Failed" {
-			if why := jobFailureReason(h.drillLog(ctx, ns, name)); why != "" {
-				run.Message = why
+		switch run.Phase {
+		case "Failed":
+			run.Message = backupjobs.Reason(ctx, h.Kube, &jobs[i])
+		case "Running":
+			if pods, err := h.Kube.Clientset.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{LabelSelector: "job-name=" + name}); err == nil {
+				run.addPodDetail(pods.Items)
 			}
 		}
 		writeJSON(w, http.StatusOK, run)
 		return
 	}
+	if cr.Spec.RestoreFrom != nil && cr.Spec.RestoreFrom.ID == name {
+		run, err := h.pitrRestoreRun(ctx, ns, cr)
+		if err != nil {
+			writeErr(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, run)
+		return
+	}
 	writeErr(w, http.StatusNotFound, "job not found for this addon (finished jobs are removed after a while)")
-}
-
-var jobErrorLineRe = regexp.MustCompile(`(?i)error|fail|fatal|mismatch|refus|denied|unreachable|could not|cannot`)
-
-// jobFailureReason picks the lines of a failed job's log that say why, the
-// newest few; the log's last line when none does.
-func jobFailureReason(log string) string {
-	var hits []string
-	last := ""
-	for _, ln := range strings.Split(log, "\n") {
-		if ln = strings.TrimSpace(ln); ln == "" {
-			continue
-		}
-		last = ln
-		if jobErrorLineRe.MatchString(ln) {
-			hits = append(hits, ln)
-		}
-	}
-	if len(hits) == 0 {
-		return last
-	}
-	if len(hits) > 3 {
-		hits = hits[len(hits)-3:]
-	}
-	return strings.Join(hits, "\n")
 }

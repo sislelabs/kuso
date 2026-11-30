@@ -146,7 +146,7 @@ func (w *Watcher) reportRestore(ctx context.Context, ns string, a *kube.KusoAddo
 func restoreEvent(a *kube.KusoAddon, res RestoreResult) notify.Event {
 	ev := notify.Event{
 		Type: notify.EventBackupOK, Severity: "info", Timestamp: time.Now().UTC(), Project: a.Spec.Project,
-		URL: "/projects/" + url.PathEscape(a.Spec.Project),
+		URL: "/projects/" + url.PathEscape(a.Spec.Project) + "?addon=" + url.QueryEscape(a.Name) + "&tab=backups",
 	}
 	if res.Phase == RestoreDone {
 		at := res.RecoveredTo
