@@ -9,6 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
+	k8stesting "k8s.io/client-go/testing"
+
 	"kuso/server/internal/hostcheck"
 )
 
@@ -220,5 +225,36 @@ func TestPulseTrafficCoalescesHonoursDeadlineAndCachesFailure(t *testing.T) {
 	}
 	if got := calls.Load(); got != 1 {
 		t.Errorf("prometheus queried %d times, want 1", got)
+	}
+}
+
+// Every project has its own namespace; the page must not list
+// Certificates once per project per request.
+func TestInsightsListsCertificatesOnce(t *testing.T) {
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
+		hostcheck.GVRCertificates: "CertificateList",
+	})
+	var c certCache
+	for range 3 {
+		if _, err := c.list(context.Background(), dyn); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := len(dyn.Actions()); n != 1 || dyn.Actions()[0].GetNamespace() != "" {
+		t.Errorf("3 reads issued %v, want one cluster-wide LIST", dyn.Actions())
+	}
+
+	var failing certCache
+	dyn.PrependReactor("list", "certificates", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("no such resource")
+	})
+	dyn.ClearActions()
+	for range 3 {
+		if _, err := failing.list(context.Background(), dyn); err == nil {
+			t.Error("a failed list must not read as no certificates")
+		}
+	}
+	if n := len(dyn.Actions()); n != 1 {
+		t.Errorf("3 failing reads issued %d LISTs, want 1", n)
 	}
 }

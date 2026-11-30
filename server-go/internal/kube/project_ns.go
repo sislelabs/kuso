@@ -50,8 +50,8 @@ func NewProjectNamespaceResolver(c *Client, homeNS string) *ProjectNamespaceReso
 // lookup error (timeout, rate-limiter ctx expiry, apiserver 5xx) used to
 // cache the home namespace for the full TTL, sending every read and
 // write for a custom-namespace project to the wrong namespace. On such
-// an error the last known value is reused, then the informer's copy of
-// the project; the home namespace is only the uncached last resort.
+// an error the last known value is reused; the home namespace is only the
+// uncached last resort. A project the informer holds needs no lookup.
 func (r *ProjectNamespaceResolver) NamespaceFor(ctx context.Context, project string) string {
 	if r == nil || project == "" {
 		if r == nil {
@@ -70,7 +70,13 @@ func (r *ProjectNamespaceResolver) NamespaceFor(ctx context.Context, project str
 		return r.HomeNS
 	}
 	ns := r.HomeNS
-	p, err := r.Client.GetKusoProject(ctx, r.HomeNS, project)
+	// A project missing from the informer may just be new: ask the API
+	// server before caching "home" for it.
+	p, ok := r.Client.Cache.GetKusoProject(r.HomeNS, project)
+	var err error
+	if !ok {
+		p, err = r.Client.GetKusoProject(ctx, r.HomeNS, project)
+	}
 	switch {
 	case err == nil:
 		if p != nil && p.Spec.Namespace != "" {
@@ -80,12 +86,6 @@ func (r *ProjectNamespaceResolver) NamespaceFor(ctx context.Context, project str
 	default:
 		if hadPrev {
 			return prev.ns
-		}
-		if cached, ok := r.Client.Cache.GetKusoProject(r.HomeNS, project); ok {
-			if cached.Spec.Namespace != "" {
-				return cached.Spec.Namespace
-			}
-			return r.HomeNS
 		}
 		return r.HomeNS
 	}

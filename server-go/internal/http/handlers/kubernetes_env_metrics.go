@@ -428,8 +428,10 @@ func envTraefikMatcher(namespace, envName string) string {
 // in: spec.namespace when set, else the home namespace.
 func (h *KubernetesHandler) projectNamespace(ctx context.Context, project string) string {
 	if h.Kube != nil {
-		if p, err := h.Kube.GetKusoProject(ctx, h.Namespace, project); err == nil && p != nil && p.Spec.Namespace != "" {
-			return p.Spec.Namespace
+		if p, err := lookupCR(ctx, h.Kube, kube.GVRProjects, h.Namespace, project); err == nil {
+			if ns, _, _ := unstructured.NestedString(p.Object, "spec", "namespace"); ns != "" {
+				return ns
+			}
 		}
 	}
 	return h.Namespace
