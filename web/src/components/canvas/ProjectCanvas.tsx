@@ -1390,7 +1390,7 @@ export function ProjectCanvas({
             every fifth, so nodes visibly land on the grid. */}
         <Background id="minor" gap={24} size={1.2} color="var(--grid-minor)" />
         <Background id="major" variant={BackgroundVariant.Cross} gap={120} size={9} lineWidth={1} color="var(--grid-major)" />
-        <Controls />
+        <Controls showInteractive={false} />
         <EdgeLegend filters={edgeFilters} setFilters={setEdgeFilters} />
       </ReactFlow>
 

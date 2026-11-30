@@ -93,7 +93,7 @@ export function useRolloutRevert(project: string, service: string, env: KusoEnvi
             <p>
               {onlyEnv && env
                 ? `Only ${envGroupName(env)} rolls.`
-                : `It's a service setting, so every environment of ${service} rolls again${env ? `, starting with ${envGroupName(env)}` : ""}.`}
+                : `It's a service setting, so every environment ${service} runs in rolls again${env ? `, starting with ${envGroupName(env)}` : ""}.`}
             </p>
           </div>
         )

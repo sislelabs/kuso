@@ -46,7 +46,7 @@ export function DeploySection({
           </>
         )
       }
-      footerNote="A new start command rolls the pods in every environment."
+      footerNote="A new start command rolls the pods in every environment it runs in."
     >
       {service && !isImage && <AutoDeploySwitch project={project} service={service} branch={branch} />}
       <Field

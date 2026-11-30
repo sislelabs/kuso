@@ -50,6 +50,10 @@ export function VolumesSection({
   const remove = (i: number) =>
     setState((s) => ({ ...s, volumes: s.volumes.filter((_, j) => j !== i) }));
 
+  // The server refuses a single-writer disk on a service that can scale out.
+  const singleWriter = state.volumes.find((v) => !v.accessMode || v.accessMode === "ReadWriteOnce" || v.accessMode === "ReadWriteOncePod");
+  const replicas = Math.max(Number(state.scaleMin) || 0, Number(state.scaleMax) || 0);
+
   const removedSaved = existingVolumes.filter((e) => !state.volumes.some((v) => v.name === e.name));
 
   return (
@@ -146,6 +150,22 @@ export function VolumesSection({
             );
           })}
         </div>
+      )}
+      {singleWriter && replicas > 1 && (
+        <Callout tone="warning">
+          <span className="font-mono">{singleWriter.name || "This volume"}</span> can only be used by one pod, and the
+          service scales to {replicas}. It can&apos;t be saved like that.
+          <span className="mt-2 block">
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              onClick={() => setState((s) => ({ ...s, scaleMin: s.scaleMin.trim() === "0" ? "0" : "1", scaleMax: "1" }))}
+            >
+              Set max replicas to 1
+            </Button>
+          </span>
+        </Callout>
       )}
       {removedSaved.length > 0 && (
         <Callout tone="warning">

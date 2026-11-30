@@ -206,6 +206,18 @@ export function serviceBlast(field: string): BlastInfo | null {
   return SERVICE_BLAST[field] ?? null;
 }
 
+// volumesBlast says what this volume edit does: only a removal is dangerous.
+export function volumesBlast(before: readonly { name: string }[], after: readonly { name: string }[]): BlastInfo {
+  const gone = before.filter((b) => !after.some((a) => a.name === b.name)).map((b) => b.name);
+  if (gone.length > 0) {
+    return {
+      level: "danger",
+      message: `Redeploys without ${gone.join(", ")}. The disk and its data are kept, but nothing mounts ${gone.length === 1 ? "it" : "them"} any more.`,
+    };
+  }
+  return { level: "warn", message: "Redeploys every environment with the changed volumes. No data is removed." };
+}
+
 // addonBlast returns the blast info for one addon field.
 export function addonBlast(field: string): BlastInfo | null {
   return ADDON_BLAST[field] ?? null;

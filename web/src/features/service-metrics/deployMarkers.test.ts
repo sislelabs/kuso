@@ -31,7 +31,7 @@ describe("deployMarkers", () => {
         rev("4", "2026-11-09T10:30:00Z", { op: "service.domains", domains: [] }),
       ],
     });
-    expect(ms.map((m) => m.label)).toEqual(["Deploy v1.10", "Rollback to v1.9", "Config rollout · Env vars changed"]);
+    expect(ms.map((m) => m.label)).toEqual(["Deploy v1.10", "Rollback to v1.9", "Config rollout · Variables changed"]);
   });
 
   it("keeps builds of the env's branch only, and only successful ones", () => {

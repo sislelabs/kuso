@@ -208,7 +208,7 @@ function UndoPlan({
           </li>
         ))}
       </ul>
-      <p>{oneEnv ? "This environment's pods restart once." : "The service's pods restart once, in every environment."}</p>
+      <p>{oneEnv ? "This environment's pods restart once." : "The service's pods restart once, in every environment it runs in."}</p>
     </div>
   );
 }
