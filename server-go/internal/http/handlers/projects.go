@@ -2047,7 +2047,7 @@ func (h *ProjectsHandler) SetEnv(w http.ResponseWriter, r *http.Request) {
 		project,
 		service,
 		envVars,
-		projects.SetEnvOpts{AllowPending: wire.AllowPending},
+		projects.SetEnvOpts{AllowPending: wire.AllowPending, CheckRefs: true},
 	); err != nil {
 		h.fail(w, "set env", err)
 		return

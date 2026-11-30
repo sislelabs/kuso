@@ -261,6 +261,13 @@ func (s *Service) SetEnvVar(ctx context.Context, project, service, name string, 
 	if err != nil {
 		return nil, err
 	}
+	if req.SecretRef == nil && req.SecretValue == nil {
+		if _, isRef, err := ParseVarRef(req.Value); err != nil {
+			return nil, fmt.Errorf("env var %q: %w", name, err)
+		} else if isRef {
+			return s.setEnvRefLocked(ctx, ns, project, service, name, req.Value)
+		}
+	}
 	return s.setEnvVarLocked(ctx, ns, project, service, name, req)
 }
 
@@ -398,6 +405,9 @@ func (s *Service) SetEnvValue(ctx context.Context, project, service, name, value
 	if reason := envNameReserved(name); reason != "" {
 		return nil, fmt.Errorf("%w: %q is reserved — %s", ErrInvalid, name, reason)
 	}
+	if _, _, err := ParseVarRef(value); err != nil {
+		return nil, fmt.Errorf("env var %q: %w", name, err)
+	}
 	mu := s.lockService(project, service)
 	defer mu.Unlock()
 	svc, err := s.GetService(ctx, project, service)
@@ -447,7 +457,7 @@ func (s *Service) setEnvValueLocked(ctx context.Context, ns, project, service, n
 func (s *Service) setEnvRefLocked(ctx context.Context, ns, project, service, name, value string) (*kube.KusoService, error) {
 	ctx, rev := s.beginRevision(ctx)
 	rewritten, err := s.validateAndRewriteEnvVars(ctx, ns, project, service,
-		[]EnvVar{{Name: name, Value: value}}, SetEnvOpts{AllowPending: true})
+		[]EnvVar{{Name: name, Value: value}}, SetEnvOpts{AllowPending: true, CheckRefs: true})
 	if err != nil {
 		return nil, err
 	}

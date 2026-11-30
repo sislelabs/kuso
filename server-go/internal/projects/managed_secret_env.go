@@ -28,22 +28,18 @@ const addonSecretSource = "addon-secret"
 
 // mergeManagedSecretKeys returns envVars plus one entry per key in the
 // kuso-managed secret `secretName` that is NOT already represented in
-// envVars — either as a literal named the same, or as a secretKeyRef
-// pointing at (secretName, key). The added entries are tagged
+// envVars under the same name. The added entries are tagged
 // Source=managed-secret with an empty Value (the caller fills/masks the
 // value). Pure: does not read the cluster (secretKeys is supplied).
 func mergeManagedSecretKeys(envVars []kube.KusoEnvVar, secretName string, secretKeys []string) []kube.KusoEnvVar {
 	if len(secretKeys) == 0 {
 		return envVars
 	}
-	// Names already represented by any spec.envVars entry, plus keys
-	// already pulled in via a secretKeyRef against THIS secret.
+	// By name only: an alias (OK=${{ db.DATABASE_URL }}) doesn't hide the
+	// key, the pod gets both.
 	represented := make(map[string]bool, len(envVars))
 	for _, e := range envVars {
 		represented[e.Name] = true
-		if skr := secretKeyRefOf(e); skr != nil && skr.name == secretName {
-			represented[skr.key] = true
-		}
 	}
 	out := envVars
 	for _, k := range secretKeys {
@@ -70,9 +66,6 @@ func mergeAddonSecretKeys(envVars []kube.KusoEnvVar, secretName, addonShort stri
 	represented := make(map[string]bool, len(envVars))
 	for _, e := range envVars {
 		represented[e.Name] = true
-		if skr := secretKeyRefOf(e); skr != nil && skr.name == secretName {
-			represented[skr.key] = true
-		}
 	}
 	out := envVars
 	for _, k := range secretKeys {
