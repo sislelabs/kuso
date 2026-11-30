@@ -14,6 +14,7 @@
 package kusoCli
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -113,6 +114,13 @@ var runCmd = &cobra.Command{
 		}
 		return streamRunUntilDone(project, service, &result)
 	},
+}
+
+type runListRow struct {
+	runResult
+	CreatedAt   string `json:"createdAt,omitempty"`
+	StartedAt   string `json:"startedAt,omitempty"`
+	CompletedAt string `json:"completedAt,omitempty"`
 }
 
 // runResult is the "result" of 'kuso run -o json'. ExitCode is set once a
@@ -389,14 +397,11 @@ var runListCmd = &cobra.Command{
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("list runs: %w", err)
 		}
-		if outputFormat == "json" {
-			fmt.Println(string(resp.Body()))
-			return nil
-		}
 		var runs []struct {
 			Metadata struct {
 				Name              string            `json:"name"`
 				CreationTimestamp string            `json:"creationTimestamp"`
+				Labels            map[string]string `json:"labels"`
 				Annotations       map[string]string `json:"annotations"`
 			} `json:"metadata"`
 			Spec struct {
@@ -406,13 +411,29 @@ var runListCmd = &cobra.Command{
 		if err := json.Unmarshal(resp.Body(), &runs); err != nil {
 			return fmt.Errorf("decode runs: %w", err)
 		}
+		sort.SliceStable(runs, func(i, j int) bool {
+			return runs[i].Metadata.CreationTimestamp > runs[j].Metadata.CreationTimestamp
+		})
+		if outputFormat == "json" {
+			out := make([]runListRow, 0, len(runs))
+			for _, r := range runs {
+				a := func(k string) string { return r.Metadata.Annotations["kuso.sislelabs.com/run-"+k] }
+				row := runListRow{
+					runResult: runResult{Name: r.Metadata.Name, Environment: cmp.Or(a("env"), r.Metadata.Labels["kuso.sislelabs.com/env"], "production"),
+						Phase: a("phase"), Command: r.Spec.Command, Reason: a("message")},
+					CreatedAt: r.Metadata.CreationTimestamp, StartedAt: a("started-at"), CompletedAt: a("completed-at"),
+				}
+				if code, err := strconv.Atoi(a("exit-code")); err == nil {
+					row.ExitCode = &code
+				}
+				out = append(out, row)
+			}
+			return jsonOut(out)
+		}
 		if len(runs) == 0 {
 			fmt.Println("No runs.")
 			return nil
 		}
-		sort.SliceStable(runs, func(i, j int) bool {
-			return runs[i].Metadata.CreationTimestamp > runs[j].Metadata.CreationTimestamp
-		})
 		t := tablewriter.NewWriter(os.Stdout)
 		t.SetHeader([]string{"NAME", "PHASE", "STARTED", "COMMAND"})
 		for _, r := range runs {
