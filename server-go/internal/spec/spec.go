@@ -907,6 +907,7 @@ func PlanFor(ctx context.Context, k *kube.Client, namespace string, f *File) (*P
 		&plan.ServicesToCreate, &plan.ServicesToUpdate, &plan.ServicesToDelete,
 		&plan.AddonsToCreate, &plan.AddonsToUpdate, &plan.AddonsToDelete,
 		&plan.CronsToCreate, &plan.CronsToUpdate, &plan.CronsToDelete,
+		&plan.ServicesUnchanged, &plan.AddonsUnchanged, &plan.CronsUnchanged,
 	} {
 		if *b == nil {
 			*b = []string{}

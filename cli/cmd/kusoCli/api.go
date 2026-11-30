@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"sort"
+	"strings"
 
 	"github.com/spf13/cobra"
 )
@@ -78,10 +79,11 @@ ID; values with a leading zero are never coerced.`,
   kuso api GET projects -i
   kuso api GET projects --jq '.[].name'
   kuso api --spec > openapi.json
-  kuso api --spec --jq '.paths | keys'`,
+  kuso api --spec --jq '.paths | keys'
+  kuso api --spec projects/{project}/crons          # only the paths that start with this`,
 	Args: func(cmd *cobra.Command, args []string) error {
 		if apiSpec {
-			return cobra.NoArgs(cmd, args)
+			return cobra.MaximumNArgs(1)(cmd, args)
 		}
 		return cobra.RangeArgs(1, 2)(cmd, args)
 	},
@@ -89,7 +91,11 @@ ID; values with a leading zero are never coerced.`,
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
+		specPrefix := ""
 		if apiSpec {
+			if len(args) == 1 {
+				specPrefix = normalizeAPIPath(args[0])
+			}
 			args = []string{"GET", "/api/openapi.json"}
 		}
 		// METHOD path  OR  path (with -X METHOD, else defaults to GET)
@@ -135,6 +141,11 @@ ID; values with a leading zero are never coerced.`,
 		}
 
 		out := resp.Body()
+		if specPrefix != "" && resp.StatusCode() < 300 {
+			if out, err = filterSpec(out, specPrefix); err != nil {
+				return err
+			}
+		}
 		if apiJQ != "" {
 			filtered, jerr := applyJQ(out, apiJQ)
 			if jerr != nil {
@@ -150,6 +161,27 @@ ID; values with a leading zero are never coerced.`,
 		}
 		return nil
 	},
+}
+
+// filterSpec keeps the paths of an OpenAPI document that start with prefix.
+func filterSpec(body []byte, prefix string) ([]byte, error) {
+	var doc map[string]json.RawMessage
+	var paths map[string]json.RawMessage
+	if err := json.Unmarshal(body, &doc); err != nil {
+		return nil, fmt.Errorf("decode spec: %w", err)
+	}
+	if err := json.Unmarshal(doc["paths"], &paths); err != nil {
+		return nil, fmt.Errorf("decode spec paths: %w", err)
+	}
+	for p := range paths {
+		if !strings.HasPrefix(p, prefix) {
+			delete(paths, p)
+		}
+	}
+	if len(paths) == 0 {
+		return nil, fmt.Errorf("no route starts with %s (kuso api --spec --jq '.paths | keys' lists them)", prefix)
+	}
+	return json.Marshal(map[string]any{"paths": paths})
 }
 
 // cutHeader splits "Key: Value" (optional space after colon).

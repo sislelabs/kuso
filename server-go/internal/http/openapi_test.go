@@ -32,6 +32,20 @@ func TestOpenAPI_CoversEveryRoute(t *testing.T) {
 		t.Fatalf("admin: %d %v", w.Code, err)
 	}
 
+	mounted := map[string]bool{}
+	for _, rt := range walkRoutes(t, r) {
+		mounted[rt.String()] = true
+	}
+	for key := range oaBodies {
+		if !mounted[key] {
+			t.Errorf("oaBodies types %s, which is not a route", key)
+		}
+	}
+	patch := doc.Paths["/api/projects/{project}/services/{service}"]["patch"].RequestBody.Content["application/json"].Schema
+	if patch.Properties["port"].Type != "integer" || patch.Properties["volumes"].Items == nil || patch.Properties["volumes"].Items.Properties["mountPath"].Type != "string" {
+		t.Errorf("PATCH service body = %+v", patch.Properties["volumes"])
+	}
+
 	scoped := auth.ScopedRoutes()
 	ids := map[string]string{}
 	shapes := map[string]string{}

@@ -353,6 +353,33 @@ func (s *Service) NamedEnvInheritanceWarnings(ctx context.Context, project, serv
 		out = append(out, fmt.Sprintf("%s: %d project shared secret(s) inherited with production's value (%s); override with `kuso secret set %s %s KEY VALUE --env %s --force`",
 			env, len(keys), strings.Join(keys, ", "), project, short, env))
 	}
+	return append(out, s.missingSiblingWarnings(ctx, ns, project, svc, env)...)
+}
+
+// missingSiblingWarnings names the ${{ svc.URL }} refs of svc that point
+// nowhere in env: a ref follows the env it is read in, and a sibling
+// service without that env has no address there.
+func (s *Service) missingSiblingWarnings(ctx context.Context, ns, project string, svc *kube.KusoService, env string) []string {
+	envs, err := s.Kube.ListKusoEnvironmentsByLabels(ctx, ns, map[string]string{labelProject: project})
+	if err != nil {
+		return nil
+	}
+	exists := make(map[string]bool, len(envs))
+	for i := range envs {
+		exists[envs[i].Name] = true
+	}
+	var out []string
+	suffix := "-production." + ns + ".svc.cluster.local"
+	for _, e := range svc.Spec.EnvVars {
+		host := strings.TrimPrefix(e.Value, "http://")
+		sibling, ok := strings.CutSuffix(strings.SplitN(host, "/", 2)[0], suffix)
+		if !ok || sibling == svc.Name || !exists[sibling+"-production"] || exists[sibling+"-"+env] {
+			continue
+		}
+		short := kube.ServiceShort(project, sibling)
+		out = append(out, fmt.Sprintf("%s: %s points at %s, which has no %s environment, so the address does not exist; create it with `kuso environment add %s %s %s --branch <branch>`, or set the variable for this environment with `kuso env set %s %s %s=<url> --env %s`",
+			env, e.Name, short, env, project, short, env, project, kube.ServiceShort(project, svc.Name), e.Name, env))
+	}
 	return out
 }
 
