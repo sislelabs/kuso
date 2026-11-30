@@ -10,6 +10,7 @@ const MAX_RETRY_MINUTES = 1440;
 export function accessStatus(env: Pick<KusoEnvironment, "spec"> | undefined): string | undefined {
   const parts = [];
   if (env?.spec.basicAuthSecret) parts.push("password");
+  if (env?.spec.ipAllowList) parts.push("IP allowlist");
   if (env?.spec.maintenance?.enabled) parts.push("maintenance");
   return parts.length > 0 ? parts.join(" · ") : undefined;
 }
@@ -49,4 +50,20 @@ export function maintenanceBody(enabled: boolean, message: string, minutes: stri
     ...(m ? { message: m } : {}),
     ...(mins ? { retryAfterSeconds: Number(mins) * 60 } : {}),
   };
+}
+
+export function parseRanges(text: string): string[] {
+  return text.split(/[\s,]+/).filter((r) => r !== "");
+}
+
+const MAX_RANGES = 50;
+
+// Catches typos only; the server parses the addresses.
+export function rangesError(text: string): string | null {
+  const ranges = parseRanges(text);
+  if (ranges.length > MAX_RANGES) return `${ranges.length} ranges. The limit is ${MAX_RANGES}.`;
+  const bad = ranges.find((r) => !/^(\d{1,3}(\.\d{1,3}){3}|[0-9a-f:.]*:[0-9a-f:.]*)(\/\d{1,3})?$/i.test(r));
+  if (bad) return `${bad} is not an IP address or CIDR range.`;
+  const open = ranges.find((r) => r.endsWith("/0"));
+  return open ? `${open} allows every address.` : null;
 }

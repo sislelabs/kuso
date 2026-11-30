@@ -213,7 +213,8 @@ Conventions:
 
 - A token with `read` or `deploy` access, or with `projects`, can't manage
   tokens, users, groups, grants or the instance, whoever owns it. Port-forward,
-  addon consoles and the `/api/kubernetes` routes are closed to it too.
+  addon consoles and the `/api/kubernetes` routes are closed to it too, except
+  one environment's metrics (`/api/kubernetes/envs/{env}/metrics`, `/timeseries`).
 - Other calls answer 403 with the scope they need. The route table is
   `server-go/internal/auth/scope_routes.go`; a route missing from it is refused.
 - Logs are readable at every access level, so anything an app prints is too.
@@ -225,18 +226,27 @@ environments:
 
 - Allowed there, within its access: build, cancel, retry release, restart,
   roll back to a build of the same branch, run commands, set override and
-  secret values, password, maintenance, logs, pods, events, crash reports.
+  secret values, password, IP allowlist, maintenance, wake, logs and log search, error
+  groups, requests, metrics, pods, events, crash reports, domain status. Name
+  the environment (`?env=`) on every read: the server filters by it, and a
+  read without it would cover production and is refused.
+- Allowed on an addon that is one of those environments' own: read-only SQL,
+  logs, pods and events. Not when the addon is external, is a database on the
+  shared instance server, or is mounted by any environment or cron outside
+  the token's list.
 - Allowed as a viewer: project, service, environment, addon and build lists,
   with every env value masked.
 - Refused: service and project settings, service-wide variables and secrets
-  of a service production uses, domains, addons, SQL, backups, crons, shared
-  secrets, revisions, creating or deleting environments, the shell, and
+  of a service production uses, changing domains or addons, writing SQL rows,
+  backups, crons, shared secrets, revisions, fleet-wide and whole-project reads,
+  creating or deleting environments, the shell, and
   removing an override or secret (production's value would take its place).
   Overrides take plain values only, not `${{ }}` or Secret references.
 - A build is refused when its branch is one production deploys, for the
   service or a `fromService` worker, or the default branch of a service that
   isn't an env-group clone (its crons follow that branch).
-- A run is refused in an environment that uses a production addon.
+- A run is refused in an environment that uses a production addon, a
+  read-only bucket included.
 - Environments without a `kuso.sislelabs.com/env` label count as production.
 - A value production shares with the environment (a project shared secret, an
   inherited service variable) is readable by code running there. Give the

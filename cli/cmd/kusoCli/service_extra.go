@@ -14,19 +14,22 @@ import (
 	"github.com/spf13/cobra"
 )
 
+var serviceWakeEnv string
+
 var serviceWakeCmd = &cobra.Command{
 	Use:   "wake <project> <service>",
 	Short: "Wake a slept (scale-to-zero) service back to its minimum replicas",
 	Long: `Kick a service that has scaled to zero back up to its configured minimum
 replicas. The wake is asynchronous — the pod comes up on the next reconcile.
 No-op for a service that's already running.`,
-	Example: `  kuso project service wake scubatony api`,
-	Args:    cobra.ExactArgs(2),
+	Example: `  kuso project service wake scubatony api
+  kuso project service wake scubatony api --env staging`,
+	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
-		resp, err := api.WakeService(args[0], args[1])
+		resp, err := api.WakeService(args[0], args[1], serviceWakeEnv)
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("wake service: %w", err)
 		}
@@ -113,6 +116,7 @@ A clean report means the running pods match the saved spec.`,
 }
 
 func init() {
+	serviceWakeCmd.Flags().StringVar(&serviceWakeEnv, "env", "", "environment to wake (default production)")
 	// projectServiceCmd is the package-level var defined in project.go.
 	projectServiceCmd.AddCommand(serviceWakeCmd)
 	projectServiceCmd.AddCommand(serviceDriftCmd)

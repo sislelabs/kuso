@@ -66,6 +66,11 @@ kuso server runs on, so it can't land in another cluster by accident.`,
 }
 
 func shellTerminalURL(base, project, service, env, pod, container string) (string, error) {
+	return podSocketURL(base, "terminal", execTarget{project: project, service: service, env: env, pod: pod, container: container})
+}
+
+// podSocketURL is the WebSocket URL of a service's terminal or exec route.
+func podSocketURL(base, kind string, t execTarget) (string, error) {
 	u, err := url.Parse(base)
 	if err != nil {
 		return "", fmt.Errorf("parse base url: %w", err)
@@ -79,16 +84,16 @@ func shellTerminalURL(base, project, service, env, pod, container string) (strin
 		return "", fmt.Errorf("unsupported API URL scheme %q", u.Scheme)
 	}
 	u.Path = strings.TrimRight(u.Path, "/") +
-		fmt.Sprintf("/ws/projects/%s/services/%s/terminal", url.PathEscape(project), url.PathEscape(service))
+		fmt.Sprintf("/ws/projects/%s/services/%s/%s", url.PathEscape(t.project), url.PathEscape(t.service), kind)
 	q := url.Values{}
-	if env != "" {
-		q.Set("env", env)
+	if t.env != "" {
+		q.Set("env", t.env)
 	}
-	if pod != "" {
-		q.Set("pod", pod)
+	if t.pod != "" {
+		q.Set("pod", t.pod)
 	}
-	if container != "" {
-		q.Set("container", container)
+	if t.container != "" {
+		q.Set("container", t.container)
 	}
 	u.RawQuery = q.Encode()
 	return u.String(), nil

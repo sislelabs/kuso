@@ -98,7 +98,7 @@ func slimEnvForHostIndex(obj any) (any, error) {
 	}
 	spec := map[string]any{}
 	if src, ok := u.Object["spec"].(map[string]any); ok {
-		for _, k := range []string{"host", "additionalHosts", "wildcardDomains", "domainRoutes", "internal", "runtime", "stopped", "maintenance", "basicAuthSecret", "basicAuthMarker", "sleep"} {
+		for _, k := range []string{"host", "additionalHosts", "wildcardDomains", "domainRoutes", "internal", "runtime", "stopped", "maintenance", "basicAuthSecret", "basicAuthMarker", "ipAllowList", "sleep"} {
 			if v, ok := src[k]; ok {
 				spec[k] = v
 			}

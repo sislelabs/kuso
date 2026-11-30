@@ -32,6 +32,7 @@ type projectTopRow struct {
 var (
 	projectTopOutput string
 	projectTopSort   string
+	projectTopEnv    string
 )
 
 var projectTopCmd = &cobra.Command{
@@ -42,6 +43,7 @@ requests and limits, for spotting over- and under-provisioned workloads.
 Without a project, covers every project you can see.`,
 	Example: `  kuso project top tickero
   kuso project top --sort cpu
+  kuso project top tickero --env staging
   kuso project top tickero -o json`,
 	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -61,7 +63,7 @@ Without a project, covers every project you can see.`,
 		var rows []projectTopRow
 		noMetrics := []string{}
 		for _, p := range projects {
-			resp, err := api.RawGet("/api/projects/" + url.PathEscape(p) + "/top")
+			resp, err := api.RawGet("/api/projects/" + url.PathEscape(p) + "/top" + envQuery(projectTopEnv))
 			if err := checkRespErr(resp, err); err != nil {
 				return fmt.Errorf("top %s: %w", p, err)
 			}
@@ -99,6 +101,14 @@ Without a project, covers every project you can see.`,
 			return fmt.Errorf("unsupported output format %q", projectTopOutput)
 		}
 	},
+}
+
+// envQuery is "?env=<env>", or nothing for no env.
+func envQuery(env string) string {
+	if env == "" {
+		return ""
+	}
+	return "?env=" + url.QueryEscape(env)
 }
 
 func sortProjectTop(rows []projectTopRow, by string) error {
@@ -166,5 +176,6 @@ func renderProjectTop(w io.Writer, rows []projectTopRow, withProject bool) {
 func init() {
 	projectCmd.AddCommand(projectTopCmd)
 	projectTopCmd.Flags().StringVarP(&projectTopOutput, "output", "o", "table", "output format [table, json]")
+	projectTopCmd.Flags().StringVar(&projectTopEnv, "env", "", "only this environment's services")
 	projectTopCmd.Flags().StringVar(&projectTopSort, "sort", "mem", "sort by: mem, cpu, mem-request, cpu-request, restarts")
 }

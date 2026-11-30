@@ -302,7 +302,7 @@ func (r *Runner) ProductionDataGuard(ctx context.Context, ns string, env *kube.K
 	if r.Kube == nil {
 		return "", nil
 	}
-	hits, err := ProductionAddons(ctx, r.Kube, ns, env, func(kind string) bool { return !IsDatabaseKind(kind) })
+	hits, err := ProductionAddons(ctx, r.Kube, ns, env, false, func(kind string) bool { return !IsDatabaseKind(kind) })
 	if err != nil {
 		return "", fmt.Errorf("releaserun: list addons for production-data guard: %w", err)
 	}
@@ -315,9 +315,10 @@ func (r *Runner) ProductionDataGuard(ctx context.Context, ns string, env *kube.K
 
 // ProductionAddons names the production addons a non-production env reaches
 // through envFromSecrets or a secretKeyRef, leaving out kinds ignore
-// accepts. A read-only bucket Secret doesn't count. Production and
-// unlabelled envs always yield none.
-func ProductionAddons(ctx context.Context, k *kube.Client, ns string, env *kube.KusoEnvironment, ignore func(kind string) bool) ([]string, error) {
+// accepts. A read-only bucket Secret counts only with readOnly: it can't
+// damage the data, but it does show it. Production and unlabelled envs
+// always yield none.
+func ProductionAddons(ctx context.Context, k *kube.Client, ns string, env *kube.KusoEnvironment, readOnly bool, ignore func(kind string) bool) ([]string, error) {
 	if g := env.Labels[kube.LabelEnv]; g == "" || g == "production" {
 		return nil, nil
 	}
@@ -334,6 +335,9 @@ func ProductionAddons(ctx context.Context, k *kube.Client, ns string, env *kube.
 			continue
 		}
 		prodConn[a.Name+"-conn"] = a.Name
+		if readOnly {
+			prodConn[a.Name+"-readonly"] = a.Name
+		}
 	}
 	var hits []string
 	add := func(secret string) {

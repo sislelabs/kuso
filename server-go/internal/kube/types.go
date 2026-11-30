@@ -898,6 +898,13 @@ type KusoEnvironment struct {
 	Status map[string]any      `json:"status,omitempty"`
 }
 
+// KusoIPAllowList is a Traefik ipAllowList in front of one env.
+type KusoIPAllowList struct {
+	Ranges []string `json:"ranges,omitempty"`
+	// BehindProxy takes the client from the last X-Forwarded-For entry.
+	BehindProxy bool `json:"behindProxy,omitempty"`
+}
+
 // KusoMaintenance answers an env's ingress traffic with a 503 page while
 // its pods keep running.
 type KusoMaintenance struct {
@@ -935,6 +942,9 @@ type KusoEnvironmentSpec struct {
 	// BasicAuthMarker is the random suffix of the header the middleware
 	// sets on authenticated requests (IngressAuthHeader).
 	BasicAuthMarker string `json:"basicAuthMarker,omitempty"`
+	// IPAllowList limits the env's public hosts to these client addresses.
+	// Per-env like Maintenance. BasicAuthMarker marks requests that passed.
+	IPAllowList *KusoIPAllowList `json:"ipAllowList,omitempty"`
 	// Maintenance is per-env: no service field mirrors it and nothing
 	// propagates or clones it.
 	Maintenance *KusoMaintenance `json:"maintenance,omitempty"`

@@ -14,21 +14,23 @@ Three distinct states — don't conflate them:
 - **Wake:** `kuso project service wake <p> <s>` forces a sleeping production env up now. Any request to a sleeping env's URL also wakes it.
 - **Hard-stop:** `kuso project service stop <p> <s>` (or `kuso project stop <p>` for everything) pins 0 replicas and does NOT wake on traffic — visitors get a "service stopped" page until `... start`.
 
-## Password and maintenance mode (per environment)
+## Password, IP allowlist and maintenance mode (per environment)
 
 ```bash
 kuso environment protect <p> <svc> --env staging                    # generates a password, printed once
 ... | kuso environment protect <p> <svc> --env staging --username team --password-stdin
 kuso environment unprotect <p> <svc> --env staging
+kuso environment allow-ips <p> <svc> --env staging --ip 203.0.113.7 --ip 198.51.100.0/24   # replaces the list; --clear removes it
 kuso environment maintenance on <p> <svc> --env production --message "Back at 14:00 UTC" --retry-after 30m
 kuso environment maintenance off <p> <svc> --env production
 kuso environment access <p> <svc> [--env X] [-o json]               # current state, never the password
 ```
 
-- Both apply to ONE environment (`--env`, default production) and never restart pods. They are not in `kuso.yml`, and `kuso apply` leaves them alone. Clones start with neither.
+- All apply to ONE environment (`--env`, default production) and never restart pods. They are not in `kuso.yml`, and `kuso apply` leaves them alone. Clones start with none.
 - `protect` uses HTTP basic auth at the ingress. The `Authorization` header is consumed and removed before the app, so a bearer-token API or a webhook on that env stops working. In-cluster calls skip it. Traefik must have middlewares on (same requirement as ingress limits below), else 409.
 - `maintenance on` answers visitors with a 503 page (JSON for JSON clients) while pods keep running. It doesn't wake a sleeping env and pauses uptime checks. Service status reads `Maintenance`. Use it instead of `service stop` when background work must go on.
-- Preview envs: 409. Their password is the project's `previews.basicAuthSecret`.
+- `allow-ips` answers 403 to other addresses and leaves `Authorization` alone: use it where `protect` would break an API. It is refused (409, with the reason) where Traefik doesn't see real client addresses: the Traefik Service needs `externalTrafficPolicy: Local`, and behind a proxy `--behind-proxy` needs `forwardedHeaders.trustedIPs` on both entrypoints that don't cover the pod network. `environment access` says whether the ingress carries the rule yet.
+- Preview envs: 409 for all three. `kuso project previews protect <p>` puts one password in front of every preview, live ones included; `previews unprotect`, `previews access`.
 
 ## wakeOn excludePaths — keep callback paths warm
 

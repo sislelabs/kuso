@@ -155,6 +155,9 @@ func (h *KubernetesHandler) ProjectMetrics(w http.ResponseWriter, r *http.Reques
 	}
 	ctx, cancel := kubeCtx(r)
 	defer cancel()
+	if !requireEnvScope(ctx, w, envLabelTarget(h.Kube, h.Namespace, project, r.URL.Query().Get("env"))) {
+		return
+	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleViewer) {
 		return
 	}
@@ -447,6 +450,14 @@ func (h *KubernetesHandler) requireEnvAccessAnyNS(ctx context.Context, w http.Re
 		return "", false
 	}
 	envCR, ns := h.findEnv(ctx, envName)
+	if !requireEnvScope(ctx, w, envTarget(func(context.Context) (*kube.KusoEnvironment, error) {
+		if envCR == nil {
+			return nil, kube.ErrEnvNotFound
+		}
+		return envCR, nil
+	})) {
+		return "", false
+	}
 	if envCR == nil || envCR.Spec.Project == "" {
 		writeErr(w, http.StatusNotFound, "environment not found")
 		return "", false

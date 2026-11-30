@@ -368,7 +368,7 @@ func (s *Service) checkEnv(ctx context.Context, ns string, env *kube.KusoEnviron
 	if probe.Labels[kube.LabelEnv] == "" {
 		probe.Labels = map[string]string{kube.LabelEnv: envLabel(env)}
 	}
-	hits, err := releaserun.ProductionAddons(ctx, s.Kube, ns, &probe, func(kind string) bool {
+	hits, err := releaserun.ProductionAddons(ctx, s.Kube, ns, &probe, req.Isolated, func(kind string) bool {
 		if req.Isolated {
 			return kind == "mailpit"
 		}

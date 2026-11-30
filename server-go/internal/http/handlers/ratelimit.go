@@ -161,6 +161,16 @@ func allowAccountLogin(ctx context.Context, w http.ResponseWriter, r *http.Reque
 	return true
 }
 
+// AllowRequest counts one request against key and answers 429 once max is
+// reached within window.
+func AllowRequest(ctx context.Context, w http.ResponseWriter, key string, max int, window time.Duration) bool {
+	ok, retryAfter := allowIn(ctx, key, max, window)
+	if !ok {
+		writeTooMany(w, retryAfter)
+	}
+	return ok
+}
+
 func writeTooMany(w http.ResponseWriter, retryAfter time.Duration) {
 	seconds := int(retryAfter.Seconds())
 	if seconds < 1 {
