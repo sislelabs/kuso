@@ -64,6 +64,7 @@ func (s *Service) RetryRelease(ctx context.Context, project, service, buildName 
 			annPhase:          "running",
 			annMessage:        "retrying release hook",
 			annCompletedAt:    nil,
+			annPromoting:      nil,
 			annClassification: nil,
 			annReleaseLogTail: nil,
 		}},

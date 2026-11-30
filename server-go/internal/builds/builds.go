@@ -178,6 +178,9 @@ const (
 	// after an hour; a migration that outlives it must not read as a
 	// build whose Job never appeared.
 	annJobSucceeded = "kuso.sislelabs.com/build-job-succeeded"
+	// annPromoting is stamped when the build's image starts going live; a
+	// cancel is refused from then on (claimPromotion).
+	annPromoting = "kuso.sislelabs.com/build-promoting"
 	// annHoldExpired marks a build cancelled because its promotion hold
 	// expired. Its image was built and pushed, so Rollback accepts it.
 	annHoldExpired = "kuso.sislelabs.com/hold-expired"
@@ -2398,13 +2401,16 @@ func (p *Poller) promoteOne(ctx context.Context, ns, project, fqn string, next *
 	// build-state, stamping phase=pending, and patching spec.image back in
 	// — resurrecting the CR into a render-eligible zombie the operator then
 	// spins a kaniko Job for. Bail if the fresh CR is already terminal.
-	if cur, gerr := p.Svc.Kube.GetKusoBuild(ctx, ns, next.Name); gerr == nil {
-		if ph := buildPhase(cur); ph == "cancelled" || ph == "succeeded" || ph == "failed" || ph == "release-failed" ||
-			cur.Labels["kuso.sislelabs.com/build-state"] == "done" || cur.Spec.Done {
-			p.logger().Info("queued build already terminal; skipping promote",
-				"build", next.Name, "phase", ph)
-			return false
-		}
+	cur, gerr := p.Svc.Kube.GetKusoBuild(ctx, ns, next.Name)
+	if gerr != nil {
+		p.logger().Warn("build poller re-read queued", "build", next.Name, "ns", ns, "err", gerr)
+		return false
+	}
+	if ph := buildPhase(cur); ph == "cancelled" || ph == "succeeded" || ph == "failed" || ph == "release-failed" ||
+		cur.Labels["kuso.sislelabs.com/build-state"] == "done" || cur.Spec.Done {
+		p.logger().Info("queued build already terminal; skipping promote",
+			"build", next.Name, "phase", ph)
+		return false
 	}
 	// The clone token minted at Create is a 1h GitHub installation
 	// token; a build that sat queued or CI-gated past that would clone
@@ -2450,17 +2456,23 @@ func (p *Poller) promoteOne(ctx context.Context, ns, project, fqn string, next *
 	if tag == "" {
 		tag = ImageTag(next.Spec.Ref) // queued before the tag annotation existed
 	}
+	// The resourceVersion precondition makes a cancel that lands after the
+	// re-read win; the next tick re-evaluates.
 	patch := fmt.Sprintf(
-		`{"metadata":{"labels":{"kuso.sislelabs.com/build-state":null},"annotations":{%q:"pending",%q:%q}},"spec":{"image":{"repository":%q,"tag":%q}%s}}`,
-		annPhase, annDispatchedAt, time.Now().UTC().Format(time.RFC3339), imageRepo, tag, cachePatch,
+		`{"metadata":{"resourceVersion":%q,"labels":{"kuso.sislelabs.com/build-state":null},"annotations":{%q:"pending",%q:%q}},"spec":{"image":{"repository":%q,"tag":%q}%s}}`,
+		cur.ResourceVersion, annPhase, annDispatchedAt, time.Now().UTC().Format(time.RFC3339), imageRepo, tag, cachePatch,
 	)
 	if _, perr := p.Svc.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace(ns).
 		Patch(ctx, next.Name, types.MergePatchType, []byte(patch), metav1.PatchOptions{}); perr != nil {
-		p.Logger.Warn("build poller promote queued", "build", next.Name, "ns", ns, "err", perr)
+		p.logger().Warn("build poller promote queued", "build", next.Name, "ns", ns, "err", perr)
+		// A cancel deleted the clone token before it was re-minted above.
+		if now, err := p.Svc.Kube.GetKusoBuild(ctx, ns, next.Name); apierrors.IsNotFound(err) || (err == nil && now.Spec.Done) {
+			p.deleteCloneTokenSecret(ns, next.Name)
+		}
 		return false
 	}
 	p.Svc.noteBuildStarted(ns, next.Name, project)
-	p.Logger.Info("build poller promoted queued build", "build", next.Name, "service", fqn)
+	p.logger().Info("build poller promoted queued build", "build", next.Name, "service", fqn)
 	return true
 }
 
@@ -3682,6 +3694,49 @@ func promotionBranchMatches(buildBranch, envBranch, defaultBranch string) bool {
 	return buildBranch == envBranch
 }
 
+// claimPromotion marks the build as being deployed, the point from which
+// cancelBuild refuses. Both writes carry a resourceVersion precondition, so
+// exactly one of a claim and a concurrent cancel wins. ok=false means the
+// build was cancelled. A build whose CR is gone can't be cancelled either.
+func (p *Poller) claimPromotion(ctx context.Context, ns, name string) (ok bool, err error) {
+	for range 5 {
+		cur, err := p.Svc.Kube.GetKusoBuild(ctx, ns, name)
+		if apierrors.IsNotFound(err) {
+			return true, nil
+		}
+		if err != nil {
+			return false, fmt.Errorf("re-read build before promote: %w", err)
+		}
+		if buildPhase(cur) == "cancelled" {
+			return false, nil
+		}
+		if cur.Annotations[annPromoting] != "" {
+			return true, nil
+		}
+		patch := fmt.Appendf(nil, `{"metadata":{"resourceVersion":%q,"annotations":{%q:%q}}}`,
+			cur.ResourceVersion, annPromoting, time.Now().UTC().Format(time.RFC3339))
+		_, err = p.Svc.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace(ns).
+			Patch(ctx, name, types.MergePatchType, patch, metav1.PatchOptions{})
+		if err == nil || apierrors.IsNotFound(err) {
+			return true, nil
+		}
+		if !apierrors.IsConflict(err) {
+			return false, fmt.Errorf("claim promotion: %w", err)
+		}
+	}
+	return false, fmt.Errorf("claim promotion of %s: persistent conflict", name)
+}
+
+// releasePromotion makes the build cancellable again after a promotion
+// that reached no env. Best-effort: the next attempt retries it.
+func (p *Poller) releasePromotion(ctx context.Context, ns, name string) {
+	patch := fmt.Appendf(nil, `{"metadata":{"annotations":{%q:null}}}`, annPromoting)
+	if _, err := p.Svc.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace(ns).
+		Patch(ctx, name, types.MergePatchType, patch, metav1.PatchOptions{}); err != nil && !apierrors.IsNotFound(err) {
+		p.logger().Warn("clear promotion claim", "build", name, "ns", ns, "err", err)
+	}
+}
+
 // promoteImageCount promotes the build's image to its envs and reports
 // how many of them took it (0 when a newer build already won every env,
 // or no env tracks the build's branch).
@@ -3742,6 +3797,7 @@ func (p *Poller) promoteImageCount(ctx context.Context, ns string, b *kube.KusoB
 	// flag the second promote loop would push the un-migrated image to the
 	// worker even though the api env correctly refused it.
 	releaseBlocked := false
+	claimed := false
 	for i := range raw.Items {
 		var e kube.KusoEnvironment
 		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(raw.Items[i].Object, &e); err != nil {
@@ -3866,6 +3922,17 @@ func (p *Poller) promoteImageCount(ctx context.Context, ns string, b *kube.KusoB
 					"env", e.Name, "build", b.Name, "job", res.JobName)
 			}
 		}
+		if !claimed {
+			ok, cerr := p.claimPromotion(ctx, ns, b.Name)
+			if cerr != nil {
+				return matched, cerr
+			}
+			if !ok {
+				p.logger().Info("build cancelled before promote; not promoting", "env", e.Name, "build", b.Name)
+				return matched, nil
+			}
+			claimed = true
+		}
 		promoted, err := p.promoteEnvImageCAS(ctx, ns, e.Name, b.Name, bTrigger, pinned())
 		if err != nil {
 			// Don't abort — log and keep promoting the other envs so a
@@ -3923,6 +3990,13 @@ func (p *Poller) promoteImageCount(ctx context.Context, ns string, b *kube.KusoB
 			p.logger().Warn("promote to crons failed", "service", b.Spec.Service, "err", err)
 		}
 	}
+	if !claimed {
+		// Its own envs took nothing (none deploys the branch, or a newer
+		// build won), but a worker may.
+		if ok, cerr := p.claimPromotion(ctx, ns, b.Name); cerr != nil || !ok {
+			return matched, cerr
+		}
+	}
 	if err := p.promoteToFromServiceConsumers(ctx, ns, b, shortService, bTrigger); err != nil {
 		// Workers being stale is a real bug but not worth failing the
 		// whole promotion over — the api/web env did get patched and
@@ -3937,6 +4011,9 @@ func (p *Poller) promoteImageCount(ctx context.Context, ns string, b *kube.KusoB
 		// poller tick re-enters checkBuild → markSucceeded → promoteImage
 		// and retries the failed env(s). Idempotent for the ones that
 		// already landed.
+		if matched == 0 {
+			p.releasePromotion(ctx, ns, b.Name)
+		}
 		return matched, fmt.Errorf("one or more envs failed to promote for build %s (last: %w)", b.Name, promoteErr)
 	}
 	return matched, nil
