@@ -660,8 +660,9 @@ Defaults to the production env. Pass --env to roll back a named env
 staging would silently roll PRODUCTION back.
 
 --previous picks the build for you: the newest succeeded build of the
-same branch older than the one live on the env. The server refuses a
-build from a different branch than the env deploys unless --force.
+same branch older than the one live on the env. Unless --force (project
+admin), the server refuses a build from a different branch than the env
+deploys, and one made for a pull request or another env.
 
 The env's pods roll to the older image right away, so it asks for
 confirmation; pass --yes to skip it.`,
@@ -712,7 +713,7 @@ confirmation; pass --yes to skip it.`,
 	}
 	rollbackCmd.Flags().StringVar(&buildRollbackEnv, "env", "", "environment to roll back (default production)")
 	rollbackCmd.Flags().BoolVar(&buildRollbackPrevious, "previous", false, "roll back to the build before the one live on the env")
-	rollbackCmd.Flags().BoolVar(&buildRollbackForce, "force", false, "allow a build from a different branch than the env deploys")
+	rollbackCmd.Flags().BoolVar(&buildRollbackForce, "force", false, "allow a build from a different branch, pull request or env (project admin)")
 	rollbackCmd.Flags().BoolVarP(&buildRollbackYes, "yes", "y", false, "skip the confirmation prompt")
 	buildCmd.AddCommand(rollbackCmd)
 
