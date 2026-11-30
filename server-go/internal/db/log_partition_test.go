@@ -156,13 +156,15 @@ func TestMigrateLogLineToPartitioned_HappyPath(t *testing.T) {
 		t.Errorf("row count after migration = %d, want 2", rowCount)
 	}
 
-	// The keyset-paging index must survive the cutover.
-	var idx int
-	if err := d.QueryRowContext(ctx, `SELECT COUNT(*) FROM pg_indexes WHERE indexname = 'LogLine_project_service_id_idx'`).Scan(&idx); err != nil {
-		t.Fatal(err)
-	}
-	if idx == 0 {
-		t.Error("LogLine_project_service_id_idx lost in the migration")
+	// The deferred indexes must survive the cutover.
+	for _, ix := range deferredIndexes {
+		var n int
+		if err := d.QueryRowContext(ctx, `SELECT COUNT(*) FROM pg_indexes WHERE indexname = $1`, ix.name).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n == 0 {
+			t.Errorf("%s lost in the migration", ix.name)
+		}
 	}
 	// A line shipped after the cutover must get an id above every
 	// copied one.
