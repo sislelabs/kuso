@@ -94,3 +94,24 @@ func TestComputeStaleWhenNeverSucceeded(t *testing.T) {
 		t.Error("Stale = false for a CronJob that has never succeeded")
 	}
 }
+
+// With no Secret the CronJob exits 0 every night and stamps a success. That
+// success says nothing about a Secret created afterwards.
+func TestComputeIgnoresSuccessOlderThanSecret(t *testing.T) {
+	const ns = "kuso"
+	before := metav1.NewTime(time.Now().Add(-2 * time.Hour))
+	sec := cpBackupSecret(ns)
+	sec.CreationTimestamp = metav1.NewTime(time.Now().Add(-time.Minute))
+	cj := &batchv1.CronJob{
+		ObjectMeta: metav1.ObjectMeta{Name: cronJobName, Namespace: ns},
+		Status:     batchv1.CronJobStatus{LastSuccessfulTime: &before},
+	}
+	job := &batchv1.Job{
+		ObjectMeta: metav1.ObjectMeta{Name: "j", Namespace: ns, Labels: map[string]string{"app.kubernetes.io/name": "kuso-postgres-backup"}},
+		Status:     batchv1.JobStatus{Succeeded: 1, CompletionTime: &before},
+	}
+	got := Compute(context.Background(), &kube.Client{Clientset: kubefake.NewSimpleClientset(sec, cpKeySecret(ns), cj, job)}, ns)
+	if got.Healthy || !got.Stale || got.LastSuccessAt != "" {
+		t.Errorf("healthy=%v stale=%v lastSuccess=%q, want an unproven backup", got.Healthy, got.Stale, got.LastSuccessAt)
+	}
+}
