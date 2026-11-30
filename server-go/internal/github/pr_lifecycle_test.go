@@ -420,3 +420,78 @@ func TestDispatchKey(t *testing.T) {
 		t.Errorf("installation key = %q, want none", got)
 	}
 }
+
+// closingPreviewDB delivers the PR's close (another replica's, so outside
+// the per-PR queue) while the preview's clones are being made.
+type closingPreviewDB struct {
+	recordingPreviewDB
+	onEnsure func()
+}
+
+func (c *closingPreviewDB) EnsurePRAddons(context.Context, string, int, string) ([]string, map[string]string, error) {
+	c.onEnsure()
+	return nil, nil, nil
+}
+
+// closingRepoAccess delivers the close after the preview env was created,
+// while its build is being started. The teardown sees the env, so this one
+// only has to stay torn down.
+type closingRepoAccess struct{ onCheck func() }
+
+func (c *closingRepoAccess) CheckRepoAccess(context.Context, int64, string, string) error {
+	c.onCheck()
+	return nil
+}
+
+func (*closingRepoAccess) ResolveInstallationForRepo(context.Context, string, string) (int64, error) {
+	return 42, nil
+}
+
+// CON-08: deliveries are serialised per process only, so a close can be
+// handled elsewhere while this replica sets the preview up.
+func TestPRClosedDuringSetup_LeavesNoPreview(t *testing.T) {
+	t.Parallel()
+	for _, when := range []string{"before the env exists", "after the env exists"} {
+		t.Run(when, func(t *testing.T) {
+			d := newDispatcher(t,
+				seedProj("alpha", "https://github.com/example/alpha", "main", true, 5),
+				seedSvc("alpha", "web"),
+			)
+			ctx := context.Background()
+			fired := 0
+			closePR := func() {
+				fired++
+				if fired == 1 {
+					if err := d.Dispatch(ctx, "pull_request", prBody("closed", "example/alpha", "example/alpha", "feat/x", 8)); err != nil {
+						t.Errorf("close: %v", err)
+					}
+				}
+			}
+			pdb := &closingPreviewDB{onEnsure: func() {}}
+			d.PreviewDB = pdb
+			if when == "before the env exists" {
+				pdb.onEnsure = closePR
+			} else {
+				ra := &closingRepoAccess{onCheck: closePR}
+				d.Builds.RepoAccess, d.Builds.InstallResolver = ra, ra
+			}
+			if err := d.Dispatch(ctx, "pull_request", prBody("synchronize", "example/alpha", "example/alpha", "feat/x", 8)); err != nil {
+				t.Fatalf("synchronize: %v", err)
+			}
+			if fired == 0 {
+				t.Fatal("the close never ran")
+			}
+			if envExists(d, "alpha-web-pr-8") {
+				t.Error("orphan preview env left behind")
+			}
+			if got := len(pdb.calls()); got != 2 {
+				t.Errorf("DeletePRAddons ran %d time(s), want again after the late clone", got)
+			}
+			for _, ph := range buildPhases(t, d, "web") {
+				if ph != "cancelled" {
+					t.Errorf("preview build left in phase %q", ph)
+				}
+			}
+		})
+	}
+}

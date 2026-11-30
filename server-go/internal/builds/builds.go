@@ -718,6 +718,9 @@ type CreateBuildRequest struct {
 	// already ended without succeeding (cancelled by a PR close, or
 	// failed), so a reopen or redelivery can rebuild that commit.
 	Retry bool `json:"-"`
+	// Forced marks a force push, which may legitimately move a branch back
+	// to an older commit (see supersededBy).
+	Forced bool `json:"-"`
 	// Env targets one environment by env-group label ("staging",
 	// "preview-pr-7"): the build uses that env's branch when Branch is
 	// empty and bakes that env's build-time vars instead of production's.
@@ -1187,6 +1190,17 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 		}
 	}
 
+	// Taken before the check below, so a newer commit's build created after
+	// it also carries the later trigger.
+	triggeredAt := time.Now().UTC().Format(time.RFC3339Nano)
+	if req.TriggeredBy == "webhook" && req.PreviewEnv == "" && !req.Forced && !syntheticRef && installationID > 0 {
+		if newer := s.supersededBy(ctx, ns, project, service, branch, sha, repoURL, installationID, defaultBranch); newer != "" {
+			slog.Default().Info("push build skipped: a newer commit of the branch is already built",
+				"project", project, "service", service, "branch", branch, "ref", sha, "newer", newer)
+			return nil, false, fmt.Errorf("%w: %s is older than %s, which is already built for branch %s", ErrConflict, shortRef(sha), shortRef(newer), branch)
+		}
+	}
+
 	// The chart's clone init container reads $GITHUB_INSTALLATION_TOKEN
 	// from a secret named "<release>-token" with key "token". The
 	// release name == the KusoBuild CR name. Mint a fresh installation
@@ -1256,7 +1270,7 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 		annos[AnnRefOnBranch] = "true"
 	}
 	annos[annImageTag] = ImageTag(tagRef)
-	annos[annTriggeredAt] = time.Now().UTC().Format(time.RFC3339Nano)
+	annos[annTriggeredAt] = triggeredAt
 	previewTarget := req.PreviewEnv
 	if previewTarget == "" && targetEnv != nil && targetEnv.Spec.Kind == "preview" {
 		previewTarget = targetEnv.Name // a manual redeploy of a preview env
