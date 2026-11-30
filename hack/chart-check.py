@@ -9,10 +9,14 @@
          scalars of another type (2026, no, on, 1e3, 0x1f) render quoted.
          Helm decodes manifests untyped, so an unquoted label or name
          becomes an int/bool and the apiserver rejects the whole release.
+  inject Replace every string field of every CRD, one at a time, by a value
+         with quotes, newlines and a second YAML document, and check that
+         each chart refuses it or renders the same objects (chart_inject.py).
   render Write a matrix of rendered manifests to DIR, one file per render,
          for `kubectl apply --dry-run=server` (hack/ci/apiserver-validate.sh).
 
-Usage: hack/chart-check.py [rbac] [names] [render DIR]   (default: rbac names)
+Usage: hack/chart-check.py [rbac] [names] [inject] [render DIR]
+       (default: rbac names)
 Needs helm on PATH and PyYAML.
 """
 import json
@@ -175,6 +179,20 @@ def check_names():
     return ok
 
 
+def check_inject():
+    import chart_inject
+    problems, n, rendered = chart_inject.check(chart_inject.variants())
+    # A kind no variant renders is a template the check never saw.
+    for chart in watched_charts():
+        for _, kind, src in sorted(template_gvks(chart)):
+            if (chart, kind) not in rendered:
+                problems.append(f"{src}: no variant renders a {kind}")
+    for p in problems:
+        print(f"inject: {p}", file=sys.stderr)
+    print(f"inject: {n} fields, {len(problems)} problems")
+    return not problems
+
+
 def render(outdir):
     os.makedirs(outdir, exist_ok=True)
     ok = True
@@ -203,6 +221,8 @@ def main(argv):
             ok &= check_rbac()
         elif cmd == "names":
             ok &= check_names()
+        elif cmd == "inject":
+            ok &= check_inject()
         elif cmd == "render" and i + 1 < len(argv):
             ok &= render(argv[i + 1])
             i += 1

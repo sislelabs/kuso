@@ -99,7 +99,7 @@ metadata:
          where the pods actually run, so without this the policies for
          every custom-namespace project were created in `kuso` and
          those pods ran with no default-deny at all. */}}
-  namespace: {{ .Values.namespace | default .Release.Namespace }}
+  namespace: {{ .Values.namespace | default .Release.Namespace | quote }}
   name: {{ .Release.Name }}-default-deny
   labels:
     {{- include "kusoproject.labels" . | nindent 4 }}
@@ -121,7 +121,7 @@ metadata:
          where the pods actually run, so without this the policies for
          every custom-namespace project were created in `kuso` and
          those pods ran with no default-deny at all. */}}
-  namespace: {{ .Values.namespace | default .Release.Namespace }}
+  namespace: {{ .Values.namespace | default .Release.Namespace | quote }}
   name: {{ .Release.Name }}-allow-dns
   labels:
     {{- include "kusoproject.labels" . | nindent 4 }}
@@ -152,7 +152,7 @@ metadata:
          where the pods actually run, so without this the policies for
          every custom-namespace project were created in `kuso` and
          those pods ran with no default-deny at all. */}}
-  namespace: {{ .Values.namespace | default .Release.Namespace }}
+  namespace: {{ .Values.namespace | default .Release.Namespace | quote }}
   name: {{ .Release.Name }}-allow-intra-project
   labels:
     {{- include "kusoproject.labels" . | nindent 4 }}
@@ -190,7 +190,7 @@ spec:
   {{- end }}
 ---
 {{- range $scope := $isolatedScopes }}
-# Non-production env {{ $scope }} (ISO-4): its pods accept project traffic
+# Non-production env (ISO-4): its pods accept project traffic
 # only from pods and addons of the same env (an env group's services share
 # one env label), from production addons and from unlabelled pods.
 # Previews, other named envs and build pods are refused. Addon pods keep
@@ -198,7 +198,7 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  namespace: {{ $.Values.namespace | default $.Release.Namespace }}
+  namespace: {{ $.Values.namespace | default $.Release.Namespace | quote }}
   name: {{ printf "%s-intra-env-%s" ($.Release.Name | trunc 40 | trimSuffix "-") (sha256sum $scope | trunc 10) }}
   labels:
     {{- include "kusoproject.labels" $ | nindent 4 }}
@@ -235,7 +235,7 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  namespace: {{ .Values.namespace | default .Release.Namespace }}
+  namespace: {{ .Values.namespace | default .Release.Namespace | quote }}
   name: {{ .Release.Name }}-allow-intra-project-egress
   labels:
     {{- include "kusoproject.labels" . | nindent 4 }}
@@ -257,7 +257,7 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  namespace: {{ .Values.namespace | default .Release.Namespace }}
+  namespace: {{ .Values.namespace | default .Release.Namespace | quote }}
   name: {{ .Release.Name }}-allow-intra-env-production
   labels:
     {{- include "kusoproject.labels" . | nindent 4 }}
@@ -286,7 +286,7 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  namespace: {{ .Values.namespace | default .Release.Namespace }}
+  namespace: {{ .Values.namespace | default .Release.Namespace | quote }}
   name: {{ .Release.Name }}-allow-addon-legacy
   labels:
     {{- include "kusoproject.labels" . | nindent 4 }}
@@ -303,11 +303,11 @@ spec:
 ---
 {{- range $scope := keys $scopedAddons | sortAlpha }}
 {{- $names := get $scopedAddons $scope | sortAlpha }}
-# Addon clones of env {{ $scope }} may dial each other, as production's do.
+# Addon clones of one env may dial each other, as production's do.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  namespace: {{ $.Values.namespace | default $.Release.Namespace }}
+  namespace: {{ $.Values.namespace | default $.Release.Namespace | quote }}
   name: {{ printf "%s-intra-addon-%s" ($.Release.Name | trunc 40 | trimSuffix "-") (sha256sum $scope | trunc 10) }}
   labels:
     {{- include "kusoproject.labels" $ | nindent 4 }}
@@ -344,7 +344,7 @@ metadata:
          where the pods actually run, so without this the policies for
          every custom-namespace project were created in `kuso` and
          those pods ran with no default-deny at all. */}}
-  namespace: {{ .Values.namespace | default .Release.Namespace }}
+  namespace: {{ .Values.namespace | default .Release.Namespace | quote }}
   name: {{ .Release.Name }}-allow-platform
   labels:
     {{- include "kusoproject.labels" . | nindent 4 }}
@@ -428,7 +428,7 @@ metadata:
          where the pods actually run, so without this the policies for
          every custom-namespace project were created in `kuso` and
          those pods ran with no default-deny at all. */}}
-  namespace: {{ .Values.namespace | default .Release.Namespace }}
+  namespace: {{ .Values.namespace | default .Release.Namespace | quote }}
   name: {{ .Release.Name }}-allow-registry-egress
   labels:
     {{- include "kusoproject.labels" . | nindent 4 }}
@@ -469,7 +469,7 @@ metadata:
          where the pods actually run, so without this the policies for
          every custom-namespace project were created in `kuso` and
          those pods ran with no default-deny at all. */}}
-  namespace: {{ .Values.namespace | default .Release.Namespace }}
+  namespace: {{ .Values.namespace | default .Release.Namespace | quote }}
   name: {{ .Release.Name }}-allow-buildkit-egress
   labels:
     {{- include "kusoproject.labels" . | nindent 4 }}
@@ -514,7 +514,7 @@ metadata:
          where the pods actually run, so without this the policies for
          every custom-namespace project were created in `kuso` and
          those pods ran with no default-deny at all. */}}
-  namespace: {{ .Values.namespace | default .Release.Namespace }}
+  namespace: {{ .Values.namespace | default .Release.Namespace | quote }}
   name: {{ .Release.Name }}-allow-public-egress
   labels:
     {{- include "kusoproject.labels" . | nindent 4 }}
@@ -556,7 +556,7 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  namespace: {{ .Values.namespace | default .Release.Namespace }}
+  namespace: {{ .Values.namespace | default .Release.Namespace | quote }}
   name: {{ .Release.Name }}-allow-ingress-hairpin
   labels:
     {{- include "kusoproject.labels" . | nindent 4 }}
@@ -607,7 +607,7 @@ metadata:
          where the pods actually run, so without this the policies for
          every custom-namespace project were created in `kuso` and
          those pods ran with no default-deny at all. */}}
-  namespace: {{ .Values.namespace | default .Release.Namespace }}
+  namespace: {{ .Values.namespace | default .Release.Namespace | quote }}
   name: {{ .Release.Name }}-allow-platform-api-egress
   labels:
     {{- include "kusoproject.labels" . | nindent 4 }}
@@ -655,7 +655,7 @@ metadata:
          where the pods actually run, so without this the policies for
          every custom-namespace project were created in `kuso` and
          those pods ran with no default-deny at all. */}}
-  namespace: {{ .Values.namespace | default .Release.Namespace }}
+  namespace: {{ .Values.namespace | default .Release.Namespace | quote }}
   name: {{ .Release.Name }}-allow-instance-db-egress
   labels:
     {{- include "kusoproject.labels" . | nindent 4 }}
@@ -702,7 +702,7 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  namespace: {{ $.Values.namespace | default $.Release.Namespace }}
+  namespace: {{ $.Values.namespace | default $.Release.Namespace | quote }}
   name: {{ $.Release.Name }}-allow-cnpg-{{ $sel.suffix }}
   labels:
     {{- include "kusoproject.labels" $ | nindent 4 }}

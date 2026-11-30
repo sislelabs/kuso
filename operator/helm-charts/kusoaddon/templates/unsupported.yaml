@@ -32,5 +32,5 @@ metadata:
   labels:
     {{- include "kusoaddon.labels" . | nindent 4 }}
 data:
-  status: "addon kind '{{ .Values.kind }}' is reserved but not implemented in v0.2.0"
+  status: {{ printf "addon kind '%s' is reserved but not implemented in v0.2.0" .Values.kind | quote }}
 {{- end }}
