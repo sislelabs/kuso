@@ -19,7 +19,7 @@ func envGroupAddonFixture(t *testing.T, spec kube.KusoAddonSpec) *Service {
 	spec.Project = "acme"
 	return fakeService(t,
 		seedProject("acme", kube.KusoProjectSpec{BaseDomain: "apps.example.com"}),
-		seedService("acme", "web", kube.KusoServiceSpec{Project: "acme", Port: 8080}),
+		seedService("acme", "web", kube.KusoServiceSpec{Project: "acme", Port: 8080, SubscribedAddons: []string{"db"}}),
 		seedEnv("acme", "web", "production", "main", "acme-web-production"),
 		typedSeed(kube.GVRAddons, "KusoAddon", "acme-db", &kube.KusoAddon{
 			ObjectMeta: metav1.ObjectMeta{Name: "acme-db", Namespace: "kuso", Labels: map[string]string{labelProject: "acme"}},
