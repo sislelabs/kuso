@@ -128,7 +128,7 @@ Activator variables go on `deploy/kuso-activator`. Durations use Go syntax (`90s
 | Variable | Default | Effect |
 |---|---|---|
 | `KUSO_LOG_LEVEL` | `info` | kuso-server's own log level. |
-| `KUSO_LOG_MAX_BYTES` | 40% of the volume, else 4 GiB | Space stored app logs may use (`4Gi` style). `0` removes the cap. |
+| `KUSO_LOG_MAX_BYTES` | 40% of the volume, else 4 GiB | Space stored app logs, requests and errors may use (`4Gi` style). `0` removes the cap. |
 | `KUSO_LOG_RETENTION_DAYS` | `7` | Age at which app log lines are removed. |
 | `KUSO_LOG_RETENTION_WARN_HOURS` | `24` | Warn when the space cap leaves less history than this. |
 | `KUSO_LOG_MAX_LINES_PER_MIN` | `6000` | Lines stored per service and minute. |

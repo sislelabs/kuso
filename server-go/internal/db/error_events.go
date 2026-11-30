@@ -28,6 +28,10 @@ type ErrorEvent struct {
 	RawLine     string
 	Ts          time.Time
 	CreatedAt   time.Time
+	// Count is the occurrences this row stands for, and LastLogID the
+	// newest LogLine among them. Used by RecordErrors.
+	Count     int64
+	LastLogID int64
 }
 
 // ErrorGroup is the aggregated shape returned to the UI.
@@ -47,8 +51,8 @@ type ErrorGroup struct {
 
 // Build and release-hook output that the error scanner stored before it
 // skipped non-runtime pods (see errorscan/source.go). Every reader below
-// excludes rows matching either pattern, passed as query parameters. Both
-// are valid Go RE2 and Postgres ARE.
+// excludes legacy rows matching either pattern, passed as query parameters
+// (legacyClean). Both are valid Go RE2 and Postgres ARE.
 const (
 	// BuildkitStepPattern matches buildctl's plain progress output
 	// ("#5 ERROR: …"), which no runtime logger prints.
@@ -85,7 +89,95 @@ const hideSplitContinuation = `NOT EXISTS (
 		              = left(e."rawLine", greatest(16, least(length(split_part(sib."rawLine", E'\n', 1)), length(split_part(e."rawLine", E'\n', 1))) / 2))))
 		 OFFSET 0)`
 
-// InsertErrorEvent appends an occurrence row.
+// legacyClean keeps every row RecordErrors wrote, which the scanner has
+// already filtered and grouped, and applies the two checks above to the
+// older rows (NULL minute). They cost a probe per row: over a looping
+// error's rows that was the whole query budget. $1 and $2 in it are the
+// placeholders of BuildkitStepPattern and ReleasePodPattern.
+func legacyClean(buildkit, releasePod string) string {
+	return `(e."minute" IS NOT NULL OR (NOT (e."rawLine" ~ ` + buildkit + ` OR e.pod ~ ` + releasePod + `) AND ` + hideSplitContinuation + `))`
+}
+
+// RecordErrors folds the events into their minute rows and saves the
+// scanner's watermarks in one transaction, so a crash neither loses nor
+// repeats them. The events must have distinct keys (project, service, env,
+// pod, fingerprint, minute of Ts).
+func (d *DB) RecordErrors(ctx context.Context, events []ErrorEvent, watermarks map[string]int64) error {
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("RecordErrors: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if len(events) > 0 {
+		cols := [7][]string{}
+		ts := make([]string, len(events))
+		counts := make([]int64, len(events))
+		ids := make([]int64, len(events))
+		for i, e := range events {
+			for c, v := range []string{e.Project, e.Service, e.Env, e.Pod, e.Fingerprint, e.Message, e.RawLine} {
+				cols[c] = append(cols[c], v)
+			}
+			ts[i] = e.Ts.UTC().Format(time.RFC3339Nano)
+			counts[i] = max(e.Count, 1)
+			ids[i] = e.LastLogID
+		}
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO "ErrorEvent" AS cur
+			    ("project","service","env","pod","fingerprint","message","rawLine","ts","count","lastLogId","minute")
+			SELECT u.p, u.s, u.e, u.pod, u.fp, u.m, u.raw, u.ts, u.n, u.id, date_trunc('minute', u.ts)
+			FROM unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::timestamptz[], $9::int[], $10::bigint[])
+			     AS u(p, s, e, pod, fp, m, raw, ts, n, id)
+			ON CONFLICT ("project","service","env","pod","fingerprint","minute") WHERE "minute" IS NOT NULL
+			DO UPDATE SET "count" = cur."count" + EXCLUDED."count",
+			              "ts" = GREATEST(cur."ts", EXCLUDED."ts"),
+			              "rawLine" = EXCLUDED."rawLine",
+			              "lastLogId" = GREATEST(cur."lastLogId", EXCLUDED."lastLogId")`,
+			pq.Array(cols[0]), pq.Array(cols[1]), pq.Array(cols[2]), pq.Array(cols[3]), pq.Array(cols[4]), pq.Array(cols[5]), pq.Array(cols[6]),
+			pq.Array(ts), pq.Array(counts), pq.Array(ids),
+		); err != nil {
+			return fmt.Errorf("RecordErrors: %w", err)
+		}
+	}
+	for k, v := range watermarks {
+		if _, err := tx.ExecContext(ctx, saveWatermarkSQL, k, v, time.Now().UTC()); err != nil {
+			return fmt.Errorf("RecordErrors watermark: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("RecordErrors: %w", err)
+	}
+	return nil
+}
+
+// ErrorEventStorage is ErrorEvent's live bytes and bytes per row, for the
+// log byte budget.
+func (d *LogDB) ErrorEventStorage(ctx context.Context) (live int64, perRow float64, err error) {
+	var s LogStorageStats
+	err = d.QueryRowContext(ctx, `
+		SELECT pg_relation_size(c.oid), pg_indexes_size(c.oid), COALESCE(st.n_live_tup, 0),
+		       (SELECT COALESCE(AVG(pg_column_size(h.*)), 0)::float8 FROM (SELECT * FROM "ErrorEvent" ORDER BY "id" DESC LIMIT 1000) h)
+		FROM pg_class c LEFT JOIN pg_stat_user_tables st ON st.relid = c.oid
+		WHERE c.oid = to_regclass('"ErrorEvent"')`).Scan(&s.HeapBytes, &s.IndexBytes, &s.LiveRows, &s.AvgRowBytes)
+	if err != nil {
+		return 0, 0, fmt.Errorf("error event storage: %w", err)
+	}
+	return s.LiveBytes(), s.BytesPerRow(), nil
+}
+
+// PruneOldestErrorEvents deletes up to n of the oldest rows.
+func (d *LogDB) PruneOldestErrorEvents(ctx context.Context, n int) (int64, error) {
+	if n <= 0 {
+		return 0, nil
+	}
+	res, err := d.ExecContext(ctx, `DELETE FROM "ErrorEvent" WHERE id IN (SELECT id FROM "ErrorEvent" ORDER BY id ASC LIMIT $1)`, n)
+	if err != nil {
+		return 0, fmt.Errorf("prune error events: %w", err)
+	}
+	return res.RowsAffected()
+}
+
+// InsertErrorEvent appends one occurrence row in the layout the scanner
+// wrote before RecordErrors. Only tests still write it.
 func (d *DB) InsertErrorEvent(ctx context.Context, e ErrorEvent) error {
 	_, err := d.ExecContext(ctx, `
 		INSERT INTO "ErrorEvent"
@@ -124,7 +216,7 @@ func (d *DB) ListErrorGroups(ctx context.Context, project, service, env string, 
 	rows, err := d.QueryContext(ctx, `
 		SELECT fingerprint,
 		       MIN(message) AS message,
-		       COUNT(*) AS occurrences,
+		       SUM("count") AS occurrences,
 		       MIN(ts) AS first_seen,
 		       MAX(ts) AS last_seen,
 		       (SELECT "rawLine" FROM "ErrorEvent" e2
@@ -132,27 +224,26 @@ func (d *DB) ListErrorGroups(ctx context.Context, project, service, env string, 
 		           AND e2.service = e.service
 		           AND e2.fingerprint = e.fingerprint
 		           AND ($6 = '' OR e2.env = $6)
-		           AND NOT (e2."rawLine" ~ $7 OR e2.pod ~ $8)
+		           AND (e2."minute" IS NOT NULL OR NOT (e2."rawLine" ~ $7 OR e2.pod ~ $8))
 		         ORDER BY ts DESC LIMIT 1) AS sample_line,
 		       (SELECT env FROM "ErrorEvent" e3
 		         WHERE e3.project = e.project
 		           AND e3.service = e.service
 		           AND e3.fingerprint = e.fingerprint
 		           AND ($6 = '' OR e3.env = $6)
-		           AND NOT (e3."rawLine" ~ $7 OR e3.pod ~ $8)
+		           AND (e3."minute" IS NOT NULL OR NOT (e3."rawLine" ~ $7 OR e3.pod ~ $8))
 		         ORDER BY ts DESC LIMIT 1) AS sample_env,
 		       (SELECT pod FROM "ErrorEvent" e4
 		         WHERE e4.project = e.project
 		           AND e4.service = e.service
 		           AND e4.fingerprint = e.fingerprint
 		           AND ($6 = '' OR e4.env = $6)
-		           AND NOT (e4."rawLine" ~ $7 OR e4.pod ~ $8)
+		           AND (e4."minute" IS NOT NULL OR NOT (e4."rawLine" ~ $7 OR e4.pod ~ $8))
 		         ORDER BY ts DESC LIMIT 1) AS sample_pod
 		FROM "ErrorEvent" e
 		WHERE project = $1 AND service = $2 AND ts >= $3
 		  AND ($6 = '' OR env = $6)
-		  AND NOT (e."rawLine" ~ $7 OR e.pod ~ $8)
-		  AND `+hideSplitContinuation+`
+		  AND `+legacyClean("$7", "$8")+`
 		GROUP BY project, service, fingerprint
 		ORDER BY last_seen DESC
 		LIMIT $4 OFFSET $5`,
@@ -199,14 +290,14 @@ func (d *DB) ScannerWatermark(ctx context.Context, key string) (int64, error) {
 	return v, nil
 }
 
+const saveWatermarkSQL = `
+	INSERT INTO "ErrorScannerState" (key, value, "updatedAt")
+	VALUES ($1, $2, $3)
+	ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, "updatedAt" = EXCLUDED."updatedAt"`
+
 // SaveScannerWatermark upserts the watermark.
 func (d *DB) SaveScannerWatermark(ctx context.Context, key string, value int64) error {
-	_, err := d.ExecContext(ctx, `
-		INSERT INTO "ErrorScannerState" (key, value, "updatedAt")
-		VALUES ($1, $2, $3)
-		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, "updatedAt" = EXCLUDED."updatedAt"`,
-		key, value, time.Now().UTC(),
-	)
+	_, err := d.ExecContext(ctx, saveWatermarkSQL, key, value, time.Now().UTC())
 	if err != nil {
 		return fmt.Errorf("SaveScannerWatermark: %w", err)
 	}
@@ -255,12 +346,11 @@ func (d *DB) GetErrorGroupDetail(ctx context.Context, project, service, env, fin
 	out := &ErrorGroupDetail{Fingerprint: fingerprint, BucketSeconds: b, Buckets: [][2]int64{}, Occurrences: []ErrorOccurrence{}}
 
 	rows, err := d.QueryContext(ctx, `
-		SELECT (floor(extract(epoch FROM ts) / $6) * $6)::bigint AS bucket, COUNT(*)
+		SELECT (floor(extract(epoch FROM ts) / $6) * $6)::bigint AS bucket, SUM("count")
 		FROM "ErrorEvent" e
 		WHERE project = $1 AND service = $2 AND fingerprint = $3 AND ts >= $4
 		  AND ($5 = '' OR env = $5)
-		  AND NOT ("rawLine" ~ $7 OR pod ~ $8)
-		  AND `+hideSplitContinuation+`
+		  AND `+legacyClean("$7", "$8")+`
 		GROUP BY bucket
 		ORDER BY bucket`,
 		project, service, fingerprint, since.UTC(), env, b, BuildkitStepPattern, ReleasePodPattern,
@@ -286,8 +376,7 @@ func (d *DB) GetErrorGroupDetail(ctx context.Context, project, service, env, fin
 		FROM "ErrorEvent" e
 		WHERE project = $1 AND service = $2 AND fingerprint = $3 AND ts >= $4
 		  AND ($5 = '' OR env = $5)
-		  AND NOT ("rawLine" ~ $7 OR pod ~ $8)
-		  AND `+hideSplitContinuation+`
+		  AND `+legacyClean("$7", "$8")+`
 		ORDER BY ts DESC
 		LIMIT $6`,
 		project, service, fingerprint, since.UTC(), env, limit, BuildkitStepPattern, ReleasePodPattern,
@@ -337,13 +426,12 @@ func (d *DB) SummarizeErrors(ctx context.Context, projects []string, env string,
 		}
 	}
 	rows, err := d.QueryContext(ctx, `
-		SELECT e.project, e.service, COUNT(*), COUNT(DISTINCT fingerprint), MAX(ts)
+		SELECT e.project, e.service, SUM("count"), COUNT(DISTINCT fingerprint), MAX(ts)
 		FROM "ErrorEvent" e
 		LEFT JOIN unnest($6::text[], $7::text[], $8::timestamptz[]) AS b(proj, svc, born) ON b.proj = e.project AND b.svc = e.service
 		WHERE e.project = ANY($1) AND e.service <> '' AND ts >= $2 AND ($3 = '' OR env = $3)
 		  AND (b.born IS NULL OR ts >= b.born)
-		  AND NOT ("rawLine" ~ $4 OR pod ~ $5)
-		  AND `+hideSplitContinuation+`
+		  AND `+legacyClean("$4", "$5")+`
 		GROUP BY e.project, e.service
 		ORDER BY e.project, e.service`,
 		pq.Array(projects), since.UTC(), env, BuildkitStepPattern, ReleasePodPattern,
@@ -408,27 +496,33 @@ func (d *DB) ListErrorEventKeys(ctx context.Context, afterID, upTo int64, limit 
 	return out, rows.Err()
 }
 
-// SetErrorEventFingerprint rewrites one row's fingerprint and message.
+// SetErrorEventFingerprint rewrites one row's fingerprint and message. A
+// minute row whose new key is already taken keeps its old fingerprint.
 func (d *DB) SetErrorEventFingerprint(ctx context.Context, id int64, fingerprint, message string) error {
 	if _, err := d.ExecContext(ctx,
-		`UPDATE "ErrorEvent" SET fingerprint = $2, message = $3 WHERE id = $1`,
+		`UPDATE "ErrorEvent" e SET fingerprint = $2, message = $3 WHERE id = $1 AND NOT EXISTS (
+			SELECT 1 FROM "ErrorEvent" o WHERE o.id <> e.id AND o.project = e.project AND o.service = e.service
+			   AND o.env = e.env AND o.pod = e.pod AND o.fingerprint = $2 AND o."minute" = e."minute")`,
 		id, fingerprint, message); err != nil {
 		return fmt.Errorf("SetErrorEventFingerprint: %w", err)
 	}
 	return nil
 }
 
-// ErrorEventExists reports whether an occurrence with this pod, start
-// time and fingerprint is already stored. The scanner uses it on the
-// lines a previous process may have recorded before it stopped.
-func (d *DB) ErrorEventExists(ctx context.Context, project, service, pod, fingerprint string, ts time.Time) (bool, error) {
+// ErrorEventRecorded reports whether the chain starting at LogLine logID is
+// already stored: folded into its minute row, or as a row of its own from
+// before rows were folded. The scanner asks it about the lines a previous
+// process may have recorded before it stopped.
+func (d *DB) ErrorEventRecorded(ctx context.Context, e ErrorEvent, logID int64) (bool, error) {
 	var ok bool
 	err := d.QueryRowContext(ctx, `
 		SELECT EXISTS (SELECT 1 FROM "ErrorEvent"
-		 WHERE project = $1 AND service = $2 AND ts = $3 AND pod = $4 AND fingerprint = $5)`,
-		project, service, ts.UTC(), pod, fingerprint).Scan(&ok)
+		 WHERE project = $1 AND service = $2 AND pod = $4 AND fingerprint = $5
+		   AND (("minute" IS NULL AND ts = $3)
+		        OR (env = $6 AND "minute" = date_trunc('minute', $3::timestamptz) AND "lastLogId" >= $7)))`,
+		e.Project, e.Service, e.Ts.UTC(), e.Pod, e.Fingerprint, e.Env, logID).Scan(&ok)
 	if err != nil {
-		return false, fmt.Errorf("ErrorEventExists: %w", err)
+		return false, fmt.Errorf("ErrorEventRecorded: %w", err)
 	}
 	return ok, nil
 }

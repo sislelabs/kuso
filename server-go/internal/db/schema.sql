@@ -574,6 +574,17 @@ CREATE INDEX IF NOT EXISTS "ErrorEvent_fingerprint_idx"
     ON "ErrorEvent"("project","service","fingerprint");
 CREATE INDEX IF NOT EXISTS "ErrorEvent_ts_idx"
     ON "ErrorEvent"("ts");
+-- One row per (pod, fingerprint) and minute, "count" occurrences in it, so
+-- a looping error costs rows per minute instead of rows per line. Rows from
+-- before have a NULL minute and one occurrence each. "lastLogId" is the
+-- newest LogLine folded in: a scanner restart re-reads a few lines and
+-- must not count them twice.
+ALTER TABLE "ErrorEvent" ADD COLUMN IF NOT EXISTS "count" INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE "ErrorEvent" ADD COLUMN IF NOT EXISTS "minute" TIMESTAMPTZ;
+ALTER TABLE "ErrorEvent" ADD COLUMN IF NOT EXISTS "lastLogId" BIGINT NOT NULL DEFAULT 0;
+CREATE UNIQUE INDEX IF NOT EXISTS "ErrorEvent_minute_key"
+    ON "ErrorEvent"("project","service","env","pod","fingerprint","minute")
+    WHERE "minute" IS NOT NULL;
 
 -- Watermark for the error scanner — tracks the last LogLine.id we
 -- processed so a restart doesn't re-scan the entire backlog. One

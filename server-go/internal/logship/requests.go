@@ -318,13 +318,13 @@ func (s *Shipper) flushRequests(ctx context.Context) {
 	}
 }
 
-// requestPrune is how many of the oldest requests must go, and how many
-// bytes of the budget the rest hold.
-func requestPrune(maxBytes, live int64, perRow float64) (rows, held int64) {
+// sharePrune is how many of a table's oldest rows must go for it to fit
+// its share of the log budget, and how many bytes of it the rest hold.
+func sharePrune(share float64, maxBytes, live int64, perRow float64) (rows, held int64) {
 	if maxBytes <= 0 || perRow <= 0 {
 		return 0, 0
 	}
-	limit := requestBudgetShare * float64(maxBytes)
+	limit := share * float64(maxBytes)
 	if float64(live) <= limit {
 		return 0, live
 	}
@@ -344,7 +344,7 @@ func (s *Shipper) enforceRequestBudget(ctx context.Context, ldb *db.LogDB, maxBy
 		s.Logger.Warn("logship budget: read request storage", "err", err)
 		return 0
 	}
-	rows, held := requestPrune(maxBytes, live, perRow)
+	rows, held := sharePrune(requestBudgetShare, maxBytes, live, perRow)
 	if rows > 0 {
 		deleted, err := pruneOldestBounded(ctx, ldb.PruneOldestHTTPRequests, rows, requestPruneChunk, budgetMaxRowsTick, budgetTickTime, budgetChunkGap)
 		s.Logger.Info("logship budget: pruned oldest requests", "deleted", deleted, "wanted", rows, "liveBytes", live, "err", err)

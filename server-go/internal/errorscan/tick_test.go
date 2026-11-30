@@ -51,7 +51,7 @@ func seedLogLines(t *testing.T, d *db.DB, n int, errorIDs ...int) {
 func errorEventCount(t *testing.T, d *db.DB) int {
 	t.Helper()
 	var n int
-	if err := d.DB.QueryRow(`SELECT count(*) FROM "ErrorEvent"`).Scan(&n); err != nil {
+	if err := d.DB.QueryRow(`SELECT COALESCE(SUM("count"), 0) FROM "ErrorEvent"`).Scan(&n); err != nil {
 		t.Fatalf("count: %v", err)
 	}
 	return n

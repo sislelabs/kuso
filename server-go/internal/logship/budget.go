@@ -35,6 +35,10 @@ const (
 	budgetTickTime = 60 * time.Second
 	budgetChunkGap = 50 * time.Millisecond
 
+	// errorBudgetShare is the part of the log byte budget stored errors
+	// may take; what they use comes off the log lines' part.
+	errorBudgetShare = 0.10
+
 	// defaultLogBudgetBytes applies when the volume size is unknown.
 	defaultLogBudgetBytes = 4 << 30
 	// logBudgetVolumeShare: with a known volume the default budget is this
@@ -53,6 +57,11 @@ const (
 	// space a DELETE already freed and don't grow the volume.
 	reusableGrowthShare = 0.10
 	reusableResumeShare = 0.20
+	// pausedReusableTarget: while paused, the oldest lines are deleted
+	// until this share of LogLine is reusable. Ingest then resumes into
+	// that space without growing the volume; without it a volume filled by
+	// anything but LogLine paused ingest for good.
+	pausedReusableTarget = 0.25
 	// Without a known volume size, pause only when the live rows are far
 	// past the budget: pruning has fallen behind ingest.
 	unknownVolumePauseFactor  = 2.0
@@ -133,6 +142,10 @@ func decideBudget(cfg budgetConfig, st db.LogStorageStats, prev budgetState) bud
 		d.Pause = d.DiskShare >= diskPauseClearAt && reusable < reusableResumeShare
 	} else {
 		d.Pause = d.DiskShare >= diskPauseAt && reusable < reusableGrowthShare
+	}
+	if bpr := st.BytesPerRow(); d.Pause && cfg.MaxBytes > 0 && bpr > 0 {
+		over := float64(live) - (1-pausedReusableTarget)*float64(st.TotalBytes)
+		d.PruneRows = max(d.PruneRows, min(int64(math.Ceil(over/bpr)), st.LiveRows))
 	}
 	return d
 }
@@ -223,8 +236,8 @@ func (s *Shipper) enforceBudget(ctx context.Context) {
 		return
 	}
 	cfg := s.resolveBudgetConfig(ctx)
-	// Stored requests come out of the same budget.
-	cfg.MaxBytes -= s.enforceRequestBudget(ctx, ldb, cfg.MaxBytes)
+	// Stored requests and errors come out of the same budget.
+	cfg.MaxBytes -= s.enforceRequestBudget(ctx, ldb, cfg.MaxBytes) + s.enforceErrorBudget(ctx, ldb, cfg.MaxBytes)
 	sctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	st, err := ldb.LogStorageStats(sctx)
 	cancel()
@@ -245,6 +258,36 @@ func (s *Shipper) enforceBudget(ctx context.Context) {
 	s.Logger.Info("logship budget: pruned oldest log lines",
 		"deleted", deleted, "wanted", d.PruneRows,
 		"liveBytes", st.LiveBytes(), "budgetBytes", cfg.MaxBytes, "tableBytes", st.TotalBytes)
+}
+
+// enforceErrorBudget prunes ErrorEvent to its share of the log budget and
+// returns the bytes it keeps.
+func (s *Shipper) enforceErrorBudget(ctx context.Context, ldb *db.LogDB, maxBytes int64) int64 {
+	if maxBytes <= 0 {
+		return 0
+	}
+	sctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	live, perRow, err := ldb.ErrorEventStorage(sctx)
+	cancel()
+	if err != nil {
+		s.Logger.Warn("logship budget: read error storage", "err", err)
+		return 0
+	}
+	rows, held := sharePrune(errorBudgetShare, maxBytes, live, perRow)
+	if rows > 0 {
+		deleted, err := pruneOldestBounded(ctx, ldb.PruneOldestErrorEvents, rows, budgetChunkRows, budgetMaxRowsTick, budgetTickTime, budgetChunkGap)
+		s.Logger.Info("logship budget: pruned oldest errors", "deleted", deleted, "wanted", rows, "liveBytes", live, "err", err)
+	}
+	return held
+}
+
+// diskAdvice says what to do about a nearly full volume, by what fills it.
+func diskAdvice(st db.LogStorageStats) string {
+	if st.LargestTable == "" || strings.HasPrefix(st.LargestTable, "LogLine") {
+		return diskWarnAdvisory
+	}
+	return fmt.Sprintf("The largest table is %s (%s). Grow the kuso-postgres volume, or delete rows from that table and reclaim the space with VACUUM FULL %q in a maintenance window",
+		st.LargestTable, humanBytes(st.LargestTableBytes), st.LargestTable)
 }
 
 // pruneOldestBounded deletes up to want rows in chunks, stopping at
@@ -280,7 +323,7 @@ func (s *Shipper) applyBudgetFlags(cfg budgetConfig, st db.LogStorageStats, d bu
 		if d.Pause {
 			s.Logger.Error("logship: control-plane database is nearly full; log ingest PAUSED until space is reclaimed",
 				"diskShare", d.DiskShare, "databaseBytes", st.DatabaseBytes, "volumeBytes", cfg.VolumeBytes,
-				"logLiveBytes", st.LiveBytes(), "logTableBytes", st.TotalBytes, "advice", diskWarnAdvisory)
+				"logLiveBytes", st.LiveBytes(), "logTableBytes", st.TotalBytes, "advice", diskAdvice(st))
 		} else {
 			s.Logger.Info("logship: log ingest resumed", "diskShare", d.DiskShare, "logLiveBytes", st.LiveBytes())
 		}
@@ -289,7 +332,7 @@ func (s *Shipper) applyBudgetFlags(cfg budgetConfig, st db.LogStorageStats, d bu
 		if d.DiskWarn {
 			s.budget.diskWarnSince = now
 			reason := fmt.Sprintf("Control-plane Postgres is %.0f%% full (%s of %s); LogLine holds %s. %s.",
-				d.DiskShare*100, humanBytes(st.DatabaseBytes), humanBytes(cfg.VolumeBytes), humanBytes(st.TotalBytes), diskWarnAdvisory)
+				d.DiskShare*100, humanBytes(st.DatabaseBytes), humanBytes(cfg.VolumeBytes), humanBytes(st.TotalBytes), diskAdvice(st))
 			s.Logger.Warn("logship: control-plane database disk usage high", "diskShare", d.DiskShare,
 				"databaseBytes", st.DatabaseBytes, "volumeBytes", cfg.VolumeBytes, "logTableBytes", st.TotalBytes)
 			if s.Notify != nil {

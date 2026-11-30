@@ -23,6 +23,9 @@ type LogStorageStats struct {
 	AvgRowBytes float64
 	// DatabaseBytes is pg_database_size of the whole control-plane DB.
 	DatabaseBytes int64
+	// LargestTable is what to look at when the volume fills up.
+	LargestTable      string
+	LargestTableBytes int64
 }
 
 // BytesPerRow estimates what one live row costs including its share of
@@ -75,6 +78,13 @@ func (d *LogDB) LogStorageStats(ctx context.Context) (LogStorageStats, error) {
 		SELECT COALESCE(AVG(pg_column_size(l.*)), 0)::float8
 		FROM (SELECT * FROM "LogLine" ORDER BY "id" DESC LIMIT 1000) l`).Scan(&s.AvgRowBytes); err != nil {
 		return s, fmt.Errorf("log row width: %w", err)
+	}
+	if err := d.DB.DB.QueryRowContext(ctx, `
+		SELECT c.relname, pg_total_relation_size(c.oid)
+		FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+		WHERE c.relkind = 'r' AND n.nspname = current_schema()
+		ORDER BY 2 DESC LIMIT 1`).Scan(&s.LargestTable, &s.LargestTableBytes); err != nil {
+		return s, fmt.Errorf("largest table: %w", err)
 	}
 	return s, nil
 }
