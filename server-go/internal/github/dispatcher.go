@@ -1384,6 +1384,12 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 	if parentSvc != nil {
 		objMeta.OwnerReferences = []metav1.OwnerReference{kube.OwnerRefForService(parentSvc)}
 	}
+	authMarker := ""
+	if previewAuthSecret(proj) != "" {
+		if authMarker, err = kube.NewIngressAuthMarker(); err != nil {
+			return fmt.Errorf("preview password: %w", err)
+		}
+	}
 	env := &kube.KusoEnvironment{
 		ObjectMeta: objMeta,
 		Spec: kube.KusoEnvironmentSpec{
@@ -1460,6 +1466,7 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 			// the resync below replaces the spec wholesale.
 			DisableServiceLinks:  true,
 			BasicAuthSecret:      previewAuthSecret(proj),
+			BasicAuthMarker:      authMarker,
 			Internal:             svcInternal,
 			PrivateEgress:        svcPrivateEgress,
 			PlatformAPIEgress:    svcPlatformAPIEgress,
@@ -1512,6 +1519,9 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 		if _, err := d.Kube.UpdateKusoEnvironmentWithRetry(ctx, ns, env.Name, func(cur *kube.KusoEnvironment) error {
 			spec := desiredSpec
 			spec.EnvFromSecrets = scrub(cur.Spec.EnvFromSecrets)
+			if spec.BasicAuthSecret != "" && cur.Spec.BasicAuthMarker != "" {
+				spec.BasicAuthMarker = cur.Spec.BasicAuthMarker
+			}
 			cur.Spec = spec
 			return nil
 		}); err != nil {

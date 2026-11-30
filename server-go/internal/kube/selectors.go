@@ -1,6 +1,9 @@
 package kube
 
 import (
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
 	"regexp"
 	"strings"
 
@@ -109,6 +112,16 @@ func IsIngressAuthSecretName(name string) bool {
 }
 
 const ingressAuthSuffix = "-ingress-auth"
+
+// NewIngressAuthMarker returns a fresh BasicAuthMarker. It must stay
+// unguessable: a request carrying its header skips the password.
+func NewIngressAuthMarker() (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", fmt.Errorf("random: %w", err)
+	}
+	return hex.EncodeToString(b), nil
+}
 
 // IngressAuthHeader is the request header the env's basicAuth middleware
 // sets once the password checked out. MUST match headerField in the

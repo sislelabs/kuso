@@ -148,6 +148,25 @@ func TestServe_PasswordProtectedNeedsTheMiddlewareMark(t *testing.T) {
 	}
 }
 
+// Without a marker nothing can tell an authenticated request from one that
+// came in through the catch-all route, so none is let through. The header
+// an empty marker would name is guessable and opens nothing.
+func TestServe_PasswordWithoutMarkerIsRefused(t *testing.T) {
+	t.Parallel()
+	f := newStaleFixture(t, true)
+	f.ready.Store(true)
+	f.setSpec(t, map[string]any{"basicAuthSecret": "team-preview-auth"})
+	for name, h := range map[string]map[string]string{
+		"bare":         nil,
+		"credentials":  {"Authorization": "Basic dmlzaXRvcjpwdw=="},
+		"empty marker": {kube.IngressAuthHeader(""): "visitor"},
+	} {
+		if rec := f.do(http.MethodGet, "/", h); rec.Code != 403 {
+			t.Errorf("%s: code %d", name, rec.Code)
+		}
+	}
+}
+
 // A field missing from the slim copy would silently turn the feature off
 // on every install with the env watch.
 func TestSlimEnvKeepsAccessFields(t *testing.T) {

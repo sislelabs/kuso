@@ -189,7 +189,7 @@ func (s *Service) SetEnvPassword(ctx context.Context, project, service, envName 
 	if err := s.writeIngressAuthSecret(ctx, ns, project, env, []byte(username+":"+string(hash)+"\n")); err != nil {
 		return nil, err
 	}
-	marker, err := randomHex(16)
+	marker, err := kube.NewIngressAuthMarker()
 	if err != nil {
 		return nil, err
 	}

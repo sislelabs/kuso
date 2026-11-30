@@ -362,8 +362,8 @@ func (a *Activator) serve(w http.ResponseWriter, r *http.Request) {
 	// Traefik checks the password, but the catch-all route reaches this
 	// process without it whenever the env's own router is missing. Only a
 	// request the middleware marked goes further.
-	if t.authHeader != "" {
-		if r.Header.Get(t.authHeader) == "" {
+	if t.authUnverifiable || t.authHeader != "" {
+		if t.authUnverifiable || r.Header.Get(t.authHeader) == "" {
 			w.Header().Set("Cache-Control", "no-store")
 			http.Error(w, "this site is password protected and its sign-in is not available right now", http.StatusForbidden)
 			return
