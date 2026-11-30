@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # First restore init container (kuso-backup image): fill an empty data
 # directory with the base backup and exactly the verified WAL needed to
 # reach TARGET. Re-run at any point it starts over; once the restore is

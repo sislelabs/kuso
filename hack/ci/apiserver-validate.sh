@@ -52,6 +52,7 @@ EOF
 {
   stub_crd traefik.io v1alpha1 IngressRouteTCP ingressroutetcps
   stub_crd traefik.io v1alpha1 MiddlewareTCP middlewaretcps
+  stub_crd traefik.io v1alpha1 Middleware middlewares
   stub_crd postgresql.cnpg.io v1 Cluster clusters
   stub_crd postgresql.cnpg.io v1 Pooler poolers
 } > "$work/stub-crds.yaml"
@@ -77,6 +78,10 @@ done
 
 echo "==> rendered charts"
 python3 hack/chart-check.py render "$work/rendered" >/dev/null
+# A dry-run into a missing namespace is refused.
+for ns in $(grep -hoE '^  namespace: "?[a-z0-9-]+' "$work"/rendered/*.yaml | sed -E 's/.*: "?//' | sort -u); do
+  kubectl create namespace "$ns" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+done
 for f in "$work"/rendered/*.yaml; do
   dry_run "$f" "$(basename "$f" .yaml)"
 done

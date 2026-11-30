@@ -6,13 +6,40 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
+
+// resetParsedFlags undoes what earlier runRoot calls parsed: flags and their
+// variables are package globals, so a run would otherwise see the last one's.
+func resetParsedFlags(c *cobra.Command) {
+	reset := func(f *pflag.Flag) {
+		if !f.Changed {
+			return
+		}
+		if sv, ok := f.Value.(pflag.SliceValue); ok {
+			var def []string
+			if d := strings.Trim(f.DefValue, "[]"); d != "" {
+				def = strings.Split(d, ",")
+			}
+			_ = sv.Replace(def)
+		} else {
+			_ = f.Value.Set(f.DefValue)
+		}
+		f.Changed = false
+	}
+	c.Flags().VisitAll(reset)
+	c.PersistentFlags().VisitAll(reset)
+	for _, s := range c.Commands() {
+		resetParsedFlags(s)
+	}
+}
 
 // runRoot executes the real command tree with args and reports the error.
 // Stdout/stderr are captured so help text doesn't pollute test output.
 func runRoot(t *testing.T, args ...string) (string, error) {
 	t.Helper()
 	enforceArgContracts(rootCmd)
+	resetParsedFlags(rootCmd)
 	var buf bytes.Buffer
 	rootCmd.SetOut(&buf)
 	rootCmd.SetErr(&buf)
@@ -21,6 +48,7 @@ func runRoot(t *testing.T, args ...string) (string, error) {
 		rootCmd.SetOut(nil)
 		rootCmd.SetErr(nil)
 		rootCmd.SetArgs(nil)
+		resetParsedFlags(rootCmd)
 	})
 	_, err := rootCmd.ExecuteC()
 	return buf.String(), err
