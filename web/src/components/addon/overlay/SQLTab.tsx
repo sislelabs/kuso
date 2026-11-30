@@ -238,7 +238,7 @@ export function SQLTab({ project, addon }: { project: string; addon: string }) {
                 spellCheck={false}
                 rows={4}
                 placeholder="SELECT * FROM users LIMIT 100"
-                className="w-full resize-y rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-2 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--border-strong)]"
+                className="w-full resize-y rounded-md border bg-[var(--bg-primary)] p-2 font-mono text-xs text-[var(--text-primary)] outline-none focus:border-[var(--focus)]"
                 onKeyDown={(e) => {
                   // ⌘/Ctrl+Enter runs the query — same shortcut every other
                   // SQL UI uses, so muscle memory carries over from psql,

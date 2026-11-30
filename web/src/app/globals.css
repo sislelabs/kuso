@@ -53,6 +53,7 @@
   --color-surface-raised: var(--bg-elevated);
   --color-line: var(--border-subtle);
   --color-line-strong: var(--border-default);
+  --color-control: var(--border-control);
   --color-brand: var(--accent);
   --color-brand-subtle: var(--accent-subtle);
   --color-focus: var(--focus);
@@ -109,6 +110,8 @@
   --console-bg-hover: #1a1a20;
   --console-fg: #c9d1d9;
 
+  --mobile-nav-h: 3.5rem;
+
   --bg-primary: #FAF9F4;
   --bg-secondary: #F3F1EA;
   --bg-tertiary: #EAE7DD;
@@ -144,6 +147,7 @@
   --border-default: #DCD9CB;
   --border-subtle: #E8E5D8;
   --border-strong: #7A7F9E;       /* hover/active outlines */
+  --border-control: #878379;      /* the edge of a field: 3:1 on every surface */
   --shadow-sm: 0 1px 2px rgba(25, 28, 43, 0.05), 0 1px 1px rgba(25, 28, 43, 0.03);
   --shadow-md: 0 1px 2px rgba(25, 28, 43, 0.05), 0 6px 16px -4px rgba(25, 28, 43, 0.10);
   --shadow-lg: 0 2px 4px rgba(25, 28, 43, 0.05), 0 18px 48px -12px rgba(25, 28, 43, 0.22);
@@ -274,6 +278,7 @@
   --border-subtle: #262A3B;
   --border-default: #3A3F55;
   --border-strong: #6C7396;
+  --border-control: #696E86;
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
   --shadow-md: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 20px -6px rgba(0, 0, 0, 0.55);
@@ -353,6 +358,10 @@
      scrollbar-none / [scrollbar-width:none] utilities still win. */
   * { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
   body { @apply bg-background text-foreground; }
+  /* A text field is only recognisable by its edge, so that edge clears 3:1
+     (WCAG 1.4.11). Set here so raw controls get it without a utility; a
+     bordered wrapper around a bare input takes border-control. */
+  input, textarea, select { border-color: var(--border-control); }
   /* Chrome fills an unchecked native box grey in dark mode, which reads as
      disabled. Draw it as an outline; the checked state stays native. */
   input:is([type="checkbox"], [type="radio"]):not(:checked, :indeterminate) {
@@ -445,6 +454,22 @@ textarea::placeholder {
   font-weight: 650;
   letter-spacing: -0.015em;
   color: var(--text-primary);
+}
+/* A scroller the fixed staged-changes bar can cover, but never the nav. */
+@utility pad-staged-bar {
+  padding-bottom: var(--staged-bar-space, 0px);
+  scroll-padding-bottom: calc(var(--staged-bar-space, 0px) + 0.75rem);
+}
+/* A scroller that fixed bottom bars (phone nav, staged changes) sit over:
+   its content ends clear of them and focus never lands underneath. The nav
+   height is reserved on phones only; the staged bar already includes it. */
+@utility pad-fixed-bars {
+  --fixed-bars: var(--staged-bar-space, 0px);
+  padding-bottom: var(--fixed-bars);
+  scroll-padding-bottom: calc(var(--fixed-bars) + 0.75rem);
+  @media (width < 40rem) {
+    --fixed-bars: max(var(--staged-bar-space, 0px), calc(var(--mobile-nav-h) + env(safe-area-inset-bottom)));
+  }
 }
 @utility tabular {
   font-variant-numeric: tabular-nums;

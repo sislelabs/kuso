@@ -233,7 +233,7 @@ export default function ReviewerPage() {
               onChange={(e) => setComment(e.target.value)}
               rows={5}
               aria-label="Comment"
-              className="mb-3 w-full rounded-md border border-[var(--border-default)] bg-input px-3 py-2 text-sm text-[var(--text-primary)] outline-none hover:border-[var(--border-strong)] focus-visible:border-[var(--focus)] focus-visible:ring-3 focus-visible:ring-[var(--focus)]/25"
+              className="mb-3 w-full rounded-md border bg-input px-3 py-2 text-sm text-[var(--text-primary)] outline-none hover:border-[var(--border-strong)] focus-visible:border-[var(--focus)] focus-visible:ring-3 focus-visible:ring-[var(--focus)]/25"
             />
             <div className="flex flex-col gap-2 sm:flex-row">
               <Button size="lg" className="flex-1" onClick={() => submit("approved")} disabled={submitting}>

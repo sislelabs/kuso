@@ -29,7 +29,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
         <main
           id="main"
           tabIndex={-1}
-          className="relative flex-1 overflow-y-auto [scrollbar-gutter:stable] bg-[var(--bg-primary)] pb-[max(var(--staged-bar-space,0px),calc(3.5rem+env(safe-area-inset-bottom)))] outline-none sm:pb-[var(--staged-bar-space,0px)]"
+          className="relative flex-1 overflow-y-auto [scrollbar-gutter:stable] bg-[var(--bg-primary)] pad-fixed-bars outline-none"
         >
           <Suspense fallback={null}>{children}</Suspense>
         </main>

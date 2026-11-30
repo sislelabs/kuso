@@ -46,7 +46,7 @@ export const RawEnvEditor = forwardRef<
       <div
         className={cn(
           "flex overflow-hidden rounded-md border bg-[var(--bg-secondary)]",
-          errors.length ? "border-[var(--error)]/60" : "border-[var(--border-subtle)] focus-within:border-[var(--border-strong)]",
+          errors.length ? "border-[var(--error)]/60" : "border-control focus-within:border-[var(--focus)]",
         )}
       >
         <div

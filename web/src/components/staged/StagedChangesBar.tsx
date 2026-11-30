@@ -37,9 +37,10 @@ function useStickyBarMounted(): boolean {
 
 // --staged-bar-space is the room the fixed bar takes at the bottom of the
 // viewport (0 while it's hidden). Scroll containers it can overlap pad
-// their end by it: pb-[var(--staged-bar-space,0px)].
+// and scroll-pad their end by it with the pad-fixed-bars utility.
+// Other fixed bars (the nodes save bar) reserve theirs the same way.
 const SPACE_VAR = "--staged-bar-space";
-function useReserveSpace(el: HTMLElement | null) {
+export function useReserveBarSpace(el: HTMLElement | null) {
   useEffect(() => {
     if (!el) return;
     const root = document.documentElement;
@@ -118,7 +119,7 @@ export function StagedChangesBar({
     return () => window.removeEventListener("keydown", onKey);
   }, [changes, canWrite, hidden]);
 
-  useReserveSpace(placement === "fixed" && !hidden && changes > 0 ? fixedEl : null);
+  useReserveBarSpace(placement === "fixed" && !hidden && changes > 0 ? fixedEl : null);
   useKeepFocusClear(!hidden && changes > 0 ? barEl : null);
   useAnnounceChange(String(changes), (n) => (n === "0" ? "No staged changes" : `${n} staged ${n === "1" ? "change" : "changes"}`), !hidden);
 
@@ -133,7 +134,7 @@ export function StagedChangesBar({
             // On phones the fixed bar clears the bottom nav and the service
             // page's action bar above it instead of covering their buttons.
             placement === "fixed"
-              ? "fixed inset-x-0 bottom-[calc(7rem+env(safe-area-inset-bottom))] sm:bottom-4"
+              ? "fixed inset-x-0 bottom-[calc(var(--mobile-nav-h)*2+env(safe-area-inset-bottom))] sm:bottom-4"
               : "sticky bottom-3",
             className,
           )}

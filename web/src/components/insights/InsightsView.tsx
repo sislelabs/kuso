@@ -439,7 +439,7 @@ function ServiceRail({
         <ChevronDown aria-hidden className={cn("size-4 text-[var(--text-tertiary)] transition-transform", open && "rotate-180")} />
       </button>
       <div className="p-2.5">
-        <label className="flex h-8 items-center gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2.5 text-[var(--text-tertiary)] focus-within:ring-2 focus-within:ring-[var(--ring)]">
+        <label className="flex h-8 items-center gap-2 rounded-md border border-control bg-[var(--bg-primary)] px-2.5 text-[var(--text-tertiary)] focus-within:ring-2 focus-within:ring-[var(--ring)]">
           <Search className="size-3.5 shrink-0" aria-hidden />
           <input
             value={q}

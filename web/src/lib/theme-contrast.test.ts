@@ -33,7 +33,7 @@ function resolver(vars: Record<string, string>) {
 const SURFACES = ["bg-primary", "bg-secondary", "bg-tertiary", "bg-elevated", "canvas-bg"];
 const TEXT = ["text-primary", "text-secondary", "text-tertiary", "muted-foreground", "accent", "link", "success", "warning", "error", "building", "info", "destructive", "text-placeholder"];
 // btn-primary-bg: the primary button must stand out from the page as a shape, not only by its label.
-const NON_TEXT = ["border-strong", "focus", "selected-border", "btn-primary-bg"];
+const NON_TEXT = ["border-strong", "border-control", "focus", "selected-border", "btn-primary-bg"];
 // Canvas wires carry meaning (which service reads which addon), so they
 // need 3:1 against the canvas ground they're drawn on.
 const WIRES = ["edge-addon", "edge-ref", "edge-lit"];
@@ -100,6 +100,10 @@ for (const [theme, vars] of [["light", root], ["dark", { ...root, ...tokens(".da
     });
     it.each(NON_TEXT)("--%s reaches 3:1 on every surface", (tok) => {
       for (const s of SURFACES) expect(contrastRatio(get(tok), get(s)), `${tok} on ${s}`).toBeGreaterThanOrEqual(3);
+    });
+    it("--border-control reaches 3:1 on popovers, cards and the field fill", () => {
+      for (const s of ["popover", "card", "input"])
+        expect(contrastRatio(get("border-control"), get(s)), `border-control on ${s}`).toBeGreaterThanOrEqual(3);
     });
     it.each(WIRES)("--%s reaches 3:1 on the canvas", (tok) => {
       expect(contrastRatio(get(tok), get("canvas-bg"))).toBeGreaterThanOrEqual(3);
