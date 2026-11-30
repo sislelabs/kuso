@@ -131,6 +131,10 @@ func (i *Issuer) Middleware(skip ...string) func(http.Handler) http.Handler {
 				return
 			}
 			i.ResolvePermissions(r.Context(), claims)
+			if err := CheckTokenScope(r, claims); err != nil {
+				httperr.Write(w, http.StatusForbidden, "forbidden: "+err.Error())
+				return
+			}
 			if i.seen != nil {
 				i.seen(claims)
 			}
@@ -170,7 +174,15 @@ func (i *Issuer) CheckRevoked(ctx context.Context, c *Claims) bool {
 // for the same reason they must call CheckRevoked: a stale-claims
 // bypass on those surfaces would undo the per-request model.
 func (i *Issuer) ResolvePermissions(ctx context.Context, c *Claims) {
-	if i.resolvePerms == nil || c == nil {
+	if c == nil {
+		return
+	}
+	// Instance permissions are never in a scope, whoever owns the token.
+	if c.Scope != nil {
+		c.Permissions = []string{}
+		return
+	}
+	if i.resolvePerms == nil {
 		return
 	}
 	if perms, ok := i.resolvePerms(ctx, c); ok {

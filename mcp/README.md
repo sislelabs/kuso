@@ -55,7 +55,16 @@ is to investigate rather than to ship. To grant write access, remove
 `"args": ["--read-only"]`. The flag lives in `args`; it is NOT settable
 through `env`. Note the kuso token's own permissions still apply on
 top — read-only mode narrows what the *tools* will do, not what the
-token can.
+token can. To limit the token itself, use a scoped one; it is the
+recommended credential for an agent:
+
+```bash
+kuso token create --name mcp --access read            # investigate only
+kuso token create --name mcp --access deploy --project shop
+```
+
+A `read` or `deploy` token is refused by the tools that need more:
+`get_env`, `sql_query`, `set_env`, `run`, config plan/apply.
 
 ## Tool surface
 

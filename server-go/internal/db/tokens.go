@@ -19,6 +19,9 @@ type Token struct {
 	LastUsed  sql.NullTime
 	LastIP    sql.NullString
 	CreatedAt time.Time
+	// Scope is the token's scope as JSON, "" for full access. Display only:
+	// the signed claim is what's enforced.
+	Scope string
 }
 
 // CreateToken inserts a new Token row. The token's value lives only in
@@ -33,9 +36,9 @@ func (d *DB) CreateToken(ctx context.Context, t *Token) error {
 		t.CreatedAt = now.Time
 	}
 	_, err := d.ExecContext(ctx, `
-INSERT INTO "Token" (id, name, "userId", "expiresAt", "isActive", role, groups, "createdAt", "updatedAt")
-VALUES ($1, $2, $3, $4, $5, '', '', $6, $7)`,
-		t.ID, t.Name, t.UserID, prismaAt(t.ExpiresAt), t.IsActive, prismaAt(t.CreatedAt), now,
+INSERT INTO "Token" (id, name, "userId", "expiresAt", "isActive", role, groups, "createdAt", "updatedAt", scope)
+VALUES ($1, $2, $3, $4, $5, '', '', $6, $7, $8)`,
+		t.ID, t.Name, t.UserID, prismaAt(t.ExpiresAt), t.IsActive, prismaAt(t.CreatedAt), now, t.Scope,
 	)
 	if err != nil {
 		return fmt.Errorf("db: create token: %w", err)
@@ -46,7 +49,7 @@ VALUES ($1, $2, $3, $4, $5, '', '', $6, $7)`,
 // ListTokensForUser returns the user's tokens, newest first.
 func (d *DB) ListTokensForUser(ctx context.Context, userID string) ([]Token, error) {
 	rows, err := d.QueryContext(ctx, `
-SELECT id, name, "userId", "expiresAt", "isActive", "lastUsed", "lastIp", "createdAt"
+SELECT id, name, "userId", "expiresAt", "isActive", "lastUsed", "lastIp", "createdAt", scope
 FROM "Token" WHERE "userId" = $1 ORDER BY "createdAt" DESC`, userID)
 	if err != nil {
 		return nil, fmt.Errorf("db: list tokens: %w", err)
@@ -57,7 +60,7 @@ FROM "Token" WHERE "userId" = $1 ORDER BY "createdAt" DESC`, userID)
 		var t Token
 		var expiresAt, createdAt prismaTime
 		var lastUsed nullPrismaTime
-		if err := rows.Scan(&t.ID, &t.Name, &t.UserID, &expiresAt, &t.IsActive, &lastUsed, &t.LastIP, &createdAt); err != nil {
+		if err := rows.Scan(&t.ID, &t.Name, &t.UserID, &expiresAt, &t.IsActive, &lastUsed, &t.LastIP, &createdAt, &t.Scope); err != nil {
 			return nil, fmt.Errorf("db: scan token: %w", err)
 		}
 		t.ExpiresAt = expiresAt.Time
@@ -94,6 +97,7 @@ type AdminToken struct {
 	IsActive  bool
 	LastUsed  sql.NullTime
 	CreatedAt time.Time
+	Scope     string
 }
 
 // ListAllTokens returns every token row joined with the owner's
@@ -101,7 +105,7 @@ type AdminToken struct {
 // management page reads.
 func (d *DB) ListAllTokens(ctx context.Context) ([]AdminToken, error) {
 	rows, err := d.QueryContext(ctx, `
-SELECT t.id, t.name, t."userId", u.username, u.email, t."expiresAt", t."isActive", t."lastUsed", t."createdAt"
+SELECT t.id, t.name, t."userId", u.username, u.email, t."expiresAt", t."isActive", t."lastUsed", t."createdAt", t.scope
 FROM "Token" t JOIN "User" u ON u.id = t."userId"
 ORDER BY t."createdAt" DESC`)
 	if err != nil {
@@ -113,7 +117,7 @@ ORDER BY t."createdAt" DESC`)
 		var a AdminToken
 		var expiresAt, createdAt prismaTime
 		var lastUsed nullPrismaTime
-		if err := rows.Scan(&a.ID, &a.Name, &a.UserID, &a.Username, &a.Email, &expiresAt, &a.IsActive, &lastUsed, &createdAt); err != nil {
+		if err := rows.Scan(&a.ID, &a.Name, &a.UserID, &a.Username, &a.Email, &expiresAt, &a.IsActive, &lastUsed, &createdAt, &a.Scope); err != nil {
 			return nil, err
 		}
 		a.ExpiresAt = expiresAt.Time

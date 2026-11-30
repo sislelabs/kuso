@@ -1,9 +1,16 @@
 import { api } from "@/lib/api-client";
+import {
+  assertScopeApplied,
+  FULL_SCOPE,
+  scopeRequest,
+  type TokenScope,
+  type TokenScopeFields,
+} from "@/features/profile/token-scope";
 
 // Admin-scope token routes (server-go handlers/tokens_admin.go), gated
 // on user:write. Self-service tokens stay in features/profile.
 
-export interface AdminTokenRow {
+export interface AdminTokenRow extends TokenScopeFields {
   id: string;
   name: string;
   createdAt: string;
@@ -12,7 +19,7 @@ export interface AdminTokenRow {
   user: { id: string; username: string; email: string };
 }
 
-export interface IssuedToken {
+export interface IssuedToken extends TokenScopeFields {
   name: string;
   token: string;
   expiresAt: string;
@@ -35,12 +42,14 @@ export async function listAllTokens(): Promise<AdminTokenRow[]> {
 export async function issueTokenForUser(
   userId: string,
   name: string,
-  expiresAt: string
+  expiresAt: string,
+  scope: TokenScope = FULL_SCOPE
 ): Promise<IssuedToken> {
-  return api<IssuedToken>(`/api/tokens/user/${encodeURIComponent(userId)}`, {
+  const issued = await api<IssuedToken>(`/api/tokens/user/${encodeURIComponent(userId)}`, {
     method: "POST",
-    body: { name, expiresAt },
+    body: { name, expiresAt, ...scopeRequest(scope) },
   });
+  return assertScopeApplied(scope, issued);
 }
 
 export async function revokeAnyToken(id: string): Promise<void> {
