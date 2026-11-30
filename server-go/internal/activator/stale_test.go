@@ -326,6 +326,9 @@ func newStaleFixture(t *testing.T, serveStale bool) *staleFixture {
 		return true, nil, nil
 	})
 	f.a = New(&kube.Client{Clientset: cs, Dynamic: dyn}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	// The fake client doesn't check resourceVersion, so a background
+	// activity stamp would overwrite the spec edits tests make.
+	f.a.lastStamp[staleNS+"/"+staleEnv] = time.Now().Add(time.Hour)
 	f.a.holdTimeout = 300 * time.Millisecond
 	f.a.proxyTransport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		r.URL.Scheme, r.URL.Host = upURL.Scheme, upURL.Host
