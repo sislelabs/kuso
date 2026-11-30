@@ -56,3 +56,11 @@ kuso incident-agent set-discord --bot-token-file - --channel <id> [--dry-run]
 kuso incident feedback <id> --text "…"            # records a reply; never approves a fix
 kuso health orphans delete --kind orphan_addon_pvc --namespace ns --name n [--dry-run]   # data is gone
 ```
+
+## Environment-limited tokens
+
+```bash
+kuso token create --name agent --project shop --env staging
+```
+
+`--env non-production` is everything but production. Such a token is refused anything production shares: service settings, domains, addons, the shell, and builds of a branch production deploys.

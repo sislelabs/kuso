@@ -48,3 +48,17 @@ spec:
 ```
 
 The user must create the source Secret with `DATABASE_URL=postgres://...` and configure the S3 bucket (`kuso backup settings set`, or Settings → Backups in the UI). Without it, the CronJob installs but every run fails — `kuso addon-backup list` and `kuso backup health` will tell you. Uses `pg_dump --no-owner --no-acl`, which is what managed providers recommend.
+
+## Service volumes
+
+```bash
+kuso service volume backup status <p> <s>
+kuso service volume backup enable <p> <s> <vol> --schedule '30 2 * * *' --retention 14
+kuso service volume backup run <p> <s> <vol> --wait
+kuso service volume backup list <p> <s> <vol>
+kuso service volume backup restore <p> <s> <vol> <key> --into <new-vol> --wait
+```
+
+- `--into` touches nothing in use. In place (`--confirm <vol>`) stops the service and replaces every file; only when the user asked.
+- A live copy marked `changed` may hold a torn SQLite file; `--stop` gives a clean one (brief outage).
+- `kuso addon-backup` does not cover service volumes.
