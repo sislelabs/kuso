@@ -1931,6 +1931,11 @@ func main() {
 				goSafe(logger, "credential-recovery", func() {
 					addonSvc.RunCredentialRecovery(workCtx, logger.With("component", "credential-recovery"))
 				})
+				goSafe(logger, "collation-watch", func() {
+					addonSvc.RunCollationWatch(workCtx, logger.With("component", "collation-watch"), func(project, addon, databases string) {
+						notifyDisp.Emit(notify.AddonCollationChanged(project, addon, databases))
+					})
+				})
 			}
 			if upgradeSvc != nil {
 				goSafe(logger, "addon-upgrade", func() { upgradeSvc.Run(workCtx) })
