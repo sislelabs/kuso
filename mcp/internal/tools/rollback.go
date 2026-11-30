@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -34,6 +35,7 @@ type listBuildsArgs struct {
 	Project string `json:"project" jsonschema:"project name"`
 	Service string `json:"service" jsonschema:"service short name (no project prefix)"`
 	Limit   int    `json:"limit,omitempty" jsonschema:"max builds to return (default 10, max 50)"`
+	Offset  int    `json:"offset,omitempty" jsonschema:"skip this many newer builds (the next page is named in the result)"`
 }
 
 // listBuildsResult wraps the build list in an object — the MCP SDK
@@ -84,7 +86,7 @@ type rollbackArgs struct {
 }
 
 func registerRollback(server *mcp.Server, client *kusoclient.Client) {
-	mcp.AddTool(server, &mcp.Tool{
+	addTool(server, toolOpts{title: "List builds", effect: reads}, &mcp.Tool{
 		Name: "list_builds",
 		Description: "List recent builds for a service, newest first. Read-only. " +
 			"Use this to find a rollback target: pick a build with status=succeeded that " +
@@ -101,14 +103,21 @@ func registerRollback(server *mcp.Server, client *kusoclient.Client) {
 			limit = 50
 		}
 		var out []buildSummary
-		path := apiPath("api", "projects", args.Project, "services", args.Service, "builds")
-		if err := client.GetJSON(ctx, path, &out); err != nil {
+		q := url.Values{"limit": {strconv.Itoa(limit)}}
+		if args.Offset > 0 {
+			q.Set("offset", strconv.Itoa(args.Offset))
+		}
+		path := apiPath("api", "projects", args.Project, "services", args.Service, "builds") + "?" + q.Encode()
+		hdr, err := client.GetJSONHeader(ctx, path, &out)
+		if err != nil {
 			return nil, listBuildsResult{}, fmt.Errorf("list builds: %w", err)
 		}
-		more := len(out) > limit
-		if more {
-			out = out[:limit]
+		next := hdr.Get("X-Kuso-Next-Offset")
+		if len(out) > limit {
+			// A server without paging answers with everything.
+			out, next = out[:limit], strconv.Itoa(args.Offset+limit)
 		}
+		more := next != ""
 		var b strings.Builder
 		if len(out) == 0 {
 			b.WriteString("No builds found for this service.")
@@ -128,7 +137,7 @@ func registerRollback(server *mcp.Server, client *kusoclient.Client) {
 				b.WriteString("\n")
 			}
 			if more {
-				fmt.Fprintf(&b, "Older builds exist beyond these %d; raise limit (max 50) to see them.\n", len(out))
+				fmt.Fprintf(&b, "[truncated: older builds exist; pass offset=%s for the next page]\n", next)
 			}
 			b.WriteString("Only a build with status=succeeded can be a rollback target.")
 		}
@@ -140,7 +149,7 @@ func registerRollback(server *mcp.Server, client *kusoclient.Client) {
 		}, listBuildsResult{Builds: out, More: more}, nil
 	})
 
-	mcp.AddTool(server, &mcp.Tool{
+	addTool(server, toolOpts{title: "Roll back", effect: overwrite, idempotent: true, structured: true}, &mcp.Tool{
 		Name: "rollback",
 		Description: "Roll an environment back to a previous build's image. REQUIRES confirm=true — " +
 			"this re-points a LIVE environment at an older image and is a production deploy in its own " +

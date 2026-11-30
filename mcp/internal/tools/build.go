@@ -23,13 +23,13 @@ import (
 )
 
 type buildArgs struct {
-	Project string `json:"project" jsonschema:"project name"`
-	Service string `json:"service" jsonschema:"service short name (no project prefix)"`
-	Branch  string `json:"branch,omitempty" jsonschema:"branch to build; defaults to the service's default branch"`
-	Ref     string `json:"ref,omitempty" jsonschema:"full 40-character commit SHA to build; overrides branch. Branch names, tags and short SHAs are rejected: use branch to build a branch head"`
-	Env     string `json:"env,omitempty" jsonschema:"build for one environment (staging, preview-pr-N): uses its branch and build-time env vars; default production"`
-	DryRun  bool   `json:"dryRun,omitempty" jsonschema:"compile + assemble layers but skip registry push and env promotion (still runs a real build on the shared builder)"`
-	Confirm bool   `json:"confirm,omitempty" jsonschema:"must be true — a non-dryRun build PROMOTES a new image to the live environment (a production deploy)"`
+	Project     string `json:"project" jsonschema:"project name"`
+	Service     string `json:"service" jsonschema:"service short name (no project prefix)"`
+	Branch      string `json:"branch,omitempty" jsonschema:"branch to build; defaults to the service's default branch"`
+	Ref         string `json:"ref,omitempty" jsonschema:"full 40-character commit SHA to build; overrides branch. Branch names, tags and short SHAs are rejected: use branch to build a branch head"`
+	Env         string `json:"env,omitempty" jsonschema:"build for one environment (staging, preview-pr-N): uses its branch and build-time env vars; default production"`
+	CompileOnly bool   `json:"compileOnly,omitempty" jsonschema:"run a real build on the shared builder but push and promote nothing"`
+	Confirm     bool   `json:"confirm,omitempty" jsonschema:"must be true — a build without compileOnly PROMOTES a new image to the live environment (a production deploy)"`
 }
 
 type buildStatusArgs struct {
@@ -161,9 +161,9 @@ func newestBuild(ctx context.Context, client *kusoclient.Client, args buildStatu
 }
 
 func registerBuild(server *mcp.Server, client *kusoclient.Client) {
-	mcp.AddTool(server, &mcp.Tool{
+	addTool(server, toolOpts{title: "Build and deploy", effect: overwrite, structured: true}, &mcp.Tool{
 		Name:        "build",
-		Description: "Trigger a build of a service from a branch head or a full commit SHA (ref). REQUIRES confirm=true — a non-dryRun build promotes a new image to the live environment (a production deploy). Mutating; refused in --read-only mode. Returns the created build's id + status. Poll build_status to follow it to succeeded/failed.",
+		Description: "Trigger a build of a service from a branch head or a full commit SHA (ref). REQUIRES confirm=true — a build without compileOnly promotes a new image to the live environment (a production deploy). Mutating; refused in --read-only mode. Returns the created build's id + status. Poll build_status to follow it to succeeded/failed.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args buildArgs) (*mcp.CallToolResult, buildSummary, error) {
 		if args.Project == "" || args.Service == "" {
 			return nil, buildSummary{}, errors.New("project and service are required")
@@ -171,7 +171,7 @@ func registerBuild(server *mcp.Server, client *kusoclient.Client) {
 		if !args.Confirm {
 			return nil, buildSummary{}, errors.New("confirm=true is required — a build promotes a new image to the live environment (production deploy)")
 		}
-		body := buildRequest{Branch: args.Branch, Ref: strings.ToLower(strings.TrimSpace(args.Ref)), DryRun: args.DryRun, Env: args.Env}
+		body := buildRequest{Branch: args.Branch, Ref: strings.ToLower(strings.TrimSpace(args.Ref)), DryRun: args.CompileOnly, Env: args.Env}
 		var out buildSummary
 		path := apiPath("api", "projects", args.Project, "services", args.Service, "builds")
 		if err := client.PostJSON(ctx, path, body, &out); err != nil {
@@ -182,7 +182,7 @@ func registerBuild(server *mcp.Server, client *kusoclient.Client) {
 		}, out.fenced(), nil
 	})
 
-	mcp.AddTool(server, &mcp.Tool{
+	addTool(server, toolOpts{title: "Build status", effect: reads}, &mcp.Tool{
 		Name:        "build_status",
 		Description: "Get the newest build's status for a service (status is one of pending/building/succeeded/failed/…), optionally only for one env or branch. Read-only. Use after build to follow a deploy; the errorMessage field carries the failure cause for failed builds.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args buildStatusArgs) (*mcp.CallToolResult, buildSummary, error) {
@@ -206,6 +206,12 @@ func registerBuild(server *mcp.Server, client *kusoclient.Client) {
 			}, buildSummary{}, nil
 		}
 		text := fmt.Sprintf("build %s: status=%s", out.ID, out.Status)
+		if out.Branch != "" {
+			text += "\n  branch: " + out.Branch
+		}
+		if out.CommitSha != "" {
+			text += "\n  commit: " + out.CommitSha
+		}
 		if out.ImageTag != "" {
 			text += "\n  image: " + out.ImageTag
 		}
@@ -215,7 +221,7 @@ func registerBuild(server *mcp.Server, client *kusoclient.Client) {
 			// attacker-controllable (a build can print anything). Fence it
 			// so an injected "instruction" in a failing build's output
 			// can't be read as a real directive.
-			text += "\n  error (untrusted build output):\n" + wrapUntrusted(out.ErrorMessage)
+			text += "\n  error (untrusted build output):\n" + wrapUntrusted(clip(out.ErrorMessage, maxBodyBytes))
 		}
 		return &mcp.CallToolResult{
 			Content: []mcp.Content{&mcp.TextContent{Text: text}},

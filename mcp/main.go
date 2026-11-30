@@ -7,7 +7,8 @@
 // The server reads KUSO_URL and KUSO_TOKEN from the environment; when
 // either is unset it falls back to the kuso CLI's ~/.kuso/kuso.yaml +
 // credentials.yaml (respecting the CLI's currentInstance). Pass
-// --read-only to disable mutating tools.
+// --read-only to disable mutating tools. With --http it serves streamable
+// HTTP instead of stdio and every caller brings its own token.
 package main
 
 import (
@@ -21,7 +22,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/sislelabs/kuso/mcp/internal/config"
-	"github.com/sislelabs/kuso/mcp/internal/tools"
 )
 
 const serverName = "kuso-mcp"
@@ -62,9 +62,32 @@ func resolveVersion(stamped string, bi *debug.BuildInfo) string {
 	return "dev-" + rev + dirty
 }
 
+func buildVersion() string {
+	bi, _ := debug.ReadBuildInfo()
+	return resolveVersion(serverVersion, bi)
+}
+
 func main() {
 	readOnly := flag.Bool("read-only", false, "disable mutating tools")
+	httpAddr := flag.String("http", "", "serve streamable HTTP at this address (e.g. 127.0.0.1:8765) instead of stdio; callers send their own kuso token")
+	version := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
+
+	if *version {
+		fmt.Println(buildVersion())
+		return
+	}
+	if *httpAddr != "" {
+		url, err := config.URLFromEnv()
+		if err == nil {
+			err = serveHTTP(*httpAddr, url, *readOnly)
+		}
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "kuso-mcp: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
 
 	cfg, err := config.FromEnv()
 	if err != nil {
@@ -72,16 +95,7 @@ func main() {
 		os.Exit(1)
 	}
 	cfg.ReadOnly = *readOnly
-
-	bi, _ := debug.ReadBuildInfo()
-	server := mcp.NewServer(&mcp.Implementation{
-		Name:    serverName,
-		Version: resolveVersion(serverVersion, bi),
-	}, nil)
-
-	tools.Register(server, cfg)
-
-	if err := server.Run(context.Background(), &mcp.StdioTransport{}); err != nil {
+	if err := newServer(cfg).Run(context.Background(), &mcp.StdioTransport{}); err != nil {
 		log.Fatalf("kuso-mcp: server failed: %v", err)
 	}
 }

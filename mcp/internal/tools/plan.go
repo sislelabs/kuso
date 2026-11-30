@@ -123,7 +123,7 @@ func writePlanSections(b *strings.Builder, p planResult) {
 			if f.Destructive && !c.NotApplied {
 				mark = "  [DESTRUCTIVE]"
 			}
-			fmt.Fprintf(b, "    %s: %s → %s%s\n", f.Field, f.From, f.To, mark)
+			fmt.Fprintf(b, "    %s: %s → %s%s\n", f.Field, clip(f.From, 400), clip(f.To, 400), mark)
 		}
 	}
 	for _, wd := range p.WouldDelete {
@@ -138,8 +138,8 @@ func writePlanSections(b *strings.Builder, p planResult) {
 }
 
 func registerPlan(server *mcp.Server, client *kusoclient.Client) {
-	mcp.AddTool(server, &mcp.Tool{
-		Name: "plan",
+	addTool(server, toolOpts{title: "Plan kuso.yml", effect: reads}, &mcp.Tool{
+		Name:        "plan",
 		Description: "Diff a desired-state kuso.yml against a live project. Returns the set of services/addons/crons that would be created, updated, or deleted by an apply, plus wouldDelete: live resources absent from the YAML that a prune: true apply would remove. changes carries the field-level diff; fields marked destructive (volume or domain removal, release hook cleared, scale to 0) lose data or traffic, and apply needs confirm=true for them. Read-only — does NOT mutate the cluster. Use this before calling apply to see the blast radius.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args planArgs) (*mcp.CallToolResult, planResult, error) {
 		if args.Project == "" {
