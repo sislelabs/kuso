@@ -208,7 +208,18 @@ func (r *Reconciler) Apply(ctx context.Context, plan *Plan, f *File, opts ApplyO
 	//   - create: there is nothing stored to keep — the whole create is
 	//     refused with an error naming the offending keys.
 	skippedCreate := map[string]bool{}
+	refused := map[string]string{}
+	for _, e := range plan.Errors {
+		if e.Op != "env" {
+			refused[e.Resource] = e.Message
+		}
+	}
 	for _, name := range plan.ServicesToCreate {
+		if msg := refused["service:"+name]; msg != "" {
+			skippedCreate[name] = true
+			out.Errors = append(out.Errors, StepError{Resource: "service:" + name, Op: "create", Message: msg})
+			continue
+		}
 		if keys := maskedEnvKeys(desiredSvcs[name].Env); len(keys) > 0 {
 			skippedCreate[name] = true
 			out.Errors = append(out.Errors, StepError{
@@ -228,6 +239,10 @@ func (r *Reconciler) Apply(ctx context.Context, plan *Plan, f *File, opts ApplyO
 		}
 	}
 	for _, name := range plan.ServicesToUpdate {
+		if msg := refused["service:"+name]; msg != "" {
+			out.Errors = append(out.Errors, StepError{Resource: "service:" + name, Op: "update", Message: msg})
+			continue
+		}
 		// A PlanFor plan carries the minimal patch (only differing
 		// fields); a hand-built plan falls back to the full declarative
 		// request.
@@ -344,9 +359,12 @@ func serviceCreateReq(s ServiceSpec) projects.CreateServiceRequest {
 	}
 	if s.Scale != nil {
 		req.Scale = &projects.ServiceScale{
-			Min: s.Scale.Min, Max: s.Scale.Max, TargetCPU: s.Scale.TargetCPU,
+			Max: s.Scale.Max, TargetCPU: s.Scale.TargetCPU,
 			ScaleUpStabilizationSeconds: s.Scale.ScaleUpStabilizationSeconds, ScaleUpPods: s.Scale.ScaleUpPods,
 			ScaleUpPercent: s.Scale.ScaleUpPercent, ScaleDownStabilizationSeconds: s.Scale.ScaleDownStabilizationSeconds,
+		}
+		if s.Scale.Min != nil {
+			req.Scale.Min = *s.Scale.Min
 		}
 	}
 	if s.Sleep != nil {
@@ -428,23 +446,37 @@ func servicePatchReq(s ServiceSpec) projects.PatchServiceRequest {
 
 	domains := make([]projects.ServiceDomain, 0, len(s.Domains))
 	for _, d := range s.Domains {
+		d.Host = strings.ToLower(strings.TrimSpace(d.Host))
 		domains = append(domains, projects.ServiceDomain(d))
 	}
 
-	// An omitted scale: block resets to AddService's defaults (min 1,
-	// max 5, targetCPU 70) — not to zeros, which would be min=0, i.e.
-	// scale-to-zero. Omitted speed keys clear the override: -1 for a
-	// window (0 is a real value there), 0 for pods/percent.
+	// Omitted scale keys reset to the create defaults, not to zeros (min 0
+	// is scale-to-zero). diffServiceSpec lowers the max for a service with
+	// a single-writer volume. Omitted speed keys clear the override: -1 for
+	// a window (0 is a real value there), 0 for pods/percent.
+	minReplicas, maxReplicas, targetCPU := 1, 5, 70
+	if s.Scale != nil {
+		if s.Scale.Min != nil {
+			minReplicas = *s.Scale.Min
+		}
+		maxReplicas = max(maxReplicas, minReplicas)
+		if s.Scale.Max > 0 {
+			maxReplicas = s.Scale.Max
+		}
+		if s.Scale.TargetCPU > 0 {
+			targetCPU = s.Scale.TargetCPU
+		}
+	}
 	scale := &projects.PatchScaleRequest{
+		Min:                           &minReplicas,
+		Max:                           &maxReplicas,
+		TargetCPU:                     &targetCPU,
 		ScaleUpStabilizationSeconds:   intPtrAlways(-1),
 		ScaleUpPods:                   intPtrAlways(0),
 		ScaleUpPercent:                intPtrAlways(0),
 		ScaleDownStabilizationSeconds: intPtrAlways(-1),
 	}
 	if s.Scale != nil {
-		scale.Min = intPtrAlways(s.Scale.Min)
-		scale.Max = intPtrAlways(s.Scale.Max)
-		scale.TargetCPU = intPtrAlways(s.Scale.TargetCPU)
 		if v := s.Scale.ScaleUpStabilizationSeconds; v != nil {
 			scale.ScaleUpStabilizationSeconds = intPtrAlways(*v)
 		}
@@ -453,10 +485,6 @@ func servicePatchReq(s ServiceSpec) projects.PatchServiceRequest {
 		}
 		scale.ScaleUpPods = intPtrAlways(s.Scale.ScaleUpPods)
 		scale.ScaleUpPercent = intPtrAlways(s.Scale.ScaleUpPercent)
-	} else {
-		scale.Min = intPtrAlways(1)
-		scale.Max = intPtrAlways(5)
-		scale.TargetCPU = intPtrAlways(70)
 	}
 
 	sleep := &projects.PatchSleepRequest{}
@@ -466,7 +494,9 @@ func servicePatchReq(s ServiceSpec) projects.PatchServiceRequest {
 		nonProd := ""
 		if s.Sleep != nil {
 			enabled = s.Sleep.Enabled
-			after = s.Sleep.AfterMinutes
+			if s.Sleep.AfterMinutes > 0 {
+				after = s.Sleep.AfterMinutes
+			}
 			nonProd = s.Sleep.NonProduction
 		}
 		sleep.Enabled = &enabled

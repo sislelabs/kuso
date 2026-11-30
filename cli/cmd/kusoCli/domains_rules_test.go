@@ -18,7 +18,7 @@ func TestDomainRuleFlags(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, _ := json.Marshal(req)
-	want := `{"host":"","tls":false,"path":"/api","stripPath":true,"headers":{"Cache-Control":"no-store","X-Frame-Options":"DENY"},"replace":true}`
+	want := `{"host":"","path":"/api","stripPath":true,"headers":{"Cache-Control":"no-store","X-Frame-Options":"DENY"},"replace":true}`
 	if string(b) != want {
 		t.Errorf("body = %s\nwant   %s", b, want)
 	}

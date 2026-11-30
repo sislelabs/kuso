@@ -418,10 +418,10 @@ func (s *Service) replayServiceDomains(ctx context.Context, project, service str
 	wantHosts := make(map[string]bool, len(want))
 	for _, d := range want {
 		wantHosts[strings.ToLower(d.Host)] = true
-		if have, ok := cur[strings.ToLower(d.Host)]; ok && have.TLS == d.TLS && have.TLSSecret == d.TLSSecret && have.KusoDomainRules.Equal(d.KusoDomainRules) {
+		if have, ok := cur[strings.ToLower(d.Host)]; ok && have.TLSSecret == d.TLSSecret && have.KusoDomainRules.Equal(d.KusoDomainRules) {
 			continue
 		}
-		if _, err := s.AddDomain(ctx, project, service, AddDomainRequest{Host: d.Host, TLS: d.TLS, TLSSecret: d.TLSSecret, KusoDomainRules: d.KusoDomainRules, Replace: true}); err != nil {
+		if _, err := s.AddDomain(ctx, project, service, AddDomainRequest{Host: d.Host, TLSSecret: d.TLSSecret, KusoDomainRules: d.KusoDomainRules, Replace: true}); err != nil {
 			return err
 		}
 	}
