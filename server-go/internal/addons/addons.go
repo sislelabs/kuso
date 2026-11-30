@@ -43,6 +43,9 @@ type Service struct {
 	// Optional: nil → no history recorded (CLI / tests).
 	RecordRevision func(ctx context.Context, project, kind, name, summary string, snapshot []byte)
 
+	// execFn replaces the pod exec in tests.
+	execFn func(ctx context.Context, ns, pod, container string, argv []string) (stdout, stderr string, err error)
+
 	// refreshMu serialises env refreshes per project (project -> *sync.Mutex).
 	refreshMu sync.Map
 
@@ -696,22 +699,9 @@ func (s *Service) Add(ctx context.Context, project string, req CreateAddonReques
 		if req.Kind != "postgres" {
 			return nil, fmt.Errorf("%w: useInstanceAddon only supports kind=postgres", ErrInvalid)
 		}
-		adminDSN, err := s.instanceAdminDSN(ctx, req.UseInstanceAddon)
-		if err != nil {
-			return nil, err
-		}
-		var dsn, pw string
-		// Re-assert the password of an existing conn Secret instead of
-		// minting one: an Add that loses the create race to an identical
-		// one would otherwise rotate the winner's role under its running
-		// pods. A re-add over a retained Secret keeps its password too.
-		keepPW := string(s.connSecretData(ctx, ns, connSecretName(fqn))["POSTGRES_PASSWORD"])
-		dsn, pw, createdInstanceDB, err = s.provisionInstanceAddonDB(ctx, adminDSN, project, req.Name, keepPW, 0)
+		createdInstanceDB, _, err = s.provisionInstanceConn(ctx, instanceConn{ns: ns, fqn: fqn, project: project, name: req.Name, instance: req.UseInstanceAddon})
 		if err != nil {
 			return nil, fmt.Errorf("provision instance addon db: %w", err)
-		}
-		if err := s.writeInstanceAddonConnSecret(ctx, ns, fqn, dsn, pw, s.instanceHasPooler(ctx, dsn)); err != nil {
-			return nil, fmt.Errorf("write conn secret: %w", err)
 		}
 	}
 	created, err := createAddon(ctx, s, ns, addon)
@@ -772,31 +762,16 @@ func (s *Service) Add(ctx context.Context, project string, req CreateAddonReques
 // (its CR is <project>-<addonShort>); instanceName is the shared instance the
 // clone points at (clone.Spec.UseInstanceAddon).
 //
-// Idempotent: if the <addon>-conn secret already exists we no-op, so a retry
-// of a partially-completed clone is safe (CREATE DATABASE / CREATE USER are
-// themselves idempotent, but skipping avoids minting a fresh password that
-// wouldn't match the surviving DB role).
+// Idempotent: the password of an existing <addon>-conn secret is re-asserted,
+// so a retry of a partially-completed clone is safe.
 func (s *Service) ProvisionInstanceAddon(ctx context.Context, project, addonShort, instanceName string) error {
 	ns := s.nsFor(ctx, project)
 	fqn := addonCRName(project, addonShort)
-	if _, err := s.Kube.Clientset.CoreV1().Secrets(ns).Get(ctx, connSecretName(fqn), metav1.GetOptions{}); err == nil {
-		// Conn secret already present — DB + role were provisioned on a
-		// prior run. Re-running would mint a new password that no longer
-		// matches the existing role, so leave it be.
-		return nil
-	} else if !apierrors.IsNotFound(err) {
-		return fmt.Errorf("preflight conn secret: %w", err)
-	}
-	adminDSN, err := s.instanceAdminDSN(ctx, instanceName)
-	if err != nil {
-		return err
-	}
-	dsn, pw, _, err := s.provisionInstanceAddonDB(ctx, adminDSN, project, addonShort, "", 0)
-	if err != nil {
+	if _, _, err := s.provisionInstanceConn(ctx, instanceConn{ns: ns, fqn: fqn, project: project, name: addonShort, instance: instanceName}); err != nil {
+		if errors.Is(err, ErrConflict) {
+			return err
+		}
 		return fmt.Errorf("%w: provision instance addon db: %w", ErrInvalid, err)
-	}
-	if err := s.writeInstanceAddonConnSecret(ctx, ns, fqn, dsn, pw, s.instanceHasPooler(ctx, dsn)); err != nil {
-		return fmt.Errorf("%w: write conn secret: %w", ErrInvalid, err)
 	}
 	return nil
 }

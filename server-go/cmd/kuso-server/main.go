@@ -1921,6 +1921,11 @@ func main() {
 			goSafe(logger, "clusterstate", func() {
 				(&clusterstate.Archiver{Kube: kubeClient, Namespace: *namespace, Logger: logger.With("component", "clusterstate")}).Run(workCtx)
 			})
+			if addonSvc != nil {
+				goSafe(logger, "credential-recovery", func() {
+					addonSvc.RunCredentialRecovery(workCtx, logger.With("component", "credential-recovery"))
+				})
+			}
 			if upgradeSvc != nil {
 				goSafe(logger, "addon-upgrade", func() { upgradeSvc.Run(workCtx) })
 			}

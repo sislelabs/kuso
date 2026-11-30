@@ -672,6 +672,16 @@ func OwnerRefForEnvironment(e *KusoEnvironment) metav1.OwnerReference {
 	}
 }
 
+// OwnerRefForAddon ties a Secret's lifetime to its addon CR.
+func OwnerRefForAddon(a *KusoAddon) metav1.OwnerReference {
+	return metav1.OwnerReference{
+		APIVersion: GroupName + "/" + Version,
+		Kind:       "KusoAddon",
+		Name:       a.Name,
+		UID:        a.UID,
+	}
+}
+
 // ProjectOwnerRefsForChild returns the KusoProject ownerReference to
 // stamp on a project-scoped child CR (KusoService / KusoAddon), gated on
 // namespace. Kubernetes ownerReferences CANNOT cross namespaces: the GC
