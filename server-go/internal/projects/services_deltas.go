@@ -50,6 +50,10 @@ type AddDomainRequest struct {
 	// TLSSecret names a pre-provisioned TLS secret; required for (and
 	// only valid with) wildcard hosts. See kube.KusoWildcardDomain.
 	TLSSecret string `json:"tlsSecret,omitempty"`
+	kube.KusoDomainRules
+	// Replace overwrites an existing entry for the host, rules included:
+	// without it a re-add that carries no rules is a duplicate.
+	Replace bool `json:"replace,omitempty"`
 }
 
 // AddDomain appends a domain to spec.domains, deduplicating by host.
@@ -84,10 +88,14 @@ func (s *Service) AddDomain(ctx context.Context, project, service string, req Ad
 		}
 	}
 
+	rules, err := normalizeDomainRules(host, req.KusoDomainRules)
+	if err != nil {
+		return nil, err
+	}
 	// Refuse a host another env already serves before writing anything;
 	// the production mirror below would otherwise reject it after the
 	// service spec was already saved.
-	if err := s.checkDomainsFree(ctx, project, service, nil, []ServiceDomain{{Host: host}}); err != nil {
+	if err := s.checkDomainsFree(ctx, project, service, nil, []ServiceDomain{{Host: host, KusoDomainRules: rules}}); err != nil {
 		return nil, err
 	}
 	ctx, rev := s.beginRevision(ctx)
@@ -111,17 +119,21 @@ func (s *Service) AddDomain(ctx context.Context, project, service string, req Ad
 				// The stored tls bit can't be false (the CRD defaults it
 				// to true and omitempty drops false), so it can't tell a
 				// re-add apart; only the secret can.
-				if svc.Spec.Domains[i].TLSSecret == req.TLSSecret {
+				cur := &svc.Spec.Domains[i]
+				sameRules := cur.KusoDomainRules.Equal(rules) || (rules.IsZero() && !req.Replace)
+				if cur.TLSSecret == req.TLSSecret && sameRules {
 					dupConflict = true
 					return kube.ErrAbortRetry
 				}
-				svc.Spec.Domains[i].TLS = req.TLS
-				svc.Spec.Domains[i].TLSSecret = req.TLSSecret
-				return nil
+				cur.TLS, cur.TLSSecret = req.TLS, req.TLSSecret
+				if !sameRules {
+					cur.KusoDomainRules = rules
+				}
+				return checkRedirectChains(serviceDomains(svc.Spec.Domains))
 			}
 		}
-		svc.Spec.Domains = append(svc.Spec.Domains, kube.KusoDomain{Host: host, TLS: req.TLS, TLSSecret: req.TLSSecret})
-		return nil
+		svc.Spec.Domains = append(svc.Spec.Domains, kube.KusoDomain{Host: host, TLS: req.TLS, TLSSecret: req.TLSSecret, KusoDomainRules: rules})
+		return checkRedirectChains(serviceDomains(svc.Spec.Domains))
 	})
 	if dupConflict {
 		return nil, fmt.Errorf("%w: domain %q already configured", ErrConflict, host)
@@ -141,7 +153,11 @@ func (s *Service) AddDomain(ctx context.Context, project, service string, req Ad
 	// the cross-env conflict check + computeTLSHosts. computeTLSHosts
 	// certifies every public FQDN regardless of the tls bit; a host that
 	// can't get a Let's Encrypt cert routes over plain HTTP only.
-	if _, perr := s.AddEnvDomain(ctx, project, service, "production", host, req.TLSSecret); perr != nil {
+	put := EnvDomain{Host: host, TLSSecret: req.TLSSecret}
+	if !wildcard && (req.Replace || !rules.IsZero()) {
+		put.Rules = &rules
+	}
+	if _, perr := s.PutEnvDomain(ctx, project, service, "production", put); perr != nil {
 		// A missing production env (rare: service mid-create) shouldn't
 		// fail the service-level write — the domain is recorded on the
 		// service and a later env reconcile/redeploy can re-mirror it.

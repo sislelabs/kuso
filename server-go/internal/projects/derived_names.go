@@ -415,8 +415,15 @@ func normalizeServiceDomains(in []ServiceDomain) ([]ServiceDomain, error) {
 		} else if !validHostname(host) {
 			return nil, fmt.Errorf("%w: %q is not a valid hostname", ErrInvalid, host)
 		}
-		d.Host = host
+		rules, err := normalizeDomainRules(host, d.KusoDomainRules)
+		if err != nil {
+			return nil, err
+		}
+		d.Host, d.KusoDomainRules = host, rules
 		out = append(out, d)
+	}
+	if err := checkRedirectChains(out); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -446,24 +453,29 @@ func unmaskBuildArgs(in, current map[string]string) (map[string]string, error) {
 	return out, nil
 }
 
-// checkDomainsFree refuses newly-added hosts that another env in the
-// project already serves, before anything is written — otherwise the
-// service spec would record a host the production mirror then rejects.
+// checkDomainsFree refuses newly-added hosts (or a new path of one) that
+// another env already serves, and rules this instance can't render, before
+// anything is written — otherwise the service spec would record a domain
+// the production mirror then rejects.
 func (s *Service) checkDomainsFree(ctx context.Context, project, service string, before []kube.KusoDomain, want []ServiceDomain) error {
-	had := make(map[string]bool, len(before))
+	had := make(map[hostClaim]bool, len(before))
 	for _, d := range before {
-		had[strings.ToLower(d.Host)] = true
+		had[hostClaim{strings.ToLower(d.Host), d.Path}] = true
 	}
-	var added []string
+	var added []hostClaim
+	rules := make([]kube.KusoDomainRules, 0, len(want))
 	for _, d := range want {
-		if !had[d.Host] {
-			added = append(added, d.Host)
+		if c := (hostClaim{d.Host, d.Path}); !had[c] {
+			added = append(added, c)
+		}
+		rules = append(rules, d.KusoDomainRules)
+	}
+	if len(added) > 0 {
+		if err := s.checkClaimedFree(ctx, project, envCRNameFor(project, service, "production"), added...); err != nil {
+			return err
 		}
 	}
-	if len(added) == 0 {
-		return nil
-	}
-	return s.checkClaimedHostsFree(ctx, project, envCRNameFor(project, service, "production"), added...)
+	return s.requireDomainMiddlewares(ctx, rules...)
 }
 
 // checkClaimedHostsFree is checkHostsFree for a host a user typed (a
@@ -475,10 +487,14 @@ func (s *Service) checkDomainsFree(ctx context.Context, project, service string,
 // project actually has; otherwise a project could take a future
 // project's main host first (SEC-5).
 func (s *Service) checkClaimedHostsFree(ctx context.Context, project, skipEnv string, hosts ...string) error {
+	return s.checkClaimedFree(ctx, project, skipEnv, rootClaims(hosts)...)
+}
+
+func (s *Service) checkClaimedFree(ctx context.Context, project, skipEnv string, claims ...hostClaim) error {
 	control := strings.ToLower(config.DefaultBaseDomain())
 	var groups map[string]bool
-	for _, h := range hosts {
-		h = strings.ToLower(strings.TrimSpace(h))
+	for _, c := range claims {
+		h := strings.ToLower(strings.TrimSpace(c.host))
 		env, ok := envSuffixLabel(h, project, control)
 		if !ok {
 			continue
@@ -499,7 +515,7 @@ func (s *Service) checkClaimedHostsFree(ctx context.Context, project, skipEnv st
 			return fmt.Errorf("%w: %q could be the main host of a project named %q; under the kuso instance domain use %s.%s or a name under it", ErrConflict, h, strings.TrimSuffix(h, "."+control), project, control)
 		}
 	}
-	return s.checkHostsFree(ctx, project, skipEnv, hosts...)
+	return s.checkFree(ctx, project, skipEnv, claims...)
 }
 
 // envSuffixLabel returns <env> when host is the single-label
@@ -530,9 +546,13 @@ func envSuffixLabel(host, project, control string) (string, bool) {
 // only hosts new to the env, so a host an env already holds is never
 // re-litigated.
 func (s *Service) checkHostsFree(ctx context.Context, project, skipEnv string, hosts ...string) error {
-	var check []string
-	for _, h := range hosts {
-		h = strings.ToLower(strings.TrimSpace(h))
+	return s.checkFree(ctx, project, skipEnv, rootClaims(hosts)...)
+}
+
+func (s *Service) checkFree(ctx context.Context, project, skipEnv string, claims ...hostClaim) error {
+	var check []hostClaim
+	for _, c := range claims {
+		h := strings.ToLower(strings.TrimSpace(c.host))
 		if h == "" {
 			continue
 		}
@@ -542,7 +562,7 @@ func (s *Service) checkHostsFree(ctx context.Context, project, skipEnv string, h
 		if err := s.refuseOtherProjectApex(ctx, h, project); err != nil {
 			return err
 		}
-		check = append(check, h)
+		check = append(check, hostClaim{h, c.path})
 	}
 	if len(check) == 0 {
 		return nil
@@ -551,8 +571,8 @@ func (s *Service) checkHostsFree(ctx context.Context, project, skipEnv string, h
 	if err != nil {
 		return fmt.Errorf("list envs for conflict check: %w", err)
 	}
-	for _, h := range check {
-		if err := hostConflict(envs, h, project, skipEnv); err != nil {
+	for _, c := range check {
+		if err := hostConflict(envs, c, project, skipEnv); err != nil {
 			return err
 		}
 	}
@@ -666,9 +686,11 @@ func wildcardCovers(pattern, host string) bool {
 }
 
 // hostConflict reports which env other than skipEnv serves a host that
-// overlaps host. Exact duplicates conflict cluster-wide; wildcard
-// coverage only across projects.
-func hostConflict(envs []kube.KusoEnvironment, host, project, skipEnv string) error {
+// overlaps host. Exact duplicates conflict cluster-wide, except that two
+// envs of one project may split a host by path; wildcard coverage
+// conflicts only across projects.
+func hostConflict(envs []kube.KusoEnvironment, claim hostClaim, project, skipEnv string) error {
+	host := claim.host
 	for i := range envs {
 		e := &envs[i]
 		if e.Name == skipEnv {
@@ -677,6 +699,13 @@ func hostConflict(envs []kube.KusoEnvironment, host, project, skipEnv string) er
 		sameProject := project != "" && e.Spec.Project == project
 		for _, x := range servedHosts(e) {
 			if strings.EqualFold(x, host) {
+				held := routeOf(e, x).Path
+				if sameProject && held != claim.path {
+					continue
+				}
+				if claim.path != "" && sameProject {
+					return fmt.Errorf("%w: %q is already served by env %q", ErrConflict, host+claim.path, e.Name)
+				}
 				return fmt.Errorf("%w: %q already on env %q", ErrConflict, host, e.Name)
 			}
 			if !sameProject && (wildcardCovers(x, host) || wildcardCovers(host, x)) {
@@ -726,7 +755,7 @@ func HostClaimProblems(envs []kube.KusoEnvironment) []string {
 				out = append(out, fmt.Sprintf("env %s: %v", e.Name, err))
 				continue
 			}
-			if err := hostConflict(envs, h, e.Spec.Project, e.Name); err != nil {
+			if err := hostConflict(envs, hostClaim{host: h}, e.Spec.Project, e.Name); err != nil {
 				out = append(out, fmt.Sprintf("env %s: %v", e.Name, err))
 			}
 		}

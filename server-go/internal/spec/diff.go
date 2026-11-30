@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 
@@ -418,8 +420,8 @@ func newEnvDiffer(ctx context.Context, k *kube.Client, ns, project string, svcs 
 			port = 8080
 		}
 		ref := projects.ServiceRef{FQN: s.Name, Port: port, NS: ns}
-		if len(s.Spec.Domains) > 0 && s.Spec.Domains[0].Host != "" {
-			ref.PublicHost, ref.PublicTLS = s.Spec.Domains[0].Host, projects.DomainServesTLS(s.Spec.Domains[0])
+		if dom, ok := kube.PublicDomain(s.Spec.Domains); ok {
+			ref.PublicHost, ref.PublicTLS = dom.Host, projects.DomainServesTLS(dom)
 		} else if e := prodEnv[s.Name]; e != nil && e.Spec.Host != "" {
 			ref.PublicHost, ref.PublicTLS = e.Spec.Host, e.Spec.TLSEnabled
 		}
@@ -709,15 +711,34 @@ func renderDomains(in []kube.KusoDomain) string {
 	}
 	parts := make([]string, 0, len(in))
 	for _, d := range in {
-		parts = append(parts, renderDomain(d.Host, false, d.TLSSecret))
+		parts = append(parts, renderDomain(d.Host, false, d.TLSSecret)+renderDomainRules(d.KusoDomainRules))
 	}
 	return "[" + strings.Join(parts, ", ") + "]"
+}
+
+func renderDomainRules(r kube.KusoDomainRules) string {
+	var out string
+	if r.Path != "" {
+		out += "(path " + r.Path + ")"
+	}
+	if r.StripPath {
+		out += "(stripPath)"
+	}
+	if r.RedirectTo != "" {
+		out += "(redirect to " + r.RedirectTo + ")"
+	}
+	for _, name := range slices.Sorted(maps.Keys(r.Headers)) {
+		out += "(" + name + ": " + r.Headers[name] + ")"
+	}
+	return out
 }
 
 func renderServiceDomains(in []projects.ServiceDomain) string {
 	kd := make([]kube.KusoDomain, 0, len(in))
 	for _, d := range in {
-		kd = append(kd, kube.KusoDomain{Host: d.Host, TLS: d.TLS, TLSSecret: d.TLSSecret})
+		d.Path = strings.TrimSuffix(d.Path, "/")
+		d.RedirectTo = strings.ToLower(d.RedirectTo)
+		kd = append(kd, kube.KusoDomain(d))
 	}
 	return renderDomains(kd)
 }

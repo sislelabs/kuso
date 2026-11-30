@@ -114,6 +114,11 @@ internal: false
 #       tlsSecret: wildcard-example-tls
 wildcardDomains: []
 
+# Routing rules of the hosts above: [{host, path, stripPath, redirectTo,
+# headers}]. Each is rendered as its own Ingress. Mirrors
+# KusoEnvironment.spec.domainRoutes.
+domainRoutes: []
+
 # privateEgress: when true, this service's pods are denied public
 # internet egress (sibling pods, DNS, and the in-cluster registry are
 # still reachable). Default false: pods CAN reach the internet. When

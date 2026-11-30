@@ -95,7 +95,7 @@ func apiv1CreateServiceToDomain(in apiv1.CreateServiceRequest) projects.CreateSe
 	if len(in.Domains) > 0 {
 		out.Domains = make([]projects.ServiceDomain, len(in.Domains))
 		for i, d := range in.Domains {
-			out.Domains[i] = projects.ServiceDomain{Host: d.Host, TLS: d.TLS, TLSSecret: d.TLSSecret}
+			out.Domains[i] = projects.ServiceDomain{Host: d.Host, TLS: d.TLS, TLSSecret: d.TLSSecret, KusoDomainRules: kube.KusoDomainRules(d.DomainRules)}
 		}
 	}
 	if len(in.EnvVars) > 0 {
@@ -776,15 +776,16 @@ type summaryImage struct {
 }
 
 type summaryEnvSpec struct {
-	Project         string        `json:"project"`
-	Service         string        `json:"service"`
-	Kind            string        `json:"kind,omitempty"`
-	Branch          string        `json:"branch,omitempty"`
-	Host            string        `json:"host,omitempty"`
-	AdditionalHosts []string      `json:"additionalHosts,omitempty"`
-	TLSEnabled      bool          `json:"tlsEnabled,omitempty"`
-	EnvFromSecrets  []string      `json:"envFromSecrets,omitempty"`
-	Image           *summaryImage `json:"image,omitempty"`
+	Project         string                 `json:"project"`
+	Service         string                 `json:"service"`
+	Kind            string                 `json:"kind,omitempty"`
+	Branch          string                 `json:"branch,omitempty"`
+	Host            string                 `json:"host,omitempty"`
+	AdditionalHosts []string               `json:"additionalHosts,omitempty"`
+	DomainRoutes    []kube.KusoDomainRoute `json:"domainRoutes,omitempty"`
+	TLSEnabled      bool                   `json:"tlsEnabled,omitempty"`
+	EnvFromSecrets  []string               `json:"envFromSecrets,omitempty"`
+	Image           *summaryImage          `json:"image,omitempty"`
 	// Maintenance is set only while it's on.
 	Maintenance *kube.KusoMaintenance `json:"maintenance,omitempty"`
 }
@@ -860,7 +861,7 @@ func toSummaryEnvironments(envs []kube.KusoEnvironment) []summaryEnvironment {
 			Metadata: toSummaryMeta(&e.ObjectMeta, kube.AnnPromotedAt),
 			Spec: summaryEnvSpec{
 				Project: e.Spec.Project, Service: e.Spec.Service, Kind: e.Spec.Kind, Branch: e.Spec.Branch,
-				Host: e.Spec.Host, AdditionalHosts: e.Spec.AdditionalHosts, TLSEnabled: e.Spec.TLSEnabled,
+				Host: e.Spec.Host, AdditionalHosts: e.Spec.AdditionalHosts, DomainRoutes: e.Spec.DomainRoutes, TLSEnabled: e.Spec.TLSEnabled,
 				EnvFromSecrets: e.Spec.EnvFromSecrets, Image: img, Maintenance: maint,
 			},
 			Status: st,
@@ -1634,7 +1635,7 @@ func (h *ProjectsHandler) AddDomain(w http.ResponseWriter, r *http.Request) {
 	project := chi.URLParam(r, "project")
 	service := chi.URLParam(r, "service")
 	out, err := h.Svc.AddDomain(ctx, project, service,
-		projects.AddDomainRequest{Host: wire.Host, TLS: wire.TLS, TLSSecret: wire.TLSSecret})
+		projects.AddDomainRequest{Host: wire.Host, TLS: wire.TLS, TLSSecret: wire.TLSSecret, KusoDomainRules: kube.KusoDomainRules(wire.DomainRules), Replace: wire.Replace})
 	if err != nil {
 		h.fail(w, "add domain", err)
 		return

@@ -155,6 +155,18 @@ type ServiceDomain struct {
 	// operator provisions one DNS-01 cert out of band and kuso routes
 	// every matching subdomain with it — no per-host issuance.
 	TLSSecret string `json:"tlsSecret,omitempty"`
+	DomainRules
+}
+
+// DomainRules is how an exact host is routed. Path limits it to a path
+// and everything under it ("/api"), StripPath removes that path before
+// the app sees it, RedirectTo sends every request to another hostname,
+// and Headers are set on every response.
+type DomainRules struct {
+	Path       string            `json:"path,omitempty"`
+	StripPath  bool              `json:"stripPath,omitempty"`
+	RedirectTo string            `json:"redirectTo,omitempty"`
+	Headers    map[string]string `json:"headers,omitempty"`
 }
 
 // EnvVar is the wire-shape of a per-service environment variable.
@@ -229,6 +241,9 @@ type AddDomainRequest struct {
 	Host      string `json:"host"`
 	TLS       bool   `json:"tls"`
 	TLSSecret string `json:"tlsSecret,omitempty"`
+	DomainRules
+	// Replace overwrites an existing entry for the host, rules included.
+	Replace bool `json:"replace,omitempty"`
 }
 
 // SetEnvRequest is the body of POST .../services/{s}/env (whole-

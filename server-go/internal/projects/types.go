@@ -228,6 +228,7 @@ type ServiceDomain struct {
 	// TLSSecret names a pre-provisioned TLS secret; set for wildcard
 	// hosts. See kube.KusoWildcardDomain.
 	TLSSecret string `json:"tlsSecret,omitempty"`
+	kube.KusoDomainRules
 }
 
 // EnvVar is the wire-shape of a per-service environment variable. The

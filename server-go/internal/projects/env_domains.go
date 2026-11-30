@@ -37,8 +37,21 @@ import (
 // never in AdditionalHosts/TLSHosts, so no per-host certs are minted
 // for covered subdomains.
 func (s *Service) AddEnvDomain(ctx context.Context, project, service, envName, host, tlsSecret string) (*kube.KusoEnvironment, error) {
-	host = strings.ToLower(strings.TrimSpace(host))
-	tlsSecret = strings.TrimSpace(tlsSecret)
+	return s.PutEnvDomain(ctx, project, service, envName, EnvDomain{Host: host, TLSSecret: tlsSecret})
+}
+
+// EnvDomain is one host on an environment. Nil Rules leave the host's
+// current rules alone; zero Rules clear them.
+type EnvDomain struct {
+	Host      string
+	TLSSecret string
+	Rules     *kube.KusoDomainRules
+}
+
+// PutEnvDomain is AddEnvDomain with routing rules.
+func (s *Service) PutEnvDomain(ctx context.Context, project, service, envName string, d EnvDomain) (*kube.KusoEnvironment, error) {
+	host := strings.ToLower(strings.TrimSpace(d.Host))
+	tlsSecret := strings.TrimSpace(d.TLSSecret)
 	if host == "" {
 		return nil, fmt.Errorf("%w: host required", ErrInvalid)
 	}
@@ -68,15 +81,35 @@ func (s *Service) AddEnvDomain(ctx context.Context, project, service, envName, h
 	}
 	envCRName := envCRNameFor(project, service, envName)
 
+	if d.Rules != nil {
+		rules, err := normalizeDomainRules(host, *d.Rules)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.requireDomainMiddlewares(ctx, rules); err != nil {
+			return nil, err
+		}
+		d.Rules = &rules
+	}
+	cur, err := s.envOrNil(ctx, ns, envCRName)
+	if err != nil {
+		return nil, err
+	}
+	claim := hostClaim{host: host}
+	if d.Rules != nil {
+		claim.path = d.Rules.Path
+	} else if cur != nil {
+		claim.path = routeOf(cur, host).Path
+	}
 	// Pre-flight: the host can't be on another env anywhere in the
 	// cluster (neither kube nor Traefik rejects duplicate Ingress hosts).
-	if err := s.checkClaimedHostsFree(ctx, project, envCRName, host); err != nil {
+	if err := s.checkClaimedFree(ctx, project, envCRName, claim); err != nil {
 		return nil, err
 	}
 
 	var before []string
 	updated, err := s.updateOwnedEnvWithRetry(ctx, ns, project, envCRName, func(env *kube.KusoEnvironment) error {
-		before = envHostsOf(env)
+		before = envDomainLabels(env)
 		if wildcard {
 			// Idempotent upsert: same host re-add updates the secret
 			// (lets the operator rotate to a renamed cert secret).
@@ -90,6 +123,18 @@ func (s *Service) AddEnvDomain(ctx context.Context, project, service, envName, h
 				Host: host, TLSSecret: tlsSecret,
 			})
 			return nil
+		}
+		primary := strings.EqualFold(env.Spec.Host, host)
+		if d.Rules != nil {
+			// The generated host keeps serving the whole app: it is what
+			// remains when every custom domain is removed.
+			if primary && d.Rules.Path != "" {
+				return fmt.Errorf("%w: %q is the environment's own host and can't be limited to a path", ErrInvalid, host)
+			}
+			setRoute(env, host, *d.Rules)
+			if primary {
+				return nil
+			}
 		}
 		// Idempotent: re-adding an existing host is a no-op. The CLI
 		// retry path benefits; the UI's "+ Add" doesn't repeat-fire
@@ -126,7 +171,7 @@ func (s *Service) RemoveEnvDomain(ctx context.Context, project, service, envName
 	envCRName := envCRNameFor(project, service, envName)
 	var before []string
 	updated, err := s.updateOwnedEnvWithRetry(ctx, ns, project, envCRName, func(env *kube.KusoEnvironment) error {
-		before = envHostsOf(env)
+		before = envDomainLabels(env)
 		out := env.Spec.AdditionalHosts[:0]
 		for _, h := range env.Spec.AdditionalHosts {
 			if !strings.EqualFold(h, host) {
@@ -134,6 +179,7 @@ func (s *Service) RemoveEnvDomain(ctx context.Context, project, service, envName
 			}
 		}
 		env.Spec.AdditionalHosts = out
+		setRoute(env, host, kube.KusoDomainRules{})
 		env.Spec.TLSHosts = computeTLSHosts(env.Spec.Host, env.Spec.AdditionalHosts)
 		// Wildcard entries are removed by the same verb — one namespace
 		// of hosts for the user, two storage fields internally.
@@ -202,9 +248,9 @@ func (s *Service) SetEnvDomains(ctx context.Context, project, service, envName s
 	// can't fail on a duplicate that predates the cluster-wide check.
 	// A missing env falls through to the update below, which reports it.
 	held := map[string]bool{}
-	cur, err := s.Kube.GetKusoEnvironment(ctx, ns, envCRName)
-	if err != nil && !apierrors.IsNotFound(err) {
-		return nil, fmt.Errorf("get env: %w", err)
+	cur, err := s.envOrNil(ctx, ns, envCRName)
+	if err != nil {
+		return nil, err
 	}
 	if cur != nil {
 		for _, h := range envHostsOf(cur) {
@@ -223,8 +269,13 @@ func (s *Service) SetEnvDomains(ctx context.Context, project, service, envName s
 
 	var before []string
 	updated, err := s.updateOwnedEnvWithRetry(ctx, ns, project, envCRName, func(env *kube.KusoEnvironment) error {
-		before = envHostsOf(env)
+		before = envDomainLabels(env)
 		env.Spec.AdditionalHosts = clean
+		for _, r := range slices.Clone(env.Spec.DomainRoutes) {
+			if !seen[strings.ToLower(r.Host)] && !strings.EqualFold(r.Host, env.Spec.Host) {
+				setRoute(env, r.Host, kube.KusoDomainRules{})
+			}
+		}
 		env.Spec.TLSHosts = computeTLSHosts(env.Spec.Host, env.Spec.AdditionalHosts)
 		return nil
 	})

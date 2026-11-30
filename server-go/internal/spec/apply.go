@@ -327,7 +327,7 @@ func serviceCreateReq(s ServiceSpec) projects.CreateServiceRequest {
 	}
 	req.WatchPaths = s.WatchPaths
 	for _, d := range s.Domains {
-		req.Domains = append(req.Domains, projects.ServiceDomain{Host: d.Host, TLS: d.TLS, TLSSecret: d.TLSSecret})
+		req.Domains = append(req.Domains, projects.ServiceDomain(d))
 	}
 	if ev := mapToEnvVars(s.Env); len(ev) > 0 {
 		req.EnvVars = ev
@@ -388,7 +388,7 @@ func servicePatchReq(s ServiceSpec) projects.PatchServiceRequest {
 
 	domains := make([]projects.ServiceDomain, 0, len(s.Domains))
 	for _, d := range s.Domains {
-		domains = append(domains, projects.ServiceDomain{Host: d.Host, TLS: d.TLS, TLSSecret: d.TLSSecret})
+		domains = append(domains, projects.ServiceDomain(d))
 	}
 
 	// An omitted scale: block resets to AddService's defaults (min 1,
