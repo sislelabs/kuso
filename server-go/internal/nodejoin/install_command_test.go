@@ -25,11 +25,11 @@ func TestBuildInstallCommand_PinsK3sVersion(t *testing.T) {
 
 func TestPinnableK3sVersion(t *testing.T) {
 	for in, want := range map[string]string{
-		"v1.35.4+k3s1":    "v1.35.4+k3s1",
-		"v1.30.10+k3s2":   "v1.30.10+k3s2",
-		"v1.35.4":         "", // not a k3s apiserver: no k3s tag to pin
-		"v1.29.0-eks-123": "",
-		"":                "",
+		"v1.35.4+k3s1":     "v1.35.4+k3s1",
+		"v1.30.10+k3s2":    "v1.30.10+k3s2",
+		"v1.35.4":          "", // not a k3s apiserver: no k3s tag to pin
+		"v1.29.0-eks-123":  "",
+		"":                 "",
 		"v1.35.4+k3s1; rm": "",
 	} {
 		if got := PinnableK3sVersion(in); got != want {
