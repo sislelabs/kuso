@@ -454,7 +454,7 @@ func (s *Service) writeEnvs(ctx context.Context, ns, project, service string, sv
 				}
 			}
 			if changed.Volumes {
-				env.Spec.Volumes = svc.Spec.Volumes
+				env.Spec.Volumes = kube.VolumesForEnv(svc.Spec.Volumes, kube.IsProductionEnv(env))
 			}
 			if changed.Resources {
 				env.Spec.Resources = svc.Spec.Resources

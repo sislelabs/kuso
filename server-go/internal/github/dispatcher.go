@@ -1210,7 +1210,7 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 		svcPlatformAPIEgress = svc.Spec.PlatformAPIEgress
 		svcSnapshotBeforeDeploy = svc.Spec.SnapshotBeforeDeploy
 		svcResources = svc.Spec.Resources
-		svcVolumes = svc.Spec.Volumes
+		svcVolumes = kube.VolumesForEnv(svc.Spec.Volumes, false)
 		svcSecurityContext = svc.Spec.SecurityContext
 		svcRequestLimits = svc.Spec.RequestLimits
 		svcHealthcheck = svc.Spec.Healthcheck

@@ -90,6 +90,14 @@ var scopedRoutes = map[string]Access{
 	"GET /api/projects/{project}/services/{service}/requests":                     AccessRead,
 	"GET /api/projects/{project}/addons/{addon}/upgrade":                          AccessRead,
 
+	// Service volume backups.
+	"GET /api/projects/{project}/services/{service}/volumes/backups":                     AccessRead,
+	"GET /api/projects/{project}/services/{service}/volumes/{volume}/backups":            AccessRead,
+	"GET /api/projects/{project}/services/{service}/volumes/{volume}/backups/jobs/{job}": AccessRead,
+	"POST /api/projects/{project}/services/{service}/volumes/{volume}/backups/run":       AccessFull,
+	"POST /api/projects/{project}/services/{service}/volumes/{volume}/backups/restore":   AccessFull,
+	"GET /api/projects/{project}/services/{service}/volumes/{volume}/backups/object":     AccessFull,
+
 	// Deploys of what the service is already configured to run.
 	"POST /api/projects/{project}/services/{service}/builds":                       AccessDeploy,
 	"POST /api/projects/{project}/services/{service}/builds/{build}/cancel":        AccessDeploy,

@@ -4,6 +4,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -32,4 +33,12 @@ func BackupImage(t testing.TB, docker string) string {
 		t.Fatalf("build backup image: %v\n%s", backupErr, backupOut)
 	}
 	return BackupImageRef
+}
+
+// BackupImageID is BackupImage by content: the tag is shared by every
+// checkout on the machine, so another one's test run can move it.
+func BackupImageID(t testing.TB, docker string) string {
+	t.Helper()
+	BackupImage(t, docker)
+	return strings.TrimSpace(string(backupOut))
 }

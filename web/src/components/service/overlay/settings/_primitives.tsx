@@ -3,7 +3,7 @@
 import { createContext, useContext, useId } from "react";
 import type React from "react";
 import { Check, CircleAlert, Layers, Zap } from "lucide-react";
-import type { KusoService, KusoVolume } from "@/types/projects";
+import type { KusoService, KusoVolume, KusoVolumeBackup } from "@/types/projects";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { StagedChip } from "@/components/staged/StagedChip";
@@ -29,6 +29,7 @@ export interface VolumeRow {
   // them turns RWX into RWO and wedges the helm upgrade.
   storageClass?: string;
   accessMode?: string;
+  backup?: KusoVolumeBackup;
 }
 
 export interface FormState {
@@ -236,6 +237,7 @@ export function fromSvc(svc?: KusoService): FormState {
       sizeGi: v.sizeGi ?? 1,
       ...(v.storageClass ? { storageClass: v.storageClass } : {}),
       ...(v.accessMode ? { accessMode: v.accessMode } : {}),
+      ...(v.backup ? { backup: v.backup } : {}),
     })),
     placement: Object.entries(svc?.spec.placement?.labels ?? {}).map(([k, v]) => ({
       key: k,

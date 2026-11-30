@@ -226,15 +226,18 @@ func claimLegacyBackupOwners(ctx context.Context, cli backupClaimClient, default
 // dump under it, a predecessor's included, becomes cr's. It returns the
 // UID the marker named before ("" when there was none).
 func adoptBackupPrefix(ctx context.Context, cli backupClaimClient, bucket, project string, cr *kube.KusoAddon, now time.Time) (string, error) {
-	if cr.UID == "" {
-		return "", errors.New("addon has no UID")
+	return claimBackupPrefix(ctx, cli, bucket, project+"/"+cr.Name+"/", backupOwnerRecord{AddonUID: string(cr.UID), Project: project, Addon: cr.Name, ClaimedAt: now.UTC()})
+}
+
+func claimBackupPrefix(ctx context.Context, cli backupClaimClient, bucket, prefix string, rec backupOwnerRecord) (string, error) {
+	if rec.AddonUID == "" {
+		return "", errors.New("owner has no UID")
 	}
-	prefix := project + "/" + cr.Name + "/"
 	prev, err := readBackupOwner(ctx, cli, bucket, prefix)
 	if err != nil {
 		return "", fmt.Errorf("read owner marker: %w", err)
 	}
-	body, _ := json.Marshal(backupOwnerRecord{AddonUID: string(cr.UID), Project: project, Addon: cr.Name, ClaimedAt: now.UTC()})
+	body, _ := json.Marshal(rec)
 	if _, err := cli.PutObject(ctx, &s3.PutObjectInput{
 		Bucket: aws.String(bucket), Key: aws.String(prefix + backupOwnerMarker),
 		Body: strings.NewReader(string(body)), ContentType: aws.String("application/json"),
@@ -247,12 +250,14 @@ func adoptBackupPrefix(ctx context.Context, cli backupClaimClient, bucket, proje
 	return prev.AddonUID, nil
 }
 
-// AdoptBackupsRequest names the live addon to hand its prefix's backups
-// to. Confirm must echo "<project>/<addon>".
+// AdoptBackupsRequest names the live addon, or the live environment for its
+// volumes' backups, to hand its prefix to. Confirm must echo
+// "<project>/<addon or environment>".
 type AdoptBackupsRequest struct {
-	Project string `json:"project"`
-	Addon   string `json:"addon"`
-	Confirm string `json:"confirm"`
+	Project     string `json:"project"`
+	Addon       string `json:"addon,omitempty"`
+	Environment string `json:"environment,omitempty"`
+	Confirm     string `json:"confirm"`
 }
 
 // AdoptBackups gives a live addon the dumps a same-name predecessor left
@@ -264,16 +269,20 @@ func (h *BackupsHandler) AdoptBackups(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req AdoptBackupsRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Project == "" || req.Addon == "" {
-		writeErr(w, http.StatusBadRequest, "project and addon required")
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Project == "" || (req.Addon == "") == (req.Environment == "") {
+		writeErr(w, http.StatusBadRequest, "project and one of addon or environment required")
 		return
 	}
-	if req.Confirm != req.Project+"/"+req.Addon {
-		writeErr(w, http.StatusBadRequest, fmt.Sprintf("adopting hands every backup under this name to the live addon: set \"confirm\":%q to acknowledge", req.Project+"/"+req.Addon))
+	if name := req.Project + "/" + req.Addon + req.Environment; req.Confirm != name {
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("adopting hands every backup under this name to its live owner: set \"confirm\":%q to acknowledge", name))
 		return
 	}
 	ctx, cancel := backupCtx(r)
 	defer cancel()
+	if req.Environment != "" {
+		h.adoptVolumeBackups(ctx, w, req)
+		return
+	}
 	cr, _, err := h.ownedAddon(ctx, req.Project, req.Addon)
 	if err != nil {
 		writeAddonErr(w, err)
@@ -302,6 +311,39 @@ func (h *BackupsHandler) AdoptBackups(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"prefix": req.Project + "/" + cr.Name + "/", "previousUID": prev})
+}
+
+// adoptVolumeBackups gives a live environment the volume backups an earlier
+// one of the same name left.
+func (h *BackupsHandler) adoptVolumeBackups(ctx context.Context, w http.ResponseWriter, req AdoptBackupsRequest) {
+	t, err := h.volumeEnvTarget(ctx, req.Project, req.Environment)
+	if apierrors.IsNotFound(err) {
+		writeErr(w, http.StatusNotFound, "environment not found")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	cli, bucket, err := h.s3Client(ctx)
+	if err != nil {
+		writeErr(w, http.StatusServiceUnavailable, err.Error())
+		return
+	}
+	prefix := backup.VolumeEnvPrefix(req.Project, t.Env.Name)
+	prev, err := claimBackupPrefix(ctx, cli, bucket, prefix, backupOwnerRecord{AddonUID: string(t.Env.UID), Project: req.Project, Addon: backup.VolumeSegment() + "/" + t.Env.Name, ClaimedAt: time.Now().UTC()})
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	if h.Audit != nil {
+		h.Audit.Log(ctx, audit.Entry{
+			User: auditUser(ctx), Severity: "critical", Action: "backup.adopt",
+			Pipeline: req.Project, App: t.Env.Name, Resource: "backup",
+			Message: fmt.Sprintf("environment %s (uid %s) adopted the volume backups under s3://%s/%s (previous owner uid %q)", t.Env.Name, t.Env.UID, bucket, prefix, prev),
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"prefix": prefix, "previousUID": prev})
 }
 
 // readBackupKey returns the encryption key, "" when the Secret doesn't

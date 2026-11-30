@@ -178,6 +178,15 @@ export interface KusoVolume {
   sizeGi?: number;
   storageClass?: string;
   accessMode?: string;
+  backup?: KusoVolumeBackup;
+}
+
+export interface KusoVolumeBackup {
+  enabled: boolean;
+  schedule?: string;
+  // 0 keeps backups forever; unset is 14.
+  retentionDays?: number;
+  stopDuring?: boolean;
 }
 
 export interface KusoEnvVar {

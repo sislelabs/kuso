@@ -48,6 +48,18 @@ interface ServiceVolumeRow {
   service: string;
   project?: string;
   volumes: string[];
+  // An environment clone: its volumes are copies and never scheduled.
+  exempt?: boolean;
+  detail?: string;
+  // Absent on servers that can't back volumes up.
+  items?: VolumeItem[];
+}
+interface VolumeItem {
+  volume: string;
+  scheduled: boolean;
+  healthy: boolean;
+  unprotected: boolean;
+  lastSuccessAt?: string;
   detail?: string;
 }
 interface BackupHealthResp {
@@ -56,6 +68,7 @@ interface BackupHealthResp {
   addonBackups?: AddonBackupRow[];
   addonBackupsComplete?: boolean;
   serviceVolumes?: ServiceVolumeRow[];
+  serviceVolumesComplete?: boolean;
   backupKeysUnexported?: string[];
   backupKeys?: { healthy: boolean; overdue: string[]; controlPlaneOverdue?: boolean; detail: string };
   bucket?: BucketSafety | null;
@@ -76,6 +89,26 @@ function badgeFor(row: AddonBackupRow): CoverageBadge {
   if (row.healthy && row.unsupported) return "unsupported";
   if (!row.covered) return row.instanceShared ? "via-instance" : "not-covered";
   return row.healthy ? "on-schedule" : "overdue";
+}
+
+function volumeBadgeFor(v: VolumeItem): CoverageBadge {
+  if (!v.scheduled) return "unprotected";
+  if (!v.healthy) return "overdue";
+  return v.unprotected ? "not-covered" : "on-schedule";
+}
+
+function volumeRows(v: ServiceVolumeRow): { key: string; name: string; badge: CoverageBadge; age?: string; detail?: string }[] {
+  const id = `${v.project ?? ""}/${v.service}`;
+  if (!v.items?.length) {
+    return [{ key: id, name: `${v.service} · ${v.volumes.join(", ")}`, badge: v.exempt ? "not-covered" : "unprotected", detail: v.detail }];
+  }
+  return v.items.map((i) => ({
+    key: `${id}/${i.volume}`,
+    name: `${v.service} · ${i.volume}`,
+    badge: volumeBadgeFor(i),
+    age: i.lastSuccessAt ? relativeTime(i.lastSuccessAt) : undefined,
+    detail: i.detail,
+  }));
 }
 
 // Green means the last scheduled run landed; overdue means a scheduled
@@ -139,7 +172,7 @@ function AddonBackupList({
   return (
     <SettingsSection
       id="addon-backups"
-      title="Addon backups"
+      title="Addon and volume backups"
       description={
         <>
           Overdue first, then addons with no schedule. Ages are the last run that succeeded.
@@ -158,13 +191,8 @@ function AddonBackupList({
             detail={a.detail}
           />
         ))}
-        {volumes.map((v) => (
-          <CoverageRow
-            key={`${v.project ?? ""}/${v.service}`}
-            name={`${v.service} · ${v.volumes.join(", ")}`}
-            badge="not-covered"
-            detail={v.detail}
-          />
+        {volumes.flatMap(volumeRows).map(({ key, ...row }) => (
+          <CoverageRow key={key} {...row} />
         ))}
       </ul>
     </SettingsSection>
@@ -207,10 +235,25 @@ function HealthRow({ title, h }: { title: string; h: HealthEntry }) {
 // CoverageHeadline leads the page: how many addons have no schedule and
 // how many scheduled ones are overdue. Green only when every addon is
 // covered, nothing is overdue and S3 is set up.
-function CoverageHeadline({ rows, complete, s3 }: { rows: AddonBackupRow[]; complete: boolean; s3: "yes" | "no" | "unknown" }) {
+function CoverageHeadline({
+  rows,
+  volumes,
+  complete,
+  s3,
+}: {
+  rows: AddonBackupRow[];
+  volumes: ServiceVolumeRow[];
+  complete: boolean;
+  s3: "yes" | "no" | "unknown";
+}) {
   const c = summarizeAddonBackups(rows);
-  const good = c.uncovered === 0 && c.failing === 0 && s3 === "yes" && complete;
+  const items = volumes.flatMap((v) => v.items ?? []);
+  const volumesOpen = volumes.filter((v) => !v.exempt && !v.items?.length).length + items.filter((v) => !v.scheduled).length;
+  const volumesFailing = items.filter((v) => v.scheduled && !v.healthy).length;
+  const good = c.uncovered === 0 && c.failing === 0 && volumesOpen === 0 && volumesFailing === 0 && s3 === "yes" && complete;
   const parts = [c.total === 0 ? "No addons to back up" : addonBackupCoverageText(c)];
+  if (volumesOpen > 0) parts.push(`${volumesOpen} volume${volumesOpen === 1 ? "" : "s"} not backed up`);
+  if (volumesFailing > 0) parts.push(`${volumesFailing} volume backup${volumesFailing === 1 ? "" : "s"} failing`);
   if (c.failing > 0) parts.push(`${c.failing} overdue`);
   const Icon = good ? ShieldCheck : ShieldAlert;
   return (
@@ -228,10 +271,12 @@ function CoverageHeadline({ rows, complete, s3 }: { rows: AddonBackupRow[]; comp
           {s3 === "no"
             ? "S3 storage isn't set up, so no scheduled backup can land anywhere."
             : good
-              ? "Every addon's last scheduled backup landed."
+              ? "Every addon's and volume's last scheduled backup landed."
               : c.uncovered > 0
                 ? "Addons without a schedule aren't backed up. Set one on each addon's Backups tab."
-                : "A scheduled run hasn't succeeded since its last tick. Open the addon's Backups tab for the log."}
+                : volumesOpen > 0 && c.failing === 0
+                  ? "Turn on backups for a volume in its service's settings, under Volumes."
+                  : "A scheduled run hasn't succeeded since its last tick. Open the addon's Backups tab for the log."}
           {!complete && " Some namespaces couldn't be read, so the counts may be low."}
         </p>
       </div>
@@ -265,7 +310,12 @@ function MaintenanceHealthBanners({ s3 }: { s3: "yes" | "no" | "unknown" }) {
   const { backup, registryGC } = health.data;
   return (
     <>
-      <CoverageHeadline rows={health.data.addonBackups ?? []} complete={health.data.addonBackupsComplete !== false} s3={s3} />
+      <CoverageHeadline
+        rows={health.data.addonBackups ?? []}
+        volumes={health.data.serviceVolumes ?? []}
+        complete={health.data.addonBackupsComplete !== false && health.data.serviceVolumesComplete !== false}
+        s3={s3}
+      />
       {health.data.bucket?.warnings?.length ? (
         <SettingsNotice tone="warning" title={`Backup bucket ${health.data.bucket.bucket}`}>
           <ul className="list-disc pl-4">
@@ -295,7 +345,7 @@ function MaintenanceHealthBanners({ s3 }: { s3: "yes" | "no" | "unknown" }) {
       <AddonBackupList
         addons={health.data.addonBackups ?? []}
         volumes={health.data.serviceVolumes ?? []}
-        complete={health.data.addonBackupsComplete !== false}
+        complete={health.data.addonBackupsComplete !== false && health.data.serviceVolumesComplete !== false}
       />
     </>
   );

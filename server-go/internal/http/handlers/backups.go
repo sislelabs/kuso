@@ -54,6 +54,9 @@ type BackupsHandler struct {
 	Addons    *addons.Service
 	Namespace string
 	Logger    *slog.Logger
+
+	// testStore replaces the bucket in tests.
+	testStore volumeS3
 }
 
 // ownedAddon fetches the addon CR for (project, addon), verifying it
@@ -95,6 +98,7 @@ func (h *BackupsHandler) Mount(r chi.Router) {
 	r.Get("/api/admin/backups/orphans", h.ListOrphanBackups)
 	r.Post("/api/admin/backups/orphans/purge", h.PurgeOrphanBackups)
 	r.Post("/api/admin/backups/adopt", h.AdoptBackups)
+	h.mountVolumeBackups(r)
 	r.Get("/api/projects/{project}/addons/{addon}/backups", h.List)
 	r.Post("/api/projects/{project}/addons/{addon}/backups/restore", h.Restore)
 	r.Post("/api/projects/{project}/addons/{addon}/backups/run", h.RunBackup)

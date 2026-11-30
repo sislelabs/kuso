@@ -12,17 +12,8 @@
 //
 // It also enumerates other silent-data-loss surfaces so the banner
 // can't stay green while data is unprotected: per-addon backup CronJobs
-// (ComputeAddons) and per-service app-data PVCs (ComputeServiceVolumes).
-// Service volumes (spec.volumes → RWO PVCs rendered by the
-// kusoenvironment chart) have NO scheduled-backup mechanism in any kuso
-// chart today — ComputeServiceVolumes reports them as uncovered
-// (covered=false, healthy=true) so the gap is VISIBLE. A backup
-// mechanism is deliberately deferred: a VolumeSnapshot path needs a CSI
-// snapshot class that may not exist on k3s+local-path, and an RWO
-// tar-to-S3 Job can't co-attach a PVC the app pod already holds — either
-// would be a half-working path that fails on some clusters, which is
-// worse than an honest "not covered" row. Visibility is the important
-// half of the fix and ships whole here.
+// (ComputeAddons) and per-service app-data PVCs (ComputeServiceVolumes,
+// volumes.go).
 package backuphealth
 
 import (
@@ -622,162 +613,6 @@ func uncoveredDetail(a *kube.KusoAddon) string {
 	}
 }
 
-// ServiceVolumeBackupStatus is the per-service verdict for services that
-// declare spec.volumes — first-class app-data PVCs (kusoenvironment
-// pvc.yaml) that, unlike addons, have NO scheduled-backup mechanism in
-// any kuso chart today. Before this row existed the backup-health
-// surface enumerated ONLY KusoAddon CRs, so a service writing user
-// uploads to a PVC that was then lost had zero backup AND zero warning:
-// the banner stayed green because it never knew the PVC existed.
-//
-// These rows mirror the addon "honesty" shape (Covered/ScheduleConfigured/
-// Detail) but every row is Covered=false today — there is no mechanism to
-// be covered BY. Healthy=true because an un-backed-up app PVC is a fact to
-// SURFACE, not an alert to page on: paging every service with a volume
-// would train operators to ignore the banner. When/if a volume-backup
-// mechanism ships, Covered flips to true for opted-in services and this
-// shape already carries the fields to report it.
-type ServiceVolumeBackupStatus struct {
-	Service   string `json:"service"`
-	Project   string `json:"project,omitempty"`
-	Namespace string `json:"namespace"`
-	// Volumes are the declared spec.volumes names on the service — the
-	// PVCs that are unprotected. Listed so the operator knows exactly
-	// which disks carry the risk.
-	Volumes []string `json:"volumes"`
-	// VolumeCount is len(Volumes), surfaced separately so a UI can badge
-	// "N unprotected volumes" without walking the slice.
-	VolumeCount int `json:"volumeCount"`
-	// ScheduleConfigured: a backup schedule is configured for this
-	// service's volumes. Always false today (no mechanism, no opt-in
-	// field) — present so the wire shape is stable when a mechanism lands.
-	ScheduleConfigured bool `json:"scheduleConfigured"`
-	// Covered: kuso renders a scheduled backup for these volumes. Always
-	// false today. False = these PVCs are NOT covered by scheduled
-	// backups; Detail says why.
-	Covered bool `json:"covered"`
-	// Healthy stays true (a coverage gap is surfaced, not paged on), so
-	// this addition does NOT change alerting behavior.
-	Healthy bool   `json:"healthy"`
-	Detail  string `json:"detail,omitempty"`
-}
-
-// ComputeServiceVolumes lists ALL KusoService CRs (across home + every
-// project execution namespace, the same fan-out ComputeAddons uses so
-// custom-namespace projects aren't silently skipped) and emits one row
-// per service that declares spec.volumes, reporting that its PVCs are
-// NOT covered by scheduled backups (covered=false). Services with no
-// volumes are omitted — nothing to protect, nothing to report.
-//
-// The second return is false when the evaluation was INCOMPLETE (a list
-// failed): callers that alert must not treat an incomplete sweep as
-// authoritative. Every returned row is Healthy=true, so this never
-// pages; it exists purely to make the coverage gap VISIBLE. This closes
-// the "green banner while service PVC data is silently unprotected" half
-// of the finding even though no backup mechanism ships (see
-// docs note in this file's package doc / the finding: a volume-snapshot
-// path needs a CSI snapshot class that may not exist on k3s+local-path,
-// and an RWO tar-to-S3 sidecar can't co-attach a PVC the app pod holds —
-// so the mechanism is deferred, and visibility is the important half).
-func ComputeServiceVolumes(ctx context.Context, kc *kube.Client, namespace string) ([]ServiceVolumeBackupStatus, bool) {
-	// Only the Dynamic client is needed (KusoService / KusoProject LISTs);
-	// unlike ComputeAddons this never reads a core Secret, so we don't gate
-	// on Clientset — that let a Dynamic-only client (and the test fake)
-	// still enumerate volumes.
-	if kc == nil || kc.Dynamic == nil {
-		return nil, true
-	}
-	complete := true
-	execNS := map[string]string{}
-	namespaces := []string{namespace}
-	seenNS := map[string]bool{namespace: true}
-	if projects, perr := kc.ListKusoProjects(ctx, namespace); perr == nil {
-		for i := range projects {
-			pns := projects[i].Spec.Namespace
-			if pns == "" {
-				continue
-			}
-			execNS[projects[i].Name] = pns
-			if !seenNS[pns] {
-				seenNS[pns] = true
-				namespaces = append(namespaces, pns)
-			}
-		}
-	} else {
-		complete = false
-	}
-
-	var services []kube.KusoService
-	for _, ns := range namespaces {
-		list, err := kc.ListKusoServices(ctx, ns)
-		if err != nil {
-			complete = false
-			continue
-		}
-		services = append(services, list...)
-	}
-
-	var out []ServiceVolumeBackupStatus
-	for i := range services {
-		s := &services[i]
-		if len(s.Spec.Volumes) == 0 {
-			continue
-		}
-		project := s.Spec.Project
-		if project == "" {
-			project = s.Labels["kuso.sislelabs.com/project"]
-		}
-		ns := execNS[project]
-		if ns == "" {
-			ns = s.Namespace
-		}
-		names := make([]string, 0, len(s.Spec.Volumes))
-		for _, v := range s.Spec.Volumes {
-			names = append(names, v.Name)
-		}
-		out = append(out, ServiceVolumeBackupStatus{
-			Service:     s.Name,
-			Project:     project,
-			Namespace:   ns,
-			Volumes:     names,
-			VolumeCount: len(names),
-			// No schedule field on KusoService, no mechanism in any chart.
-			ScheduleConfigured: false,
-			Covered:            false,
-			// A coverage gap is surfaced, not paged on.
-			Healthy: true,
-			Detail:  serviceVolumesUncoveredDetail(names),
-		})
-	}
-	return out, complete
-}
-
-// serviceVolumesUncoveredDetail states the honest coverage gap for a
-// service's app-data PVCs: there is no scheduled-backup mechanism for
-// service volumes today, so the data on these disks is not backed up by
-// kuso and a node/PVC loss loses it.
-func serviceVolumesUncoveredDetail(volumes []string) string {
-	list := strings.Join(volumes, ", ")
-	return "service volume(s) [" + list + "] have no scheduled backup — " +
-		"kuso does not back up service PVCs (only addon datastores); this app-data " +
-		"disk is NOT protected. Back it up out-of-band, or store durable data in a " +
-		"backed-up addon (postgres/s3) instead of a raw volume."
-}
-
-// ServiceVolumesHealthy is true when every service-volume row is healthy
-// — vacuously true today because every row is Healthy=true by design
-// (coverage gaps surface, they don't page). Present so the endpoint's
-// aggregate shape mirrors AddonsHealthy and a future mechanism that can
-// go UNhealthy has a hook.
-func ServiceVolumesHealthy(vols []ServiceVolumeBackupStatus) bool {
-	for i := range vols {
-		if !vols[i].Healthy {
-			return false
-		}
-	}
-	return true
-}
-
 // AddonsHealthy is true when every configured addon backup is healthy
 // (vacuously true with none configured).
 func AddonsHealthy(addons []AddonBackupStatus) bool {
@@ -845,6 +680,8 @@ type Watcher struct {
 	persistWarned bool
 	// pitrCheck overrides the archive check in tests.
 	pitrCheck pitrChecker
+	// volumePending counts consecutive ticks a volume's backup wasn't set up.
+	volumePending map[string]int
 	// pitrUnread counts consecutive failed archive reads per addon.
 	pitrUnread map[string]int
 }
@@ -882,6 +719,8 @@ func (w *Watcher) tick(ctx context.Context) {
 	s := Compute(cctx, w.Kube, w.Namespace)
 	gc := RegistryGC(cctx, w.Kube, w.Namespace)
 	addons, addonsComplete := ComputeAddons(cctx, w.Kube, w.Namespace)
+	volumes, volumesComplete := ComputeServiceVolumes(cctx, w.Kube, w.Namespace)
+	failingVolumes := w.settleVolumes(FailingVolumes(volumes))
 	keys := ComputeBackupKeys(cctx, w.Kube, time.Now(), s.Configured)
 	cancel()
 	// Reads the bucket, so it gets its own, longer budget.
@@ -900,12 +739,12 @@ func (w *Watcher) tick(ctx context.Context) {
 	// Carrying verdicts per subsystem was not enough, because severity
 	// and (after a restart) the addon part still moved, so one flake sent
 	// two spurious alerts. The next complete tick decides.
-	incomplete := s.Indeterminate || gc.Indeterminate || !addonsComplete || !keys.Complete || !pitrSettled
+	incomplete := s.Indeterminate || gc.Indeterminate || !addonsComplete || !volumesComplete || !keys.Complete || !pitrSettled
 	if !incomplete {
 		w.incompleteTicks = 0
 	} else if w.incompleteTicks++; w.incompleteTicks < maxIncompleteTicks {
 		w.Logger.Warn("backup health: evaluation incomplete, keeping previous state",
-			"backup", !s.Indeterminate, "registryGC", !gc.Indeterminate, "addons", addonsComplete, "keys", keys.Complete, "pitr", pitrSettled)
+			"backup", !s.Indeterminate, "registryGC", !gc.Indeterminate, "addons", addonsComplete, "volumes", volumesComplete, "keys", keys.Complete, "pitr", pitrSettled)
 		return
 	}
 	backupOK, gcOK, addonsOK, keysOK := s.Healthy, gc.Healthy, AddonsHealthy(addons), keys.Healthy
@@ -924,6 +763,9 @@ func (w *Watcher) tick(ctx context.Context) {
 		}
 		if !addonsComplete {
 			unreadable = append(unreadable, "addon-backups")
+		}
+		if !volumesComplete {
+			unreadable = append(unreadable, "volume-backups")
 		}
 		if !keys.Complete {
 			keysOK = true
@@ -959,6 +801,14 @@ func (w *Watcher) tick(ctx context.Context) {
 		}
 		parts = append(parts, "addon-backups("+strings.Join(names, "+")+")")
 	}
+	if len(failingVolumes) > 0 {
+		var names []string
+		for _, v := range failingVolumes {
+			names = append(names, v.Name())
+			details = append(details, "volume "+v.Name()+": "+v.Detail)
+		}
+		parts = append(parts, "volume-backups("+strings.Join(names, "+")+")")
+	}
 	if !keysOK {
 		// The key names are part of the state, so a key that newly goes
 		// overdue re-alerts even while older ones are still unexported.
@@ -985,6 +835,11 @@ func (w *Watcher) tick(ctx context.Context) {
 		// or unreconciled run may be transient → keep the higher of
 		// the two verdicts.
 		if AddonsWorstSeverity(addons) == "error" {
+			severity = "error"
+		}
+	}
+	for _, v := range failingVolumes {
+		if !v.SecretPresent {
 			severity = "error"
 		}
 	}
@@ -1026,6 +881,7 @@ func (w *Watcher) tick(ctx context.Context) {
 			backup: s, backupOK: backupOK,
 			gc: gc, gcOK: gcOK,
 			failingAddons:   failing,
+			failingVolumes:  failingVolumes,
 			keys:            keysForReport(keys, keysOK),
 			unreadable:      unreadable,
 			incompleteTicks: w.incompleteTicks,
@@ -1061,6 +917,8 @@ type unhealthyReport struct {
 	gc            RegistryGCStatus
 	gcOK          bool
 	failingAddons []AddonBackupStatus
+	// failingVolumes are scheduled volume backups that don't land.
+	failingVolumes []VolumeBackupStatus
 	// keys is set only when unexported keys fail health (Overdue non-empty).
 	keys            BackupKeysStatus
 	unreadable      []string
@@ -1075,12 +933,14 @@ type unhealthyReport struct {
 func failedEvent(r unhealthyReport) notify.Event {
 	what := "Control-plane backup unhealthy"
 	switch {
-	case len(r.unreadable) > 0 && r.backupOK && r.gcOK && len(r.failingAddons) == 0 && len(r.keys.Overdue) == 0:
+	case len(r.unreadable) > 0 && r.backupOK && r.gcOK && len(r.failingAddons) == 0 && len(r.failingVolumes) == 0 && len(r.keys.Overdue) == 0:
 		what = "Backup health can't be checked"
 	case !r.backupOK:
 		// control-plane backup outranks the rest; keep the default
 	case !r.gcOK:
 		what = "Registry garbage-collection unhealthy"
+	case len(r.failingAddons) == 0 && len(r.failingVolumes) > 0:
+		what = "Volume backups failing"
 	case len(r.failingAddons) == 0 && len(r.keys.Overdue) > 0:
 		what = "Backup keys never exported off-cluster"
 	default:
@@ -1114,6 +974,16 @@ func failedEvent(r unhealthyReport) notify.Event {
 		}
 		lines = append(lines, "• **"+name+"** — "+a.Detail+lastSuccess(a.LastSuccessAt))
 	}
+	for i, v := range r.failingVolumes {
+		projects[v.Project] = struct{}{}
+		if i == maxAddonLines {
+			lines = append(lines, fmt.Sprintf("• …and %d more volumes", len(r.failingVolumes)-maxAddonLines))
+		}
+		if i >= maxAddonLines {
+			continue
+		}
+		lines = append(lines, "• **"+notify.Scope(v.Project, strings.TrimPrefix(v.Service, v.Project+"-"), "")+" volume "+v.Volume+"** — "+v.Detail+lastSuccess(v.LastSuccessAt))
+	}
 	if len(r.keys.Overdue) > 0 {
 		lines = append(lines, "• **Backup keys** — "+r.keys.Detail)
 	}
@@ -1145,7 +1015,7 @@ func failedEvent(r unhealthyReport) notify.Event {
 
 // recoveredEvent is the backup.succeeded card closing a failed episode.
 func recoveredEvent() notify.Event {
-	msg := "Control-plane backups, registry GC and addon backups are all healthy, and every backup key is exported."
+	msg := "Control-plane backups, registry GC, addon and volume backups are all healthy, and every backup key is exported."
 	return notify.Event{
 		Type:        notify.EventBackupOK,
 		Timestamp:   time.Now().UTC(),

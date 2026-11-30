@@ -40,6 +40,7 @@ func flakyCluster(t *testing.T) (*kube.Client, *kubefake.Clientset, *bool) {
 		map[schema.GroupVersionResource]string{
 			kube.GVRProjects: "KusoProjectList",
 			kube.GVRAddons:   "KusoAddonList",
+			kube.GVRServices: "KusoServiceList",
 		})
 	addon := &unstructured.Unstructured{}
 	addon.SetGroupVersionKind(schema.GroupVersionKind{
