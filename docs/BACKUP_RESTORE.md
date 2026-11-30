@@ -8,11 +8,11 @@ kuso has three distinct kinds of state. They have different recovery stories.
 
 | State | Lives in | Lost if you lose it |
 | --- | --- | --- |
-| Control-plane data | Postgres (`kuso-postgres` CloudNativePG Cluster, or external managed Postgres pointed at by `kuso-postgres-conn`) | Users, sessions, audit log, webhooks, invites, SSH keys, node metrics, notifications, GitHub App config, instance secrets, `LogLine` |
-| Kubernetes-native state | etcd / k3s | All `KusoProject` / `KusoService` / `KusoEnvironment` / `KusoAddon` / `KusoBuild` / `KusoCron` / `KusoRun` CRs, plus every Deployment / Service / Ingress / Secret kuso ever created |
+| Control-plane data | Postgres (`kuso-postgres` CloudNativePG Cluster, or external managed Postgres pointed at by `kuso-postgres-conn`) | Users, sessions, password hashes, TOTP seeds, OAuth tokens, node SSH keys, audit log, webhooks, invites, node metrics, notifications, `LogLine` |
+| Kubernetes-native state | etcd / k3s | All `KusoProject` / `KusoService` / `KusoEnvironment` / `KusoAddon` / `KusoBuild` / `KusoCron` / `KusoRun` CRs, plus every Deployment / Service / Ingress kuso ever created, and all Secrets: the GitHub App key (`kuso-github-app`), instance DSNs (`kuso-instance-shared`), the JWT key (`kuso-server-secrets`), service env values, addon passwords and backup keys |
 | Addon data | Per-addon PVC inside the addon's own StatefulSet (or CNPG cluster volumes for HA Postgres) | Postgres / MySQL / Redis / Mongo data |
 
-**The Postgres metadata DB is the highest-leverage thing to back up.** The CRDs are recreatable from your repo + GitHub App config (which itself is in Postgres). The addon PVCs need their own backup story (see `kuso addon-backup` below).
+Back up all three. The database dump holds no kube objects, and a rebuilt cluster without the second row has no projects, no GitHub App and no env values. The [cluster state archive](#the-cluster-state-archive) covers that row; addon volumes have `kuso addon-backup` (below). The registry's images and service volumes have no backup.
 
 ## Daily: snapshot the metadata DB
 
@@ -34,7 +34,23 @@ Pipe it into whatever you already use — `restic`, `borg`, S3, `cron + scp`. Co
   && find /var/backups/kuso -mtime +30 -delete
 ```
 
-The backup file contains **JWT secrets, hashed passwords, GitHub App private keys, and audit logs**. Treat it as a credential — encrypt at rest, restrict read access, don't commit to git.
+The backup file contains **hashed passwords, node SSH keys, OAuth tokens, TOTP seeds and audit logs**. Treat it as a credential: encrypt at rest, restrict read access, don't commit to git.
+
+### The cluster state archive
+
+With the `kuso-postgres-backup` Secret in place, kuso-server also uploads one archive a day of every project, service, environment, addon and cron, and of the Secrets in kuso's namespaces. It goes to `<prefix>/state/daily|weekly|monthly/` in the same bucket, encrypted with `kuso-controlplane-backup-key`. `kuso backup health` fails when it stops arriving. To take one by hand:
+
+```bash
+kuso backup state download --file kuso-state.json.gz.enc
+```
+
+Export the key and keep it off the cluster (`kuso backup keys export`). Without it neither the dump nor the archive can be read. The archive contains every addon's own backup key, so this one key is enough.
+
+Left out: builds and runs (history), image contents, Helm release records, cert-manager certificates, the registry's and BuildKit's credentials, and the control-plane database's own password. A new cluster makes its own.
+
+For a single project, `kuso project export-archive` writes an archive you can move to another instance. `kuso backup state` is the whole-instance one.
+
+A raw copy of the k3s datastore is still worth having if you can take it: `/var/lib/rancher/k3s/server/db` plus the token in `/var/lib/rancher/k3s/server/token`, or `k3s etcd-snapshot save` on embedded etcd. kuso does not take that copy for you.
 
 ### Off-host: ship the snapshot somewhere else
 
@@ -91,20 +107,60 @@ You need a fresh `install.sh` run on a new box, then a `kuso restore` of the las
 
 1. Provision a new host. Point your DNS at it (or update DNS first and wait for propagation).
 2. Run `install.sh` exactly as you did the first time. The installer is idempotent on a fresh box; it'll build a clean cluster.
-3. Before letting any user log in, restore the snapshot:
+3. Before letting any user log in, restore the database. `cp-key` is the control-plane backup key from your exported bundle:
    ```bash
    kuso login --api https://kuso.example.com -u admin -p '<password from install summary>'
-   kuso restore /backups/last-good.sql.gz
+   kuso restore daily-30.sql.gz --key-file cp-key
    ```
-4. Wait for kuso to reconcile. The CRDs in your old cluster are gone; they need to be recreated. The fastest path is to re-import each project from its repo via the UI / CLI, then restore addon data from your addon backups (see below). A re-created addon only lists dumps taken after it was created. To restore older ones, an instance admin first hands them to it: `kuso api POST admin/backups/adopt -f project=<project> -f addon=<addon-cr-name> -f confirm=<project>/<addon-cr-name>`. The same step recovers the dumps of an addon deleted by mistake and re-added.
+4. Restore the cluster state, before you create any project or addon by hand:
+   ```bash
+   kuso login --api https://kuso.example.com   # with your old account, the users are back
+   kuso backup state restore daily-30.json.gz.enc --key-file cp-key --dry-run
+   kuso backup state restore daily-30.json.gz.enc --key-file cp-key
+   ```
+   It creates what is missing and changes nothing that exists. Secrets the installer made, such as `kuso-server-secrets`, are listed as kept; replace one with `--overwrite kuso/<name>` if you want the old one. Addons come up empty, with their old passwords and backup keys.
+5. Restore each addon's data. A re-created addon only lists dumps taken after it was created, so first hand it the old ones:
+   ```bash
+   kuso api POST admin/backups/adopt -f project=<project> -f addon=<addon-cr-name> -f confirm=<project>/<addon-cr-name>
+   kuso addon-backup list <project> <addon>
+   kuso addon-backup restore <project> <addon> <key> --confirm <addon> --skip-snapshot
+   ```
+   An addon with point-in-time recovery shows its old window after the adopt step; `kuso addon-backup pitr restore` brings it back into a new addon.
+6. Rebuild the images, which lived on the old box: `kuso registry rebuild --all --only-missing`.
 
 For warm-spare DR (faster than re-running install), point `kuso-postgres-conn` at managed Postgres with cross-region replication and snapshot the etcd / k3s state separately. Out of the box this isn't a one-button thing — you wire it up.
 
 ## Addon data
 
-`kuso addon-backup` is the addon-data surface: `schedule` / `unschedule` set or drop a recurring dump to the cluster-wide S3 bucket (`kuso backup settings set` configures the bucket, i.e. the `kuso-backup-s3` Secret), `run` fires the scheduled backup now, `list` shows stored dumps, `restore` replays one, and `download` streams an on-demand dump straight to disk (postgres → `.sql.gz`, s3 → `.tar.gz`) with no S3 config needed. Scheduled dumps are encrypted with a per-addon key in the `<addon>-backup-key` Secret — back that Secret up with the metadata DB, or the dumps can't be decrypted. See `kuso addon-backup --help`. Snapshot the metadata DB **and** the addons on the same schedule — restoring one without the other is a guaranteed bad time.
+`kuso addon-backup` is the addon-data surface: `schedule` / `unschedule` set or drop a recurring dump to the cluster-wide S3 bucket (`kuso backup settings set` configures the bucket, i.e. the `kuso-backup-s3` Secret), `run` fires the scheduled backup now, `list` shows stored dumps, `restore` replays one, and `download` streams an on-demand dump straight to disk (postgres → `.sql.gz`, s3 → `.tar.gz`) with no S3 config needed. Scheduled dumps are encrypted with a per-addon key in the `<addon>-backup-key` Secret. The cluster state archive and `kuso backup keys export` both hold it; without it the dumps can't be decrypted. See `kuso addon-backup --help`. Snapshot the metadata DB **and** the addons on the same schedule — restoring one without the other is a guaranteed bad time.
 
 HA Postgres addons (CNPG-backed `KusoAddon.spec.ha = true`) get the same scheduled `pg_dump` job, pointed at the `<addon>-rw` primary Service. No CNPG/barman backup is configured for them; see `docs/ADDON_HA.md`.
+
+### Restoring over a database that has moved on (Postgres)
+
+A dump drops and re-creates what it contains. If a migration has added a table, view or foreign key since, the restore can't drop the old table under it: it fails and changes nothing. If nothing depends on the old objects, the newer ones stay behind. `--replace` (a checkbox in the restore dialog) empties the database first, in the same transaction, so you get exactly the dump or no change at all. Extensions stay. `--into <empty addon>` is the other way out.
+
+### Redis and Valkey
+
+Scheduling, restoring and the pre-restore snapshot work as for the databases:
+
+```bash
+kuso addon-backup schedule <project> <addon> --schedule '0 3 * * *'
+kuso addon-backup restore  <project> <addon> <key> --confirm <addon>
+```
+
+Both run with an append-only file, and that file is all they read at start, so copying an RDB into the volume does nothing. The restore loads the RDB in a private server of the same image, replays it into the addon as commands, and then rewrites the append-only file. Every key, in every database, and the functions are replaced. Stop the apps that write first. If the replay dies halfway the addon holds part of the data; run it again. The load container needs memory for the whole dataset. Restore drills are for Postgres only.
+
+### An addon deleted by mistake
+
+A plain delete keeps the data volume, the password and the backup key. Bring the addon back over them:
+
+```bash
+kuso project addon retained <project>
+kuso project addon reattach <project> <addon> --confirm <addon>
+```
+
+The Add addon dialog lists the same. kuso records the addon's settings when it is deleted, so it returns with the same engine version, size, database and backup schedule. Services have to subscribe again, public TCP stays off, and the older backups are listed once an instance admin adopts them (the command in Path C). It takes a project admin. An instance admin is needed for an addon deleted before kuso recorded its settings, which also needs `--version`, and for data left by an earlier project of the same name. With `--purge-data` there is nothing left to bring back; add the addon again, adopt its backups and restore one.
 
 ### Point-in-time recovery (Postgres)
 
@@ -123,13 +179,13 @@ The same controls are on the addon's Backups tab.
 
 **Cost.** One pod, one 2Gi volume, a daily base backup (the compressed size of the database) and the WAL, kept for the addon's `retentionDays`. The newest base backup older than the cutoff is kept too, because the cutoff itself can't be restored without it.
 
-**States.** `starting`: no base backup yet. `archiving`: working. `behind`: nothing has reached the bucket for 15 minutes while the database was up. `failed`: an error, named in the detail. `gap`: WAL was lost before it was archived. `behind`, a lasting `failed` and a new gap show up in `kuso backup health` and send the backup alert. A stopped database is not an alert.
+**States.** `starting`: no base backup yet. `archiving`: working. `behind`: nothing has reached the bucket for 15 minutes while the database was up. `failed`: an error, named in the detail. `gap`: WAL was lost before it was archived. `behind`, a lasting `failed`, a new gap and an archive that can't be read three checks in a row show up in `kuso backup health` and send the backup alert. A stopped database is not an alert.
 
-**Gaps.** If WAL is lost (the archiver was down past the cap, or an archived object disappeared from the bucket), kuso says so and starts again with a new base backup. `status` then lists two windows. Times between them can't be restored.
+**Gaps.** If WAL is lost (the archiver was down past the cap, or an archived object disappeared from the bucket), kuso says so and starts again with a new base backup. `status` then lists two windows. Times between them can't be restored. Everything before the hole still can. Pointing the backup settings at another bucket is a gap too: a new archive starts there, and the old one is only readable while the settings point at the old bucket.
 
-**Restoring.** A restore always creates a new addon and never writes to the source. The copy has the source's version, size, storage, placement and database name, its own password and its own backup key, and PITR off. No service is subscribed to it; subscribe one, or copy rows across, after you have looked at the data. The restore checks every object's checksum and signature before Postgres sees it, and fails if a segment is missing or damaged. `status` on the new addon shows progress and the time of the last transaction it holds. Logical-replication subscriptions in the copy are disabled.
+**Restoring.** A restore always creates a new addon and never writes to the source. The copy has the source's version, size, storage, placement and database name, its own password and its own backup key, and PITR off. No service is subscribed to it; subscribe one, or copy rows across, after you have looked at the data. The restore checks every object's checksum and signature before Postgres sees it, and fails if a segment is missing or damaged. `status` on the new addon shows progress and the time of the last transaction it holds. Logical-replication subscriptions in the copy are disabled. When the data is in, the copy restarts once without the internet access the download needed; `status` says done after that.
 
-**Limits.** Times follow the database server's clock. Custom tablespaces are not supported: the base backup fails and says so. The copy's pod keeps public egress, which it needs for the download. A restored addon keeps `spec.restoreFrom` for life; editing it by hand restarts the database. Export the backup keys (`kuso backup keys export`), because the archive is unreadable without them. Turning PITR off keeps what is already archived until PITR is turned on again (pruning runs in the archiver) or an admin purges the addon's backups.
+**Limits.** Times follow the database server's clock. Custom tablespaces are not supported: the base backup fails and says so. `max_slot_wal_keep_size` applies to every replication slot: while it is unset, enabling PITR sets it, which also caps WAL kept for your own logical slots, so a consumer that falls further behind than that loses its slot. Set your own value first and kuso leaves it alone, also when PITR is turned off. A restored addon keeps `spec.restoreFrom` for life; editing it by hand restarts the database. Export the backup keys (`kuso backup keys export`), because the archive is unreadable without them. Turning PITR off keeps what is already archived until PITR is turned on again (pruning runs in the archiver) or an admin purges the addon's backups.
 
 ### S3 addon snapshots are full copies
 
@@ -247,4 +303,4 @@ not cover.
 
 - **Continuous WAL streaming of the control-plane database.** Addons have it (see above); the metadata DB does not. Daily snapshots with 30-day retention are the recommended baseline, or a managed Postgres with its own point-in-time recovery.
 - **Automatic restore.** Every restore is a destructive operation; we want the human in the loop.
-- **Cross-region active/active control plane.** Out of scope — point at a managed Postgres with cross-region replication if you need it; for k8s state you're on etcd snapshots + a runbook.
+- **Cross-region active/active control plane.** Out of scope. Point at a managed Postgres with cross-region replication if you need it; for k8s state use the cluster state archive or datastore snapshots.

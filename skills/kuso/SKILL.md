@@ -413,6 +413,9 @@ kuso addon-backup list <p> <addon>                 # stored dumps
 kuso addon-backup run <p> <addon>                  # take a scheduled-style dump now
 kuso addon-backup download <p> <addon> --key <s3-key>   # fetch a stored dump (admin)
 kuso addon-backup restore <p> <addon> <s3-key>     # in-place or --into <sibling>; overwrites the target, needs --confirm <target>
+                                                   # postgres, mysql, mongodb, s3, redis, valkey; --replace (postgres) drops objects newer than the dump first
+kuso project addon retained <p>                    # deleted addons whose data was kept
+kuso project addon reattach <p> <addon> --confirm <addon>   # bring one back over its data
 
 # Point-in-time recovery: single-node Postgres 16-18. Enabling never restarts
 # the DB. Restore always creates a NEW addon; nothing is subscribed to it.
@@ -1193,6 +1196,7 @@ kuso db port-forward <project> <addon>          # open local TCP port
 # unexpectedly", the server tells you the RBAC fix since v0.18.118; when the
 # tunnel is unavailable, run DB work IN-CLUSTER via `kuso run` instead.
 kuso backup settings get|set / backup health    # addon-backup S3 bucket config
+kuso backup state download|restore               # CRs + Secrets, sealed (the DB dump has neither); see docs/BACKUP_RESTORE.md
 kuso instance-secret list                       # instance-wide shared secrets
 kuso role list|create|edit|delete               # RBAC roles
 kuso node add-token / pending / list / label    # cluster node bootstrap + labels
