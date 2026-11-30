@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -277,5 +278,34 @@ func TestArchiver(t *testing.T) {
 	a.tick(ctx, now.Add(21*time.Hour))
 	if len(put) == 0 {
 		t.Error("not archived the next day")
+	}
+}
+
+// SC-6: one LIST per namespace and kind never finished at 100 projects.
+func TestCollectListsDoNotGrowWithProjects(t *testing.T) {
+	var objs []*unstructured.Unstructured
+	var secs []runtime.Object
+	for i := range 50 {
+		p := fmt.Sprintf("p%02d", i)
+		objs = append(objs, cr("KusoProject", "kuso", p, map[string]any{"namespace": p + "-ns"}), cr("KusoService", p+"-ns", p+"-web", map[string]any{}))
+		secs = append(secs, sec(p+"-ns", p+"-conn", "x"))
+	}
+	d := dyn(t, objs...)
+	cs := kubefake.NewSimpleClientset(secs...)
+	a, err := Collect(context.Background(), &kube.Client{Dynamic: d, Clientset: cs}, "kuso")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(a.Secrets) != 50 || len(a.Objects) != 100 {
+		t.Fatalf("archived %d secrets and %d objects", len(a.Secrets), len(a.Objects))
+	}
+	lists := 0
+	for _, act := range append(d.Actions(), cs.Actions()...) {
+		if act.GetVerb() == "list" {
+			lists++
+		}
+	}
+	if lists > len(kinds)+2 {
+		t.Fatalf("%d LISTs for 50 projects, want at most %d", lists, len(kinds)+2)
 	}
 }
