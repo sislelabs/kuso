@@ -53,7 +53,7 @@ start() {
 		if docker run -d --name "$name" --label "$LABEL=$ROOT" \
 			-p "127.0.0.1:$p:5432" \
 			-e POSTGRES_USER=kuso -e POSTGRES_PASSWORD=kuso -e POSTGRES_DB=kuso_test \
-			"$IMAGE" >/dev/null 2>&1; then
+			"$IMAGE" -c fsync=off -c synchronous_commit=off -c full_page_writes=off >/dev/null 2>&1; then
 			wait_ready "$name"
 			return 0
 		fi
