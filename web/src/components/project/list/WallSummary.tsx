@@ -444,20 +444,26 @@ function PanelPicker({ panels, onPanels, isAdmin }: { panels: readonly PanelKey[
   );
 }
 
-// Only shown when something is broken or rolling out, as redline notes
-// on the drawing: each line opens that service.
+// Only shown when something is broken or rolling out, as redline notes on
+// the drawing: each line opens that service. Work in progress gets its own
+// box, so a deploy never reads as a failure.
 export function ProblemList({ items }: { items: ReadonlyArray<AttentionItem> }) {
+  const broken = items.filter((a) => a.tone === "danger" || a.tone === "warning");
+  const moving = items.filter((a) => a.tone !== "danger" && a.tone !== "warning");
+  return (
+    <>
+      <ProblemBox items={broken} label="Services that need attention" className="border-[var(--danger)]/35 bg-[var(--danger-subtle)]" />
+      <ProblemBox items={moving} label="Deploys in progress" className="border-[var(--building)]/35 bg-[var(--building-subtle)]" />
+    </>
+  );
+}
+
+function ProblemBox({ items, label, className }: { items: ReadonlyArray<AttentionItem>; label: string; className: string }) {
   if (items.length === 0) return null;
   const shown = items.slice(0, MAX_PROBLEMS);
-  const broken = items.some((a) => a.tone === "danger" || a.tone === "warning");
   return (
-    <div
-      className={cn(
-        "mb-8 overflow-hidden rounded-lg border",
-        broken ? "border-[var(--danger)]/35 bg-[var(--danger-subtle)]" : "border-[var(--building)]/35 bg-[var(--building-subtle)]",
-      )}
-    >
-      <ul className="divide-y divide-[var(--border-subtle)]" aria-label="Services that need attention">
+    <div className={cn("mb-4 overflow-hidden rounded-lg border last:mb-8", className)}>
+      <ul className="divide-y divide-[var(--border-subtle)]" aria-label={label}>
         {shown.map((a) => {
           const meta = SERVICE_STATUS[a.status];
           return (

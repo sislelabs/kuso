@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { summarizeUptime, uptimeView, type UptimeServiceStatus } from "./api";
+import { settledUptime, summarizeUptime, uptimeView, type UptimeServiceStatus } from "./api";
 
 const s = (state: string): UptimeServiceStatus => ({ service: state, env: "e", state, url: "" });
 
@@ -23,5 +23,14 @@ describe("uptimeView", () => {
     expect(uptimeView({ ...s("paused"), reason: "no-image" }).label).toBe("Not deployed");
     expect(uptimeView(s("pending")).state).toBe("unknown");
     expect(uptimeView({ ...s("down"), stale: true }).label).toBe("Down");
+  });
+});
+
+describe("settledUptime", () => {
+  const down = { ...s("down"), lastCheckedAt: "2026-11-30T10:00:00Z" };
+  it("drops a failure from before the current pods were ready", () => {
+    expect(settledUptime(down, "2026-11-30T10:00:30Z")?.state).toBe("pending");
+    expect(settledUptime(down, "2026-11-30T09:00:00Z")?.state).toBe("down");
+    expect(settledUptime(down, undefined)?.state).toBe("down");
   });
 });

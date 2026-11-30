@@ -6,6 +6,8 @@ export interface KusoMeta {
   namespace?: string;
   uid?: string;
   creationTimestamp?: string;
+  // Set while a deleted object's resources are being torn down.
+  deletionTimestamp?: string;
   labels?: Record<string, string>;
   annotations?: Record<string, string>;
 }

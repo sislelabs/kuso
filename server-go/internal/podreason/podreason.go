@@ -25,6 +25,7 @@ const (
 	KindCrashLoop     = "crashloop"
 	KindRolloutStall  = "rollout_stalled"
 	KindNotListening  = "not_listening"
+	KindNodeDown      = "node_down"
 )
 
 // StallAfter is how long a pod may stay not-ready, with no more specific
@@ -279,6 +280,9 @@ func ForPod(p *corev1.Pod, now time.Time) *Issue {
 	if podReady(p) {
 		return nil
 	}
+	if since, down := nodeDown(p.Spec.NodeName); down {
+		return &Issue{Kind: KindNodeDown, Summary: "Node " + p.Spec.NodeName + " isn't responding, so its pods can't run", Message: "node " + p.Spec.NodeName + " is NotReady", Since: since, Pod: p.Name}
+	}
 	if w := NotListening(p, now); w != nil && (w.Killed || w.For >= NotListeningAfter) {
 		return &Issue{
 			Kind:    KindNotListening,
@@ -348,7 +352,7 @@ func Worst(pods []*corev1.Pod, now time.Time) *Issue {
 	var best *Issue
 	rank := func(k string) int {
 		switch k {
-		case KindUnschedulable, KindImagePull, KindConfig:
+		case KindUnschedulable, KindImagePull, KindConfig, KindNodeDown:
 			return 0
 		case KindCrashLoop:
 			return 1

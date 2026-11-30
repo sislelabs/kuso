@@ -43,7 +43,7 @@ import { defaultServiceName } from "@/lib/default-service-name";
 import { getDefaultDomain } from "@/features/cluster-config/api";
 import { restoreFormDraft } from "@/lib/query-client";
 import { ImportArchiveCard } from "./ImportArchiveCard";
-import { DeployImageForm, type DeployImageInput } from "./DeployImageForm";
+import { DeployImageForm, keepFocus, type DeployImageInput } from "./DeployImageForm";
 import { loginRegistry } from "@/features/registry-credentials/api";
 import { specImageTag } from "@/features/services/imageRef";
 import { TemplateCard } from "./TemplateCard";
@@ -84,7 +84,11 @@ export default function NewProjectPage() {
   // Undefined while loading or on a server too old to say.
   const serverDomain = useQuery({ queryKey: ["config", "domain"], queryFn: getDefaultDomain, staleTime: Infinity, retry: false }).data;
 
-  const taken = useMemo(() => new Set((projects.data ?? []).map((p) => p.metadata.name)), [projects.data]);
+  // The list as it was before submitting: the project being created joins
+  // it mid-way and must not read as a clash with itself.
+  const listed = useMemo(() => new Set((projects.data ?? []).map((p) => p.metadata.name)), [projects.data]);
+  const [frozen, setFrozen] = useState<ReadonlySet<string> | null>(null);
+  const taken: ReadonlySet<string> = frozen ?? listed;
 
   // Shared by both create paths (only one is ever submitted).
   const [baseDomain, setBaseDomain] = useState("");
@@ -208,11 +212,13 @@ export default function NewProjectPage() {
       return;
     }
     setFormError(null);
+    setFrozen(taken);
     setSubmitting(true);
     try {
       await create.mutateAsync(pBody);
     } catch (err) {
       toast.error(friendlyApiError(err, "Failed to create project"));
+      setFrozen(null);
       setSubmitting(false);
       return;
     }
@@ -263,11 +269,13 @@ export default function NewProjectPage() {
       return;
     }
     setFormError(null);
+    setFrozen(taken);
     setSubmitting(true);
     try {
       await create.mutateAsync(pBody);
     } catch (err) {
       toast.error(friendlyApiError(err, "Failed to create project"));
+      setFrozen(null);
       setSubmitting(false);
       return;
     }
@@ -374,6 +382,7 @@ export default function NewProjectPage() {
       return;
     }
     setFormError(null);
+    setFrozen(taken);
     setSubmitting(true);
     try {
       await create.mutateAsync(body);
@@ -519,7 +528,6 @@ export default function NewProjectPage() {
                   <>
                     Lowercase letters, digits and dashes. Your app will be at{" "}
                     <span className="font-mono text-[var(--text-primary)]">
-                      https://
                       {defaultServiceHost(serviceSlug || "web", hostProject(projectName), baseDomain, instanceDomain)}
                     </span>
                   </>
@@ -676,6 +684,7 @@ export default function NewProjectPage() {
                   <Button
                     type="button"
                     variant="secondary"
+                    onMouseDown={keepFocus}
                     onClick={() => void onImport(false)}
                     disabled={submitting || detection.state === "detecting"}
                     disabledReason={!submitting && detection.state === "detecting" ? "Still reading the repository to detect how to build it" : undefined}
@@ -686,6 +695,7 @@ export default function NewProjectPage() {
                   </Button>
                   <Button
                     type="button"
+                    onMouseDown={keepFocus}
                     onClick={() => void onImport()}
                     disabled={submitting || detection.state === "detecting"}
                     disabledReason={!submitting && detection.state === "detecting" ? "Still reading the repository to detect how to build it" : undefined}
@@ -985,7 +995,7 @@ function AdvancedFields({
               <Globe className="h-3 w-3 shrink-0 text-[var(--text-tertiary)]" />
               <span className="min-w-0 truncate">
                 A service named <span className="font-mono">{serviceName}</span> is served at{" "}
-                <span className="font-mono text-[var(--text-primary)]">https://{exampleHost}</span>
+                <span className="font-mono text-[var(--text-primary)]">{exampleHost}</span>
               </span>
             </p>
             {baseDomain.trim() && (

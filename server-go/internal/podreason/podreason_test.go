@@ -154,3 +154,19 @@ func TestForPod_NotListening(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func TestForPod_NamesTheNodeThatIsDown(t *testing.T) {
+	now := time.Now()
+	nodes := []*corev1.Node{{ObjectMeta: metav1.ObjectMeta{Name: "worker"}, Status: corev1.NodeStatus{Conditions: []corev1.NodeCondition{
+		{Type: corev1.NodeReady, Status: corev1.ConditionUnknown, LastTransitionTime: metav1.NewTime(now.Add(-3 * time.Hour))}}}}}
+	SetNodeSource(func() []*corev1.Node { return nodes })
+	defer nodeSource.Store(nil)
+	p := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "web-1", CreationTimestamp: metav1.NewTime(now.Add(-4 * time.Hour))}, Spec: corev1.PodSpec{NodeName: "worker"}, Status: corev1.PodStatus{Phase: corev1.PodRunning}}
+	if is := ForPod(p, now); is == nil || is.Kind != KindNodeDown || !strings.Contains(is.Summary, "Node worker isn't responding") {
+		t.Errorf("%+v", is)
+	}
+	p.Spec.NodeName = "other"
+	if is := ForPod(p, now); is == nil || is.Kind != KindRolloutStall {
+		t.Errorf("a pod on an unknown node: %+v", is)
+	}
+}

@@ -346,6 +346,7 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
         item={sorted.find((b) => b.key === confirmKey) ?? null}
         pending={restore.isPending}
         sourceAddon={addon}
+        sourceName={addonShort(project, addon)}
         kind={thisAddon?.spec.kind}
         siblings={siblingAddons.map((a) => addonShort(project, a.metadata.name))}
         onCancel={() => setConfirmKey(null)}
@@ -363,6 +364,7 @@ function ConfirmRestore({
   item,
   pending,
   sourceAddon,
+  sourceName,
   kind,
   siblings,
   onCancel,
@@ -370,7 +372,9 @@ function ConfirmRestore({
 }: {
   item: BackupObject | null;
   pending: boolean;
+  // The API name, and the short name to show.
   sourceAddon: string;
+  sourceName: string;
   kind?: string;
   siblings: string[];
   onCancel: () => void;
@@ -405,14 +409,14 @@ function ConfirmRestore({
               onChange={(e) => setTarget(e.target.value)}
               className="font-mono"
             >
-              <option value="">{sourceAddon} (overwrite)</option>
+              <option value="">{sourceName} (overwrite)</option>
               {siblings.map((s) => (
                 <option key={s} value={s}>
                   {s} (overwrite)
                 </option>
               ))}
             </Select>
-            <p className="text-[var(--error)]">Existing data in {target || sourceAddon} is overwritten.</p>
+            <p className="text-[var(--error)]">Existing data in {target || sourceName} is overwritten.</p>
             {kind === "postgres" && (
               <label className="flex items-start gap-2 text-[var(--text-secondary)]">
                 <input
@@ -434,16 +438,16 @@ function ConfirmRestore({
             )}
             {!inPlace && (
               <p className="text-[var(--text-tertiary)]">
-                {sourceAddon} is left untouched. {target} must be an existing {kind} addon.
+                {sourceName} is left untouched. {target} must be an existing {kind} addon.
               </p>
             )}
           </div>
         )
       }
-      confirmLabel={`Restore into ${target || sourceAddon}`}
+      confirmLabel={`Restore into ${target || sourceName}`}
       // Both paths overwrite the target, so both need it typed; the server
       // enforces it too.
-      typeToConfirm={target || sourceAddon}
+      typeToConfirm={target || sourceName}
       destructive
       pending={pending}
       onConfirm={() => {

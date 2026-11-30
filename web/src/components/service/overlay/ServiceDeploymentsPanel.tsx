@@ -70,7 +70,7 @@ import { useRolloutRevert } from "./rolloutRevert";
 import { CrashDiagnosis } from "./CrashDiagnosis";
 import { FirstDeployProgress, FirstLiveCard } from "./FirstDeployProgress";
 import { UptimeBadge } from "@/components/uptime/UptimeBadge";
-import { useProjectUptime } from "@/features/uptime";
+import { settledUptime, useProjectUptime } from "@/features/uptime";
 
 interface Props {
   project: string;
@@ -130,7 +130,7 @@ export function ServiceDeploymentsPanel({ project, service, env, url, onNavigate
   // ping can still reach a draining pod); the status card carries the truth.
   const uptimeStatus =
     group === "production" && derived.tone !== "error"
-      ? (uptime.data?.services ?? []).find((s) => s.service === service)
+      ? settledUptime((uptime.data?.services ?? []).find((s) => s.service === service), env?.status?.rolloutCompletedAt)
       : undefined;
 
   const setPaused = useSetAutoDeployPaused(project, service);
@@ -564,6 +564,7 @@ function DeployList({
       build={live}
       previous={previousSucceeded(builds, live)}
       rolledBackFrom={rolledBackFrom}
+      rolledBackNeverReady={!!rolledBackFrom && neverReady(rolledBackFrom)}
       repoUrl={repoUrl}
       url={url}
       // A rolled-back card and its history marker name one moment: the
