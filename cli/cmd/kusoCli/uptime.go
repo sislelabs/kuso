@@ -7,7 +7,9 @@ package kusoCli
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -23,18 +25,22 @@ var uptimeCmd = &cobra.Command{
 }
 
 var uptimeStatusCmd = &cobra.Command{
-	Use:   "status <project>",
-	Short: "Show the uptime state of every service in a project",
-	Long: `Show the latest uptime check for each production web service.
+	Use:   "status [project]",
+	Short: "Show the uptime state of every service in a project, or in all of them",
+	Long: `Show the latest uptime check for each production web service. Without a
+project, every project you can see.
 
 STATE is one of up, failing, down, paused, disabled or pending. DETAIL
 carries the last error, or why a service is failing (confirming,
 crash-looping, cooldown) or paused (stopped, asleep, no-image,
 scaled-to-zero, no-deployment).`,
-	Args: cobra.ExactArgs(1),
+	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
+		}
+		if len(args) == 0 {
+			return fleetUptimeStatus()
 		}
 		resp, err := api.GetProjectUptime(args[0])
 		if err := checkRespErr(resp, err); err != nil {
@@ -65,6 +71,38 @@ scaled-to-zero, no-deployment).`,
 		t.Render()
 		return nil
 	},
+}
+
+func fleetUptimeStatus() error {
+	resp, err := api.GetFleetUptime()
+	if err := checkRespErr(resp, err); err != nil {
+		return fmt.Errorf("uptime status: %w", err)
+	}
+	var st kusoApi.FleetUptime
+	if err := json.Unmarshal(resp.Body(), &st); err != nil {
+		return fmt.Errorf("decode uptime status: %w", err)
+	}
+	if outputFormat == "json" {
+		return jsonOut(st)
+	}
+	if !st.Enabled {
+		fmt.Fprintln(os.Stderr, "note: uptime checks are switched off on this instance (KUSO_UPTIME_DISABLED)")
+	}
+	t := tablewriter.NewWriter(os.Stdout)
+	t.SetHeader([]string{"PROJECT", "SERVICE", "STATE", "SINCE", "LATENCY", "LAST CHECK", "DETAIL"})
+	rows := 0
+	for _, p := range slices.Sorted(maps.Keys(st.Projects)) {
+		for _, s := range st.Projects[p] {
+			t.Append(append([]string{p}, uptimeRow(s)...))
+			rows++
+		}
+	}
+	if rows == 0 {
+		fmt.Println("no services with uptime checks")
+		return nil
+	}
+	t.Render()
+	return nil
 }
 
 func uptimeRow(s kusoApi.UptimeServiceStatus) []string {

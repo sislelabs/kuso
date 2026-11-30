@@ -199,7 +199,7 @@ Build summaries (`GET …/builds`) keep their shape; a blocked build is `status:
 New command group `kuso vulns` (alias `vuln`):
 
 ```
-kuso vulns list <project>                                   # per image: owner, image, status, C/H/M/L, fixable C/H, scanned
+kuso vulns list [project]                                   # per image: owner, image, status, C/H/M/L, fixable C/H, scanned
 kuso vulns show <project> <service> [--env E] [--severity CRITICAL,HIGH] [--origin app,os,image] [--fixable] [--hide-ignored]
 kuso vulns show <project> --addon <addon> [...]
 kuso vulns scan <project> <service> [--env E] [--wait]      # --wait polls until done, then prints show
