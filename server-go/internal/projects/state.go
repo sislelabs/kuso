@@ -34,7 +34,6 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/labels"
 
 	"kuso/server/internal/builds"
 	"kuso/server/internal/kube"
@@ -354,8 +353,7 @@ func (s *Service) populateRollupState(ctx context.Context, ns string, e *kube.Ku
 	}
 	if s.Kube != nil && s.Kube.Cache != nil {
 		dep, _ := s.Kube.Cache.GetDeployment(ns, e.Name)
-		sel := labels.SelectorFromSet(labels.Set{"app.kubernetes.io/instance": e.Name})
-		if pods, ok := s.Kube.Cache.ListPodsByLabel(sel); ok {
+		if pods, ok := s.Kube.Cache.ListPodsByInstance(ns, e.Name); ok {
 			in.CrashLooping, in.CrashDetail = crashLoopSignal(pods)
 			in.Stuck = podreason.Worst(pods, time.Now())
 			in.Rollout = rollout.Analyze(pods, e.Spec.Healthcheck, rollout.DeadlineExceeded(dep), time.Now())

@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -1215,7 +1216,13 @@ func (s *Service) aggregateCPUPercent(ctx context.Context, ns, envName string, d
 // hitting the same project (= same ns) within the same bucket share
 // one round-trip to metrics-server. Without this, a 10-env project
 // with one open canvas tab fired 10 parallel queries every 5s.
+//
+// A failure is cached like a result: without metrics-server every env of
+// every project would otherwise repeat the failing LIST.
 func (s *Service) fetchNsMetrics(ctx context.Context, ns string) []nsPodMetrics {
+	if src, ok := ctx.Value(podMetricsCtxKey{}).(*podMetricsSource); ok {
+		return src.get(ns)
+	}
 	now := time.Now()
 	s.metricsCacheMu.Lock()
 	if e, ok := s.metricsCache[ns]; ok && now.Sub(e.at) < nsMetricsTTL {
@@ -1226,41 +1233,78 @@ func (s *Service) fetchNsMetrics(ctx context.Context, ns string) []nsPodMetrics 
 	bucket := now.Truncate(nsMetricsTTL).Unix()
 	key := fmt.Sprintf("%s@%d", ns, bucket)
 	v, _, _ := s.metricsSF.Do(key, func() (any, error) {
+		// Shared by every waiter and cached on failure, so it must not
+		// die with the first caller's request.
+		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), nsMetricsTTL)
+		defer cancel()
 		gvr := schema.GroupVersionResource{Group: "metrics.k8s.io", Version: "v1beta1", Resource: "pods"}
-		list, err := s.Kube.Dynamic.Resource(gvr).Namespace(ns).List(ctx, metav1.ListOptions{})
-		if err != nil || list == nil {
-			return []nsPodMetrics(nil), nil
-		}
-		out := make([]nsPodMetrics, 0, len(list.Items))
-		for i := range list.Items {
-			obj := list.Items[i].Object
-			meta, _ := obj["metadata"].(map[string]any)
-			labels, _ := meta["labels"].(map[string]any)
-			inst, _ := labels["app.kubernetes.io/instance"].(string)
-			containers, ok := obj["containers"].([]any)
-			if !ok {
-				continue
-			}
-			var milli int64
-			for _, c := range containers {
-				cm, ok := c.(map[string]any)
-				if !ok {
-					continue
-				}
-				usage, ok := cm["usage"].(map[string]any)
-				if !ok {
-					continue
-				}
-				cpuStr, _ := usage["cpu"].(string)
-				milli += parsePodCPU(cpuStr)
-			}
-			out = append(out, nsPodMetrics{instance: inst, cpuMilli: milli})
+		var out []nsPodMetrics
+		if list, err := s.Kube.Dynamic.Resource(gvr).Namespace(ns).List(fctx, metav1.ListOptions{}); err == nil && list != nil {
+			out = podMetricsOf(list.Items)
 		}
 		s.storeNsMetrics(ns, out)
 		return out, nil
 	})
 	pods, _ := v.([]nsPodMetrics)
 	return pods
+}
+
+func podMetricsOf(items []unstructured.Unstructured) []nsPodMetrics {
+	out := make([]nsPodMetrics, 0, len(items))
+	for i := range items {
+		obj := items[i].Object
+		meta, _ := obj["metadata"].(map[string]any)
+		labels, _ := meta["labels"].(map[string]any)
+		inst, _ := labels["app.kubernetes.io/instance"].(string)
+		containers, ok := obj["containers"].([]any)
+		if !ok {
+			continue
+		}
+		var milli int64
+		for _, c := range containers {
+			cm, ok := c.(map[string]any)
+			if !ok {
+				continue
+			}
+			usage, ok := cm["usage"].(map[string]any)
+			if !ok {
+				continue
+			}
+			cpuStr, _ := usage["cpu"].(string)
+			milli += parsePodCPU(cpuStr)
+		}
+		out = append(out, nsPodMetrics{instance: inst, cpuMilli: milli})
+	}
+	return out
+}
+
+type podMetricsCtxKey struct{}
+
+type podMetricsSource struct {
+	lookup func(ns string) ([]unstructured.Unstructured, bool)
+	mu     sync.Mutex
+	byNS   map[string][]nsPodMetrics
+}
+
+func (p *podMetricsSource) get(ns string) []nsPodMetrics {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if pods, ok := p.byNS[ns]; ok {
+		return pods
+	}
+	var pods []nsPodMetrics
+	if items, ok := p.lookup(ns); ok {
+		pods = podMetricsOf(items)
+	}
+	p.byNS[ns] = pods
+	return pods
+}
+
+// WithPodMetrics makes describes under ctx read CPU usage from lookup
+// (one namespace's metrics.k8s.io pods) instead of listing each namespace
+// themselves.
+func WithPodMetrics(ctx context.Context, lookup func(ns string) ([]unstructured.Unstructured, bool)) context.Context {
+	return context.WithValue(ctx, podMetricsCtxKey{}, &podMetricsSource{lookup: lookup, byNS: map[string][]nsPodMetrics{}})
 }
 
 const nsMetricsTTL = 5 * time.Second

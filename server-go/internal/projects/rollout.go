@@ -53,7 +53,14 @@ func (s *Service) podEventOutcome(ctx context.Context, ns, pod, reason string, r
 			}
 		}
 	}
-	eventCache.Store(key, eventCacheEntry{outcome: outcome, at: time.Now()})
+	now := time.Now()
+	eventCache.Range(func(k, v any) bool {
+		if now.Sub(v.(eventCacheEntry).at) >= eventCacheTTL {
+			eventCache.Delete(k)
+		}
+		return true
+	})
+	eventCache.Store(key, eventCacheEntry{outcome: outcome, at: now})
 	return outcome
 }
 
