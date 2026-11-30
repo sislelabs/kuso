@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"strings"
@@ -49,7 +50,8 @@ trading credentials.`,
   kuso login https://kuso.example.com
   kuso login --api https://kuso.example.com -u admin -p '<password>'
   kuso login --api https://kuso.example.com -u admin -p '<password>' --code 123456
-  kuso login --api https://kuso.example.com --token <jwt>`,
+  kuso login --api https://kuso.example.com --token <jwt>
+  printf %s "$TOKEN" | kuso login --api https://kuso.example.com --token -`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if len(args) == 1 {
 			if loginAPIURL != "" && loginAPIURL != args[0] {
@@ -74,6 +76,15 @@ trading credentials.`,
 			return fmt.Errorf("no API URL configured for the current instance")
 		}
 
+		if loginToken == "-" {
+			b, err := io.ReadAll(os.Stdin)
+			if err != nil {
+				return fmt.Errorf("read token from stdin: %w", err)
+			}
+			if loginToken = strings.TrimSpace(string(b)); loginToken == "" {
+				return fmt.Errorf("--token - got an empty token on stdin")
+			}
+		}
 		if loginToken != "" {
 			return persistToken(loginToken)
 		}
@@ -99,7 +110,7 @@ func init() {
 	loginCmd.Flags().StringVarP(&loginUsername, "username", "u", "", "Username (non-interactive)")
 	loginCmd.Flags().StringVarP(&loginPassword, "password", "p", "", "Password (non-interactive)")
 	loginCmd.Flags().StringVar(&loginCode, "code", "", "Two-factor or recovery code, for accounts with two-factor login")
-	loginCmd.Flags().StringVar(&loginToken, "token", "", "Pre-issued JWT or API token; skips username/password")
+	loginCmd.Flags().StringVar(&loginToken, "token", "", "Pre-issued JWT or API token; '-' reads it from stdin. Skips username/password")
 }
 
 // upsertInstanceFromFlags adds (or updates) the instance for the

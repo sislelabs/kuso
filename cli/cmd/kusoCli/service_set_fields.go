@@ -283,7 +283,7 @@ func applyServiceSetFields(cmd *cobra.Command, req *kusoApi.PatchServiceRequest,
 				return fmt.Errorf("--image-repo is empty; switch the runtime instead of clearing the image")
 			}
 		}
-		if changed("image-tag") {
+		if changed("image-tag") || serviceSetImageTag != "" {
 			img.Tag = strings.TrimSpace(serviceSetImageTag)
 		}
 		if img.Repository == "" {
