@@ -5,20 +5,32 @@ import { assertScopeApplied, FULL_SCOPE, scopeLabel, scopeRequest } from "./toke
 describe("token scope", () => {
   it("sends nothing for an unrestricted token", () => {
     expect(scopeRequest(FULL_SCOPE)).toEqual({});
-    expect(scopeRequest({ access: "full", projects: ["a"] })).toEqual({ access: "full", projects: ["a"] });
+    const limited = { access: "full" as const, projects: ["a"], environments: [] };
+    expect(scopeRequest(limited)).toEqual(limited);
+    const envs = { access: "full" as const, projects: [], environments: ["staging"] };
+    expect(scopeRequest(envs)).toEqual(envs);
   });
 
   it("rejects a token an older server issued unscoped", () => {
-    const asked = { access: "read" as const, projects: ["a"] };
+    const asked = { access: "read" as const, projects: ["a"], environments: [] };
     expect(() => assertScopeApplied(asked, {})).toThrow(/ignored the requested scope/);
     expect(() => assertScopeApplied(asked, { access: "read", projects: [] })).toThrow();
     expect(assertScopeApplied(asked, asked)).toBe(asked);
     expect(assertScopeApplied(FULL_SCOPE, {})).toEqual({});
   });
 
+  it("rejects a token a server without environments issued", () => {
+    const asked = { access: "full" as const, projects: ["a"], environments: ["staging"] };
+    expect(() => assertScopeApplied(asked, { access: "full", projects: ["a"] })).toThrow(/ignored/);
+    expect(() => assertScopeApplied(asked, { ...asked, environments: ["qa"] })).toThrow();
+    expect(assertScopeApplied(asked, asked)).toBe(asked);
+  });
+
   it("labels rows", () => {
     expect(scopeLabel({})).toBe("Full access");
     expect(scopeLabel({ access: "deploy", projects: ["shop"] })).toBe("Deploy · shop");
     expect(scopeLabel({ access: "read", projects: ["a", "b", "c"] })).toBe("Read · 3 projects");
+    expect(scopeLabel({ access: "full", projects: ["shop"], environments: ["staging"] })).toBe("Full access · shop · staging");
+    expect(scopeLabel({ access: "deploy", environments: ["a", "b", "c"] })).toBe("Deploy · 3 environments");
   });
 });
