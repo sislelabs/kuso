@@ -98,7 +98,7 @@ func CRName(project, service, short string) string {
 	}
 	// service may already be the FQN (project-service); strip the
 	// project prefix before re-applying so we don't double-prefix.
-	svcShort := strings.TrimPrefix(service, prefix)
+	svcShort := kube.ServiceShort(project, service)
 	return fmt.Sprintf("%s-%s-%s", project, svcShort, short)
 }
 
@@ -378,10 +378,7 @@ func (s *Service) List(ctx context.Context, project string) ([]kube.KusoCron, er
 func (s *Service) ListForService(ctx context.Context, project, service string) ([]kube.KusoCron, error) {
 	// Compare against the FQN that Spec.Service stores. Accept
 	// either the user's short name or the already-prefixed FQN.
-	serviceFQN := service
-	if !strings.HasPrefix(service, project+"-") {
-		serviceFQN = project + "-" + service
-	}
+	serviceFQN := kube.ServiceFQN(project, service)
 	out, err := s.List(ctx, project)
 	if err != nil {
 		return nil, err
@@ -438,10 +435,7 @@ func (s *Service) Add(ctx context.Context, project, service string, req CreateCr
 	// code + connects to the same DBs. The handler passes the user-
 	// supplied SHORT service name; the env CR name is built from
 	// the FQN ("<project>-<short>"), so we normalize here.
-	serviceFQN := service
-	if !strings.HasPrefix(service, project+"-") {
-		serviceFQN = project + "-" + service
-	}
+	serviceFQN := kube.ServiceFQN(project, service)
 	prod, err := s.resolveFromProductionEnv(ctx, ns, project, serviceFQN)
 	if err != nil {
 		return nil, err
@@ -797,10 +791,7 @@ func (s *Service) SyncFromService(ctx context.Context, project, service, name st
 	// only proves "<project>-<service>-<name>" concatenates to fqn.
 	serviceFQN := owned.Spec.Service
 	if serviceFQN == "" {
-		serviceFQN = service
-		if !strings.HasPrefix(service, project+"-") {
-			serviceFQN = project + "-" + service
-		}
+		serviceFQN = kube.ServiceFQN(project, service)
 	}
 	// Resolve once outside the retry loop — the production env is the
 	// source of truth and a 409 retry on the cron CR doesn't change

@@ -600,6 +600,7 @@ func main() {
 		// unsynced informer transparently fall back to the live API,
 		// so no boot-time block.
 		kc.EnableCache()
+		kube.UseForServiceNames(kc.Cache)
 		podreason.SetNodeSource(func() []*corev1.Node {
 			nodes, _ := kc.Cache.ListNodes()
 			return nodes

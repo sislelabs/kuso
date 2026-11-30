@@ -21,7 +21,7 @@ func (s *Service) resolveServiceEnv(ctx context.Context, ns, project, service, e
 	if env == "" {
 		env = "production"
 	}
-	short := strings.TrimPrefix(service, project+"-")
+	short := kube.ServiceShort(project, service)
 	fqn := project + "-" + short
 	envs, err := s.Kube.ListKusoEnvironmentsByLabels(ctx, ns, map[string]string{labelProject: project, labelService: short})
 	if err != nil {

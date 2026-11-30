@@ -342,7 +342,7 @@ func domainStatusKey(project, service, envName string, env *kube.KusoEnvironment
 // envStatusCRName mirrors projects.envCRNameFor: the service may arrive
 // short ("web") or already prefixed ("shop-web").
 func envStatusCRName(project, service, envName string) string {
-	return fmt.Sprintf("%s-%s-%s", project, strings.TrimPrefix(service, project+"-"), envName)
+	return fmt.Sprintf("%s-%s-%s", project, kube.ServiceShort(project, service), envName)
 }
 
 func (h *ProjectsHandler) buildDomainsStatus(ctx context.Context, env *kube.KusoEnvironment, now time.Time, resolver hostcheck.Resolver) (resp envDomainsStatusResponse) {

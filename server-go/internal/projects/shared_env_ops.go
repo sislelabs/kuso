@@ -316,7 +316,7 @@ func (s *Service) ResyncServiceSharedKey(ctx context.Context, project, service, 
 	if err != nil {
 		return err
 	}
-	short := strings.TrimPrefix(service, project+"-")
+	short := kube.ServiceShort(project, service)
 	svc, err := s.getOwnedService(ctx, ns, project, short)
 	if err != nil {
 		return err
@@ -336,7 +336,7 @@ func (s *Service) NamedEnvInheritanceWarnings(ctx context.Context, project, serv
 	if err != nil {
 		return nil
 	}
-	short := strings.TrimPrefix(service, project+"-")
+	short := kube.ServiceShort(project, service)
 	svc, err := s.getOwnedService(ctx, ns, project, short)
 	if err != nil {
 		return nil

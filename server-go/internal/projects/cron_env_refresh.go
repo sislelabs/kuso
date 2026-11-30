@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
-	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
@@ -21,7 +20,7 @@ import (
 // is left alone (build promotion / `kuso cron sync` own it, and pinImage
 // pins it), so pinned crons get the env refresh too.
 func (s *Service) refreshServiceCrons(ctx context.Context, ns, project, service string) error {
-	short := strings.TrimPrefix(service, project+"-")
+	short := kube.ServiceShort(project, service)
 	fqn := serviceCRName(project, short)
 	prod, err := s.Kube.GetKusoEnvironment(ctx, ns, productionEnvName(project, short))
 	if apierrors.IsNotFound(err) {

@@ -429,7 +429,7 @@ func (s *Service) UnsetEnvScopedVar(ctx context.Context, project, service, envNa
 func envCRNameFor(project, service, envName string) string {
 	// Service may already carry the "<project>-" prefix; if so, don't
 	// double it.
-	short := strings.TrimPrefix(service, project+"-")
+	short := kube.ServiceShort(project, service)
 	return fmt.Sprintf("%s-%s-%s", project, short, envName)
 }
 
@@ -458,10 +458,7 @@ func (s *Service) GetEnvScoped(ctx context.Context, project, service, envName st
 	// Tenancy: the resolved env must belong to (project, service). Mirrors
 	// ListPods — without it a viewer of project A could read project B's
 	// overrides by passing a fully-qualified env name.
-	fqn := service
-	if !strings.HasPrefix(service, project+"-") {
-		fqn = project + "-" + service
-	}
+	fqn := kube.ServiceFQN(project, service)
 	if (envCR.Spec.Project != "" && envCR.Spec.Project != project) ||
 		(envCR.Spec.Service != "" && envCR.Spec.Service != fqn) {
 		return nil, fmt.Errorf("%w: environment %q", ErrNotFound, envName)

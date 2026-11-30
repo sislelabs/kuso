@@ -108,10 +108,7 @@ func (s *Service) TailSince(ctx context.Context, project, service, env string, l
 	if env == "" {
 		env = "production"
 	}
-	fqn := service
-	if !strings.HasPrefix(service, project+"-") {
-		fqn = project + "-" + service
-	}
+	fqn := kube.ServiceFQN(project, service)
 	ns := s.nsFor(ctx, project)
 
 	// build:<KusoBuild name> — same shape the streaming WS endpoint
@@ -527,10 +524,7 @@ func (s *Service) MissingTarget(ctx context.Context, project, service, env strin
 		if _, err := s.Kube.GetKusoProject(ctx, s.Namespace, project); apierrors.IsNotFound(err) {
 			return fmt.Sprintf("project %s not found", project)
 		}
-		fqn := service
-		if !strings.HasPrefix(service, project+"-") {
-			fqn = project + "-" + service
-		}
+		fqn := kube.ServiceFQN(project, service)
 		if _, err := s.Kube.GetKusoService(ctx, s.nsFor(ctx, project), fqn); apierrors.IsNotFound(err) {
 			return fmt.Sprintf("service %s/%s not found", project, strings.TrimPrefix(fqn, project+"-"))
 		}
@@ -538,7 +532,7 @@ func (s *Service) MissingTarget(ctx context.Context, project, service, env strin
 	if env == "" {
 		env = "production"
 	}
-	return fmt.Sprintf("environment %s not found for service %s/%s", env, project, strings.TrimPrefix(service, project+"-"))
+	return fmt.Sprintf("environment %s not found for service %s/%s", env, project, kube.ServiceShort(project, service))
 }
 
 // resolveEnvName maps env to the env CR whose pods to read. On a miss it

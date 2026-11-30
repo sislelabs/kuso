@@ -224,9 +224,7 @@ func (h *ErrorsHandler) List(w http.ResponseWriter, r *http.Request) {
 	// ErrorEvent.service is copied from LogLine.service, which is the FQ
 	// `<project>-<service>` form; callers pass the short name. Same
 	// widening as LogSearchHandler.Search.
-	if !strings.HasPrefix(service, project+"-") {
-		service = project + "-" + service
-	}
+	service = kube.ServiceFQN(project, service)
 	// A bad `since` is rejected rather than silently defaulted. The old
 	// code swallowed the parse error, so the UI's "7d"/"30d" options —
 	// which time.ParseDuration cannot parse — quietly queried 24h while
@@ -292,9 +290,7 @@ func (h *ErrorsHandler) Detail(w http.ResponseWriter, r *http.Request) {
 	if !requireParent(ctx, w, h.Kube, h.Namespace, project, service) {
 		return
 	}
-	if !strings.HasPrefix(service, project+"-") {
-		service = project + "-" + service
-	}
+	service = kube.ServiceFQN(project, service)
 	if fingerprint == "" || len(fingerprint) > 256 {
 		writeErr(w, http.StatusBadRequest, "invalid fingerprint")
 		return
@@ -371,7 +367,7 @@ func serviceBornAt(ctx context.Context, kc *kube.Client, homeNS, project, servic
 	if ns == "" {
 		return time.Time{}
 	}
-	u, err := lookupCR(ctx, kc, kube.GVRServices, ns, project+"-"+strings.TrimPrefix(service, project+"-"))
+	u, err := lookupCR(ctx, kc, kube.GVRServices, ns, project+"-"+kube.ServiceShort(project, service))
 	if err != nil {
 		return time.Time{}
 	}

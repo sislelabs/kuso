@@ -99,7 +99,7 @@ func (s *Service) Source(ctx context.Context, project, service, name string, fil
 
 	fqn := c.Spec.Service
 	if fqn == "" {
-		fqn = project + "-" + strings.TrimPrefix(service, project+"-")
+		fqn = project + "-" + kube.ServiceShort(project, service)
 	}
 	b, err := s.buildForImage(ctx, project, fqn, c.Spec.Image)
 	if err != nil {

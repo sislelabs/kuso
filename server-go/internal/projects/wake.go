@@ -36,10 +36,7 @@ func (s *Service) WakeServiceEnv(ctx context.Context, project, service, envName 
 		return err
 	}
 
-	fqn := service
-	if !strings.HasPrefix(service, project+"-") {
-		fqn = project + "-" + service
-	}
+	fqn := kube.ServiceFQN(project, service)
 	crName := envCRNameFor(project, service, "production")
 	if envName != "" && envName != "production" {
 		if strings.HasPrefix(envName, fqn+"-") {

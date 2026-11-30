@@ -121,10 +121,7 @@ var (
 // ownership check below is the ONLY thing standing between a caller and
 // a sibling project's Secret when project names overlap.
 func serviceCRName(project, service string) string {
-	if strings.HasPrefix(service, project+"-") {
-		return service
-	}
-	return project + "-" + service
+	return kube.ServiceFQN(project, service)
 }
 
 // serviceOwnedByProject reports whether a fetched KusoService CR

@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"kuso/server/internal/db"
+	"kuso/server/internal/kube"
 )
 
 // Resolved error groups live in one Setting row per service (no schema
@@ -121,9 +122,7 @@ func (h *ErrorsHandler) Resolve(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid fingerprint")
 		return
 	}
-	if !strings.HasPrefix(service, project+"-") {
-		service = project + "-" + service
-	}
+	service = kube.ServiceFQN(project, service)
 	now := time.Now().UTC()
 	if err := h.updateResolved(ctx, project, service, func(marks map[string]time.Time) {
 		if r.Method == http.MethodDelete {
