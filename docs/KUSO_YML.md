@@ -58,7 +58,7 @@ A push is held to tighter rules than `kuso apply`, because whoever can push to t
 | `requestLimits` | `{maxConcurrent, ratePerSecond, burst}` | This service's [ingress limits](#ingress-limits). Leave the block out to keep whatever is set in the UI or CLI. |
 | `sleep` | `{enabled, afterMinutes, nonProduction}` | If you leave it out, it resets to enabled false, afterMinutes 30. `nonProduction: off` keeps non-production envs awake. `sleep.wakeOn` is **not** a kuso.yml field. Set it with a PATCH; apply leaves it alone. |
 | `placement` | `{labels: map, nodes: list}` | If you leave it out, the project default applies. |
-| `volumes` | list | `{name, mountPath, sizeGi}`. |
+| `volumes` | list | `{name, mountPath, sizeGi, backup}`. `backup` is `{enabled, schedule, retentionDays, stopDuring}`: [scheduled backups](./BACKUP_RESTORE.md#service-volumes) of the volume in production. Leave it out to keep whatever is set in the UI or CLI; `enabled: false` turns it off. |
 | `static` | `{buildCmd, outputDir}` | For `runtime: static`. |
 | `buildpacks` | `{builder}` | Builder image for `runtime: buildpacks`. Parsed, but that runtime is currently rejected, so it has no effect. |
 | `image` | `{repository, tag, pullSecret}` | For `runtime: image`. `repository` has no tag. `tag` defaults to `latest`. `pullSecret` names a registry login (`kuso registry login`). |

@@ -511,7 +511,7 @@ Capabilities pass a server-side allowlist (escape-equivalent caps like `SYS_ADMI
 - First device: configure CouchDB by hand in the plugin (URL `https://<host>`, username, password, a database name) and set an end-to-end encryption passphrase. The plugin creates the database.
 - Other devices: on the first one, run "Copy settings as a new Setup URI" and paste it on each new device.
 - Changing `COUCHDB_PASSWORD` later, including `kuso apply --rotate-secrets`, does nothing: the admin is stored in the `local.d` volume on first start and the entrypoint never overwrites it. Change it through CouchDB's `_config` API instead.
-- `kuso addon-backup` doesn't cover service volumes, so the vault isn't backed up by kuso.
+- The vault is a service volume: `kuso addon-backup` doesn't cover it, `kuso service volume backup` does (on by default when the instance had backup storage at install).
 
 ## Env vars & secrets — the complete model
 
@@ -1115,6 +1115,13 @@ kuso revision revert <project> <id> [--env <e>] # --env: image-only revision ont
 kuso project service volume list|add|rm <project> <service> [name]   # persistent disks
 kuso project service volume add <p> <s> data --mount /data --size 5 [--storage-class sc] [--access-mode rwx]
        # rm unmounts but KEEPS the PVC; an RWO volume makes every deploy stop-then-start
+kuso service volume backup status <p> <s>                  # is each disk really backed up?
+kuso service volume backup enable <p> <s> <vol> [--schedule '30 2 * * *'] [--retention 14] [--stop]
+kuso service volume backup run <p> <s> <vol> [--env staging] [--stop] --wait
+kuso service volume backup list <p> <s> <vol>
+kuso service volume backup restore <p> <s> <vol> <key> --into <new-vol> --wait   # touches nothing in use
+kuso service volume backup restore <p> <s> <vol> <key> --confirm <vol> --wait    # in place: stops the service, replaces every file
+       # a live copy marked "changed" may hold a torn SQLite file; --stop gives a clean one (brief outage)
 kuso project service placement show|set|clear <project> <service> [--label k=v]... [--node n]...
 kuso project service deploy-hook <project> <service>   # show URL; --enable / --rotate / --disable
 
