@@ -2138,24 +2138,15 @@ func (s *Service) SetEnvWithOpts(ctx context.Context, project, service string, e
 	updated, err := s.updateOwnedServiceWithRetry(ctx, ns, project, service, func(svc *kube.KusoService) error {
 		before = svc.Spec.EnvVars
 		svc.Spec.EnvVars = convertEnvVars(rewritten)
+		markPropagation(svc, changedFields{EnvVars: true})
 		return nil
 	})
 	if err != nil {
 		return fmt.Errorf("update service env: %w", err)
 	}
 	recordServiceEnvVars(ctx, rev, project, service, envVarsSummary(before, updated.Spec.EnvVars), updated)
-	// Propagate to envs — the chart reads from the env CR, not the
-	// service CR (see propagateChangedToEnvs). Best-effort: a kube
-	// error here doesn't fail the user-facing save, but we log it
-	// loudly because the env CRs ARE the source of truth for what
-	// the pod sees; a silent propagation skip = drift the user can't
-	// see in the UI without inspecting the env CR by hand.
-	if err := s.propagateChangedToEnvs(ctx, ns, project, service, updated, changedFields{EnvVars: true}); err != nil {
-		slog.WarnContext(ctx, "SetEnv: env propagation failed",
-			"project", project, "service", service, "err", err)
-		return nil
-	}
-	return nil
+	// The chart reads the env CR, not the service CR.
+	return s.propagateChangedToEnvs(ctx, ns, project, service, updated, changedFields{EnvVars: true})
 }
 
 // validateAndRewriteEnvVars is the single admission pipeline for a
@@ -3531,22 +3522,17 @@ func (s *Service) PatchService(ctx context.Context, project, service string, req
 			RequestLimits:     requestLimitsChanged,
 			Healthcheck:       healthcheckChanged,
 		}
+		// Envs still tracking the old effective branch follow the repo
+		// edit; envs on other branches (PR previews, custom env-groups)
+		// stay pinned.
+		if req.Repo != nil && oldEffBranch != newEffBranch {
+			changed.BranchFrom, changed.BranchTo = oldEffBranch, newEffBranch
+		}
+		markPropagation(svc, changed)
 		return nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("update service: %w", err)
-	}
-
-	// Restamp env branches when the repo edit moved the effective
-	// branch. Envs still tracking the old branch follow it; envs on
-	// other branches (PR previews, custom env-groups) stay pinned.
-	// Best-effort like the propagation below — the service spec is the
-	// durable record.
-	if req.Repo != nil && oldEffBranch != newEffBranch {
-		if perr := s.propagateServiceBranch(ctx, ns, project, service, oldEffBranch, newEffBranch); perr != nil {
-			slog.ErrorContext(ctx, "propagate: service branch restamp incomplete",
-				"project", project, "service", service, "err", perr)
-		}
 	}
 
 	// Single chokepoint for service → env propagation. Lists envs
@@ -3555,18 +3541,13 @@ func (s *Service) PatchService(ctx context.Context, project, service string, req
 	// service+env), so this stays load-bearing until a future
 	// helm-chart change can fold the merge in.
 	//
-	// Best-effort: a propagation failure does NOT roll back the
-	// service spec — the service is the durable record, and the next
-	// save will retry the propagation.
-	if err := s.propagateChangedToEnvs(ctx, ns, project, service, updated, changed); err != nil {
-		// Best-effort: a propagation failure does NOT roll back the
-		// service spec (the service CR is the durable record and the
-		// next save retries propagation for every env). But we no longer
-		// swallow it silently — log loudly with the specific failing
-		// env(s) carried in the aggregated error so a stuck env is
-		// visible in the logs instead of surfacing only as later drift.
+	// A propagation failure does NOT roll back the service spec: the
+	// service is the durable record and its marker keeps the repair loop
+	// on it. The caller is told at the end.
+	propagateErr := s.propagateChangedToEnvs(ctx, ns, project, service, updated, changed)
+	if propagateErr != nil {
 		slog.ErrorContext(ctx, "propagate: service spec saved but env propagation incomplete",
-			"project", project, "service", service, "err", err)
+			"project", project, "service", service, "err", propagateErr)
 	}
 	// spec.domains is only a template; routing reads the env CR. Mirror
 	// the diff onto production the same way AddDomain/RemoveDomain do, or
@@ -3574,12 +3555,6 @@ func (s *Service) PatchService(ctx context.Context, project, service string, req
 	var domainErr error
 	if changed.Domains {
 		domainErr = s.mirrorDomainDiffToProduction(ctx, project, service, oldDomains, updated.Spec.Domains)
-	}
-	if changed.PrivateEgress || changed.PlatformAPIEgress {
-		if err := s.propagateEgressToCrons(ctx, ns, project, updated); err != nil {
-			slog.ErrorContext(ctx, "propagate: service egress saved but cron propagation incomplete",
-				"project", project, "service", service, "err", err)
-		}
 	}
 	// Record a revision row so the History tab can render it. Best-
 	// effort: a DB miss here doesn't fail the user-facing save (the
@@ -3631,9 +3606,9 @@ func (s *Service) PatchService(ctx context.Context, project, service string, req
 		}
 	}
 	if domainErr != nil {
-		return updated, fmt.Errorf("mirror domains to production env: %w", domainErr)
+		return updated, errors.Join(fmt.Errorf("mirror domains to production env: %w", domainErr), propagateErr)
 	}
-	return updated, nil
+	return updated, propagateErr
 }
 
 // mirrorDomainDiffToProduction applies the service-level domain diff to

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -343,6 +344,16 @@ func (s *Service) GetDrift(ctx context.Context, project, service string) (*Drift
 	if proj, perr := s.Kube.GetKusoProject(ctx, s.Namespace, project); perr == nil {
 		if !reflect.DeepEqual(ResolvePlacement(proj.Spec.Placement, svc.Spec.Placement), env.Spec.Placement) {
 			out.SpecPending = append(out.SpecPending, "placement")
+		}
+	}
+
+	// A value change to an existing variable is invisible to the compares
+	// above, so ask the marker too. Not while a save is still propagating.
+	if p := readPropagation(svc); p.covers(env.Name) && time.Since(p.At) > 5*time.Second {
+		for _, f := range pendingFieldNames(p) {
+			if !slices.ContainsFunc(out.SpecPending, func(have string) bool { return strings.EqualFold(have, f) }) {
+				out.SpecPending = append(out.SpecPending, f)
+			}
 		}
 	}
 

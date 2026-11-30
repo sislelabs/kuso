@@ -38,6 +38,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/util/retry"
 
 	"kuso/server/internal/kube"
 )
@@ -254,6 +255,18 @@ func (s *Service) SetEnvVar(ctx context.Context, project, service, name string, 
 	if reason := envNameReserved(name); reason != "" {
 		return nil, fmt.Errorf("%w: %q is reserved — %s", ErrInvalid, name, reason)
 	}
+	mu := s.lockService(project, service)
+	defer mu.Unlock()
+	ns, err := s.namespaceFor(ctx, project)
+	if err != nil {
+		return nil, err
+	}
+	return s.setEnvVarLocked(ctx, ns, project, service, name, req)
+}
+
+// setEnvVarLocked is SetEnvVar past the name checks. The caller holds the
+// service lock.
+func (s *Service) setEnvVarLocked(ctx context.Context, ns, project, service, name string, req SetEnvVarRequest) (*kube.KusoService, error) {
 	hasValue := req.Value != ""
 	hasRef := req.SecretRef != nil && req.SecretRef.Name != "" && req.SecretRef.Key != ""
 	// A non-nil SecretValue pointer is the signal, even for the empty
@@ -267,14 +280,6 @@ func (s *Service) SetEnvVar(ctx context.Context, project, service, name string, 
 	}
 
 	ctx, rev := s.beginRevision(ctx)
-	mu := s.lockService(project, service)
-	defer mu.Unlock()
-
-	ns, err := s.namespaceFor(ctx, project)
-	if err != nil {
-		return nil, err
-	}
-
 	// SecretValue mode: write the value into the kuso-managed
 	// <project>-<service>-secrets Secret and roll the pods, WITHOUT
 	// touching spec.envVars. The key becomes visible in the editor via
@@ -337,10 +342,17 @@ func (s *Service) SetEnvVar(ctx context.Context, project, service, name string, 
 		}
 	}
 
+	return s.putEnvVarLocked(ctx, rev, ns, project, service, next)
+}
+
+// putEnvVarLocked replaces or appends one variable on the live service and
+// propagates it. The caller holds the service lock, which only serializes
+// this replica: the list is never carried over from an earlier read.
+func (s *Service) putEnvVarLocked(ctx context.Context, rev *revisionScope, ns, project, service string, next kube.KusoEnvVar) (*kube.KusoService, error) {
 	updated, err := s.updateOwnedServiceWithRetry(ctx, ns, project, service, func(svc *kube.KusoService) error {
 		replaced := false
 		for i := range svc.Spec.EnvVars {
-			if svc.Spec.EnvVars[i].Name == name {
+			if svc.Spec.EnvVars[i].Name == next.Name {
 				svc.Spec.EnvVars[i] = next
 				replaced = true
 				break
@@ -349,14 +361,15 @@ func (s *Service) SetEnvVar(ctx context.Context, project, service, name string, 
 		if !replaced {
 			svc.Spec.EnvVars = append(svc.Spec.EnvVars, next)
 		}
+		markPropagation(svc, changedFields{EnvVars: true})
 		return nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("update service: %w", err)
 	}
-	recordServiceEnvVars(ctx, rev, project, service, "env set "+name, updated)
+	recordServiceEnvVars(ctx, rev, project, service, "env set "+next.Name, updated)
 	if perr := s.propagateChangedToEnvs(ctx, ns, project, service, updated, changedFields{EnvVars: true}); perr != nil {
-		return nil, fmt.Errorf("propagate envVars to envs: %w", perr)
+		return updated, fmt.Errorf("propagate envVars to envs: %w", perr)
 	}
 	return updated, nil
 }
@@ -371,12 +384,9 @@ func (s *Service) SetEnvVar(ctx context.Context, project, service, name string, 
 //
 // It also clears any STALE prior form of the same name so a value that
 // changes storage class (e.g. a plain CR var the user re-saves, which now
-// becomes a secret) doesn't leave a duplicate/shadowing entry behind.
-//
-// Delegates to the existing storage-specific paths (SetEnvVar's value/ref
-// branches, upsertManagedSecretKey) so all the tested write, propagation,
-// and secretsRev-bump logic is reused. Backward-compatible: the legacy
-// three-form SetEnvVar remains for internal callers (import, env-groups).
+// becomes a secret) doesn't leave a duplicate/shadowing entry behind. The
+// new form is written first: a rejected write must leave the old one, which
+// for a secret is the only copy of its value.
 func (s *Service) SetEnvValue(ctx context.Context, project, service, name, value string) (*kube.KusoService, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -388,7 +398,8 @@ func (s *Service) SetEnvValue(ctx context.Context, project, service, name, value
 	if reason := envNameReserved(name); reason != "" {
 		return nil, fmt.Errorf("%w: %q is reserved — %s", ErrInvalid, name, reason)
 	}
-	ctx, rev := s.beginRevision(ctx)
+	mu := s.lockService(project, service)
+	defer mu.Unlock()
 	svc, err := s.GetService(ctx, project, service)
 	if err != nil {
 		return nil, err
@@ -397,92 +408,54 @@ func (s *Service) SetEnvValue(ctx context.Context, project, service, name, value
 	if err != nil {
 		return nil, err
 	}
-	storage := chooseEnvStorage(name, value, svc)
-	updated, err := s.setEnvValueAs(ctx, ns, project, service, name, value, storage, svc)
-	if err != nil {
-		return nil, err
-	}
-	if storage == StorageSecret {
-		rev.record(ctx, project, "service", shortServiceName(project, service),
-			"env set "+name+" (secret)", revisionSnapshot{Op: revOpEnvSecret, Informational: true, Keys: []string{name}})
-	} else {
-		recordServiceEnvVars(ctx, rev, project, service, "env set "+name, updated)
-	}
-	return updated, nil
+	return s.setEnvValueLocked(ctx, ns, project, service, name, value, chooseEnvStorage(name, value, svc))
 }
 
-// setEnvValueAs performs SetEnvValue's write for an already-chosen storage
-// class. Split out so SetEnvValue records one revision around it.
-func (s *Service) setEnvValueAs(ctx context.Context, ns, project, service, name, value string, storage EnvStorage, svc *kube.KusoService) (*kube.KusoService, error) {
-	switch storage {
-	case StorageRef:
-		// A ${{ ref }} needs the addon/service rewrite the bulk SetEnv path
-		// performs (literal → secretKeyRef). Merge just this one var into
-		// the current env list and route through SetEnvPending so the ref
-		// expands exactly as it does elsewhere (AllowPending tolerates an
-		// addon still provisioning). A ref supersedes any managed-secret of
-		// the same name.
-		if err := s.clearManagedSecretKeyIfPresent(ctx, ns, project, service, name); err != nil {
-			return nil, err
+func (s *Service) setEnvValueLocked(ctx context.Context, ns, project, service, name, value string, storage EnvStorage) (*kube.KusoService, error) {
+	if storage == StorageSecret {
+		svc, err := s.setEnvVarLocked(ctx, ns, project, service, name, SetEnvVarRequest{SecretValue: &value})
+		if err != nil {
+			return svc, err
 		}
-		merged := mergeEnvVar(s.currentEnvVars(svc), EnvVar{Name: name, Value: value})
-		if err := s.SetEnvPending(ctx, project, service, merged); err != nil {
-			return nil, err
-		}
-		return s.GetService(ctx, project, service)
-	case StorageCREnv:
-		// Build-relevant literal → stays on the CR so the build resolves it.
-		// Supersedes any managed-secret of the same name.
-		if err := s.clearManagedSecretKeyIfPresent(ctx, ns, project, service, name); err != nil {
-			return nil, err
-		}
-		return s.SetEnvVar(ctx, project, service, name, SetEnvVarRequest{Value: value})
-	default: // StorageSecret
-		// Default: the value becomes a kuso secret, off the CR. Supersedes
-		// any literal/ref of the same name still on the CR.
 		if err := s.clearCREnvVarIfPresent(ctx, ns, project, service, name); err != nil {
 			return nil, err
 		}
-		return s.SetEnvVar(ctx, project, service, name, SetEnvVarRequest{SecretValue: &value})
+		return s.GetService(ctx, project, service)
 	}
-}
-
-// currentEnvVars returns the service CR's env vars in the projects EnvVar
-// shape (for merge-and-rewrite). Refs come back as their valueFrom form.
-func (s *Service) currentEnvVars(svc *kube.KusoService) []EnvVar {
-	out := make([]EnvVar, 0, len(svc.Spec.EnvVars))
-	for _, e := range svc.Spec.EnvVars {
-		out = append(out, EnvVar{Name: e.Name, Value: e.Value, ValueFrom: e.ValueFrom, Source: e.Source, Addon: e.Addon})
+	var svc *kube.KusoService
+	var err error
+	if storage == StorageRef {
+		svc, err = s.setEnvRefLocked(ctx, ns, project, service, name, value)
+	} else {
+		svc, err = s.setEnvVarLocked(ctx, ns, project, service, name, SetEnvVarRequest{Value: value})
 	}
-	return out
-}
-
-// mergeEnvVar replaces the entry named next.Name in list, or appends it.
-func mergeEnvVar(list []EnvVar, next EnvVar) []EnvVar {
-	for i := range list {
-		if list[i].Name == next.Name {
-			list[i] = next
-			return list
-		}
-	}
-	return append(list, next)
-}
-
-// clearManagedSecretKeyIfPresent deletes name from the managed
-// <service>-secrets Secret if it exists there. No-op when absent. Used when
-// a value transitions AWAY from secret storage (to CR env or a ref).
-func (s *Service) clearManagedSecretKeyIfPresent(ctx context.Context, ns, project, service, name string) error {
-	keys, err := s.listSecretKeys(ctx, ns, kube.ServiceSecretName(project, service))
 	if err != nil {
-		return nil // best-effort: no secret / read error → nothing to clear
+		// Includes "saved, not on every env yet": a lagging env still reads
+		// the secret, so keep it. The inline entry wins wherever it lands.
+		return svc, err
 	}
-	for _, k := range keys {
-		if k == name {
-			_, derr := s.removeManagedSecretKey(ctx, ns, project, service, name)
-			return derr
+	if s.Kube.Clientset != nil {
+		if _, err := s.removeManagedSecretKey(ctx, ns, project, service, name); err != nil {
+			return svc, err
 		}
 	}
-	return nil
+	return svc, nil
+}
+
+// setEnvRefLocked rewrites one ${{ ref }} exactly as the bulk SetEnv path
+// does (pending addons tolerated) and stores the result.
+func (s *Service) setEnvRefLocked(ctx context.Context, ns, project, service, name, value string) (*kube.KusoService, error) {
+	ctx, rev := s.beginRevision(ctx)
+	rewritten, err := s.validateAndRewriteEnvVars(ctx, ns, project, service,
+		[]EnvVar{{Name: name, Value: value}}, SetEnvOpts{AllowPending: true})
+	if err != nil {
+		return nil, err
+	}
+	vars := convertEnvVars(rewritten)
+	if len(vars) != 1 {
+		return nil, fmt.Errorf("%w: env var %q has an empty value", ErrInvalid, name)
+	}
+	return s.putEnvVarLocked(ctx, rev, ns, project, service, vars[0])
 }
 
 // clearCREnvVarIfPresent removes name from spec.envVars if present. No-op
@@ -610,6 +583,7 @@ func (s *Service) UnsetEnvVar(ctx context.Context, project, service, name string
 			return kube.ErrAbortRetry
 		}
 		svc.Spec.EnvVars = out
+		markPropagation(svc, changedFields{EnvVars: true})
 		return nil
 	})
 	if notFound {
@@ -639,7 +613,7 @@ func (s *Service) UnsetEnvVar(ctx context.Context, project, service, name string
 	}
 	recordServiceEnvVars(ctx, rev, project, service, "env unset "+name, updated)
 	if perr := s.propagateChangedToEnvs(ctx, ns, project, service, updated, changedFields{EnvVars: true}); perr != nil {
-		return nil, fmt.Errorf("propagate envVars to envs: %w", perr)
+		return updated, fmt.Errorf("propagate envVars to envs: %w", perr)
 	}
 	return updated, nil
 }
@@ -666,6 +640,12 @@ func btoi(b bool) int {
 // — false, and the resulting gap silently dropped every literal env var
 // on pods; see managed_secret_attach.go).
 func (s *Service) upsertManagedSecretKey(ctx context.Context, ns, project, service, key, value string) error {
+	return retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+		return s.tryUpsertManagedSecretKey(ctx, ns, project, service, key, value)
+	})
+}
+
+func (s *Service) tryUpsertManagedSecretKey(ctx context.Context, ns, project, service, key, value string) error {
 	name := kube.ServiceSecretName(project, service)
 	secrets := s.Kube.Clientset.CoreV1().Secrets(ns)
 	sec, err := secrets.Get(ctx, name, metav1.GetOptions{})
@@ -740,7 +720,19 @@ func (s *Service) patchManagedSecretKey(ctx context.Context, ns, name, key, valu
 // map that to ErrNotFound. Deletes the Secret entirely when the removed
 // key was its last one (mirrors secrets.UnsetKey), so an empty managed
 // Secret doesn't linger.
-func (s *Service) removeManagedSecretKey(ctx context.Context, ns, project, service, key string) (bool, error) {
+//
+// The delete is conditional on the Secret still being the one-key object
+// just read: another replica (or the secrets service, which has its own
+// lock) may have set a key since.
+func (s *Service) removeManagedSecretKey(ctx context.Context, ns, project, service, key string) (removed bool, err error) {
+	err = retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+		removed, err = s.tryRemoveManagedSecretKey(ctx, ns, project, service, key)
+		return err
+	})
+	return removed, err
+}
+
+func (s *Service) tryRemoveManagedSecretKey(ctx context.Context, ns, project, service, key string) (bool, error) {
 	name := kube.ServiceSecretName(project, service)
 	secrets := s.Kube.Clientset.CoreV1().Secrets(ns)
 	sec, err := secrets.Get(ctx, name, metav1.GetOptions{})
@@ -754,7 +746,9 @@ func (s *Service) removeManagedSecretKey(ctx context.Context, ns, project, servi
 		return false, nil
 	}
 	if len(sec.Data) == 1 {
-		if derr := secrets.Delete(ctx, name, metav1.DeleteOptions{}); derr != nil && !apierrors.IsNotFound(derr) {
+		if derr := secrets.Delete(ctx, name, metav1.DeleteOptions{
+			Preconditions: &metav1.Preconditions{UID: &sec.UID, ResourceVersion: &sec.ResourceVersion},
+		}); derr != nil && !apierrors.IsNotFound(derr) {
 			return false, fmt.Errorf("delete secret %s: %w", name, derr)
 		}
 		return true, nil

@@ -212,6 +212,7 @@ func (s *Service) SetSharedEnvKeys(ctx context.Context, project, service string,
 			}
 		}
 		svc.Spec.SharedEnvKeys = clean
+		markPropagation(svc, changedFields{EnvVars: true})
 		return nil
 	})
 	if err != nil {
@@ -224,12 +225,7 @@ func (s *Service) SetSharedEnvKeys(ctx context.Context, project, service string,
 	// Propagate to envs — sharedEnvKeys flows through the EnvVars
 	// branch of propagateChangedToEnvs (which we extended to resolve
 	// subscribed keys to valueFrom entries).
-	if err := s.propagateChangedToEnvs(ctx, ns, project, service, updated, changedFields{EnvVars: true}); err != nil {
-		// Best-effort: service spec is the source of truth; next
-		// reconcile re-runs the propagation.
-		return updated, nil
-	}
-	return updated, nil
+	return updated, s.propagateChangedToEnvs(ctx, ns, project, service, updated, changedFields{EnvVars: true})
 }
 
 // DropSharedKeyFromServices unsubscribes every service in the project from a
@@ -261,6 +257,7 @@ func (s *Service) DropSharedKeyFromServices(ctx context.Context, project, key st
 		mu := s.lockService(project, short)
 		updated, err := s.updateOwnedServiceWithRetry(ctx, ns, project, short, func(live *kube.KusoService) error {
 			live.Spec.SharedEnvKeys = slices.DeleteFunc(slices.Clone(live.Spec.SharedEnvKeys), func(k string) bool { return k == key })
+			markPropagation(live, changedFields{EnvVars: true})
 			return nil
 		})
 		mu.Unlock()

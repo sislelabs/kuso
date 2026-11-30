@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"reflect"
 	"strconv"
 	"sync"
 	"time"
@@ -40,18 +39,10 @@ func rolloutBatchFrom(ctx context.Context) *rolloutBatch {
 	return b
 }
 
-// record ORs c into the batch. Reflective for the same reason as
-// changedFields.any: a hand-written list would silently drop new fields.
 func (b *rolloutBatch) record(c changedFields) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	dst := reflect.ValueOf(&b.changed).Elem()
-	src := reflect.ValueOf(c)
-	for i := 0; i < src.NumField(); i++ {
-		if src.Field(i).Kind() == reflect.Bool && src.Field(i).Bool() {
-			dst.Field(i).SetBool(true)
-		}
-	}
+	b.changed = b.changed.union(c)
 }
 
 func (b *rolloutBatch) markSecretsRev() {
@@ -146,7 +137,7 @@ func (s *Service) ApplyServiceChanges(ctx context.Context, project, service stri
 		out.FlushError = err.Error()
 	} else {
 		batch.mu.Lock()
-		out.RolledOut = batch.changed.any() || batch.secretsRev
+		out.RolledOut = !batch.changed.none() || batch.secretsRev
 		batch.mu.Unlock()
 	}
 	return out, nil
@@ -162,7 +153,7 @@ func (s *Service) flushRolloutBatch(ctx context.Context, project, service string
 		changed.SecretsRev = strconv.FormatInt(time.Now().UnixMilli(), 10)
 	}
 	b.mu.Unlock()
-	if !changed.any() && changed.SecretsRev == "" {
+	if changed.none() {
 		return nil
 	}
 	ctx = withoutRolloutBatch(ctx)
