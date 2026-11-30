@@ -2,6 +2,7 @@ package scaledown
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -14,6 +15,10 @@ import (
 
 	"kuso/server/internal/kube"
 )
+
+// ErrStopped refuses to wake an env that is stopped, by its user or while a
+// volume Job needs its files left alone.
+var ErrStopped = errors.New("scaledown: env is stopped")
 
 // Wake restores a slept env to its pre-sleep replica count. Shared by the
 // activator (wake on request) and the watcher (wake an env that is asleep
@@ -46,6 +51,11 @@ func WakeIf(ctx context.Context, kc *kube.Client, logger *slog.Logger, ns, name 
 	want := 1
 	var checkErr error
 	if _, uerr := kc.UpdateKusoEnvironmentWithRetry(ctx, ns, name, func(e *kube.KusoEnvironment) error {
+		// Callers check a cached env; a stop or a volume hold may be newer.
+		if e.Spec.Stopped || e.Annotations[kube.AnnVolumeHold] != "" {
+			checkErr = ErrStopped
+			return checkErr
+		}
 		if check != nil {
 			if checkErr = check(e); checkErr != nil {
 				return checkErr

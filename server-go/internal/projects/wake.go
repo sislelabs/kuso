@@ -2,6 +2,7 @@ package projects
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -59,7 +60,9 @@ func (s *Service) WakeServiceEnv(ctx context.Context, project, service, envName 
 		return fmt.Errorf("%w: service %s/%s is stopped — start it instead of waking it", ErrConflict, project, service)
 	}
 
-	if err := scaledown.Wake(ctx, s.Kube, nil, ns, crName, time.Now()); err != nil {
+	if err := scaledown.Wake(ctx, s.Kube, nil, ns, crName, time.Now()); errors.Is(err, scaledown.ErrStopped) {
+		return fmt.Errorf("%w: service %s/%s is stopped — start it instead of waking it", ErrConflict, project, service)
+	} else if err != nil {
 		return fmt.Errorf("wake env %s: %w", crName, err)
 	}
 
