@@ -23,11 +23,16 @@ export function RegistryLoginFields({
   value,
   onChange,
   idPrefix,
+  errorId,
 }: {
   value: RegistryLoginDraft;
   onChange: (next: RegistryLoginDraft) => void;
   idPrefix: string;
+  // Set while the form has an error: blank fields are marked invalid.
+  errorId?: string;
 }) {
+  const bad = (k: keyof RegistryLoginDraft) =>
+    errorId && !value[k].trim() ? { "aria-invalid": true, "aria-describedby": errorId } : {};
   const set = (k: keyof RegistryLoginDraft) => (e: React.ChangeEvent<HTMLInputElement>) =>
     onChange({ ...value, [k]: e.target.value });
   const cls = "h-9 font-mono text-[13px]";
@@ -35,16 +40,17 @@ export function RegistryLoginFields({
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
       <label className="space-y-1 text-xs text-[var(--text-secondary)]" htmlFor={`${idPrefix}-registry`}>
         <span className="block font-medium text-[var(--text-primary)]">Registry</span>
-        <Input id={`${idPrefix}-registry`} value={value.registry} onChange={set("registry")} placeholder="e.g. ghcr.io" spellCheck={false} autoComplete="off" className={cls} />
+        <Input id={`${idPrefix}-registry`} {...bad("registry")} value={value.registry} onChange={set("registry")} placeholder="e.g. ghcr.io" spellCheck={false} autoComplete="off" className={cls} />
       </label>
       <label className="space-y-1 text-xs text-[var(--text-secondary)]" htmlFor={`${idPrefix}-username`}>
         <span className="block font-medium text-[var(--text-primary)]">Username</span>
-        <Input id={`${idPrefix}-username`} value={value.username} onChange={set("username")} spellCheck={false} autoComplete="off" className={cls} />
+        <Input id={`${idPrefix}-username`} {...bad("username")} value={value.username} onChange={set("username")} spellCheck={false} autoComplete="off" className={cls} />
       </label>
       <label className="space-y-1 text-xs text-[var(--text-secondary)]" htmlFor={`${idPrefix}-password`}>
         <span className="block font-medium text-[var(--text-primary)]">Password or token</span>
         <Input
           id={`${idPrefix}-password`}
+          {...bad("password")}
           type="password"
           value={value.password}
           onChange={set("password")}
@@ -77,6 +83,8 @@ export function RegistryLoginInline({
   const save = async () => {
     if (!registryLoginComplete(draft)) {
       setError("Fill in the registry, username and password or token.");
+      const missing = (["registry", "username", "password"] as const).find((k) => !draft[k].trim());
+      if (missing) document.getElementById(`inline-registry-${missing}`)?.focus();
       return;
     }
     try {
@@ -97,9 +105,17 @@ export function RegistryLoginInline({
         <KeyRound aria-hidden className="h-3.5 w-3.5" />
         Saved for the whole project and used for every pull from this registry. The token is never shown again.
       </p>
-      <RegistryLoginFields value={draft} onChange={setDraft} idPrefix="inline-registry" />
+      <RegistryLoginFields
+        value={draft}
+        onChange={(next) => {
+          setDraft(next);
+          setError(null);
+        }}
+        idPrefix="inline-registry"
+        errorId={error ? "inline-registry-error" : undefined}
+      />
       {error && (
-        <p role="alert" className="text-xs text-[var(--error)]">
+        <p id="inline-registry-error" role="alert" className="text-xs text-[var(--error)]">
           {error}
         </p>
       )}

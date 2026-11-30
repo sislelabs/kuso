@@ -80,7 +80,7 @@ export function EnvPastePanel({
         placeholder={"# e.g.\nDATABASE_URL=postgres://…\nSTRIPE_SECRET_KEY=sk_live_…\nexport LOG_LEVEL=info"}
         aria-invalid={errors.length > 0 ? true : undefined}
         aria-describedby={`${id}-summary`}
-        className="block w-full resize-y rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-3 py-2 font-mono text-[12px] leading-relaxed placeholder:text-[var(--text-tertiary)] focus-visible:border-[var(--accent)] focus-visible:outline-none aria-invalid:border-[var(--error)]"
+        className="block w-full resize-y rounded-md border bg-[var(--bg-primary)] px-3 py-2 font-mono text-[12px] leading-relaxed placeholder:text-[var(--text-tertiary)] focus-visible:border-[var(--accent)] focus-visible:outline-none aria-invalid:border-[var(--error)]"
       />
       {fileError && (
         <p role="alert" className="text-xs text-[var(--error)]">

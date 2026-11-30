@@ -193,7 +193,7 @@ export default function ClusterConfigPage() {
               spellCheck={false}
               rows={Math.min(28, Math.max(8, rawJson.split("\n").length))}
               disabled={!canEdit}
-              className="w-full resize-y rounded-sm border border-border bg-[var(--bg-primary)] p-3 font-mono text-xs text-[var(--text-primary)] outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50"
+              className="w-full resize-y rounded-sm border bg-[var(--bg-primary)] p-3 font-mono text-xs text-[var(--text-primary)] outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50"
             />
           </SettingsField>
         ) : null}

@@ -50,6 +50,8 @@ import {
   takePendingLogView,
 } from "./logViewStore";
 import type { LogRange, LogViewState } from "./logViewStore";
+import { useFieldErrors } from "@/lib/use-field-errors";
+import { FieldError } from "@/components/ui/field-error";
 
 // The archive's substring search needs a trigram; shorter queries scan
 // the whole table and the server rejects them.
@@ -418,10 +420,11 @@ export function LogViewer({
   const [showRecent, setShowRecent] = useState(false);
   useEffect(() => setRecent(loadRecentQueries()), []);
 
+  const f = useFieldErrors<"q">();
   const commitQuery = (q: string, toArchive: boolean) => {
     const t = q.trim();
     if (toArchive && t && t.length < MIN_ARCHIVE_QUERY) {
-      toast.error(`Search needs at least ${MIN_ARCHIVE_QUERY} characters`);
+      f.check({ q: `Search needs at least ${MIN_ARCHIVE_QUERY} characters` });
       return;
     }
     if (t) setRecent(rememberQuery(t));
@@ -525,7 +528,7 @@ export function LogViewer({
             commitQuery(draft, true);
           }}
         >
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-tertiary)]" />
+          <Search className="pointer-events-none absolute left-2.5 top-4 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-tertiary)]" />
           <input
             data-primary-search
             value={draft}
@@ -555,9 +558,11 @@ export function LogViewer({
             }
             spellCheck={false}
             autoComplete="off"
-            className="h-8 w-full rounded-md border border-[var(--border-default)] bg-[var(--bg-primary)] pl-8 pr-16 font-mono text-[13px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus-visible:border-[var(--border-strong)] focus-visible:ring-2 focus-visible:ring-[var(--ring)]/30"
+            className="h-8 w-full rounded-md border bg-[var(--bg-primary)] pl-8 pr-16 font-mono text-[13px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus-visible:border-[var(--focus)] focus-visible:ring-2 focus-visible:ring-[var(--ring)]/30 aria-invalid:border-[var(--danger)]"
+            {...f.field("q")}
           />
-          <div className="absolute right-1.5 top-1/2 flex -translate-y-1/2 items-center gap-1">
+          <FieldError {...f.error("q")} />
+          <div className="absolute right-1.5 top-4 flex -translate-y-1/2 items-center gap-1">
             {draft && (
               <button
                 type="button"

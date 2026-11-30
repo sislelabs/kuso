@@ -32,6 +32,8 @@ import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { cn } from "@/lib/utils";
+import { useFieldErrors } from "@/lib/use-field-errors";
+import { FieldError } from "@/components/ui/field-error";
 
 interface Props {
   project: string;
@@ -134,21 +136,19 @@ function NewRunComposer({ project, service }: { project: string; service: string
   const [timeoutSec, setTimeoutSec] = useState(1800);
   const [res, setRes] = useState<RunResourceFields>({ cpuRequest: "", cpuLimit: "", memRequest: "", memLimit: "" });
   const create = useCreateRun(project, service);
+  const f = useFieldErrors<"command" | "env" | "resources">();
 
   const onFire = async () => {
     const parts = parseCommand(cmd);
-    if (parts.length === 0) {
-      toast.error("Command is empty");
-      return;
-    }
     const envOverlay = parseEnv(envText);
-    if (envOverlay === null) {
-      toast.error("Env vars must be KEY=VALUE, one per line");
-      return;
-    }
+    const ok = f.check({
+      command: parts.length === 0 && "Enter a command",
+      env: envOverlay === null && "Write one KEY=VALUE per line",
+    });
+    if (!ok || envOverlay === null) return;
     const sized = runResources(res);
     if ("error" in sized) {
-      toast.error(sized.error);
+      f.check({ resources: sized.error });
       return;
     }
     try {
@@ -182,10 +182,12 @@ function NewRunComposer({ project, service }: { project: string; service: string
           onChange={(e) => setCmd(e.target.value)}
           placeholder={`python manage.py migrate\n\n# or, with shell:\nsh -c "rake db:seed && echo done"`}
           rows={5}
-          className="mt-1 w-full resize-y rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--border-strong)] focus:outline-none"
+          className="mt-1 w-full resize-y rounded-md border bg-[var(--bg-primary)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--focus)] focus:outline-none aria-invalid:border-[var(--danger)]"
           spellCheck={false}
+          {...f.field("command", "run-command-hint")}
         />
-        <p className="mt-1 text-xs text-[var(--text-secondary)]">
+        <FieldError {...f.error("command")} />
+        <p id="run-command-hint" className="mt-1 text-xs text-[var(--text-secondary)]">
           Split on spaces, without a shell. Use <code>sh -c &quot;…&quot;</code>{" "}
           when you need shell expansion.
         </p>
@@ -200,9 +202,11 @@ function NewRunComposer({ project, service }: { project: string; service: string
           onChange={(e) => setEnvText(e.target.value)}
           placeholder="MIGRATE_VERSION=20260518"
           rows={2}
-          className="mt-1 w-full resize-y rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--border-strong)] focus:outline-none"
+          className="mt-1 w-full resize-y rounded-md border bg-[var(--bg-primary)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--focus)] focus:outline-none aria-invalid:border-[var(--danger)]"
           spellCheck={false}
+          {...f.field("env")}
         />
+        <FieldError {...f.error("env")} />
       </div>
       <div>
         <p className="text-xs font-medium text-[var(--text-secondary)]">
@@ -224,10 +228,13 @@ function NewRunComposer({ project, service }: { project: string; service: string
               placeholder={`${label} · ${ph}`}
               aria-label={label}
               spellCheck={false}
-              className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 py-1 font-mono text-xs"
+              className="rounded-md border bg-[var(--bg-primary)] px-2 py-1 font-mono text-xs aria-invalid:border-[var(--danger)]"
+              {...(f.message("resources")?.toLowerCase().startsWith(label.toLowerCase()) ? f.field("resources") : {})}
+              onInput={() => f.clear("resources")}
             />
           ))}
         </div>
+        <FieldError {...f.error("resources")} />
       </div>
       <div className="flex items-center justify-between gap-3">
         <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
@@ -238,11 +245,11 @@ function NewRunComposer({ project, service }: { project: string; service: string
             onChange={(e) => setTimeoutSec(Number(e.target.value) || 1800)}
             min={1}
             max={86400}
-            className="w-20 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 py-1 font-mono text-xs"
+            className="w-20 rounded-md border bg-[var(--bg-primary)] px-2 py-1 font-mono text-xs"
           />
           seconds
         </label>
-        <Button size="sm" onClick={onFire} disabled={create.isPending || !cmd.trim()}>
+        <Button size="sm" onClick={onFire} disabled={create.isPending}>
           <Play className="h-3.5 w-3.5" />
           {create.isPending ? "Starting…" : "Start run"}
         </Button>

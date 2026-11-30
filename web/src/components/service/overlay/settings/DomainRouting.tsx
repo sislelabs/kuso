@@ -130,7 +130,7 @@ export function RoutingFields({
           aria-describedby={`${id}-headers-hint`}
           className={cn(
             monoInputClass,
-            "w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-3 py-2 text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus-visible:border-[var(--accent)] focus-visible:outline-none",
+            "w-full rounded-md border bg-[var(--bg-primary)] px-3 py-2 text-[var(--text-primary)] placeholder:text-[var(--text-tertiary)] focus-visible:border-[var(--accent)] focus-visible:outline-none",
           )}
         />
       </div>

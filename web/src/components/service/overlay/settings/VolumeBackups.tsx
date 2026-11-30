@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Download, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -282,6 +282,8 @@ function RestoreDialog({
   const restore = useRestoreVolume(volume);
   const suggested = `${volume.volume}-restored`;
   const name = into.trim() || suggested;
+  const nameRef = useRef<HTMLInputElement>(null);
+  const nameErrorId = useId();
   const nameError = inPlace ? null : restoreIntoError(name, existing);
   const close = () => {
     setInPlace(false);
@@ -301,7 +303,7 @@ function RestoreDialog({
       onConfirm={() => {
         if (!item) return;
         if (nameError) {
-          toast.error(nameError);
+          nameRef.current?.focus();
           return;
         }
         restore.mutate(
@@ -340,15 +342,17 @@ function RestoreDialog({
             ) : (
               <div className="space-y-1">
                 <Input
+                  ref={nameRef}
                   aria-label="New volume name"
                   aria-invalid={nameError !== null}
+                  aria-describedby={nameError ? nameErrorId : undefined}
                   placeholder={suggested}
                   value={into}
                   onChange={(e) => setInto(e.target.value)}
                   className={monoInputClass}
                   spellCheck={false}
                 />
-                {nameError && <p className="text-xs text-[var(--error)]">{nameError}</p>}
+                {nameError && <p id={nameErrorId} className="text-xs text-[var(--error)]">{nameError}</p>}
               </div>
             )}
           </div>

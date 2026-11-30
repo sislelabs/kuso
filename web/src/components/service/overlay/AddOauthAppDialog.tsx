@@ -18,6 +18,8 @@ import type { KusoEnvVar } from "@/types/projects";
 import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
 import { hostScheme } from "@/lib/host-scheme";
+import { useFieldErrors } from "@/lib/use-field-errors";
+import { FieldError } from "@/components/ui/field-error";
 
 // "Sign in with GitHub" provisioning helper for a deployed service.
 //
@@ -92,11 +94,13 @@ export function AddOauthAppDialog({
     }
   }
 
+  const f = useFieldErrors<"id" | "secret">();
   async function onSave() {
-    if (!clientId.trim() || !clientSecret.trim()) {
-      toast.error("Paste both the Client ID and Client Secret");
-      return;
-    }
+    const ok = f.check({
+      id: !clientId.trim() && "Paste the client ID",
+      secret: !clientSecret.trim() && "Paste the client secret",
+    });
+    if (!ok) return;
     const cleanPrefix = prefix.trim().toUpperCase() || "GITHUB";
     const idKey = `${cleanPrefix}_CLIENT_ID`;
     const secretKey = `${cleanPrefix}_CLIENT_SECRET`;
@@ -219,7 +223,9 @@ export function AddOauthAppDialog({
               placeholder="Iv23li…"
               className="font-mono text-xs"
               autoComplete="off"
+              {...f.field("id")}
             />
+            <FieldError {...f.error("id")} />
           </div>
           <div className="space-y-2">
             <Label htmlFor="client-secret" className="text-xs">
@@ -233,7 +239,9 @@ export function AddOauthAppDialog({
               className="font-mono text-xs"
               type="password"
               autoComplete="off"
+              {...f.field("secret")}
             />
+            <FieldError {...f.error("secret")} />
             <p className="text-xs text-[var(--text-tertiary)]">
               GitHub only shows the Client Secret once. If you lose it,
               return to the App page and click &ldquo;Generate a new
@@ -246,7 +254,7 @@ export function AddOauthAppDialog({
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button onClick={onSave} disabled={saving || !clientId || !clientSecret}>
+          <Button onClick={onSave} disabled={saving}>
             {saving ? "Saving…" : "Save to env"}
           </Button>
         </DialogFooter>

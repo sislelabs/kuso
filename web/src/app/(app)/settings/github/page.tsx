@@ -875,7 +875,7 @@ function WizardForm(props: WizardFormProps) {
               required
               placeholder={`-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEA…\n-----END RSA PRIVATE KEY-----`}
               rows={8}
-              className="block w-full rounded-sm border border-border bg-input px-3 py-2 font-mono text-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+              className="block w-full rounded-sm border bg-input px-3 py-2 font-mono text-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
             />
           </SettingsField>
         </div>

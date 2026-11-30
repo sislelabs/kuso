@@ -19,7 +19,10 @@ import { formatCpu, relativeTime } from "@/lib/format";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { useCan, Perms } from "@/features/auth";
 import { nodesQueryKey, useNodes, type NodeSummary } from "@/features/cluster";
+import { useReserveBarSpace } from "@/components/staged/StagedChangesBar";
 import { nodePressures, roleLabels } from "@/components/layout/nodeHealth";
+import { useFieldErrors } from "@/lib/use-field-errors";
+import { FieldError } from "@/components/ui/field-error";
 
 interface Label {
   key: string;
@@ -331,7 +334,15 @@ function FloatingSaveBar({
   onSave: () => void;
   onReset: () => void;
 }) {
+  // The bar measures its resting place, so the wrapper is fixed and only
+  // the card inside it slides.
+  const [bar, setBar] = useState<HTMLDivElement | null>(null);
+  useReserveBarSpace(dirty ? bar : null);
   return (
+    <div
+      ref={setBar}
+      className="pointer-events-none fixed right-4 bottom-[calc(var(--mobile-nav-h)+1rem+env(safe-area-inset-bottom))] z-30 sm:bottom-4"
+    >
     <AnimatePresence>
       {dirty && (
         <motion.div
@@ -339,7 +350,7 @@ function FloatingSaveBar({
           animate={{ y: 0, opacity: 1 }}
           exit={{ y: 60, opacity: 0 }}
           transition={{ type: "spring", stiffness: 360, damping: 32 }}
-          className="fixed bottom-4 right-4 z-30 flex items-center gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 shadow-[var(--shadow-lg)]"
+          className="pointer-events-auto flex items-center gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-2 shadow-[var(--shadow-lg)]"
         >
           <span className="mr-auto inline-flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
             <span aria-hidden className="inline-block h-1.5 w-1.5 rounded-full bg-[var(--warning)]" />
@@ -355,6 +366,7 @@ function FloatingSaveBar({
         </motion.div>
       )}
     </AnimatePresence>
+    </div>
   );
 }
 
@@ -624,6 +636,7 @@ function ChipStrip({
   const [adding, setAdding] = useState(false);
   const [draftKey, setDraftKey] = useState("");
   const [draftValue, setDraftValue] = useState("");
+  const f = useFieldErrors<"key">();
   const keyRef = useRef<HTMLInputElement>(null);
 
   // Focus the key field automatically when the editor opens.
@@ -641,14 +654,12 @@ function ChipStrip({
       setDraftValue("");
       return;
     }
-    if (!/^[a-z0-9](?:[a-z0-9_-]{0,61}[a-z0-9])?$/.test(key)) {
-      toast.error(`"${key}" — keys must be lowercase, dashes/underscores, ≤63 chars`);
-      return;
-    }
-    if (labels.some((l) => l.key === key)) {
-      toast.error(`Label "${key}" already exists on this node`);
-      return;
-    }
+    const ok = f.check({
+      key: !/^[a-z0-9](?:[a-z0-9_-]{0,61}[a-z0-9])?$/.test(key)
+        ? "Use lowercase letters, digits, dashes and underscores, at most 63 characters"
+        : labels.some((l) => l.key === key) && "This node already has that label",
+    });
+    if (!ok) return;
     onChange([...labels, { key, value: draftValue.trim() }]);
     // Stay in adding mode but reset for fast multi-add.
     setDraftKey("");
@@ -658,6 +669,7 @@ function ChipStrip({
 
   const cancel = () => {
     setAdding(false);
+    f.clear("key");
     setDraftKey("");
     setDraftValue("");
   };
@@ -691,6 +703,7 @@ function ChipStrip({
           onChangeValue={setDraftValue}
           onCommit={commit}
           onCancel={cancel}
+          errors={f}
         />
       )}
     </div>
@@ -740,7 +753,9 @@ function DraftEditor({
   onChangeValue,
   onCommit,
   onCancel,
+  errors,
 }: {
+  errors: ReturnType<typeof useFieldErrors<"key">>;
   keyRef: React.RefObject<HTMLInputElement | null>;
   draftKey: string;
   draftValue: string;
@@ -781,7 +796,8 @@ function DraftEditor({
   };
 
   return (
-    <span className="inline-flex items-center gap-1 rounded-md border border-[var(--accent)]/30 bg-[var(--accent-subtle)]/40 px-1 py-0.5">
+    <span className="inline-flex flex-col">
+    <span className="inline-flex w-fit items-center gap-1 rounded-md border border-control focus-within:border-[var(--focus)] bg-[var(--accent-subtle)]/40 px-1 py-0.5">
       <Input
         ref={keyRef}
         value={draftKey}
@@ -790,6 +806,7 @@ function DraftEditor({
         aria-label="Label key"
         placeholder="key"
         list="kuso-node-label-suggestions"
+        {...errors.field("key")}
         className="h-6 w-24 border-0 bg-transparent font-mono text-xs focus-visible:ring-0"
       />
       <span className="font-mono text-xs text-[var(--text-tertiary)]">=</span>
@@ -828,6 +845,7 @@ function DraftEditor({
               type="button"
               onClick={() => {
                 onChangeKey(s);
+                errors.clear("key");
                 valueRef.current?.focus();
               }}
               className="inline-flex h-5 items-center rounded border border-[var(--border-subtle)] bg-[var(--bg-primary)]/60 px-1.5 font-mono text-xs text-[var(--text-tertiary)] hover:border-[var(--accent)]/30 hover:text-[var(--accent)]"
@@ -837,6 +855,8 @@ function DraftEditor({
           ))}
         </span>
       )}
+    </span>
+    <FieldError {...errors.error("key")} />
     </span>
   );
 }
@@ -1835,7 +1855,7 @@ function NewKeyForm({ onCreated }: { onCreated: (k: SSHKey) => void }) {
             placeholder="ssh-ed25519 AAAA… user@host"
             spellCheck={false}
             rows={2}
-            className="block w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-2 font-mono text-xs"
+            className="block w-full rounded-md border bg-[var(--bg-primary)] p-2 font-mono text-xs"
           />
           <textarea
             value={privateKey}
@@ -1844,7 +1864,7 @@ function NewKeyForm({ onCreated }: { onCreated: (k: SSHKey) => void }) {
             placeholder="-----BEGIN OPENSSH PRIVATE KEY-----&#10;…"
             spellCheck={false}
             rows={4}
-            className="block w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-2 font-mono text-xs"
+            className="block w-full rounded-md border bg-[var(--bg-primary)] p-2 font-mono text-xs"
           />
         </>
       )}

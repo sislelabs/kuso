@@ -138,7 +138,7 @@ function ResourceRail({
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Filter…"
-              className="h-8 w-full rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] pl-7 pr-2 text-[13px] outline-none placeholder:text-[var(--text-tertiary)] focus:border-[var(--border-strong)]"
+              className="h-8 w-full rounded-md border bg-[var(--bg-primary)] pl-7 pr-2 text-[13px] outline-none placeholder:text-[var(--text-tertiary)] focus:border-[var(--focus)]"
             />
           </label>
         </div>
