@@ -6,11 +6,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { addCron, deleteCron, syncCron, useCronSource, useServiceCrons } from "@/features/services";
-import type { KusoCron } from "@/features/services";
 import { useCanOnProject, Perms } from "@/features/auth";
-import { ChevronRight, Clock, ExternalLink, Plus, Trash2, RefreshCw, X } from "lucide-react";
+import { ChevronRight, Clock, ExternalLink, Pencil, Plus, Trash2, RefreshCw, X } from "lucide-react";
 import { toast } from "sonner";
+import { formatCommand, parseCommand, requireCommand } from "@/lib/command";
 import { toastError } from "@/lib/errors";
+import { CommandPreview } from "@/components/shared/CommandPreview";
+import { CronRunChip, CronRuns, cronRunSummary } from "@/components/cron/CronRuns";
+import { EditCronDialog } from "@/components/cron/EditCronDialog";
+import { cronPath, type KusoCron } from "@/features/services/api";
 import { CronPicker } from "@/components/shared/CronPicker";
 import { CronPolicyFields } from "@/components/cron/CronPolicyFields";
 import { policyCreateFields, policyForm } from "@/components/cron/cronPatch";
@@ -23,6 +27,10 @@ import { QueryErrorState } from "@/components/shared/QueryErrorState";
 interface Props {
   project: string;
   service: string;
+  // The environment the page shows, and whether crons run in it: they run
+  // in the service's main environment, never in a named or preview one.
+  env: string;
+  runsHere: boolean;
   // defaultAdding=true makes the panel mount with the create form
   // already expanded — used when the user arrived here via the
   // canvas right-click "Add cron…" menu item, so they don't have to
@@ -37,7 +45,7 @@ interface Props {
 // time so every cron run has the same connection envs as the live
 // service pod. "Sync" re-resolves after a redeploy so the cron picks
 // up the new image.
-export function ServiceCronsPanel({ project, service, defaultAdding }: Props) {
+export function ServiceCronsPanel({ project, service, env, runsHere, defaultAdding }: Props) {
   const qc = useQueryClient();
   // Delete/sync are editor-level; creating a service cron mounts the
   // service's secrets, so the server requires secrets:read (admin).
@@ -72,6 +80,12 @@ export function ServiceCronsPanel({ project, service, defaultAdding }: Props) {
           </Button>
         )}
       </header>
+
+      {!runsHere && (
+        <p className="rounded-md border border-[var(--warning)]/40 bg-[var(--warning-subtle)] px-3 py-2 text-[13px] text-[var(--text-primary)]">
+          Crons run in production, with production&apos;s variables and data. None run in {env}.
+        </p>
+      )}
 
       {adding && (
         <CronCreateForm
@@ -129,6 +143,9 @@ function CronRow({
   const short = displayShort(project, service, fqn);
   const [confirming, setConfirming] = useState(false);
   const [showSource, setShowSource] = useState(false);
+  const [showRuns, setShowRuns] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const lastRun = cron.status?.lastRun;
 
   const del = useMutation({
     mutationFn: () => deleteCron(project, service, fqn),
@@ -177,15 +194,39 @@ function CronRow({
             <span className="block truncate font-mono text-xs text-[var(--text-tertiary)]">
               <span className="text-[var(--text-secondary)]">{cron.spec.schedule}</span>
               {" · "}
-              {(cron.spec.command ?? []).join(" ")}
+              {formatCommand(cron.spec.command ?? [])}
             </span>
           </span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setShowRuns((v) => !v)}
+          aria-expanded={showRuns}
+          title={lastRun ? cronRunSummary(lastRun) : undefined}
+          className="inline-flex shrink-0 items-center gap-1.5 rounded px-1 py-0.5 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)]"
+        >
+          {lastRun ? (
+            <>
+              <CronRunChip run={lastRun} /> <span className="hidden sm:inline">{cronRunSummary(lastRun)}</span>
+            </>
+          ) : (
+            "No runs yet"
+          )}
         </button>
         {cron.spec.suspend && (
           <StatusChip tone="warning">Paused</StatusChip>
         )}
         {canWrite && (
           <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setEditing(true)}
+              title="Edit or pause"
+              aria-label={`Edit cron ${short}`}
+              className="rounded p-1 text-[var(--text-tertiary)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-primary)]"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+            </button>
             <button
               type="button"
               onClick={() => sync.mutate()}
@@ -218,6 +259,12 @@ function CronRow({
           </div>
         )}
       </div>
+      {showRuns && (
+        <div className="border-t border-[var(--border-subtle)] p-3">
+          <CronRuns project={project} path={cronPath(project, cron)} canRun={canWrite} />
+        </div>
+      )}
+      {editing && <EditCronDialog project={project} cron={cron} onClose={() => setEditing(false)} />}
       {showSource && (
         <CronSourceView project={project} service={service} name={fqn} imageTag={cron.spec.image?.tag ?? ""} />
       )}
@@ -333,9 +380,7 @@ function CronCreateForm({
       addCron(project, service, {
         name: name.trim(),
         schedule: schedule.trim(),
-        // Split on whitespace; users that need shell quoting use
-        // `sh -c "<cmd>"`. Same convention as the CLI.
-        command: cmd.trim().split(/\s+/).filter(Boolean),
+        command: requireCommand(cmd),
         ...(suspend ? { suspend: true } : {}),
         ...(pinImage ? { pinImage: true } : {}),
         ...policyCreateFields(policy),
@@ -348,7 +393,8 @@ function CronCreateForm({
     },
     onError: (e) => toastError(e, "Create failed"),
   });
-  const submitDisabled = !name.trim() || !schedule.trim() || !cmd.trim() || create.isPending;
+  const submitDisabled =
+    !name.trim() || !schedule.trim() || parseCommand(cmd).kind === "error" || create.isPending;
   return (
     <form
       onSubmit={(e) => {
@@ -386,6 +432,7 @@ function CronCreateForm({
         placeholder="rails runner Cleanup.run    OR    sh -c &quot;curl … &amp;&amp; …&quot;"
         className="h-7 font-mono text-xs"
       />
+      <CommandPreview value={cmd} />
       <button
         type="button"
         onClick={() => setShowOptions((v) => !v)}

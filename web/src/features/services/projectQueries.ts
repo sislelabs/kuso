@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api-client";
-import type { BuildSummary } from "./api";
+import type { BuildSummary, CronStatus } from "./api";
 import type { CronNodeSpec } from "./cronSpec";
 
 const IN_FLIGHT = ["queued", "pending", "running", "deploying"];
@@ -31,6 +31,7 @@ export function useLatestBuilds(project: string, envGroup: string) {
 export interface ProjectCron {
   metadata: { name: string };
   spec: CronNodeSpec;
+  status?: CronStatus;
 }
 
 // useProjectCrons lists every KusoCron in the project (service-attached

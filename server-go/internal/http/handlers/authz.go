@@ -460,6 +460,9 @@ func maskEnvValues(in []projects.EnvVar) []projects.EnvVar {
 		if e.Value != "" {
 			out[i].Value = envMaskSentinel
 		}
+		if e.EnvValue != "" {
+			out[i].EnvValue = envMaskSentinel
+		}
 	}
 	return out
 }

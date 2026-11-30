@@ -229,14 +229,18 @@ export function buildServicePatch(
     }
   }
   {
-    const release = releasePatch(
-      state.releaseCommand,
-      state.releaseTimeout,
-      baseline.releaseCommand,
-      baseline.releaseTimeout,
-      stored.releaseCommand,
-    );
-    if (release) body.release = release;
+    try {
+      const release = releasePatch(
+        state.releaseCommand,
+        state.releaseTimeout,
+        baseline.releaseCommand,
+        baseline.releaseTimeout,
+        stored.releaseCommand,
+      );
+      if (release) body.release = release;
+    } catch (e) {
+      return { error: `Release hook: ${errorText(e)}` };
+    }
   }
   if (
     state.capAdd !== baseline.capAdd ||
@@ -262,6 +266,10 @@ export function buildServicePatch(
   if ("error" in extra) return { error: extra.error };
   Object.assign(body, extra.body);
   return { body };
+}
+
+function errorText(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
 }
 
 // fieldDiffValues maps a PatchServiceBody key back to a readable

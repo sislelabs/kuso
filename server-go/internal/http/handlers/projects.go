@@ -1966,7 +1966,11 @@ func (h *ProjectsHandler) GetEnv(w http.ResponseWriter, r *http.Request) {
 	// `kuso env set --env` writes) instead of the service-level list. These
 	// were previously unreadable anywhere, so an override could pin a value
 	// on production that no view showed.
-	if envName := r.URL.Query().Get("env"); envName != "" {
+	// &view=effective is the service's whole list as that environment
+	// reads it.
+	if envName := r.URL.Query().Get("env"); envName != "" && r.URL.Query().Get("view") == "effective" {
+		out, err = h.Svc.GetEnvForEnv(ctx, project, chi.URLParam(r, "service"), envName, reveal)
+	} else if envName != "" {
 		svc, envName := envGroupTarget(ctx, h.Kube, h.Namespace, project, chi.URLParam(r, "service"), envName)
 		out, err = h.Svc.GetEnvScoped(ctx, project, svc, envName, reveal)
 	} else if reveal {
@@ -1996,7 +2000,7 @@ func (h *ProjectsHandler) GetDrift(w http.ResponseWriter, r *http.Request) {
 	if !requireProjectAccess(ctx, w, h.DB, chi.URLParam(r, "project"), db.ProjectRoleViewer) {
 		return
 	}
-	out, err := h.Svc.GetDrift(ctx, chi.URLParam(r, "project"), chi.URLParam(r, "service"))
+	out, err := h.Svc.GetDrift(ctx, chi.URLParam(r, "project"), chi.URLParam(r, "service"), r.URL.Query().Get("env"))
 	if err != nil {
 		h.fail(w, "drift", err)
 		return

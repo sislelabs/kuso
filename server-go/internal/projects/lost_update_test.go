@@ -322,7 +322,7 @@ func TestDrift_ShowsOwedPropagation(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	d, err := s.GetDrift(ctx, "alpha", "web")
+	d, err := s.GetDrift(ctx, "alpha", "web", "")
 	if err != nil || !slices.Contains(d.SpecPending, "envVars") {
 		t.Errorf("drift = %+v, %v", d, err)
 	}

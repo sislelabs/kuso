@@ -71,8 +71,14 @@ export interface Row {
   // addon's envFrom mount — so nothing about the write path branches on it.
   addon?: string;
   // resolved is the plaintext behind a ${{ addon.KEY }} ref row, filled on a
-  // reveal read. Display-only: `value` stays the ref so saving keeps the wiring.
+  // reveal read, or the selected environment's copy of a plain value.
+  // Display-only: `value` stays what every environment shares.
   resolved?: string;
+  // envRef is the addon key the selected environment reads
+  // ("db-staging.DATABASE_URL") for a ref row. Display-only.
+  envRef?: string;
+  // envOnly: the selected environment has its own value for this name.
+  envOnly?: boolean;
 }
 
 // rid mints a fresh id for a Row. Math.random is fine — these
@@ -151,6 +157,23 @@ export function toRow(
   project: string,
   addonByConn: Map<string, string>,
   knownScopes: string[] = []
+): Row {
+  const row = sharedRow(v, project, addonByConn, knownScopes);
+  if (v.envRef) row.envRef = v.envRef;
+  if (v.envValue !== undefined) row.resolved = v.envValue;
+  if (v.envOnly) {
+    row.envOnly = true;
+    // A blank shared value is withheld, not empty: never write it back.
+    if (row.value === "") row.secretBacked = true;
+  }
+  return row;
+}
+
+function sharedRow(
+  v: KusoEnvVar,
+  project: string,
+  addonByConn: Map<string, string>,
+  knownScopes: string[]
 ): Row {
   // Detect "secretKeyRef pointing at a known addon" and render it as a
   // ${{ <addon>.<KEY> }} ref instead of treating it as opaque. Anything
