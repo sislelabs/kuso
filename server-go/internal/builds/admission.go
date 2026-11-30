@@ -285,8 +285,8 @@ func (s *Service) listBuildsForAdmission(ctx context.Context, ns, project, selec
 //
 // Only a build of the same intent matches: a dry run never stands in for
 // a real deploy (it skips promotion) or the other way round, and a build
-// for one preview env never stands in for another env's.
-func (s *Service) findRecentForBranch(ctx context.Context, ns, project, fqn, branch string, dryRun bool, previewEnv string, window time.Duration) (*kube.KusoBuild, error) {
+// for one env never stands in for another env's.
+func (s *Service) findRecentForBranch(ctx context.Context, ns, project, fqn, branch string, dryRun bool, previewEnv, targetGroup string, window time.Duration) (*kube.KusoBuild, error) {
 	if s.Kube == nil {
 		return nil, nil
 	}
@@ -306,7 +306,8 @@ func (s *Service) findRecentForBranch(ctx context.Context, ns, project, fqn, bra
 		if b.Labels["kuso.sislelabs.com/build-state"] == "done" {
 			continue
 		}
-		if b.Spec.Branch != branch || b.Spec.DryRun != dryRun || b.Annotations[AnnPreviewEnv] != previewEnv {
+		if b.Spec.Branch != branch || b.Spec.DryRun != dryRun || b.Annotations[AnnPreviewEnv] != previewEnv ||
+			b.Annotations[AnnTargetEnv] != targetGroup {
 			continue
 		}
 		if !b.CreationTimestamp.Time.IsZero() && b.CreationTimestamp.Time.Before(cutoff) {

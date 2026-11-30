@@ -191,6 +191,10 @@ const (
 	// preview env. The PR-close path cancels by AnnPreviewEnv.
 	AnnPreviewEnv = "kuso.sislelabs.com/preview-env"
 	AnnPreviewPR  = "kuso.sislelabs.com/preview-pr"
+	// AnnTargetEnv names the env group ("staging") a build was asked for.
+	// It promotes only there (and to fromService workers of that group),
+	// not to every env on its branch. Webhook builds carry none.
+	AnnTargetEnv = "kuso.sislelabs.com/target-env"
 )
 
 // LabelBuildState is the terminal-state marker label on a KusoBuild CR.
@@ -1122,12 +1126,16 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 	// A resolved HEAD only coalesces into a build of that same commit
 	// (or a synthetic one, whose commit is unknown); an in-flight build
 	// of an older commit is a different intent.
+	previewTarget, targetGroup := req.PreviewEnv, ""
+	switch {
+	case targetEnv == nil || previewTarget != "":
+	case targetEnv.Spec.Kind == "preview":
+		previewTarget = targetEnv.Name // a manual redeploy of a preview env
+	default:
+		targetGroup = envGroupName(targetEnv, fqn)
+	}
 	if manual {
-		previewTarget := req.PreviewEnv
-		if previewTarget == "" && targetEnv != nil && targetEnv.Spec.Kind == "preview" {
-			previewTarget = targetEnv.Name
-		}
-		if existing, err := s.findRecentForBranch(ctx, ns, project, fqn, branch, req.DryRun, previewTarget, 30*time.Second); err == nil && existing != nil {
+		if existing, err := s.findRecentForBranch(ctx, ns, project, fqn, branch, req.DryRun, previewTarget, targetGroup, 30*time.Second); err == nil && existing != nil {
 			if syntheticRef || !shaRE.MatchString(existing.Spec.Ref) || existing.Spec.Ref == sha {
 				return existing, true, nil
 			}
@@ -1271,9 +1279,8 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 	}
 	annos[annImageTag] = ImageTag(tagRef)
 	annos[annTriggeredAt] = triggeredAt
-	previewTarget := req.PreviewEnv
-	if previewTarget == "" && targetEnv != nil && targetEnv.Spec.Kind == "preview" {
-		previewTarget = targetEnv.Name // a manual redeploy of a preview env
+	if targetGroup != "" {
+		annos[AnnTargetEnv] = targetGroup
 	}
 	if previewTarget != "" {
 		annos[AnnPreviewEnv] = previewTarget
@@ -3676,6 +3683,9 @@ func (p *Poller) promoteEnvImageCAS(ctx context.Context, ns, envName, bName, bTr
 // for a fromService worker, into that worker's preview for the same PR. A
 // build with no preview marker never promotes into a preview env.
 func previewPromotionAllowed(b *kube.KusoBuild, e *kube.KusoEnvironment, direct bool) bool {
+	if !targetEnvAllows(b, e) {
+		return false
+	}
 	target := b.Annotations[AnnPreviewEnv]
 	if target == "" {
 		return e.Spec.Kind != "preview"
@@ -4150,6 +4160,9 @@ func (p *Poller) promoteToCrons(ctx context.Context, ns string, b *kube.KusoBuil
 	// unreviewed code. The sibling promoter
 	// (promoteToFromServiceConsumers) has carried this guard since MED-6;
 	// this one was written without it.
+	if t := b.Annotations[AnnTargetEnv]; t != "" && t != "production" {
+		return nil
+	}
 	defaultBranch := p.Svc.defaultBranchIn(ctx, ns, b.Spec.Project, b.Spec.Service)
 	if !promotionBranchMatches(b.Spec.Branch, "", defaultBranch) {
 		p.logger().Info("not repointing crons: build is not on the production branch",
