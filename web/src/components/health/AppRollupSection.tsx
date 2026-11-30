@@ -89,6 +89,7 @@ function VerdictHeader({
     `${s.running} running`,
     s.attention > 0 && `${s.attention} need${s.attention === 1 ? "s" : ""} attention`,
     s.inFlight > 0 && `${s.inFlight} deploying`,
+    s.maintenance > 0 && `${s.maintenance} in maintenance`,
     s.sleeping > 0 && `${s.sleeping} asleep`,
     s.stopped > 0 && `${s.stopped} stopped`,
     s.notDeployed > 0 && `${s.notDeployed} not deployed`,

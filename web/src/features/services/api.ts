@@ -538,10 +538,12 @@ export interface VolumePatch {
 export async function patchService(
   project: string,
   service: string,
-  body: PatchServiceBody
+  body: PatchServiceBody,
+  // Deploys an image the registry says it doesn't have.
+  opts: { skipImageCheck?: boolean } = {},
 ): Promise<KusoService> {
   return api(
-    `/api/projects/${encodeURIComponent(project)}/services/${encodeURIComponent(service)}`,
+    `/api/projects/${encodeURIComponent(project)}/services/${encodeURIComponent(service)}${opts.skipImageCheck ? "?skipImageCheck=true" : ""}`,
     { method: "PATCH", body }
   );
 }

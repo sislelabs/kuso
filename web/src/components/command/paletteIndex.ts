@@ -3,32 +3,10 @@ import { ENV_GROUP_LABEL, envGroupName } from "@/lib/env-group";
 import { serviceShortName } from "@/lib/utils";
 import { serviceUrl } from "@/features/services/serviceUrl";
 import { liveUrlFallback, type LiveUrlFallback } from "@/features/projects/liveDomain";
+import { deriveServiceStatus } from "@/features/services/nodeStatus";
+import { nodeServiceStatus } from "@/components/service/workspace/statusMeta";
+import type { ServiceStatus } from "@/lib/status";
 import { servicePageHref } from "@/components/service/workspace/hrefs";
-
-// One status vocabulary for every palette row, folded from the
-// server's unified env state (projects/state.go).
-export type PaletteStatus = "live" | "deploying" | "failing" | "sleeping" | "stopped" | "idle";
-
-export function paletteStatus(state: string | undefined): PaletteStatus {
-  switch (state) {
-    case "running":
-      return "live";
-    case "building":
-    case "deploying":
-      return "deploying";
-    case "degraded":
-    case "crashlooping":
-    case "build_failed":
-    case "release_failed":
-      return "failing";
-    case "sleeping":
-      return "sleeping";
-    case "stopped":
-      return "stopped";
-    default:
-      return "idle";
-  }
-}
 
 export interface PaletteService {
   project: string;
@@ -46,7 +24,9 @@ export interface PaletteService {
   // swap in while a custom domain isn't serving (useLiveUrl).
   url?: string;
   urlFallback?: LiveUrlFallback;
-  status: PaletteStatus;
+  // The canvas node's status and label (deriveServiceStatus).
+  status: ServiceStatus;
+  statusLabel: string;
   envVarKeys: string[];
 }
 
@@ -55,7 +35,7 @@ export interface PaletteProject {
   description?: string;
   services: number;
   live: number;
-  status: PaletteStatus;
+  status: ServiceStatus;
 }
 
 export interface PaletteEnv {
@@ -71,12 +51,24 @@ export interface PaletteIndex {
   envs: PaletteEnv[];
 }
 
-// Worst-first, so one failing service marks the whole project.
-const STATUS_RANK: PaletteStatus[] = ["failing", "deploying", "live", "sleeping", "stopped", "idle"];
+// Most urgent first, so one failing service marks the whole project.
+const STATUS_RANK: readonly ServiceStatus[] = [
+  "failing",
+  "stuck",
+  "rollout_failing",
+  "degraded",
+  "building",
+  "deploying",
+  "live",
+  "maintenance",
+  "sleeping",
+  "stopped",
+  "not_deployed",
+  "unknown",
+];
 
-function rollup(statuses: PaletteStatus[]): PaletteStatus {
-  for (const s of STATUS_RANK) if (statuses.includes(s)) return s;
-  return "idle";
+function rollup(statuses: ServiceStatus[]): ServiceStatus {
+  return STATUS_RANK.find((s) => statuses.includes(s)) ?? "not_deployed";
 }
 
 // buildPaletteIndex flattens the batched /api/projects/summary payload
@@ -99,6 +91,7 @@ export function buildPaletteIndex(items: ProjectSummaryItem[]): PaletteIndex {
       const group = label && label !== "production" ? label : "production";
       const base = group !== "production" && name.endsWith(`-${group}`) ? name.slice(0, -(group.length + 1)) : name;
       const env = envList.find((e) => e.spec.service === s.metadata.name && envGroupName(e) === group);
+      const derived = deriveServiceStatus({ stopped: s.spec.stopped === true, env });
       let shown = s.spec.displayName?.trim() || base;
       if (group !== "production" && shown.endsWith(`-${group}`)) shown = shown.slice(0, -(group.length + 1));
       projectServices.push({
@@ -112,7 +105,8 @@ export function buildPaletteIndex(items: ProjectSummaryItem[]): PaletteIndex {
         repo: s.spec.repo?.url?.replace(/^https?:\/\/(www\.)?github\.com\//, "").replace(/\.git$/, ""),
         url: serviceUrl(s, env),
         urlFallback: liveUrlFallback(env, serviceUrl(s, env)),
-        status: paletteStatus(env?.status?.state),
+        status: nodeServiceStatus(derived),
+        statusLabel: derived.label,
         envVarKeys: (s.spec.envVars ?? []).map((v) => v.name).filter((k): k is string => !!k),
       });
     }
@@ -392,7 +386,7 @@ function isObj(v: unknown): v is Record<string, unknown> {
 
 const STATUSES: readonly string[] = STATUS_RANK;
 
-function isStatus(v: unknown): v is PaletteStatus {
+function isStatus(v: unknown): v is ServiceStatus {
   return typeof v === "string" && STATUSES.includes(v);
 }
 
@@ -405,6 +399,7 @@ function isSnapService(v: unknown): v is PaletteService {
     typeof v.display === "string" &&
     typeof v.query === "string" &&
     isStatus(v.status) &&
+    typeof v.statusLabel === "string" &&
     Array.isArray(v.envVarKeys) &&
     v.envVarKeys.every((k) => typeof k === "string")
   );

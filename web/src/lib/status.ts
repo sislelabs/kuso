@@ -250,7 +250,7 @@ export function addonStatusFromServer(addon: {
 
 // One answer per service env for every count (Health page, project cards,
 // project filters). "attention" = failing, stuck or degraded.
-export type ServiceBucket = "running" | "in_flight" | "attention" | "sleeping" | "stopped" | "not_deployed" | "unknown";
+export type ServiceBucket = "running" | "in_flight" | "attention" | "sleeping" | "maintenance" | "stopped" | "not_deployed" | "unknown";
 
 function serviceBucket(stopped: boolean | undefined, env: KusoEnvironmentSummary | undefined): ServiceBucket {
   // The same derivation as every dot and pill (deriveServiceStatus), so
@@ -272,6 +272,7 @@ export function tallyServices(
     in_flight: 0,
     attention: 0,
     sleeping: 0,
+    maintenance: 0,
     stopped: 0,
     not_deployed: 0,
     unknown: 0,
