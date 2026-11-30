@@ -11,8 +11,9 @@
 #
 # The two ServiceAccount policies key on the ServiceAccount username, so
 # they assume the home namespace is `kuso` (as deploy/server-go.yaml
-# does). The last policy (kuso-pod-hardening-audit) never denies: it
-# flags risky tenant pods in Audit + Warn mode only.
+# does). kuso-home-tenant-pods refuses new tenant pods in `kuso` that would
+# own the node. kuso-pod-hardening-audit never denies: it flags risky
+# tenant pods in Audit + Warn mode only.
 ---
 # kuso-server: the `bind` verb on kuso-server-managed-ns (needed so
 # EnsureNamespace can stamp the managed-ns RoleBinding into a new project
@@ -190,6 +191,73 @@ metadata:
   name: kuso-activator-scope
 spec:
   policyName: kuso-activator-scope
+  validationActions: [Deny]
+---
+# Projects from before per-project namespaces still run in `kuso`, where
+# Pod Security admission can't be enforced: buildkitd and the node jobs in
+# that namespace are privileged by design. This is the part of PodSecurity
+# `baseline` that gives a container the node, applied to the pods that carry
+# a project label. kuso renders none of it for an app, addon, cron, run or
+# build, and no kuso setting asks for it. Only pod creation is checked, so
+# running pods are untouched; capabilities stay audit-only below because an
+# old service may still hold one from before the allowlist.
+#
+# Not applied to project namespaces: they enforce `baseline` themselves,
+# and an operator who lowered that did so on purpose.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: kuso-home-tenant-pods
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: kuso
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE]
+        resources: [pods]
+  matchConditions:
+    - name: tenant-pod
+      expression: >-
+        has(object.metadata.labels) && 'kuso.sislelabs.com/project' in object.metadata.labels
+  variables:
+    - name: containers
+      expression: >-
+        dyn(object.spec.containers) +
+        (has(object.spec.initContainers) ? dyn(object.spec.initContainers) : dyn([]))
+  validations:
+    - expression: >-
+        !(has(object.spec.hostNetwork) && object.spec.hostNetwork) &&
+        !(has(object.spec.hostPID) && object.spec.hostPID) &&
+        !(has(object.spec.hostIPC) && object.spec.hostIPC)
+      message: a project pod may not share a host namespace (hostNetwork, hostPID, hostIPC)
+      reason: Forbidden
+    - expression: >-
+        !has(object.spec.volumes) || object.spec.volumes.all(v, !has(v.hostPath))
+      message: a project pod may not mount a hostPath volume
+      reason: Forbidden
+    - expression: >-
+        variables.containers.all(c,
+          !has(c.securityContext) ||
+          ((!has(c.securityContext.privileged) || c.securityContext.privileged != true) &&
+           (!has(c.securityContext.procMount) || c.securityContext.procMount == 'Default')))
+      message: a project pod may not run a privileged container or unmask /proc
+      reason: Forbidden
+    - expression: >-
+        variables.containers.all(c,
+          !has(c.ports) || c.ports.all(p, !has(p.hostPort) || p.hostPort == 0))
+      message: a project pod may not bind a host port
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: kuso-home-tenant-pods
+spec:
+  policyName: kuso-home-tenant-pods
   validationActions: [Deny]
 ---
 # Flags (never denies) tenant pods that ask for more than kuso grants:
