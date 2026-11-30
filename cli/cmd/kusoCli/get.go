@@ -299,16 +299,21 @@ var getAddonsCmd = &cobra.Command{
 			return jsonOut(items)
 		case "table", "":
 			t := tablewriter.NewWriter(os.Stdout)
-			t.SetHeader([]string{"NAME", "KIND", "VERSION", "SIZE", "HA"})
+			t.SetHeader([]string{"NAME", "KIND", "VERSION", "SIZE", "HA", "STATE"})
 			for _, a := range items {
 				spec := mapAt(a, "spec")
 				short := stripPrefix(resourceName(a), args[0]+"-")
+				state, detail := addonState(a)
+				if state != "live" && state != "" && detail != "" {
+					state += ": " + detail
+				}
 				t.Append([]string{
 					short,
 					asString(spec["kind"]),
 					asString(spec["version"]),
 					asString(spec["size"]),
 					boolText(spec["ha"]),
+					state,
 				})
 			}
 			t.Render()

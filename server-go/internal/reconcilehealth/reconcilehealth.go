@@ -219,6 +219,11 @@ func (s *Scanner) Scan(ctx context.Context, namespace string) (*Report, error) {
 			liveAddons[addons[i].Name] = true
 			rep.Scanned++
 			issued := true
+			if a := &addons[i]; a.Spec.External == nil {
+				if iss, ok := s.podsDown("addon", a.Labels["kuso.sislelabs.com/project"], a.Labels["kuso.sislelabs.com/addon-kind"], ns, a.Name); ok {
+					rep.Issues = append(rep.Issues, iss)
+				}
+			}
 			if iss, ok := ClassifyAddon(&addons[i]); ok {
 				rep.Issues = append(rep.Issues, iss)
 			} else if iss, ok := backupCheck(ctx, &addons[i]); ok {
@@ -266,6 +271,8 @@ func (s *Scanner) Scan(ctx context.Context, namespace string) (*Report, error) {
 			rep.Scanned++
 			if iss, ok := ClassifyEnv(&envs[i]); ok {
 				rep.Issues = append(rep.Issues, iss)
+			} else if iss, ok := s.podsDown("env", envs[i].Spec.Project, "", ns, envs[i].Name); ok {
+				rep.Issues = append(rep.Issues, iss)
 			} else if iss := imageIssues[i]; iss != nil {
 				rep.Issues = append(rep.Issues, *iss)
 			} else {
@@ -274,6 +281,7 @@ func (s *Scanner) Scan(ctx context.Context, namespace string) (*Report, error) {
 		}
 	}
 
+	rep.Issues = append(rep.Issues, s.nodeIssues(ctx)...)
 	if s.Platform {
 		rep.Issues = append(rep.Issues, s.platformIssues(ctx, namespace)...)
 	}

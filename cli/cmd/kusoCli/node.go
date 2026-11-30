@@ -919,6 +919,11 @@ func nodeStatus(n kusoApi.NodeSummary) string {
 	case !n.Schedulable:
 		s += ",Cordoned"
 	}
+	for _, c := range n.Conditions {
+		if c.Status == "True" {
+			s += "," + c.Type
+		}
+	}
 	return s
 }
 

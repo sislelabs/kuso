@@ -68,6 +68,7 @@ import (
 	"kuso/server/internal/pkgupdates"
 	"kuso/server/internal/platformdrift"
 	"kuso/server/internal/platformharden"
+	"kuso/server/internal/podreason"
 	"kuso/server/internal/podsizes"
 	"kuso/server/internal/podusage"
 	"kuso/server/internal/previewdb"
@@ -599,6 +600,10 @@ func main() {
 		// unsynced informer transparently fall back to the live API,
 		// so no boot-time block.
 		kc.EnableCache()
+		podreason.SetNodeSource(func() []*corev1.Node {
+			nodes, _ := kc.Cache.ListNodes()
+			return nodes
+		})
 		// Stamp the home namespace as kuso-managed on every boot. The
 		// BuildKit NetworkPolicy (deploy/buildkitd.yaml) requires this
 		// label on the build pod's namespace; install.sh writes it on

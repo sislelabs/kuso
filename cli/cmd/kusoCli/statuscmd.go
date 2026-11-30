@@ -278,22 +278,35 @@ func latestBuild(builds []statusBuild) *statusBuild {
 	return latest
 }
 
-// addonsStatusLines renders the project's addons as "name (kind version)".
+// addonState is the server's rollup of an addon, "" on older servers.
+func addonState(a map[string]any) (state, detail string) {
+	st := mapAt(a, "status")
+	return asString(st["state"]), asString(st["stateDetail"])
+}
+
+// addonsStatusLines renders the project's addons as "name (kind version)",
+// then a line for each one that isn't up.
 func addonsStatusLines(project string, addons []map[string]any) string {
 	if len(addons) == 0 {
 		return "\naddons: none\n"
 	}
 	parts := make([]string, 0, len(addons))
+	var down []string
 	for _, a := range addons {
 		spec := mapAt(a, "spec")
 		desc := asString(spec["kind"])
 		if v := asString(spec["version"]); v != "" {
 			desc += " " + v
 		}
-		parts = append(parts, fmt.Sprintf("%s (%s)", stripPrefix(resourceName(a), project+"-"), desc))
+		name := stripPrefix(resourceName(a), project+"-")
+		parts = append(parts, fmt.Sprintf("%s (%s)", name, desc))
+		if state, detail := addonState(a); state != "" && state != "live" && state != "external" {
+			down = append(down, fmt.Sprintf("  %s is %s: %s\n", name, state, detail))
+		}
 	}
 	sort.Strings(parts)
-	return "\naddons: " + strings.Join(parts, ", ") + "\n"
+	sort.Strings(down)
+	return "\naddons: " + strings.Join(parts, ", ") + "\n" + strings.Join(down, "")
 }
 
 func short(full, project string) string {

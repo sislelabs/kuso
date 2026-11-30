@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"testing"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -115,6 +116,7 @@ func TestCreate_EnvScopedBuildDoesNotCoalesceWithBranchBuild(t *testing.T) {
 	if _, err := s.Create(ctx, "alpha", "web", CreateBuildRequest{Env: "staging"}); err != nil {
 		t.Fatal(err)
 	}
+	time.Sleep(2 * time.Millisecond) // build names carry the millisecond
 	out, err := s.CreateWithOutcome(ctx, "alpha", "web", CreateBuildRequest{Branch: "main"})
 	if err != nil {
 		t.Fatal(err)

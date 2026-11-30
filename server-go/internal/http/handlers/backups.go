@@ -1341,12 +1341,26 @@ func (h *BackupsHandler) pgTarget(ctx context.Context, project, addon, database 
 	return t, nil
 }
 
+// databaseDown says why an addon with a live rollup has no ready pod, ""
+// when it has one or nothing is known.
+func databaseDown(status map[string]any) string {
+	pods, ok := status["pods"].(map[string]any)
+	if !ok || pods["ready"] != 0 {
+		return ""
+	}
+	detail, _ := status["stateDetail"].(string)
+	return detail
+}
+
 func (h *BackupsHandler) pgConn(ctx context.Context, project, addon, database string) (*sql.DB, error) {
 	t, err := h.pgTarget(ctx, project, addon, database)
 	if err != nil {
 		return nil, err
 	}
 	cr, ns, releaseName := t.cr, t.ns, t.cr.Name
+	if why := databaseDown(h.Addons.WithLiveStatus([]kube.KusoAddon{*cr})[0].Status); why != "" {
+		return nil, fmt.Errorf("the database isn't running: %s", why)
+	}
 	host, port, user, pass, dbName := t.host, t.port, t.user, t.pass, t.name
 	// SQL-browser connections use a dedicated NOSUPERUSER login role
 	// (kuso_browser) rather than the addon's admin user (kuso, which the
