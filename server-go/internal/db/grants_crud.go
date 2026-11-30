@@ -172,6 +172,10 @@ func (d *DB) RemoveProjectGrantsForProject(ctx context.Context, project string) 
 	if err != nil {
 		return 0, fmt.Errorf("db: remove grants for project %s: %w", project, err)
 	}
+	// Same for an outstanding invite link to it.
+	if _, err := d.ExecContext(ctx, `DELETE FROM "InviteProject" WHERE project = $1`, project); err != nil {
+		return 0, fmt.Errorf("db: remove invites to project %s: %w", project, err)
+	}
 	n, _ := res.RowsAffected()
 	if n > 0 {
 		// Grantees are gone with the rows — no per-grantee eviction

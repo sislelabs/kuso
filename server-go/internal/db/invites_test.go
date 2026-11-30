@@ -230,3 +230,44 @@ func TestRedeemInviteExistingUser_RoleIsUpgradeOnly(t *testing.T) {
 		t.Errorf("viewer invite demoted an admin: %q", ten.InstanceRole)
 	}
 }
+
+// M6: an invite without project access signs people up to a dead end.
+func TestRedeemInviteNewUser_GrantsProjects(t *testing.T) {
+	d := openTestDB(t)
+	ctx := context.Background()
+	if err := d.CreateInvite(ctx, CreateInviteInput{ID: "inv-p", Token: "tok-p", CreatedBy: "admin", MaxUses: 2,
+		Projects: []InviteProject{{Project: "shop", Role: ProjectRoleEditor}, {Project: "blog"}, {Project: "dead", Role: ProjectRoleAdmin}}}); err != nil {
+		t.Fatal(err)
+	}
+	// A project deleted before the link is used must not be granted to
+	// whoever recreates the name.
+	if _, err := d.RemoveProjectGrantsForProject(ctx, "dead"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.RedeemInviteNewUser(ctx, "tok-p", InviteNewUser{ID: "u-p", Username: "maya", Email: "maya@x.io", PasswordHash: "h"}); err != nil {
+		t.Fatal(err)
+	}
+	ten, err := d.ListUserTenancyCached(ctx, "u-p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ten.ProjectMemberships) != 2 {
+		t.Fatalf("grants = %+v, want shop and blog", ten.ProjectMemberships)
+	}
+	users, err := d.ListUsers(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range users {
+		if u.ID != "u-p" {
+			continue
+		}
+		if len(u.Projects) != 2 || u.Projects[0] != "blog" || u.AllProjects || len(u.Groups) != 0 {
+			t.Errorf("user row = projects %v all=%v groups %v", u.Projects, u.AllProjects, u.Groups)
+		}
+	}
+	invs, err := d.ListInvites(ctx)
+	if err != nil || len(invs) != 1 || len(invs[0].Projects) != 2 {
+		t.Errorf("listed invites = %+v, %v", invs, err)
+	}
+}

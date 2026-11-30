@@ -17,7 +17,7 @@ export default function AwaitingAccessPage() {
   const signOut = useSignOut();
 
   // Re-check every 30s while visible; AuthGate moves the user on once
-  // an admin grants a group.
+  // an admin grants a project.
   useEffect(() => {
     const id = window.setInterval(() => {
       if (document.visibilityState === "visible") void refetch();
@@ -36,8 +36,9 @@ export default function AwaitingAccessPage() {
         </div>
         <h1 className="text-xl font-semibold tracking-tight">You&apos;re signed in, but have no access yet</h1>
         <p className="mt-2 text-sm text-[var(--text-secondary)]">
-          Ask the admin of this kuso instance to add you to a group. This page checks again every
-          30 seconds and moves you on once access is granted.
+          Ask an admin of this kuso instance to give you access to a project: on the project&apos;s Settings, under
+          Access, to you or to a group you&apos;re in. A role or a group on its own opens nothing. This page checks
+          again every 30 seconds and moves you on once access is granted.
         </p>
         <div className="mt-6 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-4 py-3 text-left text-sm">
           <p className="text-xs text-[var(--text-tertiary)]">Signed in as</p>
