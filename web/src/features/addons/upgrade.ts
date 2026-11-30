@@ -90,7 +90,7 @@ export function upgradePhaseText(u: AddonUpgrade): { tone: "info" | "success" | 
     case "copying":
       return { tone: "info", title: `Copying into ${u.targetAddon}. ${u.sourceAddon} keeps serving.` };
     case "copied":
-      return { tone: "success", title: `Copied into ${u.targetAddon}. Nothing uses it yet.` };
+      return { tone: u.blockers.length > 0 ? "warning" : "success", title: `Copied into ${u.targetAddon}. Nothing uses it yet.` };
     case "failed":
       return { tone: "danger", title: "The copy failed. Nothing changed." };
     case "freezing":

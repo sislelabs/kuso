@@ -160,6 +160,7 @@ env:
 | `ha` | bool | Replicated or clustered, where the kind supports it. |
 | `storageSize` | string | For example `10Gi`. |
 | `database` | string | Database name, where it applies. |
+| `variant` | string | Postgres only, create-time: `pgvector` or `postgis`. Needs version 16, 17 or 18 and no `ha`. |
 | `pooler` | `{enabled}` | PgBouncer in front of postgres. |
 | `backup` | `{schedule, retentionDays}` | 5-field cron plus retention. |
 | `placement` | `{labels, nodes}` | Node pinning. |
@@ -167,7 +168,7 @@ env:
 | `useInstanceAddon` | string | Attach to an instance-shared addon. |
 | `tls` | string | Postgres only: `disable` (default) or `require`. |
 
-**Addons are create-only in apply.** Changing an existing addon's fields in the file doesn't update it. The plan reports the drift as "not applied". Change live addons with `kuso project addon update` (version, ha, storageSize and database can't be changed on a live addon; size only when the change doesn't move the storage request).
+**Addons are create-only in apply.** Changing an existing addon's fields in the file doesn't update it. The plan reports the drift as "not applied". Change live addons with `kuso project addon update` (version, ha, database and variant can't be changed on a live addon; storageSize can only grow, where the storage class can expand). `kuso project addon upgrade` moves a Postgres to a newer major.
 
 ## Crons
 
