@@ -5,7 +5,6 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/labels"
 
 	"kuso/server/internal/kube"
 	"kuso/server/internal/podreason"
@@ -103,14 +102,14 @@ func (s *Service) WithLiveStatus(list []kube.KusoAddon) []kube.KusoAddon {
 		in := addonStateInput{External: external}
 		in.Failed, in.FailMessage, in.Deployed = helmConditions(a.Status)
 		if !external {
-			pods, ok := s.Kube.Cache.ListPodsByLabel(labels.SelectorFromSet(labels.Set{"app.kubernetes.io/instance": a.Name}))
+			pods, ok := s.Kube.Cache.ListPodsByInstance(a.Namespace, a.Name)
 			if !ok {
 				continue
 			}
 			live := make([]*corev1.Pod, 0, len(pods))
 			in.Young = true
 			for _, p := range pods {
-				if p.Namespace != a.Namespace || p.DeletionTimestamp != nil ||
+				if p.DeletionTimestamp != nil ||
 					p.Status.Phase == corev1.PodSucceeded || p.Status.Phase == corev1.PodFailed {
 					continue
 				}

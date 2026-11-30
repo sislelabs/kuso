@@ -30,6 +30,16 @@ export async function getProjectUptime(project: string): Promise<ProjectUptime> 
   return api<ProjectUptime>(`/api/projects/${encodeURIComponent(project)}/uptime`);
 }
 
+// Every project the caller can see, in one request.
+export interface FleetUptimeResponse {
+  enabled: boolean;
+  projects: Record<string, UptimeServiceStatus[]>;
+}
+
+export async function getFleetUptime(): Promise<FleetUptimeResponse> {
+  return api<FleetUptimeResponse>("/api/uptime");
+}
+
 export interface UptimeSummary {
   up: number;
   failing: number;

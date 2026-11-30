@@ -153,20 +153,30 @@ func (l Live) AddonImage(ctx context.Context, project string, a *kube.KusoAddon)
 // live classification, plus the last sighting of owners with no pods
 // right now.
 func (l Live) ProjectImages(ctx context.Context, project string) ([]db.VulnImage, error) {
-	inv, err := Inventory(ctx, projectCluster{Kube: l.Kube, Project: project})
+	return l.images(ctx, projectCluster{Kube: l.Kube, Project: project}, project)
+}
+
+// AllImages is ProjectImages for every project at once.
+func (l Live) AllImages(ctx context.Context) ([]db.VulnImage, error) {
+	return l.images(ctx, KubeCluster{Kube: l.Kube}, "")
+}
+
+// images lists c's service + addon images; project "" keeps every project.
+func (l Live) images(ctx context.Context, c Cluster, project string) ([]db.VulnImage, error) {
+	inv, err := Inventory(ctx, c)
 	if err != nil {
 		return nil, err
 	}
-	type ownerEnv struct{ kind, service, env, addon string }
+	type ownerEnv struct{ kind, project, service, env, addon string }
 	live := map[ownerEnv]bool{}
 	var out []db.VulnImage
 	now := l.now()
 	for _, im := range inv {
-		if im.Project != project || im.OwnerKind == db.VulnOwnerPlatform {
+		if im.OwnerKind == db.VulnOwnerPlatform || (project != "" && im.Project != project) {
 			continue
 		}
 		im.LastSeenAt = now
-		live[ownerEnv{im.OwnerKind, im.Service, im.Env, im.Addon}] = true
+		live[ownerEnv{im.OwnerKind, im.Project, im.Service, im.Env, im.Addon}] = true
 		out = append(out, im)
 	}
 	stored, err := l.DB.ListVulnImages(ctx, db.VulnImageFilter{Project: project, SeenSince: now.Add(-GoneAfter)})
@@ -174,7 +184,7 @@ func (l Live) ProjectImages(ctx context.Context, project string) ([]db.VulnImage
 		return nil, err
 	}
 	for _, im := range LatestPerOwner(stored) {
-		if im.OwnerKind != db.VulnOwnerPlatform && !live[ownerEnv{im.OwnerKind, im.Service, im.Env, im.Addon}] {
+		if im.OwnerKind != db.VulnOwnerPlatform && !live[ownerEnv{im.OwnerKind, im.Project, im.Service, im.Env, im.Addon}] {
 			out = append(out, im)
 		}
 	}

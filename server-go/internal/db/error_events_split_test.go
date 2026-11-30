@@ -63,7 +63,7 @@ func TestErrorReadersHideSplitContinuations(t *testing.T) {
 		}
 	}
 
-	sum, err := d.SummarizeProjectErrors(ctx, "p", "", since, nil)
+	sum, err := d.SummarizeErrors(ctx, []string{"p"}, "", since, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

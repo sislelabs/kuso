@@ -4,12 +4,16 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"golang.org/x/sync/errgroup"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/labels"
@@ -37,6 +41,7 @@ func (h *ErrorsHandler) Mount(r chi.Router) {
 	r.Post("/api/projects/{project}/services/{service}/errors/{fingerprint}/resolve", h.Resolve)
 	r.Delete("/api/projects/{project}/services/{service}/errors/{fingerprint}/resolve", h.Resolve)
 	r.Get("/api/projects/{project}/errors/summary", h.Summary)
+	r.Get("/api/errors/summary", h.FleetSummary)
 }
 
 // errorSummaryResponse keys services by SHORT name (the canvas's key).
@@ -64,45 +69,131 @@ func (h *ErrorsHandler) Summary(w http.ResponseWriter, r *http.Request) {
 	if !requireParent(ctx, w, h.Kube, h.Namespace, project, "") {
 		return
 	}
-	window := 24 * time.Hour
-	if v := r.URL.Query().Get("since"); v != "" {
-		d, err := parseRangeDuration(v)
-		if err != nil {
-			writeErr(w, http.StatusBadRequest, fmt.Sprintf("invalid since %q: use a Go duration (30m, 6h) or days/weeks (7d, 2w), max 30d", v))
-			return
-		}
-		window = min(d, 30*24*time.Hour)
+	since, ok := summarySince(w, r)
+	if !ok {
+		return
 	}
-	since := time.Now().Add(-window)
-	live := projectServiceNames(ctx, h.Kube, h.Namespace, project)
-	rows, err := h.DB.SummarizeProjectErrors(ctx, project, r.URL.Query().Get("env"), since, live)
+	byProject, err := h.summarize(ctx, []string{project}, r.URL.Query().Get("env"), since)
 	if err != nil {
 		h.Logger.Error("errors: summary", "err", err, "project", project)
 		writeErr(w, http.StatusInternalServerError, "internal")
 		return
 	}
-	out := errorSummaryResponse{Since: since.UTC(), Services: make(map[string]errorSummaryServiceResponse, len(rows))}
+	writeJSON(w, http.StatusOK, errorSummaryResponse{Since: since.UTC(), Services: byProject[project]})
+}
+
+// fleetErrorSummaryResponse is GET /api/errors/summary: every project the
+// caller can view. Failed lists the projects whose counts could not be
+// read; they are absent from Projects.
+type fleetErrorSummaryResponse struct {
+	Since    time.Time                                         `json:"since"`
+	Projects map[string]map[string]errorSummaryServiceResponse `json:"projects"`
+	Failed   []string                                          `json:"failed"`
+}
+
+// fleetSummaryChunk is how many projects one fleet query covers, so one
+// slow project costs its neighbours' counts and not the whole answer.
+const fleetSummaryChunk = 25
+
+// FleetSummary is Summary for every project the caller can view, in one
+// request (the home page's error badges).
+func (h *ErrorsHandler) FleetSummary(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	names, ok := visibleProjectNames(ctx, w, h.Kube, h.Namespace, h.DB, h.Logger)
+	if !ok {
+		return
+	}
+	since, ok := summarySince(w, r)
+	if !ok {
+		return
+	}
+	env := r.URL.Query().Get("env")
+	out := fleetErrorSummaryResponse{
+		Since:    since.UTC(),
+		Projects: make(map[string]map[string]errorSummaryServiceResponse, len(names)),
+		Failed:   []string{},
+	}
+	var mu sync.Mutex
+	var g errgroup.Group
+	g.SetLimit(2)
+	for chunk := range slices.Chunk(names, fleetSummaryChunk) {
+		g.Go(func() error {
+			byProject, err := h.summarize(ctx, chunk, env, since)
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				h.Logger.Error("errors: fleet summary", "err", err, "projects", chunk)
+				out.Failed = append(out.Failed, chunk...)
+				return nil
+			}
+			maps.Copy(out.Projects, byProject)
+			return nil
+		})
+	}
+	_ = g.Wait()
+	slices.Sort(out.Failed)
+	if len(names) > 0 && len(out.Failed) == len(names) {
+		writeErr(w, http.StatusInternalServerError, "internal")
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// summarySince reads ?since= (default 24h, max 30d).
+func summarySince(w http.ResponseWriter, r *http.Request) (time.Time, bool) {
+	window := 24 * time.Hour
+	if v := r.URL.Query().Get("since"); v != "" {
+		d, err := parseRangeDuration(v)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, fmt.Sprintf("invalid since %q: use a Go duration (30m, 6h) or days/weeks (7d, 2w), max 30d", v))
+			return time.Time{}, false
+		}
+		window = min(d, 30*24*time.Hour)
+	}
+	return time.Now().Add(-window), true
+}
+
+// summarize returns project → short service name → counts. Every project
+// asked for is in the result, with no entry for a service with no errors.
+func (h *ErrorsHandler) summarize(ctx context.Context, projects []string, env string, since time.Time) (map[string]map[string]errorSummaryServiceResponse, error) {
+	out := make(map[string]map[string]errorSummaryServiceResponse, len(projects))
+	live := make(map[string]map[string]time.Time, len(projects))
+	for _, p := range projects {
+		out[p] = map[string]errorSummaryServiceResponse{}
+		live[p] = projectServiceNames(ctx, h.Kube, h.Namespace, p)
+	}
+	rows, err := h.DB.SummarizeErrors(ctx, projects, env, since, live)
+	if err != nil {
+		return nil, err
+	}
+	marks, err := h.loadResolvedFor(ctx, rows)
+	if err != nil {
+		h.Logger.Warn("errors: summary resolved marks", "err", err)
+	}
 	for _, s := range rows {
 		// A deleted service's errors linger until retention prunes them;
 		// counted here they made a project's total exceed the sum of its
 		// services' badges.
-		born, isLive := live[s.Service]
-		if live != nil && !isLive {
+		born, isLive := live[s.Project][s.Service]
+		if live[s.Project] != nil && !isLive {
 			continue
 		}
-		if err := h.discountResolved(ctx, project, r.URL.Query().Get("env"), laterOf(since, born), &s); err != nil {
-			h.Logger.Warn("errors: summary resolved marks", "err", err, "project", project, "service", s.Service)
+		if m := marks[resolvedKey(s.Project, s.Service)]; len(m) > 0 {
+			if err := h.discountResolved(ctx, env, laterOf(since, born), m, &s); err != nil {
+				h.Logger.Warn("errors: summary resolved marks", "err", err, "project", s.Project, "service", s.Service)
+			}
 		}
 		if s.Groups == 0 {
 			continue
 		}
-		out.Services[strings.TrimPrefix(s.Service, project+"-")] = errorSummaryServiceResponse{
+		out[s.Project][strings.TrimPrefix(s.Service, s.Project+"-")] = errorSummaryServiceResponse{
 			Occurrences: s.Occurrences,
 			Groups:      s.Groups,
 			LastSeen:    s.LastSeen,
 		}
 	}
-	writeJSON(w, http.StatusOK, out)
+	return out, nil
 }
 
 // List returns aggregated error groups. Query params:

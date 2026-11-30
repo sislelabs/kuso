@@ -27,6 +27,11 @@ export function getProjectVulns(project: string): Promise<ProjectVulnsResponse> 
   return api<ProjectVulnsResponse>(`/api/projects/${enc(project)}/vulns`);
 }
 
+// The images of every project the caller can see, in one request.
+export function getFleetVulns(): Promise<ProjectVulnsResponse> {
+  return api<ProjectVulnsResponse>("/api/vulns");
+}
+
 // Findings are always fetched with ignored included; severity/fixable/
 // ignored filtering happens client-side so the filter chips stay instant.
 export function getServiceVulns(project: string, service: string, env: string): Promise<ServiceVulnsResponse> {

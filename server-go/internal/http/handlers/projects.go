@@ -266,6 +266,9 @@ type ProjectsHandler struct {
 	// domainStatus caches GetEnvDomainsStatus responses for 30s.
 	domainStatus domainStatusCache
 
+	// insightsCerts caches the cluster's Certificates for /api/insights.
+	insightsCerts certCache
+
 	// ImageChecker answers image-check; nil uses the public-only default.
 	ImageChecker *imagecheck.Checker
 }
@@ -889,6 +892,7 @@ func (h *ProjectsHandler) Summary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	podMetrics := h.summaryPodMetrics(ctx, visible)
+	ctx = projects.WithPodMetrics(ctx, podMetrics)
 	items := make([]projectSummaryItem, len(visible))
 	// Bounded fan-out: each card is a cache-served describe plus a few
 	// per-project permission reads against the shared DB pool. Serial, a
@@ -961,9 +965,11 @@ func (h *ProjectsHandler) summaryPodMetrics(ctx context.Context, projects []kube
 		nss[ns] = struct{}{}
 	}
 	if len(nss) <= 1 {
-		return func(ns string) ([]unstructured.Unstructured, bool) {
-			return listPodMetricsCached(ctx, h.Kube, ns)
+		for ns := range nss {
+			items, ok := listPodMetricsCached(ctx, h.Kube, ns)
+			return func(string) ([]unstructured.Unstructured, bool) { return items, ok }
 		}
+		return func(string) ([]unstructured.Unstructured, bool) { return nil, false }
 	}
 	all, ok := listPodMetricsCached(ctx, h.Kube, metav1.NamespaceAll)
 	byNS := map[string][]unstructured.Unstructured{}

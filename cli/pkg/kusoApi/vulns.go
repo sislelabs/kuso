@@ -217,6 +217,11 @@ func (k *KusoClient) GetProjectVulns(project string) (*resty.Response, error) {
 	return k.client.Get("/api/projects/" + esc(project) + "/vulns")
 }
 
+// GetFleetVulns is GetProjectVulns for every project the caller can see.
+func (k *KusoClient) GetFleetVulns() (*resty.Response, error) {
+	return k.client.Get("/api/vulns")
+}
+
 func (k *KusoClient) GetVulns(t VulnTarget, q VulnQuery) (*resty.Response, error) {
 	return k.client.Get(t.base() + q.encode())
 }

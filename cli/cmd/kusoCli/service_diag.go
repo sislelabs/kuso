@@ -14,13 +14,20 @@ package kusoCli
 import (
 	"encoding/json"
 	"fmt"
+	"io"
+	"maps"
 	"math"
 	"net/url"
 	"os"
+	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
+
+	"kuso/pkg/kusoApi"
 )
 
 // escPath percent-escapes a path segment. Local to this file because
@@ -186,8 +193,65 @@ group by its FINGERPRINT with the resolve / reopen subcommands.`,
 	c.Flags().IntVar(&serviceErrorsOffset, "offset", 0, "groups to skip (from X-Kuso-Next-Offset when a page was truncated)")
 	c.Flags().StringVar(&serviceErrorsEnv, "env", "", "only this environment's errors (production, staging, preview-pr-N); default: every env")
 	c.MarkFlagsMutuallyExclusive("since", "since-deploy")
-	c.AddCommand(newServiceErrorShowCmd(), newServiceErrorResolveCmd(false), newServiceErrorResolveCmd(true))
+	c.AddCommand(newServiceErrorsSummaryCmd(), newServiceErrorShowCmd(), newServiceErrorResolveCmd(false), newServiceErrorResolveCmd(true))
 	return c
+}
+
+func newServiceErrorsSummaryCmd() *cobra.Command {
+	c := &cobra.Command{
+		Use:   "summary",
+		Short: "Error counts of every service in every project you can see",
+		Long: `One row per service with errors in the window. Projects whose counts
+couldn't be read are named on stderr, and the command fails.`,
+		Args:    cobra.NoArgs,
+		Example: `  kuso service errors summary --since 6h`,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if api == nil {
+				return fmt.Errorf("not logged in; run 'kuso login' first")
+			}
+			resp, err := api.GetFleetErrorSummary(serviceErrorsSince, serviceErrorsEnv)
+			if err := checkRespErr(resp, err); err != nil {
+				return fmt.Errorf("error summary: %w", err)
+			}
+			var sum kusoApi.FleetErrorSummary
+			if err := json.Unmarshal(resp.Body(), &sum); err != nil {
+				return fmt.Errorf("decode response: %w", err)
+			}
+			if outputFormat == "json" {
+				if err := jsonOut(sum); err != nil {
+					return err
+				}
+			} else {
+				renderFleetErrors(os.Stdout, sum)
+			}
+			if len(sum.Failed) > 0 {
+				return fmt.Errorf("no counts for %s", strings.Join(sum.Failed, ", "))
+			}
+			return nil
+		},
+	}
+	c.Flags().StringVarP(&outputFormat, "output", "o", "table", "output format [table, json]")
+	c.Flags().StringVar(&serviceErrorsSince, "since", "", "lookback window (e.g. 6h, 7d; max 30d, server default 24h)")
+	c.Flags().StringVar(&serviceErrorsEnv, "env", "", "only this environment's errors; default: every env")
+	return c
+}
+
+func renderFleetErrors(w io.Writer, sum kusoApi.FleetErrorSummary) {
+	t := tablewriter.NewWriter(w)
+	t.SetHeader([]string{"PROJECT", "SERVICE", "ERRORS", "GROUPS", "LAST SEEN"})
+	rows := 0
+	for _, p := range slices.Sorted(maps.Keys(sum.Projects)) {
+		for _, s := range slices.Sorted(maps.Keys(sum.Projects[p])) {
+			c := sum.Projects[p][s]
+			t.Append([]string{p, s, strconv.FormatInt(c.Occurrences, 10), strconv.FormatInt(c.Groups, 10), relativeAge(c.LastSeen)})
+			rows++
+		}
+	}
+	if rows == 0 {
+		fmt.Fprintln(w, "no errors in the window")
+		return
+	}
+	t.Render()
 }
 
 func newServiceErrorShowCmd() *cobra.Command {

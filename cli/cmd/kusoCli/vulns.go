@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-resty/resty/v2"
 	"github.com/spf13/cobra"
 
 	"kuso/pkg/kusoApi"
@@ -110,12 +111,13 @@ func decodeVulnReport(body []byte) (kusoApi.VulnReport, error) {
 }
 
 var vulnsListCmd = &cobra.Command{
-	Use:   "list <project>",
-	Short: "Scan state of every service and addon image in a project",
-	Long: `One row per live image. C/H/M/L counts critical/high/medium/low findings,
+	Use:   "list [project]",
+	Short: "Scan state of every service and addon image in a project, or in all of them",
+	Long: `One row per live image. Without a project, every project you can see.
+C/H/M/L counts critical/high/medium/low findings,
 FIXABLE C/H those with a fixed version available. Ignored findings are not
 counted.`,
-	Args: cobra.ExactArgs(1),
+	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		asJSON, err := vulnsOutput(vulnsListOutput)
 		if err != nil {
@@ -124,7 +126,11 @@ counted.`,
 		if err := requireAPI(); err != nil {
 			return err
 		}
-		resp, err := api.GetProjectVulns(args[0])
+		get := api.GetFleetVulns
+		if len(args) == 1 {
+			get = func() (*resty.Response, error) { return api.GetProjectVulns(args[0]) }
+		}
+		resp, err := get()
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("vulns list: %w", err)
 		}
@@ -140,7 +146,7 @@ counted.`,
 			fmt.Println("no images")
 			return nil
 		}
-		renderImageTable(os.Stdout, rep.Images)
+		renderImageTable(os.Stdout, rep.Images, len(args) == 0)
 		return nil
 	},
 }
@@ -430,7 +436,7 @@ traefik, …) and their latest scan. --digest shows one image's findings.`,
 				fmt.Println("no platform images")
 				return nil
 			}
-			renderImageTable(os.Stdout, rep.Images)
+			renderImageTable(os.Stdout, rep.Images, false)
 			return nil
 		}
 		resp, err := api.GetPlatformVulnFindings(vulnsPlatformDigest)

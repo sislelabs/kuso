@@ -1,10 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api-client";
-import { getProjectVulns, vulnKeys, type VulnImageReport } from "@/features/vulns";
-import { getProjectUptime, summarizeUptime, type UptimeServiceStatus } from "@/features/uptime";
+import { getFleetVulns, vulnKeys, type VulnImageReport } from "@/features/vulns";
+import { getFleetUptime, summarizeUptime, type FleetUptimeResponse } from "@/features/uptime";
 import { summarizeAddonBackups, type AddonBackupCoverage } from "@/components/health/backupCoverage";
 
 export type PanelKey = "running" | "requests" | "errors" | "capacity" | "deploys" | "cves" | "uptime" | "backups" | "insights";
@@ -164,24 +164,24 @@ export function summarizeVulns(images: readonly VulnImageReport[]): FleetVulns {
   return out;
 }
 
-export function useFleetVulns(projects: readonly string[], enabled: boolean): FleetVulns | undefined {
-  const results = useQueries({
-    queries: projects.map((p) => ({
-      queryKey: vulnKeys.project(p),
-      queryFn: () => getProjectVulns(p),
-      enabled,
-      refetchInterval: 5 * 60_000,
-      staleTime: 60_000,
-      retry: false,
-    })),
+// A fleet read. `failed`: the last request failed, so `data` is missing or
+// from before it.
+export interface FleetRead<T> {
+  data: T | undefined;
+  failed: boolean;
+}
+
+export function useFleetVulns(enabled: boolean): FleetRead<FleetVulns> {
+  const q = useQuery({
+    queryKey: vulnKeys.fleet,
+    queryFn: getFleetVulns,
+    enabled,
+    refetchInterval: 5 * 60_000,
+    staleTime: 60_000,
+    retry: false,
   });
-  const stamp = results.map((q) => q.dataUpdatedAt).join(",");
-  return useMemo(() => {
-    if (!enabled || !results.some((q) => q.data)) return undefined;
-    return summarizeVulns(results.flatMap((q) => q.data?.images ?? []));
-    // results is a new array each render; stamp tracks the data that matters.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stamp, enabled]);
+  const data = useMemo(() => (enabled && q.data ? summarizeVulns(q.data.images) : undefined), [enabled, q.data]);
+  return { data, failed: enabled && q.isError };
 }
 
 export interface FleetUptime {
@@ -193,36 +193,28 @@ export interface FleetUptime {
   bad: { project: string; service: string }[];
 }
 
-export function useFleetUptime(projects: readonly string[], enabled: boolean): FleetUptime | undefined {
-  const results = useQueries({
-    queries: projects.map((p) => ({
-      queryKey: ["uptime", p],
-      queryFn: () => getProjectUptime(p),
-      enabled,
-      refetchInterval: 60_000,
-      staleTime: 30_000,
-      retry: false,
-    })),
+export function summarizeFleetUptime(r: FleetUptimeResponse): FleetUptime {
+  const all = Object.entries(r.projects).flatMap(([project, services]) => services.map((s) => ({ ...s, project })));
+  const sum = summarizeUptime(all);
+  return {
+    enabled: r.enabled,
+    up: sum.up,
+    checked: sum.checked,
+    bad: all.filter((s) => s.state === "down" || s.state === "failing").map((s) => ({ project: s.project, service: s.service })),
+  };
+}
+
+export function useFleetUptime(enabled: boolean): FleetRead<FleetUptime> {
+  const q = useQuery({
+    queryKey: ["fleet", "uptime"],
+    queryFn: getFleetUptime,
+    enabled,
+    refetchInterval: 60_000,
+    staleTime: 30_000,
+    retry: false,
   });
-  const stamp = results.map((q) => q.dataUpdatedAt).join(",");
-  return useMemo(() => {
-    if (!enabled || !results.some((q) => q.data)) return undefined;
-    const all: (UptimeServiceStatus & { project: string })[] = [];
-    let on = false;
-    results.forEach((q, i) => {
-      if (!q.data) return;
-      on ||= q.data.enabled;
-      for (const s of q.data.services ?? []) all.push({ ...s, project: projects[i] });
-    });
-    const sum = summarizeUptime(all);
-    return {
-      enabled: on,
-      up: sum.up,
-      checked: sum.checked,
-      bad: all.filter((s) => s.state === "down" || s.state === "failing").map((s) => ({ project: s.project, service: s.service })),
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stamp, enabled, projects]);
+  const data = useMemo(() => (enabled && q.data ? summarizeFleetUptime(q.data) : undefined), [enabled, q.data]);
+  return { data, failed: enabled && q.isError };
 }
 
 interface BackupHealthResp {

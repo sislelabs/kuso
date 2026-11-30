@@ -194,12 +194,20 @@ func imageOwner(r kusoApi.VulnImageReport) string {
 	return dash(r.Namespace)
 }
 
-func renderImageTable(w io.Writer, images []kusoApi.VulnImageReport) {
+func renderImageTable(w io.Writer, images []kusoApi.VulnImageReport, withProject bool) {
 	t := tablewriter.NewWriter(w)
-	t.SetHeader([]string{"OWNER", "IMAGE", "STATUS", "C/H/M/L", "FIXABLE C/H", "SCANNED"})
+	header := []string{"OWNER", "IMAGE", "STATUS", "C/H/M/L", "FIXABLE C/H", "SCANNED"}
+	if withProject {
+		header = append([]string{"PROJECT"}, header...)
+	}
+	t.SetHeader(header)
 	for _, r := range images {
 		counts, fixable := countsCells(r.Scan)
-		t.Append([]string{imageOwner(r), r.ImageRef, scanStatus(r.Scan), counts, fixable, scannedAt(r.Scan)})
+		row := []string{imageOwner(r), r.ImageRef, scanStatus(r.Scan), counts, fixable, scannedAt(r.Scan)}
+		if withProject {
+			row = append([]string{r.Project}, row...)
+		}
+		t.Append(row)
 	}
 	t.Render()
 }
