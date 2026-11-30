@@ -12,16 +12,15 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"golang.org/x/crypto/bcrypt"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"kuso/server/internal/kube"
-	"kuso/server/internal/platformharden"
 )
 
-// Environment access: an ingress password and maintenance mode. Both live
+// Environment access: an ingress password, an IP allowlist and maintenance
+// mode. All live
 // on the env CR only, so one env can be private or down while the
 // service's others aren't, and no propagation writes them.
 
@@ -51,6 +50,7 @@ var accessUsernameRE = regexp.MustCompile(`^[A-Za-z0-9._@-]{1,64}$`)
 type EnvAccess struct {
 	Password    EnvPassword    `json:"password"`
 	Maintenance EnvMaintenance `json:"maintenance"`
+	IPAllowList EnvIPAllowList `json:"ipAllowList"`
 }
 
 // EnvPassword: Source is "environment" (set here) or "project" (a preview
@@ -105,7 +105,7 @@ func (s *Service) accessEnv(ctx context.Context, project, service, envName strin
 func requireAccessEnv(env *kube.KusoEnvironment) error {
 	switch {
 	case env.Spec.Kind == "preview":
-		return fmt.Errorf("%w: preview environments take their password from the project (previews.basicAuthSecret) and have no maintenance mode", ErrConflict)
+		return fmt.Errorf("%w: preview environments take their password from the project (kuso project previews protect) and have no maintenance mode", ErrConflict)
 	case env.Spec.Runtime == "worker":
 		return fmt.Errorf("%w: a worker has no public endpoint", ErrInvalid)
 	case env.Spec.Internal:
@@ -120,7 +120,7 @@ func (s *Service) GetEnvAccess(ctx context.Context, project, service, envName st
 	if err != nil {
 		return nil, err
 	}
-	out := &EnvAccess{Maintenance: maintenanceOf(env)}
+	out := &EnvAccess{Maintenance: maintenanceOf(env), IPAllowList: s.envIPAllowList(ctx, ns, env)}
 	if env.Spec.BasicAuthSecret == "" {
 		return out, nil
 	}
@@ -145,24 +145,8 @@ func (s *Service) GetEnvAccess(ctx context.Context, project, service, envName st
 // SetEnvPassword puts an htpasswd-protected Traefik middleware in front of
 // one env. Only the bcrypt hash is stored.
 func (s *Service) SetEnvPassword(ctx context.Context, project, service, envName string, req SetEnvPasswordRequest) (*SetEnvPasswordResult, error) {
-	username := strings.TrimSpace(req.Username)
-	if username == "" {
-		username = DefaultAccessUsername
-	}
-	if !accessUsernameRE.MatchString(username) {
-		return nil, fmt.Errorf("%w: username must be 1-64 letters, digits or . _ @ -", ErrInvalid)
-	}
-	out := &SetEnvPasswordResult{Username: username}
-	password := req.Password
-	if password == "" {
-		p, err := randomHex(16)
-		if err != nil {
-			return nil, err
-		}
-		password = p
-		out.Password, out.Generated = p, true
-	}
-	if err := validateAccessPassword(password); err != nil {
+	out, hash, err := newAccessPassword(req)
+	if err != nil {
 		return nil, err
 	}
 	ctx, rev := s.beginRevision(ctx)
@@ -173,23 +157,12 @@ func (s *Service) SetEnvPassword(ctx context.Context, project, service, envName 
 	if err := requireAccessEnv(env); err != nil {
 		return nil, err
 	}
-	if c := env.Spec.IngressClassName; c != "" && c != "traefik" {
-		return nil, fmt.Errorf("%w: password protection needs the traefik ingress class, this environment uses %q", ErrConflict, c)
-	}
-	on, err := platformharden.IngressMiddlewaresOn(ctx, s.Kube)
-	if err != nil {
-		return nil, fmt.Errorf("check ingress middlewares: %w", err)
-	}
-	if !on {
-		return nil, fmt.Errorf("%w: password protection needs Traefik middlewares, which are off on this instance; apply deploy/operator.yaml from the release to turn them on", ErrConflict)
-	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), accessBcryptCost)
-	if err != nil {
-		return nil, fmt.Errorf("hash password: %w", err)
+	if err := s.requireMiddlewares(ctx, env, "password protection"); err != nil {
+		return nil, err
 	}
 	mu := s.lockService(project, service)
 	defer mu.Unlock()
-	users := []byte(username + ":" + string(hash) + "\n")
+	users := []byte(out.Username + ":" + hash + "\n")
 	if err := s.writeIngressAuthSecret(ctx, ns, project, env, users); err != nil {
 		return nil, err
 	}
@@ -240,7 +213,10 @@ func (s *Service) ClearEnvPassword(ctx context.Context, project, service, envNam
 	}
 	if env.Spec.BasicAuthSecret != "" {
 		if _, err := s.updateOwnedEnvWithRetry(ctx, ns, project, env.Name, func(e *kube.KusoEnvironment) error {
-			e.Spec.BasicAuthSecret, e.Spec.BasicAuthMarker = "", ""
+			e.Spec.BasicAuthSecret = ""
+			if e.Spec.IPAllowList == nil {
+				e.Spec.BasicAuthMarker = ""
+			}
 			return nil
 		}); err != nil {
 			return fmt.Errorf("update env: %w", err)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accessStatus, maintenanceBody, messageError, minutesError, passwordError, usernameError } from "./accessForm";
+import { accessStatus, maintenanceBody, messageError, minutesError, parseRanges, passwordError, rangesError, usernameError } from "./accessForm";
 
 describe("access form", () => {
   it("matches the server's limits", () => {
@@ -23,6 +23,16 @@ describe("access form", () => {
     expect(maintenanceBody(false, "x", "5")).toEqual({ enabled: false });
     expect(maintenanceBody(true, "  ", "")).toEqual({ enabled: true });
     expect(maintenanceBody(true, " back soon ", "30")).toEqual({ enabled: true, message: "back soon", retryAfterSeconds: 1800 });
+  });
+
+  it("reads an allowlist", () => {
+    expect(parseRanges(" 203.0.113.7\n198.51.100.0/24, 2001:db8::/32 ")).toEqual(["203.0.113.7", "198.51.100.0/24", "2001:db8::/32"]);
+    expect(rangesError("")).toBeNull();
+    expect(rangesError("203.0.113.7\n2001:db8::1/128")).toBeNull();
+    expect(rangesError("shop.com")).toContain("shop.com");
+    expect(rangesError("0.0.0.0/0")).toContain("every address");
+    expect(rangesError("::/0")).toContain("every address");
+    expect(rangesError(Array.from({ length: 51 }, (_, i) => `10.0.0.${i}`).join("\n"))).toContain("51");
   });
 
   it("summarises the env", () => {

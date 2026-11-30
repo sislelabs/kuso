@@ -44,6 +44,8 @@ type TerminalWSHandler struct {
 	DB     *db.DB
 	Audit  *audit.Service
 	Logger *slog.Logger
+	// Namespace is the home namespace.
+	Namespace string
 	// ConsoleEnabled is the kuso.console.enabled kill switch; nil allows.
 	ConsoleEnabled func() bool
 
@@ -52,6 +54,9 @@ type TerminalWSHandler struct {
 	// kube apiserver.
 	mu     sync.Mutex
 	active map[string]int
+
+	// testExec replaces the kubelet stream in tests.
+	testExec func(ctx context.Context, ns, pod, container string, req execRequest, opts remotecommand.StreamOptions) error
 }
 
 // maxTerminalsPerUser caps concurrent shell sessions per principal.
@@ -61,6 +66,7 @@ const maxTerminalsPerUser = 4
 // handler rolls its own JWT + tenancy gate, like the logs WS).
 func (h *TerminalWSHandler) Mount(r chi.Router) {
 	r.Get("/ws/projects/{project}/services/{service}/terminal", h.Terminal)
+	r.Get("/ws/projects/{project}/services/{service}/exec", h.Exec)
 }
 
 // Terminal upgrades to a WebSocket and proxies an interactive exec

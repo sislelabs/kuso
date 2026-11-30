@@ -132,6 +132,8 @@ kuso logs <project> <service> --env run:<run>             # output of an earlier
 
 # Shells + domains
 kuso shell <project> <service>                  # sh -l in a pod via the server (admin role; no kubeconfig needed)
+kuso exec <project> <service> [--env E] [-i] -- <cmd>   # one command in the running pod; separate stdout/stderr, its exit code
+kuso cp <project> <service> :/in/pod ./here      # copy out; './here :/in/pod' copies in (needs tar in the image; 1 GiB; no links)
 kuso domains add <project> <service> <host>     # add a custom domain (--no-tls for HTTP-only)
 kuso domains remove <project> <service> <host>  # alias: rm
 kuso domains list <project> <service>

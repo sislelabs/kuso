@@ -74,7 +74,7 @@ Activator variables go on `deploy/kuso-activator`. Durations use Go syntax (`90s
 | `KUSO_ALLOW_INSECURE_JWT` | off | `1` lets a fresh install start with a weak `JWT_SECRET`. Development only. |
 | `KUSO_TRUSTED_PROXIES` | Traefik pods | Comma-separated CIDRs whose `X-Forwarded-For` is believed. |
 | `KUSO_TRUSTED_ORIGINS` | own origin | Comma-separated extra origins allowed to open WebSockets. |
-| `KUSO_BLOCK_ANON_WS` | off | `true` refuses WebSockets without an Origin. This breaks `kuso shell` and `kuso logs -f`. |
+| `KUSO_BLOCK_ANON_WS` | off | `true` refuses WebSockets without an Origin. This breaks `kuso shell`, `exec`, `cp` and `logs -f`. |
 | `KUSO_WS_PER_USER` | `8` | Open log and shell streams per user and replica. |
 | `KUSO_DEV_CORS` | off | `1` allows any localhost origin. Development only. |
 | `KUSO_CONSOLE_CONFINE` | on | `off` drops the content security policy around addon consoles. |
@@ -94,6 +94,7 @@ Activator variables go on `deploy/kuso-activator`. Durations use Go syntax (`90s
 | `KUSO_ALLOW_PRIVATE_OUTBOUND` | off | `true` lets webhooks and other server-side requests reach private addresses. |
 | `KUSO_BLOCK_CIDRS` | unset | Extra comma-separated CIDRs that server-side requests may not reach. |
 | `KUSO_REVIEW_BASE_URL` | unset | Neutral host for reviewer links, such as `https://review.example.com/r`. Unset posts no link. |
+| `KUSO_MCP_HTTP` | on | `off` removes the instance's own MCP endpoint at `/mcp`. |
 | `KUSO_METRICS_PUBLIC` | off | `true` serves `/metrics` without authentication. |
 | `KUSO_METRICS_SCRAPE_TOKEN` | from install | Bearer token the bundled Prometheus uses. |
 | `KUSO_INGRESS_LIMITS` | automatic | Set on the **operator** by kuso-server once the operator may create Traefik middlewares. `false` there keeps per-service ingress limits off. |

@@ -413,12 +413,13 @@ func NewRouter(d Deps) http.Handler {
 	// a WS upgrade); the handler rolls its own JWT + tenancy gate.
 	if d.Projects != nil && d.Kube != nil && d.Issuer != nil {
 		termH := &httphandlers.TerminalWSHandler{
-			Svc:    d.Projects,
-			Kube:   d.Kube,
-			Issuer: d.Issuer,
-			DB:     d.DB,
-			Audit:  d.Audit,
-			Logger: d.Logger,
+			Namespace: d.Namespace,
+			Svc:       d.Projects,
+			Kube:      d.Kube,
+			Issuer:    d.Issuer,
+			DB:        d.DB,
+			Audit:     d.Audit,
+			Logger:    d.Logger,
 		}
 		termH.Mount(r)
 	}
@@ -450,6 +451,8 @@ func NewRouter(d Deps) http.Handler {
 	// further requires per-handler Module constructors (deferred).
 	apiSpec := &openAPI{routes: r}
 	apiSpec.mounted(func() { mountAuthenticatedRoutes(r, d, authH, ghHandler, bootstrapH, apiSpec) })
+
+	mountMCP(r, d)
 
 	// Public install scripts. Mounted before the SPA fallback so the
 	// SPA's NotFound handler doesn't catch them and serve index.html
@@ -748,9 +751,9 @@ func mountAuthenticatedRoutes(
 			}
 			sshH := &httphandlers.SSHKeysHandler{DB: d.DB, Audit: d.Audit, Logger: d.Logger}
 			sshH.Mount(r)
-			logSearchH := &httphandlers.LogSearchHandler{DB: d.DB, LogDB: d.LogDB, Logger: d.Logger}
+			logSearchH := &httphandlers.LogSearchHandler{DB: d.DB, LogDB: d.LogDB, Logger: d.Logger, Kube: d.Kube, Namespace: d.Namespace}
 			logSearchH.Mount(r)
-			(&httphandlers.RequestsHandler{DB: d.DB, LogDB: d.LogDB, Kube: d.Kube, Logger: d.Logger}).Mount(r)
+			(&httphandlers.RequestsHandler{DB: d.DB, LogDB: d.LogDB, Kube: d.Kube, Logger: d.Logger, Namespace: d.Namespace}).Mount(r)
 			alertsH := &httphandlers.AlertsHandler{DB: d.DB, Audit: d.Audit, Logger: d.Logger, Notify: d.Notify}
 			alertsH.Mount(r)
 			errH := &httphandlers.ErrorsHandler{DB: d.DB, Logger: d.Logger, Kube: d.Kube, Namespace: d.Namespace}
@@ -1150,7 +1153,9 @@ func inFlightLimit(n int) func(http.Handler) http.Handler {
 			// Long-lived streams bypass the limiter entirely, and so do
 			// the probes: a burst of API calls must not read as a dead
 			// or unready replica.
-			if isStreamingPath(r.URL.Path) || r.URL.Path == "/healthz" || r.URL.Path == "/readyz" {
+			// An MCP call has its own cap, and each API request it makes
+			// takes a slot here.
+			if isStreamingPath(r.URL.Path) || r.URL.Path == mcpPath || r.URL.Path == "/healthz" || r.URL.Path == "/readyz" {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -1242,7 +1247,7 @@ func requestIDHeader(next http.Handler) http.Handler {
 // Everything else goes to the SPA.
 func apiFallback(spaH http.Handler, status int) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if spaH != nil && !strings.HasPrefix(r.URL.Path, "/api/") {
+		if spaH != nil && !strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != mcpPath {
 			spaH.ServeHTTP(w, r)
 			return
 		}

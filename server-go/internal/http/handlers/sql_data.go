@@ -367,6 +367,9 @@ func tableExists(ctx context.Context, conn *sql.DB, schema, table string) (bool,
 // returns false on denial.
 func (h *BackupsHandler) sqlBrowserGate(ctx context.Context, w http.ResponseWriter, r *http.Request) bool {
 	project := chi.URLParam(r, "project")
+	if !requireEnvScope(ctx, w, addonEnvTargets(h.Kube, h.Namespace, project, chi.URLParam(r, "addon"))) {
+		return false
+	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleViewer) {
 		return false
 	}
@@ -432,6 +435,9 @@ func (h *BackupsHandler) SQLColumns(w http.ResponseWriter, r *http.Request) {
 	addon := chi.URLParam(r, "addon")
 	schema := r.URL.Query().Get("schema")
 	table := r.URL.Query().Get("table")
+	if !requireEnvScope(ctx, w, addonEnvTargets(h.Kube, h.Namespace, project, addon)) {
+		return
+	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleViewer) {
 		return
 	}

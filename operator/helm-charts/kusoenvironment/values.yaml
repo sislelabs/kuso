@@ -254,3 +254,8 @@ placement: {}
 runtime: ""
 # command: argv override for worker runtimes. Ignored when runtime != "worker".
 command: []
+
+# Client addresses (CIDRs) that may reach the env's public hosts. Rendered as
+# a Traefik ipAllowList; behindProxy takes the client from the last
+# X-Forwarded-For entry instead of the connection.
+ipAllowList: {}

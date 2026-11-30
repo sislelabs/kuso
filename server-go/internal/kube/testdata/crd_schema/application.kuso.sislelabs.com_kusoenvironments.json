@@ -275,6 +275,24 @@
             "description": "When true, skip the Ingress entirely. Service still exists for in-cluster DNS access; no public domain or TLS. Mirrors KusoService.spec.internal.",
             "type": "boolean"
           },
+          "ipAllowList": {
+            "description": "Client addresses that may reach this env's public hosts (a Traefik ipAllowList). Server-managed, per environment, set only where Traefik sees real client addresses; never set by service propagation.",
+            "properties": {
+              "behindProxy": {
+                "type": "boolean"
+              },
+              "ranges": {
+                "items": {
+                  "maxLength": 49,
+                  "pattern": "^[0-9a-f:.]+/[0-9]{1,3}$",
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "type": "array"
+              }
+            },
+            "type": "object"
+          },
           "kind": {
             "default": "production",
             "enum": [

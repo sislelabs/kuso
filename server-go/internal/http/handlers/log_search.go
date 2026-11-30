@@ -33,6 +33,9 @@ type LogSearchHandler struct {
 	// disabled the shipper and the search index is empty anyway.
 	LogDB  *db.LogDB
 	Logger *slog.Logger
+	// Kube + Namespace resolve the env a token limited to environments names.
+	Kube      *kube.Client
+	Namespace string
 
 	retentionMu sync.Mutex
 	retention   logRetention
@@ -72,14 +75,6 @@ func (h *LogSearchHandler) Mount(r chi.Router) {
 func (h *LogSearchHandler) Search(w http.ResponseWriter, r *http.Request) {
 	project := chi.URLParam(r, "project")
 	service := chi.URLParam(r, "service")
-	// LogLine.service carries the FQ form (`<project>-<service>`) —
-	// the log shipper reads the pod's `kuso.sislelabs.com/service`
-	// label which the helm chart stamps with the FQ name. The URL
-	// param is the short form. Without this prefix dance, the
-	// `WHERE service = ?` matched zero rows on every search and the
-	// UI showed "No log lines from this service in the last 1h"
-	// even when 400k rows existed.
-	service = kube.ServiceFQN(project, service)
 	h.search(w, r, project, service)
 }
 
@@ -99,6 +94,20 @@ func (h *LogSearchHandler) search(w http.ResponseWriter, r *http.Request, projec
 	until := parseTs(q.Get("until"))
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
+	service, env, ok := storedEnvFilter(ctx, w, h.Kube, h.Namespace, project, service, q.Get("env"))
+	if !ok {
+		return
+	}
+	// LogLine.service carries the FQ form (`<project>-<service>`) —
+	// the log shipper reads the pod's `kuso.sislelabs.com/service`
+	// label which the helm chart stamps with the FQ name. The URL
+	// param is the short form. Without this prefix dance, the
+	// `WHERE service = ?` matched zero rows on every search and the
+	// UI showed "No log lines from this service in the last 1h"
+	// even when 400k rows existed.
+	if service != "" {
+		service = kube.ServiceFQN(project, service)
+	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleViewer) {
 		return
 	}
@@ -109,7 +118,7 @@ func (h *LogSearchHandler) search(w http.ResponseWriter, r *http.Request, projec
 	rows, err := h.LogDB.SearchLogs(ctx, db.SearchLogsRequest{
 		Project:  project,
 		Service:  service,
-		Env:      q.Get("env"),
+		Env:      env,
 		Query:    q.Get("q"),
 		Since:    since,
 		Until:    until,

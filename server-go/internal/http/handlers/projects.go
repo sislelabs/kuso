@@ -364,6 +364,11 @@ func (h *ProjectsHandler) Mount(r chi.Router) {
 	r.Get("/api/projects/{project}/services/{service}/envs/{env}/resolved", h.GetResolvedEnv)
 	r.Put("/api/projects/{project}/services/{service}/envs/{env}/password", h.SetEnvPassword)
 	r.Delete("/api/projects/{project}/services/{service}/envs/{env}/password", h.ClearEnvPassword)
+	r.Put("/api/projects/{project}/services/{service}/envs/{env}/ip-allowlist", h.SetEnvIPAllowList)
+	r.Delete("/api/projects/{project}/services/{service}/envs/{env}/ip-allowlist", h.ClearEnvIPAllowList)
+	r.Get("/api/projects/{project}/previews/password", h.GetPreviewPassword)
+	r.Put("/api/projects/{project}/previews/password", h.SetPreviewPassword)
+	r.Delete("/api/projects/{project}/previews/password", h.ClearPreviewPassword)
 	r.Put("/api/projects/{project}/services/{service}/envs/{env}/maintenance", h.SetEnvMaintenance)
 	r.Put("/api/projects/{project}/services/{service}/envs/{env}/env-vars/{name}", h.SetEnvScopedVar)
 	r.Delete("/api/projects/{project}/services/{service}/envs/{env}/env-vars/{name}", h.UnsetEnvScopedVar)
@@ -2235,11 +2240,19 @@ func (h *ProjectsHandler) ListPodEvents(w http.ResponseWriter, r *http.Request) 
 func (h *ProjectsHandler) Wake(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := projectCtx(r)
 	defer cancel()
-	if !requireProjectAccess(ctx, w, h.DB, chi.URLParam(r, "project"), db.ProjectRoleEditor) {
+	// ?env= wakes that environment; omitted means production.
+	project, service, env := chi.URLParam(r, "project"), chi.URLParam(r, "service"), r.URL.Query().Get("env")
+	scoped, ok := scopedEnv(ctx, w, h.Kube, h.Namespace, project, service, env)
+	if !ok {
 		return
 	}
-	// ?env= wakes that environment; omitted means production.
-	if err := h.Svc.WakeServiceEnv(ctx, chi.URLParam(r, "project"), chi.URLParam(r, "service"), r.URL.Query().Get("env")); err != nil {
+	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
+		return
+	}
+	if scoped != nil {
+		service, env = scoped.Spec.Service, scoped.Name
+	}
+	if err := h.Svc.WakeServiceEnv(ctx, project, service, env); err != nil {
 		h.fail(w, "wake service", err)
 		return
 	}
