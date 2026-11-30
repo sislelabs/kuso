@@ -32,6 +32,13 @@ const monoInputClass = "h-9 font-mono text-[13px]";
 // DeployImageForm is the new-project path for a pre-built container
 // image: no repo, no build. It creates the project and one image service
 // (the add-service image path) named after the image.
+// keepFocus stops a press from blurring the field being edited: what the
+// blur re-renders would move the button from under the pointer, and the
+// click would land on nothing.
+export function keepFocus(e: { preventDefault: () => void }) {
+  e.preventDefault();
+}
+
 export function DeployImageForm({
   taken,
   instanceDomain,
@@ -190,7 +197,7 @@ export function DeployImageForm({
           hint={
             host ? (
               <>
-                Your app will be at <span className="font-mono text-[var(--text-primary)]">https://{host}</span>
+                Your app will be at <span className="font-mono text-[var(--text-primary)]">{host}</span>
               </>
             ) : (
               nameProblem(name.trim() || "my-app") ? "Lowercase letters, digits and dashes." : "Its URL is assigned after create."
@@ -261,7 +268,7 @@ export function DeployImageForm({
         <p className="min-w-0 text-xs text-[var(--text-secondary)]">
           Creates the project and one service that runs this image. No build: it starts as soon as the image is pulled.
         </p>
-        <Button type="button" onClick={submit} disabled={submitting} className="h-9 shrink-0 px-4">
+        <Button type="button" onMouseDown={keepFocus} onClick={submit} disabled={submitting} className="h-9 shrink-0 px-4">
           <Rocket className="h-4 w-4" />
           {submitting ? "Creating…" : "Create & deploy"}
         </Button>

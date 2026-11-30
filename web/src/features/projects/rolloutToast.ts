@@ -72,15 +72,24 @@ export interface RolloutBaselineSnapshot {
   service: string;
   group?: string;
   targets: RolloutBaseline[];
+  // Some target env has a ready pod now.
+  serving: boolean;
 }
 
 // snapshotRollout records the target envs before the deploy request goes
 // out. Call it first, then trackRollout once the request succeeded.
 export async function snapshotRollout(project: string, service: string, group?: string): Promise<RolloutBaselineSnapshot> {
   try {
-    return { project, service, group, targets: targetsOf(await listEnvironments(project), project, service, group) };
+    const envs = await listEnvironments(project);
+    const targets = targetsOf(envs, project, service, group);
+    const serving = envs.some(
+      (e) =>
+        targets.some((t) => t.name === e.metadata.name) &&
+        ((e.status?.replicas as { ready?: number } | undefined)?.ready ?? 0) > 0,
+    );
+    return { project, service, group, targets, serving };
   } catch {
-    return { project, service, group, targets: [] };
+    return { project, service, group, targets: [], serving: false };
   }
 }
 
@@ -100,7 +109,7 @@ export function trackRollout(
   }
   toast.loading(opts.rollingText ?? `Rolling out ${opts.label}…`, {
     id,
-    description: "The current version keeps serving until the new pods are ready.",
+    description: snap.serving ? "The current version keeps serving until the new pods are ready." : "Nothing is serving until the new pods are ready.",
   });
   const started = Date.now();
   let sawRolling = false;

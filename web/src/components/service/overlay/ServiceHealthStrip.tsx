@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import { isCurrentPod, useServicePods } from "@/features/pods";
 import { podServingSplit, rolloutInFlight } from "@/features/services";
 import { lastDeployedAt } from "@/features/projects/facts";
-import { useProjectUptime, uptimeView, type UptimeServiceStatus } from "@/features/uptime";
+import { settledUptime, useProjectUptime, uptimeView, type UptimeServiceStatus } from "@/features/uptime";
 import type { KusoEnvironment } from "@/types/projects";
 import { Rocket, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -207,7 +207,7 @@ function HealthCells({
   }
   // Uptime stays in every state so the line keeps its shape; it reports
   // what the ping saw, which during a failing rollout is the old version.
-  const up = uptimeFact(uptime.data?.enabled, pickUptime(uptime.data?.services ?? null, service, env, envGroup), uptime.error, httpService);
+  const up = uptimeFact(uptime.data?.enabled, settledUptime(pickUptime(uptime.data?.services ?? null, service, env, envGroup), env?.status?.rolloutCompletedAt), uptime.error, httpService);
   if (up) facts.push(up);
   if (restarts > 0) {
     facts.push({
@@ -218,7 +218,7 @@ function HealthCells({
       tab: "logs",
     });
   }
-  if (deployedAt) {
+  if (deployedAt && !inFlight && env?.status?.state !== "deploying") {
     facts.push({
       id: "deploy",
       text: `rolled out ${relativeTime(deployedAt)}`,

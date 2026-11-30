@@ -102,7 +102,7 @@ export function addonStatusFromPods(input: {
 
 // The server's stuck facts (env.status.stuck / addon status.stuck).
 export interface StuckFacts {
-  // unschedulable | image_pull | config_error | crashloop | rollout_stalled | not_listening
+  // unschedulable | image_pull | config_error | crashloop | rollout_stalled | not_listening | node_down
   reason: string;
   summary: string;
   // Raw scheduler / kubelet text, for a details disclosure.

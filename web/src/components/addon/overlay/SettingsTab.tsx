@@ -30,7 +30,7 @@ import {
   X,
 } from "lucide-react";
 import { useNodes } from "@/features/cluster";
-import { cn } from "@/lib/utils";
+import { cn, serviceShortName } from "@/lib/utils";
 import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
 import { useAddonOverlayDirty } from "@/components/addon/AddonOverlay";
@@ -80,6 +80,7 @@ export function SettingsTab({
   const qc = useQueryClient();
   const [confirming, setConfirming] = useState(false);
   const [purgeData, setPurgeData] = useState(false);
+  const short = serviceShortName(project, addon);
   const del = useMutation({
     mutationFn: () =>
       purgeData
@@ -89,7 +90,7 @@ export function SettingsTab({
           )
         : deleteAddon(project, addon),
     onSuccess: () => {
-      toast.success(`Addon ${addon} deleted`);
+      toast.success(`Addon ${short} deleted`);
       qc.invalidateQueries({ queryKey: ["projects", project] });
       qc.invalidateQueries({ queryKey: ["projects", project, "addons"] });
       // Connection details (DSN, TLS, pooler) render from this cache.
@@ -145,7 +146,7 @@ export function SettingsTab({
         </Button>
         <ConfirmDialog
           open={confirming}
-          title={isExternal ? `Disconnect ${addon}?` : `Delete ${addon}?`}
+          title={isExternal ? `Disconnect ${short}?` : `Delete ${short}?`}
           body={
             isExternal ? (
               <p>Services in this project lose the connection immediately.</p>
@@ -164,12 +165,12 @@ export function SettingsTab({
                 <p className="text-xs text-[var(--text-tertiary)]">
                   {purgeData
                     ? "Data and credentials are deleted. No undo."
-                    : `Data is kept. Bring ${addon} back from Add addon; the name can't be used for a new addon until the data is deleted.`}
+                    : `Data is kept. Bring ${short} back from Add addon; the name can't be used for a new addon until the data is deleted.`}
                 </p>
               </div>
             )
           }
-          typeToConfirm={addon}
+          typeToConfirm={short}
           confirmLabel={isExternal ? "Disconnect" : purgeData ? "Delete with data" : "Delete"}
           pending={del.isPending}
           onConfirm={() => del.mutate()}
