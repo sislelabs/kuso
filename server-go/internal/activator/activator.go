@@ -35,9 +35,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	discoveryv1 "k8s.io/api/discovery/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/util/flowcontrol"
 
 	"kuso/server/internal/kube"
 	"kuso/server/internal/scaledown"
@@ -83,6 +83,9 @@ type Activator struct {
 	// fast path and the pollers.
 	checkMu sync.Mutex
 	checks  map[string]*readyCheck
+	// endpoints does the EndpointSlice LISTs; podChecks paces startFailed.
+	endpoints *endpointLister
+	podChecks flowcontrol.RateLimiter
 
 	// wakeMu serializes the "is a wake already in flight for this
 	// service" bookkeeping so N simultaneous first-hits trigger exactly
@@ -185,6 +188,8 @@ func New(kc *kube.Client, logger *slog.Logger) *Activator {
 		waking:         map[string]*wakeState{},
 		polls:          map[string]*readyPoll{},
 		checks:         map[string]*readyCheck{},
+		endpoints:      newEndpointLister(readClient(kc)),
+		podChecks:      flowcontrol.NewTokenBucketRateLimiter(podCheckQPS, podCheckQPS),
 		missLog:        &logLimiter{every: 10 * time.Second},
 		lookupErrLog:   &logLimiter{every: 10 * time.Second},
 		readyErrLog:    &logLimiter{every: 10 * time.Second},
@@ -1150,6 +1155,13 @@ func (a *Activator) checkReady(ctx context.Context, ns, name string) (bool, erro
 // dial failure drops the entry (forgetReady).
 const readyTTL = 2 * time.Second
 
+// readyStaleTTL is how long past readyTTL an entry still answers while a
+// background check refreshes it, so a busy env's requests never wait for
+// one. Sleep needs minutes without traffic, so an env seen ready this
+// recently is not asleep, and a pod that did go away is a refused dial,
+// which the proxy retries and kickWake handles.
+const readyStaleTTL = 10 * time.Second
+
 // fastReady is the per-request readiness check. It serves recent ready
 // observations from memory and only LISTs past readyTTL. A LIST error is
 // "unknown", not "asleep", and proxies optimistically however old (or
@@ -1163,6 +1175,10 @@ func (a *Activator) fastReady(ctx context.Context, ns, name string) bool {
 	last, seen := a.readyAt[key]
 	a.readyMu.Unlock()
 	if seen && now.Sub(last) < readyTTL {
+		return true
+	}
+	if seen && now.Sub(last) < readyStaleTTL {
+		go a.refreshReady(ns, name)
 		return true
 	}
 	ready, err := a.checkReady(ctx, ns, name)
@@ -1181,6 +1197,27 @@ func (a *Activator) fastReady(ctx context.Context, ns, name string) bool {
 		a.forgetReady(ns, name)
 	}
 	return ready
+}
+
+// refreshReady re-checks an env in the background, unless a check of it is
+// already running.
+func (a *Activator) refreshReady(ns, name string) {
+	a.checkMu.Lock()
+	running := a.checks[ns+"/"+name] != nil
+	a.checkMu.Unlock()
+	if running {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), readyCheckTimeout)
+	defer cancel()
+	ready, err := a.checkReady(ctx, ns, name)
+	switch {
+	case err != nil: // unknown: the entry runs out and fastReady asks again
+	case ready:
+		a.markReady(ns, name)
+	default:
+		a.forgetReady(ns, name)
+	}
 }
 
 func (a *Activator) markReady(ns, name string) {
@@ -1205,27 +1242,14 @@ func (a *Activator) endpointReady(ctx context.Context, ns, name string) (bool, e
 	// EndpointSlices, not the deprecated v1 Endpoints API: this runs every
 	// 250ms while a request is held, and each Endpoints read logged a
 	// deprecation warning.
-	slices, err := a.kc.Clientset.DiscoveryV1().EndpointSlices(ns).List(ctx, metav1.ListOptions{
-		LabelSelector: discoveryv1.LabelServiceName + "=" + name,
-	})
+	ready, err := a.endpoints.ready(ctx, ns, name)
 	if apierrors.IsForbidden(err) {
 		// The updater rolls images but never applies RBAC, so an install
 		// upgraded in place may lack the endpointslices rule. Without this
 		// fallback every wake timed out into a 503.
 		return a.endpointReadyLegacy(ctx, ns, name)
 	}
-	if err != nil {
-		return false, err
-	}
-	for _, sl := range slices.Items {
-		for _, ep := range sl.Endpoints {
-			// A nil Ready condition means ready (EndpointSlice API contract).
-			if len(ep.Addresses) > 0 && (ep.Conditions.Ready == nil || *ep.Conditions.Ready) {
-				return true, nil
-			}
-		}
-	}
-	return false, nil
+	return ready, err
 }
 
 // endpointReadyLegacy is endpointReady over the deprecated v1 Endpoints

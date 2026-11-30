@@ -50,6 +50,9 @@ func (a *Activator) startFailed(ctx context.Context, ns, name string) *startFail
 	}
 	a.podFailMu.Unlock()
 
+	if !a.podChecks.TryAccept() {
+		return nil
+	}
 	pods, err := a.kc.Clientset.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{
 		LabelSelector: "app.kubernetes.io/instance=" + name,
 	})
