@@ -25,6 +25,8 @@ import { cn } from "@/lib/utils";
 import { SettingsField, SettingsSection, SettingsSelect } from "./SettingsSection";
 import { TokenScopeChip, TokenScopeFields } from "./TokenScope";
 import { FULL_SCOPE, type TokenScope } from "@/features/profile/token-scope";
+import { useFieldErrors } from "@/lib/use-field-errors";
+import { FieldError } from "@/components/ui/field-error";
 
 // The server clamps every token to 365 days, admin-issued ones included.
 const EXPIRY_DAYS = [30, 90, 365] as const;
@@ -82,16 +84,14 @@ export function AdminTokensSection() {
     [tokens.data, filterUser]
   );
 
+  const f = useFieldErrors<"user" | "name">();
   const onIssue = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!userId) {
-      toast.error("Pick the user the token is for");
-      return;
-    }
-    if (!name.trim()) {
-      toast.error("Name the token");
-      return;
-    }
+    const ok = f.check({
+      user: !userId && "Pick the user the token is for",
+      name: !name.trim() && "Name the token",
+    });
+    if (!ok) return;
     issue.mutate({
       userId,
       name: name.trim(),
@@ -148,6 +148,7 @@ export function AdminTokensSection() {
                   value={userId}
                   onChange={(e) => setUserId(e.target.value)}
                   disabled={users.isPending}
+                  {...f.field("user")}
                 >
                   <option value="">{users.isPending ? "Loading…" : "Pick a user"}</option>
                   {(users.data ?? []).map((u) => (
@@ -157,6 +158,7 @@ export function AdminTokensSection() {
                   ))}
                 </SettingsSelect>
               )}
+              <FieldError {...f.error("user")} />
             </SettingsField>
             <SettingsField label="Name" htmlFor="admin-token-name">
               <Input
@@ -164,7 +166,9 @@ export function AdminTokensSection() {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="e.g. ci deploy"
+                {...f.field("name")}
               />
+              <FieldError {...f.error("name")} />
             </SettingsField>
           </div>
           <TokenScopeFields idPrefix="admin-token" value={scope} onChange={setScope} />

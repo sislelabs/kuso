@@ -296,7 +296,7 @@ export function isEqual(a: FormState, b: FormState): boolean {
 
 // Shared control classes so textareas match <Input>; selects use ui/select.
 export const textareaClass =
-  "block w-full min-w-0 rounded-sm border border-border bg-input px-3 py-2 font-mono text-[12px] leading-5 text-[var(--text-primary)] outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50";
+  "block w-full min-w-0 rounded-sm border bg-input px-3 py-2 font-mono text-[12px] leading-5 text-[var(--text-primary)] outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50";
 export const inputClass = "h-8 text-[13px] md:text-[13px]";
 export const monoInputClass = "h-8 font-mono text-[12px] md:text-[12px]";
 

@@ -71,7 +71,7 @@ export function DeployHookRow({ project, service }: { project: string; service: 
               value={url}
               aria-label="Deploy hook URL"
               onFocus={(e) => e.currentTarget.select()}
-              className="h-8 min-w-0 flex-1 rounded-sm border border-border bg-input px-3 font-mono text-[12px] text-[var(--text-secondary)] outline-none focus-visible:border-ring"
+              className="h-8 min-w-0 flex-1 rounded-sm border bg-input px-3 font-mono text-[12px] text-[var(--text-secondary)] outline-none focus-visible:border-ring"
             />
             <button
               type="button"

@@ -3,7 +3,7 @@
 import { useAnnounceChange } from "@/components/shared/LiveAnnouncer";
 import { smoothScroll } from "@/lib/reduced-motion";
 import { ReasonTooltip } from "@/components/ui/tooltip";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
   useService,
@@ -77,6 +77,7 @@ import { opensInPage, setComplexTabsInPage } from "./peekPref";
 import { PackageX } from "lucide-react";
 import { useReverting } from "@/features/revisions";
 import { revealSettingsTarget } from "@/components/service/overlay/settings/reveal";
+import { FieldError } from "@/components/ui/field-error";
 
 // Each tab loads with the tab, not with the page: together they are most of
 // a service page's JavaScript and only one is on screen. Deployments, the
@@ -179,6 +180,8 @@ function EditableTitle({
   const text = "text-lg";
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(displayName);
+  const [invalid, setInvalid] = useState(false);
+  const errorId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const patch = usePatchService(project, service);
   // shown when not editing: displayName when set, else the slug.
@@ -187,6 +190,7 @@ function EditableTitle({
   useEffect(() => {
     if (editing) {
       setValue(displayName);
+      setInvalid(false);
       // focus + select after the input mounts
       requestAnimationFrame(() => inputRef.current?.select());
     }
@@ -201,7 +205,7 @@ function EditableTitle({
       return;
     }
     if (trimmed && !/^[A-Za-z0-9 -]{1,60}$/.test(trimmed)) {
-      toast.error("Display name: letters / digits / spaces / hyphens, ≤60 chars");
+      setInvalid(true);
       return;
     }
     try {
@@ -216,10 +220,14 @@ function EditableTitle({
 
   if (editing) {
     return (
+      <span className="flex min-w-0 flex-col">
       <input
         ref={inputRef}
         value={value}
-        onChange={(e) => setValue(e.target.value)}
+        onChange={(e) => {
+          setValue(e.target.value);
+          setInvalid(false);
+        }}
         onBlur={commit}
         onKeyDown={(e) => {
           if (e.key === "Enter") {
@@ -234,8 +242,12 @@ function EditableTitle({
         spellCheck={false}
         placeholder={service}
         aria-label="Service display name"
-        className={cn("font-heading font-semibold tracking-tight bg-transparent", text, " border-b border-[var(--accent)] outline-none min-w-0 w-[20ch] max-w-full")}
+        aria-invalid={invalid || undefined}
+        aria-describedby={invalid ? errorId : undefined}
+        className={cn("font-heading font-semibold tracking-tight bg-transparent", text, " border-b border-[var(--accent)] outline-none min-w-0 w-[20ch] max-w-full aria-invalid:border-[var(--danger)]")}
       />
+      <FieldError id={errorId}>{invalid && "Use letters, digits, spaces and hyphens"}</FieldError>
+      </span>
     );
   }
 
@@ -990,7 +1002,7 @@ export function ServiceWorkspace({
                   exit={{ opacity: 0, y: -4 }}
                   transition={{ duration: 0.12 }}
                   // Room for the staged-changes bar so it never covers the end of a tab.
-                  className="h-full overflow-y-auto [scrollbar-gutter:stable] pb-[var(--staged-bar-space,0px)]"
+                  className="h-full overflow-y-auto [scrollbar-gutter:stable] pad-staged-bar"
                 >
                   {failureBannerVisible && (
                     <div className={cn(page ? "px-4 pt-5 sm:px-6 lg:px-8" : "px-5 pt-5", width)}>

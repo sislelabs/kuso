@@ -172,7 +172,7 @@ export const BuildLogViewer = memo(function BuildLogViewer({
               onChange={(e) => setFilter(e.target.value)}
               placeholder="Search"
               spellCheck={false}
-              className="h-7 w-28 rounded border border-[var(--border-subtle)] bg-[var(--bg-primary)] pl-5 pr-1.5 text-xs text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus:border-[var(--border-strong)] sm:w-40"
+              className="h-7 w-28 rounded border bg-[var(--bg-primary)] pl-5 pr-1.5 text-xs text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus:border-[var(--focus)] sm:w-40"
             />
           </label>
           {view === "raw" && (

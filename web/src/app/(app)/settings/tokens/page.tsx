@@ -24,6 +24,8 @@ import { AdminTokensSection } from "@/components/settings/AdminTokensSection";
 import { TokenScopeChip, TokenScopeFields } from "@/components/settings/TokenScope";
 import { FULL_SCOPE, type TokenScope } from "@/features/profile/token-scope";
 import { useCan, Perms } from "@/features/auth";
+import { useFieldErrors } from "@/lib/use-field-errors";
+import { FieldError } from "@/components/ui/field-error";
 
 // Preset expiry choices. There is no "Never": the server clamps every
 // personal token to 365 days (baked-in perms must not outlive a demotion),
@@ -58,6 +60,7 @@ export default function TokensPage() {
   });
 
   const [name, setName] = useState("");
+  const f = useFieldErrors<"name">();
   const [scope, setScope] = useState<TokenScope>(FULL_SCOPE);
   const [preset, setPreset] = useState<string>("30 days");
   const [customDays, setCustomDays] = useState(30);
@@ -74,10 +77,7 @@ export default function TokensPage() {
 
   const onIssue = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) {
-      toast.error("Name your token (e.g. 'my laptop')");
-      return;
-    }
+    if (!f.check({ name: !name.trim() && "Name the token, for example “my laptop”" })) return;
     try {
       const r = await issue.mutateAsync({ name: name.trim(), expiresAt: expiresAtFor(), scope });
       setIssued(r);
@@ -120,7 +120,7 @@ export default function TokensPage() {
         </>
       }
     >
-      <form onSubmit={onIssue}>
+      <form noValidate onSubmit={onIssue}>
         <SettingsSection
           title="New token"
           description="A token can do what its access allows and you still can, until it expires."
@@ -138,9 +138,10 @@ export default function TokensPage() {
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. my laptop"
-              autoFocus
               required
+              {...f.field("name")}
             />
+            <FieldError {...f.error("name")} />
           </SettingsField>
           <TokenScopeFields idPrefix="token" value={scope} onChange={setScope} />
           <SettingsField label="Expires" hint="When the token stops working.">

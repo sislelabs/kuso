@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Link2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -49,14 +49,20 @@ export function RepoUrlForm({
   const [showToken, setShowToken] = useState(mode === "token");
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const urlRef = useRef<HTMLInputElement>(null);
+  const tokenRef = useRef<HTMLInputElement>(null);
+  const errorId = useId();
+  const tokenMissing = mode === "token" && !!error && !token.trim() && /^https?:\/\//i.test(url.trim());
 
   const check = async () => {
     const repoURL = url.trim();
     if (!/^https?:\/\//i.test(repoURL)) {
+      urlRef.current?.focus();
       setError("Enter the repository's https URL, e.g. https://github.com/owner/repo.");
       return;
     }
     if (mode === "token" && !token.trim()) {
+      tokenRef.current?.focus();
       setError("Paste an access token with read access to the repository.");
       return;
     }
@@ -107,6 +113,7 @@ export function RepoUrlForm({
     >
       <div className="flex items-center gap-2">
         <Input
+          ref={urlRef}
           value={url}
           onChange={(e) => {
             setUrl(e.target.value);
@@ -114,7 +121,8 @@ export function RepoUrlForm({
           }}
           placeholder="https://github.com/owner/repo"
           aria-label="Repository URL"
-          aria-invalid={error ? true : undefined}
+          aria-invalid={error && !tokenMissing ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
           spellCheck={false}
           className="h-8 flex-1 font-mono text-xs"
         />
@@ -131,9 +139,15 @@ export function RepoUrlForm({
       </div>
       {mode === "public" ? null : showToken ? (
         <Input
+          ref={tokenRef}
           type="password"
           value={token}
-          onChange={(e) => setToken(e.target.value)}
+          onChange={(e) => {
+            setToken(e.target.value);
+            setError(null);
+          }}
+          aria-invalid={tokenMissing || undefined}
+          aria-describedby={tokenMissing ? errorId : undefined}
           placeholder="Access token, e.g. github_pat_… or glpat-…"
           aria-label="Repository access token"
           autoComplete="off"
@@ -152,7 +166,7 @@ export function RepoUrlForm({
         </button>
       )}
       {error && (
-        <p role="alert" className="text-xs text-[var(--error)]">
+        <p id={errorId} role="alert" className="text-xs text-[var(--error)]">
           {error}
           {mode === "public" && onNeedToken && /private/.test(error) && (
             <>

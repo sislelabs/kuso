@@ -22,6 +22,8 @@ import { TwoFactorSection } from "@/components/settings/TwoFactorSection";
 import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
 import { Save, KeyRound, ImageUp } from "lucide-react";
+import { useFieldErrors } from "@/lib/use-field-errors";
+import { FieldError } from "@/components/ui/field-error";
 
 // ProfilePage is the user's account home: identity + password. Two
 // stacked cards with a thin border, dense rows, and trailing action
@@ -132,16 +134,15 @@ function ProfilePage() {
     }
   };
 
+  const f = useFieldErrors<"current" | "next" | "repeat">();
   const onChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (pwNew !== pwNew2) {
-      toast.error("Passwords don't match");
-      return;
-    }
-    if (pwNew.length < 8) {
-      toast.error("Password must be ≥ 8 chars");
-      return;
-    }
+    const ok = f.check({
+      current: !pwOld && "Enter your current password",
+      next: pwNew.length < 8 && "Use at least 8 characters",
+      repeat: pwNew !== pwNew2 && "The passwords don't match",
+    });
+    if (!ok) return;
     setSavingPw(true);
     try {
       await changePassword({ currentPassword: pwOld, newPassword: pwNew });
@@ -259,7 +260,7 @@ function ProfilePage() {
         </SettingsSection>
       </form>
 
-      <form onSubmit={onChangePassword}>
+      <form noValidate onSubmit={onChangePassword}>
         <SettingsSection
           title="Password"
           description="Applies to local sign-in. Accounts created through GitHub or OAuth sign in there instead."
@@ -279,7 +280,9 @@ function ProfilePage() {
               value={pwOld}
               onChange={(e) => setPwOld(e.target.value)}
               required
+              {...f.field("current")}
             />
+            <FieldError {...f.error("current")} />
           </SettingsField>
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
             <SettingsField label="New password" htmlFor="pwNew">
@@ -290,7 +293,9 @@ function ProfilePage() {
                 value={pwNew}
                 onChange={(e) => setPwNew(e.target.value)}
                 required
+                {...f.field("next")}
               />
+              <FieldError {...f.error("next")} />
             </SettingsField>
             <SettingsField label="Confirm new password" htmlFor="pwNew2">
               <Input
@@ -300,7 +305,9 @@ function ProfilePage() {
                 value={pwNew2}
                 onChange={(e) => setPwNew2(e.target.value)}
                 required
+                {...f.field("repeat")}
               />
+              <FieldError {...f.error("repeat")} />
             </SettingsField>
           </div>
         </SettingsSection>

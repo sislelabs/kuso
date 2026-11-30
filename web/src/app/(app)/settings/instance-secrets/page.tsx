@@ -15,6 +15,8 @@ import { toastError } from "@/lib/errors";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
+import { useFieldErrors } from "@/lib/use-field-errors";
+import { FieldError } from "@/components/ui/field-error";
 
 // /settings/instance-secrets — instance-wide env vars. Admin-only.
 // Every service in every project gets these mounted via envFromSecrets
@@ -54,6 +56,7 @@ export default function InstanceSecretsPage() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["instance-secrets"] }),
     onError: (e) => toastError(e, "Delete failed"),
   });
+  const f = useFieldErrors<"key">();
   const [newKey, setNewKey] = useState("");
   // Typed-name confirm for an instance-secret delete. The blast
   // radius is huge — every workload in every project mounts these —
@@ -74,14 +77,12 @@ export default function InstanceSecretsPage() {
   const onSubmit = () => {
     const k = newKey.trim();
     if (!k || !newValue) return;
-    if (!/^[A-Z][A-Z0-9_]*$/.test(k)) {
-      toast.error("Use SCREAMING_SNAKE_CASE for env var names");
-      return;
-    }
-    if (isInstanceAddonAdminKey(k)) {
-      toast.error("Use Instance addons → Register for INSTANCE_ADDON_*_DSN_ADMIN keys");
-      return;
-    }
+    const ok = f.check({
+      key: !/^[A-Z][A-Z0-9_]*$/.test(k)
+        ? "Use capital letters, digits and underscores, for example SENTRY_DSN"
+        : isInstanceAddonAdminKey(k) && "Register the server under Shared database instead",
+    });
+    if (!ok) return;
     if (!list.isSuccess) return;
     if (list.data.keys.includes(k)) {
       setPendingOverwrite(k);
@@ -162,7 +163,9 @@ export default function InstanceSecretsPage() {
                 className="font-mono"
                 spellCheck={false}
                 autoComplete="off"
+                {...f.field("key")}
               />
+              <FieldError {...f.error("key")} />
             </SettingsField>
             <SettingsField label="Value" htmlFor="instance-secret-value" hint="Write-only: it is never shown again.">
               <Input

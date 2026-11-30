@@ -19,6 +19,8 @@ import { Section, Field, FieldGrid, Code, monoInputClass, textareaClass, type Se
 import { DeployHookRow } from "./DeployHookRow";
 import { BranchInput } from "./BranchInput";
 import { DisplayNameField } from "./DisplayNameField";
+import { useFieldErrors } from "@/lib/use-field-errors";
+import { FieldError } from "@/components/ui/field-error";
 
 export function SourceSection({
   state,
@@ -310,18 +312,19 @@ function RenameRow({ project, service }: { project: string; service: string }) {
   const [revealed, setRevealed] = useState(false);
   const [open, setOpen] = useState(false);
   const [newName, setNewName] = useState(service);
+  const f = useFieldErrors<"slug">();
   const [pending, setPending] = useState(false);
 
   const submit = async () => {
     const trimmed = newName.trim();
-    if (!trimmed || trimmed === service) {
-      toast.error("Pick a different name");
-      return;
-    }
-    if (!/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/.test(trimmed)) {
-      toast.error("Lowercase letters/digits/dash, ≤32 chars");
-      return;
-    }
+    const ok = f.check({
+      slug:
+        !trimmed || trimmed === service
+          ? "Enter a different name"
+          : !/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/.test(trimmed) &&
+            "Use lowercase letters, digits and dashes, at most 32 characters",
+    });
+    if (!ok) return;
     setPending(true);
     try {
       const { renameService } = await import("@/features/services/api");
@@ -399,7 +402,9 @@ function RenameRow({ project, service }: { project: string; service: string }) {
               className="font-mono text-sm"
               autoFocus
               spellCheck={false}
+              {...f.field("slug")}
             />
+            <FieldError {...f.error("slug")} />
           </div>
         }
         onConfirm={submit}

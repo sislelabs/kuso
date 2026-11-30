@@ -759,7 +759,9 @@ function AddDomainForm({
   const [secret, setSecret] = useState("");
   const [error, setError] = useState<string | null>(null);
   const hostRef = useRef<HTMLInputElement>(null);
+  const secretRef = useRef<HTMLInputElement>(null);
   const inlineErrorId = "add-domain-host-error";
+  const formErrorId = "add-domain-form-error";
   const host = normalizeHostInput(raw);
   const wildcard = host.startsWith("*.");
   const validationError = raw.trim() ? hostError(host) : null;
@@ -787,6 +789,7 @@ function AddDomainForm({
     }
     if (wildcard && !secret.trim()) {
       setError("Wildcard domains need the name of the TLS secret that holds their certificate");
+      secretRef.current?.focus();
       return;
     }
     const parsed = parseRouting(wildcard ? draftOf({}) : draft);
@@ -849,7 +852,13 @@ function AddDomainForm({
           <Input
             id="add-domain-secret"
             value={secret}
-            onChange={(e) => setSecret(e.target.value)}
+            ref={secretRef}
+            onChange={(e) => {
+              setSecret(e.target.value);
+              setError(null);
+            }}
+            aria-invalid={(!!error && !secret.trim()) || undefined}
+            aria-describedby={error ? formErrorId : undefined}
             placeholder="e.g. wildcard-example-tls"
             spellCheck={false}
             className={monoInputClass}
@@ -892,7 +901,7 @@ function AddDomainForm({
         </Callout>
       )}
       {error && (
-        <p role="alert" className="text-xs text-[var(--error)]">
+        <p id={formErrorId} role="alert" className="text-xs text-[var(--error)]">
           {error}
         </p>
       )}

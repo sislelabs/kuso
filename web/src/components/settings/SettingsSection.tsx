@@ -114,7 +114,7 @@ export function SettingsField({
       {/* Side by side, fields stretch to the tallest hint; the controls
           still share one line. */}
       <div className="mt-auto space-y-2">{children}</div>
-      {error && <p className="text-xs text-[var(--error)]">{error}</p>}
+      {error && <p role="alert" className="text-xs text-[var(--error)]">{error}</p>}
     </div>
   );
 }

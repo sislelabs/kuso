@@ -1275,7 +1275,7 @@ function MentionPicker({
             onChange={(e) => onChange("role:" + e.target.value)}
             aria-label="Role ID"
             placeholder="role ID"
-            className="mt-1 h-7 w-full rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 font-mono text-xs"
+            className="mt-1 h-7 w-full rounded-sm border bg-[var(--bg-primary)] px-2 font-mono text-xs"
             spellCheck={false}
             // Keep clicks/keystrokes in the input from bubbling to the
             // option buttons; the popover itself stays open regardless.
