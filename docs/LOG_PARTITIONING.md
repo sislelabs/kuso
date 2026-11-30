@@ -64,9 +64,17 @@ The 20Gi registry volume is the other size to check before a cluster
 grows. It keeps the last 5 images per service, so 500 services with 5
 images each have 8 MB per image to live in. Allow
 `services x 5 x new bytes per build` (layers shared between builds are
-stored once), and add room for the build cache. Both volumes need a
-StorageClass that can expand to grow in place; k3s's default local-path
-can't.
+stored once), and add room for the build cache. Set it when you install,
+with `KUSO_REGISTRY_STORAGE=100Gi`: both volumes need a StorageClass that
+can expand to grow in place, and k3s's default local-path can't. local-path
+does not enforce the size either, so past it the registry fills the node's
+disk.
+
+| Services | Unique MB per image | Registry volume |
+| --- | --- | --- |
+| 20 | 150 | 20Gi |
+| 100 | 150 | 100Gi |
+| 500 | 150 | 500Gi |
 
 ## When to turn it on
 
