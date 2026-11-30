@@ -8,8 +8,6 @@ const iso = (offsetSec: number) => new Date(NOW + offsetSec * 1000).toISOString(
 function invite(over: Partial<InviteRow> = {}): InviteRow {
   return {
     id: "i",
-    token: "t",
-    url: "https://kuso.example/invite/t",
     createdBy: "u",
     createdAt: iso(-3600),
     maxUses: 1,

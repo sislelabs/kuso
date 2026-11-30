@@ -275,8 +275,8 @@ func (s *Service) CancelPreviewBuilds(ctx context.Context, project string, previ
 	return n, nil
 }
 
-// RollbackOptions tunes a Rollback. Force skips the branch check (a
-// deliberate cross-branch rollback); Actor names who asked, for the
+// RollbackOptions tunes a Rollback. Force skips the branch and provenance
+// checks (a deliberate cross-branch rollback); Actor names who asked, for the
 // notification card.
 type RollbackOptions struct {
 	Force bool
@@ -285,9 +285,10 @@ type RollbackOptions struct {
 
 // Rollback re-points an env at a previous build's image tag. The
 // build must be in phase=succeeded — rolling to a failed build would
-// land a broken pod — and, unless opts.Force, built from the branch the
-// env tracks: rolling a feature-branch image onto production is almost
-// always a misclick. envName is the env-group label ("production",
+// land a broken pod — and, unless opts.Force, be one promotion could have
+// put there: built from the branch the env tracks, and not for a pull
+// request or another environment. The branch name alone proves nothing: a
+// fork's head branch can be called "main". envName is the env-group label ("production",
 // "staging", "preview-pr-7") or the CR name; empty means production.
 // Returns the patched env.
 func (s *Service) Rollback(ctx context.Context, project, service, envName, buildName string, opts RollbackOptions) (*kube.KusoEnvironment, error) {
@@ -296,47 +297,53 @@ func (s *Service) Rollback(ctx context.Context, project, service, envName, build
 	// GC'd it, fall back to the archived BuildRecord (whose image may
 	// still exist in the registry within imageRetentionWindow). Either
 	// path yields (repo, tag) for a SUCCEEDED build, or an error.
-	var imageRepo, imageTag, buildBranch, buildRef string
+	var imageRepo, imageTag, buildRef string
 	var holdExpired bool
+	provenanceKnown := true
+	b := &kube.KusoBuild{}
 	bRaw, err := s.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace(ns).Get(ctx, buildName, metav1.GetOptions{})
 	switch {
 	case err == nil:
-		var b kube.KusoBuild
-		if derr := runtime.DefaultUnstructuredConverter.FromUnstructured(bRaw.Object, &b); derr != nil {
+		if derr := runtime.DefaultUnstructuredConverter.FromUnstructured(bRaw.Object, b); derr != nil {
 			return nil, fmt.Errorf("decode build: %w", derr)
 		}
-		if !buildOwnedBy(&b, project, service) {
+		if !buildOwnedBy(b, project, service) {
 			return nil, fmt.Errorf("%w: build %s not found", ErrNotFound, buildName)
 		}
 		// A hold-expired build is cancelled but its image is complete;
 		// its own message points users here to deploy it.
-		holdExpired = buildPhase(&b) == "cancelled" && b.Annotations[annHoldExpired] != ""
+		holdExpired = buildPhase(b) == "cancelled" && b.Annotations[annHoldExpired] != ""
 		buildRef = b.Spec.Ref
-		if buildPhase(&b) != "succeeded" && !holdExpired {
-			return nil, fmt.Errorf("%w: build %s is in phase %q, not succeeded — refuse to roll back to a non-succeeded build", ErrInvalid, buildName, buildPhase(&b))
+		if buildPhase(b) != "succeeded" && !holdExpired {
+			return nil, fmt.Errorf("%w: build %s is in phase %q, not succeeded — refuse to roll back to a non-succeeded build", ErrInvalid, buildName, buildPhase(b))
 		}
 		if b.Spec.Image == nil || b.Spec.Image.Tag == "" {
 			return nil, fmt.Errorf("%w: build %s has no image to roll back to", ErrInvalid, buildName)
 		}
-		imageRepo, imageTag, buildBranch = b.Spec.Image.Repository, b.Spec.Image.Tag, b.Spec.Branch
+		imageRepo, imageTag = b.Spec.Image.Repository, b.Spec.Image.Tag
 	case apierrors.IsNotFound(err) && s.RecordLookup != nil:
 		// CR gone — try the archive.
-		repo, tag, phase, branch, ok, lerr := s.RecordLookup.GetBuildImage(ctx, project, buildName)
+		rec, ok, lerr := s.RecordLookup.GetBuildImage(ctx, project, buildName)
 		if lerr != nil {
 			return nil, fmt.Errorf("get build record: %w", lerr)
 		}
 		// The lookup is keyed by project only; the repo names the
 		// service, so a sibling's archived build can't be rolled here.
-		if !ok || repo != fmt.Sprintf("%s/%s/%s", RegistryHost, project, service) {
+		if !ok || rec.Repo != fmt.Sprintf("%s/%s/%s", RegistryHost, project, service) {
 			return nil, fmt.Errorf("%w: build %s not found", ErrNotFound, buildName)
 		}
-		if phase != "succeeded" {
-			return nil, fmt.Errorf("%w: build %s is in phase %q, not succeeded — refuse to roll back to a non-succeeded build", ErrInvalid, buildName, phase)
+		if rec.Phase != "succeeded" {
+			return nil, fmt.Errorf("%w: build %s is in phase %q, not succeeded — refuse to roll back to a non-succeeded build", ErrInvalid, buildName, rec.Phase)
 		}
-		if tag == "" {
+		if rec.Tag == "" {
 			return nil, fmt.Errorf("%w: build %s has no archived image to roll back to (image was pruned past the retention window)", ErrInvalid, buildName)
 		}
-		imageRepo, imageTag, buildBranch = repo, tag, branch
+		imageRepo, imageTag = rec.Repo, rec.Tag
+		b.Spec.Project, b.Spec.Service, b.Spec.Branch = project, project+"-"+service, rec.Branch
+		b.Annotations = map[string]string{AnnPreviewPR: rec.PreviewPR, AnnTargetEnv: rec.TargetEnv}
+		if provenanceKnown = rec.PreviewEnv != nil; provenanceKnown {
+			b.Annotations[AnnPreviewEnv] = *rec.PreviewEnv
+		}
 	case apierrors.IsNotFound(err):
 		return nil, fmt.Errorf("%w: build %s not found", ErrNotFound, buildName)
 	default:
@@ -365,11 +372,9 @@ func (s *Service) Rollback(ctx context.Context, project, service, envName, build
 		return nil, fmt.Errorf("%w: build %s was never promoted, so its release hook never ran on %s — redeploy the commit instead so the hook runs: `kuso build trigger %s %s --ref %s`",
 			ErrInvalid, buildName, group, project, service, buildRef)
 	}
-	if !opts.Force && buildBranch != "" {
-		defaultBranch := s.defaultBranchOf(ctx, project, service)
-		if !promotionBranchMatches(buildBranch, cur.Spec.Branch, defaultBranch) {
-			return nil, fmt.Errorf("%w: build %s was built from branch %q but %s deploys %q — pass force to roll back across branches",
-				ErrInvalid, buildName, buildBranch, group, envBranch(cur, defaultBranch))
+	if !opts.Force {
+		if err := s.checkRollbackSource(ctx, project, service, b, cur, group, provenanceKnown); err != nil {
+			return nil, err
 		}
 	}
 	// Stamp promotedAt to *now* (not the build's createdAt) so a stray
@@ -405,9 +410,33 @@ func (s *Service) Rollback(ctx context.Context, project, service, envName, build
 			slog.Default().Warn("rollback: repoint crons", "project", project, "service", service, "err", cerr)
 		}
 	}
-	s.rollbackFromServiceConsumers(ctx, ns, project, service, group, buildName, now, kube.KusoImage{Repository: imageRepo, Tag: imageTag})
+	s.rollbackFromServiceConsumers(ctx, ns, project, service, group, buildName, now, kube.KusoImage{Repository: imageRepo, Tag: imageTag}, b, opts.Force)
 	s.emitRolledBack(project, service, group, buildName, prevBuild, imageTag, opts)
 	return &e, nil
+}
+
+// checkRollbackSource refuses a build promotion would not have put on env.
+func (s *Service) checkRollbackSource(ctx context.Context, project, service string, b *kube.KusoBuild, env *kube.KusoEnvironment, group string, provenanceKnown bool) error {
+	defaultBranch := s.defaultBranchOf(ctx, project, service)
+	if !promotionBranchMatches(b.Spec.Branch, env.Spec.Branch, defaultBranch) {
+		return fmt.Errorf("%w: the build is from branch %q but %s deploys %q — pass force to roll back across branches",
+			ErrInvalid, b.Spec.Branch, group, envBranch(env, defaultBranch))
+	}
+	if !provenanceKnown {
+		return fmt.Errorf("%w: kuso did not record whether this older build of branch %q came from a pull request — rebuild the commit, or pass force to roll back anyway",
+			ErrInvalid, b.Spec.Branch)
+	}
+	if previewPromotionAllowed(b, env, true) {
+		return nil
+	}
+	from := "a branch push"
+	if p := b.Annotations[AnnPreviewEnv]; p != "" {
+		from = "pull request preview " + p
+	} else if t := b.Annotations[AnnTargetEnv]; t != "" {
+		from = "environment " + t
+	}
+	return fmt.Errorf("%w: the build was made for %s (branch %q), not for %s — pass force to roll back to it anyway",
+		ErrInvalid, from, b.Spec.Branch, group)
 }
 
 // rollbackFromServiceConsumers moves runtime=worker services that reuse
@@ -415,8 +444,9 @@ func (s *Service) Rollback(ctx context.Context, project, service, envName, build
 // the same env group. Without it a rollback left the workers on the bad
 // build until the next deploy. Best-effort: the source env already
 // rolled, so failures are logged, not returned.
-func (s *Service) rollbackFromServiceConsumers(ctx context.Context, ns, project, service, group, buildName, promotedAt string, img kube.KusoImage) {
+func (s *Service) rollbackFromServiceConsumers(ctx context.Context, ns, project, service, group, buildName, promotedAt string, img kube.KusoImage, b *kube.KusoBuild, force bool) {
 	log := slog.Default()
+	defaultBranch := s.defaultBranchIn(ctx, ns, project, project+"-"+service)
 	raw, err := s.Kube.Dynamic.Resource(kube.GVRServices).Namespace(ns).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		log.Warn("rollback: list services for fromService consumers", "project", project, "err", err)
@@ -438,6 +468,10 @@ func (s *Service) rollbackFromServiceConsumers(ctx context.Context, ns, project,
 		env, err := s.resolveEnv(ctx, ns, project, workerShort, group)
 		if err != nil {
 			// The worker may simply not run in this env group.
+			continue
+		}
+		if !force && (!previewPromotionAllowed(b, env, false) || !promotionBranchMatches(b.Spec.Branch, env.Spec.Branch, defaultBranch)) {
+			log.Info("rollback: fromService consumer doesn't take this build", "env", env.Name, "build", buildName)
 			continue
 		}
 		if _, err := s.Kube.Dynamic.Resource(kube.GVREnvironments).Namespace(ns).

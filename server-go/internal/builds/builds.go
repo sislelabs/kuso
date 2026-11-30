@@ -362,7 +362,15 @@ type Service struct {
 // fields by CR name. Implemented by an adapter over db.DB. Returns
 // ok=false when no record exists.
 type BuildRecordLookup interface {
-	GetBuildImage(ctx context.Context, project, buildName string) (repo, tag, phase, branch string, ok bool, err error)
+	GetBuildImage(ctx context.Context, project, buildName string) (ArchivedBuildImage, bool, error)
+}
+
+// ArchivedBuildImage is an archived build's image and where it came from.
+// PreviewEnv is nil for a record archived before it was stored.
+type ArchivedBuildImage struct {
+	Repo, Tag, Phase, Branch string
+	PreviewEnv               *string
+	PreviewPR, TargetEnv     string
 }
 
 // inFlightEntry is the value side of inFlight: a channel that closes
@@ -1738,6 +1746,11 @@ type BuildArchiveRecord struct {
 	TriggeredBy     string
 	TriggeredByUser string
 	ErrorMessage    string
+	// PreviewEnv, PreviewPR and TargetEnv keep AnnPreviewEnv, AnnPreviewPR
+	// and AnnTargetEnv, so a rollback to the archived build can check them.
+	PreviewEnv string
+	PreviewPR  string
+	TargetEnv  string
 }
 
 type Poller struct {
@@ -1978,6 +1991,9 @@ func (p *Poller) archiveRecord(ctx context.Context, b *kube.KusoBuild, phase str
 		TriggeredBy:     get(annTriggerSource),
 		TriggeredByUser: get(annTriggerUser),
 		ErrorMessage:    get(annMessage),
+		PreviewEnv:      get(AnnPreviewEnv),
+		PreviewPR:       get(AnnPreviewPR),
+		TargetEnv:       get(AnnTargetEnv),
 	}
 	// A dry run pushes nothing; a tag here would hold a slot in the image
 	// retention window once the CR is gone.
@@ -4073,7 +4089,9 @@ func (p *Poller) promoteToFromServiceConsumers(ctx context.Context, ns string, b
 		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(rawSvcs.Items[i].Object, &s); err != nil {
 			continue
 		}
-		if s.Spec.FromService != sourceShortName {
+		// CR names are only prefix-unique: another project's worker CR can
+		// share its name with one of this project's services.
+		if s.Spec.Project != b.Spec.Project || s.Spec.FromService != sourceShortName {
 			continue
 		}
 		// Find this service's envs and patch each.

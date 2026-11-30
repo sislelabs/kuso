@@ -246,7 +246,6 @@ function InvitesSection() {
 }
 
 function InviteRowItem({ inv, onRevoke }: { inv: InviteRow; onRevoke: () => void }) {
-  const [copied, setCopied] = useState(false);
   const status = inviteStatus(inv);
   const dead = status !== "active";
   const expiresAt = nullTime(inv.expiresAt);
@@ -254,16 +253,6 @@ function InviteRowItem({ inv, onRevoke }: { inv: InviteRow; onRevoke: () => void
   const expired = !!expiresAt && new Date(expiresAt).getTime() <= Date.now();
   const role = nullStr(inv.instanceRole);
   const note = nullStr(inv.note);
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(inv.url);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      toast.error("Clipboard unavailable — select the link and copy it by hand");
-    }
-  };
 
   const statusTone =
     status === "active"
@@ -273,20 +262,6 @@ function InviteRowItem({ inv, onRevoke }: { inv: InviteRow; onRevoke: () => void
   return (
     <div className={cn("flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-start sm:px-5", dead && "opacity-70")}>
       <div className="min-w-0 flex-1 space-y-1.5">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <code className="min-w-0 truncate rounded-sm bg-[var(--bg-tertiary)] px-1.5 py-0.5 font-mono text-xs text-[var(--text-primary)]">
-            {inv.url}
-          </code>
-          <button
-            type="button"
-            onClick={copy}
-            aria-label="Copy invite link"
-            title="Copy invite link"
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-sm text-[var(--text-tertiary)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-primary)]"
-          >
-            {copied ? <Check className="h-3.5 w-3.5 text-[var(--success)]" /> : <Copy className="h-3.5 w-3.5" />}
-          </button>
-        </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--text-secondary)]">
           <span className={cn("rounded-sm px-1.5 py-0.5 font-medium capitalize", statusTone)}>{status}</span>
           <span>
@@ -312,6 +287,42 @@ function InviteRowItem({ inv, onRevoke }: { inv: InviteRow; onRevoke: () => void
           <Trash2 className="h-3 w-3" /> Revoke
         </Button>
       )}
+    </div>
+  );
+}
+
+// The server keeps only a hash of the link, so this is the one place it
+// can be read.
+function InviteLink({ url }: { url: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      toast.error("Clipboard unavailable. Select the link and copy it by hand");
+    }
+  };
+  return (
+    <div className="space-y-2">
+      <div className="flex min-w-0 items-center gap-1.5">
+        <code className="min-w-0 flex-1 rounded-sm bg-[var(--bg-tertiary)] px-2 py-1.5 font-mono text-xs break-all text-[var(--text-primary)]">
+          {url}
+        </code>
+        <button
+          type="button"
+          onClick={copy}
+          aria-label="Copy invite link"
+          title="Copy invite link"
+          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-sm text-[var(--text-tertiary)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-primary)]"
+        >
+          {copied ? <Check className="h-3.5 w-3.5 text-[var(--success)]" /> : <Copy className="h-3.5 w-3.5" />}
+        </button>
+      </div>
+      <p className="text-xs text-[var(--text-secondary)]">
+        Copy it now: the link is shown once. If you lose it, revoke the invite and create a new one.
+      </p>
     </div>
   );
 }
@@ -342,18 +353,22 @@ function CreateInviteDialog({ onClose }: { onClose: () => void }) {
           projects: projects.length > 0 ? projects : undefined,
         },
       }),
-    onSuccess: async (res) => {
-      try {
-        await navigator.clipboard.writeText(res.url);
-        toast.success("Invite URL copied to clipboard");
-      } catch {
-        toast.success(`Invite created: ${res.url}`);
-      }
-      qc.invalidateQueries({ queryKey: ["admin", "invites"] });
-      onClose();
-    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "invites"] }),
     onError: (e) => toastError(e, "Couldn't create the invite"),
   });
+
+  if (create.data) {
+    return (
+      <Modal title="Invite created" onClose={onClose}>
+        <InviteLink url={create.data.url} />
+        <footer className="mt-4 flex justify-end">
+          <Button size="sm" onClick={onClose}>
+            Done
+          </Button>
+        </footer>
+      </Modal>
+    );
+  }
 
   return (
     <Modal title="New invitation" onClose={onClose} busy={create.isPending}>
@@ -422,7 +437,7 @@ function CreateInviteDialog({ onClose }: { onClose: () => void }) {
           onClick={() => create.mutate()}
           disabled={create.isPending || (maxUses > 1 && !expiresIn)}
         >
-          {create.isPending ? "Creating…" : "Create + copy URL"}
+          {create.isPending ? "Creating…" : "Create invite"}
         </Button>
       </footer>
     </Modal>

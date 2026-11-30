@@ -534,7 +534,7 @@ func (h *ProjectsHandler) restoreVars(ctx context.Context, w http.ResponseWriter
 	plan, err := h.Svc.PlanVarUndo(ctx, rev.Project, service, env, run)
 	if err == nil {
 		if !callerCanReadSecrets(ctx, h.DB, rev.Project) {
-			if fields := projects.ExecEnvNameFields(plan.Names()...); len(fields) > 0 {
+			if fields := plan.ExecFields(); len(fields) > 0 {
 				refuseExecFields(w, fields)
 				return
 			}

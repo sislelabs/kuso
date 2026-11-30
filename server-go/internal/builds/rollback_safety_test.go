@@ -3,6 +3,7 @@ package builds
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"testing"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -159,13 +160,144 @@ func TestRollback_EmitsRolledBackEvent(t *testing.T) {
 	}
 }
 
-type stubRecord struct{ repo, tag, phase, branch string }
+type stubRecord struct{ repo, tag, phase, branch, previewEnv, previewPR, targetEnv string }
 
 type stubRecordLookup map[string]stubRecord
 
-func (m stubRecordLookup) GetBuildImage(_ context.Context, _ string, name string) (string, string, string, string, bool, error) {
+func (m stubRecordLookup) GetBuildImage(_ context.Context, _ string, name string) (ArchivedBuildImage, bool, error) {
 	r, ok := m[name]
-	return r.repo, r.tag, r.phase, r.branch, ok, nil
+	out := ArchivedBuildImage{Repo: r.repo, Tag: r.tag, Phase: r.phase, Branch: r.branch,
+		PreviewPR: r.previewPR, TargetEnv: r.targetEnv}
+	if r.previewEnv != unrecorded {
+		out.PreviewEnv = &r.previewEnv
+	}
+	return out, ok, nil
+}
+
+// unrecorded marks a stubRecord archived before provenance was stored.
+const unrecorded = "?"
+
+// SEC-R2-1: a branch name is not provenance. A fork PR from `mallory:main`
+// builds with branch "main", and a staging build carries staging's
+// build-time vars; neither may reach another env by rollback, live or
+// archived, without force.
+func TestRollback_ChecksProvenance(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name        string
+		ann         map[string]string
+		unrecorded  bool
+		env, envCR  string
+		wantRefused bool
+	}{
+		{name: "push build to production", env: "production", envCR: "alpha-web-production"},
+		{name: "production-targeted build to production", ann: map[string]string{AnnTargetEnv: "production"}, env: "production", envCR: "alpha-web-production"},
+		{name: "preview build to its preview", ann: map[string]string{AnnPreviewEnv: "alpha-web-pr-7", AnnPreviewPR: "7"}, env: "preview-pr-7", envCR: "alpha-web-pr-7"},
+		{name: "fork preview build to production", ann: map[string]string{AnnPreviewEnv: "alpha-web-pr-7", AnnPreviewPR: "7"}, env: "production", envCR: "alpha-web-production", wantRefused: true},
+		{name: "other PR's build to a preview", ann: map[string]string{AnnPreviewEnv: "alpha-web-pr-8", AnnPreviewPR: "8"}, env: "preview-pr-7", envCR: "alpha-web-pr-7", wantRefused: true},
+		{name: "push build to a preview", env: "preview-pr-7", envCR: "alpha-web-pr-7", wantRefused: true},
+		{name: "staging-targeted build to production", ann: map[string]string{AnnTargetEnv: "staging"}, env: "production", envCR: "alpha-web-production", wantRefused: true},
+		{name: "archived before provenance was stored", unrecorded: true, env: "production", envCR: "alpha-web-production", wantRefused: true},
+	}
+	for _, tc := range cases {
+		for _, archived := range []bool{false, true} {
+			if tc.unrecorded && !archived {
+				continue
+			}
+			seeds := []seed{
+				seedProject("alpha", "main", "https://github.com/example/alpha", 0),
+				seedService("alpha", "web"),
+				seedProductionEnv("alpha", "web"),
+				seedPreviewPREnv("alpha", "web", 7, "main"),
+			}
+			records := stubRecordLookup{}
+			if archived {
+				rec := stubRecord{repo: RegistryHost + "/alpha/web", tag: "evil12345678", phase: "succeeded", branch: "main",
+					previewEnv: tc.ann[AnnPreviewEnv], previewPR: tc.ann[AnnPreviewPR], targetEnv: tc.ann[AnnTargetEnv]}
+				if tc.unrecorded {
+					rec.previewEnv = unrecorded
+				}
+				records["alpha-web-b"] = rec
+			} else {
+				ann := map[string]string{annPhase: "succeeded"}
+				for k, v := range tc.ann {
+					ann[k] = v
+				}
+				seeds = append(seeds, seedBuild(&kube.KusoBuild{
+					ObjectMeta: metav1.ObjectMeta{Name: "alpha-web-b", Namespace: "kuso", Annotations: ann},
+					Spec: kube.KusoBuildSpec{Project: "alpha", Service: "alpha-web", Branch: "main",
+						Image: &kube.KusoImage{Repository: "reg/alpha/web", Tag: "evil12345678"}},
+				}))
+			}
+			s := fakeService(t, seeds...)
+			s.RecordLookup = records
+			_, err := s.Rollback(context.Background(), "alpha", "web", tc.env, "alpha-web-b", RollbackOptions{})
+			if got := errors.Is(err, ErrInvalid); got != tc.wantRefused || (err != nil && !got) {
+				t.Errorf("%s (archived=%v): err = %v, want refused %v", tc.name, archived, err, tc.wantRefused)
+			}
+			if tag := envTag(t, s, tc.envCR); (tag == "evil12345678") == tc.wantRefused {
+				t.Errorf("%s (archived=%v): env runs %q", tc.name, archived, tag)
+			}
+			if tc.wantRefused {
+				if _, err := s.Rollback(context.Background(), "alpha", "web", tc.env, "alpha-web-b", RollbackOptions{Force: true}); err != nil {
+					t.Errorf("%s (archived=%v): forced: %v", tc.name, archived, err)
+				}
+			}
+		}
+	}
+}
+
+// A rollback's fan-out to fromService workers keeps the same rule: a
+// worker env that deploys another branch doesn't take the image.
+func TestRollback_WorkerFanOutChecksBranch(t *testing.T) {
+	t.Parallel()
+	worker := &kube.KusoService{
+		ObjectMeta: metav1.ObjectMeta{Name: "alpha-job", Namespace: "kuso", Labels: map[string]string{kube.LabelProject: "alpha", kube.LabelService: "job"}},
+		Spec:       kube.KusoServiceSpec{Project: "alpha", Runtime: "worker", FromService: "web"},
+	}
+	s := fakeService(t,
+		seedProject("alpha", "main", "https://github.com/example/alpha", 0),
+		seedService("alpha", "web"),
+		seedProductionEnv("alpha", "web"),
+		typedSeed(kube.GVRServices, "KusoService", worker),
+		seedLabelledEnv("alpha", "job", "alpha-job-production", "production", "release"),
+		seedBranchBuild("alpha", "web", "alpha-web-main", "main", "main12345678"),
+	)
+	if _, err := s.Rollback(context.Background(), "alpha", "web", "production", "alpha-web-main", RollbackOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := envTag(t, s, "alpha-job-production"); got != "" {
+		t.Errorf("worker on branch release took %q", got)
+	}
+}
+
+// A build promotes to its own project's workers only. Project beta's
+// worker CR "beta-job" shares its name with alpha's service "beta-job".
+func TestPromoteImage_IgnoresOtherProjectsFromService(t *testing.T) {
+	t.Parallel()
+	foreign := &kube.KusoService{
+		ObjectMeta: metav1.ObjectMeta{Name: "beta-job", Namespace: "kuso", Labels: map[string]string{kube.LabelProject: "beta", kube.LabelService: "job"}},
+		Spec:       kube.KusoServiceSpec{Project: "beta", Runtime: "worker", FromService: "web"},
+	}
+	s := fakeService(t,
+		seedProject("alpha", "main", "https://github.com/example/alpha", 0),
+		seedService("alpha", "web"),
+		seedProductionEnv("alpha", "web"),
+		typedSeed(kube.GVRServices, "KusoService", foreign),
+		seedLabelledEnv("alpha", "beta-job", "alpha-beta-job-production", "production", "main"),
+	)
+	b := &kube.KusoBuild{
+		ObjectMeta: metav1.ObjectMeta{Name: "alpha-web-1", Namespace: "kuso"},
+		Spec: kube.KusoBuildSpec{Project: "alpha", Service: "alpha-web", Branch: "main",
+			Image: &kube.KusoImage{Repository: "r", Tag: "webtag"}},
+	}
+	p := &Poller{Svc: s, Logger: slog.Default()}
+	if err := p.promoteImage(context.Background(), "kuso", b); err != nil {
+		t.Fatal(err)
+	}
+	if got := envTag(t, s, "alpha-beta-job-production"); got != "" {
+		t.Errorf("alpha's beta-job took web's image %q", got)
+	}
 }
 
 // An archived build (CR already GC'd) from another branch must hit the

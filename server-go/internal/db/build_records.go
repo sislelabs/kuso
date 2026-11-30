@@ -35,6 +35,12 @@ type BuildRecord struct {
 	TriggeredByUser string
 	ErrorMessage    string
 	CreatedAt       time.Time
+	// PreviewEnv, PreviewPR and TargetEnv say what the build was made for
+	// (builds.AnnPreviewEnv and friends). Written by SaveBuildRecord, read
+	// by GetBuildProvenance only.
+	PreviewEnv string
+	PreviewPR  string
+	TargetEnv  string
 }
 
 // SaveBuildRecord upserts a build's summary. Called from the build
@@ -49,8 +55,8 @@ func (d *DB) SaveBuildRecord(ctx context.Context, r BuildRecord) error {
 		INSERT INTO "BuildRecord"(
 			"buildName","project","service","branch","commitSha","commitMessage",
 			"imageTag","status","startedAt","finishedAt","triggeredBy",
-			"triggeredByUser","errorMessage")
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+			"triggeredByUser","errorMessage","previewEnv","previewPR","targetEnv")
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
 		ON CONFLICT("buildName") DO UPDATE SET
 			"project"=excluded."project",
 			"service"=excluded."service",
@@ -63,10 +69,13 @@ func (d *DB) SaveBuildRecord(ctx context.Context, r BuildRecord) error {
 			"finishedAt"=excluded."finishedAt",
 			"triggeredBy"=excluded."triggeredBy",
 			"triggeredByUser"=excluded."triggeredByUser",
-			"errorMessage"=excluded."errorMessage"
+			"errorMessage"=excluded."errorMessage",
+			"previewEnv"=excluded."previewEnv",
+			"previewPR"=excluded."previewPR",
+			"targetEnv"=excluded."targetEnv"
 	`, r.BuildName, r.Project, r.Service, r.Branch, r.CommitSha, r.CommitMessage,
 		r.ImageTag, r.Status, r.StartedAt, r.FinishedAt, r.TriggeredBy,
-		r.TriggeredByUser, r.ErrorMessage)
+		r.TriggeredByUser, r.ErrorMessage, r.PreviewEnv, r.PreviewPR, r.TargetEnv)
 	if err != nil {
 		return fmt.Errorf("SaveBuildRecord: %w", err)
 	}
@@ -210,18 +219,32 @@ func (d *DB) GetBuildImage(ctx context.Context, project, buildName string) (serv
 	return service, tag, phase, true, nil
 }
 
-// GetBuildBranch returns the branch an archived build was built from, so
-// a rollback to it can enforce the same cross-branch guard as a live
-// build. "" when the record is missing or predates the column.
-func (d *DB) GetBuildBranch(ctx context.Context, project, buildName string) (string, error) {
-	var branch sql.NullString
+// BuildProvenance is what an archived build was built from and for, so a
+// rollback to it passes the same checks as one to a live build. PreviewEnv
+// is nil for a record saved before the column existed.
+type BuildProvenance struct {
+	Branch               string
+	PreviewEnv           *string
+	PreviewPR, TargetEnv string
+}
+
+// GetBuildProvenance returns the zero value when the record is missing.
+func (d *DB) GetBuildProvenance(ctx context.Context, project, buildName string) (BuildProvenance, error) {
+	var p BuildProvenance
+	var preview sql.NullString
 	err := d.QueryRowContext(ctx,
-		`SELECT "branch" FROM "BuildRecord" WHERE "buildName"=$1 AND "project"=$2`,
-		buildName, project).Scan(&branch)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return "", fmt.Errorf("GetBuildBranch: %w", err)
+		`SELECT "branch","previewEnv","previewPR","targetEnv" FROM "BuildRecord" WHERE "buildName"=$1 AND "project"=$2`,
+		buildName, project).Scan(&p.Branch, &preview, &p.PreviewPR, &p.TargetEnv)
+	if errors.Is(err, sql.ErrNoRows) {
+		return BuildProvenance{}, nil
 	}
-	return branch.String, nil
+	if err != nil {
+		return BuildProvenance{}, fmt.Errorf("GetBuildProvenance: %w", err)
+	}
+	if preview.Valid {
+		p.PreviewEnv = &preview.String
+	}
+	return p, nil
 }
 
 // DeleteBuildRecordsForProject removes every archived summary under a

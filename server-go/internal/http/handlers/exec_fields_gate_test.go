@@ -147,6 +147,17 @@ func TestServiceExecFieldsNeedProjectAdmin(t *testing.T) {
 		{"editor staged patch changes command", editor, `{"patch":{"command":["printenv"]}}`, http.StatusForbidden, http.MethodPost, svc + "/changes"},
 		{"editor staged plain var", editor, `{"envSet":[{"name":"A","value":"1"}]}`, http.StatusOK, http.MethodPost, svc + "/changes"},
 		{"editor per-env JAVA_TOOL_OPTIONS", editor, `{"value":"-x"}`, http.StatusForbidden, http.MethodPut, svc + "/envs/staging/env-vars/JAVA_TOOL_OPTIONS"},
+		// SEC-R2-5: no literal may splice a secret in, on any write path.
+		{"editor literal splices a secret", editor, `{"value":"x $(PGPASSWORD)"}`, http.StatusForbidden, http.MethodPut, svc + "/env-vars/A"},
+		{"editor secret value with $(", editor, `{"value":"x $(PGPASSWORD)","auto":true}`, http.StatusOK, http.MethodPut, svc + "/env-vars/A"},
+		{"editor secretValue with $(", editor, `{"secretValue":"x $(PGPASSWORD)"}`, http.StatusOK, http.MethodPut, svc + "/env-vars/A"},
+		{"editor bulk set splices a secret", editor, `{"envVars":[{"name":"A","value":"$(B)"}]}`, http.StatusForbidden, http.MethodPost, svc + "/env"},
+		{"editor staged secret value with $(", editor, `{"envSet":[{"name":"A","value":"$(B)"}]}`, http.StatusOK, http.MethodPost, svc + "/changes"},
+		{"editor staged proxy", editor, `{"envSet":[{"name":"HTTPS_PROXY","value":"http://x"}]}`, http.StatusForbidden, http.MethodPost, svc + "/changes"},
+		{"editor per-env splices a secret", editor, `{"value":"$(B)"}`, http.StatusForbidden, http.MethodPut, svc + "/envs/staging/env-vars/A"},
+		{"editor per-env publishes a secret", editor, `{"secretRef":{"name":"p1-db-conn","key":"POSTGRES_PASSWORD"}}`, http.StatusForbidden, http.MethodPut, svc + "/envs/staging/env-vars/NEXT_PUBLIC_A"},
+		{"editor per-env plain", editor, `{"value":"b"}`, http.StatusNoContent, http.MethodPut, svc + "/envs/staging/env-vars/A"},
+		{"admin splices a secret", admin, `{"value":"$(B)"}`, http.StatusOK, http.MethodPut, svc + "/env-vars/A"},
 		// SEC-4: a revert is a write and takes the same gate.
 		{"editor reverts to an admin-set command", editor, ``, http.StatusForbidden, http.MethodPost, "/api/projects/p1/revisions/sec4-exec/revert"},
 		{"editor reverts a port change", editor, ``, http.StatusOK, http.MethodPost, "/api/projects/p1/revisions/sec4-port/revert"},

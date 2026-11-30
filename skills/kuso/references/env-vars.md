@@ -147,3 +147,11 @@ secrets, no DB/Redis/NATS conns. Previews respect subscriptions too.
   just-created addon, wrap in a retry: `sh -c 'for i in $(seq 1 30); do nc -z -w2 <addon-host> 5432 && exec ./cmd; sleep 2; done'`.
 - `PORT` is reserved — kuso injects it (= the service port); you cannot
   override it via `env set`.
+
+## Values that need the project admin role
+
+Editors set variables without being able to read secrets, so the server answers 403 (naming the variable) when one of them:
+
+- sets a name that loads code or redirects traffic: `NODE_OPTIONS`, `LD_PRELOAD`, `HTTPS_PROXY`, `NODE_EXTRA_CA_CERTS` and the rest of `kuso api GET config/exec-env-names`
+- stores a literal with `$(NAME)`, which Kubernetes replaces with that variable's value. Write `$$(` for a plain `$(`. Values that go to the service's Secret (the `kuso env set` default) are never expanded, so they are fine
+- points a browser-visible variable (`NEXT_PUBLIC_*`, `VITE_*`, anything in `publicEnv`) at a credential such as `${{ db.DATABASE_URL }}`
