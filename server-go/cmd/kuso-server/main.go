@@ -36,6 +36,7 @@ import (
 	"kuso/server/internal/buildkit"
 	"kuso/server/internal/buildkittls"
 	"kuso/server/internal/builds"
+	"kuso/server/internal/clusterstate"
 	"kuso/server/internal/config"
 	"kuso/server/internal/crons"
 	"kuso/server/internal/cronwatch"
@@ -1866,6 +1867,9 @@ func main() {
 					Namespace: *namespace,
 					Logger:    logger.With("component", "backupwatch"),
 				}).Run(workCtx)
+			})
+			goSafe(logger, "clusterstate", func() {
+				(&clusterstate.Archiver{Kube: kubeClient, Namespace: *namespace, Logger: logger.With("component", "clusterstate")}).Run(workCtx)
 			})
 			goSafe(logger, "pitr", func() {
 				w := &pitr.Watcher{
