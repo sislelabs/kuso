@@ -3,6 +3,7 @@ package updater
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -41,5 +42,27 @@ func TestEntrypointManifestsBehind(t *testing.T) {
 		if got := run(r, "manifests_behind || echo UNKNOWN"); got != "UNKNOWN" {
 			t.Errorf("report %q = %q, want UNKNOWN", r, got)
 		}
+	}
+}
+
+func TestEntrypointBackupFirst(t *testing.T) {
+	fn := entrypointFunc(t, "backup_first")
+	run := func(kubectl string) string {
+		return runBash(t, "set -euo pipefail\nNS=kuso KUSO_BACKUP_FIRST_SECONDS=0\nkubectl() { "+kubectl+"; }\n"+fn+"\nbackup_first")
+	}
+	configured := `case "$*" in *"secret kuso-postgres-backup"*) ;; *"cronjob kuso-postgres-backup"*) ;; "create job"*) [ "$STATE" != nostart ];; *"job kuso-postgres-backup-upgrade"*) echo "$STATE";; *) return 1;; esac`
+	for state, want := range map[string]string{
+		"Complete": "", "SuccessCriteriaMet Complete": "", "Failed": "failed", "": "had not finished", "nostart": "could not be started",
+	} {
+		got := run("local STATE='" + state + "'; " + configured)
+		if (want == "") != (got == "") || !strings.Contains(got, want) {
+			t.Errorf("state %q: %q, want %q", state, got, want)
+		}
+	}
+	if got := run("return 1"); got != "" {
+		t.Errorf("backups not configured: %q, want silence", got)
+	}
+	if got := run(`case "$*" in *"secret "*) ;; *"cronjob "*) echo true;; *) echo "UNEXPECTED $*";; esac`); got != "" {
+		t.Errorf("suspended by the operator: %q, want silence", got)
 	}
 }

@@ -1533,7 +1533,10 @@ fi
 publish_gh_release() {
   local ok=0
   for try in 1 2 3; do
-    if gh release edit "${VERSION}" --draft=false --latest >/dev/null 2>&1; then
+    # A pre-release must not become the "latest" every install polls.
+    local channel=(--latest)
+    [[ "$VERSION" == *-* ]] && channel=(--prerelease --latest=false)
+    if gh release edit "${VERSION}" --draft=false "${channel[@]}" >/dev/null 2>&1; then
       ok=1; break
     fi
     warn "gh release edit ${VERSION} --draft=false attempt ${try}/3 failed; retrying"
@@ -1543,7 +1546,7 @@ publish_gh_release() {
     fail "couldn't publish GH release ${VERSION} — it is still a DRAFT (updaters can't see it).
        Publish manually once GH recovers: gh release edit ${VERSION} --draft=false --latest"
   fi
-  log "GH release ${VERSION} published + marked latest"
+  log "GH release ${VERSION} published (${channel[*]})"
 }
 
 # Optionally cut the GH release. Off by default so iteration doesn't
