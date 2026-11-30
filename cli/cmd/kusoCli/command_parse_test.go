@@ -78,3 +78,36 @@ func TestReplicaFlagsRefuseZero(t *testing.T) {
 		t.Error("only replica counts below 1 are refused")
 	}
 }
+
+func TestSplitImageFlags(t *testing.T) {
+	for _, c := range []struct {
+		repo, tag, wantRepo, wantTag string
+		err                          bool
+	}{
+		{"traefik/whoami:v1", "", "traefik/whoami", "v1", false},
+		{"localhost:5000/app", "", "localhost:5000/app", "", false},
+		{"localhost:5000/app:v2", "v2", "localhost:5000/app", "v2", false},
+		{"traefik/whoami:v1", "v2", "", "", true},
+		{"app@sha256:abc", "", "app@sha256:abc", "", false},
+		{"app", "v1", "app", "v1", false},
+	} {
+		repo, tag := c.repo, c.tag
+		err := splitImageFlags(&repo, &tag)
+		if (err != nil) != c.err || err == nil && (repo != c.wantRepo || tag != c.wantTag) {
+			t.Errorf("%s + %q = %s, %q, %v", c.repo, c.tag, repo, tag, err)
+		}
+	}
+}
+
+func TestEnvShortName(t *testing.T) {
+	for _, c := range [][4]string{
+		{"shop-web-production", "shop-web", "production", "production"},
+		{"shop-web-staging", "shop-web", "custom", "staging"},
+		{"shop-web-pr-4", "shop-web", "preview", "pr-4"},
+		{"odd", "shop-web", "custom", "custom"},
+	} {
+		if got := envShortName(c[0], c[1], c[2]); got != c[3] {
+			t.Errorf("envShortName(%v) = %q", c[:3], got)
+		}
+	}
+}

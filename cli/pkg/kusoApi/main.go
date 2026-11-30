@@ -30,6 +30,8 @@ type KusoClient struct {
 	host        string
 	client      *request
 
+	skipImageCheck bool
+
 	// OnResponse, when set, sees every answered request. Only -o json uses
 	// it, to report what the API returned.
 	OnResponse func(method string, status int, body []byte)
