@@ -48,3 +48,14 @@ func TestFail_UnknownErrorStaysInternal(t *testing.T) {
 		t.Errorf("body = %q leaked an internal error to the client", body)
 	}
 }
+
+// Saved but not on every env yet: the caller must hear it, without the kube
+// detail.
+func TestFail_PropagationPendingTellsTheCaller(t *testing.T) {
+	h := &ProjectsHandler{Logger: slog.Default()}
+	rec := httptest.NewRecorder()
+	h.fail(rec, "patch service", fmt.Errorf("%w: update env alpha-web-production: 409", projects.ErrPropagationPending))
+	if body := rec.Body.String(); rec.Code != http.StatusServiceUnavailable || !strings.Contains(body, "saved") || strings.Contains(body, "alpha-web-production") {
+		t.Errorf("got %d %q", rec.Code, body)
+	}
+}

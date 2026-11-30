@@ -18,6 +18,7 @@ import (
 	"context"
 	"database/sql"
 	_ "embed"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
@@ -28,7 +29,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	_ "github.com/lib/pq"
+	"github.com/lib/pq"
 )
 
 //go:embed schema.sql
@@ -271,7 +272,7 @@ func (d *DB) applySchemaSQL(ctx context.Context, blob string) error {
 				continue
 			}
 		}
-		if err := execDDL(ctx, d.DB, stmt); err != nil {
+		if err := retryCatalogRace(func() error { return execDDL(ctx, d.DB, stmt) }); err != nil {
 			// IF NOT EXISTS catches most re-runs; tolerate the
 			// remaining edge cases (constraint already present,
 			// duplicate column under ALTER … ADD COLUMN even with
@@ -285,6 +286,27 @@ func (d *DB) applySchemaSQL(ctx context.Context, blob string) error {
 		}
 	}
 	return nil
+}
+
+// retryCatalogRace re-runs an IF NOT EXISTS statement that lost to another
+// replica booting on the same empty database: IF NOT EXISTS doesn't see an
+// uncommitted object, and the loser hits a system-catalog unique index once
+// the winner commits.
+func retryCatalogRace(fn func() error) error {
+	err := fn()
+	for try := 0; try < 5; try++ {
+		var pqe *pq.Error
+		if !errors.As(err, &pqe) {
+			break
+		}
+		// 42P07, 42710: the winner committed between the existence check and
+		// the create of the table or its row type.
+		if pqe.Code != "42P07" && pqe.Code != "42710" && (pqe.Code != "23505" || !strings.HasPrefix(pqe.Constraint, "pg_")) {
+			break
+		}
+		err = fn()
+	}
+	return err
 }
 
 var addConstraintRe = regexp.MustCompile(`(?is)^ALTER\s+TABLE\s+"?([A-Za-z_][A-Za-z0-9_]*)"?\s+ADD\s+CONSTRAINT\s+"?([A-Za-z_][A-Za-z0-9_]*)"?\s`)
