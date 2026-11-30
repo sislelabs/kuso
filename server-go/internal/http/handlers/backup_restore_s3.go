@@ -46,7 +46,7 @@ func (h *BackupHandler) restoreViaS3(w http.ResponseWriter, r *http.Request, hea
 	cli, bucket, err := bh.s3Client(ctx)
 	if err != nil || bucket == "" {
 		writeErr(w, http.StatusRequestEntityTooLarge,
-			"dump exceeds 900 KiB, so the restore stages it in backup storage, which is not configured; set backup settings first, or run pg_restore directly against kuso-postgres (see docs/BACKUP_RESTORE.md)")
+			"dump exceeds 900 KiB, so the restore stages it in backup storage, which is not configured; set backup settings first, or run pg_restore directly against kuso-postgres (see https://github.com/sislelabs/kuso/blob/main/docs/BACKUP_RESTORE.md)")
 		return
 	}
 

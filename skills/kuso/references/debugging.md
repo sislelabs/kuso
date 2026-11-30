@@ -9,7 +9,7 @@ kuso service pods <project> <service>           # pods + phases for the env
 
 # 2. Latest build — succeeded? Failed with what? Let kuso classify it.
 kuso build list <project> <service>
-kuso build why <project> <service>              # cause + suggested fix
+kuso build why <project> <service>              # cause + suggested fix; also a rollout whose pods fail
 
 # 3. Live logs.
 kuso logs <project> <service> -f
@@ -44,9 +44,9 @@ In rough order of frequency (start with `kuso build why`):
 5. **App redirects to wrong host on a custom domain** → kuso routes correctly; the app's `NEXTAUTH_URL` / `AUTH_URL` / `APP_URL` is hardcoded to the auto-domain. Fix: `kuso env set` then `kuso redeploy`.
 6. **CrashLoopBackOff with no logs** → readiness/liveness probe failing before the app prints. Tail with `kuso logs -f`; the previous pod's last 200 lines persist in the archive even after pod GC. Also check `kuso service errors`.
 7. **`release-failed` → new pods never come up** → the release hook (migration) blocked promote BY DESIGN; the env keeps its last GREEN image. `kuso build why`, then fix the migration and re-trigger — or, if the failure was transient (DB briefly unreachable), `kuso build retry-release <p> <s> <id>` re-runs just the hook and promotes on success.
-8. **`InvalidImageName` / pod image `:latest`** → the env's `spec.image` is empty (never promoted). Causes: a release-failed build (see #7), or a recreated preview env whose terminal build didn't re-promote (self-heals on v0.17.25+). Fix: re-trigger the build.
+8. **`InvalidImageName` / pod image `:latest`** → the env's `spec.image` is empty (never promoted). Causes: a release-failed build (see #7), or a recreated preview env whose terminal build didn't re-promote. Fix: re-trigger the build.
 9. **Exit 127 right at container start (marketplace-style images)** → image drops root itself (setpriv/gosu) but kuso strips capabilities. Fix: `--cap-add SETUID --cap-add SETGID --allow-privilege-escalation on` (`references/marketplace.md`).
-10. **Build fails/mis-builds reading a secret at BUILD time (v0.23.0+)** → secret-sourced env vars are withheld from the build (anti-leak); build log shows `secret-sourced build env vars are no longer passed as build-args`. Typical culprit: `prisma migrate deploy` in the build script (→ move to a release hook), or a Dockerfile `ARG <secret>` (→ `RUN --mount=type=secret,id=<KEY>`). See "Build-time vs runtime" in `references/env-vars.md`.
+10. **Build fails/mis-builds reading a secret at BUILD time** → secret-sourced env vars are withheld from the build (anti-leak); build log shows `secret-sourced build env vars are no longer passed as build-args`. Typical culprit: `prisma migrate deploy` in the build script (→ move to a release hook), or a Dockerfile `ARG <secret>` (→ `RUN --mount=type=secret,id=<KEY>`). See "Build-time vs runtime" in `references/env-vars.md`.
 
 ## Editing safely — what's hot-swappable vs. what triggers a rollout
 
@@ -64,13 +64,14 @@ In rough order of frequency (start with `kuso build why`):
 | `wakeOn.excludePaths` change   | Re-propagates to env's replicaCount on next save.  |
 | `addon update --tls`           | Addon pod restarts; consumers keep stale sslmode until THEY restart. |
 | Addon password rotation        | Existing pods keep old creds until they restart. |
-| `command` override (v0.18+)    | Rolls a new pod with the container CMD replaced.  |
+| `command` override    | Rolls a new pod with the container CMD replaced.  |
 
-**Container command override (v0.18+):** any runtime (not just `worker`)
+**Container command override:** any runtime (not just `worker`)
 can override the image's default CMD via `spec.command`. Use it when an
 image bundles several processes that contend for the same `PORT` — point
 the command at the single process kuso should serve. Set it with
 `kuso project service set <p> <s> --command node --command server.js` (replaces
 the argv; `--command ''` clears it) or `--command` on `service add` (worker only).
+It replaces ENTRYPOINT and CMD together.
 
-Only edit production env-vars when you mean to. The web UI shows a **Diff Confirm** modal before applying; the CLI applies immediately. Every spec edit is snapshotted — `kuso revision list/revert` undoes a bad one.
+Only edit production env-vars when you mean to. The web UI shows a **Diff Confirm** modal before applying; the CLI applies immediately. Every spec edit is recorded with the values it replaced: `kuso revision undo` takes back the newest one.

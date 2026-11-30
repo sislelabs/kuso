@@ -24,7 +24,7 @@ kuso project addon add papelito cache --kind redis
 # 3. Service from a repo (default: build via dockerfile)
 kuso project service add papelito web \
   --runtime dockerfile --port 3000
-# 3a. Monorepo with a non-standard Dockerfile name/path (v0.18+):
+# 3a. Monorepo with a non-standard Dockerfile name/path:
 #     --dockerfile is RELATIVE to --path; default is "Dockerfile".
 kuso project service add papelito web \
   --runtime dockerfile --path . --dockerfile apps/web/Dockerfile.dev --port 3000
@@ -82,7 +82,7 @@ kuso status papelito
 
 This imperative path is **the safe one**. Use it unless you have a specific reason to prefer config-as-code.
 
-## Persistent environments & branch tracking (v0.18.120+)
+## Persistent environments & branch tracking
 
 Long-lived non-production envs (`staging`, `qa`, `client-demo`) are first-class:
 
