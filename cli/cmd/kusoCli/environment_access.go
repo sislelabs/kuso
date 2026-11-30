@@ -11,7 +11,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// Per-environment access: an ingress password and maintenance mode.
+// Per-environment access: an ingress password and maintenance mode (the IP
+// allowlist is in environment_allow_ips.go).
 //
 //	kuso environment access <project> <service> [--env X]
 //	kuso environment protect <project> <service> [--env X] [--username u] [--password-stdin]
@@ -49,7 +50,7 @@ func checkAccessOutput(v string) error {
 
 var environmentAccessCmd = &cobra.Command{
 	Use:   "access <project> <service>",
-	Short: "Show an environment's password protection and maintenance mode",
+	Short: "Show an environment's password, IP allowlist and maintenance mode",
 	Args:  cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
@@ -94,7 +95,7 @@ func envAccessLines(a kusoApi.EnvAccess) string {
 			m += ": " + a.Maintenance.Message
 		}
 	}
-	return "password:    " + pw + "\nmaintenance: " + m + "\n"
+	return "password:    " + pw + "\nallowed ips: " + allowListLine(a.IPAllowList) + "\nmaintenance: " + m + "\n"
 }
 
 var environmentProtectCmd = &cobra.Command{
@@ -108,8 +109,9 @@ hash is stored. Running it again replaces the password.
 
 Requests then use the Authorization header for this password, and it is removed
 before they reach the app: an API on this environment that expects its own
-Authorization header (a bearer token) stops working, and so do webhooks. Traffic
-inside the cluster is not affected.`,
+Authorization header (a bearer token) stops working, and so do webhooks. An IP
+allowlist (kuso environment allow-ips) leaves the header alone. Traffic inside
+the cluster is not affected.`,
 	Example: `  kuso environment protect shop web --env staging
   pass show shop/staging | kuso environment protect shop web --env staging --username team --password-stdin`,
 	Args: cobra.ExactArgs(2),
@@ -257,6 +259,9 @@ func envAccessLabel(spec map[string]any) string {
 	var parts []string
 	if asString(spec["basicAuthSecret"]) != "" {
 		parts = append(parts, "password")
+	}
+	if len(mapAt(spec, "ipAllowList")) > 0 {
+		parts = append(parts, "ip allowlist")
 	}
 	if envInMaintenance(spec) {
 		parts = append(parts, "maintenance")

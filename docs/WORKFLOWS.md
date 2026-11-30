@@ -226,7 +226,7 @@ environments:
 
 - Allowed there, within its access: build, cancel, retry release, restart,
   roll back to a build of the same branch, run commands, set override and
-  secret values, password, maintenance, wake, logs and log search, error
+  secret values, password, IP allowlist, maintenance, wake, logs and log search, error
   groups, requests, metrics, pods, events, crash reports, domain status. Name
   the environment (`?env=`) on every read: the server filters by it, and a
   read without it would cover production and is refused.
