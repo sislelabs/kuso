@@ -17,6 +17,6 @@ describe("two-factor login", () => {
     expect(isCodeRequired(wrong)).toBe(false);
     expect(isCodeRequired(password)).toBe(false);
     expect(loginErrorMessage(wrong)).toMatch(/code/);
-    expect(loginErrorMessage(password)).toBe("invalid credentials");
+    expect(loginErrorMessage(password)).toBe("Wrong username or password.");
   });
 });
