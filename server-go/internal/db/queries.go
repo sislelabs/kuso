@@ -28,6 +28,10 @@ type UserSummary struct {
 	CreatedAt    time.Time
 	// Groups is the names of the user's groups, sorted.
 	Groups []string
+	// Projects are the ones granted to the user or one of their groups.
+	// AllProjects: an instance admin, directly or through a group.
+	Projects    []string
+	AllProjects bool
 }
 
 // ListUsers returns the slim admin-list shape.
@@ -37,7 +41,14 @@ SELECT u.id, u.username, u.email, u."firstName", u."lastName", u."isActive", r.n
        u.provider, u."lastLogin", u."createdAt",
        COALESCE((SELECT array_agg(g.name ORDER BY g.name)
                    FROM "_UserToUserGroup" m JOIN "UserGroup" g ON g.id = m."B"
-                  WHERE m."A" = u.id), '{}')
+                  WHERE m."A" = u.id), '{}'),
+       COALESCE((SELECT array_agg(DISTINCT pg.project ORDER BY pg.project)
+                   FROM "ProjectGrant" pg
+                  WHERE pg."userId" = u.id
+                     OR pg."groupId" IN (SELECT m."B" FROM "_UserToUserGroup" m WHERE m."A" = u.id)), '{}'),
+       u."instanceRole" = 'admin' IS TRUE OR EXISTS (
+           SELECT 1 FROM "_UserToUserGroup" m JOIN "UserGroup" g ON g.id = m."B"
+            WHERE m."A" = u.id AND g."instanceRole" = 'admin')
 FROM "User" u LEFT JOIN "Role" r ON r.id = u."roleId"
 ORDER BY u.username`)
 	if err != nil {
@@ -50,7 +61,7 @@ ORDER BY u.username`)
 		var lastLogin nullPrismaTime
 		var createdAt prismaTime
 		if err := rows.Scan(&u.ID, &u.Username, &u.Email, &u.FirstName, &u.LastName, &u.IsActive, &u.RoleName, &u.InstanceRole,
-			&u.Provider, &lastLogin, &createdAt, pq.Array(&u.Groups)); err != nil {
+			&u.Provider, &lastLogin, &createdAt, pq.Array(&u.Groups), pq.Array(&u.Projects), &u.AllProjects); err != nil {
 			return nil, fmt.Errorf("db: scan user: %w", err)
 		}
 		u.LastLogin = sql.NullTime{Time: lastLogin.Time, Valid: lastLogin.Valid}

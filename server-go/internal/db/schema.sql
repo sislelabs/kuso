@@ -267,6 +267,16 @@ CREATE TABLE IF NOT EXISTS "Invite" (
 );
 CREATE INDEX IF NOT EXISTS "Invite_token_idx" ON "Invite"("token");
 
+-- Projects an invite grants on redemption. Role '' inherits the user's
+-- instance role, as a ProjectGrant without an override does.
+CREATE TABLE IF NOT EXISTS "InviteProject" (
+    "inviteId" TEXT NOT NULL REFERENCES "Invite"("id") ON DELETE CASCADE,
+    "project" TEXT NOT NULL,
+    "role" TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY ("inviteId", "project")
+);
+CREATE INDEX IF NOT EXISTS "InviteProject_project_idx" ON "InviteProject"("project");
+
 CREATE TABLE IF NOT EXISTS "InviteRedemption" (
     "id" BIGSERIAL PRIMARY KEY,
     "inviteId" TEXT NOT NULL,

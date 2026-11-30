@@ -84,6 +84,8 @@ type createInviteRequest struct {
 	ExpiresIn    string `json:"expiresIn"`    // duration, e.g. "168h" (7d). Empty = never.
 	MaxUses      int    `json:"maxUses"`      // default 1
 	Note         string `json:"note"`
+	// Projects the invitee can open once signed up.
+	Projects []db.InviteProject `json:"projects"`
 }
 
 type createInviteResponse struct {
@@ -173,6 +175,22 @@ func (h *InvitesHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	seen := map[string]bool{}
+	for _, p := range req.Projects {
+		if p.Project == "" || seen[p.Project] {
+			writeErr(w, http.StatusBadRequest, "projects: each needs a name, listed once")
+			return
+		}
+		seen[p.Project] = true
+		if !validProjectRole(p.Role) {
+			writeErr(w, http.StatusBadRequest, "projects: role must be admin, editor, viewer or empty")
+			return
+		}
+		if !(&GrantsHandler{DB: h.DB}).requireProjectGrant(w, r, p.Project, "", p.Role) {
+			return
+		}
+	}
+
 	var note *string
 	if req.Note != "" {
 		n := req.Note
@@ -200,6 +218,7 @@ func (h *InvitesHandler) Create(w http.ResponseWriter, r *http.Request) {
 		ExpiresAt:    expiresAt,
 		MaxUses:      req.MaxUses,
 		Note:         note,
+		Projects:     req.Projects,
 	}); err != nil {
 		h.Logger.Error("create invite", "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal")
@@ -211,8 +230,9 @@ func (h *InvitesHandler) Create(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "internal")
 		return
 	}
+	inv.Projects = req.Projects
 	auditAccess(r.Context(), h.Audit, "critical", "invite.create", "invite/"+inv.ID,
-		fmt.Sprintf("created invite (max uses %d)", req.MaxUses))
+		fmt.Sprintf("created invite (max uses %d, projects %v)", req.MaxUses, req.Projects))
 	writeJSON(w, http.StatusCreated, createInviteResponse{
 		Invite: *inv,
 		URL:    inviteURL(r, token),

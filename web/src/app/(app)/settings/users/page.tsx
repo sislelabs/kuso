@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { relativeTime } from "@/lib/format";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { EmptyState } from "@/components/shared/EmptyState";
+import { ProjectAccessPicker } from "@/components/users/ProjectAccessPicker";
 import { UserAccessDialog } from "@/components/users/UserAccessDialog";
 import { toGoDuration } from "./duration";
 import { INSTANCE_ROLE_GRANTS, roleLabel } from "./roles";
@@ -35,6 +36,7 @@ import {
   nullTime,
   pendingInviteCount,
   type InviteRow,
+  type ProjectGrantDraft,
 } from "@/features/users";
 
 interface UserRow {
@@ -51,6 +53,9 @@ interface UserRow {
   createdAt?: string;
   lastLogin?: string;
   groups?: string[];
+  // Projects granted to the user or their groups; absent on older servers.
+  projects?: string[];
+  allProjects?: boolean;
 }
 
 interface ListResp {
@@ -75,7 +80,7 @@ export default function UsersPage() {
   return (
     <SettingsPage
       title="Users"
-      description="Local accounts and OAuth-created users. Instance roles and group memberships set what they can do."
+      description="Local accounts and OAuth-created users. What they can open is set by project grants, to them or to a group; admins open everything."
       actions={
         canWrite ? (
           <Button size="sm" onClick={() => setShowCreate(true)}>
@@ -113,6 +118,7 @@ export default function UsersPage() {
             <span role="columnheader">User</span>
             <span role="columnheader">Instance role</span>
             <span role="columnheader">Groups</span>
+            <span role="columnheader">Projects</span>
             <span role="columnheader">Last seen</span>
             <span role="columnheader">
               Active<span className="sr-only"> and actions</span>
@@ -155,7 +161,7 @@ export default function UsersPage() {
 
 // Fixed last column: the header row has no controls in it, so an `auto`
 // track sized differently from the rows' and pushed every header off its column.
-const USER_GRID = "md:grid-cols-[minmax(0,1.6fr)_176px_minmax(0,1fr)_136px_116px] md:items-center md:gap-4";
+const USER_GRID = "md:grid-cols-[minmax(0,1.5fr)_168px_minmax(0,0.9fr)_minmax(0,0.9fr)_112px_116px] md:items-center md:gap-4";
 
 // ---------- Invitations ----------
 
@@ -191,8 +197,8 @@ function InvitesSection() {
       title="Invitations"
       description={
         pendingCount > 0
-          ? `Links that let people sign up directly into a group. ${pendingCount} pending.`
-          : "Links that let people sign up directly into a group."
+          ? `Links that let people sign up with the access you choose. ${pendingCount} pending.`
+          : "Links that let people sign up with the access you choose."
       }
       flush
       actions={
@@ -287,6 +293,9 @@ function InviteRowItem({ inv, onRevoke }: { inv: InviteRow; onRevoke: () => void
             {inv.usedCount} of {inv.maxUses} {inv.maxUses === 1 ? "use" : "uses"}
           </span>
           {role && <span>Role {role}</span>}
+          {(inv.projects ?? []).length > 0 && (
+            <span>Opens {(inv.projects ?? []).map((p) => p.project + (p.role ? ` (${p.role})` : "")).join(", ")}</span>
+          )}
           {expiresAt && (
             <span title={new Date(expiresAt).toLocaleString()}>
               {expired ? "Expired" : "Expires"} {relativeTime(expiresAt)}
@@ -318,6 +327,7 @@ function CreateInviteDialog({ onClose }: { onClose: () => void }) {
   const [expiresIn, setExpiresIn] = useState("168h"); // 7 days default
   const [maxUses, setMaxUses] = useState(1);
   const [note, setNote] = useState("");
+  const [projects, setProjects] = useState<ProjectGrantDraft[]>([]);
 
   const create = useMutation({
     mutationFn: () =>
@@ -329,6 +339,7 @@ function CreateInviteDialog({ onClose }: { onClose: () => void }) {
           expiresIn: toGoDuration(expiresIn) || undefined,
           maxUses,
           note: note || undefined,
+          projects: projects.length > 0 ? projects : undefined,
         },
       }),
     onSuccess: async (res) => {
@@ -347,9 +358,20 @@ function CreateInviteDialog({ onClose }: { onClose: () => void }) {
   return (
     <Modal title="New invitation" onClose={onClose} busy={create.isPending}>
       <div className="space-y-4">
-        <Field label="Group" hint="The invitee joins this group on sign-up. Leave pending to approve them later.">
+        <ProjectAccessPicker
+          value={projects}
+          onChange={setProjects}
+          emptyNote={
+            instanceRole === "admin"
+              ? undefined
+              : groupId
+                ? "Without a project here, they can open only what the group has been granted."
+                : "Without a project, they sign up to a page that says they have no access."
+          }
+        />
+        <Field label="Group" hint="Optional. The invitee joins it on sign-up and gets the projects granted to it.">
           <SettingsSelect value={groupId} onChange={(e) => setGroupId(e.target.value)}>
-            <option value="">Pending (an admin approves later)</option>
+            <option value="">No group</option>
             {(groups.data ?? []).map((g) => (
               <option key={g.id} value={g.id}>
                 {g.name}
@@ -357,7 +379,7 @@ function CreateInviteDialog({ onClose }: { onClose: () => void }) {
             ))}
           </SettingsSelect>
         </Field>
-        <Field label="Instance role" hint="Overrides the group's default role.">
+        <Field label="Instance role" hint="Admin opens everything. Editor and Viewer set their level on granted projects.">
           <SettingsSelect value={instanceRole} onChange={(e) => setInstanceRole(e.target.value)}>
             <option value="">Use the group default</option>
             <option value="admin">Admin</option>
@@ -531,7 +553,7 @@ function UserRowItem({
             {pending && (
               <Tag
                 tone="warning"
-                title="Joined through an invite with no group. Add them to a group or set an instance role to give them access."
+                title="Joined through an invite with no group. Grant them a project (Project settings, Access) or add them to a group that has one."
               >
                 Pending
               </Tag>
@@ -581,6 +603,11 @@ function UserRowItem({
             {visibleGroups.length > 3 && <Tag>+{visibleGroups.length - 3}</Tag>}
           </span>
         )}
+      </div>
+
+      <div role="cell" className="min-w-0 text-sm text-[var(--text-secondary)]">
+        <span className="mb-1 block text-xs md:hidden">Projects</span>
+        <ProjectsCell u={u} onShowAccess={onShowAccess} />
       </div>
 
       <div role="cell" className="text-sm text-[var(--text-secondary)]">
@@ -701,6 +728,31 @@ function UserRowItem({
   );
 }
 
+function ProjectsCell({ u, onShowAccess }: { u: UserRow; onShowAccess: () => void }) {
+  if (u.allProjects) return <span title="Instance admins open every project">All</span>;
+  if (!u.projects) return <span className="text-[var(--text-tertiary)]">—</span>;
+  if (u.projects.length === 0) {
+    return (
+      <button
+        type="button"
+        onClick={onShowAccess}
+        title="They see the no-access page until a project is granted to them or to one of their groups."
+        className="rounded-sm text-left text-[var(--warning)] outline-none hover:underline focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+      >
+        No access
+      </button>
+    );
+  }
+  return (
+    <span className="flex flex-wrap gap-1" title={u.projects.join(", ")}>
+      {u.projects.slice(0, 2).map((p) => (
+        <Tag key={p}>{p}</Tag>
+      ))}
+      {u.projects.length > 2 && <Tag>+{u.projects.length - 2}</Tag>}
+    </span>
+  );
+}
+
 const INVITED_HINT =
   "They haven't signed in yet. The account can sign in now; the Active toggle unlocks after their first sign-in. Delete the account to withdraw access.";
 
@@ -738,15 +790,31 @@ function CreateUserDialog({ onClose }: { onClose: () => void }) {
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [projects, setProjects] = useState<ProjectGrantDraft[]>([]);
   const create = useMutation({
-    mutationFn: () =>
-      api("/api/users", {
+    mutationFn: async () => {
+      const { id } = await api<{ id: string }>("/api/users", {
         method: "POST",
         body: { username, email, password, isActive: true },
-      }),
-    onSuccess: () => {
-      toast.success(`User ${username} created`);
+      });
+      const failed: string[] = [];
+      for (const g of projects) {
+        try {
+          await api(`/api/projects/${encodeURIComponent(g.project)}/grants`, { method: "POST", body: { userId: id, role: g.role } });
+        } catch {
+          failed.push(g.project);
+        }
+      }
+      return failed;
+    },
+    onSuccess: (failed) => {
+      if (failed.length > 0) {
+        toast.error(`User ${username} created, but not granted ${failed.join(", ")}`, {
+          description: "Grant it on the project's Settings, under Access.",
+        });
+      } else toast.success(`User ${username} created`);
       qc.invalidateQueries({ queryKey: ["admin", "users"] });
+      qc.invalidateQueries({ queryKey: ["admin", "project-grants"] });
       onClose();
     },
     onError: (e) => toastError(e, `Couldn't create user ${username}`),
@@ -763,6 +831,11 @@ function CreateUserDialog({ onClose }: { onClose: () => void }) {
         <Field label="Password" hint="At least 8 characters.">
           <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
         </Field>
+        <ProjectAccessPicker
+          value={projects}
+          onChange={setProjects}
+          emptyNote="Without a project, they sign in to a page that says they have no access."
+        />
       </div>
       <footer className="mt-4 flex justify-end gap-2">
         <Button variant="ghost" size="sm" onClick={onClose} disabled={create.isPending}>Cancel</Button>

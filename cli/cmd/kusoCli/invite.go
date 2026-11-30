@@ -32,6 +32,7 @@ var (
 	inviteCreateExpiresIn string
 	inviteCreateMaxUses   int
 	inviteCreateNote      string
+	inviteCreateProjects  []string
 	inviteYes             bool
 )
 
@@ -46,6 +47,7 @@ var inviteCreateCmd = &cobra.Command{
 	Short: "Mint a fresh invite link",
 	Args:  cobra.NoArgs,
 	Example: `  kuso invite create --role editor --expires-in 168h
+  kuso invite create --project shop:editor --project blog:viewer
   kuso invite create --group <groupId> --max-uses 5 --expires-in 720h --note 'design team'`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
@@ -59,12 +61,17 @@ var inviteCreateCmd = &cobra.Command{
 		if inviteCreateMaxUses > 1 && inviteCreateExpiresIn == "" {
 			return fmt.Errorf("--expires-in is required when --max-uses > 1")
 		}
+		projects, err := parseInviteProjects(inviteCreateProjects)
+		if err != nil {
+			return err
+		}
 		resp, err := api.CreateInvite(kusoApi.CreateInviteRequest{
 			GroupID:      inviteCreateGroup,
 			InstanceRole: inviteCreateRole,
 			ExpiresIn:    inviteCreateExpiresIn,
 			MaxUses:      inviteCreateMaxUses,
 			Note:         inviteCreateNote,
+			Projects:     projects,
 		})
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("create invite: %w", err)
@@ -80,6 +87,19 @@ var inviteCreateCmd = &cobra.Command{
 		fmt.Println(data.URL)
 		return nil
 	},
+}
+
+// parseInviteProjects reads --project values: "shop" or "shop:viewer".
+func parseInviteProjects(specs []string) ([]kusoApi.InviteProject, error) {
+	var out []kusoApi.InviteProject
+	for _, s := range specs {
+		name, role, _ := strings.Cut(s, ":")
+		if name == "" || (role != "" && role != "admin" && role != "editor" && role != "viewer") {
+			return nil, fmt.Errorf("invalid --project %q (want <project> or <project>:admin|editor|viewer)", s)
+		}
+		out = append(out, kusoApi.InviteProject{Project: name, Role: role})
+	}
+	return out, nil
 }
 
 var inviteListCmd = &cobra.Command{
@@ -188,6 +208,7 @@ func init() {
 	inviteCreateCmd.Flags().StringVar(&inviteCreateExpiresIn, "expires-in", "", "expiry duration, e.g. 168h (7d); required if --max-uses > 1")
 	inviteCreateCmd.Flags().IntVar(&inviteCreateMaxUses, "max-uses", 0, "max redemptions (default 1)")
 	inviteCreateCmd.Flags().StringVar(&inviteCreateNote, "note", "", "free-text note")
+	inviteCreateCmd.Flags().StringArrayVar(&inviteCreateProjects, "project", nil, "`project[:role]` the invitee can open (repeat per project)")
 
 	inviteListCmd.Flags().StringVarP(&outputFormat, "output", "o", "table", "output format: table|json")
 
