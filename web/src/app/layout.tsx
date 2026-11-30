@@ -1,8 +1,10 @@
 import type { Metadata, Viewport } from "next";
+import { Suspense } from "react";
 import { Archivo, Instrument_Sans, Geist_Mono } from "next/font/google";
 import { ThemeProvider } from "next-themes";
 import { QueryProvider } from "@/lib/query-client";
 import { ThemedToaster } from "@/components/shared/ThemedToaster";
+import { RouteTitle } from "@/components/layout/RouteTitle";
 import { ReducedMotion } from "@/lib/reduced-motion";
 import "./globals.css";
 
@@ -66,6 +68,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
           <ReducedMotion>
             <QueryProvider>
+              <Suspense fallback={null}>
+                <RouteTitle />
+              </Suspense>
               {children}
               <ThemedToaster />
             </QueryProvider>

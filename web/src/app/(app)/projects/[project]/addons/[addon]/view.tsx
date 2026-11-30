@@ -21,10 +21,6 @@ export function AddonPageView() {
   const env = search?.get("env") ?? "production";
   const tab = search?.get("tab") ?? undefined;
 
-  useEffect(() => {
-    if (short) document.title = `${short} · ${project} · kuso`;
-  }, [short, project]);
-
   const changeTab = useCallback(
     (next: string) => {
       const q = new URLSearchParams(search?.toString() ?? "");

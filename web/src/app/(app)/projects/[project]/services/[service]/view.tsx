@@ -26,10 +26,6 @@ export function ServicePageView() {
   const tab = search?.get("tab") ?? undefined;
   const kind = search?.get("kind") ?? undefined;
 
-  useEffect(() => {
-    if (service) document.title = `${service} · ${project} · kuso`;
-  }, [service, project]);
-
   const changeTab = useCallback(
     (next: string) => {
       const q = new URLSearchParams(search?.toString() ?? "");
