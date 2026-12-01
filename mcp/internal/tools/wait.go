@@ -111,10 +111,12 @@ func (w *waiter) run(ctx context.Context) (string, error) {
 func (w *waiter) poll(ctx context.Context, step func(context.Context) (text string, done bool, err error)) (string, error) {
 	for {
 		text, done, err := step(ctx)
-		if err != nil {
+		switch {
+		case kusoclient.Busy(err):
+			w.last = "the server is busy"
+		case err != nil:
 			return "", err
-		}
-		if done {
+		case done:
 			return text, nil
 		}
 		if !time.Now().Add(waitPoll).Before(w.deadline) {

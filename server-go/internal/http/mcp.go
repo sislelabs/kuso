@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -28,9 +29,16 @@ import (
 
 const (
 	mcpPath = "/mcp"
-	// mcpConcurrent bounds the calls one replica runs at a time, so agents
-	// can't take every in-flight slot from the dashboard.
+	// mcpConcurrent bounds the API requests the tools of one replica run at
+	// a time, so agents can't take every in-flight slot from the dashboard.
+	// A call holds a slot only during such a request: a wait sleeps without.
 	mcpConcurrent = 16
+	// mcpQueue is how long an API request waits for one.
+	mcpQueue = 10 * time.Second
+	// mcpOpen bounds the calls one replica has open, waiting ones included,
+	// and mcpOpenPerToken one token's.
+	mcpOpen         = 512
+	mcpOpenPerToken = 64
 	// mcpPerMinute is the cap on one token's requests.
 	mcpPerMinute = 240
 	// mcpMaxAnswer bounds what one API answer may take in memory.
@@ -49,7 +57,7 @@ func mountMCP(r chi.Router, d Deps) {
 	if base == "" {
 		base = "http://kuso-server"
 	}
-	m := &mcpServer{api: r, audit: d.Audit, logger: d.Logger, slots: make(chan struct{}, mcpConcurrent)}
+	m := &mcpServer{api: r, audit: d.Audit, logger: d.Logger, slots: make(chan struct{}, mcpConcurrent), open: map[string]int{}}
 	m.tools = mcpembed.Handler(version.Version(), base, m.caller)
 	r.Group(func(r chi.Router) {
 		r.Use(mcpGate)
@@ -64,6 +72,10 @@ type mcpServer struct {
 	audit  *audit.Service
 	logger *slog.Logger
 	slots  chan struct{}
+
+	mu    sync.Mutex
+	total int
+	open  map[string]int
 }
 
 // mcpGate takes a bearer token and nothing else. A cookie never
@@ -152,15 +164,36 @@ func (m *mcpServer) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.Body = io.NopCloser(bytes.NewReader(body))
-	select {
-	case m.slots <- struct{}{}:
-		defer func() { <-m.slots }()
-	default:
-		w.Header().Set("Retry-After", "1")
-		httperr.Write(w, http.StatusServiceUnavailable, "too many MCP calls at once, retry shortly")
+	if code, msg := m.enter(key); code != 0 {
+		w.Header().Set("Retry-After", "2")
+		httperr.Write(w, code, msg)
 		return
 	}
+	defer m.leave(key)
 	m.tools.ServeHTTP(w, r)
+}
+
+func (m *mcpServer) enter(key string) (code int, msg string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	switch {
+	case m.open[key] >= mcpOpenPerToken:
+		return http.StatusTooManyRequests, "this token has too many MCP calls open at once, retry shortly"
+	case m.total >= mcpOpen:
+		return http.StatusServiceUnavailable, "too many MCP calls at once, retry shortly"
+	}
+	m.open[key]++
+	m.total++
+	return 0, ""
+}
+
+func (m *mcpServer) leave(key string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.total--
+	if m.open[key]--; m.open[key] <= 0 {
+		delete(m.open, key)
+	}
 }
 
 // caller limits what the tools may do to what the token says: only a scoped
@@ -177,7 +210,7 @@ func (m *mcpServer) caller(r *http.Request) *mcpembed.Caller {
 	return &mcpembed.Caller{
 		Token:     strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")),
 		ReadOnly:  readOnly,
-		Transport: &apiTransport{api: m.api, from: r},
+		Transport: &apiTransport{api: m.api, from: r, slots: m.slots},
 		OnCall:    func(c mcpembed.Call) { m.record(r.Context(), claims, c, readOnly) },
 	}
 }
@@ -222,13 +255,30 @@ func clipArg(s string) string {
 // apiTransport answers a tool's API calls by running them through the
 // router, as the client the MCP request came from.
 type apiTransport struct {
-	api  http.Handler
-	from *http.Request
+	api   http.Handler
+	from  *http.Request
+	slots chan struct{}
 }
 
 func (t *apiTransport) RoundTrip(req *http.Request) (resp *http.Response, err error) {
 	if !strings.HasPrefix(req.URL.Path, "/api/") {
 		return nil, fmt.Errorf("mcp: refusing a request outside the API: %s", req.URL.Path)
+	}
+	if t.slots != nil {
+		queue := time.NewTimer(mcpQueue)
+		defer queue.Stop()
+		select {
+		case t.slots <- struct{}{}:
+			defer func() { <-t.slots }()
+		case <-req.Context().Done():
+			return nil, req.Context().Err()
+		case <-queue.C:
+			const body = `{"error":"the server is busy with other MCP calls, retry shortly"}`
+			return &http.Response{
+				StatusCode: http.StatusServiceUnavailable, Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1,
+				Header: http.Header{"Retry-After": {"1"}}, Body: io.NopCloser(strings.NewReader(body)), Request: req,
+			}, nil
+		}
 	}
 	// Not derived from the request's context, which carries the MCP
 	// request's own route and claims; only its cancellation carries over.

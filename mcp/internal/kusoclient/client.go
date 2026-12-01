@@ -8,6 +8,7 @@ package kusoclient
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -50,6 +51,20 @@ type APIError struct {
 	Status int
 	Path   string
 	Body   string
+}
+
+// Busy reports whether err is the server asking for a retry: over capacity,
+// rate limited or restarting.
+func Busy(err error) bool {
+	var e *APIError
+	if !errors.As(err, &e) {
+		return false
+	}
+	switch e.Status {
+	case http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return true
+	}
+	return false
 }
 
 // errBodyLimit caps how much of a server error body is surfaced in an
