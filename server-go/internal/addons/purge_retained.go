@@ -7,6 +7,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"kuso/server/internal/addonop"
 	"kuso/server/internal/kube"
 )
 
@@ -19,6 +20,16 @@ import (
 func (s *Service) purgeRetainedAddonData(ctx context.Context, ns, project, fqn string) error {
 	if s.Kube == nil || s.Kube.Clientset == nil {
 		return ErrNotFound
+	}
+	ctx, done, err := s.beginOp(ctx, ns, fqn, addonop.Purge, addonop.StartTTL)
+	if err != nil {
+		return err
+	}
+	defer done()
+	if _, err := s.Kube.GetKusoAddon(ctx, ns, fqn); err == nil {
+		return fmt.Errorf("%w: addon %s was created meanwhile", ErrConflict, fqn)
+	} else if !apierrors.IsNotFound(err) {
+		return fmt.Errorf("read addon: %w", err)
 	}
 	pvcs, err := s.retainedPVCsForAddon(ctx, ns, fqn)
 	if err != nil {

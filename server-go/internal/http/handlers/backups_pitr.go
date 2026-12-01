@@ -159,6 +159,8 @@ func (h *BackupsHandler) SetPITR(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusNotFound, err.Error())
 		case errors.Is(err, addons.ErrInvalid):
 			writeErr(w, http.StatusBadRequest, err.Error())
+		case errors.Is(err, addons.ErrConflict):
+			writeErr(w, http.StatusConflict, err.Error())
 		default:
 			h.Logger.Error("pitr: set", "addon", cr.Name, "err", err)
 			writeErr(w, http.StatusInternalServerError, "internal")

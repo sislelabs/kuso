@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
+	"kuso/server/internal/addonop"
 	"kuso/server/internal/audit"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/reconcilehealth"
@@ -45,7 +46,7 @@ func (h *OrphansHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	err := reconcilehealth.DeleteOrphan(ctx, h.Kube, kind, ns, name)
 	switch {
-	case errors.Is(err, reconcilehealth.ErrNotOrphan):
+	case errors.Is(err, reconcilehealth.ErrNotOrphan), errors.Is(err, addonop.ErrBusy):
 		writeErr(w, http.StatusConflict, err.Error())
 		return
 	case apierrors.IsNotFound(err):

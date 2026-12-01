@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,6 +22,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"kuso/server/internal/addonop"
 	"kuso/server/internal/addons"
 	"kuso/server/internal/audit"
 	"kuso/server/internal/backup"
@@ -229,6 +231,11 @@ func (s *Service) Start(ctx context.Context, project, name string, req Request) 
 	if src.Annotations[kube.AnnotationFrozenFor] != "" {
 		return nil, fmt.Errorf("%w: %s is already being upgraded into %s", addons.ErrConflict, name, addons.ShortName(project, src.Annotations[kube.AnnotationFrozenFor]))
 	}
+	ctx, done, err := s.begin(ctx, src.Namespace, addonop.Copy, src.Name)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	if t, err := s.Addons.GetOwned(ctx, project, req.Into); err == nil {
 		st, ok := stateOf(t)
 		if !ok || st.Source != src.Name {
@@ -240,6 +247,11 @@ func (s *Service) Start(ctx context.Context, project, name string, req Request) 
 		if req.To != "" && req.To != t.Spec.Version {
 			return nil, fmt.Errorf("%w: %s runs Postgres %s", addons.ErrConflict, req.Into, t.Spec.Version)
 		}
+		ctx, done, err := s.begin(ctx, t.Namespace, addonop.Copy, t.Name)
+		if err != nil {
+			return nil, err
+		}
+		defer done()
 		return s.transition(ctx, project, t, st.Phase, State{Phase: Starting, Source: src.Name, Job: s.jobName(t.Name), Since: s.now()})
 	} else if !errors.Is(err, addons.ErrNotFound) {
 		return nil, err
@@ -276,6 +288,11 @@ func (s *Service) Switch(ctx context.Context, project, name string) (*View, erro
 	if err != nil {
 		return nil, err
 	}
+	ctx, done, err := s.begin(ctx, target.Namespace, addonop.Switch, src.Name, target.Name)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	blockers, err := s.Addons.UpgradeBlockers(ctx, project, src)
 	if err != nil {
 		return nil, err
@@ -296,11 +313,42 @@ func (s *Service) Rollback(ctx context.Context, project, name string) (*View, er
 	if st.Phase != Switched && st.Phase != Switching {
 		return nil, fmt.Errorf("%w: nothing to roll back: the upgrade is %s", addons.ErrConflict, st.Phase)
 	}
-	if _, err := s.Addons.GetOwned(ctx, project, st.Source); err != nil {
+	src, err := s.Addons.GetOwned(ctx, project, st.Source)
+	if err != nil {
 		return nil, err
 	}
+	ctx, done, err := s.begin(ctx, target.Namespace, addonop.Rollback, src.Name, target.Name)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	next := State{Phase: RollingBack, Source: st.Source, Since: s.now(), Warnings: st.Warnings}
 	return s.transition(ctx, project, target, st.Phase, next)
+}
+
+// begin holds op on every named addon.
+func (s *Service) begin(ctx context.Context, ns string, op addonop.Op, names ...string) (context.Context, func(), error) {
+	slices.Sort(names)
+	var locks []*addonop.Lock
+	done := func() {
+		for _, l := range locks {
+			l.Release(ctx)
+		}
+	}
+	held := ctx
+	for _, n := range names {
+		l, err := addonop.For(s.Kube).Begin(ctx, ns, n, op, addonop.StartTTL)
+		if err != nil {
+			done()
+			if errors.Is(err, addonop.ErrBusy) {
+				err = fmt.Errorf("%w: %w", addons.ErrConflict, err)
+			}
+			return ctx, nil, err
+		}
+		locks = append(locks, l)
+		held = l.Holding(held)
+	}
+	return held, done, nil
 }
 
 func (s *Service) transition(ctx context.Context, project string, target *kube.KusoAddon, from string, next State) (*View, error) {

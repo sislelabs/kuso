@@ -15,6 +15,7 @@ import (
 	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/types"
 
+	"kuso/server/internal/addonop"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/linescan"
 	"kuso/server/internal/podreason"
@@ -283,6 +284,11 @@ func (s *Service) Restart(ctx context.Context, project, addon string) ([]string,
 		}
 		return broken, nil
 	}
+	_, done, err := s.beginOp(ctx, ns, cr.Name, addonop.Restart, addonop.StartTTL)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	patch := fmt.Appendf(nil, `{"spec":{"template":{"metadata":{"annotations":{"kuso.sislelabs.com/restartedAt":%q}}}}}`, time.Now().UTC().Format(time.RFC3339))
 	_, err = s.Kube.Clientset.AppsV1().StatefulSets(ns).Patch(ctx, cr.Name, types.StrategicMergePatchType, patch, metav1.PatchOptions{})
 	if apierrors.IsNotFound(err) {

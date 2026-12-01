@@ -8,6 +8,7 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
+	"kuso/server/internal/addonop"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/pitr"
 )
@@ -18,6 +19,11 @@ import (
 // for cleanup (pitr.Watcher).
 func (s *Service) SetPITR(ctx context.Context, project, name string, enabled bool) (*kube.KusoAddon, error) {
 	ns := s.nsFor(ctx, project)
+	_, done, err := s.beginOp(ctx, ns, addonCRName(project, name), addonop.PITR, addonop.StartTTL)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	updated, err := s.Kube.UpdateKusoAddonWithRetry(ctx, ns, addonCRName(project, name), func(a *kube.KusoAddon) error {
 		if !addonOwnedByProject(a, project) {
 			return fmt.Errorf("%w: addon %s/%s", ErrNotFound, project, name)

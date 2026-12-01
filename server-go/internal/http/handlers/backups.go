@@ -27,6 +27,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
+	"kuso/server/internal/addonop"
 	"kuso/server/internal/addons"
 	"kuso/server/internal/audit"
 	"kuso/server/internal/auth"
@@ -741,21 +742,13 @@ func (h *BackupsHandler) Restore(w http.ResponseWriter, r *http.Request) {
 	//
 	// A project with its own (scoped) key restores through it and gets no
 	// copy of the bucket-wide key (BLOB-R1).
-	release, ok := h.claimRestore(ctx, w, ns, destCR.Name)
+	release, ok := h.beginAddonOp(ctx, w, ns, destCR.Name, addonop.Restore)
 	if !ok {
 		return
 	}
 	defer release()
-	if running, err := h.activeRestore(ctx, ns, destCR.Name, destAddon); err != nil {
-		h.Logger.Error("backup: check running restores", "err", err)
-		writeErr(w, http.StatusBadGateway, err.Error())
-		return
-	} else if running != "" {
-		writeErr(w, http.StatusConflict, fmt.Sprintf("restore job %s is still running against %q; wait for it to finish (or delete it) before starting another", running, destAddon))
-		return
-	}
 	releaseName := destCR.Name
-	jobName := fmt.Sprintf("%s-restore-%d", releaseName, time.Now().Unix())
+	jobName := addonop.JobName(releaseName, "restore", time.Now())
 	credSecret, credCopy, err := h.restoreCredentialSecret(ctx, ns, project, jobName, tenantLoc != nil)
 	if err != nil {
 		if errors.Is(err, addons.ErrNotFound) {

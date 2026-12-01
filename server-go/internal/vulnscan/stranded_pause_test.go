@@ -109,7 +109,7 @@ func TestRolloutRecordsPauseBeforePausing(t *testing.T) {
 		OpenPG: func(context.Context, kube.KusoAddon) *pgControl { return console.control() },
 	}
 	started := time.Now()
-	u.rollout(a, AddonUpdateState{Image: "postgres:16", Latest: newDigest, Status: UpdateUpdating, StartedAt: &started})
+	u.rollout(a, AddonUpdateState{Image: "postgres:16", Latest: newDigest, Status: UpdateUpdating, StartedAt: &started}, nil)
 	if !recordedAtPause {
 		t.Error("the pause was not recorded before PAUSE was sent")
 	}
