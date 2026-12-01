@@ -185,7 +185,7 @@ check_store() {
 # resume_generation: pick up the generation in current.json if it is this
 # addon's, this database system's, and its archived chain has no hole.
 resume_generation() {
-  local st gen segs bases first newest want
+  local st gen segs bases first newest want marked
   s3_get "${PITR_PREFIX}/current.json" "${WORK}/current.json"; st=$?
   if [ ${st} = 1 ]; then return 1; fi
   if [ ${st} = 2 ]; then
@@ -220,7 +220,21 @@ resume_generation() {
   fi
   s3_get "${PITR_PREFIX}/${gen}/watermark.json" "${WORK}/wm.json"; st=$?
   if [ ${st} = 1 ]; then GEN=""; return 1; fi
-  if [ ${st} = 0 ]; then LAST_MARK=$(jstr "${WORK}/wm.json" time); fi
+  if [ ${st} = 0 ]; then
+    LAST_MARK=$(jstr "${WORK}/wm.json" time)
+    # The end of the chain is no hole in the listing, but the mark says it was
+    # there. Broken, and not merely "lost before it was archived": what the
+    # window's end promises can't be restored.
+    marked=$(jstr "${WORK}/wm.json" wal)
+    if is_seg "${marked}" && [ -n "${LAST_SEG}" ] && [[ "${marked}" > "${LAST_SEG}" ]]; then
+      next_seg "${LAST_SEG}" "${SEGSIZE}"; want="${NEXT}"
+      if [ ! -f "${WAL_DIR}/${want}" ]; then
+        still_missing "${gen}" "${want}" || { GEN=""; return 1; }
+        mark_broken "${gen}" "${want}" || return 1
+        new_generation "archived segment ${want} is missing"; return
+      fi
+    fi
+  fi
   log "resuming archive generation ${gen} (last segment ${LAST_SEG:-none})"
 }
 
