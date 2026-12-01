@@ -55,6 +55,9 @@ export function CronRuns({ project, path, canRun }: { project: string; path: str
           </Button>
         )}
       </div>
+      <p className="text-xs text-[var(--text-tertiary)]">
+        A scheduled run that fails is tried twice more, each time from the start. Run now tries once.
+      </p>
       {runs.isPending ? (
         <Skeleton className="h-10 w-full" />
       ) : runs.isError ? (
@@ -64,7 +67,7 @@ export function CronRuns({ project, path, canRun }: { project: string; path: str
       ) : (
         <ul className="divide-y divide-[var(--border-subtle)] rounded-md border border-[var(--border-subtle)]">
           {runs.data.map((r) => (
-            <li key={r.name}>
+            <li key={r.name} className="min-w-0">
               <button
                 type="button"
                 aria-expanded={open === r.name}
@@ -77,6 +80,11 @@ export function CronRuns({ project, path, canRun }: { project: string; path: str
                 />
                 <CronRunChip run={r} />
                 <span className="min-w-0 truncate text-xs text-[var(--text-secondary)]">{cronRunSummary(r)}</span>
+                {r.phase === "Failed" && r.message && (
+                  <span className="min-w-0 flex-1 truncate text-xs text-[var(--error)]" title={r.message}>
+                    {r.message}
+                  </span>
+                )}
               </button>
               {open === r.name && <RunLog project={project} path={path} run={r} />}
             </li>

@@ -1,8 +1,8 @@
 "use client";
 
 import { Clock, MoreHorizontal } from "lucide-react";
-import { describeCron, formatAbsoluteTime } from "@/lib/format-time";
-import { nextRuns } from "@/lib/cron-next";
+import { describeCron } from "@/lib/format-time";
+import { scheduleTitle } from "@/lib/cron-next";
 import { formatCommand } from "@/lib/command";
 import { cn } from "@/lib/utils";
 import { deriveCronStatus, STATUS_TONE } from "@/features/services";
@@ -52,16 +52,9 @@ function shortName(project: string, fqn: string): string {
   return fqn.startsWith(prefix) ? fqn.slice(prefix.length) : fqn;
 }
 
-// The cron's schedule in words with its zone ("Daily at 23:00 UTC"), and
-// a tooltip with the raw expression and the next run in both zones.
+// The cron's schedule in words with its zone ("Daily at 23:00 UTC").
 export function describeSchedule(cron: string): string {
   return describeCron(cron);
-}
-
-export function scheduleTitle(cron: string): string {
-  const next = nextRuns(cron, 1)[0];
-  if (!next) return cron;
-  return `${cron} · next run ${formatAbsoluteTime(next, { timeZone: "UTC" })} (${formatAbsoluteTime(next)} your time)`;
 }
 
 // summary returns a one-line "what does this cron actually do" hint
@@ -107,7 +100,7 @@ export function CronNode({ id, data }: { id: string; data: CronNodeData }) {
       tabIndex={data.__tabIndex ?? -1}
       role="group"
       aria-roledescription="cron job"
-      aria-label={`${displayName}, ${suspended ? "paused" : describeSchedule(schedule)}`}
+      aria-label={`${displayName}, ${status.label}, ${suspended ? "paused" : describeSchedule(schedule)}`}
       onContextMenu={data.__onContext}
       style={{ width: smallNodeWidth(displayName, CRON_NODE_CHROME) }}
       className={cn(
@@ -152,7 +145,7 @@ export function CronNode({ id, data }: { id: string; data: CronNodeData }) {
         <span className="flex min-w-0 items-center gap-1.5" title={scheduleTitle(schedule)}>
           <span aria-hidden className={cn("h-1.5 w-1.5 shrink-0 rounded-full", tone.dot)} />
           <span className="truncate">
-            {suspended ? "Paused · " : ""}
+            {suspended ? "Paused · " : status.label === "Last run failed" ? "Last run failed · " : ""}
             {describeSchedule(schedule)}
           </span>
         </span>
