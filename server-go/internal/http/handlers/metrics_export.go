@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"time"
 
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
 	"kuso/server/internal/drains"
 	"kuso/server/internal/kube"
 )
@@ -122,28 +124,26 @@ func (h *MetricsExportHandler) envRefs(ctx context.Context) ([]drains.EnvRef, er
 			}
 		}
 	}
-	var envs []kube.KusoEnvironment
+	var out []drains.EnvRef
 	for _, ns := range scan {
-		got, err := h.Kube.ListKusoEnvironments(ctx, ns)
+		err := h.Kube.EachCR(ctx, kube.GVREnvironments, ns, func(u *unstructured.Unstructured) {
+			project, _, _ := unstructured.NestedString(u.Object, "spec", "project")
+			service, _, _ := unstructured.NestedString(u.Object, "spec", "service")
+			ns := nsOf[project]
+			if ns == "" {
+				ns = h.Namespace
+			}
+			out = append(out, drains.EnvRef{
+				Namespace: ns, Name: u.GetName(), Project: project,
+				Service: drains.ShortService(project, service),
+			})
+		})
 		if err != nil {
 			if ns == h.Namespace {
 				return nil, err
 			}
 			h.logger().Debug("metrics export: list envs", "namespace", ns, "err", err)
-			continue
 		}
-		envs = append(envs, got...)
-	}
-	out := make([]drains.EnvRef, 0, len(envs))
-	for _, e := range envs {
-		ns := nsOf[e.Spec.Project]
-		if ns == "" {
-			ns = h.Namespace
-		}
-		out = append(out, drains.EnvRef{
-			Namespace: ns, Name: e.Name, Project: e.Spec.Project,
-			Service: drains.ShortService(e.Spec.Project, e.Spec.Service),
-		})
 	}
 	return out, nil
 }

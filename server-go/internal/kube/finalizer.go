@@ -9,6 +9,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 )
@@ -38,24 +39,32 @@ var helmUninstallFinalizers = []string{
 // inspected. Errors on individual CRs are logged via an optional
 // logger but don't abort the sweep.
 func (c *Client) CleanupStuckHelmFinalizers(ctx context.Context, namespace string, gvr schema.GroupVersionResource, log func(msg string, kv ...any)) (released, inspected int, err error) {
-	items, listErr := c.Dynamic.Resource(gvr).Namespace(namespace).List(ctx, metav1.ListOptions{})
+	var deleting []string
+	listErr := c.EachCR(ctx, gvr, namespace, func(u *unstructured.Unstructured) {
+		inspected++
+		if u.GetDeletionTimestamp() != nil {
+			deleting = append(deleting, u.GetName())
+		}
+	})
 	if listErr != nil {
 		return 0, 0, fmt.Errorf("kube: list %s for finalizer sweep: %w", gvr.Resource, listErr)
 	}
-	for i := range items.Items {
-		obj := &items.Items[i]
-		inspected++
-		if obj.GetDeletionTimestamp() == nil {
+	for _, name := range deleting {
+		obj, getErr := c.Dynamic.Resource(gvr).Namespace(namespace).Get(ctx, name, metav1.GetOptions{})
+		if getErr != nil {
+			if log != nil && !apierrors.IsNotFound(getErr) {
+				log("finalizer sweep: get failed", "ns", namespace, "name", name, "err", getErr)
+			}
 			continue
 		}
 		fins := obj.GetFinalizers()
-		if !containsAnyString(fins, helmUninstallFinalizers) {
+		if obj.GetDeletionTimestamp() == nil || !containsAnyString(fins, helmUninstallFinalizers) {
 			continue
 		}
 		// Helm release secrets are named `sh.helm.release.v1.<release>.v<revision>`.
 		// We match prefix because we don't track revisions here.
 		secrets, secErr := c.Clientset.CoreV1().Secrets(namespace).List(ctx, metav1.ListOptions{
-			FieldSelector: "type=helm.sh/release.v1",
+			FieldSelector: "type=helm.sh/release.v1", LabelSelector: "owner=helm,name=" + name,
 		})
 		if secErr != nil {
 			if log != nil {

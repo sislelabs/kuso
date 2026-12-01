@@ -10,9 +10,7 @@ import (
 )
 
 // secretNameList lists a namespace's Secret names at most once per delete
-// cascade. Finding "<env>-tls-extra-*" needs a prefix match, and a full
-// Secret LIST (data included) per env was N lists of the busiest namespace
-// for an N-env project or env group.
+// cascade: finding "<env>-tls-extra-*" needs a prefix match.
 type secretNameList struct {
 	once  sync.Once
 	names []string
@@ -34,14 +32,14 @@ func (s *Service) secretNamesIn(ctx context.Context, ns string) ([]string, error
 		l = &secretNameList{}
 	}
 	l.once.Do(func() {
-		secs, err := s.Kube.Clientset.CoreV1().Secrets(ns).List(ctx, metav1.ListOptions{})
+		secs, err := s.Kube.SecretsMeta(ctx, ns)
 		if err != nil {
 			l.err = err
 			return
 		}
-		l.names = make([]string, 0, len(secs.Items))
-		for i := range secs.Items {
-			l.names = append(l.names, secs.Items[i].Name)
+		l.names = make([]string, 0, len(secs))
+		for _, sec := range secs {
+			l.names = append(l.names, sec.Name)
 		}
 	})
 	return l.names, l.err

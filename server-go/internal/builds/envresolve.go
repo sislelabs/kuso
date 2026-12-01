@@ -129,7 +129,7 @@ func (s *Service) DefaultBranchFor(ctx context.Context, project, service string)
 // LiveServiceBranches maps the short name of each service that currently
 // exists in project to the branch its production env deploys.
 func (s *Service) LiveServiceBranches(ctx context.Context, project string) (map[string]string, error) {
-	svcs, err := s.Kube.ListKusoServices(ctx, s.nsFor(ctx, project))
+	svcs, err := s.Kube.ListProjectServices(ctx, s.nsFor(ctx, project), project)
 	if err != nil {
 		return nil, fmt.Errorf("list services: %w", err)
 	}

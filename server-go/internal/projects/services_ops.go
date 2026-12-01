@@ -1736,7 +1736,7 @@ func (s *Service) deleteServiceWith(ctx context.Context, project, service string
 			tokens = append(tokens, r.TokenSecret)
 		}
 		for _, tok := range tokens {
-			inUse, uerr := s.repoTokenReferencedElsewhere(ctx, ns, tok, fqnSelf)
+			inUse, uerr := s.repoTokenReferencedElsewhere(ctx, ns, project, tok, fqnSelf)
 			if uerr != nil {
 				if firstErr == nil {
 					firstErr = uerr
@@ -1778,16 +1778,16 @@ func (s *Service) deleteServiceWith(ctx context.Context, project, service string
 // too for CRs written before that was consistent. Lists live, like
 // deleteProjectCRs.
 func (s *Service) deleteServiceCRs(ctx context.Context, gvr schema.GroupVersionResource, ns, project, fqn string) error {
-	list, err := s.Kube.Dynamic.Resource(gvr).Namespace(ns).List(ctx, metav1.ListOptions{})
+	items, err := s.Kube.LiveProjectCRs(ctx, gvr, ns, project)
 	if err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil
 		}
-		return fmt.Errorf("list %s: %w", gvr.Resource, err)
+		return err
 	}
 	short := strings.TrimPrefix(fqn, project+"-")
-	for i := range list.Items {
-		item := &list.Items[i]
+	for i := range items {
+		item := &items[i]
 		specProject, _, _ := unstructured.NestedString(item.Object, "spec", "project")
 		specService, _, _ := unstructured.NestedString(item.Object, "spec", "service")
 		if specProject != project || (specService != fqn && specService != short) {
@@ -2336,7 +2336,7 @@ func (s *Service) buildServiceResolver(ctx context.Context, project, ns, caller 
 	// host" rather than failing SetEnv outright.
 	type svcGroup struct{ svc, group string }
 	envByServiceGroup := make(map[svcGroup]*kube.KusoEnvironment, len(services))
-	if envs, err := s.Kube.ListKusoEnvironments(ctx, ns); err == nil {
+	if envs, err := s.Kube.ListProjectEnvironments(ctx, ns, project); err == nil {
 		for i := range envs {
 			envByServiceGroup[svcGroup{envs[i].Spec.Service, envs[i].Labels[kube.LabelEnv]}] = &envs[i]
 		}
@@ -3858,22 +3858,31 @@ func repoTokenSecretName(project, service string) string {
 }
 
 // repoTokenReferencedElsewhere reports whether any KusoService in ns other
-// than exceptFQN points spec.repo.tokenSecret at name. Lists live: a stale
-// cache here would delete a token production still clones with.
-func (s *Service) repoTokenReferencedElsewhere(ctx context.Context, ns, name, exceptFQN string) (bool, error) {
-	list, err := s.Kube.Dynamic.Resource(kube.GVRServices).Namespace(ns).List(ctx, metav1.ListOptions{})
+// than exceptFQN points spec.repo.tokenSecret at name. The project's are read
+// live: a stale cache here would delete a token production still clones with.
+func (s *Service) repoTokenReferencedElsewhere(ctx context.Context, ns, project, name, exceptFQN string) (bool, error) {
+	uses := false
+	see := func(u *unstructured.Unstructured) {
+		if u.GetName() == exceptFQN {
+			return
+		}
+		if tok, _, _ := unstructured.NestedString(u.Object, "spec", "repo", "tokenSecret"); tok == name {
+			uses = true
+		}
+	}
+	items, err := s.Kube.LiveProjectCRs(ctx, kube.GVRServices, ns, project)
 	if err != nil {
 		return false, fmt.Errorf("list services for repo token %s: %w", name, err)
 	}
-	for i := range list.Items {
-		if list.Items[i].GetName() == exceptFQN {
-			continue
-		}
-		if tok, _, _ := unstructured.NestedString(list.Items[i].Object, "spec", "repo", "tokenSecret"); tok == name {
-			return true, nil
-		}
+	for i := range items {
+		see(&items[i])
 	}
-	return false, nil
+	// Other projects are refused this project's Secrets; one that has it
+	// anyway had it for long.
+	if err := s.Kube.EachCR(ctx, kube.GVRServices, ns, see); err != nil {
+		return false, fmt.Errorf("list services for repo token %s: %w", name, err)
+	}
+	return uses, nil
 }
 
 func (s *Service) deleteRepoTokenSecret(ctx context.Context, ns, project, service string) error {

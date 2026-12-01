@@ -194,18 +194,16 @@ func (h *CronsHandler) RunLogs(w http.ResponseWriter, r *http.Request) {
 // jobsOwnedBy lists the Jobs a CronJob owns, scheduled and manual, newest
 // first.
 func jobsOwnedBy(ctx context.Context, cs kubernetes.Interface, ns, cronJob string) ([]batchv1.Job, error) {
-	list, err := cs.BatchV1().Jobs(ns).List(ctx, metav1.ListOptions{})
-	if err != nil {
-		return nil, fmt.Errorf("list jobs: %w", err)
-	}
-	out := list.Items[:0]
-	for _, j := range list.Items {
+	var out []batchv1.Job
+	if err := kube.EachJob(ctx, cs, ns, func(j *batchv1.Job) {
 		for _, o := range j.OwnerReferences {
 			if o.Kind == "CronJob" && o.Name == cronJob {
-				out = append(out, j)
+				out = append(out, *j)
 				break
 			}
 		}
+	}); err != nil {
+		return nil, err
 	}
 	newestJobsFirst(out)
 	return out, nil

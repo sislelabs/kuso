@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"regexp"
 	"time"
@@ -20,15 +19,13 @@ import (
 // addonJobs lists the backup, restore and drill Jobs of one addon the
 // cluster still keeps, newest first.
 func (h *BackupsHandler) addonJobs(ctx context.Context, ns, crName string) ([]batchv1.Job, []JobRun, error) {
-	list, err := h.Kube.Clientset.BatchV1().Jobs(ns).List(ctx, metav1.ListOptions{})
-	if err != nil {
-		return nil, nil, fmt.Errorf("list jobs: %w", err)
-	}
 	var jobs []batchv1.Job
-	for _, j := range list.Items {
-		if addonJobKind(&j, crName) != "" {
-			jobs = append(jobs, j)
+	if err := kube.EachJob(ctx, h.Kube.Clientset, ns, func(j *batchv1.Job) {
+		if addonJobKind(j, crName) != "" {
+			jobs = append(jobs, *j)
 		}
+	}); err != nil {
+		return nil, nil, err
 	}
 	newestJobsFirst(jobs)
 	runs := make([]JobRun, len(jobs))

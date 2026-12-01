@@ -824,7 +824,7 @@ func PlanFor(ctx context.Context, k *kube.Client, namespace string, f *File) (*P
 	for _, s := range f.Services {
 		desiredSvcs[s.Name] = s
 	}
-	liveSvcs, err := k.ListKusoServices(ctx, namespace)
+	liveSvcs, err := k.ListProjectServices(ctx, namespace, f.Project)
 	if err != nil {
 		return nil, fmt.Errorf("list services: %w", err)
 	}
@@ -838,7 +838,7 @@ func PlanFor(ctx context.Context, k *kube.Client, namespace string, f *File) (*P
 		plan.Warnings = append(plan.Warnings, fmt.Sprintf("service:%s: tls: false has no effect on %s: kuso always serves public hostnames over HTTPS", name, strings.Join(hosts, ", ")))
 	}
 	envs := newEnvDiffer(ctx, k, namespace, f.Project, projectSvcs)
-	liveAddons, err := k.ListKusoAddons(ctx, namespace)
+	liveAddons, err := k.ListProjectAddons(ctx, namespace, f.Project)
 	if err != nil {
 		return nil, fmt.Errorf("list addons: %w", err)
 	}
@@ -981,7 +981,7 @@ func PlanFor(ctx context.Context, k *kube.Client, namespace string, f *File) (*P
 	for _, c := range f.Crons {
 		desiredCrons[c.Name] = c
 	}
-	liveCrons, err := k.ListKusoCrons(ctx, namespace)
+	liveCrons, err := k.ListProjectCrons(ctx, namespace, f.Project)
 	if err != nil {
 		return nil, fmt.Errorf("list crons: %w", err)
 	}

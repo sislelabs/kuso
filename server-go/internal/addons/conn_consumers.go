@@ -9,6 +9,7 @@ import (
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 
 	"kuso/server/internal/kube"
@@ -41,7 +42,9 @@ func connDataEqual(a, b map[string][]byte) bool {
 // resolve those at container start. Best-effort: a failed roll is logged
 // and the caller's write still stands.
 func (s *Service) restartConnConsumers(ctx context.Context, ns, connName string) {
-	envs, err := s.Kube.ListKusoEnvironments(ctx, ns)
+	envs, err := s.Kube.ListKusoEnvironmentsFiltered(ctx, ns, "", func(u *unstructured.Unstructured) bool {
+		return mentions(u.Object["spec"], connName)
+	})
 	if err != nil {
 		slog.Default().Warn("addons: list envs to restart conn consumers", "conn", connName, "err", err)
 		return
@@ -56,6 +59,23 @@ func (s *Service) restartConnConsumers(ctx context.Context, ns, connName string)
 			slog.Default().Warn("addons: restart conn consumer", "env", e.Name, "conn", connName, "err", err)
 		}
 	}
+}
+
+// mentions reports whether s is one of the strings in v.
+func mentions(v any, s string) bool {
+	switch v := v.(type) {
+	case string:
+		return v == s
+	case []any:
+		return slices.ContainsFunc(v, func(x any) bool { return mentions(x, s) })
+	case map[string]any:
+		for _, x := range v {
+			if mentions(x, s) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func envReadsConn(envFrom []string, vars []kube.KusoEnvVar, connName string) bool {

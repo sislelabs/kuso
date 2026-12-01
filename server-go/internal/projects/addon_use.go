@@ -27,7 +27,7 @@ func (s *Service) ProductionAddons(ctx context.Context, project string) (map[str
 	if err != nil {
 		return nil, fmt.Errorf("list envs: %w", err)
 	}
-	crons, err := s.Kube.ListKusoCrons(ctx, ns)
+	crons, err := s.Kube.ListProjectCrons(ctx, ns, project)
 	if err != nil {
 		return nil, fmt.Errorf("list crons: %w", err)
 	}

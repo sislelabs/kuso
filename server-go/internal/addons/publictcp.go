@@ -28,6 +28,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 
 	"kuso/server/internal/kube"
@@ -365,19 +366,19 @@ func (s *Service) DisablePublicTCP(ctx context.Context, project, name string) er
 // lags the port the previous allocation just wrote, so two enables in
 // quick succession both picked the same lowest free port.
 func (s *Service) usedPublicTCPPorts(ctx context.Context) (map[int32]bool, error) {
-	raw, err := s.Kube.Dynamic.Resource(kube.GVRAddons).Namespace("").List(ctx, metav1.ListOptions{})
-	if err != nil {
-		return nil, fmt.Errorf("list addons: %w", err)
-	}
 	used := map[int32]bool{}
-	for i := range raw.Items {
+	err := s.Kube.EachLive(ctx, kube.GVRAddons, "", func(u *unstructured.Unstructured) error {
 		var a kube.KusoAddon
-		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(raw.Items[i].Object, &a); err != nil {
-			return nil, fmt.Errorf("decode addon %s: %w", raw.Items[i].GetName(), err)
+		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(u.Object, &a); err != nil {
+			return fmt.Errorf("decode addon %s: %w", u.GetName(), err)
 		}
 		if pt := a.Spec.PublicTCP; pt != nil && pt.Port > 0 {
 			used[pt.Port] = true
 		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	return used, nil
 }

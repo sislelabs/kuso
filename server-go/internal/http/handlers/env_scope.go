@@ -254,7 +254,7 @@ func addonEnvTargets(k *kube.Client, homeNS, project, addon string) func(context
 				labels = append(labels, envs[i].Labels[kube.LabelEnv])
 			}
 		}
-		crons, err := k.ListKusoCrons(ctx, ns)
+		crons, err := k.ListProjectCrons(ctx, ns, project)
 		if err != nil {
 			return nil, err
 		}
