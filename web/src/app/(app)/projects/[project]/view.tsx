@@ -280,6 +280,7 @@ export function ProjectDetailView() {
   if (project.isPending || !addons.isFetched) {
     return (
       <div className="p-6 lg:p-8">
+        <h1 className="sr-only">{projectName}</h1>
         <Skeleton className="mb-4 h-8 w-48" />
         <Skeleton className="h-64 w-full" />
       </div>
@@ -293,6 +294,7 @@ export function ProjectDetailView() {
   if (project.isError) {
     return (
       <div className="space-y-3 p-6 lg:p-8">
+        <h1 className="sr-only">{projectName}</h1>
         <QueryErrorState what={`the project ${projectName}`} error={project.error} onRetry={() => void project.refetch()} />
         <Link href="/projects" className="text-xs text-[var(--text-secondary)] underline-offset-2 hover:underline">
           Back to projects

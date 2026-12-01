@@ -378,7 +378,10 @@ export function ProjectSettingsView() {
                     </option>
                   ))}
                   {form.installationId > 0 && !(installations.data ?? []).some((i) => i.id === form.installationId) && (
-                    <option value={form.installationId}>#{form.installationId} (not visible to kuso)</option>
+                    <option value={form.installationId}>
+                      #{form.installationId}
+                      {installations.isSuccess ? " (not visible to kuso)" : installations.isError ? " (couldn't load installations)" : ""}
+                    </option>
                   )}
                 </Select>
               </Field>

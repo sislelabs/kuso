@@ -1,5 +1,6 @@
 "use client";
 
+import { Labeled } from "@/components/ui/labeled";
 import { SettingsPage } from "@/components/settings/SettingsPage";
 import { SettingsNotice, SettingsSelect } from "@/components/settings/SettingsSection";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -1823,13 +1824,14 @@ function NewKeyForm({ onCreated }: { onCreated: (k: SSHKey) => void }) {
   });
   return (
     <div className="mt-2 space-y-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-2">
-      <Input
-        value={name}
-        onChange={(e) => setName(e.target.value)}
-        aria-label="Key name"
-        placeholder="key name (e.g. workers-eu)"
-        className="h-7 text-xs"
-      />
+      <Labeled label="Key name">
+        <Input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="e.g. workers-eu"
+          className="h-7 text-xs"
+        />
+      </Labeled>
       <button
         type="button"
         onClick={() => setAdvanced((v) => !v)}
@@ -1839,29 +1841,32 @@ function NewKeyForm({ onCreated }: { onCreated: (k: SSHKey) => void }) {
       </button>
       {advanced && (
         <>
-          <textarea
-            value={publicKey}
-            onChange={(e) => setPublicKey(e.target.value)}
-            aria-label="Public key"
-            placeholder="ssh-ed25519 AAAA… user@host"
-            spellCheck={false}
-            rows={2}
-            className="block w-full rounded-md border bg-[var(--bg-primary)] p-2 font-mono text-xs"
-          />
-          <textarea
-            value={privateKey}
-            onChange={(e) => setPrivateKey(e.target.value)}
-            aria-label="Private key"
-            placeholder="-----BEGIN OPENSSH PRIVATE KEY-----&#10;…"
-            spellCheck={false}
-            rows={4}
-            className="block w-full rounded-md border bg-[var(--bg-primary)] p-2 font-mono text-xs"
-          />
+          <Labeled label="Public key">
+            <textarea
+              value={publicKey}
+              onChange={(e) => setPublicKey(e.target.value)}
+              placeholder="ssh-ed25519 AAAA… user@host"
+              spellCheck={false}
+              rows={2}
+              className="block w-full rounded-md border bg-[var(--bg-primary)] p-2 font-mono text-xs"
+            />
+          </Labeled>
+          <Labeled label="Private key">
+            <textarea
+              value={privateKey}
+              onChange={(e) => setPrivateKey(e.target.value)}
+              placeholder="-----BEGIN OPENSSH PRIVATE KEY-----&#10;…"
+              spellCheck={false}
+              rows={4}
+              className="block w-full rounded-md border bg-[var(--bg-primary)] p-2 font-mono text-xs"
+            />
+          </Labeled>
         </>
       )}
       <Button
         size="sm"
         disabled={!name.trim() || create.isPending || (advanced && (!publicKey.trim() || !privateKey.trim()))}
+        disabledReason={create.isPending ? undefined : !name.trim() ? "Enter a key name" : "Paste both keys"}
         onClick={() => create.mutate()}
       >
         {create.isPending ? "Creating…" : advanced ? "Save key" : "Generate"}
@@ -2398,7 +2403,7 @@ function PendingBootstrapTokensCard() {
             key={t.jtiHash}
             className="flex flex-wrap items-center justify-between gap-2 rounded bg-[var(--bg-primary)] p-2 font-mono text-xs"
           >
-            <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="min-w-0 flex-1 basis-52 space-y-0.5">
               <div className="truncate text-[var(--text-secondary)]">
                 <span className="font-sans text-[var(--text-tertiary)]">Prefix</span>{" "}
                 <span>{t.jtiPrefix}…</span>

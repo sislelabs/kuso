@@ -3,7 +3,7 @@
 import { Switch } from "@/components/ui/switch";
 import { SettingsPage } from "@/components/settings/SettingsPage";
 import { SettingsNotice } from "@/components/settings/SettingsSection";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -536,6 +536,7 @@ function AdditionalServers() {
   });
 
   const [showAdd, setShowAdd] = useState(false);
+  const registerRef = useRef<HTMLButtonElement>(null);
   const [newName, setNewName] = useState("");
   const [newDSN, setNewDSN] = useState("");
   const [pendingUnregister, setPendingUnregister] = useState<string | null>(null);
@@ -601,7 +602,7 @@ function AdditionalServers() {
           </p>
         </div>
         {!showAdd && (
-          <Button size="sm" variant="ghost" onClick={() => setShowAdd(true)} className="shrink-0">
+          <Button ref={registerRef} size="sm" variant="ghost" onClick={() => setShowAdd(true)} className="shrink-0">
             <Plus className="h-3.5 w-3.5" />
             Register
           </Button>
@@ -669,6 +670,7 @@ function AdditionalServers() {
             </label>
             <Input
               id="add-server-name"
+              autoFocus
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
               placeholder="analytics-pg"
@@ -714,6 +716,7 @@ function AdditionalServers() {
                 setShowAdd(false);
                 setNewName("");
                 setNewDSN("");
+                requestAnimationFrame(() => registerRef.current?.focus());
               }}
               disabled={register.isPending}
             >
@@ -723,6 +726,9 @@ function AdditionalServers() {
               size="sm"
               type="submit"
               disabled={!newName.trim() || !newDSN.trim() || register.isPending || !list.isSuccess}
+              disabledReason={
+                register.isPending ? undefined : !newName.trim() ? "Enter a name" : !newDSN.trim() ? "Enter the DSN" : "The registered servers haven't loaded"
+              }
             >
               <Plus className="h-3.5 w-3.5" />
               {register.isPending ? "Registering…" : "Register"}

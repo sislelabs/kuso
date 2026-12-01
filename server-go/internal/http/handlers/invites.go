@@ -240,11 +240,26 @@ func (h *InvitesHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	inv.Projects = req.Projects
 	auditAccess(r.Context(), h.Audit, "critical", "invite.create", "invite/"+inv.ID,
-		fmt.Sprintf("created invite (max uses %d, projects %v)", req.MaxUses, req.Projects))
+		inviteAuditMessage(req.MaxUses, req.Projects))
 	writeJSON(w, http.StatusCreated, createInviteResponse{
 		Invite: *inv,
 		URL:    inviteURL(r, token),
 	})
+}
+
+func inviteAuditMessage(maxUses int, projects []db.InviteProject) string {
+	msg := "created an invite for one sign-up"
+	if maxUses != 1 {
+		msg = fmt.Sprintf("created an invite for up to %d sign-ups", maxUses)
+	}
+	if len(projects) == 0 {
+		return msg
+	}
+	names := make([]string, len(projects))
+	for i, p := range projects {
+		names[i] = p.Project
+	}
+	return msg + " to " + strings.Join(names, ", ")
 }
 
 // inviteURL returns the public link for an invite. Uses the request's

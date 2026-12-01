@@ -161,7 +161,7 @@ export function AutoDeployBanner({
         className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-[var(--warning)]/40 bg-[var(--warning-subtle)] px-3 py-2.5 text-sm"
       >
         <PauseCircle aria-hidden className="h-4 w-4 shrink-0 text-[var(--warning)]" />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-52">
           <p className="font-medium text-[var(--text-primary)]">Auto-deploy paused</p>
           <p className="mt-0.5 text-xs leading-relaxed text-[var(--text-secondary)]">
             Pushes to <span className="font-mono">{state.branch}</span> on <span className="font-mono">{state.repo}</span>{" "}

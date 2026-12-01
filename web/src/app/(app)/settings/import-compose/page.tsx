@@ -165,7 +165,7 @@ export default function ImportComposePage() {
           title="Compose file"
           footerHint="Preview converts the file without creating anything."
           footer={
-            <Button type="submit" size="sm" disabled={preview.isPending || !composeText.trim()}>
+            <Button type="submit" size="sm" disabled={preview.isPending || !composeText.trim()} disabledReason={preview.isPending ? undefined : "Paste or upload a compose file first"}>
               {preview.isPending ? "Converting…" : "Preview import"}
             </Button>
           }

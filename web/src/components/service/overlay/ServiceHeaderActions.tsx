@@ -16,6 +16,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import {
+  buildBlock,
   buildTriggerMessage,
   useBuilds,
   useRestartService,
@@ -34,6 +35,7 @@ import { envGroupName, isProductionGroup } from "@/lib/env-group";
 import { cn } from "@/lib/utils";
 import type { KusoEnvironment } from "@/types/projects";
 import type { FixFirst } from "../workspace/fixFirst";
+import { servicePageHref } from "../workspace/hrefs";
 import { PromoteControl } from "./PromoteControl";
 import { useRolloutRevert } from "./rolloutRevert";
 import { STOPS_FIRST_NOTE, stopsFirst } from "@/lib/rollout-gap";
@@ -77,6 +79,7 @@ export function useRedeploy(project: string, service: string, env?: KusoEnvironm
     env?.spec?.branch || svc.data?.spec.repo?.defaultBranch || proj.data?.project.spec.defaultRepo?.defaultBranch || "";
   const gap = stopsFirst(env?.spec.volumes);
   const repoUrl = svc.data?.spec.repo?.url || proj.data?.project.spec.defaultRepo?.url;
+  const blocked = buildBlock(svc.data?.spec, proj.data ? (proj.data.project.spec.defaultRepo?.url ?? "") : undefined);
   // "Deploy" until something has gone live, "Redeploy" after.
   // Same reading as the overlay's first-run state: a worker that reuses
   // another service's image has no builds of its own but has run.
@@ -134,6 +137,7 @@ export function useRedeploy(project: string, service: string, env?: KusoEnvironm
     verb,
     explain: EXPLAIN.redeploy(branch || "the default branch", gap),
     isImage: svc.data?.spec.runtime === "image",
+    blocked,
   };
 }
 
@@ -251,7 +255,7 @@ export function ServiceHeaderActions({
           {fix.label}
         </Button>
       )}
-      {redeploy.isImage && !hideDeploy && (
+      {redeploy.blocked?.kind === "image" && !hideDeploy && (
         <DeployImageControl
           project={project}
           service={service}
@@ -262,14 +266,28 @@ export function ServiceHeaderActions({
         />
       )}
       {!svcSpec?.fromService && <PromoteControl project={project} service={service} env={env} canWrite={canDeploy} />}
+      {redeploy.blocked?.kind === "worker" && redeploy.blocked.source && (
+        <Explained label={`Runs ${redeploy.blocked.source}'s image`} explain={redeploy.blocked.reason}>
+          <Button
+            size="sm"
+            variant="secondary"
+            className="h-7 px-2.5 text-xs"
+            nativeButton={false}
+            render={<Link href={servicePageHref(project, redeploy.blocked.source, { env: group })} />}
+          >
+            <Package className="h-3 w-3" />
+            Open {redeploy.blocked.source}
+          </Button>
+        </Explained>
+      )}
       {/* A missing branch fails every build: no Redeploy until it's changed. */}
-      {!redeploy.isImage && !hideDeploy && fix?.id !== "branch" && (
-        <Explained label={redeploy.verb} explain={canDeploy ? redeploy.explain : NO_ACCESS}>
+      {redeploy.blocked?.kind !== "image" && redeploy.blocked?.kind !== "worker" && !hideDeploy && fix?.id !== "branch" && (
+        <Explained label={redeploy.verb} explain={!canDeploy ? NO_ACCESS : (redeploy.blocked?.reason ?? redeploy.explain)}>
           <Button
             size="sm"
             variant={fix || revertFirst ? "secondary" : undefined}
             onClick={redeploy.request}
-            disabled={!canDeploy || redeploy.pending}
+            disabled={!canDeploy || redeploy.pending || !!redeploy.blocked}
             // Phones keep the bar to Revert and the fix while it's failing.
             className={cn("h-7 px-2.5 text-xs", revertFirst && "max-sm:hidden")}
           >

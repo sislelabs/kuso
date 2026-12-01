@@ -2,6 +2,7 @@
 
 import { addonReaders } from "@/features/addons/readers";
 import { useEnvironments } from "@/features/projects";
+import { Labeled } from "@/components/ui/labeled";
 import { Select } from "@/components/ui/select";
 import { useEffect, useState } from "react";
 import { useQueryClient, useMutation } from "@tanstack/react-query";
@@ -631,32 +632,35 @@ function ExternalSummarySection({
             </span>
           </label>
           {form.enabled && (
-            <div className="flex flex-wrap items-center gap-2 pl-5">
-              <Input
-                value={form.host}
-                onChange={(e) => setForm({ ...form, host: e.target.value })}
-                placeholder="db.provider.com"
-                aria-label="Provider host"
-                spellCheck={false}
-                className="h-7 min-w-0 flex-1 font-mono text-xs"
-              />
-              <Input
-                type="number"
-                value={form.port}
-                onChange={(e) => setForm({ ...form, port: e.target.value })}
-                placeholder="5432"
-                aria-label="Provider port"
-                className="h-7 w-20 font-mono text-xs"
-              />
-              <Input
-                type="number"
-                value={form.poolSize}
-                onChange={(e) => setForm({ ...form, poolSize: e.target.value })}
-                placeholder="25"
-                aria-label="Pool size"
-                title="Pool size (server connections per db/user)"
-                className="h-7 w-20 font-mono text-xs"
-              />
+            <div className="flex flex-wrap items-end gap-2 pl-5">
+              <Labeled label="Provider host" className="min-w-40 flex-1">
+                <Input
+                  value={form.host}
+                  onChange={(e) => setForm({ ...form, host: e.target.value })}
+                  placeholder="db.provider.com"
+                  spellCheck={false}
+                  className="h-7 font-mono text-xs"
+                />
+              </Labeled>
+              <Labeled label="Port">
+                <Input
+                  type="number"
+                  value={form.port}
+                  onChange={(e) => setForm({ ...form, port: e.target.value })}
+                  placeholder="5432"
+                  className="h-7 w-20 font-mono text-xs"
+                />
+              </Labeled>
+              <Labeled label="Pool size">
+                <Input
+                  type="number"
+                  value={form.poolSize}
+                  onChange={(e) => setForm({ ...form, poolSize: e.target.value })}
+                  placeholder="25"
+                  title="Server connections per database and user"
+                  className="h-7 w-20 font-mono text-xs"
+                />
+              </Labeled>
             </div>
           )}
           <div className="flex justify-end gap-2">

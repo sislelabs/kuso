@@ -223,7 +223,7 @@ function UsageBody({ data, windowDays }: { data: ProjectUsageResponse; windowDay
         />
         <Card
           label="Memory, next 30 days"
-          big={`≈${qty(memGBHours)} GB-hours`}
+          big={`${approx(qty(memGBHours))} GB-hours`}
           hint={`About ${qty(memGBHours / HOURS_IN_30_DAYS)} GB in use on average, at the current rate`}
           icon={<MemoryStick className="h-4 w-4" />}
         />
@@ -327,7 +327,7 @@ function AggregateRow({
     <div className="flex flex-wrap items-center gap-3 rounded-md border border-dashed border-[var(--border-subtle)] px-4 py-3 sm:flex-nowrap">
       <span className="w-3.5 shrink-0" aria-hidden />
       {icon}
-      <span className="min-w-0 flex-1">
+      <span className="min-w-0 flex-1 basis-40">
         <span className="block text-sm font-medium text-[var(--text-primary)]">{title}</span>
         <span className="block text-xs text-[var(--text-tertiary)]">{detail}</span>
       </span>
@@ -377,7 +377,7 @@ function ProjectTable({
                 <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-tertiary)]" />
               )}
               <Folder className="h-4 w-4 shrink-0 text-[var(--text-tertiary)]" />
-              <span className="min-w-0 flex-1 font-mono text-sm font-medium [overflow-wrap:anywhere]">
+              <span className="min-w-0 flex-1 basis-40 font-mono text-sm font-medium [overflow-wrap:anywhere]">
                 {r.project}
               </span>
               <ShareBar pct={r.sharePct} />

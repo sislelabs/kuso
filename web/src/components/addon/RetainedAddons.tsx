@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { Labeled } from "@/components/ui/labeled";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useCanOnProject, Perms } from "@/features/auth";
@@ -74,27 +75,29 @@ function RetainedRow({ project, item, onDone }: { project: string; item: Retaine
             Starts {item.name} again on its old data, with the same password. Type its name to confirm.
             {item.needsAdmin ? " Only an instance admin can do this one." : ""}
           </p>
-          <div className="flex gap-2">
-            <Input
-              aria-label={`Type ${item.name} to confirm`}
-              value={confirm}
-              onChange={(e) => setConfirm(e.target.value)}
-              placeholder={item.name}
-              className="h-7 font-mono text-xs"
-              spellCheck={false}
-              autoFocus
-            />
-            {item.needsVersion && (
+          <div className="flex flex-wrap items-end gap-2">
+            <Labeled label={`Type ${item.name} to confirm`} className="flex-1">
               <Input
-                aria-label="Engine version that wrote the data"
-                value={version}
-                onChange={(e) => setVersion(e.target.value)}
-                placeholder="version, e.g. 16"
+                value={confirm}
+                onChange={(e) => setConfirm(e.target.value)}
+                placeholder={item.name}
                 className="h-7 font-mono text-xs"
                 spellCheck={false}
+                autoFocus
               />
+            </Labeled>
+            {item.needsVersion && (
+              <Labeled label="Engine version that wrote the data">
+                <Input
+                  value={version}
+                  onChange={(e) => setVersion(e.target.value)}
+                  placeholder="e.g. 16"
+                  className="h-7 font-mono text-xs"
+                  spellCheck={false}
+                />
+              </Labeled>
             )}
-            <Button type="submit" size="sm" disabled={!ready || back.isPending}>
+            <Button type="submit" size="sm" disabled={!ready || back.isPending} disabledReason={back.isPending ? undefined : confirm !== item.name ? "Type the name to confirm" : "Enter the engine version"}>
               {back.isPending ? "Bringing back…" : "Bring back"}
             </Button>
           </div>

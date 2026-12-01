@@ -416,6 +416,7 @@ export function NewEnvironmentDialog({ project, open, onClose, onCreated }: Prop
                   size="sm"
                   onClick={submit}
                   disabled={create.isPending || !name.trim() || services.length === 0}
+                  disabledReason={create.isPending ? undefined : services.length === 0 ? "The project has no services to copy" : "Enter a name"}
                 >
                   <Plus className="h-3 w-3" />
                   {create.isPending ? "Mirroring…" : "Create environment"}

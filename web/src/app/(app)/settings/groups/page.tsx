@@ -1,5 +1,6 @@
 "use client";
 
+import { Labeled } from "@/components/ui/labeled";
 import { SettingsPage } from "@/components/settings/SettingsPage";
 import { UserAvatar } from "@/components/activity/UserBadge";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
@@ -98,22 +99,23 @@ export default function GroupsSettingsPage() {
                 e.preventDefault();
                 if (newName.trim()) create.mutate(newName.trim());
               }}
-              className="flex items-center gap-1 border-b border-[var(--border-subtle)] px-2 py-1.5"
+              className="flex items-end gap-1 border-b border-[var(--border-subtle)] px-2 py-1.5"
             >
-              <Input
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                aria-label="Group name"
-                placeholder="group name"
-                className="h-7 flex-1 text-xs"
-                autoFocus
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") {
-                    setCreating(false);
-                    setNewName("");
-                  }
-                }}
-              />
+              <Labeled label="Group name" className="flex-1">
+                <Input
+                  value={newName}
+                  onChange={(e) => setNewName(e.target.value)}
+                  placeholder="e.g. backend"
+                  className="h-7 text-xs"
+                  autoFocus
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      setCreating(false);
+                      setNewName("");
+                    }
+                  }}
+                />
+              </Labeled>
               <button
                 type="submit"
                 disabled={create.isPending || !newName.trim()}

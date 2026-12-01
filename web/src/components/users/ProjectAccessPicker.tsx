@@ -63,7 +63,7 @@ export function ProjectAccessPicker({
                   onChange={(e) => set(n, e.target.checked ? { project: n, role: "viewer", environments: [] } : null)}
                   className="size-4 shrink-0 accent-[var(--accent)]"
                 />
-                <label htmlFor={`${id}-${n}`} className="min-w-0 flex-1 cursor-pointer truncate text-sm text-[var(--text-primary)]">
+                <label htmlFor={`${id}-${n}`} className="min-w-0 flex-1 basis-40 cursor-pointer truncate text-sm text-[var(--text-primary)]">
                   {n}
                 </label>
                 {grant !== undefined && (

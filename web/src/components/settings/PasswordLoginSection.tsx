@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { SettingsNotice, SettingsSection } from "@/components/settings/SettingsSection";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api-client";
@@ -22,7 +23,10 @@ export function PasswordLoginSection() {
   const qc = useQueryClient();
   const settings = useQuery({ queryKey: key, queryFn: () => api<AuthSettings>(path) });
   const [saving, setSaving] = useState(false);
-  if (!settings.data) return null;
+  if (!settings.data) {
+    if (!settings.isError) return null;
+    return <QueryErrorState what="the password login setting" error={settings.error} onRetry={() => void settings.refetch()} />;
+  }
   const { localLoginDisabled, oauthConfigured, forcedOn } = settings.data;
 
   const set = async (allowed: boolean) => {

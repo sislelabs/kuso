@@ -928,7 +928,8 @@ function LevelPopover({
         aria-label={`Filter by level: ${label}${counts.error > 0 ? `, ${levelCountText("error", counts.error).count} ${levelCountText("error", counts.error).noun}` : ""}`}
       >
         <ListFilter aria-hidden className="h-3.5 w-3.5" />
-        {label}
+        {/* The line count beside it needs the room; "All levels" is the resting state. */}
+        {levels.length > 0 && label}
         {counts.error > 0 && (
           <span className="inline-flex items-center gap-1 tabular-nums text-[var(--text-tertiary)]">
             <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-[var(--error)]" />

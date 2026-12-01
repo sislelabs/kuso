@@ -954,6 +954,7 @@ export function ServiceWorkspace({
       <div className="p-6 lg:p-10">
         <EmptyState
           icon={<PackageX className="h-5 w-5" />}
+          page={page}
           title={`No service called “${service}”`}
           description={`${project} has no service by that name in ${envParam}. It may have been deleted or renamed.`}
           action={

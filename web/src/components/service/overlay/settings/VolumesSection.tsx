@@ -173,7 +173,7 @@ export function VolumesSection({
           and its data are kept but nothing mounts it any more, and its scheduled backups stop.
         </Callout>
       )}
-      <Button type="button" variant="outline" size="xs" onClick={add}>
+      <Button type="button" variant="outline" size="xs" onClick={add} disabled={!canWrite} disabledReason="Requires editor access on this project">
         <Plus className="h-3 w-3" />
         Add volume
       </Button>

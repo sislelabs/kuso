@@ -2,6 +2,7 @@
 
 import { smoothScroll } from "@/lib/reduced-motion";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
@@ -32,6 +33,7 @@ import {
   HeartPulse,
   BellRing,
   Puzzle,
+  Package,
   Lock,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -107,7 +109,7 @@ const SECTIONS = [
   { id: "files", label: "Files", icon: FileText },
   { id: "build", label: "Build", icon: Hammer },
   { id: "deploy", label: "Deploy", icon: Cloud },
-  { id: "release", label: "Release", icon: Rocket },
+  { id: "release", label: "Release hook", icon: Rocket },
   { id: "healthcheck", label: "Health check", icon: HeartPulse },
   { id: "uptime", label: "Uptime", icon: Activity },
   { id: "alerts", label: "Alerts", icon: BellRing },
@@ -127,7 +129,7 @@ const SECTION_KEYWORDS: Record<string, string> = {
   placement: "node region label pin",
   volumes: "disk storage persistent mount pvc",
   files: "config secret file mount nginx.conf certificate configmap",
-  build: "dockerfile nixpacks buildpacks runtime build args command static",
+  build: "image tag registry dockerfile nixpacks buildpacks runtime build args command static",
   deploy: "auto-deploy push start command cmd ci checks previews pull request",
   release: "migration release hook pre-deploy command",
   healthcheck: "readiness liveness probe path",
@@ -370,7 +372,7 @@ export function ServiceSettingsPanel({ project, service, svc, env }: Props) {
       (s.id !== "domains" || domainsApply) &&
       (s.id !== "access" || accessApplies) &&
       (s.id !== "healthcheck" || healthcheckApplies),
-  );
+  ).map((s) => (s.id === "build" && state.runtime === "image" ? { ...s, label: "Image", icon: Package } : s));
 
   const certIssuer = useCertIssuer(project, service, envName, domainsApply && !!activeEnv);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -757,6 +759,10 @@ function EnvBranchSection({
         </>
       }
     >
+      {envs.isError && !envs.data ? (
+        <QueryErrorState what={`the branch of ${env}`} error={envs.error} onRetry={() => void envs.refetch()} />
+      ) : (
+      <>
       <form
         className="flex flex-col gap-2 sm:flex-row"
         onSubmit={(e) => {
@@ -794,6 +800,8 @@ function EnvBranchSection({
           </>
         )}
       </p>
+      </>
+      )}
     </Section>
   );
 }

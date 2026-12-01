@@ -215,7 +215,7 @@ export function ServiceEnvironmentForm({
         <Button type="button" variant="ghost" size="sm" onClick={onCancel} disabled={create.isPending}>
           Cancel
         </Button>
-        <Button type="submit" size="sm" disabled={create.isPending || !service || !form.name.trim() || (!isImage && !form.branch.trim())}>
+        <Button type="submit" size="sm" disabled={create.isPending || !service || !form.name.trim() || (!isImage && !form.branch.trim())} disabledReason={create.isPending ? undefined : !service ? "Pick a service" : !form.name.trim() ? "Enter a name" : "Enter a branch"}>
           <Plus className="h-3 w-3" />
           {create.isPending ? "Creating…" : "Create environment"}
         </Button>

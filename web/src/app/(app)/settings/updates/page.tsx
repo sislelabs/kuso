@@ -198,7 +198,7 @@ export default function UpdatesPage() {
                 </div>
               )}
             </dl>
-            {v.blockedReason && <p className="mt-3 text-sm text-[var(--warning)]">{v.blockedReason}</p>}
+            {v.blockedReason && <p className={cn("mt-3 text-sm", v.checksDisabled ? "text-[var(--text-secondary)]" : "text-[var(--warning)]")}>{v.blockedReason}</p>}
             {v.lastCheckError && (
               <p className="mt-3 text-sm text-[var(--error)]">
                 Poll error: <span className="font-mono text-xs">{v.lastCheckError}</span>

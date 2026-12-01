@@ -54,7 +54,7 @@ export function FirstLiveNotice({
       className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-[var(--success)]/40 bg-[var(--success-subtle)] px-3 py-2"
     >
       <CheckCircle2 aria-hidden className="h-4 w-4 shrink-0 text-[var(--success)]" />
-      <p className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 text-sm text-[var(--text-primary)]">
+      <p className="flex min-w-0 flex-1 basis-52 flex-wrap items-center gap-x-1.5 text-sm text-[var(--text-primary)]">
         <span className="font-medium">Live at</span>
         <a
           href={url}

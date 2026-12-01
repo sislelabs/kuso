@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ExternalLink, Check, AlertCircle, X as XIcon } from "lucide-react";
+import { Labeled } from "@/components/ui/labeled";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { normalizeReviewerView, shouldPollReview, type ReviewerView } from "./reviewerView";
@@ -219,22 +220,24 @@ export default function ReviewerPage() {
           <section>
             <h2 className="mb-3 font-semibold">Leave a decision</h2>
             <div className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <Input
-                type="email"
-                placeholder="Your email (optional)"
-                value={reviewerEmail}
-                onChange={(e) => setReviewerEmail(e.target.value)}
-                aria-label="Your email"
-              />
+              <Labeled label="Your email" optional>
+                <Input
+                  type="email"
+                  placeholder="you@example.com"
+                  value={reviewerEmail}
+                  onChange={(e) => setReviewerEmail(e.target.value)}
+                />
+              </Labeled>
             </div>
-            <textarea
-              placeholder="Comment (optional but helpful)…"
-              value={comment}
-              onChange={(e) => setComment(e.target.value)}
-              rows={5}
-              aria-label="Comment"
-              className="mb-3 w-full rounded-md border bg-input px-3 py-2 text-sm text-[var(--text-primary)] outline-none hover:border-[var(--border-strong)] focus-visible:border-[var(--focus)] focus-visible:ring-3 focus-visible:ring-[var(--focus)]/25"
-            />
+            <Labeled label="Comment" optional>
+              <textarea
+                placeholder="What should change, or why it's good to go"
+                value={comment}
+                onChange={(e) => setComment(e.target.value)}
+                rows={5}
+                className="mb-3 w-full rounded-md border bg-input px-3 py-2 text-sm text-[var(--text-primary)] outline-none hover:border-[var(--border-strong)] focus-visible:border-[var(--focus)] focus-visible:ring-3 focus-visible:ring-[var(--focus)]/25"
+              />
+            </Labeled>
             <div className="flex flex-col gap-2 sm:flex-row">
               <Button size="lg" className="flex-1" onClick={() => submit("approved")} disabled={submitting}>
                 <Check aria-hidden /> Approve

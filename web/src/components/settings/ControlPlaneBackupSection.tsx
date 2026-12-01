@@ -143,7 +143,7 @@ export function ControlPlaneBackupSection() {
               accept=".gz,application/gzip"
               onChange={(e) => void onPick(e.target.files?.[0] ?? null)}
               disabled={restore.isPending || running}
-              className="min-w-0 max-w-full flex-1 text-xs text-[var(--text-secondary)] file:mr-2 file:rounded-sm file:border file:border-[var(--border-subtle)] file:bg-[var(--bg-primary)] file:px-2.5 file:py-1 file:text-xs file:text-[var(--text-primary)]"
+              className="min-w-0 max-w-full flex-1 basis-52 text-xs text-[var(--text-secondary)] file:mr-2 file:rounded-sm file:border file:border-[var(--border-subtle)] file:bg-[var(--bg-primary)] file:px-2.5 file:py-1 file:text-xs file:text-[var(--text-primary)]"
             />
             {file && !fileError && (
               <span className="text-xs text-[var(--text-tertiary)]">{formatKiB(file.size)}</span>

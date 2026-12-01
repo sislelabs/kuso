@@ -191,6 +191,7 @@ export function EnvExampleDialog({
               <Button
                 size="sm"
                 disabled={picked.length === 0}
+                disabledReason={"Pick at least one variable"}
                 onClick={() => {
                   onImport(picked);
                   onOpenChange(false);

@@ -151,6 +151,7 @@ function HealthBody({ report }: { report: NonNullable<ReturnType<typeof useRecon
   }, [report.issues]);
 
   const hasIssues = issues.length > 0;
+  const severities = SEVERITY_ORDER.filter((s) => grouped[s].length > 0).length;
 
   return (
     <div className="space-y-6">
@@ -202,7 +203,8 @@ function HealthBody({ report }: { report: NonNullable<ReturnType<typeof useRecon
             if (issues.length === 0) return null;
             return (
               <section key={sev}>
-                <header className="mb-2 flex items-center gap-2">
+                {/* With one severity the card above already says all of this. */}
+                <header className={cn("mb-2 flex items-center gap-2", severities === 1 && "sr-only")}>
                   <SeverityPill severity={sev} />
                   <span className="text-xs text-[var(--text-secondary)]">
                     {issues.length} issue{issues.length === 1 ? "" : "s"}
@@ -254,7 +256,7 @@ function OrphansSection({ orphans }: { orphans: ReconcileIssue[] }) {
       <ul className="divide-y divide-[var(--border-subtle)]">
         {visible.map((o) => (
           <li key={keyOf(o)} className="flex flex-wrap items-center gap-2 px-4 py-2.5 text-sm sm:px-5" title={o.summary}>
-            <span className="min-w-0 flex-1 truncate font-mono">{o.resource}</span>
+            <span className="min-w-0 flex-1 basis-40 font-mono [overflow-wrap:anywhere]">{o.resource}</span>
             {o.project && (
               <span className="text-xs text-[var(--text-secondary)]">{o.project}</span>
             )}
@@ -340,7 +342,7 @@ function IssueRow({ issue }: { issue: ReconcileIssue }) {
           )}
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span className="truncate font-mono text-sm font-medium text-[var(--text-primary)]">
+              <span data-identity className="min-w-0 font-mono text-sm font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]">
                 {issue.resource}
               </span>
               {issue.kind && (

@@ -12,6 +12,8 @@ import {
 } from "@/features/github";
 import type { ConfigureBody, GithubInstallation } from "@/features/github";
 import { api } from "@/lib/api-client";
+import { Skeleton } from "@/components/ui/skeleton";
+import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { ErrorBoundary } from "@/components/shared/ErrorBoundary";
@@ -231,6 +233,15 @@ function GithubSettingsPage() {
 
   if (status.isPending) {
     return <SettingsPageLoading title="GitHub App" />;
+  }
+  // Unknown isn't "not set up": creating an App here would replace the
+  // credentials of a working one.
+  if (!status.data) {
+    return (
+      <SettingsPage title="GitHub App">
+        <QueryErrorState what="the GitHub App status" error={status.error} onRetry={() => void status.refetch()} />
+      </SettingsPage>
+    );
   }
 
   return (
@@ -500,7 +511,9 @@ function ConfiguredPanel({
         description={
           installs.isPending
             ? "Loading…"
-            : installations.length === 0
+            : installs.isError
+              ? "Couldn't load the installations."
+              : installations.length === 0
               ? "No orgs connected yet."
               : `${installations.length} ${installations.length === 1 ? "installation" : "installations"} · ${totalRepos} ${totalRepos === 1 ? "repo" : "repos"} accessible (${totalPrivate} private)`
         }
@@ -531,7 +544,11 @@ function ConfiguredPanel({
         }
         flush
       >
-        {installations.length === 0 && !installs.isPending ? (
+        {installs.isError && !installs.data ? (
+          <div className="p-4 sm:p-5">
+            <QueryErrorState what="installations" error={installs.error} onRetry={() => void installs.refetch()} />
+          </div>
+        ) : installations.length === 0 && !installs.isPending ? (
           <div className="px-4 py-6 text-center text-sm text-[var(--text-secondary)]">
             kuso can&apos;t see any repos yet. Click{" "}
             <strong className="text-[var(--text-secondary)]">Add org</strong> to grant access to an
@@ -579,7 +596,11 @@ function ConfiguredPanel({
           ) : undefined
         }
       >
-        {webhookHealth.data?.lastDeliveryAt ? (
+        {webhookHealth.isPending ? (
+          <Skeleton className="h-5 w-64 max-w-full" />
+        ) : webhookHealth.isError && !webhookHealth.data ? (
+          <QueryErrorState what="webhook health" error={webhookHealth.error} onRetry={() => void webhookHealth.refetch()} />
+        ) : webhookHealth.data?.lastDeliveryAt ? (
           <p className="text-sm text-[var(--text-secondary)]">
             Last webhook received{" "}
             <span className="font-mono text-[var(--text-primary)]">
@@ -615,56 +636,45 @@ function InstallationRow({
   const repos = inst.repositories ?? [];
   const privateCount = repos.filter((r) => r.private).length;
   const isOrg = inst.accountType?.toLowerCase() === "organization";
-  const ownerURL = `https://github.com/${inst.accountLogin}`;
   return (
     <li className="px-4 py-2.5 sm:px-5">
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={expanded}
-        className="flex w-full items-center justify-between gap-3 rounded py-1 text-left"
-      >
-        <div className="flex min-w-0 items-center gap-3">
-          {isOrg ? (
-            <Building2 className="h-4 w-4 flex-shrink-0 text-[var(--text-tertiary)]" />
+      <div className="flex items-center justify-between gap-3 py-1">
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={expanded}
+          className="flex min-w-0 flex-1 items-center gap-3 rounded text-left"
+        >
+          {expanded ? (
+            <ChevronDown aria-hidden className="h-4 w-4 shrink-0 text-[var(--text-tertiary)]" />
           ) : (
-            <UserIcon className="h-4 w-4 flex-shrink-0 text-[var(--text-tertiary)]" />
+            <ChevronRight aria-hidden className="h-4 w-4 shrink-0 text-[var(--text-tertiary)]" />
           )}
-          <div className="min-w-0">
-            <a
-              href={ownerURL}
-              target="_blank"
-              rel="noreferrer"
-              onClick={(e) => e.stopPropagation()}
-              className="text-sm font-medium hover:underline"
-            >
-              {inst.accountLogin}
-            </a>
+          {isOrg ? (
+            <Building2 aria-hidden className="h-4 w-4 shrink-0 text-[var(--text-tertiary)]" />
+          ) : (
+            <UserIcon aria-hidden className="h-4 w-4 shrink-0 text-[var(--text-tertiary)]" />
+          )}
+          <span className="min-w-0">
+            <span className="text-sm font-medium">{inst.accountLogin}</span>
             <span className="ml-2 text-xs text-[var(--text-tertiary)]">{inst.accountType}</span>
-            <p className="text-xs text-[var(--text-secondary)]">
+            <span className="block text-xs text-[var(--text-secondary)]">
               installation #{inst.id} · {repos.length} {repos.length === 1 ? "repo" : "repos"}
               {privateCount > 0 ? ` · ${privateCount} private` : ""}
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <a
-            href={`https://github.com/settings/installations/${inst.id}`}
-            target="_blank"
-            rel="noreferrer"
-            onClick={(e) => e.stopPropagation()}
-            className="inline-flex h-7 items-center gap-1 rounded-sm border border-[var(--border-subtle)] px-2 text-xs hover:bg-[var(--bg-tertiary)]"
-          >
-            <ExternalLink className="h-3 w-3" />
-            Configure
-          </a>
-          {expanded ? (
-            <ChevronDown className="h-4 w-4 text-[var(--text-tertiary)]" />
-          ) : (
-            <ChevronRight className="h-4 w-4 text-[var(--text-tertiary)]" />
-          )}
-        </div>
-      </button>
+            </span>
+          </span>
+        </button>
+        <a
+          href={`https://github.com/settings/installations/${inst.id}`}
+          target="_blank"
+          rel="noreferrer"
+          aria-label={`Configure ${inst.accountLogin} on GitHub`}
+          className="inline-flex h-7 shrink-0 items-center gap-1 rounded-sm border border-[var(--border-subtle)] px-2 text-xs hover:bg-[var(--bg-tertiary)]"
+        >
+          <ExternalLink aria-hidden className="h-3 w-3" />
+          Configure
+        </a>
+      </div>
       {expanded && (
         <ul className="mt-2 space-y-1 sm:ml-7">
           {repos.length === 0 ? (

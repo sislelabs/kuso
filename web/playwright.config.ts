@@ -42,7 +42,7 @@ export default defineConfig({
       // API mocked in the spec, so it needs no server behind it.
       // KUSO_E2E_CHANNEL=chrome uses the installed Chrome.
       name: "desktop-chromium",
-      testMatch: /card-hit-test\.spec\.ts/,
+      testMatch: /(card-hit-test|every-route)\.spec\.ts/,
       use: { ...devices["Desktop Chrome"], channel: process.env.KUSO_E2E_CHANNEL },
     },
   ],

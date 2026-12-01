@@ -7,7 +7,7 @@ import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
-import { deriveServiceStatus, podServingSplit, rolloutInFlight, useBuilds, useService, useCanChangeService } from "@/features/services";
+import { deriveServiceStatus, podServingSplit, rolloutInFlight, useBuilds, useService, useCanChangeService, type BuildBlock } from "@/features/services";
 import { useProject } from "@/features/projects";
 import { useSetupStatus } from "@/features/github";
 import { isCurrentPod, listServicePods, useServicePods } from "@/features/pods";
@@ -52,6 +52,7 @@ import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import type { KusoEnvironment } from "@/types/projects";
 import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
+import Link from "next/link";
 import { AlertTriangle, Check, ExternalLink, Loader2, Pin, Rocket, Undo2, X } from "lucide-react";
 import { StatusChip } from "@/components/ui/status-chip";
 import { imageTag, pullProblem, rolloutFacts, notListening } from "@/lib/status";
@@ -65,6 +66,7 @@ import { RevisionGroup, RevisionRow } from "./RevisionRow";
 import { ServicePodsSection } from "./ServicePodsSection";
 import { ServiceEventsSection } from "./ServiceEventsSection";
 import { ServiceAuditSection } from "./ServiceAuditSection";
+import { servicePageHref } from "../workspace/hrefs";
 import { useRedeploy } from "./ServiceHeaderActions";
 import { classifyError } from "@/lib/error-kind";
 import { useRolloutRevert } from "./rolloutRevert";
@@ -174,7 +176,8 @@ export function ServiceDeploymentsPanel({ project, service, env, url, onNavigate
         </div>
       </div>
 
-      {pushDeploy && !pushDeploy.on && (
+      {/* A worker's card says whose deploys it follows. */}
+      {pushDeploy && !pushDeploy.on && redeploy.blocked?.kind !== "worker" && (
         <AutoDeployBanner
           state={pushDeploy}
           onNavigate={onNavigate}
@@ -220,7 +223,8 @@ export function ServiceDeploymentsPanel({ project, service, env, url, onNavigate
           canDeploy={canDeploy}
           failing={derived.tone === "error" ? { label: derived.label, detail: derived.detail } : undefined}
           uptimeDown={uptimeStatus?.state === "down"}
-          onDeploy={canDeploy ? redeploy.request : undefined}
+          onDeploy={canDeploy && !redeploy.blocked ? redeploy.request : undefined}
+          blocked={redeploy.blocked}
           deploying={redeploy.pending}
           deployVerb={redeploy.verb}
           autoDeploy={!!pushDeploy?.on}
@@ -412,6 +416,7 @@ function DeployList({
   failing,
   uptimeDown,
   onDeploy,
+  blocked,
   deploying,
   deployVerb = "Redeploy",
   autoDeploy,
@@ -428,6 +433,8 @@ function DeployList({
   uptimeDown?: boolean;
   // Starts a build; shown as the empty state's action when nothing was ever built.
   onDeploy?: () => void;
+  // The server builds nothing for this service, and why.
+  blocked?: BuildBlock;
   deploying?: boolean;
   deployVerb?: string;
   autoDeploy?: boolean;
@@ -617,6 +624,9 @@ function DeployList({
     />
   ) : null;
 
+  if (visible.length === 0 && blocked?.kind === "worker") {
+    return <SharedImageCard project={project} env={env} source={blocked.source} health={health} />;
+  }
   if (visible.length === 0) {
     const otherBranches = Array.from(new Set(builds.map((b) => b.branch ?? "—"))).filter((b) => b !== envBranch);
     return (
@@ -747,6 +757,56 @@ function DeployList({
   );
 }
 
+// SharedImageCard stands in for the build list of a worker: the image it
+// runs and the service whose deploys change it.
+function SharedImageCard({
+  project,
+  env,
+  source,
+  health,
+}: {
+  project: string;
+  env?: KusoEnvironment;
+  source?: string;
+  health?: LiveHealth;
+}) {
+  const group = envGroupName(env);
+  const tag = env?.spec?.image?.tag;
+  const deployedAt = lastDeployedAt(env);
+  const of = source ?? "another service";
+  return (
+    <section aria-label={`Deployment in ${group}`} className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-secondary)] p-4">
+      <p className="text-base font-semibold text-[var(--text-primary)]">
+        {tag ? (
+          <>
+            Runs {of}&apos;s image <span className="font-mono font-normal">{tag.slice(0, 12)}</span>
+          </>
+        ) : (
+          `Waiting for ${of}'s first build`
+        )}
+      </p>
+      <p className="mt-1 text-sm text-[var(--text-secondary)]">
+        {[health?.label, deployedAt && `rolled out ${relativeTime(deployedAt)}`].filter(Boolean).join(" · ")}
+      </p>
+      <p className="mt-3 text-sm text-[var(--text-secondary)]">
+        This worker has no builds of its own: every deploy of {of} rolls it out too. To restart it on the same image, use Restart in the
+        actions menu.
+      </p>
+      {source && (
+        <Button
+          size="sm"
+          variant="secondary"
+          className="mt-3"
+          nativeButton={false}
+          render={<Link href={servicePageHref(project, source, { env: group, tab: "deployments" })} />}
+        >
+          Deployments of {source}
+        </Button>
+      )}
+    </section>
+  );
+}
+
 const OTHER_BRANCH_PAGE = 10;
 
 function OtherBranchBuilds({
@@ -802,7 +862,7 @@ function RollbackMarker({
   return (
     <li className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-[var(--border-default)] bg-[var(--bg-tertiary)] px-3 py-2 text-xs text-[var(--text-secondary)] sm:px-4">
       <Undo2 aria-hidden className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" />
-      <span className="min-w-0 flex-1">
+      <span className="min-w-0 flex-1 basis-40">
         <span className="font-medium text-[var(--text-primary)]">
           Rolled back to <span className="font-mono">{buildRefLabel(live, 7) || live.id}</span>
         </span>{" "}
@@ -1257,7 +1317,7 @@ function ImageReleaseRow({
         release.current ? "border-[var(--border-default)] bg-[var(--bg-secondary)]" : "border-[var(--border-subtle)]",
       )}
     >
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 basis-52">
         <div className="flex min-w-0 items-center gap-2">
           <span className="min-w-0 truncate font-mono text-[13px] text-[var(--text-primary)]" title={release.ref}>
             {release.ref}

@@ -1097,7 +1097,10 @@ export function CommandPalette() {
                 </Command.Loading>
               )}
               <Command.Empty className="px-4 py-10 text-center text-sm text-[var(--text-tertiary)]">
-                {loadingIndex ? "Searching…" : <>No results for “{query}”.</>}
+                {/* A listbox has to own an option. */}
+                <div role="option" aria-selected={false} aria-disabled>
+                  {loadingIndex ? "Searching…" : <>No results for “{query}”.</>}
+                </div>
               </Command.Empty>
               <QueryContext.Provider value={query}>
                 <DrillContext.Provider value={drills}>

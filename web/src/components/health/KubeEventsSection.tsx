@@ -41,13 +41,15 @@ export function KubeEventsSection() {
             setNamespace(nsInput.trim());
           }}
         >
-          <Input
-            value={nsInput}
-            onChange={(e) => setNsInput(e.target.value)}
-            placeholder="kuso"
-            aria-label="Namespace"
-            className="h-8 w-40 font-mono text-[13px]"
-          />
+          <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+            Namespace
+            <Input
+              value={nsInput}
+              onChange={(e) => setNsInput(e.target.value)}
+              placeholder="kuso"
+              className="h-8 w-36 font-mono text-[13px]"
+            />
+          </label>
           <Button type="submit" size="sm" variant="outline">
             Show
           </Button>
