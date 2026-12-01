@@ -285,10 +285,10 @@ type BackupObject struct {
 	When time.Time `json:"when"`
 }
 
-// isManifestKey reports whether an S3 key is a backup manifest sidecar
-// rather than a restorable artifact.
+// isManifestKey reports whether an S3 key is a sidecar (a manifest, or the
+// users of a mongodb dump) rather than a restorable artifact.
 func isManifestKey(key string) bool {
-	return strings.HasSuffix(key, ".manifest.json")
+	return strings.HasSuffix(key, ".manifest.json") || strings.HasSuffix(key, ".users.archive.gz")
 }
 
 // backupListLimit caps the List response. An s3 addon's prefix holds one

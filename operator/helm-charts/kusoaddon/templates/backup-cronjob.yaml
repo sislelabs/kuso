@@ -640,7 +640,9 @@ spec:
 {{- /*
 MongoDB backup. mongodump --archive --gzip streams a single compressed
 archive to /tmp, we sha256 + upload it plus a manifest, same key shape
-(<project>/<addon>/<ts>.archive.gz) and prune logic as the others.
+(<project>/<addon>/<ts>.archive.gz) and prune logic as the others. The
+archive holds every database on the server: the conn user is root and the
+app may write to any of them.
 MONGO_URL is the full connection URI from the addon's -conn Secret.
 */ -}}
 {{- if and (.Values.backup).schedule (eq .Values.kind "mongodb") (not .Values.external) (not .Values.useInstanceAddon) }}
@@ -721,12 +723,26 @@ spec:
                     fi
                     sleep 2
                   done
-                  mongodump --uri "${MONGO_URL}" --archive --gzip > /tmp/dump.archive.gz
+                  # A database in the URI limits mongodump to it.
+                  MONGO_DB=$(echo "${MONGO_URL}" | sed -nE 's#^[^/]*//[^/]+/([^?]+).*#\1#p')
+                  MONGO_SERVER=$(echo "${MONGO_URL}" | sed -E 's#^([^/]*//[^/]+)/[^?]*#\1/#')
+                  mongodump --uri "${MONGO_SERVER}" --archive --gzip > /tmp/dump.archive.gz
+                  # The users again without kuso's own, in a sidecar restored
+                  # with this dump: putting back kuso's entry would reset the
+                  # conn Secret's password.
+                  USERS_KEY="${PROJECT}/${ADDON}/${TS}.users.archive.gz"
+                  mongodump --uri "${MONGO_SERVER}" -d admin -c system.users -q '{"_id":{"$ne":"admin.kuso"}}' --archive --gzip > /tmp/users.archive.gz
+                  seal /tmp/users.archive.gz
+                  aws s3 cp --endpoint-url "${S3_ENDPOINT}" /tmp/users.archive.gz "s3://${BUCKET}/${USERS_KEY}"
+                  printf '{"schemaVersion":1,"createdAt":"%s","project":"%s","addon":"%s","addonKind":"mongodb","producer":"mongodump","artifacts":[{"key":"%s","sha256":"%s","bytes":%s,"payloadKind":"mongodump-users"%s}]}\n' \
+                    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${PROJECT}" "${ADDON}" "${USERS_KEY}" "${SHA}" "${BYTES}" "${ENC_JSON}" > /tmp/manifest.json
+                  aws s3 cp --endpoint-url "${S3_ENDPOINT}" /tmp/manifest.json "s3://${BUCKET}/${USERS_KEY}.manifest.json"
+                  rm -f /tmp/users.archive.gz
                   seal /tmp/dump.archive.gz
                   aws s3 cp --endpoint-url "${S3_ENDPOINT}" /tmp/dump.archive.gz "s3://${BUCKET}/${KEY}"
                   echo "==> upload done (sha256=${SHA} bytes=${BYTES})"
-                  printf '{"schemaVersion":1,"createdAt":"%s","project":"%s","addon":"%s","addonKind":"mongodb","producer":"mongodump","artifacts":[{"key":"%s","sha256":"%s","bytes":%s,"payloadKind":"mongodump"%s}]}\n' \
-                    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${PROJECT}" "${ADDON}" "${KEY}" "${SHA}" "${BYTES}" "${ENC_JSON}" > /tmp/manifest.json
+                  printf '{"schemaVersion":1,"createdAt":"%s","project":"%s","addon":"%s","addonKind":"mongodb","producer":"mongodump","database":"%s","users":"%s","artifacts":[{"key":"%s","sha256":"%s","bytes":%s,"payloadKind":"mongodump"%s}]}\n' \
+                    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${PROJECT}" "${ADDON}" "${MONGO_DB}" "${USERS_KEY}" "${KEY}" "${SHA}" "${BYTES}" "${ENC_JSON}" > /tmp/manifest.json
                   aws s3 cp --endpoint-url "${S3_ENDPOINT}" /tmp/manifest.json "s3://${BUCKET}/${KEY}.manifest.json"
                   rm -f /tmp/dump.archive.gz /tmp/manifest.json
                   echo "==> manifest done"
