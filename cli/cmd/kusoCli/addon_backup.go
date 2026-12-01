@@ -53,7 +53,7 @@ var addonBackupListCmd = &cobra.Command{
 			for _, b := range items {
 				t.Append([]string{
 					asString(b["key"]),
-					fmt.Sprintf("%v", b["size"]),
+					backupSize(b["size"]),
 					asString(b["when"]),
 				})
 			}
@@ -61,6 +61,13 @@ var addonBackupListCmd = &cobra.Command{
 			return nil
 		}
 	},
+}
+
+func backupSize(v any) string {
+	if n, ok := v.(float64); ok {
+		return humanBytes(int64(n))
+	}
+	return asString(v)
 }
 
 var addonBackupRestoreInto string

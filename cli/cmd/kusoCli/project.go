@@ -250,17 +250,23 @@ func projectDeletedMsg(name string, purged bool, body []byte) string {
 	if purged {
 		suffix = " (PVCs purged)"
 	}
-	out := fmt.Sprintf("project %s deleted%s\n", name, suffix)
+	var res struct {
+		Warnings []string `json:"warnings"`
+		Pending  bool     `json:"pending"`
+	}
+	if len(body) > 0 {
+		_ = json.Unmarshal(body, &res)
+	}
+	verb := "deleted"
+	if res.Pending {
+		verb, suffix = "is being deleted", ""
+	}
+	out := fmt.Sprintf("project %s %s%s\n", name, verb, suffix)
 	if !purged {
 		out += fmt.Sprintf("its volumes and database credentials were kept: a new project %s with the same service and addon names gets that data back, and nothing lists it until then. To erase it, recreate the project and delete it with --purge-data\n", name)
 	}
-	var res struct {
-		Warnings []string `json:"warnings"`
-	}
-	if len(body) > 0 && json.Unmarshal(body, &res) == nil {
-		for _, w := range res.Warnings {
-			out += "WARNING: " + w + "\n"
-		}
+	for _, w := range res.Warnings {
+		out += "WARNING: " + w + "\n"
 	}
 	return out
 }
