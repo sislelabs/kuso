@@ -25,6 +25,7 @@ export interface SessionShape {
     userGroups: string[];
     instanceRole: "admin" | "editor" | "viewer" | "";
     adminAll: boolean;
+    editorsMayEditProduction: boolean;
     projectRoles: Record<string, "admin" | "editor" | "viewer">;
     projectEnvironments: Record<string, EnvironmentRole[]>;
   };
@@ -51,6 +52,7 @@ export function useSession() {
             userGroups: p.userGroups ?? [],
             instanceRole: p.instanceRole ?? "",
             adminAll: p.adminAll ?? false,
+            editorsMayEditProduction: s.editorsMayEditProduction ?? false,
             projectRoles: p.projectRoles ?? {},
             projectEnvironments: p.projectEnvironments ?? {},
           },
@@ -149,7 +151,7 @@ export function useCan(perm: string | string[]): boolean {
 // server-go/internal/auth/permissions.go.
 function permsForProjectRole(role: "admin" | "editor" | "viewer" | ""): Set<string> {
   const read = ["project:read", "services:read", "addons:read"];
-  const write = ["project:write", "services:write", "addons:write", "secrets:write"];
+  const write = ["services:deploy", "project:write", "services:write", "addons:write", "secrets:write"];
   const adminOnly = ["secrets:read", "shell:exec", "sql:read"];
   switch (role) {
     case "admin":
@@ -192,15 +194,42 @@ export function roleOnEnvironment(
 // useCanOnProject gates a PROJECT-scoped affordance by resolving the
 // caller's effective role on `project` and checking the role's perm set
 // — the client-side analog of the server's requireProjectAccess +
-// PermsForProjectRole. Use for Save/Deploy/Run/env/addon/SQL/shell
+// PermsForProjectRole, and of the production rule: an editor changes
+// something only where env names a non-production environment. Leave env out
+// for what production shares (a service's own settings, project settings),
+// and use Perms.Deploy for what editors may do to production. Use for Save/Deploy/Run/env/addon/SQL/shell
 // buttons inside a project. Pass an array to OR, and env as in
 // useProjectRole.
 export function useCanOnProject(project: string, perm: string | string[], env?: string): boolean {
   const role = useProjectRole(project, env);
+  const gated = useProductionGate(project, env) !== undefined;
   if (role === "") return false;
   const have = permsForProjectRole(role);
   const wants = Array.isArray(perm) ? perm : [perm];
-  return wants.some((w) => have.has(w));
+  return wants.some((w) => have.has(w) && !(gated && CHANGES.has(w)));
+}
+
+const CHANGES = new Set(["project:write", "services:write", "addons:write", "secrets:write"]);
+
+export const PRODUCTION_GATE =
+  "Changing production needs the project admin role. As an editor you can deploy it, and change any other environment.";
+
+// useProductionGate is why the caller may not change env of project (left
+// out: what production shares), or undefined when the production rule does
+// not hold them. Server: internal/auth/production.go.
+export function useProductionGate(project: string, env?: string): string | undefined {
+  const role = useProjectRole(project, env);
+  const { data } = useSession();
+  return productionGate(role, env, data?.session.editorsMayEditProduction ?? false);
+}
+
+export function productionGate(
+  role: "admin" | "editor" | "viewer" | "",
+  env: string | undefined,
+  editorsMayEdit: boolean,
+): string | undefined {
+  const production = !env || env === "production";
+  return role === "editor" && production && !editorsMayEdit ? PRODUCTION_GATE : undefined;
 }
 
 // Common permission strings — match what server/internal/auth/permissions.go
@@ -214,6 +243,7 @@ export const Perms = {
   ProjectWrite: "project:write",
   ProjectRead: "project:read",
   ServicesWrite: "services:write",
+  Deploy: "services:deploy",
   ServicesRead: "services:read",
   SecretsWrite: "secrets:write",
   SecretsRead: "secrets:read",

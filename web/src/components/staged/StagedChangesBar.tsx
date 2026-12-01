@@ -3,7 +3,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
-import { useCanOnProject, Perms } from "@/features/auth";
+import { useCanOnProject, Perms, useProductionGate } from "@/features/auth";
 import { useQueries } from "@tanstack/react-query";
 import { discardProject, hasUnpersistedStaged, lostNames, onStagedReviewRequest, useStagedProject } from "@/features/staged";
 import { getService } from "@/features/services/api";
@@ -12,6 +12,7 @@ import { reviewItemCount } from "./plan";
 import { cn } from "@/lib/utils";
 import { StagedReviewDialog } from "./StagedReviewDialog";
 import { useAnnounceChange } from "@/components/shared/LiveAnnouncer";
+import { resourceGroup } from "@/lib/env-group";
 
 // Page shells mount a fixed bar; the settings and variables panels mount
 // a sticky one at the end of their content. The sticky one wins while
@@ -79,7 +80,6 @@ export function StagedChangesBar({
   className?: string;
 }) {
   const staged = useStagedProject(project);
-  const canWrite = useCanOnProject(project, Perms.ServicesWrite);
   const [reviewOpen, setReviewOpen] = useState(false);
   const panelHasBar = useStickyBarMounted();
   const hidden = placement === "fixed" && panelHasBar;
@@ -100,6 +100,12 @@ export function StagedChangesBar({
       staleTime: 30_000,
     })),
   });
+  // Production's, unless every service staged here is another environment's.
+  const stagedEnv = svcQueries.map((q) => q.data && resourceGroup(q.data.metadata.labels)).find((g) => !g || g === "production") ?? (
+    svcQueries.length > 0 ? resourceGroup(svcQueries[0]?.data?.metadata.labels) : undefined
+  );
+  const canWrite = useCanOnProject(project, Perms.ServicesWrite, stagedEnv);
+  const gate = useProductionGate(project, stagedEnv);
   const counts = services.map((s, i) => reviewItemCount(svcQueries[i]?.data, staged?.[s]));
   const changes = counts.reduce((n, c) => n + c, 0);
   const changedServices = services.filter((_, i) => (counts[i] ?? 0) > 0);
@@ -182,7 +188,7 @@ export function StagedChangesBar({
                 </Button>
               </div>
             ) : (
-              <span className="text-xs text-[var(--text-secondary)]">Read-only for your role</span>
+              <span className="text-xs text-[var(--text-secondary)]">{gate ?? "Read-only for your role"}</span>
             )}
           </div>
         </div>

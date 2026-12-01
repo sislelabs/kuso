@@ -7,7 +7,7 @@ import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
-import { deriveServiceStatus, podServingSplit, rolloutInFlight, useBuilds, useService } from "@/features/services";
+import { deriveServiceStatus, podServingSplit, rolloutInFlight, useBuilds, useService, useCanChangeService } from "@/features/services";
 import { useProject } from "@/features/projects";
 import { useSetupStatus } from "@/features/github";
 import { isCurrentPod, listServicePods, useServicePods } from "@/features/pods";
@@ -123,7 +123,7 @@ export function ServiceDeploymentsPanel({ project, service, env, url, onNavigate
   const gh = useSetupStatus();
   const isImage = svc.data?.spec.runtime === "image";
   const group = envGroupName(env);
-  const canDeploy = useCanOnProject(project, Perms.ServicesWrite, group);
+  const canDeploy = useCanOnProject(project, Perms.Deploy, group);
   const canSeeClusterEvents = useCan(Perms.SettingsAdmin);
   const repoUrl = svc.data?.spec.repo?.url || proj.data?.project.spec.defaultRepo?.url;
 
@@ -265,7 +265,7 @@ function RolloutFailingCard({
 }) {
   const facts = rolloutFacts(env.status);
   const revert = useRolloutRevert(project, service, env);
-  const canAll = useCanOnProject(project, Perms.ServicesWrite);
+  const canAll = useCanOnProject(project, Perms.Deploy);
   const cause = facts?.cause ?? env.status?.stateDetail ?? "the new version isn't becoming ready";
   const sentence = cause.charAt(0).toUpperCase() + cause.slice(1);
   const group = envGroupName(env);
@@ -438,7 +438,7 @@ function DeployList({
   const serviceRevs = useRevisions(project, "service", service);
   const envRevs = useRevisions(project, "environment", envCRName ? envRevisionName(project, envCRName) : undefined);
   const health = useLiveHealth(project, service, env, uptimeDown);
-  const canAll = useCanOnProject(project, Perms.ServicesWrite) && canDeploy;
+  const canAll = useCanChangeService(project, service) && canDeploy;
 
   const envImage = (env?.spec as { image?: { tag?: string } } | undefined)?.image;
   // Only builds of this env's branch belong in its history; a PR build
@@ -1068,7 +1068,7 @@ function ImageReleaseHistory({
   // Between a sent revert and its pods coming up, the reverted-to release
   // is on its way, not stuck.
   const reverting = useReverting(project, service, env?.status?.state === "rollout_failing");
-  const canAll = useCanOnProject(project, Perms.ServicesWrite) && canDeploy;
+  const canAll = useCanChangeService(project, service) && canDeploy;
   // Access to one environment doesn't cover what all of them share; the
   // environment's own history is still there.
   const hidden = serviceRevs.isError && classifyError(serviceRevs.error) === "forbidden" && envRevs.isSuccess;
@@ -1228,7 +1228,7 @@ function ImageReleaseRow({
   const { revision } = release;
   // Only a service revision can move every env; an env's own rollback row
   // belongs to that env.
-  const canAll = useCanOnProject(project, Perms.ServicesWrite);
+  const canAll = useCanChangeService(project, revision.name);
   const canScopeAll = revision.kind === "service" && canAll;
   const onConfirm = () =>
     revert.mutate(

@@ -8,6 +8,7 @@ export const SETTINGS_TITLES: Record<string, string> = {
   "/settings/instance-secrets": "Instance secrets",
   "/settings/builds": "Builds",
   "/settings/sessions": "Sessions",
+  "/settings/production-access": "Production access",
   "/settings/backups": "Backups",
   "/settings/updates": "Updates",
   "/settings/usage": "Usage & cost",

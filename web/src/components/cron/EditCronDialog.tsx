@@ -145,7 +145,7 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
   }, [cron]);
 
   const qc = useQueryClient();
-  const canRun = useCanOnProject(project, Perms.ServicesWrite);
+  const canRun = useCanOnProject(project, Perms.Deploy);
 
   const isProjectScoped = cron
     ? !cron.spec.service || (cron.spec.kind ?? "service") !== "service"

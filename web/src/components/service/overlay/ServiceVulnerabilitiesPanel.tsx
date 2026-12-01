@@ -12,6 +12,7 @@ import {
   type VulnPolicy,
 } from "@/features/vulns";
 import { VulnReport } from "@/components/vulns/VulnReport";
+import { useCanChangeService } from "@/features/services";
 
 const MODE_HINT: Record<VulnMode, string> = {
   enforce: "Deploys are blocked while the image has fixable critical vulnerabilities.",
@@ -89,7 +90,7 @@ export function ServiceVulnerabilitiesPanel({
   env: string;
 }) {
   const owner: VulnOwner = { kind: "service", project, name: service, env };
-  const canEdit = useCanOnProject(project, Perms.ServicesWrite);
+  const canEdit = useCanChangeService(project, service);
   // Under enforce an ignore unblocks a deploy, so the server wants the
   // project admin role for it, the same bar as loosening the policy.
   const isProjectAdmin = useCanOnProject(project, Perms.SecretsRead);

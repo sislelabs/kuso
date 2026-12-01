@@ -26,7 +26,7 @@ export function addonHasPods(cr: KusoAddon | undefined): boolean {
 }
 
 export function LogsTab({ project, addon }: { project: string; addon: string }) {
-  const canRead = useCanOnProject(project, Perms.AddonsWrite);
+  const canRead = useCanOnProject(project, Perms.Deploy);
   const logs = useAddonLogs(project, addon, { enabled: canRead, tail: 300 });
   const events = useAddonEvents(project, addon, true);
   const old = logs.error instanceof ApiError && logs.error.status === 404;
@@ -109,7 +109,7 @@ export function AddonProblemCard({
   changeVersion?: string;
   onLogs: () => void;
 }) {
-  const canRead = useCanOnProject(project, Perms.AddonsWrite);
+  const canRead = useCanOnProject(project, Perms.Deploy);
   const logs = useAddonLogs(project, addon, { enabled: canRead });
   const words = logs.data ? lastWords(logs.data, 12) : null;
   return (

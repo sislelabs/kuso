@@ -35,6 +35,7 @@ import { useOverlayKeyboard } from "@/components/service/overlay/useOverlayKeybo
 import { useLeaveGuard, dirtyPanelKeys, type DirtyPanel } from "@/components/service/overlay/leaveGuard";
 import { SaveBar } from "@/components/service/workspace/SaveBar";
 import type { WorkspaceFrameArgs, WorkspaceVariant } from "@/components/service/workspace/ServiceWorkspace";
+import { ProductionGateNote } from "@/components/shared/ProductionGateNote";
 
 // Per-panel dirty registry, mirroring the service workspace: each form
 // section (Configuration, Placement, Resync …) registers its dirty state
@@ -254,7 +255,7 @@ export function AddonWorkspace({
   // The SQL browser works against any postgres-wire addon.
   const isSQLCapable = kind === "postgres" || kind === "postgres-ha";
   const canSQL = useCanOnProject(project, Perms.SQLRead, data?.metadata.labels?.[ENV_GROUP_LABEL] ?? "");
-  const canWriteAddon = useCanOnProject(project, Perms.AddonsWrite);
+  const canWriteAddon = useCanOnProject(project, Perms.AddonsWrite, data?.metadata.labels?.[ENV_GROUP_LABEL]);
   const visibleTabs = TABS.filter((t) => {
     if (t.id === "logs") return addonHasPods(data);
     if (t.id === "backups") return backupsApplicable(data);
@@ -305,6 +306,7 @@ export function AddonWorkspace({
       >
         <AddonOverlayDirtyContext.Provider value={dirtyAPI}>
           <div className={width}>
+            {data && <ProductionGateNote project={project} env={data.metadata.labels?.[ENV_GROUP_LABEL]} className="px-5 pt-4" />}
             {!data && addons.isError ? (
               <div className="p-6">
                 <QueryErrorState what="addon" error={addons.error} onRetry={() => void addons.refetch()} />
@@ -486,7 +488,7 @@ function BackupNowButton({
   cr?: KusoAddon;
   onOpenBackups: () => void;
 }) {
-  const canWrite = useCanOnProject(project, Perms.AddonsWrite);
+  const canWrite = useCanOnProject(project, Perms.AddonsWrite, cr?.metadata.labels?.[ENV_GROUP_LABEL]);
   const list = useAddonBackups(project, addon);
   const run = useBackupNow(project, addon);
   const listState = backupsListState(list);

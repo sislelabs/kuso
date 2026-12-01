@@ -24,11 +24,12 @@ import {
   useStopService,
   useDeployImage,
   useTriggerBuild,
+  useCanChangeService,
 } from "@/features/services";
 import { parseImageRef } from "@/features/services/imageRef";
 import { Input } from "@/components/ui/input";
 import { useEnvironments, useProject } from "@/features/projects";
-import { useCan, useCanOnProject, Perms } from "@/features/auth";
+import { useCan, useCanOnProject, Perms, useProductionGate } from "@/features/auth";
 import { envGroupName, isProductionGroup } from "@/lib/env-group";
 import { cn } from "@/lib/utils";
 import type { KusoEnvironment } from "@/types/projects";
@@ -165,7 +166,8 @@ export function ServiceHeaderActions({
   fix?: FixFirst;
   onFix?: (fix: FixFirst) => void;
 }) {
-  const canWrite = useCanOnProject(project, Perms.ServicesWrite);
+  const gate = useProductionGate(project);
+  const canWrite = useCanChangeService(project, service);
   const redeploy = useRedeploy(project, service, env);
   const restart = useRestartService(project, service);
   const qc = useQueryClient();
@@ -174,12 +176,12 @@ export function ServiceHeaderActions({
   const [confirm, setConfirm] = useState<"restart" | "stop" | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const group = envGroupName(env);
-  const canDeploy = useCanOnProject(project, Perms.ServicesWrite, group);
+  const canDeploy = useCanOnProject(project, Perms.Deploy, group);
   const canAlert = useCan(Perms.SettingsAdmin);
   // A failing rollout with a known previous config: undoing the change is
   // the action that matters, so it leads; the fix-forward stays beside it.
   const rollback = useRolloutRevert(project, service, env);
-  const revertFirst = (rollback.available && canDeploy && (!rollback.serviceWide || canWrite)) || rollback.reverting;
+  const revertFirst = (rollback.available && canDeploy && (!rollback.serviceWide || canDeploy)) || rollback.reverting;
 
   const onRestart = async () => {
     try {
@@ -222,7 +224,7 @@ export function ServiceHeaderActions({
   const restartExplain = !canDeploy ? NO_ACCESS : EXPLAIN.restart(group, stopsFirst(env?.spec.volumes));
   const svcSpec = useService(project, service).data?.spec;
   const stopText = stopConsequence(hasPublicIngress(env, !!svcSpec?.internal, svcSpec?.runtime));
-  const stopExplain = !canWrite ? NO_ACCESS : stopText;
+  const stopExplain = !canWrite ? (gate ?? NO_ACCESS) : stopText;
   const menuItem =
     "flex w-full items-start gap-2.5 rounded-md px-2 py-2 text-left hover:bg-[var(--bg-tertiary)] disabled:opacity-50";
 
@@ -281,7 +283,7 @@ export function ServiceHeaderActions({
           alert shortcuts live in the ⋯ menu at every width. */}
       <div className="flex items-center gap-1.5">
         {stopped && (
-          <Explained label="Start" explain={canWrite ? EXPLAIN.start : NO_ACCESS}>
+          <Explained label="Start" explain={canWrite ? EXPLAIN.start : (gate ?? NO_ACCESS)}>
             <Button size="sm" variant="secondary" onClick={onStart} disabled={!canWrite || start.isPending} className="h-7 px-2.5 text-xs">
               <Play className="h-3 w-3" />
               {start.isPending ? "Starting…" : "Start"}
@@ -419,7 +421,7 @@ function DeployImageControl({
   const scopable = !!env && groups.length > 1 && groups.includes(group);
   const [scope, setScope] = useState<"env" | "all">("env");
   // Someone with access to this environment alone can't move the others.
-  const canAll = useCanOnProject(project, Perms.ServicesWrite);
+  const canAll = useCanOnProject(project, Perms.Deploy);
   const oneEnv = scopable && (scope === "env" || !canAll);
   const running = oneEnv && env.spec.image?.repository ? env.spec.image : svc?.spec.image;
   const repository = running?.repository ?? "";

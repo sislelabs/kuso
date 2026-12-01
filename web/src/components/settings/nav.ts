@@ -23,6 +23,7 @@ import {
   Clock,
   Siren,
   Waves,
+  ShieldCheck,
 } from "lucide-react";
 import { Perms } from "@/features/auth/hooks";
 
@@ -59,6 +60,7 @@ export const SETTINGS_NAV: SettingsNavItem[] = [
   { href: "/settings/instance-secrets", title: "Instance secrets", description: "Env vars mounted into every service in every project.", icon: Globe, perm: Perms.SettingsAdmin, group: "cluster", keywords: "env environment variable global secret shared" },
   { href: "/settings/builds", title: "Builds", description: "Concurrency cap and per-build memory/CPU limits.", icon: Cpu, perm: Perms.SettingsAdmin, group: "cluster", keywords: "buildkit memory cpu limit concurrent parallel" },
   { href: "/settings/sessions", title: "Sessions", description: "How long a login stays valid, and whether password login is on.", icon: Clock, perm: Perms.SettingsAdmin, group: "cluster", keywords: "session login logout password local oauth jwt token expiry timeout remember sign-out auth" },
+  { href: "/settings/production-access", title: "Production access", description: "Whether project editors may change production.", icon: ShieldCheck, perm: Perms.SettingsAdmin, group: "cluster", keywords: "editor role production access permission deploy lock" },
   { href: "/settings/backups", title: "Backups", description: "S3 credentials for addon backups and control-plane backup health.", icon: HardDrive, perm: Perms.SettingsAdmin, group: "cluster", keywords: "backup restore s3 dump pg_dump snapshot bucket registry gc" },
   { href: "/settings/updates", title: "Updates", description: "Self-update the kuso server, operator and CRDs.", icon: Package, perm: Perms.SettingsAdmin, group: "cluster", keywords: "version upgrade release self-update changelog" },
   { href: "/settings/usage", title: "Usage & cost", description: "Per-node CPU and memory rollup with a monthly cost projection.", icon: DollarSign, perm: Perms.SettingsRead, group: "cluster", keywords: "cost spend billing dollars cpu memory rollup metrics estimate" },

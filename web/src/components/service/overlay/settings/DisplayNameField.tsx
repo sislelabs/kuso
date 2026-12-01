@@ -3,8 +3,7 @@
 import { useEffect, useId, useState } from "react";
 import { Check } from "lucide-react";
 import { Input } from "@/components/ui/input";
-import { useCanOnProject, Perms } from "@/features/auth";
-import { usePatchService, useService } from "@/features/services";
+import { usePatchService, useService, useCanChangeService } from "@/features/services";
 import { describeError } from "@/lib/errors";
 import { Field, inputClass } from "./_primitives";
 
@@ -21,7 +20,7 @@ export function displayNameProblem(raw: string): string | null {
 export function DisplayNameField({ project, service }: { project: string; service: string }) {
   const svc = useService(project, service);
   const saved = svc.data?.spec.displayName ?? "";
-  const canWrite = useCanOnProject(project, Perms.ServicesWrite);
+  const canWrite = useCanChangeService(project, service);
   const patch = usePatchService(project, service);
   const [value, setValue] = useState(saved);
   const [error, setError] = useState<string | null>(null);

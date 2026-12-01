@@ -29,7 +29,7 @@ export function PromoteControl({
   const promote = usePromoteImage(project, source?.service ?? service);
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
-  const canProduction = useCanOnProject(project, Perms.ServicesWrite, "production");
+  const canProduction = useCanOnProject(project, Perms.Deploy, "production");
   if (!source || !canWrite || !canProduction) return null;
 
   const run = async () => {

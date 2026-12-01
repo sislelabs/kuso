@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { ArrowRight, Database, Github, LayoutTemplate } from "lucide-react";
-import { useCanOnProject, Perms } from "@/features/auth";
+import { useCanOnProject, useProductionGate, Perms } from "@/features/auth";
 import { cn } from "@/lib/utils";
 
 const cardCls =
@@ -13,6 +13,7 @@ const cardCls =
 export function EmptyProjectState({ project, onAddDatabase }: { project: string; onAddDatabase: () => void }) {
   const canServices = useCanOnProject(project, Perms.ServicesWrite);
   const canAddons = useCanOnProject(project, Perms.AddonsWrite);
+  const gate = useProductionGate(project);
   const p = encodeURIComponent(project);
 
   return (
@@ -27,7 +28,7 @@ export function EmptyProjectState({ project, onAddDatabase }: { project: string;
 
       {!canServices && !canAddons && (
         <p className="mt-4 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-3 py-2 text-xs text-[var(--text-secondary)]">
-          You have read-only access to this project. Ask a project editor to add services.
+          {gate ?? "You have read-only access to this project. Ask a project admin to add services."}
         </p>
       )}
 

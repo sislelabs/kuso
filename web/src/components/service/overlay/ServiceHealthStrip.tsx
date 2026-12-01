@@ -77,7 +77,7 @@ function NeverRanBanner({
   onNavigate,
 }: ServiceHealthStripProps & { firstRun: Extract<FirstRun, { kind: "never" }> }) {
   const redeploy = useRedeploy(project, service, env);
-  const canWrite = useCanOnProject(project, Perms.ServicesWrite, envGroupName(env));
+  const canWrite = useCanOnProject(project, Perms.Deploy, envGroupName(env));
   const anchor = buildLogAnchor(firstRun);
   const lb = firstRun.lastBuild;
   // The extracted fatal line beats the classifier's generic summary.

@@ -6,6 +6,7 @@ export {
   useCan,
   useCanOnProject,
   useProjectRole,
+  useProductionGate,
   usePending,
   Perms,
   sessionQueryKey,
