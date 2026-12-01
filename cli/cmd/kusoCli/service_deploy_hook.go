@@ -27,9 +27,13 @@ Use it in one of two ways:
                  service's environments deploys and ignores everything else.
   CI or script   curl -X POST <url>            build the default branch
                  curl -X POST '<url>?ref=<40-char sha>'
+  Prebuilt image curl -X POST '<url>?tag=v1.4.2&env=staging'
+                 deploys that tag of a runtime=image service to one
+                 environment (production without env). Only a tag of the
+                 repository the environment already runs.
 
-The URL is the credential: anyone who has it can start a build. --rotate
-replaces it and the old URL stops working.
+The URL is the credential: anyone who has it can start a build or deploy a
+tag. --rotate replaces it and the old URL stops working.
 
 With no flags, shows whether the hook is enabled and its URL, changing
 nothing. --enable turns it on (keeping an existing URL) and prints the URL.`,

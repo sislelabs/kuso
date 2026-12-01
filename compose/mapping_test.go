@@ -226,7 +226,7 @@ volumes:
 	if len(svc.Volumes) != 1 || svc.Volumes[0].Name != "appdata" || svc.Volumes[0].MountPath != "/data" {
 		t.Errorf("volumes = %+v, want one named volume appdata→/data", svc.Volumes)
 	}
-	// The bind mount must be flagged-as-skipped, never silently dropped.
+	// Without the files to read, the bind mount must be reported as skipped.
 	foundBindSkip := false
 	for _, n := range rep.Notes {
 		if n.Action == ActionSkip && strings.Contains(n.Detail, "bind mount") {
@@ -509,7 +509,7 @@ configs:
   app_config:
     file: ./config.ini
 `)
-	wants := []string{"user=", "working_dir=", "labels", "depends_on", "secrets", "configs", "deploy.resources", "mem_limit"}
+	wants := []string{"user=", "working_dir=", "labels", "depends_on", `secret "app_secret"`, `config "app_config"`, "deploy.resources", "mem_limit"}
 	for _, want := range wants {
 		found := false
 		for _, n := range rep.Notes {

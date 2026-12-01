@@ -20,6 +20,7 @@ import {
   Layers3,
   Hammer,
   Cloud,
+  FileText,
   HardDrive,
   MapPin,
   ShieldAlert,
@@ -68,6 +69,7 @@ import { NetworkingSection } from "./settings/NetworkingSection";
 import { ScaleSection } from "./settings/ScaleSection";
 import { SleepSection } from "./settings/SleepSection";
 import { PlacementSection } from "./settings/PlacementSection";
+import { FilesSection } from "./settings/FilesSection";
 import { VolumesSection } from "./settings/VolumesSection";
 import { BuildSection } from "./settings/BuildSection";
 import { AlertsSection } from "./settings/AlertsSection";
@@ -100,6 +102,7 @@ const SECTIONS = [
   { id: "sleep", label: "Sleep", icon: Moon },
   { id: "placement", label: "Placement", icon: MapPin },
   { id: "volumes", label: "Volumes", icon: HardDrive },
+  { id: "files", label: "Files", icon: FileText },
   { id: "build", label: "Build", icon: Hammer },
   { id: "deploy", label: "Deploy", icon: Cloud },
   { id: "release", label: "Release", icon: Rocket },
@@ -121,6 +124,7 @@ const SECTION_KEYWORDS: Record<string, string> = {
   sleep: "idle scale to zero wake",
   placement: "node region label pin",
   volumes: "disk storage persistent mount pvc",
+  files: "config secret file mount nginx.conf certificate configmap",
   build: "dockerfile nixpacks buildpacks runtime build args command static",
   deploy: "auto-deploy push start command cmd ci checks previews pull request",
   release: "migration release hook pre-deploy command",
@@ -450,6 +454,7 @@ export function ServiceSettingsPanel({ project, service, svc, env }: Props) {
               canWrite={canWrite}
               canDownload={canExec}
             />
+            <FilesSection project={project} service={service} canEdit={canExec} />
             <BuildSection state={state} setState={setState} project={project} canExec={canExec} />
             <DeploySection project={project} service={service} state={state} setState={setState} canExec={canExec} />
             <ReleaseSection state={state} setState={setState} canExec={canExec} />

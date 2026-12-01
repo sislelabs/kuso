@@ -93,7 +93,7 @@ without a default or bare "- KEY" pass-through env (override with
 		if err != nil {
 			return err
 		}
-		doc, rep := compose.Convert(proj, projectName)
+		doc, rep := compose.ConvertWith(proj, projectName, compose.Options{ReadFile: composeFileReader(filepath.Dir(path))})
 		yamlOut, err := doc.Marshal()
 		if err != nil {
 			return fmt.Errorf("render kuso.yaml: %w", err)
@@ -163,6 +163,37 @@ without a default or bare "- KEY" pass-through env (override with
 		}
 		return printApplyResult(resp.Body(), importDryRun)
 	},
+}
+
+// composeFileReader reads files a compose file names, only from the
+// directory it is in: a compose file from elsewhere must not be able to put
+// ~/.ssh/id_ed25519 into a kuso.yaml.
+func composeFileReader(dir string) func(string) (string, error) {
+	return func(name string) (string, error) {
+		root, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			return "", err
+		}
+		p, err := filepath.EvalSymlinks(filepath.Join(root, filepath.FromSlash(name)))
+		if err != nil {
+			return "", fmt.Errorf("not found")
+		}
+		if rel, err := filepath.Rel(root, p); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return "", fmt.Errorf("it is outside the compose file's directory")
+		}
+		st, err := os.Stat(p)
+		if err != nil {
+			return "", err
+		}
+		if !st.Mode().IsRegular() {
+			return "", compose.ErrNotAFile
+		}
+		if st.Size() > 1<<20 {
+			return "", fmt.Errorf("it is larger than 1 MiB")
+		}
+		raw, err := os.ReadFile(p)
+		return string(raw), err
+	}
 }
 
 // composeApplyGates refuses a real (non-dry-run) --apply when the

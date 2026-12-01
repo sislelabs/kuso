@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -211,6 +212,32 @@ func checkConfigExecChanges(plan *spec.Plan, f *spec.File, proj *kube.KusoProjec
 			}
 		}
 	}
+	for _, name := range plan.ServicesToUpdate {
+		if desired[name].Addons == nil {
+			continue
+		}
+		for _, a := range *desired[name].Addons {
+			if !newAddons[a] && !serviceUsesAddon(live[name], f.Project, a) {
+				badRefs = append(badRefs, fmt.Sprintf("service:%s addons (%s)", name, a))
+			}
+		}
+	}
+	// An environment's overrides run with that environment's secrets, like
+	// the service's own variables.
+	for _, name := range append(slices.Clone(plan.EnvironmentsToCreate), plan.EnvironmentsToUpdate...) {
+		for svc, s := range f.Environments[name].Services {
+			for key, v := range s.Env {
+				if !environmentChanges(plan, name, svc, key) {
+					continue
+				}
+				field := "environments." + name + ".env." + key
+				refCheck(svc, field, v.Value)
+				if !builtByPushed(svc) {
+					note("service:"+svc, field)
+				}
+			}
+		}
+	}
 	for _, name := range plan.ServicesToCreate {
 		for key, v := range desired[name].Env {
 			envFields[name] = append(envFields[name], "env."+key)
@@ -244,6 +271,25 @@ func checkConfigExecChanges(plan *spec.Plan, f *spec.File, proj *kube.KusoProjec
 	}
 	return fmt.Errorf("%w: %s; a project admin has to apply that with `kuso apply`",
 		ErrConfigExecNotAllowed, strings.Join(msg, "; "))
+}
+
+// environmentChanges reports whether the plan sets one override: always for
+// an environment it creates.
+func environmentChanges(plan *spec.Plan, env, svc, key string) bool {
+	if slices.Contains(plan.EnvironmentsToCreate, env) {
+		return true
+	}
+	for _, c := range plan.Changes {
+		if c.Resource != "environment:"+env {
+			continue
+		}
+		for _, f := range c.Fields {
+			if f.Field == svc+".env."+key {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // serviceUsesAddon reports whether a live service already has access to

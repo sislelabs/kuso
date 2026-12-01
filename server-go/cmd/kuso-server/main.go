@@ -51,6 +51,7 @@ import (
 	"kuso/server/internal/helmhistory"
 	httpsrv "kuso/server/internal/http"
 	httphandlers "kuso/server/internal/http/handlers"
+	"kuso/server/internal/imagecheck"
 	"kuso/server/internal/imagerelease"
 	"kuso/server/internal/incidents"
 	"kuso/server/internal/instancepg"
@@ -744,6 +745,11 @@ func main() {
 		// Branch heads for repos no GitHub App installation covers.
 		buildSvc.Remote = &gitremote.Inspector{}
 		buildSvc.Images = builds.NewInClusterImageDeleter(builds.RegistryHost)
+		projSvc.Promotions = buildSvc
+		projSvc.Images = &imagecheck.Resolver{InClusterHost: builds.RegistryHost, InCluster: buildSvc.Images.ResolveTagDigest}
+		if vulnGate != nil {
+			projSvc.ImageGate = vulnGate
+		}
 		buildSvc.RegistryAuth = registryAuth
 		buildkitTLS := &buildkittls.Store{Kube: kc, Namespace: *namespace}
 		go func() {
@@ -870,7 +876,10 @@ func main() {
 		// A scoped override of a subscribed shared key must re-resolve the
 		// envs, or the inline shared ref keeps winning (ISO-2).
 		if secSvc != nil {
-			secSvc.OnKeyChanged = projSvc.ResyncServiceSharedKey
+			secSvc.OnKeyChanged = func(ctx context.Context, project, service, key string) error {
+				return errors.Join(projSvc.ResyncServiceSharedKey(ctx, project, service, key), projSvc.ResyncSecretFiles(ctx, project, service, key))
+			}
+			secSvc.CheckUnset = projSvc.CheckSecretKeyUnused
 		}
 		// Same resolver on the crons service so its onFailure webhook
 		// secretRef ownership check (HIGH-1) can tell whether a signing-key
@@ -1836,6 +1845,10 @@ func main() {
 			}
 			if buildSvc != nil {
 				irWatcher.Namespaces = buildSvc.ScanNamespaces
+				irWatcher.OnPromoted = buildSvc.FollowImage
+				a := newSnapshotAdapter(kubeClient, *namespace)
+				a.addons.NSResolver = buildSvc.NSResolver
+				irWatcher.Snapshot = (&builds.PredeploySnapshotter{Kinds: a, Jobs: a}).Snapshot
 			}
 			serverstate.RegisterLoop(serverstate.LoopImageRelease, imagerelease.DefaultTickInterval)
 			goSafe(logger, "imagerelease", func() { irWatcher.Run(workCtx) })

@@ -104,8 +104,20 @@ kuso revision revert <project> <id> [--env <e>] # --env: image-only revision ont
 kuso project service volume list|add|rm <project> <service> [name]   # persistent disks
 kuso project service volume add <p> <s> data --mount /data --size 5 [--storage-class sc] [--access-mode rwx]
        # rm unmounts but KEEPS the PVC; an RWO volume makes every deploy stop-then-start
+kuso service file list|show|set|rm <project> <service> [path]   # single config/secret files, mounted read-only
+kuso service file set <p> <s> /etc/nginx/nginx.conf --from-file ./nginx.conf   # project admin; redeploys
+kuso service file set <p> <s> /etc/gcp/sa.json --secret GCP_SA   # a secret set with `kuso secret set`; per-env values follow
 kuso project service placement show|set|clear <project> <service> [--label k=v]... [--node n]...
 kuso project service deploy-hook <project> <service>   # show URL; --enable / --rotate / --disable
+
+# Prebuilt images, staging first (runtime=image; a deploy-level or env-limited token is enough)
+kuso deploy image <project> <service> --env staging --tag v2 --wait   # only staging; digest pinned; hook runs first
+kuso promote <project> <service> --from staging --wait --yes          # exactly that image to production, no rebuild
+kuso deploy image <project> <service> --env staging --follow-service  # back on the service's image
+#   CI without the CLI: curl -X POST '<deploy-hook url>?tag=v2&env=staging'
+#   An env deployed on its own keeps its image when the service's tag changes.
+#   promote also works for built services: never a pull request's build, not when build-time
+#   values differ between the envs, and across branches only for a project admin.
 
 # Crons: references/crons.md
 kuso cron list <project> [service]

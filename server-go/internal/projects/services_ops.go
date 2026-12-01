@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -384,6 +385,18 @@ func (s *Service) AddService(ctx context.Context, project string, req CreateServ
 	if err := validateBuildArgs(req.BuildArgs); err != nil {
 		return nil, err
 	}
+	files, err := NormalizeFiles(req.Files)
+	if err != nil {
+		return nil, err
+	}
+	var healthcheck *kube.KusoHealthcheck
+	if req.Healthcheck != nil {
+		hc, err := normalizeHealthcheck(*req.Healthcheck)
+		if err != nil {
+			return nil, err
+		}
+		healthcheck = hc
+	}
 	if err := validateVolumes(req.Volumes); err != nil {
 		return nil, err
 	}
@@ -404,6 +417,9 @@ func (s *Service) AddService(ctx context.Context, project string, req CreateServ
 	}
 	if len(createVolumes) == 0 {
 		createVolumes = nil
+	}
+	if err := checkFilesAndVolumes(files, createVolumes); err != nil {
+		return nil, err
 	}
 	if err := validateRequestLimits(req.RequestLimits); err != nil {
 		return nil, err
@@ -702,6 +718,8 @@ func (s *Service) AddService(ctx context.Context, project string, req CreateServ
 			Image:                imgSpec,
 			Release:              releaseSpec,
 			SnapshotBeforeDeploy: snapshotBeforeDeploy,
+			Healthcheck:          healthcheck,
+			Files:                files,
 			BuildArgs:            req.BuildArgs,
 			PublicEnv:            req.PublicEnv,
 			SecurityContext:      req.SecurityContext,
@@ -965,6 +983,9 @@ func (s *Service) AddService(ctx context.Context, project string, req CreateServ
 			Sleep:   envSleepFrom(created.Spec.Sleep),
 			Volumes: created.Spec.Volumes,
 		},
+	}
+	if env.Spec.Files, err = s.envFiles(ctx, ns, project, req.Name, created.Spec.Files, env); err != nil {
+		return nil, err
 	}
 	if envImage != nil && created.Spec.Runtime == "image" {
 		kube.StampPromotedAt(env, time.Now())
@@ -1495,6 +1516,9 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 			env.Annotations = map[string]string{}
 		}
 		env.Annotations[addons.AnnotationSharedS3ReadOnly] = "true"
+	}
+	if env.Spec.Files, err = s.envFiles(ctx, ns, project, service, svc.Spec.Files, env); err != nil {
+		return nil, err
 	}
 	if envImage != nil && svc.Spec.Runtime == "image" {
 		kube.StampPromotedAt(env, time.Now())
@@ -2676,6 +2700,9 @@ type PatchServiceRequest struct {
 	// would need an explicit sentinel; config-as-code re-apply sets it
 	// from the template every time, which covers the common case.
 	SecurityContext *kube.KusoSecurityContext `json:"securityContext,omitempty"`
+	// Files replaces the mounted files wholesale; nil leaves them. Content
+	// equal to the mask keeps what is stored for that path.
+	Files *[]kube.KusoFile `json:"files,omitempty"`
 	// Healthcheck replaces the HTTP health check wholesale. nil leaves it
 	// alone; an empty Path removes it (back to the default TCP probes).
 	// Zero timing fields fall back to the CRD defaults.
@@ -2861,6 +2888,11 @@ func (s *Service) PatchService(ctx context.Context, project, service string, req
 	}
 	if req.Resources != nil {
 		if err := validateResources(*req.Resources); err != nil {
+			return nil, err
+		}
+	}
+	if req.Files != nil {
+		if _, err := NormalizeFiles(*req.Files); err != nil {
 			return nil, err
 		}
 	}
@@ -3226,6 +3258,26 @@ func (s *Service) PatchService(ctx context.Context, project, service string, req
 			}
 			securityContextChanged = true
 		}
+		filesChanged := false
+		if req.Files != nil {
+			if err := checkExpectedFiles(ctx, svc.Spec.Files); err != nil {
+				return err
+			}
+			files, err := unmaskFiles(*req.Files, svc.Spec.Files)
+			if err != nil {
+				return err
+			}
+			if files, err = NormalizeFiles(files); err != nil {
+				return err
+			}
+			filesChanged = !slices.Equal(files, svc.Spec.Files)
+			svc.Spec.Files = files
+		}
+		if req.Files != nil || req.Volumes != nil {
+			if err := checkFilesAndVolumes(svc.Spec.Files, svc.Spec.Volumes); err != nil {
+				return err
+			}
+		}
 		healthcheckChanged := false
 		if req.Healthcheck != nil {
 			hc, err := normalizeHealthcheck(*req.Healthcheck)
@@ -3432,6 +3484,7 @@ func (s *Service) PatchService(ctx context.Context, project, service string, req
 			SecurityContext:   securityContextChanged,
 			RequestLimits:     requestLimitsChanged,
 			Healthcheck:       healthcheckChanged,
+			Files:             filesChanged,
 		}
 		// Envs still tracking the old effective branch follow the repo
 		// edit; envs on other branches (PR previews, custom env-groups)
@@ -3507,6 +3560,11 @@ func (s *Service) PatchService(ctx context.Context, project, service string, req
 				masked[k] = revisionMaskSentinel
 			}
 			req.BuildArgs = &masked
+		}
+		if req.Files != nil {
+			files := slices.Clone(*req.Files)
+			MaskFiles(files)
+			req.Files = &files
 		}
 		rec := map[string]any{"patch": req}
 		if undoable {

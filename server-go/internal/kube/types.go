@@ -424,6 +424,8 @@ type KusoServiceSpec struct {
 	// service. Nil falls through to the project's placement; empty
 	// (non-nil) explicitly clears it.
 	Placement *KusoPlacement `json:"placement,omitempty"`
+	// Files are mounted into every pod at their own path.
+	Files []KusoFile `json:"files,omitempty"`
 	// Volumes are the persistent disks mounted into every pod. The
 	// operator chart turns each into a PVC + a volumeMount under the
 	// requested mountPath. Drives nothing on its own — the user
@@ -1089,6 +1091,8 @@ type KusoEnvironmentSpec struct {
 	// computed as: env > service > project. The operator's helm chart
 	// reads it directly to render nodeSelector/affinity/tolerations.
 	Placement *KusoPlacement `json:"placement,omitempty"`
+	// Files are the service's files resolved for this env (Client.EnvFiles).
+	Files []KusoEnvFile `json:"files,omitempty"`
 	// Volumes mirror KusoServiceSpec.Volumes. The server propagates
 	// them onto every env owned by the service so the chart can
 	// render PVCs without having to look up the parent service.

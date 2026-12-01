@@ -45,7 +45,7 @@ MULTILINE_OK = set()
 
 # Fields whose invalid values the chart drops instead of failing the release.
 # The dropped value must be gone from the render and add nothing to it.
-DROPS = {("kusoenvironment", "domainRoutes"), ("kusoenvironment", "volumes")}
+DROPS = {("kusoenvironment", "domainRoutes"), ("kusoenvironment", "volumes"), ("kusoenvironment", "files")}
 
 PARSE_ERROR = ("YAML parse error", "error converting YAML")
 
@@ -260,6 +260,7 @@ def variants():
            "basicAuthSecret": "auth", "ingressClassName": "traefik", "ingressLimitsEnabled": True,
            "volumes": [{"name": "data", "mountPath": "/data", "sizeGi": 1}], "placement": placement,
            "wildcardDomains": [{"host": "*.example.com", "tlsSecret": "wild"}],
+           "files": [{"path": "/etc/app/app.conf", "content": "x"}],
            "domainRoutes": [{"host": "shop.example.com", "path": "/a", "stripPath": True,
                              "redirectTo": "www.example.com", "headers": {"X-A": "b"}}]}
     yield "kusoproject", "KusoProject", "full", {"networkPolicy": {
@@ -267,7 +268,8 @@ def variants():
         "knownEnvScopes": ["qa"], "addonScopes": {"key": "staging"}}}
     yield "kusoservice", "KusoService", "full", {}
     yield "kusoenvironment", "KusoEnvironment", "web", env
-    yield "kusoenvironment", "KusoEnvironment", "worker", {**env, "runtime": "worker", "volumes": []}
+    yield "kusoenvironment", "KusoEnvironment", "worker", {**env, "runtime": "worker", "volumes": [],
+        "files": [{"path": "/etc/app/tls.key", "secret": "app-secrets", "secretKey": "TLS_KEY", "mode": 288}]}
     yield "kusoenvironment", "KusoEnvironment", "scaled", {**env, "replicaCount": 2, "volumes": [],
                                                            "autoscaling": {"minReplicas": 2, "maxReplicas": 4}}
     yield "kusocron", "KusoCron", "service", {"kind": "service", "image": img, "placement": placement}

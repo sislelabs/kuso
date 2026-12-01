@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strings"
 
+	"k8s.io/apimachinery/pkg/api/resource"
+
 	"kuso/server/internal/addons"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/projects"
@@ -336,6 +338,12 @@ func diffServiceSpec(live *kube.KusoService, desired ServiceSpec) (projects.Patc
 	from, to = renderImage(ls.Image), "(none)"
 	if repo := strings.TrimSpace(req.Image.Repository); repo != "" {
 		tag := strings.TrimSpace(req.Image.Tag)
+		// Without a tag the file leaves deploys to CI: keep the one that
+		// was deployed, or every apply would go back to latest.
+		if tag == "" && ls.Image != nil && ls.Image.Repository == repo {
+			tag = ls.Image.Tag
+			req.Image.Tag = tag
+		}
 		if tag == "" {
 			tag = "latest"
 		}
@@ -403,7 +411,121 @@ func diffServiceSpec(live *kube.KusoService, desired ServiceSpec) (projects.Patc
 			add("securityContext", from, to, false)
 		}
 	}
+
+	if req.Healthcheck != nil {
+		from, to := renderHealthcheck(ls.Healthcheck), renderHealthcheck(req.Healthcheck)
+		if from == to {
+			req.Healthcheck = nil
+		} else {
+			add("healthcheck", from, to, false)
+		}
+	}
+	if req.Files != nil {
+		changes := diffFiles(ls.Files, *req.Files)
+		if len(changes) == 0 {
+			req.Files = nil
+		}
+		out = append(out, changes...)
+	}
+	if req.SnapshotBeforeDeploy != nil {
+		if *req.SnapshotBeforeDeploy == ls.SnapshotBeforeDeploy {
+			req.SnapshotBeforeDeploy = nil
+		} else {
+			add("snapshotBeforeDeploy", fmt.Sprint(ls.SnapshotBeforeDeploy), fmt.Sprint(*req.SnapshotBeforeDeploy), ls.SnapshotBeforeDeploy)
+		}
+	}
 	return req, out
+}
+
+// renderHealthcheck: no path is the TCP check, whatever else is set.
+func renderHealthcheck(h *kube.KusoHealthcheck) string {
+	if h == nil || strings.TrimSpace(h.Path) == "" {
+		return "(tcp)"
+	}
+	n := *h
+	n.Path = strings.TrimSpace(n.Path)
+	return renderJSON(n)
+}
+
+// diffFiles compares mounted files by path. Contents are never echoed.
+func diffFiles(live, want []kube.KusoFile) []FieldChange {
+	norm, err := projects.NormalizeFiles(want)
+	if err != nil {
+		norm = want
+	}
+	show := func(f kube.KusoFile) string {
+		s := "(content)"
+		if f.SecretKey != "" {
+			s = "(secret " + f.SecretKey + ")"
+		}
+		if f.Mode != "" {
+			s += " " + f.Mode
+		}
+		return s
+	}
+	byPath := func(in []kube.KusoFile) map[string]kube.KusoFile {
+		m := map[string]kube.KusoFile{}
+		for _, f := range in {
+			m[f.Path] = f
+		}
+		return m
+	}
+	l, w := byPath(live), byPath(norm)
+	paths := map[string]bool{}
+	for p := range l {
+		paths[p] = true
+	}
+	for p := range w {
+		paths[p] = true
+	}
+	var out []FieldChange
+	for _, p := range sortedKeys(paths) {
+		a, had := l[p]
+		b, has := w[p]
+		// The masked content of an export keeps what is stored.
+		if had && b.Content == projects.EnvMaskSentinel && a.SecretKey == "" {
+			b.Content = a.Content
+		}
+		if had == has && a == b {
+			continue
+		}
+		c := FieldChange{Field: "files." + p, From: "(none)", To: "(removed)", Destructive: !has}
+		if had {
+			c.From = show(a)
+		}
+		if has {
+			if c.To = show(b); c.To == c.From {
+				c.To = "(new content)"
+			}
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// diffSubscription compares the addons a service mounts. nil live means
+// every addon; nil desired leaves it alone.
+func diffSubscription(live []string, desired *[]string) *FieldChange {
+	if desired == nil {
+		return nil
+	}
+	norm := func(in []string) []string {
+		out := slices.Clone(in)
+		slices.Sort(out)
+		return slices.Compact(out)
+	}
+	want := norm(*desired)
+	if live != nil && slices.Equal(norm(live), want) {
+		return nil
+	}
+	from, dropped := "(every addon)", live == nil
+	if live != nil {
+		from = renderList(norm(live))
+		for _, a := range live {
+			dropped = dropped || !slices.Contains(want, a)
+		}
+	}
+	return &FieldChange{Field: "addons", From: from, To: renderList(want), Destructive: dropped}
 }
 
 // patchIsEmpty reports whether req would change nothing.
@@ -627,18 +749,23 @@ func secretMarkedKeys(env map[string]EnvValue) []string {
 // diffAddon compares an exported live addon against the desired spec.
 // Fields the file leaves empty are "unspecified" (the server filled a
 // default on create), not a difference.
-func diffAddon(live, desired AddonSpec) []FieldChange {
-	var out []FieldChange
+//
+// notApplied are the differences apply won't make: the ones a live addon
+// can't change, and the ones that restart its database (size, tls,
+// placement).
+func diffAddon(live, desired AddonSpec) (req addons.UpdateAddonRequest, fields, out []FieldChange) {
 	cmp := func(field, from, to string) {
 		if from != to {
 			out = append(out, FieldChange{Field: field, From: orNone(from), To: orNone(to)})
 		}
 	}
+	apply := func(field, from, to string, destructive bool) {
+		fields = append(fields, FieldChange{Field: field, From: orNone(from), To: orNone(to), Destructive: destructive})
+	}
 	cmp("kind", live.Kind, desired.Kind)
 	for _, p := range []struct{ field, from, to string }{
 		{"version", live.Version, desired.Version},
 		{"size", live.Size, desired.Size},
-		{"storageSize", live.StorageSize, desired.StorageSize},
 		{"database", live.Database, desired.Database},
 		{"variant", live.Variant, addons.NormVariant(desired.Variant)},
 		{"tls", live.TLS, desired.TLS},
@@ -649,7 +776,21 @@ func diffAddon(live, desired AddonSpec) []FieldChange {
 	}
 	cmp("ha", fmt.Sprint(live.HA), fmt.Sprint(desired.HA))
 	cmp("useInstanceAddon", live.UseInstanceAddon, desired.UseInstanceAddon)
-	cmp("pooler", renderJSON(normPooler(live.Pooler)), renderJSON(normPooler(desired.Pooler)))
+	if to := desired.StorageSize; to != "" && to != live.StorageSize {
+		if storageGrows(live.StorageSize, to) {
+			apply("storageSize", live.StorageSize, to, false)
+			req.StorageSize = &to
+		} else {
+			cmp("storageSize", live.StorageSize, to)
+		}
+	}
+	if desired.Pooler != nil {
+		was, now := live.Pooler != nil && live.Pooler.Enabled, desired.Pooler.Enabled
+		if was != now {
+			apply("pooler", fmt.Sprint(was), fmt.Sprint(now), was)
+			req.Pooler = &addons.AddonPoolerPatch{Enabled: &now}
+		}
+	}
 	desiredBackup := desired.Backup
 	if desiredBackup != nil && desiredBackup.RetentionDays == nil && live.Backup != nil {
 		// Omitted retention leaves the live value alone on apply.
@@ -660,11 +801,43 @@ func diffAddon(live, desired AddonSpec) []FieldChange {
 	// No backup block leaves the live schedule alone: new database addons
 	// get a default one at create, which must not read as drift.
 	if desiredBackup != nil {
-		cmp("backup", renderJSON(normBackup(live.Backup)), renderJSON(normBackup(desiredBackup)))
+		if from, to := renderJSON(normBackup(live.Backup)), renderJSON(normBackup(desiredBackup)); from != to {
+			apply("backup", from, to, losesBackups(live.Backup, desiredBackup))
+			req.Backup = addonBackupUpdateReq(desired).Backup
+		}
 	}
 	cmp("placement", renderPlacementSpec(live.Placement), renderPlacementSpec(desired.Placement))
 	cmp("external", renderJSON(live.External), renderJSON(desired.External))
-	return out
+	return req, fields, out
+}
+
+// storageGrows reports whether to is a larger volume than from.
+func storageGrows(from, to string) bool {
+	if from == "" {
+		return false
+	}
+	f, ferr := resource.ParseQuantity(from)
+	t, terr := resource.ParseQuantity(to)
+	return ferr == nil && terr == nil && t.Cmp(f) > 0
+}
+
+// losesBackups reports whether a backup change stops backups or lets older
+// ones be deleted.
+func losesBackups(live, want *AddonBackupSpec) bool {
+	if live == nil || live.Schedule == "" {
+		return false
+	}
+	if want.Schedule == "" {
+		return true
+	}
+	was, now := 0, 0
+	if live.RetentionDays != nil {
+		was = *live.RetentionDays
+	}
+	if want.RetentionDays != nil {
+		now = *want.RetentionDays
+	}
+	return now != 0 && (was == 0 || now < was)
 }
 
 // diffCron compares an exported live cron against the desired spec,
@@ -915,13 +1088,6 @@ func normBuildpacks(s *kube.KusoBuildpacksSpec) *kube.KusoBuildpacksSpec {
 		return nil
 	}
 	return s
-}
-
-func normPooler(p *AddonPoolerSpec) *AddonPoolerSpec {
-	if p == nil || !p.Enabled {
-		return nil
-	}
-	return p
 }
 
 func normBackup(b *AddonBackupSpec) *AddonBackupSpec {

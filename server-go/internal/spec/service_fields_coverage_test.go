@@ -50,9 +50,14 @@ func fillNonZero(v reflect.Value) {
 // volumes on create.
 func TestServiceSpecFieldsReachCreateAndPatch(t *testing.T) {
 	createExcluded := map[string]string{
-		"Name": "identity, not a setting",
+		"Name":  "identity, not a setting",
+		"Crons": "applied through the cron service",
 	}
 	patchExcluded := map[string]string{
+		"FromService": "create-only",
+		"Addons":      "applied by SetSubscribedAddons",
+		"Crons":       "applied through the cron service",
+
 		"Name": "identity, not a setting",
 		"Env":  "applied by SetEnv, not PatchService",
 		"Size": "create-only: resources are edited on the live service",

@@ -475,7 +475,7 @@ func (s *Service) RevertEnvironmentSnapshot(ctx context.Context, project, name s
 		if snap.Image == nil || snap.Image.Repository == "" {
 			return fmt.Errorf("%w: snapshot has no image", ErrInvalid)
 		}
-		return s.SetEnvironmentImage(ctx, project, snap.Service, snap.Env, snap.Image.Repository, snap.Image.Tag)
+		return s.rollbackEnvImage(ctx, project, snap.Service, snap.Env, *snap.Image)
 	case revOpEnvBranch:
 		if snap.Branch == "" {
 			return fmt.Errorf("%w: snapshot has no branch", ErrInvalid)

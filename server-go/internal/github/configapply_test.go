@@ -182,8 +182,26 @@ func TestCheckConfigExecChanges(t *testing.T) {
 		{"ref to unsubscribed addon", envPlan("api", "${{ db.DATABASE_URL }}"), true},
 		{"ref to addon this push creates", envPlan("api", "${{ db.DATABASE_URL }}", "db"), false},
 		{"new service with env, other repo", &spec.Plan{ServicesToCreate: []string{"side"}}, true},
+		{"subscribe to an existing addon", &spec.Plan{ServicesToUpdate: []string{"api"}}, true},
+		{"subscribe to the addon it has", &spec.Plan{ServicesToUpdate: []string{"api"}}, false},
+		{"environment override, own repo", &spec.Plan{EnvironmentsToUpdate: []string{"staging"}, Changes: []spec.ResourceChange{{
+			Resource: "environment:staging", Fields: []spec.FieldChange{{Field: "api.env.A"}}}}}, false},
+		{"environment override, other repo", &spec.Plan{EnvironmentsToCreate: []string{"staging"}}, true},
+		{"environment override wires an addon", &spec.Plan{EnvironmentsToCreate: []string{"staging"}}, true},
+		{"unchanged environment override, other repo", &spec.Plan{EnvironmentsToUpdate: []string{"staging"}}, false},
 	} {
 		ff := f
+		if list, ok := map[string][]string{"subscribe to an existing addon": {"cache", "db"}, "subscribe to the addon it has": {"cache"}}[c.name]; ok {
+			ff = &spec.File{Project: "p", Services: []spec.ServiceSpec{{Name: "api", Addons: &list}}}
+		}
+		if env, ok := map[string]map[string]spec.EnvironmentServiceSpec{
+			"environment override, own repo":             {"api": {Env: map[string]spec.EnvValue{"A": {Value: "1"}}}},
+			"environment override, other repo":           {"worker": {Env: map[string]spec.EnvValue{"A": {Value: "1"}}}},
+			"unchanged environment override, other repo": {"worker": {Env: map[string]spec.EnvValue{"A": {Value: "1"}}}},
+			"environment override wires an addon":        {"api": {Env: map[string]spec.EnvValue{"A": {Value: "${{ db.DATABASE_URL }}"}}}},
+		}[c.name]; ok {
+			ff = &spec.File{Project: "p", Services: f.Services, Environments: map[string]spec.EnvironmentSpec{"staging": {Services: env}}}
+		}
 		if c.name == "new service with env, other repo" {
 			ff = &spec.File{Project: "p", Services: []spec.ServiceSpec{{Name: "side", Repo: "https://github.com/org/worker",
 				Env: map[string]spec.EnvValue{"A": {Value: "1"}}}}}

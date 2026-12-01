@@ -457,6 +457,16 @@ spec:
                     nodes:
                       type: array
                       items: { type: string }
+                files:
+                  type: array
+                  description: Single files mounted into the container at their own path.
+                  items:
+                    type: object
+                    properties:
+                      path: { type: string }
+                      content: { type: string }
+                      secretKey: { type: string }
+                      mode: { type: string }
                 volumes:
                   type: array
                   description: Persistent volumes to mount into every env's pod. Each entry maps to a PVC + a volumeMount. Declared explicitly so the apiserver doesn't prune them on write.

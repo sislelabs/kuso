@@ -31,6 +31,7 @@ import (
 var execPatchKeys = map[string]bool{
 	"runtime": true, "repo": true, "dockerfile": true, "image": true, "command": true,
 	"release": true, "static": true, "buildpacks": true, "buildArgs": true,
+	"files": true,
 
 	"displayName": false, "port": false, "domains": false, "internal": false,
 	"privateEgress": false, "platformApiEgress": false, "stopped": false, "scale": false,

@@ -41,6 +41,9 @@ type planResult struct {
 	CronsToCreate    []string `json:"cronsToCreate"`
 	CronsToUpdate    []string `json:"cronsToUpdate"`
 	CronsToDelete    []string `json:"cronsToDelete"`
+	// Environments are never deleted by apply. Absent on older servers.
+	EnvironmentsToCreate []string `json:"environmentsToCreate,omitempty"`
+	EnvironmentsToUpdate []string `json:"environmentsToUpdate,omitempty"`
 	// WouldDelete lists live resources absent from the YAML when
 	// prune is false — reported by the server, not executed. Entries
 	// are "kind:name", e.g. "service:old".
@@ -100,7 +103,8 @@ func (p planResult) destructiveChanges() []string {
 func (p planResult) changeCount() int {
 	return len(p.ServicesToCreate) + len(p.ServicesToUpdate) + len(p.ServicesToDelete) +
 		len(p.AddonsToCreate) + len(p.AddonsToUpdate) + len(p.AddonsToDelete) +
-		len(p.CronsToCreate) + len(p.CronsToUpdate) + len(p.CronsToDelete)
+		len(p.CronsToCreate) + len(p.CronsToUpdate) + len(p.CronsToDelete) +
+		len(p.EnvironmentsToCreate) + len(p.EnvironmentsToUpdate)
 }
 
 // writePlanSections renders the +/~/- change lines plus the
@@ -115,6 +119,8 @@ func writePlanSections(b *strings.Builder, p planResult) {
 	writeSection(b, "Crons", "+", p.CronsToCreate)
 	writeSection(b, "Crons", "~", p.CronsToUpdate)
 	writeSection(b, "Crons", "-", p.CronsToDelete)
+	writeSection(b, "Environments", "+", p.EnvironmentsToCreate)
+	writeSection(b, "Environments", "~", p.EnvironmentsToUpdate)
 	for _, c := range p.Changes {
 		fmt.Fprintf(b, "  %s\n", c.Resource)
 		if c.NotApplied {

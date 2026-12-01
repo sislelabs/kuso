@@ -68,6 +68,10 @@ type Service struct {
 	// envFrom, so the scoped value only reaches the pod once the env is
 	// re-resolved (ISO-2). nil = no resync (tests).
 	OnKeyChanged func(ctx context.Context, project, service, key string) error
+
+	// CheckUnset may refuse to remove a service-wide key. Wired to
+	// projects.CheckSecretKeyUnused. nil = always allowed.
+	CheckUnset func(ctx context.Context, project, service, key string) error
 }
 
 // New constructs a Service. namespace defaults to "kuso".
@@ -382,6 +386,11 @@ func (s *Service) setKey(ctx context.Context, project, service, env, key, value 
 // API means the path was already gone — concurrent UnsetKey for the
 // same key returns ErrNotFound rather than silently succeeding twice.
 func (s *Service) UnsetKey(ctx context.Context, project, service, env, key string) error {
+	if env == "" && s.CheckUnset != nil {
+		if err := s.CheckUnset(ctx, project, service, key); err != nil {
+			return err
+		}
+	}
 	if err := s.unsetKey(ctx, project, service, env, key); err != nil {
 		return err
 	}

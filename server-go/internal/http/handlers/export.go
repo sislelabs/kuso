@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -721,6 +722,10 @@ func (h *ExportHandler) Import(w http.ResponseWriter, r *http.Request) {
 			e.Spec.Service = newSvc
 		}
 		rewriteEnvSecretRefs(&e.Spec, renameMap)
+		// The archive is the only place an env's files come from a file.
+		e.Spec.Files = slices.DeleteFunc(e.Spec.Files, func(f kube.KusoEnvFile) bool {
+			return f.Secret != "" && !slices.Contains(e.Spec.EnvFromSecrets, f.Secret)
+		})
 		stripServerMeta(&e.ObjectMeta)
 		if warn := resetImportedAccess(&e); warn != "" {
 			out.Warnings = append(out.Warnings, warn)
@@ -972,6 +977,11 @@ func rewriteEnvSecretRefs(spec *kube.KusoEnvironmentSpec, renameMap map[string]s
 	}
 	for i, s := range spec.EnvFromSecrets {
 		spec.EnvFromSecrets[i] = rewriteSecretName(s, renameMap)
+	}
+	for i, f := range spec.Files {
+		if f.Secret != "" {
+			spec.Files[i].Secret = rewriteSecretName(f.Secret, renameMap)
+		}
 	}
 	for i := range spec.EnvVars {
 		rewriteValueFromSecret(spec.EnvVars[i].ValueFrom, renameMap)

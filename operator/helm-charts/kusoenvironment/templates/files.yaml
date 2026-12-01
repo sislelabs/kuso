@@ -1,0 +1,24 @@
+{{- /*
+  Text of the service's mounted files (spec.files). Keys come from the
+  path, the same names deployment.yaml and the release Job mount
+  (server-go/internal/releaserun/files.go). Files that come from a Secret
+  aren't here.
+*/}}
+{{- $texts := dict }}
+{{- range $f := (include "kusoenvironment.files" . | fromJsonArray) }}
+{{- if not $f.secret }}
+{{- $_ := set $texts (include "kusoenvironment.fileKey" $f.path) $f.content }}
+{{- end }}
+{{- end }}
+{{- if $texts }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "kusoenvironment.fullname" . }}-files
+  labels:
+    {{- include "kusoenvironment.labels" . | nindent 4 }}
+data:
+  {{- range $k, $v := $texts }}
+  {{ $k }}: {{ $v | toJson }}
+  {{- end }}
+{{- end }}

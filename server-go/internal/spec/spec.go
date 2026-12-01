@@ -80,6 +80,9 @@ type File struct {
 	Services      []ServiceSpec      `yaml:"services,omitempty"`
 	Addons        []AddonSpec        `yaml:"addons,omitempty"`
 	Crons         []CronSpec         `yaml:"crons,omitempty"`
+	// Environments are the project's named environments. A missing block
+	// leaves them alone, and so does an environment that isn't listed.
+	Environments map[string]EnvironmentSpec `yaml:"environments,omitempty"`
 	// plainHosts are the public hosts the file asks to serve without TLS,
 	// which kuso doesn't do. Set by Parse.
 	plainHosts map[string][]string
@@ -146,6 +149,73 @@ type ServiceSpec struct {
 	// WatchPaths are repo-root globs gating push-triggered builds
 	// (default: path/** when path is set). See kube.KusoServiceSpec.
 	WatchPaths []string `yaml:"watchPaths,omitempty"`
+
+	// Every field below keeps its live value when it is left out: a file
+	// written before the field existed must not reset it.
+
+	// FromService is the sibling whose image a runtime=worker service runs.
+	// Set at creation.
+	FromService string `yaml:"fromService,omitempty"`
+	// Healthcheck is written whole; an empty path goes back to the TCP check.
+	Healthcheck *HealthcheckSpec `yaml:"healthcheck,omitempty"`
+	// SnapshotBeforeDeploy backs up the service's postgres addons before its
+	// release hook runs.
+	SnapshotBeforeDeploy *bool `yaml:"snapshotBeforeDeploy,omitempty"`
+	// Addons is the list of addons the service mounts; [] mounts none.
+	Addons *[]string `yaml:"addons,omitempty"`
+	// Crons run on the service's own image. Present, it is the whole list;
+	// removing one needs prune.
+	Crons *[]ServiceCronSpec `yaml:"crons,omitempty"`
+	// Files are mounted into the container at their own path; [] mounts none.
+	Files *[]FileSpec `yaml:"files,omitempty"`
+}
+
+// FileSpec mirrors kube.KusoFile.
+type FileSpec struct {
+	Path      string `yaml:"path"`
+	Content   string `yaml:"content,omitempty"`
+	SecretKey string `yaml:"secretKey,omitempty"`
+	Mode      string `yaml:"mode,omitempty"`
+}
+
+func kubeFiles(in *[]FileSpec) *[]kube.KusoFile {
+	if in == nil {
+		return nil
+	}
+	out := make([]kube.KusoFile, 0, len(*in))
+	for _, f := range *in {
+		out = append(out, kube.KusoFile(f))
+	}
+	return &out
+}
+
+func exportFiles(in []kube.KusoFile) *[]FileSpec {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]FileSpec, 0, len(in))
+	for _, f := range in {
+		out = append(out, FileSpec(f))
+	}
+	return &out
+}
+
+// HealthcheckSpec mirrors kube.KusoHealthcheck.
+type HealthcheckSpec struct {
+	Path                string `yaml:"path"`
+	Port                int32  `yaml:"port,omitempty"`
+	InitialDelaySeconds int32  `yaml:"initialDelaySeconds,omitempty"`
+	PeriodSeconds       int32  `yaml:"periodSeconds,omitempty"`
+	TimeoutSeconds      int32  `yaml:"timeoutSeconds,omitempty"`
+	FailureThreshold    int32  `yaml:"failureThreshold,omitempty"`
+}
+
+func (h *HealthcheckSpec) kube() *kube.KusoHealthcheck {
+	if h == nil {
+		return nil
+	}
+	out := kube.KusoHealthcheck(*h)
+	return &out
 }
 
 // ReleaseSpec is the pre-deploy release hook (migrations etc.), flattened
@@ -490,6 +560,17 @@ func Parse(raw []byte) (*File, error) {
 		if s.Runtime != "" && !validRuntime(s.Runtime) {
 			return nil, fmt.Errorf("%w: service %s has invalid runtime %q", ErrInvalid, s.Name, s.Runtime)
 		}
+		if s.FromService != "" && s.Runtime != "worker" {
+			return nil, fmt.Errorf("%w: service %s: fromService needs runtime worker", ErrInvalid, s.Name)
+		}
+		if err := parseServiceCrons(s); err != nil {
+			return nil, err
+		}
+		if files := kubeFiles(s.Files); files != nil {
+			if _, err := projects.NormalizeFiles(*files); err != nil {
+				return nil, fmt.Errorf("%w: service %s: %v", ErrInvalid, s.Name, err)
+			}
+		}
 	}
 	for _, a := range f.Addons {
 		if a.Name == "" || a.Kind == "" {
@@ -523,6 +604,9 @@ func Parse(raw []byte) (*File, error) {
 		default:
 			return nil, fmt.Errorf("%w: cron %s has invalid kind %q (want http or command)", ErrInvalid, c.Name, c.Kind)
 		}
+	}
+	if err := parseEnvironments(&f); err != nil {
+		return nil, err
 	}
 	return &f, nil
 }
@@ -586,6 +670,10 @@ type Plan struct {
 	ServicesUnchanged []string `json:"servicesUnchanged"`
 	AddonsUnchanged   []string `json:"addonsUnchanged"`
 	CronsUnchanged    []string `json:"cronsUnchanged"`
+	// Environments are never deleted by apply.
+	EnvironmentsToCreate  []string `json:"environmentsToCreate"`
+	EnvironmentsToUpdate  []string `json:"environmentsToUpdate"`
+	EnvironmentsUnchanged []string `json:"environmentsUnchanged"`
 	// Changes is the field-level diff behind every *ToUpdate entry, plus
 	// addon drift apply does not act on (NotApplied).
 	Changes []ResourceChange `json:"changes,omitempty"`
@@ -613,6 +701,10 @@ type Plan struct {
 	// declarative request.
 	svcPatch      map[string]projects.PatchServiceRequest
 	svcEnvChanged map[string]bool
+	// svcAddons marks the services whose addon list changes.
+	svcAddons map[string]bool
+	// addonPatch is the minimal update of each addon in AddonsToUpdate.
+	addonPatch map[string]addons.UpdateAddonRequest
 }
 
 // RetainedAddon is the kept data behind an addon the plan would create.
@@ -633,6 +725,25 @@ func (p *Plan) MarkRetained(project string, kept []addons.RetainedAddon) {
 		p.AddonsRetained = append(p.AddonsRetained, RetainedAddon{Name: k.Name, Kind: k.Kind, Version: k.Version, NeedsAdmin: k.NeedsAdmin})
 		p.Warnings = append(p.Warnings, fmt.Sprintf("addon:%s: the data of a deleted %s is still there, so apply won't create it empty; bring that data back with --adopt-data, or remove it with: kuso project addon delete %s %s --purge-data", k.Name, k.Name, project, k.Name))
 	}
+}
+
+// HoldAddonLosses takes the addon updates that stop backups, shorten their
+// retention or remove a pooler out of the plan and reports them as not
+// applied. It returns the addons it held.
+func (p *Plan) HoldAddonLosses() []string {
+	var held []string
+	for i := range p.Changes {
+		c := &p.Changes[i]
+		name, ok := strings.CutPrefix(c.Resource, "addon:")
+		if !ok || c.NotApplied || !slices.ContainsFunc(c.Fields, func(f FieldChange) bool { return f.Destructive }) {
+			continue
+		}
+		c.NotApplied = true
+		held = append(held, name)
+		delete(p.addonPatch, name)
+		p.AddonsToUpdate = slices.DeleteFunc(p.AddonsToUpdate, func(n string) bool { return n == name })
+	}
+	return held
 }
 
 // DropRetainedWarnings removes the "won't create it" warnings from a plan
@@ -703,6 +814,8 @@ func PlanFor(ctx context.Context, k *kube.Client, namespace string, f *File) (*P
 		svcPatch:      map[string]projects.PatchServiceRequest{},
 		svcEnvChanged: map[string]bool{},
 		badRefs:       map[string][]string{},
+		svcAddons:     map[string]bool{},
+		addonPatch:    map[string]addons.UpdateAddonRequest{},
 	}
 
 	// Services: by name (the YAML name maps to the short service
@@ -740,6 +853,25 @@ func PlanFor(ctx context.Context, k *kube.Client, namespace string, f *File) (*P
 			plan.Errors = append(plan.Errors, StepError{Resource: "service:" + name, Op: "env", Message: strings.Join(fresh, "; ")})
 		}
 	}
+	knownAddons := map[string]bool{}
+	for _, a := range f.Addons {
+		knownAddons[a.Name] = true
+	}
+	for i := range liveAddons {
+		if liveAddons[i].Spec.Project == f.Project && !envScoped(liveAddons[i].Labels) {
+			knownAddons[shortName(f.Project, liveAddons[i].Name)] = true
+		}
+	}
+	for _, s := range f.Services {
+		if s.Addons == nil {
+			continue
+		}
+		for _, a := range *s.Addons {
+			if !knownAddons[a] {
+				plan.Errors = append(plan.Errors, StepError{Resource: "service:" + s.Name, Op: "update", Message: fmt.Sprintf("addons: there is no addon %q in this project", a)})
+			}
+		}
+	}
 	liveSvcByShort := map[string]bool{}
 	for i := range liveSvcs {
 		ls := &liveSvcs[i]
@@ -761,6 +893,14 @@ func PlanFor(ctx context.Context, k *kube.Client, namespace string, f *File) (*P
 		envFields, crEnvChanged, warns := envs.diff(ls, short, desired)
 		plan.Warnings = append(plan.Warnings, warns...)
 		fields = append(fields, envFields...)
+		if c := diffSubscription(ls.Spec.SubscribedAddons, desired.Addons); c != nil {
+			fields = append(fields, *c)
+			plan.svcAddons[short] = true
+		}
+		if desired.FromService != "" && desired.FromService != ls.Spec.FromService {
+			plan.Errors = append(plan.Errors, StepError{Resource: "service:" + short, Op: "update", Message: fmt.Sprintf(
+				"fromService is %s and can't change on an existing service; delete it and create it again", orNone(ls.Spec.FromService))})
+		}
 		if len(fields) == 0 {
 			plan.ServicesUnchanged = append(plan.ServicesUnchanged, short)
 			continue
@@ -814,11 +954,18 @@ func PlanFor(ctx context.Context, k *kube.Client, namespace string, f *File) (*P
 			plan.AddonsToDelete = append(plan.AddonsToDelete, short)
 			continue
 		}
-		// Apply has no addon update path — it only creates and deletes —
-		// so drift is reported (NotApplied) but never planned as an update.
-		if fields := diffAddon(exportAddon(f.Project, la), desired); len(fields) > 0 {
-			plan.Changes = append(plan.Changes, ResourceChange{Resource: "addon:" + short, Fields: fields, NotApplied: true})
-		} else {
+		// What an addon can't change while it holds data, or only with a
+		// restart, is reported (NotApplied) and left alone.
+		req, fields, notApplied := diffAddon(exportAddon(f.Project, la), desired)
+		if len(notApplied) > 0 {
+			plan.Changes = append(plan.Changes, ResourceChange{Resource: "addon:" + short, Fields: notApplied, NotApplied: true})
+		}
+		switch {
+		case len(fields) > 0:
+			plan.AddonsToUpdate = append(plan.AddonsToUpdate, short)
+			plan.Changes = append(plan.Changes, ResourceChange{Resource: "addon:" + short, Fields: fields})
+			plan.addonPatch[short] = req
+		case len(notApplied) == 0:
 			plan.AddonsUnchanged = append(plan.AddonsUnchanged, short)
 		}
 	}
@@ -867,6 +1014,19 @@ func PlanFor(ctx context.Context, k *kube.Client, namespace string, f *File) (*P
 		}
 	}
 
+	planServiceCrons(f, liveCrons, plan)
+
+	fileServices := map[string]bool{}
+	for short := range liveSvcByShort {
+		fileServices[short] = true
+	}
+	for name := range desiredSvcs {
+		fileServices[name] = true
+	}
+	if err := planEnvironments(ctx, k, namespace, f, plan, liveAddons, fileServices); err != nil {
+		return nil, err
+	}
+
 	sort.Strings(plan.ServicesUnchanged)
 	sort.Strings(plan.AddonsUnchanged)
 	sort.Strings(plan.CronsUnchanged)
@@ -909,6 +1069,7 @@ func PlanFor(ctx context.Context, k *kube.Client, namespace string, f *File) (*P
 		&plan.AddonsToCreate, &plan.AddonsToUpdate, &plan.AddonsToDelete,
 		&plan.CronsToCreate, &plan.CronsToUpdate, &plan.CronsToDelete,
 		&plan.ServicesUnchanged, &plan.AddonsUnchanged, &plan.CronsUnchanged,
+		&plan.EnvironmentsToCreate, &plan.EnvironmentsToUpdate, &plan.EnvironmentsUnchanged,
 	} {
 		if *b == nil {
 			*b = []string{}

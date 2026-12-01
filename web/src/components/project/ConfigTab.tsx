@@ -12,6 +12,7 @@ import { useUnsavedEdits } from "@/lib/unsaved-edits";
 import {
   applyConfig,
   getProjectSpec,
+  planLosesSomething,
   type ConfigApplyResult,
   type ConfigPlan,
 } from "@/features/projects";
@@ -183,7 +184,7 @@ export function ConfigTab({ project }: { project: string }) {
       <ConfirmDialog
         open={confirm !== null}
         title={`Apply this config to ${project}?`}
-        destructive={!!confirm && confirm.servicesToDelete.length + confirm.addonsToDelete.length + confirm.cronsToDelete.length > 0}
+        destructive={!!confirm && planLosesSomething(confirm)}
         confirmLabel="Apply"
         body={confirm && <PlanView plan={confirm} title="What changes" />}
         pending={busy}
@@ -242,6 +243,7 @@ function PlanView({ plan, title }: { plan: ConfigPlan; title: string }) {
         ...plan.servicesToCreate.map((n) => `service:${n}`),
         ...plan.addonsToCreate.map((n) => `addon:${n}`),
         ...plan.cronsToCreate.map((n) => `cron:${n}`),
+        ...plan.environmentsToCreate.map((n) => `environment:${n}`),
       ],
     },
     {
@@ -251,6 +253,7 @@ function PlanView({ plan, title }: { plan: ConfigPlan; title: string }) {
         ...plan.servicesToUpdate.map((n) => `service:${n}`),
         ...plan.addonsToUpdate.map((n) => `addon:${n}`),
         ...plan.cronsToUpdate.map((n) => `cron:${n}`),
+        ...plan.environmentsToUpdate.map((n) => `environment:${n}`),
       ],
     },
     {
@@ -269,6 +272,7 @@ function PlanView({ plan, title }: { plan: ConfigPlan; title: string }) {
     },
   ];
   const empty = groups.every((g) => g.items.length === 0);
+  const fieldsOf = (item: string) => (plan.changes ?? []).find((c) => !c.notApplied && c.resource === item)?.fields ?? [];
   return (
     <section className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)]">
       <header className="border-b border-[var(--border-subtle)] px-3 py-2">
@@ -296,6 +300,12 @@ function PlanView({ plan, title }: { plan: ConfigPlan; title: string }) {
                       className="font-mono text-xs text-[var(--text-secondary)]"
                     >
                       {it}
+                      {fieldsOf(it).map((f) => (
+                        <span key={f.field} className="block break-words pl-4 text-[var(--text-tertiary)]">
+                          {f.field}: {f.from} → {f.to}
+                          {f.destructive && <span className="ml-2 text-[var(--danger)]">loses something</span>}
+                        </span>
+                      ))}
                     </li>
                   ))}
                 </ul>
