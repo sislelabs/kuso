@@ -38,7 +38,7 @@ exit 0
 	}
 }
 
-func runBuildkitScript(t *testing.T, c corev1.Container, dir string, tlsMounted bool) []string {
+func runBuildkitScript(t *testing.T, c corev1.Container, dir string, tlsMounted bool, dockerfile ...string) []string {
 	t.Helper()
 	env := []string{"PATH=" + dir + ":" + os.Getenv("PATH"), "KUSO_TERMINATION_LOG=" + filepath.Join(dir, "term")}
 	for _, e := range c.Env {
@@ -64,6 +64,11 @@ func runBuildkitScript(t *testing.T, c corev1.Container, dir string, tlsMounted 
 	}
 	if err := os.MkdirAll(filepath.Join(ws, "src"), 0o755); err != nil {
 		t.Fatal(err)
+	}
+	for _, df := range dockerfile {
+		if err := os.WriteFile(filepath.Join(ws, "src", "Dockerfile"), []byte(df), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	script = strings.ReplaceAll(script, "/workspace/", ws+"/")
 	cmd := exec.Command("bash", "-ec", script)
@@ -142,6 +147,43 @@ func TestBuildkitClientCertOnlyInBuildkitContainer(t *testing.T) {
 		}
 		if has != (c.Name == "buildkit") {
 			t.Fatalf("container %s: buildkit-tls mounted = %v", c.Name, has)
+		}
+	}
+}
+
+// An old frontend ignores BUILDKIT_CACHE_MOUNT_NS, and which one runs is the
+// Dockerfile's choice unless the build names it (ISO4-1).
+func TestBuildkitScript_NamesTheFrontend(t *testing.T) {
+	requireTools(t, "bash", "sed", "grep", "tr", "tee", "seq")
+	for dockerfile, want := range map[string]string{
+		"FROM x\n":                               "",
+		"# syntax=docker/dockerfile:1\nFROM x\n": "docker/dockerfile:1",
+		"# syntax = docker.io/docker/dockerfile:1.7-labs\r\nFROM x\n":            "docker.io/docker/dockerfile:1.7-labs",
+		"# escape=`\n#syntax=docker/dockerfile:1.10.2\nFROM x\n":                 "docker/dockerfile:1.10.2",
+		"# syntax=docker/dockerfile:1.0-experimental\nFROM x\n":                  "",
+		"# syntax=docker/dockerfile:1.0\nFROM x\n":                               "",
+		"# syntax=docker/dockerfile:1.1.1-experimental\nFROM x\n":                "",
+		"# syntax=docker/dockerfile:1.7@sha256:0000\nFROM x\n":                   "",
+		"// syntax=docker/dockerfile:1.0-experimental\nFROM x\n":                 "",
+		"{\"syntax\": \"docker/dockerfile:1.0-experimental\"}\n":                 "",
+		"FROM x\n# syntax=docker/dockerfile:1\n":                                 "",
+		"# syntax=docker/dockerfile:1 --opt a=b\nFROM x\n":                       "",
+		"# syntax=docker/dockerfile:1\n# syntax=docker/dockerfile:1.0\nFROM x\n": "docker/dockerfile:1",
+	} {
+		dir := t.TempDir()
+		buildctlStub(t, dir, false)
+		b := baseBuild()
+		b.Spec.BuildArgs = map[string]string{"BUILDKIT_SYNTAX": "docker/dockerfile:1.0-experimental"}
+		argv := runBuildkitScript(t, renderBuildkitContainer(b, "dockerfile", corev1.ResourceRequirements{}, testBuildkitHost), dir, false, dockerfile)
+		syntax, cmdline := "", false
+		for _, a := range argv {
+			if v, ok := strings.CutPrefix(a, "build-arg:BUILDKIT_SYNTAX="); ok {
+				syntax = v
+			}
+			cmdline = cmdline || a == "cmdline=dockerfile.v0"
+		}
+		if want == "" && !cmdline || want != "" && (cmdline || syntax != want) {
+			t.Errorf("%q: BUILDKIT_SYNTAX=%q cmdline=%v, want %q", dockerfile, syntax, cmdline, want)
 		}
 	}
 }

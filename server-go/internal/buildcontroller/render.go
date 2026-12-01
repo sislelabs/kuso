@@ -1290,8 +1290,8 @@ func cacheExport(b *kube.KusoBuild) string {
 // cacheMountNamespace scopes the Dockerfile frontend's RUN cache mounts
 // (BUILDKIT_CACHE_MOUNT_NS) to the service, and to the preview env for
 // preview builds, so PR code can't seed a cache production later reads
-// (ISO-7, OPS-4). A custom `# syntax=` frontend can ignore it; only a
-// per-project daemon closes that.
+// (ISO-7, OPS-4). A frontend that would ignore it isn't used: the script
+// picks the frontend, and the daemon allows only Docker's own.
 func cacheMountNamespace(b *kube.KusoBuild) string {
 	ns := b.Spec.Project + "/" + b.Spec.Service
 	if env := b.Annotations[builds.AnnPreviewEnv]; env != "" {
@@ -1421,6 +1421,24 @@ done
 # so a BuildArgs key of the same name can't override it (last one wins).
 if [ -n "${CACHE_MOUNT_NS:-}" ]; then
   set -- "$@" --opt "build-arg:BUILDKIT_CACHE_MOUNT_NS=${CACHE_MOUNT_NS}"
+fi
+
+# The first Dockerfile frontends (1.0-experimental ... 1.1.1-experimental,
+# and any by digest) don't know that namespace, so the frontend is named here
+# instead of being read from the "# syntax=" line: the one it asks for when
+# that is 1.2 or newer, else the one built into buildkit, which looks at no
+# syntax line when it is given a cmdline.
+SYNTAX=""
+if [ -f "$CTX/$DF" ]; then
+  SYNTAX=$(sed -n '/^#/!q; s/^#[[:space:]]*[Ss][Yy][Nn][Tt][Aa][Xx][[:space:]]*=[[:space:]]*//p' "$CTX/$DF" | sed -n '1p' | tr -d '\r \t')
+fi
+if printf '%s\n' "${SYNTAX#docker.io/}" | grep -Eq '^docker/dockerfile:(1(\.([2-9]|[1-9][0-9])(\.[0-9]+)?)?(-labs)?|labs|latest)$'; then
+  set -- "$@" --opt "build-arg:BUILDKIT_SYNTAX=$SYNTAX"
+else
+  if [ -n "$SYNTAX" ]; then
+    echo "==> buildkit: syntax=$SYNTAX is not used; building with buildkit's own Dockerfile frontend"
+  fi
+  set -- "$@" --opt cmdline=dockerfile.v0
 fi
 
 printf '%s' "$KUSO_SOURCE_POLICY" > /tmp/kuso-source-policy.json
