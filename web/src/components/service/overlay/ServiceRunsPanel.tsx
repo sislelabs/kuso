@@ -84,8 +84,8 @@ export function ServiceRunsPanel({ project, service, env }: Props) {
   // A run executes an arbitrary command with the service's secrets
   // mounted, so the server gates creation on secrets:read (admin).
   // Cancelling stays editor-level.
-  const canRun = useCanOnProject(project, Perms.SecretsRead);
-  const canCancel = useCanOnProject(project, Perms.ServicesWrite);
+  const canRun = useCanOnProject(project, Perms.SecretsRead, env ?? "production");
+  const canCancel = useCanOnProject(project, Perms.ServicesWrite, env ?? "production");
   const [openRun, setOpenRun] = useState<string | null>(null);
 
   return (

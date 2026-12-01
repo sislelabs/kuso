@@ -5,7 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Skeleton } from "@/components/ui/skeleton";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { cn } from "@/lib/utils";
-import { useUserAccess, type AccessSource, type ProjectGrantSource, type UserAccess } from "@/features/users";
+import { envLimitLabel, useUserAccess, type AccessSource, type ProjectGrantSource, type UserAccess } from "@/features/users";
 
 const ROLE_LABEL: Record<string, string> = { admin: "Admin", editor: "Editor", viewer: "Viewer" };
 
@@ -19,7 +19,8 @@ function viaLabel(s: AccessSource): string {
 
 function grantLabel(s: ProjectGrantSource): string {
   const how = s.roleOverride ? `${roleName(s.roleOverride)} (set on grant)` : `${roleName(s.role)} (inherited)`;
-  return `${how} via ${viaLabel(s)}`;
+  const where = s.environments?.length ? `, ${envLimitLabel(s.environments).toLowerCase()}` : "";
+  return `${how}${where} via ${viaLabel(s)}`;
 }
 
 export function UserAccessDialog({
@@ -132,7 +133,14 @@ function AccessBody({ a }: { a: UserAccess }) {
                     ))}
                   </ul>
                 </div>
-                <Chip strong>{roleName(p.role)}</Chip>
+                <div className="flex flex-col items-end gap-1">
+                  {p.role && <Chip strong>{roleName(p.role)}</Chip>}
+                  {(p.limited ?? []).map((l) => (
+                    <Chip key={`${l.role}-${l.environments.join(",")}`} strong>
+                      {roleName(l.role)} · {envLimitLabel(l.environments).toLowerCase()}
+                    </Chip>
+                  ))}
+                </div>
               </li>
             ))}
           </ul>
