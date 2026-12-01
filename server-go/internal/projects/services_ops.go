@@ -1,6 +1,7 @@
 package projects
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -2970,8 +2971,12 @@ func (s *Service) PatchService(ctx context.Context, project, service string, req
 		}
 		newRepoTokenSecret = secName
 	}
+	var replayed []byte
 	updated, err := s.updateOwnedServiceWithRetry(ctx, ns, project, service, func(svc *kube.KusoService) error {
 		before, undoable = inversePatch(req, svc.Spec)
+		if revertOf(ctx) != "" {
+			replayed, _ = json.Marshal(svc.Spec)
+		}
 		if req.DisplayName != nil {
 			dn := strings.TrimSpace(*req.DisplayName)
 			if dn != "" && !displayNameRE.MatchString(dn) {
@@ -3515,7 +3520,7 @@ func (s *Service) PatchService(ctx context.Context, project, service string, req
 	// kube write already succeeded). We store the original PATCH body
 	// shape so revert can replay it via the same code path. Recorded
 	// even when propagation above failed — the spec change is real.
-	if s.RecordRevision != nil {
+	if now, _ := json.Marshal(updated.Spec); s.RecordRevision != nil && !bytes.Equal(now, replayed) {
 		// Wrap the request as {"patch": <req>} so RevertService can
 		// peel it back the same way regardless of which mutator
 		// produced the snapshot.

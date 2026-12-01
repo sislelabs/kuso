@@ -1083,10 +1083,13 @@ type KusoEnvironmentSpec struct {
 	// auto-mount-all; non-nil = explicit subscription.
 	//
 	// NO omitempty, same empty≠nil reason as above.
-	SubscribedAddons []string             `json:"subscribedAddons"`
-	SecretsRev       string               `json:"secretsRev,omitempty"`
-	Resources        map[string]any       `json:"resources,omitempty"`
-	SecurityContext  *KusoSecurityContext `json:"securityContext,omitempty"`
+	SubscribedAddons []string `json:"subscribedAddons"`
+	SecretsRev       string   `json:"secretsRev,omitempty"`
+	// ServiceConfig is the ServiceConfigHash of the service config this env
+	// was last written from.
+	ServiceConfig   string               `json:"serviceConfig,omitempty"`
+	Resources       map[string]any       `json:"resources,omitempty"`
+	SecurityContext *KusoSecurityContext `json:"securityContext,omitempty"`
 	// Placement is the resolved (effective) placement for this env,
 	// computed as: env > service > project. The operator's helm chart
 	// reads it directly to render nodeSelector/affinity/tolerations.

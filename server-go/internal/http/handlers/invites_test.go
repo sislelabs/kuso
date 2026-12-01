@@ -310,6 +310,16 @@ func TestInvites_RedeemLocal_AppliesGroupAndRole(t *testing.T) {
 	if err != nil {
 		t.Fatalf("verify jwt: %v", err)
 	}
+	// Signed in: the cookie alone opens the session, and the grant is live.
+	sess := httptest.NewRequest(http.MethodGet, "/api/auth/session", nil)
+	for _, c := range rr.Result().Cookies() {
+		sess.AddCookie(c)
+	}
+	sr := httptest.NewRecorder()
+	r.ServeHTTP(sr, sess)
+	if sr.Code != http.StatusOK {
+		t.Errorf("session after sign-up: %d %s", sr.Code, sr.Body)
+	}
 
 	user, err := d.FindUserByUsername(ctx, "newbie")
 	if err != nil {

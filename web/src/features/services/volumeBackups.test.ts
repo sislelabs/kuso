@@ -5,6 +5,7 @@ describe("volumeBadge", () => {
   it("is only green when a scheduled backup has landed", () => {
     expect(volumeBadge({ scheduled: false, healthy: false, unprotected: true }).tone).toBe("warning");
     expect(volumeBadge({ scheduled: true, healthy: false, unprotected: false }).tone).toBe("danger");
+    expect(volumeBadge({ scheduled: true, healthy: false, unprotected: true, pending: true }).label).toBe("Being set up");
     expect(volumeBadge({ scheduled: true, healthy: true, unprotected: true }).tone).toBe("neutral");
     expect(volumeBadge({ scheduled: true, healthy: true, unprotected: false }).tone).toBe("success");
   });

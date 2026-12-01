@@ -445,6 +445,9 @@ spec:
                     degraded mode (readyz=503, writes refused).
                 secretsRev:
                   type: string
+                serviceConfig:
+                  type: string
+                  description: Hash of the service config this environment was last written from. Set by kuso-server.
                 resources:
                   type: object
                   x-kubernetes-preserve-unknown-fields: true

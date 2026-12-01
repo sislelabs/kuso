@@ -9,6 +9,24 @@ metadata:
   name: {{ include "kusoenvironment.fullname" . }}
   labels:
     {{- include "kusoenvironment.labels" . | nindent 4 }}
+  {{- /*
+    What this rollout runs. The deployment controller copies it onto the
+    ReplicaSet, so the server can tell what the version still serving was
+    configured with (server-go/internal/projects/serving_config.go). On the
+    Deployment, not the pod template: it never rolls a pod. Values that
+    shape no pod are left out so their changes don't touch the Deployment.
+  */}}
+  {{- $config := omit .Values "global" "host" "additionalHosts" "tlsHosts" "wildcardDomains" "domainRoutes" "internal" "tlsEnabled" "clusterIssuer" "ingressClassName" "ingressLimitsEnabled" "requestLimits" "ipAllowList" "maintenance" "basicAuthSecret" "basicAuthMarker" "sleep" "autoSleep" "stopped" "pendingImage" "snapshotBeforeDeploy" "ttl" "pullRequest" "branch" }}
+  {{- $fileSums := list }}
+  {{- range $files }}
+  {{- $fileSums = append $fileSums (dict "path" .path "secret" .secret "secretKey" .secretKey "mode" .mode "sha256" (.content | sha256sum)) }}
+  {{- end }}
+  {{- $_ := set $config "files" $fileSums }}
+  {{- $config = toJson $config | b64enc }}
+  {{- if lt (len $config) 131072 }}
+  annotations:
+    kuso.sislelabs.com/rollout-config: {{ $config }}
+  {{- end }}
 spec:
   {{/*
     Holding state before the first build: a service whose build pipeline

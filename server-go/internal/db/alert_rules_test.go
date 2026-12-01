@@ -39,7 +39,7 @@ func TestAlertRuleEnvAndEpisodeRoundTrip(t *testing.T) {
 	}
 
 	since := time.Now().UTC().Truncate(time.Microsecond)
-	if err := d.SetAlertEpisode(ctx, "r1", &since, []string{"p-web-production", "p-web-staging"}, &since); err != nil {
+	if err := d.SetAlertEpisode(ctx, "r1", &since, []string{"p-web-production", "p-web-staging"}, map[string]AlertTargetState{"p-web-staging": {Fired: since, Held: true}}, &since); err != nil {
 		t.Fatalf("SetAlertEpisode: %v", err)
 	}
 	r = findRule(t, d, "r1")
@@ -49,12 +49,15 @@ func TestAlertRuleEnvAndEpisodeRoundTrip(t *testing.T) {
 	if len(r.FiringTargets) != 2 || r.FiringTargets[0] != "p-web-production" || r.FiringTargets[1] != "p-web-staging" {
 		t.Errorf("firingTargets = %v", r.FiringTargets)
 	}
+	if st := r.TargetState["p-web-staging"]; !st.Held || !st.Fired.Equal(since) {
+		t.Errorf("targetState = %+v", r.TargetState)
+	}
 	if r.LastFiredAt == nil || !r.LastFiredAt.Equal(since) {
 		t.Errorf("lastFiredAt = %v, want %v", r.LastFiredAt, since)
 	}
 
 	// Resolving clears the episode but keeps lastFiredAt (cooldown).
-	if err := d.SetAlertEpisode(ctx, "r1", nil, nil, nil); err != nil {
+	if err := d.SetAlertEpisode(ctx, "r1", nil, nil, nil, nil); err != nil {
 		t.Fatalf("clear episode: %v", err)
 	}
 	r = findRule(t, d, "r1")

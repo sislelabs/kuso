@@ -1,5 +1,7 @@
 "use client";
 
+import { addonReaders } from "@/features/addons/readers";
+import { useEnvironments } from "@/features/projects";
 import { Select } from "@/components/ui/select";
 import { useEffect, useState } from "react";
 import { useQueryClient, useMutation } from "@tanstack/react-query";
@@ -106,6 +108,13 @@ export function SettingsTab({
   // database, which it can't.
   const isExternal = !!cr?.spec.external?.secretName;
   const canWrite = useCanOnProject(project, Perms.AddonsWrite);
+  const envs = useEnvironments(project);
+  const readers = cr ? addonReaders(envs.data ?? [], project, cr.metadata.name) : [];
+  const lost = !envs.data
+    ? "Services in this project lose the connection immediately."
+    : readers.length === 0
+      ? "No service reads it."
+      : `${readers.map((r) => `${r.service} (${r.env})`).join(", ")} ${readers.length === 1 ? "loses" : "lose"} the connection immediately.`;
 
   return (
     <div className="space-y-4 p-5">
@@ -149,10 +158,10 @@ export function SettingsTab({
           title={isExternal ? `Disconnect ${short}?` : `Delete ${short}?`}
           body={
             isExternal ? (
-              <p>Services in this project lose the connection immediately.</p>
+              <p>{lost}</p>
             ) : (
               <div className="space-y-2">
-                <p>Services in this project lose the connection immediately.</p>
+                <p>{lost}</p>
                 <label className="flex items-center gap-2 text-xs">
                   <input
                     type="checkbox"

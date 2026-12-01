@@ -294,13 +294,13 @@ export function NewEnvironmentDialog({ project, open, onClose, onCreated }: Prop
                       service after create
                     </li>
                     <li className="list-disc">
-                      Branch defaults to production&apos;s; change per-service in{" "}
-                      <span className="font-mono">Settings</span> after create
+                      Services built from a repo start on production&apos;s branch and image services on its image;
+                      change either per service after create
                     </li>
                     <li className="list-disc">
                       URLs follow{" "}
                       <span className="font-mono text-xs">
-                        &lt;service&gt;-{name || "<env>"}.{project}.&lt;basedomain&gt;
+                        {services[0] ? serviceShortName(project, services[0].metadata.name) : "web"}-{name || "staging"}.{project}.…
                       </span>
                     </li>
                   </ul>

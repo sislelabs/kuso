@@ -34,6 +34,8 @@ export function imageRolloutState(
   envState: string | undefined,
   allPods: readonly RolloutPod[] | undefined,
   silent?: string,
+  // status.rolloutPending "applying": the pods still are the previous ones.
+  applying = false,
 ): RolloutState | undefined {
   if (envState === "stopped") return { step: "scheduling", status: "idle", title: "Stopped", detail: "Start the service to roll it out again.", ready: 0, total: 0 };
   if (envState === "sleeping") return { step: "ready", status: "idle", title: "Asleep", detail: "It wakes on the next request.", ready: 0, total: 0 };
@@ -44,6 +46,9 @@ export function imageRolloutState(
   const ready = pods.filter((p) => p.ready).length;
   // The pods are up but the server still counts this as rolling out: the
   // header says so too, so "Running" waits for it.
+  if (total > 0 && ready === total && envState === "deploying" && applying) {
+    return { step: "scheduling", status: "active", title: "Applying the change", detail: "The new pod hasn't been created yet.", ready, total };
+  }
   if (total > 0 && ready === total && envState === "deploying") {
     return { step: "ready", status: "active", title: "Finishing the rollout", detail: "Every new pod is ready; the rollout is wrapping up.", ready, total };
   }

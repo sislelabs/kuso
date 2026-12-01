@@ -66,7 +66,10 @@ import { ServicePodsSection } from "./ServicePodsSection";
 import { ServiceEventsSection } from "./ServiceEventsSection";
 import { ServiceAuditSection } from "./ServiceAuditSection";
 import { useRedeploy } from "./ServiceHeaderActions";
+import { classifyError } from "@/lib/error-kind";
 import { useRolloutRevert } from "./rolloutRevert";
+import { stopsFirst } from "@/lib/rollout-gap";
+import { stagePort } from "./settings/stagePort";
 import { CrashDiagnosis } from "./CrashDiagnosis";
 import { FirstDeployProgress, FirstLiveCard } from "./FirstDeployProgress";
 import { UptimeBadge } from "@/components/uptime/UptimeBadge";
@@ -244,7 +247,7 @@ export function ServiceDeploymentsPanel({ project, service, env, url, onNavigate
 
 // RolloutFailingCard: the newest change rolled out pods that fail while
 // the previous version keeps serving. The server names the cause; the
-// fix offered is replaying the config the previous version ran with.
+// fix offered is going back to exactly what that version runs.
 function RolloutFailingCard({
   project,
   service,
@@ -262,10 +265,10 @@ function RolloutFailingCard({
 }) {
   const facts = rolloutFacts(env.status);
   const revert = useRolloutRevert(project, service, env);
+  const canAll = useCanOnProject(project, Perms.ServicesWrite);
   const cause = facts?.cause ?? env.status?.stateDetail ?? "the new version isn't becoming ready";
   const sentence = cause.charAt(0).toUpperCase() + cause.slice(1);
   const group = envGroupName(env);
-  const change = revert.change;
   // The header's "Last deploy" reads the same stamp: the version still serving.
   const servingSince = lastDeployedAt(env);
   const rollbackHint = isImage ? "roll back to an earlier image below" : "roll back to an earlier build below";
@@ -283,7 +286,7 @@ function RolloutFailingCard({
         <div className="min-w-0 space-y-1">
           <p className="text-sm font-semibold text-[var(--text-primary)]">Reverting {revert.changeLabel || "the change"}…</p>
           <p className="text-xs text-[var(--text-secondary)]">
-            The previous version keeps serving while the failing pods are replaced. This clears in a few seconds.
+            The previous version keeps serving while the failing pods are removed. This says done once every pod runs its config again.
           </p>
         </div>
       </section>
@@ -328,28 +331,18 @@ function RolloutFailingCard({
                 is still serving traffic; kuso keeps retrying the new one until you fix or revert the change.
               </>
             )}
-            {change && (
+            {revert.available && (
               <>
                 {" "}
-                This rollout started with <span className="text-[var(--text-primary)]">{revert.changeLabel}</span>
-                {change.actor ? ` by ${change.actor}` : ""}{" "}
-                <time dateTime={change.createdAt} title={new Date(change.createdAt).toLocaleString()}>
-                  {relativeTime(change.createdAt)}
-                </time>
-                .
+                What differs from it: <span className="text-[var(--text-primary)]">{revert.changeLabel}</span>.
               </>
             )}
           </p>
           <div className="flex flex-wrap items-center gap-2 pt-2">
-            {revert.available && canDeploy && (
+            {revert.available && canDeploy && (!revert.serviceWide || canAll) && (
               <Button size="sm" onClick={revert.request} disabled={revert.pending}>
                 <Undo2 className="h-3.5 w-3.5" />
-                {revert.toDefault ? "Revert to default" : "Revert to previous"}
-              </Button>
-            )}
-            {revert.varsToFix && onNavigate && (
-              <Button size="sm" variant="secondary" onClick={() => onNavigate("variables")}>
-                Variables
+                Revert to what is serving
               </Button>
             )}
             {facts?.kind === "healthcheck" && onNavigate && (
@@ -368,13 +361,9 @@ function RolloutFailingCard({
               </Button>
             )}
           </div>
-          {!revert.available && revert.loaded && (
+          {!revert.available && revert.reason && (
             <p className="pt-1 text-xs text-[var(--text-tertiary)]">
-              {revert.varsToFix
-                ? `kuso no longer holds the earlier value of ${revert.varsToFix}, so it can't undo the change. Set it in Variables.`
-                : change
-                ? `kuso has no earlier value of this setting to go back to. Fix it in Settings, or ${rollbackHint}.`
-                : `Fix the cause in Settings, or ${rollbackHint}.`}
+              No revert on offer: {revert.reason}. Fix the cause in Settings, or {rollbackHint}.
             </p>
           )}
           {facts?.kind === "crash" && (
@@ -449,6 +438,7 @@ function DeployList({
   const serviceRevs = useRevisions(project, "service", service);
   const envRevs = useRevisions(project, "environment", envCRName ? envRevisionName(project, envCRName) : undefined);
   const health = useLiveHealth(project, service, env, uptimeDown);
+  const canAll = useCanOnProject(project, Perms.ServicesWrite) && canDeploy;
 
   const envImage = (env?.spec as { image?: { tag?: string } } | undefined)?.image;
   // Only builds of this env's branch belong in its history; a PR build
@@ -690,7 +680,7 @@ function DeployList({
                     key={`revs-${item.revisions[0].id}`}
                     project={project}
                     revisions={item.revisions}
-                    canRevert={canDeploy}
+                    canRevert={canAll}
                     history={revisions}
                     outcome={outcome}
                   />
@@ -702,7 +692,7 @@ function DeployList({
                     key={`rev-${item.revision.id}`}
                     project={project}
                     revision={item.revision}
-                    canRevert={canDeploy}
+                    canRevert={canAll}
                     history={revisions}
                     outcome={outcome?.id === item.revision.id ? outcome.outcome : undefined}
                   />
@@ -873,6 +863,7 @@ function ImageDeploymentCard({
   const envName = env?.metadata?.name;
   const envState = env?.status?.state;
   const silent = notListening(env?.status);
+  const svc = useService(project, service);
   const group = envGroupName(env);
   // Same cache entry as useServicePods; polls faster until the rollout settles.
   const pods = useQuery({
@@ -900,7 +891,7 @@ function ImageDeploymentCard({
   }, [settling, qc, project]);
   const podList = pods.data ? ((pods.data.pods ?? []) as RolloutPod[]) : undefined;
   const inFlight = rolloutInFlight(env);
-  const podState = imageRolloutState(envState, podList, silent?.summary);
+  const podState = imageRolloutState(envState, podList, silent?.summary, env?.status?.rolloutPending === "applying");
   // The env already names the new tag, but the operator hasn't rolled it
   // into the pods yet: every ready pod still runs the previous image.
   const state: RolloutState | undefined =
@@ -910,7 +901,7 @@ function ImageDeploymentCard({
           step: "scheduling",
           status: "active",
           title: `Rolling out ${imageTag(inFlight.newImage) ?? "the new image"}`,
-          detail: `${imageTag(inFlight.previousImage) ?? "The previous version"} keeps serving until the new pods are ready.`,
+          detail: `${imageTag(inFlight.previousImage) ?? "The previous version"} ${stopsFirst(env?.spec.volumes) ? "stops before the new pod starts" : "keeps serving until the new pods are ready"}.`,
         }
       : podState;
   // An env rolled back on its own runs a different image than the service.
@@ -987,7 +978,15 @@ function ImageDeploymentCard({
 
       {(state.status === "active" || state.status === "failed") && <RolloutSteps state={state} />}
       {silent && (state.status === "active" || state.status === "failed") && onNavigate && (
-        <Button size="sm" className="mt-3" onClick={() => onNavigate("settings", "net-port")}>
+        <Button
+          size="sm"
+          className="mt-3"
+          onClick={() => {
+            const port = silent.listeningPort;
+            if (port && svc.data && canDeploy) stagePort({ project, service, svc: svc.data, port });
+            else onNavigate("settings", "net-port");
+          }}
+        >
           {silent.listeningPort ? `Change port to ${silent.listeningPort}` : "Change port"}
         </Button>
       )}
@@ -1069,9 +1068,13 @@ function ImageReleaseHistory({
   // Between a sent revert and its pods coming up, the reverted-to release
   // is on its way, not stuck.
   const reverting = useReverting(project, service, env?.status?.state === "rollout_failing");
+  const canAll = useCanOnProject(project, Perms.ServicesWrite) && canDeploy;
+  // Access to one environment doesn't cover what all of them share; the
+  // environment's own history is still there.
+  const hidden = serviceRevs.isError && classifyError(serviceRevs.error) === "forbidden" && envRevs.isSuccess;
 
   if (serviceRevs.isPending) return <Skeleton className="h-16 w-full rounded-lg" />;
-  if (serviceRevs.isError) {
+  if (serviceRevs.isError && !hidden) {
     return <QueryErrorState what="release history" error={serviceRevs.error} onRetry={() => void serviceRevs.refetch()} />;
   }
   // Env revisions carry this env's own image rollbacks.
@@ -1142,7 +1145,7 @@ function ImageReleaseHistory({
                 key={`revs-${item.revisions[0].id}`}
                 project={project}
                 revisions={item.revisions}
-                canRevert={canDeploy}
+                canRevert={canAll}
                 history={config}
                 outcome={outcome}
               />
@@ -1154,7 +1157,7 @@ function ImageReleaseHistory({
                 key={`rev-${item.revision.id}`}
                 project={project}
                 revision={item.revision}
-                canRevert={canDeploy}
+                canRevert={canAll}
                 history={config}
                 outcome={outcome?.id === item.revision.id ? outcome.outcome : undefined}
               />
@@ -1225,7 +1228,8 @@ function ImageReleaseRow({
   const { revision } = release;
   // Only a service revision can move every env; an env's own rollback row
   // belongs to that env.
-  const canScopeAll = revision.kind === "service";
+  const canAll = useCanOnProject(project, Perms.ServicesWrite);
+  const canScopeAll = revision.kind === "service" && canAll;
   const onConfirm = () =>
     revert.mutate(
       { id: revision.id, env: canScopeAll && allEnvs ? undefined : envGroup },
@@ -1364,6 +1368,8 @@ function releaseWhy(r: ImageRelease): string {
       return `rolled back${by}`;
     case "create":
       return `first image${by}`;
+    case "promotion":
+      return `promoted from ${r.from}${by}`;
     default:
       return `tag set${by}`;
   }

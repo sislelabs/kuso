@@ -525,6 +525,10 @@
           "service": {
             "type": "string"
           },
+          "serviceConfig": {
+            "description": "Hash of the service config this environment was last written from. Set by kuso-server.",
+            "type": "string"
+          },
           "sharedEnvKeys": {
             "description": "Mirrored from the parent KusoService.spec.sharedEnvKeys by the kuso server's propagation step. nil = legacy (chart falls back to envFromSecrets blanket mount); non-nil = chart renders individual env entries per key (per-service opt-in).",
             "items": {

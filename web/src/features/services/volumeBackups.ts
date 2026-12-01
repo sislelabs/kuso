@@ -17,6 +17,8 @@ export interface VolumeBackupState {
   secretPresent: boolean;
   lastSuccessAt?: string;
   running?: string;
+  // Scheduled, but kuso hasn't set the backup up yet.
+  pending?: boolean;
   detail?: string;
 }
 
@@ -132,8 +134,9 @@ export function volumeBackupDownloadURL(ref: VolumeRef, key: string): string {
 export type VolumeBadge = StatusMeta;
 
 // volumeBadge is the one wording of "is this volume backed up".
-export function volumeBadge(v: Pick<VolumeBackupState, "scheduled" | "healthy" | "unprotected">): VolumeBadge {
+export function volumeBadge(v: Pick<VolumeBackupState, "scheduled" | "healthy" | "unprotected" | "pending">): VolumeBadge {
   if (!v.scheduled) return { label: "Not backed up", tone: "warning" };
+  if (v.pending) return { label: "Being set up", tone: "neutral" };
   if (!v.healthy) return { label: "Backups failing", tone: "danger" };
   if (v.unprotected) return { label: "First backup pending", tone: "neutral" };
   return { label: "Backed up", tone: "success" };

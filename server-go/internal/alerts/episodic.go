@@ -67,8 +67,9 @@ const (
 	actNone episodeAction = iota
 	actFire
 	actResolve
-	// actUpdate persists a shrunken target set: a target that recovered
-	// while others keep the episode open.
+	// actUpdate persists a changed target set without a notification of its
+	// own: one that recovered while others keep the episode open, or one
+	// held back by its cooldown.
 	actUpdate
 )
 
@@ -81,56 +82,66 @@ type episodeDecision struct {
 	// recovered are targets that left a still-open episode; each gets
 	// its own all-clear so its fire row stops needing attention.
 	recovered []string
+	state     map[string]db.AlertTargetState
 }
 
 // decideEpisode is the episode state machine. ThrottleSeconds acts as a
-// flap cooldown: no fire within it of the last fire, so a condition
-// bouncing across its threshold doesn't page every minute. Held targets
-// aren't recorded, so they fire once the cooldown passes.
+// flap cooldown per target: none notifies within it of its own last
+// notification, so a condition bouncing across its threshold doesn't page
+// every minute, while another service's alert holds nothing back. A held
+// target counts as firing and notifies once its cooldown passes.
 func decideEpisode(r *db.AlertRule, f finding, now time.Time) episodeDecision {
-	if len(f.targets) == 0 {
-		if r.FiringSince != nil {
-			return episodeDecision{action: actResolve}
+	throttle := time.Duration(r.ThrottleSeconds) * time.Second
+	d := episodeDecision{state: map[string]db.AlertTargetState{}}
+	for t, st := range r.TargetState {
+		if st.Held = false; now.Sub(st.Fired) < throttle {
+			d.state[t] = st
 		}
-		return episodeDecision{action: actNone}
 	}
-	known := make(map[string]struct{}, len(r.FiringTargets))
+	open := make(map[string]bool, len(r.FiringTargets))
 	for _, t := range r.FiringTargets {
-		known[t] = struct{}{}
+		open[t] = true
 	}
-	// still: previously fired and still breaching. A recovered target is
-	// dropped, so if it breaks again while the episode stays open it is
-	// fresh and pages again.
-	var fresh, still []string
+	breaching := make(map[string]bool, len(f.targets))
+	changed := false
 	for _, t := range f.targets {
-		if _, ok := known[t]; ok {
-			still = append(still, t)
-		} else {
-			fresh = append(fresh, t)
-		}
-	}
-	sort.Strings(still)
-	var recovered []string
-	if r.FiringSince != nil {
-		breaching := make(map[string]struct{}, len(still))
-		for _, t := range still {
-			breaching[t] = struct{}{}
-		}
-		for _, t := range r.FiringTargets {
-			if _, ok := breaching[t]; !ok {
-				recovered = append(recovered, t)
+		breaching[t] = true
+		st, seen := r.TargetState[t]
+		if open[t] && !st.Held {
+			if seen {
+				d.state[t] = st
 			}
+			continue
+		}
+		if seen && now.Sub(st.Fired) < throttle {
+			changed = changed || !open[t]
+			st.Held = true
+			d.state[t] = st
+			continue
+		}
+		d.newTargets = append(d.newTargets, t)
+		d.state[t] = db.AlertTargetState{Fired: now}
+	}
+	for _, t := range r.FiringTargets {
+		if breaching[t] {
+			continue
+		}
+		changed = true
+		if !r.TargetState[t].Held {
+			d.recovered = append(d.recovered, t)
 		}
 	}
-	if len(fresh) == 0 || (r.LastFiredAt != nil && now.Sub(*r.LastFiredAt) < time.Duration(r.ThrottleSeconds)*time.Second) {
-		if len(recovered) > 0 {
-			return episodeDecision{action: actUpdate, targets: still, recovered: recovered}
-		}
-		return episodeDecision{action: actNone}
+	d.targets = append([]string{}, f.targets...)
+	sort.Strings(d.targets)
+	switch {
+	case len(d.newTargets) > 0:
+		d.action = actFire
+	case len(f.targets) == 0 && r.FiringSince != nil && len(d.recovered) > 0:
+		d.action = actResolve
+	case changed || len(f.targets) == 0 && r.FiringSince != nil:
+		d.action = actUpdate
 	}
-	targets := append(still, fresh...)
-	sort.Strings(targets)
-	return episodeDecision{action: actFire, newTargets: fresh, targets: targets, recovered: recovered}
+	return d
 }
 
 // evalEpisode evaluates an episodic rule and applies the decision:
@@ -155,13 +166,13 @@ func (e *Engine) evalEpisode(ctx context.Context, r *db.AlertRule, now time.Time
 	// re-paging every minute off the stale row.
 	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
+	since := now
+	if r.FiringSince != nil {
+		since = *r.FiringSince
+	}
 	switch d.action {
 	case actFire:
-		since := now
-		if r.FiringSince != nil {
-			since = *r.FiringSince
-		}
-		if err := e.DB.SetAlertEpisode(wctx, r.ID, &since, d.targets, &now); err != nil {
+		if err := e.DB.SetAlertEpisode(wctx, r.ID, &since, d.targets, d.state, &now); err != nil {
 			e.Logger.Warn("alert episode stamp failed; not notifying, will retry next tick", "rule", r.Name, "err", err)
 			return
 		}
@@ -172,17 +183,25 @@ func (e *Engine) evalEpisode(ctx context.Context, r *db.AlertRule, now time.Time
 			e.emit(partialResolvedEvent(r, d.recovered, d.targets))
 		}
 	case actUpdate:
-		if err := e.DB.SetAlertEpisode(wctx, r.ID, r.FiringSince, d.targets, nil); err != nil {
+		sinceArg := &since
+		if len(d.targets) == 0 {
+			sinceArg = nil
+		}
+		if err := e.DB.SetAlertEpisode(wctx, r.ID, sinceArg, d.targets, d.state, nil); err != nil {
 			e.Logger.Warn("alert episode update failed", "rule", r.Name, "err", err)
 			return
 		}
-		e.emit(partialResolvedEvent(r, d.recovered, d.targets))
+		if len(d.recovered) > 0 {
+			e.emit(partialResolvedEvent(r, d.recovered, d.targets))
+		}
 	case actResolve:
-		if err := e.DB.SetAlertEpisode(wctx, r.ID, nil, nil, nil); err != nil {
+		if err := e.DB.SetAlertEpisode(wctx, r.ID, nil, nil, d.state, nil); err != nil {
 			e.Logger.Warn("alert episode clear failed; not notifying, will retry next tick", "rule", r.Name, "err", err)
 			return
 		}
-		e.emit(resolvedEvent(r, now))
+		told := *r
+		told.FiringTargets = d.recovered
+		e.emit(resolvedEvent(&told, now))
 	}
 }
 

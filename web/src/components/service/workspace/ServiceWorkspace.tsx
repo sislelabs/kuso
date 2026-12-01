@@ -69,6 +69,7 @@ import { customPublicHost } from "@/features/services/domainRules";
 import { hostScheme } from "@/lib/host-scheme";
 import { OverlayDirtyContext, type OverlayDirtyAPI } from "./dirtyContext";
 import { SaveBar } from "./SaveBar";
+import { stagePort } from "@/components/service/overlay/settings/stagePort";
 import { classifyError } from "@/lib/error-kind";
 import { EmptyState } from "@/components/shared/EmptyState";
 import Link from "next/link";
@@ -716,6 +717,8 @@ export function ServiceWorkspace({
         </span>
       );
     }
+    // The status pill already says rolling out, or what is wrong with it.
+    if (rolling && (derived.kind === "deploying" || isProblemStatus(derived))) return null;
     if (rolling) {
       // Naming the in-flight field (envVars/image/…) makes it obvious the
       // edit was accepted and is propagating.
@@ -772,7 +775,10 @@ export function ServiceWorkspace({
         hideDeploy={neverRan && fix?.id !== "image"}
         neverRan={neverRan}
         fix={neverRan && fix?.id === "branch" ? undefined : fix}
-        onFix={(f) => navigateTo(f.tab, f.anchor)}
+        onFix={(f) => {
+          if (f.port && svc.data) stagePort({ project, service: known, svc: svc.data, port: f.port });
+          else navigateTo(f.tab, f.anchor);
+        }}
       />
     </>
   ) : null;

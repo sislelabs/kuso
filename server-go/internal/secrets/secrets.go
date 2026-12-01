@@ -365,6 +365,7 @@ func (s *Service) setKey(ctx context.Context, project, service, env, key, value 
 	if err != nil {
 		return err
 	}
+	s.Kube.KeepSecretValues(ctx, ns, project, service)
 	if err := s.upsertKey(ctx, ns, project, name, key, value); err != nil {
 		return err
 	}
@@ -420,6 +421,7 @@ func (s *Service) unsetKey(ctx context.Context, project, service, env, key strin
 	if err != nil {
 		return err
 	}
+	s.Kube.KeepSecretValues(ctx, ns, project, service)
 	res, err := s.removeKey(ctx, ns, name, key)
 	if err != nil {
 		return err
@@ -699,10 +701,11 @@ func (s *Service) DeleteForService(ctx context.Context, project, service string)
 	if service == "" {
 		return fmt.Errorf("%w: service is required for service secret cleanup", ErrInvalid)
 	}
-	return errors.Join(
-		s.deleteOwnedSecret(ctx, project, service, Name(project, service, "")),
-		s.deleteOwnedSecret(ctx, project, service, kube.VarHistorySecretName(project, service)),
-	)
+	err := s.deleteOwnedSecret(ctx, project, service, Name(project, service, ""))
+	for _, name := range kube.ServiceHistorySecretNames(project, service) {
+		err = errors.Join(err, s.deleteOwnedSecret(ctx, project, service, name))
+	}
+	return err
 }
 
 // jsonPointerEscape per RFC 6901: ~ → ~0, / → ~1. Order matters — encode

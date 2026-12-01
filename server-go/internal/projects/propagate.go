@@ -301,7 +301,8 @@ func (s *Service) writeEnvs(ctx context.Context, ns, project, service string, sv
 		// the propagation loop is the last surface in this package
 		// that needs RMW.
 		update := s.Kube.UpdateKusoEnvironmentWithRetry
-		if sleepTuningOnly(changed, envs[i].Spec.Sleep, svc.Spec.Sleep) {
+		tuningOnly := sleepTuningOnly(changed, envs[i].Spec.Sleep, svc.Spec.Sleep)
+		if tuningOnly {
 			update = s.Kube.UpdateKusoEnvironmentBookkeeping
 		}
 		mutate := func(env *kube.KusoEnvironment) error {
@@ -333,6 +334,9 @@ func (s *Service) writeEnvs(ctx context.Context, ns, project, service string, sv
 			// a service-level caps/escalation edit must reach every env
 			// so the chart re-renders the container securityContext.
 			env.Spec.SecurityContext = svc.Spec.SecurityContext
+			if !tuningOnly {
+				env.Spec.ServiceConfig = kube.ServiceConfigHash(svc.Spec)
+			}
 			if changed.EnvVars {
 				// Per-key shared-secret subscription: when the parent
 				// service has spec.sharedEnvKeys set (non-nil), expand

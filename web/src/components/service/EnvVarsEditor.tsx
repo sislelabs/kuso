@@ -255,6 +255,9 @@ export function EnvVarsEditor({
   const masked = env.data?.masked ?? false;
   const canWriteEnv = useCanOnProject(project, Perms.SecretsWrite);
   const canWrite = canWriteEnv && !masked;
+  // Values aren't shown to this role, so the list is read-only, but one
+  // environment's variable can be set without seeing it.
+  const canSetHere = useCanOnProject(project, Perms.SecretsWrite, envScope) && masked;
   const canExec = useCanOnProject(project, Perms.SecretsRead);
   const execNames = useExecEnvNames(canWrite && !canExec).data;
   // Reading the example file is an editor action server-side (it may hold
@@ -1502,6 +1505,11 @@ export function EnvVarsEditor({
               {revealAll ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
             </button>
           )}
+          {canSetHere && (
+            <Button size="sm" variant="outline" onClick={() => setEnvOnlyDraft({ name: "", value: "", existing: false })}>
+              <Plus className="h-3.5 w-3.5" /> Set in {envScope}
+            </Button>
+          )}
           {canWrite && view === "table" && (
             <AddMenu
               onNew={() => addRow()}
@@ -1702,6 +1710,8 @@ export function EnvVarsEditor({
         project={project}
         service={service}
         env={envScope}
+        apiEnv={clone ? "production" : envScope}
+        ownService={clone}
         draft={envOnlyDraft}
         refNames={refNames}
         onClose={() => setEnvOnlyDraft(null)}

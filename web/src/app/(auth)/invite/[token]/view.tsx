@@ -28,6 +28,7 @@ interface InviteSummary {
   groupId?: string;
   groupName?: string;
   instanceRole?: string;
+  projects?: { project: string; role?: string; environments?: string[] }[];
   expiresAt?: string;
   usesLeft: number;
   note?: string;
@@ -72,7 +73,7 @@ export function InviteRedeemView() {
       })
       .catch((e) => {
         if (cancelled) return;
-        const msg = e instanceof ApiError ? `${e.status}: ${e.message}` : (e as Error).message;
+        const msg = e instanceof ApiError ? e.message : (e as Error).message;
         setError(msg);
       });
     api<AuthMethods>("/api/auth/methods")
@@ -105,7 +106,7 @@ export function InviteRedeemView() {
       qc.clear();
       await qc.invalidateQueries({ queryKey: sessionQueryKey });
       toast.success("Welcome to kuso");
-      router.replace("/");
+      router.replace("/projects");
     } catch (err) {
       toastError(err, "Couldn't create your account");
     } finally {
@@ -162,10 +163,29 @@ export function InviteRedeemView() {
                 </>
               )}
             </>
+          ) : (summary.projects?.length ?? 0) > 0 || summary.instanceRole ? (
+            summary.instanceRole && (
+              <>
+                Joining as <span className="font-mono text-[var(--text-primary)]">{summary.instanceRole}</span>
+              </>
+            )
           ) : (
             "Awaiting admin approval after signup"
           )}
         </p>
+        {(summary.projects?.length ?? 0) > 0 && (
+          <p className="text-xs text-[var(--text-secondary)]">
+            Gives access to{" "}
+            {summary.projects?.map((p, i) => (
+              <span key={p.project}>
+                {i > 0 && ", "}
+                <span className="font-mono text-[var(--text-primary)]">{p.project}</span>
+                {p.role ? ` as ${p.role}` : ""}
+                {p.environments?.length ? ` (only ${p.environments.join(", ")})` : ""}
+              </span>
+            ))}
+          </p>
+        )}
         <p className="text-xs text-[var(--text-tertiary)]">
           {summary.usesLeft} use{summary.usesLeft === 1 ? "" : "s"} left · expires {expiresIn}
         </p>
@@ -188,11 +208,13 @@ export function InviteRedeemView() {
 
       {methods?.local && (
         <>
-          <div className="flex items-center gap-3 text-xs text-[var(--text-tertiary)]">
-            <span className="h-px flex-1 bg-[var(--border-subtle)]" />
-            <span>or</span>
-            <span className="h-px flex-1 bg-[var(--border-subtle)]" />
-          </div>
+          {methods.github && (
+            <div className="flex items-center gap-3 text-xs text-[var(--text-tertiary)]">
+              <span className="h-px flex-1 bg-[var(--border-subtle)]" />
+              <span>or</span>
+              <span className="h-px flex-1 bg-[var(--border-subtle)]" />
+            </div>
+          )}
           {showLocal ? (
             <form onSubmit={onLocalSubmit} className="space-y-3">
               <Field label="Username" hint="Lowercase letters, digits and dashes; up to 32 characters.">

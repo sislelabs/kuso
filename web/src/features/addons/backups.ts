@@ -117,7 +117,7 @@ export function backupSummary(cr: KusoAddon | undefined, list: BackupsListState,
   const plan = shared
     ? `Backed up with ${shared}`
     : schedule
-      ? `Scheduled ${describeCron(schedule)}`
+      ? `Scheduled ${describeCron(schedule)} UTC`
       : "Scheduled backups off";
   const make = (headline: string, detail: string): BackupSummary => ({
     headline,
