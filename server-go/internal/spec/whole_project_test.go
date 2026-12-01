@@ -245,6 +245,14 @@ func TestPlan_AddonUpdates(t *testing.T) {
 	if change(p, "addon:db", "pooler") != nil {
 		t.Error("a pooler left out was turned off")
 	}
+	// A push may not do what loses something, unless the project allows it.
+	risky := mustPlan(t, k, mustParse(t, "addons: [{name: db, kind: postgres, storageSize: 10Gi, backup: {schedule: ''}}]\n"))
+	if held := risky.HoldAddonLosses(); !slices.Equal(held, []string{"db"}) || len(risky.AddonsToUpdate) != 0 {
+		t.Errorf("held %v, still updating %v", held, risky.AddonsToUpdate)
+	}
+	if p.HoldAddonLosses() != nil || !slices.Equal(p.AddonsToUpdate, []string{"db"}) {
+		t.Error("a harmless update was held")
+	}
 	for _, c := range []struct{ body, field string }{
 		{"backup: {schedule: ''}", "backup"},
 		{"backup: {schedule: '0 3 * * *', retentionDays: 7}", "backup"},

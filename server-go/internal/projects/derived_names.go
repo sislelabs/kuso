@@ -841,6 +841,9 @@ func validateVolumes(vols []VolumePatch) error {
 		if errs := validation.IsDNS1123Label(v.Name); len(errs) > 0 {
 			return fmt.Errorf("%w: volume name %q: must be lowercase letters, digits and dashes (max 63)", ErrInvalid, v.Name)
 		}
+		if v.Name == "kuso-files" {
+			return fmt.Errorf("%w: volume name %q is used for mounted files", ErrInvalid, v.Name)
+		}
 		if !strings.HasPrefix(v.MountPath, "/") {
 			return fmt.Errorf("%w: volume %q: mountPath must be an absolute path", ErrInvalid, v.Name)
 		}

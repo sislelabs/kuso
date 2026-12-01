@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"kuso/server/internal/kube"
 	"kuso/server/internal/projects"
@@ -301,10 +302,26 @@ func (r *Reconciler) applyEnvironments(ctx context.Context, plan *Plan, f *File,
 	}
 }
 
+// liveEnv reads one environment, waiting for a just created one to reach
+// the informer.
+func (r *Reconciler) liveEnv(ctx context.Context, project, svc, name string) (*kube.KusoEnvironment, error) {
+	for attempt := 0; ; attempt++ {
+		e, err := r.Projects.ResolveDeployEnv(ctx, project, svc, name)
+		if !errors.Is(err, projects.ErrNotFound) || attempt >= 10 {
+			return e, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
+}
+
 func (r *Reconciler) applyEnvironment(ctx context.Context, project, name string, e EnvironmentSpec, fail func(error)) {
 	for _, svc := range slices.Sorted(maps.Keys(e.Services)) {
 		s := e.Services[svc]
-		cur, err := r.Projects.ResolveDeployEnv(ctx, project, svc, name)
+		cur, err := r.liveEnv(ctx, project, svc, name)
 		if err != nil {
 			fail(err)
 			continue

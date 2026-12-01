@@ -81,6 +81,11 @@ func (s *Service) PromoteImage(ctx context.Context, project, service string, req
 	if !req.Force && !imagerelease.RanLive(from, src.TagRef()) {
 		return nil, fmt.Errorf("%w: %s has not been seen running healthy in %s yet; wait for its rollout, or force the promotion", ErrConflict, src.TagRef(), req.From)
 	}
+	// A tag pushed again is live under the same name while its new pods are
+	// still coming up.
+	if !req.Force && s.envRolloutPending(from.Namespace, from, nil) != "" {
+		return nil, fmt.Errorf("%w: %s is still rolling out in %s; promote it once it is done", ErrConflict, src.TagRef(), req.From)
+	}
 	if registryauth.ForeignRepo(project, src.Repository) {
 		return nil, fmt.Errorf("%w: %s", ErrInvalid, registryauth.ForeignRepoReason("image.repository", project))
 	}

@@ -442,6 +442,12 @@ func (d *Dispatcher) onPush(ctx context.Context, body []byte) error {
 					if err != nil {
 						return err
 					}
+					if !configPruneAllowed(&proj) {
+						if held := plan.HoldAddonLosses(); len(held) > 0 {
+							note += "; addon changes that lose backups or a pooler ignored (" + strings.Join(held, ", ") + ")"
+							d.Logger.Warn("config-as-code: destructive addon changes ignored on push", "project", proj.Name, "addons", held)
+						}
+					}
 					if err := checkConfigExecChanges(plan, parsed, &proj, svcItems, repoFullName); err != nil {
 						d.auditConfigApply(ctx, proj.Name, p.Pusher.Name, headSHA, "refused: "+err.Error(), "warn")
 						return err
