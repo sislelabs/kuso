@@ -65,11 +65,14 @@ func (h *ProjectsHandler) ListRevisions(w http.ResponseWriter, r *http.Request) 
 	ctx, cancel := projectCtx(r)
 	defer cancel()
 	project := chi.URLParam(r, "project")
+	kind := chi.URLParam(r, "kind")
+	name := chi.URLParam(r, "name")
+	if !requireEnvScope(ctx, w, project, revisionTargets(h.Kube, h.Namespace, project, kind, name)) {
+		return
+	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleViewer) {
 		return
 	}
-	kind := chi.URLParam(r, "kind")
-	name := chi.URLParam(r, "name")
 	limit := 50
 	if q := r.URL.Query().Get("limit"); q != "" {
 		if n, err := strconv.Atoi(q); err == nil && n > 0 {
@@ -318,6 +321,9 @@ func (h *ProjectsHandler) RevertRevision(w http.ResponseWriter, r *http.Request)
 	ctx, cancel := projectCtx(r)
 	defer cancel()
 	id := chi.URLParam(r, "id")
+	if !requireEnvScope(ctx, w, chi.URLParam(r, "project"), h.revertTargets(chi.URLParam(r, "project"), id, strings.TrimSpace(r.URL.Query().Get("env")))) {
+		return
+	}
 	rev, err := h.DB.GetRevision(ctx, id)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -340,6 +346,10 @@ func (h *ProjectsHandler) RevertRevision(w http.ResponseWriter, r *http.Request)
 		return
 	} else if !ok {
 		http.NotFound(w, r)
+		return
+	}
+	if envConfined(ctx, rev.Project) && !confinedRevert(rev, strings.TrimSpace(r.URL.Query().Get("env"))) {
+		writeErr(w, http.StatusForbidden, "forbidden: access limited to environments can roll an image or a plain setting back, not this change")
 		return
 	}
 	// A service snapshot can carry a repo or installation that was bound
@@ -395,7 +405,7 @@ func (h *ProjectsHandler) RevertRevision(w http.ResponseWriter, r *http.Request)
 		writeErr(w, http.StatusUnprocessableEntity, "a dry run is only available for undo")
 		return
 	}
-	if !callerCanReadSecrets(ctx, h.DB, rev.Project) {
+	if !mayExec(ctx, h.DB, rev.Project) {
 		fields, ferr := h.Svc.RevisionExecFields(ctx, rev.Project, rev.Kind, rev.Name, scopedEnv, rev.Snapshot)
 		if ferr != nil {
 			h.fail(w, "revert revision", ferr)
@@ -428,6 +438,48 @@ func (h *ProjectsHandler) RevertRevision(w http.ResponseWriter, r *http.Request)
 	default:
 		h.fail(w, "revert "+rev.Kind, err)
 	}
+}
+
+// revertTargets is what reverting revision id would act on. The revision is
+// loaded before its project is known to be the caller's; nothing of it is
+// answered unless the check that uses this passes.
+func (h *ProjectsHandler) revertTargets(project, id, env string) func(context.Context) ([]string, error) {
+	return func(ctx context.Context) ([]string, error) {
+		if h.DB.DB == nil {
+			return nil, sql.ErrConnDone
+		}
+		rev, err := h.DB.GetRevision(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if rev.Project != project {
+			return nil, sql.ErrNoRows
+		}
+		if rev.Kind == "service" && env != "" {
+			return serviceEnvTarget(h.Kube, h.Namespace, project, rev.Name, env)(ctx)
+		}
+		return revisionTargets(h.Kube, h.Namespace, project, rev.Kind, rev.Name)(ctx)
+	}
+}
+
+// confinedRevert reports whether access limited to environments may replay
+// rev: an image, or settings it could also set.
+func confinedRevert(rev *db.Revision, env string) bool {
+	var snap struct {
+		Op     string                       `json:"op"`
+		Patch  projects.PatchServiceRequest `json:"patch"`
+		Before projects.PatchServiceRequest `json:"before"`
+	}
+	if json.Unmarshal(rev.Snapshot, &snap) != nil {
+		return false
+	}
+	if rev.Kind == "environment" {
+		return snap.Op == "environment.image"
+	}
+	if rev.Kind != "service" || snap.Op != "" {
+		return false
+	}
+	return env != "" || len(projects.ConfinedPatchRefused(snap.Patch)) == 0 && len(projects.ConfinedPatchRefused(snap.Before)) == 0
 }
 
 // revertImageToEnv replays the image of a service revision onto one
@@ -469,7 +521,7 @@ func (h *ProjectsHandler) undoConfig(ctx context.Context, w http.ResponseWriter,
 			return
 		}
 	}
-	if !callerCanReadSecrets(ctx, h.DB, rev.Project) {
+	if !mayExec(ctx, h.DB, rev.Project) {
 		fields, err := h.Svc.RevisionExecFields(ctx, rev.Project, rev.Kind, rev.Name, "", snap)
 		if err != nil {
 			h.fail(w, "undo revision", err)

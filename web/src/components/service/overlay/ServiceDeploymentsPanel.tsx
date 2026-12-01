@@ -66,6 +66,7 @@ import { ServicePodsSection } from "./ServicePodsSection";
 import { ServiceEventsSection } from "./ServiceEventsSection";
 import { ServiceAuditSection } from "./ServiceAuditSection";
 import { useRedeploy } from "./ServiceHeaderActions";
+import { classifyError } from "@/lib/error-kind";
 import { useRolloutRevert } from "./rolloutRevert";
 import { stopsFirst } from "@/lib/rollout-gap";
 import { stagePort } from "./settings/stagePort";
@@ -264,6 +265,7 @@ function RolloutFailingCard({
 }) {
   const facts = rolloutFacts(env.status);
   const revert = useRolloutRevert(project, service, env);
+  const canAll = useCanOnProject(project, Perms.ServicesWrite);
   const cause = facts?.cause ?? env.status?.stateDetail ?? "the new version isn't becoming ready";
   const sentence = cause.charAt(0).toUpperCase() + cause.slice(1);
   const group = envGroupName(env);
@@ -337,7 +339,7 @@ function RolloutFailingCard({
             )}
           </p>
           <div className="flex flex-wrap items-center gap-2 pt-2">
-            {revert.available && canDeploy && (
+            {revert.available && canDeploy && (!revert.serviceWide || canAll) && (
               <Button size="sm" onClick={revert.request} disabled={revert.pending}>
                 <Undo2 className="h-3.5 w-3.5" />
                 Revert to what is serving
@@ -436,6 +438,7 @@ function DeployList({
   const serviceRevs = useRevisions(project, "service", service);
   const envRevs = useRevisions(project, "environment", envCRName ? envRevisionName(project, envCRName) : undefined);
   const health = useLiveHealth(project, service, env, uptimeDown);
+  const canAll = useCanOnProject(project, Perms.ServicesWrite) && canDeploy;
 
   const envImage = (env?.spec as { image?: { tag?: string } } | undefined)?.image;
   // Only builds of this env's branch belong in its history; a PR build
@@ -677,7 +680,7 @@ function DeployList({
                     key={`revs-${item.revisions[0].id}`}
                     project={project}
                     revisions={item.revisions}
-                    canRevert={canDeploy}
+                    canRevert={canAll}
                     history={revisions}
                     outcome={outcome}
                   />
@@ -689,7 +692,7 @@ function DeployList({
                     key={`rev-${item.revision.id}`}
                     project={project}
                     revision={item.revision}
-                    canRevert={canDeploy}
+                    canRevert={canAll}
                     history={revisions}
                     outcome={outcome?.id === item.revision.id ? outcome.outcome : undefined}
                   />
@@ -1065,9 +1068,13 @@ function ImageReleaseHistory({
   // Between a sent revert and its pods coming up, the reverted-to release
   // is on its way, not stuck.
   const reverting = useReverting(project, service, env?.status?.state === "rollout_failing");
+  const canAll = useCanOnProject(project, Perms.ServicesWrite) && canDeploy;
+  // Access to one environment doesn't cover what all of them share; the
+  // environment's own history is still there.
+  const hidden = serviceRevs.isError && classifyError(serviceRevs.error) === "forbidden" && envRevs.isSuccess;
 
   if (serviceRevs.isPending) return <Skeleton className="h-16 w-full rounded-lg" />;
-  if (serviceRevs.isError) {
+  if (serviceRevs.isError && !hidden) {
     return <QueryErrorState what="release history" error={serviceRevs.error} onRetry={() => void serviceRevs.refetch()} />;
   }
   // Env revisions carry this env's own image rollbacks.
@@ -1138,7 +1145,7 @@ function ImageReleaseHistory({
                 key={`revs-${item.revisions[0].id}`}
                 project={project}
                 revisions={item.revisions}
-                canRevert={canDeploy}
+                canRevert={canAll}
                 history={config}
                 outcome={outcome}
               />
@@ -1150,7 +1157,7 @@ function ImageReleaseHistory({
                 key={`rev-${item.revision.id}`}
                 project={project}
                 revision={item.revision}
-                canRevert={canDeploy}
+                canRevert={canAll}
                 history={config}
                 outcome={outcome?.id === item.revision.id ? outcome.outcome : undefined}
               />
@@ -1221,7 +1228,8 @@ function ImageReleaseRow({
   const { revision } = release;
   // Only a service revision can move every env; an env's own rollback row
   // belongs to that env.
-  const canScopeAll = revision.kind === "service";
+  const canAll = useCanOnProject(project, Perms.ServicesWrite);
+  const canScopeAll = revision.kind === "service" && canAll;
   const onConfirm = () =>
     revert.mutate(
       { id: revision.id, env: canScopeAll && allEnvs ? undefined : envGroup },

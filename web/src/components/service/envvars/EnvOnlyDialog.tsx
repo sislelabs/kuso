@@ -25,6 +25,8 @@ export function EnvOnlyDialog({
   project,
   service,
   env,
+  apiEnv = env,
+  ownService = false,
   draft,
   refNames,
   onClose,
@@ -32,6 +34,10 @@ export function EnvOnlyDialog({
   project: string;
   service: string;
   env: string;
+  // What the API calls the env, when that isn't the name it is shown under.
+  apiEnv?: string;
+  // The service runs only in env, so there is no shared value to win over.
+  ownService?: boolean;
   draft: EnvOnlyDraft | null;
   refNames: RefNames | undefined;
   onClose: () => void;
@@ -46,7 +52,7 @@ export function EnvOnlyDialog({
     setError(null);
   }, [draft]);
   const qc = useQueryClient();
-  const set = useSetEnvScopedVar(project, service, env);
+  const set = useSetEnvScopedVar(project, service, apiEnv);
   const id = useId();
   const trimmed = name.trim();
   const nameError =
@@ -83,7 +89,8 @@ export function EnvOnlyDialog({
           <DialogHeader>
             <DialogTitle>{draft?.existing ? `${draft.name} in ${env}` : `Variable only for ${env}`}</DialogTitle>
             <DialogDescription>
-              Wins over the shared value in {env}. Other environments keep theirs. It applies now and restarts {env} only.
+              {ownService ? "" : `Wins over the shared value in ${env}. Other environments keep theirs. `}It applies now and
+              restarts {env} only.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-1.5">

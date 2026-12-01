@@ -61,6 +61,7 @@ POST /api/projects/{project}/services/{service}/domains
 POST /api/projects/{project}/services/{service}/env
 POST /api/projects/{project}/services/{service}/envs
 POST /api/projects/{project}/services/{service}/envs/{env}/domains
+POST /api/projects/{project}/services/{service}/envs/{env}/serving-revert
 POST /api/projects/{project}/services/{service}/errors/{fingerprint}/resolve
 POST /api/projects/{project}/services/{service}/healthcheck/test
 POST /api/projects/{project}/services/{service}/promote

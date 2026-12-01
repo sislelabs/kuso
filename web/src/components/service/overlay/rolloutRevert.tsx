@@ -105,6 +105,8 @@ export function useRolloutRevert(project: string, service: string, env: KusoEnvi
 
   return {
     available: !!plan?.available,
+    // Other environments change too, so access to this one isn't enough.
+    serviceWide: (plan?.otherEnvironments.length ?? 0) > 0,
     // Why there is nothing to revert to, once the server answered.
     reason: plan && !plan.available ? plan.reason : undefined,
     changeLabel,
