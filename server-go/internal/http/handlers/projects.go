@@ -442,12 +442,18 @@ func (h *ProjectsHandler) Mount(r chi.Router) {
 	r.Post("/api/projects/{project}/revisions/{id}/revert", h.RevertRevision)
 }
 
-// projectCtx pulls a 5-second timeout context from the request. Same
-// budget as the auth handler — kube round-trips against the live cluster
-// can occasionally stall and the caller is on a synchronous HTTP request.
 // projectDeleteBudget bounds the whole project-delete fan-out.
 const projectDeleteBudget = 2 * time.Minute
 
+// structuralCtx is for a call that makes or removes several objects: it has
+// time for them all, and a client that hangs up doesn't leave half of them.
+func structuralCtx(r *http.Request) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(r.Context()), projectDeleteBudget)
+}
+
+// projectCtx pulls a 5-second timeout context from the request. Same
+// budget as the auth handler — kube round-trips against the live cluster
+// can occasionally stall and the caller is on a synchronous HTTP request.
 func projectCtx(r *http.Request) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(r.Context(), 5*time.Second)
 }
@@ -1282,7 +1288,7 @@ func (h *ProjectsHandler) AddService(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
-	ctx, cancel := projectCtx(r)
+	ctx, cancel := structuralCtx(r)
 	defer cancel()
 	if !requireProjectAccess(ctx, w, h.DB, chi.URLParam(r, "project"), db.ProjectRoleEditor) {
 		return
@@ -1934,7 +1940,7 @@ func (h *ProjectsHandler) UnsetEnvVar(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *ProjectsHandler) DeleteService(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := projectCtx(r)
+	ctx, cancel := structuralCtx(r)
 	defer cancel()
 	project := chi.URLParam(r, "project")
 	service := chi.URLParam(r, "service")
@@ -2459,7 +2465,7 @@ func (h *ProjectsHandler) AddEnvironment(w http.ResponseWriter, r *http.Request)
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
-	ctx, cancel := projectCtx(r)
+	ctx, cancel := structuralCtx(r)
 	defer cancel()
 	if !requireProjectAccess(ctx, w, h.DB, chi.URLParam(r, "project"), db.ProjectRoleEditor) {
 		return
@@ -2525,7 +2531,7 @@ func (h *ProjectsHandler) GetEnvironment(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *ProjectsHandler) DeleteEnvironment(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := projectCtx(r)
+	ctx, cancel := structuralCtx(r)
 	defer cancel()
 	if !requireProjectAccess(ctx, w, h.DB, chi.URLParam(r, "project"), db.ProjectRoleEditor) {
 		return
@@ -2583,8 +2589,11 @@ func (h *ProjectsHandler) GetEnvGroup(w http.ResponseWriter, r *http.Request) {
 
 // CreateEnvGroup mirrors every service + (per-policy) addon into a new
 // env-group. Body: {name, addonPolicy: {<addon-short>: "fresh"|"shared"}}.
+//
+// 201 with the group, or 202 when copying it takes longer than the request
+// waits: GET the group and follow its operation.
 func (h *ProjectsHandler) CreateEnvGroup(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := projectCtx(r)
+	ctx, cancel := context.WithTimeout(r.Context(), envGroupWait)
 	defer cancel()
 	project := chi.URLParam(r, "project")
 	// Cloning every service + addon is a structural project mutation;
@@ -2598,30 +2607,57 @@ func (h *ProjectsHandler) CreateEnvGroup(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	out, err := h.Svc.CreateEnvGroup(ctx, project, body)
-	if err != nil {
+	pending := errors.Is(err, projects.ErrOperationPending)
+	if err != nil && !pending {
 		h.fail(w, "create env-group", err)
 		return
 	}
 	if h.Audit != nil {
-		h.Audit.Log(ctx, audit.Entry{
+		verb := "created"
+		if pending {
+			verb = "started creating"
+		}
+		h.Audit.Log(context.WithoutCancel(ctx), audit.Entry{
 			User:     auditUser(ctx),
 			Severity: "warn",
 			Action:   "envgroup.create",
 			Pipeline: project,
 			Phase:    body.Name,
 			Resource: "kusoenvironment",
-			Message:  fmt.Sprintf("created env-group %s/%s", project, body.Name),
+			Message:  fmt.Sprintf("%s env-group %s/%s", verb, project, body.Name),
 		})
 	}
+	if pending {
+		h.writePendingGroup(w, r, project, body.Name, projects.EnvGroupOpCreate)
+		return
+	}
 	writeJSON(w, http.StatusCreated, out)
+}
+
+// envGroupWait is how long a create or delete of an env group is waited for.
+// It is under the 30s some proxies give a response.
+const envGroupWait = 25 * time.Second
+
+// writePendingGroup answers 202 with the group as it is now.
+func (h *ProjectsHandler) writePendingGroup(w http.ResponseWriter, r *http.Request, project, name, kind string) {
+	ctx, cancel := projectCtx(r)
+	defer cancel()
+	g, err := h.Svc.GetEnvGroup(ctx, project, name)
+	if err != nil {
+		g = &projects.EnvGroupSummary{Name: name, Project: project, Kind: "custom", Services: []string{}, Addons: []string{}, Warnings: []string{}}
+	}
+	if g.Operation == nil {
+		g.Operation = &projects.EnvGroupOperation{Kind: kind, State: projects.OpRunning}
+	}
+	writeJSON(w, http.StatusAccepted, g)
 }
 
 // DeleteEnvGroup tears down a non-production env. Production is
 // refused; preview teardown still goes through DeleteEnvironment.
 // ?confirm=<name> required to acknowledge data loss (matches the addon
-// delete pattern).
+// delete pattern). 204, or 202 like CreateEnvGroup: gone when GET says 404.
 func (h *ProjectsHandler) DeleteEnvGroup(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := projectCtx(r)
+	ctx, cancel := context.WithTimeout(r.Context(), envGroupWait)
 	defer cancel()
 	project := chi.URLParam(r, "project")
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
@@ -2632,20 +2668,30 @@ func (h *ProjectsHandler) DeleteEnvGroup(w http.ResponseWriter, r *http.Request)
 		writeErr(w, http.StatusBadRequest, "env-group delete requires ?confirm=<name> to acknowledge data loss")
 		return
 	}
-	if err := h.Svc.DeleteEnvGroup(ctx, project, name); err != nil {
+	err := h.Svc.DeleteEnvGroup(ctx, project, name)
+	pending := errors.Is(err, projects.ErrOperationPending)
+	if err != nil && !pending {
 		h.fail(w, "delete env-group", err)
 		return
 	}
 	if h.Audit != nil {
-		h.Audit.Log(ctx, audit.Entry{
+		verb := "deleted"
+		if pending {
+			verb = "started deleting"
+		}
+		h.Audit.Log(context.WithoutCancel(ctx), audit.Entry{
 			User:     auditUser(ctx),
 			Severity: "warn",
 			Action:   "envgroup.delete",
 			Pipeline: project,
 			Phase:    name,
 			Resource: "kusoenvironment",
-			Message:  fmt.Sprintf("deleted env-group %s/%s and its environments", project, name),
+			Message:  fmt.Sprintf("%s env-group %s/%s and its environments", verb, project, name),
 		})
+	}
+	if pending {
+		h.writePendingGroup(w, r, project, name, projects.EnvGroupOpDelete)
+		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
