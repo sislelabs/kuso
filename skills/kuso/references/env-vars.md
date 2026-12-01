@@ -154,3 +154,4 @@ Editors set variables without being able to read secrets, so the server answers 
 - sets a name that loads code or redirects traffic: `NODE_OPTIONS`, `LD_PRELOAD`, `HTTPS_PROXY`, `NODE_EXTRA_CA_CERTS` and the rest of `kuso api GET config/exec-env-names`
 - stores a literal with `$(NAME)`, which Kubernetes replaces with that variable's value. Write `$$(` for a plain `$(`. Values that go to the service's Secret (the `kuso env set` default) are never expanded, so they are fine
 - points a browser-visible variable (`NEXT_PUBLIC_*`, `VITE_*`, anything in `publicEnv`) at a credential such as `${{ db.DATABASE_URL }}`
+- adds a name without a public prefix (`NEXT_PUBLIC_`, `NUXT_PUBLIC_`, `VITE_`, `REACT_APP_`, `EXPO_PUBLIC_`, `GATSBY_`, `PUBLIC_`) to `publicEnv`, or stores a value containing `__KUSO_RUNTIME_`

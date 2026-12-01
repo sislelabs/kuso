@@ -102,7 +102,8 @@ If you list the names in the service's `publicEnv` (`kuso service set
 <project> <service> --public-env NEXT_PUBLIC_API_URL`, or `publicEnv:` in
 `kuso.yml`), kuso sets `KUSO_PUBLIC_ENV` on the pod to the
 space-separated list, so the script can use `VARS="$KUSO_PUBLIC_ENV"`
-instead of a hard-coded list.
+instead of a hard-coded list. Adding a name without one of the prefixes above
+needs the project admin role, because it could publish a secret.
 
 kuso also bakes the sentinels into the build for every `publicEnv` name:
 
