@@ -14,6 +14,8 @@ import (
 // Project routes that refuse an editor: they read secrets, run code of the
 // caller's choice, or decide who may.
 var projectAdminRoutes = []string{
+	"DELETE /api/projects/{project}/services/{service}/files",
+	"PUT /api/projects/{project}/services/{service}/files",
 	"DELETE /api/projects/{project}",
 	"DELETE /api/projects/{project}/addons/{addon}/pitr/archive",
 	"DELETE /api/projects/{project}/addons/{addon}/sql/rows",
