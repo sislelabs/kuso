@@ -1263,8 +1263,12 @@ func (h *ProjectsHandler) Delete(w http.ResponseWriter, r *http.Request) {
 			Message:  msg,
 		})
 	}
+	left := h.Svc.StillTearingDown(context.WithoutCancel(ctx), project)
+	if len(left) > 0 {
+		warnings = append(warnings, fmt.Sprintf("still running until kuso-operator has removed it: %s. If that doesn't end within a minute, check that kuso-operator is up (kuso health)", strings.Join(left, ", ")))
+	}
 	if len(warnings) > 0 {
-		writeJSON(w, http.StatusOK, map[string]any{"warnings": warnings})
+		writeJSON(w, http.StatusOK, map[string]any{"warnings": warnings, "pending": len(left) > 0})
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
