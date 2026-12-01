@@ -40,6 +40,13 @@ func TestHTTPRequests(t *testing.T) {
 		}
 		return out
 	}
+	counts, err := d.CountServerErrors(ctx, "alpha", "alpha-web", "production", now.Add(-24*time.Hour), time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if at := now.Add(-3*time.Hour).Unix() / 60 * 60; !reflect.DeepEqual(counts, map[int64]int{at: 1}) {
+		t.Errorf("server errors %v, want one at %d", counts, at)
+	}
 	for name, c := range map[string]struct {
 		q    HTTPRequestQuery
 		want []int64

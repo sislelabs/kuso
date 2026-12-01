@@ -28,6 +28,10 @@ export interface TimeseriesResponse {
   // none in this range, "never" = none since the ingress started counting,
   // "unscraped" = Prometheus has no ingress metrics, "unavailable" =
   // Prometheus didn't answer.
+  // Counts over the whole range (an estimate). Absent on older servers.
+  totals?: { requests: number; errors5xx: number };
+  // A p95 at or under it means "faster than this".
+  p95FloorMs?: number;
   traffic?: "ok" | "idle" | "never" | "unscraped" | "unavailable";
 }
 
