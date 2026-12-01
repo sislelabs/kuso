@@ -4,6 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
+
+	appsv1 "k8s.io/api/apps/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"kuso/server/internal/addons"
 	"kuso/server/internal/builds"
@@ -51,6 +56,10 @@ func (s *Service) PromoteImage(ctx context.Context, project, service string, req
 	if err != nil {
 		return nil, err
 	}
+	// Another replica's cache may still hold the image before the last deploy.
+	if from, err = s.Kube.GetKusoEnvironment(ctx, from.Namespace, from.Name); err != nil {
+		return nil, fmt.Errorf("read environment %s: %w", req.From, err)
+	}
 	to, err := s.ResolveDeployEnv(ctx, project, service, req.To)
 	if err != nil {
 		return nil, err
@@ -78,13 +87,10 @@ func (s *Service) PromoteImage(ctx context.Context, project, service string, req
 	if from.Spec.PendingImage != nil {
 		return nil, fmt.Errorf("%w: %s is waiting for its release hook to bring up %s; promote it once it runs", ErrConflict, req.From, from.Spec.PendingImage.TagRef())
 	}
-	if !req.Force && !imagerelease.RanLive(from, src.TagRef()) {
-		return nil, fmt.Errorf("%w: %s has not been seen running healthy in %s yet; wait for its rollout, or force the promotion", ErrConflict, src.TagRef(), req.From)
-	}
-	// A tag pushed again is live under the same name while its new pods are
-	// still coming up.
-	if !req.Force && s.envRolloutPending(from.Namespace, from, nil) != "" {
-		return nil, fmt.Errorf("%w: %s is still rolling out in %s; promote it once it is done", ErrConflict, src.TagRef(), req.From)
+	if !req.Force {
+		if err := s.checkRanHealthy(ctx, service, req.From, from); err != nil {
+			return nil, err
+		}
 	}
 	if registryauth.ForeignRepo(project, src.Repository) {
 		return nil, fmt.Errorf("%w: %s", ErrInvalid, registryauth.ForeignRepoReason("image.repository", project))
@@ -110,6 +116,35 @@ func (s *Service) PromoteImage(ctx context.Context, project, service string, req
 		opts.build = p.Build
 	}
 	return s.deployImage(ctx, project, svc, to, img, opts)
+}
+
+// checkRanHealthy refuses an image that hasn't run healthy in env. One the
+// Deployment serves now counts before the recorder has seen it, so that a
+// promotion can follow a wait for the rollout directly.
+func (s *Service) checkRanHealthy(ctx context.Context, service, name string, env *kube.KusoEnvironment) error {
+	img := env.Spec.Image
+	var dep *appsv1.Deployment
+	if s.Kube.Clientset != nil {
+		d, err := s.Kube.Clientset.AppsV1().Deployments(env.Namespace).Get(ctx, env.Name, metav1.GetOptions{})
+		if err != nil && !apierrors.IsNotFound(err) {
+			return fmt.Errorf("read deployment %s: %w", env.Name, err)
+		}
+		if err == nil {
+			dep = d
+		}
+	}
+	// A tag pushed again is live under the same name while its new pods are
+	// still coming up.
+	if rolloutPending(env, dep, nil, time.Now()) != "" {
+		return fmt.Errorf("%w: %s is still rolling out in %s; wait for it with `kuso rollout wait %s %s --env %s`, or force the promotion", ErrConflict, img.TagRef(), name, env.Spec.Project, service, name)
+	}
+	if imagerelease.RanLive(env, img.TagRef()) || imagerelease.Serves(dep, img.Ref()) {
+		return nil
+	}
+	if dep != nil && dep.Spec.Replicas != nil && *dep.Spec.Replicas == 0 {
+		return fmt.Errorf("%w: %s has never run in %s, which is asleep or stopped; open it once so its pods start, or force the promotion", ErrConflict, img.TagRef(), name)
+	}
+	return fmt.Errorf("%w: %s has not run healthy in %s; see why with `kuso rollout wait %s %s --env %s`, or force the promotion", ErrConflict, img.TagRef(), name, env.Spec.Project, service, name)
 }
 
 func promotionErr(err error) error {

@@ -47,14 +47,16 @@ func RanLive(env *kube.KusoEnvironment, ref string) bool {
 // and the template runs ref. ref is the image the chart renders
 // (KusoImage.Ref), which carries "@<digest>" for a digest-pinned env.
 func rolledOut(d *appsv1.Deployment, ref string) bool {
-	if d == nil || d.Spec.Replicas == nil || *d.Spec.Replicas == 0 {
+	return Serves(d, ref) && d.Status.Replicas == d.Status.UpdatedReplicas
+}
+
+// Serves reports whether every replica the Deployment wants is up on ref,
+// which is when a wait for its rollout ends.
+func Serves(d *appsv1.Deployment, ref string) bool {
+	if d == nil || d.Spec.Replicas == nil || *d.Spec.Replicas == 0 || d.Status.ObservedGeneration < d.Generation {
 		return false
 	}
-	if d.Status.ObservedGeneration < d.Generation {
-		return false
-	}
-	want := *d.Spec.Replicas
-	if d.Status.UpdatedReplicas < want || d.Status.ReadyReplicas < want || d.Status.Replicas != d.Status.UpdatedReplicas {
+	if d.Status.UpdatedReplicas < *d.Spec.Replicas || d.Status.ReadyReplicas < *d.Spec.Replicas {
 		return false
 	}
 	return slices.ContainsFunc(d.Spec.Template.Spec.Containers, func(c corev1.Container) bool { return c.Image == ref })
