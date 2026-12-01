@@ -171,7 +171,9 @@ func mcpVersion(bin string) string {
 	if _, err := os.Stat(bin); err != nil {
 		return ""
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	// macOS checks a binary the first time it runs, which takes seconds on a
+	// busy machine.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, bin, "--version").Output()
 	if err != nil {
