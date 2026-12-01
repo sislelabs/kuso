@@ -145,15 +145,21 @@ func (r route) String() string { return r.method + " " + r.pattern }
 
 func walkRoutes(t *testing.T, r chi.Router) []route {
 	t.Helper()
+	out := allRoutes(t, r)
+	if len(out) < 300 {
+		t.Fatalf("only %d routes mounted; the test router is missing handlers", len(out))
+	}
+	return out
+}
+
+func allRoutes(t *testing.T, r chi.Router) []route {
+	t.Helper()
 	var out []route
 	if err := chi.Walk(r, func(method, pattern string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		out = append(out, route{method, pattern})
 		return nil
 	}); err != nil {
 		t.Fatal(err)
-	}
-	if len(out) < 300 {
-		t.Fatalf("only %d routes mounted; the test router is missing handlers", len(out))
 	}
 	return out
 }
