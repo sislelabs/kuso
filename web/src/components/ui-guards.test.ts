@@ -145,6 +145,43 @@ describe("fixed bars", () => {
   });
 });
 
+describe("inline overlays", () => {
+  // Rendered inside a space-y stack, an overlay gets that stack's margin and
+  // its scrim stops short of the screen edge.
+  it("zero the margin their parent may add", () => {
+    const out: string[] = [];
+    for (const f of files) {
+      if (f.p.startsWith("components/ui/")) continue;
+      walk(f.sf, (n) => {
+        if ((ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) && /\bfixed inset-0\b(?!.*\bm-0\b)/.test(attr(n, "className"))) out.push(at(f, n));
+      });
+    }
+    expect(out).toEqual([]);
+  });
+});
+
+describe("service settings", () => {
+  it("name each section the same in the rail and on its card", () => {
+    const dir = "components/service/overlay/settings/";
+    const panel = files.find((f) => f.p === "components/service/overlay/ServiceSettingsPanel.tsx")?.text ?? "";
+    const rail = new Map([...panel.matchAll(/\{ id: "(\w+)", label: "([^"]+)"/g)].map((m) => [m[1], m[2]]));
+    const image = /s\.id === "build" && state\.runtime === "image" \? \{ \.\.\.s, label: "Image"/.test(panel);
+    const out: string[] = [];
+    for (const f of files.filter((x) => x.p.startsWith(dir))) {
+      walk(f.sf, (n) => {
+        if (!ts.isJsxOpeningElement(n) || n.tagName.getText() !== "Section") return;
+        const id = attr(n, "id").replaceAll('"', "");
+        const title = attr(n, "title");
+        if (!title.startsWith('"')) return;
+        const ok = rail.get(id) === title.slice(1, -1) || (id === "build" && title === '"Image"' && image);
+        if (!ok) out.push(`${at(f, n)} ${id}: rail "${rail.get(id)}", card ${title}`);
+      });
+    }
+    expect(out).toEqual([]);
+    expect(rail.size).toBeGreaterThan(10);
+  });
+});
+
 describe("single-key shortcuts", () => {
   // WCAG 2.1.4: every window-level handler of a bare character honours the
   // off switch in the shortcuts dialog.

@@ -332,6 +332,8 @@ function forProject(project: ProjectName, rest: string): unknown {
       return { muted: false };
     case "/registry-credentials":
       return { credentials: [] };
+    case "/spec":
+      return "project: shop\nservices: []\n";
     case "/retained-addons":
       return [];
     case "/previews/password":
@@ -414,6 +416,10 @@ function forService(project: ProjectName, name: string, rest: string): unknown {
       return { defaultBranch: "main", branches: ["main", "next"] };
     case "/logs/search":
       return { lines: [], project, service: name, q: "" };
+    case "/logs":
+      return { lines: [] };
+    case "/vulns/ignores":
+      return [];
     case "/image-check":
       return { ok: true };
   }
@@ -448,6 +454,8 @@ function forAddon(project: ProjectName, name: string, rest: string): unknown {
       return { phase: "rolled-back", sourceAddon: "", targetAddon: "", sourceVersion: "16", targetVersion: "17", busy: false, blockers: [] };
     case "/vulns":
       return { image: image({ ownerKind: "addon", addon: name }), findings };
+    case "/vulns/ignores":
+      return [];
     case "/events":
       return [];
     case "/logs":

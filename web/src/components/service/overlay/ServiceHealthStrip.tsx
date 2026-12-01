@@ -234,9 +234,9 @@ function HealthCells({
     // left, clipped: whichever item starts a line shows none.
     <ul
       aria-label="Service health"
-      className="-ml-4 mt-1 flex min-w-0 flex-wrap items-center gap-y-0.5 text-xs text-[var(--text-secondary)] [clip-path:inset(-4px_-4px_-4px_13px)]"
+      className="-ml-4 mt-1 flex min-h-[3.125rem] min-w-0 flex-wrap content-start items-center gap-y-0.5 sm:min-h-6 text-xs text-[var(--text-secondary)] [clip-path:inset(-4px_-4px_-4px_13px)]"
     >
-      {lead ? <li className="flex min-w-0 max-w-full items-center pl-4">{lead}</li> : null}
+      {lead ? <li className="flex min-h-6 min-w-0 max-w-full items-center pl-4">{lead}</li> : null}
       {facts.map((f) => (
         <li key={f.id} className="relative flex min-w-0 items-center pl-4">
           <span aria-hidden className="absolute left-[6px] text-[var(--text-tertiary)]">

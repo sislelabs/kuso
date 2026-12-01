@@ -5,6 +5,7 @@ import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useAddons } from "@/features/projects";
 import dynamic from "next/dynamic";
+import { Settled } from "@/components/shared/Settled";
 import { Skeleton } from "@/components/ui/skeleton";
 import { LoadingState } from "@/components/ui/loading-state";
 import { preloadOnIdle } from "@/lib/preload";
@@ -272,7 +273,7 @@ export function AddonWorkspace({
   });
 
   // The Data browser is full-bleed on the page; the rest read better at a measure.
-  const width = page ? cn("w-full", tab === "sql" ? "h-full max-w-none" : "max-w-6xl lg:px-3 lg:py-2") : "h-full";
+  const width = page ? cn("flow-root w-full", tab === "sql" ? "h-full max-w-none" : "max-w-6xl lg:px-3 lg:py-2") : "h-full";
   const activeEntry = Object.values(panels).find((e) => e.dirty && e.onSave);
 
   const content = open ? (
@@ -316,16 +317,17 @@ export function AddonWorkspace({
                 </p>
               </div>
             ) : !data ? (
-              <div className="space-y-3 p-6">
-                <Skeleton className="h-8 w-48" />
-                <Skeleton className="h-32 w-full" />
-              </div>
+              <TabSkeleton />
             ) : tab === "overview" ? (
-              <OverviewTab project={project} addon={addon!} kind={kind} cr={data} onLogs={() => guardedSetTab("logs")} />
+              <Settled key="overview" skeleton={<TabSkeleton />}>
+                <OverviewTab project={project} addon={addon!} kind={kind} cr={data} onLogs={() => guardedSetTab("logs")} />
+              </Settled>
             ) : tab === "logs" ? (
               <LogsTab project={project} addon={serviceShortName(project, addon!)} />
             ) : tab === "backups" ? (
-              <BackupsTab project={project} addon={addon!} />
+              <Settled key="backups" skeleton={<TabSkeleton />}>
+                <BackupsTab project={project} addon={addon!} />
+              </Settled>
             ) : tab === "sql" ? (
               <SQLTab project={project} addon={addon!} />
             ) : tab === "vulnerabilities" ? (
@@ -346,6 +348,17 @@ export function AddonWorkspace({
       {frame ? frame({ open, label: `Addon ${addon ?? ""}`, content, requestClose: guardedClose, tab }) : content}
       {leaveDialog}
     </>
+  );
+}
+
+function TabSkeleton() {
+  return (
+    <div className="space-y-4 p-5">
+      <Skeleton className="h-36 w-full" />
+      <Skeleton className="h-11 w-full" />
+      <Skeleton className="h-20 w-full" />
+      <Skeleton className="h-44 w-full" />
+    </div>
   );
 }
 
@@ -424,6 +437,8 @@ function AddonHeader({
           ) : null}
         </div>
         </div>
+        {/* On a phone the actions are their own row; hold it while the addon loads. */}
+        {!cr && <div aria-hidden className="h-8 w-full sm:hidden" />}
         {(backupsApplicable(cr) || cr?.spec.webUI?.enabled) && (
         <div className="flex flex-wrap items-center gap-1.5 sm:flex-row-reverse sm:pt-0.5">
           {backupsApplicable(cr) && (
