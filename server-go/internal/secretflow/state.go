@@ -321,9 +321,18 @@ func (s *state) serviceWorkload(svc *kube.KusoService) (Workload, error) {
 	}
 	mounts := []string{kube.ServiceSecretName(s.project, kube.ServiceShort(s.project, svc.Name))}
 	for i := range s.envs {
-		if e := &s.envs[i]; e.Spec.Service == svc.Name {
-			mounts = append(mounts, e.Spec.EnvFromSecrets...)
+		e := &s.envs[i]
+		if e.Spec.Service != svc.Name {
+			continue
 		}
+		mounts = append(mounts, e.Spec.EnvFromSecrets...)
+		// Set on this environment alone, so next to what the service sets.
+		own := slices.DeleteFunc(slices.Clone(e.Spec.EnvVars), func(v kube.KusoEnvVar) bool { return !slices.Contains(e.Spec.EnvOverrides, v.Name) })
+		ls, err := s.vars(own)
+		if err != nil {
+			return w, err
+		}
+		w.Layers = append(w.Layers, ls...)
 	}
 	for _, a := range sp.SubscribedAddons {
 		mounts = append(mounts, addons.ConnSecretName(addons.CRName(s.project, a)))

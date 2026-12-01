@@ -7,6 +7,7 @@ import (
 	"math/rand"
 	"sync"
 	"testing"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
@@ -135,6 +136,38 @@ func TestPropagate_UndoneMeanwhile(t *testing.T) {
 	prod := envByName(t, rs[0], "alpha", "web")["alpha-web-production"]
 	if got, want := *prod.Spec.ReplicaCount, effectiveScaleMin(svc); got != want {
 		t.Errorf("production runs %d, its service says %d", got, want)
+	}
+}
+
+// The repair loop acts for nobody, so it must not write what the caller of the
+// save was refused. The other envs still get theirs.
+func TestPropagate_RefusedEnvIsNotOwed(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	rs := replicas(t, 2, func(e *kube.KusoEnvironment) { e.Spec.SetReplicaCount(1) }, func(e *kube.KusoEnvironment) { e.Spec.SetReplicaCount(1) })
+	staging := true
+	rs[0].Kube.Dynamic = kubetest.Hook(rs[0].Kube.Dynamic, func(verb, resource, name string) error {
+		switch {
+		case verb != "update" || resource != "kusoenvironments":
+		case name == "alpha-web-production":
+			return fmt.Errorf("no: %w", kube.ErrWriteRefused)
+		case staging:
+			return errors.New("the apiserver is down")
+		}
+		return nil
+	})
+	three := 3
+	_, _ = rs[0].PatchService(ctx, "alpha", "web", PatchServiceRequest{Scale: &PatchScaleRequest{Min: &three}})
+	staging = false
+	for i := range 3 {
+		rs[1].repairPropagation(ctx, time.Now().Add(time.Duration(i+1)*time.Hour))
+	}
+	envs := envByName(t, rs[0], "alpha", "web")
+	if n := *envs["alpha-web-production"].Spec.ReplicaCount; n != 1 {
+		t.Errorf("the refused env was written: %d replicas", n)
+	}
+	if n := *envs["alpha-web-staging"].Spec.ReplicaCount; n != 3 {
+		t.Errorf("staging runs %d, want 3", n)
 	}
 }
 

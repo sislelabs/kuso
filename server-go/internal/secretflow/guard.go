@@ -94,23 +94,13 @@ func (r *Refusal) Error() string {
 		strings.Join(r.Fields, ", "))
 }
 
-// AsRefusal returns the Refusal in err's chain.
-func AsRefusal(err error) *Refusal {
-	var r *Refusal
-	errors.As(err, &r)
-	return r
-}
+func (r *Refusal) Is(err error) bool { return err == kube.ErrWriteRefused }
 
 type callerKey struct{}
 
 // WithCaller makes every write under ctx one of c's.
 func WithCaller(ctx context.Context, c *Caller) context.Context {
 	return context.WithValue(ctx, callerKey{}, c)
-}
-
-// Restricted is a caller who may read no secrets.
-func Restricted() *Caller {
-	return &Caller{MayReadSecrets: func(context.Context, string) bool { return false }}
 }
 
 // Refused returns what the policy refused so far. A service that swallowed
