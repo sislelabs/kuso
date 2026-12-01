@@ -7,7 +7,7 @@ Source of truth: `server-go/internal/spec/spec.go` (schema and parser) and `appl
 ## Rules that apply to the whole file
 
 - **Strict parsing.** Unknown keys are an error, not a no-op, and so are unknown keys inside an `env` mapping. A typo fails `kuso apply` instead of being silently ignored.
-- **The file wins.** Every apply resets each service to exactly what the file says. If you leave a field out, the live value goes back to its default rather than keeping its old value. Edits made in the UI get overwritten on the next apply. Exceptions are listed per field below.
+- **The file wins.** Every apply resets each service to exactly what the file says. If you leave a field out, the live value goes back to its default rather than keeping its old value. Edits made in the UI get overwritten on the next apply. The exceptions, which keep their live value when left out, say "left out = keep" below.
 - **One project per file.** `project` has to match the project you apply to.
 - **Deletes are opt-in.** Services, addons and project crons that exist live but are missing from the file are deleted only when `prune: true`. Without it they are listed as "not pruned". With prune on, the CLI shows what it will delete and asks first. `--yes` skips the question, and you need it when not running on a TTY.
 - `kuso apply --dry-run` prints the plan and writes nothing. Run it first.
@@ -35,6 +35,7 @@ A push is held to tighter rules than `kuso apply`, because whoever can push to t
 | `services` | list | See [Services](#services). |
 | `addons` | list | See [Addons](#addons). |
 | `crons` | list | Project crons only. See [Crons](#crons). |
+| `environments` | map | Staging and other named environments. Left out = keep. See [Environments](#environments). |
 
 ## Services
 
@@ -48,6 +49,12 @@ A push is held to tighter rules than `kuso apply`, because whoever can push to t
 | `port` | int | The port the app listens on. kuso sets `$PORT` to this. |
 | `internal` | bool | No public ingress. |
 | `privateEgress` | bool | Allow egress to private ranges. |
+| `image.tag` | string | For `runtime: image`. Left out = keep the deployed tag, so CI can deploy tags while the file holds the rest. A tag in the file is applied every time. |
+| `fromService` | string | `runtime: worker` only, and required there: the service whose image it runs. Set at creation; it can't change on an existing service. |
+| `addons` | list of strings | The addons the service mounts. `[]` mounts none. Left out = keep (a new service mounts every addon). |
+| `healthcheck` | object | `{path, port, initialDelaySeconds, periodSeconds, timeoutSeconds, failureThreshold}`, written whole. `path: ""` goes back to the TCP check. Left out = keep. |
+| `snapshotBeforeDeploy` | bool | Back up the service's Postgres addons before its release hook runs. Left out = keep. |
+| `crons` | list | [Service crons](#service-crons). Left out = keep. |
 | `platformApiEgress` | bool | Let pods call the kuso API over in-cluster DNS. |
 | `waitForCI` | bool | Hold push/preview builds until the commit's GitHub checks are green. |
 | `uptime` | object | Uptime check settings: `disabled` (bool) opts the service out, `path` (string) is the path the check requests. Leave the block out to keep whatever is set in the UI or CLI. |
@@ -168,11 +175,11 @@ env:
 | `useInstanceAddon` | string | Attach to an instance-shared addon. |
 | `tls` | string | Postgres only: `disable` (default) or `require`. |
 
-**Addons are create-only in apply.** Changing an existing addon's fields in the file doesn't update it. The plan reports the drift as "not applied". Change live addons with `kuso project addon update` (version, ha, database and variant can't be changed on a live addon; storageSize can only grow, where the storage class can expand). `kuso project addon upgrade` moves a Postgres to a newer major.
+**On an existing addon, apply changes three things:** a larger `storageSize` (where the storage class can expand), `pooler` and `backup`. Turning the pooler off, stopping backups or shortening their retention is marked destructive in the plan. Every other difference is reported as "not applied": `size`, `tls` and `placement` restart the database, so change them with `kuso project addon update`; `version`, `ha`, `database` and `variant` can't be changed on a live addon. `kuso project addon upgrade` moves a Postgres to a newer major.
 
 ## Crons
 
-Only project crons (`kind: http` or `kind: command`) are managed here. Service crons, which run on a service's image, are created with `kuso cron add` and are neither listed nor pruned by apply. The parser rejects `kind: service`.
+The top-level list holds project crons (`kind: http` or `kind: command`). A cron that runs on a service's image goes under that service's own `crons`; the parser rejects `kind: service` here.
 
 | Field | Type | Notes |
 |---|---|---|
@@ -186,6 +193,44 @@ Only project crons (`kind: http` or `kind: command`) are managed here. Service c
 | `pinImage` | bool | |
 
 Cron failure webhooks (`onFailure`) are not a kuso.yml field. Set them with a PATCH on the cron.
+
+### Service crons
+
+```yaml
+services:
+  - name: web
+    crons:
+      - { name: nightly, schedule: "0 3 * * *", command: [./bin/nightly] }
+```
+
+Fields: `name`, `schedule`, `command` (required), `suspend`, `pinImage`, `concurrencyPolicy` (`Forbid`, `Allow`, `Replace`) and `activeDeadlineSeconds`; the last two keep their live value when left out. Leave `crons` out and the service's crons are kept. With the list present, a cron missing from it is deleted only with `prune: true`. Plans call them `cron:web/nightly`. Adding one or changing its command needs the project admin role.
+
+## Environments
+
+```yaml
+environments:
+  staging:
+    addons: { files: shared }   # everything else gets its own empty copy
+    sharedKeys: none
+    services:
+      web:
+        branch: develop
+        env:
+          LOG_LEVEL: debug
+          DATABASE_URL: ${{ db.DATABASE_URL }}   # staging's copy of db
+```
+
+An environment that doesn't exist is created the way `kuso env-group create` does it: a copy of every service and, unless `addons` says `shared`, an empty copy of every addon. An external addon can't be copied, so it has to be `shared`.
+
+| Field | Type | Notes |
+|---|---|---|
+| `addons` | map | `fresh` (default) or `shared` per addon. Read at creation only. |
+| `sharedKeys` | string | `inherit` (default) or `none`. Read at creation only. |
+| `services` | map | Settings of single services in this environment. |
+| `services.<name>.branch` | string | Branch this environment deploys. Left out = keep. Needs the project admin role to change. |
+| `services.<name>.env` | map | Exactly the variables this environment overrides; one that isn't listed is removed (marked destructive). Left out = keep. Plain values and addon references. Secrets: `kuso secret set --env staging`. |
+
+Apply never deletes an environment, with or without `prune`, and leaves alone the ones the file doesn't list. `production` and pull request previews can't be declared here. Export writes `addons` only where an addon is shared, and does not write `sharedKeys`.
 
 ## Example
 

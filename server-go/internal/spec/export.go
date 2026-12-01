@@ -55,11 +55,16 @@ func Export(ctx context.Context, k *kube.Client, namespace, project string) (*Fi
 	// values live only in the per-service Secret, never on the CR).
 	secSvc := secrets.New(k, namespace)
 	svcRefs := serviceRefValues(project, namespace, liveSvcs)
+	liveCrons, err := k.ListKusoCrons(ctx, namespace)
+	if err != nil {
+		return nil, fmt.Errorf("list crons: %w", err)
+	}
 	for _, ls := range liveSvcs {
 		if ls.Spec.Project != project || envScoped(ls.Labels) {
 			continue
 		}
 		svc := exportService(project, ls)
+		svc.Crons = exportServiceCrons(project, svc.Name, liveCrons)
 		shortName := svc.Name
 		for key, v := range svc.Env {
 			if ref := svcRefs[v.Value]; ref != "" {
@@ -108,11 +113,11 @@ func Export(ctx context.Context, k *kube.Client, namespace, project string) (*Fi
 	}
 	sort.Slice(f.Addons, func(i, j int) bool { return f.Addons[i].Name < f.Addons[j].Name })
 
-	// Crons.
-	liveCrons, err := k.ListKusoCrons(ctx, namespace)
-	if err != nil {
-		return nil, fmt.Errorf("list crons: %w", err)
+	if f.Environments, err = exportEnvironments(ctx, k, namespace, project, liveAddons); err != nil {
+		return nil, err
 	}
+
+	// Crons.
 	for _, lc := range liveCrons {
 		if lc.Spec.Project != project || !projectCron(lc) {
 			continue
@@ -229,6 +234,19 @@ func exportService(project string, cr kube.KusoService) ServiceSpec {
 		if sc.Capabilities != nil {
 			s.SecurityContext.Capabilities = &CapabilitiesSpec{Add: sc.Capabilities.Add}
 		}
+	}
+	s.FromService = cr.Spec.FromService
+	if cr.Spec.Healthcheck != nil {
+		hc := HealthcheckSpec(*cr.Spec.Healthcheck)
+		s.Healthcheck = &hc
+	}
+	if cr.Spec.SnapshotBeforeDeploy {
+		on := true
+		s.SnapshotBeforeDeploy = &on
+	}
+	if cr.Spec.SubscribedAddons != nil {
+		list := append([]string{}, cr.Spec.SubscribedAddons...)
+		s.Addons = &list
 	}
 	s.Env = exportEnv(project, cr.Spec.EnvVars)
 	return s

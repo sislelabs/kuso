@@ -657,7 +657,27 @@ export interface ConfigPlan {
   cronsToCreate: string[];
   cronsToUpdate: string[];
   cronsToDelete: string[];
+  environmentsToCreate: string[];
+  environmentsToUpdate: string[];
   wouldDelete?: string[];
+  changes?: ConfigResourceChange[];
+}
+
+// Mirrors spec.ResourceChange: the fields behind one planned update.
+// notApplied is drift apply leaves alone.
+export interface ConfigResourceChange {
+  resource: string;
+  fields: { field: string; from: string; to: string; destructive?: boolean }[];
+  notApplied?: boolean;
+}
+
+// planLosesSomething: the plan deletes a resource, or changes a field in a
+// way that loses data, traffic or access.
+export function planLosesSomething(plan: ConfigPlan): boolean {
+  return (
+    plan.servicesToDelete.length + plan.addonsToDelete.length + plan.cronsToDelete.length > 0 ||
+    (plan.changes ?? []).some((c) => !c.notApplied && c.fields.some((f) => f.destructive))
+  );
 }
 
 const PLAN_BUCKETS = [
@@ -670,10 +690,13 @@ const PLAN_BUCKETS = [
   "cronsToCreate",
   "cronsToUpdate",
   "cronsToDelete",
+  "environmentsToCreate",
+  "environmentsToUpdate",
 ] as const;
 
 type WirePlan = { [K in (typeof PLAN_BUCKETS)[number]]?: string[] | null } & {
   wouldDelete?: string[] | null;
+  changes?: ConfigResourceChange[] | null;
 };
 
 // normalizePlan turns the server's nil slices (serialised as null, or
@@ -682,6 +705,7 @@ export function normalizePlan(raw: WirePlan | null | undefined): ConfigPlan {
   const plan = {} as ConfigPlan;
   for (const k of PLAN_BUCKETS) plan[k] = raw?.[k] ?? [];
   if (raw?.wouldDelete) plan.wouldDelete = raw.wouldDelete;
+  if (raw?.changes) plan.changes = raw.changes;
   return plan;
 }
 

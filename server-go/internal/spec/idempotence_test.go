@@ -64,6 +64,16 @@ var idempotenceShapes = map[string]string{
 	"placement":             "services:\n  - {name: web, runtime: dockerfile, placement: {labels: {region: eu}}}\n",
 	"empty placement":       "services:\n  - {name: web, runtime: dockerfile, placement: {}}\n",
 	"size":                  "services:\n  - {name: web, runtime: dockerfile, size: small}\n",
+	"healthcheck":           "services:\n  - {name: web, runtime: dockerfile, healthcheck: {path: /healthz, periodSeconds: 20}}\n",
+	"healthcheck off":       "services:\n  - {name: web, runtime: dockerfile, healthcheck: {path: ''}}\n",
+	"snapshot":              "services:\n  - {name: web, runtime: dockerfile, snapshotBeforeDeploy: true, release: {command: [m]}}\n",
+	"snapshot off":          "services:\n  - {name: web, runtime: dockerfile, snapshotBeforeDeploy: false}\n",
+	"no addons":             "services:\n  - {name: web, runtime: dockerfile, addons: []}\naddons:\n  - {name: db, kind: postgres}\n",
+	"some addons":           "services:\n  - {name: web, runtime: dockerfile, addons: [cache, db]}\naddons:\n  - {name: db, kind: postgres}\n  - {name: cache, kind: redis}\n  - {name: files, kind: s3}\n",
+	"worker":                "services:\n  - {name: web, runtime: dockerfile}\n  - {name: jobs, runtime: worker, fromService: web, command: [work]}\n",
+	"service crons":         "services:\n  - {name: web, runtime: dockerfile, crons: [{name: nightly, schedule: '0 3 * * *', command: [sh, -c, x]}, {name: paused, schedule: '@hourly', command: [y], suspend: true, pinImage: true, concurrencyPolicy: Replace, activeDeadlineSeconds: 60}]}\n",
+	"environment":           "services:\n  - {name: web, runtime: dockerfile}\n  - {name: api, runtime: image, image: {repository: ghcr.io/a/b, tag: v1}}\naddons:\n  - {name: db, kind: postgres}\n  - {name: cache, kind: redis}\nenvironments:\n  staging:\n    addons: {cache: shared}\n    sharedKeys: none\n    services:\n      web: {branch: develop, env: {LOG_LEVEL: debug, URL: '${{ db.DATABASE_URL }}'}}\n",
+	"two environments":      "services:\n  - {name: web, runtime: dockerfile}\nenvironments:\n  qa: {}\n  staging: {services: {web: {branch: develop}}}\n",
 	"postgres":              "addons:\n  - {name: db, kind: postgres}\n",
 	"postgres full":         "addons:\n  - {name: db, kind: postgres, version: '16', size: small, storageSize: 5Gi, database: app, variant: pgvector, tls: require, pooler: {enabled: true}, backup: {schedule: '0 3 * * *', retentionDays: 7}}\n",
 	"postgres ha":           "addons:\n  - {name: db, kind: postgres, ha: true}\n",
@@ -101,7 +111,9 @@ func idempotenceHarness(t *testing.T) (*kube.Client, *Reconciler) {
 	proj.PodSizeResources = func(context.Context, string) (map[string]any, bool, error) {
 		return map[string]any{"limits": map[string]any{"memory": "512Mi"}}, true, nil
 	}
-	return k, &Reconciler{Projects: proj, Addons: addons.New(k, ns), Crons: crons.New(k, ns), Secrets: secrets.New(k, ns)}
+	add := addons.New(k, ns)
+	proj.AddonConnSecrets, proj.ReferenceableConnSecrets = add.ConnSecretsForProject, add.ReferenceableConnSecrets
+	return k, &Reconciler{Projects: proj, Addons: add, Crons: crons.New(k, ns), Secrets: secrets.New(k, ns)}
 }
 
 func planDiff(p *Plan) string {

@@ -59,6 +59,7 @@ export {
   setEnvGroupServiceBranch,
   getProjectSpec,
   applyConfig,
+  planLosesSomething,
   getProjectNotificationMute,
   muteProjectNotifications,
   unmuteProjectNotifications,

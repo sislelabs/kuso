@@ -1454,7 +1454,9 @@ func (h *ProjectsHandler) Apply(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "project name in YAML doesn't match URL")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	// Long enough to create environments, which copies every service and
+	// addon of the project.
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
 	if !requireProjectAccess(ctx, w, h.DB, chi.URLParam(r, "project"), db.ProjectRoleEditor) {
 		return
@@ -1536,6 +1538,28 @@ func (h *ProjectsHandler) Apply(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
+// maskSpecEnv replaces the literal values of an exported env block.
+func maskSpecEnv(env map[string]spec.EnvValue) {
+	for k, ev := range env {
+		if ev.Generate != "" {
+			continue // a generator directive, not a value
+		}
+		// Skip ONLY a valid, fully-closed ${{ name.KEY }} reference —
+		// that's a pointer, not a secret value. A literal that merely
+		// STARTS with "${{" but isn't a closed ref (e.g. "${{ oops")
+		// is a real value stored verbatim and MUST be masked; a bare
+		// HasPrefix("${{") check would leak it. ParseVarRef returns
+		// ok=true only for the closed pure-ref form.
+		if _, isRef, _ := projects.ParseVarRef(strings.TrimSpace(ev.Value)); isRef {
+			continue
+		}
+		if ev.Value != "" {
+			ev.Value = envMaskSentinel
+			env[k] = ev
+		}
+	}
+}
+
 // Spec returns the project's current state as a kuso.yaml document.
 // GET /api/projects/{project}/spec
 func (h *ProjectsHandler) Spec(w http.ResponseWriter, r *http.Request) {
@@ -1565,23 +1589,11 @@ func (h *ProjectsHandler) Spec(w http.ResponseWriter, r *http.Request) {
 			// Repo URLs can embed deploy-token credentials — same
 			// admin-only disclosure as env values.
 			f.Services[si].Repo = kube.StripRepoURLCredentials(f.Services[si].Repo)
-			for k, ev := range f.Services[si].Env {
-				if ev.Generate != "" {
-					continue // a generator directive, not a value
-				}
-				// Skip ONLY a valid, fully-closed ${{ name.KEY }} reference —
-				// that's a pointer, not a secret value. A literal that merely
-				// STARTS with "${{" but isn't a closed ref (e.g. "${{ oops")
-				// is a real value stored verbatim and MUST be masked; a bare
-				// HasPrefix("${{") check would leak it. ParseVarRef returns
-				// ok=true only for the closed pure-ref form.
-				if _, isRef, _ := projects.ParseVarRef(strings.TrimSpace(ev.Value)); isRef {
-					continue
-				}
-				if ev.Value != "" {
-					ev.Value = envMaskSentinel
-					f.Services[si].Env[k] = ev
-				}
+			maskSpecEnv(f.Services[si].Env)
+		}
+		for _, e := range f.Environments {
+			for _, s := range e.Services {
+				maskSpecEnv(s.Env)
 			}
 		}
 	}

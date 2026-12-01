@@ -174,6 +174,8 @@ type CreateServiceRequest struct {
 	EnvValues []EnvValue `json:"envValues,omitempty"`
 	// SubscribedAddons seeds spec.subscribedAddons. nil = mount every addon.
 	SubscribedAddons *[]string `json:"subscribedAddons,omitempty"`
+	// Healthcheck sets the HTTP health check at creation.
+	Healthcheck *kube.KusoHealthcheck `json:"healthcheck,omitempty"`
 }
 
 // EnvValue is a {name, value} pair whose storage the server picks.
