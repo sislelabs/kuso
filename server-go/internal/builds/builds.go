@@ -3154,6 +3154,14 @@ func (p *Poller) markFailedClassified(ctx context.Context, ns string, b *kube.Ku
 		}
 	}
 
+	if p.retryLostDaemon(ctx, ns, b, classification) {
+		return nil
+	}
+	// "Job has reached the specified backoff limit" says only that it failed.
+	if (strings.HasPrefix(msg, "Job ") || msg == "build pod failed") && classification.Kind != failures.KindGeneric {
+		msg = classification.Summary
+	}
+
 	// See markSucceeded for why spec.done=true is set — same operator
 	// initial-cache-sync resurrection bug.
 	completedAt := time.Now().UTC().Format(time.RFC3339)

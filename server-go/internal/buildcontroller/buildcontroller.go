@@ -50,6 +50,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -244,6 +245,11 @@ func (s *Service) handleDelete(obj any) {
 	key := u.GetNamespace() + "/" + u.GetName()
 	s.mu.Lock()
 	delete(s.running, key)
+	for k := range s.running {
+		if strings.HasPrefix(k, key+"@") {
+			delete(s.running, k)
+		}
+	}
 	s.mu.Unlock()
 	// A deleted CR has nothing left to retry — stop any pending
 	// backoff timer so it doesn't fire against a ghost.
@@ -432,8 +438,13 @@ func (s *Service) reconcile(ctx context.Context, obj any, source string) {
 	}
 
 	key := u.GetNamespace() + "/" + u.GetName()
+	// A build that lost its daemon gets a second Job.
+	runKey := key
+	if at := b.Annotations[builds.AnnDaemonRetry]; at != "" {
+		runKey += "@" + at
+	}
 	s.mu.Lock()
-	if _, already := s.running[key]; already {
+	if _, already := s.running[runKey]; already {
 		// Another reconcile holds the key (its ensureJob is in flight).
 		// If a retry timer fired into this race, retryFire already set
 		// st.timer=nil — and if we just returned, neither scheduleRetry
@@ -452,14 +463,14 @@ func (s *Service) reconcile(ctx context.Context, obj any, source string) {
 		s.mu.Unlock()
 		return
 	}
-	s.running[key] = struct{}{}
+	s.running[runKey] = struct{}{}
 	s.mu.Unlock()
 
 	reconcileCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	if s.tryReuse(reconcileCtx, u, b) {
 		s.mu.Lock()
-		delete(s.running, key)
+		delete(s.running, runKey)
 		s.mu.Unlock()
 		s.clearRetry(key)
 		return
@@ -471,7 +482,7 @@ func (s *Service) reconcile(ctx context.Context, obj any, source string) {
 		// the deferred cancel above would kill the timer's context
 		// the moment this function returns.
 		s.mu.Lock()
-		delete(s.running, key)
+		delete(s.running, runKey)
 		s.mu.Unlock()
 		if s.Logger != nil {
 			s.Logger.Warn("buildcontroller: ensure job",
@@ -735,7 +746,7 @@ func (s *Service) ensureJob(ctx context.Context, u *unstructured.Unstructured, b
 	// The Job already exists (leader resync, a later event): the SA was
 	// created before it, so both Creates would only come back
 	// AlreadyExists. Skip the two round trips.
-	if _, found := s.Cache.GetJob(ns, name); found {
+	if j, found := s.Cache.GetJob(ns, name); found && !replacedJob(j, b) {
 		return nil
 	}
 	sa := renderServiceAccount(name, ns, ownerRef)
@@ -749,6 +760,12 @@ func (s *Service) ensureJob(ctx context.Context, u *unstructured.Unstructured, b
 		return fmt.Errorf("create job: %w", err)
 	}
 	return nil
+}
+
+// replacedJob: j is the Job of b's first attempt, still in the cache.
+func replacedJob(j *batchv1.Job, b *kube.KusoBuild) bool {
+	at, err := time.Parse(time.RFC3339, b.Annotations[builds.AnnDaemonRetry])
+	return err == nil && j.CreationTimestamp.Time.Before(at)
 }
 
 // buildkitHost picks the daemon for a project's build from the Ready

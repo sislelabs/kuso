@@ -599,3 +599,19 @@ func TestClassify_FrozenLockfileCommandLineIsNotDrift(t *testing.T) {
 		t.Errorf("yarn frozen-lockfile error: Kind = %q, want %q", yarn.Kind, KindLockfileDrift)
 	}
 }
+
+// A push kuso's registry didn't answer is the registry's failure; a base
+// image elsewhere that can't be reached isn't.
+func TestClassify_RegistryUnreachable(t *testing.T) {
+	for line, want := range map[string]Kind{
+		`ERROR: failed to solve: failed to push kuso-registry.kuso.svc.cluster.local:5000/rel/api:abc: failed to do request: Head "http://kuso-registry.kuso.svc.cluster.local:5000/v2/rel/api/blobs/sha256:0": dial tcp 10.43.1.2:5000: connect: connection refused`: KindRegistryUnreachable,
+		`ERROR: failed to solve: failed to push kuso-registry.kuso.svc.cluster.local:5000/rel/api:abc: unexpected status from PUT request: 503 Service Unavailable`:                                                                                                   KindRegistryUnreachable,
+	} {
+		if got := Classify([]string{"#12 exporting layers", line, "exit code 1"}, Signal{}).Kind; got != want {
+			t.Errorf("%s\n got %s, want %s", line, got, want)
+		}
+	}
+	if got := Classify([]string{`failed to solve: docker.io/library/node:99: dial tcp: i/o timeout`}, Signal{}).Kind; got == KindRegistryUnreachable {
+		t.Errorf("another registry: %s", got)
+	}
+}

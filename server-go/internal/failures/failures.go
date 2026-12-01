@@ -57,6 +57,7 @@ const (
 	KindDockerfileNotFound    Kind = "dockerfile_not_found"    // the configured Dockerfile path doesn't exist in the repo/subdir
 	KindBuildOOM              Kind = "build_oom"               // the build pod (not the app) ran out of memory
 	KindRegistryAuth          Kind = "registry_auth"           // pull/push to a registry denied (base image or cache)
+	KindRegistryUnreachable   Kind = "registry_unreachable"    // kuso's own registry didn't answer the push
 	KindBuildDaemonLost       Kind = "build_daemon_lost"       // buildkitd dropped the build session (overload/restart), not the user's code
 	// KindCloneRefMissing is the clone init container failing because the
 	// ref it was told to build no longer exists on the remote — the branch
@@ -597,6 +598,22 @@ var logDetectors = []logDetector{
 				Title:      "Check the base image and registry credentials",
 				Detail:     "The build couldn't pull from a registry — usually a typo'd base image, a private base image without credentials, or a rate-limited Docker Hub pull. Verify the FROM line and, for private bases, add registry credentials.",
 				DocsAnchor: "build/registry",
+			}
+		},
+	},
+	// kuso's registry was down when the finished image was pushed.
+	{
+		kind:      KindRegistryUnreachable,
+		tab:       TabLogs,
+		buildTime: true,
+		re:        regexp.MustCompile(`(?i)(?:failed to (?:push|do request|solve|copy)|\bpush\b|kuso-registry).*kuso-registry.*(?:connection refused|no route to host|i/o timeout|deadline exceeded|no such host|service unavailable|unexpected status.*50[0-9]|\bEOF\b)`),
+		summarize: func(line string) string {
+			return "The image was built, but kuso's registry did not accept it. Not a problem in your code."
+		},
+		remediate: func(line string, tail []string) *Remediation {
+			return &Remediation{
+				Title:  "Check the registry, then retry",
+				Detail: "kuso-registry didn't answer while the image was pushed: it is down, restarting or out of disk. An admin sees which in `kuso health`. Nothing in the repo needs to change; retry once it is back.",
 			}
 		},
 	},
