@@ -35,6 +35,7 @@ import type { KusoEnvironment } from "@/types/projects";
 import type { FixFirst } from "../workspace/fixFirst";
 import { PromoteControl } from "./PromoteControl";
 import { useRolloutRevert } from "./rolloutRevert";
+import { STOPS_FIRST_NOTE, stopsFirst } from "@/lib/rollout-gap";
 import { useImageCheck } from "@/features/builds";
 
 const NO_ACCESS = "Requires editor access on this project";
@@ -55,10 +56,10 @@ export function alertRuleHref(project: string, service: string, env: string, kin
 // What each action does, in one place, so the header tooltips and the
 // confirm dialogs can't drift apart.
 const EXPLAIN = {
-  redeploy: (branch: string) =>
-    `Builds the latest commit on ${branch} and rolls it out. The current version keeps serving until the new one is ready.`,
-  restart: (group: string) =>
-    `Replaces the ${group} pods with fresh ones on the same image. No build, no code change.`,
+  redeploy: (branch: string, gap: boolean) =>
+    `Builds the latest commit on ${branch} and rolls it out. ${gap ? STOPS_FIRST_NOTE : "The current version keeps serving until the new one is ready."}`,
+  restart: (group: string, gap: boolean) =>
+    `Replaces the ${group} pods with fresh ones on the same image. No build, no code change.${gap ? ` ${STOPS_FIRST_NOTE}` : ""}`,
   start: "Brings the service back online on its current image.",
 };
 
@@ -73,6 +74,7 @@ export function useRedeploy(project: string, service: string, env?: KusoEnvironm
   const group = envGroupName(env);
   const branch =
     env?.spec?.branch || svc.data?.spec.repo?.defaultBranch || proj.data?.project.spec.defaultRepo?.defaultBranch || "";
+  const gap = stopsFirst(env?.spec.volumes);
   const repoUrl = svc.data?.spec.repo?.url || proj.data?.project.spec.defaultRepo?.url;
   // "Deploy" until something has gone live, "Redeploy" after.
   // Same reading as the overlay's first-run state: a worker that reuses
@@ -112,6 +114,7 @@ export function useRedeploy(project: string, service: string, env?: KusoEnvironm
             </>
           ) : null}{" "}
           and rolls it out to <strong>{group}</strong> once it succeeds. The current version keeps serving until then.
+          {gap ? ` ${STOPS_FIRST_NOTE}` : ""}
         </span>
       }
       pending={trigger.isPending}
@@ -128,7 +131,7 @@ export function useRedeploy(project: string, service: string, env?: KusoEnvironm
     dialog,
     pending: trigger.isPending,
     verb,
-    explain: EXPLAIN.redeploy(branch || "the default branch"),
+    explain: EXPLAIN.redeploy(branch || "the default branch", gap),
     isImage: svc.data?.spec.runtime === "image",
   };
 }
@@ -216,7 +219,7 @@ export function ServiceHeaderActions({
   const neverRan = neverRanProp || env?.status?.state === "no_image";
   const restartBtn = showRestart && !stopped && !neverRan;
   const stopBtn = !stopped && !neverRan;
-  const restartExplain = !canDeploy ? NO_ACCESS : EXPLAIN.restart(group);
+  const restartExplain = !canDeploy ? NO_ACCESS : EXPLAIN.restart(group, stopsFirst(env?.spec.volumes));
   const svcSpec = useService(project, service).data?.spec;
   const stopText = stopConsequence(hasPublicIngress(env, !!svcSpec?.internal, svcSpec?.runtime));
   const stopExplain = !canWrite ? NO_ACCESS : stopText;
@@ -361,7 +364,7 @@ export function ServiceHeaderActions({
       <ConfirmDialog
         open={confirm === "restart"}
         title={`Restart ${service}?`}
-        body={EXPLAIN.restart(group)}
+        body={EXPLAIN.restart(group, stopsFirst(env?.spec.volumes))}
         confirmLabel="Restart"
         destructive={false}
         pending={restart.isPending}

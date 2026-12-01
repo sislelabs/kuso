@@ -6,6 +6,8 @@
 // produce confirmation dialogs in the dashboard." This module is that
 // table; DiffConfirmDialog renders the warnings.
 
+import { STOPS_FIRST_NOTE, stopsFirst } from "./rollout-gap";
+
 export type BlastLevel = "info" | "warn" | "danger";
 
 export interface BlastInfo {
@@ -197,17 +199,33 @@ const ADDON_BLAST: Record<string, BlastInfo> = {
   },
 };
 
+// Fields whose change replaces the pods now.
+const ROLLS_PODS = new Set([
+  "envVars", "envFromSecrets", "image", "resources", "securityContext", "healthcheck", "port", "placement", "runtime",
+  "command", "privateEgress", "platformApiEgress",
+]);
+
 // rank orders levels so a set of changes can report its worst case.
 const rank: Record<BlastLevel, number> = { info: 0, warn: 1, danger: 2 };
 
 // serviceBlast returns the blast info for one service field, or null
-// when the field has no notable blast radius.
-export function serviceBlast(field: string): BlastInfo | null {
-  return SERVICE_BLAST[field] ?? null;
+// when the field has no notable blast radius. gap: the service's disk makes
+// every rollout stop the old pod first.
+export function serviceBlast(field: string, gap = false): BlastInfo | null {
+  const info = SERVICE_BLAST[field] ?? null;
+  if (!info || !gap || !ROLLS_PODS.has(field)) return info;
+  const message =
+    field === "healthcheck"
+      ? "Rewrites the probes and replaces the pods of every environment. If the path doesn't answer, the service stays down until you change it back."
+      : info.message;
+  return { level: info.level, message: `${message} ${STOPS_FIRST_NOTE}` };
 }
 
 // volumesBlast says what this volume edit does: only a removal is dangerous.
-export function volumesBlast(before: readonly { name: string }[], after: readonly { name: string }[]): BlastInfo {
+export function volumesBlast(
+  before: readonly { name: string; accessMode?: string }[],
+  after: readonly { name: string; accessMode?: string }[],
+): BlastInfo {
   const gone = before.filter((b) => !after.some((a) => a.name === b.name)).map((b) => b.name);
   if (gone.length > 0) {
     return {
@@ -215,7 +233,8 @@ export function volumesBlast(before: readonly { name: string }[], after: readonl
       message: `Redeploys without ${gone.join(", ")}. The disk and its data are kept, but nothing mounts ${gone.length === 1 ? "it" : "them"} any more.`,
     };
   }
-  return { level: "warn", message: "Redeploys every environment with the changed volumes. No data is removed." };
+  const note = stopsFirst(after) ? ` ${STOPS_FIRST_NOTE}` : "";
+  return { level: "warn", message: `Redeploys every environment with the changed volumes. No data is removed.${note}` };
 }
 
 // addonBlast returns the blast info for one addon field.
@@ -235,11 +254,12 @@ export function worstLevel(infos: (BlastInfo | null)[]): BlastLevel {
 
 // summaryFor returns a one-line headline for the confirm dialog given
 // the worst blast level among the pending changes.
-export function summaryFor(level: BlastLevel): string {
+export function summaryFor(level: BlastLevel, gap = false): string {
   switch (level) {
     case "danger":
       return "One or more changes are destructive or hit a rate limit — review carefully.";
     case "warn":
+      if (gap) return `Saving will roll the pods. ${STOPS_FIRST_NOTE}`;
       return "Saving will roll the pods. The current pod stays up until the new one is Ready.";
     default:
       return "These changes apply without restarting the workload.";

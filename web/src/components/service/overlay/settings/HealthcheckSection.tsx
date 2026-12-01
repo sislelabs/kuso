@@ -2,6 +2,7 @@
 
 import { HeartPulse } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import { stopsFirst } from "@/lib/rollout-gap";
 import { Section, Field, FieldGrid, SwitchField, WithSuffix, Callout, Code, monoInputClass, type SectionProps } from "./_primitives";
 import { HC_DEFAULTS, secondsUntilRestart } from "./healthcheckPatch";
 import { HealthcheckTestButton, HealthcheckTestResultView, useHealthcheckTestRunner } from "./HealthcheckTest";
@@ -122,8 +123,9 @@ export function HealthcheckSection({
             port is open.
           </p>
           <Callout tone="warning">
-            If the path doesn&apos;t answer, new pods never become ready: the deploy stalls and the previous version
-            keeps serving. Check the path responds in your app before saving.
+            If the path doesn&apos;t answer, new pods never become ready: the deploy stalls and{" "}
+            {stopsFirst(state.volumes) ? "the service stays down (its disk lets only one pod run)" : "the previous version keeps serving"}.
+            Check the path responds in your app before saving.
           </Callout>
         </>
       )}

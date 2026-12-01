@@ -39,6 +39,7 @@ import { cn } from "@/lib/utils";
 import { useOverlayDirty } from "@/components/service/ServiceOverlay";
 import { DiffConfirmDialog, type DiffEntry } from "@/components/shared/DiffConfirmDialog";
 import { serviceBlast, volumesBlast } from "@/lib/blast-radius";
+import { stopsFirst } from "@/lib/rollout-gap";
 import {
   Code,
   Section,
@@ -344,7 +345,7 @@ export function ServiceSettingsPanel({ project, service, svc, env }: Props) {
     ? Object.keys(pendingSave.body).map((field) => {
         const [before, after] = fieldDiffValues(field, baseline, pendingSave.target);
         return { field, before, after, warning:
-            (field === "volumes" ? volumesBlast(baseline.volumes, pendingSave.target.volumes) : serviceBlast(field)) ?? undefined,
+            (field === "volumes" ? volumesBlast(baseline.volumes, pendingSave.target.volumes) : serviceBlast(field, stopsFirst(pendingSave.target.volumes))) ?? undefined,
         };
       })
     : [];
@@ -556,6 +557,7 @@ export function ServiceSettingsPanel({ project, service, svc, env }: Props) {
           }
           description="Review what each change does to the running service before it applies."
           entries={diffEntries}
+          stopsFirst={stopsFirst(pendingSave?.target.volumes)}
           confirmLabel="Apply changes"
           confirming={saving.length > 0}
           onCancel={() => setPendingSave(null)}

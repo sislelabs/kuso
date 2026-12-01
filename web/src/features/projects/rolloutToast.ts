@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { envGroupName } from "@/lib/env-group";
+import { STOPS_FIRST_NOTE, stopsFirst } from "@/lib/rollout-gap";
 import { rolloutFacts } from "@/lib/status";
 import type { KusoEnvironment } from "@/types/projects";
 import { listEnvironments } from "./api";
@@ -104,6 +105,8 @@ export interface RolloutBaselineSnapshot {
   targets: RolloutBaseline[];
   // Some target env has a ready pod now.
   serving: boolean;
+  // A target env's disk makes its old pod stop before the new one starts.
+  stopsFirst: boolean;
 }
 
 // snapshotRollout records the target envs before the deploy request goes
@@ -117,9 +120,10 @@ export async function snapshotRollout(project: string, service: string, group?: 
         targets.some((t) => t.name === e.metadata.name) &&
         ((e.status?.replicas as { ready?: number } | undefined)?.ready ?? 0) > 0,
     );
-    return { project, service, group, targets, serving };
+    const gap = envs.some((e) => targets.some((t) => t.name === e.metadata.name) && stopsFirst(e.spec.volumes));
+    return { project, service, group, targets, serving, stopsFirst: gap };
   } catch {
-    return { project, service, group, targets: [], serving: false };
+    return { project, service, group, targets: [], serving: false, stopsFirst: false };
   }
 }
 
@@ -139,6 +143,8 @@ export function trackRollout(
     // "settled" is for a change whose pods may already run; see settledOutcome.
     until?: "rolled" | "settled";
     onSettled?: () => void;
+    // Overrides the snapshot: the change itself adds or drops the disk.
+    stopsFirst?: boolean;
   },
 ) {
   const key = `${snap.project}/${snap.service}/${snap.group ?? "*"}`;
@@ -150,7 +156,11 @@ export function trackRollout(
   }
   toast.loading(opts.rollingText ?? `Rolling out ${opts.label}…`, {
     id,
-    description: snap.serving ? "The current version keeps serving until the new pods are ready." : "Nothing is serving until the new pods are ready.",
+    description: !snap.serving
+      ? "Nothing is serving until the new pods are ready."
+      : (opts.stopsFirst ?? snap.stopsFirst)
+        ? STOPS_FIRST_NOTE
+        : "The current version keeps serving until the new pods are ready.",
   });
   const started = Date.now();
   let sawRolling = false;
