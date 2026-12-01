@@ -679,6 +679,13 @@ func btoi(b bool) int {
 // — false, and the resulting gap silently dropped every literal env var
 // on pods; see managed_secret_attach.go).
 func (s *Service) upsertManagedSecretKey(ctx context.Context, ns, project, service, key, value string) error {
+	svc, err := s.Kube.GetKusoService(ctx, ns, serviceCRName(project, service))
+	if err == nil {
+		err = kube.ServiceWritable(svc)
+	}
+	if err != nil {
+		return err
+	}
 	return retry.RetryOnConflict(retry.DefaultBackoff, func() error {
 		return s.tryUpsertManagedSecretKey(ctx, ns, project, service, key, value)
 	})

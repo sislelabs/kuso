@@ -2677,6 +2677,8 @@ func (h *ProjectsHandler) fail(w http.ResponseWriter, op string, err error) {
 	switch {
 	case errors.Is(err, projects.ErrNotFound):
 		writeErr(w, http.StatusNotFound, notFoundMsg(err, projects.ErrNotFound, kindFromOp(op)))
+	case errors.Is(err, kube.ErrServiceRenamed):
+		writeErr(w, http.StatusConflict, kube.ErrServiceRenamed.Error())
 	case errors.Is(err, projects.ErrConflict):
 		// Pass the wrapped message through so the UI shows
 		// "env "staging" already exists" instead of bare "conflict".
