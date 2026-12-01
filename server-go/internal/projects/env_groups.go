@@ -323,6 +323,8 @@ func (s *Service) CreateEnvGroup(ctx context.Context, project string, req Create
 			return nil, fmt.Errorf("%w: name %q is reserved: the %s prefix is used for PR preview environments", ErrInvalid, req.Name, prefix)
 		}
 	}
+	// Everything it writes is a copy of what the project has.
+	ctx = kube.WithServerValues(ctx)
 
 	ns, err := s.namespaceFor(ctx, project)
 	if err != nil {

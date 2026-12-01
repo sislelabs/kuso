@@ -428,6 +428,7 @@ func (s *Service) writeInstanceAddonConnSecret(ctx context.Context, ns, addonFQN
 	if err != nil {
 		return err
 	}
+	ctx = kube.WithServerValues(ctx)
 	connName := connSecretName(addonFQN)
 	dst := &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{

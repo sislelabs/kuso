@@ -34,7 +34,8 @@ func validatePooler(p kube.KusoAddonPooler) error {
 	return nil
 }
 
-func poolerTarget(p *kube.KusoAddonPooler) string {
+// PoolerTarget is where the pooler sends the password it logs in with.
+func PoolerTarget(p *kube.KusoAddonPooler) string {
 	if p == nil {
 		p = &kube.KusoAddonPooler{}
 	}
@@ -74,13 +75,13 @@ func PoolerTargetChanged(spec kube.KusoAddonSpec, p *AddonPoolerPatch) bool {
 		next = *spec.Pooler
 	}
 	p.apply(&next)
-	return poolerTarget(&next) != poolerTarget(spec.Pooler)
+	return PoolerTarget(&next) != PoolerTarget(spec.Pooler)
 }
 
 // AdoptsWithPoolerTarget reports whether req pairs an existing Secret, whose
 // values its caller may not know, with a pooler host of the caller's choice.
 func (req CreateAddonRequest) AdoptsWithPoolerTarget() bool {
-	return req.External != nil && req.External.SecretName != "" && poolerTarget(req.Pooler) != poolerTarget(nil)
+	return req.External != nil && req.External.SecretName != "" && PoolerTarget(req.Pooler) != PoolerTarget(nil)
 }
 
 // RevertMoves reports what replaying an addon revision would move: the host

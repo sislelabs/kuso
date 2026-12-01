@@ -93,24 +93,26 @@ var (
 	}
 )
 
-// credentialTargets are variables that say where a password or API key
-// stored apart from them is sent: an addon's host, and the base URLs SDKs
-// read on their own. Pointing one elsewhere collects the credential there.
-// A reference keeps it on a host the project owns.
-var credentialTargets = map[string]bool{
-	"POSTGRES_HOST": true, "PGHOST": true, "POOLER_HOST": true, "MYSQL_HOST": true, "MONGO_HOST": true,
-	"REDIS_HOST": true, "REDIS_SENTINEL_HOST": true, "VALKEY_HOST": true, "RABBITMQ_HOST": true,
-	"CLICKHOUSE_HOST": true, "NATS_HOST": true, "MEILI_HOST": true, "MEILI_URL": true,
-	"OPENAI_BASE_URL": true, "OPENAI_API_BASE": true, "ANTHROPIC_BASE_URL": true,
-}
-
 func redirectsCredential(name, value string, valueFrom map[string]any) bool {
-	if value == "" || valueFrom != nil || !credentialTargets[strings.ToUpper(strings.TrimSpace(name))] {
+	if value == "" || valueFrom != nil || !IsCredentialTarget(name) {
 		return false
 	}
 	_, ref, _ := ParseVarRef(value)
 	return !ref
 }
+
+// HasPublicPlaceholder reports a value an image would swap for the variable
+// it names when it starts.
+func HasPublicPlaceholder(v string) bool { return strings.Contains(v, publicSentinel) }
+
+// PublishesCredential reports whether a variable read from key of a Secret
+// is baked into the browser bundle though it may hold a credential.
+func PublishesCredential(name, secret, key string, publicEnv []string) bool {
+	return isPublicEnvName(name, publicEnv) && refersToCredential("", map[string]any{"secretKeyRef": map[string]any{"name": secret, "key": key}})
+}
+
+// SecretKeyRef is the Secret and key a valueFrom names, "" for other sources.
+func SecretKeyRef(valueFrom map[string]any) (secret, key string) { return secretRefNameOf(valueFrom) }
 
 // ExecSecretValueFields is the exec gate for a key written into a Secret
 // the service mounts as env.
@@ -130,7 +132,7 @@ func ExecEnvValueField(name, value string, valueFrom map[string]any, publicEnv [
 	switch {
 	case valueFrom == nil && HasEnvExpansion(value):
 		return ExecEnvField(name) + ` (a $(NAME) reference can read secrets; write $$( for a plain "$(")`
-	case strings.Contains(value, publicSentinel):
+	case HasPublicPlaceholder(value):
 		return ExecEnvField(name) + " (a " + publicSentinel + " placeholder publishes the variable it names)"
 	case redirectsCredential(name, value, valueFrom):
 		return ExecEnvField(name) + " (a stored password or API key would be sent there)"
