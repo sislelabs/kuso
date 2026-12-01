@@ -147,6 +147,9 @@ def manifests_section(prev):
     if not changes:
         return ""
     lines = [f"- `{kind}/{name}` ({f}) {what}." for kind, name, f, what in changes]
+    if any(f.endswith("buildkitd.yaml") for _, _, f, _ in changes):
+        lines.append("\nApplying `buildkitd.yaml` restarts the build daemons, which fails the builds running on them: "
+                     "apply it when none are.")
     return ("### Platform manifests to apply by hand\n\n"
             "`kuso upgrade` doesn't apply these. On every cluster, check `kubectl diff -f <file>` and then "
             "`kubectl apply -f <file>` as cluster-admin (it resets fields the file sets that you edited). "
