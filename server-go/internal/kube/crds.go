@@ -635,6 +635,17 @@ const DefaultEphemeralStorageLimit = "10Gi"
 // CreateKusoEnvironment creates a new KusoEnvironment CR. Used by the
 // preview-env flow.
 func (c *Client) CreateKusoEnvironment(ctx context.Context, namespace string, e *KusoEnvironment) (*KusoEnvironment, error) {
+	if e.Spec.Service != "" {
+		if svc, err := c.GetKusoService(ctx, namespace, e.Spec.Service); err == nil {
+			return c.CreateKusoEnvironmentOf(ctx, namespace, svc, e)
+		}
+	}
+	return c.CreateKusoEnvironmentOf(ctx, namespace, nil, e)
+}
+
+// CreateKusoEnvironmentOf is CreateKusoEnvironment with the service e was made
+// from, nil when there is none.
+func (c *Client) CreateKusoEnvironmentOf(ctx context.Context, namespace string, svc *KusoService, e *KusoEnvironment) (*KusoEnvironment, error) {
 	e.Spec.DisableServiceLinks = true
 	if e.Spec.EphemeralStorageLimit == "" {
 		e.Spec.EphemeralStorageLimit = DefaultEphemeralStorageLimit
@@ -642,10 +653,8 @@ func (c *Client) CreateKusoEnvironment(ctx context.Context, namespace string, e 
 	// Its own rev, so the values it starts with are told apart from what
 	// another env ran before them (config_history.go).
 	e.Spec.SecretsRev = strconv.FormatInt(time.Now().UnixMilli(), 10)
-	if e.Spec.Service != "" {
-		if svc, err := c.GetKusoService(ctx, namespace, e.Spec.Service); err == nil {
-			e.Spec.ServiceConfig = ServiceConfigHash(svc.Spec)
-		}
+	if svc != nil {
+		e.Spec.ServiceConfig = ServiceConfigHash(svc.Spec)
 	}
 	return create[KusoEnvironment](ctx, c, GVREnvironments, "KusoEnvironment", namespace, e)
 }

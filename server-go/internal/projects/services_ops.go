@@ -1425,7 +1425,9 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 		envImage = svc.Spec.Image
 	}
 
-	envFromSecrets = s.orderLikeProduction(ctx, ns, productionEnvName(project, service), envFromSecrets, envCloneByOrigin)
+	if prod, err := s.Kube.GetKusoEnvironment(ctx, ns, productionEnvName(project, service)); err == nil {
+		envFromSecrets = orderLikeProduction(prod, envFromSecrets, envCloneByOrigin)
+	}
 	env := &kube.KusoEnvironment{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: envCRName,

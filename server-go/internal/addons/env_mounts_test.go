@@ -96,8 +96,10 @@ func TestAddAndDeleteListAddonsOncePerPass(t *testing.T) {
 	if _, err := s.Add(ctx, "big", CreateAddonRequest{Name: "cache", Kind: "redis"}); err != nil {
 		t.Fatal(err)
 	}
-	if n := srv.Calls()["list kusoaddons"]; n > 3 {
-		t.Errorf("add lists the addons %d times, want one read and one re-check", n)
+	// What its keys collide with, before it exists and once it does; the
+	// pass and its re-check.
+	if n := srv.Calls()["list kusoaddons"]; n > 4 {
+		t.Errorf("add lists the addons %d times, want 4", n)
 	}
 	if n := mounting(t, s, "big-cache-conn"); n != 120 {
 		t.Errorf("%d of 120 envs mount the new addon", n)
@@ -212,25 +214,30 @@ func TestRepairKeepsSubscriptionsOfAnAddonThatExistsAgain(t *testing.T) {
 	}
 }
 
-// Another replica's add that lands while a pass runs is seen by it.
+// Another replica's add that lands while a pass runs is seen by it, and
+// mounted unless what the pass mounts has the same variables.
 func TestRefreshSeesAnAddonAddedMeanwhile(t *testing.T) {
-	s, srv := mountsFixture(t, 10)
-	var once atomic.Bool
-	srv.Before(func(verb, path string) int {
-		if verb == "update" && strings.Contains(path, "kusoenvironments") && once.CompareAndSwap(false, true) {
-			srv.Put(testCRDs+"kusoaddons", map[string]any{
-				"apiVersion": "application.kuso.sislelabs.com/v1alpha1", "kind": "KusoAddon",
-				"metadata": map[string]any{"name": "big-other", "namespace": "kuso", "labels": map[string]any{kube.LabelProject: "big"}},
-				"spec":     map[string]any{"project": "big", "kind": "redis"},
+	for kind, want := range map[string]int{"nats": 10, "redis": 0} {
+		t.Run(kind, func(t *testing.T) {
+			s, srv := mountsFixture(t, 10)
+			var once atomic.Bool
+			srv.Before(func(verb, path string) int {
+				if verb == "update" && strings.Contains(path, "kusoenvironments") && once.CompareAndSwap(false, true) {
+					srv.Put(testCRDs+"kusoaddons", map[string]any{
+						"apiVersion": "application.kuso.sislelabs.com/v1alpha1", "kind": "KusoAddon",
+						"metadata": map[string]any{"name": "big-other", "namespace": "kuso", "labels": map[string]any{kube.LabelProject: "big"}},
+						"spec":     map[string]any{"project": "big", "kind": kind},
+					})
+				}
+				return 0
 			})
-		}
-		return 0
-	})
-	if _, err := s.Add(context.Background(), "big", CreateAddonRequest{Name: "cache", Kind: "redis"}); err != nil {
-		t.Fatal(err)
-	}
-	if a, b := mounting(t, s, "big-cache-conn"), mounting(t, s, "big-other-conn"); a != 10 || b != 10 {
-		t.Errorf("cache on %d, other on %d of 10 envs", a, b)
+			if _, err := s.Add(context.Background(), "big", CreateAddonRequest{Name: "cache", Kind: "redis"}); err != nil {
+				t.Fatal(err)
+			}
+			if a, b := mounting(t, s, "big-cache-conn"), mounting(t, s, "big-other-conn"); a != 10 || b != want {
+				t.Errorf("cache on %d, other on %d of 10 envs, want 10 and %d", a, b, want)
+			}
+		})
 	}
 }
 

@@ -273,11 +273,28 @@ func (s *Service) deployImage(ctx context.Context, project string, svc *kube.Kus
 // deploys the one whose env write won is also the one the service names.
 // Without the propagation marker: the deploy is that env's only.
 func (s *Service) serviceImageFromEnv(ctx context.Context, svc *kube.KusoService, env *kube.KusoEnvironment) error {
-	_, err := s.Kube.UpdateKusoServiceWithRetry(ctx, env.Namespace, svc.Name, func(live *kube.KusoService) error {
+	for range 5 {
+		moved, err := s.setServiceImageFromEnv(ctx, svc, env)
+		if err != nil || !moved {
+			return err
+		}
+	}
+	return fmt.Errorf("%w: the environment's image keeps changing; try again", ErrConflict)
+}
+
+// setServiceImageFromEnv also reports that the env moved on after it was read:
+// a deploy of what the service named writes no service, so nothing made this
+// write fail.
+func (s *Service) setServiceImageFromEnv(ctx context.Context, svc *kube.KusoService, env *kube.KusoEnvironment) (moved bool, err error) {
+	var read string
+	wrote := false
+	_, err = s.Kube.UpdateKusoServiceWithRetry(ctx, env.Namespace, svc.Name, func(live *kube.KusoService) error {
+		wrote = false
 		e, err := s.Kube.GetKusoEnvironment(ctx, env.Namespace, env.Name)
 		if err != nil {
 			return err
 		}
+		read = e.ResourceVersion
 		// A service-wide change on its way to the env is newer than the deploy.
 		if p := readPropagation(live); p.covers(e.Name) && p.changed().Image {
 			return nil
@@ -294,9 +311,17 @@ func (s *Service) serviceImageFromEnv(ctx context.Context, svc *kube.KusoService
 			next.PullPolicy = live.Spec.Image.PullPolicy
 		}
 		live.Spec.Image = &next
+		wrote = true
 		return nil
 	})
-	return err
+	if err != nil || !wrote {
+		return false, err
+	}
+	now, err := s.Kube.GetKusoEnvironment(ctx, env.Namespace, env.Name)
+	if err != nil {
+		return false, err
+	}
+	return now.ResourceVersion != read, nil
 }
 
 func envRepository(e *kube.KusoEnvironment) string {

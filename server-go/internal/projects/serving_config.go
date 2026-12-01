@@ -1034,8 +1034,7 @@ func (s *Service) writeServingEnv(ctx context.Context, st *servingState, svc *ku
 		e.Spec.SecretsRev = st.ran.SecretsRev
 		e.Spec.ServiceConfig = kube.ServiceConfigHash(svc.Spec)
 		if slices.Contains(st.envFields, "Image") {
-			e.Spec.PendingImage = nil
-			delete(e.Annotations, kube.AnnPendingBuild)
+			kube.ClearPendingImage(e)
 			delete(e.Annotations, kube.AnnPromotedBuild)
 			if b := s.buildOfImage(ctx, st, e.Spec.Image); b != "" {
 				setAnn(e, kube.AnnPromotedBuild, b)

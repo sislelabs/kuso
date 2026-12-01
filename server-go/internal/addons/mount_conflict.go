@@ -116,15 +116,20 @@ func (s *Service) findMountConflict(ctx context.Context, ns, project, conn, kind
 	if err != nil {
 		return "", err
 	}
+	read := map[string]bool{conn: true}
 	for i := range all {
 		a := &all[i]
 		other := connSecretName(a.Name)
 		if other == conn || a.Labels[kube.LabelEnv] != "" || !a.AutoMounts() {
 			continue
 		}
-		have, err := s.secretKeySet(ctx, ns, other)
-		if err != nil {
-			return "", err
+		read[other] = true
+		have := map[string]bool{}
+		// The chart of one kuso runs writes these and no others.
+		if connKeys[a.Spec.Kind] == nil || isExternal(a) || a.Spec.UseInstanceAddon != "" {
+			if have, err = s.secretKeySet(ctx, ns, other); err != nil {
+				return "", err
+			}
 		}
 		for _, k := range connKeys[a.Spec.Kind] {
 			have[k] = true
@@ -139,7 +144,6 @@ func (s *Service) findMountConflict(ctx context.Context, ns, project, conn, kind
 		return "", fmt.Errorf("list envs: %w", err)
 	}
 	svcSubs := s.serviceSubscriptions(ctx, ns, project)
-	read := map[string]bool{conn: true}
 	for i := range envs {
 		e := &envs[i]
 		if IsPreviewEnv(e) || effectiveSubscription(e.Spec.SubscribedAddons, svcSubs[e.Spec.Service], project) != nil {

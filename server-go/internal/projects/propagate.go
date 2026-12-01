@@ -222,10 +222,40 @@ func (s *Service) propagate(ctx context.Context, ns, project, service string, sv
 // writeEnvs mirrors changed onto the service's envs, or onto only. On error it returns the
 // envs that still need the write, nil meaning all of them.
 func (s *Service) writeEnvs(ctx context.Context, ns, project, service string, svc *kube.KusoService, changed, explicit changedFields, owed *pendingPropagation, only ...string) ([]string, error) {
+	for range 5 {
+		used, failed, err := s.writeEnvsPass(ctx, ns, project, service, svc, changed, explicit, owed, only)
+		if err != nil || len(used) == 0 {
+			return failed, err
+		}
+		// Another replica's save that took this one back found the envs as it
+		// wanted them and wrote none, so nothing made these writes fail.
+		now, err := s.liveService(ctx, ns, svc)
+		if err != nil {
+			return nil, err
+		}
+		only = nil
+		for env, spec := range used {
+			if !reflect.DeepEqual(spec, now.Spec) {
+				only = append(only, env)
+			}
+		}
+		if len(only) == 0 {
+			return nil, nil
+		}
+		// The image was asked for once; a deploy to one env may be newer.
+		explicit.Image = false
+	}
+	return nil, fmt.Errorf("%w: the service keeps changing", ErrConflict)
+}
+
+// writeEnvsPass is one pass of writeEnvs; used is the service spec each env
+// was written from.
+func (s *Service) writeEnvsPass(ctx context.Context, ns, project, service string, svc *kube.KusoService, changed, explicit changedFields, owed *pendingPropagation, only []string) (used map[string]kube.KusoServiceSpec, _ []string, _ error) {
+	used = map[string]kube.KusoServiceSpec{}
 	if changed.EnvVars && svc.Spec.SharedEnvKeys == nil {
 		seeded, err := s.seedSharedEnvKeys(ctx, ns, project, svc)
 		if err != nil {
-			return nil, fmt.Errorf("seed sharedEnvKeys: %w", err)
+			return nil, nil, fmt.Errorf("seed sharedEnvKeys: %w", err)
 		}
 		svc = seeded
 	}
@@ -236,7 +266,7 @@ func (s *Service) writeEnvs(ctx context.Context, ns, project, service string, sv
 		labelService: service,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("list envs for propagation: %w", err)
+		return nil, nil, fmt.Errorf("list envs for propagation: %w", err)
 	}
 	if explicit.none() && owed != nil {
 		envs = slices.DeleteFunc(slices.Clone(envs), func(e kube.KusoEnvironment) bool { return !owed.covers(e.Name) })
@@ -273,7 +303,7 @@ func (s *Service) writeEnvs(ctx context.Context, ns, project, service string, sv
 		if perr != nil {
 			// Without the project's block the env would be stamped with the
 			// service's alone, silently dropping the project default.
-			return nil, fmt.Errorf("resolve request limits: get project: %w", perr)
+			return nil, nil, fmt.Errorf("resolve request limits: get project: %w", perr)
 		}
 		projectRequestLimits = proj.Spec.RequestLimits
 	}
@@ -317,6 +347,7 @@ func (s *Service) writeEnvs(ctx context.Context, ns, project, service string, sv
 			if err != nil {
 				return err
 			}
+			used[env.Name] = svc.Spec
 			if changed.BranchTo != "" && slices.Contains(strings.Fields(changed.BranchFrom), env.Spec.Branch) {
 				env.Spec.Branch = changed.BranchTo
 			}
@@ -623,9 +654,9 @@ func (s *Service) writeEnvs(ctx context.Context, ns, project, service string, sv
 		}
 	}
 	if len(propagateErrs) > 0 {
-		return failed, errors.Join(propagateErrs...)
+		return nil, failed, errors.Join(propagateErrs...)
 	}
-	return nil, nil
+	return used, nil, nil
 }
 
 // liveService re-reads svc from the apiserver. A service deleted meanwhile
@@ -1142,9 +1173,9 @@ func (s *Service) copyForOwnEnvs(ctx context.Context, ns, project, service strin
 // orderLikeProduction sorts a new env's envFrom list the way production's is,
 // a clone standing where its source does: which of two addons with the same
 // variables wins must not differ between the two.
-func (s *Service) orderLikeProduction(ctx context.Context, ns, prodEnv string, list []string, cloneByOrigin map[string]string) []string {
-	prod, err := s.Kube.GetKusoEnvironment(ctx, ns, prodEnv)
-	if err != nil {
+// prod is nil when there is no production to go by.
+func orderLikeProduction(prod *kube.KusoEnvironment, list []string, cloneByOrigin map[string]string) []string {
+	if prod == nil {
 		return list
 	}
 	order := make([]string, 0, 2*len(prod.Spec.EnvFromSecrets))
