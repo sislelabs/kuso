@@ -3,6 +3,7 @@ package addons
 import (
 	"context"
 	"fmt"
+	"hash/fnv"
 	"log/slog"
 	"strings"
 
@@ -12,10 +13,22 @@ import (
 	"kuso/server/internal/kube"
 )
 
+// The nightly window (UTC) default schedules fall in. The addon image update
+// window stays clear of it (vulnscan, TestDefaultUpdateWindowAvoidsBackupHour).
+const (
+	DefaultBackupHour    = 3
+	DefaultBackupMinutes = 120
+)
+
 // DefaultBackupSchedule is the schedule a new database addon gets when the
-// create request doesn't say otherwise. Same value instancepg gives the
-// managed instance server.
-const DefaultBackupSchedule = "0 3 * * *"
+// create request doesn't say otherwise: nightly, at a minute that depends on
+// its name, so a fleet's dumps don't all start in the same second.
+func DefaultBackupSchedule(crName string) string {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(crName))
+	m := DefaultBackupHour*60 + int(h.Sum32()%DefaultBackupMinutes)
+	return fmt.Sprintf("%d %d * * *", m%60, m/60)
+}
 
 // defaultBackupKinds are the datastores whose loss is loss of user data.
 // redis/s3 have producers too but are commonly caches or have their own
@@ -50,7 +63,7 @@ func validateCreateBackup(req CreateAddonRequest) error {
 // excluded: they hold a copy of production data that the source's own
 // backup already covers, and dumping them would multiply that copy in the
 // bucket.
-func (s *Service) createBackup(ctx context.Context, req CreateAddonRequest) *kube.KusoBackup {
+func (s *Service) createBackup(ctx context.Context, crName string, req CreateAddonRequest) *kube.KusoBackup {
 	if req.BackupSchedule != nil {
 		sched := strings.TrimSpace(*req.BackupSchedule)
 		if sched == "" {
@@ -74,5 +87,5 @@ func (s *Service) createBackup(ctx context.Context, req CreateAddonRequest) *kub
 		}
 		return nil
 	}
-	return &kube.KusoBackup{Schedule: DefaultBackupSchedule, RetentionDays: DefaultBackupRetentionDays}
+	return &kube.KusoBackup{Schedule: DefaultBackupSchedule(crName), RetentionDays: DefaultBackupRetentionDays}
 }

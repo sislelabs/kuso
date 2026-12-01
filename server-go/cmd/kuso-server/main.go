@@ -31,6 +31,7 @@ import (
 	"kuso/server/internal/alerts"
 	"kuso/server/internal/audit"
 	"kuso/server/internal/auth"
+	"kuso/server/internal/backupgate"
 	"kuso/server/internal/backuphealth"
 	"kuso/server/internal/backupjobs"
 	"kuso/server/internal/buildcontroller"
@@ -1920,6 +1921,13 @@ func main() {
 					Logger:    logger.With("component", "volbackup"),
 					Beat:      func() { serverstate.LoopHeartbeat(serverstate.LoopVolumeBackup) },
 				}).Run(workCtx)
+			})
+			goSafe(logger, "backupgate", func() {
+				limit := envInt("KUSO_BACKUP_MAX_CONCURRENT", backupgate.DefaultLimit)
+				if os.Getenv("KUSO_BACKUP_MAX_CONCURRENT") == "0" {
+					limit = 0
+				}
+				(&backupgate.Gate{Kube: kubeClient, Limit: limit, Logger: logger.With("component", "backupgate")}).Run(workCtx)
 			})
 			goSafe(logger, "backup-jobs", func() {
 				(&backupjobs.Watcher{Kube: kubeClient, Notify: notifyDisp, Logger: logger.With("component", "backup-jobs")}).Run(workCtx)
