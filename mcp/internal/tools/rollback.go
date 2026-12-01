@@ -32,8 +32,8 @@ import (
 )
 
 type listBuildsArgs struct {
-	Project string `json:"project" jsonschema:"project name"`
-	Service string `json:"service" jsonschema:"service short name (no project prefix)"`
+	Project string `json:"project"`
+	Service string `json:"service" jsonschema:"service short name"`
 	Limit   int    `json:"limit,omitempty" jsonschema:"max builds to return (default 10, max 50)"`
 	Offset  int    `json:"offset,omitempty" jsonschema:"skip this many newer builds (the next page is named in the result)"`
 }
@@ -77,12 +77,12 @@ func (w rollbackEnvWire) result() rollbackResult {
 }
 
 type rollbackArgs struct {
-	Project string `json:"project" jsonschema:"project name"`
-	Service string `json:"service" jsonschema:"service short name (no project prefix)"`
+	Project string `json:"project"`
+	Service string `json:"service" jsonschema:"service short name"`
 	Build   string `json:"build" jsonschema:"the build id to roll back TO — get one from list_builds; it must have status=succeeded and still have its image"`
-	Env     string `json:"env,omitempty" jsonschema:"environment to roll back; defaults to production. Use this to target staging/qa/preview-pr-N instead"`
-	Force   bool   `json:"force,omitempty" jsonschema:"allow a build of a different branch than the environment deploys (the server refuses that otherwise; needs the project admin role) — only when the user asked for that build"`
-	Confirm bool   `json:"confirm,omitempty" jsonschema:"must be true — rollback re-points a LIVE environment at an older image, which is a production deploy in its own right"`
+	Env     string `json:"env,omitempty" jsonschema:"environment; empty = production"`
+	Force   bool   `json:"force,omitempty" jsonschema:"allow a build of another branch than the environment deploys (project admin); only when the user asked for that build"`
+	Confirm bool   `json:"confirm,omitempty" jsonschema:"must be true: it deploys to a live environment"`
 }
 
 func registerRollback(server *mcp.Server, client *kusoclient.Client) {
@@ -151,13 +151,8 @@ func registerRollback(server *mcp.Server, client *kusoclient.Client) {
 
 	addTool(server, toolOpts{title: "Roll back", effect: overwrite, idempotent: true, structured: true}, &mcp.Tool{
 		Name: "rollback",
-		Description: "Roll an environment back to a previous build's image. REQUIRES confirm=true — " +
-			"this re-points a LIVE environment at an older image and is a production deploy in its own " +
-			"right. Mutating; refused in --read-only mode. Defaults to the production environment; pass " +
-			"env to target staging/qa/preview-pr-N. Promotion-only: it does NOT rebuild, and it fails if " +
-			"the target build never succeeded or its image has aged out of the retention window. A build " +
-			"of another branch than the env deploys is refused unless force=true. Call " +
-			"list_builds first to choose a target.",
+		Description: "Roll an environment back to a previous build's image, chosen with list_builds. It does NOT rebuild, and fails if " +
+			"the build never succeeded or its image was pruned. An image service has no builds: use deploy_image. REQUIRES confirm=true.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args rollbackArgs) (*mcp.CallToolResult, rollbackResult, error) {
 		if args.Project == "" || args.Service == "" || args.Build == "" {
 			return nil, rollbackResult{}, errors.New("project, service and build are required")

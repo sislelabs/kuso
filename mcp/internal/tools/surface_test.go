@@ -391,6 +391,13 @@ func TestManageToolsGateAndSend(t *testing.T) {
 		{"manage_service", map[string]any{"action": "restart", "service": "api", "env": "staging"}, `POST /api/projects/shop/services/api/restart {"env":"staging"}`},
 		{"manage_service", map[string]any{"action": "stop", "service": "api", "env": "staging"}, ""},
 		{"manage_service", map[string]any{"action": "scale", "service": "api"}, ""},
+		{"deploy_image", map[string]any{"service": "api", "env": "staging"}, ""},
+		{"deploy_image", map[string]any{"service": "api", "env": "staging", "tag": "v2", "from": "qa"}, ""},
+		{"deploy_image", map[string]any{"service": "api", "env": "staging", "tag": "v2"}, `PUT /api/projects/shop/services/api/envs/staging/image {"tag":"v2"}`},
+		{"deploy_image", map[string]any{"service": "api", "env": "production", "from": "staging"}, `POST /api/projects/shop/services/api/promote {"force":false,"from":"staging","to":"production"}`},
+		{"manage_file", map[string]any{"action": "set", "service": "api", "path": "/etc/a", "content": "x", "secretKey": "K"}, ""},
+		{"manage_addon", map[string]any{"action": "reattach", "name": "db"}, ""},
+		{"manage_addon", map[string]any{"action": "reattach", "name": "db", "confirmName": "db"}, `POST /api/projects/shop/addons/db/reattach {"confirm":"db"}`},
 		{"manage_service", map[string]any{"action": "scale", "service": "api", "min": 2}, `PATCH /api/projects/shop/services/api {"scale":{"min":2}}`},
 	} {
 		c.args["project"] = "shop"
@@ -411,6 +418,52 @@ func TestManageToolsGateAndSend(t *testing.T) {
 		}
 		if isErr || last() != c.want {
 			t.Errorf("%s %v:\n got  %s\n want %s\n%s", c.tool, c.args, last(), c.want, text)
+		}
+	}
+}
+
+func TestManageFile(t *testing.T) {
+	sess, reqs := fullSession(t, false, reply(`{"files":[{"path":"/etc/a","missing":["qa"]}]}`))
+	for _, c := range []struct {
+		args map[string]any
+		want string
+	}{
+		{map[string]any{"action": "set", "path": "/etc/a", "content": "x", "mode": "0644"}, `PUT /api/projects/shop/services/api/files {"content":"x","mode":"0644","path":"/etc/a"}`},
+		{map[string]any{"action": "remove", "path": "/etc/a"}, `DELETE /api/projects/shop/services/api/files?path=%2Fetc%2Fa `},
+	} {
+		n := len(reqs())
+		c.args["project"], c.args["service"], c.args["confirm"] = "shop", "api", true
+		text, isErr, err := callText(t, sess, "manage_file", c.args)
+		if err != nil || isErr || !strings.Contains(text, "not mounted in qa") {
+			t.Errorf("%v: %v %s", c.args, err, text)
+		}
+		if r := reqs()[n]; r.Method+" "+r.Path+" "+r.Body != c.want {
+			t.Errorf("%s %s %s, want %s", r.Method, r.Path, r.Body, c.want)
+		}
+	}
+}
+
+// The fields are the server's (server-go/internal/pitr.Window).
+func TestListBackupsShowsTheRecoveryWindow(t *testing.T) {
+	sess, _ := fullSession(t, true, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/pitr") {
+			_, _ = io.WriteString(w, `{"enabled":true,"supported":true,"state":"ok","windows":[{"start":"2026-12-01T01:00:00Z","end":"2026-12-01T02:00:00Z"}]}`)
+			return
+		}
+		_, _ = io.WriteString(w, `[]`)
+	})
+	text, _, err := callText(t, sess, "list_backups", map[string]any{"project": "shop", "addon": "db"})
+	if err != nil || !strings.Contains(text, "restorable: 2026-12-01T01:00:00Z to 2026-12-01T02:00:00Z") {
+		t.Errorf("%v\n%s", err, text)
+	}
+}
+
+func TestUndoSaysWhatAStartUndoes(t *testing.T) {
+	for patch, want := range map[string]string{"false": "every environment STOPS", "true": "every environment STARTS"} {
+		sess, _ := fullSession(t, false, reply(`[{"id":"r","createdAt":"2026","snapshot":{"patch":{"stopped":`+patch+`},"before":{"patch":{"stopped":true}}}}]`))
+		text, _, err := callText(t, sess, "undo", map[string]any{"project": "shop", "service": "api", "confirm": false})
+		if err != nil || !strings.Contains(text, want) {
+			t.Errorf("stopped=%s: %v %s", patch, err, text)
 		}
 	}
 }

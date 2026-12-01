@@ -24,8 +24,8 @@ import (
 )
 
 type buildArgs struct {
-	Project     string `json:"project" jsonschema:"project name"`
-	Service     string `json:"service" jsonschema:"service short name (no project prefix)"`
+	Project     string `json:"project"`
+	Service     string `json:"service" jsonschema:"service short name"`
 	Branch      string `json:"branch,omitempty" jsonschema:"branch to build; defaults to the service's default branch"`
 	Ref         string `json:"ref,omitempty" jsonschema:"full 40-character commit SHA to build; overrides branch. Branch names, tags and short SHAs are rejected: use branch to build a branch head"`
 	Env         string `json:"env,omitempty" jsonschema:"build for one environment (staging, preview-pr-N): uses its branch and build-time env vars; default production"`
@@ -34,8 +34,8 @@ type buildArgs struct {
 }
 
 type buildStatusArgs struct {
-	Project string `json:"project" jsonschema:"project name"`
-	Service string `json:"service" jsonschema:"service short name (no project prefix)"`
+	Project string `json:"project"`
+	Service string `json:"service" jsonschema:"service short name"`
 	Env     string `json:"env,omitempty" jsonschema:"only builds for this environment (production, staging, preview-pr-N); default: the newest build across all envs"`
 	Branch  string `json:"branch,omitempty" jsonschema:"only builds of this branch"`
 }
@@ -175,7 +175,7 @@ func newestBuild(ctx context.Context, client *kusoclient.Client, args buildStatu
 func registerBuild(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "Build and deploy", effect: overwrite, structured: true}, &mcp.Tool{
 		Name:        "build",
-		Description: "Trigger a build of a service from a branch head or a full commit SHA (ref). REQUIRES confirm=true — a build without compileOnly promotes a new image to the live environment (a production deploy). Mutating; refused in --read-only mode. Returns the build id; pass it to wait, which says whether its pods serve.",
+		Description: "Trigger a build of a service from a branch head or a full commit SHA (ref). REQUIRES confirm=true — a build without compileOnly promotes a new image to the live environment (a production deploy). Returns the build id; pass it to wait, which says whether its pods serve.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args buildArgs) (*mcp.CallToolResult, buildSummary, error) {
 		if args.Project == "" || args.Service == "" {
 			return nil, buildSummary{}, errors.New("project and service are required")

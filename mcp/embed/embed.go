@@ -19,6 +19,8 @@ type Caller struct {
 	Token string
 	// ReadOnly refuses every tool that changes anything.
 	ReadOnly bool
+	// DeployOnly offers the tools that read and the ones that deploy.
+	DeployOnly bool
 	// Transport carries those API calls.
 	Transport http.RoundTripper
 	// OnCall, when set, sees each tool call before it runs.
@@ -47,7 +49,7 @@ func Handler(version, baseURL string, caller func(*http.Request) *Caller) http.H
 			return nil
 		}
 		s := mcp.NewServer(&mcp.Implementation{Name: "kuso", Version: version}, opts)
-		tools.Register(s, &config.Config{URL: baseURL, Token: c.Token, ReadOnly: c.ReadOnly, Transport: c.Transport})
+		tools.Register(s, &config.Config{URL: baseURL, Token: c.Token, ReadOnly: c.ReadOnly, DeployOnly: c.DeployOnly, Transport: c.Transport})
 		if c.OnCall != nil {
 			s.AddReceivingMiddleware(onCall(c.OnCall))
 		}

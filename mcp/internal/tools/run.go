@@ -25,8 +25,8 @@ import (
 )
 
 type runArgs struct {
-	Project        string     `json:"project" jsonschema:"project name"`
-	Service        string     `json:"service" jsonschema:"service short name (no project prefix)"`
+	Project        string     `json:"project"`
+	Service        string     `json:"service" jsonschema:"service short name"`
 	Command        []string   `json:"command" jsonschema:"argv to exec in the run container; use sh -c when shell expansion is needed"`
 	Environment    string     `json:"environment,omitempty" jsonschema:"environment whose image, variables and databases it uses (staging, preview-pr-N); empty = PRODUCTION"`
 	Env            []runEnvKV `json:"env,omitempty" jsonschema:"extra variables (not an environment)"`
@@ -65,7 +65,7 @@ type runResult struct {
 }
 
 type runStatusArgs struct {
-	Project string `json:"project" jsonschema:"project name"`
+	Project string `json:"project"`
 	Run     string `json:"run" jsonschema:"run name, as returned by the run tool"`
 }
 
@@ -97,7 +97,7 @@ func (r kusoRunCR) result() runResult {
 func registerRun(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "Run one-shot command", effect: overwrite, structured: true}, &mcp.Tool{
 		Name:        "run",
-		Description: "Run a one-off command (migration, seed, script) in a fresh pod with the image and variables of the service's environment: PRODUCTION unless environment names another. The service's volumes are not mounted. Returns at once: follow it with wait (run=<name>). REQUIRES confirm=true: the command can change that environment's data. Refused in --read-only mode.",
+		Description: "Run a one-off command (migration, seed, script) in a fresh pod with the image and variables of the service's environment: PRODUCTION unless environment names another. The service's volumes are not mounted. Returns at once: follow it with wait (run=<name>). REQUIRES confirm=true: the command can change that environment's data.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args runArgs) (*mcp.CallToolResult, runResult, error) {
 		if args.Project == "" || args.Service == "" {
 			return nil, runResult{}, errors.New("project and service are required")

@@ -78,7 +78,7 @@ func registerListProjects(server *mcp.Server, client *kusoclient.Client) {
 // ---------- describe_project ----------
 
 type describeProjectArgs struct {
-	Project string `json:"project" jsonschema:"project name"`
+	Project string `json:"project"`
 	Service string `json:"service,omitempty" jsonschema:"only this service and its environments"`
 }
 
@@ -170,10 +170,10 @@ func registerDescribeProject(server *mcp.Server, client *kusoclient.Client) {
 
 type bootstrapProjectArgs struct {
 	Name      string `json:"name" jsonschema:"project name (lowercase, alphanumeric + hyphens)"`
-	RepoURL   string `json:"repo_url" jsonschema:"git repo URL (https://github.com/...)"`
+	RepoURL   string `json:"repo_url,omitempty" jsonschema:"git repo URL; empty for a project of image services"`
 	Branch    string `json:"branch,omitempty" jsonschema:"default branch (default: main)"`
 	Domain    string `json:"domain,omitempty" jsonschema:"base domain (services get <name>.<this>; default: cluster default)"`
-	Namespace string `json:"namespace,omitempty" jsonschema:"execution namespace for this project's child resources (default: server's home namespace)"`
+	Namespace string `json:"namespace,omitempty" jsonschema:"Kubernetes namespace (default: kuso-<name>)"`
 	Previews  bool   `json:"previews,omitempty" jsonschema:"enable PR-based preview environments (default: false)"`
 	Confirm   bool   `json:"confirm" jsonschema:"must be true to actually create — prevents accidental project creation"`
 }
@@ -190,13 +190,15 @@ func runBootstrapProject(ctx context.Context, client *kusoclient.Client, args bo
 	if client.ReadOnly() {
 		return bootstrapProjectResult{}, errors.New("kuso-mcp is in read-only mode; refusing to create")
 	}
-	if args.Name == "" || args.RepoURL == "" {
-		return bootstrapProjectResult{}, errors.New("name and repo_url are required")
+	if args.Name == "" {
+		return bootstrapProjectResult{}, errors.New("name is required")
 	}
 	body := map[string]any{
-		"name":        args.Name,
-		"defaultRepo": map[string]string{"url": args.RepoURL, "defaultBranch": fallback(args.Branch, "main")},
-		"previews":    map[string]any{"enabled": args.Previews},
+		"name":     args.Name,
+		"previews": map[string]any{"enabled": args.Previews},
+	}
+	if args.RepoURL != "" {
+		body["defaultRepo"] = map[string]string{"url": args.RepoURL, "defaultBranch": fallback(args.Branch, "main")}
 	}
 	if args.Domain != "" {
 		body["baseDomain"] = args.Domain
@@ -213,8 +215,8 @@ func runBootstrapProject(ctx context.Context, client *kusoclient.Client, args bo
 func registerBootstrapProject(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "Create project", effect: adds, structured: true}, &mcp.Tool{
 		Name: "bootstrap_project",
-		Description: "Create a new kuso project from a git repo. Production environment is auto-created when services are added later via add_service. " +
-			"REQUIRES confirm=true. Refused when kuso-mcp is started with --read-only.",
+		Description: "Create a new kuso project. Production environment is auto-created when services are added later via add_service. " +
+			"REQUIRES confirm=true.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args bootstrapProjectArgs) (*mcp.CallToolResult, bootstrapProjectResult, error) {
 		out, err := runBootstrapProject(ctx, client, args)
 		if err != nil {
@@ -233,7 +235,7 @@ func registerBootstrapProject(server *mcp.Server, client *kusoclient.Client) {
 // "leave it alone"; the explicit flips for the previews/installation
 // have their own dedicated fields with sentinels.
 type updateProjectArgs struct {
-	Name                    string `json:"name" jsonschema:"project name"`
+	Name                    string `json:"name"`
 	Description             string `json:"description,omitempty" jsonschema:"new description (omit to leave alone)"`
 	Domain                  string `json:"domain,omitempty" jsonschema:"new base domain (omit to leave alone)"`
 	RepoURL                 string `json:"repo_url,omitempty" jsonschema:"new default repo URL (omit to leave alone)"`
@@ -324,7 +326,7 @@ func registerUpdateProject(server *mcp.Server, client *kusoclient.Client) {
 // ---------- add_service ----------
 
 type addServiceArgs struct {
-	Project string `json:"project" jsonschema:"project name"`
+	Project string `json:"project"`
 	Name    string `json:"name" jsonschema:"service name (e.g. web, api, worker)"`
 	Path    string `json:"path,omitempty" jsonschema:"monorepo subpath (default '.')"`
 	Runtime string `json:"runtime,omitempty" jsonschema:"default: dockerfile, or image when image is set" enum:"dockerfile,nixpacks,static,worker,image"`
@@ -442,7 +444,7 @@ func registerAddService(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "Add service", effect: adds, structured: true}, &mcp.Tool{
 		Name: "add_service",
 		Description: "Add a service to a project. Auto-creates a production environment with default-branch tracking, and starts the first build right away, so adding a service deploys it (pass skipFirstBuild=true to only create it). " +
-			"REQUIRES confirm=true. Refused in --read-only mode.",
+			"REQUIRES confirm=true.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args addServiceArgs) (*mcp.CallToolResult, addServiceResult, error) {
 		out, err := runAddService(ctx, client, args)
 		if err != nil {
@@ -457,8 +459,8 @@ func registerAddService(server *mcp.Server, client *kusoclient.Client) {
 // ---------- manage_addon ----------
 
 type manageAddonArgs struct {
-	Project string `json:"project" jsonschema:"project name"`
-	Action  string `json:"action" jsonschema:"what to do" enum:"add,delete"`
+	Project string `json:"project"`
+	Action  string `json:"action" jsonschema:"what to do" enum:"add,delete,reattach"`
 	Name    string `json:"name" jsonschema:"addon name (used in connection-secret name)"`
 	Kind    string `json:"kind,omitempty" jsonschema:"required for add" enum:"postgres,redis,valkey,mongodb,mysql,rabbitmq,s3,mailpit,nats,meilisearch,clickhouse,redpanda"`
 	Version string `json:"version,omitempty"`
@@ -467,8 +469,8 @@ type manageAddonArgs struct {
 	Confirm bool   `json:"confirm" jsonschema:"must be true to actually mutate"`
 	// ConfirmName is forwarded as the server's ?confirm= data-loss
 	// guard; it must come from the caller, never be copied from Name.
-	ConfirmName string `json:"confirmName,omitempty" jsonschema:"required for delete: the addon name typed out again, exactly as the user named it"`
-	PurgeData   bool   `json:"purgeData,omitempty" jsonschema:"delete only: also destroy the addon's data volume and credentials (otherwise they are kept and the addon can be re-added with its data)"`
+	ConfirmName string `json:"confirmName,omitempty" jsonschema:"required for delete and reattach: the addon name typed out again, exactly as the user named it"`
+	PurgeData   bool   `json:"purgeData,omitempty" jsonschema:"delete only: also destroy the addon's data volume and credentials (otherwise they are kept and reattach brings the addon back)"`
 }
 
 type manageAddonResult struct {
@@ -550,18 +552,34 @@ func runManageAddon(ctx context.Context, client *kusoclient.Client, args manageA
 			return manageAddonResult{}, fmt.Errorf("delete addon: %w", err)
 		}
 		return manageAddonResult{Project: args.Project, Addon: args.Name, Action: "delete", Status: status, Warning: warning}, nil
+	case "reattach":
+		if args.ConfirmName != args.Name {
+			return manageAddonResult{}, fmt.Errorf("reattach exposes the kept data of %q again: pass confirmName equal to the addon name (got %q)", args.Name, args.ConfirmName)
+		}
+		body := map[string]string{"confirm": args.ConfirmName}
+		if args.Kind != "" {
+			body["kind"] = args.Kind
+		}
+		if args.Version != "" {
+			body["version"] = args.Version
+		}
+		warning, err := client.PostWithWarning(ctx, apiPath("api", "projects", args.Project, "addons", args.Name, "reattach"), body)
+		if err != nil {
+			return manageAddonResult{}, fmt.Errorf("reattach addon: %w", err)
+		}
+		return manageAddonResult{Project: args.Project, Addon: args.Name, Action: "reattach", Status: "back with its data", Warning: warning}, nil
 	default:
-		return manageAddonResult{}, fmt.Errorf("unknown action %q (want add | delete)", args.Action)
+		return manageAddonResult{}, fmt.Errorf("unknown action %q (want add | delete | reattach)", args.Action)
 	}
 }
 
 func registerManageAddon(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "Add or delete addon", effect: overwrite, structured: true}, &mcp.Tool{
 		Name: "manage_addon",
-		Description: "Add or delete an addon on a project. Adding creates the addon and its connection Secret (DATABASE_URL etc.), but services only get that Secret if they are subscribed to the addon, and existing services usually aren't. After adding, call subscribe_addon for every service that needs the connection. " +
+		Description: "Add, delete or bring back an addon of a project. Adding creates the addon and its connection Secret (DATABASE_URL etc.). A service without a subscription list gets it, unless that would replace variables it already has (a second database): the result says so. Every other service needs subscribe_addon. " +
 			"Supported kinds: " + strings.Join(allowedAddonKindList, ", ") + ". " +
 			"Other kinds are reserved (no workload would be deployed) and are refused. " +
-			"REQUIRES confirm=true. delete removes the addon and additionally requires confirmName equal to the addon name — only delete an addon the user explicitly named. Its data volume and credentials are kept (re-adding the same name reattaches them) unless purgeData=true, which DESTROYS the data. Refused in --read-only mode.",
+			"REQUIRES confirm=true. delete removes the addon and additionally requires confirmName equal to the addon name — only delete an addon the user explicitly named. Its data volume and credentials are kept for reattach, which brings the addon back over them (project admin; also needs confirmName), unless purgeData=true, which DESTROYS the data.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args manageAddonArgs) (*mcp.CallToolResult, manageAddonResult, error) {
 		out, err := runManageAddon(ctx, client, args)
 		if err != nil {
@@ -584,8 +602,8 @@ func manageAddonText(r manageAddonResult) string {
 // ---------- subscribe_addon ----------
 
 type subscribeAddonArgs struct {
-	Project     string   `json:"project" jsonschema:"project name"`
-	Service     string   `json:"service" jsonschema:"service short name (no project prefix)"`
+	Project     string   `json:"project"`
+	Service     string   `json:"service" jsonschema:"service short name"`
 	Subscribe   []string `json:"subscribe,omitempty" jsonschema:"addon names to mount into the service (their connection Secret is injected)"`
 	Unsubscribe []string `json:"unsubscribe,omitempty" jsonschema:"addon names to stop mounting"`
 	Confirm     bool     `json:"confirm" jsonschema:"must be true — changing subscriptions rolls the service's pods"`
@@ -662,7 +680,7 @@ func registerSubscribeAddon(server *mcp.Server, client *kusoclient.Client) {
 		Name: "subscribe_addon",
 		Description: "Subscribe a service to project addons (mount their connection Secret: DATABASE_URL, REDIS_URL, …) or unsubscribe it. " +
 			"Only subscribed addons are injected into a service's pods, so run this after manage_addon add for every service that needs the connection. " +
-			"Read-modify-write: addons you don't name keep their current state. REQUIRES confirm=true (pods roll). Refused in --read-only mode.",
+			"Read-modify-write: addons you don't name keep their current state. REQUIRES confirm=true (pods roll).",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args subscribeAddonArgs) (*mcp.CallToolResult, subscribeAddonResult, error) {
 		out, err := runSubscribeAddon(ctx, client, args)
 		if err != nil {
