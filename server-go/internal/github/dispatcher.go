@@ -789,6 +789,12 @@ func (d *Dispatcher) teardownPreview(ctx context.Context, proj *kube.KusoProject
 			"project", proj.Name, "pr", pr.Number, "repo", pr.Repository.FullName, "remaining", others)
 		return
 	}
+	// Reopened while this ran (on another replica): the clones are the new
+	// preview's now.
+	if _, closed := d.prClosedAt(ctx, pr.Repository.FullName, pr.Number); !closed {
+		d.Logger.Info("PR reopened during its teardown: per-PR clones kept", "project", proj.Name, "pr", pr.Number)
+		return
+	}
 	// Drop the per-PR addon clones after the envs, so the preview pod
 	// terminates before the clone's conn secret vanishes.
 	if d.PreviewDB != nil {
@@ -1416,12 +1422,6 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 	if parentSvc != nil {
 		objMeta.OwnerReferences = []metav1.OwnerReference{kube.OwnerRefForService(parentSvc)}
 	}
-	authMarker := ""
-	if previewAuthSecret(proj) != "" {
-		if authMarker, err = kube.NewIngressAuthMarker(); err != nil {
-			return fmt.Errorf("preview password: %w", err)
-		}
-	}
 	env := &kube.KusoEnvironment{
 		ObjectMeta: objMeta,
 		Spec: kube.KusoEnvironmentSpec{
@@ -1499,8 +1499,6 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 			// wholesale.
 			DisableServiceLinks:   true,
 			EphemeralStorageLimit: kube.DefaultEphemeralStorageLimit,
-			BasicAuthSecret:       previewAuthSecret(proj),
-			BasicAuthMarker:       authMarker,
 			Internal:              svcInternal,
 			PrivateEgress:         svcPrivateEgress,
 			PlatformAPIEgress:     svcPlatformAPIEgress,
@@ -1553,8 +1551,12 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 		if _, err := d.Kube.UpdateKusoEnvironmentWithRetry(ctx, ns, env.Name, func(cur *kube.KusoEnvironment) error {
 			spec := desiredSpec
 			spec.EnvFromSecrets = scrub(cur.Spec.EnvFromSecrets)
-			if spec.BasicAuthSecret != "" && cur.Spec.BasicAuthMarker != "" {
-				spec.BasicAuthMarker = cur.Spec.BasicAuthMarker
+			secret, err := d.livePreviewAuth(ctx, proj.Name)
+			if err != nil {
+				return err
+			}
+			if err := setPreviewAuth(&spec, secret, cur.Spec.BasicAuthMarker); err != nil {
+				return err
 			}
 			cur.Spec = spec
 			return nil
@@ -1565,9 +1567,19 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 		if d.prClosedSince(ctx, &pr) {
 			return fmt.Errorf("PR #%d was closed meanwhile", pr.Number)
 		}
+		secret, err := d.livePreviewAuth(ctx, proj.Name)
+		if err == nil {
+			err = setPreviewAuth(&env.Spec, secret, env.Spec.BasicAuthMarker)
+		}
+		if err != nil {
+			return err
+		}
 		if _, err := d.Kube.CreateKusoEnvironment(ctx, ns, env); err != nil {
 			return fmt.Errorf("create preview env: %w", err)
 		}
+	}
+	if err := d.settlePreviewAuth(ctx, ns, proj.Name, env.Name); err != nil {
+		return err
 	}
 	// A runtime=worker service with FromService has no build of its own; it
 	// runs the source service's image.
@@ -1733,6 +1745,49 @@ func previewAuthSecret(proj *kube.KusoProject) string {
 		return ""
 	}
 	return proj.Spec.Previews.BasicAuthSecret
+}
+
+// livePreviewAuth is previewAuthSecret as it is now. The project an event
+// handler holds can be minutes old by the time it writes a preview.
+func (d *Dispatcher) livePreviewAuth(ctx context.Context, project string) (string, error) {
+	proj, err := d.Kube.GetKusoProject(ctx, d.Namespace, project)
+	if err != nil {
+		return "", fmt.Errorf("read the project's preview password: %w", err)
+	}
+	return previewAuthSecret(proj), nil
+}
+
+func setPreviewAuth(spec *kube.KusoEnvironmentSpec, secret, marker string) error {
+	spec.BasicAuthSecret = secret
+	if secret == "" {
+		spec.BasicAuthMarker = ""
+		return nil
+	}
+	if marker == "" {
+		var err error
+		if marker, err = kube.NewIngressAuthMarker(); err != nil {
+			return fmt.Errorf("preview password: %w", err)
+		}
+	}
+	spec.BasicAuthMarker = marker
+	return nil
+}
+
+// settlePreviewAuth covers a password set or cleared between the read and the
+// write above: its own pass over the previews may have run before this one
+// existed.
+func (d *Dispatcher) settlePreviewAuth(ctx context.Context, ns, project, envName string) error {
+	_, err := d.Kube.UpdateKusoEnvironmentWithRetry(ctx, ns, envName, func(e *kube.KusoEnvironment) error {
+		secret, err := d.livePreviewAuth(ctx, project)
+		if err != nil || secret == e.Spec.BasicAuthSecret {
+			return err
+		}
+		return setPreviewAuth(&e.Spec, secret, e.Spec.BasicAuthMarker)
+	})
+	if err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("preview password: %w", err)
+	}
+	return nil
 }
 
 // previewEnvVarOptIn reports whether the service's previews.previewEnvVars

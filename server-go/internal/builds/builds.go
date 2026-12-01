@@ -3881,9 +3881,13 @@ func (p *Poller) promoteImageCount(ctx context.Context, ns string, b *kube.KusoB
 			// bad migration has a one-click restore. A snapshot infra
 			// failure blocks the deploy — if we promised a safety net and
 			// couldn't take it, don't proceed into the migration.
-			var snapKeys []string
 			if shouldSnapshot(&e, p.Snapshotter) && !releaseWillSkip(ctx, p.ReleaseRunner, ns, &e) {
-				keys, serr := runPredeploySnapshot(ctx, ns, &e, p.Snapshotter)
+				snapKeys, serr := p.snapshotBeforeRelease(ctx, ns, b, &e)
+				if serr != nil && ctx.Err() != nil {
+					// Cut off while waiting; the hook hasn't started, and the
+					// next leader takes it from here.
+					return matched, fmt.Errorf("%w: snapshot for %s still running when the promote budget ended: %w", errReleaseStillRunning, e.Name, ctx.Err())
+				}
 				if serr != nil {
 					releaseBlocked = true
 					p.logger().Error("pre-deploy snapshot failed — blocking deploy",
@@ -3901,7 +3905,6 @@ func (p *Poller) promoteImageCount(ctx context.Context, ns string, b *kube.KusoB
 					})
 					continue
 				}
-				snapKeys = keys
 				p.logger().Info("pre-deploy snapshot taken",
 					"env", e.Name, "build", b.Name, "keys", snapKeys)
 			}
@@ -3951,7 +3954,7 @@ func (p *Poller) promoteImageCount(ctx context.Context, ns string, b *kube.KusoB
 				releaseBlocked = true
 				p.logger().Warn("release hook failed — skipping image promote",
 					"env", e.Name, "build", b.Name, "outcome", res.Outcome, "job", res.JobName, "msg", res.Message)
-				p.markReleaseFailedWithSnapshot(ctx, ns, b, &e, res, snapKeys)
+				p.markReleaseFailed(ctx, ns, b, &e, res)
 				continue
 			}
 			if res.Skipped {
@@ -4336,32 +4339,6 @@ func shouldRunRelease(e *kube.KusoEnvironment) bool {
 		return false
 	}
 	return true
-}
-
-// annPredeploySnapshotKeys records, on a release-failed build, the S3 keys
-// of the pre-deploy snapshot(s) so the UI/CLI can offer a restore action.
-const annPredeploySnapshotKeys = "kuso.sislelabs.com/predeploy-snapshot-keys"
-
-// snapshotKeysAnnotationValue joins snapshot keys for the build annotation.
-func snapshotKeysAnnotationValue(keys []string) string {
-	return strings.Join(keys, ",")
-}
-
-// markReleaseFailedWithSnapshot marks the build release-failed and, when a
-// pre-deploy snapshot was taken, records the snapshot keys on the build so
-// the UI/CLI can offer a restore-to-pre-deploy action.
-func (p *Poller) markReleaseFailedWithSnapshot(ctx context.Context, ns string, b *kube.KusoBuild, e *kube.KusoEnvironment, res releaserun.Result, snapKeys []string) {
-	p.markReleaseFailed(ctx, ns, b, e, res)
-	if len(snapKeys) == 0 {
-		return
-	}
-	patch := fmt.Sprintf(`{"metadata":{"annotations":{%q:%q}}}`,
-		annPredeploySnapshotKeys, snapshotKeysAnnotationValue(snapKeys))
-	if _, err := p.Svc.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace(ns).
-		Patch(ctx, b.Name, types.MergePatchType, []byte(patch), metav1.PatchOptions{}); err != nil {
-		p.logger().Error("annotate build with pre-deploy snapshot keys",
-			"build", b.Name, "err", err)
-	}
 }
 
 // markReleaseFailed stamps the build CR with phase=release-failed and
