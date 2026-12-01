@@ -151,12 +151,13 @@ spec:
                   PG_DUMP=$(pgbin "${PGMAJOR}" pg_dump)
                   PSQL=$(pgbin "${PGMAJOR}" psql)
                   echo "==> server major=${PGMAJOR}, using ${PG_DUMP}"
+                  {{- include "kusoaddon.pgGlobalsFn" . | nindent 18 }}
                   # --clean --if-exists so a restore onto a populated DB
                   # (the pre-deploy-snapshot rollback case) DROPs-then-recreates
                   # instead of aborting on "relation already exists" under the
                   # restore's ON_ERROR_STOP=1 --single-transaction.
-                  PGPASSWORD="${POSTGRES_PASSWORD}" "${PG_DUMP}" --clean --if-exists \
-                    -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" "${POSTGRES_DB}" \
+                  { pg_globals "${POSTGRES_DB}" && PGPASSWORD="${POSTGRES_PASSWORD}" "${PG_DUMP}" --clean --if-exists \
+                    -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" "${POSTGRES_DB}"; } \
                     | gzip > /tmp/dump.gz
                   seal /tmp/dump.gz
                   aws s3 cp --endpoint-url "${S3_ENDPOINT}" /tmp/dump.gz "s3://${BUCKET}/${KEY}"
@@ -197,6 +198,12 @@ spec:
                     echo "ERROR: could not list the logical DBs on ${ADDON}; no tenant DB was dumped" >&2
                     FAILED_DBS=" (database listing)"; ALL_DBS=""; DBLIST_OK=0
                   fi
+                  # The maintenance database counts once somebody keeps data in it.
+                  if [ "${DBLIST_OK}" = 1 ] && [ "${POSTGRES_DB}" != postgres ] && [ "$(PGPASSWORD="${POSTGRES_PASSWORD}" "${PSQL}" \
+                    -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" -d postgres \
+                    -tAc "SELECT count(*) > 0 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r','p','v','m','S','f') AND n.nspname <> 'information_schema' AND n.nspname !~ '^pg_' AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')" 2>/dev/null || true)" = t ]; then
+                    ALL_DBS=$(printf '%s\npostgres' "${ALL_DBS}")
+                  fi
                   OTHER_DBS=$(printf '%s\n' "${ALL_DBS}" | grep -vxF "${POSTGRES_DB}" || true)
                   if [ -n "${OTHER_DBS}" ]; then
                     N=$(printf '%s\n' "${OTHER_DBS}" | grep -c . || true)
@@ -208,8 +215,8 @@ spec:
                       # dump is already uploaded and one unreadable tenant DB
                       # should not cost the other 25 their backup. Collect
                       # and exit non-zero at the end so the Job still fails.
-                      if ! PGPASSWORD="${POSTGRES_PASSWORD}" "${PG_DUMP}" --clean --if-exists \
-                           -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" "${DB}" \
+                      if ! { pg_globals "${DB}" && PGPASSWORD="${POSTGRES_PASSWORD}" "${PG_DUMP}" --clean --if-exists \
+                           -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" "${DB}"; } \
                            | gzip > /tmp/db.gz; then
                         echo "ERROR: pg_dump failed for ${DB}" >&2
                         FAILED_DBS="${FAILED_DBS} ${DB}"; rm -f /tmp/db.gz; continue
@@ -856,7 +863,42 @@ spec:
                   rm -f /tmp/dump.sql.gz /tmp/manifest.json
                   echo "==> manifest done"
 
-                  {{- include "kusoaddon.backupPrune" (dict "mode" "files") | nindent 18 }}
+                  # Other databases the app user was granted, each under its
+                  # own key, as for postgres.
+                  FAILED_DBS=""; DBLIST_OK=1
+                  if ! ALL_DBS=$(MYSQL_PWD="${MYSQL_PASSWORD}" mysql --skip-ssl-verify-server-cert -N -B \
+                    -h "${MYSQL_HOST}" -u "${MYSQL_USER}" -e "SHOW DATABASES"); then
+                    echo "ERROR: could not list the databases on ${ADDON}; only ${MYSQL_DB} was dumped" >&2
+                    FAILED_DBS=" (database listing)"; ALL_DBS=""; DBLIST_OK=0
+                  fi
+                  OTHER_DBS=$(printf '%s\n' "${ALL_DBS}" | grep -vxF -e "${MYSQL_DB}" -e information_schema -e performance_schema -e mysql -e sys -e '' || true)
+                  for DB in ${OTHER_DBS}; do
+                    DBKEY="${PROJECT}/${ADDON}/${TS}.db-${DB}.sql.gz"
+                    echo "==> dumping ${DB} -> s3://${BUCKET}/${DBKEY}"
+                    if ! MYSQL_PWD="${MYSQL_PASSWORD}" mysqldump --skip-ssl-verify-server-cert \
+                      --single-transaction --routines --events --triggers --no-tablespaces \
+                      -h "${MYSQL_HOST}" -u "${MYSQL_USER}" "${DB}" | gzip > /tmp/db.sql.gz; then
+                      echo "ERROR: mysqldump failed for ${DB}" >&2
+                      FAILED_DBS="${FAILED_DBS} ${DB}"; rm -f /tmp/db.sql.gz; continue
+                    fi
+                    if ! { seal /tmp/db.sql.gz && aws s3 cp --endpoint-url "${S3_ENDPOINT}" /tmp/db.sql.gz "s3://${BUCKET}/${DBKEY}"; }; then
+                      echo "ERROR: encrypt or upload failed for ${DB}" >&2
+                      FAILED_DBS="${FAILED_DBS} ${DB}"; rm -f /tmp/db.sql.gz; continue
+                    fi
+                    printf '{"schemaVersion":1,"createdAt":"%s","project":"%s","addon":"%s","addonKind":"mysql","producer":"mysqldump","artifacts":[{"key":"%s","sha256":"%s","bytes":%s,"payloadKind":"mysqldump"%s}]}\n' \
+                      "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${PROJECT}" "${ADDON}" "${DBKEY}" "${SHA}" "${BYTES}" "${ENC_JSON}" > /tmp/db-manifest.json
+                    if ! aws s3 cp --endpoint-url "${S3_ENDPOINT}" /tmp/db-manifest.json "s3://${BUCKET}/${DBKEY}.manifest.json"; then
+                      echo "ERROR: manifest upload failed for ${DB}" >&2
+                      FAILED_DBS="${FAILED_DBS} ${DB}"
+                    fi
+                    rm -f /tmp/db.sql.gz /tmp/db-manifest.json
+                  done
+
+                  {{- include "kusoaddon.backupPrune" (dict "mode" "files" "dbSeries" true) | nindent 18 }}
+                  if [ -n "${FAILED_DBS}" ]; then
+                    echo "ERROR: dump failed for:${FAILED_DBS}" >&2
+                    exit 1
+                  fi
                   echo "==> done"
               {{- include "kusoaddon.backupContainerExtras" . | nindent 14 }}
               env:

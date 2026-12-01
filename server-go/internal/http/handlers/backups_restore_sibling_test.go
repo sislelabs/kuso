@@ -18,7 +18,11 @@ func TestSiblingDumpDB(t *testing.T) {
 		{"postgres", "p/p-pg/20261014T030000Z.db-acme_pg.sql.gz", "acme_pg", false},
 		{"postgres", "p/p-pg/20261014T030000Z.db-bad;name.sql.gz", "", true},
 		{"postgres", "p/p-pg/20261014T030000Z.db-.sql.gz", "", true},
-		{"mysql", "p/p-my/20261014T030000Z.db-acme.sql.gz", "", true},
+		{"postgres", "p/p-pg/20261014T030000Z.db-my-shop.sql.gz", "my-shop", false},
+		{"postgres", "p/p-pg/20261014T030000Z.db--x.sql.gz", "", true},
+		{"postgres", "p/p-pg/20261014T030000Z.db-host=x.sql.gz", "", true},
+		{"mysql", "p/p-my/20261014T030000Z.db-acme.sql.gz", "acme", false},
+		{"mongodb", "p/p-mo/20261014T030000Z.db-acme.sql.gz", "", true},
 		{"mysql", "p/p-my/20261014T030000Z.sql.gz", "", false},
 	}
 	for _, tc := range cases {

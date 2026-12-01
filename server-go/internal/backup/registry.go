@@ -1,5 +1,7 @@
 package backup
 
+import _ "embed"
+
 // Registry maps an addon kind to its Producer.
 type Registry struct {
 	byKind map[string]Producer
@@ -176,6 +178,15 @@ until pg_target_ready; do
   if [ "${_i}" -ge 30 ]; then echo "==> postgres ${POSTGRES_HOST:-(external)} unreachable after 60s" >&2; exit 1; fi
   echo "==> waiting for postgres ${POSTGRES_HOST:-(external)} (${_i})"; sleep 2
 done
+# A per-database dump onto a server without that database, such as a
+# rebuilt or a new addon.
+if [ -n "${RESTORE_ADMIN_DB:-}" ]; then
+  if ! printf '%s\n' "SELECT format('CREATE DATABASE %I', :'db') WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'db') \gexec" \
+      | PGPASSWORD="${POSTGRES_PASSWORD}" psql -X -q -v ON_ERROR_STOP=1 -v db="${POSTGRES_DB}" -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" -d "${RESTORE_ADMIN_DB}"; then
+    echo "==> database ${POSTGRES_DB} does not exist here and could not be created; create it first, then run the restore again" >&2
+    exit 1
+  fi
+fi
 # Extensions the conn role does not own stay as they are: an app role can
 # neither drop nor create pgvector or PostGIS, and the dump does both.
 pg_query() {
@@ -208,12 +219,18 @@ echo "==> done"
 // session settings a newer pg_dump writes ahead of the first object and an
 // older server may not know (lock_timeout it knows, but the dump's 0 would
 // undo the caller's). Past the first object every line is data or a
-// definition, and a row may well read "SET lock_timeout = 0;".
+// definition, and a row may well read "SET lock_timeout = 0;". The large
+// objects' own BEGIN and COMMIT go too: that COMMIT ended the restore's single
+// transaction halfway, so a later error left the database half restored.
 const StripPreambleGUCsShell = `
 strip_preamble_gucs() {
   awk '
+    copy { if ($0 == "\\.") copy = 0; print; next }
+    /^COPY .* FROM stdin;$/ { body = copy = 1; print; next }
+    /^-- (Data for )?Name: .*; Type: / { body = 1; blobs = ($0 ~ /; Type: BLOBS;/) }
+    blobs && /^(BEGIN|COMMIT);$/ { next }
     body { print; next }
-    /^(-- (Data for )?Name: |COPY )/ { body = 1 }
+    /^-- (Data for )?Name: / { body = 1 }
     /^SET (transaction_timeout|idle_session_timeout|lock_timeout) = [^ ]*;$/ { next }
     { print }'
 }
@@ -234,6 +251,7 @@ pg_ownership_filter() {
   awk '
     copy { print; if ($0 == "\\.") copy = 0; next }
     /^COPY .* FROM stdin;$/ { copy = 1; print; next }
+    /^DO \$kuso_globals\$ .*; -- kuso-globals$/ { next }
     /^-- (Data for )?Name: .*; Type: / { t = $0; sub(/.*; Type: /, "", t); sub(/;.*/, "", t); print; next }
     /^ALTER [A-Z ]+ .* OWNER TO [^ ]+;$/ { next }
     (t == "ACL" || t == "DEFAULT ACL") && /^(GRANT|REVOKE|ALTER DEFAULT PRIVILEGES) / { next }
@@ -444,6 +462,9 @@ echo "==> done"
 
 // --- mysql ------------------------------------------------------------
 
+//go:embed scripts/mysql-generated.awk
+var mysqlGeneratedAwk string
+
 type mysqlProducer struct{}
 
 func (mysqlProducer) Kind() string        { return "mysql" }
@@ -478,7 +499,9 @@ echo "==> piping into mysql"
 # identity is NOT verified. MySQL self-signs its cert and kuso issues no CA
 # to check it against; the connection stays in-cluster to the addon's
 # Service. A per-addon CA would let this verify.
-gunzip -c /tmp/dump.sql.gz | MYSQL_PWD="${MYSQL_PASSWORD}" mysql --skip-ssl-verify-server-cert -h "${MYSQL_HOST}" -u "${MYSQL_USER}" "${MYSQL_DB}"
+cat > /tmp/generated.awk <<'KUSOAWK'
+` + mysqlGeneratedAwk + `KUSOAWK
+gunzip -c /tmp/dump.sql.gz | LC_ALL=C awk -f /tmp/generated.awk | MYSQL_PWD="${MYSQL_PASSWORD}" mysql --skip-ssl-verify-server-cert -h "${MYSQL_HOST}" -u "${MYSQL_USER}" "${MYSQL_DB}"
 echo "==> done"
 `
 }
