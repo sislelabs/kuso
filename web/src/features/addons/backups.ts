@@ -33,9 +33,19 @@ export function backupsListState(q: { isPending: boolean; isError: boolean; erro
   return { kind: "ok", items: q.data };
 }
 
-// backupsApplicable: only postgres addons have managed backups today.
+// Kinds kuso can back up and restore. Mirrors AddonKindHasBackupProducer in
+// server-go/internal/kube/addon_backup.go (backups.test.ts compares them).
+export const BACKUP_KINDS: ReadonlySet<string> = new Set(["postgres", "redis", "valkey", "mongodb", "mysql", "s3"]);
+
 export function backupsApplicable(cr: KusoAddon | undefined): boolean {
-  return cr?.spec.kind === "postgres";
+  return BACKUP_KINDS.has(cr?.spec.kind ?? "");
+}
+
+// noBackupNote says that kuso has no backup for a kind, undefined when it has.
+export function noBackupNote(kind: string): string | undefined {
+  if (!kind || BACKUP_KINDS.has(kind)) return undefined;
+  if (kind === "mailpit") return "Not backed up: kuso has no backup for Mailpit, and its mail is lost with its volume.";
+  return `Not backed up: kuso has no backup for ${kind}. If its volume is lost or the addon is purged, the data is gone; keep a copy with the engine's own tools.`;
 }
 
 export type BackupNowState = { enabled: boolean; reason: string };
@@ -43,14 +53,15 @@ export type BackupNowState = { enabled: boolean; reason: string };
 // backupNowState is the single rule for the "Back up now" action. It
 // mirrors when the server's POST .../backups/run can succeed: the chart
 // only renders the backup CronJob for a scheduled, kuso-managed,
-// non-shared postgres, and the job needs S3 to land anywhere.
+// non-shared addon of a kind it can dump, and the job needs S3 to land
+// anywhere.
 export function backupNowState(
   cr: KusoAddon | undefined,
   opts: { canWrite: boolean; list: BackupsListState },
 ): BackupNowState {
   const spec = cr?.spec;
   if (!spec) return { enabled: false, reason: "Loading the addon…" };
-  if (spec.kind !== "postgres") return { enabled: false, reason: `kuso doesn't back up ${spec.kind || "this kind of"} addons` };
+  if (!BACKUP_KINDS.has(spec.kind ?? "")) return { enabled: false, reason: `kuso doesn't back up ${spec.kind || "this kind of"} addons` };
   if (spec.external?.secretName) return { enabled: false, reason: "External database: back it up with its provider" };
   if (spec.useInstanceAddon) {
     return {

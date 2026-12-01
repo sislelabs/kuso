@@ -250,15 +250,13 @@ export function AddonWorkspace({
   const addons = useAddons(project);
   const data = (addons.data ?? []).find((a) => a.metadata.name === addon);
   const kind = data?.spec.kind ?? "";
-  const isPostgres = kind === "postgres";
-  // The SQL browser works against any postgres-wire addon; backups and
-  // restore stay postgres-only (the restore path is chart-specific).
+  // The SQL browser works against any postgres-wire addon.
   const isSQLCapable = kind === "postgres" || kind === "postgres-ha";
   const canSQL = useCanOnProject(project, Perms.SQLRead);
   const canWriteAddon = useCanOnProject(project, Perms.AddonsWrite);
   const visibleTabs = TABS.filter((t) => {
     if (t.id === "logs") return addonHasPods(data);
-    if (t.id === "backups") return isPostgres;
+    if (t.id === "backups") return backupsApplicable(data);
     if (t.id === "sql") return isSQLCapable && canSQL;
     if (t.id === "settings") return canWriteAddon;
     return true;

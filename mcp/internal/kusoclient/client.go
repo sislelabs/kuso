@@ -103,6 +103,19 @@ func (c *Client) PostJSON(ctx context.Context, path string, body, out any) error
 	return c.doJSON(ctx, http.MethodPost, path, body, out)
 }
 
+// PostWithWarning is PostJSON without a decoded reply that returns the
+// server's X-Kuso-Warning header: a write that landed, with a caveat.
+func (c *Client) PostWithWarning(ctx context.Context, path string, body any) (string, error) {
+	if c.cfg.ReadOnly {
+		return "", fmt.Errorf("kuso-mcp is in read-only mode; refusing %s %s", http.MethodPost, path)
+	}
+	h, err := c.do(ctx, http.MethodPost, path, body, nil)
+	if err != nil {
+		return "", err
+	}
+	return h.Get("X-Kuso-Warning"), nil
+}
+
 // PostRaw issues a POST with a raw body (e.g. text/yaml) and decodes
 // the JSON response. Read-only mode treats `plan` semantics as
 // read-side: callers pass readOnlyOk=true when the endpoint they

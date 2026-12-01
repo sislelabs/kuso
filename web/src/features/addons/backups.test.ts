@@ -1,6 +1,7 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { ApiError } from "@/lib/api-client";
-import { backupNowState, backupSummary, backupsListState, describeCron, type BackupsListState } from "./backups";
+import { BACKUP_KINDS, backupNowState, backupSummary, backupsListState, describeCron, noBackupNote, type BackupsListState } from "./backups";
 import type { KusoAddon } from "@/types/projects";
 
 const pg = (spec: Partial<KusoAddon["spec"]> = {}): KusoAddon =>
@@ -26,6 +27,19 @@ describe("backupNowState", () => {
     const st = backupNowState(cr, { canWrite, list });
     expect(st.enabled).toBe(false);
     expect(st.reason).toMatch(reason);
+  });
+});
+
+describe("BACKUP_KINDS", () => {
+  it("matches the server's list", () => {
+    const src = readFileSync(`${process.cwd()}/../server-go/internal/kube/addon_backup.go`, "utf8");
+    const kinds = /func AddonKindHasBackupProducer[\s\S]*?case (.*):/.exec(src)?.[1] ?? "";
+    expect([...BACKUP_KINDS].sort()).toEqual([...kinds.matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort());
+  });
+  it("says so for every other kind", () => {
+    expect(noBackupNote("clickhouse")).toMatch(/Not backed up/);
+    expect(noBackupNote("mysql")).toBeUndefined();
+    expect(backupNowState({ ...pg({ backup: { schedule: "0 3 * * *" } }), spec: { project: "p", kind: "mysql", backup: { schedule: "0 3 * * *" } } } as KusoAddon, { canWrite: true, list: ok([]) }).enabled).toBe(true);
   });
 });
 
