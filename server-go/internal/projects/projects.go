@@ -123,6 +123,14 @@ type Service struct {
 	// (tests / servers without the addons package wired). Backed by
 	// addons.Service.CleanupInstanceAddon.
 	CleanupInstanceAddon func(ctx context.Context, project, addonShort string) error
+	// KeepAddonData (addons.Service.KeepData) readies an addon that a project
+	// delete removes with its data kept for a reattach.
+	KeepAddonData func(ctx context.Context, ns, project string, a *kube.KusoAddon)
+	// DropInstanceDatabase and PurgeRetainedDatabases (addons.Service) remove,
+	// for a delete with data, what the project has on shared servers: an
+	// addon's database, and those of addons deleted earlier.
+	DropInstanceDatabase   func(ctx context.Context, ns, project string, a *kube.KusoAddon) error
+	PurgeRetainedDatabases func(ctx context.Context, ns, project string) error
 
 	// DefaultPodResources returns the instance's default pod-size preset as
 	// a spec.resources map, applied by AddService when the request carries

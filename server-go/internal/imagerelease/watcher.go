@@ -228,7 +228,11 @@ func (w *Watcher) release(ctx context.Context, e *kube.KusoEnvironment) {
 			w.Logger.Error("imagerelease: promote", "env", e.Name, "err", err)
 			return
 		}
-		if moved && w.OnPromoted != nil {
+		if !moved {
+			w.Logger.Info("imagerelease: another image was deployed while the release ran; not promoted", "env", e.Name, "image", imageKey(e.Spec.PendingImage), "job", res.JobName)
+			return
+		}
+		if w.OnPromoted != nil {
 			w.OnPromoted(ctx, e, *e.Spec.PendingImage, e.Annotations[kube.AnnPendingBuild])
 		}
 		w.Logger.Info("imagerelease: promoted after release", "env", e.Name, "job", res.JobName)
@@ -305,13 +309,7 @@ func (w *Watcher) promote(ctx context.Context, ns, envName string, img *kube.Kus
 		if env.Spec.PendingImage == nil || imageKey(env.Spec.PendingImage) != imageKey(img) {
 			return errPendingMoved
 		}
-		env.Spec.Image = img
-		env.Spec.PendingImage = nil
-		kube.StampPromotedAt(env, time.Now())
-		if b := env.Annotations[kube.AnnPendingBuild]; b != "" {
-			env.Annotations[kube.AnnPromotedBuild] = b
-			delete(env.Annotations, kube.AnnPendingBuild)
-		}
+		kube.PromotePending(env, time.Now())
 		delete(env.Annotations, AnnFailedImage)
 		delete(env.Annotations, AnnFailedAttempts)
 		delete(env.Annotations, AnnFailedAt)

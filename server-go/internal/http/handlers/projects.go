@@ -1240,7 +1240,10 @@ func (h *ProjectsHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		// pages someone immediately.
 		msg := fmt.Sprintf("deleted project %q", project)
 		if opts.PurgeData {
-			msg += " (PVCs purged)"
+			msg += " with its data"
+		}
+		if len(warnings) > 0 {
+			msg += "; left behind: " + strings.Join(warnings, "; ")
 		}
 		h.Audit.Log(ctx, audit.Entry{
 			User:     auditUser(ctx),

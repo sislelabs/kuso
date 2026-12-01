@@ -108,6 +108,9 @@ func applyPITR(ctx context.Context, kc *kube.Client, check pitrChecker, rows []A
 			r.Covered, r.SecretPresent, r.Unprotected = true, true, false
 			r.LastSuccessAt = p.LastArchivedAt
 			r.Detail = "no scheduled dump; point-in-time recovery is on"
+		} else if r.Unprotected && v.State == pitr.StateArchiving {
+			r.Unprotected = false
+			r.Detail += "; point-in-time recovery is on"
 		}
 		if !v.Healthy {
 			r.Healthy = false

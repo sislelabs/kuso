@@ -24,7 +24,9 @@ func (s stubPreviewDB) EnsurePRAddons(context.Context, string, int, string) ([]s
 	return conns, s.pairs, nil
 }
 
-func (stubPreviewDB) DeletePRAddons(context.Context, string, int) error { return nil }
+func (stubPreviewDB) DeletePRAddons(context.Context, string, int, func(context.Context) bool) error {
+	return nil
+}
 
 const prOpened7 = `{
 	"action": "opened",

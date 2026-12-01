@@ -131,12 +131,33 @@ func printDeployed(project, verb, output string) func(*resty.Response, error) er
 		if err := json.Unmarshal(resp.Body(), &out); err != nil {
 			return fmt.Errorf("decode response: %w", err)
 		}
+		rolloutWant = &out
 		if output == "json" {
 			return jsonOut(out)
 		}
 		fmt.Print(deployedLines(project, verb, out))
 		return nil
 	}
+}
+
+// rolloutWant is what this command deployed. A wait that ends on another
+// image has not seen it serve: a newer deploy took its place.
+var rolloutWant *kusoApi.DeployImageResult
+
+// supersededBy is the image env runs instead of want, "" when it runs want or
+// want still waits for its release hook.
+func supersededBy(env map[string]any, want *kusoApi.DeployImageResult) string {
+	spec := mapAt(env, "spec")
+	img := mapAt(spec, "image")
+	ref := asString(img["repository"]) + ":" + asString(img["tag"])
+	digest := asString(img["digest"])
+	if want == nil || asString(img["tag"]) == "" || len(mapAt(spec, "pendingImage")) > 0 {
+		return ""
+	}
+	if ref == want.Image && (digest == "" || want.Digest == "" || digest == want.Digest) {
+		return ""
+	}
+	return ref
 }
 
 func deployedLines(project, verb string, out kusoApi.DeployImageResult) string {

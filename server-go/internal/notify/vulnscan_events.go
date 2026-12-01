@@ -103,6 +103,18 @@ func VulnScanFailed(o VulnOwner, imageRef, msg string) Event {
 	}
 }
 
+// VulnScanOverdue: nightly scanning as a whole has stopped.
+func VulnScanOverdue(msg string) Event {
+	return Event{
+		Type:        EventScanFailed,
+		Title:       "⚠ Vulnerability scanning has stopped",
+		Description: msg,
+		Body:        msg,
+		URL:         "/settings/vulnerabilities",
+		Severity:    "warn",
+	}
+}
+
 // VulnBaselineComplete summarises the first-ever sweep, whose findings
 // are recorded as known instead of alerted owner by owner.
 func VulnBaselineComplete(images, withFixableCritical int) Event {

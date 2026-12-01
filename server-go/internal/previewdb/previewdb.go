@@ -650,7 +650,10 @@ func isPRClone(a *kube.KusoAddon, prLabel, suffix string) bool {
 // the name suffix alone, or a real addon named e.g. "events-pr-2" would
 // be dropped when PR #2 closes. Helm-operator's uninstall finalizer drops
 // the StatefulSet + PVCs.
-func (c *Cloner) DeletePRAddons(ctx context.Context, project string, prNumber int) error {
+//
+// closed is asked before each clone: one delete can take seconds, and a PR
+// reopened meanwhile has adopted the clones that are left.
+func (c *Cloner) DeletePRAddons(ctx context.Context, project string, prNumber int, closed func(context.Context) bool) error {
 	if c == nil || c.Addons == nil {
 		return nil
 	}
@@ -666,6 +669,10 @@ func (c *Cloner) DeletePRAddons(ctx context.Context, project string, prNumber in
 		short := addons.ShortName(project, a.Name)
 		if !isPRClone(a, prLabel, suffix) {
 			continue
+		}
+		if closed != nil && !closed(ctx) {
+			c.Logger.Info("PR reopened during its teardown: remaining clones kept", "project", project, "pr", prNumber, "addon", short)
+			return firstErr
 		}
 		cloneFQN := a.Name
 		if err := c.Addons.Delete(ctx, project, short); err != nil {

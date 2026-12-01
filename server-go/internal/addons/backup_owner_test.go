@@ -40,14 +40,14 @@ func ownerOf(t *testing.T, s *Service, ns, name string) kube.BackupOwner {
 	return kube.BackupOwnerOf(a)
 }
 
-// A reattach within the project that deleted the addon keeps its backups;
-// one an admin forces for another project's data does not.
+// A reattach keeps the addon's backups: within the project that deleted it,
+// and when an admin vouches that an earlier project's data is this one's.
 func TestReattach_KeepsBackups(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		uid  types.UID
 		want bool
-	}{{"same project", "u1", true}, {"another project of that name", "u2", false}} {
+	}{{"same project", "u1", true}, {"another project of that name", "u2", true}} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
 			s := fakeService(t, seedProjUID("alpha", "u1"), typedSeed(kube.GVRAddons, "KusoAddon", &kube.KusoAddon{

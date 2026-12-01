@@ -10,6 +10,13 @@ type AddonUpgradeRequest struct {
 	Variant     *string `json:"variant,omitempty"`
 	Size        *string `json:"size,omitempty"`
 	StorageSize *string `json:"storageSize,omitempty"`
+	AddonReplace
+}
+
+// AddonReplace allows a copy into an addon that holds data of its own.
+type AddonReplace struct {
+	ConfirmReplace string `json:"confirmReplace,omitempty"`
+	SkipSnapshot   bool   `json:"skipSnapshot,omitempty"`
 }
 
 func upgradePath(project, addon string) string {
@@ -28,8 +35,11 @@ func (k *KusoClient) StartAddonUpgrade(project, addon string, req AddonUpgradeRe
 }
 
 // SwitchAddonUpgrade moves every service to the new addon.
-func (k *KusoClient) SwitchAddonUpgrade(project, addon string) (*resty.Response, error) {
-	k.client.SetBody(map[string]string{"confirm": addon})
+func (k *KusoClient) SwitchAddonUpgrade(project, addon string, replace AddonReplace) (*resty.Response, error) {
+	k.client.SetBody(struct {
+		Confirm string `json:"confirm"`
+		AddonReplace
+	}{addon, replace})
 	return k.client.Post(upgradePath(project, addon) + "/switch")
 }
 

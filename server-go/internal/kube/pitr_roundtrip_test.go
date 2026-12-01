@@ -761,8 +761,8 @@ func TestPITR_Gaps_Docker(t *testing.T) {
 	l.waitBase(g3)
 	l.waitArchived(l.dbNow())
 
-	// An archived segment vanishes from the bucket: the audit at the next
-	// start marks the chain broken and begins again.
+	// An archived segment vanishes from the bucket: the next start marks the
+	// chain broken and begins again.
 	start := jsonField(l.obj(g3+"/base/"+l.bases(g3)[0]+".json"), "startWAL")
 	l.sql(`INSERT INTO t (v) VALUES ('after the base')`)
 	l.sql(`SELECT pg_switch_wal()`)
@@ -779,7 +779,19 @@ func TestPITR_Gaps_Docker(t *testing.T) {
 	l.must("kill", "-s", "KILL", fmt.Sprintf("%s-wal%d", l.id, l.n))
 	l.archiver()
 	l.waitFor("broken.json", func() bool { return jsonField(l.obj(g3+"/broken.json"), "missing") == victim })
-	l.waitFor("a new generation after the hole", func() bool { return len(l.gens()) == 4 })
+	l.waitFor("a new generation after the hole", func() bool { gens = l.gens(); return len(gens) == 4 })
+
+	// And when it was the newest one, which leaves no hole in the listing.
+	g4 := gens[3]
+	l.waitBase(g4)
+	l.waitArchived(l.dbNow())
+	l.must("kill", "-s", "KILL", fmt.Sprintf("%s-wal%d", l.id, l.n))
+	victim = jsonField(l.obj(g4+"/watermark.json"), "wal")
+	l.mc("mc rm -q s3/backups/" + pitrPrefix + "/" + g4 + "/wal/" + victim + " >/dev/null")
+	l.sql(`SELECT pg_switch_wal()`)
+	l.archiver()
+	l.waitFor("broken.json after the newest segment went", func() bool { return jsonField(l.obj(g4+"/broken.json"), "missing") == victim })
+	l.waitFor("a new generation after the lost end", func() bool { return len(l.gens()) == 5 })
 }
 
 // Retention keeps the newest base older than the cutoff and everything it

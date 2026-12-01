@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"kuso/pkg/kusoApi"
 )
 
 func envsJSON(t *testing.T, statuses ...string) string {
@@ -15,6 +17,41 @@ func envsJSON(t *testing.T, statuses ...string) string {
 		envs = append(envs, `{"metadata":{"name":"p-web-production","labels":{"kuso.sislelabs.com/env":"production"}},"spec":{"service":"p-web","kind":"production"},"status":`+s+`}`)
 	}
 	return "[" + strings.Join(envs, ",") + "]"
+}
+
+// A deploy that another one replaced is not the one being served.
+func TestWaitRollout_ComparesTheImage(t *testing.T) {
+	env := func(image, pending string) string {
+		return `[{"metadata":{"labels":{"kuso.sislelabs.com/env":"production"}},"spec":{"service":"p-web","kind":"production","image":` + image + pending + `},"status":{"state":"running"}}]`
+	}
+	const v1, v2 = `{"repository":"r","tag":"v1"}`, `{"repository":"r","tag":"v2","digest":"sha256:2"}`
+	for name, c := range map[string]struct {
+		polls []string
+		ok    bool
+	}{
+		"its own":              {[]string{env(v2, "")}, true},
+		"stale first read":     {[]string{env(v1, ""), env(v2, "")}, true},
+		"still behind a hook":  {[]string{strings.Replace(env(v1, `,"pendingImage":`+v2), `"running"`, `"running","rolloutPending":"applying"`, 1), env(v2, "")}, true},
+		"replaced":             {[]string{env(v1, "")}, false},
+		"same tag, other push": {[]string{env(`{"repository":"r","tag":"v2","digest":"sha256:9"}`, "")}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fakeClock(t)
+			rolloutWant = &kusoApi.DeployImageResult{Image: "r:v2", Digest: "sha256:2"}
+			t.Cleanup(func() { rolloutWant = nil })
+			var script []scriptedResp
+			for _, p := range c.polls {
+				script = append(script, scriptedResp{200, p})
+			}
+			scriptedServer(t, script)
+			var err error
+			captureStdout(t, func() { err = waitRollout("p", []string{"web"}, []string{"production"}, 5*time.Minute) })
+			var re *rolloutError
+			if c.ok && err != nil || !c.ok && (!errors.As(err, &re) || re.state != "superseded") {
+				t.Fatalf("err = %v", err)
+			}
+		})
+	}
 }
 
 func TestWaitRollout(t *testing.T) {

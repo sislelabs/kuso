@@ -548,16 +548,26 @@ func (s *Service) CreateEnvGroup(ctx context.Context, project string, req Create
 		// resolve which shared server to drop the DB on. Deleting the CR first
 		// would leave it unable to build the admin DSN (conn-secret still gets
 		// cleaned, but the DB/role would orphan).
+		left := map[string]bool{}
 		for _, short := range provisionedInstanceAddons {
 			if s.CleanupInstanceAddon != nil {
 				if err := s.CleanupInstanceAddon(ctx, project, short); err != nil {
 					rbFail("InstanceAddon", short, err)
+					left[project+"-"+short] = true
 				}
 			}
 		}
 		for _, n := range createdAddons {
 			if err := s.Kube.DeleteKusoAddon(ctx, ns, n); err != nil && !apierrors.IsNotFound(err) {
 				rbFail("KusoAddon", n, err)
+				continue
+			}
+			// The preflight made sure nothing of that name was there before.
+			if left[n] {
+				continue
+			}
+			for _, err := range s.reclaimCloneAddonData(ctx, ns, n) {
+				rbFail("CloneAddonData", n, err)
 			}
 		}
 		return errors.Join(errs...)
@@ -1281,6 +1291,7 @@ func (s *Service) DeleteEnvGroup(ctx context.Context, project, name string) erro
 	// are collected and surfaced instead of `_ =`-swallowed.
 	for i := range addonList.Items {
 		n := addonList.Items[i].GetName()
+		kept := false
 		// Instance-shared addons (spec.useInstanceAddon) back a per-project
 		// DB + login role + <addon>-conn secret on a shared server that
 		// DeleteKusoAddon does NOT reclaim (the CR alone owns none of it).
@@ -1296,12 +1307,15 @@ func (s *Service) DeleteEnvGroup(ctx context.Context, project, name string) erro
 				slog.Warn("env-group delete: instance addon cleanup failed; DB/role/conn-secret may be orphaned on the shared server",
 					"project", project, "group", name, "ns", ns, "kind", "InstanceAddon", "name", short, "err", cerr)
 				cleanupErrs = append(cleanupErrs, fmt.Errorf("instance addon cleanup %s: %w", short, cerr))
+				kept = true
 			}
 		}
 		if err := s.Kube.DeleteKusoAddon(ctx, ns, n); err != nil && !apierrors.IsNotFound(err) {
 			return fmt.Errorf("delete addon %s: %w", n, err)
 		}
-		cleanupErrs = append(cleanupErrs, s.reclaimCloneAddonData(ctx, ns, n)...)
+		if !kept {
+			cleanupErrs = append(cleanupErrs, s.reclaimCloneAddonData(ctx, ns, n)...)
+		}
 	}
 
 	if len(cleanupErrs) > 0 {

@@ -38,6 +38,11 @@ const (
 	baselineKey     = "vulnscan.baseline"
 	baselinePending = "pending"
 	baselineDone    = "done"
+
+	// overdueAfter: one missed nightly sweep plus slack. overdueKey holds
+	// what the last overdue alert was about, so it goes out once.
+	overdueAfter = 50 * time.Hour
+	overdueKey   = "vulnscan.overdueAlerted"
 )
 
 // Disabled is the KUSO_VULNSCAN_DISABLED kill switch. main.go gates
@@ -125,6 +130,9 @@ func (s *Sweeper) Tick(ctx context.Context) {
 			s.log().Info("vulnscan: nightly sweep queued scans", "queued", n)
 		}
 	}
+	if err := s.alertOverdue(ctx); err != nil {
+		s.log().Warn("vulnscan: overdue check", "err", err)
+	}
 	if err := s.AlertNew(ctx, settings); err != nil {
 		s.log().Warn("vulnscan: alert pass", "err", err)
 	}
@@ -133,6 +141,42 @@ func (s *Sweeper) Tick(ctx context.Context) {
 			s.log().Warn("vulnscan: addon image updates", "err", err)
 		}
 	}
+}
+
+// alertOverdue says once that scanning has stopped: a sweep that fails every
+// night or a queue nothing works through leaves the last results standing,
+// and those still read like today's.
+func (s *Sweeper) alertOverdue(ctx context.Context) error {
+	if s.Notify == nil {
+		return nil
+	}
+	last, err := s.lastSweep(ctx)
+	if err != nil || last.IsZero() {
+		return err
+	}
+	queued, err := s.DB.OldestQueuedVulnScan(ctx)
+	if err != nil {
+		return err
+	}
+	msg, mark := "", ""
+	switch now := s.now(); {
+	case now.Sub(last) > overdueAfter:
+		mark = "sweep " + last.UTC().Format(time.RFC3339)
+		msg = "The nightly image scan has not run since " + last.UTC().Format(time.RFC3339) + ", so the scan results are from then. See the kuso-server log for the error."
+	case !queued.IsZero() && now.Sub(queued) > overdueAfter:
+		mark = "queue " + queued.UTC().Format(time.RFC3339)
+		msg = "Image scans have been waiting since " + queued.UTC().Format(time.RFC3339) + " and none has started, so the scan results are older than that. See the scan Jobs and the kuso-server log."
+	}
+	alerted, err := s.DB.GetSetting(ctx, overdueKey)
+	if err != nil || alerted == mark {
+		return err
+	}
+	if msg != "" {
+		if err := s.Notify.EmitDurable(notify.VulnScanOverdue(msg)); err != nil {
+			return err
+		}
+	}
+	return s.DB.SetSetting(ctx, overdueKey, mark, "vulnscan")
 }
 
 // sweepDue: no sweep since the latest hourUTC boundary. Anchoring on the

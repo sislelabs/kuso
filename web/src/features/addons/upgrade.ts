@@ -32,6 +32,16 @@ export type AddonUpgrade = {
   services?: string[];
   warnings?: string[];
   blockers: string[];
+  // Services wrote to the new addon after a switch; another copy erases that.
+  holdsData?: boolean;
+  // The backup Job the next step waits for.
+  snapshot?: string;
+};
+
+// Allows a copy into an addon that holds data of its own.
+export type UpgradeReplace = {
+  confirmReplace?: string;
+  skipSnapshot?: boolean;
 };
 
 export type StartUpgradeBody = {
@@ -39,7 +49,7 @@ export type StartUpgradeBody = {
   to?: string;
   variant?: string;
   storageSize?: string;
-};
+} & UpgradeReplace;
 
 const base = (project: string, addon: string) =>
   `/api/projects/${encodeURIComponent(project)}/addons/${encodeURIComponent(addon)}/upgrade`;
@@ -59,8 +69,8 @@ export async function getUpgrade(project: string, addon: string): Promise<AddonU
 export const startUpgrade = (project: string, addon: string, body: StartUpgradeBody) =>
   api<AddonUpgrade>(base(project, addon), { method: "POST", body });
 
-export const switchUpgrade = (project: string, addon: string) =>
-  api<AddonUpgrade>(`${base(project, addon)}/switch`, { method: "POST", body: { confirm: addon } });
+export const switchUpgrade = (project: string, addon: string, replace: UpgradeReplace = {}) =>
+  api<AddonUpgrade>(`${base(project, addon)}/switch`, { method: "POST", body: { confirm: addon, ...replace } });
 
 export const rollbackUpgrade = (project: string, addon: string) =>
   api<AddonUpgrade>(`${base(project, addon)}/rollback`, { method: "POST", body: { confirm: addon } });

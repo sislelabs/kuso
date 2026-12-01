@@ -154,8 +154,8 @@ func (r *volumeReader) judge(ctx context.Context, project string, env *kube.Kuso
 	verdict := judgeCronJob(cj, jobs, time.Now())
 	if !verdict.lastSuccess.IsZero() {
 		st.LastSuccessAt = verdict.lastSuccess.UTC().Format(time.RFC3339)
-		st.Unprotected = false
 	}
+	st.Unprotected = !verdict.everSucceeded
 	st.Healthy = verdict.problem == ""
 	st.Detail = verdict.problem
 	if st.Healthy && st.Unprotected {

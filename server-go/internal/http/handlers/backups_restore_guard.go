@@ -115,6 +115,16 @@ func (h *BackupsHandler) startPreRestoreSnapshot(ctx context.Context, ns string,
 	return created, since, "", nil
 }
 
+// SnapshotAddon runs an addon's scheduled backup now. It returns the Job, or
+// why there can't be one.
+func (h *BackupsHandler) SnapshotAddon(ctx context.Context, ns string, a *kube.KusoAddon) (string, string, error) {
+	job, _, why, err := h.startPreRestoreSnapshot(ctx, ns, a)
+	if err != nil || job == nil {
+		return "", strings.TrimPrefix(why, "no pre-restore snapshot: "), err
+	}
+	return job.Name, "", nil
+}
+
 // snapshotWaitShell blocks until the pre-restore snapshot's manifest for
 // SNAP_SERIES (the name after the stamp, e.g. ".db-orders.sql.gz.manifest.json")
 // stamped at or after SNAP_SINCE appears under SNAP_PREFIX. A postgres run
