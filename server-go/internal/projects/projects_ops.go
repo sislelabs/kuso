@@ -677,6 +677,7 @@ func (s *Service) DeleteWithOptions(ctx context.Context, name string, opts Delet
 	// a project-label-only PVC list would miss every StatefulSet
 	// data PVC.
 	var deletedAddons, deletedPostgres []string
+	keptConns := map[string]bool{}
 	if addonsList, lerr := s.Kube.ListKusoAddons(ctx, ns); lerr != nil {
 		return fmt.Errorf("list addons: %w", lerr)
 	} else {
@@ -690,6 +691,18 @@ func (s *Service) DeleteWithOptions(ctx context.Context, name string, opts Delet
 			}
 			if cerr := s.cleanupInstanceClone(ctx, name, a.Name, a.Labels, a.Spec.UseInstanceAddon); cerr != nil {
 				cleanupFail("InstanceAddon", a.Name, cerr)
+				keptConns[a.Name+"-conn"] = true
+			}
+			switch {
+			case isEnvClone(a.Labels):
+			case !opts.PurgeData && s.KeepAddonData != nil:
+				s.KeepAddonData(ctx, ns, name, &a)
+			case opts.PurgeData && s.DropInstanceDatabase != nil:
+				if derr := s.DropInstanceDatabase(ctx, ns, name, &a); derr != nil {
+					// Its conn Secret leads an operator to the database.
+					keptConns[a.Name+"-conn"] = true
+					cleanupFail("InstanceDatabase", a.Name, derr)
+				}
 			}
 			if derr := s.Kube.DeleteKusoAddon(ctx, ns, a.Name); derr != nil && !apierrors.IsNotFound(derr) {
 				return fmt.Errorf("delete addon %s: %w", a.Name, derr)
@@ -697,7 +710,7 @@ func (s *Service) DeleteWithOptions(ctx context.Context, name string, opts Delet
 			// A clone goes with its env even without PurgeData: a recreated
 			// project's same-named env group would otherwise mount the old
 			// clone's PVC with its kept, matching password.
-			if isEnvClone(a.Labels) {
+			if isEnvClone(a.Labels) && !keptConns[a.Name+"-conn"] {
 				for _, rerr := range s.reclaimCloneAddonData(ctx, ns, a.Name) {
 					cleanupFail("CloneAddonData", a.Name, rerr)
 				}
@@ -743,6 +756,11 @@ func (s *Service) DeleteWithOptions(ctx context.Context, name string, opts Delet
 		var rerr error
 		if retained, rerr = s.retainedAddonData(ctx, name, ns, deletedAddons, cleanupFail); rerr != nil {
 			return fmt.Errorf("purge-data: %w", rerr)
+		}
+		if s.PurgeRetainedDatabases != nil {
+			if derr := s.PurgeRetainedDatabases(ctx, ns, name); derr != nil {
+				cleanupFail("InstanceDatabase", "of addons deleted earlier", derr)
+			}
 		}
 	}
 	// Project-scoped Secrets created imperatively by kuso-server (NOT by
@@ -797,6 +815,9 @@ func (s *Service) DeleteWithOptions(ctx context.Context, name string, opts Delet
 				if sec.Annotations["helm.sh/resource-policy"] == "keep" && !opts.PurgeData {
 					continue
 				}
+				if keptConns[sec.Name] {
+					continue
+				}
 				// Backup keys survive even a purge: --purge-data removes the
 				// cluster's copy of the data, not the dumps already in the
 				// bucket, and those are unreadable without their key.
@@ -813,6 +834,9 @@ func (s *Service) DeleteWithOptions(ctx context.Context, name string, opts Delet
 		// deleted, in case one lost its project label.
 		if opts.PurgeData {
 			for _, a := range deletedAddons {
+				if keptConns[a+"-conn"] {
+					continue
+				}
 				if derr := s.Kube.Clientset.CoreV1().Secrets(ns).
 					Delete(ctx, a+"-conn", metav1.DeleteOptions{}); derr != nil && !apierrors.IsNotFound(derr) {
 					return fmt.Errorf("delete addon conn secret %s-conn: %w", a, derr)

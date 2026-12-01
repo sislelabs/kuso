@@ -219,7 +219,7 @@ kuso project addon retained <project>
 kuso project addon reattach <project> <addon> --confirm <addon>
 ```
 
-The Add addon dialog lists the same. kuso records the addon's settings when it is deleted, so it returns with the same engine version, size, database and backup schedule. Services have to subscribe again, public TCP stays off, and the older backups are listed again. If the settings or the project can't be matched, an instance admin [adopts](#adopting-older-backups) them. It takes a project admin. An instance admin is needed for an addon deleted before kuso recorded its settings, which also needs `--version`, and for data left by an earlier project of the same name. With `--purge-data` there is nothing left to bring back; add the addon again, adopt its backups and restore one.
+The Add addon dialog lists the same. kuso records the addon's settings when it is deleted, so it returns with the same engine version, size, database and backup schedule. Services have to subscribe again, public TCP stays off, and the older backups are listed again. It takes a project admin. An instance admin is needed for data left by an earlier project of the same name (deleting a project keeps its addons' data and settings the same way), and for an addon deleted before kuso recorded its settings, which also needs `--version` and comes back with the default backup schedule. An admin's reattach brings the older backups along too. With `--purge-data` there is nothing left to bring back; add the addon again, adopt its backups and restore one.
 
 ### Point-in-time recovery (Postgres)
 

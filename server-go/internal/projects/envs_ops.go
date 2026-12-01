@@ -453,12 +453,15 @@ func (s *Service) deleteEnvironmentWith(ctx context.Context, project, env string
 				for i := range addonList.Items {
 					name := addonList.Items[i].GetName()
 					inst, _, _ := unstructured.NestedString(addonList.Items[i].Object, "spec", "useInstanceAddon")
-					if cerr := s.cleanupInstanceClone(ctx, project, name, addonList.Items[i].GetLabels(), inst); cerr != nil {
+					cerr := s.cleanupInstanceClone(ctx, project, name, addonList.Items[i].GetLabels(), inst)
+					if cerr != nil {
 						cleanupFail("InstanceAddon", name, cerr)
 					}
 					if derr := s.Kube.DeleteKusoAddon(ctx, ns, name); derr != nil && !apierrors.IsNotFound(derr) {
 						cleanupFail("KusoAddon", name, derr)
-					} else {
+					} else if cerr == nil {
+						// A database left on the shared server keeps the conn
+						// Secret that leads to it.
 						deletedCloneAddons = append(deletedCloneAddons, name)
 					}
 				}
