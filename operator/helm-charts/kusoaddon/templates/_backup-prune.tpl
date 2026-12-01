@@ -110,7 +110,8 @@ into another addon drop the "-- kuso-globals" ones (pgOwnershipFilterShell).
 A statement the restoring role may not run only warns. Roles need a superuser
 conn role, the only kind that can make them. Not for the instance server,
 whose tenant roles kuso-server makes.
-default_transaction_read_only is an upgrade's freeze, not the app's setting.
+default_transaction_read_only is an upgrade's freeze, not the app's setting,
+and a preload library the new server lacks would fail every login.
 */ -}}
 {{- define "kusoaddon.pgGlobalsFn" -}}
 pg_globals() { # database
@@ -124,10 +125,10 @@ app AS (
 settings AS (
   SELECT s.setdatabase, s.setrole, split_part(c, '=', 1) AS name, substr(c, strpos(c, '=') + 1) AS val
   FROM pg_db_role_setting s, unnest(s.setconfig) AS c
-  WHERE s.setdatabase IN (0, (SELECT oid FROM pg_database WHERE datname = current_database())) AND split_part(c, '=', 1) <> 'default_transaction_read_only'),
+  WHERE s.setdatabase IN (0, (SELECT oid FROM pg_database WHERE datname = current_database())) AND split_part(c, '=', 1) <> 'default_transaction_read_only' AND c !~ '^[a-z_]*preload_libraries='),
 quoted AS (
   SELECT setdatabase, setrole, format('SET %I TO %s', name,
-    CASE WHEN val = '' THEN '''''' WHEN name IN ('search_path', 'temp_tablespaces', 'session_preload_libraries', 'local_preload_libraries') THEN val ELSE quote_literal(val) END) AS setting
+    CASE WHEN val = '' THEN '''''' WHEN name IN ('search_path', 'temp_tablespaces') THEN val ELSE quote_literal(val) END) AS setting
   FROM settings),
 stmts(ord, tag, guard, stmt) AS (
   SELECT 1, 'globals', format('NOT EXISTS (SELECT FROM pg_roles WHERE rolname = %L)', rolname), quote_literal(format('CREATE ROLE %I WITH %s %s %s %s %s %s %s CONNECTION LIMIT %s%s%s', rolname,

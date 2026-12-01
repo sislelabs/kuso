@@ -107,6 +107,16 @@ GRANT CREATE ON DATABASE app TO "rep'orting"; CREATE FUNCTION f() RETURNS int LA
 		t.Errorf("restored into another addon: %s", got)
 	}
 
+	// A drill restores on the live server and must leave its roles alone.
+	sql("new", "app", `CREATE DATABASE drill`)
+	p, _ := backup.NewDefaultRegistry().For("postgres")
+	if out, err := inImage("new", p.RestoreScript(), dump(".sql.gz"), "POSTGRES_DB=drill", "RESTORE_NO_GLOBALS=1"); err == nil || !strings.Contains(out, "does not exist") {
+		t.Errorf("drill of a dump granting to a missing role: %v\n%s", err, out)
+	}
+	if got := sql("new", "app", `SELECT count(*) FROM pg_roles WHERE rolname LIKE 'rep%'`); got != "0" {
+		t.Errorf("the drill made roles on the live server")
+	}
+
 	restore(dump(".sql.gz"))
 	for q, want := range map[string]string{
 		`SELECT count(*) FROM orders`:               "2",
@@ -130,11 +140,15 @@ GRANT CREATE ON DATABASE app TO "rep'orting"; CREATE FUNCTION f() RETURNS int LA
 	// The large objects bring their own BEGIN/COMMIT; a failure after them must
 	// still roll everything back.
 	sql("new", "app", `UPDATE orders SET v = 'live'`)
-	p, _ := backup.NewDefaultRegistry().For("postgres")
 	if out, err := inImage("new", `cd /store/backups/alpha/alpha-pg && { openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 -md sha256 -pass env:BACKUP_ENCRYPTION_KEY -in "/store/backups/${KEY}" | gunzip -c; echo 'SELECT 1/0;'; } | gzip > bad.sql.gz
 export KEY=alpha/alpha-pg/bad.sql.gz
 `+p.RestoreScript(), dump(".sql.gz"), "ALLOW_UNVERIFIED=1"); err == nil {
 		t.Errorf("a failing dump was restored:\n%s", out)
+	}
+	if out, err := inImage("new", `cd /store/backups/alpha/alpha-pg && openssl enc -d -aes-256-cbc -pbkdf2 -iter 100000 -md sha256 -pass env:BACKUP_ENCRYPTION_KEY -in "/store/backups/${KEY}" | head -c 900 > cut.sql.gz
+export KEY=alpha/alpha-pg/cut.sql.gz
+`+p.RestoreScript(), dump(".sql.gz"), "ALLOW_UNVERIFIED=1"); err == nil || !strings.Contains(out, "truncated") {
+		t.Errorf("a truncated dump: %v\n%s", err, out)
 	}
 	if got := sql("new", "app", `SELECT string_agg(DISTINCT v, ',') FROM orders`); got != "live" {
 		t.Errorf("a failed restore left %q, want the live rows", got)

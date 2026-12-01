@@ -106,6 +106,8 @@ If you're using external managed Postgres, point-in-time recovery from the provi
 
 You need a fresh `install.sh` run on a new box, then a `kuso restore` of the last good snapshot.
 
+Download the newest dump, `state` archive and key bundle from the old bucket before anything else, and create the `kuso-postgres-backup` Secret on the new cluster last, after step 5. With that Secret in place the new, still empty cluster uploads its own dump and archive within an hour and overwrites today's `daily` and `weekly` slots. A different `KUSO_BACKUP_PREFIX` avoids that too.
+
 1. Provision a new host. Point your DNS at it (or update DNS first and wait for propagation).
 2. Run `install.sh` exactly as you did the first time. The installer is idempotent on a fresh box; it'll build a clean cluster.
 3. Before letting any user log in, restore the database. `cp-key` is the control-plane backup key from your exported bundle:
@@ -158,13 +160,28 @@ For warm-spare DR (faster than re-running install), point `kuso-postgres-conn` a
 
 HA Postgres addons (CNPG-backed `KusoAddon.spec.ha = true`) get the same scheduled `pg_dump` job, pointed at the `<addon>-rw` primary Service. No CNPG/barman backup is configured for them; see `docs/ADDON_HA.md`.
 
+### What an addon backup holds
+
+| Kind | In the backup | Not in it |
+| --- | --- | --- |
+| Postgres | Every database on the addon (each under its own key), large objects, sequences, extra roles with their passwords, grants and settings, each database's `ALTER DATABASE ... SET` | Preload-library settings, `REVOKE`s on the database itself. External: only the database the connection string names. Without a superuser (HA, instance-shared, newer addons) there are no extra roles to save |
+| MySQL | The addon's database and any other its user was granted, with routines, events, triggers, views | Users and grants (the app user can't make any) |
+| MongoDB | Every database, indexes, views, time series, users, custom roles | kuso's own user |
+| Redis, Valkey | Every key in every database with its expiry, stream groups, functions, vector sets | `ACL` users and `CONFIG SET`, which a pod restart drops as well |
+| S3 | Every bucket's current objects with their headers and `x-amz-meta-*`. Snapshots taken before this was added have no headers | Object tags, older versions, bucket policies, lifecycle rules, MinIO users |
+| ClickHouse, Redpanda, NATS, RabbitMQ, Meilisearch, Mailpit | Nothing. kuso has no backup for these | Everything |
+
+For the last row the Add dialog, `kuso project addon add`, the addon page and `kuso backup health` all say so. Keep a copy with the engine's own tools (`BACKUP TABLE` in ClickHouse, `rpk`, `nats stream backup`, `rabbitmqctl export_definitions`, Meilisearch dumps).
+
+A per-database dump (`<stamp>.db-<name>.sql.gz`) goes back into the database of that name; Postgres creates it when it is missing. Roles are only made when missing, and only by a restore into the same addon: `--into` leaves the source's roles, grants and MongoDB users behind.
+
 ### Restoring over a database that has moved on (Postgres)
 
 A dump drops and re-creates what it contains. If a migration has added a table, view or foreign key since, the restore can't drop the old table under it: it fails and changes nothing. If nothing depends on the old objects, the newer ones stay behind. `--replace` (a checkbox in the restore dialog) empties the database first, in the same transaction, so you get exactly the dump or no change at all. Extensions stay. `--into <empty addon>` is the other way out.
 
 ### MySQL and MongoDB
 
-A restore replaces every table or collection the dump holds and leaves the ones it doesn't. Anything a later migration added is still there afterwards. For exactly the dump, restore into an empty addon with `--into`. Neither is atomic: a restore that dies halfway leaves part of the data, and running it again fixes it.
+A restore replaces every table or collection the dump holds and leaves the ones it doesn't. A MongoDB backup holds every database of the addon, so a restore replaces the collections of all of them; `--into` puts the source's own database under the destination's name and keeps the other names. Anything a later migration added is still there afterwards. For exactly the dump, restore into an empty addon with `--into`. Neither is atomic: a restore that dies halfway leaves part of the data, and running it again fixes it.
 
 ### Redis and Valkey
 
