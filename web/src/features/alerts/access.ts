@@ -11,12 +11,14 @@ type ProjectRole = "admin" | "editor" | "viewer";
 export interface AlertAccessSession {
   adminAll: boolean;
   projectRoles: Record<string, ProjectRole>;
+  // Off: alert rules watch production, so they take a project admin.
+  editorsMayEditProduction?: boolean;
 }
 
 export function canEditAlertProject(s: AlertAccessSession, project: string): boolean {
   if (s.adminAll) return true;
   const role = s.projectRoles[project];
-  return role === "admin" || role === "editor";
+  return role === "admin" || (role === "editor" && s.editorsMayEditProduction === true);
 }
 
 export function isClusterWideRule(rule: Pick<AlertRule, "project" | "kind">): boolean {

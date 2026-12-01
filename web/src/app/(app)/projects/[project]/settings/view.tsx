@@ -71,6 +71,7 @@ import {
 } from "@/components/service/overlay/settings/_primitives";
 import { friendlyApiError } from "@/features/projects/names";
 import { useCan, useCanOnProject, useProjectRole, Perms } from "@/features/auth/hooks";
+import { ProductionGateNote } from "@/components/shared/ProductionGateNote";
 
 const SAVED_FLASH_MS = 2500;
 const SECTION_LABEL: Record<ProjectSettingsSection, string> = {
@@ -292,6 +293,7 @@ export function ProjectSettingsView() {
         </nav>
 
         <div className="min-w-0 flex-1 space-y-6">
+          <ProductionGateNote project={projectName} />
           <SettingsSaveProvider value={saveApi}>
             <Section
               id="general"

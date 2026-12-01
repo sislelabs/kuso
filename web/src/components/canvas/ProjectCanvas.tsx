@@ -60,7 +60,7 @@ import { cn, serviceShortName } from "@/lib/utils";
 import { isProductionGroup } from "@/lib/env-group";
 import { cronsForEnv } from "@/features/projects/facts";
 import { buildTriggerMessage } from "@/features/services";
-import { useCanOnProject, Perms } from "@/features/auth";
+import { useCanOnProject, Perms, useProductionGate } from "@/features/auth";
 import {
   ExternalLink,
   ScrollText,
@@ -610,8 +610,13 @@ export function ProjectCanvas({
   // trigger/stop/delete/create controls that can only end in an
   // error toast. Mirrors permsForProjectRole in features/auth —
   // viewers get read-only, editors+ get the write set.
-  const canServicesWrite = useCanOnProject(project, Perms.ServicesWrite);
-  const canAddonsWrite = useCanOnProject(project, Perms.AddonsWrite);
+  const canvasEnv = useSearchParams()?.get("env") ?? "production";
+  const canDeploy = useCanOnProject(project, Perms.Deploy, canvasEnv);
+  const canServicesWrite = useCanOnProject(project, Perms.ServicesWrite, canvasEnv);
+  // Adding a service, addon or project cron writes what production shares.
+  const canCreate = useCanOnProject(project, Perms.ServicesWrite);
+  const gate = useProductionGate(project, canvasEnv);
+  const canAddonsWrite = useCanOnProject(project, Perms.AddonsWrite, canvasEnv);
   // Service crons/runs mount the service's secrets, so creating one is
   // admin-only (secrets:read) server-side.
   const canCreateJobs = useCanOnProject(project, Perms.SecretsRead);
@@ -620,7 +625,7 @@ export function ProjectCanvas({
   // items stay visible (discoverability) with a right-aligned hint
   // in the shortcut slot — the menu rows have no tooltip surface.
   const editorGate = (can: boolean) =>
-    can ? {} : { disabled: true, shortcut: "needs editor" };
+    can ? {} : { disabled: true, shortcut: gate || canServicesWrite ? "needs admin" : "needs editor" };
 
   // Keyboard on the canvas. "?" is global; the Canvas group is
   // registered so the help dialog lists these keys (CANVAS_SHORTCUTS).
@@ -801,7 +806,7 @@ export function ProjectCanvas({
         onSelectService?.(short, tab);
       } else if (e.key === "r") {
         e.preventDefault();
-        if (!canServicesWrite) {
+        if (!canDeploy) {
           toast.error("Redeploying requires editor access on this project");
           return;
         }
@@ -812,7 +817,7 @@ export function ProjectCanvas({
     return () => window.removeEventListener("keydown", onKey);
     // focusNode reads refs + boxes; boxes changes with nodes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [nodes, order, activeId, project, onSelectService, canServicesWrite]);
+  }, [nodes, order, activeId, project, onSelectService, canDeploy]);
 
   // Refit when the canvas box changes size (sidebar toggle, window
   // resize, the env banner appearing) — unless the user has panned or
@@ -900,7 +905,7 @@ export function ProjectCanvas({
     // an editor-level mutation. Fail fast with a clear message
     // instead of letting the setServiceEnv call 403.
     if (!canServicesWrite) {
-      toast.error("Connecting nodes requires editor access on this project");
+      toast.error(gate ?? "Connecting nodes requires editor access on this project");
       return;
     }
     const planResult = planConnection({
@@ -1034,8 +1039,8 @@ export function ProjectCanvas({
         id: "trigger",
         label: "Redeploy…",
         icon: RotateCcw,
-        shortcut: canServicesWrite ? "r" : undefined,
-        ...editorGate(canServicesWrite),
+        shortcut: canDeploy ? "r" : undefined,
+        ...editorGate(canDeploy),
         onSelect: () => setConfirmRedeploy(short),
       },
       // Crons + Runs deep-links. The service-overlay panels for both
@@ -1215,7 +1220,7 @@ export function ProjectCanvas({
         id: "add-service",
         label: "Add service",
         icon: Plus,
-        ...editorGate(canServicesWrite),
+        ...editorGate(canCreate),
         onSelect: () => {
           window.location.href = `/projects/${encodeURIComponent(project)}/services/new`;
         },
@@ -1224,7 +1229,7 @@ export function ProjectCanvas({
         id: "add-addon",
         label: "Add addon",
         icon: Plus,
-        ...editorGate(canAddonsWrite),
+        ...editorGate(canCreate),
         onSelect: () => setShowAddAddon(true),
       },
       {
@@ -1234,7 +1239,7 @@ export function ProjectCanvas({
         // Cron create/update/delete requires editor on the server
         // (crons.go requireProjectAccess Editor) — services:write is
         // the matching client-side capability.
-        ...editorGate(canServicesWrite),
+        ...editorGate(canCreate),
         onSelect: () => setShowAddCron(true),
       },
       { id: "sep1", kind: "separator" },
@@ -1294,8 +1299,8 @@ export function ProjectCanvas({
           Add, Reset layout and Compact before it walks into the nodes. */}
         <AddMenuPanel
           project={project}
-          canServicesWrite={canServicesWrite}
-          canAddonsWrite={canAddonsWrite}
+          canServicesWrite={canCreate}
+          canAddonsWrite={canCreate}
           onAddAddon={() => setShowAddAddon(true)}
           onAddCron={() => setShowAddCron(true)}
         />

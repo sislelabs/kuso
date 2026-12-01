@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { addCron, deleteCron, syncCron, useCronSource, useRunCronNow, useServiceCrons } from "@/features/services";
+import { addCron, deleteCron, syncCron, useCronSource, useRunCronNow, useServiceCrons, useCanChangeService } from "@/features/services";
 import { useCanOnProject, Perms } from "@/features/auth";
 import { ChevronRight, Clock, ExternalLink, Pencil, Play, Plus, Trash2, RefreshCw, X } from "lucide-react";
 import { toast } from "sonner";
@@ -26,6 +26,7 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import { StatusChip } from "@/components/ui/status-chip";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { ScrollX } from "@/components/ui/scroll-x";
+import { ProductionGateNote } from "@/components/shared/ProductionGateNote";
 
 interface Props {
   project: string;
@@ -52,7 +53,8 @@ export function ServiceCronsPanel({ project, service, env, runsHere, defaultAddi
   const qc = useQueryClient();
   // Delete/sync are editor-level; creating a service cron mounts the
   // service's secrets, so the server requires secrets:read (admin).
-  const canWrite = useCanOnProject(project, Perms.ServicesWrite);
+  const canWrite = useCanChangeService(project, service);
+  const canRun = useCanOnProject(project, Perms.Deploy);
   const canCreate = useCanOnProject(project, Perms.SecretsRead);
   const [adding, setAdding] = useState(!!defaultAdding && canCreate);
   const addRef = useRef<HTMLButtonElement>(null);
@@ -68,6 +70,7 @@ export function ServiceCronsPanel({ project, service, env, runsHere, defaultAddi
 
   return (
     <div className="space-y-3">
+      {!canWrite && <ProductionGateNote project={project} />}
       <header className="flex items-center justify-between">
         <div>
           <h2 className="text-sm font-semibold text-[var(--text-primary)]">Crons</h2>
@@ -119,7 +122,7 @@ export function ServiceCronsPanel({ project, service, env, runsHere, defaultAddi
       ) : (
         <ul className="divide-y divide-[var(--border-subtle)] rounded-md border border-[var(--border-subtle)]">
           {(list.data ?? []).map((c) => (
-            <CronRow key={c.metadata.name} project={project} service={service} cron={c} canWrite={canWrite} />
+            <CronRow key={c.metadata.name} project={project} service={service} cron={c} canWrite={canWrite} canRun={canRun} />
           ))}
         </ul>
       )}
@@ -132,11 +135,13 @@ function CronRow({
   service,
   cron,
   canWrite,
+  canRun,
 }: {
   project: string;
   service: string;
   cron: KusoCron;
   canWrite: boolean;
+  canRun: boolean;
 }) {
   const qc = useQueryClient();
   // The CR name is "<project>-<service-short>-<cron-short>"; the
@@ -218,7 +223,7 @@ function CronRow({
         {cron.spec.suspend && (
           <StatusChip tone="warning">Paused</StatusChip>
         )}
-        {canWrite && (
+        {canRun && (
           <div className="flex items-center gap-1">
             <Button
               type="button"
@@ -238,6 +243,7 @@ function CronRow({
             >
               <Play className="h-3 w-3" /> {runNow.isPending ? "Starting…" : "Run now"}
             </Button>
+            {canWrite && <>
             <button
               type="button"
               onClick={() => setEditing(true)}
@@ -276,6 +282,7 @@ function CronRow({
               onConfirm={() => del.mutate()}
               onCancel={() => setConfirming(false)}
             />
+            </>}
           </div>
         )}
       </div>
@@ -285,7 +292,7 @@ function CronRow({
         </div>
       )}
       {editing && <EditCronDialog project={project} cron={cron} onClose={() => setEditing(false)} />}
-      {open && canWrite && (
+      {open && canRun && (
         <CronSourceView project={project} service={service} name={fqn} imageTag={cron.spec.image?.tag ?? ""} />
       )}
     </li>

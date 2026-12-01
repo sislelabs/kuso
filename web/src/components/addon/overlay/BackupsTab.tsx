@@ -33,13 +33,14 @@ import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { CronPicker } from "@/components/shared/CronPicker";
-import { useCanOnProject, Perms } from "@/features/auth";
+import { useCanOnProject, Perms, useProductionGate } from "@/features/auth";
 import { PitrSection } from "./PitrSection";
 import { BackupJobCallout, FollowedRestore } from "./BackupJobs";
 import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
 import { nightlySchedule } from "@/lib/nightly-schedule";
 import { relativeTime } from "@/lib/format";
+import { ENV_GROUP_LABEL } from "@/lib/env-group";
 
 // addonCRName + addonShort mirror the server's CRName/ShortName
 // helpers so we can map between "<project>-<addon>" CR names and the
@@ -154,7 +155,8 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
   const summary = backupSummary(thisAddon, backupsListState(list));
   // Restore + schedule edits are addons:write mutations; viewers get
   // the buttons disabled with a hint instead of a post-click 403.
-  const canWrite = useCanOnProject(project, Perms.AddonsWrite);
+  const canWrite = useCanOnProject(project, Perms.AddonsWrite, thisAddon?.metadata.labels?.[ENV_GROUP_LABEL]);
+  const gate = useProductionGate(project, thisAddon?.metadata.labels?.[ENV_GROUP_LABEL]);
   const jobs = useBackupJobs(project, addon);
   // A restore into another addon is that addon's job, so it's followed by
   // name; one into this addon is in `jobs`.
@@ -337,7 +339,7 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
               size="sm"
               variant="outline"
               disabled={restore.isPending || !canWrite}
-              title={canWrite ? "Overwrite the data with this backup" : "Requires editor access on this project"}
+              title={canWrite ? "Overwrite the data with this backup" : (gate ?? "Requires editor access on this project")}
               onClick={() => setConfirmKey(b.key)}
               className="border-[var(--error)]/40 text-[var(--error)] hover:border-[var(--error)]/70 hover:bg-[var(--error-subtle)] hover:text-[var(--error)]"
             >

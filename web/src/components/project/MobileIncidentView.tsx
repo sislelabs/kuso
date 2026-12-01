@@ -21,11 +21,12 @@ import {
   useServiceEnvFor,
   type BuildSummary,
   type NodeStatus,
+  useCanChangeService,
 } from "@/features/services";
 import { api } from "@/lib/api-client";
 import { envGroupName, isProductionGroup } from "@/lib/env-group";
 import { AddonIcon, addonLabel } from "@/components/addon/AddonIcon";
-import { useCanOnProject, Perms } from "@/features/auth";
+import { useCanOnProject, Perms, useProductionGate } from "@/features/auth";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
@@ -424,7 +425,9 @@ function MobileServiceCard({
   const [moreOpen, setMoreOpen] = useState(false);
   // Redeploy + stop/start are editor-level mutations; disable with a
   // hint for viewers instead of a post-tap 403 toast.
-  const canWrite = useCanOnProject(project, Perms.ServicesWrite);
+  const gate = useProductionGate(project);
+  const canWrite = useCanChangeService(project, shortName);
+  const canDeploy = useCanOnProject(project, Perms.Deploy);
 
   const url = useLiveServiceUrl(project, shortName, env, serviceUrl(service, env));
   const stopped = service.spec.stopped === true;
@@ -519,7 +522,7 @@ function MobileServiceCard({
             <button
               type="button"
               className={menuItem}
-              disabled={!canWrite || trigger.isPending}
+              disabled={!canDeploy || trigger.isPending}
               onClick={() => {
                 setMoreOpen(false);
                 redeploy();
@@ -532,7 +535,7 @@ function MobileServiceCard({
             <button
               type="button"
               className={menuItem}
-              disabled={!canWrite || stopped || restart.isPending}
+              disabled={!canDeploy || stopped || restart.isPending}
               onClick={() => {
                 setMoreOpen(false);
                 restart.mutate(env ? envGroupName(env) : "production", {
@@ -559,7 +562,7 @@ function MobileServiceCard({
               {stopped ? <Play className="h-4 w-4" /> : <Square className="h-4 w-4" />}
               {toggling ? "Working…" : stopped ? "Start" : "Stop…"}
             </button>
-            {!canWrite && <p className="px-2 py-1.5 text-xs text-[var(--text-tertiary)]">Requires editor access on this project</p>}
+            {!canWrite && <p className="px-2 py-1.5 text-xs text-[var(--text-tertiary)]">{gate ?? "Requires editor access on this project"}</p>}
           </PopoverContent>
         </Popover>
       </div>

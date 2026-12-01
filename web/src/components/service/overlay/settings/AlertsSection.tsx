@@ -49,6 +49,7 @@ export function AlertsSection({
   const access: AlertAccessSession = useMemo(
     () => ({
       adminAll: session.data?.session.adminAll ?? false,
+      editorsMayEditProduction: session.data?.session.editorsMayEditProduction ?? false,
       projectRoles: session.data?.session.projectRoles ?? {},
     }),
     [session.data],

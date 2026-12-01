@@ -42,6 +42,7 @@ import { POSTGRES_VERSIONS } from "@/features/addons";
 import { addonBlast } from "@/lib/blast-radius";
 import { poolerForm, poolerPatch } from "./poolerPatch";
 import { UpgradeSection } from "./UpgradeSection";
+import { ENV_GROUP_LABEL } from "@/lib/env-group";
 
 // addonReconcileState reads the addon CR's real helm-reconcile condition
 // instead of inferring health from the form's dirty flag. "in sync" must
@@ -107,7 +108,7 @@ export function SettingsTab({
   // on. Showing those controls implies kuso can change a managed provider's
   // database, which it can't.
   const isExternal = !!cr?.spec.external?.secretName;
-  const canWrite = useCanOnProject(project, Perms.AddonsWrite);
+  const canWrite = useCanOnProject(project, Perms.AddonsWrite, cr?.metadata.labels?.[ENV_GROUP_LABEL]);
   const envs = useEnvironments(project);
   const readers = cr ? addonReaders(envs.data ?? [], project, cr.metadata.name) : [];
   const lost = !envs.data

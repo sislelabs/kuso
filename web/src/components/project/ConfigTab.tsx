@@ -6,7 +6,7 @@ import { toastError } from "@/lib/errors";
 import { useQueryClient } from "@tanstack/react-query";
 import { Play, Rocket, RotateCcw } from "lucide-react";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
-import { useCanOnProject, Perms } from "@/features/auth";
+import { useCanOnProject, Perms, useProductionGate } from "@/features/auth";
 import { Button } from "@/components/ui/button";
 import { useUnsavedEdits } from "@/lib/unsaved-edits";
 import {
@@ -32,6 +32,7 @@ export function ConfigTab({ project }: { project: string }) {
   // to compare against.
   const qc = useQueryClient();
   const canWrite = useCanOnProject(project, Perms.ServicesWrite);
+  const gate = useProductionGate(project);
   const [text, setText] = useState("");
   const [live, setLive] = useState("");
   const [loading, setLoading] = useState(true);
@@ -174,7 +175,7 @@ export function ConfigTab({ project }: { project: string }) {
             <RotateCcw className="h-4 w-4" />
             Reset to live
           </Button>
-          {!canWrite && <span className="text-xs text-[var(--text-secondary)]">{NO_WRITE}</span>}
+          {!canWrite && <span className="text-xs text-[var(--text-secondary)]">{gate ?? NO_WRITE}</span>}
           {dirty && !loading && (
             <span className="text-xs text-[var(--warning)]">Edited</span>
           )}

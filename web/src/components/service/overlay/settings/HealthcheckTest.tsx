@@ -46,7 +46,7 @@ export interface HealthcheckTestRunner {
 
 export function useHealthcheckTestRunner({ project, service, env, path, port }: RunnerInput): HealthcheckTestRunner {
   const lastRecorded = useRef<HealthcheckTestResult | undefined>(undefined);
-  const canWrite = useCanOnProject(project, Perms.ServicesWrite);
+  const canWrite = useCanOnProject(project, Perms.Deploy);
   const trimmed = path.trim();
   const portNum = Number(port);
   const body: HealthcheckTestRequest = {

@@ -183,7 +183,7 @@ function UsedBy({
           .map((s) => serviceShortName(project, s.metadata.name));
   const subs = useSubscribedAddonsForServices(project, names);
   const toggle = useToggleAddonSubscription(project);
-  const canWrite = useCanOnProject(project, Perms.ServicesWrite);
+  const canWrite = useCanOnProject(project, Perms.ServicesWrite, group);
   const [pending, setPending] = useState<string | null>(null);
   // Connecting/disconnecting rewrites the service's env and restarts its
   // pods (disconnect drops DATABASE_URL & co.), so it gets a confirm.

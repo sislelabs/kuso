@@ -50,7 +50,7 @@ export function ServiceTerminalPanel({
   // sessionKey is bumped by "New session" to tear down + remount.
   const [sessionKey, setSessionKey] = useState(0);
   const wake = useWakeService(project, service);
-  const canWrite = useCanOnProject(project, Perms.ServicesWrite);
+  const canWrite = useCanOnProject(project, Perms.Deploy);
 
   useEffect(() => {
     if (blocked) return;

@@ -305,8 +305,41 @@ set KUSO_FORCE_LOCAL_LOGIN=true on the kuso-server deployment.`,
 	},
 }
 
+var productionAccessCmd = &cobra.Command{
+	Use:   "production-access",
+	Short: "Read/write whether project editors may change production (admin)",
+}
+
+var productionAccessGetCmd = &cobra.Command{
+	Use:   "get",
+	Short: "Show whether editors may change production, and who they are",
+	Args:  cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return runSettingsGet("/api/admin/settings/production-access")
+	},
+}
+
+var productionAccessSetCmd = &cobra.Command{
+	Use:   "set editorsMayEditProduction=true|false",
+	Short: "Let project editors change production, or only deploy it",
+	Long: `Off (the default), project editors deploy production's tracked branch, roll it
+back, restart it and read it, and change every other environment freely. Changing
+what production runs with (variables, settings, addons, domains, crons) needs the
+project admin role.
+
+On, editors change production too, except for what would expose or run code with
+its secrets. It applies from the next request.`,
+	Args:    cobra.ExactArgs(1),
+	Example: "  kuso instance-config production-access set editorsMayEditProduction=true",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return runSettingsSet("/api/admin/settings/production-access", args, true)
+	},
+}
+
 func init() {
 	rootCmd.AddCommand(instanceConfigCmd)
+	instanceConfigCmd.AddCommand(productionAccessCmd)
+	productionAccessCmd.AddCommand(productionAccessGetCmd, productionAccessSetCmd)
 	instanceConfigCmd.AddCommand(authSettingsCmd)
 	authSettingsCmd.AddCommand(authSettingsGetCmd, authSettingsSetCmd)
 	instanceConfigCmd.AddCommand(instanceConfigGetCmd)

@@ -14,6 +14,8 @@ export interface AuthSession {
   userGroups: string[];
   permissions: string[];
   adminDisabled: boolean;
+  // Off: project editors can deploy production but not change it.
+  editorsMayEditProduction?: boolean;
   consoleEnabled: boolean;
   metricsEnabled: boolean;
   sleepEnabled: boolean;

@@ -81,6 +81,7 @@ import { HealthcheckSection } from "./settings/HealthcheckSection";
 import { SecuritySection } from "./settings/SecuritySection";
 import { DangerSection } from "./settings/DangerSection";
 import { findSettingsFields, revealSettingsTarget, type SettingsFieldHit } from "./settings/reveal";
+import { ProductionGateNote } from "@/components/shared/ProductionGateNote";
 
 interface Props {
   project: string;
@@ -203,7 +204,9 @@ export function ServiceSettingsPanel({ project, service, svc, env }: Props) {
   const [savedAt, setSavedAt] = useState<Partial<Record<SaveableSection, number>>>({});
   const [pendingSave, setPendingSave] = useState<PendingSave | null>(null);
   const patch = usePatchService(project, service);
-  const canWrite = useCanOnProject(project, Perms.ServicesWrite);
+  const canWrite = useCanOnProject(project, Perms.ServicesWrite, resourceGroup(svc?.metadata.labels));
+  // Domains, access and deleting the environment are the environment's own.
+  const canWriteEnv = useCanOnProject(project, Perms.ServicesWrite, envName);
   // Command, image, release hook and build command/images run code with
   // the service's secrets; the server takes the project admin role for them.
   const canExec = useCanOnProject(project, Perms.SecretsRead);
@@ -412,6 +415,7 @@ export function ServiceSettingsPanel({ project, service, svc, env }: Props) {
         <MobileSectionNav sections={sections} active={active} dirty={dirty} onJump={jump} />
         <div className="grid grid-cols-1 gap-0 pb-28 md:grid-cols-[minmax(0,1fr)_168px]">
           <div className="min-w-0 space-y-6 px-3 py-4 sm:px-5 md:py-5">
+            <ProductionGateNote project={project} env={resourceGroup(svc?.metadata.labels)} />
             {!onProduction && env && svc?.spec.runtime !== "image" && <EnvBranchSection project={project} env={env} service={service} svc={svc} />}
             <SourceSection
               state={state}
@@ -427,7 +431,7 @@ export function ServiceSettingsPanel({ project, service, svc, env }: Props) {
                 envName={envName}
                 env={activeEnv}
                 envLoading={envs.isLoading}
-                canWrite={canWrite}
+                canWrite={canWriteEnv}
               />
             )}
             {accessApplies && (
@@ -438,7 +442,7 @@ export function ServiceSettingsPanel({ project, service, svc, env }: Props) {
                 envName={envName}
                 env={activeEnv}
                 envLoading={envs.isLoading}
-                canWrite={canWrite}
+                canWrite={canWriteEnv}
               />
             )}
             <NetworkingSection state={state} setState={setState} certIssuer={certIssuer} />
@@ -452,7 +456,7 @@ export function ServiceSettingsPanel({ project, service, svc, env }: Props) {
               project={project}
               service={service}
               envName={envName}
-              canWrite={canWrite}
+              canWrite={canWriteEnv}
               canDownload={canExec}
             />
             <FilesSection project={project} service={service} canEdit={canExec} />
@@ -471,7 +475,7 @@ export function ServiceSettingsPanel({ project, service, svc, env }: Props) {
             <DangerSection
               project={project}
               service={service}
-              canWrite={canWrite}
+              canWrite={onProduction ? canWrite : canWriteEnv}
               env={
                 !onProduction &&
                 env &&

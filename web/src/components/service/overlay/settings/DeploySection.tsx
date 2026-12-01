@@ -3,9 +3,8 @@
 import { Cloud } from "lucide-react";
 import { toast } from "sonner";
 import { useProject } from "@/features/projects";
-import { useService } from "@/features/services";
+import { useService, useCanChangeService } from "@/features/services";
 import { useSetAutoDeployPaused } from "@/features/builds";
-import { useCanOnProject, Perms } from "@/features/auth";
 import { useSetupStatus } from "@/features/github";
 import { autoDeploySwitchCopy, pushDeployState, usePushRepoAccess } from "../AutoDeployBanner";
 import { toastError } from "@/lib/errors";
@@ -106,7 +105,7 @@ function AutoDeploySwitch({ project, service, branch }: { project: string; servi
   const proj = useProject(project);
   const gh = useSetupStatus();
   const setPaused = useSetAutoDeployPaused(project, service);
-  const canWrite = useCanOnProject(project, Perms.ServicesWrite);
+  const canWrite = useCanChangeService(project, service);
   const spec = svc.data?.spec;
   const projectRepoUrl = proj.data?.project.spec.defaultRepo?.url;
   const githubConfigured = gh.isSuccess ? gh.data.configured : undefined;

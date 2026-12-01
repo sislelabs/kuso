@@ -27,7 +27,7 @@ import {
 import { danglingRef } from "./envvars/dangling";
 import { refIssue } from "./envvars/refIssue";
 import { EnvOnlyDialog, type EnvOnlyDraft } from "./envvars/EnvOnlyDialog";
-import { useService, useServiceEnvFor, useServiceEnvOverrides, useUnsetEnvScopedVar, useDetectedEnv, useDrift } from "@/features/services";
+import { useService, useServiceEnvFor, useServiceEnvOverrides, useUnsetEnvScopedVar, useDetectedEnv, useDrift, useCanChangeService } from "@/features/services";
 import { unsetServiceEnvVar } from "@/features/services/api";
 import { stageEnv, useStagedService, type StagedEnv } from "@/features/staged";
 import { StagedChangesBar } from "@/components/staged/StagedChangesBar";
@@ -36,7 +36,7 @@ import { setSharedSecret } from "@/features/project-secrets/api";
 import { applySubscriptionDelta, putSubscriptionRebased } from "@/features/addons/subscriptionDelta";
 import { useProject, useAddons } from "@/features/projects";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCanOnProject, Perms } from "@/features/auth";
+import { useCanOnProject, Perms, useProductionGate } from "@/features/auth";
 import { api, ApiError } from "@/lib/api-client";
 import {
   ENV_MASK_SENTINEL,
@@ -253,7 +253,8 @@ export function EnvVarsEditor({
   // A masked session saving would write the sentinel over real values, so
   // masked ⇒ read-only.
   const masked = env.data?.masked ?? false;
-  const canWriteEnv = useCanOnProject(project, Perms.SecretsWrite);
+  const gate = useProductionGate(project, envScope);
+  const canWriteEnv = useCanChangeService(project, service, Perms.SecretsWrite);
   const canWrite = canWriteEnv && !masked;
   // Values aren't shown to this role, so the list is read-only, but one
   // environment's variable can be set without seeing it.
@@ -1428,7 +1429,7 @@ export function EnvVarsEditor({
           )}
           {masked && (
             <span
-              title="Values are hidden. Reading them needs the secrets:read permission."
+              title={gate ?? "Values are hidden. Reading them needs the secrets:read permission."}
               className="inline-flex items-center gap-1 text-xs text-[var(--text-tertiary)]"
             >
               <Lock className="h-3.5 w-3.5" /> read-only

@@ -474,7 +474,7 @@ function EnvironmentSwitcher({ project }: { project: string }) {
   }, [projectData.data, currentEnv]);
 
   const qc = useQueryClient();
-  const canDelete = useCanOnProject(project, Perms.ServicesWrite);
+  const canDelete = useCanOnProject(project, Perms.ServicesWrite, currentEnv);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
 

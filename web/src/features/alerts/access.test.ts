@@ -8,7 +8,7 @@ import {
 } from "./access";
 import { buildCreateBody, emptyRuleForm } from "./form";
 
-const member: AlertAccessSession = { adminAll: false, projectRoles: { mine: "editor", own: "admin", peek: "viewer" } };
+const member: AlertAccessSession = { adminAll: false, editorsMayEditProduction: true, projectRoles: { mine: "editor", own: "admin", peek: "viewer" } };
 const admin: AlertAccessSession = { adminAll: true, projectRoles: {} };
 
 describe("canManageAlertRule", () => {
@@ -23,6 +23,14 @@ describe("canManageAlertRule", () => {
     expect(canManageAlertRule(member, { kind: "dns_mismatch" })).toBe(false);
     expect(canManageAlertRule(member, { project: "mine", kind: "node_cpu" })).toBe(false);
     expect(canManageAlertRule(admin, { kind: "node_cpu" })).toBe(true);
+  });
+});
+
+describe("production rule", () => {
+  it("leaves rules to project admins unless editors may edit production", () => {
+    const s = { ...member, editorsMayEditProduction: false };
+    expect(canManageAlertRule(s, { project: "mine", kind: "http_5xx_rate" })).toBe(false);
+    expect(canManageAlertRule(s, { project: "own", kind: "http_5xx_rate" })).toBe(true);
   });
 });
 

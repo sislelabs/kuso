@@ -1293,7 +1293,7 @@ function RestartControl({
 }) {
   const [confirming, setConfirming] = useState(false);
   const restart = useRestartService(project, service);
-  const canWrite = useCanOnProject(project, Perms.ServicesWrite, envGroup);
+  const canWrite = useCanOnProject(project, Perms.Deploy, envGroup);
   const qc = useQueryClient();
 
   const onConfirm = async () => {
@@ -1351,7 +1351,7 @@ function RestartControl({
 // the next request to cold-start it. env undefined = production.
 function WakeControl({ project, service, env }: { project: string; service: string; env?: string }) {
   const wake = useWakeService(project, service);
-  const canWrite = useCanOnProject(project, Perms.ServicesWrite, env ?? "production");
+  const canWrite = useCanOnProject(project, Perms.Deploy, env ?? "production");
   const onWake = async () => {
     try {
       await wake.mutateAsync(env);
@@ -1398,7 +1398,7 @@ function RollbackControl({
   const builds = useBuilds(project, service);
   const [confirming, setConfirming] = useState(false);
   const qc = useQueryClient();
-  const canWrite = useCanOnProject(project, Perms.ServicesWrite);
+  const canWrite = useCanOnProject(project, Perms.Deploy, envGroup);
   const target = useMemo(
     () =>
       pickRollbackTarget(builds.data ?? [], {

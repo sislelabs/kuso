@@ -47,6 +47,8 @@ import {
   type EnvMaintenance,
 } from "./api";
 import { envsQueryKey, invalidateProjectDescribe } from "@/features/projects/hooks";
+import { Perms, useCanOnProject } from "@/features/auth";
+import { resourceGroup } from "@/lib/env-group";
 
 // selfHandledErrors marks a mutation whose call sites handle their own
 // errors (mutateAsync + try/catch, or a per-call onError). The global
@@ -60,6 +62,13 @@ export const serviceEnvQueryKey = (project: string, service: string) =>
   ["projects", project, "services", service, "env"] as const;
 export const buildsQueryKey = (project: string, service: string) =>
   ["projects", project, "services", service, "builds"] as const;
+// useCanChangeService: may the caller change the service's own settings? An
+// env-group copy's are its environment's; any other service's are production's.
+export function useCanChangeService(project: string, service: string, perm: string = Perms.ServicesWrite): boolean {
+  const svc = useService(project, service).data;
+  return useCanOnProject(project, perm, svc && resourceGroup(svc.metadata.labels));
+}
+
 export function useService(project: string, service: string) {
   return useQuery({
     queryKey: serviceQueryKey(project, service),

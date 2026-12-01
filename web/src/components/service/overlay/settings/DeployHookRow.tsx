@@ -5,9 +5,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Copy } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { useCanOnProject, Perms } from "@/features/auth";
 import { getDeployHook, enableDeployHook, disableDeployHook, type DeployHook } from "@/features/github";
 import { Field } from "./_primitives";
+import { useCanChangeService } from "@/features/services";
 
 // DeployHookRow manages the service's deploy hook: a secret URL that
 // starts a build. It is how pushes deploy when no GitHub App installation
@@ -16,7 +16,7 @@ import { Field } from "./_primitives";
 // who can write the service.
 export function DeployHookRow({ project, service }: { project: string; service: string }) {
   const qc = useQueryClient();
-  const canWrite = useCanOnProject(project, Perms.ServicesWrite);
+  const canWrite = useCanChangeService(project, service);
   const key = ["deploy-hook", project, service];
   const hook = useQuery({
     queryKey: key,

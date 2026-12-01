@@ -43,7 +43,7 @@ export function FirstDeployProgress({
 }) {
   const [stage, setStage] = useState<DeployStage>("clone");
   const onStage = useCallback((s: DeployStage) => setStage(s), []);
-  const canCancel = useCanOnProject(project, Perms.ServicesWrite) && status !== "start";
+  const canCancel = useCanOnProject(project, Perms.Deploy) && status !== "start";
   const stall = status === "pending" || status === "running" ? build.stalled : undefined;
   // The log only shows steps that printed; the stuck container (env-detect
   // after a finished clone) says which step is really waiting.
