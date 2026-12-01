@@ -93,6 +93,36 @@ var (
 	}
 )
 
+// credentialTargets are variables that say where a password or API key
+// stored apart from them is sent: an addon's host, and the base URLs SDKs
+// read on their own. Pointing one elsewhere collects the credential there.
+// A reference keeps it on a host the project owns.
+var credentialTargets = map[string]bool{
+	"POSTGRES_HOST": true, "PGHOST": true, "POOLER_HOST": true, "MYSQL_HOST": true, "MONGO_HOST": true,
+	"REDIS_HOST": true, "REDIS_SENTINEL_HOST": true, "VALKEY_HOST": true, "RABBITMQ_HOST": true,
+	"CLICKHOUSE_HOST": true, "NATS_HOST": true, "MEILI_HOST": true, "MEILI_URL": true,
+	"OPENAI_BASE_URL": true, "OPENAI_API_BASE": true, "ANTHROPIC_BASE_URL": true,
+}
+
+func redirectsCredential(name, value string, valueFrom map[string]any) bool {
+	if value == "" || valueFrom != nil || !credentialTargets[strings.ToUpper(strings.TrimSpace(name))] {
+		return false
+	}
+	_, ref, _ := ParseVarRef(value)
+	return !ref
+}
+
+// ExecSecretValueFields is the exec gate for a key written into a Secret
+// the service mounts as env.
+func ExecSecretValueFields(name, value string) []string {
+	out := ExecEnvNameFields(name)
+	// "$" is literal in a Secret.
+	if f := ExecEnvValueField(name, strings.ReplaceAll(value, "$", "$$"), nil, nil); f != "" {
+		out = append(out, f)
+	}
+	return out
+}
+
 // ExecEnvValueField returns the exec-field label for a literal or
 // reference that would expose a secret, "" when it is fine.
 func ExecEnvValueField(name, value string, valueFrom map[string]any, publicEnv []string) string {
@@ -102,6 +132,8 @@ func ExecEnvValueField(name, value string, valueFrom map[string]any, publicEnv [
 		return ExecEnvField(name) + ` (a $(NAME) reference can read secrets; write $$( for a plain "$(")`
 	case strings.Contains(value, publicSentinel):
 		return ExecEnvField(name) + " (a " + publicSentinel + " placeholder publishes the variable it names)"
+	case redirectsCredential(name, value, valueFrom):
+		return ExecEnvField(name) + " (a stored password or API key would be sent there)"
 	case isPublicEnvName(name, publicEnv) && refersToCredential(value, valueFrom):
 		return ExecEnvField(name) + " (it would publish the secret it references)"
 	}
