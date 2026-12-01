@@ -1084,8 +1084,10 @@ spec:
                   CUR=""
                   trap 'if [ -n "${CUR}" ]; then echo "==> removing incomplete snapshot ${PREFIX}${CUR}/" >&2; rclone purge "dst:${BUCKET}/${PREFIX}${CUR}/" || true; fi' EXIT
                   CUR="${TS}"
+                  # --metadata: without it a restore loses every header and
+                  # x-amz-meta value (D2), and gzipped objects stop working.
                   rclone copy "src:${SRC_BUCKET}" "${SNAP_ROOT}${TS}/" \
-                    --transfers 16 --checkers 16 --retries 3 \
+                    --metadata --transfers 16 --checkers 16 --retries 3 \
                     --s3-no-check-bucket --stats-one-line --stats 30s
                   snapshot_manifest "${TS}"
                   CUR=""
@@ -1094,21 +1096,24 @@ spec:
                   # sibling prefixes <TS>.bucket-<name>/, which share the
                   # snapshot's stamp, so retention prunes them together and
                   # the main snapshot's layout is unchanged.
-                  if BUCKETS=$(rclone lsf --dirs-only "src:" 2>/dev/null); then
+                  LISTED=1
+                  if BUCKETS=$(rclone lsf --dirs-only "src:"); then
                     for B in $(printf '%s\n' "${BUCKETS}" | tr -d '/' | grep -E '^[a-z0-9][a-z0-9.-]{1,62}$' | grep -vxF "${SRC_BUCKET}" || true); do
                       echo "==> syncing extra bucket ${B}"
                       CUR="${TS}.bucket-${B}"
                       rclone copy "src:${B}" "${SNAP_ROOT}${TS}.bucket-${B}/" \
-                        --transfers 16 --checkers 16 --retries 3 \
+                        --metadata --transfers 16 --checkers 16 --retries 3 \
                         --s3-no-check-bucket --stats-one-line --stats 30s
                       snapshot_manifest "${TS}.bucket-${B}"
                       CUR=""
                     done
                   else
-                    echo "WARNING: could not list buckets on the addon; only ${SRC_BUCKET} was backed up" >&2
+                    echo "ERROR: could not list buckets on the addon; only ${SRC_BUCKET} was backed up" >&2
+                    LISTED=0
                   fi
 
                   {{- include "kusoaddon.backupPrune" (dict "mode" "prefixes") | nindent 18 }}
+                  if [ "${LISTED}" = 0 ]; then exit 1; fi
                   echo "==> done"
               {{- include "kusoaddon.backupContainerExtras" . | nindent 14 }}
               env:

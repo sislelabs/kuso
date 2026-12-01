@@ -3,6 +3,7 @@ package kube
 import (
 	"fmt"
 	"os/exec"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -95,7 +96,31 @@ for i in $(seq 1 30); do mc alias set store http://` + id + `-store:9000 rootuse
 	}
 	mc(`mc mb addon/files addon/extra store/backups >/dev/null
 printf 'TOP-SECRET-INVOICE' | mc pipe addon/files/docs/invoice.pdf >/dev/null
-printf 'EXTRA-BUCKET-BODY' | mc pipe addon/extra/e.txt >/dev/null`)
+printf 'EXTRA-BUCKET-BODY' | mc pipe --attr 'X-Amz-Meta-Owner=ann' addon/extra/e.txt >/dev/null
+printf '\037\213\010\000gzipped-css' | mc pipe --attr 'Content-Type=text/css;Content-Encoding=gzip' addon/files/a.css >/dev/null`)
+	headers := func(bucket string) string {
+		t.Helper()
+		var out []string
+		for _, o := range []string{"noext", "a.css"} {
+			h := mc(`mc stat --json addon/` + bucket + `/` + o)
+			for _, k := range []string{`"Content-Type":"[^"]*"`, `"Cache-Control":"[^"]*"`, `"Content-Disposition":"[^"]*"`, `"Content-Language":"[^"]*"`, `"Content-Encoding":"[^"]*"`, `"X-Amz-Meta-Owner":"[^"]*"`, `"size":[0-9]*`} {
+				out = append(out, regexp.MustCompile(k).FindString(strings.ReplaceAll(h, `": "`, `":"`)))
+			}
+		}
+		return strings.Join(out, " ")
+	}
+	seed := func(sh string) {
+		t.Helper()
+		if out, err := run("run", "--rm", "--network", id, "-e", "AWS_ACCESS_KEY_ID=rootuseraddon", "-e", "AWS_SECRET_ACCESS_KEY=rootpasswordaddon", "-e", "AWS_DEFAULT_REGION=us-east-1",
+			"--entrypoint", "sh", backupImage, "-c", sh); err != nil {
+			t.Fatalf("seed: %v\n%s", err, out)
+		}
+	}
+	seed(`printf PNG | aws s3 cp --endpoint-url http://` + id + `-addon:9000 --content-type image/png --cache-control max-age=60 --content-disposition inline --content-language bg --metadata owner=bob - s3://files/noext`)
+	wantHeaders := headers("files")
+	if !strings.Contains(wantHeaders, "image/png") || !strings.Contains(wantHeaders, "bob") || !strings.Contains(wantHeaders, "gzip") {
+		t.Fatalf("seeded headers: %s", wantHeaders)
+	}
 
 	const key = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZab"
 	backupEnv := func(withKey bool) []string {
@@ -170,6 +195,9 @@ printf 'EXTRA-BUCKET-BODY' | mc pipe addon/extra/e.txt >/dev/null`)
 	if got := mc(`mc cat addon/restored/docs/invoice.pdf`); !strings.Contains(got, "TOP-SECRET-INVOICE") {
 		t.Errorf("restored object = %q", got)
 	}
+	if got := headers("restored"); got != wantHeaders {
+		t.Errorf("headers after restore = %s\nwant %s", got, wantHeaders)
+	}
 	if ls := mc(`mc ls --recursive addon/restored`); strings.Contains(ls, ".kuso-snapshot") || strings.Contains(ls, ".bin") {
 		t.Errorf("restore leaked snapshot internals:\n%s", ls)
 	}
@@ -179,6 +207,9 @@ printf 'EXTRA-BUCKET-BODY' | mc pipe addon/extra/e.txt >/dev/null`)
 	}
 	if got := mc(`mc cat addon/extra/e.txt`); !strings.Contains(got, "EXTRA-BUCKET-BODY") {
 		t.Errorf("restored extra bucket object = %q", got)
+	}
+	if got := mc(`mc stat --json addon/extra/e.txt`); !strings.Contains(got, "ann") {
+		t.Errorf("extra bucket object headers = %s", got)
 	}
 
 	// A plaintext snapshot for an addon that encrypts is refused unless
@@ -196,5 +227,14 @@ printf 'EXTRA-BUCKET-BODY' | mc pipe addon/extra/e.txt >/dev/null`)
 	}
 	if got := mc(`mc cat addon/plain/docs/invoice.pdf`); !strings.Contains(got, "TOP-SECRET-INVOICE") {
 		t.Errorf("plaintext restored object = %q", got)
+	}
+	if got := headers("plain"); got != wantHeaders {
+		t.Errorf("plaintext restore headers = %s\nwant %s", got, wantHeaders)
+	}
+
+	// A snapshot that can't see every bucket must not pass for one that did.
+	if out, err := inImage(`rclone() { case "$1 $2" in "lsf --dirs-only") return 1 ;; esac; command rclone "$@"; }
+`+script, backupEnv(true)); err == nil {
+		t.Errorf("a failed bucket listing left the run successful:\n%s", out)
 	}
 }
