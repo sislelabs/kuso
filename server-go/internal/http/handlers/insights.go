@@ -280,33 +280,28 @@ func (h *ProjectsHandler) Insights(w http.ResponseWriter, r *http.Request) {
 		// envKey ("<ns>-<env CR>") is how Traefik names the env's backend.
 		byEnvKey := map[string]int{}
 		hostProject := map[string]string{}
-		for ns := range namespaces {
-			envs, lerr := h.Kube.ListKusoEnvironments(ctx, ns)
-			if lerr != nil {
-				h.Logger.Warn("insights: list envs", "namespace", ns, "err", lerr)
+		envs, lerr := h.envs(ctx)
+		if lerr != nil {
+			h.Logger.Warn("insights: list envs", "err", lerr)
+		}
+		for i := range envs {
+			e := &envs[i]
+			if _, ok := namespaces[e.ns]; !ok || !projects[e.project] {
 				continue
 			}
-			for i := range envs {
-				e := &envs[i]
-				if !projects[e.Spec.Project] {
-					continue
-				}
-				for _, host := range append([]string{e.Spec.Host}, e.Spec.AdditionalHosts...) {
-					if host != "" {
-						hostProject[strings.ToLower(host)] = e.Spec.Project
-					}
-				}
-				if !isProductionEnv(e) {
-					continue
-				}
-				byEnvKey[ns+"-"+e.Name] = len(out.Services)
-				out.Services = append(out.Services, insightsService{
-					Project:   e.Spec.Project,
-					Service:   strings.TrimPrefix(e.Spec.Service, e.Spec.Project+"-"),
-					Env:       e.Name,
-					Resources: parseResources(e.Spec.Resources),
-				})
+			for _, host := range e.hosts {
+				hostProject[strings.ToLower(host)] = e.project
 			}
+			if !e.production {
+				continue
+			}
+			byEnvKey[e.ns+"-"+e.name] = len(out.Services)
+			out.Services = append(out.Services, insightsService{
+				Project:   e.project,
+				Service:   strings.TrimPrefix(e.service, e.project+"-"),
+				Env:       e.name,
+				Resources: e.resources,
+			})
 		}
 		if tr, terr := cachedInsightsTraffic(ctx, key, rg, now); terr != nil {
 			h.Logger.Warn("insights: prometheus", "err", terr)

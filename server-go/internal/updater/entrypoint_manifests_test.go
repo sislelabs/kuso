@@ -8,7 +8,7 @@ import (
 )
 
 func TestEntrypointManualApplyList(t *testing.T) {
-	fn := entrypointFunc(t, "manual_apply_list")
+	fn := entrypointFunc(t, "newer_than") + "\n" + entrypointFunc(t, "manual_apply_list")
 	bundle := filepath.Join(t.TempDir(), "b.yaml")
 	body := "# kuso-manual-apply: ValidatingAdmissionPolicy/a (deploy/x.yaml)\n# kuso-manual-apply: Cluster/b (deploy/y.yaml)\nkind: Role\n# other\n"
 	if err := os.WriteFile(bundle, []byte(body), 0o600); err != nil {
@@ -17,6 +17,36 @@ func TestEntrypointManualApplyList(t *testing.T) {
 	want := "ValidatingAdmissionPolicy/a (deploy/x.yaml), Cluster/b (deploy/y.yaml)"
 	if got := runBash(t, "set -euo pipefail\n"+fn+"\nmanual_apply_list "+bundle); got != want {
 		t.Errorf("list = %q, want %q", got, want)
+	}
+	// An update that skips releases names what any of them left to do; what
+	// the running release already named is not repeated.
+	body = "# kuso-manual-apply: A/a (deploy/x.yaml) after v0.53.1\n# kuso-manual-apply: B/b (deploy/y.yaml) after v0.54.0\n"
+	if err := os.WriteFile(bundle, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for running, want := range map[string]string{
+		"v0.9.0":  "A/a (deploy/x.yaml), B/b (deploy/y.yaml)",
+		"v0.53.1": "A/a (deploy/x.yaml), B/b (deploy/y.yaml)",
+		"v0.54.0": "B/b (deploy/y.yaml)",
+		"v0.55.0": "",
+		"":        "A/a (deploy/x.yaml), B/b (deploy/y.yaml)",
+		"sandbox": "A/a (deploy/x.yaml), B/b (deploy/y.yaml)",
+	} {
+		if got := runBash(t, "set -euo pipefail\n"+fn+"\nmanual_apply_list "+bundle+" '"+running+"'"); got != want {
+			t.Errorf("from %q: %q, want %q", running, got, want)
+		}
+	}
+	rv := entrypointFunc(t, "running_version")
+	for img, want := range map[string]string{
+		"ghcr.io/sislelabs/kuso-server-go:v0.53.1@sha256:ab": "v0.53.1",
+		"localhost:5000/kuso-server-go:v0.1.0":               "v0.1.0", "": "",
+	} {
+		if got := runBash(t, "set -euo pipefail\nNS=kuso\nkubectl() { printf '%s' '"+img+"'; }\n"+rv+"\nrunning_version"); got != want {
+			t.Errorf("image %q: %q, want %q", img, got, want)
+		}
+	}
+	if got := runBash(t, "set -euo pipefail\nNS=kuso\nkubectl() { return 1; }\n"+rv+"\nV=$(running_version); echo \"[$V]\""); got != "[]" {
+		t.Errorf("unreadable deployment: %q", got)
 	}
 	if err := os.WriteFile(bundle, []byte("kind: Role\n"), 0o600); err != nil {
 		t.Fatal(err)

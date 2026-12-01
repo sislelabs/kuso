@@ -38,6 +38,7 @@ import { PitrSection } from "./PitrSection";
 import { BackupJobCallout, FollowedRestore } from "./BackupJobs";
 import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
+import { nightlySchedule } from "@/lib/nightly-schedule";
 import { relativeTime } from "@/lib/format";
 
 // addonCRName + addonShort mirror the server's CRName/ShortName
@@ -561,9 +562,9 @@ function BackupScheduleEditor({
               onChange={(on) => {
                 if (on) {
                   // Re-enabling: hand back the user's last good
-                  // schedule, or fall back to a sensible daily-3am
-                  // default if they're enabling for the first time.
-                  setSchedule(initialSchedule || "0 3 * * *");
+                  // schedule, or a nightly one if they're enabling for the
+                  // first time.
+                  setSchedule(initialSchedule || nightlySchedule(`${project}/${addon}`, 3));
                 } else {
                   setSchedule("");
                 }

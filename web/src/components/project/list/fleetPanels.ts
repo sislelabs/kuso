@@ -219,11 +219,17 @@ export function useFleetUptime(enabled: boolean): FleetRead<FleetUptime> {
 
 interface BackupHealthResp {
   addonBackups: { covered: boolean; healthy: boolean }[];
+  // Absent on servers that don't report it.
+  addonBackupsComplete?: boolean;
+  checkedAt?: string;
   backup: { healthy: boolean };
 }
 
 export interface FleetBackups extends AddonBackupCoverage {
   controlPlaneHealthy: boolean;
+  // Some addons could not be read, so the counts are a lower bound.
+  partial: boolean;
+  checkedAt?: string;
 }
 
 // Shares SettingsOverview's query key, so the two make one request.
@@ -236,6 +242,11 @@ export function useFleetBackups(enabled: boolean): FleetBackups | undefined {
   });
   return useMemo(() => {
     if (!enabled || !q.data) return undefined;
-    return { ...summarizeAddonBackups(q.data.addonBackups ?? []), controlPlaneHealthy: q.data.backup?.healthy ?? false };
+    return {
+      ...summarizeAddonBackups(q.data.addonBackups ?? []),
+      controlPlaneHealthy: q.data.backup?.healthy ?? false,
+      partial: q.data.addonBackupsComplete === false,
+      checkedAt: q.data.checkedAt,
+    };
   }, [enabled, q.data]);
 }

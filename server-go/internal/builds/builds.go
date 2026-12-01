@@ -1814,16 +1814,6 @@ type Poller struct {
 	// detached runs status posts + CI gate checks off the tick goroutine.
 	detached detachedRunner
 
-	// fairnessCursor remembers, per namespace, the last project we
-	// promoted from. Next tick, dispatchQueued starts the round at
-	// the *next* project in alphabetical order. Without this, Go's
-	// random map iteration produces local fairness over many ticks
-	// but lets a single project win several ticks in a row when the
-	// global cap is tight. A stable cursor turns "fair on average"
-	// into "fair every tick".
-	cursorMu       sync.Mutex
-	fairnessCursor map[string]string // ns → last-promoted project
-
 	// promoting tracks builds whose markSucceeded is running on a
 	// detached goroutine, so successive poller ticks don't start a
 	// second promotion for the same build. Keyed "<ns>/<build>".
@@ -2072,9 +2062,14 @@ func (p *Poller) tick(ctx context.Context) error {
 	// 1000 historical builds in a busy cluster, this turns a full-table
 	// list into an indexed scan over the few in-flight rows — and
 	// matches what the operator side already does.
-	for _, ns := range p.Svc.ScanNamespaces(ctx) {
+	namespaces := p.Svc.ScanNamespaces(ctx)
+	for _, ns := range namespaces {
 		p.observeNamespace(ctx, ns)
 	}
+	// After the sweeps, so a build that finished THIS tick has its queued
+	// sibling promoted on the next one: keeps the state machine simple at
+	// the cost of one tick of latency.
+	p.dispatchQueued(ctx, namespaces...)
 	return nil
 }
 
@@ -2144,8 +2139,7 @@ func (p *Poller) retentionPass(ctx context.Context) {
 }
 
 // observeNamespace is one poller observe pass over a single namespace:
-// list the in-flight builds, advance each through checkBuild, then run
-// the queue dispatcher. Extracted from tick so its latency can be
+// list the in-flight builds and advance each through checkBuild. Extracted from tick so its latency can be
 // timed as a unit (kuso_reconcile_observe_duration_seconds) — a
 // regression here (a slow apiserver, a checkBuild that started blocking
 // on log tailing) shows up as a p99 climb on this histogram.
@@ -2199,119 +2193,34 @@ func (p *Poller) observeNamespace(ctx context.Context, ns string) {
 	}
 	p.syncCommitStatuses(ctx, ns, raw)
 	p.evaluateCIGates(ctx, ns, raw)
-	// Queue dispatcher: promote the oldest queued build per service
-	// when no active (running/pending) build exists for it. Runs
-	// after the activeBuilds sweep so a build that finished THIS
-	// tick has its queued sibling promoted on the next one — keeps
-	// the state machine simple at the cost of one tick of latency.
-	p.dispatchQueued(ctx, ns)
 	metrics.ObserveReconcileObserve(start, nil)
 }
 
-// dispatchQueued promotes queued builds to running, in round-robin
-// order across projects, when their service has no active build.
+// dispatchQueued promotes queued builds to running, one per project and tick,
+// the project served longest ago first (waitingProjects). It looks at every
+// execution namespace together: running it per namespace let whatever came
+// first take each free slot.
 //
-// Why round-robin (not the simpler per-service fan-out we had before):
-//
-//   - The cluster-wide cap is enforced at admission, but the queue
-//     dispatcher decides which queued CR gets promoted first. Without
-//     project-level fairness, a single project pushing 20 services in
-//     a monorepo storm wins every tick over a project pushing 1
-//     service. With round-robin, project A's first promote, then
-//     project B's first, then A's second, etc.
-//   - The cursor is namespace-scoped: each project's execution
-//     namespace gets its own ordering. This matters because
-//     ScanNamespaces calls dispatchQueued once per namespace; the
-//     namespace IS the project for multi-namespace deployments.
-//   - Within a project we still pick the oldest queued build first
-//     (FIFO per service), so the user-visible "first click runs
-//     first" invariant is preserved.
-//
-// Concurrency safety: at most one queued build is promoted per
-// (project, service) per tick. The operator's renderer is what
-// actually allocates the kaniko Job pod, and the cluster-wide
-// admitBuild cap is a final safety belt; this method's job is just
-// to keep the promote ordering fair.
+// At most one queued build is promoted per (project, service) per tick. The
+// caps admission enforces are enforced again here, because a queued CR starts
+// through this path and never through admission.
 //
 // Best-effort: kube errors are warn-logged and the next tick retries.
-func (p *Poller) dispatchQueued(ctx context.Context, ns string) {
-	raw, err := p.Svc.Kube.ListKusoBuildsByLabels(ctx, ns, map[string]string{
-		"kuso.sislelabs.com/build-state": "queued",
-	})
+func (p *Poller) dispatchQueued(ctx context.Context, namespaces ...string) {
+	waiting, err := p.Svc.waitingProjects(ctx, namespaces)
 	if err != nil {
-		p.Logger.Warn("build poller queue list", "ns", ns, "err", err)
+		p.logger().Warn("build poller queue list", "err", err)
+	}
+	if len(waiting) == 0 {
 		return
 	}
-	if len(raw) == 0 {
-		return
-	}
-	// Group queued builds by (project, service). Sorting keys makes
-	// the iteration deterministic so the cursor advances predictably.
-	type svcQueue struct {
-		project string
-		fqn     string
-		list    []*kube.KusoBuild
-	}
-	byKey := map[string]*svcQueue{}
-	for i := range raw {
-		b := &raw[i]
-		if ciGateHolds(b) {
-			continue // evaluateCIGates releases it
-		}
-		key := b.Spec.Project + "/" + b.Spec.Service
-		q, ok := byKey[key]
-		if !ok {
-			q = &svcQueue{project: b.Spec.Project, fqn: b.Spec.Service}
-			byKey[key] = q
-		}
-		q.list = append(q.list, b)
-	}
-	// Group services by project so we can round-robin at the project
-	// level (not the service level).
-	byProject := map[string][]*svcQueue{}
-	for _, q := range byKey {
-		byProject[q.project] = append(byProject[q.project], q)
-	}
-	if len(byProject) == 0 {
-		return
-	}
-	// Stable project order so the cursor advances predictably.
-	projects := make([]string, 0, len(byProject))
-	for proj := range byProject {
-		projects = append(projects, proj)
-	}
-	sort.Strings(projects)
-
-	// Rotate the project list so the project AFTER the last one we
-	// promoted comes first this tick. This is what makes the schedule
-	// fair across ticks (not just within a tick).
-	startIdx := p.nextCursorIndex(ns, projects)
-	rotated := make([]string, 0, len(projects))
-	rotated = append(rotated, projects[startIdx:]...)
-	rotated = append(rotated, projects[:startIdx]...)
-
-	// Cap promotions per tick at the cluster build cap. Stops a
-	// dispatcher tick from promoting 100 queued builds simultaneously
-	// on a fresh, empty cluster — the cluster-wide admitBuild cap
-	// would refuse most of them anyway, but limiting here saves the
-	// apiserver patch-storm and keeps the promote rate predictable.
+	// Cap promotions per tick: stops a tick from promoting 100 queued builds
+	// at once on a fresh, empty cluster.
 	cfg := p.Svc.loadSettings(ctx)
 	maxPerTick := cfg.MaxConcurrent
 	if maxPerTick <= 0 {
 		maxPerTick = 8 // uncapped clusters: still a sane upper bound
 	}
-	promoted := 0
-	lastPromotedProject := ""
-
-	// Re-enforce the SAME concurrency caps admission enforces, here in
-	// the dispatch path. Admission only gates the interactive Create
-	// flow; a queued CR gets promoted to running by THIS dispatcher, so
-	// without re-checking, the queue could promote past the cluster-wide
-	// cap (across namespaces) and past a project's per-project cap —
-	// exactly the caps admitBuild refuses new builds on. maxPerTick
-	// alone doesn't cover this: it bounds promotions per tick but ignores
-	// builds already running from prior ticks / other namespaces.
-	//
 	// clusterCap is the cluster-wide concurrent-build cap (0 = uncapped).
 	// runningCluster is the current count of running/pending build pods
 	// across every namespace; each successful promote below increments
@@ -2321,110 +2230,35 @@ func (p *Poller) dispatchQueued(ctx context.Context, ns string) {
 	if clusterCap > 0 {
 		runningCluster = p.Svc.countRunningBuildPodsCluster(ctx)
 	}
-
-	// One project per outer iteration; one (oldest queued, no active)
-	// build per service within. The two-level loop achieves "round-robin
-	// across projects, FIFO within a project" in a single pass.
-	for _, proj := range rotated {
-		if promoted >= maxPerTick {
+	promoted := 0
+	for _, w := range waiting {
+		if promoted >= maxPerTick || (clusterCap > 0 && runningCluster >= clusterCap) {
 			break
 		}
-		if clusterCap > 0 && runningCluster >= clusterCap {
-			break // at the cluster cap — nothing else can promote this tick
-		}
-		queues := byProject[proj]
-		// Per-project cap check (0 = no override). Count active build
-		// pods for this project once per project pass; skip the whole
-		// project when it's already at its cap. A project gets at most
-		// one promote per pass, so a single count is sufficient here.
-		projCap := p.Svc.projectBuildCap(ctx, proj)
-		if projCap > 0 && p.Svc.countActiveBuildsForProject(ctx, proj) >= projCap {
+		projCap := p.Svc.projectBuildCap(ctx, w.project)
+		if projCap > 0 && p.Svc.countActiveBuildsForProject(ctx, w.project) >= projCap {
 			continue
 		}
-		// Stable service order within a project too.
-		sort.SliceStable(queues, func(i, j int) bool { return queues[i].fqn < queues[j].fqn })
-	innerLoop:
-		for _, q := range queues {
-			if promoted >= maxPerTick {
-				break innerLoop
-			}
-			if clusterCap > 0 && runningCluster >= clusterCap {
-				break innerLoop
-			}
+		for _, q := range w.services {
+			ns := q[0].Namespace
+			fqn := q[0].Spec.Service
 			// Active check per service. If anything's running, skip
 			// this service this tick.
-			active, err := p.Svc.findActiveForService(ctx, ns, q.project, q.fqn)
+			active, err := p.Svc.findActiveForService(ctx, ns, w.project, fqn)
 			if err != nil {
-				p.Logger.Warn("build poller queue active check",
-					"ns", ns, "service", q.fqn, "err", err)
+				p.logger().Warn("build poller queue active check", "ns", ns, "service", fqn, "err", err)
 				continue
 			}
 			if active != "" {
 				continue
 			}
-			// Oldest first.
-			sort.SliceStable(q.list, func(i, j int) bool {
-				return queuedBefore(q.list[i], q.list[j])
-			})
-			next := q.list[0]
-			project := q.project
-			fqn := q.fqn
-			if p.promoteOne(ctx, ns, project, fqn, next) {
+			if p.promoteOne(ctx, ns, w.project, fqn, q[0]) {
 				promoted++
-				runningCluster++ // count toward the cluster cap for the rest of this tick
-				lastPromotedProject = proj
-				// Move on to the NEXT project — fair round-robin
-				// means each project gets ONE promote slot per pass.
-				break innerLoop
+				runningCluster++
+				break
 			}
 		}
 	}
-	if lastPromotedProject != "" {
-		p.setCursor(ns, lastPromotedProject)
-	}
-	if promoted > 0 {
-		queueDepth := 0
-		for _, q := range byKey {
-			queueDepth += len(q.list)
-		}
-		p.Logger.Debug("dispatchQueued",
-			"ns", ns, "promoted", promoted, "remainingQueued", queueDepth-promoted)
-	}
-}
-
-// nextCursorIndex returns the index in `projects` where this tick's
-// scheduling should start. If we've never promoted in this namespace,
-// start at 0. Otherwise start one past the last project we promoted
-// (wrapping). When the last-promoted project is no longer in the
-// list (queue drained), fall back to 0.
-func (p *Poller) nextCursorIndex(ns string, projects []string) int {
-	p.cursorMu.Lock()
-	defer p.cursorMu.Unlock()
-	if p.fairnessCursor == nil {
-		return 0
-	}
-	last, ok := p.fairnessCursor[ns]
-	if !ok {
-		return 0
-	}
-	for i, proj := range projects {
-		if proj == last {
-			return (i + 1) % len(projects)
-		}
-	}
-	return 0
-}
-
-// setCursor records the project we just promoted from so the next
-// tick advances past it. The cursor map grows by at most one entry
-// per execution namespace; bounded by the project count.
-func (p *Poller) setCursor(ns, project string) {
-	p.cursorMu.Lock()
-	defer p.cursorMu.Unlock()
-	if p.fairnessCursor == nil {
-		p.fairnessCursor = map[string]string{}
-	}
-	p.fairnessCursor[ns] = project
 }
 
 // promoteOne is the meat of what was inline in the old dispatchQueued

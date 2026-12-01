@@ -135,6 +135,8 @@ type Report struct {
 	// lists failed mid-scan — their resources are absent from the
 	// counts above. Non-empty means "all green" is not authoritative.
 	SkippedNamespaces []string `json:"skippedNamespaces,omitempty"`
+	// ScannedAt is when the scan behind this report started.
+	ScannedAt string `json:"scannedAt,omitempty"`
 }
 
 // Scanner reads CRs and classifies their reconcile health. It depends
@@ -169,7 +171,7 @@ func (s *Scanner) Scan(ctx context.Context, namespace string) (*Report, error) {
 	if namespace == "" {
 		namespace = "kuso"
 	}
-	rep := &Report{}
+	rep := &Report{ScannedAt: time.Now().UTC().Format(time.RFC3339)}
 
 	// Home + distinct project execution namespaces. A project-list
 	// failure degrades to the home-only scan rather than failing the
@@ -208,6 +210,7 @@ func (s *Scanner) Scan(ctx context.Context, namespace string) (*Report, error) {
 	}
 
 	backupCheck := s.newBackupSecretCheck(ctx, namespace)
+	pvcsByNS, pvcsOK := s.addonPVCs(ctx)
 	now := time.Now()
 	var stalled []string
 	for _, ns := range namespaces {
@@ -265,8 +268,8 @@ func (s *Scanner) Scan(ctx context.Context, namespace string) (*Report, error) {
 			rep.Issues = append(rep.Issues, detectOrphanConnSecrets(secs, liveAddons)...)
 			rep.Issues = append(rep.Issues, detectOrphanS3Secrets(secs, liveAddons)...)
 		}
-		if pvcs, ok := s.addonPVCs(ctx, ns); ok {
-			rep.Issues = append(rep.Issues, detectOrphanAddonPVCs(pvcs, liveAddons)...)
+		if pvcsOK {
+			rep.Issues = append(rep.Issues, detectOrphanAddonPVCs(pvcsByNS[ns], liveAddons)...)
 		}
 
 		envs, err := s.Kube.ListKusoEnvironments(ctx, ns)

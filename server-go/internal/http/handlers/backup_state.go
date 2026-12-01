@@ -79,7 +79,6 @@ func (h *BackupHandler) RestoreState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(restoreUploadWindow))
-	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(restoreUploadWindow))
 	body, err := io.ReadAll(io.LimitReader(r.Body, MaxStateArchiveBytes+1))
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "read body: "+err.Error())

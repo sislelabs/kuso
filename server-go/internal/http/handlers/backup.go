@@ -24,6 +24,7 @@ import (
 	"kuso/server/internal/backup"
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/snapshot"
 )
 
 // BackupHandler exposes /api/admin/backup + /api/admin/restore.
@@ -60,6 +61,9 @@ type BackupHandler struct {
 	restoreLimitMu     sync.Mutex
 	restoreLimitTokens float64
 	restoreLimitLast   time.Time
+
+	healthOnce sync.Once
+	healthSnap *snapshot.Cache[map[string]any]
 }
 
 // NewBackupHandler returns a configured handler. Kube + Namespace

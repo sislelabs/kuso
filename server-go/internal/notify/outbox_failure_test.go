@@ -51,7 +51,7 @@ func TestDrainOne_PanicIsRecoveredAsFailedAttempt(t *testing.T) {
 	}
 	id := enqueueBuildFailed(t, d, "chan-x")
 
-	processed, err := disp.drainOne(ctx)
+	processed, err := disp.drainOne(ctx, func() {})
 	if !processed || err != nil {
 		t.Fatalf("drainOne = (%v, %v), want (true, nil)", processed, err)
 	}
@@ -64,7 +64,7 @@ func TestDrainOne_PanicIsRecoveredAsFailedAttempt(t *testing.T) {
 		db.MaxOutboxAttempts-1, id); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := disp.drainOne(ctx); err != nil {
+	if _, err := disp.drainOne(ctx, func() {}); err != nil {
 		t.Fatal(err)
 	}
 	if st := readOutboxRow(t, d, id); st.attempts < db.MaxOutboxAttempts {
@@ -96,7 +96,7 @@ func TestDrainOne_UpstreamStatusHandling(t *testing.T) {
 	}
 
 	gone := enqueueBuildFailed(t, d, "hook")
-	if _, err := disp.drainOne(ctx); err != nil {
+	if _, err := disp.drainOne(ctx, func() {}); err != nil {
 		t.Fatal(err)
 	}
 	if st := readOutboxRow(t, d, gone); st.attempts < db.MaxOutboxAttempts {
@@ -105,7 +105,7 @@ func TestDrainOne_UpstreamStatusHandling(t *testing.T) {
 
 	status, retryAfter = http.StatusTooManyRequests, "120"
 	throttled := enqueueBuildFailed(t, d, "hook")
-	if _, err := disp.drainOne(ctx); err != nil {
+	if _, err := disp.drainOne(ctx, func() {}); err != nil {
 		t.Fatal(err)
 	}
 	st := readOutboxRow(t, d, throttled)
@@ -115,7 +115,7 @@ func TestDrainOne_UpstreamStatusHandling(t *testing.T) {
 
 	status, retryAfter = http.StatusBadGateway, ""
 	flaky := enqueueBuildFailed(t, d, "hook")
-	if _, err := disp.drainOne(ctx); err != nil {
+	if _, err := disp.drainOne(ctx, func() {}); err != nil {
 		t.Fatal(err)
 	}
 	if st := readOutboxRow(t, d, flaky); st.attempts != 1 || st.nextAttemptIn > 10*time.Second {

@@ -1,8 +1,10 @@
 package handlers
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -21,6 +23,9 @@ type UptimeHandler struct {
 	// Kube + Namespace list the projects for the fleet endpoint.
 	Kube      *kube.Client
 	Namespace string
+
+	fleetOnce sync.Once
+	fleet     *fleetCache[[]uptime.Target]
 }
 
 func (h *UptimeHandler) Mount(r chi.Router) {
@@ -60,7 +65,8 @@ func (h *UptimeHandler) FleetStatus(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	targets, err := h.Cluster.Targets(ctx, "")
+	h.fleetOnce.Do(func() { h.fleet = newFleetCache[[]uptime.Target]() })
+	targets, err := h.fleet.get(ctx, func(ctx context.Context) ([]uptime.Target, error) { return h.Cluster.Targets(ctx, "") })
 	if err != nil {
 		h.Logger.Error("fleet uptime: read targets", "err", err)
 		writeErr(w, http.StatusInternalServerError, "read uptime targets")
@@ -72,10 +78,6 @@ func (h *UptimeHandler) FleetStatus(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "read uptime state")
 		return
 	}
-	now := time.Now()
-	projects := make(map[string][]uptime.ServiceStatus, len(names))
-	for _, p := range names {
-		projects[p] = uptime.Status(p, targets, rows, now)
-	}
+	projects := uptime.FleetStatus(names, targets, rows, time.Now())
 	writeJSON(w, http.StatusOK, map[string]any{"enabled": !uptime.Disabled(), "projects": projects})
 }

@@ -152,6 +152,9 @@ export function FleetStrip({
   const deploys = pulse?.deploys ?? [];
   const last = deploys[0] ? { name: deploys[0].project, at: deploys[0].at } : fallbackLastDeploy;
   const since = pulse ? Date.parse(pulse.since) : Date.now() - 24 * 3600 * 1000;
+  // The server answers from its last sweep; say so once that isn't recent.
+  const backupsAge =
+    backups?.checkedAt && Date.now() - Date.parse(backups.checkedAt) > 3 * 60_000 ? relativeTime(backups.checkedAt) : undefined;
   const show = (k: PanelKey) => panels.includes(k) && (k !== "backups" || isAdmin);
 
   return (
@@ -304,6 +307,13 @@ export function FleetStrip({
                       ? `addons backed up, ${backups.uncovered} unscheduled`
                       : "addons backed up"}
             </div>
+            {backups?.partial ? (
+              <div className={note} title="Some addons could not be checked, so this count is a lower bound.">
+                partly checked
+              </div>
+            ) : (
+              backupsAge && <div className={note}>checked {backupsAge}</div>
+            )}
           </div>
         </Link>
       )}

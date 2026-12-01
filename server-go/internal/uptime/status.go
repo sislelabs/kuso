@@ -32,15 +32,29 @@ const StaleAfter = 3 * Interval
 
 // Status joins a project's targets with their stored rows.
 func Status(project string, targets []Target, rows []db.UptimeState, now time.Time) []ServiceStatus {
+	return FleetStatus([]string{project}, targets, rows, now)[project]
+}
+
+// FleetStatus is Status for each of projects.
+func FleetStatus(projects []string, targets []Target, rows []db.UptimeState, now time.Time) map[string][]ServiceStatus {
 	byKey := make(map[string]db.UptimeState, len(rows))
 	for _, r := range rows {
 		byKey[r.Namespace+"/"+r.Env] = r
 	}
+	byProject := make(map[string][]Target, len(projects))
+	for _, t := range targets {
+		byProject[t.Project] = append(byProject[t.Project], t)
+	}
+	out := make(map[string][]ServiceStatus, len(projects))
+	for _, p := range projects {
+		out[p] = statuses(byProject[p], byKey, now)
+	}
+	return out
+}
+
+func statuses(targets []Target, byKey map[string]db.UptimeState, now time.Time) []ServiceStatus {
 	out := []ServiceStatus{}
 	for _, t := range targets {
-		if t.Project != project {
-			continue
-		}
 		s := ServiceStatus{Service: t.Service, Env: t.Env, URL: t.URL}
 		row, has := byKey[t.Key()]
 		switch {

@@ -449,6 +449,35 @@ func TestFirstSweep_BaselinesSilently(t *testing.T) {
 	}
 }
 
+// The alert pass and the database don't share a clock.
+func TestFirstSweep_AlertsWithTheServerClockAhead(t *testing.T) {
+	d := openDB(t)
+	ctx := context.Background()
+	em := &captureEmitter{}
+	ahead := 2 * time.Second
+	s := &Sweeper{DB: d, Cluster: sweepCluster(), Notify: em, Now: func() time.Time { return time.Now().Add(ahead) }}
+	st := db.DefaultVulnScanSettings()
+	for _, night := range []time.Duration{0, 21 * time.Hour} {
+		ahead = night + 2*time.Second
+		if _, err := s.Sweep(ctx); err != nil {
+			t.Fatal(err)
+		}
+		ahead = 2 * time.Second
+		findings := critFinding
+		if night > 0 {
+			findings = append([]db.VulnFinding{{VulnID: "CVE-NEW", PkgName: "curl", Severity: "HIGH", FixedVersion: "8"}}, critFinding...)
+		}
+		drainQueue(t, s, nil, findings)
+		em.events = nil
+		if err := s.AlertNew(ctx, st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(em.events) != 4 {
+		t.Errorf("%d alerts, want one per owner (4)", len(em.events))
+	}
+}
+
 func TestFirstSweep_BaselineSurvivesRestart(t *testing.T) {
 	d := openDB(t)
 	ctx := context.Background()

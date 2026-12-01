@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -65,6 +66,9 @@ type VulnsHandler struct {
 	Audit  *audit.Service
 	Logger *slog.Logger
 	Now    func() time.Time
+
+	fleetOnce sync.Once
+	fleet     *fleetCache[[]db.VulnImage]
 }
 
 func (h *VulnsHandler) Mount(r chi.Router) {
@@ -256,12 +260,13 @@ func (h *VulnsHandler) FleetList(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, "read settings", err)
 		return
 	}
-	imgs, err := h.Live.AllImages(ctx)
+	h.fleetOnce.Do(func() { h.fleet = newFleetCache[[]db.VulnImage]() })
+	imgs, err := h.fleet.get(ctx, h.Live.AllImages)
 	if err != nil {
 		h.fail(w, "list images", err)
 		return
 	}
-	imgs = slices.DeleteFunc(imgs, func(im db.VulnImage) bool { return !visible[im.Project] })
+	imgs = slices.DeleteFunc(slices.Clone(imgs), func(im db.VulnImage) bool { return !visible[im.Project] })
 	reps, err := h.reports().ImageReports(ctx, imgs)
 	if err != nil {
 		h.fail(w, "list images", err)
