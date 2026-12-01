@@ -233,3 +233,18 @@ func TestAdd_ReachesNamedEnvsAsTheirOwnCopy(t *testing.T) {
 		}
 	}
 }
+
+// A named env sharing two buckets mounts both through read-only Secrets.
+func TestRefresh_KeepsReadOnlyBuckets(t *testing.T) {
+	t.Parallel()
+	env := seedEnvWithSecrets("alpha", "web", "qa", "alpha-web-qa", nil, []string{"alpha-files-readonly", "alpha-media-readonly"})
+	env.obj.SetAnnotations(map[string]string{AnnotationSharedS3ReadOnly: "true"})
+	s := fakeService(t, seedProj("alpha"), seedLabeledAddon("alpha", "files", "s3"), seedLabeledAddon("alpha", "media", "s3"), env)
+	if err := s.RefreshEnvSecrets(context.Background(), "alpha"); err != nil {
+		t.Fatal(err)
+	}
+	got := mountsOf(t, s, "alpha-web-qa")
+	if !slices.Contains(got, "alpha-files-readonly") || !slices.Contains(got, "alpha-media-readonly") {
+		t.Errorf("%v", got)
+	}
+}

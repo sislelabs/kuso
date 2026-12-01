@@ -231,6 +231,7 @@ func (s *Service) cloneForOwnEnvs(ctx context.Context, ns, project string, a *ku
 		e := &envs[i]
 		scope := e.Labels[kube.LabelEnv]
 		if scope == "" || scope == "production" || done[scope] || IsPreviewEnv(e) || !OwnsAddons(e.Annotations) ||
+			slices.Contains(ExcludedAddonConns(e.Annotations), connSecretName(a.Name)) ||
 			effectiveSubscription(e.Spec.SubscribedAddons, svcSubs[e.Spec.Service], project) != nil {
 			continue
 		}
