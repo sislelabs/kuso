@@ -737,22 +737,25 @@ func (s *Service) AddService(ctx context.Context, project string, req CreateServ
 		}
 		svc.Spec.SharedEnvKeys = keys
 	}
-	dropToken := func() {}
 	if storeToken {
-		secName, serr := s.storeRepoToken(ctx, project, req.Name, req.Repo.Token)
-		if serr != nil {
-			return nil, serr
-		}
-		svc.Spec.Repo.TokenSecret = secName
-		dropToken = func() { _ = s.deleteRepoTokenSecret(ctx, ns, project, req.Name) }
+		svc.Spec.Repo.TokenSecret = repoTokenSecretName(project, req.Name)
 	}
+	// The CR first: it is what makes the name this call's, and with it every
+	// Secret below.
 	created, err := s.Kube.CreateKusoService(ctx, ns, svc)
 	if err != nil {
-		dropToken()
 		if apierrors.IsAlreadyExists(err) {
 			return nil, fmt.Errorf("%w: service %s/%s already exists", ErrConflict, project, req.Name)
 		}
 		return nil, fmt.Errorf("create service: %w", err)
+	}
+	dropToken := func() {}
+	if storeToken {
+		if _, err := s.storeRepoToken(ctx, project, req.Name, req.Repo.Token); err != nil {
+			_ = s.Kube.DeleteKusoService(ctx, ns, fqn)
+			return nil, err
+		}
+		dropToken = func() { _ = s.deleteRepoTokenSecret(ctx, ns, project, req.Name) }
 	}
 	// Secret-stored create values land before the production env exists,
 	// so its first pod already reads them (the env mounts <svc>-secrets).
@@ -764,8 +767,8 @@ func (s *Service) AddService(ctx context.Context, project string, req CreateServ
 	for i, v := range secretValues {
 		if err := s.upsertManagedSecretKey(ctx, ns, project, req.Name, v.Name, v.Value); err != nil {
 			dropSecrets(secretValues[:i])
-			_ = s.Kube.DeleteKusoService(ctx, ns, fqn)
 			dropToken()
+			_ = s.Kube.DeleteKusoService(ctx, ns, fqn)
 			return nil, fmt.Errorf("store variables: %w", err)
 		}
 	}
@@ -968,9 +971,9 @@ func (s *Service) AddService(ctx context.Context, project string, req CreateServ
 	}
 	if _, err := s.Kube.CreateKusoEnvironment(ctx, ns, env); err != nil {
 		// Best-effort cleanup so we don't leak a service without its env.
-		_ = s.Kube.DeleteKusoService(ctx, ns, fqn)
 		dropToken()
 		dropSecrets(secretValues)
+		_ = s.Kube.DeleteKusoService(ctx, ns, fqn)
 		return nil, fmt.Errorf("create production env: %w", err)
 	}
 	s.levelNewEnv(ctx, ns, project, req.Name, env, created.Spec, nil)
@@ -1169,6 +1172,9 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 
 	svc, err := s.GetService(ctx, project, service)
 	if err != nil {
+		return nil, err
+	}
+	if err := kube.ServiceWritable(svc); err != nil {
 		return nil, err
 	}
 	readSpec := svc.Spec
@@ -1582,165 +1588,6 @@ func (s *Service) postgresConnForEnv(ctx context.Context, project, envName strin
 	return "", false
 }
 
-func (s *Service) RenameService(ctx context.Context, project, oldName, newName string) (*kube.KusoService, error) {
-	if oldName == newName {
-		return nil, fmt.Errorf("%w: new name must differ from old", ErrInvalid)
-	}
-	if !serviceNameRE.MatchString(newName) {
-		return nil, fmt.Errorf("%w: new name must be lowercase letters/digits/dashes (≤32 chars)", ErrInvalid)
-	}
-	ctx, rev := s.beginRevision(ctx)
-	ns, err := s.namespaceFor(ctx, project)
-	if err != nil {
-		return nil, err
-	}
-	old, err := s.GetService(ctx, project, oldName)
-	if err != nil {
-		return nil, err
-	}
-	// Reject if the new name is already taken — surface a clean 409
-	// to the caller instead of a kube "already exists" deep in the
-	// stack.
-	if _, err := s.Kube.GetKusoService(ctx, ns, serviceCRName(project, newName)); err == nil {
-		return nil, fmt.Errorf("%w: service %s/%s already exists", ErrConflict, project, newName)
-	}
-
-	proj, err := s.Kube.GetKusoProject(ctx, s.Namespace, project)
-	if err != nil {
-		return nil, fmt.Errorf("get project: %w", err)
-	}
-
-	// Pull every existing env so we can decide what to clone. Custom
-	// (non-production) envs come along with their branch + host
-	// preserved; preview envs are dropped (they're short-lived and
-	// the GH webhook will recreate them on the next PR event).
-	envs, err := s.Kube.ListKusoEnvironmentsByLabels(ctx, ns, map[string]string{
-		labelProject: project,
-		labelService: oldName,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("list envs: %w", err)
-	}
-	if err := s.checkRenameSafe(ctx, ns, project, oldName, newName, old, envs); err != nil {
-		return nil, err
-	}
-
-	// The old service's managed Secrets (env set values) are deleted by
-	// the old-service teardown below, so copy them under the new names
-	// first and point the new CRs at the copies.
-	secretRename, err := s.copyManagedSecretsForRename(ctx, ns, project, oldName, newName, envs)
-	dropCopies := func() {
-		for _, to := range secretRename {
-			_ = s.Kube.Clientset.CoreV1().Secrets(ns).Delete(ctx, to, metav1.DeleteOptions{})
-		}
-	}
-	if err != nil {
-		dropCopies()
-		return nil, err
-	}
-
-	// Clone the service spec under the new FQN. ResourceVersion is
-	// reset because we're creating, not updating.
-	newFQN := serviceCRName(project, newName)
-	clone := &kube.KusoService{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:   newFQN,
-			Labels: copyLabelsWithService(old.ObjectMeta.Labels, project, newName),
-		},
-		Spec: old.Spec,
-	}
-	clone.Spec.EnvVars = renameSecretRefs(old.Spec.EnvVars, secretRename)
-	created, err := s.Kube.CreateKusoService(ctx, ns, clone)
-	if err != nil {
-		dropCopies()
-		if apierrors.IsAlreadyExists(err) {
-			return nil, fmt.Errorf("%w: service %s/%s already exists", ErrConflict, project, newName)
-		}
-		return nil, fmt.Errorf("create renamed service: %w", err)
-	}
-
-	for i := range envs {
-		oldEnv := envs[i]
-		if oldEnv.Spec.Kind == "preview" {
-			continue
-		}
-		envShort := envShortName(oldEnv.Name, project, oldName)
-		newEnvName := fmt.Sprintf("%s-%s-%s", project, newName, envShort)
-		newHost := oldEnv.Spec.Host
-		// Recompute host only when it followed the default
-		// "<service>.<project>.<base>" shape — bespoke hosts the
-		// user set explicitly are preserved verbatim.
-		if newHost == defaultHost(oldName, project, proj.Spec.BaseDomain) {
-			newHost = defaultHost(newName, project, proj.Spec.BaseDomain)
-		}
-		// Carry the old env's labels + annotations: an env-group clone is
-		// named <p>-<svc>-<group>-production but scoped env=<group>, so
-		// deriving the scope from the CR name would relabel it production.
-		envLabels := copyLabelsWithService(oldEnv.Labels, project, newName)
-		if envLabels[labelEnv] == "" {
-			envLabels[labelEnv] = envShort
-		}
-		var envAnnotations map[string]string
-		if len(oldEnv.Annotations) > 0 {
-			envAnnotations = make(map[string]string, len(oldEnv.Annotations))
-			for k, v := range oldEnv.Annotations {
-				envAnnotations[k] = v
-			}
-			// The new name is another backup prefix.
-			delete(envAnnotations, kube.AnnotationBackupOwner)
-		}
-		newEnv := &kube.KusoEnvironment{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:            newEnvName,
-				Labels:          envLabels,
-				Annotations:     envAnnotations,
-				OwnerReferences: []metav1.OwnerReference{kube.OwnerRefForService(created)},
-			},
-			Spec: oldEnv.Spec,
-		}
-		newEnv.Spec.Service = newFQN
-		newEnv.Spec.Host = newHost
-		newEnv.Spec.EnvVars = renameSecretRefs(oldEnv.Spec.EnvVars, secretRename)
-		newEnv.Spec.EnvFromSecrets = renameSecretList(oldEnv.Spec.EnvFromSecrets, secretRename)
-		if oldEnv.Spec.BasicAuthSecret == kube.IngressAuthSecretName(oldEnv.Name) {
-			newEnv.Spec.BasicAuthSecret = kube.IngressAuthSecretName(newEnvName)
-		}
-		createdEnv, err := s.Kube.CreateKusoEnvironment(ctx, ns, newEnv)
-		if err == nil {
-			err = s.copyIngressAuthForRename(ctx, ns, project, &oldEnv, createdEnv)
-		}
-		if err != nil {
-			// Best-effort cleanup so we don't half-rename. The new
-			// service CR is also rolled back to keep the rename
-			// transactional from the caller's POV.
-			_ = s.Kube.DeleteKusoService(ctx, ns, newFQN)
-			dropCopies()
-			return nil, fmt.Errorf("clone env %s: %w", envShort, err)
-		}
-	}
-
-	// Workers name their image source by short name; left alone they'd stay
-	// pinned to the old service's last image until it's GC'd.
-	consumerErr := s.repointFromServiceConsumers(ctx, ns, project, oldName, newName)
-
-	// Now drop the old envs + service. DeleteService routes each env
-	// through DeleteEnvironment (per-env secret + clone/volume PVC + TLS
-	// reclaim) and cleans the service-level secret, so a single call
-	// fully tears down the old service.
-	if err := s.deleteService(ctx, project, oldName, false); err != nil {
-		// We've already created the new service + envs, so the
-		// rename is half-done. Surface this to the caller — they
-		// might need to delete the old one manually.
-		recordRename(ctx, rev, project, oldName, newName)
-		return created, errors.Join(fmt.Errorf("rename completed but old service teardown failed: %w", err), consumerErr)
-	}
-	recordRename(ctx, rev, project, oldName, newName)
-	if consumerErr != nil {
-		return created, consumerErr
-	}
-	return created, nil
-}
-
 // repointFromServiceConsumers rewrites spec.fromService on every worker in
 // the project that reused oldName's image.
 func (s *Service) repointFromServiceConsumers(ctx context.Context, ns, project, oldName, newName string) error {
@@ -1796,12 +1643,17 @@ func copyLabelsWithService(in map[string]string, project, service string) map[st
 // namespace is shared, recreating a service at the same name silently
 // inherited the dead one's secrets/volumes (HIGH-6b/HIGH-6c).
 func (s *Service) DeleteService(ctx context.Context, project, service string) error {
-	return s.deleteService(ctx, project, service, true)
+	return s.deleteServiceWith(ctx, project, service, serviceDelete{})
 }
 
-// deleteService is DeleteService with the build/run-history drop made
-// optional: a rename tears the old service down but keeps its history.
-func (s *Service) deleteService(ctx context.Context, project, service string, dropHistory bool) error {
+// serviceDelete tunes deleteServiceWith for a rename, which keeps the build
+// and run history and deletes the managed Secrets itself.
+type serviceDelete struct {
+	keepHistory, keepSecrets bool
+}
+
+func (s *Service) deleteServiceWith(ctx context.Context, project, service string, opts serviceDelete) error {
+	dropHistory := !opts.keepHistory
 	svcCR, err := s.GetService(ctx, project, service)
 	if err != nil {
 		return err
@@ -1842,7 +1694,7 @@ func (s *Service) deleteService(ctx context.Context, project, service string, dr
 	// DeleteEnvironment only handles the per-ENV secret; the service-scoped
 	// one has no env to hang off, so clean it here. Best-effort: an orphan
 	// secret is preferable to blocking the service delete.
-	if s.SecretsCleanupForService != nil {
+	if s.SecretsCleanupForService != nil && !opts.keepSecrets {
 		if serr := s.SecretsCleanupForService(ctx, project, service); serr != nil && firstErr == nil {
 			firstErr = fmt.Errorf("service secret cleanup: %w", serr)
 		}
