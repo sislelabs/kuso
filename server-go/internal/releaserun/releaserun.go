@@ -234,7 +234,7 @@ func (r *Runner) Run(ctx context.Context, ns string, env *kube.KusoEnvironment, 
 			"project", env.Spec.Project, "env", env.Name, "tag", image.Tag, "reason", reason)
 		return Result{Outcome: OutcomeSucceeded, Skipped: true, Message: reason}, nil
 	}
-	jobName := JobName(env.Name, image.Repository, image.Tag)
+	jobName := jobNameFor(env.Name, image)
 	timeout := env.Spec.Release.TimeoutSeconds
 	if timeout <= 0 {
 		timeout = 900
@@ -356,6 +356,15 @@ func ProductionAddons(ctx context.Context, k *kube.Client, ns string, env *kube.
 	}
 	sort.Strings(hits)
 	return hits, nil
+}
+
+// jobNameFor is JobName for image, keyed by its digest too when it is
+// pinned: a tag pushed again is another image whose hook has not run.
+func jobNameFor(envName string, image *kube.KusoImage) string {
+	if image.Ref() == image.TagRef() {
+		return JobName(envName, image.Repository, image.Tag)
+	}
+	return JobName(envName, image.Repository, image.Tag+"@"+image.Digest)
 }
 
 // JobName derives the per-(env, repository:tag) Job name. Exported so the

@@ -475,7 +475,7 @@ func (s *Service) writeEnvs(ctx context.Context, ns, project, service string, sv
 			// is withheld behind pendingImage so an un-migrated image
 			// never serves. The imagerelease watcher runs the hook and
 			// promotes pendingImage→image.
-			if changed.Image && svc.Spec.Runtime == "image" && (explicit.Image || !imageArrived(env, svc.Spec.Image)) {
+			if changed.Image && svc.Spec.Runtime == "image" && env.Annotations[kube.AnnOwnImage] == "" && (explicit.Image || !imageArrived(env, svc.Spec.Image)) {
 				if svc.Spec.Image != nil &&
 					svc.Spec.Release != nil && len(svc.Spec.Release.Command) > 0 {
 					env.Spec.PendingImage = svc.Spec.Image
@@ -538,6 +538,9 @@ func (s *Service) writeEnvs(ctx context.Context, ns, project, service string, sv
 			}
 			if changed.Runtime {
 				env.Spec.Runtime = svc.Spec.Runtime
+				if svc.Spec.Runtime != "image" {
+					delete(env.Annotations, kube.AnnOwnImage)
+				}
 				if svc.Spec.Runtime != "worker" && env.Spec.Host == "" {
 					if host := webHostForEnv(env, project, service, baseDomain); host != "" {
 						env.Spec.Host = host

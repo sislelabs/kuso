@@ -3635,6 +3635,9 @@ func (p *Poller) promoteEnvImageCAS(ctx context.Context, ns, envName, bName, bTr
 			newImage["digestRef"] = img.DigestRef
 		}
 		spec["image"] = newImage
+		// A promotion still waiting for its release hook would land later
+		// and take the env back to an older image.
+		delete(spec, "pendingImage")
 		// Release the pre-build holding state: a build-based env is created
 		// with replicaCount=0 (see projects.AddService) so it doesn't
 		// crash-loop a placeholder ":latest" pod before the first image
@@ -3658,6 +3661,7 @@ func (p *Poller) promoteEnvImageCAS(ctx context.Context, ns, envName, bName, bTr
 			anns = map[string]any{}
 			meta["annotations"] = anns
 		}
+		delete(anns, kube.AnnPendingBuild)
 		anns[annPromotedBuild] = bName
 		anns[annPromotedAt] = bTrigger
 		if _, uerr := p.Svc.Kube.Dynamic.Resource(kube.GVREnvironments).Namespace(ns).

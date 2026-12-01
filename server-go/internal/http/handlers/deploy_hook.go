@@ -14,6 +14,7 @@ import (
 	"kuso/server/internal/audit"
 	"kuso/server/internal/builds"
 	"kuso/server/internal/db"
+	"kuso/server/internal/projects"
 )
 
 // maxHookBody bounds a webhook payload read; GitHub caps its own at 25 MB.
@@ -26,10 +27,17 @@ type hookBuilds interface {
 	CreateWithOutcome(ctx context.Context, project, service string, req builds.CreateBuildRequest) (builds.CreateOutcome, error)
 }
 
+type imageDeployer interface {
+	DeployEnvImage(ctx context.Context, project, service, env string, req projects.DeployImageRequest) (*projects.DeployImageResult, error)
+}
+
 // DeployHookHandler serves per-service deploy hooks: a secret URL that
-// starts a build, for repos no GitHub App installation covers.
+// starts a build, for repos no GitHub App installation covers, or deploys a
+// tag of a runtime=image service.
 type DeployHookHandler struct {
 	Hooks hookBuilds
+	// Images deploys a tag (?tag=) to a runtime=image service. nil = off.
+	Images imageDeployer
 	// Svc backs the authenticated management routes (nil in trigger-only tests).
 	Svc    *builds.Service
 	DB     *db.DB
@@ -145,7 +153,8 @@ func (h *DeployHookHandler) audit(ctx context.Context, action, project, service 
 //     other event is acknowledged and skipped;
 //   - a GitLab push hook (X-Gitlab-Event): same;
 //   - anything else (curl, CI): builds the default branch, or ?branch= /
-//     ?ref=<40-char sha>.
+//     ?ref=<40-char sha>; for a runtime=image service, deploys ?tag= to
+//     ?env= (production when left out).
 func (h *DeployHookHandler) Trigger(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := buildsCtx(r)
 	defer cancel()
@@ -178,6 +187,10 @@ func (h *DeployHookHandler) Trigger(w http.ResponseWriter, r *http.Request) {
 		// push is deduplicated instead of rebuilt.
 		req = builds.CreateBuildRequest{Branch: branch, Ref: sha, TriggeredBy: "webhook"}
 	} else {
+		if tag := strings.TrimSpace(r.URL.Query().Get("tag")); tag != "" {
+			h.deployHookImage(w, r, project, service, tag)
+			return
+		}
 		req.Branch = strings.TrimSpace(r.URL.Query().Get("branch"))
 		req.Ref = strings.TrimSpace(r.URL.Query().Get("ref"))
 		// Same filter as the push path: the hook URL is pasted into

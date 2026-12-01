@@ -93,6 +93,9 @@ type ProjectsAPI interface {
 	ClearEnvPassword(ctx context.Context, project, service, envName string) error
 	SetEnvIPAllowList(ctx context.Context, project, service, env string, req projects.SetEnvIPAllowListRequest) (*projects.EnvIPAllowList, error)
 	ClearEnvIPAllowList(ctx context.Context, project, service, env string) error
+	DeployEnvImage(ctx context.Context, project, service, env string, req projects.DeployImageRequest) (*projects.DeployImageResult, error)
+	FollowServiceImage(ctx context.Context, project, service, env string) (*projects.DeployImageResult, error)
+	PromoteImage(ctx context.Context, project, service string, req projects.PromoteRequest) (*projects.DeployImageResult, error)
 	GetPreviewPassword(ctx context.Context, project string) (*projects.PreviewPassword, error)
 	SetPreviewPassword(ctx context.Context, project string, req projects.SetEnvPasswordRequest) (*projects.SetEnvPasswordResult, error)
 	ClearPreviewPassword(ctx context.Context, project string) error

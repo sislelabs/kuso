@@ -60,6 +60,9 @@ func retryBackoff(n int) time.Duration {
 }
 
 func imageKey(img *kube.KusoImage) string {
+	if img.Ref() != img.TagRef() {
+		return img.Ref()
+	}
 	return img.Repository + ":" + img.Tag
 }
 
@@ -74,6 +77,11 @@ type Watcher struct {
 	Release    Runner
 	// Notify is optional — a func to surface a release failure (bell/webhook).
 	Notify func(project, service, msg string)
+	// Snapshot backs up the env's databases before its hook runs, for envs
+	// with snapshotBeforeDeploy. An error keeps the hook from running.
+	Snapshot func(ctx context.Context, ns string, env *kube.KusoEnvironment) ([]string, error)
+	// OnPromoted runs after a pending image went live.
+	OnPromoted func(ctx context.Context, env *kube.KusoEnvironment, img kube.KusoImage, build string)
 
 	// running holds the envs whose release is in flight, so later ticks
 	// skip them instead of starting a duplicate run.
@@ -199,6 +207,15 @@ func (w *Watcher) release(ctx context.Context, e *kube.KusoEnvironment) {
 	if ns == "" {
 		ns = w.Namespace
 	}
+	if e.Spec.SnapshotBeforeDeploy && w.Snapshot != nil && !w.hookWillSkip(ctx, ns, e) {
+		if _, err := w.Snapshot(ctx, ns, e); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			w.failed(ctx, ns, e, "", "pre-deploy snapshot failed: "+err.Error())
+			return
+		}
+	}
 	res, err := w.Release.Run(ctx, ns, e, e.Spec.PendingImage)
 	if err != nil {
 		w.Logger.Error("imagerelease: run", "env", e.Name, "err", err)
@@ -206,25 +223,48 @@ func (w *Watcher) release(ctx context.Context, e *kube.KusoEnvironment) {
 	}
 	switch res.Outcome {
 	case releaserun.OutcomeSucceeded:
-		if err := w.promote(ctx, ns, e.Name, e.Spec.PendingImage); err != nil {
+		moved, err := w.promote(ctx, ns, e.Name, e.Spec.PendingImage)
+		if err != nil {
 			w.Logger.Error("imagerelease: promote", "env", e.Name, "err", err)
 			return
 		}
+		if moved && w.OnPromoted != nil {
+			w.OnPromoted(ctx, e, *e.Spec.PendingImage, e.Annotations[kube.AnnPendingBuild])
+		}
 		w.Logger.Info("imagerelease: promoted after release", "env", e.Name, "job", res.JobName)
 	default: // Failed / TimedOut
-		attempts, err := w.recordFailure(ctx, ns, e.Name, e.Spec.PendingImage)
-		if err != nil {
-			w.Logger.Error("imagerelease: record failure", "env", e.Name, "err", err)
-		}
-		w.Logger.Warn("imagerelease: release failed, image withheld", "env", e.Name, "outcome", res.Outcome, "job", res.JobName, "attempt", attempts)
-		if w.Notify != nil {
-			next := fmt.Sprintf("retrying in %s (attempt %d of %d)", retryBackoff(attempts), attempts, maxAttempts)
-			if attempts >= maxAttempts {
-				next = fmt.Sprintf("giving up after %d attempts; set a new image to retry", attempts)
-			}
-			w.Notify(e.Spec.Project, e.Spec.Service, fmt.Sprintf("release hook failed for %s: %s; %s", e.Spec.PendingImage.Tag, res.Message, next))
-		}
+		w.failed(ctx, ns, e, res.JobName, "release hook failed for "+e.Spec.PendingImage.Tag+": "+res.Message)
 	}
+}
+
+// hookWillSkip: the hook won't run (it would migrate production's data from
+// a non-production env), so there is nothing to snapshot for.
+func (w *Watcher) hookWillSkip(ctx context.Context, ns string, e *kube.KusoEnvironment) bool {
+	g, ok := w.Release.(interface {
+		ProductionDataGuard(ctx context.Context, ns string, env *kube.KusoEnvironment) (string, error)
+	})
+	if !ok {
+		return false
+	}
+	reason, err := g.ProductionDataGuard(ctx, ns, e)
+	return err == nil && reason != ""
+}
+
+// failed records one failed attempt and says so; the image stays withheld.
+func (w *Watcher) failed(ctx context.Context, ns string, e *kube.KusoEnvironment, job, msg string) {
+	attempts, err := w.recordFailure(ctx, ns, e.Name, e.Spec.PendingImage)
+	if err != nil {
+		w.Logger.Error("imagerelease: record failure", "env", e.Name, "err", err)
+	}
+	w.Logger.Warn("imagerelease: release failed, image withheld", "env", e.Name, "job", job, "attempt", attempts, "msg", msg)
+	if w.Notify == nil {
+		return
+	}
+	next := fmt.Sprintf("retrying in %s (attempt %d of %d)", retryBackoff(attempts), attempts, maxAttempts)
+	if attempts >= maxAttempts {
+		next = fmt.Sprintf("giving up after %d attempts; set a new image to retry", attempts)
+	}
+	w.Notify(e.Spec.Project, e.Spec.Service, msg+"; "+next)
 }
 
 // recordFailure stamps the failed image and attempt count on the env so
@@ -260,7 +300,7 @@ var errPendingMoved = errors.New("pending image changed during release")
 // It is a no-op unless PendingImage still holds img: if the image changed
 // while this release ran (a newer pending image, or one set directly after
 // the hook was removed), writing img would roll production back to it.
-func (w *Watcher) promote(ctx context.Context, ns, envName string, img *kube.KusoImage) error {
+func (w *Watcher) promote(ctx context.Context, ns, envName string, img *kube.KusoImage) (bool, error) {
 	_, err := w.Kube.UpdateKusoEnvironmentWithRetry(ctx, ns, envName, func(env *kube.KusoEnvironment) error {
 		if env.Spec.PendingImage == nil || imageKey(env.Spec.PendingImage) != imageKey(img) {
 			return errPendingMoved
@@ -268,13 +308,17 @@ func (w *Watcher) promote(ctx context.Context, ns, envName string, img *kube.Kus
 		env.Spec.Image = img
 		env.Spec.PendingImage = nil
 		kube.StampPromotedAt(env, time.Now())
+		if b := env.Annotations[kube.AnnPendingBuild]; b != "" {
+			env.Annotations[kube.AnnPromotedBuild] = b
+			delete(env.Annotations, kube.AnnPendingBuild)
+		}
 		delete(env.Annotations, AnnFailedImage)
 		delete(env.Annotations, AnnFailedAttempts)
 		delete(env.Annotations, AnnFailedAt)
 		return nil
 	})
 	if errors.Is(err, errPendingMoved) {
-		return nil
+		return false, nil
 	}
-	return err
+	return err == nil, err
 }

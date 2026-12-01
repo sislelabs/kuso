@@ -18,6 +18,7 @@ import (
 	"golang.org/x/sync/singleflight"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
+	"kuso/server/internal/builds"
 	"kuso/server/internal/kube"
 )
 
@@ -58,6 +59,14 @@ type Service struct {
 	// RetainedBackups lists backup prefixes a deleted project left in the
 	// backup bucket, for RetainedData. nil = not checked.
 	RetainedBackups func(ctx context.Context, project string) ([]string, error)
+
+	// Images resolves a tag in its registry before an image deploy. nil =
+	// deploy by tag, unchecked.
+	Images ImageResolver
+	// ImageGate is the vulnerability promotion gate. nil = no gate.
+	ImageGate builds.VulnGate
+	// Promotions is the build side of promoting between environments.
+	Promotions BuildPromotions
 
 	// AddonConnSecrets returns the project's addon connection-secret
 	// names so a freshly-created env starts with envFromSecrets

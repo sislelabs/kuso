@@ -1,0 +1,185 @@
+package builds
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"maps"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+
+	"kuso/server/internal/kube"
+)
+
+// PromotionSource is the build behind the image an environment runs.
+type PromotionSource struct {
+	Build string
+	// CrossBranch: the target deploys another branch, so this is code a
+	// push to its own branch would not have put there.
+	CrossBranch bool
+	Branch      string
+}
+
+// CheckPromotable decides whether the build from runs may be moved to to
+// as it is. A pull request's build never may: anyone who can open a PR
+// wrote it. A build whose image has from's build-time values baked in may
+// not unless force.
+func (s *Service) CheckPromotable(ctx context.Context, project string, from, to *kube.KusoEnvironment, force bool) (*PromotionSource, error) {
+	img := from.Spec.Image
+	name := from.Annotations[annPromotedBuild]
+	if img == nil || img.Tag == "" || name == "" {
+		return nil, fmt.Errorf("%w: %s runs no kuso build", ErrInvalid, envGroupName(from, from.Spec.Service))
+	}
+	b, err := s.Kube.GetKusoBuild(ctx, from.Namespace, name)
+	archived := apierrors.IsNotFound(err)
+	if err != nil && !archived {
+		return nil, fmt.Errorf("get build: %w", err)
+	}
+	var tag string
+	switch {
+	case !archived:
+		if b.Spec.Project != project || b.Spec.Service != from.Spec.Service {
+			return nil, fmt.Errorf("%w: build %s", ErrNotFound, name)
+		}
+		if b.Spec.Image != nil {
+			tag = b.Spec.Image.Tag
+		}
+	case s.RecordLookup != nil:
+		rec, ok, lerr := s.RecordLookup.GetBuildImage(ctx, project, name)
+		if lerr != nil {
+			return nil, fmt.Errorf("get build record: %w", lerr)
+		}
+		if !ok || rec.PreviewEnv == nil {
+			return nil, fmt.Errorf("%w: kuso did not record where build %s came from; rebuild the commit instead", ErrInvalid, name)
+		}
+		tag = rec.Tag
+		b = &kube.KusoBuild{}
+		b.Spec.Branch = rec.Branch
+		b.Annotations = map[string]string{AnnPreviewEnv: *rec.PreviewEnv, AnnPreviewPR: rec.PreviewPR}
+	default:
+		return nil, fmt.Errorf("%w: build %s no longer exists; rebuild the commit instead", ErrInvalid, name)
+	}
+	if b.Annotations[AnnPreviewEnv] != "" || b.Annotations[AnnPreviewPR] != "" {
+		return nil, fmt.Errorf("%w: build %s was made for a pull request; a pull request's image can't be promoted (merge it and deploy the branch)", ErrForbidden, name)
+	}
+	if tag != img.Tag {
+		return nil, fmt.Errorf("%w: %s runs image tag %s, which is not what its recorded build %s produced", ErrInvalid, envGroupName(from, from.Spec.Service), img.Tag, name)
+	}
+	if !force {
+		if archived {
+			return nil, fmt.Errorf("%w: build %s is too old for kuso to know which build-time values are in its image; rebuild the commit, or force the promotion", ErrInvalid, name)
+		}
+		diff, derr := s.bakedDifferences(ctx, project, b, to)
+		if derr != nil {
+			return nil, derr
+		}
+		if len(diff) > 0 {
+			return nil, fmt.Errorf("%w: the image was built with values %s does not use (%s), so it can't move there unchanged; rebuild for %s, or force the promotion if the image doesn't contain them",
+				ErrInvalid, envGroupName(to, to.Spec.Service), strings.Join(diff, ", "), envGroupName(to, to.Spec.Service))
+		}
+	}
+	defaultBranch := s.defaultBranchIn(ctx, to.Namespace, project, to.Spec.Service)
+	return &PromotionSource{Build: name, Branch: b.Spec.Branch, CrossBranch: !promotionBranchMatches(b.Spec.Branch, to.Spec.Branch, defaultBranch)}, nil
+}
+
+// bakedDifferences names the build-time inputs of b that a build for to
+// would have had another value for. Secret-backed inputs only ever reach a
+// build as mounts, and PublicEnv values are substituted at pod start, so
+// neither is in the image.
+func (s *Service) bakedDifferences(ctx context.Context, project string, b *kube.KusoBuild, to *kube.KusoEnvironment) ([]string, error) {
+	svc, err := s.Kube.GetOwnedService(ctx, to.Namespace, project, to.Spec.Service)
+	if err != nil {
+		return nil, fmt.Errorf("get service: %w", err)
+	}
+	vars := to.Spec.EnvVars
+	if isProductionEnv(to) {
+		vars = svc.Spec.EnvVars
+	}
+	var out []string
+	for _, k := range b.Spec.PublicEnv {
+		if !slices.Contains(to.Spec.PublicEnv, k) {
+			out = append(out, k)
+		}
+	}
+	diff := func(have, want map[string]string) {
+		for k := range maps.Keys(have) {
+			if v, ok := want[k]; !ok || v != have[k] {
+				out = append(out, k)
+			}
+		}
+		for k := range maps.Keys(want) {
+			if _, ok := have[k]; !ok {
+				out = append(out, k)
+			}
+		}
+	}
+	diff(bakedLiterals(b.Spec.BuildEnv, b.Spec.PublicEnv), bakedLiterals(s.resolveBuildEnv(ctx, to.Namespace, vars), b.Spec.PublicEnv))
+	diff(b.Spec.BuildArgs, svc.Spec.BuildArgs)
+	sort.Strings(out)
+	return slices.Compact(out), nil
+}
+
+func bakedLiterals(env map[string]string, public []string) map[string]string {
+	out := map[string]string{}
+	for k, v := range env {
+		if !IsBuildEnvSecretRef(v) && !IsBuildSecretLiteral(k, v) && !slices.Contains(public, k) {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// FollowImage moves what runs a service's image without an env of its own
+// to choose it: the fromService workers of the same environment, and on
+// production the service's crons. build is "" for an image kuso did not
+// build. Best-effort: the environment already moved.
+func (s *Service) FollowImage(ctx context.Context, env *kube.KusoEnvironment, img kube.KusoImage, build string) {
+	project, ns := env.Spec.Project, env.Namespace
+	short := strings.TrimPrefix(env.Spec.Service, project+"-")
+	log := slog.Default()
+	if isProductionEnv(env) {
+		if err := s.repointCrons(ctx, ns, project, short, img, log); err != nil {
+			log.Warn("follow image: repoint crons", "project", project, "service", short, "err", err)
+		}
+	}
+	svcs, err := s.Kube.ListKusoServices(ctx, ns)
+	if err != nil {
+		log.Warn("follow image: list services", "project", project, "err", err)
+		return
+	}
+	group := envGroupName(env, env.Spec.Service)
+	for i := range svcs {
+		if svcs[i].Spec.Project != project || svcs[i].Spec.FromService != short {
+			continue
+		}
+		workerShort := strings.TrimPrefix(svcs[i].Name, project+"-")
+		worker, err := s.resolveEnv(ctx, ns, project, workerShort, group)
+		if err != nil {
+			continue // the worker doesn't run in this environment
+		}
+		pinned := img
+		if _, err := s.Kube.UpdateKusoEnvironmentWithRetry(ctx, ns, worker.Name, func(e *kube.KusoEnvironment) error {
+			e.Spec.Image = &pinned
+			if build != "" {
+				if e.Annotations == nil {
+					e.Annotations = map[string]string{}
+				}
+				e.Annotations[annPromotedBuild] = build
+			}
+			kube.StampPromotedAt(e, time.Now())
+			return nil
+		}); err != nil {
+			log.Warn("follow image: update worker", "env", worker.Name, "err", err)
+			continue
+		}
+		if isProductionEnv(worker) {
+			if err := s.repointCrons(ctx, ns, project, workerShort, img, log); err != nil {
+				log.Warn("follow image: repoint worker crons", "service", svcs[i].Name, "err", err)
+			}
+		}
+	}
+}
