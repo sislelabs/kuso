@@ -321,6 +321,7 @@ func (h *ProjectsHandler) RevertRevision(w http.ResponseWriter, r *http.Request)
 	ctx, cancel := projectCtx(r)
 	defer cancel()
 	id := chi.URLParam(r, "id")
+	h.allowImageRevert(r.WithContext(ctx), id)
 	if !requireEnvScope(ctx, w, chi.URLParam(r, "project"), h.revertTargets(chi.URLParam(r, "project"), id, strings.TrimSpace(r.URL.Query().Get("env")))) {
 		return
 	}
@@ -437,6 +438,33 @@ func (h *ProjectsHandler) RevertRevision(w http.ResponseWriter, r *http.Request)
 		writeErr(w, status, err.Error())
 	default:
 		h.fail(w, "revert "+rev.Kind, err)
+	}
+}
+
+// allowImageRevert lets an editor put back an image the environment already
+// ran, production's included. Anything else a revision holds is production's
+// configuration.
+func (h *ProjectsHandler) allowImageRevert(r *http.Request, id string) {
+	project := chi.URLParam(r, "project")
+	claims, _ := auth.ClaimsFromContext(r.Context())
+	if !claims.ProductionGated(project) || r.URL.Query().Get("mode") == "undo" {
+		return
+	}
+	rev, err := h.DB.GetRevision(r.Context(), id)
+	if err != nil || rev.Project != project {
+		return
+	}
+	var snap struct {
+		Op    string                     `json:"op"`
+		Patch map[string]json.RawMessage `json:"patch"`
+	}
+	if json.Unmarshal(rev.Snapshot, &snap) != nil {
+		return
+	}
+	imageOnly := len(snap.Patch) == 1 && snap.Patch["image"] != nil && snap.Op == ""
+	if rev.Kind == "environment" && snap.Op == "environment.image" ||
+		rev.Kind == "service" && imageOnly && strings.TrimSpace(r.URL.Query().Get("env")) != "" {
+		claims.AllowServing(project)
 	}
 }
 

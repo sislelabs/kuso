@@ -633,6 +633,9 @@ func wildcardCovers(pattern, host string) bool {
 	return ok && label != "" && label != "*" && strings.EqualFold(rest, suffix)
 }
 
+// WildcardCovers is wildcardCovers for other packages.
+func WildcardCovers(pattern, host string) bool { return wildcardCovers(pattern, host) }
+
 // hostConflict reports which env other than skipEnv serves a host that
 // overlaps host. Exact duplicates conflict cluster-wide, except that two
 // envs of one project may split a host by path; wildcard coverage

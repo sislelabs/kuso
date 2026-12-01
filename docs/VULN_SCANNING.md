@@ -176,10 +176,10 @@ Endpoints:
 | `GET /api/projects/{p}/services/{s}/vulns` | viewer | `?env=` (default production), `?severity=CRITICAL,HIGH` (filter findings), `?includeIgnored=true` (default true) | `{ policy: Policy, effectiveMode: "enforce"\|"report"\|"off", image: VulnImageReport \| null, findings: VulnFinding[] }` |
 | `POST /api/projects/{p}/services/{s}/vulns/scan` | editor | `{ env?: string }` | `202 { scanId: number }` — forced rescan of the env's live image |
 | `GET /api/projects/{p}/services/{s}/vulns/policy` | viewer | — | `{ mode: "inherit"\|"enforce"\|"report"\|"off", effectiveMode: … }` |
-| `PUT /api/projects/{p}/services/{s}/vulns/policy` | editor (project admin to set a mode looser than the instance mode) | `{ mode }` | same as GET |
+| `PUT /api/projects/{p}/services/{s}/vulns/policy` | editor; project admin on production, or to set a mode looser than the instance mode | `{ mode }` | same as GET |
 | `GET /api/projects/{p}/services/{s}/vulns/ignores` | viewer | — | `VulnIgnore[]` |
-| `POST /api/projects/{p}/services/{s}/vulns/ignores` | editor | `{ vulnId, reason, expiresInDays?: number }` | `201 VulnIgnore` |
-| `DELETE /api/projects/{p}/services/{s}/vulns/ignores/{id}` | editor | — | `204` |
+| `POST /api/projects/{p}/services/{s}/vulns/ignores` | editor (project admin on production) | `{ vulnId, reason, expiresInDays?: number }` | `201 VulnIgnore` |
+| `DELETE /api/projects/{p}/services/{s}/vulns/ignores/{id}` | editor (project admin on production) | — | `204` |
 | `GET /api/projects/{p}/addons/{a}/vulns` | viewer (addon via `GetOwned`) | same query as service | `{ image: VulnImageReport \| null, findings: VulnFinding[] }` |
 | `POST /api/projects/{p}/addons/{a}/vulns/scan` | editor | — | `202 { scanId }` |
 | `GET/POST /api/projects/{p}/addons/{a}/vulns/ignores`, `DELETE …/ignores/{id}` | viewer / editor | as service | as service |
@@ -189,7 +189,7 @@ Endpoints:
 | `GET /api/admin/vulns/scans/{id}` | admin | — | `VulnScanSummary` |
 | `GET /api/admin/settings/vulnscan` | admin | — | Settings object above |
 | `PUT /api/admin/settings/vulnscan` | admin | Settings object (fields left out keep their current value) | Settings object |
-| `POST /api/projects/{p}/addons/{a}/vulns/update-image` | editor | — | `AddonImageUpdateState`; 409 when already on the newest build |
+| `POST /api/projects/{p}/addons/{a}/vulns/update-image` | editor (project admin on production) | — | `AddonImageUpdateState`; 409 when already on the newest build |
 
 Errors: 400 invalid input (unknown mode, bad vulnId, expiresInDays out of range), 404 unknown project/service/addon/scan, 409 nothing to scan (no live image). Message passed through as `{ "error": "…" }`.
 

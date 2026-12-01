@@ -54,11 +54,18 @@ func (o toolOpts) annotations() *mcp.ToolAnnotations {
 	}
 }
 
+// onProduction are the writes an editor's token may make on production, or
+// that no environment owns.
+var onProduction = map[string]bool{"build": true, "rollback": true, "bootstrap_project": true, "run": true}
+
 // addTool registers a tool with its annotations and the result budget. No
 // output schema is declared: the schemas were half of the tool definitions
 // a client loads up front, and the text says the same.
 func addTool[In, Out any](server *mcp.Server, o toolOpts, t *mcp.Tool, h mcp.ToolHandlerFor[In, Out]) {
 	t.Annotations = o.annotations()
+	if o.effect != reads && !onProduction[t.Name] {
+		t.Description += " Production: admin."
+	}
 	schema, err := inputSchema[In]()
 	if err != nil {
 		panic(fmt.Sprintf("tool %s: %v", t.Name, err)) // a bad struct tag; every test run hits it

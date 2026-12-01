@@ -14,6 +14,7 @@ import (
 	"kuso/server/internal/auth"
 	"kuso/server/internal/crons"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/projects"
 	"kuso/server/internal/secrets"
 )
 
@@ -88,6 +89,18 @@ var editorBodyRoutes = map[string]bool{
 	"POST /api/projects/{project}/services/{service}/volumes/{volume}/backups/restore": true,
 }
 
+// EditorMay says where a project editor may make the change "METHOD pattern"
+// makes: "anywhere", "non-production" or "nowhere".
+func EditorMay(route string) string {
+	if _, ok := auth.ProductionRoutes()[route]; ok {
+		return "anywhere"
+	}
+	if editorTargets[route] != nil || editorBodyRoutes[route] || auth.EnvRuleOf(route) == auth.EnvNamed {
+		return "non-production"
+	}
+	return "nowhere"
+}
+
 func (g *ProductionGate) service(r *http.Request) envTargets {
 	return serviceTargets(g.Kube, g.Namespace, chi.URLParam(r, "project"), chi.URLParam(r, "service"))
 }
@@ -97,19 +110,48 @@ func (g *ProductionGate) serviceEnv(r *http.Request) envTargets {
 }
 
 func (g *ProductionGate) envCR(r *http.Request) envTargets {
-	return envCRTarget(g.Kube, g.Namespace, chi.URLParam(r, "project"), chi.URLParam(r, "env"))
+	project := chi.URLParam(r, "project")
+	return g.withAddons(project, envCRTarget(g.Kube, g.Namespace, project, chi.URLParam(r, "env")))
 }
 
 // group is an env-group by its label.
 func (g *ProductionGate) group(r *http.Request) envTargets {
 	project, name := chi.URLParam(r, "project"), chi.URLParam(r, "name")
-	return func(ctx context.Context) ([]string, error) {
+	return g.withAddons(project, func(ctx context.Context) ([]string, error) {
 		// Its environments may be gone already, or not there yet.
 		labels, err := envLabelTarget(g.Kube, g.Namespace, project, name)(ctx)
 		if err != nil && !errors.Is(err, kube.ErrEnvNotFound) {
 			return nil, err
 		}
 		return append(labels, name), nil
+	})
+}
+
+// withAddons is the targets of deleting an environment, which deletes its
+// addons: production too, when it uses one of them.
+func (g *ProductionGate) withAddons(project string, targets envTargets) envTargets {
+	return func(ctx context.Context) ([]string, error) {
+		labels, err := targets(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if g.Production == nil {
+			return nil, errors.New("can't tell what production uses")
+		}
+		uses, err := g.Production(ctx, project)
+		if err != nil {
+			return nil, err
+		}
+		list, err := g.Kube.ListKusoAddonsByLabels(ctx, projectNamespace(ctx, g.Kube, g.Namespace, project), map[string]string{kube.LabelProject: project})
+		if err != nil {
+			return nil, err
+		}
+		for i := range list {
+			if uses[list[i].Name] && slices.Contains(labels, list[i].Labels[kube.LabelEnv]) {
+				return append(labels, "production"), nil
+			}
+		}
+		return labels, nil
 	}
 }
 
@@ -280,6 +322,30 @@ func (h *ProjectsHandler) requireOwnAddons(ctx context.Context, w http.ResponseW
 			}
 			return []string{a.Labels[kube.LabelEnv]}, nil
 		}) {
+			return false
+		}
+	}
+	return true
+}
+
+// requireFreeHost refuses an editor's environment a host of its own that a
+// wildcard of production serves now.
+func (h *ProjectsHandler) requireFreeHost(ctx context.Context, w http.ResponseWriter, project, host string) bool {
+	claims, _ := auth.ClaimsFromContext(ctx)
+	if host == "" || !claims.ProductionGated(project) {
+		return true
+	}
+	envs, err := projectEnvs(ctx, h.Kube, h.Namespace, project)
+	if err != nil {
+		h.fail(w, "add environment", err)
+		return false
+	}
+	for i := range envs {
+		l := envs[i].Labels[kube.LabelEnv]
+		if (l == "" || l == "production") && slices.ContainsFunc(envs[i].Spec.WildcardDomains, func(d kube.KusoWildcardDomain) bool {
+			return projects.WildcardCovers(strings.ToLower(d.Host), strings.ToLower(strings.TrimSpace(host)))
+		}) {
+			refuseProduction(ctx, w, project)
 			return false
 		}
 	}

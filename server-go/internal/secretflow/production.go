@@ -2,6 +2,7 @@ package secretflow
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"slices"
@@ -11,10 +12,12 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/projects"
 )
 
 // The production rule (auth/production.go) for the writes themselves, behind
@@ -57,6 +60,13 @@ func (g *guard) production(ctx context.Context, gvr schema.GroupVersionResource,
 		}
 	}
 	if !reaches {
+		takes, err := g.takesProductionHost(ctx, gvr, ns, project, cur, next)
+		if err != nil {
+			return fmt.Errorf("check what the change reaches: %w", err)
+		}
+		if takes {
+			return c.refuseProduction(project)
+		}
 		return nil
 	}
 	if cur != nil && next != nil {
@@ -69,6 +79,108 @@ func (g *guard) production(ctx context.Context, gvr schema.GroupVersionResource,
 		}
 	}
 	return c.refuseProduction(project)
+}
+
+// takesProductionHost reports a write that gives another environment a host,
+// or a path of one, that production serves: the environments of one project
+// may split a host between them.
+func (g *guard) takesProductionHost(ctx context.Context, gvr schema.GroupVersionResource, ns, project string, cur, next *unstructured.Unstructured) (bool, error) {
+	if next == nil || gvr != kube.GVREnvironments && gvr != kube.GVRServices {
+		return false, nil
+	}
+	before, err := servedHosts(gvr, cur)
+	if err != nil {
+		return false, err
+	}
+	after, err := servedHosts(gvr, next)
+	if err != nil {
+		return false, err
+	}
+	for h, route := range after {
+		if was, ok := before[h]; ok && was == route {
+			delete(after, h)
+		}
+	}
+	if len(after) == 0 {
+		return false, nil
+	}
+	envs, err := g.kc.ListKusoEnvironmentsByLabels(ctx, ns, map[string]string{kube.LabelProject: project})
+	if err != nil {
+		return false, err
+	}
+	for i := range envs {
+		if envs[i].Spec.Project != project || !productionLabel(envs[i].Labels[kube.LabelEnv]) {
+			continue
+		}
+		o, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&envs[i])
+		if err != nil {
+			return false, err
+		}
+		held, err := servedHosts(kube.GVREnvironments, &unstructured.Unstructured{Object: o})
+		if err != nil {
+			return false, err
+		}
+		for h := range after {
+			if _, ok := held[h]; ok {
+				return true, nil
+			}
+			// A host of its own takes precedence over a wildcard. The default
+			// host is kuso's choice.
+			if def, _, _ := unstructured.NestedString(next.Object, "spec", "host"); h != strings.ToLower(def) && slices.ContainsFunc(envs[i].Spec.WildcardDomains, func(w kube.KusoWildcardDomain) bool {
+				return projects.WildcardCovers(strings.ToLower(w.Host), h)
+			}) {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
+// servedHosts is each host o serves, with its routing rules.
+func servedHosts(gvr schema.GroupVersionResource, o *unstructured.Unstructured) (map[string]string, error) {
+	out := map[string]string{}
+	if o == nil {
+		return out, nil
+	}
+	put := func(host string, rules any) error {
+		raw, err := json.Marshal(rules)
+		if host != "" {
+			out[strings.ToLower(host)] = string(raw)
+		}
+		return err
+	}
+	if gvr == kube.GVRServices {
+		_, s, err := decode2[kube.KusoService](nil, o)
+		if err != nil {
+			return nil, err
+		}
+		for _, d := range s.Spec.Domains {
+			if err := put(d.Host, d); err != nil {
+				return nil, err
+			}
+		}
+		return out, nil
+	}
+	_, e, err := decode2[kube.KusoEnvironment](nil, o)
+	if err != nil {
+		return nil, err
+	}
+	hosts := append([]string{e.Spec.Host}, e.Spec.AdditionalHosts...)
+	for _, w := range e.Spec.WildcardDomains {
+		hosts = append(hosts, w.Host)
+	}
+	for _, h := range hosts {
+		var rules any
+		for _, r := range e.Spec.DomainRoutes {
+			if strings.EqualFold(r.Host, h) {
+				rules = r
+			}
+		}
+		if err := put(h, rules); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 // changedFields are the spec fields that differ, and "labels" for a move to
@@ -120,8 +232,16 @@ func productionLabel(l string) bool { return l == "" || l == "production" }
 func (g *guard) isProduction(ctx context.Context, gvr schema.GroupVersionResource, ns string, o *unstructured.Unstructured) (bool, error) {
 	label := o.GetLabels()[kube.LabelEnv]
 	switch gvr {
-	case kube.GVRProjects, kube.GVREnvironments, kube.GVRServices, kube.GVRAddons:
+	case kube.GVRProjects, kube.GVREnvironments, kube.GVRServices:
 		return productionLabel(label), nil
+	case kube.GVRAddons:
+		c := callerOf(ctx)
+		if productionLabel(label) || c.ProductionAddons == nil {
+			return productionLabel(label), nil
+		}
+		project, _, _ := unstructured.NestedString(o.Object, "spec", "project")
+		uses, err := c.ProductionAddons(ctx, project)
+		return uses[o.GetName()], err
 	case kube.GVRCrons:
 		if scope, _, _ := unstructured.NestedString(o.Object, "spec", "envScope"); scope != "" {
 			return productionLabel(scope), nil

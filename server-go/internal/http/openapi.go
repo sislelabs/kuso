@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"kuso/server/internal/auth"
+	httphandlers "kuso/server/internal/http/handlers"
 	"kuso/server/internal/httperr"
 	"kuso/server/internal/version"
 )
@@ -55,7 +56,10 @@ type oaOperation struct {
 	// ScopedToken is the access a scoped API token needs ("read",
 	// "deploy", "full"), or "refused". Empty on public routes.
 	ScopedToken string `json:"x-kuso-scoped-token,omitempty"`
-	WebSocket   bool   `json:"x-kuso-websocket,omitempty"`
+	// Editor is where a project editor may make the change: "anywhere",
+	// "non-production" or "nowhere". Empty on reads and outside projects.
+	Editor    string `json:"x-kuso-editor,omitempty"`
+	WebSocket bool   `json:"x-kuso-websocket,omitempty"`
 }
 
 type oaParameter struct {
@@ -98,7 +102,9 @@ const oaDescription = `Every route this server mounts.
 Generated from the router, so it is complete. The common request bodies are
 described; response bodies and query parameters are not. Scoped API tokens need the access in
 x-kuso-scoped-token and, on a route with {project}, that project; "refused"
-routes need an unscoped token. A caller's role is checked on top of that.
+routes need an unscoped token. A caller's role is checked on top of that: a
+project editor may make a change where x-kuso-editor says, and only then what
+the handler allows (docs/ROLES.md).
 Operations with an empty security list need no session: they are public, or
 carry their own credential in the path, body or header.`
 
@@ -176,6 +182,9 @@ func openAPISpec(routes chi.Routes, authed map[string]bool) (*oaDoc, error) {
 			op.Security = &[]map[string][]string{}
 		default:
 			op.ScopedToken = "refused"
+		}
+		if method != http.MethodGet && strings.HasPrefix(pattern, "/api/projects/{project}") {
+			op.Editor = httphandlers.EditorMay(key)
 		}
 		if doc.Paths[path] == nil {
 			doc.Paths[path] = map[string]oaOperation{}

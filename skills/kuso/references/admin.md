@@ -31,7 +31,7 @@ kuso get events [--namespace ns] [--type Warning] # kube events, no kubectl need
 kuso env detected <p> <s>                         # env names the code/crash logs reference
 kuso service restart <p> <s> [--env e]            # roll pods without a rebuild
 kuso run list <p> <s>                             # past one-shot runs
-kuso project grant add <p> --user u --role editor # per-project access
+kuso project grant add <p> --user u --role editor # per-project access; editors deploy production but only admins change it
 kuso project member set <p> --user u --role editor --env staging   # only that environment (or non-production); --all-envs lifts it
 kuso notifications create discord|slack|webhook|… --url … [--events build.failed,…]
 kuso remote select <name>                         # switch between configured instances
@@ -43,6 +43,7 @@ kuso user profile set-password [--stdin]          # your own; revokes ALL your t
 kuso user totp status|enable|disable|recovery-codes  # your own two-factor login; kuso login --code <code>
 kuso user totp reset <user>                       # admin: user lost their authenticator
 kuso instance-config auth-settings get            # whether password login is off
+kuso instance-config production-access get        # may editors change production, and who they are; set editorsMayEditProduction=true
 kuso group update <id> --name … | kuso group tenancy set <id> --project shop=editor
 kuso token list --all
 kuso token create --name n --user <id>            # for someone else
@@ -70,3 +71,7 @@ kuso token create --name agent --project shop --env staging
 `--env non-production` is everything but production. Such a token is refused anything production shares: service settings, domains, addons, the shell, and builds of a branch production deploys.
 
 Reads of its own environment work: `logs`, `logs search --env staging`, `service errors --env`, `requests --env`, `service metrics`, `project top --env`, `service events|crash|pods --env`, `domains status --env`, `service wake --env`. Name the environment every time; without it the read covers production and is refused. `db sql` (read-only), `project addon logs|events` work on an addon that belongs to that environment alone: not external, not on the shared instance server, and not mounted by any other environment.
+
+## Editors and production
+
+A 403 `production_admin_required` is the role, not a bug: don't retry it. An editor (and their tokens) may build, roll back, promote, restart, wake production and run its crons now. Changing its variables, settings, domains, addons or crons, stop/start, `apply` and picking an image tag take a project admin. Make the change in another environment (the message names the command), or ask the user to have an admin do it. New environments get empty databases; seeding or sharing production's needs an admin. Table: docs/ROLES.md.

@@ -2513,7 +2513,7 @@ func (h *ProjectsHandler) AddEnvironment(w http.ResponseWriter, r *http.Request)
 	ctx, cancel := structuralCtx(r)
 	defer cancel()
 	project, service := chi.URLParam(r, "project"), chi.URLParam(r, "service")
-	if !requireNewEnv(ctx, w, project, req.Name, req.ShareAddons) {
+	if !requireNewEnv(ctx, w, project, req.Name, req.ShareAddons) || !h.requireFreeHost(ctx, w, project, req.HostOverride) {
 		return
 	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
