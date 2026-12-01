@@ -1,5 +1,6 @@
 "use client";
 
+import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { Select } from "@/components/ui/select";
 import { useEffect, useState } from "react";
 import { useQueryClient, useMutation } from "@tanstack/react-query";
@@ -180,7 +181,9 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
   // A database on the shared instance postgres is dumped by that addon's
   // job; the chart renders no CronJob for it, so a schedule here would
   // save and silently never run.
-  const schedule = sharedInstance ? (
+  const schedule = !thisAddon && allAddons.isError ? (
+    <QueryErrorState what="the backup schedule" error={allAddons.error} onRetry={() => void allAddons.refetch()} />
+  ) : sharedInstance ? (
     <Callout tone="info" title={`Backed up with ${sharedInstance}`}>
       This database lives on the shared instance database <span className="font-mono text-xs">{sharedInstance}</span>,
       which dumps it on its own schedule. Those backups are listed below.
@@ -274,7 +277,9 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
         {schedule}
         <BackupsHeader project={project} addon={addon} kind={thisAddon?.spec.kind} meta={summary.sentence} />
         <p className="rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-secondary)]/60 p-6 text-center text-sm text-[var(--text-secondary)]">
-          {hasSchedule || sharedInstance
+          {!thisAddon
+            ? "No backups yet."
+            : hasSchedule || sharedInstance
             ? "No backups yet. The first one lands when the schedule fires, or use Back up now at the top."
             : "No backups yet. Turn on a schedule above to back up to S3 automatically."}
         </p>

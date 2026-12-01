@@ -12,6 +12,8 @@ import {
 } from "@/features/github";
 import type { ConfigureBody, GithubInstallation } from "@/features/github";
 import { api } from "@/lib/api-client";
+import { Skeleton } from "@/components/ui/skeleton";
+import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { ErrorBoundary } from "@/components/shared/ErrorBoundary";
@@ -231,6 +233,15 @@ function GithubSettingsPage() {
 
   if (status.isPending) {
     return <SettingsPageLoading title="GitHub App" />;
+  }
+  // Unknown isn't "not set up": creating an App here would replace the
+  // credentials of a working one.
+  if (!status.data) {
+    return (
+      <SettingsPage title="GitHub App">
+        <QueryErrorState what="the GitHub App status" error={status.error} onRetry={() => void status.refetch()} />
+      </SettingsPage>
+    );
   }
 
   return (
@@ -500,7 +511,9 @@ function ConfiguredPanel({
         description={
           installs.isPending
             ? "Loading…"
-            : installations.length === 0
+            : installs.isError
+              ? "Couldn't load the installations."
+              : installations.length === 0
               ? "No orgs connected yet."
               : `${installations.length} ${installations.length === 1 ? "installation" : "installations"} · ${totalRepos} ${totalRepos === 1 ? "repo" : "repos"} accessible (${totalPrivate} private)`
         }
@@ -531,7 +544,11 @@ function ConfiguredPanel({
         }
         flush
       >
-        {installations.length === 0 && !installs.isPending ? (
+        {installs.isError && !installs.data ? (
+          <div className="p-4 sm:p-5">
+            <QueryErrorState what="installations" error={installs.error} onRetry={() => void installs.refetch()} />
+          </div>
+        ) : installations.length === 0 && !installs.isPending ? (
           <div className="px-4 py-6 text-center text-sm text-[var(--text-secondary)]">
             kuso can&apos;t see any repos yet. Click{" "}
             <strong className="text-[var(--text-secondary)]">Add org</strong> to grant access to an
@@ -579,7 +596,11 @@ function ConfiguredPanel({
           ) : undefined
         }
       >
-        {webhookHealth.data?.lastDeliveryAt ? (
+        {webhookHealth.isPending ? (
+          <Skeleton className="h-5 w-64 max-w-full" />
+        ) : webhookHealth.isError && !webhookHealth.data ? (
+          <QueryErrorState what="webhook health" error={webhookHealth.error} onRetry={() => void webhookHealth.refetch()} />
+        ) : webhookHealth.data?.lastDeliveryAt ? (
           <p className="text-sm text-[var(--text-secondary)]">
             Last webhook received{" "}
             <span className="font-mono text-[var(--text-primary)]">

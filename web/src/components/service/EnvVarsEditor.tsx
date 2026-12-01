@@ -1383,7 +1383,9 @@ export function EnvVarsEditor({
   // variable to the pods.
   const countNames = (list: readonly Item[]) => new Set(list.map((i) => i.name)).size;
   const total = countNames(items);
-  const empty = newRows.length === 0 && total === 0;
+  // Rows from a source that didn't load are missing, not absent.
+  const sourceFailed = [sharedSub, overrides, addons].find((q) => q.isError && !q.data);
+  const empty = newRows.length === 0 && total === 0 && !sourceFailed;
   const removedNames = (() => {
     if (view === "raw") return [];
     const present = new Set(rows.map((r) => r.name.trim()).filter(Boolean));
@@ -1547,6 +1549,8 @@ export function EnvVarsEditor({
             }}
           />
         </>
+      ) : total === 0 && newRows.length === 0 && sourceFailed ? (
+        <QueryErrorState what="some variables" error={sourceFailed.error} onRetry={() => void sourceFailed.refetch()} />
       ) : empty ? (
         <div className="flex flex-col items-center rounded-md border border-dashed border-[var(--border-subtle)] px-4 py-10 text-center">
           <span className="mb-3 inline-flex h-9 w-9 items-center justify-center rounded-full bg-[var(--bg-tertiary)] text-[var(--text-secondary)]">

@@ -47,6 +47,8 @@ export function pickedRepoURL(p: PickedRepo): string {
   return p.byUrl?.url ?? `https://github.com/${p.repo.fullName}`;
 }
 
+const forbidden = (e: unknown) => e instanceof ApiError && e.status === 403;
+
 // useRepoSources loads the repos the GitHub App can see. Admins read
 // installations (carries the private flag); everyone else gets the
 // projects:create-gated flat list.
@@ -79,9 +81,13 @@ export function useRepoSources() {
     appConfigured: !!installURL.data?.configured,
     installURL: installURL.data?.url ?? "",
     loading: !sessionReady || installURL.isPending || reposQuery.isLoading,
-    forbidden: reposQuery.error instanceof ApiError && reposQuery.error.status === 403,
-    isError: reposQuery.isError,
-    refetch: () => void reposQuery.refetch(),
+    forbidden: forbidden(reposQuery.error),
+    // A failed App check says nothing about whether the App is set up.
+    isError: reposQuery.isError || (installURL.isError && !forbidden(installURL.error)),
+    refetch: () => {
+      if (installURL.isError) void installURL.refetch();
+      void reposQuery.refetch();
+    },
     allRepos,
   };
 }
@@ -134,7 +140,7 @@ export function RepoPicker({
   let appPanel: React.ReactNode;
   if (src.loading) {
     appPanel = <Skeleton className="h-40 w-full" />;
-  } else if (!src.appConfigured) {
+  } else if (!src.appConfigured && !src.isError) {
     appPanel = (
       <div className="rounded-md border border-dashed border-[var(--border-subtle)] bg-[var(--bg-primary)] px-4 py-4">
         <p className="flex items-center gap-2 text-sm font-medium">

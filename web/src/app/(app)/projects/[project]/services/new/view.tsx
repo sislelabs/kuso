@@ -1,5 +1,6 @@
 "use client";
 
+import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -809,7 +810,13 @@ export function AddServiceView() {
                           hint="The sibling service whose built image this worker reuses."
                           error={fieldErrors.fromService}
                         >
-                          {workerSources.length === 0 ? (
+                          {projectServices.isError && !projectServices.data ? (
+                            <QueryErrorState
+                              what="this project's services"
+                              error={projectServices.error}
+                              onRetry={() => void projectServices.refetch()}
+                            />
+                          ) : workerSources.length === 0 ? (
                             <p className="text-xs text-[var(--text-secondary)]">
                               No buildable services in this project yet. Add a web service first, then come back for
                               its worker.

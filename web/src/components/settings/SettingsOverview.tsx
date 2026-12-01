@@ -258,7 +258,7 @@ function UsersTile() {
 function IntegrationsTile() {
   const github = useSetupStatus();
   // The App exists once set up; it does nothing until an org installs it.
-  const installs = useInstallations({ enabled: !!github.data?.configured });
+  const installs = useInstallations({ enabled: github.data?.configured === true });
   const channels = useQuery({
     queryKey: ["admin", "notifications"],
     queryFn: async () => {
