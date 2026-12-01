@@ -1403,8 +1403,9 @@ var addonAddCmd = &cobra.Command{
 	Long: `Add an addon (database, cache, queue, ...) to a project.
 
 Its connection secret (DATABASE_URL, REDIS_URL, ...) is mounted into every
-service that has no explicit addon subscription list. Services with an explicit
-list do not get it until you subscribe them:
+service that has no explicit addon subscription list, unless that would replace
+variables a service already has (a second database). Otherwise, and on services
+with a list, it needs a subscription:
 
   kuso project addon subscribe <project> <service> <addon>
 
