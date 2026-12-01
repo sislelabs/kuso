@@ -160,6 +160,34 @@ func deployedLines(project, verb string, out kusoApi.DeployImageResult) string {
 	return s
 }
 
+// ownImageEnvs describes the environments a service-wide image change left
+// alone. Best-effort: it only feeds a note.
+func ownImageEnvs(project, service string) []string {
+	resp, err := api.GetEnvironments(project)
+	if checkRespErr(resp, err) != nil {
+		return nil
+	}
+	var items []map[string]any
+	if json.Unmarshal(resp.Body(), &items) != nil {
+		return nil
+	}
+	return ownImageLines(items, project, service)
+}
+
+func ownImageLines(items []map[string]any, project, service string) []string {
+	var out []string
+	for _, e := range items {
+		ann := mapAt(mapAt(e, "metadata"), "annotations")
+		if asString(mapAt(e, "spec")["service"]) != project+"-"+service || asString(ann["kuso.sislelabs.com/own-image"]) == "" {
+			continue
+		}
+		img := mapAt(mapAt(e, "spec"), "image")
+		out = append(out, fmt.Sprintf("%s keeps its own image (%s)", envGroupOf(e), asString(img["tag"])))
+	}
+	sort.Strings(out)
+	return out
+}
+
 // serviceSetEnvOnly are the `service set` flags --env allows; everything
 // else belongs to the service and moves every environment.
 var serviceSetEnvOnly = map[string]bool{

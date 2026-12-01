@@ -106,7 +106,7 @@ export function FilesSection({ project, service, canEdit }: { project: string; s
                 ) : (
                   <FileText aria-hidden className="h-3.5 w-3.5 shrink-0 text-[var(--text-tertiary)]" />
                 )}
-                <span className="min-w-0 flex-1 break-all font-mono text-xs text-[var(--text-primary)]">{f.path}</span>
+                <span className="min-w-0 grow basis-44 break-all font-mono text-xs text-[var(--text-primary)]">{f.path}</span>
                 <span className="text-xs text-[var(--text-secondary)]">
                   {f.secretKey ? <>secret {f.secretKey}</> : "text"}
                   {f.mode ? ` · ${f.mode}` : ""}
