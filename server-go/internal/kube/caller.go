@@ -1,6 +1,13 @@
 package kube
 
-import "context"
+import (
+	"context"
+	"errors"
+)
+
+// ErrWriteRefused: policy refuses the request's caller this write, so nothing
+// may make it on their behalf later.
+var ErrWriteRefused = errors.New("write refused")
 
 type valuesKey struct{}
 

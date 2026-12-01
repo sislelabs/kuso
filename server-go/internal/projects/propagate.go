@@ -633,7 +633,10 @@ func (s *Service) writeEnvsPass(ctx context.Context, ns, project, service string
 		if err != nil {
 			slog.WarnContext(ctx, "propagate: update env failed",
 				"env", envName, "err", err)
-			failed = append(failed, envName)
+			// The repair loop would write it for nobody.
+			if !errors.Is(err, kube.ErrWriteRefused) {
+				failed = append(failed, envName)
+			}
 			propagateErrs = append(propagateErrs, fmt.Errorf("update env %s: %w", envName, err))
 			continue
 		}
