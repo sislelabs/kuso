@@ -67,6 +67,8 @@ import { ServiceEventsSection } from "./ServiceEventsSection";
 import { ServiceAuditSection } from "./ServiceAuditSection";
 import { useRedeploy } from "./ServiceHeaderActions";
 import { useRolloutRevert } from "./rolloutRevert";
+import { stopsFirst } from "@/lib/rollout-gap";
+import { stagePort } from "./settings/stagePort";
 import { CrashDiagnosis } from "./CrashDiagnosis";
 import { FirstDeployProgress, FirstLiveCard } from "./FirstDeployProgress";
 import { UptimeBadge } from "@/components/uptime/UptimeBadge";
@@ -858,6 +860,7 @@ function ImageDeploymentCard({
   const envName = env?.metadata?.name;
   const envState = env?.status?.state;
   const silent = notListening(env?.status);
+  const svc = useService(project, service);
   const group = envGroupName(env);
   // Same cache entry as useServicePods; polls faster until the rollout settles.
   const pods = useQuery({
@@ -895,7 +898,7 @@ function ImageDeploymentCard({
           step: "scheduling",
           status: "active",
           title: `Rolling out ${imageTag(inFlight.newImage) ?? "the new image"}`,
-          detail: `${imageTag(inFlight.previousImage) ?? "The previous version"} keeps serving until the new pods are ready.`,
+          detail: `${imageTag(inFlight.previousImage) ?? "The previous version"} ${stopsFirst(env?.spec.volumes) ? "stops before the new pod starts" : "keeps serving until the new pods are ready"}.`,
         }
       : podState;
   // An env rolled back on its own runs a different image than the service.
@@ -972,7 +975,15 @@ function ImageDeploymentCard({
 
       {(state.status === "active" || state.status === "failed") && <RolloutSteps state={state} />}
       {silent && (state.status === "active" || state.status === "failed") && onNavigate && (
-        <Button size="sm" className="mt-3" onClick={() => onNavigate("settings", "net-port")}>
+        <Button
+          size="sm"
+          className="mt-3"
+          onClick={() => {
+            const port = silent.listeningPort;
+            if (port && svc.data && canDeploy) stagePort({ project, service, svc: svc.data, port });
+            else onNavigate("settings", "net-port");
+          }}
+        >
           {silent.listeningPort ? `Change port to ${silent.listeningPort}` : "Change port"}
         </Button>
       )}

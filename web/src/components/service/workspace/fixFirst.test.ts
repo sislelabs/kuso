@@ -39,6 +39,7 @@ it("offers the port when the app runs but doesn't answer", () => {
   expect(fixFirstAction({ env, latestBuild: undefined, isImage: true })).toMatchObject({
     id: "port",
     label: "Change port to 80",
+    port: 80,
     anchor: "net-port",
   });
 });

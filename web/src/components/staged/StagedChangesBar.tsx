@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { useCanOnProject, Perms } from "@/features/auth";
 import { useQueries } from "@tanstack/react-query";
-import { discardProject, hasUnpersistedStaged, lostNames, useStagedProject } from "@/features/staged";
+import { discardProject, hasUnpersistedStaged, lostNames, onStagedReviewRequest, useStagedProject } from "@/features/staged";
 import { getService } from "@/features/services/api";
 import { serviceQueryKey } from "@/features/services/hooks";
 import { reviewItemCount } from "./plan";
@@ -119,6 +119,11 @@ export function StagedChangesBar({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [changes, canWrite, hidden]);
+
+  useEffect(() => {
+    if (!canWrite || hidden) return;
+    return onStagedReviewRequest(project, () => setReviewOpen(true));
+  }, [project, canWrite, hidden]);
 
   useReserveBarSpace(placement === "fixed" && !hidden && changes > 0 ? fixedEl : null);
   useKeepFocusClear(!hidden && changes > 0 ? barEl : null);
