@@ -50,7 +50,7 @@ func (s *state) load() error {
 	for i := range as {
 		s.addons[as[i].Name] = &as[i]
 	}
-	envs, err := s.g.kc.ListKusoEnvironments(s.ctx, s.ns)
+	envs, err := s.g.kc.ListProjectEnvironments(s.ctx, s.ns, s.project)
 	if err != nil {
 		return err
 	}
@@ -59,7 +59,7 @@ func (s *state) load() error {
 			s.envs = append(s.envs, envs[i])
 		}
 	}
-	svcs, err := s.g.kc.ListKusoServices(s.ctx, s.ns)
+	svcs, err := s.g.kc.ListProjectServices(s.ctx, s.ns, s.project)
 	if err != nil {
 		return err
 	}
@@ -68,7 +68,7 @@ func (s *state) load() error {
 			s.services = append(s.services, svcs[i])
 		}
 	}
-	crons, err := s.g.kc.ListKusoCrons(s.ctx, s.ns)
+	crons, err := s.g.kc.ListProjectCrons(s.ctx, s.ns, s.project)
 	if err != nil {
 		return err
 	}

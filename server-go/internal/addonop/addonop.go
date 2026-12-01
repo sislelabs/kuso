@@ -27,6 +27,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes"
 
 	"kuso/server/internal/kube"
@@ -106,18 +108,99 @@ const (
 // Guard reads the cluster for one caller.
 type Guard struct {
 	Clientset kubernetes.Interface
-	// ListAddons is a live list; namespace "" is all of them.
-	ListAddons func(ctx context.Context, namespace string) ([]kube.KusoAddon, error)
+	Addons    Addons
+}
+
+// Addons reads addons as the apiserver has them.
+type Addons interface {
+	// Get returns nil for one that doesn't exist.
+	Get(ctx context.Context, ns, name string) (*kube.KusoAddon, error)
+	// InProject lists project's addons in ns, "" for every namespace.
+	InProject(ctx context.Context, ns, project string) ([]kube.KusoAddon, error)
+	// On lists the databases on the shared server registered as server.
+	On(ctx context.Context, server string) ([]kube.KusoAddon, error)
 }
 
 // For is the Guard of a kube client.
 func For(k *kube.Client) Guard {
-	return Guard{Clientset: k.Clientset, ListAddons: func(ctx context.Context, ns string) ([]kube.KusoAddon, error) {
-		if k.Dynamic == nil {
-			return nil, nil
+	if k.Dynamic == nil {
+		return Guard{Clientset: k.Clientset, Addons: List(nil)}
+	}
+	return Guard{Clientset: k.Clientset, Addons: liveAddons{k}}
+}
+
+type liveAddons struct{ k *kube.Client }
+
+func (l liveAddons) Get(ctx context.Context, ns, name string) (*kube.KusoAddon, error) {
+	a, err := l.k.GetKusoAddon(ctx, ns, name)
+	if apierrors.IsNotFound(err) {
+		return nil, nil
+	}
+	return a, err
+}
+
+func (l liveAddons) InProject(ctx context.Context, ns, project string) ([]kube.KusoAddon, error) {
+	crs, err := l.k.LiveProjectCRs(ctx, kube.GVRAddons, ns, project)
+	if err != nil {
+		return nil, err
+	}
+	return decode(crs)
+}
+
+func (l liveAddons) On(ctx context.Context, server string) ([]kube.KusoAddon, error) {
+	var crs []unstructured.Unstructured
+	err := l.k.EachLive(ctx, kube.GVRAddons, "", func(u *unstructured.Unstructured) error {
+		if on, _, _ := unstructured.NestedString(u.Object, "spec", "useInstanceAddon"); on == server {
+			crs = append(crs, *u)
 		}
-		return k.ListKusoAddonsLive(ctx, ns, nil)
-	}}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return decode(crs)
+}
+
+func decode(crs []unstructured.Unstructured) ([]kube.KusoAddon, error) {
+	out := make([]kube.KusoAddon, len(crs))
+	for i := range crs {
+		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(crs[i].Object, &out[i]); err != nil {
+			return nil, fmt.Errorf("decode addon %s: %w", crs[i].GetName(), err)
+		}
+	}
+	return out, nil
+}
+
+// List is Addons over addons already read.
+type List []kube.KusoAddon
+
+func (l List) Get(_ context.Context, ns, name string) (*kube.KusoAddon, error) {
+	for i := range l {
+		if l[i].Namespace == ns && l[i].Name == name {
+			return &l[i], nil
+		}
+	}
+	return nil, nil
+}
+
+func (l List) InProject(_ context.Context, ns, project string) ([]kube.KusoAddon, error) {
+	return l.where(func(a *kube.KusoAddon) bool {
+		return (ns == "" || a.Namespace == ns) && (a.Spec.Project == project || a.Labels[kube.LabelProject] == project)
+	}), nil
+}
+
+func (l List) On(_ context.Context, server string) ([]kube.KusoAddon, error) {
+	return l.where(func(a *kube.KusoAddon) bool { return a.Spec.UseInstanceAddon == server }), nil
+}
+
+func (l List) where(ok func(*kube.KusoAddon) bool) []kube.KusoAddon {
+	var out []kube.KusoAddon
+	for i := range l {
+		if ok(&l[i]) {
+			out = append(out, l[i])
+		}
+	}
+	return out
 }
 
 // Activity is an operation seen running.
@@ -404,15 +487,9 @@ func held(sec *corev1.Secret) bool {
 // Running lists what is under way on the addon, apart from what only its
 // lock says.
 func (g Guard) Running(ctx context.Context, ns, name string) ([]Activity, error) {
-	all, err := g.ListAddons(ctx, "")
+	self, err := g.Addons.Get(ctx, ns, name)
 	if err != nil {
-		return nil, fmt.Errorf("list addons: %w", err)
-	}
-	var self *kube.KusoAddon
-	for i := range all {
-		if all[i].Namespace == ns && all[i].Name == name {
-			self = &all[i]
-		}
+		return nil, fmt.Errorf("read addon: %w", err)
 	}
 	out, err := g.jobs(ctx, ns, name, self)
 	if err != nil {
@@ -421,7 +498,15 @@ func (g Guard) Running(ctx context.Context, ns, name string) ([]Activity, error)
 	if self == nil {
 		return out, nil
 	}
-	out = append(out, upgrades(self, all)...)
+	project := self.Spec.Project
+	if project == "" {
+		project = self.Labels[kube.LabelProject]
+	}
+	siblings, err := g.Addons.InProject(ctx, ns, project)
+	if err != nil {
+		return nil, fmt.Errorf("list addons: %w", err)
+	}
+	out = append(out, upgrades(self, siblings)...)
 	if self.Spec.RestoreFrom != nil {
 		what, err := g.pitrRestoring(ctx, ns, self)
 		if err != nil {
@@ -434,8 +519,12 @@ func (g Guard) Running(ctx context.Context, ns, name string) ([]Activity, error)
 	// A database on the shared server shares that server's fate, both ways.
 	switch {
 	case self.Spec.UseInstanceAddon != "":
-		for i := range all {
-			if srv := &all[i]; isInstanceServer(srv) && shortName(srv) == self.Spec.UseInstanceAddon {
+		servers, err := g.Addons.InProject(ctx, "", pitr.InstanceProject)
+		if err != nil {
+			return nil, fmt.Errorf("list addons: %w", err)
+		}
+		for i := range servers {
+			if srv := &servers[i]; shortName(srv) == self.Spec.UseInstanceAddon {
 				sec, err := g.Clientset.CoreV1().Secrets(srv.Namespace).Get(ctx, srv.Name+LockSuffix, metav1.GetOptions{})
 				if err != nil && !apierrors.IsNotFound(err) {
 					return nil, fmt.Errorf("read operation lock: %w", err)
@@ -453,11 +542,12 @@ func (g Guard) Running(ctx context.Context, ns, name string) ([]Activity, error)
 			}
 		}
 	case isInstanceServer(self):
-		for i := range all {
-			t := &all[i]
-			if t.Spec.UseInstanceAddon != shortName(self) {
-				continue
-			}
+		tenants, err := g.Addons.On(ctx, shortName(self))
+		if err != nil {
+			return nil, fmt.Errorf("list addons: %w", err)
+		}
+		for i := range tenants {
+			t := &tenants[i]
 			more, err := g.jobs(ctx, t.Namespace, t.Name, t)
 			if err != nil {
 				return nil, err
