@@ -223,7 +223,7 @@ func TestWritePathsStayWithinMemory(t *testing.T) {
 		// calls and mb are the apiserver round trips one write may make and
 		// the megabytes it may allocate.
 		calls, mb int
-		run   func(ctx context.Context, project string) error
+		run       func(ctx context.Context, project string) error
 	}{
 		{"create service", 25, 16, func(ctx context.Context, p string) error {
 			_, err := f.projects.AddService(ctx, p, projects.CreateServiceRequest{Name: "added", Runtime: "dockerfile", Port: 8080})
@@ -260,11 +260,11 @@ func TestWritePathsStayWithinMemory(t *testing.T) {
 			_, err := f.projects.PatchService(ctx, p, "svc0", projects.PatchServiceRequest{Scale: &projects.PatchScaleRequest{Min: &two}})
 			return err
 		}},
-		{"create addon", 100, 26, func(ctx context.Context, p string) error {
+		{"create addon", 60, 16, func(ctx context.Context, p string) error {
 			_, err := f.addons.Add(ctx, p, addons.CreateAddonRequest{Name: "cache", Kind: "redis"})
 			return err
 		}},
-		{"delete addon", 100, 16, func(ctx context.Context, p string) error { return f.addons.Delete(ctx, p, "cache") }},
+		{"delete addon", 40, 16, func(ctx context.Context, p string) error { return f.addons.Delete(ctx, p, "cache") }},
 		{"clone env group", 150, 45, func(ctx context.Context, p string) error {
 			_, err := f.projects.CreateEnvGroup(ctx, p, projects.CreateEnvGroupRequest{Name: "demo"})
 			return err
