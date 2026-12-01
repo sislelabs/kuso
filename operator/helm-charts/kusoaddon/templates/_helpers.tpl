@@ -552,6 +552,9 @@ resources:
   requests:
     cpu: 50m
     memory: 128Mi
+    ephemeral-storage: 1Gi
+  limits:
+    memory: 2Gi
 volumeMounts:
   - name: scratch
     mountPath: /tmp

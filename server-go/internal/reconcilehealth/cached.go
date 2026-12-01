@@ -4,12 +4,14 @@ import (
 	"context"
 	"sync"
 	"time"
+
+	"kuso/server/internal/snapshot"
 )
 
 // CachedScanner serves the report endpoint. Every open Settings → Health
-// tab polls every 30s, and each poll used to run a full scan. Scans are
-// serialised, so concurrent polls wait for one scan instead of each
-// starting their own. Failed scans are not cached.
+// tab polls every 30s, and each poll used to run a full scan. Polls share
+// one scan, which no closed tab can cancel. A failed scan keeps the last
+// report until that is too old to show.
 //
 // Only the read-only report goes through this. Remediation re-scans with
 // the plain Scanner so it always acts on current state.
@@ -19,29 +21,37 @@ type CachedScanner struct {
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 
-	mu      sync.Mutex
-	ns      string
-	rep     *Report
-	scanned time.Time
+	mu   sync.Mutex
+	byNS map[string]*snapshot.Cache[*Report]
 }
 
-// Scan returns the last report for namespace if it is younger than TTL,
-// else runs a fresh scan. The returned Report is shared; callers must not
-// mutate it.
+// cachedScanBudget bounds one shared scan, and cachedScanMax how old a report
+// may be while the next one runs.
+const (
+	cachedScanBudget = time.Minute
+	cachedScanMax    = 4
+)
+
+// Scan returns the last report for namespace, refreshing it in the
+// background past TTL and waiting for a new one past cachedScanMax TTLs. The
+// returned Report is shared; callers must not mutate it.
 func (c *CachedScanner) Scan(ctx context.Context, namespace string) (*Report, error) {
-	now := time.Now
-	if c.Now != nil {
-		now = c.Now
-	}
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.rep != nil && c.ns == namespace && now().Sub(c.scanned) < c.TTL {
-		return c.rep, nil
+	sc := c.byNS[namespace]
+	if sc == nil {
+		if c.byNS == nil {
+			c.byNS = map[string]*snapshot.Cache[*Report]{}
+		}
+		sc = &snapshot.Cache[*Report]{Fresh: c.TTL, Max: cachedScanMax * c.TTL, Timeout: cachedScanBudget, Now: c.Now}
+		c.byNS[namespace] = sc
 	}
-	rep, err := c.Scanner.Scan(ctx, namespace)
-	if err != nil {
-		return nil, err
-	}
-	c.ns, c.rep, c.scanned = namespace, rep, now()
-	return rep, nil
+	c.mu.Unlock()
+	rep, _, err := sc.Get(ctx, func(ctx context.Context) (*Report, error) {
+		rep, err := c.Scanner.Scan(ctx, namespace)
+		if err == nil && ctx.Err() != nil {
+			err = ctx.Err()
+		}
+		return rep, err
+	})
+	return rep, err
 }

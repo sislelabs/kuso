@@ -282,6 +282,7 @@ func TestScopedTokenTicket(t *testing.T) {
 // A new one has to go through Middleware or call auth.CheckTokenScope.
 func TestJWTVerifyCallSites(t *testing.T) {
 	want := []string{
+		"auth/identify.go",         // Identify, which names a caller for fair sharing and grants nothing
 		"auth/middleware.go",       // Middleware, which checks the scope
 		"http/handlers/auth.go",    // Logout, which only revokes
 		"http/handlers/ws_auth.go", // authenticateWS, which checks the scope

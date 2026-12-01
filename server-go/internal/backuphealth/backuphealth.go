@@ -362,7 +362,7 @@ func ComputeAddons(ctx context.Context, kc *kube.Client, namespace string) ([]Ad
 	}
 
 	secretPresent := map[string]*bool{} // nil entry = lookup errored
-	jobsByNS := map[string][]batchv1.Job{}
+	sweep := newSweep(kc)
 	var out []AddonBackupStatus
 	// Instance-shared tenant rows are resolved after the loop against the
 	// row of the instance addon that actually holds their database.
@@ -451,23 +451,18 @@ func ComputeAddons(ctx context.Context, kc *kube.Client, namespace string) ([]Ad
 			st.SecretPresent = present
 		}
 		cronProblem := ""
-		cj, cerr := kc.Clientset.BatchV1().CronJobs(ns).Get(ctx, a.Name+"-backup", metav1.GetOptions{})
+		cj, cerr := sweep.cronJob(ctx, ns, a.Name+"-backup")
 		switch {
-		case cerr == nil:
+		case cerr == nil && cj != nil:
 			st.CronJobPresent = true
 			if cj.Status.LastScheduleTime != nil {
 				st.LastScheduleAt = cj.Status.LastScheduleTime.UTC().Format(time.RFC3339)
 			}
-			jobs, ok := jobsByNS[ns]
-			if !ok {
-				list, jerr := kc.Clientset.BatchV1().Jobs(ns).List(ctx, metav1.ListOptions{})
-				if jerr != nil {
-					complete = false
-					skipped[a.Name] = true
-					continue // transient — skip, don't guess
-				}
-				jobs = list.Items
-				jobsByNS[ns] = jobs
+			jobs, jerr := sweep.jobsIn(ctx, ns)
+			if jerr != nil {
+				complete = false
+				skipped[a.Name] = true
+				continue // transient — skip, don't guess
 			}
 			v := judgeCronJob(cj, jobs, time.Now())
 			if !v.lastSuccess.IsZero() {
@@ -475,7 +470,7 @@ func ComputeAddons(ctx context.Context, kc *kube.Client, namespace string) ([]Ad
 			}
 			st.Healthy = st.SecretPresent && v.problem == ""
 			cronProblem = v.problem
-		case apierrors.IsNotFound(cerr):
+		case cerr == nil:
 			// Eligible but not rendered → operator hasn't reconciled
 			// (or is wedged). Unhealthy, distinct detail below.
 		default:

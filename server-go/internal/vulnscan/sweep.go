@@ -61,10 +61,12 @@ type Sweeper struct {
 	// every tick (rolls only inside the nightly window).
 	Updater *AddonUpdater
 
-	// alertedThrough: scans finished before this were already looked
-	// at by the alert pass in this process. Zero after a restart, which
-	// costs one full pass; VulnNotified keeps it from re-alerting.
-	alertedThrough time.Time
+	// alertedScans is the scan of each digest the alert pass already looked
+	// at in this process. By id: finishedAt is the database's clock, and any
+	// time of ours to compare it with may be ahead of it. Empty after a
+	// restart, which costs one full pass; VulnNotified keeps it from
+	// re-alerting.
+	alertedScans map[string]int64
 }
 
 func (s *Sweeper) now() time.Time {
@@ -375,14 +377,13 @@ func (s *Sweeper) AlertNew(ctx context.Context, st db.VulnScanSettings) error {
 		return err
 	}
 	sort.Strings(keys)
-	since := s.alertedThrough
 	pending := false
 	findingsByScan := map[int64][]db.VulnFinding{}
 	for _, k := range keys {
 		o := owners[k]
 		fresh := false
 		for _, d := range o.digests {
-			if sc, ok := latest[d]; ok && sc.FinishedAt.After(since) {
+			if sc, ok := latest[d]; ok && sc.ID != s.alertedScans[d] {
 				fresh = true
 			}
 		}
@@ -434,9 +435,16 @@ func (s *Sweeper) AlertNew(ctx context.Context, st db.VulnScanSettings) error {
 		}
 	}
 	if !pending {
-		s.alertedThrough = now
+		s.setAlerted(latest)
 	}
 	return nil
+}
+
+func (s *Sweeper) setAlerted(latest map[string]db.VulnScan) {
+	s.alertedScans = make(map[string]int64, len(latest))
+	for d, sc := range latest {
+		s.alertedScans[d] = sc.ID
+	}
 }
 
 // finishBaseline marks every current alert candidate of every enabled
@@ -509,7 +517,7 @@ func (s *Sweeper) finishBaseline(ctx context.Context, st db.VulnScanSettings) er
 	if err := s.DB.SetSetting(ctx, baselineKey, baselineDone, "vulnscan"); err != nil {
 		return fmt.Errorf("record baseline done: %w", err)
 	}
-	s.alertedThrough = now
+	s.setAlerted(latest)
 	s.log().Info("vulnscan: baseline scan complete", "images", len(latest), "withFixableCritical", withCrit)
 	return nil
 }

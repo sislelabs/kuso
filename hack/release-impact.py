@@ -12,8 +12,9 @@ Prints a markdown block (nothing when there is nothing to report) covering:
 
 --bundle-header instead prints one comment line per changed object of a kind
 kuso-server can't compare with the live cluster (internal/platformdrift), for
-the top of upgrade-manifests.yaml. The updater reports those in its final
-status; the ones it can compare are reported by the new server.
+the top of upgrade-manifests.yaml, with the newest release that shipped it
+differently. The updater reports the ones newer than the version it upgrades
+from in its final status; the ones kuso-server can compare are reported by it.
 
   RBAC   Roles/ClusterRoles in deploy/*.yaml changed since PREV_TAG that the
          updater cannot apply: it runs as kuso-server, and Kubernetes'
@@ -152,10 +153,38 @@ def manifests_section(prev):
             "Skip components you don't run; delete removed ones.\n\n" + "\n".join(lines) + "\n")
 
 
+# The oldest release bundle_header looks back to.
+HEADER_FLOOR = (0, 53, 1)
+FINAL_TAG = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
+
+
+def final_version(tag):
+    m = FINAL_TAG.fullmatch(tag)
+    return tuple(map(int, m.groups())) if m else None
+
+
+def header_lines(new, releases):
+    """One line per object the live cluster can't be compared for, naming the
+    newest release that shipped it differently: an instance on that release or
+    an older one still has to apply it, however many updates it skipped.
+    releases is [(tag, docs)], newest first."""
+    out = []
+    for key in sorted(new, key=str):
+        kind, name, f = key
+        if kind in BUNDLED_KINDS or kind in LIVE_CHECKED_KINDS:
+            continue
+        for tag, old in releases:
+            if any(c[:3] == key for c in manifest_changes({key: old[key]} if key in old else {}, {key: new[key]})):
+                out.append(f"# kuso-manual-apply: {kind}/{name} ({f}) after {tag}\n")
+                break
+    return out
+
+
 def bundle_header(prev):
-    return "".join(f"# kuso-manual-apply: {kind}/{name} ({f})\n"
-                   for kind, name, f, what in manifest_changes(deploy_docs(prev), deploy_docs(None))
-                   if what != "removed" and kind not in LIVE_CHECKED_KINDS)
+    tags = {prev} | {t for t in git("tag", "--list", "v*", "--merged", "HEAD").stdout.split()
+                     if (final_version(t) or ()) >= HEADER_FLOOR}
+    tags = sorted(tags, key=lambda t: (t == prev, final_version(t) or ()), reverse=True)
+    return "".join(header_lines(deploy_docs(None), [(t, deploy_docs(t)) for t in tags]))
 
 
 def expand(rules):

@@ -213,6 +213,7 @@ func TestScan_CachedPathMatchesLiveWithoutListingSecrets(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkFixtureReport(t, got)
+	got.ScannedAt = want.ScannedAt
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("cached report differs from live report:\n got  %+v\n want %+v", got, want)
 	}
@@ -263,15 +264,24 @@ func TestCachedScanner_ReusesReportWithinTTL(t *testing.T) {
 	mu.Lock()
 	now = now.Add(31 * time.Second)
 	mu.Unlock()
-	if _, err := c.Scan(ctx, "kuso"); err != nil {
+	first, err := c.Scan(ctx, "kuso")
+	if err != nil {
 		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		if rep, err := c.Scan(ctx, "kuso"); err == nil && rep != first {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the report was never refreshed after its TTL")
+		}
 	}
 	if scans() != 2 {
 		t.Fatalf("scans after TTL expiry = %d, want 2", scans())
 	}
 
 	mu.Lock()
-	now = now.Add(31 * time.Second)
+	now = now.Add(10 * time.Minute)
 	mu.Unlock()
 	dyn.PrependReactor("list", kube.GVRAddons.Resource, func(k8stesting.Action) (bool, runtime.Object, error) {
 		return true, nil, errors.New("apiserver down")

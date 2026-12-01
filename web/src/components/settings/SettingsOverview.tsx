@@ -30,6 +30,7 @@ interface BackupHealth {
   backup: HealthEntry;
   registryGC: HealthEntry;
   addonBackups?: { covered: boolean; healthy: boolean }[];
+  addonBackupsComplete?: boolean;
 }
 interface UserRow {
   isActive: boolean;
@@ -159,6 +160,13 @@ function BackupsTile() {
             status: meta("danger", "Failing"),
             value: addonBackupFailingText(c) ?? "Control-plane backup isn't healthy",
             detail: !cpOK ? h?.backup.detail : undefined,
+          };
+        }
+        if (h?.addonBackupsComplete === false) {
+          return {
+            status: meta("warning", "Partly checked"),
+            value: "Some addon backups could not be checked",
+            detail: "The cluster did not answer in time; the counts here are incomplete.",
           };
         }
         // Addons with no schedule aren't backed up at all: that exposure is

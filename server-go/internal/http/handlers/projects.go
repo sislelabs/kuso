@@ -242,6 +242,10 @@ type ProjectsHandler struct {
 	// Optional: when nil the filter no-ops, preserving the
 	// pre-tenancy "everyone sees everything" behaviour.
 	DB *db.DB
+	// summaries holds the dashboard cards every viewer shares.
+	summaries summaryCache
+	fleetOnce sync.Once
+	fleetEnvs *fleetCache[[]fleetEnv]
 	// Audit logs sensitive mutations (env-var writes, secret writes,
 	// service deletes, role grants). Optional — when nil the audit
 	// calls no-op so an audit-disabled deploy still works.
@@ -901,12 +905,14 @@ func (h *ProjectsHandler) Summary(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	podMetrics := h.summaryPodMetrics(ctx, visible)
-	ctx = projects.WithPodMetrics(ctx, podMetrics)
-	items := make([]projectSummaryItem, len(visible))
-	// Bounded fan-out: each card is a cache-served describe plus a few
-	// per-project permission reads against the shared DB pool. Serial, a
-	// few hundred projects ran past the 15s budget.
+	// Only a card that has to be built needs the metrics.
+	podMetrics := sync.OnceValue(func() func(ns string) ([]unstructured.Unstructured, bool) {
+		return h.summaryPodMetrics(context.WithoutCancel(ctx), visible)
+	})
+	lookup := func(ns string) ([]unstructured.Unstructured, bool) { return podMetrics()(ns) }
+	cards := make([]summaryCard, len(visible))
+	// Bounded fan-out: a card is a cache-served describe. Serial, a few
+	// hundred projects ran past the 15s budget.
 	sem := make(chan struct{}, summaryWorkers)
 	var wg sync.WaitGroup
 	for i := range visible {
@@ -914,17 +920,20 @@ func (h *ProjectsHandler) Summary(w http.ResponseWriter, r *http.Request) {
 		sem <- struct{}{}
 		go func(i int) {
 			defer func() { <-sem; wg.Done() }()
-			items[i] = h.summaryItem(ctx, &visible[i], podMetrics)
+			p := &visible[i]
+			cards[i] = h.summaries.card(ctx, p.Name, summaryStamp(h.Kube, h.Namespace, p), func(ctx context.Context) (projectSummaryItem, bool) {
+				return h.summaryItem(projects.WithPodMetrics(ctx, lookup), p, lookup)
+			})
 		}(i)
 	}
 	wg.Wait()
-	writeJSON(w, http.StatusOK, items)
+	h.summaries.write(w, r, cards)
 }
 
 // summaryWorkers bounds the Summary fan-out.
 const summaryWorkers = 8
 
-func (h *ProjectsHandler) summaryItem(ctx context.Context, proj *kube.KusoProject, podMetrics func(ns string) ([]unstructured.Unstructured, bool)) projectSummaryItem {
+func (h *ProjectsHandler) summaryItem(ctx context.Context, proj *kube.KusoProject, podMetrics func(ns string) ([]unstructured.Unstructured, bool)) (item projectSummaryItem, whole bool) {
 	name := proj.Name
 	// The project comes from this request's own List (decoded copies, one
 	// per worker), so describe skips the read and may redact it in place.
@@ -941,7 +950,7 @@ func (h *ProjectsHandler) summaryItem(ctx context.Context, proj *kube.KusoProjec
 		return projectSummaryItem{
 			Project: &p,
 			Metrics: projectMetricsResponse{Project: name},
-		}
+		}, false
 	}
 	// Managed-secret keys join the env-var names the palette searches.
 	// Values are never serialized here, so there is nothing to mask;
@@ -958,7 +967,7 @@ func (h *ProjectsHandler) summaryItem(ctx context.Context, proj *kube.KusoProjec
 		Services:     toSummaryServices(d.Services),
 		Environments: toSummaryEnvironments(d.Environments),
 		Metrics:      h.summaryMetrics(ctx, name, ns, d.Environments, podMetrics),
-	}
+	}, true
 }
 
 // summaryPodMetrics returns a per-namespace pod-metrics lookup for one

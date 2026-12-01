@@ -36,6 +36,17 @@ want = [
 ]
 assert got == want, got
 
+VAP = ("ValidatingAdmissionPolicy", "fence", F)
+PROBED = ("Deployment", "changed", F)
+v = lambda n: {"kind": VAP[0], "spec": n}
+docs = lambda n: {VAP: v(n), PROBED: deployment("a")}
+now = {VAP: v(2), PROBED: deployment("b"), ("Service", "new", F): {"kind": "Service"}}
+got = ri.header_lines(now, [("v0.55.0", docs(2)), ("v0.54.0", docs(2)), ("v0.53.1", docs(1))])
+assert got == [
+    f"# kuso-manual-apply: Service/new ({F}) after v0.55.0\n",
+    f"# kuso-manual-apply: ValidatingAdmissionPolicy/fence ({F}) after v0.53.1\n",
+], got
+
 src = open(os.path.join(HERE, "release.sh")).read()
 safe = src.split("SAFE_KINDS = {", 1)[1].split("}", 1)[0]
 kinds = {k.strip().strip('"') for k in safe.split(",") if k.strip()}

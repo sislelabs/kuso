@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"runtime/debug"
+	"sync"
 	"time"
 
 	"kuso/server/internal/db"
@@ -70,9 +71,11 @@ func (d *Dispatcher) StartOutboxWorkers(ctx context.Context, workers int) {
 	if workers <= 0 {
 		workers = outboxDefaultWorkers
 	}
+	turn := make(chan struct{}, 1)
+	turn <- struct{}{}
 	for i := 0; i < workers; i++ {
 		i := i
-		safego.Go(d.logger, "notify-outbox-worker", func() { d.outboxWorker(ctx, i) })
+		safego.Go(d.logger, "notify-outbox-worker", func() { d.outboxWorker(ctx, i, turn) })
 	}
 }
 
@@ -81,36 +84,45 @@ func (d *Dispatcher) StartOutboxWorkers(ctx context.Context, workers int) {
 // any transaction, then records the outcome: deliveredAt=now() on
 // success, attempts++ + nextAttemptAt advanced on failure. The DB
 // connection is never held across the HTTP/SMTP delivery.
-func (d *Dispatcher) outboxWorker(ctx context.Context, id int) {
+//
+// turn holds one token. Only the worker that has it polls; a claim passes it
+// on, so an empty outbox costs one query a second however many workers there
+// are.
+func (d *Dispatcher) outboxWorker(ctx context.Context, id int, turn chan struct{}) {
 	for {
-		if ctx.Err() != nil {
+		select {
+		case <-turn:
+		case <-ctx.Done():
 			return
 		}
-		if !d.shouldRunOutbox() {
-			// Not the leader — sleep and re-check. The dispatcher's
-			// existing fast-path leader gate keeps webhook delivery
-			// pinned to one replica.
-			if !sleepWithCtx(ctx, outboxIdleSleep) {
-				return
-			}
-			continue
-		}
-		processed, err := d.drainOne(ctx)
-		if err != nil && !errors.Is(err, context.Canceled) {
-			d.logger.Warn("notify: outbox drain", "worker", id, "err", err)
-			// Brief sleep so we don't tight-loop on a DB error.
-			if !sleepWithCtx(ctx, outboxIdleSleep) {
-				return
-			}
-			continue
-		}
-		if !processed {
-			// Empty queue — sleep before re-polling.
-			if !sleepWithCtx(ctx, outboxIdleSleep) {
-				return
-			}
+		if !d.outboxTurn(ctx, id, func() { turn <- struct{}{} }) {
+			return
 		}
 	}
+}
+
+// outboxTurn polls until it has processed one row, calling pass exactly once
+// before it delivers or returns. False when ctx is done.
+func (d *Dispatcher) outboxTurn(ctx context.Context, id int, pass func()) bool {
+	pass = sync.OnceFunc(pass)
+	defer pass()
+	for ctx.Err() == nil {
+		// Not the leader: the fast-path gate keeps delivery on one replica.
+		if d.shouldRunOutbox() {
+			processed, err := d.drainOne(ctx, pass)
+			if err != nil && !errors.Is(err, context.Canceled) {
+				d.logger.Warn("notify: outbox drain", "worker", id, "err", err)
+			}
+			if processed {
+				return err == nil || sleepWithCtx(ctx, outboxIdleSleep)
+			}
+		}
+		// Empty queue, a DB error or a follower.
+		if !sleepWithCtx(ctx, outboxIdleSleep) {
+			return false
+		}
+	}
+	return false
 }
 
 // drainOne claims + processes exactly one outbox row. Returns
@@ -122,7 +134,9 @@ func (d *Dispatcher) outboxWorker(ctx context.Context, id int) {
 // failed attempt. Left to unwind, it would end the worker goroutine and
 // leave the row's attempts untouched, so the next worker re-claims it
 // after the lease and dies the same way until none are left.
-func (d *Dispatcher) drainOne(ctx context.Context) (processed bool, err error) {
+//
+// claimed is called once the row is this worker's, before it is delivered.
+func (d *Dispatcher) drainOne(ctx context.Context, claimed func()) (processed bool, err error) {
 	row, err := d.db.ClaimOutboxRow(ctx)
 	if err != nil {
 		if errors.Is(err, db.ErrNoOutboxRow) {
@@ -130,6 +144,7 @@ func (d *Dispatcher) drainOne(ctx context.Context) (processed bool, err error) {
 		}
 		return false, err
 	}
+	claimed()
 	defer func() {
 		r := recover()
 		if r == nil {

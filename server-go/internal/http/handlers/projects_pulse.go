@@ -138,16 +138,14 @@ func (h *ProjectsHandler) Pulse(w http.ResponseWriter, r *http.Request) {
 
 	if h.Kube != nil {
 		envProject := map[string]string{}
-		for ns := range namespaces {
-			envs, lerr := h.Kube.ListKusoEnvironments(ctx, ns)
-			if lerr != nil {
-				h.Logger.Warn("projects pulse: list envs", "namespace", ns, "err", lerr)
-				continue
-			}
-			for i := range envs {
-				if projects[envs[i].Spec.Project] {
-					envProject[ns+"-"+envs[i].Name] = envs[i].Spec.Project
-				}
+		envs, lerr := h.envs(ctx)
+		if lerr != nil {
+			h.Logger.Warn("projects pulse: list envs", "err", lerr)
+		}
+		for i := range envs {
+			e := &envs[i]
+			if _, ok := namespaces[e.ns]; ok && projects[e.project] {
+				envProject[e.ns+"-"+e.name] = e.project
 			}
 		}
 		series, perr := cachedTrafficBySeries(ctx, now)

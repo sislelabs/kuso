@@ -118,6 +118,11 @@ jobs:
           (cd server-go && go build -o "$RUNNER_TEMP/pgtestexec" ./cmd/pgtestexec)
           go test -race -exec "$RUNNER_TEMP/pgtestexec" $(go list -m -f '{{.Path}}/...')
 
+      # The MCP server over stdio, as a client talks to it.
+      - name: go test (mcp integration)
+        working-directory: mcp
+        run: go test -race -tags=integration ./...
+
       # Not in go.work (its Discord dependency stays out of the workspace).
       - name: go test (incident-bot)
         working-directory: build/incident-bot
@@ -170,6 +175,10 @@ jobs:
       - name: embedded install scripts match hack/
         if: ${{ !cancelled() }}
         run: hack/ci/audit.sh scripts
+
+      - name: CLI covers the API
+        if: ${{ !cancelled() }}
+        run: hack/verify-parity.sh
 
       - name: sandbox manifests match deploy/
         if: ${{ !cancelled() }}

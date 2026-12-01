@@ -2,10 +2,12 @@ package handlers
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"time"
 
 	"kuso/server/internal/backuphealth"
+	"kuso/server/internal/snapshot"
 )
 
 // BackupHealth implements GET /api/admin/backup-health — surfaces
@@ -24,6 +26,37 @@ func (h *BackupHandler) BackupHealth(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
+	get := h.health().Get
+	if r.URL.Query().Get("refresh") == "true" {
+		get = h.health().Refresh
+	}
+	body, at, err := get(ctx, h.computeBackupHealth)
+	if err != nil {
+		w.Header().Set("Retry-After", "10")
+		writeErr(w, http.StatusServiceUnavailable, "backup health is still being collected, retry shortly")
+		return
+	}
+	out := maps.Clone(body)
+	out["checkedAt"] = at.UTC().Format(time.RFC3339)
+	writeJSON(w, http.StatusOK, out)
+}
+
+// backupHealthFresh is well under the 60s poll; backupHealthMax covers an
+// admin who comes back to the tab; backupHealthBudget bounds one collection.
+const (
+	backupHealthFresh  = 30 * time.Second
+	backupHealthMax    = 10 * time.Minute
+	backupHealthBudget = 2 * time.Minute
+)
+
+func (h *BackupHandler) health() *snapshot.Cache[map[string]any] {
+	h.healthOnce.Do(func() {
+		h.healthSnap = &snapshot.Cache[map[string]any]{Fresh: backupHealthFresh, Max: backupHealthMax, Timeout: backupHealthBudget}
+	})
+	return h.healthSnap
+}
+
+func (h *BackupHandler) computeBackupHealth(ctx context.Context) (map[string]any, error) {
 	addons, addonsComplete := backuphealth.ComputeAddons(ctx, h.Kube, h.Namespace)
 	if !backuphealth.ApplyPITR(ctx, h.Kube, h.Namespace, addons) {
 		addonsComplete = false
@@ -31,7 +64,7 @@ func (h *BackupHandler) BackupHealth(w http.ResponseWriter, r *http.Request) {
 	volumes, volumesComplete := backuphealth.ComputeServiceVolumes(ctx, h.Kube, h.Namespace)
 	cp := backuphealth.Compute(ctx, h.Kube, h.Namespace)
 	keys := backuphealth.ComputeBackupKeys(ctx, h.Kube, time.Now(), cp.Configured)
-	writeJSON(w, http.StatusOK, map[string]any{
+	return map[string]any{
 		"backup":     cp,
 		"registryGC": backuphealth.RegistryGC(ctx, h.Kube, h.Namespace),
 		// Per-addon backup CronJob health. Previously invisible: an
@@ -60,5 +93,5 @@ func (h *BackupHandler) BackupHealth(w http.ResponseWriter, r *http.Request) {
 		"backupKeys":           keys,
 		"backupKeysUnexported": keys.Unexported,
 		"backupKeysComplete":   keys.Complete,
-	})
+	}, ctx.Err()
 }

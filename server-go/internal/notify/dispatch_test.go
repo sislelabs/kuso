@@ -203,7 +203,7 @@ func TestDrainOne_LookupErrorHandling(t *testing.T) {
 	disp.lookupChannelFn = func(context.Context, string) (db.Notification, error) {
 		return db.Notification{}, errors.New("db: connection reset")
 	}
-	processed, err := disp.drainOne(ctx)
+	processed, err := disp.drainOne(ctx, func() {})
 	if !processed || err == nil {
 		t.Fatalf("transient lookup: processed=%v err=%v, want processed with error", processed, err)
 	}
@@ -214,7 +214,7 @@ func TestDrainOne_LookupErrorHandling(t *testing.T) {
 	// Real lookup: channel id with no row in the DB (cache empty too).
 	id2, _ := d.EnqueueOutbox(ctx, "chan-gone", string(EventBuildFailed), payload)
 	disp.lookupChannelFn = nil
-	if _, err := disp.drainOne(ctx); err != nil {
+	if _, err := disp.drainOne(ctx, func() {}); err != nil {
 		t.Fatalf("missing channel: %v", err)
 	}
 	if !isDelivered(t, d, id2) {

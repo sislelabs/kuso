@@ -29,6 +29,7 @@ import (
 	"kuso/server/internal/addons"
 	"kuso/server/internal/audit"
 	"kuso/server/internal/backup"
+	"kuso/server/internal/backupgate"
 	"kuso/server/internal/backuphealth"
 	"kuso/server/internal/backupjobs"
 	"kuso/server/internal/db"
@@ -670,6 +671,9 @@ func (h *BackupsHandler) VolumeBackupJob(w http.ResponseWriter, r *http.Request)
 	}
 	if st.Phase == "Running" && job.Spec.Suspend != nil && *job.Spec.Suspend {
 		st.Phase = "Stopping"
+		if job.Annotations[backupgate.AnnQueued] != "" {
+			st.Phase, st.Message = "Running", "waiting for other backups to finish"
+		}
 	}
 	if st.Phase == "Failed" {
 		if st.Message = backupjobs.Reason(ctx, h.Kube, job); st.Message == "" {
