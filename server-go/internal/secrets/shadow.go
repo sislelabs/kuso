@@ -42,9 +42,9 @@ func SharedSecretObjectName(project string) string {
 // to render a helpful CLI message ("X is already set on service
 // <svc> as service-scoped; unset it first or pass --force").
 type ShadowedError struct {
-	Key       string
-	Scope     string   // "shared" or "service"
-	Services  []string // services where the conflicting copy lives (or empty for "shared")
+	Key      string
+	Scope    string   // "shared" or "service"
+	Services []string // services where the conflicting copy lives (or empty for "shared")
 }
 
 func (e *ShadowedError) Error() string {
