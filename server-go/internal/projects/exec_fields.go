@@ -483,7 +483,7 @@ func (s *Service) RevisionExecFields(ctx context.Context, project, kind, name, e
 		if err != nil {
 			return nil, err
 		}
-		return ExecPatchFields(&cur.Spec, proj.Spec.DefaultRepo, req), nil
+		return append(ExecPatchFields(&cur.Spec, proj.Spec.DefaultRepo, req), VolumeExecFields(ctx, s.Kube, cur, req.Volumes)...), nil
 	case kind == "service" && snap.Op == revOpEnvVars && snap.EnvVars != nil:
 		cur, err := s.GetService(ctx, project, name)
 		if err != nil {
