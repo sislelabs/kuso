@@ -179,7 +179,7 @@ export function ServiceHeaderActions({
   // A failing rollout with a known previous config: undoing the change is
   // the action that matters, so it leads; the fix-forward stays beside it.
   const rollback = useRolloutRevert(project, service, env);
-  const revertFirst = (rollback.available && canDeploy) || rollback.reverting;
+  const revertFirst = (rollback.available && canDeploy && (!rollback.serviceWide || canWrite)) || rollback.reverting;
 
   const onRestart = async () => {
     try {
@@ -418,7 +418,9 @@ function DeployImageControl({
   const group = envGroupName(env);
   const scopable = !!env && groups.length > 1 && groups.includes(group);
   const [scope, setScope] = useState<"env" | "all">("env");
-  const oneEnv = scopable && scope === "env";
+  // Someone with access to this environment alone can't move the others.
+  const canAll = useCanOnProject(project, Perms.ServicesWrite);
+  const oneEnv = scopable && (scope === "env" || !canAll);
   const running = oneEnv && env.spec.image?.repository ? env.spec.image : svc?.spec.image;
   const repository = running?.repository ?? "";
   const currentTag = running?.tag || "latest";
@@ -445,7 +447,7 @@ function DeployImageControl({
     if (parsed.error || !parsed.tag) return;
     try {
       const snap = await snapshotRollout(project, service, oneEnv ? group : undefined);
-      await deploy.mutateAsync({ repository: parsed.repository, tag: parsed.tag, force: missing, env: oneEnv ? group : undefined });
+      await deploy.mutateAsync({ repository: parsed.repository, tag: parsed.tag, force: missing, env: oneEnv || (!scopable && env) ? group : undefined });
       trackRollout(snap, { label: `${service} on ${parsed.tag}`, qc, startedText: `Deploying ${parsed.repository}:${parsed.tag}` });
       setOpen(false);
     } catch (e) {
@@ -524,7 +526,7 @@ function DeployImageControl({
           />
           <p id={`${inputId}-hint`} className={cn("text-xs", error ? "text-[var(--danger)]" : "text-[var(--text-secondary)]")}>
             {error ??
-              `Rolls out to ${oneEnv ? `${group} only` : groups.length > 1 ? `all ${groups.length} environments (${groups.join(", ")})` : (groups[0] ?? "production")}. The current version serves until the new pods are ready.`}
+              `Rolls out to ${oneEnv ? `${group} only` : groups.length > 1 ? `all ${groups.length} environments (${groups.join(", ")})` : (groups[0] ?? "production")}. ${stopsFirst(env?.spec.volumes) ? STOPS_FIRST_NOTE : "The current version serves until the new pods are ready."}`}
           </p>
           {!error && !unchanged && (
             <p role="status" aria-live="polite" className="flex min-h-4 items-start gap-1.5 text-xs">
@@ -543,7 +545,7 @@ function DeployImageControl({
               ) : null}
             </p>
           )}
-          {scopable && (
+          {scopable && canAll && (
             <Segmented
               label="Where to deploy"
               value={scope}

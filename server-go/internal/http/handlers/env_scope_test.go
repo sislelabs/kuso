@@ -130,12 +130,14 @@ func TestEnvLimitedTokenActsOnItsEnv(t *testing.T) {
 		{"forced rollback", "POST", "/services/web/builds/b/rollback", `{"env":"qa","force":true}`, 403},
 		{"rollback of production", "POST", "/services/web/builds/b/rollback", `{}`, 403},
 		{"qa env vars", "GET", "/services/web/env?env=qa", ``, 200},
-		{"qa list with shared values", "GET", "/services/web/env?env=qa&view=effective&reveal=true", ``, 403},
+		{"qa list with shared values", "GET", "/services/web/env?env=qa&view=effective&reveal=true", ``, 200},
 		{"production env vars", "GET", "/services/web/env?env=production", ``, 403},
 		{"service env vars", "GET", "/services/web/env", ``, 403},
 	} {
 		if w := f.do(qa, c.method, c.path, c.body); w.Code != c.want {
 			t.Errorf("%s: %d %s, want %d", c.name, w.Code, w.Body, c.want)
+		} else if strings.Contains(c.path, "view=effective") && !strings.Contains(w.Body.String(), `"masked":true,"revealed":false`) {
+			t.Errorf("%s: values shown: %s", c.name, w.Body)
 		}
 	}
 	if e := f.env(t, "production"); len(e.Spec.EnvVars) != 1 || len(e.Spec.EnvFromSecrets) != 1 {

@@ -1633,15 +1633,21 @@ func (h *ProjectsHandler) PatchService(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := projectCtx(r)
 	defer cancel()
-	if !requireProjectAccess(ctx, w, h.DB, chi.URLParam(r, "project"), db.ProjectRoleEditor) {
-		return
-	}
 	project := chi.URLParam(r, "project")
 	service := chi.URLParam(r, "service")
+	if !requireEnvScope(ctx, w, project, serviceTargets(h.Kube, h.Namespace, project, service)) {
+		return
+	}
+	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
+		return
+	}
+	if refuseConfinedPatch(ctx, w, project, &req) {
+		return
+	}
 	if req.Repo != nil && !h.requireRepoBound(ctx, w, project, []string{req.Repo.URL}, []int64{req.Repo.InstallationID}) {
 		return
 	}
-	if !callerCanReadSecrets(ctx, h.DB, project) {
+	if !mayExec(ctx, h.DB, project) {
 		cur, err := h.Svc.GetService(ctx, project, service)
 		if err != nil {
 			h.fail(w, "patch service", err)
@@ -1748,11 +1754,20 @@ func (h *ProjectsHandler) SetEnvVar(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := projectCtx(r)
 	defer cancel()
-	if !requireProjectAccess(ctx, w, h.DB, chi.URLParam(r, "project"), db.ProjectRoleEditor) {
-		return
-	}
 	project := chi.URLParam(r, "project")
 	service := chi.URLParam(r, "service")
+	if !requireEnvScope(ctx, w, project, serviceTargets(h.Kube, h.Namespace, project, service)) {
+		return
+	}
+	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
+		return
+	}
+	if refuseConfinedValue(ctx, w, project, wire.Value, wire.SecretRef != nil) {
+		return
+	}
+	if wire.SecretValue != nil && refuseConfinedValue(ctx, w, project, *wire.SecretValue, false) {
+		return
+	}
 	name := chi.URLParam(r, "name")
 	// Mask-sentinel guard (defense in depth) — same invariant the bulk
 	// SetEnv path enforces. GetEnv returns masked values ("••••••••") to
@@ -1821,8 +1836,24 @@ func (h *ProjectsHandler) ApplyServiceChanges(w http.ResponseWriter, r *http.Req
 	defer cancel()
 	project := chi.URLParam(r, "project")
 	service := chi.URLParam(r, "service")
+	if !requireEnvScope(ctx, w, project, serviceTargets(h.Kube, h.Namespace, project, service)) {
+		return
+	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
 		return
+	}
+	if refuseConfinedPatch(ctx, w, project, req.Patch) {
+		return
+	}
+	if len(req.EnvUnset) > 0 && envConfined(ctx, project) {
+		// Removing one can uncover an addon's value of the same name.
+		writeErr(w, http.StatusForbidden, "forbidden: access limited to environments can change variables but not remove them")
+		return
+	}
+	for _, e := range req.EnvSet {
+		if refuseConfinedValue(ctx, w, project, e.Value, false) {
+			return
+		}
 	}
 	// Same mask-sentinel guard as SetEnvVar/SetEnv.
 	for _, e := range req.EnvSet {
@@ -1835,7 +1866,7 @@ func (h *ProjectsHandler) ApplyServiceChanges(w http.ResponseWriter, r *http.Req
 		!h.requireRepoBound(ctx, w, project, []string{req.Patch.Repo.URL}, []int64{req.Patch.Repo.InstallationID}) {
 		return
 	}
-	if !callerCanReadSecrets(ctx, h.DB, project) {
+	if !mayExec(ctx, h.DB, project) {
 		cur, err := h.Svc.GetService(ctx, project, service)
 		if err != nil {
 			h.fail(w, "apply service changes", err)
@@ -2002,7 +2033,12 @@ func (h *ProjectsHandler) GetEnv(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := projectCtx(r)
 	defer cancel()
 	project := chi.URLParam(r, "project")
-	if !requireEnvScope(ctx, w, project, serviceEnvTarget(h.Kube, h.Namespace, project, chi.URLParam(r, "service"), r.URL.Query().Get("env"))) {
+	envParam := r.URL.Query().Get("env")
+	targets := serviceTargets(h.Kube, h.Namespace, project, chi.URLParam(r, "service"))
+	if envParam != "" {
+		targets = serviceEnvTarget(h.Kube, h.Namespace, project, chi.URLParam(r, "service"), envParam)
+	}
+	if !requireEnvScope(ctx, w, project, targets) {
 		return
 	}
 	// Editor-or-above may LIST env vars (they need the key names to set
@@ -2013,6 +2049,10 @@ func (h *ProjectsHandler) GetEnv(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	canReadSecrets := callerCanReadSecrets(ctx, h.DB, project)
+	if envConfined(ctx, project) && (envParam == "" || r.URL.Query().Get("view") == "effective") {
+		// The list holds values every environment shares: names only.
+		canReadSecrets = false
+	}
 	// ?reveal=true resolves EVERY value to plaintext (managed secrets +
 	// addon/shared secretKeyRefs), the admin-only "view" path. It is gated
 	// on secrets:read — a non-admin asking to reveal still gets masked
@@ -2027,10 +2067,6 @@ func (h *ProjectsHandler) GetEnv(w http.ResponseWriter, r *http.Request) {
 	// &view=effective is the service's whole list as that environment
 	// reads it.
 	if envName := r.URL.Query().Get("env"); envName != "" && r.URL.Query().Get("view") == "effective" {
-		if envConfined(ctx, project) {
-			writeErr(w, http.StatusForbidden, "your access is limited to environments, and the full list holds values production shares; read the environment's own values without view=effective")
-			return
-		}
 		out, err = h.Svc.GetEnvForEnv(ctx, project, chi.URLParam(r, "service"), envName, reveal)
 	} else if envName != "" {
 		svc, envName := envGroupTarget(ctx, h.Kube, h.Namespace, project, chi.URLParam(r, "service"), envName)
@@ -2059,6 +2095,9 @@ func (h *ProjectsHandler) GetEnv(w http.ResponseWriter, r *http.Request) {
 func (h *ProjectsHandler) GetDrift(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := projectCtx(r)
 	defer cancel()
+	if !requireEnvScope(ctx, w, chi.URLParam(r, "project"), serviceEnvTarget(h.Kube, h.Namespace, chi.URLParam(r, "project"), chi.URLParam(r, "service"), r.URL.Query().Get("env"))) {
+		return
+	}
 	if !requireProjectAccess(ctx, w, h.DB, chi.URLParam(r, "project"), db.ProjectRoleViewer) {
 		return
 	}
