@@ -97,6 +97,7 @@ kuso service branches <project> <service>       # the repo's remote branches (* 
 
 # Undo a bad config change (the dashboard's Revert to previous / Revert to default)
 kuso revision list <project> service <service>  # CHANGED column: fields / env keys / (revert of X)
+kuso rollout revert <project> <service> [--env e] [--dry-run]   # failing rollout: back to exactly what still serves (image, port, files, variables, ...)
 kuso revision undo <project> <service> [--dry-run]   # puts back the values the newest change replaced, the first change too
 kuso revision revert <project> <id> [--env <e>] # --env: image-only revision onto ONE env
 #   --previews off opts this service out of PR previews; on follows the project.

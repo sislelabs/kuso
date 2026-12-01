@@ -76,6 +76,8 @@ var envRoutes = map[string]EnvRule{
 	"GET /ws/projects/{project}/services/{service}/terminal":                         EnvRefused,
 	"GET /ws/projects/{project}/addons/{addon}/portforward":                          EnvNamed,
 	"GET /api/projects/{project}/services/{service}/envs/{env}/resolved":             EnvNamed,
+	"GET /api/projects/{project}/services/{service}/envs/{env}/serving-revert":       EnvNamed,
+	"POST /api/projects/{project}/services/{service}/envs/{env}/serving-revert":      EnvNamed,
 	"GET /api/projects/{project}":                                                    EnvMetadata,
 	"GET /api/projects/{project}/metrics":                                            EnvNamed,
 	"GET /api/projects/{project}/top":                                                EnvNamed,

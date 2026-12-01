@@ -3,6 +3,7 @@ package kube
 import (
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -32,7 +33,8 @@ func TestCharts_HostUsers(t *testing.T) {
 		if err != nil {
 			t.Fatalf("helm template %s %v: %v\n%s", chart, sets, err, out)
 		}
-		return string(out)
+		// Records the values, on the Deployment only.
+		return regexp.MustCompile(`(?m)^.*kuso\.sislelabs\.com/rollout-config:.*\n`).ReplaceAllString(string(out), "")
 	}
 	for _, chart := range []string{"kusoenvironment", "kusocron", "kusorun"} {
 		t.Run(chart, func(t *testing.T) {
