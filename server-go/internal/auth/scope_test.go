@@ -219,7 +219,8 @@ func TestCheckWSPath(t *testing.T) {
 		{read, "/ws/projects/a/services/s/logs/", false},
 		{full, "/ws/projects/a/services/s/terminal", true},
 		{full, "/ws/projects/b/services/s/terminal", false},
-		{full, "/ws/projects/a/addons/d/portforward", false},
+		{full, "/ws/projects/a/addons/d/portforward", true},
+		{full, "/ws/projects/b/addons/d/portforward", false},
 	} {
 		if err := c.claims.CheckWSPath(c.path); (err == nil) != c.ok {
 			t.Errorf("%v %s: %v, want ok=%v", c.claims.Scope, c.path, err, c.ok)

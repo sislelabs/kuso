@@ -843,6 +843,11 @@ CREATE INDEX IF NOT EXISTS "ProjectGrant_group_idx" ON "ProjectGrant"("groupId")
 -- at most one grant per (project, grantee)
 CREATE UNIQUE INDEX IF NOT EXISTS "ProjectGrant_user_uq"  ON "ProjectGrant"("project","userId")  WHERE "userId"  IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS "ProjectGrant_group_uq" ON "ProjectGrant"("project","groupId") WHERE "groupId" IS NOT NULL;
+-- Environment names the grant is limited to, comma-separated; NULL is no
+-- limit. A limited grant's "roleOverride" carries the prefix "limited:",
+-- which a server from before this column takes for no role at all.
+ALTER TABLE "ProjectGrant" ADD COLUMN IF NOT EXISTS "environments" TEXT;
+ALTER TABLE "InviteProject" ADD COLUMN IF NOT EXISTS "environments" TEXT;
 
 -- Second factor for password logins (internal/auth/totp.go). One row per
 -- account; "confirmedAt" NULL is an enrolment the user hasn't proved yet

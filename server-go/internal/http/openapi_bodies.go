@@ -1,6 +1,7 @@
 package http
 
 import (
+	"maps"
 	"reflect"
 	"strings"
 	"time"
@@ -8,12 +9,14 @@ import (
 	apiv1 "github.com/sislelabs/kuso/api/apiv1"
 	"kuso/server/internal/builds"
 	"kuso/server/internal/crons"
+	httphandlers "kuso/server/internal/http/handlers"
 	"kuso/server/internal/projects"
 	"kuso/server/internal/runs"
 )
 
 // oaBodies is the request body of the routes a client builds by hand most.
-// The rest stay untyped.
+// The rest stay untyped. Types only the handlers package can name come from
+// handlers.OpenAPIRequests.
 var oaBodies = map[string]reflect.Type{
 	"POST /api/projects":                                                    reflect.TypeFor[apiv1.CreateProjectRequest](),
 	"PATCH /api/projects/{project}":                                         reflect.TypeFor[apiv1.UpdateProjectRequest](),
@@ -34,6 +37,11 @@ var oaBodies = map[string]reflect.Type{
 	"PUT /api/projects/{project}/services/{service}/envs/{env}/maintenance": reflect.TypeFor[projects.EnvMaintenance](),
 	"POST /api/projects/{project}/env-groups":                               reflect.TypeFor[projects.CreateEnvGroupRequest](),
 }
+
+func init() { maps.Copy(oaBodies, httphandlers.OpenAPIRequests()) }
+
+// oaResponses is the success body of the routes a client decodes most.
+var oaResponses = httphandlers.OpenAPIResponses()
 
 const oaMaxDepth = 4
 

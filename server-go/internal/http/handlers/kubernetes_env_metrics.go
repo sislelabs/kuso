@@ -155,7 +155,7 @@ func (h *KubernetesHandler) ProjectMetrics(w http.ResponseWriter, r *http.Reques
 	}
 	ctx, cancel := kubeCtx(r)
 	defer cancel()
-	if !requireEnvScope(ctx, w, envLabelTarget(h.Kube, h.Namespace, project, r.URL.Query().Get("env"))) {
+	if !requireEnvScope(ctx, w, project, envLabelTarget(h.Kube, h.Namespace, project, r.URL.Query().Get("env"))) {
 		return
 	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleViewer) {
@@ -450,7 +450,11 @@ func (h *KubernetesHandler) requireEnvAccessAnyNS(ctx context.Context, w http.Re
 		return "", false
 	}
 	envCR, ns := h.findEnv(ctx, envName)
-	if !requireEnvScope(ctx, w, envTarget(func(context.Context) (*kube.KusoEnvironment, error) {
+	project := ""
+	if envCR != nil {
+		project = envCR.Spec.Project
+	}
+	if !requireEnvScope(ctx, w, project, envTarget(func(context.Context) (*kube.KusoEnvironment, error) {
 		if envCR == nil {
 			return nil, kube.ErrEnvNotFound
 		}
@@ -458,11 +462,11 @@ func (h *KubernetesHandler) requireEnvAccessAnyNS(ctx context.Context, w http.Re
 	})) {
 		return "", false
 	}
-	if envCR == nil || envCR.Spec.Project == "" {
+	if project == "" {
 		writeErr(w, http.StatusNotFound, "environment not found")
 		return "", false
 	}
-	if !requireProjectAccess(ctx, w, h.DB, envCR.Spec.Project, role) {
+	if !requireProjectAccess(ctx, w, h.DB, project, role) {
 		return "", false
 	}
 	return ns, true

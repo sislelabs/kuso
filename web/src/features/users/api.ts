@@ -32,11 +32,15 @@ export interface ProjectGrantSource extends AccessSource {
   // user's instance role.
   role: string;
   roleOverride: string;
+  // Environments the grant is limited to; absent is every environment.
+  environments?: string[];
 }
 
 export interface ProjectAccess {
   project: string;
+  // Covers every environment; "" when only the limited roles reach it.
   role: string;
+  limited?: { role: string; environments: string[] }[];
   sources: ProjectGrantSource[];
 }
 

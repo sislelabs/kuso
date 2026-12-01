@@ -1,5 +1,6 @@
 "use client";
 
+import { ENV_GROUP_LABEL } from "@/lib/env-group";
 import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useAddons } from "@/features/projects";
@@ -252,7 +253,7 @@ export function AddonWorkspace({
   const kind = data?.spec.kind ?? "";
   // The SQL browser works against any postgres-wire addon.
   const isSQLCapable = kind === "postgres" || kind === "postgres-ha";
-  const canSQL = useCanOnProject(project, Perms.SQLRead);
+  const canSQL = useCanOnProject(project, Perms.SQLRead, data?.metadata.labels?.[ENV_GROUP_LABEL] ?? "");
   const canWriteAddon = useCanOnProject(project, Perms.AddonsWrite);
   const visibleTabs = TABS.filter((t) => {
     if (t.id === "logs") return addonHasPods(data);

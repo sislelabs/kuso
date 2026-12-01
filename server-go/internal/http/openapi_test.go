@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -40,6 +41,22 @@ func TestOpenAPI_CoversEveryRoute(t *testing.T) {
 		if !mounted[key] {
 			t.Errorf("oaBodies types %s, which is not a route", key)
 		}
+	}
+	for key := range oaResponses {
+		if !mounted[key] {
+			t.Errorf("oaResponses types %s, which is not a route", key)
+		}
+	}
+	if len(oaBodies) < 40 {
+		t.Errorf("only %d request bodies are typed", len(oaBodies))
+	}
+	for key, typ := range oaBodies {
+		if typ.Kind() == reflect.Struct && len(oaTypeSchema(typ, 0).Properties) == 0 {
+			t.Errorf("%s: the body schema is empty", key)
+		}
+	}
+	if got := doc.Paths["/api/projects/{project}/services/{service}/envs/{env}/resolved"]["get"].Responses["2XX"].Content["application/json"].Schema; got.Properties["withheld"].Type != "array" {
+		t.Errorf("GET resolved answer = %+v", got)
 	}
 	patch := doc.Paths["/api/projects/{project}/services/{service}"]["patch"].RequestBody.Content["application/json"].Schema
 	if patch.Properties["port"].Type != "integer" || patch.Properties["volumes"].Items == nil || patch.Properties["volumes"].Items.Properties["mountPath"].Type != "string" {
@@ -118,7 +135,7 @@ func TestOpenAPI_CoversEveryRoute(t *testing.T) {
 	} {
 		key := ids[id]
 		_, pattern, _ := strings.Cut(key, " ")
-		if op := doc.Paths[pattern]["get"]; op.Summary != want || op.Tags[0] != "services" || op.ScopedToken != "refused" {
+		if op := doc.Paths[pattern]["get"]; op.Summary != want || op.Tags[0] != "services" || op.ScopedToken != "full" {
 			t.Errorf("%s: %+v", id, op)
 		}
 	}

@@ -528,6 +528,7 @@ export function ServiceWorkspace({
   // Crons + Runs only show when the service has at least one (or the
   // user can create them). Shares cache keys with the panels.
   const canCreateJobs = useCanOnProject(project, Perms.SecretsRead);
+  const canRunHere = useCanOnProject(project, Perms.SecretsRead, envParam);
   // Only viewers need the lists to decide whether the tabs exist.
   const crons = useServiceCrons(project, canCreateJobs && tab !== "crons" ? "" : known);
   const runs = useRuns(project, canCreateJobs && tab !== "runs" ? "" : known, envParam);
@@ -542,7 +543,7 @@ export function ServiceWorkspace({
     [builds.data, failureKind],
   );
   const showCrons = canCreateJobs || (crons.data?.length ?? -1) !== 0;
-  const showRuns = canCreateJobs || (runs.data?.length ?? -1) !== 0;
+  const showRuns = canRunHere || (runs.data?.length ?? -1) !== 0;
   // Shell is project-admin only on the server; a terminal that can only
   // 403 on connect is worse than no tab.
   const canShell = useCanOnProject(project, Perms.ShellExec);
@@ -1286,7 +1287,7 @@ function RestartControl({
 }) {
   const [confirming, setConfirming] = useState(false);
   const restart = useRestartService(project, service);
-  const canWrite = useCanOnProject(project, Perms.ServicesWrite);
+  const canWrite = useCanOnProject(project, Perms.ServicesWrite, envGroup);
   const qc = useQueryClient();
 
   const onConfirm = async () => {
@@ -1344,7 +1345,7 @@ function RestartControl({
 // the next request to cold-start it. env undefined = production.
 function WakeControl({ project, service, env }: { project: string; service: string; env?: string }) {
   const wake = useWakeService(project, service);
-  const canWrite = useCanOnProject(project, Perms.ServicesWrite);
+  const canWrite = useCanOnProject(project, Perms.ServicesWrite, env ?? "production");
   const onWake = async () => {
     try {
       await wake.mutateAsync(env);

@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+
+	"kuso/server/internal/db"
 )
 
 // TokenTimePrecision is how finely iat/exp are written. At the default
@@ -54,9 +56,14 @@ type Claims struct {
 	Scope *TokenScope `json:"scope,omitempty"`
 	// ParentID is the jti of the token a WebSocket ticket was minted from.
 	ParentID string `json:"parentId,omitempty"`
-	// env is per-request state set by CheckTokenScope and
-	// GrantEnvironments; never part of the token.
-	env envState
+	// Per-request state, never part of the token: env by CheckTokenScope
+	// and GrantEnvironments (with the project and labels it granted), the
+	// owner's live access by ResolvePermissions.
+	env           envState
+	envProject    string
+	envLabels     []string
+	tenancy       *db.GroupTenancy
+	tenancyFailed bool
 
 	jwt.RegisteredClaims
 }
@@ -75,6 +82,7 @@ type Issuer struct {
 	ttl          time.Duration
 	revoked      RevocationChecker  // optional; set via SetRevocationChecker
 	resolvePerms PermissionResolver // optional; set via SetPermissionResolver
+	tenancy      TenancyResolver    // optional; set via SetTenancyResolver
 	seen         SeenRecorder       // optional; set via SetSeenRecorder
 	tickets      TicketConsumer     // optional; set via SetTicketConsumer
 }

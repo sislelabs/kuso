@@ -178,7 +178,7 @@ func (h *InvitesHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	seen := map[string]bool{}
-	for _, p := range req.Projects {
+	for i, p := range req.Projects {
 		if p.Project == "" || seen[p.Project] {
 			writeErr(w, http.StatusBadRequest, "projects: each needs a name, listed once")
 			return
@@ -188,6 +188,12 @@ func (h *InvitesHandler) Create(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, "projects: role must be admin, editor, viewer or empty")
 			return
 		}
+		envs, err := auth.GrantEnvironmentNames(p.Environments)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, "projects: "+err.Error())
+			return
+		}
+		req.Projects[i].Environments = envs
 		if !(&GrantsHandler{DB: h.DB}).requireProjectGrant(w, r, p.Project, "", p.Role) {
 			return
 		}

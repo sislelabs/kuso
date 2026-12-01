@@ -432,7 +432,7 @@ func NewRouter(d Deps) http.Handler {
 	// run psql / TablePlus / pg_dump against a cluster-internal
 	// database without it being publicly reachable. Same public-
 	// router rationale as the terminal WS; the handler does its own
-	// JWT + settings:admin gate.
+	// JWT + access gate.
 	if d.Addons != nil && d.Kube != nil && d.Issuer != nil {
 		pfH := &httphandlers.PortForwardWSHandler{
 			Svc:    d.Addons,
@@ -441,6 +441,9 @@ func NewRouter(d Deps) http.Handler {
 			DB:     d.DB,
 			Audit:  d.Audit,
 			Logger: d.Logger,
+		}
+		if d.Projects != nil {
+			pfH.Production = d.Projects.ProductionAddons
 		}
 		pfH.Mount(r)
 	}
@@ -706,6 +709,9 @@ func mountAuthenticatedRoutes(
 		}
 		if d.Addons != nil {
 			addonsH := &httphandlers.AddonsHandler{Svc: d.Addons, DB: d.DB, Audit: d.Audit, Logger: d.Logger, Upgrade: d.Upgrade}
+			if d.Projects != nil {
+				addonsH.Production = d.Projects.ProductionAddons
+			}
 			addonsH.Mount(r)
 			webuiH := &httphandlers.AddonWebUIHandler{Svc: d.Addons, DB: d.DB, Logger: d.Logger}
 			webuiH.Mount(r)

@@ -323,7 +323,7 @@ func (h *BuildsHandler) Cancel(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := buildsCtx(r)
 	defer cancel()
 	project, service, build := chi.URLParam(r, "project"), chi.URLParam(r, "service"), chi.URLParam(r, "build")
-	if !requireEnvScope(ctx, w, func(ctx context.Context) ([]string, error) {
+	if !requireEnvScope(ctx, w, project, func(ctx context.Context) ([]string, error) {
 		return h.Svc.BuildTargets(ctx, project, service, build, true)
 	}) {
 		return
@@ -363,7 +363,7 @@ func (h *BuildsHandler) Rollback(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := buildsCtx(r)
 	defer cancel()
 	project, service, build := chi.URLParam(r, "project"), chi.URLParam(r, "service"), chi.URLParam(r, "build")
-	if !requireEnvScope(ctx, w, envTarget(func(ctx context.Context) (*kube.KusoEnvironment, error) {
+	if !requireEnvScope(ctx, w, project, envTarget(func(ctx context.Context) (*kube.KusoEnvironment, error) {
 		return h.Svc.ResolveEnv(ctx, project, service, req.Env)
 	})) {
 		return
@@ -371,8 +371,8 @@ func (h *BuildsHandler) Rollback(w http.ResponseWriter, r *http.Request) {
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
 		return
 	}
-	if req.Force && envLimited(ctx) {
-		writeErr(w, http.StatusForbidden, "forbidden: a token limited to environments can't force a rollback across branches")
+	if req.Force && envConfined(ctx, project) {
+		writeErr(w, http.StatusForbidden, "forbidden: access limited to environments can't force a rollback across branches")
 		return
 	}
 	if req.Force && !callerCanReadSecrets(ctx, h.DB, project) {
@@ -790,7 +790,7 @@ func (h *BuildsHandler) Create(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := buildsCtx(r)
 	defer cancel()
 	project, service := chi.URLParam(r, "project"), chi.URLParam(r, "service")
-	if !requireEnvScope(ctx, w, func(ctx context.Context) ([]string, error) {
+	if !requireEnvScope(ctx, w, project, func(ctx context.Context) ([]string, error) {
 		return h.Svc.CreateTargets(ctx, project, service, req)
 	}) {
 		return
@@ -808,7 +808,7 @@ func (h *BuildsHandler) Create(w http.ResponseWriter, r *http.Request) {
 	} else {
 		req.TriggeredBy = "api"
 	}
-	req.TrackedBranchOnly = envLimited(ctx) || !callerCanReadSecrets(ctx, h.DB, project)
+	req.TrackedBranchOnly = envConfined(ctx, project) || !callerCanReadSecrets(ctx, h.DB, project)
 	out, err := h.Svc.CreateWithOutcome(ctx, project, service, req)
 	if err != nil {
 		h.fail(w, "create build", err)

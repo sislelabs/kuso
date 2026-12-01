@@ -168,6 +168,9 @@ func (h *AdminHandler) Profile(w http.ResponseWriter, r *http.Request) {
 	// back to empty (the server gates still enforce; UI just hides).
 	instanceRole := ""
 	projectRoles := map[string]string{}
+	// Roles held only on some environments; projectRoles holds what the
+	// caller may do on the project as a whole.
+	projectEnvironments := map[string][]db.ProjectMembership{}
 	adminAll := auth.CallerIsInstanceAdmin(claims)
 	if tenancy, terr := h.DB.ListUserTenancyCached(ctx, claims.UserID); terr == nil {
 		if claims.Scope == nil {
@@ -176,6 +179,9 @@ func (h *AdminHandler) Profile(w http.ResponseWriter, r *http.Request) {
 		for _, m := range tenancy.ProjectMemberships {
 			if role := auth.CallerProjectRole(claims, tenancy, m.Project); role != "" {
 				projectRoles[m.Project] = string(role)
+			}
+			if len(m.Environments) > 0 && tenancy.InstanceRole != db.InstanceRoleAdmin && claims.Scope.AllowsProject(m.Project) {
+				projectEnvironments[m.Project] = append(projectEnvironments[m.Project], m)
 			}
 		}
 		// An instance admin holds no membership rows to list.
@@ -200,8 +206,9 @@ func (h *AdminHandler) Profile(w http.ResponseWriter, r *http.Request) {
 		"instanceRole": instanceRole,
 		// adminAll=true means "sees every project as admin" (instance
 		// admin); the per-project map is then irrelevant to the client.
-		"adminAll":     adminAll,
-		"projectRoles": projectRoles,
+		"adminAll":            adminAll,
+		"projectRoles":        projectRoles,
+		"projectEnvironments": projectEnvironments,
 	}
 	if claims.Scope != nil {
 		resp["scope"] = claims.Scope
@@ -319,7 +326,7 @@ func requestedTokenScope(ctx context.Context, w http.ResponseWriter, d *db.DB, o
 		return nil, false
 	}
 	for _, p := range scope.Projects {
-		if auth.ProjectRoleFor(tenancy, p) == "" {
+		if !auth.HasProjectMembership(tenancy, p) {
 			writeErr(w, http.StatusBadRequest, "invalid token scope: the token's owner has no access to project "+strconv.Quote(p))
 			return nil, false
 		}

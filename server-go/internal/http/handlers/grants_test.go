@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"kuso/server/internal/audit"
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
 	httpsrv "kuso/server/internal/http"
@@ -162,5 +163,61 @@ func TestGrants_SetUserInstanceRole_Validation(t *testing.T) {
 	rr = do(t, r, http.MethodPut, "/api/users/ghost/instance-role", admin, `{"role":"viewer"}`)
 	if rr.Code != http.StatusNotFound {
 		t.Errorf("set role on missing user: code=%d want 404", rr.Code)
+	}
+}
+
+// A grant takes an environment limit, refuses production, keeps the limit
+// when a re-grant doesn't mention it, and the audit row says what it was.
+func TestGrants_Environments(t *testing.T) {
+	d := openHandlerTestDB(t)
+	iss, _ := auth.NewIssuer("test-secret", time.Hour)
+	r := httpsrv.NewRouter(httpsrv.Deps{DB: d, Issuer: iss, Logger: slog.Default(), Audit: &audit.Service{DB: d, Enabled: true}})
+	seedGrantsUser(t, d, "alice")
+	admin := mintToken(t, iss, "admin", auth.PermSettingsAdmin, auth.PermUserWrite)
+	post := func(body string) *httptest.ResponseRecorder {
+		return do(t, r, http.MethodPost, "/api/projects/p1/grants", admin, body)
+	}
+	for _, bad := range []string{`["production"]`, `[""]`, `["a,b"]`, `["Staging"]`} {
+		if rr := post(`{"userId":"alice","role":"editor","environments":` + bad + `}`); rr.Code != http.StatusBadRequest {
+			t.Errorf("%s: %d %s", bad, rr.Code, rr.Body)
+		}
+	}
+	if rr := post(`{"userId":"alice","role":"editor","environments":["staging","qa"]}`); rr.Code != http.StatusOK ||
+		!strings.Contains(rr.Body.String(), `"environments":["qa","staging"]`) {
+		t.Fatalf("%d %s", rr.Code, rr.Body)
+	}
+	if rr := post(`{"userId":"alice","role":"admin"}`); rr.Code != http.StatusOK {
+		t.Fatalf("%d %s", rr.Code, rr.Body)
+	}
+	if rr := do(t, r, http.MethodGet, "/api/projects/p1/grants", admin, ""); !strings.Contains(rr.Body.String(), `"roleOverride":"admin","environments":["qa","staging"]`) {
+		t.Errorf("list: %s", rr.Body)
+	}
+	a := do(t, r, http.MethodGet, "/api/users/alice/access", admin, "")
+	if !strings.Contains(a.Body.String(), `"role":"","limited":[{"project":"p1","role":"admin","environments":["qa","staging"]}]`) {
+		t.Errorf("access: %s", a.Body)
+	}
+	if rr := post(`{"userId":"alice","role":"admin","environments":[]}`); rr.Code != http.StatusOK {
+		t.Fatalf("%d %s", rr.Code, rr.Body)
+	}
+	if rr := do(t, r, http.MethodGet, "/api/projects/p1/grants", admin, ""); !strings.Contains(rr.Body.String(), `"environments":[]`) {
+		t.Errorf("list after lifting: %s", rr.Body)
+	}
+	rows, err := d.QueryContext(t.Context(), `SELECT message FROM "Audit" WHERE action = 'project.grant.add' ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var msgs []string
+	for rows.Next() {
+		var m string
+		if err := rows.Scan(&m); err != nil {
+			t.Fatal(err)
+		}
+		msgs = append(msgs, m)
+	}
+	for i, want := range []string{"environments qa, staging", "environment limit unchanged", "every environment"} {
+		if len(msgs) != 3 || !strings.Contains(msgs[i], want) {
+			t.Errorf("audit rows %q, want %q", msgs, want)
+		}
 	}
 }

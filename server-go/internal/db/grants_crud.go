@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -100,12 +101,42 @@ type ProjectGrant struct {
 	UserID       string      `json:"userId,omitempty"`
 	GroupID      string      `json:"groupId,omitempty"`
 	RoleOverride ProjectRole `json:"roleOverride"`
-	CreatedAt    time.Time   `json:"createdAt"`
+	// Environments the grant is limited to; empty is every environment.
+	Environments []string  `json:"environments"`
+	CreatedAt    time.Time `json:"createdAt"`
 }
 
-// AddProjectGrant upserts a grant for (project, grantee). Re-granting the
-// same grantee updates the override. Pass userID OR groupID (not both).
+// limitedRolePrefix marks the stored role of an env-limited grant.
+const limitedRolePrefix = "limited:"
+
+func encodeGrantLimit(role ProjectRole, envs []string) (stored string, column sql.NullString) {
+	if len(envs) == 0 {
+		return string(role), sql.NullString{}
+	}
+	return limitedRolePrefix + string(role), sql.NullString{Valid: true, String: strings.Join(envs, ",")}
+}
+
+// decodeGrantLimit reads a grant's stored role and environments column.
+// Either marker alone makes it limited: an older replica re-granting a role
+// rewrites only the first.
+func decodeGrantLimit(stored, column string) (role ProjectRole, envs []string, limited bool) {
+	r, limited := strings.CutPrefix(stored, limitedRolePrefix)
+	if column != "" {
+		envs, limited = strings.Split(column, ","), true
+	}
+	return ProjectRole(r), envs, limited
+}
+
+// AddProjectGrant upserts a grant of every environment for (project,
+// grantee). Re-granting the same grantee updates the override. Pass userID
+// OR groupID (not both).
 func (d *DB) AddProjectGrant(ctx context.Context, project, userID, groupID string, override ProjectRole) (string, error) {
+	return d.SetProjectGrant(ctx, project, userID, groupID, override, &[]string{})
+}
+
+// SetProjectGrant is AddProjectGrant with an environment limit: nil keeps
+// the one a grant already has, empty lifts it.
+func (d *DB) SetProjectGrant(ctx context.Context, project, userID, groupID string, override ProjectRole, environments *[]string) (string, error) {
 	if project == "" {
 		return "", errors.New("db: project required")
 	}
@@ -116,8 +147,17 @@ func (d *DB) AddProjectGrant(ctx context.Context, project, userID, groupID strin
 	var (
 		uid = sqlNullable(userID)
 		gid = sqlNullable(groupID)
-		ovr = sqlNullable(string(override))
 	)
+	set := `"roleOverride" = EXCLUDED."roleOverride", environments = EXCLUDED.environments`
+	var envs []string
+	if environments != nil {
+		envs = *environments
+	} else {
+		set = `"roleOverride" = CASE
+			WHEN "ProjectGrant".environments IS NULL AND COALESCE("ProjectGrant"."roleOverride", '') NOT LIKE '` + limitedRolePrefix + `%' THEN EXCLUDED."roleOverride"
+			ELSE '` + limitedRolePrefix + `' || COALESCE(EXCLUDED."roleOverride", '') END`
+	}
+	stored, column := encodeGrantLimit(override, envs)
 	// Upsert keyed on the partial unique indexes (project,userId) /
 	// (project,groupId). Two statements because the conflict target
 	// differs by grantee kind.
@@ -128,11 +168,11 @@ func (d *DB) AddProjectGrant(ctx context.Context, project, userID, groupID strin
 		conflict = `("project","groupId") WHERE "groupId" IS NOT NULL`
 	}
 	q := fmt.Sprintf(`
-		INSERT INTO "ProjectGrant" (id, project, "userId", "groupId", "roleOverride", "createdAt")
-		VALUES ($1, $2, $3, $4, $5, $6)
-		ON CONFLICT %s DO UPDATE SET "roleOverride" = EXCLUDED."roleOverride"
-		RETURNING id`, conflict)
-	row := d.QueryRowContext(ctx, q, id, project, uid, gid, ovr, time.Now().UTC())
+		INSERT INTO "ProjectGrant" (id, project, "userId", "groupId", "roleOverride", environments, "createdAt")
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		ON CONFLICT %s DO UPDATE SET %s
+		RETURNING id`, conflict, set)
+	row := d.QueryRowContext(ctx, q, id, project, uid, gid, sqlNullable(stored), column, time.Now().UTC())
 	var outID string
 	if err := row.Scan(&outID); err != nil {
 		return "", fmt.Errorf("db: add project grant: %w", err)
@@ -188,7 +228,7 @@ func (d *DB) RemoveProjectGrantsForProject(ctx context.Context, project string) 
 // ListProjectGrants returns every grant on a project (users + groups).
 func (d *DB) ListProjectGrants(ctx context.Context, project string) ([]ProjectGrant, error) {
 	rows, err := d.QueryContext(ctx, `
-		SELECT id, project, "userId", "groupId", "roleOverride", "createdAt"
+		SELECT id, project, "userId", "groupId", "roleOverride", environments, "createdAt"
 		  FROM "ProjectGrant" WHERE project = $1 ORDER BY "createdAt"`, project)
 	if err != nil {
 		return nil, fmt.Errorf("db: list project grants: %w", err)
@@ -197,10 +237,10 @@ func (d *DB) ListProjectGrants(ctx context.Context, project string) ([]ProjectGr
 	var out []ProjectGrant
 	for rows.Next() {
 		var (
-			g            ProjectGrant
-			uid, gid, ov sql.NullString
+			g                  ProjectGrant
+			uid, gid, ov, envs sql.NullString
 		)
-		if err := rows.Scan(&g.ID, &g.Project, &uid, &gid, &ov, &g.CreatedAt); err != nil {
+		if err := rows.Scan(&g.ID, &g.Project, &uid, &gid, &ov, &envs, &g.CreatedAt); err != nil {
 			return nil, err
 		}
 		if uid.Valid {
@@ -208,7 +248,10 @@ func (d *DB) ListProjectGrants(ctx context.Context, project string) ([]ProjectGr
 		} else {
 			g.Kind, g.GroupID = GranteeGroup, gid.String
 		}
-		g.RoleOverride = ProjectRole(ov.String)
+		g.RoleOverride, g.Environments, _ = decodeGrantLimit(ov.String, envs.String)
+		if g.Environments == nil {
+			g.Environments = []string{}
+		}
 		out = append(out, g)
 	}
 	return out, rows.Err()

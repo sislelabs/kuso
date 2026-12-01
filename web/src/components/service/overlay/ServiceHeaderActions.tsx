@@ -169,6 +169,7 @@ export function ServiceHeaderActions({
   const [confirm, setConfirm] = useState<"restart" | "stop" | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const group = envGroupName(env);
+  const canDeploy = useCanOnProject(project, Perms.ServicesWrite, group);
   const canAlert = useCan(Perms.SettingsAdmin);
   // A failing rollout with a known previous config: undoing the change is
   // the action that matters, so it leads; the fix-forward stays beside it.
@@ -213,7 +214,7 @@ export function ServiceHeaderActions({
   const neverRan = neverRanProp || env?.status?.state === "no_image";
   const restartBtn = showRestart && !stopped && !neverRan;
   const stopBtn = !stopped && !neverRan;
-  const restartExplain = !canWrite ? NO_ACCESS : EXPLAIN.restart(group);
+  const restartExplain = !canDeploy ? NO_ACCESS : EXPLAIN.restart(group);
   const svcSpec = useService(project, service).data?.spec;
   const stopText = stopConsequence(hasPublicIngress(env, !!svcSpec?.internal, svcSpec?.runtime));
   const stopExplain = !canWrite ? NO_ACCESS : stopText;
@@ -247,19 +248,19 @@ export function ServiceHeaderActions({
         <DeployImageControl
           project={project}
           service={service}
-          canWrite={canWrite}
+          canWrite={canDeploy}
           label={fix?.id === "image" ? `${fix.label}…` : undefined}
           secondary={(!!fix && fix.id !== "image") || revertFirst}
         />
       )}
       {/* A missing branch fails every build: no Redeploy until it's changed. */}
       {!redeploy.isImage && !hideDeploy && fix?.id !== "branch" && (
-        <Explained label={redeploy.verb} explain={canWrite ? redeploy.explain : NO_ACCESS}>
+        <Explained label={redeploy.verb} explain={canDeploy ? redeploy.explain : NO_ACCESS}>
           <Button
             size="sm"
             variant={fix || revertFirst ? "secondary" : undefined}
             onClick={redeploy.request}
-            disabled={!canWrite || redeploy.pending}
+            disabled={!canDeploy || redeploy.pending}
             // Phones keep the bar to Revert and the fix while it's failing.
             className={cn("h-7 px-2.5 text-xs", revertFirst && "max-sm:hidden")}
           >
@@ -292,7 +293,7 @@ export function ServiceHeaderActions({
               {restartBtn && (
                 <button
                   type="button"
-                  disabled={!canWrite || restart.isPending}
+                  disabled={!canDeploy || restart.isPending}
                   className={menuItem}
                   onClick={() => {
                     setMenuOpen(false);

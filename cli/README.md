@@ -92,7 +92,7 @@ kuso run <project> <service> [--env staging] -- <cmd…>  # one-shot Job
 kuso logs <project> <service> [-f]  ·  kuso logs search --q "…"
 kuso shell <project> <service>
 kuso service errors|pods|drift <project> <service>
-kuso db sql|tables|columns|rows|connect|port-forward <project> <addon>  # admin
+kuso db sql|tables|columns|rows|connect|port-forward <project> <addon>
 kuso health [fix <resource>]                  # reconcile health + remediation
 
 # Operations & admin

@@ -112,9 +112,19 @@ var userAccessCmd = &cobra.Command{
 				if s.RoleOverride != "" {
 					how = s.RoleOverride + " set on grant"
 				}
+				if len(s.Environments) > 0 {
+					how += " in " + strings.Join(s.Environments, ", ")
+				}
 				from = append(from, how+" via "+accessVia(s))
 			}
-			t.Append([]string{p.Project, p.Role, strings.Join(from, "; ")})
+			var roles []string
+			if p.Role != "" {
+				roles = append(roles, p.Role)
+			}
+			for _, l := range p.Limited {
+				roles = append(roles, l.Role+" in "+strings.Join(l.Environments, ", "))
+			}
+			t.Append([]string{p.Project, strings.Join(roles, "; "), strings.Join(from, "; ")})
 		}
 		t.Render()
 		return nil

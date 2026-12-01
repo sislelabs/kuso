@@ -20,7 +20,7 @@ func (h *BackupsHandler) SQLDatabases(w http.ResponseWriter, r *http.Request) {
 	addon := chi.URLParam(r, "addon")
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	if !requireEnvScope(ctx, w, addonEnvTargets(h.Kube, h.Namespace, project, addon)) {
+	if !requireEnvScope(ctx, w, project, addonEnvTargets(h.Kube, h.Namespace, project, addon)) {
 		return
 	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleViewer) {
