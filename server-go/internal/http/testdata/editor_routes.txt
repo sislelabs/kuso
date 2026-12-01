@@ -14,6 +14,7 @@ DELETE /api/projects/{project}/services/{service}/domains/{host}
 DELETE /api/projects/{project}/services/{service}/env-vars/{name}
 DELETE /api/projects/{project}/services/{service}/envs/{env}/domains/{host}
 DELETE /api/projects/{project}/services/{service}/envs/{env}/env-vars/{name}
+DELETE /api/projects/{project}/services/{service}/envs/{env}/image
 DELETE /api/projects/{project}/services/{service}/envs/{env}/ip-allowlist
 DELETE /api/projects/{project}/services/{service}/envs/{env}/password
 DELETE /api/projects/{project}/services/{service}/errors/{fingerprint}/resolve
@@ -62,6 +63,7 @@ POST /api/projects/{project}/services/{service}/envs
 POST /api/projects/{project}/services/{service}/envs/{env}/domains
 POST /api/projects/{project}/services/{service}/errors/{fingerprint}/resolve
 POST /api/projects/{project}/services/{service}/healthcheck/test
+POST /api/projects/{project}/services/{service}/promote
 POST /api/projects/{project}/services/{service}/rename
 POST /api/projects/{project}/services/{service}/restart
 POST /api/projects/{project}/services/{service}/secrets
@@ -81,6 +83,7 @@ PUT /api/projects/{project}/previews/password
 PUT /api/projects/{project}/services/{service}/env-vars/{name}
 PUT /api/projects/{project}/services/{service}/envs/{env}/domains
 PUT /api/projects/{project}/services/{service}/envs/{env}/env-vars/{name}
+PUT /api/projects/{project}/services/{service}/envs/{env}/image
 PUT /api/projects/{project}/services/{service}/envs/{env}/ip-allowlist
 PUT /api/projects/{project}/services/{service}/envs/{env}/maintenance
 PUT /api/projects/{project}/services/{service}/envs/{env}/password

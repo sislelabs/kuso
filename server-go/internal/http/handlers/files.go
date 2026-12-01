@@ -76,15 +76,15 @@ func (h *ProjectsHandler) DeleteFile(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := projectCtx(r)
 	defer cancel()
 	project, service, path := chi.URLParam(r, "project"), chi.URLParam(r, "service"), r.URL.Query().Get("path")
-	if path == "" {
-		writeErr(w, http.StatusBadRequest, "path is required")
-		return
-	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
 		return
 	}
 	// Without it the image's own file is back, which is other code too.
 	if refuseExecUnlessAdmin(ctx, w, h.DB, project, []string{projects.ExecFieldFiles}) {
+		return
+	}
+	if path == "" {
+		writeErr(w, http.StatusBadRequest, "path is required")
 		return
 	}
 	if err := h.Svc.DeleteFile(ctx, project, service, path); err != nil {
