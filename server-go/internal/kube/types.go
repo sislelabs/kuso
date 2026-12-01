@@ -1736,6 +1736,25 @@ type KusoCronSpec struct {
 	SecurityContext *KusoSecurityContext `json:"securityContext,omitempty"`
 }
 
+// InheritsService reports whether the cron runs its parent service's image
+// with the service's env and secrets. Only admins pick such a cron's
+// command. An http or command cron belongs to editors, who pick its image
+// and command, so it must hold no secrets (S-1).
+func (s *KusoCronSpec) InheritsService() bool {
+	return s.Kind == "" || s.Kind == "service"
+}
+
+// DropInheritedEnv clears everything only a service cron may carry and
+// reports whether there was any. Every cron write passes through it.
+func (s *KusoCronSpec) DropInheritedEnv() bool {
+	if s.InheritsService() {
+		return false
+	}
+	had := len(s.EnvFromSecrets) > 0 || len(s.Env) > 0 || s.SecurityContext != nil || s.PlatformAPIEgress
+	s.EnvFromSecrets, s.Env, s.SecurityContext, s.PlatformAPIEgress = nil, nil, nil, false
+	return had
+}
+
 // KusoCronOnFailure is the wire shape for the cron failure webhook.
 // SecretRef is optional — when set the body is HMAC-SHA256 signed
 // with the resolved secret value under X-Kuso-Signature: sha256=<hex>.

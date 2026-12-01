@@ -23,6 +23,7 @@ func overlapFixture(t *testing.T, extra ...*kube.KusoCron) *Service {
 		kube.GVRCrons:        "KusoCronList",
 		kube.GVRServices:     "KusoServiceList",
 		kube.GVREnvironments: "KusoEnvironmentList",
+		kube.GVRProjects:     "KusoProjectList",
 	})
 	seed := func(gvr schema.GroupVersionResource, kind string, obj any) {
 		m, err := runtime.DefaultUnstructuredConverter.ToUnstructured(obj)
@@ -80,7 +81,10 @@ func TestSyncFromService_UsesTheCronsOwnService(t *testing.T) {
 		},
 	}
 	s := overlapFixture(t, own)
-	cr, err := s.SyncFromService(context.Background(), "a", "b-c", "nightly")
+	if _, err := s.SyncFromService(context.Background(), "a", "b-c", "nightly"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("sync through another service = %v, want ErrNotFound", err)
+	}
+	cr, err := s.SyncFromService(context.Background(), "a", "b", "c-nightly")
 	if err != nil {
 		t.Fatalf("SyncFromService: %v", err)
 	}
