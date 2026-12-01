@@ -9,9 +9,12 @@ package backupgate
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"sort"
+	"strings"
 	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
@@ -19,6 +22,7 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
 
+	"kuso/server/internal/addonop"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/volbackup"
 )
@@ -42,6 +46,12 @@ type Gate struct {
 	Kube   *kube.Client
 	Limit  int
 	Logger *slog.Logger
+	// Busy says why an addon can't be backed up right now, nil when it can;
+	// addonop in production.
+	Busy func(ctx context.Context, ns, addon string) error
+
+	// checked is when a run's addon was last asked about.
+	checked map[types.UID]time.Time
 }
 
 func (g *Gate) Run(ctx context.Context) {
@@ -66,13 +76,49 @@ func (g *Gate) sweep(ctx context.Context, now time.Time) {
 	if !ok {
 		return
 	}
-	suspend, resume := plan(jobs, g.Limit, now)
+	maps.DeleteFunc(g.checked, func(_ types.UID, at time.Time) bool { return now.Sub(at) > time.Hour })
+	suspend, resume := plan(jobs, g.Limit, now, func(j *batchv1.Job) bool { return g.busy(ctx, j, now) })
 	for _, j := range suspend {
 		g.patch(ctx, j, fmt.Sprintf(`{"metadata":{"annotations":{%q:%q}},"spec":{"suspend":true}}`, AnnQueued, now.UTC().Format(time.RFC3339)))
 	}
 	for _, j := range resume {
 		g.patch(ctx, j, fmt.Sprintf(`{"metadata":{"annotations":{%q:null}},"spec":{"suspend":false}}`, AnnQueued))
 	}
+}
+
+// busyEvery spaces the questions about a run that stays held.
+const busyEvery = 30 * time.Second
+
+func (g *Gate) busy(ctx context.Context, j *batchv1.Job, now time.Time) bool {
+	o := metav1.GetControllerOf(j)
+	if o == nil || o.Kind != "CronJob" {
+		return false
+	}
+	addon, ok := strings.CutSuffix(o.Name, "-backup")
+	if !ok || j.Labels["kuso.sislelabs.com/role"] != "backup" {
+		return false
+	}
+	held := j.Spec.Suspend != nil && *j.Spec.Suspend
+	// A run let go once stays: an operation it is in the way of is refused.
+	if at, ok := g.checked[j.UID]; ok && (!held || now.Sub(at) < busyEvery) {
+		return held
+	}
+	check := g.Busy
+	if check == nil {
+		check = func(ctx context.Context, ns, addon string) error {
+			return addonop.For(g.Kube).Blocked(ctx, ns, addon, addonop.Backup)
+		}
+	}
+	err := check(ctx, j.Namespace, addon)
+	if err != nil && !errors.Is(err, addonop.ErrBusy) {
+		g.Logger.Warn("backup gate: is the addon busy", "job", j.Namespace+"/"+j.Name, "err", err)
+		return held // unknown: leave it as it is
+	}
+	if g.checked == nil {
+		g.checked = map[types.UID]time.Time{}
+	}
+	g.checked[j.UID] = now
+	return err != nil
 }
 
 func (g *Gate) patch(ctx context.Context, j *batchv1.Job, body string) {
@@ -85,27 +131,36 @@ func (g *Gate) patch(ctx context.Context, j *batchv1.Job, body string) {
 
 // plan decides which Jobs to suspend and which to resume. Runs somebody asked
 // for by hand count against the limit but are never held back.
-func plan(jobs []*batchv1.Job, limit int, now time.Time) (suspend, resume []*batchv1.Job) {
+//
+// A scheduled dump is held whatever the limit while its addon is restored or
+// its password changed: it would store half of one state as a good backup, or
+// fail its login.
+func plan(jobs []*batchv1.Job, limit int, now time.Time, busy func(*batchv1.Job) bool) (suspend, resume []*batchv1.Job) {
 	var running, queued []*batchv1.Job
+	young := func(j *batchv1.Job) bool {
+		return scheduled(j) && now.Sub(j.CreationTimestamp.Time) < youngAge && !resumed(j, now)
+	}
 	for _, j := range jobs {
 		switch {
 		case j.DeletionTimestamp != nil || finished(j):
 		case j.Spec.Suspend != nil && *j.Spec.Suspend:
-			if j.Annotations[AnnQueued] != "" {
+			if j.Annotations[AnnQueued] != "" && !busy(j) {
 				queued = append(queued, j)
 			}
+		case young(j) && busy(j):
+			suspend = append(suspend, j)
 		default:
 			running = append(running, j)
 		}
 	}
 	if limit <= 0 {
-		return nil, queued
+		return suspend, queued
 	}
 	sort.Slice(running, func(a, b int) bool { return older(running[a], running[b]) })
 	sort.Slice(queued, func(a, b int) bool { return older(queued[a], queued[b]) })
 	n := len(running)
 	for i := len(running) - 1; i >= 0 && n > limit; i-- {
-		if j := running[i]; scheduled(j) && now.Sub(j.CreationTimestamp.Time) < youngAge && !resumed(j, now) {
+		if j := running[i]; young(j) {
 			suspend = append(suspend, j)
 			n--
 		}

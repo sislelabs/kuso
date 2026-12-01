@@ -26,7 +26,7 @@ func (*recordingPreviewDB) EnsurePRAddons(context.Context, string, int, string) 
 	return nil, nil, nil
 }
 
-func (r *recordingPreviewDB) DeletePRAddons(_ context.Context, _ string, n int) error {
+func (r *recordingPreviewDB) DeletePRAddons(_ context.Context, _ string, n int, _ func(context.Context) bool) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.deleted = append(r.deleted, n)

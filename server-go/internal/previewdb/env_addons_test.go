@@ -28,6 +28,8 @@ func newTestCloner(t *testing.T, project string, addonCRs ...*kube.KusoAddon) (*
 		kube.GVRProjects:     "KusoProjectList",
 		kube.GVREnvironments: "KusoEnvironmentList",
 		kube.GVRAddons:       "KusoAddonList",
+		kube.GVRServices:     "KusoServiceList",
+		kube.GVRCrons:        "KusoCronList",
 	})
 	mustSeed(t, dyn, kube.GVRProjects, "KusoProject", &kube.KusoProject{
 		ObjectMeta: metav1.ObjectMeta{Name: project, Namespace: "kuso"},
