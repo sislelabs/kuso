@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
@@ -124,7 +125,9 @@ type Activity struct {
 
 // Lock is a held lock.
 type Lock struct {
-	cs  kubernetes.Interface
+	cs kubernetes.Interface
+	// mu guards sec while Keep renews it.
+	mu  sync.Mutex
 	sec *corev1.Secret
 	// inner: part of an operation that holds the lock already.
 	inner bool
@@ -240,12 +243,88 @@ func (l *Lock) Release(ctx context.Context) {
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	err := l.cs.CoreV1().Secrets(l.sec.Namespace).Delete(ctx, l.sec.Name, metav1.DeleteOptions{
 		Preconditions: &metav1.Preconditions{UID: &l.sec.UID, ResourceVersion: &l.sec.ResourceVersion},
 	})
 	if err != nil && !apierrors.IsNotFound(err) && !apierrors.IsConflict(err) {
 		slog.WarnContext(ctx, "addon operation: drop lock; it runs out on its own", "lock", l.sec.Namespace+"/"+l.sec.Name, "err", err)
 	}
+}
+
+// KeepTTL is the hold of a lock kept by Keep: how long after its server died
+// it is free again.
+const KeepTTL = 2 * time.Minute
+
+// Keep renews a lock taken for KeepTTL until stop. The context ends when the
+// lock is lost, so the work under it must stop.
+func (l *Lock) Keep(ctx context.Context) (_ context.Context, stop func()) {
+	if l == nil || l.inner {
+		return ctx, func() {}
+	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		until := time.Now().Add(KeepTTL)
+		t := time.NewTicker(KeepTTL / 6)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+			next := time.Now().Add(KeepTTL)
+			err := l.setUntil(ctx, next)
+			if err == nil {
+				until = next
+				continue
+			}
+			if apierrors.IsConflict(err) || apierrors.IsNotFound(err) || time.Now().Add(KeepTTL/6).After(until) {
+				cancel(fmt.Errorf("lost the operation lock: %w", err))
+				return
+			}
+		}
+	}()
+	return ctx, func() { cancel(nil); <-done }
+}
+
+func (l *Lock) setUntil(ctx context.Context, until time.Time) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	upd := l.sec.DeepCopy()
+	metav1.SetMetaDataAnnotation(&upd.ObjectMeta, annUntil, until.UTC().Format(time.RFC3339Nano))
+	got, err := l.cs.CoreV1().Secrets(upd.Namespace).Update(ctx, upd, metav1.UpdateOptions{})
+	if err == nil {
+		l.sec = got
+	}
+	return err
+}
+
+// Abandon frees the lock and leaves it behind, for Abandoned to find: the
+// operation was cut off and has to be finished.
+func (l *Lock) Abandon(ctx context.Context) {
+	if l == nil || l.inner {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	_ = l.setUntil(ctx, time.Now().Add(-time.Second))
+}
+
+// Abandoned reports whether an op of the addon was cut off and nobody has
+// taken it up since.
+func (g Guard) Abandoned(ctx context.Context, ns, name string, op Op) (bool, error) {
+	sec, err := g.Clientset.CoreV1().Secrets(ns).Get(ctx, name+LockSuffix, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read operation lock: %w", err)
+	}
+	return sec.Annotations[annOp] == string(op) && !held(sec), nil
 }
 
 func held(sec *corev1.Secret) bool {

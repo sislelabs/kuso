@@ -27,6 +27,7 @@ func TestFinishWrites(t *testing.T) {
 		{"POST", "/api/projects/p/addons/db/sql/query", false},
 		{"POST", "/api/projects/p/export", false},
 		{"POST", "/api/projects/p/addons/db/webui/login", false},
+		{"POST", "/mcp", false},
 	} {
 		ctx, cancel := context.WithCancel(context.Background())
 		var err error
