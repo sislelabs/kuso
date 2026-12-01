@@ -488,7 +488,7 @@ func (s *Service) writeEnvs(ctx context.Context, ns, project, service string, sv
 			if changed.Image && svc.Spec.Runtime == "image" && env.Annotations[kube.AnnOwnImage] == "" && (explicit.Image || !imageArrived(env, svc.Spec.Image)) {
 				if svc.Spec.Image != nil &&
 					svc.Spec.Release != nil && len(svc.Spec.Release.Command) > 0 {
-					env.Spec.PendingImage = svc.Spec.Image
+					kube.SetPendingImage(env, svc.Spec.Image, "", time.Now())
 					// Setting the image again is how a user retries a
 					// release the watcher gave up on; drop its give-up
 					// marker or the same tag is skipped forever.
@@ -500,7 +500,7 @@ func (s *Service) writeEnvs(ctx context.Context, ns, project, service string, sv
 						kube.StampPromotedAt(env, time.Now())
 					}
 					env.Spec.Image = svc.Spec.Image
-					env.Spec.PendingImage = nil
+					kube.ClearPendingImage(env)
 				}
 			}
 			if changed.Port {

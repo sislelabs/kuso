@@ -141,7 +141,11 @@ func (s *Service) DeployEnvImage(ctx context.Context, project, service, env stri
 	if digest != "" {
 		img.Digest, img.DigestRef = digest, img.TagRef()
 	}
-	return s.deployImage(ctx, project, svc, cur, img, deployOpts{own: true})
+	opts := deployOpts{own: true}
+	if !req.AllowExec {
+		opts.ifRepository = repository
+	}
+	return s.deployImage(ctx, project, svc, cur, img, opts)
 }
 
 func (s *Service) resolveDigest(ctx context.Context, env *kube.KusoEnvironment, img *kube.KusoImage, skipCheck bool) (string, error) {
@@ -168,6 +172,10 @@ func (s *Service) resolveDigest(ctx context.Context, env *kube.KusoEnvironment, 
 type deployOpts struct {
 	// own takes a non-production env off later service-wide image changes.
 	own bool
+	// follow puts the env back on service-wide image changes.
+	follow bool
+	// ifRepository is the repository the env must still be on, "" for any.
+	ifRepository string
 	// build names the kuso build the image came from.
 	build string
 	// rollback: the vulnerability gate never keeps an env on a broken image.
@@ -181,13 +189,13 @@ func (s *Service) deployImage(ctx context.Context, project string, svc *kube.Kus
 	}
 	short := kube.ServiceShort(project, svc.Name)
 	// The service spec and the env are two writes; another deploy in between
-	// would leave them naming different images.
+	// would leave them naming different images. Other replicas are kept apart
+	// by deciding everything from what each write itself reads.
 	mu := s.lockService(project, short)
 	defer mu.Unlock()
 	group := envGroupOf(cur)
 	out := &DeployImageResult{Service: short, Environment: group, Image: img.TagRef(), Digest: img.Digest, Build: opts.build}
 	ctx, scope := s.beginRevision(ctx)
-	hook := cur.Spec.Release != nil && len(cur.Spec.Release.Command) > 0
 	if s.ImageGate != nil && !opts.rollback && !sameImage(cur.Spec.Image, &img) {
 		v, err := s.ImageGate.Check(ctx, builds.VulnGateRequest{
 			Project: project, Service: short, Image: gateRef(&img), Since: time.Now(), PullSecret: gatePullSecret(cur, &img),
@@ -201,47 +209,39 @@ func (s *Service) deployImage(ctx context.Context, project string, svc *kube.Kus
 		out.ScanPending = v.Decision == builds.VulnPending
 	}
 	primary := primaryEnv(cur)
-	if primary && svc.Spec.Runtime == "image" && !sameTag(svc.Spec.Image, &img) {
-		// Without the propagation marker: this deploy is production's only.
-		if _, err := s.Kube.UpdateKusoServiceWithRetry(ctx, cur.Namespace, svc.Name, func(live *kube.KusoService) error {
-			next := kube.KusoImage{Repository: img.Repository, Tag: img.Tag, PullSecret: img.PullSecret}
-			if live.Spec.Image != nil {
-				next.PullPolicy = live.Spec.Image.PullPolicy
-			}
-			live.Spec.Image = &next
-			return nil
-		}); err != nil {
-			return nil, fmt.Errorf("set service image: %w", err)
-		}
-	}
 	before := "none"
 	_, err := s.Kube.UpdateKusoEnvironmentWithRetry(ctx, cur.Namespace, cur.Name, func(e *kube.KusoEnvironment) error {
+		out.Pending, out.Unchanged = false, false
+		if repo := envRepository(e); opts.ifRepository != "" && repo != "" && repo != opts.ifRepository {
+			return fmt.Errorf("%w: the environment was moved to %s meanwhile", ErrConflict, repo)
+		}
 		if e.Spec.Image != nil && e.Spec.Image.Repository != "" {
 			before = e.Spec.Image.TagRef()
 		}
-		if opts.own && !primary {
+		switch {
+		case opts.follow:
+			delete(e.Annotations, kube.AnnOwnImage)
+		case opts.own && !primary:
 			setAnn(e, kube.AnnOwnImage, "true")
 		}
-		out.Unchanged = sameImage(e.Spec.Image, &img)
-		if out.Unchanged {
-			e.Spec.PendingImage = nil
-			delete(e.Annotations, kube.AnnPendingBuild)
+		if out.Unchanged = sameImage(e.Spec.Image, &img); out.Unchanged {
+			if e.Spec.PendingImage != nil {
+				// Takes back what was waiting, and what was built before.
+				kube.StampPromotedAt(e, time.Now())
+			}
+			kube.ClearPendingImage(e)
 			return nil
 		}
 		delete(e.Annotations, imagerelease.AnnFailedImage)
 		delete(e.Annotations, imagerelease.AnnFailedAttempts)
 		delete(e.Annotations, imagerelease.AnnFailedAt)
-		if hook {
-			e.Spec.PendingImage = &img
-			delete(e.Annotations, kube.AnnPendingBuild)
-			if opts.build != "" {
-				setAnn(e, kube.AnnPendingBuild, opts.build)
-			}
+		if e.Spec.Release != nil && len(e.Spec.Release.Command) > 0 {
+			out.Pending = true
+			kube.SetPendingImage(e, &img, opts.build, time.Now())
 			return nil
 		}
 		e.Spec.Image = &img
-		e.Spec.PendingImage = nil
-		delete(e.Annotations, kube.AnnPendingBuild)
+		kube.ClearPendingImage(e)
 		if opts.build != "" {
 			setAnn(e, kube.AnnPromotedBuild, opts.build)
 		}
@@ -251,15 +251,59 @@ func (s *Service) deployImage(ctx context.Context, project string, svc *kube.Kus
 	if err != nil {
 		return nil, fmt.Errorf("set env image: %w", err)
 	}
-	out.Pending = hook && !out.Unchanged
+	if primary && svc.Spec.Runtime == "image" {
+		if err := s.serviceImageFromEnv(ctx, svc, cur); err != nil {
+			return nil, fmt.Errorf("the environment has the image, but the service's own was not set: %w", err)
+		}
+	}
 	if out.Unchanged {
 		return out, nil
 	}
-	if !hook && s.Promotions != nil {
+	if !out.Pending && s.Promotions != nil {
 		s.Promotions.FollowImage(ctx, cur, img, opts.build)
 	}
 	s.recordEnvImage(ctx, scope, project, cur, group, before, img)
 	return out, nil
+}
+
+// serviceImageFromEnv gives a service the image its own env was last
+// deployed with. It reads the env inside the service write, so of two
+// deploys the one whose env write won is also the one the service names.
+// Without the propagation marker: the deploy is that env's only.
+func (s *Service) serviceImageFromEnv(ctx context.Context, svc *kube.KusoService, env *kube.KusoEnvironment) error {
+	_, err := s.Kube.UpdateKusoServiceWithRetry(ctx, env.Namespace, svc.Name, func(live *kube.KusoService) error {
+		e, err := s.Kube.GetKusoEnvironment(ctx, env.Namespace, env.Name)
+		if err != nil {
+			return err
+		}
+		// A service-wide change on its way to the env is newer than the deploy.
+		if p := readPropagation(live); p.covers(e.Name) && p.changed().Image {
+			return nil
+		}
+		img := e.Spec.PendingImage
+		if img == nil {
+			img = e.Spec.Image
+		}
+		if img == nil || sameTag(live.Spec.Image, img) {
+			return nil
+		}
+		next := kube.KusoImage{Repository: img.Repository, Tag: img.Tag, PullSecret: img.PullSecret}
+		if live.Spec.Image != nil {
+			next.PullPolicy = live.Spec.Image.PullPolicy
+		}
+		live.Spec.Image = &next
+		return nil
+	})
+	return err
+}
+
+func envRepository(e *kube.KusoEnvironment) string {
+	for _, img := range []*kube.KusoImage{e.Spec.Image, e.Spec.PendingImage} {
+		if img != nil && img.Repository != "" {
+			return img.Repository
+		}
+	}
+	return ""
 }
 
 // FollowServiceImage puts an environment back on the service's image.
@@ -272,28 +316,34 @@ func (s *Service) FollowServiceImage(ctx context.Context, project, service, env 
 	if err != nil {
 		return nil, err
 	}
-	if svc.Spec.Runtime != "image" || svc.Spec.Image == nil || svc.Spec.Image.Repository == "" {
-		return nil, fmt.Errorf("%w: %s has no image of its own to follow", ErrInvalid, service)
+	// The service's image may change while this looks it up and writes it,
+	// and until the write the env is not one a service-wide change reaches.
+	for attempt := 0; ; attempt++ {
+		if svc.Spec.Runtime != "image" || svc.Spec.Image == nil || svc.Spec.Image.Repository == "" {
+			return nil, fmt.Errorf("%w: %s has no image of its own to follow", ErrInvalid, service)
+		}
+		img := *svc.Spec.Image
+		img.Digest, img.DigestRef = "", ""
+		if img.Digest, err = s.resolveDigest(ctx, cur, &img, true); err != nil {
+			return nil, err
+		}
+		if img.Digest != "" {
+			img.DigestRef = img.TagRef()
+		}
+		out, err := s.deployImage(ctx, project, svc, cur, img, deployOpts{follow: true})
+		if err != nil {
+			return nil, err
+		}
+		if svc, err = s.Kube.GetKusoService(ctx, cur.Namespace, svc.Name); err != nil {
+			return nil, fmt.Errorf("re-read service: %w", err)
+		}
+		if sameTag(svc.Spec.Image, &img) {
+			return out, nil
+		}
+		if attempt == 3 {
+			return nil, fmt.Errorf("%w: the service's image keeps changing; try again", ErrConflict)
+		}
 	}
-	img := *svc.Spec.Image
-	img.Digest, img.DigestRef = "", ""
-	if img.Digest, err = s.resolveDigest(ctx, cur, &img, true); err != nil {
-		return nil, err
-	}
-	if img.Digest != "" {
-		img.DigestRef = img.TagRef()
-	}
-	out, err := s.deployImage(ctx, project, svc, cur, img, deployOpts{})
-	if err != nil {
-		return nil, err
-	}
-	if _, err := s.Kube.UpdateKusoEnvironmentWithRetry(ctx, cur.Namespace, cur.Name, func(e *kube.KusoEnvironment) error {
-		delete(e.Annotations, kube.AnnOwnImage)
-		return nil
-	}); err != nil {
-		return nil, fmt.Errorf("clear env image marker: %w", err)
-	}
-	return out, nil
 }
 
 func (s *Service) recordEnvImage(ctx context.Context, scope *revisionScope, project string, cur *kube.KusoEnvironment, group, before string, img kube.KusoImage) {
