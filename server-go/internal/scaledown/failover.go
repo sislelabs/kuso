@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
@@ -70,8 +71,13 @@ func (f *Failover) Run(ctx context.Context) {
 
 func (f *Failover) tick(ctx context.Context) {
 	now := f.now()
-	w := &Watcher{Kube: f.Kube, Namespace: f.Namespace, Logger: f.Logger}
-	if w.activatorReady(ctx) {
+	ready, err := f.activatorReady(ctx)
+	if err != nil {
+		// An API server that doesn't answer is not an activator outage.
+		f.Logger.Warn("activator failover: read the activator", "err", err)
+		return
+	}
+	if ready {
 		f.downSince = time.Time{}
 		if f.upSince.IsZero() {
 			f.upSince = now
@@ -125,6 +131,22 @@ func (f *Failover) tick(ctx context.Context) {
 		}
 		f.Logger.Warn("activator failover: routed", "env", id.String(), "bypass", down)
 	}
+}
+
+func (f *Failover) activatorReady(ctx context.Context) (bool, error) {
+	if dep, ok := f.Kube.Cache.GetDeployment(f.Namespace, activatorDeployment); ok {
+		return dep.Status.ReadyReplicas >= 1, nil
+	}
+	gctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	dep, err := f.Kube.Clientset.AppsV1().Deployments(f.Namespace).Get(gctx, activatorDeployment, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return dep.Status.ReadyReplicas >= 1, nil
 }
 
 // bypassable: routed through the activator because it can sleep, and awake.

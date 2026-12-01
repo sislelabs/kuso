@@ -220,6 +220,21 @@ func TestRepair_EveryKindEveryLostSecret(t *testing.T) {
 	}
 }
 
+// An addon with a password of the user's gets that one back.
+func TestRepair_KeepsTheGivenPassword(t *testing.T) {
+	ctx := context.Background()
+	f := newRecoverFixture(t, kube.KusoAddonSpec{Kind: "postgres", PasswordSecret: &kube.KusoSecretKeyRef{Name: "mine"}}, "-conn", false, false)
+	if _, err := f.cs.CoreV1().Secrets("kuso").Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "mine", Namespace: "kuso"}, Data: map[string][]byte{"password": []byte("given")}}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.Repair(ctx, "alpha", "db"); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(f.get(t, "-conn").Data["POSTGRES_PASSWORD"]); got != "given" {
+		t.Errorf("password = %q", got)
+	}
+}
+
 // The database isn't up (its pod could not start without the Secret): the
 // new password is remembered and set as soon as it is.
 func TestRepair_TellsTheDatabaseLater(t *testing.T) {

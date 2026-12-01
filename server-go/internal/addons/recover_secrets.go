@@ -210,6 +210,10 @@ func (s *Service) generateSecrets(ctx context.Context, ns, fqn string, spec kube
 				sec.Data[k] = []byte(v)
 				continue
 			}
+			if v := s.givenPassword(ctx, ns, spec); v != "" && (k == "POSTGRES_PASSWORD" || k == "password") {
+				sec.Data[k] = []byte(v)
+				continue
+			}
 			never := c.how == setNever && c.lossNote == ""
 			if never || (c.how == setWithAdmin && len(s.secretValue(ctx, ns, fqn+adminSecretSuffix, "ADMIN_PASSWORD")) == 0) {
 				return fmt.Errorf("%w: %s held the only copy of %s and no running pod has it, so this %s data can't be opened any more; restore a backup into an addon under another name", ErrConflict, name, k, spec.Kind)
@@ -259,6 +263,15 @@ func (s *Service) generateSecrets(ctx context.Context, ns, fqn string, spec kube
 		}
 	}
 	return nil
+}
+
+// givenPassword is the password of an addon that takes it from a Secret of
+// the user's; the chart puts it over whatever the conn Secret holds.
+func (s *Service) givenPassword(ctx context.Context, ns string, spec kube.KusoAddonSpec) string {
+	if spec.Kind != "postgres" || spec.PasswordSecret == nil {
+		return ""
+	}
+	return string(s.secretValue(ctx, ns, spec.PasswordSecret.Name, firstNonEmpty(spec.PasswordSecret.Key, "password")))
 }
 
 func newGeneratedSecret(ns, fqn, suffix string, spec kube.KusoAddonSpec) *corev1.Secret {
