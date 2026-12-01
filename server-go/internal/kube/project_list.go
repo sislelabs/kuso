@@ -13,6 +13,16 @@ import (
 	"k8s.io/client-go/kubernetes"
 )
 
+// Work under way that a server takes up again is recorded in annotations.
+// They mean nothing on another cluster.
+const (
+	// AnnotationAddonMountsPending, on a project: its envs lag its addons.
+	AnnotationAddonMountsPending = "kuso.sislelabs.com/addon-mounts-pending"
+	// AnnotationEnvGroupOpPrefix and the group's name, on a project: the
+	// create or delete of the group.
+	AnnotationEnvGroupOpPrefix = "kuso.sislelabs.com/env-group-op."
+)
+
 // Most installs run every project in one namespace, so a list without a
 // project is the whole cluster: decoding 1,500 environments takes 30 MB, and
 // a request must not. What serves requests lists through this file (or a

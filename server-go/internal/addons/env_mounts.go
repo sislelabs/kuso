@@ -24,7 +24,7 @@ import (
 // the server. The marker is written to the project before the addon changes,
 // cleared once every env is level, and replayed by a leader loop until then.
 
-const annMountsPending = "kuso.sislelabs.com/addon-mounts-pending"
+const annMountsPending = kube.AnnotationAddonMountsPending
 
 // mountsBudget bounds one pass over a project's envs. A thousand env writes
 // are paced over about half a minute.
