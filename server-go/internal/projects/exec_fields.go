@@ -37,7 +37,7 @@ const (
 	ExecFieldRepoBranch       = "repo.branch"
 	ExecFieldRepoPath         = "repo.path"
 	ExecFieldDockerfile       = "dockerfile"
-	// Publishing a variable that holds a credential reads it.
+	// Publishing a variable that may hold a credential reads it.
 	ExecFieldPublicEnv = "publicEnv"
 )
 
@@ -122,15 +122,31 @@ func ExecPatchFields(cur *kube.KusoServiceSpec, projRepo *kube.KusoRepoRef, req 
 	if req.BuildArgs != nil && buildArgsChanged(cur.BuildArgs, *req.BuildArgs) {
 		out = append(out, ExecFieldBuildArgs)
 	}
-	if req.PublicEnv != nil {
-		for _, e := range cur.EnvVars {
-			if slices.Contains(*req.PublicEnv, e.Name) && !slices.Contains(cur.PublicEnv, e.Name) && refersToCredential(e.Value, e.ValueFrom) {
-				out = append(out, ExecFieldPublicEnv)
-				break
+	if req.PublicEnv != nil && publishesSecret(cur.EnvVars, cur.PublicEnv, *req.PublicEnv) {
+		out = append(out, ExecFieldPublicEnv)
+	}
+	return out
+}
+
+// publishesSecret reports whether a name next adds to cur could publish a
+// secret. An addon's, shared or managed Secret key is in none of the env
+// lists, and a literal of the same name can be unset afterwards to uncover
+// it, so only a name that says it is public passes.
+func publishesSecret(vars []kube.KusoEnvVar, cur, next []string) bool {
+	for _, name := range next {
+		if slices.Contains(cur, name) {
+			continue
+		}
+		if !isPublicEnvName(name, nil) {
+			return true
+		}
+		for _, e := range vars {
+			if e.Name == name && refersToCredential(e.Value, e.ValueFrom) {
+				return true
 			}
 		}
 	}
-	return out
+	return false
 }
 
 // effectiveSource is what a build of a service with this repo clones, with
@@ -229,6 +245,9 @@ func ExecCreateFields(req CreateServiceRequest, projRepo *kube.KusoRepoRef) []st
 	if len(req.BuildArgs) > 0 {
 		out = append(out, ExecFieldBuildArgs)
 	}
+	if publishesSecret(nil, nil, req.PublicEnv) {
+		out = append(out, ExecFieldPublicEnv)
+	}
 	out = append(out, ExecEnvSetFields(nil, req.PublicEnv, req.EnvVars)...)
 	values := make([]EnvVar, 0, len(req.EnvValues))
 	for _, e := range req.EnvValues {
@@ -313,7 +332,8 @@ var execEnvNames = map[string]bool{
 	"PYTHONHTTPSVERIFY": true, "PERL_LWP_SSL_VERIFY_HOSTNAME": true, "DENO_CERT": true, "DENO_TLS_CA_STORE": true,
 	"GIT_SSL_NO_VERIFY": true, "GIT_SSL_CAINFO": true, "SSLKEYLOGFILE": true,
 	// Name resolution, and where database clients look for the server.
-	"HOSTALIASES": true, "LOCALDOMAIN": true, "RES_OPTIONS": true,
+	"KUSO_PUBLIC_ENV": true, // the names an image publishes into its bundle
+	"HOSTALIASES":     true, "LOCALDOMAIN": true, "RES_OPTIONS": true,
 	"PGHOSTADDR": true, "PGSERVICE": true, "PGSERVICEFILE": true, "PGSYSCONFDIR": true, "PGSSLROOTCERT": true,
 	"LIBMYSQL_PLUGINS": true, "LIBMYSQL_PLUGIN_DIR": true,
 	// Toolchains the build runs.
