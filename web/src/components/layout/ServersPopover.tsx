@@ -74,7 +74,7 @@ export function ServersPopover() {
         </span>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80 p-0">
-        <header className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
+        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
           <p className="text-sm font-semibold tracking-tight">Cluster nodes</p>
           <Link
             href="/settings/nodes"
@@ -82,7 +82,7 @@ export function ServersPopover() {
           >
             Manage nodes
           </Link>
-        </header>
+        </div>
         <div className="max-h-72 overflow-y-auto">
           {nodes.isPending ? (
             <LoadingState kind="inline" className="px-3 py-4" />

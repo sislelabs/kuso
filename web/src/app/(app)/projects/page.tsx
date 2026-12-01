@@ -72,7 +72,7 @@ export default function ProjectsPage() {
           ) : undefined
       }
     />
-    {showGettingStarted && <GettingStartedCard onDismiss={dismissGettingStarted} />}
+    {showGettingStarted && hasList && <GettingStartedCard onDismiss={dismissGettingStarted} />}
     </>
   );
   // The strip and problem list above the grid come from the summary; drawing

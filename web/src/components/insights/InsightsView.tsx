@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { TimeRangePicker } from "@/components/shared/TimeRangePicker";
 import { Segmented } from "@/components/ui/segmented";
+import { Settled } from "@/components/shared/Settled";
 import { Skeleton } from "@/components/ui/skeleton";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { useInsights, type Insights, type InsightsPoint, type InsightsRange, type InsightsService } from "@/features/insights";
@@ -127,7 +128,7 @@ export function InsightsView() {
         value={view}
         onChange={(v) => set({ view: v })}
       />
-      {query.isPending && <InsightsSkeleton />}
+      <Settled key={view} skeleton={view === "overview" ? <OverviewSkeleton /> : <InsightsSkeleton />}>
       {query.isError && !data && <QueryErrorState error={query.error} onRetry={() => query.refetch()} what="insights" />}
       {data && view === "overview" && <OverviewView data={data} dim={query.isPlaceholderData} />}
       {data && view === "compare" && (
@@ -140,6 +141,7 @@ export function InsightsView() {
           dim={query.isPlaceholderData}
         />
       )}
+      </Settled>
     </div>
   );
 }
@@ -498,10 +500,12 @@ function ServiceRail({
                   <input type="checkbox" checked={on} onChange={() => onToggle(id)} className="sr-only" />
                   <span
                     aria-hidden
-                    className={cn("size-3.5 shrink-0 rounded-[4px] border-[1.5px]", on ? "border-transparent" : "border-[var(--border-default)]")}
-                    style={on ? { background: color(id) } : undefined}
-                  />
-                  <span className="min-w-0 flex-1 truncate">{s.service}</span>
+                    className="inline-flex size-4 shrink-0 items-center justify-center rounded-[4px] border-[1.5px] border-[var(--border-control)] bg-[var(--bg-primary)]"
+                    style={on ? { background: color(id), borderColor: color(id) } : undefined}
+                  >
+                    {on && <Check className="size-3 text-[var(--bg-primary)]" strokeWidth={3} />}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate" title={s.service}>{s.service}</span>
                   <Spark points={s[def.key]} empty={def.source === "traffic" ? "no traffic" : "no data"} />
                 </label>
               );
@@ -513,9 +517,22 @@ function ServiceRail({
   );
 }
 
+function OverviewSkeleton() {
+  return (
+    <div className="space-y-6">
+      <Skeleton className="h-72 rounded-xl" />
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Skeleton className="h-24 rounded-xl" />
+        <Skeleton className="h-24 rounded-xl" />
+      </div>
+      <Skeleton className="h-40 rounded-xl" />
+    </div>
+  );
+}
+
 function InsightsSkeleton() {
   return (
-    <div className="grid gap-5 lg:grid-cols-[17rem_minmax(0,1fr)]" aria-busy="true" aria-label="Loading insights">
+    <div className="grid gap-5 lg:grid-cols-[17rem_minmax(0,1fr)]">
       <Skeleton className="h-[28rem] rounded-xl" />
       <div className="space-y-6">
         <Skeleton className="h-[30rem] rounded-xl" />

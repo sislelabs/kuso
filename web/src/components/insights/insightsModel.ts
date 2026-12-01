@@ -28,7 +28,9 @@ function formatRate(v: number): string {
   if (v >= 10_000) return `${(v / 1000).toFixed(0)}k/min`;
   if (v >= 1000) return `${(v / 1000).toFixed(1)}k/min`;
   if (v >= 10) return `${Math.round(v)}/min`;
-  return `${v.toFixed(1).replace(/\.0$/, "")}/min`;
+  if (v > 0 && v < 0.01) return "<0.01/min";
+  // A quiet service is told apart from its neighbours in the second decimal.
+  return `${v.toFixed(v < 1 ? 2 : 1).replace(/\.?0+$/, "")}/min`;
 }
 
 function formatPercent(v: number): string {
@@ -38,7 +40,7 @@ function formatPercent(v: number): string {
 }
 
 export const METRICS: readonly MetricDef[] = [
-  { key: "requests", label: "Requests", format: formatRate, tick: formatRate, source: "traffic", higherIsWorse: false, tickUnit: 0.1 },
+  { key: "requests", label: "Requests", format: formatRate, tick: formatRate, source: "traffic", higherIsWorse: false, tickUnit: 0.01 },
   { key: "cpu", label: "CPU", format: formatCpu, tick: formatCpu, source: "usage", higherIsWorse: true },
   { key: "memory", label: "Memory", format: formatMemory, tick: formatMemory, source: "usage", higherIsWorse: true, tickUnit: MiB },
   { key: "p95", label: "p95 latency", format: formatLatency, tick: formatLatency, source: "traffic", higherIsWorse: true },

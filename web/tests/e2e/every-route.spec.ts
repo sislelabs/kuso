@@ -1,0 +1,127 @@
+import { expect, test, type Page } from "@playwright/test";
+import { MOCK_ERROR, mockApi, ROUTES } from "./mock-api";
+
+// Every page against a populated, then a failing, mocked API. Needs the
+// export behind the SPA fallback (project routes are client-resolved):
+//   pnpm build
+//   (cd ../server-go && go run ./cmd/uipreview -dist ../web/out -upstream http://127.0.0.1:9 -addr :3199)
+//   KUSO_E2E_BASE_URL=http://localhost:3199 KUSO_E2E_CHANNEL=chrome pnpm test:e2e:desktop
+test.skip(!process.env.KUSO_E2E_BASE_URL, "needs the built export, see the comment above");
+
+// "Good" is under 0.1 (web.dev/cls).
+const CLS_BUDGET = 0.1;
+const REPLY_SPREAD_MS = 900;
+
+declare global {
+  interface Window {
+    __shift: number;
+    __shifted: string[];
+  }
+}
+
+async function recordShifts(page: Page) {
+  await page.addInitScript(() => {
+    window.__shift = 0;
+    window.__shifted = [];
+    interface Shift extends PerformanceEntry {
+      value: number;
+      hadRecentInput: boolean;
+      sources: { node?: Node; previousRect: DOMRectReadOnly; currentRect: DOMRectReadOnly }[];
+    }
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries() as Shift[]) {
+        if (e.hadRecentInput) continue;
+        window.__shift += e.value;
+        for (const s of e.sources.slice(0, 2)) {
+          const el = s.node instanceof Element ? s.node : s.node?.parentElement;
+          window.__shifted.push(`${e.value.toFixed(3)} ${el?.outerHTML.slice(0, 90) ?? ""} y ${s.previousRect.y}→${s.currentRect.y}`);
+        }
+      }
+    }).observe({ type: "layout-shift", buffered: true });
+  });
+}
+
+const settled = async (page: Page) => {
+  await page.waitForLoadState("networkidle");
+  await page.waitForTimeout(300);
+};
+
+for (const [width, height] of [
+  [1440, 900],
+  [1024, 768],
+  [768, 1024],
+  [390, 844],
+] as const) {
+  test.describe(`layout at ${width}px`, () => {
+    test.use({ viewport: { width, height } });
+    for (const route of ROUTES) {
+      test(`${route} keeps its place while it loads`, async ({ page }) => {
+        await recordShifts(page);
+        await mockApi(page, { maxDelayMs: REPLY_SPREAD_MS });
+        await page.goto(route);
+        await settled(page);
+        const got = await page.evaluate(() => ({
+          shift: window.__shift,
+          moved: window.__shifted,
+          overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          headings: Array.from(document.querySelectorAll("h1"), (h) => (h.getClientRects().length > 0 ? h.textContent : null)).filter(Boolean),
+          cutNames: Array.from(document.querySelectorAll("[data-identity]"))
+            .filter((n) => n.clientWidth > 0 && n.scrollWidth > n.clientWidth + 1)
+            .map((n) => `${n.textContent} (${n.clientWidth} of ${n.scrollWidth}px)`),
+        }));
+        await expect(page.getByText("This view failed to render")).toHaveCount(0);
+        expect(got.shift, got.moved.join("\n")).toBeLessThan(CLS_BUDGET);
+        expect(got.overflow, "the page scrolls sideways").toBeLessThanOrEqual(0);
+        expect(got.headings, "one visible h1").toHaveLength(1);
+        expect(got.cutNames, "names that say which row this is").toEqual([]);
+      });
+    }
+  });
+}
+
+// Pages that read nothing, or whose reads only add to a working form.
+const NO_DATA = new Set(["/projects/new", "/projects/shop/services/new", "/settings/import", "/settings/import-compose", "/projects/shop"]);
+// Served from the summary and project reads the mock keeps up.
+const FROM_KEPT = new Set(["/projects/shop/addons/db?tab=settings", "/projects/shop/services/api?tab=logs"]);
+
+test.describe("when every read fails", () => {
+  for (const route of ROUTES.filter((r) => !NO_DATA.has(r) && !FROM_KEPT.has(r))) {
+    test(`${route} says so`, async ({ page }) => {
+      await mockApi(page, {
+        failData: true,
+        // The page inside a project can't render without the project itself.
+        keep: (p) => /^\/api\/projects(\/summary|\/[\w-]+(\/services(\/[\w-]+(\/envs)?)?|\/envs|\/addons)?)?$/.test(p),
+      });
+      await page.goto(route);
+      // A peek opens beside main, so look at the whole page.
+      const main = page.locator("body");
+      await expect(main.getByText(new RegExp(`${MOCK_ERROR}|(couldn|can)['’]t (be )?(load|read|check|reach)|failed to load`, "i")).filter({ visible: true }).first()).toBeVisible({
+        timeout: 20_000,
+      });
+      // Nothing here knows enough to offer setting it up again.
+      await expect(main.getByRole("button", { name: /^(Create GitHub App|Connect GitHub)\b/ })).toHaveCount(0);
+    });
+  }
+});
+
+// Their own token and password are the only things a viewer may change.
+const VIEWER_MAY = /^(Issue token|Save|Change)$/;
+
+test.describe("for a viewer", () => {
+  for (const route of ROUTES) {
+    test(`${route} offers nothing the server would refuse`, async ({ page }) => {
+      await mockApi(page, { viewer: true });
+      await page.goto(route);
+      await settled(page);
+      await expect(page.getByText("This view failed to render")).toHaveCount(0);
+      const offered = await page
+        .locator('main [data-slot="button"]:is([data-variant="primary"], [data-variant="default"], [data-variant="destructive"])')
+        .evaluateAll((all) =>
+          all
+            .filter((b) => b.getClientRects().length > 0 && !b.matches(":disabled, [aria-disabled=true]"))
+            .map((b) => b.textContent?.trim() ?? ""),
+        );
+      expect(offered.filter((t) => !VIEWER_MAY.test(t))).toEqual([]);
+    });
+  }
+});

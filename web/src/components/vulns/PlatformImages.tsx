@@ -65,7 +65,9 @@ export function PlatformImages() {
       <Table label="Platform images">
         <TableHeader>
           <TableRow>
-            <TableHead className="w-6" />
+            <TableHead className="w-6">
+              <span className="sr-only">Findings</span>
+            </TableHead>
             <TableHead>Workload</TableHead>
             <TableHead>Image</TableHead>
             <TableHead>Status</TableHead>

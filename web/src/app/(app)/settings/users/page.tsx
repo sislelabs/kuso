@@ -2,7 +2,7 @@
 
 import { Switch } from "@/components/ui/switch";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api-client";
 import { Input } from "@/components/ui/input";
@@ -373,7 +373,7 @@ function CreateInviteDialog({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Modal title="New invitation" onClose={onClose} busy={create.isPending}>
+    <Modal title="New invitation" onClose={onClose} busy={create.isPending} startAtTitle>
       <div className="space-y-4">
         <ProjectAccessPicker
           value={projects}
@@ -438,6 +438,7 @@ function CreateInviteDialog({ onClose }: { onClose: () => void }) {
           size="sm"
           onClick={() => create.mutate()}
           disabled={create.isPending || (maxUses > 1 && !expiresIn)}
+          disabledReason={create.isPending ? undefined : "Multi-use links need an expiry"}
         >
           {create.isPending ? "Creating…" : "Create invite"}
         </Button>
@@ -845,6 +846,13 @@ function CreateUserDialog({ onClose }: { onClose: () => void }) {
     },
     onError: (e) => toastError(e, `Couldn't create user ${username}`),
   });
+  const missing = !username.trim()
+    ? "Enter a username"
+    : !email.trim()
+      ? "Enter an email"
+      : password.length < 8
+        ? "The password needs at least 8 characters"
+        : undefined;
   return (
     <Modal title="New user" onClose={onClose} busy={create.isPending}>
       <div className="space-y-4">
@@ -865,7 +873,12 @@ function CreateUserDialog({ onClose }: { onClose: () => void }) {
       </div>
       <footer className="mt-4 flex justify-end gap-2">
         <Button variant="ghost" size="sm" onClick={onClose} disabled={create.isPending}>Cancel</Button>
-        <Button size="sm" onClick={() => create.mutate()} disabled={create.isPending || !username || !email.trim() || !password || password.length < 8}>
+        <Button
+          size="sm"
+          onClick={() => create.mutate()}
+          disabled={create.isPending || !!missing}
+          disabledReason={create.isPending ? undefined : missing}
+        >
           {create.isPending ? "Creating…" : "Create"}
         </Button>
       </footer>
@@ -932,7 +945,12 @@ function ResetPasswordDialog({
       </div>
       <footer className="mt-4 flex justify-end gap-2">
         <Button variant="ghost" size="sm" onClick={onClose} disabled={reset.isPending}>Cancel</Button>
-        <Button size="sm" onClick={() => reset.mutate()} disabled={reset.isPending || password.length < 8}>
+        <Button
+          size="sm"
+          onClick={() => reset.mutate()}
+          disabled={reset.isPending || password.length < 8}
+          disabledReason={reset.isPending ? undefined : "The password needs at least 8 characters"}
+        >
           {reset.isPending ? "Resetting…" : "Reset password"}
         </Button>
       </footer>
@@ -946,13 +964,17 @@ function Modal({
   title,
   onClose,
   busy = false,
+  startAtTitle = false,
   children,
 }: {
   title: string;
   onClose: () => void;
   busy?: boolean;
+  // For a form whose first control may still be loading when it opens.
+  startAtTitle?: boolean;
   children: React.ReactNode;
 }) {
+  const titleRef = useRef<HTMLHeadingElement>(null);
   return (
     <Dialog
       open
@@ -961,9 +983,11 @@ function Modal({
       }}
       disablePointerDismissal={busy}
     >
-      <DialogContent className="block gap-0 rounded-md p-0 sm:max-w-md" showCloseButton={!busy}>
+      <DialogContent className="block gap-0 rounded-md p-0 sm:max-w-md" showCloseButton={!busy} initialFocus={startAtTitle ? titleRef : undefined}>
         <DialogHeader className="border-b border-[var(--border-subtle)] px-4 py-3 pr-10">
-          <DialogTitle className="text-base">{title}</DialogTitle>
+          <DialogTitle ref={titleRef} tabIndex={startAtTitle ? -1 : undefined} className="text-base outline-none">
+            {title}
+          </DialogTitle>
         </DialogHeader>
         <div className="p-4">{children}</div>
       </DialogContent>

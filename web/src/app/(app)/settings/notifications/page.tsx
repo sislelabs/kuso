@@ -1,5 +1,6 @@
 "use client";
 
+import { Labeled } from "@/components/ui/labeled";
 import { Switch } from "@/components/ui/switch";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { useEffect, useState } from "react";
@@ -487,7 +488,7 @@ function NotificationRow({
     <div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:flex-nowrap sm:px-5">
         <KindIcon kind={n.type} />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-52">
           <div className="flex items-center gap-2 text-sm font-medium text-[var(--text-primary)]">
             <span className="truncate">{n.name}</span>
             {!n.enabled && (
@@ -1270,17 +1271,18 @@ function MentionPicker({
           </button>
         ))}
         {isRole && (
-          <input
-            value={roleID}
-            onChange={(e) => onChange("role:" + e.target.value)}
-            aria-label="Role ID"
-            placeholder="role ID"
-            className="mt-1 h-7 w-full rounded-sm border bg-[var(--bg-primary)] px-2 font-mono text-xs"
-            spellCheck={false}
-            // Keep clicks/keystrokes in the input from bubbling to the
-            // option buttons; the popover itself stays open regardless.
-            onClick={(e) => e.stopPropagation()}
-          />
+          <Labeled label="Role ID" className="mt-1">
+            <input
+              value={roleID}
+              onChange={(e) => onChange("role:" + e.target.value)}
+              placeholder="e.g. 1178…"
+              className="h-7 w-full rounded-sm border bg-[var(--bg-primary)] px-2 font-mono text-xs"
+              spellCheck={false}
+              // Keep clicks/keystrokes in the input from bubbling to the
+              // option buttons; the popover itself stays open regardless.
+              onClick={(e) => e.stopPropagation()}
+            />
+          </Labeled>
         )}
       </PopoverContent>
     </Popover>

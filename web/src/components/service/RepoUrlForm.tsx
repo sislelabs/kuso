@@ -2,6 +2,7 @@
 
 import { useId, useRef, useState } from "react";
 import { Link2 } from "lucide-react";
+import { Labeled } from "@/components/ui/labeled";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { classifyRepoReadFailure, inspectRepo } from "@/features/github";
@@ -111,21 +112,22 @@ export function RepoUrlForm({
         void check();
       }}
     >
-      <div className="flex items-center gap-2">
-        <Input
-          ref={urlRef}
-          value={url}
-          onChange={(e) => {
-            setUrl(e.target.value);
-            setError(null);
-          }}
-          placeholder="https://github.com/owner/repo"
-          aria-label="Repository URL"
-          aria-invalid={error && !tokenMissing ? true : undefined}
-          aria-describedby={error ? errorId : undefined}
-          spellCheck={false}
-          className="h-8 flex-1 font-mono text-xs"
-        />
+      <div className="flex items-end gap-2">
+        <Labeled label="Repository URL" className="flex-1">
+          <Input
+            ref={urlRef}
+            value={url}
+            onChange={(e) => {
+              setUrl(e.target.value);
+              setError(null);
+            }}
+            placeholder="https://github.com/owner/repo"
+            aria-invalid={error && !tokenMissing ? true : undefined}
+            aria-describedby={error ? errorId : undefined}
+            spellCheck={false}
+            className="h-8 font-mono text-xs"
+          />
+        </Labeled>
         <Button
           type="submit"
           size="sm"
@@ -138,24 +140,25 @@ export function RepoUrlForm({
         </Button>
       </div>
       {mode === "public" ? null : showToken ? (
-        <Input
-          ref={tokenRef}
-          type="password"
-          value={token}
-          onChange={(e) => {
-            setToken(e.target.value);
-            setError(null);
-          }}
-          aria-invalid={tokenMissing || undefined}
-          aria-describedby={tokenMissing ? errorId : undefined}
-          placeholder="Access token, e.g. github_pat_… or glpat-…"
-          aria-label="Repository access token"
-          autoComplete="off"
-          spellCheck={false}
-          data-1p-ignore
-          data-lpignore="true"
-          className="h-8 font-mono text-xs"
-        />
+        <Labeled label="Access token">
+          <Input
+            ref={tokenRef}
+            type="password"
+            value={token}
+            onChange={(e) => {
+              setToken(e.target.value);
+              setError(null);
+            }}
+            aria-invalid={tokenMissing || undefined}
+            aria-describedby={tokenMissing ? errorId : undefined}
+            placeholder="e.g. github_pat_… or glpat-…"
+            autoComplete="off"
+            spellCheck={false}
+            data-1p-ignore
+            data-lpignore="true"
+            className="h-8 font-mono text-xs"
+          />
+        </Labeled>
       ) : (
         <button
           type="button"

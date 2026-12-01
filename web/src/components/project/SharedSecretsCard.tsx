@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Labeled } from "@/components/ui/labeled";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -152,17 +153,18 @@ export function SharedSecretsCard({ project }: { project: string }) {
               <X className="h-3.5 w-3.5" />
             </button>
           </div>
-          <Input
-            aria-label="New secret value"
-            value={editingValue}
-            onChange={(e) => setEditingValue(e.target.value)}
-            type="password"
-            placeholder="paste secret value"
-            className="h-8 font-mono text-xs"
-            spellCheck={false}
-            autoComplete="new-password"
-            autoFocus
-          />
+          <Labeled label="New value">
+            <Input
+              value={editingValue}
+              onChange={(e) => setEditingValue(e.target.value)}
+              type="password"
+              placeholder="Write-only"
+              className="h-8 font-mono text-xs"
+              spellCheck={false}
+              autoComplete="new-password"
+              autoFocus
+            />
+          </Labeled>
           <div className="flex items-center justify-end gap-2">
             <Button
               size="sm"
@@ -383,31 +385,34 @@ function ManualAddRow({
       className="flex items-start gap-2"
     >
       <div className="min-w-0 flex-1">
-        <Input
-          aria-label="Secret key"
-          value={k}
-          onChange={(e) => setK(e.target.value)}
-          placeholder="ENV_VAR_NAME"
-          className="h-8 font-mono text-xs"
-          spellCheck={false}
-          autoComplete="off"
-          {...f.field("key")}
-        />
+        <Labeled label="Key">
+          <Input
+            value={k}
+            onChange={(e) => setK(e.target.value)}
+            placeholder="e.g. STRIPE_KEY"
+            className="h-8 font-mono text-xs"
+            spellCheck={false}
+            autoComplete="off"
+            {...f.field("key")}
+          />
+        </Labeled>
         <FieldError {...f.error("key")} />
       </div>
-      <Input
-        aria-label="Secret value"
-        value={v}
-        onChange={(e) => setV(e.target.value)}
-        type="password"
-        placeholder="value"
-        className="h-8 flex-1 font-mono text-xs"
-        spellCheck={false}
-        autoComplete="new-password"
-      />
+      <Labeled label="Value" className="flex-1">
+        <Input
+          value={v}
+          onChange={(e) => setV(e.target.value)}
+          type="password"
+          placeholder="Write-only"
+          className="h-8 font-mono text-xs"
+          spellCheck={false}
+          autoComplete="new-password"
+        />
+      </Labeled>
       <Button
         size="sm"
         type="submit"
+        className="mt-5"
         aria-label="Add secret"
         disabled={!k.trim() || !v || pending}
         disabledReason={pending ? undefined : !k.trim() ? "Enter a variable name first" : !v ? "Enter a value first" : undefined}

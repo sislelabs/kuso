@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Command as CommandPrimitive } from "cmdk";
+import { Command as CommandPrimitive, useCommandState } from "cmdk";
 import { Dialog, DialogContent } from "./dialog";
 import { cn } from "@/lib/utils";
 
@@ -71,12 +71,17 @@ CommandList.displayName = CommandPrimitive.List.displayName;
 const CommandEmpty = React.forwardRef<
   React.ElementRef<typeof CommandPrimitive.Empty>,
   React.ComponentPropsWithoutRef<typeof CommandPrimitive.Empty>
->((props, ref) => (
+>(({ children, ...props }, ref) => (
   <CommandPrimitive.Empty
     ref={ref}
     className="py-8 text-center text-sm text-[var(--text-tertiary)]"
     {...props}
-  />
+  >
+    {/* The list is a listbox, which has to own an option. */}
+    <div role="option" aria-selected={false} aria-disabled>
+      {children}
+    </div>
+  </CommandPrimitive.Empty>
 ));
 CommandEmpty.displayName = CommandPrimitive.Empty.displayName;
 
@@ -116,17 +121,11 @@ function CommandShortcut({ className, ...props }: React.HTMLAttributes<HTMLSpanE
   );
 }
 
-const CommandSeparator = React.forwardRef<
-  React.ElementRef<typeof CommandPrimitive.Separator>,
-  React.ComponentPropsWithoutRef<typeof CommandPrimitive.Separator>
->(({ className, ...props }, ref) => (
-  <CommandPrimitive.Separator
-    ref={ref}
-    className={cn("-mx-1 h-px bg-[var(--border-subtle)]", className)}
-    {...props}
-  />
-));
-CommandSeparator.displayName = CommandPrimitive.Separator.displayName;
+// cmdk's own Separator is a role=separator, which a listbox may not own.
+function CommandSeparator({ className }: { className?: string }) {
+  const searching = useCommandState((s) => s.search !== "");
+  return searching ? null : <div aria-hidden className={cn("-mx-1 h-px bg-[var(--border-subtle)]", className)} />;
+}
 
 export {
   Command,

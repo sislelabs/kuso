@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api-client";
 import { Input } from "@/components/ui/input";
@@ -11,7 +11,7 @@ import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
 import { plural, relativeTime } from "@/lib/format";
-import { Save, Check, ShieldAlert, ShieldCheck } from "lucide-react";
+import { AlertTriangle, Check, OctagonAlert, Save, ShieldAlert, ShieldCheck } from "lucide-react";
 import { SettingsPage } from "@/components/settings/SettingsPage";
 import { StatusPill } from "@/components/ui/status-pill";
 import { RUN_STATUS, type StatusMeta } from "@/lib/status";
@@ -138,8 +138,10 @@ function CoverageRow({
   detail?: string;
 }) {
   return (
-    <li className="flex items-center gap-3 px-4 py-2 text-sm sm:px-5" title={detail}>
-      <span className="min-w-0 flex-1 truncate font-mono text-[13px] text-[var(--text-primary)]">{name}</span>
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 text-sm sm:px-5" title={detail}>
+      <span data-identity className="min-w-0 flex-1 basis-40 font-mono text-[13px] text-[var(--text-primary)] [overflow-wrap:anywhere]">
+        {name}
+      </span>
       {age && (
         <span className="shrink-0 text-xs text-[var(--text-tertiary)]" title="Last run that succeeded">
           {age}
@@ -236,19 +238,12 @@ function HealthRow({ title, h }: { title: string; h: HealthEntry }) {
 // config form below.
 // CoverageHeadline leads the page: how many addons have no schedule and
 // how many scheduled ones are overdue. Green only when every addon is
-// covered, nothing is overdue and S3 is set up.
-function CoverageHeadline({
-  rows,
-  volumes,
-  complete,
-  s3,
-}: {
-  rows: AddonBackupRow[];
-  volumes: ServiceVolumeRow[];
-  complete: boolean;
-  s3: "yes" | "no" | "unknown";
-}) {
-  const c = summarizeAddonBackups(rows);
+// covered, nothing is overdue and S3 is set up. What else needs doing is
+// listed under it, so the page has one alarm instead of a stack of them.
+function CoverageHeadline({ data, s3 }: { data: BackupHealthResp; s3: "yes" | "no" | "unknown" }) {
+  const volumes = data.serviceVolumes ?? [];
+  const complete = data.addonBackupsComplete !== false && data.serviceVolumesComplete !== false;
+  const c = summarizeAddonBackups(data.addonBackups ?? []);
   const items = volumes.flatMap((v) => v.items ?? []);
   const volumesOpen = volumes.filter((v) => !v.exempt && !v.items?.length).length + items.filter((v) => !v.scheduled).length;
   const volumesFailing = items.filter((v) => v.scheduled && !v.healthy).length;
@@ -258,36 +253,92 @@ function CoverageHeadline({
   if (volumesFailing > 0) parts.push(`${volumesFailing} volume backup${volumesFailing === 1 ? "" : "s"} failing`);
   if (c.failing > 0) parts.push(`${c.failing} overdue`);
   const Icon = good ? ShieldCheck : ShieldAlert;
+  const unexported = data.backupKeysUnexported?.length ?? 0;
+  const issues: { key: string; tone: "danger" | "warning"; title: string; body: ReactNode }[] = [];
+  if (data.backupKeys && !data.backupKeys.healthy) {
+    issues.push({
+      key: "keys",
+      tone: "danger",
+      title: "Backup encryption keys exist only in this cluster",
+      body: (
+        <>
+          {plural(data.backupKeys.overdue.length, "backup key")}
+          {data.backupKeys.controlPlaneOverdue ? ", including the control-plane database key," : ""} have never been exported. If the
+          cluster is lost, every backup they encrypted is unreadable. Run <code>kuso backup keys export --file &lt;path&gt;</code> and
+          store the file off-cluster.
+        </>
+      ),
+    });
+  } else if (unexported > 0) {
+    issues.push({
+      key: "keys",
+      tone: "warning",
+      title: "New backup keys not exported yet",
+      body: (
+        <>
+          {plural(unexported, "backup key")} {unexported === 1 ? "has" : "have"} never been exported. Run{" "}
+          <code>kuso backup keys export</code> and store the file off-cluster.
+        </>
+      ),
+    });
+  }
+  if (data.bucket?.warnings?.length) {
+    issues.push({
+      key: "bucket",
+      tone: "warning",
+      title: `Backup bucket ${data.bucket.bucket}`,
+      body: data.bucket.warnings.join(" "),
+    });
+  }
   return (
-    <div
-      role="status"
-      className={cn(
-        "flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border px-4 py-3",
-        good ? "border-[var(--success)]/35 bg-[var(--success-subtle)]" : "border-[var(--warning)]/35 bg-[var(--warning-subtle)]",
-      )}
-    >
-      <Icon aria-hidden className={cn("h-5 w-5 shrink-0", good ? "text-[var(--success)]" : "text-[var(--warning)]")} />
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-semibold text-[var(--text-primary)]">{parts.join(" · ")}</p>
-        <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-          {s3 === "no"
-            ? "S3 storage isn't set up, so no scheduled backup can land anywhere."
-            : good
-              ? "Every addon's and volume's last scheduled backup landed."
-              : c.uncovered > 0
-                ? "Addons without a schedule aren't backed up. Set one on each addon's Backups tab."
-                : volumesOpen > 0 && c.failing === 0
-                  ? "Turn on backups for a volume in its service's settings, under Volumes."
-                  : "A scheduled run hasn't succeeded since its last tick. Open the addon's Backups tab for the log."}
-          {!complete && " Some namespaces couldn't be read, so the counts may be low."}
-        </p>
+    <section className="overflow-hidden rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)]">
+      <div
+        role="status"
+        className={cn(
+          "flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:px-5",
+          good ? "bg-[var(--success-subtle)]" : "bg-[var(--warning-subtle)]",
+        )}
+      >
+        <Icon aria-hidden className={cn("h-5 w-5 shrink-0", good ? "text-[var(--success)]" : "text-[var(--warning)]")} />
+        <div className="min-w-0 flex-1 basis-52">
+          <p className="text-sm font-semibold text-[var(--text-primary)]">{parts.join(" · ")}</p>
+          <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+            {s3 === "no"
+              ? "S3 storage isn't set up, so no scheduled backup can land anywhere."
+              : good
+                ? "Every addon's and volume's last scheduled backup landed."
+                : c.uncovered > 0
+                  ? "Addons without a schedule aren't backed up. Set one on each addon's Backups tab."
+                  : volumesOpen > 0 && c.failing === 0
+                    ? "Turn on backups for a volume in its service's settings, under Volumes."
+                    : "A scheduled run hasn't succeeded since its last tick. Open the addon's Backups tab for the log."}
+            {!complete && " Some namespaces couldn't be read, so the counts may be low."}
+          </p>
+        </div>
+        {s3 === "no" && (
+          <Button size="sm" render={<a href="#s3-storage" />} nativeButton={false}>
+            Set up S3
+          </Button>
+        )}
       </div>
-      {s3 === "no" && (
-        <Button size="sm" render={<a href="#s3-storage" />} nativeButton={false}>
-          Set up S3
-        </Button>
+      {issues.length > 0 && (
+        <ul className="divide-y divide-[var(--border-subtle)] border-t border-[var(--border-subtle)]">
+          {issues.map((i) => (
+            <li key={i.key} className="flex items-start gap-3 px-4 py-3 sm:px-5">
+              {i.tone === "danger" ? (
+                <OctagonAlert aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-[var(--danger)]" />
+              ) : (
+                <AlertTriangle aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning)]" />
+              )}
+              <div className="min-w-0 pl-1">
+                <p className="text-sm font-medium text-[var(--text-primary)]">{i.title}</p>
+                <p className="mt-0.5 text-xs leading-relaxed text-[var(--text-secondary)] [overflow-wrap:anywhere]">{i.body}</p>
+              </div>
+            </li>
+          ))}
+        </ul>
       )}
-    </div>
+    </section>
   );
 }
 
@@ -312,43 +363,16 @@ function MaintenanceHealthBanners({ s3 }: { s3: "yes" | "no" | "unknown" }) {
   const { backup, registryGC } = health.data;
   return (
     <>
-      <CoverageHeadline
-        rows={health.data.addonBackups ?? []}
-        volumes={health.data.serviceVolumes ?? []}
-        complete={health.data.addonBackupsComplete !== false && health.data.serviceVolumesComplete !== false}
-        s3={s3}
-      />
-      {health.data.bucket?.warnings?.length ? (
-        <SettingsNotice tone="warning" title={`Backup bucket ${health.data.bucket.bucket}`}>
-          <ul className="list-disc pl-4">
-            {health.data.bucket.warnings.map((w) => (
-              <li key={w}>{w}</li>
-            ))}
-          </ul>
-        </SettingsNotice>
-      ) : null}
-      {health.data.backupKeys && !health.data.backupKeys.healthy ? (
-        <SettingsNotice tone="error" title="Backup encryption keys exist only in this cluster">
-          {plural(health.data.backupKeys.overdue.length, "backup key")}
-          {health.data.backupKeys.controlPlaneOverdue ? ", including the control-plane database key," : ""} have never been
-          exported. If the cluster is lost, every backup they encrypted is unreadable. Run{" "}
-          <code>kuso backup keys export --file &lt;path&gt;</code> and store the file off-cluster.
-        </SettingsNotice>
-      ) : (health.data.backupKeysUnexported?.length ?? 0) > 0 ? (
-        <SettingsNotice tone="warning" title="New backup keys not exported yet">
-          {plural(health.data.backupKeysUnexported?.length ?? 0, "backup key")} {health.data.backupKeysUnexported?.length === 1 ? "has" : "have"} never been exported. Run{" "}
-          <code>kuso backup keys export</code> and store the file off-cluster.
-        </SettingsNotice>
-      ) : null}
-      <SettingsSection title="Maintenance jobs" description="Silent cluster jobs that break things when they stop running.">
-        <HealthRow title="Control-plane database backup" h={backup} />
-        <HealthRow title="Registry garbage collection" h={registryGC} />
-      </SettingsSection>
+      <CoverageHeadline data={health.data} s3={s3} />
       <AddonBackupList
         addons={health.data.addonBackups ?? []}
         volumes={health.data.serviceVolumes ?? []}
         complete={health.data.addonBackupsComplete !== false && health.data.serviceVolumesComplete !== false}
       />
+      <SettingsSection title="Maintenance jobs" description="Silent cluster jobs that break things when they stop running.">
+        <HealthRow title="Control-plane database backup" h={backup} />
+        <HealthRow title="Registry garbage collection" h={registryGC} />
+      </SettingsSection>
     </>
   );
 }

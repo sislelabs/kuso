@@ -106,7 +106,7 @@ function BuiltinRow({ row }: { row: BuiltinAlertRow }) {
           routed ? "bg-[var(--success)]" : "border-[1.5px] border-[var(--text-secondary)] bg-transparent",
         )}
       />
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 basis-52">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <p className="text-sm font-medium text-[var(--text-primary)]">{row.label}</p>
           <span className="rounded-sm bg-[var(--bg-tertiary)] px-1.5 py-0.5 text-xs text-[var(--text-secondary)]">Built-in</span>

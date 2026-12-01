@@ -290,7 +290,7 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
   return (
     <AnimatePresence>
       {cron && (
-        <div className="fixed inset-0 z-[55] flex" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+        <div className="fixed inset-0 m-0 z-[55] flex" role="dialog" aria-modal="true" aria-labelledby={titleId}>
           {/* Backdrop — same shape as ServiceOverlay so the cron
               edit feels like the same kind of object the user is
               editing as a service: a slide-from-right side panel,

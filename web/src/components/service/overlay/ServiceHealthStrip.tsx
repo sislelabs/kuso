@@ -83,7 +83,7 @@ function NeverRanBanner({
   // The extracted fatal line beats the classifier's generic summary.
   const reason = firstRun.failed ? lb?.failureClass?.lineHint || lb?.errorMessage || lb?.failureClass?.summary : undefined;
   // A build that can't succeed as-is (missing branch) isn't retried.
-  const blocked = firstRun.failed && lb ? unretryableReason(lb) : undefined;
+  const blocked = redeploy.blocked?.reason ?? (firstRun.failed && lb ? unretryableReason(lb) : undefined);
   const tone = firstRun.failed ? "danger" : firstRun.building ? "progress" : "info";
   return (
     <div
@@ -95,7 +95,7 @@ function NeverRanBanner({
           : "border-[var(--border-subtle)] bg-[var(--bg-secondary)]",
       )}
     >
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 basis-52">
         <p className="text-sm font-medium text-[var(--text-primary)]">
           Never deployed here · <span className={firstRun.failed ? "text-[var(--error)]" : undefined}>{neverStartedCause(firstRun).replace(/\.$/, "")}</span>
         </p>
@@ -118,7 +118,7 @@ function NeverRanBanner({
             {fix.label}
           </Button>
         )}
-        {!redeploy.isImage && !firstRun.building && !(fix && firstRun.failed) && (
+        {redeploy.blocked?.kind !== "image" && redeploy.blocked?.kind !== "worker" && !firstRun.building && !(fix && firstRun.failed) && (
           <Button
             size="sm"
             className="h-7 px-2.5 text-xs"
@@ -234,9 +234,9 @@ function HealthCells({
     // left, clipped: whichever item starts a line shows none.
     <ul
       aria-label="Service health"
-      className="-ml-4 mt-1 flex min-w-0 flex-wrap items-center gap-y-0.5 text-xs text-[var(--text-secondary)] [clip-path:inset(-4px_-4px_-4px_13px)]"
+      className="-ml-4 mt-1 flex min-h-[3.125rem] min-w-0 flex-wrap content-start items-center gap-y-0.5 sm:min-h-6 text-xs text-[var(--text-secondary)] [clip-path:inset(-4px_-4px_-4px_13px)]"
     >
-      {lead ? <li className="flex min-w-0 max-w-full items-center pl-4">{lead}</li> : null}
+      {lead ? <li className="flex min-h-6 min-w-0 max-w-full items-center pl-4">{lead}</li> : null}
       {facts.map((f) => (
         <li key={f.id} className="relative flex min-w-0 items-center pl-4">
           <span aria-hidden className="absolute left-[6px] text-[var(--text-tertiary)]">

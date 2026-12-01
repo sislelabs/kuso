@@ -133,7 +133,7 @@ export function TopNav() {
           {settingsCrumbs?.map((c, i) => (
             <span
               key={c.href ?? c.label}
-              className={cn("flex min-w-0 items-center", i > 0 && "border-l border-[var(--border-subtle)] pl-0.5 ml-0.5", i === 0 && settingsCrumbs.length > 1 && "hidden sm:flex")}
+              className={cn("flex min-w-0 items-center", i > 0 && "sm:border-l sm:border-[var(--border-subtle)] sm:pl-0.5 sm:ml-0.5", i === 0 && settingsCrumbs.length > 1 && "hidden sm:flex")}
             >
               {c.href ? (
                 <Link

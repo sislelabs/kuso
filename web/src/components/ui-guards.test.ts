@@ -41,6 +41,41 @@ describe("form fields", () => {
     expect(out).toEqual([]);
   });
 
+  // A native checkbox or radio that is drawn over has to be drawn with the
+  // same 3:1 edge, unchecked included (WCAG 1.4.11).
+  it("hidden natively are redrawn with --border-control", () => {
+    const out: string[] = [];
+    for (const f of files) {
+      walk(f.sf, (n) => {
+        if (!ts.isJsxOpeningElement(n) && !ts.isJsxSelfClosingElement(n)) return;
+        if (n.tagName.getText() !== "input" || !/checkbox|radio/.test(attr(n, "type"))) return;
+        if (!/sr-only|opacity-0|appearance-none|\bhidden\b/.test(attr(n, "className"))) return;
+        let edge = false;
+        for (let p: ts.Node = n.parent; p && !edge; p = p.parent) {
+          if (!ts.isJsxElement(p)) continue;
+          walk(p, (c) => {
+            if ((ts.isJsxOpeningElement(c) || ts.isJsxSelfClosingElement(c)) && attr(c, "aria-hidden") && /border-(\[var\(--border-control\)\]|control)/.test(attr(c, "className"))) edge = true;
+          });
+          if (p.openingElement.tagName.getText() === "label") break;
+        }
+        if (!edge) out.push(at(f, n));
+      });
+    }
+    expect(out).toEqual([]);
+  });
+
+  // A submit that waits for a field says which one.
+  it("say what a disabled submit is waiting for", () => {
+    const out: string[] = [];
+    for (const f of files) {
+      walk(f.sf, (n) => {
+        if ((!ts.isJsxOpeningElement(n) && !ts.isJsxSelfClosingElement(n)) || n.tagName.getText() !== "Button") return;
+        if (/!\w+(\.\w+)*\.trim\(\)/.test(attr(n, "disabled")) && !attr(n, "disabledReason") && !attr(n, "title")) out.push(at(f, n));
+      });
+    }
+    expect(out).toEqual([]);
+  });
+
   // A validation message belongs next to its field (useFieldErrors), not in
   // a toast: `if (bad) { toast.error(…); return; }`.
   it("don't report validation in a toast", () => {
@@ -119,6 +154,83 @@ describe("fixed bars", () => {
   it("are scroll-padded wherever the content is padded", () => {
     const out = files.filter((f) => /pb-\[[^\]]*--staged-bar-space/.test(f.text)).map((f) => f.p);
     expect(out).toEqual([]);
+  });
+});
+
+describe("controls", () => {
+  it("don't nest", () => {
+    const out: string[] = [];
+    for (const f of files) {
+      walk(f.sf, (n) => {
+        if (!ts.isJsxElement(n) || !["button", "a", "Link", "Button"].includes(n.openingElement.tagName.getText())) return;
+        for (const c of n.children) {
+          walk(c, (k) => {
+            // A control handed to a prop (Button's render) replaces the outer one.
+            if ((ts.isJsxOpeningElement(k) || ts.isJsxSelfClosingElement(k)) && ["button", "a", "Link", "Button", "Switch", "CopyButton"].includes(k.tagName.getText())) out.push(at(f, k));
+          });
+        }
+      });
+    }
+    expect(out).toEqual([]);
+  });
+});
+
+describe("wrapping rows", () => {
+  // flex-1 alone starts from zero width, so a wrapping row never wraps it: its
+  // text is squeezed to a column of single words beside fixed buttons.
+  it("give their growing text a basis", () => {
+    const out: string[] = [];
+    for (const f of files) {
+      walk(f.sf, (n) => {
+        if (!ts.isJsxElement(n)) return;
+        const row = attr(n.openingElement, "className");
+        if (!/(?<![\w:-])flex-wrap/.test(row) || /(?<![\w:-])flex-col/.test(row)) return;
+        for (const c of n.children) {
+          const kid = ts.isJsxElement(c) ? c.openingElement : ts.isJsxSelfClosingElement(c) ? c : undefined;
+          if (!kid || kid.tagName.getText() === "Input") continue;
+          const cls = attr(kid, "className");
+          if (/(?<![\w:-])flex-1\b/.test(cls) && /min-w-0/.test(cls) && !/basis-/.test(cls)) out.push(at(f, kid));
+        }
+      });
+    }
+    expect(out).toEqual([]);
+  });
+});
+
+describe("inline overlays", () => {
+  // Rendered inside a space-y stack, an overlay gets that stack's margin and
+  // its scrim stops short of the screen edge.
+  it("zero the margin their parent may add", () => {
+    const out: string[] = [];
+    for (const f of files) {
+      if (f.p.startsWith("components/ui/")) continue;
+      walk(f.sf, (n) => {
+        if ((ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) && /\bfixed inset-0\b(?!.*\bm-0\b)/.test(attr(n, "className"))) out.push(at(f, n));
+      });
+    }
+    expect(out).toEqual([]);
+  });
+});
+
+describe("service settings", () => {
+  it("name each section the same in the rail and on its card", () => {
+    const dir = "components/service/overlay/settings/";
+    const panel = files.find((f) => f.p === "components/service/overlay/ServiceSettingsPanel.tsx")?.text ?? "";
+    const rail = new Map([...panel.matchAll(/\{ id: "(\w+)", label: "([^"]+)"/g)].map((m) => [m[1], m[2]]));
+    const image = /s\.id === "build" && state\.runtime === "image" \? \{ \.\.\.s, label: "Image"/.test(panel);
+    const out: string[] = [];
+    for (const f of files.filter((x) => x.p.startsWith(dir))) {
+      walk(f.sf, (n) => {
+        if (!ts.isJsxOpeningElement(n) || n.tagName.getText() !== "Section") return;
+        const id = attr(n, "id").replaceAll('"', "");
+        const title = attr(n, "title");
+        if (!title.startsWith('"')) return;
+        const ok = rail.get(id) === title.slice(1, -1) || (id === "build" && title === '"Image"' && image);
+        if (!ok) out.push(`${at(f, n)} ${id}: rail "${rail.get(id)}", card ${title}`);
+      });
+    }
+    expect(out).toEqual([]);
+    expect(rail.size).toBeGreaterThan(10);
   });
 });
 

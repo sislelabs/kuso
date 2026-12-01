@@ -146,6 +146,13 @@ export function parseBuildLog(lines: string[], opts: { live?: boolean; failed?: 
         return;
       }
       const err = BK_ERROR.exec(rest);
+      if (err && /^importing cache manifest/i.test(d.step.title)) {
+        // BuildKit carries on without the cache; a first build has none.
+        d.step.status = "done";
+        d.step.detail = "no cache yet";
+        d.terminated = true;
+        return;
+      }
       if (err) {
         d.step.status = "error";
         d.step.errorMessage = err[1];
@@ -261,7 +268,7 @@ function finishStep(d: Draft) {
   if (s.kind === "buildkit") {
     const label = buildkitLabel(s.title);
     s.title = label.title;
-    s.detail = label.detail;
+    s.detail = label.detail ?? s.detail;
   }
   if (s.durationS === undefined) {
     const stamps = d.raw.filter((r) => r.t !== undefined);

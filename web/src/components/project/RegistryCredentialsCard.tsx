@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Container, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
+import { Labeled } from "@/components/ui/labeled";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
@@ -84,34 +85,37 @@ export function RegistryCredentialsCard({ project }: { project: string }) {
           e.preventDefault();
           onSave();
         }}
-        className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]"
+        className="grid grid-cols-1 items-end gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]"
       >
-        <Input
-          value={registry}
-          onChange={(e) => setRegistry(e.target.value)}
-          placeholder="ghcr.io"
-          aria-label="Registry host"
-          className="h-8 font-mono text-xs"
-          spellCheck={false}
-        />
-        <Input
-          value={username}
-          onChange={(e) => setUsername(e.target.value)}
-          placeholder="username"
-          aria-label="Registry username"
-          className="h-8 font-mono text-xs"
-          spellCheck={false}
-          autoComplete="off"
-        />
-        <Input
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          type="password"
-          placeholder="password or token"
-          aria-label="Registry password or token"
-          className="h-8 font-mono text-xs"
-          autoComplete="new-password"
-        />
+        <Labeled label="Registry host">
+          <Input
+            value={registry}
+            onChange={(e) => setRegistry(e.target.value)}
+            placeholder="e.g. ghcr.io"
+            className="h-8 font-mono text-xs"
+            spellCheck={false}
+          />
+        </Labeled>
+        <Labeled label="Username">
+          <Input
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            placeholder="e.g. acme-bot"
+            className="h-8 font-mono text-xs"
+            spellCheck={false}
+            autoComplete="off"
+          />
+        </Labeled>
+        <Labeled label="Password or token">
+          <Input
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            type="password"
+            placeholder="Write-only"
+            className="h-8 font-mono text-xs"
+            autoComplete="new-password"
+          />
+        </Labeled>
         <Button
           size="sm"
           type="submit"

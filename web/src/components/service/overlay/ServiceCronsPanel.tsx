@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Labeled } from "@/components/ui/labeled";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -195,7 +196,7 @@ function CronRow({
             )}
           />
           <span className="min-w-0 flex-1">
-            <span className="block truncate font-mono text-xs font-medium">{short}</span>
+            <span data-identity className="block font-mono text-xs font-medium [overflow-wrap:anywhere]">{short}</span>
             <span className="block truncate font-mono text-xs text-[var(--text-tertiary)]">
               <span className="font-sans text-[var(--text-secondary)]" title={scheduleTitle(cron.spec.schedule)}>
                 {describeCron(cron.spec.schedule)}
@@ -443,22 +444,24 @@ function CronCreateForm({
           <X className="h-3 w-3" />
         </button>
       </div>
-      <Input
-        aria-label="Cron name"
-        autoFocus
-        value={name}
-        onChange={(e) => setName(e.target.value)}
-        placeholder="Name, e.g. nightly-cleanup"
-        className="h-7 font-mono text-xs"
-      />
+      <Labeled label="Name">
+        <Input
+          autoFocus
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="e.g. nightly-cleanup"
+          className="h-7 font-mono text-xs"
+        />
+      </Labeled>
       <CronPicker value={schedule} onChange={setSchedule} />
-      <Input
-        aria-label="Command"
-        value={cmd}
-        onChange={(e) => setCmd(e.target.value)}
-        placeholder="rails runner Cleanup.run    OR    sh -c &quot;curl … &amp;&amp; …&quot;"
-        className="h-7 font-mono text-xs"
-      />
+      <Labeled label="Command">
+        <Input
+          value={cmd}
+          onChange={(e) => setCmd(e.target.value)}
+          placeholder="e.g. rails runner Cleanup.run"
+          className="h-7 font-mono text-xs"
+        />
+      </Labeled>
       <CommandPreview value={cmd} />
       <button
         type="button"
@@ -495,7 +498,7 @@ function CronCreateForm({
         <Button size="sm" variant="ghost" onClick={onClose} type="button" disabled={create.isPending}>
           Cancel
         </Button>
-        <Button size="sm" type="submit" disabled={submitDisabled}>
+        <Button size="sm" type="submit" disabled={submitDisabled} disabledReason={create.isPending ? undefined : !name.trim() ? "Enter a name" : !schedule.trim() ? "Enter a schedule" : "Enter a command"}>
           {create.isPending ? "Creating…" : "Create cron"}
         </Button>
       </div>
