@@ -1019,6 +1019,7 @@ Settings → Source / Networking flow.
   --static-build-cmd 'npm run build' --static-output-dir dist   # runtime=static
   --buildpacks-builder paketobuildpacks/builder-jammy-full      # runtime=buildpacks
   --image-repo ghcr.io/acme/app --image-tag v2                 # runtime=image
+  --env staging --image-tag v2                                 # runtime=image, that environment only
   --healthcheck-path /healthz --healthcheck-period 10          # HTTP health check ('' = TCP check)
 
 Volumes and node placement have their own commands:
@@ -1047,6 +1048,9 @@ Secret and never returns it. Supply it via --repo-token, on stdin with
 		}
 		if err := splitImageFlags(&serviceSetImageRepo, &serviceSetImageTag); err != nil {
 			return err
+		}
+		if cmd.Flags().Changed("env") {
+			return setEnvImage(cmd, args[0], args[1], serviceSetEnv)
 		}
 		api.SkipImageCheck(serviceSkipImageCheck)
 		req := kusoApi.PatchServiceRequest{}
@@ -2173,7 +2177,7 @@ func init() {
 	serviceDeleteCmd.Flags().BoolVarP(&serviceDeleteYes, "yes", "y", false, "skip the confirmation prompt")
 	projectServiceCmd.AddCommand(serviceRenameCmd)
 	serviceRenameCmd.Flags().BoolVarP(&serviceRenameYes, "yes", "y", false, "skip the confirmation prompt")
-	addRolloutWait(serviceSetCmd, "")
+	addRolloutWait(serviceSetCmd, "env")
 	projectServiceCmd.AddCommand(serviceSetCmd)
 	serviceSetCmd.Flags().StringVar(&serviceSetDisplayName, "display-name", "", "free-form label shown on the canvas + overlay header")
 	serviceSetCmd.Flags().Int32Var(&serviceSetPort, "port", 8080, "container port")
@@ -2283,7 +2287,7 @@ func init() {
 	// commands can't have two parents, so we mint a fresh shell and
 	// dispatch to the same RunE + share the flag vars (already
 	// package-level globals).
-	addRolloutWait(serviceSetTopCmd, "")
+	addRolloutWait(serviceSetTopCmd, "env")
 	serviceCmd.AddCommand(serviceSetTopCmd)
 	serviceSetTopCmd.Flags().StringVar(&serviceSetDisplayName, "display-name", "", "free-form label shown on the canvas + overlay header")
 	serviceSetTopCmd.Flags().Int32Var(&serviceSetPort, "port", 8080, "container port")
