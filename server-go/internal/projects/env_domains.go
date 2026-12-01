@@ -79,6 +79,7 @@ func (s *Service) PutEnvDomain(ctx context.Context, project, service, envName st
 	if err != nil {
 		return nil, err
 	}
+	service, envName = s.envTarget(ctx, project, service, envName)
 	envCRName := envCRNameFor(project, service, envName)
 
 	if d.Rules != nil {
@@ -159,6 +160,7 @@ func (s *Service) PutEnvDomain(ctx context.Context, project, service, envName st
 // Idempotent: removing an absent host returns the env unchanged with
 // no error (matches the UI's "I clicked X twice" gesture).
 func (s *Service) RemoveEnvDomain(ctx context.Context, project, service, envName, host string) (*kube.KusoEnvironment, error) {
+	service, envName = s.envTarget(ctx, project, service, envName)
 	host = strings.ToLower(strings.TrimSpace(host))
 	if host == "" {
 		return nil, fmt.Errorf("%w: host required", ErrInvalid)
@@ -225,6 +227,7 @@ func (s *Service) SetEnvDomains(ctx context.Context, project, service, envName s
 	if err != nil {
 		return nil, err
 	}
+	service, envName = s.envTarget(ctx, project, service, envName)
 	envCRName := envCRNameFor(project, service, envName)
 
 	// Normalize: lowercase + trim + dedupe.
@@ -296,6 +299,7 @@ func (s *Service) SetEnvDomains(ctx context.Context, project, service, envName s
 //
 // No propagation call: the env CR is the leaf (mirrors AddEnvDomain).
 func (s *Service) SetEnvScopedVar(ctx context.Context, project, service, envName, name string, req SetEnvVarRequest) (*kube.KusoEnvironment, error) {
+	service, envName = s.envTarget(ctx, project, service, envName)
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return nil, fmt.Errorf("%w: env var name required", ErrInvalid)
@@ -428,6 +432,7 @@ func (s *Service) SetEnvScopedVar(ctx context.Context, project, service, envName
 // when the var isn't present on that env (distinguishes idempotent retry
 // from a typo).
 func (s *Service) UnsetEnvScopedVar(ctx context.Context, project, service, envName, name string) (*kube.KusoEnvironment, error) {
+	service, envName = s.envTarget(ctx, project, service, envName)
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return nil, fmt.Errorf("%w: env var name required", ErrInvalid)
@@ -478,8 +483,14 @@ func (s *Service) UnsetEnvScopedVar(ctx context.Context, project, service, envNa
 	return updated, nil
 }
 
-// EnvCRName is the env CR SetEnvScopedVar writes for (service, env).
-func EnvCRName(project, service, env string) string { return envCRNameFor(project, service, env) }
+// envTarget is kube.ServiceEnvTarget in the project's namespace.
+func (s *Service) envTarget(ctx context.Context, project, service, env string) (string, string) {
+	ns, err := s.namespaceFor(ctx, project)
+	if err != nil {
+		return service, env
+	}
+	return s.Kube.ServiceEnvTarget(ctx, ns, project, service, env)
+}
 
 // envCRNameFor returns the kube CR name for a (project, service, env)
 // tuple. Production = "<project>-<service>-production"; custom envs
@@ -502,6 +513,7 @@ func envCRNameFor(project, service, envName string) string {
 // upstream (neither a service var nor a subscribed shared key). reveal
 // resolves secretKeyRef overrides to plaintext; the caller gates it.
 func (s *Service) GetEnvScoped(ctx context.Context, project, service, envName string, reveal bool) ([]EnvVar, error) {
+	service, envName = s.envTarget(ctx, project, service, envName)
 	ns, err := s.namespaceFor(ctx, project)
 	if err != nil {
 		return nil, err
