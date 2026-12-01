@@ -421,7 +421,7 @@ The same steps are on the addon's Settings tab. Covers single-node Postgres 16 t
 
 The switch is refused while an environment has its own copy of the addon (staging clones, PR previews), pins a variable to it, or shares it next to its own copies of other addons. Those environments pair with the addon by name and would end up on production's new one. Delete them, switch, create them again.
 
-**Rollback.** Makes the source writable and moves every service back. What was written to the new addon since the switch stays there and is not copied back. Delete the source when you no longer need this.
+**Rollback.** Makes the source writable and moves every service back. What was written to the new addon since the switch stays there and is not copied back. Copying or switching again erases it, so both need `--confirm-replace <new>` and store a backup of it first; nothing is replaced when that backup fails. `--skip-snapshot` does without, which a new addon with no backup schedule needs. Delete the source when you no longer need this.
 
 **Not copied:** extra roles and grants, `ALTER DATABASE`/`ALTER ROLE` settings, other databases on the same addon (the copy refuses), point-in-time recovery, the public TCP endpoint. `kuso.yml` still names the old addon: change it, or the next apply adds the old reference back.
 

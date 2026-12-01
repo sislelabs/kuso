@@ -182,7 +182,7 @@ func TestUpgrade_CopyThenSwitchThenRollback(t *testing.T) {
 	}
 
 	l.now = l.now.Add(time.Minute)
-	v, err := l.s.Switch(ctx, "p", "db")
+	v, err := l.s.Switch(ctx, "p", "db", Replace{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +243,7 @@ func TestUpgrade_FailedSwitchThawsSource(t *testing.T) {
 	l := newLab(t, kube.KusoAddonSpec{Version: "16"})
 	l.toCopied()
 	l.now = l.now.Add(time.Minute)
-	v, err := l.s.Switch(ctx, "p", "db")
+	v, err := l.s.Switch(ctx, "p", "db", Replace{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +257,7 @@ func TestUpgrade_FailedSwitchThawsSource(t *testing.T) {
 
 	// The new addon deleted in the middle of a switch.
 	l.now = l.now.Add(time.Minute)
-	if _, err := l.s.Switch(ctx, "p", "db"); err != nil {
+	if _, err := l.s.Switch(ctx, "p", "db", Replace{}); err != nil {
 		t.Fatal(err)
 	}
 	l.want(l.tick(), FinalCopying)
@@ -279,7 +279,7 @@ func TestUpgrade_BlockerDuringFinalCopy(t *testing.T) {
 	l := newLab(t, kube.KusoAddonSpec{Version: "16"})
 	l.toCopied()
 	l.now = l.now.Add(time.Minute)
-	v, err := l.s.Switch(context.Background(), "p", "db")
+	v, err := l.s.Switch(context.Background(), "p", "db", Replace{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -325,7 +325,7 @@ func TestUpgrade_FreezeFailureGivesUp(t *testing.T) {
 	l := newLab(t, kube.KusoAddonSpec{Version: "16"})
 	l.toCopied()
 	l.a.freezeErr = errors.New("no pod")
-	if _, err := l.s.Switch(context.Background(), "p", "db"); err != nil {
+	if _, err := l.s.Switch(context.Background(), "p", "db", Replace{}); err != nil {
 		t.Fatal(err)
 	}
 	l.want(l.tick(), Freezing)
@@ -359,7 +359,7 @@ func TestUpgrade_Refusals(t *testing.T) {
 		t.Errorf("rollback before a switch: %v", err)
 	}
 	l.a.blockers = []string{"environment staging has its own copy of it"}
-	if _, err := l.s.Switch(ctx, "p", "db"); !errors.Is(err, addons.ErrConflict) || !strings.Contains(err.Error(), "staging") {
+	if _, err := l.s.Switch(ctx, "p", "db", Replace{}); !errors.Is(err, addons.ErrConflict) || !strings.Contains(err.Error(), "staging") {
 		t.Errorf("blocked switch: %v", err)
 	}
 	if l.want(l.tick(), Copied); len(l.a.readOnly) != 0 {
@@ -425,7 +425,7 @@ func TestUpgrade_RefusedWhileAnotherOperationRuns(t *testing.T) {
 		t.Run("switch, restore into "+dest, func(t *testing.T) {
 			l := copied(t)
 			restore(l, dest)
-			if _, err := l.s.Switch(ctx, "p", "db"); !errors.Is(err, addonop.ErrBusy) {
+			if _, err := l.s.Switch(ctx, "p", "db", Replace{}); !errors.Is(err, addonop.ErrBusy) {
 				t.Errorf("err = %v", err)
 			}
 			if _, err := l.s.Start(ctx, "p", "db", Request{Into: "db17"}); !errors.Is(err, addonop.ErrBusy) {
@@ -434,7 +434,7 @@ func TestUpgrade_RefusedWhileAnotherOperationRuns(t *testing.T) {
 		})
 		t.Run("restore into "+dest+" during the switch", func(t *testing.T) {
 			l := copied(t)
-			if _, err := l.s.Switch(ctx, "p", "db"); err != nil {
+			if _, err := l.s.Switch(ctx, "p", "db", Replace{}); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := addonop.For(l.s.Kube).Begin(ctx, "kuso", dest, addonop.Restore, time.Minute); !errors.Is(err, addonop.ErrBusy) {
@@ -444,7 +444,7 @@ func TestUpgrade_RefusedWhileAnotherOperationRuns(t *testing.T) {
 	}
 	t.Run("rollback", func(t *testing.T) {
 		l := copied(t)
-		if _, err := l.s.Switch(ctx, "p", "db"); err != nil {
+		if _, err := l.s.Switch(ctx, "p", "db", Replace{}); err != nil {
 			t.Fatal(err)
 		}
 		l.want(l.tick(), FinalCopying)

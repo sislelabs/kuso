@@ -42,6 +42,7 @@ export function UpgradeSection({
   const qc = useQueryClient();
   const [confirming, setConfirming] = useState<"switch" | "rollback" | null>(null);
   const [again, setAgain] = useState(false);
+  const [saveFirst, setSaveFirst] = useState(true);
   const q = useQuery({
     queryKey: upgradeQueryKey(project, addon),
     queryFn: () => getUpgrade(project, addon),
@@ -56,7 +57,9 @@ export function UpgradeSection({
   };
   const act = useMutation({
     mutationFn: (what: "switch" | "rollback") =>
-      what === "switch" ? switchUpgrade(project, addon) : rollbackUpgrade(project, addon),
+      what === "switch"
+        ? switchUpgrade(project, addon, q.data?.holdsData ? { confirmReplace: q.data.targetAddon, skipSnapshot: !saveFirst } : {})
+        : rollbackUpgrade(project, addon),
     onSuccess: (u) => {
       toast.success(u.phase === "rolling-back" ? "Rolling back" : "Switch started");
       done(u);
@@ -112,10 +115,13 @@ export function UpgradeSection({
                 Services go back to {u.sourceAddon}. What they wrote to {u.targetAddon} since the switch is not copied back.
               </p>
             ) : (
-              <p>
-                {u.sourceAddon} becomes read-only, so writes fail until it is copied once more and services have restarted.
-                The copy is compared first; if it doesn&apos;t match, nothing moves.
-              </p>
+              <>
+                <p>
+                  {u.sourceAddon} becomes read-only, so writes fail until it is copied once more and services have
+                  restarted. The copy is compared first; if it doesn&apos;t match, nothing moves.
+                </p>
+                {u.holdsData && <ReplaceWarning u={u} saveFirst={saveFirst} onSaveFirst={setSaveFirst} />}
+              </>
             )
           }
           typeToConfirm={confirming === "rollback" ? u.sourceAddon : u.targetAddon}
@@ -133,12 +139,36 @@ function shortName(project: string, addon: string): string {
   return addon.startsWith(`${project}-`) ? addon.slice(project.length + 1) : addon;
 }
 
+function ReplaceWarning({
+  u,
+  saveFirst,
+  onSaveFirst,
+}: {
+  u: AddonUpgrade;
+  saveFirst: boolean;
+  onSaveFirst: (v: boolean) => void;
+}) {
+  return (
+    <div className="mt-2 space-y-2">
+      <p className="font-medium text-[var(--danger)]">
+        {u.targetAddon} holds what services wrote to it after the last switch. Copying again erases that data.
+      </p>
+      <label className="flex items-center gap-2 text-xs">
+        <input type="checkbox" checked={saveFirst} onChange={(e) => onSaveFirst(e.target.checked)} />
+        Back it up first (needs a backup schedule on {u.targetAddon})
+      </label>
+    </div>
+  );
+}
+
 function UpgradeStatus({ u }: { u: AddonUpgrade }) {
   const { tone, title } = upgradePhaseText(u);
   return (
     <Callout tone={tone} role="status" title={title}>
       <div className="space-y-1">
         {u.message && <p>{u.message}</p>}
+        {u.snapshot && <p>Backing up what {u.targetAddon} holds first.</p>}
+        {u.phase === "rolled-back" && <p>{u.targetAddon} still holds what was written to it since the switch.</p>}
         {u.tables !== undefined && u.rows !== undefined && (
           <p>
             {u.tables} tables, {u.rows} rows (Postgres {u.targetVersion}).{" "}
@@ -182,7 +212,10 @@ function StartForm({
   const [into, setInto] = useState(previous?.targetAddon ?? `${shortName(project, addon)}-new`);
   const [storage, setStorage] = useState("");
   const [variant, setVariant] = useState(cr.spec.variant ?? "");
+  const [confirming, setConfirming] = useState(false);
+  const [saveFirst, setSaveFirst] = useState(true);
   const nameOk = NAME_RE.test(into);
+  const replaces = previous?.holdsData ? previous : null;
   const start = useMutation({
     mutationFn: () =>
       startUpgrade(project, addon, {
@@ -190,6 +223,7 @@ function StartForm({
         to,
         ...(previous ? {} : { variant: variant || "standard" }),
         ...(storage.trim() && !previous ? { storageSize: storage.trim() } : {}),
+        ...(replaces ? { confirmReplace: replaces.targetAddon, skipSnapshot: !saveFirst } : {}),
       }),
     onSuccess: (u) => {
       toast.success(`Copying into ${u.targetAddon}`);
@@ -202,7 +236,9 @@ function StartForm({
       className="space-y-3"
       onSubmit={(e) => {
         e.preventDefault();
-        if (nameOk && canWrite && !start.isPending) start.mutate();
+        if (!nameOk || !canWrite || start.isPending) return;
+        if (replaces) setConfirming(true);
+        else start.mutate();
       }}
     >
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -267,6 +303,18 @@ function StartForm({
       >
         {start.isPending ? "Starting…" : previous ? "Copy again" : "Copy into new addon"}
       </Button>
+      {replaces && (
+        <ConfirmDialog
+          open={confirming}
+          title={`Replace the data in ${replaces.targetAddon}?`}
+          body={<ReplaceWarning u={replaces} saveFirst={saveFirst} onSaveFirst={setSaveFirst} />}
+          typeToConfirm={replaces.targetAddon}
+          confirmLabel="Replace and copy again"
+          pending={start.isPending}
+          onConfirm={() => start.mutate()}
+          onCancel={() => setConfirming(false)}
+        />
+      )}
     </form>
   );
 }
