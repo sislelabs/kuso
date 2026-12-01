@@ -3,13 +3,14 @@
 import { Select } from "@/components/ui/select";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { connectionURLKey, createAddon, POSTGRES_VERSIONS, type CreateAddonBody } from "@/features/addons";
+import { connectionURLKey, createAddon, noBackupNote, POSTGRES_VERSIONS, type CreateAddonBody } from "@/features/addons";
 import { connectServices } from "@/features/addons/connectServices";
 import { api } from "@/lib/api-client";
 import { AddonIcon, addonLabel } from "@/components/addon/AddonIcon";
 import { RetainedAddons } from "@/components/addon/RetainedAddons";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
 import {
   Dialog,
   DialogContent,
@@ -278,6 +279,13 @@ export function AddAddonDialog({ project, open, onClose }: Props) {
                   </button>
                 );
               })}
+              {mode === "managed" && noBackupNote(kind) && (
+                <div className="col-span-3">
+                  <Callout tone="warning" title="No backups">
+                    {noBackupNote(kind)}
+                  </Callout>
+                </div>
+              )}
               {fieldErrors.kind && (
                 <div className="col-span-3">
                   <FieldError msg={fieldErrors.kind} />

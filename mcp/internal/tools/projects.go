@@ -525,10 +525,11 @@ func runManageAddon(ctx context.Context, client *kusoclient.Client, args manageA
 			"size":    fallback(args.Size, "small"),
 			"ha":      args.HA,
 		}
-		if err := client.PostJSON(ctx, apiPath("api", "projects", args.Project, "addons"), body, nil); err != nil {
+		warning, err := client.PostWithWarning(ctx, apiPath("api", "projects", args.Project, "addons"), body)
+		if err != nil {
 			return manageAddonResult{}, fmt.Errorf("add addon: %w", err)
 		}
-		return manageAddonResult{Project: args.Project, Addon: args.Name, Action: "add", Status: "added"}, nil
+		return manageAddonResult{Project: args.Project, Addon: args.Name, Action: "add", Status: "added", Warning: warning}, nil
 	case "delete":
 		// The server's typed-confirmation guard: DELETE requires
 		// ?confirm=<addon-name> to acknowledge the data loss (the

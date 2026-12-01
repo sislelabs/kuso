@@ -286,10 +286,10 @@ type BackupObject struct {
 	When time.Time `json:"when"`
 }
 
-// isManifestKey reports whether an S3 key is a backup manifest sidecar
-// rather than a restorable artifact.
+// isManifestKey reports whether an S3 key is a sidecar (a manifest, or the
+// users of a mongodb dump) rather than a restorable artifact.
 func isManifestKey(key string) bool {
-	return strings.HasSuffix(key, ".manifest.json")
+	return strings.HasSuffix(key, ".manifest.json") || strings.HasSuffix(key, ".users.archive.gz")
 }
 
 // backupListLimit caps the List response. An s3 addon's prefix holds one
@@ -791,7 +791,12 @@ func (h *BackupsHandler) Restore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if siblingDB != "" {
-		restoreEnv = overrideEnv(restoreEnv, corev1.EnvVar{Name: "POSTGRES_DB", Value: siblingDB})
+		if destCR.Spec.Kind == "mysql" {
+			restoreEnv = overrideEnv(restoreEnv, corev1.EnvVar{Name: "MYSQL_DB", Value: siblingDB})
+		} else {
+			restoreEnv = overrideEnv(restoreEnv, corev1.EnvVar{Name: "POSTGRES_DB", Value: siblingDB})
+			restoreEnv = append(restoreEnv, envFromSecret("RESTORE_ADMIN_DB", releaseName+"-conn", "POSTGRES_DB"))
+		}
 	}
 	if req.AllowUnverified {
 		restoreEnv = append(restoreEnv, corev1.EnvVar{Name: "ALLOW_UNVERIFIED", Value: "1"})
@@ -831,9 +836,14 @@ func (h *BackupsHandler) Restore(w http.ResponseWriter, r *http.Request) {
 		}
 		if snap != nil {
 			resp["snapshotJob"] = snap.Name
+			// Only postgres can be asked whether the database exists yet.
+			snapDB := siblingDB
+			if destCR.Spec.Kind != "postgres" {
+				snapDB = ""
+			}
 			job.Spec.Template.Spec.InitContainers = append([]corev1.Container{
 				snapshotWaitContainer(credSecret, destCR.BackupBucket(""), project+"/"+destCR.Name+"/", since,
-					snapshotSeries(req.Key), siblingDB, destCR.Name+"-conn")}, job.Spec.Template.Spec.InitContainers...)
+					snapshotSeries(req.Key), snapDB, destCR.Name+"-conn")}, job.Spec.Template.Spec.InitContainers...)
 			deadline := *job.Spec.ActiveDeadlineSeconds + int64(snapshotWait.Seconds())
 			job.Spec.ActiveDeadlineSeconds = &deadline
 		}
@@ -881,13 +891,17 @@ func (h *BackupsHandler) Restore(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, resp)
 }
 
-// siblingDumpRe matches the per-logical-DB dump the postgres backup CronJob
-// writes next to the primary one: <project>/<addon>/<ts>.db-<name>.sql.gz.
+// siblingDumpRe matches the per-logical-DB dump the postgres and mysql backup
+// CronJobs write next to the primary one: <project>/<addon>/<ts>.db-<name>.sql.gz.
 var siblingDumpRe = regexp.MustCompile(`^\d{8}T\d{6}Z\.db-(.*)\.sql\.gz$`)
+
+// siblingDBName accepts every database name the CronJobs dump that no client
+// can read as a connection string or an option.
+var siblingDBName = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_$.-]{0,63}$`)
 
 // siblingDumpDB returns the logical database a sibling dump key belongs to,
 // "" for a primary dump, or an error when the key claims to be a sibling
-// dump but the name can't be a Postgres database (restoring it into the
+// dump but the name can't be a database (restoring it into the
 // primary DB instead would overwrite the wrong data).
 func siblingDumpDB(kind, key string) (string, error) {
 	base := key[strings.LastIndex(key, "/")+1:]
@@ -895,10 +909,10 @@ func siblingDumpDB(kind, key string) (string, error) {
 	if m == nil {
 		return "", nil
 	}
-	if kind != "" && kind != "postgres" {
-		return "", fmt.Errorf("per-database dump %q can only be restored into a postgres addon", base)
+	if kind != "" && kind != "postgres" && kind != "mysql" {
+		return "", fmt.Errorf("per-database dump %q can only be restored into a postgres or mysql addon", base)
 	}
-	if !validDBName.MatchString(m[1]) {
+	if !siblingDBName.MatchString(m[1]) {
 		return "", fmt.Errorf("per-database dump %q names an invalid database %q", base, m[1])
 	}
 	return m[1], nil

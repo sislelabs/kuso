@@ -68,6 +68,9 @@ function formatBytes(n: number): string {
   return v.toFixed(v >= 100 ? 0 : 1) + " " + units[i];
 }
 
+// An s3 addon's backup is a snapshot prefix, not one file.
+const isSnapshot = (key: string) => key.endsWith("/");
+
 // DownloadBackupButton triggers an on-demand dump of the addon straight
 // to the browser — no S3 config required. Rendered in every branch of the
 // tab (including the "backups not set up" error state), since its whole
@@ -141,7 +144,7 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
   const qc = useQueryClient();
   // One useAddons call drives both the schedule editor (this addon's
   // current backup config) and the cross-restore picker (sibling
-  // postgres addons). Avoid double-fetching the same query key.
+  // addons of its kind). Avoid double-fetching the same query key.
   const allAddons = useAddons(project);
   const thisAddon = (allAddons.data ?? []).find(
     (a) => a.metadata.name === addonCRName(project, addon),
@@ -184,7 +187,7 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
   ) : (
     <>
       <BackupScheduleEditor project={project} addon={addon} thisAddon={thisAddon} canWrite={canWrite} />
-      <PitrSection project={project} addon={addon} canWrite={canWrite} />
+      {thisAddon?.spec.kind === "postgres" && <PitrSection project={project} addon={addon} canWrite={canWrite} />}
     </>
   );
   const canDownload = useCanOnProject(project, Perms.SecretsRead);
@@ -304,7 +307,9 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
             <div className="min-w-0 flex-1">
               <div className="text-sm text-[var(--text-primary)]" title={b.when}>
                 {b.when ? relativeTime(b.when) : "Unknown time"}
-                <span className="ml-2 text-xs text-[var(--text-tertiary)]">{formatBytes(b.size)}</span>
+                {!isSnapshot(b.key) && (
+                  <span className="ml-2 text-xs text-[var(--text-tertiary)]">{formatBytes(b.size)}</span>
+                )}
                 {isPreRestoreBackup(b.when, jobs.data ?? []) && (
                   <Badge variant="outline" className="ml-2">
                     Before a restore
@@ -312,10 +317,10 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
                 )}
               </div>
               <div className="mt-0.5 truncate font-mono text-xs text-[var(--text-tertiary)]" title={b.key}>
-                {tail(b.key)}
+                {tail(b.key.replace(/\/$/, ""))}
               </div>
             </div>
-            {canDownload && (
+            {canDownload && !isSnapshot(b.key) && (
               <Button
                 size="sm"
                 variant="ghost"
@@ -331,7 +336,7 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
               size="sm"
               variant="outline"
               disabled={restore.isPending || !canWrite}
-              title={canWrite ? "Overwrite the database with this backup" : "Requires editor access on this project"}
+              title={canWrite ? "Overwrite the data with this backup" : "Requires editor access on this project"}
               onClick={() => setConfirmKey(b.key)}
               className="border-[var(--error)]/40 text-[var(--error)] hover:border-[var(--error)]/70 hover:bg-[var(--error-subtle)] hover:text-[var(--error)]"
             >
@@ -398,7 +403,7 @@ function ConfirmRestore({
         item && (
           <div className="space-y-2">
             <p>
-              Loads <span className="font-mono">{tail(item.key)}</span> into:
+              Loads <span className="font-mono">{tail(item.key.replace(/\/$/, ""))}</span> into:
             </p>
             <Select
               size="sm"
@@ -433,6 +438,20 @@ function ConfirmRestore({
             {(kind === "redis" || kind === "valkey") && (
               <p className="text-[var(--text-tertiary)]">
                 Every key is removed and the backup&apos;s keys are loaded. Stop the apps that write to it first.
+              </p>
+            )}
+            {kind === "mongodb" && (
+              <p className="text-[var(--text-tertiary)]">
+                Every database in the backup is restored, with its users. Collections the backup doesn&apos;t hold stay.
+              </p>
+            )}
+            {kind === "mysql" && (
+              <p className="text-[var(--text-tertiary)]">Tables the backup doesn&apos;t hold stay.</p>
+            )}
+            {kind === "s3" && (
+              <p className="text-[var(--text-tertiary)]">
+                Objects of the same name are replaced, others stay. No copy of the current objects is taken first. Object
+                tags and older versions aren&apos;t part of a backup.
               </p>
             )}
             {!inPlace && (

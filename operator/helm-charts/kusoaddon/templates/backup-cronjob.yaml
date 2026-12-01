@@ -151,12 +151,13 @@ spec:
                   PG_DUMP=$(pgbin "${PGMAJOR}" pg_dump)
                   PSQL=$(pgbin "${PGMAJOR}" psql)
                   echo "==> server major=${PGMAJOR}, using ${PG_DUMP}"
+                  {{- include "kusoaddon.pgGlobalsFn" . | nindent 18 }}
                   # --clean --if-exists so a restore onto a populated DB
                   # (the pre-deploy-snapshot rollback case) DROPs-then-recreates
                   # instead of aborting on "relation already exists" under the
                   # restore's ON_ERROR_STOP=1 --single-transaction.
-                  PGPASSWORD="${POSTGRES_PASSWORD}" "${PG_DUMP}" --clean --if-exists \
-                    -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" "${POSTGRES_DB}" \
+                  { pg_globals "${POSTGRES_DB}" && PGPASSWORD="${POSTGRES_PASSWORD}" "${PG_DUMP}" --clean --if-exists \
+                    -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" "${POSTGRES_DB}"; } \
                     | gzip > /tmp/dump.gz
                   seal /tmp/dump.gz
                   aws s3 cp --endpoint-url "${S3_ENDPOINT}" /tmp/dump.gz "s3://${BUCKET}/${KEY}"
@@ -197,6 +198,12 @@ spec:
                     echo "ERROR: could not list the logical DBs on ${ADDON}; no tenant DB was dumped" >&2
                     FAILED_DBS=" (database listing)"; ALL_DBS=""; DBLIST_OK=0
                   fi
+                  # The maintenance database counts once somebody keeps data in it.
+                  if [ "${DBLIST_OK}" = 1 ] && [ "${POSTGRES_DB}" != postgres ] && [ "$(PGPASSWORD="${POSTGRES_PASSWORD}" "${PSQL}" \
+                    -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" -d postgres \
+                    -tAc "SELECT count(*) > 0 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r','p','v','m','S','f') AND n.nspname <> 'information_schema' AND n.nspname !~ '^pg_' AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')" 2>/dev/null || true)" = t ]; then
+                    ALL_DBS=$(printf '%s\npostgres' "${ALL_DBS}")
+                  fi
                   OTHER_DBS=$(printf '%s\n' "${ALL_DBS}" | grep -vxF "${POSTGRES_DB}" || true)
                   if [ -n "${OTHER_DBS}" ]; then
                     N=$(printf '%s\n' "${OTHER_DBS}" | grep -c . || true)
@@ -208,8 +215,8 @@ spec:
                       # dump is already uploaded and one unreadable tenant DB
                       # should not cost the other 25 their backup. Collect
                       # and exit non-zero at the end so the Job still fails.
-                      if ! PGPASSWORD="${POSTGRES_PASSWORD}" "${PG_DUMP}" --clean --if-exists \
-                           -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" "${DB}" \
+                      if ! { pg_globals "${DB}" && PGPASSWORD="${POSTGRES_PASSWORD}" "${PG_DUMP}" --clean --if-exists \
+                           -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" "${DB}"; } \
                            | gzip > /tmp/db.gz; then
                         echo "ERROR: pg_dump failed for ${DB}" >&2
                         FAILED_DBS="${FAILED_DBS} ${DB}"; rm -f /tmp/db.gz; continue
@@ -633,7 +640,9 @@ spec:
 {{- /*
 MongoDB backup. mongodump --archive --gzip streams a single compressed
 archive to /tmp, we sha256 + upload it plus a manifest, same key shape
-(<project>/<addon>/<ts>.archive.gz) and prune logic as the others.
+(<project>/<addon>/<ts>.archive.gz) and prune logic as the others. The
+archive holds every database on the server: the conn user is root and the
+app may write to any of them.
 MONGO_URL is the full connection URI from the addon's -conn Secret.
 */ -}}
 {{- if and (.Values.backup).schedule (eq .Values.kind "mongodb") (not .Values.external) (not .Values.useInstanceAddon) }}
@@ -714,12 +723,26 @@ spec:
                     fi
                     sleep 2
                   done
-                  mongodump --uri "${MONGO_URL}" --archive --gzip > /tmp/dump.archive.gz
+                  # A database in the URI limits mongodump to it.
+                  MONGO_DB=$(echo "${MONGO_URL}" | sed -nE 's#^[^/]*//[^/]+/([^?]+).*#\1#p')
+                  MONGO_SERVER=$(echo "${MONGO_URL}" | sed -E 's#^([^/]*//[^/]+)/[^?]*#\1/#')
+                  mongodump --uri "${MONGO_SERVER}" --archive --gzip > /tmp/dump.archive.gz
+                  # The users again without kuso's own, in a sidecar restored
+                  # with this dump: putting back kuso's entry would reset the
+                  # conn Secret's password.
+                  USERS_KEY="${PROJECT}/${ADDON}/${TS}.users.archive.gz"
+                  mongodump --uri "${MONGO_SERVER}" -d admin -c system.users -q '{"_id":{"$ne":"admin.kuso"}}' --archive --gzip > /tmp/users.archive.gz
+                  seal /tmp/users.archive.gz
+                  aws s3 cp --endpoint-url "${S3_ENDPOINT}" /tmp/users.archive.gz "s3://${BUCKET}/${USERS_KEY}"
+                  printf '{"schemaVersion":1,"createdAt":"%s","project":"%s","addon":"%s","addonKind":"mongodb","producer":"mongodump","artifacts":[{"key":"%s","sha256":"%s","bytes":%s,"payloadKind":"mongodump-users"%s}]}\n' \
+                    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${PROJECT}" "${ADDON}" "${USERS_KEY}" "${SHA}" "${BYTES}" "${ENC_JSON}" > /tmp/manifest.json
+                  aws s3 cp --endpoint-url "${S3_ENDPOINT}" /tmp/manifest.json "s3://${BUCKET}/${USERS_KEY}.manifest.json"
+                  rm -f /tmp/users.archive.gz
                   seal /tmp/dump.archive.gz
                   aws s3 cp --endpoint-url "${S3_ENDPOINT}" /tmp/dump.archive.gz "s3://${BUCKET}/${KEY}"
                   echo "==> upload done (sha256=${SHA} bytes=${BYTES})"
-                  printf '{"schemaVersion":1,"createdAt":"%s","project":"%s","addon":"%s","addonKind":"mongodb","producer":"mongodump","artifacts":[{"key":"%s","sha256":"%s","bytes":%s,"payloadKind":"mongodump"%s}]}\n' \
-                    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${PROJECT}" "${ADDON}" "${KEY}" "${SHA}" "${BYTES}" "${ENC_JSON}" > /tmp/manifest.json
+                  printf '{"schemaVersion":1,"createdAt":"%s","project":"%s","addon":"%s","addonKind":"mongodb","producer":"mongodump","database":"%s","users":"%s","artifacts":[{"key":"%s","sha256":"%s","bytes":%s,"payloadKind":"mongodump"%s}]}\n' \
+                    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${PROJECT}" "${ADDON}" "${MONGO_DB}" "${USERS_KEY}" "${KEY}" "${SHA}" "${BYTES}" "${ENC_JSON}" > /tmp/manifest.json
                   aws s3 cp --endpoint-url "${S3_ENDPOINT}" /tmp/manifest.json "s3://${BUCKET}/${KEY}.manifest.json"
                   rm -f /tmp/dump.archive.gz /tmp/manifest.json
                   echo "==> manifest done"
@@ -856,7 +879,42 @@ spec:
                   rm -f /tmp/dump.sql.gz /tmp/manifest.json
                   echo "==> manifest done"
 
-                  {{- include "kusoaddon.backupPrune" (dict "mode" "files") | nindent 18 }}
+                  # Other databases the app user was granted, each under its
+                  # own key, as for postgres.
+                  FAILED_DBS=""; DBLIST_OK=1
+                  if ! ALL_DBS=$(MYSQL_PWD="${MYSQL_PASSWORD}" mysql --skip-ssl-verify-server-cert -N -B \
+                    -h "${MYSQL_HOST}" -u "${MYSQL_USER}" -e "SHOW DATABASES"); then
+                    echo "ERROR: could not list the databases on ${ADDON}; only ${MYSQL_DB} was dumped" >&2
+                    FAILED_DBS=" (database listing)"; ALL_DBS=""; DBLIST_OK=0
+                  fi
+                  OTHER_DBS=$(printf '%s\n' "${ALL_DBS}" | grep -vxF -e "${MYSQL_DB}" -e information_schema -e performance_schema -e mysql -e sys -e '' || true)
+                  for DB in ${OTHER_DBS}; do
+                    DBKEY="${PROJECT}/${ADDON}/${TS}.db-${DB}.sql.gz"
+                    echo "==> dumping ${DB} -> s3://${BUCKET}/${DBKEY}"
+                    if ! MYSQL_PWD="${MYSQL_PASSWORD}" mysqldump --skip-ssl-verify-server-cert \
+                      --single-transaction --routines --events --triggers --no-tablespaces \
+                      -h "${MYSQL_HOST}" -u "${MYSQL_USER}" "${DB}" | gzip > /tmp/db.sql.gz; then
+                      echo "ERROR: mysqldump failed for ${DB}" >&2
+                      FAILED_DBS="${FAILED_DBS} ${DB}"; rm -f /tmp/db.sql.gz; continue
+                    fi
+                    if ! { seal /tmp/db.sql.gz && aws s3 cp --endpoint-url "${S3_ENDPOINT}" /tmp/db.sql.gz "s3://${BUCKET}/${DBKEY}"; }; then
+                      echo "ERROR: encrypt or upload failed for ${DB}" >&2
+                      FAILED_DBS="${FAILED_DBS} ${DB}"; rm -f /tmp/db.sql.gz; continue
+                    fi
+                    printf '{"schemaVersion":1,"createdAt":"%s","project":"%s","addon":"%s","addonKind":"mysql","producer":"mysqldump","artifacts":[{"key":"%s","sha256":"%s","bytes":%s,"payloadKind":"mysqldump"%s}]}\n' \
+                      "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${PROJECT}" "${ADDON}" "${DBKEY}" "${SHA}" "${BYTES}" "${ENC_JSON}" > /tmp/db-manifest.json
+                    if ! aws s3 cp --endpoint-url "${S3_ENDPOINT}" /tmp/db-manifest.json "s3://${BUCKET}/${DBKEY}.manifest.json"; then
+                      echo "ERROR: manifest upload failed for ${DB}" >&2
+                      FAILED_DBS="${FAILED_DBS} ${DB}"
+                    fi
+                    rm -f /tmp/db.sql.gz /tmp/db-manifest.json
+                  done
+
+                  {{- include "kusoaddon.backupPrune" (dict "mode" "files" "dbSeries" true) | nindent 18 }}
+                  if [ -n "${FAILED_DBS}" ]; then
+                    echo "ERROR: dump failed for:${FAILED_DBS}" >&2
+                    exit 1
+                  fi
                   echo "==> done"
               {{- include "kusoaddon.backupContainerExtras" . | nindent 14 }}
               env:
@@ -1026,8 +1084,10 @@ spec:
                   CUR=""
                   trap 'if [ -n "${CUR}" ]; then echo "==> removing incomplete snapshot ${PREFIX}${CUR}/" >&2; rclone purge "dst:${BUCKET}/${PREFIX}${CUR}/" || true; fi' EXIT
                   CUR="${TS}"
+                  # --metadata: without it a restore loses every header and
+                  # x-amz-meta value (D2), and gzipped objects stop working.
                   rclone copy "src:${SRC_BUCKET}" "${SNAP_ROOT}${TS}/" \
-                    --transfers 16 --checkers 16 --retries 3 \
+                    --metadata --transfers 16 --checkers 16 --retries 3 \
                     --s3-no-check-bucket --stats-one-line --stats 30s
                   snapshot_manifest "${TS}"
                   CUR=""
@@ -1036,21 +1096,24 @@ spec:
                   # sibling prefixes <TS>.bucket-<name>/, which share the
                   # snapshot's stamp, so retention prunes them together and
                   # the main snapshot's layout is unchanged.
-                  if BUCKETS=$(rclone lsf --dirs-only "src:" 2>/dev/null); then
+                  LISTED=1
+                  if BUCKETS=$(rclone lsf --dirs-only "src:"); then
                     for B in $(printf '%s\n' "${BUCKETS}" | tr -d '/' | grep -E '^[a-z0-9][a-z0-9.-]{1,62}$' | grep -vxF "${SRC_BUCKET}" || true); do
                       echo "==> syncing extra bucket ${B}"
                       CUR="${TS}.bucket-${B}"
                       rclone copy "src:${B}" "${SNAP_ROOT}${TS}.bucket-${B}/" \
-                        --transfers 16 --checkers 16 --retries 3 \
+                        --metadata --transfers 16 --checkers 16 --retries 3 \
                         --s3-no-check-bucket --stats-one-line --stats 30s
                       snapshot_manifest "${TS}.bucket-${B}"
                       CUR=""
                     done
                   else
-                    echo "WARNING: could not list buckets on the addon; only ${SRC_BUCKET} was backed up" >&2
+                    echo "ERROR: could not list buckets on the addon; only ${SRC_BUCKET} was backed up" >&2
+                    LISTED=0
                   fi
 
                   {{- include "kusoaddon.backupPrune" (dict "mode" "prefixes") | nindent 18 }}
+                  if [ "${LISTED}" = 0 ]; then exit 1; fi
                   echo "==> done"
               {{- include "kusoaddon.backupContainerExtras" . | nindent 14 }}
               env:

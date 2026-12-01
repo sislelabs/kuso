@@ -508,7 +508,9 @@ func testPITRRoundTrip(t *testing.T, l *pitrLab) {
 		t.Errorf("a second pod start lost data")
 	}
 
-	// An idle database: the target is after the last commit.
+	// An idle database: the target is after the last commit, which here is an
+	// upgrade freezing the source (addons.readOnlyShell). The copy is writable.
+	l.sql(`ALTER DATABASE ` + l.dbName + ` SET default_transaction_read_only = on`)
 	l.waitArchived(l.dbNow())
 	idle := l.dbNow()
 	time.Sleep(2 * time.Second)
@@ -517,8 +519,12 @@ func testPITRRoundTrip(t *testing.T, l *pitrLab) {
 	if out := r2.all(); !strings.Contains(out, `"replayedToEnd":true`) {
 		t.Errorf("idle target did not replay to the end:\n%s", out)
 	}
-	if got := l.sqlAs(r2.boot(), l.admin(), `SELECT count(*) FROM t`); got != "0" {
+	db2 := r2.boot()
+	if got := l.sqlAs(db2, l.admin(), `SELECT count(*) FROM t`); got != "0" {
 		t.Errorf("idle target rows = %s, want 0 (the DELETE was before it)", got)
+	}
+	if got := l.sqlAs(db2, l.admin(), `SHOW default_transaction_read_only`); got != "off" {
+		t.Errorf("the copy of a frozen source is read-only")
 	}
 	if now := l.must("inspect", "-f", "{{.State.StartedAt}} {{.RestartCount}}", l.id+"-db"); now != started {
 		t.Errorf("the source database restarted: %s -> %s", started, now)
