@@ -154,7 +154,8 @@ func addonOrigins(project, env string, all []kube.KusoAddon) map[string]string {
 }
 
 // planEnvironments diffs the file's environments against the live ones.
-func planEnvironments(ctx context.Context, k *kube.Client, ns string, f *File, plan *Plan, addonsLive []kube.KusoAddon, services map[string]bool) error {
+// services maps each service to the variables it publishes.
+func planEnvironments(ctx context.Context, k *kube.Client, ns string, f *File, plan *Plan, addonsLive []kube.KusoAddon, services map[string][]string) error {
 	if f.Environments == nil {
 		return nil
 	}
@@ -166,7 +167,7 @@ func planEnvironments(ctx context.Context, k *kube.Client, ns string, f *File, p
 		want, res := f.Environments[name], "environment:"+name
 		cur := live[name]
 		for svc := range want.Services {
-			if !services[svc] {
+			if _, ok := services[svc]; !ok {
 				plan.Errors = append(plan.Errors, StepError{Resource: res, Op: "update", Message: fmt.Sprintf("there is no service %q in this project", svc)})
 			}
 		}
@@ -176,7 +177,7 @@ func planEnvironments(ctx context.Context, k *kube.Client, ns string, f *File, p
 				if want.Services[svc].Branch != "" {
 					plan.ExecChanges = append(plan.ExecChanges, ExecChange{Resource: "service:" + svc, Fields: []string{"environments." + name + ".branch"}})
 				}
-				plan.noteEnvExec(svc, want.Services[svc].Env, slices.Sorted(maps.Keys(want.Services[svc].Env)))
+				plan.noteEnvExec(svc, services[svc], want.Services[svc].Env, slices.Sorted(maps.Keys(want.Services[svc].Env)))
 			}
 			continue
 		}
@@ -184,7 +185,7 @@ func planEnvironments(ctx context.Context, k *kube.Client, ns string, f *File, p
 		origin := addonOrigins(f.Project, name, addonsLive)
 		for _, svc := range slices.Sorted(maps.Keys(want.Services)) {
 			w, e := want.Services[svc], cur.services[svc]
-			if !services[svc] {
+			if _, ok := services[svc]; !ok {
 				continue
 			}
 			if e == nil {
@@ -203,7 +204,7 @@ func planEnvironments(ctx context.Context, k *kube.Client, ns string, f *File, p
 				c.Field = svc + "." + c.Field
 				fields = append(fields, c)
 			}
-			plan.noteEnvExec(svc, w.Env, set)
+			plan.noteEnvExec(svc, services[svc], w.Env, set)
 		}
 		if len(fields) == 0 {
 			plan.EnvironmentsUnchanged = append(plan.EnvironmentsUnchanged, name)
@@ -217,10 +218,10 @@ func planEnvironments(ctx context.Context, k *kube.Client, ns string, f *File, p
 
 // noteEnvExec gates overrides that choose code (NODE_OPTIONS and the like)
 // the way the service's own variables are gated.
-func (p *Plan) noteEnvExec(svc string, env map[string]EnvValue, names []string) {
+func (p *Plan) noteEnvExec(svc string, publicEnv []string, env map[string]EnvValue, names []string) {
 	ex := projects.ExecEnvNameFields(names...)
 	for _, n := range names {
-		if f := projects.ExecEnvValueField(n, env[n].Value, nil, nil); f != "" {
+		if f := projects.ExecEnvValueField(n, env[n].Value, nil, publicEnv); f != "" {
 			ex = append(ex, f)
 		}
 	}

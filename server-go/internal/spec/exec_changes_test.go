@@ -134,3 +134,28 @@ func TestPlanFor_ExecChangesOnDefaults(t *testing.T) {
 		}
 	}
 }
+
+// An environment's override is judged by what its service publishes, whether
+// the file or an admin before it said so.
+func TestPlanFor_EnvironmentOverrideOfAPublishedName(t *testing.T) {
+	svc := typedPlanSeed(kube.GVRServices, "KusoService", "shop-web", &kube.KusoService{
+		ObjectMeta: metav1.ObjectMeta{Name: "shop-web", Namespace: "kuso"},
+		Spec:       kube.KusoServiceSpec{Project: "shop", Runtime: "dockerfile", Port: 8080, PublicEnv: []string{"SITE_CFG"}},
+	})
+	qa := typedPlanSeed(kube.GVREnvironments, "KusoEnvironment", "shop-web-qa", &kube.KusoEnvironment{
+		ObjectMeta: metav1.ObjectMeta{Name: "shop-web-qa", Namespace: "kuso", Labels: map[string]string{kube.LabelProject: "shop", kube.LabelService: "web", kube.LabelEnv: "qa"}},
+		Spec:       kube.KusoEnvironmentSpec{Project: "shop", Service: "shop-web"},
+	})
+	for _, env := range []string{"qa", "fresh"} {
+		k, ns := fakeKube(t, svc, qa)
+		p, err := PlanFor(context.Background(), k, ns, &File{Project: "shop",
+			Services:     []ServiceSpec{{Name: "web", Runtime: "dockerfile", Port: 8080, PublicEnv: []string{"SITE_CFG"}}},
+			Environments: map[string]EnvironmentSpec{env: {Services: map[string]EnvironmentServiceSpec{"web": {Env: map[string]EnvValue{"SITE_CFG": {Value: "${{ db.PROD_URL }}"}}}}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(p.ExecChanges) != 1 {
+			t.Errorf("%s: ExecChanges = %+v, want service:web", env, p.ExecChanges)
+		}
+	}
+}
