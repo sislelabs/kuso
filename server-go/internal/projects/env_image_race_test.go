@@ -91,6 +91,53 @@ func TestDeployEnvImage_OverlappingProductionDeploys(t *testing.T) {
 	}
 }
 
+// The deploy whose env write came first reads the env, then the other one
+// deploys what the service names already and so writes no service: nothing
+// tells the first that what it read is old.
+func TestDeployEnvImage_BackToTheServicesImageMeanwhile(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	rs := replicas(t, 2, nil, nil)
+	once(rs[0], "update", "kusoservices", "alpha-web", func() {
+		if _, err := rs[1].DeployEnvImage(ctx, "alpha", "web", "production", DeployImageRequest{Tag: "v1"}); err != nil {
+			t.Error(err)
+		}
+	})
+	if _, err := rs[0].DeployEnvImage(ctx, "alpha", "web", "production", DeployImageRequest{Tag: "v2"}); err != nil {
+		t.Fatal(err)
+	}
+	svc, err := rs[0].GetService(ctx, "alpha", "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if prod := envByName(t, rs[0], "alpha", "web")["alpha-web-production"]; svc.Spec.Image.Tag != prod.Spec.Image.Tag {
+		t.Errorf("service %s, production %s", svc.Spec.Image.Tag, prod.Spec.Image.Tag)
+	}
+}
+
+// The same for a save that is undone while it is on its way to an env.
+func TestPropagate_UndoneMeanwhile(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	rs := replicas(t, 2, func(e *kube.KusoEnvironment) { e.Spec.SetReplicaCount(1) }, nil)
+	scale := func(s *Service, n int) {
+		if _, err := s.PatchService(ctx, "alpha", "web", PatchServiceRequest{Scale: &PatchScaleRequest{Min: &n}}); err != nil {
+			t.Error(err)
+		}
+	}
+	scale(rs[0], 1)
+	once(rs[0], "update", "kusoenvironments", "alpha-web-production", func() { scale(rs[1], 1) })
+	scale(rs[0], 3)
+	svc, err := rs[0].GetService(ctx, "alpha", "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prod := envByName(t, rs[0], "alpha", "web")["alpha-web-production"]
+	if got, want := *prod.Spec.ReplicaCount, effectiveScaleMin(svc); got != want {
+		t.Errorf("production runs %d, its service says %d", got, want)
+	}
+}
+
 // C-2 (a): the service's image changes on another replica while an env goes
 // back to following it. The env must not stay on the old image.
 func TestFollowServiceImage_ServiceMovesMeanwhile(t *testing.T) {

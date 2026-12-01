@@ -816,7 +816,12 @@ func (s *Service) createEnvGroup(outer context.Context, project string, req Crea
 			svcEnvFrom = addonspkg.SwapToReadOnlyS3(svcEnvFrom, s3ReadOnly, nil)
 			envEnvVars = rescopeAddonConnRefsByOrigin(envEnvVars, s3ReadOnly)
 		}
-		svcEnvFrom = s.orderLikeProduction(ctx, ns, item.fqn+"-production", svcEnvFrom, freshConnByOrigin)
+		// Named "<project>-<service>-production" (productionEnvName).
+		prodEnv, err := s.Kube.GetKusoEnvironment(ctx, ns, item.fqn+"-production")
+		if err != nil {
+			prodEnv = nil
+		}
+		svcEnvFrom = orderLikeProduction(prodEnv, svcEnvFrom, freshConnByOrigin)
 
 		// Clone the KusoService with the rewritten envVars. Branch
 		// defaults to whatever production has — user retunes per-
@@ -924,16 +929,11 @@ func (s *Service) createEnvGroup(outer context.Context, project string, req Crea
 		// image so the helm-operator can render a working Deployment
 		// immediately. Without this, spec.image is empty → chart
 		// renders ":latest" which kube can't pull → pods sit at
-		// InvalidImageName forever, requiring a manual Redeploy. The
-		// production env CR is named "<project>-<service>-production"
-		// (see projects.productionEnvName) — NOT just <fqn>.
+		// InvalidImageName forever, requiring a manual Redeploy.
 		var inheritImage *kube.KusoImage
-		prodEnvCRName := fmt.Sprintf("%s-production", item.fqn)
-		if prodEnv, perr := s.Kube.GetKusoEnvironment(ctx, ns, prodEnvCRName); perr == nil && prodEnv != nil {
-			if prodEnv.Spec.Image != nil && prodEnv.Spec.Image.Repository != "" && prodEnv.Spec.Image.Tag != "" {
-				cp := *prodEnv.Spec.Image
-				inheritImage = &cp
-			}
+		if prodEnv != nil && prodEnv.Spec.Image != nil && prodEnv.Spec.Image.Repository != "" && prodEnv.Spec.Image.Tag != "" {
+			cp := *prodEnv.Spec.Image
+			inheritImage = &cp
 		}
 		port := item.svc.Spec.Port
 		if port == 0 {
@@ -1080,7 +1080,7 @@ func (s *Service) createEnvGroup(outer context.Context, project string, req Crea
 		if made[kube.GVREnvironments][envCRName] != nil {
 			createdEnv, err = s.Kube.GetKusoEnvironment(ctx, ns, envCRName)
 		} else {
-			createdEnv, err = s.Kube.CreateKusoEnvironment(ctx, ns, envCR)
+			createdEnv, err = s.Kube.CreateKusoEnvironmentOf(ctx, ns, createdClone, envCR)
 		}
 		if err != nil {
 			return nil, failCreate(fmt.Errorf("clone env for %s: %w", item.short, err))
