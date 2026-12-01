@@ -137,7 +137,7 @@ func (s *Service) UpgradeBlockers(ctx context.Context, project string, src *kube
 			}
 		}
 		if reads {
-			if _, withheld := WithholdProductionConns([]string{conn}, nil, all, e.Labels[kube.LabelEnv], IsPreviewEnv(e)); len(withheld) > 0 {
+			if _, withheld := WithholdProductionConns([]string{conn}, nil, all, e.Labels[kube.LabelEnv], IsPreviewEnv(e), OwnsAddons(e.Annotations)); len(withheld) > 0 {
 				out = append(out, fmt.Sprintf("environment %s shares it while using its own copies of other addons, so it would not get the new one; delete that environment, and recreate it after the switch", e.Name))
 			}
 		}

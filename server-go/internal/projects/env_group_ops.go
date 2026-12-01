@@ -265,13 +265,17 @@ func (s *Service) rollbackEnvGroup(ctx context.Context, ns, project, group, id s
 	each(kube.GVRAddons, "KusoAddon", func(n string, u *unstructured.Unstructured) {
 		// The database and role before the CR: CleanupInstanceAddon reads
 		// the CR's spec.useInstanceAddon to find the shared server.
+		left := false
 		if u.GetAnnotations()[annEnvGroupDB] != "" && s.CleanupInstanceAddon != nil {
 			short := strings.TrimPrefix(n, project+"-")
-			fail("InstanceAddon", short, s.CleanupInstanceAddon(ctx, project, short))
+			cerr := s.CleanupInstanceAddon(ctx, project, short)
+			left = cerr != nil && !apierrors.IsNotFound(cerr)
+			fail("InstanceAddon", short, cerr)
 		}
 		err := s.Kube.DeleteKusoAddon(ctx, ns, n)
 		fail("KusoAddon", n, err)
-		if err == nil || apierrors.IsNotFound(err) {
+		// Its database is still there: keep the credentials that reach it.
+		if !left && (err == nil || apierrors.IsNotFound(err)) {
 			for _, err := range s.reclaimCloneAddonData(ctx, ns, n) {
 				fail("CloneAddonData", n, err)
 			}

@@ -38,7 +38,11 @@ func releaseHookFailure(e *kube.KusoEnvironment) string {
 	if e.Spec.PendingImage == nil || e.Annotations[imagerelease.AnnFailedImage] == "" {
 		return ""
 	}
-	return fmt.Sprintf("the release hook of %s failed (attempt %s); the previous image keeps serving", e.Spec.PendingImage.TagRef(), e.Annotations[imagerelease.AnnFailedAttempts])
+	why := "attempt " + e.Annotations[imagerelease.AnnFailedAttempts]
+	if r := e.Annotations[imagerelease.AnnFailedReason]; r != "" {
+		why = r + ", " + why
+	}
+	return fmt.Sprintf("the release hook of %s failed (%s); the previous image keeps serving", e.Spec.PendingImage.TagRef(), why)
 }
 
 // rolloutPending is "" once every pod the env wants runs its last change.

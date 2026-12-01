@@ -587,14 +587,18 @@ func (h *AddonsHandler) Add(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, "add addon", err)
 		return
 	}
+	var warns []string
 	if err != nil {
 		// The addon exists; only the envFrom refresh failed. A 500 here
 		// made the client retry into a 409.
 		h.Logger.Warn("add addon: env refresh", "project", project, "addon", req.Name, "err", err)
-		w.Header().Set(headerKusoWarning, err.Error())
-	} else if warn := noBackupWarning(out); warn != "" {
-		w.Header().Set(headerKusoWarning, warn)
+		warns = append(warns, err.Error())
 	}
+	if warn := noBackupWarning(out); warn != "" {
+		warns = append(warns, warn)
+	}
+	warns = append(warns, h.mountWarnings(ctx, project, req.Name, out)...)
+	setWarning(w, warns)
 	if h.Audit != nil {
 		// Addon provisioning is privileged: it allocates persistent
 		// storage and (for Postgres/Redis/etc) generates credentials
@@ -610,6 +614,32 @@ func (h *AddonsHandler) Add(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	writeJSON(w, http.StatusCreated, out)
+}
+
+// mountWarnings says which services a new addon did not reach, or reached in
+// a way its user may not expect.
+func (h *AddonsHandler) mountWarnings(ctx context.Context, project, name string, a *kube.KusoAddon) []string {
+	if a == nil {
+		return nil
+	}
+	if why := a.Annotations[kube.AnnotationMountOnRequest]; why != "" {
+		return []string{fmt.Sprintf("not mounted anywhere: %s, so mounting it would repoint running services. To use it in one: kuso project addon subscribe %s <service> %s (it then replaces those variables)", why, project, name)}
+	}
+	envs, err := h.Svc.NamedEnvsMounting(ctx, project, a)
+	if err != nil {
+		return []string{"could not check which environments share it: " + err.Error()}
+	}
+	if len(envs) == 0 {
+		return nil
+	}
+	return []string{fmt.Sprintf("%s also use this addon, sharing its data with production: they have no copy of their own (recreate the environment to give it one)", strings.Join(envs, ", "))}
+}
+
+// setWarning puts warns in the warning header, which holds one line.
+func setWarning(w http.ResponseWriter, warns []string) {
+	if len(warns) > 0 {
+		w.Header().Set(headerKusoWarning, strings.Join(strings.Fields(strings.Join(warns, "; ")), " "))
+	}
 }
 
 // noBackupWarning says that kuso cannot back up what the new addon will hold.

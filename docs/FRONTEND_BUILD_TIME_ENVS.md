@@ -112,7 +112,6 @@ kuso also bakes the sentinels into the build for every `publicEnv` name:
 | `dockerfile` | `--build-arg KEY=__KUSO_RUNTIME_KEY__`. Declare `ARG KEY` (or keep the `ENV` line above) before the build step. |
 | `nixpacks` | `ENV KEY="__KUSO_RUNTIME_KEY__"` in the generated Dockerfile. |
 | `static` | `KEY=__KUSO_RUNTIME_KEY__` in the build command's env. |
-| `buildpacks` | Nothing; keep the sentinel in your own build config. |
 
 The sentinel wins over a `buildArgs` entry or a runtime env value with the
 same name, so the real value never gets inlined at build time. Swapping

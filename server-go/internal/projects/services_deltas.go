@@ -85,7 +85,7 @@ func (s *Service) AddDomain(ctx context.Context, project, service string, req Ad
 			return nil, fmt.Errorf("%w: %q is not a valid hostname", ErrInvalid, host)
 		}
 		if req.TLS != nil && *req.TLS && !isPublicFQDN(host) {
-			return nil, fmt.Errorf("%w: %q can't get a Let's Encrypt cert (not a public FQDN — single-label or reserved TLD); add it with TLS off if you only need HTTP routing", ErrInvalid, host)
+			return nil, fmt.Errorf("%w: %q can't get a Let's Encrypt cert (not a public FQDN — single-label or reserved TLD); add it without TLS (--no-tls) if you only need HTTP routing", ErrInvalid, host)
 		}
 		if req.TLS != nil && !*req.TLS && isPublicFQDN(host) {
 			return nil, fmt.Errorf("%w: %q is a public hostname, which kuso always serves over HTTPS; add it without turning TLS off", ErrInvalid, host)

@@ -15,6 +15,14 @@ func (s *Service) ResolveEnv(ctx context.Context, project, service, env string) 
 	return s.resolveEnv(ctx, s.nsFor(ctx, project), project, service, env)
 }
 
+// EnvTarget is kube.ServiceEnvTarget in the project's namespace.
+func (s *Service) EnvTarget(ctx context.Context, project, service, env string) (string, string) {
+	if s == nil || s.Kube == nil {
+		return service, env
+	}
+	return s.Kube.ServiceEnvTarget(ctx, s.nsFor(ctx, project), project, service, env)
+}
+
 // CreateTargets returns the env labels a build made from req could promote
 // to, plus "production" when it could repoint production's crons or join
 // production's promotion wave. It errs towards listing too many.

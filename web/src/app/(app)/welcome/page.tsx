@@ -570,7 +570,7 @@ function Step3Deploy({ project }: { project: string }) {
           <p className="mt-1 text-[13px] leading-relaxed text-[var(--text-secondary)]">
             One more click. Pick the part of the repo to deploy first
             — kuso will detect the runtime (Dockerfile / nixpacks /
-            buildpacks / static) and start a build immediately.
+            static) and start a build immediately.
           </p>
         </div>
       </div>

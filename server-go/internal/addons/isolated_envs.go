@@ -37,15 +37,18 @@ func isExternal(a *kube.KusoAddon) bool {
 	return a.Spec.External != nil && a.Spec.External.SecretName != ""
 }
 
-// cloneableForNamedEnvs reports whether a named env (staging/qa) could have
-// its own copy of the addon: env groups and EnsureEnvAddons clone native and
-// instance-shared postgres/redis. External addons are always shared with
-// named envs (env groups refuse to clone them), so they are not withheld.
+// EnvCloneKinds are the kinds a named env (staging/qa) gets its own copy of.
+var EnvCloneKinds = []string{"postgres", "redis", "valkey", "mysql", "mongodb", "s3"}
+
+// PreviewCloneKinds are the kinds a PR preview gets its own copy of.
+var PreviewCloneKinds = []string{"postgres", "redis", "valkey", "mysql", "mongodb"}
+
+// cloneableForNamedEnvs reports whether production's conn of the addon must
+// not be added to a named env that uses copies. External addons are always
+// shared with named envs (env groups refuse to clone them) and buckets have
+// their own read-only rule, so those are not withheld.
 func cloneableForNamedEnvs(a *kube.KusoAddon) bool {
-	if isExternal(a) {
-		return false
-	}
-	return a.Spec.Kind == "postgres" || a.Spec.Kind == "redis"
+	return !isExternal(a) && slices.Contains(PreviewCloneKinds, a.Spec.Kind)
 }
 
 // WithholdProductionConns removes PRODUCTION addon conns that must not reach
@@ -60,17 +63,19 @@ func cloneableForNamedEnvs(a *kube.KusoAddon) bool {
 //     staging/qa env): a cloneable-kind conn is never ADDED. One the env
 //     already mounts is kept — env groups share addons with policy "shared"
 //     on purpose, and that choice was made when the group was created.
-//   - production and named envs without clones (which share production by
-//     design) are untouched.
+//   - named envs made to have addons of their own (OwnsAddons): the same,
+//     for every kind, clones or not.
+//   - production and other named envs without clones (which share production
+//     by design) are untouched.
 //
 // prev is the env's envFromSecrets before this write; all is every addon of
 // the project, clones included.
-func WithholdProductionConns(next, prev []string, all []kube.KusoAddon, envScope string, preview bool) (kept, withheld []string) {
+func WithholdProductionConns(next, prev []string, all []kube.KusoAddon, envScope string, preview, owns bool) (kept, withheld []string) {
 	if !preview && (envScope == "" || envScope == "production") {
 		return next, nil
 	}
 	byConn := make(map[string]*kube.KusoAddon, len(all))
-	isolated := preview
+	isolated := preview || owns
 	for i := range all {
 		a := &all[i]
 		if env := a.Labels[kube.LabelEnv]; env != "" {
@@ -97,7 +102,7 @@ func WithholdProductionConns(next, prev []string, all []kube.KusoAddon, envScope
 				kept = append(kept, ro)
 			}
 			continue
-		case !preview && cloneableForNamedEnvs(a) && !slices.Contains(prev, n):
+		case !preview && (cloneableForNamedEnvs(a) || (owns && a.Spec.Kind != "mailpit")) && !slices.Contains(prev, n):
 			withheld = append(withheld, n)
 			continue
 		}
@@ -119,12 +124,12 @@ func WithholdProductionConns(next, prev []string, all []kube.KusoAddon, envScope
 //     conn is dropped unless the env already read it, through the same
 //     var (prevVars) or a whole-Secret mount (prevFrom).
 //   - production and named envs without clones are untouched.
-func WithholdProductionConnRefs(vars, prevVars []kube.KusoEnvVar, prevFrom []string, all []kube.KusoAddon, envScope string, preview bool, optIn []kube.KusoEnvVar) (kept []kube.KusoEnvVar, withheld []string) {
+func WithholdProductionConnRefs(vars, prevVars []kube.KusoEnvVar, prevFrom []string, all []kube.KusoAddon, envScope string, preview, owns bool, optIn []kube.KusoEnvVar) (kept []kube.KusoEnvVar, withheld []string) {
 	if !preview && (envScope == "" || envScope == "production") {
 		return vars, nil
 	}
 	byConn := make(map[string]*kube.KusoAddon, len(all))
-	isolated := preview
+	isolated := preview || owns
 	for i := range all {
 		a := &all[i]
 		if env := a.Labels[kube.LabelEnv]; env != "" {
@@ -184,6 +189,16 @@ func withSecretRefName(v kube.KusoEnvVar, name string) kube.KusoEnvVar {
 	vf["secretKeyRef"] = nref
 	v.ValueFrom = vf
 	return v
+}
+
+// AnnotationOwnAddons marks a named env made to have addons of its own (no
+// --share-addons). A project addon added later reaches it as its own copy or
+// not at all. Envs older than the mark have it only by owning a clone.
+const AnnotationOwnAddons = "kuso.sislelabs.com/own-addons"
+
+// OwnsAddons reports whether the env carries AnnotationOwnAddons.
+func OwnsAddons(annotations map[string]string) bool {
+	return annotations[AnnotationOwnAddons] == "true"
 }
 
 // AnnotationSharedS3ReadOnly marks a named env (staging/qa) that shares the

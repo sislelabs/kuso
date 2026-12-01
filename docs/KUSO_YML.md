@@ -46,13 +46,13 @@ A push is held to tighter rules than `kuso apply`, because whoever can push to t
 | `repo` | string | Git URL. A `#subdir` suffix sets `path`. There is no project-level default repo in this file. |
 | `branch` | string | Branch production tracks. |
 | `path` | string | Subdirectory inside the repo (monorepos). |
-| `runtime` | string | `dockerfile`, `nixpacks`, `static`, `image` or `worker`. `buildpacks` is rejected by the parser (its builds can't produce an image). |
+| `runtime` | string | `dockerfile`, `nixpacks`, `static`, `image` or `worker`. A .NET project needs a Dockerfile. |
 | `port` | int | The port the app listens on. kuso sets `$PORT` to this. |
 | `internal` | bool | No public ingress. |
 | `privateEgress` | bool | Allow egress to private ranges. |
 | `files` | list | [Files](#files) mounted into the containers. `[]` mounts none. Left out = keep. |
 | `fromService` | string | `runtime: worker` only, and required there: the service whose image it runs. Set at creation; it can't change on an existing service. |
-| `addons` | list of strings | The addons the service mounts. `[]` mounts none. Left out = keep (a new service mounts every addon). |
+| `addons` | list of strings | The addons the service mounts. `[]` mounts none. Left out = keep (a new service mounts every addon that brings variables it has nowhere else). |
 | `healthcheck` | object | `{path, port, initialDelaySeconds, periodSeconds, timeoutSeconds, failureThreshold}`, written whole. `path: ""` goes back to the TCP check. Left out = keep. |
 | `snapshotBeforeDeploy` | bool | Back up the service's Postgres addons before its release hook runs. Left out = keep. |
 | `crons` | list | [Service crons](#service-crons). Left out = keep. |
@@ -68,7 +68,6 @@ A push is held to tighter rules than `kuso apply`, because whoever can push to t
 | `placement` | `{labels: map, nodes: list}` | If you leave it out, the project default applies. |
 | `volumes` | list | `{name, mountPath, sizeGi, backup}`. `backup` is `{enabled, schedule, retentionDays, stopDuring}`: [scheduled backups](./BACKUP_RESTORE.md#service-volumes) of the volume in production. Leave it out to keep whatever is set in the UI or CLI; `enabled: false` turns it off. |
 | `static` | `{buildCmd, outputDir}` | For `runtime: static`. |
-| `buildpacks` | `{builder}` | Builder image for `runtime: buildpacks`. Parsed, but that runtime is currently rejected, so it has no effect. |
 | `image` | `{repository, tag, pullSecret}` | For `runtime: image`. `repository` has no tag. `tag` left out keeps the deployed one (`latest` for a new service), so CI can deploy tags while the file holds the rest; a tag in the file is applied every time. `pullSecret` names a registry login (`kuso registry login`). |
 | `release` | `{command, timeoutSeconds}` | Pre-deploy hook (migrations). It runs once per build, before promotion, and a failure blocks the rollout. If you leave it out, or leave `command` empty, the hook is cleared. The server's default timeout is 900s. |
 | `buildArgs` | map | `--build-arg KEY=VAL`, the same in every environment. Don't put secrets here. |
@@ -77,7 +76,7 @@ A push is held to tighter rules than `kuso apply`, because whoever can push to t
 | `size` | string | Pod-size preset (`small`/`medium`/`large` or an admin-defined one). Used **only when the service is created**. Later applies ignore it. |
 | `watchPaths` | list of globs | Repo-root globs that gate push builds. The default is `path/**` when `path` is set. |
 
-Not expressible in kuso.yml: addon subscriptions (`kuso project addon subscribe`), shared-secret subscriptions (`kuso env share`), per-environment overrides, and named environments.
+Not expressible in kuso.yml: shared-secret subscriptions (`kuso env share`). Per-environment overrides and named environments go under [`environments`](#environments).
 
 ### Autoscaling speed
 
@@ -234,6 +233,8 @@ environments:
 ```
 
 An environment that doesn't exist is created the way `kuso env-group create` does it: a copy of every service and, unless `addons` says `shared`, an empty copy of every addon. An external addon can't be copied, so it has to be `shared`.
+
+In such an environment `web` is a service of its own, `web-staging`. Commands given `web --env staging` reach it; changes to `web` itself (variables, files, crons, scale) do not.
 
 | Field | Type | Notes |
 |---|---|---|

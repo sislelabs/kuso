@@ -213,7 +213,7 @@ func ownImageLines(items []map[string]any, project, service string) []string {
 // else belongs to the service and moves every environment.
 var serviceSetEnvOnly = map[string]bool{
 	"env": true, "image-tag": true, "image-repo": true, "skip-image-check": true,
-	"wait": true, "wait-timeout": true,
+	"wait": true, "wait-timeout": true, "timeout": true,
 }
 
 // setEnvImage is `service set --env <env> --image-tag <tag>`.

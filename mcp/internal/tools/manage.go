@@ -18,15 +18,15 @@ import (
 // ---------- domains ----------
 
 type domainStatusArgs struct {
-	Project string `json:"project" jsonschema:"project name"`
-	Service string `json:"service" jsonschema:"service short name (no project prefix)"`
+	Project string `json:"project"`
+	Service string `json:"service" jsonschema:"service short name"`
 	Env     string `json:"env,omitempty" jsonschema:"environment; empty = production"`
 	Fresh   bool   `json:"fresh,omitempty" jsonschema:"check now instead of using the result of the last 30 seconds"`
 }
 
 type manageDomainArgs struct {
-	Project     string `json:"project" jsonschema:"project name"`
-	Service     string `json:"service" jsonschema:"service short name (no project prefix)"`
+	Project     string `json:"project"`
+	Service     string `json:"service" jsonschema:"service short name"`
 	Action      string `json:"action" jsonschema:"what to do" enum:"add,remove"`
 	Host        string `json:"host" jsonschema:"hostname, e.g. app.example.com"`
 	Env         string `json:"env,omitempty" jsonschema:"one environment; empty = the service (its production env)"`
@@ -98,7 +98,7 @@ func registerDomains(server *mcp.Server, client *kusoclient.Client) {
 
 	addTool(server, toolOpts{title: "Add or remove domain", effect: overwrite, idempotent: true}, &mcp.Tool{
 		Name:        "manage_domain",
-		Description: "Add or remove a custom hostname, or one path of it, or a redirect, on a service or one of its environments. No pod restarts. After adding, check domain_status: DNS must point at the cluster before a certificate is issued. remove cuts traffic to that host and also needs confirmName. REQUIRES confirm=true. Refused in --read-only mode.",
+		Description: "Add or remove a custom hostname, or one path of it, or a redirect, on a service or one of its environments. No pod restarts. After adding, check domain_status: DNS must point at the cluster before a certificate is issued. remove cuts traffic to that host and also needs confirmName. REQUIRES confirm=true.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args manageDomainArgs) (*mcp.CallToolResult, struct{}, error) {
 		if err := refuseMutation(client, "manage_domain", args.Confirm, "changing domains changes which traffic reaches the service"); err != nil {
 			return nil, struct{}{}, err
@@ -144,8 +144,8 @@ func registerDomains(server *mcp.Server, client *kusoclient.Client) {
 // ---------- environments ----------
 
 type manageEnvironmentArgs struct {
-	Project     string `json:"project" jsonschema:"project name"`
-	Service     string `json:"service" jsonschema:"service short name (no project prefix)"`
+	Project     string `json:"project"`
+	Service     string `json:"service" jsonschema:"service short name"`
 	Action      string `json:"action" jsonschema:"what to do" enum:"create,delete,protect,unprotect,maintenance_on,maintenance_off"`
 	Name        string `json:"name" jsonschema:"environment name, e.g. staging; production only for protect and maintenance"`
 	Branch      string `json:"branch,omitempty" jsonschema:"create: the git branch it deploys (required)"`
@@ -163,7 +163,7 @@ type manageEnvironmentArgs struct {
 func registerEnvironments(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "Create or delete environment", effect: overwrite}, &mcp.Tool{
 		Name:        "manage_environment",
-		Description: "Create a long-lived environment of a service (staging, qa) that deploys a git branch, by default with its own empty databases, or delete one. It starts with production's secret values; the result lists them. Pushes to the branch deploy it; for the first deploy call build with env set to its name. delete removes the environment and its own addons with their data, and also needs confirmName. Production can't be deleted. protect puts a password in front of it; maintenance_on answers every visitor with a 503 page (the pods keep running). REQUIRES confirm=true. Refused in --read-only mode.",
+		Description: "Create a long-lived environment of a service (staging, qa) that deploys a git branch, by default with its own empty databases, or delete one. It starts with production's secret values; the result lists them. Pushes to the branch deploy it; for the first deploy call build with env set to its name (an image service starts on production's image: deploy_image for another tag). delete removes the environment and its own addons with their data, and also needs confirmName. Production can't be deleted. protect puts a password in front of it; maintenance_on answers every visitor with a 503 page (the pods keep running). REQUIRES confirm=true.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args manageEnvironmentArgs) (*mcp.CallToolResult, struct{}, error) {
 		if err := refuseMutation(client, "manage_environment", args.Confirm, "it creates or deletes workloads and databases"); err != nil {
 			return nil, struct{}{}, err
@@ -185,14 +185,19 @@ func registerEnvironments(server *mcp.Server, client *kusoclient.Client) {
 			}
 			var out struct {
 				Spec struct {
-					Host string `json:"host"`
+					Host    string `json:"host"`
+					Runtime string `json:"runtime"`
 				} `json:"spec"`
 				Warnings []string `json:"warnings"`
 			}
 			if err := client.PostJSON(ctx, apiPath("api", "projects", args.Project, "services", args.Service, "envs"), body, &out); err != nil {
 				return nil, struct{}{}, fmt.Errorf("create environment: %w", err)
 			}
-			text := fmt.Sprintf("environment %s of %s/%s created (branch %s, host %s); deploy it with build env=%s", args.Name, args.Project, args.Service, args.Branch, out.Spec.Host, args.Name)
+			next := "deploy it with build env=" + args.Name
+			if out.Spec.Runtime == "image" {
+				next = "it runs production's image; call wait, or deploy_image for another tag"
+			}
+			text := fmt.Sprintf("environment %s of %s/%s created (branch %s, host %s); %s", args.Name, args.Project, args.Service, args.Branch, out.Spec.Host, next)
 			for _, w := range out.Warnings {
 				text += "\nwarning: starts with production's value: " + clip(w, 300)
 			}
@@ -259,7 +264,7 @@ func setEnvAccess(ctx context.Context, client *kusoclient.Client, args manageEnv
 // ---------- backups ----------
 
 type listBackupsArgs struct {
-	Project string `json:"project" jsonschema:"project name"`
+	Project string `json:"project"`
 	Addon   string `json:"addon" jsonschema:"addon name"`
 	Job     string `json:"job,omitempty" jsonschema:"show one backup or restore job: its phase and, if it failed, why (needs the editor role)"`
 	Limit   int    `json:"limit,omitempty" jsonschema:"max stored backups to return (default 20, max 100)"`
@@ -267,7 +272,7 @@ type listBackupsArgs struct {
 }
 
 type manageBackupArgs struct {
-	Project      string `json:"project" jsonschema:"project name"`
+	Project      string `json:"project"`
 	Addon        string `json:"addon" jsonschema:"addon name"`
 	Action       string `json:"action" jsonschema:"what to do" enum:"run,restore,pitr_enable,pitr_disable,pitr_restore"`
 	Key          string `json:"key,omitempty" jsonschema:"restore: the backup key, from list_backups"`
@@ -352,8 +357,8 @@ func pitrText(ctx context.Context, client *kusoclient.Client, project, addon str
 		State     string `json:"state"`
 		Detail    string `json:"detail"`
 		Windows   []struct {
-			From string `json:"from"`
-			To   string `json:"to"`
+			From string `json:"start"`
+			To   string `json:"end"`
 		} `json:"windows"`
 		Restore *struct {
 			Phase       string `json:"phase"`
@@ -403,7 +408,7 @@ func managePITR(ctx context.Context, client *kusoclient.Client, args manageBacku
 func registerManageBackup(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "Run or restore backup", effect: overwrite}, &mcp.Tool{
 		Name:        "manage_backup",
-		Description: "run: take the addon's scheduled backup now. restore: overwrite a database with a stored backup (key from list_backups); kuso backs the destination up first, and this also needs confirmName, the addon that gets overwritten. pitr_enable / pitr_disable archive a Postgres continuously; pitr_restore creates a NEW addon with the data of a past second and touches nothing else. Jobs return at once: poll list_backups. Only restore when the user asked for it. REQUIRES confirm=true. Refused in --read-only mode.",
+		Description: "run: take the addon's scheduled backup now. restore: overwrite a database with a stored backup (key from list_backups); kuso backs the destination up first, and this also needs confirmName, the addon that gets overwritten. pitr_enable / pitr_disable archive a Postgres continuously; pitr_restore creates a NEW addon with the data of a past second and touches nothing else. Jobs return at once: poll list_backups. Only restore when the user asked for it. REQUIRES confirm=true.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args manageBackupArgs) (*mcp.CallToolResult, struct{}, error) {
 		if err := refuseMutation(client, "manage_backup", args.Confirm, "it writes a backup or overwrites a database"); err != nil {
 			return nil, struct{}{}, err
@@ -462,8 +467,8 @@ func registerManageBackup(server *mcp.Server, client *kusoclient.Client) {
 // ---------- service lifecycle ----------
 
 type manageServiceArgs struct {
-	Project string `json:"project" jsonschema:"project name"`
-	Service string `json:"service" jsonschema:"service short name (no project prefix)"`
+	Project string `json:"project"`
+	Service string `json:"service" jsonschema:"service short name"`
 	Action  string `json:"action" jsonschema:"what to do" enum:"restart,stop,start,wake,scale"`
 	Env     string `json:"env,omitempty" jsonschema:"restart only: environment; empty = production"`
 	Min     int    `json:"min,omitempty" jsonschema:"scale: minimum replicas, at least 1"`
@@ -474,7 +479,7 @@ type manageServiceArgs struct {
 func registerManageService(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "Restart, stop or scale service", effect: overwrite, idempotent: true}, &mcp.Tool{
 		Name:        "manage_service",
-		Description: "restart rolls an environment's pods on their current image. stop pins the service to zero and shows visitors a stopped page until start; wake brings a sleeping production env up. scale sets minimum and maximum replicas. To undo a bad deploy use rollback, not restart. REQUIRES confirm=true. Refused in --read-only mode.",
+		Description: "restart rolls an environment's pods on their current image. stop pins the service to zero and shows visitors a stopped page until start; wake brings a sleeping production env up. scale sets minimum and maximum replicas. To undo a bad deploy use rollback, not restart. REQUIRES confirm=true.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args manageServiceArgs) (*mcp.CallToolResult, struct{}, error) {
 		if err := refuseMutation(client, "manage_service", args.Confirm, "it changes what is running"); err != nil {
 			return nil, struct{}{}, err

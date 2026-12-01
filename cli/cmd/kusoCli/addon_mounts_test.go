@@ -22,7 +22,7 @@ func TestAddonMountSummary(t *testing.T) {
 				{Service: "admin", Err: errors.New("boom")},
 			},
 			want: "Mounted on: web, worker\n" +
-				"Not mounted on: api (explicit subscription list). To add it:\n" +
+				"Not mounted on: api (they list their addons, or already get these variables from elsewhere). To add it:\n" +
 				"  kuso project addon subscribe shop api db\n" +
 				"Could not confirm yet for: admin, cron. Check with: kuso project addon list shop <service>\n",
 		},

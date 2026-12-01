@@ -33,7 +33,23 @@ func enforceArgContracts(root *cobra.Command) {
 		}
 	}
 	walk(root)
+	aliasWaitTimeouts(root)
 	enforceOutputContracts(root)
+}
+
+// aliasWaitTimeouts lets --timeout and --wait-timeout stand for each other
+// wherever a command has one of them for how long it waits.
+func aliasWaitTimeouts(c *cobra.Command) {
+	for from, to := range map[string]string{"timeout": "wait-timeout", "wait-timeout": "timeout"} {
+		f := c.Flags().Lookup(from)
+		if f == nil || f.Hidden || f.Value.Type() != "duration" || c.Flags().Lookup(to) != nil {
+			continue
+		}
+		c.Flags().VarPF(f.Value, to, "", f.Usage).Hidden = true
+	}
+	for _, sub := range c.Commands() {
+		aliasWaitTimeouts(sub)
+	}
 }
 
 func unknownSubcommand(cmd *cobra.Command, args []string) error {

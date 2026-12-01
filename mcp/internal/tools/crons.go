@@ -15,7 +15,7 @@ import (
 )
 
 type listCronsArgs struct {
-	Project string `json:"project" jsonschema:"project name"`
+	Project string `json:"project"`
 	Service string `json:"service,omitempty" jsonschema:"only this service's crons; with name, the service the cron belongs to (empty = a project cron)"`
 	Name    string `json:"name,omitempty" jsonschema:"show this cron's recent runs and the output of its newest run"`
 	Run     string `json:"run,omitempty" jsonschema:"with name: show this run's output instead of the newest"`
@@ -132,7 +132,7 @@ func registerCrons(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "Add, edit, run or delete a cron", effect: overwrite}, &mcp.Tool{
 		Name: "manage_cron",
 		Description: "Change crons. action add: with service, command runs on that service's image and secrets; without, pass url for an HTTP ping or image and command. edit: any of schedule, command, suspend. run: start it now, outside its schedule (then list_crons with name for the result). delete: also needs confirmName. " +
-			"command is an argv, one word per element; use [\"sh\",\"-c\",\"…\"] for shell syntax. REQUIRES confirm=true. Refused in --read-only mode.",
+			"command is an argv, one word per element; use [\"sh\",\"-c\",\"…\"] for shell syntax. REQUIRES confirm=true.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args manageCronArgs) (*mcp.CallToolResult, struct{}, error) {
 		text, err := runManageCron(ctx, client, args)
 		if err != nil {
@@ -175,7 +175,7 @@ func cronRunsText(ctx context.Context, client *kusoclient.Client, args listCrons
 }
 
 type manageCronArgs struct {
-	Project        string   `json:"project" jsonschema:"project name"`
+	Project        string   `json:"project"`
 	Action         string   `json:"action" jsonschema:"what to do" enum:"add,edit,run,delete"`
 	Name           string   `json:"name" jsonschema:"cron name"`
 	Service        string   `json:"service,omitempty" jsonschema:"the service the cron belongs to; empty = a project cron"`

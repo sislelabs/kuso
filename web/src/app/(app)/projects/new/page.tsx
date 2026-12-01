@@ -63,7 +63,6 @@ const RUNTIMES = [
   { value: "dockerfile", label: "Dockerfile" },
   { value: "nixpacks", label: "Nixpacks" },
   { value: "static", label: "Static" },
-  { value: "buildpacks", label: "Buildpacks" },
 ] as const;
 
 const inputClass = "h-9 text-[13px]";

@@ -19,7 +19,7 @@ var (
 
 func init() {
 	initCmd.Flags().StringVar(&initProject, "project", "", "project name (default: current dir name)")
-	initCmd.Flags().StringVar(&initRuntime, "runtime", "", "runtime: nixpacks|dockerfile|static|buildpacks (default: dockerfile when ./Dockerfile exists, else nixpacks)")
+	initCmd.Flags().StringVar(&initRuntime, "runtime", "", "runtime: nixpacks|dockerfile|static (default: dockerfile when ./Dockerfile exists, else nixpacks)")
 	initCmd.Flags().IntVar(&initPort, "port", 8080, "container port")
 	initCmd.Flags().BoolVar(&initForce, "force", false, "overwrite an existing kuso.yml")
 	initCmd.Flags().StringVar(&initTemplate, "template", "", "scaffold from a known-good template: payload")
@@ -57,9 +57,9 @@ var initCmd = &cobra.Command{
 		}
 		repo := guessGitRemote()
 		switch initRuntime {
-		case "", "nixpacks", "dockerfile", "static", "buildpacks":
+		case "", "nixpacks", "dockerfile", "static":
 		default:
-			return fmt.Errorf("unknown --runtime %q (known: nixpacks, dockerfile, static, buildpacks)", initRuntime)
+			return fmt.Errorf("unknown --runtime %q (known: nixpacks, dockerfile, static)", initRuntime)
 		}
 		if initRuntime == "" {
 			initRuntime = "nixpacks"

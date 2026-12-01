@@ -3,6 +3,7 @@ package projects
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 
 	"kuso/server/internal/kube"
@@ -31,34 +32,20 @@ func (s *Service) GetEnvForEnv(ctx context.Context, project, service, envName st
 		return nil, err
 	}
 	production := isProductionEnv(env)
-	s.EnrichServiceWithManagedSecretKeys(ctx, project, owner, svc)
 
 	shared := kube.ServiceSecretName(project, owner)
-	var ownKeys []string
-	for _, name := range env.Spec.EnvFromSecrets {
-		if name == shared || !isManagedServiceSecretName(name, project, owner) {
-			continue
-		}
-		keys, kerr := s.listSecretKeys(ctx, ns, name)
-		if kerr != nil {
-			return nil, kerr
-		}
-		ownKeys = append(ownKeys, keys...)
+	winners, err := s.envFromWinners(ctx, ns, env.Spec.EnvFromSecrets)
+	if err != nil {
+		return nil, err
 	}
-
-	addonOf := addonConnSecretNames(env.Spec.EnvFromSecrets, project)
-	// A later envFrom mount wins, so the last addon carrying a key names it.
-	for _, name := range slices.Backward(env.Spec.EnvFromSecrets) {
-		short, ok := addonOf[name]
-		if !ok {
-			continue
+	ownWins := map[string]bool{}
+	for k, name := range winners {
+		if name != shared && isManagedServiceSecretName(name, project, owner) {
+			ownWins[k] = true
 		}
-		keys, kerr := s.listSecretKeys(ctx, ns, name)
-		if kerr != nil {
-			return nil, kerr
-		}
-		svc.Spec.EnvVars = mergeAddonSecretKeys(svc.Spec.EnvVars, name, short, keys)
 	}
+	svc.Spec.EnvVars = mergeAddonWinners(svc.Spec.EnvVars, winners, addonConnSecretNames(env.Spec.EnvFromSecrets, project))
+	s.EnrichServiceWithManagedSecretKeys(ctx, project, owner, svc)
 
 	vals := map[string]ResolvedEnvVar{}
 	if reveal {
@@ -78,7 +65,7 @@ func (s *Service) GetEnvForEnv(ctx context.Context, project, service, envName st
 		ev := EnvVar{Name: e.Name, Value: e.Value, ValueFrom: e.ValueFrom, Source: e.Source, Addon: e.Addon}
 		mine, inline := inEnv[e.Name]
 		ev.EnvOnly = slices.Contains(env.Spec.EnvOverrides, e.Name) ||
-			(!inline && slices.Contains(ownKeys, e.Name))
+			(!inline && ownWins[e.Name])
 		switch {
 		case ev.EnvOnly && !production:
 			ev.Value = ""
@@ -96,7 +83,7 @@ func (s *Service) GetEnvForEnv(ctx context.Context, project, service, envName st
 		}
 		out = append(out, ev)
 	}
-	for _, k := range ownKeys {
+	for _, k := range slices.Sorted(maps.Keys(ownWins)) {
 		if _, inline := inEnv[k]; !seen[k] && !inline {
 			seen[k] = true
 			out = append(out, EnvVar{Name: k, Value: vals[k].Value, Source: envSecretSource, EnvOnly: true})

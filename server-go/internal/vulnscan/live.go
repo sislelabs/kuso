@@ -95,16 +95,18 @@ func (l Live) lastSeen(ctx context.Context, f db.VulnImageFilter) (*db.VulnImage
 // ServiceImage returns the image a service env runs, or nil.
 func (l Live) ServiceImage(ctx context.Context, project, service, env string) (*db.VulnImage, error) {
 	envs, err := l.Kube.ListKusoEnvironmentsByLabels(ctx, "", map[string]string{
-		kube.LabelProject: project, kube.LabelService: service, kube.LabelEnv: env,
+		kube.LabelProject: project, kube.LabelEnv: env,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list environments: %w", err)
 	}
+	// The second is an env group's copy of the service (kube.ResolveServiceEnv).
 	var e *kube.KusoEnvironment
-	for i := range envs {
-		if envs[i].Spec.Project == project && envs[i].Spec.Service == project+"-"+service {
-			e = &envs[i]
-			break
+	for _, short := range []string{service, service + "-" + env} {
+		for i := range envs {
+			if e == nil && envs[i].Spec.Project == project && envs[i].Spec.Service == project+"-"+short {
+				e, service = &envs[i], short
+			}
 		}
 	}
 	owner := db.VulnImage{OwnerKind: db.VulnOwnerService, Project: project, Service: service, Env: env}

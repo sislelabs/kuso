@@ -92,26 +92,26 @@ func New(ctx context.Context, k *kube.Client, addonSvc *addons.Service, namespac
 	return &Cloner{Kube: k, Addons: addonSvc, Namespace: namespace, Logger: logger, BaseCtx: ctx}
 }
 
-// EnsurePRAddons creates per-PR clones for every postgres and redis addon
-// in the project + kicks off seed Jobs for the postgres ones. Returns the
-// list of clone connection-secret names, which callers swap into
-// envFromSecrets.
+// EnsurePRAddons creates per-PR clones for every addon of a
+// addons.PreviewCloneKinds kind in the project + kicks off seed Jobs for the
+// postgres ones. Returns the list of clone connection-secret names, which
+// callers swap into envFromSecrets.
 //
 // A postgres clone is seeded from seedFrom's clone of the same source (the
 // preview's staging env). Production is never a seed source (ISO-4): with
 // seedFrom empty or "production", or when seedFrom has no clone of the
 // source, the clone starts empty and only gets its migrations.
 //
-// Redis clones start empty. Sharing production redis let PR code read and
-// write production sessions, caches and queues; an empty cache is the
-// normal state for a fresh preview.
+// The other kinds start empty; MySQL and MongoDB get the release hook's
+// migrations. Sharing production redis let PR code read and write production
+// sessions, caches and queues.
 //
 // Idempotent: re-running for the same PR (every push) reuses the existing
 // clones without re-seeding them; the new image's release hook is run
 // against the clone once it is promoted (migrateOnNewImage).
 func (c *Cloner) EnsurePRAddons(ctx context.Context, project string, prNumber int, seedFrom string) ([]string, map[string]string, error) {
 	return c.EnsureEnvAddonsMapped(ctx, project, fmt.Sprintf("preview-pr-%d", prNumber), EnvAddonOpts{
-		Kinds:         []string{"postgres", "redis"},
+		Kinds:         addons.PreviewCloneKinds,
 		SeedAll:       true,
 		SeedFromScope: seedFrom,
 		// Keep the historical clone name "<base>-pr-N" (DeletePRAddons + the
@@ -190,7 +190,7 @@ func (c *Cloner) EnsureEnvAddonsMapped(ctx context.Context, project, envScope st
 		return false
 	}
 	ns := c.namespaceFor(ctx, project)
-	sources, err := c.Addons.List(ctx, project)
+	sources, err := c.Kube.ListKusoAddonsLive(ctx, ns, map[string]string{kube.LabelProject: project})
 	if err != nil {
 		return nil, nil, fmt.Errorf("list addons: %w", err)
 	}
@@ -315,6 +315,10 @@ func (c *Cloner) EnsureEnvAddonsMapped(ctx context.Context, project, envScope st
 		// Record the true pair while we still hold the source addon.
 		cloneByOrigin[addons.ConnSecretName(addons.CRName(project, s.Name))] = addons.ConnSecretName(cloneFQN)
 
+		if opts.PreviewPR != "" && (s.Spec.Kind == "mysql" || s.Spec.Kind == "mongodb") {
+			// Never seeded, so migrations are all that fills it.
+			c.startMigrateOnNewImage(ns, project, envScope, cloneFQN)
+		}
 		// Seed only postgres clones, and only when SeedAll is set (preview).
 		// Named envs default to an empty DB.
 		if s.Spec.Kind != "postgres" || !opts.SeedAll {
