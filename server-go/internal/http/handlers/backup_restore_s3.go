@@ -46,7 +46,7 @@ func (h *BackupHandler) restoreViaS3(w http.ResponseWriter, r *http.Request, hea
 	cli, bucket, err := bh.s3Client(ctx)
 	if err != nil || bucket == "" {
 		writeErr(w, http.StatusRequestEntityTooLarge,
-			"dump exceeds 900 KiB, so the restore stages it in backup storage, which is not configured; set backup settings first, or run pg_restore directly against kuso-postgres (see https://github.com/sislelabs/kuso/blob/main/docs/BACKUP_RESTORE.md)")
+			"dump exceeds 900 KiB, so the restore stages it in backup storage, which is not configured; set backup settings first (kuso backup settings set), or load it into kuso-postgres with psql (see https://github.com/sislelabs/kuso/blob/main/docs/BACKUP_RESTORE.md)")
 		return
 	}
 
@@ -141,9 +141,15 @@ func (h *BackupHandler) deleteStagedDump(key string) {
 // psql commits at end of input even when the input stopped mid-COPY, so a
 // truncated dump is refused up front by its missing trailer.
 // The GUC strip mirrors the addon restore: a newer pg_dump writes session
-// settings an older server rejects under ON_ERROR_STOP.
-const controlPlaneApplyShell = backup.StripPreambleGUCsShell + `direct_dsn() {
+// settings an older server rejects under ON_ERROR_STOP. What the public
+// schema holds beyond the dump goes in the same transaction.
+var controlPlaneApplyShell = backup.ControlPlaneApplyShell + `direct_dsn() {
   printf '%s' "$1" | sed -E 's#@kuso-pgbouncer((\.[A-Za-z0-9.-]+)?)(:[0-9]+)?/#@kuso-postgres-rw\1:5432/#'
+}
+apply_once() { # gz file
+  EXTS=" $(kept_exts "${_dsn}")" || return 1
+  { pg_wipe_public; gunzip -c "$1" | cp_dump_filter; } \
+    | psql "${_dsn}" -q -v ON_ERROR_STOP=1 --single-transaction
 }
 apply_dump() { # gz file
   if ! gunzip -c "$1" | tail -n 20 | grep -q '^-- PostgreSQL database dump complete'; then
@@ -151,20 +157,8 @@ apply_dump() { # gz file
     exit 1
   fi
   _dsn=$(direct_dsn "${DSN}")
-  # A dump without DROP statements (the scheduled CronJob's before it took
-  # --clean) cannot load over the live schema, which boot always creates:
-  # the first CREATE TABLE fails. Empty the public schema first, inside
-  # the same transaction, so it rolls back with everything else.
-  _wipe=""
-  # grep -c, not -q: -q exits early and pipefail would count the SIGPIPE.
-  if [ "$(gunzip -c "$1" | grep -cE '^DROP (TABLE|SCHEMA|EXTENSION) ' || true)" = "0" ]; then
-    echo "[restore] dump has no DROP statements; replacing the public schema in the same transaction"
-    _wipe="DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;"
-  fi
   _n=1
-  until { echo "${_wipe}"; gunzip -c "$1"; } \
-    | strip_preamble_gucs \
-    | psql "${_dsn}" -q -v ON_ERROR_STOP=1 --single-transaction; do
+  until apply_once "$1"; do
     if [ "${_n}" -ge 3 ]; then
       echo "[restore] failed ${_n} times; every attempt was rolled back, the database is unchanged" >&2
       exit 1
@@ -177,7 +171,7 @@ apply_dump() { # gz file
 `
 
 // secretRestoreScript applies a dump small enough to ride in a Secret.
-const secretRestoreScript = `
+var secretRestoreScript = `
 set -eo pipefail
 ` + controlPlaneApplyShell + `echo "[restore] starting at $(date -u)"
 apply_dump /data/dump.sql.gz
@@ -186,7 +180,7 @@ echo "[restore] done at $(date -u)"
 
 // s3RestoreScript downloads the staged dump and refuses it unless the
 // sha256 matches what the server received.
-const s3RestoreScript = `
+var s3RestoreScript = `
 set -eo pipefail
 ` + s3FetchShellCP + controlPlaneApplyShell + `echo "[restore] starting at $(date -u)"
 s3_fetch "s3://${BUCKET}/${KEY}" /tmp/dump.sql.gz

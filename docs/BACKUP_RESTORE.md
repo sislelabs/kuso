@@ -75,7 +75,22 @@ You can run `pg_dump` directly — see "manual fallback" below. The CLI path is 
 kuso restore /backups/kuso-20260504.sql.gz
 ```
 
-`kuso restore` uploads the dump to the server, which runs a one-shot Job that pipes it through `psql -v ON_ERROR_STOP=1`; the dump's `--clean --if-exists` shape drops + recreates tables. The CLI polls the Job (`--wait`, default 10m) and, once it succeeds, the server triggers a rolling restart of `kuso-server` so every replica drops stale connection state and caches. With `--no-wait`, the restart fires the first time `kuso restore status <job>` sees the Job succeed. Restores are rate-limited to a burst of 5, refilling one per hour.
+`kuso restore` uploads the dump to the server, which runs a one-shot Job that pipes it through `psql -v ON_ERROR_STOP=1`. The public schema is emptied and the dump loaded in one transaction, so you get exactly the dump or no change at all, whichever release it came from. Anything of your own in that schema that the dump lacks goes too. The CLI polls the Job (`--wait`, default 10m) and, once it succeeds, the server triggers a rolling restart of `kuso-server` so every replica drops stale connection state and caches. With `--no-wait`, the restart fires the first time `kuso restore status <job>` sees the Job succeed. Restores are rate-limited to a burst of 5, refilling one per hour.
+
+#### An older or newer dump
+
+A dump from an earlier release loads into a newer one. kuso-server then starts, applies the migrations the dump lacks, and fills new tables with their defaults. Settings and rows only the newer release had are gone.
+
+A dump from a newer release loads into an older one as well, which is how you roll back after an upgrade with data you want to keep. Migrations are additive, so the older server runs on the newer tables and ignores what it doesn't know; the server log says the database is ahead. Servers older than this one drop only what the dump names. If such a restore stops at `cannot drop constraint ... because other objects depend on it`, nothing was changed; empty the schema by hand and run it again with kuso-server stopped:
+
+```bash
+kubectl -n kuso scale deployment kuso-server --replicas=0
+kubectl -n kuso exec -i kuso-postgres-1 -c postgres -- psql -U postgres -d kuso \
+  -c 'DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION kuso;'
+gunzip -c dump.sql.gz | kubectl -n kuso exec -i kuso-postgres-1 -c postgres -- \
+  psql -U postgres -d kuso -v ON_ERROR_STOP=1 --single-transaction -c 'SET ROLE kuso' -f -
+kubectl -n kuso scale deployment kuso-server --replicas=1
+```
 
 ### Path B — the DB is corrupted
 
@@ -110,9 +125,10 @@ Download the newest dump, `state` archive and key bundle from the old bucket bef
 
 1. Provision a new host. Point your DNS at it (or update DNS first and wait for propagation).
 2. Run `install.sh` exactly as you did the first time. The installer is idempotent on a fresh box; it'll build a clean cluster.
-3. Before letting any user log in, restore the database. `cp-key` is the control-plane backup key from your exported bundle:
+3. Before letting any user log in, restore the database. `cp-key` is the control-plane backup key from your exported bundle. A dump over 900 KiB, which is most of them, travels through backup storage, so set that first; step 4 doesn't replace it:
    ```bash
    kuso login --api https://kuso.example.com -u admin -p '<password from install summary>'
+   kuso backup settings set --bucket <bucket> --endpoint <url> --access-key-id <id> --secret-access-key <key>
    kuso restore daily-30.sql.gz --key-file cp-key
    ```
 4. Restore the cluster state, before you create any project or addon by hand:

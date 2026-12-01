@@ -122,7 +122,7 @@ export function ControlPlaneBackupSection() {
               </li>
               <li>
                 Gzipped pg_dump only, at most <span className="font-mono">{formatKiB(RESTORE_MAX_BYTES)}</span> (it is
-                staged in a Kubernetes Secret). For bigger dumps, run pg_restore against kuso-postgres directly.
+                staged in a Kubernetes Secret). For bigger dumps, load the dump into kuso-postgres with psql.
               </li>
               <li>
                 Rate limit: {RESTORE_RATE_BURST} restores, then 1 per hour, cluster-wide. Failed attempts count.
