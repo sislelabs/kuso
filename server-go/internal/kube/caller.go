@@ -30,3 +30,14 @@ func ServerValues(ctx context.Context) bool { return ctx.Value(valuesKey{}) == v
 
 // StoredValues reports a context of WithStoredValues.
 func StoredValues(ctx context.Context) bool { return ctx.Value(valuesKey{}) == valuesStored }
+
+type recordedKey struct{}
+
+// WithRecorded marks a write that only spells out what an object already
+// means, such as a default made explicit.
+func WithRecorded(ctx context.Context) context.Context {
+	return context.WithValue(ctx, recordedKey{}, true)
+}
+
+// Recorded reports a context of WithRecorded.
+func Recorded(ctx context.Context) bool { return ctx.Value(recordedKey{}) != nil }

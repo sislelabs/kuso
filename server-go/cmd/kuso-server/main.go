@@ -230,6 +230,7 @@ func main() {
 	})
 
 	issuer.SetTenancyResolver(database.ListUserTenancyCached)
+	issuer.SetProductionPolicy(database.EditorsMayEditProduction)
 
 	// "Last seen": sessions and CLI tokens outlive the login handlers,
 	// so bump User.lastLogin from authenticated traffic too — at most
@@ -1368,6 +1369,7 @@ func main() {
 				serverstate.RegisterLoop(serverstate.LoopInstancePG, instancepg.HeartbeatInterval)
 				goSafe(logger, "instancepg", func() { instancePGSvc.Run(workCtx, 0) })
 			}
+			goSafe(logger, "production-rule-notice", func() { announceProductionRule(workCtx, database, notifyDisp.Emit, logger) })
 			// Audit hash-chain checkpoints go out through notify so the
 			// chain heads exist somewhere the DB credentials can't reach.
 			// Run beats every tick, including no-op ones.

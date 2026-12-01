@@ -361,6 +361,10 @@ func requireProjectAccess(
 		return false
 	}
 	if !roleAtLeast(role, minRole) {
+		if claims.ProductionGated(project) {
+			refuseProduction(ctx, w, project)
+			return false
+		}
 		writeErr(w, http.StatusForbidden, "forbidden")
 		return false
 	}

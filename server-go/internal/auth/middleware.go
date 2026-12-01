@@ -192,7 +192,7 @@ func (i *Issuer) ResolvePermissions(ctx context.Context, c *Claims) {
 	if c == nil {
 		return
 	}
-	c.tenancy, c.tenancyFailed = nil, false
+	c.tenancy, c.tenancyFailed, c.policy = nil, false, i.policy
 	if i.tenancy != nil {
 		if t, err := i.tenancy(ctx, c.UserID); err == nil {
 			c.tenancy = &t

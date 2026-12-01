@@ -294,6 +294,7 @@ func CheckTokenScope(r *http.Request, c *Claims) error {
 			return err
 		}
 	}
+	c.gateProduction(r, pattern)
 	rule := envRoutes[r.Method+" "+pattern]
 	if rule == EnvMetadata {
 		c.env = envMetadata

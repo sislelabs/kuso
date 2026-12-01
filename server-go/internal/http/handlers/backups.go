@@ -675,6 +675,10 @@ func (h *BackupsHandler) Restore(w http.ResponseWriter, r *http.Request) {
 			writeAddonErr(w, err)
 			return
 		}
+		if claims, _ := auth.ClaimsFromContext(ctx); destCR.Name != srcCR.Name && claims.ProductionGated(project) {
+			refuseProduction(ctx, w, project)
+			return
+		}
 		// Kind compatibility — refuse to point a postgres dump at a
 		// redis addon (the seed Job would only fail mid-restore with
 		// an opaque psql error after the dump's already partially

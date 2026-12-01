@@ -255,6 +255,9 @@ var envRoutes = map[string]EnvRule{
 	"DELETE /api/projects/{project}/addons/{addon}/vulns/ignores/{id}":               EnvRefused,
 }
 
+// EnvRuleOf is the rule of "METHOD pattern".
+func EnvRuleOf(route string) EnvRule { return envRoutes[route] }
+
 // EnvRoutes returns a copy of the env classification.
 func EnvRoutes() map[string]EnvRule {
 	return maps.Clone(envRoutes)

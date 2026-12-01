@@ -188,7 +188,7 @@ func (s *Service) seedSharedEnvKeys(ctx context.Context, ns, project string, svc
 	if err != nil {
 		return nil, err
 	}
-	updated, err := s.Kube.UpdateKusoServiceWithRetry(ctx, ns, svc.Name, func(cur *kube.KusoService) error {
+	updated, err := s.Kube.UpdateKusoServiceWithRetry(kube.WithRecorded(ctx), ns, svc.Name, func(cur *kube.KusoService) error {
 		if cur.Spec.SharedEnvKeys != nil {
 			return kube.ErrAbortRetry
 		}

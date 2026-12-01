@@ -94,6 +94,11 @@ type VolumeBackupJobStatus struct {
 // the error itself and returns ok=false.
 func (h *BackupsHandler) volumeTarget(ctx context.Context, w http.ResponseWriter, r *http.Request, role db.ProjectRole, env string) (volbackup.Target, bool) {
 	project, service, volume := chi.URLParam(r, "project"), chi.URLParam(r, "service"), chi.URLParam(r, "volume")
+	if !requireNonProduction(ctx, w, project, envTarget(func(ctx context.Context) (*kube.KusoEnvironment, error) {
+		return h.resolveVolumeEnv(ctx, project, service, env)
+	})) {
+		return volbackup.Target{}, false
+	}
 	if !requireProjectAccess(ctx, w, h.DB, project, role) {
 		return volbackup.Target{}, false
 	}

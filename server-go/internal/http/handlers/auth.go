@@ -229,6 +229,11 @@ func (h *AuthHandler) Session(w http.ResponseWriter, r *http.Request) {
 	if claims.Scope != nil {
 		resp["scope"] = claims.Scope
 	}
+	if h.DB != nil && h.DB.DB != nil {
+		if open, err := h.DB.EditorsMayEditProduction(r.Context()); err == nil {
+			resp["editorsMayEditProduction"] = open
+		}
+	}
 	if h.Config != nil {
 		feats := h.Config.Features()
 		// Field names match what the TS server emits so the Vue client's

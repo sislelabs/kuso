@@ -47,6 +47,9 @@ func (h *ProjectsHandler) SetSubscribedAddons(w http.ResponseWriter, r *http.Req
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
 		return
 	}
+	if !h.requireOwnAddons(ctx, w, project, chi.URLParam(r, "service"), body.Addons) {
+		return
+	}
 	updated, err := h.Svc.SetSubscribedAddons(ctx, project, chi.URLParam(r, "service"), body.Addons, body.Expected)
 	if err != nil {
 		h.fail(w, "set subscribed addons", err)

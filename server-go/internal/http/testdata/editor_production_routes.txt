@@ -1,0 +1,17 @@
+DELETE /api/projects/{project}/services/{service}/errors/{fingerprint}/resolve
+POST /api/projects/{project}/addons/{addon}/vulns/scan
+POST /api/projects/{project}/crons/{name}/run
+POST /api/projects/{project}/env-groups
+POST /api/projects/{project}/services/{service}/builds
+POST /api/projects/{project}/services/{service}/builds/{build}/cancel
+POST /api/projects/{project}/services/{service}/builds/{build}/retry-release
+POST /api/projects/{project}/services/{service}/builds/{build}/rollback
+POST /api/projects/{project}/services/{service}/crons/{name}/run
+POST /api/projects/{project}/services/{service}/envs
+POST /api/projects/{project}/services/{service}/envs/{env}/serving-revert
+POST /api/projects/{project}/services/{service}/errors/{fingerprint}/resolve
+POST /api/projects/{project}/services/{service}/healthcheck/test
+POST /api/projects/{project}/services/{service}/promote
+POST /api/projects/{project}/services/{service}/restart
+POST /api/projects/{project}/services/{service}/vulns/scan
+POST /api/projects/{project}/services/{service}/wake

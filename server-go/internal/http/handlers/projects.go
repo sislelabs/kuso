@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"slices"
 	"sort"
@@ -2511,10 +2512,13 @@ func (h *ProjectsHandler) AddEnvironment(w http.ResponseWriter, r *http.Request)
 	}
 	ctx, cancel := structuralCtx(r)
 	defer cancel()
-	if !requireProjectAccess(ctx, w, h.DB, chi.URLParam(r, "project"), db.ProjectRoleEditor) {
+	project, service := chi.URLParam(r, "project"), chi.URLParam(r, "service")
+	if !requireNewEnv(ctx, w, project, req.Name, req.ShareAddons) {
 		return
 	}
-	project, service := chi.URLParam(r, "project"), chi.URLParam(r, "service")
+	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
+		return
+	}
 	if !callerCanReadSecrets(ctx, h.DB, project) {
 		f, err := h.Svc.NewEnvExecFields(ctx, project, service, req)
 		if err != nil {
@@ -2645,14 +2649,16 @@ func (h *ProjectsHandler) CreateEnvGroup(w http.ResponseWriter, r *http.Request)
 	ctx, cancel := context.WithTimeout(r.Context(), envGroupWait)
 	defer cancel()
 	project := chi.URLParam(r, "project")
-	// Cloning every service + addon is a structural project mutation;
-	// require admin rather than viewer/deployer.
-	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
-		return
-	}
 	var body projects.CreateEnvGroupRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
+		return
+	}
+	shares := slices.Contains(slices.Collect(maps.Values(body.AddonPolicy)), projects.AddonShared)
+	if !requireNewEnv(ctx, w, project, body.Name, shares) {
+		return
+	}
+	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
 		return
 	}
 	out, err := h.Svc.CreateEnvGroup(ctx, project, body)

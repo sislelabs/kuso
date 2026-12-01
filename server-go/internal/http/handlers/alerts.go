@@ -51,6 +51,7 @@ func alertsCtx(r *http.Request) (context.Context, context.CancelFunc) {
 // watch every node), cover the whole cluster and stay admin-only.
 type alertAccess struct {
 	admin   bool
+	claims  *auth.Claims
 	tenancy db.GroupTenancy
 }
 
@@ -61,7 +62,15 @@ func (a alertAccess) can(project, kind string, minRole db.ProjectRole) bool {
 	if project == "" || isNodeAlertKind(kind) {
 		return false
 	}
-	return roleAtLeast(auth.ProjectRoleFor(a.tenancy, project), minRole)
+	return roleAtLeast(auth.CallerProjectRole(a.claims, a.tenancy, project), minRole)
+}
+
+func (a alertAccess) refuse(ctx context.Context, w http.ResponseWriter, project, verb string) {
+	if a.claims.ProductionGated(project) {
+		refuseProduction(ctx, w, project)
+		return
+	}
+	writeErr(w, http.StatusForbidden, fmt.Sprintf("you need editor access on project %q to %s its alert rules", project, verb))
 }
 
 func isNodeAlertKind(kind string) bool {
@@ -88,7 +97,7 @@ func (h *AlertsHandler) alertCaller(ctx context.Context, w http.ResponseWriter) 
 		writeErr(w, http.StatusForbidden, "forbidden")
 		return alertAccess{}, false
 	}
-	return alertAccess{tenancy: tenancy}, true
+	return alertAccess{claims: claims, tenancy: tenancy}, true
 }
 
 func (h *AlertsHandler) List(w http.ResponseWriter, r *http.Request) {
@@ -149,7 +158,7 @@ func (h *AlertsHandler) Create(w http.ResponseWriter, r *http.Request) {
 		if body.Project == "" || isNodeAlertKind(body.Kind) {
 			writeErr(w, http.StatusForbidden, "cluster-wide and node alert rules need an instance admin")
 		} else {
-			writeErr(w, http.StatusForbidden, fmt.Sprintf("you need editor access on project %q to add its alert rules", body.Project))
+			acc.refuse(ctx, w, body.Project, "add")
 		}
 		return
 	}
@@ -204,7 +213,7 @@ func (h *AlertsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		if body.Project == "" || isNodeAlertKind(body.Kind) {
 			writeErr(w, http.StatusForbidden, "cluster-wide and node alert rules need an instance admin")
 		} else {
-			writeErr(w, http.StatusForbidden, fmt.Sprintf("you need editor access on project %q to add its alert rules", body.Project))
+			acc.refuse(ctx, w, body.Project, "add")
 		}
 		return
 	}
@@ -399,7 +408,7 @@ func (h *AlertsHandler) authorizeRuleWrite(ctx context.Context, w http.ResponseW
 		return false
 	}
 	if !acc.can(project, kind, db.ProjectRoleEditor) {
-		writeErr(w, http.StatusForbidden, fmt.Sprintf("you need editor access on project %q to change its alert rules", project))
+		acc.refuse(ctx, w, project, "change")
 		return false
 	}
 	return true

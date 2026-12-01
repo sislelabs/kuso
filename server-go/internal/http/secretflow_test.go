@@ -56,6 +56,7 @@ type step struct {
 func runSteps(t *testing.T, setup func(t *testing.T, g *envScopeRig), steps []step) *envScopeRig {
 	t.Helper()
 	g, _ := personRig(t)
+	g.editorsMayEditProduction(true)
 	if setup != nil {
 		setup(t, g)
 	}
@@ -265,6 +266,7 @@ func TestRefusedSubscriptionLeavesNothing(t *testing.T) {
 // must not end with the credential at that host.
 func TestUndoDoesNotBringACredentialToAnEditorsHost(t *testing.T) {
 	g, d := personRig(t)
+	g.editorsMayEditProduction(true)
 	if _, err := d.ExecContext(t.Context(), `TRUNCATE "Revision"`); err != nil {
 		t.Fatal(err)
 	}
