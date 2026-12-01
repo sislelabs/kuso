@@ -85,7 +85,7 @@ kuso project service set <project> <service> [--port N] [--runtime rt] \
     [--release-cmd '...'] [--release-timeout SEC] [--release-clear] \
     [--snapshot-before-deploy on|off] [--previews on|off] \
     [--build-arg K=V]... [--build-args-clear] [--public-env NAME]... [--public-env-clear] \
-    [--static-build-cmd '...'] [--static-output-dir dir] [--buildpacks-builder img] \
+    [--static-build-cmd '...'] [--static-output-dir dir] \
     [--image-repo X] [--image-tag Y] \
     [--healthcheck-path /healthz] [--healthcheck-port N] [--healthcheck-period SEC] \
     [--healthcheck-timeout SEC] [--healthcheck-failure-threshold N] [--healthcheck-initial-delay SEC]
@@ -165,8 +165,8 @@ kuso project service add <project> <name> --runtime <rt> [--port N] [--path <sub
        [--from-service <svc> --command ./worker] \
        [--release-cmd '...' [--release-timeout SEC]] [--snapshot-before-deploy on|off] \
        [--build-arg K=V]... [--public-env NAME]... \
-       [--static-build-cmd '...' --static-output-dir dir] [--buildpacks-builder img]
-       # runtime: dockerfile | nixpacks | buildpacks | static | worker | image
+       [--static-build-cmd '...' --static-output-dir dir]
+       # runtime: dockerfile | nixpacks | static | worker | image
        # for --runtime image: --image-repo X --image-tag Y (X:Y in --image-repo works too)
 kuso environment add <project> <service> <name> --branch <b> [--seed-from <env>] \
        [--addons <kinds>] [--share-addons] [--host <fqdn>]

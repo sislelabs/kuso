@@ -80,12 +80,6 @@ export function BuildSection({ state, setState, project, canExec = true }: Secti
           <TextRow state={state} setState={setState} disabled={!canExec} field="staticRuntimeImage" label="Runtime image" hint="Serves the built files." placeholder="nginx:1.27-alpine" />
         </FieldGrid>
       )}
-      {state.runtime === "buildpacks" && (
-        <FieldGrid>
-          <TextRow state={state} setState={setState} disabled={!canExec} field="buildpacksBuilderImage" label="Builder image" hint="Cloud Native Buildpacks builder. Blank uses Paketo jammy-base." placeholder="paketobuildpacks/builder-jammy-base:latest" />
-          <TextRow state={state} setState={setState} disabled={!canExec} field="buildpacksLifecycleImage" label="Lifecycle image" hint="Blank uses the chart default." placeholder="buildpacksio/lifecycle:0.20.5" />
-        </FieldGrid>
-      )}
       <Field
         label="Build arguments"
         hint={
@@ -135,23 +129,19 @@ const RUNTIME_LABELS: Record<(typeof RUNTIMES)[number], string> = {
   dockerfile: "Dockerfile",
   nixpacks: "Nixpacks",
   static: "Static site",
-  buildpacks: "Buildpacks",
 };
 
 const RUNTIME_HINTS: Record<string, string> = {
   dockerfile: "Builds the Dockerfile in your repository.",
   nixpacks: "Detects the language and builds without a Dockerfile.",
   static: "Runs a build command and serves the output with nginx.",
-  buildpacks: "Builds with Cloud Native Buildpacks.",
 };
 
 type TextField =
   | "staticBuildCmd"
   | "staticOutputDir"
   | "staticBuilderImage"
-  | "staticRuntimeImage"
-  | "buildpacksBuilderImage"
-  | "buildpacksLifecycleImage";
+  | "staticRuntimeImage";
 
 function TextRow({
   state,

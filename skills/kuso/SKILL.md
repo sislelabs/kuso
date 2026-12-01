@@ -36,7 +36,7 @@ Details are in `references/`, next to this file. Open the one that matches and s
 ## Mental model
 
 - **Project**: the top-level grouping. One repo or many; one base domain.
-- **Service**: one deployable app. Has a runtime (`dockerfile`, `nixpacks`, `buildpacks`, `static`, `worker`, `image`), a port, env vars.
+- **Service**: one deployable app. Has a runtime (`dockerfile`, `nixpacks`, `static`, `worker`, `image`), a port, env vars.
 - **Environment**: one running instance of a service. Every service has `production`; PR previews and named envs (`staging`) are extra. A named env tracks a git branch and by default has its own databases, but **starts with production's secret values**.
 - **Addon**: a managed datastore. It writes a `<project>-<addon>-conn` Secret that kuso injects into the services subscribed to it, so you do NOT set `DATABASE_URL` by hand. A service with an explicit subscription list does not get a newly added addon until `kuso project addon subscribe`.
 - **Build**: compiles a commit into an image and, when the release hook passes, promotes it to the environments that track its branch.
