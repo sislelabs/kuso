@@ -79,6 +79,11 @@ func (g *envScopeRig) token(t *testing.T, s auth.TokenScope) string {
 // with a 500, never with the scope's 403.
 func newEnvScopeRig(t *testing.T) *envScopeRig {
 	t.Helper()
+	return newEnvScopeRigDB(t, &db.DB{})
+}
+
+func newEnvScopeRigDB(t *testing.T, d *db.DB) *envScopeRig {
+	t.Helper()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 		kube.GVRProjects: "KusoProjectList", kube.GVRServices: "KusoServiceList",
 		kube.GVREnvironments: "KusoEnvironmentList", kube.GVRAddons: "KusoAddonList",
@@ -171,10 +176,10 @@ func newEnvScopeRig(t *testing.T) *envScopeRig {
 	kc := &kube.Client{Clientset: cs, Dynamic: dyn}
 	t.Cleanup(func() { httphandlers.SetRateLimiterDB(nil) })
 	h := NewRouter(Deps{
-		DB: &db.DB{}, LogDB: &db.LogDB{}, Issuer: iss, Kube: kc, Namespace: "kuso",
+		DB: d, LogDB: &db.LogDB{}, Issuer: iss, Kube: kc, Namespace: "kuso",
 		Projects: projects.New(kc, "kuso"), Secrets: secrets.New(kc, "kuso"), Builds: builds.New(kc, "kuso"),
-		Logs: logs.New(kc, "kuso"), Addons: addons.New(kc, "kuso"), Crons: &crons.Service{},
-		Runs: runs.New(kc, "kuso", nil), ProjectSecrets: &projectsecrets.Service{},
+		Logs: logs.New(kc, "kuso"), Addons: addons.New(kc, "kuso"), Crons: crons.New(kc, "kuso"),
+		Runs: runs.New(kc, "kuso", nil), ProjectSecrets: projectsecrets.New(kc, "kuso"),
 		UsageHistory: &podusage.Store{}, RegistryAuth: &registryauth.Store{}, InstanceSecrets: &instancesecrets.Service{},
 		Logger: slog.New(slog.DiscardHandler), BaseCtx: t.Context(),
 	})
