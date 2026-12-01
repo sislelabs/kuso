@@ -20,10 +20,12 @@ package reconcilehealth
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -213,6 +215,10 @@ func (s *Scanner) Scan(ctx context.Context, namespace string) (*Report, error) {
 	pvcsByNS, pvcsOK := s.addonPVCs(ctx)
 	now := time.Now()
 	var stalled []string
+	var probes ImageProber
+	if s.Images != nil {
+		probes = &imageProbes{ImageProber: s.Images, timeout: imageProbeTimeout}
+	}
 	for _, ns := range namespaces {
 		addons, err := s.Kube.ListKusoAddons(ctx, ns)
 		if err != nil {
@@ -280,13 +286,15 @@ func (s *Scanner) Scan(ctx context.Context, namespace string) (*Report, error) {
 			rep.SkippedNamespaces = append(rep.SkippedNamespaces, ns+" (environments)")
 			continue
 		}
-		imageIssues := s.classifyEnvImages(ctx, envs)
+		imageIssues := s.classifyEnvImages(ctx, probes, envs)
 		for i := range envs {
 			rep.Scanned++
 			if untouched(envs[i].ObjectMeta, envs[i].Status, now) {
 				stalled = append(stalled, ns+"/"+envs[i].Name)
 			}
 			if iss, ok := ClassifyEnv(&envs[i]); ok {
+				rep.Issues = append(rep.Issues, iss)
+			} else if iss, ok := s.workloadMissing(ctx, &envs[i]); ok {
 				rep.Issues = append(rep.Issues, iss)
 			} else if iss, ok := s.podsDown("env", envs[i].Spec.Project, "", ns, envs[i].Name); ok {
 				rep.Issues = append(rep.Issues, iss)
@@ -362,9 +370,9 @@ const imageProbeConcurrency = 8
 
 // classifyEnvImages runs ClassifyEnvImage for every env that ClassifyEnv
 // passes, in parallel. Result i belongs to envs[i]; nil means no issue.
-func (s *Scanner) classifyEnvImages(ctx context.Context, envs []kube.KusoEnvironment) []*Issue {
+func (s *Scanner) classifyEnvImages(ctx context.Context, probes ImageProber, envs []kube.KusoEnvironment) []*Issue {
 	out := make([]*Issue, len(envs))
-	if s.Images == nil || s.RegistryHost == "" {
+	if probes == nil || s.RegistryHost == "" {
 		return out
 	}
 	sem := make(chan struct{}, imageProbeConcurrency)
@@ -378,13 +386,42 @@ func (s *Scanner) classifyEnvImages(ctx context.Context, envs []kube.KusoEnviron
 		safego.Go(nil, "reconcilehealth-image-probe", func() {
 			defer wg.Done()
 			defer func() { <-sem }()
-			if iss, ok := ClassifyEnvImage(ctx, s.Images, s.RegistryHost, &envs[i]); ok {
+			if iss, ok := ClassifyEnvImage(ctx, probes, s.RegistryHost, &envs[i]); ok {
 				out[i] = &iss
 			}
 		})
 	}
 	wg.Wait()
 	return out
+}
+
+// imageProbes bounds what a registry that doesn't answer costs one scan:
+// each probe is short, and after a few failures the rest are skipped. The
+// registry itself is reported by platformDown.
+type imageProbes struct {
+	ImageProber
+	timeout time.Duration
+	failed  atomic.Int32
+}
+
+const (
+	imageProbeTimeout  = 3 * time.Second
+	imageProbeFailures = 3
+)
+
+var errProbesOff = errors.New("registry not answering")
+
+func (p *imageProbes) ResolveTagDigest(ctx context.Context, repo, tag string) (string, error) {
+	if p.failed.Load() >= imageProbeFailures {
+		return "", errProbesOff
+	}
+	ctx, cancel := context.WithTimeout(ctx, p.timeout)
+	defer cancel()
+	digest, err := p.ImageProber.ResolveTagDigest(ctx, repo, tag)
+	if err != nil {
+		p.failed.Add(1)
+	}
+	return digest, err
 }
 
 func sevRank(s Severity) int {

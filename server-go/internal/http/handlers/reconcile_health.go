@@ -71,6 +71,11 @@ func (h *ReconcileHealthHandler) Report(w http.ResponseWriter, r *http.Request) 
 		scan = h.Reports.Scan
 	}
 	rep, err := scan(ctx, h.namespace())
+	if errors.Is(err, context.DeadlineExceeded) {
+		h.Logger.Warn("reconcile-health scan", "err", err)
+		writeErr(w, http.StatusServiceUnavailable, "the health scan is taking longer than 30 s (the API server or the registry is slow); it goes on in the background, try again shortly")
+		return
+	}
 	if err != nil {
 		h.Logger.Error("reconcile-health scan", "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal")

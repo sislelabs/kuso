@@ -24,7 +24,6 @@ import (
 // environment of the running pod, and, for datastores that can be told
 // another one without knowing the old, a new value.
 
-
 type credentialSetter int
 
 const (

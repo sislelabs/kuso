@@ -11,6 +11,7 @@ import (
 	"kuso/server/internal/buildkit"
 	"kuso/server/internal/buildkittls"
 	"kuso/server/internal/envisolation"
+	"kuso/server/internal/health"
 	"kuso/server/internal/nodejoin"
 	"kuso/server/internal/platformdrift"
 	"kuso/server/internal/version"
@@ -26,7 +27,9 @@ const (
 	KindNodeIPsReachable Kind = "node_ips_reachable"
 	// KindPlatformManifest: a platform object still runs an older manifest
 	// than this release ships (warning), or was edited by hand (info).
-	KindPlatformManifest    Kind = "platform_manifest"
+	KindPlatformManifest Kind = "platform_manifest"
+	// KindPlatformDown: a component of kuso itself isn't serving.
+	KindPlatformDown        Kind = "platform_down"
 	platformType                 = "platform"
 	heartbeatEnv                 = "KUSO_HEARTBEAT_URL" // read by internal/health/heartbeat.go
 	k3sTokenSecretName           = "kuso-k3s-token"
@@ -36,7 +39,7 @@ const (
 // platformIssues reads ns (the home namespace) and this process's env.
 // A read error skips that check rather than reporting a guess.
 func (s *Scanner) platformIssues(ctx context.Context, ns string) []Issue {
-	var out []Issue
+	out := s.platformDown(ctx, ns)
 	if iss, ok := s.buildkitTLSIssue(ctx, ns); ok {
 		out = append(out, iss)
 	}
@@ -57,6 +60,40 @@ func (s *Scanner) platformIssues(ctx context.Context, ns string) []Issue {
 				"and kuso-server restarts during the outage, nothing pages. An external dead-man's switch notices the pings stop.",
 			Fix:        "Create a check on healthchecks.io (or similar) and set KUSO_HEARTBEAT_URL on kuso-server",
 			RunbookCmd: "kubectl -n kuso set env deploy/kuso-server KUSO_HEARTBEAT_URL=https://hc-ping.com/<uuid>",
+		})
+	}
+	return out
+}
+
+// platformEffects says what stops while a component is down.
+var platformEffects = map[string]string{
+	"Traefik":                "No app, and not kuso itself, can be reached from outside.",
+	"registry":               "Builds fail, and a pod that moves to another node can't pull its image.",
+	"buildkitd":              "Builds wait.",
+	"activator":              "Sleeping services can't be woken. Services that can sleep are sent past it to their pods after a minute.",
+	"kuso-operator":          "Deploys and settings are accepted but not applied.",
+	"CoreDNS":                "Apps can't resolve their databases or each other.",
+	"pgbouncer":              "kuso-server can't reach its database.",
+	"control-plane Postgres": "kuso-server can't reach its database.",
+	"Prometheus":             "No metrics; idle services aren't put to sleep.",
+	"cert-manager":           "Certificates aren't issued or renewed.",
+	"cert-manager-webhook":   "Certificates aren't issued or renewed.",
+	"CNPG operator":          "Highly available databases don't fail over.",
+}
+
+func (s *Scanner) platformDown(ctx context.Context, ns string) []Issue {
+	seen := ""
+	if s.Settings != nil {
+		// Unreadable: what was here before is unknown, so only what is here
+		// now is judged.
+		seen, _ = s.Settings.GetSetting(ctx, health.PlatformSeenSetting)
+	}
+	var out []Issue
+	for _, p := range health.PlatformProblems(ctx, s.Kube, ns, seen) {
+		out = append(out, Issue{
+			Resource: p.Name, Namespace: p.Namespace, Type: platformType, Kind: KindPlatformDown, Severity: SeverityCritical,
+			Summary: p.Component + " is down: " + p.Reason,
+			Detail:  platformEffects[p.Component],
 		})
 	}
 	return out

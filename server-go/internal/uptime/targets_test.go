@@ -82,3 +82,21 @@ func TestKubeClusterTargets_OneProject(t *testing.T) {
 		}
 	}
 }
+
+// A production env that was deployed and lost its Deployment is checked (and
+// found down), not paused.
+func TestBuildTargets_DeletedDeploymentIsNotPaused(t *testing.T) {
+	svc := kube.KusoService{ObjectMeta: metav1.ObjectMeta{Name: "alpha-web", Namespace: "kuso"}}
+	env := kube.KusoEnvironment{ObjectMeta: metav1.ObjectMeta{Name: "alpha-web-production", Namespace: "kuso"},
+		Spec: kube.KusoEnvironmentSpec{Project: "alpha", Service: "alpha-web", Kind: "production", Image: &kube.KusoImage{Repository: "r", Tag: "1"}}}
+	get := func() Target {
+		return BuildTargets(nil, []kube.KusoService{svc}, []kube.KusoEnvironment{env}, map[string]Workload{}, nil)[0]
+	}
+	if p := get().Paused; p != "" {
+		t.Errorf("paused = %q", p)
+	}
+	env.Spec.Image = nil
+	if p := get().Paused; p != PausedNoDeployment {
+		t.Errorf("never deployed: paused = %q", p)
+	}
+}
