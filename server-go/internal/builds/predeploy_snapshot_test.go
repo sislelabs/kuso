@@ -9,6 +9,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"kuso/server/internal/addonop"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/releaserun"
 )
@@ -134,5 +135,31 @@ func TestPredeploySnapshot_RecordedBeforeTheHook(t *testing.T) {
 	})
 	if _, err := p.promoteImageCount(context.Background(), "kuso", b); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The database is busy when the hook would start: the deploy waits, and the
+// hook gets a snapshot of what it then runs on.
+func TestPredeploySnapshot_BusyDatabaseWaits(t *testing.T) {
+	t.Parallel()
+	p, snap, b := snapshotPoller(t)
+	ctx := context.Background()
+	p.ReleaseRunner = &fakeReleaseRunner{infraErr: fmt.Errorf("release hook: %w", addonop.ErrBusy)}
+	if _, err := p.promoteImageCount(ctx, "kuso", b); !errors.Is(err, errReleaseStillRunning) {
+		t.Fatalf("err = %v", err)
+	}
+	p.ReleaseRunner = &fakeReleaseRunner{outcome: releaserun.OutcomeFailed}
+	if _, err := p.promoteImageCount(ctx, "kuso", b); err != nil {
+		t.Fatal(err)
+	}
+	if snap.n != 2 {
+		t.Errorf("%d snapshots, want a fresh one", snap.n)
+	}
+	snap.during = func(context.Context) error { return addonop.ErrBusy }
+	if err := p.setRetry(b.Name, "2026-12-01T00:00:00Z"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.promoteImageCount(ctx, "kuso", b); !errors.Is(err, errReleaseStillRunning) {
+		t.Errorf("busy snapshot: %v", err)
 	}
 }

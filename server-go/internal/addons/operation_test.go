@@ -18,17 +18,28 @@ import (
 func opCalls(s *Service) map[string]func() error {
 	ctx := context.Background()
 	return map[string]func() error{
-		"rotate":     func() error { _, err := s.RotateDBPassword(ctx, "alpha", "db"); return err },
-		"pitr":       func() error { _, err := s.SetPITR(ctx, "alpha", "db", true); return err },
-		"tls":        func() error { v := "require"; _, err := s.Update(ctx, "alpha", "db", UpdateAddonRequest{TLS: &v}); return err },
-		"size":       func() error { v := "large"; _, err := s.Update(ctx, "alpha", "db", UpdateAddonRequest{Size: &v}); return err },
+		"rotate": func() error { _, err := s.RotateDBPassword(ctx, "alpha", "db"); return err },
+		"pitr":   func() error { _, err := s.SetPITR(ctx, "alpha", "db", true); return err },
+		"tls": func() error {
+			v := "require"
+			_, err := s.Update(ctx, "alpha", "db", UpdateAddonRequest{TLS: &v})
+			return err
+		},
+		"size": func() error {
+			v := "large"
+			_, err := s.Update(ctx, "alpha", "db", UpdateAddonRequest{Size: &v})
+			return err
+		},
 		"placement":  func() error { return s.SetPlacement(ctx, "alpha", "db", &kube.KusoPlacement{Nodes: []string{"n1"}}) },
 		"restart":    func() error { _, err := s.Restart(ctx, "alpha", "db"); return err },
 		"delete":     func() error { return s.Delete(ctx, "alpha", "db") },
 		"revert":     func() error { return s.RevertAddon(ctx, "alpha", "db", []byte(`{"tls":"require"}`)) },
 		"purge kept": func() error { return s.DeleteWith(ctx, "alpha", "gone", DeleteOptions{PurgeData: true}) },
 		"reattach":   func() error { _, err := s.Reattach(ctx, "alpha", "gone", ReattachRequest{}); return err },
-		"add":        func() error { _, err := s.Add(ctx, "alpha", CreateAddonRequest{Name: "gone", Kind: "redis"}); return err },
+		"add": func() error {
+			_, err := s.Add(ctx, "alpha", CreateAddonRequest{Name: "gone", Kind: "redis"})
+			return err
+		},
 	}
 }
 
