@@ -17,7 +17,7 @@ func (s *Service) ResolveEnv(ctx context.Context, project, service, env string) 
 
 // EnvTarget is kube.ServiceEnvTarget in the project's namespace.
 func (s *Service) EnvTarget(ctx context.Context, project, service, env string) (string, string) {
-	if s.Kube == nil {
+	if s == nil || s.Kube == nil {
 		return service, env
 	}
 	return s.Kube.ServiceEnvTarget(ctx, s.nsFor(ctx, project), project, service, env)
