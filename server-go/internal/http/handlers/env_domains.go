@@ -110,7 +110,8 @@ func (h *ProjectsHandler) SetEnvScopedVar(w http.ResponseWriter, r *http.Request
 	ctx, cancel := projectCtx(r)
 	defer cancel()
 	project := chi.URLParam(r, "project")
-	if !requireEnvScope(ctx, w, project, envCRTarget(h.Kube, h.Namespace, project, projects.EnvCRName(project, chi.URLParam(r, "service"), chi.URLParam(r, "env")))) {
+	service, env := envGroupTarget(ctx, h.Kube, h.Namespace, project, chi.URLParam(r, "service"), chi.URLParam(r, "env"))
+	if !requireEnvScope(ctx, w, project, serviceEnvTarget(h.Kube, h.Namespace, project, service, env)) {
 		return
 	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
@@ -142,7 +143,7 @@ func (h *ProjectsHandler) SetEnvScopedVar(w http.ResponseWriter, r *http.Request
 		ref = map[string]any{"secretKeyRef": map[string]any{"name": wire.SecretRef.Name, "key": wire.SecretRef.Key}}
 	}
 	var publicEnv []string
-	if svc, err := h.Svc.GetService(ctx, project, chi.URLParam(r, "service")); err == nil {
+	if svc, err := h.Svc.GetService(ctx, project, service); err == nil {
 		publicEnv = svc.Spec.PublicEnv
 	}
 	if f := projects.ExecEnvValueField(name, wire.Value, ref, publicEnv); f != "" {
@@ -155,7 +156,7 @@ func (h *ProjectsHandler) SetEnvScopedVar(w http.ResponseWriter, r *http.Request
 	if wire.SecretRef != nil {
 		req.SecretRef = &projects.SetEnvVarSecretRefBody{Name: wire.SecretRef.Name, Key: wire.SecretRef.Key}
 	}
-	if _, err := h.Svc.SetEnvScopedVar(ctx, project, chi.URLParam(r, "service"), chi.URLParam(r, "env"), chi.URLParam(r, "name"), req); err != nil {
+	if _, err := h.Svc.SetEnvScopedVar(ctx, project, service, env, chi.URLParam(r, "name"), req); err != nil {
 		h.fail(w, "set env-scoped var", err)
 		return
 	}

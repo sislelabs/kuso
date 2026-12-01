@@ -207,6 +207,7 @@ func Name(project, service, env string) string {
 // ListKeys returns the keys (NOT values) stored in the secret for the
 // given scope, or nil if the secret doesn't exist yet.
 func (s *Service) ListKeys(ctx context.Context, project, service, env string) ([]string, error) {
+	service, env = s.target(ctx, project, service, env)
 	if err := s.requireOwnedService(ctx, project, service); err != nil {
 		return nil, err
 	}
@@ -321,6 +322,7 @@ func (s *Service) SetKey(ctx context.Context, project, service, env, key, value 
 // *ShadowedError so the caller can surface the conflict to the
 // user before silently diverging values.
 func (s *Service) SetKeyOpts(ctx context.Context, project, service, env, key, value string, opts SetOptions) error {
+	service, env = s.target(ctx, project, service, env)
 	if err := s.setKey(ctx, project, service, env, key, value, opts); err != nil {
 		return err
 	}
@@ -386,6 +388,7 @@ func (s *Service) setKey(ctx context.Context, project, service, env, key, value 
 // API means the path was already gone — concurrent UnsetKey for the
 // same key returns ErrNotFound rather than silently succeeding twice.
 func (s *Service) UnsetKey(ctx context.Context, project, service, env, key string) error {
+	service, env = s.target(ctx, project, service, env)
 	if env == "" && s.CheckUnset != nil {
 		if err := s.CheckUnset(ctx, project, service, key); err != nil {
 			return err
@@ -468,6 +471,14 @@ func (s *Service) read(ctx context.Context, ns, name string) (*corev1.Secret, er
 	return sec, nil
 }
 
+// target redirects a write for an env that lives on an env-group copy of the
+// service to the copy. There it is the Secret of the group's env, which the
+// copy alone mounts.
+func (s *Service) target(ctx context.Context, project, service, env string) (string, string) {
+	short, _ := s.Kube.ServiceEnvTarget(ctx, s.nsFor(ctx, project), project, service, env)
+	return short, env
+}
+
 // scopedSecret resolves the Secret name for (project, service, env) and
 // checks it is safe to touch. Callers must have run requireOwnedService.
 //
@@ -500,6 +511,7 @@ func (s *Service) scopedSecret(ctx context.Context, ns, project, service, env st
 // env) can reach; key "" is a read. env "" is the service-wide Secret, so
 // every env of the service counts.
 func (s *Service) ScopeTargets(ctx context.Context, project, service, env, key string) ([]string, error) {
+	service, env = s.target(ctx, project, service, env)
 	ns := s.nsFor(ctx, project)
 	svc, err := s.Kube.GetOwnedService(ctx, ns, project, serviceCRName(project, service))
 	if err != nil {
