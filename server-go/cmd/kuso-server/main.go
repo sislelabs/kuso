@@ -896,6 +896,9 @@ func main() {
 		// per-project DB/role + conn secret a successful ProvisionInstanceAddon
 		// left behind, so a mid-clone abort doesn't leak them on the shared server.
 		projSvc.CleanupInstanceAddon = addonSvc.CleanupInstanceAddon
+		projSvc.KeepAddonData = addonSvc.KeepData
+		projSvc.DropInstanceDatabase = addonSvc.DropInstanceDatabase
+		projSvc.PurgeRetainedDatabases = addonSvc.PurgeRetainedDatabases
 		// Per-env addon provisioning: a new named env (staging/qa) gets its OWN
 		// addons (own DB/redis/s3) by default — the same isolation PR previews
 		// get. Backed by a previewdb cloner (independent of the github/preview

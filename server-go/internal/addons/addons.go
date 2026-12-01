@@ -581,9 +581,9 @@ func (s *Service) Add(ctx context.Context, project string, req CreateAddonReques
 		if req.ExtraLabels["kuso.sislelabs.com/preview-pr"] == "" {
 			return nil, fmt.Errorf("%w: data from a previous %s still exists (%s) — bring it back with: kuso project addon reattach %s %s, pick another name, or remove it for good with: kuso project addon delete %s %s --purge-data", ErrConflict, req.Name, strings.Join(pvcs, ", "), project, req.Name, project, req.Name)
 		}
-		s.deleteCloneDataPVCs(ctx, ns, fqn)
-		s.deleteCloneConnSecret(ctx, ns, fqn)
-		s.purgeHAPostgres(ctx, ns, fqn)
+		if err := s.purgeNativeData(ctx, ns, fqn); err != nil {
+			return nil, fmt.Errorf("remove the data of an earlier %s: %w", req.Name, err)
+		}
 	}
 
 	size := req.Size
@@ -881,31 +881,23 @@ func (s *Service) CleanupInstanceAddon(ctx context.Context, project, addonShort 
 		}
 	}
 
-	// Delete the <addon>-conn secret (no ownerRef, so it never GCs on its
-	// own).
-	if s.Kube != nil && s.Kube.Clientset != nil {
-		if err := s.Kube.Clientset.CoreV1().Secrets(ns).Delete(cctx, connSecretName(fqn), metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
-			slog.Default().Warn("instance-addon cleanup: conn-secret delete failed (orphaned)",
-				"project", project, "addon", addonShort, "secret", connSecretName(fqn), "err", err)
-		}
-	}
-
 	// Drop the per-project DB + role on the shared server. Needs the admin
 	// DSN, which we can only build if we recovered the instance name.
-	if instanceName != "" {
+	if instanceName == "" {
+		slog.Default().Warn("instance-addon cleanup: could not resolve shared instance (CR gone?); per-project DB/role may be orphaned",
+			"project", project, "addon", addonShort)
+	} else {
 		adminDSN, err := s.instanceAdminDSN(cctx, instanceName)
 		if err == nil {
 			err = s.dropInstanceAddonDB(cctx, adminDSN, project, addonShort)
 		}
 		if err != nil {
-			slog.Default().Warn("instance-addon cleanup: instance-DB drop failed (orphaned on shared server)",
-				"project", project, "addon", addonShort, "instance", instanceName, "err", err)
+			// The conn Secret stays: it is what leads an operator (and
+			// kuso's orphan check) to the database.
+			return fmt.Errorf("the database of %s on the shared server %s was not dropped: %w", fqn, instanceName, err)
 		}
-	} else {
-		slog.Default().Warn("instance-addon cleanup: could not resolve shared instance (CR gone?); per-project DB/role may be orphaned",
-			"project", project, "addon", addonShort)
 	}
-	return nil
+	return s.deleteCloneConnSecret(cctx, ns, fqn)
 }
 
 // cleanupAddSideEffects rolls back the durable side effects Add
@@ -1419,47 +1411,23 @@ func (s *Service) DeleteWith(ctx context.Context, project, name string, opts Del
 	// keepConn: the instance database survived, so its conn Secret stays as
 	// the trail the orphan_conn_secret health check keys on.
 	keepConn := false
-	if cr.Spec.UseInstanceAddon != "" && (shouldDropInstanceDB(cr.Labels) || opts.PurgeData) {
-		adminDSN, derr := s.instanceAdminDSN(ctx, cr.Spec.UseInstanceAddon)
-		var dbAddon string
-		if derr == nil {
-			dbAddon, derr = s.resolveInstanceAddonName(ctx, ns, cr, project)
+	switch {
+	case opts.PurgeData:
+		// Before anything else goes: while the CR is there the delete can
+		// simply be tried again.
+		if err := s.DropInstanceDatabase(ctx, ns, project, cr); err != nil {
+			return fmt.Errorf("%w: nothing was deleted, because the database on the shared server could not be dropped (delete without purging the data to keep it): %w", ErrPurge, err)
 		}
-		if derr == nil {
-			derr = s.dropInstanceAddonDB(ctx, adminDSN, project, dbAddon)
-		}
-		if derr != nil {
+	case shouldDropInstanceDB(cr.Labels):
+		if err := s.DropInstanceDatabase(ctx, ns, project, cr); err != nil {
 			// Non-fatal: the CR delete still proceeds so the preview
 			// teardown isn't wedged. An operator can reclaim the DB manually.
 			keepConn = true
 			slog.Default().Warn("addon delete: instance-pg DB NOT dropped (orphaned on shared server; conn secret kept)",
-				"project", project, "addon", name, "instance", cr.Spec.UseInstanceAddon, "err", derr)
+				"project", project, "addon", name, "instance", cr.Spec.UseInstanceAddon, "err", err)
 		}
-	} else if cr.Spec.UseInstanceAddon != "" {
-		// Retained database: keep the data, but stop the old credential
-		// from logging in to it. Best-effort; it must not block the delete.
-		adminDSN, derr := s.instanceAdminDSN(ctx, cr.Spec.UseInstanceAddon)
-		var dbAddon string
-		if derr == nil {
-			dbAddon, derr = s.resolveInstanceAddonName(ctx, ns, cr, project)
-		}
-		if derr == nil {
-			derr = s.disableInstanceRoleLogin(ctx, adminDSN, project, dbAddon)
-		}
-		if derr != nil {
-			slog.Default().Warn("addon delete: retained instance-pg role still has LOGIN",
-				"project", project, "addon", name, "instance", cr.Spec.UseInstanceAddon, "err", derr)
-		}
-	}
-	if !opts.PurgeData {
-		s.recordRetained(ctx, ns, project, cr)
-		if cr.Annotations[kube.AnnotationFrozenFor] != "" {
-			// The setting lives in the kept data; a reattach would come
-			// back read-only with nothing left to say why.
-			if err := s.SetReadOnly(ctx, ns, fqn, false); err != nil {
-				slog.Default().Warn("addon delete: kept database stays read-only", "addon", fqn, "err", err)
-			}
-		}
+	default:
+		s.KeepData(ctx, ns, project, cr)
 	}
 	if err := s.Kube.Dynamic.Resource(kube.GVRAddons).Namespace(ns).
 		Delete(ctx, fqn, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
@@ -1491,12 +1459,16 @@ func (s *Service) DeleteWith(ctx context.Context, project, name string, opts Del
 	// closed PR left <addon>-pr-N-conn credentials behind. A project's
 	// own addon (no clone labels) still keeps both.
 	if shouldDropInstanceDB(cr.Labels) {
-		if !keepConn {
-			s.deleteCloneConnSecret(ctx, ns, fqn)
-		}
 		if cr.Spec.UseInstanceAddon == "" {
-			s.deleteCloneDataPVCs(ctx, ns, fqn)
+			if err := s.deleteCloneDataPVCs(ctx, ns, fqn); err != nil {
+				slog.Default().Warn("clone addon delete: leftover data", "addon", fqn, "namespace", ns, "err", err)
+			}
 			s.purgeHAPostgres(ctx, ns, fqn)
+		}
+		if !keepConn {
+			if err := s.deleteCloneConnSecret(ctx, ns, fqn); err != nil {
+				slog.Default().Warn("clone addon delete: leftover conn secret", "addon", fqn, "namespace", ns, "err", err)
+			}
 		}
 	}
 	// Data-safety trail: deleting the addon does NOT delete its data —
@@ -1509,13 +1481,9 @@ func (s *Service) DeleteWith(ctx context.Context, project, name string, opts Del
 	// re-adding an addon with the same name will REUSE the old PVC's
 	// stale data. Log it loudly so an operator has a trail to either
 	// reclaim the space or know the data will come back on re-add.
-	var haPurgeErr error
+	var purgeErr error
 	if opts.PurgeData {
-		if !keepConn {
-			s.deleteCloneConnSecret(ctx, ns, fqn)
-		}
-		s.deleteCloneDataPVCs(ctx, ns, fqn)
-		haPurgeErr = PurgeHAPostgres(ctx, s.Kube, ns, fqn)
+		purgeErr = s.purgeNativeData(ctx, ns, fqn)
 	} else if pvcs, _ := s.retainedPVCsForAddon(ctx, ns, fqn); len(pvcs) > 0 {
 		slog.Default().Warn("addon deleted; data PVC(s) RETAINED (resource-policy=keep) — re-adding this name is refused until they are purged",
 			"project", project, "addon", name, "fqn", fqn, "pvcs", pvcs)
@@ -1547,15 +1515,14 @@ func (s *Service) DeleteWith(ctx context.Context, project, name string, opts Del
 	// An env-scoped clone was only ever mounted by envs in its own scope, so
 	// only those need rewriting (Add skips the refresh for clones entirely).
 	if err := s.refreshEnvSecretsScoped(ctx, project, cr.Labels[kube.LabelEnv], nil, map[string]bool{connSecretName(fqn): true}); err != nil {
-		return fmt.Errorf("%w: addon deleted but removing it from envs failed: %w", ErrEnvRefresh, errors.Join(err, unsubErr))
+		unsubErr = fmt.Errorf("%w: addon deleted but removing it from envs failed: %w", ErrEnvRefresh, errors.Join(err, unsubErr))
+	} else if unsubErr != nil {
+		unsubErr = fmt.Errorf("%w: addon deleted but unsubscribing services failed: %w", ErrEnvRefresh, unsubErr)
 	}
-	if unsubErr != nil {
-		return fmt.Errorf("%w: addon deleted but unsubscribing services failed: %w", ErrEnvRefresh, unsubErr)
+	if purgeErr != nil {
+		return errors.Join(fmt.Errorf("%w: the addon is deleted and part of its data is still there; purge it again: %w", ErrPurgeIncomplete, purgeErr), unsubErr)
 	}
-	if haPurgeErr != nil {
-		return fmt.Errorf("addon deleted but its data was not purged: %w", haPurgeErr)
-	}
-	return nil
+	return unsubErr
 }
 
 // retainedPVCsForAddon returns the names of PVCs that will survive the
@@ -2558,36 +2525,84 @@ func shouldDropInstanceDB(labels map[string]string) bool {
 	return false
 }
 
-// deleteCloneConnSecret removes a clone addon's <addon>-conn Secret.
-//
-// Only ever called for an addon whose backing database was just dropped
-// (see shouldDropInstanceDB). The chart marks the Secret
-// resource-policy: keep so it survives helm uninstall — correct while a
-// retained PVC or database still holds data initialised with that
-// password, wrong once the data is gone.
-//
-// Best-effort: a leftover Secret is untidy, not dangerous, and must
-// never block the delete.
 // deleteCloneDataPVCs removes a native clone's StatefulSet data PVCs.
-// Only call it for env-scoped clones (shouldDropInstanceDB): a project's
-// own addon keeps its data on delete.
-func (s *Service) deleteCloneDataPVCs(ctx context.Context, ns, addonFQN string) {
+// Only call it for env-scoped clones (shouldDropInstanceDB) and purges: a
+// project's own addon keeps its data on delete.
+func (s *Service) deleteCloneDataPVCs(ctx context.Context, ns, addonFQN string) error {
 	if s.Kube == nil || s.Kube.Clientset == nil {
-		return
+		return nil
 	}
 	pvcs, err := s.Kube.Clientset.CoreV1().PersistentVolumeClaims(ns).List(ctx, metav1.ListOptions{
 		LabelSelector: addonPVCSelector(addonFQN),
 	})
 	if err != nil {
-		slog.Default().Warn("clone addon delete: list data PVCs", "addon", addonFQN, "namespace", ns, "err", err)
-		return
+		return fmt.Errorf("list data volumes of %s: %w", addonFQN, err)
 	}
+	var errs []error
 	for i := range pvcs.Items {
 		if err := s.Kube.Clientset.CoreV1().PersistentVolumeClaims(ns).Delete(ctx, pvcs.Items[i].Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
-			slog.Default().Warn("clone addon delete: leftover data PVC", "pvc", pvcs.Items[i].Name, "namespace", ns, "err", err)
+			errs = append(errs, fmt.Errorf("delete volume %s: %w", pvcs.Items[i].Name, err))
 		}
 	}
-	s.deleteS3CredentialSecrets(ctx, ns, addonFQN)
+	return errors.Join(append(errs, s.deleteS3CredentialSecrets(ctx, ns, addonFQN))...)
+}
+
+// purgeNativeData removes what a native addon keeps. The conn Secret goes
+// last: while data is left, its project label says whose that is, which is
+// what lets the purge be tried again.
+func (s *Service) purgeNativeData(ctx context.Context, ns, fqn string) error {
+	if err := errors.Join(s.deleteCloneDataPVCs(ctx, ns, fqn), PurgeHAPostgres(ctx, s.Kube, ns, fqn)); err != nil {
+		return err
+	}
+	return s.deleteCloneConnSecret(ctx, ns, fqn)
+}
+
+// DropInstanceDatabase drops the database and role an instance-shared addon
+// has on the shared server. Nothing to do for any other addon.
+func (s *Service) DropInstanceDatabase(ctx context.Context, ns, project string, cr *kube.KusoAddon) error {
+	if cr.Spec.UseInstanceAddon == "" {
+		return nil
+	}
+	adminDSN, err := s.instanceAdminDSN(ctx, cr.Spec.UseInstanceAddon)
+	if err != nil {
+		return err
+	}
+	name, err := s.resolveInstanceAddonName(ctx, ns, cr, project)
+	if err != nil {
+		return err
+	}
+	return s.dropInstanceAddonDB(ctx, adminDSN, project, name)
+}
+
+// KeepData prepares an addon about to be deleted with its data kept for a
+// later reattach, and stops its credential from being used meanwhile.
+// Best-effort; it must not block the delete.
+func (s *Service) KeepData(ctx context.Context, ns, project string, cr *kube.KusoAddon) {
+	if shouldDropInstanceDB(cr.Labels) {
+		return
+	}
+	if cr.Spec.UseInstanceAddon != "" {
+		adminDSN, err := s.instanceAdminDSN(ctx, cr.Spec.UseInstanceAddon)
+		var dbAddon string
+		if err == nil {
+			dbAddon, err = s.resolveInstanceAddonName(ctx, ns, cr, project)
+		}
+		if err == nil {
+			err = s.disableInstanceRoleLogin(ctx, adminDSN, project, dbAddon)
+		}
+		if err != nil {
+			slog.Default().Warn("addon delete: retained instance-pg role still has LOGIN",
+				"project", project, "addon", cr.Name, "instance", cr.Spec.UseInstanceAddon, "err", err)
+		}
+	}
+	s.recordRetained(ctx, ns, project, cr)
+	if cr.Annotations[kube.AnnotationFrozenFor] != "" {
+		// The setting lives in the kept data; a reattach would come
+		// back read-only with nothing left to say why.
+		if err := s.SetReadOnly(ctx, ns, cr.Name, false); err != nil {
+			slog.Default().Warn("addon delete: kept database stays read-only", "addon", cr.Name, "err", err)
+		}
+	}
 }
 
 // deleteS3CredentialSecrets removes an s3 addon's kept -root and
@@ -2595,32 +2610,34 @@ func (s *Service) deleteCloneDataPVCs(ctx context.Context, ns, addonFQN string) 
 // addon of the same name reads the old root password back through the
 // chart's lookup, reviving a credential of deleted data (BLOB-8). Only
 // Secrets carrying the chart's role label are touched.
-func (s *Service) deleteS3CredentialSecrets(ctx context.Context, ns, addonFQN string) {
+func (s *Service) deleteS3CredentialSecrets(ctx context.Context, ns, addonFQN string) error {
+	var errs []error
 	for suffix, role := range map[string]string{s3RootSuffix: "s3-root", s3ReadOnlySuffix: "s3-readonly", adminSecretSuffix: "db-admin"} {
 		name := addonFQN + suffix
 		sec, err := s.Kube.Clientset.CoreV1().Secrets(ns).Get(ctx, name, metav1.GetOptions{})
-		if err != nil {
-			if !apierrors.IsNotFound(err) {
-				slog.Default().Warn("clone addon delete: read s3 secret", "secret", name, "namespace", ns, "err", err)
-			}
+		if apierrors.IsNotFound(err) {
 			continue
 		}
-		if sec.Labels[s3RoleLabel] != role {
-			continue
+		if err == nil && sec.Labels[s3RoleLabel] == role {
+			err = s.Kube.Clientset.CoreV1().Secrets(ns).Delete(ctx, name, metav1.DeleteOptions{})
 		}
-		if err := s.Kube.Clientset.CoreV1().Secrets(ns).Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
-			slog.Default().Warn("clone addon delete: leftover s3 secret", "secret", name, "namespace", ns, "err", err)
+		if err != nil && !apierrors.IsNotFound(err) {
+			errs = append(errs, fmt.Errorf("delete Secret %s: %w", name, err))
 		}
 	}
+	return errors.Join(errs...)
 }
 
-func (s *Service) deleteCloneConnSecret(ctx context.Context, ns, addonFQN string) {
+// deleteCloneConnSecret removes an <addon>-conn Secret whose database is
+// gone. The chart keeps it through an uninstall (resource-policy: keep), which
+// is right while data initialised with that password is left.
+func (s *Service) deleteCloneConnSecret(ctx context.Context, ns, addonFQN string) error {
 	if s.Kube == nil || s.Kube.Clientset == nil {
-		return
+		return nil
 	}
 	name := connSecretName(addonFQN)
 	if err := s.Kube.Clientset.CoreV1().Secrets(ns).Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
-		slog.Default().Warn("clone addon delete: leftover conn secret",
-			"secret", name, "namespace", ns, "err", err)
+		return fmt.Errorf("delete Secret %s: %w", name, err)
 	}
+	return nil
 }

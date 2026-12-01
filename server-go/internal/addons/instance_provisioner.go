@@ -434,8 +434,8 @@ func (s *Service) writeInstanceAddonConnSecret(ctx context.Context, ns, addonFQN
 			Name:      connName,
 			Namespace: ns,
 			Labels: map[string]string{
-				"kuso.sislelabs.com/addon-conn":      "true",
-				"kuso.sislelabs.com/instance-shared": "true",
+				"kuso.sislelabs.com/addon-conn": "true",
+				instanceSharedLabel:             "true",
 			},
 		},
 		Data: data,
@@ -552,6 +552,9 @@ func randPassword() (string, error) {
 	}
 	return hex.EncodeToString(b), nil
 }
+
+// instanceSharedLabel marks the conn Secret of an instance-shared addon.
+const instanceSharedLabel = "kuso.sislelabs.com/instance-shared"
 
 type instanceConn struct {
 	ns, fqn, project, name, instance string
