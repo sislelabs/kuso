@@ -1786,6 +1786,9 @@ type Poller struct {
 	ImageDeleter ImageDeleter
 	ImageRecords ImageRecordLister
 
+	// podsByInstance replaces the pod cache in tests.
+	podsByInstance func(ns, env string) ([]*corev1.Pod, bool)
+
 	// ImageCopier copies a sibling build's image for builds that reuse it
 	// (reuse.go). nil → every reusing build falls back to a real build.
 	ImageCopier ImageCopier
@@ -2065,6 +2068,7 @@ func (p *Poller) tick(ctx context.Context) error {
 	namespaces := p.Svc.ScanNamespaces(ctx)
 	for _, ns := range namespaces {
 		p.observeNamespace(ctx, ns)
+		p.watchRollouts(ctx, ns)
 	}
 	// After the sweeps, so a build that finished THIS tick has its queued
 	// sibling promoted on the next one: keeps the state machine simple at
@@ -2982,9 +2986,13 @@ func (p *Poller) markSucceeded(ctx context.Context, ns string, b *kube.KusoBuild
 		b.Annotations[annMessage] = notDeployedMessage
 		b.Annotations[annNotDeployed] = "true"
 	}
+	watch, watchPatch := !b.Spec.DryRun && !notDeployed && p.watchesRollouts(ns), ""
+	if watch {
+		watchPatch = fmt.Sprintf(`,%q:%q`, labelRolloutWatch, rolloutPending)
+	}
 	patch := fmt.Sprintf(
-		`{"metadata":{"annotations":{%q:"succeeded",%q:%q%s},"labels":{"kuso.sislelabs.com/build-state":"done"}},"spec":{"done":true}}`,
-		annPhase, annCompletedAt, completedAt, msgPatch,
+		`{"metadata":{"annotations":{%q:"succeeded",%q:%q%s},"labels":{"kuso.sislelabs.com/build-state":"done"%s}},"spec":{"done":true}}`,
+		annPhase, annCompletedAt, completedAt, msgPatch, watchPatch,
 	)
 	if _, err := p.Svc.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace(ns).
 		Patch(ctx, b.Name, types.MergePatchType, []byte(patch), metav1.PatchOptions{}); err != nil {
@@ -3010,7 +3018,7 @@ func (p *Poller) markSucceeded(ctx context.Context, ns string, b *kube.KusoBuild
 	// the window — taking the snapshot synchronously here costs ~1s
 	// and removes that race.
 	p.queueArchive(ctx, ns, b, "succeeded")
-	if p.Notifier != nil && !p.noteWaveMember(ctx, ns, b, p.waveResultFor(ctx, ns, b, "succeeded", notDeployed)) {
+	if p.Notifier != nil && !watch && !p.noteWaveMember(ctx, ns, b, p.waveResultFor(ctx, ns, b, "succeeded", notDeployed)) {
 		short := strings.TrimPrefix(b.Spec.Service, b.Spec.Project+"-")
 		// Title shows the cosmetic displayName when set (slug fallback);
 		// URLs + the Service field below stay the slug for deep-links.
