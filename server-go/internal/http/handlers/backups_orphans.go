@@ -110,6 +110,9 @@ func (s orphanScanner) orphanKeys(ctx context.Context, project, addon string) (k
 			if isVolumes {
 				stampPrefix = key[:strings.LastIndex(key, "/")+1]
 			}
+			if !isAddonBackupKey(stampPrefix, key) {
+				continue
+			}
 			taken := backupObjectTime(stampPrefix, key, aws.ToTime(o.LastModified))
 			if live && (isOwnerMarkerKey(key) || own.owns(taken)) {
 				continue
@@ -123,6 +126,15 @@ func (s orphanScanner) orphanKeys(ctx context.Context, project, addon string) (k
 		}
 	}
 	return keys, orphan, nil
+}
+
+// isAddonBackupKey reports whether the addon CronJobs, the volume backups, the
+// WAL archiver or kuso-server wrote key under prefix. Anything else in the
+// bucket is somebody else's: a control-plane dump under a custom prefix
+// (<prefix>/daily/01.sql.gz) looked like a deleted project's addon.
+func isAddonBackupKey(prefix, key string) bool {
+	rest := strings.TrimPrefix(key, prefix)
+	return backupStampRe.MatchString(rest) || strings.HasPrefix(rest, ".") || pitr.IsArchiveKey(prefix, key)
 }
 
 // reservedBackupProject: instance-addon, control-plane and kuso-meta
