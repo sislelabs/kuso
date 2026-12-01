@@ -41,7 +41,7 @@ func job(name string, labels map[string]string, mod ...func(*batchv1.Job)) *batc
 func guard(addons []kube.KusoAddon, objs ...runtime.Object) (Guard, *fake.Clientset) {
 	cs := fake.NewClientset(objs...)
 	kubetest.Strict(cs)
-	return Guard{Clientset: cs, ListAddons: func(context.Context, string) ([]kube.KusoAddon, error) { return addons, nil }}, cs
+	return Guard{Clientset: cs, Addons: List(addons)}, cs
 }
 
 func ownedBy(kind, name string) func(*batchv1.Job) {

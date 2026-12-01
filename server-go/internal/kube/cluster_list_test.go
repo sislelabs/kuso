@@ -16,7 +16,6 @@ import (
 // background loop that runs one at a time, or says why it is bounded.
 var clusterLists = map[string]string{
 	"activator/activator.go:New":                              "the activator, not the server",
-	"addonop/addonop.go:For":                                  "live addons of a namespace: an operation on one reads what others do to it",
 	"addons/boot_heal.go:HealCloneSourceAnnotations":          "boot",
 	"addons/boot_heal.go:HealInstanceConnHosts":               "boot",
 	"addons/collation.go:checkCollations":                     "leader loop",

@@ -128,7 +128,7 @@ func serviceTargets(k *kube.Client, homeNS, project, service string) func(contex
 			}
 		}
 		// Its image and variables reach the services built from it.
-		svcs, err := k.ListKusoServices(ctx, ns)
+		svcs, err := k.ListProjectServices(ctx, ns, project)
 		if err != nil {
 			return nil, err
 		}

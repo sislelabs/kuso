@@ -20,6 +20,7 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 
+	"kuso/server/internal/addonop"
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
 )
@@ -161,9 +162,7 @@ type fakeAddons struct {
 }
 
 func (f *fakeAddons) ListAddons(context.Context) ([]kube.KusoAddon, error) { return f.addons, nil }
-func (f *fakeAddons) ListAddonsLive(context.Context, string) ([]kube.KusoAddon, error) {
-	return f.addons, nil
-}
+func (f *fakeAddons) Live() addonop.Addons { return addonop.List(f.addons) }
 func (f *fakeAddons) PinAddonImage(_ context.Context, _, _ string, pin kube.KusoAddonImagePin) error {
 	f.pins = append(f.pins, pin)
 	p := pin
