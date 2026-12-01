@@ -327,7 +327,7 @@ func classifyFromSignal(sig Signal) (Classification, bool) {
 		return Classification{
 			Kind:    KindOOM,
 			Tab:     TabLogs,
-			Summary: "Pod ran out of memory. Bump the memory request in Settings → Scale.",
+			Summary: "Pod ran out of memory. Raise its memory limit in Settings → Scale.",
 		}, true
 	case "CrashLoopBackOff":
 		return Classification{
@@ -354,7 +354,7 @@ func classifyFromSignal(sig Signal) (Classification, bool) {
 		return Classification{
 			Kind:    KindOOM,
 			Tab:     TabLogs,
-			Summary: "Pod ran out of memory (SIGKILL). Bump memory in Settings → Scale.",
+			Summary: "Pod ran out of memory (SIGKILL). Raise its memory limit in Settings → Scale.",
 		}, true
 	}
 	return Classification{}, false

@@ -2096,6 +2096,9 @@ func main() {
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		logger.Error("graceful shutdown failed", "err", err)
 	}
+	// Hijacked connections are not srv.Shutdown's. Commands get what is left
+	// of its deadline.
+	httphandlers.DrainExec(shutdownCtx)
 	// Step 2: give workers `workerDrain` to finish their current
 	// tick. They share workerCtx; we cancel it after the timer.
 	logger.Info("draining background workers", "timeout", workerDrain)
@@ -2149,7 +2152,7 @@ func (t *leaseTenure) end(gen uint64, cleanup func()) {
 const (
 	httpShutdownTimeout = 20 * time.Second
 	workerDrain         = 15 * time.Second
-	shutdownSettle      = 500 * time.Millisecond
+	shutdownSettle      = 2500 * time.Millisecond // DrainExec's last 2 s included
 )
 
 // parseTTL accepts the same "<seconds>s" form the TS server's

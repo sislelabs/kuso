@@ -33,6 +33,8 @@ export type AddonUpgrade = {
   warnings?: string[];
   blockers: string[];
   // Services wrote to the new addon after a switch; another copy erases that.
+  // The source takes no writes now.
+  sourceReadOnly?: boolean;
   holdsData?: boolean;
   // The backup Job the next step waits for.
   snapshot?: string;
@@ -113,7 +115,12 @@ export function upgradePhaseText(u: AddonUpgrade): { tone: "info" | "success" | 
     case "switched":
       return { tone: "success", title: `Services use ${u.targetAddon}. ${u.sourceAddon} is kept, read-only.` };
     case "switch-failed":
-      return { tone: "danger", title: `The switch failed. Nothing moved and ${u.sourceAddon} is writable.` };
+      return {
+        tone: "danger",
+        title: u.sourceReadOnly
+          ? `The switch failed. Nothing moved; ${u.sourceAddon} is being made writable again.`
+          : `The switch failed. Nothing moved and ${u.sourceAddon} is writable.`,
+      };
     case "rolling-back":
       return { tone: "warning", title: `Moving services back to ${u.sourceAddon}` };
     case "rolled-back":
