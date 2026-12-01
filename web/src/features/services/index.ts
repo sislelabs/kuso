@@ -17,6 +17,7 @@ export {
   useStartService,
   useDeleteService,
   useDeployImage,
+  usePromoteImage,
   usePatchService,
   useServiceBranches,
   useRuns,
@@ -56,6 +57,7 @@ export {
   runCompletedAt,
   storageClassOptions,
 } from "./api";
+export { promotableFrom } from "./promote";
 export { buildTriggerMessage } from "./buildTrigger";
 export {
   pickRollbackTarget,

@@ -14,6 +14,8 @@ import {
   cancelRun,
   createRun,
   deleteRun,
+  deployEnvImage,
+  promoteImage,
   getRun,
   deleteService,
   getDetectedEnv,
@@ -297,8 +299,23 @@ export function useDeployImage(project: string, service: string) {
   const qc = useQueryClient();
   return useMutation({
     meta: selfHandledErrors,
-    mutationFn: ({ repository, tag, force }: { repository: string; tag: string; force: boolean }) =>
-      patchService(project, service, { image: { repository, tag } }, { skipImageCheck: force }),
+    // With env, only that environment takes the image.
+    mutationFn: async ({ repository, tag, force, env }: { repository: string; tag: string; force: boolean; env?: string }): Promise<void> => {
+      if (env) await deployEnvImage(project, service, env, { repository, tag, skipImageCheck: force });
+      else await patchService(project, service, { image: { repository, tag } }, { skipImageCheck: force });
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: serviceQueryKey(project, service) });
+      qc.invalidateQueries({ queryKey: ["projects", project] });
+    },
+  });
+}
+
+export function usePromoteImage(project: string, service: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    meta: selfHandledErrors,
+    mutationFn: (body: { from: string; to?: string }) => promoteImage(project, service, body),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: serviceQueryKey(project, service) });
       qc.invalidateQueries({ queryKey: ["projects", project] });
