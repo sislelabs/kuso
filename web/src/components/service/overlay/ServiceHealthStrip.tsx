@@ -36,6 +36,8 @@ export interface ServiceHealthStripProps {
   lead?: React.ReactNode;
   // Never-run services collapse the strip into one banner.
   firstRun?: FirstRun;
+  // The builds firstRun is read from are still loading.
+  firstRunPending?: boolean;
   // A known failure's fix (Change branch, …): the banner's primary action.
   fix?: FixFirst;
   // The Deployments tab is open: its failed build row shows the reason.
@@ -72,6 +74,7 @@ function NeverRanBanner({
   service,
   env,
   firstRun,
+  firstRunPending,
   fix,
   onDeployments,
   onNavigate,
@@ -97,7 +100,13 @@ function NeverRanBanner({
     >
       <div className="min-w-0 flex-1 basis-52">
         <p className="text-sm font-medium text-[var(--text-primary)]">
-          Never deployed here · <span className={firstRun.failed ? "text-[var(--error)]" : undefined}>{neverStartedCause(firstRun).replace(/\.$/, "")}</span>
+          Never deployed here
+          {firstRunPending ? null : (
+            <>
+              {" · "}
+              <span className={firstRun.failed ? "text-[var(--error)]" : undefined}>{neverStartedCause(firstRun).replace(/\.$/, "")}</span>
+            </>
+          )}
         </p>
         {reason && !onDeployments && (
           <p className="mt-0.5 line-clamp-2 break-words text-xs text-[var(--text-secondary)]" title={reason}>
@@ -118,7 +127,7 @@ function NeverRanBanner({
             {fix.label}
           </Button>
         )}
-        {redeploy.blocked?.kind !== "image" && redeploy.blocked?.kind !== "worker" && !firstRun.building && !(fix && firstRun.failed) && (
+        {!firstRunPending && redeploy.blocked?.kind !== "image" && redeploy.blocked?.kind !== "worker" && !firstRun.building && !(fix && firstRun.failed) && (
           <Button
             size="sm"
             className="h-7 px-2.5 text-xs"
