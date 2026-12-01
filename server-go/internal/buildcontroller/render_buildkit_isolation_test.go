@@ -58,6 +58,14 @@ func runBuildkitScript(t *testing.T, c corev1.Container, dir string, tlsMounted 
 	}
 	script = strings.ReplaceAll(script, "TLSD=/tmp/buildkit-tls", "TLSD="+tlsDir)
 	script = strings.ReplaceAll(script, "/tmp/buildctl.", dir+"/buildctl.")
+	ws, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(ws, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script = strings.ReplaceAll(script, "/workspace/", ws+"/")
 	cmd := exec.Command("bash", "-ec", script)
 	cmd.Env = env
 	out, err := cmd.CombinedOutput()
