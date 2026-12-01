@@ -16,8 +16,8 @@ import (
 )
 
 type undoArgs struct {
-	Project string `json:"project" jsonschema:"project name"`
-	Service string `json:"service" jsonschema:"service short name (no project prefix)"`
+	Project string `json:"project"`
+	Service string `json:"service" jsonschema:"service short name"`
 	Confirm bool   `json:"confirm" jsonschema:"must be true to undo; without it the refusal names the change"`
 }
 
@@ -48,7 +48,15 @@ func (r revision) change() (what string, exact bool) {
 		return "", false
 	case len(snap.Patch) > 0:
 		var keys []string
-		for k := range snap.Patch {
+		for k, v := range snap.Patch {
+			// Undoing a start stops every environment, which the bare field
+			// name doesn't say.
+			switch {
+			case k == "stopped" && string(v) == "true":
+				k = "the stop (undone, every environment STARTS)"
+			case k == "stopped":
+				k = "the start (undone, every environment STOPS)"
+			}
 			keys = append(keys, k)
 		}
 		slices.Sort(keys)
@@ -62,7 +70,7 @@ func (r revision) change() (what string, exact bool) {
 func registerUndo(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "Undo config change", effect: overwrite}, &mcp.Tool{
 		Name:        "undo",
-		Description: "Take back a service's newest settings or variable change (port, command, scale, health check, image, domains, addon subscriptions, variables, secrets): the values it replaced are put back, secrets included, and every environment rolls. For a bad build use rollback. Call it without confirm to see which change it would undo. REQUIRES confirm=true. Refused in --read-only mode.",
+		Description: "Take back a service's newest settings or variable change (port, command, scale, health check, image, domains, addon subscriptions, variables, secrets): the values it replaced are put back, secrets included, and every environment rolls. For a bad build use rollback. Call it without confirm to see which change it would undo. REQUIRES confirm=true.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args undoArgs) (*mcp.CallToolResult, struct{}, error) {
 		if client.ReadOnly() {
 			return nil, struct{}{}, errors.New("kuso-mcp is running in --read-only mode; undo is refused")

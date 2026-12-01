@@ -14,8 +14,8 @@ import (
 )
 
 type manageVolumeArgs struct {
-	Project     string `json:"project" jsonschema:"project name"`
-	Service     string `json:"service" jsonschema:"service short name (no project prefix)"`
+	Project     string `json:"project"`
+	Service     string `json:"service" jsonschema:"service short name"`
 	Action      string `json:"action" jsonschema:"what to do" enum:"add,resize,remove"`
 	Name        string `json:"name" jsonschema:"volume name"`
 	MountPath   string `json:"mountPath,omitempty" jsonschema:"add: where the container sees it, e.g. /data"`
@@ -27,7 +27,7 @@ type manageVolumeArgs struct {
 func registerVolumes(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "Manage volume", effect: overwrite}, &mcp.Tool{
 		Name:        "manage_volume",
-		Description: "Add, grow or remove a persistent disk of a service (describe_project lists them). One pod can use it, so add also sets the service to a single replica; pods restart with a short gap. remove unmounts it; its data is kept on disk, and it also needs confirmName. A run does not mount volumes. REQUIRES confirm=true. Refused in --read-only mode.",
+		Description: "Add, grow or remove a persistent disk of a service (describe_project lists them). One pod can use it, so add also sets the service to a single replica; pods restart with a short gap. remove unmounts it; its data is kept on disk, and it also needs confirmName. A run does not mount volumes. REQUIRES confirm=true.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args manageVolumeArgs) (*mcp.CallToolResult, struct{}, error) {
 		if err := refuseMutation(client, "manage_volume", args.Confirm, "it changes the service's disks and restarts its pods"); err != nil {
 			return nil, struct{}{}, err

@@ -208,10 +208,11 @@ func (m *mcpServer) caller(r *http.Request) *mcpembed.Caller {
 	readOnly := claims.Scope == nil || (claims.Scope.Access != auth.AccessDeploy && claims.Scope.Access != auth.AccessFull) ||
 		r.URL.Query().Get("readonly") == "1"
 	return &mcpembed.Caller{
-		Token:     strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")),
-		ReadOnly:  readOnly,
-		Transport: &apiTransport{api: m.api, from: r, slots: m.slots},
-		OnCall:    func(c mcpembed.Call) { m.record(r.Context(), claims, c, readOnly) },
+		Token:      strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")),
+		ReadOnly:   readOnly,
+		DeployOnly: claims.Scope != nil && claims.Scope.Access == auth.AccessDeploy,
+		Transport:  &apiTransport{api: m.api, from: r, slots: m.slots},
+		OnCall:     func(c mcpembed.Call) { m.record(r.Context(), claims, c, readOnly) },
 	}
 }
 

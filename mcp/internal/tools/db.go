@@ -43,12 +43,12 @@ import (
 )
 
 type sqlTablesArgs struct {
-	Project string `json:"project" jsonschema:"project name"`
+	Project string `json:"project"`
 	Addon   string `json:"addon" jsonschema:"addon name (the datastore), e.g. db"`
 }
 
 type sqlQueryArgs struct {
-	Project string `json:"project" jsonschema:"project name"`
+	Project string `json:"project"`
 	Addon   string `json:"addon" jsonschema:"addon name (the datastore), e.g. db"`
 	Query   string `json:"query" jsonschema:"a single read-only SELECT statement; writes are rejected by the server's read-only transaction"`
 	Limit   int    `json:"limit,omitempty" jsonschema:"max rows to return (default 50, max 500)"`

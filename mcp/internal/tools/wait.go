@@ -18,7 +18,7 @@ import (
 )
 
 type waitArgs struct {
-	Project        string `json:"project" jsonschema:"project name"`
+	Project        string `json:"project"`
 	Service        string `json:"service,omitempty" jsonschema:"service short name; not needed with run"`
 	Env            string `json:"env,omitempty" jsonschema:"environment; empty = production (with build: every env the build deploys to)"`
 	Build          string `json:"build,omitempty" jsonschema:"wait for this build first, then for its pods"`

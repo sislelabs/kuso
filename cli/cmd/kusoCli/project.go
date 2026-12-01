@@ -45,23 +45,20 @@ var projectCreateCmd = &cobra.Command{
 	Short: "Create a new project",
 	Args:  cobra.ExactArgs(1),
 	Example: `  kuso project create analiz --repo https://github.com/sislelabs/analiz
-  kuso project create analiz --repo ... --branch main --previews --domain analiz.example.com`,
+  kuso project create analiz --repo ... --branch main --previews --domain analiz.example.com
+  kuso project create tools     # no repo: services run ready-made images`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
-		}
-		if projectCreateRepo == "" {
-			return fmt.Errorf("--repo is required")
 		}
 		req := kusoApi.CreateProjectRequest{
 			Name:       args[0],
 			BaseDomain: projectCreateDomain,
 			Namespace:  projectCreateNamespace,
-			DefaultRepo: &kusoApi.RepoRef{
-				URL:           projectCreateRepo,
-				DefaultBranch: projectCreateBranch,
-			},
-			Previews: &kusoApi.PreviewsSettings{Enabled: projectCreatePreviews},
+			Previews:   &kusoApi.PreviewsSettings{Enabled: projectCreatePreviews},
+		}
+		if projectCreateRepo != "" {
+			req.DefaultRepo = &kusoApi.RepoRef{URL: projectCreateRepo, DefaultBranch: projectCreateBranch}
 		}
 		if projectCreateInstallationID > 0 {
 			req.GitHub = &kusoApi.GitHubInstallationRef{InstallationID: projectCreateInstallationID}
@@ -2134,7 +2131,7 @@ func init() {
 	rootCmd.AddCommand(projectCmd)
 
 	projectCmd.AddCommand(projectCreateCmd)
-	projectCreateCmd.Flags().StringVar(&projectCreateRepo, "repo", "", "git repo URL (required)")
+	projectCreateCmd.Flags().StringVar(&projectCreateRepo, "repo", "", "git repo URL; leave out for a project of image services")
 	projectCreateCmd.Flags().Int64Var(&projectCreateInstallationID, "github-installation", 0, "GitHub App installation id (use 'kuso github installations' to list)")
 	projectCreateCmd.Flags().StringVar(&projectCreateBranch, "branch", "main", "default branch")
 	projectCreateCmd.Flags().StringVar(&projectCreateDomain, "domain", "", "base domain (services get <name>.<this>)")

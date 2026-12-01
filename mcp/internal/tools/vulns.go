@@ -18,7 +18,7 @@ import (
 )
 
 type vulnsArgs struct {
-	Project  string `json:"project" jsonschema:"project name"`
+	Project  string `json:"project"`
 	Service  string `json:"service,omitempty" jsonschema:"service short name; set exactly one of service or addon"`
 	Addon    string `json:"addon,omitempty" jsonschema:"addon name; set exactly one of service or addon"`
 	Env      string `json:"env,omitempty" jsonschema:"service environment; empty = production (services only)"`

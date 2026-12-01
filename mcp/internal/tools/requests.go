@@ -15,7 +15,7 @@ import (
 )
 
 type requestsArgs struct {
-	Project  string `json:"project" jsonschema:"project name"`
+	Project  string `json:"project"`
 	Service  string `json:"service,omitempty" jsonschema:"service short name; empty = the whole project"`
 	Env      string `json:"env,omitempty" jsonschema:"environment; empty = every one"`
 	Status   string `json:"status,omitempty" jsonschema:"e.g. 500, 5xx or 4xx"`

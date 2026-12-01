@@ -25,6 +25,10 @@ type Config struct {
 	// ReadOnly disables tools that mutate state when true.
 	ReadOnly bool
 
+	// DeployOnly: the token may deploy and otherwise read, so only those
+	// tools are offered.
+	DeployOnly bool
+
 	// Transport carries the API calls. nil is the network.
 	Transport http.RoundTripper
 }
