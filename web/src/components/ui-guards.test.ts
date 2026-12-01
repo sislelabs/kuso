@@ -41,6 +41,29 @@ describe("form fields", () => {
     expect(out).toEqual([]);
   });
 
+  // A native checkbox or radio that is drawn over has to be drawn with the
+  // same 3:1 edge, unchecked included (WCAG 1.4.11).
+  it("hidden natively are redrawn with --border-control", () => {
+    const out: string[] = [];
+    for (const f of files) {
+      walk(f.sf, (n) => {
+        if (!ts.isJsxOpeningElement(n) && !ts.isJsxSelfClosingElement(n)) return;
+        if (n.tagName.getText() !== "input" || !/checkbox|radio/.test(attr(n, "type"))) return;
+        if (!/sr-only|opacity-0|appearance-none|\bhidden\b/.test(attr(n, "className"))) return;
+        let edge = false;
+        for (let p: ts.Node = n.parent; p && !edge; p = p.parent) {
+          if (!ts.isJsxElement(p)) continue;
+          walk(p, (c) => {
+            if ((ts.isJsxOpeningElement(c) || ts.isJsxSelfClosingElement(c)) && attr(c, "aria-hidden") && /border-(\[var\(--border-control\)\]|control)/.test(attr(c, "className"))) edge = true;
+          });
+          if (p.openingElement.tagName.getText() === "label") break;
+        }
+        if (!edge) out.push(at(f, n));
+      });
+    }
+    expect(out).toEqual([]);
+  });
+
   // A validation message belongs next to its field (useFieldErrors), not in
   // a toast: `if (bad) { toast.error(…); return; }`.
   it("don't report validation in a toast", () => {

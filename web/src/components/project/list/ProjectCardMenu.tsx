@@ -110,11 +110,14 @@ export function ProjectCardMenu({ model, actions }: { model: ProjectCardModel; a
           }}
         >
           <FolderPlus aria-hidden className="ml-1 h-3.5 w-3.5 shrink-0 text-[var(--text-tertiary)]" />
+          <label htmlFor="new-folder-name" className="shrink-0 text-[13px] text-[var(--text-secondary)]">
+            New folder
+          </label>
           <input
+            id="new-folder-name"
             value={newFolder}
             onChange={(e) => setNewFolder(e.target.value)}
-            placeholder="New folder name"
-            aria-label="New folder name"
+            placeholder="Name"
             maxLength={60}
             className="h-7 min-w-0 flex-1 rounded-md border bg-[var(--bg-primary)] px-2 text-[13px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-tertiary)] focus:border-[var(--ring)]"
           />

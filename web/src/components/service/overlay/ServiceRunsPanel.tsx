@@ -6,6 +6,7 @@
 // failed/cancelled with the same colour family so the tabs read
 // consistently.
 
+import { Labeled } from "@/components/ui/labeled";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { useState } from "react";
 import { useCanOnProject, Perms } from "@/features/auth";
@@ -236,17 +237,17 @@ function NewRunComposer({ project, service, env }: { project: string; service: s
               ["memLimit", "Memory limit", "1Gi"],
             ] as const
           ).map(([key, label, ph]) => (
-            <input
-              key={key}
-              value={res[key]}
-              onChange={(e) => setRes((r) => ({ ...r, [key]: e.target.value }))}
-              placeholder={`${label} · ${ph}`}
-              aria-label={label}
-              spellCheck={false}
-              className="rounded-md border bg-[var(--bg-primary)] px-2 py-1 font-mono text-xs aria-invalid:border-[var(--danger)]"
-              {...(f.message("resources")?.toLowerCase().startsWith(label.toLowerCase()) ? f.field("resources") : {})}
-              onInput={() => f.clear("resources")}
-            />
+            <Labeled label={label} key={key}>
+              <input
+                value={res[key]}
+                onChange={(e) => setRes((r) => ({ ...r, [key]: e.target.value }))}
+                placeholder={`e.g. ${ph}`}
+                spellCheck={false}
+                className="rounded-md border bg-[var(--bg-primary)] px-2 py-1 font-mono text-xs aria-invalid:border-[var(--danger)]"
+                {...(f.message("resources")?.toLowerCase().startsWith(label.toLowerCase()) ? f.field("resources") : {})}
+                onInput={() => f.clear("resources")}
+              />
+            </Labeled>
           ))}
         </div>
         <FieldError {...f.error("resources")} />

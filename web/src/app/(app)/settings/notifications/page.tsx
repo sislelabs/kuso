@@ -1,5 +1,6 @@
 "use client";
 
+import { Labeled } from "@/components/ui/labeled";
 import { Switch } from "@/components/ui/switch";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { useEffect, useState } from "react";
@@ -1270,17 +1271,18 @@ function MentionPicker({
           </button>
         ))}
         {isRole && (
-          <input
-            value={roleID}
-            onChange={(e) => onChange("role:" + e.target.value)}
-            aria-label="Role ID"
-            placeholder="role ID"
-            className="mt-1 h-7 w-full rounded-sm border bg-[var(--bg-primary)] px-2 font-mono text-xs"
-            spellCheck={false}
-            // Keep clicks/keystrokes in the input from bubbling to the
-            // option buttons; the popover itself stays open regardless.
-            onClick={(e) => e.stopPropagation()}
-          />
+          <Labeled label="Role ID" className="mt-1">
+            <input
+              value={roleID}
+              onChange={(e) => onChange("role:" + e.target.value)}
+              placeholder="e.g. 1178…"
+              className="h-7 w-full rounded-sm border bg-[var(--bg-primary)] px-2 font-mono text-xs"
+              spellCheck={false}
+              // Keep clicks/keystrokes in the input from bubbling to the
+              // option buttons; the popover itself stays open regardless.
+              onClick={(e) => e.stopPropagation()}
+            />
+          </Labeled>
         )}
       </PopoverContent>
     </Popover>

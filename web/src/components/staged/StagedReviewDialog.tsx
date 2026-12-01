@@ -4,6 +4,7 @@ import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { AlertTriangle, Check, CircleAlert, Loader2, RotateCw, X } from "lucide-react";
+import { Labeled } from "@/components/ui/labeled";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -420,17 +421,18 @@ export function StagedReviewDialog({
             </p>
           </div>
         )}
-        <footer className="flex flex-col gap-2 border-t border-[var(--border-subtle)] px-5 py-3 sm:flex-row sm:items-center">
-          <Input
-            ref={noteRef}
-            value={message}
-            onChange={(e) => setMessage(e.target.value)}
-            placeholder="Note for the audit log (optional)"
-            aria-label="Note for the audit log"
-            maxLength={200}
-            className="h-8 flex-1 text-[13px]"
-            disabled={busy}
-          />
+        <footer className="flex flex-col gap-2 border-t border-[var(--border-subtle)] px-5 py-3 sm:flex-row sm:items-end">
+          <Labeled label="Note for the audit log" optional className="flex-1">
+            <Input
+              ref={noteRef}
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              placeholder="Why this change"
+              maxLength={200}
+              className="h-8 text-[13px]"
+              disabled={busy}
+            />
+          </Labeled>
           <div className="flex justify-end gap-2">
             <Button
               variant="ghost"
