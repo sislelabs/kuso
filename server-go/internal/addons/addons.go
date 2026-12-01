@@ -737,7 +737,7 @@ func (s *Service) Add(ctx context.Context, project string, req CreateAddonReques
 	// Clones, restored copies and held addons are not fanned out; see below.
 	var owed *pendingMounts
 	if addon.Labels[kube.LabelEnv] == "" && addon.AutoMounts() {
-		if owed, err = s.oweMounts(ctx, project); err != nil {
+		if owed, err = s.owe(ctx, project, pendingMounts{Added: []string{ShortName(project, fqn)}}); err != nil {
 			s.cleanupAddSideEffects(ctx, ns, fqn, project, req, createdInstanceDB)
 			return nil, err
 		}
