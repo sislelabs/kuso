@@ -97,6 +97,11 @@ func TestGrants_AddListRemove_HappyPath(t *testing.T) {
 		t.Fatalf("add grant: bad response %s (err %v)", rr.Body.String(), err)
 	}
 
+	// Granting doesn't sign alice out.
+	if wm, err := d.UserTokenWatermark(context.Background(), "alice"); err != nil || !wm.IsZero() {
+		t.Errorf("a grant ended alice's sessions (watermark %v, %v)", wm, err)
+	}
+
 	// List shows it.
 	rr = do(t, r, http.MethodGet, "/api/projects/p1/grants", admin, "")
 	if rr.Code != http.StatusOK {
@@ -116,6 +121,9 @@ func TestGrants_AddListRemove_HappyPath(t *testing.T) {
 	rr = do(t, r, http.MethodDelete, "/api/projects/p1/grants/"+added.ID, admin, "")
 	if rr.Code != http.StatusNoContent {
 		t.Fatalf("remove grant: code=%d body=%s", rr.Code, rr.Body.String())
+	}
+	if ten, err := d.ListUserTenancyCached(context.Background(), "alice"); err != nil || len(ten.ProjectMemberships) != 0 {
+		t.Errorf("access outlived its grant: %+v %v", ten, err)
 	}
 	rr = do(t, r, http.MethodGet, "/api/projects/p1/grants", admin, "")
 	_ = json.Unmarshal(rr.Body.Bytes(), &listed)

@@ -335,13 +335,15 @@ func (h *InvitesHandler) Revoke(w http.ResponseWriter, r *http.Request) {
 // admin-only fields (createdBy, internal IDs) — only what's needed
 // to render "you've been invited to <group>".
 type inviteSummary struct {
-	Token        string  `json:"token"`
-	GroupID      string  `json:"groupId,omitempty"`
-	GroupName    string  `json:"groupName,omitempty"`
-	InstanceRole string  `json:"instanceRole,omitempty"`
-	ExpiresAt    *string `json:"expiresAt,omitempty"`
-	UsesLeft     int     `json:"usesLeft"`
-	Note         string  `json:"note,omitempty"`
+	Token        string `json:"token"`
+	GroupID      string `json:"groupId,omitempty"`
+	GroupName    string `json:"groupName,omitempty"`
+	InstanceRole string `json:"instanceRole,omitempty"`
+	// Projects the invite grants, live once redeemed.
+	Projects  []db.InviteProject `json:"projects,omitempty"`
+	ExpiresAt *string            `json:"expiresAt,omitempty"`
+	UsesLeft  int                `json:"usesLeft"`
+	Note      string             `json:"note,omitempty"`
 }
 
 func (h *InvitesHandler) Lookup(w http.ResponseWriter, r *http.Request) {
@@ -384,6 +386,9 @@ func (h *InvitesHandler) Lookup(w http.ResponseWriter, r *http.Request) {
 	}
 	if inv.InstanceRole.Valid {
 		out.InstanceRole = inv.InstanceRole.String
+	}
+	if out.Projects, err = h.DB.InviteProjects(ctx, inv.ID); err != nil {
+		h.Logger.Warn("lookup invite: projects", "err", err)
 	}
 	if inv.ExpiresAt.Valid {
 		s := inv.ExpiresAt.Time.UTC().Format(time.RFC3339)
@@ -473,7 +478,7 @@ func (h *InvitesHandler) RedeemLocal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	jwt, err := h.signFor(ctx, id, "local")
+	jwt, cookieMaxAge, err := h.signFor(ctx, id, "local")
 	if err != nil {
 		h.Logger.Error("invite: sign jwt", "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal")
@@ -483,6 +488,8 @@ func (h *InvitesHandler) RedeemLocal(w http.ResponseWriter, r *http.Request) {
 	if err := h.DB.UpdateUserLogin(ctx, id, clientIP(r), time.Now()); err != nil {
 		h.Logger.Warn("invite: record login", "err", err, "user", id)
 	}
+	// The dashboard's session is the cookie, as after a login.
+	auth.SetSessionCookie(w, r, jwt, cookieMaxAge)
 	writeJSON(w, http.StatusOK, redeemLocalResponse{AccessToken: jwt})
 }
 
@@ -533,7 +540,7 @@ func (h *InvitesHandler) RedeemOAuthStart(w http.ResponseWriter, r *http.Request
 
 // ---------- helpers ----------
 
-func (h *InvitesHandler) signFor(ctx context.Context, userID, strategy string) (string, error) {
+func (h *InvitesHandler) signFor(ctx context.Context, userID, strategy string) (string, int, error) {
 	roleName, _ := h.DB.UserRoleName(ctx, userID)
 	if roleName == "" {
 		roleName = "none"
@@ -562,9 +569,9 @@ func (h *InvitesHandler) signFor(ctx context.Context, userID, strategy string) (
 	}
 	user, err := h.DB.FindUserByID(ctx, userID)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
-	return h.Issuer.Sign(auth.Claims{
+	return signSessionToken(ctx, h.DB, h.Issuer, auth.Claims{
 		UserID: user.ID, Username: user.Username, Role: roleName,
 		UserGroups: groups, Permissions: perms, Strategy: strategy,
 	})
