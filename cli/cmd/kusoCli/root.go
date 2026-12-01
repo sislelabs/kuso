@@ -118,8 +118,10 @@ func envAPIURL() string {
 // instance name == host, as the MCP server does); with no match we send
 // no token rather than leak the current instance's JWT to another host.
 func resolveToken() string {
-	if tok := strings.TrimSpace(os.Getenv("KUSO_TOKEN")); tok != "" {
-		return tok
+	// Set but empty is a CI secret that isn't there, not a wish to act as
+	// whoever logged in on this machine.
+	if tok, set := os.LookupEnv("KUSO_TOKEN"); set {
+		return strings.TrimSpace(tok)
 	}
 	if credentialsConfig == nil {
 		return ""
@@ -180,6 +182,9 @@ func Execute() {
 	// 'kuso login' first". The diagnostic tool actively disagreed with
 	// the thing it was diagnosing.
 	tok := resolveToken()
+	if v, set := os.LookupEnv("KUSO_TOKEN"); set && strings.TrimSpace(v) == "" {
+		fmt.Fprintln(os.Stderr, "warning: KUSO_TOKEN is set but empty, so no token is sent; unset it to use the saved login")
+	}
 	// KUSO_API_URL likewise lets a headless caller point at an instance
 	// without a prior `kuso remote add`; the saved instance still wins
 	// when the env var is unset.

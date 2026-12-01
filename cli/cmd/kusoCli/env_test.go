@@ -394,7 +394,7 @@ func TestEnvUnset_MissingServiceErrors(t *testing.T) {
 	}
 }
 
-func TestEnvUnset_MissingKeyOnExistingServiceIsNotAnError(t *testing.T) {
+func TestEnvUnset_MissingKeyIsAnErrorLikeSecretUnset(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodDelete {
 			w.WriteHeader(http.StatusNotFound)
@@ -411,7 +411,7 @@ func TestEnvUnset_MissingKeyOnExistingServiceIsNotAnError(t *testing.T) {
 	envUnsetYes = true
 	t.Cleanup(func() { envUnsetYes = origYes })
 
-	if err := envUnsetCmd.RunE(envUnsetCmd, []string{"alpha", "web", "KEY"}); err != nil {
-		t.Fatalf("missing key should stay idempotent, got %v", err)
+	if err := envUnsetCmd.RunE(envUnsetCmd, []string{"alpha", "web", "KEY"}); err == nil || !strings.Contains(err.Error(), "not set") {
+		t.Fatalf("got %v", err)
 	}
 }

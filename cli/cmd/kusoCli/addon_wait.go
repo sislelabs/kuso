@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/go-resty/resty/v2"
+	"github.com/spf13/cobra"
 )
 
 // waitAddonLive blocks until the addon has been up for two polls in a row.
@@ -45,4 +47,26 @@ func waitAddonLive(project, addon string, timeout time.Duration) error {
 		return &rolloutError{state: "timeout", msg: fmt.Sprintf("%s/%s after %s: %s", project, addon, timeout, last)}
 	}
 	return err
+}
+
+var (
+	addonWait        bool
+	addonWaitTimeout time.Duration
+)
+
+func addAddonWait(c *cobra.Command) {
+	c.Flags().BoolVar(&addonWait, "wait", false, "block until the addon is up")
+	c.Flags().DurationVar(&addonWaitTimeout, "wait-timeout", 10*time.Minute, "with --wait, how long to wait")
+}
+
+func waitAddonIfAsked(project, addon string) error {
+	if !addonWait {
+		return nil
+	}
+	addon = strings.TrimPrefix(addon, project+"-")
+	if err := waitAddonLive(project, addon, addonWaitTimeout); err != nil {
+		return err
+	}
+	fmt.Printf("addon %s/%s is up\n", project, addon)
+	return nil
 }

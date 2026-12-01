@@ -306,6 +306,12 @@ func (s *Service) recordEnvImage(ctx context.Context, scope *revisionScope, proj
 	}
 	scope.record(ctx, project, "environment", strings.TrimPrefix(cur.Name, project+"-"),
 		fmt.Sprintf("env %s: image %s → %s", group, before, img.TagRef()), snap)
+	// The service's own image moved with it, so its history says so too.
+	if primaryEnv(cur) {
+		snap.Informational = true
+		scope.record(ctx, project, "service", strings.TrimPrefix(cur.Spec.Service, project+"-"),
+			fmt.Sprintf("image %s → %s (%s)", before, img.TagRef(), group), snap)
+	}
 }
 
 // primaryEnv is the env a service's own image belongs to: production, or an

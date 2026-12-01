@@ -412,7 +412,9 @@ func updateWithRetryAs[T any](
 	mutate func(*T) error,
 ) (*T, error) {
 	var out T
+	var refused error
 	err := retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+		refused = nil
 		raw, gerr := c.Dynamic.Resource(gvr).Namespace(namespace).Get(ctx, name, metav1.GetOptions{})
 		if gerr != nil {
 			return fmt.Errorf("kube: get %s/%s in %q: %w", gvr.Resource, name, namespace, gerr)
@@ -427,6 +429,7 @@ func updateWithRetryAs[T any](
 		}
 		if merr := mutate(latest); merr != nil {
 			// Don't retry — the callback decided this op is done.
+			refused = merr
 			return merr
 		}
 		u, terr := toUnstructured(latest, gvr, kind)
@@ -445,6 +448,9 @@ func updateWithRetryAs[T any](
 		}
 		return fromUnstructured(updated, &out)
 	})
+	if err != nil && refused != nil {
+		return nil, refused // its own words, not this function's
+	}
 	if err != nil {
 		return nil, fmt.Errorf("kube: update with retry %s/%s in %q: %w", gvr.Resource, name, namespace, err)
 	}

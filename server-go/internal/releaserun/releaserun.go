@@ -617,6 +617,9 @@ func (r *Runner) poll(ctx context.Context, ns, jobName string, timeout time.Dura
 						return res, nil
 					}
 					res := Result{Outcome: OutcomeFailed, JobName: jobName, Message: c.Message}
+					if code := r.exitCode(ctx, ns, jobName); code != 0 {
+						res.ExitCode, res.Message = code, fmt.Sprintf("the command exited with code %d", code)
+					}
 					res.LogTail, res.LogTailLong = r.logTail(ctx, ns, jobName)
 					return res, nil
 				}
@@ -675,6 +678,28 @@ func (r *Runner) Logs(ctx context.Context, ns, envName, repository, imageTag str
 		}
 	}
 	return b.String(), nil
+}
+
+// exitCode is how the release command ended, 0 when its pod is gone or never
+// ran it.
+func (r *Runner) exitCode(ctx context.Context, ns, jobName string) int32 {
+	if r.Kube == nil || r.Kube.Clientset == nil {
+		return 0
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	pods, err := r.Kube.Clientset.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{LabelSelector: "job-name=" + jobName})
+	if err != nil {
+		return 0
+	}
+	for i := range pods.Items {
+		for _, cs := range pods.Items[i].Status.ContainerStatuses {
+			if cs.Name == "release" && cs.State.Terminated != nil {
+				return cs.State.Terminated.ExitCode
+			}
+		}
+	}
+	return 0
 }
 
 // logTail returns the last logTailLines (short) and logTailLongLines
