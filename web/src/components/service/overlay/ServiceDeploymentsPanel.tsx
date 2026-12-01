@@ -119,9 +119,9 @@ export function ServiceDeploymentsPanel({ project, service, env, url, onNavigate
   const proj = useProject(project);
   const gh = useSetupStatus();
   const isImage = svc.data?.spec.runtime === "image";
-  const canDeploy = useCanOnProject(project, Perms.ServicesWrite);
-  const canSeeClusterEvents = useCan(Perms.SettingsAdmin);
   const group = envGroupName(env);
+  const canDeploy = useCanOnProject(project, Perms.ServicesWrite, group);
+  const canSeeClusterEvents = useCan(Perms.SettingsAdmin);
   const repoUrl = svc.data?.spec.repo?.url || proj.data?.project.spec.defaultRepo?.url;
 
   const uptime = useProjectUptime(project);

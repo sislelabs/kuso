@@ -25,6 +25,11 @@ export interface LoginResponse {
   access_token: string;
 }
 
+export interface EnvironmentRole {
+  role: "admin" | "editor" | "viewer";
+  environments: string[];
+}
+
 export interface UserProfile {
   id: string;
   username: string;
@@ -46,4 +51,6 @@ export interface UserProfile {
   // role there. Empty/absent for ungranted projects. Irrelevant when
   // adminAll is true.
   projectRoles?: Record<string, "admin" | "editor" | "viewer">;
+  // Roles held only on some environments of a project.
+  projectEnvironments?: Record<string, EnvironmentRole[]>;
 }

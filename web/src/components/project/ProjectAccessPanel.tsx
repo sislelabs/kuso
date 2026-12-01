@@ -10,6 +10,7 @@ import { toastError } from "@/lib/errors";
 import { X, Users as UsersIcon, User as UserIcon, ChevronRight, UserPlus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { EnvLimitSelect } from "@/components/users/EnvLimitSelect";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
 
@@ -28,6 +29,8 @@ interface Grant {
   userId?: string;
   groupId?: string;
   roleOverride: ProjectRole;
+  // Absent on servers without environment limits.
+  environments?: string[];
 }
 
 interface UserRow {
@@ -104,7 +107,11 @@ export function ProjectAccessPanel({ project }: { project: string }) {
     mutationFn: (g: Grant) =>
       api(`/api/projects/${encodeURIComponent(project)}/grants`, {
         method: "POST",
-        body: g.kind === "user" ? { userId: g.userId, role: g.roleOverride } : { groupId: g.groupId, role: g.roleOverride },
+        body: {
+          ...(g.kind === "user" ? { userId: g.userId } : { groupId: g.groupId }),
+          role: g.roleOverride,
+          environments: g.environments,
+        },
       }),
     onSuccess: invalidate,
     onError: (e) => toastError(e, "Update failed"),
@@ -163,6 +170,7 @@ export function ProjectAccessPanel({ project }: { project: string }) {
                 grant={g}
                 label={g.kind === "group" ? groupName(g.groupId) : userName(g.userId)}
                 onRoleChange={(role) => setOverride.mutate({ ...g, roleOverride: role })}
+                onEnvironmentsChange={(environments) => setOverride.mutate({ ...g, environments })}
                 onRemove={() =>
                   setConfirmRemove({
                     id: g.id,
@@ -201,7 +209,9 @@ export function ProjectAccessPanel({ project }: { project: string }) {
         Override sets the role on <span className="text-[var(--text-secondary)]">this</span>{" "}
         project. &ldquo;inherit&rdquo; uses the grantee&apos;s instance role (viewer if they
         have none). Reading env values, opening a pod shell, the SQL browser, project export,
-        and triggering runs are admin-only regardless of override.
+        and triggering runs are admin-only regardless of override. A grant limited to some
+        environments applies its role only to them: production, service settings, domains,
+        crons and shared secrets stay read-only. Instance admins are never limited.
       </p>
     </div>
   );
@@ -221,11 +231,13 @@ function GrantRow({
   grant,
   label,
   onRoleChange,
+  onEnvironmentsChange,
   onRemove,
 }: {
   grant: Grant;
   label: string;
   onRoleChange: (role: ProjectRole) => void;
+  onEnvironmentsChange: (environments: string[]) => void;
   onRemove: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -245,7 +257,7 @@ function GrantRow({
 
   return (
     <li className="border-b border-[var(--border-subtle)] last:border-b-0">
-      <div className="grid grid-cols-[1fr_180px_28px] items-center gap-2 px-3 py-1.5">
+      <div className="flex flex-wrap items-center gap-2 px-3 py-1.5 [&>:first-child]:min-w-32 [&>:first-child]:flex-1">
         {isGroup ? (
           <button
             type="button"
@@ -276,7 +288,7 @@ function GrantRow({
           value={grant.roleOverride}
           onChange={(e) => onRoleChange(e.target.value as ProjectRole)}
           className="font-mono"
-          wrapperClassName="w-auto"
+          wrapperClassName="w-44"
         >
           {OVERRIDE_OPTIONS.map((o) => (
             <option key={o.value} value={o.value}>
@@ -284,6 +296,15 @@ function GrantRow({
             </option>
           ))}
         </Select>
+        {grant.environments && (
+          <EnvLimitSelect
+            project={grant.project}
+            className="w-44"
+            label={`Environments of this project for ${label}`}
+            value={grant.environments}
+            onChange={onEnvironmentsChange}
+          />
+        )}
         <button
           type="button"
           onClick={onRemove}

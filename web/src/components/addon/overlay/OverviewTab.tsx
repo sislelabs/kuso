@@ -1,5 +1,6 @@
 "use client";
 
+import { ENV_GROUP_LABEL } from "@/lib/env-group";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Copy, Eye, EyeOff } from "lucide-react";
@@ -66,7 +67,7 @@ export function OverviewTab({
 }) {
   const health = useAddonHealth(project, addon, cr);
   const broken = addonHasPods(cr) && (health.status.tone === "danger" || health.status.tone === "warning");
-  const canReadSecrets = useCanOnProject(project, Perms.SecretsRead);
+  const canReadSecrets = useCanOnProject(project, Perms.SecretsRead, cr?.metadata.labels?.[ENV_GROUP_LABEL] ?? "");
   // The connection secret is provisioned async by the operator; it can
   // take a few seconds after the addon is created. Refetch slowly when
   // it isn't ready yet so the panel auto-fills.
