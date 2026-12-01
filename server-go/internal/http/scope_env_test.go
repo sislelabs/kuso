@@ -424,6 +424,8 @@ var envReachable = []struct{ method, path, body string }{
 	{"GET", "/api/projects/alpha/addons/db-qa/secret", ""},
 	{"GET", "/ws/projects/alpha/addons/db-qa/portforward", ""},
 	{"GET", svcPath + "web/envs/qa/resolved", ""},
+	{"GET", svcPath + "web/envs/qa/serving-revert", ""},
+	{"POST", svcPath + "web/envs/qa/serving-revert", `{"token":"x"}`},
 	{"PUT", svcPath + "web/envs/qa/image", `{"tag":"v2"}`},
 	{"PUT", svcPath + "web/envs/staging/image", `{"tag":"v2"}`},
 	{"POST", svcPath + "web/promote", `{"from":"staging","to":"qa"}`},

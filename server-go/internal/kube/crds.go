@@ -461,7 +461,21 @@ func (c *Client) UpdateKusoServiceWithRetry(ctx context.Context, namespace, name
 		if err := ServiceWritable(s); err != nil {
 			return err
 		}
-		return mutate(s)
+		raw, err := json.Marshal(s)
+		if err != nil {
+			return err
+		}
+		if err := mutate(s); err != nil {
+			return err
+		}
+		var before KusoService
+		if err := json.Unmarshal(raw, &before); err != nil {
+			return err
+		}
+		if ServiceConfigHash(before.Spec) != ServiceConfigHash(s.Spec) {
+			c.keepServiceConfig(ctx, &before)
+		}
+		return nil
 	})
 }
 
@@ -621,6 +635,11 @@ func (c *Client) CreateKusoEnvironment(ctx context.Context, namespace string, e 
 	e.Spec.DisableServiceLinks = true
 	if e.Spec.EphemeralStorageLimit == "" {
 		e.Spec.EphemeralStorageLimit = DefaultEphemeralStorageLimit
+	}
+	if e.Spec.Service != "" {
+		if svc, err := c.GetKusoService(ctx, namespace, e.Spec.Service); err == nil {
+			e.Spec.ServiceConfig = ServiceConfigHash(svc.Spec)
+		}
 	}
 	return create[KusoEnvironment](ctx, c, GVREnvironments, "KusoEnvironment", namespace, e)
 }

@@ -102,6 +102,8 @@ type ProjectsAPI interface {
 	DeployEnvImage(ctx context.Context, project, service, env string, req projects.DeployImageRequest) (*projects.DeployImageResult, error)
 	FollowServiceImage(ctx context.Context, project, service, env string) (*projects.DeployImageResult, error)
 	PromoteImage(ctx context.Context, project, service string, req projects.PromoteRequest) (*projects.DeployImageResult, error)
+	PlanServingRevert(ctx context.Context, project, service, env string) (*projects.ServingRevert, error)
+	ApplyServingRevert(ctx context.Context, project, service, env, token string) (*projects.ServingRevert, error)
 	GetPreviewPassword(ctx context.Context, project string) (*projects.PreviewPassword, error)
 	SetPreviewPassword(ctx context.Context, project string, req projects.SetEnvPasswordRequest) (*projects.SetEnvPasswordResult, error)
 	ClearPreviewPassword(ctx context.Context, project string) error

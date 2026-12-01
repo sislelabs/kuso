@@ -372,6 +372,8 @@ func (h *ProjectsHandler) Mount(r chi.Router) {
 	r.Put("/api/projects/{project}/services/{service}/envs/{env}/image", h.DeployEnvImage)
 	r.Delete("/api/projects/{project}/services/{service}/envs/{env}/image", h.FollowServiceImage)
 	r.Post("/api/projects/{project}/services/{service}/promote", h.PromoteImage)
+	r.Get("/api/projects/{project}/services/{service}/envs/{env}/serving-revert", h.PreviewServingRevert)
+	r.Post("/api/projects/{project}/services/{service}/envs/{env}/serving-revert", h.ApplyServingRevert)
 	r.Get("/api/projects/{project}/services/{service}/envs/{env}/resolved", h.GetResolvedEnv)
 	r.Put("/api/projects/{project}/services/{service}/envs/{env}/password", h.SetEnvPassword)
 	r.Delete("/api/projects/{project}/services/{service}/envs/{env}/password", h.ClearEnvPassword)

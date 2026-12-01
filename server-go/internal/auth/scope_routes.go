@@ -83,6 +83,8 @@ var scopedRoutes = map[string]Access{
 	"GET /api/projects/{project}/services/{service}/envs/{env}/domains/status":    AccessRead,
 	"GET /api/projects/{project}/services/{service}/envs/{env}/access":            AccessRead,
 	"GET /api/projects/{project}/services/{service}/envs/{env}/resolved":          AccessFull,
+	"GET /api/projects/{project}/services/{service}/envs/{env}/serving-revert":    AccessFull,
+	"POST /api/projects/{project}/services/{service}/envs/{env}/serving-revert":   AccessFull,
 	"GET /api/projects/{project}/services/{service}/vulns":                        AccessRead,
 	"GET /api/projects/{project}/services/{service}/vulns/policy":                 AccessRead,
 	"GET /api/projects/{project}/services/{service}/vulns/ignores":                AccessRead,

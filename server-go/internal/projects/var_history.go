@@ -665,6 +665,7 @@ func (s *Service) writeManagedSecretKeys(ctx context.Context, u *VarUndo, cur ma
 	service := shortServiceName(u.project, u.service)
 	name := kube.ServiceSecretName(u.project, service)
 	secrets := s.Kube.Clientset.CoreV1().Secrets(u.ns)
+	s.Kube.KeepSecretValues(ctx, u.ns, u.project, service)
 	return retry.RetryOnConflict(retry.DefaultBackoff, func() error {
 		sec, err := secrets.Get(ctx, name, metav1.GetOptions{})
 		missing := apierrors.IsNotFound(err)
