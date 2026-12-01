@@ -1621,7 +1621,8 @@ func (h *ProjectsHandler) PatchService(w http.ResponseWriter, r *http.Request) {
 			h.fail(w, "patch service", err)
 			return
 		}
-		if f := projects.ExecPatchFields(&cur.Spec, proj.Spec.DefaultRepo, req); len(f) > 0 {
+		f := append(projects.ExecPatchFields(&cur.Spec, proj.Spec.DefaultRepo, req), projects.VolumeExecFields(ctx, h.Kube, cur, req.Volumes)...)
+		if len(f) > 0 {
 			refuseExecFields(w, f)
 			return
 		}
@@ -1821,6 +1822,7 @@ func (h *ProjectsHandler) ApplyServiceChanges(w http.ResponseWriter, r *http.Req
 				return
 			}
 			fields = append(projects.ExecPatchFields(&cur.Spec, proj.Spec.DefaultRepo, *req.Patch), fields...)
+			fields = append(fields, projects.VolumeExecFields(ctx, h.Kube, cur, req.Patch.Volumes)...)
 		}
 		if len(fields) > 0 {
 			refuseExecFields(w, fields)
