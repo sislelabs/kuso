@@ -23,9 +23,8 @@ package handlers
 // Wire protocol: raw binary frames in both directions. WS binary →
 // pod stdin (the TCP byte stream). Pod stdout → WS binary.
 //
-// Admin-gated: addon port-forward is a privileged capability (it
-// hands the caller a direct TCP channel to a managed database). The
-// CLI/UI ALSO gate this; the server enforces independently.
+// Who may open one is decided by addonTunnels, on connect and while the
+// stream is open.
 
 import (
 	"context"
@@ -64,6 +63,9 @@ type PortForwardWSHandler struct {
 	DB     *db.DB
 	Audit  *audit.Service
 	Logger *slog.Logger
+	// Production is projects.Service.ProductionAddons. Nil leaves tunnels to
+	// admins.
+	Production func(ctx context.Context, project string) (map[string]bool, error)
 
 	// Per-user concurrency cap. A misbehaving CLI must not open
 	// unbounded port-forward streams against the kube apiserver.
@@ -76,8 +78,11 @@ type PortForwardWSHandler struct {
 const maxPortForwardsPerUser = 64
 
 // Mount registers the route on the public router (the WS handler
-// rolls its own JWT + admin gate, like the logs/terminal WS).
+// rolls its own JWT + access gate, like the logs/terminal WS).
 func (h *PortForwardWSHandler) Mount(r chi.Router) {
+	if h.Production != nil {
+		h.Production = cachedProductionAddons(h.Production)
+	}
 	r.Get("/ws/projects/{project}/addons/{addon}/portforward", h.PortForward)
 }
 
@@ -88,10 +93,24 @@ func (h *PortForwardWSHandler) PortForward(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	// Admin-only: a port-forward to a database is a strictly
-	// elevated capability — not even the deployer role gets one.
-	if !auth.Has(claims.Permissions, auth.PermSettingsAdmin) {
-		writeErr(w, http.StatusForbidden, "forbidden: addon port-forward requires settings:admin")
+	r = r.WithContext(auth.ContextWithClaims(r.Context(), claims))
+	project := chi.URLParam(r, "project")
+	addon := chi.URLParam(r, "addon")
+	homeNS := ""
+	if h.Svc != nil {
+		homeNS = h.Svc.Namespace
+	}
+	tunnels := &addonTunnels{Kube: h.Kube, Namespace: homeNS, DB: h.DB, Production: h.Production}
+	actx, acancel := context.WithTimeout(r.Context(), 10*time.Second)
+	err := checkEnvScope(actx, claims, project, addonEnvTargets(h.Kube, homeNS, project, addon))
+	if err != nil {
+		err = fmt.Errorf("%w: %w", errTunnelRefused, err)
+	} else {
+		err = tunnels.check(actx, project, addon)
+	}
+	acancel()
+	if err != nil {
+		writeErr(w, http.StatusForbidden, err.Error())
 		return
 	}
 
@@ -100,9 +119,6 @@ func (h *PortForwardWSHandler) PortForward(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	defer h.releaseSlot(claims.UserID)
-
-	project := chi.URLParam(r, "project")
-	addon := chi.URLParam(r, "addon")
 
 	// Resolve the addon's Service: pick the Ready pod + targetPort.
 	rctx, rcancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -116,6 +132,7 @@ func (h *PortForwardWSHandler) PortForward(w http.ResponseWriter, r *http.Reques
 		}
 		want.Port = int32(n)
 	}
+	want.OwnPodsOnly = !auth.CallerIsInstanceAdmin(claims)
 	ns, podName, port, ownerProject, err := h.resolveAddonTarget(rctx, project, addon, want)
 	rcancel()
 	if err != nil {
@@ -166,8 +183,8 @@ func (h *PortForwardWSHandler) PortForward(w http.ResponseWriter, r *http.Reques
 		return nil
 	})
 
-	watchWSAccess(ctx, cancel, conn, h.Issuer, claims, func(_ context.Context, c *auth.Claims) bool {
-		return auth.Has(c.Permissions, auth.PermSettingsAdmin)
+	watchWSAccess(ctx, cancel, conn, h.Issuer, claims, func(ctx context.Context, _ *auth.Claims) bool {
+		return tunnels.check(ctx, project, addon) == nil
 	})
 
 	// Open the kube port-forward stream pair (data + error) for ONE
@@ -220,6 +237,9 @@ func (h *PortForwardWSHandler) PortForward(w http.ResponseWriter, r *http.Reques
 type addonTarget struct {
 	Host string
 	Port int32
+	// OwnPodsOnly refuses a pod that isn't labelled as the addon's: an addon
+	// can share its name with a Service kuso itself or another app runs.
+	OwnPodsOnly bool
 }
 
 // errAddonTarget is a target or port the addon does not own.
@@ -284,6 +304,9 @@ func (h *PortForwardWSHandler) resolveAddonTarget(ctx context.Context, project, 
 		if perr != nil {
 			return "", "", 0, "", fmt.Errorf("get pod %s: %w", pod, perr)
 		}
+		if want.OwnPodsOnly && !podOfAddon(p, fqn, project) {
+			return "", "", 0, "", fmt.Errorf("%w: %s", errAddonTarget, want.Host)
+		}
 		if p.Status.Phase != corev1.PodRunning || !isPodReady(p) {
 			return "", "", 0, "", fmt.Errorf("pod %s is not Ready", pod)
 		}
@@ -333,6 +356,9 @@ func (h *PortForwardWSHandler) resolveAddonTarget(ctx context.Context, project, 
 	if chosen == nil {
 		return "", "", 0, "", fmt.Errorf("no Ready pod for service %s", svc.Name)
 	}
+	if want.OwnPodsOnly && !podOfAddon(chosen, fqn, project) {
+		return "", "", 0, "", fmt.Errorf("%w: %s", errAddonTarget, svc.Name)
+	}
 	resolved, err := resolveTargetPort(chosen, tp)
 	if err != nil {
 		return "", "", 0, "", err
@@ -344,6 +370,12 @@ func (h *PortForwardWSHandler) resolveAddonTarget(ctx context.Context, project, 
 // the chart's label, or CloudNativePG's on what it creates for an HA one.
 func labelledForAddon(labels map[string]string, fqn string) bool {
 	return labels["kuso.sislelabs.com/addon"] == fqn || labels["cnpg.io/cluster"] == fqn
+}
+
+// podOfAddon reports whether the addon chart (or CloudNativePG, from the
+// labels the chart gave it) made the pod for this addon of project.
+func podOfAddon(p *corev1.Pod, fqn, project string) bool {
+	return p.Labels["kuso.sislelabs.com/addon"] == fqn && p.Labels[kube.LabelProject] == project
 }
 
 // openPortForwardStreams opens a single TCP-equivalent stream pair on

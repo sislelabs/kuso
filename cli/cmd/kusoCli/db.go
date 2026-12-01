@@ -7,13 +7,12 @@ package kusoCli
 // cluster-internal database without it being publicly reachable.
 //
 // `kuso db connect` is a convenience wrapper: opens the tunnel on an
-// auto-picked local port, fetches the addon's conn secret (admin
-// only), and prints a localhost-rewritten DSN the user copies into
+// auto-picked local port, fetches the addon's conn secret,
+// and prints a localhost-rewritten DSN the user copies into
 // their tool. With --exec it execs the matching client (psql/redis-cli/mongosh) directly.
 //
-// Admin-only — the server enforces settings:admin on the WS handler;
-// the CLI checks the conn-secret fetch (which requires secrets:read)
-// for the connect shortcut.
+// The server decides who may reach which addon, for the tunnel and for
+// the conn secret alike (handlers/addon_tunnel.go).
 
 import (
 	"context"
@@ -42,7 +41,9 @@ var dbCmd = &cobra.Command{
 laptop without exposing the database publicly. The kuso server proxies
 a single TCP stream per opened connection.
 
-Requires the settings:admin role.`,
+Project admins can connect to any addon of the project, editors to addons that
+belong to a non-production environment and that production doesn't use. Access limited to environments reaches
+those environments' own addons.`,
 }
 
 var (
@@ -84,7 +85,7 @@ ClickHouse's HTTP interface — handy for running schema migrations:
 
   kuso db connect myproj analytics --exec < migrations/001_init.sql
 
-Requires settings:admin (the addon conn-secret fetch is admin-gated).`,
+Who may connect to what is in 'kuso db --help'.`,
 	Example: `  kuso db connect myproj db
   kuso db connect myproj db --exec
   kuso db connect myproj clickhouse --exec < schema.sql`,
@@ -249,9 +250,8 @@ func runConnect(project, addon string, doExec bool) error {
 		return fmt.Errorf("not logged in; run 'kuso login' first")
 	}
 
-	// Fetch the addon's plaintext conn secret. Admin-gated server-side
-	// (secrets:read); the CLI surfaces the 403 verbatim if the caller
-	// lacks the permission.
+	// Fetch the addon's plaintext conn secret. The server's 403 says what
+	// is missing.
 	resp, err := api.RawGet(fmt.Sprintf("/api/projects/%s/addons/%s/secret",
 		url.PathEscape(project), url.PathEscape(addon)))
 	if err := checkRespErr(resp, err); err != nil {

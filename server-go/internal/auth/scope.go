@@ -187,16 +187,22 @@ func (c *Claims) GrantEnvironments(project string, labels ...string) bool {
 		all = slices.Concat(c.envLabels, labels)
 	}
 	c.env = envDenied
-	if c.Scope.EnvLimited() && !coversEnvironments(c.Scope.Environments, labels) {
-		return false
-	}
-	if c.ownerLimited(project) && !slices.ContainsFunc(c.limits(project), func(m db.ProjectMembership) bool {
-		return coversEnvironments(m.Environments, labels)
-	}) {
+	if !c.AllowsEnvironments(project, labels...) {
 		return false
 	}
 	c.env, c.envProject, c.envLabels = envGranted, project, slices.Clone(all)
 	return true
+}
+
+// AllowsEnvironments reports whether the caller's limits on project cover
+// every label, without opening the request to them.
+func (c *Claims) AllowsEnvironments(project string, labels ...string) bool {
+	if c.Scope.EnvLimited() && !coversEnvironments(c.Scope.Environments, labels) {
+		return false
+	}
+	return !c.ownerLimited(project) || slices.ContainsFunc(c.limits(project), func(m db.ProjectMembership) bool {
+		return coversEnvironments(m.Environments, labels)
+	})
 }
 
 // EnvFallback reports whether a request GrantEnvironments refused may go on

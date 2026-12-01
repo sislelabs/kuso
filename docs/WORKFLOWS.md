@@ -212,8 +212,8 @@ Conventions:
 | `full`   | Everything the owner can do, or everything in `projects` if set.        |
 
 - A token with `read` or `deploy` access, or with `projects`, can't manage
-  tokens, users, groups, grants or the instance, whoever owns it. Port-forward,
-  addon consoles and the `/api/kubernetes` routes are closed to it too, except
+  tokens, users, groups, grants or the instance, whoever owns it. Addon
+  consoles and the `/api/kubernetes` routes are closed to it too, except
   one environment's metrics (`/api/kubernetes/envs/{env}/metrics`, `/timeseries`).
 - Other calls answer 403 with the scope they need. The route table is
   `server-go/internal/auth/scope_routes.go`; a route missing from it is refused.
@@ -231,9 +231,13 @@ environments:
   the environment (`?env=`) on every read: the server filters by it, and a
   read without it would cover production and is refused.
 - Allowed on an addon that is one of those environments' own: read-only SQL,
-  logs, pods and events. Not when the addon is external, is a database on the
+  logs, pods and events, its connection values, and a tunnel to it
+  (`kuso db connect`). Not when the addon is external, is a database on the
   shared instance server, or is mounted by any environment or cron outside
   the token's list.
+- `GET .../envs/{env}/resolved` (`kuso dev`, `env pull`) answers with the values
+  that belong to the environment alone and lists the names of the rest under
+  `withheld`.
 - Allowed as a viewer: project, service, environment, addon and build lists,
   with every env value masked.
 - Refused: service and project settings, service-wide variables and secrets

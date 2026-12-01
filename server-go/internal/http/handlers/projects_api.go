@@ -69,8 +69,11 @@ type ProjectsAPI interface {
 	GetEnvForEnv(ctx context.Context, project, service, envName string, reveal bool) ([]projects.EnvVar, error)
 	// GetEnvRevealed resolves every value to plaintext (admin-only reveal).
 	GetEnvRevealed(ctx context.Context, project, service string) ([]projects.EnvVar, error)
-	// ResolveEnv is one environment's full plaintext environment (secrets:read).
-	ResolveEnv(ctx context.Context, project, service, envName string) (*projects.ResolvedEnv, error)
+	// ResolveEnv is one environment's plaintext environment: all of it
+	// (secrets:read), or what limit allows.
+	ResolveEnv(ctx context.Context, project, service, envName string, limit *projects.ResolveLimit) (*projects.ResolvedEnv, error)
+	// ProductionAddons names the project's addons production uses.
+	ProductionAddons(ctx context.Context, project string) (map[string]bool, error)
 	SetEnvWithOpts(ctx context.Context, project, service string, envVars []projects.EnvVar, opts projects.SetEnvOpts) error
 	GetDetectedEnv(ctx context.Context, project, service string) ([]string, string, error)
 	GetDrift(ctx context.Context, project, service, envName string) (*projects.DriftReport, error)

@@ -51,6 +51,9 @@ func resolveEnvForLocalUse(project, service string, o resolveOpts) (*kusoApi.Res
 	if len(out.Unresolved) > 0 {
 		fmt.Fprintf(os.Stderr, "[kuso] not set, the secret or key behind them is missing: %s\n", strings.Join(out.Unresolved, ", "))
 	}
+	if len(out.Withheld) > 0 {
+		fmt.Fprintf(os.Stderr, "[kuso] not set, your access doesn't include their values: %s\n", strings.Join(out.Withheld, ", "))
+	}
 	return &out, nil
 }
 

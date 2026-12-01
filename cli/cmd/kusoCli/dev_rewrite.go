@@ -153,11 +153,22 @@ func rewriteForLocal(env *kusoApi.ResolvedEnv, open func(tunnelKey) (port int, e
 		return open(tunnelKey{a.Project, a.Name, target, port})
 	}
 
+	refused := func(a *kusoApi.ResolvedAddon, name string) bool {
+		if a.Tunnel == nil || *a.Tunnel {
+			return false
+		}
+		note("%s points at addon %s, which your access has no tunnel to; left as it is", name, a.Name)
+		return true
+	}
+
 	for _, v := range env.Vars {
 		refs := findHostRefs(v.Value, env.Addons)
 		out := v.Value
 		for i := len(refs) - 1; i >= 0; i-- {
 			r := refs[i]
+			if refused(r.addon, v.Name) {
+				continue
+			}
 			if strings.HasSuffix(r.target, "-sentinel") {
 				note("%s points at Redis Sentinel, which answers with in-cluster addresses; left as it is", v.Name)
 				continue
@@ -214,7 +225,7 @@ func rewriteForLocal(env *kusoApi.ResolvedEnv, open func(tunnelKey) (port int, e
 			continue
 		}
 		a, target := matchAddonHost(v.Value, env.Addons)
-		if a == nil {
+		if a == nil || refused(a, v.Name) {
 			continue
 		}
 		if strings.HasSuffix(target, "-sentinel") {

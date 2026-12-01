@@ -27,7 +27,8 @@ const (
 // custom domains (a hostname is claimed for the whole instance), creating
 // and deleting environments, the pod shell, and the fleet-wide rollups.
 //
-// An addon's contents (SQL, logs, pods) are EnvNamed: the handler requires
+// An addon's contents (SQL, logs, pods, tunnels and the credentials for
+// them) are EnvNamed: the handler requires
 // that the addon belongs to an environment in scope and that no environment
 // out of scope holds its credentials.
 var envRoutes = map[string]EnvRule{
@@ -73,6 +74,8 @@ var envRoutes = map[string]EnvRule{
 	"POST /api/ws/ticket":                                                            EnvMetadata,
 	"GET /ws/projects/{project}/services/{service}/logs":                             EnvNamed,
 	"GET /ws/projects/{project}/services/{service}/terminal":                         EnvRefused,
+	"GET /ws/projects/{project}/addons/{addon}/portforward":                          EnvNamed,
+	"GET /api/projects/{project}/services/{service}/envs/{env}/resolved":             EnvNamed,
 	"GET /api/projects/{project}":                                                    EnvMetadata,
 	"GET /api/projects/{project}/metrics":                                            EnvNamed,
 	"GET /api/projects/{project}/top":                                                EnvNamed,
@@ -213,7 +216,7 @@ var envRoutes = map[string]EnvRule{
 	"DELETE /api/projects/{project}/addons/{addon}":                                  EnvRefused,
 	"PUT /api/projects/{project}/addons/{addon}/placement":                           EnvRefused,
 	"GET /api/projects/{project}/addons/{addon}/secret-keys":                         EnvRefused,
-	"GET /api/projects/{project}/addons/{addon}/secret":                              EnvRefused,
+	"GET /api/projects/{project}/addons/{addon}/secret":                              EnvNamed,
 	"POST /api/projects/{project}/addons/{addon}/resync-external":                    EnvRefused,
 	"POST /api/projects/{project}/addons/{addon}/resync-instance":                    EnvRefused,
 	"POST /api/projects/{project}/addons/{addon}/repair-password":                    EnvRefused,
