@@ -488,7 +488,7 @@ function NotificationRow({
     <div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:flex-nowrap sm:px-5">
         <KindIcon kind={n.type} />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-52">
           <div className="flex items-center gap-2 text-sm font-medium text-[var(--text-primary)]">
             <span className="truncate">{n.name}</span>
             {!n.enabled && (

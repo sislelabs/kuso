@@ -216,9 +216,12 @@ function ItemLink({
   const body = (
     <>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-2">
-        <span className="flex min-w-0 items-center gap-2">
+        <span className="flex min-w-0 items-center gap-2 sm:max-w-[85%] sm:shrink-0">
           {status && <StatusPill status={status} variant="tinted" detail={detail} />}
-          <span className="truncate font-medium text-[var(--text-primary)]">{name}</span>
+          {/* Which service it is outranks why: only the detail gives way. */}
+          <span data-identity title={name} className="min-w-0 font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]">
+            {name}
+          </span>
           {tag && (
             <span className="shrink-0 rounded-sm bg-[var(--bg-tertiary)] px-1.5 py-0.5 text-xs text-[var(--text-secondary)]">
               {tag}
@@ -226,8 +229,10 @@ function ItemLink({
           )}
         </span>
         {detail && <span className="min-w-0 truncate text-xs text-[var(--text-secondary)]">{detail}</span>}
+        {/* Beside the name it would squeeze it on a phone. */}
+        {aside && <span className="text-xs text-[var(--text-secondary)] tabular-nums sm:hidden">{aside}</span>}
       </div>
-      {aside && <span className="shrink-0 text-xs text-[var(--text-secondary)] tabular-nums">{aside}</span>}
+      {aside && <span className="hidden shrink-0 text-xs text-[var(--text-secondary)] tabular-nums sm:inline">{aside}</span>}
     </>
   );
   if (!href) return <div className="flex items-center gap-2 px-3 py-2 pr-9 text-sm">{body}</div>;

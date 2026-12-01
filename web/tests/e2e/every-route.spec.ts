@@ -48,6 +48,8 @@ const settled = async (page: Page) => {
 
 for (const [width, height] of [
   [1440, 900],
+  [1024, 768],
+  [768, 1024],
   [390, 844],
 ] as const) {
   test.describe(`layout at ${width}px`, () => {
@@ -62,9 +64,16 @@ for (const [width, height] of [
           shift: window.__shift,
           moved: window.__shifted,
           overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          headings: Array.from(document.querySelectorAll("h1"), (h) => (h.getClientRects().length > 0 ? h.textContent : null)).filter(Boolean),
+          cutNames: Array.from(document.querySelectorAll("[data-identity]"))
+            .filter((n) => n.clientWidth > 0 && n.scrollWidth > n.clientWidth + 1)
+            .map((n) => `${n.textContent} (${n.clientWidth} of ${n.scrollWidth}px)`),
         }));
+        await expect(page.getByText("This view failed to render")).toHaveCount(0);
         expect(got.shift, got.moved.join("\n")).toBeLessThan(CLS_BUDGET);
         expect(got.overflow, "the page scrolls sideways").toBeLessThanOrEqual(0);
+        expect(got.headings, "one visible h1").toHaveLength(1);
+        expect(got.cutNames, "names that say which row this is").toEqual([]);
       });
     }
   });

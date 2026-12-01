@@ -221,8 +221,8 @@ function UsedBy({ project, addon, group }: { project: string; addon: string; gro
 
   return (
     <section className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)]">
-      <div className="flex items-center justify-between gap-3 px-4 py-2.5">
-        <h2 className="text-sm font-medium text-[var(--text-primary)]">Used by</h2>
+      <div className="flex flex-col gap-2 px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+        <h2 className="shrink-0 text-sm font-medium text-[var(--text-primary)]">Used by</h2>
         {services.isError ? (
           <span className="text-xs text-[var(--error)]">Couldn&apos;t load services</span>
         ) : services.isPending || group === undefined ? (
@@ -230,7 +230,7 @@ function UsedBy({ project, addon, group }: { project: string; addon: string; gro
         ) : names.length === 0 ? (
           <span className="text-xs text-[var(--text-secondary)]">No services in this environment yet</span>
         ) : (
-          <div className="flex flex-wrap justify-end gap-1">
+          <div className="flex flex-wrap gap-1 sm:justify-end">
             {!loaded ? (
               <LoadingState kind="inline" />
             ) : rows.some((r) => r.on) ? (
@@ -546,9 +546,9 @@ function HealthStrip({
     },
   ];
   return (
-    <section aria-label="Addon health" className="grid grid-cols-3 gap-px overflow-hidden rounded-md border border-[var(--border-subtle)] bg-[var(--border-subtle)]">
+    <section aria-label="Addon health" className="grid grid-cols-2 gap-px overflow-hidden rounded-md border border-[var(--border-subtle)] bg-[var(--border-subtle)] sm:grid-cols-3">
       {tiles.map((t) => (
-        <div key={t.k} className="min-w-0 bg-[var(--bg-secondary)] px-4 py-3">
+        <div key={t.k} className="min-w-0 bg-[var(--bg-secondary)] px-4 py-3 max-sm:first:col-span-2">
           <div className="text-xs text-[var(--text-secondary)]">{t.k}</div>
           <div className="mt-0.5 text-sm font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]">{t.v}</div>
           {t.d && <div className="mt-0.5 text-xs text-[var(--text-tertiary)] [overflow-wrap:anywhere]">{t.d}</div>}
@@ -556,7 +556,7 @@ function HealthStrip({
       ))}
       {/* Full width so the whole sentence fits: it's the same backupSummary
           wording the Backups tab shows. */}
-      <div className="col-span-3 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 bg-[var(--bg-secondary)] px-4 py-2.5 text-xs text-[var(--text-secondary)]">
+      <div className="col-span-full flex flex-wrap items-baseline gap-x-2 gap-y-0.5 bg-[var(--bg-secondary)] px-4 py-2.5 text-xs text-[var(--text-secondary)]">
         <span>Backups</span>
         {summary ? (
           <span>
@@ -567,7 +567,7 @@ function HealthStrip({
           <span className="text-[var(--warning)]">{noBackupNote(kind) ?? "Not available for this kind of addon"}</span>
         )}
       </div>
-      <div className="col-span-3 flex items-center gap-2 bg-[var(--bg-secondary)] px-4 py-2 text-xs text-[var(--text-secondary)]">
+      <div className="col-span-full flex items-center gap-2 bg-[var(--bg-secondary)] px-4 py-2 text-xs text-[var(--text-secondary)]">
         <span>Name</span>
         <span className="font-mono text-[var(--text-primary)]">{addon}</span>
         <CopyButton value={addon} label="Copy addon name" size="xs" />

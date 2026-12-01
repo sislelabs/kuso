@@ -95,7 +95,7 @@ function NeverRanBanner({
           : "border-[var(--border-subtle)] bg-[var(--bg-secondary)]",
       )}
     >
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 basis-52">
         <p className="text-sm font-medium text-[var(--text-primary)]">
           Never deployed here · <span className={firstRun.failed ? "text-[var(--error)]" : undefined}>{neverStartedCause(firstRun).replace(/\.$/, "")}</span>
         </p>

@@ -307,7 +307,7 @@ function RolledBackStrip({
   const sha = buildRefLabel(from, 7) || from.id;
   return (
     <div className="flex flex-wrap items-center gap-3 border-t border-[var(--border-subtle)] bg-[var(--bg-tertiary)] px-4 py-2.5 text-xs text-[var(--text-secondary)]">
-      <p className="min-w-0 flex-1">
+      <p className="min-w-0 flex-1 basis-52">
         <span className="font-mono text-[var(--text-primary)]">{sha}</span> {neverReady ? "is newer, but never became ready here." : "is newer and still built."} The next push to{" "}
         <span className="font-mono text-[var(--text-primary)]">{branch || "the branch"}</span> deploys over this.
       </p>

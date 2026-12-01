@@ -28,6 +28,7 @@ export function EmptyState({
   secondaryAction,
   size = "md",
   variant = "dashed",
+  page = false,
   className,
 }: {
   icon?: ReactNode;
@@ -39,8 +40,11 @@ export function EmptyState({
   size?: "sm" | "md";
   /** dashed = an area waiting to be filled; plain = no frame (inside a card). */
   variant?: "dashed" | "plain";
+  /** It is the whole page, so its title is the h1. */
+  page?: boolean;
   className?: string;
 }) {
+  const Title = page ? "h1" : "h2";
   const hasActions = !!(action || primaryAction || secondaryAction);
   return (
     <div
@@ -63,9 +67,9 @@ export function EmptyState({
           {icon}
         </div>
       )}
-      <h2 className={cn("font-display font-semibold text-[var(--text-primary)]", size === "sm" ? "text-sm" : "text-base")}>
+      <Title className={cn("font-display font-semibold text-[var(--text-primary)]", size === "sm" ? "text-sm" : "text-base")}>
         {title}
-      </h2>
+      </Title>
       {description && <p className="mt-1.5 max-w-md text-sm text-[var(--text-secondary)]">{description}</p>}
       {hasActions && (
         <div className="mt-5 flex flex-wrap items-center justify-center gap-2">

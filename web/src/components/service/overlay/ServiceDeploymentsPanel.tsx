@@ -872,7 +872,7 @@ function RollbackMarker({
   return (
     <li className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-[var(--border-default)] bg-[var(--bg-tertiary)] px-3 py-2 text-xs text-[var(--text-secondary)] sm:px-4">
       <Undo2 aria-hidden className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" />
-      <span className="min-w-0 flex-1">
+      <span className="min-w-0 flex-1 basis-40">
         <span className="font-medium text-[var(--text-primary)]">
           Rolled back to <span className="font-mono">{buildRefLabel(live, 7) || live.id}</span>
         </span>{" "}
@@ -1313,7 +1313,7 @@ function ImageReleaseRow({
         release.current ? "border-[var(--border-default)] bg-[var(--bg-secondary)]" : "border-[var(--border-subtle)]",
       )}
     >
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 basis-52">
         <div className="flex min-w-0 items-center gap-2">
           <span className="min-w-0 truncate font-mono text-[13px] text-[var(--text-primary)]" title={release.ref}>
             {release.ref}

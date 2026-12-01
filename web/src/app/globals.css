@@ -329,8 +329,8 @@
   /* building is its own yellow so an in-progress build never reads as
      the orange "needs attention" warning. Error is a cooler coral so
      it separates from warning orange at dot size. */
-  --success: #ACBEA3;
-  --success-subtle: rgba(172, 190, 163, 0.14);
+  --success: #8FC98A;
+  --success-subtle: rgba(143, 201, 138, 0.14);
   --warning: #EE7A4C;
   --warning-subtle: rgba(235, 101, 52, 0.14);
   --building: #F0B429;

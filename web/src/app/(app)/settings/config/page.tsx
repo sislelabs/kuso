@@ -30,7 +30,7 @@ const FIELDS: { key: string; label: string; hint: string; placeholder?: string }
   {
     key: "clusterissuer",
     label: "ClusterIssuer",
-    hint: "The issuer /api/config/clusterissuer reports. Environment certificates still use letsencrypt-prod.",
+    hint: "The cert-manager issuer shown for this instance. Environment certificates still use letsencrypt-prod.",
     placeholder: "e.g. letsencrypt-prod",
   },
 ];

@@ -63,7 +63,7 @@ function addon(project: string, name: string, kind: string, spec: Record<string,
   return {
     metadata: { name: `${project}-${name}`, labels: label(project, { addon: name, "addon-kind": kind }), creationTimestamp: ago(60 * 24 * 20) },
     spec: { project, kind, version: kind === "postgres" ? "16" : "7", size: "small", storageSize: "10Gi", ...spec },
-    status: { ready: true, phase: "Running", state: "running", connectionSecret: `${project}-${name}-conn`, endpoint: `${project}-${name}.kuso.svc` },
+    status: { ready: true, phase: "Running", state: "live", pods: { ready: 1, total: 1 }, connectionSecret: `${project}-${name}-conn`, endpoint: `${project}-${name}.kuso.svc` },
   };
 }
 
@@ -95,7 +95,7 @@ const projects = {
       service("internal-tools", "customer-notifications-dispatcher"),
     ],
     environments: [
-      environment("internal-tools", "reports", { ready: false, state: "build_failed", stateDetail: "fatal: Remote branch release/2026-q4 not found in upstream origin", phase: "Failed" }, { image: undefined }),
+      environment("internal-tools", "reports", { ready: false, state: "build_failed", stateDetail: "fatal: Remote branch release/2026-q4 not found in upstream origin", phase: "Failed", imageTag: undefined, lastDeployedAt: undefined, rolloutCompletedAt: undefined, replicas: undefined }, { image: undefined }),
       environment("internal-tools", "customer-notifications-dispatcher", { ready: false, state: "crashlooping", stateDetail: LONG_REASON, phase: "Failed" }),
     ],
     addons: [addon("internal-tools", "db", "postgres")],
@@ -184,6 +184,13 @@ const builds = Array.from({ length: 8 }, (_, i) => ({
   triggeredBy: "push",
   errorMessage: i === 2 ? "npm ERR! missing script: build" : undefined,
 }));
+
+const failedBuild = {
+  ...builds[2],
+  id: "internal-tools-reports-1",
+  serviceName: "internal-tools-reports",
+  errorMessage: "fatal: Remote branch release/2026-q4 not found in upstream origin",
+};
 
 const eventTypes = [
   ["build.failed", "Build failed", "build"],
@@ -291,7 +298,7 @@ const fixed: Record<string, unknown> = {
   "/api/notifications/feed": [{ id: 1, type: "build.failed", title: "Build failed: internal-tools/reports", project: "internal-tools", service: "reports", severity: "error", createdAt: ago(60) }],
   "/api/notifications/my-feed": [],
   "/api/notifications/muted-projects": [],
-  "/api/notifications/outbox-stats": { pending: 0, failed: 0, dropped: 0 },
+  "/api/notifications/outbox-stats": { pending: 0, dead: 0 },
   "/api/audit": { audit: Array.from({ length: 20 }, (_, i) => ({ id: String(i), timestamp: ago(i * 40), user: "admin", action: "update", pipelineName: "shop", appName: "api", message: ["changed variables on api", "deployed api", "created addon db (postgres)"][i % 3], severity: "normal" })), count: 20, limit: 100 },
   "/api/users": { data: ["admin", "dana", "lee"].map((username, i) => ({ id: `u${i + 1}`, username, email: `${username}@example.com`, isActive: true, provider: "local", role: i ? "editor" : "admin", instanceRole: i ? "" : "admin", createdAt: ago(90000), lastLogin: ago(60), groups: i ? ["engineering"] : ["kuso-admins"], projects: ["shop"] })) },
   "/api/invites": [],
@@ -317,7 +324,7 @@ function forProject(project: ProjectName, rest: string): unknown {
     case "/addons":
       return p.addons;
     case "/builds/latest":
-      return { api: builds[0] };
+      return project === "shop" ? { api: builds[0] } : { reports: failedBuild };
     case "/crons":
       return crons;
     case "/env-groups":
@@ -374,7 +381,7 @@ function forService(project: ProjectName, name: string, rest: string): unknown {
       return cr.spec.runtime === "worker" || cr.spec.runtime === "image"
         ? []
         : failed
-          ? [{ ...builds[2], id: "internal-tools-reports-1", serviceName: "internal-tools-reports", errorMessage: "fatal: Remote branch release/2026-q4 not found in upstream origin" }]
+          ? [failedBuild]
           : builds;
     case "/crons":
       return crons;
@@ -449,7 +456,7 @@ function forAddon(project: ProjectName, name: string, rest: string): unknown {
     case "/sql/columns":
       return { columns: [{ name: "id", dataType: "integer", udtName: "int4", nullable: false, ordinal: 1, isEnum: false }, { name: "email", dataType: "text", udtName: "text", nullable: true, ordinal: 2, isEnum: false }], primaryKey: ["id"], editable: true };
     case "/sql/rows":
-      return { columns: ["id", "email"], rows: Array.from({ length: 20 }, (_, i) => [String(i), `user${i}@example.com`]), nulls: [], total: 20, truncated: false, elapsed: "3ms" };
+      return { columns: ["id", "email"], rows: Array.from({ length: 20 }, (_, i) => [String(i), `user${i}@example.com`]), nulls: Array.from({ length: 20 }, () => [false, false]), total: 20, truncated: false, elapsed: "3ms" };
     case "/upgrade":
       return { phase: "rolled-back", sourceAddon: "", targetAddon: "", sourceVersion: "16", targetVersion: "17", busy: false, blockers: [] };
     case "/vulns":
@@ -470,7 +477,7 @@ export function mockReply(pathname: string): unknown {
   if (proj && proj[1] in projects) return forProject(proj[1] as ProjectName, proj[2]);
   if (pathname.startsWith("/api/audit/app/")) return { audit: [], count: 0, limit: 50 };
   if (/^\/api\/instance-addons\/[^/]+\/overview$/.test(pathname)) {
-    return { name: "pg", version: "16.4", startedAt: ago(9000), sizeBytes: 4 * GiB, maxConnections: 100, connections: 14, databases: ["shop_db", "internal_tools_db"].map((n) => ({ name: n, sizeBytes: GiB, connections: 4, kind: "addon", project: "shop", addon: "db", services: ["api"] })) };
+    return { name: "pg", version: "16.4", startedAt: ago(9000), sizeBytes: 4 * GiB, maxConnections: 100, connections: 14, databases: ["shop_db", "internal_tools_db"].map((n) => ({ name: n, sizeBytes: GiB, connections: 4, kind: "addon", project: "shop", addon: "db", services: ["api"] })), missing: [] };
   }
   if (/^\/api\/groups\/[^/]+\/tenancy$/.test(pathname)) return { instanceRole: "editor", projectMemberships: [] };
   if (/^\/api\/groups\/[^/]+\/members$/.test(pathname)) return { data: [] };
@@ -488,6 +495,15 @@ function delayFor(pathname: string, maxMs: number): number {
   return h % maxMs;
 }
 
+// POSTs that only look something up, which pages send on their own.
+const READING_POSTS: Record<string, unknown> = {
+  "/api/github/scan-addons": { suggestions: [] },
+  "/api/github/detect-runtime": { runtime: "dockerfile", port: 8080, reason: "found a Dockerfile" },
+  "/api/github/check-repo": { ok: true, installationId: 1 },
+  "/api/repos/inspect": { defaultBranch: "main", branches: ["main"], runtime: null },
+  "/api/ws/ticket": { ticket: "t" },
+};
+
 export interface MockOptions {
   // Spreads replies over up to this many ms. 0 answers at once.
   maxDelayMs?: number;
@@ -503,7 +519,10 @@ export async function mockApi(page: Page, o: MockOptions = {}): Promise<void> {
     (u) => u.pathname.startsWith("/api/") || u.pathname.startsWith("/ws/"),
     async (route) => {
       const { pathname } = new URL(route.request().url());
-      if (route.request().method() !== "GET") return route.fulfill({ status: 204, body: "" });
+      if (route.request().method() !== "GET") {
+        const reply = READING_POSTS[pathname];
+        return reply ? route.fulfill({ json: reply }) : route.fulfill({ status: 204, body: "" });
+      }
       const identity = pathname === "/api/auth/session" || pathname === "/api/users/profile" || pathname === "/api/auth/methods";
       if (o.maxDelayMs && !identity) await new Promise((r) => setTimeout(r, delayFor(pathname, o.maxDelayMs ?? 0)));
       if (o.failData && !identity && !o.keep?.(pathname)) {

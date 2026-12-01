@@ -261,9 +261,6 @@ export function TimeSeriesChart({
                   strokeDasharray="4 3"
                   shapeRendering="crispEdges"
                 />
-                <text x={left + plotW - 4} y={y(th.value) - 4} textAnchor="end" className="fill-[var(--text-secondary)] text-xs">
-                  {th.label}
-                </text>
               </g>
             ))}
             {markers
@@ -274,6 +271,22 @@ export function TimeSeriesChart({
                   <path d={`M${x(m.t)},${M.top - 2} l5,5 l-5,5 l-5,-5 z`} fill="var(--text-primary)" stroke="var(--bg-secondary)" strokeWidth={1.5} />
                 </g>
               ))}
+            {/* Over the markers, with a halo: a deploy line may run through one. */}
+            {thresholds.map((th) => (
+              <text
+                key={th.label}
+                x={left + plotW - 4}
+                y={y(th.value) - 4}
+                textAnchor="end"
+                stroke="var(--bg-secondary)"
+                strokeWidth={4}
+                strokeLinejoin="round"
+                paintOrder="stroke"
+                className="fill-[var(--text-secondary)] text-xs"
+              >
+                {th.label}
+              </text>
+            ))}
           </g>
           {hairT !== null && (
             <g pointerEvents="none">

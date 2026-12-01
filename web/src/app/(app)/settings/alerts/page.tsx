@@ -349,7 +349,7 @@ function RuleRow({
   return (
     <li className="flex flex-wrap items-start gap-x-3 gap-y-2 px-4 py-3 sm:flex-nowrap sm:px-5">
       <StatusDot status={status} className="mt-1.5" />
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 basis-52">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <p className="truncate text-sm font-medium text-[var(--text-primary)]">{rule.name}</p>
           <span className="sr-only">Status: {STATUS_META[status].label}.</span>

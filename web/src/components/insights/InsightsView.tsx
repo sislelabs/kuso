@@ -505,7 +505,7 @@ function ServiceRail({
                   >
                     {on && <Check className="size-3 text-[var(--bg-primary)]" strokeWidth={3} />}
                   </span>
-                  <span className="min-w-0 flex-1 truncate">{s.service}</span>
+                  <span className="min-w-0 flex-1 truncate" title={s.service}>{s.service}</span>
                   <Spark points={s[def.key]} empty={def.source === "traffic" ? "no traffic" : "no data"} />
                 </label>
               );

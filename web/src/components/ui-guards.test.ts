@@ -145,6 +145,28 @@ describe("fixed bars", () => {
   });
 });
 
+describe("wrapping rows", () => {
+  // flex-1 alone starts from zero width, so a wrapping row never wraps it: its
+  // text is squeezed to a column of single words beside fixed buttons.
+  it("give their growing text a basis", () => {
+    const out: string[] = [];
+    for (const f of files) {
+      walk(f.sf, (n) => {
+        if (!ts.isJsxElement(n)) return;
+        const row = attr(n.openingElement, "className");
+        if (!/(?<![\w:-])flex-wrap/.test(row) || /(?<![\w:-])flex-col/.test(row)) return;
+        for (const c of n.children) {
+          const kid = ts.isJsxElement(c) ? c.openingElement : ts.isJsxSelfClosingElement(c) ? c : undefined;
+          if (!kid || kid.tagName.getText() === "Input") continue;
+          const cls = attr(kid, "className");
+          if (/(?<![\w:-])flex-1\b/.test(cls) && /min-w-0/.test(cls) && !/basis-/.test(cls)) out.push(at(f, kid));
+        }
+      });
+    }
+    expect(out).toEqual([]);
+  });
+});
+
 describe("inline overlays", () => {
   // Rendered inside a space-y stack, an overlay gets that stack's margin and
   // its scrim stops short of the screen edge.
