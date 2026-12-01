@@ -1016,12 +1016,15 @@ func PlanFor(ctx context.Context, k *kube.Client, namespace string, f *File) (*P
 
 	planServiceCrons(f, liveCrons, plan)
 
-	fileServices := map[string]bool{}
-	for short := range liveSvcByShort {
-		fileServices[short] = true
+	// With what each publishes, now and once the file is applied.
+	fileServices := map[string][]string{}
+	for i := range liveSvcs {
+		if short := shortName(f.Project, liveSvcs[i].Name); liveSvcByShort[short] {
+			fileServices[short] = liveSvcs[i].Spec.PublicEnv
+		}
 	}
-	for name := range desiredSvcs {
-		fileServices[name] = true
+	for name, s := range desiredSvcs {
+		fileServices[name] = slices.Concat(fileServices[name], s.PublicEnv)
 	}
 	if err := planEnvironments(ctx, k, namespace, f, plan, liveAddons, fileServices); err != nil {
 		return nil, err
