@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -28,6 +29,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/validation"
 
+	"kuso/server/internal/addonop"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/placement"
 )
@@ -554,6 +556,11 @@ func (s *Service) Add(ctx context.Context, project string, req CreateAddonReques
 	} else if err != nil && !apierrors.IsNotFound(err) {
 		return nil, fmt.Errorf("preflight addon: %w", err)
 	}
+	ctx, done, err := s.beginOp(ctx, ns, fqn, addonop.Create, 5*time.Minute)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	if err := s.checkReleaseName(ctx, ns, fqn, req.ExtraLabels[kube.LabelEnv] != ""); err != nil {
 		return nil, err
 	}
@@ -734,6 +741,16 @@ func (s *Service) Add(ctx context.Context, project string, req CreateAddonReques
 		// logged as an orphan trail.
 		s.cleanupAddSideEffects(ctx, ns, fqn, project, req, createdInstanceDB)
 		return nil, err
+	}
+	if req.UseInstanceAddon != "" {
+		// Dropped while this was provisioned (instancepg.Disable, which looks
+		// for tenants once more after dropping it).
+		if _, derr := s.instanceAdminDSN(ctx, req.UseInstanceAddon); errors.Is(derr, ErrInvalid) {
+			if err := s.Kube.DeleteKusoAddon(ctx, ns, fqn); err != nil && !apierrors.IsNotFound(err) {
+				derr = errors.Join(derr, err)
+			}
+			return nil, fmt.Errorf("%w: the shared server was disabled meanwhile: %w", ErrConflict, derr)
+		}
 	}
 	// Env-scoped addons (preview-DB clones, which carry a preview-pr env
 	// label) must NOT be fanned out project-wide. refreshEnvSecrets walks
@@ -1037,6 +1054,15 @@ func (s *Service) Update(ctx context.Context, project, name string, req UpdateAd
 			}
 		}
 	}
+	// Only a change that restarts the database must wait its turn: a GitOps
+	// re-apply sends every field, most of them as they are.
+	if cur, cerr := s.Kube.GetKusoAddon(ctx, ns, fqn); cerr == nil && addonOwnedByProject(cur, project) && len(unstarted) == 0 && req.restarts(cur) {
+		_, done, berr := s.beginOp(ctx, ns, fqn, addonop.Resize, addonop.StartTTL)
+		if berr != nil {
+			return nil, berr
+		}
+		defer done()
+	}
 	updated, err := s.Kube.UpdateKusoAddonWithRetry(ctx, ns, fqn, func(addon *kube.KusoAddon) error {
 		// Ownership guard: a pre-qualified name can resolve to a sibling
 		// project's CR when project names overlap (foo vs foo-bar).
@@ -1210,6 +1236,12 @@ func (s *Service) Update(ctx context.Context, project, name string, req UpdateAd
 	return updated, nil
 }
 
+// restarts reports whether the update re-renders cur's own pods.
+func (req UpdateAddonRequest) restarts(cur *kube.KusoAddon) bool {
+	differs := func(p *string, v string) bool { return p != nil && *p != v }
+	return differs(req.Size, cur.Spec.Size) || differs(req.StorageSize, cur.Spec.StorageSize) || differs(req.TLS, cur.Spec.TLS)
+}
+
 // revisionState expresses an addon's mutable config as an Update patch
 // that, replayed, restores exactly that config.
 func revisionState(spec kube.KusoAddonSpec) UpdateAddonRequest {
@@ -1267,6 +1299,13 @@ func (s *Service) SetPlacement(ctx context.Context, project, name string, p *kub
 	// node match these labels"), so do it once outside the retry loop.
 	if err := s.validatePlacement(ctx, p); err != nil {
 		return err
+	}
+	if cur, err := s.Kube.GetKusoAddon(ctx, ns, fqn); err == nil && addonOwnedByProject(cur, project) && !reflect.DeepEqual(cur.Spec.Placement, p) {
+		_, done, err := s.beginOp(ctx, ns, fqn, addonop.Resize, addonop.StartTTL)
+		if err != nil {
+			return err
+		}
+		defer done()
 	}
 	_, err := s.Kube.UpdateKusoAddonWithRetry(ctx, ns, fqn, func(addon *kube.KusoAddon) error {
 		// Same ownership guard as Update — see addonOwnedByProject.
@@ -1352,6 +1391,18 @@ func (s *Service) DeleteWith(ctx context.Context, project, name string, opts Del
 	// pre-qualified name "foo-bar-pg".
 	if !addonOwnedByProject(cr, project) {
 		return fmt.Errorf("%w: addon %s/%s", ErrNotFound, project, name)
+	}
+	// A clone goes with its env whatever it is doing, and leaves nothing.
+	if !shouldDropInstanceDB(cr.Labels) {
+		op := addonop.Delete
+		if opts.PurgeData {
+			op = addonop.Purge
+		}
+		var done func()
+		if ctx, done, err = s.beginOp(ctx, ns, fqn, op, addonop.StartTTL); err != nil {
+			return err
+		}
+		defer done()
 	}
 	// Ephemeral clone DB cleanup. An instance-pg clone lives as a
 	// database on the SHARED server, so deleting the CR alone orphans it

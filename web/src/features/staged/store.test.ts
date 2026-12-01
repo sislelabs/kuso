@@ -33,15 +33,30 @@ describe("staged store", () => {
       unset: [],
     });
     stageSettings("p", "api", { fields: { port: "9090" }, base: { port: "8080" } });
-    clearApplied("p", "api", { env: ["A"], settings: true });
+    clearApplied("p", "api", { sent: getStagedState().p?.api ?? {}, env: ["A"], settings: true });
     const svc = getStagedState().p?.api;
     expect(svc?.env?.set.map((e) => e.name)).toEqual(["B"]);
     expect(svc?.settings).toBeUndefined();
   });
 
+  it("clearApplied keeps what was staged again while it applied", () => {
+    const set = (name: string, value: string) => ({ name, value, before: null, sensitive: false });
+    stageEnv("p", "api", { set: [set("A", "1"), set("B", "1")], unset: [{ name: "C", before: "x", sensitive: false }] });
+    stageSettings("p", "api", { fields: { port: "9090", command: ["a"] }, base: { port: "8080", command: [] } });
+    const sent = getStagedState().p?.api ?? {};
+    stageEnv("p", "api", { set: [set("A", "2"), set("B", "1"), set("C", "back")], unset: [] });
+    stageSettings("p", "api", { fields: { port: "9091", command: ["a"], replicas: 2 }, base: { port: "8080", command: [], replicas: 1 } });
+    clearApplied("p", "api", { sent, env: ["A", "B", "C"], settings: true });
+    const left = getStagedState().p?.api;
+    expect(left?.env?.set).toEqual([{ ...set("A", "2"), before: "1" }, set("C", "back")]);
+    expect(left?.env?.unset).toEqual([]);
+    expect(left?.settings?.fields).toEqual({ port: "9091", replicas: 2 });
+    expect(left?.settings?.base.port).toBe("9090");
+  });
+
   it("keeps a rollout error after every change applied", () => {
     stageEnv("p", "api", { set: [{ name: "A", value: "1", before: null, sensitive: false }], unset: [] });
-    clearApplied("p", "api", { env: ["A"], settings: false });
+    clearApplied("p", "api", { sent: getStagedState().p?.api ?? {}, env: ["A"], settings: false });
     setStagedErrors("p", "api", { rollout: "Saved, but the rollout didn't start" });
     expect(getStagedState().p?.api?.errors?.rollout).toBeDefined();
     expect(countServiceChanges(getStagedState().p?.api)).toBe(0);
@@ -79,7 +94,7 @@ describe("staged store", () => {
     stageSettings("p", "api", { fields: { hcPath: "/healthz" }, base: { hcPath: "" } });
     recordHealthcheckTest("p", "api", test);
     expect(getStagedState().p?.api?.healthcheckTest).toEqual(test);
-    clearApplied("p", "api", { env: [], settings: true });
+    clearApplied("p", "api", { sent: getStagedState().p?.api ?? {}, env: [], settings: true });
     expect(getStagedState().p).toBeUndefined();
   });
 });

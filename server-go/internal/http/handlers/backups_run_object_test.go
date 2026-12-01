@@ -104,6 +104,11 @@ func TestRunBackup(t *testing.T) {
 		t.Fatalf("jobs created = %d, want 1", len(jobs.Items))
 	}
 
+	restoring := fake.NewSimpleClientset(backupCronJob(), &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: "r", Namespace: "kuso",
+		Labels: map[string]string{"kuso.sislelabs.com/role": "restore", labelRestoreDest: "alpha-pg"}}})
+	if rec := run(restoring, admin); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "restore job r is running") {
+		t.Fatalf("during a restore: %d %s", rec.Code, rec.Body.String())
+	}
 	if rec := run(fake.NewSimpleClientset(), admin); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "no backup schedule") {
 		t.Fatalf("no cronjob: %d %s", rec.Code, rec.Body.String())
 	}

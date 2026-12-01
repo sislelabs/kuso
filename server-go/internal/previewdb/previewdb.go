@@ -36,6 +36,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
+	"kuso/server/internal/addonop"
 	"kuso/server/internal/addons"
 	"kuso/server/internal/backup"
 	"kuso/server/internal/kube"
@@ -350,7 +351,10 @@ func (c *Cloner) EnsureEnvAddonsMapped(ctx context.Context, project, envScope st
 		// sharing this DB addon would each spawn a seed+migrate for the same
 		// clone. Only the first in-flight spawn proceeds; the conn secret is
 		// still returned above, so the env mounts the clone regardless.
-		if !c.tryAcquireSeed(cloneFQN) {
+		seedCtx, cancel := context.WithTimeout(c.BaseCtx, seedBudget)
+		seedCtx, release, ok := c.holdClone(seedCtx, ns, cloneFQN)
+		if !ok {
+			cancel()
 			continue
 		}
 		// Durable in-flight marker, stamped BEFORE the async work starts.
@@ -360,10 +364,9 @@ func (c *Cloner) EnsureEnvAddonsMapped(ctx context.Context, project, envScope st
 		// on leader acquisition and re-kicks the seed; seedAsync clears it
 		// once the seed lands.
 		c.markSeedPending(ctx, ns, cloneFQN, seedSrcFQN)
-		seedCtx, cancel := context.WithTimeout(c.BaseCtx, seedBudget)
 		go func(src, clone string, isInstancePG bool) {
 			defer cancel()
-			defer c.releaseSeed(clone)
+			defer release()
 			c.seedAsync(seedCtx, ns, project, src, clone, isInstancePG, envScope)
 		}(seedSrcFQN, cloneFQN, instancePG)
 	}
@@ -487,6 +490,42 @@ func (c *Cloner) markSeeded(ctx context.Context, ns, cloneFQN string) {
 // migrations — its stale marker is just cleared. Returns the clone FQNs
 // whose seeds were re-kicked (used by tests; callers may ignore it).
 func (c *Cloner) ResumePendingSeeds(ctx context.Context) []string {
+	return c.resumeSeeds(ctx, func(*kube.KusoAddon) bool { return true })
+}
+
+// RunSeedResume is ResumePendingSeeds, then a watch for seeds whose server
+// died or shut down without this one changing hands: seeds run on whichever
+// replica took the request. One that failed is not retried here. Leader only.
+func (c *Cloner) RunSeedResume(ctx context.Context) {
+	c.ResumePendingSeeds(ctx)
+	t := time.NewTicker(seedResumeEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			c.resumeAbandonedSeeds(ctx)
+		}
+	}
+}
+
+const seedResumeEvery = time.Minute
+
+func (c *Cloner) resumeAbandonedSeeds(ctx context.Context) []string {
+	if c == nil || c.Kube == nil || c.Kube.Clientset == nil {
+		return nil
+	}
+	return c.resumeSeeds(ctx, func(a *kube.KusoAddon) bool {
+		abandoned, err := addonop.For(c.Kube).Abandoned(ctx, a.Namespace, a.Name, addonop.Restore)
+		if err != nil {
+			c.Logger.Warn("seed resume", "clone", a.Name, "err", err)
+		}
+		return abandoned
+	})
+}
+
+func (c *Cloner) resumeSeeds(ctx context.Context, due func(*kube.KusoAddon) bool) []string {
 	if c == nil || c.Kube == nil || c.Kube.Dynamic == nil || c.Addons == nil {
 		return nil
 	}
@@ -505,7 +544,7 @@ func (c *Cloner) ResumePendingSeeds(ctx context.Context) []string {
 	for i := range addons {
 		a := addons[i]
 		sourceFQN := a.Annotations[seedPendingAnnotation]
-		if sourceFQN == "" {
+		if sourceFQN == "" || a.DeletionTimestamp != nil || !due(&a) {
 			continue
 		}
 		ns := a.Namespace
@@ -525,13 +564,15 @@ func (c *Cloner) ResumePendingSeeds(ctx context.Context) []string {
 			if a.Annotations[seededAtAnnotation] == "" {
 				c.markSeeded(ctx, ns, cloneFQN)
 			}
-			if !c.tryAcquireSeed(cloneFQN) {
+			migCtx, cancel := context.WithTimeout(c.BaseCtx, seedBudget)
+			migCtx, release, ok := c.holdClone(migCtx, ns, cloneFQN)
+			if !ok {
+				cancel()
 				continue
 			}
-			migCtx, cancel := context.WithTimeout(c.BaseCtx, seedBudget)
 			go func(ns, project, clone, scope string) {
 				defer cancel()
-				defer c.releaseSeed(clone)
+				defer release()
 				c.migrateAfterSeed(migCtx, ns, project, scope, clone, time.Now().Unix())
 				if migCtx.Err() == nil {
 					c.clearSeedPending(migCtx, ns, clone)
@@ -540,14 +581,16 @@ func (c *Cloner) ResumePendingSeeds(ctx context.Context) []string {
 			c.Logger.Info("seed resume: seed already completed; running the post-seed migration", "clone", cloneFQN)
 			continue
 		}
-		if !c.tryAcquireSeed(cloneFQN) {
+		seedCtx, cancel := context.WithTimeout(c.BaseCtx, seedBudget)
+		seedCtx, release, ok := c.holdClone(seedCtx, ns, cloneFQN)
+		if !ok {
+			cancel()
 			continue
 		}
 		instancePG := a.Spec.UseInstanceAddon != ""
-		seedCtx, cancel := context.WithTimeout(c.BaseCtx, seedBudget)
 		go func(ns, project, src, clone, scope string, ipg bool) {
 			defer cancel()
-			defer c.releaseSeed(clone)
+			defer release()
 			c.seedAsync(seedCtx, ns, project, src, clone, ipg, scope)
 		}(ns, project, sourceFQN, cloneFQN, envScope, instancePG)
 		resumed = append(resumed, cloneFQN)

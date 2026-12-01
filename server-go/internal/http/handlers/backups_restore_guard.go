@@ -39,28 +39,6 @@ func jobFinished(j *batchv1.Job) bool {
 	return j.Status.CompletionTime != nil
 }
 
-// activeRestore returns the name of a restore Job still running against the
-// destination addon, "" when there is none. Two restores into one database
-// interleave their DROP/CREATE and the last COMMIT wins, so the second is
-// refused instead.
-func (h *BackupsHandler) activeRestore(ctx context.Context, ns, destCR, destAlias string) (string, error) {
-	jobs, err := h.Kube.Clientset.BatchV1().Jobs(ns).List(ctx, metav1.ListOptions{LabelSelector: "kuso.sislelabs.com/role=restore"})
-	if err != nil {
-		return "", fmt.Errorf("list restore jobs: %w", err)
-	}
-	for i := range jobs.Items {
-		j := &jobs.Items[i]
-		if jobFinished(j) || j.DeletionTimestamp != nil {
-			continue
-		}
-		l := j.Labels
-		if l[labelRestoreDest] == destCR || (l[labelRestoreDest] == "" && (l["kuso.sislelabs.com/addon"] == destCR || l["kuso.sislelabs.com/addon"] == destAlias)) {
-			return j.Name, nil
-		}
-	}
-	return "", nil
-}
-
 // restoreBackupSecret picks the backup-storage Secret a restore Job in ns
 // reads: the project's own kuso-backup-s3-<project> (a project-scoped key
 // when one is set, BLOB-4) when kuso-server has rendered it there, else the

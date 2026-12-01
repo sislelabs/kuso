@@ -255,10 +255,29 @@ func (s *Service) deleteEnvironmentForce(ctx context.Context, project, env strin
 }
 
 func (s *Service) deleteEnvironment(ctx context.Context, project, env string, force bool) error {
+	return s.deleteEnvironmentWith(ctx, project, env, envDelete{force: force})
+}
+
+// envDelete tunes deleteEnvironmentWith. keepSecrets leaves the env's
+// variable Secret, resourceVersion refuses an env that changed since
+// (both for a rename).
+type envDelete struct {
+	force, keepSecrets bool
+	resourceVersion    string
+}
+
+func (s *Service) deleteEnvironmentWith(ctx context.Context, project, env string, opts envDelete) error {
+	force := opts.force
 	ns, err := s.namespaceFor(ctx, project)
 	if err != nil {
 		return err
 	}
+
+	ctx, done, err := s.lockEnv(ctx, ns, env, "environment delete")
+	if err != nil {
+		return err
+	}
+	defer done()
 
 	// Phase 1: resolve the env CR (if it still exists) so we can pull
 	// the service FQN out of its spec. On a resumed delete the CR is
@@ -358,7 +377,11 @@ func (s *Service) deleteEnvironment(ctx context.Context, project, env string, fo
 	// Phase 2: delete the env CR itself. Idempotent — NotFound is OK
 	// because either we just observed it missing above, or it was
 	// raced away by another caller.
-	if err := s.Kube.DeleteKusoEnvironment(ctx, ns, env); err != nil && !apierrors.IsNotFound(err) {
+	del := metav1.DeleteOptions{}
+	if opts.resourceVersion != "" {
+		del.Preconditions = &metav1.Preconditions{ResourceVersion: &opts.resourceVersion}
+	}
+	if err := s.Kube.Dynamic.Resource(kube.GVREnvironments).Namespace(ns).Delete(ctx, env, del); err != nil && !apierrors.IsNotFound(err) {
 		return fmt.Errorf("delete env: %w", err)
 	}
 
@@ -499,7 +522,7 @@ func (s *Service) deleteEnvironment(ctx context.Context, project, env string, fo
 	// is the existing behaviour and intentional — leaving an orphan
 	// Secret is preferable to surfacing an error the operator can do
 	// nothing about.
-	if s.SecretsCleanupForEnv != nil && serviceFQN != "" {
+	if s.SecretsCleanupForEnv != nil && serviceFQN != "" && !opts.keepSecrets {
 		svcShort := strings.TrimPrefix(serviceFQN, project+"-")
 		if svcShort == "" {
 			svcShort = serviceFQN

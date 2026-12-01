@@ -41,7 +41,7 @@ func (s *fakeReaperStore) StaleInvestigatingIncidents(_ context.Context, cutoff 
 	return out, nil
 }
 
-func (s *fakeReaperStore) SetIncidentState(_ context.Context, id, state string) error {
+func (s *fakeReaperStore) MoveIncident(_ context.Context, id, _, state string) error {
 	in, ok := s.incidents[id]
 	if !ok {
 		return db.ErrIncidentNotFound

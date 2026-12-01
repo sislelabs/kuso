@@ -56,16 +56,6 @@ func TestSnapshotInfraFailBlocks(t *testing.T) {
 	}
 }
 
-func TestSnapshotKeysAnnotation(t *testing.T) {
-	got := snapshotKeysAnnotationValue([]string{"a/b/1.sql.gz", "a/c/2.sql.gz"})
-	if got != "a/b/1.sql.gz,a/c/2.sql.gz" {
-		t.Fatalf("annotation value = %q", got)
-	}
-	if snapshotKeysAnnotationValue(nil) != "" {
-		t.Fatal("nil keys -> empty annotation value")
-	}
-}
-
 type guardRunner struct {
 	fakeReleaseRunner
 	reason string

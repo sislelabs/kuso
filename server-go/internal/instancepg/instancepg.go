@@ -44,6 +44,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 
+	"kuso/server/internal/addonop"
 	"kuso/server/internal/addons"
 	"kuso/server/internal/instancesecrets"
 	"kuso/server/internal/kube"
@@ -480,13 +481,37 @@ func isLocalHost(host string) bool {
 // The error message lists the offending projects so the operator
 // knows what to migrate first.
 func (s *Service) Disable(ctx context.Context) error {
-	consumers, err := s.listConsumers(ctx)
+	inUse := func() error {
+		consumers, err := s.listConsumers(ctx)
+		if err != nil {
+			return err
+		}
+		if len(consumers) > 0 {
+			return fmt.Errorf("%w: %d project(s) still use this PG (%s) — remove those addons first",
+				ErrConflict, len(consumers), strings.Join(consumers, ", "))
+		}
+		return nil
+	}
+	if err := inUse(); err != nil {
+		return err
+	}
+	addon, err := s.findManagedAddon(ctx)
 	if err != nil {
 		return err
 	}
-	if len(consumers) > 0 {
-		return fmt.Errorf("%w: %d project(s) still use this PG (%s) — remove those addons first",
-			ErrConflict, len(consumers), strings.Join(consumers, ", "))
+	if addon != nil && s.Kube.Clientset != nil {
+		lock, err := addonop.For(s.Kube).Begin(ctx, s.Namespace, addon.Name, addonop.Delete, addonop.StartTTL)
+		if errors.Is(err, addonop.ErrBusy) {
+			return fmt.Errorf("%w: %w", ErrConflict, err)
+		}
+		if err != nil {
+			return err
+		}
+		defer lock.Release(ctx)
+	}
+	dsn, err := s.readAdminDSN(ctx)
+	if err != nil {
+		return err
 	}
 	// Drop the admin DSN first. Once it's gone, addons.instanceAdminDSN
 	// errors out on any future provision attempt, so the operator can't
@@ -494,9 +519,14 @@ func (s *Service) Disable(ctx context.Context) error {
 	if err := s.Secrets.UnsetKey(ctx, adminSecretKey); err != nil {
 		return fmt.Errorf("unset admin dsn: %w", err)
 	}
-	// Then delete the managed addon CR if there was one.
-	addon, err := s.findManagedAddon(ctx)
-	if err != nil {
+	// A tenant that read the DSN just before has its CR by now, or finds the
+	// DSN gone once it does (addons.Add looks again).
+	if err := inUse(); err != nil {
+		if dsn != "" {
+			if serr := s.Secrets.SetKey(ctx, adminSecretKey, dsn); serr != nil {
+				return errors.Join(err, fmt.Errorf("put the admin dsn back: %w", serr))
+			}
+		}
 		return err
 	}
 	if addon != nil {
@@ -567,6 +597,13 @@ func (s *Service) Reconcile(ctx context.Context) error {
 	}
 	if err := s.Secrets.SetKey(ctx, adminSecretKey, adminDSN); err != nil {
 		return fmt.Errorf("store managed admin dsn: %w", err)
+	}
+	// Disabled meanwhile: a DSN left behind reads as an external server.
+	if a, err := s.findManagedAddon(ctx); err == nil && (a == nil || a.UID != addon.UID || a.DeletionTimestamp != nil) {
+		if err := s.Secrets.UnsetKey(ctx, adminSecretKey); err != nil {
+			return fmt.Errorf("unset admin dsn of a disabled server: %w", err)
+		}
+		return nil
 	}
 	s.Logger.Info("instancepg: managed PG ready, admin DSN registered")
 	// Probe on the same tick so the UI sees "ready" rather than
@@ -736,7 +773,8 @@ func (s *Service) readAdminDSN(ctx context.Context) (string, error) {
 // namespace keep their addon CRs there, and missing them would let Disable
 // tear down a DB they still use.
 func (s *Service) listConsumers(ctx context.Context) ([]string, error) {
-	addons, err := s.Kube.ListKusoAddons(ctx, "")
+	// Live: what Disable doesn't see here it deletes under.
+	addons, err := s.Kube.ListKusoAddonsLive(ctx, "", nil)
 	if err != nil {
 		return nil, fmt.Errorf("list addons: %w", err)
 	}

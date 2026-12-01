@@ -15,6 +15,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"kuso/server/internal/addonop"
 	"kuso/server/internal/addons"
 	"kuso/server/internal/audit"
 	"kuso/server/internal/auth"
@@ -122,7 +123,7 @@ func (h *VulnsHandler) fail(w http.ResponseWriter, op string, err error) {
 		writeErr(w, http.StatusNotFound, notFoundMsg(err, db.ErrNotFound, kindFromOp(op)))
 	case errors.Is(err, vulnscan.ErrInvalid):
 		writeErr(w, http.StatusBadRequest, err.Error())
-	case errors.Is(err, errVulnNothingToScan), errors.Is(err, vulnscan.ErrAlreadyCurrent), errors.Is(err, vulnscan.ErrUpdateInProgress):
+	case errors.Is(err, errVulnNothingToScan), errors.Is(err, vulnscan.ErrAlreadyCurrent), errors.Is(err, vulnscan.ErrUpdateInProgress), errors.Is(err, addonop.ErrBusy):
 		writeErr(w, http.StatusConflict, err.Error())
 	default:
 		if status, ok := kubeErrStatus(err); ok {

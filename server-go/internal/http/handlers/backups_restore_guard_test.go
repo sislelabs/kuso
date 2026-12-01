@@ -17,37 +17,6 @@ import (
 	"kuso/server/internal/kube"
 )
 
-func restoreJobObj(name string, labels map[string]string, done bool) *batchv1.Job {
-	labels["kuso.sislelabs.com/role"] = "restore"
-	j := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "kuso-shop", Labels: labels}}
-	if done {
-		j.Status.Conditions = []batchv1.JobCondition{{Type: batchv1.JobFailed, Status: corev1.ConditionTrue}}
-	}
-	return j
-}
-
-// DB-12: a second restore into a destination with one still running is
-// refused; finished restores, other addons and drills don't count.
-func TestActiveRestore(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name string
-		job  *batchv1.Job
-		want string
-	}{
-		{"running, dest label", restoreJobObj("r1", map[string]string{labelRestoreDest: "shop-db"}, false), "r1"},
-		{"running, legacy alias label", restoreJobObj("r2", map[string]string{"kuso.sislelabs.com/addon": "db"}, false), "r2"},
-		{"finished", restoreJobObj("r3", map[string]string{labelRestoreDest: "shop-db"}, true), ""},
-		{"other addon", restoreJobObj("r4", map[string]string{labelRestoreDest: "shop-cache", "kuso.sislelabs.com/addon": "db"}, false), ""},
-	} {
-		h := &BackupsHandler{Kube: &kube.Client{Clientset: fake.NewSimpleClientset(tc.job)}}
-		got, err := h.activeRestore(context.Background(), "kuso-shop", "shop-db", "db")
-		if err != nil || got != tc.want {
-			t.Errorf("%s: activeRestore = %q, %v; want %q", tc.name, got, err, tc.want)
-		}
-	}
-}
-
 // DB-9: a restore reads the project's own backup Secret (scoped key) when
 // kuso-server rendered one, the shared one otherwise, and always the shared
 // one for an instance tenant's dumps.

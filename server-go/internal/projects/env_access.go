@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"log/slog"
 	"regexp"
 	"strings"
 	"time"
@@ -397,27 +396,6 @@ func (s *Service) deleteIngressAuthSecret(ctx context.Context, sec *corev1.Secre
 		return fmt.Errorf("delete password secret %s: %w", sec.Name, err)
 	}
 	return nil
-}
-
-// copyIngressAuthForRename gives the renamed env its own copy of the old
-// env's password Secret; the old one goes with the old env.
-func (s *Service) copyIngressAuthForRename(ctx context.Context, ns, project string, oldEnv, newEnv *kube.KusoEnvironment) error {
-	if s.Kube.Clientset == nil || oldEnv.Spec.BasicAuthSecret != kube.IngressAuthSecretName(oldEnv.Name) {
-		return nil
-	}
-	src, err := s.Kube.Clientset.CoreV1().Secrets(ns).Get(ctx, oldEnv.Spec.BasicAuthSecret, metav1.GetOptions{})
-	if apierrors.IsNotFound(err) {
-		// Already blocked before the rename; it stays blocked.
-		slog.WarnContext(ctx, "rename: env password secret missing, set the password again", "env", newEnv.Name)
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("read password secret: %w", err)
-	}
-	if !isOwnIngressAuthSecret(src, project) {
-		return errors.New("password secret belongs to another project")
-	}
-	return s.writeIngressAuthSecret(ctx, ns, project, newEnv, src.Data[ingressAuthKey])
 }
 
 // recordEnvAccessChange adds a record-only revision: the password can't be

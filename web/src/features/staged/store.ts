@@ -156,18 +156,41 @@ export function setStagedErrors(project: string, service: string, errors: Record
   commit(project, service, (prev) => ({ ...prev, errors: errors && Object.keys(errors).length ? errors : undefined }));
 }
 
-// Drops the given env names and/or the settings after they applied.
-export function clearApplied(project: string, service: string, applied: { env: string[]; settings: boolean }) {
+function sameValue(a: unknown, b: unknown): boolean {
+  return a === b || JSON.stringify(a) === JSON.stringify(b);
+}
+
+// Drops what applied: the given env names and/or the settings, as they were
+// in `sent`. An edit staged while they were being applied stays, now against
+// the value that was just deployed.
+export function clearApplied(
+  project: string,
+  service: string,
+  applied: { sent: StagedService; env: string[]; settings: boolean },
+) {
+  const { sent } = applied;
   const names = new Set(applied.env);
-  commit(project, service, (prev) => ({
-    ...prev,
-    env: prev.env && {
-      set: prev.env.set.filter((e) => !names.has(e.name)),
-      unset: prev.env.unset.filter((u) => !names.has(u.name)),
-    },
-    settings: applied.settings ? undefined : prev.settings,
-    healthcheckTest: applied.settings ? undefined : prev.healthcheckTest,
-  }));
+  const sentSet = new Map((sent.env?.set ?? []).map((e) => [e.name, e]));
+  const sentUnset = new Set((sent.env?.unset ?? []).map((u) => u.name));
+  commit(project, service, (prev) => {
+    const set = (prev.env?.set ?? []).flatMap((e) => {
+      const s = names.has(e.name) ? sentSet.get(e.name) : undefined;
+      if (s) return s.value === e.value ? [] : [{ ...e, before: s.value }];
+      return names.has(e.name) && sentUnset.has(e.name) ? [{ ...e, before: null }] : [e];
+    });
+    const unset = (prev.env?.unset ?? []).filter((u) => !(names.has(u.name) && sentUnset.has(u.name)));
+    return { ...prev, env: prev.env && { set, unset }, ...(applied.settings ? leftSettings(prev, sent) : {}) };
+  });
+}
+
+function leftSettings(prev: StagedService, sent: StagedService): Pick<StagedService, "settings" | "healthcheckTest"> {
+  const done = sent.settings?.fields ?? {};
+  const left = Object.entries(prev.settings?.fields ?? {}).filter(([k, v]) => !(k in done) || !sameValue(v, done[k]));
+  if (left.length === 0) return { settings: undefined, healthcheckTest: undefined };
+  return {
+    settings: { fields: Object.fromEntries(left), base: { ...prev.settings?.base, ...done } },
+    healthcheckTest: prev.healthcheckTest,
+  };
 }
 
 export function discardService(project: string, service: string) {

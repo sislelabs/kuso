@@ -58,7 +58,7 @@ func (h *KubernetesHandler) ApplyNodeUpdates(w http.ResponseWriter, r *http.Requ
 	switch {
 	case errors.Is(err, pkgupdates.ErrNothingToDo):
 		writeErr(w, http.StatusConflict, err.Error())
-	case errors.Is(err, pkgupdates.ErrAlreadyRunning):
+	case errors.Is(err, pkgupdates.ErrAlreadyRunning), errors.Is(err, pkgupdates.ErrDataJobs):
 		writeErr(w, http.StatusConflict, err.Error())
 	case err != nil:
 		writeErr(w, http.StatusInternalServerError, "apply updates: "+err.Error())

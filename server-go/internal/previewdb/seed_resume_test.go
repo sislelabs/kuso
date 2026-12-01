@@ -11,6 +11,7 @@ import (
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	kubefake "k8s.io/client-go/kubernetes/fake"
 
+	"kuso/server/internal/addonop"
 	"kuso/server/internal/kube"
 )
 
@@ -271,5 +272,31 @@ func TestCreateMigrateJob_WaitsForRunningMigration(t *testing.T) {
 	}
 	if got := listJobs(t, c); !slices.Contains(got, "new-migrate") {
 		t.Errorf("jobs = %v: migration never ran", got)
+	}
+}
+
+// A seed on a replica that died is taken up by the leader once its lock runs
+// out; one that is still running or that failed is left alone.
+func TestResumeAbandonedSeeds(t *testing.T) {
+	ctx := context.Background()
+	pending := addonCR("alpha", "pg-pr-9", "postgres")
+	pending.Labels[kube.LabelEnv] = "preview-pr-9"
+	pending.Annotations = map[string]string{seedPendingAnnotation: "alpha-pg"}
+	c, _ := newTestCloner(t, "alpha", pending)
+	c.Kube.Clientset = kubefake.NewSimpleClientset()
+	c.BaseCtx = cancelledCtx()
+	if got := c.resumeAbandonedSeeds(ctx); len(got) != 0 {
+		t.Fatalf("a failed seed was restarted: %v", got)
+	}
+	other, err := addonop.For(c.Kube).Lock(ctx, "kuso", "alpha-pg-pr-9", addonop.Restore, addonop.KeepTTL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := c.resumeAbandonedSeeds(ctx); len(got) != 0 {
+		t.Fatalf("another replica's running seed was started twice: %v", got)
+	}
+	other.Abandon(ctx)
+	if got := c.resumeAbandonedSeeds(ctx); len(got) != 1 {
+		t.Fatalf("resumed = %v, want the abandoned one", got)
 	}
 }

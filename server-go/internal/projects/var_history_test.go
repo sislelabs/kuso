@@ -6,12 +6,19 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
+	k8sfake "k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 
 	"kuso/server/internal/kube"
+	"kuso/server/internal/kube/kubetest"
 )
 
 func secretValues(t *testing.T, s *Service) map[string]string {
@@ -229,4 +236,56 @@ func TestVarHistoryIsBoundedAndUnreferenceable(t *testing.T) {
 	if err != nil || sec.Labels[kube.LabelProject] != "alpha" {
 		t.Errorf("history secret: %v %v", sec, err)
 	}
+}
+
+// Another replica writes the variable between the undo's check and its write.
+func TestVarUndoRefusesAWriteOnAnotherReplica(t *testing.T) {
+	ctx := context.Background()
+	setup := func(t *testing.T) (*Service, *[]capturedRevision) {
+		s := revisionFixture(t, kube.KusoServiceSpec{PublicEnv: []string{"NEXT_PUBLIC_A"}, EnvVars: []kube.KusoEnvVar{{Name: "NEXT_PUBLIC_A", Value: "one"}}},
+			managedSecret("alpha", "web", map[string]string{"FOO": "bar"}))
+		kubetest.Strict(s.Kube.Dynamic.(*dynamicfake.FakeDynamicClient))
+		kubetest.Strict(s.Kube.Clientset.(*k8sfake.Clientset))
+		revs := captureRevisions(s)
+		if _, err := s.ApplyServiceChanges(ctx, "alpha", "web", ServiceChangesRequest{
+			EnvSet: []ServiceChangeEnvSet{{Name: "FOO", Value: "baz"}, {Name: "NEXT_PUBLIC_A", Value: "two"}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return s, revs
+	}
+	t.Run("on the service", func(t *testing.T) {
+		s, revs := setup(t)
+		once(s, "update", "kusoservices", "alpha-web", func() {
+			if _, err := s.Kube.UpdateKusoServiceWithRetry(ctx, "kuso", "alpha-web", func(c *kube.KusoService) error {
+				c.Spec.EnvVars = []kube.KusoEnvVar{{Name: "NEXT_PUBLIC_A", Value: "three"}}
+				return nil
+			}); err != nil {
+				t.Error(err)
+			}
+		})
+		if err := undoFrom(t, s, "", *revs, 0); !errors.Is(err, ErrConflict) {
+			t.Errorf("err = %v, want ErrConflict", err)
+		}
+		if v := specValues(t, s); v["NEXT_PUBLIC_A"] != "three" {
+			t.Errorf("value = %v, want the concurrent write's", v)
+		}
+	})
+	t.Run("in the secret", func(t *testing.T) {
+		s, revs := setup(t)
+		cs := s.Kube.Clientset.(*k8sfake.Clientset)
+		var done atomic.Bool
+		cs.PrependReactor("update", "secrets", func(a k8stesting.Action) (bool, runtime.Object, error) {
+			if a.(k8stesting.UpdateAction).GetObject().(*corev1.Secret).Name == "alpha-web-secrets" && done.CompareAndSwap(false, true) {
+				putKey(t, cs, "alpha-web-secrets", "FOO", "three")
+			}
+			return false, nil, nil
+		})
+		if err := undoFrom(t, s, "", *revs, 0); !errors.Is(err, ErrConflict) {
+			t.Errorf("err = %v, want ErrConflict", err)
+		}
+		if got := secretValues(t, s); got["FOO"] != "three" {
+			t.Errorf("values = %v, want the concurrent write's", got)
+		}
+	})
 }

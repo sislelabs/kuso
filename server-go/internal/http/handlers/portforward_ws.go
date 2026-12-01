@@ -207,7 +207,6 @@ func (h *PortForwardWSHandler) PortForward(w http.ResponseWriter, r *http.Reques
 	// Bidirectional bridge: WS ↔ port-forward data stream.
 	bridge(ctx, conn, dataStream, h.Logger)
 
-	conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
 	_ = conn.WriteControl(
 		websocket.CloseMessage,
 		websocket.FormatCloseMessage(websocket.CloseNormalClosure, "session closed"),

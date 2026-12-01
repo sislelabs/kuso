@@ -18,6 +18,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
+	"kuso/server/internal/addonop"
 	"kuso/server/internal/kube"
 )
 
@@ -338,6 +339,12 @@ func (s *Service) RevokePreviousS3Credentials(ctx context.Context, project, name
 	}
 	ctx, cancel := detachedChange(ctx, s3ChangeBudget)
 	defer cancel()
+	// Backup, restore and copy Jobs may still hold the previous key.
+	ctx, done, err := s.beginOp(ctx, ns, a.Name, addonop.Rotate, s3ChangeBudget+credentialLeaseSlack)
+	if err != nil {
+		return "", err
+	}
+	defer done()
 	secrets := s.Kube.Clientset.CoreV1().Secrets(ns)
 	conn, err := secrets.Get(ctx, connSecretName(a.Name), metav1.GetOptions{})
 	if err != nil {
