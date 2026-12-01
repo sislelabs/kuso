@@ -38,6 +38,11 @@ func parseLiveImages(v string) liveImages {
 	return l
 }
 
+// RanLive reports whether env has been seen fully rolled out on ref.
+func RanLive(env *kube.KusoEnvironment, ref string) bool {
+	return slices.Contains(parseLiveImages(env.Annotations[AnnLiveImages]).Refs, ref)
+}
+
 // rolledOut: every desired replica runs the current template and is ready,
 // and the template runs ref. ref is the image the chart renders
 // (KusoImage.Ref), which carries "@<digest>" for a digest-pinned env.

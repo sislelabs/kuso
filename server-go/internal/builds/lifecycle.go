@@ -385,10 +385,11 @@ func (s *Service) Rollback(ctx context.Context, project, service, envName, build
 	prevBuild := cur.Annotations[annPromotedBuild]
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	patch := fmt.Sprintf(
-		`{"spec":{"image":{"repository":%q,"tag":%q,"pullPolicy":"IfNotPresent"}},"metadata":{"annotations":{%q:%q,%q:%q}}}`,
+		`{"spec":{"image":{"repository":%q,"tag":%q,"pullPolicy":"IfNotPresent"},"pendingImage":null},"metadata":{"annotations":{%q:%q,%q:%q,%q:null}}}`,
 		imageRepo, imageTag,
 		annPromotedBuild, buildName,
 		annPromotedAt, now,
+		kube.AnnPendingBuild,
 	)
 	if _, err := s.Kube.Dynamic.Resource(kube.GVREnvironments).Namespace(ns).
 		Patch(ctx, envCRName, types.MergePatchType, []byte(patch), metav1.PatchOptions{}); err != nil {

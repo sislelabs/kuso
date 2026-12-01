@@ -12,6 +12,14 @@ const AnnPromotedAt = "kuso.sislelabs.com/promoted-at"
 // AnnPromotedAt by promotion and rollback.
 const AnnPromotedBuild = "kuso.sislelabs.com/promoted-build"
 
+// AnnPendingBuild names the build spec.pendingImage came from; promotion
+// turns it into AnnPromotedBuild.
+const AnnPendingBuild = "kuso.sislelabs.com/pending-build"
+
+// AnnOwnImage marks a non-production env of a runtime=image service that
+// was deployed on its own: a service-wide image change leaves it alone.
+const AnnOwnImage = "kuso.sislelabs.com/own-image"
+
 // StampPromotedAt sets AnnPromotedAt on env to now.
 func StampPromotedAt(env *KusoEnvironment, now time.Time) {
 	if env.Annotations == nil {

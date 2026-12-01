@@ -273,6 +273,10 @@ func TestEnvLimitedTokenOnCloneService(t *testing.T) {
 	tok := g.token(t, auth.TokenScope{Access: auth.AccessFull, Environments: []string{"staging"}})
 	const s = "/api/projects/alpha/services/web-staging"
 	for _, c := range []struct{ method, path, body string }{
+		{"POST", s + "/promote", `{"from":"staging","to":"alpha-web-production"}`},
+		{"POST", "/api/projects/alpha/services/web/promote", `{"from":"production","to":"staging"}`},
+		{"POST", "/api/projects/alpha/services/web/promote", `{"from":"staging","to":"production"}`},
+		{"PUT", "/api/projects/alpha/services/web/envs/production/image", `{"tag":"v2"}`},
 		{"POST", s + "/restart", `{"env":"alpha-web-production"}`},
 		{"POST", s + "/envs/alpha-web-production/runs", `{"command":["true"]}`},
 		{"POST", s + "/builds/b-prod/rollback", `{"env":"alpha-web-production"}`},
@@ -367,6 +371,9 @@ func TestEnvLimitedTokenReachesItsEnvironments(t *testing.T) {
 		{"GET", "/api/projects/alpha/addons/db-qa/sql/columns?schema=s&table=t", ""},
 		{"GET", "/api/projects/alpha/addons/db-qa/sql/rows?schema=s&table=t", ""},
 		{"POST", "/api/projects/alpha/addons/db-qa/sql/query", `{"query":"SELECT 1"}`},
+		{"PUT", s + "web/envs/qa/image", `{"tag":"v2"}`},
+		{"PUT", s + "web/envs/staging/image", `{"tag":"v2"}`},
+		{"POST", s + "web/promote", `{"from":"staging","to":"qa"}`},
 		{"PUT", s + "web/envs/qa/password", `{}`},
 		{"DELETE", s + "web/envs/qa/password", ""},
 		{"PUT", s + "web/envs/qa/ip-allowlist", `{"ranges":["192.0.2.1"]}`},

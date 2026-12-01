@@ -1246,6 +1246,8 @@ func (s *Service) listEnvsForProjectWithServices(ctx context.Context, project st
 		}
 		if phase, msg := extractHelmStatus(e.Status); phase == "Failed" && msg != "" {
 			e.Status["applyError"] = msg
+		} else if msg := releaseHookFailure(&e); msg != "" {
+			e.Status["applyError"] = msg
 		}
 		out = append(out, e)
 	}

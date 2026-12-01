@@ -3,11 +3,8 @@ package projects
 import (
 	"context"
 	"fmt"
-	"reflect"
 	"strings"
-	"time"
 
-	"kuso/server/internal/imagerelease"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/registryauth"
 )
@@ -38,18 +35,21 @@ func (s *Service) resolveServiceEnv(ctx context.Context, ns, project, service, e
 	return nil, fmt.Errorf("%w: environment %q of %s/%s", ErrNotFound, env, project, short)
 }
 
-// SetEnvironmentImage points ONE environment of a runtime=image service at
-// repository:tag, leaving the service spec (and every other env) alone.
-// It is the env-scoped counterpart of saving the image tag: with a release
-// hook the image waits in pendingImage for the hook, like propagation does.
+// SetEnvironmentImage rolls ONE environment of a runtime=image service back
+// to repository:tag, leaving every other env alone. With a release hook the
+// image waits in pendingImage for the hook, like propagation does.
 func (s *Service) SetEnvironmentImage(ctx context.Context, project, service, env, repository, tag string) error {
-	repository = strings.TrimSpace(repository)
-	tag = strings.TrimSpace(tag)
-	if repository == "" {
+	return s.rollbackEnvImage(ctx, project, service, env, kube.KusoImage{Repository: repository, Tag: tag})
+}
+
+func (s *Service) rollbackEnvImage(ctx context.Context, project, service, env string, img kube.KusoImage) error {
+	img.Repository = strings.TrimSpace(img.Repository)
+	img.Tag = strings.TrimSpace(img.Tag)
+	if img.Repository == "" {
 		return fmt.Errorf("%w: image repository is required", ErrInvalid)
 	}
-	if tag == "" {
-		tag = "latest"
+	if img.Tag == "" {
+		img.Tag = "latest"
 	}
 	svc, err := s.GetService(ctx, project, service)
 	if err != nil {
@@ -58,7 +58,7 @@ func (s *Service) SetEnvironmentImage(ctx context.Context, project, service, env
 	if svc.Spec.Runtime != "image" {
 		return fmt.Errorf("%w: %s builds from source; roll back to a build instead", ErrInvalid, service)
 	}
-	if registryauth.ForeignRepo(project, repository) && (svc.Spec.Image == nil || svc.Spec.Image.Repository != repository) {
+	if registryauth.ForeignRepo(project, img.Repository) && (svc.Spec.Image == nil || svc.Spec.Image.Repository != img.Repository) {
 		return fmt.Errorf("%w: %s", ErrInvalid, registryauth.ForeignRepoReason("image repository", project))
 	}
 	ns, err := s.namespaceFor(ctx, project)
@@ -69,52 +69,12 @@ func (s *Service) SetEnvironmentImage(ctx context.Context, project, service, env
 	if err != nil {
 		return err
 	}
-	ctx, scope := s.beginRevision(ctx)
-	hook := svc.Spec.Release != nil && len(svc.Spec.Release.Command) > 0
-	var before string
-	_, err = s.Kube.UpdateKusoEnvironmentWithRetry(ctx, ns, cur.Name, func(e *kube.KusoEnvironment) error {
-		img := kube.KusoImage{Repository: repository, Tag: tag}
-		// Keep the pull policy and registry credential the env runs with.
-		if base := e.Spec.Image; base != nil {
-			img.PullPolicy, img.PullSecret = base.PullPolicy, base.PullSecret
-		} else if svc.Spec.Image != nil {
-			img.PullPolicy, img.PullSecret = svc.Spec.Image.PullPolicy, svc.Spec.Image.PullSecret
-		}
-		if e.Spec.Image != nil {
-			before = e.Spec.Image.Repository + ":" + e.Spec.Image.Tag
-		}
-		if hook {
-			e.Spec.PendingImage = &img
-			delete(e.Annotations, imagerelease.AnnFailedImage)
-			delete(e.Annotations, imagerelease.AnnFailedAttempts)
-			delete(e.Annotations, imagerelease.AnnFailedAt)
-			return nil
-		}
-		if !reflect.DeepEqual(e.Spec.Image, &img) {
-			kube.StampPromotedAt(e, time.Now())
-		}
-		e.Spec.Image = &img
-		e.Spec.PendingImage = nil
-		return nil
-	})
-	if err != nil {
-		return fmt.Errorf("set env image: %w", err)
+	// Keep the pull policy and registry credential the env runs with.
+	if base := cur.Spec.Image; base != nil {
+		img.PullPolicy, img.PullSecret = base.PullPolicy, base.PullSecret
+	} else if svc.Spec.Image != nil {
+		img.PullPolicy, img.PullSecret = svc.Spec.Image.PullPolicy, svc.Spec.Image.PullSecret
 	}
-	group := cur.Labels[labelEnv]
-	if group == "" {
-		group = strings.TrimPrefix(cur.Name, cur.Spec.Service+"-")
-	}
-	snap := revisionSnapshot{Op: revOpEnvImage, Image: &kube.KusoImage{Repository: repository, Tag: tag}}
-	if svcPrefix := cur.Spec.Service + "-"; strings.HasPrefix(cur.Name, svcPrefix) {
-		snap.Service = strings.TrimPrefix(cur.Spec.Service, project+"-")
-		snap.Env = strings.TrimPrefix(cur.Name, svcPrefix)
-	} else {
-		snap.Informational = true
-	}
-	if before == "" {
-		before = "none"
-	}
-	scope.record(ctx, project, "environment", strings.TrimPrefix(cur.Name, project+"-"),
-		fmt.Sprintf("env %s: image %s → %s:%s", group, before, repository, tag), snap)
-	return nil
+	_, err = s.deployImage(ctx, project, svc, cur, img, deployOpts{rollback: true})
+	return err
 }

@@ -1,10 +1,12 @@
 package projects
 
 import (
+	"fmt"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 
+	"kuso/server/internal/imagerelease"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/rollout"
 )
@@ -30,6 +32,15 @@ func (s *Service) envRolloutPending(ns string, e *kube.KusoEnvironment, svc *kub
 	return rolloutPending(e, dep, svc, time.Now())
 }
 
+// releaseHookFailure says why the env's pending image isn't live, "" while
+// its release hook has not failed.
+func releaseHookFailure(e *kube.KusoEnvironment) string {
+	if e.Spec.PendingImage == nil || e.Annotations[imagerelease.AnnFailedImage] == "" {
+		return ""
+	}
+	return fmt.Sprintf("the release hook of %s failed (attempt %s); the previous image keeps serving", e.Spec.PendingImage.TagRef(), e.Annotations[imagerelease.AnnFailedAttempts])
+}
+
 // rolloutPending is "" once every pod the env wants runs its last change.
 // Clients need it to wait for a deploy: status.state alone reads "running"
 // in the seconds between a save and the operator applying it.
@@ -39,6 +50,9 @@ func rolloutPending(e *kube.KusoEnvironment, dep *appsv1.Deployment, svc *kube.K
 	}
 	if e.Spec.Stopped {
 		return ""
+	}
+	if e.Spec.PendingImage != nil && e.Spec.Kind != "preview" && releaseHookFailure(e) == "" {
+		return rolloutApplying
 	}
 	if reconcilePending(*e, now) && now.Sub(lastSpecMutation(*e)) < applyGrace {
 		return rolloutApplying
