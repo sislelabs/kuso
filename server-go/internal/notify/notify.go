@@ -1087,6 +1087,7 @@ func discordPayload(e Event, mention string) map[string]any {
 }
 
 // kubeJobMessageRe matches the Job controller's own failure messages.
+
 var kubeJobMessageRe = regexp.MustCompile(`(?i)^(?:Job has reached the specified backoff limit\.?|BackoffLimitExceeded|Job was active longer than specified deadline\.?|DeadlineExceeded)$`)
 
 func isKubeJobMessage(s string) bool { return kubeJobMessageRe.MatchString(strings.TrimSpace(s)) }
