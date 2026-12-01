@@ -60,7 +60,9 @@ func (s *Service) admitBuild(ctx context.Context, project string) (release func(
 	if projectCap > 0 && s.countActiveBuildsForProjectLocked(ctx, project) >= projectCap {
 		return func() {}, true, nil
 	}
-	if s.countRunningBuildPodsClusterLocked(ctx) >= cfg.MaxConcurrent {
+	// A slot that frees up between two dispatcher ticks belongs to the
+	// builds already waiting for it.
+	if s.countRunningBuildPodsClusterLocked(ctx)+s.countDispatchableLocked(ctx) >= cfg.MaxConcurrent {
 		return func() {}, true, nil
 	}
 	slot := &admitSlot{project: project, at: time.Now()}
