@@ -187,7 +187,10 @@ func (h *IncidentsHandler) Feedback(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusServiceUnavailable, "incident agent not configured")
 			return
 		}
-		if err := h.Manager.SpawnImplementFor(ctx, id); err != nil {
+		if err := h.Manager.SpawnImplementFor(ctx, id); errors.Is(err, db.ErrIncidentMoved) {
+			writeErr(w, http.StatusConflict, err.Error())
+			return
+		} else if err != nil {
 			h.log().Error("incidents: spawn implement", "err", err, "id", id)
 			writeErr(w, http.StatusInternalServerError, "internal")
 			return
@@ -346,7 +349,10 @@ func (h *IncidentsHandler) Findings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.DB.SetIncidentFindings(ctx, in.ID, body.Findings, db.IncidentAwaitingFeedback); err != nil {
+	if err := h.DB.SetIncidentFindings(ctx, in.ID, body.Findings, db.IncidentAwaitingFeedback); errors.Is(err, db.ErrIncidentMoved) {
+		writeErr(w, http.StatusConflict, "the incident is closed")
+		return
+	} else if err != nil {
 		if errors.Is(err, db.ErrIncidentNotFound) {
 			writeErr(w, http.StatusNotFound, "incident not found")
 			return
@@ -432,7 +438,10 @@ func (h *IncidentsHandler) PR(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "prUrl must be an https://github.com/ URL")
 		return
 	}
-	if err := h.DB.SetIncidentPR(ctx, in.ID, body.PRUrl, body.PRNumber); err != nil {
+	if err := h.DB.SetIncidentPR(ctx, in.ID, body.PRUrl, body.PRNumber); errors.Is(err, db.ErrIncidentMoved) {
+		writeErr(w, http.StatusConflict, "the incident is closed")
+		return
+	} else if err != nil {
 		if errors.Is(err, db.ErrIncidentNotFound) {
 			writeErr(w, http.StatusNotFound, "incident not found")
 			return
