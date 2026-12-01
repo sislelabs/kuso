@@ -259,6 +259,16 @@ environments:
 Each route's rule is in `server-go/internal/auth/scope_env_routes.go`; a route
 missing from it is refused.
 
+### Production and project editors
+
+See [ROLES.md](ROLES.md): a changing request of a project editor answers 403
+`production_admin_required` unless it acts only on non-production environments or
+deploys what production is set up to run. `GET /api/auth/session` has
+`editorsMayEditProduction`.
+
+### `GET/PUT /api/admin/settings/production-access` ✅ (admin)
+- `{ editorsMayEditProduction, editors: [{ userId, username, projects }] }`; PUT takes the first field.
+
 ### People limited to environments
 
 A project grant (and a project on an invite) takes `environments` with the same

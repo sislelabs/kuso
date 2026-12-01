@@ -509,11 +509,11 @@ func mountAuthenticatedRoutes(
 		r.Use(cookieCSRFMiddleware)
 		r.Use(httphandlers.RefuseConsoleOriginatedAPI)
 		r.Use(d.Issuer.Middleware())
-		r.Use(judgeWrites(d.DB))
 		gate := &httphandlers.ProductionGate{Kube: d.Kube, Namespace: d.Namespace, Secrets: d.Secrets}
 		if d.Projects != nil {
 			gate.Production = d.Projects.ProductionAddons
 		}
+		r.Use(judgeWrites(d.DB, gate.Production))
 		r.Use(gate.Middleware)
 		r.Get("/api/auth/session", authH.Session)
 		r.Post("/api/ws/ticket", httphandlers.WSTicket(d.Issuer))

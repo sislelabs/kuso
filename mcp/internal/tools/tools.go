@@ -127,7 +127,7 @@ func listReadersAnd(writers ...string) mcp.Middleware {
 }
 
 // Instructions is what every kuso MCP server tells a client once.
-const Instructions = `kuso is a self-hosted PaaS: a project holds services, addons (databases, caches, buckets) and environments (production, staging, preview-pr-N).
+const Instructions = `kuso is a self-hosted PaaS: a project holds services, addons (databases, caches, buckets) and environments (production, staging, preview-pr-N). An editor's token deploys, rolls back, promotes, restarts and wakes production and runs its crons; changing it needs a project admin's, so a production_admin_required refusal is final: work in another environment or tell the user.
 
 - Start with status (is it up?) or describe_project (what is declared). Names are short: "web", not "shop-web".
 - env is always an environment name. Left empty it means production, also for run and rollback; but set_env, set_secret and manage_file without env change every environment. Try risky work on staging first: run environment=staging.

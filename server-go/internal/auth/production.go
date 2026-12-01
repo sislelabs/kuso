@@ -118,6 +118,14 @@ func (c *Claims) OpenNonProduction(project string, labels ...string) bool {
 	return true
 }
 
+// AllowServing opens an editor's request to a version production already
+// ran, as productionRoutes do. Its handler must have checked that it is one.
+func (c *Claims) AllowServing(project string) {
+	if c.ProductionGated(project) {
+		c.production = ProductionServing
+	}
+}
+
 // ProductionChange is how far this request may change production's objects,
 // for the check of the writes themselves. Callers who reach project only
 // through environments never change production.

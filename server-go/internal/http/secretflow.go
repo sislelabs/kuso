@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
@@ -13,10 +14,10 @@ import (
 // judgeWrites makes every cluster write of a mutating request one of its
 // caller's (secretflow). A refused write answers 403 whatever the handler
 // made of the error.
-func judgeWrites(d *db.DB) func(http.Handler) http.Handler {
+func judgeWrites(d *db.DB, productionAddons func(context.Context, string) (map[string]bool, error)) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			c := httphandlers.SecretFlowCaller(d)
+			c := httphandlers.SecretFlowCaller(d, productionAddons)
 			r = r.WithContext(secretflow.WithCaller(r.Context(), c))
 			switch r.Method {
 			case http.MethodGet, http.MethodHead, http.MethodOptions:

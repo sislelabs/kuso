@@ -9,7 +9,7 @@ import (
 )
 
 // SecretFlowCaller is the request's caller as the secret-flow policy sees it.
-func SecretFlowCaller(d *db.DB) *secretflow.Caller {
+func SecretFlowCaller(d *db.DB, productionAddons func(context.Context, string) (map[string]bool, error)) *secretflow.Caller {
 	return &secretflow.Caller{
 		MayReadSecrets: func(ctx context.Context, project string) bool {
 			return callerCanReadSecrets(ctx, d, project)
@@ -21,6 +21,7 @@ func SecretFlowCaller(d *db.DB) *secretflow.Caller {
 			}
 			return claims.ProductionChange(project)
 		},
+		ProductionAddons: productionAddons,
 		Limited: func(ctx context.Context) bool {
 			claims, _ := auth.ClaimsFromContext(ctx)
 			return claims.ProductionLimited()

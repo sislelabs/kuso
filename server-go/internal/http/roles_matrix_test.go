@@ -143,7 +143,7 @@ func TestProjectRouteMinimumRoles(t *testing.T) {
 			case strings.Contains(rt.pattern, "/env-groups/{name}"):
 				v["name"] = "staging"
 			case strings.HasSuffix(rt.pattern, "/{project}/envs/{env}"):
-				v["env"] = "alpha-web-qa"
+				v["env"] = "alpha-web-staging-production"
 			case strings.Contains(rt.pattern, "/envs/{env}"):
 				v["service"], v["env"] = "web", "qa"
 			}

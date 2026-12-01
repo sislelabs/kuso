@@ -730,7 +730,7 @@ func TestEditorCannotMoveASecret(t *testing.T) {
 		}
 		for _, rt := range allRoutes(t, probe.r) {
 			if rt.method == http.MethodDelete && strings.HasPrefix(rt.pattern, "/api/projects/{project}/") && !strings.Contains(rt.pattern, "/webui") && len(pool[rt.String()]) == 0 {
-				for _, over := range []map[string]string{{}, {"service": "web-staging", "env": "staging", "addon": "db-qa", "name": "staging"}, {"env": "production", "addon": "db", "name": "production"}} {
+				for _, over := range []map[string]string{{}, {"service": "web-staging", "env": "staging", "addon": "db-qa", "name": "staging"}, {"env": "alpha-web-qa", "name": "qa"}, {"env": "alpha-web-staging-production"}, {"env": "alpha-web-production"}, {"env": "production", "addon": "db", "name": "production"}} {
 					v := maps.Clone(vars)
 					maps.Copy(v, over)
 					p := fill(rt.pattern, v)

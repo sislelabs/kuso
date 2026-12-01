@@ -35,6 +35,9 @@ type Caller struct {
 	// less for some project.
 	Production func(ctx context.Context, project string) auth.ProductionChange
 	Limited    func(ctx context.Context) bool
+	// ProductionAddons are the addons production uses, whichever
+	// environment they belong to.
+	ProductionAddons func(ctx context.Context, project string) (map[string]bool, error)
 
 	mu       sync.Mutex
 	supplied map[string]bool
