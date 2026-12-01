@@ -197,6 +197,13 @@ func confineConsoleResponse(res *http.Response, prefix, origin string) {
 			res.Header.Add("Set-Cookie", c.String())
 		}
 	}
+	// These reach past the mount, to the whole dashboard origin (S-4).
+	for _, name := range []string{
+		"Service-Worker-Allowed", "Clear-Site-Data", "Report-To", "Reporting-Endpoints", "NEL",
+		"Strict-Transport-Security", "Alt-Svc", "Accept-CH", "Critical-CH", "Origin-Agent-Cluster", "Set-Login",
+	} {
+		res.Header.Del(name)
+	}
 	// RefuseConsoleOriginatedAPI keys off the Referer; don't let the
 	// console's own policy turn it off for every request it makes.
 	res.Header.Set("Referrer-Policy", "same-origin")

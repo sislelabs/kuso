@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -102,6 +103,16 @@ func (s *Service) resolveImage(ctx context.Context, project string, img *ImageRe
 	}
 	out.PullSecret = name
 	return out, nil
+}
+
+// validateProbeURL keeps an http cron's URL a URL: the job hands it to curl,
+// which would read "-K/etc/x" as an option and "file:///x" as a path.
+func validateProbeURL(raw string) error {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("%w: url must be an http:// or https:// address", ErrInvalid)
+	}
+	return nil
 }
 
 func validateImage(img *ImageRef) error {
@@ -543,6 +554,9 @@ func (s *Service) AddProject(ctx context.Context, project string, req CreateProj
 		if strings.TrimSpace(req.URL) == "" {
 			return nil, fmt.Errorf("%w: kind=http requires url", ErrInvalid)
 		}
+		if err := validateProbeURL(req.URL); err != nil {
+			return nil, err
+		}
 	case "command":
 		if req.Image == nil || strings.TrimSpace(req.Image.Repository) == "" {
 			return nil, fmt.Errorf("%w: kind=command requires image.repository", ErrInvalid)
@@ -605,7 +619,7 @@ func (s *Service) AddProject(ctx context.Context, project string, req CreateProj
 		Spec: kube.KusoCronSpec{
 			Project:                 project,
 			Kind:                    req.Kind,
-			URL:                     req.URL,
+			URL:                     strings.TrimSpace(req.URL),
 			Schedule:                req.Schedule,
 			Command:                 req.Command,
 			Image:                   image,
@@ -1055,7 +1069,12 @@ func (s *Service) UpdateProject(ctx context.Context, project, name string, req U
 		if req.PinImage != nil {
 			cr.Spec.PinImage = *req.PinImage
 		}
-		if req.URL != nil {
+		if req.URL != nil && strings.TrimSpace(*req.URL) != cr.Spec.URL {
+			if cr.Spec.Kind == "http" {
+				if err := validateProbeURL(*req.URL); err != nil {
+					return err
+				}
+			}
 			cr.Spec.URL = strings.TrimSpace(*req.URL)
 		}
 		if req.Image != nil {

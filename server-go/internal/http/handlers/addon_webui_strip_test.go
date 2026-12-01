@@ -51,6 +51,8 @@ func TestAddonWebUIProxy_ConfinesConsoleResponses(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.SetCookie(w, &http.Cookie{Name: "kuso.JWT_TOKEN", Value: "attacker", Path: "/"})
 		http.SetCookie(w, &http.Cookie{Name: "m", Value: "rabbit", Path: "/", Domain: "example.com"})
+		w.Header().Set("Service-Worker-Allowed", "/")
+		w.Header().Set("Clear-Site-Data", "\"*\"")
 		w.Header().Set("Content-Type", "text/html")
 	}))
 	defer upstream.Close()
@@ -64,6 +66,11 @@ func TestAddonWebUIProxy_ConfinesConsoleResponses(t *testing.T) {
 	}
 
 	res := get("/")
+	for _, name := range []string{"Service-Worker-Allowed", "Clear-Site-Data"} {
+		if v := res.Header.Get(name); v != "" {
+			t.Errorf("%s: %s reaches the dashboard origin", name, v)
+		}
+	}
 	cookies := res.Cookies()
 	if len(cookies) != 1 || cookies[0].Name != "m" {
 		t.Fatalf("cookies = %v, want only the addon's own cookie", res.Header.Values("Set-Cookie"))

@@ -17,6 +17,7 @@ import (
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
 	"kuso/server/internal/github"
+	"kuso/server/internal/kube"
 )
 
 // GithubHandler exposes the webhook receiver and the admin/install
@@ -34,6 +35,11 @@ type GithubHandler struct {
 	// same id 200-no-op. Optional; when nil the dedup is skipped
 	// (signature verification still applies).
 	DB *db.DB
+	// Projects tells which repos a project uses (requireRepoProbe).
+	Projects interface {
+		List(ctx context.Context) ([]kube.KusoProject, error)
+		ListServices(ctx context.Context, project string) ([]kube.KusoService, error)
+	}
 	// BaseCtx is the server's lifecycle context. Webhook dispatches
 	// derive from this so a graceful shutdown cancels in-flight
 	// preview-env creates / build triggers instead of leaving them
@@ -233,6 +239,62 @@ func (h *GithubHandler) MountAuthed(r chi.Router) {
 	r.Post("/api/github/check-repo", h.CheckRepoAccess)
 }
 
+// requireRepoProbe gates asking the instance-wide App about a repo: callers
+// who can list its repos anyway (ListRepos), and members of a project that
+// uses this one.
+func (h *GithubHandler) requireRepoProbe(ctx context.Context, w http.ResponseWriter, owner, repo string) bool {
+	claims, ok := auth.ClaimsFromContext(ctx)
+	if !ok {
+		writeErr(w, http.StatusUnauthorized, "unauthorized")
+		return false
+	}
+	if auth.HasAny(claims.Permissions, auth.PermSettingsAdmin, auth.PermProjectsCreate) {
+		return true
+	}
+	ok, err := h.memberOfRepoProject(ctx, claims, kube.RepoIdentity("https://github.com/"+owner+"/"+repo))
+	if err != nil {
+		h.Logger.Error("github: repo probe access", "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal")
+		return false
+	}
+	if !ok {
+		writeErr(w, http.StatusForbidden, "forbidden: none of your projects uses this repository; an instance admin or instance editor has to add it first")
+	}
+	return ok
+}
+
+func (h *GithubHandler) memberOfRepoProject(ctx context.Context, claims *auth.Claims, want string) (bool, error) {
+	if h.Projects == nil || h.DB == nil {
+		return false, nil
+	}
+	tenancy, err := h.DB.ListUserTenancyCached(ctx, claims.UserID)
+	if err != nil {
+		return false, err
+	}
+	projs, err := h.Projects.List(ctx)
+	if err != nil {
+		return false, err
+	}
+	for i := range projs {
+		if auth.CallerProjectRole(claims, tenancy, projs[i].Name) == "" {
+			continue
+		}
+		if r := projs[i].Spec.DefaultRepo; r != nil && kube.RepoIdentity(r.URL) == want {
+			return true, nil
+		}
+		svcs, err := h.Projects.ListServices(ctx, projs[i].Name)
+		if err != nil {
+			return false, err
+		}
+		for j := range svcs {
+			if r := svcs[j].Spec.Repo; r != nil && kube.RepoIdentity(r.URL) == want {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
 // CheckRepoAccess returns 200 when the configured installation can
 // read the requested repo, 404 / 403 / 502 on the various failure
 // modes. Body: {installationId, owner, repo} — when installationId
@@ -258,6 +320,9 @@ func (h *GithubHandler) CheckRepoAccess(w http.ResponseWriter, r *http.Request) 
 	}
 	if body.Owner == "" || body.Repo == "" {
 		writeErr(w, http.StatusBadRequest, "owner + repo required")
+		return
+	}
+	if !h.requireRepoProbe(r.Context(), w, body.Owner, body.Repo) {
 		return
 	}
 	if body.InstallationID == 0 && h.Cache != nil {
@@ -311,6 +376,9 @@ func (h *GithubHandler) ScanAddons(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.InstallationID == 0 || body.Owner == "" || body.Repo == "" || body.Branch == "" {
 		writeErr(w, http.StatusBadRequest, "installationId, owner, repo, branch required")
+		return
+	}
+	if !h.requireRepoProbe(r.Context(), w, body.Owner, body.Repo) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
@@ -738,6 +806,9 @@ func (h *GithubHandler) DetectRuntime(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.InstallationID == 0 || body.Owner == "" || body.Repo == "" || body.Branch == "" {
 		writeErr(w, http.StatusBadRequest, "installationId, owner, repo, branch required")
+		return
+	}
+	if !h.requireRepoProbe(r.Context(), w, body.Owner, body.Repo) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)

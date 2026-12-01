@@ -325,6 +325,9 @@ func NewRouter(d Deps) http.Handler {
 			DB:         d.DB,
 			BaseCtx:    d.BaseCtx,
 		}
+		if d.Projects != nil {
+			ghHandler.Projects = d.Projects
+		}
 		ghHandler.MountPublic(r)
 		// Sweep cold installation limiter entries every hour so the
 		// in-memory map doesn't grow forever on multi-tenant SaaS
