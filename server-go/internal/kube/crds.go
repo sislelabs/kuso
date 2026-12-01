@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
+	"time"
 
 	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -636,6 +638,9 @@ func (c *Client) CreateKusoEnvironment(ctx context.Context, namespace string, e 
 	if e.Spec.EphemeralStorageLimit == "" {
 		e.Spec.EphemeralStorageLimit = DefaultEphemeralStorageLimit
 	}
+	// Its own rev, so the values it starts with are told apart from what
+	// another env ran before them (config_history.go).
+	e.Spec.SecretsRev = strconv.FormatInt(time.Now().UnixMilli(), 10)
 	if e.Spec.Service != "" {
 		if svc, err := c.GetKusoService(ctx, namespace, e.Spec.Service); err == nil {
 			e.Spec.ServiceConfig = ServiceConfigHash(svc.Spec)
