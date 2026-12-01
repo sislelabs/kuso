@@ -839,6 +839,7 @@ export function ServiceWorkspace({
       alert={alert}
       lead={urlLine}
       firstRun={firstRun}
+      firstRunPending={builds.isPending}
       fix={fix}
       onDeployments={tab === "deployments"}
       onNavigate={navigateTo}
