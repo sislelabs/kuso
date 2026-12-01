@@ -244,6 +244,8 @@ type ProjectsHandler struct {
 	DB *db.DB
 	// summaries holds the dashboard cards every viewer shares.
 	summaries summaryCache
+	fleetOnce sync.Once
+	fleetEnvs *fleetCache[[]fleetEnv]
 	// Audit logs sensitive mutations (env-var writes, secret writes,
 	// service deletes, role grants). Optional — when nil the audit
 	// calls no-op so an audit-disabled deploy still works.
