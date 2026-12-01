@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { describeError, toastError } from "@/lib/errors";
 import { ChevronDown, Undo2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
-import { describeRevision, isVarChange, planUndoRevision, useRevertRevision, useUndoRevision, changedNames, type Revision, type RolloutOutcome, type VarUndoChange } from "@/features/revisions";
+import { describeRevision, holdsEarlierValue, isCurrentValue, isVarChange, planUndoRevision, useRevertRevision, useUndoRevision, changedNames, type Revision, type RolloutOutcome, type VarUndoChange } from "@/features/revisions";
 import { relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { RevisionDiff } from "./RevisionChanges";
@@ -76,9 +76,13 @@ export function RevisionRow({
   // them has no Revert: its snapshot masks secrets, so replaying it would
   // restore only part of what it changed.
   const vars = isVarChange(revision);
-  const revert = vars ? undoVars : replay;
-  const revertable = vars ? !!revision.undoable : v.revertable;
-  const action = vars ? "Undo" : "Revert";
+  // The change in force has nothing to go back TO by replaying it; it is
+  // taken back to what it replaced instead.
+  const current = !vars && isCurrentValue(revision, history ?? []);
+  const undoable = vars ? !!revision.undoable : current && revision.kind === "service" && holdsEarlierValue(revision);
+  const revert = vars || undoable ? undoVars : replay;
+  const revertable = vars || current ? undoable : v.revertable;
+  const action = vars || undoable ? "Undo" : "Revert";
   // Undoing goes back to the state before this change, so later changes go
   // too: ask the server for the exact list before offering it.
   const plan = useQuery({
@@ -96,7 +100,7 @@ export function RevisionRow({
   ].filter(Boolean);
   const onConfirm = () =>
     revert.mutate(revision.id, {
-      onSuccess: () => toast.success(vars ? "Variables restored" : "Reverted"),
+      onSuccess: () => toast.success(vars ? "Variables restored" : undoable ? "Undone" : "Reverted"),
       onError: (e) => toastError(e, `${action} failed`),
       onSettled: () => setOpen(false),
     });
@@ -119,8 +123,14 @@ export function RevisionRow({
           type="button"
           onClick={() => setOpen(true)}
           disabled={revert.isPending}
-          title={vars ? "Put the variables back to what they were before this change" : "Restore the config from this change"}
-          className="ml-auto inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-xs text-[var(--text-secondary)] opacity-0 transition-opacity hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-primary)] focus-visible:opacity-100 group-hover/rev:opacity-100 disabled:opacity-50 [@media(hover:none)]:opacity-100"
+          title={
+            vars
+              ? "Put the variables back to what they were before this change"
+              : undoable
+                ? "Put back the values this change replaced"
+                : "Restore the config from this change"
+          }
+          className="ml-auto inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-primary)] disabled:opacity-50"
         >
           <Undo2 className="h-3 w-3" />
           {action}
@@ -156,7 +166,8 @@ export function RevisionRow({
             <UndoPlan plan={plan} own={changedNames(revision)} oneEnv={revision.kind === "environment"} />
           ) : (
             <span>
-              Puts back the settings this change saved
+              {undoable ? "Puts back the settings this change replaced" : "Puts back the settings this change saved"}
+              <ImageMove revision={revision} undo={undoable} />
               {revision.summary && revision.summary !== "patch" ? (
                 <>
                   {" "}(<span className="font-mono">{revision.summary}</span>)
@@ -171,6 +182,27 @@ export function RevisionRow({
         onCancel={() => setOpen(false)}
       />
     </li>
+  );
+}
+
+function snapshotImage(snapshot: unknown, part: "patch" | "before"): string {
+  if (!snapshot || typeof snapshot !== "object" || !(part in snapshot)) return "";
+  const p: unknown = (snapshot as Record<string, unknown>)[part];
+  if (!p || typeof p !== "object" || !("image" in p) || !p.image || typeof p.image !== "object") return "";
+  const { repository, tag } = p.image as { repository?: unknown; tag?: unknown };
+  return typeof repository === "string" && repository ? `${repository}:${typeof tag === "string" && tag ? tag : "latest"}` : "";
+}
+
+// ImageMove names the image a revert leaves and the one it goes to.
+function ImageMove({ revision, undo }: { revision: Revision; undo: boolean }) {
+  const saved = snapshotImage(revision.snapshot, "patch");
+  const before = snapshotImage(revision.snapshot, "before");
+  const to = undo ? before : saved;
+  if (!to) return null;
+  return (
+    <>
+      : {undo && saved ? <span className="font-mono">{saved}</span> : "the image"} → <span className="font-mono">{to}</span>
+    </>
   );
 }
 

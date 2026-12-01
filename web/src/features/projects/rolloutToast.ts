@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { envGroupName } from "@/lib/env-group";
+import { rolloutFacts } from "@/lib/status";
 import type { KusoEnvironment } from "@/types/projects";
 import { listEnvironments } from "./api";
 
@@ -11,6 +12,8 @@ export interface RolloutBaseline {
   name: string;
   completedAt?: string;
   state?: string;
+  // When the pods of the failing rollout the env was in started.
+  failingSince?: string;
 }
 
 export type RolloutOutcome =
@@ -56,11 +59,38 @@ export function rolloutOutcome(
   return pending ? { kind: "pending", sawRolling } : { kind: "done" };
 }
 
+// settledOutcome is rolloutOutcome for a change that may bring existing pods
+// back, so no new rollout has to finish: done once every pod runs the env's
+// last change and none fail.
+export function settledOutcome(
+  baseline: readonly RolloutBaseline[],
+  envs: readonly KusoEnvironment[],
+  opts: { elapsedMs: number },
+): RolloutOutcome {
+  let pending = false;
+  for (const b of baseline) {
+    const env = envs.find((e) => e.metadata.name === b.name);
+    if (!env) continue;
+    const state = env.status?.state;
+    if (state && FAILED.has(state)) {
+      const since = rolloutFacts(env.status)?.since;
+      if ((since && since !== b.failingSince) || opts.elapsedMs > 90_000) {
+        return { kind: "failed", detail: env.status?.stateDetail || undefined };
+      }
+      pending = true;
+      continue;
+    }
+    if (state && IDLE.has(state)) continue;
+    if (state !== "running" || env.status?.rolloutPending) pending = true;
+  }
+  return pending ? { kind: "pending", sawRolling: false } : { kind: "done" };
+}
+
 function targetsOf(envs: readonly KusoEnvironment[], project: string, service: string, group?: string): RolloutBaseline[] {
   const fqn = `${project}-${service}`;
   return envs
     .filter((e) => e.spec.service === fqn && (!group || envGroupName(e) === group))
-    .map((e) => ({ name: e.metadata.name, completedAt: e.status?.rolloutCompletedAt, state: e.status?.state }));
+    .map((e) => ({ name: e.metadata.name, completedAt: e.status?.rolloutCompletedAt, state: e.status?.state, failingSince: rolloutFacts(e.status)?.since }));
 }
 
 const POLL_MS = 3_000;
@@ -98,7 +128,18 @@ export async function snapshotRollout(project: string, service: string, group?: 
 // polls the env list the dashboard already reads.
 export function trackRollout(
   snap: RolloutBaselineSnapshot,
-  opts: { label: string; qc?: QueryClient; startedText?: string; rollingText?: string; doneText?: string },
+  opts: {
+    label: string;
+    qc?: QueryClient;
+    startedText?: string;
+    rollingText?: string;
+    doneText?: string;
+    doneDescription?: string;
+    failedText?: string;
+    // "settled" is for a change whose pods may already run; see settledOutcome.
+    until?: "rolled" | "settled";
+    onSettled?: () => void;
+  },
 ) {
   const key = `${snap.project}/${snap.service}/${snap.group ?? "*"}`;
   running.get(key)?.();
@@ -119,6 +160,7 @@ export function trackRollout(
     stopped = true;
     if (timer) clearTimeout(timer);
     running.delete(key);
+    opts.onSettled?.();
   };
   running.set(key, stop);
   const refresh = () => {
@@ -131,17 +173,21 @@ export function trackRollout(
     if (stopped) return;
     try {
       const envs = await listEnvironments(snap.project);
-      const out = rolloutOutcome(snap.targets, envs, { sawRolling, elapsedMs: Date.now() - started });
+      const elapsedMs = Date.now() - started;
+      const out =
+        opts.until === "settled"
+          ? settledOutcome(snap.targets, envs, { elapsedMs })
+          : rolloutOutcome(snap.targets, envs, { sawRolling, elapsedMs });
       if (out.kind === "done") {
         stop();
         refresh();
-        toast.success(opts.doneText ?? `Deployed ${opts.label}`, { id, description: "The new pods are ready and serving." });
+        toast.success(opts.doneText ?? `Deployed ${opts.label}`, { id, description: opts.doneDescription ?? "The new pods are ready and serving." });
         return;
       }
       if (out.kind === "failed") {
         stop();
         refresh();
-        toast.error(`Rollout of ${opts.label} is failing`, {
+        toast.error(opts.failedText ?? `Rollout of ${opts.label} is failing`, {
           id,
           description: out.detail
             ? `${out.detail.charAt(0).toUpperCase()}${out.detail.slice(1)}.`
