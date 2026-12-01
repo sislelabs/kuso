@@ -404,7 +404,9 @@ Wire envelope: `{ success: bool, data?: ..., message?: string }`.
 - Body: `{ name, kind, version?, size?, ha?, storageSize?, database? }`.
 - After create, the project's envs get their `envFromSecrets` refreshed to
   include the new addon's `<cr-name>-conn` secret (services with an addon
-  subscription list only get it once they subscribe).
+  subscription list only get it once they subscribe). An addon whose variables
+  a service already gets elsewhere is mounted nowhere
+  (`kuso.sislelabs.com/mount-on-request` says why); `X-Kuso-Warning` repeats it.
 ### `DELETE /api/projects/{project}/addons/{addon}` ✅
 - Same envFromSecrets refresh after delete.
 

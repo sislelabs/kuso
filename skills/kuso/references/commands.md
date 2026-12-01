@@ -156,7 +156,7 @@ kuso project addon add <project> <name> --kind <kind> [--version <v>] \
 kuso project addon pooler enable|set|disable <project> <addon> [--pool-size N] \
        [--external-backend on|off --host h --port p]
 kuso project addon update <project> <addon> [--tls ...] [--version ...] [--size ...]
-       # NB: version/ha/storageSize/database changes are rejected (409) on live addons,
+       # NB: version/ha/database changes are rejected (409) on live addons; storageSize can grow where the storage allows it,
        # and size too unless it keeps the same storage request — migrate via
        # addon-backup instead. --tls flips live (restart consumers after).
 kuso project addon placement show|set|clear <project> <addon>   # pin to labeled nodes

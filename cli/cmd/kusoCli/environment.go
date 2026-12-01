@@ -98,7 +98,7 @@ Each KusoService gets a "production" env created automatically. Use this
 command to add a "staging", "qa", or per-branch env that builds from a
 different git branch and (optionally) serves on a different host.
 
-By default a new env gets its OWN addons (its own postgres DB, redis, s3) so
+By default a new env gets its OWN addons (its own databases, caches, s3) so
 staging/qa never touch production data — the same isolation PR previews get.
 The postgres DB starts empty; pass --seed-from <env> to copy a snapshot, or
 --share-addons to fall back to sharing the project's production addons.

@@ -3,13 +3,14 @@
 ## Imperative path (recommended) — create everything via subcommands
 
 ```bash
-# 1. Project. --repo is REQUIRED. --domain sets the base domain.
+# 1. Project. Leave --repo out for image services only. --domain sets the base domain.
 kuso project create papelito \
   --repo https://github.com/biznesguys/papelito \
   --domain papelito.example.com
 
 # 2. Addons. Their conn secret injects into every service that
-#    subscribes (references/env-vars.md has the default; tighten in step 5b).
+#    subscribes or has no list (references/env-vars.md; tighten in step 5b).
+#    --wait blocks until it is up.
 kuso project addon add papelito db --kind postgres --version 16 --size small
 kuso project addon add papelito storage --kind s3
 kuso project addon add papelito cache --kind redis
@@ -104,8 +105,8 @@ kuso environment domain add papelito web staging staging.papelito.bg
 ```
 
 - **A new env starts with production's secret values** (the service's managed secrets and shared secrets), unless it has its own: the command lists them. Override with `kuso env set --env <name>` or `kuso secret set --env <name>` before you point it at anything live.
-- **By default a new env gets its own isolated addons** (its own DB/redis), same machinery as PR-preview DB clones. `--share-addons` opts back into sharing production's.
+- **By default a new env gets its own isolated addons** (postgres, mysql, mongodb, redis, valkey, s3), same machinery as PR-preview clones. `--share-addons` opts back into sharing production's. An addon added or subscribed later gets a copy there too; any other kind stays out of it. `addon add` names an older environment that shares it with production instead.
 - **Pushes to the tracked branch auto-build that env** — same webhook flow as production. The first build after creation may need `kuso build trigger <p> <svc> --env <name>`. Pass `--env`, not `--branch`: that builds for this environment only.
 - **Config-as-code stays production-safe:** a push to a non-default branch deploys its **image only**; `kuso.yml` changes are applied from the default branch alone, so a staging branch can't rewrite production-shared settings.
 - Per-env env-var overrides: `kuso env set <p> <svc> --env staging KEY=val`. `kuso env list --env staging` shows the overrides only; the env also gets every service-level variable.
-- `kuso env-group create <p> <name>` clones every service+addon into a whole new env set at once (project-wide staging).
+- `kuso env-group create <p> <name>`, and `environments:` in kuso.yml, clone every service+addon into a whole new env set at once (project-wide staging). There `web`'s staging is a service of its own, `web-staging`: `--env staging` on `web` reaches it, but service-level changes to `web` (variables without `--env`, files, crons, scale) don't. Make them on `web-staging`, and trigger its builds by that name.
