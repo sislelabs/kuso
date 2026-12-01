@@ -151,9 +151,9 @@ external addon with keys that load code or redirect traffic (`NODE_OPTIONS`,
 `HTTPS_PROXY`, `POSTGRES_HOST`, `OPENAI_BASE_URL`) needs one too. A
 `DATABASE_URL` that carries its password does not.
 
-Restoring a dump into another addon needs the project admin role when that
-addon belongs to one environment, is external, or is on a shared server: the
-data could be read there. So does `environment add --seed-from`.
+Restoring a dump into another addon, or into an external one, needs the project
+admin role: the data could be read there, and a dump can carry code. So does
+`environment add --seed-from`.
 
 ## Public (external) addon access — the `:PORT` NodePort + `PUBLIC_URL`
 

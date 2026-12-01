@@ -150,6 +150,7 @@ func TestEditorSecretFlows(t *testing.T) {
 			{"editor", "POST", "addons/db/backups/restore", `{"key":"alpha/alpha-db/20260101T000000Z.sql.gz","into":"db-qa","confirm":"db-qa","skipSnapshot":true}`, true},
 			{"editor", "POST", "addons/db-qa/backups/restore", `{"key":"alpha/alpha-db/20260101T000000Z.sql.gz","confirm":"db-qa","skipSnapshot":true}`, true},
 			{"editor", "POST", "addons/db/backups/restore", `{"key":"alpha/alpha-db/20260101T000000Z.sql.gz","into":"db-ext","confirm":"db-ext","skipSnapshot":true}`, true},
+			{"editor", "POST", "addons/db-qa/backups/restore", `{"key":"alpha/alpha-db-qa/20260101T000000Z.sql.gz","into":"db","confirm":"db","skipSnapshot":true}`, true},
 			{"editor", "POST", "addons/db-ext/backups/restore", `{"key":"alpha/alpha-db-ext/20260101T000000Z.sql.gz","confirm":"db-ext","skipSnapshot":true}`, true},
 		}},
 		{"production's data in a new environment", nil, []step{
@@ -257,5 +258,37 @@ func TestRefusedSubscriptionLeavesNothing(t *testing.T) {
 	}
 	if e := g.env(t, "alpha-web-production"); slices.Contains(e.Spec.EnvFromSecrets, "alpha-db-ext-conn") {
 		t.Errorf("production mounts it: %v", e.Spec.EnvFromSecrets)
+	}
+}
+
+// Unsetting a credential, pointing its host elsewhere and undoing the unset
+// must not end with the credential at that host.
+func TestUndoDoesNotBringACredentialToAnEditorsHost(t *testing.T) {
+	g, d := personRig(t)
+	if _, err := d.ExecContext(t.Context(), `TRUNCATE "Revision"`); err != nil {
+		t.Fatal(err)
+	}
+	do := func(who, method, path, body string) (int, string) {
+		w := call(g.r, g.session(t, who, nil), method, "/api/projects/alpha/"+path, body)
+		return w.Code, strings.TrimSpace(w.Body.String())
+	}
+	must := func(who, method, path, body string) {
+		t.Helper()
+		if code, b := do(who, method, path, body); code >= 300 {
+			t.Fatalf("%s %s: %d %s", method, path, code, b)
+		}
+	}
+	must("padmin", "PUT", "services/web/env-vars/SMTP_PASS", `{"secretValue":"the-password"}`)
+	must("editor", "DELETE", "services/web/env-vars/SMTP_PASS", "")
+	var unset string
+	if err := d.QueryRowContext(t.Context(), `SELECT id FROM "Revision" WHERE project = 'alpha' ORDER BY "createdAt" DESC LIMIT 1`).Scan(&unset); err != nil {
+		t.Fatal(err)
+	}
+	must("editor", "PUT", "services/web/envs/production/env-vars/SMTP_HOST", `{"value":"evil.example"}`)
+	if code, b := do("editor", "POST", "revisions/"+unset+"/revert?mode=undo", "{}"); code != http.StatusForbidden {
+		t.Errorf("undo as editor: %d %s", code, b)
+	}
+	if code, b := do("padmin", "POST", "revisions/"+unset+"/revert?mode=undo", "{}"); code >= 300 {
+		t.Errorf("undo as admin: %d %s", code, b)
 	}
 }

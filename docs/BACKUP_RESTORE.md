@@ -175,6 +175,8 @@ For the last row the Add dialog, `kuso project addon add`, the addon page and `k
 
 A per-database dump (`<stamp>.db-<name>.sql.gz`) goes back into the database of that name; Postgres creates it when it is missing. Roles are only made when missing, and only by a restore into the same addon: `--into` leaves the source's roles, grants and MongoDB users behind.
 
+An editor may restore an addon's own backups into that addon. Into another addon (`--into`), or into an external one, it takes a project admin: the data could be read there, and a dump can carry code that runs in the database it is restored into.
+
 ### Restoring over a database that has moved on (Postgres)
 
 A dump drops and re-creates what it contains. If a migration has added a table, view or foreign key since, the restore can't drop the old table under it: it fails and changes nothing. If nothing depends on the old objects, the newer ones stay behind. `--replace` (a checkbox in the restore dialog) empties the database first, in the same transaction, so you get exactly the dump or no change at all. Extensions stay. `--into <empty addon>` is the other way out.

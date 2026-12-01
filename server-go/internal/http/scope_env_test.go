@@ -1,6 +1,8 @@
 package http
 
 import (
+	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -214,12 +216,28 @@ func newEnvScopeRigDB(t *testing.T, d *db.DB) *envScopeRig {
 	kc := &kube.Client{Clientset: cs, Dynamic: dyn}
 	t.Cleanup(func() { httphandlers.SetRateLimiterDB(nil) })
 	ps, as, cr, ss := projects.New(kc, "kuso"), addons.New(kc, "kuso"), crons.New(kc, "kuso"), secrets.New(kc, "kuso")
+	shared := projectsecrets.New(kc, "kuso")
+	// As main wires them.
+	ps.AddonConnSecrets, ps.AutoMountConnSecrets = as.ConnSecretsForProject, as.AutoMountConnSecrets
+	ps.RefreshEnvAddons, ps.ReferenceableConnSecrets = as.RefreshEnvScope, as.ReferenceableConnSecrets
+	shared.OnKeyRemoved, shared.OnKeySet = ps.DropSharedKeyFromServices, ps.ResyncSharedKeySubscribers
+	ss.OnKeyChanged = func(ctx context.Context, project, service, key string) error {
+		return errors.Join(ps.ResyncServiceSharedKey(ctx, project, service, key), ps.ResyncSecretFiles(ctx, project, service, key))
+	}
+	ss.CheckUnset = ps.CheckSecretKeyUnused
+	cr.AddonConnSecrets = as.ConnSecretsForProject
+	if d.DB != nil {
+		ps.RecordRevision = func(ctx context.Context, project, kind, name, summary string, snapshot []byte) {
+			_ = d.InsertRevision(ctx, db.Revision{Project: project, Kind: kind, Name: name, Summary: summary, Snapshot: snapshot})
+		}
+		as.RecordRevision = ps.RecordRevision
+	}
 	h := NewRouter(Deps{
 		DB: d, LogDB: &db.LogDB{}, Issuer: iss, Kube: kc, Namespace: "kuso",
 		Projects: ps, Secrets: ss, Builds: builds.New(kc, "kuso"),
 		Spec: &spec.Reconciler{Projects: ps, Addons: as, Crons: cr, Secrets: ss},
 		Logs: logs.New(kc, "kuso"), Addons: as, Crons: cr,
-		Runs: runs.New(kc, "kuso", nil), ProjectSecrets: projectsecrets.New(kc, "kuso"),
+		Runs: runs.New(kc, "kuso", nil), ProjectSecrets: shared,
 		UsageHistory: &podusage.Store{}, RegistryAuth: &registryauth.Store{}, InstanceSecrets: &instancesecrets.Service{},
 		Logger: slog.New(slog.DiscardHandler), BaseCtx: t.Context(),
 	})
