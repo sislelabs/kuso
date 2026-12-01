@@ -683,7 +683,7 @@ func (s *Service) Add(ctx context.Context, project string, req CreateAddonReques
 			Pooler:           req.Pooler,
 			Placement:        req.Placement,
 			TLS:              req.TLS,
-			Backup:           s.createBackup(ctx, req),
+			Backup:           s.createBackup(ctx, CRName(project, req.Name), req),
 			AppRole:          newAddonGetsAppRole(req, isExternal),
 		},
 	}

@@ -3,6 +3,7 @@ package addons
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -35,9 +36,9 @@ func TestAdd_DefaultBackupSchedule(t *testing.T) {
 		req  CreateAddonRequest
 		want string
 	}{
-		{CreateAddonRequest{Name: "pg", Kind: "postgres"}, DefaultBackupSchedule},
-		{CreateAddonRequest{Name: "my", Kind: "mysql"}, DefaultBackupSchedule},
-		{CreateAddonRequest{Name: "mg", Kind: "mongodb"}, DefaultBackupSchedule},
+		{CreateAddonRequest{Name: "pg", Kind: "postgres"}, DefaultBackupSchedule("alpha-pg")},
+		{CreateAddonRequest{Name: "my", Kind: "mysql"}, DefaultBackupSchedule("alpha-my")},
+		{CreateAddonRequest{Name: "mg", Kind: "mongodb"}, DefaultBackupSchedule("alpha-mg")},
 		{CreateAddonRequest{Name: "rd", Kind: "redis"}, ""},
 		{CreateAddonRequest{Name: "off", Kind: "postgres", BackupSchedule: &empty}, ""},
 		{CreateAddonRequest{Name: "own", Kind: "postgres", BackupSchedule: &custom}, custom},
@@ -54,6 +55,27 @@ func TestAdd_DefaultBackupSchedule(t *testing.T) {
 		}
 		if got != c.want {
 			t.Errorf("%s: schedule %q, want %q", c.req.Name, got, c.want)
+		}
+	}
+}
+
+func TestDefaultBackupSchedulesAreSpread(t *testing.T) {
+	t.Parallel()
+	per := map[string]int{}
+	for i := range 500 {
+		sched := DefaultBackupSchedule(fmt.Sprintf("p%03d-db", i))
+		if sched != DefaultBackupSchedule(fmt.Sprintf("p%03d-db", i)) || !cronExpr5.MatchString(sched) {
+			t.Fatalf("schedule %q", sched)
+		}
+		var m, h int
+		if _, err := fmt.Sscanf(sched, "%d %d * * *", &m, &h); err != nil || h < 3 || h > 4 {
+			t.Fatalf("schedule %q is outside the window (%v)", sched, err)
+		}
+		per[sched]++
+	}
+	for s, n := range per {
+		if n > 20 {
+			t.Errorf("%d of 500 backups start at %q", n, s)
 		}
 	}
 }

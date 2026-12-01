@@ -26,25 +26,29 @@ import {
 import { formatBytes } from "@/features/project-overview/api";
 import { relativeTime } from "@/lib/format";
 import { toastError } from "@/lib/errors";
+import { nightlySchedule } from "@/lib/nightly-schedule";
 import type { KusoVolumeBackup } from "@/types/projects";
 import { Callout, Field, SwitchField, WithSuffix, monoInputClass } from "./_primitives";
 
-const DEFAULT_SCHEDULE = "30 2 * * *";
 const DEFAULT_RETENTION_DAYS = 14;
 
 // VolumeBackupSettings edits a volume's schedule. It is part of the Volumes
 // card, so it saves with it.
 export function VolumeBackupSettings({
   id,
+  scheduleKey,
   value,
   onChange,
 }: {
   id: string;
+  // What the suggested schedule's minute is derived from.
+  scheduleKey: string;
   value: KusoVolumeBackup | undefined;
   onChange: (next: KusoVolumeBackup) => void;
 }) {
   const b: KusoVolumeBackup = value ?? { enabled: false };
   const on = b.enabled;
+  const fallback = nightlySchedule(scheduleKey, 2, 60);
   return (
     <div className="space-y-3 border-t border-[var(--border-subtle)] pt-3">
       <SwitchField
@@ -52,12 +56,12 @@ export function VolumeBackupSettings({
         hint="Encrypted copies of this volume's files in the instance's backup bucket. Production only. Turning them on or off restarts nothing."
         on={on}
         stateLabel={on ? "On" : "Off"}
-        onChange={(enabled) => onChange({ ...b, enabled, schedule: b.schedule || DEFAULT_SCHEDULE })}
+        onChange={(enabled) => onChange({ ...b, enabled, schedule: b.schedule || fallback })}
       />
       {on && (
         <>
           <div className="overflow-x-auto">
-            <CronPicker value={b.schedule || DEFAULT_SCHEDULE} onChange={(schedule) => onChange({ ...b, schedule })} />
+            <CronPicker value={b.schedule || fallback} onChange={(schedule) => onChange({ ...b, schedule })} />
           </div>
           <Field label="Keep for" hint="Older backups are deleted, except the newest three. 0 keeps them forever." htmlFor={`${id}-keep`}>
             <WithSuffix suffix="days">

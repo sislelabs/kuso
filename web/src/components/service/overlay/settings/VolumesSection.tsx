@@ -135,7 +135,7 @@ export function VolumesSection({
                     </p>
                   )
                 )}
-                <VolumeBackupSettings id={`vol-backup-${i}`} value={v.backup} onChange={(backup) => update(i, { backup })} />
+                <VolumeBackupSettings id={`vol-backup-${i}`} scheduleKey={`${project}/${service}/${v.name}`} value={v.backup} onChange={(backup) => update(i, { backup })} />
                 {saved && backups.data && (
                   <VolumeBackupList
                     volume={{ project, service, volume: v.name, env: envName }}
