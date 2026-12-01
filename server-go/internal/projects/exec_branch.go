@@ -18,6 +18,9 @@ const (
 	ExecFieldProjectBranch = "defaultRepo.defaultBranch"
 	ExecFieldProjectPath   = "defaultRepo.path"
 	ExecFieldEnvBranch     = "environment branch"
+	// A copy of a database in an environment's own addon can be read by
+	// anyone who may open a tunnel there.
+	ExecFieldEnvSeed = "seedFrom"
 )
 
 // ExecProjectFields returns the execution-bearing parts of the project's
@@ -57,7 +60,8 @@ func ExecProjectFields(cur *kube.KusoRepoRef, req UpdateProjectRequest) []string
 // service would put its secrets in front of a branch the service doesn't
 // deploy yet. A preview doesn't count as deploying its branch: it runs
 // without production's secrets. With ShareAddons the env also gets
-// production's addons, so only production's branch qualifies.
+// production's addons, so only production's branch qualifies. Seeding it
+// with another environment's data is ExecFieldEnvSeed.
 func (s *Service) NewEnvExecFields(ctx context.Context, project, service string, req CreateEnvRequest) ([]string, error) {
 	svc, err := s.GetService(ctx, project, service)
 	if err != nil {
@@ -67,10 +71,14 @@ func (s *Service) NewEnvExecFields(ctx context.Context, project, service string,
 	if err != nil {
 		return nil, err
 	}
-	if branches[req.Branch] {
-		return nil, nil
+	var out []string
+	if req.SeedFrom != "" {
+		out = append(out, ExecFieldEnvSeed)
 	}
-	return []string{ExecFieldEnvBranch}, nil
+	if !branches[req.Branch] {
+		out = append(out, ExecFieldEnvBranch)
+	}
+	return out, nil
 }
 
 // EnvGroupBranchExecFields is the same check for moving one service of an

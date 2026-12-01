@@ -152,6 +152,10 @@ func TestEditorSecretFlows(t *testing.T) {
 			{"editor", "POST", "addons/db/backups/restore", `{"key":"alpha/alpha-db/20260101T000000Z.sql.gz","into":"db-ext","confirm":"db-ext","skipSnapshot":true}`, true},
 			{"editor", "POST", "addons/db-ext/backups/restore", `{"key":"alpha/alpha-db-ext/20260101T000000Z.sql.gz","confirm":"db-ext","skipSnapshot":true}`, true},
 		}},
+		{"production's data in a new environment", nil, []step{
+			{"editor", "POST", "services/web/envs", `{"name":"uat","branch":"main","seedFrom":"production"}`, true},
+			{"editor", "POST", "services/web/envs", `{"name":"uat","branch":"main"}`, false},
+		}},
 		// SEC-4
 		{"an admin-published name gets a conn key", func(t *testing.T, g *envScopeRig) {
 			pub := func(sp map[string]any) { sp["publicEnv"] = []any{"SITE_CFG"} }

@@ -18,18 +18,18 @@ func TestEverySpecFieldIsClassified(t *testing.T) {
 		judged, harmless string
 	}{
 		{kube.KusoServiceSpec{},
-			"Repo Runtime Dockerfile Command FromService EnvVars SharedEnvKeys SubscribedAddons Static Buildpacks BuildArgs PublicEnv Image Files Volumes Release",
-			"Project DisplayName Internal PrivateEgress PlatformAPIEgress Stopped WatchPaths Port Domains Scale RequestLimits Sleep Healthcheck TCPLiveness Resources SecurityContext Placement Github Previews SnapshotBeforeDeploy WaitForCI StrictBuildSecrets AutoDeployPaused Uptime"},
+			"Repo Runtime Dockerfile Command FromService EnvVars SharedEnvKeys SubscribedAddons Static Buildpacks BuildArgs PublicEnv Image Files Volumes Release Previews",
+			"Project DisplayName Internal PrivateEgress PlatformAPIEgress Stopped WatchPaths Port Domains Scale RequestLimits Sleep Healthcheck TCPLiveness Resources SecurityContext Placement Github SnapshotBeforeDeploy WaitForCI StrictBuildSecrets AutoDeployPaused Uptime"},
 		{kube.KusoEnvironmentSpec{},
 			"Image EnvVars EnvFromSecrets PublicEnv Files Volumes Command Release",
 			// Branch: NewEnvExecFields and EnvGroupBranchExecFields.
 			// PendingImage: only the build poller writes it.
 			"Project Service Kind EnvScope DisableServiceLinks EphemeralStorageLimit BasicAuthSecret BasicAuthMarker IPAllowList Maintenance Branch PullRequest TTL PendingImage Port Healthcheck TCPLiveness ReplicaCount Autoscaling RequestLimits SpreadPolicy Sleep AutoSleep Host AdditionalHosts TLSHosts WildcardDomains DomainRoutes Internal PrivateEgress PlatformAPIEgress Stopped TLSEnabled ClusterIssuer IngressClassName EnvOverrides SharedEnvKeys SubscribedAddons SecretsRev Resources SecurityContext Placement Runtime SnapshotBeforeDeploy MinReadySeconds RevisionHistoryLimit"},
 		{kube.KusoAddonSpec{},
-			"PasswordSecret External UseInstanceAddon Pooler",
-			// Backup's bucket and PublicTCP are for instance admins;
+			"PasswordSecret External UseInstanceAddon Pooler Backup",
+			// PublicTCP and Backup's bucket are for instance admins;
 			// RestoreFrom marks the copy for addonTunnels.
-			"Project Kind Version Size HA SingleNode StorageSize Resources Database Backup Placement PodHardening EnvScope AppRole PublicTCP WebUI TLS ImagePin Variant ProjectNetworkPolicy RestoreFrom"},
+			"Project Kind Version Size HA SingleNode StorageSize Resources Database Placement PodHardening EnvScope AppRole PublicTCP WebUI TLS ImagePin Variant ProjectNetworkPolicy RestoreFrom"},
 		{kube.KusoCronSpec{},
 			"Command Image Service EnvFromSecrets Env",
 			"Project Kind URL Schedule Suspend ConcurrencyPolicy SuccessfulJobsHistoryLimit FailedJobsHistoryLimit ActiveDeadlineSeconds StartingDeadlineSeconds Resources PinImage Placement EnvScope DisplayName OnFailure PrivateEgress PlatformAPIEgress SecurityContext"},

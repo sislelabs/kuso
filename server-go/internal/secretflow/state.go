@@ -238,6 +238,8 @@ func argv(cmd []string) string {
 	return strings.Join(cmd, "\x00")
 }
 
+const fieldPreviewSeed = "previews.seed"
+
 func releaseCmd(r *kube.KusoReleaseSpec) string {
 	if r == nil {
 		return ""
@@ -297,6 +299,14 @@ func (s *state) serviceWorkload(svc *kube.KusoService) (Workload, error) {
 		w.Code[projects.ExecFieldBuildCmd] = sp.Static.BuildCmd
 		w.Code[projects.ExecFieldStaticBuilder] = sp.Static.BuilderImage
 		w.Code[projects.ExecFieldStaticRuntime] = sp.Static.RuntimeImage
+	}
+	if sp.Previews != nil {
+		w.Code[fieldPreviewSeed] = sp.Previews.Seed
+		ls, err := s.vars(sp.Previews.PreviewEnvVars)
+		if err != nil {
+			return w, err
+		}
+		w.Layers = append(w.Layers, ls...)
 	}
 	if sp.Buildpacks != nil {
 		w.Code[projects.ExecFieldBuildpackBuilder] = sp.Buildpacks.BuilderImage
@@ -536,10 +546,20 @@ func addonViolations(before, after *kube.KusoAddon) []string {
 	if !reflect.DeepEqual(had.PasswordSecret, after.Spec.PasswordSecret) {
 		out = append(out, "passwordSecret")
 	}
+	if backupImage(had.Backup) != backupImage(after.Spec.Backup) {
+		out = append(out, "backup.image")
+	}
 	if had.UseInstanceAddon != after.Spec.UseInstanceAddon {
 		out = append(out, "useInstanceAddon")
 	}
 	return out
+}
+
+func backupImage(b *kube.KusoBackup) string {
+	if b == nil {
+		return ""
+	}
+	return b.Image
 }
 
 // secret judges new values of a Secret for everything that reads it, or that

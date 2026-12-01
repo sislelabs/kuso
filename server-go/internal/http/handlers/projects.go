@@ -2471,6 +2471,11 @@ func (h *ProjectsHandler) AddEnvironment(w http.ResponseWriter, r *http.Request)
 			h.fail(w, "add environment", err)
 			return
 		}
+		if slices.Contains(f, projects.ExecFieldEnvSeed) {
+			writeErr(w, http.StatusForbidden, fmt.Sprintf(
+				"forbidden: copying %s's data into a new environment requires the project admin role, because it can be read there without it; leave seedFrom out for an empty database", req.SeedFrom))
+			return
+		}
 		if len(f) > 0 {
 			refuseNewBranch(w, service, req.Branch)
 			return
