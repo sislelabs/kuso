@@ -1537,25 +1537,6 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 	return created, nil
 }
 
-// RenameService is implemented as clone-then-delete because kube
-// resource names are immutable. Steps:
-//  1. validate the new name (regex + uniqueness)
-//  2. clone KusoService spec under the new CR name
-//  3. clone the production KusoEnvironment with adjusted host +
-//     ref back to the renamed service
-//  4. delete the old service + its envs
-//
-// What doesn't transfer:
-//   - per-env Secret CRs (named after the OLD service) — deleted with
-//     the old envs by SecretsCleanupForEnv
-//   - in-flight builds keyed on the old service name
-//   - external references to the old DNS/host (callers must redeploy
-//     to pick up new env-var resolutions)
-//
-// The downtime window equals the helm-operator reconcile lag for the
-// new env (a few seconds in practice) — production traffic to the
-// old hostname returns 503 until the ingress for the new env comes
-// up. We accept this; it's the honest cost of "rename" in kube.
 // statefulAddonKinds returns the distinct stateful addon kinds (among
 // postgres/redis/s3) the project has, ignoring env-scoped addons (clones). Used
 // to default --addons to "every stateful kind the project has" when a per-env env
