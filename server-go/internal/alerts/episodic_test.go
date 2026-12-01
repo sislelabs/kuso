@@ -43,6 +43,9 @@ func TestDecideEpisode(t *testing.T) {
 		}
 		return f
 	}
+	fired := func(target string, d time.Duration) map[string]db.AlertTargetState {
+		return map[string]db.AlertTargetState{target: {Fired: *ago(d)}}
+	}
 	cases := []struct {
 		name       string
 		rule       db.AlertRule
@@ -70,11 +73,22 @@ func TestDecideEpisode(t *testing.T) {
 		{"clear closes the episode",
 			db.AlertRule{ThrottleSeconds: 600, FiringSince: ago(time.Hour), LastFiredAt: ago(time.Hour), FiringTargets: []string{"a"}},
 			finding{}, actResolve, nil, nil},
-		{"flap inside cooldown is held",
-			db.AlertRule{ThrottleSeconds: 600, LastFiredAt: ago(2 * time.Minute)},
-			breach("a"), actNone, nil, nil},
+		{"flap inside its own cooldown counts as firing and is not sent again",
+			db.AlertRule{ThrottleSeconds: 600, LastFiredAt: ago(2 * time.Minute), TargetState: fired("a", 2*time.Minute)},
+			breach("a"), actUpdate, nil, []string{"a"}},
+		{"another target's recent alert holds nothing back",
+			db.AlertRule{ThrottleSeconds: 3600, LastFiredAt: ago(2 * time.Minute), TargetState: fired("b", 2*time.Minute)},
+			breach("a"), actFire, []string{"a"}, []string{"a"}},
+		{"held target is sent once its cooldown passes",
+			db.AlertRule{ThrottleSeconds: 600, FiringSince: ago(time.Minute), FiringTargets: []string{"a"},
+				TargetState: map[string]db.AlertTargetState{"a": {Fired: *ago(11 * time.Minute), Held: true}}},
+			breach("a"), actFire, []string{"a"}, []string{"a"}},
+		{"held target that recovers closes quietly",
+			db.AlertRule{ThrottleSeconds: 600, FiringSince: ago(time.Minute), FiringTargets: []string{"a"},
+				TargetState: map[string]db.AlertTargetState{"a": {Fired: *ago(2 * time.Minute), Held: true}}},
+			finding{}, actUpdate, nil, nil},
 		{"breach after cooldown fires again",
-			db.AlertRule{ThrottleSeconds: 600, LastFiredAt: ago(11 * time.Minute)},
+			db.AlertRule{ThrottleSeconds: 600, LastFiredAt: ago(11 * time.Minute), TargetState: fired("a", 11*time.Minute)},
 			breach("a"), actFire, []string{"a"}, []string{"a"}},
 	}
 	for _, tc := range cases {
@@ -82,6 +96,9 @@ func TestDecideEpisode(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			d := decideEpisode(&tc.rule, tc.f, now)
+			if tc.rule.TargetState != nil && len(d.recovered) > 0 {
+				t.Errorf("recovered = %v, want none", d.recovered)
+			}
 			if d.action != tc.wantAction {
 				t.Fatalf("action = %v, want %v", d.action, tc.wantAction)
 			}
@@ -91,7 +108,7 @@ func TestDecideEpisode(t *testing.T) {
 			if (tc.wantAction == actFire || tc.wantAction == actUpdate) && strings.Join(d.targets, ",") != strings.Join(tc.wantState, ",") {
 				t.Errorf("targets = %v, want %v", d.targets, tc.wantState)
 			}
-			if tc.wantAction == actUpdate && strings.Join(d.recovered, ",") != "b" {
+			if tc.rule.TargetState == nil && tc.wantAction == actUpdate && strings.Join(d.recovered, ",") != "b" {
 				t.Errorf("recovered = %v, want [b]", d.recovered)
 			}
 		})
