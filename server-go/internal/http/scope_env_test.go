@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -73,7 +75,10 @@ func (g *envScopeRig) token(t *testing.T, s auth.TokenScope) string {
 //	api          production (main) and "old", an unlabelled legacy env
 //
 // Addons: db-qa is qa's own; db is production's; db-used is qa's copy that
-// production mounts, db-ext and db-inst are qa's but live elsewhere.
+// production mounts, db-ext and db-inst are qa's but live elsewhere. db-dev
+// is the project's and only qa mounts it, db-lit is qa's but production has
+// its host in a value, db-copy is qa's restored copy, db-cron is qa's but an
+// unscoped cron reads it.
 //
 // The DB is empty, so a request that gets past the environment check fails
 // with a 500, never with the scope's 403.
@@ -107,25 +112,41 @@ func newEnvScopeRigDB(t *testing.T, d *db.DB) *envScopeRig {
 	}
 	seed(kube.GVRProjects, "KusoProject", "alpha", nil, nil, &kube.KusoProject{Spec: kube.KusoProjectSpec{
 		DefaultRepo: &kube.KusoRepoRef{URL: "https://github.com/acme/a", DefaultBranch: "main"}}})
+	svcVars := map[string][]kube.KusoEnvVar{"web": {{Name: "INHERITED", Value: "prod-literal"}}}
 	svc := func(short, env, from string) {
 		l := map[string]string{kube.LabelProject: "alpha"}
 		if env != "" {
 			l[kube.LabelEnv] = env
 		}
-		seed(kube.GVRServices, "KusoService", "alpha-"+short, l, nil, &kube.KusoService{Spec: kube.KusoServiceSpec{Project: "alpha", FromService: from}})
+		seed(kube.GVRServices, "KusoService", "alpha-"+short, l, nil, &kube.KusoService{Spec: kube.KusoServiceSpec{Project: "alpha", FromService: from, EnvVars: svcVars[short]}})
 	}
 	svc("web", "", "")
 	svc("worker", "", "web")
 	svc("web-staging", "staging", "")
 	svc("api", "", "")
-	conns := map[string]string{"alpha-web-production": "alpha-db-used-conn", "alpha-web-qa": "alpha-db-qa-conn"}
+	conns := map[string]string{
+		"alpha-web-production": "alpha-db-used-conn", "alpha-web-qa": "alpha-db-qa-conn",
+		"alpha-worker-qa": "alpha-db-dev-conn", "alpha-web-staging-production": "alpha-db-lit-conn",
+	}
+	vars := map[string][]kube.KusoEnvVar{
+		"alpha-api-production": {{Name: "LEGACY_DSN", Value: "postgres://u:p@alpha-db-lit:5432/d"}},
+		"alpha-web-qa": {
+			{Name: "INHERITED", Value: "prod-literal"}, {Name: "OWN", Value: "qa-literal"},
+			{Name: "MIXED", Value: "x-$(INHERITED)"},
+			{Name: "SHARED", ValueFrom: map[string]any{"secretKeyRef": map[string]any{"name": "alpha-shared", "key": "SHARED"}}},
+		},
+	}
+	extra := map[string][]string{
+		"alpha-web-production": {"alpha-web-secrets", "alpha-db-conn"},
+		"alpha-web-qa":         {"alpha-web-secrets", "alpha-web-qa-secrets", "alpha-db-conn"},
+	}
 	env := func(name, short, label, branch string) {
 		l := map[string]string{kube.LabelProject: "alpha", kube.LabelService: short}
 		if label != "" {
 			l[kube.LabelEnv] = label
 		}
 		seed(kube.GVREnvironments, "KusoEnvironment", name, l, nil, &kube.KusoEnvironment{Spec: kube.KusoEnvironmentSpec{
-			Project: "alpha", Service: "alpha-" + short, Kind: "production", Branch: branch, EnvFromSecrets: []string{conns[name]},
+			Project: "alpha", Service: "alpha-" + short, Kind: "production", Branch: branch, EnvFromSecrets: append([]string{conns[name]}, extra[name]...), EnvVars: vars[name],
 			Image: &kube.KusoImage{Repository: "r/alpha/" + short, Tag: "t"}}})
 	}
 	env("alpha-web-production", "web", "production", "main")
@@ -148,6 +169,12 @@ func newEnvScopeRigDB(t *testing.T, d *db.DB) *envScopeRig {
 	addon("db-used", "qa", kube.KusoAddonSpec{})
 	addon("db-ext", "qa", kube.KusoAddonSpec{External: &kube.KusoAddonExternal{SecretName: "s"}})
 	addon("db-inst", "qa", kube.KusoAddonSpec{UseInstanceAddon: "pg"})
+	addon("db-dev", "", kube.KusoAddonSpec{})
+	addon("db-cron", "qa", kube.KusoAddonSpec{})
+	addon("db-lit", "qa", kube.KusoAddonSpec{})
+	addon("db-copy", "qa", kube.KusoAddonSpec{RestoreFrom: &kube.KusoAddonRestoreFrom{}})
+	seed(kube.GVRCrons, "KusoCron", "alpha-nightly", map[string]string{kube.LabelProject: "alpha"}, nil, &kube.KusoCron{Spec: kube.KusoCronSpec{Project: "alpha",
+		Env: []kube.KusoRunEnv{{Name: "X", ValueFrom: map[string]any{"secretKeyRef": map[string]any{"name": "alpha-db-cron-conn", "key": "X"}}}}}})
 	build := func(name, short, branch string) {
 		seed(kube.GVRBuilds, "KusoBuild", name, nil, map[string]string{"kuso.sislelabs.com/build-phase": "running"},
 			&kube.KusoBuild{Spec: kube.KusoBuildSpec{Project: "alpha", Service: "alpha-" + short, Branch: branch, Ref: strings.Repeat("a", 40)}})
@@ -172,7 +199,17 @@ func newEnvScopeRigDB(t *testing.T, d *db.DB) *envScopeRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cs := kubefake.NewSimpleClientset()
+	secret := func(name string, kv map[string]string) *corev1.Secret {
+		return &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "kuso", Labels: map[string]string{kube.LabelProject: "alpha"}}, Data: bytesOf(kv)}
+	}
+	cs := kubefake.NewSimpleClientset(
+		secret("alpha-db-qa-conn", map[string]string{"QA_URL": "postgres://u:qa-password@alpha-db-qa:5432/d"}),
+		secret("alpha-db-conn", map[string]string{"PROD_URL": "postgres://u:prod-password@alpha-db:5432/d"}),
+		secret("alpha-db-dev-conn", map[string]string{"DEV_URL": "postgres://u:dev-password@alpha-db-dev:5432/d"}),
+		secret("alpha-web-secrets", map[string]string{"SERVICE_KEY": "service-secret"}),
+		secret("alpha-web-qa-secrets", map[string]string{"QA_KEY": "qa-secret"}),
+		secret("alpha-shared", map[string]string{"SHARED": "shared-secret"}),
+	)
 	kc := &kube.Client{Clientset: cs, Dynamic: dyn}
 	t.Cleanup(func() { httphandlers.SetRateLimiterDB(nil) })
 	h := NewRouter(Deps{
@@ -184,6 +221,14 @@ func newEnvScopeRigDB(t *testing.T, d *db.DB) *envScopeRig {
 		Logger: slog.New(slog.DiscardHandler), BaseCtx: t.Context(),
 	})
 	return &envScopeRig{r: h.(chi.Router), iss: iss, dyn: dyn, cs: cs}
+}
+
+func bytesOf(kv map[string]string) map[string][]byte {
+	out := map[string][]byte{}
+	for k, v := range kv {
+		out[k] = []byte(v)
+	}
+	return out
 }
 
 // do sends a request and reports whether the token's scope refused it.
@@ -372,6 +417,9 @@ var envReachable = []struct{ method, path, body string }{
 	{"GET", "/api/projects/alpha/addons/db-qa/sql/columns?schema=s&table=t", ""},
 	{"GET", "/api/projects/alpha/addons/db-qa/sql/rows?schema=s&table=t", ""},
 	{"POST", "/api/projects/alpha/addons/db-qa/sql/query", `{"query":"SELECT 1"}`},
+	{"GET", "/api/projects/alpha/addons/db-qa/secret", ""},
+	{"GET", "/ws/projects/alpha/addons/db-qa/portforward", ""},
+	{"GET", svcPath + "web/envs/qa/resolved", ""},
 	{"PUT", svcPath + "web/envs/qa/password", `{}`},
 	{"DELETE", svcPath + "web/envs/qa/password", ""},
 	{"PUT", svcPath + "web/envs/qa/ip-allowlist", `{"ranges":["192.0.2.1"]}`},

@@ -92,5 +92,5 @@ kuso api --spec
 
 - `dev` runs a local command with that environment's variables; addon hosts become 127.0.0.1 tunnels. `env pull` writes `.env.local` (0600, must be git-ignored); its addon hosts only work in-cluster.
 - Default environment is the only named one, else `staging`. Production, or an environment sharing an addon with production, needs `--production` and confirmation: ask the user first.
-- Needs secrets:read; tunnels need settings:admin (`--no-tunnels` skips them); scoped tokens are refused. Never print pulled values.
+- Project admins get all values and tunnels; editors the connection values of, and tunnels to, addons that belong to a non-production environment; access limited to an environment (grant, or a `full` token with `--env`) that environment's own. Left-out variables are named on stderr: set them locally, never work around it. Never print pulled values.
 - `kuso api --spec` is OpenAPI 3 of every route (large: pass a path prefix, `kuso api --spec projects/{project}/crons`); `x-kuso-scoped-token` is the access a scoped token needs. The common request bodies are described.

@@ -194,3 +194,33 @@ func TestResolveAddonTarget_Endpoints(t *testing.T) {
 		}
 	}
 }
+
+// An addon can share its name with a Service kuso or another app runs
+// (project "kuso", addon "postgres"). Only instance admins reach a pod the
+// addon chart didn't label.
+func TestResolveAddonTarget_OwnPodsOnly(t *testing.T) {
+	t.Parallel()
+	cr := []*kube.KusoAddon{{ObjectMeta: metav1.ObjectMeta{Name: "p-db"}, Spec: kube.KusoAddonSpec{Project: "p", Kind: "postgres"}}}
+	stranger := pfReadyPod("p-db-1", "p-db")
+	stranger.Labels["cnpg.io/cluster"] = "p-db"
+	own := pfReadyPod("p-db-0", "p-db")
+	own.Labels["kuso.sislelabs.com/addon"], own.Labels[kube.LabelProject] = "p-db", "p"
+	foreign := pfReadyPod("p-db-0", "p-db")
+	foreign.Labels["kuso.sislelabs.com/addon"], foreign.Labels[kube.LabelProject] = "p-db", "other"
+	for name, c := range map[string]struct {
+		pod  *corev1.Pod
+		want addonTarget
+		ok   bool
+	}{
+		"own":           {own, addonTarget{OwnPodsOnly: true}, true},
+		"stranger":      {stranger, addonTarget{OwnPodsOnly: true}, false},
+		"foreign":       {foreign, addonTarget{OwnPodsOnly: true}, false},
+		"stranger, any": {stranger, addonTarget{}, true},
+	} {
+		h := portForwardHandlerWith(t, cr, pfService("p-db"), c.pod)
+		_, _, _, _, err := h.resolveAddonTarget(context.Background(), "p", "db", c.want)
+		if (err == nil) != c.ok || err != nil && !errors.Is(err, errAddonTarget) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

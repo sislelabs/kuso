@@ -259,12 +259,20 @@ func addonEnvTargets(k *kube.Client, homeNS, project, addon string) func(context
 			return nil, err
 		}
 		for i := range crons {
-			if crons[i].Spec.Project == project && holdsAddonSecret(a.Name, crons[i].Spec.EnvFromSecrets, nil) {
+			if crons[i].Spec.Project == project && holdsAddonSecret(a.Name, crons[i].Spec.EnvFromSecrets, cronEnvVars(&crons[i])) {
 				labels = append(labels, crons[i].Spec.EnvScope)
 			}
 		}
 		return labels, nil
 	}
+}
+
+func cronEnvVars(c *kube.KusoCron) []kube.KusoEnvVar {
+	out := make([]kube.KusoEnvVar, len(c.Spec.Env))
+	for i, v := range c.Spec.Env {
+		out[i] = kube.KusoEnvVar{Name: v.Name, Value: v.Value, ValueFrom: v.ValueFrom}
+	}
+	return out
 }
 
 // holdsAddonSecret reports whether an env mounts or references any Secret

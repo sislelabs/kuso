@@ -100,6 +100,9 @@ type AddonsHandler struct {
 	Logger *slog.Logger
 	// Upgrade copies a postgres addon into a new one; nil without a cluster.
 	Upgrade *pgupgrade.Service
+	// Production is projects.Service.ProductionAddons. Nil leaves connection
+	// values to admins.
+	Production func(ctx context.Context, project string) (map[string]bool, error)
 }
 
 // Mount registers the routes onto the given chi router.
@@ -335,19 +338,25 @@ func (h *AddonsHandler) Secret(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := addonsCtx(r)
 	defer cancel()
 	project := chi.URLParam(r, "project")
+	addon := chi.URLParam(r, "addon")
 	// Plaintext connection values (DB passwords, DATABASE_URL, etc.) are
-	// secret VALUES — admin-only in role-system v2, the same boundary as
-	// reading env values / opening a shell. Editors can manage the addon
-	// but must not siphon its credentials. SecretKeys (names only) stays
-	// at viewer.
+	// secret VALUES: the admin role, the same boundary as reading env
+	// values or opening a shell. The exception is an addon the caller may
+	// tunnel to, which its credentials are for (addonTunnels).
+	// SecretKeys (names only) stays at viewer.
+	if !requireEnvScope(ctx, w, project, addonEnvTargets(h.Svc.Kube, h.Svc.Namespace, project, addon)) {
+		return
+	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleViewer) {
 		return
 	}
-	if !callerCanReadSecrets(ctx, h.DB, project) {
-		writeErr(w, http.StatusForbidden, "forbidden: reading addon connection values requires the admin role")
-		return
+	if envConfined(ctx, project) || !callerCanReadSecrets(ctx, h.DB, project) {
+		t := &addonTunnels{Kube: h.Svc.Kube, Namespace: h.Svc.Namespace, DB: h.DB, Production: h.Production}
+		if err := t.check(ctx, project, addon); err != nil {
+			writeErr(w, http.StatusForbidden, err.Error())
+			return
+		}
 	}
-	addon := chi.URLParam(r, "addon")
 	if !h.requireAddonOwned(ctx, w, project, addon) {
 		return
 	}

@@ -10,7 +10,9 @@ type ResolvedEnv struct {
 	Production  bool             `json:"production"`
 	Vars        []ResolvedEnvVar `json:"vars"`
 	Unresolved  []string         `json:"unresolved"`
-	Addons      []ResolvedAddon  `json:"addons"`
+	// Withheld names values the caller may not read.
+	Withheld []string        `json:"withheld,omitempty"`
+	Addons   []ResolvedAddon `json:"addons"`
 }
 
 // ResolvedEnvVar: Exec marks a name that loads or chooses code.
@@ -31,6 +33,9 @@ type ResolvedAddon struct {
 	InCluster        bool   `json:"inCluster"`
 	Mounted          bool   `json:"mounted"`
 	UsedByProduction bool   `json:"usedByProduction"`
+	// Tunnel: the caller may open a tunnel to it. Nil from a server that
+	// doesn't say.
+	Tunnel *bool `json:"tunnel,omitempty"`
 }
 
 func (k *KusoClient) GetResolvedEnv(project, service, env string) (*resty.Response, error) {

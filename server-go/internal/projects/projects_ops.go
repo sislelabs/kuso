@@ -188,8 +188,8 @@ func (s *Service) Create(ctx context.Context, req CreateProjectRequest) (*kube.K
 	// it so a user project can never produce an addon CR ("<project>-<addon>")
 	// that collides with an internal one, and so the prefix stays available
 	// for future internal use.
-	if strings.HasPrefix(req.Name, "kuso-") {
-		return nil, fmt.Errorf("%w: project names starting with \"kuso-\" are reserved for kuso-internal resources", ErrInvalid)
+	if req.Name == "kuso" || strings.HasPrefix(req.Name, "kuso-") {
+		return nil, fmt.Errorf("%w: \"kuso\" and project names starting with \"kuso-\" are reserved for kuso-internal resources", ErrInvalid)
 	}
 	req.BaseDomain = strings.TrimSpace(req.BaseDomain)
 	if req.BaseDomain != "" && !isPublicFQDN(req.BaseDomain) {

@@ -49,9 +49,13 @@ this machine.
 A dropped tunnel reconnects on the app's next connection. Ctrl-C, SIGTERM and
 SIGHUP reach the command, and kuso exits with its exit code.
 
-Reading the values needs secrets:read on the project (the project admin role);
-tunnels need settings:admin. Scoped API tokens are refused, and both are in the
-audit log.`,
+Project admins get every value and a tunnel to every addon of the project.
+Project editors get the connection values of addons that belong to a
+non-production environment, and tunnels to those. Someone limited to environments, or a
+full-access token limited to them, gets the values and addons that are that
+environment's own. The variables left out are named, so set them locally. The
+instance's shared database servers need an instance admin. Reads and tunnels are
+in the audit log.`,
 	Example: `  kuso dev shop web --env staging -- pnpm dev
   kuso dev shop api -- go run ./cmd/api
   kuso dev shop api --env staging -- pnpm drizzle-kit push`,

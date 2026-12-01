@@ -60,7 +60,7 @@ func TestResolveEnv_MatchesPod(t *testing.T) {
 		seedAddon("p", "db", "postgres"), seedAddon("p", "db-staging", "postgres"), seedAddon("p", "cache", "redis"),
 		prod, staging,
 	)
-	got, err := s.ResolveEnv(context.Background(), "p", "web", "staging")
+	got, err := s.ResolveEnv(context.Background(), "p", "web", "staging", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,11 +109,11 @@ func TestResolveEnv_MatchesPod(t *testing.T) {
 		}
 	}
 
-	pg, err := s.ResolveEnv(context.Background(), "p", "web", "production")
+	pg, err := s.ResolveEnv(context.Background(), "p", "web", "production", nil)
 	if err != nil || !pg.Production {
 		t.Errorf("production: %+v %v", pg, err)
 	}
-	if _, err := s.ResolveEnv(context.Background(), "p", "web", "qa"); !errors.Is(err, ErrNotFound) {
+	if _, err := s.ResolveEnv(context.Background(), "p", "web", "qa", nil); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown env: %v", err)
 	}
 }
@@ -125,7 +125,7 @@ func TestResolveEnv_GroupCloneIsNotProduction(t *testing.T) {
 	clone := seedEnvWithVars("p", "web-staging", "staging", "dev", "p-web-staging-production")
 	_ = unstructured.SetNestedField(clone.obj.Object, "production", "spec", "kind")
 	s := fakeServiceWithSecrets(t, nil, seedProject("p", kube.KusoProjectSpec{}), clone)
-	got, err := s.ResolveEnv(context.Background(), "p", "web", "staging")
+	got, err := s.ResolveEnv(context.Background(), "p", "web", "staging", nil)
 	if err != nil || got.Production || got.Environment != "p-web-staging-production" {
 		t.Errorf("%+v %v", got, err)
 	}
@@ -137,7 +137,7 @@ func TestResolveEnv_ForeignEnv(t *testing.T) {
 	s := fakeServiceWithSecrets(t, nil,
 		seedProject("foo", kube.KusoProjectSpec{}), seedProject("foo-bar", kube.KusoProjectSpec{}),
 		seedEnvWithVars("foo-bar", "web", "staging", "dev", "foo-bar-web-staging"))
-	if _, err := s.ResolveEnv(context.Background(), "foo", "bar-web", "staging"); !errors.Is(err, ErrNotFound) {
+	if _, err := s.ResolveEnv(context.Background(), "foo", "bar-web", "staging", nil); !errors.Is(err, ErrNotFound) {
 		t.Errorf("got %v, want ErrNotFound", err)
 	}
 }
@@ -149,7 +149,7 @@ func TestResolveEnv_InstanceAddon(t *testing.T) {
 	s := fakeServiceWithSecrets(t, nil, seedProject("p", kube.KusoProjectSpec{}), db,
 		seedAddon("kuso-instance", "pg", "postgres"),
 		withEnvFrom(seedEnvWithVars("p", "web", "staging", "dev", "p-web-staging"), "p-db-conn"))
-	got, err := s.ResolveEnv(context.Background(), "p", "web", "staging")
+	got, err := s.ResolveEnv(context.Background(), "p", "web", "staging", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

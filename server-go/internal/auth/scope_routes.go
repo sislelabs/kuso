@@ -52,6 +52,7 @@ var scopedRoutes = map[string]Access{
 
 	"GET /ws/projects/{project}/services/{service}/logs":     AccessRead,
 	"GET /ws/projects/{project}/services/{service}/terminal": AccessFull,
+	"GET /ws/projects/{project}/addons/{addon}/portforward":  AccessFull,
 
 	// Reads: viewer-level answers with no env values, secrets or commands.
 	"GET /api/projects/{project}":                                                 AccessRead,
@@ -81,6 +82,7 @@ var scopedRoutes = map[string]Access{
 	"GET /api/projects/{project}/services/{service}/usage/history":                AccessRead,
 	"GET /api/projects/{project}/services/{service}/envs/{env}/domains/status":    AccessRead,
 	"GET /api/projects/{project}/services/{service}/envs/{env}/access":            AccessRead,
+	"GET /api/projects/{project}/services/{service}/envs/{env}/resolved":          AccessFull,
 	"GET /api/projects/{project}/services/{service}/vulns":                        AccessRead,
 	"GET /api/projects/{project}/services/{service}/vulns/policy":                 AccessRead,
 	"GET /api/projects/{project}/services/{service}/vulns/ignores":                AccessRead,

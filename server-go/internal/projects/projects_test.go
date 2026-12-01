@@ -191,6 +191,8 @@ func TestCreate_NameValidation(t *testing.T) {
 		{"ReservedKusoPrefix/kuso-instance", "kuso-instance", ErrInvalid},
 		{"ReservedKusoPrefix/kuso-foo", "kuso-foo", ErrInvalid},
 		{"ReservedKusoPrefix/kuso-", "kuso-", ErrInvalid},
+		// "kuso" + addon "postgres" is the control plane's own database.
+		{"ReservedKuso", "kuso", ErrInvalid},
 		// A name that merely CONTAINS "kuso" but isn't prefixed is fine.
 		{"ReservedKusoPrefix/mykuso_allowed", "mykuso", nil},
 		// Web-route segments (STATIC_SEGMENTS in web/src/lib/dynamic-params.ts

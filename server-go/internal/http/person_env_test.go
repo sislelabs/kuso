@@ -19,6 +19,8 @@ import (
 //	stager   admin of alpha on staging only
 //	mixed    viewer of alpha, and admin on qa and staging
 //	former   had a limited grant that names no environment
+//	editor, padmin, viewer   hold that role on every environment
+//	qaeditor editor on qa only
 func personRig(t *testing.T) (*envScopeRig, *db.DB) {
 	t.Helper()
 	dsn := os.Getenv("KUSO_TEST_PG_DSN")
@@ -35,7 +37,7 @@ func personRig(t *testing.T) (*envScopeRig, *db.DB) {
 		t.Fatal(err)
 	}
 	d.EvictAllTenancy()
-	for _, u := range []string{"member", "nonprod", "stager", "mixed", "former"} {
+	for _, u := range []string{"member", "nonprod", "stager", "mixed", "former", "editor", "padmin", "viewer", "qaeditor", "owner"} {
 		if _, err := d.ExecContext(ctx, `INSERT INTO "User" (id, username, email, password, "isActive", provider, "createdAt", "updatedAt")
 			VALUES ($1, $2, $3, 'h', true, 'local', NOW(), NOW())`, u, u, u+"@example.com"); err != nil {
 			t.Fatal(err)
@@ -62,6 +64,13 @@ func personRig(t *testing.T) (*envScopeRig, *db.DB) {
 	grant("stager", "", db.ProjectRoleAdmin, "staging")
 	grant("", "readers", db.ProjectRoleViewer)
 	grant("mixed", "", db.ProjectRoleAdmin, "qa", "staging")
+	grant("editor", "", db.ProjectRoleEditor)
+	grant("padmin", "", db.ProjectRoleAdmin)
+	grant("viewer", "", db.ProjectRoleViewer)
+	grant("qaeditor", "", db.ProjectRoleEditor, "qa")
+	if err := d.SetUserInstanceRole(ctx, "owner", db.InstanceRoleAdmin); err != nil {
+		t.Fatal(err)
+	}
 	grant("former", "", db.ProjectRoleAdmin, "qa")
 	if _, err := d.ExecContext(ctx, `UPDATE "ProjectGrant" SET environments = NULL WHERE "userId" = 'former'`); err != nil {
 		t.Fatal(err)
@@ -123,8 +132,13 @@ func TestEnvLimitedPersonCannotTouchProduction(t *testing.T) {
 				}
 				checked++
 			}
+			seen := map[string]bool{}
 			eachProductionRequest(rt.pattern, func(path, body string) {
-				// "old" is unlabelled, which no limit covers.
+				// Refused before the body is read.
+				if rule == auth.EnvRefused && seen[path] {
+					return
+				}
+				seen[path] = true
 				try(path, body)
 			})
 			// Refused whatever it names: not one environment's.
@@ -135,7 +149,7 @@ func TestEnvLimitedPersonCannotTouchProduction(t *testing.T) {
 			}
 		}
 	}
-	if checked < 5000 {
+	if checked < 3000 {
 		t.Fatalf("only %d requests checked", checked)
 	}
 }

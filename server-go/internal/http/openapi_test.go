@@ -118,7 +118,7 @@ func TestOpenAPI_CoversEveryRoute(t *testing.T) {
 	} {
 		key := ids[id]
 		_, pattern, _ := strings.Cut(key, " ")
-		if op := doc.Paths[pattern]["get"]; op.Summary != want || op.Tags[0] != "services" || op.ScopedToken != "refused" {
+		if op := doc.Paths[pattern]["get"]; op.Summary != want || op.Tags[0] != "services" || op.ScopedToken != "full" {
 			t.Errorf("%s: %+v", id, op)
 		}
 	}
