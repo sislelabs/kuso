@@ -44,6 +44,7 @@ import (
 	"kuso/server/internal/cronwatch"
 	"kuso/server/internal/db"
 	"kuso/server/internal/drains"
+	"kuso/server/internal/driftrepair"
 	"kuso/server/internal/envisolation"
 	"kuso/server/internal/errorscan"
 	ghpkg "kuso/server/internal/github"
@@ -1740,6 +1741,7 @@ func main() {
 						serverstate.LoopAutoRemediate,
 						serverstate.LoopUptime,
 						serverstate.LoopVulnScan,
+						serverstate.LoopDriftRepair,
 					)
 				})
 			}()
@@ -1757,6 +1759,22 @@ func main() {
 				Logger: logger.With("component", "nodewatch"),
 			}
 			goSafe(logger, "nodewatch", func() { watcher.Run(workCtx) })
+			if addonSvc != nil && kubeClient.Config != nil && !driftrepair.Disabled() {
+				if md, err := metadata.NewForConfig(kubeClient.Config); err != nil {
+					logger.Warn("drift repair: metadata client", "err", err)
+				} else {
+					serverstate.RegisterLoop(serverstate.LoopDriftRepair, driftrepair.Interval)
+					drift := &driftrepair.Watcher{
+						Kube: kubeClient, List: driftrepair.MetadataLister(md), Notify: notifyDisp,
+						Logger: logger.With("component", "drift-repair"),
+						RepairAddon: func(ctx context.Context, a *kube.KusoAddon) error {
+							_, err := addonSvc.Repair(ctx, a.Spec.Project, addons.ShortName(a.Spec.Project, a.Name))
+							return err
+						},
+					}
+					goSafe(logger, "drift-repair", func() { drift.Run(workCtx) })
+				}
+			}
 			// Event-driven with a slow safety tick, so no heartbeat.
 			isoSyncer := &envisolation.Syncer{
 				Kube:     kubeClient,

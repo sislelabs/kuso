@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -201,11 +202,11 @@ func TestPlatformCNPGZeroPodsIsDown(t *testing.T) {
 	target := PlatformTarget{Component: "control-plane Postgres", Selector: "cnpg.io/cluster=kuso-postgres", CNPGCluster: "kuso-postgres"}
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 		map[schema.GroupVersionResource]string{cnpgClusterGVR: "ClusterList"})
-	w := New(&kube.Client{Clientset: fake.NewSimpleClientset(), Dynamic: dyn}, testNS, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	k := &kube.Client{Clientset: fake.NewSimpleClientset(), Dynamic: dyn}
 
-	obs, ok := w.observePlatform(ctx, target, testNS, "pg", time.Now())
-	if !ok || !obs.absent {
-		t.Fatalf("no Cluster (external Postgres): obs=%+v ok=%v, want absent", obs, ok)
+	obs, _, err := observeTarget(ctx, k, target, testNS)
+	if err != nil || !obs.missing {
+		t.Fatalf("no Cluster (external Postgres): obs=%+v err=%v, want missing", obs, err)
 	}
 	cluster := &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster",
@@ -214,8 +215,90 @@ func TestPlatformCNPGZeroPodsIsDown(t *testing.T) {
 	if err := dyn.Tracker().Create(cnpgClusterGVR, cluster, testNS); err != nil {
 		t.Fatal(err)
 	}
-	obs, ok = w.observePlatform(ctx, target, testNS, "pg", time.Now())
-	if !ok || obs.absent || !obs.unready {
-		t.Fatalf("Cluster with no pods: obs=%+v ok=%v, want unready", obs, ok)
+	obs, _, err = observeTarget(ctx, k, target, testNS)
+	if err != nil || obs.missing || !obs.unready {
+		t.Fatalf("Cluster with no pods: obs=%+v err=%v, want unready", obs, err)
+	}
+}
+
+type memSettings map[string]string
+
+func (m memSettings) GetSetting(_ context.Context, k string) (string, error) { return m[k], nil }
+func (m memSettings) SetSetting(_ context.Context, k, v, _ string) error     { m[k] = v; return nil }
+
+func platformDep(ns, name string) *appsv1.Deployment {
+	return &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name},
+		Spec: appsv1.DeploymentSpec{Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": name}}}}
+}
+
+func platformPod(ns, name string, labels map[string]string) *corev1.Pod {
+	return &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name, Labels: labels},
+		Status: corev1.PodStatus{Phase: corev1.PodRunning, Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}}}
+}
+
+// Every watched component that was here and is deleted pages and shows up as
+// a problem, also after a server restart in between; one that was never here
+// doesn't.
+func TestPlatformMissingComponentPages(t *testing.T) {
+	ctx := context.Background()
+	for _, target := range platformTargets {
+		t.Run(target.Component+" "+target.Namespace, func(t *testing.T) {
+			ns := target.Namespace
+			if ns == "" {
+				ns = testNS
+			}
+			lbl := map[string]string{"app": target.Deployment}
+			objs := []runtime.Object{&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "n1"}}}
+			if target.Deployment != "" {
+				objs = append(objs, platformDep(ns, target.Deployment))
+			} else {
+				k, v, _ := strings.Cut(target.Selector, "=")
+				lbl = map[string]string{k: v}
+			}
+			objs = append(objs, platformPod(ns, "p", lbl))
+			cs := fake.NewSimpleClientset(objs...)
+			store := memSettings{}
+			now := time.Now()
+			var events []notify.Event
+			newWatcher := func() *Watcher {
+				w := New(&kube.Client{Clientset: cs}, testNS, nil, slog.New(slog.DiscardHandler))
+				w.Store = store
+				w.now = func() time.Time { return now }
+				w.emit = func(e notify.Event) { events = append(events, e) }
+				return w
+			}
+			newWatcher().checkPlatform(ctx)
+			if got := PlatformProblems(ctx, &kube.Client{Clientset: cs}, testNS, store[PlatformSeenSetting]); len(got) != 0 {
+				t.Fatalf("problems while healthy: %+v", got)
+			}
+			_ = cs.AppsV1().Deployments(ns).Delete(ctx, target.Deployment, metav1.DeleteOptions{})
+			_ = cs.CoreV1().Pods(ns).Delete(ctx, "p", metav1.DeleteOptions{})
+			w := newWatcher()
+			for range 4 {
+				w.checkPlatform(ctx)
+				now = now.Add(time.Minute)
+			}
+			if n := countType(events, notify.EventPlatformUnhealthy); n != 1 {
+				t.Errorf("platform.unhealthy = %d, want 1 (%+v)", n, events)
+			}
+			if got := PlatformProblems(ctx, &kube.Client{Clientset: cs}, testNS, store[PlatformSeenSetting]); len(got) != 1 || got[0].Component != target.Component {
+				t.Errorf("problems = %+v", got)
+			}
+			t.Setenv(PlatformAbsentEnv, "x, "+strings.ToUpper(target.Component))
+			if got := PlatformProblems(ctx, &kube.Client{Clientset: cs}, testNS, store[PlatformSeenSetting]); len(got) != 0 {
+				t.Errorf("declared absent, still reported: %+v", got)
+			}
+		})
+	}
+}
+
+// Moved to another namespace, or no build node left: not an outage.
+func TestPlatformMissingOnPurpose(t *testing.T) {
+	ctx := context.Background()
+	seen := `["kube-system/traefik/","kuso//app.kubernetes.io/name=kuso-buildkitd"]`
+	cs := fake.NewSimpleClientset(platformDep("traefik", "traefik"), platformPod("traefik", "p", map[string]string{"app": "traefik"}),
+		&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "n1", Labels: map[string]string{"kuso.sislelabs.com/build-daemon": "off"}}})
+	if got := PlatformProblems(ctx, &kube.Client{Clientset: cs}, "kuso", seen); len(got) != 0 {
+		t.Errorf("problems = %+v", got)
 	}
 }

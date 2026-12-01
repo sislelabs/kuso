@@ -155,6 +155,8 @@ Activator variables go on `deploy/kuso-activator`. Durations use Go syntax (`90s
 | `KUSO_HELM_HISTORY_PRUNE` | off | `dryrun` or `on` prunes old helm release Secrets. |
 | `KUSO_HELM_HISTORY_MAX` | `3` | Helm revisions kept per release. |
 | `KUSO_DAILY_CLEANUP_DISABLED` | off | `true` stops the daily retention pass. |
+| `KUSO_DRIFT_REPAIR` | on | `off` stops kuso from having the operator put back deployed objects that were deleted; the operator's own resync (30 min) still does. |
+| `KUSO_PLATFORM_ABSENT` | none | Platform components removed on purpose (`registry,activator,prometheus`, ...). Their absence is not reported. |
 
 ## Nodes
 
