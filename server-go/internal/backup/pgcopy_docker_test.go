@@ -135,6 +135,9 @@ echo "SUPER=$(q "$D" "select rolsuper from pg_roles where rolname = current_user
 psql -q -h "$S" -U postgres -c "CREATE DATABASE other"
 sh /fx/upgrade.sh; echo "OTHER_RC=$?"
 psql -q -h "$S" -U postgres -c "DROP DATABASE other"
+psql -q -h "$S" -U postgres -d postgres -c "CREATE TABLE forgotten (id int)"
+sh /fx/upgrade.sh; echo "MAINT_RC=$?"
+psql -q -h "$S" -U postgres -d postgres -c "DROP TABLE forgotten"
 UPGRADE_VOLUME_BYTES=1000 sh /fx/upgrade.sh; echo "DISK_RC=$?"
 `)
 	if err != nil {
@@ -144,6 +147,7 @@ UPGRADE_VOLUME_BYTES=1000 sh /fx/upgrade.sh; echo "DISK_RC=$?"
 		"FIRST_RC=0", "UPGRADE_RESULT tables=2 rows=47", "FROZEN_RC=0", "UPGRADE_RESULT tables=2 rows=52",
 		"ROWS=45/7/1,2000,2001/t", "NEXT=46", "SUPER=f",
 		"UPGRADE_ERROR: the addon holds more databases (other)", "OTHER_RC=2",
+		"UPGRADE_ERROR: the addon also holds tables in the database postgres", "MAINT_RC=2",
 		"UPGRADE_ERROR: the data would fill more than 80%", "DISK_RC=2",
 	} {
 		if !strings.Contains(out, want) {
