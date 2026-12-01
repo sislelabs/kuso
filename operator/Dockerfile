@@ -10,11 +10,10 @@ ENV HELM_OPERATOR_VERSION=v1.42.3 \
 WORKDIR /src
 RUN git init -q . && \
     git fetch -q --depth 1 https://github.com/operator-framework/operator-sdk.git "$HELM_OPERATOR_COMMIT" && \
-    git checkout -q FETCH_HEAD && \
-    go mod download
+    git checkout -q FETCH_HEAD
 COPY patches /patches
-RUN git apply --check /patches/*.patch && git apply /patches/*.patch && \
-    V=github.com/operator-framework/operator-sdk/internal/version && \
+RUN git apply --check /patches/*.patch && git apply /patches/*.patch && go mod download
+RUN V=github.com/operator-framework/operator-sdk/internal/version && \
     GOOS=linux GOARCH="$TARGETARCH" go build -trimpath -tags=containers_image_openpgp \
       -ldflags "-s -w -X $V.Version=$HELM_OPERATOR_VERSION -X $V.GitVersion=$HELM_OPERATOR_VERSION-kuso -X $V.GitCommit=$HELM_OPERATOR_COMMIT -X $V.KubernetesVersion=$KUBERNETES_VERSION -X $V.ImageVersion=$HELM_OPERATOR_VERSION" \
       -o /helm-operator ./cmd/helm-operator

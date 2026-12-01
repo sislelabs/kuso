@@ -4,7 +4,7 @@
 #
 #   hack/ci/audit.sh             every step
 #   hack/ci/audit.sh fast        the offline ones (the pre-push hook runs these)
-#   hack/ci/audit.sh STEP...     gofmt shell scripts sandbox vuln pnpm
+#   hack/ci/audit.sh STEP...     gofmt shell scripts sandbox vuln operator pnpm
 #
 # BASE (gofmt): files changed since this commit are checked; default is the
 # merge base with origin/main.
@@ -12,7 +12,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 FAST=(gofmt shell scripts sandbox)
-ALL=("${FAST[@]}" vuln pnpm)
+ALL=("${FAST[@]}" vuln operator pnpm)
 
 # Only changed files: some older ones are not formatted.
 step_gofmt() {
@@ -60,6 +60,17 @@ step_vuln() {
   done
   echo "--- build/incident-bot"
   (cd build/incident-bot && GOWORK=off "$bin/govulncheck" ./...) || rc=1
+  rm -rf "$bin"
+  return "$rc"
+}
+
+# The helm-operator binary, whatever it can reach: it is built from upstream
+# source with patched pins, outside this repo's modules.
+step_operator() {
+  local bin rc=0
+  bin="$(mktemp -d)"
+  GOWORK=off GOBIN="$bin" go install golang.org/x/vuln/cmd/govulncheck@v1.6.0
+  hack/ci/operator-vuln.sh "$bin/govulncheck" || rc=1
   rm -rf "$bin"
   return "$rc"
 }
