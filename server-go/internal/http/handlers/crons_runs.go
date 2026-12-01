@@ -96,7 +96,12 @@ func (h *CronsHandler) Run(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	job, err := cs.BatchV1().Jobs(c.Namespace).Create(ctx, manualJobFromCronJob(cj, time.Now()), metav1.CreateOptions{})
+	manual := manualJobFromCronJob(cj, time.Now())
+	// One try: whoever started it sees the result and can start it again. A
+	// cron the operator hasn't rendered since still says OnFailure.
+	manual.Spec.BackoffLimit = new(int32)
+	manual.Spec.Template.Spec.RestartPolicy = corev1.RestartPolicyNever
+	job, err := cs.BatchV1().Jobs(c.Namespace).Create(ctx, manual, metav1.CreateOptions{})
 	if apierrors.IsAlreadyExists(err) {
 		h.fail(w, "run cron", fmt.Errorf("%w: a run was started this second already", crons.ErrConflict))
 		return
@@ -239,19 +244,32 @@ func jobRun(j *batchv1.Job) JobRun {
 	return run
 }
 
-// addPodDetail fills the exit code of a failed run and, while it is still
-// going, why its container hasn't started.
+// addPodDetail fills the exit code of a failed run's last try and, while it
+// is still going, why its container hasn't started.
 func (run *JobRun) addPodDetail(pods []corev1.Pod) {
+	var mine []*corev1.Pod
 	for i := range pods {
-		if pods[i].Labels["job-name"] != run.Name {
-			continue
+		if pods[i].Labels["job-name"] == run.Name {
+			mine = append(mine, &pods[i])
 		}
-		for _, cs := range pods[i].Status.ContainerStatuses {
+	}
+	sort.SliceStable(mine, func(i, j int) bool {
+		return mine[i].CreationTimestamp.Before(&mine[j].CreationTimestamp)
+	})
+	if n := len(mine); n > 1 && run.Phase == "Failed" {
+		defer func() { run.Message = strings.TrimSpace(fmt.Sprintf("%s (tried %d times)", run.Message, n)) }()
+	}
+	for _, p := range mine {
+		for _, cs := range p.Status.ContainerStatuses {
 			if t := cs.State.Terminated; t != nil && run.Phase != "Running" {
 				code := t.ExitCode
 				run.ExitCode = &code
-				if run.Phase == "Failed" && t.Reason != "" && t.Reason != "Error" {
+				switch {
+				case run.Phase != "Failed":
+				case t.Reason != "" && t.Reason != "Error":
 					run.Message = t.Reason
+				case strings.Contains(run.Message, "backoff limit"), strings.HasPrefix(run.Message, "the command exited"):
+					run.Message = fmt.Sprintf("the command exited with code %d", code)
 				}
 			}
 			if wt := cs.State.Waiting; wt != nil && run.Phase == "Running" && wt.Reason != "" && wt.Reason != "ContainerCreating" {

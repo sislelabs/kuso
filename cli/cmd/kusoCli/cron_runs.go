@@ -31,10 +31,24 @@ func (r jobRun) failure(what string) error {
 		return nil
 	}
 	msg := r.Message
-	if r.ExitCode != nil && *r.ExitCode != 0 {
+	if r.ExitCode != nil && *r.ExitCode != 0 && !strings.Contains(msg, "exited with code") {
 		msg = strings.TrimSpace(fmt.Sprintf("exit code %d %s", *r.ExitCode, msg))
 	}
 	return fmt.Errorf("%s %s failed: %s", what, r.Name, orDash(msg))
+}
+
+// commandFailure is failure for a run of the user's own command, whose exit
+// code becomes the process's.
+func (r jobRun) commandFailure(what string) error {
+	err := r.failure(what)
+	if err == nil {
+		return nil
+	}
+	code := 1
+	if r.ExitCode != nil && *r.ExitCode != 0 {
+		code = int(*r.ExitCode)
+	}
+	return &exitError{msg: err.Error(), code: code}
 }
 
 // cronRef splits "<project> [service] <name>": two arguments name a
@@ -123,8 +137,9 @@ schedule; the schedule is untouched, and a suspended cron runs too. Refused
 while a run is going, unless the cron allows overlap (--concurrency Allow).
 
 Two arguments name a project cron (add-http, add-command), three a service
-cron. --wait blocks until the run ends, prints its output and exits non-zero
-when it failed.`,
+cron. --wait blocks until the run ends, prints its output and exits with the
+command's exit code. A run by hand is tried once; one on schedule gets two more
+tries.`,
 	Example: `  kuso cron run myproj api nightly --wait
   kuso cron run myproj healthcheck`,
 	Args: cobra.RangeArgs(2, 3),
@@ -180,7 +195,7 @@ when it failed.`,
 			if err := jsonOut(cronRunResult{jobRun: run, Lines: lines}); err != nil {
 				return err
 			}
-			return run.failure("cron run")
+			return run.commandFailure("cron run")
 		}
 		for _, ln := range lines {
 			fmt.Println(ln)
@@ -188,7 +203,7 @@ when it failed.`,
 		if logErr != nil {
 			fmt.Fprintf(os.Stderr, "could not read the output: %v\n", logErr)
 		}
-		return run.failure("cron run")
+		return run.commandFailure("cron run")
 	},
 }
 
@@ -222,7 +237,7 @@ last three that failed, and any that is going. Older output is in
 		t.SetAutoWrapText(false)
 		for _, r := range runs {
 			reason := r.Message
-			if r.ExitCode != nil && *r.ExitCode != 0 {
+			if r.ExitCode != nil && *r.ExitCode != 0 && !strings.Contains(reason, "exited with code") {
 				reason = strings.TrimSpace(fmt.Sprintf("exit code %d %s", *r.ExitCode, r.Message))
 			}
 			t.Append([]string{r.Name, r.Trigger, r.Phase, orDash(r.StartedAt), orDash(r.FinishedAt), orDash(reason)})

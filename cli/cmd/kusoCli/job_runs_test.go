@@ -49,7 +49,7 @@ func TestCronRunWait(t *testing.T) {
 		{200, `{"lines":["boom"]}`},
 	})
 	_, err := runRoot(t, "cron", "run", "p", "api", "nightly", "--wait")
-	if err == nil || !strings.Contains(err.Error(), "exit code 7") {
-		t.Fatalf("got %v", err)
+	if err == nil || !strings.Contains(err.Error(), "exit code 7") || exitCodeOf(err) != 7 {
+		t.Fatalf("got %v, exit code %d", err, exitCodeOf(err))
 	}
 }
