@@ -41,17 +41,17 @@ func TestScan_FoldsALoopingErrorPerMinute(t *testing.T) {
 	d := openTestDB(t)
 	ctx := context.Background()
 	start := time.Now().UTC().Add(-30 * time.Minute).Truncate(time.Minute)
-	const n = 3000
-	step := 5 * time.Minute / n
+	const n = 400
+	step := 2 * time.Minute / n
 	insertLines(t, d, "web-1", func(i int) time.Time { return start.Add(time.Duration(i) * step) }, n, func(i int) string {
 		return fmt.Sprintf(`{"level":"error","msg":"charge failed","order":%d,"token":"%x"}`, i, i*7919)
 	})
-	// Many batches per minute: one error must not use up the row cap.
-	s := &Scanner{DB: d, Logger: slog.Default(), BatchSize: 10, MaxBatchesPerTick: 400}
+	// 40 batches per minute: one error must not use up the row cap of 30.
+	s := &Scanner{DB: d, Logger: slog.Default(), BatchSize: 5, MaxBatchesPerTick: 400}
 	s.tick(ctx)
 	rows, occ := errorRows(t, d)
-	if rows > 6 || occ != n {
-		t.Fatalf("rows = %d, occurrences = %d; want at most 6 rows for %d", rows, occ, n)
+	if rows > 3 || occ != n {
+		t.Fatalf("rows = %d, occurrences = %d; want at most 3 rows for %d", rows, occ, n)
 	}
 	groups, err := d.ListErrorGroups(ctx, "p", "p-web", "", start.Add(-time.Hour), 10, 0)
 	if err != nil || len(groups) != 1 || groups[0].Count != n {

@@ -151,7 +151,7 @@ func (s *Service) limitOrigins(ctx context.Context, project, ns string, env *kub
 		if err != nil {
 			return nil, fmt.Errorf("list envs: %w", err)
 		}
-		crons, err := s.Kube.ListKusoCrons(ctx, ns)
+		crons, err := s.Kube.ListProjectCrons(ctx, ns, project)
 		if err != nil {
 			return nil, fmt.Errorf("list crons: %w", err)
 		}

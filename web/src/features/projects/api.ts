@@ -142,6 +142,14 @@ export interface EnvGroupSummary {
   // Create-only: literals that still name a host under the project's
   // domain and couldn't be mapped — they may still reach production.
   warnings?: string[];
+  // The create or delete under way, or the last one for an hour.
+  operation?: {
+    kind: "create" | "delete";
+    state: "running" | "succeeded" | "failed";
+    done: number;
+    total: number;
+    error?: string;
+  };
 }
 
 export async function listEnvGroups(project: string): Promise<EnvGroupSummary[]> {
@@ -157,17 +165,39 @@ export async function createEnvGroup(
     sharedKeys?: "inherit" | "none";
   },
 ): Promise<EnvGroupSummary> {
-  return api(`/api/projects/${encodeURIComponent(project)}/env-groups`, {
+  const g = await api<EnvGroupSummary>(`/api/projects/${encodeURIComponent(project)}/env-groups`, {
     method: "POST",
     body,
   });
+  return (await envGroupSettled(project, g)) ?? g;
+}
+
+const ENV_GROUP_POLL_MS = 2000;
+
+// envGroupSettled follows an operation the server answered 202 for until it is
+// over. Null: the group is gone, as a delete leaves it.
+async function envGroupSettled(project: string, g: EnvGroupSummary): Promise<EnvGroupSummary | null> {
+  while (g.operation?.state === "running") {
+    await new Promise((r) => setTimeout(r, ENV_GROUP_POLL_MS));
+    try {
+      g = await api<EnvGroupSummary>(
+        `/api/projects/${encodeURIComponent(project)}/env-groups/${encodeURIComponent(g.name)}`,
+      );
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) return null;
+      throw e;
+    }
+  }
+  if (g.operation?.state === "failed") throw new Error(g.operation.error || `The ${g.operation.kind} failed`);
+  return g;
 }
 
 export async function deleteEnvGroup(project: string, name: string): Promise<void> {
-  await api(
+  const g = await api<EnvGroupSummary | undefined>(
     `/api/projects/${encodeURIComponent(project)}/env-groups/${encodeURIComponent(name)}?confirm=${encodeURIComponent(name)}`,
     { method: "DELETE" },
   );
+  if (g?.operation) await envGroupSettled(project, g);
 }
 
 export async function setEnvGroupServiceBranch(

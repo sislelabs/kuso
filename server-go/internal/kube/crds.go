@@ -50,23 +50,13 @@ func decodeList[T any](list *unstructured.UnstructuredList, gvr schema.GroupVers
 // the live API because field indices vary by resource version.
 func list[T any](ctx context.Context, c *Client, gvr schema.GroupVersionResource, namespace string, opts metav1.ListOptions) ([]T, error) {
 	if c.Cache != nil && opts.FieldSelector == "" {
-		sel := labels.Everything()
-		if opts.LabelSelector != "" {
-			parsed, err := labels.Parse(opts.LabelSelector)
-			if err == nil {
-				sel = parsed
-			} else {
-				// Bad selector — bail to the live API which will
-				// surface the parse error to the caller.
-				sel = nil
-			}
-		}
-		if sel != nil {
-			if items, ok := c.Cache.ListFromCache(gvr, namespace, sel); ok {
+		// A selector that doesn't parse goes to the apiserver, which says why.
+		if sel, err := labels.Parse(opts.LabelSelector); err == nil {
+			if items, ok := c.Cache.ListFromCacheShared(gvr, namespace, sel); ok {
 				out := make([]T, 0, len(items))
 				for _, u := range items {
 					var item T
-					if err := fromUnstructured(u, &item); err != nil {
+					if err := fromUnstructured(u.DeepCopy(), &item); err != nil {
 						return nil, fmt.Errorf("kube: decode cached %s: %w", gvr.Resource, err)
 					}
 					out = append(out, item)
@@ -234,6 +224,11 @@ func (c *Client) ListKusoProjectsFiltered(ctx context.Context, namespace, select
 	return listFiltered[KusoProject](ctx, c, GVRProjects, namespace, selector, keep)
 }
 
+// ListKusoAddonsFiltered is ListKusoBuildsFiltered for addons.
+func (c *Client) ListKusoAddonsFiltered(ctx context.Context, namespace string, keep func(*unstructured.Unstructured) bool) ([]KusoAddon, error) {
+	return listFiltered[KusoAddon](ctx, c, GVRAddons, namespace, "", keep)
+}
+
 func listFiltered[T any](ctx context.Context, c *Client, gvr schema.GroupVersionResource, namespace, selector string, keep func(*unstructured.Unstructured) bool) ([]T, error) {
 	sel, err := labels.Parse(selector)
 	if err != nil {
@@ -254,7 +249,7 @@ func listFiltered[T any](ctx context.Context, c *Client, gvr schema.GroupVersion
 			items[i] = &raw.Items[i]
 		}
 	}
-	out := make([]T, 0, len(items))
+	out := []T{} // not sized for items: most are dropped
 	for _, u := range items {
 		if keep != nil && !keep(u) {
 			continue

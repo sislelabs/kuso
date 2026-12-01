@@ -276,7 +276,7 @@ func New(d *db.LogDB, k *kube.Client, namespace string, logger *slog.Logger) *Sh
 	}
 	s.requests = newRequestLog(s)
 	s.openLogs = func(ctx context.Context, ns, pod string, opts *corev1.PodLogOptions) (io.ReadCloser, error) {
-		return s.Kube.Clientset.CoreV1().Pods(ns).GetLogs(pod, opts).Stream(ctx)
+		return s.Kube.LogClient().CoreV1().Pods(ns).GetLogs(pod, opts).Stream(ctx)
 	}
 	s.lastStoredTs = func(ctx context.Context, project, service, pod string, since time.Time) (time.Time, error) {
 		return s.DB.LatestPodLogTs(ctx, project, service, pod, since)

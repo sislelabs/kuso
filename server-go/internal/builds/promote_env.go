@@ -146,7 +146,7 @@ func (s *Service) FollowImage(ctx context.Context, env *kube.KusoEnvironment, im
 			log.Warn("follow image: repoint crons", "project", project, "service", short, "err", err)
 		}
 	}
-	svcs, err := s.Kube.ListKusoServices(ctx, ns)
+	svcs, err := s.Kube.ListProjectServices(ctx, ns, project)
 	if err != nil {
 		log.Warn("follow image: list services", "project", project, "err", err)
 		return

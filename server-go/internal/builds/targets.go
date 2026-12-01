@@ -63,7 +63,7 @@ func (s *Service) targetLabels(ctx context.Context, ns string, b *kube.KusoBuild
 	if err != nil {
 		return nil, fmt.Errorf("get service: %w", err)
 	}
-	svcs, err := s.Kube.ListKusoServices(ctx, ns)
+	svcs, err := s.Kube.ListProjectServices(ctx, ns, project)
 	if err != nil {
 		return nil, fmt.Errorf("list services: %w", err)
 	}

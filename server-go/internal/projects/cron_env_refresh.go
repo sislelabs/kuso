@@ -32,7 +32,7 @@ func (s *Service) refreshServiceCrons(ctx context.Context, ns, project, service 
 	if prod.Spec.Project != "" && prod.Spec.Project != project {
 		return nil
 	}
-	list, err := s.Kube.ListKusoCrons(ctx, ns)
+	list, err := s.Kube.ListProjectCrons(ctx, ns, project)
 	if err != nil {
 		return fmt.Errorf("list crons: %w", err)
 	}

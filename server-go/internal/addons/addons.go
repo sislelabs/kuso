@@ -724,8 +724,17 @@ func (s *Service) Add(ctx context.Context, project string, req CreateAddonReques
 			s.carryTenantBackups(ctx, ns, projUID, addon, !createdInstanceDB)
 		}
 	}
+	// Clones and restored copies are not fanned out; see below.
+	var owed *pendingMounts
+	if addon.Labels[kube.LabelEnv] == "" && addon.AutoMounts() {
+		if owed, err = s.oweMounts(ctx, project); err != nil {
+			s.cleanupAddSideEffects(ctx, ns, fqn, project, req, createdInstanceDB)
+			return nil, err
+		}
+	}
 	created, err := createAddon(ctx, s, ns, addon)
 	if err != nil {
+		s.clearMounts(ctx, project, owed)
 		if apierrors.IsAlreadyExists(err) {
 			// A concurrent create won the race between our existence
 			// preflight and this write. Do NOT clean up the side effects
@@ -749,6 +758,7 @@ func (s *Service) Add(ctx context.Context, project string, req CreateAddonReques
 			if err := s.Kube.DeleteKusoAddon(ctx, ns, fqn); err != nil && !apierrors.IsNotFound(err) {
 				derr = errors.Join(derr, err)
 			}
+			s.clearMounts(ctx, project, owed)
 			return nil, fmt.Errorf("%w: the shared server was disabled meanwhile: %w", ErrConflict, derr)
 		}
 	}
@@ -769,15 +779,10 @@ func (s *Service) Add(ctx context.Context, project string, req CreateAddonReques
 	if !created.AutoMounts() {
 		return created, nil
 	}
-	// Pass the just-created addon's conn secret explicitly: the addon
-	// List() inside refreshEnvSecrets is served from the watch cache
-	// and frequently does not see this brand-new addon yet. The
-	// explicit hand-off guarantees its conn secret is wired into every
-	// existing service regardless of cache lag.
-	if err := s.refreshEnvSecrets(ctx, project, connSecretName(created.Name)); err != nil {
-		// Best-effort — the addon CR is in place; logs/admin can retry
-		// the env refresh manually if this fails.
-		return created, fmt.Errorf("%w: addon created but wiring it into envs failed: %w", ErrEnvRefresh, err)
+	if err := s.settleMounts(ctx, project, owed, func(ctx context.Context) error {
+		return s.refreshEnvSecrets(ctx, project, connSecretName(created.Name))
+	}); err != nil {
+		return created, fmt.Errorf("addon created, but not yet wired into every env: %w", err)
 	}
 	return created, nil
 }
@@ -1429,8 +1434,13 @@ func (s *Service) DeleteWith(ctx context.Context, project, name string, opts Del
 	default:
 		s.KeepData(ctx, ns, project, cr)
 	}
+	owed, err := s.oweMounts(ctx, project, ShortName(project, fqn))
+	if err != nil {
+		return err
+	}
 	if err := s.Kube.Dynamic.Resource(kube.GVRAddons).Namespace(ns).
 		Delete(ctx, fqn, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+		s.clearMounts(ctx, project, owed)
 		return fmt.Errorf("delete addon: %w", err)
 	}
 	// External addon: the only thing kuso ever held was credentials, so
@@ -1495,7 +1505,6 @@ func (s *Service) DeleteWith(ctx context.Context, project, name string, opts Del
 	// roll back the delete.
 	// By the CR's short name: name may be the pre-qualified FQN, which
 	// matches neither shape a service records its subscription in.
-	unsubErr := s.unsubscribeFromAddon(ctx, ns, project, ShortName(project, fqn))
 	// Exclude the just-deleted addon's conn secret: the addon List() in
 	// refreshEnvSecrets is served from the eventually-consistent watch
 	// cache, which frequently still returns the addon we just deleted.
@@ -1514,10 +1523,13 @@ func (s *Service) DeleteWith(ctx context.Context, project, name string, opts Del
 	//
 	// An env-scoped clone was only ever mounted by envs in its own scope, so
 	// only those need rewriting (Add skips the refresh for clones entirely).
-	if err := s.refreshEnvSecretsScoped(ctx, project, cr.Labels[kube.LabelEnv], nil, map[string]bool{connSecretName(fqn): true}); err != nil {
-		unsubErr = fmt.Errorf("%w: addon deleted but removing it from envs failed: %w", ErrEnvRefresh, errors.Join(err, unsubErr))
-	} else if unsubErr != nil {
-		unsubErr = fmt.Errorf("%w: addon deleted but unsubscribing services failed: %w", ErrEnvRefresh, unsubErr)
+	var unsubErr error
+	if err := s.settleMounts(ctx, project, owed, func(ctx context.Context) error {
+		return errors.Join(
+			s.unsubscribeFromAddon(ctx, ns, project, ShortName(project, fqn)),
+			s.refreshEnvSecretsScoped(ctx, project, cr.Labels[kube.LabelEnv], nil, map[string]bool{connSecretName(fqn): true}))
+	}); err != nil {
+		unsubErr = fmt.Errorf("%w: addon deleted, but not yet removed from every env: %w", ErrEnvRefresh, err)
 	}
 	if purgeErr != nil {
 		return errors.Join(fmt.Errorf("%w: the addon is deleted and part of its data is still there; purge it again: %w", ErrPurgeIncomplete, purgeErr), unsubErr)
@@ -1784,6 +1796,8 @@ func (s *Service) connSets(ctx context.Context, project string, extraConnSecrets
 	if err != nil {
 		return nil, err
 	}
+	// One on its way out is gone for every env.
+	addonList = slices.DeleteFunc(addonList, func(a kube.KusoAddon) bool { return a.DeletionTimestamp != nil })
 	addons := make([]kube.KusoAddon, 0, len(addonList))
 	for _, a := range addonList {
 		if a.Labels[kube.LabelEnv] == "" {
@@ -1877,10 +1891,33 @@ func (s *Service) refreshEnvSecretsScoped(ctx context.Context, project, onlyScop
 	// the informer cache: each refresh rewrites envFromSecrets wholesale, so
 	// two concurrent adds that each saw a stale list (missing the other's
 	// addon) dropped each other's conn from every env. The mutex only saves
-	// conflict retries; connSets is what holds across replicas.
+	// conflict retries; what holds across replicas is that a pass counts only
+	// if the addons it read are still the addons when it is over.
 	mu, _ := s.refreshMu.LoadOrStore(project, &sync.Mutex{})
 	mu.(*sync.Mutex).Lock()
 	defer mu.(*sync.Mutex).Unlock()
+	sets, err := s.connSets(ctx, project, extraConnSecrets, excludeConnSecrets)
+	if err != nil {
+		return err
+	}
+	for range 5 {
+		if err := s.refreshPass(ctx, project, onlyScope, sets, excludeConnSecrets); err != nil {
+			return err
+		}
+		after, err := s.connSets(ctx, project, extraConnSecrets, excludeConnSecrets)
+		if err != nil {
+			return err
+		}
+		if sameAddons(sets.addonList, after.addonList) {
+			return nil
+		}
+		sets = after
+	}
+	return errors.New("the project's addons keep changing")
+}
+
+// refreshPass brings every env of the project level with the addons in sets.
+func (s *Service) refreshPass(ctx context.Context, project, onlyScope string, sets *connSets, excludeConnSecrets map[string]bool) error {
 	ns := s.nsFor(ctx, project)
 	envs, err := s.Kube.ListKusoEnvironmentsLive(ctx, ns, map[string]string{
 		kube.LabelProject: project,
@@ -1889,27 +1926,15 @@ func (s *Service) refreshEnvSecretsScoped(ctx context.Context, project, onlyScop
 		return fmt.Errorf("list envs: %w", err)
 	}
 	svcSubs := s.serviceSubscriptions(ctx, ns, project)
+	addonList, projectAddonConns, restored := sets.addonList, sets.projectAddonConns, sets.restored
 	var errs []error
 	for i := range envs {
 		env := &envs[i]
 		if onlyScope != "" && env.Labels[kube.LabelEnv] != onlyScope {
 			continue
 		}
-		// Use the retry-on-conflict RMW path so concurrent writes from
-		// the projects package (SetEnv / SetSharedEnvKeys / Patch
-		// Service / SetSubscribedAddons) don't race us — pre-v0.17.1
-		// the merge-patch here lost subscription state if another
-		// write landed between our List and Patch.
-		_, err := s.Kube.UpdateKusoEnvironmentWithRetry(ctx, ns, env.Name, func(live *kube.KusoEnvironment) error {
-			// Listed after the env was read: the write fails if another
-			// replica's refresh wrote the env since, so the last writer is
-			// always one that saw the newest addons.
-			sets, err := s.connSets(ctx, project, extraConnSecrets, excludeConnSecrets)
-			if err != nil {
-				return err
-			}
-			addonList, projectAddonConns, restored := sets.addonList, sets.projectAddonConns, sets.restored
-			perEnv := sets.baseSecrets
+		mount := func(live *kube.KusoEnvironment) error {
+			perEnv := slices.Clone(sets.baseSecrets)
 			svcName := live.Spec.Service
 			if svcName == "" && live.Labels[kube.LabelService] != "" {
 				svcName = project + "-" + live.Labels[kube.LabelService]
@@ -2077,7 +2102,20 @@ func (s *Service) refreshEnvSecretsScoped(ctx context.Context, project, onlyScop
 			// production. See kube.CloneConnsLast.
 			live.Spec.EnvFromSecrets = kube.CloneConnsLast(perEnv, live.Labels[kube.LabelEnv])
 			return nil
-		})
+		}
+		// The list is live: an env that is right in it needs no write, and
+		// whoever changes it from here on reads the addons itself.
+		probe := *env
+		probe.Spec.EnvFromSecrets = slices.Clone(env.Spec.EnvFromSecrets)
+		if err := mount(&probe); err == nil && slices.Equal(probe.Spec.EnvFromSecrets, env.Spec.EnvFromSecrets) {
+			continue
+		}
+		// Use the retry-on-conflict RMW path so concurrent writes from
+		// the projects package (SetEnv / SetSharedEnvKeys / Patch
+		// Service / SetSubscribedAddons) don't race us — pre-v0.17.1
+		// the merge-patch here lost subscription state if another
+		// write landed between our List and Patch.
+		_, err := s.Kube.UpdateKusoEnvironmentWithRetry(ctx, ns, env.Name, mount)
 		if err != nil && !apierrors.IsNotFound(err) {
 			// Keep going: stopping at the first failing env left every
 			// later env with a stale envFrom list.

@@ -678,7 +678,7 @@ func (s *Service) DeleteWithOptions(ctx context.Context, name string, opts Delet
 	// data PVC.
 	var deletedAddons, deletedPostgres []string
 	keptConns := map[string]bool{}
-	if addonsList, lerr := s.Kube.ListKusoAddons(ctx, ns); lerr != nil {
+	if addonsList, lerr := s.Kube.ListProjectAddons(ctx, ns, name); lerr != nil {
 		return fmt.Errorf("list addons: %w", lerr)
 	} else {
 		for _, a := range addonsList {
@@ -968,15 +968,14 @@ func (s *Service) retainedAddonData(ctx context.Context, project, ns string, del
 	if s.Kube.Clientset == nil {
 		return out, nil
 	}
-	live, err := s.Kube.ListKusoAddons(ctx, ns)
-	if err != nil {
-		return out, fmt.Errorf("list addons: %w", err)
-	}
-	foreign := map[string]bool{}
-	for i := range live {
-		if live[i].Labels[labelProject] != project {
-			foreign[live[i].Name] = true
+	live, foreign := map[string]bool{}, map[string]bool{}
+	if err := s.Kube.EachCR(ctx, kube.GVRAddons, ns, func(a *unstructured.Unstructured) {
+		live[a.GetName()] = true
+		if a.GetLabels()[labelProject] != project {
+			foreign[a.GetName()] = true
 		}
+	}); err != nil {
+		return out, err
 	}
 	secs, err := s.Kube.Clientset.CoreV1().Secrets(ns).List(ctx, metav1.ListOptions{LabelSelector: "app.kubernetes.io/name=kusoaddon"})
 	if err != nil {
@@ -1021,7 +1020,7 @@ func (s *Service) retainedAddonData(ctx context.Context, project, ns string, del
 		case known && p == project, exclusive:
 			out.pvcs = append(out.pvcs, pvc.Name)
 		case !known && strings.HasPrefix(fqn, project+"-") && pvc.Labels[labelProject] == "":
-			if !slices.ContainsFunc(live, func(a kube.KusoAddon) bool { return a.Name == fqn }) {
+			if !live[fqn] {
 				fail("PVC", pvc.Name, fmt.Errorf("data of a deleted addon %s; no connection secret says whose it is, so it was kept (see kuso health orphans)", fqn))
 			}
 		}
@@ -1061,19 +1060,15 @@ func (s *Service) deleteExternalAddonSecrets(ctx context.Context, ns, addonFQN, 
 // (project label or spec.project). Lists live rather than from the
 // informer cache: a teardown must not skip a CR created seconds ago.
 func (s *Service) deleteProjectCRs(ctx context.Context, gvr schema.GroupVersionResource, ns, project string) error {
-	list, err := s.Kube.Dynamic.Resource(gvr).Namespace(ns).List(ctx, metav1.ListOptions{})
+	items, err := s.Kube.LiveProjectCRs(ctx, gvr, ns, project)
 	if err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil // CRD not installed
 		}
-		return fmt.Errorf("list %s: %w", gvr.Resource, err)
+		return err
 	}
-	for i := range list.Items {
-		item := &list.Items[i]
-		specProject, _, _ := unstructured.NestedString(item.Object, "spec", "project")
-		if item.GetLabels()[labelProject] != project && specProject != project {
-			continue
-		}
+	for i := range items {
+		item := &items[i]
 		if derr := s.Kube.Dynamic.Resource(gvr).Namespace(ns).
 			Delete(ctx, item.GetName(), metav1.DeleteOptions{}); derr != nil && !apierrors.IsNotFound(derr) {
 			return fmt.Errorf("delete %s %s: %w", gvr.Resource, item.GetName(), derr)
@@ -1130,11 +1125,10 @@ func (s *Service) cleanupProjectNamespace(ctx context.Context, project, ns strin
 	// cert-manager creates <env>-tls / <env>-tls-extra-<n> with no owner
 	// reference, so they outlive their Certificate. The env loop above
 	// only reaches envs that still existed at delete time.
-	if list, lerr := secrets.List(ctx, metav1.ListOptions{}); lerr != nil {
+	if list, lerr := s.Kube.SecretsMeta(ctx, ns); lerr != nil {
 		fail("SecretList", "cert-manager", lerr)
 	} else {
-		for i := range list.Items {
-			sec := &list.Items[i]
+		for _, sec := range list {
 			if _, ok := sec.Annotations["cert-manager.io/certificate-name"]; !ok {
 				continue
 			}

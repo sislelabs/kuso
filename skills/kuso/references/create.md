@@ -108,4 +108,4 @@ kuso environment domain add papelito web staging staging.papelito.bg
 - **Pushes to the tracked branch auto-build that env** — same webhook flow as production. The first build after creation may need `kuso build trigger <p> <svc> --env <name>`. Pass `--env`, not `--branch`: that builds for this environment only.
 - **Config-as-code stays production-safe:** a push to a non-default branch deploys its **image only**; `kuso.yml` changes are applied from the default branch alone, so a staging branch can't rewrite production-shared settings.
 - Per-env env-var overrides: `kuso env set <p> <svc> --env staging KEY=val`. `kuso env list --env staging` shows the overrides only; the env also gets every service-level variable.
-- `kuso env-group create <p> <name>` clones every service+addon into a whole new env set at once (project-wide staging).
+- `kuso env-group create <p> <name>` clones every service+addon into a whole new env set at once (project-wide staging). A big one finishes in the background: the command waits for it, and `kuso env-group get <p> <name> -o json` shows its `operation` (a raw API call gets 202 and follows that).

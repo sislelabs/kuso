@@ -46,7 +46,7 @@ func Export(ctx context.Context, k *kube.Client, namespace, project string) (*Fi
 	}
 
 	// Services.
-	liveSvcs, err := k.ListKusoServices(ctx, namespace)
+	liveSvcs, err := k.ListProjectServices(ctx, namespace, project)
 	if err != nil {
 		return nil, fmt.Errorf("list services: %w", err)
 	}
@@ -55,7 +55,7 @@ func Export(ctx context.Context, k *kube.Client, namespace, project string) (*Fi
 	// values live only in the per-service Secret, never on the CR).
 	secSvc := secrets.New(k, namespace)
 	svcRefs := serviceRefValues(project, namespace, liveSvcs)
-	liveCrons, err := k.ListKusoCrons(ctx, namespace)
+	liveCrons, err := k.ListProjectCrons(ctx, namespace, project)
 	if err != nil {
 		return nil, fmt.Errorf("list crons: %w", err)
 	}
@@ -101,7 +101,7 @@ func Export(ctx context.Context, k *kube.Client, namespace, project string) (*Fi
 	sort.Slice(f.Services, func(i, j int) bool { return f.Services[i].Name < f.Services[j].Name })
 
 	// Addons.
-	liveAddons, err := k.ListKusoAddons(ctx, namespace)
+	liveAddons, err := k.ListProjectAddons(ctx, namespace, project)
 	if err != nil {
 		return nil, fmt.Errorf("list addons: %w", err)
 	}

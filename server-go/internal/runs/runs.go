@@ -425,7 +425,7 @@ func (s *Service) ListInEnv(ctx context.Context, project string, env *kube.KusoE
 // service), newest-first by creationTimestamp.
 func (s *Service) List(ctx context.Context, project, service string) ([]kube.KusoRun, error) {
 	ns := s.nsFor(ctx, project)
-	runs, err := s.Kube.ListKusoRuns(ctx, ns)
+	runs, err := s.Kube.ListProjectRuns(ctx, ns, project)
 	if err != nil {
 		return nil, fmt.Errorf("list runs: %w", err)
 	}

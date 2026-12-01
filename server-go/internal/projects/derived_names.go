@@ -3,6 +3,7 @@ package projects
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/util/validation"
 
 	"golang.org/x/net/publicsuffix"
@@ -102,7 +104,7 @@ func (s *Service) checkRenameSafe(ctx context.Context, ns, project, oldName, new
 	}
 	// Crons are named after their service and owned by its CR, so the old
 	// service's teardown would GC them. Refuse rather than drop them.
-	crons, err := s.Kube.ListKusoCrons(ctx, ns)
+	crons, err := s.Kube.ListProjectCrons(ctx, ns, project)
 	if err != nil {
 		return fmt.Errorf("list crons: %w", err)
 	}
@@ -439,7 +441,7 @@ func (s *Service) checkClaimedFree(ctx context.Context, project, skipEnv string,
 			continue
 		}
 		if groups == nil {
-			envs, err := s.Kube.ListKusoEnvironments(ctx, "")
+			envs, err := s.Kube.ListProjectEnvironments(ctx, "", project)
 			if err != nil {
 				return fmt.Errorf("list envs for host check: %w", err)
 			}
@@ -506,7 +508,11 @@ func (s *Service) checkFree(ctx context.Context, project, skipEnv string, claims
 	if len(check) == 0 {
 		return nil
 	}
-	envs, err := s.Kube.ListKusoEnvironments(ctx, "")
+	hosts := make([]string, len(check))
+	for i, c := range check {
+		hosts[i] = c.host
+	}
+	envs, err := EnvsOverlapping(ctx, s.Kube, hosts...)
 	if err != nil {
 		return fmt.Errorf("list envs for conflict check: %w", err)
 	}
@@ -672,6 +678,27 @@ func CheckPreviewHost(envs []kube.KusoEnvironment, host, project, envName string
 		return err
 	}
 	return hostConflict(envs, hostClaim{host: host}, project, envName)
+}
+
+// EnvsOverlapping returns the cluster's environments that serve one of hosts
+// or a wildcard overlapping it: all a host check can find a conflict with.
+func EnvsOverlapping(ctx context.Context, k *kube.Client, hosts ...string) ([]kube.KusoEnvironment, error) {
+	return k.ListKusoEnvironmentsFiltered(ctx, "", "", func(u *unstructured.Unstructured) bool {
+		spec, _ := u.Object["spec"].(map[string]any)
+		overlaps := func(v any) bool {
+			x, _ := v.(string)
+			return x != "" && slices.ContainsFunc(hosts, func(h string) bool {
+				return strings.EqualFold(x, h) || wildcardCovers(x, h) || wildcardCovers(h, x)
+			})
+		}
+		extra, _ := spec["additionalHosts"].([]any)
+		wild, _ := spec["wildcardDomains"].([]any)
+		return overlaps(spec["host"]) || slices.ContainsFunc(extra, overlaps) ||
+			slices.ContainsFunc(wild, func(w any) bool {
+				m, _ := w.(map[string]any)
+				return overlaps(m["host"])
+			})
+	})
 }
 
 func servedHosts(e *kube.KusoEnvironment) []string {

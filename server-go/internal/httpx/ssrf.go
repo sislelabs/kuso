@@ -33,6 +33,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -75,11 +76,18 @@ func SSRFSafeTransport() *http.Transport {
 			// attacker wins the race between our check and that dial.
 			return dialer.DialContext(ctx, network, net.JoinHostPort(ips[0].String(), port))
 		},
+		MaxIdleConns:          100,
+		MaxIdleConnsPerHost:   10,
+		IdleConnTimeout:       30 * time.Second,
 		TLSHandshakeTimeout:   5 * time.Second,
 		ResponseHeaderTimeout: 8 * time.Second,
 		ExpectContinueTimeout: 1 * time.Second,
 	}
 }
+
+// sharedTransport is every client's: a transport of its own per client kept
+// its idle connections open until the other side closed them (S4-06).
+var sharedTransport = sync.OnceValue(SSRFSafeTransport)
 
 // maxRedirects caps how many hops SSRFSafeClient will follow. Go's
 // default is 10; anything past a couple of hops on a webhook / API
@@ -96,7 +104,7 @@ const maxRedirects = 5
 // request with a context, e.g. the AWS SDK, pass 0).
 func SSRFSafeClient(timeout time.Duration) *http.Client {
 	c := &http.Client{
-		Transport: SSRFSafeTransport(),
+		Transport: sharedTransport(),
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= maxRedirects {
 				return fmt.Errorf("httpx: stopped after %d redirects", maxRedirects)
@@ -116,7 +124,7 @@ func SSRFSafeClient(timeout time.Duration) *http.Client {
 // attacker-controlled target" tricks without per-hop reasoning.
 func SSRFSafeNoRedirectClient(timeout time.Duration) *http.Client {
 	c := &http.Client{
-		Transport: SSRFSafeTransport(),
+		Transport: sharedTransport(),
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			return fmt.Errorf("httpx: refusing redirect to %s — redirects are disabled for this client", req.URL.Redacted())
 		},
