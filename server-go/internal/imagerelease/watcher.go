@@ -44,6 +44,7 @@ const (
 	AnnFailedImage    = "kuso.sislelabs.com/release-failed-image"
 	AnnFailedAttempts = "kuso.sislelabs.com/release-failed-attempts"
 	AnnFailedAt       = "kuso.sislelabs.com/release-failed-at"
+	AnnFailedReason   = "kuso.sislelabs.com/release-failed-reason"
 )
 
 // maxAttempts is how many times one pending image's release hook runs
@@ -212,7 +213,7 @@ func (w *Watcher) release(ctx context.Context, e *kube.KusoEnvironment) {
 			if ctx.Err() != nil {
 				return
 			}
-			w.failed(ctx, ns, e, "", "pre-deploy snapshot failed: "+err.Error())
+			w.failed(ctx, ns, e, releaserun.Result{}, "pre-deploy snapshot failed: "+err.Error())
 			return
 		}
 	}
@@ -233,7 +234,7 @@ func (w *Watcher) release(ctx context.Context, e *kube.KusoEnvironment) {
 		}
 		w.Logger.Info("imagerelease: promoted after release", "env", e.Name, "job", res.JobName)
 	default: // Failed / TimedOut
-		w.failed(ctx, ns, e, res.JobName, "release hook failed for "+e.Spec.PendingImage.Tag+": "+res.Message)
+		w.failed(ctx, ns, e, res, "release hook failed for "+e.Spec.PendingImage.Tag+": "+res.Message)
 	}
 }
 
@@ -251,8 +252,9 @@ func (w *Watcher) hookWillSkip(ctx context.Context, ns string, e *kube.KusoEnvir
 }
 
 // failed records one failed attempt and says so; the image stays withheld.
-func (w *Watcher) failed(ctx context.Context, ns string, e *kube.KusoEnvironment, job, msg string) {
-	attempts, err := w.recordFailure(ctx, ns, e.Name, e.Spec.PendingImage)
+func (w *Watcher) failed(ctx context.Context, ns string, e *kube.KusoEnvironment, res releaserun.Result, msg string) {
+	job := res.JobName
+	attempts, err := w.recordFailure(ctx, ns, e.Name, e.Spec.PendingImage, res)
 	if err != nil {
 		w.Logger.Error("imagerelease: record failure", "env", e.Name, "err", err)
 	}
@@ -269,7 +271,7 @@ func (w *Watcher) failed(ctx context.Context, ns string, e *kube.KusoEnvironment
 
 // recordFailure stamps the failed image and attempt count on the env so
 // dueForAttempt can back off. Returns the attempt count after this failure.
-func (w *Watcher) recordFailure(ctx context.Context, ns, envName string, img *kube.KusoImage) (int, error) {
+func (w *Watcher) recordFailure(ctx context.Context, ns, envName string, img *kube.KusoImage, res releaserun.Result) (int, error) {
 	attempts := 1
 	_, err := w.Kube.UpdateKusoEnvironmentWithRetry(ctx, ns, envName, func(env *kube.KusoEnvironment) error {
 		if env.Annotations == nil {
@@ -283,6 +285,13 @@ func (w *Watcher) recordFailure(ctx context.Context, ns, envName string, img *ku
 		env.Annotations[AnnFailedImage] = imageKey(img)
 		env.Annotations[AnnFailedAttempts] = strconv.Itoa(attempts)
 		env.Annotations[AnnFailedAt] = time.Now().UTC().Format(time.RFC3339)
+		delete(env.Annotations, AnnFailedReason)
+		switch {
+		case res.ExitCode != 0:
+			env.Annotations[AnnFailedReason] = fmt.Sprintf("exit code %d", res.ExitCode)
+		case res.Outcome == releaserun.OutcomeTimedOut:
+			env.Annotations[AnnFailedReason] = "timed out"
+		}
 		return nil
 	})
 	return attempts, err
@@ -315,6 +324,7 @@ func (w *Watcher) promote(ctx context.Context, ns, envName string, img *kube.Kus
 		delete(env.Annotations, AnnFailedImage)
 		delete(env.Annotations, AnnFailedAttempts)
 		delete(env.Annotations, AnnFailedAt)
+		delete(env.Annotations, AnnFailedReason)
 		return nil
 	})
 	if errors.Is(err, errPendingMoved) {

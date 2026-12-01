@@ -70,7 +70,7 @@ func TestGetEvents_LimitsAndDropsNoise(t *testing.T) {
 		}
 	})
 	var got []map[string]any
-	if err := json.Unmarshal([]byte(out), &got); err != nil || len(got) != 50 || strings.Contains(out, "managedFields") {
+	if err := json.Unmarshal([]byte(out), &got); err != nil || len(got) != 30 || strings.Contains(out, "managedFields") {
 		t.Fatalf("%d events, err %v", len(got), err)
 	}
 }

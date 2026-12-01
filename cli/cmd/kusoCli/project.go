@@ -1476,7 +1476,7 @@ After the add, the command prints which services mount it.`,
 			fmt.Fprintln(cmd.ErrOrStderr(), "warning: "+warn)
 		}
 		printAddonMounts(cmd.OutOrStdout(), args[0], strings.TrimPrefix(args[1], args[0]+"-"))
-		return nil
+		return waitAddonIfAsked(args[0], args[1])
 	},
 }
 
@@ -2218,6 +2218,7 @@ func init() {
 	addServiceSetFieldFlags(serviceSetCmd)
 
 	projectCmd.AddCommand(projectAddonCmd)
+	addAddonWait(addonAddCmd)
 	projectAddonCmd.AddCommand(addonAddCmd)
 	projectAddonCmd.AddCommand(addonListCmd)
 	addRolloutWait(addonSubscribeCmd, "")

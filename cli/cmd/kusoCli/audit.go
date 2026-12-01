@@ -19,7 +19,7 @@ import (
 //   kuso audit --app <project>          project-scoped (Viewer is enough)
 //   kuso audit --app <project>/<svc>    one service's history
 //
-// --limit caps rows (server default 100, max 1000). -o json dumps the
+// --limit caps rows (default 30, max 1000). -o json dumps the
 // raw envelope.
 
 var (
@@ -203,7 +203,7 @@ func init() {
 
 	auditCmd.Flags().StringVar(&auditApp, "app", "", "scope to a project or project/service (empty = instance-wide, admin only)")
 	auditCmd.Flags().StringVar(&auditPhase, "phase", "", "deploy phase for a per-service read (default production)")
-	auditCmd.Flags().IntVar(&auditLimit, "limit", 0, "max rows (default 100 server-side, max 1000)")
+	auditCmd.Flags().IntVar(&auditLimit, "limit", 30, "newest rows to show (max 1000)")
 	auditCmd.Flags().Int64Var(&auditAfter, "after", 0, "keyset cursor: only rows older than this id (from X-Kuso-Next-After / the last row's id)")
 	auditCmd.Flags().StringVarP(&outputFormat, "output", "o", "table", "output format [table, json]")
 	rootCmd.AddCommand(auditCmd)

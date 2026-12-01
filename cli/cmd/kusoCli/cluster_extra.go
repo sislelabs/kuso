@@ -169,7 +169,7 @@ var projectMetricsCmd = &cobra.Command{
 func init() {
 	getCmd.AddCommand(getEventsCmd)
 	getEventsCmd.Flags().StringVar(&getEventsNamespace, "namespace", "", "namespace to read (default: the kuso namespace)")
-	getEventsCmd.Flags().IntVar(&getEventsLimit, "limit", 50, "newest events to show (0 = all the server keeps)")
+	getEventsCmd.Flags().IntVar(&getEventsLimit, "limit", 30, "newest events to show (0 = all the server keeps)")
 	getEventsCmd.Flags().StringVar(&getEventsType, "type", "", "only events of this type: Warning or Normal")
 	nodeCmd.AddCommand(nodeUncordonCmd)
 	projectCmd.AddCommand(projectMetricsCmd)

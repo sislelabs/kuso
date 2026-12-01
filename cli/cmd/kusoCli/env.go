@@ -2,6 +2,7 @@ package kusoCli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -337,9 +338,14 @@ var envUnsetCmd = &cobra.Command{
 		if len(keys) > 1 {
 			res, err := applyServiceChanges(project, service, kusoApi.ServiceChangesRequest{EnvUnset: keys})
 			if err != errChangesUnsupported {
-				if res != nil {
-					fmt.Printf("%s (%s)\n", unsetEnvLine(appliedCount(res, "env-unset"), keys, project, service), rolloutNote(res))
+				if res == nil {
+					return err
 				}
+				n := appliedCount(res, "env-unset")
+				if n == 0 && err == nil {
+					return errors.New(unsetEnvLine(0, keys, project, service))
+				}
+				fmt.Printf("%s (%s)\n", unsetEnvLine(n, keys, project, service), rolloutNote(res))
 				return err
 			}
 		}
@@ -370,6 +376,9 @@ var envUnsetCmd = &cobra.Command{
 			default:
 				return fmt.Errorf("unset %s: %w", k, checkRespErr(resp, nil))
 			}
+		}
+		if removed == 0 {
+			return errors.New(unsetEnvLine(removed, keys, project, service))
 		}
 		fmt.Println(unsetEnvLine(removed, keys, project, service))
 		return nil

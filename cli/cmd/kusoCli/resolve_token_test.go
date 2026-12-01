@@ -1,6 +1,7 @@
 package kusoCli
 
 import (
+	"os"
 	"testing"
 
 	"github.com/spf13/viper"
@@ -34,9 +35,18 @@ func TestResolveToken_EnvURLNeverLeaksCurrentInstanceToken(t *testing.T) {
 			t.Setenv("KUSO_API_URL", tc.envURL)
 			t.Setenv("KUSO_URL", "")
 			t.Setenv("KUSO_TOKEN", tc.envTok)
+			if tc.envTok == "" {
+				_ = os.Unsetenv("KUSO_TOKEN") // t.Setenv restores it
+			}
 			if got := resolveToken(); got != tc.want {
 				t.Fatalf("resolveToken() = %q, want %q", got, tc.want)
 			}
 		})
+	}
+	// A CI secret that isn't there must not act as whoever logged in here.
+	t.Setenv("KUSO_API_URL", "")
+	t.Setenv("KUSO_TOKEN", " ")
+	if got := resolveToken(); got != "" {
+		t.Errorf("an empty KUSO_TOKEN fell back to the saved login (%q)", got)
 	}
 }

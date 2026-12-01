@@ -207,7 +207,7 @@ var envGroupSetBranchCmd = &cobra.Command{
 group (e.g. try a feature branch of api in staging while the other services
 stay on theirs). Production is not env-scoped: change its branch with
 'kuso service set <project> <service> --branch'. The new branch deploys on its next
-build; trigger one with 'kuso build trigger <project> <service> --env <group>'.`,
+build; trigger one with 'kuso build trigger <project> <service>-<group>'.`,
 	Example: `  kuso env-group set-branch shop staging api feat/new-checkout
   kuso env-group set-branch shop qa web main`,
 	Args: cobra.ExactArgs(4),
