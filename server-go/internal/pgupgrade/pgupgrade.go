@@ -83,6 +83,20 @@ type State struct {
 	Drift    bool     `json:"drift,omitempty"`
 	Services []string `json:"services,omitempty"`
 	Warnings []string `json:"warnings,omitempty"`
+	// HoldsData: services have used the new addon since the last copy into
+	// it, so another copy would erase what only it has.
+	HoldsData bool `json:"holdsData,omitempty"`
+	// Snapshot is the backup Job the next step waits for.
+	Snapshot string `json:"snapshot,omitempty"`
+}
+
+// holdsData also covers a state saved before HoldsData was recorded.
+func holdsData(st State) bool {
+	switch st.Phase {
+	case Switching, Switched, RollingBack, RolledBack:
+		return true
+	}
+	return st.HoldsData
 }
 
 // View is State plus what a client needs to act on it.
@@ -117,6 +131,9 @@ type Service struct {
 	Kube     *kube.Client
 	Addons   Addons
 	Switcher Switcher
+	// Snapshot starts a backup of an addon and returns its Job, or why there
+	// can't be one.
+	Snapshot func(ctx context.Context, ns string, a *kube.KusoAddon) (job, why string, err error)
 	Audit    *audit.Service
 	Logger   *slog.Logger
 	Now      func() time.Time
@@ -136,6 +153,44 @@ type Request struct {
 	Variant     *string `json:"variant,omitempty"`
 	Size        *string `json:"size,omitempty"`
 	StorageSize *string `json:"storageSize,omitempty"`
+	Replace
+}
+
+// Replace allows a copy into an addon that holds data of its own.
+type Replace struct {
+	// ConfirmReplace repeats the new addon's name.
+	ConfirmReplace string `json:"confirmReplace,omitempty"`
+	// SkipSnapshot replaces the data without a backup of it first.
+	SkipSnapshot bool `json:"skipSnapshot,omitempty"`
+}
+
+// allowReplace lets a copy into target go ahead: when it holds data of its
+// own, only with the caller's word for it and a backup of it started.
+func (s *Service) allowReplace(ctx context.Context, project string, target *kube.KusoAddon, st State, r Replace) (holds bool, snapshot string, err error) {
+	reading, err := s.Addons.EnvsReading(ctx, project, target.Name)
+	if err != nil {
+		return false, "", err
+	}
+	if !holdsData(st) && len(reading) == 0 {
+		return false, "", nil
+	}
+	name := addons.ShortName(project, target.Name)
+	if r.ConfirmReplace != name && r.ConfirmReplace != target.Name {
+		return false, "", fmt.Errorf("%w: %s holds data written by services that used it; copying again erases that data. Set \"confirmReplace\":%q (CLI --confirm-replace %s) to go ahead, or copy into another addon", addons.ErrInvalid, name, name, name)
+	}
+	if r.SkipSnapshot {
+		return true, "", nil
+	}
+	why := "backups are not available"
+	if s.Snapshot != nil {
+		if snapshot, why, err = s.Snapshot(ctx, target.Namespace, target); err != nil {
+			return false, "", fmt.Errorf("back up %s before replacing its data: %w", name, err)
+		}
+	}
+	if snapshot == "" {
+		return false, "", fmt.Errorf("%w: %s can't be backed up before its data is replaced (%s); give it a backup schedule, or set \"skipSnapshot\":true (CLI --skip-snapshot)", addons.ErrInvalid, name, why)
+	}
+	return true, snapshot, nil
 }
 
 func stateOf(a *kube.KusoAddon) (State, bool) {
@@ -203,6 +258,11 @@ func (s *Service) view(ctx context.Context, project string, target *kube.KusoAdd
 			v.Blockers = []string{}
 		}
 	}
+	reading, err := s.Addons.EnvsReading(ctx, project, target.Name)
+	if err != nil {
+		return nil, err
+	}
+	v.HoldsData = holdsData(st) || len(reading) > 0
 	return v, nil
 }
 
@@ -252,7 +312,11 @@ func (s *Service) Start(ctx context.Context, project, name string, req Request) 
 			return nil, err
 		}
 		defer done()
-		return s.transition(ctx, project, t, st.Phase, State{Phase: Starting, Source: src.Name, Job: s.jobName(t.Name), Since: s.now()})
+		holds, snapshot, err := s.allowReplace(ctx, project, t, st, req.Replace)
+		if err != nil {
+			return nil, err
+		}
+		return s.transition(ctx, project, t, st.Phase, State{Phase: Starting, Source: src.Name, Job: s.jobName(t.Name), Since: s.now(), HoldsData: holds, Snapshot: snapshot})
 	} else if !errors.Is(err, addons.ErrNotFound) {
 		return nil, err
 	}
@@ -276,7 +340,7 @@ func (s *Service) Start(ctx context.Context, project, name string, req Request) 
 
 // Switch makes the source read-only, copies it once more and moves every
 // service to the new addon.
-func (s *Service) Switch(ctx context.Context, project, name string) (*View, error) {
+func (s *Service) Switch(ctx context.Context, project, name string, r Replace) (*View, error) {
 	target, st, err := s.find(ctx, project, name)
 	if err != nil {
 		return nil, err
@@ -300,7 +364,11 @@ func (s *Service) Switch(ctx context.Context, project, name string) (*View, erro
 	if len(blockers) > 0 {
 		return nil, fmt.Errorf("%w: %s", addons.ErrConflict, strings.Join(blockers, "; "))
 	}
-	next := State{Phase: Freezing, Source: st.Source, Job: s.jobName(target.Name), Since: s.now(), Warnings: st.Warnings}
+	holds, snapshot, err := s.allowReplace(ctx, project, target, st, r)
+	if err != nil {
+		return nil, err
+	}
+	next := State{Phase: Freezing, Source: st.Source, Job: s.jobName(target.Name), Since: s.now(), Warnings: st.Warnings, HoldsData: holds, Snapshot: snapshot}
 	return s.transition(ctx, project, target, st.Phase, next)
 }
 
@@ -322,7 +390,7 @@ func (s *Service) Rollback(ctx context.Context, project, name string) (*View, er
 		return nil, err
 	}
 	defer done()
-	next := State{Phase: RollingBack, Source: st.Source, Since: s.now(), Warnings: st.Warnings}
+	next := State{Phase: RollingBack, Source: st.Source, Since: s.now(), Warnings: st.Warnings, HoldsData: true}
 	return s.transition(ctx, project, target, st.Phase, next)
 }
 
@@ -383,6 +451,8 @@ const Interval = 10 * time.Second
 const (
 	readyBudget  = 30 * time.Minute
 	freezeBudget = 2 * time.Minute
+	// snapshotBudget is how long the backup of data about to be replaced may take.
+	snapshotBudget = 2 * time.Hour
 )
 
 // Run finishes started upgrades. Leader only.
@@ -500,6 +570,23 @@ func (s *Service) step(ctx context.Context, target *kube.KusoAddon, st State) er
 		return to(Failed, "the source addon belongs to another project")
 	}
 	from, into := addons.ShortName(project, st.Source), addons.ShortName(project, target.Name)
+	if st.Snapshot != "" {
+		failed := map[string]string{Starting: Failed, Freezing: SwitchFailed}[st.Phase]
+		saved, why, err := s.snapshotDone(ctx, target, st)
+		switch {
+		case err != nil:
+			return err
+		case why != "":
+			st.Snapshot = ""
+			return to(failed, "the data in "+into+" was not replaced: "+why)
+		case !saved:
+			return nil
+		}
+		next := st
+		next.Snapshot, next.Since = "", s.now()
+		_, err = s.save(ctx, target, st.Phase, next)
+		return err
+	}
 	switch st.Phase {
 	case Starting:
 		ready, err := s.ready(ctx, target)
@@ -530,6 +617,7 @@ func (s *Service) step(ctx context.Context, target *kube.KusoAddon, st State) er
 			return to(failed, s.jobFailure(ctx, job))
 		case batchv1.JobComplete:
 			parseResult(s.jobLog(ctx, job), &st)
+			st.HoldsData = false
 			if st.Phase == Copying {
 				return to(Copied, "")
 			}
@@ -542,6 +630,7 @@ func (s *Service) step(ctx context.Context, target *kube.KusoAddon, st State) er
 			if len(blockers) > 0 {
 				return to(SwitchFailed, strings.Join(blockers, "; "))
 			}
+			st.HoldsData = true
 			return to(Switching, "")
 		}
 		return nil
@@ -571,6 +660,28 @@ func (s *Service) step(ctx context.Context, target *kube.KusoAddon, st State) er
 		return to(RolledBack, "")
 	}
 	return nil
+}
+
+// snapshotDone reports whether the backup the step waits for is stored, or
+// why it never will be.
+func (s *Service) snapshotDone(ctx context.Context, target *kube.KusoAddon, st State) (saved bool, why string, err error) {
+	job, err := s.Kube.Clientset.BatchV1().Jobs(target.Namespace).Get(ctx, st.Snapshot, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return false, "its backup Job " + st.Snapshot + " is gone", nil
+	}
+	if err != nil {
+		return false, "", err
+	}
+	switch jobPhase(job) {
+	case batchv1.JobComplete:
+		return true, "", nil
+	case batchv1.JobFailed:
+		return false, "its backup failed; see the log of Job " + st.Snapshot, nil
+	}
+	if s.now().Sub(st.Since) > snapshotBudget {
+		return false, "its backup did not finish in " + snapshotBudget.String(), nil
+	}
+	return false, "", nil
 }
 
 // note records why a step that keeps being retried has not finished.
