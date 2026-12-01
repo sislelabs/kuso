@@ -74,14 +74,14 @@ func (p poller) run(what string, fetch func() (*resty.Response, error), check fu
 }
 
 // pollVerdict classifies one poll response. A nil error means the body is
-// usable. Transport errors and 5xx are transient (retry=true); other
+// usable. Transport errors, 429 and 5xx are transient (retry=true); other
 // non-2xx statuses and a 2xx HTML page (wrong URL, ingress error page)
 // are fatal.
 func pollVerdict(what string, resp *resty.Response, err error) (retry bool, verdict error) {
 	if err != nil {
 		return true, err
 	}
-	if code := resp.StatusCode(); code >= 500 {
+	if code := resp.StatusCode(); code >= 500 || code == 429 {
 		return true, fmt.Errorf("%s: HTTP %d", what, code)
 	}
 	if resp.StatusCode() >= 300 {
