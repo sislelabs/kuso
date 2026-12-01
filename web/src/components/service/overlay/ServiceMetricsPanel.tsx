@@ -111,9 +111,8 @@ export function ServiceMetricsPanel({ project, service, env, memoryLimit, onView
     () => (reqScale.perBucket ? reqPerSec.map(([t, v]) => [t, v === null ? null : v * reqScale.bucketSec]) : reqPerSec),
     [reqPerSec, reqScale.perBucket, reqScale.bucketSec],
   );
-  // Error rate is undefined where there was no traffic; the server's
-  // clamp_min(…,1) turns that into 0, which would draw a reassuring
-  // flat line over a dead service.
+  // Error rate is undefined where there was no traffic; a 0 there would
+  // draw a reassuring flat line over a dead service.
   const err: Point[] = useMemo(() => {
     const reqAt = new Map((series?.requests ?? []).map(([t, v]) => [t, v]));
     return (series?.errors ?? []).map(([t, v]) => [t * 1000, (reqAt.get(t) ?? 0) > 0 ? v * 100 : null]);
@@ -121,8 +120,9 @@ export function ServiceMetricsPanel({ project, service, env, memoryLimit, onView
   const p95: Point[] = useMemo(() => (series?.p95ms ?? []).map(([t, v]) => [t * 1000, v]), [series]);
 
   const reqStats = stats(req);
-  // Requests over the whole range: average per-second rate × seconds.
-  const reqTotal = (stats(reqPerSec).avg ?? 0) * (rangeMs / 1000);
+  // Older servers send no totals: each sample's rate over its own step.
+  const totals = traffic.data?.totals;
+  const reqTotal = totals?.requests ?? reqPerSec.reduce((n, [, v]) => n + (v ?? 0) * (stepMs / 1000), 0);
   const errOverall = useMemo(() => {
     const reqAt = new Map((series?.requests ?? []).map(([t, v]) => [t, v]));
     let num = 0;
@@ -132,8 +132,11 @@ export function ServiceMetricsPanel({ project, service, env, memoryLimit, onView
       num += v * r;
       den += r;
     }
+    if (totals) return totals.requests > 0 ? (totals.errors5xx / totals.requests) * 100 : null;
     return den > 0 ? (num / den) * 100 : null;
-  }, [series]);
+  }, [series, totals]);
+  const p95Floor = traffic.data?.p95FloorMs ?? 0;
+  const fmtP95 = (v: number) => (p95Floor > 0 && v <= p95Floor ? `<${fmtMs(p95Floor)}` : fmtMs(v));
   const p95Stats = stats(p95);
   const trafficGapMs = stepMs * 2.5;
   const errShape = seriesShape(err, trafficGapMs, domain);
@@ -278,7 +281,7 @@ export function ServiceMetricsPanel({ project, service, env, memoryLimit, onView
             <ChartCard
               title="5xx responses"
               titleNote="share of requests"
-              hint="HTTP 5xx responses from the ingress. Errors your app logs are on the Errors tab, and can happen without any 5xx."
+              hint="HTTP 5xx responses from the ingress, including the ones it sent itself because no pod was up. Errors your app logs are on the Errors tab, and can happen without any 5xx."
               value={errOverall === null ? "—" : fmtPct(errOverall)}
               valueNote={errOverall === null ? "no requests" : "of requests"}
               foot={errShape.sparse ? "Drawn only where there was traffic" : undefined}
@@ -310,12 +313,13 @@ export function ServiceMetricsPanel({ project, service, env, memoryLimit, onView
 
             <ChartCard
               title="Response time"
-              titleNote="p95"
-              value={p95Stats.last === null ? "—" : fmtMs(p95Stats.last)}
+              titleNote="p95, estimate"
+              hint="Estimated from the ingress's latency buckets, so it names a range rather than an exact time."
+              value={p95Stats.last === null ? "—" : fmtP95(p95Stats.last)}
               valueNote="latest"
               foot={
                 p95Stats.max !== null
-                  ? [`peak ${fmtMs(p95Stats.max)}`, `avg ${fmtMs(p95Stats.avg ?? 0)}`, p95Shape.sparse ? "only where there was traffic" : null]
+                  ? [`peak ${fmtP95(p95Stats.max)}`, `avg ${fmtP95(p95Stats.avg ?? 0)}`, p95Shape.sparse ? "only where there was traffic" : null]
                       .filter(Boolean)
                       .join(" · ")
                   : undefined
@@ -326,9 +330,10 @@ export function ServiceMetricsPanel({ project, service, env, memoryLimit, onView
               <TimeSeriesChart
                 points={p95}
                 domain={domain}
-                format={fmtMs}
+                format={fmtP95}
+                formatTick={fmtMs}
                 fill={false}
-                ariaLabel={`95th percentile response time, last ${rangeLabel(range)}. Peak ${fmtMs(p95Stats.max ?? 0)}.`}
+                ariaLabel={`95th percentile response time, last ${rangeLabel(range)}. Peak ${fmtP95(p95Stats.max ?? 0)}.`}
                 gapMs={trafficGapMs}
                 markers={markers}
                 minYMax={10}
