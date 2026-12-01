@@ -103,7 +103,8 @@ you are a project admin) when the target deploys another branch. --force skips
 the health and build-time checks and needs the project admin role; a pull
 request's image is never promoted.
 
-Undo it with 'kuso revision undo' or by deploying the earlier tag.`,
+Undo it by deploying the earlier tag, or with 'kuso build rollback' for a service
+kuso builds.`,
 	Example: `  kuso promote shop web --from staging
   kuso promote shop web --from staging --to production --wait --yes`,
 	Args: cobra.ExactArgs(2),

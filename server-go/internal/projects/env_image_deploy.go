@@ -180,6 +180,10 @@ func (s *Service) deployImage(ctx context.Context, project string, svc *kube.Kus
 		return nil, fmt.Errorf("%w: a preview environment's image comes from its pull request", ErrInvalid)
 	}
 	short := kube.ServiceShort(project, svc.Name)
+	// The service spec and the env are two writes; another deploy in between
+	// would leave them naming different images.
+	mu := s.lockService(project, short)
+	defer mu.Unlock()
 	group := envGroupOf(cur)
 	out := &DeployImageResult{Service: short, Environment: group, Image: img.TagRef(), Digest: img.Digest, Build: opts.build}
 	ctx, scope := s.beginRevision(ctx)

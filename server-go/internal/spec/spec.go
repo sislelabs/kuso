@@ -727,6 +727,25 @@ func (p *Plan) MarkRetained(project string, kept []addons.RetainedAddon) {
 	}
 }
 
+// HoldAddonLosses takes the addon updates that stop backups, shorten their
+// retention or remove a pooler out of the plan and reports them as not
+// applied. It returns the addons it held.
+func (p *Plan) HoldAddonLosses() []string {
+	var held []string
+	for i := range p.Changes {
+		c := &p.Changes[i]
+		name, ok := strings.CutPrefix(c.Resource, "addon:")
+		if !ok || c.NotApplied || !slices.ContainsFunc(c.Fields, func(f FieldChange) bool { return f.Destructive }) {
+			continue
+		}
+		c.NotApplied = true
+		held = append(held, name)
+		delete(p.addonPatch, name)
+		p.AddonsToUpdate = slices.DeleteFunc(p.AddonsToUpdate, func(n string) bool { return n == name })
+	}
+	return held
+}
+
 // DropRetainedWarnings removes the "won't create it" warnings from a plan
 // that is being applied with AdoptData.
 func (p *Plan) DropRetainedWarnings() {

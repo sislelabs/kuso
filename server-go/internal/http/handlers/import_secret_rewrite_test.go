@@ -20,6 +20,10 @@ func TestRewriteSecretName(t *testing.T) {
 		"source-thing":    "source-thing",  // "src" is not a prefix of "source-"
 	}
 	for in, want := range cases {
+		spec := kube.KusoEnvironmentSpec{Files: []kube.KusoEnvFile{{Path: "/a/b", Secret: in, SecretKey: "K"}}}
+		if rewriteEnvSecretRefs(&spec, rm); spec.Files[0].Secret != want {
+			t.Errorf("file secret %q = %q, want %q", in, spec.Files[0].Secret, want)
+		}
 		if got := rewriteSecretName(in, rm); got != want {
 			t.Errorf("rewriteSecretName(%q) = %q, want %q", in, got, want)
 		}

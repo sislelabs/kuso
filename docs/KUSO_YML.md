@@ -20,6 +20,7 @@ A push is held to tighter rules than `kuso apply`, because whoever can push to t
 
 - **Repos must already be bound.** A service's `repo` has to be the project's default repo, a repo one of its services already builds from, or the pushed repo. Otherwise the whole file is refused and builds still run. Add the repo from the dashboard or with `kuso apply` first.
 - **`prune` is ignored** unless a project admin sets `{"configAsCode":{"allowPrune":true}}`. The rest of the file still applies.
+- **Addon changes that lose something are ignored** under the same setting: stopping backups, shortening their retention, turning a pooler off.
 - **Every apply is audited** as `project.configAsCode.push`, naming the GitHub pusher and the commit.
 
 ## Top level
