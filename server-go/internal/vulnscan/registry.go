@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"kuso/server/internal/httpx"
 )
 
 // PublicDigests resolves a tag on a public registry (Docker Hub, ghcr,
@@ -22,7 +24,7 @@ func (p PublicDigests) client() *http.Client {
 	if p.HTTP != nil {
 		return p.HTTP
 	}
-	return &http.Client{Timeout: 15 * time.Second}
+	return httpx.SSRFSafeClient(15 * time.Second)
 }
 
 // SplitTagRef splits "postgres:16" into the v2 API host, repository
