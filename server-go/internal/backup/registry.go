@@ -354,24 +354,45 @@ SERVER=$(command -v valkey-server || command -v redis-server)
 CLI=$(command -v valkey-cli || command -v redis-cli)
 export REDISCLI_AUTH="${REDIS_PASSWORD}"
 cd ` + RedisWorkDir + `
-here() { REDISCLI_AUTH="" "${CLI}" -p 6399 "$@"; }
+here() { env -u REDISCLI_AUTH "${CLI}" -p 6399 "$@"; }
 there() { "${CLI}" -h "${HOST}" -p 6379 --no-auth-warning "$@"; }
 info() { "$1" INFO "$2" | tr -d '\r' | sed -n "s/^$3://p"; }
 keys() { "$1" INFO keyspace | tr -d '\r' | sed -n 's/^db[0-9]*:keys=\([0-9]*\).*/\1/p' | awk '{ n += $1 } END { print n + 0 }'; }
 
 rm -rf appendonlydir appendonly.aof
-"${SERVER}" --port 6399 --bind 127.0.0.1 --dir ` + RedisWorkDir + ` --dbfilename dump.rdb --save "" --appendonly no --aof-use-rdb-preamble no --daemonize no > server.log 2>&1 &
-PID=$!
+private_server() {
+  "${SERVER}" --port 6399 --bind 127.0.0.1 --dir ` + RedisWorkDir + ` --dbfilename dump.rdb --save "" --appendonly no --aof-use-rdb-preamble no --daemonize no > server.log 2>&1 &
+  PID=$!
+  until [ "$(here ping 2>/dev/null)" = "PONG" ]; do
+    if ! kill -0 ${PID} 2>/dev/null; then return 1; fi
+    sleep 1
+  done
+}
 echo "==> loading the backup into a private server"
-until [ "$(here ping 2>/dev/null)" = "PONG" ]; do
-  if ! kill -0 ${PID} 2>/dev/null; then echo "==> this backup can't be loaded by $("${SERVER}" --version); the database was NOT touched" >&2; tail -5 server.log >&2; exit 1; fi
+if ! private_server; then echo "==> this backup can't be loaded by $("${SERVER}" --version); the database was NOT touched" >&2; tail -5 server.log >&2; exit 1; fi
+WANT=$(keys here)
+# Vector sets have no command form: the rewrite below fails on one. Set them
+# aside; they go over key by key after the replay.
+: > vsets
+if [ -n "$(here COMMAND INFO vadd | head -n 1)" ]; then
+  for db in $(here INFO keyspace | tr -d '\r' | sed -n 's/^db\([0-9]*\):.*/\1/p'); do
+    cur=0
+    while :; do
+      here -n "${db}" SCAN "${cur}" TYPE vectorset COUNT 10000 > scan
+      cur=$(head -n 1 scan)
+      sed -e 1d -e '/^$/d' -e "s/^/${db} /" scan >> vsets
+      if [ "${cur}" = "0" ]; then break; fi
+    done
+  done
+  while read -r db key; do here -n "${db}" UNLINK "${key}" >/dev/null; done < vsets
+fi
+here CONFIG SET appendonly yes >/dev/null
+while [ "$(info here persistence aof_rewrite_in_progress)" != "0" ] || [ "$(info here persistence aof_rewrite_scheduled)" != "0" ]; do
+  if [ "$(info here persistence aof_last_bgrewrite_status)" = "err" ]; then break; fi
   sleep 1
 done
-here CONFIG SET appendonly yes >/dev/null
-while [ "$(info here persistence aof_rewrite_in_progress)" != "0" ] || [ "$(info here persistence aof_rewrite_scheduled)" != "0" ]; do sleep 1; done
 if [ "$(info here persistence aof_last_bgrewrite_status)" != "ok" ]; then echo "==> could not convert the backup; the database was NOT touched" >&2; tail -5 server.log >&2; exit 1; fi
 AOF=$(ls appendonlydir/*.base.aof 2>/dev/null || ls appendonly.aof)
-WANT=$(keys here)
 
 HOST="${REDIS_HOST}"
 i=0
@@ -395,6 +416,16 @@ if [ -s "${AOF}" ]; then
     exit 1
   fi
   tail -1 pipe.log
+fi
+if [ -s vsets ]; then
+  here SHUTDOWN NOSAVE >/dev/null 2>&1 || true
+  wait ${PID} 2>/dev/null || true
+  if ! private_server; then echo "==> the restore stopped partway, so the database holds only part of the backup; run the restore again" >&2; tail -5 server.log >&2; exit 1; fi
+  while read -r db key; do
+    if [ "$(here -n "${db}" MIGRATE "${HOST}" 6379 "${key}" "${db}" 60000 COPY REPLACE AUTH "${REDIS_PASSWORD}" </dev/null)" != "OK" ]; then
+      echo "==> could not copy the vector set ${key}; the database holds only part of the backup; run the restore again" >&2; exit 1
+    fi
+  done < vsets
 fi
 echo "==> restored: ${WANT} keys in the backup, $(keys there) in the database (keys expire, and apps may be writing)"
 # The replay only appended to the destination's append-only file. Compact it

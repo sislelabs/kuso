@@ -87,6 +87,13 @@ c FUNCTION LOAD "$(printf '#!lua name=lib\nredis.register_function("fn", functio
 i=0; while [ $i -lt 3000 ]; do echo "SET bulk:$i $i"; i=$((i+1)); done | ` + cliBin + ` -a pw --no-auth-warning --pipe >/dev/null
 `
 	must("exec", id+"-db", "sh", "-c", seed)
+	vectors := strings.HasPrefix(image, "redis:8")
+	if vectors {
+		cli("VADD", "vec", "VALUES", "3", "1", "2", "3", "el 1")
+		cli("VSETATTR", "vec", "el 1", `{"a":1}`)
+		cli("EXPIRE", "vec", "100000")
+		cli("-n", "3", "VADD", "my vec", "VALUES", "2", "1", "2", "x")
+	}
 
 	const key = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZab"
 	env := []string{"-e", "BUCKET=backups", "-e", "S3_ENDPOINT=http://unused", "-e", "PROJECT=alpha", "-e", "ADDON=alpha-cache", "-e", "RETENTION_DAYS=0",
@@ -111,7 +118,7 @@ i=0; while [ $i -lt 3000 ]; do echo "SET bulk:$i $i"; i=$((i+1)); done | ` + cli
 	}
 	fetch := func() (string, error) { return inBackup(p.RestoreScript(), "-e", "KEY="+dumpKey) }
 
-	cli("DEL", "plain", "h")
+	cli("DEL", "plain", "h", "vec")
 	cli("SET", "newer", "1")
 	cli("-n", "5", "SET", "newer-db", "1")
 	must("exec", id+"-db", "sh", "-c", cliBin+` -a pw --no-auth-warning FUNCTION LOAD REPLACE "$(printf '#!lua name=lib\nredis.register_function("fn", function() return 8 end)')"`)
@@ -148,7 +155,7 @@ i=0; while [ $i -lt 3000 ]; do echo "SET bulk:$i $i"; i=$((i+1)); done | ` + cli
 			{[]string{"GET", "bulk:2999"}, "2999"},
 			{[]string{"FCALL", "fn", "0"}, "7"},
 			{[]string{"CONFIG", "GET", "appendonly"}, "appendonly\nyes"},
-			{[]string{"DBSIZE"}, "3008"},
+			{[]string{"DBSIZE"}, map[bool]string{false: "3008", true: "3009"}[vectors]},
 		} {
 			if got := cli(c.args...); got != c.want {
 				t.Errorf("%s: %v = %q, want %q", when, c.args, got, c.want)
@@ -156,6 +163,14 @@ i=0; while [ $i -lt 3000 ]; do echo "SET bulk:$i $i"; i=$((i+1)); done | ` + cli
 		}
 		if got := must("exec", id+"-db", "sh", "-c", cliBin+` -a pw --no-auth-warning --raw GET "$(printf 'bin\nkey')" | od -An -c | tr -d ' \n'`); got != `a\r\nb\0c\n` {
 			t.Errorf("%s: binary value = %q", when, got)
+		}
+		if vectors {
+			if got := cli("VGETATTR", "vec", "el 1") + cli("VDIM", "vec") + cli("-n", "3", "VCARD", "my vec"); got != `{"a":1}31` {
+				t.Errorf("%s: vector sets = %q", when, got)
+			}
+			if got := cli("TTL", "vec"); len(got) != 5 {
+				t.Errorf("%s: vector set ttl = %q", when, got)
+			}
 		}
 		if got := cli("XPENDING", "st", "grp"); !strings.HasPrefix(got, "1") {
 			t.Errorf("%s: stream group pending = %q", when, got)
