@@ -1283,6 +1283,13 @@ func main() {
 			// its interval.
 			if projSvc != nil {
 				goSafe(logger, "propagation-repair", func() { projSvc.RunPropagationRepair(workCtx) })
+				// Env-group creates and deletes a server died in.
+				goSafe(logger, "env-group-ops", func() { projSvc.RunEnvGroupOps(workCtx) })
+			}
+			// Likewise for addon adds and deletes cut off before every env of
+			// the project had followed.
+			if addonSvc != nil {
+				goSafe(logger, "addon-mounts-repair", func() { addonSvc.RunMountsRepair(workCtx) })
 			}
 			goSafe(logger, "platform-manifests", func() {
 				platformdrift.Run(workCtx, kc, *namespace, logger.With("component", "platform-manifests"))

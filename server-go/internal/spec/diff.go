@@ -555,7 +555,7 @@ func newEnvDiffer(ctx context.Context, k *kube.Client, ns, project string, svcs 
 	// Mirror projects.buildServiceResolver: production env host backs
 	// PUBLIC_*, a custom domain takes precedence.
 	prodEnv := map[string]*kube.KusoEnvironment{}
-	if envs, err := k.ListKusoEnvironments(ctx, ns); err == nil {
+	if envs, err := k.ListProjectEnvironments(ctx, ns, project); err == nil {
 		for i := range envs {
 			if envs[i].Labels[kube.LabelEnv] == "production" {
 				prodEnv[envs[i].Spec.Service] = &envs[i]

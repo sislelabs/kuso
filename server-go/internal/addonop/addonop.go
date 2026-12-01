@@ -484,21 +484,16 @@ func shortName(a *kube.KusoAddon) string { return strings.TrimPrefix(a.Name, a.S
 
 // jobs classifies the unfinished Jobs that use the addon.
 func (g Guard) jobs(ctx context.Context, ns, name string, self *kube.KusoAddon) ([]Activity, error) {
-	list, err := g.Clientset.BatchV1().Jobs(ns).List(ctx, metav1.ListOptions{})
-	if err != nil {
-		return nil, fmt.Errorf("list jobs: %w", err)
-	}
 	var out []Activity
-	for i := range list.Items {
-		j := &list.Items[i]
+	err := kube.EachJob(ctx, g.Clientset, ns, func(j *batchv1.Job) {
 		if j.DeletionTimestamp != nil || finished(j) {
-			continue
+			return
 		}
 		if op := classify(j, name, self); op != "" {
 			out = append(out, Activity{op, fmt.Sprintf("%s job %s is running; wait for it to finish, or delete it", op, j.Name)})
 		}
-	}
-	return out, nil
+	})
+	return out, err
 }
 
 func classify(j *batchv1.Job, name string, self *kube.KusoAddon) Op {

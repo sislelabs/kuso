@@ -404,7 +404,7 @@ func checkCronField(field, name string, min, max int) error {
 }
 
 func (s *Service) List(ctx context.Context, project string) ([]kube.KusoCron, error) {
-	out, err := s.Kube.ListKusoCrons(ctx, s.nsFor(ctx, project))
+	out, err := s.Kube.ListProjectCrons(ctx, s.nsFor(ctx, project), project)
 	if err != nil {
 		return nil, fmt.Errorf("list crons: %w", err)
 	}

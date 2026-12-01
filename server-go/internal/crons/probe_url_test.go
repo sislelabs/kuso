@@ -20,20 +20,15 @@ func TestProjectCronURL(t *testing.T) {
 			t.Errorf("validateProbeURL(%q) = %v, want ok %v", u, err, ok)
 		}
 	}
-	old := &kube.KusoCron{
-		ObjectMeta: metav1.ObjectMeta{Name: "a-ping", Namespace: "kuso"},
-		Spec:       kube.KusoCronSpec{Project: "a", Kind: "http", URL: "example.com/old", Schedule: "0 0 * * *"},
-	}
-	s := overlapFixture(t, old)
+	var s *Service
 	for u, ok := range map[string]bool{"example.com/old": true, "-Kx": false, "https://example.com/new": true} {
+		// Its own cron: an update changes which URL is the grandfathered one.
+		s = overlapFixture(t, &kube.KusoCron{
+			ObjectMeta: metav1.ObjectMeta{Name: "a-ping", Namespace: "kuso"},
+			Spec:       kube.KusoCronSpec{Project: "a", Kind: "http", URL: "example.com/old", Schedule: "0 0 * * *"},
+		})
 		if _, err := s.UpdateProject(context.Background(), "a", "ping", UpdateProjectCronRequest{URL: &u}); (err == nil) != ok || (!ok && !errors.Is(err, ErrInvalid)) {
 			t.Errorf("update url %q: %v, want ok %v", u, err, ok)
-		}
-		if u == "https://example.com/new" {
-			reset := "http://example.com/old"
-			if _, err := s.UpdateProject(context.Background(), "a", "ping", UpdateProjectCronRequest{URL: &reset}); err != nil {
-				t.Fatal(err)
-			}
 		}
 	}
 	if _, err := s.AddProject(context.Background(), "a", CreateProjectCronRequest{Name: "n", Kind: "http", URL: "-Kx", Schedule: "0 0 * * *"}); !errors.Is(err, ErrInvalid) {

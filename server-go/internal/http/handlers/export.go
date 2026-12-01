@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -1051,6 +1052,9 @@ func stripServerMeta(m *metav1.ObjectMeta) {
 	m.OwnerReferences = nil
 	m.Finalizers = nil
 	delete(m.Annotations, kube.AnnotationBackupOwner)
+	maps.DeleteFunc(m.Annotations, func(k, _ string) bool {
+		return k == kube.AnnotationAddonMountsPending || strings.HasPrefix(k, kube.AnnotationEnvGroupOpPrefix)
+	})
 }
 
 // importOverwriteWait bounds how long an overwrite import waits for

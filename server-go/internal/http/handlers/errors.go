@@ -14,9 +14,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"golang.org/x/sync/errgroup"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/labels"
 
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
@@ -345,27 +343,14 @@ func projectServiceNames(ctx context.Context, kc *kube.Client, homeNS, project s
 	if ns == "" {
 		return nil
 	}
-	var items []*unstructured.Unstructured
-	cached := false
-	if kc.Cache != nil {
-		// Read-only (names + timestamps): skip the per-object DeepCopy.
-		items, cached = kc.Cache.ListFromCacheShared(kube.GVRServices, ns, labels.Everything())
-	}
-	if !cached {
-		list, err := kc.Dynamic.Resource(kube.GVRServices).Namespace(ns).List(ctx, metav1.ListOptions{})
-		if err != nil {
-			return nil
-		}
-		for i := range list.Items {
-			items = append(items, &list.Items[i])
-		}
-	}
-	out := make(map[string]time.Time, len(items))
+	out := map[string]time.Time{}
 	prefix := project + "-"
-	for _, u := range items {
+	if err := kc.EachCR(ctx, kube.GVRServices, ns, func(u *unstructured.Unstructured) {
 		if strings.HasPrefix(u.GetName(), prefix) {
 			out[u.GetName()] = u.GetCreationTimestamp().Time
 		}
+	}); err != nil {
+		return nil
 	}
 	return out
 }

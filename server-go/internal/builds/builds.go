@@ -3918,7 +3918,7 @@ func (p *Poller) promoteImageCount(ctx context.Context, ns string, b *kube.KusoB
 // service. This is the runtime=worker / fromService pattern: the
 // worker has no repo of its own and inherits the sibling's image.
 //
-// Walks the namespace's KusoServices first to find names with the
+// Walks the project's KusoServices first to find names with the
 // matching FromService field, then walks envs filtered by that
 // service. Branch and last-trigger guards mirror the main promote
 // loop so a worker doesn't get pinned to an older tag.
@@ -3926,21 +3926,16 @@ func (p *Poller) promoteToFromServiceConsumers(ctx context.Context, ns string, b
 	if b.Spec.Image == nil {
 		return nil
 	}
-	// List every KusoService in the namespace. At the scale of one
-	// kuso install (single-team) this is dozens of services, not
-	// thousands; an unindexed scan is fine and avoids a labels-on-CR
-	// migration just for this lookup.
-	rawSvcs, err := p.Svc.Kube.Dynamic.Resource(kube.GVRServices).Namespace(ns).
-		List(ctx, metav1.ListOptions{})
+	rawSvcs, err := p.Svc.Kube.LiveProjectCRs(ctx, kube.GVRServices, ns, b.Spec.Project)
 	if err != nil {
 		return fmt.Errorf("list services: %w", err)
 	}
 	// MED-6: same empty-env-branch = default-branch semantics as promoteImage.
 	defaultBranch := p.Svc.defaultBranchIn(ctx, ns, b.Spec.Project, b.Spec.Service)
 	pinned := p.lazyPinnedImage(ctx, ns, b)
-	for i := range rawSvcs.Items {
+	for i := range rawSvcs {
 		var s kube.KusoService
-		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(rawSvcs.Items[i].Object, &s); err != nil {
+		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(rawSvcs[i].Object, &s); err != nil {
 			continue
 		}
 		// CR names are only prefix-unique: another project's worker CR can
@@ -4050,7 +4045,7 @@ var errEnvMovedOn = errors.New("production env runs another image")
 // project/sourceShortName's image to img, refreshing the env it inherits
 // from the production env. Shared by build promotion and rollback.
 func (s *Service) repointCrons(ctx context.Context, ns, project, sourceShortName string, img kube.KusoImage, log *slog.Logger) error {
-	crons, err := s.Kube.ListKusoCrons(ctx, ns)
+	crons, err := s.Kube.ListProjectCrons(ctx, ns, project)
 	if err != nil {
 		return fmt.Errorf("list crons: %w", err)
 	}

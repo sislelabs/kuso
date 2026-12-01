@@ -1093,7 +1093,7 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 	}
 	host := fmt.Sprintf("%s-pr-%d.%s", short, pr.Number, baseDomain)
 	if existing == nil || !strings.EqualFold(existing.Spec.Host, host) {
-		all, err := d.Kube.ListKusoEnvironments(ctx, "")
+		all, err := projects.EnvsOverlapping(ctx, d.Kube, host)
 		if err != nil {
 			return fmt.Errorf("list envs for preview host check: %w", err)
 		}
@@ -1946,10 +1946,10 @@ func (d *Dispatcher) deletePreviewEnv(ctx context.Context, project, serviceFQN s
 		}
 		_ = d.Kube.Clientset.CoreV1().Secrets(ns).Delete(ctx, envName+"-tls", metav1.DeleteOptions{})
 		prefix := envName + "-tls-extra-"
-		if secs, lerr := d.Kube.Clientset.CoreV1().Secrets(ns).List(ctx, metav1.ListOptions{}); lerr == nil {
-			for i := range secs.Items {
-				if strings.HasPrefix(secs.Items[i].Name, prefix) {
-					_ = d.Kube.Clientset.CoreV1().Secrets(ns).Delete(ctx, secs.Items[i].Name, metav1.DeleteOptions{})
+		if secs, lerr := d.Kube.SecretsMeta(ctx, ns); lerr == nil {
+			for _, sec := range secs {
+				if strings.HasPrefix(sec.Name, prefix) {
+					_ = d.Kube.Clientset.CoreV1().Secrets(ns).Delete(ctx, sec.Name, metav1.DeleteOptions{})
 				}
 			}
 		}

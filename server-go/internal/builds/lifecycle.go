@@ -448,7 +448,7 @@ func (s *Service) checkRollbackSource(ctx context.Context, project, service stri
 func (s *Service) rollbackFromServiceConsumers(ctx context.Context, ns, project, service, group, buildName, promotedAt string, img kube.KusoImage, b *kube.KusoBuild, force bool) {
 	log := slog.Default()
 	defaultBranch := s.defaultBranchIn(ctx, ns, project, project+"-"+service)
-	raw, err := s.Kube.Dynamic.Resource(kube.GVRServices).Namespace(ns).List(ctx, metav1.ListOptions{})
+	workers, err := s.Kube.ListProjectServices(ctx, ns, project)
 	if err != nil {
 		log.Warn("rollback: list services for fromService consumers", "project", project, "err", err)
 		return
@@ -457,11 +457,8 @@ func (s *Service) rollbackFromServiceConsumers(ctx context.Context, ns, project,
 		`{"spec":{"image":{"repository":%q,"tag":%q,"pullPolicy":"IfNotPresent"}},"metadata":{"annotations":{%q:%q,%q:%q}}}`,
 		img.Repository, img.Tag, annPromotedBuild, buildName, annPromotedAt, promotedAt,
 	)
-	for i := range raw.Items {
-		var w kube.KusoService
-		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(raw.Items[i].Object, &w); err != nil {
-			continue
-		}
+	for i := range workers {
+		w := &workers[i]
 		if w.Spec.Project != project || w.Spec.FromService != service {
 			continue
 		}

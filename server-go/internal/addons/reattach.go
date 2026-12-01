@@ -13,6 +13,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 
 	"kuso/server/internal/addonop"
@@ -164,16 +165,14 @@ func (s *Service) ListRetained(ctx context.Context, project string) ([]RetainedA
 	if err != nil {
 		return nil, fmt.Errorf("list kept connection secrets: %w", err)
 	}
-	live, err := s.Kube.ListKusoAddons(ctx, ns)
-	if err != nil {
-		return nil, fmt.Errorf("list addons: %w", err)
-	}
-	have := make(map[string]bool, len(live))
-	for i := range live {
+	have := map[string]bool{}
+	if err := s.Kube.EachCR(ctx, kube.GVRAddons, ns, func(a *unstructured.Unstructured) {
 		// One on its way out is already kept data, not a live addon.
-		if live[i].DeletionTimestamp == nil {
-			have[live[i].Name] = true
+		if a.GetDeletionTimestamp() == nil {
+			have[a.GetName()] = true
 		}
+	}); err != nil {
+		return nil, err
 	}
 	for i := range secs.Items {
 		sec := &secs.Items[i]

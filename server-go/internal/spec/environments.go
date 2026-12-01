@@ -84,7 +84,7 @@ type envView struct {
 // liveEnvironments reads the project's named environments. A group's clone
 // (web-staging) is listed under the service it was cloned from (web).
 func liveEnvironments(ctx context.Context, k *kube.Client, ns, project string) (map[string]*envView, error) {
-	envs, err := k.ListKusoEnvironments(ctx, ns)
+	envs, err := k.ListProjectEnvironments(ctx, ns, project)
 	if err != nil {
 		return nil, fmt.Errorf("list environments: %w", err)
 	}
