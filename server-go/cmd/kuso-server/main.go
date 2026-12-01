@@ -1742,6 +1742,7 @@ func main() {
 						serverstate.LoopUptime,
 						serverstate.LoopVulnScan,
 						serverstate.LoopDriftRepair,
+						serverstate.LoopActivatorFailover,
 					)
 				})
 			}()
@@ -1855,6 +1856,14 @@ func main() {
 					Kube:      kubeClient,
 					Namespace: *namespace,
 					Logger:    logger.With("component", "scaledown"),
+				}).Run(workCtx)
+			})
+			serverstate.RegisterLoop(serverstate.LoopActivatorFailover, scaledown.FailoverInterval)
+			goSafe(logger, "activator-failover", func() {
+				(&scaledown.Failover{
+					Kube:      kubeClient,
+					Namespace: *namespace,
+					Logger:    logger.With("component", "activator-failover"),
 				}).Run(workCtx)
 			})
 			// Image-path release trigger: runtime=image services skip the build

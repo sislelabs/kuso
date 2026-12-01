@@ -13,6 +13,10 @@
       },
       "spec": {
         "properties": {
+          "activatorBypass": {
+            "description": "Server-managed. Routes an env that can sleep straight to its pods while kuso-activator is down.",
+            "type": "boolean"
+          },
           "additionalHosts": {
             "description": "Extra hostnames routed to this env's pod. Server populates this from KusoService.spec.domains so custom domains attach without losing the auto-generated host.",
             "items": {

@@ -47,6 +47,19 @@ anything to 0 it also reads the live Ingress and refuses unless the
 backend is already the activator. That covers operator lag, an older
 chart, and a CRD that pruned the field.
 
+**Activator outage.** Awake services that can sleep are still routed
+through the activator (that is where serve-stale copies and the idle clock
+come from), so `scaledown.Failover` watches it: 20 s after the last ready
+replica went, the leader sets `env.spec.activatorBypass` on every awake one
+and the chart points its Ingress at its own Service; a minute after a
+replica is back they return. Only the Ingress changes, middlewares
+(password, allowlist, limits, redirect) stay on it, no pod rolls, and
+nothing is slept meanwhile. Asleep services stay down until the activator
+is back, stopped and maintenance envs are never bypassed, and serve-stale
+is off while bypassed. It needs the operator. Routing awake services
+directly all the time was rejected: each sleep and wake would cost a helm
+upgrade, and serve-stale would have nothing to serve.
+
 **Autoscaled envs.** HPA-managed envs (`scale.max > scale.min`) sleep
 too. Scaledown sets the Deployment to 0, which puts the HPA into
 Kubernetes' implicit maintenance mode: with `minReplicas > 0` and target

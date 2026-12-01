@@ -76,6 +76,10 @@ sleep:
 # Ingress through kuso-activator exactly like sleep.enabled does.
 autoSleep: false
 
+# activatorBypass: set by kuso-server while kuso-activator is down. The
+# Ingress of an awake env then points at its own Service.
+activatorBypass: false
+
 # host: primary ingress hostname. Auto-emitted by the server as
 # <service>.<project>.<baseDomain> for production or
 # <service>-pr-<n>.<project>.<baseDomain> for previews.

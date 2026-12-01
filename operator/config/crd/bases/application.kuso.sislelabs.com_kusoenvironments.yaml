@@ -277,6 +277,11 @@ spec:
                     Server-managed by the scaledown watcher. True on a
                     non-production env that sleeps by default; routes the
                     Ingress through kuso-activator like sleep.enabled.
+                activatorBypass:
+                  type: boolean
+                  description: >-
+                    Server-managed. Routes an env that can sleep straight to
+                    its pods while kuso-activator is down.
                 host:
                   type: string
                 additionalHosts:
