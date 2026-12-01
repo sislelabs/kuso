@@ -304,6 +304,8 @@ type projectsEnvCall struct {
 }
 
 type fakeProjects struct {
+	projectsReconciler // calls a test doesn't fake panic
+
 	projectUpdates []projects.UpdateProjectRequest
 	created        []projectsCreateCall
 	patched        []projectsPatchCall
@@ -384,6 +386,8 @@ func (f *fakeAddons) Delete(_ context.Context, _, addon string) error {
 }
 
 type fakeCrons struct {
+	cronsReconciler
+
 	createdProject []crons.CreateProjectCronRequest
 	updatedProject []string
 	deletedProject []string

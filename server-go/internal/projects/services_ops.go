@@ -384,6 +384,14 @@ func (s *Service) AddService(ctx context.Context, project string, req CreateServ
 	if err := validateBuildArgs(req.BuildArgs); err != nil {
 		return nil, err
 	}
+	var healthcheck *kube.KusoHealthcheck
+	if req.Healthcheck != nil {
+		hc, err := normalizeHealthcheck(*req.Healthcheck)
+		if err != nil {
+			return nil, err
+		}
+		healthcheck = hc
+	}
 	if err := validateVolumes(req.Volumes); err != nil {
 		return nil, err
 	}
@@ -702,6 +710,7 @@ func (s *Service) AddService(ctx context.Context, project string, req CreateServ
 			Image:                imgSpec,
 			Release:              releaseSpec,
 			SnapshotBeforeDeploy: snapshotBeforeDeploy,
+			Healthcheck:          healthcheck,
 			BuildArgs:            req.BuildArgs,
 			PublicEnv:            req.PublicEnv,
 			SecurityContext:      req.SecurityContext,

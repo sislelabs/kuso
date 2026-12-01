@@ -42,9 +42,15 @@ services:
       SESSION_SECRET: { generate: hex32 }    # minted once, stored in the service Secret
       STRIPE_SECRET_KEY: { secret: true }    # set out-of-band; apply leaves it alone
     scale: { min: 1, max: 5, targetCPU: 70 }
-    # NOTE: per-service subscriptions (subscribedAddons / sharedEnvKeys) are
-    # NOT expressible in kuso.yml — use `kuso env share/unshare` and
-    # `kuso project addon subscribe/unsubscribe` after apply.
+    # The five below keep their live value when left out:
+    addons: [db, cache]                      # mounts only these; [] = none; left out = keep
+    healthcheck: { path: /healthz }          # path: "" = back to the TCP check
+    snapshotBeforeDeploy: true
+    crons:                                   # on this service's image; removing one needs prune
+      - { name: nightly, schedule: "0 3 * * *", command: [./bin/nightly] }
+    # NOTE: sharedEnvKeys are NOT expressible in kuso.yml — use
+    # `kuso env share/unshare` after apply.
+    # fromService: web   (runtime: worker only, at creation)
 
   - name: api
     repo: https://github.com/me/my-product
@@ -86,11 +92,23 @@ addons:
       schedule: "0 3 * * *"
       retentionDays: 14
 
-# Project crons only (kind: http | command). Service crons (run on a service's
-# image) are created with `kuso cron add`, not kuso.yml.
+# Project crons only (kind: http | command). A cron on a service's image goes
+# under that service's `crons`.
 crons:
   - { name: warm-cache, kind: http, schedule: "*/10 * * * *", url: https://my-product.com/api/warm }
+
+# Named environments. Missing ones are created (their own copy of every service
+# and, unless shared, an empty copy of every addon); apply never deletes one.
+environments:
+  staging:
+    addons: { cache: shared }      # read at creation only
+    services:
+      web:
+        branch: develop
+        env: { LOG_LEVEL: debug }  # exactly staging's overrides; left out = keep
 ```
+
+On an existing addon apply changes a larger `storageSize`, `pooler` and `backup`; every other difference is reported "not applied". For `runtime: image`, leaving `image.tag` out keeps the deployed tag (so CI can deploy tags with `kuso deploy image`).
 
 ## Importing a docker-compose project
 

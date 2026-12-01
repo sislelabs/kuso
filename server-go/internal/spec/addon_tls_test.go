@@ -30,7 +30,7 @@ func TestAddonTLSRoundTrip(t *testing.T) {
 	if exported.Variant != "postgis" {
 		t.Errorf("exportAddon variant = %q", exported.Variant)
 	}
-	if d := diffAddon(AddonSpec{Kind: "postgres"}, AddonSpec{Kind: "postgres", Variant: "standard"}); len(d) != 0 {
+	if _, f, d := diffAddon(AddonSpec{Kind: "postgres"}, AddonSpec{Kind: "postgres", Variant: "standard"}); len(f)+len(d) != 0 {
 		t.Errorf("standard reads as drift: %v", d)
 	}
 	if exported.TLS != "require" {
