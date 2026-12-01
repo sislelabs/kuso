@@ -435,6 +435,7 @@ func (s *Service) VarUndoChanges(ctx context.Context, u *VarUndo) ([]VarUndoChan
 // ApplyVarUndo writes the planned state in one rollout and records it as a
 // revision of its own.
 func (s *Service) ApplyVarUndo(ctx context.Context, u *VarUndo) error {
+	ctx = kube.WithStoredValues(ctx)
 	mu := s.lockService(u.project, u.service)
 	defer mu.Unlock()
 	read := s.serviceVarReader(u.ns, u.project, u.service)

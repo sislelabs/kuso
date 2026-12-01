@@ -34,6 +34,7 @@ import (
 	"kuso/server/internal/registryauth"
 	"kuso/server/internal/runs"
 	"kuso/server/internal/secrets"
+	"kuso/server/internal/spec"
 )
 
 type envScopeRig struct {
@@ -212,10 +213,12 @@ func newEnvScopeRigDB(t *testing.T, d *db.DB) *envScopeRig {
 	)
 	kc := &kube.Client{Clientset: cs, Dynamic: dyn}
 	t.Cleanup(func() { httphandlers.SetRateLimiterDB(nil) })
+	ps, as, cr, ss := projects.New(kc, "kuso"), addons.New(kc, "kuso"), crons.New(kc, "kuso"), secrets.New(kc, "kuso")
 	h := NewRouter(Deps{
 		DB: d, LogDB: &db.LogDB{}, Issuer: iss, Kube: kc, Namespace: "kuso",
-		Projects: projects.New(kc, "kuso"), Secrets: secrets.New(kc, "kuso"), Builds: builds.New(kc, "kuso"),
-		Logs: logs.New(kc, "kuso"), Addons: addons.New(kc, "kuso"), Crons: crons.New(kc, "kuso"),
+		Projects: ps, Secrets: ss, Builds: builds.New(kc, "kuso"),
+		Spec: &spec.Reconciler{Projects: ps, Addons: as, Crons: cr, Secrets: ss},
+		Logs: logs.New(kc, "kuso"), Addons: as, Crons: cr,
 		Runs: runs.New(kc, "kuso", nil), ProjectSecrets: projectsecrets.New(kc, "kuso"),
 		UsageHistory: &podusage.Store{}, RegistryAuth: &registryauth.Store{}, InstanceSecrets: &instancesecrets.Service{},
 		Logger: slog.New(slog.DiscardHandler), BaseCtx: t.Context(),

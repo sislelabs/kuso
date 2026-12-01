@@ -96,7 +96,7 @@ func (s *Service) RenameService(ctx context.Context, project, oldName, newName s
 		return nil, fmt.Errorf("%w: new name must be lowercase letters/digits/dashes (≤32 chars)", ErrInvalid)
 	}
 	// A caller that goes away must not leave it half done.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), renameBudget)
+	ctx, cancel := context.WithTimeout(kube.WithServerValues(context.WithoutCancel(ctx)), renameBudget)
 	defer cancel()
 	ctx, rev := s.beginRevision(ctx)
 	ns, err := s.namespaceFor(ctx, project)

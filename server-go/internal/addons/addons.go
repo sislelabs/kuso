@@ -660,7 +660,7 @@ func (s *Service) Add(ctx context.Context, project string, req CreateAddonReques
 				"(one of %s) — services read it as the addon's primary DSN",
 				ErrInvalid, strings.Join(connectionURLKeys, ", "))
 		}
-		secretName, err := s.createExternalSecret(ctx, ns, fqn, req.ExternalCredentials)
+		secretName, err := s.createExternalSecret(ctx, ns, project, fqn, req.ExternalCredentials)
 		if err != nil {
 			return nil, fmt.Errorf("create external secret: %w", err)
 		}
@@ -704,7 +704,7 @@ func (s *Service) Add(ctx context.Context, project string, req CreateAddonReques
 		addon.Spec = *req.reattach
 	}
 	if req.External != nil && req.External.SecretName != "" {
-		if err := s.mirrorExternalSecret(ctx, ns, fqn, req.External, req.Pooler); err != nil {
+		if err := s.mirrorExternalSecret(ctx, ns, project, fqn, req.External, req.Pooler); err != nil {
 			if apierrors.IsNotFound(err) {
 				return nil, fmt.Errorf("%w: external secret %q not found in namespace %s", ErrInvalid, req.External.SecretName, ns)
 			}
@@ -1190,9 +1190,9 @@ func (s *Service) Update(ctx context.Context, project, name string, req UpdateAd
 			if addon.Spec.Pooler == nil {
 				addon.Spec.Pooler = &kube.KusoAddonPooler{}
 			}
-			before := poolerTarget(addon.Spec.Pooler)
+			before := PoolerTarget(addon.Spec.Pooler)
 			req.Pooler.apply(addon.Spec.Pooler)
-			if poolerTarget(addon.Spec.Pooler) != before || req.Pooler.PoolSize != nil {
+			if PoolerTarget(addon.Spec.Pooler) != before || req.Pooler.PoolSize != nil {
 				if err := validatePooler(*addon.Spec.Pooler); err != nil {
 					return err
 				}
@@ -1218,7 +1218,7 @@ func (s *Service) Update(ctx context.Context, project, name string, req UpdateAd
 	// ${{ x.POOLER_URL }} stays empty (enable) or points at the deleted
 	// pooler Service (disable).
 	if req.Pooler != nil && updated.Spec.External != nil && updated.Spec.External.SecretName != "" {
-		if err := s.mirrorExternalSecret(ctx, ns, fqn, updated.Spec.External, updated.Spec.Pooler); err != nil {
+		if err := s.mirrorExternalSecret(ctx, ns, project, fqn, updated.Spec.External, updated.Spec.Pooler); err != nil {
 			return nil, fmt.Errorf("addon updated but re-mirroring its conn secret failed (run resync-external): %w", err)
 		}
 	}
@@ -2275,7 +2275,7 @@ func hasConnectionURL(creds map[string]string) bool {
 //
 // Idempotent: re-adding an addon with the same name overwrites the Secret
 // rather than failing, so a retried create doesn't wedge on a leftover.
-func (s *Service) createExternalSecret(ctx context.Context, ns, addonFQN string, creds map[string]string) (string, error) {
+func (s *Service) createExternalSecret(ctx context.Context, ns, project, addonFQN string, creds map[string]string) (string, error) {
 	name := addonFQN + "-external"
 	data := make(map[string][]byte, len(creds))
 	for k, v := range creds {
@@ -2286,6 +2286,7 @@ func (s *Service) createExternalSecret(ctx context.Context, ns, addonFQN string,
 			Name:      name,
 			Namespace: ns,
 			Labels: map[string]string{
+				kube.LabelProject:                    project,
 				"kuso.sislelabs.com/external-source": "true",
 				"kuso.sislelabs.com/addon":           addonFQN,
 			},
@@ -2368,7 +2369,7 @@ func poolerConnKeys(addonFQN string, pooler *kube.KusoAddonPooler, data map[stri
 	}
 }
 
-func (s *Service) mirrorExternalSecret(ctx context.Context, ns, addonFQN string, ext *kube.KusoAddonExternal, pooler *kube.KusoAddonPooler) error {
+func (s *Service) mirrorExternalSecret(ctx context.Context, ns, project, addonFQN string, ext *kube.KusoAddonExternal, pooler *kube.KusoAddonPooler) error {
 	src, err := s.Kube.Clientset.CoreV1().Secrets(ns).Get(ctx, ext.SecretName, metav1.GetOptions{})
 	if err != nil {
 		return fmt.Errorf("source secret %s/%s: %w", ns, ext.SecretName, err)
@@ -2414,6 +2415,7 @@ func (s *Service) mirrorExternalSecret(ctx context.Context, ns, addonFQN string,
 			Name:      connName,
 			Namespace: ns,
 			Labels: map[string]string{
+				kube.LabelProject:                    project,
 				"kuso.sislelabs.com/addon-conn":      "true",
 				"kuso.sislelabs.com/external":        "true",
 				"kuso.sislelabs.com/external-source": ext.SecretName,
@@ -2469,7 +2471,7 @@ func (s *Service) ResyncExternal(ctx context.Context, project, name string, cred
 		}
 	}
 	before := s.connSecretData(ctx, ns, connSecretName(fqn))
-	if err := s.mirrorExternalSecret(ctx, ns, fqn, addon.Spec.External, addon.Spec.Pooler); err != nil {
+	if err := s.mirrorExternalSecret(ctx, ns, project, fqn, addon.Spec.External, addon.Spec.Pooler); err != nil {
 		return err
 	}
 	// envFrom resolves at container start: running pods keep the old

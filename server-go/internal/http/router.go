@@ -52,6 +52,7 @@ import (
 	"kuso/server/internal/registrycreds"
 	"kuso/server/internal/remediate"
 	"kuso/server/internal/runs"
+	"kuso/server/internal/secretflow"
 	"kuso/server/internal/secrets"
 	"kuso/server/internal/serverstate"
 	"kuso/server/internal/spa"
@@ -138,6 +139,7 @@ type GithubDeps struct {
 
 // NewRouter returns the chi router with all routes registered.
 func NewRouter(d Deps) http.Handler {
+	secretflow.Install(d.Kube)
 	r := chi.NewRouter()
 	r.Use(chimw.RequestID)
 	r.Use(requestIDHeader)
@@ -507,6 +509,7 @@ func mountAuthenticatedRoutes(
 		r.Use(cookieCSRFMiddleware)
 		r.Use(httphandlers.RefuseConsoleOriginatedAPI)
 		r.Use(d.Issuer.Middleware())
+		r.Use(judgeWrites(d.DB))
 		r.Get("/api/auth/session", authH.Session)
 		r.Post("/api/ws/ticket", httphandlers.WSTicket(d.Issuer))
 		r.With(httphandlers.RequireNotPending(d.DB)).Get("/api/openapi.json", apiSpec.ServeHTTP)

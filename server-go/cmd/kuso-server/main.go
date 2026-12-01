@@ -85,6 +85,7 @@ import (
 	"kuso/server/internal/remediate"
 	"kuso/server/internal/runs"
 	"kuso/server/internal/scaledown"
+	"kuso/server/internal/secretflow"
 	"kuso/server/internal/secrets"
 	"kuso/server/internal/serverstate"
 	"kuso/server/internal/spec"
@@ -521,6 +522,7 @@ func main() {
 		// namespace lookups hit the same cache. Empty spec.namespace
 		// resolves to the home ns, preserving existing single-tenant
 		// behaviour without per-call overhead.
+		secretflow.Install(kc)
 		kubeClient = kc
 		// SSH host-key pins for node join must outlive this pod.
 		nodejoin.SetKnownHostStore(&nodejoin.SecretKnownHosts{Client: kc.Clientset, Namespace: *namespace})
