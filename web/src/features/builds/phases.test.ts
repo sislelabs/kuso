@@ -48,6 +48,21 @@ const FAILED_TAIL = [
 ];
 
 describe("parseBuildLog", () => {
+  it("doesn't fail a build over a registry cache that isn't there yet", () => {
+    const p = parseBuildLog([
+      "#8 importing cache manifest from registry/shop/api:cache",
+      "#8 ERROR: registry/shop/api:cache: not found",
+      "#9 [build 1/1] RUN make",
+      "#9 DONE 3.0s",
+      "------",
+      " > importing cache manifest from registry/shop/api:cache:",
+      "------",
+    ]);
+    expect(p.failedStepId).toBeUndefined();
+    expect(p.steps.map((s) => s.status)).not.toContain("error");
+    expect(p.steps[0]).toMatchObject({ title: "Import build cache", detail: "no cache yet", minor: true });
+  });
+
   it("folds a successful BuildKit log into prepare + vertex steps", () => {
     const p = parseBuildLog(SUCCESS);
     expect(p.structured).toBe(true);

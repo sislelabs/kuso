@@ -427,7 +427,7 @@ function PanelPicker({ panels, onPanels, isAdmin }: { panels: readonly PanelKey[
         <SlidersHorizontal className="size-4" aria-hidden />
       </PopoverTrigger>
       <PopoverContent align="end" className="w-72 p-0">
-        <header className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
+        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-3 py-2">
           <p className="text-sm font-semibold tracking-tight">Panels</p>
           <button
             type="button"
@@ -436,7 +436,7 @@ function PanelPicker({ panels, onPanels, isAdmin }: { panels: readonly PanelKey[
           >
             Reset
           </button>
-        </header>
+        </div>
         <ul className="p-1">
           {options.map((p) => {
             const on = panels.includes(p.key);
@@ -492,7 +492,7 @@ function ProblemBox({ items, label, className }: { items: ReadonlyArray<Attentio
                 className="flex min-w-0 items-center gap-x-3 gap-y-0.5 bg-[var(--bg-elevated)]/70 px-4 py-2.5 text-[13px] max-sm:flex-wrap outline-none hover:bg-[var(--bg-elevated)] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ring)]"
               >
                 <span aria-hidden className={cn("size-2 shrink-0 rounded-full", TONE_CLASSES[a.tone].dot, meta.pulse && "motion-safe:animate-pulse")} />
-                <span className="min-w-0 font-medium text-[var(--text-primary)] [overflow-wrap:anywhere] sm:shrink-0">
+                <span data-identity className="min-w-0 font-medium text-[var(--text-primary)] [overflow-wrap:anywhere] sm:shrink-0">
                   {a.project}
                   <span className="px-1 text-[var(--text-tertiary)]">/</span>
                   {a.service}

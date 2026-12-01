@@ -482,7 +482,7 @@ function SectionFooter({ section, note }: { section: string; note?: React.ReactN
   if (staged && ctx.canWrite && !st.dirty && !left) return <footer><div aria-live="polite" /></footer>;
   return (
     <footer className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-2 rounded-b-lg border-t border-[var(--border-subtle)] bg-[var(--bg-primary)]/40 px-4 py-2.5 sm:px-5">
-      <div aria-live="polite" className="min-w-0 flex-1 text-xs leading-relaxed text-[var(--text-secondary)]">
+      <div aria-live="polite" className="min-w-0 flex-1 basis-52 text-xs leading-relaxed text-[var(--text-secondary)]">
         {left}
       </div>
       {!ctx.canWrite ? (

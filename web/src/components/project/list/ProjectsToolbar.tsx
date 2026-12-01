@@ -104,7 +104,7 @@ export function ProjectsToolbar({
         </div>
       </div>
 
-      <div className="relative min-w-0 flex-1 lg:w-72 lg:flex-none">
+      <div className="relative min-w-0 flex-1 basis-52 lg:w-72 lg:flex-none">
         <Search
           aria-hidden
           className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-tertiary)]"

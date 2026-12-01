@@ -177,7 +177,7 @@ const ADDON_BLAST: Record<string, BlastInfo> = {
   version: {
     level: "danger",
     message:
-      "Engine version is immutable post-create. Postgres moves to a newer major by copying into a new addon (below).",
+      "The version is set when the addon is created. Postgres moves to a newer major by copying into a new addon (below).",
   },
   size: {
     level: "warn",
@@ -185,7 +185,7 @@ const ADDON_BLAST: Record<string, BlastInfo> = {
   },
   ha: {
     level: "danger",
-    message: "The HA toggle is immutable post-create — recreate the addon to change it.",
+    message: "High availability is set when the addon is created. Recreate the addon to change it.",
   },
   storageSize: {
     level: "warn",

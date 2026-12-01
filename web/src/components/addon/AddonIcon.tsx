@@ -187,8 +187,9 @@ export function AddonIcon({
   return (
     <svg
       viewBox="0 0 24 24"
-      className={cn("h-4 w-4 shrink-0", className)}
-      style={{ color: b.color }}
+      // Brand colours are picked for white; on navy the dark ones need lifting.
+      className={cn("h-4 w-4 shrink-0 text-[var(--brand)] dark:text-[color-mix(in_oklab,var(--brand)_50%,white)]", className)}
+      style={{ "--brand": b.color } as React.CSSProperties}
       role="img"
       aria-label={b.label}
     >

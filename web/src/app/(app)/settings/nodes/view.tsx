@@ -2402,7 +2402,7 @@ function PendingBootstrapTokensCard() {
             key={t.jtiHash}
             className="flex flex-wrap items-center justify-between gap-2 rounded bg-[var(--bg-primary)] p-2 font-mono text-xs"
           >
-            <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="min-w-0 flex-1 basis-52 space-y-0.5">
               <div className="truncate text-[var(--text-secondary)]">
                 <span className="font-sans text-[var(--text-tertiary)]">Prefix</span>{" "}
                 <span>{t.jtiPrefix}…</span>

@@ -192,7 +192,7 @@ function CronRow({
             />
           )}
           <span className="min-w-0 flex-1">
-            <span className="block truncate font-mono text-xs font-medium">{short}</span>
+            <span data-identity className="block font-mono text-xs font-medium [overflow-wrap:anywhere]">{short}</span>
             <span className="block truncate font-mono text-xs text-[var(--text-tertiary)]">
               <span className="text-[var(--text-secondary)]">{cron.spec.schedule}</span>
               {" · "}

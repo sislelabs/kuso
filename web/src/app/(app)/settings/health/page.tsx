@@ -254,7 +254,7 @@ function OrphansSection({ orphans }: { orphans: ReconcileIssue[] }) {
       <ul className="divide-y divide-[var(--border-subtle)]">
         {visible.map((o) => (
           <li key={keyOf(o)} className="flex flex-wrap items-center gap-2 px-4 py-2.5 text-sm sm:px-5" title={o.summary}>
-            <span className="min-w-0 flex-1 truncate font-mono">{o.resource}</span>
+            <span className="min-w-0 flex-1 basis-40 font-mono [overflow-wrap:anywhere]">{o.resource}</span>
             {o.project && (
               <span className="text-xs text-[var(--text-secondary)]">{o.project}</span>
             )}
@@ -340,7 +340,7 @@ function IssueRow({ issue }: { issue: ReconcileIssue }) {
           )}
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span className="truncate font-mono text-sm font-medium text-[var(--text-primary)]">
+              <span data-identity className="min-w-0 font-mono text-sm font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]">
                 {issue.resource}
               </span>
               {issue.kind && (
