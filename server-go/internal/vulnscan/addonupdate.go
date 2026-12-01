@@ -14,6 +14,7 @@ import (
 
 	"k8s.io/client-go/kubernetes"
 
+	"kuso/server/internal/addonop"
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/notify"
@@ -172,6 +173,28 @@ type AddonUpdater struct {
 	OpenPG func(ctx context.Context, a kube.KusoAddon) *pgControl
 }
 
+// begin keeps the restart apart from restores, dumps and copies. Held until
+// the rollout is over.
+func (u *AddonUpdater) begin(ctx context.Context, a kube.KusoAddon) (*addonop.Lock, error) {
+	if u.Kube == nil {
+		return nil, nil
+	}
+	return u.guard().Begin(ctx, a.Namespace, a.Name, addonop.Image, rolloutBudget+time.Minute)
+}
+
+func (u *AddonUpdater) lock(ctx context.Context, a kube.KusoAddon) (*addonop.Lock, error) {
+	if u.Kube == nil {
+		return nil, nil
+	}
+	return u.guard().Lock(ctx, a.Namespace, a.Name, addonop.Image, addonop.StartTTL)
+}
+
+func (u *AddonUpdater) guard() addonop.Guard {
+	return addonop.Guard{Clientset: u.Kube, ListAddons: func(ctx context.Context, _ string) ([]kube.KusoAddon, error) {
+		return u.Addons.ListAddons(ctx)
+	}}
+}
+
 func (u *AddonUpdater) launch(f func()) {
 	if u.Launch != nil {
 		u.Launch(f)
@@ -315,6 +338,7 @@ func (u *AddonUpdater) Tick(ctx context.Context, settings db.VulnScanSettings) e
 	resolved := map[string]string{} // ref → digest, one lookup per tag per tick
 	next := map[string]AddonUpdateState{}
 	var rollouts []func()
+	var locks []*addonop.Lock
 	for _, a := range addons {
 		if a.Spec.External != nil || a.Spec.UseInstanceAddon != "" {
 			continue
@@ -343,14 +367,25 @@ func (u *AddonUpdater) Tick(ctx context.Context, settings db.VulnScanSettings) e
 		st, roll := u.step(ctx, a, st, ref, running, now, resolved)
 		st = u.watchRoll(ctx, a, st, running, now)
 		if roll && window && len(rollouts) < maxRollsPerTick {
+			lock, err := u.begin(ctx, a)
+			if err != nil {
+				// Tried again by the next tick of the window.
+				st.Message = err.Error()
+				next[key] = st
+				continue
+			}
+			locks = append(locks, lock)
 			t := now
 			st.Status, st.Message, st.StartedAt, st.Manual = UpdateUpdating, "pulling the new image", &t, false
 			a, st := a, st
-			rollouts = append(rollouts, func() { u.rollout(a, st) })
+			rollouts = append(rollouts, func() { u.rollout(a, st, lock) })
 		}
 		next[key] = st
 	}
 	if err := u.saveTick(ctx, next); err != nil {
+		for _, l := range locks {
+			l.Release(ctx)
+		}
 		return err
 	}
 	for _, f := range rollouts {
@@ -479,6 +514,14 @@ func (u *AddonUpdater) rollback(ctx context.Context, a kube.KusoAddon, st AddonU
 		st.Status, st.Message = UpdateError, "pods aren't Ready on the new image and the previous digest is unknown; check the addon's pods"
 		return st
 	}
+	// The lock alone: whatever runs is running against a database that is
+	// down.
+	lock, err := u.lock(ctx, a)
+	if err != nil {
+		st.Message = "waiting to roll back: " + err.Error()
+		return st
+	}
+	defer lock.Release(ctx)
 	if err := u.pin(ctx, a, st.Image, st.Running); err != nil {
 		st.Status, st.Message = UpdateError, "roll back: "+err.Error()
 		return st
@@ -604,6 +647,10 @@ func (u *AddonUpdater) UpdateNow(ctx context.Context, a kube.KusoAddon) (AddonUp
 			st.FixableLatest = fixable(&c)
 		}
 	}
+	lock, err := u.begin(ctx, a)
+	if err != nil {
+		return AddonUpdateState{}, err
+	}
 	busy := false
 	if err := u.updateStates(ctx, func(states map[string]AddonUpdateState) {
 		if cur, ok := states[stateKey(a)]; ok && inFlight(cur, now) {
@@ -612,11 +659,13 @@ func (u *AddonUpdater) UpdateNow(ctx context.Context, a kube.KusoAddon) (AddonUp
 		}
 		states[stateKey(a)] = st
 	}); err != nil {
+		lock.Release(ctx)
 		return AddonUpdateState{}, err
 	}
 	if busy {
+		lock.Release(ctx)
 		return AddonUpdateState{}, ErrUpdateInProgress
 	}
-	u.launch(func() { u.rollout(a, st) })
+	u.launch(func() { u.rollout(a, st, lock) })
 	return st, nil
 }

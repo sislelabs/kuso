@@ -6,9 +6,10 @@ import (
 	"testing"
 	"time"
 
-	coordinationv1 "k8s.io/api/coordination/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"kuso/server/internal/addonop"
 )
 
 // CON-9: another request passed the "is one running" check and hasn't
@@ -27,19 +28,15 @@ func TestVolumeJobs_OneStarterAtATime(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := newVolRig(t)
-			at := metav1.NewMicroTime(time.Now().Add(-tc.age))
-			leases := r.cs.CoordinationV1().Leases("kuso")
-			if _, err := leases.Create(ctx, &coordinationv1.Lease{
-				ObjectMeta: metav1.ObjectMeta{Name: "kuso-restore-alpha-web-production", Namespace: "kuso"},
-				Spec:       coordinationv1.LeaseSpec{AcquireTime: &at},
-			}, metav1.CreateOptions{}); err != nil {
+			_, err := addonop.For(r.h.Kube).Lock(ctx, "kuso", "alpha-web-production", addonop.Restore, time.Minute-tc.age)
+			if err != nil {
 				t.Fatal(err)
 			}
 			rec := r.do("POST", "alpha/services/web/volumes/data/backups/"+tc.path, tc.body)
 			if started := len(r.jobs()) > 0; started != tc.started || (rec.Code == http.StatusConflict) == tc.started {
 				t.Fatalf("%d %s, %d jobs", rec.Code, rec.Body, len(r.jobs()))
 			}
-			if _, err := leases.Get(ctx, "kuso-restore-alpha-web-production", metav1.GetOptions{}); tc.started != apierrors.IsNotFound(err) {
+			if _, err := r.cs.CoreV1().Secrets("kuso").Get(ctx, "alpha-web-production"+addonop.LockSuffix, metav1.GetOptions{}); tc.started != apierrors.IsNotFound(err) {
 				t.Errorf("claim after the request: %v", err)
 			}
 		})

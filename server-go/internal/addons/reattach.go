@@ -15,6 +15,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
+	"kuso/server/internal/addonop"
 	"kuso/server/internal/kube"
 )
 
@@ -208,6 +209,11 @@ func (s *Service) Reattach(ctx context.Context, project, name string, req Reatta
 	if err != nil {
 		return nil, err
 	}
+	ctx, done, err := s.beginOp(ctx, ns, fqn, addonop.Create, 5*time.Minute)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	if _, err := s.Kube.GetKusoAddon(ctx, ns, fqn); err == nil {
 		return nil, fmt.Errorf("%w: addon %s/%s exists (or is still being deleted)", ErrConflict, project, name)
 	} else if !apierrors.IsNotFound(err) {
