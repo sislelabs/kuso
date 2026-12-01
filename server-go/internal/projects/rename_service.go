@@ -715,15 +715,17 @@ func (r *rename) removeVarHistory(ctx context.Context) error {
 	if r.s.Kube.Clientset == nil {
 		return nil
 	}
-	sec, err := r.s.Kube.GetOwnedSecret(ctx, r.ns, r.project, kube.VarHistorySecretName(r.project, r.oldN))
-	if apierrors.IsNotFound(err) || errors.Is(err, kube.ErrNotOwned) {
-		return nil
-	}
-	if err == nil {
-		err = r.s.Kube.Clientset.CoreV1().Secrets(r.ns).Delete(ctx, sec.Name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &sec.UID}})
-	}
-	if err != nil && !apierrors.IsNotFound(err) {
-		return fmt.Errorf("remove variable history: %w", err)
+	for _, name := range kube.ServiceHistorySecretNames(r.project, r.oldN) {
+		sec, err := r.s.Kube.GetOwnedSecret(ctx, r.ns, r.project, name)
+		if apierrors.IsNotFound(err) || errors.Is(err, kube.ErrNotOwned) {
+			continue
+		}
+		if err == nil {
+			err = r.s.Kube.Clientset.CoreV1().Secrets(r.ns).Delete(ctx, sec.Name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &sec.UID}})
+		}
+		if err != nil && !apierrors.IsNotFound(err) {
+			return fmt.Errorf("remove %s: %w", name, err)
+		}
 	}
 	return nil
 }

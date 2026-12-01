@@ -29,6 +29,8 @@ interface Props {
   onConfirm: () => void;
   confirmLabel?: string;
   confirming?: boolean;
+  // Every rollout of this service stops the old pod first (lib/rollout-gap).
+  stopsFirst?: boolean;
 }
 
 // DiffConfirmDialog shows the user exactly what's about to be applied
@@ -50,6 +52,7 @@ export function DiffConfirmDialog({
   onConfirm,
   confirmLabel = "Apply",
   confirming = false,
+  stopsFirst = false,
 }: Props) {
   const panelRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
@@ -104,7 +107,7 @@ export function DiffConfirmDialog({
               }
             >
               <BlastIcon level={level} />
-              <span className="leading-snug">{summaryFor(level)}</span>
+              <span className="leading-snug">{summaryFor(level, stopsFirst)}</span>
             </div>
           );
         })()}

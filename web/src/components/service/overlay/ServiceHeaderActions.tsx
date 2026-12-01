@@ -35,6 +35,7 @@ import type { KusoEnvironment } from "@/types/projects";
 import type { FixFirst } from "../workspace/fixFirst";
 import { PromoteControl } from "./PromoteControl";
 import { useRolloutRevert } from "./rolloutRevert";
+import { STOPS_FIRST_NOTE, stopsFirst } from "@/lib/rollout-gap";
 import { useImageCheck } from "@/features/builds";
 
 const NO_ACCESS = "Requires editor access on this project";
@@ -55,10 +56,10 @@ export function alertRuleHref(project: string, service: string, env: string, kin
 // What each action does, in one place, so the header tooltips and the
 // confirm dialogs can't drift apart.
 const EXPLAIN = {
-  redeploy: (branch: string) =>
-    `Builds the latest commit on ${branch} and rolls it out. The current version keeps serving until the new one is ready.`,
-  restart: (group: string) =>
-    `Replaces the ${group} pods with fresh ones on the same image. No build, no code change.`,
+  redeploy: (branch: string, gap: boolean) =>
+    `Builds the latest commit on ${branch} and rolls it out. ${gap ? STOPS_FIRST_NOTE : "The current version keeps serving until the new one is ready."}`,
+  restart: (group: string, gap: boolean) =>
+    `Replaces the ${group} pods with fresh ones on the same image. No build, no code change.${gap ? ` ${STOPS_FIRST_NOTE}` : ""}`,
   start: "Brings the service back online on its current image.",
 };
 
@@ -73,6 +74,7 @@ export function useRedeploy(project: string, service: string, env?: KusoEnvironm
   const group = envGroupName(env);
   const branch =
     env?.spec?.branch || svc.data?.spec.repo?.defaultBranch || proj.data?.project.spec.defaultRepo?.defaultBranch || "";
+  const gap = stopsFirst(env?.spec.volumes);
   const repoUrl = svc.data?.spec.repo?.url || proj.data?.project.spec.defaultRepo?.url;
   // "Deploy" until something has gone live, "Redeploy" after.
   // Same reading as the overlay's first-run state: a worker that reuses
@@ -112,6 +114,7 @@ export function useRedeploy(project: string, service: string, env?: KusoEnvironm
             </>
           ) : null}{" "}
           and rolls it out to <strong>{group}</strong> once it succeeds. The current version keeps serving until then.
+          {gap ? ` ${STOPS_FIRST_NOTE}` : ""}
         </span>
       }
       pending={trigger.isPending}
@@ -128,7 +131,7 @@ export function useRedeploy(project: string, service: string, env?: KusoEnvironm
     dialog,
     pending: trigger.isPending,
     verb,
-    explain: EXPLAIN.redeploy(branch || "the default branch"),
+    explain: EXPLAIN.redeploy(branch || "the default branch", gap),
     isImage: svc.data?.spec.runtime === "image",
   };
 }
@@ -176,7 +179,7 @@ export function ServiceHeaderActions({
   // A failing rollout with a known previous config: undoing the change is
   // the action that matters, so it leads; the fix-forward stays beside it.
   const rollback = useRolloutRevert(project, service, env);
-  const revertFirst = (rollback.available && canWrite) || rollback.reverting;
+  const revertFirst = (rollback.available && canDeploy && (!rollback.serviceWide || canWrite)) || rollback.reverting;
 
   const onRestart = async () => {
     try {
@@ -216,7 +219,7 @@ export function ServiceHeaderActions({
   const neverRan = neverRanProp || env?.status?.state === "no_image";
   const restartBtn = showRestart && !stopped && !neverRan;
   const stopBtn = !stopped && !neverRan;
-  const restartExplain = !canDeploy ? NO_ACCESS : EXPLAIN.restart(group);
+  const restartExplain = !canDeploy ? NO_ACCESS : EXPLAIN.restart(group, stopsFirst(env?.spec.volumes));
   const svcSpec = useService(project, service).data?.spec;
   const stopText = stopConsequence(hasPublicIngress(env, !!svcSpec?.internal, svcSpec?.runtime));
   const stopExplain = !canWrite ? NO_ACCESS : stopText;
@@ -230,8 +233,8 @@ export function ServiceHeaderActions({
           label="Revert"
           explain={
             rollback.reverting
-              ? "The previous config is being re-applied; the failing pods are on their way out."
-              : `Undo ${rollback.changeLabel || "the change"} that started this rollout. The previous version is still serving.`
+              ? "The serving config is being re-applied; the failing pods are on their way out."
+              : `Go back to what is still serving: ${rollback.changeLabel} ${rollback.changeLabel.includes(", ") ? "differ" : "differs"}.`
           }
         >
           <Button size="sm" onClick={rollback.request} disabled={rollback.pending || rollback.reverting} className="h-7 px-2.5 text-xs">
@@ -361,7 +364,7 @@ export function ServiceHeaderActions({
       <ConfirmDialog
         open={confirm === "restart"}
         title={`Restart ${service}?`}
-        body={EXPLAIN.restart(group)}
+        body={EXPLAIN.restart(group, stopsFirst(env?.spec.volumes))}
         confirmLabel="Restart"
         destructive={false}
         pending={restart.isPending}
@@ -415,7 +418,9 @@ function DeployImageControl({
   const group = envGroupName(env);
   const scopable = !!env && groups.length > 1 && groups.includes(group);
   const [scope, setScope] = useState<"env" | "all">("env");
-  const oneEnv = scopable && scope === "env";
+  // Someone with access to this environment alone can't move the others.
+  const canAll = useCanOnProject(project, Perms.ServicesWrite);
+  const oneEnv = scopable && (scope === "env" || !canAll);
   const running = oneEnv && env.spec.image?.repository ? env.spec.image : svc?.spec.image;
   const repository = running?.repository ?? "";
   const currentTag = running?.tag || "latest";
@@ -442,7 +447,7 @@ function DeployImageControl({
     if (parsed.error || !parsed.tag) return;
     try {
       const snap = await snapshotRollout(project, service, oneEnv ? group : undefined);
-      await deploy.mutateAsync({ repository: parsed.repository, tag: parsed.tag, force: missing, env: oneEnv ? group : undefined });
+      await deploy.mutateAsync({ repository: parsed.repository, tag: parsed.tag, force: missing, env: oneEnv || (!scopable && env) ? group : undefined });
       trackRollout(snap, { label: `${service} on ${parsed.tag}`, qc, startedText: `Deploying ${parsed.repository}:${parsed.tag}` });
       setOpen(false);
     } catch (e) {
@@ -521,7 +526,7 @@ function DeployImageControl({
           />
           <p id={`${inputId}-hint`} className={cn("text-xs", error ? "text-[var(--danger)]" : "text-[var(--text-secondary)]")}>
             {error ??
-              `Rolls out to ${oneEnv ? `${group} only` : groups.length > 1 ? `all ${groups.length} environments (${groups.join(", ")})` : (groups[0] ?? "production")}. The current version serves until the new pods are ready.`}
+              `Rolls out to ${oneEnv ? `${group} only` : groups.length > 1 ? `all ${groups.length} environments (${groups.join(", ")})` : (groups[0] ?? "production")}. ${stopsFirst(env?.spec.volumes) ? STOPS_FIRST_NOTE : "The current version serves until the new pods are ready."}`}
           </p>
           {!error && !unchanged && (
             <p role="status" aria-live="polite" className="flex min-h-4 items-start gap-1.5 text-xs">
@@ -540,7 +545,7 @@ function DeployImageControl({
               ) : null}
             </p>
           )}
-          {scopable && (
+          {scopable && canAll && (
             <Segmented
               label="Where to deploy"
               value={scope}

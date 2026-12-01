@@ -188,6 +188,15 @@ func (d *DB) ListInvites(ctx context.Context) ([]Invite, error) {
 	return out, nil
 }
 
+// InviteProjects lists the projects one invite grants.
+func (d *DB) InviteProjects(ctx context.Context, inviteID string) ([]InviteProject, error) {
+	all, err := d.inviteProjects(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return all[inviteID], nil
+}
+
 func (d *DB) inviteProjects(ctx context.Context) (map[string][]InviteProject, error) {
 	rows, err := d.QueryContext(ctx, `SELECT "inviteId", "project", "role", "environments" FROM "InviteProject" ORDER BY "project"`)
 	if err != nil {

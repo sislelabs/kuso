@@ -51,7 +51,7 @@ export function ErrorState({
     kind === "not-found"
       ? "It may have been deleted or renamed, or the link is wrong."
       : kind === "forbidden"
-        ? "Ask an admin to grant your role access to it."
+        ? "Ask a project admin for access to it. If your access covers only some environments, this is outside them."
         : kind === "network"
           ? "Check your connection; the request never reached the server."
           : null;

@@ -6,6 +6,7 @@ import { ArrowUpRight } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { Perms, useCanOnProject } from "@/features/auth";
 import { promotableFrom, usePromoteImage } from "@/features/services";
 import { snapshotRollout, trackRollout } from "@/features/projects/rolloutToast";
 import { toastError } from "@/lib/errors";
@@ -28,7 +29,8 @@ export function PromoteControl({
   const promote = usePromoteImage(project, source?.service ?? service);
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
-  if (!source || !canWrite) return null;
+  const canProduction = useCanOnProject(project, Perms.ServicesWrite, "production");
+  if (!source || !canWrite || !canProduction) return null;
 
   const run = async () => {
     try {

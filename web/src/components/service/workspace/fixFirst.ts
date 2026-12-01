@@ -11,6 +11,8 @@ export interface FixFirst {
   // Where the fix lives; "image" opens the header's image picker instead.
   tab: string;
   anchor?: string;
+  // The port the app was seen listening on: the fix stages it.
+  port?: number;
 }
 
 // The branch is gone from the repository: a retry clones the same
@@ -49,6 +51,7 @@ export function fixFirstAction({
       label: silent.listeningPort ? `Change port to ${silent.listeningPort}` : "Change port",
       tab: "settings",
       anchor: "net-port",
+      ...(silent.listeningPort ? { port: silent.listeningPort } : {}),
     };
   }
   const pullFailed =

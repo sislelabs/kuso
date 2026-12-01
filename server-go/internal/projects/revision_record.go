@@ -31,6 +31,7 @@ const (
 	revOpEnvOverrides     = "environment.overrides"
 	revOpEnvBranch        = "environment.branch"
 	revOpEnvAccess        = "environment.access"
+	revOpServingRevert    = "service.servingRevert"
 )
 
 // revisionSnapshot is the stored shape for every mutation except
@@ -336,7 +337,7 @@ func (s *Service) RevertServiceSnapshot(ctx context.Context, project, service st
 	}
 	switch snap.Op {
 	case "":
-		return s.RevertService(ctx, project, service, snap.Patch)
+		return s.refuseNoop(ctx, project, service, func() error { return s.RevertService(ctx, project, service, snap.Patch) })
 	case revOpEnvVars:
 		if snap.EnvVars == nil {
 			return fmt.Errorf("%w: snapshot has no envVars", ErrInvalid)
@@ -349,27 +350,73 @@ func (s *Service) RevertServiceSnapshot(ctx context.Context, project, service st
 		if err != nil {
 			return err
 		}
-		return s.SetEnvPending(ctx, project, service, vars)
+		return s.refuseNoop(ctx, project, service, func() error { return s.SetEnvPending(ctx, project, service, vars) })
 	case revOpSubscribedAddons:
 		if snap.SubscribedAddons == nil {
 			return fmt.Errorf("%w: snapshot has no subscribedAddons", ErrInvalid)
 		}
-		_, err := s.SetSubscribedAddons(ctx, project, service, *snap.SubscribedAddons, nil)
-		return err
+		return s.refuseNoop(ctx, project, service, func() error {
+			_, err := s.SetSubscribedAddons(ctx, project, service, *snap.SubscribedAddons, nil)
+			return err
+		})
 	case revOpSharedEnvKeys:
 		if snap.SharedEnvKeys == nil {
 			return fmt.Errorf("%w: snapshot has no sharedEnvKeys", ErrInvalid)
 		}
-		_, err := s.SetSharedEnvKeys(ctx, project, service, *snap.SharedEnvKeys, nil)
-		return err
+		return s.refuseNoop(ctx, project, service, func() error {
+			_, err := s.SetSharedEnvKeys(ctx, project, service, *snap.SharedEnvKeys, nil)
+			return err
+		})
 	case revOpDomains:
 		if snap.Domains == nil {
 			return fmt.Errorf("%w: snapshot has no domains", ErrInvalid)
 		}
-		return s.replayServiceDomains(ctx, project, service, *snap.Domains)
+		return s.refuseNoop(ctx, project, service, func() error { return s.replayServiceDomains(ctx, project, service, *snap.Domains) })
 	default:
 		return fmt.Errorf("%w: unknown service revision op %q", ErrNotRevertable, snap.Op)
 	}
+}
+
+// refuseNoop runs a replay and reports one that changed neither the service
+// nor any of its envs: "reverted" must mean something went back.
+func (s *Service) refuseNoop(ctx context.Context, project, service string, replay func() error) error {
+	before, err := s.replayState(ctx, project, service)
+	if err != nil {
+		return err
+	}
+	if err := replay(); err != nil {
+		return err
+	}
+	after, err := s.replayState(ctx, project, service)
+	if err == nil && before == after {
+		return fmt.Errorf("%w: it already is the current value, so nothing was changed", ErrNotRevertable)
+	}
+	return nil
+}
+
+func (s *Service) replayState(ctx context.Context, project, service string) (string, error) {
+	var state []any
+	svc, err := s.GetService(ctx, project, service)
+	switch {
+	case err == nil:
+		state = append(state, svc.Spec)
+	case !errors.Is(err, ErrNotFound):
+		return "", err
+	}
+	ns, err := s.namespaceFor(ctx, project)
+	if err != nil {
+		return "", err
+	}
+	envs, err := s.Kube.ListKusoEnvironmentsLive(ctx, ns, map[string]string{labelProject: project, labelService: shortServiceName(project, service)})
+	if err != nil {
+		return "", fmt.Errorf("list envs: %w", err)
+	}
+	for i := range envs {
+		envs[i].Spec.ServiceConfig = ""
+		state = append(state, envs[i].Name, envs[i].Spec, envs[i].Annotations)
+	}
+	b, err := json.Marshal(state)
+	return string(b), err
 }
 
 // unmaskAgainst turns masked literals back into the service's current value
@@ -466,6 +513,10 @@ func (s *Service) RevertEnvironmentSnapshot(ctx context.Context, project, name s
 	if got := envRevisionName(project, snap.Service, snap.Env); got != name {
 		return fmt.Errorf("%w: snapshot belongs to %s, not %s", ErrInvalid, got, name)
 	}
+	return s.refuseNoop(ctx, project, snap.Service, func() error { return s.replayEnvSnapshot(ctx, project, snap) })
+}
+
+func (s *Service) replayEnvSnapshot(ctx context.Context, project string, snap revisionSnapshot) error {
 	switch snap.Op {
 	case revOpEnvDomains:
 		return s.replayEnvDomains(ctx, project, snap)

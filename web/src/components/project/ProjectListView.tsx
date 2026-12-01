@@ -18,7 +18,8 @@ import {
 } from "@/features/services";
 import { AddonIcon, addonLabel } from "@/components/addon/AddonIcon";
 import { RuntimeIcon } from "@/components/service/RuntimeIcon";
-import { describeSchedule, scheduleTitle } from "@/components/canvas/CronNode";
+import { describeSchedule } from "@/components/canvas/CronNode";
+import { scheduleTitle } from "@/lib/cron-next";
 import { EditCronDialog } from "@/components/cron/EditCronDialog";
 import { isProductionGroup } from "@/lib/env-group";
 import { relativeTime } from "@/lib/format";

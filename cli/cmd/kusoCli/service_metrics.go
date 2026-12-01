@@ -35,6 +35,13 @@ type envTimeseries struct {
 	// Traffic says why the request series is empty: ok | idle | never |
 	// unscraped | unavailable. Absent on older servers.
 	Traffic string `json:"traffic,omitempty"`
+	// Totals over the whole range; absent on older servers.
+	Totals *struct {
+		Requests  float64 `json:"requests"`
+		Errors5xx float64 `json:"errors5xx"`
+	} `json:"totals,omitempty"`
+	// P95FloorMs: a p95 at or under it means "faster than this".
+	P95FloorMs float64 `json:"p95FloorMs,omitempty"`
 }
 
 // usageHistory is GET .../usage/history: the server-kept CPU/memory
@@ -172,6 +179,9 @@ means nothing hit the env in the window.`,
 					case "%":
 						return fmt.Sprintf("%.2f%%", v*100)
 					case "ms":
+						if ts.P95FloorMs > 0 && v <= ts.P95FloorMs {
+							return fmt.Sprintf("<%.0fms", ts.P95FloorMs)
+						}
 						return fmt.Sprintf("%.0fms", v)
 					default:
 						return fmt.Sprintf("%.2f", v)
@@ -180,6 +190,9 @@ means nothing hit the env in the window.`,
 				t.Append([]string{m.label, f(last), f(avg), f(max)})
 			}
 			t.Render()
+			if ts.Totals != nil && ts.Totals.Requests > 0 {
+				fmt.Printf("about %.0f requests, %.0f answered 5xx\n", ts.Totals.Requests, ts.Totals.Errors5xx)
+			}
 			if note := trafficNote(ts.Traffic); note != "" {
 				fmt.Println(note)
 			}

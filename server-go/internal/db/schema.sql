@@ -531,6 +531,8 @@ CREATE TABLE IF NOT EXISTS "AlertRule" (
 ALTER TABLE "AlertRule" ADD COLUMN IF NOT EXISTS "env" TEXT;
 ALTER TABLE "AlertRule" ADD COLUMN IF NOT EXISTS "firingSince" TIMESTAMPTZ;
 ALTER TABLE "AlertRule" ADD COLUMN IF NOT EXISTS "firingTargets" TEXT NOT NULL DEFAULT '';
+-- Per-target throttle of an episodic rule: JSON target -> {fired, held}.
+ALTER TABLE "AlertRule" ADD COLUMN IF NOT EXISTS "targetState" TEXT NOT NULL DEFAULT '';
 
 -- v0.9 OAuth state nonce store. Per the audit (S6), state needs a
 -- single-use marker. consumed=true means the redirect handler used

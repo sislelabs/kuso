@@ -11,7 +11,9 @@ import (
 	"kuso/server/internal/addons"
 	"kuso/server/internal/auth"
 	"kuso/server/internal/builds"
+	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/projects"
 	"kuso/server/internal/runs"
 )
 
@@ -87,6 +89,94 @@ func serviceEnvTarget(k *kube.Client, homeNS, project, service, env string) func
 		}
 		return k.ResolveServiceEnv(ctx, ns, project, service, env)
 	})
+}
+
+// serviceTargets is the targets func of a request that acts on a whole
+// service: the env of every copy of it. Covered only for a service that runs
+// nowhere else, such as an env group's clone.
+func serviceTargets(k *kube.Client, homeNS, project, service string) func(context.Context) ([]string, error) {
+	return func(ctx context.Context) ([]string, error) {
+		if k == nil {
+			return nil, errors.New("no kube client")
+		}
+		ns := projectNamespace(ctx, k, homeNS, project)
+		if ns == "" {
+			return nil, errors.New("project namespace unknown")
+		}
+		svc, err := k.GetOwnedService(ctx, ns, project, kube.ServiceFQN(project, kube.ServiceShort(project, service)))
+		if err != nil {
+			return nil, err
+		}
+		label := svc.Labels[kube.LabelEnv]
+		if label == "" {
+			label = "production"
+		}
+		out := []string{label}
+		envs, err := k.ListKusoEnvironmentsLive(ctx, ns, map[string]string{kube.LabelProject: project})
+		if err != nil {
+			return nil, err
+		}
+		for i := range envs {
+			if envs[i].Spec.Service == svc.Name {
+				out = append(out, envs[i].Labels[kube.LabelEnv])
+			}
+		}
+		// Its image and variables reach the services built from it.
+		svcs, err := k.ListKusoServices(ctx, ns)
+		if err != nil {
+			return nil, err
+		}
+		for i := range svcs {
+			if svcs[i].Spec.Project == project && svcs[i].Spec.FromService == kube.ServiceShort(project, svc.Name) {
+				from := svcs[i].Labels[kube.LabelEnv]
+				if from == "" {
+					from = "production"
+				}
+				out = append(out, from)
+			}
+		}
+		return out, nil
+	}
+}
+
+// revisionTargets is what a revision of kind/name is about.
+func revisionTargets(k *kube.Client, homeNS, project, kind, name string) func(context.Context) ([]string, error) {
+	switch kind {
+	case "service":
+		return serviceTargets(k, homeNS, project, name)
+	case "environment":
+		return envCRTarget(k, homeNS, project, project+"-"+name)
+	}
+	return func(context.Context) ([]string, error) { return nil, errors.New("not one environment's") }
+}
+
+// mayExec: the caller may change what code runs with the service's secrets.
+// Never for one who acts through a limit to environments.
+func mayExec(ctx context.Context, dbConn *db.DB, project string) bool {
+	return !envConfined(ctx, project) && callerCanReadSecrets(ctx, dbConn, project)
+}
+
+// refuseConfinedValue refuses a value that could name another environment's
+// Secret, or read this one's.
+func refuseConfinedValue(ctx context.Context, w http.ResponseWriter, project, value string, ref bool) bool {
+	if !envConfined(ctx, project) || (!ref && !strings.Contains(value, "${{") && !projects.HasEnvExpansion(value)) {
+		return false
+	}
+	writeErr(w, http.StatusForbidden, "forbidden: access limited to environments can set plain values only, not references")
+	return true
+}
+
+// refuseConfinedPatch refuses the settings that reach beyond the service's
+// own pods.
+func refuseConfinedPatch(ctx context.Context, w http.ResponseWriter, project string, req *projects.PatchServiceRequest) bool {
+	if req == nil || !envConfined(ctx, project) {
+		return false
+	}
+	if f := projects.ConfinedPatchRefused(*req); len(f) > 0 {
+		writeErr(w, http.StatusForbidden, "forbidden: access limited to environments can't change "+strings.Join(f, ", "))
+		return true
+	}
+	return false
 }
 
 // envCRTarget reads the project's env CR named name.

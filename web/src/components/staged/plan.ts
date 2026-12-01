@@ -1,5 +1,6 @@
 import type { PatchServiceBody } from "@/features/services/api";
 import type { StagedService } from "@/features/staged";
+import { stopsFirst } from "@/lib/rollout-gap";
 import type { KusoService } from "@/types/projects";
 import { fromSvc, type FormState } from "@/components/service/overlay/settings/_primitives";
 import { buildServicePatch, fieldDiffValues } from "@/components/service/overlay/settings/buildServicePatch";
@@ -110,16 +111,20 @@ export function planService(
 // service's changes does to its pods. A build always ends in a rollout,
 // so "no restart" is never said next to one; env/template edits on a
 // service with pods roll them now and the build rolls them again later.
-export function rolloutImpact(plan: Pick<ServicePlan, "builds" | "restarts">, neverDeployed = false): {
+export function rolloutImpact(
+  plan: Pick<ServicePlan, "builds" | "restarts"> & { target?: Pick<ServicePlan["target"], "volumes"> },
+  neverDeployed = false,
+): {
   label: string;
   rolls: boolean;
 } {
+  const gap = !neverDeployed && stopsFirst(plan.target?.volumes);
   if (plan.builds) {
     return plan.restarts && !neverDeployed
-      ? { label: "Restarts pods now and again after the build", rolls: true }
-      : { label: "Builds, then deploys", rolls: true };
+      ? { label: `Restarts pods now and again after the build${gap ? ", with an interruption each time" : ""}`, rolls: true }
+      : { label: `Builds, then deploys${gap ? " with a short interruption" : ""}`, rolls: true };
   }
-  return plan.restarts ? { label: "Restarts pods once", rolls: true } : { label: "No restart", rolls: false };
+  return plan.restarts ? { label: gap ? "Restarts pods once, with a short interruption" : "Restarts pods once", rolls: true } : { label: "No restart", rolls: false };
 }
 
 export function patchFieldDiff(plan: ServicePlan, field: string): [string, string] {

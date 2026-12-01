@@ -4,7 +4,8 @@ import { ENV_GROUP_LABEL } from "@/lib/env-group";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Copy, Eye, EyeOff } from "lucide-react";
-import { useServices } from "@/features/projects";
+import { useEnvironments, useServices } from "@/features/projects";
+import { addonReaders } from "@/features/addons/readers";
 import {
   getAddonConnection,
   revealAddonSecret,
@@ -111,6 +112,7 @@ export function OverviewTab({
       <UsedBy
         project={project}
         addon={serviceShortName(project, addon)}
+        addonCR={cr?.metadata.name}
         group={cr ? resourceGroup(cr.metadata.labels) : undefined}
       />
 
@@ -154,10 +156,24 @@ export function OverviewTab({
 // UsedBy lists the services that get this addon's connection variables,
 // and apart from them the ones that could. Editors connect and disconnect
 // in place.
-// Only services in the addon's own env-group are listed: connecting a
-// staging clone to the production DB (or vice versa) crosses groups.
+// Only services in the addon's own env-group can be connected: connecting a
+// staging clone to the production DB (or vice versa) crosses groups. A
+// service that reads it without being connected by name (an environment's own
+// copy, a reference) is listed too, without a button.
 // `group` is undefined until the addon CR loads.
-function UsedBy({ project, addon, group }: { project: string; addon: string; group: string | undefined }) {
+function UsedBy({
+  project,
+  addon,
+  addonCR,
+  group,
+}: {
+  project: string;
+  addon: string;
+  addonCR: string | undefined;
+  group: string | undefined;
+}) {
+  const envs = useEnvironments(project);
+  const readers = addonCR ? addonReaders(envs.data ?? [], project, addonCR) : [];
   const services = useServices(project);
   const names =
     group === undefined
@@ -191,9 +207,21 @@ function UsedBy({ project, addon, group }: { project: string; addon: string; gro
 
   const loaded = subs.every((q) => q.data);
   const rows = names.map((svc, i) => ({ svc, on: !!subs[i]?.data?.subscribed.includes(addon), ready: !!subs[i]?.data }));
+  const extra = readers.filter((r) => !rows.some((x) => x.svc === r.service && x.on));
+  const reads = new Set(extra.map((r) => r.service));
+  const readerChips = extra.map((r) => (
+    <span
+      key={`${r.service}/${r.env}`}
+      title="Its environment mounts this addon's credentials"
+      className="inline-flex items-center gap-1.5 rounded border border-[var(--accent)]/40 bg-[var(--accent-subtle)] px-1.5 py-0.5 text-xs text-[var(--text-primary)]"
+    >
+      <span className="font-mono">{r.service}</span>
+      <span className="text-[var(--text-tertiary)]">in {r.env}</span>
+    </span>
+  ));
   const chips = (on: boolean) =>
     rows
-      .filter((r) => r.on === on)
+      .filter((r) => r.on === on && (on || !reads.has(r.svc)))
       .map(({ svc, ready }) => {
         const busy = pending === svc || !ready;
         return (
@@ -227,21 +255,24 @@ function UsedBy({ project, addon, group }: { project: string; addon: string; gro
           <span className="text-xs text-[var(--error)]">Couldn&apos;t load services</span>
         ) : services.isPending || group === undefined ? (
           <LoadingState kind="inline" />
-        ) : names.length === 0 ? (
+        ) : names.length === 0 && extra.length === 0 ? (
           <span className="text-xs text-[var(--text-secondary)]">No services in this environment yet</span>
         ) : (
           <div className="flex flex-wrap justify-end gap-1">
             {!loaded ? (
               <LoadingState kind="inline" />
-            ) : rows.some((r) => r.on) ? (
-              chips(true)
+            ) : rows.some((r) => r.on) || extra.length > 0 ? (
+              <>
+                {chips(true)}
+                {readerChips}
+              </>
             ) : (
               <span className="text-xs text-[var(--text-secondary)]">No service uses it yet</span>
             )}
           </div>
         )}
       </div>
-      {loaded && rows.some((r) => !r.on) && (
+      {loaded && rows.some((r) => !r.on && !reads.has(r.svc)) && (
         <div className="flex items-start justify-between gap-3 border-t border-[var(--border-subtle)] px-3 py-2">
           <span className="pt-1 text-xs text-[var(--text-secondary)]">Not connected</span>
           <div className="flex flex-wrap justify-end gap-1">{chips(false)}</div>

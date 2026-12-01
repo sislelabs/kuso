@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"strings"
 
 	"github.com/go-chi/chi/v5"
 	apiv1 "github.com/sislelabs/kuso/api/apiv1"
@@ -117,9 +116,7 @@ func (h *ProjectsHandler) SetEnvScopedVar(w http.ResponseWriter, r *http.Request
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
 		return
 	}
-	// A reference can name another environment's Secret, or read this one's.
-	if envConfined(ctx, project) && (wire.SecretRef != nil || strings.Contains(wire.Value, "${{") || projects.HasEnvExpansion(wire.Value)) {
-		writeErr(w, http.StatusForbidden, "forbidden: access limited to environments can set plain values only, not references")
+	if refuseConfinedValue(ctx, w, project, wire.Value, wire.SecretRef != nil) {
 		return
 	}
 	// Mask-sentinel guard (defense in depth) — same invariant the bulk

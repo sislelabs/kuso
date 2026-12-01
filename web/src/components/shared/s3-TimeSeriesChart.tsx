@@ -28,6 +28,8 @@ export interface TimeSeriesChartProps {
   points: Point[];
   domain: [number, number];
   format: (v: number) => string;
+  // Axis ticks, when a value's own text doesn't suit one.
+  formatTick?: (v: number) => string;
   ariaLabel: string;
   height?: number;
   // Lines break across gaps wider than this (missing scrapes / no traffic).
@@ -70,6 +72,7 @@ export function TimeSeriesChart({
   points,
   domain,
   format,
+  formatTick = format,
   ariaLabel,
   height = 128,
   gapMs,
@@ -116,7 +119,7 @@ export function TimeSeriesChart({
   const yTop = yTicks[yTicks.length - 1];
   // The baseline is plain 0, and a tick that rounds to the same text as the
   // one below it stays blank rather than repeating it.
-  const yLabels = useMemo(() => axisLabels(yTicks, format), [yTicks, format]);
+  const yLabels = useMemo(() => axisLabels(yTicks, formatTick), [yTicks, formatTick]);
   const left = useMemo(() => yAxisWidth(yLabels), [yLabels]);
   const plotW = Math.max(0, width - left - M.right);
 

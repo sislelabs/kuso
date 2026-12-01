@@ -7,6 +7,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -45,6 +46,14 @@ func IsEpisodicAlertKind(kind string) bool {
 	return false
 }
 
+// AlertTargetState is one target of an episodic rule.
+type AlertTargetState struct {
+	// Fired is when it last notified.
+	Fired time.Time `json:"fired"`
+	// Held: breaching, but inside the cooldown of its last notification.
+	Held bool `json:"held,omitempty"`
+}
+
 type AlertRule struct {
 	ID              string     `json:"id"`
 	Name            string     `json:"name"`
@@ -65,8 +74,11 @@ type AlertRule struct {
 	// target joining an open episode can still page.
 	FiringSince   *time.Time `json:"firingSince,omitempty"`
 	FiringTargets []string   `json:"firingTargets,omitempty"`
-	CreatedAt     time.Time  `json:"createdAt"`
-	UpdatedAt     time.Time  `json:"updatedAt"`
+	// TargetState is when each target last notified, so one service's alert
+	// doesn't hold back another's.
+	TargetState map[string]AlertTargetState `json:"-"`
+	CreatedAt   time.Time                   `json:"createdAt"`
+	UpdatedAt   time.Time                   `json:"updatedAt"`
 }
 
 var ErrAlertNotFound = errors.New("alert rule not found")
@@ -88,7 +100,7 @@ func (d *DB) CreateAlertRule(ctx context.Context, r AlertRule) error {
 
 func (d *DB) ListAlertRules(ctx context.Context) ([]AlertRule, error) {
 	rows, err := d.QueryContext(ctx, `
-		SELECT "id","name","enabled","kind",COALESCE("project",''),COALESCE("service",''),COALESCE("env",''),"query","thresholdInt","thresholdFloat","windowSeconds","severity","throttleSeconds","lastFiredAt","firingSince","firingTargets","createdAt","updatedAt"
+		SELECT "id","name","enabled","kind",COALESCE("project",''),COALESCE("service",''),COALESCE("env",''),"query","thresholdInt","thresholdFloat","windowSeconds","severity","throttleSeconds","lastFiredAt","firingSince","firingTargets","targetState","createdAt","updatedAt"
 		FROM "AlertRule"
 		ORDER BY "name" ASC`)
 	if err != nil {
@@ -101,10 +113,10 @@ func (d *DB) ListAlertRules(ctx context.Context) ([]AlertRule, error) {
 		var ti sql.NullInt64
 		var tf sql.NullFloat64
 		var lastFired, firingSince, created, updated sql.NullTime
-		var targets string
+		var targets, state string
 		if err := rows.Scan(&r.ID, &r.Name, &r.Enabled, &r.Kind, &r.Project, &r.Service, &r.Env,
 			&r.Query, &ti, &tf, &r.WindowSeconds, &r.Severity, &r.ThrottleSeconds,
-			&lastFired, &firingSince, &targets, &created, &updated); err != nil {
+			&lastFired, &firingSince, &targets, &state, &created, &updated); err != nil {
 			return nil, fmt.Errorf("scan alert rule: %w", err)
 		}
 		if ti.Valid {
@@ -125,6 +137,9 @@ func (d *DB) ListAlertRules(ctx context.Context) ([]AlertRule, error) {
 		}
 		if targets != "" {
 			r.FiringTargets = strings.Split(targets, ",")
+		}
+		if state != "" {
+			_ = json.Unmarshal([]byte(state), &r.TargetState)
 		}
 		if created.Valid {
 			r.CreatedAt = created.Time
@@ -175,7 +190,15 @@ func (d *DB) MarkAlertFired(ctx context.Context, id string, at time.Time) error 
 // SetAlertEpisode records an episodic rule's state: since=nil closes the
 // episode. lastFired=nil leaves lastFiredAt untouched (a resolution
 // keeps the last fire time so the cooldown still applies to a flap).
-func (d *DB) SetAlertEpisode(ctx context.Context, id string, since *time.Time, targets []string, lastFired *time.Time) error {
+func (d *DB) SetAlertEpisode(ctx context.Context, id string, since *time.Time, targets []string, state map[string]AlertTargetState, lastFired *time.Time) error {
+	stateArg := ""
+	if len(state) > 0 {
+		b, err := json.Marshal(state)
+		if err != nil {
+			return fmt.Errorf("set alert episode: %w", err)
+		}
+		stateArg = string(b)
+	}
 	var sinceArg, lastArg any
 	if since != nil {
 		sinceArg = since.UTC()
@@ -186,9 +209,9 @@ func (d *DB) SetAlertEpisode(ctx context.Context, id string, since *time.Time, t
 	_, err := d.ExecContext(ctx, `
 		UPDATE "AlertRule"
 		SET "firingSince" = $1, "firingTargets" = $2,
-		    "lastFiredAt" = COALESCE($3, "lastFiredAt"), "updatedAt" = CURRENT_TIMESTAMP
+		    "lastFiredAt" = COALESCE($3, "lastFiredAt"), "targetState" = $5, "updatedAt" = CURRENT_TIMESTAMP
 		WHERE "id" = $4`,
-		sinceArg, strings.Join(targets, ","), lastArg, id)
+		sinceArg, strings.Join(targets, ","), lastArg, id, stateArg)
 	if err != nil {
 		return fmt.Errorf("set alert episode: %w", err)
 	}
@@ -203,6 +226,7 @@ func (d *DB) UpdateAlertRule(ctx context.Context, r AlertRule) error {
 		UPDATE "AlertRule" SET
 		  "firingSince" = CASE WHEN "kind" = $3 AND COALESCE("project",'') = $4 AND COALESCE("service",'') = $5 AND COALESCE("env",'') = $6 THEN "firingSince" END,
 		  "firingTargets" = CASE WHEN "kind" = $3 AND COALESCE("project",'') = $4 AND COALESCE("service",'') = $5 AND COALESCE("env",'') = $6 THEN "firingTargets" ELSE '' END,
+		  "targetState" = CASE WHEN "kind" = $3 AND COALESCE("project",'') = $4 AND COALESCE("service",'') = $5 AND COALESCE("env",'') = $6 THEN "targetState" ELSE '' END,
 		  "name" = $2, "kind" = $3, "project" = $4, "service" = $5, "env" = $6, "query" = $7,
 		  "thresholdInt" = $8, "thresholdFloat" = $9, "windowSeconds" = $10, "severity" = $11,
 		  "throttleSeconds" = $12, "updatedAt" = CURRENT_TIMESTAMP

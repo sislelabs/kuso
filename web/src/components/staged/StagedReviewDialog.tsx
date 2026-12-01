@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { serviceBlast, volumesBlast } from "@/lib/blast-radius";
+import { stopsFirst } from "@/lib/rollout-gap";
 import { getService, listBuilds } from "@/features/services/api";
 import { buildsQueryKey, serviceQueryKey } from "@/features/services/hooks";
 import { buildTriggerMessage } from "@/features/services/buildTrigger";
@@ -198,7 +199,7 @@ export function StagedReviewDialog({
         } else {
           ok++;
           // "Deployed" waits for the new pods, not the request.
-          if (snap) trackRollout(snap, { label: service, qc });
+          if (snap) trackRollout(snap, { label: service, qc, ...(svcPlan ? { stopsFirst: stopsFirst(svcPlan.target.volumes) } : {}) });
         }
         setPhase((p) => ({ ...p, [service]: errCount ? "failed" : "done" }));
       } catch (e) {
@@ -379,7 +380,7 @@ export function StagedReviewDialog({
                           note={
                             plan.builds && isSourcePatchField(f)
                               ? "Applying starts a build from it; the running pods change when that build deploys."
-                              : (f === "volumes" ? volumesBlast(plan.baseline.volumes, plan.target.volumes) : serviceBlast(f))?.message
+                              : (f === "volumes" ? volumesBlast(plan.baseline.volumes, plan.target.volumes) : serviceBlast(f, stopsFirst(plan.target.volumes)))?.message
                           }
                           check={check && <HealthcheckCheckLine check={check} />}
                           error={errors.settings}
@@ -415,7 +416,8 @@ export function StagedReviewDialog({
             <CircleAlert className="mt-px h-3.5 w-3.5 shrink-0 text-[var(--error)]" aria-hidden />
             <p>
               The health check path failed its last test on {failingChecks.join(", ")}. New pods won&apos;t become
-              ready and the rollout stalls while the previous version keeps serving. Settings apply to every
+              ready and the rollout stalls: the previous version keeps serving, or, for a service with a disk of its
+              own, nothing does. Settings apply to every
               environment of the service at once; there&apos;s no staging-only deploy for them.
             </p>
           </div>

@@ -259,6 +259,21 @@ export function useStagedService(project: string, service: string): StagedServic
   );
 }
 
+const REVIEW_EVENT = "kuso:staged-review";
+
+// requestStagedReview opens the project's review dialog, wherever its bar is.
+export function requestStagedReview(project: string) {
+  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent<string>(REVIEW_EVENT, { detail: project }));
+}
+
+export function onStagedReviewRequest(project: string, open: () => void): () => void {
+  const onEvent = (e: Event) => {
+    if (e instanceof CustomEvent && e.detail === project) open();
+  };
+  window.addEventListener(REVIEW_EVENT, onEvent);
+  return () => window.removeEventListener(REVIEW_EVENT, onEvent);
+}
+
 // Test hook: reset module state between cases.
 export function __resetStagedForTests() {
   state = EMPTY;

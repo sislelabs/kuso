@@ -351,7 +351,7 @@ export function AlertRuleDialog({
                 <DurationInput label="Window" value={form.window} onChange={(v) => set("window", v)} />
               </Field>
             )}
-            <Field label="Throttle" hint="Minimum gap between two alerts">
+            <Field label="Throttle" hint="Minimum gap between two alerts for the same service">
               <DurationInput label="Throttle" value={form.throttle} onChange={(v) => set("throttle", v)} />
             </Field>
             <Field label="Severity">

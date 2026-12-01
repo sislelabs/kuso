@@ -1548,7 +1548,7 @@ func (s *Service) DeleteWith(ctx context.Context, project, name string, opts Del
 			s.unsubscribeFromAddon(ctx, ns, project, ShortName(project, fqn)),
 			s.refreshEnvSecretsScoped(ctx, project, cr.Labels[kube.LabelEnv], nil, map[string]bool{connSecretName(fqn): true}))
 	}); err != nil {
-		unsubErr = fmt.Errorf("%w: addon deleted, but not yet removed from every env: %w", ErrEnvRefresh, err)
+		unsubErr = fmt.Errorf("addon deleted, but not yet removed from every env: %w", err)
 	}
 	if purgeErr != nil {
 		return errors.Join(fmt.Errorf("%w: the addon is deleted and part of its data is still there; purge it again: %w", ErrPurgeIncomplete, purgeErr), unsubErr)

@@ -148,6 +148,40 @@ func (d *LogDB) SearchHTTPRequests(ctx context.Context, q HTTPRequestQuery) ([]H
 	return out, nil
 }
 
+// CountServerErrors counts an env's 5xx answers since start, by the start of
+// the step (unix seconds) they fall in.
+func (d *LogDB) CountServerErrors(ctx context.Context, project, service, env string, start time.Time, step time.Duration) (map[int64]int, error) {
+	out := map[int64]int{}
+	sec := int64(step.Seconds())
+	if sec < 1 {
+		return out, nil
+	}
+	err := d.withLogQueryTimeout(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `
+			SELECT (FLOOR(EXTRACT(EPOCH FROM "ts") / $5) * $5)::bigint, COUNT(*)
+			FROM "HttpRequest"
+			WHERE "project" = $1 AND "service" = $2 AND "env" = $3 AND "ts" >= $4 AND "status" >= 500
+			GROUP BY 1`, project, service, env, start.UTC(), sec)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var at int64
+			var n int
+			if err := rows.Scan(&at, &n); err != nil {
+				return err
+			}
+			out[at] = n
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("count server errors: %w", err)
+	}
+	return out, nil
+}
+
 // HTTPRequestStorage returns the bytes the live rows hold and what one row
 // costs, indexes included. The table doesn't shrink after a DELETE, so the
 // on-disk size can't be what the budget compares against.

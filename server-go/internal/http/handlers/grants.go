@@ -445,13 +445,14 @@ func (h *GrantsHandler) AddGrant(w http.ResponseWriter, r *http.Request) {
 	if !h.requireProjectGrant(w, r, project, body.UserID, body.Role) {
 		return
 	}
+	// No session is ended: what a user may do in a project is read from
+	// the grants on every request, and the DB call drops the cached copy.
 	id, err := h.DB.SetProjectGrant(ctx, project, body.UserID, body.GroupID, body.Role, body.Environments)
 	if err != nil {
 		h.Logger.Error("add project grant", "project", project, "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal")
 		return
 	}
-	h.invalidateGrantee(ctx, body.UserID, body.GroupID, "project.grant.add", actingUserID(r))
 	h.auditGrant(ctx, "project.grant.add", "project",
 		fmt.Sprintf("granted %s access to project %q with role %q, %s (grant id=%s)",
 			granteeForAudit(body.UserID, body.GroupID), project, roleForAudit(string(body.Role)), limitForAudit(body.Environments), id))
@@ -489,8 +490,7 @@ func (h *GrantsHandler) RemoveGrant(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := grantsCtx(r)
 	defer cancel()
-	// Capture the grantee before deletion so we can invalidate their
-	// tokens (the lost access must take effect immediately).
+	// The grantee, before the row that names it is gone.
 	grantID := chi.URLParam(r, "grantId")
 	project := chi.URLParam(r, "project")
 	var userID, groupID string
@@ -517,30 +517,8 @@ func (h *GrantsHandler) RemoveGrant(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "internal")
 		return
 	}
-	h.invalidateGrantee(ctx, userID, groupID, "project.grant.remove", actingUserID(r))
 	h.auditGrant(ctx, "project.grant.remove", "project",
 		fmt.Sprintf("revoked %s access to project %q (grant id=%s)",
 			granteeForAudit(userID, groupID), project, grantID))
 	w.WriteHeader(http.StatusNoContent)
-}
-
-// invalidateGrantee bumps token watermarks for whichever principal a
-// grant change touched, so the access change is immediate. actingUser
-// is spared the group-path invalidation so an admin granting a group
-// they're in access to a project doesn't log themselves out (their own
-// project access re-resolves fresh per-request). The user-path is a
-// single explicit principal, so it's left as-is — if an admin changes a
-// grant targeting their OWN user, the reissue-on-next-login is expected.
-func (h *GrantsHandler) invalidateGrantee(ctx context.Context, userID, groupID, reason, actingUser string) {
-	if userID != "" {
-		if err := h.DB.InvalidateUserTokens(ctx, userID, reason, time.Now()); err != nil {
-			h.Logger.Warn("grant change: invalidate user tokens", "user", userID, "err", err)
-		}
-		return
-	}
-	if groupID != "" {
-		if _, err := h.DB.InvalidateUsersByGroup(ctx, groupID, reason, actingUser); err != nil {
-			h.Logger.Warn("grant change: invalidate group tokens", "group", groupID, "err", err)
-		}
-	}
 }

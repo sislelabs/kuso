@@ -29,6 +29,7 @@ const OP_LABEL: Record<string, string> = {
   "service.subscribedAddons": "Addons changed",
   "service.domains": "Domains changed",
   "service.rename": "Renamed",
+  "service.servingRevert": "Back to the serving config",
   "environment.create": "Environment created",
   "environment.domains": "Domains changed",
   "environment.overrides": "Variables changed",
@@ -97,7 +98,7 @@ export function describeRevision(rev: Revision): RevisionView {
     const noun = op.endsWith("domains") ? "domain" : op.endsWith("subscribedAddons") ? "addon" : "key";
     detail = plural(items.length, noun);
   } else if (summary && summary !== "patch") {
-    detail = summary.replace(ENV_PREFIX, "");
+    detail = summary.replace(ENV_PREFIX, "").replace(/^back to the serving config(: )?/, "");
   }
   // Unparseable snapshots are treated as informational server-side too.
   return { label, detail, revertable: p !== null && !p.informational };

@@ -244,6 +244,10 @@ type timeseriesResponse struct {
 	// trafficOK, trafficIdle, trafficNever, trafficUnscraped,
 	// trafficUnavailable.
 	Traffic string `json:"traffic"`
+	// Totals over the whole range; nil when Prometheus didn't answer.
+	Totals *trafficTotals `json:"totals,omitempty"`
+	// P95FloorMs: a p95 at or under it means "faster than this".
+	P95FloorMs int `json:"p95FloorMs"`
 }
 
 const (
@@ -347,6 +351,10 @@ func (h *KubernetesHandler) EnvTimeseries(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
+	envCR, err := h.Kube.GetKusoEnvironment(tsCtx, envNS, envName)
+	if err != nil {
+		envCR = nil
+	}
 	rangeStr := r.URL.Query().Get("range")
 	if rangeStr == "" {
 		rangeStr = "1h"
@@ -382,10 +390,7 @@ func (h *KubernetesHandler) EnvTimeseries(w http.ResponseWriter, r *http.Request
 		"requests": fmt.Sprintf(
 			`sum(rate(traefik_service_requests_total{service=~"%s"}[%s]))`, matcher, win),
 		// 5xx error rate as a fraction of all requests
-		"errors": fmt.Sprintf(
-			`(sum(rate(traefik_service_requests_total{service=~"%s",code=~"5.."}[%s])) or vector(0)) `+
-				`/ clamp_min(sum(rate(traefik_service_requests_total{service=~"%s"}[%s])), 1)`,
-			matcher, win, matcher, win),
+		"errors": errorRateQuery(matcher, win),
 		// p95 latency in ms
 		"p95ms": fmt.Sprintf(
 			`1000 * histogram_quantile(0.95, sum by (le) (rate(traefik_service_request_duration_seconds_bucket{service=~"%s"}[%s])))`,
@@ -416,6 +421,19 @@ func (h *KubernetesHandler) EnvTimeseries(w http.ResponseWriter, r *http.Request
 			continue
 		}
 		out.Series[name] = points
+	}
+	out.P95FloorMs = firstBucketMs
+	if totals, terr := envTrafficTotals(ctx, matcher, dur); terr == nil {
+		out.Totals = &totals
+	}
+	if stepDur, serr := time.ParseDuration(stepStr); serr == nil && stepDur >= time.Second {
+		logged, lerr := h.loggedErrors(ctx, envCR, start, stepDur)
+		if lerr != nil && h.Logger != nil {
+			h.Logger.Warn("timeseries: request log", "env", envName, "err", lerr)
+		}
+		if winDur, werr := time.ParseDuration(win); werr == nil && len(logged) > 0 {
+			out.Series["requests"], out.Series["errors"] = addUnroutedErrors(out.Series["requests"], out.Series["errors"], out.Totals, logged, stepDur, winDur)
+		}
 	}
 	out.Traffic = classifyTraffic(ctx, matcher, out.Series["requests"], requestsErr)
 	writeJSON(w, http.StatusOK, out)
