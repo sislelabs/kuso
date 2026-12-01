@@ -181,7 +181,7 @@ export function StagedReviewDialog({
         // Refetch before un-staging so the editors re-seed from the new
         // deployed values instead of flashing the old ones.
         await refreshServiceQueries(qc, project, service);
-        clearApplied(project, service, { env: out.appliedEnv, settings: out.settingsApplied });
+        clearApplied(project, service, { sent: current, env: out.appliedEnv, settings: out.settingsApplied });
         if (out.build?.ok) {
           void qc.invalidateQueries({ queryKey: buildsQueryKey(project, service) });
           toast.success(buildTriggerMessage(out.build.result, `Build started for ${service}`, service));

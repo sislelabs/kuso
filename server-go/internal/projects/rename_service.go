@@ -684,7 +684,28 @@ func (r *rename) removeOld(ctx context.Context, st *renameState) error {
 			break
 		}
 	}
+	// What the old name's earlier values were; its revisions stay with it.
+	if err := r.removeVarHistory(ctx); err != nil {
+		orphans = errors.Join(orphans, err)
+	}
 	return orphans
+}
+
+func (r *rename) removeVarHistory(ctx context.Context) error {
+	if r.s.Kube.Clientset == nil {
+		return nil
+	}
+	sec, err := r.s.Kube.GetOwnedSecret(ctx, r.ns, r.project, kube.VarHistorySecretName(r.project, r.oldN))
+	if apierrors.IsNotFound(err) || errors.Is(err, kube.ErrNotOwned) {
+		return nil
+	}
+	if err == nil {
+		err = r.s.Kube.Clientset.CoreV1().Secrets(r.ns).Delete(ctx, sec.Name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &sec.UID}})
+	}
+	if err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("remove variable history: %w", err)
+	}
+	return nil
 }
 
 func (r *rename) removeEnv(ctx context.Context, st *renameState, old *kube.KusoEnvironment) error {

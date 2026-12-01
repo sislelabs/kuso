@@ -520,6 +520,24 @@ func applyVarSpecs(vars []kube.KusoEnvVar, want map[string]varState, names []str
 	return out
 }
 
+// sameVarSpecs refuses an undo whose variables no longer are what it read.
+func sameVarSpecs(vars []kube.KusoEnvVar, cur map[string]varState, names []string) error {
+	var moved []string
+	for _, name := range names {
+		var live *kube.KusoEnvVar
+		if i := slices.IndexFunc(vars, func(e kube.KusoEnvVar) bool { return e.Name == name }); i >= 0 {
+			live = &vars[i]
+		}
+		if !reflect.DeepEqual(live, cur[name].Spec) {
+			moved = append(moved, name)
+		}
+	}
+	if len(moved) > 0 {
+		return fmt.Errorf("%w: %s changed meanwhile; undo it by hand", ErrConflict, strings.Join(moved, ", "))
+	}
+	return nil
+}
+
 func (s *Service) applyServiceVarUndo(ctx context.Context, u *VarUndo, names []string, cur map[string]varState) error {
 	ctx, rev := s.beginRevision(ctx)
 	changed := changedFields{}
@@ -534,7 +552,7 @@ func (s *Service) applyServiceVarUndo(ctx context.Context, u *VarUndo, names []s
 		}
 	}
 	if changed.SecretsRev != "" {
-		if err := s.writeManagedSecretKeys(ctx, u, names); err != nil {
+		if err := s.writeManagedSecretKeys(ctx, u, cur, names); err != nil {
 			return err
 		}
 	}
@@ -549,6 +567,11 @@ func (s *Service) applyServiceVarUndo(ctx context.Context, u *VarUndo, names []s
 	}
 	if changed.EnvVars {
 		svc, err = s.updateOwnedServiceWithRetry(ctx, u.ns, u.project, u.service, func(svc *kube.KusoService) error {
+			// Again, against what is being replaced: another replica may have
+			// written since.
+			if err := sameVarSpecs(svc.Spec.EnvVars, cur, names); err != nil {
+				return err
+			}
 			svc.Spec.EnvVars = applyVarSpecs(svc.Spec.EnvVars, u.want, names)
 			markPropagation(svc, changedFields{EnvVars: true})
 			return nil
@@ -578,6 +601,9 @@ func (s *Service) applyEnvVarUndo(ctx context.Context, u *VarUndo, names []strin
 	crName := envCRNameFor(u.project, u.service, u.env)
 	removed := false
 	updated, err := s.updateOwnedEnvWithRetry(ctx, u.ns, u.project, crName, func(env *kube.KusoEnvironment) error {
+		if err := sameVarSpecs(env.Spec.EnvVars, cur, names); err != nil {
+			return err
+		}
 		env.Spec.EnvVars = applyVarSpecs(env.Spec.EnvVars, u.want, names)
 		for _, name := range names {
 			env.Spec.EnvOverrides = slices.DeleteFunc(env.Spec.EnvOverrides, func(n string) bool { return n == name })
@@ -628,15 +654,66 @@ func (s *Service) reinheritServiceVars(ctx context.Context, ns, project, service
 	return s.propagateChangedToEnvs(ctx, ns, project, service, svc, changedFields{EnvVars: true})
 }
 
-func (s *Service) writeManagedSecretKeys(ctx context.Context, u *VarUndo, names []string) error {
-	for _, name := range names {
-		if want := u.want[name].Secret; want != nil {
-			if err := s.upsertManagedSecretKey(ctx, u.ns, u.project, shortServiceName(u.project, u.service), name, *want); err != nil {
-				return err
+// writeManagedSecretKeys puts the Secret's share of an undo back in one write,
+// provided the keys still hold what the undo read.
+func (s *Service) writeManagedSecretKeys(ctx context.Context, u *VarUndo, cur map[string]varState, names []string) error {
+	service := shortServiceName(u.project, u.service)
+	name := kube.ServiceSecretName(u.project, service)
+	secrets := s.Kube.Clientset.CoreV1().Secrets(u.ns)
+	return retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+		sec, err := secrets.Get(ctx, name, metav1.GetOptions{})
+		missing := apierrors.IsNotFound(err)
+		if missing {
+			sec = &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: u.ns, Labels: map[string]string{
+					kube.ManagedByLabel: "kuso-server", kube.LabelProject: u.project, kube.LabelService: service,
+				}},
+				Type: corev1.SecretTypeOpaque,
 			}
-		} else if _, err := s.removeManagedSecretKey(ctx, u.ns, u.project, shortServiceName(u.project, u.service), name); err != nil {
-			return err
+		} else if err != nil {
+			return fmt.Errorf("read secret %s: %w", name, err)
 		}
-	}
-	return nil
+		if sec.Data == nil {
+			sec.Data = map[string][]byte{}
+		}
+		var moved []string
+		changed := false
+		for _, n := range names {
+			have, ok := sec.Data[n]
+			if was := cur[n].Secret; ok != (was != nil) || (ok && string(have) != *was) {
+				moved = append(moved, n)
+				continue
+			}
+			want := u.want[n].Secret
+			switch {
+			case want != nil && (!ok || string(have) != *want):
+				sec.Data[n], changed = []byte(*want), true
+			case want == nil && ok:
+				delete(sec.Data, n)
+				changed = true
+			}
+		}
+		switch {
+		case len(moved) > 0:
+			return fmt.Errorf("%w: %s changed meanwhile; undo it by hand", ErrConflict, strings.Join(moved, ", "))
+		case !changed:
+			return nil
+		case missing:
+			_, err = secrets.Create(ctx, sec, metav1.CreateOptions{})
+			if apierrors.IsAlreadyExists(err) {
+				return apierrors.NewConflict(corev1.Resource("secrets"), name, err)
+			}
+		case len(sec.Data) == 0:
+			err = secrets.Delete(ctx, name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &sec.UID, ResourceVersion: &sec.ResourceVersion}})
+			if apierrors.IsNotFound(err) {
+				err = nil
+			}
+		default:
+			_, err = secrets.Update(ctx, sec, metav1.UpdateOptions{})
+		}
+		if err != nil {
+			return fmt.Errorf("write secret %s: %w", name, err)
+		}
+		return nil
+	})
 }

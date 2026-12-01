@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -17,6 +18,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
+	"kuso/server/internal/addonop"
 	"kuso/server/internal/addons"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/releaserun"
@@ -298,6 +300,37 @@ func (c *Cloner) tryAcquireSeed(cloneFQN string) bool {
 	}
 	c.seedInFlight[cloneFQN] = true
 	return true
+}
+
+// holdClone takes a clone for seeding or migrating across replicas, on top of
+// tryAcquireSeed. release frees the in-process flag too. A seed that this
+// server's shutdown cut off is left marked for ResumeAbandonedSeeds.
+func (c *Cloner) holdClone(ctx context.Context, ns, cloneFQN string) (_ context.Context, release func(), ok bool) {
+	if !c.tryAcquireSeed(cloneFQN) {
+		return ctx, nil, false
+	}
+	if c.Kube == nil || c.Kube.Clientset == nil {
+		return ctx, func() { c.releaseSeed(cloneFQN) }, true
+	}
+	lock, err := addonop.For(c.Kube).Lock(ctx, ns, cloneFQN, addonop.Restore, addonop.KeepTTL)
+	if err != nil {
+		c.releaseSeed(cloneFQN)
+		if !errors.Is(err, addonop.ErrBusy) {
+			c.Logger.Warn("preview db: lock clone", "clone", cloneFQN, "ns", ns, "err", err)
+		}
+		return ctx, nil, false
+	}
+	outer := ctx
+	ctx, stop := lock.Keep(lock.Holding(ctx))
+	return ctx, func() {
+		stop()
+		if outer.Err() != nil || c.BaseCtx.Err() != nil {
+			lock.Abandon(outer)
+		} else {
+			lock.Release(outer)
+		}
+		c.releaseSeed(cloneFQN)
+	}, true
 }
 
 func (c *Cloner) releaseSeed(cloneFQN string) {

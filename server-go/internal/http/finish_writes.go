@@ -27,13 +27,14 @@ func finishWrites(next http.Handler) http.Handler {
 }
 
 // mutates excludes reads sent as POST, where leaving is how a caller cancels,
-// and proxied addon UIs, whose requests aren't kuso's.
+// proxied addon UIs, whose requests aren't kuso's, and MCP calls: the API
+// request a tool makes comes through here itself.
 func mutates(r *http.Request) bool {
 	switch r.Method {
 	case http.MethodGet, http.MethodHead, http.MethodOptions:
 		return false
 	}
 	p := r.URL.Path
-	return !isStreamingPath(p) && !strings.HasSuffix(p, "/sql/query") &&
+	return !isStreamingPath(p) && p != "/mcp" && !strings.HasSuffix(p, "/sql/query") &&
 		!strings.HasSuffix(p, "/export") && !strings.Contains(p, "/webui")
 }

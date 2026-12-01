@@ -258,3 +258,39 @@ func TestJobName(t *testing.T) {
 		t.Errorf("%q %q", a, b)
 	}
 }
+
+// A long operation holds its lock for as long as its server lives.
+func TestLock_AbandonIsFound(t *testing.T) {
+	ctx := context.Background()
+	g, _ := guard(nil)
+	l, err := g.Lock(ctx, ns, "shop-db", Restore, KeepTTL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, stop := l.Keep(ctx)
+	if gone, _ := g.Abandoned(ctx, ns, "shop-db", Restore); gone {
+		t.Fatal("a held lock counts as abandoned")
+	}
+	if err := l.setUntil(ctx, time.Now().Add(KeepTTL)); err != nil {
+		t.Fatalf("renew: %v", err)
+	}
+	stop()
+	if kept.Err() == nil {
+		t.Error("the context outlived the lock")
+	}
+	l.Abandon(ctx)
+	if gone, err := g.Abandoned(ctx, ns, "shop-db", Restore); !gone || err != nil {
+		t.Errorf("abandoned = %t, %v", gone, err)
+	}
+	if gone, _ := g.Abandoned(ctx, ns, "shop-db", Image); gone {
+		t.Error("abandoned as another operation")
+	}
+	again, err := g.Lock(ctx, ns, "shop-db", Restore, KeepTTL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again.Release(ctx)
+	if gone, _ := g.Abandoned(ctx, ns, "shop-db", Restore); gone {
+		t.Error("a finished one counts as abandoned")
+	}
+}
