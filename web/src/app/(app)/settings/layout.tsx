@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { SettingsGate } from "@/components/settings/SettingsGate";
 import { SettingsMobileSwitcher, SettingsSidebar } from "@/components/settings/SettingsNav";
 
 // Persistent settings chrome: grouped, searchable sidebar on lg+, a
@@ -14,7 +15,7 @@ export default function SettingsLayout({ children }: { children: ReactNode }) {
       </aside>
       <div className="min-w-0 flex-1">
         <SettingsMobileSwitcher />
-        {children}
+        <SettingsGate>{children}</SettingsGate>
       </div>
     </div>
   );

@@ -305,6 +305,7 @@ function IncidentDetail({ id }: { id: string }) {
               size="sm"
               variant="outline"
               disabled={busy || !comment.trim()}
+              disabledReason={busy ? undefined : "Write a reply first"}
               onClick={() =>
                 feedback.mutate(
                   { id, body: { text: comment.trim() } },

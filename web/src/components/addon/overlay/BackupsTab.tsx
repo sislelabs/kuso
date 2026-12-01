@@ -88,12 +88,14 @@ function DownloadBackupButton({
   kind?: string;
 }) {
   const [busy, setBusy] = useState(false);
+  const canDownload = useCanOnProject(project, Perms.SecretsRead);
   if (kind !== "postgres" && kind !== "s3" && kind !== "minio") return null;
   return (
     <Button
       size="sm"
       variant="outline"
-      disabled={busy}
+      disabled={busy || !canDownload}
+      disabledReason={canDownload ? undefined : "Requires admin access on this project"}
       title="Dump the database right now and save it to this computer. Doesn't need S3."
       onClick={async () => {
         setBusy(true);

@@ -149,7 +149,7 @@ export function DrainEditForm({
         <Button size="sm" variant="ghost" type="button" onClick={onDone} disabled={update.isPending}>
           Cancel
         </Button>
-        <Button size="sm" type="submit" disabled={!f.url.trim() || update.isPending}>
+        <Button size="sm" type="submit" disabled={!f.url.trim() || update.isPending} disabledReason={update.isPending ? undefined : "Enter a URL"}>
           {update.isPending ? "Saving…" : "Save drain"}
         </Button>
       </div>

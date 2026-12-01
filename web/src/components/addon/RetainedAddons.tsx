@@ -97,7 +97,7 @@ function RetainedRow({ project, item, onDone }: { project: string; item: Retaine
                 />
               </Labeled>
             )}
-            <Button type="submit" size="sm" disabled={!ready || back.isPending}>
+            <Button type="submit" size="sm" disabled={!ready || back.isPending} disabledReason={back.isPending ? undefined : confirm !== item.name ? "Type the name to confirm" : "Enter the engine version"}>
               {back.isPending ? "Bringing back…" : "Bring back"}
             </Button>
           </div>

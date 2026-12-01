@@ -472,7 +472,7 @@ function CronCreateForm({
         <Button size="sm" variant="ghost" onClick={onClose} type="button" disabled={create.isPending}>
           Cancel
         </Button>
-        <Button size="sm" type="submit" disabled={submitDisabled}>
+        <Button size="sm" type="submit" disabled={submitDisabled} disabledReason={create.isPending ? undefined : !name.trim() ? "Enter a name" : !schedule.trim() ? "Enter a schedule" : "Enter a command"}>
           {create.isPending ? "Creating…" : "Create cron"}
         </Button>
       </div>

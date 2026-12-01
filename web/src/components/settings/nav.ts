@@ -86,6 +86,15 @@ export const SETTINGS_NAV: SettingsNavItem[] = [
   { href: "/settings/tokens", title: "API tokens", description: "Personal access tokens for the CLI and scripts.", icon: KeyRound, group: "you", keywords: "pat bearer cli script automation token" },
 ];
 
+// The nav item whose permission the session lacks, for the page at pathname.
+// Activity answers project members too, through its project filter.
+export function settingsPageBlocked(pathname: string, permissions: readonly string[]): SettingsNavItem | undefined {
+  const path = pathname.replace(/\/+$/, "");
+  const item = SETTINGS_NAV.find((i) => i.href === path);
+  if (!item?.perm || item.href === "/settings/activity") return undefined;
+  return permissions.includes(item.perm) ? undefined : item;
+}
+
 // Cheap relevance: title prefix beats title contains beats description
 // beats keywords. Returns 0 for no match. Substring matching only.
 export function scoreSettingsItem(item: SettingsNavItem, query: string): number {

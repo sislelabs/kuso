@@ -1866,6 +1866,7 @@ function NewKeyForm({ onCreated }: { onCreated: (k: SSHKey) => void }) {
       <Button
         size="sm"
         disabled={!name.trim() || create.isPending || (advanced && (!publicKey.trim() || !privateKey.trim()))}
+        disabledReason={create.isPending ? undefined : !name.trim() ? "Enter a key name" : "Paste both keys"}
         onClick={() => create.mutate()}
       >
         {create.isPending ? "Creating…" : advanced ? "Save key" : "Generate"}

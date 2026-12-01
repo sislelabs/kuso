@@ -350,7 +350,7 @@ export function PasteEnvDialog({
           </p>
         )}
         <DialogFooter>
-          <Button size="sm" disabled={!text.trim()} onClick={() => setError(onApply(text))}>
+          <Button size="sm" disabled={!text.trim()} disabledReason={"Paste some variables first"} onClick={() => setError(onApply(text))}>
             Stage variables
           </Button>
         </DialogFooter>

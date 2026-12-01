@@ -86,6 +86,7 @@ export function AddServiceView() {
   // An image, or a worker's command, picks code that runs with the
   // service's secrets; the server takes the project admin role for it.
   const canExec = useCanOnProject(project, Perms.SecretsRead);
+  const canCreate = useCanOnProject(project, Perms.ServicesWrite);
 
   // "repo" builds from git; "image" deploys a pre-built OCI image (no
   // build, no GitHub App), so an install without the App can still get
@@ -380,6 +381,7 @@ export function AddServiceView() {
 
   const submitLabel = submitting ? "Creating…" : "Create & deploy";
   const submitDisabled =
+    !canCreate ||
     submitting ||
     (willBuild && detection.state === "detecting") ||
     // The server hard-rejects a worker with no fromService.
@@ -634,13 +636,13 @@ export function AddServiceView() {
                   variant="secondary"
                   onMouseDown={keepFocus}
                   onClick={() => void onAdd(false)}
-                  disabled={submitDisabled}
+                  disabled={submitDisabled} disabledReason={canCreate ? undefined : "Requires editor access on this project"}
                   title="Create the service without building it. Add variables or addons, then deploy from the Deployments tab."
                   className="h-9 px-4"
                 >
                   Create without deploying
                 </Button>
-                <Button type="button" onMouseDown={keepFocus} onClick={() => void onAdd()} disabled={submitDisabled} className="h-9 px-4">
+                <Button type="button" onMouseDown={keepFocus} onClick={() => void onAdd()} disabled={submitDisabled} disabledReason={canCreate ? undefined : "Requires editor access on this project"} className="h-9 px-4">
                   {detection.state === "detecting" ? (
                     <Loader2 className="h-4 w-4 motion-safe:animate-spin" />
                   ) : (
@@ -944,14 +946,14 @@ export function AddServiceView() {
                         variant="secondary"
                         onMouseDown={keepFocus}
                   onClick={() => void onAdd(false)}
-                        disabled={submitDisabled}
+                        disabled={submitDisabled} disabledReason={canCreate ? undefined : "Requires editor access on this project"}
                         title="Create the service without building it. Add variables or addons, then deploy from the Deployments tab."
                         className="h-9 px-4"
                       >
                         Create without deploying
                       </Button>
                     )}
-                    <Button type="button" onMouseDown={keepFocus} onClick={() => void onAdd()} disabled={submitDisabled} className="h-9 px-4">
+                    <Button type="button" onMouseDown={keepFocus} onClick={() => void onAdd()} disabled={submitDisabled} disabledReason={canCreate ? undefined : "Requires editor access on this project"} className="h-9 px-4">
                       <Rocket className="h-4 w-4" />
                       {submitLabel}
                     </Button>
