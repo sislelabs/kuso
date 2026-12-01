@@ -57,6 +57,10 @@ s3_fetch() { # src dst
   elif [ -n "${BACKUP_ENCRYPTION_KEY:-}" ]; then
     unverified "$1 is NOT encrypted, but this addon encrypts its backups (a dump from before encryption, or one replaced in the bucket)"
   fi
+  # psql and mysql apply a truncated dump up to where it stops.
+  if ! gunzip -t "$2"; then
+    echo "==> $1 is damaged or truncated; aborting before touching the database" >&2; exit 1
+  fi
 }
 ` + verifyManifestShell
 
@@ -246,6 +250,15 @@ strip_preamble_gucs() {
 // so a row or function body that happens to read "GRANT ..." survives.
 const pgOwnershipFilterShell = `
 pg_ownership_filter() {
+  # A drill runs on the live server: no roles or role settings from the dump.
+  if [ "${RESTORE_NO_GLOBALS:-}" = "1" ]; then
+    awk '
+      copy { print; if ($0 == "\\.") copy = 0; next }
+      /^COPY .* FROM stdin;$/ { copy = 1; print; next }
+      /^DO \$kuso_globals\$ .*; -- kuso-globals$/ { next }
+      { print }'
+    return
+  fi
   if [ "${RESTORE_STRIP_OWNERSHIP:-}" != "1" ]; then cat; return; fi
   echo "==> restoring into another addon: dropping the source's ownership and grants" >&2
   awk '
