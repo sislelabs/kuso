@@ -253,7 +253,9 @@ function UsedBy({
         <h2 className="shrink-0 text-sm font-medium text-[var(--text-primary)]">Used by</h2>
         {services.isError ? (
           <span className="text-xs text-[var(--error)]">Couldn&apos;t load services</span>
-        ) : services.isPending || group === undefined ? (
+        ) : envs.isError ? (
+          <span className="text-xs text-[var(--error)]">Couldn&apos;t load environments</span>
+        ) : services.isPending || envs.isPending || group === undefined ? (
           <LoadingState kind="inline" />
         ) : names.length === 0 && extra.length === 0 ? (
           <span className="text-xs text-[var(--text-secondary)]">No services in this environment yet</span>
