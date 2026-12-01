@@ -55,7 +55,7 @@ func (h *KubernetesHandler) ProjectTop(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := kubeCtx(r)
 	defer cancel()
 	env := r.URL.Query().Get("env")
-	if !requireEnvScope(ctx, w, envLabelTarget(h.Kube, h.Namespace, project, env)) {
+	if !requireEnvScope(ctx, w, project, envLabelTarget(h.Kube, h.Namespace, project, env)) {
 		return
 	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleViewer) {

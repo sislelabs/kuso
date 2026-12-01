@@ -73,7 +73,7 @@ func TestEnvScopedTokenKid(t *testing.T) {
 		t.Errorf("kid %q would verify on a server without environments", kid)
 	}
 	c, err := iss.Verify(tok)
-	if err != nil || !c.EnvLimited() || len(c.Permissions) != 0 {
+	if err != nil || !c.EnvLimited("a") || len(c.Permissions) != 0 {
 		t.Fatalf("env-scoped token: %+v, %v", c, err)
 	}
 	for _, forged := range []struct {
@@ -93,12 +93,12 @@ func TestEnvScopedTokenKid(t *testing.T) {
 		}
 	}
 	ticket, _ := iss.SignWSTicket(*c, "/ws/projects/a/services/s/logs")
-	if tc, err := iss.Verify(ticket); err != nil || !tc.EnvLimited() {
+	if tc, err := iss.Verify(ticket); err != nil || !tc.EnvLimited("a") {
 		t.Errorf("ticket lost the environments: %+v, %v", tc, err)
 	}
 	next, _ := NewIssuer("next-secret", 0)
 	next.SetPreviousSecrets([]string{"test-secret"})
-	if rc, err := next.Verify(tok); err != nil || !rc.EnvLimited() {
+	if rc, err := next.Verify(tok); err != nil || !rc.EnvLimited("a") {
 		t.Errorf("after secret rotation: %+v, %v", rc, err)
 	}
 }
@@ -113,11 +113,11 @@ func TestEnvLimitedCallerRole(t *testing.T) {
 		t.Errorf("before any check: role %q", r)
 	}
 	for _, labels := range [][]string{nil, {"production"}, {""}, {"staging", "production"}, {"staging", "qa"}} {
-		if c.GrantEnvironments(labels...) || CallerProjectRole(c, admin, "a") != "" {
+		if c.GrantEnvironments("a", labels...) || CallerProjectRole(c, admin, "a") != "" {
 			t.Errorf("%v granted", labels)
 		}
 	}
-	if !c.GrantEnvironments("staging") || CallerProjectRole(c, admin, "a") != db.ProjectRoleAdmin {
+	if !c.GrantEnvironments("a", "staging") || CallerProjectRole(c, admin, "a") != db.ProjectRoleAdmin {
 		t.Error("staging refused")
 	}
 	meta := claims(AccessFull)
@@ -126,7 +126,7 @@ func TestEnvLimitedCallerRole(t *testing.T) {
 		t.Error("metadata reads are more than a viewer's")
 	}
 	dep := claims(AccessDeploy)
-	dep.GrantEnvironments("staging")
+	dep.GrantEnvironments("a", "staging")
 	if CallerProjectRole(dep, admin, "a") != db.ProjectRoleEditor || CallerHasProjectPerm(dep, admin, "a", PermSecretsRead) {
 		t.Error("deploy access widened by the environment")
 	}
@@ -136,7 +136,7 @@ func TestEnvLimitedCallerRole(t *testing.T) {
 		t.Error("a signed token carried a grant")
 	}
 	lim := &Claims{Scope: &TokenScope{Access: AccessFull, Projects: []string{"b"}, Environments: []string{"staging"}}}
-	lim.GrantEnvironments("staging")
+	lim.GrantEnvironments("a", "staging")
 	if CallerProjectRole(lim, admin, "a") != "" {
 		t.Error("project limit dropped")
 	}

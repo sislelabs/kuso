@@ -255,6 +255,24 @@ environments:
 Each route's rule is in `server-go/internal/auth/scope_env_routes.go`; a route
 missing from it is refused.
 
+### People limited to environments
+
+A project grant (and a project on an invite) takes `environments` with the same
+names and the same rules. The grant's role then applies only to what acts on
+those environments, and the project is otherwise readable as a viewer with
+values masked. The holder's API tokens and WebSockets are limited with them,
+and a change applies to open sessions.
+
+- A grant without a limit still counts: someone who is a viewer of the project
+  and an editor of staging reads production as a viewer.
+- Answers for every project at once (errors, uptime, vulnerabilities, the
+  notification feed) leave out a project held only on some environments.
+- Instance admins are never limited.
+- `POST /api/projects/{project}/grants` takes `{ userId | groupId, role?,
+  environments? }`. Leaving `environments` out of a re-grant keeps the limit;
+  `[]` lifts it. A server from before this feature reads a limited grant as no
+  access.
+
 ### `DELETE /api/tokens/my/{id}` ✅
 
 ### `GET /api/tokens` ✅ (admin)

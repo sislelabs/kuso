@@ -67,6 +67,8 @@ type UserAccessSource struct {
 	GroupName    string `json:"groupName,omitempty"`
 	Role         string `json:"role"`
 	RoleOverride string `json:"roleOverride,omitempty"`
+	// Environments the grant is limited to; empty is every environment.
+	Environments []string `json:"environments,omitempty"`
 }
 
 // UserAccess mirrors GET /api/users/{id}/access.
@@ -82,8 +84,12 @@ type UserAccess struct {
 	} `json:"groups"`
 	AllProjects bool `json:"allProjects"`
 	Projects    []struct {
-		Project string             `json:"project"`
-		Role    string             `json:"role"`
+		Project string `json:"project"`
+		Role    string `json:"role"`
+		Limited []struct {
+			Role         string   `json:"role"`
+			Environments []string `json:"environments"`
+		} `json:"limited,omitempty"`
 		Sources []UserAccessSource `json:"sources"`
 	} `json:"projects"`
 	Pending bool `json:"pending"`

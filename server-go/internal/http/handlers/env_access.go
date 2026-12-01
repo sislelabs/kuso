@@ -19,7 +19,7 @@ func (h *ProjectsHandler) GetEnvAccess(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := projectCtx(r)
 	defer cancel()
 	project, service, env := chi.URLParam(r, "project"), chi.URLParam(r, "service"), chi.URLParam(r, "env")
-	if !requireEnvScope(ctx, w, serviceEnvTarget(h.Kube, h.Namespace, project, service, env)) {
+	if !requireEnvScope(ctx, w, project, serviceEnvTarget(h.Kube, h.Namespace, project, service, env)) {
 		return
 	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleViewer) {
@@ -45,7 +45,7 @@ func (h *ProjectsHandler) SetEnvPassword(w http.ResponseWriter, r *http.Request)
 	ctx, cancel := projectCtx(r)
 	defer cancel()
 	project, service, env := chi.URLParam(r, "project"), chi.URLParam(r, "service"), chi.URLParam(r, "env")
-	if !requireEnvScope(ctx, w, serviceEnvTarget(h.Kube, h.Namespace, project, service, env)) {
+	if !requireEnvScope(ctx, w, project, serviceEnvTarget(h.Kube, h.Namespace, project, service, env)) {
 		return
 	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
@@ -67,7 +67,7 @@ func (h *ProjectsHandler) ClearEnvPassword(w http.ResponseWriter, r *http.Reques
 	ctx, cancel := projectCtx(r)
 	defer cancel()
 	project, service, env := chi.URLParam(r, "project"), chi.URLParam(r, "service"), chi.URLParam(r, "env")
-	if !requireEnvScope(ctx, w, serviceEnvTarget(h.Kube, h.Namespace, project, service, env)) {
+	if !requireEnvScope(ctx, w, project, serviceEnvTarget(h.Kube, h.Namespace, project, service, env)) {
 		return
 	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
@@ -93,7 +93,7 @@ func (h *ProjectsHandler) SetEnvMaintenance(w http.ResponseWriter, r *http.Reque
 	ctx, cancel := projectCtx(r)
 	defer cancel()
 	project, service, env := chi.URLParam(r, "project"), chi.URLParam(r, "service"), chi.URLParam(r, "env")
-	if !requireEnvScope(ctx, w, serviceEnvTarget(h.Kube, h.Namespace, project, service, env)) {
+	if !requireEnvScope(ctx, w, project, serviceEnvTarget(h.Kube, h.Namespace, project, service, env)) {
 		return
 	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
@@ -124,7 +124,7 @@ func (h *ProjectsHandler) SetEnvIPAllowList(w http.ResponseWriter, r *http.Reque
 	ctx, cancel := projectCtx(r)
 	defer cancel()
 	project, service, env := chi.URLParam(r, "project"), chi.URLParam(r, "service"), chi.URLParam(r, "env")
-	if !requireEnvScope(ctx, w, serviceEnvTarget(h.Kube, h.Namespace, project, service, env)) {
+	if !requireEnvScope(ctx, w, project, serviceEnvTarget(h.Kube, h.Namespace, project, service, env)) {
 		return
 	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
@@ -145,7 +145,7 @@ func (h *ProjectsHandler) ClearEnvIPAllowList(w http.ResponseWriter, r *http.Req
 	ctx, cancel := projectCtx(r)
 	defer cancel()
 	project, service, env := chi.URLParam(r, "project"), chi.URLParam(r, "service"), chi.URLParam(r, "env")
-	if !requireEnvScope(ctx, w, serviceEnvTarget(h.Kube, h.Namespace, project, service, env)) {
+	if !requireEnvScope(ctx, w, project, serviceEnvTarget(h.Kube, h.Namespace, project, service, env)) {
 		return
 	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {

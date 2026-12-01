@@ -173,6 +173,9 @@ const (
 type ProjectMembership struct {
 	Project string      `json:"project"`
 	Role    ProjectRole `json:"role"`
+	// Environments limits Role to environments with those names; empty is
+	// every environment. A user may hold several entries for one project.
+	Environments []string `json:"environments,omitempty"`
 }
 
 // GroupTenancy bundles the fields added by the v0.5 migration so
@@ -268,8 +271,11 @@ type UserAccessGroup struct {
 type UserAccessGrant struct {
 	Project      string      `json:"project"`
 	RoleOverride ProjectRole `json:"roleOverride"`
-	GroupID      string      `json:"groupId,omitempty"`
-	GroupName    string      `json:"groupName,omitempty"`
+	// Limited grants confer their role only on Environments.
+	Limited      bool     `json:"limited,omitempty"`
+	Environments []string `json:"environments,omitempty"`
+	GroupID      string   `json:"groupId,omitempty"`
+	GroupName    string   `json:"groupName,omitempty"`
 }
 
 // UserAccess is the raw material the tenancy resolver works from: every
@@ -323,7 +329,7 @@ ORDER BY g.name`, userID)
 	}
 
 	pgRows, err := d.QueryContext(ctx, `
-SELECT pg.project, pg."roleOverride", pg."groupId", g.name
+SELECT pg.project, pg."roleOverride", pg.environments, pg."groupId", g.name
 FROM "ProjectGrant" pg
 LEFT JOIN "UserGroup" g ON g.id = pg."groupId"
 WHERE pg."userId" = $1
@@ -336,11 +342,11 @@ ORDER BY pg.project, g.name NULLS FIRST`,
 	defer pgRows.Close()
 	for pgRows.Next() {
 		var g UserAccessGrant
-		var override, groupID, groupName sql.NullString
-		if err := pgRows.Scan(&g.Project, &override, &groupID, &groupName); err != nil {
+		var override, envs, groupID, groupName sql.NullString
+		if err := pgRows.Scan(&g.Project, &override, &envs, &groupID, &groupName); err != nil {
 			return UserAccess{}, err
 		}
-		g.RoleOverride = ProjectRole(override.String)
+		g.RoleOverride, g.Environments, g.Limited = decodeGrantLimit(override.String, envs.String)
 		g.GroupID, g.GroupName = groupID.String, groupName.String
 		out.Grants = append(out.Grants, g)
 	}
@@ -380,11 +386,17 @@ func (a UserAccess) GrantRole(g UserAccessGrant) ProjectRole {
 
 // Tenancy folds the sources into the effective tenancy the auth layer
 // enforces: highest-wins instance role, highest-wins role per project.
+// Limited grants stay separate entries, kept only where they confer more
+// than the project's unlimited role; one naming no environment confers
+// nothing.
 func (a UserAccess) Tenancy() GroupTenancy {
 	out := GroupTenancy{InstanceRole: a.InstanceRole()}
 	memByProject := map[string]ProjectRole{}
 	var order []string
 	for _, g := range a.Grants {
+		if g.Limited {
+			continue
+		}
 		role := a.GrantRole(g)
 		if rankProject(role) > rankProject(memByProject[g.Project]) {
 			if _, seen := memByProject[g.Project]; !seen {
@@ -395,6 +407,12 @@ func (a UserAccess) Tenancy() GroupTenancy {
 	}
 	for _, project := range order {
 		out.ProjectMemberships = append(out.ProjectMemberships, ProjectMembership{Project: project, Role: memByProject[project]})
+	}
+	for _, g := range a.Grants {
+		role := a.GrantRole(g)
+		if g.Limited && len(g.Environments) > 0 && rankProject(role) > rankProject(memByProject[g.Project]) {
+			out.ProjectMemberships = append(out.ProjectMemberships, ProjectMembership{Project: g.Project, Role: role, Environments: g.Environments})
+		}
 	}
 	return out
 }
@@ -524,7 +542,7 @@ func (d *DB) GroupProjectRoles(ctx context.Context, groupID string) ([]ProjectMe
 		return nil, fmt.Errorf("db: group instance role: %w", err)
 	}
 	rows, err := d.QueryContext(ctx,
-		`SELECT project, "roleOverride" FROM "ProjectGrant" WHERE "groupId" = $1`, groupID)
+		`SELECT project, "roleOverride", environments FROM "ProjectGrant" WHERE "groupId" = $1`, groupID)
 	if err != nil {
 		return nil, fmt.Errorf("db: list group project grants: %w", err)
 	}
@@ -532,18 +550,18 @@ func (d *DB) GroupProjectRoles(ctx context.Context, groupID string) ([]ProjectMe
 	var out []ProjectMembership
 	for rows.Next() {
 		var project string
-		var override sql.NullString
-		if err := rows.Scan(&project, &override); err != nil {
+		var override, envs sql.NullString
+		if err := rows.Scan(&project, &override, &envs); err != nil {
 			return nil, fmt.Errorf("db: scan group project grant: %w", err)
 		}
-		role := ProjectRole(override.String)
+		role, limit, _ := decodeGrantLimit(override.String, envs.String)
 		if role == "" {
 			role = ProjectRole(instanceRole.String)
 		}
 		if rankProject(role) == 0 {
 			role = ProjectRoleViewer
 		}
-		out = append(out, ProjectMembership{Project: project, Role: role})
+		out = append(out, ProjectMembership{Project: project, Role: role, Environments: limit})
 	}
 	return out, rows.Err()
 }
