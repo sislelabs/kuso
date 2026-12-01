@@ -438,24 +438,56 @@ until nc -z -w2 "${MONGO_H}" "${MONGO_P}" 2>/dev/null; do
   echo "==> waiting for mongodb ${MONGO_H}:${MONGO_P} (${_i})"; sleep 2
 done
 # A database in the URI makes mongorestore skip every collection of any other
-# one and still exit 0, so a dump taken from a database of another name
-# restored nothing. The archive holds one database; name the destination's
-# instead.
+# one and still exit 0, so connect without one.
 MONGO_DB=$(echo "${MONGO_URL}" | sed -nE 's#^[^/]*//[^/]+/([^?]+).*#\1#p')
-set -- --archive=/tmp/dump.archive.gz --gzip --drop
+MONGO_SERVER=$(echo "${MONGO_URL}" | sed -E 's#^([^/]*//[^/]+)/[^?]*#\1/#')
 if [ -n "${MONGO_DB}" ]; then
-  MONGO_SERVER=$(echo "${MONGO_URL}" | sed -E 's#^([^/]*//[^/]+)/[^?]*#\1/#')
   case "${MONGO_SERVER}" in
     *[?\&]authSource=*) ;;
     *\?*) MONGO_SERVER="${MONGO_SERVER}&authSource=${MONGO_DB}" ;;
     *) MONGO_SERVER="${MONGO_SERVER}?authSource=${MONGO_DB}" ;;
   esac
-  set -- "$@" --uri "${MONGO_SERVER}" --nsFrom '$db$.$coll$' --nsTo "${MONGO_DB}."'$coll$'
-else
-  set -- "$@" --uri "${MONGO_URL}"
 fi
-echo "==> restoring via mongorestore"
+# The archive holds every database of its server (older ones hold one). The
+# source's own database goes into the destination's, under whatever name; the
+# others keep theirs.
+if ! mongorestore --uri "${MONGO_SERVER}" --archive=/tmp/dump.archive.gz --gzip --dryRun -vv > /tmp/contents.log 2>&1; then
+  tail -5 /tmp/contents.log >&2
+  echo "==> this dump can't be read; the database was NOT touched" >&2; exit 1
+fi
+DBS=$(sed -n 's/.*archive prelude \([^.]*\)\..*/\1/p' /tmp/contents.log | sort -u | grep -vxE 'admin|config|local' || true)
+SRC_DB=""; USERS_KEY=""
+if [ -f /tmp/manifest.json ]; then
+  SRC_DB=$(grep -o '"database":"[^"]*"' /tmp/manifest.json | head -1 | cut -d'"' -f4 || true)
+  USERS_KEY=$(grep -o '"users":"[^"]*"' /tmp/manifest.json | head -1 | cut -d'"' -f4 || true)
+fi
+if [ -z "${SRC_DB}" ]; then
+  if [ "$(printf '%s\n' "${DBS}" | grep -c .)" = 1 ]; then SRC_DB="${DBS}"; else SRC_DB="${MONGO_DB}"; fi
+fi
+set -- --archive=/tmp/dump.archive.gz --gzip --drop --uri "${MONGO_SERVER}" --nsExclude 'admin.system.*' --nsExclude 'config.*'
+if [ -n "${MONGO_DB}" ] && [ -n "${SRC_DB}" ] && [ "${SRC_DB}" != "${MONGO_DB}" ]; then
+  if printf '%s\n' "${DBS}" | grep -qxF "${MONGO_DB}"; then
+    echo "==> the dump's database ${SRC_DB} would go into ${MONGO_DB}, but the dump holds a ${MONGO_DB} of its own; restore into an addon whose database has another name. Nothing was touched" >&2; exit 1
+  fi
+  set -- "$@" --nsFrom "${SRC_DB}."'$coll$' --nsTo "${MONGO_DB}."'$coll$'
+fi
+if [ -n "${USERS_KEY}" ] && [ "${RESTORE_STRIP_OWNERSHIP:-}" = 1 ]; then
+  echo "==> restoring into another addon: the source's users and roles stay behind"
+  USERS_KEY=""
+fi
+if [ -n "${USERS_KEY}" ]; then
+  ( KEY="${KEY%.archive.gz}.users.archive.gz"
+    s3_fetch "s3://${BUCKET}/${KEY}" /tmp/users.archive.gz
+    verify_manifest /tmp/users.archive.gz )
+fi
+echo "==> restoring via mongorestore: $(printf '%s ' ${DBS})"
 mongorestore "$@"
+# Merged without --drop: users and roles made since the dump stay, and kuso's
+# own user is in neither.
+if [ -n "${USERS_KEY}" ]; then
+  mongorestore --uri "${MONGO_SERVER}" --archive=/tmp/dump.archive.gz --gzip --nsInclude 'admin.system.roles'
+  mongorestore --uri "${MONGO_SERVER}" --archive=/tmp/users.archive.gz --gzip --nsInclude 'admin.system.users'
+fi
 echo "==> done"
 `
 }
