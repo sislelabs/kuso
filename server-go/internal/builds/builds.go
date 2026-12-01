@@ -3445,7 +3445,7 @@ func (p *Poller) promoteEnvImageCAS(ctx context.Context, ns, envName, bName, bTr
 		// annotation, not the stale List snapshot. Compare parsed times,
 		// not raw strings — see promotedAtIsNewer for why the lexicographic
 		// compare is unsound across the whole-second vs fractional stamps.
-		if prev := e.Annotations[annPromotedAt]; promotedAtIsNewer(prev, bTrigger) {
+		if prev := kube.LastDeployAt(&e); promotedAtIsNewer(prev, bTrigger) {
 			p.logger().Info("build promote skipped (older trigger than current, CAS recheck)",
 				"env", envName, "build", bName, "buildTrigger", bTrigger, "envPromotedAt", prev)
 			return false, nil
@@ -3497,6 +3497,7 @@ func (p *Poller) promoteEnvImageCAS(ctx context.Context, ns, envName, bName, bTr
 			meta["annotations"] = anns
 		}
 		delete(anns, kube.AnnPendingBuild)
+		delete(anns, kube.AnnPendingAt)
 		anns[annPromotedBuild] = bName
 		anns[annPromotedAt] = bTrigger
 		if _, uerr := p.Svc.Kube.Dynamic.Resource(kube.GVREnvironments).Namespace(ns).
@@ -3699,7 +3700,7 @@ func (p *Poller) promoteImageCount(ctx context.Context, ns string, b *kube.KusoB
 		// Parsed-time compare (see promotedAtIsNewer) — a raw string
 		// compare inverts ordering within a second and lets an auto-promote
 		// clobber a user rollback.
-		if prev := e.Annotations[annPromotedAt]; promotedAtIsNewer(prev, bTrigger) {
+		if prev := kube.LastDeployAt(&e); promotedAtIsNewer(prev, bTrigger) {
 			p.logger().Info("build promote skipped (older trigger than current)",
 				"env", e.Name, "build", b.Name, "buildTrigger", bTrigger, "envPromotedAt", prev)
 			continue
@@ -3972,7 +3973,7 @@ func (p *Poller) promoteToFromServiceConsumers(ctx context.Context, ns string, b
 			}
 			// Parsed-time compare (see promotedAtIsNewer) — raw string
 			// compare is unsound across whole-second vs fractional stamps.
-			if prev := e.Annotations[annPromotedAt]; promotedAtIsNewer(prev, bTrigger) {
+			if prev := kube.LastDeployAt(&e); promotedAtIsNewer(prev, bTrigger) {
 				continue
 			}
 			promoted, err := p.promoteEnvImageCAS(ctx, ns, e.Name, b.Name, bTrigger, pinned())

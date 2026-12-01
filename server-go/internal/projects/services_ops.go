@@ -987,7 +987,9 @@ func (s *Service) AddService(ctx context.Context, project string, req CreateServ
 	if env.Spec.Files, err = s.envFiles(ctx, ns, project, req.Name, created.Spec.Files, env); err != nil {
 		return nil, err
 	}
-	if envImage != nil && created.Spec.Runtime == "image" {
+	if envPendingImage != nil {
+		kube.SetPendingImage(env, envPendingImage, "", time.Now())
+	} else if envImage != nil && created.Spec.Runtime == "image" {
 		kube.StampPromotedAt(env, time.Now())
 	}
 	if _, err := s.Kube.CreateKusoEnvironment(ctx, ns, env); err != nil {
@@ -1520,7 +1522,9 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 	if env.Spec.Files, err = s.envFiles(ctx, ns, project, service, svc.Spec.Files, env); err != nil {
 		return nil, err
 	}
-	if envImage != nil && svc.Spec.Runtime == "image" {
+	if envPendingImage != nil {
+		kube.SetPendingImage(env, envPendingImage, "", time.Now())
+	} else if envImage != nil && svc.Spec.Runtime == "image" {
 		kube.StampPromotedAt(env, time.Now())
 	}
 	created, err := s.Kube.CreateKusoEnvironment(ctx, ns, env)
