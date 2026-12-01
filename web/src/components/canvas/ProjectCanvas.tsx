@@ -59,7 +59,7 @@ import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { cn, serviceShortName } from "@/lib/utils";
 import { isProductionGroup } from "@/lib/env-group";
 import { cronsForEnv } from "@/features/projects/facts";
-import { buildTriggerMessage } from "@/features/services";
+import { buildBlock, buildTriggerMessage } from "@/features/services";
 import { useCanOnProject, Perms } from "@/features/auth";
 import {
   ExternalLink,
@@ -805,6 +805,11 @@ export function ProjectCanvas({
           toast.error("Redeploying requires editor access on this project");
           return;
         }
+        const blocked = buildBlock((active.data as ServiceNodeData).service.spec);
+        if (blocked) {
+          toast.info(blocked.reason);
+          return;
+        }
         setConfirmRedeploy(short);
       }
     };
@@ -996,6 +1001,7 @@ export function ProjectCanvas({
     const url = liveUrl;
 
     const runtime = data.service.spec.runtime || "dockerfile";
+    const blocked = buildBlock(data.service.spec);
     const items: ContextMenuEntry[] = [
       {
         id: "header",
@@ -1035,7 +1041,7 @@ export function ProjectCanvas({
         label: "Redeploy…",
         icon: RotateCcw,
         shortcut: canServicesWrite ? "r" : undefined,
-        ...editorGate(canServicesWrite),
+        ...(blocked ? { disabled: true, shortcut: blocked.kind === "worker" && blocked.source ? `redeploy ${blocked.source}` : "not built here" } : editorGate(canServicesWrite)),
         onSelect: () => setConfirmRedeploy(short),
       },
       // Crons + Runs deep-links. The service-overlay panels for both
