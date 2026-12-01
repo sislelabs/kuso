@@ -35,6 +35,11 @@ type Client struct {
 	// one-shot on re-acquire. Nil in tests; use LeaseClient().
 	LeaseClientset kubernetes.Interface
 
+	// LogClientset has its own rate limiter too, for opening pod log
+	// streams: thousands that fail and are retried, or a new leader opening
+	// them all, must not hold up API calls. Nil in tests; use LogClient().
+	LogClientset kubernetes.Interface
+
 	// envWritePacer paces env-CR read-modify-writes so a project-wide
 	// fan-out (addon add, shared-key change across ~1,000 envs) can't
 	// take the whole client QPS budget from interactive requests. Burst
@@ -100,8 +105,16 @@ func newClientFromConfig(cfg *rest.Config) (*Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("kube: lease clientset: %w", err)
 	}
+	logcfg := rest.CopyConfig(cfg)
+	logcfg.RateLimiter = nil
+	logcfg.QPS = 50
+	logcfg.Burst = 100
+	logcs, err := kubernetes.NewForConfig(logcfg)
+	if err != nil {
+		return nil, fmt.Errorf("kube: log clientset: %w", err)
+	}
 	return &Client{
-		Clientset: cs, Dynamic: dyn, Config: cfg, LeaseClientset: lcs,
+		Clientset: cs, Dynamic: dyn, Config: cfg, LeaseClientset: lcs, LogClientset: logcs,
 		envWritePacer: flowcontrol.NewTokenBucketRateLimiter(envWriteQPS, envWriteBurst),
 	}, nil
 }
@@ -129,6 +142,14 @@ func (c *Client) paceEnvWrite(ctx context.Context) error {
 func (c *Client) LeaseClient() kubernetes.Interface {
 	if c.LeaseClientset != nil {
 		return c.LeaseClientset
+	}
+	return c.Clientset
+}
+
+// LogClient returns the clientset to open pod log streams with.
+func (c *Client) LogClient() kubernetes.Interface {
+	if c.LogClientset != nil {
+		return c.LogClientset
 	}
 	return c.Clientset
 }
