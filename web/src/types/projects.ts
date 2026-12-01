@@ -234,6 +234,7 @@ export interface KusoEnvironmentSpec {
   //             from production in the UI without breaking helm chart
   //             value defaults.
   kind: "production" | "preview" | "custom";
+  image?: { repository?: string; tag?: string };
   branch?: string;
   pullRequest?: { number?: number; headRef?: string };
   ttl?: { expiresAt?: string };

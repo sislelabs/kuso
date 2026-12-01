@@ -968,6 +968,32 @@ export async function setEnvMaintenance(
   return api(envPath(project, service, env, "maintenance"), { method: "PUT", body });
 }
 
+// Mirrors projects.DeployImageResult (server-go).
+export interface DeployImageResult {
+  service: string;
+  environment: string;
+  image: string;
+  digest?: string;
+  build?: string;
+  // The image waits for the environment's release hook.
+  pending?: boolean;
+  unchanged?: boolean;
+  scanPending?: boolean;
+}
+
+export async function deployEnvImage(
+  project: string,
+  service: string,
+  env: string,
+  body: { tag: string; repository?: string; skipImageCheck?: boolean },
+): Promise<DeployImageResult> {
+  return api(envPath(project, service, env, "image"), { method: "PUT", body });
+}
+
+export async function promoteImage(project: string, service: string, body: { from: string; to?: string }): Promise<DeployImageResult> {
+  return api(`/api/projects/${encodeURIComponent(project)}/services/${encodeURIComponent(service)}/promote`, { method: "POST", body });
+}
+
 // RepoBranches is GET .../branches: the service repo's branches, listed
 // with the credentials its builds clone with.
 export interface RepoBranches {
