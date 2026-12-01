@@ -721,9 +721,18 @@ func TestEditorCannotMoveASecret(t *testing.T) {
 			g := matrixWorld(t, d)
 			tok := callers["editor"](g)
 			var done []string
+			if _, err := d.ExecContext(t.Context(), `TRUNCATE "Revision"`); err != nil {
+				t.Fatal(err)
+			}
 			for range 150 {
 				rs := pool[keys[rng.IntN(len(keys))]]
 				r := rs[rng.IntN(len(rs))]
+				if rng.IntN(10) == 0 {
+					var id string
+					if err := d.QueryRowContext(t.Context(), `SELECT id FROM "Revision" ORDER BY random() LIMIT 1`).Scan(&id); err == nil {
+						r = matrixReq{"revert", http.MethodPost, "/api/projects/alpha/revisions/" + id + "/revert" + []string{"", "?mode=undo"}[rng.IntN(2)], "{}"}
+					}
+				}
 				wrote, bad := try(t, g, "editor", tok, r)
 				if wrote {
 					done = append(done, r.method+" "+r.path+" "+r.body)

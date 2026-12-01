@@ -613,7 +613,7 @@ func (h *BackupsHandler) Restore(w http.ResponseWriter, r *http.Request) {
 	// splatted into the restore Job's KEY env var. List scopes by
 	// prefix (project + "/" + addonFQN + "/"); Restore must enforce
 	// the same — restoring across addons within the same project is
-	// fine, across projects is not. The explicit empty-project check
+	// fine (for an admin, mayRestoreInto), across projects is not. The explicit empty-project check
 	// keeps the gate sound if a future refactor makes the URL param
 	// optional (HasPrefix("foo", "/") is true for any leading slash).
 	// An instance-shared tenant's dumps live under the instance addon's
@@ -691,7 +691,7 @@ func (h *BackupsHandler) Restore(w http.ResponseWriter, r *http.Request) {
 	}
 	if !mayRestoreInto(destCR, tenantLoc != nil && destCR.Name == srcCR.Name || strings.HasPrefix(req.Key, project+"/"+destCR.Name+"/")) && !callerCanReadSecrets(ctx, h.DB, project) {
 		writeErr(w, http.StatusForbidden, fmt.Sprintf(
-			"forbidden: restoring this backup into %q requires the project admin role, because the data could be read there without it", destAddon))
+			"forbidden: restoring this backup into %q requires the project admin role; an editor may restore an addon's own backups into that addon", destAddon))
 		return
 	}
 	// The key must belong to a LIVE addon of this project, and be one of
