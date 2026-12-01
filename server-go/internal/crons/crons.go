@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"regexp"
 	"strconv"
 	"strings"
@@ -824,6 +825,53 @@ func (s *Service) serviceEgress(ctx context.Context, ns, project, serviceFQN str
 	return true, false
 }
 
+// checkSyncable refuses to copy a service's image and secrets onto a cron
+// that isn't that service's. The CR name doesn't prove it: a project cron,
+// whose image and command editors choose, can resolve to the same name.
+func checkSyncable(c *kube.KusoCron, project, service string) error {
+	if !c.Spec.InheritsService() {
+		return fmt.Errorf("%w: cron %s runs its own image and has no service to sync from", ErrInvalid, c.Name)
+	}
+	if c.Spec.Service == "" || kube.ServiceFQN(project, c.Spec.Service) != kube.ServiceFQN(project, service) {
+		return fmt.Errorf("%w: cron %s of service %s", ErrNotFound, c.Name, service)
+	}
+	return nil
+}
+
+// HealProjectCronSecrets takes away the secrets and env that a sync used to
+// copy onto http and command crons. They keep their image, command and
+// schedule.
+func (s *Service) HealProjectCronSecrets(ctx context.Context, log *slog.Logger) {
+	projs, err := s.Kube.ListKusoProjects(ctx, s.Namespace)
+	if err != nil {
+		log.Warn("cron secrets heal: list projects", "err", err)
+		return
+	}
+	for i := range projs {
+		project := projs[i].Name
+		list, err := s.List(ctx, project)
+		if err != nil {
+			log.Warn("cron secrets heal: list crons", "project", project, "err", err)
+			continue
+		}
+		for j := range list {
+			c := list[j]
+			secrets := c.Spec.EnvFromSecrets
+			if !cronOwnedByProject(&c, project) || !c.Spec.DropInheritedEnv() {
+				continue
+			}
+			updated, err := s.Kube.UpdateKusoCronWithRetry(ctx, s.nsFor(ctx, project), c.Name, func(*kube.KusoCron) error { return nil })
+			if err != nil {
+				log.Warn("cron secrets heal: update cron", "project", project, "cron", c.Name, "err", err)
+				continue
+			}
+			log.Warn("removed service secrets from a project cron: every project editor could read them through it; rotate them unless all editors may know them",
+				"project", project, "cron", c.Name, "secrets", secrets)
+			s.recordRevision(ctx, project, c.Name, "cron.update", "cron secrets removed: project crons run without service secrets", []string{"envFromSecrets", "env"}, updated)
+		}
+	}
+}
+
 // SyncFromService re-resolves image + envFromSecrets from the
 // current production env and patches the cron CR. Called from the UI
 // "Sync image" button so a cron picks up new builds.
@@ -837,12 +885,10 @@ func (s *Service) SyncFromService(ctx context.Context, project, service, name st
 	if err != nil {
 		return nil, err
 	}
-	// The cron's own spec.service, not the caller's string: the CR name
-	// only proves "<project>-<service>-<name>" concatenates to fqn.
-	serviceFQN := owned.Spec.Service
-	if serviceFQN == "" {
-		serviceFQN = kube.ServiceFQN(project, service)
+	if err := checkSyncable(owned, project, service); err != nil {
+		return nil, err
 	}
+	serviceFQN := kube.ServiceFQN(project, service)
 	// Resolve once outside the retry loop — the production env is the
 	// source of truth and a 409 retry on the cron CR doesn't change
 	// what we'd resolve here.
@@ -854,6 +900,9 @@ func (s *Service) SyncFromService(ctx context.Context, project, service, name st
 	updated, uerr := s.Kube.UpdateKusoCronWithRetry(ctx, ns, fqn, func(cr *kube.KusoCron) error {
 		if !cronOwnedByProject(cr, project) {
 			return fmt.Errorf("%w: cron %s", ErrNotFound, fqn)
+		}
+		if err := checkSyncable(cr, project, service); err != nil {
+			return err
 		}
 		cr.Spec.Image = prod.Spec.Image
 		cr.Spec.EnvFromSecrets = prod.Spec.EnvFromSecrets
@@ -991,7 +1040,7 @@ func (s *Service) UpdateProject(ctx context.Context, project, name string, req U
 		}
 		// Service crons run with the service's secrets mounted and are
 		// admin-gated on the per-service route; this route is editor-gated.
-		if cr.Spec.Kind != "http" && cr.Spec.Kind != "command" {
+		if cr.Spec.InheritsService() {
 			return fmt.Errorf("%w: cron %s is a service cron; edit it via the service's cron endpoint", ErrInvalid, fqn)
 		}
 		if req.Schedule != nil {

@@ -515,7 +515,13 @@ func (c *Client) UpdateKusoAddonWithRetry(ctx context.Context, namespace, name s
 // UpdateKusoCronWithRetry — same shape for cron CRs. Cron schedule /
 // command edits race against the operator's status patches.
 func (c *Client) UpdateKusoCronWithRetry(ctx context.Context, namespace, name string, mutate func(*KusoCron) error) (*KusoCron, error) {
-	return updateWithRetry[KusoCron](ctx, c, GVRCrons, "KusoCron", namespace, name, mutate)
+	return updateWithRetry[KusoCron](ctx, c, GVRCrons, "KusoCron", namespace, name, func(k *KusoCron) error {
+		if err := mutate(k); err != nil {
+			return err
+		}
+		k.Spec.DropInheritedEnv()
+		return nil
+	})
 }
 
 // CreateKusoProject creates a new KusoProject CR.
@@ -613,6 +619,7 @@ func (c *Client) GetKusoCron(ctx context.Context, namespace, name string) (*Kuso
 }
 
 func (c *Client) CreateKusoCron(ctx context.Context, namespace string, k *KusoCron) (*KusoCron, error) {
+	k.Spec.DropInheritedEnv()
 	return create[KusoCron](ctx, c, GVRCrons, "KusoCron", namespace, k)
 }
 

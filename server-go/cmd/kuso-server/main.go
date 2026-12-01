@@ -831,6 +831,7 @@ func main() {
 		cronSvc.NSResolver = nsResolver
 		// Same revision sink as services (nil when there's no DB).
 		cronSvc.RecordRevision = projSvc.RecordRevision
+		goSafe(logger, "heal-project-cron-secrets", func() { cronSvc.HealProjectCronSecrets(ctx, logger) })
 		runSvc = runs.New(kc, *namespace, logger.With("component", "runs"))
 		runSvc.NSResolver = nsResolver
 		runSvc.Notifier = runsNotifyAdapter{notifyDisp}

@@ -4205,10 +4205,10 @@ func (s *Service) repointCrons(ctx context.Context, ns, project, sourceShortName
 		if c.Spec.Project != project {
 			continue
 		}
-		// kind=command crons carry their OWN image and must not be
+		// Project crons carry their OWN image and must not be
 		// repointed — Service is unused there by contract. Only crons
 		// that inherit the parent service's image are in scope.
-		if c.Spec.Kind == "command" {
+		if !c.Spec.InheritsService() {
 			continue
 		}
 		// Opt-out: a pinned cron runs a deliberately-chosen image and
