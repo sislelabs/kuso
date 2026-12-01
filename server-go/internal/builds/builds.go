@@ -41,6 +41,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 
+	"kuso/server/internal/addonop"
 	"kuso/server/internal/buildkittls"
 	cronspkg "kuso/server/internal/crons"
 	"kuso/server/internal/failures"
@@ -3883,6 +3884,9 @@ func (p *Poller) promoteImageCount(ctx context.Context, ns string, b *kube.KusoB
 			// couldn't take it, don't proceed into the migration.
 			if shouldSnapshot(&e, p.Snapshotter) && !releaseWillSkip(ctx, p.ReleaseRunner, ns, &e) {
 				snapKeys, serr := p.snapshotBeforeRelease(ctx, ns, b, &e)
+				if errors.Is(serr, addonop.ErrBusy) {
+					return matched, fmt.Errorf("%w: %s waits: %w", errReleaseStillRunning, e.Name, serr)
+				}
 				if serr != nil && ctx.Err() != nil {
 					// Cut off while waiting; the hook hasn't started, and the
 					// next leader takes it from here.
@@ -3916,6 +3920,14 @@ func (p *Poller) promoteImageCount(ctx context.Context, ns string, b *kube.KusoB
 				p.logger().Info("build cancelled during release hook; not promoting",
 					"env", e.Name, "build", b.Name)
 				return matched, nil
+			}
+			if errors.Is(rerr, addonop.ErrBusy) {
+				// Not started; the next tick tries again, with a snapshot of
+				// what the database is by then.
+				if err := p.forgetSnapshot(ctx, ns, b, &e); err != nil {
+					return matched, err
+				}
+				return matched, fmt.Errorf("%w: %s waits: %w", errReleaseStillRunning, e.Name, rerr)
 			}
 			if rerr != nil && ctx.Err() != nil {
 				// Our own budget ran out (a hook longer than

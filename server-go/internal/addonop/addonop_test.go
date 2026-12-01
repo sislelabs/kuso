@@ -95,6 +95,7 @@ restart                        x   x   o   x   x   x   o   x   x
 create                         x   x   o   o   o   x   o   x   x
 delete                         x   x   o   o   x   x   o   x   x
 delete with its data           x   o   o   o   x   x   o   x   x
+migration                      x   x   o   o   x   x   o   x   x
 `
 
 func TestMatrix(t *testing.T) {

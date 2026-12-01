@@ -80,3 +80,27 @@ func (p *Poller) snapshotBeforeRelease(ctx context.Context, ns string, b *kube.K
 	}
 	return keys, nil
 }
+
+// forgetSnapshot drops the env's record: the hook it was taken for did not
+// start. The key stays listed.
+func (p *Poller) forgetSnapshot(ctx context.Context, ns string, b *kube.KusoBuild, e *kube.KusoEnvironment) error {
+	cur, err := p.Svc.Kube.GetKusoBuild(ctx, ns, b.Name)
+	if err != nil {
+		return fmt.Errorf("read build: %w", err)
+	}
+	all := predeploySnapshots(cur)
+	if _, ok := all[e.Name]; !ok {
+		return nil
+	}
+	delete(all, e.Name)
+	rec, err := json.Marshal(all)
+	if err != nil {
+		return err
+	}
+	patch := fmt.Appendf(nil, `{"metadata":{"annotations":{%q:%q}}}`, annPredeploySnapshots, rec)
+	if _, err := p.Svc.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace(ns).
+		Patch(ctx, b.Name, types.MergePatchType, patch, metav1.PatchOptions{}); err != nil {
+		return fmt.Errorf("drop snapshot record: %w", err)
+	}
+	return nil
+}

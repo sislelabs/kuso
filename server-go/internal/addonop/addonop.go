@@ -49,8 +49,7 @@ const (
 	Create   Op = "create"
 	Delete   Op = "delete"
 	Purge    Op = "delete with its data"
-	// Migrate is only ever seen running: a service's release or preview
-	// migration using the addon.
+	// Migrate is a service's release or preview migration using the addon.
 	Migrate Op = "migration"
 )
 
@@ -76,6 +75,8 @@ var blockedBy = map[Op][]Op{
 	// The data is kept and may be reattached, so it has to be whole.
 	Delete: {Rotate, Restore, Switch, Image},
 	Purge:  {Switch},
+	// Two services may migrate one database; their own hooks serialise them.
+	Migrate: {Rotate, Restore, Switch, Image},
 }
 
 // ErrBusy says what is in the way.
