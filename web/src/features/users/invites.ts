@@ -22,13 +22,15 @@ export interface InviteRow {
   revokedAt?: NullTime | null;
   note?: NullString | null;
   // Projects granted on sign-up. Absent on servers older than this field.
-  projects?: { project: string; role?: string }[] | null;
+  projects?: { project: string; role?: string; environments?: string[] }[] | null;
 }
 
 // A project to grant: role "" follows the person's instance role.
 export interface ProjectGrantDraft {
   project: string;
   role: "" | "viewer" | "editor" | "admin";
+  // [] is every environment.
+  environments: string[];
 }
 
 export function nullStr(v: NullString | null | undefined): string {

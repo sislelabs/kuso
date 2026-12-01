@@ -318,7 +318,8 @@ function GroupEditor({
           Projects are invisible to non-admins until this group is granted access on the
           project itself. Open a project, then use its{" "}
           <span className="text-[var(--text-secondary)]">Access</span> panel to add this group
-          (with an optional per-project role that overrides the instance role above). The
+          (with an optional per-project role that overrides the instance role above, and an
+          optional limit to some environments). The
           instance role here is the default level applied on every project the group is
           granted.
         </p>

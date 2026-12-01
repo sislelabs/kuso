@@ -84,24 +84,42 @@ func NewTokenScope(access string, projects, environments []string) (*TokenScope,
 	if len(ps) > MaxScopeProjects {
 		return nil, fmt.Errorf("%w: at most %d projects", ErrInvalidScope, MaxScopeProjects)
 	}
-	for _, e := range environments {
-		if e == productionEnv {
-			return nil, fmt.Errorf("%w: a token can't be limited to production; leave the environments out to include it", ErrInvalidScope)
-		}
-		if !scopeProjectRE.MatchString(e) {
-			return nil, fmt.Errorf("%w: %q is not an environment name", ErrInvalidScope, e)
-		}
-	}
-	es := slices.Clone(environments)
-	slices.Sort(es)
-	es = slices.Compact(es)
-	if len(es) > MaxScopeEnvironments {
-		return nil, fmt.Errorf("%w: at most %d environments", ErrInvalidScope, MaxScopeEnvironments)
+	es, err := environmentNames(environments)
+	if err != nil {
+		return nil, fmt.Errorf("%w: a token %w", ErrInvalidScope, err)
 	}
 	if a == AccessFull && len(ps) == 0 && len(es) == 0 {
 		return nil, nil
 	}
 	return &TokenScope{Access: a, Projects: ps, Environments: es}, nil
+}
+
+// GrantEnvironmentNames validates, sorts and dedupes the environments a
+// grant or invite is limited to. Empty is no limit.
+func GrantEnvironmentNames(in []string) ([]string, error) {
+	out, err := environmentNames(in)
+	if err != nil {
+		return nil, fmt.Errorf("a grant %w", err)
+	}
+	return out, nil
+}
+
+func environmentNames(in []string) ([]string, error) {
+	for _, e := range in {
+		if e == productionEnv {
+			return nil, errors.New("can't be limited to production; leave the environments out to include it")
+		}
+		if !scopeProjectRE.MatchString(e) {
+			return nil, fmt.Errorf("can't be limited to %q: not an environment name", e)
+		}
+	}
+	out := slices.Clone(in)
+	slices.Sort(out)
+	out = slices.Compact(out)
+	if len(out) > MaxScopeEnvironments {
+		return nil, fmt.Errorf("can name at most %d environments", MaxScopeEnvironments)
+	}
+	return out, nil
 }
 
 // EnvLimited reports whether the scope names environments.
@@ -113,16 +131,21 @@ func (s *TokenScope) EnvLimited() bool {
 // kuso.sislelabs.com/env label. An unlabelled (legacy) environment can't be
 // told from production, so an env-limited scope refuses it too.
 func (s *TokenScope) AllowsEnvironment(label string) bool {
-	if !s.EnvLimited() {
-		return true
-	}
+	return !s.EnvLimited() || coversEnvironment(s.Environments, label)
+}
+
+func coversEnvironment(limit []string, label string) bool {
 	if label == "" || label == productionEnv {
 		return false
 	}
-	return slices.Contains(s.Environments, label) || slices.Contains(s.Environments, EnvNonProduction)
+	return slices.Contains(limit, label) || slices.Contains(limit, EnvNonProduction)
 }
 
-// envState is what an env-limited token may do within one request.
+func coversEnvironments(limit, labels []string) bool {
+	return len(labels) > 0 && !slices.ContainsFunc(labels, func(l string) bool { return !coversEnvironment(limit, l) })
+}
+
+// envState is what an env-limited caller may do within one request.
 type envState int
 
 const (
@@ -135,29 +158,109 @@ const (
 	envGranted
 )
 
-// EnvLimited reports whether the caller's token is limited to environments.
-func (c *Claims) EnvLimited() bool {
-	return c != nil && c.Scope.EnvLimited()
+// EnvLimited reports whether the caller's reach into project is limited to
+// environments, by the token or by the owner's grants.
+func (c *Claims) EnvLimited(project string) bool {
+	return c != nil && (c.Scope.EnvLimited() || c.ownerLimited(project))
 }
 
-// GrantEnvironments opens the request to an env-limited token when its
-// scope covers every label and there is at least one. Callers pass the
-// labels of all environments the request is about to act on. Always true
-// for other callers.
-func (c *Claims) GrantEnvironments(labels ...string) bool {
-	if !c.EnvLimited() {
-		return true
-	}
-	if len(labels) == 0 {
+// EnvConfined reports whether the caller acts on project only through the
+// environments it is limited to. False for one who also holds a role there
+// that covers every environment, unless this request was raised above it.
+func (c *Claims) EnvConfined(project string) bool {
+	if !c.EnvLimited(project) {
 		return false
 	}
-	for _, l := range labels {
-		if !c.Scope.AllowsEnvironment(l) {
-			return false
+	return c.Scope.EnvLimited() || c.baseRole(project) == "" || c.grantedIn(project)
+}
+
+// GrantEnvironments opens the request to a caller limited to environments
+// of project when the limit covers every label and there is at least one.
+// Callers pass the labels of all environments the request is about to act
+// on. Always true for other callers.
+func (c *Claims) GrantEnvironments(project string, labels ...string) bool {
+	if !c.EnvLimited(project) {
+		return true
+	}
+	all := labels
+	if c.grantedIn(project) {
+		all = slices.Concat(c.envLabels, labels)
+	}
+	c.env = envDenied
+	if !c.AllowsEnvironments(project, labels...) {
+		return false
+	}
+	c.env, c.envProject, c.envLabels = envGranted, project, slices.Clone(all)
+	return true
+}
+
+// AllowsEnvironments reports whether the caller's limits on project cover
+// every label, without opening the request to them.
+func (c *Claims) AllowsEnvironments(project string, labels ...string) bool {
+	if c.Scope.EnvLimited() && !coversEnvironments(c.Scope.Environments, labels) {
+		return false
+	}
+	return !c.ownerLimited(project) || slices.ContainsFunc(c.limits(project), func(m db.ProjectMembership) bool {
+		return coversEnvironments(m.Environments, labels)
+	})
+}
+
+// EnvFallback reports whether a request GrantEnvironments refused may go on
+// with the role its owner holds on every environment of project.
+func (c *Claims) EnvFallback(project string) bool {
+	return c != nil && !c.Scope.EnvLimited() && c.baseRole(project) != ""
+}
+
+// EnvLimitString is the caller's limit on project, for error messages.
+func (c *Claims) EnvLimitString(project string) string {
+	if c.Scope.EnvLimited() {
+		return "the token has " + c.Scope.String()
+	}
+	var envs []string
+	for _, m := range c.limits(project) {
+		envs = append(envs, m.Environments...)
+	}
+	slices.Sort(envs)
+	return fmt.Sprintf("your access to %s is limited to environments %s", project, strings.Join(slices.Compact(envs), ", "))
+}
+
+func (c *Claims) grantedIn(project string) bool {
+	return c.env == envGranted && c.envProject == project
+}
+
+// ownerLimited reports whether the owner holds a role on project only on
+// some environments. A tenancy that could not be read counts as limited to
+// none.
+func (c *Claims) ownerLimited(project string) bool {
+	return c.tenancyFailed || len(c.limits(project)) > 0
+}
+
+// limits is the owner's env-limited memberships of project.
+func (c *Claims) limits(project string) []db.ProjectMembership {
+	if c.tenancy == nil {
+		return nil
+	}
+	return limitedMemberships(*c.tenancy, project)
+}
+
+func (c *Claims) baseRole(project string) db.ProjectRole {
+	if c.tenancy == nil {
+		return ""
+	}
+	return ProjectRoleFor(*c.tenancy, project)
+}
+
+func limitedMemberships(t db.GroupTenancy, project string) []db.ProjectMembership {
+	if t.InstanceRole == db.InstanceRoleAdmin {
+		return nil
+	}
+	var out []db.ProjectMembership
+	for _, m := range t.ProjectMemberships {
+		if m.Project == project && len(m.Environments) > 0 {
+			out = append(out, m)
 		}
 	}
-	c.env = envGranted
-	return true
+	return out
 }
 
 // AllowsProject reports whether the scope covers project.
@@ -184,16 +287,27 @@ func (s *TokenScope) String() string {
 }
 
 // CallerProjectRole is the caller's effective role on project: the
-// owner's live role, capped by the token's scope.
+// owner's live role, capped by the token's scope. Memberships limited to
+// environments count only within what GrantEnvironments opened.
 func CallerProjectRole(c *Claims, t db.GroupTenancy, project string) db.ProjectRole {
 	role := ProjectRoleFor(t, project)
+	if c != nil {
+		for _, m := range limitedMemberships(t, project) {
+			switch {
+			case c.grantedIn(project) && coversEnvironments(m.Environments, c.envLabels):
+				role = higherRole(role, m.Role)
+			case c.env == envMetadata:
+				role = higherRole(role, db.ProjectRoleViewer)
+			}
+		}
+	}
 	if c == nil || c.Scope == nil {
 		return role
 	}
 	if role == "" || !c.Scope.AllowsProject(project) {
 		return ""
 	}
-	if c.EnvLimited() && c.env != envGranted {
+	if c.Scope.EnvLimited() && !c.grantedIn(project) {
 		if c.env == envMetadata {
 			return db.ProjectRoleViewer
 		}

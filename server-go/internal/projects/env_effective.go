@@ -62,7 +62,7 @@ func (s *Service) GetEnvForEnv(ctx context.Context, project, service, envName st
 
 	vals := map[string]ResolvedEnvVar{}
 	if reveal {
-		if vals, _, err = s.podEnvValues(ctx, project, ns, env); err != nil {
+		if vals, _, err = podEnvValues(project, env, s.secretReader(ctx, ns)); err != nil {
 			return nil, err
 		}
 	}

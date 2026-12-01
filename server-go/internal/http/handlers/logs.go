@@ -67,7 +67,7 @@ func (h *LogsHandler) Tail(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := logsCtx(r)
 	defer cancel()
-	if !requireEnvScope(ctx, w, logTargets(h.Svc.Kube, h.Svc.Namespace, h.Builds, h.Runs, chi.URLParam(r, "project"), chi.URLParam(r, "service"), env)) {
+	if !requireEnvScope(ctx, w, chi.URLParam(r, "project"), logTargets(h.Svc.Kube, h.Svc.Namespace, h.Builds, h.Runs, chi.URLParam(r, "project"), chi.URLParam(r, "service"), env)) {
 		return
 	}
 	if !requireProjectAccess(ctx, w, h.DB, chi.URLParam(r, "project"), db.ProjectRoleViewer) {

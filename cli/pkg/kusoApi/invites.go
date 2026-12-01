@@ -26,6 +26,8 @@ type CreateInviteRequest struct {
 type InviteProject struct {
 	Project string `json:"project"`
 	Role    string `json:"role,omitempty"`
+	// Environments the grant is limited to; empty is every environment.
+	Environments []string `json:"environments,omitempty"`
 }
 
 // CreateInvite mints a fresh invite. POST /api/invites. The 201 body is

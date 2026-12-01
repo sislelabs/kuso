@@ -7,6 +7,8 @@ import { getAuthMethods, getProfile, getSession, login as loginApi } from "./api
 import type { LoginInput } from "./schemas";
 import { safeRedirectTarget } from "./redirect";
 import { resetStaged } from "@/features/staged/store";
+import { coversEnvironment } from "@/features/users/envLimit";
+import type { EnvironmentRole } from "@/types/api";
 
 export const sessionQueryKey = ["auth", "session"] as const;
 
@@ -24,6 +26,7 @@ export interface SessionShape {
     instanceRole: "admin" | "editor" | "viewer" | "";
     adminAll: boolean;
     projectRoles: Record<string, "admin" | "editor" | "viewer">;
+    projectEnvironments: Record<string, EnvironmentRole[]>;
   };
 }
 
@@ -49,6 +52,7 @@ export function useSession() {
             instanceRole: p.instanceRole ?? "",
             adminAll: p.adminAll ?? false,
             projectRoles: p.projectRoles ?? {},
+            projectEnvironments: p.projectEnvironments ?? {},
           },
         };
       } catch (e) {
@@ -161,21 +165,38 @@ function permsForProjectRole(role: "admin" | "editor" | "viewer" | ""): Set<stri
 
 // useProjectRole returns the caller's effective role on a project
 // ("admin" for instance admins via adminAll), or "" if the project is
-// invisible to them.
-export function useProjectRole(project: string): "admin" | "editor" | "viewer" | "" {
+// invisible to them. With env it includes a role held only on that
+// environment; pass it for an action the server limits to one environment.
+export function useProjectRole(project: string, env?: string): "admin" | "editor" | "viewer" | "" {
   const { data } = useSession();
   if (!data) return "";
   if (data.session.adminAll) return "admin";
-  return data.session.projectRoles?.[project] ?? "";
+  const base = data.session.projectRoles?.[project] ?? "";
+  if (env === undefined) return base;
+  return roleOnEnvironment(base, data.session.projectEnvironments?.[project] ?? [], env);
+}
+
+const RANK = { "": 0, viewer: 1, editor: 2, admin: 3 } as const;
+
+export function roleOnEnvironment(
+  base: "admin" | "editor" | "viewer" | "",
+  limited: readonly EnvironmentRole[],
+  env: string,
+): "admin" | "editor" | "viewer" | "" {
+  return limited.reduce<"admin" | "editor" | "viewer" | "">(
+    (best, l) => (coversEnvironment(l.environments, env) && RANK[l.role] > RANK[best] ? l.role : best),
+    base,
+  );
 }
 
 // useCanOnProject gates a PROJECT-scoped affordance by resolving the
 // caller's effective role on `project` and checking the role's perm set
 // — the client-side analog of the server's requireProjectAccess +
 // PermsForProjectRole. Use for Save/Deploy/Run/env/addon/SQL/shell
-// buttons inside a project. Pass an array to OR.
-export function useCanOnProject(project: string, perm: string | string[]): boolean {
-  const role = useProjectRole(project);
+// buttons inside a project. Pass an array to OR, and env as in
+// useProjectRole.
+export function useCanOnProject(project: string, perm: string | string[], env?: string): boolean {
+  const role = useProjectRole(project, env);
   if (role === "") return false;
   const have = permsForProjectRole(role);
   const wants = Array.isArray(perm) ? perm : [perm];

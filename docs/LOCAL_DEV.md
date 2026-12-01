@@ -34,14 +34,30 @@ production one. Give staging its own value with `kuso env set --env staging`.
 
 ## Access
 
-| Needs | For |
-|---|---|
-| `secrets:read` on the project (project admin) | reading the values |
-| `settings:admin` | tunnels; `--no-tunnels` runs without them |
+| Who | Values (`kuso dev`, `env pull`) | Tunnels and `kuso db connect` |
+|---|---|---|
+| Instance admin | all | any addon, and the shared instance servers |
+| Project admin | all | any addon of the project |
+| Project editor | connection values of the addons in the next column | addons that belong to a non-production environment and that production doesn't use |
+| Access limited to environments (a person's grant or a token) | what belongs to the environment alone, if the role is admin; else as for an editor | those environments' own addons |
 
-Scoped API tokens are refused for both. Every read of the values and every
-tunnel is in the audit log (`environment.values.read`, `addon.portforward`).
-Audit rows never hold values, and the response is marked `no-store`.
+- Values left out are listed by name, so you can set them locally.
+- "Own" values are the environment's overrides, Secrets no other environment
+  uses, and its own addons. A shared secret, a variable inherited from the
+  service, or a value that expands one is left out.
+- An addon counts as used by production when a production environment or a cron
+  without an environment mounts it, or has a value that names its host.
+- An addon of the project itself, a point-in-time restore, an external addon and a
+  database on a shared instance server need a project admin even when production
+  doesn't use them: they may hold production's data.
+- A database an environment got from production with `--seed-from production`
+  counts as non-production.
+- Tokens need `full` access. `read` and `deploy` tokens are refused.
+
+Every read of the values and every tunnel is in the audit log
+(`environment.values.read`, `addon.secret_read`, `addon.portforward`). Audit rows
+never hold values, and the response is marked `no-store`. An open tunnel closes
+when its owner loses access.
 
 ## Tunnels
 

@@ -197,7 +197,7 @@ func (h *LogsWSHandler) Tail(w http.ResponseWriter, r *http.Request) {
 		return err == nil && auth.CallerProjectRole(c, tenancy, project) != ""
 	}
 	tenancyCtx, tenancyCancel := context.WithTimeout(r.Context(), 5*time.Second)
-	if err := checkEnvScope(tenancyCtx, claims, logTargets(h.Svc.Kube, h.Svc.Namespace, h.Builds, h.Runs, project, chi.URLParam(r, "service"), r.URL.Query().Get("env"))); err != nil {
+	if err := checkEnvScope(tenancyCtx, claims, project, logTargets(h.Svc.Kube, h.Svc.Namespace, h.Builds, h.Runs, project, chi.URLParam(r, "service"), r.URL.Query().Get("env"))); err != nil {
 		tenancyCancel()
 		writeErr(w, http.StatusForbidden, "forbidden: "+err.Error())
 		return

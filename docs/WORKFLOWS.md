@@ -212,8 +212,8 @@ Conventions:
 | `full`   | Everything the owner can do, or everything in `projects` if set.        |
 
 - A token with `read` or `deploy` access, or with `projects`, can't manage
-  tokens, users, groups, grants or the instance, whoever owns it. Port-forward,
-  addon consoles and the `/api/kubernetes` routes are closed to it too, except
+  tokens, users, groups, grants or the instance, whoever owns it. Addon
+  consoles and the `/api/kubernetes` routes are closed to it too, except
   one environment's metrics (`/api/kubernetes/envs/{env}/metrics`, `/timeseries`).
 - Other calls answer 403 with the scope they need. The route table is
   `server-go/internal/auth/scope_routes.go`; a route missing from it is refused.
@@ -231,9 +231,13 @@ environments:
   the environment (`?env=`) on every read: the server filters by it, and a
   read without it would cover production and is refused.
 - Allowed on an addon that is one of those environments' own: read-only SQL,
-  logs, pods and events. Not when the addon is external, is a database on the
+  logs, pods and events, its connection values, and a tunnel to it
+  (`kuso db connect`). Not when the addon is external, is a database on the
   shared instance server, or is mounted by any environment or cron outside
   the token's list.
+- `GET .../envs/{env}/resolved` (`kuso dev`, `env pull`) answers with the values
+  that belong to the environment alone and lists the names of the rest under
+  `withheld`.
 - Allowed as a viewer: project, service, environment, addon and build lists,
   with every env value masked.
 - Refused: service and project settings, service-wide variables and secrets
@@ -254,6 +258,24 @@ environments:
 
 Each route's rule is in `server-go/internal/auth/scope_env_routes.go`; a route
 missing from it is refused.
+
+### People limited to environments
+
+A project grant (and a project on an invite) takes `environments` with the same
+names and the same rules. The grant's role then applies only to what acts on
+those environments, and the project is otherwise readable as a viewer with
+values masked. The holder's API tokens and WebSockets are limited with them,
+and a change applies to open sessions.
+
+- A grant without a limit still counts: someone who is a viewer of the project
+  and an editor of staging reads production as a viewer.
+- Answers for every project at once (errors, uptime, vulnerabilities, the
+  notification feed) leave out a project held only on some environments.
+- Instance admins are never limited.
+- `POST /api/projects/{project}/grants` takes `{ userId | groupId, role?,
+  environments? }`. Leaving `environments` out of a re-grant keeps the limit;
+  `[]` lifts it. A server from before this feature reads a limited grant as no
+  access.
 
 ### `DELETE /api/tokens/my/{id}` ✅
 

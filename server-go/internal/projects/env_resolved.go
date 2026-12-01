@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,8 +25,10 @@ type ResolvedEnv struct {
 	Vars []ResolvedEnvVar `json:"vars"`
 	// Unresolved names refs whose Secret or key is missing. The pod would
 	// not start on one, so no value is invented for it.
-	Unresolved []string        `json:"unresolved"`
-	Addons     []ResolvedAddon `json:"addons"`
+	Unresolved []string `json:"unresolved"`
+	// Withheld names values the caller may not read (ResolveLimit).
+	Withheld []string        `json:"withheld,omitempty"`
+	Addons   []ResolvedAddon `json:"addons"`
 }
 
 // ResolvedEnvVar: Source is "env", "secret", "addon", "shared" or "kuso".
@@ -36,6 +39,25 @@ type ResolvedEnvVar struct {
 	Value  string `json:"value"`
 	Source string `json:"source"`
 	Exec   bool   `json:"exec,omitempty"`
+	// origins are the Secrets the value came from, literalOrigin for text
+	// in the spec, or kusoOrigin; more than one when it expands others.
+	origins map[string]bool
+}
+
+const (
+	literalOrigin = "literal:" // + variable name
+	kusoOrigin    = "kuso:"
+)
+
+// ResolveLimit narrows ResolveEnv to what a caller who can't read every
+// value of the service may see. A value is returned when everything it is
+// made of is allowed, else its name is listed as withheld.
+type ResolveLimit struct {
+	// Own allows values that belong to this environment alone: its own
+	// overrides, and Secrets no other environment uses.
+	Own bool
+	// Addon allows an addon's connection values, by CR name.
+	Addon func(cr string) bool
 }
 
 // ResolvedAddon is an addon a client can tunnel to: values that name Host,
@@ -55,6 +77,8 @@ type ResolvedAddon struct {
 	Mounted bool `json:"mounted"`
 	// UsedByProduction: so does a production environment.
 	UsedByProduction bool `json:"usedByProduction"`
+	// Tunnel: the caller may open a tunnel to it.
+	Tunnel bool `json:"tunnel"`
 }
 
 // instanceAddonProject owns the instance-shared servers; the same name as
@@ -62,8 +86,8 @@ type ResolvedAddon struct {
 const instanceAddonProject = "kuso-instance"
 
 // ResolveEnv returns the plaintext environment of one env. CALLERS MUST
-// gate this on secrets:read.
-func (s *Service) ResolveEnv(ctx context.Context, project, service, envName string) (*ResolvedEnv, error) {
+// gate this on secrets:read, or pass a limit.
+func (s *Service) ResolveEnv(ctx context.Context, project, service, envName string, limit *ResolveLimit) (*ResolvedEnv, error) {
 	env, ns, err := s.accessEnv(ctx, project, service, envName)
 	if err != nil {
 		return nil, err
@@ -84,14 +108,29 @@ func (s *Service) ResolveEnv(ctx context.Context, project, service, envName stri
 		out.Name = envName
 	}
 
-	vals, unresolved, err := s.podEnvValues(ctx, project, ns, env)
+	vals, unresolved, err := podEnvValues(project, env, s.secretReader(ctx, ns))
 	if err != nil {
 		return nil, err
 	}
 	out.Unresolved = append(out.Unresolved, unresolved...)
-	for _, v := range vals {
-		out.Vars = append(out.Vars, v)
+	allowed := func(string) bool { return true }
+	if limit != nil {
+		if allowed, err = s.limitOrigins(ctx, project, ns, env, limit); err != nil {
+			return nil, err
+		}
 	}
+	for _, v := range vals {
+		ok := true
+		for o := range v.origins {
+			ok = ok && allowed(o)
+		}
+		if ok {
+			out.Vars = append(out.Vars, v)
+		} else {
+			out.Withheld = append(out.Withheld, v.Name)
+		}
+	}
+	sort.Strings(out.Withheld)
 	sort.Slice(out.Vars, func(i, j int) bool { return out.Vars[i].Name < out.Vars[j].Name })
 	sort.Strings(out.Unresolved)
 
@@ -101,11 +140,77 @@ func (s *Service) ResolveEnv(ctx context.Context, project, service, envName stri
 	return out, nil
 }
 
-// podEnvValues is what env's app container gets, by name, and the names
-// whose Secret or key is missing.
-func (s *Service) podEnvValues(ctx context.Context, project, ns string, env *kube.KusoEnvironment) (map[string]ResolvedEnvVar, []string, error) {
+// limitOrigins reports which origins of env's values limit allows.
+func (s *Service) limitOrigins(ctx context.Context, project, ns string, env *kube.KusoEnvironment, limit *ResolveLimit) (func(origin string) bool, error) {
+	label := env.Labels[labelEnv]
+	own := limit.Own && !isProductionEnv(env)
+	foreign := map[string]bool{} // Secrets another environment uses
+	upstream := map[string]bool{}
+	if own {
+		envs, err := s.Kube.ListKusoEnvironmentsByLabels(ctx, ns, map[string]string{labelProject: project})
+		if err != nil {
+			return nil, fmt.Errorf("list envs: %w", err)
+		}
+		crons, err := s.Kube.ListKusoCrons(ctx, ns)
+		if err != nil {
+			return nil, fmt.Errorf("list crons: %w", err)
+		}
+		for i := range crons {
+			if crons[i].Spec.Project == project {
+				envs = append(envs, *cronAsEnv(&crons[i]))
+			}
+		}
+		for i := range envs {
+			if envs[i].Labels[labelEnv] == label {
+				continue
+			}
+			for _, n := range envs[i].Spec.EnvFromSecrets {
+				foreign[n] = true
+			}
+			for _, e := range envs[i].Spec.EnvVars {
+				if skr := secretKeyRefOf(e); skr != nil {
+					foreign[skr.name] = true
+				}
+			}
+		}
+		svc, err := s.Kube.GetOwnedService(ctx, ns, project, env.Spec.Service)
+		if err != nil {
+			return nil, fmt.Errorf("get service: %w", err)
+		}
+		// An env-group clone's service is the environment's own; any other
+		// service hands its variables to every environment.
+		if svc.Labels[labelEnv] != label {
+			for _, e := range svc.Spec.EnvVars {
+				upstream[e.Name] = true
+			}
+			for _, k := range svc.Spec.SharedEnvKeys {
+				upstream[k] = true
+			}
+			for _, n := range env.Spec.EnvOverrides {
+				delete(upstream, n)
+			}
+			foreign[kube.ServiceSecretName(project, kube.ServiceShort(project, svc.Name))] = true
+		}
+	}
+	return func(origin string) bool {
+		if origin == kusoOrigin {
+			return true
+		}
+		if name, ok := strings.CutPrefix(origin, literalOrigin); ok {
+			return own && !upstream[name]
+		}
+		if cr, ok := addonOfSecret(origin); ok {
+			return limit.Addon != nil && limit.Addon(cr)
+		}
+		return own && !foreign[origin] && secretSource(project, origin) != "shared"
+	}, nil
+}
+
+// secretReader reads Secrets of ns once each, without the keys no tenant
+// sees. A missing one reads as empty.
+func (s *Service) secretReader(ctx context.Context, ns string) func(name string) (map[string]string, error) {
 	secrets := map[string]map[string]string{}
-	read := func(name string) (map[string]string, error) {
+	return func(name string) (map[string]string, error) {
 		if d, ok := secrets[name]; ok {
 			return d, nil
 		}
@@ -124,13 +229,17 @@ func (s *Service) podEnvValues(ctx context.Context, project, ns string, env *kub
 		secrets[name] = d
 		return d, nil
 	}
+}
 
+// podEnvValues is what env's app container gets, by name, and the names
+// whose Secret or key is missing.
+func podEnvValues(project string, env *kube.KusoEnvironment, read func(name string) (map[string]string, error)) (map[string]ResolvedEnvVar, []string, error) {
 	var unresolved []string
 	// Same order as the kubelet: envFrom (a later Secret wins), then env
 	// (wins over envFrom), expanding references to what came before.
 	vals := map[string]ResolvedEnvVar{}
-	set := func(name, value, source string) {
-		vals[name] = ResolvedEnvVar{Name: name, Value: value, Source: source, Exec: IsExecEnvName(name)}
+	set := func(name, value, source string, origins map[string]bool) {
+		vals[name] = ResolvedEnvVar{Name: name, Value: value, Source: source, Exec: IsExecEnvName(name), origins: origins}
 	}
 	for _, name := range env.Spec.EnvFromSecrets {
 		data, rerr := read(name)
@@ -138,17 +247,18 @@ func (s *Service) podEnvValues(ctx context.Context, project, ns string, env *kub
 			return nil, nil, rerr
 		}
 		for k, v := range data {
-			set(k, v, secretSource(project, name))
+			set(k, v, secretSource(project, name), map[string]bool{name: true})
 		}
 	}
 	if env.Spec.Runtime != "worker" && env.Spec.Port > 0 {
-		set("PORT", strconv.Itoa(int(env.Spec.Port)), "kuso")
+		set("PORT", strconv.Itoa(int(env.Spec.Port)), "kuso", map[string]bool{kusoOrigin: true})
 	}
 	for _, e := range env.Spec.EnvVars {
 		skr := secretKeyRefOf(e)
 		if skr == nil && len(e.ValueFrom) == 0 {
 			if e.Name != "" {
-				set(e.Name, expandEnvRefs(e.Value, vals), "env")
+				origins := map[string]bool{literalOrigin + e.Name: true}
+				set(e.Name, expandEnvRefs(e.Value, vals, origins), "env", origins)
 			}
 			continue
 		}
@@ -158,7 +268,7 @@ func (s *Service) podEnvValues(ctx context.Context, project, ns string, env *kub
 				return nil, nil, rerr
 			}
 			if v, ok := data[skr.key]; ok {
-				set(e.Name, v, secretSource(project, skr.name))
+				set(e.Name, v, secretSource(project, skr.name), map[string]bool{skr.name: true})
 				continue
 			}
 		}
@@ -248,10 +358,8 @@ func (s *Service) resolvedAddons(ctx context.Context, project, ns string, env *k
 // addEnvAddonCRs adds the addon CR names whose Secrets env reads.
 func addEnvAddonCRs(into map[string]bool, env *kube.KusoEnvironment) {
 	add := func(secret string) {
-		for _, suffix := range []string{"-conn", "-readonly"} {
-			if cr, ok := strings.CutSuffix(secret, suffix); ok {
-				into[cr] = true
-			}
+		if cr, ok := addonOfSecret(secret); ok {
+			into[cr] = true
 		}
 	}
 	for _, n := range env.Spec.EnvFromSecrets {
@@ -264,9 +372,20 @@ func addEnvAddonCRs(into map[string]bool, env *kube.KusoEnvironment) {
 	}
 }
 
+// addonOfSecret is the CR name of the addon a Secret's name says it is of.
+func addonOfSecret(secret string) (cr string, ok bool) {
+	for _, suffix := range []string{"-conn", "-readonly", "-root", "-admin"} {
+		if cr, ok := strings.CutSuffix(secret, suffix); ok {
+			return cr, true
+		}
+	}
+	return "", false
+}
+
 // expandEnvRefs expands dollar-paren references the way the kubelet does:
-// an unknown name stays as written and a doubled dollar is one literal.
-func expandEnvRefs(in string, vals map[string]ResolvedEnvVar) string {
+// an unknown name stays as written and a doubled dollar is one literal. It
+// adds the origins of what it expands.
+func expandEnvRefs(in string, vals map[string]ResolvedEnvVar, origins map[string]bool) string {
 	var b strings.Builder
 	for i := 0; i < len(in); i++ {
 		if in[i] != '$' || i+1 == len(in) {
@@ -282,6 +401,7 @@ func expandEnvRefs(in string, vals map[string]ResolvedEnvVar) string {
 			if end := strings.IndexByte(in[i:], ')'); end > 0 {
 				if v, ok := vals[in[i+2:i+end]]; ok {
 					b.WriteString(v.Value)
+					maps.Copy(origins, v.origins)
 				} else {
 					b.WriteString(in[i : i+end+1])
 				}

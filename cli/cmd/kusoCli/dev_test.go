@@ -516,3 +516,37 @@ func TestDevArgs(t *testing.T) {
 		}
 	}
 }
+
+// An addon the caller has no tunnel to is left alone and named; a server
+// that doesn't say gets tunnels as before.
+func TestRewriteForLocal_RefusedAddons(t *testing.T) {
+	yes, no := true, false
+	env := &kusoApi.ResolvedEnv{
+		Vars: []kusoApi.ResolvedEnvVar{
+			{Name: "A_URL", Value: "postgres://u:pw@p-a:5432/d"}, {Name: "B_URL", Value: "postgres://u:pw@p-b:5432/d"},
+			{Name: "C_URL", Value: "postgres://u:pw@p-c:5432/d"}, {Name: "B_HOST", Value: "p-b"}, {Name: "B_PORT", Value: "5432"},
+		},
+		Addons: []kusoApi.ResolvedAddon{
+			{Project: "p", Name: "a", Host: "p-a", InCluster: true, Tunnel: &yes},
+			{Project: "p", Name: "b", Host: "p-b", InCluster: true, Tunnel: &no},
+			{Project: "p", Name: "c", Host: "p-c", InCluster: true},
+		},
+	}
+	var opened []string
+	vals, notes, err := rewriteForLocal(env, func(k tunnelKey) (int, error) {
+		opened = append(opened, k.Addon)
+		return 9999, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(opened, ","); got != "a,c" {
+		t.Errorf("opened %s", got)
+	}
+	if vals["B_URL"] != "postgres://u:pw@p-b:5432/d" || vals["B_HOST"] != "p-b" || vals["A_URL"] != "postgres://u:pw@127.0.0.1:9999/d" {
+		t.Errorf("values %v", vals)
+	}
+	if all := strings.Join(notes, "\n"); !strings.Contains(all, "B_URL points at addon b") || strings.Contains(all, "pw@") {
+		t.Errorf("notes %q", notes)
+	}
+}

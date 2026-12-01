@@ -9,6 +9,7 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 
+	"kuso/server/internal/db"
 	"kuso/server/internal/httperr"
 )
 
@@ -67,6 +68,16 @@ type PermissionResolver func(ctx context.Context, c *Claims) ([]string, bool)
 // in-flight requests.
 func (i *Issuer) SetPermissionResolver(fn PermissionResolver) {
 	i.resolvePerms = fn
+}
+
+// TenancyResolver reads a user's live project access.
+type TenancyResolver func(ctx context.Context, userID string) (db.GroupTenancy, error)
+
+// SetTenancyResolver installs the lookup that tells which projects the
+// caller reaches only on some environments. Without one (tests) such a
+// caller has no role there. Call once at startup.
+func (i *Issuer) SetTenancyResolver(fn TenancyResolver) {
+	i.tenancy = fn
 }
 
 // Middleware returns an http.Handler middleware that pulls the bearer
@@ -180,6 +191,14 @@ func (i *Issuer) CheckRevoked(ctx context.Context, c *Claims) bool {
 func (i *Issuer) ResolvePermissions(ctx context.Context, c *Claims) {
 	if c == nil {
 		return
+	}
+	c.tenancy, c.tenancyFailed = nil, false
+	if i.tenancy != nil {
+		if t, err := i.tenancy(ctx, c.UserID); err == nil {
+			c.tenancy = &t
+		} else {
+			c.tenancyFailed = true
+		}
 	}
 	// Instance permissions are never in a scope, whoever owns the token.
 	if c.Scope != nil {

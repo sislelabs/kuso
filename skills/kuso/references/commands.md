@@ -180,8 +180,9 @@ kuso token create --name ci --access deploy --project shop   # scoped API token 
 #   --wait on env|secret set/unset, env share/unshare, service set/restart/apply-changes,
 #   addon subscribe/unsubscribe, build rollback, revision undo and apply waits for the pods too
 
-# Admin-only (settings:admin role)
-kuso db sql|tables|columns|rows <p> <addon> ... # read-only SQL browser (postgres + clickhouse)
+# Project admin: read-only SQL browser (postgres + clickhouse)
+kuso db sql|tables|columns|rows <p> <addon> ...
+# Project admin: any addon. Editor: a non-production environment's own addons. Limited to an env: that env's own
 kuso db connect <project> <addon> [--exec]      # tunnel + client from laptop
 kuso db port-forward <project> <addon>          # open local TCP port
 # GOTCHA — both `db` tunnels front the kube pods/portforward subresource. If the

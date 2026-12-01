@@ -69,6 +69,8 @@ type Invite struct {
 type InviteProject struct {
 	Project string      `json:"project"`
 	Role    ProjectRole `json:"role,omitempty"`
+	// Environments the grant is limited to; empty is every environment.
+	Environments []string `json:"environments,omitempty"`
 }
 
 // CreateInviteInput collapses the optional fields into a single
@@ -115,9 +117,10 @@ func (d *DB) CreateInvite(ctx context.Context, in CreateInviteInput) error {
 		return fmt.Errorf("db: create invite: %w", err)
 	}
 	for _, p := range in.Projects {
+		role, envs := encodeGrantLimit(p.Role, p.Environments)
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO "InviteProject" ("inviteId","project","role") VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`,
-			in.ID, p.Project, string(p.Role)); err != nil {
+			`INSERT INTO "InviteProject" ("inviteId","project","role","environments") VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING`,
+			in.ID, p.Project, role, envs); err != nil {
 			return fmt.Errorf("db: create invite: project %s: %w", p.Project, err)
 		}
 	}
@@ -186,18 +189,20 @@ func (d *DB) ListInvites(ctx context.Context) ([]Invite, error) {
 }
 
 func (d *DB) inviteProjects(ctx context.Context) (map[string][]InviteProject, error) {
-	rows, err := d.QueryContext(ctx, `SELECT "inviteId", "project", "role" FROM "InviteProject" ORDER BY "project"`)
+	rows, err := d.QueryContext(ctx, `SELECT "inviteId", "project", "role", "environments" FROM "InviteProject" ORDER BY "project"`)
 	if err != nil {
 		return nil, fmt.Errorf("db: list invite projects: %w", err)
 	}
 	defer rows.Close()
 	out := map[string][]InviteProject{}
 	for rows.Next() {
-		var id string
+		var id, role string
+		var envs sql.NullString
 		var p InviteProject
-		if err := rows.Scan(&id, &p.Project, &p.Role); err != nil {
+		if err := rows.Scan(&id, &p.Project, &role, &envs); err != nil {
 			return nil, fmt.Errorf("db: scan invite project: %w", err)
 		}
+		p.Role, p.Environments, _ = decodeGrantLimit(role, envs.String)
 		out[id] = append(out[id], p)
 	}
 	return out, rows.Err()
@@ -413,8 +418,8 @@ func applyInviteGrantsTx(ctx context.Context, tx *Tx, inv *Invite, userID string
 	// An existing grant on the project wins: a link never changes access
 	// the user already has there.
 	res, err := tx.ExecContext(ctx, `
-		INSERT INTO "ProjectGrant" (id, project, "userId", "roleOverride", "createdAt")
-		SELECT md5(random()::text || clock_timestamp()::text || project), project, $2, NULLIF(role, ''), now()
+		INSERT INTO "ProjectGrant" (id, project, "userId", "roleOverride", environments, "createdAt")
+		SELECT md5(random()::text || clock_timestamp()::text || project), project, $2, NULLIF(role, ''), environments, now()
 		  FROM "InviteProject" WHERE "inviteId" = $1
 		ON CONFLICT ("project","userId") WHERE "userId" IS NOT NULL DO NOTHING`, inv.ID, userID)
 	if err != nil {

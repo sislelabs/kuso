@@ -12,6 +12,9 @@ import (
 // ErrScope is a request the token's scope refuses.
 var ErrScope = errors.New("this API token's scope does not allow this request")
 
+// ErrEnvAccess is a request the caller's own environment limit refuses.
+var ErrEnvAccess = errors.New("your environment access does not allow this request")
+
 // scopedRoutes is every route a scoped token may call, with the access
 // it needs. Anything absent is refused, so a new route stays closed to
 // scoped tokens until it is classified here.
@@ -49,6 +52,7 @@ var scopedRoutes = map[string]Access{
 
 	"GET /ws/projects/{project}/services/{service}/logs":     AccessRead,
 	"GET /ws/projects/{project}/services/{service}/terminal": AccessFull,
+	"GET /ws/projects/{project}/addons/{addon}/portforward":  AccessFull,
 
 	// Reads: viewer-level answers with no env values, secrets or commands.
 	"GET /api/projects/{project}":                                                 AccessRead,
@@ -78,6 +82,7 @@ var scopedRoutes = map[string]Access{
 	"GET /api/projects/{project}/services/{service}/usage/history":                AccessRead,
 	"GET /api/projects/{project}/services/{service}/envs/{env}/domains/status":    AccessRead,
 	"GET /api/projects/{project}/services/{service}/envs/{env}/access":            AccessRead,
+	"GET /api/projects/{project}/services/{service}/envs/{env}/resolved":          AccessFull,
 	"GET /api/projects/{project}/services/{service}/vulns":                        AccessRead,
 	"GET /api/projects/{project}/services/{service}/vulns/policy":                 AccessRead,
 	"GET /api/projects/{project}/services/{service}/vulns/ignores":                AccessRead,
@@ -264,19 +269,32 @@ func ScopedRoutes() map[string]Access {
 }
 
 // CheckTokenScope refuses a request the caller's token scope does not
-// cover; nil for unscoped callers. It reads the route chi already
-// matched, so it must run after routing: inside a Group, or from a
-// handler. Middleware and the WebSocket upgraders both call it.
+// cover, and one a person whose access to the project is limited to
+// environments makes on a route that isn't one environment's. It reads the
+// route chi already matched, so it must run after routing: inside a Group,
+// or from a handler. Middleware and the WebSocket upgraders both call it.
 func CheckTokenScope(r *http.Request, c *Claims) error {
-	if c == nil || c.Scope == nil {
+	if c == nil {
 		return nil
 	}
-	pattern := chi.RouteContext(r.Context()).RoutePattern()
-	if err := c.Scope.check(r.Method, pattern, chi.URLParam(r, "project")); err != nil {
-		return err
+	pattern := ""
+	if rctx := chi.RouteContext(r.Context()); rctx != nil {
+		pattern = rctx.RoutePattern()
 	}
-	if c.EnvLimited() && envRoutes[r.Method+" "+pattern] == EnvMetadata {
+	if c.Scope != nil {
+		if err := c.Scope.check(r.Method, pattern, chi.URLParam(r, "project")); err != nil {
+			return err
+		}
+	}
+	rule := envRoutes[r.Method+" "+pattern]
+	if rule == EnvMetadata {
 		c.env = envMetadata
+	}
+	// The caller's own list of projects is not the project's.
+	if rule == EnvRefused && strings.Contains(pattern, "{project}") && !strings.HasPrefix(pattern, "/api/me/") {
+		if p := chi.URLParam(r, "project"); c.ownerLimited(p) && c.baseRole(p) == "" {
+			return fmt.Errorf("%w: %s; this request isn't limited to one environment and could affect production", ErrEnvAccess, c.EnvLimitString(p))
+		}
 	}
 	return nil
 }

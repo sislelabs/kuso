@@ -226,6 +226,8 @@ func main() {
 		return perms, true
 	})
 
+	issuer.SetTenancyResolver(database.ListUserTenancyCached)
+
 	// "Last seen": sessions and CLI tokens outlive the login handlers,
 	// so bump User.lastLogin from authenticated traffic too — at most
 	// once per user per 5 min, async, never on the request's critical path.

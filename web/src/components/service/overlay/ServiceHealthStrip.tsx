@@ -1,5 +1,6 @@
 "use client";
 
+import { envGroupName } from "@/lib/env-group";
 import { ApiError } from "@/lib/api-client";
 import { formatLatency, relativeTime } from "@/lib/format";
 import { TONE_CLASSES, type StatusMeta, type StatusTone } from "@/lib/status";
@@ -76,7 +77,7 @@ function NeverRanBanner({
   onNavigate,
 }: ServiceHealthStripProps & { firstRun: Extract<FirstRun, { kind: "never" }> }) {
   const redeploy = useRedeploy(project, service, env);
-  const canWrite = useCanOnProject(project, Perms.ServicesWrite);
+  const canWrite = useCanOnProject(project, Perms.ServicesWrite, envGroupName(env));
   const anchor = buildLogAnchor(firstRun);
   const lb = firstRun.lastBuild;
   // The extracted fatal line beats the classifier's generic summary.

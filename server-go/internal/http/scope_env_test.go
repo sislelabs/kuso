@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -73,7 +75,10 @@ func (g *envScopeRig) token(t *testing.T, s auth.TokenScope) string {
 //	api          production (main) and "old", an unlabelled legacy env
 //
 // Addons: db-qa is qa's own; db is production's; db-used is qa's copy that
-// production mounts, db-ext and db-inst are qa's but live elsewhere.
+// production mounts, db-ext and db-inst are qa's but live elsewhere. db-dev
+// is the project's and only qa mounts it, db-lit is qa's but production has
+// its host in a value, db-copy is qa's restored copy, db-cron is qa's but an
+// unscoped cron reads it.
 //
 // The DB is empty, so a request that gets past the environment check fails
 // with a 500, never with the scope's 403.
@@ -107,25 +112,41 @@ func newEnvScopeRigDB(t *testing.T, d *db.DB) *envScopeRig {
 	}
 	seed(kube.GVRProjects, "KusoProject", "alpha", nil, nil, &kube.KusoProject{Spec: kube.KusoProjectSpec{
 		DefaultRepo: &kube.KusoRepoRef{URL: "https://github.com/acme/a", DefaultBranch: "main"}}})
+	svcVars := map[string][]kube.KusoEnvVar{"web": {{Name: "INHERITED", Value: "prod-literal"}}}
 	svc := func(short, env, from string) {
 		l := map[string]string{kube.LabelProject: "alpha"}
 		if env != "" {
 			l[kube.LabelEnv] = env
 		}
-		seed(kube.GVRServices, "KusoService", "alpha-"+short, l, nil, &kube.KusoService{Spec: kube.KusoServiceSpec{Project: "alpha", FromService: from}})
+		seed(kube.GVRServices, "KusoService", "alpha-"+short, l, nil, &kube.KusoService{Spec: kube.KusoServiceSpec{Project: "alpha", FromService: from, EnvVars: svcVars[short]}})
 	}
 	svc("web", "", "")
 	svc("worker", "", "web")
 	svc("web-staging", "staging", "")
 	svc("api", "", "")
-	conns := map[string]string{"alpha-web-production": "alpha-db-used-conn", "alpha-web-qa": "alpha-db-qa-conn"}
+	conns := map[string]string{
+		"alpha-web-production": "alpha-db-used-conn", "alpha-web-qa": "alpha-db-qa-conn",
+		"alpha-worker-qa": "alpha-db-dev-conn", "alpha-web-staging-production": "alpha-db-lit-conn",
+	}
+	vars := map[string][]kube.KusoEnvVar{
+		"alpha-api-production": {{Name: "LEGACY_DSN", Value: "postgres://u:p@alpha-db-lit:5432/d"}},
+		"alpha-web-qa": {
+			{Name: "INHERITED", Value: "prod-literal"}, {Name: "OWN", Value: "qa-literal"},
+			{Name: "MIXED", Value: "x-$(INHERITED)"},
+			{Name: "SHARED", ValueFrom: map[string]any{"secretKeyRef": map[string]any{"name": "alpha-shared", "key": "SHARED"}}},
+		},
+	}
+	extra := map[string][]string{
+		"alpha-web-production": {"alpha-web-secrets", "alpha-db-conn"},
+		"alpha-web-qa":         {"alpha-web-secrets", "alpha-web-qa-secrets", "alpha-db-conn"},
+	}
 	env := func(name, short, label, branch string) {
 		l := map[string]string{kube.LabelProject: "alpha", kube.LabelService: short}
 		if label != "" {
 			l[kube.LabelEnv] = label
 		}
 		seed(kube.GVREnvironments, "KusoEnvironment", name, l, nil, &kube.KusoEnvironment{Spec: kube.KusoEnvironmentSpec{
-			Project: "alpha", Service: "alpha-" + short, Kind: "production", Branch: branch, EnvFromSecrets: []string{conns[name]},
+			Project: "alpha", Service: "alpha-" + short, Kind: "production", Branch: branch, EnvFromSecrets: append([]string{conns[name]}, extra[name]...), EnvVars: vars[name],
 			Image: &kube.KusoImage{Repository: "r/alpha/" + short, Tag: "t"}}})
 	}
 	env("alpha-web-production", "web", "production", "main")
@@ -148,6 +169,12 @@ func newEnvScopeRigDB(t *testing.T, d *db.DB) *envScopeRig {
 	addon("db-used", "qa", kube.KusoAddonSpec{})
 	addon("db-ext", "qa", kube.KusoAddonSpec{External: &kube.KusoAddonExternal{SecretName: "s"}})
 	addon("db-inst", "qa", kube.KusoAddonSpec{UseInstanceAddon: "pg"})
+	addon("db-dev", "", kube.KusoAddonSpec{})
+	addon("db-cron", "qa", kube.KusoAddonSpec{})
+	addon("db-lit", "qa", kube.KusoAddonSpec{})
+	addon("db-copy", "qa", kube.KusoAddonSpec{RestoreFrom: &kube.KusoAddonRestoreFrom{}})
+	seed(kube.GVRCrons, "KusoCron", "alpha-nightly", map[string]string{kube.LabelProject: "alpha"}, nil, &kube.KusoCron{Spec: kube.KusoCronSpec{Project: "alpha",
+		Env: []kube.KusoRunEnv{{Name: "X", ValueFrom: map[string]any{"secretKeyRef": map[string]any{"name": "alpha-db-cron-conn", "key": "X"}}}}}})
 	build := func(name, short, branch string) {
 		seed(kube.GVRBuilds, "KusoBuild", name, nil, map[string]string{"kuso.sislelabs.com/build-phase": "running"},
 			&kube.KusoBuild{Spec: kube.KusoBuildSpec{Project: "alpha", Service: "alpha-" + short, Branch: branch, Ref: strings.Repeat("a", 40)}})
@@ -172,7 +199,17 @@ func newEnvScopeRigDB(t *testing.T, d *db.DB) *envScopeRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cs := kubefake.NewSimpleClientset()
+	secret := func(name string, kv map[string]string) *corev1.Secret {
+		return &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "kuso", Labels: map[string]string{kube.LabelProject: "alpha"}}, Data: bytesOf(kv)}
+	}
+	cs := kubefake.NewSimpleClientset(
+		secret("alpha-db-qa-conn", map[string]string{"QA_URL": "postgres://u:qa-password@alpha-db-qa:5432/d"}),
+		secret("alpha-db-conn", map[string]string{"PROD_URL": "postgres://u:prod-password@alpha-db:5432/d"}),
+		secret("alpha-db-dev-conn", map[string]string{"DEV_URL": "postgres://u:dev-password@alpha-db-dev:5432/d"}),
+		secret("alpha-web-secrets", map[string]string{"SERVICE_KEY": "service-secret"}),
+		secret("alpha-web-qa-secrets", map[string]string{"QA_KEY": "qa-secret"}),
+		secret("alpha-shared", map[string]string{"SHARED": "shared-secret"}),
+	)
 	kc := &kube.Client{Clientset: cs, Dynamic: dyn}
 	t.Cleanup(func() { httphandlers.SetRateLimiterDB(nil) })
 	h := NewRouter(Deps{
@@ -184,6 +221,14 @@ func newEnvScopeRigDB(t *testing.T, d *db.DB) *envScopeRig {
 		Logger: slog.New(slog.DiscardHandler), BaseCtx: t.Context(),
 	})
 	return &envScopeRig{r: h.(chi.Router), iss: iss, dyn: dyn, cs: cs}
+}
+
+func bytesOf(kv map[string]string) map[string][]byte {
+	out := map[string][]byte{}
+	for k, v := range kv {
+		out[k] = []byte(v)
+	}
+	return out
 }
 
 // do sends a request and reports whether the token's scope refused it.
@@ -211,9 +256,32 @@ func TestEnvLimitedTokenCannotTouchProduction(t *testing.T) {
 	rules := auth.EnvRoutes()
 	tok := g.token(t, auth.TokenScope{Access: auth.AccessFull, Environments: []string{"qa", "staging"}})
 
-	type target struct{ service, env, build, run string }
+	for key, need := range auth.ScopedRoutes() {
+		method, pattern, _ := strings.Cut(key, " ")
+		rule := rules[key]
+		if rule == auth.EnvMetadata {
+			if method != http.MethodGet && key != "POST /api/ws/ticket" && key != "POST /mcp" {
+				t.Errorf("%s changes something and is open to env-limited tokens as metadata", key)
+			}
+			continue
+		}
+		eachProductionRequest(pattern, func(path, body string) {
+			refused, w := g.do(tok, method, path, body)
+			if !refused {
+				t.Errorf("%s (%s) %s %s: %d %s", key, need, path, body, w.Code, w.Body)
+			}
+			if wr := g.writes(); len(wr) > 0 {
+				t.Errorf("%s %s %s changed the cluster: %v", key, path, body, wr)
+			}
+		})
+	}
+}
+
+// eachProductionRequest calls fn with every way there is to name production
+// (or something that can't be told from it) on a route.
+func eachProductionRequest(pattern string, fn func(path, body string)) {
 	addonNames := []string{"db", "db-used", "db-ext", "db-inst", "alpha-db", "nope"}
-	targets := []target{
+	targets := []struct{ service, env, build, run string }{
 		{"web", "", "b-prod", "r-prod"},
 		{"web", "production", "b-orphan", "r-old"},
 		{"web", "alpha-web-production", "nope", "r-gone"},
@@ -226,48 +294,32 @@ func TestEnvLimitedTokenCannotTouchProduction(t *testing.T) {
 		{"web", "build:b-prod", "b-prod", "r-prod"},
 		{"web", "run:r-old", "b-prod", "r-old"},
 	}
-	for key, need := range auth.ScopedRoutes() {
-		method, pattern, _ := strings.Cut(key, " ")
-		rule := rules[key]
-		if rule == auth.EnvMetadata {
-			if method != http.MethodGet && key != "POST /api/ws/ticket" && key != "POST /mcp" {
-				t.Errorf("%s changes something and is open to env-limited tokens as metadata", key)
-			}
+	for i, tg := range targets {
+		vars := map[string]string{"project": "alpha", "service": tg.service, "env": tg.env, "build": tg.build, "run": tg.run, "name": "FOO",
+			"addon": addonNames[i%len(addonNames)]}
+		if strings.Contains(pattern, "{env}") && (tg.env == "" || strings.Contains(tg.env, ":")) {
 			continue
 		}
-		for i, tg := range targets {
-			vars := map[string]string{"project": "alpha", "service": tg.service, "env": tg.env, "build": tg.build, "run": tg.run, "name": "FOO",
-				"addon": addonNames[i%len(addonNames)]}
-			if strings.Contains(pattern, "{env}") && (tg.env == "" || strings.Contains(tg.env, ":")) {
+		path := fill(pattern, vars)
+		if !strings.Contains(pattern, "{env}") {
+			path += "?env=" + url.QueryEscape(tg.env)
+		}
+		for _, body := range []string{
+			`{"command":["true"],"env":[],"environment":"` + tg.env + `","key":"FOO","value":"x"}`,
+			`{"command":["true"],"environment":"` + tg.env + `","allowProductionData":true}`,
+			`{"env":"` + tg.env + `","key":"FOO","value":"x"}`,
+			`{"env":"` + tg.env + `","branch":"main","force":true}`,
+			`{"branch":"main"}`,
+			`{"branch":"nobody"}`,
+			`{"branch":"main","ref":"` + strings.Repeat("a", 40) + `"}`,
+			`{}`,
+		} {
+			// Bodies that a handler can't decode prove nothing.
+			isRun := strings.HasSuffix(pattern, "/runs")
+			if isRun && !strings.Contains(body, "command") || !isRun && strings.Contains(body, `"env":[]`) {
 				continue
 			}
-			path := fill(pattern, vars)
-			if !strings.Contains(pattern, "{env}") {
-				path += "?env=" + url.QueryEscape(tg.env)
-			}
-			for _, body := range []string{
-				`{"command":["true"],"env":[],"environment":"` + tg.env + `","key":"FOO","value":"x"}`,
-				`{"command":["true"],"environment":"` + tg.env + `","allowProductionData":true}`,
-				`{"env":"` + tg.env + `","key":"FOO","value":"x"}`,
-				`{"env":"` + tg.env + `","branch":"main","force":true}`,
-				`{"branch":"main"}`,
-				`{"branch":"nobody"}`,
-				`{"branch":"main","ref":"` + strings.Repeat("a", 40) + `"}`,
-				`{}`,
-			} {
-				// Bodies that a handler can't decode prove nothing.
-				isRun := strings.HasSuffix(pattern, "/runs")
-				if isRun && !strings.Contains(body, "command") || !isRun && strings.Contains(body, `"env":[]`) {
-					continue
-				}
-				refused, w := g.do(tok, method, path, body)
-				if !refused {
-					t.Errorf("%s (%s) %s %s: %d %s", key, need, path, body, w.Code, w.Body)
-				}
-				if wr := g.writes(); len(wr) > 0 {
-					t.Errorf("%s %s %s changed the cluster: %v", key, path, body, wr)
-				}
-			}
+			fn(path, body)
 		}
 	}
 }
@@ -313,6 +365,73 @@ func TestEnvLimitedTokenOnCloneService(t *testing.T) {
 	}
 }
 
+const svcPath = "/api/projects/alpha/services/"
+
+// envReachable is what a caller limited to qa and staging may do.
+var envReachable = []struct{ method, path, body string }{
+	{"POST", svcPath + "web/builds", `{"env":"qa"}`},
+	{"POST", svcPath + "web/builds", `{"branch":"qa"}`},
+	{"POST", svcPath + "web-staging/builds", `{}`},
+	{"POST", svcPath + "web/builds/b-qa/cancel", `{}`},
+	{"POST", svcPath + "web/builds/b-qa/retry-release", `{}`},
+	{"POST", svcPath + "web/builds/b-qa/rollback", `{"env":"qa"}`},
+	{"POST", svcPath + "web/restart", `{"env":"qa"}`},
+	{"POST", svcPath + "web/envs/qa/runs", `{"command":["true"]}`},
+	{"POST", svcPath + "web/envs/staging/runs", `{"command":["true"]}`},
+	{"POST", svcPath + "web-staging/runs", `{"command":["true"]}`},
+	{"GET", svcPath + "web/envs/qa/runs", ""},
+	{"GET", svcPath + "web-staging/runs", ""},
+	{"GET", "/api/projects/alpha/runs/r-qa", ""},
+	{"POST", "/api/projects/alpha/runs/r-qa/cancel", ""},
+	{"GET", svcPath + "web/logs?env=qa", ""},
+	{"GET", svcPath + "web/logs?env=staging", ""},
+	{"GET", svcPath + "web/logs?env=run:r-qa", ""},
+	{"GET", svcPath + "web/logs?env=build:b-qa", ""},
+	{"GET", svcPath + "web-staging/logs?env=build:b-staging", ""},
+	{"GET", "/ws/projects/alpha/services/web/logs?env=qa", ""},
+	{"GET", svcPath + "web/pods?env=qa", ""},
+	{"GET", svcPath + "web/crash?env=qa", ""},
+	{"GET", svcPath + "web/events?env=qa", ""},
+	{"GET", svcPath + "web/env?env=qa", ""},
+	{"GET", svcPath + "web/envs/qa/access", ""},
+	{"GET", svcPath + "web/logs/search?env=qa", ""},
+	{"GET", svcPath + "web/logs/search?env=staging", ""},
+	{"GET", "/api/projects/alpha/logs/search?env=qa", ""},
+	{"GET", svcPath + "web/errors?env=qa", ""},
+	{"GET", svcPath + "web/errors/abc?env=qa", ""},
+	{"GET", "/api/projects/alpha/errors/summary?env=qa", ""},
+	{"GET", svcPath + "web/requests?env=qa", ""},
+	{"GET", "/api/projects/alpha/requests?env=qa", ""},
+	{"GET", "/api/projects/alpha/metrics?env=qa", ""},
+	{"GET", "/api/projects/alpha/top?env=qa", ""},
+	{"GET", "/api/kubernetes/envs/alpha-web-qa/metrics", ""},
+	{"GET", "/api/kubernetes/envs/alpha-web-qa/timeseries", ""},
+	{"GET", svcPath + "web/usage/history?env=alpha-web-qa", ""},
+	{"GET", svcPath + "web/envs/qa/domains/status", ""},
+	{"POST", svcPath + "web/wake?env=qa", ""},
+	{"GET", "/api/projects/alpha/addons/db-qa/events", ""},
+	{"GET", "/api/projects/alpha/addons/db-qa/logs", ""},
+	{"GET", "/api/projects/alpha/addons/alpha-db-qa/pods", ""},
+	{"GET", "/api/projects/alpha/addons/db-qa/sql/databases", ""},
+	{"GET", "/api/projects/alpha/addons/db-qa/sql/tables", ""},
+	{"GET", "/api/projects/alpha/addons/db-qa/sql/columns?schema=s&table=t", ""},
+	{"GET", "/api/projects/alpha/addons/db-qa/sql/rows?schema=s&table=t", ""},
+	{"POST", "/api/projects/alpha/addons/db-qa/sql/query", `{"query":"SELECT 1"}`},
+	{"GET", "/api/projects/alpha/addons/db-qa/secret", ""},
+	{"GET", "/ws/projects/alpha/addons/db-qa/portforward", ""},
+	{"GET", svcPath + "web/envs/qa/resolved", ""},
+	{"PUT", svcPath + "web/envs/qa/password", `{}`},
+	{"DELETE", svcPath + "web/envs/qa/password", ""},
+	{"PUT", svcPath + "web/envs/qa/ip-allowlist", `{"ranges":["192.0.2.1"]}`},
+	{"DELETE", svcPath + "web/envs/qa/ip-allowlist", ""},
+	{"PUT", svcPath + "web/envs/staging/maintenance", `{"enabled":true}`},
+	{"PUT", svcPath + "web/envs/qa/env-vars/FOO", `{"value":"x"}`},
+	{"GET", svcPath + "web/secrets?env=qa", ""},
+	{"POST", svcPath + "web/secrets", `{"key":"FOO","value":"x","env":"qa"}`},
+	{"POST", svcPath + "web-staging/secrets", `{"key":"FOO","value":"x"}`},
+	{"DELETE", "/api/projects/alpha/runs/r-qa", ""},
+}
+
 // The same token gets past the check for its own environments. The empty
 // DB then fails the request with a 500.
 func TestEnvLimitedTokenReachesItsEnvironments(t *testing.T) {
@@ -321,67 +440,7 @@ func TestEnvLimitedTokenReachesItsEnvironments(t *testing.T) {
 	staging := g.token(t, auth.TokenScope{Access: auth.AccessFull, Environments: []string{"staging"}})
 	nonProd := g.token(t, auth.TokenScope{Access: auth.AccessFull, Environments: []string{auth.EnvNonProduction}})
 	read := g.token(t, auth.TokenScope{Access: auth.AccessRead, Environments: []string{"qa"}})
-	const s = "/api/projects/alpha/services/"
-	for _, c := range []struct{ method, path, body string }{
-		{"POST", s + "web/builds", `{"env":"qa"}`},
-		{"POST", s + "web/builds", `{"branch":"qa"}`},
-		{"POST", s + "web-staging/builds", `{}`},
-		{"POST", s + "web/builds/b-qa/cancel", `{}`},
-		{"POST", s + "web/builds/b-qa/retry-release", `{}`},
-		{"POST", s + "web/builds/b-qa/rollback", `{"env":"qa"}`},
-		{"POST", s + "web/restart", `{"env":"qa"}`},
-		{"POST", s + "web/envs/qa/runs", `{"command":["true"]}`},
-		{"POST", s + "web/envs/staging/runs", `{"command":["true"]}`},
-		{"POST", s + "web-staging/runs", `{"command":["true"]}`},
-		{"GET", s + "web/envs/qa/runs", ""},
-		{"GET", s + "web-staging/runs", ""},
-		{"GET", "/api/projects/alpha/runs/r-qa", ""},
-		{"POST", "/api/projects/alpha/runs/r-qa/cancel", ""},
-		{"DELETE", "/api/projects/alpha/runs/r-qa", ""},
-		{"GET", s + "web/logs?env=qa", ""},
-		{"GET", s + "web/logs?env=staging", ""},
-		{"GET", s + "web/logs?env=run:r-qa", ""},
-		{"GET", s + "web/logs?env=build:b-qa", ""},
-		{"GET", s + "web-staging/logs?env=build:b-staging", ""},
-		{"GET", "/ws/projects/alpha/services/web/logs?env=qa", ""},
-		{"GET", s + "web/pods?env=qa", ""},
-		{"GET", s + "web/crash?env=qa", ""},
-		{"GET", s + "web/events?env=qa", ""},
-		{"GET", s + "web/env?env=qa", ""},
-		{"GET", s + "web/envs/qa/access", ""},
-		{"GET", s + "web/logs/search?env=qa", ""},
-		{"GET", s + "web/logs/search?env=staging", ""},
-		{"GET", "/api/projects/alpha/logs/search?env=qa", ""},
-		{"GET", s + "web/errors?env=qa", ""},
-		{"GET", s + "web/errors/abc?env=qa", ""},
-		{"GET", "/api/projects/alpha/errors/summary?env=qa", ""},
-		{"GET", s + "web/requests?env=qa", ""},
-		{"GET", "/api/projects/alpha/requests?env=qa", ""},
-		{"GET", "/api/projects/alpha/metrics?env=qa", ""},
-		{"GET", "/api/projects/alpha/top?env=qa", ""},
-		{"GET", "/api/kubernetes/envs/alpha-web-qa/metrics", ""},
-		{"GET", "/api/kubernetes/envs/alpha-web-qa/timeseries", ""},
-		{"GET", s + "web/usage/history?env=alpha-web-qa", ""},
-		{"GET", s + "web/envs/qa/domains/status", ""},
-		{"POST", s + "web/wake?env=qa", ""},
-		{"GET", "/api/projects/alpha/addons/db-qa/events", ""},
-		{"GET", "/api/projects/alpha/addons/db-qa/logs", ""},
-		{"GET", "/api/projects/alpha/addons/alpha-db-qa/pods", ""},
-		{"GET", "/api/projects/alpha/addons/db-qa/sql/databases", ""},
-		{"GET", "/api/projects/alpha/addons/db-qa/sql/tables", ""},
-		{"GET", "/api/projects/alpha/addons/db-qa/sql/columns?schema=s&table=t", ""},
-		{"GET", "/api/projects/alpha/addons/db-qa/sql/rows?schema=s&table=t", ""},
-		{"POST", "/api/projects/alpha/addons/db-qa/sql/query", `{"query":"SELECT 1"}`},
-		{"PUT", s + "web/envs/qa/password", `{}`},
-		{"DELETE", s + "web/envs/qa/password", ""},
-		{"PUT", s + "web/envs/qa/ip-allowlist", `{"ranges":["192.0.2.1"]}`},
-		{"DELETE", s + "web/envs/qa/ip-allowlist", ""},
-		{"PUT", s + "web/envs/staging/maintenance", `{"enabled":true}`},
-		{"PUT", s + "web/envs/qa/env-vars/FOO", `{"value":"x"}`},
-		{"GET", s + "web/secrets?env=qa", ""},
-		{"POST", s + "web/secrets", `{"key":"FOO","value":"x","env":"qa"}`},
-		{"POST", s + "web-staging/secrets", `{"key":"FOO","value":"x"}`},
-	} {
+	for _, c := range envReachable {
 		for name, tk := range map[string]string{"listed": tok, auth.EnvNonProduction: nonProd} {
 			if _, w := g.do(tk, c.method, c.path, c.body); w.Code != http.StatusInternalServerError {
 				t.Errorf("%s token, %s %s %s: %d %s, want it past the environment check", name, c.method, c.path, c.body, w.Code, w.Body)

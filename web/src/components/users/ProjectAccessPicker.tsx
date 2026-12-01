@@ -5,6 +5,7 @@ import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useProjects } from "@/features/projects";
 import type { ProjectGrantDraft } from "@/features/users";
+import { EnvLimitSelect } from "./EnvLimitSelect";
 
 const ROLES: readonly { value: ProjectGrantDraft["role"]; label: string }[] = [
   { value: "viewer", label: "Viewer" },
@@ -28,13 +29,13 @@ export function ProjectAccessPicker({
 }) {
   const projects = useProjects();
   const id = useId();
-  const picked = new Map(value.map((g) => [g.project, g.role]));
+  const picked = new Map(value.map((g) => [g.project, g]));
   const names = (projects.data ?? []).map((p) => p.metadata.name).sort();
-  const set = (project: string, role: ProjectGrantDraft["role"] | null) =>
+  const set = (project: string, next: ProjectGrantDraft | null) =>
     onChange(
       names.flatMap((n) => {
-        const r = n === project ? role : (picked.get(n) ?? null);
-        return r === null ? [] : [{ project: n, role: r }];
+        const g = n === project ? next : (picked.get(n) ?? null);
+        return g === null ? [] : [g];
       }),
     );
   return (
@@ -52,33 +53,44 @@ export function ProjectAccessPicker({
       ) : (
         <ul className="max-h-48 divide-y divide-[var(--border-subtle)] overflow-y-auto rounded-md border border-[var(--border-subtle)]">
           {names.map((n) => {
-            const role = picked.get(n);
+            const grant = picked.get(n);
             return (
-              <li key={n} className="flex min-h-10 items-center gap-2 px-3 py-1">
+              <li key={n} className="flex min-h-10 flex-wrap items-center gap-2 px-3 py-1">
                 <input
                   id={`${id}-${n}`}
                   type="checkbox"
-                  checked={role !== undefined}
-                  onChange={(e) => set(n, e.target.checked ? "viewer" : null)}
+                  checked={grant !== undefined}
+                  onChange={(e) => set(n, e.target.checked ? { project: n, role: "viewer", environments: [] } : null)}
                   className="size-4 shrink-0 accent-[var(--accent)]"
                 />
                 <label htmlFor={`${id}-${n}`} className="min-w-0 flex-1 cursor-pointer truncate text-sm text-[var(--text-primary)]">
                   {n}
                 </label>
-                {role !== undefined && (
-                  <Select
-                    size="sm"
-                    wrapperClassName="w-36"
-                    aria-label={`Role in ${n}`}
-                    value={role}
-                    onChange={(e) => set(n, ROLES.find((r) => r.value === e.target.value)?.value ?? "viewer")}
-                  >
-                    {ROLES.map((r) => (
-                      <option key={r.value} value={r.value}>
-                        {r.label}
-                      </option>
-                    ))}
-                  </Select>
+                {grant !== undefined && (
+                  <>
+                    <Select
+                      size="sm"
+                      wrapperClassName="w-36"
+                      aria-label={`Role in ${n}`}
+                      value={grant.role}
+                      onChange={(e) =>
+                        set(n, { ...grant, role: ROLES.find((r) => r.value === e.target.value)?.value ?? "viewer" })
+                      }
+                    >
+                      {ROLES.map((r) => (
+                        <option key={r.value} value={r.value}>
+                          {r.label}
+                        </option>
+                      ))}
+                    </Select>
+                    <EnvLimitSelect
+                      project={n}
+                      className="w-40"
+                      label={`Environments in ${n}`}
+                      value={grant.environments}
+                      onChange={(environments) => set(n, { ...grant, environments })}
+                    />
+                  </>
                 )}
               </li>
             );

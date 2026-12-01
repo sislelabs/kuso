@@ -36,6 +36,7 @@ import {
   nullTime,
   pendingInviteCount,
   type InviteRow,
+  envLimitLabel,
   type ProjectGrantDraft,
 } from "@/features/users";
 
@@ -270,7 +271,7 @@ function InviteRowItem({ inv, onRevoke }: { inv: InviteRow; onRevoke: () => void
           </span>
           {role && <span>Role {role}</span>}
           {(inv.projects ?? []).length > 0 && (
-            <span>Opens {(inv.projects ?? []).map((p) => p.project + (p.role ? ` (${p.role})` : "")).join(", ")}</span>
+            <span>Opens {(inv.projects ?? []).map((p) => p.project + inviteProjectNote(p)).join(", ")}</span>
           )}
           {expiresAt && (
             <span title={new Date(expiresAt).toLocaleString()}>
@@ -805,6 +806,11 @@ function Tag({
   );
 }
 
+function inviteProjectNote(p: { role?: string; environments?: string[] }): string {
+  const parts = [p.role, p.environments?.length ? envLimitLabel(p.environments).toLowerCase() : ""].filter(Boolean);
+  return parts.length > 0 ? ` (${parts.join(", ")})` : "";
+}
+
 function CreateUserDialog({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient();
   const [username, setUsername] = useState("");
@@ -820,7 +826,7 @@ function CreateUserDialog({ onClose }: { onClose: () => void }) {
       const failed: string[] = [];
       for (const g of projects) {
         try {
-          await api(`/api/projects/${encodeURIComponent(g.project)}/grants`, { method: "POST", body: { userId: id, role: g.role } });
+          await api(`/api/projects/${encodeURIComponent(g.project)}/grants`, { method: "POST", body: { userId: id, role: g.role, environments: g.environments } });
         } catch {
           failed.push(g.project);
         }
