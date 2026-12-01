@@ -509,8 +509,13 @@ func (c *Cloner) migrateTargetTags(ctx context.Context, ns, envScope, cloneFQN s
 // env whose image tag moved off its baseline.
 func (c *Cloner) watchAndMigrate(ctx context.Context, ns, project, envScope, cloneFQN string, baseline map[string]string, every time.Duration) {
 	var ownerUID types.UID
+	var before []string
 	if clone, err := c.Kube.GetKusoAddon(ctx, ns, cloneFQN); err == nil && clone != nil {
 		ownerUID = clone.UID
+		if before, err = c.migratedFirst(ctx, ns, project, clone); err != nil {
+			c.Logger.Warn("preview migrate: list clones", "clone", cloneFQN, "scope", envScope, "err", err)
+			return
+		}
 	}
 	for {
 		select {
@@ -526,6 +531,9 @@ func (c *Cloner) watchAndMigrate(ctx context.Context, ns, project, envScope, clo
 		for i := range envs {
 			env := &envs[i]
 			if !envNeedsMigrate(env, conn) || env.Spec.Image == nil || env.Spec.Image.Tag == "" {
+				continue
+			}
+			if slices.ContainsFunc(before, func(c string) bool { return slices.Contains(env.Spec.EnvFromSecrets, c) }) {
 				continue
 			}
 			if env.Spec.Image.Tag == baseline[env.Name] {
@@ -544,4 +552,25 @@ func (c *Cloner) watchAndMigrate(ctx context.Context, ns, project, envScope, clo
 			c.Logger.Info("preview migrate applied", "env", env.Name, "clone", cloneFQN, "job", job.Name)
 		}
 	}
+}
+
+// migratedFirst is the conns of the same env's clones that run the release
+// hook in clone's place for an env mounting both: the hook runs once. A
+// postgres clone always does, since it may have to wait for a seed.
+func (c *Cloner) migratedFirst(ctx context.Context, ns, project string, clone *kube.KusoAddon) ([]string, error) {
+	if clone.Spec.Kind == "postgres" {
+		return nil, nil
+	}
+	all, err := c.Kube.ListKusoAddonsByLabels(ctx, ns, map[string]string{kube.LabelProject: project, kube.LabelEnv: clone.Labels[kube.LabelEnv]})
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for i := range all {
+		a := &all[i]
+		if a.Spec.Kind == "postgres" || ((a.Spec.Kind == "mysql" || a.Spec.Kind == "mongodb") && a.Name < clone.Name) {
+			out = append(out, addons.ConnSecretName(a.Name))
+		}
+	}
+	return out, nil
 }

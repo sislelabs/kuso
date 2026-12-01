@@ -904,6 +904,10 @@ func main() {
 		projSvc.EnvAddons = func(ctx context.Context, project, envScope string, kinds []string, seedAll bool) ([]string, map[string]string, error) {
 			return envAddonCloner.EnsureEnvAddonsMapped(ctx, project, envScope, previewdb.EnvAddonOpts{Kinds: kinds, SeedAll: seedAll})
 		}
+		addonSvc.CloneForEnv = func(ctx context.Context, project, envScope string, kinds []string) error {
+			_, err := envAddonCloner.EnsureEnvAddons(ctx, project, envScope, previewdb.EnvAddonOpts{Kinds: kinds})
+			return err
+		}
 		projSvc.EnvAddonsFrom = func(ctx context.Context, project, envScope string, kinds []string, seedAll bool, seedFrom string) ([]string, map[string]string, error) {
 			return envAddonCloner.EnsureEnvAddonsMapped(ctx, project, envScope, previewdb.EnvAddonOpts{Kinds: kinds, SeedAll: seedAll, SeedFromScope: seedFrom})
 		}
