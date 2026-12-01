@@ -55,6 +55,10 @@ spec:
       {{- if gt (int .Values.activeDeadlineSeconds) 0 }}
       activeDeadlineSeconds: {{ .Values.activeDeadlineSeconds }}
       {{- end }}
+      {{- /* Two more tries after a failure, each in a pod of its own: with
+             restartPolicy OnFailure the pod, and with it the exit code and
+             the output, is deleted when the tries run out. */}}
+      backoffLimit: 2
       template:
         metadata:
           labels:
@@ -90,7 +94,7 @@ spec:
           # namespace. Same gate as the isolation labels.
           enableServiceLinks: false
           {{- end }}
-          restartPolicy: OnFailure
+          restartPolicy: Never
           {{- with (.Values.image).pullSecret }}
           imagePullSecrets:
             - name: {{ . | quote }}
