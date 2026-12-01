@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
 	"kuso/server/internal/projects"
 )
@@ -40,8 +41,15 @@ func (h *ProjectsHandler) ApplyServingRevert(w http.ResponseWriter, r *http.Requ
 	ctx, cancel := imageDeployCtx(r)
 	defer cancel()
 	project, service, env := chi.URLParam(r, "project"), chi.URLParam(r, "service"), chi.URLParam(r, "env")
-	if !requireEnvScope(ctx, w, project, serviceEnvTarget(h.Kube, h.Namespace, project, service, env)) {
+	target := serviceEnvTarget(h.Kube, h.Namespace, project, service, env)
+	if !requireEnvScope(ctx, w, project, target) {
 		return
+	}
+	// It takes the service back as well, which production runs on too.
+	if claims, ok := auth.ClaimsFromContext(ctx); ok {
+		if labels, err := target(ctx); err == nil {
+			claims.LeaveProduction(project, labels...)
+		}
 	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
 		return
