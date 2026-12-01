@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { TimeRangePicker } from "@/components/shared/TimeRangePicker";
 import { Segmented } from "@/components/ui/segmented";
+import { Settled } from "@/components/shared/Settled";
 import { Skeleton } from "@/components/ui/skeleton";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { useInsights, type Insights, type InsightsPoint, type InsightsRange, type InsightsService } from "@/features/insights";
@@ -127,7 +128,7 @@ export function InsightsView() {
         value={view}
         onChange={(v) => set({ view: v })}
       />
-      {query.isPending && <InsightsSkeleton />}
+      <Settled key={view} skeleton={view === "overview" ? <OverviewSkeleton /> : <InsightsSkeleton />}>
       {query.isError && !data && <QueryErrorState error={query.error} onRetry={() => query.refetch()} what="insights" />}
       {data && view === "overview" && <OverviewView data={data} dim={query.isPlaceholderData} />}
       {data && view === "compare" && (
@@ -140,6 +141,7 @@ export function InsightsView() {
           dim={query.isPlaceholderData}
         />
       )}
+      </Settled>
     </div>
   );
 }
@@ -515,9 +517,22 @@ function ServiceRail({
   );
 }
 
+function OverviewSkeleton() {
+  return (
+    <div className="space-y-6">
+      <Skeleton className="h-72 rounded-xl" />
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Skeleton className="h-24 rounded-xl" />
+        <Skeleton className="h-24 rounded-xl" />
+      </div>
+      <Skeleton className="h-40 rounded-xl" />
+    </div>
+  );
+}
+
 function InsightsSkeleton() {
   return (
-    <div className="grid gap-5 lg:grid-cols-[17rem_minmax(0,1fr)]" aria-busy="true" aria-label="Loading insights">
+    <div className="grid gap-5 lg:grid-cols-[17rem_minmax(0,1fr)]">
       <Skeleton className="h-[28rem] rounded-xl" />
       <div className="space-y-6">
         <Skeleton className="h-[30rem] rounded-xl" />

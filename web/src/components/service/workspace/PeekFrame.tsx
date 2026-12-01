@@ -123,7 +123,7 @@ export function PeekFrame({
   return (
     <AnimatePresence>
       {open && (
-        <div className="fixed inset-0 z-50 flex" role="dialog" aria-modal="true" aria-label={label}>
+        <div className="fixed inset-0 m-0 z-50 flex" role="dialog" aria-modal="true" aria-label={label}>
           <motion.button
             type="button"
             aria-label="Close"

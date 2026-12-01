@@ -150,7 +150,7 @@ function UnsavedChangesDialog({
   const what = sections.length > 0 ? sections.join(" and ") : "this panel";
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px] dark:bg-black/60"
+      className="fixed inset-0 m-0 z-[60] flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px] dark:bg-black/60"
       onClick={onKeep}
     >
       <div

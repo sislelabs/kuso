@@ -73,7 +73,7 @@ export function DiffConfirmDialog({
       aria-modal="true"
       aria-labelledby={titleId}
       aria-describedby={descId}
-      className="fixed inset-0 z-[150] flex items-center justify-center bg-black/60 backdrop-blur-sm"
+      className="fixed inset-0 m-0 z-[150] flex items-center justify-center bg-black/60 backdrop-blur-sm"
       onClick={onCancel}
     >
       <div
