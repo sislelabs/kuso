@@ -118,6 +118,18 @@ func (c *Claims) OpenNonProduction(project string, labels ...string) bool {
 	return true
 }
 
+// LeaveProduction makes an editor's request of productionRoutes one to the
+// environments in labels, when none of them is production's: what it may do
+// to production is not for reaching it from there.
+func (c *Claims) LeaveProduction(project string, labels ...string) {
+	if c == nil || c.production != ProductionRevert || c.baseRole(project) != db.ProjectRoleEditor {
+		return
+	}
+	if c.OpenNonProduction(project, labels...) {
+		c.production = ProductionNone
+	}
+}
+
 // AllowServing opens an editor's request to a version production already
 // ran, as productionRoutes do. Its handler must have checked that it is one.
 func (c *Claims) AllowServing(project string) {
