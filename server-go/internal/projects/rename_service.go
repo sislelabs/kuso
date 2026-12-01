@@ -126,6 +126,20 @@ func (s *Service) RenameService(ctx context.Context, project, oldName, newName s
 	if err != nil {
 		return nil, err
 	}
+	for i := range st.envs {
+		if st.envs[i].Spec.Kind == "preview" {
+			continue
+		}
+		var done func()
+		if ctx, done, err = s.lockEnv(ctx, ns, st.envs[i].Name, "rename"); err != nil {
+			return nil, err
+		}
+		defer done()
+	}
+	// The locks may have been waited for.
+	if st, err = r.read(ctx); err != nil {
+		return nil, err
+	}
 	if to := st.svc.Annotations[kube.AnnotationRenamedTo]; to != "" && to != newName {
 		return nil, fmt.Errorf("%w: service %s/%s is being renamed to %s; finish that first by asking for it again", ErrConflict, project, oldName, to)
 	}

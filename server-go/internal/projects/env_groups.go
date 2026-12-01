@@ -329,6 +329,12 @@ func (s *Service) CreateEnvGroup(ctx context.Context, project string, req Create
 		return nil, err
 	}
 
+	ctx, done, err := s.lockEnv(ctx, ns, envGroupLock(project, req.Name), "environment create")
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+
 	// Conflict if any env-group of this name already exists.
 	existing, _ := s.GetEnvGroup(ctx, project, req.Name)
 	if existing != nil && (len(existing.Services) > 0 || len(existing.Addons) > 0) {
@@ -347,6 +353,11 @@ func (s *Service) CreateEnvGroup(ctx context.Context, project string, req Create
 	// Only mirror services that live in production (no env label or
 	// env=production). Services already in another env-group don't
 	// participate in the clone.
+	for i := range allServices {
+		if beingRenamed(&allServices[i]) {
+			return nil, fmt.Errorf("%w: service %s is being renamed; create the environment when that has finished", ErrConflict, allServices[i].Name)
+		}
+	}
 	services := make([]kube.KusoService, 0, len(allServices))
 	for i := range allServices {
 		if v := allServices[i].Labels[labelEnv]; v != "" && v != "production" {
@@ -1179,6 +1190,12 @@ func (s *Service) DeleteEnvGroup(ctx context.Context, project, name string) erro
 	if err != nil {
 		return err
 	}
+
+	ctx, done, err := s.lockEnv(ctx, ns, envGroupLock(project, name), "environment delete")
+	if err != nil {
+		return err
+	}
+	defer done()
 
 	// DESTRUCTIVE-CASCADE ENUMERATION — every LIST below goes to the LIVE
 	// apiserver (raw dynamic client), never the informer cache. A resource

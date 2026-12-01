@@ -55,6 +55,9 @@ func (s *Service) SetEnvironmentImage(ctx context.Context, project, service, env
 	if err != nil {
 		return err
 	}
+	if err := kube.ServiceWritable(svc); err != nil {
+		return err
+	}
 	if svc.Spec.Runtime != "image" {
 		return fmt.Errorf("%w: %s builds from source; roll back to a build instead", ErrInvalid, service)
 	}

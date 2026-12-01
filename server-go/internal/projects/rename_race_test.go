@@ -18,12 +18,16 @@ import (
 	k8sfake "k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 
+	"kuso/server/internal/addonop"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/kube/kubetest"
 )
 
 func strictRename(t *testing.T) (*Service, *k8sfake.Clientset) {
 	t.Helper()
+	oldWait := envLockWait
+	envLockWait = 0
+	t.Cleanup(func() { envLockWait = oldWait })
 	s, cs := renameFixture(t, kube.KusoServiceSpec{Project: "alpha", Port: 3000})
 	dyn := s.Kube.Dynamic.(*dynamicfake.FakeDynamicClient)
 	kubetest.Strict(dyn)
@@ -292,6 +296,13 @@ func TestRenameService_ResumesBeforeTheSwitch(t *testing.T) {
 	})
 	died := fmt.Errorf("server died")
 	cs.PrependReactor("*", "*", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		// It died holding its locks, which have run out since.
+		if c, ok := a.(k8stesting.CreateAction); ok && strings.HasSuffix(c.GetObject().(*corev1.Secret).Name, addonop.LockSuffix) {
+			return false, nil, nil
+		}
+		if d, ok := a.(k8stesting.DeleteAction); ok && strings.HasSuffix(d.GetName(), addonop.LockSuffix) {
+			return false, nil, nil
+		}
 		return dead && a.GetVerb() != "get" && a.GetVerb() != "list", nil, died
 	})
 	if _, err := s.RenameService(ctx, "alpha", "web", "api"); err == nil {

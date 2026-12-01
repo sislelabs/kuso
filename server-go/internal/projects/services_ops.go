@@ -1195,6 +1195,11 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 	if err := kube.ValidateReleaseName(envCRName); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
+	ctx, done, err := s.lockEnv(ctx, ns, envCRName, "environment create")
+	if err != nil {
+		return nil, err
+	}
+	defer done()
 	// Runs before any addon provisioning: covers a duplicate env (409, not
 	// a 500 from Create) and env "worker" on "api" colliding with service
 	// "api-worker" (same CR name, same <name>-secrets).
@@ -1643,6 +1648,11 @@ func copyLabelsWithService(in map[string]string, project, service string) map[st
 // namespace is shared, recreating a service at the same name silently
 // inherited the dead one's secrets/volumes (HIGH-6b/HIGH-6c).
 func (s *Service) DeleteService(ctx context.Context, project, service string) error {
+	mu := s.lockService(project, service)
+	defer mu.Unlock()
+	if svc, err := s.GetService(ctx, project, service); err == nil && svc.Annotations[annRenamedFrom] != "" && beingRenamed(svc) {
+		return fmt.Errorf("%w: %s is being renamed to %s right now", ErrConflict, svc.Annotations[annRenamedFrom], service)
+	}
 	return s.deleteServiceWith(ctx, project, service, serviceDelete{})
 }
 
