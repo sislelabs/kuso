@@ -149,3 +149,17 @@ func TestKusoCronChart_StartingDeadline(t *testing.T) {
 		})
 	}
 }
+
+// With OnFailure the pod, and with it the exit code and the output, is
+// deleted once the tries run out.
+func TestKusoCronChart_FailedPodsAreKept(t *testing.T) {
+	for name, set := range map[string][]string{
+		"service": {"kind=service", "image.repository=x", "schedule=* * * * *"},
+		"http":    {"kind=http", "url=https://example.com", "schedule=* * * * *"},
+	} {
+		out := helmTemplateCron(t, set...)
+		if !strings.Contains(out, "restartPolicy: Never") || !strings.Contains(out, "backoffLimit: 2") {
+			t.Errorf("%s: want restartPolicy Never and backoffLimit 2:\n%s", name, out)
+		}
+	}
+}

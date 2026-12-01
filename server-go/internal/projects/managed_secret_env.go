@@ -2,6 +2,8 @@ package projects
 
 import (
 	"context"
+	"maps"
+	"slices"
 
 	"kuso/server/internal/kube"
 )
@@ -118,6 +120,39 @@ func (s *Service) EnrichServiceWithManagedSecretKeys(ctx context.Context, projec
 	svc.Spec.EnvVars = mergeManagedSecretKeys(svc.Spec.EnvVars, secretName, keys)
 }
 
+// envFromWinners maps each key an envFrom list mounts to the Secret the pod
+// takes it from. The kubelet lets a later source win, so the last one does.
+func (s *Service) envFromWinners(ctx context.Context, ns string, envFrom []string) (map[string]string, error) {
+	out := map[string]string{}
+	for _, name := range slices.Backward(envFrom) {
+		keys, err := s.listSecretKeys(ctx, ns, name)
+		if err != nil {
+			return nil, err
+		}
+		for _, k := range keys {
+			if _, ok := out[k]; !ok {
+				out[k] = name
+			}
+		}
+	}
+	return out, nil
+}
+
+// mergeAddonWinners adds a row for each key an addon's conn Secret wins.
+func mergeAddonWinners(vars []kube.KusoEnvVar, winners map[string]string, addonOf map[string]string) []kube.KusoEnvVar {
+	bySecret := map[string][]string{}
+	for k, name := range winners {
+		if addonOf[name] != "" {
+			bySecret[name] = append(bySecret[name], k)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(bySecret)) {
+		slices.Sort(bySecret[name])
+		vars = mergeAddonSecretKeys(vars, name, addonOf[name], bySecret[name])
+	}
+	return vars
+}
+
 // EnrichEnvWithManagedSecretKeys is the KusoEnvironment form. It reads BOTH
 // the env-scoped secret (<project>-<service>-<env>-secrets) and the
 // service-level secret (<project>-<service>-secrets) — an env pod envFrom-
@@ -131,6 +166,11 @@ func (s *Service) EnrichEnvWithManagedSecretKeys(ctx context.Context, project st
 	if err != nil {
 		return
 	}
+	// Addon conn mounts too: their keys reach the pod via envFrom with no
+	// spec.envVars entry, so without this DATABASE_URL & co. are invisible.
+	if winners, err := s.envFromWinners(ctx, ns, env.Spec.EnvFromSecrets); err == nil {
+		env.Spec.EnvVars = mergeAddonWinners(env.Spec.EnvVars, winners, addonConnSecretNames(env.Spec.EnvFromSecrets, project))
+	}
 	// spec.service is the CR name (<project>-<svc>); the secret helpers
 	// take the short name.
 	svcShort := shortServiceName(project, env.Spec.Service)
@@ -141,24 +181,16 @@ func (s *Service) EnrichEnvWithManagedSecretKeys(ctx context.Context, project st
 		}
 		env.Spec.EnvVars = mergeManagedSecretKeys(env.Spec.EnvVars, secretName, keys)
 	}
-	// Addon conn mounts too: their keys reach the pod via envFrom with no
-	// spec.envVars entry, so without this DATABASE_URL & co. are invisible.
-	for secretName, short := range addonConnSecretNames(env.Spec.EnvFromSecrets, project) {
-		keys, err := s.listSecretKeys(ctx, ns, secretName)
-		if err != nil {
-			continue
-		}
-		env.Spec.EnvVars = mergeAddonSecretKeys(env.Spec.EnvVars, secretName, short, keys)
-	}
 }
 
 // EnrichServiceWithAddonSecretKeys surfaces the keys an addon conn Secret
 // injects into this service's pods. The KusoService CR has no
 // envFromSecrets (that lives on the KusoEnvironment), so the mounts are
 // read off the service's production environment — the same set the running
-// pod gets. Returns secretName -> addon short name for the callers that
-// need to resolve values; nil on any read error (best-effort, like the
-// managed-secret enrichment).
+// pod gets. Call it before EnrichServiceWithManagedSecretKeys: a key the
+// service's own Secret wins gets no addon row. Returns secretName -> addon
+// short name for the callers that need to resolve values; nil on any read
+// error (best-effort, like the managed-secret enrichment).
 func (s *Service) EnrichServiceWithAddonSecretKeys(ctx context.Context, project, service string, svc *kube.KusoService) map[string]string {
 	if svc == nil || s.Kube == nil || s.Kube.Clientset == nil {
 		return nil
@@ -172,13 +204,11 @@ func (s *Service) EnrichServiceWithAddonSecretKeys(ctx context.Context, project,
 		return nil
 	}
 	found := addonConnSecretNames(env.Spec.EnvFromSecrets, project)
-	for secretName, short := range found {
-		keys, err := s.listSecretKeys(ctx, ns, secretName)
-		if err != nil {
-			continue
-		}
-		svc.Spec.EnvVars = mergeAddonSecretKeys(svc.Spec.EnvVars, secretName, short, keys)
+	winners, err := s.envFromWinners(ctx, ns, env.Spec.EnvFromSecrets)
+	if err != nil {
+		return nil
 	}
+	svc.Spec.EnvVars = mergeAddonWinners(svc.Spec.EnvVars, winners, found)
 	return found
 }
 

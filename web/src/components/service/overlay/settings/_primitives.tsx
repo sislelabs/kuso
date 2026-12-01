@@ -182,7 +182,7 @@ export interface NodeSummary {
   kusoLabels?: Record<string, string>;
 }
 
-export const RUNTIMES = ["dockerfile", "nixpacks", "static", "buildpacks"] as const;
+export const RUNTIMES = ["dockerfile", "nixpacks", "static"] as const;
 
 // ----- form ⇄ CR mapping -----
 

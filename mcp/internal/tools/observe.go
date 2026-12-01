@@ -24,8 +24,8 @@ import (
 )
 
 type logsArgs struct {
-	Project string `json:"project" jsonschema:"project name"`
-	Service string `json:"service,omitempty" jsonschema:"service short name (no project prefix); may be empty when searching"`
+	Project string `json:"project"`
+	Service string `json:"service,omitempty" jsonschema:"service short name; may be empty when searching"`
 	Env     string `json:"env,omitempty" jsonschema:"environment; empty = production (a search: every env)"`
 	Lines   int    `json:"lines,omitempty" jsonschema:"newest N lines across all pods: default 200, max 2000; a search: default 100, max 500"`
 	Query   string `json:"query,omitempty" jsonschema:"find this text in the stored logs (case-insensitive, at least 3 characters)"`
@@ -162,7 +162,7 @@ func logSearchQuery(args logsArgs, limit int) string {
 }
 
 type statusArgs struct {
-	Project string `json:"project" jsonschema:"project name"`
+	Project string `json:"project"`
 }
 
 // statusEnv is the projected per-environment runtime view.

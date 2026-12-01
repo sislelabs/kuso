@@ -11,11 +11,15 @@ package projects
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
 	"strings"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+
+	"kuso/server/internal/addons"
 	"kuso/server/internal/kube"
 )
 
@@ -297,6 +301,36 @@ func dropProjectAddonConns(secrets, projectAddonConns []string) []string {
 	return out
 }
 
+// unlistedSubscription is what a service without a subscription list mounts,
+// as short addon names: what its production env already reads, plus addons
+// it would get that don't take over variables it has (GuardAutoMounts).
+func (s *Service) unlistedSubscription(ctx context.Context, project, service string) ([]string, error) {
+	auto := s.seedConnSecrets(ctx, project, nil)
+	ns, err := s.namespaceFor(ctx, project)
+	if err != nil {
+		return nil, err
+	}
+	env, err := s.Kube.GetKusoEnvironment(ctx, ns, productionEnvName(project, shortServiceName(project, service)))
+	if apierrors.IsNotFound(err) {
+		return shortConnNames(project, auto), nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get production env: %w", err)
+	}
+	all, err := s.Kube.ListKusoAddonsByLabels(ctx, ns, map[string]string{labelProject: project})
+	if err != nil {
+		return nil, fmt.Errorf("list addons: %w", err)
+	}
+	mounted := env.Spec.EnvFromSecrets
+	var want []string
+	for _, conn := range s.listProjectAddonConnSecrets(ctx, project) {
+		if slices.Contains(mounted, conn) || slices.Contains(auto, conn) {
+			want = append(want, conn)
+		}
+	}
+	return shortConnNames(project, addons.GuardAutoMounts(mounted, want, all)), nil
+}
+
 // SubscribableAddons is the response shape for the GET endpoint that
 // powers the dashboard's "addon mounts" chip toggle. Subscribed is
 // the service's current list; Available is the full project addon
@@ -340,7 +374,9 @@ func (s *Service) ListSubscribableAddons(ctx context.Context, project, service s
 		// the last server restart is unset too. Reporting [] made the UI
 		// and CLI believe it mounted nothing, and `addon unsubscribe`
 		// (current minus one) then dropped every addon.
-		subscribed = shortConnNames(project, s.seedConnSecrets(ctx, project, nil))
+		if subscribed, err = s.unlistedSubscription(ctx, project, service); err != nil {
+			return nil, err
+		}
 	}
 	return &SubscribableAddons{
 		Subscribed: subscribed,
@@ -353,27 +389,27 @@ func (s *Service) ListSubscribableAddons(ctx context.Context, project, service s
 // expected is a precondition: the list the caller read (as GET reports it,
 // so unset counts as every addon). If the live list differs, nothing is
 // written and ErrConflict is returned. nil skips the check.
-func (s *Service) SetSubscribedAddons(ctx context.Context, project, service string, addons, expected []string) (*kube.KusoService, error) {
-	if addons == nil {
-		addons = []string{}
+func (s *Service) SetSubscribedAddons(ctx context.Context, project, service string, names, expected []string) (*kube.KusoService, error) {
+	if names == nil {
+		names = []string{}
 	}
 	ctx, rev := s.beginRevision(ctx)
 	mu := s.lockService(project, service)
 	defer mu.Unlock()
 
-	clean := cleanAddonNames(addons)
+	clean := cleanAddonNames(names)
 
 	ns, err := s.namespaceFor(ctx, project)
 	if err != nil {
 		return nil, err
 	}
-	var available []string
+	var unlisted []string
 	if expected != nil {
 		list, err := s.ListSubscribableAddons(ctx, project, service)
 		if err != nil {
 			return nil, err
 		}
-		available = list.Available
+		unlisted = list.Subscribed
 	}
 	// RMW via WithRetry: the in-process lockService above serializes
 	// writers within one replica, but NOT across replicas. Fetch-mutate-
@@ -386,7 +422,7 @@ func (s *Service) SetSubscribedAddons(ctx context.Context, project, service stri
 		if expected != nil {
 			current := svc.Spec.SubscribedAddons
 			if current == nil {
-				current = available
+				current = unlisted
 			}
 			if !sameNameSet(current, expected) {
 				return fmt.Errorf("%w: subscribed addons changed since they were read (now %v) — reload and retry", ErrConflict, current)
@@ -405,7 +441,8 @@ func (s *Service) SetSubscribedAddons(ctx context.Context, project, service stri
 		revisionSnapshot{Op: revOpSubscribedAddons, SubscribedAddons: &clean, Before: listBefore(before, func(l *[]string) *revisionSnapshot {
 			return &revisionSnapshot{Op: revOpSubscribedAddons, SubscribedAddons: l}
 		})})
-	return updated, s.propagateChangedToEnvs(ctx, ns, project, service, updated, changedFields{EnvVars: true})
+	return updated, errors.Join(s.copyForOwnEnvs(ctx, ns, project, service, added),
+		s.propagateChangedToEnvs(ctx, ns, project, service, updated, changedFields{EnvVars: true}))
 }
 
 // cleanAddonNames trims, dedupes and sorts a subscription list, dropping

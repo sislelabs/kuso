@@ -1293,8 +1293,7 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 			}
 			seedAll = true
 		}
-		// Default kinds = every stateful kind the project has (postgres+redis+s3);
-		// an explicit --addons list overrides.
+		// Default kinds = every stateful kind the project has; an explicit --addons list overrides.
 		kinds := req.Addons
 		if len(kinds) == 0 {
 			kinds = s.statefulAddonKinds(ctx, project)
@@ -1425,6 +1424,7 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 		envImage = svc.Spec.Image
 	}
 
+	envFromSecrets = s.orderLikeProduction(ctx, ns, productionEnvName(project, service), envFromSecrets, envCloneByOrigin)
 	env := &kube.KusoEnvironment{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: envCRName,
@@ -1513,6 +1513,12 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 	if len(excludedConns) > 0 {
 		env.Annotations = map[string]string{addons.AnnotationExcludedAddonConns: strings.Join(excludedConns, ",")}
 	}
+	if !req.ShareAddons {
+		if env.Annotations == nil {
+			env.Annotations = map[string]string{}
+		}
+		env.Annotations[addons.AnnotationOwnAddons] = "true"
+	}
 	if s3ReadOnly {
 		if env.Annotations == nil {
 			env.Annotations = map[string]string{}
@@ -1541,8 +1547,8 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 	return created, nil
 }
 
-// statefulAddonKinds returns the distinct stateful addon kinds (among
-// postgres/redis/s3) the project has, ignoring env-scoped addons (clones). Used
+// statefulAddonKinds returns the distinct addon kinds an env can have its own
+// copy of (addons.EnvCloneKinds) that the project has, ignoring env-scoped addons (clones). Used
 // to default --addons to "every stateful kind the project has" when a per-env env
 // is created without an explicit kind list.
 func (s *Service) statefulAddonKinds(ctx context.Context, project string) []string {
@@ -1554,7 +1560,6 @@ func (s *Service) statefulAddonKinds(ctx context.Context, project string) []stri
 	if err != nil {
 		return nil
 	}
-	stateful := map[string]bool{"postgres": true, "redis": true, "s3": true}
 	seen := map[string]bool{}
 	var out []string
 	for i := range list {
@@ -1563,7 +1568,7 @@ func (s *Service) statefulAddonKinds(ctx context.Context, project string) []stri
 			continue
 		}
 		k := a.Spec.Kind
-		if stateful[k] && !seen[k] {
+		if slices.Contains(addons.EnvCloneKinds, k) && !seen[k] {
 			seen[k] = true
 			out = append(out, k)
 		}
@@ -1827,17 +1832,17 @@ func (s *Service) getEnv(ctx context.Context, project, service string, reveal bo
 	if err != nil {
 		return nil, err
 	}
-	// Surface keys from the kuso-managed <service>-secrets envFrom mount as
-	// managed-secret entries (name-only). This is the endpoint the web env
-	// editor + `kuso env list` consume, so enrichment MUST happen here too —
-	// not only on the full-CR read paths. Best-effort (no-op on read error).
-	s.EnrichServiceWithManagedSecretKeys(ctx, project, service, svc)
 	// Addon conn keys (DATABASE_URL, POSTGRES_*, S3 creds, …) reach the pod
 	// through an envFrom mount with no spec.envVars entry, so they were
 	// absent from this list entirely — users looked for DATABASE_URL and
 	// found nothing. Surface them as addon-secret rows; an edit becomes a
 	// normal service var that overrides the mount.
 	addonSecrets := s.EnrichServiceWithAddonSecretKeys(ctx, project, service, svc)
+	// Surface keys from the kuso-managed <service>-secrets envFrom mount as
+	// managed-secret entries (name-only). This is the endpoint the web env
+	// editor + `kuso env list` consume, so enrichment MUST happen here too —
+	// not only on the full-CR read paths. Best-effort (no-op on read error).
+	s.EnrichServiceWithManagedSecretKeys(ctx, project, service, svc)
 
 	var ns string
 	var managed map[string]string

@@ -1,0 +1,48 @@
+package kusoCli
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/spf13/cobra"
+)
+
+func TestWaitTimeoutNamesStandForEachOther(t *testing.T) {
+	for _, name := range []string{"timeout", "wait-timeout"} {
+		var d time.Duration
+		c := &cobra.Command{Use: "x", Run: func(*cobra.Command, []string) {}}
+		c.Flags().DurationVar(&d, name, time.Minute, "")
+		aliasWaitTimeouts(c)
+		aliasWaitTimeouts(c)
+		for _, as := range []string{"timeout", "wait-timeout"} {
+			c.SetArgs([]string{"--" + as, "7s"})
+			d = 0
+			if err := c.Execute(); err != nil || d != 7*time.Second {
+				t.Errorf("--%s on a command with --%s: %s %v", as, name, d, err)
+			}
+		}
+	}
+	// A cron's --timeout is seconds of a run, not of a wait.
+	n := 0
+	c := &cobra.Command{Use: "x"}
+	c.Flags().IntVar(&n, "timeout", 0, "")
+	aliasWaitTimeouts(c)
+	if c.Flags().Lookup("wait-timeout") != nil {
+		t.Error("an int --timeout got an alias")
+	}
+}
+
+func TestRolloutFailure_ImageServiceGoesBackByTag(t *testing.T) {
+	status := map[string]any{"state": "crashlooping"}
+	err := rolloutFailure("p", "web", "staging", "image", status, time.Now())
+	if !strings.Contains(err.Error(), "kuso deploy image p web <earlier tag> --env staging") || strings.Contains(err.Error(), "build rollback") {
+		t.Error(err)
+	}
+	if err := rolloutFailure("p", "web", "production", "dockerfile", status, time.Now()); !strings.Contains(err.Error(), "build rollback p web --previous,") {
+		t.Error(err)
+	}
+	if _, err := previousBuild(nil, "production"); err == nil || !strings.Contains(err.Error(), "kuso deploy image") {
+		t.Error(err)
+	}
+}

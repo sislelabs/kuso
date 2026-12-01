@@ -45,6 +45,10 @@ type Service struct {
 	// Optional: nil → no history recorded (CLI / tests).
 	RecordRevision func(ctx context.Context, project, kind, name, summary string, snapshot []byte)
 
+	// CloneForEnv gives a named env its own copy of the project's addons of
+	// the given kinds. Optional: nil skips it.
+	CloneForEnv func(ctx context.Context, project, envScope string, kinds []string) error
+
 	// execFn replaces the pod exec in tests.
 	execFn func(ctx context.Context, ns, pod, container string, argv []string) (stdout, stderr string, err error)
 
@@ -724,7 +728,13 @@ func (s *Service) Add(ctx context.Context, project string, req CreateAddonReques
 			s.carryTenantBackups(ctx, ns, projUID, addon, !createdInstanceDB)
 		}
 	}
-	// Clones and restored copies are not fanned out; see below.
+	autoMounts := addon.Labels[kube.LabelEnv] == "" && addon.AutoMounts()
+	if autoMounts {
+		if why := s.mountConflict(ctx, ns, project, connSecretName(fqn), req.Kind); why != "" {
+			holdMount(addon, why)
+		}
+	}
+	// Clones, restored copies and held addons are not fanned out; see below.
 	var owed *pendingMounts
 	if addon.Labels[kube.LabelEnv] == "" && addon.AutoMounts() {
 		if owed, err = s.oweMounts(ctx, project); err != nil {
@@ -774,9 +784,18 @@ func (s *Service) Add(ctx context.Context, project string, req CreateAddonReques
 	if created.Labels[kube.LabelEnv] != "" {
 		return created, nil
 	}
-	// A restored copy publishes the same keys as its source (DATABASE_URL…);
-	// mounting it would repoint running services at old data.
+	if created.AutoMounts() {
+		if created, err = s.holdIfRaced(ctx, ns, project, created); err != nil {
+			return created, fmt.Errorf("%w: addon created but not mounted anywhere: %w", ErrEnvRefresh, err)
+		}
+	}
+	if err := s.cloneForOwnEnvs(ctx, ns, project, created); err != nil {
+		return created, fmt.Errorf("%w: addon created but not mounted anywhere: %w", ErrEnvRefresh, err)
+	}
+	// Mounting an addon whose keys a service already has (a second database,
+	// a restored copy of one) would repoint running services.
 	if !created.AutoMounts() {
+		s.clearMounts(ctx, project, owed)
 		return created, nil
 	}
 	if err := s.settleMounts(ctx, project, owed, func(ctx context.Context) error {
@@ -2033,6 +2052,14 @@ func (s *Service) refreshPass(ctx context.Context, project, onlyScope string, se
 				perEnv = slices.DeleteFunc(perEnv, func(n string) bool {
 					return restored[n] && !slices.Contains(live.Spec.EnvFromSecrets, n)
 				})
+				// A bucket mounted through its read-only Secret is mounted.
+				mounted := slices.Clone(live.Spec.EnvFromSecrets)
+				for rw, ro := range ReadOnlyS3Swaps(addonList) {
+					if slices.Contains(mounted, ro) {
+						mounted = append(mounted, rw)
+					}
+				}
+				perEnv = GuardAutoMounts(mounted, perEnv, addonList)
 			}
 			// Apply the per-service addon subscription filter when the
 			// env CR carries one. nil = legacy mount-all.
@@ -2042,7 +2069,7 @@ func (s *Service) refreshPass(ctx context.Context, project, onlyScope string, se
 			perEnv = DropExcludedAddonConns(perEnv, live.Annotations)
 			preview := IsPreviewEnv(live)
 			var withheld []string
-			perEnv, withheld = WithholdProductionConns(perEnv, live.Spec.EnvFromSecrets, addonList, live.Labels[kube.LabelEnv], preview)
+			perEnv, withheld = WithholdProductionConns(perEnv, live.Spec.EnvFromSecrets, addonList, live.Labels[kube.LabelEnv], preview, OwnsAddons(live.Annotations))
 			if len(withheld) > 0 {
 				slog.Default().Warn("addon refresh: production addon conns withheld from an isolated env (no clone for it)",
 					"project", project, "env", live.Name, "withheld", withheld)

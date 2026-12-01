@@ -77,6 +77,10 @@ var runEnvironmentAdd = func(cmd *cobra.Command, args []string) error {
 			fmt.Printf("  %v\n", w)
 		}
 	}
+	if asString(mapAt(data, "spec")["runtime"]) == "image" {
+		fmt.Printf("it starts on production's image; for another tag: kuso deploy image %s %s <tag> --env %s --wait\n", args[0], args[1], args[2])
+		return nil
+	}
 	fmt.Printf("trigger the first build with: kuso build trigger %s %s --env %s\n", args[0], args[1], args[2])
 	return nil
 }
@@ -94,7 +98,7 @@ Each KusoService gets a "production" env created automatically. Use this
 command to add a "staging", "qa", or per-branch env that builds from a
 different git branch and (optionally) serves on a different host.
 
-By default a new env gets its OWN addons (its own postgres DB, redis, s3) so
+By default a new env gets its OWN addons (its own databases, caches, s3) so
 staging/qa never touch production data — the same isolation PR previews get.
 The postgres DB starts empty; pass --seed-from <env> to copy a snapshot
 (project admins only: whoever can reach the new env can read the copy), or

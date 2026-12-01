@@ -425,13 +425,13 @@ func (s *Service) writeEnvs(ctx context.Context, ns, project, service string, sv
 						return fmt.Errorf("list addons for env %s: %w", envName, lerr)
 					}
 					var withheld []string
-					prunedFrom, withheld = addons.WithholdProductionConns(prunedFrom, env.Spec.EnvFromSecrets, all, envScope, preview)
+					prunedFrom, withheld = addons.WithholdProductionConns(prunedFrom, env.Spec.EnvFromSecrets, all, envScope, preview, addons.OwnsAddons(env.Annotations))
 					if len(withheld) > 0 {
 						slog.WarnContext(ctx, "propagate: production addon conns withheld from an isolated env (no clone for it)",
 							"project", project, "env", envName, "withheld", withheld)
 					}
 					var withheldVars []string
-					env.Spec.EnvVars, withheldVars = addons.WithholdProductionConnRefs(env.Spec.EnvVars, prevEnvVars, env.Spec.EnvFromSecrets, all, envScope, preview, optIn)
+					env.Spec.EnvVars, withheldVars = addons.WithholdProductionConnRefs(env.Spec.EnvVars, prevEnvVars, env.Spec.EnvFromSecrets, all, envScope, preview, addons.OwnsAddons(env.Annotations), optIn)
 					if len(withheldVars) > 0 {
 						slog.WarnContext(ctx, "propagate: env vars referencing production addon conns withheld from an isolated env (no clone for it)",
 							"project", project, "env", envName, "withheld", withheldVars)
@@ -967,7 +967,7 @@ func (s *Service) ensureEnvClones(ctx context.Context, ns, project, envScope str
 		}
 		if !mounted {
 			if restored[src] {
-				continue // mount-all never picks up a restored copy
+				continue // mount-all never picks up an addon mounted on request
 			}
 			out = append(out, conn)
 		}
@@ -1095,6 +1095,59 @@ func (s *Service) checkGroupAddonRefs(ctx context.Context, ns, project, group st
 			ErrConflict, strings.TrimPrefix(a.Name, project+"-"), group, group, strings.TrimPrefix(a.Name, project+"-"))
 	}
 	return nil
+}
+
+// copyForOwnEnvs gives the service's envs that have addons of their own a
+// copy of newly subscribed ones.
+func (s *Service) copyForOwnEnvs(ctx context.Context, ns, project, service string, added []string) error {
+	if s.EnvAddons == nil || len(added) == 0 {
+		return nil
+	}
+	envs, err := s.Kube.ListKusoEnvironmentsByLabels(ctx, ns, map[string]string{
+		labelProject: project, labelService: shortServiceName(project, service)})
+	if err != nil {
+		return fmt.Errorf("list envs: %w", err)
+	}
+	for i := range envs {
+		e := &envs[i]
+		if !addons.OwnsAddons(e.Annotations) || addons.IsPreviewEnv(e) || isProductionEnv(e) {
+			continue
+		}
+		var kinds []string
+		for _, name := range added {
+			cr := addons.CRName(project, name)
+			a, err := s.Kube.GetKusoAddon(ctx, ns, cr)
+			if err != nil || !slices.Contains(addons.EnvCloneKinds, a.Spec.Kind) || slices.Contains(addons.ExcludedAddonConns(e.Annotations), cr+"-conn") {
+				continue
+			}
+			kinds = append(kinds, a.Spec.Kind)
+		}
+		if len(kinds) == 0 {
+			continue
+		}
+		if _, _, err := s.EnvAddons(ctx, project, e.Labels[labelEnv], kinds, false); err != nil {
+			return fmt.Errorf("give environment %s its own copy: %w", e.Labels[labelEnv], err)
+		}
+	}
+	return nil
+}
+
+// orderLikeProduction sorts a new env's envFrom list the way production's is,
+// a clone standing where its source does: which of two addons with the same
+// variables wins must not differ between the two.
+func (s *Service) orderLikeProduction(ctx context.Context, ns, prodEnv string, list []string, cloneByOrigin map[string]string) []string {
+	prod, err := s.Kube.GetKusoEnvironment(ctx, ns, prodEnv)
+	if err != nil {
+		return list
+	}
+	order := make([]string, 0, 2*len(prod.Spec.EnvFromSecrets))
+	for _, n := range prod.Spec.EnvFromSecrets {
+		order = append(order, n)
+		if c := cloneByOrigin[n]; c != "" {
+			order = append(order, c)
+		}
+	}
+	return kube.PreserveEnvFromOrder(order, list)
 }
 
 // propagateEgressToCrons mirrors the service's privateEgress /

@@ -24,6 +24,8 @@ kuso cron get <p> <svc> <name> [-o json]                                  # one 
 
 `--cmd`: a plain command is split into words and run without a shell. One that uses shell syntax (pipes, `&&`, `;`, redirects, `$VAR`, `$(…)`, a leading `VAR=x`) is stored as `sh -c '<line>'`, so the image needs `sh`. `cron add` prints the stored argv. An unbalanced quote is an error.
 
+A failed run on schedule is tried twice more, each try a fresh start of the command, so make it safe to repeat; `--timeout` covers all tries. `cron run` tries once and exits with the command's exit code. `cron runs` has the last try's exit code and `cron logs` the output of every try.
+
 The cluster keeps the last three successful and three failed runs of a cron. Older output: `kuso logs search <p> <svc> --q …` (service crons appear under their service; project crons under the project). Two arguments name a project cron, three a service cron. A run is refused while one is going unless the cron was added with `--concurrency Allow`.
 
 Crons can POST an HMAC-signed payload to a webhook when they fail — anything where silent cron failure is a revenue leak. Project crons (`add-http` / `add-command` / `edit`) take it as flags; it is not a kuso.yml field:

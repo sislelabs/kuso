@@ -91,6 +91,9 @@ func (s *Service) resolveEnv(ctx context.Context, ns, project, service, env stri
 			return e, nil
 		}
 	}
+	if copied, _ := s.Kube.ServiceEnvTarget(ctx, ns, project, service, env); copied != service {
+		return nil, fmt.Errorf("%w: the %s of %s is a copy with builds of its own; name the service %s instead", ErrNotFound, env, service, copied)
+	}
 	return nil, fmt.Errorf("%w: environment %q of %s/%s", ErrNotFound, env, project, service)
 }
 

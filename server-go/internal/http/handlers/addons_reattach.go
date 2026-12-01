@@ -69,10 +69,12 @@ func (h *AddonsHandler) Reattach(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, "reattach addon", err)
 		return
 	}
+	var warns []string
 	if err != nil {
 		h.Logger.Warn("reattach addon: env refresh", "project", project, "addon", addon, "err", err)
-		w.Header().Set(headerKusoWarning, err.Error())
+		warns = append(warns, err.Error())
 	}
+	setWarning(w, append(warns, h.mountWarnings(ctx, project, addon, out)...))
 	if h.Audit != nil {
 		h.Audit.Log(ctx, audit.Entry{
 			User: auditUser(ctx), Severity: "warn", Action: "addon.reattach", Pipeline: project, App: addon, Resource: "kusoaddon",

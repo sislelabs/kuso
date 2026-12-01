@@ -24,17 +24,5 @@ func envGroupTarget(ctx context.Context, k *kube.Client, homeNS, project, servic
 	if proj.Spec.Namespace != "" {
 		ns = proj.Spec.Namespace
 	}
-	e, err := k.ResolveServiceEnv(ctx, ns, project, service, env)
-	if err != nil {
-		return service, env
-	}
-	fqn := kube.ServiceFQN(project, service)
-	if e.Spec.Service == fqn {
-		return service, env
-	}
-	short, suffix, ok := kube.ServiceEnvRef(project, e)
-	if !ok {
-		return service, env
-	}
-	return short, suffix
+	return k.ServiceEnvTarget(ctx, ns, project, service, env)
 }

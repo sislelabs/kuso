@@ -17,8 +17,8 @@ import (
 )
 
 type diagnoseArgs struct {
-	Project string `json:"project" jsonschema:"project name"`
-	Service string `json:"service" jsonschema:"service short name (no project prefix)"`
+	Project string `json:"project"`
+	Service string `json:"service" jsonschema:"service short name"`
 	Env     string `json:"env,omitempty" jsonschema:"environment; empty = production"`
 	Build   string `json:"build,omitempty" jsonschema:"explain this build; default: the newest one that failed"`
 }

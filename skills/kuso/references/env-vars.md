@@ -103,13 +103,19 @@ A service ref follows the environment it is read in: in staging `${{ api.URL }}`
 Each service carries two opt-in lists: `sharedEnvKeys` (which shared-secret
 keys it inherits) and `subscribedAddons` (which addon conn secrets it mounts).
 
-- **New service:** `kuso project service add` leaves both lists unset. Unset
-  means legacy mount-all: the service gets every shared key and every addon
-  conn, including ones added later.
-- **That lasts until the next kuso-server restart** (every upgrade is one).
-  On boot kuso writes each unset list as the keys/addons that exist at that
-  moment, which is `[]` if there were none. From then on, a shared key or
-  addon added later reaches **no** service until you subscribe it.
+- **New service:** `sharedEnvKeys` starts as the shared keys that exist then
+  (`[]` if none), so a key added later reaches it only after `kuso env share`.
+  `subscribedAddons` stays unset unless you name the addons: the service mounts
+  every addon, including ones added later.
+- **Unset lasts until the next kuso-server restart** (every upgrade is one).
+  On boot kuso writes down what the service mounts. From then on an addon
+  added later reaches **no** service until you subscribe it.
+- **A new addon never takes over variables a service has.** A second postgres,
+  a mongodb next to a postgres (both publish `DATABASE_URL`), a valkey next to
+  a redis, or an addon whose variable you set yourself is mounted nowhere:
+  `addon add` says why and prints the subscribe command. Once subscribed, the
+  addon mounted last wins, and `kuso env list` names the one a variable comes
+  from.
 - `kuso shared-secret set` reports how many services subscribe to the key.
   "no service subscribes" means the value landed but no pod sees it; run
   `kuso env share <p> <service> KEY`.
@@ -130,8 +136,7 @@ kuso project addon unsubscribe <p> frontend db cache queue
 kuso project addon subscribe <p> backoffice storage   # only S3 for this one
 ```
 
-An explicitly-empty subscription list means "mount nothing" (an UNSET list is
-legacy mount-all). A public Next.js frontend should end up with
+An explicitly-empty subscription list means "mount nothing". A public Next.js frontend should end up with
 `sharedEnvKeys=[ENVIRONMENT]` and no addon subscriptions — no JWT/payment
 secrets, no DB/Redis/NATS conns. Previews respect subscriptions too.
 

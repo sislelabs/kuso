@@ -363,6 +363,7 @@ func (h *BuildsHandler) Rollback(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := buildsCtx(r)
 	defer cancel()
 	project, service, build := chi.URLParam(r, "project"), chi.URLParam(r, "service"), chi.URLParam(r, "build")
+	service, req.Env = h.Svc.EnvTarget(ctx, project, service, req.Env)
 	if !requireEnvScope(ctx, w, project, envTarget(func(ctx context.Context) (*kube.KusoEnvironment, error) {
 		return h.Svc.ResolveEnv(ctx, project, service, req.Env)
 	})) {

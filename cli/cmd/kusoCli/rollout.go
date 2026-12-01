@@ -155,7 +155,7 @@ func waitRollout(project string, services, groups []string, timeout time.Duratio
 					failingSince[key] = p.now()
 				}
 				if p.now().Sub(failingSince[key]) >= rolloutFailHold(status) {
-					return false, rolloutFailure(project, svc, group, status, p.now())
+					return false, rolloutFailure(project, svc, group, asString(mapAt(e, "spec")["runtime"]), status, p.now())
 				}
 				last = key + ": " + line
 			}
@@ -213,7 +213,7 @@ func rolloutLine(status map[string]any, verdict string) string {
 	return label
 }
 
-func rolloutFailure(project, svc, group string, status map[string]any, now time.Time) error {
+func rolloutFailure(project, svc, group, runtime string, status map[string]any, now time.Time) error {
 	state := asString(status["state"])
 	if asString(status["applyError"]) != "" {
 		state = "apply_failed"
@@ -226,8 +226,12 @@ func rolloutFailure(project, svc, group string, status map[string]any, now time.
 	}
 	switch state {
 	case "rollout_failing", "crashlooping", "stuck":
-		msg += fmt.Sprintf("\n  look:      kuso service crash %s %s%s\n  roll back: kuso build rollback %s %s --previous%s, or kuso revision undo %s %s for a config change",
-			project, svc, env, project, svc, env, project, svc)
+		back := fmt.Sprintf("kuso build rollback %s %s --previous%s", project, svc, env)
+		if runtime == "image" {
+			back = fmt.Sprintf("kuso deploy image %s %s <earlier tag> --env %s", project, svc, group)
+		}
+		msg += fmt.Sprintf("\n  look:      kuso service crash %s %s%s\n  roll back: %s, or kuso revision undo %s %s for a config change",
+			project, svc, env, back, project, svc)
 	case "stopped":
 		msg += fmt.Sprintf("\n  start it: kuso project service start %s %s", project, svc)
 	}

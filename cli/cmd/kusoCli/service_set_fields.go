@@ -64,6 +64,7 @@ func addServiceSetFieldFlags(cmd *cobra.Command) {
 	f.StringVar(&serviceSetStaticBuildCmd, "static-build-cmd", "", "(runtime=static) build command, e.g. 'npm run build'")
 	f.StringVar(&serviceSetStaticOutputDir, "static-output-dir", "", "(runtime=static) directory the build writes, e.g. dist")
 	f.StringVar(&serviceSetBuildpacksBuilder, "buildpacks-builder", "", "(runtime=buildpacks) builder image ('' = Paketo default)")
+	_ = f.MarkHidden("buildpacks-builder") // no service can use that runtime
 	f.StringVar(&serviceSetImageRepo, "image-repo", "", "(runtime=image) registry image, e.g. ghcr.io/owner/app")
 	f.StringVar(&serviceSetImageTag, "image-tag", "", "(runtime=image) image tag ('' = latest)")
 	f.StringVar(&serviceSetEnv, "env", "", "(runtime=image) with --image-tag: deploy the tag to this environment only")
@@ -357,6 +358,7 @@ func addServiceAddFieldFlags(cmd *cobra.Command) {
 	f.StringVar(&serviceAddStaticBuildCmd, "static-build-cmd", "", "(runtime=static) build command, e.g. 'npm run build'")
 	f.StringVar(&serviceAddStaticOutputDir, "static-output-dir", "", "(runtime=static) directory the build writes, e.g. dist")
 	f.StringVar(&serviceAddBuildpacksBuilder, "buildpacks-builder", "", "(runtime=buildpacks) builder image ('' = Paketo default)")
+	_ = f.MarkHidden("buildpacks-builder")
 }
 
 func applyServiceAddFields(cmd *cobra.Command, req *kusoApi.CreateServiceRequest) error {

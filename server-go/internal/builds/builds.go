@@ -4211,6 +4211,9 @@ func (p *Poller) markReleaseFailed(ctx context.Context, ns string, b *kube.KusoB
 	if msg == "" {
 		msg = string(res.Outcome)
 	}
+	if res.ExitCode != 0 && msg != res.Message {
+		msg = fmt.Sprintf("exit code %d: %s", res.ExitCode, msg)
+	}
 	annotations := map[string]string{
 		annPhase:       "release-failed",
 		annCompletedAt: now,

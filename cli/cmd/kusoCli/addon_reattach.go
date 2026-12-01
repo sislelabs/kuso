@@ -96,14 +96,18 @@ Its older backups are listed again once an instance admin adopts them:
 			return fmt.Errorf("reattach addon: %w", err)
 		}
 		fmt.Printf("addon %s/%s is back over its kept data\n", args[0], args[1])
+		if warn := resp.Header().Get("X-Kuso-Warning"); warn != "" {
+			fmt.Fprintln(cmd.ErrOrStderr(), "warning: "+warn)
+		}
 		printAddonMounts(cmd.OutOrStdout(), args[0], strings.TrimPrefix(args[1], args[0]+"-"))
-		return nil
+		return waitAddonIfAsked(args[0], args[1])
 	},
 }
 
 func init() {
 	projectAddonCmd.AddCommand(addonRetainedCmd, addonReattachCmd)
 	addonRetainedCmd.Flags().StringVarP(&addonRetainedOutput, "output", "o", "table", "output format [table, json]")
+	addAddonWait(addonReattachCmd)
 	addonReattachCmd.Flags().StringVar(&addonReattachReq.Confirm, "confirm", "", "repeat the addon's name")
 	addonReattachCmd.Flags().StringVar(&addonReattachReq.Kind, "kind", "", "addon kind, when it wasn't recorded")
 	addonReattachCmd.Flags().StringVar(&addonReattachReq.Version, "version", "", "engine version that wrote the data, when it wasn't recorded")

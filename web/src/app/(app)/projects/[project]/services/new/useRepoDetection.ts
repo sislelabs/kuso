@@ -142,6 +142,6 @@ export function useRepoDetection(
 export const DETECTION_RULES: readonly { files: string; runtime: string }[] = [
   { files: "Dockerfile", runtime: "dockerfile" },
   { files: "index.html with no app manifest", runtime: "static" },
-  { files: "*.csproj", runtime: "buildpacks" },
+  { files: "*.csproj", runtime: "dockerfile" },
   { files: "package.json, go.mod, Cargo.toml, requirements.txt or pyproject.toml", runtime: "nixpacks" },
 ];

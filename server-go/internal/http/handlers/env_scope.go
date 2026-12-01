@@ -155,6 +155,10 @@ func scopedEnv(ctx context.Context, w http.ResponseWriter, k *kube.Client, homeN
 func storedEnvFilter(ctx context.Context, w http.ResponseWriter, k *kube.Client, homeNS, project, service, env string) (svc, label string, ok bool) {
 	claims, _ := auth.ClaimsFromContext(ctx)
 	if !claims.EnvLimited(project) {
+		if service != "" {
+			// Rows of an env-group copy are under the copy's name.
+			service, _ = envGroupTarget(ctx, k, homeNS, project, service, env)
+		}
 		return service, env, true
 	}
 	if service != "" {

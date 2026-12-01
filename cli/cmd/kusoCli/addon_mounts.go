@@ -47,7 +47,7 @@ func addonMountSummary(project, addon string, mounts []serviceAddonMount) string
 		fmt.Fprintf(&b, "Mounted on: %s\n", strings.Join(mounted, ", "))
 	}
 	if len(notMounted) > 0 {
-		fmt.Fprintf(&b, "Not mounted on: %s (explicit subscription list). To add it:\n", strings.Join(notMounted, ", "))
+		fmt.Fprintf(&b, "Not mounted on: %s (they list their addons, or already get these variables from elsewhere). To add it:\n", strings.Join(notMounted, ", "))
 		for _, s := range notMounted {
 			fmt.Fprintf(&b, "  kuso project addon subscribe %s %s %s\n", project, s, addon)
 		}

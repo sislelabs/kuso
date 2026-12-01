@@ -28,6 +28,7 @@ func (s *Service) WakeService(ctx context.Context, project, service string) erro
 // omits spec.replicas. A hard-stopped service or env is refused: wake must
 // not silently undo `kuso stop`.
 func (s *Service) WakeServiceEnv(ctx context.Context, project, service, envName string) error {
+	service, envName = s.envTarget(ctx, project, service, envName)
 	svc, err := s.GetService(ctx, project, service)
 	if err != nil {
 		return err

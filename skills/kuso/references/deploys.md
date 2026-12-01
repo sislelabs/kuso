@@ -72,11 +72,14 @@ With `waitForCI` on, builds from a push or PR preview are created **queued** and
 - Enable: `kuso project update <p> --previews=on --github-installation <id>`
   (find the install id with `kuso github installations`; the GitHub App must be
   installed on the repo's org). Auto-expire: `--previews-ttl <days>`.
-- On PR open/reopen/sync kuso spawns `<svc>-pr-<N>` envs (+ a cloned, seeded,
-  isolated preview DB `<addon>-pr-<N>` and an empty per-PR redis), builds from
-  the PR branch, and tears them down on close/merge (in-flight preview builds
-  are auto-cancelled). Previews are pinned to 1 replica, no autoscaling. s3 and
-  other addon kinds stay shared with production.
+- On PR open/reopen/sync kuso spawns `<svc>-pr-<N>` envs, builds from the PR
+  branch, and tears them down on close/merge (in-flight preview builds are
+  auto-cancelled). Previews are pinned to 1 replica, no autoscaling. Each gets
+  its own copy of postgres (`<addon>-pr-<N>`, seeded from staging), and empty
+  mysql, mongodb, redis and valkey ones; the release hook fills a database.
+  Production's s3 buckets are mounted read-only. Every other addon kind and
+  external addons are withheld; a service that needs one in previews names it
+  in `previewEnvVars`.
 - Only production services get previews. Env-group clones (`api-qa` from
   `kuso env-group create <p> qa`) never do.
 - **Preview host base**: `kuso project update <p> --previews-domain <base>` makes

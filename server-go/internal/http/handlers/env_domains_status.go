@@ -312,6 +312,7 @@ func (h *ProjectsHandler) GetEnvDomainsStatus(w http.ResponseWriter, r *http.Req
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleViewer) {
 		return
 	}
+	service, envName = envGroupTarget(ctx, h.Kube, h.Namespace, project, service, envName)
 	crName := envStatusCRName(project, service, envName)
 	if scoped != nil {
 		crName = scoped.Name

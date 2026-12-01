@@ -169,7 +169,7 @@ type DetectedRuntime struct {
 //
 //  1. Dockerfile present → runtime=dockerfile, port=parseExpose() ?? 8080
 //  2. index.html only (no package.json/go.mod/...) → runtime=static, port=80
-//  3. *.csproj → runtime=buildpacks, port=8080 (Paketo binds ASPNETCORE_URLS to $PORT)
+//  3. *.csproj → runtime=dockerfile, port=8080, which needs a Dockerfile added
 //  4. package.json → runtime=nixpacks, port=guessNodePort
 //  5. go.mod / Cargo.toml / requirements.txt / pyproject.toml → nixpacks, port=8080
 //  6. fallback → nixpacks, port=8080
@@ -221,14 +221,15 @@ func DetectFromFiles(names []string, read func(rel string) string) *DetectedRunt
 	}
 	// Checked before package.json: ASP.NET templates often carry one for
 	// front-end tooling. Not nixpacks: its C# provider defaults to the
-	// .NET 6 SDK and hardcodes port 3000.
+	// .NET 6 SDK and hardcodes port 3000. A Dockerfile is the way to build
+	// one, so that is what the answer says.
 	var nestedCsproj string
 	for _, n := range names {
 		if !strings.HasSuffix(n, ".csproj") {
 			continue
 		}
 		if !strings.Contains(n, "/") {
-			return &DetectedRuntime{Runtime: "buildpacks", Port: 8080, Reason: ".NET project detected", Framework: ".NET"}
+			return &DetectedRuntime{Runtime: "dockerfile", Port: 8080, Reason: ".NET project without a Dockerfile: add one, kuso can't build it otherwise", Framework: ".NET"}
 		}
 		if nestedCsproj == "" {
 			nestedCsproj = n
