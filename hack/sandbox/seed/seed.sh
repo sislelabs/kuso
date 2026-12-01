@@ -70,7 +70,7 @@ fi
 if [[ "$(build_count shop api succeeded)" -ge 2 ]]; then
   skip "crashing api build"
 else
-  build shop api --ref "$CRASH_REF"
+  build shop api --ref "$CRASH_REF" --no-rollout
   echo "    letting the crashing release run for 45s so restarts show up"
   sleep 45
 fi
