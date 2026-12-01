@@ -16,6 +16,7 @@ import (
 	kubefake "k8s.io/client-go/kubernetes/fake"
 
 	"kuso/server/internal/kube"
+	"kuso/server/internal/volbackup"
 )
 
 func backupJob(name string, created time.Time) *batchv1.Job {
@@ -38,11 +39,13 @@ func TestGateQueuesTheStormAndDrainsIt(t *testing.T) {
 	// Long running: never interrupted, whatever the limit.
 	old := backupJob("old", now.Add(-time.Hour))
 	old.Status.StartTime = &metav1.Time{Time: now.Add(-time.Hour)}
+	held := backupJob("held", now)
+	held.Labels = map[string]string{"kuso.sislelabs.com/role": volbackup.RoleBackup, volbackup.LabelHold: "true"}
 	// Suspended by somebody else: not ours to resume.
 	foreign := backupJob("foreign", now.Add(-time.Hour))
 	yes := true
 	foreign.Spec.Suspend = &yes
-	objs = append(objs, manual, old, foreign)
+	objs = append(objs, manual, old, foreign, held)
 
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 		kube.GVRProjects: "KusoProjectList", kube.GVRServices: "KusoServiceList", kube.GVREnvironments: "KusoEnvironmentList",
@@ -85,7 +88,7 @@ func TestGateQueuesTheStormAndDrainsIt(t *testing.T) {
 		}
 	}
 	first := settle(5)
-	for _, must := range []string{"manual", "old"} {
+	for _, must := range []string{"manual", "old", "held"} {
 		found := false
 		for _, n := range first {
 			found = found || n == must
@@ -95,7 +98,7 @@ func TestGateQueuesTheStormAndDrainsIt(t *testing.T) {
 		}
 	}
 	ran := map[string]bool{}
-	for left := 22; left > 0; {
+	for left := 23; left > 0; {
 		names := settle(min(5, left))
 		for _, n := range names {
 			ran[n] = true
@@ -110,7 +113,7 @@ func TestGateQueuesTheStormAndDrainsIt(t *testing.T) {
 			left--
 		}
 	}
-	if len(ran) != 22 || ran["foreign"] {
+	if len(ran) != 23 || ran["foreign"] {
 		t.Errorf("ran %d jobs, foreign %v", len(ran), ran["foreign"])
 	}
 }

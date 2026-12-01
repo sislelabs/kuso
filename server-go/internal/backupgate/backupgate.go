@@ -30,8 +30,6 @@ const (
 	// AnnQueued marks a Job this package suspended. Only those are resumed.
 	AnnQueued = "kuso.sislelabs.com/backup-queued"
 
-	// Volume backups that stop their service first start suspended and have
-	// been resumed by the time they run, so resumed() leaves them alone.
 	roleSelector = "kuso.sislelabs.com/role in (backup, " + volbackup.RoleBackup + ")"
 	tick         = 3 * time.Second
 	// youngAge: an older run may have dumped something already, and
@@ -129,8 +127,10 @@ func resumed(j *batchv1.Job, now time.Time) bool {
 	return j.Status.StartTime != nil && now.Sub(j.Status.StartTime.Time) > youngAge
 }
 
+// scheduled: volbackup suspends and resumes a held Job itself, with its
+// service stopped in between; making that wait would prolong the outage.
 func scheduled(j *batchv1.Job) bool {
-	if j.Annotations["cronjob.kubernetes.io/instantiate"] == "manual" {
+	if j.Labels[volbackup.LabelHold] != "" || j.Annotations["cronjob.kubernetes.io/instantiate"] == "manual" {
 		return false
 	}
 	o := metav1.GetControllerOf(j)
