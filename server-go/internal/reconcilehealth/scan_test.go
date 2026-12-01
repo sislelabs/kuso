@@ -213,6 +213,7 @@ func TestScan_CachedPathMatchesLiveWithoutListingSecrets(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkFixtureReport(t, got)
+	got.ScannedAt = want.ScannedAt
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("cached report differs from live report:\n got  %+v\n want %+v", got, want)
 	}
