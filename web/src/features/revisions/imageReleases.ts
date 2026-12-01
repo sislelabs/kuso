@@ -10,16 +10,26 @@ export interface ImageRelease {
   current: boolean;
   // Why the image changed: a rollback/revert from History, the image the
   // service was created with, or a tag someone set by hand.
-  source: "rollback" | "create" | "edit";
+  source: "rollback" | "create" | "promotion" | "edit";
+  // The environment a promotion came from.
+  from?: string;
   // Older releases folded into this row: a back-and-forth between the
   // same two tags collapses into its newest step.
   folded?: ImageRelease[];
+}
+
+function promotedFrom(rev: Revision): string | undefined {
+  const s = rev.snapshot;
+  if (!s || typeof s !== "object") return undefined;
+  const { op, from } = s as Record<string, unknown>;
+  return op === "environment.image" && typeof from === "string" && from ? from : undefined;
 }
 
 function sourceOf(rev: Revision): ImageRelease["source"] {
   const s = rev.snapshot;
   if (s && typeof s === "object" && typeof (s as Record<string, unknown>).revertOf === "string") return "rollback";
   if (rev.summary === "create") return "create";
+  if (promotedFrom(rev)) return "promotion";
   return "edit";
 }
 
@@ -92,7 +102,7 @@ export function imageReleases(
     const ref = imageRef(img.repository, img.tag);
     const current = !currentFound && ref === currentRef;
     if (current) currentFound = true;
-    releases.push({ revision, repository: img.repository, tag: img.tag, ref, current, source: sourceOf(revision) });
+    releases.push({ revision, repository: img.repository, tag: img.tag, ref, current, source: sourceOf(revision), from: promotedFrom(revision) });
   }
   return { releases, other };
 }

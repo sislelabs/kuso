@@ -891,7 +891,7 @@ function ImageDeploymentCard({
   }, [settling, qc, project]);
   const podList = pods.data ? ((pods.data.pods ?? []) as RolloutPod[]) : undefined;
   const inFlight = rolloutInFlight(env);
-  const podState = imageRolloutState(envState, podList, silent?.summary);
+  const podState = imageRolloutState(envState, podList, silent?.summary, env?.status?.rolloutPending === "applying");
   // The env already names the new tag, but the operator hasn't rolled it
   // into the pods yet: every ready pod still runs the previous image.
   const state: RolloutState | undefined =
@@ -1368,6 +1368,8 @@ function releaseWhy(r: ImageRelease): string {
       return `rolled back${by}`;
     case "create":
       return `first image${by}`;
+    case "promotion":
+      return `promoted from ${r.from}${by}`;
     default:
       return `tag set${by}`;
   }

@@ -717,6 +717,8 @@ export function ServiceWorkspace({
         </span>
       );
     }
+    // The status pill already says rolling out, or what is wrong with it.
+    if (rolling && (derived.kind === "deploying" || isProblemStatus(derived))) return null;
     if (rolling) {
       // Naming the in-flight field (envVars/image/…) makes it obvious the
       // edit was accepted and is propagating.

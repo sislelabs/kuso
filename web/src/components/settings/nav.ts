@@ -82,7 +82,7 @@ export const SETTINGS_NAV: SettingsNavItem[] = [
   { href: "/settings/import-compose", title: "Import docker-compose", description: "Convert a docker-compose.yml into projects, services and addons.", icon: FileUp, perm: Perms.SettingsAdmin, group: "integrations", keywords: "docker compose import convert yaml migrate" },
 
   // You
-  { href: "/settings/profile", title: "Profile", description: "Name, email, avatar and password.", icon: UserIcon, group: "you", keywords: "name email password avatar account me" },
+  { href: "/settings/profile", title: "Profile", description: "Name, email, avatar and password.", icon: UserIcon, group: "you", keywords: "2fa two-factor totp authenticator mfa name email password avatar account me" },
   { href: "/settings/tokens", title: "API tokens", description: "Personal access tokens for the CLI and scripts.", icon: KeyRound, group: "you", keywords: "pat bearer cli script automation token" },
 ];
 

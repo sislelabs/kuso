@@ -47,7 +47,7 @@ describe("backupSummary", () => {
   it("reads one sentence per state", () => {
     expect(backupSummary(pg(), ok(["2026-11-04T12:00:00Z"]), now).sentence).toBe("Scheduled backups off · last backup 4d ago");
     expect(backupSummary(pg({ backup: { schedule: "0 3 * * *" } }), ok(["2026-11-08T10:00:00Z", "2026-11-07T10:00:00Z"]), now).sentence).toBe(
-      "Scheduled daily at 03:00 · last backup 2h ago",
+      "Scheduled daily at 03:00 UTC · last backup 2h ago",
     );
     expect(backupSummary(pg(), ok([]), now).headline).toBe("No backups yet");
     expect(backupSummary(pg({ useInstanceAddon: "pg" }), ok(["2026-11-08T01:45:00Z"]), now).sentence).toBe(

@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
-import { useDeleteService, useService } from "@/features/services";
+import { useDeleteService, useService, useServiceCrons } from "@/features/services";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { deleteAddon, deleteEnvironment, useAddons, useEnvironments, useServices } from "@/features/projects";
 import { friendlyApiError } from "@/features/projects/names";
@@ -44,6 +44,7 @@ export function DangerSection({
   // Data for the dialog is only fetched once it opens.
   const services = useServices(open ? project : "");
   const addons = useAddons(open ? project : "");
+  const crons = useServiceCrons(open ? project : "", service);
   const envs = useEnvironments(project);
   const [alsoDelete, setAlsoDelete] = useState<string[]>([]);
   const [working, setWorking] = useState(false);
@@ -158,6 +159,11 @@ export function DangerSection({
                 <PlanItem
                   title={domains.length === 0 ? "Generated domains and certificates" : `${domains.length} custom domain${domains.length === 1 ? "" : "s"} and their certificates`}
                   detail={domains.length > 0 ? domains.join(", ") : undefined}
+                />
+                <PlanItem
+                  title={crons.isPending ? "Its crons" : `${crons.data?.length ?? 0} cron${crons.data?.length === 1 ? "" : "s"}`}
+                  detail={crons.data?.length ? crons.data.map((c) => serviceShortName(project, c.metadata.name)).join(", ") : undefined}
+                  muted={crons.data?.length === 0}
                 />
                 <PlanItem title="Preview database copies" detail="Copies made for this service's preview environments" />
                 <PlanItem title="Build and run history" />

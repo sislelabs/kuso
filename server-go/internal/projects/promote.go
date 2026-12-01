@@ -90,7 +90,7 @@ func (s *Service) PromoteImage(ctx context.Context, project, service string, req
 		return nil, fmt.Errorf("%w: %s", ErrInvalid, registryauth.ForeignRepoReason("image.repository", project))
 	}
 	img := *src
-	var opts deployOpts
+	opts := deployOpts{from: envGroupOf(from)}
 	if svc.Spec.Runtime == "image" {
 		if cur := to.Spec.Image; cur != nil && cur.Repository != "" && cur.Repository != img.Repository && !req.AllowExec {
 			return nil, fmt.Errorf("%w: %s runs %s and %s runs %s; promoting another repository requires the project admin role", ErrForbidden, req.To, cur.Repository, req.From, img.Repository)
