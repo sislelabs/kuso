@@ -605,3 +605,37 @@ func TestReplayOfTheCurrentValueIsRefused(t *testing.T) {
 		t.Errorf("port %d", svc.Port)
 	}
 }
+
+// An env made after a variable change runs the new value; reverting it must
+// not bring back the one from before it existed.
+func TestServingRevertOfALaterEnvironment(t *testing.T) {
+	t.Parallel()
+	s, op := servingFixture(t, kube.KusoServiceSpec{Runtime: "image", Image: &kube.KusoImage{Repository: "nginx", Tag: "1"}, Port: 80},
+		managedSecret("alpha", "web", map[string]string{"TOKEN": "one"}))
+	ctx := context.Background()
+	set := func(v string) {
+		t.Helper()
+		time.Sleep(2 * time.Millisecond)
+		if _, err := s.SetEnvValue(ctx, "alpha", "web", "TOKEN", v); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	set("two")
+	if _, err := s.AddEnvironment(ctx, "alpha", "web", CreateEnvRequest{Name: "qa", Branch: "qa", ShareAddons: true}); err != nil {
+		t.Fatal(err)
+	}
+	op.roll("alpha-web-qa", 1)
+	set("three")
+	op.roll("alpha-web-qa", 0)
+	plan, err := s.PlanServingRevert(ctx, "alpha", "web", "qa")
+	if err != nil || !plan.Available {
+		t.Fatal(plan, err)
+	}
+	if _, err := s.ApplyServingRevert(ctx, "alpha", "web", "qa", plan.Token); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.readSecretData(ctx, "kuso", "alpha-web-secrets")["TOKEN"]; got != "two" {
+		t.Errorf("TOKEN = %q, want what qa served", got)
+	}
+}
