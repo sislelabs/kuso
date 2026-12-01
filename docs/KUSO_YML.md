@@ -46,7 +46,7 @@ A push is held to tighter rules than `kuso apply`, because whoever can push to t
 | `repo` | string | Git URL. A `#subdir` suffix sets `path`. There is no project-level default repo in this file. |
 | `branch` | string | Branch production tracks. |
 | `path` | string | Subdirectory inside the repo (monorepos). |
-| `runtime` | string | `dockerfile`, `nixpacks`, `static`, `image` or `worker`. `buildpacks` is rejected by the parser (its builds can't produce an image). |
+| `runtime` | string | `dockerfile`, `nixpacks`, `static`, `image` or `worker`. A .NET project needs a Dockerfile. |
 | `port` | int | The port the app listens on. kuso sets `$PORT` to this. |
 | `internal` | bool | No public ingress. |
 | `privateEgress` | bool | Allow egress to private ranges. |
@@ -68,7 +68,6 @@ A push is held to tighter rules than `kuso apply`, because whoever can push to t
 | `placement` | `{labels: map, nodes: list}` | If you leave it out, the project default applies. |
 | `volumes` | list | `{name, mountPath, sizeGi, backup}`. `backup` is `{enabled, schedule, retentionDays, stopDuring}`: [scheduled backups](./BACKUP_RESTORE.md#service-volumes) of the volume in production. Leave it out to keep whatever is set in the UI or CLI; `enabled: false` turns it off. |
 | `static` | `{buildCmd, outputDir}` | For `runtime: static`. |
-| `buildpacks` | `{builder}` | Builder image for `runtime: buildpacks`. Parsed, but that runtime is currently rejected, so it has no effect. |
 | `image` | `{repository, tag, pullSecret}` | For `runtime: image`. `repository` has no tag. `tag` left out keeps the deployed one (`latest` for a new service), so CI can deploy tags while the file holds the rest; a tag in the file is applied every time. `pullSecret` names a registry login (`kuso registry login`). |
 | `release` | `{command, timeoutSeconds}` | Pre-deploy hook (migrations). It runs once per build, before promotion, and a failure blocks the rollout. If you leave it out, or leave `command` empty, the hook is cleared. The server's default timeout is 900s. |
 | `buildArgs` | map | `--build-arg KEY=VAL`, the same in every environment. Don't put secrets here. |

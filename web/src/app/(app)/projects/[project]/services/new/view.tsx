@@ -50,7 +50,6 @@ const RUNTIMES = [
   { value: "dockerfile", label: "Dockerfile", hint: "build the repo's Dockerfile" },
   { value: "nixpacks", label: "Nixpacks", hint: "auto-detect the language and build without a Dockerfile" },
   { value: "static", label: "Static", hint: "serve built files (e.g. index.html) from a web server" },
-  { value: "buildpacks", label: "Buildpacks", hint: "Cloud Native Buildpacks (Paketo)" },
 ] as const;
 
 const inputClass = "h-9 text-[13px]";

@@ -13,9 +13,9 @@ func TestDetectFromFiles_DotNet(t *testing.T) {
 		wantRuntime string
 		wantPort    int
 	}{
-		{"csproj at root", []string{"Program.cs", "MyApp.csproj"}, "buildpacks", 8080},
+		{"csproj at root", []string{"Program.cs", "MyApp.csproj"}, "dockerfile", 8080},
 		// MVC templates often ship a package.json for front-end tooling.
-		{"csproj with package.json", []string{"package.json", "Web.csproj"}, "buildpacks", 8080},
+		{"csproj with package.json", []string{"package.json", "Web.csproj"}, "dockerfile", 8080},
 		{"Dockerfile wins over csproj", []string{"Dockerfile", "MyApp.csproj"}, "dockerfile", 8080},
 	}
 	for _, tc := range cases {

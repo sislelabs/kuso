@@ -1014,7 +1014,6 @@ Settings → Source / Networking flow.
   --public-env NEXT_PUBLIC_API_URL   # bake a placeholder, fill it at pod start
   --public-env-clear
   --static-build-cmd 'npm run build' --static-output-dir dist   # runtime=static
-  --buildpacks-builder paketobuildpacks/builder-jammy-full      # runtime=buildpacks
   --image-repo ghcr.io/acme/app --image-tag v2                 # runtime=image
   --env staging --image-tag v2                                 # runtime=image, that environment only
   --healthcheck-path /healthz --healthcheck-period 10          # HTTP health check ('' = TCP check)
@@ -2166,7 +2165,7 @@ func init() {
 	serviceAddCmd.Flags().StringVar(&serviceAddRepo, "repo", "", "source repo URL for this service (default: the project's repo); set it here so the first build clones the right repo")
 	addRepoTokenFlags(serviceAddCmd)
 	serviceAddCmd.Flags().StringVar(&serviceAddBranch, "branch", "", "git branch this service builds (default: the project's default branch)")
-	serviceAddCmd.Flags().StringVar(&serviceAddRuntime, "runtime", "", "nixpacks|dockerfile|buildpacks|static|worker|image (default: detected from the repo — Dockerfile → dockerfile, else nixpacks); worker runs a headless argv (no Service/Ingress); image deploys an existing registry image without building")
+	serviceAddCmd.Flags().StringVar(&serviceAddRuntime, "runtime", "", "nixpacks|dockerfile|static|worker|image (default: detected from the repo — Dockerfile → dockerfile, else nixpacks); worker runs a headless argv (no Service/Ingress); image deploys an existing registry image without building")
 	serviceAddCmd.Flags().StringVar(&serviceAddDockerfile, "dockerfile", "", "Dockerfile filename relative to --path (runtime=dockerfile only; default \"Dockerfile\"), e.g. apps/web/Dockerfile.dev")
 	serviceAddCmd.Flags().IntVar(&serviceAddPort, "port", 8080, "container port")
 	serviceAddCmd.Flags().StringVar(&serviceAddImageRepo, "image-repo", "", "(runtime=image) registry image, e.g. ghcr.io/owner/app")
@@ -2186,7 +2185,7 @@ func init() {
 	projectServiceCmd.AddCommand(serviceSetCmd)
 	serviceSetCmd.Flags().StringVar(&serviceSetDisplayName, "display-name", "", "free-form label shown on the canvas + overlay header")
 	serviceSetCmd.Flags().Int32Var(&serviceSetPort, "port", 8080, "container port")
-	serviceSetCmd.Flags().StringVar(&serviceSetRuntime, "runtime", "", "build runtime (dockerfile|nixpacks|buildpacks|static|worker|image)")
+	serviceSetCmd.Flags().StringVar(&serviceSetRuntime, "runtime", "", "build runtime (dockerfile|nixpacks|static|worker|image)")
 	serviceSetCmd.Flags().StringVar(&serviceSetDomains, "domains", "", "comma- or space-separated custom domains (replaces list; empty clears)")
 	serviceSetCmd.Flags().StringVar(&serviceSetInternal, "internal", "", "skip public Ingress (on|off)")
 	serviceSetCmd.Flags().StringVar(&serviceSetPrivateEgress, "private-egress", "", "deny public internet egress (on|off)")
@@ -2277,7 +2276,7 @@ func init() {
 	serviceAddTopCmd.Flags().StringVar(&serviceAddRepo, "repo", "", "source repo URL for this service (default: the project's repo); set it here so the first build clones the right repo")
 	addRepoTokenFlags(serviceAddTopCmd)
 	serviceAddTopCmd.Flags().StringVar(&serviceAddBranch, "branch", "", "git branch this service builds (default: the project's default branch)")
-	serviceAddTopCmd.Flags().StringVar(&serviceAddRuntime, "runtime", "", "nixpacks|dockerfile|buildpacks|static|worker|image (default: detected from the repo — Dockerfile → dockerfile, else nixpacks); worker runs a headless argv (no Service/Ingress); image deploys an existing registry image without building")
+	serviceAddTopCmd.Flags().StringVar(&serviceAddRuntime, "runtime", "", "nixpacks|dockerfile|static|worker|image (default: detected from the repo — Dockerfile → dockerfile, else nixpacks); worker runs a headless argv (no Service/Ingress); image deploys an existing registry image without building")
 	serviceAddTopCmd.Flags().StringVar(&serviceAddDockerfile, "dockerfile", "", "Dockerfile filename relative to --path (runtime=dockerfile only; default \"Dockerfile\"), e.g. apps/web/Dockerfile.dev")
 	serviceAddTopCmd.Flags().IntVar(&serviceAddPort, "port", 8080, "container port")
 	serviceAddTopCmd.Flags().StringVar(&serviceAddImageRepo, "image-repo", "", "(runtime=image) registry image, e.g. ghcr.io/owner/app")
@@ -2297,7 +2296,7 @@ func init() {
 	serviceCmd.AddCommand(serviceSetTopCmd)
 	serviceSetTopCmd.Flags().StringVar(&serviceSetDisplayName, "display-name", "", "free-form label shown on the canvas + overlay header")
 	serviceSetTopCmd.Flags().Int32Var(&serviceSetPort, "port", 8080, "container port")
-	serviceSetTopCmd.Flags().StringVar(&serviceSetRuntime, "runtime", "", "build runtime (dockerfile|nixpacks|buildpacks|static|worker|image)")
+	serviceSetTopCmd.Flags().StringVar(&serviceSetRuntime, "runtime", "", "build runtime (dockerfile|nixpacks|static|worker|image)")
 	serviceSetTopCmd.Flags().StringVar(&serviceSetDomains, "domains", "", "comma- or space-separated custom domains (replaces list; empty clears)")
 	serviceSetTopCmd.Flags().StringVar(&serviceSetInternal, "internal", "", "skip public Ingress (on|off)")
 	serviceSetTopCmd.Flags().StringVar(&serviceSetPrivateEgress, "private-egress", "", "deny public internet egress (on|off)")
