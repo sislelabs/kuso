@@ -115,6 +115,9 @@ var scopedRoutes = map[string]Access{
 	"PUT /api/projects/{project}/services/{service}/envs/{env}/image":              AccessDeploy,
 	"POST /api/projects/{project}/services/{service}/promote":                      AccessDeploy,
 	"DELETE /api/projects/{project}/services/{service}/envs/{env}/image":           AccessFull,
+	"GET /api/projects/{project}/services/{service}/files":                         AccessFull,
+	"PUT /api/projects/{project}/services/{service}/files":                         AccessFull,
+	"DELETE /api/projects/{project}/services/{service}/files":                      AccessFull,
 
 	// Project-limited full tokens: the rest of one project's surface.
 	"PATCH /api/projects/{project}":                                             AccessFull,

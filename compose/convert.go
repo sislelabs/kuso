@@ -35,6 +35,7 @@ type Service struct {
 	Volumes   []Volume          `yaml:"volumes,omitempty"`
 	Image     *Image            `yaml:"image,omitempty"`
 	BuildArgs map[string]string `yaml:"buildArgs,omitempty"`
+	Files     []File            `yaml:"files,omitempty"`
 	// SecurityContext mirrors spec.SecuritySpec; the server allowlists
 	// the capabilities it accepts.
 	SecurityContext *SecurityContext `yaml:"securityContext,omitempty"`
@@ -98,6 +99,11 @@ type addonRef struct {
 // anything that can't be mapped is recorded in the Report as a flag or
 // skip rather than dropped or errored.
 func Convert(proj *types.Project, projectName string) (*Doc, *Report) {
+	return ConvertWith(proj, projectName, Options{})
+}
+
+// ConvertWith is Convert with access to the files next to the compose file.
+func ConvertWith(proj *types.Project, projectName string, opts Options) (*Doc, *Report) {
 	rep := &Report{}
 	doc := &Doc{APIVersion: "kuso/v1", Project: projectSlug(projectName)}
 
@@ -134,7 +140,7 @@ func Convert(proj *types.Project, projectName string) (*Doc, *Report) {
 			doc.Addons = append(doc.Addons, convertAddon(svc, slug, kind, version, rep))
 			continue
 		}
-		doc.Services = append(doc.Services, convertService(svc, slug, addonByCompose, rep))
+		doc.Services = append(doc.Services, convertService(svc, slug, addonByCompose, proj, opts, rep))
 	}
 	flagSharedVolumes(proj, names, addonByCompose, rep)
 
@@ -198,6 +204,9 @@ func convertAddon(svc types.ServiceConfig, slug, kind, version string, rep *Repo
 	// the compose side is attached or copied. Flag every trace of
 	// existing state (data volumes, credentials, init-script mounts) so
 	// the user knows a manual migration stands between them and cutover.
+	if len(svc.Secrets)+len(svc.Configs) > 0 {
+		rep.flag(svc.Name, "configs and secrets of a datastore are NOT imported — the managed addon has its own configuration and credentials")
+	}
 	for _, v := range svc.Volumes {
 		switch {
 		case v.Type == "volume" && v.Source != "":
@@ -238,7 +247,7 @@ func convertAddon(svc types.ServiceConfig, slug, kind, version string, rep *Repo
 	return a
 }
 
-func convertService(svc types.ServiceConfig, slug string, addons map[string]addonRef, rep *Report) Service {
+func convertService(svc types.ServiceConfig, slug string, addons map[string]addonRef, proj *types.Project, opts Options, rep *Report) Service {
 	out := Service{Name: slug}
 
 	// Runtime: build context → dockerfile; else pre-built image → image.
@@ -303,8 +312,10 @@ func convertService(svc types.ServiceConfig, slug string, addons map[string]addo
 	// rewrite where a value names a datastore service.
 	out.Env = convertEnv(svc, addons, rep)
 
-	// Volumes: named → KusoVolume; bind/anon → flagged.
+	// Volumes: named → KusoVolume; anonymous → flagged. Single-file binds,
+	// configs and secrets → files.
 	out.Volumes = convertVolumes(svc, rep)
+	out.Files = convertFiles(svc, proj, opts, rep)
 
 	// scale / deploy.replicas → scale.
 	if n, ok := composeReplicas(svc); ok {
@@ -504,8 +515,7 @@ func convertVolumes(svc types.ServiceConfig, rep *Report) []Volume {
 			if v.ReadOnly {
 				rep.flag(svc.Name, "volume %q was mounted READ-ONLY (:ro) in compose, but kuso volumes are always read-write — the read-only guardrail is DROPPED; the mount at %s will be writable", v.Source, v.Target)
 			}
-		case "bind":
-			rep.skip(svc.Name, "bind mount %q→%q not imported — host paths don't exist on kuso nodes; use a named volume", v.Source, v.Target)
+		case "bind": // convertFiles
 		case "tmpfs":
 			rep.skip(svc.Name, "tmpfs mount at %q not imported", v.Target)
 		default:
@@ -548,12 +558,7 @@ func noteUnmapped(svc types.ServiceConfig, rep *Report) {
 	if len(svc.DependsOn) > 0 {
 		rep.skip(svc.Name, "depends_on not imported — kuso has no start ordering (incl. condition: service_healthy); services must retry their dependencies")
 	}
-	if len(svc.Secrets) > 0 {
-		rep.flag(svc.Name, "secrets not imported — recreate each as a kuso env var (the secret file contents are NOT read)")
-	}
-	if len(svc.Configs) > 0 {
-		rep.flag(svc.Name, "configs not imported — bake the files into the image or recreate the values as env vars")
-	}
+
 	if len(svc.Labels) > 0 {
 		rep.skip(svc.Name, "labels not imported")
 	}

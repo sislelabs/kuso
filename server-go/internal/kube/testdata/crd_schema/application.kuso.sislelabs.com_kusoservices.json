@@ -131,6 +131,27 @@
             },
             "type": "array"
           },
+          "files": {
+            "description": "Single files mounted into the container at their own path.",
+            "items": {
+              "properties": {
+                "content": {
+                  "type": "string"
+                },
+                "mode": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "secretKey": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "type": "array"
+          },
           "fromService": {
             "description": "For runtime=worker: name of the sibling KusoService\nwhose image this worker should use. Empty = build from\nthe worker's own repo.\n",
             "type": "string"

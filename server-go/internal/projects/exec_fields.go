@@ -37,6 +37,9 @@ const (
 	ExecFieldRepoBranch       = "repo.branch"
 	ExecFieldRepoPath         = "repo.path"
 	ExecFieldDockerfile       = "dockerfile"
+	// A mounted file can be code or the configuration that picks it, and a
+	// secretKey puts a secret where the app may serve it.
+	ExecFieldFiles = "files"
 	// Publishing a variable that holds a credential reads it.
 	ExecFieldPublicEnv = "publicEnv"
 )
@@ -121,6 +124,12 @@ func ExecPatchFields(cur *kube.KusoServiceSpec, projRepo *kube.KusoRepoRef, req 
 	}
 	if req.BuildArgs != nil && buildArgsChanged(cur.BuildArgs, *req.BuildArgs) {
 		out = append(out, ExecFieldBuildArgs)
+	}
+	if req.Files != nil {
+		files, err := unmaskFiles(*req.Files, cur.Files)
+		if norm, nerr := NormalizeFiles(files); err != nil || nerr != nil || !slices.Equal(norm, cur.Files) {
+			out = append(out, ExecFieldFiles)
+		}
 	}
 	if req.PublicEnv != nil {
 		for _, e := range cur.EnvVars {
@@ -213,6 +222,9 @@ func ExecCreateFields(req CreateServiceRequest, projRepo *kube.KusoRepoRef) []st
 	}
 	if req.Release != nil && !req.Release.Clear && len(req.Release.Command) > 0 {
 		out = append(out, ExecFieldRelease)
+	}
+	if len(req.Files) > 0 {
+		out = append(out, ExecFieldFiles)
 	}
 	if strings.TrimSpace(req.FromService) != "" {
 		out = append(out, ExecFieldFromService)

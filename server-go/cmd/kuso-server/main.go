@@ -873,7 +873,10 @@ func main() {
 		// A scoped override of a subscribed shared key must re-resolve the
 		// envs, or the inline shared ref keeps winning (ISO-2).
 		if secSvc != nil {
-			secSvc.OnKeyChanged = projSvc.ResyncServiceSharedKey
+			secSvc.OnKeyChanged = func(ctx context.Context, project, service, key string) error {
+				return errors.Join(projSvc.ResyncServiceSharedKey(ctx, project, service, key), projSvc.ResyncSecretFiles(ctx, project, service, key))
+			}
+			secSvc.CheckUnset = projSvc.CheckSecretKeyUnused
 		}
 		// Same resolver on the crons service so its onFailure webhook
 		// secretRef ownership check (HIGH-1) can tell whether a signing-key

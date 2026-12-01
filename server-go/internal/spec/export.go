@@ -236,6 +236,7 @@ func exportService(project string, cr kube.KusoService) ServiceSpec {
 		}
 	}
 	s.FromService = cr.Spec.FromService
+	s.Files = exportFiles(cr.Spec.Files)
 	if cr.Spec.Healthcheck != nil {
 		hc := HealthcheckSpec(*cr.Spec.Healthcheck)
 		s.Healthcheck = &hc

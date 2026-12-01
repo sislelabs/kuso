@@ -362,6 +362,9 @@ func (h *ProjectsHandler) Mount(r chi.Router) {
 	// that wins over the service-level value for that key (e.g. staging's
 	// NEXT_PUBLIC_ENVIRONMENT=staging vs production's =production).
 	r.Get("/api/projects/{project}/services/{service}/envs/{env}/access", h.GetEnvAccess)
+	r.Get("/api/projects/{project}/services/{service}/files", h.ListFiles)
+	r.Put("/api/projects/{project}/services/{service}/files", h.SetFile)
+	r.Delete("/api/projects/{project}/services/{service}/files", h.DeleteFile)
 	r.Put("/api/projects/{project}/services/{service}/envs/{env}/image", h.DeployEnvImage)
 	r.Delete("/api/projects/{project}/services/{service}/envs/{env}/image", h.FollowServiceImage)
 	r.Post("/api/projects/{project}/services/{service}/promote", h.PromoteImage)
@@ -497,6 +500,7 @@ func maskServiceEnvIfNeeded(ctx context.Context, dbConn *db.DB, project string, 
 		return
 	}
 	maskKusoEnvVars(svc.Spec.EnvVars)
+	projects.MaskFiles(svc.Spec.Files)
 }
 
 // maskServicesEnvIfNeeded is the slice form of maskServiceEnvIfNeeded for
@@ -508,6 +512,7 @@ func maskServicesEnvIfNeeded(ctx context.Context, dbConn *db.DB, project string,
 	}
 	for i := range svcs {
 		maskKusoEnvVars(svcs[i].Spec.EnvVars)
+		projects.MaskFiles(svcs[i].Spec.Files)
 	}
 }
 
@@ -520,6 +525,7 @@ func maskEnvIfNeeded(ctx context.Context, dbConn *db.DB, project string, env *ku
 		return
 	}
 	maskKusoEnvVars(env.Spec.EnvVars)
+	projects.MaskEnvFiles(env.Spec.Files)
 }
 
 // maskEnvsIfNeeded is the slice form of maskEnvIfNeeded for list endpoints.
@@ -529,6 +535,7 @@ func maskEnvsIfNeeded(ctx context.Context, dbConn *db.DB, project string, envs [
 	}
 	for i := range envs {
 		maskKusoEnvVars(envs[i].Spec.EnvVars)
+		projects.MaskEnvFiles(envs[i].Spec.Files)
 	}
 }
 
@@ -1590,6 +1597,13 @@ func (h *ProjectsHandler) Spec(w http.ResponseWriter, r *http.Request) {
 			// admin-only disclosure as env values.
 			f.Services[si].Repo = kube.StripRepoURLCredentials(f.Services[si].Repo)
 			maskSpecEnv(f.Services[si].Env)
+			if files := f.Services[si].Files; files != nil {
+				for i := range *files {
+					if (*files)[i].Content != "" {
+						(*files)[i].Content = envMaskSentinel
+					}
+				}
+			}
 		}
 		for _, e := range f.Environments {
 			for _, s := range e.Services {

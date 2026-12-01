@@ -42,12 +42,15 @@ services:
       SESSION_SECRET: { generate: hex32 }    # minted once, stored in the service Secret
       STRIPE_SECRET_KEY: { secret: true }    # set out-of-band; apply leaves it alone
     scale: { min: 1, max: 5, targetCPU: 70 }
-    # The five below keep their live value when left out:
+    # The fields below keep their live value when left out:
     addons: [db, cache]                      # mounts only these; [] = none; left out = keep
     healthcheck: { path: /healthz }          # path: "" = back to the TCP check
     snapshotBeforeDeploy: true
     crons:                                   # on this service's image; removing one needs prune
       - { name: nightly, schedule: "0 3 * * *", command: [./bin/nightly] }
+    files:                                   # mounted read-only at their own path
+      - { path: /etc/nginx/nginx.conf, content: "events {}\n" }
+      - { path: /etc/gcp/sa.json, secretKey: GCP_SA }   # a secret of this service
     # NOTE: sharedEnvKeys are NOT expressible in kuso.yml — use
     # `kuso env share/unshare` after apply.
     # fromService: web   (runtime: worker only, at creation)
@@ -122,6 +125,7 @@ kuso import compose docker-compose.yml --project shop --apply
 ```
 
 Caveats:
+- `configs` and single-file bind mounts become `files` (read from the compose file's own directory; a web upload has only inline `content`). `secrets`, and files that look like credentials, become secret files: the report lists the `kuso secret set` each one needs. Directory binds and host paths are reported.
 - Only **implemented** addon kinds map; images with no managed addon equivalent stay as flagged image services.
 - `build:` services land with a blank `repo:` — set the git repo before they'll build (the report flags this).
 - It does NOT migrate data — move addon data separately (`kuso addon-backup`, or pg_dump/restore).

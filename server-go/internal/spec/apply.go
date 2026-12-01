@@ -448,6 +448,9 @@ func serviceCreateReq(s ServiceSpec) projects.CreateServiceRequest {
 	req.SecurityContext = toKubeSecurityContext(s.SecurityContext)
 	req.Size = s.Size
 	req.FromService = s.FromService
+	if files := kubeFiles(s.Files); files != nil {
+		req.Files = *files
+	}
 	req.Healthcheck = s.Healthcheck.kube()
 	req.SnapshotBeforeDeploy = s.SnapshotBeforeDeploy
 	req.SubscribedAddons = s.Addons
@@ -650,6 +653,7 @@ func servicePatchReq(s ServiceSpec) projects.PatchServiceRequest {
 
 		Healthcheck:          s.Healthcheck.kube(),
 		SnapshotBeforeDeploy: s.SnapshotBeforeDeploy,
+		Files:                kubeFiles(s.Files),
 	}
 }
 

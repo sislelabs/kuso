@@ -27,6 +27,7 @@ var previewInheritedFields = []string{
 	"PlatformAPIEgress",
 	"Resources",
 	"Volumes",
+	"Files",
 	"Runtime",
 	"Command",
 	"SecurityContext",

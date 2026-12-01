@@ -2,6 +2,7 @@
        otherwise nil-derefs and fails the whole env render. */}}
 {{- $image := .Values.image | default dict }}
 {{- $volumes := include "kusoenvironment.volumes" . | fromJsonArray }}
+{{- $files := include "kusoenvironment.files" . | fromJsonArray }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -116,9 +117,17 @@ spec:
         {{- if .Values.platformApiEgress }}
         kuso.sislelabs.com/network-egress-platform-api: "true"
         {{- end }}
-      {{- with .Values.secretsRev }}
+      {{- if or .Values.secretsRev $files }}
       annotations:
+        {{- with .Values.secretsRev }}
         kuso.sislelabs.com/secrets-rev: {{ . | quote }}
+        {{- end }}
+        {{- /* Files are subPath mounts, which a running pod never sees
+               change: a new content rolls the pods. A changed secret rolls
+               them through secrets-rev. */}}
+        {{- with $files }}
+        kuso.sislelabs.com/files: {{ toJson . | sha256sum | quote }}
+        {{- end }}
       {{- end }}
     spec:
       # Pod-level securityContext kept minimal so users' Dockerfiles
@@ -549,16 +558,44 @@ spec:
           {{- end }}
           resources:
             {{- toYaml $res | nindent 12 }}
-          {{- with $volumes }}
+          {{- if or $volumes $files }}
           volumeMounts:
-            {{- range . }}
+            {{- range $volumes }}
             - name: {{ .name | quote }}
               mountPath: {{ .mountPath | quote }}
             {{- end }}
+            {{- range $f := $files }}
+            - name: kuso-files
+              mountPath: {{ $f.path | quote }}
+              subPath: {{ include "kusoenvironment.fileKey" $f.path }}
+              readOnly: true
+            {{- end }}
           {{- end }}
-      {{- with $volumes }}
+      {{- if or $volumes $files }}
       volumes:
-        {{- range . }}
+        {{- with $files }}
+        - name: kuso-files
+          projected:
+            sources:
+              {{- range $f := . }}
+              {{- if $f.secret }}
+              - secret:
+                  name: {{ $f.secret | quote }}
+                  items:
+                    - key: {{ $f.secretKey | quote }}
+                      path: {{ include "kusoenvironment.fileKey" $f.path }}
+                      mode: {{ int $f.mode }}
+              {{- else }}
+              - configMap:
+                  name: {{ include "kusoenvironment.fullname" $ }}-files
+                  items:
+                    - key: {{ include "kusoenvironment.fileKey" $f.path }}
+                      path: {{ include "kusoenvironment.fileKey" $f.path }}
+                      mode: {{ int $f.mode }}
+              {{- end }}
+              {{- end }}
+        {{- end }}
+        {{- range $volumes }}
         - name: {{ .name | quote }}
           persistentVolumeClaim:
             # The PVC is defined in pvc.yaml — naming is

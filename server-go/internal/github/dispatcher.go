@@ -1422,6 +1422,17 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 			return fmt.Errorf("preview password: %w", err)
 		}
 	}
+	var svcFiles []kube.KusoFile
+	if svc != nil {
+		svcFiles = svc.Spec.Files
+	}
+	previewFiles := func(mounted []string) ([]kube.KusoEnvFile, error) {
+		return d.Kube.EnvFiles(ctx, ns, proj.Name, short, fmt.Sprintf("preview-pr-%d", pr.Number), svcFiles, mounted)
+	}
+	files, err := previewFiles(envFromSecrets)
+	if err != nil {
+		return fmt.Errorf("preview files: %w", err)
+	}
 	env := &kube.KusoEnvironment{
 		ObjectMeta: objMeta,
 		Spec: kube.KusoEnvironmentSpec{
@@ -1506,6 +1517,7 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 			PlatformAPIEgress:     svcPlatformAPIEgress,
 			Resources:             svcResources,
 			Volumes:               svcVolumes,
+			Files:                 files,
 			SecurityContext:       svcSecurityContext,
 			RequestLimits:         kube.ResolveRequestLimits(proj.Spec.RequestLimits, svcRequestLimits),
 			Healthcheck:           svcHealthcheck,
@@ -1553,6 +1565,9 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 		if _, err := d.Kube.UpdateKusoEnvironmentWithRetry(ctx, ns, env.Name, func(cur *kube.KusoEnvironment) error {
 			spec := desiredSpec
 			spec.EnvFromSecrets = scrub(cur.Spec.EnvFromSecrets)
+			if spec.Files, err = previewFiles(spec.EnvFromSecrets); err != nil {
+				return err
+			}
 			if spec.BasicAuthSecret != "" && cur.Spec.BasicAuthMarker != "" {
 				spec.BasicAuthMarker = cur.Spec.BasicAuthMarker
 			}

@@ -49,7 +49,7 @@ A push is held to tighter rules than `kuso apply`, because whoever can push to t
 | `port` | int | The port the app listens on. kuso sets `$PORT` to this. |
 | `internal` | bool | No public ingress. |
 | `privateEgress` | bool | Allow egress to private ranges. |
-| `image.tag` | string | For `runtime: image`. Left out = keep the deployed tag, so CI can deploy tags while the file holds the rest. A tag in the file is applied every time. |
+| `files` | list | [Files](#files) mounted into the containers. `[]` mounts none. Left out = keep. |
 | `fromService` | string | `runtime: worker` only, and required there: the service whose image it runs. Set at creation; it can't change on an existing service. |
 | `addons` | list of strings | The addons the service mounts. `[]` mounts none. Left out = keep (a new service mounts every addon). |
 | `healthcheck` | object | `{path, port, initialDelaySeconds, periodSeconds, timeoutSeconds, failureThreshold}`, written whole. `path: ""` goes back to the TCP check. Left out = keep. |
@@ -68,7 +68,7 @@ A push is held to tighter rules than `kuso apply`, because whoever can push to t
 | `volumes` | list | `{name, mountPath, sizeGi, backup}`. `backup` is `{enabled, schedule, retentionDays, stopDuring}`: [scheduled backups](./BACKUP_RESTORE.md#service-volumes) of the volume in production. Leave it out to keep whatever is set in the UI or CLI; `enabled: false` turns it off. |
 | `static` | `{buildCmd, outputDir}` | For `runtime: static`. |
 | `buildpacks` | `{builder}` | Builder image for `runtime: buildpacks`. Parsed, but that runtime is currently rejected, so it has no effect. |
-| `image` | `{repository, tag, pullSecret}` | For `runtime: image`. `repository` has no tag. `tag` defaults to `latest`. `pullSecret` names a registry login (`kuso registry login`). |
+| `image` | `{repository, tag, pullSecret}` | For `runtime: image`. `repository` has no tag. `tag` left out keeps the deployed one (`latest` for a new service), so CI can deploy tags while the file holds the rest; a tag in the file is applied every time. `pullSecret` names a registry login (`kuso registry login`). |
 | `release` | `{command, timeoutSeconds}` | Pre-deploy hook (migrations). It runs once per build, before promotion, and a failure blocks the rollout. If you leave it out, or leave `command` empty, the hook is cleared. The server's default timeout is 900s. |
 | `buildArgs` | map | `--build-arg KEY=VAL`, the same in every environment. Don't put secrets here. |
 | `publicEnv` | list of strings | Env vars inlined into the build output (for example `NEXT_PUBLIC_*`) that still differ per environment. The value is substituted at pod start. |
@@ -155,6 +155,18 @@ env:
 - `{secret: true}` records that a key exists in the managed Secret (set with `kuso secret set` or `kuso env set --secret`). Export emits this form so the key doesn't get lost on a round trip.
 - If a value is the mask placeholder `••••••••` (an export made without `secrets:read`), apply keeps the stored value for that key. On a new service there is nothing stored, so the create is refused.
 - `${{ }}` must be the whole value. Service keys: `URL`/`INTERNAL_URL` (`http://<svc>-<env>.<ns>.svc.cluster.local`, no port), `HOST`, `PORT` (always `80`), `PUBLIC_HOST`, `PUBLIC_URL`.
+
+### Files
+
+```yaml
+files:
+  - path: /etc/nginx/nginx.conf
+    content: |
+      events {}
+  - { path: /etc/gcp/sa.json, secretKey: GCP_SA, mode: "0440" }   # set with kuso secret set
+```
+
+Each file is mounted read-only at `path`; the directory around it stays as the image has it. `content` is text (64 KiB each, 256 KiB together, 32 files). `secretKey` names a secret of this service, and an environment with its own value for it mounts its own; the value is never in the file. `mode` is octal, `"0444"` when left out. System paths, paths on a volume and overlapping paths are refused. `${{ }}` is not expanded in `content`. Files are mounted in the service and its release hook, not in crons and runs. Changing the list needs the project admin role.
 
 ## Addons
 
