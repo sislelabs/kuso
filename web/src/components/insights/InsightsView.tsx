@@ -498,9 +498,11 @@ function ServiceRail({
                   <input type="checkbox" checked={on} onChange={() => onToggle(id)} className="sr-only" />
                   <span
                     aria-hidden
-                    className={cn("size-3.5 shrink-0 rounded-[4px] border-[1.5px]", on ? "border-transparent" : "border-[var(--border-default)]")}
-                    style={on ? { background: color(id) } : undefined}
-                  />
+                    className="inline-flex size-4 shrink-0 items-center justify-center rounded-[4px] border-[1.5px] border-[var(--border-control)] bg-[var(--bg-primary)]"
+                    style={on ? { background: color(id), borderColor: color(id) } : undefined}
+                  >
+                    {on && <Check className="size-3 text-[var(--bg-primary)]" strokeWidth={3} />}
+                  </span>
                   <span className="min-w-0 flex-1 truncate">{s.service}</span>
                   <Spark points={s[def.key]} empty={def.source === "traffic" ? "no traffic" : "no data"} />
                 </label>

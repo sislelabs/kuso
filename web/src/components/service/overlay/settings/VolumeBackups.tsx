@@ -3,6 +3,7 @@
 import { useId, useRef, useState } from "react";
 import { Download, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
+import { Labeled } from "@/components/ui/labeled";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
@@ -345,17 +346,18 @@ function RestoreDialog({
               </label>
             ) : (
               <div className="space-y-1">
-                <Input
-                  ref={nameRef}
-                  aria-label="New volume name"
-                  aria-invalid={nameError !== null}
-                  aria-describedby={nameError ? nameErrorId : undefined}
-                  placeholder={suggested}
-                  value={into}
-                  onChange={(e) => setInto(e.target.value)}
-                  className={monoInputClass}
-                  spellCheck={false}
-                />
+                <Labeled label="New volume name">
+                  <Input
+                    ref={nameRef}
+                    aria-invalid={nameError !== null}
+                    aria-describedby={nameError ? nameErrorId : undefined}
+                    placeholder={suggested}
+                    value={into}
+                    onChange={(e) => setInto(e.target.value)}
+                    className={monoInputClass}
+                    spellCheck={false}
+                  />
+                </Labeled>
                 {nameError && <p id={nameErrorId} className="text-xs text-[var(--error)]">{nameError}</p>}
               </div>
             )}

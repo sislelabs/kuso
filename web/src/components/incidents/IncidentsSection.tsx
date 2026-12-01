@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, ExternalLink, Siren } from "lucide-react";
 import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
+import { Labeled } from "@/components/ui/labeled";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
@@ -290,14 +291,15 @@ function IncidentDetail({ id }: { id: string }) {
 
       {open && (
         <div className="space-y-2">
-          <textarea
-            value={comment}
-            onChange={(e) => setComment(e.target.value)}
-            rows={2}
-            aria-label="Feedback for the agent"
-            placeholder="Reply to the agent (recorded on the incident)…"
-            className="w-full resize-y rounded-md border bg-[var(--bg-primary)] p-2 text-xs outline-none focus:border-[var(--focus)]"
-          />
+          <Labeled label="Reply to the agent">
+            <textarea
+              value={comment}
+              onChange={(e) => setComment(e.target.value)}
+              rows={2}
+              placeholder="Recorded on the incident"
+              className="w-full resize-y rounded-md border bg-[var(--bg-primary)] p-2 text-xs outline-none focus:border-[var(--focus)]"
+            />
+          </Labeled>
           <div className="flex flex-wrap items-center justify-end gap-2">
             <Button
               size="sm"

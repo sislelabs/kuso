@@ -33,6 +33,60 @@ function labelWrappers(files: readonly ts.SourceFile[]): Set<string> {
   return out;
 }
 
+// Text fields whose name is on screen some other way than a <label>.
+const VISIBLE_OTHERWISE: Record<string, string> = {
+  "components/service/EnvVarsEditor.tsx r.name ? `Name of variable ${r.name}` : `Name of new variable`": "a cell of the variables table",
+  "components/service/envvars/RawEnvEditor.tsx Variables as .env": "the Raw tab it fills",
+  "components/service/EnvVarParts.tsx .env contents": "the dialog's only field, titled Paste .env",
+  "components/addon/overlay/SQLTab.tsx SQL query": "the query pane of the Data tab",
+  "components/addon/overlay/data/InsertRowDialog.tsx c.name": "the column name heads its row",
+  "components/service/workspace/ServiceWorkspace.tsx Service display name": "renames the title in place",
+  "components/project/ConfigTab.tsx Project config (kuso.yaml)": "the page it fills",
+  "components/service/overlay/ServiceSettingsPanel.tsx `Branch ${service} tracks in ${env}`": "the section's title",
+  "components/shared/CronPicker.tsx Cron expression": "the Custom schedule tab it fills",
+  "app/(app)/settings/nodes/view.tsx Label key": "one key=value chip, shown as such",
+  "app/(app)/settings/nodes/view.tsx Label value": "one key=value chip, shown as such",
+  "components/addon/overlay/SettingsTab.tsx `Rule ${i + 1} label key`": "one key=value row of the rule list",
+  "components/addon/overlay/SettingsTab.tsx `Rule ${i + 1} label value`": "one key=value row of the rule list",
+  "components/service/overlay/settings/PlacementSection.tsx Label key": "one key=value row of the rule list",
+  "components/service/overlay/settings/PlacementSection.tsx Label value": "one key=value row of the rule list",
+  // Primitives: their callers wrap them in a Field.
+  "components/service/overlay/settings/ScaleSection.tsx opts.label": "wrapped in a Field by its callers",
+  "components/service/overlay/settings/ScaleSection.tsx label": "wrapped in a Field by its callers",
+  "components/service/overlay/settings/BranchInput.tsx ariaLabel": "wrapped in a Field by its callers",
+  "components/service/envvars/refCatalog.tsx ariaLabel": "a cell of the variables table",
+};
+
+// Placeholder-only fields (WCAG 3.3.2): an aria-label helps a screen reader,
+// but everyone else loses the name with the first keystroke. Search and
+// filter boxes keep their name in the magnifier and the list they narrow.
+function placeholderOnlyIn(f: ts.SourceFile, wrappers: ReadonlySet<string>): string[] {
+  const out: string[] = [];
+  const visit = (n: ts.Node, wrapped: boolean): void => {
+    if ((ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) && /^(input|textarea|Input|Textarea)$/.test(tagName(n))) {
+      const get = (name: string) =>
+        n.attributes.properties
+          .find((a): a is ts.JsxAttribute => ts.isJsxAttribute(a) && a.name.getText() === name)
+          ?.initializer?.getText()
+          .replace(/^[{"]+|[}"]+$/g, "");
+      const label = get("aria-label");
+      if (label && get("placeholder") && !wrapped && get("type") !== "search" && !/\b(Search|Filter|Find)\b|contains$/.test(label)) {
+        const hit = `${path.relative(src, f.fileName)} ${label}`;
+        if (!(hit in VISIBLE_OTHERWISE)) out.push(hit);
+      }
+    }
+    if (ts.isJsxElement(n)) {
+      const inside = wrapped || wrappers.has(tagName(n.openingElement));
+      visit(n.openingElement, wrapped);
+      n.children.forEach((c) => visit(c, inside));
+      return;
+    }
+    n.forEachChild((c) => visit(c, wrapped));
+  };
+  visit(f, false);
+  return out;
+}
+
 function unnamedIn(f: ts.SourceFile, wrappers: ReadonlySet<string>): string[] {
   const out: string[] = [];
   // A literal id only counts when a htmlFor in the same file points at it;
@@ -90,14 +144,19 @@ function unnamedIn(f: ts.SourceFile, wrappers: ReadonlySet<string>): string[] {
 }
 
 describe("form controls", () => {
+  const files = readdirSync(src, { recursive: true, encoding: "utf8" })
+    .filter((p) => p.endsWith(".tsx"))
+    .map((p) => {
+      const full = path.join(src, p);
+      return ts.createSourceFile(full, readFileSync(full, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    });
+  const wrappers = labelWrappers(files);
+
+  it("have a label that stays when you type", () => {
+    expect(files.flatMap((f) => placeholderOnlyIn(f, wrappers))).toEqual([]);
+  });
+
   it("all have an accessible name", () => {
-    const files = readdirSync(src, { recursive: true, encoding: "utf8" })
-      .filter((p) => p.endsWith(".tsx"))
-      .map((p) => {
-        const full = path.join(src, p);
-        return ts.createSourceFile(full, readFileSync(full, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-      });
-    const wrappers = labelWrappers(files);
     expect(files.flatMap((f) => unnamedIn(f, wrappers))).toEqual([]);
   });
 });
