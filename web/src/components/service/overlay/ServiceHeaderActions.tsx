@@ -136,7 +136,6 @@ export function useRedeploy(project: string, service: string, env?: KusoEnvironm
     pending: trigger.isPending,
     verb,
     explain: EXPLAIN.redeploy(branch || "the default branch", gap),
-    isImage: svc.data?.spec.runtime === "image",
     blocked,
   };
 }
