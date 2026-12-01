@@ -2,6 +2,7 @@
 
 import { smoothScroll } from "@/lib/reduced-motion";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
@@ -751,6 +752,10 @@ function EnvBranchSection({
         </>
       }
     >
+      {envs.isError && !envs.data ? (
+        <QueryErrorState what={`the branch of ${env}`} error={envs.error} onRetry={() => void envs.refetch()} />
+      ) : (
+      <>
       <form
         className="flex flex-col gap-2 sm:flex-row"
         onSubmit={(e) => {
@@ -788,6 +793,8 @@ function EnvBranchSection({
           </>
         )}
       </p>
+      </>
+      )}
     </Section>
   );
 }
