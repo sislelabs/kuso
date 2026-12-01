@@ -273,7 +273,12 @@ backend:
 {{- end -}}
 
 {{- define "kusoenvironment.limitsBase" -}}
-{{- include "kusoenvironment.fullname" . | trunc 52 | trimSuffix "-" -}}
+{{- $full := include "kusoenvironment.fullname" . -}}
+{{- if gt (len $full) 52 -}}
+{{- printf "%s-%s" ($full | trunc 43 | trimSuffix "-") (sha256sum $full | trunc 8) -}}
+{{- else -}}
+{{- $full -}}
+{{- end -}}
 {{- end -}}
 
 {{- /* Comma-separated Traefik references for the Ingress annotation;
