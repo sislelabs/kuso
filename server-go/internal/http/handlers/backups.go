@@ -601,7 +601,8 @@ func (h *BackupsHandler) Restore(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := backupCtx(r)
 	defer cancel()
 	// Editor — Restore overwrites the live DB with a snapshot
-	// (destructive write). It does not return data to the caller, so it's
+	// (destructive write). It does not return data to the caller, and
+	// mayRestoreInto keeps it from where the caller could read it, so it's
 	// a write-grade action, not a secret-read one; editor (the v2 write
 	// role) is the right bar. The data-READING surfaces (SQL browser,
 	// secret values, export) are separately admin-gated.
@@ -668,12 +669,6 @@ func (h *BackupsHandler) Restore(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// The key must belong to a LIVE addon of this project, and be one of
-	// its own dumps rather than a deleted same-name predecessor's (BLOB-3).
-	if code, msg := h.restoreKeyOwned(ctx, project, req.Key, tenantLoc); code != 0 {
-		writeErr(w, code, msg)
-		return
-	}
 	destCR := srcCR
 	if req.Into != "" {
 		if destCR, _, err = h.ownedAddon(ctx, project, destAddon); err != nil {
@@ -693,6 +688,17 @@ func (h *BackupsHandler) Restore(w http.ResponseWriter, r *http.Request) {
 
 			return
 		}
+	}
+	if !mayRestoreInto(destCR, tenantLoc != nil && destCR.Name == srcCR.Name || strings.HasPrefix(req.Key, project+"/"+destCR.Name+"/")) && !callerCanReadSecrets(ctx, h.DB, project) {
+		writeErr(w, http.StatusForbidden, fmt.Sprintf(
+			"forbidden: restoring this backup into %q requires the project admin role, because the data could be read there without it", destAddon))
+		return
+	}
+	// The key must belong to a LIVE addon of this project, and be one of
+	// its own dumps rather than a deleted same-name predecessor's (BLOB-3).
+	if code, msg := h.restoreKeyOwned(ctx, project, req.Key, tenantLoc); code != 0 {
+		writeErr(w, code, msg)
+		return
 	}
 	// Typed-confirmation guard. Every restore is destructive to its
 	// destination: the dumps are pg_dump --clean, so the target's tables are
