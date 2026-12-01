@@ -24,6 +24,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 
+	"kuso/server/internal/addonop"
 	"kuso/server/internal/addons"
 	"kuso/server/internal/backup"
 	"kuso/server/internal/kube"
@@ -84,6 +85,9 @@ func skipSecret(s *corev1.Secret) bool {
 		if !strings.HasPrefix(o.APIVersion, kube.GroupName+"/") {
 			return true
 		}
+	}
+	if addonop.IsLock(s) {
+		return true
 	}
 	n := s.Name
 	return n == kube.ControlPlaneBackupKeySecret || // seals this archive

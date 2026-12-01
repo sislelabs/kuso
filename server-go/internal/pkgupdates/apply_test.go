@@ -655,3 +655,21 @@ func TestDrainPodsFilterSkipsSelf(t *testing.T) {
 		t.Errorf("drain set = %q, want only kuso-a/web", got)
 	}
 }
+
+// A reboot would leave a restore, upgrade copy or migration half done.
+func TestApplyRefusesARebootUnderADataJob(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	node := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "a", Annotations: map[string]string{Annotation: `{"count":3,"pkgMgr":"apt"}`}}}
+	cs := kubefake.NewSimpleClientset(node, &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: "r", Namespace: "kuso-shop", Labels: map[string]string{"kuso.sislelabs.com/role": "restore"}}})
+	w := &Watcher{Kube: &kube.Client{Clientset: cs}}
+	if err := w.Apply(ctx, "a", true); !errors.Is(err, ErrDataJobs) || !strings.Contains(err.Error(), "kuso-shop/r") {
+		t.Fatalf("err = %v", err)
+	}
+	if n, _ := cs.CoreV1().Nodes().Get(ctx, "a", metav1.GetOptions{}); n.Spec.Unschedulable {
+		t.Error("the node was cordoned")
+	}
+	if err := w.Apply(ctx, "a", false); err != nil {
+		t.Errorf("without a reboot: %v", err)
+	}
+}

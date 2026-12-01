@@ -742,6 +742,16 @@ func (s *Service) Add(ctx context.Context, project string, req CreateAddonReques
 		s.cleanupAddSideEffects(ctx, ns, fqn, project, req, createdInstanceDB)
 		return nil, err
 	}
+	if req.UseInstanceAddon != "" {
+		// Dropped while this was provisioned (instancepg.Disable, which looks
+		// for tenants once more after dropping it).
+		if _, derr := s.instanceAdminDSN(ctx, req.UseInstanceAddon); errors.Is(derr, ErrInvalid) {
+			if err := s.Kube.DeleteKusoAddon(ctx, ns, fqn); err != nil && !apierrors.IsNotFound(err) {
+				derr = errors.Join(derr, err)
+			}
+			return nil, fmt.Errorf("%w: the shared server was disabled meanwhile: %w", ErrConflict, derr)
+		}
+	}
 	// Env-scoped addons (preview-DB clones, which carry a preview-pr env
 	// label) must NOT be fanned out project-wide. refreshEnvSecrets walks
 	// every env in the project, and the clone's conn secret isn't in the

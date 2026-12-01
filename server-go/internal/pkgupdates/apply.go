@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -13,12 +14,16 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+
+	"kuso/server/internal/addonop"
 )
 
 // Apply errors mapped by the HTTP layer.
 var (
 	// ErrNothingToDo: the node reports no applicable updates.
 	ErrNothingToDo = errors.New("pkgupdates: nothing to apply")
+	// ErrDataJobs: a restore, upgrade copy or migration is running.
+	ErrDataJobs = errors.New("pkgupdates: data is being moved")
 	// ErrAlreadyRunning: an apply Job for this node is still in flight.
 	ErrAlreadyRunning = errors.New("pkgupdates: apply already in progress")
 )
@@ -90,6 +95,13 @@ func (w *Watcher) Apply(ctx context.Context, node string, allowReboot bool) erro
 			return fmt.Errorf("check other-node apply: %w", err)
 		} else if busy != "" {
 			return fmt.Errorf("%w: node %s is still applying host updates (drain+reboot in progress); apply nodes one at a time", ErrAlreadyRunning, busy)
+		}
+		jobs, err := addonop.DataJobs(ctx, w.Kube.Clientset)
+		if err != nil {
+			return err
+		}
+		if len(jobs) > 0 {
+			return fmt.Errorf("%w: a reboot would cut off %s; wait for it, or delete it", ErrDataJobs, strings.Join(jobs, ", "))
 		}
 	}
 

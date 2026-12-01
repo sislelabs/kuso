@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -305,15 +306,21 @@ func (m *Manager) SpawnImplementFor(ctx context.Context, id string) error {
 	if m.Spawner == nil {
 		return fmt.Errorf("incidents: no spawner configured")
 	}
-	if err := m.DB.SetIncidentState(ctx, id, db.IncidentImplementing); err != nil {
+	// Two approvals, or an approval of an incident that was closed meanwhile:
+	// one Job at most.
+	was := in.State
+	if was == db.IncidentImplementing || !slices.Contains(db.IncidentOpenStates, was) {
+		return fmt.Errorf("%w: it is %s", db.ErrIncidentMoved, was)
+	}
+	if err := m.DB.MoveIncident(ctx, id, was, db.IncidentImplementing); err != nil {
 		return err
 	}
 	in.State = db.IncidentImplementing
 	job, err := m.Spawner.SpawnImplement(ctx, in)
 	if err != nil {
-		// Back to awaiting_feedback so the operator can approve again;
-		// left in implementing with no Job it stayed there forever.
-		if rerr := m.DB.SetIncidentState(ctx, id, db.IncidentAwaitingFeedback); rerr != nil {
+		// Back, so the operator can approve again; left in implementing
+		// with no Job it stayed there forever.
+		if rerr := m.DB.MoveIncident(ctx, id, db.IncidentImplementing, was); rerr != nil && !errors.Is(rerr, db.ErrIncidentMoved) {
 			m.log().Warn("incident: revert after failed implement spawn", "id", id, "err", rerr)
 		}
 		return fmt.Errorf("spawn implement job: %w", err)

@@ -327,6 +327,27 @@ func (g Guard) Abandoned(ctx context.Context, ns, name string, op Op) (bool, err
 	return sec.Annotations[annOp] == string(op) && !held(sec), nil
 }
 
+// IsLock reports whether sec is an operation's lock.
+func IsLock(sec *corev1.Secret) bool { return sec.Labels[lockLabel] != "" }
+
+// DataJobs names the unfinished Jobs, in every namespace, that a restart of
+// the node under them or under their database would leave half done.
+func DataJobs(ctx context.Context, cs kubernetes.Interface) ([]string, error) {
+	list, err := cs.BatchV1().Jobs(metav1.NamespaceAll).List(ctx, metav1.ListOptions{
+		LabelSelector: labelRole + " in (restore,volume-restore,addon-upgrade,release)",
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list jobs: %w", err)
+	}
+	var out []string
+	for i := range list.Items {
+		if j := &list.Items[i]; j.DeletionTimestamp == nil && !finished(j) {
+			out = append(out, j.Namespace+"/"+j.Name)
+		}
+	}
+	return out, nil
+}
+
 func held(sec *corev1.Secret) bool {
 	until, err := time.Parse(time.RFC3339Nano, sec.Annotations[annUntil])
 	return err == nil && time.Now().Before(until)

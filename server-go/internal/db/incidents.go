@@ -10,6 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/lib/pq"
 )
 
 // Incident states. The non-terminal set is the "open" set used for dedup.
@@ -40,6 +42,10 @@ var IncidentOpenStates = []string{
 
 // ErrIncidentNotFound is returned by Get when the id doesn't exist.
 var ErrIncidentNotFound = errors.New("incident not found")
+
+// ErrIncidentMoved: the incident is not in a state the change is for, or no
+// longer.
+var ErrIncidentMoved = errors.New("the incident has moved on")
 
 // IncidentFeedback is one operator message in the feedback log. Exactly
 // one of Text / Decision is set; Decision ∈ {"go","reject"}.
@@ -272,29 +278,52 @@ func (d *DB) SetIncidentState(ctx context.Context, id, state string) error {
 		q += `, "closedAt"=now()`
 	}
 	q += ` WHERE "id"=$1`
+	if !terminal {
+		// Closed stays closed: an agent may still report to it.
+		q += ` AND "closedAt" IS NULL`
+	}
 	res, err := d.ExecContext(ctx, q, id, state)
 	if err != nil {
 		return err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrIncidentNotFound
-	}
-	return nil
+	return d.incidentMoved(ctx, id, res)
 }
 
-// SetIncidentFindings records the agent's writeup and (typically) moves to
-// awaiting_feedback in one update.
-func (d *DB) SetIncidentFindings(ctx context.Context, id, findings, newState string) error {
+// MoveIncident sets the state only if it still is from.
+func (d *DB) MoveIncident(ctx context.Context, id, from, to string) error {
 	res, err := d.ExecContext(ctx, `
-UPDATE "Incident" SET "findings"=$2, "state"=$3, "updatedAt"=now() WHERE "id"=$1`,
-		id, findings, newState)
+UPDATE "Incident" SET "state"=$3, "updatedAt"=now(),
+  "closedAt"=CASE WHEN $3 = ANY($4) THEN NULL ELSE now() END
+WHERE "id"=$1 AND "state"=$2`, id, from, to, pq.Array(IncidentOpenStates))
 	if err != nil {
 		return err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrIncidentNotFound
+	return d.incidentMoved(ctx, id, res)
+}
+
+// incidentMoved says why an update of an incident matched nothing.
+func (d *DB) incidentMoved(ctx context.Context, id string, res sql.Result) error {
+	if n, _ := res.RowsAffected(); n > 0 {
+		return nil
 	}
-	return nil
+	if _, err := d.GetIncident(ctx, id); err != nil {
+		return err
+	}
+	return ErrIncidentMoved
+}
+
+// SetIncidentFindings records the agent's writeup and moves an investigation
+// to newState. Anything past that (approved meanwhile) keeps its state.
+func (d *DB) SetIncidentFindings(ctx context.Context, id, findings, newState string) error {
+	res, err := d.ExecContext(ctx, `
+UPDATE "Incident" SET "findings"=$2, "updatedAt"=now(),
+  "state"=CASE WHEN "state"=$4 THEN $3 ELSE "state" END
+WHERE "id"=$1 AND "closedAt" IS NULL`,
+		id, findings, newState, IncidentInvestigating)
+	if err != nil {
+		return err
+	}
+	return d.incidentMoved(ctx, id, res)
 }
 
 // AppendIncidentFeedback adds one feedback entry (atomic jsonb append).
@@ -327,15 +356,13 @@ WHERE "id"=$1`, id, string(b))
 // SetIncidentPR records the opened PR and moves to pr_open.
 func (d *DB) SetIncidentPR(ctx context.Context, id, prURL string, prNumber int) error {
 	res, err := d.ExecContext(ctx, `
-UPDATE "Incident" SET "prUrl"=$2, "prNumber"=$3, "state"=$4, "updatedAt"=now() WHERE "id"=$1`,
+UPDATE "Incident" SET "prUrl"=$2, "prNumber"=$3, "state"=$4, "updatedAt"=now()
+WHERE "id"=$1 AND "closedAt" IS NULL`,
 		id, prURL, prNumber, IncidentPROpen)
 	if err != nil {
 		return err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrIncidentNotFound
-	}
-	return nil
+	return d.incidentMoved(ctx, id, res)
 }
 
 // SetIncidentJob records a spawned Job name (investigate or implement).
