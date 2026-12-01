@@ -147,7 +147,7 @@ func (s *Service) ListEnvGroups(ctx context.Context, project string) ([]EnvGroup
 	if err != nil {
 		return nil, err
 	}
-	addons, err := s.Kube.ListKusoAddons(ctx, s.namespaceForOrHome(ctx, project))
+	addons, err := s.Kube.ListProjectAddons(ctx, s.namespaceForOrHome(ctx, project), project)
 	if err != nil {
 		// Best-effort: if addon listing fails, return groups without
 		// the addon column. Better than 500 on the entire endpoint.
@@ -371,7 +371,7 @@ func (s *Service) CreateEnvGroup(ctx context.Context, project string, req Create
 	// A failed list must not read as "project has no addons": every addon
 	// would then be absent from the policy map and the clones would keep
 	// pointing at production's conns.
-	addons, err := s.Kube.ListKusoAddons(ctx, ns)
+	addons, err := s.Kube.ListProjectAddons(ctx, ns, project)
 	if err != nil {
 		return nil, fmt.Errorf("list addons: %w", err)
 	}
@@ -475,7 +475,7 @@ func (s *Service) CreateEnvGroup(ctx context.Context, project string, req Create
 
 	// Service crons are cloned with their service; a failed list would
 	// silently create the group without them.
-	allCrons, err := s.Kube.ListKusoCrons(ctx, ns)
+	allCrons, err := s.Kube.ListProjectCrons(ctx, ns, project)
 	if err != nil {
 		return nil, fmt.Errorf("list crons: %w", err)
 	}

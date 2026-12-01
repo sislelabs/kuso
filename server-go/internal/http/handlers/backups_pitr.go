@@ -337,7 +337,7 @@ func (h *BackupsHandler) PurgePITR(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	prefix := pitr.Prefix(project, cr.Name)
-	list, err := h.Kube.ListKusoAddons(ctx, ns)
+	list, err := h.Kube.ListProjectAddons(ctx, ns, project)
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, "list addons: "+err.Error())
 		return

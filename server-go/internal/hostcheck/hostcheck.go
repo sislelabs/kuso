@@ -62,15 +62,20 @@ func ListCertificates(ctx context.Context, dyn dynamic.Interface) ([]Cert, error
 
 // ListCertificatesIn lists the Certificates in one namespace ("" = all).
 func ListCertificatesIn(ctx context.Context, dyn dynamic.Interface, ns string) ([]Cert, error) {
-	list, err := dyn.Resource(GVRCertificates).Namespace(ns).List(ctx, metav1.ListOptions{})
-	if err != nil {
-		return nil, fmt.Errorf("list certificates: %w", err)
+	out := []Cert{}
+	opts := metav1.ListOptions{Limit: 100}
+	for {
+		list, err := dyn.Resource(GVRCertificates).Namespace(ns).List(ctx, opts)
+		if err != nil {
+			return nil, fmt.Errorf("list certificates: %w", err)
+		}
+		for i := range list.Items {
+			out = append(out, parseCert(&list.Items[i]))
+		}
+		if opts.Continue = list.GetContinue(); opts.Continue == "" {
+			return out, nil
+		}
 	}
-	out := make([]Cert, 0, len(list.Items))
-	for i := range list.Items {
-		out = append(out, parseCert(&list.Items[i]))
-	}
-	return out, nil
 }
 
 func parseCert(u *unstructured.Unstructured) Cert {

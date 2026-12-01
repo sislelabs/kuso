@@ -87,7 +87,7 @@ func AsShadowed(err error) *ShadowedError {
 // guard. The point of the guard is to catch obvious foot-shooting,
 // not to be load-bearing for correctness.
 func CheckSharedSetShadow(ctx context.Context, kc *kube.Client, project, ns, key string) (*ShadowedError, error) {
-	services, err := kc.ListKusoServices(ctx, ns)
+	services, err := kc.ListProjectServices(ctx, ns, project)
 	if err != nil {
 		// Don't block the write on a list failure — log-and-allow.
 		return nil, nil

@@ -39,7 +39,7 @@ func (s *Service) SwitchAddon(ctx context.Context, project, from, to string) ([]
 			changed = append(changed, service)
 		}
 	}
-	crons, err := s.Kube.ListKusoCrons(ctx, ns)
+	crons, err := s.Kube.ListProjectCrons(ctx, ns, project)
 	if err != nil {
 		return changed, fmt.Errorf("list crons: %w", err)
 	}

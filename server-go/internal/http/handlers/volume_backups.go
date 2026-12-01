@@ -629,22 +629,27 @@ func (h *BackupsHandler) createRestoreVolume(ctx context.Context, t volbackup.Ta
 
 // podMounting names a pod that has the claim mounted or is about to.
 func podMounting(ctx context.Context, cs kubernetes.Interface, ns, claim string) (string, error) {
-	pods, err := cs.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{})
-	if err != nil {
-		return "", err
-	}
-	for i := range pods.Items {
-		p := &pods.Items[i]
-		if p.Status.Phase == corev1.PodSucceeded || p.Status.Phase == corev1.PodFailed {
-			continue
+	opts := metav1.ListOptions{Limit: 100}
+	for {
+		pods, err := cs.CoreV1().Pods(ns).List(ctx, opts)
+		if err != nil {
+			return "", err
 		}
-		for _, v := range p.Spec.Volumes {
-			if v.PersistentVolumeClaim != nil && v.PersistentVolumeClaim.ClaimName == claim {
-				return p.Name, nil
+		for i := range pods.Items {
+			p := &pods.Items[i]
+			if p.Status.Phase == corev1.PodSucceeded || p.Status.Phase == corev1.PodFailed {
+				continue
+			}
+			for _, v := range p.Spec.Volumes {
+				if v.PersistentVolumeClaim != nil && v.PersistentVolumeClaim.ClaimName == claim {
+					return p.Name, nil
+				}
 			}
 		}
+		if opts.Continue = pods.Continue; opts.Continue == "" {
+			return "", nil
+		}
 	}
-	return "", nil
 }
 
 // VolumeBackupJob is GET .../volumes/{volume}/backups/jobs/{job}.

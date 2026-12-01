@@ -741,7 +741,7 @@ func (s *Service) propagateDefaultBranch(ctx context.Context, project, oldBranch
 	}
 	// Services with their own branch override — their envs are pinned.
 	pinned := map[string]bool{} // key: FQN service name
-	if svcs, serr := s.Kube.ListKusoServices(ctx, ns); serr == nil {
+	if svcs, serr := s.Kube.ListProjectServices(ctx, ns, project); serr == nil {
 		for i := range svcs {
 			svc := &svcs[i]
 			if svc.Spec.Project != project {
@@ -1104,7 +1104,7 @@ func (s *Service) checkGroupAddonRefs(ctx context.Context, ns, project, group st
 // egress. Project-scoped crons (kind=http/command, no service) are left
 // alone: they have no service to follow.
 func (s *Service) propagateEgressToCrons(ctx context.Context, ns, project string, svc *kube.KusoService) error {
-	crons, err := s.Kube.ListKusoCrons(ctx, ns)
+	crons, err := s.Kube.ListProjectCrons(ctx, ns, project)
 	if err != nil {
 		return fmt.Errorf("list crons for egress propagation: %w", err)
 	}

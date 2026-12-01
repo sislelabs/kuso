@@ -35,6 +35,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"kuso/server/internal/kube"
 )
@@ -275,6 +276,12 @@ func (s *Service) resolveInstanceAddonName(ctx context.Context, ns string, a *ku
 	return "", fmt.Errorf("%w: conn secret of addon %s points at database %q, which kuso did not provision for it; refusing to touch the instance database", ErrConflict, a.Name, inUse)
 }
 
+func usesInstance(u *unstructured.Unstructured) bool {
+	spec, _ := u.Object["spec"].(map[string]any)
+	v, _ := spec["useInstanceAddon"].(string)
+	return v != ""
+}
+
 // checkInstanceDBOwner decides whether an existing DB / role named ident
 // may be adopted by (project, addonShort). A kuso stamp on either object
 // is authoritative. Objects provisioned before stamps existed carry none;
@@ -295,7 +302,7 @@ func (s *Service) checkInstanceDBOwner(ctx context.Context, ident, project, addo
 	if stamped {
 		return nil
 	}
-	all, err := s.Kube.ListKusoAddons(ctx, "")
+	all, err := s.Kube.ListKusoAddonsFiltered(ctx, "", usesInstance)
 	if err != nil {
 		return fmt.Errorf("list addons for instance db ownership: %w", err)
 	}
