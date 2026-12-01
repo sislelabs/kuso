@@ -52,13 +52,8 @@ type summaryCache struct {
 // card returns the project's card for stamp, building it once for everyone
 // who asks. An empty stamp (informers still syncing) is never cached.
 func (c *summaryCache) card(ctx context.Context, project, stamp string, build func(context.Context) (item projectSummaryItem, whole bool)) summaryCard {
-	if stamp != "" {
-		c.mu.Lock()
-		e, ok := c.cards[project]
-		c.mu.Unlock()
-		if ok && e.stamp == stamp && time.Since(e.at) < summaryTTL {
-			return e
-		}
+	if e, ok := c.fresh(project, stamp); ok {
+		return e
 	}
 	run := func(ctx context.Context) summaryCard {
 		item, whole := build(ctx)
@@ -78,11 +73,25 @@ func (c *summaryCache) card(ctx context.Context, project, stamp string, build fu
 		return run(ctx)
 	}
 	v, _, _ := c.sf.Do(project+"|"+stamp, func() (any, error) {
+		// The flight this caller just missed may have filled it.
+		if e, ok := c.fresh(project, stamp); ok {
+			return e, nil
+		}
 		bctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), summaryBuildTimeout)
 		defer cancel()
 		return run(bctx), nil
 	})
 	return v.(summaryCard)
+}
+
+func (c *summaryCache) fresh(project, stamp string) (summaryCard, bool) {
+	if stamp == "" {
+		return summaryCard{}, false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e, ok := c.cards[project]
+	return e, ok && e.stamp == stamp && time.Since(e.at) < summaryTTL
 }
 
 func (c *summaryCache) put(project string, e summaryCard) {

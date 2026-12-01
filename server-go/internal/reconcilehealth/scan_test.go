@@ -263,13 +263,20 @@ func TestCachedScanner_ReusesReportWithinTTL(t *testing.T) {
 	mu.Lock()
 	now = now.Add(31 * time.Second)
 	mu.Unlock()
-	if _, err := c.Scan(ctx, "kuso"); err != nil {
+	first, err := c.Scan(ctx, "kuso")
+	if err != nil {
 		t.Fatal(err)
 	}
-	for deadline := time.Now().Add(5 * time.Second); scans() != 2; time.Sleep(time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("scans after TTL expiry = %d, want 2", scans())
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		if rep, err := c.Scan(ctx, "kuso"); err == nil && rep != first {
+			break
 		}
+		if time.Now().After(deadline) {
+			t.Fatal("the report was never refreshed after its TTL")
+		}
+	}
+	if scans() != 2 {
+		t.Fatalf("scans after TTL expiry = %d, want 2", scans())
 	}
 
 	mu.Lock()
