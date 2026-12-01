@@ -102,7 +102,7 @@ type Dispatcher struct {
 // previewdb directly (and so tests can stub it).
 type PreviewDB interface {
 	EnsurePRAddons(ctx context.Context, project string, prNumber int, seedFrom string) ([]string, map[string]string, error)
-	DeletePRAddons(ctx context.Context, project string, prNumber int) error
+	DeletePRAddons(ctx context.Context, project string, prNumber int, closed func(context.Context) bool) error
 }
 
 // nsFor returns the execution namespace for project, defaulting to home.
@@ -797,16 +797,23 @@ func (d *Dispatcher) teardownPreview(ctx context.Context, proj *kube.KusoProject
 	}
 	// Reopened while this ran (on another replica): the clones are the new
 	// preview's now.
-	if _, closed := d.prClosedAt(ctx, pr.Repository.FullName, pr.Number); !closed {
+	closed := func(ctx context.Context) bool {
+		_, closed := d.prClosedAt(ctx, pr.Repository.FullName, pr.Number)
+		return closed
+	}
+	if !closed(ctx) {
 		d.Logger.Info("PR reopened during its teardown: per-PR clones kept", "project", proj.Name, "pr", pr.Number)
 		return
 	}
 	// Drop the per-PR addon clones after the envs, so the preview pod
 	// terminates before the clone's conn secret vanishes.
 	if d.PreviewDB != nil {
-		if err := d.PreviewDB.DeletePRAddons(ctx, proj.Name, pr.Number); err != nil {
+		if err := d.PreviewDB.DeletePRAddons(ctx, proj.Name, pr.Number, closed); err != nil {
 			d.Logger.Warn("delete pr addons", "project", proj.Name, "pr", pr.Number, "err", err)
 		}
+	}
+	if !closed(ctx) {
+		return
 	}
 	// Close the reviewer row (audit history stays).
 	d.closeReviewerSurface(ctx, proj.Name, pr.Number)

@@ -2,6 +2,7 @@ package backupgate
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"testing"
@@ -12,9 +13,11 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	kubefake "k8s.io/client-go/kubernetes/fake"
 
+	"kuso/server/internal/addonop"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/volbackup"
 )
@@ -123,8 +126,63 @@ func TestGateOffResumesWhatItQueued(t *testing.T) {
 	q := backupJob("q", time.Now())
 	q.Spec.Suspend = &yes
 	q.Annotations = map[string]string{AnnQueued: "x"}
-	s, r := plan([]*batchv1.Job{q, backupJob("a", time.Now())}, 0, time.Now())
+	s, r := plan([]*batchv1.Job{q, backupJob("a", time.Now())}, 0, time.Now(), func(*batchv1.Job) bool { return false })
 	if len(s) != 0 || len(r) != 1 {
 		t.Errorf("suspend %d resume %d", len(s), len(r))
+	}
+}
+
+// C-7: a dump that its schedule starts during a restore is held before it has
+// read anything, and runs once the restore is over, with the limit off too.
+func TestGateHoldsARunWhileItsAddonIsBusy(t *testing.T) {
+	now := time.Now()
+	mk := func(name string) *batchv1.Job {
+		j := backupJob(name, now)
+		j.UID = types.UID(name)
+		j.OwnerReferences[0].Name = name + "-backup"
+		return j
+	}
+	for _, limit := range []int{0, 5} {
+		asked := map[string]int{}
+		busy := map[string]error{"db": fmt.Errorf("%w: restoring", addonop.ErrBusy), "odd": errors.New("apiserver down")}
+		g := &Gate{Limit: limit, Logger: slog.New(slog.DiscardHandler), Busy: func(_ context.Context, ns, addon string) error {
+			asked[addon]++
+			return busy[addon]
+		}}
+		ask := func(at time.Time) func(*batchv1.Job) bool {
+			return func(j *batchv1.Job) bool { return g.busy(t.Context(), j, at) }
+		}
+		db, free, odd, manual := mk("db"), mk("free"), mk("odd"), mk("manual")
+		manual.Annotations = map[string]string{"cronjob.kubernetes.io/instantiate": "manual"}
+		busy["manual"] = busy["db"]
+		running := mk("running")
+		running.CreationTimestamp = metav1.NewTime(now.Add(-time.Hour))
+		busy["running"] = busy["db"]
+		all := []*batchv1.Job{db, free, odd, manual, running}
+		s, r := plan(all, limit, now, ask(now))
+		if len(s) != 1 || s[0] != db || len(r) != 0 {
+			t.Fatalf("limit %d: suspend %v resume %v", limit, s, r)
+		}
+		plan(all, limit, now, ask(now))
+		if asked["free"] != 1 || asked["running"] != 0 || asked["manual"] != 0 {
+			t.Errorf("limit %d: asked %v", limit, asked)
+		}
+		yes := true
+		db.Spec.Suspend = &yes
+		db.Annotations = map[string]string{AnnQueued: "x"}
+		for i := range 15 {
+			at := now.Add(time.Duration(i) * tick)
+			if s, r = plan(all, limit, at, ask(at)); len(s) != 0 || len(r) != 0 {
+				t.Fatalf("limit %d: suspend %v resume %v", limit, s, r)
+			}
+		}
+		if asked["db"] != 2 {
+			t.Errorf("limit %d: asked about a held run %d times", limit, asked["db"])
+		}
+		delete(busy, "db")
+		at := now.Add(time.Minute)
+		if _, r = plan(all, limit, at, ask(at)); len(r) != 1 || r[0] != db {
+			t.Errorf("limit %d: not resumed: %v", limit, r)
+		}
 	}
 }

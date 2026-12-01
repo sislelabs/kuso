@@ -120,6 +120,8 @@ type AddonUpdateState struct {
 // AddonStore reads addons and stamps image pins.
 type AddonStore interface {
 	ListAddons(ctx context.Context) ([]kube.KusoAddon, error)
+	// ListAddonsLive is not served from a cache.
+	ListAddonsLive(ctx context.Context, namespace string) ([]kube.KusoAddon, error)
 	PinAddonImage(ctx context.Context, namespace, name string, pin kube.KusoAddonImagePin) error
 }
 
@@ -133,6 +135,10 @@ type KubeAddons struct{ Kube *kube.Client }
 
 func (k KubeAddons) ListAddons(ctx context.Context) ([]kube.KusoAddon, error) {
 	return k.Kube.ListKusoAddons(ctx, "")
+}
+
+func (k KubeAddons) ListAddonsLive(ctx context.Context, namespace string) ([]kube.KusoAddon, error) {
+	return k.Kube.ListKusoAddonsLive(ctx, namespace, nil)
 }
 
 func (k KubeAddons) PinAddonImage(ctx context.Context, namespace, name string, pin kube.KusoAddonImagePin) error {
@@ -190,9 +196,7 @@ func (u *AddonUpdater) lock(ctx context.Context, a kube.KusoAddon) (*addonop.Loc
 }
 
 func (u *AddonUpdater) guard() addonop.Guard {
-	return addonop.Guard{Clientset: u.Kube, ListAddons: func(ctx context.Context, _ string) ([]kube.KusoAddon, error) {
-		return u.Addons.ListAddons(ctx)
-	}}
+	return addonop.Guard{Clientset: u.Kube, ListAddons: u.Addons.ListAddonsLive}
 }
 
 func (u *AddonUpdater) launch(f func()) {

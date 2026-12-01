@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -89,6 +90,7 @@ const (
 	lockLabel = "kuso.sislelabs.com/addon-operation"
 	annOp     = "kuso.sislelabs.com/operation"
 	annUntil  = "kuso.sislelabs.com/operation-until"
+	annHolder = "kuso.sislelabs.com/operation-holder"
 
 	labelRole   = "kuso.sislelabs.com/role"
 	labelAddon  = "kuso.sislelabs.com/addon"
@@ -141,7 +143,14 @@ func (l *Lock) Holding(ctx context.Context) context.Context {
 	if l == nil {
 		return ctx
 	}
-	return context.WithValue(ctx, heldKey{l.sec.Namespace, strings.TrimSuffix(l.sec.Name, LockSuffix)}, l)
+	sec := l.secret()
+	return context.WithValue(ctx, heldKey{sec.Namespace, strings.TrimSuffix(sec.Name, LockSuffix)}, l)
+}
+
+func (l *Lock) secret() *corev1.Secret {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.sec
 }
 
 // Begin takes the addon's lock for op and checks that nothing runs which op
@@ -192,11 +201,24 @@ func (g Guard) Check(ctx context.Context, ns, name string, op Op) error {
 	return nil
 }
 
+// Blocked is Check that also counts whoever holds the addon's lock, for a
+// caller that does not take it.
+func (g Guard) Blocked(ctx context.Context, ns, name string, op Op) error {
+	sec, err := g.Clientset.CoreV1().Secrets(ns).Get(ctx, name+LockSuffix, metav1.GetOptions{})
+	if err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("read operation lock: %w", err)
+	}
+	if err == nil && held(sec) && slices.Contains(blockedBy[op], Op(sec.Annotations[annOp])) {
+		return fmt.Errorf("%w: a %s of %s is under way", ErrBusy, sec.Annotations[annOp], name)
+	}
+	return g.Check(ctx, ns, name, op)
+}
+
 // Lock takes the lock alone. For finishing an operation that was cut off,
 // and for names that are no addon's (an environment's volumes).
 func (g Guard) Lock(ctx context.Context, ns, name string, op Op, ttl time.Duration) (*Lock, error) {
 	if l, ok := ctx.Value(heldKey{ns, name}).(*Lock); ok {
-		return &Lock{cs: l.cs, sec: l.sec, inner: true}, nil
+		return &Lock{cs: l.cs, sec: l.secret(), inner: true}, nil
 	}
 	secrets := g.Clientset.CoreV1().Secrets(ns)
 	want := &corev1.Secret{
@@ -204,7 +226,7 @@ func (g Guard) Lock(ctx context.Context, ns, name string, op Op, ttl time.Durati
 			Name: name + LockSuffix, Namespace: ns,
 			Labels: map[string]string{lockLabel: "true", "app.kubernetes.io/managed-by": "kuso-server"},
 			Annotations: map[string]string{
-				annOp: string(op), annUntil: time.Now().Add(ttl).UTC().Format(time.RFC3339Nano),
+				annOp: string(op), annUntil: time.Now().Add(ttl).UTC().Format(time.RFC3339Nano), annHolder: uuid.NewString(),
 			},
 		},
 		Type: corev1.SecretTypeOpaque,
@@ -246,9 +268,15 @@ func (l *Lock) Release(ctx context.Context) {
 	defer cancel()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	err := l.cs.CoreV1().Secrets(l.sec.Namespace).Delete(ctx, l.sec.Name, metav1.DeleteOptions{
-		Preconditions: &metav1.Preconditions{UID: &l.sec.UID, ResourceVersion: &l.sec.ResourceVersion},
-	})
+	drop := func() error {
+		return l.cs.CoreV1().Secrets(l.sec.Namespace).Delete(ctx, l.sec.Name, metav1.DeleteOptions{
+			Preconditions: &metav1.Preconditions{UID: &l.sec.UID, ResourceVersion: &l.sec.ResourceVersion},
+		})
+	}
+	err := drop()
+	if apierrors.IsConflict(err) && l.refresh(ctx) {
+		err = drop()
+	}
 	if err != nil && !apierrors.IsNotFound(err) && !apierrors.IsConflict(err) {
 		slog.WarnContext(ctx, "addon operation: drop lock; it runs out on its own", "lock", l.sec.Namespace+"/"+l.sec.Name, "err", err)
 	}
@@ -295,13 +323,32 @@ func (l *Lock) Keep(ctx context.Context) (_ context.Context, stop func()) {
 func (l *Lock) setUntil(ctx context.Context, until time.Time) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	upd := l.sec.DeepCopy()
-	metav1.SetMetaDataAnnotation(&upd.ObjectMeta, annUntil, until.UTC().Format(time.RFC3339Nano))
-	got, err := l.cs.CoreV1().Secrets(upd.Namespace).Update(ctx, upd, metav1.UpdateOptions{})
-	if err == nil {
-		l.sec = got
+	write := func() error {
+		upd := l.sec.DeepCopy()
+		metav1.SetMetaDataAnnotation(&upd.ObjectMeta, annUntil, until.UTC().Format(time.RFC3339Nano))
+		got, err := l.cs.CoreV1().Secrets(upd.Namespace).Update(ctx, upd, metav1.UpdateOptions{})
+		if err == nil {
+			l.sec = got
+		}
+		return err
+	}
+	err := write()
+	if apierrors.IsConflict(err) && l.refresh(ctx) {
+		err = write()
 	}
 	return err
+}
+
+// refresh re-reads the lock after a conflict and reports whether it is still
+// this holder's: a write of its own whose answer was lost conflicts with the
+// next one. Called with mu held.
+func (l *Lock) refresh(ctx context.Context) bool {
+	cur, err := l.cs.CoreV1().Secrets(l.sec.Namespace).Get(ctx, l.sec.Name, metav1.GetOptions{})
+	if err != nil || cur.UID != l.sec.UID || cur.Annotations[annHolder] == "" || cur.Annotations[annHolder] != l.sec.Annotations[annHolder] {
+		return false
+	}
+	l.sec = cur
+	return true
 }
 
 // Abandon frees the lock and leaves it behind, for Abandoned to find: the
@@ -397,6 +444,12 @@ func (g Guard) Running(ctx context.Context, ns, name string) ([]Activity, error)
 					op = Op(sec.Annotations[annOp])
 					out = append(out, Activity{op, fmt.Sprintf("a %s of the shared server %s is under way", op, srv.Name)})
 				}
+				// The lock ends when the operation's Job exists.
+				more, err := g.jobs(ctx, srv.Namespace, srv.Name, srv)
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, more...)
 			}
 		}
 	case isInstanceServer(self):
