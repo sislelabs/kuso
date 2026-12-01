@@ -50,9 +50,14 @@ func isPublicEnvName(name string, publicEnv []string) bool {
 	return slices.ContainsFunc(publicEnvPrefixes, func(p string) bool { return strings.HasPrefix(name, p) })
 }
 
+// publicSentinel opens the placeholder an image swaps for a variable's
+// value at startup (docs/FRONTEND_BUILD_TIME_ENVS.md).
+const publicSentinel = "__KUSO_RUNTIME_"
+
 // refersToCredential reports whether the variable references a Secret key
-// that holds a credential. Addon and shared Secrets also carry public
-// values (a bucket name, a publishable key), which stay editor-writable.
+// that may hold a credential. Addon and shared Secrets also carry public
+// values (a bucket name, a publishable key), which stay editor-writable;
+// a key whose name doesn't say it is one counts as a credential.
 func refersToCredential(value string, valueFrom map[string]any) bool {
 	_, key := secretRefNameOf(valueFrom)
 	if ref, ok, _ := ParseVarRef(value); ok {
@@ -61,24 +66,32 @@ func refersToCredential(value string, valueFrom map[string]any) bool {
 		}
 		key = ref.Key
 	}
-	key = strings.ToUpper(key)
-	for _, public := range []string{"PUBLIC", "PUBLISHABLE", "ANON", "ENDPOINT"} {
-		if strings.Contains(key, public) {
-			return false
+	if key == "" {
+		return false
+	}
+	words := strings.FieldsFunc(strings.ToUpper(key), func(r rune) bool { return r == '_' || r == '-' || r == '.' })
+	for _, w := range words {
+		for _, s := range []string{"PASS", "SECRET", "PRIVATE", "CREDENTIAL"} {
+			if strings.Contains(w, s) {
+				return true
+			}
 		}
 	}
-	for _, s := range []string{"PASSWORD", "PASSWD", "SECRET", "TOKEN", "PRIVATE", "CREDENTIAL"} {
-		if strings.Contains(key, s) {
-			return true
-		}
+	if slices.ContainsFunc(words, func(w string) bool { return publicKeyWords[w] }) {
+		return false
 	}
-	for _, s := range []string{"_KEY", "_URL", "_URI", "_DSN"} {
-		if strings.HasSuffix(key, s) {
-			return true
-		}
-	}
-	return false
+	return len(words) == 0 || !publicKeyEnds[words[len(words)-1]]
 }
+
+// Words that make a Secret key public wherever they stand in its name, and
+// the ones that do as its last word.
+var (
+	publicKeyWords = map[string]bool{"PUBLIC": true, "PUBLISHABLE": true, "ANON": true, "ENDPOINT": true}
+	publicKeyEnds  = map[string]bool{
+		"HOST": true, "PORT": true, "BUCKET": true, "REGION": true, "NAME": true, "DB": true, "DATABASE": true,
+		"USER": true, "USERNAME": true, "DOMAIN": true, "VERSION": true, "ID": true, "LOCALE": true, "ENV": true,
+	}
+)
 
 // ExecEnvValueField returns the exec-field label for a literal or
 // reference that would expose a secret, "" when it is fine.
@@ -87,6 +100,8 @@ func ExecEnvValueField(name, value string, valueFrom map[string]any, publicEnv [
 	switch {
 	case valueFrom == nil && HasEnvExpansion(value):
 		return ExecEnvField(name) + ` (a $(NAME) reference can read secrets; write $$( for a plain "$(")`
+	case strings.Contains(value, publicSentinel):
+		return ExecEnvField(name) + " (a " + publicSentinel + " placeholder publishes the variable it names)"
 	case isPublicEnvName(name, publicEnv) && refersToCredential(value, valueFrom):
 		return ExecEnvField(name) + " (it would publish the secret it references)"
 	}
@@ -130,7 +145,7 @@ func (u *VarUndo) ExecFields() []string {
 	out := ExecEnvNameFields(u.Names()...)
 	for _, name := range u.Names() {
 		if spec := u.want[name].Spec; spec != nil {
-			if f := ExecEnvValueField(name, spec.Value, spec.ValueFrom, nil); f != "" {
+			if f := ExecEnvValueField(name, spec.Value, spec.ValueFrom, u.publicEnv); f != "" {
 				out = append(out, f)
 			}
 		}

@@ -3,6 +3,7 @@ package projects
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 
 	"kuso/server/internal/kube"
@@ -190,6 +191,19 @@ func TestExecEnvSetFields_SecretExposure(t *testing.T) {
 		{"published bucket", EnvVar{Name: "NEXT_PUBLIC_BUCKET", Value: "${{ s3.S3_BUCKET }}"}, false},
 		{"published publishable key", EnvVar{Name: "NEXT_PUBLIC_PK", Value: "${{ shared.STRIPE_PUBLISHABLE_KEY }}"}, false},
 		{"unchanged published ref", EnvVar{Name: "NEXT_PUBLIC_OLD", Value: "${{ db.POSTGRES_PASSWORD }}"}, false},
+		// S-5: a key that doesn't say it is public isn't.
+		{"published DB_PASS", EnvVar{Name: "NEXT_PUBLIC_A", Value: "${{ shared.DB_PASS }}"}, true},
+		{"published DSN", EnvVar{Name: "NEXT_PUBLIC_A", Value: "${{ shared.DSN }}"}, true},
+		{"published JWT", EnvVar{Name: "NEXT_PUBLIC_A", Value: "${{ shared.JWT }}"}, true},
+		{"published salt", EnvVar{Name: "NEXT_PUBLIC_A", Value: "${{ shared.HASH_SALT }}"}, true},
+		{"published public-sounding secret", EnvVar{Name: "NEXT_PUBLIC_A", Value: "${{ shared.PUBLIC_API_SECRET }}"}, true},
+		{"published republic", EnvVar{Name: "NEXT_PUBLIC_A", Value: "${{ shared.REPUBLIC_PIN }}"}, true},
+		{"published client id", EnvVar{Name: "NEXT_PUBLIC_A", Value: "${{ shared.GOOGLE_CLIENT_ID }}"}, false},
+		{"published host", EnvVar{Name: "NEXT_PUBLIC_A", Value: "${{ shared.CDN_HOST }}"}, false},
+		{"published anon key", EnvVar{Name: "NEXT_PUBLIC_A", Value: "${{ shared.SUPABASE_ANON_KEY }}"}, false},
+		// S-2: the placeholder an image swaps for another variable.
+		{"sentinel", EnvVar{Name: "NEXT_PUBLIC_A", Value: "https://x/__KUSO_RUNTIME_DATABASE_URL__"}, true},
+		{"public env list", EnvVar{Name: "KUSO_PUBLIC_ENV", Value: "DATABASE_URL"}, true},
 		{"proxy", EnvVar{Name: "https_proxy", Value: "http://x"}, true},
 		{"trust proxy", EnvVar{Name: "TRUST_PROXY", Value: "1"}, false},
 	} {
@@ -216,7 +230,29 @@ func TestExecEnvSetFields_SecretExposure(t *testing.T) {
 		nil, PatchServiceRequest{PublicEnv: &[]string{"DB"}}); !slices.Equal(got, []string{ExecFieldPublicEnv}) {
 		t.Errorf("publishing an existing secret ref: %v", got)
 	}
-	u := &VarUndo{want: map[string]varState{"A": {Spec: &kube.KusoEnvVar{Name: "A", Value: "$(B)"}}}}
+	// S-2: a name from an envFrom Secret is on no env list.
+	for names, want := range map[string]bool{
+		"NEXT_PUBLIC_API_URL": false, "NEXT_PUBLIC_API_URL STRIPE_SECRET_KEY": true, "DATABASE_URL": true,
+		"OLD": false, "LITERAL": true, "VITE_REF": true,
+	} {
+		list := strings.Fields(names)
+		pcur := &kube.KusoServiceSpec{PublicEnv: []string{"OLD"}, EnvVars: []kube.KusoEnvVar{
+			{Name: "LITERAL", Value: "x"}, {Name: "VITE_REF", ValueFrom: ref("p1-db-conn", "DATABASE_URL")}}}
+		if got := ExecPatchFields(pcur, nil, PatchServiceRequest{PublicEnv: &list}); (len(got) > 0) != want {
+			t.Errorf("patch publicEnv %v: %v, want flagged %v", list, got, want)
+		}
+	}
+	if len(ExecCreateFields(CreateServiceRequest{PublicEnv: []string{"DATABASE_URL"}}, nil)) == 0 {
+		t.Error("creating a service that publishes DATABASE_URL not flagged")
+	}
+	if got := ExecCreateFields(CreateServiceRequest{PublicEnv: []string{"NEXT_PUBLIC_A"}}, nil); len(got) != 0 {
+		t.Errorf("creating a service with a public name flagged: %v", got)
+	}
+	u := &VarUndo{want: map[string]varState{"API": {Spec: &kube.KusoEnvVar{Name: "API", ValueFrom: ref("p1-db-conn", "DATABASE_URL")}}}, publicEnv: []string{"API"}}
+	if len(u.ExecFields()) == 0 {
+		t.Error("undo that publishes a secret not flagged")
+	}
+	u = &VarUndo{want: map[string]varState{"A": {Spec: &kube.KusoEnvVar{Name: "A", Value: "$(B)"}}}}
 	if len(u.ExecFields()) == 0 {
 		t.Error("undo to an expansion not flagged")
 	}

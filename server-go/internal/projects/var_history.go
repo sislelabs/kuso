@@ -343,6 +343,7 @@ type VarUndo struct {
 	project, service, env, ns string
 	want                      map[string]varState
 	expect                    map[string]string
+	publicEnv                 []string
 }
 
 // Names lists the variables the undo would write.
@@ -371,7 +372,11 @@ func (s *Service) PlanVarUndo(ctx context.Context, project, service, env string,
 	if err != nil {
 		return nil, err
 	}
-	u := &VarUndo{project: project, service: service, env: env, ns: ns, want: map[string]varState{}, expect: map[string]string{}}
+	svc, err := s.GetService(ctx, project, service)
+	if err != nil {
+		return nil, err
+	}
+	u := &VarUndo{project: project, service: service, env: env, ns: ns, want: map[string]varState{}, expect: map[string]string{}, publicEnv: svc.Spec.PublicEnv}
 	done := map[string]bool{}
 	for _, r := range revs {
 		_, _, id, _ := RevisionUndoRef(r.Snapshot)
