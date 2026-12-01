@@ -4045,6 +4045,9 @@ var errEnvMovedOn = errors.New("production env runs another image")
 // project/sourceShortName's image to img, refreshing the env it inherits
 // from the production env. Shared by build promotion and rollback.
 func (s *Service) repointCrons(ctx context.Context, ns, project, sourceShortName string, img kube.KusoImage, log *slog.Logger) error {
+	// They follow what the production env runs already; whoever moved it was
+	// judged there.
+	ctx = kube.WithRecorded(kube.WithServerValues(ctx))
 	crons, err := s.Kube.ListProjectCrons(ctx, ns, project)
 	if err != nil {
 		return fmt.Errorf("list crons: %w", err)
