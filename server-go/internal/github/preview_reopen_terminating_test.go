@@ -70,7 +70,9 @@ func (r *countingPreviewDB) EnsurePRAddons(context.Context, string, int, string)
 	r.ensured++
 	return nil, map[string]string{}, nil
 }
-func (r *countingPreviewDB) DeletePRAddons(context.Context, string, int) error { return nil }
+func (r *countingPreviewDB) DeletePRAddons(context.Context, string, int, func(context.Context) bool) error {
+	return nil
+}
 
 // A clone addon still terminating must not be reused by the reopen.
 func TestDispatch_PRReopenDoesNotReuseTerminatingClone(t *testing.T) {

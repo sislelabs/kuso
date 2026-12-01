@@ -23,6 +23,7 @@ var (
 	addonUpgradeWait     bool
 	addonUpgradeYes      bool
 	addonUpgradeTimeout  time.Duration
+	addonUpgradeReplace  kusoApi.AddonReplace
 	addonUpgradeOutput   string
 	addonUpgradeStOutput string
 	addonUpgradeSwOutput string
@@ -45,6 +46,8 @@ type addonUpgrade struct {
 	Services      []string `json:"services,omitempty"`
 	Warnings      []string `json:"warnings,omitempty"`
 	Blockers      []string `json:"blockers"`
+	HoldsData     bool     `json:"holdsData,omitempty"`
+	Snapshot      string   `json:"snapshot,omitempty"`
 }
 
 func renderAddonUpgrade(w io.Writer, project string, u addonUpgrade) {
@@ -63,6 +66,9 @@ func renderAddonUpgrade(w io.Writer, project string, u addonUpgrade) {
 	if len(u.Services) > 0 {
 		fmt.Fprintf(w, "services:  %s\n", strings.Join(u.Services, ", "))
 	}
+	if u.Snapshot != "" {
+		fmt.Fprintf(w, "waiting:   for the backup of what %s holds (Job %s)\n", u.TargetAddon, u.Snapshot)
+	}
 	for _, m := range u.Warnings {
 		fmt.Fprintf(w, "note:      %s\n", m)
 	}
@@ -78,6 +84,8 @@ func renderAddonUpgrade(w io.Writer, project string, u addonUpgrade) {
 		fmt.Fprintf(w, "next:      fix the cause, then run the same 'kuso project addon upgrade' again, or delete %s\n", u.TargetAddon)
 	case "switch-failed":
 		fmt.Fprintf(w, "next:      nothing moved and %s is writable; fix the cause and run the switch again\n", u.SourceAddon)
+	case "rolled-back":
+		fmt.Fprintf(w, "next:      %s still holds what was written to it since the switch. Copying or switching again erases that and needs --confirm-replace %s.\n", u.TargetAddon, u.TargetAddon)
 	case "switched":
 		fmt.Fprintf(w, "next:      check the app. %s is kept, read-only: 'kuso project addon upgrade rollback %s %s' goes back, deleting it ends the upgrade. Change kuso.yml to %s too.\n", u.SourceAddon, project, u.SourceAddon, u.TargetAddon)
 	}
@@ -153,7 +161,9 @@ does not match, the old database is made writable again and nothing moves.
 variant. Not copied: extra roles and grants, database settings, point-in-time
 recovery and the public TCP endpoint. Single-node Postgres that kuso runs.
 
-Run it again with the same --into to copy again.`,
+Run it again with the same --into to copy again. After a rollback the new
+addon holds what services wrote to it; copying or switching again erases that,
+so both need --confirm-replace <new-addon> and back the data up first.`,
 	Example: `  kuso project addon upgrade myproj db --to 17 --into db17 --wait
   kuso project addon upgrade myproj db --into db-big --storage-size 100Gi
   kuso project addon upgrade switch myproj db --wait
@@ -166,7 +176,7 @@ Run it again with the same --into to copy again.`,
 		if addonUpgradeInto == "" {
 			return fmt.Errorf("--into <new-addon> is required")
 		}
-		req := kusoApi.AddonUpgradeRequest{To: addonUpgradeTo, Into: addonUpgradeInto}
+		req := kusoApi.AddonUpgradeRequest{To: addonUpgradeTo, Into: addonUpgradeInto, AddonReplace: addonUpgradeReplace}
 		for flag, set := range map[string]func(){
 			"variant":      func() { req.Variant = &addonUpgradeVariant },
 			"size":         func() { req.Size = &addonUpgradeSize },
@@ -205,7 +215,9 @@ var addonUpgradeSwitchCmd = &cobra.Command{
 	Short: "Move every service to the upgraded addon (brief write outage)",
 	Long: `Makes the old database read-only, copies it once more, compares, and moves
 every service and cron of the project to the new addon. Asks for
-confirmation; pass --yes to skip it.`,
+confirmation; pass --yes to skip it. After a rollback the new addon holds what
+services wrote to it; switching again erases that, so it also needs
+--confirm-replace <new-addon> and backs the data up first.`,
 	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
@@ -215,7 +227,7 @@ confirmation; pass --yes to skip it.`,
 			"Switch %s/%s? Writes fail until the final copy is done and services have restarted.", args[0], args[1])); err != nil {
 			return err
 		}
-		u, err := decodeAddonUpgrade(api.SwitchAddonUpgrade(args[0], args[1]))
+		u, err := decodeAddonUpgrade(api.SwitchAddonUpgrade(args[0], args[1], addonUpgradeReplace))
 		if err != nil {
 			return fmt.Errorf("addon upgrade switch: %w", err)
 		}
@@ -262,6 +274,10 @@ func init() {
 		cmd.Flags().StringVarP(out, "output", "o", "table", "output format [table, json]")
 		cmd.Flags().BoolVar(&addonUpgradeWait, "wait", false, "block until the server is done; exit non-zero if it failed")
 		cmd.Flags().DurationVar(&addonUpgradeTimeout, "timeout", 6*time.Hour, "how long --wait waits")
+	}
+	for _, cmd := range []*cobra.Command{addonUpgradeCmd, addonUpgradeSwitchCmd} {
+		cmd.Flags().StringVar(&addonUpgradeReplace.ConfirmReplace, "confirm-replace", "", "the new addon's name: erase the data services wrote to it after an earlier switch")
+		cmd.Flags().BoolVar(&addonUpgradeReplace.SkipSnapshot, "skip-snapshot", false, "don't back that data up first")
 	}
 	for _, cmd := range []*cobra.Command{addonUpgradeSwitchCmd, addonUpgradeRollbackCmd} {
 		cmd.Flags().BoolVarP(&addonUpgradeYes, "yes", "y", false, "skip the confirmation prompt")

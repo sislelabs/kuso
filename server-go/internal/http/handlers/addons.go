@@ -440,6 +440,9 @@ func (h *AddonsHandler) SecretKeys(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"keys": keys})
 }
 
+// addonDeleteBudget covers a drop on the shared server and one write per env.
+const addonDeleteBudget = time.Minute
+
 func addonsCtx(r *http.Request) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(r.Context(), 10*time.Second)
 }
@@ -715,7 +718,8 @@ func (h *AddonsHandler) Placement(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *AddonsHandler) Delete(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := addonsCtx(r)
+	// Detached: cut off halfway, the addon is gone and its data is not.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), addonDeleteBudget)
 	defer cancel()
 	project := chi.URLParam(r, "project")
 	addon := chi.URLParam(r, "addon")
@@ -734,7 +738,11 @@ func (h *AddonsHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	}
 	purge := r.URL.Query().Get("purgeData") == "true"
 	if err := h.Svc.DeleteWith(ctx, project, addon, addons.DeleteOptions{PurgeData: purge}); err != nil {
-		if !errors.Is(err, addons.ErrEnvRefresh) {
+		if errors.Is(err, addons.ErrPurgeIncomplete) && h.Audit != nil {
+			h.Audit.Log(ctx, audit.Entry{User: auditUser(ctx), Severity: "critical", Action: "addon.delete", Pipeline: project, App: addon,
+				Resource: "kusoaddon", Message: err.Error()})
+		}
+		if errors.Is(err, addons.ErrPurgeIncomplete) || !errors.Is(err, addons.ErrEnvRefresh) {
 			h.fail(w, "delete addon", err)
 			return
 		}
@@ -793,6 +801,9 @@ func (h *AddonsHandler) fail(w http.ResponseWriter, op string, err error) {
 		// "addon kuso-hello-go/postgres already exists" instead of
 		// a bare "409 Conflict" toast.
 		writeErr(w, http.StatusConflict, err.Error())
+	case errors.Is(err, addons.ErrPurge), errors.Is(err, addons.ErrPurgeIncomplete):
+		h.Logger.Error("addons handler", "op", op, "err", err)
+		writeErr(w, http.StatusBadGateway, err.Error())
 	case errors.Is(err, addons.ErrInvalid):
 		writeErr(w, http.StatusBadRequest, err.Error())
 	default:

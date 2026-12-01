@@ -33,7 +33,7 @@ export interface RestoreStatus {
 export async function validateRestoreFile(file: Blob): Promise<string | null> {
   if (file.size < RESTORE_MIN_BYTES) return "File is empty or truncated.";
   if (file.size > RESTORE_MAX_BYTES) {
-    return `File is ${formatKiB(file.size)}; the server accepts at most ${formatKiB(RESTORE_MAX_BYTES)}. Larger dumps need pg_restore run directly against kuso-postgres (docs/BACKUP_RESTORE.md).`;
+    return `File is ${formatKiB(file.size)}; the server accepts at most ${formatKiB(RESTORE_MAX_BYTES)}. Larger dumps have to be loaded into kuso-postgres with psql (docs/BACKUP_RESTORE.md).`;
   }
   const head = new Uint8Array(await file.slice(0, 2).arrayBuffer());
   if (head[0] !== 0x1f || head[1] !== 0x8b) {

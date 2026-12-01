@@ -1,6 +1,9 @@
 package backup
 
-import _ "embed"
+import (
+	_ "embed"
+	"strings"
+)
 
 // Registry maps an addon kind to its Producer.
 type Registry struct {
@@ -294,6 +297,17 @@ BEGIN
   LOOP
     EXECUTE format('DROP SCHEMA IF EXISTS %I CASCADE', r.nspname);
   END LOOP;
+END
+$kuso$;
+` + pgDropObjectsSQL + `KUSOSQL
+}
+`
+
+// pgDropObjectsSQL drops every relation, routine and type that no extension
+// owns, in every schema but Postgres's own.
+const pgDropObjectsSQL = `DO $kuso$
+DECLARE r record;
+BEGIN
   FOR r IN SELECT c.oid, n.nspname, c.relname,
       CASE c.relkind WHEN 'v' THEN 'VIEW' WHEN 'm' THEN 'MATERIALIZED VIEW' WHEN 'S' THEN 'SEQUENCE' WHEN 'f' THEN 'FOREIGN TABLE' ELSE 'TABLE' END AS what
     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -325,7 +339,34 @@ BEGIN
   END LOOP;
 END
 $kuso$;
+`
+
+const pgUserSchemas = "n.nspname <> 'information_schema' AND n.nspname !~ '^pg_'"
+
+// ControlPlaneApplyShell defines what a restore of kuso's own database adds
+// to psql. A dump drops only what it contains, so a table a later release
+// added, with a foreign key to one the dump does contain, makes it fail:
+// pg_wipe_public prints SQL that empties the public schema first. Other
+// schemas are not kuso's. Extensions the connected role may not drop stay
+// (kept_exts sets EXTS), and cp_dump_filter leaves the dump's statements for
+// them and for the public schema itself out.
+var ControlPlaneApplyShell = StripPreambleGUCsShell + stripExtsShell + `
+pg_wipe_public() {
+  cat <<'KUSOSQL'
+SET client_min_messages = warning;
+SET statement_timeout = 0;
+` + strings.ReplaceAll(pgDropObjectsSQL, pgUserSchemas, "n.nspname = 'public'") + `RESET client_min_messages;
 KUSOSQL
+}
+kept_exts() { # dsn
+  psql -X -qAt "$1" -c ` + shellQuote(keptExtsSQL) + ` | tr '\n' ' '
+}
+cp_dump_filter() {
+  strip_preamble_gucs | strip_exts | awk '
+    copy { if ($0 == "\\.") copy = 0; print; next }
+    /^COPY .* FROM stdin;$/ { copy = 1; print; next }
+    /^(DROP SCHEMA IF EXISTS|CREATE SCHEMA) "?public"?;$/ { next }
+    { print }'
 }
 `
 

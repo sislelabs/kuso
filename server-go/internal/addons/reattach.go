@@ -265,7 +265,13 @@ func (s *Service) Reattach(ctx context.Context, project, name string, req Reatta
 	if b := spec.Backup; b != nil && b.PITR != nil && !b.PITR.Enabled {
 		b.PITR = nil
 	}
-	created, err := s.Add(ctx, project, CreateAddonRequest{Name: ShortName(project, fqn), Kind: spec.Kind, Version: spec.Version, HA: spec.HA, reattach: &spec, ExtraAnnotations: rec.backupOwner(uid)})
+	// The admin who vouches for data of an earlier project of this name
+	// vouches for its dumps as well.
+	owner := uid
+	if rec != nil && req.Admin {
+		owner = rec.ProjectUID
+	}
+	created, err := s.Add(ctx, project, CreateAddonRequest{Name: ShortName(project, fqn), Kind: spec.Kind, Version: spec.Version, HA: spec.HA, reattach: &spec, ExtraAnnotations: rec.backupOwner(owner)})
 	if created != nil {
 		if aerr := s.annotateConn(ctx, ns, fqn, nil); aerr != nil {
 			slog.Default().Warn("addon reattach: clear the recorded settings", "addon", fqn, "err", aerr)
@@ -285,7 +291,8 @@ func (s *Service) specFromKept(ctx context.Context, ns, fqn, project string, sec
 	if len(pvcs) != 1 || strings.HasPrefix(pvcs[0], "cluster/") {
 		return kube.KusoAddonSpec{}, fmt.Errorf("%w: a highly available addon deleted before kuso recorded its settings can't be reattached (%s); restore a backup into a new addon", ErrConflict, strings.Join(pvcs, ", "))
 	}
-	spec := kube.KusoAddonSpec{Kind: kind, Version: req.Version, Size: "small", Database: req.Database}
+	spec := kube.KusoAddonSpec{Kind: kind, Version: req.Version, Size: "small", Database: req.Database,
+		Backup: s.createBackup(ctx, fqn, CreateAddonRequest{Kind: kind})}
 	pvc, err := s.Kube.Clientset.CoreV1().PersistentVolumeClaims(ns).Get(ctx, pvcs[0], metav1.GetOptions{})
 	if err != nil {
 		return spec, fmt.Errorf("read %s: %w", pvcs[0], err)

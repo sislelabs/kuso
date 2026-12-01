@@ -203,4 +203,4 @@ kuso project addon upgrade status <p> db17
 
 - `--variant pgvector|postgis` is fixed at create; postgres 16-18, single node; the extension is already created.
 - Storage only grows, and only where the storage class can expand. A 409 says why and what to do.
-- `upgrade` copies into a new addon and compares it; services are NOT moved. `upgrade switch` moves them with a write outage for the length of the copy; `upgrade rollback` loses writes made since. Ask the user before both.
+- `upgrade` copies into a new addon and compares it; services are NOT moved. `upgrade switch` moves them with a write outage for the length of the copy; `upgrade rollback` loses writes made since. After a rollback, copying or switching again erases what the new addon holds and needs `--confirm-replace <new-addon>` (backs it up first unless `--skip-snapshot`). Ask the user before each.

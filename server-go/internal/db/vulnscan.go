@@ -378,6 +378,16 @@ func (d *DB) HasQueuedVulnScan(ctx context.Context, reason string) (bool, error)
 	return ok, nil
 }
 
+// OldestQueuedVulnScan is when the scan waiting longest was queued, zero when
+// none waits.
+func (d *DB) OldestQueuedVulnScan(ctx context.Context) (time.Time, error) {
+	var at sql.NullTime
+	if err := d.QueryRowContext(ctx, `SELECT min("createdAt") FROM "VulnScan" WHERE "status" = 'queued'`).Scan(&at); err != nil {
+		return time.Time{}, fmt.Errorf("oldest queued vuln scan: %w", err)
+	}
+	return at.Time, nil
+}
+
 // RequeueVulnScan puts a running scan back in the queue, freeing the one
 // running slot (a gate scan preempting a background one). No-op unless
 // the scan is still running.

@@ -17,8 +17,8 @@ import (
 // Copying a Postgres addon into a new one and switching to it.
 //
 //	GET  /api/projects/{p}/addons/{a}/upgrade           either addon's name
-//	POST /api/projects/{p}/addons/{a}/upgrade           {to, into, variant?, size?, storageSize?}
-//	POST /api/projects/{p}/addons/{a}/upgrade/switch    {confirm}
+//	POST /api/projects/{p}/addons/{a}/upgrade           {to, into, variant?, size?, storageSize?, confirmReplace?, skipSnapshot?}
+//	POST /api/projects/{p}/addons/{a}/upgrade/switch    {confirm, confirmReplace?, skipSnapshot?}
 //	POST /api/projects/{p}/addons/{a}/upgrade/rollback  {confirm}
 
 func (h *AddonsHandler) upgradeView(w http.ResponseWriter, r *http.Request, role db.ProjectRole, run func(ctx context.Context, project, addon string) (*pgupgrade.View, error)) (*pgupgrade.View, bool) {
@@ -71,24 +71,26 @@ func (h *AddonsHandler) StartUpgrade(w http.ResponseWriter, r *http.Request) {
 
 // confirmed requires the addon the caller addressed to be repeated: both
 // steps disconnect every service using it.
-func confirmed(w http.ResponseWriter, r *http.Request, what string) bool {
+func confirmed(w http.ResponseWriter, r *http.Request, what string) (pgupgrade.Replace, bool) {
 	var req struct {
 		Confirm string `json:"confirm"`
+		pgupgrade.Replace
 	}
 	addon := chi.URLParam(r, "addon")
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Confirm != addon {
 		writeErr(w, http.StatusBadRequest, fmt.Sprintf("%s: set \"confirm\":%q to acknowledge", what, addon))
-		return false
+		return req.Replace, false
 	}
-	return true
+	return req.Replace, true
 }
 
 func (h *AddonsHandler) SwitchUpgrade(w http.ResponseWriter, r *http.Request) {
-	if !confirmed(w, r, "the switch makes the old database read-only, replaces what the new one holds, and restarts every service using it") {
+	replace, ok := confirmed(w, r, "the switch makes the old database read-only, copies it over the new one, and restarts every service using it")
+	if !ok {
 		return
 	}
 	if v, ok := h.upgradeView(w, r, db.ProjectRoleEditor, func(ctx context.Context, project, addon string) (*pgupgrade.View, error) {
-		return h.Upgrade.Switch(ctx, project, addon)
+		return h.Upgrade.Switch(ctx, project, addon, replace)
 	}); ok {
 		h.auditUpgrade(r.Context(), chi.URLParam(r, "project"), "addon.upgrade_switch", "warn", v)
 		writeJSON(w, http.StatusOK, v)
@@ -96,7 +98,7 @@ func (h *AddonsHandler) SwitchUpgrade(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *AddonsHandler) RollbackUpgrade(w http.ResponseWriter, r *http.Request) {
-	if !confirmed(w, r, "a rollback puts services back on the old database; what they wrote to the new one since the switch is not copied back") {
+	if _, ok := confirmed(w, r, "a rollback puts services back on the old database; what they wrote to the new one since the switch is not copied back"); !ok {
 		return
 	}
 	if v, ok := h.upgradeView(w, r, db.ProjectRoleEditor, func(ctx context.Context, project, addon string) (*pgupgrade.View, error) {

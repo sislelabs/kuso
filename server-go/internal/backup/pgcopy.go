@@ -101,6 +101,10 @@ BEGIN
 END
 $kuso$;`
 
+// hasUserRelationsSQL is the test backup-cronjob.yaml applies to the postgres
+// database.
+const hasUserRelationsSQL = `SELECT count(*) > 0 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r','p','v','m','S','f') AND n.nspname <> 'information_schema' AND n.nspname !~ '^pg_' AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')`
+
 // UpgradeScript copies a whole database into a fresh addon and compares the
 // two. UPGRADE_FROZEN=1 means the source is read-only, so any difference is
 // a failure; without it the source is live and drift is only reported.
@@ -114,6 +118,12 @@ dst() { PGPASSWORD="${DST_PASSWORD}" "${PSQL}" -X -v ON_ERROR_STOP=1 -qAt -h "${
 if [ -z "${SRC_MAJOR}" ] || [ -z "${DST_MAJOR}" ]; then fail "could not read the server versions"; fi
 OTHERS=$(src -c "SELECT string_agg(datname, ', ' ORDER BY datname) FROM pg_database WHERE NOT datistemplate AND datname NOT IN ('postgres', current_database())")
 if [ -n "${OTHERS}" ]; then fail "the addon holds more databases (${OTHERS}) and an upgrade copies only ${SRC_DB}; move those with addon-backup first"; fi
+# The maintenance database counts once somebody keeps data in it, as it does
+# for a backup.
+if [ "${SRC_DB}" != postgres ] && [ "$(PGPASSWORD="${SRC_PASSWORD}" "${PSQL}" -X -qAt -h "${SRC_HOST}" -U "${SRC_USER}" -d postgres \
+    -c ` + shellQuote(hasUserRelationsSQL) + ` 2>/dev/null || true)" = t ]; then
+  fail "the addon also holds tables in the database postgres and an upgrade copies only ${SRC_DB}; move those with addon-backup first"
+fi
 if [ "${UPGRADE_VOLUME_BYTES:-0}" -gt 0 ]; then
   FITS=$(src -c "SELECT pg_database_size(current_database()) <= 0.8 * ${UPGRADE_VOLUME_BYTES}")
   if [ "${FITS}" != "t" ]; then fail "the data would fill more than 80% of the new addon's disk; pass a bigger --storage-size"; fi

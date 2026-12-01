@@ -103,7 +103,7 @@ func waitRollout(project string, services, groups []string, timeout time.Duratio
 	}
 	shown := map[string]string{}
 	failingSince := map[string]time.Time{}
-	okPolls := 0
+	okPolls, superseded := 0, 0
 	last := ""
 	p := newPoller(3*time.Second, timeout, 24)
 	// The first read must not predate the change being waited for.
@@ -136,6 +136,15 @@ func waitRollout(project string, services, groups []string, timeout time.Duratio
 			switch verdict {
 			case rolloutSettled:
 				delete(failingSince, key)
+				if other := supersededBy(e, rolloutWant); other != "" {
+					// Once may be a replica that hasn't seen the deploy yet.
+					if superseded++; superseded < 3 {
+						waiting++
+						last = key + ": still on " + other
+						continue
+					}
+					return false, &rolloutError{state: "superseded", msg: fmt.Sprintf("%s runs %s, not %s: another image was deployed after it", key, other, rolloutWant.Image)}
+				}
 			case rolloutWaiting:
 				delete(failingSince, key)
 				waiting++
