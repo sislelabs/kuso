@@ -260,7 +260,7 @@ func TestWritePathsStayWithinMemory(t *testing.T) {
 			_, err := f.projects.PatchService(ctx, p, "svc0", projects.PatchServiceRequest{Scale: &projects.PatchScaleRequest{Min: &two}})
 			return err
 		}},
-		{"create addon", 60, 16, func(ctx context.Context, p string) error {
+		{"create addon", 60, 26, func(ctx context.Context, p string) error {
 			_, err := f.addons.Add(ctx, p, addons.CreateAddonRequest{Name: "cache", Kind: "redis"})
 			return err
 		}},

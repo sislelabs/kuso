@@ -32,7 +32,7 @@ import (
 var ErrOperationPending = errors.New("projects: still running in the background")
 
 const (
-	annEnvGroupOpPrefix = "kuso.sislelabs.com/env-group-op."
+	annEnvGroupOpPrefix = kube.AnnotationEnvGroupOpPrefix
 	// annEnvGroupOp is the id of the create an object belongs to.
 	annEnvGroupOp = "kuso.sislelabs.com/env-group-op"
 	// annEnvGroupDB marks a clone whose database on the shared server exists.
