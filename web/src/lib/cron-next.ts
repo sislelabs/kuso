@@ -7,6 +7,8 @@
 // Returns [] for an unparseable expression so callers can fall back to showing
 // the raw string. Bounded search: scans forward minute-by-minute up to ~366 days.
 
+import { formatAbsoluteTime } from "./format-time";
+
 type Field = { min: number; max: number };
 
 const FIELDS: Field[] = [
@@ -80,4 +82,11 @@ export function nextRuns(expr: string, count = 3, from: Date = new Date()): Date
     t.setUTCMinutes(t.getUTCMinutes() + 1);
   }
   return out;
+}
+
+// scheduleTitle is a tooltip: the raw expression and the next run in both zones.
+export function scheduleTitle(cron: string): string {
+  const next = nextRuns(cron, 1)[0];
+  if (!next) return cron;
+  return `${cron} · next run ${formatAbsoluteTime(next, { timeZone: "UTC" })} (${formatAbsoluteTime(next)} your time)`;
 }

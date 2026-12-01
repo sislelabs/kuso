@@ -5,9 +5,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { addCron, deleteCron, syncCron, useCronSource, useServiceCrons } from "@/features/services";
+import { addCron, deleteCron, syncCron, useCronSource, useRunCronNow, useServiceCrons } from "@/features/services";
 import { useCanOnProject, Perms } from "@/features/auth";
-import { ChevronRight, Clock, ExternalLink, Pencil, Plus, Trash2, RefreshCw, X } from "lucide-react";
+import { ChevronRight, Clock, ExternalLink, Pencil, Play, Plus, Trash2, RefreshCw, X } from "lucide-react";
 import { toast } from "sonner";
 import { formatCommand, parseCommand, requireCommand } from "@/lib/command";
 import { toastError } from "@/lib/errors";
@@ -18,6 +18,8 @@ import { cronPath, type KusoCron } from "@/features/services/api";
 import { CronPicker } from "@/components/shared/CronPicker";
 import { CronPolicyFields } from "@/components/cron/CronPolicyFields";
 import { policyCreateFields, policyForm } from "@/components/cron/cronPatch";
+import { describeCron } from "@/lib/format-time";
+import { scheduleTitle } from "@/lib/cron-next";
 import { cn } from "@/lib/utils";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { EmptyState } from "@/components/shared/EmptyState";
@@ -143,8 +145,8 @@ function CronRow({
   const fqn = cron.metadata.name;
   const short = displayShort(project, service, fqn);
   const [confirming, setConfirming] = useState(false);
-  const [showSource, setShowSource] = useState(false);
-  const [showRuns, setShowRuns] = useState(false);
+  const [open, setOpen] = useState(false);
+  const runNow = useRunCronNow(project, cronPath(project, cron));
   const [editing, setEditing] = useState(false);
   const lastRun = cron.status?.lastRun;
 
@@ -176,24 +178,23 @@ function CronRow({
         <Clock className="h-3.5 w-3.5 shrink-0 text-[var(--text-tertiary)]" />
         <button
           type="button"
-          onClick={() => setShowSource((v) => !v)}
-          disabled={!canWrite}
-          aria-expanded={showSource}
-          title={canWrite ? "Show the source file this cron runs" : undefined}
-          className="group flex min-w-0 flex-1 items-center gap-1.5 text-left disabled:cursor-default"
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+          title="Runs, their output, and the source file this cron runs"
+          className="group flex min-w-0 flex-1 items-center gap-1.5 text-left"
         >
-          {canWrite && (
-            <ChevronRight
-              className={cn(
-                "h-3 w-3 shrink-0 text-[var(--text-tertiary)] transition-transform group-hover:text-[var(--text-primary)]",
-                showSource && "rotate-90"
-              )}
-            />
-          )}
+          <ChevronRight
+            className={cn(
+              "h-3 w-3 shrink-0 text-[var(--text-tertiary)] transition-transform group-hover:text-[var(--text-primary)]",
+              open && "rotate-90"
+            )}
+          />
           <span className="min-w-0 flex-1">
             <span className="block truncate font-mono text-xs font-medium">{short}</span>
             <span className="block truncate font-mono text-xs text-[var(--text-tertiary)]">
-              <span className="text-[var(--text-secondary)]">{cron.spec.schedule}</span>
+              <span className="font-sans text-[var(--text-secondary)]" title={scheduleTitle(cron.spec.schedule)}>
+                {describeCron(cron.spec.schedule)}
+              </span>
               {" · "}
               {formatCommand(cron.spec.command ?? [])}
             </span>
@@ -201,8 +202,8 @@ function CronRow({
         </button>
         <button
           type="button"
-          onClick={() => setShowRuns((v) => !v)}
-          aria-expanded={showRuns}
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
           title={lastRun ? cronRunSummary(lastRun) : undefined}
           className="inline-flex shrink-0 items-center gap-1.5 rounded px-1 py-0.5 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)]"
         >
@@ -219,6 +220,24 @@ function CronRow({
         )}
         {canWrite && (
           <div className="flex items-center gap-1">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 px-2 text-xs"
+              disabled={runNow.isPending}
+              onClick={() =>
+                runNow.mutate(undefined, {
+                  onSuccess: () => {
+                    toast.success("Run started");
+                    setOpen(true);
+                  },
+                  onError: (e) => toastError(e, "Couldn't start a run"),
+                })
+              }
+            >
+              <Play className="h-3 w-3" /> {runNow.isPending ? "Starting…" : "Run now"}
+            </Button>
             <button
               type="button"
               onClick={() => setEditing(true)}
@@ -251,7 +270,7 @@ function CronRow({
             <ConfirmDialog
               open={confirming}
               title={`Delete cron ${short}`}
-              body={`No more runs on ${cron.spec.schedule}.`}
+              body={`No more runs (${describeCron(cron.spec.schedule)}).`}
               confirmLabel="Delete cron"
               pending={del.isPending}
               onConfirm={() => del.mutate()}
@@ -260,13 +279,13 @@ function CronRow({
           </div>
         )}
       </div>
-      {showRuns && (
+      {open && (
         <div className="border-t border-[var(--border-subtle)] p-3">
-          <CronRuns project={project} path={cronPath(project, cron)} canRun={canWrite} />
+          <CronRuns project={project} path={cronPath(project, cron)} canRun={false} />
         </div>
       )}
       {editing && <EditCronDialog project={project} cron={cron} onClose={() => setEditing(false)} />}
-      {showSource && (
+      {open && canWrite && (
         <CronSourceView project={project} service={service} name={fqn} imageTag={cron.spec.image?.tag ?? ""} />
       )}
     </li>
@@ -306,8 +325,8 @@ function CronSourceView({
   const data = src.data;
   if (!data.available) {
     return (
-      <p className="border-t border-[var(--border-subtle)] px-3 py-2 font-mono text-xs text-[var(--text-tertiary)]">
-        Source unavailable: {data.reason ?? "unknown reason"}
+      <p className="border-t border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-tertiary)]">
+        No source to show: {data.reason ?? "unknown reason"}
       </p>
     );
   }
