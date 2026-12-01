@@ -28,7 +28,7 @@ func queuedBuild(name, project, service string, created time.Time) seed {
 	})
 }
 
-func TestQueuePositions_OrdersByCreationAcrossProjects(t *testing.T) {
+func TestQueuePositions_FollowsTheDispatchOrder(t *testing.T) {
 	t.Parallel()
 	base := time.Date(2026, 8, 1, 12, 0, 0, 0, time.UTC)
 	running := seedBuild(&kube.KusoBuild{
@@ -52,10 +52,11 @@ func TestQueuePositions_OrdersByCreationAcrossProjects(t *testing.T) {
 	)
 
 	got := s.QueuePositions(context.Background())
+	// alpha is building already, so beta, which never did, is next.
 	want := map[string]int{
-		"alpha-web-aaaaaaaaaaaa": 1,
-		"alpha-web-bbbbbbbbbbbb": 2,
-		"beta-api-cccccccccccc":  3,
+		"beta-api-cccccccccccc":  1,
+		"alpha-web-aaaaaaaaaaaa": 2,
+		"alpha-web-bbbbbbbbbbbb": 3,
 	}
 	if len(got) != len(want) {
 		t.Fatalf("positions: got %v, want %v", got, want)
