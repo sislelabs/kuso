@@ -5,15 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"sort"
-	"strings"
 
 	"kuso/server/internal/kube"
 )
 
 // MigrateLegacySubscribedAddons seeds spec.SubscribedAddons on every
-// existing service from the project's addon list, so the upgrade is
-// zero-churn. Idempotent + bounded: services already migrated are
+// existing service from what it mounts (unlistedSubscription), so the
+// upgrade is zero-churn. Idempotent + bounded: services already migrated are
 // skipped.
 //
 // Called once on leader startup, after MigrateLegacySharedEnvKeys (so
@@ -36,7 +34,6 @@ func (s *Service) MigrateLegacySubscribedAddons(ctx context.Context, logger *slo
 				"project", p.Name, "err", err)
 			continue
 		}
-		shortAddons := s.collectAvailableAddonShortNames(ctx, p.Name)
 		svcs, err := s.ListServices(ctx, p.Name)
 		if err != nil {
 			logger.WarnContext(ctx, "subscribed-addons migration: list services failed",
@@ -50,7 +47,11 @@ func (s *Service) MigrateLegacySubscribedAddons(ctx context.Context, logger *slo
 				continue
 			}
 			short := shortServiceName(p.Name, svc.Name)
-			if _, err := s.migrateOneServiceAddons(ctx, ns, p.Name, short, shortAddons); err != nil {
+			shortAddons, err := s.unlistedSubscription(ctx, p.Name, short)
+			if err == nil {
+				_, err = s.migrateOneServiceAddons(ctx, ns, p.Name, short, shortAddons)
+			}
+			if err != nil {
 				failed++
 				logger.WarnContext(ctx, "subscribed-addons migration: service failed",
 					"project", p.Name, "service", svc.Name, "err", err)
@@ -63,21 +64,6 @@ func (s *Service) MigrateLegacySubscribedAddons(ctx context.Context, logger *slo
 	}
 	logger.InfoContext(ctx, "subscribed-addons migration complete",
 		"migrated", migrated, "skipped", skipped, "failed", failed)
-}
-
-// collectAvailableAddonShortNames returns the SHORT addon names
-// (without "<project>-" prefix and "-conn" suffix) for every addon
-// in the project. Empty when no AddonConnSecrets resolver is wired.
-func (s *Service) collectAvailableAddonShortNames(ctx context.Context, project string) []string {
-	full := s.seedConnSecrets(ctx, project, nil)
-	out := make([]string, 0, len(full))
-	for _, name := range full {
-		s := strings.TrimSuffix(name, "-conn")
-		s = strings.TrimPrefix(s, project+"-")
-		out = append(out, s)
-	}
-	sort.Strings(out)
-	return out
 }
 
 // migrateOneServiceAddons patches a single service's SubscribedAddons

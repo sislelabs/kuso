@@ -796,6 +796,7 @@ func (s *Service) CreateEnvGroup(ctx context.Context, project string, req Create
 			svcEnvFrom = addonspkg.SwapToReadOnlyS3(svcEnvFrom, s3ReadOnly, nil)
 			envEnvVars = rescopeAddonConnRefsByOrigin(envEnvVars, s3ReadOnly)
 		}
+		svcEnvFrom = s.orderLikeProduction(ctx, ns, item.fqn+"-production", svcEnvFrom, freshConnByOrigin)
 
 		// Clone the KusoService with the rewritten envVars. Branch
 		// defaults to whatever production has — user retunes per-
@@ -919,6 +920,7 @@ func (s *Service) CreateEnvGroup(ctx context.Context, project string, req Create
 		annot := map[string]string{
 			"kuso.sislelabs.com/env-group-source-service": item.fqn,
 		}
+		annot[addonspkg.AnnotationOwnAddons] = "true"
 		if len(s3ReadOnly) > 0 {
 			annot[addonspkg.AnnotationSharedS3ReadOnly] = "true"
 		}
