@@ -45,7 +45,8 @@ fi
 postgres "$@" >> "${LOG}" 2>&1 &
 PG=$!
 trap 'kill -INT ${PG} 2>/dev/null; wait ${PG}; exit 1' TERM INT
-q() { psql -h "${SOCK}" -U "${SUPERUSER}" -d "${DBN:-postgres}" -X -v ON_ERROR_STOP=1 -tAq "$@"; }
+# PGOPTIONS: a frozen source's database is read-only, whatever the command line says.
+q() { PGOPTIONS="-c default_transaction_read_only=off" psql -h "${SOCK}" -U "${SUPERUSER}" -d "${DBN:-postgres}" -X -v ON_ERROR_STOP=1 -tAq "$@"; }
 
 while :; do
   if ! kill -0 "${PG}" 2>/dev/null; then
@@ -89,6 +90,8 @@ fi
 [ "$(q -v db="${POSTGRES_DB}" <<< "SELECT 1 FROM pg_database WHERE datname = :'db'")" = "1" ] || die "the restored data has no database ${POSTGRES_DB}"
 q -v pw="${CONN_PASSWORD}" <<< "ALTER ROLE kuso WITH LOGIN PASSWORD :'pw'" || die "cannot set the new password"
 if [ -n "${ADMIN_PASSWORD:-}" ]; then q -v pw="${ADMIN_PASSWORD}" <<< "ALTER ROLE postgres WITH LOGIN PASSWORD :'pw'" || die "cannot set the new admin password"; fi
+# The freeze of a source being upgraded is not the copy's.
+q -v db="${POSTGRES_DB}" <<< 'ALTER DATABASE :"db" RESET default_transaction_read_only' || die "cannot make the copy writable"
 q -v pw="${CONN_PASSWORD}" >/dev/null <<'SQL' || die "cannot reset the inherited roles and settings"
 SELECT 'ALTER ROLE kuso_browser PASSWORD ' || quote_literal(:'pw') WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kuso_browser') \gexec
 SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots;
