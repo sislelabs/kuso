@@ -85,7 +85,7 @@ func (h *ProjectSecretsHandler) Set(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Shared keys reach subscribed services as env vars.
-	if refuseExecUnlessAdmin(ctx, w, h.DB, chi.URLParam(r, "project"), projects.ExecEnvNameFields(body.Key)) {
+	if refuseExecUnlessAdmin(ctx, w, h.DB, chi.URLParam(r, "project"), projects.ExecSecretValueFields(body.Key, body.Value)) {
 		return
 	}
 	res, err := h.Svc.SetKey(ctx, chi.URLParam(r, "project"), body.Key, body.Value, projectsecrets.SetOptions{Force: body.Force})

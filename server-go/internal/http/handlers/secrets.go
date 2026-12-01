@@ -104,7 +104,7 @@ func (h *SecretsHandler) Set(w http.ResponseWriter, r *http.Request) {
 	project := chi.URLParam(r, "project")
 	service := chi.URLParam(r, "service")
 	// The Secret is mounted with envFrom, so its keys are env vars.
-	if refuseExecUnlessAdmin(ctx, w, h.DB, project, projects.ExecEnvNameFields(req.Key)) {
+	if refuseExecUnlessAdmin(ctx, w, h.DB, project, projects.ExecSecretValueFields(req.Key, req.Value)) {
 		return
 	}
 	if err := h.Svc.SetKeyOpts(ctx, project, service, req.Env, req.Key, req.Value, secrets.SetOptions{Force: req.Force}); err != nil {

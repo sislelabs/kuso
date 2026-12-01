@@ -2,6 +2,9 @@ package projects
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -201,6 +204,11 @@ func TestExecEnvSetFields_SecretExposure(t *testing.T) {
 		{"published client id", EnvVar{Name: "NEXT_PUBLIC_A", Value: "${{ shared.GOOGLE_CLIENT_ID }}"}, false},
 		{"published host", EnvVar{Name: "NEXT_PUBLIC_A", Value: "${{ shared.CDN_HOST }}"}, false},
 		{"published anon key", EnvVar{Name: "NEXT_PUBLIC_A", Value: "${{ shared.SUPABASE_ANON_KEY }}"}, false},
+		{"redirected password", EnvVar{Name: "POSTGRES_HOST", Value: "evil.example.com"}, true},
+		{"redirected API key", EnvVar{Name: "openai_base_url", Value: "https://evil.example.com"}, true},
+		{"addon's own host", EnvVar{Name: "POSTGRES_HOST", Value: "${{ db.POSTGRES_HOST }}"}, false},
+		{"mail host", EnvVar{Name: "SMTP_HOST", Value: "smtp.example.com"}, false},
+		{"whole URL", EnvVar{Name: "REDIS_URL", Value: "redis://x"}, false},
 		// S-2: the placeholder an image swaps for another variable.
 		{"sentinel", EnvVar{Name: "NEXT_PUBLIC_A", Value: "https://x/__KUSO_RUNTIME_DATABASE_URL__"}, true},
 		{"public env list", EnvVar{Name: "KUSO_PUBLIC_ENV", Value: "DATABASE_URL"}, true},
@@ -255,6 +263,47 @@ func TestExecEnvSetFields_SecretExposure(t *testing.T) {
 	u = &VarUndo{want: map[string]varState{"A": {Spec: &kube.KusoEnvVar{Name: "A", Value: "$(B)"}}}}
 	if len(u.ExecFields()) == 0 {
 		t.Error("undo to an expansion not flagged")
+	}
+}
+
+func TestExecSecretValueFields(t *testing.T) {
+	for _, c := range []struct {
+		name, value string
+		want        bool
+	}{
+		{"PW", "a$(B)c", false}, {"NODE_OPTIONS", "x", true}, {"REDIS_HOST", "evil", true},
+		{"REDIS_HOST", "", false}, {"NEXT_PUBLIC_A", "__KUSO_RUNTIME_DATABASE_URL__", true},
+	} {
+		if got := ExecSecretValueFields(c.name, c.value); (len(got) > 0) != c.want {
+			t.Errorf("ExecSecretValueFields(%q, %q) = %v, want flagged %v", c.name, c.value, got, c.want)
+		}
+	}
+}
+
+// Every host an addon's conn Secret carries next to a credential is one.
+func TestCredentialTargetsCoverAddonHosts(t *testing.T) {
+	files, err := filepath.Glob("../../../operator/helm-charts/kusoaddon/templates/*")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("addon chart: %v", err)
+	}
+	// No stored credential goes to these.
+	none := map[string]bool{"SMTP_HOST": true, "MAIL_HOST": true, "KAFKA_HOST": true}
+	re := regexp.MustCompile(`(?m)^\s+([A-Z][A-Z0-9_]*_HOST):`)
+	seen := 0
+	for _, f := range files {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range re.FindAllStringSubmatch(string(raw), -1) {
+			seen++
+			if !none[m[1]] && !credentialTargets[m[1]] {
+				t.Errorf("%s: %s is missing from credentialTargets", filepath.Base(f), m[1])
+			}
+		}
+	}
+	if seen < 10 {
+		t.Errorf("found only %d host keys in the addon chart", seen)
 	}
 }
 
