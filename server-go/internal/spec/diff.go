@@ -420,6 +420,13 @@ func diffServiceSpec(live *kube.KusoService, desired ServiceSpec) (projects.Patc
 			add("healthcheck", from, to, false)
 		}
 	}
+	if req.Files != nil {
+		changes := diffFiles(ls.Files, *req.Files)
+		if len(changes) == 0 {
+			req.Files = nil
+		}
+		out = append(out, changes...)
+	}
 	if req.SnapshotBeforeDeploy != nil {
 		if *req.SnapshotBeforeDeploy == ls.SnapshotBeforeDeploy {
 			req.SnapshotBeforeDeploy = nil
@@ -438,6 +445,62 @@ func renderHealthcheck(h *kube.KusoHealthcheck) string {
 	n := *h
 	n.Path = strings.TrimSpace(n.Path)
 	return renderJSON(n)
+}
+
+// diffFiles compares mounted files by path. Contents are never echoed.
+func diffFiles(live, want []kube.KusoFile) []FieldChange {
+	norm, err := projects.NormalizeFiles(want)
+	if err != nil {
+		norm = want
+	}
+	show := func(f kube.KusoFile) string {
+		s := "(content)"
+		if f.SecretKey != "" {
+			s = "(secret " + f.SecretKey + ")"
+		}
+		if f.Mode != "" {
+			s += " " + f.Mode
+		}
+		return s
+	}
+	byPath := func(in []kube.KusoFile) map[string]kube.KusoFile {
+		m := map[string]kube.KusoFile{}
+		for _, f := range in {
+			m[f.Path] = f
+		}
+		return m
+	}
+	l, w := byPath(live), byPath(norm)
+	paths := map[string]bool{}
+	for p := range l {
+		paths[p] = true
+	}
+	for p := range w {
+		paths[p] = true
+	}
+	var out []FieldChange
+	for _, p := range sortedKeys(paths) {
+		a, had := l[p]
+		b, has := w[p]
+		// The masked content of an export keeps what is stored.
+		if had && b.Content == projects.EnvMaskSentinel && a.SecretKey == "" {
+			b.Content = a.Content
+		}
+		if had == has && a == b {
+			continue
+		}
+		c := FieldChange{Field: "files." + p, From: "(none)", To: "(removed)", Destructive: !has}
+		if had {
+			c.From = show(a)
+		}
+		if has {
+			if c.To = show(b); c.To == c.From {
+				c.To = "(new content)"
+			}
+		}
+		out = append(out, c)
+	}
+	return out
 }
 
 // diffSubscription compares the addons a service mounts. nil live means

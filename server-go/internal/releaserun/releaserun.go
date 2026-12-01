@@ -447,6 +447,7 @@ func (r *Runner) buildJob(env *kube.KusoEnvironment, image *kube.KusoImage, name
 	}
 
 	nodeSelector, affinity, tolerations := PlacementScheduling(env.Spec.Placement)
+	fileVolumes, fileMounts := envFileVolumes(env)
 
 	backoff := int32(0) // One shot — never retry a failed migration.
 	parallelism := int32(1)
@@ -516,6 +517,7 @@ func (r *Runner) buildJob(env *kube.KusoEnvironment, image *kube.KusoImage, name
 							Command:         env.Spec.Release.Command,
 							Env:             envVars,
 							EnvFrom:         envFrom,
+							VolumeMounts:    fileMounts,
 							SecurityContext: containerSecurityContext(env.Spec.SecurityContext),
 							Resources: corev1.ResourceRequirements{
 								Requests: corev1.ResourceList{
@@ -533,6 +535,7 @@ func (r *Runner) buildJob(env *kube.KusoEnvironment, image *kube.KusoImage, name
 						SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
 					},
 					HostUsers: env.Spec.SecurityContext.PodHostUsers(),
+					Volumes:   fileVolumes,
 				},
 			},
 		},

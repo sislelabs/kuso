@@ -64,6 +64,8 @@ var idempotenceShapes = map[string]string{
 	"placement":             "services:\n  - {name: web, runtime: dockerfile, placement: {labels: {region: eu}}}\n",
 	"empty placement":       "services:\n  - {name: web, runtime: dockerfile, placement: {}}\n",
 	"size":                  "services:\n  - {name: web, runtime: dockerfile, size: small}\n",
+	"files":                 "services:\n  - name: web\n    runtime: dockerfile\n    files:\n      - {path: /etc/app/b.conf, secretKey: TLS_KEY, mode: '0440'}\n      - path: /etc/app/a.conf\n        content: |\n          a: 1\n          <b>: ${{ not.a.ref }}\n",
+	"no files":              "services:\n  - {name: web, runtime: dockerfile, files: []}\n",
 	"healthcheck":           "services:\n  - {name: web, runtime: dockerfile, healthcheck: {path: /healthz, periodSeconds: 20}}\n",
 	"healthcheck off":       "services:\n  - {name: web, runtime: dockerfile, healthcheck: {path: ''}}\n",
 	"snapshot":              "services:\n  - {name: web, runtime: dockerfile, snapshotBeforeDeploy: true, release: {command: [m]}}\n",

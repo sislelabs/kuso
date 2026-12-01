@@ -117,6 +117,9 @@ type changedFields struct {
 	// RequestLimits covers a change on the service or on its project;
 	// the env carries the two resolved into one block.
 	RequestLimits bool
+	// Files carries spec.files changes, and a change of a secret one is
+	// mounted from: each env's copy names the Secret that holds the key.
+	Files bool
 	// Healthcheck carries spec.healthcheck changes. The mirror below is
 	// unconditional, but a healthcheck-only PATCH still needs a flag or
 	// propagateChangedToEnvs returns early and the probe never changes.
@@ -445,6 +448,13 @@ func (s *Service) writeEnvs(ctx context.Context, ns, project, service string, sv
 				// last-source-wins race against a project-level addon of the same
 				// kind. See kube.CloneConnsLast.
 				env.Spec.EnvFromSecrets = kube.CloneConnsLast(prunedFrom, envScope)
+			}
+			if changed.Files || changed.SecretsRev != "" {
+				files, err := s.envFiles(ctx, ns, project, service, svc.Spec.Files, env)
+				if err != nil {
+					return err
+				}
+				env.Spec.Files = files
 			}
 			if changed.Placement {
 				if placementProject != nil {

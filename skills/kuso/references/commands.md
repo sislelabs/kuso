@@ -104,6 +104,9 @@ kuso revision revert <project> <id> [--env <e>] # --env: image-only revision ont
 kuso project service volume list|add|rm <project> <service> [name]   # persistent disks
 kuso project service volume add <p> <s> data --mount /data --size 5 [--storage-class sc] [--access-mode rwx]
        # rm unmounts but KEEPS the PVC; an RWO volume makes every deploy stop-then-start
+kuso service file list|show|set|rm <project> <service> [path]   # single config/secret files, mounted read-only
+kuso service file set <p> <s> /etc/nginx/nginx.conf --from-file ./nginx.conf   # project admin; redeploys
+kuso service file set <p> <s> /etc/gcp/sa.json --secret GCP_SA   # a secret set with `kuso secret set`; per-env values follow
 kuso project service placement show|set|clear <project> <service> [--label k=v]... [--node n]...
 kuso project service deploy-hook <project> <service>   # show URL; --enable / --rotate / --disable
 

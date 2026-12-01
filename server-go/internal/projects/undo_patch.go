@@ -154,6 +154,13 @@ func inversePatch(req PatchServiceRequest, cur kube.KusoServiceSpec) (PatchServi
 		}
 		out.BuildArgs = &map[string]string{}
 	}
+	if req.Files != nil {
+		// File contents can be credentials; only "there were none" is stored.
+		if len(cur.Files) > 0 {
+			return PatchServiceRequest{}, false
+		}
+		out.Files = &[]kube.KusoFile{}
+	}
 	if req.PublicEnv != nil {
 		out.PublicEnv = new(append([]string{}, cur.PublicEnv...))
 	}

@@ -2,6 +2,11 @@
 {{- .Release.Name | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 
+{{/* The name of one mounted file inside its volume, from its path. */}}
+{{- define "kusoenvironment.fileKey" -}}
+f{{ sha256sum . | trunc 12 }}
+{{- end -}}
+
 {{- define "kusoenvironment.labels" -}}
 app.kubernetes.io/name: kusoenvironment
 app.kubernetes.io/instance: {{ .Release.Name | quote }}
@@ -161,6 +166,29 @@ the bad entry. A rejected entry could never have been mounted, so dropping
 it leaves running pods exactly as they were. The server validates on
 write; this covers CRs written around it. Returns JSON (fromJsonArray).
 */}}
+{{- /* Usable files (JSON). The server validates them on write; the checks here
+       keep a CR written around it from mounting one path twice or over a
+       volume, which the apiserver refuses. */ -}}
+{{- define "kusoenvironment.files" -}}
+{{- $out := list }}
+{{- $paths := dict }}
+{{- range (include "kusoenvironment.volumes" . | fromJsonArray) }}
+{{- $_ := set $paths (toString .mountPath) true }}
+{{- end }}
+{{- range (.Values.files | default list) }}
+{{- if kindIs "map" . }}
+{{- $path := toString (default "" .path) }}
+{{- if and (regexMatch "^/[A-Za-z0-9._@+/-]{1,254}$" $path) (not (hasKey $paths $path)) (or (not .secret) .secretKey) }}
+{{- $_ := set $paths $path true }}
+{{- $mode := 292 }}
+{{- if and .mode (regexMatch "^[0-9]{1,3}$" (toString .mode)) }}{{ $mode = int (toString .mode) }}{{ end }}
+{{- $out = append $out (dict "path" $path "content" (toString (default "" .content)) "secret" (toString (default "" .secret)) "secretKey" (toString (default "" .secretKey)) "mode" $mode) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- toJson $out }}
+{{- end -}}
+
 {{- define "kusoenvironment.volumes" -}}
 {{- $out := list }}
 {{- $names := dict }}

@@ -166,6 +166,38 @@ type ServiceSpec struct {
 	// Crons run on the service's own image. Present, it is the whole list;
 	// removing one needs prune.
 	Crons *[]ServiceCronSpec `yaml:"crons,omitempty"`
+	// Files are mounted into the container at their own path; [] mounts none.
+	Files *[]FileSpec `yaml:"files,omitempty"`
+}
+
+// FileSpec mirrors kube.KusoFile.
+type FileSpec struct {
+	Path      string `yaml:"path"`
+	Content   string `yaml:"content,omitempty"`
+	SecretKey string `yaml:"secretKey,omitempty"`
+	Mode      string `yaml:"mode,omitempty"`
+}
+
+func kubeFiles(in *[]FileSpec) *[]kube.KusoFile {
+	if in == nil {
+		return nil
+	}
+	out := make([]kube.KusoFile, 0, len(*in))
+	for _, f := range *in {
+		out = append(out, kube.KusoFile(f))
+	}
+	return &out
+}
+
+func exportFiles(in []kube.KusoFile) *[]FileSpec {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]FileSpec, 0, len(in))
+	for _, f := range in {
+		out = append(out, FileSpec(f))
+	}
+	return &out
 }
 
 // HealthcheckSpec mirrors kube.KusoHealthcheck.
@@ -533,6 +565,11 @@ func Parse(raw []byte) (*File, error) {
 		}
 		if err := parseServiceCrons(s); err != nil {
 			return nil, err
+		}
+		if files := kubeFiles(s.Files); files != nil {
+			if _, err := projects.NormalizeFiles(*files); err != nil {
+				return nil, fmt.Errorf("%w: service %s: %v", ErrInvalid, s.Name, err)
+			}
 		}
 	}
 	for _, a := range f.Addons {
