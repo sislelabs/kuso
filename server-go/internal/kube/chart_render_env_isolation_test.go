@@ -152,3 +152,53 @@ func TestInstanceServerGetsNoIngressAllowList(t *testing.T) {
 		t.Fatal("regular addon lost its subscribers policy")
 	}
 }
+
+// Releases of one namespace must not render the same object: helm refuses
+// the second one for good (ISO4-2, ISO4-3).
+func TestCharts_LongNamesDoNotCollide(t *testing.T) {
+	names := func(chart, release string, args ...string) map[string]bool {
+		out := map[string]bool{}
+		for _, doc := range strings.Split(renderChart(t, chart, release, args...), "\n---") {
+			kind, name := "", ""
+			for _, l := range strings.Split(doc, "\n") {
+				if v, ok := strings.CutPrefix(l, "kind: "); ok && kind == "" {
+					kind = v
+				}
+				if v, ok := strings.CutPrefix(l, "  name: "); ok && name == "" {
+					name = strings.Trim(v, `"`)
+				}
+			}
+			if kind != "" {
+				out[kind+"/"+name] = true
+			}
+		}
+		return out
+	}
+	base := "acme-marketing-website-checkout-postgres"
+	env := strings.Repeat("e", 45) + "-pr-1234"
+	for _, tc := range []struct {
+		chart, a, b string
+		args        []string
+		kind        string
+	}{
+		{"kusoaddon", base, base + "-pr-12", []string{"--set", "project=acme", "--set", "kind=postgres"}, "NetworkPolicy/"},
+		{"kusoaddon", base + "-pr-1", base + "-pr-2", []string{"--set", "project=acme", "--set", "kind=postgres"}, "NetworkPolicy/"},
+		{"kusoaddon", base + "-pr-1", base + "-pr-2", []string{"--set", "project=acme", "--set", "kind=postgres", "--set", "useInstanceAddon=pg"}, "NetworkPolicy/"},
+		{"kusoenvironment", env[:52] + "1", env[:52] + "2", []string{"--set", "project=acme", "--set", "service=acme-x", "--set", "host=a.example.com", "--set", "port=80",
+			"--set", "image.repository=r", "--set", "basicAuthSecret=s", "--set", "basicAuthMarker=m", "--set", "ingressLimitsEnabled=true", "--set", "ingressClassName=traefik", "--api-versions", "traefik.io/v1alpha1/Middleware"}, "Middleware/"},
+	} {
+		first, seen := names(tc.chart, tc.a, tc.args...), false
+		for n := range names(tc.chart, tc.b, tc.args...) {
+			seen = seen || strings.HasPrefix(n, tc.kind)
+			if first[n] {
+				t.Errorf("%s: %s and %s both render %s", tc.chart, tc.a, tc.b, n)
+			}
+		}
+		if !seen {
+			t.Errorf("%s renders no %s", tc.chart, tc.kind)
+		}
+	}
+	if !strings.Contains(renderChart(t, "kusoaddon", base, "--set", "project=p", "--set", "kind=postgres"), "name: "+base+"-subscribers") {
+		t.Error("a 40-character name lost its policy's name")
+	}
+}

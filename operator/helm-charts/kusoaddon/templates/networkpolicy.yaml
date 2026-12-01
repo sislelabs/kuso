@@ -22,7 +22,12 @@
 {{- $project := .Values.project | default "unknown" }}
 {{- $conn := include "kusoaddon.connSecretName" . }}
 {{- $subKey := include "kusoaddon.subscriberKey" $conn }}
-{{- $base := include "kusoaddon.fullname" . | trunc 40 | trimSuffix "-" }}
+{{- $full := include "kusoaddon.fullname" . }}
+{{- $base := $full }}
+{{- /* Long names share their first 40 characters (a clone and its source). */}}
+{{- if gt (len $full) 40 }}
+{{- $base = printf "%s-%s" ($full | trunc 31 | trimSuffix "-") (sha256sum $full | trunc 8) }}
+{{- end }}
 {{- /* The shared instance server (project kuso-instance) is reached by
        tenants of every project, so it must not get a project-scoped
        ingress allow-list: any ingress policy selecting its pods denies
