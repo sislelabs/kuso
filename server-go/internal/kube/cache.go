@@ -113,6 +113,8 @@ type Cache struct {
 	nodeLister corelisters.NodeLister
 	nodeSynced cache.InformerSynced
 
+	versions dataVersions
+
 	mu      sync.RWMutex
 	stopCh  chan struct{}
 	stopped bool
@@ -234,6 +236,9 @@ func NewCache(c *Client) *Cache {
 		informers: informers,
 		stopCh:    make(chan struct{}),
 	}
+	for _, gvr := range []schema.GroupVersionResource{GVRServices, GVREnvironments, GVRBuilds} {
+		cc.versions.watch(factory.ForResource(gvr).Informer())
+	}
 
 	// Pod informer — typed clientset, cluster-wide, indexed by node.
 	// Without this every /api/kubernetes/nodes call and every build-
@@ -257,10 +262,12 @@ func NewCache(c *Client) *Cache {
 		cc.podInformer = informer
 		cc.podLister = pi.Lister()
 		cc.podSynced = informer.HasSynced
+		cc.versions.watch(informer)
 
 		di := pf.Apps().V1().Deployments()
 		cc.depLister = di.Lister()
 		cc.depSynced = di.Informer().HasSynced
+		cc.versions.watch(di.Informer())
 
 		// Node informer rides the same factory — Start() below kicks
 		// every informer the factory knows about, so adding this here
@@ -293,6 +300,7 @@ func NewCache(c *Client) *Cache {
 		_ = si.Informer().SetTransform(stripSecretData)
 		cc.secretLister = si.Lister()
 		cc.secretSynced = si.Informer().HasSynced
+		cc.versions.watch(si.Informer())
 	}
 
 	return cc
