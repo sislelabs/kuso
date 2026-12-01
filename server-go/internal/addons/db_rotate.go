@@ -118,6 +118,9 @@ func (s *Service) RotateDBPassword(ctx context.Context, project, name string) (*
 	for {
 		ch, err := s.beginCredentialChange(ctx, ns, a.Name, credentialKindDB, a, dbChangeBudget, func() (map[string][]byte, error) {
 			conn, err := s.Kube.Clientset.CoreV1().Secrets(ns).Get(ctx, connSecretName(a.Name), metav1.GetOptions{})
+			if apierrors.IsNotFound(err) {
+				return nil, fmt.Errorf("%w: %s is missing; put it back first with: kuso project addon repair-password %s %s", ErrConflict, connSecretName(a.Name), project, ShortName(project, a.Name))
+			}
 			if err != nil {
 				return nil, fmt.Errorf("read conn secret: %w", err)
 			}
@@ -147,11 +150,11 @@ func (s *Service) RotateDBPassword(ctx context.Context, project, name string) (*
 // rewrote it meanwhile. A nil result means no password changed (a repair).
 func (s *Service) applyDBPassword(ctx context.Context, ch *credentialChange, a *kube.KusoAddon, ns string) (*DBRotateResult, error) {
 	connName := connSecretName(a.Name)
-	keys := dbPasswordKeys[a.Spec.Kind]
+	userKey, passKey, _ := passwordKeys(a.Spec.Kind)
 	newPw, oldPw := ch.get(credKeyNew), ch.get(credKeyOld)
 	repair := newPw == oldPw
 	stop := ch.release
-	if repair {
+	if repair && ch.get(credKeyPending) == "" {
 		stop = ch.finish // nothing to carry over; the next repair starts again
 	}
 	conn, err := s.Kube.Clientset.CoreV1().Secrets(ns).Get(ctx, connName, metav1.GetOptions{})
@@ -159,16 +162,22 @@ func (s *Service) applyDBPassword(ctx context.Context, ch *credentialChange, a *
 		stop(ctx)
 		return nil, fmt.Errorf("read conn secret: %w", err)
 	}
-	user, cur := string(conn.Data[keys.user]), string(conn.Data[keys.pass])
+	user, cur := string(conn.Data[userKey]), string(conn.Data[passKey])
 	if user == "" || cur == "" {
 		stop(ctx)
-		return nil, fmt.Errorf("%w: conn secret lacks %s/%s", ErrInvalid, keys.user, keys.pass)
+		return nil, fmt.Errorf("%w: conn secret lacks %s/%s", ErrInvalid, userKey, passKey)
 	}
 	superseded := cur != newPw && cur != oldPw
 	if superseded {
 		newPw = cur
 	}
 	legacyRoot, err := s.setDBPassword(ctx, ns, a, user, newPw, oldPw, ch.get(credKeyNew))
+	if err == nil && repair && a.Spec.Kind == "postgres" && a.Spec.AppRole {
+		// Backups and PITR sign in as the superuser over TCP.
+		if apw := string(s.secretValue(ctx, ns, a.Name+adminSecretSuffix, "ADMIN_PASSWORD")); apw != "" {
+			err = s.alterPostgresPassword(ctx, ns, a.Name, "postgres", apw)
+		}
+	}
 	switch {
 	case err == nil:
 	case repair:
@@ -189,7 +198,7 @@ func (s *Service) applyDBPassword(ctx context.Context, ch *credentialChange, a *
 	}
 	if !superseded && !repair {
 		err = s.updateConnSecret(ctx, ns, connName, func(sec *corev1.Secret) (bool, error) {
-			switch string(sec.Data[keys.pass]) {
+			switch string(sec.Data[passKey]) {
 			case newPw:
 				return false, nil
 			case oldPw:
@@ -210,6 +219,10 @@ func (s *Service) applyDBPassword(ctx context.Context, ch *credentialChange, a *
 	}
 	switch {
 	case repair:
+		if ch.get(credKeyPending) != "" {
+			s.restartPooler(ctx, ns, a.Name)
+			s.restartConnConsumers(ctx, ns, connName)
+		}
 		ch.finish(ctx)
 		return nil, nil
 	case superseded:
@@ -219,7 +232,10 @@ func (s *Service) applyDBPassword(ctx context.Context, ch *credentialChange, a *
 	s.restartPooler(ctx, ns, a.Name)
 	s.restartConnConsumers(ctx, ns, connName)
 	ch.finish(ctx)
-
+	// The helm release is where a lost Secret is put back from.
+	if err := s.nudgeAddon(ctx, ns, a.Name); err != nil {
+		slog.WarnContext(ctx, "addons: the release still holds the previous password until its next reconcile", "addon", a.Name, "err", err)
+	}
 	res := &DBRotateResult{User: user, RootRotated: legacyRoot}
 	res.Message = fmt.Sprintf("%s has a new password in %s; services using it are restarting. Sessions opened with the old password stay connected until they close.", user, connName)
 	if legacyRoot {
@@ -231,8 +247,15 @@ func (s *Service) applyDBPassword(ctx context.Context, ch *credentialChange, a *
 // setDBPassword makes the database expect pw for the app user. auth lists
 // the passwords it may expect now; mysql has no other way in.
 func (s *Service) setDBPassword(ctx context.Context, ns string, a *kube.KusoAddon, user, pw string, auth ...string) (legacyRoot bool, err error) {
-	if a.Spec.Kind == "postgres" {
+	switch a.Spec.Kind {
+	case "postgres":
 		return false, s.alterPostgresPassword(ctx, ns, a.Name, user, pw)
+	case "rabbitmq":
+		_, stderr, err := s.execInPod(ctx, ns, a.Name+"-0", "rabbitmq", []string{"rabbitmqctl", "change_password", user, pw})
+		if err != nil {
+			return false, fmt.Errorf("set rabbitmq password: %w: %s", err, redactSecret(stderr, pw))
+		}
+		return false, nil
 	}
 	// A mysql addon from before appRole has no admin Secret: its root shares
 	// the app password, so a leaked DSN is a root credential. Root moves with

@@ -18,6 +18,7 @@
   no anonymous access.
 */}}
 {{- $existing := lookup "v1" "Secret" .Release.Namespace $secretName -}}
+{{- include "kusoaddon.keptSecret" (list $ $name $secretName) -}}
 {{- $existingPw := "" -}}
 {{- if and $existing $existing.data (index $existing.data "CLICKHOUSE_PASSWORD") -}}
   {{- $existingPw = (index $existing.data "CLICKHOUSE_PASSWORD" | b64dec) -}}

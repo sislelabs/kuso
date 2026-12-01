@@ -1967,13 +1967,17 @@ var addonResyncInstanceCmd = &cobra.Command{
 
 var addonRepairPasswordCmd = &cobra.Command{
 	Use:   "repair-password <project> <name>",
-	Short: "Fix postgres/mysql password drift: ALTER USER inside the pod to match the conn secret",
-	Long: `Re-aligns a database that no longer accepts the password in its conn
-secret ("password authentication failed" in the SQL console and in apps) by
-running ALTER USER inside the pod. If a rotate-password was cut off half-way,
-it is finished instead (kuso also does that on its own every minute). On mysql
-this signs in with the conn secret's password, the one of an interrupted
-rotation, or the addon's root credential.`,
+	Short: "Put back an addon's lost Secrets and make its datastore accept them",
+	Long: `Works for every addon kind. A Secret that was deleted is put back with the
+values it had, from the addon's last deployment or its running pod. If nothing
+has them any more, a datastore that can be told a new password gets one;
+mongodb, and mysql without its root credential, can't, and the command says so.
+
+A postgres, mysql or rabbitmq that no longer accepts the password in its conn
+secret ("password authentication failed") is set to it inside the pod. If a
+rotate-password was cut off half-way, it is finished instead (kuso also does
+that on its own every minute). External and instance-shared addons get their
+conn secret written anew.`,
 	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
@@ -1983,7 +1987,14 @@ rotation, or the addon's root credential.`,
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("repair: %w", err)
 		}
-		fmt.Printf("addon %s/%s password resynced\n", args[0], args[1])
+		var out struct {
+			Message string `json:"message"`
+		}
+		_ = json.Unmarshal(resp.Body(), &out)
+		if out.Message == "" {
+			out.Message = "password resynced"
+		}
+		fmt.Printf("addon %s/%s: %s\n", args[0], args[1], out.Message)
 		return nil
 	},
 }

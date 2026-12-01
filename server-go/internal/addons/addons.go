@@ -583,7 +583,7 @@ func (s *Service) Add(ctx context.Context, project string, req CreateAddonReques
 	}
 	if len(pvcs) > 0 && req.reattach == nil {
 		if req.ExtraLabels["kuso.sislelabs.com/preview-pr"] == "" {
-			return nil, fmt.Errorf("%w: data from a previous %s still exists (%s) — bring it back with: kuso project addon reattach %s %s, pick another name, or remove it for good with: kuso project addon delete %s %s --purge-data", ErrConflict, req.Name, strings.Join(pvcs, ", "), project, req.Name, project, req.Name)
+			return nil, fmt.Errorf("%w: data from a previous %s still exists (%s) — bring it back with: kuso project addon reattach %s %s --confirm %s, pick another name, or remove it for good with: kuso project addon delete %s %s --purge-data", ErrConflict, req.Name, strings.Join(pvcs, ", "), project, req.Name, req.Name, project, req.Name)
 		}
 		if err := s.purgeNativeData(ctx, ns, fqn); err != nil {
 			return nil, fmt.Errorf("remove the data of an earlier %s: %w", req.Name, err)
@@ -1451,6 +1451,7 @@ func (s *Service) DeleteWith(ctx context.Context, project, name string, opts Del
 				"project", project, "addon", name, "instance", cr.Spec.UseInstanceAddon, "err", err)
 		}
 	default:
+		s.keepSecrets(ctx, ns, cr)
 		s.KeepData(ctx, ns, project, cr)
 	}
 	owed, err := s.oweMounts(ctx, project, ShortName(project, fqn))

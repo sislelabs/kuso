@@ -110,7 +110,7 @@ func TestReattach_Unproven(t *testing.T) {
 	if _, err := s.Reattach(ctx, "alpha", "gone", ReattachRequest{Admin: true}); !errors.Is(err, ErrNotFound) {
 		t.Errorf("nothing kept: %v", err)
 	}
-	if _, err := s.Reattach(ctx, "alpha", "nosec", ReattachRequest{Admin: true, Kind: "postgres", Version: "16"}); !errors.Is(err, ErrConflict) {
+	if _, err := s.Reattach(ctx, "alpha", "nosec", ReattachRequest{Admin: true, Kind: "mongodb", Version: "7"}); !errors.Is(err, ErrConflict) {
 		t.Errorf("data without its Secret: %v", err)
 	}
 	if _, err := s.Reattach(ctx, "alpha", "pg", ReattachRequest{Admin: true}); !errors.Is(err, ErrInvalid) {
