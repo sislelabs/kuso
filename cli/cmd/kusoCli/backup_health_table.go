@@ -63,6 +63,7 @@ type backupHealthView struct {
 	} `json:"serviceVolumes"`
 	ServiceVolumesComplete bool     `json:"serviceVolumesComplete"`
 	BackupKeysUnexported   []string `json:"backupKeysUnexported"`
+	CheckedAt              string   `json:"checkedAt"`
 	// BackupKeys is absent on servers older than the key-health verdict.
 	BackupKeys *struct {
 		Healthy bool     `json:"healthy"`
@@ -103,6 +104,9 @@ func jobLine(w io.Writer, label string, s backupJobStatus) {
 // renderBackupHealth prints the backup-health response as two status
 // lines plus per-addon and per-volume tables.
 func renderBackupHealth(w io.Writer, h backupHealthView) {
+	if h.CheckedAt != "" {
+		fmt.Fprintf(w, "checked %s\n", h.CheckedAt)
+	}
 	jobLine(w, "control-plane DB backup", h.Backup)
 	jobLine(w, "registry GC", h.RegistryGC)
 	if b := h.Bucket; b != nil {

@@ -61,16 +61,21 @@ func detectOrphanAddonPVCs(pvcs []corev1.PersistentVolumeClaim, live map[string]
 	return out
 }
 
-// addonPVCs lists addon data PVCs in ns for the orphan sweep.
-func (s *Scanner) addonPVCs(ctx context.Context, ns string) ([]corev1.PersistentVolumeClaim, bool) {
+// addonPVCs lists every addon data PVC by namespace for the orphan sweep, in
+// one request rather than one per project.
+func (s *Scanner) addonPVCs(ctx context.Context) (map[string][]corev1.PersistentVolumeClaim, bool) {
 	if s.Kube == nil || s.Kube.Clientset == nil {
 		return nil, false
 	}
-	list, err := s.Kube.Clientset.CoreV1().PersistentVolumeClaims(ns).List(ctx, metav1.ListOptions{LabelSelector: addonPVCSelector})
+	list, err := s.Kube.Clientset.CoreV1().PersistentVolumeClaims(metav1.NamespaceAll).List(ctx, metav1.ListOptions{LabelSelector: addonPVCSelector})
 	if err != nil {
 		return nil, false
 	}
-	return list.Items, true
+	out := map[string][]corev1.PersistentVolumeClaim{}
+	for _, p := range list.Items {
+		out[p.Namespace] = append(out[p.Namespace], p)
+	}
+	return out, true
 }
 
 // leftoverNamespaces lists the namespaces kuso manages, so data a deleted

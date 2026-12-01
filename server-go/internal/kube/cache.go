@@ -749,6 +749,16 @@ func (c *Cache) SecretKeysOnly(namespace, name string) ([]string, bool) {
 	return keys, true
 }
 
+// SecretExists answers from the informer cache. ok is false while it is
+// still syncing: fall back to a live GET.
+func (c *Cache) SecretExists(namespace, name string) (exists, ok bool) {
+	if !c.SecretsSynced() {
+		return false, false
+	}
+	_, err := c.secretLister.Secrets(namespace).Get(name)
+	return err == nil, true
+}
+
 // SecretsSynced reports whether the Secret informer has completed its
 // initial list, i.e. a SecretKeysOnly miss means the Secret does not exist.
 func (c *Cache) SecretsSynced() bool {
