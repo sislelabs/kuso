@@ -20,6 +20,12 @@ build Jobs a node of their own.
 > those nodes `build-daemon=off` so only the pool's nodes run daemons (the
 > daemons tolerate the `kuso.sislelabs.com/build` taint).
 
+> **Build networking.** Each Dockerfile `RUN` step gets its own network
+> namespace behind the daemon's address, so one build can't read another's
+> traffic. To go back to sharing the daemon's network (an IPv6-only cluster
+> needs it): `kubectl -n kuso set env daemonset/kuso-buildkitd
+> KUSO_BUILD_RUN_NETWORK=host`.
+
 ## How it works
 
 The build Job that kuso-server's build controller renders
