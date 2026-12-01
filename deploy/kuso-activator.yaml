@@ -187,6 +187,30 @@ spec:
   ports:
     - { name: http, port: 80, targetPort: 3000, protocol: TCP }
 ---
+# Only activator replicas may reach the peer listener on 3001, where they
+# hand each other serve-stale copies. It also checks the caller is a
+# replica's address, but an address can be reused. 3000 stays open to
+# everyone: traefik, kubelet probes and health checks come from outside
+# this pod's labels, and any ingress policy denies what it doesn't list.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kuso-activator-peers
+  namespace: kuso
+  labels: { app.kubernetes.io/name: kuso-activator }
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: kuso-activator }
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - { port: 3000, protocol: TCP }
+    - from:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: kuso-activator }
+      ports:
+        - { port: 3001, protocol: TCP }
+---
 # Catch-all fallback route. A domain pointed at kuso with NO matching
 # service (e.g. a base domain when only www.<domain> is configured, or a
 # typo'd host) otherwise lands on traefik's bare "404 page not found".
