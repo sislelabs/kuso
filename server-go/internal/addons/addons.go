@@ -2059,9 +2059,14 @@ func (s *Service) refreshEnvSecretsScoped(ctx context.Context, project, onlyScop
 				perEnv = slices.DeleteFunc(perEnv, func(n string) bool {
 					return restored[n] && !slices.Contains(live.Spec.EnvFromSecrets, n)
 				})
-			}
-			if subs == nil {
-				perEnv = GuardAutoMounts(live.Spec.EnvFromSecrets, perEnv, addonList)
+				// A bucket mounted through its read-only Secret is mounted.
+				mounted := slices.Clone(live.Spec.EnvFromSecrets)
+				for rw, ro := range ReadOnlyS3Swaps(addonList) {
+					if slices.Contains(mounted, ro) {
+						mounted = append(mounted, rw)
+					}
+				}
+				perEnv = GuardAutoMounts(mounted, perEnv, addonList)
 			}
 			// Apply the per-service addon subscription filter when the
 			// env CR carries one. nil = legacy mount-all.

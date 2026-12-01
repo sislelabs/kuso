@@ -185,9 +185,13 @@ func (r *Reconciler) Apply(ctx context.Context, plan *Plan, f *File, opts ApplyO
 			}
 			continue
 		}
-		if _, err := r.Addons.Add(ctx, f.Project, addonCreateReq(a)); err != nil {
+		created, err := r.Addons.Add(ctx, f.Project, addonCreateReq(a))
+		if err != nil {
 			out.Errors = append(out.Errors, StepError{Resource: "addon:" + name, Op: "create", Message: err.Error()})
 			continue
+		}
+		if created != nil && created.Annotations[kube.AnnotationMountOnRequest] != "" {
+			plan.Warnings = append(plan.Warnings, fmt.Sprintf("addon %s is mounted only by services that list it under addons: %s", name, created.Annotations[kube.AnnotationMountOnRequest]))
 		}
 		// CreateAddonRequest carries no backup config — apply it via a
 		// post-create Update when the spec asks for it.

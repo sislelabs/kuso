@@ -38,7 +38,7 @@ Details are in `references/`, next to this file. Open the one that matches and s
 - **Project**: the top-level grouping. One repo or many; one base domain.
 - **Service**: one deployable app. Has a runtime (`dockerfile`, `nixpacks`, `static`, `worker`, `image`), a port, env vars.
 - **Environment**: one running instance of a service. Every service has `production`; PR previews and named envs (`staging`) are extra. A named env tracks a git branch and by default has its own databases, but **starts with production's secret values**.
-- **Addon**: a managed datastore. It writes a `<project>-<addon>-conn` Secret that kuso injects into the services subscribed to it, so you do NOT set `DATABASE_URL` by hand. A service with a subscription list, or with variables of the same name, gets a new addon only by `kuso project addon subscribe`.
+- **Addon**: a managed datastore. It writes a `<project>-<addon>-conn` Secret that kuso injects into the services subscribed to it, so you do NOT set `DATABASE_URL` by hand. A service with a subscription list, or the same variables already, gets a new addon only by `kuso project addon subscribe`.
 - **Build**: compiles a commit into an image and, when the release hook passes, promotes it to the environments that track its branch.
 - **Deploy = push.** A push or merge to a tracked branch builds and rolls out by itself. **A merge to the production branch is already a production deploy; run nothing.** `kuso build trigger` is for out-of-band rebuilds only.
 - **Release hook**: a command (migrations) run against the new image before it is promoted. If it fails, the last green image keeps serving.
