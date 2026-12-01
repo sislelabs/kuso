@@ -132,7 +132,7 @@ func TestPromote_KeepsNewerPendingImage(t *testing.T) {
 		PendingImage: &kube.KusoImage{Repository: "r", Tag: "v3"},
 	}))
 	w := &Watcher{Kube: kc, Namespace: "kuso", Logger: slog.Default()}
-	if err := w.promote(context.Background(), "kuso", "alpha-web-production", &kube.KusoImage{Repository: "r", Tag: "v2"}); err != nil {
+	if _, err := w.promote(context.Background(), "kuso", "alpha-web-production", &kube.KusoImage{Repository: "r", Tag: "v2"}); err != nil {
 		t.Fatal(err)
 	}
 	env, _ := kc.GetKusoEnvironment(context.Background(), "kuso", "alpha-web-production")
@@ -153,7 +153,7 @@ func TestPromote_DoesNotClobberDirectlySetImage(t *testing.T) {
 		Image: &kube.KusoImage{Repository: "r", Tag: "c"},
 	}))
 	w := &Watcher{Kube: kc, Namespace: "kuso", Logger: slog.Default()}
-	if err := w.promote(context.Background(), "kuso", "alpha-web-production", &kube.KusoImage{Repository: "r", Tag: "a"}); err != nil {
+	if _, err := w.promote(context.Background(), "kuso", "alpha-web-production", &kube.KusoImage{Repository: "r", Tag: "a"}); err != nil {
 		t.Fatal(err)
 	}
 	env, _ := kc.GetKusoEnvironment(context.Background(), "kuso", "alpha-web-production")

@@ -28,6 +28,13 @@ type projectsReconciler interface {
 	PatchService(ctx context.Context, project, service string, req projects.PatchServiceRequest) (*kube.KusoService, error)
 	DeleteService(ctx context.Context, project, service string) error
 	SetEnvPending(ctx context.Context, project, service string, envVars []projects.EnvVar) error
+	SetSubscribedAddons(ctx context.Context, project, service string, addons, expected []string) (*kube.KusoService, error)
+	CreateEnvGroup(ctx context.Context, project string, req projects.CreateEnvGroupRequest) (*projects.EnvGroupSummary, error)
+	ResolveDeployEnv(ctx context.Context, project, service, env string) (*kube.KusoEnvironment, error)
+	EnvAddonOrigins(ctx context.Context, project, env string) (map[string]string, error)
+	SetEnvironmentBranch(ctx context.Context, project, service, env, branch string) error
+	SetEnvScopedVar(ctx context.Context, project, service, envName, name string, req projects.SetEnvVarRequest) (*kube.KusoEnvironment, error)
+	UnsetEnvScopedVar(ctx context.Context, project, service, envName, name string) (*kube.KusoEnvironment, error)
 }
 
 // addonsReconciler is the slice of addons.Service that Apply uses.
@@ -44,6 +51,9 @@ type cronsReconciler interface {
 	AddProject(ctx context.Context, project string, req crons.CreateProjectCronRequest) (*kube.KusoCron, error)
 	UpdateProject(ctx context.Context, project, name string, req crons.UpdateProjectCronRequest) (*kube.KusoCron, error)
 	DeleteProject(ctx context.Context, project, name string) error
+	Add(ctx context.Context, project, service string, req crons.CreateCronRequest) (*kube.KusoCron, error)
+	Update(ctx context.Context, project, service, name string, req crons.UpdateCronRequest) (*kube.KusoCron, error)
+	Delete(ctx context.Context, project, service, name string) error
 }
 
 // secretsReconciler is the slice of secrets.Service that Apply uses to
@@ -187,6 +197,15 @@ func (r *Reconciler) Apply(ctx context.Context, plan *Plan, f *File, opts ApplyO
 			}
 		}
 	}
+	for _, name := range plan.AddonsToUpdate {
+		req, planned := plan.addonPatch[name]
+		if !planned {
+			continue
+		}
+		if _, err := r.Addons.Update(ctx, f.Project, name, req); err != nil {
+			out.Errors = append(out.Errors, StepError{Resource: "addon:" + name, Op: "update", Message: err.Error()})
+		}
+	}
 	for _, name := range plan.AddonsToDelete {
 		if err := r.Addons.Delete(ctx, f.Project, name); err != nil {
 			out.Errors = append(out.Errors, StepError{Resource: "addon:" + name, Op: "delete", Message: err.Error()})
@@ -255,6 +274,11 @@ func (r *Reconciler) Apply(ctx context.Context, plan *Plan, f *File, opts ApplyO
 				out.Errors = append(out.Errors, StepError{Resource: "service:" + name, Op: "update", Message: err.Error()})
 			}
 		}
+		if list := desiredSvcs[name].Addons; list != nil && (!planned || plan.svcAddons[name]) {
+			if _, err := r.Projects.SetSubscribedAddons(ctx, f.Project, name, *list, nil); err != nil {
+				out.Errors = append(out.Errors, StepError{Resource: "service:" + name, Op: "update", Message: "addons: " + err.Error()})
+			}
+		}
 		if envChanged, ok := plan.svcEnvChanged[name]; ok && !envChanged {
 			continue
 		}
@@ -308,22 +332,45 @@ func (r *Reconciler) Apply(ctx context.Context, plan *Plan, f *File, opts ApplyO
 		r.generateSecrets(ctx, f.Project, name, desiredSvcs[name], opts, out)
 	}
 
+	svcCrons := desiredServiceCrons(f)
 	for _, name := range plan.CronsToCreate {
+		if svc, short, ok := strings.Cut(name, "/"); ok {
+			if skippedCreate[svc] {
+				continue
+			}
+			if _, err := r.Crons.Add(ctx, f.Project, svc, serviceCronCreateReq(svcCrons[name])); err != nil {
+				out.Errors = append(out.Errors, StepError{Resource: "cron:" + serviceCronKey(svc, short), Op: "create", Message: err.Error()})
+			}
+			continue
+		}
 		if _, err := r.Crons.AddProject(ctx, f.Project, cronCreateReq(desiredCrons[name])); err != nil {
 			out.Errors = append(out.Errors, StepError{Resource: "cron:" + name, Op: "create", Message: err.Error()})
 		}
 	}
 	for _, name := range plan.CronsToUpdate {
+		if svc, short, ok := strings.Cut(name, "/"); ok {
+			if _, err := r.Crons.Update(ctx, f.Project, svc, short, serviceCronUpdateReq(svcCrons[name])); err != nil {
+				out.Errors = append(out.Errors, StepError{Resource: "cron:" + name, Op: "update", Message: err.Error()})
+			}
+			continue
+		}
 		if _, err := r.Crons.UpdateProject(ctx, f.Project, name, cronUpdateReq(desiredCrons[name])); err != nil {
 			out.Errors = append(out.Errors, StepError{Resource: "cron:" + name, Op: "update", Message: err.Error()})
 		}
 	}
 	for _, name := range plan.CronsToDelete {
+		if svc, short, ok := strings.Cut(name, "/"); ok {
+			if err := r.Crons.Delete(ctx, f.Project, svc, short); err != nil {
+				out.Errors = append(out.Errors, StepError{Resource: "cron:" + name, Op: "delete", Message: err.Error()})
+			}
+			continue
+		}
 		if err := r.Crons.DeleteProject(ctx, f.Project, name); err != nil {
 			out.Errors = append(out.Errors, StepError{Resource: "cron:" + name, Op: "delete", Message: err.Error()})
 		}
 	}
 
+	r.applyEnvironments(ctx, plan, f, out)
 	return out, nil
 }
 
@@ -400,6 +447,13 @@ func serviceCreateReq(s ServiceSpec) projects.CreateServiceRequest {
 	req.PublicEnv = s.PublicEnv
 	req.SecurityContext = toKubeSecurityContext(s.SecurityContext)
 	req.Size = s.Size
+	req.FromService = s.FromService
+	if files := kubeFiles(s.Files); files != nil {
+		req.Files = *files
+	}
+	req.Healthcheck = s.Healthcheck.kube()
+	req.SnapshotBeforeDeploy = s.SnapshotBeforeDeploy
+	req.SubscribedAddons = s.Addons
 	return req
 }
 
@@ -596,6 +650,10 @@ func servicePatchReq(s ServiceSpec) projects.PatchServiceRequest {
 		PublicEnv:         &publicEnv,
 		SecurityContext:   securityContextPatch(s.SecurityContext),
 		WatchPaths:        &watchPaths,
+
+		Healthcheck:          s.Healthcheck.kube(),
+		SnapshotBeforeDeploy: s.SnapshotBeforeDeploy,
+		Files:                kubeFiles(s.Files),
 	}
 }
 
@@ -821,8 +879,9 @@ func intPtrAlways(i int) *int {
 }
 
 func (p *Plan) Summary() string {
-	return fmt.Sprintf("svc +%d ~%d -%d =%d  addons +%d ~%d -%d =%d  crons +%d ~%d -%d =%d",
+	return fmt.Sprintf("svc +%d ~%d -%d =%d  addons +%d ~%d -%d =%d  crons +%d ~%d -%d =%d  envs +%d ~%d =%d",
 		len(p.ServicesToCreate), len(p.ServicesToUpdate), len(p.ServicesToDelete), len(p.ServicesUnchanged),
 		len(p.AddonsToCreate), len(p.AddonsToUpdate), len(p.AddonsToDelete), len(p.AddonsUnchanged),
-		len(p.CronsToCreate), len(p.CronsToUpdate), len(p.CronsToDelete), len(p.CronsUnchanged))
+		len(p.CronsToCreate), len(p.CronsToUpdate), len(p.CronsToDelete), len(p.CronsUnchanged),
+		len(p.EnvironmentsToCreate), len(p.EnvironmentsToUpdate), len(p.EnvironmentsUnchanged))
 }

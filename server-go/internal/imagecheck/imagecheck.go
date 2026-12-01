@@ -30,7 +30,13 @@ const (
 type Result struct {
 	Status string `json:"status"`
 	Detail string `json:"detail,omitempty"`
+	// Digest is what the tag points at now, when the registry said so.
+	Digest string `json:"digest,omitempty"`
 }
+
+// Cred is a registry login, sent only to the image's own registry and the
+// token endpoint that registry names.
+type Cred struct{ Username, Password string }
 
 var ErrInvalid = errors.New("image check: invalid reference")
 
@@ -68,7 +74,12 @@ type Ref struct {
 var (
 	repoRE = regexp.MustCompile(`^[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*$`)
 	tagRE  = regexp.MustCompile(`^[\w][\w.-]{0,127}$`)
+
+	digestRE = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 )
+
+// ValidDigest reports whether d is a sha256 manifest digest.
+func ValidDigest(d string) bool { return digestRE.MatchString(d) }
 
 // ParseRef splits repository + tag the way docker does: the first path
 // segment is a registry host when it has a dot or a port or is
@@ -103,23 +114,32 @@ func ParseRef(repository, tag string) (Ref, error) {
 // Check HEADs the tag's manifest, doing the bearer-token handshake once
 // when the registry asks for it.
 func (c *Checker) Check(ctx context.Context, ref Ref) Result {
+	return c.CheckAuth(ctx, ref, nil)
+}
+
+// CheckAuth is Check with a login for a private registry (nil = anonymous).
+func (c *Checker) CheckAuth(ctx context.Context, ref Ref, cred *Cred) Result {
 	u := url.URL{Scheme: "https", Host: ref.Host, Path: "/v2/" + ref.Repo + "/manifests/" + ref.Tag}
-	res, err := c.head(ctx, u.String(), "")
+	res, err := c.head(ctx, u.String(), nil)
 	if err != nil {
 		return Result{Status: Unknown, Detail: "couldn't reach " + ref.Host}
 	}
 	if res.StatusCode == http.StatusUnauthorized {
-		token, terr := c.token(ctx, res.Header.Get("WWW-Authenticate"))
+		auth, terr := c.authorize(ctx, res.Header.Get("WWW-Authenticate"), cred)
 		if terr != nil {
 			return Result{Status: Unknown, Detail: ref.Host + " needs credentials to check this image"}
 		}
-		if res, err = c.head(ctx, u.String(), token); err != nil {
+		if res, err = c.head(ctx, u.String(), auth); err != nil {
 			return Result{Status: Unknown, Detail: "couldn't reach " + ref.Host}
 		}
 	}
 	switch res.StatusCode {
 	case http.StatusOK:
-		return Result{Status: Found}
+		out := Result{Status: Found}
+		if d := res.Header.Get("Docker-Content-Digest"); ValidDigest(d) {
+			out.Digest = d
+		}
+		return out
 	case http.StatusNotFound:
 		return Result{Status: NotFound, Detail: fmt.Sprintf("%s has no tag %q for %s", ref.Host, ref.Tag, ref.Repo)}
 	case http.StatusUnauthorized, http.StatusForbidden:
@@ -131,14 +151,27 @@ func (c *Checker) Check(ctx context.Context, ref Ref) Result {
 	}
 }
 
-func (c *Checker) head(ctx context.Context, u, token string) (*http.Response, error) {
+// authorize answers a 401 challenge: basic with the login itself, bearer
+// with a token from the challenge's realm.
+func (c *Checker) authorize(ctx context.Context, challenge string, cred *Cred) (func(*http.Request), error) {
+	if cred != nil && strings.HasPrefix(strings.ToLower(challenge), "basic") {
+		return func(r *http.Request) { r.SetBasicAuth(cred.Username, cred.Password) }, nil
+	}
+	token, err := c.token(ctx, challenge, cred)
+	if err != nil {
+		return nil, err
+	}
+	return func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+token) }, nil
+}
+
+func (c *Checker) head(ctx context.Context, u string, auth func(*http.Request)) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, u, nil)
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Accept", manifestAccept)
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+	if auth != nil {
+		auth(req)
 	}
 	res, err := c.client().Do(req)
 	if err != nil {
@@ -150,8 +183,8 @@ func (c *Checker) head(ctx context.Context, u, token string) (*http.Response, er
 
 var challengeParam = regexp.MustCompile(`(\w+)="([^"]*)"`)
 
-// token fetches an anonymous pull token from the challenge's realm.
-func (c *Checker) token(ctx context.Context, challenge string) (string, error) {
+// token fetches a pull token from the challenge's realm.
+func (c *Checker) token(ctx context.Context, challenge string, cred *Cred) (string, error) {
 	if !strings.HasPrefix(strings.ToLower(challenge), "bearer ") {
 		return "", errors.New("no bearer challenge")
 	}
@@ -174,6 +207,9 @@ func (c *Checker) token(ctx context.Context, challenge string) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, realm.String(), nil)
 	if err != nil {
 		return "", err
+	}
+	if cred != nil {
+		req.SetBasicAuth(cred.Username, cred.Password)
 	}
 	res, err := c.client().Do(req)
 	if err != nil {

@@ -594,6 +594,9 @@ func (s *Service) UnsetEnvVar(ctx context.Context, project, service, name string
 		return nil, fmt.Errorf("%w: env var name required", ErrInvalid)
 	}
 
+	if err := s.CheckSecretKeyUnused(ctx, project, service, name); err != nil {
+		return nil, err
+	}
 	ctx, rev := s.beginRevision(ctx)
 	mu := s.lockService(project, service)
 	defer mu.Unlock()
@@ -834,6 +837,7 @@ func (s *Service) bumpSecretsRevForService(ctx context.Context, ns, project, ser
 			errs = append(errs, fmt.Errorf("patch env %s: %w", envs[i].Name, perr))
 		}
 	}
+	errs = append(errs, s.resyncAllSecretFiles(ctx, ns, project, service))
 	return errors.Join(errs...)
 }
 

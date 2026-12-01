@@ -18,6 +18,7 @@ var decodableKubeTypes = map[string]string{
 	"KusoPlacement":       "labels and nodes only; must match a live node",
 	"KusoSecurityContext": "ValidateSecurityContext allowlists the capabilities",
 	"KusoHealthcheck":     "normalizeHealthcheck checks every field",
+	"KusoFile":            "NormalizeFiles checks every field; it names a key, never a Secret",
 	"KusoCronOnFailure":   "webhook URL plus a secretRef that validateOnFailureSecretRef checks",
 	"KusoSecretKeyRef":    "validateOnFailureSecretRef checks the owner",
 	"KusoAddonExternal":   "filled by the handler from api/apiv1 types",

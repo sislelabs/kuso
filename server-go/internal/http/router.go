@@ -297,7 +297,11 @@ func NewRouter(d Deps) http.Handler {
 	// Deploy hooks: the token in the path is the credential, so repo
 	// webhooks and CI can trigger a build without a JWT.
 	if d.Builds != nil {
-		(&httphandlers.DeployHookHandler{Hooks: d.Builds, Logger: d.Logger}).MountPublic(r)
+		hook := &httphandlers.DeployHookHandler{Hooks: d.Builds, Audit: d.Audit, Logger: d.Logger}
+		if d.Projects != nil {
+			hook.Images = d.Projects
+		}
+		hook.MountPublic(r)
 	}
 
 	// OAuth flows are public (no JWT yet) and end with a redirect

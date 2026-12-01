@@ -440,6 +440,12 @@ func (r *rename) newEnv(st *renameState, old *kube.KusoEnvironment) *kube.KusoEn
 	}
 	spec.EnvVars = renameSecretRefs(old.Spec.EnvVars, secrets)
 	spec.EnvFromSecrets = renameSecretList(old.Spec.EnvFromSecrets, secrets)
+	spec.Files = slices.Clone(old.Spec.Files)
+	for i, f := range spec.Files {
+		if to := secrets[f.Secret]; to != "" {
+			spec.Files[i].Secret = to
+		}
+	}
 	if spec.BasicAuthSecret == kube.IngressAuthSecretName(old.Name) {
 		spec.BasicAuthSecret = kube.IngressAuthSecretName(name)
 	}

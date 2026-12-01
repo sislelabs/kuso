@@ -139,3 +139,15 @@ func TestBuildJob_EnvIsolationLabels(t *testing.T) {
 		t.Errorf("unstamped env's Job got env label %q", got)
 	}
 }
+
+func TestJobName_RepushedTagIsAnotherHook(t *testing.T) {
+	plain := &kube.KusoImage{Repository: "r", Tag: "latest"}
+	if jobNameFor("e", plain) != JobName("e", "r", "latest") {
+		t.Error("an unpinned image must keep its Job name")
+	}
+	a := &kube.KusoImage{Repository: "r", Tag: "latest", Digest: "sha256:aa", DigestRef: "r:latest"}
+	b := &kube.KusoImage{Repository: "r", Tag: "latest", Digest: "sha256:bb", DigestRef: "r:latest"}
+	if jobNameFor("e", a) == jobNameFor("e", b) || jobNameFor("e", a) == jobNameFor("e", plain) {
+		t.Error("a tag pushed again reuses the earlier hook")
+	}
+}

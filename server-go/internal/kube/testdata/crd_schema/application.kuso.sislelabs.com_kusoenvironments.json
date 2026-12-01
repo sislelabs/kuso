@@ -215,6 +215,31 @@
             "description": "Default ephemeral-storage limit of the app container (writable layer, logs, emptyDirs). Set by kuso-server on env CRs it creates; an ephemeral-storage entry in resources wins.",
             "type": "string"
           },
+          "files": {
+            "description": "Single files mounted into the container at their own path.",
+            "items": {
+              "properties": {
+                "content": {
+                  "type": "string"
+                },
+                "mode": {
+                  "format": "int32",
+                  "type": "integer"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "secret": {
+                  "type": "string"
+                },
+                "secretKey": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "type": "array"
+          },
           "healthcheck": {
             "description": "Resolved HTTP health check (propagated from the service). When `path` is set the chart renders HTTP readiness + liveness probes against it instead of the default TCP readiness/startup probes.",
             "properties": {
@@ -328,6 +353,12 @@
           "pendingImage": {
             "description": "A runtime=image target withheld until the service's release hook (migration) succeeds. Promoted to image by the imagerelease watcher.",
             "properties": {
+              "digest": {
+                "type": "string"
+              },
+              "digestRef": {
+                "type": "string"
+              },
               "pullPolicy": {
                 "type": "string"
               },

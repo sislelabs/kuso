@@ -308,6 +308,11 @@ func (s *Service) GetDrift(ctx context.Context, project, service, envName string
 	if !reflect.DeepEqual(kube.VolumesForEnv(svc.Spec.Volumes, kube.IsProductionEnv(&env)), env.Spec.Volumes) {
 		out.SpecPending = append(out.SpecPending, "volumes")
 	}
+	if len(svc.Spec.Files)+len(env.Spec.Files) > 0 {
+		if files, ferr := s.envFiles(ctx, ns, project, service, svc.Spec.Files, &env); ferr == nil && !slices.Equal(files, env.Spec.Files) {
+			out.SpecPending = append(out.SpecPending, "files")
+		}
+	}
 	if !reflect.DeepEqual(svc.Spec.Resources, env.Spec.Resources) {
 		out.SpecPending = append(out.SpecPending, "resources")
 	}

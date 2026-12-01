@@ -442,6 +442,12 @@ func (d *Dispatcher) onPush(ctx context.Context, body []byte) error {
 					if err != nil {
 						return err
 					}
+					if !configPruneAllowed(&proj) {
+						if held := plan.HoldAddonLosses(); len(held) > 0 {
+							note += "; addon changes that lose backups or a pooler ignored (" + strings.Join(held, ", ") + ")"
+							d.Logger.Warn("config-as-code: destructive addon changes ignored on push", "project", proj.Name, "addons", held)
+						}
+					}
 					if err := checkConfigExecChanges(plan, parsed, &proj, svcItems, repoFullName); err != nil {
 						d.auditConfigApply(ctx, proj.Name, p.Pusher.Name, headSHA, "refused: "+err.Error(), "warn")
 						return err
@@ -1422,6 +1428,17 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 	if parentSvc != nil {
 		objMeta.OwnerReferences = []metav1.OwnerReference{kube.OwnerRefForService(parentSvc)}
 	}
+	var svcFiles []kube.KusoFile
+	if svc != nil {
+		svcFiles = svc.Spec.Files
+	}
+	previewFiles := func(mounted []string) ([]kube.KusoEnvFile, error) {
+		return d.Kube.EnvFiles(ctx, ns, proj.Name, short, fmt.Sprintf("preview-pr-%d", pr.Number), svcFiles, mounted)
+	}
+	files, err := previewFiles(envFromSecrets)
+	if err != nil {
+		return fmt.Errorf("preview files: %w", err)
+	}
 	env := &kube.KusoEnvironment{
 		ObjectMeta: objMeta,
 		Spec: kube.KusoEnvironmentSpec{
@@ -1504,6 +1521,7 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 			PlatformAPIEgress:     svcPlatformAPIEgress,
 			Resources:             svcResources,
 			Volumes:               svcVolumes,
+			Files:                 files,
 			SecurityContext:       svcSecurityContext,
 			RequestLimits:         kube.ResolveRequestLimits(proj.Spec.RequestLimits, svcRequestLimits),
 			Healthcheck:           svcHealthcheck,
@@ -1551,6 +1569,9 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 		if _, err := d.Kube.UpdateKusoEnvironmentWithRetry(ctx, ns, env.Name, func(cur *kube.KusoEnvironment) error {
 			spec := desiredSpec
 			spec.EnvFromSecrets = scrub(cur.Spec.EnvFromSecrets)
+			if spec.Files, err = previewFiles(spec.EnvFromSecrets); err != nil {
+				return err
+			}
 			secret, err := d.livePreviewAuth(ctx, proj.Name)
 			if err != nil {
 				return err

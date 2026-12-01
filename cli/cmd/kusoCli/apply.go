@@ -332,6 +332,9 @@ type applyPlan struct {
 	CronsToUpdate     []string              `json:"cronsToUpdate"`
 	CronsToDelete     []string              `json:"cronsToDelete"`
 	CronsUnchanged    []string              `json:"cronsUnchanged"`
+	EnvsToCreate      []string              `json:"environmentsToCreate"`
+	EnvsToUpdate      []string              `json:"environmentsToUpdate"`
+	EnvsUnchanged     []string              `json:"environmentsUnchanged"`
 	WouldDelete       []string              `json:"wouldDelete"`
 	Changes           []applyResourceChange `json:"changes"`
 	Warnings          []string              `json:"warnings"`
@@ -366,6 +369,9 @@ func renderApplyResult(out, errOut io.Writer, body []byte, dryRun bool) bool {
 		verb, len(p.AddonsToCreate), len(p.AddonsToUpdate), len(p.AddonsToDelete), len(p.AddonsUnchanged))
 	fmt.Fprintf(out, "crons:    %s create %d, update %d, delete %d, unchanged %d\n",
 		verb, len(p.CronsToCreate), len(p.CronsToUpdate), len(p.CronsToDelete), len(p.CronsUnchanged))
+	if n := len(p.EnvsToCreate) + len(p.EnvsToUpdate) + len(p.EnvsUnchanged); n > 0 {
+		fmt.Fprintf(out, "envs:     %s create %d, update %d, unchanged %d\n", verb, len(p.EnvsToCreate), len(p.EnvsToUpdate), len(p.EnvsUnchanged))
+	}
 
 	changes := map[string]applyResourceChange{}
 	destructive := 0
@@ -405,6 +411,8 @@ func renderApplyResult(out, errOut io.Writer, body []byte, dryRun bool) bool {
 	section("+", "cron", p.CronsToCreate)
 	section("~", "cron", p.CronsToUpdate)
 	section("-", "cron", p.CronsToDelete)
+	section("+", "environment", p.EnvsToCreate)
+	section("~", "environment", p.EnvsToUpdate)
 
 	for _, c := range p.Changes {
 		if !c.NotApplied {
@@ -477,6 +485,8 @@ func (p applyPlan) without(errs []applyStepError) applyPlan {
 	p.AddonsToCreate = drop("create", "addon", p.AddonsToCreate)
 	p.AddonsToUpdate = drop("update", "addon", p.AddonsToUpdate)
 	p.AddonsToDelete = drop("delete", "addon", p.AddonsToDelete)
+	p.EnvsToCreate = drop("create", "environment", p.EnvsToCreate)
+	p.EnvsToUpdate = drop("update", "environment", p.EnvsToUpdate)
 	p.CronsToCreate = drop("create", "cron", p.CronsToCreate)
 	p.CronsToUpdate = drop("update", "cron", p.CronsToUpdate)
 	p.CronsToDelete = drop("delete", "cron", p.CronsToDelete)

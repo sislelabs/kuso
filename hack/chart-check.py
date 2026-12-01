@@ -146,6 +146,9 @@ def matrix(p, s):
     yield "kusoenvironment", f"{p}-{s}-scaled", {**env, "replicaCount": 2,
                                                   "autoscaling": {"enabled": True, "minReplicas": 2, "maxReplicas": 4}}
     yield "kusoenvironment", f"{p}-{s}-rwo", {**env, "volumes": [{"name": "data", "mountPath": "/data", "size": "1Gi"}]}
+    yield "kusoenvironment", f"{p}-{s}-files", {**env, "files": [
+        {"path": "/etc/app/app.conf", "content": "a: 1\nb: {{ x }}\n"},
+        {"path": "/etc/app/tls.key", "secret": f"{p}-{s}-secrets", "secretKey": "TLS_KEY", "mode": 288}]}
     yield "kusoenvironment", f"{p}-{s}-sleepy", {**env, "sleep": {"enabled": True}}
     yield "kusoenvironment", f"{p}-{s}-worker", {**env, "runtime": "worker"}
     yield "kusoenvironment", f"{p}-{s}-maint", {**env, "maintenance": {"enabled": True, "message": "back soon"}}

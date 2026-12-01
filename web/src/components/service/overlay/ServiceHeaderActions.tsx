@@ -11,6 +11,7 @@ import { snapshotRollout, trackRollout } from "@/features/projects/rolloutToast"
 import { ApiError } from "@/lib/api-client";
 import { toastError } from "@/lib/errors";
 import { Button } from "@/components/ui/button";
+import { Segmented } from "@/components/ui/segmented";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
@@ -32,6 +33,7 @@ import { envGroupName, isProductionGroup } from "@/lib/env-group";
 import { cn } from "@/lib/utils";
 import type { KusoEnvironment } from "@/types/projects";
 import type { FixFirst } from "../workspace/fixFirst";
+import { PromoteControl } from "./PromoteControl";
 import { useRolloutRevert } from "./rolloutRevert";
 import { useImageCheck } from "@/features/builds";
 
@@ -248,11 +250,13 @@ export function ServiceHeaderActions({
         <DeployImageControl
           project={project}
           service={service}
+          env={env}
           canWrite={canDeploy}
           label={fix?.id === "image" ? `${fix.label}…` : undefined}
           secondary={(!!fix && fix.id !== "image") || revertFirst}
         />
       )}
+      {!svcSpec?.fromService && <PromoteControl project={project} service={service} env={env} canWrite={canDeploy} />}
       {/* A missing branch fails every build: no Redeploy until it's changed. */}
       {!redeploy.isImage && !hideDeploy && fix?.id !== "branch" && (
         <Explained label={redeploy.verb} explain={canDeploy ? redeploy.explain : NO_ACCESS}>
@@ -385,12 +389,14 @@ export function ServiceHeaderActions({
 function DeployImageControl({
   project,
   service,
+  env,
   canWrite,
   label,
   secondary,
 }: {
   project: string;
   service: string;
+  env?: KusoEnvironment;
   canWrite: boolean;
   // "Change image…" when the current image can't be pulled.
   label?: string;
@@ -404,10 +410,15 @@ function DeployImageControl({
   const [value, setValue] = useState("");
   const [touched, setTouched] = useState(false);
   const inputId = useId();
-  const repository = svc?.spec.image?.repository ?? "";
-  const currentTag = svc?.spec.image?.tag || "latest";
   const fqn = `${project}-${service}`;
   const groups = [...new Set((envs ?? []).filter((e) => e.spec.service === fqn).map((e) => envGroupName(e)))];
+  const group = envGroupName(env);
+  const scopable = !!env && groups.length > 1 && groups.includes(group);
+  const [scope, setScope] = useState<"env" | "all">("env");
+  const oneEnv = scopable && scope === "env";
+  const running = oneEnv && env.spec.image?.repository ? env.spec.image : svc?.spec.image;
+  const repository = running?.repository ?? "";
+  const currentTag = running?.tag || "latest";
 
   const parsed = parseTarget(value, repository);
   const error = touched || value ? parsed.error : undefined;
@@ -430,8 +441,8 @@ function DeployImageControl({
     setTouched(true);
     if (parsed.error || !parsed.tag) return;
     try {
-      const snap = await snapshotRollout(project, service);
-      await deploy.mutateAsync({ repository: parsed.repository, tag: parsed.tag, force: missing });
+      const snap = await snapshotRollout(project, service, oneEnv ? group : undefined);
+      await deploy.mutateAsync({ repository: parsed.repository, tag: parsed.tag, force: missing, env: oneEnv ? group : undefined });
       trackRollout(snap, { label: `${service} on ${parsed.tag}`, qc, startedText: `Deploying ${parsed.repository}:${parsed.tag}` });
       setOpen(false);
     } catch (e) {
@@ -510,7 +521,7 @@ function DeployImageControl({
           />
           <p id={`${inputId}-hint`} className={cn("text-xs", error ? "text-[var(--danger)]" : "text-[var(--text-secondary)]")}>
             {error ??
-              `Rolls out to ${groups.length > 1 ? `all ${groups.length} environments (${groups.join(", ")})` : (groups[0] ?? "production")}. The current version serves until the new pods are ready.`}
+              `Rolls out to ${oneEnv ? `${group} only` : groups.length > 1 ? `all ${groups.length} environments (${groups.join(", ")})` : (groups[0] ?? "production")}. The current version serves until the new pods are ready.`}
           </p>
           {!error && !unchanged && (
             <p role="status" aria-live="polite" className="flex min-h-4 items-start gap-1.5 text-xs">
@@ -528,6 +539,17 @@ function DeployImageControl({
                 </span>
               ) : null}
             </p>
+          )}
+          {scopable && (
+            <Segmented
+              label="Where to deploy"
+              value={scope}
+              onChange={setScope}
+              options={[
+                { value: "env", label: `${group} only` },
+                { value: "all", label: "All environments", title: "Environments deployed on their own keep their image" },
+              ]}
+            />
           )}
           <div className="flex justify-end gap-2">
             <Button type="button" size="sm" variant="secondary" className="h-7 px-2.5 text-xs" onClick={() => setOpen(false)}>

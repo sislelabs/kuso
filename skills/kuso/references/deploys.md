@@ -47,7 +47,7 @@ kuso build trigger tickero api
 kuso build why tickero api
 ```
 
-Job naming: `<env-name>-release-<short-image-tag>`. Re-deploying the same tag is a no-op (Job exists, already succeeded). The Job runs with the env's effective envVars + envFromSecrets (so `DATABASE_URL` etc. are available) and waits for addons to be reachable first.
+Job naming: `<env-name>-release-<short-image-tag>`. Re-deploying the same tag is a no-op (Job exists, already succeeded); a tag deployed with `kuso deploy image` is keyed by its digest too, so one pushed again runs the hook again. The Job runs with the env's effective envVars + envFromSecrets (so `DATABASE_URL` etc. are available) and waits for addons to be reachable first.
 
 To clear the hook: `kuso project service set <p> <svc> --release-clear`.
 

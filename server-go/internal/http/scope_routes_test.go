@@ -79,7 +79,9 @@ var deployRoutes = []string{
 	"POST /api/projects/{project}/services/{service}/builds/{build}/cancel",
 	"POST /api/projects/{project}/services/{service}/builds/{build}/retry-release",
 	"POST /api/projects/{project}/services/{service}/builds/{build}/rollback",
+	"POST /api/projects/{project}/services/{service}/promote",
 	"POST /api/projects/{project}/services/{service}/restart",
+	"PUT /api/projects/{project}/services/{service}/envs/{env}/image",
 }
 
 // globalRoutes name no project. The list ones filter their answer.

@@ -803,6 +803,12 @@ func (s *Service) CreateEnvGroup(ctx context.Context, project string, req Create
 		clonedSpec := cloneServiceSpec(item.svc.Spec, project, req.Name)
 		clonedSpec.EnvVars = newEnvVars
 		clonedSpec.SharedEnvKeys = sharedKeys
+		for i, f := range clonedSpec.Files {
+			next, _ := rewriteProdHosts(f.Content, prodHosts)
+			rw, warn := literalNotes(newSvcShort, f.Path, f.Content, next)
+			rewrittenKeys, hostWarnings = append(rewrittenKeys, rw...), append(hostWarnings, warn...)
+			clonedSpec.Files[i].Content = next
+		}
 		// A worker whose image source is cloned too must follow the clone;
 		// left verbatim, every PRODUCTION build of the source got promoted
 		// onto this group's worker.
@@ -1039,6 +1045,9 @@ func (s *Service) CreateEnvGroup(ctx context.Context, project string, req Create
 				// an image that has already cleared that gate. Re-withholding
 				// it would strand the clone imageless.
 			},
+		}
+		if envCR.Spec.Files, err = s.envFiles(ctx, ns, project, newSvcShort, clonedSpec.Files, envCR); err != nil {
+			return nil, failCreate(fmt.Errorf("files of %s: %w", item.short, err))
 		}
 		createdEnv, err := s.Kube.CreateKusoEnvironment(ctx, ns, envCR)
 		if err != nil {
@@ -1536,6 +1545,7 @@ func cloneServiceSpec(in kube.KusoServiceSpec, project, env string) kube.KusoSer
 	// are an explicit opt-in after creation, same as the env level.
 	out.Domains = nil
 	out.Volumes = kube.VolumesForEnv(in.Volumes, false)
+	out.Files = slices.Clone(in.Files)
 	// A verbatim displayName made the clone indistinguishable from its
 	// base on every surface that renders titles (canvas node header,
 	// build notifications — the bukvite "two identical Discord cards"

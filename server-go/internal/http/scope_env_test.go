@@ -330,6 +330,10 @@ func TestEnvLimitedTokenOnCloneService(t *testing.T) {
 	tok := g.token(t, auth.TokenScope{Access: auth.AccessFull, Environments: []string{"staging"}})
 	const s = "/api/projects/alpha/services/web-staging"
 	for _, c := range []struct{ method, path, body string }{
+		{"POST", s + "/promote", `{"from":"staging","to":"alpha-web-production"}`},
+		{"POST", "/api/projects/alpha/services/web/promote", `{"from":"production","to":"staging"}`},
+		{"POST", "/api/projects/alpha/services/web/promote", `{"from":"staging","to":"production"}`},
+		{"PUT", "/api/projects/alpha/services/web/envs/production/image", `{"tag":"v2"}`},
 		{"POST", s + "/restart", `{"env":"alpha-web-production"}`},
 		{"POST", s + "/envs/alpha-web-production/runs", `{"command":["true"]}`},
 		{"POST", s + "/builds/b-prod/rollback", `{"env":"alpha-web-production"}`},
@@ -420,6 +424,9 @@ var envReachable = []struct{ method, path, body string }{
 	{"GET", "/api/projects/alpha/addons/db-qa/secret", ""},
 	{"GET", "/ws/projects/alpha/addons/db-qa/portforward", ""},
 	{"GET", svcPath + "web/envs/qa/resolved", ""},
+	{"PUT", svcPath + "web/envs/qa/image", `{"tag":"v2"}`},
+	{"PUT", svcPath + "web/envs/staging/image", `{"tag":"v2"}`},
+	{"POST", svcPath + "web/promote", `{"from":"staging","to":"qa"}`},
 	{"PUT", svcPath + "web/envs/qa/password", `{}`},
 	{"DELETE", svcPath + "web/envs/qa/password", ""},
 	{"PUT", svcPath + "web/envs/qa/ip-allowlist", `{"ranges":["192.0.2.1"]}`},

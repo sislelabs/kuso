@@ -187,6 +187,8 @@ spec:
                     pullPolicy:
                       type: string
                     pullSecret: { type: string } # dockerconfigjson Secret (project registry credential)
+                    digest: { type: string }
+                    digestRef: { type: string }
                 port:
                   type: integer
                   format: int32
@@ -521,6 +523,17 @@ spec:
                     nodes:
                       type: array
                       items: { type: string }
+                files:
+                  type: array
+                  description: Single files mounted into the container at their own path.
+                  items:
+                    type: object
+                    properties:
+                      path: { type: string }
+                      content: { type: string }
+                      secret: { type: string } # written by the server
+                      secretKey: { type: string }
+                      mode: { type: integer, format: int32 }
                 volumes:
                   type: array
                   description: Persistent volumes to mount into the env's pod. Same shape as KusoService.spec.volumes; declared explicitly so the apiserver doesn't prune them.

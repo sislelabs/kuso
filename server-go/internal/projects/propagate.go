@@ -117,6 +117,9 @@ type changedFields struct {
 	// RequestLimits covers a change on the service or on its project;
 	// the env carries the two resolved into one block.
 	RequestLimits bool
+	// Files carries spec.files changes, and a change of a secret one is
+	// mounted from: each env's copy names the Secret that holds the key.
+	Files bool
 	// Healthcheck carries spec.healthcheck changes. The mirror below is
 	// unconditional, but a healthcheck-only PATCH still needs a flag or
 	// propagateChangedToEnvs returns early and the probe never changes.
@@ -446,6 +449,13 @@ func (s *Service) writeEnvs(ctx context.Context, ns, project, service string, sv
 				// kind. See kube.CloneConnsLast.
 				env.Spec.EnvFromSecrets = kube.CloneConnsLast(prunedFrom, envScope)
 			}
+			if changed.Files || changed.SecretsRev != "" {
+				files, err := s.envFiles(ctx, ns, project, service, svc.Spec.Files, env)
+				if err != nil {
+					return err
+				}
+				env.Spec.Files = files
+			}
 			if changed.Placement {
 				if placementProject != nil {
 					env.Spec.Placement = ResolvePlacement(placementProject.Spec.Placement, svc.Spec.Placement)
@@ -475,7 +485,7 @@ func (s *Service) writeEnvs(ctx context.Context, ns, project, service string, sv
 			// is withheld behind pendingImage so an un-migrated image
 			// never serves. The imagerelease watcher runs the hook and
 			// promotes pendingImage→image.
-			if changed.Image && svc.Spec.Runtime == "image" && (explicit.Image || !imageArrived(env, svc.Spec.Image)) {
+			if changed.Image && svc.Spec.Runtime == "image" && env.Annotations[kube.AnnOwnImage] == "" && (explicit.Image || !imageArrived(env, svc.Spec.Image)) {
 				if svc.Spec.Image != nil &&
 					svc.Spec.Release != nil && len(svc.Spec.Release.Command) > 0 {
 					env.Spec.PendingImage = svc.Spec.Image
@@ -538,6 +548,9 @@ func (s *Service) writeEnvs(ctx context.Context, ns, project, service string, sv
 			}
 			if changed.Runtime {
 				env.Spec.Runtime = svc.Spec.Runtime
+				if svc.Spec.Runtime != "image" {
+					delete(env.Annotations, kube.AnnOwnImage)
+				}
 				if svc.Spec.Runtime != "worker" && env.Spec.Host == "" {
 					if host := webHostForEnv(env, project, service, baseDomain); host != "" {
 						env.Spec.Host = host
