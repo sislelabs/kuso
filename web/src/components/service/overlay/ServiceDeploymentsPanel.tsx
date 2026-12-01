@@ -244,7 +244,7 @@ export function ServiceDeploymentsPanel({ project, service, env, url, onNavigate
 
 // RolloutFailingCard: the newest change rolled out pods that fail while
 // the previous version keeps serving. The server names the cause; the
-// fix offered is replaying the config the previous version ran with.
+// fix offered is going back to exactly what that version runs.
 function RolloutFailingCard({
   project,
   service,
@@ -265,7 +265,6 @@ function RolloutFailingCard({
   const cause = facts?.cause ?? env.status?.stateDetail ?? "the new version isn't becoming ready";
   const sentence = cause.charAt(0).toUpperCase() + cause.slice(1);
   const group = envGroupName(env);
-  const change = revert.change;
   // The header's "Last deploy" reads the same stamp: the version still serving.
   const servingSince = lastDeployedAt(env);
   const rollbackHint = isImage ? "roll back to an earlier image below" : "roll back to an earlier build below";
@@ -283,7 +282,7 @@ function RolloutFailingCard({
         <div className="min-w-0 space-y-1">
           <p className="text-sm font-semibold text-[var(--text-primary)]">Reverting {revert.changeLabel || "the change"}…</p>
           <p className="text-xs text-[var(--text-secondary)]">
-            The previous version keeps serving while the failing pods are replaced. This clears in a few seconds.
+            The previous version keeps serving while the failing pods are removed. This says done once every pod runs its config again.
           </p>
         </div>
       </section>
@@ -328,15 +327,10 @@ function RolloutFailingCard({
                 is still serving traffic; kuso keeps retrying the new one until you fix or revert the change.
               </>
             )}
-            {change && (
+            {revert.available && (
               <>
                 {" "}
-                This rollout started with <span className="text-[var(--text-primary)]">{revert.changeLabel}</span>
-                {change.actor ? ` by ${change.actor}` : ""}{" "}
-                <time dateTime={change.createdAt} title={new Date(change.createdAt).toLocaleString()}>
-                  {relativeTime(change.createdAt)}
-                </time>
-                .
+                What differs from it: <span className="text-[var(--text-primary)]">{revert.changeLabel}</span>.
               </>
             )}
           </p>
@@ -344,12 +338,7 @@ function RolloutFailingCard({
             {revert.available && canDeploy && (
               <Button size="sm" onClick={revert.request} disabled={revert.pending}>
                 <Undo2 className="h-3.5 w-3.5" />
-                {revert.toDefault ? "Revert to default" : "Revert to previous"}
-              </Button>
-            )}
-            {revert.varsToFix && onNavigate && (
-              <Button size="sm" variant="secondary" onClick={() => onNavigate("variables")}>
-                Variables
+                Revert to what is serving
               </Button>
             )}
             {facts?.kind === "healthcheck" && onNavigate && (
@@ -368,13 +357,9 @@ function RolloutFailingCard({
               </Button>
             )}
           </div>
-          {!revert.available && revert.loaded && (
+          {!revert.available && revert.reason && (
             <p className="pt-1 text-xs text-[var(--text-tertiary)]">
-              {revert.varsToFix
-                ? `kuso no longer holds the earlier value of ${revert.varsToFix}, so it can't undo the change. Set it in Variables.`
-                : change
-                ? `kuso has no earlier value of this setting to go back to. Fix it in Settings, or ${rollbackHint}.`
-                : `Fix the cause in Settings, or ${rollbackHint}.`}
+              No revert on offer: {revert.reason}. Fix the cause in Settings, or {rollbackHint}.
             </p>
           )}
           {facts?.kind === "crash" && (

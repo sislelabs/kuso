@@ -176,7 +176,7 @@ export function ServiceHeaderActions({
   // A failing rollout with a known previous config: undoing the change is
   // the action that matters, so it leads; the fix-forward stays beside it.
   const rollback = useRolloutRevert(project, service, env);
-  const revertFirst = (rollback.available && canWrite) || rollback.reverting;
+  const revertFirst = (rollback.available && canDeploy) || rollback.reverting;
 
   const onRestart = async () => {
     try {
@@ -230,8 +230,8 @@ export function ServiceHeaderActions({
           label="Revert"
           explain={
             rollback.reverting
-              ? "The previous config is being re-applied; the failing pods are on their way out."
-              : `Undo ${rollback.changeLabel || "the change"} that started this rollout. The previous version is still serving.`
+              ? "The serving config is being re-applied; the failing pods are on their way out."
+              : `Go back to what is still serving: ${rollback.changeLabel} ${rollback.changeLabel.includes(", ") ? "differ" : "differs"}.`
           }
         >
           <Button size="sm" onClick={rollback.request} disabled={rollback.pending || rollback.reverting} className="h-7 px-2.5 text-xs">
