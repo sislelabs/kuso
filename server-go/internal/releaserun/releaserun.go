@@ -609,12 +609,16 @@ func (r *Runner) poll(ctx context.Context, ns, jobName string, timeout time.Dura
 						JobName: jobName,
 					}, nil
 				}
+			case batchv1.JobFailureTarget:
+				// Set at the deadline; JobFailed only once the pod has used
+				// up its termination grace.
+				if c.Status == corev1.ConditionTrue && c.Reason == batchv1.JobReasonDeadlineExceeded {
+					return r.timedOut(ctx, ns, jobName, timeout), nil
+				}
 			case batchv1.JobFailed:
 				if c.Status == corev1.ConditionTrue {
 					if strings.EqualFold(c.Reason, "DeadlineExceeded") {
-						res := Result{Outcome: OutcomeTimedOut, JobName: jobName, Message: c.Message}
-						res.LogTail, res.LogTailLong = r.logTail(ctx, ns, jobName)
-						return res, nil
+						return r.timedOut(ctx, ns, jobName, timeout), nil
 					}
 					res := Result{Outcome: OutcomeFailed, JobName: jobName, Message: c.Message}
 					if code := r.exitCode(ctx, ns, jobName); code != 0 {
@@ -626,9 +630,7 @@ func (r *Runner) poll(ctx context.Context, ns, jobName string, timeout time.Dura
 			}
 		}
 		if time.Now().After(deadline) {
-			res := Result{Outcome: OutcomeTimedOut, JobName: jobName, Message: "release-runner: poll deadline exceeded"}
-			res.LogTail, res.LogTailLong = r.logTail(ctx, ns, jobName)
-			return res, nil
+			return r.timedOut(ctx, ns, jobName, timeout), nil
 		}
 		select {
 		case <-ctx.Done():
@@ -636,6 +638,12 @@ func (r *Runner) poll(ctx context.Context, ns, jobName string, timeout time.Dura
 		case <-ticker.C:
 		}
 	}
+}
+
+func (r *Runner) timedOut(ctx context.Context, ns, jobName string, timeout time.Duration) Result {
+	res := Result{Outcome: OutcomeTimedOut, JobName: jobName, Message: fmt.Sprintf("the release command did not finish within its timeout of %s", timeout)}
+	res.LogTail, res.LogTailLong = r.logTail(ctx, ns, jobName)
+	return res
 }
 
 // Logs returns a stream of the most recent release Job pod's logs for

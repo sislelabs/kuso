@@ -132,7 +132,7 @@ func Summarize(reason, message string) string {
 	case "CrashLoopBackOff":
 		return "The app keeps crashing on start"
 	case "OOMKilled":
-		return "The app ran out of memory and was killed"
+		return "The app ran out of memory and was killed; raise its memory limit in Settings → Scale"
 	case "ContainerCreating", "PodInitializing":
 		return "The container is still being created"
 	}
@@ -268,7 +268,11 @@ func ForPod(p *corev1.Pod, now time.Time) *Issue {
 				kind = KindCrashLoop
 			}
 			if kind != "" {
-				return &Issue{Kind: kind, Summary: SummarizeContainer(p, list[i].Name, w.Reason, w.Message), Message: rawOf(w.Reason, w.Message), Since: sinceOf(p), Pod: p.Name}
+				reason := w.Reason
+				if t := list[i].LastTerminationState.Terminated; kind == KindCrashLoop && t != nil && t.Reason == "OOMKilled" {
+					reason = t.Reason
+				}
+				return &Issue{Kind: kind, Summary: SummarizeContainer(p, list[i].Name, reason, w.Message), Message: rawOf(w.Reason, w.Message), Since: sinceOf(p), Pod: p.Name}
 			}
 		}
 	}
