@@ -8,6 +8,7 @@ import { useNodes } from "@/features/cluster";
 import { cn } from "@/lib/utils";
 import {
   Section,
+  useCanWriteSettings,
   Field,
   Callout,
   Code,
@@ -17,6 +18,7 @@ import {
 } from "./_primitives";
 
 export function PlacementSection({ state, setState }: SectionProps) {
+  const canWrite = useCanWriteSettings();
   // Live nodes let the user pick real labels + hostnames instead of
   // guessing. Only instance admins can read them; for anyone else the
   // list is unknown, so no match preview is shown.
@@ -182,7 +184,7 @@ export function PlacementSection({ state, setState }: SectionProps) {
               </div>
             );
           })}
-          <Button type="button" variant="outline" size="xs" onClick={addLabel}>
+          <Button type="button" variant="outline" size="xs" onClick={addLabel} disabled={!canWrite} disabledReason="Requires editor access on this project">
             <Plus className="h-3 w-3" />
             Add label rule
           </Button>

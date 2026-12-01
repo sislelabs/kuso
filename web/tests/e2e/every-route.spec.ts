@@ -103,3 +103,25 @@ test.describe("when every read fails", () => {
     });
   }
 });
+
+// Their own token and password are the only things a viewer may change.
+const VIEWER_MAY = /^(Issue token|Save|Change)$/;
+
+test.describe("for a viewer", () => {
+  for (const route of ROUTES) {
+    test(`${route} offers nothing the server would refuse`, async ({ page }) => {
+      await mockApi(page, { viewer: true });
+      await page.goto(route);
+      await settled(page);
+      await expect(page.getByText("This view failed to render")).toHaveCount(0);
+      const offered = await page
+        .locator('main [data-slot="button"]:is([data-variant="primary"], [data-variant="default"], [data-variant="destructive"])')
+        .evaluateAll((all) =>
+          all
+            .filter((b) => b.getClientRects().length > 0 && !b.matches(":disabled, [aria-disabled=true]"))
+            .map((b) => b.textContent?.trim() ?? ""),
+        );
+      expect(offered.filter((t) => !VIEWER_MAY.test(t))).toEqual([]);
+    });
+  }
+});

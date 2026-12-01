@@ -117,7 +117,7 @@ export function SharedDatabaseOverview({ name }: { name: string }) {
         </div>
       )}
 
-      <ScrollX label="Databases">
+      <ScrollX label={`Databases on ${name}`}>
         <table className="w-full min-w-[40rem] text-[13px]">
           <thead>
             <tr className="text-left text-xs text-[var(--text-tertiary)]">

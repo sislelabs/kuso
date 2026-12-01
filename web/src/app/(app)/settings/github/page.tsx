@@ -636,56 +636,45 @@ function InstallationRow({
   const repos = inst.repositories ?? [];
   const privateCount = repos.filter((r) => r.private).length;
   const isOrg = inst.accountType?.toLowerCase() === "organization";
-  const ownerURL = `https://github.com/${inst.accountLogin}`;
   return (
     <li className="px-4 py-2.5 sm:px-5">
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={expanded}
-        className="flex w-full items-center justify-between gap-3 rounded py-1 text-left"
-      >
-        <div className="flex min-w-0 items-center gap-3">
-          {isOrg ? (
-            <Building2 className="h-4 w-4 flex-shrink-0 text-[var(--text-tertiary)]" />
+      <div className="flex items-center justify-between gap-3 py-1">
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={expanded}
+          className="flex min-w-0 flex-1 items-center gap-3 rounded text-left"
+        >
+          {expanded ? (
+            <ChevronDown aria-hidden className="h-4 w-4 shrink-0 text-[var(--text-tertiary)]" />
           ) : (
-            <UserIcon className="h-4 w-4 flex-shrink-0 text-[var(--text-tertiary)]" />
+            <ChevronRight aria-hidden className="h-4 w-4 shrink-0 text-[var(--text-tertiary)]" />
           )}
-          <div className="min-w-0">
-            <a
-              href={ownerURL}
-              target="_blank"
-              rel="noreferrer"
-              onClick={(e) => e.stopPropagation()}
-              className="text-sm font-medium hover:underline"
-            >
-              {inst.accountLogin}
-            </a>
+          {isOrg ? (
+            <Building2 aria-hidden className="h-4 w-4 shrink-0 text-[var(--text-tertiary)]" />
+          ) : (
+            <UserIcon aria-hidden className="h-4 w-4 shrink-0 text-[var(--text-tertiary)]" />
+          )}
+          <span className="min-w-0">
+            <span className="text-sm font-medium">{inst.accountLogin}</span>
             <span className="ml-2 text-xs text-[var(--text-tertiary)]">{inst.accountType}</span>
-            <p className="text-xs text-[var(--text-secondary)]">
+            <span className="block text-xs text-[var(--text-secondary)]">
               installation #{inst.id} · {repos.length} {repos.length === 1 ? "repo" : "repos"}
               {privateCount > 0 ? ` · ${privateCount} private` : ""}
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <a
-            href={`https://github.com/settings/installations/${inst.id}`}
-            target="_blank"
-            rel="noreferrer"
-            onClick={(e) => e.stopPropagation()}
-            className="inline-flex h-7 items-center gap-1 rounded-sm border border-[var(--border-subtle)] px-2 text-xs hover:bg-[var(--bg-tertiary)]"
-          >
-            <ExternalLink className="h-3 w-3" />
-            Configure
-          </a>
-          {expanded ? (
-            <ChevronDown className="h-4 w-4 text-[var(--text-tertiary)]" />
-          ) : (
-            <ChevronRight className="h-4 w-4 text-[var(--text-tertiary)]" />
-          )}
-        </div>
-      </button>
+            </span>
+          </span>
+        </button>
+        <a
+          href={`https://github.com/settings/installations/${inst.id}`}
+          target="_blank"
+          rel="noreferrer"
+          aria-label={`Configure ${inst.accountLogin} on GitHub`}
+          className="inline-flex h-7 shrink-0 items-center gap-1 rounded-sm border border-[var(--border-subtle)] px-2 text-xs hover:bg-[var(--bg-tertiary)]"
+        >
+          <ExternalLink aria-hidden className="h-3 w-3" />
+          Configure
+        </a>
+      </div>
       {expanded && (
         <ul className="mt-2 space-y-1 sm:ml-7">
           {repos.length === 0 ? (

@@ -302,7 +302,7 @@ const fixed: Record<string, unknown> = {
   "/api/audit": { audit: Array.from({ length: 20 }, (_, i) => ({ id: String(i), timestamp: ago(i * 40), user: "admin", action: "update", pipelineName: "shop", appName: "api", message: ["changed variables on api", "deployed api", "created addon db (postgres)"][i % 3], severity: "normal" })), count: 20, limit: 100 },
   "/api/users": { data: ["admin", "dana", "lee"].map((username, i) => ({ id: `u${i + 1}`, username, email: `${username}@example.com`, isActive: true, provider: "local", role: i ? "editor" : "admin", instanceRole: i ? "" : "admin", createdAt: ago(90000), lastLogin: ago(60), groups: i ? ["engineering"] : ["kuso-admins"], projects: ["shop"] })) },
   "/api/invites": [],
-  "/api/groups": { data: [{ id: "g1", name: "kuso-admins", description: "" }, { id: "g2", name: "engineering", description: "" }] },
+  "/api/groups": [{ id: "g1", name: "kuso-admins", description: "" }, { id: "g2", name: "engineering", description: "" }],
   "/api/roles": [],
   "/api/tokens": [{ id: "t2", name: "ci", createdAt: ago(9000), expiresAt: ago(-90000), isActive: true, access: "deploy", projects: ["shop"], user: { id: "u2", username: "dana", email: "dana@example.com" } }],
   "/api/tokens/my": [{ id: "t1", name: "laptop", createdAt: ago(9000), expiresAt: ago(-90000), isActive: true, access: "full" }],
@@ -477,7 +477,7 @@ export function mockReply(pathname: string): unknown {
   if (proj && proj[1] in projects) return forProject(proj[1] as ProjectName, proj[2]);
   if (pathname.startsWith("/api/audit/app/")) return { audit: [], count: 0, limit: 50 };
   if (/^\/api\/instance-addons\/[^/]+\/overview$/.test(pathname)) {
-    return { name: "pg", version: "16.4", startedAt: ago(9000), sizeBytes: 4 * GiB, maxConnections: 100, connections: 14, databases: ["shop_db", "internal_tools_db"].map((n) => ({ name: n, sizeBytes: GiB, connections: 4, kind: "addon", project: "shop", addon: "db", services: ["api"] })), missing: [] };
+    return { name: pathname.split("/")[3], version: "16.4", startedAt: ago(9000), sizeBytes: 4 * GiB, maxConnections: 100, connections: 14, databases: ["shop_db", "internal_tools_db"].map((n) => ({ name: n, sizeBytes: GiB, connections: 4, kind: "addon", project: "shop", addon: "db", services: ["api"] })), missing: [] };
   }
   if (/^\/api\/groups\/[^/]+\/tenancy$/.test(pathname)) return { instanceRole: "editor", projectMemberships: [] };
   if (/^\/api\/groups\/[^/]+\/members$/.test(pathname)) return { data: [] };
@@ -512,7 +512,15 @@ export interface MockOptions {
   // Project routes keep answering so a page inside one can render.
   keep?: (pathname: string) => boolean;
   onUnmocked?: (pathname: string) => void;
+  // Signs in as someone who may only look.
+  viewer?: boolean;
 }
+
+const viewer: Record<string, unknown> = {
+  "/api/auth/session": { ...session, username: "val", role: "viewer", permissions: [], userGroups: [] },
+  "/api/users/profile": { ...profile, username: "val", role: "viewer", instanceRole: "viewer", adminAll: false, permissions: [], userGroups: [], projectRoles: { shop: "viewer", "internal-tools": "viewer" } },
+};
+const ADMIN_ONLY = /^\/api\/(admin|kubernetes|drains|invites|groups|users$|instance-|usage|audit|health|system|incidents|notifications(?!\/my-feed))/;
 
 export async function mockApi(page: Page, o: MockOptions = {}): Promise<void> {
   await page.route(
@@ -528,7 +536,8 @@ export async function mockApi(page: Page, o: MockOptions = {}): Promise<void> {
       if (o.failData && !identity && !o.keep?.(pathname)) {
         return route.fulfill({ status: 500, json: { error: MOCK_ERROR } });
       }
-      const body = mockReply(pathname);
+      if (o.viewer && ADMIN_ONLY.test(pathname)) return route.fulfill({ status: 403, json: { error: "forbidden" } });
+      const body = (o.viewer ? viewer[pathname] : undefined) ?? mockReply(pathname);
       if (body === undefined) {
         o.onUnmocked?.(pathname);
         return route.fulfill({ status: 404, json: { error: "not mocked" } });

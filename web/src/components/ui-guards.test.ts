@@ -64,6 +64,18 @@ describe("form fields", () => {
     expect(out).toEqual([]);
   });
 
+  // A submit that waits for a field says which one.
+  it("say what a disabled submit is waiting for", () => {
+    const out: string[] = [];
+    for (const f of files) {
+      walk(f.sf, (n) => {
+        if ((!ts.isJsxOpeningElement(n) && !ts.isJsxSelfClosingElement(n)) || n.tagName.getText() !== "Button") return;
+        if (/!\w+(\.\w+)*\.trim\(\)/.test(attr(n, "disabled")) && !attr(n, "disabledReason") && !attr(n, "title")) out.push(at(f, n));
+      });
+    }
+    expect(out).toEqual([]);
+  });
+
   // A validation message belongs next to its field (useFieldErrors), not in
   // a toast: `if (bad) { toast.error(…); return; }`.
   it("don't report validation in a toast", () => {
@@ -141,6 +153,24 @@ describe("fixed bars", () => {
 
   it("are scroll-padded wherever the content is padded", () => {
     const out = files.filter((f) => /pb-\[[^\]]*--staged-bar-space/.test(f.text)).map((f) => f.p);
+    expect(out).toEqual([]);
+  });
+});
+
+describe("controls", () => {
+  it("don't nest", () => {
+    const out: string[] = [];
+    for (const f of files) {
+      walk(f.sf, (n) => {
+        if (!ts.isJsxElement(n) || !["button", "a", "Link", "Button"].includes(n.openingElement.tagName.getText())) return;
+        for (const c of n.children) {
+          walk(c, (k) => {
+            // A control handed to a prop (Button's render) replaces the outer one.
+            if ((ts.isJsxOpeningElement(k) || ts.isJsxSelfClosingElement(k)) && ["button", "a", "Link", "Button", "Switch", "CopyButton"].includes(k.tagName.getText())) out.push(at(f, k));
+          });
+        }
+      });
+    }
     expect(out).toEqual([]);
   });
 });

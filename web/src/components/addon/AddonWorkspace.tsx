@@ -332,6 +332,8 @@ export function AddonWorkspace({
               <SQLTab project={project} addon={addon!} />
             ) : tab === "vulnerabilities" ? (
               <VulnerabilitiesTab key={addon} project={project} addon={addon!} />
+            ) : !canWriteAddon ? (
+              <p className="p-5 text-sm text-[var(--text-secondary)]">Changing this addon needs editor access on the project.</p>
             ) : (
               <SettingsTab project={project} addon={addon!} cr={data} onClose={guardedClose} />
             )}
