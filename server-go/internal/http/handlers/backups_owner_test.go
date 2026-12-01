@@ -208,6 +208,10 @@ func TestOrphanScannerAndPurge(t *testing.T) {
 		cli.put(k, day1)
 	}
 	cli.put("kuso-instance/kuso-instance-pg/"+day1.Format("20060102T150405Z")+".sql.gz", day1)
+	// The control-plane backup under its own KUSO_BACKUP_PREFIX.
+	for _, k := range []string{"hetzner-prod/daily/30.sql.gz", "hetzner-prod/state/daily/30.json.gz.enc", "a/b/weekly/1.sql.gz"} {
+		cli.put(k, day1)
+	}
 
 	live := addonCR("acme", "acme-db", "uid", day5)
 	sc := orphanScanner{cli: cli, bucket: "b", owner: func(_ context.Context, project, addon string) (backupOwnership, bool, bool, error) {
@@ -229,6 +233,9 @@ func TestOrphanScannerAndPurge(t *testing.T) {
 		t.Fatalf("orphans = %+v", got)
 	}
 
+	if keys, _, err := sc.orphanKeys(ctx, "hetzner-prod", "daily"); err != nil || len(keys) != 0 {
+		t.Fatalf("purge of the control-plane slots: %v %v", keys, err)
+	}
 	keys, _, err := sc.orphanKeys(ctx, "acme", "acme-db")
 	if err != nil {
 		t.Fatal(err)
