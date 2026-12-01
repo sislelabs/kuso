@@ -11,6 +11,9 @@ type AddGrantRequest struct {
 	UserID  string `json:"userId,omitempty"`
 	GroupID string `json:"groupId,omitempty"`
 	Role    string `json:"role,omitempty"`
+	// Environments the grant is limited to. Nil keeps the limit an existing
+	// grant has; empty lifts it.
+	Environments *[]string `json:"environments,omitempty"`
 }
 
 func (k *KusoClient) ListGrants(project string) (*resty.Response, error) {

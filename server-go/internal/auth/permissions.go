@@ -251,7 +251,8 @@ func HasAny(perms []string, wants ...Permission) bool {
 }
 
 // ProjectsAccessible returns the set of project names the session
-// can see. Admins (settings:admin) bypass with a nil result, which
+// can see in full: not the ones it reaches only on some environments.
+// Admins (settings:admin) bypass with a nil result, which
 // callers interpret as "no filter — return all". Project-scoped users
 // get the explicit list.
 func ProjectsAccessible(t db.GroupTenancy) []string {
@@ -260,9 +261,17 @@ func ProjectsAccessible(t db.GroupTenancy) []string {
 	}
 	out := make([]string, 0, len(t.ProjectMemberships))
 	for _, m := range t.ProjectMemberships {
-		out = append(out, m.Project)
+		if len(m.Environments) == 0 {
+			out = append(out, m.Project)
+		}
 	}
 	return out
+}
+
+// HasProjectMembership reports whether the principal reaches project at
+// all, if only on some environments.
+func HasProjectMembership(t db.GroupTenancy, project string) bool {
+	return ProjectRoleFor(t, project) != "" || len(limitedMemberships(t, project)) > 0
 }
 
 // ProjectRoleFor returns the principal's EFFECTIVE role on a specific
@@ -276,6 +285,9 @@ func ProjectsAccessible(t db.GroupTenancy) []string {
 //     confers at least read). Effective role = highest of those.
 //  3. No applicable grant → "" (invisible).
 //
+// Grants limited to environments are not counted: they depend on what the
+// request acts on, so request paths use CallerProjectRole.
+//
 // t.ProjectMemberships carries the already-resolved grants for this
 // principal (the DB layer flattens ProjectGrant rows + the inherit/
 // override + instance-role defaulting into m.Role before we get here),
@@ -285,28 +297,31 @@ func ProjectRoleFor(t db.GroupTenancy, project string) db.ProjectRole {
 		return db.ProjectRoleAdmin
 	}
 	best := db.ProjectRole("")
-	bestRank := 0
-	rank := func(r db.ProjectRole) int {
-		switch r {
-		case db.ProjectRoleAdmin:
-			return 3
-		case db.ProjectRoleEditor:
-			return 2
-		case db.ProjectRoleViewer:
-			return 1
-		}
-		return 0
-	}
 	for _, m := range t.ProjectMemberships {
-		if m.Project != project {
-			continue
-		}
-		if rk := rank(m.Role); rk > bestRank {
-			bestRank = rk
-			best = m.Role
+		if m.Project == project && len(m.Environments) == 0 {
+			best = higherRole(best, m.Role)
 		}
 	}
 	return best
+}
+
+func higherRole(a, b db.ProjectRole) db.ProjectRole {
+	if roleRank(b) > roleRank(a) {
+		return b
+	}
+	return a
+}
+
+func roleRank(r db.ProjectRole) int {
+	switch r {
+	case db.ProjectRoleAdmin:
+		return 3
+	case db.ProjectRoleEditor:
+		return 2
+	case db.ProjectRoleViewer:
+		return 1
+	}
+	return 0
 }
 
 // ErrPending is returned by the login flow when a user has been

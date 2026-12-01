@@ -46,7 +46,7 @@ func (h *SecretsHandler) List(w http.ResponseWriter, r *http.Request) {
 	env := r.URL.Query().Get("env")
 	ctx, cancel := secretsCtx(r)
 	defer cancel()
-	if !requireEnvScope(ctx, w, func(ctx context.Context) ([]string, error) {
+	if !requireEnvScope(ctx, w, chi.URLParam(r, "project"), func(ctx context.Context) ([]string, error) {
 		return h.Svc.ScopeTargets(ctx, chi.URLParam(r, "project"), chi.URLParam(r, "service"), env, "")
 	}) {
 		return
@@ -93,7 +93,7 @@ func (h *SecretsHandler) Set(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := secretsCtx(r)
 	defer cancel()
-	if !requireEnvScope(ctx, w, func(ctx context.Context) ([]string, error) {
+	if !requireEnvScope(ctx, w, chi.URLParam(r, "project"), func(ctx context.Context) ([]string, error) {
 		return h.Svc.ScopeTargets(ctx, chi.URLParam(r, "project"), chi.URLParam(r, "service"), req.Env, req.Key)
 	}) {
 		return

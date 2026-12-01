@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -87,6 +88,17 @@ func roleForAudit(role string) string {
 		return "(none/inherit)"
 	}
 	return role
+}
+
+// limitForAudit renders the environment limit a grant request asked for.
+func limitForAudit(envs *[]string) string {
+	switch {
+	case envs == nil:
+		return "environment limit unchanged"
+	case len(*envs) == 0:
+		return "every environment"
+	}
+	return "environments " + strings.Join(*envs, ", ")
 }
 
 // granteeForAudit names whichever principal a project grant points at.
@@ -190,12 +202,17 @@ type projectGrantSource struct {
 	// the grant inherits the user's instance role.
 	Role         db.ProjectRole `json:"role"`
 	RoleOverride db.ProjectRole `json:"roleOverride"`
+	// Environments the grant is limited to; empty is every environment.
+	Environments []string `json:"environments,omitempty"`
 }
 
 type projectAccess struct {
-	Project string               `json:"project"`
-	Role    db.ProjectRole       `json:"role"`
-	Sources []projectGrantSource `json:"sources"`
+	Project string `json:"project"`
+	// Role covers every environment; "" when the user reaches the project
+	// only through the Limited roles.
+	Role    db.ProjectRole         `json:"role"`
+	Limited []db.ProjectMembership `json:"limited,omitempty"`
+	Sources []projectGrantSource   `json:"sources"`
 }
 
 type userAccessResponse struct {
@@ -284,12 +301,19 @@ func (h *GrantsHandler) GetUserAccess(w http.ResponseWriter, r *http.Request) {
 		if exists != nil && !exists[m.Project] {
 			continue
 		}
+		if i, ok := byProject[m.Project]; ok {
+			out.Projects[i].Limited = append(out.Projects[i].Limited, m)
+			continue
+		}
 		byProject[m.Project] = len(out.Projects)
 		out.Projects = append(out.Projects, projectAccess{
 			Project: m.Project,
 			Role:    auth.ProjectRoleFor(tenancy, m.Project),
 			Sources: []projectGrantSource{},
 		})
+		if len(m.Environments) > 0 {
+			out.Projects[len(out.Projects)-1].Limited = []db.ProjectMembership{m}
+		}
 	}
 	for _, g := range access.Grants {
 		i, ok := byProject[g.Project]
@@ -301,7 +325,7 @@ func (h *GrantsHandler) GetUserAccess(w http.ResponseWriter, r *http.Request) {
 			src = accessSource{Via: "group", GroupID: g.GroupID, GroupName: g.GroupName}
 		}
 		out.Projects[i].Sources = append(out.Projects[i].Sources, projectGrantSource{
-			accessSource: src, Role: access.GrantRole(g), RoleOverride: g.RoleOverride,
+			accessSource: src, Role: access.GrantRole(g), RoleOverride: g.RoleOverride, Environments: g.Environments,
 		})
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -383,6 +407,9 @@ type addGrantBody struct {
 	UserID  string         `json:"userId,omitempty"`
 	GroupID string         `json:"groupId,omitempty"`
 	Role    db.ProjectRole `json:"role,omitempty"` // "" = inherit instance role
+	// Environments limits the grant. Absent keeps the limit an existing
+	// grant has; an empty list lifts it.
+	Environments *[]string `json:"environments,omitempty"`
 }
 
 // AddGrant upserts a project grant for a user XOR a group, with an
@@ -404,13 +431,21 @@ func (h *GrantsHandler) AddGrant(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid role (want admin|editor|viewer or empty to inherit)")
 		return
 	}
+	if body.Environments != nil {
+		envs, err := auth.GrantEnvironmentNames(*body.Environments)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		body.Environments = &envs
+	}
 	ctx, cancel := grantsCtx(r)
 	defer cancel()
 	project := chi.URLParam(r, "project")
 	if !h.requireProjectGrant(w, r, project, body.UserID, body.Role) {
 		return
 	}
-	id, err := h.DB.AddProjectGrant(ctx, project, body.UserID, body.GroupID, body.Role)
+	id, err := h.DB.SetProjectGrant(ctx, project, body.UserID, body.GroupID, body.Role, body.Environments)
 	if err != nil {
 		h.Logger.Error("add project grant", "project", project, "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal")
@@ -418,9 +453,13 @@ func (h *GrantsHandler) AddGrant(w http.ResponseWriter, r *http.Request) {
 	}
 	h.invalidateGrantee(ctx, body.UserID, body.GroupID, "project.grant.add", actingUserID(r))
 	h.auditGrant(ctx, "project.grant.add", "project",
-		fmt.Sprintf("granted %s access to project %q with role %q (grant id=%s)",
-			granteeForAudit(body.UserID, body.GroupID), project, roleForAudit(string(body.Role)), id))
-	writeJSON(w, http.StatusOK, map[string]any{"id": id})
+		fmt.Sprintf("granted %s access to project %q with role %q, %s (grant id=%s)",
+			granteeForAudit(body.UserID, body.GroupID), project, roleForAudit(string(body.Role)), limitForAudit(body.Environments), id))
+	resp := map[string]any{"id": id}
+	if body.Environments != nil {
+		resp["environments"] = *body.Environments
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 // requireProjectGrant applies the delegation rule on one project: a

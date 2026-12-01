@@ -15,17 +15,17 @@ import (
 	"kuso/server/internal/runs"
 )
 
-// requireEnvScope checks a request against a token limited to environments.
-// targets returns the env label of everything the request would act on,
-// found the same way the handler finds it. Call it before
-// requireProjectAccess, which refuses such a token until it has passed.
-// No-op for every other caller.
-func requireEnvScope(ctx context.Context, w http.ResponseWriter, targets func(context.Context) ([]string, error)) bool {
+// requireEnvScope checks a request against a caller limited to environments
+// of project, by token or by grant. targets returns the env label of
+// everything the request would act on, found the same way the handler finds
+// it. Call it before requireProjectAccess, which refuses such a caller
+// until it has passed. No-op for every other caller.
+func requireEnvScope(ctx context.Context, w http.ResponseWriter, project string, targets func(context.Context) ([]string, error)) bool {
 	claims, ok := auth.ClaimsFromContext(ctx)
 	if !ok {
 		return true
 	}
-	if err := checkEnvScope(ctx, claims, targets); err != nil {
+	if err := checkEnvScope(ctx, claims, project, targets); err != nil {
 		writeErr(w, http.StatusForbidden, "forbidden: "+err.Error())
 		return false
 	}
@@ -35,21 +35,33 @@ func requireEnvScope(ctx context.Context, w http.ResponseWriter, targets func(co
 // checkEnvScope is requireEnvScope for callers that hold claims but no
 // request context (WebSockets). A target that can't be resolved is refused
 // like one out of scope, so the answer says nothing about what exists.
-func checkEnvScope(ctx context.Context, claims *auth.Claims, targets func(context.Context) ([]string, error)) error {
-	if !claims.EnvLimited() {
+func checkEnvScope(ctx context.Context, claims *auth.Claims, project string, targets func(context.Context) ([]string, error)) error {
+	if !claims.EnvLimited(project) {
 		return nil
 	}
 	labels, err := targets(ctx)
-	if err == nil && claims.GrantEnvironments(labels...) {
+	if err != nil {
+		labels = nil
+	}
+	if claims.GrantEnvironments(project, labels...) || claims.EnvFallback(project) {
 		return nil
 	}
-	return fmt.Errorf("%w: the token has %s; name one of those environments, and nothing production uses may be affected", auth.ErrScope, claims.Scope)
+	return envScopeErr(claims, project)
 }
 
-// envLimited reports whether the caller's token is limited to environments.
-func envLimited(ctx context.Context) bool {
+func envScopeErr(claims *auth.Claims, project string) error {
+	why := auth.ErrEnvAccess
+	if claims.Scope.EnvLimited() {
+		why = auth.ErrScope
+	}
+	return fmt.Errorf("%w: %s; name one of those environments, and nothing production uses may be affected", why, claims.EnvLimitString(project))
+}
+
+// envConfined reports whether the caller acts on project only through the
+// environments it is limited to.
+func envConfined(ctx context.Context, project string) bool {
 	claims, _ := auth.ClaimsFromContext(ctx)
-	return claims.EnvLimited()
+	return claims.EnvConfined(project)
 }
 
 // envTarget is the targets func of a request that acts on one env.
@@ -117,7 +129,7 @@ func logTargets(k *kube.Client, homeNS string, b *builds.Service, rs *runs.Servi
 // the handler acts on exactly the env that was checked. e is nil for every
 // other caller: the handler keeps its own lookup.
 func scopedEnv(ctx context.Context, w http.ResponseWriter, k *kube.Client, homeNS, project, service, env string) (e *kube.KusoEnvironment, ok bool) {
-	ok = requireEnvScope(ctx, w, envTarget(func(ctx context.Context) (*kube.KusoEnvironment, error) {
+	ok = requireEnvScope(ctx, w, project, envTarget(func(ctx context.Context) (*kube.KusoEnvironment, error) {
 		if k == nil {
 			return nil, errors.New("no kube client")
 		}
@@ -129,6 +141,9 @@ func scopedEnv(ctx context.Context, w http.ResponseWriter, k *kube.Client, homeN
 		e, err = k.ResolveServiceEnv(ctx, ns, project, service, env)
 		return e, err
 	}))
+	if !envConfined(ctx, project) {
+		e = nil
+	}
 	return e, ok
 }
 
@@ -138,7 +153,8 @@ func scopedEnv(ctx context.Context, w http.ResponseWriter, k *kube.Client, homeN
 // env's label, whatever form the caller named it in. Other callers get their
 // own values back. An empty service reads the whole project's rows for env.
 func storedEnvFilter(ctx context.Context, w http.ResponseWriter, k *kube.Client, homeNS, project, service, env string) (svc, label string, ok bool) {
-	if !envLimited(ctx) {
+	claims, _ := auth.ClaimsFromContext(ctx)
+	if !claims.EnvLimited(project) {
 		return service, env, true
 	}
 	if service != "" {
@@ -146,12 +162,22 @@ func storedEnvFilter(ctx context.Context, w http.ResponseWriter, k *kube.Client,
 		if !ok {
 			return "", "", false
 		}
+		if e == nil {
+			return service, env, true
+		}
 		return kube.ServiceShort(project, e.Spec.Service), e.Labels[kube.LabelEnv], true
 	}
+	label = env
 	if n, ok := strings.CutPrefix(env, "pr-"); ok {
-		env = "preview-pr-" + n
+		label = "preview-pr-" + n
 	}
-	return "", env, requireEnvScope(ctx, w, envLabelTarget(k, homeNS, project, env))
+	if !requireEnvScope(ctx, w, project, envLabelTarget(k, homeNS, project, label)) {
+		return "", "", false
+	}
+	if !envConfined(ctx, project) {
+		label = env
+	}
+	return "", label, true
 }
 
 // envLabelTarget is the targets func of a request that acts on every env

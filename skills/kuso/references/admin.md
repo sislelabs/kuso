@@ -32,6 +32,7 @@ kuso env detected <p> <s>                         # env names the code/crash log
 kuso service restart <p> <s> [--env e]            # roll pods without a rebuild
 kuso run list <p> <s>                             # past one-shot runs
 kuso project grant add <p> --user u --role editor # per-project access
+kuso project member set <p> --user u --role editor --env staging   # only that environment (or non-production); --all-envs lifts it
 kuso notifications create discord|slack|webhook|… --url … [--events build.failed,…]
 kuso remote select <name>                         # switch between configured instances
 kuso migrate coolify --coolify-url … --coolify-token …   # dry-run unless --apply

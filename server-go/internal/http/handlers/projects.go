@@ -596,18 +596,9 @@ func (h *ProjectsHandler) filterProjectsForCaller(ctx context.Context, w http.Re
 		writeErr(w, http.StatusInternalServerError, "internal")
 		return nil, false
 	}
-	allowed := map[string]struct{}{}
-	for _, m := range tenancy.ProjectMemberships {
-		allowed[m.Project] = struct{}{}
-	}
 	filtered := all[:0]
 	for _, p := range all {
-		_, ok := allowed[p.Name]
-		// A scoped token of an instance admin has no membership rows.
-		if claims.Scope != nil {
-			ok = auth.CallerProjectRole(claims, tenancy, p.Name) != ""
-		}
-		if ok {
+		if auth.CallerProjectRole(claims, tenancy, p.Name) != "" {
 			filtered = append(filtered, p)
 		}
 	}
@@ -1969,7 +1960,7 @@ func (h *ProjectsHandler) GetEnv(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := projectCtx(r)
 	defer cancel()
 	project := chi.URLParam(r, "project")
-	if !requireEnvScope(ctx, w, serviceEnvTarget(h.Kube, h.Namespace, project, chi.URLParam(r, "service"), r.URL.Query().Get("env"))) {
+	if !requireEnvScope(ctx, w, project, serviceEnvTarget(h.Kube, h.Namespace, project, chi.URLParam(r, "service"), r.URL.Query().Get("env"))) {
 		return
 	}
 	// Editor-or-above may LIST env vars (they need the key names to set
@@ -1994,8 +1985,8 @@ func (h *ProjectsHandler) GetEnv(w http.ResponseWriter, r *http.Request) {
 	// &view=effective is the service's whole list as that environment
 	// reads it.
 	if envName := r.URL.Query().Get("env"); envName != "" && r.URL.Query().Get("view") == "effective" {
-		if envLimited(ctx) {
-			writeErr(w, http.StatusForbidden, "this token is limited to environments, and the full list holds values production shares; read the environment's own values without view=effective")
+		if envConfined(ctx, project) {
+			writeErr(w, http.StatusForbidden, "your access is limited to environments, and the full list holds values production shares; read the environment's own values without view=effective")
 			return
 		}
 		out, err = h.Svc.GetEnvForEnv(ctx, project, chi.URLParam(r, "service"), envName, reveal)
@@ -2190,7 +2181,7 @@ func (h *ProjectsHandler) CrashReport(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := projectCtx(r)
 	defer cancel()
 	project := chi.URLParam(r, "project")
-	if !requireEnvScope(ctx, w, serviceEnvTarget(h.Kube, h.Namespace, project, chi.URLParam(r, "service"), r.URL.Query().Get("env"))) {
+	if !requireEnvScope(ctx, w, project, serviceEnvTarget(h.Kube, h.Namespace, project, chi.URLParam(r, "service"), r.URL.Query().Get("env"))) {
 		return
 	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleViewer) {
@@ -2210,7 +2201,7 @@ func (h *ProjectsHandler) ListPods(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	project := chi.URLParam(r, "project")
 	service := chi.URLParam(r, "service")
-	if !requireEnvScope(ctx, w, serviceEnvTarget(h.Kube, h.Namespace, project, service, r.URL.Query().Get("env"))) {
+	if !requireEnvScope(ctx, w, project, serviceEnvTarget(h.Kube, h.Namespace, project, service, r.URL.Query().Get("env"))) {
 		return
 	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleViewer) {
@@ -2255,7 +2246,7 @@ func (h *ProjectsHandler) ListPodEvents(w http.ResponseWriter, r *http.Request) 
 	defer cancel()
 	project := chi.URLParam(r, "project")
 	service := chi.URLParam(r, "service")
-	if !requireEnvScope(ctx, w, serviceEnvTarget(h.Kube, h.Namespace, project, service, r.URL.Query().Get("env"))) {
+	if !requireEnvScope(ctx, w, project, serviceEnvTarget(h.Kube, h.Namespace, project, service, r.URL.Query().Get("env"))) {
 		return
 	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleViewer) {

@@ -110,15 +110,15 @@ func (h *ProjectsHandler) SetEnvScopedVar(w http.ResponseWriter, r *http.Request
 	ctx, cancel := projectCtx(r)
 	defer cancel()
 	project := chi.URLParam(r, "project")
-	if !requireEnvScope(ctx, w, envCRTarget(h.Kube, h.Namespace, project, projects.EnvCRName(project, chi.URLParam(r, "service"), chi.URLParam(r, "env")))) {
+	if !requireEnvScope(ctx, w, project, envCRTarget(h.Kube, h.Namespace, project, projects.EnvCRName(project, chi.URLParam(r, "service"), chi.URLParam(r, "env")))) {
 		return
 	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
 		return
 	}
 	// A reference can name another environment's Secret, or read this one's.
-	if envLimited(ctx) && (wire.SecretRef != nil || strings.Contains(wire.Value, "${{") || projects.HasEnvExpansion(wire.Value)) {
-		writeErr(w, http.StatusForbidden, "forbidden: a token limited to environments can set plain values only, not references")
+	if envConfined(ctx, project) && (wire.SecretRef != nil || strings.Contains(wire.Value, "${{") || projects.HasEnvExpansion(wire.Value)) {
+		writeErr(w, http.StatusForbidden, "forbidden: access limited to environments can set plain values only, not references")
 		return
 	}
 	// Mask-sentinel guard (defense in depth) — same invariant the bulk

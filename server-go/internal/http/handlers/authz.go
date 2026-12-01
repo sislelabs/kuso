@@ -353,7 +353,11 @@ func requireProjectAccess(
 	}
 	role := auth.CallerProjectRole(claims, tenancy, project)
 	if role == "" {
-		writeErr(w, http.StatusForbidden, "forbidden")
+		msg := "forbidden"
+		if claims.EnvLimited(project) && claims.Scope == nil {
+			msg += ": " + auth.ErrEnvAccess.Error() + ": " + claims.EnvLimitString(project) + ", and this isn't limited to one of them"
+		}
+		writeErr(w, http.StatusForbidden, msg)
 		return false
 	}
 	if !roleAtLeast(role, minRole) {

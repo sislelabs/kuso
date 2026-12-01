@@ -48,6 +48,7 @@ var inviteCreateCmd = &cobra.Command{
 	Args:  cobra.NoArgs,
 	Example: `  kuso invite create --role editor --expires-in 168h
   kuso invite create --project shop:editor --project blog:viewer
+  kuso invite create --project shop:editor@staging,qa
   kuso invite create --group <groupId> --max-uses 5 --expires-in 720h --note 'design team'`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
@@ -83,6 +84,12 @@ var inviteCreateCmd = &cobra.Command{
 		if err := json.Unmarshal(resp.Body(), &data); err != nil {
 			return fmt.Errorf("decode response: %w", err)
 		}
+		if err := checkInviteLimits(projects, data.Invite); err != nil {
+			if rresp, rerr := api.RevokeInvite(asString(data.Invite["id"])); checkRespErr(rresp, rerr) != nil {
+				return fmt.Errorf("%w; revoke invite %s", err, asString(data.Invite["id"]))
+			}
+			return fmt.Errorf("%w; the invite was revoked", err)
+		}
 		fmt.Printf("invite %s created\n\n", asString(data.Invite["id"]))
 		fmt.Println(data.URL)
 		fmt.Fprintln(os.Stderr, "\nThe link is shown once; `kuso invite list` doesn't repeat it.")
@@ -90,17 +97,41 @@ var inviteCreateCmd = &cobra.Command{
 	},
 }
 
-// parseInviteProjects reads --project values: "shop" or "shop:viewer".
+// parseInviteProjects reads --project values: "shop", "shop:viewer" or
+// "shop:viewer@staging,qa".
 func parseInviteProjects(specs []string) ([]kusoApi.InviteProject, error) {
 	var out []kusoApi.InviteProject
 	for _, s := range specs {
-		name, role, _ := strings.Cut(s, ":")
-		if name == "" || (role != "" && role != "admin" && role != "editor" && role != "viewer") {
-			return nil, fmt.Errorf("invalid --project %q (want <project> or <project>:admin|editor|viewer)", s)
+		spec, limit, limited := strings.Cut(s, "@")
+		name, role, _ := strings.Cut(spec, ":")
+		var envs []string
+		if limited {
+			envs = strings.Split(limit, ",")
 		}
-		out = append(out, kusoApi.InviteProject{Project: name, Role: role})
+		if name == "" || (role != "" && role != "admin" && role != "editor" && role != "viewer") {
+			return nil, fmt.Errorf("invalid --project %q (want <project>[:admin|editor|viewer][@env,env])", s)
+		}
+		out = append(out, kusoApi.InviteProject{Project: name, Role: role, Environments: envs})
 	}
 	return out, nil
+}
+
+// checkInviteLimits catches a server from before environment limits, which
+// would invite to every environment.
+func checkInviteLimits(asked []kusoApi.InviteProject, invite map[string]any) error {
+	got := map[string]bool{}
+	list, _ := invite["projects"].([]any)
+	for _, p := range list {
+		m, _ := p.(map[string]any)
+		envs, _ := m["environments"].([]any)
+		got[asString(m["project"])] = len(envs) > 0
+	}
+	for _, p := range asked {
+		if len(p.Environments) > 0 && !got[p.Project] {
+			return fmt.Errorf("the server is too old to limit project %s to environments; upgrade it", p.Project)
+		}
+	}
+	return nil
 }
 
 var inviteListCmd = &cobra.Command{
@@ -210,7 +241,7 @@ func init() {
 	inviteCreateCmd.Flags().StringVar(&inviteCreateExpiresIn, "expires-in", "", "expiry duration, e.g. 168h (7d); required if --max-uses > 1")
 	inviteCreateCmd.Flags().IntVar(&inviteCreateMaxUses, "max-uses", 0, "max redemptions (default 1)")
 	inviteCreateCmd.Flags().StringVar(&inviteCreateNote, "note", "", "free-text note")
-	inviteCreateCmd.Flags().StringArrayVar(&inviteCreateProjects, "project", nil, "`project[:role]` the invitee can open (repeat per project)")
+	inviteCreateCmd.Flags().StringArrayVar(&inviteCreateProjects, "project", nil, "`project[:role][@env,env]` the invitee can open, on every environment or only those (repeat per project)")
 
 	inviteListCmd.Flags().StringVarP(&outputFormat, "output", "o", "table", "output format: table|json")
 

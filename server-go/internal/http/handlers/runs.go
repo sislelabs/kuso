@@ -66,7 +66,7 @@ func (h *RunsHandler) List(w http.ResponseWriter, r *http.Request) {
 	resolve := func(ctx context.Context) (*kube.KusoEnvironment, error) {
 		return h.Svc.ResolveEnv(ctx, project, service, envName)
 	}
-	if !requireEnvScope(ctx, w, envTarget(resolve)) {
+	if !requireEnvScope(ctx, w, project, envTarget(resolve)) {
 		return
 	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleViewer) {
@@ -77,7 +77,7 @@ func (h *RunsHandler) List(w http.ResponseWriter, r *http.Request) {
 	}
 	var out []kube.KusoRun
 	var err error
-	if envName == "" && !envLimited(ctx) {
+	if envName == "" && !envConfined(ctx, project) {
 		out, err = h.Svc.List(ctx, project, service)
 	} else {
 		var env *kube.KusoEnvironment
@@ -183,12 +183,12 @@ func (h *RunsHandler) Create(w http.ResponseWriter, r *http.Request) {
 	project := chi.URLParam(r, "project")
 	service := chi.URLParam(r, "service")
 	req.Environment = chi.URLParam(r, "env")
-	if !requireEnvScope(ctx, w, envTarget(func(ctx context.Context) (*kube.KusoEnvironment, error) {
+	if !requireEnvScope(ctx, w, project, envTarget(func(ctx context.Context) (*kube.KusoEnvironment, error) {
 		return h.Svc.ResolveEnv(ctx, project, service, req.Environment)
 	})) {
 		return
 	}
-	req.Isolated = envLimited(ctx)
+	req.Isolated = envConfined(ctx, project)
 	// Triggering a run executes an ARBITRARY command inside the env's pod
 	// with the service's full env (DATABASE_URL, secrets) — equivalent to
 	// a pod shell, so it's ADMIN-ONLY in role-system v2 (an editor could
@@ -242,7 +242,7 @@ func (h *RunsHandler) Get(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := runsCtx(r)
 	defer cancel()
 	project := chi.URLParam(r, "project")
-	if !requireEnvScope(ctx, w, envTarget(func(ctx context.Context) (*kube.KusoEnvironment, error) {
+	if !requireEnvScope(ctx, w, project, envTarget(func(ctx context.Context) (*kube.KusoEnvironment, error) {
 		return h.Svc.RunEnv(ctx, project, chi.URLParam(r, "run"))
 	})) {
 		return
@@ -263,7 +263,7 @@ func (h *RunsHandler) Cancel(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := runsCtx(r)
 	defer cancel()
 	project := chi.URLParam(r, "project")
-	if !requireEnvScope(ctx, w, envTarget(func(ctx context.Context) (*kube.KusoEnvironment, error) {
+	if !requireEnvScope(ctx, w, project, envTarget(func(ctx context.Context) (*kube.KusoEnvironment, error) {
 		return h.Svc.RunEnv(ctx, project, chi.URLParam(r, "run"))
 	})) {
 		return
@@ -293,7 +293,7 @@ func (h *RunsHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := runsCtx(r)
 	defer cancel()
 	project := chi.URLParam(r, "project")
-	if !requireEnvScope(ctx, w, envTarget(func(ctx context.Context) (*kube.KusoEnvironment, error) {
+	if !requireEnvScope(ctx, w, project, envTarget(func(ctx context.Context) (*kube.KusoEnvironment, error) {
 		return h.Svc.RunEnv(ctx, project, chi.URLParam(r, "run"))
 	})) {
 		return
