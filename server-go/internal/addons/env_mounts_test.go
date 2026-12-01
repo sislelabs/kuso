@@ -190,6 +190,41 @@ func TestRepairLevelsWhatACrashLeft(t *testing.T) {
 	}
 }
 
+// Nor does an environment with addons of its own go without its copy.
+func TestRepairCopiesANewAddonForItsOwnEnvs(t *testing.T) {
+	s, srv := mountsFixture(t, 1)
+	srv.Put(testCRDs+"kusoenvironments", map[string]any{
+		"apiVersion": "application.kuso.sislelabs.com/v1alpha1", "kind": "KusoEnvironment",
+		"metadata": map[string]any{"name": "big-s0-staging", "namespace": "kuso", "labels": map[string]any{kube.LabelProject: "big", kube.LabelService: "s0", kube.LabelEnv: "staging"},
+			"annotations": map[string]any{AnnotationOwnAddons: "true"}},
+		"spec": map[string]any{"project": "big", "service": "big-s0", "kind": "custom"},
+	})
+	ctx := context.Background()
+	var copied []string
+	fail := true
+	s.CloneForEnv = func(_ context.Context, _, scope string, kinds []string) error {
+		if fail {
+			return errors.New("the apiserver is down")
+		}
+		copied = append(copied, scope+":"+strings.Join(kinds, ","))
+		return nil
+	}
+	if _, err := s.Add(ctx, "big", CreateAddonRequest{Name: "cache", Kind: "redis"}); !errors.Is(err, ErrEnvRefresh) {
+		t.Fatalf("err = %v, want ErrEnvRefresh", err)
+	}
+	fail = false
+	s.repairMounts(ctx, time.Now().Add(time.Hour))
+	if !slices.Equal(copied, []string{"staging:redis"}) {
+		t.Errorf("copied %v", copied)
+	}
+	if n := mounting(t, s, "big-cache-conn"); n != 1 {
+		t.Errorf("%d envs mount the new addon, want production alone", n)
+	}
+	if m := owedMounts(t, s); m != nil {
+		t.Errorf("marker left behind: %+v", m)
+	}
+}
+
 // A repair of a deleted addon's subscriptions leaves one re-added under the
 // name alone.
 func TestRepairKeepsSubscriptionsOfAnAddonThatExistsAgain(t *testing.T) {

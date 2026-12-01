@@ -36,6 +36,11 @@ type pendingMounts struct {
 	Attempts int       `json:"attempts,omitempty"`
 	// Unsubscribe names deleted addons (short) services may still list.
 	Unsubscribe []string `json:"unsubscribe,omitempty"`
+	// Added names new addons (short) that environments with addons of their
+	// own may still lack a copy of.
+	Added []string `json:"added,omitempty"`
+	// carried: it also names what an earlier change still owes.
+	carried bool
 }
 
 func readPendingMounts(p *kube.KusoProject) *pendingMounts {
@@ -53,10 +58,18 @@ func (m *pendingMounts) nextTry() time.Time {
 // oweMounts records that project's envs are about to lag its addons. nil for
 // a project that has no CR.
 func (s *Service) oweMounts(ctx context.Context, project string, unsubscribe ...string) (*pendingMounts, error) {
-	m := &pendingMounts{ID: uuid.NewString(), At: time.Now().UTC(), Unsubscribe: unsubscribe}
+	return s.owe(ctx, project, pendingMounts{Unsubscribe: unsubscribe})
+}
+
+func (s *Service) owe(ctx context.Context, project string, more pendingMounts) (*pendingMounts, error) {
+	m := &pendingMounts{ID: uuid.NewString(), At: time.Now().UTC()}
 	_, err := s.Kube.UpdateKusoProjectWithRetry(ctx, s.Namespace, project, func(p *kube.KusoProject) error {
+		m.carried = false
+		m.Unsubscribe, m.Added = more.Unsubscribe, more.Added
 		if cur := readPendingMounts(p); cur != nil {
-			m.Unsubscribe = append(slices.Clone(unsubscribe), cur.Unsubscribe...)
+			m.Unsubscribe = append(slices.Clone(m.Unsubscribe), cur.Unsubscribe...)
+			m.Added = append(slices.Clone(m.Added), cur.Added...)
+			m.carried = len(cur.Unsubscribe)+len(cur.Added) > 0
 		}
 		return m.store(p)
 	})
@@ -117,7 +130,9 @@ func (s *Service) settleMounts(ctx context.Context, project string, m *pendingMo
 		wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mountsBudget)
 		defer cancel()
 		if err = level(wctx); err == nil {
-			s.clearMounts(wctx, project, m)
+			if m == nil || !m.carried {
+				s.clearMounts(wctx, project, m)
+			}
 		} else if ctx.Err() != nil {
 			slog.WarnContext(wctx, "addon mounts: envs still lag the project's addons; the repair loop will retry", "project", project, "err", err)
 		}
@@ -162,7 +177,7 @@ func (s *Service) repairMounts(ctx context.Context, now time.Time) {
 			continue
 		}
 		rctx, cancel := context.WithTimeout(ctx, mountsBudget)
-		err := s.levelMounts(rctx, p.Name, m.Unsubscribe)
+		err := s.levelMounts(rctx, p.Name, m)
 		cancel()
 		if err != nil {
 			slog.WarnContext(ctx, "addon mounts repair: envs still lag the project's addons", "project", p.Name, "attempts", m.Attempts, "err", err)
@@ -178,12 +193,13 @@ func (s *Service) repairMounts(ctx context.Context, now time.Time) {
 	}
 }
 
-// levelMounts unsubscribes what still lists the addons in gone, unless they
-// exist again, and refreshes every env of the project.
-func (s *Service) levelMounts(ctx context.Context, project string, gone []string) error {
+// levelMounts unsubscribes what still lists a deleted addon, unless it exists
+// again, takes the steps of Add for a new one, and refreshes every env of the
+// project.
+func (s *Service) levelMounts(ctx context.Context, project string, m *pendingMounts) error {
 	var errs []error
 	ns := s.nsFor(ctx, project)
-	for _, short := range gone {
+	for _, short := range m.Unsubscribe {
 		a, err := s.Kube.GetKusoAddon(ctx, ns, addonCRName(project, short))
 		switch {
 		case err == nil && a.DeletionTimestamp == nil:
@@ -193,6 +209,21 @@ func (s *Service) levelMounts(ctx context.Context, project string, gone []string
 			continue
 		}
 		errs = append(errs, s.unsubscribeFromAddon(ctx, ns, project, short))
+	}
+	for _, short := range m.Added {
+		a, err := s.Kube.GetKusoAddon(ctx, ns, addonCRName(project, short))
+		if apierrors.IsNotFound(err) {
+			continue
+		}
+		if err == nil && a.AutoMounts() && a.DeletionTimestamp == nil {
+			if a, err = s.holdIfRaced(ctx, ns, project, a); err == nil {
+				err = s.cloneForOwnEnvs(ctx, ns, project, a)
+			}
+		}
+		if err != nil {
+			// Not mounted before it is known where it belongs.
+			return errors.Join(append(errs, err)...)
+		}
 	}
 	return errors.Join(append(errs, s.RefreshEnvSecrets(ctx, project))...)
 }
