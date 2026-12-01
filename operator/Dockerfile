@@ -1,4 +1,24 @@
-# Build the manager binary
+# helm-operator built from the same upstream commit as the base image below,
+# with operator/patches applied. A bump changes HELM_OPERATOR_COMMIT and both
+# FROM/version lines; a patch that no longer applies fails the build.
+FROM --platform=$BUILDPLATFORM golang:1.26.11-bookworm AS build
+ARG TARGETARCH
+ENV HELM_OPERATOR_VERSION=v1.42.3 \
+    HELM_OPERATOR_COMMIT=2016cae87253bef07444dd47c463bdbb27c44c48 \
+    KUBERNETES_VERSION=v1.33.1 \
+    GOTOOLCHAIN=local GOFLAGS=-mod=readonly CGO_ENABLED=0
+WORKDIR /src
+RUN git init -q . && \
+    git fetch -q --depth 1 https://github.com/operator-framework/operator-sdk.git "$HELM_OPERATOR_COMMIT" && \
+    git checkout -q FETCH_HEAD && \
+    go mod download
+COPY patches /patches
+RUN git apply --check /patches/*.patch && git apply /patches/*.patch && \
+    V=github.com/operator-framework/operator-sdk/internal/version && \
+    GOOS=linux GOARCH="$TARGETARCH" go build -trimpath -tags=containers_image_openpgp \
+      -ldflags "-s -w -X $V.Version=$HELM_OPERATOR_VERSION -X $V.GitVersion=$HELM_OPERATOR_VERSION-kuso -X $V.GitCommit=$HELM_OPERATOR_COMMIT -X $V.KubernetesVersion=$KUBERNETES_VERSION -X $V.ImageVersion=$HELM_OPERATOR_VERSION" \
+      -o /helm-operator ./cmd/helm-operator
+
 FROM quay.io/operator-framework/helm-operator:v1.42.3
 
 # Annotate the image so GitHub auto-links the published package back to
@@ -9,6 +29,7 @@ LABEL org.opencontainers.image.description="kuso operator — helm-operator with
 LABEL org.opencontainers.image.licenses="AGPL-3.0"
 
 ENV HOME=/opt/helm
+COPY --from=build /helm-operator /usr/local/bin/helm-operator
 COPY watches.yaml ${HOME}/watches.yaml
 COPY helm-charts  ${HOME}/helm-charts
 WORKDIR ${HOME}

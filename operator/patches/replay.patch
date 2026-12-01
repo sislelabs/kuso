@@ -1,0 +1,34 @@
+helm-operator reconciles every CR once when it starts. Two changes keep that
+replay from holding up the edits people make meanwhile:
+
+- the priority workqueue, so a changed CR goes ahead of the initial list;
+- no OpenAPI validation in the dry run that looks for drift. Against any
+  supported apiserver the validator only downloads and decodes the schema of
+  every API group in the manifest and then validates nothing: 3/4 of the CPU
+  of a reconcile. Real installs and upgrades keep it.
+
+Measured with the kuso charts: 0.40 to 0.05 CPU-s per environment, 0.53 to
+0.10 per addon.
+
+--- a/internal/cmd/helm-operator/run/cmd.go
++++ b/internal/cmd/helm-operator/run/cmd.go
+@@ -150,6 +150,9 @@
+ 		os.Exit(1)
+ 	}
+
++	priorityQueue := true
++	options.Controller.UsePriorityQueue = &priorityQueue
++
+ 	configureWatchNamespaces(&options, log)
+ 	err = configureSelectors(&options, ws, options.Scheme)
+ 	if err != nil {
+--- a/internal/helm/release/manager.go
++++ b/internal/helm/release/manager.go
+@@ -162,6 +162,7 @@
+ 	upgrade.Namespace = namespace
+ 	upgrade.DryRun = true
+ 	upgrade.DryRunOption = m.dryRunOption
++	upgrade.DisableOpenAPIValidation = true
+ 	return upgrade.Run(name, chart, values)
+ }
+

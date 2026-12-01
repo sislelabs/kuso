@@ -25,9 +25,10 @@
 # Restart replay: helm-operator reconciles every watched CR once when it
 # starts (initial informer list), so every operator restart, including
 # every `kuso upgrade`, re-renders the whole fleet. There is no flag to
-# skip it. What keeps it bounded is the worker count and CPU above, plus
-# periods long enough that steady-state resync isn't already saturating
-# the operator when a replay lands on top of it.
+# skip it. operator/patches makes one reconcile about a fifth as expensive
+# and lets a CR somebody changes go ahead of the replay; the worker count
+# and CPU above, and periods long enough that steady-state resync isn't
+# already saturating the operator, do the rest.
 #
 # Helm release history: measured on v1.42, only the newest revision
 # Secret survives an upgrade (the revision number keeps counting), so
