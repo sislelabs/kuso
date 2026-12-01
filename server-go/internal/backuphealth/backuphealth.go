@@ -40,13 +40,12 @@ const (
 	secretName  = "kuso-postgres-backup"
 	cronJobName = "kuso-postgres-backup"
 	jobLabel    = "app.kubernetes.io/name=kuso-postgres-backup"
-	// StaleAfter: the CronJob runs daily (03:00 UTC); if the newest
-	// success is older than this we flag stale. Sized to tolerate one
-	// missed run plus a few hours of slack before crying wolf — a
-	// tighter window would show a false "backups stale" banner for most
-	// of every day, which trains operators to ignore the one signal
-	// that matters. Was 3h when the CronJob ran hourly.
+	// StaleAfter: one missed daily run plus a few hours of slack. A tighter
+	// window would show a false "backups stale" banner for most of every
+	// day, which trains operators to ignore the one signal that matters.
+	// The CronJob's own schedule, when it was changed, decides instead.
 	StaleAfter = 50 * time.Hour
+	staleSlack = 2 * time.Hour
 )
 
 // Status is the verdict the UI banner + watcher consume.
@@ -158,11 +157,11 @@ func Compute(ctx context.Context, kc *kube.Client, namespace string) Status {
 		if !failure.IsZero() {
 			s.LastFailureAt = failure.UTC().Format(time.RFC3339)
 		}
-		s.Stale = success.IsZero() || time.Since(success) > StaleAfter
+		s.Stale = success.IsZero() || time.Since(success) > staleAfter(s.Schedule, success, staleSlack, StaleAfter)
 	} else if !cronSuccess.IsZero() {
 		// Job list unreadable but the CronJob status is enough to judge.
 		s.LastSuccessAt = cronSuccess.UTC().Format(time.RFC3339)
-		s.Stale = time.Since(cronSuccess) > StaleAfter
+		s.Stale = time.Since(cronSuccess) > staleAfter(s.Schedule, cronSuccess, staleSlack, StaleAfter)
 	} else {
 		s.Stale = true // fail-safe: can't read → don't claim healthy
 		s.Indeterminate = true
@@ -274,8 +273,9 @@ type AddonBackupStatus struct {
 	LastScheduleAt string `json:"lastScheduleAt,omitempty"`
 	Healthy        bool   `json:"healthy"`
 	// Unprotected: a database addon whose data has no backup yet — no
-	// schedule on a postgres/mysql/mongodb addon kuso can dump, or an
-	// instance tenant created after the instance's last good run. Healthy
+	// schedule on a postgres/mysql/mongodb addon kuso can dump, a schedule
+	// whose first run is still to come, or an instance tenant created after
+	// the instance's last good run. Healthy
 	// stays true (nothing to page on), but surfaces must not call it ok.
 	Unprotected bool `json:"unprotected,omitempty"`
 	// Unsupported: a stateful addon whose kind kuso has no backup producer
@@ -469,6 +469,7 @@ func ComputeAddons(ctx context.Context, kc *kube.Client, namespace string) ([]Ad
 				st.LastSuccessAt = v.lastSuccess.UTC().Format(time.RFC3339)
 			}
 			st.Healthy = st.SecretPresent && v.problem == ""
+			st.Unprotected = !v.everSucceeded
 			cronProblem = v.problem
 		case cerr == nil:
 			// Eligible but not rendered → operator hasn't reconciled
@@ -487,6 +488,8 @@ func ComputeAddons(ctx context.Context, kc *kube.Client, namespace string) ([]Ad
 			st.Detail = cronProblem
 		case !st.Healthy:
 			st.Detail = "last scheduled run has not succeeded"
+		case st.Unprotected:
+			st.Detail = "pending first backup"
 		}
 		out = append(out, st)
 	}
@@ -1062,6 +1065,7 @@ const (
 	// run (14d) plus a couple days of slack before flagging — a single
 	// skipped Sunday isn't an emergency, two in a row is.
 	registryGCStaleAfter = 16 * 24 * time.Hour
+	registryGCSlack      = 48 * time.Hour
 )
 
 // RegistryGC computes the registry-GC verdict from the GC CronJob + its
@@ -1111,12 +1115,13 @@ func RegistryGC(ctx context.Context, kc *kube.Client, namespace string) Registry
 		// then lapsed. So: stale iff there's a success that's now old,
 		// OR there's a failure but no success, OR the CronJob has existed
 		// past the stale window without ever succeeding.
+		lapsed := staleAfter(s.Schedule, time.Now(), registryGCSlack, registryGCStaleAfter)
 		switch {
 		case !success.IsZero():
-			s.Stale = time.Since(success) > registryGCStaleAfter
+			s.Stale = time.Since(success) > lapsed
 		case !failure.IsZero():
 			s.Stale = true // failing with no success ever
-		case !cronCreated.IsZero() && time.Since(cronCreated) > registryGCStaleAfter:
+		case !cronCreated.IsZero() && time.Since(cronCreated) > lapsed:
 			s.Stale = true // had its chances, never succeeded
 		default:
 			s.Stale = false // never run yet — warming up
