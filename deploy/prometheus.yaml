@@ -173,6 +173,10 @@ spec:
   template:
     metadata:
       labels: { app.kubernetes.io/name: kuso-prometheus }
+      annotations:
+        # Prometheus never rereads its config, so a changed one has to
+        # restart it. platformdrift's TestConfigRestartsItsReaders prints it.
+        kuso.sislelabs.com/config-sha: "b2829fb5ef88f49d"
     spec:
       serviceAccountName: kuso-prometheus
       containers:
@@ -185,8 +189,8 @@ spec:
             # The TSDB sits on an emptyDir, i.e. the node's disk: cap it.
             - --storage.tsdb.retention.size=2GB
             - --web.listen-address=:9090
-            # No --web.enable-lifecycle: nothing calls /-/reload (install.sh
-            # restarts the pod), and it also exposes an unauthenticated
+            # No --web.enable-lifecycle: nothing calls /-/reload (the
+            # config-sha annotation restarts the pod), and it also exposes an unauthenticated
             # POST /-/quit to anything that can reach :9090 — including
             # Dockerfile RUN steps in the buildkitd pod.
           ports:
