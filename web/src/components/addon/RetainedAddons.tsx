@@ -57,7 +57,12 @@ function RetainedRow({ project, item, onDone }: { project: string; item: Retaine
             {item.deletedAt ? ` · deleted ${relativeTime(item.deletedAt)}` : ""}
           </span>
         </div>
-        {!asking && (
+        {item.needsKind && (
+          <span className="text-xs text-[var(--text-tertiary)]">
+            Its connection Secret is gone: kuso project addon reattach {project} {item.name} --kind … --version …
+          </span>
+        )}
+        {!asking && !item.needsKind && (
           <Button size="sm" variant="outline" onClick={() => setAsking(true)}>
             Bring back…
           </Button>

@@ -555,9 +555,8 @@ func (k *KusoClient) ResyncInstanceAddon(project, addon string) (*resty.Response
 	return k.client.Post("/api/projects/" + esc(project) + "/addons/" + esc(addon) + "/resync-instance")
 }
 
-// RepairAddonPassword fixes the helm-chart password drift bug by
-// ALTERing the postgres user inside the running pod to match the
-// current conn secret value.
+// RepairAddonPassword puts back an addon's lost Secrets and sets its
+// datastore to the password they hold.
 func (k *KusoClient) RepairAddonPassword(project, addon string) (*resty.Response, error) {
 	return k.client.Post("/api/projects/" + esc(project) + "/addons/" + esc(addon) + "/repair-password")
 }

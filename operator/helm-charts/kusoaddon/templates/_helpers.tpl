@@ -594,7 +594,7 @@ a password nothing matches. Empty without appRole.
 {{- if and $existing $existing.data (index $existing.data "ADMIN_PASSWORD") -}}
 {{- index $existing.data "ADMIN_PASSWORD" | b64dec -}}
 {{- else if $sts -}}
-{{- fail (printf "kusoaddon %s/%s: appRole is set but %s-admin is missing on an existing StatefulSet; appRole can only be set when the addon is created" $root.Release.Namespace $name $name) -}}
+{{- fail (include "kusoaddon.lostSecret" (list $root (printf "%s-admin" $name))) -}}
 {{- else -}}
 {{- randAlphaNum 32 -}}
 {{- end -}}
@@ -620,6 +620,27 @@ postgres:{{ .Values.version | default "16" }}
 
 {{- define "kusoaddon.variantExtension" -}}
 {{- get (dict "pgvector" "vector" "postgis" "postgis") (.Values.variant | default "") -}}
+{{- end -}}
+
+{{- /*
+kusoaddon.lostSecret: what to tell somebody whose addon lost a generated
+Secret (call with (list $ <secret>)). Its value is in use by the running
+datastore, so rendering a new one would lock everybody out; kuso-server puts
+the old one back.
+*/ -}}
+{{- define "kusoaddon.lostSecret" -}}
+{{- $root := index . 0 -}}
+{{- $project := $root.Values.project | default "" -}}
+{{- printf "Secret %s/%s is missing and its value can't be generated again. kuso puts it back by itself; to do it now run: kuso project addon repair-password %s %s" $root.Release.Namespace (index . 1) $project (trimPrefix (printf "%s-" $project) $root.Release.Name) -}}
+{{- end -}}
+
+{{- /* kusoaddon.keptSecret fails the render when an addon that is running
+       has lost a generated Secret: (list $ <fullname> <secret>). */ -}}
+{{- define "kusoaddon.keptSecret" -}}
+{{- $root := index . 0 -}}
+{{- if and (lookup "apps/v1" "StatefulSet" $root.Release.Namespace (index . 1)) (not (lookup "v1" "Secret" $root.Release.Namespace (index . 2))) -}}
+{{- fail (include "kusoaddon.lostSecret" (list $root (index . 2))) -}}
+{{- end -}}
 {{- end -}}
 
 {{- /* kusoaddon.adminSecret renders <fullname>-admin: (list $ <fullname> <user> <password>). */ -}}

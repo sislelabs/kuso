@@ -256,10 +256,8 @@ func (h *AddonsHandler) DisablePublicTCP(w http.ResponseWriter, r *http.Request)
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// RepairPassword resyncs the running postgres user's password to
-// match the conn secret. Use after the chart's password-reuse
-// lookup raced and generated a fresh random while pgdata was
-// locked to the old one.
+// RepairPassword puts back an addon's lost Secrets and sets its datastore
+// to the password they hold.
 func (h *AddonsHandler) RepairPassword(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := addonsCtx(r)
 	defer cancel()
@@ -269,11 +267,12 @@ func (h *AddonsHandler) RepairPassword(w http.ResponseWriter, r *http.Request) {
 	if !h.requireAddonOwned(ctx, w, chi.URLParam(r, "project"), chi.URLParam(r, "addon")) {
 		return
 	}
-	if err := h.Svc.RepairPassword(ctx, chi.URLParam(r, "project"), chi.URLParam(r, "addon")); err != nil {
+	res, err := h.Svc.Repair(ctx, chi.URLParam(r, "project"), chi.URLParam(r, "addon"))
+	if err != nil {
 		h.fail(w, "repair addon password", err)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	writeJSON(w, http.StatusOK, res)
 }
 
 // ResyncInstance re-provisions the per-project DB on a shared

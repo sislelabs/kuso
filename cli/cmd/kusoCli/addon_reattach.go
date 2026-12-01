@@ -20,10 +20,13 @@ type retainedAddon struct {
 	Volumes      []string `json:"volumes"`
 	NeedsAdmin   bool     `json:"needsAdmin"`
 	NeedsVersion bool     `json:"needsVersion"`
+	NeedsKind    bool     `json:"needsKind,omitempty"`
 }
 
 func (r retainedAddon) note() string {
 	switch {
+	case r.NeedsKind:
+		return "instance admin, with --kind and --version (its connection Secret is gone)"
 	case r.NeedsVersion:
 		return "instance admin, with --version"
 	case r.NeedsAdmin:
