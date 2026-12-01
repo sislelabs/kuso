@@ -203,7 +203,7 @@ function NewRunComposer({ project, service, env }: { project: string; service: s
         />
         <FieldError {...f.error("command")} />
         <p id="run-command-hint" className="mt-1 text-xs text-[var(--text-secondary)]">
-          Runs with {env}&apos;s variables and data.
+          Runs with {env}&apos;s variables, against its databases. The service&apos;s own volumes aren&apos;t mounted.
         </p>
         <CommandPreview value={cmd} />
       </div>
@@ -352,14 +352,6 @@ function RunRow({
                 <>
                   {" · "}
                   <span>{triggerLabel(run)}</span>
-                </>
-              )}
-              {(run.spec.env?.length ?? 0) > 0 && (
-                <>
-                  {" · "}
-                  <span title={(run.spec.env ?? []).map((e) => `${e.name}=${e.value}`).join(" ")}>
-                    {run.spec.env!.length} env override{run.spec.env!.length === 1 ? "" : "s"}
-                  </span>
                 </>
               )}
             </div>

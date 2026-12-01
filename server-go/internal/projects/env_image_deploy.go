@@ -170,6 +170,8 @@ type deployOpts struct {
 	own bool
 	// build names the kuso build the image came from.
 	build string
+	// from is the environment a promotion takes it from.
+	from string
 	// rollback: the vulnerability gate never keeps an env on a broken image.
 	rollback bool
 }
@@ -258,7 +260,7 @@ func (s *Service) deployImage(ctx context.Context, project string, svc *kube.Kus
 	if !hook && s.Promotions != nil {
 		s.Promotions.FollowImage(ctx, cur, img, opts.build)
 	}
-	s.recordEnvImage(ctx, scope, project, cur, group, before, img)
+	s.recordEnvImage(ctx, scope, project, cur, group, before, opts.from, img)
 	return out, nil
 }
 
@@ -296,8 +298,8 @@ func (s *Service) FollowServiceImage(ctx context.Context, project, service, env 
 	return out, nil
 }
 
-func (s *Service) recordEnvImage(ctx context.Context, scope *revisionScope, project string, cur *kube.KusoEnvironment, group, before string, img kube.KusoImage) {
-	snap := revisionSnapshot{Op: revOpEnvImage, Image: &kube.KusoImage{Repository: img.Repository, Tag: img.Tag, Digest: img.Digest, DigestRef: img.DigestRef}}
+func (s *Service) recordEnvImage(ctx context.Context, scope *revisionScope, project string, cur *kube.KusoEnvironment, group, before, from string, img kube.KusoImage) {
+	snap := revisionSnapshot{Op: revOpEnvImage, From: from, Image: &kube.KusoImage{Repository: img.Repository, Tag: img.Tag, Digest: img.Digest, DigestRef: img.DigestRef}}
 	if svcPrefix := cur.Spec.Service + "-"; strings.HasPrefix(cur.Name, svcPrefix) {
 		snap.Service = strings.TrimPrefix(cur.Spec.Service, project+"-")
 		snap.Env = strings.TrimPrefix(cur.Name, svcPrefix)
