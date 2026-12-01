@@ -3,13 +3,27 @@ package handlers
 import (
 	"context"
 
+	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
 	"kuso/server/internal/secretflow"
 )
 
 // SecretFlowCaller is the request's caller as the secret-flow policy sees it.
 func SecretFlowCaller(d *db.DB) *secretflow.Caller {
-	return &secretflow.Caller{MayReadSecrets: func(ctx context.Context, project string) bool {
-		return callerCanReadSecrets(ctx, d, project)
-	}}
+	return &secretflow.Caller{
+		MayReadSecrets: func(ctx context.Context, project string) bool {
+			return callerCanReadSecrets(ctx, d, project)
+		},
+		Production: func(ctx context.Context, project string) auth.ProductionChange {
+			claims, ok := auth.ClaimsFromContext(ctx)
+			if !ok {
+				return auth.ProductionAny
+			}
+			return claims.ProductionChange(project)
+		},
+		Limited: func(ctx context.Context) bool {
+			claims, _ := auth.ClaimsFromContext(ctx)
+			return claims.ProductionLimited()
+		},
+	}
 }

@@ -125,6 +125,9 @@ const (
 	// EventAuditCheckpoint publishes the audit hash-chain heads so a copy
 	// lives outside kuso's database (internal/audit/checkpoint.go).
 	EventAuditCheckpoint EventType = "audit.checkpoint"
+	// EventProductionRule is sent once, after the upgrade that limited
+	// project editors on production (internal/auth/production.go).
+	EventProductionRule EventType = "access.production_rule"
 	// Diagnostic ping fired from the "send a test message" button on
 	// the notification settings page. Not a real platform event —
 	// don't subscribe to it from alerts.
@@ -186,6 +189,7 @@ var EventCatalogue = []EventTypeInfo{
 	{EventScanFailed, "Vulnerability scan failed", "other", ""},
 	{EventAddonImageUpdated, "Addon image updated", "other", ""},
 	{EventAuditCheckpoint, "Audit log checkpoint", "other", ""},
+	{EventProductionRule, "Editor access to production changed", "other", ""},
 	{EventUpdateAvailable, "kuso update available", "other", ""},
 	{EventUpdateFailed, "kuso update failed", "other", "@here"},
 	{EventUpdatePartial, "kuso update needs manual steps", "other", ""},

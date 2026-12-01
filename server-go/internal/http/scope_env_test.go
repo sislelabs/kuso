@@ -202,6 +202,13 @@ func newEnvScopeRigDB(t *testing.T, d *db.DB) *envScopeRig {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if d.DB != nil {
+		iss.SetPermissionResolver(func(ctx context.Context, c *auth.Claims) ([]string, bool) {
+			perms, err := auth.EffectivePermissions(ctx, d, c.UserID)
+			return perms, err == nil
+		})
+		iss.SetTenancyResolver(d.ListUserTenancyCached)
+	}
 	secret := func(name string, kv map[string]string) *corev1.Secret {
 		return &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "kuso", Labels: map[string]string{kube.LabelProject: "alpha"}}, Data: bytesOf(kv)}
 	}

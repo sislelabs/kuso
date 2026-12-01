@@ -549,7 +549,7 @@ func matrixRequests(t *testing.T, routes []route, fields map[string][]bodyField,
 		base := plainBody(fs)
 		maps.Copy(base, matrixPlain[rt.String()])
 		var paths []string
-		for _, over := range []map[string]string{{}, {"service": "api"}, {"env": "production"}, {"addon": "db"}, {"addon": "db-qa"}} {
+		for _, over := range []map[string]string{{}, {"service": "api"}, {"service": "web-staging", "env": "staging"}, {"env": "production"}, {"addon": "db"}, {"addon": "db-qa"}} {
 			v := maps.Clone(vars)
 			maps.Copy(v, over)
 			if strings.Contains(rt.pattern, "{name}") && strings.Contains(rt.pattern, "env-vars") {
@@ -638,6 +638,12 @@ func TestEditorCannotMoveASecret(t *testing.T) {
 		}
 	}
 	callers := map[string]func(*envScopeRig) string{
+		// With editorsMayEditProduction: only what could move a secret is refused.
+		"trusted editor": func(g *envScopeRig) string {
+			g.editorsMayEditProduction(true)
+			return g.session(t, "editor", nil)
+		},
+		// Without: nothing production runs with may change either.
 		"editor":   func(g *envScopeRig) string { return g.session(t, "editor", nil) },
 		"qaeditor": func(g *envScopeRig) string { return g.session(t, "qaeditor", nil) },
 		"deploy": func(g *envScopeRig) string {
@@ -647,9 +653,16 @@ func TestEditorCannotMoveASecret(t *testing.T) {
 	reqs := matrixRequests(t, routes, fields, vars)
 	accepted, through := 0, map[string]int{}
 	// try sends r and reports whether it left something wrong.
+	prod := productionState(t, matrixWorld(t, d))
 	try := func(t *testing.T, g *envScopeRig, who, tok string, r matrixReq) (wrote, bad bool) {
 		t.Helper()
 		w := call(g.r, tok, r.method, r.path, r.body)
+		if who != "trusted editor" {
+			if diff := productionDiff(prod, productionState(t, g)); len(diff) > 0 {
+				t.Errorf("%s %s %s %s: %d changed production:\n  %s", who, r.method, r.path, r.body, w.Code, strings.Join(diff, "\n  "))
+				bad = true
+			}
+		}
 		if w.Code < 300 {
 			accepted++
 			through[r.route]++
@@ -658,8 +671,12 @@ func TestEditorCannotMoveASecret(t *testing.T) {
 			t.Errorf("%s %s %s %s answered with a secret: %s", who, r.method, r.path, r.body, w.Body)
 			bad = true
 		}
-		if len(g.writes()) == 0 {
+		wrote = len(g.writes()) > 0
+		if !wrote {
 			return false, bad
+		}
+		if who == "editor" && strings.Contains(w.Body.String(), "production_admin_required") {
+			t.Errorf("%s %s %s %s: refused halfway: %s", who, r.method, r.path, r.body, w.Body)
 		}
 		if found := oracle(t, g); len(found) > 0 {
 			t.Errorf("%s %s %s %s: %d\n  %s", who, r.method, r.path, r.body, w.Code, strings.Join(found, "\n  "))
@@ -711,15 +728,30 @@ func TestEditorCannotMoveASecret(t *testing.T) {
 				}
 			}
 		}
-		keys := slices.Sorted(maps.Keys(pool))
+		for _, rt := range allRoutes(t, probe.r) {
+			if rt.method == http.MethodDelete && strings.HasPrefix(rt.pattern, "/api/projects/{project}/") && !strings.Contains(rt.pattern, "/webui") && len(pool[rt.String()]) == 0 {
+				for _, over := range []map[string]string{{}, {"service": "web-staging", "env": "staging", "addon": "db-qa", "name": "staging"}, {"env": "production", "addon": "db", "name": "production"}} {
+					v := maps.Clone(vars)
+					maps.Copy(v, over)
+					p := fill(rt.pattern, v)
+					pool[rt.String()] = append(pool[rt.String()], matrixReq{rt.String(), rt.method, p + "?confirm=" + v["addon"] + v["name"], ""},
+						matrixReq{rt.String(), rt.method, p + "?confirm=" + v["name"], ""})
+				}
+			}
+		}
+		all := slices.Sorted(maps.Keys(pool))
 		// Writes of variables and secrets are where the state is.
-		keys = slices.DeleteFunc(keys, func(k string) bool {
+		flows := slices.DeleteFunc(slices.Clone(all), func(k string) bool {
 			return !strings.Contains(k, "env") && !strings.Contains(k, "secret") && !strings.Contains(k, "addons") && !strings.Contains(k, "changes") && !strings.HasSuffix(k, "/services")
 		})
-		for seed := range uint64(60) {
+		for seed := range uint64(120) {
 			rng := rand.New(rand.NewPCG(seed, 1))
 			g := matrixWorld(t, d)
-			tok := callers["editor"](g)
+			who, keys := "trusted editor", flows
+			if seed >= 60 {
+				who, keys = "editor", all
+			}
+			tok := callers[who](g)
 			var done []string
 			if _, err := d.ExecContext(t.Context(), `TRUNCATE "Revision"`); err != nil {
 				t.Fatal(err)
@@ -733,7 +765,7 @@ func TestEditorCannotMoveASecret(t *testing.T) {
 						r = matrixReq{"revert", http.MethodPost, "/api/projects/alpha/revisions/" + id + "/revert" + []string{"", "?mode=undo"}[rng.IntN(2)], "{}"}
 					}
 				}
-				wrote, bad := try(t, g, "editor", tok, r)
+				wrote, bad := try(t, g, who, tok, r)
 				if wrote {
 					done = append(done, r.method+" "+r.path+" "+r.body)
 				}

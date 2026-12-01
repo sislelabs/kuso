@@ -75,13 +75,12 @@ func personRig(t *testing.T) (*envScopeRig, *db.DB) {
 	if _, err := d.ExecContext(ctx, `UPDATE "ProjectGrant" SET environments = NULL WHERE "userId" = 'former'`); err != nil {
 		t.Fatal(err)
 	}
-	g := newEnvScopeRigDB(t, d)
-	g.iss.SetPermissionResolver(func(ctx context.Context, c *auth.Claims) ([]string, bool) {
-		perms, err := auth.EffectivePermissions(ctx, d, c.UserID)
-		return perms, err == nil
-	})
-	g.iss.SetTenancyResolver(d.ListUserTenancyCached)
-	return g, d
+	return newEnvScopeRigDB(t, d), d
+}
+
+// editorsMayEditProduction sets the instance setting.
+func (g *envScopeRig) editorsMayEditProduction(on bool) {
+	g.iss.SetProductionPolicy(func(context.Context) (bool, error) { return on, nil })
 }
 
 // session is a login of user; a scope makes it one of their API tokens.

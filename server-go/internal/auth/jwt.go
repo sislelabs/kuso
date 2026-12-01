@@ -64,6 +64,12 @@ type Claims struct {
 	envLabels     []string
 	tenancy       *db.GroupTenancy
 	tenancyFailed bool
+	// What an editor may do to production in this request, set by
+	// CheckTokenScope from policy, and the project whose other environments
+	// OpenNonProduction let the request change.
+	production ProductionChange
+	opened     string
+	policy     ProductionPolicy
 
 	jwt.RegisteredClaims
 }
@@ -83,6 +89,7 @@ type Issuer struct {
 	revoked      RevocationChecker  // optional; set via SetRevocationChecker
 	resolvePerms PermissionResolver // optional; set via SetPermissionResolver
 	tenancy      TenancyResolver    // optional; set via SetTenancyResolver
+	policy       ProductionPolicy   // optional; set via SetProductionPolicy
 	seen         SeenRecorder       // optional; set via SetSeenRecorder
 	tickets      TicketConsumer     // optional; set via SetTicketConsumer
 }

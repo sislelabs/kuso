@@ -219,9 +219,9 @@ func (s *Service) propagate(ctx context.Context, ns, project, service string, sv
 	return nil
 }
 
-// writeEnvs mirrors changed onto the service's envs. On error it returns the
+// writeEnvs mirrors changed onto the service's envs, or onto only. On error it returns the
 // envs that still need the write, nil meaning all of them.
-func (s *Service) writeEnvs(ctx context.Context, ns, project, service string, svc *kube.KusoService, changed, explicit changedFields, owed *pendingPropagation) ([]string, error) {
+func (s *Service) writeEnvs(ctx context.Context, ns, project, service string, svc *kube.KusoService, changed, explicit changedFields, owed *pendingPropagation, only ...string) ([]string, error) {
 	if changed.EnvVars && svc.Spec.SharedEnvKeys == nil {
 		seeded, err := s.seedSharedEnvKeys(ctx, ns, project, svc)
 		if err != nil {
@@ -240,6 +240,9 @@ func (s *Service) writeEnvs(ctx context.Context, ns, project, service string, sv
 	}
 	if explicit.none() && owed != nil {
 		envs = slices.DeleteFunc(slices.Clone(envs), func(e kube.KusoEnvironment) bool { return !owed.covers(e.Name) })
+	}
+	if len(only) > 0 {
+		envs = slices.DeleteFunc(slices.Clone(envs), func(e kube.KusoEnvironment) bool { return !slices.Contains(only, e.Name) })
 	}
 	// Debug: surface the count + names so we can tell from the logs
 	// whether propagation actually walked both envs of a service.

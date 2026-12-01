@@ -627,7 +627,7 @@ func (s *Service) applyEnvVarUndo(ctx context.Context, u *VarUndo, names []strin
 	rev.record(ctx, u.project, "environment", envRevisionName(u.project, u.service, u.env),
 		"env "+u.env+": "+varUndoSummary(u, names), envOverridesSnapshot(shortServiceName(u.project, u.service), u.env, updated))
 	if removed {
-		return s.reinheritServiceVars(ctx, u.ns, u.project, u.service, names)
+		return s.reinheritServiceVars(ctx, u.ns, u.project, u.service, u.env, names)
 	}
 	return nil
 }
@@ -647,7 +647,7 @@ func varUndoSummary(u *VarUndo, names []string) string {
 // reinheritServiceVars re-stamps the service's own value onto the env that
 // just dropped its override of one of names; until then the variable is
 // missing from that env altogether.
-func (s *Service) reinheritServiceVars(ctx context.Context, ns, project, service string, names []string) error {
+func (s *Service) reinheritServiceVars(ctx context.Context, ns, project, service, env string, names []string) error {
 	svc, err := s.GetService(ctx, project, service)
 	if err != nil {
 		return err
@@ -657,7 +657,13 @@ func (s *Service) reinheritServiceVars(ctx context.Context, ns, project, service
 	if !inherits {
 		return nil
 	}
-	return s.propagateChangedToEnvs(ctx, ns, project, service, svc, changedFields{EnvVars: true})
+	// Not propagateChangedToEnvs: what the other envs are owed is not this
+	// change's to write.
+	changed := changedFields{EnvVars: true}
+	if _, err := s.writeEnvs(ctx, ns, project, service, svc, changed, changed, nil, envCRNameFor(project, service, env)); err != nil {
+		return fmt.Errorf("%w: %w", ErrPropagationPending, err)
+	}
+	return nil
 }
 
 // writeManagedSecretKeys puts the Secret's share of an undo back in one write,

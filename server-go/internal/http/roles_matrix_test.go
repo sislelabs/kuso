@@ -1,7 +1,10 @@
 package http
 
 import (
+	"context"
+	"maps"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"slices"
 	"strings"
@@ -50,8 +53,13 @@ const routeBody = `{"name":"x","key":"K","value":"v","command":["a"],"branch":"m
 
 // Every mutating project route, called as every project role: nobody outside
 // the project and no viewer gets past one or changes the cluster, and what
-// an editor may call is exactly testdata/editor_routes.txt. A new route
-// fails until it is put on the right side.
+// an editor may call is exactly
+//
+//	testdata/editor_production_routes.txt on production,
+//	testdata/editor_other_routes.txt      on a non-production environment,
+//	testdata/editor_routes.txt            with editorsMayEditProduction on.
+//
+// A new route fails until it is put on the right side of each.
 func TestProjectRouteMinimumRoles(t *testing.T) {
 	dsn := os.Getenv("KUSO_TEST_PG_DSN")
 	if dsn == "" {
@@ -68,6 +76,8 @@ func TestProjectRouteMinimumRoles(t *testing.T) {
 		}
 	}
 	g := newEnvScopeRigDB(t, d)
+	open := false
+	g.iss.SetProductionPolicy(func(context.Context) (bool, error) { return open, nil })
 	toks := map[string]string{}
 	for who, grant := range map[string]struct {
 		project string
@@ -111,11 +121,36 @@ func TestProjectRouteMinimumRoles(t *testing.T) {
 	if len(routes) < 100 {
 		t.Fatalf("only %d mutating project routes mounted", len(routes))
 	}
-	do := func(who string, rt route) int {
-		p := fill(rt.pattern, map[string]string{"project": "alpha", "service": "web", "env": "production", "addon": "db",
-			"build": "b-prod", "run": "r-prod", "name": "FOO", "volume": "data"})
-		return call(g.r, toks[who], rt.method, p, routeBody).Code
+	production := map[string]string{"project": "alpha", "service": "web", "env": "production", "addon": "db",
+		"build": "b-prod", "run": "r-prod", "name": "FOO", "volume": "data"}
+	other := map[string]string{"project": "alpha", "service": "web-staging", "env": "staging", "addon": "db-qa",
+		"build": "b-staging", "run": "r-qa", "name": "FOO", "volume": "data"}
+	fresh := func() {
+		g = newEnvScopeRigDB(t, d)
+		g.iss.SetProductionPolicy(func(context.Context) (bool, error) { return open, nil })
 	}
+	on := func(who string, rt route, vars map[string]string) *httptest.ResponseRecorder {
+		v := maps.Clone(vars)
+		target := "?"
+		switch {
+		case vars["env"] == "production" && strings.Contains(rt.pattern, "/env-groups/{name}"):
+			v["name"] = "production"
+		case vars["env"] == "production" && strings.HasSuffix(rt.pattern, "/{project}/envs/{env}"):
+			v["env"] = "alpha-web-production"
+		case vars["env"] == "staging":
+			target = "?env=staging&" // the query of a volume's backup
+			switch {
+			case strings.Contains(rt.pattern, "/env-groups/{name}"):
+				v["name"] = "staging"
+			case strings.HasSuffix(rt.pattern, "/{project}/envs/{env}"):
+				v["env"] = "alpha-web-qa"
+			case strings.Contains(rt.pattern, "/envs/{env}"):
+				v["service"], v["env"] = "web", "qa"
+			}
+		}
+		return call(g.r, toks[who], rt.method, fill(rt.pattern, v)+target, routeBody)
+	}
+	do := func(who string, rt route) int { return on(who, rt, production).Code }
 	for _, rt := range routes {
 		for _, who := range []string{"outsider", "viewer"} {
 			code := do(who, rt)
@@ -129,11 +164,39 @@ func TestProjectRouteMinimumRoles(t *testing.T) {
 			}
 		}
 	}
-	raw, err := os.ReadFile("testdata/editor_routes.txt")
-	if err != nil {
-		t.Fatal(err)
+	lines := func(file string) []string {
+		raw, err := os.ReadFile("testdata/" + file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Split(strings.TrimSpace(string(raw)), "\n")
 	}
-	want := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	for _, tc := range []struct {
+		file string
+		vars map[string]string
+	}{{"editor_production_routes.txt", production}, {"editor_other_routes.txt", other}} {
+		want := lines(tc.file)
+		for _, rt := range routes {
+			fresh()
+			w := on("editor", rt, tc.vars)
+			got := w.Code != http.StatusForbidden
+			if want := slices.Contains(want, rt.String()); got != want {
+				t.Errorf("%s: %s as editor: %d, allowed is %t\n  %s", tc.file, rt, w.Code, want, w.Body)
+			}
+			if !got && tc.vars["env"] == "production" && !slices.Contains(instanceOnlyProjectRoutes, rt.String()) &&
+				!slices.Contains(projectAdminRoutes, rt.String()) && !strings.Contains(w.Body.String(), "production_admin_required") {
+				t.Errorf("%s: %s doesn't say why: %s", tc.file, rt, w.Body)
+			}
+		}
+		for _, r := range want {
+			if !slices.ContainsFunc(routes, func(rt route) bool { return rt.String() == r }) {
+				t.Errorf("%s: %s is gone", tc.file, r)
+			}
+		}
+	}
+	open = true
+	fresh()
+	want := lines("editor_routes.txt")
 	var got []string
 	for _, rt := range routes {
 		if do("editor", rt) != http.StatusForbidden {

@@ -287,11 +287,16 @@ func (s *TokenScope) String() string {
 }
 
 // CallerProjectRole is the caller's effective role on project: the
-// owner's live role, capped by the token's scope. Memberships limited to
-// environments count only within what GrantEnvironments opened.
+// owner's live role, capped by the token's scope. An editor counts as a
+// viewer in a request the production rule closed (production.go), and
+// memberships limited to environments only within what GrantEnvironments
+// opened.
 func CallerProjectRole(c *Claims, t db.GroupTenancy, project string) db.ProjectRole {
 	role := ProjectRoleFor(t, project)
 	if c != nil {
+		if role == db.ProjectRoleEditor && c.production == ProductionNone && c.opened != project {
+			role = db.ProjectRoleViewer
+		}
 		for _, m := range limitedMemberships(t, project) {
 			switch {
 			case c.grantedIn(project) && coversEnvironments(m.Environments, c.envLabels):

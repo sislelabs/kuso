@@ -85,3 +85,18 @@ func AlertRulesFailing(rules []string, failures int, lastErr string) Event {
 		Extra:       map[string]string{"source": "rules"},
 	}
 }
+
+// ProductionRule: from this release on, editors need project admin to change
+// production. who lists them with their projects.
+func ProductionRule(who []string) Event {
+	desc := "Project editors now deploy production but no longer change its configuration; that needs the project admin role. Affected: " +
+		strings.Join(who, "; ") + ". Make them project admin, or allow it for everyone: kuso instance-config production-access set editorsMayEditProduction=true"
+	return Event{
+		Type:        EventProductionRule,
+		Severity:    "warn",
+		Title:       "Editors can no longer change production",
+		Description: desc,
+		Body:        desc,
+		URL:         "/settings/production-access",
+	}
+}

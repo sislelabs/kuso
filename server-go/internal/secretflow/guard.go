@@ -20,6 +20,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	typedcorev1 "k8s.io/client-go/kubernetes/typed/core/v1"
 
+	"kuso/server/internal/auth"
 	"kuso/server/internal/kube"
 )
 
@@ -29,6 +30,11 @@ type Caller struct {
 	// MayReadSecrets reports whether the caller may read project's secrets;
 	// such a caller's writes are not judged. An unknown project is "".
 	MayReadSecrets func(ctx context.Context, project string) bool
+	// Production reports how far the request may change project's
+	// production. nil is any change. Limited reports whether it is anything
+	// less for some project.
+	Production func(ctx context.Context, project string) auth.ProductionChange
+	Limited    func(ctx context.Context) bool
 
 	mu       sync.Mutex
 	supplied map[string]bool
@@ -71,9 +77,16 @@ func forget(ctx context.Context, ns, secret string) {
 }
 
 // Refusal is a write the policy refused.
-type Refusal struct{ Fields []string }
+type Refusal struct {
+	Fields []string
+	// Production is set when the write would have changed production.
+	Production error
+}
 
 func (r *Refusal) Error() string {
+	if r.Production != nil {
+		return "forbidden: " + r.Production.Error()
+	}
 	return fmt.Sprintf("forbidden: changing %s requires the project admin role, because it runs code with the service's secrets or exposes them",
 		strings.Join(r.Fields, ", "))
 }
@@ -164,7 +177,7 @@ type guard struct {
 // ---- custom resources -----------------------------------------------
 
 var guardedResources = map[schema.GroupVersionResource]bool{
-	kube.GVRServices: true, kube.GVREnvironments: true, kube.GVRAddons: true, kube.GVRCrons: true, kube.GVRRuns: true,
+	kube.GVRProjects: true, kube.GVRServices: true, kube.GVREnvironments: true, kube.GVRAddons: true, kube.GVRCrons: true, kube.GVRRuns: true,
 }
 
 type guardedDynamic struct {
@@ -199,6 +212,9 @@ type guardedNS struct {
 
 func (r *guardedNS) Create(ctx context.Context, o *unstructured.Unstructured, opts metav1.CreateOptions, sub ...string) (*unstructured.Unstructured, error) {
 	if len(sub) == 0 {
+		if err := r.g.production(ctx, r.gvr, r.ns, nil, o); err != nil {
+			return nil, err
+		}
 		if err := r.g.object(ctx, r.gvr, r.ns, nil, o); err != nil {
 			return nil, err
 		}
@@ -208,9 +224,12 @@ func (r *guardedNS) Create(ctx context.Context, o *unstructured.Unstructured, op
 }
 
 func (r *guardedNS) Update(ctx context.Context, o *unstructured.Unstructured, opts metav1.UpdateOptions, sub ...string) (*unstructured.Unstructured, error) {
-	if len(sub) == 0 && hasCaller(ctx) {
+	if len(sub) == 0 && r.g.judges(ctx, r.gvr) {
 		cur, err := r.ResourceInterface.Get(ctx, o.GetName(), metav1.GetOptions{})
 		if err != nil {
+			return nil, err
+		}
+		if err := r.g.production(ctx, r.gvr, r.ns, cur, o); err != nil {
 			return nil, err
 		}
 		if err := r.g.object(ctx, r.gvr, r.ns, cur, o); err != nil {
@@ -222,13 +241,16 @@ func (r *guardedNS) Update(ctx context.Context, o *unstructured.Unstructured, op
 }
 
 func (r *guardedNS) Patch(ctx context.Context, name string, pt types.PatchType, data []byte, opts metav1.PatchOptions, sub ...string) (*unstructured.Unstructured, error) {
-	if len(sub) == 0 && hasCaller(ctx) {
+	if len(sub) == 0 && r.g.judges(ctx, r.gvr) {
 		cur, err := r.ResourceInterface.Get(ctx, name, metav1.GetOptions{})
 		if err != nil {
 			return nil, err
 		}
 		next, err := mergePatched(cur, pt, data)
 		if err != nil {
+			return nil, err
+		}
+		if err := r.g.production(ctx, r.gvr, r.ns, cur, next); err != nil {
 			return nil, err
 		}
 		if err := r.g.object(ctx, r.gvr, r.ns, cur, next); err != nil {
@@ -240,6 +262,15 @@ func (r *guardedNS) Patch(ctx context.Context, name string, pt types.PatchType, 
 }
 
 func (r *guardedNS) Delete(ctx context.Context, name string, opts metav1.DeleteOptions, sub ...string) error {
+	if len(sub) == 0 && r.g.judges(ctx, r.gvr) {
+		cur, err := r.ResourceInterface.Get(ctx, name, metav1.GetOptions{})
+		if err != nil {
+			return err
+		}
+		if err := r.g.production(ctx, r.gvr, r.ns, cur, nil); err != nil {
+			return err
+		}
+	}
 	defer r.written(ctx)
 	return r.ResourceInterface.Delete(ctx, name, opts, sub...)
 }
@@ -258,8 +289,23 @@ func (r *guardedNS) Apply(ctx context.Context, name string, o *unstructured.Unst
 }
 
 func hasCaller(ctx context.Context) bool {
+	return callerOf(ctx) != nil && !kube.ServerValues(ctx)
+}
+
+func callerOf(ctx context.Context) *Caller {
 	c, _ := ctx.Value(callerKey{}).(*Caller)
-	return c != nil && !kube.ServerValues(ctx)
+	return c
+}
+
+// limited: the request may not change every production (production.go).
+func limited(ctx context.Context) bool {
+	c := callerOf(ctx)
+	return c != nil && c.Production != nil && c.Limited(ctx)
+}
+
+// judges reports whether the request's writes of gvr need comparing.
+func (g *guard) judges(ctx context.Context, gvr schema.GroupVersionResource) bool {
+	return hasCaller(ctx) && gvr != kube.GVRProjects || limited(ctx)
 }
 
 // mergePatched is cur with a merge patch applied; other kinds of patch are
@@ -382,6 +428,9 @@ type guardedSecrets struct {
 }
 
 func (s *guardedSecrets) Create(ctx context.Context, sec *corev1.Secret, opts metav1.CreateOptions) (*corev1.Secret, error) {
+	if err := s.g.productionSecret(ctx, s.ns, sec); err != nil {
+		return nil, err
+	}
 	if err := s.g.secret(ctx, s.ns, nil, sec); err != nil {
 		return nil, err
 	}
@@ -390,9 +439,12 @@ func (s *guardedSecrets) Create(ctx context.Context, sec *corev1.Secret, opts me
 }
 
 func (s *guardedSecrets) Update(ctx context.Context, sec *corev1.Secret, opts metav1.UpdateOptions) (*corev1.Secret, error) {
-	if hasCaller(ctx) {
+	if hasCaller(ctx) || limited(ctx) {
 		cur, err := s.SecretInterface.Get(ctx, sec.Name, metav1.GetOptions{})
 		if err != nil {
+			return nil, err
+		}
+		if err := s.g.productionSecret(ctx, s.ns, cur); err != nil {
 			return nil, err
 		}
 		if err := s.g.secret(ctx, s.ns, cur, sec); err != nil {
@@ -404,6 +456,9 @@ func (s *guardedSecrets) Update(ctx context.Context, sec *corev1.Secret, opts me
 }
 
 func (s *guardedSecrets) Patch(ctx context.Context, name string, pt types.PatchType, data []byte, opts metav1.PatchOptions, sub ...string) (*corev1.Secret, error) {
+	if err := s.productionNamed(ctx, name); err != nil {
+		return nil, err
+	}
 	if hasCaller(ctx) {
 		switch pt {
 		case types.MergePatchType, types.StrategicMergePatchType:
@@ -458,8 +513,22 @@ func (s *guardedSecrets) Patch(ctx context.Context, name string, pt types.PatchT
 }
 
 func (s *guardedSecrets) Delete(ctx context.Context, name string, opts metav1.DeleteOptions) error {
+	if err := s.productionNamed(ctx, name); err != nil {
+		return err
+	}
 	defer forget(ctx, s.ns, name)
 	return s.SecretInterface.Delete(ctx, name, opts)
+}
+
+func (s *guardedSecrets) productionNamed(ctx context.Context, name string) error {
+	if !limited(ctx) || !mountable(name) {
+		return nil
+	}
+	cur, err := s.SecretInterface.Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return err
+	}
+	return s.g.productionSecret(ctx, s.ns, cur)
 }
 
 func (s *guardedSecrets) Apply(ctx context.Context, sec *corev1ac.SecretApplyConfiguration, opts metav1.ApplyOptions) (*corev1.Secret, error) {

@@ -27,6 +27,9 @@ func requireEnvScope(ctx context.Context, w http.ResponseWriter, project string,
 	if !ok {
 		return true
 	}
+	if !claims.EnvLimited(project) {
+		return requireNonProduction(ctx, w, project, targets)
+	}
 	if err := checkEnvScope(ctx, claims, project, targets); err != nil {
 		writeErr(w, http.StatusForbidden, "forbidden: "+err.Error())
 		return false
@@ -44,6 +47,9 @@ func checkEnvScope(ctx context.Context, claims *auth.Claims, project string, tar
 	labels, err := targets(ctx)
 	if err != nil {
 		labels = nil
+	}
+	if claims.ProductionGated(project) {
+		claims.OpenNonProduction(project, labels...)
 	}
 	if claims.GrantEnvironments(project, labels...) || claims.EnvFallback(project) {
 		return nil

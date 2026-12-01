@@ -477,7 +477,7 @@ func (s *Service) UnsetEnvScopedVar(ctx context.Context, project, service, envNa
 		return updated, err
 	}
 	recordEnvOverrides(ctx, rev, project, service, envName, "env unset "+name, updated)
-	if err := s.reinheritServiceVars(ctx, ns, project, service, []string{name}); err != nil {
+	if err := s.reinheritServiceVars(ctx, ns, project, service, envName, []string{name}); err != nil {
 		return updated, err
 	}
 	return updated, nil

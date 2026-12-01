@@ -49,6 +49,8 @@ func (h *SettingsHandler) Mount(r chi.Router) {
 	r.Put("/api/admin/settings/session", h.PutSession)
 	r.Get("/api/admin/settings/network", h.GetNetwork)
 	r.Put("/api/admin/settings/network", h.PutNetwork)
+	r.Get("/api/admin/settings/production-access", h.GetProductionAccess)
+	r.Put("/api/admin/settings/production-access", h.PutProductionAccess)
 	r.Get("/api/admin/settings/auth", h.GetAuth)
 	r.Put("/api/admin/settings/auth", h.PutAuth)
 }
