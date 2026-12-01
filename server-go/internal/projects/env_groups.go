@@ -37,8 +37,10 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 
+	"kuso/server/internal/addonop"
 	addonspkg "kuso/server/internal/addons"
 	"kuso/server/internal/config"
 	"kuso/server/internal/crons"
@@ -109,6 +111,9 @@ type EnvGroupSummary struct {
 	// domain that isn't any service's production host, so they couldn't be
 	// mapped and may still reach production. Only set on create.
 	Warnings []string `json:"warnings"`
+	// Operation is the create or delete under way, or the last one for an
+	// hour after it ended.
+	Operation *EnvGroupOperation `json:"operation,omitempty"`
 }
 
 // labelEnv constant lives in projects.go (kuso.sislelabs.com/env).
@@ -136,6 +141,25 @@ const envGroupKindAnnotation = "kuso.sislelabs.com/env-group-kind"
 // — UI shows it as the default landing) so the env switcher never
 // renders empty.
 func (s *Service) ListEnvGroups(ctx context.Context, project string) ([]EnvGroupSummary, error) {
+	byName, err := s.envGroups(ctx, project)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]EnvGroupSummary, 0, len(byName))
+	for _, g := range byName {
+		// A failed create left nothing to list.
+		if len(g.Services) == 0 && len(g.Addons) == 0 && g.Operation != nil && g.Operation.State != OpRunning {
+			continue
+		}
+		out = append(out, *g)
+	}
+	// Production first, then alphabetical. Preview envs sort to the end
+	// because they come and go and shouldn't dominate the list.
+	sortGroups(out)
+	return out, nil
+}
+
+func (s *Service) envGroups(ctx context.Context, project string) (map[string]*EnvGroupSummary, error) {
 	// Labels + annotations only: skip the live-status enrichment (a
 	// Deployment read, metrics and a service lookup per env) that
 	// listEnvsForProject pays. Polled every 10s on every project page.
@@ -250,10 +274,9 @@ func (s *Service) ListEnvGroups(ctx context.Context, project string) ([]EnvGroup
 		mk("production").kind = "production"
 	}
 
-	// Materialise.
-	out := make([]EnvGroupSummary, 0, len(groups))
+	byName := make(map[string]*EnvGroupSummary, len(groups))
 	for name, g := range groups {
-		sum := EnvGroupSummary{
+		sum := &EnvGroupSummary{
 			Name:        name,
 			Project:     project,
 			Kind:        g.kind,
@@ -270,24 +293,20 @@ func (s *Service) ListEnvGroups(ctx context.Context, project string) ([]EnvGroup
 				sum.Kind = "custom"
 			}
 		}
-		out = append(out, sum)
+		byName[name] = sum
 	}
-	// Production first, then alphabetical. Preview envs sort to the end
-	// because they come and go and shouldn't dominate the list.
-	sortGroups(out)
-	return out, nil
+	s.withEnvGroupOps(ctx, project, byName)
+	return byName, nil
 }
 
 // GetEnvGroup is the detail variant. Same shape, single name.
 func (s *Service) GetEnvGroup(ctx context.Context, project, name string) (*EnvGroupSummary, error) {
-	groups, err := s.ListEnvGroups(ctx, project)
+	groups, err := s.envGroups(ctx, project)
 	if err != nil {
 		return nil, err
 	}
-	for i := range groups {
-		if groups[i].Name == name {
-			return &groups[i], nil
-		}
+	if g := groups[name]; g != nil {
+		return g, nil
 	}
 	return nil, ErrNotFound
 }
@@ -303,10 +322,21 @@ func (s *Service) GetEnvGroup(ctx context.Context, project, name string) (*EnvGr
 //     env CR (the "anchor") so DELETE can roll back fresh-addon creates
 //
 // Returns the summary of the newly-created group. On any partial-clone
-// failure we attempt to roll back what we created (best-effort —
-// orphaned CRs from a kube-apiserver outage are surfaced via the
-// summary's Services/Addons mismatch on the next list call).
+// failure we attempt to roll back what we created; what stayed is in the
+// error.
+//
+// It outlives ctx: a caller whose ctx ends first gets ErrOperationPending and
+// follows the group's Operation.
 func (s *Service) CreateEnvGroup(ctx context.Context, project string, req CreateEnvGroupRequest) (*EnvGroupSummary, error) {
+	return detach(ctx, "env-group-create", func(ctx context.Context) (*EnvGroupSummary, error) {
+		return s.createEnvGroup(ctx, project, req, nil)
+	})
+}
+
+// createEnvGroup is CreateEnvGroup. resume is the operation to take up where
+// the server that ran it died.
+func (s *Service) createEnvGroup(outer context.Context, project string, req CreateEnvGroupRequest, resume *envGroupOp) (out *EnvGroupSummary, rerr error) {
+	ctx := outer
 	if reason, ok := reservedEnvGroupNames[req.Name]; ok {
 		return nil, fmt.Errorf("%w: %s", ErrInvalid, reason)
 	}
@@ -331,13 +361,31 @@ func (s *Service) CreateEnvGroup(ctx context.Context, project string, req Create
 
 	ctx, done, err := s.lockEnv(ctx, ns, envGroupLock(project, req.Name), "environment create")
 	if err != nil {
+		if resume != nil && errors.Is(err, addonop.ErrBusy) {
+			return nil, errOpElsewhere
+		}
 		return nil, err
 	}
 	defer done()
 
-	// Conflict if any env-group of this name already exists.
-	existing, _ := s.GetEnvGroup(ctx, project, req.Name)
-	if existing != nil && (len(existing.Services) > 0 || len(existing.Addons) > 0) {
+	made := map[schema.GroupVersionResource]map[string]*unstructured.Unstructured{}
+	started := false
+	if resume != nil {
+		if err := s.takeUpEnvGroupOp(ctx, project, req.Name, resume); err != nil {
+			return nil, err
+		}
+		defer func() {
+			if rerr != nil && !started {
+				s.resumeRefused(ctx, ns, project, req.Name, resume, rerr)
+			}
+		}()
+		for _, gvr := range []schema.GroupVersionResource{kube.GVRAddons, kube.GVRServices, kube.GVREnvironments, kube.GVRCrons} {
+			if made[gvr], err = s.opObjects(ctx, gvr, ns, project, req.Name, resume.ID); err != nil {
+				return nil, err
+			}
+		}
+	} else if existing, _ := s.GetEnvGroup(ctx, project, req.Name); existing != nil && (len(existing.Services) > 0 || len(existing.Addons) > 0) {
+		// Conflict if any env-group of this name already exists.
 		return nil, fmt.Errorf("%w: env %q already exists in project %s", ErrConflict, req.Name, project)
 	}
 
@@ -428,7 +476,7 @@ func (s *Service) CreateEnvGroup(ctx context.Context, project string, req Create
 		if short == "" {
 			short = a.Name
 		}
-		if policy[short] != AddonFresh {
+		if policy[short] != AddonFresh || made[kube.GVRAddons][fmt.Sprintf("%s-%s-%s", project, short, req.Name)] != nil {
 			continue
 		}
 		if a.Spec.External != nil && a.Spec.External.SecretName != "" {
@@ -455,8 +503,12 @@ func (s *Service) CreateEnvGroup(ctx context.Context, project string, req Create
 			}
 		}
 	}
+	var hosts []string
 	for i := range services {
 		short := strings.TrimPrefix(services[i].Name, project+"-")
+		if made[kube.GVRServices][fmt.Sprintf("%s-%s-%s", project, short, req.Name)] != nil {
+			continue
+		}
 		if err := kube.ValidateReleaseName(fmt.Sprintf("%s-%s-%s-production", project, short, req.Name)); err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
 		}
@@ -467,10 +519,11 @@ func (s *Service) CreateEnvGroup(ctx context.Context, project string, req Create
 			return nil, err
 		}
 		if services[i].Spec.Runtime != "worker" {
-			if err := s.checkHostsFree(ctx, project, "", buildEnvHost(proj.Spec.BaseDomain, project, short, req.Name)); err != nil {
-				return nil, err
-			}
+			hosts = append(hosts, buildEnvHost(proj.Spec.BaseDomain, project, short, req.Name))
 		}
+	}
+	if err := s.checkHostsFree(ctx, project, "", hosts...); err != nil {
+		return nil, err
 	}
 
 	// Service crons are cloned with their service; a failed list would
@@ -487,84 +540,43 @@ func (s *Service) CreateEnvGroup(ctx context.Context, project string, req Create
 			if err := kube.ValidateReleaseName(name); err != nil {
 				return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
 			}
-			if err := s.checkReleaseNameFree(ctx, ns, name); err != nil {
-				return nil, err
+			if made[kube.GVRCrons][name] == nil {
+				if err := s.checkReleaseNameFree(ctx, ns, name); err != nil {
+					return nil, err
+				}
 			}
 			cronsBySvc[services[i].Name] = append(cronsBySvc[services[i].Name], c)
 		}
 	}
 
-	// Track what we created so we can roll back on partial failure.
-	var createdAddons, createdServices, createdEnvs, createdSecrets, createdCrons []string
-	// provisionedInstanceAddons records the SHORT name of every fresh
-	// instance-shared clone whose ProvisionInstanceAddon returned nil.
-	// Those provisioned a per-project DB + login role + <addon>-conn secret
-	// on the shared server that DeleteKusoAddon alone does NOT reclaim — so
-	// rollback must call CleanupInstanceAddon for each, or a mid-clone abort
-	// leaks an empty DB + live credential + ownerless secret unbounded across
-	// retries. Recorded only AFTER a successful provision so we never try to
-	// clean up something that never provisioned.
-	var provisionedInstanceAddons []string
-	rollback := func() error {
-		// Best-effort in the sense that every child is attempted regardless
-		// of earlier failures — but failures are NOT noise: a half-rolled-
-		// back clone leaves orphan CRs/DB roles that compound across
-		// retries. NotFound is fine (never created / already gone); any
-		// other failure is logged with locator context and joined into the
-		// returned error so the caller surfaces it next to the original
-		// create failure.
-		var errs []error
-		rbFail := func(kind, resName string, err error) {
-			slog.Warn("env-group create rollback: delete failed; resource orphaned",
-				"project", project, "group", req.Name, "ns", ns, "kind", kind, "name", resName, "err", err)
-			errs = append(errs, fmt.Errorf("%s %s/%s: %w", kind, ns, resName, err))
+	started = true
+	op := resume
+	if op == nil {
+		op = newEnvGroupOp(EnvGroupOpCreate, len(services))
+		op.Request = &req
+		if err := s.saveEnvGroupOp(ctx, project, req.Name, op); err != nil {
+			return nil, err
 		}
-		for _, n := range createdCrons {
-			if err := s.Kube.DeleteKusoCron(ctx, ns, n); err != nil && !apierrors.IsNotFound(err) {
-				rbFail("KusoCron", n, err)
-			}
-		}
-		for _, n := range createdEnvs {
-			if err := s.Kube.DeleteKusoEnvironment(ctx, ns, n); err != nil && !apierrors.IsNotFound(err) {
-				rbFail("KusoEnvironment", n, err)
-			}
-		}
-		for _, n := range createdServices {
-			if err := s.Kube.DeleteKusoService(ctx, ns, n); err != nil && !apierrors.IsNotFound(err) {
-				rbFail("KusoService", n, err)
-			}
-		}
-		// Copies of production's managed secret values: never leave them
-		// behind ownerless.
-		for _, n := range createdSecrets {
-			if err := s.Kube.Clientset.CoreV1().Secrets(ns).Delete(ctx, n, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
-				rbFail("Secret", n, err)
-			}
-		}
-		// Drop the instance DB/role + conn secret BEFORE deleting the addon
-		// CR: CleanupInstanceAddon reads the CR's spec.useInstanceAddon to
-		// resolve which shared server to drop the DB on. Deleting the CR first
-		// would leave it unable to build the admin DSN (conn-secret still gets
-		// cleaned, but the DB/role would orphan).
-		for _, short := range provisionedInstanceAddons {
-			if s.CleanupInstanceAddon != nil {
-				if err := s.CleanupInstanceAddon(ctx, project, short); err != nil {
-					rbFail("InstanceAddon", short, err)
-				}
-			}
-		}
-		for _, n := range createdAddons {
-			if err := s.Kube.DeleteKusoAddon(ctx, ns, n); err != nil && !apierrors.IsNotFound(err) {
-				rbFail("KusoAddon", n, err)
-			}
-		}
-		return errors.Join(errs...)
 	}
+	defer func() {
+		switch {
+		case rerr == nil:
+			op.Rewritten, op.Warnings = out.RewrittenEnvVars, out.Warnings
+			s.finishEnvGroupOp(ctx, project, req.Name, op, nil)
+		case ctx.Err() != nil && outer.Err() == nil:
+			// The lock is lost: whoever has it finishes this.
+		default:
+			s.finishEnvGroupOp(ctx, project, req.Name, op, rerr)
+		}
+	}()
 	// failCreate wraps a create-step failure with any rollback failures so
 	// neither is swallowed. errors.Join keeps errors.Is working on the
 	// original cause (the HTTP fail() mapping still sees ErrInvalid etc.).
 	failCreate := func(cause error) error {
-		if rberr := rollback(); rberr != nil {
+		if ctx.Err() != nil && outer.Err() == nil {
+			return cause
+		}
+		if rberr := s.rollbackEnvGroup(ctx, ns, project, req.Name, op.ID); rberr != nil {
 			return errors.Join(cause, fmt.Errorf("rollback incomplete, orphans left behind: %w", rberr))
 		}
 		return cause
@@ -593,6 +605,7 @@ func (s *Service) CreateEnvGroup(ctx context.Context, project string, req Create
 				},
 				Annotations: map[string]string{
 					"kuso.sislelabs.com/env-group-source-addon": a.Name,
+					annEnvGroupOp: op.ID,
 				},
 			},
 			Spec: a.Spec,
@@ -613,10 +626,11 @@ func (s *Service) CreateEnvGroup(ctx context.Context, project string, req Create
 		clone.Spec.Backup = nil
 		clone.Spec.RestoreFrom = nil
 		clone.Spec.External = nil
-		if _, err := s.Kube.CreateKusoAddon(ctx, ns, clone); err != nil {
-			return nil, failCreate(fmt.Errorf("clone addon %s: %w", short, err))
+		if made[kube.GVRAddons][newCRName] == nil {
+			if _, err := s.Kube.CreateKusoAddon(ctx, ns, clone); err != nil {
+				return nil, failCreate(fmt.Errorf("clone addon %s: %w", short, err))
+			}
 		}
-		createdAddons = append(createdAddons, newCRName)
 		freshAddonRename[short] = newShort
 		// Instance-shared addons (spec.useInstanceAddon) are a per-project DB
 		// on a shared server, NOT a StatefulSet — the CR alone provisions
@@ -631,7 +645,11 @@ func (s *Service) CreateEnvGroup(ctx context.Context, project string, req Create
 			}
 			// Provision landed the DB/role + conn secret on the shared server;
 			// record it so a LATER-step failure's rollback reclaims them.
-			provisionedInstanceAddons = append(provisionedInstanceAddons, newShort)
+			patch := fmt.Sprintf(`{"metadata":{"annotations":{%q:"true"}}}`, annEnvGroupDB)
+			if _, err := s.Kube.Dynamic.Resource(kube.GVRAddons).Namespace(ns).
+				Patch(ctx, newCRName, types.MergePatchType, []byte(patch), metav1.PatchOptions{}); err != nil {
+				return nil, failCreate(fmt.Errorf("mark instance addon %s: %w", newShort, err))
+			}
 		}
 	}
 
@@ -830,11 +848,17 @@ func (s *Service) CreateEnvGroup(ctx context.Context, project string, req Create
 				},
 				Annotations: map[string]string{
 					"kuso.sislelabs.com/env-group-source-service": item.fqn,
+					annEnvGroupOp: op.ID,
 				},
 			},
 			Spec: clonedSpec,
 		}
-		createdClone, err := s.Kube.CreateKusoService(ctx, ns, svcClone)
+		var createdClone *kube.KusoService
+		if made[kube.GVRServices][newSvcCR] != nil {
+			createdClone, err = s.Kube.GetKusoService(ctx, ns, newSvcCR)
+		} else {
+			createdClone, err = s.Kube.CreateKusoService(ctx, ns, svcClone)
+		}
 		if err != nil {
 			return nil, failCreate(fmt.Errorf("clone service %s: %w", item.short, err))
 		}
@@ -876,12 +900,10 @@ func (s *Service) CreateEnvGroup(ctx context.Context, project string, req Create
 				hostWarnings = append(hostWarnings, fmt.Sprintf("%s: %d secret(s) copied with production's value (%s); give the group its own values, PR previews based on it won't receive these",
 					newSvcShort, len(prodValued), strings.Join(prodValued, ", ")))
 			}
-			createdSecrets = append(createdSecrets, kube.ServiceSecretName(project, newSvcShort))
 		}
 		if err != nil {
 			return nil, failCreate(fmt.Errorf("copy managed secret for %s: %w", item.short, err))
 		}
-		createdServices = append(createdServices, newSvcCR)
 
 		// Env CR name follows the production-env pattern:
 		// "<svc-clone>-production". Each cloned KusoService has its
@@ -918,6 +940,7 @@ func (s *Service) CreateEnvGroup(ctx context.Context, project string, req Create
 		anchor := idx == 0
 		annot := map[string]string{
 			"kuso.sislelabs.com/env-group-source-service": item.fqn,
+			annEnvGroupOp: op.ID,
 		}
 		if len(s3ReadOnly) > 0 {
 			annot[addonspkg.AnnotationSharedS3ReadOnly] = "true"
@@ -1049,17 +1072,24 @@ func (s *Service) CreateEnvGroup(ctx context.Context, project string, req Create
 		if envCR.Spec.Files, err = s.envFiles(ctx, ns, project, newSvcShort, clonedSpec.Files, envCR); err != nil {
 			return nil, failCreate(fmt.Errorf("files of %s: %w", item.short, err))
 		}
-		createdEnv, err := s.Kube.CreateKusoEnvironment(ctx, ns, envCR)
+		var createdEnv *kube.KusoEnvironment
+		if made[kube.GVREnvironments][envCRName] != nil {
+			createdEnv, err = s.Kube.GetKusoEnvironment(ctx, ns, envCRName)
+		} else {
+			createdEnv, err = s.Kube.CreateKusoEnvironment(ctx, ns, envCR)
+		}
 		if err != nil {
 			return nil, failCreate(fmt.Errorf("clone env for %s: %w", item.short, err))
 		}
-		createdEnvs = append(createdEnvs, envCRName)
 		for _, src := range cronsBySvc[item.fqn] {
 			c := cloneServiceCron(&src, project, newSvcShort, req.Name, createdClone, createdEnv, inheritImage)
+			c.Annotations[annEnvGroupOp] = op.ID
+			if made[kube.GVRCrons][c.Name] != nil {
+				continue
+			}
 			if _, err := s.Kube.CreateKusoCron(ctx, ns, c); err != nil {
 				return nil, failCreate(fmt.Errorf("clone cron %s for %s: %w", src.Name, item.short, err))
 			}
-			createdCrons = append(createdCrons, c.Name)
 		}
 		// The inherited image was released against PRODUCTION's database;
 		// a fresh clone is empty, so its migrations still have to run.
@@ -1190,7 +1220,17 @@ func (s *Service) retainedAddonPVCs(ctx context.Context, ns, fqn string) ([]stri
 //
 // Cascading order: env CRs → service CRs → addon CRs. Same as
 // service-deletion for individual envs but expanded across the group.
+//
+// It outlives ctx like CreateEnvGroup.
 func (s *Service) DeleteEnvGroup(ctx context.Context, project, name string) error {
+	_, err := detach(ctx, "env-group-delete", func(ctx context.Context) (struct{}, error) {
+		return struct{}{}, s.deleteEnvGroup(ctx, project, name, nil)
+	})
+	return err
+}
+
+func (s *Service) deleteEnvGroup(outer context.Context, project, name string, resume *envGroupOp) (rerr error) {
+	ctx := outer
 	if name == "production" {
 		return fmt.Errorf("%w: cannot delete production env", ErrInvalid)
 	}
@@ -1202,9 +1242,28 @@ func (s *Service) DeleteEnvGroup(ctx context.Context, project, name string) erro
 
 	ctx, done, err := s.lockEnv(ctx, ns, envGroupLock(project, name), "environment delete")
 	if err != nil {
+		if resume != nil && errors.Is(err, addonop.ErrBusy) {
+			return errOpElsewhere
+		}
 		return err
 	}
 	defer done()
+	op := resume
+	if resume != nil {
+		if err := s.takeUpEnvGroupOp(ctx, project, name, resume); err != nil {
+			return err
+		}
+	} else if g, err := s.GetEnvGroup(ctx, project, name); err == nil {
+		op = newEnvGroupOp(EnvGroupOpDelete, len(g.Services))
+		if err := s.saveEnvGroupOp(ctx, project, name, op); err != nil {
+			return err
+		}
+	}
+	defer func() {
+		if op != nil && (rerr == nil || ctx.Err() == nil || outer.Err() != nil) {
+			s.finishEnvGroupOp(ctx, project, name, op, rerr)
+		}
+	}()
 
 	// DESTRUCTIVE-CASCADE ENUMERATION — every LIST below goes to the LIVE
 	// apiserver (raw dynamic client), never the informer cache. A resource

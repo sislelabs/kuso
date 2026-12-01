@@ -13,9 +13,11 @@ package kusoCli
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"sort"
 	"strings"
+	"time"
 
 	"kuso/pkg/kusoApi"
 
@@ -139,13 +141,59 @@ var envGroupCreateCmd = &cobra.Command{
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("create env-group: %w", err)
 		}
-		msg, err := envGroupCreateMsg(args[0], args[1], resp.Body())
+		body := resp.Body()
+		if resp.StatusCode() == http.StatusAccepted {
+			if body, err = waitEnvGroup(args[0], args[1], body); err != nil {
+				return fmt.Errorf("create env-group: %w", err)
+			}
+		}
+		msg, err := envGroupCreateMsg(args[0], args[1], body)
 		if err != nil {
 			return err
 		}
 		fmt.Print(msg)
 		return nil
 	},
+}
+
+var envGroupPoll = 2 * time.Second
+
+// waitEnvGroup follows the operation a 202 answered with until it is over and
+// returns the group then; nil when it is gone, as a delete leaves it.
+func waitEnvGroup(project, name string, body []byte) ([]byte, error) {
+	for deadline := time.Now().Add(15 * time.Minute); ; time.Sleep(envGroupPoll) {
+		var g struct {
+			Operation *struct {
+				Kind, State, Error string
+				Done, Total        int
+			}
+		}
+		if err := json.Unmarshal(body, &g); err != nil {
+			return nil, fmt.Errorf("decode response: %w", err)
+		}
+		op := g.Operation
+		switch {
+		case op == nil || op.State == "succeeded":
+			return body, nil
+		case op.State == "failed":
+			return nil, fmt.Errorf("%s", op.Error)
+		case time.Now().After(deadline):
+			return nil, fmt.Errorf("the %s is still running on the server; follow it with 'kuso env-group get %s %s -o json'", op.Kind, project, name)
+		}
+		fmt.Fprintf(os.Stderr, "%s of %s/%s: %d of %d services\n", op.Kind, project, name, op.Done, op.Total)
+		resp, err := api.GetEnvGroup(project, name)
+		if err != nil {
+			continue // the operation doesn't depend on this connection
+		}
+		switch resp.StatusCode() {
+		case http.StatusNotFound:
+			return nil, nil
+		case http.StatusOK:
+			body = resp.Body()
+		case http.StatusUnauthorized, http.StatusForbidden:
+			return nil, checkRespErr(resp, nil)
+		}
+	}
 }
 
 // envGroupCreateMsg renders the create response: the literals the server
@@ -194,6 +242,11 @@ var envGroupDeleteCmd = &cobra.Command{
 		resp, err := api.DeleteEnvGroup(args[0], args[1])
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("delete env-group: %w", err)
+		}
+		if resp.StatusCode() == http.StatusAccepted {
+			if _, err := waitEnvGroup(args[0], args[1], resp.Body()); err != nil {
+				return fmt.Errorf("delete env-group: %w", err)
+			}
 		}
 		fmt.Printf("env-group %s/%s deleted\n", args[0], args[1])
 		return nil

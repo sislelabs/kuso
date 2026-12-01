@@ -684,18 +684,30 @@ func previewPRNumber(env, serviceFQN string) string {
 
 // liveEnvsInScope returns the other env CRs in project that sit in the env
 // scope (staging, preview-pr-N), read with a LIVE list. self and envs
-// already terminating don't count. Envs without the env label (legacy)
-// are matched by their name-derived scope so they still count as users.
+// already terminating don't count. Envs without the env label (legacy) are
+// matched by their name-derived scope so they still count as users.
 func (s *Service) liveEnvsInScope(ctx context.Context, ns, project, scope, self string) ([]string, error) {
+	// Every env created with the label is in the first list; the second looks
+	// for the ones that have none.
 	list, err := s.Kube.Dynamic.Resource(kube.GVREnvironments).Namespace(ns).List(ctx, metav1.ListOptions{
-		LabelSelector: kube.LabelSelector(map[string]string{kube.LabelProject: project}),
+		LabelSelector: kube.LabelSelector(map[string]string{kube.LabelProject: project, kube.LabelEnv: scope}),
 	})
 	if err != nil {
 		return nil, err
 	}
-	var users []string
+	in := make([]*unstructured.Unstructured, 0, len(list.Items))
 	for i := range list.Items {
-		it := &list.Items[i]
+		in = append(in, &list.Items[i])
+	}
+	if err := s.Kube.EachCR(ctx, kube.GVREnvironments, ns, func(u *unstructured.Unstructured) {
+		if l := u.GetLabels(); l[kube.LabelProject] == project && l[kube.LabelEnv] == "" {
+			in = append(in, u)
+		}
+	}); err != nil {
+		return nil, err
+	}
+	var users []string
+	for _, it := range in {
 		if it.GetName() == self || it.GetDeletionTimestamp() != nil {
 			continue
 		}
