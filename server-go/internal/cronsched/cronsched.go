@@ -171,3 +171,21 @@ func (s *Schedule) Interval(t time.Time) time.Duration {
 	}
 	return b.Sub(a)
 }
+
+// maxGapWindow covers a weekly pattern; three gaps cover a monthly one.
+const maxGapWindow = 8 * 24 * time.Hour
+
+// MaxGap is the longest wait for a run the schedule has from t on: from t to
+// the next one, and between the ones after it. Zero when it never fires.
+func (s *Schedule) MaxGap(t time.Time) time.Duration {
+	var longest time.Duration
+	for at, i := t, 0; i < 3 || at.Sub(t) < maxGapWindow; i++ {
+		next := s.Next(at)
+		if next.IsZero() {
+			break
+		}
+		longest = max(longest, next.Sub(at))
+		at = next
+	}
+	return longest
+}
