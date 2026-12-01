@@ -167,15 +167,15 @@ func NewRouter(d Deps) http.Handler {
 	// auto-roll picks up new chunks without the user reaching for
 	// hard-refresh. Single header read, no allocation per request.
 	r.Use(versionHeaderMW(version.Version()))
-	// Global in-flight cap. Without this a slow Postgres or kube
-	// list under burst load can pin every goroutine on the 25-conn
-	// DB pool and the next legitimate request hangs. 100 in flight
-	// is well above steady-state for an indie box (one user, dozens
-	// of pollers); past it we 503-fast so callers retry or the LB
-	// sees the failure. SSE / WS log streams are excluded — they
-	// hold a request for minutes by design and would saturate the
-	// semaphore. So are the kubelet's probes.
-	r.Use(inFlightLimit(100))
+	// In-flight caps. Without them a slow Postgres or kube list under
+	// burst load can pin every goroutine on the 25-conn DB pool and the
+	// next legitimate request hangs; past them we 503-fast so callers
+	// retry or the LB sees the failure.
+	var caller func(*http.Request) (string, bool)
+	if d.Issuer != nil {
+		caller = d.Issuer.Identify
+	}
+	r.Use(newInFlightLimiter(caller).middleware)
 	// Boot-time CRD-stale gate. When the schema preflight at boot
 	// surfaces fields this build expects to write but the live CRDs
 	// don't carry, refuse /api/* mutating verbs with a 503 + the
@@ -1041,6 +1041,10 @@ func (s *statusRecorder) Flush() {
 	}
 }
 
+// Unwrap lets http.ResponseController reach the connection: without it a
+// handler's SetReadDeadline silently does nothing.
+func (s *statusRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter }
+
 // Hijack proxies to the underlying writer so WebSocket upgrades work
 // through the recorder. gorilla/websocket's Upgrade does
 // `w.(http.Hijacker)`; without this the assertion fails on the
@@ -1087,7 +1091,7 @@ func maxBodyBytes(n int64) func(http.Handler) http.Handler {
 // isStreamingPath reports whether a path serves a long-lived stream
 // (WebSocket upgrade or SSE) rather than a discrete response.
 //
-// Two middlewares need this and must agree: inFlightLimit (a stream
+// Two middlewares need this and must agree: inFlightLimiter (a stream
 // would hold a semaphore slot for minutes) and compressJSON (buffering
 // a stream in a gzip writer defeats the incremental flush that makes
 // live log tailing live — the client would see nothing until the
@@ -1138,35 +1142,6 @@ func compressJSON() func(http.Handler) http.Handler {
 				return
 			}
 			wrapped.ServeHTTP(w, r)
-		})
-	}
-}
-
-// inFlightLimit caps concurrent in-flight requests via a buffered
-// channel semaphore. SSE/WS endpoints are excluded — they hold the
-// connection for minutes and would otherwise eat every slot.
-// Returns 503 with Retry-After when full.
-func inFlightLimit(n int) func(http.Handler) http.Handler {
-	sem := make(chan struct{}, n)
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			// Long-lived streams bypass the limiter entirely, and so do
-			// the probes: a burst of API calls must not read as a dead
-			// or unready replica.
-			// An MCP call has its own cap, and each API request it makes
-			// takes a slot here.
-			if isStreamingPath(r.URL.Path) || r.URL.Path == mcpPath || r.URL.Path == "/healthz" || r.URL.Path == "/readyz" {
-				next.ServeHTTP(w, r)
-				return
-			}
-			select {
-			case sem <- struct{}{}:
-				defer func() { <-sem }()
-				next.ServeHTTP(w, r)
-			default:
-				w.Header().Set("Retry-After", "1")
-				httperr.Write(w, http.StatusServiceUnavailable, "server busy, retry shortly")
-			}
 		})
 	}
 }

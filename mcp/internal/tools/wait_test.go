@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -43,6 +44,8 @@ func TestWait(t *testing.T) {
 		"build not deployed":  {map[string]any{"build": "b1"}, `{"id":"b1","status":"succeeded","notPromotedReason":"no environment deploys branch x"}`, nil, "not deployed", false},
 		"build not for env":   {map[string]any{"build": "b1", "env": "staging"}, `{"id":"b1","status":"succeeded","liveEnvs":["production"]}`, nil, "was not deployed to staging", false},
 		"no such build":       {map[string]any{"build": "zz"}, `{"id":"b1","status":"succeeded"}`, nil, "not a build of", true},
+		"busy server":         {nil, "", []string{"503", "429", ok}, "SERVING", false},
+		"busy to the end":     {map[string]any{"timeoutSeconds": 1}, "", []string{"503"}, "STILL WAITING: the server is busy", false},
 		"no such environment": {map[string]any{"env": "nope"}, "", []string{ok}, "no environment nope", true},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -52,8 +55,13 @@ func TestWait(t *testing.T) {
 					_, _ = io.WriteString(w, "["+c.build+"]")
 					return
 				}
-				_, _ = io.WriteString(w, env(c.envs[min(n, len(c.envs)-1)]))
+				e := c.envs[min(n, len(c.envs)-1)]
 				n++
+				if code, err := strconv.Atoi(e); err == nil {
+					w.WriteHeader(code)
+					return
+				}
+				_, _ = io.WriteString(w, env(e))
 			})
 			args := map[string]any{"project": "shop", "service": "api"}
 			for k, v := range c.args {
