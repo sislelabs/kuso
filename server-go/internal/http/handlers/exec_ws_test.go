@@ -220,3 +220,24 @@ func TestExecOutputCap(t *testing.T) {
 		t.Error("wrote past the cap")
 	}
 }
+
+// Shutdown waits for a running command, and ends one that outlasts it.
+func TestExecDrain(t *testing.T) {
+	d := newExecDrain()
+	d.running.Add(1)
+	time.AfterFunc(20*time.Millisecond, d.running.Done)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	d.drain(ctx)
+	if ctx.Err() != nil || d.stopped.Err() != nil {
+		t.Error("a command that finished in time was ended")
+	}
+	d.running.Add(1)
+	context.AfterFunc(d.stopped, d.running.Done)
+	over, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	d.drain(over)
+	if d.stopped.Err() == nil {
+		t.Error("a command was left without an answer")
+	}
+}

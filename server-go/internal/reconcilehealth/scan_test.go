@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -95,7 +96,11 @@ func scanFixture(t *testing.T) (*dynamicfake.FakeDynamicClient, *fake.Clientset)
 		Type:       "helm.sh/release.v1",
 		Data:       map[string][]byte{"release": make([]byte, 64<<10)},
 	}
+	dep := func(name, ns string) *appsv1.Deployment {
+		return &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns}}
+	}
 	cs := fake.NewSimpleClientset(
+		dep("alpha-web-production", "kuso"), dep("alpha-web-staging", "kuso"), dep("beta-web-production", "kuso-beta"),
 		sec("alpha-db-conn", "kuso", "alpha"),
 		sec("alpha-old-conn", "kuso", "alpha"),
 		sec("kuso-postgres-conn", "kuso", ""),

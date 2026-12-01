@@ -248,8 +248,15 @@ func TestUpgrade_FailedSwitchThawsSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	l.want(l.tick(), FinalCopying)
+	if !l.tick().SourceReadOnly {
+		t.Error("a frozen source is not shown as read-only")
+	}
 	l.finish(v.Job, batchv1.JobFailed)
-	l.want(l.tick(), SwitchFailed)
+	failed := l.tick()
+	l.want(failed, SwitchFailed)
+	if l.a.readOnly["p-db"] || failed.SourceReadOnly {
+		t.Error("announced as failed while the source still refuses writes")
+	}
 	l.tick()
 	if l.a.readOnly["p-db"] || l.get("p-db").Annotations[kube.AnnotationFrozenFor] != "" || len(l.sw.calls) != 0 {
 		t.Errorf("readOnly %v calls %v", l.a.readOnly, l.sw.calls)

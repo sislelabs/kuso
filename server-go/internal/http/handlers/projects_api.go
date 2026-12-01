@@ -35,6 +35,7 @@ type ProjectsAPI interface {
 	Update(ctx context.Context, name string, req projects.UpdateProjectRequest) (*kube.KusoProject, error)
 	Delete(ctx context.Context, name string) error
 	DeleteWithOptions(ctx context.Context, name string, opts projects.DeleteProjectOptions) error
+	StillTearingDown(ctx context.Context, project string) []string
 
 	// Service CRUD + queries
 	ListServices(ctx context.Context, project string) ([]kube.KusoService, error)

@@ -24,7 +24,7 @@ func TestEverySpecFieldIsClassified(t *testing.T) {
 			"Image EnvVars EnvFromSecrets PublicEnv Files Volumes Command Release",
 			// Branch: NewEnvExecFields and EnvGroupBranchExecFields.
 			// PendingImage: only the build poller writes it.
-			"Project Service Kind EnvScope DisableServiceLinks EphemeralStorageLimit BasicAuthSecret BasicAuthMarker IPAllowList Maintenance Branch PullRequest TTL PendingImage Port Healthcheck TCPLiveness ReplicaCount Autoscaling RequestLimits SpreadPolicy Sleep AutoSleep Host AdditionalHosts TLSHosts WildcardDomains DomainRoutes Internal PrivateEgress PlatformAPIEgress Stopped TLSEnabled ClusterIssuer IngressClassName EnvOverrides SharedEnvKeys SubscribedAddons SecretsRev ServiceConfig Resources SecurityContext Placement Runtime SnapshotBeforeDeploy MinReadySeconds RevisionHistoryLimit"},
+			"Project Service Kind EnvScope DisableServiceLinks EphemeralStorageLimit BasicAuthSecret BasicAuthMarker IPAllowList Maintenance Branch PullRequest TTL PendingImage Port Healthcheck TCPLiveness ReplicaCount Autoscaling RequestLimits SpreadPolicy Sleep AutoSleep Host AdditionalHosts TLSHosts WildcardDomains DomainRoutes Internal PrivateEgress PlatformAPIEgress Stopped TLSEnabled ClusterIssuer IngressClassName EnvOverrides SharedEnvKeys SubscribedAddons SecretsRev ServiceConfig Resources SecurityContext Placement Runtime SnapshotBeforeDeploy MinReadySeconds RevisionHistoryLimit ActivatorBypass"},
 		{kube.KusoAddonSpec{},
 			"PasswordSecret External UseInstanceAddon Pooler Backup",
 			// PublicTCP and Backup's bucket are for instance admins;

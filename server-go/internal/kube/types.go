@@ -993,8 +993,11 @@ type KusoEnvironmentSpec struct {
 	// the non-production default-sleep policy applies to it. Written ONLY
 	// by the scaledown watcher (never by service propagation, which owns
 	// Sleep), so the two writers can't fight over one field.
-	AutoSleep bool   `json:"autoSleep,omitempty"`
-	Host      string `json:"host,omitempty"`
+	AutoSleep bool `json:"autoSleep,omitempty"`
+	// ActivatorBypass routes an env that can sleep straight to its pods
+	// while kuso-activator is down (scaledown.Failover, its only writer).
+	ActivatorBypass bool   `json:"activatorBypass,omitempty"`
+	Host            string `json:"host,omitempty"`
 	// AdditionalHosts mirrors KusoService.spec.domains[].host onto the
 	// env CR so the kusoenvironment chart's Ingress template can emit
 	// one rule per host (the chart reads ONLY the env CR — there's no

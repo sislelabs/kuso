@@ -20,6 +20,7 @@
   simplest match for the existing addon-conn-secret pattern.
 */}}
 {{- $existing := lookup "v1" "Secret" .Release.Namespace $secretName -}}
+{{- include "kusoaddon.keptSecret" (list $ $name $secretName) -}}
 {{- $existingTok := "" -}}
 {{- if and $existing $existing.data (index $existing.data "NATS_TOKEN") -}}
   {{- $existingTok = (index $existing.data "NATS_TOKEN" | b64dec) -}}

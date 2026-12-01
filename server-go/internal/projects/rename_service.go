@@ -15,6 +15,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"kuso/server/internal/addonop"
 	"kuso/server/internal/kube"
 )
 
@@ -36,11 +37,13 @@ import (
 // refused), and links held outside kuso.
 
 const (
-	annRenamedFrom  = "kuso.sislelabs.com/renamed-from"
-	annRenameClaim  = "kuso.sislelabs.com/rename-claimed-at"
-	renameBudget    = 2 * time.Minute
-	renameClaimTTL  = renameBudget + time.Minute
-	renameMaxRounds = 6
+	annRenamedFrom = "kuso.sislelabs.com/renamed-from"
+	annRenameClaim = "kuso.sislelabs.com/rename-claimed-at"
+	// annRenameClaimBy is addonop.Process of the claim's holder.
+	annRenameClaimBy = "kuso.sislelabs.com/rename-claimed-by"
+	renameBudget     = 2 * time.Minute
+	renameClaimTTL   = renameBudget + time.Minute
+	renameMaxRounds  = 6
 )
 
 var errRenameMoved = errors.New("changed while it was being renamed")
@@ -250,7 +253,7 @@ func (r *rename) claim(ctx context.Context, st *renameState) error {
 		if cur.Annotations[annRenamedFrom] != r.oldN || cur.Spec.Project != r.project || cur.DeletionTimestamp != nil {
 			return taken
 		}
-		if at, perr := time.Parse(time.RFC3339, cur.Annotations[annRenameClaim]); perr == nil && time.Since(at) < renameClaimTTL {
+		if at, perr := time.Parse(time.RFC3339, cur.Annotations[annRenameClaim]); perr == nil && time.Since(at) < renameClaimTTL && !addonop.ProcessGone(ctx, s.Kube.Clientset, cur.Annotations[annRenameClaimBy]) {
 			return fmt.Errorf("%w: %s is being renamed to %s right now", ErrConflict, r.oldN, r.newN)
 		}
 		seen := cur.ResourceVersion
@@ -258,7 +261,7 @@ func (r *rename) claim(ctx context.Context, st *renameState) error {
 			if c.ResourceVersion != seen {
 				return fmt.Errorf("%w: %s is being renamed to %s right now", ErrConflict, r.oldN, r.newN)
 			}
-			c.Annotations[annRenameClaim] = now
+			c.Annotations[annRenameClaim], c.Annotations[annRenameClaimBy] = now, addonop.Process()
 			return nil
 		})
 		if err != nil {
@@ -283,7 +286,7 @@ func (r *rename) claim(ctx context.Context, st *renameState) error {
 		return err
 	}
 	svc := r.newService(st)
-	svc.Annotations[annRenameClaim] = now
+	svc.Annotations[annRenameClaim], svc.Annotations[annRenameClaimBy] = now, addonop.Process()
 	r.target, err = s.Kube.CreateKusoService(ctx, r.ns, svc)
 	if apierrors.IsAlreadyExists(err) {
 		return taken
@@ -379,6 +382,7 @@ func (r *rename) run(ctx context.Context, st *renameState) (*kube.KusoService, e
 	done, err := r.s.Kube.UpdateKusoServiceWithRetry(ctx, r.ns, r.target.Name, func(c *kube.KusoService) error {
 		delete(c.Annotations, annRenamedFrom)
 		delete(c.Annotations, annRenameClaim)
+		delete(c.Annotations, annRenameClaimBy)
 		return nil
 	})
 	if err == nil {
@@ -394,6 +398,7 @@ func (r *rename) newService(st *renameState) *kube.KusoService {
 	maps.Copy(anns, st.svc.Annotations)
 	delete(anns, kube.AnnotationRenamedTo)
 	delete(anns, annRenameClaim)
+	delete(anns, annRenameClaimBy)
 	anns[annRenamedFrom] = r.oldN
 	spec := st.svc.Spec
 	spec.EnvVars = renameSecretRefs(spec.EnvVars, r.renamedSecrets(st))
@@ -464,9 +469,9 @@ func (r *rename) copy(ctx context.Context, st *renameState) error {
 		if c.UID != r.target.UID {
 			return fmt.Errorf("%w: service %s was deleted meanwhile", ErrConflict, r.newN)
 		}
-		claim := c.Annotations[annRenameClaim]
+		claim, by := c.Annotations[annRenameClaim], c.Annotations[annRenameClaimBy]
 		c.Labels, c.Annotations, c.Spec = want.Labels, want.Annotations, want.Spec
-		c.Annotations[annRenameClaim] = claim
+		c.Annotations[annRenameClaim], c.Annotations[annRenameClaimBy] = claim, by
 		return nil
 	})
 	if err != nil {

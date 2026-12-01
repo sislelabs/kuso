@@ -2,14 +2,83 @@ package reconcilehealth
 
 import (
 	"context"
+	"slices"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 
 	"kuso/server/internal/kube"
 )
+
+// A component of kuso that is gone, scaled to zero or has no ready pod is in
+// the report; the rest of the scan doesn't wait for the registry.
+func TestPlatformDownInReport(t *testing.T) {
+	zero := int32(0)
+	cs := fake.NewSimpleClientset(
+		&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "kuso-registry", Namespace: "kuso"}, Spec: appsv1.DeploymentSpec{Replicas: &zero}},
+		&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "kuso-activator", Namespace: "kuso"},
+			Spec: appsv1.DeploymentSpec{Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"a": "b"}}}},
+	)
+	s := &Scanner{Kube: &kube.Client{Clientset: cs}, Settings: settings(`["kuso/kuso-pgbouncer/"]`)}
+	var got []string
+	for _, iss := range s.platformDown(context.Background(), "kuso") {
+		if iss.Severity != SeverityCritical || iss.Detail == "" {
+			t.Errorf("issue = %+v", iss)
+		}
+		got = append(got, iss.Resource)
+	}
+	if len(got) != 3 || !slices.Contains(got, "kuso-registry") || !slices.Contains(got, "kuso-activator") || !slices.Contains(got, "kuso-pgbouncer") {
+		t.Errorf("down = %v", got)
+	}
+}
+
+type settings string
+
+func (s settings) GetSetting(context.Context, string) (string, error) { return string(s), nil }
+
+type hangingProber struct{ calls atomic.Int32 }
+
+func (p *hangingProber) ResolveTagDigest(ctx context.Context, _, _ string) (string, error) {
+	p.calls.Add(1)
+	<-ctx.Done()
+	return "", ctx.Err()
+}
+
+func TestImageProbesGiveUpOnADeadRegistry(t *testing.T) {
+	h := &hangingProber{}
+	p := &imageProbes{ImageProber: h, timeout: time.Millisecond}
+	for range 50 {
+		if _, err := p.ResolveTagDigest(context.Background(), "r", "t"); err == nil {
+			t.Fatal("no error")
+		}
+	}
+	if n := h.calls.Load(); n != imageProbeFailures {
+		t.Errorf("%d probes sent to a registry that doesn't answer", n)
+	}
+}
+
+func TestWorkloadMissing(t *testing.T) {
+	ctx := context.Background()
+	env := &kube.KusoEnvironment{ObjectMeta: metav1.ObjectMeta{Name: "alpha-web-production", Namespace: "kuso"},
+		Spec: kube.KusoEnvironmentSpec{Image: &kube.KusoImage{Repository: "r/web", Tag: "1"}}}
+	s := &Scanner{Kube: &kube.Client{Clientset: fake.NewSimpleClientset()}}
+	if iss, ok := s.workloadMissing(ctx, env); !ok || iss.Severity != SeverityCritical {
+		t.Errorf("deleted Deployment: %+v %v", iss, ok)
+	}
+	never := &kube.KusoEnvironment{ObjectMeta: env.ObjectMeta}
+	if _, ok := s.workloadMissing(ctx, never); ok {
+		t.Error("an env without an image")
+	}
+	s.Kube.Clientset = fake.NewSimpleClientset(&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: env.Name, Namespace: "kuso"}})
+	if _, ok := s.workloadMissing(ctx, env); ok {
+		t.Error("a deployed env")
+	}
+}
 
 func platformKinds(s *Scanner) map[Kind]Severity {
 	out := map[Kind]Severity{}
@@ -23,7 +92,8 @@ func platformKinds(s *Scanner) map[Kind]Severity {
 // until the operator switches them, and drop out once they are.
 func TestPlatformPosture(t *testing.T) {
 	dep := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "kuso-buildkitd-x7k2p", Namespace: "kuso",
-		Labels: map[string]string{"app.kubernetes.io/name": "kuso-buildkitd"}}}
+		Labels: map[string]string{"app.kubernetes.io/name": "kuso-buildkitd"}},
+		Status: corev1.PodStatus{Phase: corev1.PodRunning, Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}}}
 	tlsOff := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "kuso-buildkitd-tls", Namespace: "kuso"},
 		Data: map[string][]byte{"enabled": []byte("false")}}
 

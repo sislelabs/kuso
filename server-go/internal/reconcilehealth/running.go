@@ -6,17 +6,21 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"kuso/server/internal/kube"
 	"kuso/server/internal/podreason"
 )
 
 // The scan judged helm releases only, so a database whose pod was evicted
 // or unschedulable counted as healthy.
 const (
-	KindPodsDown     Kind = "pods_down"
-	KindNodePressure Kind = "node_pressure"
-	KindNodeNotReady Kind = "node_not_ready"
+	KindPodsDown Kind = "pods_down"
+	// KindWorkloadMissing: the env has an image and no Deployment.
+	KindWorkloadMissing Kind = "workload_missing"
+	KindNodePressure    Kind = "node_pressure"
+	KindNodeNotReady    Kind = "node_not_ready"
 )
 
 // podsDown reports a release whose pods can't run. typ is "addon" or
@@ -64,6 +68,29 @@ func podsDownIssue(typ, project, addonKind, ns, name string, pods []*corev1.Pod,
 		out.Summary = fmt.Sprintf("%d pod(s) serving, another can't run: %s", ready, is.Summary)
 	}
 	return out, true
+}
+
+// workloadMissing reports an env that was deployed and whose Deployment is
+// gone. A stopped or sleeping env keeps its Deployment, at zero replicas.
+func (s *Scanner) workloadMissing(ctx context.Context, e *kube.KusoEnvironment) (Issue, bool) {
+	if s.Kube == nil || s.Kube.Clientset == nil || e.Spec.Image == nil || e.Spec.Image.Repository == "" ||
+		e.DeletionTimestamp != nil || time.Since(e.CreationTimestamp.Time) < 5*time.Minute {
+		return Issue{}, false
+	}
+	if _, ok := s.Kube.Cache.GetDeployment(e.Namespace, e.Name); ok {
+		return Issue{}, false
+	}
+	if _, err := s.Kube.Clientset.AppsV1().Deployments(e.Namespace).Get(ctx, e.Name, metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+		return Issue{}, false
+	}
+	return Issue{
+		Resource: e.Name, Namespace: e.Namespace, Project: e.Spec.Project, Type: "env",
+		Kind: KindWorkloadMissing, Severity: SeverityCritical,
+		Summary: "Not running: its Deployment no longer exists",
+		Detail:  "The env has an image, but the Deployment that runs it was deleted.",
+		Action:  ActionForceReconcile, Safe: true,
+		Fix: "Have the operator put it back (kuso asks on its own within a minute; this asks now).",
+	}, true
 }
 
 // nodeIssues reports nodes that are down or evicting pods.

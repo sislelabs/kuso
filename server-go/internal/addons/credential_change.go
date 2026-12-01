@@ -37,6 +37,9 @@ const (
 	credKeyOldKey     = "oldAccessKey"
 	credKeyRotateRoot = "rotateRoot"
 	credKeyRoot       = "rootPassword"
+	// credKeyPending marks a repair the datastore has not heard of yet; the
+	// record stays until it has.
+	credKeyPending = "pending"
 
 	// The lease outlives the budget, so a holder's context always ends
 	// before anyone else may take the change over.

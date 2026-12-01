@@ -1,9 +1,12 @@
 package db
 
 import (
+	"context"
+	"log/slog"
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 // On a server whose default zone isn't UTC, naive timestamp strings bound
@@ -52,5 +55,30 @@ func TestWithUTCSession(t *testing.T) {
 		if got := withUTCSession(in); got != want {
 			t.Errorf("withUTCSession(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// A Postgres that doesn't answer costs one boot ping 8 s, and any connect 5.
+func TestConnectIsBounded(t *testing.T) {
+	for in, want := range map[string]string{
+		"postgres://u:p@h:5432/kuso?sslmode=disable": "postgres://u:p@h:5432/kuso?connect_timeout=5&sslmode=disable",
+		"postgres://u:p@h/kuso?connect_timeout=30":   "postgres://u:p@h/kuso?connect_timeout=30",
+		"host=h user=u dbname=kuso":                  "host=h user=u dbname=kuso connect_timeout=5",
+	} {
+		if got := withConnectTimeout(in); got != want {
+			t.Errorf("withConnectTimeout(%q) = %q, want %q", in, got, want)
+		}
+	}
+	defer func(d time.Duration) { pingTimeout = d }(pingTimeout)
+	pingTimeout = 5 * time.Millisecond
+	n := 0
+	if err := pingWithBackoff(context.Background(), func(ctx context.Context) error {
+		if n++; n == 1 {
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		return nil
+	}, slog.New(slog.DiscardHandler)); err != nil || n != 2 {
+		t.Errorf("err = %v after %d pings", err, n)
 	}
 }

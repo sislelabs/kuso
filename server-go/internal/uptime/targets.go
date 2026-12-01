@@ -145,8 +145,10 @@ func BuildTargets(
 			t.Paused = PausedStopped
 		case env.Spec.InMaintenance():
 			t.Paused = PausedMaintenance
-		case !w.Exists:
+		case !w.Exists && !hasImage(env):
 			t.Paused = PausedNoDeployment
+		case !w.Exists:
+			// Deployed once and gone: the probe finds it down.
 		case w.Replicas == 0 && env.Annotations[scaledown.PreSleepReplicasAnnotation] != "":
 			t.Paused = PausedAsleep
 		case w.Replicas == 0 && env.Spec.Image == nil:
@@ -159,6 +161,10 @@ func BuildTargets(
 		out = append(out, t)
 	}
 	return out
+}
+
+func hasImage(env *kube.KusoEnvironment) bool {
+	return env.Spec.Image != nil && env.Spec.Image.Repository != ""
 }
 
 // Cluster reads the current targets. project "" means every project.

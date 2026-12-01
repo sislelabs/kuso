@@ -305,10 +305,15 @@ func (h *LogsWSHandler) Tail(w http.ResponseWriter, r *http.Request) {
 	// build:<id> streams that ship the archived tail and return cleanly
 	// would still flip the UI to "connection lost" because gorilla's
 	// defer Close() just shuts the socket without a WS Close frame.
+	code, reason := websocket.CloseNormalClosure, "stream complete"
+	if r.Context().Err() != nil {
+		// The client's own close only ends ctx: this server is stopping.
+		code, reason = websocket.CloseGoingAway, "kuso-server is restarting"
+	}
 	sink.mu.Lock()
 	_ = conn.WriteControl(
 		websocket.CloseMessage,
-		websocket.FormatCloseMessage(websocket.CloseNormalClosure, "stream complete"),
+		websocket.FormatCloseMessage(code, reason),
 		time.Now().Add(2*time.Second),
 	)
 	sink.mu.Unlock()

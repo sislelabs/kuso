@@ -18,7 +18,7 @@
      NOT get a fresh random password (it wouldn't match on-disk auth). */}}
 {{- $existingSts := lookup "apps/v1" "StatefulSet" .Release.Namespace $name -}}
 {{- if and $existingSts (not $existingPw) -}}
-  {{- fail (printf "kusoaddon %s/%s: StatefulSet exists but conn Secret is missing — refusing to generate a fresh password. Run `kuso project addon repair-password` to recover." .Release.Namespace $name) -}}
+  {{- fail (include "kusoaddon.lostSecret" (list $ $secretName)) -}}
 {{- end -}}
 {{- $password := $existingPw | default (randAlphaNum 24) -}}
 {{- $adminPw := include "kusoaddon.adminPassword" (list $ $name $existingSts) -}}

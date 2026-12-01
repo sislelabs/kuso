@@ -108,9 +108,11 @@ exit $rc
 {{/*
 "true" when the env's Ingress routes to the activator: it sleeps, is
 stopped, or is in maintenance (pods keep running; only routing changes).
+activatorBypass only covers sleeping: a stopped or maintenance env must not
+reach its pods because the activator is down.
 */}}
 {{- define "kusoenvironment.useActivator" -}}
-{{- if or (and .Values.sleep .Values.sleep.enabled) .Values.autoSleep .Values.stopped (and .Values.maintenance .Values.maintenance.enabled) -}}true{{- end -}}
+{{- if or .Values.stopped (and .Values.maintenance .Values.maintenance.enabled) (and (not .Values.activatorBypass) (or (and .Values.sleep .Values.sleep.enabled) .Values.autoSleep)) -}}true{{- end -}}
 {{- end -}}
 
 {{/*

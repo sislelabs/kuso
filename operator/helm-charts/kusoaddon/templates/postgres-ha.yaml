@@ -58,7 +58,7 @@ Limitations the user should know about:
 {{- end -}}
 {{- $existingCluster := lookup "postgresql.cnpg.io/v1" "Cluster" .Release.Namespace $name -}}
 {{- if and $existingCluster (not $existingPw) (not $providedPw) -}}
-  {{- fail (printf "kusoaddon %s/%s: HA Cluster exists but app Secret is missing — refusing to generate a fresh password. Run `kuso project addon repair-password` to recover." .Release.Namespace $name) -}}
+  {{- fail (include "kusoaddon.lostSecret" (list $ $appSecret)) -}}
 {{- end -}}
 {{- $password := $providedPw | default $existingPw | default (randAlphaNum 24) -}}
 

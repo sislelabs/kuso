@@ -16,6 +16,7 @@
   connect).
 */}}
 {{- $existing := lookup "v1" "Secret" .Release.Namespace $secretName -}}
+{{- include "kusoaddon.keptSecret" (list $ $name $secretName) -}}
 {{- $existingKey := "" -}}
 {{- if and $existing $existing.data (index $existing.data "MEILI_MASTER_KEY") -}}
   {{- $existingKey = (index $existing.data "MEILI_MASTER_KEY" | b64dec) -}}

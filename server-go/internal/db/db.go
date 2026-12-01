@@ -135,6 +135,21 @@ func withUTCSession(dsn string) string {
 	return dsn + " timezone=UTC"
 }
 
+// withConnectTimeout bounds a dial: while Postgres has no pod, its Service
+// drops the SYN and a connect hangs for minutes.
+func withConnectTimeout(dsn string) string {
+	if strings.Contains(dsn, "connect_timeout=") {
+		return dsn
+	}
+	if u, err := url.Parse(dsn); err == nil && (u.Scheme == "postgres" || u.Scheme == "postgresql") {
+		q := u.Query()
+		q.Set("connect_timeout", "5")
+		u.RawQuery = q.Encode()
+		return u.String()
+	}
+	return dsn + " connect_timeout=5"
+}
+
 // Open opens a Postgres connection. dsn is the libpq URI (e.g.
 // "postgres://kuso:secret@kuso-postgres:5432/kuso?sslmode=disable").
 // Idempotent — applies the embedded schema on every Open so a fresh
@@ -143,7 +158,7 @@ func Open(dsn string) (*DB, error) {
 	if dsn == "" {
 		return nil, fmt.Errorf("db: empty DSN (set KUSO_DB_DSN)")
 	}
-	sqldb, err := sql.Open("postgres", withUTCSession(dsn))
+	sqldb, err := sql.Open("postgres", withConnectTimeout(withUTCSession(dsn)))
 	if err != nil {
 		return nil, fmt.Errorf("db: open: %w", err)
 	}
@@ -209,12 +224,17 @@ func Open(dsn string) (*DB, error) {
 
 const bootPingBudget = 4 * time.Minute
 
-// pingWithBackoff retries ping (500ms doubling to 15s) until it succeeds
+// pingTimeout bounds one attempt, the login included.
+var pingTimeout = 8 * time.Second
+
+// pingWithBackoff retries ping (500ms doubling to 5s) until it succeeds
 // or ctx ends, logging every failed attempt. Returns the last ping error.
 func pingWithBackoff(ctx context.Context, ping func(context.Context) error, log *slog.Logger) error {
 	delay := 500 * time.Millisecond
 	for attempt := 1; ; attempt++ {
-		err := ping(ctx)
+		pctx, cancel := context.WithTimeout(ctx, pingTimeout)
+		err := ping(pctx)
+		cancel()
 		if err == nil {
 			if attempt > 1 {
 				log.Info("db: reachable", "attempts", attempt)
@@ -229,9 +249,7 @@ func pingWithBackoff(ctx context.Context, ping func(context.Context) error, log 
 			return err
 		case <-t.C:
 		}
-		if delay *= 2; delay > 15*time.Second {
-			delay = 15 * time.Second
-		}
+		delay = min(2*delay, 5*time.Second)
 	}
 }
 
