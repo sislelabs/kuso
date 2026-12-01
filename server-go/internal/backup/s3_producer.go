@@ -72,7 +72,7 @@ fi
 rclone mkdir "tgt:${TB}"
 echo "==> copying ${SNAP} into bucket ${TB} (existing objects of the same name are overwritten; others are kept)"
 rclone copy "${SRC}" "tgt:${TB}" --exclude "/.kuso-snapshot.manifest.json" \
-  --transfers 16 --checkers 16 --retries 3 --s3-no-check-bucket --stats-one-line --stats 30s
+  --metadata --transfers 16 --checkers 16 --retries 3 --s3-no-check-bucket --stats-one-line --stats 30s
 echo "==> done"
 `
 

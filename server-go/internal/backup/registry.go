@@ -1,5 +1,7 @@
 package backup
 
+import _ "embed"
+
 // Registry maps an addon kind to its Producer.
 type Registry struct {
 	byKind map[string]Producer
@@ -54,6 +56,10 @@ s3_fetch() { # src dst
     mv "$2.plain" "$2"
   elif [ -n "${BACKUP_ENCRYPTION_KEY:-}" ]; then
     unverified "$1 is NOT encrypted, but this addon encrypts its backups (a dump from before encryption, or one replaced in the bucket)"
+  fi
+  # psql and mysql apply a truncated dump up to where it stops.
+  if ! gunzip -t "$2"; then
+    echo "==> $1 is damaged or truncated; aborting before touching the database" >&2; exit 1
   fi
 }
 ` + verifyManifestShell
@@ -176,6 +182,15 @@ until pg_target_ready; do
   if [ "${_i}" -ge 30 ]; then echo "==> postgres ${POSTGRES_HOST:-(external)} unreachable after 60s" >&2; exit 1; fi
   echo "==> waiting for postgres ${POSTGRES_HOST:-(external)} (${_i})"; sleep 2
 done
+# A per-database dump onto a server without that database, such as a
+# rebuilt or a new addon.
+if [ -n "${RESTORE_ADMIN_DB:-}" ]; then
+  if ! printf '%s\n' "SELECT format('CREATE DATABASE %I', :'db') WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'db') \gexec" \
+      | PGPASSWORD="${POSTGRES_PASSWORD}" psql -X -q -v ON_ERROR_STOP=1 -v db="${POSTGRES_DB}" -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" -d "${RESTORE_ADMIN_DB}"; then
+    echo "==> database ${POSTGRES_DB} does not exist here and could not be created; create it first, then run the restore again" >&2
+    exit 1
+  fi
+fi
 # Extensions the conn role does not own stay as they are: an app role can
 # neither drop nor create pgvector or PostGIS, and the dump does both.
 pg_query() {
@@ -208,12 +223,18 @@ echo "==> done"
 // session settings a newer pg_dump writes ahead of the first object and an
 // older server may not know (lock_timeout it knows, but the dump's 0 would
 // undo the caller's). Past the first object every line is data or a
-// definition, and a row may well read "SET lock_timeout = 0;".
+// definition, and a row may well read "SET lock_timeout = 0;". The large
+// objects' own BEGIN and COMMIT go too: that COMMIT ended the restore's single
+// transaction halfway, so a later error left the database half restored.
 const StripPreambleGUCsShell = `
 strip_preamble_gucs() {
   awk '
+    copy { if ($0 == "\\.") copy = 0; print; next }
+    /^COPY .* FROM stdin;$/ { body = copy = 1; print; next }
+    /^-- (Data for )?Name: .*; Type: / { body = 1; blobs = ($0 ~ /; Type: BLOBS;/) }
+    blobs && /^(BEGIN|COMMIT);$/ { next }
     body { print; next }
-    /^(-- (Data for )?Name: |COPY )/ { body = 1 }
+    /^-- (Data for )?Name: / { body = 1 }
     /^SET (transaction_timeout|idle_session_timeout|lock_timeout) = [^ ]*;$/ { next }
     { print }'
 }
@@ -229,11 +250,21 @@ strip_preamble_gucs() {
 // so a row or function body that happens to read "GRANT ..." survives.
 const pgOwnershipFilterShell = `
 pg_ownership_filter() {
+  # A drill runs on the live server: no roles or role settings from the dump.
+  if [ "${RESTORE_NO_GLOBALS:-}" = "1" ]; then
+    awk '
+      copy { print; if ($0 == "\\.") copy = 0; next }
+      /^COPY .* FROM stdin;$/ { copy = 1; print; next }
+      /^DO \$kuso_globals\$ .*; -- kuso-globals$/ { next }
+      { print }'
+    return
+  fi
   if [ "${RESTORE_STRIP_OWNERSHIP:-}" != "1" ]; then cat; return; fi
   echo "==> restoring into another addon: dropping the source's ownership and grants" >&2
   awk '
     copy { print; if ($0 == "\\.") copy = 0; next }
     /^COPY .* FROM stdin;$/ { copy = 1; print; next }
+    /^DO \$kuso_globals\$ .*; -- kuso-globals$/ { next }
     /^-- (Data for )?Name: .*; Type: / { t = $0; sub(/.*; Type: /, "", t); sub(/;.*/, "", t); print; next }
     /^ALTER [A-Z ]+ .* OWNER TO [^ ]+;$/ { next }
     (t == "ACL" || t == "DEFAULT ACL") && /^(GRANT|REVOKE|ALTER DEFAULT PRIVILEGES) / { next }
@@ -336,24 +367,45 @@ SERVER=$(command -v valkey-server || command -v redis-server)
 CLI=$(command -v valkey-cli || command -v redis-cli)
 export REDISCLI_AUTH="${REDIS_PASSWORD}"
 cd ` + RedisWorkDir + `
-here() { REDISCLI_AUTH="" "${CLI}" -p 6399 "$@"; }
+here() { env -u REDISCLI_AUTH "${CLI}" -p 6399 "$@"; }
 there() { "${CLI}" -h "${HOST}" -p 6379 --no-auth-warning "$@"; }
 info() { "$1" INFO "$2" | tr -d '\r' | sed -n "s/^$3://p"; }
 keys() { "$1" INFO keyspace | tr -d '\r' | sed -n 's/^db[0-9]*:keys=\([0-9]*\).*/\1/p' | awk '{ n += $1 } END { print n + 0 }'; }
 
 rm -rf appendonlydir appendonly.aof
-"${SERVER}" --port 6399 --bind 127.0.0.1 --dir ` + RedisWorkDir + ` --dbfilename dump.rdb --save "" --appendonly no --aof-use-rdb-preamble no --daemonize no > server.log 2>&1 &
-PID=$!
+private_server() {
+  "${SERVER}" --port 6399 --bind 127.0.0.1 --dir ` + RedisWorkDir + ` --dbfilename dump.rdb --save "" --appendonly no --aof-use-rdb-preamble no --daemonize no > server.log 2>&1 &
+  PID=$!
+  until [ "$(here ping 2>/dev/null)" = "PONG" ]; do
+    if ! kill -0 ${PID} 2>/dev/null; then return 1; fi
+    sleep 1
+  done
+}
 echo "==> loading the backup into a private server"
-until [ "$(here ping 2>/dev/null)" = "PONG" ]; do
-  if ! kill -0 ${PID} 2>/dev/null; then echo "==> this backup can't be loaded by $("${SERVER}" --version); the database was NOT touched" >&2; tail -5 server.log >&2; exit 1; fi
+if ! private_server; then echo "==> this backup can't be loaded by $("${SERVER}" --version); the database was NOT touched" >&2; tail -5 server.log >&2; exit 1; fi
+WANT=$(keys here)
+# Vector sets have no command form: the rewrite below fails on one. Set them
+# aside; they go over key by key after the replay.
+: > vsets
+if [ -n "$(here COMMAND INFO vadd | head -n 1)" ]; then
+  for db in $(here INFO keyspace | tr -d '\r' | sed -n 's/^db\([0-9]*\):.*/\1/p'); do
+    cur=0
+    while :; do
+      here -n "${db}" SCAN "${cur}" TYPE vectorset COUNT 10000 > scan
+      cur=$(head -n 1 scan)
+      sed -e 1d -e '/^$/d' -e "s/^/${db} /" scan >> vsets
+      if [ "${cur}" = "0" ]; then break; fi
+    done
+  done
+  while read -r db key; do here -n "${db}" UNLINK "${key}" >/dev/null; done < vsets
+fi
+here CONFIG SET appendonly yes >/dev/null
+while [ "$(info here persistence aof_rewrite_in_progress)" != "0" ] || [ "$(info here persistence aof_rewrite_scheduled)" != "0" ]; do
+  if [ "$(info here persistence aof_last_bgrewrite_status)" = "err" ]; then break; fi
   sleep 1
 done
-here CONFIG SET appendonly yes >/dev/null
-while [ "$(info here persistence aof_rewrite_in_progress)" != "0" ] || [ "$(info here persistence aof_rewrite_scheduled)" != "0" ]; do sleep 1; done
 if [ "$(info here persistence aof_last_bgrewrite_status)" != "ok" ]; then echo "==> could not convert the backup; the database was NOT touched" >&2; tail -5 server.log >&2; exit 1; fi
 AOF=$(ls appendonlydir/*.base.aof 2>/dev/null || ls appendonly.aof)
-WANT=$(keys here)
 
 HOST="${REDIS_HOST}"
 i=0
@@ -377,6 +429,16 @@ if [ -s "${AOF}" ]; then
     exit 1
   fi
   tail -1 pipe.log
+fi
+if [ -s vsets ]; then
+  here SHUTDOWN NOSAVE >/dev/null 2>&1 || true
+  wait ${PID} 2>/dev/null || true
+  if ! private_server; then echo "==> the restore stopped partway, so the database holds only part of the backup; run the restore again" >&2; tail -5 server.log >&2; exit 1; fi
+  while read -r db key; do
+    if [ "$(here -n "${db}" MIGRATE "${HOST}" 6379 "${key}" "${db}" 60000 COPY REPLACE AUTH "${REDIS_PASSWORD}" </dev/null)" != "OK" ]; then
+      echo "==> could not copy the vector set ${key}; the database holds only part of the backup; run the restore again" >&2; exit 1
+    fi
+  done < vsets
 fi
 echo "==> restored: ${WANT} keys in the backup, $(keys there) in the database (keys expire, and apps may be writing)"
 # The replay only appended to the destination's append-only file. Compact it
@@ -420,29 +482,64 @@ until nc -z -w2 "${MONGO_H}" "${MONGO_P}" 2>/dev/null; do
   echo "==> waiting for mongodb ${MONGO_H}:${MONGO_P} (${_i})"; sleep 2
 done
 # A database in the URI makes mongorestore skip every collection of any other
-# one and still exit 0, so a dump taken from a database of another name
-# restored nothing. The archive holds one database; name the destination's
-# instead.
+# one and still exit 0, so connect without one.
 MONGO_DB=$(echo "${MONGO_URL}" | sed -nE 's#^[^/]*//[^/]+/([^?]+).*#\1#p')
-set -- --archive=/tmp/dump.archive.gz --gzip --drop
+MONGO_SERVER=$(echo "${MONGO_URL}" | sed -E 's#^([^/]*//[^/]+)/[^?]*#\1/#')
 if [ -n "${MONGO_DB}" ]; then
-  MONGO_SERVER=$(echo "${MONGO_URL}" | sed -E 's#^([^/]*//[^/]+)/[^?]*#\1/#')
   case "${MONGO_SERVER}" in
     *[?\&]authSource=*) ;;
     *\?*) MONGO_SERVER="${MONGO_SERVER}&authSource=${MONGO_DB}" ;;
     *) MONGO_SERVER="${MONGO_SERVER}?authSource=${MONGO_DB}" ;;
   esac
-  set -- "$@" --uri "${MONGO_SERVER}" --nsFrom '$db$.$coll$' --nsTo "${MONGO_DB}."'$coll$'
-else
-  set -- "$@" --uri "${MONGO_URL}"
 fi
-echo "==> restoring via mongorestore"
+# The archive holds every database of its server (older ones hold one). The
+# source's own database goes into the destination's, under whatever name; the
+# others keep theirs.
+if ! mongorestore --uri "${MONGO_SERVER}" --archive=/tmp/dump.archive.gz --gzip --dryRun -vv > /tmp/contents.log 2>&1; then
+  tail -5 /tmp/contents.log >&2
+  echo "==> this dump can't be read; the database was NOT touched" >&2; exit 1
+fi
+DBS=$(sed -n 's/.*archive prelude \([^.]*\)\..*/\1/p' /tmp/contents.log | sort -u | grep -vxE 'admin|config|local' || true)
+SRC_DB=""; USERS_KEY=""
+if [ -f /tmp/manifest.json ]; then
+  SRC_DB=$(grep -o '"database":"[^"]*"' /tmp/manifest.json | head -1 | cut -d'"' -f4 || true)
+  USERS_KEY=$(grep -o '"users":"[^"]*"' /tmp/manifest.json | head -1 | cut -d'"' -f4 || true)
+fi
+if [ -z "${SRC_DB}" ]; then
+  if [ "$(printf '%s\n' "${DBS}" | grep -c .)" = 1 ]; then SRC_DB="${DBS}"; else SRC_DB="${MONGO_DB}"; fi
+fi
+set -- --archive=/tmp/dump.archive.gz --gzip --drop --uri "${MONGO_SERVER}" --nsExclude 'admin.system.*' --nsExclude 'config.*'
+if [ -n "${MONGO_DB}" ] && [ -n "${SRC_DB}" ] && [ "${SRC_DB}" != "${MONGO_DB}" ]; then
+  if printf '%s\n' "${DBS}" | grep -qxF "${MONGO_DB}"; then
+    echo "==> the dump's database ${SRC_DB} would go into ${MONGO_DB}, but the dump holds a ${MONGO_DB} of its own; restore into an addon whose database has another name. Nothing was touched" >&2; exit 1
+  fi
+  set -- "$@" --nsFrom "${SRC_DB}."'$coll$' --nsTo "${MONGO_DB}."'$coll$'
+fi
+if [ -n "${USERS_KEY}" ] && [ "${RESTORE_STRIP_OWNERSHIP:-}" = 1 ]; then
+  echo "==> restoring into another addon: the source's users and roles stay behind"
+  USERS_KEY=""
+fi
+if [ -n "${USERS_KEY}" ]; then
+  ( KEY="${KEY%.archive.gz}.users.archive.gz"
+    s3_fetch "s3://${BUCKET}/${KEY}" /tmp/users.archive.gz
+    verify_manifest /tmp/users.archive.gz )
+fi
+echo "==> restoring via mongorestore: $(printf '%s ' ${DBS})"
 mongorestore "$@"
+# Merged without --drop: users and roles made since the dump stay, and kuso's
+# own user is in neither.
+if [ -n "${USERS_KEY}" ]; then
+  mongorestore --uri "${MONGO_SERVER}" --archive=/tmp/dump.archive.gz --gzip --nsInclude 'admin.system.roles'
+  mongorestore --uri "${MONGO_SERVER}" --archive=/tmp/users.archive.gz --gzip --nsInclude 'admin.system.users'
+fi
 echo "==> done"
 `
 }
 
 // --- mysql ------------------------------------------------------------
+
+//go:embed scripts/mysql-generated.awk
+var mysqlGeneratedAwk string
 
 type mysqlProducer struct{}
 
@@ -478,7 +575,9 @@ echo "==> piping into mysql"
 # identity is NOT verified. MySQL self-signs its cert and kuso issues no CA
 # to check it against; the connection stays in-cluster to the addon's
 # Service. A per-addon CA would let this verify.
-gunzip -c /tmp/dump.sql.gz | MYSQL_PWD="${MYSQL_PASSWORD}" mysql --skip-ssl-verify-server-cert -h "${MYSQL_HOST}" -u "${MYSQL_USER}" "${MYSQL_DB}"
+cat > /tmp/generated.awk <<'KUSOAWK'
+` + mysqlGeneratedAwk + `KUSOAWK
+gunzip -c /tmp/dump.sql.gz | LC_ALL=C awk -f /tmp/generated.awk | MYSQL_PWD="${MYSQL_PASSWORD}" mysql --skip-ssl-verify-server-cert -h "${MYSQL_HOST}" -u "${MYSQL_USER}" "${MYSQL_DB}"
 echo "==> done"
 `
 }

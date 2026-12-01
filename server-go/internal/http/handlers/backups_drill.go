@@ -100,7 +100,7 @@ func drillScript() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return drillScriptPrelude + "(\nexport POSTGRES_DB=\"${DRILL_DB}\"\n" + restore + "\n)\n" + drillScriptEpilogue, nil
+	return drillScriptPrelude + "(\nexport POSTGRES_DB=\"${DRILL_DB}\" RESTORE_NO_GLOBALS=1\n" + restore + "\n)\n" + drillScriptEpilogue, nil
 }
 
 // addonVolumeBytes mirrors the chart's kusoaddon.storageSize default.

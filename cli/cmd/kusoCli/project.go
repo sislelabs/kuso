@@ -1466,6 +1466,9 @@ After the add, the command prints which services mount it.`,
 			return fmt.Errorf("add addon: %w", err)
 		}
 		fmt.Printf("addon %s/%s (%s) added\n", args[0], args[1], addonAddKind)
+		if warn := resp.Header().Get("X-Kuso-Warning"); warn != "" {
+			fmt.Fprintln(cmd.ErrOrStderr(), "warning: "+warn)
+		}
 		printAddonMounts(cmd.OutOrStdout(), args[0], strings.TrimPrefix(args[1], args[0]+"-"))
 		return nil
 	},

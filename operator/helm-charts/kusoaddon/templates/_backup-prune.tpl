@@ -100,3 +100,55 @@ or null key falls back to 14.
 14
 {{- end -}}
 {{- end -}}
+
+{{- /*
+kusoaddon.pgGlobalsFn — pg_globals DB prints the statements pg_dump leaves
+out: roles and their grants and settings, the database's settings, and role
+grants on the database. A dump that GRANTs to a role fails as a whole on a
+server without it, such as a rebuilt addon. One statement per line; restores
+into another addon drop the "-- kuso-globals" ones (pgOwnershipFilterShell).
+A statement the restoring role may not run only warns. Roles need a superuser
+conn role, the only kind that can make them. Not for the instance server,
+whose tenant roles kuso-server makes.
+default_transaction_read_only is an upgrade's freeze, not the app's setting,
+and a preload library the new server lacks would fail every login.
+*/ -}}
+{{- define "kusoaddon.pgGlobalsFn" -}}
+pg_globals() { # database
+  [ "${PROJECT}" != "kuso-instance" ] || return 0
+  PGPASSWORD="${POSTGRES_PASSWORD}" "${PSQL}" -X -v ON_ERROR_STOP=1 -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" -d "$1" -tAq <<'KUSOSQL'
+SELECT CASE WHEN rolsuper THEN 'pg_authid' ELSE 'pg_roles' END AS authid FROM pg_roles WHERE rolname = current_user \gset
+WITH su AS (SELECT 1 FROM pg_roles WHERE rolname = current_user AND rolsuper),
+app AS (
+  SELECT * FROM pg_roles
+  WHERE rolname !~ '^pg_' AND rolname NOT IN ('postgres', 'kuso', 'kuso_browser', 'kuso_pitr', current_user) AND oid <> 10 AND EXISTS (SELECT 1 FROM su)),
+settings AS (
+  SELECT s.setdatabase, s.setrole, split_part(c, '=', 1) AS name, substr(c, strpos(c, '=') + 1) AS val
+  FROM pg_db_role_setting s, unnest(s.setconfig) AS c
+  WHERE s.setdatabase IN (0, (SELECT oid FROM pg_database WHERE datname = current_database())) AND split_part(c, '=', 1) <> 'default_transaction_read_only' AND c !~ '^[a-z_]*preload_libraries='),
+quoted AS (
+  SELECT setdatabase, setrole, format('SET %I TO %s', name,
+    CASE WHEN val = '' THEN '''''' WHEN name IN ('search_path', 'temp_tablespaces') THEN val ELSE quote_literal(val) END) AS setting
+  FROM settings),
+stmts(ord, tag, guard, stmt) AS (
+  SELECT 1, 'globals', format('NOT EXISTS (SELECT FROM pg_roles WHERE rolname = %L)', rolname), quote_literal(format('CREATE ROLE %I WITH %s %s %s %s %s %s %s CONNECTION LIMIT %s%s%s', rolname,
+    CASE WHEN rolsuper THEN 'SUPERUSER' ELSE 'NOSUPERUSER' END, CASE WHEN rolinherit THEN 'INHERIT' ELSE 'NOINHERIT' END,
+    CASE WHEN rolcreaterole THEN 'CREATEROLE' ELSE 'NOCREATEROLE' END, CASE WHEN rolcreatedb THEN 'CREATEDB' ELSE 'NOCREATEDB' END,
+    CASE WHEN rolcanlogin THEN 'LOGIN' ELSE 'NOLOGIN' END, CASE WHEN rolreplication THEN 'REPLICATION' ELSE 'NOREPLICATION' END,
+    CASE WHEN rolbypassrls THEN 'BYPASSRLS' ELSE 'NOBYPASSRLS' END, rolconnlimit,
+    coalesce(' PASSWORD ' || quote_literal((SELECT rolpassword FROM :authid a WHERE a.oid = app.oid)), ''),
+    coalesce(' VALID UNTIL ' || quote_literal(rolvaliduntil), ''))) FROM app
+  UNION ALL SELECT 2, 'globals', 'true', quote_literal(format('GRANT %I TO %I%s', r.rolname, m.rolname, CASE WHEN am.admin_option THEN ' WITH ADMIN OPTION' ELSE '' END))
+    FROM pg_auth_members am JOIN pg_roles r ON r.oid = am.roleid JOIN app m ON m.oid = am.member WHERE r.oid <> 10
+  UNION ALL SELECT 3, 'globals', 'true', format('%L', format('ALTER ROLE %I %s', r.rolname, setting)) FROM quoted q JOIN pg_roles r ON r.oid = q.setrole
+    WHERE q.setdatabase = 0 AND r.rolname NOT IN ('postgres', 'kuso_browser', 'kuso_pitr') AND (r.rolname = current_user OR EXISTS (SELECT 1 FROM su))
+  UNION ALL SELECT 4, 'globals', 'true', format('''ALTER ROLE %s IN DATABASE '' || quote_ident(current_database()) || %L', replace(quote_ident(r.rolname), '''', ''''''), ' ' || setting)
+    FROM quoted q JOIN pg_roles r ON r.oid = q.setrole WHERE q.setdatabase <> 0 AND r.rolname NOT IN ('postgres', 'kuso_browser', 'kuso_pitr') AND (r.rolname = current_user OR EXISTS (SELECT 1 FROM su))
+  UNION ALL SELECT 5, 'dbsettings', 'true', format('''ALTER DATABASE '' || quote_ident(current_database()) || %L', ' ' || setting) FROM quoted WHERE setrole = 0 AND setdatabase <> 0
+  UNION ALL SELECT 6, 'globals', 'true', format('''GRANT %s ON DATABASE '' || quote_ident(current_database()) || %L', x.privilege_type, format(' TO %I', app.rolname))
+    FROM pg_database d, aclexplode(d.datacl) x JOIN app ON app.oid = x.grantee WHERE d.datname = current_database())
+SELECT format('DO $kuso_globals$ BEGIN IF %s THEN EXECUTE %s; END IF; EXCEPTION WHEN OTHERS THEN RAISE WARNING ''%%'', SQLERRM; END $kuso_globals$; -- kuso-%s', guard, stmt, tag)
+FROM stmts WHERE guard || stmt NOT LIKE '%$kuso\_globals$%' AND strpos(guard || stmt, chr(10)) = 0 ORDER BY ord, stmt;
+KUSOSQL
+}
+{{- end -}}

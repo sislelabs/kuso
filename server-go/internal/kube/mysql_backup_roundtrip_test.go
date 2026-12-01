@@ -98,7 +98,7 @@ func TestMySQLBackupRestore_Docker(t *testing.T) {
 	}
 	sql := func(stmt string) string {
 		t.Helper()
-		out, err := run("exec", id+"-db", "mysql", "-ukuso", "-papp-pw", "-N", "-B", "app", "-e", stmt)
+		out, err := run("exec", id+"-db", "mysql", "--default-character-set=utf8mb4", "-ukuso", "-papp-pw", "-N", "-B", "app", "-e", stmt)
 		if err != nil {
 			t.Fatalf("mysql %q: %v\n%s", stmt, err, out)
 		}
@@ -118,7 +118,27 @@ func TestMySQLBackupRestore_Docker(t *testing.T) {
 	sql(`CREATE TABLE t (id INT PRIMARY KEY, v VARCHAR(20));
 INSERT INTO t VALUES (1,'one'),(2,'two'),(3,'three');
 CREATE PROCEDURE p_count() SELECT COUNT(*) FROM t;
-CREATE EVENT e_noop ON SCHEDULE EVERY 1 DAY DISABLE DO SELECT 1;`)
+CREATE EVENT e_noop ON SCHEDULE EVERY 1 DAY DISABLE DO SELECT 1;
+CREATE TABLE gen (id INT PRIMARY KEY AUTO_INCREMENT, a INT, st INT GENERATED ALWAYS AS (a*2) STORED,
+  note VARCHAR(80) DEFAULT 'it''s GENERATED ALWAYS AS (' COMMENT 'x GENERATED ALWAYS AS (', j JSON,
+  vi VARCHAR(20) GENERATED ALWAYS AS (JSON_UNQUOTE(j->'$.k')) VIRTUAL, bn BLOB, bt BIT(9), p POINT SRID 4326,
+  e ENUM('x','é'), ts TIMESTAMP(6) NULL, u BINARY(16), hid INT INVISIBLE, KEY (st), KEY (vi), KEY k ((a+1)));
+INSERT INTO gen (a,j,bn,bt,p,e,ts,u,hid) VALUES
+  (1,'{"k":"é"}',x'00ff0d0a1a5c27',b'101010101',ST_GeomFromText('POINT(10 20)',4326),'é','2026-01-01 00:00:00.123456',x'00ff8098b7c0c1fe00ff8098b7c0c1fe',42),
+  (2,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL);
+CREATE TABLE ` + "`odd name``q` (`sel ect` INT, `b``c` TEXT, `g e` INT AS (`sel ect`+1)); INSERT INTO `odd name``q` (`sel ect`,`b``c`) VALUES (1,'INSERT INTO `gen` VALUES\\n);'),(2,'😀');" + `
+CREATE TABLE nogenrows (id INT PRIMARY KEY, g INT AS (id+1) STORED);`)
+	root := func(stmt string) {
+		t.Helper()
+		if out, err := run("exec", id+"-db", "mysql", "-uroot", "-proot-only-pw", "-e", stmt); err != nil {
+			t.Fatalf("mysql root %q: %v\n%s", stmt, err, out)
+		}
+	}
+	// A second database the app user was granted.
+	root("CREATE DATABASE other; GRANT ALL ON other.* TO kuso")
+	sql("CREATE TABLE other.o (id INT); INSERT INTO other.o VALUES (7)")
+	const genState = "SELECT a,st,note,vi,HEX(CAST(j AS CHAR)),HEX(bn),HEX(bt),ST_AsText(p),HEX(e),ts,HEX(u),hid FROM gen ORDER BY a; SELECT *,HEX(`b``c`) FROM `odd name``q`; SHOW CREATE TABLE gen; SHOW CREATE TABLE nogenrows"
+	wantGen := sql(genState)
 
 	const key = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZab"
 	env := []string{
@@ -140,7 +160,7 @@ CREATE EVENT e_noop ON SCHEDULE EVERY 1 DAY DISABLE DO SELECT 1;`)
 	if strings.Contains(out, "Access denied") {
 		t.Errorf("dump warned about missing privileges (tablespaces need --no-tablespaces):\n%s", out)
 	}
-	keyOut, err := inImage(`cd /store/backups && ls alpha/alpha-mysql/*.sql.gz`)
+	keyOut, err := inImage(`cd /store/backups && ls alpha/alpha-mysql/*Z.sql.gz`)
 	if err != nil {
 		t.Fatalf("find dump: %v\n%s", err, keyOut)
 	}
@@ -160,7 +180,7 @@ CREATE EVENT e_noop ON SCHEDULE EVERY 1 DAY DISABLE DO SELECT 1;`)
 		t.Error("mysqldump runs without --single-transaction, so it locks tables for the whole dump")
 	}
 
-	sql(`DELETE FROM t WHERE id > 1; DROP PROCEDURE p_count;`)
+	sql("DELETE FROM t WHERE id > 1; DROP PROCEDURE p_count; UPDATE gen SET a = 99, bn = NULL; DROP TABLE `odd name``q`; DROP TABLE other.o;")
 	p, _ := backup.NewDefaultRegistry().For("mysql")
 	if out, err := inImage(p.RestoreScript(), "KEY="+dumpKey); err != nil {
 		t.Fatalf("restore: %v\n%s", err, out)
@@ -170,5 +190,18 @@ CREATE EVENT e_noop ON SCHEDULE EVERY 1 DAY DISABLE DO SELECT 1;`)
 	}
 	if got := sql(`SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema='app' AND routine_name='p_count'`); got != "1" {
 		t.Errorf("procedure after restore = %q, want 1", got)
+	}
+	if got := sql(genState); got != wantGen {
+		t.Errorf("tables with generated columns after restore:\n%s\nwant:\n%s", got, wantGen)
+	}
+	otherKey, err := inImage(`cd /store/backups && ls alpha/alpha-mysql/*.db-other.sql.gz`)
+	if err != nil {
+		t.Fatalf("a second database has no dump: %v\n%s", err, otherKey)
+	}
+	if out, err := inImage(p.RestoreScript(), "KEY="+strings.TrimSpace(otherKey), "MYSQL_DB=other"); err != nil {
+		t.Fatalf("restore the second database: %v\n%s", err, out)
+	}
+	if got := sql(`SELECT id FROM other.o`); got != "7" {
+		t.Errorf("second database after restore = %q, want 7", got)
 	}
 }
