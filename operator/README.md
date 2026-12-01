@@ -1,6 +1,6 @@
 # kuso operator
 
-A [helm-operator](https://sdk.operatorframework.io/docs/building-operators/helm/) (operator-sdk, `helm-operator` v1.42 base image). There is no Go code here: `watches.yaml` maps each CR kind to a chart, and the operator renders and upgrades one Helm release per CR.
+A [helm-operator](https://sdk.operatorframework.io/docs/building-operators/helm/) (operator-sdk, `helm-operator` v1.42 base image). The image builds that release from source with `patches/` applied (a priority queue and a cheaper drift check, so edits pass the replay after a restart). There is no Go code here: `watches.yaml` maps each CR kind to a chart, and the operator renders and upgrades one Helm release per CR.
 
 | Path | What |
 | --- | --- |

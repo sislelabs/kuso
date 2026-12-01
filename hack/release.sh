@@ -239,7 +239,7 @@ if [[ "${KUSO_RELEASE_ALLOW_DIRTY:-0}" != "1" ]]; then
   # The image builds COPY these directories wholesale, so an untracked
   # file in them ships in an image that matches no commit CI tested.
   # Scoped to the build inputs so local notes elsewhere don't block a ship.
-  untracked="$(git ls-files --others --exclude-standard -- web server-go api coolify compose deploy operator build)"
+  untracked="$(git ls-files --others --exclude-standard -- web server-go api coolify compose mcp cli deploy operator build)"
   if [[ -n "$untracked" ]]; then
     fail "untracked files would be copied into the release images (commit, delete or gitignore them, or set KUSO_RELEASE_ALLOW_DIRTY=1):
 $untracked"

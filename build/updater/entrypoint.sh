@@ -168,10 +168,32 @@ fi
 # carried through to the final "done" status (MANIFESTS_WARNING) so the
 # UI and `kuso upgrade` show that a manual apply is still owed.
 MANIFESTS_WARNING=""
-# manual_apply_list <bundle>: the objects the bundle's header comments name
-# (hack/release-impact.py --bundle-header), comma-separated.
+# newer_than <a> <b>: version a is newer than b. Anything that isn't a plain
+# vX.Y.Z counts as older, so its objects are named rather than dropped.
+newer_than() {
+  [[ "$1" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$1" != "$2" ]] || return 1
+  [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]
+}
+# manual_apply_list <bundle> <running version>: the objects the bundle's header
+# comments name (hack/release-impact.py --bundle-header), comma-separated,
+# without those the running version's own release already named.
 manual_apply_list() {
-  sed -n 's/^# kuso-manual-apply: //p' "$1" | paste -sd, - | sed 's/,/, /g' | cut -c1-600
+  local line out=""
+  while IFS= read -r line; do
+    if [[ "$line" == *" after "* ]]; then
+      newer_than "${2:-}" "${line##* after }" && continue
+      line="${line% after *}"
+    fi
+    out="${out:+${out}, }${line}"
+  done < <(sed -n 's/^# kuso-manual-apply: //p' "$1")
+  printf '%s\n' "$out" | cut -c1-600
+}
+# running_version prints the kuso-server tag running now, "" when unknown.
+running_version() {
+  local img
+  img=$(kubectl get -n "$NS" deployment kuso-server -o jsonpath='{.spec.template.spec.containers[?(@.name=="server")].image}' 2>/dev/null) || img=""
+  img="${img%%@*}"
+  case "$img" in *:*) printf '%s\n' "${img##*:}" ;; esac
 }
 # KUSO_SKIP_MANIFESTS=1 is set by the server on a downgrade, for the same
 # reason as KUSO_SKIP_CRDS: the older bundle carries older RBAC/policy
@@ -187,7 +209,7 @@ elif [ -n "${KUSO_MANIFESTS_URL:-}" ]; then
     # CRDs are already applied at this point, but no RBAC from an
     # unverified bundle and no image roll happens.
     verify_sha256 "$TMP_MANIFESTS" "${KUSO_MANIFESTS_SHA256:-}" "upgrade-manifests.yaml"
-    manual=$(manual_apply_list "$TMP_MANIFESTS")
+    manual=$(manual_apply_list "$TMP_MANIFESTS" "$(running_version)")
     if [ -n "$manual" ]; then
       echo "==> this release changes manifests the updater can't apply: ${manual}"
       MANIFESTS_WARNING="apply by hand if you run them: ${manual}"
