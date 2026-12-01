@@ -21,6 +21,20 @@ func TestDeployedLines(t *testing.T) {
 	}
 }
 
+func TestOwnImageLines(t *testing.T) {
+	t.Parallel()
+	env := func(svc, group, own string) map[string]any {
+		return map[string]any{
+			"metadata": map[string]any{"labels": map[string]any{"kuso.sislelabs.com/env": group}, "annotations": map[string]any{"kuso.sislelabs.com/own-image": own}},
+			"spec":     map[string]any{"service": svc, "image": map[string]any{"tag": "v2"}},
+		}
+	}
+	got := ownImageLines([]map[string]any{env("shop-web", "staging", "true"), env("shop-web", "production", ""), env("shop-api", "staging", "true")}, "shop", "web")
+	if len(got) != 1 || got[0] != "staging keeps its own image (v2)" {
+		t.Errorf("%v", got)
+	}
+}
+
 // --env must not look like it applied a service-wide flag to one env.
 func TestServiceSetEnv_RefusesServiceWideFlags(t *testing.T) {
 	cmd := serviceSetTopCmd

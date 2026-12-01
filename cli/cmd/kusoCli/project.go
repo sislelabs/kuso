@@ -1358,6 +1358,11 @@ Secret and never returns it. Supply it via --repo-token, on stdin with
 		if req.Release != nil && !req.Release.Clear {
 			fmt.Printf("  release hook: %s\n", shellArgv(req.Release.Command))
 		}
+		if req.Image != nil {
+			for _, kept := range ownImageEnvs(args[0], args[1]) {
+				fmt.Printf("  %s; 'kuso deploy image %s %s --env <env>' changes it\n", kept, args[0], args[1])
+			}
+		}
 		return nil
 	},
 }
