@@ -255,7 +255,7 @@ Each scheduled run of an s3 addon copies the whole bucket into a new `<project>/
 
 `kuso addon-backup status <project> <addon> [job]` lists the addon's backup, restore and restore-test Jobs with their outcome, and says why one failed. A point-in-time restore is in the list of the addon it created; it is done when that database answers queries. Volumes have the same on `kuso service volume backup restore --wait`.
 
-A restore that finishes or fails, and a manual backup or restore test that fails, also sends a notification (`backup.succeeded`, `backup.failed`). The text leaves out anything the database quoted from its rows; `status` shows the full message to those who may restore. Scheduled backups report through backup health instead.
+A restore that finishes or fails, and a manual backup or restore test that fails, also sends a notification (`backup.succeeded`, `backup.failed`). The text leaves out anything the database quoted from its rows; `status` shows the full message to those who may restore. Scheduled backups report through backup health instead, which also flags a schedule whose run is more than six hours overdue (server off at night, stalled CronJobs).
 
 ## Service volumes
 

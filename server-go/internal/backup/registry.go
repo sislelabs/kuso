@@ -354,6 +354,7 @@ var ControlPlaneApplyShell = StripPreambleGUCsShell + stripExtsShell + `
 pg_wipe_public() {
   cat <<'KUSOSQL'
 SET client_min_messages = warning;
+SET statement_timeout = 0;
 ` + strings.ReplaceAll(pgDropObjectsSQL, pgUserSchemas, "n.nspname = 'public'") + `RESET client_min_messages;
 KUSOSQL
 }

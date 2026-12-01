@@ -440,6 +440,9 @@ func (h *AddonsHandler) SecretKeys(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"keys": keys})
 }
 
+// addonDeleteBudget covers a drop on the shared server and one write per env.
+const addonDeleteBudget = time.Minute
+
 func addonsCtx(r *http.Request) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(r.Context(), 10*time.Second)
 }
@@ -715,7 +718,8 @@ func (h *AddonsHandler) Placement(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *AddonsHandler) Delete(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := addonsCtx(r)
+	// Detached: cut off halfway, the addon is gone and its data is not.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), addonDeleteBudget)
 	defer cancel()
 	project := chi.URLParam(r, "project")
 	addon := chi.URLParam(r, "addon")
