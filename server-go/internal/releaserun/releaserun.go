@@ -30,6 +30,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"kuso/server/internal/addonop"
 	"kuso/server/internal/kube"
 )
 
@@ -263,6 +264,11 @@ func (r *Runner) Run(ctx context.Context, ns string, env *kube.KusoEnvironment, 
 		return Result{JobName: jobName}, fmt.Errorf("get release job: %w", gerr)
 	}
 
+	release, err := r.holdAddons(ctx, ns, env)
+	if err != nil {
+		return Result{JobName: jobName}, err
+	}
+	defer release()
 	job := r.buildJob(env, image, jobName, int32(timeout))
 	if _, err := r.Kube.Clientset.BatchV1().Jobs(ns).Create(ctx, job, metav1.CreateOptions{}); err != nil {
 		if apierrors.IsAlreadyExists(err) {
@@ -274,7 +280,41 @@ func (r *Runner) Run(ctx context.Context, ns string, env *kube.KusoEnvironment, 
 		}
 	}
 
+	release()
 	return r.poll(ctx, ns, jobName, time.Duration(timeout)*time.Second)
+}
+
+// migrateLockWait covers another service starting its hook on the same database.
+var migrateLockWait = 10 * time.Second
+
+// holdAddons keeps the hook from starting on a database that is being
+// restored, switched or restarted (addonop.ErrBusy). Released once the Job
+// exists: from then on the Job itself is seen.
+func (r *Runner) holdAddons(ctx context.Context, ns string, env *kube.KusoEnvironment) (func(), error) {
+	var names []string
+	for _, sec := range kube.PodSecretNames(kube.CoreEnvVars(env.Spec.EnvVars), env.Spec.EnvFromSecrets) {
+		if n, ok := strings.CutSuffix(sec, "-conn"); ok {
+			names = append(names, n)
+		}
+	}
+	slices.Sort(names)
+	var locks []*addonop.Lock
+	release := func() {
+		for _, l := range locks {
+			l.Release(ctx)
+		}
+		locks = nil
+	}
+	guard := addonop.For(r.Kube)
+	for _, n := range slices.Compact(names) {
+		l, err := guard.BeginWait(ctx, ns, n, addonop.Migrate, addonop.StartTTL, migrateLockWait, 250*time.Millisecond)
+		if err != nil {
+			release()
+			return nil, fmt.Errorf("release hook: %w", err)
+		}
+		locks = append(locks, l)
+	}
+	return release, nil
 }
 
 // nonMigratedAddonKinds are addon kinds a release hook doesn't migrate, so

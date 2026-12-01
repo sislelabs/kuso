@@ -10,6 +10,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"kuso/server/internal/addonop"
 	"kuso/server/internal/kube"
 )
 
@@ -137,6 +138,12 @@ func DeleteOrphan(ctx context.Context, k *kube.Client, kind Kind, ns, name strin
 	default:
 		return fmt.Errorf("%w: unknown kind %q", ErrNotOrphan, kind)
 	}
+	// A reattach or a re-create of the name takes the same lock.
+	lock, err := addonop.For(k).Begin(ctx, ns, addonCR, addonop.Purge, addonop.StartTTL)
+	if err != nil {
+		return err
+	}
+	defer lock.Release(ctx)
 	if _, err := k.GetKusoAddon(ctx, ns, addonCR); err == nil {
 		return fmt.Errorf("%w: addon %s still exists", ErrNotOrphan, addonCR)
 	} else if !apierrors.IsNotFound(err) {

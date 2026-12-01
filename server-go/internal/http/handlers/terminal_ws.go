@@ -187,7 +187,6 @@ func (h *TerminalWSHandler) Terminal(w http.ResponseWriter, r *http.Request) {
 	if streamErr != nil && ctx.Err() == nil {
 		_ = conn.WriteMessage(websocket.TextMessage, []byte("\r\n[kuso] session ended: "+streamErr.Error()+"\r\n"))
 	}
-	conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
 	_ = conn.WriteControl(
 		websocket.CloseMessage,
 		websocket.FormatCloseMessage(websocket.CloseNormalClosure, "session closed"),

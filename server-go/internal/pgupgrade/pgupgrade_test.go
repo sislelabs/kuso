@@ -19,6 +19,7 @@ import (
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	kubefake "k8s.io/client-go/kubernetes/fake"
 
+	"kuso/server/internal/addonop"
 	"kuso/server/internal/addons"
 	"kuso/server/internal/kube"
 )
@@ -389,5 +390,83 @@ func TestParseResult(t *testing.T) {
 	parseResult("==> comparing\nUPGRADE_DRIFT: 2\nUPGRADE_RESULT tables=3 rows=41\n", &st)
 	if st.Tables == nil || *st.Tables != 3 || *st.Rows != 41 || !st.Drift {
 		t.Errorf("%+v", st)
+	}
+}
+
+// An upgrade doesn't start next to what it would break, on either side.
+func TestUpgrade_RefusedWhileAnotherOperationRuns(t *testing.T) {
+	ctx := context.Background()
+	restore := func(l *lab, dest string) {
+		l.t.Helper()
+		if _, err := l.cs.BatchV1().Jobs("kuso").Create(ctx, &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: "r-" + dest, Labels: map[string]string{
+			"kuso.sislelabs.com/role": "restore", "kuso.sislelabs.com/restore-dest": dest}}}, metav1.CreateOptions{}); err != nil {
+			l.t.Fatal(err)
+		}
+	}
+	copied := func(t *testing.T) *lab {
+		l := newLab(t, kube.KusoAddonSpec{Version: "16"})
+		if _, err := l.s.Start(ctx, "p", "db", Request{To: "17", Into: "db17"}); err != nil {
+			t.Fatal(err)
+		}
+		l.targetReady()
+		l.want(l.tick(), Copying)
+		l.finish(stateJob(l), batchv1.JobComplete)
+		l.want(l.tick(), Copied)
+		return l
+	}
+	t.Run("start", func(t *testing.T) {
+		l := newLab(t, kube.KusoAddonSpec{Version: "16"})
+		restore(l, "p-db")
+		if _, err := l.s.Start(ctx, "p", "db", Request{To: "17", Into: "db17"}); !errors.Is(err, addonop.ErrBusy) || !errors.Is(err, addons.ErrConflict) {
+			t.Errorf("err = %v", err)
+		}
+	})
+	for _, dest := range []string{"p-db", "p-db17"} {
+		t.Run("switch, restore into "+dest, func(t *testing.T) {
+			l := copied(t)
+			restore(l, dest)
+			if _, err := l.s.Switch(ctx, "p", "db"); !errors.Is(err, addonop.ErrBusy) {
+				t.Errorf("err = %v", err)
+			}
+			if _, err := l.s.Start(ctx, "p", "db", Request{Into: "db17"}); !errors.Is(err, addonop.ErrBusy) {
+				t.Errorf("copy again: err = %v", err)
+			}
+		})
+		t.Run("restore into "+dest+" during the switch", func(t *testing.T) {
+			l := copied(t)
+			if _, err := l.s.Switch(ctx, "p", "db"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := addonop.For(l.s.Kube).Begin(ctx, "kuso", dest, addonop.Restore, time.Minute); !errors.Is(err, addonop.ErrBusy) {
+				t.Errorf("err = %v", err)
+			}
+		})
+	}
+	t.Run("rollback", func(t *testing.T) {
+		l := copied(t)
+		if _, err := l.s.Switch(ctx, "p", "db"); err != nil {
+			t.Fatal(err)
+		}
+		l.want(l.tick(), FinalCopying)
+		l.finish(stateJob(l), batchv1.JobComplete)
+		l.want(l.tick(), Switching)
+		l.want(l.tick(), Switched)
+		restore(l, "p-db17")
+		if _, err := l.s.Rollback(ctx, "p", "db"); !errors.Is(err, addonop.ErrBusy) {
+			t.Errorf("err = %v", err)
+		}
+	})
+}
+
+func stateJob(l *lab) string {
+	st, _ := stateOf(l.get("p-db17"))
+	return st.Job
+}
+
+func TestUpgradePhasesMatchAddonop(t *testing.T) {
+	for _, p := range []string{Starting, Copying, Copied, Failed, Freezing, FinalCopying, Switching, Switched, SwitchFailed, RollingBack, RolledBack} {
+		if (addonop.UpgradePhase(p) != "") != Busy(p) {
+			t.Errorf("%s: addonop says %q, Busy says %t", p, addonop.UpgradePhase(p), Busy(p))
+		}
 	}
 }

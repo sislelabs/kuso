@@ -12,6 +12,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"kuso/server/internal/addonop"
 	"kuso/server/internal/kube"
 )
 
@@ -61,9 +62,10 @@ func (u *AddonUpdater) rollWait() time.Duration {
 
 // rollout moves one addon onto st.Latest and records the outcome. It
 // runs in the background (detached from the request or tick).
-func (u *AddonUpdater) rollout(a kube.KusoAddon, st AddonUpdateState) {
+func (u *AddonUpdater) rollout(a kube.KusoAddon, st AddonUpdateState, lock *addonop.Lock) {
 	ctx, cancel := context.WithTimeout(context.Background(), rolloutBudget)
 	defer cancel()
+	defer lock.Release(ctx)
 	fail := func(msg string) {
 		st.Status, st.Message, st.StartedAt = UpdateError, msg, nil
 		u.saveOne(ctx, a, st)

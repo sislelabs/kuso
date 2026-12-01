@@ -50,15 +50,15 @@ const (
 // the stuck→timed_out transition is unit-testable without Postgres.
 type reaperStore interface {
 	StaleInvestigatingIncidents(ctx context.Context, cutoff time.Time) ([]db.Incident, error)
-	SetIncidentState(ctx context.Context, id, state string) error
+	MoveIncident(ctx context.Context, id, from, to string) error
 	AppendIncidentFeedback(ctx context.Context, id string, fb db.IncidentFeedback) error
 }
 
 // Run is the reaper loop. Blocks until ctx is cancelled. Must run
 // leader-gated (wired into main.go's leader-gated singleton startup)
 // so multi-replica installs don't double-reap — the transition itself
-// is idempotent (a second SetIncidentState on a timed-out incident just
-// rewrites the same terminal state), so a lease flap is harmless.
+// is idempotent (a second move of a timed-out incident matches
+// nothing), so a lease flap is harmless.
 //
 // Deliberately NOT gated on cfg.Enabled: disabling the incident agent
 // must not strand already-open incidents in "investigating" forever.
@@ -103,7 +103,7 @@ func reapStuck(ctx context.Context, store reaperStore, timeout time.Duration, no
 		_ = store.AppendIncidentFeedback(ctx, in.ID, db.IncidentFeedback{
 			Text: fmt.Sprintf("timed out: no findings after %s — the agent job likely crashed before reporting; slot released", timeout),
 		})
-		if err := store.SetIncidentState(ctx, in.ID, db.IncidentTimedOut); err != nil {
+		if err := store.MoveIncident(ctx, in.ID, db.IncidentInvestigating, db.IncidentTimedOut); err != nil {
 			log.Warn("incident reaper: transition", "id", in.ID, "err", err)
 			continue
 		}
@@ -137,7 +137,7 @@ func (m *Manager) reapIdleOpen(ctx context.Context) {
 			_ = m.DB.AppendIncidentFeedback(ctx, in.ID, db.IncidentFeedback{
 				Text: fmt.Sprintf("timed out: no activity in %s state for %s", state, idleOpenTTL),
 			})
-			if err := m.DB.SetIncidentState(ctx, in.ID, db.IncidentTimedOut); err != nil {
+			if err := m.DB.MoveIncident(ctx, in.ID, state, db.IncidentTimedOut); err != nil {
 				m.log().Warn("incident reaper: transition idle", "id", in.ID, "err", err)
 			}
 		}
@@ -184,7 +184,7 @@ func (m *Manager) reapStuckImplementing(ctx context.Context) {
 		_ = m.DB.AppendIncidentFeedback(ctx, in.ID, db.IncidentFeedback{
 			Text: "timed out: the implement job ended without opening a PR; slot released",
 		})
-		if err := m.DB.SetIncidentState(ctx, in.ID, db.IncidentTimedOut); err != nil {
+		if err := m.DB.MoveIncident(ctx, in.ID, db.IncidentImplementing, db.IncidentTimedOut); err != nil {
 			m.log().Warn("incident reaper: transition implementing", "id", in.ID, "err", err)
 		}
 	}

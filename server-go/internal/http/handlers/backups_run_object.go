@@ -22,6 +22,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"kuso/server/internal/addonop"
 	"kuso/server/internal/audit"
 	"kuso/server/internal/backup"
 	"kuso/server/internal/db"
@@ -57,6 +58,11 @@ func (h *BackupsHandler) RunBackup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadGateway, "get backup schedule: "+err.Error())
 		return
 	}
+	release, ok := h.beginAddonOp(ctx, w, ns, cr.Name, addonop.Backup)
+	if !ok {
+		return
+	}
+	defer release()
 	job := manualJobFromCronJob(cj, time.Now())
 	keepFailedPods(job)
 	created, err := h.Kube.Clientset.BatchV1().Jobs(ns).Create(ctx, job, metav1.CreateOptions{})

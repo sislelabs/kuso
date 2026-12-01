@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 )
@@ -197,5 +198,46 @@ func TestListIncidentsPaging(t *testing.T) {
 	}
 	if len(seen) != 5 {
 		t.Errorf("pages covered %d incidents, want 5", len(seen))
+	}
+}
+
+// A closed incident stays closed whatever its agent still reports, and one
+// approval wins.
+func TestIncident_ClosedAndClaimedOnce(t *testing.T) {
+	d := openTestDB(t)
+	ctx := context.Background()
+	if err := d.CreateIncident(ctx, Incident{ID: "inc-c", EventType: "pod.crashed", TargetKey: "k", State: IncidentInvestigating, Title: "t", Severity: "warn", AgentToken: "tok"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.MoveIncident(ctx, "inc-c", IncidentInvestigating, IncidentImplementing); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.MoveIncident(ctx, "inc-c", IncidentInvestigating, IncidentImplementing); !errors.Is(err, ErrIncidentMoved) {
+		t.Errorf("second claim = %v", err)
+	}
+	if err := d.SetIncidentFindings(ctx, "inc-c", "late", IncidentAwaitingFeedback); err != nil {
+		t.Fatal(err)
+	}
+	if in, _ := d.GetIncident(ctx, "inc-c"); in.State != IncidentImplementing || in.Findings != "late" {
+		t.Errorf("late findings: state %s findings %q", in.State, in.Findings)
+	}
+	if err := d.SetIncidentState(ctx, "inc-c", IncidentRejected); err != nil {
+		t.Fatal(err)
+	}
+	for name, err := range map[string]error{
+		"findings": d.SetIncidentFindings(ctx, "inc-c", "x", IncidentAwaitingFeedback),
+		"pr":       d.SetIncidentPR(ctx, "inc-c", "https://github.com/o/r/pull/1", 1),
+		"state":    d.SetIncidentState(ctx, "inc-c", IncidentImplementing),
+		"reap":     d.MoveIncident(ctx, "inc-c", IncidentImplementing, IncidentTimedOut),
+	} {
+		if !errors.Is(err, ErrIncidentMoved) {
+			t.Errorf("%s on a closed incident = %v", name, err)
+		}
+	}
+	if in, _ := d.GetIncident(ctx, "inc-c"); in.State != IncidentRejected {
+		t.Errorf("state = %s", in.State)
+	}
+	if err := d.MoveIncident(ctx, "nope", "a", "b"); !errors.Is(err, ErrIncidentNotFound) {
+		t.Errorf("missing = %v", err)
 	}
 }

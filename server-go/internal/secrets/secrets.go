@@ -154,24 +154,39 @@ func serviceOwnedByProject(svc *kube.KusoService, project string) bool {
 // concatenation, which collides across overlapping project names. The
 // real ownership fact lives on the KusoService CR, so we check it there.
 func (s *Service) requireOwnedService(ctx context.Context, project, service string) error {
+	_, err := s.ownedService(ctx, project, service)
+	return err
+}
+
+// requireWritableService also refuses a service whose copy under another
+// name is already in use.
+func (s *Service) requireWritableService(ctx context.Context, project, service string) error {
+	svc, err := s.ownedService(ctx, project, service)
+	if err != nil || svc == nil {
+		return err
+	}
+	return kube.ServiceWritable(svc)
+}
+
+func (s *Service) ownedService(ctx context.Context, project, service string) (*kube.KusoService, error) {
 	// No kube client (e.g. a Service built without CR access in a unit
 	// test) → nothing to verify against; the caller is responsible for
 	// wiring one in production. Fail closed only when we CAN check.
 	if s == nil || s.Kube == nil {
-		return nil
+		return nil, nil
 	}
 	ns := s.nsFor(ctx, project)
 	svc, err := s.Kube.GetKusoService(ctx, ns, serviceCRName(project, service))
 	if err != nil {
 		if apierrors.IsNotFound(err) {
-			return fmt.Errorf("%w: service %s/%s", ErrNotFound, project, service)
+			return nil, fmt.Errorf("%w: service %s/%s", ErrNotFound, project, service)
 		}
-		return fmt.Errorf("get service %s/%s: %w", project, service, err)
+		return nil, fmt.Errorf("get service %s/%s: %w", project, service, err)
 	}
 	if !serviceOwnedByProject(svc, project) {
-		return fmt.Errorf("%w: service %s/%s", ErrNotFound, project, service)
+		return nil, fmt.Errorf("%w: service %s/%s", ErrNotFound, project, service)
 	}
-	return nil
+	return svc, nil
 }
 
 // Name returns the per-scope Secret name. env=="" produces the
@@ -322,7 +337,7 @@ func (s *Service) setKey(ctx context.Context, project, service, env, key, value 
 	if key == "" {
 		return fmt.Errorf("%w: key is required", ErrInvalid)
 	}
-	if err := s.requireOwnedService(ctx, project, service); err != nil {
+	if err := s.requireWritableService(ctx, project, service); err != nil {
 		return err
 	}
 	ns := s.nsFor(ctx, project)
@@ -377,7 +392,7 @@ func (s *Service) unsetKey(ctx context.Context, project, service, env, key strin
 	if key == "" {
 		return fmt.Errorf("%w: key is required", ErrInvalid)
 	}
-	if err := s.requireOwnedService(ctx, project, service); err != nil {
+	if err := s.requireWritableService(ctx, project, service); err != nil {
 		return err
 	}
 	// Same per-(project, service) serialization as SetKey — the

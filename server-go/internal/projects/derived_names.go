@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 
-	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -120,6 +119,9 @@ func (s *Service) checkRenameSafe(ctx context.Context, ns, project, oldName, new
 		return fmt.Errorf("%w: service %s/%s has crons (%s); renaming would delete them. Delete the crons, rename, then recreate them on %s",
 			ErrInvalid, project, oldName, strings.Join(cronNames, ", "), newName)
 	}
+	if err := s.checkNotDeploying(ctx, ns, project, oldName, envs); err != nil {
+		return err
+	}
 	newEnvNames := make([]string, 0, len(envs))
 	for i := range envs {
 		if s.Kube.Clientset != nil {
@@ -139,81 +141,7 @@ func (s *Service) checkRenameSafe(ctx context.Context, ns, project, oldName, new
 		}
 		newEnvNames = append(newEnvNames, fmt.Sprintf("%s-%s-%s", project, newName, envShortName(envs[i].Name, project, oldName)))
 	}
-	if err := validateServiceNames(project, newName, newEnvNames...); err != nil {
-		return err
-	}
-	return s.checkReleaseNameFree(ctx, ns, append([]string{serviceCRName(project, newName)}, newEnvNames...)...)
-}
-
-// copyManagedSecretsForRename copies the service-level and per-env
-// managed Secrets (<p>-<old>-secrets, <p>-<old>-<env>-secrets) to their
-// <p>-<new>-… names and returns old→new for every copy made.
-func (s *Service) copyManagedSecretsForRename(ctx context.Context, ns, project, oldName, newName string, envs []kube.KusoEnvironment) (map[string]string, error) {
-	out := map[string]string{}
-	if s.Kube.Clientset == nil {
-		return out, nil
-	}
-	candidates := []string{kube.ServiceSecretName(project, oldName)}
-	for i := range envs {
-		if envs[i].Spec.Kind == "preview" {
-			continue
-		}
-		candidates = append(candidates, kube.EnvSecretName(project, oldName, envShortName(envs[i].Name, project, oldName)))
-		if scope := envs[i].Labels[labelEnv]; scope != "" {
-			candidates = append(candidates, kube.EnvSecretName(project, oldName, scope))
-		}
-		for _, n := range envs[i].Spec.EnvFromSecrets {
-			if isManagedServiceSecretName(n, project, oldName) {
-				candidates = append(candidates, n)
-			}
-		}
-	}
-	oldPrefix := project + "-" + oldName + "-"
-	newPrefix := project + "-" + newName + "-"
-	secrets := s.Kube.Clientset.CoreV1().Secrets(ns)
-	for _, from := range candidates {
-		if _, done := out[from]; done || !strings.HasPrefix(from, oldPrefix) {
-			continue
-		}
-		src, err := secrets.Get(ctx, from, metav1.GetOptions{})
-		if apierrors.IsNotFound(err) {
-			continue
-		}
-		if err != nil {
-			return out, fmt.Errorf("read secret %s: %w", from, err)
-		}
-		to := newPrefix + strings.TrimPrefix(from, oldPrefix)
-		cp := &corev1.Secret{
-			ObjectMeta: metav1.ObjectMeta{Name: to, Namespace: ns, Labels: src.Labels, Annotations: src.Annotations},
-			Type:       src.Type,
-			Data:       src.Data,
-		}
-		if _, err := secrets.Create(ctx, cp, metav1.CreateOptions{}); err != nil {
-			if !apierrors.IsAlreadyExists(err) {
-				return out, fmt.Errorf("copy secret %s → %s: %w", from, to, err)
-			}
-			// A leftover at the target name would otherwise be mounted
-			// in place of the real values; overwrite it.
-			existing, gerr := secrets.Get(ctx, to, metav1.GetOptions{})
-			if gerr != nil {
-				return out, fmt.Errorf("copy secret %s → %s: %w", from, to, gerr)
-			}
-			// Secret names are raw concatenations, so <p>-<new>-… can be
-			// another project's Secret in a shared namespace ("a"+"b-c" vs
-			// "a-b"+"c"). Only a leftover labelled for this project may be
-			// overwritten.
-			if existing.Labels[kube.LabelProject] != project {
-				return out, fmt.Errorf("%w: secret %s already exists and doesn't belong to project %s; delete it or pick another name",
-					ErrConflict, to, project)
-			}
-			existing.Data = src.Data
-			if _, uerr := secrets.Update(ctx, existing, metav1.UpdateOptions{}); uerr != nil {
-				return out, fmt.Errorf("copy secret %s → %s: %w", from, to, uerr)
-			}
-		}
-		out[from] = to
-	}
-	return out, nil
+	return validateServiceNames(project, newName, newEnvNames...)
 }
 
 func renameSecretList(in []string, rename map[string]string) []string {

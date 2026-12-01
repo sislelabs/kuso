@@ -1075,7 +1075,7 @@ func main() {
 			// seed Job already succeeded just get the stale marker cleared.
 			// Leader-gated like the other singleton sweeps so multi-replica
 			// installs don't double-seed, and idempotent across acquisitions.
-			goSafe(logger, "resume-pending-seeds", func() { envAddonCloner.ResumePendingSeeds(workCtx) })
+			goSafe(logger, "resume-pending-seeds", func() { envAddonCloner.RunSeedResume(workCtx) })
 			// One-shot backfills for addon state written before two fixes:
 			// named-env clones missing their source annotation, and
 			// instance-backed conn Secrets in custom project namespaces

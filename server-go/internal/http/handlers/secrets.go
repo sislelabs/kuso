@@ -13,6 +13,7 @@ import (
 
 	"kuso/server/internal/audit"
 	"kuso/server/internal/db"
+	"kuso/server/internal/kube"
 	"kuso/server/internal/projects"
 	"kuso/server/internal/secrets"
 )
@@ -171,6 +172,8 @@ func (h *SecretsHandler) fail(w http.ResponseWriter, op string, err error) {
 		writeErr(w, http.StatusNotFound, notFoundMsg(err, secrets.ErrNotFound, "secret"))
 	case errors.Is(err, secrets.ErrInvalid):
 		writeErr(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, kube.ErrServiceRenamed):
+		writeErr(w, http.StatusConflict, kube.ErrServiceRenamed.Error())
 	default:
 		h.Logger.Error("secrets handler", "op", op, "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal")

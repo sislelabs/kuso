@@ -12,6 +12,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"kuso/server/internal/addonop"
 	"kuso/server/internal/kube"
 )
 
@@ -58,6 +59,8 @@ type credentialChange struct {
 	s       *Service
 	sec     *corev1.Secret
 	resumed bool
+	// op is the addon's operation lock, held for the whole change.
+	op *addonop.Lock
 }
 
 func (c *credentialChange) get(key string) string { return string(c.sec.Data[key]) }
@@ -70,7 +73,33 @@ func detachedChange(ctx context.Context, budget time.Duration) (context.Context,
 // beginCredentialChange takes the addon's credential lock. fresh supplies the
 // record of a new change; an abandoned earlier change of the same kind is
 // resumed with the record it left instead. ErrConflict while one is running.
+//
+// A new password may not start next to another operation on the addon. One
+// that was cut off is finished regardless: until it is, the datastore and the
+// conn Secret disagree.
 func (s *Service) beginCredentialChange(ctx context.Context, ns, fqn, kind string, owner *kube.KusoAddon, budget time.Duration, fresh func() (map[string][]byte, error)) (*credentialChange, error) {
+	guard := addonop.For(s.Kube)
+	op, err := guard.Lock(ctx, ns, fqn, addonop.Rotate, budget+credentialLeaseSlack)
+	if err != nil {
+		return nil, opConflict(err)
+	}
+	ch, err := s.recordCredentialChange(ctx, ns, fqn, kind, owner, budget, func() (map[string][]byte, error) {
+		data, err := fresh()
+		// A repair or a resync keeps the password it finds.
+		if err == nil && string(data[credKeyNew]) != string(data[credKeyOld]) {
+			err = opConflict(guard.Check(ctx, ns, fqn, addonop.Rotate))
+		}
+		return data, err
+	})
+	if err != nil {
+		op.Release(ctx)
+		return nil, err
+	}
+	ch.op = op
+	return ch, nil
+}
+
+func (s *Service) recordCredentialChange(ctx context.Context, ns, fqn, kind string, owner *kube.KusoAddon, budget time.Duration, fresh func() (map[string][]byte, error)) (*credentialChange, error) {
 	secrets := s.Kube.Clientset.CoreV1().Secrets(ns)
 	name := fqn + credentialChangeSuffix
 	busy := fmt.Errorf("%w: another credential change of %s is running; try again when it has finished", ErrConflict, fqn)
@@ -164,6 +193,7 @@ func (c *credentialChange) save(ctx context.Context, key, value string) error {
 
 // finish drops the record: both sides agree.
 func (c *credentialChange) finish(ctx context.Context) {
+	defer c.op.Release(ctx)
 	ctx, cancel := detachedChange(ctx, 15*time.Second)
 	defer cancel()
 	if err := deleteExactSecret(ctx, c.s.Kube, c.sec); err != nil {
@@ -173,6 +203,7 @@ func (c *credentialChange) finish(ctx context.Context) {
 
 // release keeps the record and lets the next attempt resume it at once.
 func (c *credentialChange) release(ctx context.Context) {
+	defer c.op.Release(ctx)
 	ctx, cancel := detachedChange(ctx, 15*time.Second)
 	defer cancel()
 	upd := c.sec.DeepCopy()

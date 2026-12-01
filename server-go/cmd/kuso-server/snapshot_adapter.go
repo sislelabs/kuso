@@ -11,6 +11,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"kuso/server/internal/addonop"
 	"kuso/server/internal/addons"
 	"kuso/server/internal/backup"
 	"kuso/server/internal/builds"
@@ -69,9 +70,6 @@ func (a *snapshotAdapter) AddonKind(ctx context.Context, project, addon string) 
 func (a *snapshotAdapter) CreateSnapshotJob(ctx context.Context, project, addon, trigger, buildRef string) (string, error) {
 	ns := a.addons.NamespaceFor(ctx, project)
 	release := addons.CRName(project, addon)
-	ts := time.Now().UTC().Format("20060102T150405Z")
-	key := fmt.Sprintf("%s/%s/%s.sql.gz", project, release, ts)
-
 	// A per-addon bucket override must apply here too: the snapshot is the
 	// rollback point for a failed migration, and writing it to the instance
 	// bucket while the addon's restores read its own bucket would make the
@@ -107,12 +105,29 @@ func (a *snapshotAdapter) CreateSnapshotJob(ctx context.Context, project, addon,
 		}
 	}
 
-	jobName := fmt.Sprintf("%s-snapshot-%d", release, time.Now().Unix())
-	job := buildSnapshotJob(ns, jobName, key, project, addon, trigger, buildRef, bucketOverride, external)
-	if scoped != "" {
-		retargetSecretRefs(job.Spec.Template.Spec.Containers, snapshotBackupSecretName, scoped)
+	// A deploy that meets a restore, an image update or another deploy's
+	// snapshot being started waits for it.
+	lock, err := addonop.For(a.kc).BeginWait(ctx, ns, release, addonop.Backup, addonop.StartTTL, snapshotPollTimeout, snapshotPollInterval)
+	if err != nil {
+		return "", fmt.Errorf("snapshot %s: %w", addon, err)
 	}
-	if _, err := a.kc.Clientset.BatchV1().Jobs(ns).Create(ctx, job, metav1.CreateOptions{}); err != nil {
+	// The key has room for a second only, and so has the Job's name: two
+	// services of one repo are promoted in the same one.
+	var key, jobName string
+	for at, tries := time.Now().UTC(), 0; ; at, tries = at.Add(time.Second), tries+1 {
+		key = fmt.Sprintf("%s/%s/%s.sql.gz", project, release, at.Format("20060102T150405Z"))
+		jobName = addonop.JobName(release, "snapshot", at)
+		job := buildSnapshotJob(ns, jobName, key, project, addon, trigger, buildRef, bucketOverride, external)
+		if scoped != "" {
+			retargetSecretRefs(job.Spec.Template.Spec.Containers, snapshotBackupSecretName, scoped)
+		}
+		_, err = a.kc.Clientset.BatchV1().Jobs(ns).Create(ctx, job, metav1.CreateOptions{})
+		if !apierrors.IsAlreadyExists(err) || tries == 60 {
+			break
+		}
+	}
+	lock.Release(ctx)
+	if err != nil {
 		return "", fmt.Errorf("create snapshot job: %w", err)
 	}
 	// Block until the snapshot Job actually finishes. Returning the key the

@@ -3,9 +3,11 @@ package kube
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"k8s.io/apimachinery/pkg/api/equality"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/labels"
@@ -455,7 +457,57 @@ func updateWithRetryAs[T any](
 // inside the callback survives mid-flight helm-operator status
 // patches.
 func (c *Client) UpdateKusoServiceWithRetry(ctx context.Context, namespace, name string, mutate func(*KusoService) error) (*KusoService, error) {
-	return updateWithRetry[KusoService](ctx, c, GVRServices, "KusoService", namespace, name, mutate)
+	return updateWithRetry[KusoService](ctx, c, GVRServices, "KusoService", namespace, name, func(s *KusoService) error {
+		if err := ServiceWritable(s); err != nil {
+			return err
+		}
+		return mutate(s)
+	})
+}
+
+// AnnotationRenamedTo marks a service whose copy under that name is in use.
+// Its settings can't be changed any more; it is about to be deleted.
+const AnnotationRenamedTo = "kuso.sislelabs.com/renamed-to"
+
+// ErrServiceRenamed refuses a write to a service marked AnnotationRenamedTo.
+var ErrServiceRenamed = errors.New("the service is being renamed; repeat the change on its new name")
+
+// ServiceWritable is ErrServiceRenamed for a service marked renamed.
+func ServiceWritable(s *KusoService) error {
+	if to := s.Annotations[AnnotationRenamedTo]; to != "" {
+		return fmt.Errorf("%w (to %s)", ErrServiceRenamed, to)
+	}
+	return nil
+}
+
+// MarkServiceRenamed stamps AnnotationRenamedTo on svc, or returns the
+// apiserver's conflict when svc is no longer what is stored.
+func (c *Client) MarkServiceRenamed(ctx context.Context, namespace string, svc *KusoService, to string) error {
+	raw, err := c.Dynamic.Resource(GVRServices).Namespace(namespace).Get(ctx, svc.Name, metav1.GetOptions{})
+	if err != nil {
+		return err
+	}
+	if raw.GetResourceVersion() != svc.ResourceVersion {
+		return apierrors.NewConflict(GVRServices.GroupResource(), svc.Name, errors.New("the service changed"))
+	}
+	anns := raw.GetAnnotations()
+	if anns == nil {
+		anns = map[string]string{}
+	}
+	anns[AnnotationRenamedTo] = to
+	raw.SetAnnotations(anns)
+	_, err = c.Dynamic.Resource(GVRServices).Namespace(namespace).Update(ctx, raw, metav1.UpdateOptions{})
+	return err
+}
+
+// ClearServiceRenamed drops the mark if it names to.
+func (c *Client) ClearServiceRenamed(ctx context.Context, namespace, name, to string) (*KusoService, error) {
+	return updateWithRetry[KusoService](ctx, c, GVRServices, "KusoService", namespace, name, func(s *KusoService) error {
+		if s.Annotations[AnnotationRenamedTo] == to {
+			delete(s.Annotations, AnnotationRenamedTo)
+		}
+		return nil
+	})
 }
 
 // UpdateKusoEnvironmentWithRetry — RMW variant for env CRs. Used by
