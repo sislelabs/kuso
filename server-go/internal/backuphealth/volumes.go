@@ -5,8 +5,6 @@ import (
 	"strings"
 	"time"
 
-	batchv1 "k8s.io/api/batch/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"kuso/server/internal/backup"
@@ -68,52 +66,26 @@ type ServiceVolumeBackupStatus struct {
 	Items  []VolumeBackupStatus `json:"items"`
 }
 
-// volumeReader caches the per-namespace reads of one sweep.
+// volumeReader caches the reads of one sweep.
 type volumeReader struct {
 	kc      *kube.Client
-	crons   map[string]map[string]*batchv1.CronJob
-	jobs    map[string][]batchv1.Job
+	sweep   *sweep
 	secrets map[string]bool
-	pvcs    map[string]map[string]bool
 }
 
-func newVolumeReader(kc *kube.Client) *volumeReader {
-	return &volumeReader{kc: kc, crons: map[string]map[string]*batchv1.CronJob{}, jobs: map[string][]batchv1.Job{}, secrets: map[string]bool{}, pvcs: map[string]map[string]bool{}}
+func newVolumeReader(kc *kube.Client, s *sweep) *volumeReader {
+	return &volumeReader{kc: kc, sweep: s, secrets: map[string]bool{}}
 }
 
 func (r *volumeReader) load(ctx context.Context, ns, project string) error {
-	if _, ok := r.secrets[ns+"/"+project]; !ok {
-		present, err := r.kc.BackupSecretPresent(ctx, ns, project)
-		if err != nil {
-			return err
-		}
-		r.secrets[ns+"/"+project] = present
-	}
-	if _, ok := r.jobs[ns]; ok {
+	if _, ok := r.secrets[ns+"/"+project]; ok {
 		return nil
 	}
-	sel := metav1.ListOptions{LabelSelector: volbackup.LabelRole + " in (" + volbackup.RoleBackup + "," + volbackup.RoleRestore + ")"}
-	cjs, err := r.kc.Clientset.BatchV1().CronJobs(ns).List(ctx, sel)
+	present, err := r.kc.BackupSecretPresent(ctx, ns, project)
 	if err != nil {
 		return err
 	}
-	jobs, err := r.kc.Clientset.BatchV1().Jobs(ns).List(ctx, sel)
-	if err != nil {
-		return err
-	}
-	pvcs, err := r.kc.Clientset.CoreV1().PersistentVolumeClaims(ns).List(ctx, metav1.ListOptions{LabelSelector: volbackup.LabelVolume})
-	if err != nil {
-		return err
-	}
-	byName := map[string]*batchv1.CronJob{}
-	for i := range cjs.Items {
-		byName[cjs.Items[i].Name] = &cjs.Items[i]
-	}
-	bound := map[string]bool{}
-	for i := range pvcs.Items {
-		bound[pvcs.Items[i].Name] = pvcs.Items[i].Status.Phase == "Bound"
-	}
-	r.crons[ns], r.pvcs[ns], r.jobs[ns] = byName, bound, jobs.Items
+	r.secrets[ns+"/"+project] = present
 	return nil
 }
 
@@ -128,8 +100,12 @@ func (r *volumeReader) judge(ctx context.Context, project string, env *kube.Kuso
 		return st, err
 	}
 	st.SecretPresent = r.secrets[ns+"/"+project]
-	for i := range r.jobs[ns] {
-		j := &r.jobs[ns][i]
+	jobs, err := r.sweep.volumeJobsIn(ctx, ns)
+	if err != nil {
+		return st, err
+	}
+	for i := range jobs {
+		j := &jobs[i]
 		if j.Labels[volbackup.LabelEnv] == env.Name && j.Labels[volbackup.LabelVolume] == v.Name && !volbackup.Finished(j) {
 			st.Running = j.Name
 		}
@@ -146,9 +122,16 @@ func (r *volumeReader) judge(ctx context.Context, project string, env *kube.Kuso
 		return st, nil
 	}
 	st.Covered = true
-	cj := r.crons[ns][volbackup.CronJobName(env.Name, v.Name)]
+	cj, err := r.sweep.cronJob(ctx, ns, volbackup.CronJobName(env.Name, v.Name))
+	if err != nil {
+		return st, err
+	}
 	if cj == nil {
-		if !r.pvcs[ns][volbackup.PVCName(env.Name, v.Name)] {
+		bound, err := r.sweep.volumeBound(ctx, ns, volbackup.PVCName(env.Name, v.Name))
+		if err != nil {
+			return st, err
+		}
+		if !bound {
 			// Nothing has ever mounted it, so there is no data yet.
 			st.Covered, st.Healthy = false, true
 			st.Detail = "the disk does not exist yet; backups start once the service has run"
@@ -159,7 +142,7 @@ func (r *volumeReader) judge(ctx context.Context, project string, env *kube.Kuso
 		return st, nil
 	}
 	// The key is what makes every stored copy readable.
-	if _, err := r.kc.Clientset.CoreV1().Secrets(ns).Get(ctx, backup.VolumeKeySecretName(env.Name), metav1.GetOptions{}); apierrors.IsNotFound(err) {
+	if present, err := r.sweep.secretExists(ctx, ns, backup.VolumeKeySecretName(env.Name)); err == nil && !present {
 		st.Detail = "the backup key Secret " + backup.VolumeKeySecretName(env.Name) + " is missing, so runs can't start"
 		return st, nil
 	} else if err != nil {
@@ -168,7 +151,7 @@ func (r *volumeReader) judge(ctx context.Context, project string, env *kube.Kuso
 	if cj.Status.LastScheduleTime != nil {
 		st.LastScheduleAt = cj.Status.LastScheduleTime.UTC().Format(time.RFC3339)
 	}
-	verdict := judgeCronJob(cj, r.jobs[ns], time.Now())
+	verdict := judgeCronJob(cj, jobs, time.Now())
 	if !verdict.lastSuccess.IsZero() {
 		st.LastSuccessAt = verdict.lastSuccess.UTC().Format(time.RFC3339)
 		st.Unprotected = false
@@ -184,7 +167,7 @@ func (r *volumeReader) judge(ctx context.Context, project string, env *kube.Kuso
 // EnvVolumes judges the volumes of one env. complete=false when a read
 // failed, so the rows can't be trusted.
 func EnvVolumes(ctx context.Context, kc *kube.Client, project string, env *kube.KusoEnvironment) (rows []VolumeBackupStatus, complete bool) {
-	r := newVolumeReader(kc)
+	r := newVolumeReader(kc, newSweepIn(kc, env.Namespace))
 	rows = []VolumeBackupStatus{}
 	for _, v := range env.Spec.Volumes {
 		st, err := r.judge(ctx, project, env, v)
@@ -217,7 +200,7 @@ func ComputeServiceVolumes(ctx context.Context, kc *kube.Client, namespace strin
 			namespaces = append(namespaces, ns)
 		}
 	}
-	reader := newVolumeReader(kc)
+	reader := newVolumeReader(kc, newSweep(kc))
 	var out []ServiceVolumeBackupStatus
 	for _, ns := range namespaces {
 		services, err := kc.ListKusoServices(ctx, ns)

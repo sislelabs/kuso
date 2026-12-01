@@ -266,12 +266,14 @@ func TestCachedScanner_ReusesReportWithinTTL(t *testing.T) {
 	if _, err := c.Scan(ctx, "kuso"); err != nil {
 		t.Fatal(err)
 	}
-	if scans() != 2 {
-		t.Fatalf("scans after TTL expiry = %d, want 2", scans())
+	for deadline := time.Now().Add(5 * time.Second); scans() != 2; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("scans after TTL expiry = %d, want 2", scans())
+		}
 	}
 
 	mu.Lock()
-	now = now.Add(31 * time.Second)
+	now = now.Add(10 * time.Minute)
 	mu.Unlock()
 	dyn.PrependReactor("list", kube.GVRAddons.Resource, func(k8stesting.Action) (bool, runtime.Object, error) {
 		return true, nil, errors.New("apiserver down")

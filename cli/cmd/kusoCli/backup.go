@@ -359,7 +359,7 @@ var backupHealthCmd = &cobra.Command{
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
-		resp, err := api.RawGet("/api/admin/backup-health")
+		resp, err := api.RawGet("/api/admin/backup-health?refresh=true")
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("backup health: %w", err)
 		}

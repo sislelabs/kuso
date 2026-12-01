@@ -147,6 +147,12 @@ func (c *Client) BackupSecretPresent(ctx context.Context, ns, project string) (b
 		names = append(names, ProjectBackupSecretName(project))
 	}
 	for _, n := range names {
+		if exists, ok := c.Cache.SecretExists(ns, n); ok {
+			if exists {
+				return true, nil
+			}
+			continue
+		}
 		_, err := c.Clientset.CoreV1().Secrets(ns).Get(ctx, n, metav1.GetOptions{})
 		if err == nil {
 			return true, nil

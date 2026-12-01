@@ -119,6 +119,7 @@ export function OverviewView({ data, dim }: { data: Insights; dim: boolean }) {
     if (backups) {
       if (!backups.controlPlaneHealthy) rows.push({ tone: "danger", kind: "Backups", title: "Control-plane backup failing", href: "/settings/backups" });
       if (backups.failing > 0) rows.push({ tone: "danger", kind: "Backups", title: `${backups.failing} addon ${backups.failing === 1 ? "backup is" : "backups are"} failing`, href: "/settings/backups#addon-backups" });
+      if (backups.partial) rows.push({ tone: "warning", kind: "Backups", title: "Some addon backups could not be checked", href: "/settings/backups#addon-backups" });
       if (backups.uncovered > 0) rows.push({ tone: "warning", kind: "Backups", title: `${backups.uncovered} of ${backups.total} addons have no backup schedule`, href: "/settings/backups#addon-backups" });
     }
     for (const n of nodes.data ?? []) {
