@@ -14,6 +14,7 @@ import {
   STATUS_TONE,
   useLatestBuilds,
   useProjectCrons,
+  buildBlock,
   useTriggerBuild,
   useStopService,
   useStartService,
@@ -416,6 +417,7 @@ function MobileServiceCard({
   const shortName = serviceShortName(project, service.metadata.name);
   const displayName = service.spec.displayName?.trim() || shortName;
   const trigger = useTriggerBuild(project, shortName);
+  const blocked = buildBlock(service.spec);
   const stop = useStopService(project, shortName);
   const start = useStartService(project, shortName);
   const restart = useRestartService(project, shortName);
@@ -519,7 +521,7 @@ function MobileServiceCard({
             <button
               type="button"
               className={menuItem}
-              disabled={!canWrite || trigger.isPending}
+              disabled={!canWrite || trigger.isPending || !!blocked}
               onClick={() => {
                 setMoreOpen(false);
                 redeploy();
@@ -527,7 +529,9 @@ function MobileServiceCard({
             >
               <RotateCcw className="h-4 w-4 text-[var(--text-tertiary)]" />
               {trigger.isPending ? "Queuing…" : "Redeploy"}
-              <span className="ml-auto text-xs text-[var(--text-tertiary)]">new build</span>
+              <span className="ml-auto text-xs text-[var(--text-tertiary)]">
+                {blocked?.kind === "worker" && blocked.source ? `redeploy ${blocked.source}` : blocked ? "not built here" : "new build"}
+              </span>
             </button>
             <button
               type="button"

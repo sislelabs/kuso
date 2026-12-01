@@ -1,11 +1,13 @@
 import type { ProjectSummaryItem } from "@/features/projects";
 import { ENV_GROUP_LABEL, envGroupName } from "@/lib/env-group";
+import type { KusoServiceSpec } from "@/types/projects";
 import { serviceShortName } from "@/lib/utils";
 import { serviceUrl } from "@/features/services/serviceUrl";
 import { liveUrlFallback, type LiveUrlFallback } from "@/features/projects/liveDomain";
 import { deriveServiceStatus } from "@/features/services/nodeStatus";
 import { nodeServiceStatus } from "@/components/service/workspace/statusMeta";
 import type { ServiceStatus } from "@/lib/status";
+import { buildBlock } from "@/features/services/buildBlock";
 import { servicePageHref } from "@/components/service/workspace/hrefs";
 
 export interface PaletteService {
@@ -18,7 +20,7 @@ export interface PaletteService {
   // Query string that opens this service's overlay on the canvas.
   query: string;
   branch?: string;
-  runtime?: string;
+  runtime?: KusoServiceSpec["runtime"];
   repo?: string;
   // Same URL the canvas node shows (serviceUrl), plus the auto host to
   // swap in while a custom domain isn't serving (useLiveUrl).
@@ -293,9 +295,8 @@ const ACTION_DEFS: { kind: ServiceActionKind; verb: string; tab?: string; keywor
   { kind: "restart", verb: "Restart", keywords: ["reboot", "roll", "pods"] },
 ];
 
-// Image and worker services have no repo build to trigger.
 export function canRedeploy(s: Pick<PaletteService, "runtime">): boolean {
-  return s.runtime !== "image" && s.runtime !== "worker";
+  return !buildBlock({ runtime: s.runtime });
 }
 
 export function serviceActions(services: PaletteService[]): ServiceAction[] {

@@ -26,7 +26,7 @@ import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { buildTriggerMessage, cancelBuild, useTriggerBuild } from "@/features/services";
+import { buildBlock, buildTriggerMessage, cancelBuild, useService, useTriggerBuild } from "@/features/services";
 import type { BuildFailureClass } from "@/features/services/api";
 import {
   buildNote,
@@ -710,7 +710,7 @@ function RetryBuildButton({
   build: b,
   sha,
   pruned,
-  blockedReason,
+  blockedReason: cantSucceed,
 }: {
   project: string;
   service: string;
@@ -723,6 +723,7 @@ function RetryBuildButton({
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useTriggerBuild(project, service);
+  const blockedReason = buildBlock(useService(project, service).data?.spec)?.reason ?? cantSucceed;
   if (blockedReason) {
     return (
       <Button variant="outline" size="xs" disabled disabledReason={blockedReason} className="h-7 text-[var(--text-tertiary)]">
