@@ -580,6 +580,8 @@ func (h *AddonsHandler) Add(w http.ResponseWriter, r *http.Request) {
 		// made the client retry into a 409.
 		h.Logger.Warn("add addon: env refresh", "project", project, "addon", req.Name, "err", err)
 		w.Header().Set(headerKusoWarning, err.Error())
+	} else if warn := noBackupWarning(out); warn != "" {
+		w.Header().Set(headerKusoWarning, warn)
 	}
 	if h.Audit != nil {
 		// Addon provisioning is privileged: it allocates persistent
@@ -596,6 +598,14 @@ func (h *AddonsHandler) Add(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	writeJSON(w, http.StatusCreated, out)
+}
+
+// noBackupWarning says that kuso cannot back up what the new addon will hold.
+func noBackupWarning(a *kube.KusoAddon) string {
+	if a == nil || kube.AddonKindHasBackupProducer(a.Spec.Kind) || a.Spec.UseInstanceAddon != "" || isExternalAddon(a) {
+		return ""
+	}
+	return "not backed up: kuso has no backup for " + a.Spec.Kind + " addons; if the volume is lost or the addon is purged, its data is gone"
 }
 
 // Update applies a partial update to the addon spec. Body shape is

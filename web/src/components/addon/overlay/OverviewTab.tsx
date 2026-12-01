@@ -13,6 +13,7 @@ import {
   useAddonBackups,
   backupSummary,
   backupsApplicable,
+  noBackupNote,
   backupsListState,
   type AddonConnection,
   addonVersionLabel,
@@ -562,7 +563,7 @@ function HealthStrip({
             <span className="text-[var(--text-tertiary)]">{summary.sentence.slice(summary.headline.length)}</span>
           </span>
         ) : (
-          <span className="text-[var(--text-tertiary)]">Not available for {kind || "this kind"} addons</span>
+          <span className="text-[var(--warning)]">{noBackupNote(kind) ?? "Not available for this kind of addon"}</span>
         )}
       </div>
       <div className="col-span-3 flex items-center gap-2 bg-[var(--bg-secondary)] px-4 py-2 text-xs text-[var(--text-secondary)]">

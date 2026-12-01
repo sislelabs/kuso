@@ -22,6 +22,7 @@ export {
   addonBackupsQueryKey,
   isBackupsNotConfigured,
   backupsListState,
+  noBackupNote,
   backupsApplicable,
   backupNowState,
   backupSummary,
