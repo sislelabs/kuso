@@ -205,6 +205,8 @@ var restoreStatusCmd = &cobra.Command{
 	},
 }
 
+var restorePollEvery = 3 * time.Second
+
 // waitForRestore polls statusURL until phase=Succeeded or Failed
 // (or the deadline), printing one line per state change.
 func waitForRestore(statusURL, jobName string, deadline time.Duration) error {
@@ -217,7 +219,13 @@ func waitForRestore(statusURL, jobName string, deadline time.Duration) error {
 		resp, err := api.RawGet(statusURL)
 		if err != nil {
 			// Transient — keep going.
-			time.Sleep(2 * time.Second)
+			time.Sleep(restorePollEvery)
+			continue
+		}
+		// The restore takes the database from under kuso-server, so a 5xx
+		// meanwhile says nothing about it.
+		if resp.StatusCode() >= 500 {
+			time.Sleep(restorePollEvery)
 			continue
 		}
 		if resp.StatusCode() >= 300 {
@@ -245,7 +253,7 @@ func waitForRestore(statusURL, jobName string, deadline time.Duration) error {
 		case "Failed":
 			return fmt.Errorf("restore Job failed — check `kubectl -n kuso logs job/%s`", jobName)
 		}
-		time.Sleep(3 * time.Second)
+		time.Sleep(restorePollEvery)
 	}
 	return fmt.Errorf("timed out waiting for Job %s; poll with `kuso restore status %s`", jobName, jobName)
 }

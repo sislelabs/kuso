@@ -1012,21 +1012,8 @@ function PlacementSection({
   );
 }
 
-// RepairPasswordSection re-syncs the running database's user password
-// to the connection-secret value. Used when the StatefulSet was
-// recreated empty (PVC deleted then re-rolled) and the bootstrap-time
-// password is no longer what the users see in the conn secret.
-//
-// Today this is a postgres-only operation; the server returns
-// ErrInvalid for other kinds. We hide the section entirely for those
-// rather than show a button that always errors.
-//
-// We do NOT rotate the password here — same value flows out of the
-// Secret, just re-applied via ALTER USER. A real rotate (mint a new
-// random + restart consumers) is a future feature; this surface
-// avoids over-promising. A clear warning calls out that any pod
-// holding an open postgres connection will see auth errors until it
-// reconnects.
+// RepairPasswordSection puts back lost Secrets and sets the datastore to the
+// password they hold. It does not rotate a password that still exists.
 function RepairPasswordSection({
   project,
   addon,
@@ -1039,24 +1026,22 @@ function RepairPasswordSection({
   const kind = (cr?.spec.kind ?? "").toLowerCase();
   const repair = useMutation({
     mutationFn: () =>
-      api(
+      api<{ message?: string }>(
         `/api/projects/${encodeURIComponent(project)}/addons/${encodeURIComponent(addon)}/repair-password`,
         { method: "POST" }
       ),
-    onSuccess: () => toast.success("Password resynced — open connections may need to reconnect"),
-    onError: (e) =>
-      toastError(e, "Failed to resync password"),
+    onSuccess: (r) => toast.success(r?.message ?? "Credentials repaired"),
+    onError: (e) => toastError(e, "Failed to repair credentials"),
   });
-  if (kind !== "postgres") return null;
+  if (kind === "mailpit" || kind === "redpanda") return null;
   return (
     <section className="rounded-md border border-[var(--warning)]/30 bg-[var(--warning-subtle)] p-4">
-      <h2 className="text-sm font-semibold">Resync password</h2>
+      <h2 className="text-sm font-semibold">Repair credentials</h2>
       <p className="mt-1 text-xs text-[var(--text-secondary)]">
-        Re-applies the connection-secret&apos;s password to the running database
-        user (postgres only). Use after an empty re-bootstrap when the running
-        DB drifted out of sync with what consumers think it is. Open connections
-        will see auth errors until they reconnect — kuso services restart their
-        pods within seconds.
+        Puts back a connection Secret that was deleted and makes the addon accept
+        the password in it. Use it when logins fail or the Secret is missing. If
+        no copy of the password is left, the addon gets a new one and the services
+        using it restart.
       </p>
       <Button
         variant="outline"
@@ -1066,7 +1051,7 @@ function RepairPasswordSection({
         onClick={() => repair.mutate()}
       >
         <RefreshCw className="h-3.5 w-3.5" />
-        {repair.isPending ? "Resyncing…" : "Resync password"}
+        {repair.isPending ? "Repairing…" : "Repair credentials"}
       </Button>
     </section>
   );

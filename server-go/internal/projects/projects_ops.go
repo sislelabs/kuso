@@ -952,6 +952,41 @@ func (s *Service) DeleteWithOptions(ctx context.Context, name string, opts Delet
 	return nil
 }
 
+// tearDownWait is how long a delete waits for the operator to remove the
+// workloads; with it running that takes a few seconds.
+var tearDownWait = 8 * time.Second
+
+// StillTearingDown waits a moment for a deleted project's environments and
+// addons to go and returns the ones whose workloads still run.
+func (s *Service) StillTearingDown(ctx context.Context, project string) []string {
+	if s.Kube == nil || s.Kube.Dynamic == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, tearDownWait+5*time.Second)
+	defer cancel()
+	for deadline := time.Now().Add(tearDownWait); ; {
+		var left []string
+		for _, gvr := range []schema.GroupVersionResource{kube.GVREnvironments, kube.GVRAddons} {
+			list, err := s.Kube.Dynamic.Resource(gvr).Namespace("").List(ctx, metav1.ListOptions{LabelSelector: labelSelector(map[string]string{labelProject: project})})
+			if err != nil {
+				return left
+			}
+			for i := range list.Items {
+				left = append(left, list.Items[i].GetName())
+			}
+		}
+		if len(left) == 0 || time.Now().After(deadline) {
+			slices.Sort(left)
+			return left
+		}
+		select {
+		case <-ctx.Done():
+			return left
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+}
+
 // retainedAddonData is what earlier addon deletes left of a project.
 type retainedAddonData struct {
 	addons []string

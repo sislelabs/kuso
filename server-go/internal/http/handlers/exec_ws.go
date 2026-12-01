@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -131,8 +132,14 @@ func (h *TerminalWSHandler) Exec(w http.ResponseWriter, r *http.Request) {
 	defer conn.Close()
 	conn.SetReadLimit(wsTerminalMaxInbound)
 
-	ctx, cancel := context.WithTimeout(r.Context(), execMaxTime)
+	// Not the request's context: that ends with the stop signal, and a
+	// command started before it gets the rest of the shutdown (DrainExec).
+	execs.running.Add(1)
+	defer execs.running.Done()
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), execMaxTime)
 	defer cancel()
+	stopWatching := context.AfterFunc(execs.stopped, cancel)
+	defer stopWatching()
 	watchWSAccess(ctx, cancel, conn, h.Issuer, claims, func(ctx context.Context, _ *auth.Claims) bool {
 		return (h.ConsoleEnabled == nil || h.ConsoleEnabled()) && callerHasProjectPerm(ctx, h.DB, project, auth.PermShellExec)
 	})
@@ -200,6 +207,8 @@ func (h *TerminalWSHandler) Exec(w http.ResponseWriter, r *http.Request) {
 	case err == nil:
 		code := 0
 		res.ExitCode = &code
+	case execs.stopped.Err() != nil:
+		res.Error = "kuso-server restarted; the command may still be running in the pod"
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		res.Error = fmt.Sprintf("stopped after %s; the command may still be running in the pod", execMaxTime)
 	default:
@@ -230,6 +239,40 @@ func (h *TerminalWSHandler) execInPod(ctx context.Context, ns, pod, container st
 		return err
 	}
 	return ex.StreamWithContext(ctx, opts)
+}
+
+// execDrain holds the running commands of this server.
+type execDrain struct {
+	running sync.WaitGroup
+	stopped context.Context
+	stop    context.CancelFunc
+}
+
+func newExecDrain() *execDrain {
+	d := &execDrain{}
+	d.stopped, d.stop = context.WithCancel(context.Background())
+	return d
+}
+
+var execs = newExecDrain()
+
+// DrainExec lets running commands finish until ctx ends, then ends the rest
+// and tells their clients. For shutdown, once no new session can start.
+func DrainExec(ctx context.Context) { execs.drain(ctx) }
+
+func (d *execDrain) drain(ctx context.Context) {
+	done := make(chan struct{})
+	go func() { d.running.Wait(); close(done) }()
+	select {
+	case <-done:
+		return
+	case <-ctx.Done():
+	}
+	d.stop()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+	}
 }
 
 // readExecStdin feeds binary frames to the command until {"eof":true}. A

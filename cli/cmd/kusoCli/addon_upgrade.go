@@ -31,23 +31,24 @@ var (
 )
 
 type addonUpgrade struct {
-	Phase         string   `json:"phase"`
-	SourceAddon   string   `json:"sourceAddon"`
-	TargetAddon   string   `json:"targetAddon"`
-	SourceVersion string   `json:"sourceVersion"`
-	TargetVersion string   `json:"targetVersion"`
-	Busy          bool     `json:"busy"`
-	Since         string   `json:"since"`
-	Job           string   `json:"job,omitempty"`
-	Message       string   `json:"message,omitempty"`
-	Tables        *int64   `json:"tables,omitempty"`
-	Rows          *int64   `json:"rows,omitempty"`
-	Drift         bool     `json:"drift,omitempty"`
-	Services      []string `json:"services,omitempty"`
-	Warnings      []string `json:"warnings,omitempty"`
-	Blockers      []string `json:"blockers"`
-	HoldsData     bool     `json:"holdsData,omitempty"`
-	Snapshot      string   `json:"snapshot,omitempty"`
+	Phase          string   `json:"phase"`
+	SourceAddon    string   `json:"sourceAddon"`
+	TargetAddon    string   `json:"targetAddon"`
+	SourceVersion  string   `json:"sourceVersion"`
+	TargetVersion  string   `json:"targetVersion"`
+	Busy           bool     `json:"busy"`
+	SourceReadOnly bool     `json:"sourceReadOnly,omitempty"`
+	Since          string   `json:"since"`
+	Job            string   `json:"job,omitempty"`
+	Message        string   `json:"message,omitempty"`
+	Tables         *int64   `json:"tables,omitempty"`
+	Rows           *int64   `json:"rows,omitempty"`
+	Drift          bool     `json:"drift,omitempty"`
+	Services       []string `json:"services,omitempty"`
+	Warnings       []string `json:"warnings,omitempty"`
+	Blockers       []string `json:"blockers"`
+	HoldsData      bool     `json:"holdsData,omitempty"`
+	Snapshot       string   `json:"snapshot,omitempty"`
 }
 
 func renderAddonUpgrade(w io.Writer, project string, u addonUpgrade) {
@@ -83,6 +84,10 @@ func renderAddonUpgrade(w io.Writer, project string, u addonUpgrade) {
 	case "failed":
 		fmt.Fprintf(w, "next:      fix the cause, then run the same 'kuso project addon upgrade' again, or delete %s\n", u.TargetAddon)
 	case "switch-failed":
+		if u.SourceReadOnly {
+			fmt.Fprintf(w, "next:      nothing moved, but %s still refuses writes; kuso makes it writable on its own, usually within seconds\n", u.SourceAddon)
+			break
+		}
 		fmt.Fprintf(w, "next:      nothing moved and %s is writable; fix the cause and run the switch again\n", u.SourceAddon)
 	case "rolled-back":
 		fmt.Fprintf(w, "next:      %s still holds what was written to it since the switch. Copying or switching again erases that and needs --confirm-replace %s.\n", u.TargetAddon, u.TargetAddon)

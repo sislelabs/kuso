@@ -314,6 +314,9 @@ func (g Guard) Lock(ctx context.Context, ns, name string, op Op, ttl time.Durati
 		},
 		Type: corev1.SecretTypeOpaque,
 	}
+	if proc := Process(); proc != "" && ttl == KeepTTL {
+		want.Annotations[annProc] = proc
+	}
 	got, err := secrets.Create(ctx, want, metav1.CreateOptions{})
 	if apierrors.IsAlreadyExists(err) {
 		var cur *corev1.Secret
@@ -327,7 +330,7 @@ func (g Guard) Lock(ctx context.Context, ns, name string, op Op, ttl time.Durati
 		if cur.Labels[lockLabel] == "" {
 			return nil, fmt.Errorf("take operation lock: Secret %s exists and is not kuso's", want.Name)
 		}
-		if held(cur) {
+		if held(cur) && !ProcessGone(ctx, g.Clientset, cur.Annotations[annProc]) {
 			return nil, fmt.Errorf("%w: a %s of %s is under way", ErrBusy, cur.Annotations[annOp], name)
 		}
 		want.ResourceVersion = cur.ResourceVersion

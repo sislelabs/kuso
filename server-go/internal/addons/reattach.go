@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -62,6 +63,9 @@ type RetainedAddon struct {
 	// NeedsVersion: deleted before kuso recorded the engine version, so it
 	// must be given.
 	NeedsVersion bool `json:"needsVersion"`
+	// NeedsKind: its connection Secret is gone, so the kind must be given
+	// too. A password only that Secret held may be lost for good.
+	NeedsKind bool `json:"needsKind,omitempty"`
 }
 
 // ReattachRequest brings a deleted addon back. Kind, Version and Database
@@ -193,8 +197,42 @@ func (s *Service) ListRetained(ctx context.Context, project string) ([]RetainedA
 			r.NeedsAdmin = rec.ProjectUID != uid
 		}
 		out = append(out, r)
+		have[fqn] = true
 	}
+	lost, err := s.retainedWithoutSecret(ctx, ns, project, have)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, lost...)
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
+// retainedWithoutSecret lists the project's kept volumes that no addon and
+// no connection Secret accounts for. A volume carries no project, so a name
+// that could also be a longer-named project's is left out.
+func (s *Service) retainedWithoutSecret(ctx context.Context, ns, project string, have map[string]bool) ([]RetainedAddon, error) {
+	pvcs, err := s.Kube.Clientset.CoreV1().PersistentVolumeClaims(ns).List(ctx, metav1.ListOptions{LabelSelector: "app.kubernetes.io/name=kusoaddon"})
+	if err != nil {
+		return nil, fmt.Errorf("list kept volumes: %w", err)
+	}
+	var names []string
+	if err := s.Kube.EachCR(ctx, kube.GVRProjects, s.Namespace, func(p *unstructured.Unstructured) { names = append(names, p.GetName()) }); err != nil {
+		return nil, err
+	}
+	byAddon := map[string][]string{}
+	for i := range pvcs.Items {
+		fqn := pvcs.Items[i].Labels["app.kubernetes.io/instance"]
+		if have[fqn] || pvcs.Items[i].DeletionTimestamp != nil || !strings.HasPrefix(fqn, project+"-") ||
+			slices.ContainsFunc(names, func(n string) bool { return len(n) > len(project) && strings.HasPrefix(fqn, n+"-") }) {
+			continue
+		}
+		byAddon[fqn] = append(byAddon[fqn], pvcs.Items[i].Name)
+	}
+	var out []RetainedAddon
+	for fqn, vols := range byAddon {
+		out = append(out, RetainedAddon{Name: ShortName(project, fqn), Volumes: vols, NeedsAdmin: true, NeedsVersion: true, NeedsKind: true})
+	}
 	return out, nil
 }
 
@@ -235,7 +273,7 @@ func (s *Service) Reattach(ctx context.Context, project, name string, req Reatta
 		return nil, fmt.Errorf("%w: no kept data for addon %s/%s", ErrNotFound, project, name)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%w: the connection Secret %s is gone, so nothing holds the password of the kept data; add an addon under another name and restore a backup into it", ErrConflict, connSecretName(fqn))
+		sec = &corev1.Secret{}
 	}
 	rec := readRecord(sec)
 	if (rec == nil || rec.ProjectUID != uid) && !req.Admin {
@@ -264,6 +302,10 @@ func (s *Service) Reattach(ctx context.Context, project, name string, req Reatta
 	if b := spec.Backup; b != nil && b.PITR != nil && !b.PITR.Enabled {
 		b.PITR = nil
 	}
+	made := &RepairResult{}
+	if err := s.generateSecrets(ctx, ns, fqn, spec, made); err != nil {
+		return nil, err
+	}
 	// The admin who vouches for data of an earlier project of this name
 	// vouches for its dumps as well.
 	owner := uid
@@ -275,8 +317,29 @@ func (s *Service) Reattach(ctx context.Context, project, name string, req Reatta
 		if aerr := s.annotateConn(ctx, ns, fqn, nil); aerr != nil {
 			slog.Default().Warn("addon reattach: clear the recorded settings", "addon", fqn, "err", aerr)
 		}
+		if qerr := s.queuePasswordRepair(ctx, created, made); qerr != nil {
+			return created, errors.Join(err, qerr)
+		}
 	}
 	return created, err
+}
+
+// queuePasswordRepair has RunCredentialRecovery tell a datastore that keeps
+// its own copy of the password about the new one, once it runs.
+func (s *Service) queuePasswordRepair(ctx context.Context, a *kube.KusoAddon, made *RepairResult) error {
+	_, passKey, ok := passwordKeys(a.Spec.Kind)
+	if len(made.Generated) == 0 || !ok {
+		return nil
+	}
+	pw := s.secretValue(ctx, a.Namespace, connSecretName(a.Name), passKey)
+	ch, err := s.recordCredentialChange(ctx, a.Namespace, a.Name, credentialKindDB, a, 0, func() (map[string][]byte, error) {
+		return map[string][]byte{credKeyNew: pw, credKeyOld: pw, credKeyPending: []byte("true")}, nil
+	})
+	if err != nil {
+		return fmt.Errorf("the addon is back, but setting its new password failed: %w; run: kuso project addon repair-password %s %s", err, a.Spec.Project, ShortName(a.Spec.Project, a.Name))
+	}
+	ch.release(ctx)
+	return nil
 }
 
 // specFromKept rebuilds the settings of an addon deleted before they were
@@ -285,7 +348,7 @@ func (s *Service) Reattach(ctx context.Context, project, name string, req Reatta
 func (s *Service) specFromKept(ctx context.Context, ns, fqn, project string, sec *corev1.Secret, pvcs []string, req ReattachRequest) (kube.KusoAddonSpec, error) {
 	kind := firstNonEmpty(sec.Labels["kuso.sislelabs.com/addon-kind"], req.Kind)
 	if kind == "" || req.Version == "" {
-		return kube.KusoAddonSpec{}, fmt.Errorf("%w: this addon was deleted before kuso recorded its settings; give the kind and the engine version its data was written by", ErrInvalid)
+		return kube.KusoAddonSpec{}, fmt.Errorf("%w: no record of this addon's settings is left; give the kind and the engine version its data was written by (--kind, --version)", ErrInvalid)
 	}
 	if len(pvcs) != 1 || strings.HasPrefix(pvcs[0], "cluster/") {
 		return kube.KusoAddonSpec{}, fmt.Errorf("%w: a highly available addon deleted before kuso recorded its settings can't be reattached (%s); restore a backup into a new addon", ErrConflict, strings.Join(pvcs, ", "))

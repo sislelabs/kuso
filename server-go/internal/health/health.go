@@ -108,6 +108,9 @@ type Watcher struct {
 	platformRestarts  map[string]int32
 	platformOOMs      map[string][]time.Time
 	platformForbidden map[string]bool
+	// platformHere are the components seen running here (platform_state.go).
+	platformHere       map[string]bool
+	platformHereLoaded bool
 
 	restored  bool
 	lastSaved string

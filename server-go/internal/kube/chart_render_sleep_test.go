@@ -43,6 +43,27 @@ func TestKusoEnvironmentChart_AutoSleepRoutesViaActivator(t *testing.T) {
 	}
 }
 
+// While the activator is down an awake env is routed to its own Service,
+// with nothing about its pods changed. A stopped or maintenance env is not.
+func TestKusoEnvironmentChart_ActivatorBypass(t *testing.T) {
+	t.Parallel()
+	for _, sets := range [][]string{{"sleep.enabled=true"}, {"autoSleep=true", "domainRoutes[0].host=web.example.com", "domainRoutes[0].path=/api"}} {
+		via := helmTemplateEnvNS(t, "kuso-alpha", sets...)
+		direct := helmTemplateEnvNS(t, "kuso-alpha", append(sets, "activatorBypass=true")...)
+		if !strings.Contains(via, "-activator") || strings.Contains(direct, "-activator") {
+			t.Errorf("%v: bypass not routed to the app:\n%s", sets, direct)
+		}
+		if renderedDoc(t, via, "kind: Deployment") != renderedDoc(t, direct, "kind: Deployment") {
+			t.Errorf("%v: bypass changes the Deployment", sets)
+		}
+	}
+	for _, set := range []string{"stopped=true", "maintenance.enabled=true"} {
+		if out := helmTemplateEnvNS(t, "kuso-alpha", "sleep.enabled=true", "activatorBypass=true", set); !strings.Contains(out, "name: test-env-activator") {
+			t.Errorf("%s: pods exposed by the bypass:\n%s", set, out)
+		}
+	}
+}
+
 // Sleep on an HPA-managed env relies on Kubernetes' implicit HPA
 // maintenance mode: scaledown sets the Deployment to 0 and the HPA stops
 // acting (minReplicas > 0 and target replicas == 0) until the activator

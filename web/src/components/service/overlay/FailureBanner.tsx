@@ -27,6 +27,7 @@ export type FailureKind =
   | "dockerfile_not_found"
   | "build_oom"
   | "registry_auth"
+  | "registry_unreachable"
   | "build_daemon_lost"
   | "clone_ref_missing"
   | "clone_unreachable"
@@ -108,9 +109,13 @@ const COPY: Record<FailureKind, CopyPair> = {
     body: "The branch or commit was deleted or force-pushed away, so every retry fails the same way. Pick an existing branch and redeploy.",
     action: { label: "Open Settings → Source", tab: "settings", anchor: "source" },
   },
+  registry_unreachable: {
+    headline: "kuso's registry didn't accept the image.",
+    body: "The build finished, but kuso-registry was down or out of disk when the image was pushed. Nothing in your code needs to change; retry once it is back.",
+  },
   build_daemon_lost: {
-    headline: "The build daemon dropped this build.",
-    body: "buildkitd lost the build session, usually because it was busy or restarted. Nothing in your code needs to change; retry the build.",
+    headline: "The build daemon dropped this build twice.",
+    body: "buildkitd lost the build session, usually because it was busy or restarted, and a second attempt went the same way. Nothing in your code needs to change; retry the build.",
   },
   clone_unreachable: {
     headline: "kuso couldn't reach the git host.",

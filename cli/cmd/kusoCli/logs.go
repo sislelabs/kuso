@@ -257,8 +257,11 @@ func streamLogs(project, service, env string, tail int) error {
 				return nil
 			default:
 			}
-			if websocket.IsCloseError(err, websocket.CloseNormalClosure, websocket.CloseGoingAway) {
+			if websocket.IsCloseError(err, websocket.CloseNormalClosure) {
 				return streamErr
+			}
+			if websocket.IsCloseError(err, websocket.CloseGoingAway) {
+				return fmt.Errorf("log stream ended: kuso-server is restarting; run the command again")
 			}
 			// Surface every other failure as a non-zero exit so CI
 			// scripts can detect a broken stream.

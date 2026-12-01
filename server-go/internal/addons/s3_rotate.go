@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"math/big"
 	"strconv"
 	"strings"
@@ -122,7 +123,7 @@ func (s *Service) rotateS3Credentials(ctx context.Context, project, name string,
 	secrets := s.Kube.Clientset.CoreV1().Secrets(ns)
 	root, err := secrets.Get(ctx, a.Name+s3RootSuffix, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
-		return nil, fmt.Errorf("%w: %s has no root Secret yet; wait for the addon to reconcile on this kuso version", ErrConflict, a.Name)
+		return nil, fmt.Errorf("%w: %s has no root Secret; put it back first with: kuso project addon repair-password %s %s", ErrConflict, a.Name, project, ShortName(project, a.Name))
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read root secret: %w", err)
@@ -133,6 +134,9 @@ func (s *Service) rotateS3Credentials(ctx context.Context, project, name string,
 			return nil, errNothingToResume
 		}
 		conn, err := secrets.Get(ctx, connName, metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			return nil, fmt.Errorf("%w: %s is missing; put it back first with: kuso project addon repair-password %s %s", ErrConflict, connName, project, ShortName(project, a.Name))
+		}
 		if err != nil {
 			return nil, fmt.Errorf("read conn secret: %w", err)
 		}
@@ -185,6 +189,9 @@ func (s *Service) rotateS3Credentials(ctx context.Context, project, name string,
 		res.Message += " is now refused."
 	}
 	ch.finish(ctx)
+	if err := s.nudgeAddon(ctx, ns, a.Name); err != nil {
+		slog.WarnContext(ctx, "addons: the release still holds the previous key until its next reconcile", "addon", a.Name, "err", err)
+	}
 	return res, nil
 }
 

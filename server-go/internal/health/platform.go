@@ -11,6 +11,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
+	"kuso/server/internal/kube"
 	"kuso/server/internal/notify"
 )
 
@@ -26,14 +27,17 @@ type PlatformTarget struct {
 	Namespace  string
 	Deployment string
 	Selector   string
-	// Core: the cluster can't serve or recover without it, so a
-	// Deployment scaled to zero counts as down unless it carries
-	// IntentionallyOffAnnotation. Non-core targets at zero are skipped.
+	// Core: something stops working without it, so a Deployment scaled to
+	// zero counts as down unless it carries IntentionallyOffAnnotation.
+	// Non-core targets at zero are skipped.
 	Core bool
 	// CNPGCluster names the CNPG Cluster that owns a selector-only
 	// target's pods: while that Cluster exists, zero pods means down
 	// (CNPG deleted the instances and couldn't recreate them), not absent.
 	CNPGCluster string
+	// BuildNodes: runs on build nodes only, so it is not missing when the
+	// cluster has none.
+	BuildNodes bool
 }
 
 // IntentionallyOffAnnotation on a core platform Deployment marks a
@@ -41,9 +45,9 @@ type PlatformTarget struct {
 const IntentionallyOffAnnotation = "kuso.sislelabs.com/intentionally-off"
 
 // platformTargets mirrors the workloads platformharden hardens plus the
-// kuso-owned ones in the home namespace. Missing workloads are skipped,
-// so optional components (activator, pgbouncer, a Traefik that lives in
-// kube-system instead of traefik) cost nothing.
+// kuso-owned ones in the home namespace. A workload that was never here is
+// skipped, so optional components (pgbouncer, a Traefik that lives in
+// kube-system instead of traefik) cost nothing; one that disappears pages.
 var platformTargets = []PlatformTarget{
 	{Component: "Traefik", Namespace: "traefik", Deployment: "traefik", Core: true},
 	{Component: "Traefik", Namespace: "kube-system", Deployment: "traefik", Core: true},
@@ -52,10 +56,10 @@ var platformTargets = []PlatformTarget{
 	// daemon that isn't Ready, so this pages when none is Ready or one
 	// crashloops; an install with every node opted out has no pods and
 	// is skipped.
-	{Component: "buildkitd", Selector: "app.kubernetes.io/name=kuso-buildkitd"},
+	{Component: "buildkitd", Selector: "app.kubernetes.io/name=kuso-buildkitd", BuildNodes: true},
 	{Component: "registry", Deployment: "kuso-registry", Core: true},
-	{Component: "activator", Deployment: "kuso-activator"},
-	{Component: "Prometheus", Deployment: "kuso-prometheus"},
+	{Component: "activator", Deployment: "kuso-activator", Core: true},
+	{Component: "Prometheus", Deployment: "kuso-prometheus", Core: true},
 	{Component: "pgbouncer", Deployment: "kuso-pgbouncer", Core: true},
 	{Component: "control-plane Postgres", Selector: "cnpg.io/cluster=kuso-postgres", CNPGCluster: "kuso-postgres"},
 	{Component: "CNPG operator", Namespace: "cnpg-system", Deployment: "cnpg-controller-manager", Core: true},
@@ -98,7 +102,8 @@ func (t PlatformTarget) key(home string) string {
 
 // platformObservation is one tick's verdict for a target.
 type platformObservation struct {
-	absent       bool // no such workload, or scaled to zero on purpose
+	absent       bool // never here, or off on purpose
+	missing      bool // no such workload (see resolveMissing)
 	crash        string
 	unready      bool
 	ready        bool
@@ -129,15 +134,18 @@ func (w *Watcher) checkPlatform(ctx context.Context) {
 	}
 	w.mu.Unlock()
 	var pending []platformPending
-	for _, t := range platformTargets {
-		ns := t.Namespace
-		if ns == "" {
-			ns = home
-		}
-		key := t.key(home)
-		obs, ok := w.observePlatform(ctx, t, ns, key, now)
-		if !ok {
+	all := observeAll(ctx, w.Kube, home)
+	resolveMissing(ctx, w.Kube, all, home, w.noteSeen(ctx, all))
+	for _, o := range all {
+		t, ns, key, obs := o.t, o.ns, o.key, o.obs
+		if o.err != nil {
+			w.platformReadErr(ns, o.err)
 			continue // unknown this tick: leave state alone
+		}
+		if len(o.pods) > 0 {
+			if n := w.recordOOMs(key, o.pods, now); obs.crash == "" && n >= platformOOMCount {
+				obs.crash = fmt.Sprintf("OOMKilled %d times in %s", n, platformOOMWindow)
+			}
 		}
 		w.mu.Lock()
 		ep := w.platformSeen[key]
@@ -151,13 +159,10 @@ func (w *Watcher) checkPlatform(ctx context.Context) {
 				w.platformSeen[key] = ep
 			}
 			ep.healthySince = time.Time{}
-			grace := PlatformUnreadyGrace
-			reason := "no ready pod"
-			if obs.scaledToZero {
-				reason = "Deployment scaled to 0 replicas (annotate it " + IntentionallyOffAnnotation + "=true if that is deliberate)"
-			}
-			if obs.crash != "" {
-				grace, reason = PlatformCrashGrace, obs.crash
+			grace, reason := PlatformUnreadyGrace, obs.reason()
+			// No rollout looks like these.
+			if obs.crash != "" || obs.missing || obs.scaledToZero {
+				grace = PlatformCrashGrace
 			}
 			if !ep.alerted && now.Sub(ep.badSince) >= grace {
 				ep.alerted = true
@@ -199,79 +204,6 @@ func (w *Watcher) checkPlatform(ctx context.Context) {
 		}
 		w.mu.Unlock()
 	}
-}
-
-// observePlatform reads one target. ok=false means it couldn't be read.
-func (w *Watcher) observePlatform(ctx context.Context, t PlatformTarget, ns, key string, now time.Time) (platformObservation, bool) {
-	selector := t.Selector
-	desired := int32(-1)
-	if t.Deployment != "" {
-		gctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		dep, err := w.Kube.Clientset.AppsV1().Deployments(ns).Get(gctx, t.Deployment, metav1.GetOptions{})
-		cancel()
-		if apierrors.IsNotFound(err) {
-			return platformObservation{absent: true}, true
-		}
-		if err != nil {
-			w.platformReadErr(ns, err)
-			return platformObservation{}, false
-		}
-		desired = 1
-		if dep.Spec.Replicas != nil {
-			desired = *dep.Spec.Replicas
-		}
-		if desired == 0 {
-			if !t.Core || dep.Annotations[IntentionallyOffAnnotation] == "true" {
-				return platformObservation{absent: true}, true
-			}
-			return platformObservation{unready: true, scaledToZero: true}, true
-		}
-		if dep.Spec.Selector == nil {
-			return platformObservation{}, false
-		}
-		sel, err := metav1.LabelSelectorAsSelector(dep.Spec.Selector)
-		if err != nil {
-			return platformObservation{}, false
-		}
-		selector = sel.String()
-	}
-	lctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	pods, err := w.Kube.Clientset.CoreV1().Pods(ns).List(lctx, metav1.ListOptions{LabelSelector: selector})
-	cancel()
-	if err != nil {
-		w.platformReadErr(ns, err)
-		return platformObservation{}, false
-	}
-	if len(pods.Items) == 0 {
-		// A selector-only target with no pods doesn't exist here; a
-		// Deployment that wants replicas but has no pods is down.
-		if desired < 0 && !w.cnpgClusterExists(ctx, ns, t.CNPGCluster) {
-			return platformObservation{absent: true}, true
-		}
-		return platformObservation{unready: true}, true
-	}
-	var obs platformObservation
-	for i := range pods.Items {
-		p := &pods.Items[i]
-		if p.DeletionTimestamp != nil {
-			continue
-		}
-		if r := podBadReason(p); r != "" && obs.crash == "" {
-			obs.crash = r
-			if term := lastTermination(p); term != "" {
-				obs.crash += " (last exit: " + term + ")"
-			}
-			obs.crash += " · pod " + p.Name
-		}
-		if podReady(p) {
-			obs.ready = true
-		}
-	}
-	if n := w.recordOOMs(key, pods.Items, now); obs.crash == "" && n >= platformOOMCount {
-		obs.crash = fmt.Sprintf("OOMKilled %d times in %s", n, platformOOMWindow)
-	}
-	obs.unready = !obs.ready
-	return obs, true
 }
 
 // recordOOMs counts OOM-kill restarts seen since the previous tick and
@@ -370,13 +302,11 @@ func (w *Watcher) platformPersisted() map[string]time.Time {
 // cnpgClusterExists reports whether the named CNPG Cluster exists in ns.
 // Any read failure (no CRD, no grant, no dynamic client) reads as "no",
 // which keeps the old absent behaviour on external-Postgres installs.
-func (w *Watcher) cnpgClusterExists(ctx context.Context, ns, name string) bool {
-	if name == "" || w.Kube == nil || w.Kube.Dynamic == nil {
+func cnpgClusterExists(ctx context.Context, k *kube.Client, ns, name string) bool {
+	if name == "" || k.Dynamic == nil {
 		return false
 	}
-	gctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	_, err := w.Kube.Dynamic.Resource(cnpgClusterGVR).Namespace(ns).Get(gctx, name, metav1.GetOptions{})
+	_, err := k.Dynamic.Resource(cnpgClusterGVR).Namespace(ns).Get(ctx, name, metav1.GetOptions{})
 	return err == nil
 }
 

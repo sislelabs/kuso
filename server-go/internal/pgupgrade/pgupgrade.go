@@ -46,7 +46,7 @@ const (
 	FinalCopying = "final-copying" // copying the read-only source
 	Switching    = "switching"     // moving the services
 	Switched     = "switched"      // done; the source is kept, read-only
-	SwitchFailed = "switch-failed" // nothing moved, the source is writable
+	SwitchFailed = "switch-failed" // nothing moved, the source is writable or about to be (View.SourceReadOnly)
 	RollingBack  = "rolling-back"  // moving the services back
 	RolledBack   = "rolled-back"   // the source is in use again
 )
@@ -107,6 +107,8 @@ type View struct {
 	SourceVersion string `json:"sourceVersion"`
 	TargetVersion string `json:"targetVersion"`
 	Busy          bool   `json:"busy"`
+	// SourceReadOnly: the source takes no writes now.
+	SourceReadOnly bool `json:"sourceReadOnly,omitempty"`
 	// Blockers must be gone before a switch.
 	Blockers []string `json:"blockers"`
 }
@@ -250,6 +252,7 @@ func (s *Service) view(ctx context.Context, project string, target *kube.KusoAdd
 		return nil, err
 	}
 	v.SourceVersion = strconv.Itoa(pitr.Major(src))
+	v.SourceReadOnly = src.Annotations[kube.AnnotationFrozenFor] != ""
 	if st.Phase == Copied || st.Phase == SwitchFailed || st.Phase == RolledBack || st.Phase == Copying || st.Phase == Starting {
 		if v.Blockers, err = s.Addons.UpgradeBlockers(ctx, project, src); err != nil {
 			return nil, err
@@ -570,6 +573,18 @@ func (s *Service) step(ctx context.Context, target *kube.KusoAddon, st State) er
 		return to(Failed, "the source addon belongs to another project")
 	}
 	from, into := addons.ShortName(project, st.Source), addons.ShortName(project, target.Name)
+	// giveUp is for failures the next tick would see again, so the source can
+	// be made writable before they are announced. The final copy's blockers
+	// are not: cut off in between, it would find them gone and move services
+	// off a source that has taken writes since.
+	giveUp := func(phase, msg string) error {
+		if phase == SwitchFailed {
+			if err := s.unfreeze(ctx, src); err != nil {
+				s.Logger.Warn("addon upgrade: make the source writable again (will retry)", "addon", src.Name, "err", err)
+			}
+		}
+		return to(phase, msg)
+	}
 	if st.Snapshot != "" {
 		failed := map[string]string{Starting: Failed, Freezing: SwitchFailed}[st.Phase]
 		saved, why, err := s.snapshotDone(ctx, target, st)
@@ -578,7 +593,7 @@ func (s *Service) step(ctx context.Context, target *kube.KusoAddon, st State) er
 			return err
 		case why != "":
 			st.Snapshot = ""
-			return to(failed, "the data in "+into+" was not replaced: "+why)
+			return giveUp(failed, "the data in "+into+" was not replaced: "+why)
 		case !saved:
 			return nil
 		}
@@ -607,14 +622,14 @@ func (s *Service) step(ctx context.Context, target *kube.KusoAddon, st State) er
 		failed := map[string]string{Copying: Failed, FinalCopying: SwitchFailed}[st.Phase]
 		job, err := s.Kube.Clientset.BatchV1().Jobs(target.Namespace).Get(ctx, st.Job, metav1.GetOptions{})
 		if apierrors.IsNotFound(err) {
-			return to(failed, "the copy Job is gone")
+			return giveUp(failed, "the copy Job is gone")
 		}
 		if err != nil {
 			return err
 		}
 		switch jobPhase(job) {
 		case batchv1.JobFailed:
-			return to(failed, s.jobFailure(ctx, job))
+			return giveUp(failed, s.jobFailure(ctx, job))
 		case batchv1.JobComplete:
 			parseResult(s.jobLog(ctx, job), &st)
 			st.HoldsData = false
@@ -637,7 +652,7 @@ func (s *Service) step(ctx context.Context, target *kube.KusoAddon, st State) er
 	case Freezing:
 		if err := s.freeze(ctx, src, target); err != nil {
 			if s.now().Sub(st.Since) > freezeBudget {
-				return to(SwitchFailed, "the source could not be made read-only: "+err.Error())
+				return giveUp(SwitchFailed, "the source could not be made read-only: "+err.Error())
 			}
 			return err
 		}

@@ -17,6 +17,8 @@ import (
 // for a volume backup or restore that is just being started.
 var envLockWait = 10 * time.Second
 
+const envLockAnswer = time.Second
+
 // lockEnv keeps creating, deleting and starting a volume Job of one env (or
 // env group) apart on every replica: a delete reclaims by name, so what it
 // removes must not be the next env's. The lock volume Jobs take is the env's.
@@ -26,6 +28,10 @@ func (s *Service) lockEnv(ctx context.Context, ns, name string, op addonop.Op) (
 	}
 	guard := addonop.For(s.Kube)
 	deadline := time.Now().Add(envLockWait)
+	// The answer has to fit into the request.
+	if end, ok := ctx.Deadline(); ok && end.Add(-envLockAnswer).Before(deadline) {
+		deadline = end.Add(-envLockAnswer)
+	}
 	for {
 		l, err := guard.Lock(ctx, ns, name, op, addonop.KeepTTL)
 		if err == nil {
@@ -40,7 +46,7 @@ func (s *Service) lockEnv(ctx context.Context, ns, name string, op addonop.Op) (
 		}
 		select {
 		case <-ctx.Done():
-			return ctx, nil, errors.Join(err, ctx.Err())
+			return ctx, nil, fmt.Errorf("%w: %w", ErrConflict, errors.Join(err, ctx.Err()))
 		case <-time.After(250 * time.Millisecond):
 		}
 	}

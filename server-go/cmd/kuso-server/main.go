@@ -44,6 +44,7 @@ import (
 	"kuso/server/internal/cronwatch"
 	"kuso/server/internal/db"
 	"kuso/server/internal/drains"
+	"kuso/server/internal/driftrepair"
 	"kuso/server/internal/envisolation"
 	"kuso/server/internal/errorscan"
 	ghpkg "kuso/server/internal/github"
@@ -1740,6 +1741,8 @@ func main() {
 						serverstate.LoopAutoRemediate,
 						serverstate.LoopUptime,
 						serverstate.LoopVulnScan,
+						serverstate.LoopDriftRepair,
+						serverstate.LoopActivatorFailover,
 					)
 				})
 			}()
@@ -1757,6 +1760,22 @@ func main() {
 				Logger: logger.With("component", "nodewatch"),
 			}
 			goSafe(logger, "nodewatch", func() { watcher.Run(workCtx) })
+			if addonSvc != nil && kubeClient.Config != nil && !driftrepair.Disabled() {
+				if md, err := metadata.NewForConfig(kubeClient.Config); err != nil {
+					logger.Warn("drift repair: metadata client", "err", err)
+				} else {
+					serverstate.RegisterLoop(serverstate.LoopDriftRepair, driftrepair.Interval)
+					drift := &driftrepair.Watcher{
+						Kube: kubeClient, List: driftrepair.MetadataLister(md), Notify: notifyDisp,
+						Logger: logger.With("component", "drift-repair"),
+						RepairAddon: func(ctx context.Context, a *kube.KusoAddon) error {
+							_, err := addonSvc.Repair(ctx, a.Spec.Project, addons.ShortName(a.Spec.Project, a.Name))
+							return err
+						},
+					}
+					goSafe(logger, "drift-repair", func() { drift.Run(workCtx) })
+				}
+			}
 			// Event-driven with a slow safety tick, so no heartbeat.
 			isoSyncer := &envisolation.Syncer{
 				Kube:     kubeClient,
@@ -1837,6 +1856,14 @@ func main() {
 					Kube:      kubeClient,
 					Namespace: *namespace,
 					Logger:    logger.With("component", "scaledown"),
+				}).Run(workCtx)
+			})
+			serverstate.RegisterLoop(serverstate.LoopActivatorFailover, scaledown.FailoverInterval)
+			goSafe(logger, "activator-failover", func() {
+				(&scaledown.Failover{
+					Kube:      kubeClient,
+					Namespace: *namespace,
+					Logger:    logger.With("component", "activator-failover"),
 				}).Run(workCtx)
 			})
 			// Image-path release trigger: runtime=image services skip the build
@@ -2069,6 +2096,9 @@ func main() {
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		logger.Error("graceful shutdown failed", "err", err)
 	}
+	// Hijacked connections are not srv.Shutdown's. Commands get what is left
+	// of its deadline.
+	httphandlers.DrainExec(shutdownCtx)
 	// Step 2: give workers `workerDrain` to finish their current
 	// tick. They share workerCtx; we cancel it after the timer.
 	logger.Info("draining background workers", "timeout", workerDrain)
@@ -2122,7 +2152,7 @@ func (t *leaseTenure) end(gen uint64, cleanup func()) {
 const (
 	httpShutdownTimeout = 20 * time.Second
 	workerDrain         = 15 * time.Second
-	shutdownSettle      = 500 * time.Millisecond
+	shutdownSettle      = 2500 * time.Millisecond // DrainExec's last 2 s included
 )
 
 // parseTTL accepts the same "<seconds>s" form the TS server's

@@ -36,6 +36,7 @@
       kube can stack all 3 Redis pods on one node, defeating HA.
 */}}
 {{- $existing := lookup "v1" "Secret" .Release.Namespace $secretName -}}
+{{- include "kusoaddon.keptSecret" (list $ $name $secretName) -}}
 {{- $existingPw := "" -}}
 {{- if and $existing $existing.data (index $existing.data "REDIS_PASSWORD") -}}
   {{- $existingPw = (index $existing.data "REDIS_PASSWORD" | b64dec) -}}

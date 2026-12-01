@@ -2,7 +2,9 @@ package releaserun
 
 import (
 	"context"
+	"strings"
 	"testing"
+	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -42,6 +44,18 @@ func TestRun_FailedJobCarriesPodLogTail(t *testing.T) {
 	}
 	if res.LogTail != "fake logs" {
 		t.Errorf("LogTail = %q, want the release pod's log tail", res.LogTail)
+	}
+}
+
+// The deadline is reported when it passes, not when the pod has used up its
+// termination grace, and in words about the command.
+func TestPoll_TimeoutAtTheDeadline(t *testing.T) {
+	t.Parallel()
+	cs := fake.NewSimpleClientset(&batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: "j", Namespace: "kuso"}, Status: batchv1.JobStatus{
+		Conditions: []batchv1.JobCondition{{Type: batchv1.JobFailureTarget, Status: corev1.ConditionTrue, Reason: batchv1.JobReasonDeadlineExceeded}}}})
+	res, err := New(&kube.Client{Clientset: cs}).poll(context.Background(), "kuso", "j", 40*time.Second)
+	if err != nil || res.Outcome != OutcomeTimedOut || !strings.Contains(res.Message, "timeout of 40s") {
+		t.Errorf("%+v %v", res, err)
 	}
 }
 

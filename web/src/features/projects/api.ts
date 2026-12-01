@@ -320,6 +320,8 @@ export interface RetainedAddon {
   volumes: string[];
   needsAdmin: boolean;
   needsVersion: boolean;
+  // Its connection Secret is gone; the kind must be given too (CLI).
+  needsKind?: boolean;
 }
 
 export async function listRetainedAddons(project: string): Promise<RetainedAddon[]> {

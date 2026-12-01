@@ -39,7 +39,7 @@ var envConfigFields = map[string]bool{
 	"Resources": true, "Runtime": true, "SecretsRev": true, "SecurityContext": true, "ServiceConfig": true,
 	"SharedEnvKeys": true, "SpreadPolicy": true, "SubscribedAddons": true, "TCPLiveness": true, "Volumes": true,
 
-	"AdditionalHosts": false, "AutoSleep": false, "BasicAuthMarker": false, "BasicAuthSecret": false, "Branch": false,
+	"ActivatorBypass": false, "AdditionalHosts": false, "AutoSleep": false, "BasicAuthMarker": false, "BasicAuthSecret": false, "Branch": false,
 	"ClusterIssuer": false, "DomainRoutes": false, "EnvScope": false, "Host": false, "IPAllowList": false,
 	"IngressClassName": false, "Internal": false, "Kind": false, "Maintenance": false, "MinReadySeconds": false,
 	"PendingImage": false, "Project": false, "PullRequest": false, "RequestLimits": false, "RevisionHistoryLimit": false,

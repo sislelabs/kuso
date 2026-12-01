@@ -223,6 +223,16 @@ kuso project addon reattach <project> <addon> --confirm <addon>
 
 The Add addon dialog lists the same. kuso records the addon's settings when it is deleted, so it returns with the same engine version, size, database and backup schedule. Services have to subscribe again, public TCP stays off, and the older backups are listed again. It takes a project admin. An instance admin is needed for data left by an earlier project of the same name (deleting a project keeps its addons' data and settings the same way), and for an addon deleted before kuso recorded its settings, which also needs `--version` and comes back with the default backup schedule. An admin's reattach brings the older backups along too. With `--purge-data` there is nothing left to bring back; add the addon again, adopt its backups and restore one.
 
+### A connection Secret that was deleted
+
+kuso puts it back within a minute or so with the password it had, from the addon's last deployment. To do it by hand, for any kind of addon:
+
+```bash
+kuso project addon repair-password <project> <addon>
+```
+
+If no copy of the password is left, Postgres, RabbitMQ, Redis, Valkey, ClickHouse, Meilisearch, NATS, S3 and a MySQL with its root credential get a new one, and the services using the addon restart. MongoDB, and a MySQL without its root credential, can't be opened without the old password; the command says so, and what is left is restoring a backup into another addon. A deleted addon whose Secret went too needs an instance admin and `reattach --kind … --version …`.
+
 ### Point-in-time recovery (Postgres)
 
 Scheduled dumps bring back last night. Point-in-time recovery (PITR) brings back any second, such as the one before a bad `DELETE`. It covers single-node Postgres 16, 17 and 18 addons that kuso runs. HA, external and instance-shared databases are refused.
