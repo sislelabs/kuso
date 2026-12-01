@@ -20,7 +20,8 @@ import (
 
 // The OpenAPI document is generated from the mounted routes and the scope
 // table, so it can't list a route that doesn't exist or miss one that does.
-// Handlers don't declare their bodies; oaBodies types the common ones.
+// Handlers don't declare their bodies; oaBodies and oaResponses type the
+// common ones.
 
 type oaDoc struct {
 	OpenAPI    string                            `json:"openapi"`
@@ -153,12 +154,17 @@ func openAPISpec(routes chi.Routes, authed map[string]bool) (*oaDoc, error) {
 		case op.WebSocket:
 			op.Responses["101"] = oaResponse{Description: "Switching to WebSocket"}
 		default:
-			op.Responses["2XX"] = oaResponse{Description: "Success"}
+			success := oaResponse{Description: "Success"}
+			if t := oaResponses[method+" "+pattern]; t != nil {
+				success.Content = map[string]oaMedia{"application/json": {Schema: oaTypeSchema(t, 0)}}
+			}
+			op.Responses["2XX"] = success
 		}
-		if slices.Contains([]string{http.MethodPost, http.MethodPut, http.MethodPatch}, method) {
+		body := oaBodies[method+" "+pattern]
+		if body != nil || slices.Contains([]string{http.MethodPost, http.MethodPut, http.MethodPatch}, method) {
 			media := oaMedia{}
-			if t := oaBodies[method+" "+pattern]; t != nil {
-				media.Schema = oaTypeSchema(t, 0)
+			if body != nil {
+				media.Schema = oaTypeSchema(body, 0)
 			}
 			op.RequestBody = &oaBody{Content: map[string]oaMedia{"application/json": media}}
 		}
