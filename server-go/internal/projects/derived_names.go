@@ -119,6 +119,9 @@ func (s *Service) checkRenameSafe(ctx context.Context, ns, project, oldName, new
 		return fmt.Errorf("%w: service %s/%s has crons (%s); renaming would delete them. Delete the crons, rename, then recreate them on %s",
 			ErrInvalid, project, oldName, strings.Join(cronNames, ", "), newName)
 	}
+	if err := s.checkNotDeploying(ctx, ns, project, oldName, envs); err != nil {
+		return err
+	}
 	newEnvNames := make([]string, 0, len(envs))
 	for i := range envs {
 		if s.Kube.Clientset != nil {

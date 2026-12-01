@@ -273,6 +273,12 @@ func (s *Service) deleteEnvironmentWith(ctx context.Context, project, env string
 		return err
 	}
 
+	ctx, done, err := s.lockEnv(ctx, ns, env, "environment delete")
+	if err != nil {
+		return err
+	}
+	defer done()
+
 	// Phase 1: resolve the env CR (if it still exists) so we can pull
 	// the service FQN out of its spec. On a resumed delete the CR is
 	// already gone — fall back to parsing the env name. Both paths feed
