@@ -146,7 +146,14 @@ kuso project addon pooler enable <p> <addon> --external-backend on --host <provi
 backend keep it below what the provider leaves you (PlanetScale's 25-slot plan:
 6). Changing the host, port or external backend needs the project admin role,
 since the addon's password is sent there; so does `resync-external --set` of
-anything but the credentials themselves (a host, an endpoint, a port).
+anything but the credentials themselves (a host, an endpoint, a port). An
+external addon with keys that load code or redirect traffic (`NODE_OPTIONS`,
+`HTTPS_PROXY`, `POSTGRES_HOST`, `OPENAI_BASE_URL`) needs one too. A
+`DATABASE_URL` that carries its password does not.
+
+Restoring a dump into another addon needs the project admin role when that
+addon belongs to one environment, is external, or is on a shared server: the
+data could be read there. So does `environment add --seed-from`.
 
 ## Public (external) addon access — the `:PORT` NodePort + `PUBLIC_URL`
 

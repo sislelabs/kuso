@@ -113,8 +113,8 @@ func Violations(c Change) []string {
 		}
 	}
 	for field, v := range c.Before.Code {
-		// Dropping a release hook runs nothing.
-		if v != "" && c.After.Code[field] == "" && field != projects.ExecFieldRelease {
+		// Dropping a release hook or a seed command runs nothing.
+		if v != "" && c.After.Code[field] == "" && field != projects.ExecFieldRelease && field != fieldPreviewSeed {
 			add(field)
 		}
 	}

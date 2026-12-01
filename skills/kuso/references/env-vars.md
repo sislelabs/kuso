@@ -155,4 +155,8 @@ Editors set variables without being able to read secrets, so the server answers 
 - stores a literal with `$(NAME)`, which Kubernetes replaces with that variable's value. Write `$$(` for a plain `$(`. Values that go to the service's Secret (the `kuso env set` default) are never expanded, so they are fine
 - points a browser-visible variable (`NEXT_PUBLIC_*`, `VITE_*`, anything in `publicEnv`) at a credential such as `${{ db.DATABASE_URL }}`
 - adds a name without a public prefix (`NEXT_PUBLIC_`, `NUXT_PUBLIC_`, `VITE_`, `REACT_APP_`, `EXPO_PUBLIC_`, `GATSBY_`, `PUBLIC_`) to `publicEnv`, or stores a value containing `__KUSO_RUNTIME_`
-- sets a literal host or base URL that a stored credential goes to (`POSTGRES_HOST`, `REDIS_HOST`, `OPENAI_BASE_URL`, …); a `${{ db.POSTGRES_HOST }}` reference is fine
+- sets a host or base URL that a stored credential goes to: `POSTGRES_HOST`, `REDIS_HOST`, `OPENAI_BASE_URL` and the like always, any other (`SMTP_HOST`, `ACME_API_URL`) when the service already has the credential that goes with it (`SMTP_PASS`, `ACME_API_TOKEN`). A reference to a kuso addon or to a service's `URL`/`HOST` is fine; one to a shared key, an external addon or `PUBLIC_URL` is not. Setting the credential after the host, or with it, is fine too
+- adds a stored credential (a shared key, a `${{ }}` reference) next to such a host that isn't the project's own
+- changes the content of a secret that a mounted file, or one of the names above, is read from
+
+The same holds for a shared secret's value and for an external addon's keys, since they become variables. It is judged by the result, so it also applies to `kuso apply`, subscriptions and undo.

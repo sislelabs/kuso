@@ -50,8 +50,9 @@ production one. Give staging its own value with `kuso env set --env staging`.
 - An addon of the project itself, a point-in-time restore, an external addon and a
   database on a shared instance server need a project admin even when production
   doesn't use them: they may hold production's data.
-- A database an environment got from production with `--seed-from production`
-  counts as non-production.
+- A database an environment got from production with `--seed-from production`,
+  or from a backup restored into it, counts as non-production. Making that copy
+  needs a project admin.
 - Tokens need `full` access. `read` and `deploy` tokens are refused.
 
 Every read of the values and every tunnel is in the audit log
