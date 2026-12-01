@@ -28,7 +28,7 @@ import (
 
 // waveMemberResult is what the summary card shows for one service.
 type waveMemberResult struct {
-	Phase       string // succeeded | failed | release-failed | cancelled | superseded
+	Phase       string // succeeded | failed | release-failed | not-serving | cancelled | superseded
 	Label       string
 	Envs        []string
 	DurationMs  int64
@@ -98,6 +98,12 @@ func waveMembers(b *kube.KusoBuild, all []kube.KusoBuild) []*kube.KusoBuild {
 }
 
 func terminalPhase(b *kube.KusoBuild) (string, bool) {
+	switch b.Labels[labelRolloutWatch] {
+	case rolloutPending:
+		return "", false // promoted; whether it serves is not known yet
+	case rolloutReported:
+		return "not-serving", true
+	}
 	switch ph := buildPhase(b); ph {
 	case "succeeded", "failed", "release-failed", "cancelled":
 		return ph, true
@@ -171,6 +177,8 @@ func waveMemberLine(r waveMemberResult) string {
 		if r.Phase == "release-failed" {
 			tail = "release failed"
 		}
+	case "not-serving":
+		glyph, tail = "✗", "built, not serving"
 	case "cancelled":
 		glyph, tail = "⊘", "cancelled"
 	default:
@@ -267,7 +275,9 @@ func (p *Poller) noteWaveMember(ctx context.Context, ns string, b *kube.KusoBuil
 // waveResultFor builds a member's row data. phase "" reads it off m.
 func (p *Poller) waveResultFor(ctx context.Context, ns string, m *kube.KusoBuild, phase string, notDeployed bool) waveMemberResult {
 	if phase == "" {
-		phase, _ = terminalPhase(m)
+		if phase, _ = terminalPhase(m); phase == "" {
+			phase = buildPhase(m)
+		}
 		notDeployed = m.Annotations[annNotDeployed] == "true"
 	}
 	short := strings.TrimPrefix(m.Spec.Service, m.Spec.Project+"-")
