@@ -1404,12 +1404,17 @@ func (s *Service) SetServiceBranchInEnv(ctx context.Context, project, env, servi
 	if err != nil {
 		return fmt.Errorf("list envs in group: %w", err)
 	}
+	// serviceShort is the base service ("web") or its copy ("web-staging").
 	matchSvc := fmt.Sprintf("%s-%s-%s", project, serviceShort, env)
+	names := []string{matchSvc}
+	if strings.HasSuffix(serviceShort, "-"+env) {
+		names = append(names, project+"-"+serviceShort)
+	}
 	for i := range envs {
-		if envs[i].Spec.Service != matchSvc {
+		if !slices.Contains(names, envs[i].Spec.Service) {
 			continue
 		}
-		envCRName = envs[i].Name
+		envCRName, matchSvc = envs[i].Name, envs[i].Spec.Service
 		break
 	}
 	if err := s.setEnvBranch(ctx, rev, ns, project, envCRName, branch); err != nil {
