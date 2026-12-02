@@ -111,6 +111,9 @@
   --console-fg: #c9d1d9;
 
   --mobile-nav-h: 3.5rem;
+  @media (max-height: 25rem) {
+    --mobile-nav-h: 0px;
+  }
 
   --bg-primary: #FAF9F4;
   --bg-secondary: #F3F1EA;
@@ -351,6 +354,10 @@
 
 /* Very short viewports: 300-400% zoom, a phone on its side. */
 @custom-variant short (@media (max-height: 40rem));
+/* 400% zoom (320x256): too short for a bar at the top and the bottom, so
+   the phone tab bar folds into the top bar. Taller than any phone in
+   portrait, keyboard closed. */
+@custom-variant shortest (@media (max-height: 25rem));
 
 @layer base {
   * { @apply border-border; outline-color: var(--focus); }

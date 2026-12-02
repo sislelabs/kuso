@@ -32,7 +32,7 @@ import { QueryErrorState } from "@/components/shared/QueryErrorState";
 
 import { OverviewTab } from "./overlay/OverviewTab";
 import { OverlayTabs, type OverlayTabItem } from "@/components/service/overlay/OverlayTabs";
-import { useOverlayKeyboard } from "@/components/service/overlay/useOverlayKeyboard";
+import { handOffFocusToPage, useOverlayKeyboard } from "@/components/service/overlay/useOverlayKeyboard";
 import { useLeaveGuard, dirtyPanelKeys, type DirtyPanel } from "@/components/service/overlay/leaveGuard";
 import { SaveBar } from "@/components/service/workspace/SaveBar";
 import type { WorkspaceFrameArgs, WorkspaceVariant } from "@/components/service/workspace/ServiceWorkspace";
@@ -211,6 +211,7 @@ export function AddonWorkspace({
     if (!onOpenPage) return;
     guard("opening the full page", () => {
       setPanels({});
+      handOffFocusToPage();
       onOpenPage(tabRef.current);
     });
   }, [guard, onOpenPage]);

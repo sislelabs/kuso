@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { cn } from "@/lib/utils";
+import { useFocusTrap } from "@/lib/use-modal-focus";
 
 // A second click this soon after opening belongs to a double-click on the
 // canvas node, which opens the full page. The backdrop lets it through.
@@ -66,6 +67,8 @@ export function PeekFrame({
   const [dragging, setDragging] = useState(false);
   const widthRef = useRef(width);
   widthRef.current = width;
+  const rootRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(open, rootRef);
 
   useEffect(() => {
     setWidth(loadWidth());
@@ -123,7 +126,7 @@ export function PeekFrame({
   return (
     <AnimatePresence>
       {open && (
-        <div className="fixed inset-0 m-0 z-50 flex" role="dialog" aria-modal="true" aria-label={label}>
+        <div ref={rootRef} className="fixed inset-0 m-0 z-50 flex lg:top-12" role="dialog" aria-modal="true" aria-label={label}>
           <motion.button
             type="button"
             aria-label="Close"
@@ -134,7 +137,7 @@ export function PeekFrame({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.15 }}
             className={cn(
-              "absolute inset-0 bg-[var(--scrim)] backdrop-blur-[2px] lg:bg-[var(--scrim-wide)] lg:backdrop-blur-none",
+              "absolute inset-0 bg-[var(--scrim)] backdrop-blur-[2px] min-[1101px]:bg-[var(--scrim-wide)] min-[1101px]:backdrop-blur-none",
               (!settled || dragging) && "pointer-events-none",
             )}
           />

@@ -46,7 +46,7 @@ import { FirstLiveNotice } from "./FirstLiveNotice";
 import { fixFirstAction } from "./fixFirst";
 import { snapshotRollout, trackRollout } from "@/features/projects/rolloutToast";
 import { OverlayTabs, type OverlayTabItem } from "../overlay/OverlayTabs";
-import { useOverlayKeyboard } from "../overlay/useOverlayKeyboard";
+import { handOffFocusToPage, useOverlayKeyboard } from "../overlay/useOverlayKeyboard";
 import { ServiceHeaderActions } from "../overlay/ServiceHeaderActions";
 import { ServiceHealthStrip } from "../overlay/ServiceHealthStrip";
 import { trimRepeatedCause } from "../overlay/statusCopy";
@@ -429,6 +429,7 @@ export function ServiceWorkspace({
     if (!onOpenPage) return;
     guard("opening the full page", () => {
       setPanels({});
+      handOffFocusToPage();
       onOpenPage(tabRef.current);
     });
   }, [guard, onOpenPage]);
@@ -444,6 +445,7 @@ export function ServiceWorkspace({
       }
       guard("opening the full page", () => {
         setPanels({});
+        handOffFocusToPage();
         onOpenPage(next);
         toast(`${next === "logs" ? "Logs" : "Settings"} opens in the full page`, {
           action: { label: "Use side panel", onClick: () => setComplexTabsInPage(false) },

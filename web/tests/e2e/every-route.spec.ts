@@ -150,3 +150,182 @@ test.describe("for a viewer", () => {
     });
   }
 });
+
+// Every modal surface: with it open, no number of Tab or Shift+Tab presses
+// may put focus on the page behind it.
+const MODALS: { name: string; route: string; width?: number; open?: (page: Page) => Promise<void> }[] = [
+  { name: "service peek", route: "/projects/shop?service=api" },
+  { name: "service peek at 1024", route: "/projects/shop?service=api", width: 1024 },
+  { name: "addon peek", route: "/projects/shop?addon=db" },
+  {
+    name: "cron editor",
+    route: "/projects/shop/services/api?tab=crons",
+    open: (page) => page.getByRole("button", { name: /^Edit cron/ }).first().click(),
+  },
+  { name: "project logs sheet", route: "/projects/shop", open: (page) => page.getByRole("button", { name: "Search logs" }).click() },
+  {
+    name: "confirm dialog",
+    route: "/projects/shop/services/api",
+    open: async (page) => {
+      await page.getByRole("button", { name: "More service actions" }).click();
+      await page.getByRole("button", { name: /^Restart/ }).click();
+    },
+  },
+  { name: "settings sheet", route: "/settings/config", width: 390, open: (page) => page.locator('main button[aria-haspopup="dialog"]:has(.lucide-chevrons-up-down)').click() },
+  { name: "alerts sheet", route: "/projects", width: 390, open: (page) => page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: /^Notifications/ }).click() },
+];
+
+test.describe("an open panel", () => {
+  for (const m of MODALS) {
+    test(`${m.name} keeps Tab and Shift+Tab inside`, async ({ page }) => {
+      await page.setViewportSize({ width: m.width ?? 1440, height: m.width && m.width < 500 ? 844 : 900 });
+      await mockApi(page);
+      await page.goto(m.route);
+      await settled(page);
+      await m.open?.(page);
+      const dialog = page.locator('[role="dialog"]').filter({ visible: true }).last();
+      await expect(dialog).toBeVisible();
+      await page.waitForTimeout(400);
+      for (const key of ["Shift+Tab", "Tab"]) {
+        const seen = new Set<string>();
+        for (let i = 0; i < 40; i++) {
+          await page.keyboard.press(key);
+          await page.waitForTimeout(50);
+          const at = await dialog.evaluate((d) => {
+            const a = document.activeElement;
+            const label = `${a?.tagName} ${(a?.getAttribute("aria-label") ?? a?.textContent ?? "").trim().slice(0, 40) || a?.outerHTML.slice(0, 80)}`;
+            return { inside: !!a && d.contains(a), label };
+          });
+          expect(at.inside, `${key} #${i + 1} reached ${at.label}`).toBe(true);
+          seen.add(at.label);
+        }
+        expect(seen.size, `${key} moves between controls`).toBeGreaterThan(1);
+      }
+    });
+  }
+});
+
+test("the shell's output reaches a screen reader", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockApi(page);
+  await page.goto("/projects/shop/services/api?tab=shell");
+  await expect(page.locator(".xterm-accessibility-tree")).toHaveCount(1, { timeout: 15_000 });
+  await expect(page.locator(".xterm [aria-live]")).toHaveCount(1);
+  await expect(page.locator(".xterm-accessibility-tree")).toContainText("[kuso]", { timeout: 15_000 });
+});
+
+test.describe("with a side panel open", () => {
+  test("at 1440 the top bar stays in reach", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await mockApi(page);
+    await page.goto("/projects/shop?service=api");
+    await settled(page);
+    const reachable = await page.evaluate(() =>
+      Array.from(document.querySelectorAll<HTMLElement>("header [role=group][aria-label='Global actions'] button"))
+        .filter((b) => b.getClientRects().length > 0)
+        .map((b) => {
+          const r = b.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+          return { name: b.getAttribute("aria-label") ?? b.textContent?.trim(), hit: !!hit && b.contains(hit) };
+        }),
+    );
+    expect(reachable.length).toBeGreaterThan(0);
+    expect(reachable.filter((b) => !b.hit)).toEqual([]);
+  });
+
+  test("with reduced motion it appears without sliding", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.addInitScript(() => {
+      const w = window as unknown as { __slide: number[] };
+      w.__slide = [];
+      const tick = () => {
+        const panel = document.querySelector('[role="dialog"][aria-modal="true"] > div');
+        if (panel) w.__slide.push(new DOMMatrix(getComputedStyle(panel).transform).m41);
+        if (w.__slide.length < 30) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    await mockApi(page);
+    await page.goto("/projects/shop?service=api");
+    await settled(page);
+    const xs = await page.evaluate(() => (window as unknown as { __slide: number[] }).__slide);
+    // At most the one frame before the first paint sits off-screen.
+    expect(xs.filter((x) => x > 0 && x < 896), xs.join(" ")).toEqual([]);
+  });
+
+  test("at 1024 the canvas strip beside it is blurred", async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await mockApi(page);
+    await page.goto("/projects/shop?service=api");
+    await settled(page);
+    const filter = await page.locator('[role="dialog"][aria-modal="true"] > button[aria-label="Close"]').evaluate((b) => getComputedStyle(b).backdropFilter);
+    expect(filter).toContain("blur");
+  });
+});
+
+test.describe("a menu of actions", () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+  for (const [route, trigger] of [
+    ["/projects/shop/services/api", "More service actions"],
+    ["/projects", "Account menu"],
+  ] as const) {
+    test(`${trigger} moves with the arrow keys`, async ({ page }) => {
+      await mockApi(page);
+      await page.goto(route);
+      await settled(page);
+      await page.getByRole("button", { name: trigger }).focus();
+      await page.keyboard.press("Enter");
+      const popup = page.locator('[data-slot="popover-content"]');
+      await expect(popup).toBeVisible();
+      const focused = () => page.evaluate(() => document.activeElement?.textContent?.trim().slice(0, 30) ?? "");
+      const seen: string[] = [];
+      for (const key of ["ArrowDown", "ArrowDown", "ArrowUp", "End", "Home"]) {
+        await page.keyboard.press(key);
+        await expect(popup).toBeVisible();
+        expect(await popup.evaluate((p) => p.contains(document.activeElement)), `${key} stays in the menu`).toBe(true);
+        seen.push(await focused());
+      }
+      expect(seen[0], "ArrowDown moves").not.toEqual(seen[1]);
+      expect(seen[2], "ArrowUp goes back").toEqual(seen[0]);
+      expect(seen[3], "End goes elsewhere").not.toEqual(seen[4]);
+    });
+  }
+});
+
+test.describe("at 400% zoom (320x256)", () => {
+  test.use({ viewport: { width: 320, height: 256 } });
+  for (const route of ["/projects", "/projects/shop/services/api", "/settings/config"]) {
+    test(`${route} leaves most of the height to the page`, async ({ page }) => {
+      await mockApi(page);
+      await page.goto(route);
+      await settled(page);
+      const chrome = await page.evaluate(() => {
+        const top = document.getElementById("main")?.getBoundingClientRect().top ?? 0;
+        const bottom = document.querySelector("nav[aria-label='Primary']")?.getBoundingClientRect().height ?? 0;
+        return top + bottom;
+      });
+      expect(chrome, "px of fixed chrome").toBeLessThanOrEqual(256 * 0.25);
+      await expect(page.getByRole("button", { name: /^(Search|Open command palette)/i }).filter({ visible: true }).first()).toBeVisible();
+      await expect(page.getByRole("button", { name: /^Notifications/ }).filter({ visible: true }).first()).toBeVisible();
+    });
+  }
+});
+
+test.describe("a side panel handing over to its page", () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+  for (const [route, tab, page] of [
+    ["/projects/shop?service=api", "Logs", /\/services\/api\?/],
+    ["/projects/shop?service=api", "Settings", /\/services\/api\?/],
+  ] as const) {
+    test(`${route} keeps focus on ${tab}`, async ({ page: p }) => {
+      await mockApi(p);
+      await p.goto(route);
+      await settled(p);
+      await p.getByRole("tab", { name: tab }).focus();
+      await p.keyboard.press("Enter");
+      await p.waitForURL(page);
+      await expect(p.getByRole("tab", { name: tab, selected: true })).toBeFocused();
+    });
+  }
+});

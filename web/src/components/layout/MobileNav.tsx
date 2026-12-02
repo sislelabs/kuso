@@ -18,7 +18,7 @@ export function MobileNav() {
   return (
     <nav
       aria-label="Primary"
-      className="fixed inset-x-0 bottom-0 z-40 flex h-[calc(var(--mobile-nav-h)+env(safe-area-inset-bottom))] border-t border-[var(--border-subtle)] bg-[var(--bg-primary)]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur supports-backdrop-filter:bg-[var(--bg-primary)]/85 sm:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 flex h-[calc(var(--mobile-nav-h)+env(safe-area-inset-bottom))] border-t border-[var(--border-subtle)] bg-[var(--bg-primary)]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur supports-backdrop-filter:bg-[var(--bg-primary)]/85 sm:hidden shortest:hidden"
     >
       <Link
         href="/projects"
