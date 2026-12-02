@@ -197,7 +197,7 @@ func (w *waiter) rolloutStep(ctx context.Context, want []string) (text string, s
 		state, pending, detail := str("state"), str("rolloutPending"), str("stateDetail")
 		applyErr := str("applyError")
 		failing := applyErr != "" || slices.Contains([]string{"rollout_failing", "crashlooping", "stuck", "release_failed", "build_failed", "no_image"}, state) ||
-			state == "stopped" && !strings.Contains(detail, "kuso starts it again")
+			state == "stopped" && !strings.Contains(detail, "kuso starts it again") && detail != "scaled to 0 replicas"
 		switch {
 		case pending == "applying":
 			waiting = true

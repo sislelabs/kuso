@@ -71,7 +71,9 @@ func TestDeriveEnvState(t *testing.T) {
 		{"release_failed nothing ready", mod(func(in *envStateInput) { in.BuildPhase = "release-failed"; in.Ready = 0 }), stateReleaseFailed, "no replicas are ready"},
 		{"sleeping", mod(func(in *envStateInput) { in.SleepMarked = true; in.Desired = 0; in.Ready = 0 }), stateSleeping, "wakes on the next request"},
 		{"stopped hard stop", mod(func(in *envStateInput) { in.Stopped = true }), stateStopped, "kuso stop"},
-		{"stopped scaled to zero", mod(func(in *envStateInput) { in.Desired = 0; in.Ready = 0 }), stateStopped, "scaled to 0"},
+		// Not stopped and not asleep, so 0 desired is a start (first deploy,
+		// kuso start, a wake) the Deployment hasn't caught up with yet.
+		{"zero desired while starting", mod(func(in *envStateInput) { in.Desired = 0; in.Ready = 0 }), stateDeploying, "starting"},
 		{"no_image", envStateInput{}, stateNoImage, "no image built yet"},
 		{"unknown no deployment info", envStateInput{HasImage: true}, stateUnknown, ""},
 
