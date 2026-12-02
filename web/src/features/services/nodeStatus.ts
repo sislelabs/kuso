@@ -183,6 +183,8 @@ function servingNote(r: RolloutFacts): string {
 function rollingOutDetail(r: RolloutFacts): string {
   const next = imageTag(r.newImage);
   if (!r.previousServing) return next ? `${next} starting` : "Starting the new version";
+  // A config change keeps the image: "9e7f · 9e7f still serving" said nothing.
+  if (next && next === imageTag(r.previousImage)) return "New config · previous pods still serving";
   return next ? `${next} · ${servingNote(r)}` : capitalize(servingNote(r));
 }
 

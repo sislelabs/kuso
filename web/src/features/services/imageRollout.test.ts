@@ -56,3 +56,16 @@ describe("a container that runs but doesn't answer", () => {
     expect(imageRolloutState("running", [pulling])?.status).toBe("active");
   });
 });
+
+// r5 ux L8: while the previous version still serves and no pod is marked
+// previous, the new pods don't exist yet; "every new pod is ready" beside
+// "0/1 new" contradicted the pods split.
+describe("before the new pods exist", () => {
+  it("is applying, not finishing", () => {
+    const old = [pod({ ready: true, phase: "Running", current: true })];
+    expect(imageRolloutState("deploying", old, undefined, false, true)?.title).toBe("Applying the change");
+    expect(imageRolloutState("deploying", old, undefined, false, false)?.title).toBe("Finishing the rollout");
+    const split = [pod({ ready: true, current: false }), pod({ name: "web-2", ready: true, current: true })];
+    expect(imageRolloutState("deploying", split, undefined, false, true)?.title).toBe("Finishing the rollout");
+  });
+});
