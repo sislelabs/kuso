@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useProductionGate } from "@/features/auth";
 import { useProject, useAddons, createEnvGroup, type EnvGroupSummary } from "@/features/projects";
 import { friendlyApiError } from "@/features/projects/names";
 import { Input } from "@/components/ui/input";
@@ -70,6 +71,8 @@ export function NewEnvironmentDialog({ project, open, onClose, onCreated }: Prop
   const [name, setName] = useState("");
   const [policy, setPolicy] = useState<Record<string, AddonPolicy>>({});
   const [inheritShared, setInheritShared] = useState(true);
+  // Sharing production's addons needs the project admin role (the production rule).
+  const productionGate = useProductionGate(project);
   // Set when the server created the env but flagged literals that may
   // still reach production. Shown in-dialog until dismissed — a toast
   // would vanish before anyone reads it.
@@ -101,17 +104,17 @@ export function NewEnvironmentDialog({ project, open, onClose, onCreated }: Prop
   }, [open]);
 
   // Stateful kinds default to fresh, others to shared. Users can flip any
-  // of them inline.
+  // of them inline; a caller the server would refuse sharing gets fresh.
   useEffect(() => {
     if (!open) return;
     setPolicy((prev) => {
-      const missing = addonShorts.filter((a) => !(a.short in prev));
-      if (missing.length === 0) return prev;
+      const stale = addonShorts.filter((a) => !(a.short in prev) || (productionGate && prev[a.short] === "shared"));
+      if (stale.length === 0) return prev;
       const next = { ...prev };
-      for (const a of missing) next[a.short] = defaultPolicyForKind(a.kind);
+      for (const a of stale) next[a.short] = productionGate ? "fresh" : defaultPolicyForKind(a.kind);
       return next;
     });
-  }, [open, addonShorts]);
+  }, [open, addonShorts, productionGate]);
 
   const create = useMutation({
     mutationFn: () =>
@@ -368,6 +371,8 @@ export function NewEnvironmentDialog({ project, open, onClose, onCreated }: Prop
                           />
                           <PolicyBtn
                             label="shared"
+                            disabled={!!productionGate}
+                            title={productionGate ? "Sharing production's addon lets this environment change production's data, which needs the project admin role." : undefined}
                             active={policy[a.short] === "shared"}
                             onClick={() =>
                               setPolicy((p) => ({ ...p, [a.short]: "shared" }))
@@ -442,17 +447,23 @@ function PolicyBtn({
   label,
   active,
   onClick,
+  disabled,
+  title,
 }: {
   label: string;
   active: boolean;
   onClick: () => void;
+  disabled?: boolean;
+  title?: string;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
+      disabled={disabled}
+      title={title}
       className={cn(
-        "rounded px-2 py-1 transition-colors",
+        "rounded px-2 py-1 transition-colors disabled:cursor-not-allowed disabled:opacity-50",
         active
           ? "bg-[var(--bg-tertiary)] text-[var(--text-primary)]"
           : "text-[var(--text-tertiary)] hover:text-[var(--text-primary)]",

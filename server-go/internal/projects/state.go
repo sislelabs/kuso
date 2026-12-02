@@ -129,8 +129,8 @@ type envStateInput struct {
 //     image keeps serving (that serving is BY
 //     DESIGN and the detail says so).
 //  7. unknown        — no deployment info; can't reason further.
-//  8. stopped        — desired==0 without sleep markers = deliberate
-//     scale-to-zero.
+//  8. deploying      — desired==0 without stop or sleep markers: a start
+//     the Deployment hasn't caught up with.
 //  9. build_failed   — latest build failed AND nothing ready. When
 //     last-green replicas ARE serving, the state
 //     stays running/degraded/deploying below with a
@@ -201,7 +201,10 @@ func deriveEnvState(in envStateInput) (string, string) {
 		return stateUnknown, ""
 	}
 	if in.Desired == 0 {
-		return stateStopped, "scaled to 0 replicas"
+		// Neither stopped nor asleep (both handled above): kuso asked for
+		// replicas and the Deployment hasn't caught up. This read
+		// "Stopped" for ~10 s on a first deploy and failed start --wait.
+		return stateDeploying, "starting: no replica requested yet"
 	}
 	if in.Ready == 0 {
 		if failedNote != "" {

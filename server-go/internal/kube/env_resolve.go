@@ -95,16 +95,18 @@ func ServiceEnvRef(project string, e *KusoEnvironment) (short, suffix string, ok
 	return short, suffix, true
 }
 
-// ServiceEnvTarget redirects (service, env) to the env-group copy that carries
-// env: the staging of "web" may be the service "web-staging", whose own env is
-// "production". It returns its input when service has the env itself, or when
-// nothing has it, so that the caller's lookup says so.
+// ServiceEnvTarget turns (service, env) into the (short service, CR suffix)
+// pair of the env CR ResolveServiceEnv finds, so "<project>-<short>-<suffix>"
+// names it. The staging of "web" may be the service "web-staging" whose env
+// is "production", also when it is addressed as web-staging --env staging,
+// and the preview "preview-pr-7" is the suffix "pr-7". It returns its input
+// when nothing has the env, so that the caller's lookup says so.
 func (c *Client) ServiceEnvTarget(ctx context.Context, ns, project, service, env string) (string, string) {
 	if c == nil || env == "" {
 		return service, env
 	}
 	e, err := c.ResolveServiceEnv(ctx, ns, project, service, env)
-	if err != nil || e.Spec.Service == ServiceFQN(project, service) {
+	if err != nil {
 		return service, env
 	}
 	if short, suffix, ok := ServiceEnvRef(project, e); ok {

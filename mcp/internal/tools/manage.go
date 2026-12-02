@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"sort"
 	"strings"
 
@@ -470,16 +471,16 @@ type manageServiceArgs struct {
 	Project string `json:"project"`
 	Service string `json:"service" jsonschema:"service short name"`
 	Action  string `json:"action" jsonschema:"what to do" enum:"restart,stop,start,wake,scale"`
-	Env     string `json:"env,omitempty" jsonschema:"restart only: environment; empty = production"`
-	Min     int    `json:"min,omitempty" jsonschema:"scale: minimum replicas, at least 1"`
-	Max     int    `json:"max,omitempty" jsonschema:"scale: maximum replicas; equal to min = no autoscaling"`
+	Env     string `json:"env,omitempty" jsonschema:"restart/wake: environment; empty = production"`
+	Min     *int   `json:"min,omitempty" jsonschema:"scale: minimum replicas, at least 1"`
+	Max     *int   `json:"max,omitempty" jsonschema:"scale: maximum replicas; equal to min = no autoscaling"`
 	Confirm bool   `json:"confirm" jsonschema:"must be true; stop takes the service offline until it is started again"`
 }
 
 func registerManageService(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "Restart, stop or scale service", effect: overwrite, idempotent: true}, &mcp.Tool{
 		Name:        "manage_service",
-		Description: "restart rolls an environment's pods on their current image. stop pins the service to zero and shows visitors a stopped page until start; wake brings a sleeping production env up. scale sets minimum and maximum replicas. To undo a bad deploy use rollback, not restart. REQUIRES confirm=true.",
+		Description: "restart rolls an environment's pods on their current image. stop pins the service to zero and shows visitors a stopped page until start; wake brings a sleeping env up. scale sets minimum and maximum replicas. To undo a bad deploy use rollback, not restart. REQUIRES confirm=true.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args manageServiceArgs) (*mcp.CallToolResult, struct{}, error) {
 		if err := refuseMutation(client, "manage_service", args.Confirm, "it changes what is running"); err != nil {
 			return nil, struct{}{}, err
@@ -488,25 +489,33 @@ func registerManageService(server *mcp.Server, client *kusoclient.Client) {
 			return nil, struct{}{}, errors.New("project and service are required")
 		}
 		base := []string{"api", "projects", args.Project, "services", args.Service}
-		if args.Env != "" && args.Action != "restart" {
-			return nil, struct{}{}, fmt.Errorf("env applies to restart only; %s acts on the whole service", args.Action)
+		if args.Env != "" && args.Action != "restart" && args.Action != "wake" {
+			return nil, struct{}{}, fmt.Errorf("env applies to restart and wake only; %s acts on the whole service", args.Action)
 		}
 		var err error
 		switch args.Action {
 		case "restart":
 			err = client.PostJSON(ctx, apiPath(append(base, "restart")...), map[string]string{"env": args.Env}, nil)
-		case "stop", "start", "wake":
+		case "wake":
+			path := apiPath(append(base, "wake")...)
+			if args.Env != "" {
+				path += "?env=" + url.QueryEscape(args.Env)
+			}
+			err = client.PostJSON(ctx, path, nil, nil)
+		case "stop", "start":
 			err = client.PostJSON(ctx, apiPath(append(base, args.Action)...), nil, nil)
 		case "scale":
-			if args.Min < 0 || args.Max < 0 || args.Min == 0 && args.Max == 0 {
-				return nil, struct{}{}, errors.New("scale needs min and/or max, at least 1 (use stop for none)")
+			// An explicit 0 is refused, not dropped: a scale that silently
+			// kept the old minimum answered "accepted".
+			if args.Min == nil && args.Max == nil || args.Min != nil && *args.Min < 1 || args.Max != nil && *args.Max < 1 {
+				return nil, struct{}{}, errors.New("scale needs min and/or max, each at least 1 (use stop for none, or let it sleep)")
 			}
 			scale := map[string]int{}
-			if args.Min > 0 {
-				scale["min"] = args.Min
+			if args.Min != nil {
+				scale["min"] = *args.Min
 			}
-			if args.Max > 0 {
-				scale["max"] = args.Max
+			if args.Max != nil {
+				scale["max"] = *args.Max
 			}
 			err = client.PatchJSON(ctx, apiPath(base...), map[string]any{"scale": scale}, nil)
 		default:

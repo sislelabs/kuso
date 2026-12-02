@@ -218,7 +218,9 @@ func (h *TerminalWSHandler) newExecutor(ns, podName, container string) (remoteco
 }
 
 // pickPod selects the target pod: the named one when `want` is set
-// and present, else the first Ready pod, else the first pod.
+// and present, else the first Ready pod of the current ReplicaSet (an old
+// one's pod stays Ready while it drains and runs the previous config), else
+// the first Ready pod, else the first pod.
 func pickPod(pods []projects.PodSummary, want string) *projects.PodSummary {
 	if want != "" {
 		for i := range pods {
@@ -227,6 +229,11 @@ func pickPod(pods []projects.PodSummary, want string) *projects.PodSummary {
 			}
 		}
 		return nil
+	}
+	for i := range pods {
+		if pods[i].Ready && pods[i].Current {
+			return &pods[i]
+		}
 	}
 	for i := range pods {
 		if pods[i].Ready {

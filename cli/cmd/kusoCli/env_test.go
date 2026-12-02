@@ -207,7 +207,9 @@ func TestEnvSet_SecretRejectsEnvScope(t *testing.T) {
 func TestEnvList_RevealHitsRevealURL(t *testing.T) {
 	var gotRawQuery string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotRawQuery = r.URL.RawQuery
+		if strings.HasSuffix(r.URL.Path, "/env") {
+			gotRawQuery = r.URL.RawQuery
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, `{"envVars":[],"revealed":true}`)
 	}))
@@ -310,6 +312,31 @@ func TestEnvList_Rendering(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A key from `env share` reaches the pod, so env list shows it; it was
+// missing, and a later `env set` of the name looked safe.
+func TestEnvList_ShowsSharedKeys(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/shared-env-keys") {
+			_, _ = io.WriteString(w, `{"subscribed":["JWT","PLAIN_ONE"]}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"envVars":[{"name":"PLAIN_ONE","value":"hello"}]}`)
+	}))
+	defer srv.Close()
+	api = &kusoApi.KusoClient{}
+	api.Init(srv.URL, "test-token")
+	defer func() { api = nil }()
+	out := captureStdout(t, func() {
+		if err := envListCmd.RunE(envListCmd, []string{"alpha", "web"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if !rowHas(out, "JWT", "shared") || !rowHas(out, "PLAIN_ONE", "hello", "env") || strings.Count(out, "PLAIN_ONE") != 1 {
+		t.Errorf("got:\n%s", out)
 	}
 }
 

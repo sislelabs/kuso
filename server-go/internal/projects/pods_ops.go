@@ -2,13 +2,12 @@ package projects
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"kuso/server/internal/kube"
@@ -58,35 +57,18 @@ type PodList struct {
 // namespace, and verifies the env CR really belongs to that project +
 // service.
 func (s *Service) resolveOwnedEnv(ctx context.Context, project, service, env string) (string, *kube.KusoEnvironment, error) {
-	if env == "" {
-		env = "production"
-	}
-	fqn := kube.ServiceFQN(project, service)
-	envName := env
-	if !strings.Contains(env, "-") {
-		envName = fqn + "-" + env
-	}
 	ns, err := s.namespaceFor(ctx, project)
 	if err != nil {
 		return "", nil, err
 	}
-	envCR, err := s.Kube.GetKusoEnvironment(ctx, ns, envName)
-	if err != nil {
-		if apierrors.IsNotFound(err) {
-			return "", nil, ErrNotFound
-		}
-		return "", nil, fmt.Errorf("get env: %w", err)
-	}
-	// Tenancy check: the resolved env must actually belong to (project,
-	// service). Without this, a viewer of project-a can list pods for
-	// project-b by passing ?env=project-b-svc-production — the env CR
-	// exists, the lookup succeeds, and the route's requireProjectAccess
-	// only verified access to project-a. The env CR's spec carries the
-	// authoritative project + service it was created for.
-	// Strict form (as logs.Tail): a `!= ""` guard let an env CR with an
-	// empty spec.project/service pass for any project.
-	if envCR.Spec.Project != project || envCR.Spec.Service != fqn {
+	// ResolveServiceEnv checks spec.project and spec.service, so a viewer of
+	// project-a can't reach project-b's pods with ?env=project-b-svc-production.
+	envCR, err := s.Kube.ResolveServiceEnv(ctx, ns, project, kube.ServiceShort(project, service), env)
+	if errors.Is(err, kube.ErrEnvNotFound) {
 		return "", nil, ErrNotFound
+	}
+	if err != nil {
+		return "", nil, err
 	}
 	return ns, envCR, nil
 }

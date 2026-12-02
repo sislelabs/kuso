@@ -36,8 +36,9 @@ type setEnvArgs struct {
 	Service string   `json:"service" jsonschema:"service short name"`
 	EnvVars []envKV  `json:"envVars,omitempty" jsonschema:"env vars to create or overwrite; keys not listed here are left untouched"`
 	Unset   []string `json:"unset,omitempty" jsonschema:"env var names to remove"`
-	Env     string   `json:"env,omitempty" jsonschema:"write per-env overrides on one environment (staging, preview-pr-N) instead of the service-level vars, which apply to EVERY env including production"`
-	Confirm bool     `json:"confirm,omitempty" jsonschema:"must be true — set_env writes to the live service and triggers a rolling restart"`
+	Env     string   `json:"env,omitempty" jsonschema:"write overrides on one environment (staging, preview-pr-N) instead of service-level vars, which reach EVERY env incl. production"`
+	Force   bool     `json:"force,omitempty" jsonschema:"allow replacing a key from env share"`
+	Confirm bool     `json:"confirm,omitempty" jsonschema:"must be true: writes to the live service and rolls its pods"`
 }
 
 // serviceChangesRequest / serviceChangesResult mirror the server's
@@ -45,6 +46,7 @@ type setEnvArgs struct {
 type serviceChangesRequest struct {
 	EnvSet   []envKV  `json:"envSet,omitempty"`
 	EnvUnset []string `json:"envUnset,omitempty"`
+	Force    bool     `json:"force,omitempty"`
 }
 
 type serviceChangesResult struct {
@@ -206,7 +208,7 @@ func registerSetEnv(server *mcp.Server, client *kusoclient.Client) {
 func setServiceEnv(ctx context.Context, client *kusoclient.Client, args setEnvArgs) (*mcp.CallToolResult, struct{}, error) {
 	var res serviceChangesResult
 	path := apiPath("api", "projects", args.Project, "services", args.Service, "changes")
-	if err := client.PostJSON(ctx, path, serviceChangesRequest{EnvSet: args.EnvVars, EnvUnset: args.Unset}, &res); err != nil {
+	if err := client.PostJSON(ctx, path, serviceChangesRequest{EnvSet: args.EnvVars, EnvUnset: args.Unset, Force: args.Force}, &res); err != nil {
 		return nil, struct{}{}, fmt.Errorf("set env: %w", err)
 	}
 	set, unset := 0, 0

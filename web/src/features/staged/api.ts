@@ -5,6 +5,8 @@ export interface ServiceChangesBody {
   envSet?: { name: string; value: string }[];
   envUnset?: string[];
   patch?: PatchServiceBody;
+  // Set values that replace a shared secret the service subscribes to.
+  force?: boolean;
   // Free-form note recorded in the audit log with the change.
   message?: string;
 }

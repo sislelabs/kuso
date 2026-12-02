@@ -12,7 +12,7 @@ import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { HostClashHint } from "@/components/shared/HostClashHint";
 import { useIngressTargets } from "@/features/cluster";
 import { useEnvDomainMutations } from "@/features/services";
-import { api, ApiError } from "@/lib/api-client";
+import { api, isUnroutedEndpoint } from "@/lib/api-client";
 import { hostScheme } from "@/lib/host-scheme";
 import { cn } from "@/lib/utils";
 import { clashingHosts, useIngressDomains } from "@/features/host-clash";
@@ -85,7 +85,7 @@ export function DomainsCard({
     return m;
   }, [status.data]);
   // Older servers: 404, or 405 where the path matches the DELETE /domains/{host} route.
-  const unsupported = status.error instanceof ApiError && (status.error.status === 404 || status.error.status === 405);
+  const unsupported = isUnroutedEndpoint(status.error);
   const statusUnavailable = unsupported || (status.isError && !status.data);
   const customCount = rows.filter((r) => r.kind !== "auto").length;
   // The domain just added, while it's still listed: confirmed next to the field.

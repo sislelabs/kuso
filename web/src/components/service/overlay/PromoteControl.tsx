@@ -7,9 +7,9 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { Perms, useCanOnProject } from "@/features/auth";
-import { promotableFrom, usePromoteImage } from "@/features/services";
+import { buildBlock, promotableFrom, promotionNeedsForce, usePromoteImage, useService, useTriggerBuild } from "@/features/services";
 import { snapshotRollout, trackRollout } from "@/features/projects/rolloutToast";
-import { toastError } from "@/lib/errors";
+import { describeError, toastError } from "@/lib/errors";
 import type { KusoEnvironment } from "@/types/projects";
 
 // PromoteControl moves the exact image this environment runs to production.
@@ -27,16 +27,30 @@ export function PromoteControl({
 }) {
   const source = promotableFrom(project, service, env);
   const promote = usePromoteImage(project, source?.service ?? service);
+  const rebuild = useTriggerBuild(project, source?.service ?? service);
+  const target = useService(project, source?.service ?? service);
+  // A service kuso doesn't build (an image, a worker) has nothing to rebuild.
+  const canRebuild = !!target.data && !buildBlock(target.data.spec);
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
+  // Why the server refused to move the image unchanged; the dialog then
+  // offers the two ways on instead of ending in a toast.
+  const [blocked, setBlocked] = useState<string | null>(null);
   const canProduction = useCanOnProject(project, Perms.Deploy, "production");
+  // The server takes force from project admins only.
+  const canForce = useCanOnProject(project, Perms.SecretsRead, "production");
   if (!source || !canWrite || !canProduction) return null;
 
-  const run = async () => {
+  const close = () => {
+    setOpen(false);
+    setBlocked(null);
+  };
+
+  const run = async (force: boolean) => {
     try {
       const snap = await snapshotRollout(project, source.service, "production");
-      const out = await promote.mutateAsync({ from: source.from });
-      setOpen(false);
+      const out = await promote.mutateAsync({ from: source.from, ...(force ? { force: true } : {}) });
+      close();
       if (out.unchanged) {
         toast.success(`Production already runs ${out.image}`);
         return;
@@ -47,7 +61,21 @@ export function PromoteControl({
         startedText: out.pending ? `${out.image} deploys to production once its release hook succeeds` : `Promoting ${out.image} to production`,
       });
     } catch (e) {
+      if (!force && promotionNeedsForce(e)) {
+        setBlocked(describeError(e, "The image can't move to production unchanged"));
+        return;
+      }
       toastError(e, "Couldn't promote the image");
+    }
+  };
+
+  const rebuildProduction = async () => {
+    try {
+      await rebuild.mutateAsync({});
+      close();
+      toast.success(`Building ${source.service} for production`);
+    } catch (e) {
+      toastError(e, "Couldn't start the build");
     }
   };
 
@@ -59,24 +87,41 @@ export function PromoteControl({
       </Button>
       <ConfirmDialog
         open={open}
-        title={`Promote ${source.from} to production?`}
+        title={blocked ? `${source.from}'s image can't move unchanged` : `Promote ${source.from} to production?`}
         destructive={false}
-        confirmLabel="Promote"
-        pending={promote.isPending}
+        confirmLabel={blocked ? (canForce ? "Promote anyway" : canRebuild ? "Rebuild for production" : "Close") : "Promote"}
+        pending={promote.isPending || rebuild.isPending}
         body={
-          <span>
-            Production switches to exactly the image {source.from} runs now
-            {source.tag ? (
-              <>
-                {" "}
-                (<span className="break-all font-mono text-[var(--text-primary)]">{source.tag}</span>)
-              </>
-            ) : null}
-            . Nothing is rebuilt, and production&apos;s release hook runs first if it has one. Roll it back from production&apos;s deployments.
-          </span>
+          blocked ? (
+            <span className="space-y-2">
+              <span className="block break-words">{blocked}</span>
+              <span className="block">
+                {canForce
+                  ? "Promote anyway if the image doesn't contain those values (they are read at run time). Otherwise rebuild production from its branch."
+                  : "Rebuilding production from its branch picks up production's own values. Only a project admin can promote the image anyway."}
+              </span>
+              {canForce && canRebuild && (
+                <Button size="sm" variant="secondary" disabled={rebuild.isPending} onClick={() => void rebuildProduction()}>
+                  Rebuild for production instead
+                </Button>
+              )}
+            </span>
+          ) : (
+            <span>
+              Production switches to exactly the image {source.from} runs now
+              {source.tag ? (
+                <>
+                  {" "}
+                  (<span className="break-all font-mono text-[var(--text-primary)]">{source.tag}</span>)
+                </>
+              ) : null}
+              . Nothing is rebuilt, and production&apos;s release hook runs first if it has one. If the image was built with variables
+              production doesn&apos;t share, kuso stops and offers a rebuild. Roll it back from production&apos;s deployments.
+            </span>
+          )
         }
-        onConfirm={() => void run()}
-        onCancel={() => setOpen(false)}
+        onConfirm={() => void (blocked ? (canForce ? run(true) : canRebuild ? rebuildProduction() : close()) : run(false))}
+        onCancel={close}
       />
     </>
   );

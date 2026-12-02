@@ -101,6 +101,9 @@ export function pushDeployState({
       action: { label: "Deploy hook", tab: "settings", anchor: "deploy" },
     };
   }
+  // Only a confirmed App and repo access say pushes deploy. A caller who
+  // can't read the GitHub setup (editors, viewers) gets no claim at all.
+  if (githubConfigured !== true || repoAccess !== "ok") return null;
   return { on: true, repo: slug, branch, watchPaths: spec.watchPaths ?? [] };
 }
 

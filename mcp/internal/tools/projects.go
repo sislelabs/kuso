@@ -188,7 +188,7 @@ func runBootstrapProject(ctx context.Context, client *kusoclient.Client, args bo
 		return bootstrapProjectResult{}, errors.New("confirm=true is required for bootstrap_project")
 	}
 	if client.ReadOnly() {
-		return bootstrapProjectResult{}, errors.New("kuso-mcp is in read-only mode; refusing to create")
+		return bootstrapProjectResult{}, client.ReadOnlyError("create")
 	}
 	if args.Name == "" {
 		return bootstrapProjectResult{}, errors.New("name is required")
@@ -257,7 +257,7 @@ func runUpdateProject(ctx context.Context, client *kusoclient.Client, args updat
 		return updateProjectResult{}, errors.New("confirm=true is required")
 	}
 	if client.ReadOnly() {
-		return updateProjectResult{}, errors.New("kuso-mcp is in read-only mode; refusing to update")
+		return updateProjectResult{}, client.ReadOnlyError("update")
 	}
 	if args.Name == "" {
 		return updateProjectResult{}, errors.New("name is required")
@@ -364,7 +364,7 @@ func runAddService(ctx context.Context, client *kusoclient.Client, args addServi
 		return addServiceResult{}, errors.New("confirm=true is required")
 	}
 	if client.ReadOnly() {
-		return addServiceResult{}, errors.New("kuso-mcp is in read-only mode; refusing to add")
+		return addServiceResult{}, client.ReadOnlyError("add")
 	}
 	if args.Project == "" || args.Name == "" {
 		return addServiceResult{}, errors.New("project and name are required")
@@ -509,7 +509,7 @@ func runManageAddon(ctx context.Context, client *kusoclient.Client, args manageA
 		return manageAddonResult{}, errors.New("confirm=true is required")
 	}
 	if client.ReadOnly() {
-		return manageAddonResult{}, errors.New("kuso-mcp is in read-only mode; refusing to mutate")
+		return manageAddonResult{}, client.ReadOnlyError("mutate")
 	}
 	if args.Project == "" || args.Name == "" {
 		return manageAddonResult{}, errors.New("project and name are required")
@@ -633,7 +633,7 @@ func runSubscribeAddon(ctx context.Context, client *kusoclient.Client, args subs
 		return subscribeAddonResult{}, errors.New("confirm=true is required — changing addon subscriptions rolls the service's pods")
 	}
 	if client.ReadOnly() {
-		return subscribeAddonResult{}, errors.New("kuso-mcp is in read-only mode; refusing to mutate")
+		return subscribeAddonResult{}, client.ReadOnlyError("mutate")
 	}
 	path := apiPath("api", "projects", args.Project, "services", args.Service, "subscribed-addons")
 	var cur subscribedAddonsResponse

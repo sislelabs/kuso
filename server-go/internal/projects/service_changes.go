@@ -64,6 +64,9 @@ type ServiceChangesRequest struct {
 	EnvSet   []ServiceChangeEnvSet `json:"envSet,omitempty"`
 	EnvUnset []string              `json:"envUnset,omitempty"`
 	Patch    *PatchServiceRequest  `json:"patch,omitempty"`
+	// Force sets values that replace a shared secret the service subscribes
+	// to (see apiv1.SetEnvVarRequest.Force).
+	Force bool `json:"force,omitempty"`
 	// Message is the user's note for the audit log; not stored on the CR.
 	Message string `json:"message,omitempty"`
 }

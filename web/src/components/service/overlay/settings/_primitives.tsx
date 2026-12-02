@@ -364,7 +364,12 @@ export function Section({
 }) {
   const headingId = useId();
   const cloneOf = useContext(SettingsEnvContext);
-  const st = useContext(SettingsSaveContext)?.status(id);
+  const saveCtx = useContext(SettingsSaveContext);
+  const st = saveCtx?.status(id);
+  // A service-spec card the caller may not change (a viewer, or an editor
+  // under the production rule) is read-only, not editable-then-refused.
+  // Volumes also holds the environment's backups, which have their own gate.
+  const locked = !!st && !saveCtx?.canWrite && id !== "volumes";
   const staged = !!st && st.mode === "staged" && st.dirty;
   const commit: CommitMode | null = st?.mode === "staged" ? "staged" : st?.mode === "immediate" || applies === "now" ? "now" : null;
   return (
@@ -420,7 +425,9 @@ export function Section({
           )}
         </div>
       </header>
-      <div className="space-y-5 px-4 py-4 sm:px-5 sm:py-5">{children}</div>
+      <fieldset disabled={locked} className="min-w-0 space-y-5 px-4 py-4 sm:px-5 sm:py-5">
+        {children}
+      </fieldset>
       <SectionFooter section={id} note={footerNote} />
     </section>
   );

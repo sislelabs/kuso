@@ -106,6 +106,24 @@ func TestSetEnv_PerKeyNeverReplacesWholeList(t *testing.T) {
 	}
 }
 
+// The server refuses a value that replaces a key from env share unless
+// forced; set_env passes force through and omits it otherwise.
+func TestSetEnv_ForcePassesThrough(t *testing.T) {
+	sess, reqs := newRecordingSession(t, func(r *http.Request) (int, string) {
+		return http.StatusOK, `{"results":[{"kind":"env-set","name":"JWT","ok":true}],"rolledOut":true}`
+	})
+	for _, force := range []bool{false, true} {
+		if _, isErr, err := callText(t, sess, "set_env", map[string]any{"project": "shop", "service": "api", "confirm": true, "force": force,
+			"envVars": []map[string]string{{"name": "JWT", "value": "x"}}}); err != nil || isErr {
+			t.Fatal(err)
+		}
+		got := reqs()
+		if body := got[len(got)-1].Body; strings.Contains(body, `"force":true`) != force {
+			t.Errorf("force=%v sent %s", force, body)
+		}
+	}
+}
+
 // A failed item in the batch must not read as success.
 func TestSetEnv_BatchItemFailureIsError(t *testing.T) {
 	sess, _ := newRecordingSession(t, func(r *http.Request) (int, string) {

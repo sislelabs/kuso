@@ -471,6 +471,7 @@ func (r *Runner) buildJob(env *kube.KusoEnvironment, image *kube.KusoImage, name
 
 	podLabels := map[string]string{
 		"kuso.sislelabs.com/role":    "release",
+		kube.LabelReleaseEnv:         env.Name,
 		"kuso.sislelabs.com/project": env.Spec.Project,
 		"kuso.sislelabs.com/service": env.Spec.Service,
 	}

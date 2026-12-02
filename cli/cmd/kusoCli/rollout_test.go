@@ -104,6 +104,27 @@ func TestWaitRollout(t *testing.T) {
 	}
 }
 
+// A sleeping env settles the wait, but nothing has run the change, so the
+// wait must not say it is serving (a bad tag passed as "serving").
+func TestWaitRolloutAsleepIsNotVerified(t *testing.T) {
+	fakeClock(t)
+	scriptedServer(t, []scriptedResp{{200, envsJSON(t, `{"state":"sleeping"}`)}})
+	captureStdout(t, func() {
+		if err := waitRollout("p", []string{"web"}, []string{"production"}, time.Minute); err != nil {
+			t.Fatal(err)
+		}
+	})
+	got := rolloutDone("p", "p/web (production) is serving the change")
+	if strings.Contains(got, "serving") || !strings.Contains(got, "not verified: asleep") || !strings.Contains(got, "wake p web --env production") {
+		t.Errorf("got %q", got)
+	}
+	scriptedServer(t, []scriptedResp{{200, envsJSON(t, `{"state":"running"}`)}, {200, envsJSON(t, `{"state":"running"}`)}})
+	captureStdout(t, func() { _ = waitRollout("p", []string{"web"}, []string{"production"}, time.Minute) })
+	if got := rolloutDone("p", "served"); got != "served" {
+		t.Errorf("got %q", got)
+	}
+}
+
 func TestWaitRolloutUnknownEnv(t *testing.T) {
 	fakeClock(t)
 	scriptedServer(t, []scriptedResp{{200, envsJSON(t, `{"state":"running"}`)}})
