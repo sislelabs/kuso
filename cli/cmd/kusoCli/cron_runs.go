@@ -111,6 +111,10 @@ type cronRunResult struct {
 	Lines []string `json:"lines,omitempty"`
 }
 
+// cronNotSetUp is in the server's 409 for a cron whose CronJob the operator
+// hasn't created yet.
+const cronNotSetUp = "set up on the cluster yet"
+
 // runCronWhenReady starts the run, waiting out the moment after a cron was
 // added in which the cluster has no CronJob for it yet.
 func runCronWhenReady(project, service, name string) (*resty.Response, error) {
@@ -119,7 +123,7 @@ func runCronWhenReady(project, service, name string) (*resty.Response, error) {
 		resp, err := api.RunCron(project, service, name)
 		err = checkRespErr(resp, err)
 		var ae *apiError
-		if err == nil || !errors.As(err, &ae) || ae.status != 409 || !strings.Contains(ae.msg, "not set up yet") || !pollNow().Before(deadline) {
+		if err == nil || !errors.As(err, &ae) || ae.status != 409 || !strings.Contains(ae.msg, cronNotSetUp) || !pollNow().Before(deadline) {
 			return resp, err
 		}
 		if !told {
