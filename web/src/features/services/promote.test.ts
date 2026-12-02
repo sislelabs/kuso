@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { KusoEnvironment } from "@/types/projects";
-import { promotableFrom } from "./promote";
+import { promotableFrom, promotionNeedsForce } from "./promote";
+import { ApiError } from "@/lib/api-client";
 
 function env(group: string, over: Partial<KusoEnvironment["spec"]> = {}, annotations: Record<string, string> = {}): KusoEnvironment {
   return {
@@ -22,5 +23,14 @@ describe("promotableFrom", () => {
     expect(promotableFrom("shop", "web", env("preview-pr-7", { kind: "preview" }))).toBeUndefined();
     expect(promotableFrom("shop", "web", env("staging", { image: undefined }))).toBeUndefined();
     expect(promotableFrom("shop", "web", undefined)).toBeUndefined();
+  });
+});
+
+describe("promotionNeedsForce", () => {
+  it("is the baked-values refusal, nothing else", () => {
+    const msg = "projects: invalid: the image was built with values production does not use (GREETING), so it can't move there unchanged; rebuild for production, or force the promotion if the image doesn't contain them";
+    expect(promotionNeedsForce(new ApiError(400, { error: msg }, "400"))).toBe(true);
+    expect(promotionNeedsForce(new ApiError(409, { error: "has never run in staging" }, "409"))).toBe(false);
+    expect(promotionNeedsForce(new Error("force the promotion"))).toBe(false);
   });
 });

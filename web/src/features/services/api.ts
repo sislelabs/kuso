@@ -990,7 +990,7 @@ export async function deployEnvImage(
   return api(envPath(project, service, env, "image"), { method: "PUT", body });
 }
 
-export async function promoteImage(project: string, service: string, body: { from: string; to?: string }): Promise<DeployImageResult> {
+export async function promoteImage(project: string, service: string, body: { from: string; to?: string; force?: boolean }): Promise<DeployImageResult> {
   return api(`/api/projects/${encodeURIComponent(project)}/services/${encodeURIComponent(service)}/promote`, { method: "POST", body });
 }
 
