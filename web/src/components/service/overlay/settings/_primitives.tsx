@@ -13,6 +13,7 @@ export { Segmented } from "@/components/ui/segmented";
 import { formatCommand } from "@/lib/command";
 import { cn } from "@/lib/utils";
 import { displayImageTag } from "@/features/services/imageRef";
+import { formatVerifyChecks } from "./verifyChecks";
 
 // ----- shape of the entire editable surface -----
 
@@ -111,6 +112,10 @@ export interface FormState {
   // uptimePath "" = health check path, or "/".
   uptimeEnabled: boolean;
   uptimePath: string;
+  // Deploy check: verifyChecks is one PATH[=STATUS][#TEXT] per line.
+  verifyGuard: boolean;
+  verifyWindow: string;
+  verifyChecks: string;
   // Security (advanced) — opt-in escape hatch for images that self-drop
   // root at runtime (setpriv/gosu/su-exec). capAdd is comma-separated
   // capability names without the CAP_ prefix, e.g. "SETUID, SETGID".
@@ -257,6 +262,9 @@ export function fromSvc(svc?: KusoService): FormState {
     waitForCI: !!svc?.spec.waitForCI,
     uptimeEnabled: svc?.spec.uptime?.disabled !== true,
     uptimePath: svc?.spec.uptime?.path ?? "",
+    verifyGuard: !!svc?.spec.verify?.guard,
+    verifyWindow: svc?.spec.verify?.window ?? "",
+    verifyChecks: formatVerifyChecks(svc?.spec.verify?.checks ?? []),
     capAdd: (svc?.spec.securityContext?.capabilities?.add ?? []).join(", "),
     allowPrivilegeEscalation: !!svc?.spec.securityContext?.allowPrivilegeEscalation,
     userNamespace: svc?.spec.securityContext?.hostUsers === false,

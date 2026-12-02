@@ -1,0 +1,35 @@
+import { describe, expect, it } from "vitest";
+import type { KusoService } from "@/types/projects";
+import { fromSvc } from "./_primitives";
+import { buildServicePatch } from "./buildServicePatch";
+import { formatVerifyChecks, parseVerifyChecks } from "./verifyChecks";
+
+const withVerify = (verify: KusoService["spec"]["verify"]) =>
+  fromSvc({ metadata: { name: "p-web" }, spec: { verify } } as unknown as KusoService);
+
+describe("deploy check settings", () => {
+  it("round-trips the checks through the one-per-line form", () => {
+    const checks = [{ path: "/checkout", status: 200, contains: "Add to cart" }, { path: "/health" }];
+    const text = formatVerifyChecks(checks);
+    expect(text).toBe("/checkout=200#Add to cart\n/health");
+    expect(parseVerifyChecks(text)).toEqual({ checks });
+  });
+
+  it.each(["checkout", "/x=abc", "//evil"])("refuses %s", (line) => {
+    expect("error" in parseVerifyChecks(line)).toBe(true);
+  });
+
+  it("sends only what changed", () => {
+    const base = withVerify({ window: "2m", checks: [{ path: "/" }] });
+    expect(buildServicePatch(base, base, {})).toEqual({ body: {} });
+    const res = buildServicePatch({ ...base, verifyGuard: true }, base, {});
+    expect("body" in res && res.body.verify).toEqual({ guard: true });
+    const checks = buildServicePatch({ ...base, verifyChecks: "/a=204\n" }, base, {});
+    expect("body" in checks && checks.body.verify).toEqual({ checks: [{ path: "/a", status: 204 }] });
+  });
+
+  it("refuses a watch time it can't read", () => {
+    const base = withVerify(undefined);
+    expect(buildServicePatch({ ...base, verifyWindow: "two minutes" }, base, {})).toHaveProperty("error");
+  });
+});
