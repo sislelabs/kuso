@@ -17,7 +17,8 @@ func TestDeployHook_ConcurrentEnableAgrees(t *testing.T) {
 	s := fakeService(t, seedProject("shop", "main", "https://github.com/acme/api", 0), seedService("shop", "api"))
 	cs := s.Kube.Clientset.(*kubefake.Clientset)
 	other := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: DeployHookSecretName("shop", "api"), Namespace: "kuso"},
+		ObjectMeta: metav1.ObjectMeta{Name: DeployHookSecretName("shop", "api"), Namespace: "kuso",
+			Labels: map[string]string{"kuso.sislelabs.com/project": "shop", "kuso.sislelabs.com/service": "api"}},
 		Data:       map[string][]byte{deployHookTokenKey: []byte("theirs")},
 	}
 	cs.PrependReactor("create", "secrets", func(k8stesting.Action) (bool, runtime.Object, error) {
