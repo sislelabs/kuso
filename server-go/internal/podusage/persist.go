@@ -27,14 +27,13 @@ type Persister struct {
 // Load backfills the Store from Postgres. Call it before the Sampler
 // starts so restored history sits ahead of the live samples.
 func (p *Persister) Load(ctx context.Context, now time.Time) error {
-	rows, err := p.DB.ListServiceUsageSince(ctx, now.Add(-Retention))
-	if err != nil {
-		return err
-	}
 	byKey := map[Key][]Sample{}
-	for _, r := range rows {
+	err := p.DB.EachServiceUsageSince(ctx, now.Add(-Retention), func(r db.ServiceUsage) {
 		k := Key{Project: r.Project, Service: r.Service, Env: r.Env}
 		byKey[k] = append(byKey[k], Sample{T: r.Ts.UnixMilli(), MemBytes: r.MemBytes, CPUMilli: r.CPUMilli, Pods: r.Pods})
+	})
+	if err != nil {
+		return err
 	}
 	p.Store.Backfill(byKey)
 	return nil
