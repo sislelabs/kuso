@@ -2,7 +2,12 @@ package handlers
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -14,6 +19,8 @@ import (
 	"kuso/server/internal/audit"
 	"kuso/server/internal/builds"
 	"kuso/server/internal/db"
+	"kuso/server/internal/gitforge"
+	"kuso/server/internal/github"
 	"kuso/server/internal/projects"
 )
 
@@ -27,6 +34,12 @@ type hookBuilds interface {
 	CreateWithOutcome(ctx context.Context, project, service string, req builds.CreateBuildRequest) (builds.CreateOutcome, error)
 }
 
+// hookPreviews runs the merge/pull request events a deploy hook receives.
+type hookPreviews interface {
+	DispatchHookPullRequest(parent context.Context, project, service string, pr *github.PullRequestEvent,
+		newForge func(repoURL, token string) (github.HookForge, error)) error
+}
+
 type imageDeployer interface {
 	DeployEnvImage(ctx context.Context, project, service, env string, req projects.DeployImageRequest) (*projects.DeployImageResult, error)
 }
@@ -38,6 +51,11 @@ type DeployHookHandler struct {
 	Hooks hookBuilds
 	// Images deploys a tag (?tag=) to a runtime=image service. nil = off.
 	Images imageDeployer
+	// Previews takes GitLab merge request and Gitea/Forgejo pull request
+	// events. nil = they are acknowledged and skipped.
+	Previews hookPreviews
+	// BaseCtx outlives the request; preview work runs under it.
+	BaseCtx context.Context
 	// Svc backs the authenticated management routes (nil in trigger-only tests).
 	Svc    *builds.Service
 	DB     *db.DB
@@ -152,6 +170,10 @@ func (h *DeployHookHandler) audit(ctx context.Context, action, project, service 
 //     of the service's environments deploys, at the pushed commit; every
 //     other event is acknowledged and skipped;
 //   - a GitLab push hook (X-Gitlab-Event): same;
+//   - a GitLab merge request hook, or a Gitea/Forgejo pull request hook:
+//     runs the project's PR previews for the service's repo. These must
+//     also carry the hook token as the webhook's secret token (GitLab)
+//     or signing secret (Gitea, Forgejo);
 //   - anything else (curl, CI): builds the default branch, or ?branch= /
 //     ?ref=<40-char sha>; for a runtime=image service, deploys ?tag= to
 //     ?env= (production when left out).
@@ -162,6 +184,11 @@ func (h *DeployHookHandler) Trigger(w http.ResponseWriter, r *http.Request) {
 	// 404, not 401/403: don't confirm which services exist or have a hook.
 	if !h.Hooks.VerifyDeployHook(ctx, project, service, chi.URLParam(r, "token")) {
 		writeErr(w, http.StatusNotFound, "not found")
+		return
+	}
+
+	if parse, newForge, ok := hookPullRequestKind(r); ok {
+		h.pullRequestHook(w, r, project, service, chi.URLParam(r, "token"), parse, newForge)
 		return
 	}
 
@@ -221,6 +248,85 @@ func (h *DeployHookHandler) Trigger(w http.ResponseWriter, r *http.Request) {
 	h.Logger.Info("deploy hook: build started", "project", project, "service", service, "branch", req.Branch, "ref", req.Ref, "existing", out.Existing)
 	status, body := createBuildResponse(out)
 	writeJSON(w, status, body)
+}
+
+// hookPullRequestKind recognises a merge/pull request delivery and returns
+// its payload parser and host client factory.
+func hookPullRequestKind(r *http.Request) (parse func([]byte) (*github.PullRequestEvent, string),
+	newForge func(repoURL, token string) (github.HookForge, error), ok bool) {
+	if r.Header.Get("X-Gitlab-Event") == gitforge.GitLabMergeRequestEvent {
+		return gitforge.ParseGitLabMergeRequest, gitforge.NewGitLabForge, true
+	}
+	ev := r.Header.Get("X-Forgejo-Event")
+	if ev == "" {
+		ev = r.Header.Get("X-Gitea-Event")
+	}
+	switch ev {
+	case "pull_request", "pull_request_sync", "pull_request_label":
+		return gitforge.ParseGiteaPullRequest, gitforge.NewGiteaForge, true
+	}
+	return nil, nil, false
+}
+
+// hookSecretMatches checks the second factor a request delivery must
+// carry: GitLab's X-Gitlab-Token set to the hook token, or a Gitea/Forgejo
+// HMAC-SHA256 body signature keyed with it.
+func hookSecretMatches(r *http.Request, token string, body []byte) bool {
+	if r.Header.Get("X-Gitlab-Event") != "" {
+		return subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Gitlab-Token")), []byte(token)) == 1
+	}
+	sig := r.Header.Get("X-Forgejo-Signature")
+	if sig == "" {
+		sig = r.Header.Get("X-Gitea-Signature")
+	}
+	got, err := hex.DecodeString(strings.TrimPrefix(sig, "sha256="))
+	if err != nil || len(got) == 0 {
+		return false
+	}
+	mac := hmac.New(sha256.New, []byte(token))
+	mac.Write(body)
+	return hmac.Equal(got, mac.Sum(nil))
+}
+
+// pullRequestHook hands a merge/pull request delivery to the previews.
+// Every refusal answers 2xx with the reason, so the host doesn't flag (and
+// eventually disable) a hook that also carries the pushes.
+func (h *DeployHookHandler) pullRequestHook(w http.ResponseWriter, r *http.Request, project, service, token string,
+	parse func([]byte) (*github.PullRequestEvent, string), newForge func(string, string) (github.HookForge, error)) {
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxHookBody))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "read body: "+err.Error())
+		return
+	}
+	if !hookSecretMatches(r, token, body) {
+		// 200, not 401: hosts disable a webhook that keeps failing, and
+		// this one also delivers the pushes that deploy.
+		writeJSON(w, http.StatusOK, map[string]string{"skipped": "pull request events need the webhook's secret token set to the deploy hook token (the last segment of this URL)"})
+		return
+	}
+	if h.Previews == nil {
+		writeJSON(w, http.StatusOK, map[string]string{"skipped": "previews are not available on this server"})
+		return
+	}
+	ev, skip := parse(body)
+	if skip != "" {
+		writeJSON(w, http.StatusOK, map[string]string{"skipped": skip})
+		return
+	}
+	parent := h.BaseCtx
+	if parent == nil {
+		parent = context.Background()
+	}
+	if err := h.Previews.DispatchHookPullRequest(parent, project, service, ev, newForge); err != nil {
+		if errors.Is(err, github.ErrHookSkipped) {
+			writeJSON(w, http.StatusOK, map[string]string{"skipped": err.Error()})
+			return
+		}
+		h.fail(w, "deploy hook pull request", err)
+		return
+	}
+	h.Logger.Info("deploy hook: pull request queued", "project", project, "service", service, "repo", ev.RepoID, "pr", ev.Number, "action", ev.Action)
+	writeJSON(w, http.StatusAccepted, map[string]any{"accepted": ev.Action, "pullRequest": ev.Number})
 }
 
 // pushEventName returns the git host's webhook event header, "" for a

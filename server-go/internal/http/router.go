@@ -91,7 +91,10 @@ type Deps struct {
 	InstancePG      *instancepg.Service
 	Audit           *audit.Service
 	Github          *GithubDeps
-	Notify          *notify.Dispatcher
+	// Previews runs pull/merge request previews; deploy hooks feed it
+	// GitLab, Gitea and Forgejo events. nil without kube.
+	Previews *github.Dispatcher
+	Notify   *notify.Dispatcher
 	// Incidents drives the autonomous incident-response agent. Optional —
 	// nil → the incident endpoints aren't mounted (kill switch off). The
 	// operator endpoints are admin-gated; the agent endpoints (findings/pr)
@@ -299,9 +302,12 @@ func NewRouter(d Deps) http.Handler {
 	// Deploy hooks: the token in the path is the credential, so repo
 	// webhooks and CI can trigger a build without a JWT.
 	if d.Builds != nil {
-		hook := &httphandlers.DeployHookHandler{Hooks: d.Builds, Audit: d.Audit, Logger: d.Logger}
+		hook := &httphandlers.DeployHookHandler{Hooks: d.Builds, Audit: d.Audit, Logger: d.Logger, BaseCtx: d.BaseCtx}
 		if d.Projects != nil {
 			hook.Images = d.Projects
+		}
+		if d.Previews != nil {
+			hook.Previews = d.Previews
 		}
 		hook.MountPublic(r)
 	}

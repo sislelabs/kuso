@@ -439,6 +439,7 @@ func main() {
 	var instanceSecretSvc *instancesecrets.Service
 	var instancePGSvc *instancepg.Service
 	var ghDeps *httpsrv.GithubDeps
+	var previewDisp *ghpkg.Dispatcher
 	var kubeClient *kube.Client
 	var specRecon *spec.Reconciler
 	var updaterSvc *updater.Service
@@ -1403,6 +1404,59 @@ func main() {
 			})
 		}
 
+		// The preview dispatcher serves GitHub App webhooks and the merge
+		// request events deploy hooks receive, so it exists without the App.
+		disp := ghpkg.NewDispatcher(kc, buildSvc, *namespace, logger)
+		disp.NSResolver = nsResolver
+		// Wire the spec reconciler so a push to the default
+		// branch fetches kuso.yaml via the GitHub Contents API
+		// and applies it before builds run (config-as-code).
+		// nil when kube is unavailable — the step is skipped.
+		disp.Reconciler = specRecon
+		disp.Audit = auditSvc
+		// Wire secrets so PR-close cleanup wipes per-env
+		// secrets along with the env CR. Without this, every
+		// closed PR leaks <project>-<service>-pr-N-secrets.
+		disp.Secrets = secSvc
+		// v0.17.0 Phase 2: reviewer-page integration. The
+		// reviewer URL is posted as a PR comment and SHARED WITH
+		// THE CLIENT, so it must NOT expose the internal platform
+		// domain (KUSO_DOMAIN, e.g. kuso.sislelabs.com). Use an
+		// explicit neutral review host via KUSO_REVIEW_BASE_URL
+		// (e.g. https://review.example.com/r), pointed at the kuso
+		// server via DNS + ingress. If it's unset we deliberately
+		// leave ReviewBaseURL empty — ensureReviewerSurface then
+		// skips posting a reviewer URL rather than leaking the ops
+		// domain. (Previously this fell back to KUSO_DOMAIN/r,
+		// which handed the client the internal platform hostname.)
+		if database != nil {
+			disp.DB = database
+			disp.ReviewBaseURL = strings.TrimSpace(os.Getenv("KUSO_REVIEW_BASE_URL"))
+			if disp.ReviewBaseURL == "" {
+				logger.Warn("reviewer URL disabled: set KUSO_REVIEW_BASE_URL to a neutral review host (e.g. https://review.example.com/r) — refusing to leak KUSO_DOMAIN to clients")
+			}
+		}
+		// Pre-populate preview envs with the project's addon
+		// connection secrets so the pod boots with DATABASE_URL
+		// + REDIS_URL + every other addon-conn env. The shared
+		// project secret is appended in dispatcher.ensurePreviewEnv.
+		if addonSvc != nil {
+			disp.AddonConnSecrets = addonSvc.ConnSecretsForProject
+			disp.AutoMountConnSecrets = addonSvc.AutoMountConnSecrets
+			// Per-PR postgres clones so reviewers don't share
+			// production data. Default ON as of v0.17.4 — the
+			// shared-prod fallback (every preview reads/writes
+			// the production DB) was too easy to footgun for
+			// users who didn't know it existed. Opt out with
+			// KUSO_PREVIEW_DB_DISABLED=true for clusters where
+			// pg_dump|psql per spawn saturates capacity.
+			if os.Getenv("KUSO_PREVIEW_DB_DISABLED") != "true" {
+				disp.PreviewDB = previewdb.New(ctx, kc, addonSvc, *namespace, logger.With("component", "previewdb"))
+			}
+			disp.Notifier = notifyAdapter{notifyDisp}
+		}
+		previewDisp = disp
+
 		// GitHub App is opt-in; if env vars are missing the webhook +
 		// install routes simply aren't registered.
 		ghCfg, err := ghpkg.LoadConfig()
@@ -1414,56 +1468,7 @@ func main() {
 				logger.Error("github: client", "err", err)
 			} else {
 				ghCache := ghpkg.NewDBCache(database)
-				disp := ghpkg.NewDispatcher(kc, buildSvc, *namespace, logger).
-					WithGithubCache(ghCli, ghCache)
-				disp.NSResolver = nsResolver
-				// Wire the spec reconciler so a push to the default
-				// branch fetches kuso.yaml via the GitHub Contents API
-				// and applies it before builds run (config-as-code).
-				// nil when kube is unavailable — the step is skipped.
-				disp.Reconciler = specRecon
-				disp.Audit = auditSvc
-				// Wire secrets so PR-close cleanup wipes per-env
-				// secrets along with the env CR. Without this, every
-				// closed PR leaks <project>-<service>-pr-N-secrets.
-				disp.Secrets = secSvc
-				// v0.17.0 Phase 2: reviewer-page integration. The
-				// reviewer URL is posted as a PR comment and SHARED WITH
-				// THE CLIENT, so it must NOT expose the internal platform
-				// domain (KUSO_DOMAIN, e.g. kuso.sislelabs.com). Use an
-				// explicit neutral review host via KUSO_REVIEW_BASE_URL
-				// (e.g. https://review.example.com/r), pointed at the kuso
-				// server via DNS + ingress. If it's unset we deliberately
-				// leave ReviewBaseURL empty — ensureReviewerSurface then
-				// skips posting a reviewer URL rather than leaking the ops
-				// domain. (Previously this fell back to KUSO_DOMAIN/r,
-				// which handed the client the internal platform hostname.)
-				if database != nil {
-					disp.DB = database
-					disp.ReviewBaseURL = strings.TrimSpace(os.Getenv("KUSO_REVIEW_BASE_URL"))
-					if disp.ReviewBaseURL == "" {
-						logger.Warn("reviewer URL disabled: set KUSO_REVIEW_BASE_URL to a neutral review host (e.g. https://review.example.com/r) — refusing to leak KUSO_DOMAIN to clients")
-					}
-				}
-				// Pre-populate preview envs with the project's addon
-				// connection secrets so the pod boots with DATABASE_URL
-				// + REDIS_URL + every other addon-conn env. The shared
-				// project secret is appended in dispatcher.ensurePreviewEnv.
-				if addonSvc != nil {
-					disp.AddonConnSecrets = addonSvc.ConnSecretsForProject
-					disp.AutoMountConnSecrets = addonSvc.AutoMountConnSecrets
-					// Per-PR postgres clones so reviewers don't share
-					// production data. Default ON as of v0.17.4 — the
-					// shared-prod fallback (every preview reads/writes
-					// the production DB) was too easy to footgun for
-					// users who didn't know it existed. Opt out with
-					// KUSO_PREVIEW_DB_DISABLED=true for clusters where
-					// pg_dump|psql per spawn saturates capacity.
-					if os.Getenv("KUSO_PREVIEW_DB_DISABLED") != "true" {
-						disp.PreviewDB = previewdb.New(ctx, kc, addonSvc, *namespace, logger.With("component", "previewdb"))
-					}
-					disp.Notifier = notifyAdapter{notifyDisp}
-				}
+				disp.WithGithubCache(ghCli, ghCache)
 				ghDeps = &httpsrv.GithubDeps{Cfg: ghCfg, Client: ghCli, Cache: ghCache, Dispatcher: disp}
 				// Hand the github client to the build service so it can
 				// mint a fresh installation token when seeding the
@@ -1636,6 +1641,7 @@ func main() {
 		InstancePG:            instancePGSvc,
 		Audit:                 auditSvc,
 		Github:                ghDeps,
+		Previews:              previewDisp,
 		Notify:                notifyDisp,
 		Spec:                  specRecon,
 		Kube:                  kubeClient,
