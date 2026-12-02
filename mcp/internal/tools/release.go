@@ -23,7 +23,7 @@ type deployImageArgs struct {
 	Repository string `json:"repository,omitempty" jsonschema:"with tag: another image repository (default: the one it runs)"`
 	From       string `json:"from,omitempty" jsonschema:"instead of tag: promote the exact image this environment runs"`
 	Force      bool   `json:"force,omitempty" jsonschema:"with from: promote an image not seen healthy there; only when the user asked"`
-	Confirm    bool   `json:"confirm" jsonschema:"must be true"`
+	Confirm    bool   `json:"confirm,omitempty" jsonschema:"must be true"`
 }
 
 type manageFileArgs struct {
@@ -34,7 +34,7 @@ type manageFileArgs struct {
 	Content   string `json:"content,omitempty" jsonschema:"set: the text, up to 64 KiB"`
 	SecretKey string `json:"secretKey,omitempty" jsonschema:"set: a key of the service's Secret (set_secret) instead of content"`
 	Mode      string `json:"mode,omitempty" jsonschema:"set: octal, e.g. 0644"`
-	Confirm   bool   `json:"confirm" jsonschema:"must be true"`
+	Confirm   bool   `json:"confirm,omitempty" jsonschema:"must be true"`
 }
 
 type deployedImage struct {

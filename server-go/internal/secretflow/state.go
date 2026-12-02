@@ -396,8 +396,26 @@ func (s *state) service(before, after *kube.KusoService) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	if img := aw.Code[projects.ExecFieldImage]; img != "" && img != bw.Code[projects.ExecFieldImage] && s.runsElsewhere(after.Name, img) {
+		bw.Code[projects.ExecFieldImage] = img
+	}
 	return Violations(s.change(bw, aw)), nil
 }
+
+// runsElsewhere: an environment of the service other than production, or of
+// an env group's copy of it, runs image ("repo:tag"). Promoting it moves the
+// service's own image along with production's.
+func (s *state) runsElsewhere(service, image string) bool {
+	return slices.ContainsFunc(s.envs, func(e kube.KusoEnvironment) bool {
+		if e.Spec.Service != service && e.Annotations[annEnvGroupSource] != service {
+			return false
+		}
+		return !productionLabel(e.Labels[kube.LabelEnv]) && !addons.IsPreviewEnv(&e) && e.Spec.Kind != "preview" &&
+			e.Spec.Image != nil && e.Spec.Image.Repository+":"+e.Spec.Image.Tag == image
+	})
+}
+
+const annEnvGroupSource = "kuso.sislelabs.com/env-group-source-service"
 
 // environment judges a write of an environment's spec. What it takes over
 // from its service was judged there.

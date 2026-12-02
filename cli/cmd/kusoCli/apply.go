@@ -52,8 +52,10 @@ returns the plan but doesn't write anything.
 The file's "project:" field selects the target project — no flag
 needed.
 
-With "prune: true" in the file, services, addons and crons missing from
-it are deleted (addon data is not recoverable). When the plan contains
+With "prune: true" in the file, services, addons and project crons
+missing from it are deleted (addon data is not recoverable). A service's
+own crons are deleted only when that service lists "crons:" and leaves
+them out; a service without a "crons:" key keeps its crons. When the plan contains
 deletions or destructive changes (volume or domain removal, release
 hook cleared, scale to 0), apply prints the plan and asks for
 confirmation first; pass --yes to skip the prompt (required when stdin

@@ -19,6 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 
+	"kuso/server/internal/imagerelease"
 	"kuso/server/internal/kube"
 )
 
@@ -85,6 +86,15 @@ func envOwnedBy(e *kube.KusoEnvironment, project string) bool {
 // lookup alone reaches other projects' builds.
 func buildOwnedBy(b *kube.KusoBuild, project, service string) bool {
 	return b != nil && b.Spec.Project == project && b.Spec.Service == project+"-"+service
+}
+
+// isCopyOf reports whether service other is an env-group copy of service.
+func (s *Service) isCopyOf(ctx context.Context, project, service, other string) (bool, error) {
+	copies, err := s.Copies(ctx, project, service)
+	if err != nil {
+		return false, err
+	}
+	return slices.Contains(copies, other), nil
 }
 
 // cancelBuild is the shared cancel core behind the user-initiated
@@ -299,6 +309,9 @@ func (s *Service) Rollback(ctx context.Context, project, service, envName, build
 	// path yields (repo, tag) for a SUCCEEDED build, or an error.
 	var imageRepo, imageTag, buildRef string
 	var holdExpired bool
+	// fromCopy: a build of one of the service's env-group copies, which an
+	// env of the service runs after a promotion from that copy's env.
+	var fromCopy bool
 	provenanceKnown := true
 	b := &kube.KusoBuild{}
 	bRaw, err := s.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace(ns).Get(ctx, buildName, metav1.GetOptions{})
@@ -308,7 +321,12 @@ func (s *Service) Rollback(ctx context.Context, project, service, envName, build
 			return nil, fmt.Errorf("decode build: %w", derr)
 		}
 		if !buildOwnedBy(b, project, service) {
-			return nil, fmt.Errorf("%w: build %s not found", ErrNotFound, buildName)
+			if fromCopy, err = s.isCopyOf(ctx, project, service, strings.TrimPrefix(b.Spec.Service, project+"-")); err != nil {
+				return nil, err
+			}
+			if b.Spec.Project != project || !fromCopy {
+				return nil, fmt.Errorf("%w: build %s not found", ErrNotFound, buildName)
+			}
 		}
 		// A hold-expired build is cancelled but its image is complete;
 		// its own message points users here to deploy it.
@@ -329,7 +347,16 @@ func (s *Service) Rollback(ctx context.Context, project, service, envName, build
 		}
 		// The lookup is keyed by project only; the repo names the
 		// service, so a sibling's archived build can't be rolled here.
-		if !ok || rec.Repo != fmt.Sprintf("%s/%s/%s", RegistryHost, project, service) {
+		if ok && rec.Repo != ServiceRepo(project, service) {
+			copySvc, isRepo := strings.CutPrefix(rec.Repo, ServiceRepo(project, ""))
+			if isRepo && copySvc != "" {
+				if fromCopy, err = s.isCopyOf(ctx, project, service, copySvc); err != nil {
+					return nil, err
+				}
+			}
+			ok = fromCopy
+		}
+		if !ok {
 			return nil, fmt.Errorf("%w: build %s not found", ErrNotFound, buildName)
 		}
 		if rec.Phase != "succeeded" {
@@ -339,7 +366,7 @@ func (s *Service) Rollback(ctx context.Context, project, service, envName, build
 			return nil, fmt.Errorf("%w: build %s has no archived image to roll back to (image was pruned past the retention window)", ErrInvalid, buildName)
 		}
 		imageRepo, imageTag = rec.Repo, rec.Tag
-		b.Spec.Project, b.Spec.Service, b.Spec.Branch = project, project+"-"+service, rec.Branch
+		b.Spec.Project, b.Spec.Service, b.Spec.Branch = project, project+"-"+strings.TrimPrefix(rec.Repo, ServiceRepo(project, "")), rec.Branch
 		b.Annotations = map[string]string{AnnPreviewPR: rec.PreviewPR, AnnTargetEnv: rec.TargetEnv}
 		if provenanceKnown = rec.PreviewEnv != nil; provenanceKnown {
 			b.Annotations[AnnPreviewEnv] = *rec.PreviewEnv
@@ -372,7 +399,16 @@ func (s *Service) Rollback(ctx context.Context, project, service, envName, build
 		return nil, fmt.Errorf("%w: build %s was never promoted, so its release hook never ran on %s — redeploy the commit instead so the hook runs: `kuso build trigger %s %s --ref %s`",
 			ErrInvalid, buildName, group, project, service, buildRef)
 	}
-	if !opts.Force {
+	switch {
+	case opts.Force:
+	case fromCopy:
+		// A copy's build goes back only where it already ran: that is what
+		// "roll back" means, and it keeps new code behind a promotion.
+		if ref := imageRepo + ":" + imageTag; !imagerelease.RanLive(cur, ref) && (cur.Spec.Image == nil || cur.Spec.Image.TagRef() != ref) {
+			return nil, fmt.Errorf("%w: build %s was made for %s and never ran in %s; promote it from there instead",
+				ErrInvalid, buildName, strings.TrimPrefix(b.Spec.Service, project+"-"), group)
+		}
+	default:
 		if err := s.checkRollbackSource(ctx, project, service, b, cur, group, provenanceKnown); err != nil {
 			return nil, err
 		}

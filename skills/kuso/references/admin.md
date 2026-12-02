@@ -66,11 +66,13 @@ kuso health orphans delete --kind orphan_addon_pvc --namespace ns --name n [--dr
 kuso token create --name agent --project shop --env staging
 ```
 
-`kuso exec` and `kuso cp` refuse every limited token, `--access`, `--project` or `--env`: they need the admin role and are audited like the shell. `kuso run` is the tool an environment token has.
+`kuso exec` and `kuso cp` refuse every limited token, `--access`, `--project` or `--env`: they need the admin role and are audited like the shell. `kuso run` is the tool an environment token has when its owner is a project admin.
+
+A token never has more than its owner. An editor's environment token can deploy, set variables and read logs there, but `kuso run` and `db sql` answer 403 "requires the project admin role" in every environment. Ask a project admin to run it.
 
 `--env non-production` is everything but production. Such a token is refused anything production shares: service settings, domains, addons, the shell, and builds of a branch production deploys.
 
-Reads of its own environment work: `logs`, `logs search --env staging`, `service errors --env`, `requests --env`, `service metrics`, `project top --env`, `service events|crash|pods --env`, `domains status --env`, `service wake --env`. Name the environment every time; without it the read covers production and is refused. `db sql` (read-only), `project addon logs|events` work on an addon that belongs to that environment alone: not external, not on the shared instance server, and not mounted by any other environment.
+Reads of its own environment work: `logs`, `logs search --env staging`, `service errors --env`, `requests --env`, `service metrics`, `project top --env`, `service events|crash|pods --env`, `domains status --env`, `service wake --env`. Name the environment every time; without it the read covers production and is refused. `db sql` (read-only, owner must be a project admin), `project addon logs|events` work on an addon that belongs to that environment alone: not external, not on the shared instance server, and not mounted by any other environment.
 
 ## Editors and production
 

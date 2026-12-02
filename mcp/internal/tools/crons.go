@@ -187,7 +187,7 @@ type manageCronArgs struct {
 	Suspend        *bool    `json:"suspend,omitempty" jsonschema:"pause (true) or resume (false) the schedule"`
 	TimeoutSeconds int      `json:"timeoutSeconds,omitempty" jsonschema:"kill a run after this long"`
 	ConfirmName    string   `json:"confirmName,omitempty" jsonschema:"required for delete: the cron name typed again"`
-	Confirm        bool     `json:"confirm" jsonschema:"must be true to actually change or run anything"`
+	Confirm        bool     `json:"confirm,omitempty" jsonschema:"must be true to actually change or run anything"`
 }
 
 func runManageCron(ctx context.Context, client *kusoclient.Client, args manageCronArgs) (string, error) {

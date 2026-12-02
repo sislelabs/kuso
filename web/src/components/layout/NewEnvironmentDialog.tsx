@@ -178,7 +178,7 @@ export function NewEnvironmentDialog({ project, open, onClose, onCreated }: Prop
             </DialogDescription>
           </DialogHeader>
           <div className="flex-1 space-y-3 overflow-y-auto p-4">
-            <ul className="space-y-1 rounded-md border border-[var(--warning)]/40 bg-[var(--warning-subtle)] p-3 font-mono text-xs text-[var(--text-primary)]">
+            <ul className="space-y-1 rounded-md border border-[var(--warning)]/40 bg-[var(--warning-subtle)] p-3 text-xs text-[var(--text-primary)]">
               {(warned.warnings ?? []).map((w) => (
                 <li key={w} className="[overflow-wrap:anywhere]">
                   {w}
@@ -192,7 +192,7 @@ export function NewEnvironmentDialog({ project, open, onClose, onCreated }: Prop
                           { env: warned.name, tab: "variables" },
                         )}
                         onClick={finish}
-                        className="font-sans font-medium underline underline-offset-2 hover:text-[var(--link)]"
+                        className="font-medium underline underline-offset-2 hover:text-[var(--link)]"
                       >
                         Open variables
                       </Link>

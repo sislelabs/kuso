@@ -13,6 +13,7 @@ import { useEnvironments, setEnvGroupServiceBranch } from "@/features/projects";
 import { useQueryClient } from "@tanstack/react-query";
 import { stripRepoCredentials } from "@/lib/format";
 import { envGroupName, isProductionResource, resourceGroup } from "@/lib/env-group";
+import { sourceServiceOf } from "@/lib/env-target";
 import type { KusoService } from "@/types/projects";
 import {
   Github,
@@ -759,7 +760,7 @@ function EnvBranchSection({
   const save = async () => {
     setSaving(true);
     try {
-      await setEnvGroupServiceBranch(project, env, service, branch.trim());
+      await setEnvGroupServiceBranch(project, env, sourceServiceOf(project, service, svc), branch.trim());
       toast.success(`${service} in ${env} now tracks ${branch.trim()}. Push to that branch to redeploy.`);
       qc.invalidateQueries({ queryKey: ["projects", project, "envs"] });
       qc.invalidateQueries({ queryKey: ["projects", project, "env-groups"] });

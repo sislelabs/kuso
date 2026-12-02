@@ -217,9 +217,11 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
 
   const jobStates = (
     <>
-      {elsewhere && <FollowedRestore project={project} into={elsewhere.into} job={elsewhere.job} canRead={canWrite} />}
+      {elsewhere && (
+        <FollowedRestore project={project} into={elsewhere.into} job={elsewhere.job} canRead={canWrite} addonKind={thisAddon?.spec.kind} />
+      )}
       {jobsToShow(jobs.data ?? []).map((j) => (
-        <BackupJobCallout key={j.name} project={project} addon={addon} job={j} canRead={canWrite} />
+        <BackupJobCallout key={j.name} project={project} addon={addon} job={j} canRead={canWrite} addonKind={thisAddon?.spec.kind} />
       ))}
     </>
   );
@@ -440,8 +442,9 @@ function ConfirmRestore({
                   onChange={(e) => setReplace(e.target.checked)}
                 />
                 <span>
-                  Drop everything in the database first. Needed when a migration has added tables or views since this
-                  backup; without it such a restore fails and changes nothing.
+                  Drop everything in the database first. Without it, tables and rows added since this backup stay next to
+                  the restored data, and a restore that would have to replace something they depend on fails and changes
+                  nothing.
                 </span>
               </label>
             )}

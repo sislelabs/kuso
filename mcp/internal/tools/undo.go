@@ -18,7 +18,7 @@ import (
 type undoArgs struct {
 	Project string `json:"project"`
 	Service string `json:"service" jsonschema:"service short name"`
-	Confirm bool   `json:"confirm" jsonschema:"must be true to undo; without it the refusal names the change"`
+	Confirm bool   `json:"confirm,omitempty" jsonschema:"must be true to undo; without it the refusal names the change"`
 }
 
 type revision struct {

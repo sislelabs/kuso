@@ -14,6 +14,11 @@ const ROLES: readonly { value: ProjectGrantDraft["role"]; label: string }[] = [
   { value: "", label: "Their instance role" },
 ];
 
+// newProjectGrant is the grant a ticked project starts with.
+export function newProjectGrant(project: string, role: ProjectGrantDraft["role"]): ProjectGrantDraft {
+  return { project, role, environments: [] };
+}
+
 // ProjectAccessPicker chooses the projects a new person can open. A role or
 // a group without project grants opens none, so this is what keeps an invite
 // from ending on the "no access" page.
@@ -21,11 +26,15 @@ export function ProjectAccessPicker({
   value,
   onChange,
   emptyNote,
+  defaultRole = "viewer",
 }: {
   value: readonly ProjectGrantDraft[];
   onChange: (next: ProjectGrantDraft[]) => void;
   // Said when nothing is picked; undefined when the person has access anyway.
   emptyNote?: string;
+  // The role a ticked project starts with. An invite that also picks an
+  // instance role passes "", so the project follows it whichever is set first.
+  defaultRole?: ProjectGrantDraft["role"];
 }) {
   const projects = useProjects();
   const id = useId();
@@ -60,7 +69,7 @@ export function ProjectAccessPicker({
                   id={`${id}-${n}`}
                   type="checkbox"
                   checked={grant !== undefined}
-                  onChange={(e) => set(n, e.target.checked ? { project: n, role: "viewer", environments: [] } : null)}
+                  onChange={(e) => set(n, e.target.checked ? newProjectGrant(n, defaultRole) : null)}
                   className="size-4 shrink-0 accent-[var(--accent)]"
                 />
                 <label htmlFor={`${id}-${n}`} className="min-w-0 flex-1 basis-40 cursor-pointer truncate text-sm text-[var(--text-primary)]">

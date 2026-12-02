@@ -630,7 +630,7 @@ Examples:
 			available = append(available, src.Keys...)
 		}
 		if unknown := missingFrom(addKeys, available); len(unknown) > 0 {
-			return fmt.Errorf("no project or instance shared secret has %s; set it first: kuso shared-secret set %s %s <value>", strings.Join(unknown, ", "), project, unknown[0])
+			return fmt.Errorf("no project or instance shared secret has %s; set it first: kuso shared-secret set %s %s=<value>", strings.Join(unknown, ", "), project, unknown[0])
 		}
 		baseline := append([]string{}, existing.Subscribed...)
 		seen := map[string]bool{}

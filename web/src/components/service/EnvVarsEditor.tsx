@@ -1437,7 +1437,7 @@ export function EnvVarsEditor({
               title={gate ?? "Values are hidden. Reading them needs the secrets:read permission."}
               className="inline-flex items-center gap-1 text-xs text-[var(--text-tertiary)]"
             >
-              <Lock className="h-3.5 w-3.5" /> read-only
+              <Lock className="h-3.5 w-3.5" /> {canSetHere ? "values hidden" : "read-only"}
             </span>
           )}
           <DeployStatus drift={drift.data} />

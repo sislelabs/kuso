@@ -199,3 +199,9 @@ func (c *Claims) ProductionLimited() bool {
 func ProductionRefusal(project, instead string) error {
 	return fmt.Errorf("%w. Project editors can deploy %s and change its other environments. Ask a project admin of %s, or make the change outside production: %s", ErrProduction, project, project, instead)
 }
+
+// ProductionReadRefusal is the 403 for reading production's data, such as a
+// read-only query of its database.
+func ProductionReadRefusal(project, instead string) error {
+	return fmt.Errorf("reading production's data needs the project admin role. Ask a project admin of %s, or read another environment's: %s", project, instead)
+}

@@ -43,20 +43,17 @@ func RanLive(env *kube.KusoEnvironment, ref string) bool {
 	return slices.Contains(parseLiveImages(env.Annotations[AnnLiveImages]).Refs, ref)
 }
 
-// rolledOut: every desired replica runs the current template and is ready,
-// and the template runs ref. ref is the image the chart renders
-// (KusoImage.Ref), which carries "@<digest>" for a digest-pinned env.
-func rolledOut(d *appsv1.Deployment, ref string) bool {
-	return Serves(d, ref) && d.Status.Replicas == d.Status.UpdatedReplicas
-}
-
-// Serves reports whether every replica the Deployment wants is up on ref,
-// which is when a wait for its rollout ends.
+// Serves reports whether the Deployment has fully rolled out on ref: every
+// pod runs the current template, and as many are ready as it wants. ref is
+// the image the chart renders (KusoImage.Ref), which carries "@<digest>"
+// for a digest-pinned env. Ready and updated counts alone can be met by
+// different pods: an old pod still serving next to a new one that is
+// Pending or crashlooping.
 func Serves(d *appsv1.Deployment, ref string) bool {
 	if d == nil || d.Spec.Replicas == nil || *d.Spec.Replicas == 0 || d.Status.ObservedGeneration < d.Generation {
 		return false
 	}
-	if d.Status.UpdatedReplicas < *d.Spec.Replicas || d.Status.ReadyReplicas < *d.Spec.Replicas {
+	if d.Status.UpdatedReplicas < *d.Spec.Replicas || d.Status.ReadyReplicas < *d.Spec.Replicas || d.Status.Replicas != d.Status.UpdatedReplicas {
 		return false
 	}
 	return slices.ContainsFunc(d.Spec.Template.Spec.Containers, func(c corev1.Container) bool { return c.Image == ref })
@@ -87,7 +84,7 @@ func (w *Watcher) recordLiveImage(ctx context.Context, ns string, e *kube.KusoEn
 		}
 		dep = d
 	}
-	if !rolledOut(dep, e.Spec.Image.Ref()) {
+	if !Serves(dep, e.Spec.Image.Ref()) {
 		return
 	}
 	if err := addLiveImage(ctx, w.Kube, ns, e.Name, ref, time.Now()); err != nil {

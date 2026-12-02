@@ -44,6 +44,24 @@ func fullSession(t *testing.T, readOnly bool, handler http.HandlerFunc) (*mcp.Cl
 	return sess, func() []recordedReq { mu.Lock(); defer mu.Unlock(); return append([]recordedReq(nil), reqs...) }
 }
 
+// A call without confirm must reach the tool, whose refusal says what the
+// call would change: a schema that requires confirm answers a validation
+// error instead (AG-6: undo's preview call failed that way).
+func TestConfirmIsNeverRequired(t *testing.T) {
+	for _, tool := range listAllTools(t, newFullSurfaceSession(t)) {
+		var schema struct {
+			Required []string `json:"required"`
+		}
+		b, _ := json.Marshal(tool.InputSchema)
+		_ = json.Unmarshal(b, &schema)
+		for _, r := range schema.Required {
+			if r == "confirm" || r == "confirmName" {
+				t.Errorf("%s requires %s", tool.Name, r)
+			}
+		}
+	}
+}
+
 func reply(body string) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, body) }
 }
