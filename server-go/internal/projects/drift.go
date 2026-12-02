@@ -355,10 +355,15 @@ func (s *Service) GetDrift(ctx context.Context, project, service, envName string
 	}
 
 	// Named and preview envs keep some of these fields for themselves, so a
-	// difference there isn't pending; only the marker below counts.
-	if !strings.HasSuffix(env.Name, "-production") {
+	// difference there isn't pending; only the marker below counts. The
+	// service's home env (production, or a legacy group copy's only env)
+	// follows it except for the field groups it overrides.
+	if !kube.IsProductionEnv(&env) && !kube.IsLegacyCopyEnv(&env) {
 		out.SpecPending = []string{}
 	}
+	out.SpecPending = slices.DeleteFunc(out.SpecPending, func(f string) bool {
+		return env.Spec.Overrides.HasField(driftFieldGroup(f))
+	})
 
 	// A value change to an existing variable is invisible to the compares
 	// above, so ask the marker too. Not while a save is still propagating.

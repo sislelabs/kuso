@@ -45,7 +45,7 @@ var envConfigFields = map[string]bool{
 	"IngressClassName": false, "Internal": false, "Kind": false, "Maintenance": false, "MinReadySeconds": false,
 	"PendingImage": false, "Project": false, "PullRequest": false, "RequestLimits": false, "RevisionHistoryLimit": false,
 	"Service": false, "Sleep": false, "SnapshotBeforeDeploy": false, "Stopped": false, "TLSEnabled": false,
-	"TLSHosts": false, "TTL": false, "WildcardDomains": false,
+	"TLSHosts": false, "TTL": false, "WildcardDomains": false, "Overrides": false, "WorkloadLabels": false,
 }
 
 // envFieldsByHand are restored by their own rules below.
