@@ -108,6 +108,9 @@ func (s *Service) resolveImage(ctx context.Context, project string, img *ImageRe
 // validateProbeURL keeps an http cron's URL a URL: the job hands it to curl,
 // which would read "-K/etc/x" as an option and "file:///x" as a path.
 func validateProbeURL(raw string) error {
+	if strings.Contains(raw, "${{") {
+		return fmt.Errorf("%w: url can't hold a ${{ }} reference, it is not resolved here; call a service of the project at its in-cluster address, http://<project>-<service>-production/<path>", ErrInvalid)
+	}
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return fmt.Errorf("%w: url must be an http:// or https:// address", ErrInvalid)
