@@ -306,7 +306,7 @@ func TestEnvLimitedTokenCannotTouchProduction(t *testing.T) {
 		method, pattern, _ := strings.Cut(key, " ")
 		rule := rules[key]
 		if rule == auth.EnvMetadata {
-			if method != http.MethodGet && (!slices.Contains(readMutations, key) || strings.Contains(key, "/needs/")) {
+			if method != http.MethodGet && key != "POST /api/ws/ticket" && key != "POST /mcp" {
 				t.Errorf("%s changes something and is open to env-limited tokens as metadata", key)
 			}
 			continue
