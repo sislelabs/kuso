@@ -78,7 +78,7 @@ var runEnvironmentAdd = func(cmd *cobra.Command, args []string) error {
 		}
 	}
 	if asString(mapAt(data, "spec")["runtime"]) == "image" {
-		fmt.Printf("it starts on production's image; for another tag: kuso deploy image %s %s <tag> --env %s --wait\n", args[0], args[1], args[2])
+		fmt.Printf("it starts on production's image; for another tag: kuso deploy image %s %s --tag <tag> --env %s --wait\n", args[0], args[1], args[2])
 		return nil
 	}
 	fmt.Printf("trigger the first build with: kuso build trigger %s %s --env %s\n", args[0], args[1], args[2])

@@ -1403,7 +1403,7 @@ Secret and never returns it. Supply it via --repo-token, on stdin with
 		}
 		if req.Image != nil {
 			for _, kept := range ownImageEnvs(args[0], args[1]) {
-				fmt.Printf("  %s; 'kuso deploy image %s %s --env <env>' changes it\n", kept, args[0], args[1])
+				fmt.Printf("  %s; 'kuso deploy image %s %s --env <env> --tag <tag>' changes it\n", kept, args[0], args[1])
 			}
 		}
 		return nil

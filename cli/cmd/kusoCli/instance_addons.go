@@ -94,7 +94,7 @@ var instanceAddonUnregisterCmd = &cobra.Command{
 	Aliases: []string{"rm", "delete"},
 	Short:   "Unregister a shared database server",
 	Long: `Unregister a shared database server from this instance. Projects can no
-longer attach to it via --use-instance-addon; the stored admin DSN is
+longer attach to it via connect-instance; the stored admin DSN is
 discarded and is not recoverable — re-register to use it again.
 
 Prompts for confirmation unless --yes.`,
