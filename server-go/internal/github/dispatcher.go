@@ -230,6 +230,7 @@ type prEvent struct {
 
 		Title string `json:"title"`
 		Body  string `json:"body"`
+		Draft bool   `json:"draft"`
 		User  struct {
 			Login string `json:"login"`
 		} `json:"user"`
@@ -259,6 +260,10 @@ type prEvent struct {
 	Repository struct {
 		FullName string `json:"full_name"`
 	} `json:"repository"`
+	// Label is the label a labeled/unlabeled action added or removed.
+	Label struct {
+		Name string `json:"name"`
+	} `json:"label"`
 }
 
 // isForkPR reports whether the PR's head branch lives in a different
@@ -566,32 +571,39 @@ func (d *Dispatcher) onPush(ctx context.Context, body []byte) error {
 }
 
 func (d *Dispatcher) onPullRequest(ctx context.Context, body []byte) error {
-	var pr prEvent
-	if err := json.Unmarshal(body, &pr); err != nil {
+	var wire prEvent
+	if err := json.Unmarshal(body, &wire); err != nil {
 		return fmt.Errorf("decode pr: %w", err)
 	}
-	repoFullName := pr.Repository.FullName
+	return d.handlePullRequest(ctx, wire.neutral())
+}
+
+// handlePullRequest runs a pull request event from any git host.
+func (d *Dispatcher) handlePullRequest(ctx context.Context, pr *PullRequestEvent) error {
+	repoFullName := pr.Repo
 
 	switch pr.Action {
-	case "closed":
-		closedAt := pr.PullRequest.ClosedAt
+	case PRActionClosed:
+		closedAt := pr.ClosedAt
 		if closedAt.IsZero() {
-			closedAt = pr.PullRequest.UpdatedAt
+			closedAt = pr.UpdatedAt
 		}
 		if closedAt.IsZero() {
 			closedAt = time.Now()
 		}
 		d.markPRClosed(ctx, repoFullName, pr.Number, closedAt)
-	case "reopened":
+	case PRActionReopened:
 		d.clearPRClosed(ctx, repoFullName, pr.Number)
-	case "opened", "synchronize":
-		if d.prClosedSince(ctx, &pr) {
+	case PRActionOpened, PRActionSynchronize, PRActionReadyForReview, PRActionLabeled:
+		if d.prClosedSince(ctx, pr) {
 			d.Logger.Info("preview skipped: PR already closed", "repo", repoFullName, "pr", pr.Number, "action", pr.Action)
 			return nil
 		}
-		if pr.Action == "opened" {
+		if pr.Action == PRActionOpened {
 			d.clearPRClosed(ctx, repoFullName, pr.Number)
 		}
+	default:
+		return nil
 	}
 
 	projects, err := d.Kube.ListKusoProjects(ctx, d.Namespace)
@@ -599,8 +611,11 @@ func (d *Dispatcher) onPullRequest(ctx context.Context, body []byte) error {
 		return fmt.Errorf("list projects: %w", err)
 	}
 	for _, proj := range projects {
+		if pr.Project != "" && proj.Name != pr.Project {
+			continue
+		}
 		previewsOn := proj.Spec.Previews != nil && proj.Spec.Previews.Enabled
-		if !previewsOn && pr.Action != "closed" {
+		if !previewsOn && pr.Action != PRActionClosed {
 			continue
 		}
 		// List services up front so repo matching can be PER-SERVICE
@@ -615,7 +630,7 @@ func (d *Dispatcher) onPullRequest(ctx context.Context, body []byte) error {
 		// (the project-default-repo match is implied via fallback).
 		anyMatch := false
 		for i := range svcItems {
-			if serviceRepoMatches(&svcItems[i], &proj, repoFullName) {
+			if serviceRepoIDMatches(&svcItems[i], &proj, pr.RepoID) {
 				anyMatch = true
 				break
 			}
@@ -626,8 +641,11 @@ func (d *Dispatcher) onPullRequest(ctx context.Context, body []byte) error {
 		// Teardown runs ahead of the previews/triggers gates: a PR
 		// retargeted off a trigger branch, or closed after previews were
 		// switched off, still has a preview to remove.
-		if pr.Action == "closed" {
+		if pr.Action == PRActionClosed {
 			d.teardownPreview(ctx, &proj, svcItems, pr, previewsOn)
+			continue
+		}
+		if !previewActionDeploys(proj.Spec.Previews, pr) {
 			continue
 		}
 		// Trigger gating (v0.17.0). When the project declares
@@ -643,7 +661,7 @@ func (d *Dispatcher) onPullRequest(ctx context.Context, body []byte) error {
 		if len(proj.Spec.Previews.Triggers) > 0 {
 			matched := false
 			for _, t := range proj.Spec.Previews.Triggers {
-				if t.Branch == pr.PullRequest.Base.Ref {
+				if t.Branch == pr.BaseRef {
 					requestedBase = t.BaseEnv
 					matched = true
 					break
@@ -652,99 +670,141 @@ func (d *Dispatcher) onPullRequest(ctx context.Context, body []byte) error {
 			if !matched {
 				d.Logger.Info("preview skipped: PR base branch not in triggers",
 					"project", proj.Name, "pr", pr.Number,
-					"base", pr.PullRequest.Base.Ref)
+					"base", pr.BaseRef)
 				continue
 			}
 		}
-		switch pr.Action {
-		case "opened", "reopened", "synchronize":
-			// SECURITY GATE (fork-PR RCE): a preview env builds the PR's
-			// head SHA and mounts the project's production addon + shared
-			// secrets into the pod (see ensurePreviewEnv), then runs a
-			// user-defined seed Job against them. For a PR from a fork
-			// opened by an untrusted author that is arbitrary code
-			// execution in-cluster with production credentials. Only
-			// auto-deploy when the PR is same-repo OR the author has
-			// write-level association, unless the project has explicitly
-			// opted into fork previews. Skipping is per-project so a
-			// multi-repo project's trusted PRs are unaffected.
-			if isForkPR(&pr) && !authorIsTrusted(&pr) &&
-				!(proj.Spec.Previews != nil && proj.Spec.Previews.AllowForkPreviews) {
-				d.Logger.Warn("preview skipped: untrusted fork PR (set previews.allowForkPreviews to override)",
-					"project", proj.Name, "pr", pr.Number,
-					"headRepo", pr.PullRequest.Head.Repo.FullName,
-					"author", pr.PullRequest.User.Login,
-					"association", pr.PullRequest.AuthorAssociation)
-				continue
-			}
-			previewDeployed := 0
-			var noBase []string
-			ns := d.nsFor(ctx, proj.Name)
-			for i := range svcItems {
-				// Per-service repo gate: only preview services that track
-				// the PR's repo. A multi-repo project's PR on repo X
-				// shouldn't spin up preview envs for services on repo Y.
-				if !serviceRepoMatches(&svcItems[i], &proj, repoFullName) {
-					continue
-				}
-				// Per-service opt-out: a service can set
-				// spec.previews.disabled to skip PR previews even when
-				// the project toggle is on. Useful for internal
-				// services (workers, cron) that have no public URL.
-				if svcPreviewsDisabled(&svcItems[i]) {
-					continue
-				}
-				// Env-group clones (api-qa, …) are the app for a named env
-				// and mount that env's addons; a PR previews the production
-				// service only.
-				if isEnvGroupCloneService(&svcItems[i]) {
-					continue
-				}
-				base, err := d.resolvePreviewBase(ctx, ns, proj.Name, svcItems[i].GetName(), pr.PullRequest.Base.Ref, requestedBase)
-				if errors.Is(err, errNoStagingEnv) {
-					// An existing preview is left running untouched; only
-					// new spawns and resyncs are refused.
-					noBase = append(noBase, strings.TrimPrefix(svcItems[i].GetName(), proj.Name+"-"))
-					continue
-				}
-				if err != nil {
-					d.Logger.Warn("resolve preview base env", "service", svcItems[i].GetName(), "pr", pr.Number, "err", err)
-					continue
-				}
-				if err := d.ensurePreviewEnv(ctx, &proj, svcItems[i].GetName(), pr, base); err != nil {
-					d.Logger.Warn("ensure preview env", "service", svcItems[i].GetName(), "pr", pr.Number, "err", err)
-					continue
-				}
-				previewDeployed++
-			}
-			// A close handled by another replica meanwhile may have run its
-			// teardown before the preview existed.
-			if d.prClosedSince(ctx, &pr) {
-				d.Logger.Info("PR closed while its preview was being set up; tearing down", "project", proj.Name, "pr", pr.Number)
-				d.teardownPreview(ctx, &proj, svcItems, pr, previewsOn)
-				continue
-			}
-			if len(noBase) > 0 {
-				d.reportPreviewSkipped(ctx, &proj, pr, previewBaseName(requestedBase), noBase, previewDeployed == 0)
-			}
-			// Reviewer page (v0.17.0 Phase 2). Only fires on `opened`
-			// — we don't re-post the URL on every push to the same PR
-			// (would spam the conversation). Idempotent at the DB
-			// layer: CreatePreviewReview returns the existing row on
-			// (project, prNumber) collision.
-			//
-			// Gate on previewDeployed > 0: if no service matched the PR's
-			// repo (or all had previews disabled / failed to deploy), there
-			// is NO preview env, so posting a "Preview ready for review"
-			// comment with a reviewer URL is a lie — the link would open a
-			// review page for a preview that doesn't exist. Only advertise
-			// a reviewer surface when at least one preview actually came up.
-			if pr.Action == "opened" && previewDeployed > 0 {
-				d.ensureReviewerSurface(ctx, &proj, pr)
-			}
+		// SECURITY GATE (fork-PR RCE): a preview env builds the PR's
+		// head SHA and mounts the project's production addon + shared
+		// secrets into the pod (see ensurePreviewEnv), then runs a
+		// user-defined seed Job against them. For a PR from a fork
+		// opened by an untrusted author that is arbitrary code
+		// execution in-cluster with production credentials. Only
+		// auto-deploy when the PR is same-repo OR the author has
+		// write-level association, unless the project has explicitly
+		// opted into fork previews. Skipping is per-project so a
+		// multi-repo project's trusted PRs are unaffected.
+		if pr.Fork && !pr.AuthorTrusted && !proj.Spec.Previews.AllowForkPreviews {
+			d.Logger.Warn("preview skipped: untrusted fork PR (set previews.allowForkPreviews to override)",
+				"project", proj.Name, "pr", pr.Number, "headRepo", pr.HeadRepo, "author", pr.Author)
+			continue
 		}
+		// Opt-in gates (skipDrafts, requireLabel). A preview that already
+		// exists is left running; closing the PR still tears it down.
+		if reason := previewGateReason(proj.Spec.Previews, pr); reason != "" {
+			d.Logger.Info("preview skipped: "+reason, "project", proj.Name, "pr", pr.Number)
+			continue
+		}
+		d.deployPreviews(ctx, &proj, svcItems, pr, requestedBase, previewsOn)
 	}
 	return nil
+}
+
+// previewCandidate is a service a PR event deploys a preview for.
+type previewCandidate struct {
+	fqn  string
+	base *previewBase
+}
+
+// deployPreviews brings up or refreshes PR pr's previews for the services
+// of proj that track its repo.
+func (d *Dispatcher) deployPreviews(ctx context.Context, proj *kube.KusoProject, svcItems []unstructured.Unstructured, pr *PullRequestEvent, requestedBase string, previewsOn bool) {
+	ns := d.nsFor(ctx, proj.Name)
+	forge := d.forgeFor(proj, pr)
+	var changes *PRChanges
+	var noBase []string
+	var candidates []previewCandidate
+	// previewed holds the short names of the services that have, or are
+	// about to get, a preview for this PR. Only their hosts are rewritten
+	// to preview hosts; every other service keeps its staging address.
+	previewed := map[string]bool{}
+	for i := range svcItems {
+		fqn := svcItems[i].GetName()
+		short := strings.TrimPrefix(fqn, proj.Name+"-")
+		// Per-service repo gate: only preview services that track
+		// the PR's repo. A multi-repo project's PR on repo X
+		// shouldn't spin up preview envs for services on repo Y.
+		if !serviceRepoIDMatches(&svcItems[i], proj, pr.RepoID) {
+			continue
+		}
+		// Per-service opt-out: a service can set
+		// spec.previews.disabled to skip PR previews even when
+		// the project toggle is on. Useful for internal
+		// services (workers, cron) that have no public URL.
+		if svcPreviewsDisabled(&svcItems[i]) {
+			continue
+		}
+		// Env-group clones (api-qa, …) are the app for a named env
+		// and mount that env's addons; a PR previews the production
+		// service only.
+		if isEnvGroupCloneService(&svcItems[i]) {
+			continue
+		}
+		existing := false
+		if e, err := d.Kube.GetKusoEnvironment(ctx, ns, fmt.Sprintf("%s-pr-%d", fqn, pr.Number)); err == nil && e != nil && e.DeletionTimestamp == nil {
+			existing = true
+			previewed[short] = true
+		}
+		// Monorepo watch paths, against everything the PR changes (not
+		// just the last push), so a preview follows the whole PR. When
+		// the host can't list the files in full, every service builds.
+		if paths := serviceWatchPaths(&svcItems[i]); len(paths) > 0 {
+			if changes == nil {
+				c := forge.ChangedFiles(ctx)
+				changes = &c
+			}
+			if ok, reason := pushTouchesService(paths, pushChanges{Known: changes.Known, Files: changes.Files}); !ok {
+				d.Logger.Info("preview skipped", "project", proj.Name, "service", short, "pr", pr.Number, "existing", existing, "reason", reason)
+				continue
+			}
+		}
+		base, err := d.resolvePreviewBase(ctx, ns, proj.Name, fqn, pr.BaseRef, requestedBase)
+		if errors.Is(err, errNoStagingEnv) {
+			// An existing preview is left running untouched; only
+			// new spawns and resyncs are refused.
+			noBase = append(noBase, short)
+			continue
+		}
+		if err != nil {
+			d.Logger.Warn("resolve preview base env", "service", fqn, "pr", pr.Number, "err", err)
+			continue
+		}
+		previewed[short] = true
+		candidates = append(candidates, previewCandidate{fqn: fqn, base: base})
+	}
+	previewDeployed := 0
+	for _, c := range candidates {
+		if err := d.ensurePreviewEnv(ctx, proj, c.fqn, pr, c.base, previewed); err != nil {
+			d.Logger.Warn("ensure preview env", "service", c.fqn, "pr", pr.Number, "err", err)
+			continue
+		}
+		previewDeployed++
+	}
+	// A close handled by another replica meanwhile may have run its
+	// teardown before the preview existed.
+	if d.prClosedSince(ctx, pr) {
+		d.Logger.Info("PR closed while its preview was being set up; tearing down", "project", proj.Name, "pr", pr.Number)
+		d.teardownPreview(ctx, proj, svcItems, pr, previewsOn)
+		return
+	}
+	if len(noBase) > 0 {
+		d.reportPreviewSkipped(ctx, proj, pr, previewBaseName(requestedBase), noBase, previewDeployed == 0)
+	}
+	// Reviewer page (v0.17.0 Phase 2). Only fires on the event that
+	// first brings the preview up — we don't re-post the URL on every
+	// push to the same PR (would spam the conversation). Idempotent at
+	// the DB layer: CreatePreviewReview returns the existing row on
+	// (project, prNumber) collision.
+	//
+	// Gate on previewDeployed > 0: if no service matched the PR's
+	// repo (or all had previews disabled / failed to deploy), there
+	// is NO preview env, so posting a "Preview ready for review"
+	// comment with a reviewer URL is a lie — the link would open a
+	// review page for a preview that doesn't exist. Only advertise
+	// a reviewer surface when at least one preview actually came up.
+	if previewFirstDeploy(pr.Action) && previewDeployed > 0 {
+		d.ensureReviewerSurface(ctx, proj, pr)
+	}
 }
 
 // teardownPreview removes PR #N's preview for the services in proj that
@@ -752,14 +812,14 @@ func (d *Dispatcher) onPullRequest(ctx context.Context, body []byte) error {
 // another repo's PR #N may have its own preview; that one is left alone,
 // and so are the per-PR clone DBs and reviewer row both PRs share (they are
 // keyed by project + N) until the last preview for #N is gone.
-func (d *Dispatcher) teardownPreview(ctx context.Context, proj *kube.KusoProject, svcItems []unstructured.Unstructured, pr prEvent, previewsOn bool) {
+func (d *Dispatcher) teardownPreview(ctx context.Context, proj *kube.KusoProject, svcItems []unstructured.Unstructured, pr *PullRequestEvent, previewsOn bool) {
 	ns := d.nsFor(ctx, proj.Name)
 	var envNames, svcFQNs []string
 	existed := false
 	for i := range svcItems {
 		// No previews-disabled / env-group gate here: a service opted out
 		// after its preview was created still needs the cleanup.
-		if !serviceRepoMatches(&svcItems[i], proj, pr.Repository.FullName) {
+		if !serviceRepoIDMatches(&svcItems[i], proj, pr.RepoID) {
 			continue
 		}
 		fqn := svcItems[i].GetName()
@@ -792,13 +852,13 @@ func (d *Dispatcher) teardownPreview(ctx context.Context, proj *kube.KusoProject
 	}
 	if others := d.otherPreviewEnvsForPR(ctx, ns, proj.Name, pr.Number, envNames); len(others) > 0 {
 		d.Logger.Info("PR closed: per-PR clones kept, another repo's PR with the same number still has a preview",
-			"project", proj.Name, "pr", pr.Number, "repo", pr.Repository.FullName, "remaining", others)
+			"project", proj.Name, "pr", pr.Number, "repo", pr.Repo, "remaining", others)
 		return
 	}
 	// Reopened while this ran (on another replica): the clones are the new
 	// preview's now.
 	closed := func(ctx context.Context) bool {
-		_, closed := d.prClosedAt(ctx, pr.Repository.FullName, pr.Number)
+		_, closed := d.prClosedAt(ctx, pr.Repo, pr.Number)
 		return closed
 	}
 	if !closed(ctx) {
@@ -934,6 +994,13 @@ func serviceEffectiveRepo(u *unstructured.Unstructured, proj *kube.KusoProject) 
 	return repoURL, branch
 }
 
+// serviceRepoIDMatches is serviceRepoMatches for a repo identity
+// (kube.RepoIdentity form), which every git host's events carry.
+func serviceRepoIDMatches(u *unstructured.Unstructured, proj *kube.KusoProject, repoID string) bool {
+	repoURL, _ := serviceEffectiveRepo(u, proj)
+	return repoURL != "" && repoID != "" && kube.RepoIdentity(repoURL) == repoID
+}
+
 // serviceRepoMatches reports whether the service's EFFECTIVE repo matches
 // the incoming webhook repo (owner/name). This is what makes multi-repo
 // projects work: a push/PR on repo X builds/previews only the services
@@ -1038,7 +1105,7 @@ func (d *Dispatcher) envBranchesByService(ctx context.Context, project string) m
 // for service+PR and triggers a build off the PR head ref. Env vars,
 // per-env secrets, addon subscriptions and the DB seed come from base (the
 // service's staging env), never from production.
-func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProject, serviceFQN string, pr prEvent, base *previewBase) error {
+func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProject, serviceFQN string, pr *PullRequestEvent, base *previewBase, previewed map[string]bool) error {
 	envName := fmt.Sprintf("%s-pr-%d", serviceFQN, pr.Number)
 	short := strings.TrimPrefix(serviceFQN, proj.Name+"-")
 	if short == "" {
@@ -1342,7 +1409,7 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 	// The map is built per call so it can't be stale across PR sync
 	// events; project + service list is already cached by the
 	// kube informer so this is a slice walk, not new API calls.
-	hostRewrite := d.buildPreviewHostRewrite(ctx, proj, pr.Number, baseDomain)
+	hostRewrite := d.buildPreviewHostRewrite(ctx, proj, pr.Number, baseDomain, previewed)
 	mergedEnvVars = rewriteEnvVarValues(mergedEnvVars, hostRewrite)
 	// Repoint any envVar secretKeyRef that targets a source addon-conn
 	// Secret (e.g. DATABASE_READ_URL → tickero-db-conn) to the per-PR
@@ -1452,10 +1519,10 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 			Project: proj.Name,
 			Service: serviceFQN,
 			Kind:    "preview",
-			Branch:  pr.PullRequest.Head.Ref,
+			Branch:  pr.HeadRef,
 			PullRequest: &kube.KusoPullRequest{
 				Number:  pr.Number,
-				HeadRef: pr.PullRequest.Head.Ref,
+				HeadRef: pr.HeadRef,
 			},
 			TTL:  &kube.KusoTTL{ExpiresAt: expiresAt},
 			Port: port,
@@ -1592,7 +1659,7 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 			return fmt.Errorf("update preview env: %w", err)
 		}
 	} else {
-		if d.prClosedSince(ctx, &pr) {
+		if d.prClosedSince(ctx, pr) {
 			return fmt.Errorf("PR #%d was closed meanwhile", pr.Number)
 		}
 		secret, err := d.livePreviewAuth(ctx, proj.Name)
@@ -1615,7 +1682,7 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 	if parentSvc != nil && parentSvc.Spec.FromService != "" {
 		buildService = parentSvc.Spec.FromService
 	}
-	prior := d.priorBuildsForSHA(ctx, ns, proj.Name, buildService, pr.PullRequest.Head.SHA, envName, buildService != short, pr.Number)
+	prior := d.priorBuildsForSHA(ctx, ns, proj.Name, buildService, pr.HeadSHA, envName, buildService != short, pr.Number)
 	var seedBuild *kube.KusoBuild
 	if d.Builds != nil && prior.succeeded == nil && !prior.inFlight {
 		if b, err := d.Builds.Create(ctx, proj.Name, short, builds.CreateBuildRequest{
@@ -1623,11 +1690,11 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 			// close, or failed): a reopen or redelivery rebuilds the commit
 			// under its own name instead of colliding with the dead one.
 			Retry:           prior.endedWithoutImage,
-			Branch:          pr.PullRequest.Head.Ref,
-			Ref:             pr.PullRequest.Head.SHA,
+			Branch:          pr.HeadRef,
+			Ref:             pr.HeadSHA,
 			TriggeredBy:     "webhook",
-			TriggeredByUser: pr.PullRequest.User.Login,
-			CommitMessage:   fmt.Sprintf("PR #%d: %s", pr.Number, pr.PullRequest.Title),
+			TriggeredByUser: pr.Author,
+			CommitMessage:   fmt.Sprintf("PR #%d: %s", pr.Number, pr.Title),
 			// SECURITY (HIGH-2): mark this as a preview build so builds.Create
 			// resolves build-time env from THIS preview env's isolated vars
 			// (per-PR clone DB creds, subscription-filtered) instead of the
@@ -1663,7 +1730,7 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 	// doesn't fail the dispatch — the preview pod still comes up;
 	// reviewer sees "seed failed" on the reviewer page.
 	if parentSvc != nil && parentSvc.Spec.Previews != nil && parentSvc.Spec.Previews.Seed != "" {
-		buildImage := previewSeedImage(seedBuild, proj.Name, short, pr.PullRequest.Head.SHA)
+		buildImage := previewSeedImage(seedBuild, proj.Name, short, pr.HeadSHA)
 		seedEnvVars := envVarsForSeed(mergedEnvVars)
 		if err := d.runPreviewSeedJob(ctx, proj.Name, envName, fmt.Sprintf("preview-pr-%d", pr.Number), buildImage, parentSvc.Spec.Previews.Seed, envFromSecrets, seedEnvVars, parentSvc.Spec.PrivateEgress, parentSvc.Spec.PlatformAPIEgress, parentSvc.Spec.SecurityContext); err != nil {
 			d.Logger.Warn("preview seed job", "env", envName, "err", err)
@@ -2369,14 +2436,14 @@ func mergePreviewEnvVars(base, overrides []kube.KusoEnvVar) []kube.KusoEnvVar {
 // reviewerEmail picking order: PR label `reviewer:<email>` → project
 // defaultReviewerEmail → "" (no email sent; URL still posted as PR
 // comment so authors with repo access can copy + send it manually).
-func (d *Dispatcher) ensureReviewerSurface(ctx context.Context, proj *kube.KusoProject, pr prEvent) {
+func (d *Dispatcher) ensureReviewerSurface(ctx context.Context, proj *kube.KusoProject, pr *PullRequestEvent) {
 	if d.DB == nil || d.ReviewBaseURL == "" {
 		return
 	}
 	reviewerEmail := ""
-	for _, lbl := range pr.PullRequest.Labels {
-		if strings.HasPrefix(lbl.Name, "reviewer:") {
-			reviewerEmail = strings.TrimSpace(strings.TrimPrefix(lbl.Name, "reviewer:"))
+	for _, lbl := range pr.Labels {
+		if strings.HasPrefix(lbl, "reviewer:") {
+			reviewerEmail = strings.TrimSpace(strings.TrimPrefix(lbl, "reviewer:"))
 			break
 		}
 	}
@@ -2386,27 +2453,15 @@ func (d *Dispatcher) ensureReviewerSurface(ctx context.Context, proj *kube.KusoP
 	row, err := d.DB.CreatePreviewReview(ctx, db.PreviewReview{
 		Project:       proj.Name,
 		PRNumber:      pr.Number,
-		PRTitle:       pr.PullRequest.Title,
-		PRBody:        pr.PullRequest.Body,
-		PRAuthor:      pr.PullRequest.User.Login,
-		BaseRef:       pr.PullRequest.Base.Ref,
-		HeadRef:       pr.PullRequest.Head.Ref,
+		PRTitle:       pr.Title,
+		PRBody:        pr.Body,
+		PRAuthor:      pr.Author,
+		BaseRef:       pr.BaseRef,
+		HeadRef:       pr.HeadRef,
 		ReviewerEmail: reviewerEmail,
 	})
 	if err != nil {
 		d.Logger.Warn("preview review row", "project", proj.Name, "pr", pr.Number, "err", err)
-		return
-	}
-	if d.Client == nil {
-		return
-	}
-	installationID := int64(0)
-	if proj.Spec.GitHub != nil {
-		installationID = proj.Spec.GitHub.InstallationID
-	}
-	if installationID == 0 {
-		d.Logger.Debug("preview review: no GH installation, skipping PR comment",
-			"project", proj.Name, "pr", pr.Number)
 		return
 	}
 	// Hash-form URL (kuso/web ships under output:export which can't
@@ -2420,7 +2475,7 @@ Reviewer URL (share with the client): %s
 This link lets the reviewer open the preview, leave a comment, and approve / request changes / deny without a kuso account. The decision posts back to this PR.
 
 _Auto-generated by kuso %s preview reviewer._`, reviewURL, version.Version())
-	if err := d.Client.PostPRComment(ctx, installationID, pr.Repository.FullName, pr.Number, body); err != nil {
+	if err := d.forgeFor(proj, pr).PostComment(ctx, body); err != nil {
 		d.Logger.Warn("preview review: PR comment",
 			"project", proj.Name, "pr", pr.Number, "err", err)
 	}
@@ -2456,7 +2511,7 @@ func (d *Dispatcher) closeReviewerSurface(ctx context.Context, project string, p
 // branch — that service has the apex on spec.domains and its
 // preview's host comes through naturally. No hardcoded "frontend"
 // / "web" / "www" assumption needed.
-func (d *Dispatcher) buildPreviewHostRewrite(ctx context.Context, proj *kube.KusoProject, prNumber int, baseDomain string) map[string]string {
+func (d *Dispatcher) buildPreviewHostRewrite(ctx context.Context, proj *kube.KusoProject, prNumber int, baseDomain string, previewed map[string]bool) map[string]string {
 	out := map[string]string{}
 	if d.Kube == nil {
 		return out
@@ -2482,12 +2537,18 @@ func (d *Dispatcher) buildPreviewHostRewrite(ctx context.Context, proj *kube.Kus
 		target := short
 		if src := u.GetAnnotations()["kuso.sislelabs.com/env-group-source-service"]; isEnvGroupCloneService(u) && src != "" {
 			target = strings.TrimPrefix(src, prefix)
+			if previewed != nil && !previewed[target] {
+				continue
+			}
 			previewSvc := fmt.Sprintf("%s%s-pr-%d", prefix, target, prNumber)
 			for _, suf := range []string{fmt.Sprintf(".%s.svc.cluster.local", ns), fmt.Sprintf(".%s.svc", ns), ""} {
 				out[fqn+"-production"+suf] = previewSvc + suf
 				out[fqn+suf] = previewSvc + suf
 			}
 			targetByFQN[fqn] = target
+			continue
+		}
+		if previewed != nil && !previewed[target] {
 			continue
 		}
 		targetByFQN[fqn] = target

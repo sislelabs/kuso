@@ -139,6 +139,21 @@ spec:
                         are skipped unless the author is a repo
                         OWNER/MEMBER/COLLABORATOR. Only enable for
                         private/trusted repos.
+                    skipDrafts:
+                      type: boolean
+                      default: false
+                      description: >-
+                        Draft pull requests get no preview until they are
+                        marked ready for review. A preview that already
+                        exists keeps running.
+                    requireLabel:
+                      type: string
+                      maxLength: 50
+                      description: >-
+                        Only pull requests carrying this label get a
+                        preview; adding the label deploys one. Empty = no
+                        label gate. Removing the label leaves a running
+                        preview alone.
                 configAsCode:
                   type: object
                   description: >-
