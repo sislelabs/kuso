@@ -161,6 +161,15 @@ var scopedRoutes = map[string]Access{
 	"GET /api/projects/{project}/runs/{run}":                                    AccessFull,
 	"POST /api/projects/{project}/runs/{run}/cancel":                            AccessFull,
 	"DELETE /api/projects/{project}/runs/{run}":                                 AccessFull,
+	// Sandboxes: the list and one sandbox's settings hold no values; the
+	// rest run code or change one.
+	"GET /api/projects/{project}/sandboxes":                   AccessRead,
+	"POST /api/projects/{project}/sandboxes":                  AccessFull,
+	"GET /api/projects/{project}/sandboxes/{sandbox}":         AccessRead,
+	"POST /api/projects/{project}/sandboxes/{sandbox}/extend": AccessFull,
+	"POST /api/projects/{project}/sandboxes/{sandbox}/exec":   AccessFull,
+	"GET /api/projects/{project}/sandboxes/{sandbox}/logs":    AccessFull,
+	"DELETE /api/projects/{project}/sandboxes/{sandbox}":      AccessFull,
 
 	"POST /api/projects/{project}/services":                                          AccessFull,
 	"PATCH /api/projects/{project}/services/{service}":                               AccessFull,
