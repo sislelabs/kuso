@@ -883,20 +883,19 @@ func (s *Service) ApplyServingRevert(ctx context.Context, project, service, envN
 	if err != nil {
 		return nil, err
 	}
-	short := kube.ServiceShort(project, cur.Spec.Service)
-	mu := s.lockService(project, short)
-	defer mu.Unlock()
-	plan, err := s.planServingRevert(ctx, project, cur.Namespace, cur.Name, false)
-	if err != nil {
-		return nil, err
-	}
-	if !plan.Available {
-		return nil, fmt.Errorf("%w: %s", ErrNotRevertable, plan.Reason)
-	}
-	if plan.Token != token {
-		return nil, fmt.Errorf("%w: the settings or the serving version changed since this was previewed; look at it again", ErrConflict)
-	}
-	return s.applyServingRevert(ctx, project, short, plan)
+	return s.applyServingRevert(ctx, project, cur, func() (*ServingRevert, error) {
+		plan, err := s.planServingRevert(ctx, project, cur.Namespace, cur.Name, false)
+		if err != nil {
+			return nil, err
+		}
+		if !plan.Available {
+			return nil, fmt.Errorf("%w: %s", ErrNotRevertable, plan.Reason)
+		}
+		if plan.Token != token {
+			return nil, fmt.Errorf("%w: the settings or the serving version changed since this was previewed; look at it again", ErrConflict)
+		}
+		return plan, nil
+	})
 }
 
 // GuardRevert takes an environment back to the version that served before
@@ -910,23 +909,30 @@ func (s *Service) GuardRevert(ctx context.Context, project, ns, envCR, image str
 	if !envOwnedByProject(cur, project) {
 		return nil, fmt.Errorf("%w: environment %s", ErrNotFound, envCR)
 	}
-	if cur.Spec.Image == nil || cur.Spec.Image.TagRef() != image {
-		return nil, fmt.Errorf("%w: the environment no longer runs %s", ErrConflict, image)
-	}
+	return s.applyServingRevert(ctx, project, cur, func() (*ServingRevert, error) {
+		plan, err := s.planServingRevert(ctx, project, cur.Namespace, cur.Name, true)
+		if err != nil {
+			return nil, err
+		}
+		if !plan.Available {
+			return nil, fmt.Errorf("%w: %s", ErrNotRevertable, plan.Reason)
+		}
+		if img := plan.st.env.Spec.Image; img == nil || img.TagRef() != image {
+			return nil, fmt.Errorf("%w: the environment no longer runs %s", ErrConflict, image)
+		}
+		return plan, nil
+	})
+}
+
+// applyServingRevert plans under the service lock, then carries the plan out.
+func (s *Service) applyServingRevert(ctx context.Context, project string, cur *kube.KusoEnvironment, planned func() (*ServingRevert, error)) (*ServingRevert, error) {
 	short := kube.ServiceShort(project, cur.Spec.Service)
 	mu := s.lockService(project, short)
 	defer mu.Unlock()
-	plan, err := s.planServingRevert(ctx, project, cur.Namespace, cur.Name, true)
+	plan, err := planned()
 	if err != nil {
 		return nil, err
 	}
-	if !plan.Available {
-		return nil, fmt.Errorf("%w: %s", ErrNotRevertable, plan.Reason)
-	}
-	return s.applyServingRevert(ctx, project, short, plan)
-}
-
-func (s *Service) applyServingRevert(ctx context.Context, project, short string, plan *ServingRevert) (*ServingRevert, error) {
 	st := plan.st
 	ctx, rev := s.beginRevision(ctx)
 	ctx, done := s.captureServiceVars(ctx, st.ns, project, short)
