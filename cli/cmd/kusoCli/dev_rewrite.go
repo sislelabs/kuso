@@ -29,7 +29,7 @@ var hostToken = regexp.MustCompile(`[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?`)
 
 // addonServiceSuffixes are the Services an addon chart creates next to
 // "<addon>" itself.
-var addonServiceSuffixes = []string{"-rw", "-ro", "-r", "-pooler", "-sentinel", "-cluster"}
+var addonServiceSuffixes = []string{"-rw", "-ro", "-r", "-pooler", "-sentinel", "-cluster", "-primary"}
 
 // matchAddonHost returns the addon that owns host and the host without its
 // namespace.
@@ -147,7 +147,7 @@ func rewriteForLocal(env *kusoApi.ResolvedEnv, open func(tunnelKey) (port int, e
 		switch {
 		case a.Kind == "redpanda":
 			note("%s: Kafka clients are sent on to the broker's in-cluster address, so only its HTTP APIs work through a tunnel", a.Name)
-		case a.HA && (a.Kind == "redis" || a.Kind == "valkey"):
+		case a.HA && (a.Kind == "redis" || a.Kind == "valkey") && !strings.HasSuffix(target, "-primary"):
 			note("%s is a replicated Redis: the tunnel stays on one pod, which may be a read-only replica", a.Name)
 		}
 		return open(tunnelKey{a.Project, a.Name, target, port})

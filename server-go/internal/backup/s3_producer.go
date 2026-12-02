@@ -32,6 +32,9 @@ export RCLONE_CONFIG_BK_ACCESS_KEY_ID="${AWS_ACCESS_KEY_ID}" RCLONE_CONFIG_BK_SE
 export RCLONE_CONFIG_BK_SESSION_TOKEN="${AWS_SESSION_TOKEN:-}"
 export RCLONE_CONFIG_TGT_TYPE=s3 RCLONE_CONFIG_TGT_PROVIDER=Other RCLONE_CONFIG_TGT_ENDPOINT="${TGT_ENDPOINT}"
 export RCLONE_CONFIG_TGT_ACCESS_KEY_ID="${TGT_ACCESS_KEY}" RCLONE_CONFIG_TGT_SECRET_ACCESS_KEY="${TGT_SECRET_KEY}"
+# Keys byte for byte, as the backup wrote them: rclone's default encoding
+# reads a key with U+201B (its escape character) as another name.
+export RCLONE_CONFIG_BK_ENCODING=Raw RCLONE_CONFIG_TGT_ENCODING=Raw
 # A fresh pod has no network until the NetworkPolicy for its IP syncs:
 # retry until the snapshot lists, then until the addon's MinIO answers.
 _i=0

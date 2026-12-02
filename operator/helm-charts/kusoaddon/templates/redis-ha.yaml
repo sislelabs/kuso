@@ -20,16 +20,25 @@
       `<pod>.<name>.<ns>.svc.cluster.local`. The Sentinel quorum and
       replica RESLAVEOF commands need the per-pod DNS to survive pod
       restarts.
-    - 3 Redis pods, each starts as a replica of <name>-0 (the seed
-      primary). Sentinel takes over master election after that.
+    - 3 Redis pods. Each asks the pods and Sentinel for the current
+      master at start and joins it as a replica; only on a fresh cluster
+      (or when it is the master Sentinel still names) does a pod start
+      as master. Starting pod 0 as master unconditionally made it a
+      second master after every failover: writes to it were answered
+      OK and then thrown away when Sentinel resynced it.
+    - A master being stopped (drain, roll, delete) hands over first:
+      preStop pauses writes, lets the replicas catch up and asks
+      Sentinel to fail over. replica-priority prefers the highest
+      ordinal, which a StatefulSet roll replaces first, so a roll fails
+      over at most twice and ends on an updated pod.
     - 3 Sentinel pods (separate Deployment, not StatefulSet — they're
       stateless quorum participants, restart-friendly). Quorum is 2.
-    - REDIS_URL surfaces as `redis://...` for clients that don't speak
-      Sentinel; REDIS_SENTINEL_URL surfaces as `sentinel://...` for
-      clients that do. Both auth with the same password. Apps SHOULD
-      prefer the sentinel:// URL for failover correctness — the plain
-      redis:// URL only points at the seed pod, which will lag during
-      failover if it's no longer master.
+      A new Sentinel monitors the master its peers (or the pods) name,
+      not pod 0.
+    - <name>-primary: HAProxy in front of the three pods, routing only
+      to the one that says role:master. REDIS_URL / REDIS_HOST point at
+      it, so clients that don't speak Sentinel follow a failover;
+      REDIS_SENTINEL_URL is there for those that do.
     - AOF persistence (--appendonly yes) so a pod restart doesn't
       flush its dataset; replication catches it up to the master.
     - pod anti-affinity via topologySpreadConstraints — without it,
@@ -42,12 +51,21 @@
   {{- $existingPw = (index $existing.data "REDIS_PASSWORD" | b64dec) -}}
 {{- end -}}
 {{- $password := $existingPw | default (randAlphaNum 24) -}}
+{{- /* REDIS_URL moves to <name>-primary once its proxy is ready (the next
+       reconcile after an upgrade), and stays there: pointing apps at a
+       Service whose pods never got scheduled, a full ResourceQuota say,
+       would cut them off. */ -}}
+{{- $existingSts := lookup "apps/v1" "StatefulSet" .Release.Namespace $name -}}
+{{- $proxy := lookup "apps/v1" "Deployment" .Release.Namespace (printf "%s-primary" $name) -}}
+{{- $host := printf "%s-0.%s" $name $name -}}
+{{- $existingHost := "" -}}
+{{- if and $existing $existing.data (index $existing.data "REDIS_HOST") -}}
+  {{- $existingHost = index $existing.data "REDIS_HOST" | b64dec -}}
+{{- end -}}
+{{- if or (not $existingSts) (eq $existingHost (printf "%s-primary" $name)) (and $proxy $proxy.status (gt (int ($proxy.status.readyReplicas | default 0)) 0)) -}}
+{{- $host = printf "%s-primary" $name -}}
+{{- end }}
 ---
-# Per-replica config rendered at pod start. Each pod runs the same
-# script — pod 0 starts as the seed primary; pods 1+ start as
-# replicas of <name>-0. After Sentinel runs an election the topology
-# can flip; the script doesn't need to know about that because
-# `replicaof no one` is just an initial-state instruction.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -63,13 +81,95 @@ data:
     # Replica-only knobs (no-ops on primary):
     replica-announce-ip POD_FQDN_PLACEHOLDER
     replica-read-only yes
+    replica-priority REPLICA_PRIORITY_PLACEHOLDER
+  # Sourced by the redis and sentinel containers.
+  lib.sh: |
+    rcli() { # host port command...
+      _h=$1; _p=$2; shift 2
+      timeout 3 redis-cli -h "${_h}" -p "${_p}" -a "${REDIS_PASSWORD}" --no-auth-warning "$@" 2>/dev/null
+    }
+    # The master the pods and Sentinel agree on: a pod other than $1 that
+    # says it is the master (the one Sentinel names if two do), else the
+    # one Sentinel names, else pod 0. ANSWERED=1 when anyone answered.
+    find_master() {
+      ANSWERED=0; _live=""
+      _sm=$(rcli {{ $name }}-sentinel 26379 SENTINEL get-master-addr-by-name {{ $name }} | head -n 1)
+      [ -z "${_sm}" ] || ANSWERED=1
+      for _i in 0 1 2; do
+        _h="{{ $name }}-${_i}.{{ $name }}"
+        [ "${_h}" != "$1" ] || continue
+        _role=$(rcli "${_h}" 6379 ROLE | head -n 1)
+        [ -z "${_role}" ] || ANSWERED=1
+        if [ "${_role}" = master ] && { [ -z "${_live}" ] || [ "${_h}" = "${_sm}" ]; }; then _live="${_h}"; fi
+      done
+      MASTER="${_live:-${_sm:-{{ $name }}-0.{{ $name }}}}"
+    }
+  # A master that is being stopped hands over first, so no acknowledged
+  # write is lost and clients see a short pause instead of errors.
+  prestop.sh: |
+    . /raw/lib.sh
+    SELF="${HOSTNAME}.{{ $name }}"
+    me() { rcli 127.0.0.1 6379 "$@"; }
+    info() { me INFO replication | tr -d '\r'; }
+    [ "$(me ROLE | head -n 1)" = master ] || exit 0
+    [ "$(info | sed -n 's/^connected_slaves://p')" -gt 0 ] 2>/dev/null || exit 0
+    # Pausing writes needs 6.2; without it the handover can lose the last writes.
+    me CLIENT PAUSE 30000 WRITE >/dev/null
+    for _i in 1 2 3 4 5 6 7 8 9 10; do
+      _off=$(info | sed -n 's/^master_repl_offset://p')
+      info | grep '^slave[0-9]*:' | grep -q "offset=${_off}," && break
+      sleep 0.5
+    done
+    if [ "$(rcli {{ $name }}-sentinel 26379 SENTINEL FAILOVER {{ $name }})" = OK ]; then
+      for _i in $(seq 1 40); do
+        _m=$(rcli {{ $name }}-sentinel 26379 SENTINEL get-master-addr-by-name {{ $name }} | head -n 1)
+        if [ -n "${_m}" ] && [ "${_m}" != "${SELF}" ]; then
+          me REPLICAOF "${_m}" 6379 >/dev/null
+          break
+        fi
+        sleep 0.5
+      done
+    fi
+    me CLIENT UNPAUSE >/dev/null
+  # <name>-primary: routes to whichever pod reports role:master and cuts
+  # the connections of one that stops doing so. HAProxy's resolver ignores
+  # search domains, hence the suffix from resolv.conf.
+  haproxy.cfg: |
+    global
+      maxconn 4096
+    defaults
+      mode tcp
+      timeout connect 3s
+      timeout client 1h
+      timeout server 1h
+      timeout check 2s
+    resolvers kube
+      parse-resolv-conf
+      hold valid 5s
+    frontend redis
+      bind :6379
+      default_backend master
+    backend master
+      balance first
+      option tcp-check
+      tcp-check connect
+      tcp-check send "AUTH ${REDIS_PASSWORD}\r\n"
+      tcp-check expect string +OK
+      tcp-check send "INFO replication\r\n"
+      tcp-check expect string role:master
+      tcp-check send "QUIT\r\n"
+      tcp-check expect string +OK
+      default-server check inter 1s fall 2 rise 2 resolvers kube init-addr none on-marked-down shutdown-sessions
+      server redis-0 "{{ $name }}-0.{{ $name }}.${DNS_SUFFIX}":6379
+      server redis-1 "{{ $name }}-1.{{ $name }}.${DNS_SUFFIX}":6379
+      server redis-2 "{{ $name }}-2.{{ $name }}.${DNS_SUFFIX}":6379
   sentinel.conf: |
     port 26379
     sentinel resolve-hostnames yes
     sentinel announce-hostnames yes
     # 2-of-3 quorum so a single Sentinel network blip doesn't trigger
     # a spurious failover.
-    sentinel monitor {{ $name }} {{ $name }}-0.{{ $name }} 6379 2
+    sentinel monitor {{ $name }} MASTER_PLACEHOLDER 6379 2
     sentinel down-after-milliseconds {{ $name }} 5000
     sentinel failover-timeout {{ $name }} 30000
     sentinel parallel-syncs {{ $name }} 1
@@ -151,6 +251,9 @@ spec:
             matchLabels:
               {{- include "kusoaddon.selectorLabels" . | nindent 14 }}
               kuso.sislelabs.com/component: redis
+      # Room for preStop's handover (up to ~30s) and Redis's own wait for
+      # its replicas on shutdown.
+      terminationGracePeriodSeconds: 60
       initContainers:
         # Substitute the password and per-pod FQDN into redis.conf at
         # pod start. Redis can't read env vars in directives like
@@ -165,6 +268,7 @@ spec:
               FQDN="${POD_NAME}.{{ $name }}"
               sed -e "s#REDIS_PW_PLACEHOLDER#${REDIS_PASSWORD}#g" \
                   -e "s#POD_FQDN_PLACEHOLDER#${FQDN}#g" \
+                  -e "s#REPLICA_PRIORITY_PLACEHOLDER#$((100 - ${POD_NAME##*-} * 10))#g" \
                   /raw/redis.conf > /conf/redis.conf
           env:
             - name: POD_NAME
@@ -185,20 +289,34 @@ spec:
         - name: redis
           image: {{ include "kusoaddon.image" (list $ (printf "redis:%s-alpine" $version)) }}
           {{- include "kusoaddon.containerSecurityContext" . | nindent 10 }}
-          # Pod 0 starts as the primary; pods 1+ start as replicas of
-          # pod 0. Sentinel takes over election after the cluster
-          # converges. The `--replicaof` flag on pod 0 is a no-op
-          # because we override below.
+          # A pod with data waits up to a minute for anyone to answer
+          # before falling back to pod 0: guessing wrong makes a second
+          # master. An empty one is a new cluster.
           command: ["/bin/sh", "-c"]
           args:
             - |
               set -e
-              if [ "${HOSTNAME##*-}" = "0" ]; then
+              . /raw/lib.sh
+              SELF="${HOSTNAME}.{{ $name }}"
+              has_data() {
+                for f in /data/appendonlydir /data/appendonly.aof /data/dump.rdb; do [ ! -e "$f" ] || return 0; done
+                return 1
+              }
+              for i in $(seq 1 20); do
+                find_master "${SELF}"
+                if [ "${ANSWERED}" = 1 ] || ! has_data; then break; fi
+                echo "no peer or sentinel answers yet (${i})"; sleep 3
+              done
+              if [ "${MASTER}" = "${SELF}" ]; then
+                echo "starting as master"
                 exec redis-server /conf/redis.conf
-              else
-                exec redis-server /conf/redis.conf \
-                  --replicaof {{ $name }}-0.{{ $name }} 6379
               fi
+              echo "starting as a replica of ${MASTER}"
+              exec redis-server /conf/redis.conf --replicaof "${MASTER}" 6379
+          lifecycle:
+            preStop:
+              exec:
+                command: ["/bin/sh", "/raw/prestop.sh"]
           ports:
             - name: redis
               containerPort: 6379
@@ -211,6 +329,8 @@ spec:
           volumeMounts:
             - name: conf
               mountPath: /conf
+            - name: raw-conf
+              mountPath: /raw
             - name: data
               mountPath: /data
           startupProbe:
@@ -287,10 +407,16 @@ spec:
           # `sentinel known-replica` lines, etc.), so we copy the
           # template to a writable emptyDir instead of running it
           # from the read-only configMap mount.
+          # It monitors the master its running peers (or the pods) name:
+          # one that came back pointed at pod 0 after a failover would
+          # vote and report from a stale view.
           args:
             - |
               set -e
-              sed "s#REDIS_PW_PLACEHOLDER#${REDIS_PASSWORD}#g" \
+              . /raw/lib.sh
+              find_master ""
+              echo "monitoring ${MASTER}"
+              sed -e "s#REDIS_PW_PLACEHOLDER#${REDIS_PASSWORD}#g" -e "s#MASTER_PLACEHOLDER#${MASTER}#g" \
                 /raw/sentinel.conf > /conf/sentinel.conf
           env:
             - name: REDIS_PASSWORD
@@ -373,6 +499,97 @@ spec:
           emptyDir: {}
 ---
 apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-primary
+  labels:
+    {{- include "kusoaddon.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "kusoaddon.selectorLabels" . | nindent 4 }}
+    kuso.sislelabs.com/component: primary
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: redis
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-primary
+  labels:
+    {{- include "kusoaddon.labels" . | nindent 4 }}
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      {{- include "kusoaddon.selectorLabels" . | nindent 6 }}
+      kuso.sislelabs.com/component: primary
+  template:
+    metadata:
+      labels:
+        {{- include "kusoaddon.labels" . | nindent 8 }}
+        kuso.sislelabs.com/component: primary
+    spec:
+      {{- include "kusoaddon.podSecurityContext" . | nindent 6 }}
+      {{- include "kusoaddon.placement" . | nindent 6 }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "kusoaddon.selectorLabels" . | nindent 14 }}
+              kuso.sislelabs.com/component: primary
+      containers:
+        - name: haproxy
+          image: {{ include "kusoaddon.image" (list $ "haproxy:3.0-alpine") }}
+          {{- include "kusoaddon.containerSecurityContext" . | nindent 10 }}
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              DNS_SUFFIX=$(awk '$1 == "search" { print $2; exit }' /etc/resolv.conf)
+              export DNS_SUFFIX
+              exec haproxy -db -f /raw/haproxy.cfg
+          ports:
+            - name: redis
+              containerPort: 6379
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretName }}
+                  key: REDIS_PASSWORD
+          volumeMounts:
+            - name: raw-conf
+              mountPath: /raw
+          readinessProbe:
+            tcpSocket:
+              port: redis
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { memory: 128Mi }
+      volumes:
+        - name: raw-conf
+          configMap:
+            name: {{ $name }}-conf
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}-primary
+  labels:
+    {{- include "kusoaddon.labels" . | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      {{- include "kusoaddon.selectorLabels" . | nindent 6 }}
+      kuso.sislelabs.com/component: primary
+---
+apiVersion: v1
 kind: Secret
 metadata:
   name: {{ include "kusoaddon.connSecretName" . }}
@@ -387,22 +604,16 @@ metadata:
 type: Opaque
 # base64 data: not stringData: — avoids perpetual helm-operator reconcile churn (see postgres.yaml conn Secret comment).
 data:
-  # Per-pod hosts in case a sophisticated client wants to wire its own
-  # discovery instead of relying on Sentinel. Most apps should use
-  # REDIS_SENTINEL_URL or REDIS_URL.
-  REDIS_HOST: {{ printf "%s-0.%s" $name $name | b64enc | quote }}
+  # The master-following proxy (pod 0 until it is ready, see $host).
+  REDIS_HOST: {{ $host | b64enc | quote }}
   REDIS_PORT: {{ "6379" | b64enc | quote }}
   REDIS_PASSWORD: {{ $password | b64enc | quote }}
   REDIS_MASTER_NAME: {{ $name | b64enc | quote }}
   REDIS_SENTINEL_HOST: {{ printf "%s-sentinel" $name | b64enc | quote }}
   REDIS_SENTINEL_PORT: {{ "26379" | b64enc | quote }}
-  # Plain redis:// URL points at the seed pod. Correct at boot, BUT
-  # stale after a failover — clients that read this without
-  # re-resolving will write to a replica (which rejects with READONLY)
-  # until they reconnect. Prefer REDIS_SENTINEL_URL for new code; this
-  # is kept for compatibility with libraries that only speak
-  # redis:// and can't be reconfigured.
-  REDIS_URL: {{ printf "redis://default:%s@%s-0.%s:6379" $password $name $name | b64enc | quote }}
+  # Through the proxy, which drops its connections to a demoted master,
+  # so a client reconnects to the new one after a failover.
+  REDIS_URL: {{ printf "redis://default:%s@%s:6379" $password $host | b64enc | quote }}
   # Sentinel-aware DSN. Clients that recognise sentinel:// (ioredis,
   # redis-py >=4.4, lettuce, etc.) will discover the live master and
   # reconnect transparently on failover. The `<master>` path segment

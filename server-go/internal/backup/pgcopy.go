@@ -2,10 +2,14 @@ package backup
 
 // PGCopyShell is the shared part of every Job that pipes one Postgres into
 // another (preview seeds, addon upgrades). Env: SRC_* and DST_*
-// {HOST,PORT,USER,PASSWORD,DB}, and DST_ADMIN_USER/DST_ADMIN_PASSWORD when
-// the destination's conn role is no superuser. It leaves PG_DUMP, PSQL,
+// {HOST,PORT,USER,PASSWORD,DB}, and {SRC,DST}_ADMIN_USER/_PASSWORD when
+// that side's conn role is no superuser. It leaves PG_DUMP, PSQL,
 // SRC_MAJOR, DST_MAJOR and a strip_exts filter behind.
 const PGCopyShell = `
+# A conn role that is no superuser can own a table with FORCE ROW LEVEL
+# SECURITY, which pg_dump cannot read as that role: read the source as its
+# admin. The destination is still written as its conn role.
+if [ -n "${SRC_ADMIN_USER:-}" ]; then SRC_USER="${SRC_ADMIN_USER}"; SRC_PASSWORD="${SRC_ADMIN_PASSWORD}"; fi
 # Wait for both servers to accept connections: a brand-new StatefulSet pod
 # can be "ready" a beat before Postgres listens on TCP, and a fresh Job
 # pod's network is not admitted at once. Up to ~3 min each.
@@ -74,9 +78,7 @@ fi
 const stripExtsShell = `
 strip_exts() {
   awk -v exts="${EXTS}" '
-    function known(n) { gsub(/[";]/, "", n); return index(exts, " " n " ") > 0 }
-    copy { if ($0 == "\\.") copy = 0; print; next }
-    /^COPY .* FROM stdin;$/ { copy = 1; print; next }
+    function known(n) { gsub(/[";]/, "", n); return index(exts, " " n " ") > 0 }` + pgCopyAwk + `
     /^DROP EXTENSION IF EXISTS [^ ]+;$/ && known($5) { next }
     /^CREATE EXTENSION IF NOT EXISTS / && known($6) { next }
     /^COMMENT ON EXTENSION .*;$/ && known($4) { next }
@@ -114,7 +116,9 @@ set -eo pipefail
 fail() { echo "UPGRADE_ERROR: $*"; exit 2; }
 ` + PGCopyShell + pgReplaceShell + `
 src() { PGPASSWORD="${SRC_PASSWORD}" "${PSQL}" -X -v ON_ERROR_STOP=1 -qAt -h "${SRC_HOST}" -U "${SRC_USER}" -d "${SRC_DB}" "$@"; }
-dst() { PGPASSWORD="${DST_PASSWORD}" "${PSQL}" -X -v ON_ERROR_STOP=1 -qAt -h "${DST_HOST}" -U "${DST_USER}" -d "${DST_DB}" "$@"; }
+# Read-only checks run as the admin when there is one, so row-level security
+# hides no rows from the comparison.
+dst() { PGPASSWORD="${DST_ADMIN_PASSWORD:-${DST_PASSWORD}}" "${PSQL}" -X -v ON_ERROR_STOP=1 -qAt -h "${DST_HOST}" -U "${DST_ADMIN_USER:-${DST_USER}}" -d "${DST_DB}" "$@"; }
 if [ -z "${SRC_MAJOR}" ] || [ -z "${DST_MAJOR}" ]; then fail "could not read the server versions"; fi
 OTHERS=$(src -c "SELECT string_agg(datname, ', ' ORDER BY datname) FROM pg_database WHERE NOT datistemplate AND datname NOT IN ('postgres', current_database())")
 if [ -n "${OTHERS}" ]; then fail "the addon holds more databases (${OTHERS}) and an upgrade copies only ${SRC_DB}; move those with addon-backup first"; fi

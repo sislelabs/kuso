@@ -96,6 +96,7 @@ for i in $(seq 1 30); do mc alias set store http://` + id + `-store:9000 rootuse
 	}
 	mc(`mc mb addon/files addon/extra store/backups >/dev/null
 printf 'TOP-SECRET-INVOICE' | mc pipe addon/files/docs/invoice.pdf >/dev/null
+printf 'QUOTED-NAME-BODY' | mc pipe 'addon/files/odd‛name.txt' >/dev/null
 printf 'EXTRA-BUCKET-BODY' | mc pipe --attr 'X-Amz-Meta-Owner=ann' addon/extra/e.txt >/dev/null
 printf '\037\213\010\000gzipped-css' | mc pipe --attr 'Content-Type=text/css;Content-Encoding=gzip' addon/files/a.css >/dev/null`)
 	headers := func(bucket string) string {
@@ -194,6 +195,11 @@ printf '\037\213\010\000gzipped-css' | mc pipe --attr 'Content-Type=text/css;Con
 	}
 	if got := mc(`mc cat addon/restored/docs/invoice.pdf`); !strings.Contains(got, "TOP-SECRET-INVOICE") {
 		t.Errorf("restored object = %q", got)
+	}
+	// L-1: U+201B is rclone's escape character; its default encoding read
+	// this key as another name and failed the whole snapshot.
+	if got := mc(`mc cat 'addon/restored/odd‛name.txt'`); !strings.Contains(got, "QUOTED-NAME-BODY") {
+		t.Errorf("restored object with U+201B in its key = %q", got)
 	}
 	if got := headers("restored"); got != wantHeaders {
 		t.Errorf("headers after restore = %s\nwant %s", got, wantHeaders)

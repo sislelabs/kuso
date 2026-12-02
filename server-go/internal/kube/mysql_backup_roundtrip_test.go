@@ -137,6 +137,12 @@ CREATE TABLE nogenrows (id INT PRIMARY KEY, g INT AS (id+1) STORED);`)
 	// A second database the app user was granted.
 	root("CREATE DATABASE other; GRANT ALL ON other.* TO kuso")
 	sql("CREATE TABLE other.o (id INT); INSERT INTO other.o VALUES (7)")
+	// D-3: objects only root can make (DEFINER root; a trigger while binary
+	// logging is on), which the app user could not replay. D-4: a row whose
+	// escaped INSERT (zeros double) is past the 64M max_allowed_packet
+	// default, in a table that sorts first so a failed restore of it would
+	// skip everything after.
+	root(`CREATE TABLE app.aaa_big (id INT PRIMARY KEY, b LONGBLOB); INSERT INTO app.aaa_big VALUES (1, REPEAT(0x00, 36*1024*1024))`)
 	const genState = "SELECT a,st,note,vi,HEX(CAST(j AS CHAR)),HEX(bn),HEX(bt),ST_AsText(p),HEX(e),ts,HEX(u),hid FROM gen ORDER BY a; SELECT *,HEX(`b``c`) FROM `odd name``q`; SHOW CREATE TABLE gen; SHOW CREATE TABLE nogenrows"
 	wantGen := sql(genState)
 
@@ -144,8 +150,9 @@ CREATE TABLE nogenrows (id INT PRIMARY KEY, g INT AS (id+1) STORED);`)
 	env := []string{
 		"BUCKET=backups", "S3_ENDPOINT=http://unused", "PROJECT=alpha", "ADDON=alpha-mysql", "RETENTION_DAYS=0",
 		"MYSQL_HOST=" + id + "-db", "MYSQL_USER=kuso", "MYSQL_DB=app", "MYSQL_PASSWORD=app-pw",
-		"BACKUP_ENCRYPTION_KEY=" + key,
+		"BACKUP_ENCRYPTION_KEY=" + key, "MYSQL_ADMIN_USER=root",
 	}
+	const adminPW = "MYSQL_ADMIN_PASSWORD=root-only-pw"
 	inImage := func(sh string, extra ...string) (string, error) {
 		args := []string{"run", "--rm", "--network", id, "-v", id + "-store:/store", "-u", "0"}
 		for _, e := range append(env, extra...) {
@@ -153,7 +160,21 @@ CREATE TABLE nogenrows (id INT PRIMARY KEY, g INT AS (id+1) STORED);`)
 		}
 		return run(append(args, "--entrypoint", "sh", image, "-c", fakeS3Shell+sh)...)
 	}
-	out, err := inImage(script)
+	// Without the admin, the restore could not raise max_allowed_packet past
+	// the 36M row: the backup must fail rather than upload it.
+	out, err := inImage(script, "MYSQL_ADMIN_PASSWORD=wrong")
+	if err == nil || !strings.Contains(out, "could not be restored") {
+		t.Fatalf("backup without the admin of a row past max_allowed_packet: err=%v\n%s", err, out)
+	}
+	root(`CREATE TABLE app.audit (id INT); CREATE TRIGGER app.trg BEFORE INSERT ON app.audit FOR EACH ROW SET NEW.id = NEW.id + 1;
+CREATE VIEW app.v_root AS SELECT id FROM app.t; CREATE PROCEDURE app.p_root() SELECT 1;
+CREATE EVENT app.e_root ON SCHEDULE EVERY 1 DAY DISABLE DO SELECT 1`)
+	const rootObjects = "SELECT (SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema='app'), (SELECT COUNT(*) FROM information_schema.views WHERE table_schema='app'), (SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema='app'), (SELECT COUNT(*) FROM information_schema.events WHERE event_schema='app'), (SELECT LENGTH(b) FROM aaa_big)"
+	wantRoot := sql(rootObjects)
+	if wantRoot != "1\t1\t2\t2\t37748736" {
+		t.Fatalf("fixture = %q", wantRoot)
+	}
+	out, err = inImage(script, adminPW)
 	if err != nil {
 		t.Fatalf("backup run: %v\n%s", err, out)
 	}
@@ -181,9 +202,13 @@ CREATE TABLE nogenrows (id INT PRIMARY KEY, g INT AS (id+1) STORED);`)
 	}
 
 	sql("DELETE FROM t WHERE id > 1; DROP PROCEDURE p_count; UPDATE gen SET a = 99, bn = NULL; DROP TABLE `odd name``q`; DROP TABLE other.o;")
+	root("DROP TRIGGER app.trg; DROP VIEW app.v_root; DROP PROCEDURE app.p_root; DROP EVENT app.e_root; DROP TABLE app.aaa_big; SET GLOBAL max_allowed_packet = 67108864")
 	p, _ := backup.NewDefaultRegistry().For("mysql")
-	if out, err := inImage(p.RestoreScript(), "KEY="+dumpKey); err != nil {
+	if out, err := inImage(p.RestoreScript(), "KEY="+dumpKey, adminPW); err != nil {
 		t.Fatalf("restore: %v\n%s", err, out)
+	}
+	if got := sql(rootObjects); got != wantRoot {
+		t.Errorf("root's objects and the large row after restore = %q, want %q", got, wantRoot)
 	}
 	if got := sql(`SELECT COUNT(*) FROM t`); got != "3" {
 		t.Errorf("rows after restore = %q, want 3", got)

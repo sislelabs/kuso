@@ -71,6 +71,7 @@ func TestRewriteForLocal(t *testing.T) {
 		"SMTP_HOST":           "p-mail",
 		"SMTP_PORT":           "1025",
 		"REDIS_HOST":          "p-rha-0.p-rha",
+		"REDIS_URL":           "redis://default:pw@p-rha-primary:6379",
 		"REDIS_PORT":          "6379",
 		"REDIS_SENTINEL_HOST": "p-rha-sentinel", "REDIS_SENTINEL_PORT": "26379",
 		"REDIS_SENTINEL_URL": "redis-sentinel://default:pw@p-rha-sentinel:26379/p-rha",
@@ -132,6 +133,7 @@ func TestRewriteForLocal(t *testing.T) {
 		"SMTP_PORT":  at("p", "mail", "p-mail", 1025),
 		"REDIS_HOST": "127.0.0.1",
 		"REDIS_PORT": at("p", "rha", "p-rha-0.p-rha", 6379),
+		"REDIS_URL":  "redis://default:pw@127.0.0.1:" + at("p", "rha", "p-rha-primary", 6379),
 	}
 	for k, v := range in {
 		if w, ok := want[k]; ok {

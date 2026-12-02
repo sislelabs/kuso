@@ -267,7 +267,15 @@ spec:
                 # was wrong and caused all backups to fail with DNS
                 # resolution errors.
                 - { name: POSTGRES_HOST, value: {{ printf "%s%s" (include "kusoaddon.fullname" .) (ternary "-rw" "" (eq (toString .Values.ha) "true")) | quote }} }
+                {{- if and .Values.appRole (not .Values.ha) }}
+                # appRole: the conn role is no superuser, and a table it owns
+                # with FORCE ROW LEVEL SECURITY makes pg_dump fail as that
+                # role. Dump as the superuser in <name>-admin.
+                - { name: POSTGRES_USER, valueFrom: { secretKeyRef: { name: {{ printf "%s-admin" (include "kusoaddon.fullname" .) | quote }}, key: ADMIN_USER } } }
+                - { name: POSTGRES_PASSWORD, valueFrom: { secretKeyRef: { name: {{ printf "%s-admin" (include "kusoaddon.fullname" .) | quote }}, key: ADMIN_PASSWORD } } }
+                {{- else }}
                 - { name: POSTGRES_USER, value: "kuso" }
+                {{- end }}
                 # Database name MUST match what postgres.yaml created
                 # (which falls back to .Values.project, not "kuso"),
                 # otherwise pg_dump fails with `database "kuso" does
@@ -276,11 +284,13 @@ spec:
                 #   .Values.database → .Values.project → "kuso"
                 - { name: POSTGRES_DB,   value: {{ .Values.database | default .Values.project | default "kuso" | quote }} }
                 - { name: RETENTION_DAYS, value: {{ include "kusoaddon.backupRetentionDays" . | quote }} }
+                {{- if not (and .Values.appRole (not .Values.ha)) }}
                 - name: POSTGRES_PASSWORD
                   valueFrom:
                     secretKeyRef:
                       name: {{ printf "%s-conn" (include "kusoaddon.fullname" .) | quote }}
                       key: POSTGRES_PASSWORD
+                {{- end }}
                 # S3 credentials: cluster-wide Secret managed by the
                 # kuso server's settings page.
                 # S3 creds are optional:true so the CronJob installs and
@@ -876,9 +886,34 @@ spec:
                   # MySQL self-signs its cert and kuso issues no CA to check it
                   # against; the connection stays in-cluster to the addon's
                   # Service. A per-addon CA would let this verify.
-                  MYSQL_PWD="${MYSQL_PASSWORD}" mysqldump --skip-ssl-verify-server-cert \
-                    --single-transaction --routines --events --triggers --no-tablespaces \
-                    -h "${MYSQL_HOST}" -u "${MYSQL_USER}" "${MYSQL_DB}" | gzip > /tmp/dump.sql.gz
+                  my() { MYSQL_PWD="${MYSQL_PASSWORD}" mysql --skip-ssl-verify-server-cert -N -B -h "${MYSQL_HOST}" -u "${MYSQL_USER}" "$@"; }
+                  # Dump as the admin: the app user cannot read a view or
+                  # routine root defined. An addon from before appRole has no
+                  # admin Secret; its root shares the app password.
+                  if [ -n "${MYSQL_ADMIN_USER:-}" ] && MYSQL_PWD="${MYSQL_ADMIN_PASSWORD}" mysql --skip-ssl-verify-server-cert \
+                      -h "${MYSQL_HOST}" -u "${MYSQL_ADMIN_USER}" -e "SELECT 1" >/dev/null 2>&1; then
+                    MYSQL_USER="${MYSQL_ADMIN_USER}"; MYSQL_PASSWORD="${MYSQL_ADMIN_PASSWORD}"
+                    # The restore signs in as the admin too and raises the
+                    # server's max_allowed_packet to the 1G maximum first.
+                    MAX_STMT=1073741824
+                  else
+                    echo "WARNING: dumping as ${MYSQL_USER}, which may not read every view and routine" >&2
+                    MAX_STMT=$(my -e "SELECT @@GLOBAL.max_allowed_packet")
+                  fi
+                  # A row is one INSERT, up to twice its size once escaped. One
+                  # longer than the server accepts dumps fine and then can't be
+                  # restored, so it fails the backup instead.
+                  my_dump() { # database out
+                    MYSQL_PWD="${MYSQL_PASSWORD}" mysqldump --skip-ssl-verify-server-cert --max-allowed-packet=1G \
+                      --single-transaction --routines --events --triggers --no-tablespaces \
+                      -h "${MYSQL_HOST}" -u "${MYSQL_USER}" "$1" | gzip > "$2" || return 1
+                    _longest=$(gunzip -c "$2" | wc -L)
+                    if [ "${_longest}" -ge "${MAX_STMT}" ]; then
+                      echo "ERROR: $1 has a ${_longest}-byte statement and the server accepts at most ${MAX_STMT}; it could not be restored" >&2
+                      return 1
+                    fi
+                  }
+                  my_dump "${MYSQL_DB}" /tmp/dump.sql.gz
                   seal /tmp/dump.sql.gz
                   aws s3 cp --endpoint-url "${S3_ENDPOINT}" /tmp/dump.sql.gz "s3://${BUCKET}/${KEY}"
                   echo "==> upload done (sha256=${SHA} bytes=${BYTES})"
@@ -888,11 +923,9 @@ spec:
                   rm -f /tmp/dump.sql.gz /tmp/manifest.json
                   echo "==> manifest done"
 
-                  # Other databases the app user was granted, each under its
-                  # own key, as for postgres.
+                  # Other databases, each under its own key, as for postgres.
                   FAILED_DBS=""; DBLIST_OK=1
-                  if ! ALL_DBS=$(MYSQL_PWD="${MYSQL_PASSWORD}" mysql --skip-ssl-verify-server-cert -N -B \
-                    -h "${MYSQL_HOST}" -u "${MYSQL_USER}" -e "SHOW DATABASES"); then
+                  if ! ALL_DBS=$(my -e "SHOW DATABASES"); then
                     echo "ERROR: could not list the databases on ${ADDON}; only ${MYSQL_DB} was dumped" >&2
                     FAILED_DBS=" (database listing)"; ALL_DBS=""; DBLIST_OK=0
                   fi
@@ -900,9 +933,7 @@ spec:
                   for DB in ${OTHER_DBS}; do
                     DBKEY="${PROJECT}/${ADDON}/${TS}.db-${DB}.sql.gz"
                     echo "==> dumping ${DB} -> s3://${BUCKET}/${DBKEY}"
-                    if ! MYSQL_PWD="${MYSQL_PASSWORD}" mysqldump --skip-ssl-verify-server-cert \
-                      --single-transaction --routines --events --triggers --no-tablespaces \
-                      -h "${MYSQL_HOST}" -u "${MYSQL_USER}" "${DB}" | gzip > /tmp/db.sql.gz; then
+                    if ! my_dump "${DB}" /tmp/db.sql.gz; then
                       echo "ERROR: mysqldump failed for ${DB}" >&2
                       FAILED_DBS="${FAILED_DBS} ${DB}"; rm -f /tmp/db.sql.gz; continue
                     fi
@@ -938,6 +969,13 @@ spec:
                     secretKeyRef:
                       name: {{ include "kusoaddon.connSecretName" . | quote }}
                       key: MYSQL_PASSWORD
+                {{- if .Values.appRole }}
+                - { name: MYSQL_ADMIN_USER, valueFrom: { secretKeyRef: { name: {{ printf "%s-admin" (include "kusoaddon.fullname" .) | quote }}, key: ADMIN_USER } } }
+                - { name: MYSQL_ADMIN_PASSWORD, valueFrom: { secretKeyRef: { name: {{ printf "%s-admin" (include "kusoaddon.fullname" .) | quote }}, key: ADMIN_PASSWORD } } }
+                {{- else }}
+                - { name: MYSQL_ADMIN_USER, value: "root" }
+                - { name: MYSQL_ADMIN_PASSWORD, valueFrom: { secretKeyRef: { name: {{ include "kusoaddon.connSecretName" . | quote }}, key: MYSQL_PASSWORD } } }
+                {{- end }}
                 {{- /* Per-addon bucket override wins; otherwise fall back to
                        the instance-wide bucket in the kuso-backup-s3 Secret.
                        Only the bucket differs — endpoint/region/credentials
@@ -1063,6 +1101,10 @@ spec:
                   export RCLONE_CONFIG_DST_SECRET_ACCESS_KEY="${AWS_SECRET_ACCESS_KEY}"
                   export RCLONE_CONFIG_DST_SESSION_TOKEN="${AWS_SESSION_TOKEN:-}"
                   export RCLONE_CONFIG_DST_REGION="${AWS_DEFAULT_REGION:-us-east-1}"
+                  # Keys byte for byte: rclone's default encoding reads a key
+                  # with U+201B (its escape character) as another name, which
+                  # is then "not found" and failed the whole snapshot.
+                  export RCLONE_CONFIG_SRC_ENCODING=Raw RCLONE_CONFIG_DST_ENCODING=Raw
                   # Encrypt like the DB dumps when the addon has a backup key
                   # (BLOB-6): an rclone crypt remote over the snapshot root.
                   # File contents are encrypted; names stay readable (plus a
