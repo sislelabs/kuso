@@ -71,6 +71,17 @@ type CIChecker interface {
 	CheckCI(ctx context.Context, installationID int64, owner, repo, sha string) (CIVerdict, error)
 }
 
+// GitLabCIChecker reads a GitLab commit's jobs and external statuses with
+// the service's stored token. A CIChecker that also implements it gates
+// GitLab builds; it needs no GitHub App.
+type GitLabCIChecker interface {
+	CheckGitLabCI(ctx context.Context, repoURL, token, sha string) (CIVerdict, error)
+}
+
+// ErrCIUnreadable: the credential can't read the commit's CI, and retrying
+// won't change that.
+var ErrCIUnreadable = errors.New("ci state not readable with this credential")
+
 // ciGateHolds reports whether the gate currently blocks promotion. failed
 // and timeout hold too: they're stamped just before the cancel, and a
 // cancel that errored must not let the build slip into the queue.
@@ -89,6 +100,10 @@ func ciGateHolds(b *kube.KusoBuild) bool {
 func (s *Service) shouldGateOnCI(svc *kube.KusoService, req CreateBuildRequest, repoURL, sha string, installationID int64) bool {
 	if svc == nil || !svc.Spec.WaitForCI || req.TriggeredBy != "webhook" || req.DryRun {
 		return false
+	}
+	if svc.Spec.Repo != nil && svc.Spec.Repo.TokenSecret != "" && kube.RepoProviderForRef(svc.Spec.Repo) == kube.ProviderGitLab {
+		_, ok := s.CI.(GitLabCIChecker)
+		return ok && shaRE.MatchString(sha)
 	}
 	if s.CI == nil || !s.CI.Available() || installationID <= 0 || !shaRE.MatchString(sha) {
 		return false
@@ -156,16 +171,36 @@ func (p *Poller) evaluateCIGate(ctx context.Context, ns string, b *kube.KusoBuil
 			fmt.Sprintf("CI checks did not finish within %s", timeout))
 		return
 	}
-	if p.Svc.CI == nil || !p.Svc.CI.Available() {
-		p.setCIGate(ctx, ns, b, ciGatePassed, "CI gate skipped: GitHub App not configured")
-		return
+	var v CIVerdict
+	var err error
+	if repoURL, tokenSecret, sha, ok := gitlabCommitTarget(b); ok {
+		gl, isGL := p.Svc.CI.(GitLabCIChecker)
+		if !isGL {
+			p.setCIGate(ctx, ns, b, ciGatePassed, "CI gate skipped: GitLab CI not readable")
+			return
+		}
+		token, terr := p.Svc.readRepoToken(ctx, ns, tokenSecret)
+		if terr != nil {
+			p.logger().Debug("ci gate: repo token", "build", b.Name, "err", terr)
+			return
+		}
+		v, err = gl.CheckGitLabCI(ctx, repoURL, token, sha)
+		if errors.Is(err, ErrCIUnreadable) {
+			p.setCIGate(ctx, ns, b, ciGatePassed, "CI gate skipped: the stored repo token can't read GitLab CI (a deploy token has no API access)")
+			return
+		}
+	} else {
+		if p.Svc.CI == nil || !p.Svc.CI.Available() {
+			p.setCIGate(ctx, ns, b, ciGatePassed, "CI gate skipped: GitHub App not configured")
+			return
+		}
+		inst, owner, repo, sha, ok := githubCommitTarget(b)
+		if !ok {
+			p.setCIGate(ctx, ns, b, ciGatePassed, "CI gate skipped: not a GitHub commit")
+			return
+		}
+		v, err = p.Svc.CI.CheckCI(ctx, inst, owner, repo, sha)
 	}
-	inst, owner, repo, sha, ok := githubCommitTarget(b)
-	if !ok {
-		p.setCIGate(ctx, ns, b, ciGatePassed, "CI gate skipped: not a GitHub commit")
-		return
-	}
-	v, err := p.Svc.CI.CheckCI(ctx, inst, owner, repo, sha)
 	if err != nil {
 		p.logger().Debug("ci gate check", "build", b.Name, "err", err)
 		return

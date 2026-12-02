@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -36,6 +37,13 @@ func repoAPI(repoURL string) (root, path string, err error) {
 		scheme = "http://"
 	}
 	return scheme + host, path, nil
+}
+
+// IsUnauthorized reports whether err is the host refusing the token (401
+// or 403): a deploy token, or one without the api scope.
+func IsUnauthorized(err error) bool {
+	var ae *apiError
+	return errors.As(err, &ae) && (ae.Status == 401 || ae.Status == 403)
 }
 
 // apiError is a non-2xx answer.
