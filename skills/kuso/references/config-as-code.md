@@ -64,6 +64,7 @@ services:
     release:
       command: [./bin/migrate]
       timeoutSeconds: 600
+      rehearse: true   # production waits for a passing run on a copy of the database
     sleep:
       enabled: true
       afterMinutes: 30
