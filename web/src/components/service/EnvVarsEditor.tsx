@@ -1442,7 +1442,7 @@ export function EnvVarsEditor({
           )}
           <DeployStatus drift={drift.data} />
         </div>
-        <div className="flex w-full items-center gap-1.5 sm:ml-auto sm:w-auto">
+        <div className="flex w-full flex-wrap items-center gap-1.5 sm:ml-auto sm:w-auto sm:flex-nowrap">
           {showRawToggle && (
             <div
               role="radiogroup"
@@ -1470,7 +1470,7 @@ export function EnvVarsEditor({
             </div>
           )}
           {view === "table" && (
-            <div className="relative min-w-0 flex-1 sm:w-44 sm:flex-none">
+            <div className="relative min-w-0 flex-1 basis-32 sm:w-44 sm:flex-none sm:basis-44">
               <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-tertiary)]" />
               <Input
                 value={search}
