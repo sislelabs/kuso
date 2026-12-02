@@ -50,7 +50,7 @@ func hasRequest(reqs []string, prefix string) bool {
 // L3: without an id, build cancel stops the build in flight.
 func TestBuildCancelDefaultsToTheRunningBuild(t *testing.T) {
 	reqs := routedServer(t, map[string]string{
-		"GET /api/projects/shop/services/web/builds":           `[{"id":"b3","status":"running"},{"id":"b2","status":"succeeded"}]`,
+		"GET /api/projects/shop/services/web/builds":            `[{"id":"b3","status":"running"},{"id":"b2","status":"succeeded"}]`,
 		"POST /api/projects/shop/services/web/builds/b3/cancel": `{}`,
 	})
 	if _, err := runRoot(t, "build", "cancel", "shop", "web"); err != nil {
