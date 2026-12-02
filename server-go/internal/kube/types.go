@@ -3,6 +3,7 @@ package kube
 import (
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -85,6 +86,8 @@ type KusoProjectSpec struct {
 	RequestLimits *KusoRequestLimits `json:"requestLimits,omitempty"`
 	// Uptime opts the whole project out of uptime checks. nil = checked.
 	Uptime *KusoProjectUptime `json:"uptime,omitempty"`
+	// Environments are the project's environments other than production.
+	Environments []KusoProjectEnvironment `json:"environments,omitempty"`
 }
 
 // KusoProjectUptime is the project-level uptime-check opt-out.
@@ -1174,6 +1177,65 @@ type KusoEnvironmentSpec struct {
 	// overrides; nil leaves the chart defaults (10 and 3).
 	MinReadySeconds      *int32 `json:"minReadySeconds,omitempty"`
 	RevisionHistoryLimit *int32 `json:"revisionHistoryLimit,omitempty"`
+	// Overrides are what this env keeps as its own instead of following
+	// its service. Server-managed; the chart does not render it.
+	Overrides *KusoEnvOverrides `json:"overrides,omitempty"`
+	// WorkloadLabels pins the pod-template labels the chart derives from
+	// Service and Kind. Set only by a migration that re-points them.
+	WorkloadLabels *KusoWorkloadLabels `json:"workloadLabels,omitempty"`
+}
+
+// KusoEnvOverrides lists what an env does not inherit from its service.
+type KusoEnvOverrides struct {
+	// Fields are field groups (OverrideField*) propagation leaves alone.
+	Fields []string `json:"fields,omitempty"`
+	// VarsUnset are service variables this env does not get.
+	VarsUnset []string `json:"varsUnset,omitempty"`
+	// BuildArgs are merged over the service's build args for builds made
+	// for this env.
+	BuildArgs map[string]string `json:"buildArgs,omitempty"`
+}
+
+// HasField reports whether the field group f is overridden.
+func (o *KusoEnvOverrides) HasField(f string) bool {
+	return o != nil && slices.Contains(o.Fields, f)
+}
+
+// KusoWorkloadLabels pins the chart's service and env-kind pod labels.
+type KusoWorkloadLabels struct {
+	Service string `json:"service,omitempty"`
+	Kind    string `json:"kind,omitempty"`
+}
+
+// KusoProjectEnvironment is one non-production environment of a project.
+type KusoProjectEnvironment struct {
+	Name            string                    `json:"name"`
+	Kind            string                    `json:"kind,omitempty"`
+	Branch          string                    `json:"branch,omitempty"`
+	JoinNewServices bool                      `json:"joinNewServices,omitempty"`
+	Isolation       *KusoEnvironmentIsolation `json:"isolation,omitempty"`
+	SeedFrom        string                    `json:"seedFrom,omitempty"`
+	TTL             *KusoEnvironmentTTL       `json:"ttl,omitempty"`
+	CreatedAt       string                    `json:"createdAt,omitempty"`
+	Layout          string                    `json:"layout,omitempty"`
+	Migration       map[string]any            `json:"migration,omitempty"`
+}
+
+// KusoEnvironmentIsolation is what an environment shares with production.
+type KusoEnvironmentIsolation struct {
+	// Addons maps a short addon name to "own" or "shared".
+	Addons map[string]string `json:"addons,omitempty"`
+	// SharedKeys is "inherit" or "none".
+	SharedKeys string `json:"sharedKeys,omitempty"`
+	// ServiceSecrets is "inherit" or "copy".
+	ServiceSecrets string `json:"serviceSecrets,omitempty"`
+	S3ReadWrite    bool   `json:"s3ReadWrite,omitempty"`
+}
+
+// KusoEnvironmentTTL bounds how long an environment lives.
+type KusoEnvironmentTTL struct {
+	ExpiresAt string `json:"expiresAt,omitempty"`
+	IdleAfter string `json:"idleAfter,omitempty"`
 }
 
 // ReplicaCountValue returns spec.ReplicaCount as an int, falling back

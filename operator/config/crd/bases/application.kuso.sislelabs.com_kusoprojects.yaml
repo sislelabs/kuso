@@ -321,6 +321,54 @@ spec:
                       minimum: 0
                       maximum: 1000000
                       description: Requests allowed above the rate at once. Unset = the rate.
+                environments:
+                  type: array
+                  description: >-
+                    The project's environments other than production, each
+                    one env CR per member service. Server-managed.
+                  items:
+                    type: object
+                    properties:
+                      name:
+                        type: string
+                      kind:
+                        type: string
+                        description: custom or branch; checked by the server.
+                      branch:
+                        type: string
+                        description: Branch services that join this environment track.
+                      joinNewServices:
+                        type: boolean
+                      isolation:
+                        type: object
+                        properties:
+                          addons:
+                            type: object
+                            description: Short addon name to own or shared.
+                            additionalProperties:
+                              type: string
+                          sharedKeys:
+                            type: string
+                          serviceSecrets:
+                            type: string
+                          s3ReadWrite:
+                            type: boolean
+                      seedFrom:
+                        type: string
+                      ttl:
+                        type: object
+                        properties:
+                          expiresAt:
+                            type: string
+                          idleAfter:
+                            type: string
+                      createdAt:
+                        type: string
+                      layout:
+                        type: string
+                      migration:
+                        type: object
+                        x-kubernetes-preserve-unknown-fields: true
                 quota:
                   type: object
                   description: |

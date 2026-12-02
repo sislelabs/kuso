@@ -48,7 +48,9 @@
       { "name": "uploads", "mountPath": "/var/uploads", "sizeGi": 10, "accessMode": "ReadWriteOnce" }
     ],
     "runtime": "dockerfile",
-    "command": []
+    "command": [],
+    "overrides": { "fields": ["scale"], "varsUnset": ["ONLY_PROD"], "buildArgs": { "NEXT_PUBLIC_ENV": "staging" } },
+    "workloadLabels": { "service": "alpha-web-staging", "kind": "production" }
   },
   "status": {
     "phase": "Running"
