@@ -46,6 +46,9 @@ type Caller struct {
 	// fans out to every environment judges each of them.
 	secrets map[string]*corev1.Secret
 	addons  map[string][]kube.KusoAddon
+	// What puts back each write so far (undo.go).
+	undo       []undoStep
+	rolledBack bool
 }
 
 func (c *Caller) cachedSecret(ns, name string) (sec *corev1.Secret, ok bool) {
@@ -130,12 +133,18 @@ func (c *Caller) refuse(fields []string) error {
 	if len(fields) == 0 {
 		return nil
 	}
-	r := &Refusal{Fields: fields}
+	return c.refused(&Refusal{Fields: fields})
+}
+
+// refused records r, the first refusal ending the request, and puts back
+// what the request wrote before it.
+func (c *Caller) refused(r *Refusal) *Refusal {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	if c.refusal == nil {
 		c.refusal = r
 	}
+	c.mu.Unlock()
+	_ = c.Rollback(context.Background())
 	return r
 }
 
@@ -179,11 +188,7 @@ type guardedDynamic struct {
 }
 
 func (d *guardedDynamic) Resource(gvr schema.GroupVersionResource) dynamic.NamespaceableResourceInterface {
-	r := d.Interface.Resource(gvr)
-	if !guardedResources[gvr] {
-		return r
-	}
-	return &guardedResource{r, gvr, d.g}
+	return &guardedResource{d.Interface.Resource(gvr), gvr, d.g}
 }
 
 type guardedResource struct {
@@ -204,7 +209,10 @@ type guardedNS struct {
 }
 
 func (r *guardedNS) Create(ctx context.Context, o *unstructured.Unstructured, opts metav1.CreateOptions, sub ...string) (*unstructured.Unstructured, error) {
-	if len(sub) == 0 {
+	if err := stopped(ctx); err != nil {
+		return nil, err
+	}
+	if len(sub) == 0 && guardedResources[r.gvr] {
 		if err := r.g.production(ctx, r.gvr, r.ns, nil, o); err != nil {
 			return nil, err
 		}
@@ -213,15 +221,31 @@ func (r *guardedNS) Create(ctx context.Context, o *unstructured.Unstructured, op
 		}
 	}
 	defer r.written(ctx)
-	return r.ResourceInterface.Create(ctx, o, opts, sub...)
+	out, err := r.ResourceInterface.Create(ctx, o, opts, sub...)
+	if err == nil && len(sub) == 0 {
+		journal(ctx, "create "+r.gvr.Resource+" "+out.GetName(), undoCreate(r.ResourceInterface, out))
+	}
+	return out, err
+}
+
+// before is the object a request's write of name replaces, nil when the
+// write is not one of a request's.
+func (r *guardedNS) before(ctx context.Context, name string, sub []string) (*unstructured.Unstructured, error) {
+	if len(sub) > 0 || callerOf(ctx) == nil {
+		return nil, nil
+	}
+	return r.ResourceInterface.Get(ctx, name, metav1.GetOptions{})
 }
 
 func (r *guardedNS) Update(ctx context.Context, o *unstructured.Unstructured, opts metav1.UpdateOptions, sub ...string) (*unstructured.Unstructured, error) {
-	if len(sub) == 0 && r.g.judges(ctx, r.gvr) {
-		cur, err := r.ResourceInterface.Get(ctx, o.GetName(), metav1.GetOptions{})
-		if err != nil {
-			return nil, err
-		}
+	if err := stopped(ctx); err != nil {
+		return nil, err
+	}
+	cur, err := r.before(ctx, o.GetName(), sub)
+	if err != nil {
+		return nil, err
+	}
+	if cur != nil && guardedResources[r.gvr] && r.g.judges(ctx, r.gvr) {
 		if err := r.g.production(ctx, r.gvr, r.ns, cur, o); err != nil {
 			return nil, err
 		}
@@ -230,15 +254,22 @@ func (r *guardedNS) Update(ctx context.Context, o *unstructured.Unstructured, op
 		}
 	}
 	defer r.written(ctx)
-	return r.ResourceInterface.Update(ctx, o, opts, sub...)
+	out, err := r.ResourceInterface.Update(ctx, o, opts, sub...)
+	if err == nil && cur != nil {
+		journal(ctx, "update "+r.gvr.Resource+" "+cur.GetName(), undoWrite(r.ResourceInterface, cur))
+	}
+	return out, err
 }
 
 func (r *guardedNS) Patch(ctx context.Context, name string, pt types.PatchType, data []byte, opts metav1.PatchOptions, sub ...string) (*unstructured.Unstructured, error) {
-	if len(sub) == 0 && r.g.judges(ctx, r.gvr) {
-		cur, err := r.ResourceInterface.Get(ctx, name, metav1.GetOptions{})
-		if err != nil {
-			return nil, err
-		}
+	if err := stopped(ctx); err != nil {
+		return nil, err
+	}
+	cur, err := r.before(ctx, name, sub)
+	if err != nil {
+		return nil, err
+	}
+	if cur != nil && guardedResources[r.gvr] && r.g.judges(ctx, r.gvr) {
 		next, err := mergePatched(cur, pt, data)
 		if err != nil {
 			return nil, err
@@ -251,21 +282,32 @@ func (r *guardedNS) Patch(ctx context.Context, name string, pt types.PatchType, 
 		}
 	}
 	defer r.written(ctx)
-	return r.ResourceInterface.Patch(ctx, name, pt, data, opts, sub...)
+	out, err := r.ResourceInterface.Patch(ctx, name, pt, data, opts, sub...)
+	if err == nil && cur != nil {
+		journal(ctx, "patch "+r.gvr.Resource+" "+name, undoWrite(r.ResourceInterface, cur))
+	}
+	return out, err
 }
 
 func (r *guardedNS) Delete(ctx context.Context, name string, opts metav1.DeleteOptions, sub ...string) error {
-	if len(sub) == 0 && r.g.judges(ctx, r.gvr) {
-		cur, err := r.ResourceInterface.Get(ctx, name, metav1.GetOptions{})
-		if err != nil {
-			return err
-		}
+	if err := stopped(ctx); err != nil {
+		return err
+	}
+	cur, err := r.before(ctx, name, sub)
+	if err != nil {
+		return err
+	}
+	if cur != nil && guardedResources[r.gvr] && r.g.judges(ctx, r.gvr) {
 		if err := r.g.production(ctx, r.gvr, r.ns, cur, nil); err != nil {
 			return err
 		}
 	}
 	defer r.written(ctx)
-	return r.ResourceInterface.Delete(ctx, name, opts, sub...)
+	err = r.ResourceInterface.Delete(ctx, name, opts, sub...)
+	if err == nil && cur != nil {
+		journal(ctx, "delete "+r.gvr.Resource+" "+name, undoDelete(r.ResourceInterface, cur))
+	}
+	return err
 }
 
 func (r *guardedNS) written(ctx context.Context) {
@@ -429,6 +471,9 @@ type guardedSecrets struct {
 }
 
 func (s *guardedSecrets) Create(ctx context.Context, sec *corev1.Secret, opts metav1.CreateOptions) (*corev1.Secret, error) {
+	if err := stopped(ctx); err != nil {
+		return nil, err
+	}
 	if err := s.g.productionSecret(ctx, s.ns, sec); err != nil {
 		return nil, err
 	}
@@ -436,15 +481,31 @@ func (s *guardedSecrets) Create(ctx context.Context, sec *corev1.Secret, opts me
 		return nil, err
 	}
 	defer forget(ctx, s.ns, sec.Name)
-	return s.SecretInterface.Create(ctx, sec, opts)
+	out, err := s.SecretInterface.Create(ctx, sec, opts)
+	if err == nil {
+		journal(ctx, "create secret "+out.Name, undoSecretCreate(s.SecretInterface, out))
+	}
+	return out, err
+}
+
+// before is the Secret a request's write of name replaces, nil when the
+// write is not one of a request's.
+func (s *guardedSecrets) before(ctx context.Context, name string) (*corev1.Secret, error) {
+	if callerOf(ctx) == nil {
+		return nil, nil
+	}
+	return s.SecretInterface.Get(ctx, name, metav1.GetOptions{})
 }
 
 func (s *guardedSecrets) Update(ctx context.Context, sec *corev1.Secret, opts metav1.UpdateOptions) (*corev1.Secret, error) {
+	if err := stopped(ctx); err != nil {
+		return nil, err
+	}
+	cur, err := s.before(ctx, sec.Name)
+	if err != nil {
+		return nil, err
+	}
 	if hasCaller(ctx) || limited(ctx) {
-		cur, err := s.SecretInterface.Get(ctx, sec.Name, metav1.GetOptions{})
-		if err != nil {
-			return nil, err
-		}
 		if err := s.g.productionSecret(ctx, s.ns, cur); err != nil {
 			return nil, err
 		}
@@ -453,20 +514,27 @@ func (s *guardedSecrets) Update(ctx context.Context, sec *corev1.Secret, opts me
 		}
 	}
 	defer forget(ctx, s.ns, sec.Name)
-	return s.SecretInterface.Update(ctx, sec, opts)
+	out, err := s.SecretInterface.Update(ctx, sec, opts)
+	if err == nil && cur != nil {
+		journal(ctx, "update secret "+cur.Name, undoSecretWrite(s.SecretInterface, cur))
+	}
+	return out, err
 }
 
 func (s *guardedSecrets) Patch(ctx context.Context, name string, pt types.PatchType, data []byte, opts metav1.PatchOptions, sub ...string) (*corev1.Secret, error) {
+	if err := stopped(ctx); err != nil {
+		return nil, err
+	}
 	if err := s.productionNamed(ctx, name); err != nil {
+		return nil, err
+	}
+	cur, err := s.before(ctx, name)
+	if err != nil {
 		return nil, err
 	}
 	if hasCaller(ctx) {
 		switch pt {
 		case types.MergePatchType, types.StrategicMergePatchType:
-			cur, err := s.SecretInterface.Get(ctx, name, metav1.GetOptions{})
-			if err != nil {
-				return nil, err
-			}
 			var p struct {
 				Data       map[string]*[]byte `json:"data"`
 				StringData map[string]*string `json:"stringData"`
@@ -510,15 +578,30 @@ func (s *guardedSecrets) Patch(ctx context.Context, name string, pt types.PatchT
 		}
 	}
 	defer forget(ctx, s.ns, name)
-	return s.SecretInterface.Patch(ctx, name, pt, data, opts, sub...)
+	out, err := s.SecretInterface.Patch(ctx, name, pt, data, opts, sub...)
+	if err == nil && cur != nil {
+		journal(ctx, "patch secret "+name, undoSecretWrite(s.SecretInterface, cur))
+	}
+	return out, err
 }
 
 func (s *guardedSecrets) Delete(ctx context.Context, name string, opts metav1.DeleteOptions) error {
+	if err := stopped(ctx); err != nil {
+		return err
+	}
 	if err := s.productionNamed(ctx, name); err != nil {
 		return err
 	}
+	cur, err := s.before(ctx, name)
+	if err != nil {
+		return err
+	}
 	defer forget(ctx, s.ns, name)
-	return s.SecretInterface.Delete(ctx, name, opts)
+	err = s.SecretInterface.Delete(ctx, name, opts)
+	if err == nil && cur != nil {
+		journal(ctx, "delete secret "+name, undoSecretDelete(s.SecretInterface, cur))
+	}
+	return err
 }
 
 func (s *guardedSecrets) productionNamed(ctx context.Context, name string) error {
