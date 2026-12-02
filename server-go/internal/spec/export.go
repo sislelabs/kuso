@@ -40,6 +40,9 @@ func Export(ctx context.Context, k *kube.Client, namespace, project string) (*Fi
 				f.Uptime = &ProjectUptimeSpec{Disabled: true}
 			}
 			f.RequestLimits = requestLimitsSpec(p.Spec.RequestLimits)
+			if pv := p.Spec.Previews; pv != nil && (pv.SkipDrafts || pv.RequireLabel != "") {
+				f.Previews = &ProjectPreviewsSpec{SkipDrafts: pv.SkipDrafts, RequireLabel: pv.RequireLabel}
+			}
 			namespace = projectExecNamespace(&p, namespace)
 			break
 		}
