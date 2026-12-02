@@ -31,7 +31,7 @@ func openTestDB(t *testing.T) *DB {
 		TRUNCATE TABLE
 			"_PermissionToToken", "_PermissionToRole", "_UserToUserGroup",
 			"InviteRedemption", "Invite",
-			"NotificationOutbox", "NotificationEvent", "ProjectNotificationMute", "UptimeState",
+			"NotificationOutbox", "NotificationEvent", "ProjectNotificationMute", "UptimeState", "DeployVerdict",
 			"VulnFinding", "VulnScan", "VulnImage", "VulnPolicy", "VulnIgnore", "VulnNotified", "BuildLog", "BuildRecord", "AlertRule", "UserProjectPref", "Incident",
 			"NodeMetric", "LogLine", "SSHKey",
 			"OAuthState", "ErrorEvent", "ErrorScannerState",

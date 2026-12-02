@@ -872,3 +872,39 @@ CREATE TABLE IF NOT EXISTS "UserRecoveryCode" (
     "codeHash" TEXT NOT NULL,
     PRIMARY KEY ("userId", "codeHash")
 );
+
+-- Deploy checks (internal/verdict): one row per rollout an environment
+-- finished, keyed on when its ReplicaSet became available. "state" is
+-- watching until the window ends, then healthy, regressed or
+-- inconclusive; "baseline" is the first rollout kuso saw for the env,
+-- recorded without a verdict. "evidence", "signals" and "checks" are JSON
+-- the API passes through. "guard" says what the guard did on regressed.
+CREATE TABLE IF NOT EXISTS "DeployVerdict" (
+    "id"              BIGSERIAL PRIMARY KEY,
+    "namespace"       TEXT NOT NULL,
+    "envName"         TEXT NOT NULL,
+    "project"         TEXT NOT NULL,
+    "service"         TEXT NOT NULL,
+    "env"             TEXT NOT NULL,
+    "build"           TEXT NOT NULL DEFAULT '',
+    "previousBuild"   TEXT NOT NULL DEFAULT '',
+    "image"           TEXT NOT NULL DEFAULT '',
+    "previousImage"   TEXT NOT NULL DEFAULT '',
+    "deployedAt"      TIMESTAMPTZ NOT NULL,
+    "servingSince"    TIMESTAMPTZ NOT NULL,
+    "windowEndsAt"    TIMESTAMPTZ NOT NULL,
+    "state"           TEXT NOT NULL,
+    "summary"         TEXT NOT NULL DEFAULT '',
+    "evidence"        JSONB NOT NULL DEFAULT '[]',
+    "signals"         JSONB NOT NULL DEFAULT '{}',
+    "checks"          JSONB NOT NULL DEFAULT '[]',
+    "guard"           TEXT NOT NULL DEFAULT '',
+    "guardDetail"     TEXT NOT NULL DEFAULT '',
+    "decidedAt"       TIMESTAMPTZ,
+    "createdAt"       TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE ("namespace", "envName", "servingSince")
+);
+CREATE INDEX IF NOT EXISTS "DeployVerdict_service_idx"
+    ON "DeployVerdict"("project", "service", "env", "servingSince" DESC);
+CREATE INDEX IF NOT EXISTS "DeployVerdict_env_idx"
+    ON "DeployVerdict"("namespace", "envName", "servingSince" DESC);
