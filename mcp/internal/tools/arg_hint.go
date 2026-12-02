@@ -33,6 +33,10 @@ func argHints() mcp.Middleware {
 					tc.Text += argHint(p.Name, tc.Text)
 				}
 			}
+			// The SDK refused the arguments before the tool ran.
+			if r.StructuredContent == nil {
+				r.StructuredContent = map[string]any{"code": "usage"}
+			}
 			return res, err
 		}
 	}
