@@ -406,7 +406,7 @@ func previousBuild(items []buildRow, env string) (string, error) {
 		}
 	}
 	if len(items) == 0 {
-		return "", fmt.Errorf("the service has no builds; an image service goes back with: kuso deploy image <project> <service> <earlier tag> --env %s", env)
+		return "", fmt.Errorf("the service has no builds; an image service goes back with: kuso deploy image <project> <service> --tag <earlier tag> --env %s", env)
 	}
 	if live < 0 {
 		return "", fmt.Errorf("no build is live on %s — name the build to roll back to", env)
