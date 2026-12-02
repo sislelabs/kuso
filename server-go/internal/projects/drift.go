@@ -12,6 +12,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 
@@ -27,6 +28,9 @@ import (
 func (s *Service) driftGetDeployment(ctx context.Context, ns, name string) (*appsv1.Deployment, error) {
 	if dep, ok := s.Kube.Cache.GetDeployment(ns, name); ok {
 		return dep, nil
+	}
+	if s.Kube.Cache.DeploymentsSynced() {
+		return nil, apierrors.NewNotFound(appsv1.Resource("deployments"), name)
 	}
 	return s.Kube.Clientset.AppsV1().Deployments(ns).Get(ctx, name, metav1.GetOptions{})
 }

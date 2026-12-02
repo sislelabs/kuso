@@ -154,6 +154,8 @@ func (s *Service) currentReplicaSet(ctx context.Context, ns, envName string) str
 	if s.Kube.Cache != nil {
 		if d, ok := s.Kube.Cache.GetDeployment(ns, envName); ok {
 			dep = d
+		} else if s.Kube.Cache.DeploymentsSynced() {
+			return ""
 		}
 	}
 	if dep == nil {
