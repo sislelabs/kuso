@@ -586,6 +586,7 @@ func (h *AddonsHandler) Add(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := h.Svc.Add(ctx, project, req)
 	if err != nil && !(errors.Is(err, addons.ErrEnvRefresh) && out != nil) {
+		err = binHolds(ctx, h.Bin, err, addons.ErrConflict, trash.KindAddon, project, isName(req.Name))
 		h.fail(w, "add addon", err)
 		return
 	}

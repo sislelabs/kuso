@@ -75,16 +75,18 @@ func (k *KusoClient) RejectChangeRequest(id, note string) (*resty.Response, erro
 
 // TrashItem is one deleted object in a project's recycle bin.
 type TrashItem struct {
-	ID        string    `json:"id"`
-	Kind      string    `json:"kind"`
-	Project   string    `json:"project"`
-	Name      string    `json:"name"`
-	PurgeData bool      `json:"purgeData"`
-	DeletedBy string    `json:"deletedBy"`
-	DeletedAt time.Time `json:"deletedAt"`
-	PurgeAt   time.Time `json:"purgeAt"`
-	LastError string    `json:"lastError,omitempty"`
-	Restore   string    `json:"restore"`
+	ID        string `json:"id"`
+	Kind      string `json:"kind"`
+	Project   string `json:"project"`
+	Name      string `json:"name"`
+	PurgeData bool   `json:"purgeData"`
+	DeletedBy string `json:"deletedBy"`
+	// DeletedByName is DeletedBy's username, from a server that sends it.
+	DeletedByName string    `json:"deletedByName,omitempty"`
+	DeletedAt     time.Time `json:"deletedAt"`
+	PurgeAt       time.Time `json:"purgeAt"`
+	LastError     string    `json:"lastError,omitempty"`
+	Restore       string    `json:"restore"`
 }
 
 // ListTrash lists a project's recycle bin, or every visible project's
