@@ -179,27 +179,36 @@ const attentionPredicate = `(("severity" IN ('warn','error') OR "type" = 'alert.
 				  AND NULLIF(p."extra", '')::jsonb->>'state' = 'resolved'
 				  AND NULLIF(p."extra", '')::jsonb->>'rule_id' = NULLIF("NotificationEvent"."extra", '')::jsonb->>'rule_id'
 				  AND tgt.name = ANY(string_to_array(NULLIF(p."extra", '')::jsonb->>'targets', ',')))))
+	AND NOT ("type" = 'alert.fired' AND EXISTS (
+		SELECT 1 FROM "NotificationEvent" r
+		WHERE r."type" = 'alert.fired'
+		  AND NULLIF(r."extra", '')::jsonb->>'rule_id' = NULLIF("NotificationEvent"."extra", '')::jsonb->>'rule_id'
+		  AND r."id" > "NotificationEvent"."id"
+		  AND r."project" IS NOT DISTINCT FROM "NotificationEvent"."project"
+		  AND NULLIF(r."extra", '')::jsonb->>'state' = 'resolved'
+		  AND COALESCE(NULLIF(r."extra", '')::jsonb->>'partial', '') = ''))
 	AND NOT EXISTS (
 		SELECT 1 FROM "NotificationEvent" r
-		WHERE r."id" > "NotificationEvent"."id"
+		WHERE COALESCE(r."project", '') = COALESCE("NotificationEvent"."project", '')
+		  AND r."type" = CASE "NotificationEvent"."type"
+		    WHEN 'pod.crashed' THEN 'pod.recovered'
+		    WHEN 'uptime.down' THEN 'uptime.recovered'
+		    WHEN 'node.unreachable' THEN 'node.recovered'
+		    WHEN 'platform.unhealthy' THEN 'platform.recovered'
+		    WHEN 'ingress.down' THEN 'platform.recovered'
+		    WHEN 'alert.engine_degraded' THEN 'platform.recovered'
+		  END
+		  AND COALESCE(r."service", '') = COALESCE("NotificationEvent"."service", '')
+		  AND r."id" > "NotificationEvent"."id"
 		  AND r."project" IS NOT DISTINCT FROM "NotificationEvent"."project"
-		  AND (
-		    ("NotificationEvent"."type" = 'alert.fired' AND r."type" = 'alert.fired'
-		      AND NULLIF(r."extra", '')::jsonb->>'state' = 'resolved'
-		      AND COALESCE(NULLIF(r."extra", '')::jsonb->>'partial', '') = ''
-		      AND NULLIF(r."extra", '')::jsonb->>'rule_id' = NULLIF("NotificationEvent"."extra", '')::jsonb->>'rule_id')
-		    OR (r."service" IS NOT DISTINCT FROM "NotificationEvent"."service"
-		      AND (COALESCE(NULLIF(r."extra", '')::jsonb->>'env', '') = ''
-		        OR COALESCE(NULLIF("NotificationEvent"."extra", '')::jsonb->>'env', '') = ''
-		        OR NULLIF(r."extra", '')::jsonb->>'env' = NULLIF("NotificationEvent"."extra", '')::jsonb->>'env')
-		      AND (("NotificationEvent"."type" = 'pod.crashed' AND r."type" = 'pod.recovered')
-		        OR ("NotificationEvent"."type" = 'uptime.down' AND r."type" = 'uptime.recovered')
-		        OR ("NotificationEvent"."type" = 'node.unreachable' AND r."type" = 'node.recovered'
-		          AND NULLIF(r."extra", '')::jsonb->>'node' = NULLIF("NotificationEvent"."extra", '')::jsonb->>'node')
-		        OR ("NotificationEvent"."type" IN ('platform.unhealthy', 'ingress.down', 'alert.engine_degraded')
-		          AND r."type" = 'platform.recovered'
-		          AND NULLIF(r."extra", '')::jsonb->>'component' = ` + platformRecoveryComponent + `)))
-		  )))`
+		  AND r."service" IS NOT DISTINCT FROM "NotificationEvent"."service"
+		  AND (COALESCE(NULLIF(r."extra", '')::jsonb->>'env', '') = ''
+		    OR COALESCE(NULLIF("NotificationEvent"."extra", '')::jsonb->>'env', '') = ''
+		    OR NULLIF(r."extra", '')::jsonb->>'env' = NULLIF("NotificationEvent"."extra", '')::jsonb->>'env')
+		  AND (r."type" <> 'node.recovered'
+		    OR NULLIF(r."extra", '')::jsonb->>'node' = NULLIF("NotificationEvent"."extra", '')::jsonb->>'node')
+		  AND (r."type" <> 'platform.recovered'
+		    OR NULLIF(r."extra", '')::jsonb->>'component' = ` + platformRecoveryComponent + `)))`
 
 // platformRecoveryComponent is the platform.recovered component that
 // closes a platform.unhealthy, ingress.down or alert.engine_degraded row.
