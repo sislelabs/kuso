@@ -3729,8 +3729,9 @@ func webHostForEnv(env *kube.KusoEnvironment, project, service, baseDomain strin
 		return ""
 	case scope == "" || scope == "production":
 		return defaultHost(service, project, baseDomain)
-	case strings.HasSuffix(env.Name, "-production"):
-		// Env-group clone: the service short is <source>-<group>.
+	case env.Annotations[kube.AnnHostScheme] == "group" || kube.IsLegacyCopyEnv(env):
+		// Env-group clone (or an env migrated off one): the host is the
+		// group's, built from the source service's short name.
 		return buildEnvHost(baseDomain, project, strings.TrimSuffix(service, "-"+scope), scope)
 	default:
 		return customEnvHost(service, project, scope, baseDomain)

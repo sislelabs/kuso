@@ -39,6 +39,15 @@ func IsPreviewEnv(env *KusoEnvironment) bool {
 		strings.HasPrefix(env.Labels[LabelEnv], "preview-pr-")
 }
 
+// IsLegacyCopyEnv reports whether e is the only env of a legacy env-group
+// copy service: a non-production env that is its service's home env
+// "<spec.service>-production". A migrated env has the base service in
+// spec.service, so it no longer matches.
+func IsLegacyCopyEnv(e *KusoEnvironment) bool {
+	scope := e.Labels[LabelEnv]
+	return scope != "" && scope != "production" && !IsPreviewEnv(e) && e.Name == e.Spec.Service+"-production"
+}
+
 // EnvScope is the env label of e. Unlabelled legacy CRs fall back to
 // "production" for kind=production and "" otherwise.
 func EnvScope(e *KusoEnvironment) string {
