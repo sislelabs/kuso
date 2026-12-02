@@ -78,9 +78,7 @@ fi
 const stripExtsShell = `
 strip_exts() {
   awk -v exts="${EXTS}" '
-    function known(n) { gsub(/[";]/, "", n); return index(exts, " " n " ") > 0 }
-    copy { if ($0 == "\\.") copy = 0; print; next }
-    /^COPY .* FROM stdin;$/ { copy = 1; print; next }
+    function known(n) { gsub(/[";]/, "", n); return index(exts, " " n " ") > 0 }` + pgCopyAwk + `
     /^DROP EXTENSION IF EXISTS [^ ]+;$/ && known($5) { next }
     /^CREATE EXTENSION IF NOT EXISTS / && known($6) { next }
     /^COMMENT ON EXTENSION .*;$/ && known($4) { next }
