@@ -39,6 +39,8 @@ type hookBuilds interface {
 type hookPreviews interface {
 	DispatchHookPullRequest(parent context.Context, project, service string, pr *github.PullRequestEvent,
 		newForge func(repoURL, token string) (github.HookForge, error)) error
+	DispatchHookBranchPush(parent context.Context, project, service, branch, sha, pusher, message string, deleted bool,
+		newForge func(repoURL, token string) (github.HookForge, error)) error
 }
 
 type imageDeployer interface {
@@ -207,7 +209,19 @@ func (h *DeployHookHandler) Trigger(w http.ResponseWriter, r *http.Request) {
 
 	req := builds.CreateBuildRequest{TriggeredBy: "api"}
 	if event := pushEventName(r); event != "" {
-		branch, sha, skip := parsePushHook(event, io.LimitReader(r.Body, maxHookBody))
+		body, err := io.ReadAll(io.LimitReader(r.Body, maxHookBody))
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, "read body: "+err.Error())
+			return
+		}
+		push, skip := parsePushHook(event, body)
+		branch, sha := push.branch, push.sha
+		if push.deleted {
+			// Nothing builds; a branch env of the branch goes with it.
+			if h.branchPush(w, r, project, service, chi.URLParam(r, "token"), body, push) {
+				return
+			}
+		}
 		if skip == "" {
 			deployed, err := h.Hooks.DeployedBranches(ctx, project, service)
 			if err != nil {
@@ -215,6 +229,9 @@ func (h *DeployHookHandler) Trigger(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if !containsString(deployed, branch) {
+				if h.branchPush(w, r, project, service, chi.URLParam(r, "token"), body, push) {
+					return
+				}
 				skip = fmt.Sprintf("no environment of %s/%s deploys branch %q", project, service, branch)
 			}
 		}
@@ -292,6 +309,9 @@ func hookSecretMatches(r *http.Request, token string, body []byte) bool {
 	if sig == "" {
 		sig = r.Header.Get("X-Gitea-Signature")
 	}
+	if sig == "" {
+		sig = r.Header.Get("X-Hub-Signature-256") // a GitHub repo webhook with a secret
+	}
 	got, err := hex.DecodeString(strings.TrimPrefix(sig, "sha256="))
 	if err != nil || len(got) == 0 {
 		return false
@@ -351,28 +371,82 @@ func pushEventName(r *http.Request) string {
 	return r.Header.Get("X-Gitlab-Event")
 }
 
+// hookPush is what a GitHub or GitLab push payload says.
+type hookPush struct {
+	branch, sha, pusher, message string
+	deleted                      bool
+}
+
 // parsePushHook reads a GitHub or GitLab push payload. skip is non-empty
-// when the event must not build, and says why.
-func parsePushHook(event string, body io.Reader) (branch, sha, skip string) {
+// when the event must not build, and says why; a branch delete is skipped
+// but still reported (deleted).
+func parsePushHook(event string, body []byte) (hookPush, string) {
 	if event != "push" && event != "Push Hook" {
-		return "", "", "event " + event + " ignored (only pushes build)"
+		return hookPush{}, "event " + event + " ignored (only pushes build)"
 	}
 	var p struct {
 		Ref     string `json:"ref"`
 		After   string `json:"after"`
 		Deleted bool   `json:"deleted"`
+		Pusher  struct {
+			Name string `json:"name"`
+		} `json:"pusher"`
+		UserUsername string `json:"user_username"` // GitLab
+		HeadCommit   struct {
+			Message string `json:"message"`
+		} `json:"head_commit"`
+		Commits []struct {
+			Message string `json:"message"`
+		} `json:"commits"`
 	}
-	if err := json.NewDecoder(body).Decode(&p); err != nil {
-		return "", "", "push payload is not JSON (set the webhook content type to application/json)"
+	if err := json.Unmarshal(body, &p); err != nil {
+		return hookPush{}, "push payload is not JSON (set the webhook content type to application/json)"
 	}
 	branch, ok := strings.CutPrefix(p.Ref, "refs/heads/")
 	if !ok || branch == "" {
-		return "", "", "ref " + p.Ref + " is not a branch"
+		return hookPush{}, "ref " + p.Ref + " is not a branch"
+	}
+	out := hookPush{branch: branch, sha: p.After, pusher: p.Pusher.Name, message: p.HeadCommit.Message}
+	if out.pusher == "" {
+		out.pusher = p.UserUsername
+	}
+	if out.message == "" && len(p.Commits) > 0 {
+		out.message = p.Commits[len(p.Commits)-1].Message
 	}
 	if p.Deleted || strings.Trim(p.After, "0") == "" {
-		return "", "", "branch " + branch + " was deleted"
+		out.deleted, out.sha = true, ""
+		return out, "branch " + branch + " was deleted"
 	}
-	return branch, p.After, ""
+	return out, ""
+}
+
+// branchPush hands a push to a branch the service doesn't deploy to the
+// project's branch environments (previews.branchEnvs). The hook URL alone
+// must not create environments, so the delivery has to be signed like a
+// pull request event. Reports whether it answered the request.
+func (h *DeployHookHandler) branchPush(w http.ResponseWriter, r *http.Request, project, service, token string, body []byte, push hookPush) bool {
+	if h.Previews == nil || !hookSecretMatches(r, token, body) {
+		return false
+	}
+	parent := h.BaseCtx
+	if parent == nil {
+		parent = context.Background()
+	}
+	var newForge func(string, string) (github.HookForge, error)
+	if r.Header.Get("X-Gitlab-Event") != "" {
+		newForge = gitforge.NewGitLabForge
+	}
+	err := h.Previews.DispatchHookBranchPush(parent, project, service, push.branch, push.sha, push.pusher, push.message, push.deleted, newForge)
+	if errors.Is(err, github.ErrHookSkipped) {
+		return false
+	}
+	if err != nil {
+		h.fail(w, "deploy hook branch environment", err)
+		return true
+	}
+	h.Logger.Info("deploy hook: branch environment queued", "project", project, "service", service, "branch", push.branch, "deleted", push.deleted)
+	writeJSON(w, http.StatusAccepted, map[string]any{"accepted": "branch environment", "branch": push.branch, "deleted": push.deleted})
+	return true
 }
 
 func containsString(list []string, want string) bool {
