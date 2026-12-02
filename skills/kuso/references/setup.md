@@ -67,7 +67,7 @@ Every command takes `-o json` except sessions (`shell`, `exec`, `db connect`) an
 {"ok": true, "command": "kuso build trigger", "message": "<the text>", "result": { "id": "…" }}
 ```
 
-where `result` is the API's answer (build id, run name, the one-time token of `token create`). Under `-o json` a failure prints one object to stderr and exits non-zero, and prompts are off, so pass `--yes` where a command asks:
+where `result` is the API's answer (build id, run name, the one-time token of `token create`). Under `-o json` a failure prints one object to stderr (compact unless stderr is a terminal) and exits non-zero, and prompts are off, so pass `--yes` where a command asks:
 
 ```json
 {"ok": false, "error": "addon shop/db already exists (409)", "code": "conflict", "status": 409, "requestId": "…"}
@@ -75,7 +75,7 @@ where `result` is the API's answer (build id, run name, the one-time token of `t
 
 `notes` holds what the command wrote to stderr. `run --follow` exits with the command's own code, also under `-o json`, where `result` carries `phase` and `exitCode`. Errors without an API answer have a code too: `network_error`, `timeout`, `command_failed`, or a rollout state.
 
-Codes: `not_found`, `conflict`, `bad_request`, `forbidden`, `unauthorized`, `rate_limited`, `internal`. Large lists say when they are cut: a line on stderr, or the `X-Kuso-Truncated` and `X-Kuso-Next-Offset`/`X-Kuso-Next-After` headers (`kuso api -i` shows them); page with `--limit`/`--offset`/`--after`.
+Codes by status: `bad_request` (400), `unauthorized`, `forbidden`, `not_found`, `method_not_allowed`, `conflict`, `gone`, `too_large`, `invalid` (422, the request is well formed but refused, such as a write in `db sql`), `rate_limited`, `unavailable` (503), `internal`. Some answers carry a finer code instead, such as `production_admin_required` or `db_unavailable`. Large lists say when they are cut: a line on stderr, or the `X-Kuso-Truncated` and `X-Kuso-Next-Offset`/`X-Kuso-Next-After` headers (`kuso api -i` shows them); page with `--limit`/`--offset`/`--after`.
 
 `status -o json` carries `name` (services) and `name` + `serviceName` (environments): the short names commands take. `metadata.name` is the resource name with its project prefix.
 

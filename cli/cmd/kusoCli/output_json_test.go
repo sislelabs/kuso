@@ -114,7 +114,8 @@ func TestNetworkErrorHasACode(t *testing.T) {
 	_, err := jsonRun(t, "run", "cancel", "p", "r1", "-o", "json")
 	var b strings.Builder
 	writeJSONError(&b, "x", err)
-	if !strings.Contains(b.String(), `"code": "network_error"`) {
+	// Compact off a terminal, like stdout: one line per error.
+	if !strings.Contains(b.String(), `"code":"network_error"`) || strings.Count(b.String(), "\n") != 1 {
 		t.Errorf("got %s", b.String())
 	}
 }
