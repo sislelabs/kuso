@@ -46,6 +46,7 @@ type ServiceChangesRequest struct {
 	EnvSet   []ServiceChangeEnvSet `json:"envSet,omitempty"`
 	EnvUnset []string              `json:"envUnset,omitempty"`
 	Patch    json.RawMessage       `json:"patch,omitempty"`
+	Force    bool                  `json:"force,omitempty"`
 	Message  string                `json:"message,omitempty"`
 }
 
