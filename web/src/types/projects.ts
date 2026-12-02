@@ -147,6 +147,10 @@ export interface KusoServiceSpec {
   // uptime: per-service opt-out and request path for the uptime check.
   // No path = the health check path, or "/".
   uptime?: { disabled?: boolean; path?: string };
+  // verify: the deploy check. window is how long a new version is watched
+  // ("2m" when unset); guard goes back on a regression; checks are GETs
+  // the new version must answer as expected.
+  verify?: { window?: string; guard?: boolean; checks?: VerifyCheck[] };
   // Ingress limits for this service; unset fields use the project's.
   requestLimits?: { maxConcurrent?: number; ratePerSecond?: number; burst?: number };
   // Remaining kube.KusoServiceSpec fields, so callers stop casting.
@@ -429,3 +433,12 @@ export interface KusoAddon {
 
 // Health rollup computed client-side from a project's services + envs.
 export type ProjectHealth = "healthy" | "building" | "failed" | "sleeping" | "empty";
+
+export interface VerifyCheck {
+  path: string;
+  // Expected status; 200 when unset.
+  status?: number;
+  // Text the first 64 KiB of the body must contain.
+  contains?: string;
+  timeoutSeconds?: number;
+}

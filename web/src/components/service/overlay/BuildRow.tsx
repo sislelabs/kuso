@@ -54,6 +54,7 @@ import {
 import { relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { BuildLogViewer } from "./BuildLogViewer";
+import { DeployCheckLine } from "./DeployCheckLine";
 import { actorLabel, CommitRef, CompareLink, Dot, LiveDuration } from "./deployParts";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Button } from "@/components/ui/button";
@@ -256,6 +257,7 @@ export function BuildRow({
           {b.promoteHold && (s === "running" || s === "pending") && (
             <p className="mt-1 text-xs text-[var(--warning)]">Promotion held: {b.promoteHold}</p>
           )}
+          <DeployCheckLine checks={b.deployChecks} env={env} />
           {s === "release-failed" && (
             <div className="mt-1.5 min-w-0 space-y-1">
               <p className="text-xs text-[var(--warning)]">
