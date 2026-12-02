@@ -19,7 +19,7 @@ func TestEverySpecFieldIsClassified(t *testing.T) {
 	}{
 		{kube.KusoServiceSpec{},
 			"Repo Runtime Dockerfile Command FromService EnvVars SharedEnvKeys SubscribedAddons Static Buildpacks BuildArgs PublicEnv Image Files Volumes Release Previews",
-			"Project DisplayName Internal PrivateEgress PlatformAPIEgress Stopped WatchPaths Port Domains Scale RequestLimits Sleep Healthcheck TCPLiveness Resources SecurityContext Placement Github SnapshotBeforeDeploy WaitForCI StrictBuildSecrets AutoDeployPaused Uptime"},
+			"Project DisplayName Internal PrivateEgress PlatformAPIEgress Stopped WatchPaths Port Domains Scale RequestLimits Sleep Healthcheck TCPLiveness Resources SecurityContext Placement Github SnapshotBeforeDeploy WaitForCI StrictBuildSecrets AutoDeployPaused Uptime Verify"},
 		{kube.KusoEnvironmentSpec{},
 			"Image EnvVars EnvFromSecrets PublicEnv Files Volumes Command Release",
 			// Branch: NewEnvExecFields and EnvGroupBranchExecFields.

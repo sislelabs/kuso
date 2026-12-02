@@ -14,6 +14,15 @@ package http
 // TestClientCoverage fails on a route missing here; the CLI and MCP tests
 // fail on a command or tool named here that doesn't exist.
 var clientCoverage = map[string]string{
+	"GET /api/capacity":                             "cli:capacity",
+	"GET /api/cost":                                 "cli:cost",
+	"GET /api/fixes":                                "cli:fix list",
+	"GET /api/needs":                                "cli:needs",
+	"POST /api/needs/{id}/dismiss":                  "cli:needs dismiss",
+	"DELETE /api/needs/{id}/dismiss":                "cli:needs restore",
+	"GET /api/projects/{project}/cost":              "cli:cost",
+	"POST /api/projects/{project}/fixes/{playbook}": "cli:fix",
+	"POST /api/projects/{project}/services/{service}/envs/{env}/domains/{host}/reissue": "cli:fix",
 	"POST /api/launch/plan": "cli:launch",
 	"GET /api/projects/{project}/services/{service}/deploy-checks":     "cli:service verdicts",
 	"GET /api/projects/{project}/services/{service}/fix-brief":         "cli:build why",
