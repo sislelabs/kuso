@@ -39,6 +39,7 @@ repository's authority and is not affected.
 | Deploy a picked image tag, another branch, a forced rollback or promotion | | | yes |
 | Run a backup, restore, export, tunnel, SQL | | | yes |
 | One-off runs, shell, reading secret values | | | yes |
+| Sandboxes in production, or with production's data | | | yes |
 
 | On another environment | Viewer | Editor | Project admin |
 |---|---|---|---|
@@ -48,6 +49,13 @@ repository's authority and is not affected.
 | Create an environment or env group with empty databases; delete one | | yes | yes |
 | Create one with a copy of another environment's data, or sharing production's addons | | | yes |
 | A branch no environment deploys, commands, files, one-off runs, shell | | | yes |
+| Sandboxes: create, run commands in, extend, delete | | yes | yes |
+
+Viewers can list sandboxes. An editor's sandbox gets only the databases kuso
+made for its environment; a project admin's also gets the environment's own
+secrets and variables. Production's addons and shared secrets reach a sandbox
+only when a project admin asks for them (`--allow-production-data`). See
+`skills/kuso/references/sandboxes.md`.
 
 A refusal answers 403 with the code `production_admin_required`, and names the
 command that makes the same change in another environment.
