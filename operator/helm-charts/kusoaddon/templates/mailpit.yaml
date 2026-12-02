@@ -20,7 +20,7 @@ metadata:
   labels:
     {{- include "kusoaddon.labels" . | nindent 4 }}
 spec:
-  replicas: 1
+  replicas: {{ if .Values.stopped }}0{{ else }}1{{ end }}
   selector:
     matchLabels:
       {{- include "kusoaddon.selectorLabels" . | nindent 6 }}

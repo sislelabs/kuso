@@ -313,6 +313,10 @@
             ],
             "type": "string"
           },
+          "stopped": {
+            "description": "Scales the addon's workloads to zero and suspends its backups; data and credentials are kept. Set while the addon is in the recycle bin.",
+            "type": "boolean"
+          },
           "storageSize": {
             "type": "string"
           },

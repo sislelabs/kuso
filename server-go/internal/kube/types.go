@@ -1322,6 +1322,10 @@ type KusoAddonSpec struct {
 	// Variant picks a single-node postgres image with an extension
 	// preinstalled: "pgvector" or "postgis". Create-time only.
 	Variant string `json:"variant,omitempty"`
+	// Stopped scales the addon's workloads to zero and suspends its
+	// backups, keeping its data and conn Secret. Set while the addon is in
+	// the recycle bin (internal/trash).
+	Stopped bool `json:"stopped,omitempty"`
 	// ProjectNetworkPolicy mirrors the project's networkPolicy.enabled.
 	// Only an explicit false skips the addon NetworkPolicies; the
 	// envisolation syncer keeps it in step.

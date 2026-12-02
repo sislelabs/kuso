@@ -290,6 +290,12 @@ spec:
                   description: >-
                     Single-node postgres with an extension preinstalled.
                     Set at create; the image digest is pinned in imagePin.
+                stopped:
+                  type: boolean
+                  description: >-
+                    Scales the addon's workloads to zero and suspends its
+                    backups; data and credentials are kept. Set while the
+                    addon is in the recycle bin.
                 resources:
                   type: object
                   x-kubernetes-preserve-unknown-fields: true
