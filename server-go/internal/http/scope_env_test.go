@@ -22,6 +22,7 @@ import (
 	kubefake "k8s.io/client-go/kubernetes/fake"
 
 	"kuso/server/internal/addons"
+	"kuso/server/internal/audit"
 	"kuso/server/internal/auth"
 	"kuso/server/internal/builds"
 	"kuso/server/internal/crons"
@@ -239,8 +240,12 @@ func newEnvScopeRigDB(t *testing.T, d *db.DB) *envScopeRig {
 		}
 		as.RecordRevision = ps.RecordRevision
 	}
+	var aud *audit.Service
+	if d.DB != nil {
+		aud = audit.New(t.Context(), d)
+	}
 	h := NewRouter(Deps{
-		DB: d, LogDB: &db.LogDB{}, Issuer: iss, Kube: kc, Namespace: "kuso",
+		DB: d, LogDB: &db.LogDB{}, Issuer: iss, Kube: kc, Namespace: "kuso", Audit: aud,
 		Projects: ps, Secrets: ss, Builds: builds.New(kc, "kuso"),
 		Spec: &spec.Reconciler{Projects: ps, Addons: as, Crons: cr, Secrets: ss},
 		Logs: logs.New(kc, "kuso"), Addons: as, Crons: cr,

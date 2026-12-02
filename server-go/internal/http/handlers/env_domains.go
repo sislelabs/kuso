@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	apiv1 "github.com/sislelabs/kuso/api/apiv1"
 
+	"kuso/server/internal/audit"
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/projects"
@@ -153,10 +155,11 @@ func (h *ProjectsHandler) SetEnvScopedVar(w http.ResponseWriter, r *http.Request
 	if wire.SecretRef != nil {
 		req.SecretRef = &projects.SetEnvVarSecretRefBody{Name: wire.SecretRef.Name, Key: wire.SecretRef.Key}
 	}
-	if _, err := h.Svc.SetEnvScopedVar(ctx, project, service, env, chi.URLParam(r, "name"), req); err != nil {
+	if _, err := h.Svc.SetEnvScopedVar(ctx, project, service, env, name, req); err != nil {
 		h.fail(w, "set env-scoped var", err)
 		return
 	}
+	h.auditEnvVar(ctx, "service.env.set", project, service, env, name)
 	// Don't echo the full env CR back: it carries every env-var override
 	// VALUE in plaintext, and an editor who lacks secrets:read must not
 	// see values (the read-secret-values boundary is admin-only). Respond
@@ -164,18 +167,42 @@ func (h *ProjectsHandler) SetEnvScopedVar(w http.ResponseWriter, r *http.Request
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// auditEnvVar records a change of one environment's variable, by name only.
+func (h *ProjectsHandler) auditEnvVar(ctx context.Context, action, project, service, env, name string) {
+	if h.Audit == nil {
+		return
+	}
+	verb := map[string]string{"service.env.set": "set", "service.env.unset": "removed"}[action]
+	h.Audit.Log(ctx, audit.Entry{
+		User:     auditUser(ctx),
+		Severity: "info",
+		Action:   action,
+		Pipeline: project,
+		App:      service,
+		Phase:    env,
+		Resource: "kusoenvironment",
+		Message:  fmt.Sprintf("%s %s on environment %s", verb, name, env),
+	})
+}
+
 // DELETE /api/projects/{project}/services/{service}/envs/{env}/env-vars/{name}
 func (h *ProjectsHandler) UnsetEnvScopedVar(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := projectCtx(r)
 	defer cancel()
 	project := chi.URLParam(r, "project")
+	service, env := envGroupTarget(ctx, h.Kube, h.Namespace, project, chi.URLParam(r, "service"), chi.URLParam(r, "env"))
+	if !requireEnvScope(ctx, w, project, serviceEnvTarget(h.Kube, h.Namespace, project, service, env)) {
+		return
+	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
 		return
 	}
-	if _, err := h.Svc.UnsetEnvScopedVar(ctx, project, chi.URLParam(r, "service"), chi.URLParam(r, "env"), chi.URLParam(r, "name")); err != nil {
+	name := chi.URLParam(r, "name")
+	if _, err := h.Svc.UnsetEnvScopedVar(ctx, project, service, env, name); err != nil {
 		h.fail(w, "unset env-scoped var", err)
 		return
 	}
+	h.auditEnvVar(ctx, "service.env.unset", project, service, env, name)
 	// Don't echo the full env CR back: it carries every env-var override
 	// VALUE in plaintext, and an editor who lacks secrets:read must not see
 	// values (the read-secret-values boundary is admin-only). Respond 204
