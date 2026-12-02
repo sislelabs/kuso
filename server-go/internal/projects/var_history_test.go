@@ -23,7 +23,7 @@ import (
 
 func secretValues(t *testing.T, s *Service) map[string]string {
 	t.Helper()
-	return s.readSecretData(context.Background(), "kuso", "alpha-web-secrets")
+	return s.readSecretData(context.Background(), "kuso", "alpha", "alpha-web-secrets")
 }
 
 func specValues(t *testing.T, s *Service) map[string]string {

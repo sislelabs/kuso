@@ -98,7 +98,7 @@ func (s *Service) SharedEnvValues(ctx context.Context, project string, keys []st
 	names := kube.SharedSecretNames(project)
 	data := make([]map[string]string, len(names))
 	for i, name := range names {
-		data[i] = s.readSecretData(ctx, ns, name)
+		data[i] = s.readSecretData(ctx, ns, project, name)
 	}
 	out := make(map[string]string, len(keys))
 	for _, k := range keys {

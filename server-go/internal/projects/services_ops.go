@@ -1758,8 +1758,8 @@ func (s *Service) deleteServiceWith(ctx context.Context, project, service string
 			if inUse {
 				continue
 			}
-			if derr := s.Kube.Clientset.CoreV1().Secrets(ns).Delete(ctx, tok, metav1.DeleteOptions{}); derr != nil && !apierrors.IsNotFound(derr) && firstErr == nil {
-				firstErr = fmt.Errorf("delete repo token secret %s: %w", tok, derr)
+			if derr := s.Kube.DeleteOwnedSecret(ctx, ns, project, tok); derr != nil && firstErr == nil {
+				firstErr = fmt.Errorf("delete repo token: %w", derr)
 			}
 		}
 	}
@@ -1853,9 +1853,9 @@ func (s *Service) getEnv(ctx context.Context, project, service string, reveal bo
 	if reveal {
 		if ns, err = s.namespaceFor(ctx, project); err == nil {
 			// Pre-read the managed secret once for the managed-secret rows.
-			managed = s.readSecretData(ctx, ns, kube.ServiceSecretName(project, service))
+			managed = s.readSecretData(ctx, ns, project, kube.ServiceSecretName(project, service))
 			for secretName := range addonSecrets {
-				addonData[secretName] = s.readSecretData(ctx, ns, secretName)
+				addonData[secretName] = s.readSecretData(ctx, ns, project, secretName)
 			}
 		}
 	}
@@ -1887,7 +1887,7 @@ func (s *Service) getEnv(ctx context.Context, project, service string, reveal bo
 			// secretKeyRef (addon/shared wiring): resolve the referenced
 			// Secret + key to its real value.
 			if skr := secretKeyRefOf(e); skr != nil && skr.name != "" && skr.key != "" {
-				if data := s.readSecretData(ctx, ns, skr.name); data != nil {
+				if data := s.readSecretData(ctx, ns, project, skr.name); data != nil {
 					ev.Value = data[skr.key]
 				}
 			}
@@ -1901,14 +1901,21 @@ func (s *Service) getEnv(ctx context.Context, project, service string, reveal bo
 
 // readSecretData reads a Secret's data as string values, or nil on any
 // error (missing secret, no client). Best-effort — reveal degrades to a
-// blank value rather than failing the whole list.
-func (s *Service) readSecretData(ctx context.Context, ns, name string) map[string]string {
+// blank value rather than failing the whole list. A name kuso derived for
+// project ("<project>-…") that holds another project's Secret is a name
+// collision in the home namespace, and reads as missing.
+func (s *Service) readSecretData(ctx context.Context, ns, project, name string) map[string]string {
 	if s.Kube == nil || s.Kube.Clientset == nil || ns == "" || name == "" {
 		return nil
 	}
 	sec, err := s.Kube.Clientset.CoreV1().Secrets(ns).Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
 		return nil
+	}
+	if strings.HasPrefix(name, project+"-") {
+		if _, err := s.Kube.GetOwnedSecret(ctx, ns, project, name); err != nil {
+			return nil
+		}
 	}
 	out := make(map[string]string, len(sec.Data))
 	for k, v := range sec.Data {
@@ -3905,9 +3912,8 @@ func (s *Service) deleteRepoTokenSecret(ctx context.Context, ns, project, servic
 	if s.Kube.Clientset == nil {
 		return nil
 	}
-	name := repoTokenSecretName(project, service)
-	if err := s.Kube.Clientset.CoreV1().Secrets(ns).Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
-		return fmt.Errorf("delete repo token secret %s: %w", name, err)
+	if err := s.Kube.DeleteOwnedSecret(ctx, ns, project, repoTokenSecretName(project, service)); err != nil {
+		return fmt.Errorf("delete repo token: %w", err)
 	}
 	return nil
 }
@@ -3916,9 +3922,8 @@ func (s *Service) deleteDeployHookSecret(ctx context.Context, ns, project, servi
 	if s.Kube.Clientset == nil {
 		return nil
 	}
-	name := builds.DeployHookSecretName(project, service)
-	if err := s.Kube.Clientset.CoreV1().Secrets(ns).Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
-		return fmt.Errorf("delete deploy hook secret %s: %w", name, err)
+	if err := s.Kube.DeleteOwnedSecret(ctx, ns, project, builds.DeployHookSecretName(project, service)); err != nil {
+		return fmt.Errorf("delete deploy hook: %w", err)
 	}
 	return nil
 }
@@ -3952,6 +3957,14 @@ func (s *Service) storeRepoToken(ctx context.Context, project, service, token st
 	}
 	_, err = s.Kube.Clientset.CoreV1().Secrets(ns).Create(ctx, sec, metav1.CreateOptions{})
 	if apierrors.IsAlreadyExists(err) {
+		cur, gerr := s.Kube.GetOwnedSecret(ctx, ns, project, name)
+		if errors.Is(gerr, kube.ErrNotOwned) {
+			return "", fmt.Errorf("%w: secret %s belongs to another project", ErrConflict, name)
+		}
+		if gerr != nil {
+			return "", fmt.Errorf("read repo token secret %s/%s: %w", ns, name, gerr)
+		}
+		sec.ResourceVersion = cur.ResourceVersion
 		_, uerr := s.Kube.Clientset.CoreV1().Secrets(ns).Update(ctx, sec, metav1.UpdateOptions{})
 		if uerr != nil {
 			return "", fmt.Errorf("update repo token secret %s/%s: %w", ns, name, uerr)

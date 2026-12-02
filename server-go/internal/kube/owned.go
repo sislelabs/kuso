@@ -89,6 +89,24 @@ func (c *Client) GetOwnedEnv(ctx context.Context, namespace, project, serviceFQN
 	return env, nil
 }
 
+// DeleteOwnedSecret deletes the Secret named name when GetOwnedSecret says
+// it is project's. Missing or another project's is not an error: there is
+// nothing of project's to delete.
+func (c *Client) DeleteOwnedSecret(ctx context.Context, namespace, project, name string) error {
+	sec, err := c.GetOwnedSecret(ctx, namespace, project, name)
+	if apierrors.IsNotFound(err) || errors.Is(err, ErrNotOwned) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	err = c.Clientset.CoreV1().Secrets(namespace).Delete(ctx, name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &sec.UID}})
+	if err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("delete secret %s: %w", name, err)
+	}
+	return nil
+}
+
 // GetOwnedSecret fetches the Secret named name (live, not from the cache)
 // and verifies it doesn't belong to another project. Missing → the
 // apiserver NotFound; foreign → ErrNotOwned.

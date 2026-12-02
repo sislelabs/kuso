@@ -552,7 +552,7 @@ func (s *Service) GetEnvScoped(ctx context.Context, project, service, envName st
 		ev := EnvVar{Name: e.Name, Value: e.Value, ValueFrom: e.ValueFrom}
 		if reveal {
 			if skr := secretKeyRefOf(e); skr != nil {
-				ev.Value = s.readSecretData(ctx, ns, skr.name)[skr.key]
+				ev.Value = s.readSecretData(ctx, ns, project, skr.name)[skr.key]
 			}
 		}
 		out = append(out, ev)

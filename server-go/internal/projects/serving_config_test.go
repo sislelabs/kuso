@@ -196,7 +196,7 @@ func servingState3(t *testing.T, s *Service) (svc kube.KusoServiceSpec, env kube
 	if err != nil {
 		t.Fatal(err)
 	}
-	return kube.ServiceConfigOf(sv.Spec), envConfigOf(e.Spec), s.readSecretData(ctx, "kuso", "alpha-web-secrets")
+	return kube.ServiceConfigOf(sv.Spec), envConfigOf(e.Spec), s.readSecretData(ctx, "kuso", "alpha", "alpha-web-secrets")
 }
 
 func revertServing(t *testing.T, s *Service) *ServingRevert {
@@ -635,7 +635,7 @@ func TestServingRevertOfALaterEnvironment(t *testing.T) {
 	if _, err := s.ApplyServingRevert(ctx, "alpha", "web", "qa", plan.Token); err != nil {
 		t.Fatal(err)
 	}
-	if got := s.readSecretData(ctx, "kuso", "alpha-web-secrets")["TOKEN"]; got != "two" {
+	if got := s.readSecretData(ctx, "kuso", "alpha", "alpha-web-secrets")["TOKEN"]; got != "two" {
 		t.Errorf("TOKEN = %q, want what qa served", got)
 	}
 }
