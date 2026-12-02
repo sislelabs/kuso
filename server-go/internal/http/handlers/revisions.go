@@ -39,20 +39,32 @@ const revisionSlack = time.Minute
 // project, and whoever re-creates the name becomes its admin; without
 // this they'd read (and revert to) the previous owner's snapshots.
 func (h *ProjectsHandler) revisionVisible(ctx context.Context, rev *db.Revision) (bool, error) {
-	if claims, ok := auth.ClaimsFromContext(ctx); ok && auth.Has(claims.Permissions, auth.PermSettingsAdmin) {
-		return true, nil
-	}
-	if h.Svc == nil {
-		return true, nil
-	}
-	p, err := h.Svc.Get(ctx, rev.Project)
-	if errors.Is(err, projects.ErrNotFound) {
-		return false, nil
-	}
+	visible, err := h.revisionsVisible(ctx, rev.Project)
 	if err != nil {
 		return false, err
 	}
-	return !rev.CreatedAt.Before(p.CreationTimestamp.Add(-revisionSlack)), nil
+	return visible(rev), nil
+}
+
+// revisionsVisible is revisionVisible for any number of one project's
+// revisions, reading the project once.
+func (h *ProjectsHandler) revisionsVisible(ctx context.Context, project string) (func(*db.Revision) bool, error) {
+	all := func(*db.Revision) bool { return true }
+	if claims, ok := auth.ClaimsFromContext(ctx); ok && auth.Has(claims.Permissions, auth.PermSettingsAdmin) {
+		return all, nil
+	}
+	if h.Svc == nil {
+		return all, nil
+	}
+	p, err := h.Svc.Get(ctx, project)
+	if errors.Is(err, projects.ErrNotFound) {
+		return func(*db.Revision) bool { return false }, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	cutoff := p.CreationTimestamp.Add(-revisionSlack)
+	return func(rev *db.Revision) bool { return !rev.CreatedAt.Before(cutoff) }, nil
 }
 
 // ListRevisions returns the most recent revisions for one CR.
@@ -92,14 +104,14 @@ func (h *ProjectsHandler) ListRevisions(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
+	isVisible, verr := h.revisionsVisible(ctx, project)
+	if verr != nil {
+		h.fail(w, "list revisions", verr)
+		return
+	}
 	visible := out[:0]
 	for i := range out {
-		ok, verr := h.revisionVisible(ctx, &out[i])
-		if verr != nil {
-			h.fail(w, "list revisions", verr)
-			return
-		}
-		if ok {
+		if isVisible(&out[i]) {
 			visible = append(visible, out[i])
 		}
 	}
