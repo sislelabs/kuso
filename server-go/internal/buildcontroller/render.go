@@ -1,6 +1,8 @@
 package buildcontroller
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"kuso/server/internal/buildkittls"
 	"regexp"
@@ -1300,6 +1302,91 @@ func cacheMountNamespace(b *kube.KusoBuild) string {
 	return ns
 }
 
+// secretMountScope names where this build's secrets come from. BuildKit
+// caches a RUN by the ids of the secrets it mounts, not their values, and
+// the daemon is shared by projects, environments and previews, so a RUN
+// --mount=type=secret of another scope (same base, same command) would be
+// served from the cache with the output its secret produced (ISO-1).
+// secretScopeScript adds a mount of this id to every such RUN. Builds whose
+// secrets come from the same env share it; no value is part of it.
+func secretMountScope(b *kube.KusoBuild) string {
+	h := sha256.New()
+	fmt.Fprintf(h, "%s\n%s\n%s\n", cacheMountNamespace(b), b.Annotations[builds.AnnTargetEnv], b.Spec.Branch)
+	for _, k := range sortedBuildEnvKeys(b) {
+		v := b.Spec.BuildEnv[k]
+		if !builds.IsBuildEnvSecretRef(v) {
+			v = "literal"
+		}
+		fmt.Fprintf(h, "%s=%s\n", k, v)
+	}
+	return "kuso-scope-" + hex.EncodeToString(h.Sum(nil))[:16]
+}
+
+// secretScopeScript writes a copy of the Dockerfile in which every RUN that
+// mounts a secret also mounts KUSO_SECRET_SCOPE (an optional secret nobody
+// provides), which puts the scope into that step's cache key. Heredoc
+// bodies are skipped. A RUN it doesn't recognise keeps its own mounts and
+// builds as before. Sets DFDIR/DFNAME for buildctl.
+const secretScopeScript = `
+DFDIR="$CTX"
+DFNAME="$DF"
+if [ -n "${KUSO_SECRET_SCOPE:-}" ] && [ -f "$CTX/$DF" ] && grep -qi 'type=secret' "$CTX/$DF"; then
+  mkdir -p /tmp/kuso-df
+  awk -v m="--mount=type=secret,id=${KUSO_SECRET_SCOPE},required=false,target=/run/secrets/${KUSO_SECRET_SCOPE}" '
+    function flush(   i, t) {
+      t = ""
+      for (i = 1; i <= n; i++) t = t "\n" buf[i]
+      if (tolower(t) ~ /type=secret/ && match(buf[1], /^[ \t]*[Rr][Uu][Nn]/)) {
+        buf[1] = substr(buf[1], 1, RLENGTH) " " m substr(buf[1], RLENGTH + 1)
+      }
+      for (i = 1; i <= n; i++) print buf[i]
+      if (match(t, /<<-?["'"'"']?[A-Za-z_][A-Za-z0-9_]*/)) {
+        hd = substr(t, RSTART + 2, RLENGTH - 2)
+        sub(/^-/, "", hd); gsub(/["'"'"']/, "", hd)
+      }
+      n = 0; inrun = 0
+    }
+    function continued(s) {
+      sub(/[ \t]+$/, "", s)
+      return substr(s, length(s), 1) == esc
+    }
+    BEGIN { esc = "\\"; hd = ""; n = 0; inrun = 0; top = 1 }
+    {
+      if (top && $0 ~ /^#[ \t]*[Ee][Ss][Cc][Aa][Pp][Ee][ \t]*=[ \t]*` + "`" + `/) esc = "` + "`" + `"
+      if ($0 !~ /^#/) top = 0
+      if (hd != "") {
+        print
+        line = $0; sub(/^[ \t]+/, "", line)
+        if (line == hd) hd = ""
+        next
+      }
+      if (inrun) {
+        buf[++n] = $0
+        if ($0 ~ /^[ \t]*#/ || $0 ~ /^[ \t]*$/ || continued($0)) next
+        flush(); next
+      }
+      if ($0 ~ /^[ \t]*[Rr][Uu][Nn]([ \t]|$)/) {
+        buf[++n] = $0; inrun = 1
+        if (continued($0)) next
+        flush(); next
+      }
+      print
+      if (match($0, /^[ \t]*[A-Za-z]+[ \t].*<<-?["'"'"']?[A-Za-z_][A-Za-z0-9_]*/)) {
+        match($0, /<<-?["'"'"']?[A-Za-z_][A-Za-z0-9_]*/)
+        hd = substr($0, RSTART + 2, RLENGTH - 2)
+        sub(/^-/, "", hd); gsub(/["'"'"']/, "", hd)
+      }
+    }
+    END { if (n) flush() }
+  ' "$CTX/$DF" > /tmp/kuso-df/Dockerfile
+  if [ -f "$CTX/$DF.dockerignore" ]; then
+    cp "$CTX/$DF.dockerignore" /tmp/kuso-df/Dockerfile.dockerignore
+  fi
+  DFDIR=/tmp/kuso-df
+  DFNAME=Dockerfile
+fi
+`
+
 // renderBuildkitContainer is the buildkit thin-client. Talks to the
 // project's kuso-buildkitd daemon (buildkitHost) over TCP. The actual build
 // happens in the daemon; this container just uploads the workspace
@@ -1440,7 +1527,7 @@ else
   fi
   set -- "$@" --opt cmdline=dockerfile.v0
 fi
-
+` + secretScopeScript + `
 printf '%s' "$KUSO_SOURCE_POLICY" > /tmp/kuso-source-policy.json
 set -- "$@" --source-policy-file /tmp/kuso-source-policy.json
 
@@ -1488,8 +1575,8 @@ if [ "${DRY_RUN:-0}" = "1" ]; then
     build \
     --frontend dockerfile.v0 \
     --local context="$CTX" \
-    --local dockerfile="$CTX" \
-    --opt filename="$DF" \
+    --local dockerfile="$DFDIR" \
+    --opt filename="$DFNAME" \
     "$@" \
     --output type=image,name="$IMAGE",push=false,oci-mediatypes=false,registry.insecure=$INSECURE \
     --import-cache type=registry,ref="$CACHE",registry.insecure=$INSECURE \
@@ -1504,8 +1591,8 @@ fi
   build \
   --frontend dockerfile.v0 \
   --local context="$CTX" \
-  --local dockerfile="$CTX" \
-  --opt filename="$DF" \
+  --local dockerfile="$DFDIR" \
+  --opt filename="$DFNAME" \
   "$@" \
   --output type=image,name="$IMAGE",push=true,oci-mediatypes=false,registry.insecure=$INSECURE \
   --import-cache type=registry,ref="$CACHE",registry.insecure=$INSECURE \
@@ -1566,6 +1653,7 @@ exit "$RC"
 		{Name: "DRY_RUN", Value: dryRun},
 		{Name: "CACHE_EXPORT", Value: cacheExport(b)},
 		{Name: "CACHE_MOUNT_NS", Value: cacheMountNamespace(b)},
+		{Name: "KUSO_SECRET_SCOPE", Value: secretMountScope(b)},
 	}
 	envs = append(envs, foreignImageCheckEnv(b)...)
 	if hasAuthSecret(b) {
