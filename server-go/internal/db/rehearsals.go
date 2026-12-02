@@ -33,18 +33,19 @@ type RehearsalLock struct {
 	HeldSeconds int `json:"heldSeconds"`
 }
 
-// RehearsalCopy pairs a production addon with its throwaway copy.
+// RehearsalCopy pairs a production addon with its throwaway copy (short
+// names).
 type RehearsalCopy struct {
 	Source string `json:"source"`
 	Copy   string `json:"copy"`
+	// Method is how the data got there: "point-in-time" or "dump".
+	Method   string     `json:"method,omitempty"`
+	DataAsOf *time.Time `json:"dataAsOf,omitempty"`
 }
 
 // RehearsalResult is the evidence a rehearsal collects.
 type RehearsalResult struct {
-	// Method is how the copy was made: "point-in-time" or "dump".
-	Method   string          `json:"method,omitempty"`
-	DataAsOf *time.Time      `json:"dataAsOf,omitempty"`
-	Copies   []RehearsalCopy `json:"copies,omitempty"`
+	Copies []RehearsalCopy `json:"copies,omitempty"`
 	// NotMounted are production addons the hook ran without, so it could
 	// not write to them.
 	NotMounted []string        `json:"notMounted,omitempty"`
