@@ -204,9 +204,12 @@ func envMatches(svc, group, project string, services, groups []string) bool {
 	if len(services) == 0 {
 		return true
 	}
+	// A name given with the project's prefix, or one that starts like the
+	// project (ux6-app-staging in ux6-app).
 	return slices.ContainsFunc(services, func(s string) bool {
-		s = stripPrefix(s, project+"-")
-		return svc == s || svc == s+"-"+group
+		return slices.ContainsFunc([]string{s, stripPrefix(s, project+"-")}, func(s string) bool {
+			return svc == s || svc == s+"-"+group
+		})
 	})
 }
 

@@ -411,9 +411,10 @@ func errorsWindow(project, service, since, env string, sinceDeploy bool) (string
 	if err := json.Unmarshal(resp.Body(), &envs); err != nil {
 		return "", "", fmt.Errorf("decode environments: %w", err)
 	}
-	fq := project + "-" + stripPrefix(service, project+"-")
+	// The service as given, or given with the project's prefix.
+	fqs := []string{project + "-" + service, project + "-" + stripPrefix(service, project+"-")}
 	for _, e := range envs {
-		if asString(mapAt(e, "spec")["service"]) != fq || envGroupOf(e) != group {
+		if !slices.Contains(fqs, asString(mapAt(e, "spec")["service"])) || envGroupOf(e) != group {
 			continue
 		}
 		at, ok := envDeployedAt(e)
