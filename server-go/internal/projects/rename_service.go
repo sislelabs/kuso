@@ -88,6 +88,8 @@ type rename struct {
 	otherSecrets              map[string]string // variable Secrets of other services
 	madeSecrets, madeEnvs     []metav1.ObjectMeta
 	madeTarget, pastTheSwitch bool
+	// switchTried: the old service may be marked, even if the call failed.
+	switchTried bool
 }
 
 // RenameService moves a service and its non-preview envs to another name.
@@ -154,7 +156,9 @@ func (s *Service) RenameService(ctx context.Context, project, oldName, newName s
 	}
 	created, err := r.run(ctx, st)
 	if err != nil && !r.pastTheSwitch {
-		r.undo(ctx)
+		if !r.undo(ctx) {
+			return nil, fmt.Errorf("%w; part of the copy under %s is left: it is removed within a few minutes, or ask for the rename again to finish it", err, newName)
+		}
 		return nil, err
 	}
 	recordRename(ctx, rev, project, oldName, newName)
@@ -253,7 +257,7 @@ func (r *rename) claim(ctx context.Context, st *renameState) error {
 		if cur.Annotations[annRenamedFrom] != r.oldN || cur.Spec.Project != r.project || cur.DeletionTimestamp != nil {
 			return taken
 		}
-		if at, perr := time.Parse(time.RFC3339, cur.Annotations[annRenameClaim]); perr == nil && time.Since(at) < renameClaimTTL && !addonop.ProcessGone(ctx, s.Kube.Clientset, cur.Annotations[annRenameClaimBy]) {
+		if s.renameClaimHeld(ctx, cur) {
 			return fmt.Errorf("%w: %s is being renamed to %s right now", ErrConflict, r.oldN, r.newN)
 		}
 		seen := cur.ResourceVersion
@@ -624,24 +628,31 @@ func (r *rename) switchOver(ctx context.Context, st *renameState) error {
 	if st.svc.Annotations[kube.AnnotationRenamedTo] == r.newN {
 		return nil
 	}
+	r.switchTried = true
 	return r.s.Kube.MarkServiceRenamed(ctx, r.ns, st.svc, r.newN)
 }
 
-// undo removes what this call made. Never by name alone.
-func (r *rename) undo(ctx context.Context) {
+// undo removes what this call made, never by name alone, and reports whether
+// nothing is left. What it can't remove keeps the target's claim, which
+// RunRenameRepair takes up once it has run out.
+func (r *rename) undo(ctx context.Context) bool {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
+	clean := true
 	warn := func(what, name string, err error) {
 		if err != nil && !apierrors.IsNotFound(err) && !apierrors.IsConflict(err) {
+			clean = false
 			slog.WarnContext(ctx, "rename: undo left something behind", what, name, "err", err)
 		}
 	}
-	// A round that failed after the switch was made must leave a service
-	// that can be edited again.
-	_, err := r.s.Kube.ClearServiceRenamed(ctx, r.ns, serviceCRName(r.project, r.oldN), r.newN)
-	if err != nil && !apierrors.IsNotFound(err) {
+	keepTarget := false
+	// A switch that may have landed must be taken back first: without the
+	// target the old service could not be edited, and only a rename to the
+	// same name would free it.
+	if r.switchTried {
+		_, err := r.s.Kube.ClearServiceRenamed(ctx, r.ns, serviceCRName(r.project, r.oldN), r.newN)
 		warn("service", r.oldN, err)
-		return
+		keepTarget = err != nil && !apierrors.IsNotFound(err)
 	}
 	for _, m := range r.madeEnvs {
 		warn("env", m.Name, r.s.Kube.Dynamic.Resource(kube.GVREnvironments).Namespace(r.ns).
@@ -651,10 +662,11 @@ func (r *rename) undo(ctx context.Context) {
 		warn("secret", m.Name, r.s.Kube.Clientset.CoreV1().Secrets(r.ns).
 			Delete(ctx, m.Name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &m.UID}}))
 	}
-	if r.madeTarget {
+	if r.madeTarget && !keepTarget {
 		warn("service", r.newN, r.s.Kube.Dynamic.Resource(kube.GVRServices).Namespace(r.ns).
 			Delete(ctx, r.target.Name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &r.target.UID}}))
 	}
+	return clean && !keepTarget
 }
 
 // removeOld deletes the old side, re-copying whatever moved since st.
