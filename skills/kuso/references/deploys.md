@@ -51,15 +51,17 @@ Job naming: `<env-name>-release-<short-image-tag>`. Re-deploying the same tag is
 
 To clear the hook: `kuso project service set <p> <svc> --release-clear`.
 
-## GitHub commit statuses and wait-for-CI
+## Commit statuses and wait-for-CI
 
 Every build of a real commit on a GitHub repo posts a commit status: context `kuso/<service>`, or `kuso/<service> (<env>)` for a non-production env or PR preview. It goes `pending` (queued / waiting for CI / building), then `success` when deployed, `failure` on a build, release-hook or CI failure, and `error` when cancelled or superseded. The status links to the service's Deployments tab. This needs the GitHub App's **Commit statuses: write** and **Checks: read** permissions. Installs made before these were added must accept the new permissions on GitHub first. Until then, statuses fail quietly (server log only).
+
+A GitLab repo gets the same statuses (as external jobs) when the service stores a project, group or personal access token with the `api` scope. A deploy token can clone but not post, so it gets none.
 
 ```bash
 kuso project service set <p> <svc> --wait-for-ci on    # kuso.yml: services[].waitForCI: true
 ```
 
-With `waitForCI` on, builds from a push or PR preview are created **queued** and don't start until every check run and commit status on the commit is green. kuso's own `kuso/*` statuses don't count. A red check cancels the build with `CI failed: <check>`. CI still running after 60 minutes (`KUSO_CI_GATE_TIMEOUT`) also cancels it. A commit that reports no checks within 3 minutes builds anyway. Manual `kuso build trigger` is never held. `kuso build list` shows a held build as queued with the message "waiting for GitHub CI checks to pass".
+With `waitForCI` on, builds from a push or PR preview are created **queued** and don't start until every check run and commit status on the commit is green. kuso's own `kuso/*` statuses don't count. A red check cancels the build with `CI failed: <check>`. CI still running after 60 minutes (`KUSO_CI_GATE_TIMEOUT`) also cancels it. A commit that reports no checks within 3 minutes builds anyway. On GitLab the gate reads the commit's pipeline jobs and external statuses with the stored token; `allow_failure` jobs and manual jobs don't hold it, and a token without API access skips the gate. Manual `kuso build trigger` is never held. `kuso build list` shows a held build as queued with the message "waiting for GitHub CI checks to pass".
 
 ## Knowing a deploy is live
 
@@ -82,6 +84,24 @@ With `waitForCI` on, builds from a push or PR preview are created **queued** and
   in `previewEnvVars`.
 - Only production services get previews. Env-group clones (`api-qa` from
   `kuso env-group create <p> qa`) never do.
+- **Which services**: a service with watch paths gets a preview only when the
+  PR changes a file they match (checked against the whole PR, every push).
+  When the host can't list the files in full, every service gets one. A
+  service without a preview keeps its staging host in the others' env vars.
+- **Gates** (opt-in): `kuso project update <p> --previews-skip-drafts on` (a
+  draft gets its preview when marked ready) and `--previews-require-label
+  preview` (adding the label deploys one). kuso.yml: `previews: {skipDrafts,
+  requireLabel}`. A preview that already exists keeps running either way.
+- **GitLab, Gitea, Forgejo**: no App; use the service's deploy hook
+  (`kuso service deploy-hook <p> <svc> --enable`). Add it as the repo webhook
+  with push and merge/pull request events, and set the webhook's secret
+  token (GitLab) or secret (Gitea, Forgejo) to the hook URL's last segment.
+  kuso re-reads each request from the host API with the service's stored
+  token before building, so the token needs API read access. Fork requests
+  get a preview only when the author can push to the repo (GitLab Developer,
+  Gitea collaborator) or the project allows fork previews. Statuses and the
+  reviewer comment go back to the merge request. Gitea and Forgejo get
+  previews and request statuses but no build statuses or wait-for-CI.
 - **Preview host base**: `kuso project update <p> --previews-domain <base>` makes
   preview hosts `<svc>-pr-N.<base>` (e.g. `frontend-pr-35.tickero.bg`) instead of
   the cluster base. Needs wildcard DNS for `*.<base>`.

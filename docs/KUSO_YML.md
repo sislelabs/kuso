@@ -33,6 +33,7 @@ A push is held to tighter rules than `kuso apply`, because whoever can push to t
 | `prune` | bool | Default `false`. See above. |
 | `requestLimits` | `{maxConcurrent, ratePerSecond, burst}` | Project default for its services' [ingress limits](#ingress-limits). Leave the block out to keep whatever is set in the UI or CLI. |
 | `uptime` | `{disabled}` | `disabled: true` turns uptime checks off for the whole project. Leave the block out to keep whatever is set in the UI or CLI. |
+| `previews` | `{skipDrafts, requireLabel}` | Pull request preview gates. `skipDrafts: true` gives a draft no preview until it is marked ready; `requireLabel: <label>` previews only pull requests with that label. Turning previews on stays a UI/CLI setting. Leave the block out to keep whatever is set in the UI or CLI. |
 | `services` | list | See [Services](#services). |
 | `addons` | list | See [Addons](#addons). |
 | `crons` | list | Project crons only. See [Crons](#crons). |
@@ -57,7 +58,7 @@ A push is held to tighter rules than `kuso apply`, because whoever can push to t
 | `snapshotBeforeDeploy` | bool | Back up the service's Postgres addons before its release hook runs. Left out = keep. |
 | `crons` | list | [Service crons](#service-crons). Left out = keep. |
 | `platformApiEgress` | bool | Let pods call the kuso API over in-cluster DNS. |
-| `waitForCI` | bool | Hold push/preview builds until the commit's GitHub checks are green. |
+| `waitForCI` | bool | Hold push/preview builds until the commit's GitHub checks (or, for a GitLab repo with a stored API token, its pipeline jobs) are green. |
 | `uptime` | object | Uptime check settings: `disabled` (bool) opts the service out, `path` (string) is the path the check requests. Leave the block out to keep whatever is set in the UI or CLI. |
 | `command` | list of strings | Replaces the image's ENTRYPOINT (it becomes the container `command`); the image's CMD is dropped too. To keep an entrypoint wrapper, put it first in the list. |
 | `domains` | list | `{host, tls, tlsSecret, path, stripPath, redirectTo, headers}`. Public hosts are always served over HTTPS; `tls: false` only means something for a name that can't get a certificate. `tlsSecret` is only for wildcard hosts (`*.example.com`) and is required there. The rest need an exact host: `path` (`/api`) serves only that path and everything under it, so another service of the same project can serve the rest of the host; `stripPath` hides it from the app; `redirectTo` sends every request to another hostname; `headers` is a map of response headers. A listed domain is written whole: rules left out are cleared. |
@@ -74,7 +75,7 @@ A push is held to tighter rules than `kuso apply`, because whoever can push to t
 | `publicEnv` | list of strings | Env vars inlined into the build output (for example `NEXT_PUBLIC_*`) that still differ per environment. The value is substituted at pod start. |
 | `securityContext` | `{capabilities: {add: [...]}, allowPrivilegeEscalation, hostUsers}` | Opt-in. If you leave it out, the container drops all capabilities and can't escalate. `hostUsers: false` runs the pods in a user namespace. |
 | `size` | string | Pod-size preset (`small`/`medium`/`large` or an admin-defined one). Used **only when the service is created**. Later applies ignore it. |
-| `watchPaths` | list of globs | Repo-root globs that gate push builds. The default is `path/**` when `path` is set. |
+| `watchPaths` | list of globs | Repo-root globs that gate push builds and pull request previews (matched against every file the pull request changes). The default is `path/**` when `path` is set. |
 
 Not expressible in kuso.yml: shared-secret subscriptions (`kuso env share`). Per-environment overrides and named environments go under [`environments`](#environments).
 
