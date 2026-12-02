@@ -85,10 +85,14 @@ kuso API token as a bearer token, and this CLI's login is not used.`,
 			return fmt.Errorf("no instance configured; run 'kuso login' first, or set KUSO_URL")
 		}
 		args := []string{}
-		env := withoutEnv(os.Environ(), "KUSO_URL", "KUSO_API_URL", "KUSO_TOKEN")
+		env := withoutEnv(os.Environ(), "KUSO_URL", "KUSO_API_URL", "KUSO_TOKEN", "KUSO_AGENT")
 		env = append(env, "KUSO_URL="+url)
-		if agent != nil && os.Getenv("KUSO_SESSION") == "" {
-			env = append(env, "KUSO_SESSION="+agentSession(agent.Client))
+		if agent != nil {
+			// kuso-mcp re-reads this agent's file when its token is renewed.
+			env = append(env, "KUSO_AGENT="+mcpAgent)
+			if os.Getenv("KUSO_SESSION") == "" {
+				env = append(env, "KUSO_SESSION="+agentSession(agent.Client))
+			}
 		}
 		if mcpReadOnly {
 			args = append(args, "--read-only")

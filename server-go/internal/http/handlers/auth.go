@@ -7,6 +7,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net"
 	"net/http"
@@ -130,7 +131,8 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
-	if !h.loginSecondFactor(ctx, w, user, req.Code) {
+	ok, mfa := h.loginSecondFactor(ctx, w, user, req.Code)
+	if !ok {
 		return
 	}
 
@@ -170,6 +172,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		UserGroups:  groups,
 		Permissions: perms,
 		Strategy:    "local",
+		MFA:         mfa,
 	})
 	if err != nil {
 		h.Logger.Error("auth: sign jwt", "err", err, "user", user.ID)
@@ -421,4 +424,118 @@ func isHTTPS(r *http.Request) bool {
 		return true
 	}
 	return strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+}
+
+// renewSessionResponse is POST /api/auth/session/renew. AccessToken is
+// only sent to a bearer caller; a browser gets the new session as its
+// HttpOnly cookie.
+type renewSessionResponse struct {
+	AccessToken string `json:"access_token,omitempty"`
+	ExpiresAt   string `json:"expiresAt,omitempty"`
+}
+
+// RenewSession swaps a login session past half its lifetime for a fresh
+// one, so a person who keeps using kuso is not sent back to the login
+// page. The new one lasts what the session setting allows from now, and
+// carries the same user, role and second-factor state. Before half-life
+// it answers 204 and changes nothing, so the web app can ask freely. A
+// session nobody uses still expires on time.
+func (h *AuthHandler) RenewSession(w http.ResponseWriter, r *http.Request) {
+	claims, ok := auth.ClaimsFromContext(r.Context())
+	if !ok {
+		writeErr(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	if claims.Strategy == "token" || claims.Scope != nil || claims.ID == "" {
+		writeErr(w, http.StatusForbidden, "forbidden: only a login session renews here; an API token uses /api/tokens/self/renew")
+		return
+	}
+	if claims.ExpiresAt == nil || claims.IssuedAt == nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	iat, exp := claims.IssuedAt.Time, claims.ExpiresAt.Time
+	if time.Now().Before(iat.Add(exp.Sub(iat) / 2)) {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	if h.DB == nil {
+		writeErr(w, http.StatusServiceUnavailable, "session renewal is unavailable")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+
+	// The middleware checked these through a short cache; a renewal is
+	// worth the fresh read.
+	user, err := h.DB.FindUserByID(ctx, claims.UserID)
+	if err != nil || !user.IsActive {
+		writeErr(w, http.StatusUnauthorized, "unauthorized: session is no longer accepted; log in again")
+		return
+	}
+	if wm, err := h.DB.UserTokenWatermark(ctx, claims.UserID); err != nil {
+		writeErr(w, http.StatusServiceUnavailable, "session renewal is unavailable")
+		return
+	} else if auth.IssuedBefore(iat, wm) {
+		writeErr(w, http.StatusUnauthorized, "unauthorized: session is no longer accepted; log in again")
+		return
+	}
+	if claims.Strategy == "local" && !claims.MFA {
+		t, err := h.DB.GetUserTOTP(ctx, claims.UserID)
+		if err != nil && !errors.Is(err, db.ErrNotFound) {
+			writeErr(w, http.StatusServiceUnavailable, "session renewal is unavailable")
+			return
+		}
+		if err == nil && t.Confirmed {
+			writeErrCode(w, http.StatusForbidden, "this session was opened without two-factor; log in again with your code", "totp_required")
+			return
+		}
+	}
+
+	next := auth.Claims{
+		UserID:      claims.UserID,
+		Username:    claims.Username,
+		Role:        claims.Role,
+		UserGroups:  claims.UserGroups,
+		Permissions: claims.Permissions,
+		Strategy:    claims.Strategy,
+		MFA:         claims.MFA,
+	}
+	if next.ID, err = newID(); err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal")
+		return
+	}
+	tok, cookieMaxAge, err := signSessionToken(ctx, h.DB, h.Issuer, next)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal")
+		return
+	}
+	if err := h.DB.RenewSession(ctx, claims.ID, next.ID, claims.UserID, exp); err != nil {
+		switch {
+		case errors.Is(err, db.ErrTokenRenewed):
+			writeErr(w, http.StatusConflict, "this session was already renewed; use the new one")
+		case errors.Is(err, db.ErrNotFound):
+			writeErr(w, http.StatusUnauthorized, "unauthorized: session is no longer accepted; log in again")
+		default:
+			writeErr(w, http.StatusServiceUnavailable, "session renewal is unavailable")
+		}
+		return
+	}
+	if h.Audit != nil {
+		h.Audit.Log(ctx, audit.Entry{
+			User: claims.UserID, Severity: "info", Action: "session.renew",
+			Resource: "user", Message: "login session renewed while in use",
+		})
+	}
+	var out renewSessionResponse
+	if verified, err := h.Issuer.Verify(tok); err == nil && verified.ExpiresAt != nil {
+		out.ExpiresAt = verified.ExpiresAt.Time.UTC().Format(time.RFC3339)
+	}
+	if r.Header.Get("Authorization") == "" {
+		auth.SetSessionCookie(w, r, tok, cookieMaxAge)
+	} else {
+		out.AccessToken = tok
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, out)
 }

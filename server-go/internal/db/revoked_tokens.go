@@ -31,11 +31,13 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
 // RevokeToken persists a revocation row for a single jti. Idempotent:
-// re-revoking updates expiresAt + reason.
+// re-revoking updates expiresAt + reason, and ends a renewed token's
+// remaining overlap.
 func (d *DB) RevokeToken(ctx context.Context, jti, userID, reason string, expiresAt time.Time) error {
 	if jti == "" {
 		return fmt.Errorf("db: revoke: empty jti")
@@ -50,13 +52,52 @@ INSERT INTO "RevokedToken" ("jti", "userId", "reason", "expiresAt")
 VALUES ($1, $2, $3, $4)
 ON CONFLICT ("jti") DO UPDATE SET
   "reason" = excluded."reason",
-  "expiresAt" = excluded."expiresAt"`,
+  "expiresAt" = excluded."expiresAt",
+  "revokedAt" = LEAST("RevokedToken"."revokedAt", excluded."revokedAt")`,
 		jti, userID, reason, expiresAt.UTC(),
 	)
 	if err != nil {
 		return fmt.Errorf("db: revoke token: %w", err)
 	}
+	// The sessions this one was renewed from, back to the first login, go
+	// with it.
+	if _, err := d.ExecContext(ctx, `
+WITH RECURSIVE chain("jti") AS (
+  SELECT "jti" FROM "RevokedToken" WHERE "reason" = $1
+  UNION
+  SELECT r."jti" FROM "RevokedToken" r JOIN chain c ON r."reason" = 'renewed:' || c."jti"
+)
+UPDATE "RevokedToken" SET "revokedAt" = now()
+WHERE "jti" IN (SELECT "jti" FROM chain) AND "revokedAt" > now()`, renewedReason(jti)); err != nil {
+		return fmt.Errorf("db: revoke renewed-from sessions: %w", err)
+	}
 	return nil
+}
+
+// RenewSession records that the login session oldJTI was renewed as
+// newJTI. The old session keeps working until its own expiry (a process
+// that read it earlier carries on), renewing it again is refused, and
+// revoking newJTI ends it too (RevokeToken). ErrTokenRenewed when it was
+// already renewed, ErrNotFound when it is revoked.
+func (d *DB) RenewSession(ctx context.Context, oldJTI, newJTI, userID string, oldExp time.Time) error {
+	res, err := d.ExecContext(ctx, `
+INSERT INTO "RevokedToken" ("jti", "userId", "reason", "expiresAt", "revokedAt")
+VALUES ($1, $2, $3, $4, $4)
+ON CONFLICT ("jti") DO NOTHING`,
+		oldJTI, userID, renewedReason(newJTI), oldExp.UTC(),
+	)
+	if err != nil {
+		return fmt.Errorf("db: renew session: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 1 {
+		return nil
+	}
+	var reason string
+	if err := d.QueryRowContext(ctx, `SELECT "reason" FROM "RevokedToken" WHERE "jti" = $1`, oldJTI).Scan(&reason); err == nil &&
+		strings.HasPrefix(reason, renewedReason("")) {
+		return ErrTokenRenewed
+	}
+	return ErrNotFound
 }
 
 // IsTokenRevoked is the per-jti probe. Hot path on every

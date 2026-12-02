@@ -56,6 +56,9 @@ type Claims struct {
 	Scope *TokenScope `json:"scope,omitempty"`
 	// ParentID is the jti of the token a WebSocket ticket was minted from.
 	ParentID string `json:"parentId,omitempty"`
+	// MFA is set on a password login that passed a second factor, and
+	// carried over when the session is renewed.
+	MFA bool `json:"mfa,omitempty"`
 	// Per-request state, never part of the token: env by CheckTokenScope
 	// and GrantEnvironments (with the project and labels it granted), the
 	// owner's live access by ResolvePermissions.

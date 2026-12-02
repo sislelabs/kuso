@@ -340,6 +340,7 @@ var clientCoverage = map[string]string{
 	"POST /api/alerts/{id}/enable":                                                       "cli:alert enable",
 	"POST /api/alerts/{id}/test":                                                         "cli:alert test",
 	"POST /api/auth/login":                                                               "cli:login",
+	"POST /api/auth/session/renew":                                                       "internal:the CLI and the web app renew a login past half its life",
 	"POST /api/auth/logout":                                                              "cli:logout",
 	"POST /api/config":                                                                   "cli:instance-config set",
 	"POST /api/config/podsizes":                                                          "cli:instance-config podsize create",

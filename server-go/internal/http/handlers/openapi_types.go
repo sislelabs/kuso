@@ -70,6 +70,7 @@ func OpenAPIResponses() map[string]reflect.Type {
 		"GET /api/users/{userId}/access":          reflect.TypeFor[userAccessResponse](),
 		"POST /api/tokens/my":                     reflect.TypeFor[createTokenResponse](),
 		"POST /api/tokens/self/renew":             reflect.TypeFor[createTokenResponse](),
+		"POST /api/auth/session/renew":            reflect.TypeFor[renewSessionResponse](),
 		"POST /api/invites":                       reflect.TypeFor[createInviteResponse](),
 	}
 }
