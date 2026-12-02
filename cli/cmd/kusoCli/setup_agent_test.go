@@ -137,6 +137,9 @@ func TestWriteCodexConfigIdempotent(t *testing.T) {
 	if b, _ = os.ReadFile(p); !strings.Contains(string(b), `url = "https://k/mcp"`) || strings.Contains(string(b), "command") {
 		t.Fatalf("http config.toml:\n%s", b)
 	}
+	if !strings.Contains(string(b), "http_headers_helper = ") || !strings.Contains(string(b), "mcp token --agent codex-shop --header") || strings.Contains(string(b), "bearer_token_env_var") {
+		t.Fatalf("http config.toml must fetch its headers through kuso, so a renewed token is used:\n%s", b)
+	}
 	if err := os.WriteFile(p, []byte("[mcp_servers.kuso]\ncommand = \"mine\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
