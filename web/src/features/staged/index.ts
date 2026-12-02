@@ -8,6 +8,7 @@ export {
   discardLostField,
   lostNames,
   getStagedState,
+  markSending,
   onStagedReviewRequest,
   recordHealthcheckTest,
   requestStagedReview,

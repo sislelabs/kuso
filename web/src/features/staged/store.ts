@@ -12,6 +12,10 @@ const EMPTY: StagedState = {};
 
 let state: StagedState = EMPTY;
 let hydrated = false;
+// Services whose edits are being sent. They stay in memory, not in
+// storage: a reload mid-deploy can't tell whether they applied, and a
+// sent edit brought back by a reload was offered again after a revert.
+const sending = new Set<string>();
 const listeners = new Set<() => void>();
 
 function hydrate() {
@@ -65,12 +69,31 @@ export function persistable(s: StagedState): StagedState {
 function persist() {
   if (typeof window === "undefined") return;
   try {
-    const data = persistable(state);
+    const data = persistable(withoutSending(state));
     if (Object.keys(data).length === 0) window.sessionStorage.removeItem(STORAGE_KEY);
     else window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(data));
   } catch {
     // Private mode / quota: staging still works for this page load.
   }
+}
+
+function withoutSending(s: StagedState): StagedState {
+  if (sending.size === 0) return s;
+  const out: StagedState = {};
+  for (const [project, services] of Object.entries(s)) {
+    const kept = Object.fromEntries(Object.entries(services).filter(([service]) => !sending.has(`${project}/${service}`)));
+    if (Object.keys(kept).length) out[project] = kept;
+  }
+  return out;
+}
+
+// markSending keeps a service's edits out of storage while they are sent;
+// call it again with false once the outcome is in.
+export function markSending(project: string, service: string, on: boolean) {
+  hydrate();
+  if (on) sending.add(`${project}/${service}`);
+  else sending.delete(`${project}/${service}`);
+  persist();
 }
 
 function isEmptyService(s: StagedService): boolean {
@@ -278,4 +301,5 @@ export function onStagedReviewRequest(project: string, open: () => void): () => 
 export function __resetStagedForTests() {
   state = EMPTY;
   hydrated = false;
+  sending.clear();
 }

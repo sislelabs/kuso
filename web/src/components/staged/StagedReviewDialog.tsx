@@ -20,6 +20,7 @@ import {
   fingerprint,
   lostNames,
   getStagedState,
+  markSending,
   setStagedErrors,
   stageEnv,
   stageSettings,
@@ -175,6 +176,7 @@ export function StagedReviewDialog({
       const builds = svcPlan?.builds ?? false;
       // A build's rollout lands minutes later; the build row tracks it.
       const snap = restarts && !builds ? await snapshotRollout(project, service) : undefined;
+      markSending(project, service, true);
       try {
         const out = await applyStagedService(project, service, current, message, {
           neverDeployed: neverDeployed(services.indexOf(service)),
@@ -207,6 +209,8 @@ export function StagedReviewDialog({
         failed++;
         setStagedErrors(project, service, { request: e instanceof Error ? e.message : "Request failed" });
         setPhase((p) => ({ ...p, [service]: "failed" }));
+      } finally {
+        markSending(project, service, false);
       }
     }
     setBusy(false);
