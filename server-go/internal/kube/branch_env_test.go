@@ -9,15 +9,32 @@ import (
 
 func TestBranchSlug(t *testing.T) {
 	t.Parallel()
-	cases := map[string]string{
-		"agent/fix-login":  "agent-fix-login",
-		"Agent/Fix_Login!": "agent-fix-login",
-		"claude/x":         "claude-x",
-	}
-	for in, want := range cases {
-		if got := BranchSlug(in); got != want {
-			t.Errorf("BranchSlug(%q) = %q, want %q", in, got, want)
+	for _, in := range []string{"agent-fix-login", "main", "feat-a"} {
+		if got := BranchSlug(in); got != in {
+			t.Errorf("BranchSlug(%q) = %q, want the branch itself", in, got)
 		}
+	}
+	for in, prefix := range map[string]string{"agent/fix-login": "agent-fix-login-", "Agent/Fix_Login!": "agent-fix-login-", "claude/x": "claude-x-"} {
+		if got := BranchSlug(in); !strings.HasPrefix(got, prefix) || len(got) != len(prefix)+6 {
+			t.Errorf("BranchSlug(%q) = %q, want %s<hash>", in, got, prefix)
+		}
+	}
+	// D7-1: branches that slug alike get environments of their own.
+	for _, set := range [][]string{
+		{"agent/fix-login", "agent-fix-login", "agent/Fix_Login", "Agent/fix-login"},
+		{"feat/a", "feat-a"},
+	} {
+		seen := map[string]string{}
+		for _, b := range set {
+			s := BranchSlug(b)
+			if other, ok := seen[s]; ok {
+				t.Errorf("%q and %q share slug %q", b, other, s)
+			}
+			seen[s] = b
+		}
+	}
+	if got := LegacyBranchSlug("agent/fix-login"); got != "agent-fix-login" {
+		t.Errorf("LegacyBranchSlug = %q, want the old unhashed slug", got)
 	}
 	long1 := BranchSlug("agent/" + strings.Repeat("a", 60) + "-one")
 	long2 := BranchSlug("agent/" + strings.Repeat("a", 60) + "-two")

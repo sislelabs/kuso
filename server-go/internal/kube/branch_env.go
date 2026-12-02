@@ -38,14 +38,35 @@ const (
 
 var slugUnsafeRE = regexp.MustCompile(`[^a-z0-9]+`)
 
-// BranchSlug is the DNS-safe name a branch's environment is known by:
-// "agent/Fix-Login" → "agent-fix-login". Long names are cut and given a
-// hash of the full branch so two long branches don't share one.
+// BranchSlug is the DNS-safe name a branch's environment is known by. A
+// branch that is a slug already keeps its name ("fix-login"); any other gets
+// a hash of the full branch ("agent/Fix-Login" → "agent-fix-login-1a2b3c"),
+// so "agent/fix-login", "agent-fix-login" and "Agent/Fix_Login" never share
+// one environment. Long names are cut before the hash.
 func BranchSlug(branch string) string {
-	s := strings.Trim(slugUnsafeRE.ReplaceAllString(strings.ToLower(branch), "-"), "-")
+	s := branchSlugBase(branch)
+	if s == branch && len(s) <= branchSlugMax && s != "" {
+		return s
+	}
+	return hashedSlug(s, branch)
+}
+
+// LegacyBranchSlug is the slug envs made before BranchSlug hashed every
+// changed name were given: a hash only past branchSlugMax. Their envs keep it
+// while their own branch is pushed.
+func LegacyBranchSlug(branch string) string {
+	s := branchSlugBase(branch)
 	if len(s) <= branchSlugMax && s != "" {
 		return s
 	}
+	return hashedSlug(s, branch)
+}
+
+func branchSlugBase(branch string) string {
+	return strings.Trim(slugUnsafeRE.ReplaceAllString(strings.ToLower(branch), "-"), "-")
+}
+
+func hashedSlug(s, branch string) string {
 	sum := sha256.Sum256([]byte(branch))
 	head := strings.TrimRight(s[:min(len(s), branchSlugMax-7)], "-")
 	if head == "" {
