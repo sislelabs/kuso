@@ -459,6 +459,7 @@ var clientCoverage = map[string]string{
 	"POST /api/system/buildkit-tls":                                                      "operator-raw:build-daemon TLS switch, kuso api",
 	"POST /api/system/update":                                                            "cli:api",
 	"POST /api/system/version/refresh":                                                   "cli:api",
+	"POST /api/tokens/self/renew":                                                        "cli:mcp token",
 	"POST /api/tokens/my":                                                                "cli:token create",
 	"POST /api/tokens/user/{userId}":                                                     "cli:api",
 	"POST /api/users":                                                                    "cli:user create",
