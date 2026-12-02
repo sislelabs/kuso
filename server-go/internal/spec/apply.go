@@ -453,6 +453,7 @@ func serviceCreateReq(s ServiceSpec) projects.CreateServiceRequest {
 		req.Release = &projects.PatchReleaseRequest{
 			Command:        s.Release.Command,
 			TimeoutSeconds: s.Release.TimeoutSeconds,
+			Rehearse:       new(s.Release.Rehearse),
 		}
 	}
 	req.BuildArgs = s.BuildArgs
@@ -616,6 +617,7 @@ func servicePatchReq(s ServiceSpec) projects.PatchServiceRequest {
 	if s.Release != nil && len(s.Release.Command) > 0 {
 		release.Command = s.Release.Command
 		release.TimeoutSeconds = s.Release.TimeoutSeconds
+		release.Rehearse = new(s.Release.Rehearse)
 	} else {
 		release.Clear = true
 	}

@@ -872,3 +872,33 @@ CREATE TABLE IF NOT EXISTS "UserRecoveryCode" (
     "codeHash" TEXT NOT NULL,
     PRIMARY KEY ("userId", "codeHash")
 );
+
+-- Release rehearsals (internal/rehearsal): a release hook run against a
+-- throwaway copy of production's Postgres before the real one. "image" is
+-- the full image reference the gate matches on; "result" holds the
+-- evidence (copies made, exit code, duration, output tail, locks seen).
+-- At most one live rehearsal per env and image.
+CREATE TABLE IF NOT EXISTS "ReleaseRehearsal" (
+    "id"          BIGSERIAL PRIMARY KEY,
+    "project"     TEXT NOT NULL,
+    "service"     TEXT NOT NULL,
+    "env"         TEXT NOT NULL,
+    "namespace"   TEXT NOT NULL,
+    "image"       TEXT NOT NULL,
+    "imageSpec"   JSONB NOT NULL,
+    "build"       TEXT NOT NULL DEFAULT '',
+    "status"      TEXT NOT NULL,
+    "step"        TEXT NOT NULL DEFAULT '',
+    "message"     TEXT NOT NULL DEFAULT '',
+    "result"      JSONB NOT NULL DEFAULT '{}',
+    "superseded"  BOOLEAN NOT NULL DEFAULT false,
+    "cleaned"     BOOLEAN NOT NULL DEFAULT false,
+    "requestedBy" TEXT NOT NULL DEFAULT '',
+    "createdAt"   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    "updatedAt"   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    "finishedAt"  TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "ReleaseRehearsal_live_uq" ON "ReleaseRehearsal"("env", "image")
+    WHERE "status" IN ('pending', 'running');
+CREATE INDEX IF NOT EXISTS "ReleaseRehearsal_service_idx" ON "ReleaseRehearsal"("project", "service", "id" DESC);
+CREATE INDEX IF NOT EXISTS "ReleaseRehearsal_open_idx" ON "ReleaseRehearsal"("id") WHERE NOT "cleaned";

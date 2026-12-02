@@ -487,6 +487,9 @@ type KusoServiceSpec struct {
 type KusoReleaseSpec struct {
 	Command        []string `json:"command,omitempty"`
 	TimeoutSeconds int      `json:"timeoutSeconds,omitempty"`
+	// Rehearse holds a production deploy until the hook has passed on a
+	// throwaway copy of production's Postgres (internal/rehearsal).
+	Rehearse bool `json:"rehearse,omitempty"`
 }
 
 // KusoServicePreviews carries the per-service preview opt-out + the

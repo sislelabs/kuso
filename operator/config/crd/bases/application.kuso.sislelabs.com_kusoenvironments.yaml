@@ -517,6 +517,8 @@ spec:
                     timeoutSeconds:
                       type: integer
                       default: 900
+                    rehearse:
+                      type: boolean
                 snapshotBeforeDeploy:
                   type: boolean
                   description: Mirrored from KusoService.spec.snapshotBeforeDeploy. When true and a release hook exists, the poller snapshots subscribed postgres addons before the hook runs.
