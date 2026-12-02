@@ -1,4 +1,4 @@
-import { ApiError } from "./api-client";
+import { ApiError, canPropose, proposeChange } from "./api-client";
 import { toast } from "./toast";
 
 const NETWORK = "Couldn't reach the kuso server. Check your connection and try again.";
@@ -141,9 +141,21 @@ export function toastError(e: unknown, fallback: string, opts: ToastErrorOptions
   const detail = describeError(e, fallback);
   const retryable =
     isNetworkError(e) || isAbort(e) || (e instanceof ApiError && (e.status >= 500 || e.status === 429 || e.status === 409));
+  // A production change that needs a project admin can go to one.
+  const proposal = canPropose(e)
+    ? {
+        label: "Request this change",
+        onClick: () => {
+          proposeChange(e).then(
+            (msg) => toast.success(msg),
+            (err: unknown) => toastError(err, "Couldn't send the request"),
+          );
+        },
+      }
+    : undefined;
   return toast.error(fallback, {
     id: opts.id,
     description: detail === fallback ? undefined : detail,
-    action: opts.retry && retryable ? { label: "Retry", onClick: opts.retry } : undefined,
+    action: proposal ?? (opts.retry && retryable ? { label: "Retry", onClick: opts.retry } : undefined),
   });
 }

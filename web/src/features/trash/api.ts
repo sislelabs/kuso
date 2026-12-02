@@ -1,0 +1,34 @@
+// The recycle bin: deleted services, environments, addons and projects,
+// stopped with their data until their time is up.
+import { api } from "@/lib/api-client";
+
+export type TrashKind = "service" | "environment" | "addon" | "project";
+
+export interface TrashItem {
+  id: string;
+  kind: TrashKind;
+  project: string;
+  name: string;
+  purgeData: boolean;
+  deletedBy: string;
+  deletedAt: string;
+  purgeAt: string;
+  lastError?: string;
+  restore: string;
+}
+
+export const trashQueryKey = (project: string) => ["projects", project, "trash"] as const;
+
+const base = (project: string) => `/api/projects/${encodeURIComponent(project)}/trash`;
+
+export async function listTrash(project: string): Promise<TrashItem[]> {
+  return (await api<TrashItem[] | null>(base(project))) ?? [];
+}
+
+export async function restoreTrash(project: string, id: string): Promise<void> {
+  await api(`${base(project)}/${encodeURIComponent(id)}/restore`, { method: "POST" });
+}
+
+export async function purgeTrash(project: string, item: TrashItem): Promise<void> {
+  await api(`${base(project)}/${encodeURIComponent(item.id)}?confirm=${encodeURIComponent(item.name)}`, { method: "DELETE" });
+}

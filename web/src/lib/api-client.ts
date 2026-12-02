@@ -7,6 +7,9 @@ export class ApiError extends Error {
   // {"error": "...", "code": "not_found"|"conflict"|...}. Undefined
   // for older servers / non-envelope bodies.
   code?: string;
+  // The request that failed, so a refused production change can be sent
+  // to a project admin as it was (proposeChange).
+  request?: { method: string; path: string; body?: unknown };
   constructor(status: number, body: unknown, message: string) {
     // The server's canonical error shape is the JSON envelope
     // {error, code} (writeErr). The other tiers stay for backward
@@ -200,7 +203,27 @@ export async function api<T>(path: string, opts: Options = {}): Promise<T> {
     if (proxyNotReady(res.status, parsed)) {
       throw new ApiError(res.status, { error: "kuso server is not ready: no replica is in service. Try again in a minute.", code: "server_not_ready" }, "503");
     }
-    throw new ApiError(res.status, parsed, `${res.status} ${res.statusText}`);
+    const err = new ApiError(res.status, parsed, `${res.status} ${res.statusText}`);
+    err.request = { method: (opts.method ?? "GET").toUpperCase(), path, body: opts.body instanceof FormData ? undefined : opts.body };
+    throw err;
   }
   return parsed as T;
+}
+
+// canPropose: the production rule refused a change that may be sent to a
+// project admin as a change request instead.
+export function canPropose(e: unknown): e is ApiError & { request: NonNullable<ApiError["request"]> } {
+  if (!(e instanceof ApiError) || e.code !== "production_admin_required" || !e.request || e.request.method === "GET") return false;
+  const body = e.body;
+  return !(body && typeof body === "object" && "proposable" in body && (body as { proposable: unknown }).proposable === false);
+}
+
+// proposeChange sends the refused request again as a change request and
+// returns the server's message.
+export async function proposeChange(e: ApiError & { request: NonNullable<ApiError["request"]> }, reason = ""): Promise<string> {
+  const { method, path, body } = e.request;
+  const q = new URLSearchParams({ propose: "1" });
+  if (reason) q.set("proposeReason", reason);
+  const res = await api<{ message?: string }>(`${path}${path.includes("?") ? "&" : "?"}${q.toString()}`, { method, body });
+  return res?.message ?? "Sent to the project admins.";
 }
