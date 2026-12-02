@@ -33,6 +33,10 @@ type Config struct {
 
 	// Transport carries the API calls. nil is the network.
 	Transport http.RoundTripper
+
+	// Session is sent as X-Kuso-Session on every API call, so the server
+	// records this run's changes as one agent session.
+	Session string
 }
 
 // FromEnv resolves the kuso-mcp configuration. Environment variables win:

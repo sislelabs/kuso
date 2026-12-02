@@ -119,6 +119,7 @@ func main() {
 		os.Exit(1)
 	}
 	cfg.ReadOnly = *readOnly
+	cfg.Session = config.SessionFromEnv()
 	applyTokenScope(context.Background(), cfg)
 	if err := newServer(cfg).Run(context.Background(), &mcp.StdioTransport{}); err != nil {
 		log.Fatalf("kuso-mcp: server failed: %v", err)
