@@ -355,3 +355,23 @@ func TestEnvGroupOperationIsForgotten(t *testing.T) {
 		t.Error("the group went with its record")
 	}
 }
+
+// A caller whose request ends before the operation is recorded must not be
+// told it is pending: a client polling right after would find nothing.
+func TestEnvGroupPendingOnlyOnceRecorded(t *testing.T) {
+	s, srv := groupFixture(t, 3)
+	srv.Before(func(verb, path string) int {
+		if verb == "update" && strings.Contains(path, "kusoprojects") {
+			time.Sleep(300 * time.Millisecond)
+		}
+		return 0
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	_, err := s.CreateEnvGroup(ctx, "shop", CreateEnvGroupRequest{Name: "demo"})
+	if errors.Is(err, ErrOperationPending) && opOf(t, s, "demo") == nil {
+		t.Fatal("answered pending before the operation could be seen")
+	}
+	srv.Before(nil)
+	waitFor(t, "create", func() bool { o := opOf(t, s, "demo"); return o == nil || o.State != OpRunning })
+}
