@@ -212,6 +212,23 @@ describe("inline overlays", () => {
   });
 });
 
+describe("modal surfaces", () => {
+  // One Tab trap (lib/use-modal-focus) for every hand-built dialog, drawer
+  // and side panel; tests/e2e/every-route.spec.ts presses Tab in each.
+  it("trap Tab through useFocusTrap", () => {
+    const out: string[] = [];
+    for (const f of files) {
+      if (f.p.startsWith("components/ui/") || f.p === "lib/use-modal-focus.ts") continue;
+      const trapped = /\buse(ModalFocus|FocusTrap)\(/.test(f.text);
+      walk(f.sf, (n) => {
+        if ((ts.isJsxOpeningElement(n) || ts.isJsxSelfClosingElement(n)) && attr(n, "aria-modal") && !trapped) out.push(at(f, n));
+      });
+      if (/e\.key === "Tab"[^\n]*\n[^\n]*(first|last)\.focus\(/.test(f.text)) out.push(`${f.p}: hand-rolled Tab trap`);
+    }
+    expect(out).toEqual([]);
+  });
+});
+
 describe("service settings", () => {
   it("name each section the same in the rail and on its card", () => {
     const dir = "components/service/overlay/settings/";
