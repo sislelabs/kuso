@@ -1,5 +1,6 @@
 "use client";
 
+import { ServiceCost } from "@/components/needs/ResourceCost";
 import { Select } from "@/components/ui/select";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -12,7 +13,13 @@ import { formatCPU, formatMemory, scaleImpact, type ScaleImpact } from "./scaleI
 
 const CUSTOM = "__custom";
 
-export function ScaleSection({ state, setState, environments }: SectionProps & { environments: number }) {
+export function ScaleSection({
+  state,
+  setState,
+  environments,
+  project,
+  service,
+}: SectionProps & { environments: number; project?: string; service?: string }) {
   const min = Number(state.scaleMin);
   const max = Number(state.scaleMax);
   const sleeps = min === 0;
@@ -160,6 +167,7 @@ export function ScaleSection({ state, setState, environments }: SectionProps & {
           environments,
         })}
       />
+      {project && service && <ServiceCost project={project} service={service} />}
       {showCustom && (
         // k8s quantity syntax: request = guaranteed floor (scheduling +
         // HPA %), limit = hard ceiling (OOM-kill / throttle past it).

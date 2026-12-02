@@ -454,7 +454,7 @@ export function ServiceSettingsPanel({ project, service, svc, env }: Props) {
               />
             )}
             <NetworkingSection state={state} setState={setState} certIssuer={certIssuer} />
-            <ScaleSection state={state} setState={setState} environments={serviceEnvCount} />
+            <ScaleSection state={state} setState={setState} environments={serviceEnvCount} project={project} service={service} />
             <SleepSection state={state} setState={setState} />
             <PlacementSection state={state} setState={setState} />
             <VolumesSection

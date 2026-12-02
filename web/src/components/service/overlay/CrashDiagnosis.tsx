@@ -7,6 +7,7 @@ import { fillCommand } from "@/lib/fix-command";
 import { CopyButton } from "@/components/ui/copy-button";
 import { relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { ServiceFixes } from "@/components/needs/ServiceFixes";
 
 // CrashDiagnosis puts the crash's evidence where the failure is reported:
 // how the container last exited, the last lines the dying run printed and,
@@ -32,7 +33,13 @@ export function CrashDiagnosis({
   const q = useCrashReport(project, service, envName, true);
   const crash = q.data;
   if (!crash) return null;
-  if (!framed) return <CrashDetails project={project} service={service} crash={crash} onNavigate={onNavigate} className={className} />;
+  if (!framed)
+    return (
+      <div className={cn("space-y-2.5", className)}>
+        <CrashDetails project={project} service={service} crash={crash} onNavigate={onNavigate} />
+        <ServiceFixes project={project} service={service} envName={envName} />
+      </div>
+    );
   return (
     <section
       aria-labelledby="crash-diagnosis-h"
@@ -42,6 +49,7 @@ export function CrashDiagnosis({
         Why it keeps crashing
       </h3>
       <CrashDetails project={project} service={service} crash={crash} onNavigate={onNavigate} />
+      <ServiceFixes project={project} service={service} envName={envName} />
     </section>
   );
 }
