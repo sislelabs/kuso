@@ -479,7 +479,8 @@ func (h *AuthHandler) RenewSession(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnauthorized, "unauthorized: session is no longer accepted; log in again")
 		return
 	}
-	if wm, err := h.DB.UserTokenWatermark(ctx, claims.UserID); err != nil {
+	wm, err := h.DB.UserTokenWatermark(ctx, claims.UserID)
+	if err != nil {
 		writeErr(w, http.StatusServiceUnavailable, "session renewal is unavailable")
 		return
 	} else if auth.IssuedBefore(iat, wm) {
@@ -526,6 +527,13 @@ func (h *AuthHandler) RenewSession(w http.ResponseWriter, r *http.Request) {
 		default:
 			writeErr(w, http.StatusServiceUnavailable, "session renewal is unavailable")
 		}
+		return
+	}
+	// A "log out everywhere" that landed after the read above would miss
+	// the new session: its iat is newer than the watermark it set.
+	if wm2, err := h.DB.UserTokenWatermark(ctx, claims.UserID); err != nil || !wm2.Equal(wm) {
+		_ = h.DB.RevokeToken(ctx, next.ID, claims.UserID, "logout-everywhere during renew", time.Time{})
+		writeErr(w, http.StatusUnauthorized, "unauthorized: session is no longer accepted; log in again")
 		return
 	}
 	if h.Audit != nil {

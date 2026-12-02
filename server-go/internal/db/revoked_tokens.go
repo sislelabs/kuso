@@ -51,7 +51,7 @@ func (d *DB) RevokeToken(ctx context.Context, jti, userID, reason string, expire
 INSERT INTO "RevokedToken" ("jti", "userId", "reason", "expiresAt")
 VALUES ($1, $2, $3, $4)
 ON CONFLICT ("jti") DO UPDATE SET
-  "reason" = excluded."reason",
+  "reason" = CASE WHEN "RevokedToken"."reason" LIKE 'renewed:%' THEN "RevokedToken"."reason" ELSE excluded."reason" END,
   "expiresAt" = excluded."expiresAt",
   "revokedAt" = LEAST("RevokedToken"."revokedAt", excluded."revokedAt")`,
 		jti, userID, reason, expiresAt.UTC(),
@@ -70,6 +70,21 @@ WITH RECURSIVE chain("jti") AS (
 UPDATE "RevokedToken" SET "revokedAt" = now()
 WHERE "jti" IN (SELECT "jti" FROM chain) AND "revokedAt" > now()`, renewedReason(jti)); err != nil {
 		return fmt.Errorf("db: revoke renewed-from sessions: %w", err)
+	}
+	// So do the sessions it was renewed into: a logout racing a renew, or
+	// a stolen cookie renewed before the owner logs out, must not outlive
+	// it. Their expiry isn't known here, so the rows get the far bound.
+	if _, err := d.ExecContext(ctx, `
+WITH RECURSIVE fwd("jti") AS (
+  SELECT substr("reason", 9) FROM "RevokedToken" WHERE "jti" = $1 AND "reason" LIKE 'renewed:%'
+  UNION
+  SELECT substr(r."reason", 9) FROM "RevokedToken" r JOIN fwd f ON r."jti" = f."jti" WHERE r."reason" LIKE 'renewed:%'
+)
+INSERT INTO "RevokedToken" ("jti", "userId", "reason", "expiresAt")
+SELECT "jti", $2, $3, $4 FROM fwd
+ON CONFLICT ("jti") DO UPDATE SET "revokedAt" = LEAST("RevokedToken"."revokedAt", now())`,
+		jti, userID, reason, time.Now().Add(100*365*24*time.Hour).UTC()); err != nil {
+		return fmt.Errorf("db: revoke renewed-into sessions: %w", err)
 	}
 	return nil
 }
@@ -93,8 +108,9 @@ ON CONFLICT ("jti") DO NOTHING`,
 		return nil
 	}
 	var reason string
-	if err := d.QueryRowContext(ctx, `SELECT "reason" FROM "RevokedToken" WHERE "jti" = $1`, oldJTI).Scan(&reason); err == nil &&
-		strings.HasPrefix(reason, renewedReason("")) {
+	var live bool
+	if err := d.QueryRowContext(ctx, `SELECT "reason", "revokedAt" > now() FROM "RevokedToken" WHERE "jti" = $1`, oldJTI).Scan(&reason, &live); err == nil &&
+		live && strings.HasPrefix(reason, renewedReason("")) {
 		return ErrTokenRenewed
 	}
 	return ErrNotFound
