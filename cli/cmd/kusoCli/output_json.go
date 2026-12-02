@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 )
 
 // Every command without a JSON renderer of its own gets -o json from here:
@@ -116,7 +117,9 @@ func writeJSONError(w io.Writer, command string, err error) {
 	}
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
+	if f, ok := w.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
+		enc.SetIndent("", "  ")
+	}
 	_ = enc.Encode(out)
 }
 
