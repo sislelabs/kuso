@@ -130,7 +130,7 @@ func (c *Client) DropMintedBackupCredential(ctx context.Context, project string)
 // SyncBackupSecretCopy refreshes or drops ns's copy of the instance key,
 // as the heal sweep does: it goes once every project there has its own.
 func (c *Client) SyncBackupSecretCopy(ctx context.Context, ns string) error {
-	return c.ensureBackupSecret(ctx, ns)
+	return c.syncBackupCopy(ctx, ns)
 }
 
 // BackupReadersTakeSessionToken reports whether every CronJob and WAL
