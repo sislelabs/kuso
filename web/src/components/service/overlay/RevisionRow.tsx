@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { describeError, toastError } from "@/lib/errors";
 import { ChevronDown, Undo2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
-import { describeRevision, holdsEarlierValue, isCurrentValue, isVarChange, planUndoRevision, useRevertRevision, useUndoRevision, changedNames, type Revision, type RolloutOutcome, type VarUndoChange } from "@/features/revisions";
+import { describeRevision, holdsEarlierValue, isCurrentValue, isVarChange, planUndoRevision, settingMoves, useRevertRevision, useUndoRevision, changedNames, type Revision, type RolloutOutcome, type VarUndoChange } from "@/features/revisions";
 import { relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { RevisionDiff } from "./RevisionChanges";
@@ -165,6 +165,7 @@ export function RevisionRow({
           vars ? (
             <UndoPlan plan={plan} own={changedNames(revision)} oneEnv={revision.kind === "environment"} />
           ) : (
+            <>
             <span>
               {undoable ? "Puts back the settings this change replaced" : "Puts back the settings this change saved"}
               <ImageMove revision={revision} undo={undoable} />
@@ -175,6 +176,8 @@ export function RevisionRow({
               ) : null}
               . Other settings keep their current values. Pods restart if one of them needs it.
             </span>
+            <SettingMoves revision={revision} undo={undoable} />
+            </>
           )
         }
         pending={revert.isPending}
@@ -191,6 +194,28 @@ function snapshotImage(snapshot: unknown, part: "patch" | "before"): string {
   if (!p || typeof p !== "object" || !("image" in p) || !p.image || typeof p.image !== "object") return "";
   const { repository, tag } = p.image as { repository?: unknown; tag?: unknown };
   return typeof repository === "string" && repository ? `${repository}:${typeof tag === "string" && tag ? tag : "latest"}` : "";
+}
+
+// SettingMoves lists each setting the revert or undo writes, with values.
+function SettingMoves({ revision, undo }: { revision: Revision; undo: boolean }) {
+  const moves = settingMoves(revision.snapshot, undo);
+  if (moves.length === 0) return null;
+  return (
+    <ul className="mt-2 space-y-0.5 text-xs">
+      {moves.map((m) => (
+        <li key={m.field} className="flex min-w-0 flex-wrap gap-x-1.5">
+          <span className="text-[var(--text-secondary)]">{m.field}</span>
+          {m.from !== undefined && (
+            <>
+              <span className="break-all font-mono text-[var(--text-tertiary)] line-through">{m.from}</span>
+              <span aria-hidden>→</span>
+            </>
+          )}
+          <span className="break-all font-mono text-[var(--text-primary)]">{m.to}</span>
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 // ImageMove names the image a revert leaves and the one it goes to.

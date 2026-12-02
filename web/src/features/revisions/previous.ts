@@ -78,3 +78,30 @@ export function mergeVarSets(revs: readonly Revision[]): Revision[] {
   }
   return out;
 }
+
+export interface SettingMove {
+  field: string;
+  from?: string;
+  to: string;
+}
+
+function showValue(v: unknown): string {
+  if (v === undefined || v === null || v === "") return "unset";
+  const text = typeof v === "string" ? v : JSON.stringify(v);
+  return text.length > 60 ? `${text.slice(0, 59)}…` : text;
+}
+
+// settingMoves lists what a settings revert or undo writes: field by field,
+// the value it leaves and the one it puts back (undo), or the value it puts
+// back (revert). The image has its own line.
+export function settingMoves(snapshot: unknown, undo: boolean): SettingMove[] {
+  if (!snapshot || typeof snapshot !== "object") return [];
+  const o = snapshot as Record<string, unknown>;
+  const rec = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+  const patch = rec(o.patch);
+  const before = rec(o.before);
+  return Object.keys(patch)
+    .filter((f) => f !== "image")
+    .sort()
+    .map((field) => (undo ? { field, from: showValue(patch[field]), to: showValue(before[field]) } : { field, to: showValue(patch[field]) }));
+}
