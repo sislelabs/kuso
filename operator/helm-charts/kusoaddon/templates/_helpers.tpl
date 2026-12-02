@@ -122,7 +122,7 @@ doesn't block scheduling.
 */}}
 {{- define "kusoaddon.placement" -}}
 {{- /* postgis/postgis is published for amd64 only. */ -}}
-{{- $amd64 := and (eq .Values.kind "postgres") (eq (.Values.variant | default "") "postgis") }}
+{{- $amd64 := and (eq .Values.kind "postgres") (eq (.Values.variant | default "") "postgis") (not (include "kusoaddon.postgisLegacy" .)) }}
 {{- if and $amd64 (not .Values.placement) }}
 nodeSelector:
   kubernetes.io/arch: amd64
@@ -611,10 +611,25 @@ are fixed on purpose: raising one here restarts live databases onto it.
 {{- $major := include "kusoaddon.pgMajor" . -}}
 {{- if eq (.Values.variant | default "") "pgvector" -}}
 pgvector/pgvector:pg{{ $major }}
-{{- else if eq (.Values.variant | default "") "postgis" -}}
+{{- else if and (eq (.Values.variant | default "") "postgis") (not (include "kusoaddon.postgisLegacy" .)) -}}
 postgis/postgis:{{ $major }}-3.6
 {{- else -}}
 postgres:{{ .Values.version | default "16" }}
+{{- end -}}
+{{- end -}}
+
+{{- /*
+kusoaddon.postgisLegacy: non-empty for a single-node postgis addon whose
+StatefulSet already runs a plain postgres image (v0.53.1 and earlier rendered
+postgis that way). Its PVC may sit on an arm64 node, and postgis/postgis is
+amd64-only, so such an addon keeps its image and gets no arch pin.
+*/ -}}
+{{- define "kusoaddon.postgisLegacy" -}}
+{{- if and (eq .Values.kind "postgres") (eq (.Values.variant | default "") "postgis") (not .Values.ha) -}}
+{{- $sts := lookup "apps/v1" "StatefulSet" .Release.Namespace (include "kusoaddon.fullname" .) -}}
+{{- range ((($sts.spec | default dict).template | default dict).spec | default dict).containers | default list -}}
+{{- if and (eq .name "postgres") .image (not (hasPrefix "postgis/postgis:" .image)) -}}true{{- end -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 
