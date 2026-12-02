@@ -16,6 +16,8 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"kuso/server/internal/kube"
 )
 
 const (
@@ -33,6 +35,10 @@ type HealthProbeRequest struct {
 	Path string `json:"path"`
 	Port int32  `json:"port,omitempty"`
 	Env  string `json:"env,omitempty"`
+	// HideProductionBody: the caller may not change production, so a probe
+	// of production reports status and latency only. The probe skips the
+	// env's password, IP allowlist and maintenance page (S6-3).
+	HideProductionBody bool `json:"-"`
 }
 
 // HealthProbeResult reports one GET against a pod. Error is set (and
@@ -184,6 +190,9 @@ func (s *Service) TestHealthcheck(ctx context.Context, project, service string, 
 	}
 	res := probeHTTP(ctx, u)
 	res.Pod = pod.Name
+	if req.HideProductionBody && kube.IsProductionEnv(envCR) {
+		res.BodySnippet, res.Location = "", ""
+	}
 	return res, nil
 }
 
