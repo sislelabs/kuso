@@ -1,7 +1,7 @@
 // Minimal client for the in-cluster registry's v2 delete API. Used by
 // the image-retention sweep to untag build images that have aged out of
-// the rollback window. Once a tag is removed, the weekly registry GC
-// CronJob (operator/helm-charts/kuso/templates/registry-gc.yaml) reclaims
+// the rollback window. Once a tag is removed, the daily registry GC
+// CronJob (kuso-registry-gc in deploy/registry.yaml) reclaims
 // the now-unreferenced blobs — we only do the untag here, not blob GC.
 //
 // The default in-cluster registry (kuso-registry, registry:3) is
