@@ -66,6 +66,12 @@ func (h *ProjectsHandler) ApplyServingRevert(w http.ResponseWriter, r *http.Requ
 		h.fail(w, "serving revert", err)
 		return
 	}
+	// The checks below judge this plan; Apply applies the one whose token it
+	// is given. Both must be the one the caller previewed.
+	if plan.Token != req.Token {
+		writeErr(w, http.StatusConflict, "conflict: the settings or the serving version changed since this was previewed; look at it again")
+		return
+	}
 	if plan.ServiceWide() && envConfined(ctx, project) {
 		writeErr(w, http.StatusForbidden, fmt.Sprintf("forbidden: this also changes %s, which your access doesn't cover", strings.Join(plan.OtherEnvironments, ", ")))
 		return
