@@ -345,7 +345,7 @@ func (s *Service) ResolveEnv(ctx context.Context, project, service, env string) 
 	// can name another project's env (project "a" service "b-c" vs project
 	// "a-b" service "c"), and the run would inherit its image and secrets.
 	fqn := project + "-" + service
-	e, err := s.Kube.GetOwnedEnv(ctx, ns, project, fqn, fqn+"-production")
+	e, err := s.Kube.HomeEnvOf(ctx, ns, project, fqn)
 	if err != nil {
 		if kube.IsNotFoundOrNotOwned(err) {
 			return nil, fmt.Errorf("%w: production env %s-production not found — deploy the service before adding runs", ErrInvalid, fqn)

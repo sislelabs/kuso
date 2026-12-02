@@ -400,7 +400,7 @@ func (s *Service) writeEnvsPass(ctx context.Context, ns, project, service string
 				if serviceGroup(svc) != "production" {
 					svcRefScope = "production"
 				}
-				rescopedSvcEnvVars := rescopeServiceRefLiterals(svc.Spec.EnvVars, ns, svcRefScope)
+				rescopedSvcEnvVars := rescopeServiceRefLiterals(svc.Spec.EnvVars, ns, svcRefScope, s.scopeSiblingEnvs(ctx, ns, project, svcRefScope))
 				if svcRefScope != "production" && !addons.IsPreviewEnv(env) {
 					rescopedSvcEnvVars = rescopePublicHosts(rescopedSvcEnvVars, s.namedEnvPublicHosts(ctx, ns, project, envScope, "", ""))
 				}
@@ -881,37 +881,62 @@ func rescopePublicHosts(in []kube.KusoEnvVar, hosts map[string]string) []kube.Ku
 }
 
 // rescopeServiceRefLiterals walks every envVar value looking for the
-// in-cluster DNS form "<fqn>-production.<ns>.svc.cluster.local" and
-// rewrites the "-production" segment to the target env's short name.
+// in-cluster DNS form "<fqn>-production.<ns>.svc.cluster.local" and points
+// it at the sibling's env in envScope: siblings maps a production env CR
+// name to the env CR (= Service) name of the same service labelled
+// envScope, from scopeSiblingEnvs. A sibling with no such env yet gets
+// "<fqn>-<scope>", the name the env it is waiting for will have.
 // Production envs (envScope=="production") pass through unchanged.
-// Worker envs / non-production envs get their staging-scoped sibling.
 //
-// Why string-substitute instead of re-resolving via the resolver:
-// the resolver requires the project's service list + each env's
-// host data which the propagation hot-loop doesn't carry. The
-// production-scoped literal already stored on svc.Spec.EnvVars
-// follows a deterministic shape (set by ExpandServiceKey), so a
-// targeted regex rewrite is safe and cheap.
-func rescopeServiceRefLiterals(in []kube.KusoEnvVar, ns, envScope string) []kube.KusoEnvVar {
+// The production-scoped literal stored on svc.Spec.EnvVars follows a
+// deterministic shape (set by ExpandServiceKey), so a targeted rewrite is
+// safe and cheap in the propagation hot loop.
+func rescopeServiceRefLiterals(in []kube.KusoEnvVar, ns, envScope string, siblings map[string]string) []kube.KusoEnvVar {
 	if envScope == "" || envScope == "production" || len(in) == 0 {
 		return in
 	}
-	suffix := ".svc.cluster.local"
-	prodSeg := "-production." + ns + suffix
-	envSeg := "-" + envScope + "." + ns + suffix
+	suffix := "." + ns + ".svc.cluster.local"
+	prodSeg := "-production" + suffix
+	re := regexp.MustCompile(`[a-z0-9][a-z0-9-]*` + regexp.QuoteMeta(prodSeg))
 	out := make([]kube.KusoEnvVar, len(in))
 	for i, e := range in {
-		if e.Value == "" || e.ValueFrom != nil {
-			out[i] = e
-			continue
-		}
-		if !strings.Contains(e.Value, prodSeg) {
+		if e.Value == "" || e.ValueFrom != nil || !strings.Contains(e.Value, prodSeg) {
 			out[i] = e
 			continue
 		}
 		copy := e
-		copy.Value = strings.ReplaceAll(e.Value, prodSeg, envSeg)
+		copy.Value = re.ReplaceAllStringFunc(e.Value, func(m string) string {
+			fqn := strings.TrimSuffix(m, prodSeg)
+			if name, ok := siblings[fqn+"-production"]; ok {
+				return name + suffix
+			}
+			return fqn + "-" + envScope + suffix
+		})
 		out[i] = copy
+	}
+	return out
+}
+
+// scopeSiblingEnvs maps "<fqn>-production" to the name of the env CR of
+// service fqn labelled scope, for every service of project that has one.
+// The env label is the identity: a migrated staging env keeps the name
+// "<p>-api-staging-production", which no name rewrite can produce.
+func (s *Service) scopeSiblingEnvs(ctx context.Context, ns, project, scope string) map[string]string {
+	// Previews keep the historical "<fqn>-<scope>" rewrite for now.
+	if scope == "" || scope == "production" || strings.HasPrefix(scope, "preview-pr-") {
+		return nil
+	}
+	envs, err := s.Kube.ListKusoEnvironmentsByLabels(ctx, ns, map[string]string{labelProject: project, labelEnv: scope})
+	if err != nil {
+		return nil
+	}
+	out := make(map[string]string, len(envs))
+	for i := range envs {
+		e := &envs[i]
+		if e.Spec.Service == "" || !kube.EnvOwnedBy(e, project, "") || e.DeletionTimestamp != nil {
+			continue
+		}
+		out[e.Spec.Service+"-production"] = e.Name
 	}
 	return out
 }

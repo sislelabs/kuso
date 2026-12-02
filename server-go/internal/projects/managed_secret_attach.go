@@ -9,7 +9,6 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"kuso/server/internal/addons"
 	"kuso/server/internal/kube"
 )
 
@@ -34,7 +33,7 @@ func (s *Service) attachServiceSecretToEnvs(ctx context.Context, ns, project, se
 	}
 	for i := range envs {
 		env := &envs[i]
-		if addons.IsPreviewEnv(env) {
+		if !kube.EnvMountsManagedSecret(project, env, secretName) {
 			continue
 		}
 		if hasEnvFromSecret(env.Spec.EnvFromSecrets, secretName) {
@@ -67,8 +66,8 @@ func (s *Service) attachServiceSecretToEnvs(ctx context.Context, ns, project, se
 // it already mounts it, or it is a non-preview env attachServiceSecretToEnvs
 // mounts it on. Only on such an env can an env-CR literal "shadow" the
 // Secret; on a preview the literal is the env's only copy of the value.
-func envServesServiceSecret(env *kube.KusoEnvironment, secretName string) bool {
-	return hasEnvFromSecret(env.Spec.EnvFromSecrets, secretName) || !addons.IsPreviewEnv(env)
+func envServesServiceSecret(project string, env *kube.KusoEnvironment, secretName string) bool {
+	return hasEnvFromSecret(env.Spec.EnvFromSecrets, secretName) || kube.EnvMountsManagedSecret(project, env, secretName)
 }
 
 func hasEnvFromSecret(list []string, name string) bool {
@@ -179,7 +178,7 @@ func (s *Service) clearShadowedEnvLiterals(ctx context.Context, ns, project, ser
 	}
 	cleared := 0
 	for i := range envs {
-		if !envServesServiceSecret(&envs[i], secretName) {
+		if !envServesServiceSecret(project, &envs[i], secretName) {
 			continue
 		}
 		var shadowed []string

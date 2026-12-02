@@ -791,8 +791,9 @@ func (s *Service) attachToAllEnvs(ctx context.Context, project, service, secretN
 		return err
 	}
 	ns := s.nsFor(ctx, project)
-	for _, e := range envs {
-		if e.Spec.Kind == "preview" {
+	for i := range envs {
+		e := &envs[i]
+		if e.Spec.Kind == "preview" || !kube.EnvMountsManagedSecret(project, e, secretName) {
 			continue
 		}
 		if err := s.attachToEnv(ctx, ns, e.Name, secretName); err != nil {
