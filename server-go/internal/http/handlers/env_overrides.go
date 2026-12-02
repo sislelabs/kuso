@@ -50,6 +50,25 @@ func (h *ProjectsHandler) PatchEnvOverrides(w http.ResponseWriter, r *http.Reque
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
 		return
 	}
+	// The env runs with the service's own secrets, so it takes the service
+	// PATCH's rules: refuseConfinedPatch and the exec-field gate.
+	if envConfined(ctx, project) {
+		if f := projects.ConfinedOverrideRefused(body); len(f) > 0 {
+			writeErr(w, http.StatusForbidden, "forbidden: access limited to environments can't change "+strings.Join(f, ", "))
+			return
+		}
+	}
+	if !mayExec(ctx, h.DB, project) {
+		f, err := h.Svc.EnvOverrideExecFields(ctx, project, service, env, body)
+		if err != nil {
+			h.fail(w, "patch env overrides", err)
+			return
+		}
+		if len(f) > 0 {
+			refuseExecFields(w, f)
+			return
+		}
+	}
 	out, err := h.Svc.PatchEnvOverrides(ctx, project, service, env, body)
 	if err != nil {
 		h.fail(w, "patch env overrides", err)
