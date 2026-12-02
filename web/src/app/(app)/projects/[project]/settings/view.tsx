@@ -871,7 +871,7 @@ function DangerCard({
       title="Danger zone"
       icon={AlertTriangle}
       tone="danger"
-      description="Deleting a project removes its services, environments, addons, builds and secrets. It can't be undone."
+      description="Deleting a project stops its services, environments and addons and moves them to the recycle bin, where an admin can restore them until the bin empties."
     >
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0 space-y-0.5">

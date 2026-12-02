@@ -260,7 +260,7 @@ kept alongside the PVC, so the old password still matches).`,
 		if projectDeletePurgeData {
 			// The biggest delete kuso has: type-the-name, like gh repo delete.
 			if err := confirmTypedName(projectDeleteYes, args[0], fmt.Sprintf(
-				"Delete project %q AND PURGE ALL DATA (PVCs)? This is irreversible.", args[0])); err != nil {
+				"Delete project %q AND PURGE ALL DATA (PVCs)? Once it leaves the recycle bin this is irreversible.", args[0])); err != nil {
 				return err
 			}
 		} else if err := confirmDestructive(projectDeleteYes,
