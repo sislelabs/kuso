@@ -614,6 +614,11 @@ func (s *Service) DeleteWithOptions(ctx context.Context, name string, opts Delet
 	if err != nil {
 		return err
 	}
+	release, err := s.markDeleting(ctx, ns, name)
+	if err != nil {
+		return err
+	}
+	defer release()
 	// Best-effort cleanup steps (TLS Secrets etc.) must not abort the
 	// cascade — the project is going away either way — but their failures
 	// must not be swallowed either (the v0.21.6 leak class: `_ =` on a
@@ -627,7 +632,9 @@ func (s *Service) DeleteWithOptions(ctx context.Context, name string, opts Delet
 			"project", name, "ns", ns, "kind", kind, "name", resName, "err", err)
 		cleanupErrs = append(cleanupErrs, fmt.Errorf("%s %s/%s: %w", kind, ns, resName, err))
 	}
-	envs, err := s.listEnvsForProject(ctx, name)
+	// Live: an object created just before the mark is not in the informer
+	// yet.
+	envs, err := kube.LiveProjectList[kube.KusoEnvironment](ctx, s.Kube, kube.GVREnvironments, ns, name)
 	if err != nil {
 		return fmt.Errorf("list envs: %w", err)
 	}
@@ -645,7 +652,7 @@ func (s *Service) DeleteWithOptions(ctx context.Context, name string, opts Delet
 			s.deleteEnvTLSSecrets(ctx, ns, e.Name, cleanupFail)
 		}
 	}
-	services, err := s.listServicesForProject(ctx, name)
+	services, err := kube.LiveProjectList[kube.KusoService](ctx, s.Kube, kube.GVRServices, ns, name)
 	if err != nil {
 		return fmt.Errorf("list services: %w", err)
 	}
@@ -678,7 +685,7 @@ func (s *Service) DeleteWithOptions(ctx context.Context, name string, opts Delet
 	// data PVC.
 	var deletedAddons, deletedPostgres []string
 	keptConns := map[string]bool{}
-	if addonsList, lerr := s.Kube.ListProjectAddons(ctx, ns, name); lerr != nil {
+	if addonsList, lerr := kube.LiveProjectList[kube.KusoAddon](ctx, s.Kube, kube.GVRAddons, ns, name); lerr != nil {
 		return fmt.Errorf("list addons: %w", lerr)
 	} else {
 		for _, a := range addonsList {
@@ -725,18 +732,8 @@ func (s *Service) DeleteWithOptions(ctx context.Context, name string, opts Delet
 	// so without this delete the next reconcile re-renders the build
 	// pod and the project-delete cleanup races against a half-built
 	// image push.
-	if buildsList, lerr := s.Kube.ListKusoBuildsByLabels(ctx, ns, map[string]string{
-		kube.LabelProject: name,
-	}); lerr != nil {
-		return fmt.Errorf("list builds: %w", lerr)
-	} else {
-		for i := range buildsList {
-			bn := buildsList[i].Name
-			if derr := s.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace(ns).
-				Delete(ctx, bn, metav1.DeleteOptions{}); derr != nil && !apierrors.IsNotFound(derr) {
-				return fmt.Errorf("delete build %s: %w", bn, derr)
-			}
-		}
+	if err := s.deleteProjectCRs(ctx, kube.GVRBuilds, ns, name); err != nil {
+		return err
 	}
 	// Runs + crons. KusoRuns carry no ownerReference, so nothing else
 	// reaps them: each one kept its CR and helm release Secret alive
@@ -873,6 +870,13 @@ func (s *Service) DeleteWithOptions(ctx context.Context, name string, opts Delet
 			}
 		}
 	}
+	// The project goes last, and only with nothing of it left: its CR is
+	// what a retry of this delete starts from.
+	if left, err := s.liveProjectChildren(ctx, ns, name); err != nil {
+		return err
+	} else if len(left) > 0 {
+		return fmt.Errorf("%w: %s appeared while project %s was being deleted; delete it again", ErrConflict, strings.Join(left, ", "), name)
+	}
 	if err := s.Kube.DeleteKusoProject(ctx, s.Namespace, name); err != nil && !apierrors.IsNotFound(err) {
 		return fmt.Errorf("delete project: %w", err)
 	}
@@ -950,6 +954,72 @@ func (s *Service) DeleteWithOptions(ctx context.Context, name string, opts Delet
 		return fmt.Errorf("%w: project %s deleted, but cleanup left orphans: %w", ErrCleanupOrphans, name, errors.Join(cleanupErrs...))
 	}
 	return nil
+}
+
+// markDeleting stamps the delete on the project, after which nothing of it is
+// created (kube.GuardProjectCreate) and no env group operation starts, and
+// waits for the operations it saw running to stop. The mark stays when the
+// delete fails: the project is on its way out, and a retry finishes it.
+func (s *Service) markDeleting(ctx context.Context, ns, project string) (func(), error) {
+	var running []string
+	_, err := s.Kube.UpdateKusoProjectWithRetry(ctx, s.Namespace, project, func(p *kube.KusoProject) error {
+		running = running[:0]
+		for group, op := range envGroupOpsOf(p.Annotations) {
+			if op.State == OpRunning {
+				running = append(running, group)
+			}
+		}
+		if p.Annotations[kube.AnnotationProjectDeleting] != "" {
+			return nil
+		}
+		if p.Annotations == nil {
+			p.Annotations = map[string]string{}
+		}
+		p.Annotations[kube.AnnotationProjectDeleting] = time.Now().UTC().Format(time.RFC3339)
+		return nil
+	})
+	if err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, fmt.Errorf("%w: project %s", ErrNotFound, project)
+		}
+		return nil, fmt.Errorf("mark project %s deleted: %w", project, err)
+	}
+	slices.Sort(running)
+	var held []func()
+	release := func() {
+		for _, done := range held {
+			done()
+		}
+	}
+	for _, group := range running {
+		_, done, err := s.lockEnv(ctx, ns, envGroupLock(project, group), "project delete")
+		if err != nil {
+			release()
+			return nil, fmt.Errorf("environment %s is still being created or deleted, delete the project again in a moment: %w", group, err)
+		}
+		held = append(held, done)
+	}
+	return release, nil
+}
+
+// liveProjectChildren names the CRs of project still there.
+func (s *Service) liveProjectChildren(ctx context.Context, ns, project string) ([]string, error) {
+	var left []string
+	for _, gvr := range []schema.GroupVersionResource{kube.GVREnvironments, kube.GVRServices, kube.GVRAddons, kube.GVRBuilds, kube.GVRCrons, kube.GVRRuns} {
+		items, err := s.Kube.LiveProjectCRs(ctx, gvr, ns, project)
+		if err != nil {
+			if apierrors.IsNotFound(err) {
+				continue
+			}
+			return nil, err
+		}
+		for i := range items {
+			if items[i].GetDeletionTimestamp() == nil {
+				left = append(left, gvr.Resource+"/"+items[i].GetName())
+			}
+		}
+	}
+	return left, nil
 }
 
 // tearDownWait is how long a delete waits for the operator to remove the

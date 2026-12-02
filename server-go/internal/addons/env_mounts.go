@@ -173,7 +173,7 @@ func (s *Service) repairMounts(ctx context.Context, now time.Time) {
 	for i := range projects {
 		p := &projects[i]
 		m := readPendingMounts(p)
-		if m == nil || p.DeletionTimestamp != nil || now.Before(m.nextTry()) {
+		if m == nil || kube.ProjectDeleting(p) || now.Before(m.nextTry()) {
 			continue
 		}
 		rctx, cancel := context.WithTimeout(ctx, mountsBudget)
