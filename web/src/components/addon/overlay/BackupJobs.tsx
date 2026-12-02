@@ -55,8 +55,8 @@ export function BackupJobCallout({
           )}
           {job.kind === "restore" && (
             <span className="mt-1 block">
-              Check the data before relying on it. A restore that fails because a migration added tables or views works
-              with &ldquo;Drop everything first&rdquo;.
+              Check the data before relying on it. A merge restore that fails because a migration added tables or views
+              works as a full replace (the default).
             </span>
           )}
         </>
@@ -74,7 +74,7 @@ export function BackupJobCallout({
 export function restoreDoneText(addonKind: string | undefined): string {
   switch (addonKind) {
     case "postgres":
-      return "The data was loaded. Unless \u201cDrop everything first\u201d was ticked, tables and rows made after this backup are still there.";
+      return "The data was loaded. If Merge was ticked, tables and rows made after this backup are still there.";
     case "mysql":
       return "The data was loaded. Tables the backup doesn\u2019t hold are still there.";
     case "mongodb":
