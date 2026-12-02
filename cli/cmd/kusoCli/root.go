@@ -212,6 +212,7 @@ func Execute() {
 	}
 
 	if cmd, err := rootCmd.ExecuteC(); err != nil {
+		err = classifyUsage(err)
 		var child childExitError
 		if errors.As(err, &child) {
 			os.Exit(int(child))
@@ -239,6 +240,9 @@ func exitCodeOf(err error) int {
 	var e *exitError
 	if errors.As(err, &e) && e.code > 0 {
 		return e.code
+	}
+	if errors.As(err, new(*usageError)) {
+		return 2
 	}
 	return 1
 }
