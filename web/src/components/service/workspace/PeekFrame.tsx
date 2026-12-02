@@ -126,7 +126,7 @@ export function PeekFrame({
   return (
     <AnimatePresence>
       {open && (
-        <div ref={rootRef} className="fixed inset-0 m-0 z-50 flex" role="dialog" aria-modal="true" aria-label={label}>
+        <div ref={rootRef} className="fixed inset-0 m-0 z-50 flex lg:top-12" role="dialog" aria-modal="true" aria-label={label}>
           <motion.button
             type="button"
             aria-label="Close"
@@ -137,7 +137,7 @@ export function PeekFrame({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.15 }}
             className={cn(
-              "absolute inset-0 bg-[var(--scrim)] backdrop-blur-[2px] lg:bg-[var(--scrim-wide)] lg:backdrop-blur-none",
+              "absolute inset-0 bg-[var(--scrim)] backdrop-blur-[2px] min-[1101px]:bg-[var(--scrim-wide)] min-[1101px]:backdrop-blur-none",
               (!settled || dragging) && "pointer-events-none",
             )}
           />
