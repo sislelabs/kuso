@@ -66,7 +66,14 @@ POD_FIXTURES = [
         "image": {"repository": "registry.local/p/worker", "tag": "abc"}}),
 ] + [("kusoaddon", f"p-{k}", {"project": "p", "kind": k}) for k in (
     "postgres", "redis", "valkey", "mongodb", "mysql", "rabbitmq",
-    "s3", "mailpit", "nats", "meilisearch", "clickhouse", "redpanda")]
+    "s3", "mailpit", "nats", "meilisearch", "clickhouse", "redpanda")] + [
+    # Shapes with pods of their own (HA proxies and sentinels, CNPG
+    # instances, PgBouncer, extension images).
+    ("kusoaddon", f"p-{k}-ha", {"project": "p", "kind": k, "ha": True}) for k in ("postgres", "redis", "nats")
+] + [
+    ("kusoaddon", "p-postgres-pooler", {"project": "p", "kind": "postgres", "pooler": {"enabled": True}}),
+    ("kusoaddon", "p-postgres-ha-pooler", {"project": "p", "kind": "postgres", "ha": True, "pooler": {"enabled": True}}),
+] + [("kusoaddon", f"p-postgres-{v}", {"project": "p", "kind": "postgres", "variant": v}) for v in ("pgvector", "postgis")]
 
 
 def git(*args):
@@ -241,9 +248,15 @@ def rbac_section(prev):
 def pod_templates(manifest):
     out = {}
     for d in load_docs(manifest):
+        spec = d.get("spec") or {}
         if d.get("kind") in ("Deployment", "StatefulSet"):
-            tpl = ((d.get("spec") or {}).get("template")) or {}
-            out[f"{d['kind']}/{d['metadata']['name']}"] = tpl
+            tpl = spec.get("template") or {}
+        elif str(d.get("apiVersion", "")).startswith("postgresql.cnpg.io/") and d.get("kind") in ("Cluster", "Pooler"):
+            # CNPG rolls its instances or pooler pods on most spec changes.
+            tpl = spec
+        else:
+            continue
+        out[f"{d['kind']}/{d['metadata']['name']}"] = tpl
     return out
 
 
@@ -310,6 +323,8 @@ def pods_section(prev):
             if None in renders:
                 continue
             o1, o2, n1, n2 = (pod_templates(r) for r in renders)
+            for key in sorted(set(n1) - set(o1)):
+                changed.append(f"- {chart} `{release}` {key}: new in this release")
             for key in sorted(set(o1) & set(n1)):
                 # Values that differ between two renders of the SAME chart
                 # (randAlphaNum passwords with no lookup) aren't a change.

@@ -47,6 +47,17 @@ assert got == [
     f"# kuso-manual-apply: ValidatingAdmissionPolicy/fence ({F}) after v0.53.1\n",
 ], got
 
+# OPS-L2: every addon shape that renders its own pods is diffed, and a CNPG
+# Cluster or Pooler counts as a pod template.
+shapes = {(c, r) for c, r, _ in ri.POD_FIXTURES}
+for release in ("p-postgres-ha", "p-redis-ha", "p-nats-ha", "p-postgres-pooler", "p-postgres-ha-pooler",
+                "p-postgres-pgvector", "p-postgres-postgis"):
+    assert ("kusoaddon", release) in shapes, f"no pod fixture {release}"
+cnpg = "---\napiVersion: postgresql.cnpg.io/v1\nkind: Cluster\nmetadata: {name: db}\nspec: {instances: 3}\n" \
+       "---\napiVersion: postgresql.cnpg.io/v1\nkind: Pooler\nmetadata: {name: db-pooler}\nspec: {template: {spec: {}}}\n"
+got = sorted(ri.pod_templates(cnpg))
+assert got == ["Cluster/db", "Pooler/db-pooler"], got
+
 src = open(os.path.join(HERE, "release.sh")).read()
 safe = src.split("SAFE_KINDS = {", 1)[1].split("}", 1)[0]
 kinds = {k.strip().strip('"') for k in safe.split(",") if k.strip()}
