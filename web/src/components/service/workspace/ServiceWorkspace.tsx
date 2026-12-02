@@ -1137,7 +1137,7 @@ export function ServiceWorkspace({
                     // The settings panel pads itself (sticky section nav +
                     // sectioned form). Keyed on identity so switching to
                     // another service can't carry this form's edits onto it.
-                    <div className={cn(width, page && "pl-1 lg:pl-3")}>
+                    <div className={cn(width, page && "px-1 lg:px-3")}>
                       <ServiceSettingsPanel
                         key={`${project}/${service ?? ""}/${envParam ?? ""}`}
                         project={project}
