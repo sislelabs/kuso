@@ -35,6 +35,7 @@ import (
 	"kuso/server/internal/projects"
 	"kuso/server/internal/projectsecrets"
 	"kuso/server/internal/registryauth"
+	"kuso/server/internal/rehearsal"
 	"kuso/server/internal/runs"
 	"kuso/server/internal/secrets"
 	"kuso/server/internal/spec"
@@ -262,7 +263,8 @@ func newEnvScopeRigDB(t *testing.T, d *db.DB) *envScopeRig {
 		Projects: ps, Secrets: ss, Builds: builds.New(kc, "kuso"),
 		Spec: &spec.Reconciler{Projects: ps, Addons: as, Crons: cr, Secrets: ss},
 		Logs: logs.New(kc, "kuso"), Addons: as, Crons: cr,
-		Runs: runs.New(kc, "kuso", nil), ProjectSecrets: shared,
+		Rehearsals: &rehearsal.Service{Store: d, Kube: kc, Addons: as, HomeNS: "kuso"},
+		Runs:       runs.New(kc, "kuso", nil), ProjectSecrets: shared,
 		UsageHistory: &podusage.Store{}, RegistryAuth: &registryauth.Store{}, InstanceSecrets: &instancesecrets.Service{},
 		Logger: slog.New(slog.DiscardHandler), BaseCtx: t.Context(),
 	})

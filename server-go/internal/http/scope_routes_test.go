@@ -36,6 +36,7 @@ import (
 	"kuso/server/internal/projects"
 	"kuso/server/internal/projectsecrets"
 	"kuso/server/internal/registryauth"
+	"kuso/server/internal/rehearsal"
 	"kuso/server/internal/runs"
 	"kuso/server/internal/secrets"
 	"kuso/server/internal/status"
@@ -131,7 +132,8 @@ func fullRouter(t *testing.T) (chi.Router, *auth.Issuer) {
 		Builds: &builds.Service{BuildkitTLS: &buildkittls.Store{}},
 		Logs:   &logs.Service{Kube: kc, Namespace: "kuso"}, Config: &config.Service{},
 		Status: &status.Service{}, Addons: &addons.Service{}, Crons: &crons.Service{},
-		Runs: &runs.Service{}, ProjectSecrets: &projectsecrets.Service{},
+		Rehearsals: &rehearsal.Service{Kube: kc, HomeNS: "kuso"},
+		Runs:       &runs.Service{}, ProjectSecrets: &projectsecrets.Service{},
 		InstanceSecrets: &instancesecrets.Service{}, InstancePG: &instancepg.Service{},
 		Audit: &audit.Service{}, Incidents: &incidents.Manager{},
 		Github:       &GithubDeps{Cfg: &github.Config{}},
