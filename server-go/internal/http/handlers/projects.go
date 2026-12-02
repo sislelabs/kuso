@@ -333,6 +333,12 @@ func (h *ProjectsHandler) Mount(r chi.Router) {
 	// Staged changes: variable writes/removals plus a spec patch applied
 	// together, so each env CR is written (and rolled) once.
 	r.Post("/api/projects/{project}/services/{service}/changes", h.ApplyServiceChanges)
+	// The same edits before they're applied, kept on the server so they
+	// survive a closed tab and teammates see them (staged.go).
+	r.Get("/api/projects/{project}/staged", h.ListStagedChanges)
+	r.Delete("/api/projects/{project}/staged", h.DeleteStagedChanges)
+	r.Put("/api/projects/{project}/staged/{service}", h.PutStagedChange)
+	r.Delete("/api/projects/{project}/staged/{service}", h.DeleteStagedChanges)
 	// Rename is a separate endpoint because it's clone-then-delete
 	// rather than a normal patch — the URL the new resource lives
 	// at is different from the one the request came in on, and

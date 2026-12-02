@@ -262,6 +262,13 @@ var envRoutes = map[string]EnvRule{
 	"POST /api/projects/{project}/addons/{addon}/vulns/update-image":                 EnvRefused,
 	"POST /api/projects/{project}/addons/{addon}/vulns/ignores":                      EnvRefused,
 	"DELETE /api/projects/{project}/addons/{addon}/vulns/ignores/{id}":               EnvRefused,
+
+	// Staged edits span the project's environments and the handler names
+	// none, so an environment-limited caller can't use them.
+	"GET /api/projects/{project}/staged":              EnvRefused,
+	"DELETE /api/projects/{project}/staged":           EnvRefused,
+	"PUT /api/projects/{project}/staged/{service}":    EnvRefused,
+	"DELETE /api/projects/{project}/staged/{service}": EnvRefused,
 }
 
 // EnvRuleOf is the rule of "METHOD pattern".
