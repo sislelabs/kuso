@@ -209,6 +209,22 @@ func wrapEnvCopy(c *cobra.Command) {
 	}
 }
 
+// envCopyGroups is "staging" or "qa, staging".
+func envCopyGroups(cs []envCopy) string {
+	groups := make([]string, len(cs))
+	for i, c := range cs {
+		groups[i] = c.group
+	}
+	return strings.Join(groups, ", ")
+}
+
+func envWord(n int) string {
+	if n == 1 {
+		return "environment"
+	}
+	return "environments"
+}
+
 // displayService is how output names svc: a copy by its base service.
 func displayService(svc string) string {
 	if envCopyTarget != nil && svc == envCopyTarget.name {

@@ -256,6 +256,43 @@ func TestCopiesShowAsEnvironmentsOfTheirService(t *testing.T) {
 	}
 }
 
+// Deleting web says its staging environment survives, and
+// --with-environments deletes it too.
+func TestServiceDeleteNamesItsEnvironments(t *testing.T) {
+	for _, tc := range []struct {
+		args    []string
+		deletes string
+		out     string
+	}{
+		{[]string{"service", "delete", "shop", "web", "--yes"}, "/api/projects/shop/services/web", "its staging environment still run"},
+		{[]string{"service", "delete", "shop", "web", "--yes", "--with-environments"}, "/api/projects/shop/services/web-staging /api/projects/shop/services/web", "deleted the staging environment of shop/web"},
+		{[]string{"service", "delete", "shop", "web-staging", "--yes"}, "/api/projects/shop/services/web-staging", "deleted the staging environment of shop/web"},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			t.Cleanup(func() { serviceDeleteYes, serviceDeleteWithEnvs = false, false })
+			f := &copyProject{project: "shop", service: "web"}
+			f.serve(t)
+			var err error
+			out := captureStdout(t, func() { _, err = runRoot(t, tc.args...) })
+			if err != nil {
+				t.Fatal(err)
+			}
+			var deleted []string
+			for _, p := range f.paths {
+				if d, ok := strings.CutPrefix(p, "DELETE "); ok {
+					deleted = append(deleted, d)
+				}
+			}
+			if strings.Join(deleted, " ") != tc.deletes {
+				t.Errorf("deleted %v, want %s", deleted, tc.deletes)
+			}
+			if !strings.Contains(out, tc.out) {
+				t.Errorf("output lacks %q:\n%s", tc.out, out)
+			}
+		})
+	}
+}
+
 func TestStatusJSONNamesACopysEnvironment(t *testing.T) {
 	f := &copyProject{project: "shop", service: "web"}
 	f.serve(t)
