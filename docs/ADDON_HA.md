@@ -6,7 +6,7 @@ StatefulSet" to a replicated, failover-capable variant. As of v0.10:
 | Engine | HA implementation | Replicas | Failover |
 |---|---|---|---|
 | postgres | CloudNativePG Cluster | 3 | automatic, ~30s |
-| redis | Sentinel quorum (3 Redis + 3 Sentinel) | 3 + 3 | automatic, ~10s |
+| redis | Sentinel quorum (3 Redis + 3 Sentinel) behind `<addon>-primary` | 3 + 3 + 2 proxies | automatic, ~5s; a stopped master hands over first (see Redis below) |
 | nats | Clustered JetStream | 3 | automatic; **streams must be created with `--replicas 3`** for HA writes |
 | clickhouse, mailpit, meilisearch, s3 | (ignored — single-node) | — | — |
 | valkey, mongodb, mysql, rabbitmq, redpanda | (rejected — `ha: true` returns 400) | — | — |
@@ -131,6 +131,30 @@ PVCs, so the flip would bootstrap an empty DB. Recommended flow:
 
 We'll automate this in a future kuso version. Until then, treat the
 choice as install-time.
+
+## Redis
+
+Three Redis pods, three Sentinels and `<addon>-primary`, an HAProxy
+that sends connections only to the pod reporting `role:master`.
+`REDIS_URL` and `REDIS_HOST` point at `<addon>-primary`;
+`REDIS_SENTINEL_URL` is there for clients that speak Sentinel.
+
+- **Losing the master** (node gone, pod killed): Sentinel promotes a
+  replica after 5s. Writes in between fail. The proxy closes its
+  connections to the old master, so clients reconnect to the new one.
+  When the old pod comes back it joins the new master as a replica.
+- **Stopping the master** (drain, roll, image update, pod delete):
+  the pod hands over first. It pauses writes, waits for the replicas
+  to catch up and asks Sentinel to fail over, so no acknowledged write
+  is lost. Clients see a pause of a second or two. Sentinel prefers the
+  highest-numbered pod, which a roll replaces first, so a roll fails
+  over at most twice and leaves the master on an updated pod.
+
+Addons created before `<addon>-primary` existed had `REDIS_URL` on pod 0,
+which stops being the master after the first failover; writes then
+fail with `READONLY`. The conn Secret moves to `<addon>-primary` once
+its proxy is ready (the operator's next reconcile, within 30 minutes of
+the upgrade). Services read it at start, so redeploy them once.
 
 ## When NOT to use ha
 
