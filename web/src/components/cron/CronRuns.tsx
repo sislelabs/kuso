@@ -26,7 +26,12 @@ export function CronRunChip({ run }: { run: CronRun }) {
 export function cronRunSummary(run: CronRun): string {
   const when = relativeTime(run.finishedAt || run.startedAt);
   const parts = [
-    run.phase === "Failed" && run.exitCode !== undefined && run.exitCode !== 0 ? `exit ${run.exitCode}` : "",
+    run.phase === "Failed" &&
+    run.exitCode !== undefined &&
+    run.exitCode !== 0 &&
+    !run.message?.includes(`code ${run.exitCode}`)
+      ? `exit ${run.exitCode}`
+      : "",
     run.trigger === "manual" ? `${when}, by hand` : when,
   ];
   return parts.filter(Boolean).join(" · ");
