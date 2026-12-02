@@ -20,5 +20,5 @@ export function refIssue(value: string, names: RefNames | undefined): string | n
   if (names.services.has(name)) {
     return names.serviceKeys.has(key) ? null : `${name} is a service and has no ${key}. It offers ${[...names.serviceKeys].join(", ")}.`;
   }
-  return `No service or addon here is called ${name}. New pods won't start until one is.`;
+  return `No service or database here is called ${name}. The new version won't start until one is.`;
 }

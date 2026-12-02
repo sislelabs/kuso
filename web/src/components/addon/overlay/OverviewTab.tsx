@@ -36,6 +36,7 @@ import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { AddonProblemCard, addonHasPods } from "./LogsTab";
 import { RestoreResult } from "./PitrSection";
 import { AddonPodsSection } from "./AddonPodsSection";
+import { InfraDetails } from "@/components/shared/InfraDetails";
 import { CopyButton } from "@/components/ui/copy-button";
 
 // storageSizeFromSpec mirrors the helm chart's kusoaddon.storageSize
@@ -119,7 +120,9 @@ export function OverviewTab({
       {/* External addons render no workload unless a pooler fronts them;
           a database on the shared instance postgres has none of its own. */}
       {(!cr?.spec.external || cr.spec.pooler?.enabled) && !cr?.spec.useInstanceAddon && (
-        <AddonPodsSection project={project} addon={addon} />
+        <InfraDetails>
+          <AddonPodsSection project={project} addon={addon} />
+        </InfraDetails>
       )}
 
       <section
@@ -284,8 +287,8 @@ function UsedBy({
         title={confirm?.on ? `Connect ${confirm.svc} to ${addon}?` : `Disconnect ${confirm?.svc ?? ""} from ${addon}?`}
         body={
           confirm?.on
-            ? `${confirm.svc} gets ${addon}'s connection variables and its pods restart to pick them up.`
-            : `${confirm?.svc ?? ""} loses ${addon}'s connection variables (e.g. DATABASE_URL) and its pods restart without them.`
+            ? `${confirm.svc} gets ${addon}'s connection variables and restarts to pick them up.`
+            : `${confirm?.svc ?? ""} loses ${addon}'s connection variables (e.g. DATABASE_URL) and restarts without them.`
         }
         confirmLabel={confirm?.on ? "Connect & restart" : "Disconnect & restart"}
         destructive={!confirm?.on}

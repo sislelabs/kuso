@@ -56,7 +56,7 @@ export const SERVICE_STATUS: Record<ServiceStatus, StatusMeta> = {
 export function serverStateCause(state: string | undefined): string | undefined {
   switch (state) {
     case "crashlooping":
-      return "Crashlooping";
+      return "Crashing on start";
     case "build_failed":
       return "Latest build failed";
     case "release_failed":

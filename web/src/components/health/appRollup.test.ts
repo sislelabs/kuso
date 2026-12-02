@@ -64,7 +64,7 @@ describe("buildAppRollup", () => {
       ["web", "production", "Failing", "/projects/shop?service=web&tab=deployments"],
       ["jobs", "staging", "Degraded", "/projects/shop?env=staging&service=jobs&tab=deployments"],
     ]);
-    expect(r.services.problems[0]).toMatchObject({ cause: "Crashlooping", detail: "back-off restarting" });
+    expect(r.services.problems[0]).toMatchObject({ cause: "Crashing on start", detail: "back-off restarting" });
   });
 
   it("lists a failing rollout with the same label the canvas card shows", () => {

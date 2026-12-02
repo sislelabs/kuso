@@ -6,6 +6,8 @@ import { stopsFirst } from "@/lib/rollout-gap";
 import { Section, Field, FieldGrid, SwitchField, WithSuffix, Callout, Code, monoInputClass, type SectionProps } from "./_primitives";
 import { HC_DEFAULTS, secondsUntilRestart } from "./healthcheckPatch";
 import { HealthcheckTestButton, HealthcheckTestResultView, useHealthcheckTestRunner } from "./HealthcheckTest";
+import { Button } from "@/components/ui/button";
+import { useDetectedHealthPath } from "./healthDetect";
 
 // HealthcheckSection edits spec.healthcheck. Off = the chart's default TCP
 // readiness check (the port accepts connections) with no liveness probe.
@@ -22,6 +24,8 @@ export function HealthcheckSection({
   const tester = useHealthcheckTestRunner({ project, service, env, path: state.hcPath, port: state.hcPort || state.port });
   const set = (patch: Partial<typeof state>) => setState((s) => ({ ...s, ...patch }));
   const restartAfter = secondsUntilRestart(state);
+  const detected = useDetectedHealthPath({ project, service, env, enabled: !on });
+  const suggestion = !on ? detected.data : null;
   const num = (id: string, value: string, key: "hcDelay" | "hcPeriod" | "hcTimeout" | "hcThreshold", placeholder: number, suffix: string) => (
     <WithSuffix suffix={suffix}>
       <Input
@@ -46,24 +50,37 @@ export function HealthcheckSection({
       title="Health check"
       icon={HeartPulse}
       status={on && state.hcPath.trim() ? `HTTP ${state.hcPath.trim()}` : "Port check"}
-      description="How kuso decides a pod is ready for traffic and when to restart one that stopped responding."
-      footerNote="Deploying restarts every pod of this service with the new check."
+      description="How kuso decides a new version is ready for traffic, and when to restart one that stopped responding."
+      footerNote="Deploying restarts the service with the new check."
     >
       <SwitchField
         label="HTTP health check"
         hint={
           on ? (
             <>
-              kuso sends <Code>GET {state.hcPath.trim() || "/health"}</Code> to each pod. A 2xx or 3xx answer means
+              kuso sends <Code>GET {state.hcPath.trim() || "/health"}</Code> to each instance. A 2xx or 3xx answer means
               healthy.
             </>
           ) : (
-            "Off: a pod is ready as soon as it accepts connections on its port, and it's never restarted for being unresponsive."
+            "Off: a new version gets traffic as soon as its port accepts connections, and it's never restarted for being unresponsive."
           )
         }
         on={on}
-        onChange={(v) => set({ hcEnabled: v, ...(v && !state.hcPath.trim() ? { hcPath: "/health" } : {}) })}
+        onChange={(v) => set({ hcEnabled: v, ...(v && !state.hcPath.trim() ? { hcPath: suggestion ?? "/health" } : {}) })}
       />
+      {suggestion && (
+        <Callout>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="min-w-0 flex-1 basis-60">
+              Your app answers <Code>GET {suggestion}</Code> with a 2xx. Using it lets kuso hold traffic until the app is
+              really up.
+            </span>
+            <Button size="sm" variant="secondary" onClick={() => set({ hcEnabled: true, hcPath: suggestion })}>
+              Use {suggestion} as health check
+            </Button>
+          </div>
+        </Callout>
+      )}
       {on && (
         <>
           <FieldGrid>
@@ -103,7 +120,7 @@ export function HealthcheckSection({
             >
               {num("hc-delay", state.hcDelay, "hcDelay", HC_DEFAULTS.delay, "seconds")}
             </Field>
-            <Field label="Check interval" hint="How often each pod is checked." htmlFor="hc-period">
+            <Field label="Check interval" hint="How often each instance is checked." htmlFor="hc-period">
               {num("hc-period", state.hcPeriod, "hcPeriod", HC_DEFAULTS.period, "seconds")}
             </Field>
             <Field label="Timeout" hint="A slower answer counts as a failure." htmlFor="hc-timeout">
@@ -111,20 +128,20 @@ export function HealthcheckSection({
             </Field>
             <Field
               label="Failure threshold"
-              hint="Failed checks in a row before the pod is pulled from traffic and restarted."
+              hint="Failed checks in a row before an instance is taken out of traffic and restarted."
               htmlFor="hc-threshold"
             >
               {num("hc-threshold", state.hcThreshold, "hcThreshold", HC_DEFAULTS.threshold, "failures")}
             </Field>
           </FieldGrid>
           <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-            Blank fields use the defaults. With these values a pod that stops answering is taken out of traffic and
+            Blank fields use the defaults. With these values an instance that stops answering is taken out of traffic and
             restarted after about {restartAfter} seconds. Slow-booting apps are safe: the check only starts once the
             port is open.
           </p>
           <Callout tone="warning">
-            If the path doesn&apos;t answer, new pods never become ready: the deploy stalls and{" "}
-            {stopsFirst(state.volumes) ? "the service stays down (its disk lets only one pod run)" : "the previous version keeps serving"}.
+            If the path doesn&apos;t answer, the new version never becomes ready: the deploy stalls and{" "}
+            {stopsFirst(state.volumes) ? "the service stays down (its disk lets only one instance run)" : "the previous version keeps serving"}.
             Check the path responds in your app before saving.
           </Callout>
         </>

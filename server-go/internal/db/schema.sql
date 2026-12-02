@@ -908,3 +908,18 @@ CREATE INDEX IF NOT EXISTS "DeployVerdict_service_idx"
     ON "DeployVerdict"("project", "service", "env", "servingSince" DESC);
 CREATE INDEX IF NOT EXISTS "DeployVerdict_env_idx"
     ON "DeployVerdict"("namespace", "envName", "servingSince" DESC);
+
+-- Staged service edits (the web "review and deploy" bar), one row per
+-- (project, service, author), so they survive a closed tab and teammates
+-- see them. "data" is the browser's staged shape with every secret-looking
+-- value blanked first (internal/staged.Sanitize): secret values are never
+-- stored here and are typed again by whoever deploys.
+CREATE TABLE IF NOT EXISTS "StagedChange" (
+    "project"   TEXT NOT NULL,
+    "service"   TEXT NOT NULL,
+    "userId"    TEXT NOT NULL,
+    "username"  TEXT NOT NULL DEFAULT '',
+    "data"      JSONB NOT NULL,
+    "updatedAt" TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY ("project", "service", "userId")
+);

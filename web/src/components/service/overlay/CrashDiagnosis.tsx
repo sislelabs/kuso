@@ -7,6 +7,9 @@ import { fillCommand } from "@/lib/fix-command";
 import { CopyButton } from "@/components/ui/copy-button";
 import { relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { plainReason } from "@/lib/plain-status";
+import { missingVarFromCrash, needsMigrations } from "@/lib/quick-fix";
+import { QuickFixButtons, useMissingVarFixes } from "./QuickFixes";
 
 // CrashDiagnosis puts the crash's evidence where the failure is reported:
 // how the container last exited, the last lines the dying run printed and,
@@ -64,12 +67,22 @@ function CrashDetails({
   const meaning = exitMeaning(crash.exitCode, crash.reason);
   // The server may have clipped the hint with an ellipsis.
   const hint = cls?.lineHint?.trim().replace(/…$/, "");
+  const plain = plainReason(crash.reason);
+  const missingVar = missingVarFromCrash(cls?.kind === "missing_env" ? cls.summary : undefined, crash.log);
+  const varFixes = useMissingVarFixes(project, service, missingVar);
+  const fixes = needsMigrations(crash.log) ? [...varFixes, { kind: "release-hook" as const }] : varFixes;
   return (
     <div className={cn("space-y-2.5", className)} aria-label="Last crash">
       <p className="text-xs text-[var(--text-secondary)]">
         <span className="font-medium text-[var(--text-primary)]">Last exit</span>
         {": "}
-        {crash.reason && crash.reason !== "Error" ? `${crash.reason}, ` : ""}
+        {plain && crash.reason !== "Error" ? (
+          <span title={crash.reason}>{plain.sentence.replace(/\.$/, "")}, </span>
+        ) : crash.reason && crash.reason !== "Error" ? (
+          `${crash.reason}, `
+        ) : (
+          ""
+        )}
         exit code <span className="font-mono text-[var(--text-primary)]">{crash.exitCode}</span>
         {meaning ? ` (${meaning})` : ""}
         {crash.finishedAt && (
@@ -114,6 +127,23 @@ function CrashDetails({
           {cls.remediation?.title ? <span className="text-[var(--text-secondary)]"> {cls.remediation.title}.</span> : null}
         </p>
       ) : null}
+
+      {fixes.length > 0 && (
+        <div className="space-y-1.5">
+          {missingVar && !cls?.summary?.includes(missingVar) && (
+            <p className="text-xs text-[var(--text-secondary)]">
+              It needs <span className="font-mono text-[var(--text-primary)]">{missingVar}</span>, which isn&apos;t set.
+            </p>
+          )}
+          {!missingVar && (
+            <p className="text-xs text-[var(--text-secondary)]">
+              It reached its database, but the tables aren&apos;t there yet. A release hook runs your migrations before
+              each deploy.
+            </p>
+          )}
+          <QuickFixButtons project={project} service={service} fixes={fixes} onNavigate={onNavigate} />
+        </div>
+      )}
 
       {crash.log.length > 0 ? (
         <div className="overflow-hidden rounded-md border border-[var(--border-subtle)]">

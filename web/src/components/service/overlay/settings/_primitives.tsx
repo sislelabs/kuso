@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useId } from "react";
 import type React from "react";
-import { Check, CircleAlert, Layers, Zap } from "lucide-react";
+import { Check, CircleAlert, Zap } from "lucide-react";
 import type { KusoService, KusoVolume, KusoVolumeBackup } from "@/types/projects";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -171,6 +171,14 @@ export interface SectionProps {
 // ("staging" for api-staging), "" for the project's own service. A clone's
 // service-wide settings reach only that environment.
 export const SettingsEnvContext = createContext("");
+
+// SettingsAdvancedContext is true while the page shows its Advanced
+// settings; Basics cards hide their own advanced fields until then.
+export const SettingsAdvancedContext = createContext(true);
+
+export function useShowAdvanced(): boolean {
+  return useContext(SettingsAdvancedContext);
+}
 
 export const EXEC_LOCK_HINT =
   "Only a project admin can change this: it picks code that runs with the service's secrets.";
@@ -412,7 +420,7 @@ export function Section({
             >
               {title}
             </h2>
-            {staged ? <StagedChip /> : commit && <CommitModeChip mode={commit} />}
+            {staged ? <StagedChip /> : commit === "now" && <CommitModeChip />}
             {scope !== "none" && (
               <span className="text-xs text-[var(--text-tertiary)]">
                 {scope !== "all"
@@ -443,21 +451,17 @@ export function Section({
 
 type CommitMode = "staged" | "now";
 
-// CommitModeChip says, before anyone edits, how this card's changes land:
-// held for the review-and-deploy bar, or written as soon as you act.
-function CommitModeChip({ mode }: { mode: CommitMode }) {
-  const label = mode === "staged" ? "Staged until you deploy" : "Applies now";
-  const title =
-    mode === "staged"
-      ? "Edits here are staged. They wait in the bar at the bottom and roll out together when you review and deploy."
-      : "Changes here take effect as soon as you save or click. They aren't staged.";
+// The settings page says once, at the top, that edits are staged. Only
+// the cards that write at once carry a chip.
+function CommitModeChip() {
+  const title = "Changes here take effect as soon as you save or click. They aren't staged.";
   return (
     <span
       title={title}
       className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] px-2 py-px text-xs text-[var(--text-secondary)]"
     >
-      {mode === "now" ? <Zap aria-hidden className="h-3 w-3" /> : <Layers aria-hidden className="h-3 w-3" />}
-      {label}
+      <Zap aria-hidden className="h-3 w-3" />
+      Applies now
       <span className="sr-only">. {title}</span>
     </span>
   );

@@ -9,7 +9,8 @@ Three distinct states — don't conflate them:
   - **Every other env** (named envs like staging, env-group clones, PR previews) sleeps **by default**. Opt a service out with `sleep.nonProduction: off`.
   - Autoscaled services (`scale.max > scale.min`) sleep too. The HPA pauses at 0 replicas and resumes on wake.
   - Never sleeps: workers, `internal` services, services with `wakeOn.excludePaths`, stopped services, and every service in a project with `alwaysOn`.
-  - Toggle: `kuso project service sleep <p> <s> on|off [--after 30m] [--non-production on|off]`. With no state, it prints the current settings. The web UI has the same controls under Settings → Sleep.
+  - Toggle: `kuso project service sleep <p> <s> on|off [--after 30m] [--non-production on|off]`. With no state, it prints the current settings. The web UI has the same controls as one switch under Settings → Scale and sleep.
+  - Sleep and `scale.min >= 2` contradict each other (sleep scales to zero, the floor says "always run 2"); the server refuses a change that creates the pair. Set the minimum to 1 (the count it wakes with) or turn sleep off.
   - `--serve-stale on` (`sleep.serveStale`, off by default): while an env wakes, anonymous GET/HEAD requests get the last cacheable 200 the activator proxied for that URL at once (`X-Kuso-Stale: 1`, `Cache-Control: no-store`). Cookie/Authorization requests, POSTs and URLs with no stored copy still wait. Per activator replica, in memory: the copy is lost on restart.
 - **Wake:** `kuso project service wake <p> <s>` forces a sleeping production env up now. Any request to a sleeping env's URL also wakes it.
 - **Hard-stop:** `kuso project service stop <p> <s>` (or `kuso project stop <p>` for everything) pins 0 replicas and does NOT wake on traffic — visitors get a "service stopped" page until `... start`.

@@ -239,7 +239,7 @@ export function ServiceMetricsPanel({ project, service, env, memoryLimit, onView
             ·{" "}
             {trafficState === "unavailable"
               ? "kuso couldn't reach its Prometheus, so requests, 5xx responses and response times can't be shown. CPU and memory below come from the cluster and still work."
-              : "Prometheus is running but holds no request metrics from the ingress (Traefik), so there's nothing to chart. This is a monitoring gap, not a sign the service gets no traffic."}
+              : "Prometheus is running but holds no request metrics from the router in front of your services, so there's nothing to chart. This is a monitoring gap, not a sign the service gets no traffic."}
           </p>
         ) : (
           <div className="grid gap-3 @2xl:grid-cols-3">
@@ -281,7 +281,7 @@ export function ServiceMetricsPanel({ project, service, env, memoryLimit, onView
             <ChartCard
               title="5xx responses"
               titleNote="share of requests"
-              hint="HTTP 5xx responses from the ingress, including the ones it sent itself because no pod was up. Errors your app logs are on the Errors tab, and can happen without any 5xx."
+              hint="HTTP 5xx responses from the router in front of the service, including the ones it sent itself because nothing was running. Errors your app logs are on the Errors tab, and can happen without any 5xx."
               value={errOverall === null ? "—" : fmtPct(errOverall)}
               valueNote={errOverall === null ? "no requests" : "of requests"}
               foot={errShape.sparse ? "Drawn only where there was traffic" : undefined}
@@ -359,7 +359,7 @@ export function ServiceMetricsPanel({ project, service, env, memoryLimit, onView
           </Callout>
         )}
         {pods.isError ? (
-          <QueryErrorState what="pod metrics" error={pods.error} onRetry={() => void pods.refetch()} />
+          <QueryErrorState what="CPU and memory" error={pods.error} onRetry={() => void pods.refetch()} />
         ) : (
           <ResourceCharts
             samples={resSamples}

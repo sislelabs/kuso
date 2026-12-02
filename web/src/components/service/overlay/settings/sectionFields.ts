@@ -34,8 +34,12 @@ export const SECTION_FIELDS = {
     "cpuLimit",
     "memRequest",
     "memLimit",
+    "sleepEnabled",
+    "sleepAfter",
+    "sleepNonProduction",
+    "sleepServeStale",
+    "sleepExcludePaths",
   ],
-  sleep: ["sleepEnabled", "sleepAfter", "sleepNonProduction", "sleepServeStale", "sleepExcludePaths"],
   placement: ["placement", "placementNodes"],
   volumes: ["volumes"],
   build: [

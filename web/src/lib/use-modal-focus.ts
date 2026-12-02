@@ -3,14 +3,24 @@ import { NESTED_SURFACE_SELECTOR } from "@/lib/escape-layer";
 import { markFocus, returnFocus, type FocusPoint } from "@/lib/focus-return";
 
 const FOCUSABLE =
-  '[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
+  'details > summary, [href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
+
+// Chrome keeps a closed <details>' content laid out (content-visibility),
+// so offsetParent can't tell it's unreachable: focus() on it is a no-op
+// and the trap would stop on it.
+function inClosedDetails(el: HTMLElement): boolean {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    if (p instanceof HTMLDetailsElement && !p.open && el.closest("summary")?.parentElement !== p) return true;
+  }
+  return false;
+}
 
 // Open panels, innermost last: only the top one traps Tab.
 const stack: RefObject<HTMLElement | null>[] = [];
 
 function tabbable(root: HTMLElement): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
-    (el) => el.tabIndex >= 0 && (el.offsetParent !== null || el === document.activeElement),
+    (el) => el.tabIndex >= 0 && (el.offsetParent !== null || el === document.activeElement) && !inClosedDetails(el),
   );
 }
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { QuickFixButtons, useMissingVarFixes } from "@/components/service/overlay/QuickFixes";
 import { smoothScroll } from "@/lib/reduced-motion";
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type ReactNode } from "react";
 import Link from "next/link";
@@ -1634,13 +1635,9 @@ export function EnvVarsEditor({
                 <VarBadge title="Referenced in your code but not set">missing</VarBadge>
               )}
               {canWrite && (
-                <button
-                  type="button"
-                  onClick={() => addRow(m.name)}
-                  className="ml-auto rounded px-2 py-0.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)]"
-                >
-                  Add
-                </button>
+                <div className="ml-auto">
+                  <MissingVarFixes project={project} service={service} name={m.name} onSetValue={addRow} />
+                </div>
               )}
             </div>
           ))}
@@ -1768,7 +1765,7 @@ export function EnvVarsEditor({
       <ConfirmDialog
         open={pendingUnsub != null}
         title={`Remove ${pendingUnsub ?? ""} from this service?`}
-        body="The service stops receiving this shared secret. The running pod keeps it until its next restart or deploy."
+        body="The service stops receiving this shared secret. The running version keeps it until its next restart or deploy."
         confirmLabel="Remove"
         pending={subscriptionSaving}
         onCancel={() => setPendingUnsub(null)}
@@ -1824,4 +1821,21 @@ function UnprovidedNote({ project, rows }: { project: string; rows: { addon?: st
       ))}
     </div>
   );
+}
+
+// MissingVarFixes: a variable the code reads but nobody set. When a
+// database provides it, adding (or connecting) that database is the fix.
+function MissingVarFixes({
+  project,
+  service,
+  name,
+  onSetValue,
+}: {
+  project: string;
+  service: string;
+  name: string;
+  onSetValue: (name: string) => void;
+}) {
+  const fixes = useMissingVarFixes(project, service, name);
+  return <QuickFixButtons project={project} service={service} fixes={fixes} onSetValue={onSetValue} size="xs" />;
 }

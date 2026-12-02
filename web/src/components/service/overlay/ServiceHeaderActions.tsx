@@ -545,7 +545,7 @@ function DeployImageControl({
           />
           <p id={`${inputId}-hint`} className={cn("text-xs", error ? "text-[var(--danger)]" : "text-[var(--text-secondary)]")}>
             {error ??
-              `Rolls out to ${oneEnv ? `${group} only` : groups.length > 1 ? `all ${groups.length} environments (${groups.join(", ")})` : (groups[0] ?? "production")}. ${stopsFirst(env?.spec.volumes) ? STOPS_FIRST_NOTE : "The current version serves until the new pods are ready."}`}
+              `Rolls out to ${oneEnv ? `${group} only` : groups.length > 1 ? `all ${groups.length} environments (${groups.join(", ")})` : (groups[0] ?? "production")}. ${stopsFirst(env?.spec.volumes) ? STOPS_FIRST_NOTE : "The current version serves until the new one is ready."}`}
           </p>
           {!error && !unchanged && (
             <p role="status" aria-live="polite" className="flex min-h-4 items-start gap-1.5 text-xs">
@@ -554,7 +554,7 @@ function DeployImageControl({
               ) : missing ? (
                 <span className="flex items-start gap-1.5 text-[var(--warning)]" title={check.data?.detail}>
                   <AlertTriangle aria-hidden className="mt-px h-3.5 w-3.5 shrink-0" />
-                  <span>Tag not found in the registry. New pods can&apos;t pull it unless it is pushed first.</span>
+                  <span>Tag not found in the registry. It can&apos;t be deployed until it is pushed.</span>
                 </span>
               ) : check.data?.status === "found" ? (
                 <span className="flex items-center gap-1.5 text-[var(--text-secondary)]">

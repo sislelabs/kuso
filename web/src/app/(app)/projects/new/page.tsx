@@ -406,6 +406,7 @@ export default function NewProjectPage() {
     setBaseDomain,
     namespace,
     setNamespace,
+    canSetNamespace: isAdmin,
     previewsEnabled,
     setPreviewsEnabled,
     previewsTTLDays,
@@ -932,6 +933,7 @@ function AdvancedFields({
   setBaseDomain,
   namespace,
   setNamespace,
+  canSetNamespace,
   previewsEnabled,
   setPreviewsEnabled,
   previewsTTLDays,
@@ -947,6 +949,8 @@ function AdvancedFields({
   setBaseDomain: (v: string) => void;
   namespace: string;
   setNamespace: (v: string) => void;
+  // Where the project runs on the cluster is an admin's call.
+  canSetNamespace?: boolean;
   previewsEnabled: boolean;
   setPreviewsEnabled: (v: boolean) => void;
   previewsTTLDays: string;
@@ -1060,9 +1064,10 @@ function AdvancedFields({
           </>
         )}
 
+        {canSetNamespace && (
         <FormField
           label="Namespace"
-          hint="The Kubernetes namespace the project's workloads run in."
+          hint="Admin only. The Kubernetes namespace the project's workloads run in."
           optional
           htmlFor="project-namespace"
         >
@@ -1075,6 +1080,7 @@ function AdvancedFields({
             className={monoInputClass}
           />
         </FormField>
+        )}
 
         <FormField label="Preview environments" hint="Each pull request gets its own deploy and URL, copied from a staging environment. PRs are skipped until the project has one.">
           <label className="flex items-center gap-2 text-[13px]">

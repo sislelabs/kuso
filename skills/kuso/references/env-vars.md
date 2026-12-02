@@ -44,6 +44,10 @@ Formats: `hex` (default), `base64`, `alnum`, `uuid`; `--length` is characters
 app sees it after its pods restart. In kuso.yml, `KEY: {generate: hex32}` does
 the same once per key. MCP: `set_secret` with `generate`.
 
+## Staged edits from the web UI
+
+Edits made in the web UI wait in its "Review and deploy" bar. They are kept on the server per person (`GET/DELETE /api/projects/{p}/staged`, `PUT …/staged/{service}`), so a closed tab doesn't lose them and teammates see them. Secret-looking values are never stored: they come back blank and marked "value needed". `kuso staged list <p>` shows everyone's; `kuso staged discard <p> [service]` drops your own. Staged edits are not live config: `kuso env list` shows only what is deployed.
+
 ## Build-time vs runtime: secrets are NOT available during the build
 
 **The rule:** a `secret set` / addon-conn / any `secretKeyRef`-sourced value is
