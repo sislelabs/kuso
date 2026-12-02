@@ -22,6 +22,7 @@ import { isProductionResource } from "@/lib/env-group";
 import Link from "next/link";
 import { servicePageHref } from "@/components/service/workspace/hrefs";
 import { serviceShortName } from "@/lib/utils";
+import { envGroupServiceHost, useInstanceDomain } from "@/lib/default-host";
 import { ServiceEnvironmentForm } from "./ServiceEnvironmentForm";
 import { useFieldErrors } from "@/lib/use-field-errors";
 import { FieldError } from "@/components/ui/field-error";
@@ -56,6 +57,7 @@ type AddonPolicy = "fresh" | "shared";
 // On success: toast + tip banner ("review env vars in [Variables]").
 export function NewEnvironmentDialog({ project, open, onClose, onCreated }: Props) {
   const proj = useProject(project);
+  const instanceDomain = useInstanceDomain();
   // Only production/shared CRs: existing env-group clones are not
   // mirrored again and must not inflate the counts or pickers.
   const services = useMemo(
@@ -303,7 +305,13 @@ export function NewEnvironmentDialog({ project, open, onClose, onCreated }: Prop
                     <li className="list-disc">
                       URLs follow{" "}
                       <span className="font-mono text-xs">
-                        {services[0] ? serviceShortName(project, services[0].metadata.name) : "web"}-{name || "staging"}.{project}.…
+                        {envGroupServiceHost(
+                          services[0] ? serviceShortName(project, services[0].metadata.name) : "web",
+                          project,
+                          name || "staging",
+                          proj.data?.project.spec.baseDomain ?? "",
+                          instanceDomain,
+                        )}
                       </span>
                     </li>
                   </ul>
