@@ -1,9 +1,11 @@
 // In-app notification feed. Every event the notify dispatcher fires
 // is mirrored into this table so the navbar bell can render the
 // recent N entries — independent of whether the operator wired up a
-// webhook / Discord / Slack sink. Retention is rows-not-time: prune
-// the oldest beyond a cap so a noisy cluster doesn't unboundedly
-// grow the table.
+// webhook / Discord / Slack sink. Each project (and the platform, project
+// "") keeps its newest notificationProjectCap rows of activity and
+// notificationProblemCap of problems, so one busy project can't push
+// another's failure out; the daily prune drops rows by age, except
+// problems still open.
 
 package db
 
@@ -42,18 +44,32 @@ type NotificationEvent struct {
 	Classification json.RawMessage `json:"classification,omitempty"`
 }
 
+// notificationEventCap bounds one page of the feed.
 const notificationEventCap = 200
 
+const (
+	// notificationProjectCap: rows of activity (successes, info) kept per
+	// project.
+	notificationProjectCap = 200
+	// notificationProblemCap: rows of problemClass kept per project.
+	notificationProblemCap = 500
+	// openProblemMaxAge: a problem nothing ever closed goes after this.
+	openProblemMaxAge = 90 * 24 * time.Hour
+)
+
+// problemClass is the cheap part of attentionPredicate: rows that may need
+// someone, whether or not a later row closed them.
+const problemClass = `("severity" IN ('warn','error') OR "type" = 'alert.fired' OR "type" = 'update.available' OR "type" LIKE 'security.%')`
+
 // PruneNotificationEvents deletes events whose createdAt is older
-// than `before`. Returns the number of rows removed. Called from
-// the daily cleanup goroutine in cmd/kuso-server. Independent of
-// the per-insert row-cap prune above — that one keeps the bell
-// icon snappy; this one keeps the table from accumulating dead
-// rows on a long-running cluster with low event volume.
+// than `before`, except problems still open (attentionPredicate) younger
+// than openProblemMaxAge. Returns the number of rows removed. Called from
+// the daily cleanup goroutine in cmd/kuso-server.
 func (d *DB) PruneNotificationEvents(ctx context.Context, before time.Time) (int64, error) {
+	const layout = "2006-01-02 15:04:05"
 	res, err := d.ExecContext(ctx,
-		`DELETE FROM "NotificationEvent" WHERE "createdAt" < $1`,
-		before.UTC().Format("2006-01-02 15:04:05"),
+		`DELETE FROM "NotificationEvent" WHERE "createdAt" < $1 AND ("createdAt" < $2 OR NOT `+attentionPredicate+`)`,
+		before.UTC().Format(layout), time.Now().Add(-openProblemMaxAge).UTC().Format(layout),
 	)
 	if err != nil {
 		return 0, fmt.Errorf("prune notification events: %w", err)
@@ -115,19 +131,23 @@ func (d *DB) InsertNotificationEvent(ctx context.Context, e NotificationEvent) e
 	// — either both land or neither does, and a hard failure surfaces as
 	// the error below (Emit logs + proceeds; the feed row is the load-
 	// bearing part and a retry lands it).
+	// The cap is per project and class (see the file comment): rows of
+	// other projects are never touched here.
 	if _, err := d.ExecContext(ctx, `
 		WITH inserted AS (
 			INSERT INTO "NotificationEvent" ("type","title","body","severity","project","service","url","extra","classification")
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
 		)
 		DELETE FROM "NotificationEvent"
-		WHERE "id" < (
-			SELECT "id" FROM "NotificationEvent"
-			ORDER BY "id" DESC
-			LIMIT 1 OFFSET $10
-		)`,
+		WHERE "project" IS NOT DISTINCT FROM $5 AND (
+			(NOT `+problemClass+` AND "id" < (
+				SELECT "id" FROM "NotificationEvent" WHERE "project" IS NOT DISTINCT FROM $5 AND NOT `+problemClass+`
+				ORDER BY "id" DESC LIMIT 1 OFFSET $10))
+			OR (`+problemClass+` AND "id" < (
+				SELECT "id" FROM "NotificationEvent" WHERE "project" IS NOT DISTINCT FROM $5 AND `+problemClass+`
+				ORDER BY "id" DESC LIMIT 1 OFFSET $11)))`,
 		e.Type, e.Title, e.Body, e.Severity, e.Project, e.Service, e.URL, extraJSON, classification,
-		notificationEventCap,
+		notificationProjectCap, notificationProblemCap,
 	); err != nil {
 		return fmt.Errorf("insert notification event: %w", err)
 	}
