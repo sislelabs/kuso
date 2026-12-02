@@ -28,6 +28,9 @@ const (
 	// LabelRehearsal marks the throwaway addons and Jobs of one release
 	// rehearsal; the value is the rehearsal's id.
 	LabelRehearsal = LabelPrefix + "rehearsal"
+	// RehearsalScope is the env scope of rehearsal pods and copies, so the
+	// copies admit only the pod that mounts them.
+	RehearsalScope = "kuso-rehearsal"
 )
 
 // LabelSelector builds a properly-formatted kube label selector

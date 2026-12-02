@@ -791,10 +791,17 @@ func (c *Cloner) seedAsync(ctx context.Context, ns, project, sourceFQN, cloneFQN
 }
 
 func (c *Cloner) cloneReady(ctx context.Context, ns, cloneFQN string, instancePG bool) bool {
+	return CloneReady(ctx, c.Kube, ns, cloneFQN, instancePG)
+}
+
+// CloneReady reports whether a postgres clone can be seeded: its conn
+// Secret exists and, unless it lives on the shared instance server, its
+// StatefulSet has a ready pod.
+func CloneReady(ctx context.Context, k *kube.Client, ns, cloneFQN string, instancePG bool) bool {
 	// The conn-secret "<release>-conn" must exist either way — that's
 	// what the seed Job + preview pods read.
 	connName := addons.ConnSecretName(cloneFQN)
-	if _, err := c.Kube.Clientset.CoreV1().Secrets(ns).Get(ctx, connName, metav1.GetOptions{}); err != nil {
+	if _, err := k.Clientset.CoreV1().Secrets(ns).Get(ctx, connName, metav1.GetOptions{}); err != nil {
 		return false
 	}
 	// Instance-pg clones have NO StatefulSet — the DB lives on the
@@ -805,7 +812,7 @@ func (c *Cloner) cloneReady(ctx context.Context, ns, cloneFQN string, instancePG
 	}
 	// Native clones: the kusoaddon chart names the StatefulSet
 	// "<release>"; wait for a ready replica before pg_dump | psql.
-	ss, err := c.Kube.Clientset.AppsV1().StatefulSets(ns).Get(ctx, cloneFQN, metav1.GetOptions{})
+	ss, err := k.Clientset.AppsV1().StatefulSets(ns).Get(ctx, cloneFQN, metav1.GetOptions{})
 	if err != nil {
 		return false
 	}
@@ -915,6 +922,12 @@ set -eo pipefail
   -h "${DST_HOST}" -U "${DST_USER}" "${DST_DB}"
 echo "==> done"
 `
+
+// SeedJob is buildSeedJob for other packages: the Job that copies the
+// source postgres addon's data into clone (both CR names).
+func SeedJob(ns, project, sourceFQN, cloneFQN string, ownerUID types.UID, nonce int64) *batchv1.Job {
+	return buildSeedJob(ns, project, sourceFQN, cloneFQN, ownerUID, nonce)
+}
 
 // buildSeedJob renders the pg_dump|psql seed Job that clones a source
 // postgres addon into a per-PR clone. Pure (no I/O) so the env-var

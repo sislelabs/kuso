@@ -130,6 +130,10 @@ func (w *Watcher) reportRestore(ctx context.Context, ns string, a *kube.KusoAddo
 	}
 	ev := restoreEvent(a, *res)
 	w.Logger.Info("pitr: restore ended", "addon", a.Name, "phase", res.Phase, "recoveredTo", res.RecoveredTo, "message", res.Message)
+	if a.Labels[kube.LabelRehearsal] != "" {
+		// A rehearsal's own copy: the rehearsal reports on it.
+		return
+	}
 	if w.Audit != nil {
 		sev := "info"
 		if res.Phase == RestoreFailed {

@@ -202,6 +202,9 @@ func WaitForAddonsInitContainer(envVars []corev1.EnvVar, envFrom []corev1.EnvFro
 // shared with the rest of the server.
 type Runner struct {
 	Kube *kube.Client
+	// Rehearsals gates production deploys of services that ask for a
+	// rehearsal (NeedsRehearsal). Nil fails those deploys closed.
+	Rehearsals Rehearsals
 }
 
 // New constructs a Runner. Kube is required.
@@ -262,6 +265,14 @@ func (r *Runner) Run(ctx context.Context, ns string, env *kube.KusoEnvironment, 
 	}
 	if !apierrors.IsNotFound(gerr) {
 		return Result{JobName: jobName}, fmt.Errorf("get release job: %w", gerr)
+	}
+	// Before the database is held: a rehearsal can take as long as copying
+	// production's data does.
+	if res, err := r.rehearse(ctx, env, image); err != nil || res != nil {
+		if res == nil {
+			return Result{}, err
+		}
+		return *res, nil
 	}
 
 	release, err := r.holdAddons(ctx, ns, env)
