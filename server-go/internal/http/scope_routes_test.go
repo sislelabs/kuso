@@ -333,3 +333,10 @@ func TestJWTVerifyCallSites(t *testing.T) {
 		t.Errorf("Issuer.Verify call sites: got %v, want %v", got, want)
 	}
 }
+
+// selfServiceWrite is a non-GET route open to env-limited tokens as
+// metadata because it changes nothing the scope guards: a ticket, the MCP
+// endpoint (each tool call is checked again) and the token's own renewal.
+func selfServiceWrite(key string) bool {
+	return key == "POST /api/ws/ticket" || key == "POST /mcp" || key == "POST /api/tokens/self/renew"
+}
