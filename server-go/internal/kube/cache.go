@@ -100,9 +100,10 @@ type Cache struct {
 	// every Secret before it enters the indexer, so this cache holds
 	// key NAMES only. Secret VALUES are never resident. Any caller that
 	// needs a value must still go to the live API — see SecretKeysOnly.
-	secretFactory coreinformers.SharedInformerFactory
-	secretLister  corelisters.SecretLister
-	secretSynced  cache.InformerSynced
+	secretFactory  coreinformers.SharedInformerFactory
+	secretLister   corelisters.SecretLister
+	secretSynced   cache.InformerSynced
+	secretInformer cache.SharedIndexInformer
 
 	// Node informer — nodewatch.Watcher (30s tick) and nodemetrics.Sampler
 	// (5min tick) used to Nodes().List() every iteration. On a 50-node
@@ -300,6 +301,7 @@ func NewCache(c *Client) *Cache {
 		_ = si.Informer().SetTransform(stripSecretData)
 		cc.secretLister = si.Lister()
 		cc.secretSynced = si.Informer().HasSynced
+		cc.secretInformer = si.Informer()
 		cc.versions.watch(si.Informer())
 	}
 
@@ -747,6 +749,32 @@ func (c *Cache) SecretKeysOnly(namespace, name string) ([]string, bool) {
 	}
 	sort.Strings(keys)
 	return keys, true
+}
+
+// OnSecretChange calls fn with the namespace and name of every Secret added,
+// changed or deleted (data-stripped, like the rest of this cache). The
+// returned func removes the handler. nil cache: a no-op.
+func (c *Cache) OnSecretChange(fn func(namespace, name string)) (func(), error) {
+	if c == nil || c.secretInformer == nil {
+		return func() {}, nil
+	}
+	call := func(obj any) {
+		if t, ok := obj.(cache.DeletedFinalStateUnknown); ok {
+			obj = t.Obj
+		}
+		if sec, ok := obj.(*corev1.Secret); ok {
+			fn(sec.Namespace, sec.Name)
+		}
+	}
+	reg, err := c.secretInformer.AddEventHandler(cache.ResourceEventHandlerFuncs{
+		AddFunc:    call,
+		UpdateFunc: func(_, obj any) { call(obj) },
+		DeleteFunc: call,
+	})
+	if err != nil {
+		return func() {}, err
+	}
+	return func() { _ = c.secretInformer.RemoveEventHandler(reg) }, nil
 }
 
 // SecretExists answers from the informer cache. ok is false while it is

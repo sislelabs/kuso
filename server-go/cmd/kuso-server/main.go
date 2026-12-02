@@ -88,6 +88,7 @@ import (
 	"kuso/server/internal/runs"
 	"kuso/server/internal/scaledown"
 	"kuso/server/internal/secretflow"
+	"kuso/server/internal/secretguard"
 	"kuso/server/internal/secrets"
 	"kuso/server/internal/serverstate"
 	"kuso/server/internal/spec"
@@ -1127,6 +1128,14 @@ func main() {
 					}
 				})
 			}
+			// Variables Secrets deleted outside kuso: put back, and say so.
+			// Not in the liveness registry: it beats on no fixed tick.
+			goSafe(logger, "secretguard", func() {
+				(&secretguard.Guard{
+					Kube: kc, Namespace: *namespace, Emit: notifyDisp.Emit,
+					Logger: logger.With("component", "secretguard"),
+				}).Run(workCtx)
+			})
 			// Tell readyz this pod is leading AND running the poller, so
 			// it enforces the poller heartbeat. Only set when the poller
 			// is actually enabled — otherwise readyz would expect a beat

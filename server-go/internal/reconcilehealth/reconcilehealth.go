@@ -286,6 +286,9 @@ func (s *Scanner) Scan(ctx context.Context, namespace string) (*Report, error) {
 			rep.SkippedNamespaces = append(rep.SkippedNamespaces, ns+" (environments)")
 			continue
 		}
+		if secs, ok := s.Kube.Cache.ListSecrets(ns); ok {
+			rep.Issues = append(rep.Issues, detectLostVariableSecrets(envs, secs)...)
+		}
 		imageIssues := s.classifyEnvImages(ctx, probes, envs)
 		for i := range envs {
 			rep.Scanned++

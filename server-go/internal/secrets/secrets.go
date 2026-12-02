@@ -422,7 +422,7 @@ func (s *Service) unsetKey(ctx context.Context, project, service, env, key strin
 		return err
 	}
 	s.Kube.KeepSecretValues(ctx, ns, project, service)
-	res, err := s.removeKey(ctx, ns, name, key)
+	res, err := s.removeKey(ctx, ns, project, service, name, key)
 	if err != nil {
 		return err
 	}
@@ -605,15 +605,15 @@ type removeResult struct {
 // removeKey drops key, and the Secret with it when it was the last one. That
 // delete is conditional on the Secret still being the one just read, since
 // another replica may have set a key in between.
-func (s *Service) removeKey(ctx context.Context, ns, name, key string) (res removeResult, err error) {
+func (s *Service) removeKey(ctx context.Context, ns, project, service, name, key string) (res removeResult, err error) {
 	err = retry.RetryOnConflict(retry.DefaultBackoff, func() error {
-		res, err = s.tryRemoveKey(ctx, ns, name, key)
+		res, err = s.tryRemoveKey(ctx, ns, project, service, name, key)
 		return err
 	})
 	return res, err
 }
 
-func (s *Service) tryRemoveKey(ctx context.Context, ns, name, key string) (removeResult, error) {
+func (s *Service) tryRemoveKey(ctx context.Context, ns, project, service, name, key string) (removeResult, error) {
 	sec, err := s.read(ctx, ns, name)
 	if err != nil {
 		return removeResult{}, err
@@ -625,7 +625,7 @@ func (s *Service) tryRemoveKey(ctx context.Context, ns, name, key string) (remov
 		return removeResult{existed: false}, nil
 	}
 	if len(sec.Data) == 1 {
-		err := s.Kube.Clientset.CoreV1().Secrets(ns).Delete(ctx, name, metav1.DeleteOptions{
+		err := s.Kube.DeleteManagedSecret(ctx, ns, project, service, name, metav1.DeleteOptions{
 			Preconditions: &metav1.Preconditions{UID: &sec.UID, ResourceVersion: &sec.ResourceVersion},
 		})
 		if err != nil && !apierrors.IsNotFound(err) {
@@ -688,6 +688,12 @@ func (s *Service) deleteOwnedSecret(ctx context.Context, project, service, name 
 			return fmt.Errorf("%w: secret %s", ErrNotFound, name)
 		}
 		return fmt.Errorf("check owner of secret %s: %w", name, err)
+	}
+	if !slices.Contains(kube.ServiceHistorySecretNames(project, service), name) {
+		if err := s.Kube.DeleteManagedSecret(ctx, ns, project, service, name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+			return fmt.Errorf("delete secret %s: %w", name, err)
+		}
+		return nil
 	}
 	return s.deleteSecret(ctx, ns, name)
 }
