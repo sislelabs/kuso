@@ -419,6 +419,10 @@ func TestManageToolsGateAndSend(t *testing.T) {
 		{"manage_service", map[string]any{"action": "scale", "service": "api", "min": 2}, `PATCH /api/projects/shop/services/api {"scale":{"min":2}}`},
 		{"manage_service", map[string]any{"action": "scale", "service": "api", "min": 0, "max": 3}, ""},
 		{"manage_service", map[string]any{"action": "wake", "service": "api", "env": "staging"}, `POST /api/projects/shop/services/api/wake?env=staging `},
+		{"manage_service", map[string]any{"action": "check", "service": "api", "guard": true, "checks": []string{"/checkout=200#Add to cart", "/"}},
+			`PATCH /api/projects/shop/services/api {"verify":{"checks":[{"path":"/checkout","status":200,"contains":"Add to cart"},{"path":"/"}],"guard":true}}`},
+		{"manage_service", map[string]any{"action": "check", "service": "api"}, ""},
+		{"manage_service", map[string]any{"action": "check", "service": "api", "checks": []string{"checkout"}}, ""},
 	} {
 		c.args["project"] = "shop"
 		n := len(reqs())
