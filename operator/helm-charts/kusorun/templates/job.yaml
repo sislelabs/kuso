@@ -4,6 +4,8 @@
    `image: ":latest"`, which kube rejects as InvalidImageName — the
    same gap kusocron had. */}}
 {{- if and (.Values.image).repository (.Values.image).tag }}
+{{- $sandbox := eq (toString .Values.mode) "sandbox" }}
+{{- $repo := (.Values.sandbox | default dict).repo }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -40,6 +42,9 @@ spec:
         {{- if .Values.platformApiEgress }}
         kuso.sislelabs.com/network-egress-platform-api: "true"
         {{- end }}
+        {{- if $sandbox }}
+        kuso.sislelabs.com/sandbox: "true"
+        {{- end }}
     spec:
       # One-shot task pods run user-supplied commands with the
       # service's real production env. They have no reason to reach the
@@ -55,6 +60,14 @@ spec:
       enableServiceLinks: false
       {{- end }}
       restartPolicy: Never
+      {{- if $sandbox }}
+      # The command is a sleep; nothing to drain on delete.
+      terminationGracePeriodSeconds: 5
+      volumes:
+        - name: workspace
+          emptyDir:
+            sizeLimit: {{ (.Values.sandbox).storage | default "5Gi" | quote }}
+      {{- end }}
       {{- with (.Values.image).pullSecret }}
       imagePullSecrets:
         - name: {{ . | quote }}
@@ -130,6 +143,40 @@ spec:
             limits:
               cpu: 100m
               memory: 64Mi
+        {{- if and $sandbox $repo }}
+        {{- /* Values reach the script as env, never as text in it. The
+               token header lives in git's environment config only, so
+               nothing in /workspace/src/.git holds it. */}}
+        - name: clone
+          image: {{ .Values.cloneImage | quote }}
+          command: ["/bin/sh", "-c", {{ include "kusorun.sandboxCloneScript" . | quote }}]
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          env:
+            - name: REPO_URL
+              value: {{ $repo.url | quote }}
+            - name: REPO_REF
+              value: {{ $repo.ref | quote }}
+            - name: REPO_USER
+              value: {{ $repo.user | default "x-access-token" | quote }}
+            {{- if $repo.private }}
+            - name: KUSO_GIT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ printf "%s-git-token" (include "kusorun.fullname" .) | quote }}
+                  key: token
+            {{- end }}
+          volumeMounts:
+            - name: workspace
+              mountPath: /workspace
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+        {{- end }}
       containers:
         - name: run
           {{- $tagRef := printf "%s:%s" (.Values.image).repository (.Values.image).tag }}
@@ -162,6 +209,12 @@ spec:
             - {{ . | quote }}
             {{- end }}
           {{- with include "kusorun.envBlock" (dict "Values" .Values) | trim }}{{ . | nindent 10 }}{{- end }}
+          {{- if $sandbox }}
+          workingDir: {{ if $repo }}/workspace/src{{ else }}/workspace{{ end }}
+          volumeMounts:
+            - name: workspace
+              mountPath: /workspace
+          {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
 {{- end }}
