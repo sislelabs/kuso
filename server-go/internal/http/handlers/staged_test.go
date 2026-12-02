@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"kuso/server/internal/auth"
+	"kuso/server/internal/db"
 )
 
 func stagedRouter(h *ProjectsHandler) http.Handler {
@@ -79,6 +80,18 @@ func TestStagedChanges_SharedWithoutSecrets(t *testing.T) {
 	}
 	if rec := stagedDo(t, h, ana, http.MethodGet, "/api/projects/shop/staged", ""); strings.Contains(rec.Body.String(), `"web"`) {
 		t.Errorf("cleared change still listed: %s", rec.Body)
+	}
+
+	// An editor can't read variable values anywhere else, so a teammate's
+	// staged values reach them as names only.
+	if rec := stagedDo(t, h, ana, http.MethodPut, "/api/projects/shop/staged/web", body); rec.Code != http.StatusOK {
+		t.Fatalf("put again: %d", rec.Code)
+	}
+	seedUserWithProjectRole(t, d, "u-ed", "shop", db.ProjectRoleEditor)
+	ed := &auth.Claims{UserID: "u-ed", Username: "ed"}
+	if rec := stagedDo(t, h, ed, http.MethodGet, "/api/projects/shop/staged", ""); rec.Code != http.StatusOK ||
+		strings.Contains(rec.Body.String(), "debug") || strings.Contains(rec.Body.String(), `"info"`) || !strings.Contains(rec.Body.String(), "LOG_LEVEL") {
+		t.Errorf("editor list: %d %s; want LOG_LEVEL without its values", rec.Code, rec.Body)
 	}
 
 	// Without a role on the project there's nothing to see.

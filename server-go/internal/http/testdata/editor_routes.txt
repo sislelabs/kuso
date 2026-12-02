@@ -21,6 +21,8 @@ DELETE /api/projects/{project}/services/{service}/errors/{fingerprint}/resolve
 DELETE /api/projects/{project}/services/{service}/secrets/{key}
 DELETE /api/projects/{project}/services/{service}/vulns/ignores/{id}
 DELETE /api/projects/{project}/shared-secrets/{key}
+DELETE /api/projects/{project}/staged
+DELETE /api/projects/{project}/staged/{service}
 PATCH /api/projects/{project}
 PATCH /api/projects/{project}/addons/{addon}
 PATCH /api/projects/{project}/crons/{name}
@@ -92,3 +94,4 @@ PUT /api/projects/{project}/services/{service}/shared-env-keys
 PUT /api/projects/{project}/services/{service}/subscribed-addons
 PUT /api/projects/{project}/services/{service}/vulns/policy
 PUT /api/projects/{project}/shared-secrets
+PUT /api/projects/{project}/staged/{service}
