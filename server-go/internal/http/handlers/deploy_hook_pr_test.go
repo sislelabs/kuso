@@ -19,14 +19,27 @@ import (
 )
 
 type fakeHookPreviews struct {
-	got []*github.PullRequestEvent
-	err error
+	got       []*github.PullRequestEvent
+	err       error
+	branches  []branchCall
+	branchErr error
 }
 
 func (f *fakeHookPreviews) DispatchHookPullRequest(_ context.Context, _, _ string, pr *github.PullRequestEvent,
 	_ func(string, string) (github.HookForge, error)) error {
 	f.got = append(f.got, pr)
 	return f.err
+}
+
+type branchCall struct {
+	branch, sha, pusher string
+	deleted, forge      bool
+}
+
+func (f *fakeHookPreviews) DispatchHookBranchPush(_ context.Context, _, _, branch, sha, pusher, _ string, deleted bool,
+	newForge func(string, string) (github.HookForge, error)) error {
+	f.branches = append(f.branches, branchCall{branch: branch, sha: sha, pusher: pusher, deleted: deleted, forge: newForge != nil})
+	return f.branchErr
 }
 
 func prHookServer(f *fakeHookBuilds, p *fakeHookPreviews) http.Handler {

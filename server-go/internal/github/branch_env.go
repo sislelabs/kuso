@@ -374,21 +374,32 @@ func (d *Dispatcher) DispatchHookBranchPush(parent context.Context, project, ser
 	if err != nil {
 		return fmt.Errorf("get service %s/%s: %w", project, service, err)
 	}
+	proj, err := d.Kube.GetKusoProject(parent, d.Namespace, project)
+	if err != nil {
+		return fmt.Errorf("get project %s: %w", project, err)
+	}
 	repoURL, tokenSecret := "", ""
 	if svc.Spec.Repo != nil {
 		repoURL, tokenSecret = svc.Spec.Repo.URL, svc.Spec.Repo.TokenSecret
 	}
-	if repoURL == "" {
-		proj, err := d.Kube.GetKusoProject(parent, d.Namespace, project)
-		if err != nil {
-			return fmt.Errorf("get project %s: %w", project, err)
-		}
-		if proj.Spec.DefaultRepo != nil {
-			repoURL = proj.Spec.DefaultRepo.URL
-		}
+	if repoURL == "" && proj.Spec.DefaultRepo != nil {
+		repoURL = proj.Spec.DefaultRepo.URL
 	}
 	if repoURL == "" {
 		return fmt.Errorf("%w: %s/%s has no repository", ErrHookSkipped, project, service)
+	}
+	if deleted {
+		envs, err := d.Kube.ListKusoEnvironmentsByLabels(parent, ns, map[string]string{
+			kube.LabelProject: project, kube.LabelEnv: kube.BranchEnvScopePrefix + kube.BranchSlug(branch),
+		})
+		if err != nil {
+			return fmt.Errorf("list branch envs: %w", err)
+		}
+		if len(envs) == 0 {
+			return fmt.Errorf("%w: branch %s has no environment", ErrHookSkipped, branch)
+		}
+	} else if !proj.Spec.Previews.BranchEnvsOn() || !kube.BranchEnvMatches(proj.Spec.Previews.BranchEnvs.Pattern, branch) {
+		return fmt.Errorf("%w: branch %s gets no branch environment in %s", ErrHookSkipped, branch, project)
 	}
 	repoID := kube.RepoIdentity(repoURL)
 	b := &branchPush{Repo: repoID, RepoID: repoID, Branch: branch, SHA: sha, Pusher: pusher, Message: message, Project: project}

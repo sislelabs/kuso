@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"errors"
 	"os"
 	"slices"
 	"strings"
@@ -232,6 +233,23 @@ func TestBranchPush_LimitRefusesNewBranch(t *testing.T) {
 	}
 	if len(rec.events) != 1 || !strings.Contains(rec.events[0].Body, "branch environments") {
 		t.Errorf("refusal not reported: %+v", rec.events)
+	}
+}
+
+func TestDispatchHookBranchPush_SkipsWhatGetsNoEnv(t *testing.T) {
+	t.Parallel()
+	d := newDispatcher(t, branchProj("agent/*", 0), seedSvc("alpha", "api"))
+	ctx := context.Background()
+	for _, c := range []struct {
+		branch  string
+		deleted bool
+	}{{"feature/x", false}, {"agent/never-deployed", true}} {
+		if err := d.DispatchHookBranchPush(ctx, "alpha", "api", c.branch, "abc", "", "", c.deleted, nil); !errors.Is(err, ErrHookSkipped) {
+			t.Errorf("%s (deleted %v): err = %v, want skipped", c.branch, c.deleted, err)
+		}
+	}
+	if err := d.DispatchHookBranchPush(ctx, "alpha", "api", "agent/x", "abc", "", "", false, nil); err != nil {
+		t.Errorf("matching branch refused: %v", err)
 	}
 }
 
