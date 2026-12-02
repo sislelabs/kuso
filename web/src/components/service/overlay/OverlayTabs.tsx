@@ -58,6 +58,7 @@ export function OverlayTabs<T extends string>({
   onChange,
   idPrefix,
   label,
+  inset = "px-2",
 }: {
   tabs: OverlayTabItem<T>[];
   pinned?: OverlayTabItem<T>;
@@ -65,6 +66,8 @@ export function OverlayTabs<T extends string>({
   onChange: (id: T) => void;
   idPrefix: string;
   label: string;
+  // Side padding that puts the first tab's text on the header's text line.
+  inset?: string;
 }) {
   const stripRef = useRef<HTMLDivElement>(null);
   const userScrolled = useRef(false);
@@ -205,7 +208,7 @@ export function OverlayTabs<T extends string>({
       role="tablist"
       aria-label={label}
       onKeyDown={onKeyDown}
-      className={cn("relative flex shrink-0 items-center border-b border-[var(--border-subtle)] px-2 sm:px-3", phone && "py-2")}
+      className={cn("relative flex shrink-0 items-center border-b border-[var(--border-subtle)]", inset, phone && "py-2")}
     >
       {/* Clipped tabs get a fade plus a chevron, so the strip reads as
           scrollable; the chevron pages it (keyboard users have arrows). The

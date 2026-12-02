@@ -931,7 +931,7 @@ export function ServiceWorkspace({
   const pad = page ? "px-4 py-5 sm:px-6 lg:px-8 lg:py-6" : "p-5";
   // Left-aligned, not centred: the column starts on the header/tab grid
   // line so the page reads as one sheet; the cap only limits line length.
-  const width = page ? cn("w-full", FULL_WIDTH_TABS.has(tab) ? "max-w-none" : "max-w-6xl") : undefined;
+  const width = page ? cn("w-full", FULL_WIDTH_TABS.has(tab) ? "max-w-none" : "max-w-[75rem]") : undefined;
   const section = (children: React.ReactNode, fill = false) => (
     <div className={cn(pad, width, fill && "h-full")}>{children}</div>
   );
@@ -982,6 +982,7 @@ export function ServiceWorkspace({
           onChange={pickTab}
           idPrefix="svc-overlay"
           label="Service sections"
+          inset={page ? "px-3 lg:px-5" : undefined}
         />
 
         <div
@@ -1136,7 +1137,7 @@ export function ServiceWorkspace({
                     // The settings panel pads itself (sticky section nav +
                     // sectioned form). Keyed on identity so switching to
                     // another service can't carry this form's edits onto it.
-                    <div className={width}>
+                    <div className={cn(width, page && "pl-1 lg:pl-3")}>
                       <ServiceSettingsPanel
                         key={`${project}/${service ?? ""}/${envParam ?? ""}`}
                         project={project}
