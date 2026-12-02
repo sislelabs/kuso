@@ -12,7 +12,7 @@ import (
 // more than those pods; what code runs is gated by ExecPatchFields.
 var confinedPatchFields = map[string]bool{
 	"Port": true, "Healthcheck": true, "TCPLiveness": true, "Scale": true, "Sleep": true, "Resources": true,
-	"DisplayName": true, "RequestLimits": true, "Uptime": true, "AutoDeployPaused": true, "WaitForCI": true,
+	"DisplayName": true, "RequestLimits": true, "Uptime": true, "Verify": true, "AutoDeployPaused": true, "WaitForCI": true,
 	"Image": true, "Command": true, "Release": true, "PublicEnv": true, "Files": true, "BuildArgs": true, "Dockerfile": true, "WatchPaths": true,
 
 	"Domains": false, "Internal": false, "Runtime": false, "PrivateEgress": false, "PlatformAPIEgress": false, "Stopped": false,

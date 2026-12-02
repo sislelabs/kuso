@@ -127,6 +127,15 @@ func diffServiceSpec(live *kube.KusoService, desired ServiceSpec) (projects.Patc
 		}
 	}
 
+	if req.Verify != nil {
+		live, want := renderVerify(ls.Verify), renderVerifyPatch(req.Verify)
+		if live == want {
+			req.Verify = nil
+		} else {
+			add("verify", live, want, false)
+		}
+	}
+
 	if req.RequestLimits != nil {
 		var liveRL kube.KusoRequestLimits
 		if ls.RequestLimits != nil {
@@ -1132,6 +1141,43 @@ func renderRequestLimits(l kube.KusoRequestLimits) string {
 		return "(inherited)"
 	}
 	return strings.Join(parts, ", ")
+}
+
+func renderVerify(v *kube.KusoServiceVerify) string {
+	if v == nil {
+		return "(none)"
+	}
+	parts := []string{"window=" + v.WatchWindow().String()}
+	if v.Guard {
+		parts = append(parts, "guard=on")
+	}
+	for _, c := range v.Checks {
+		status := c.Status
+		if status == 0 {
+			status = 200
+		}
+		check := fmt.Sprintf("GET %s→%d", c.Path, status)
+		if c.Contains != "" {
+			check += fmt.Sprintf(" contains %q", c.Contains)
+		}
+		if c.TimeoutSeconds > 0 {
+			check += fmt.Sprintf(" within %ds", c.TimeoutSeconds)
+		}
+		parts = append(parts, check)
+	}
+	return strings.Join(parts, ", ")
+}
+
+func renderVerifyPatch(p *projects.UpdateVerifySpec) string {
+	v := kube.KusoServiceVerify{Window: strings.TrimSpace(*p.Window), Guard: *p.Guard}
+	for _, c := range *p.Checks {
+		c.Path = strings.TrimSpace(c.Path)
+		v.Checks = append(v.Checks, kube.KusoVerifyCheck(c))
+	}
+	if v.Window == "" && !v.Guard && len(v.Checks) == 0 {
+		return "(none)"
+	}
+	return renderVerify(&v)
 }
 
 func renderUptime(u kube.KusoServiceUptime) string {

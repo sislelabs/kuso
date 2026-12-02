@@ -148,6 +148,14 @@ func inversePatch(req PatchServiceRequest, cur kube.KusoServiceSpec) (PatchServi
 		}
 		out.Uptime = &UpdateUptimeSpec{Disabled: new(u.Disabled), Path: new(u.Path)}
 	}
+	if req.Verify != nil {
+		var v kube.KusoServiceVerify
+		if cur.Verify != nil {
+			v = *cur.Verify
+		}
+		checks := verifyCheckRequests(v.Checks)
+		out.Verify = &UpdateVerifySpec{Window: new(v.Window), Guard: new(v.Guard), Checks: &checks}
+	}
 	if req.BuildArgs != nil {
 		if len(cur.BuildArgs) > 0 {
 			return PatchServiceRequest{}, false

@@ -658,6 +658,47 @@ spec:
                         to healthcheck.path, then "/". Unlike
                         healthcheck.path this does not change the pod's
                         kube probes.
+                verify:
+                  type: object
+                  description: |
+                    Deploy check settings. After a new version serves,
+                    kuso watches it for `window` and gives a verdict;
+                    `checks` must pass first. Read off the service CR;
+                    not mirrored onto environments.
+                  properties:
+                    window:
+                      type: string
+                      maxLength: 16
+                      description: |
+                        How long to watch a new version (Go duration,
+                        30s to 30m). Empty means 2m.
+                    guard:
+                      type: boolean
+                      description: |
+                        Go back to the version that served before when
+                        the verdict is regressed. Never after a release
+                        hook ran on the new image.
+                    checks:
+                      type: array
+                      maxItems: 10
+                      items:
+                        type: object
+                        required: [path]
+                        properties:
+                          path:
+                            type: string
+                            maxLength: 512
+                          status:
+                            type: integer
+                            minimum: 0
+                            maximum: 599
+                          contains:
+                            type: string
+                            maxLength: 256
+                          timeoutSeconds:
+                            type: integer
+                            minimum: 0
+                            maximum: 30
             status:
               type: object
               x-kubernetes-preserve-unknown-fields: true

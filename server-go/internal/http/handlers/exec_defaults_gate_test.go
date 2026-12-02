@@ -40,7 +40,7 @@ var execPatchKeys = map[string]bool{
 	"previews":  false, "watchPaths": false, "snapshotBeforeDeploy": false,
 	"waitForCI": false, "strictBuildSecrets": false, "autoDeployPaused": false,
 	"requestLimits": false, "uptime": false, "publicEnv": false, "securityContext": false,
-	"healthcheck": false, "tcpLiveness": false,
+	"healthcheck": false, "tcpLiveness": false, "verify": false,
 }
 
 func TestPatchFieldsClassified(t *testing.T) {

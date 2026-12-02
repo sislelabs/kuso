@@ -446,6 +446,14 @@ func (s *Service) AddService(ctx context.Context, project string, req CreateServ
 			createUptime = &up
 		}
 	}
+	var createVerify *kube.KusoServiceVerify
+	if req.Verify != nil {
+		v, err := applyVerify(nil, req.Verify)
+		if err != nil {
+			return nil, err
+		}
+		createVerify = v
+	}
 	if req.Placement != nil {
 		if err := s.validatePlacement(ctx, req.Placement); err != nil {
 			return nil, err
@@ -733,6 +741,7 @@ func (s *Service) AddService(ctx context.Context, project string, req CreateServ
 			Placement:            req.Placement,
 			Volumes:              createVolumes,
 			Uptime:               createUptime,
+			Verify:               createVerify,
 			RequestLimits:        createRequestLimits,
 			// New services only: existing ones keep their probes (and
 			// pods) until they opt in through PatchService.
@@ -2702,6 +2711,9 @@ type PatchServiceRequest struct {
 	// Uptime patches the uptime-check opt-out and path. Service-level
 	// only (the uptime loop reads the service CR), so no env propagation.
 	Uptime *UpdateUptimeSpec `json:"uptime,omitempty"`
+	// Verify patches the deploy check (window, guard, checks).
+	// Service-level only, like Uptime.
+	Verify *UpdateVerifySpec `json:"verify,omitempty"`
 	// BuildArgs / PublicEnv replace the build-time env config wholesale.
 	// Pointer so omitting leaves it alone; a non-nil pointer (even to an
 	// empty map/slice) resets it — declarative reset, matching Static.
@@ -3460,6 +3472,13 @@ func (s *Service) PatchService(ctx context.Context, project, service string, req
 			} else {
 				svc.Spec.Uptime = &up
 			}
+		}
+		if req.Verify != nil {
+			v, err := applyVerify(svc.Spec.Verify, req.Verify)
+			if err != nil {
+				return err
+			}
+			svc.Spec.Verify = v
 		}
 		// Build-time env config. Wholesale replace on a non-nil pointer
 		// (declarative reset); leave alone when omitted.
