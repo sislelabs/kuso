@@ -26,7 +26,7 @@ func TestToolErrorsCarryTheCode(t *testing.T) {
 		textSubstr string
 	}{
 		{"set_env", map[string]any{"project": "shop", "service": "api", "envVars": []map[string]string{{"name": "A", "value": "b"}}, "confirm": true}, "production_admin_required", 403, "403 production_admin_required"},
-		{"set_env", map[string]any{"project": "shop", "service": "api", "envVars": []map[string]string{{"name": "A", "value": "b"}}}, "confirm_required", 0, "confirm=true"},
+		{"manage_service", map[string]any{"project": "shop", "service": "api", "action": "restart"}, "confirm_required", 0, "confirm=true"},
 		{"diagnose", map[string]any{"project": "shop"}, "usage", 0, "required"},
 	} {
 		res, err := sess.CallTool(context.Background(), &mcp.CallToolParams{Name: c.tool, Arguments: c.args})
@@ -61,6 +61,21 @@ func TestInstructionsExplainEveryCode(t *testing.T) {
 	for _, code := range errorCodes {
 		if !strings.Contains(Instructions, code) {
 			t.Errorf("Instructions don't say how to act on %q", code)
+		}
+	}
+}
+
+// P5: set_env without confirm previews the write on the server, so the agent
+// sees what it would change, or that it would be refused, before asking.
+func TestSetEnvPreview(t *testing.T) {
+	sess, reqs := fullSession(t, false, reply(`{"dryRun":true,"env":[{"name":"A","action":"change"},{"name":"OLD","action":"remove"}],"rollsOut":true}`))
+	text, isErr, err := callText(t, sess, "set_env", map[string]any{"project": "shop", "service": "api", "envVars": []map[string]string{{"name": "A", "value": "b"}}, "unset": []string{"OLD"}})
+	if err != nil || !isErr || !strings.Contains(text, "change A, remove OLD; every environment rolls out") {
+		t.Errorf("%v %v %s", err, isErr, text)
+	}
+	for _, r := range reqs() {
+		if !strings.HasSuffix(r.Path, "dryRun=true") {
+			t.Errorf("a preview sent %s %s", r.Method, r.Path)
 		}
 	}
 }
