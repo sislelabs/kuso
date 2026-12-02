@@ -378,6 +378,7 @@ function CreateInviteDialog({ onClose }: { onClose: () => void }) {
         <ProjectAccessPicker
           value={projects}
           onChange={setProjects}
+          defaultRole=""
           emptyNote={
             instanceRole === "admin"
               ? undefined
