@@ -296,6 +296,11 @@ func SetCRDStale(info *CRDStaleInfo) {
 	mu.Unlock()
 }
 
+// InsecureJWTRuleID is the rule_id of the alert each boot with an unsafe
+// JWT secret emits. The "Needs you" list reads the condition live
+// (InsecureJWT), so it skips these per-boot alert rows.
+const InsecureJWTRuleID = "insecure-jwt-secret"
+
 // SetInsecureJWT records why the running JWT secret is unsafe ("" =
 // fine). Set once at boot; surfaced on /readyz without failing it.
 func SetInsecureJWT(problem string) {

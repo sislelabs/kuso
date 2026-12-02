@@ -465,6 +465,7 @@ func main() {
 			Description: jwtProblem + ".\nAnyone who knows it can sign in as any user. Set a new 32+ character random JWT_SECRET in Secret kuso/kuso-server-secrets and restart kuso-server (this logs everyone out), or re-run hack/install.sh.",
 			Body:        jwtProblem,
 			Severity:    "error",
+			Extra:       map[string]string{"rule_id": serverstate.InsecureJWTRuleID},
 		})
 	}
 
