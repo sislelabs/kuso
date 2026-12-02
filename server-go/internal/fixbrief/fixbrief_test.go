@@ -57,7 +57,7 @@ func TestMake(t *testing.T) {
 			kind: ActionUndo, command: "kuso revision undo shop web",
 		},
 		"skips a regressed build when picking the last good": {
-			f: Facts{Builds: builds(failedBuild, Build{ID: "b2", Status: "succeeded", Branch: "main", Verdict: "regressed"}, good("b1", 0))},
+			f:    Facts{Builds: builds(failedBuild, Build{ID: "b2", Status: "succeeded", Branch: "main", Verdict: "regressed"}, good("b1", 0))},
 			kind: ActionFixCode, lastGood: "b1",
 		},
 	} {
