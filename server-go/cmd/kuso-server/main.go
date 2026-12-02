@@ -798,6 +798,10 @@ func main() {
 		// Sized to buildkitd capacity, see adaptiveBuildCap.
 		defaultBuildCap := adaptiveBuildCap(ctx, kc, *namespace, logger)
 		buildSvc.MaxConcurrentBuilds = envInt("KUSO_BUILD_MAX_CONCURRENT", defaultBuildCap)
+		// A build node joined or removed moves the cap without a restart.
+		if os.Getenv("KUSO_BUILD_MAX_CONCURRENT") == "" {
+			go refreshBuildCap(ctx, buildSvc, kc, *namespace, logger)
+		}
 		buildSvc.AdmitTimeout = time.Duration(envInt("KUSO_BUILD_ADMIT_TIMEOUT_SECONDS", 60)) * time.Second
 		buildSvc.Settings = buildsSettingsAdapter{db: database}
 		// Notifier on Service emits build.superseded when a new build
@@ -2439,6 +2443,24 @@ func runDailyCleanup(ctx context.Context, database *db.DB, logDB *db.LogDB, kc *
 			return
 		case <-t.C:
 			tick()
+		}
+	}
+}
+
+// buildCapRefresh is how often the adaptive build cap is sized again.
+const buildCapRefresh = 5 * time.Minute
+
+// refreshBuildCap sizes the adaptive build cap to the cluster every
+// buildCapRefresh until ctx ends.
+func refreshBuildCap(ctx context.Context, svc *builds.Service, kc *kube.Client, home string, logger *slog.Logger) {
+	t := time.NewTicker(buildCapRefresh)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			svc.SetAdaptiveCap(adaptiveBuildCap(ctx, kc, home, logger))
 		}
 	}
 }
