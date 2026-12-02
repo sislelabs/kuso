@@ -53,8 +53,10 @@ func rolloutVerdict(status map[string]any) string {
 	case "rollout_failing", "crashlooping", "stuck", "release_failed", "build_failed", "no_image":
 		return rolloutFailing
 	case "stopped":
-		// A volume backup stops the env and starts it again.
-		if strings.Contains(asString(status["stateDetail"]), "kuso starts it again") {
+		// A volume backup stops the env and starts it again. Older servers
+		// also said "scaled to 0 replicas" for a start the Deployment had
+		// not caught up with yet; a real stop says "kuso stop".
+		if d := asString(status["stateDetail"]); strings.Contains(d, "kuso starts it again") || d == "scaled to 0 replicas" {
 			return rolloutWaiting
 		}
 		return rolloutFailing
