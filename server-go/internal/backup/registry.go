@@ -98,6 +98,7 @@ verify_mac() { # sha256
     exit 1
   fi
   echo "==> manifest signature OK"
+  MAC_OK=1
 }
 verify_manifest() { # artifact
   echo "==> checking for manifest s3://${BUCKET}/${KEY}.manifest.json"
@@ -624,11 +625,16 @@ cat > /tmp/generated.awk <<'KUSOAWK'
 # DEFINER is root, nor (with binary logging on) a trigger at all, so the
 # dump stopped there and everything after it stayed unrestored. Restore as
 # the admin, which also lifts max_allowed_packet to its 1G maximum for rows
-# the 64M default refuses. Restoring into another addon, the definers become
-# its app user; without an admin, whoever restores.
+# the 64M default refuses. Only a dump signed with the addon's backup key is
+# replayed as root: anyone who can write the bucket could forge another.
+# Restoring into another addon, the definers become its app user; without
+# the admin, whoever restores.
 RESTORE_USER="${MYSQL_USER}"; RESTORE_PASSWORD="${MYSQL_PASSWORD}"; DEFINER_TO=""
 admin() { MYSQL_PWD="${MYSQL_ADMIN_PASSWORD}" mysql --skip-ssl-verify-server-cert -N -B -h "${MYSQL_HOST}" -u "${MYSQL_ADMIN_USER}" "$@"; }
-if [ -n "${MYSQL_ADMIN_USER:-}" ] && admin -e "SELECT 1" >/dev/null 2>&1; then
+if [ "${MAC_OK:-}" != 1 ]; then
+  echo "==> restoring as ${MYSQL_USER}: the backup is not signed with this addon's key, so every definer becomes ${MYSQL_USER}"
+  DEFINER_TO=CURRENT_USER
+elif [ -n "${MYSQL_ADMIN_USER:-}" ] && admin -e "SELECT 1" >/dev/null 2>&1; then
   RESTORE_USER="${MYSQL_ADMIN_USER}"; RESTORE_PASSWORD="${MYSQL_ADMIN_PASSWORD}"
   if [ "$(admin -e "SELECT @@GLOBAL.max_allowed_packet")" -lt 1073741824 ]; then
     admin -e "SET GLOBAL max_allowed_packet = 1073741824"
