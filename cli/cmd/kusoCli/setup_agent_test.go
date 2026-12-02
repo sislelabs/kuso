@@ -1,6 +1,7 @@
 package kusoCli
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -141,5 +142,43 @@ func TestWriteCodexConfigIdempotent(t *testing.T) {
 	}
 	if err := writeAgentConfig("codex", p, "stdio", "https://k", "codex-shop"); err == nil {
 		t.Fatal("a hand-written kuso table was duplicated")
+	}
+}
+
+func TestAgentTokenRenewsPastHalfLife(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	jwtAt := func(iat, exp time.Time) string {
+		claims, _ := json.Marshal(map[string]int64{"iat": iat.Unix(), "exp": exp.Unix()})
+		return "h." + base64.RawURLEncoding.EncodeToString(claims) + ".s"
+	}
+	p := newParityServer(t, map[string]string{
+		"POST /api/tokens/self/renew": `{"id":"t2","token":"jwt.t2","expiresAt":"2030-01-01T00:00:00Z"}`,
+	})
+	now := time.Now()
+	for _, c := range []struct {
+		name  string
+		token string
+		renew bool
+	}{
+		{"fresh", jwtAt(now.Add(-2*24*time.Hour), now.Add(28*24*time.Hour)), false},
+		{"past half", jwtAt(now.Add(-16*24*time.Hour), now.Add(14*24*time.Hour)), true},
+		{"expired", jwtAt(now.Add(-31*24*time.Hour), now.Add(-time.Hour)), false},
+	} {
+		if err := saveAgent(agentRecord{Name: "claude-code-shop", Client: "claude-code", URL: api.BaseURL(), Project: "shop", ID: "t1", Token: c.token}); err != nil {
+			t.Fatal(err)
+		}
+		before := p.count("POST", "/api/tokens/self/renew")
+		out, err := runParity(t, "mcp", "token", "--agent", "claude-code-shop")
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", c.name, err, out)
+		}
+		renewed := p.count("POST", "/api/tokens/self/renew") > before
+		rec, _ := loadAgent("claude-code-shop")
+		if renewed != c.renew || (rec.Token == "jwt.t2") != c.renew || strings.Contains(out, "jwt.t2") != c.renew {
+			t.Errorf("%s: renewed=%v stored=%q out=%q, want renew=%v", c.name, renewed, rec.Token, out, c.renew)
+		}
+		if c.renew && p.find(t, "POST", "/api/tokens/self/renew").Auth != "Bearer "+c.token {
+			t.Errorf("%s: renew must authenticate with the agent's own token", c.name)
+		}
 	}
 }

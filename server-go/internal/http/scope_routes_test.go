@@ -84,6 +84,13 @@ var deployRoutes = []string{
 	"PUT /api/projects/{project}/services/{service}/envs/{env}/image",
 }
 
+// selfServiceWrite is a non-GET route open to read tokens because it
+// changes nothing the scope guards: a ticket, the MCP endpoint (each tool
+// call is checked again) and the token's own renewal.
+func selfServiceWrite(key string) bool {
+	return key == "POST /api/ws/ticket" || key == "POST /mcp" || key == "POST /api/tokens/self/renew"
+}
+
 // globalRoutes name no project. The list ones filter their answer.
 var globalRoutes = []string{
 	"GET /api/auth/session",
@@ -100,6 +107,7 @@ var globalRoutes = []string{
 	"GET /api/uptime",
 	"GET /api/users/profile",
 	"GET /api/vulns",
+	"POST /api/tokens/self/renew",
 	"POST /api/ws/ticket",
 	"POST /mcp",
 }
@@ -209,7 +217,7 @@ func TestScopedTokenRoutes(t *testing.T) {
 			}
 			continue
 		}
-		if inTable && need == auth.AccessRead && rt.method != http.MethodGet && key != "POST /api/ws/ticket" && key != "POST /mcp" {
+		if inTable && need == auth.AccessRead && rt.method != http.MethodGet && !selfServiceWrite(key) {
 			t.Errorf("%s mutates and is open to read tokens", key)
 		}
 		if inTable && need == auth.AccessDeploy {

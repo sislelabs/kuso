@@ -78,6 +78,7 @@ kuso API token as a bearer token, and this CLI's login is not used.`,
 			if agent, err = loadAgent(mcpAgent); err != nil {
 				return err
 			}
+			renewAgent(agent)
 			url = agent.URL
 		}
 		if url == "" {

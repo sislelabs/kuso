@@ -49,6 +49,8 @@ var scopedRoutes = map[string]Access{
 	"POST /mcp": AccessRead,
 	// Refuses a path the scope could not open (checkWSPath).
 	"POST /api/ws/ticket": AccessRead,
+	// The token replaces itself with one of the same scope.
+	"POST /api/tokens/self/renew": AccessRead,
 
 	"GET /ws/projects/{project}/services/{service}/logs":     AccessRead,
 	"GET /ws/projects/{project}/services/{service}/terminal": AccessFull,
