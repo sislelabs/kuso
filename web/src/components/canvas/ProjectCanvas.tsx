@@ -1241,7 +1241,7 @@ export function ProjectCanvas({
       },
       {
         id: "add-addon",
-        label: "Add addon",
+        label: "Add database",
         icon: Plus,
         ...editorGate(canCreate),
         onSelect: () => setShowAddAddon(true),
@@ -1673,7 +1673,7 @@ function AddMenuPanel({
             }}
           >
             <Database aria-hidden />
-            {item("Addon", "Database, cache, queue or storage")}
+            {item("Database", "Database, cache, queue or storage")}
           </button>
           <button
             type="button"

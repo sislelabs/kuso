@@ -192,7 +192,7 @@ export function AddAddonDialog({ project, open, onClose }: Props) {
       const verb = mode === "external" ? "added" : mode === "instance" ? "provisioned" : "created";
       const failed = await connectServices(project, name, services, connect);
       const on = services.filter((s) => connect.has(s) && !failed.includes(s));
-      toast.success(`${addonLabel(kind)} addon "${name}" ${verb}`, {
+      toast.success(`${addonLabel(kind)} "${name}" ${verb}`, {
         description:
           on.length > 0 ? `Connected to ${on.join(", ")}.` : "No service uses it yet. Connect one from its Overview.",
       });
@@ -206,13 +206,13 @@ export function AddAddonDialog({ project, open, onClose }: Props) {
     onError: (e) =>
       setFieldErrors((prev) => ({
         ...prev,
-        submit: e instanceof Error ? e.message : "Failed to create addon",
+        submit: e instanceof Error ? e.message : "Failed to add it",
       })),
   });
 
   const onSubmit = () => {
     const errs: FieldErrors = {};
-    if (!kind) errs.kind = "Pick an addon type.";
+    if (!kind) errs.kind = "Pick a type.";
     if (!name.trim()) errs.name = "Name is required.";
     else if (!/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/.test(name.trim()))
       errs.name = "Lowercase letters, digits and dashes, up to 32 characters.";
@@ -241,7 +241,7 @@ export function AddAddonDialog({ project, open, onClose }: Props) {
     >
       <DialogContent className="max-h-[90vh] gap-0 overflow-y-auto p-0 sm:max-w-lg" showCloseButton={!create.isPending}>
             <DialogHeader className="gap-0.5 border-b border-[var(--border-subtle)] px-4 py-3 pr-10">
-              <DialogTitle className="font-heading">Add addon</DialogTitle>
+              <DialogTitle className="font-heading">Add a database</DialogTitle>
               <DialogDescription className="text-xs text-[var(--text-tertiary)]">
                 Add a database or service to{" "}
                 <span className="font-mono text-[var(--text-secondary)]">{project}</span>.
@@ -544,7 +544,7 @@ export function AddAddonDialog({ project, open, onClose }: Props) {
                       htmlFor="addon-inst-name"
                       className="text-xs font-medium text-[var(--text-tertiary)]"
                     >
-                      instance addon
+                      shared server
                     </label>
                     {availableInstanceNames.length > 0 ? (
                       <Select
@@ -617,10 +617,10 @@ export function AddAddonDialog({ project, open, onClose }: Props) {
                       ? "Provisioning…"
                       : "Creating…"
                   : mode === "external"
-                    ? "Connect addon"
+                    ? "Connect database"
                     : mode === "instance"
                       ? "Provision DB"
-                      : "Add addon"}
+                      : "Add database"}
               </Button>
             </DialogFooter>
       </DialogContent>
@@ -658,8 +658,8 @@ function ConnectServices({
       </div>
       <p className="text-xs text-[var(--text-secondary)]">
         {n === 0
-          ? "No service gets its connection variables. Connect one later from the addon's Overview."
-          : `${n === 1 ? "It restarts" : `These ${n} restart`} once to get the connection variables. The current pods serve until the new ones are ready.`}
+          ? "No service gets its connection variables. Connect one later from the database's Overview."
+          : `${n === 1 ? "It restarts" : `These ${n} restart`} once to get the connection variables. The running version serves until the new one is ready.`}
       </p>
     </fieldset>
   );
