@@ -3,6 +3,7 @@ package kusoCli
 import (
 	"bytes"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -61,6 +62,11 @@ var setupAgentCmd = &cobra.Command{
      non-production environments by default, and expiring (30 days by
      default). It is kept in ~/.kuso/agents, never in the repo, and your
      own login is never handed to the agent.
+
+The token renews itself while the agent uses it: past half its life, the
+next 'kuso mcp --agent' swaps it for a fresh one of the same scope and
+length. One left unused for 30 days (the --ttl) expires, and revoking it
+stops it for good.
 
 Running it again keeps the token while it still fits and has more than a
 week left, and rewrites only kuso's own entries in the config files.
@@ -312,11 +318,101 @@ func saveAgent(r agentRecord) error {
 	if err != nil {
 		return err
 	}
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
+	tmp, err := os.CreateTemp(filepath.Dir(p), "."+r.Name+".*.tmp")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, p)
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(append(b, '\n')); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), p)
+}
+
+// renewAgent swaps the agent's token for a fresh one of the same scope and
+// lifetime once less than half its life is left, so an agent in use never
+// needs setting up again. A failure leaves the old token in place and says
+// so on stderr: stdout may be an MCP stream or a header helper's answer.
+func renewAgent(rec *agentRecord) {
+	iat, exp, ok := jwtTimes(rec.Token)
+	if !ok || !renewDue(iat, exp, time.Now()) {
+		return
+	}
+	next, err := renewAgentToken(*rec)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "kuso: could not renew agent %s's token, still using it until %s: %v\n", rec.Name, exp.UTC().Format(time.RFC3339), err)
+		return
+	}
+	*rec = next
+}
+
+// renewDue: past half its lifetime, at least a day old (the server renews a
+// token once a day) and not expired yet.
+func renewDue(iat, exp, now time.Time) bool {
+	return now.Before(exp) && now.Sub(iat) >= 24*time.Hour && now.After(iat.Add(exp.Sub(iat)/2))
+}
+
+// jwtTimes reads iat and exp from a JWT without checking it; the server
+// does that.
+func jwtTimes(tok string) (iat, exp time.Time, ok bool) {
+	parts := strings.Split(tok, ".")
+	if len(parts) != 3 {
+		return iat, exp, false
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return iat, exp, false
+	}
+	var c struct {
+		IAT float64 `json:"iat"`
+		EXP float64 `json:"exp"`
+	}
+	if json.Unmarshal(raw, &c) != nil || c.IAT == 0 || c.EXP == 0 {
+		return iat, exp, false
+	}
+	sec := func(f float64) time.Time { return time.UnixMilli(int64(f * 1000)) }
+	return sec(c.IAT), sec(c.EXP), true
+}
+
+func renewAgentToken(rec agentRecord) (agentRecord, error) {
+	req, err := http.NewRequest(http.MethodPost, strings.TrimRight(rec.URL, "/")+"/api/tokens/self/renew", nil)
+	if err != nil {
+		return rec, err
+	}
+	req.Header.Set("Authorization", "Bearer "+rec.Token)
+	client := &http.Client{Timeout: 15 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return rec, err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
+	if resp.StatusCode == http.StatusConflict {
+		// Another process renewed it first; its file has the new one.
+		if cur, err := loadAgent(rec.Name); err == nil && cur.Token != rec.Token {
+			return *cur, nil
+		}
+	}
+	if resp.StatusCode != http.StatusOK {
+		return rec, fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	var got struct {
+		ID        string `json:"id"`
+		Token     string `json:"token"`
+		ExpiresAt string `json:"expiresAt"`
+	}
+	if err := json.Unmarshal(body, &got); err != nil || got.Token == "" {
+		return rec, fmt.Errorf("decode the renewed token: %v", err)
+	}
+	rec.ID, rec.Token, rec.ExpiresAt = got.ID, got.Token, got.ExpiresAt
+	if err := saveAgent(rec); err != nil {
+		return rec, fmt.Errorf("store the renewed token (it is live on the server; rerun kuso setup agent): %w", err)
+	}
+	return rec, nil
 }
 
 // agentTokenMinLife is how long a kept token must still be valid; a
@@ -623,6 +719,7 @@ headersHelper reads.`,
 		if err != nil {
 			return err
 		}
+		renewAgent(rec)
 		if !mcpTokenHeader {
 			fmt.Println(rec.Token)
 			return nil
@@ -641,7 +738,7 @@ func init() {
 	f.StringVar(&setupProject, "project", "", "the project the agent works on (default: the one kuso.yml names)")
 	f.StringSliceVar(&setupEnv, "env", nil, "environments it may change: non-production (default), or names like staging (repeatable)")
 	f.StringVar(&setupAccess, "access", "full", "what it may do there: read, deploy (build, restart, roll back) or full (also variables and secrets)")
-	f.StringVar(&setupTTL, "ttl", "30d", "how long the token lives: 30d, 12h, 2027-01-01")
+	f.StringVar(&setupTTL, "ttl", "30d", "how long the token lives unused (it renews while used): 30d, 12h, 2027-01-01")
 	f.StringVar(&setupClient, "client", "", "claude-code, cursor or codex (default: detected from the repo, else claude-code)")
 	f.StringVar(&setupTransport, "transport", "stdio", "stdio (runs kuso mcp) or http (the instance's hosted /mcp)")
 	f.StringVar(&setupDir, "dir", ".", "the repo to set up")

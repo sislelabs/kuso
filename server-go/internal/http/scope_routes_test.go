@@ -88,10 +88,11 @@ var deployRoutes = []string{
 
 // readMutations are the non-GET routes open to read tokens: the ones that
 // re-dispatch every call they make through the router (checked again
-// there), and the caller's own view of the "Needs you" list.
+// there), the token's own renewal, and the caller's own view of the "Needs you" list.
 var readMutations = []string{
 	"POST /api/ws/ticket",
 	"POST /mcp",
+	"POST /api/tokens/self/renew",
 	"POST /api/projects/{project}/fixes/{playbook}",
 	"POST /api/needs/{id}/dismiss",
 	"DELETE /api/needs/{id}/dismiss",
@@ -119,6 +120,7 @@ var globalRoutes = []string{
 	"GET /api/users/profile",
 	"GET /api/vulns",
 	"POST /api/needs/{id}/dismiss",
+	"POST /api/tokens/self/renew",
 	"POST /api/ws/ticket",
 	"POST /mcp",
 }
