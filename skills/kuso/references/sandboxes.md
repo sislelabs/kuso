@@ -26,7 +26,7 @@ kuso sandbox delete <p> <sandbox> --yes
 
 Production's data is never mounted by default: not production's addons, not the service's or project's shared secrets, not the instance secret. `create` lists what it withheld.
 
-- A project admin gets the environment's own addons and secrets and its variables.
+- A project admin with access to every environment gets the environment's own addons and secrets and its variables.
 - Anyone else (editors, tokens of editors) gets only the databases kuso made for that environment, which they could tunnel to anyway. Set what else the code needs with `--set-env KEY=VALUE`.
 - `--allow-production-data` mounts everything the environment has, production's included. Project admins with access to every environment only.
 
