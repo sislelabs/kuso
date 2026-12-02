@@ -10,18 +10,26 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 node_running || die "the sandbox is not running; run 'make sandbox-up'"
 
+# A server built from this tree refuses writes until the cluster has its
+# CRDs, as an upgrade's updater would have applied them.
+apply_crds() {
+  local f
+  for f in "${REPO_ROOT}"/operator/config/crd/bases/*.yaml; do cat "$f"; echo "---"; done |
+    docker exec -i "$NODE" kubectl apply --server-side --force-conflicts -f - >/dev/null
+}
+
 targets=("$@")
 [[ ${#targets[@]} -gt 0 ]] || targets=(server operator)
 
 for t in "${targets[@]}"; do
   case "$t" in
     server)
-      build_image server; import_image server
+      build_image server; import_image server; apply_crds
       node_kubectl -n kuso rollout restart deployment/kuso-server deployment/kuso-activator >/dev/null
       node_kubectl -n kuso rollout status deployment/kuso-server --timeout=300s
       ;;
     operator)
-      build_image operator; import_image operator
+      build_image operator; import_image operator; apply_crds
       node_kubectl -n kuso-operator-system rollout restart deployment/kuso-operator-controller-manager >/dev/null
       node_kubectl -n kuso-operator-system rollout status deployment/kuso-operator-controller-manager --timeout=300s
       ;;
