@@ -65,6 +65,7 @@ func (w *Watcher) checkPlatformVolumes(ctx context.Context) {
 		return
 	}
 	w.checkDataVolumes(ctx)
+	w.checkForecasts(ctx)
 	// Local-path volumes report their node's whole disk: they go into the
 	// one node-disk alert instead of each paging under its own name.
 	onDisk := map[string][]string{}
@@ -264,7 +265,7 @@ const (
 
 // dataVolume is one database PVC mounted by a running pod.
 type dataVolume struct {
-	Namespace, PVC, Node, Owner string
+	Namespace, PVC, Node, Owner, Project string
 }
 
 // dataVolumeTargets picks the PVCs mounted by running addon pods (backup and
@@ -294,7 +295,7 @@ func dataVolumeTargets(pods []corev1.Pod) []dataVolume {
 				continue
 			}
 			seen[k] = true
-			out = append(out, dataVolume{Namespace: p.Namespace, PVC: v.PersistentVolumeClaim.ClaimName, Node: p.Spec.NodeName, Owner: owner})
+			out = append(out, dataVolume{Namespace: p.Namespace, PVC: v.PersistentVolumeClaim.ClaimName, Node: p.Spec.NodeName, Owner: owner, Project: p.Labels[kube.LabelProject]})
 		}
 	}
 	return out
@@ -355,6 +356,7 @@ func (w *Watcher) checkDataVolumes(ctx context.Context) {
 		if pct < 0 || what == fillNodeDisk {
 			continue
 		}
+		w.recordVolume(ctx, v, usage.UsedBytes, q.Value())
 		wk, ck := "dbpvc:"+v.Namespace+"/"+v.PVC+":warn", "dbpvc:"+v.Namespace+"/"+v.PVC+":crit"
 		w.mu.Lock()
 		sev, warned, critical := dataVolumeAlert(pct, w.fired[wk], w.fired[ck])

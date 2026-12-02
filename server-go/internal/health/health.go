@@ -123,6 +123,9 @@ type Watcher struct {
 	// BuildBacklog reports queued builds and the oldest one's creation
 	// time (builds.Service.QueueBacklog). nil skips the backlog alert.
 	BuildBacklog func(ctx context.Context) (int, time.Time)
+	// Forecasts stores database volume readings and serves the capacity
+	// forecast (forecast.go). nil skips both.
+	Forecasts ForecastStore
 
 	// Test seams; nil means time.Now / w.Notify.Emit.
 	now  func() time.Time
