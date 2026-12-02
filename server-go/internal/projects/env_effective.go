@@ -31,7 +31,10 @@ func (s *Service) GetEnvForEnv(ctx context.Context, project, service, envName st
 	if err != nil {
 		return nil, err
 	}
-	production := isProductionEnv(env)
+	// The service's values are this env's own when the service exists only
+	// for its group: a whole-project copy (labelled with the group) has no
+	// production to keep them from.
+	production := isProductionEnv(env) || (svc.Labels[labelEnv] != "" && svc.Labels[labelEnv] == env.Labels[labelEnv])
 
 	shared := kube.ServiceSecretName(project, owner)
 	winners, err := s.envFromWinners(ctx, ns, env.Spec.EnvFromSecrets)
