@@ -629,15 +629,21 @@ function DeployList({
   }
   if (visible.length === 0) {
     const otherBranches = Array.from(new Set(builds.map((b) => b.branch ?? "—"))).filter((b) => b !== envBranch);
+    // A staging copy starts on the image production runs: it is deployed
+    // with no build of its own.
+    const copiedTag = !liveCard && builds.length === 0 ? envImage?.tag : undefined;
     return (
       <div className="space-y-3">
         {liveCard}
+        {copiedTag && <CopiedImageCard env={env} tag={copiedTag} health={health} />}
         <div className="rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-secondary)]/60 px-6 py-8 text-center">
           <p className="text-sm font-medium text-[var(--text-primary)]">
             {envBranch && builds.length > 0 ? (
               <>
                 No builds on <span className="font-mono">{envBranch}</span> yet
               </>
+            ) : copiedTag ? (
+              "No builds of its own yet"
             ) : (
               "No deployments yet"
             )}
@@ -645,7 +651,9 @@ function DeployList({
           <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-[var(--text-secondary)]">
             {envBranch && builds.length > 0
               ? `This service has ${builds.length} build${builds.length === 1 ? "" : "s"} on ${otherBranches.slice(0, 3).join(", ")}${otherBranches.length > 3 ? ` and ${otherBranches.length - 3} more` : ""}, listed below. Push to ${envBranch} or click ${deployVerb}.`
-              : "Nothing has been built yet. Add any variables the app needs, then deploy to build and ship the first version."}
+              : copiedTag
+                ? `It runs the image it was created with. Push${envBranch ? ` to ${envBranch}` : ""} or click ${deployVerb} to build its own version.`
+                : "Nothing has been built yet. Add any variables the app needs, then deploy to build and ship the first version."}
           </p>
           {onDeploy && builds.length === 0 && (
             <Button size="sm" className="mt-4" onClick={onDeploy} disabled={deploying}>
@@ -803,6 +811,23 @@ function SharedImageCard({
           Deployments of {source}
         </Button>
       )}
+    </section>
+  );
+}
+
+function CopiedImageCard({ env, tag, health }: { env?: KusoEnvironment; tag: string; health?: LiveHealth }) {
+  const deployedAt = lastDeployedAt(env);
+  return (
+    <section
+      aria-label={`Deployment in ${envGroupName(env)}`}
+      className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-secondary)] p-4"
+    >
+      <p className="text-base font-semibold text-[var(--text-primary)]">
+        Runs image <span className="font-mono font-normal">{tag.slice(0, 12)}</span>
+      </p>
+      <p className="mt-1 text-sm text-[var(--text-secondary)]">
+        {[health?.label, deployedAt && `rolled out ${relativeTime(deployedAt)}`].filter(Boolean).join(" · ") || "Deployed"}
+      </p>
     </section>
   );
 }
