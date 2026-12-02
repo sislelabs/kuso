@@ -14,8 +14,12 @@ import (
 const (
 	SampleInterval = 30 * time.Second
 	Retention      = 24 * time.Hour
-	// Capacity is the per-series sample cap: Retention at SampleInterval.
-	Capacity = int(Retention / SampleInterval)
+	// FineSpan is how far back samples are kept at SampleInterval; older
+	// ones are folded into BucketInterval buckets, as Persister stores
+	// them. Full resolution for a day cost 68 KiB per env.
+	FineSpan = time.Hour
+	// Capacity is the per-series cap of full-resolution samples.
+	Capacity = int(FineSpan / SampleInterval)
 )
 
 // Key identifies one service environment. Service is the short name
@@ -39,21 +43,62 @@ type series struct {
 	buf  []Sample // grows to cap, then wraps at head
 	head int
 	last int64 // T of the newest sample
+	// coarse holds BucketInterval buckets older than buf, oldest first;
+	// acc is the one still filling.
+	coarse []Sample
+	acc    Sample
+	accCPU int64
+	accN   int64
 }
 
-func (s *series) add(v Sample, capacity int) {
+func (s *series) add(v Sample, capacity, coarseCap int) {
 	s.last = v.T
 	if len(s.buf) < capacity {
 		s.buf = append(s.buf, v)
 		return
 	}
+	old := s.buf[s.head]
 	s.buf[s.head] = v
 	s.head = (s.head + 1) % capacity
+	if coarseCap > 0 {
+		s.fold(old, coarseCap)
+	}
+}
+
+// fold adds a sample that left buf to its bucket: average CPU, peak memory
+// and pods, as Buckets does.
+func (s *series) fold(v Sample, coarseCap int) {
+	step := BucketInterval.Milliseconds()
+	b := v.T / step * step
+	if s.accN > 0 && s.acc.T != b {
+		s.coarse = append(s.coarse, s.bucket())
+		if over := len(s.coarse) - coarseCap; over > 0 {
+			s.coarse = append(s.coarse[:0], s.coarse[over:]...)
+		}
+		s.accN, s.accCPU = 0, 0
+	}
+	if s.accN == 0 {
+		s.acc = Sample{T: b}
+	}
+	s.accN++
+	s.accCPU += int64(v.CPUMilli)
+	s.acc.MemBytes = max(s.acc.MemBytes, v.MemBytes)
+	s.acc.Pods = max(s.acc.Pods, v.Pods)
+}
+
+func (s *series) bucket() Sample {
+	b := s.acc
+	b.CPUMilli = int32(s.accCPU / s.accN)
+	return b
 }
 
 // ordered returns the samples oldest first.
 func (s *series) ordered() []Sample {
-	out := make([]Sample, 0, len(s.buf))
+	out := make([]Sample, 0, len(s.coarse)+1+len(s.buf))
+	out = append(out, s.coarse...)
+	if s.accN > 0 {
+		out = append(out, s.bucket())
+	}
 	out = append(out, s.buf[s.head:]...)
 	return append(out, s.buf[:s.head]...)
 }
@@ -61,16 +106,18 @@ func (s *series) ordered() []Sample {
 // Store is the set of ring buffers. Safe for concurrent use.
 type Store struct {
 	capacity  int
+	coarseCap int
 	retention time.Duration
 
 	mu     sync.RWMutex
 	series map[Key]*series
 }
 
-func NewStore() *Store { return newStore(Capacity, Retention) }
+func NewStore() *Store { return newStore(Capacity, int(Retention/BucketInterval), Retention) }
 
-func newStore(capacity int, retention time.Duration) *Store {
-	return &Store{capacity: capacity, retention: retention, series: map[Key]*series{}}
+// newStore: coarseCap 0 drops what leaves the full-resolution ring.
+func newStore(capacity, coarseCap int, retention time.Duration) *Store {
+	return &Store{capacity: capacity, coarseCap: coarseCap, retention: retention, series: map[Key]*series{}}
 }
 
 // Record appends one tick and drops series not seen within retention
@@ -87,7 +134,7 @@ func (st *Store) Record(now time.Time, samples map[Key]Sample) {
 			s = &series{}
 			st.series[k] = s
 		}
-		s.add(v, st.capacity)
+		s.add(v, st.capacity, st.coarseCap)
 	}
 	for k, s := range st.series {
 		if s.last < cutoff {
@@ -210,10 +257,10 @@ func (st *Store) Backfill(samples map[Key][]Sample) {
 		}
 		ns := &series{}
 		for _, v := range old {
-			ns.add(v, st.capacity)
+			ns.add(v, st.capacity, st.coarseCap)
 		}
 		for _, v := range live {
-			ns.add(v, st.capacity)
+			ns.add(v, st.capacity, st.coarseCap)
 		}
 		st.series[k] = ns
 	}

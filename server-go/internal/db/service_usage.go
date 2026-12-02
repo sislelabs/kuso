@@ -51,24 +51,32 @@ func (d *DB) SaveServiceUsage(ctx context.Context, rows []ServiceUsage) error {
 // ListServiceUsageSince returns every bucket at or after since, oldest
 // first.
 func (d *DB) ListServiceUsageSince(ctx context.Context, since time.Time) ([]ServiceUsage, error) {
+	var out []ServiceUsage
+	err := d.EachServiceUsageSince(ctx, since, func(r ServiceUsage) { out = append(out, r) })
+	return out, err
+}
+
+// EachServiceUsageSince calls fn with every bucket at or after since,
+// oldest first, without holding them all: a day of a big fleet is
+// hundreds of thousands of rows.
+func (d *DB) EachServiceUsageSince(ctx context.Context, since time.Time, fn func(ServiceUsage)) error {
 	rows, err := d.QueryContext(ctx, `
 		SELECT "project","service","env","ts","cpuMilli","memBytes","pods"
 		  FROM "ServiceUsage"
 		 WHERE "ts" >= $1
 		 ORDER BY "ts"`, since.UTC())
 	if err != nil {
-		return nil, fmt.Errorf("list service usage: %w", err)
+		return fmt.Errorf("list service usage: %w", err)
 	}
 	defer rows.Close()
-	var out []ServiceUsage
 	for rows.Next() {
 		var r ServiceUsage
 		if err := rows.Scan(&r.Project, &r.Service, &r.Env, &r.Ts, &r.CPUMilli, &r.MemBytes, &r.Pods); err != nil {
-			return nil, fmt.Errorf("scan service usage: %w", err)
+			return fmt.Errorf("scan service usage: %w", err)
 		}
-		out = append(out, r)
+		fn(r)
 	}
-	return out, rows.Err()
+	return rows.Err()
 }
 
 // PruneServiceUsageOlderThan deletes buckets before the cutoff.

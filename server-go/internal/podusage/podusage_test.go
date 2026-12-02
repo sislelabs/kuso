@@ -13,7 +13,7 @@ import (
 var k = Key{Project: "shop", Service: "web", Env: "shop-web-production"}
 
 func TestStore_RingWrapsAndKeepsNewest(t *testing.T) {
-	st := newStore(4, time.Hour)
+	st := newStore(4, 0, time.Hour)
 	t0 := time.UnixMilli(1_000_000)
 	for i := 0; i < 10; i++ {
 		st.Record(t0.Add(time.Duration(i)*SampleInterval), map[Key]Sample{k: {CPUMilli: int32(i)}})
@@ -35,7 +35,7 @@ func TestStore_RingWrapsAndKeepsNewest(t *testing.T) {
 }
 
 func TestStore_DropsSeriesNotSeenWithinRetention(t *testing.T) {
-	st := newStore(10, time.Hour)
+	st := newStore(10, 0, time.Hour)
 	other := Key{Project: "shop", Service: "api", Env: "shop-api-production"}
 	t0 := time.Now()
 	st.Record(t0, map[Key]Sample{k: {}, other: {}})
@@ -83,10 +83,11 @@ func TestStore_HistoryRangeAndDownsample(t *testing.T) {
 func TestStore_DownsampleCapsPoints(t *testing.T) {
 	st := NewStore()
 	t0 := time.Now().Add(-Retention)
-	for i := 0; i < Capacity; i++ {
+	n := int(Retention / SampleInterval)
+	for i := 0; i < n; i++ {
 		st.Record(t0.Add(time.Duration(i)*SampleInterval), map[Key]Sample{k: {CPUMilli: 1}})
 	}
-	h := st.History(k, t0.Add(time.Duration(Capacity-1)*SampleInterval), 24*time.Hour, 300)
+	h := st.History(k, t0.Add(time.Duration(n-1)*SampleInterval), 24*time.Hour, 300)
 	if len(h.Samples) > 301 || len(h.Samples) < 250 {
 		t.Fatalf("24h downsampled to %d points, want ~300", len(h.Samples))
 	}
