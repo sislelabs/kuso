@@ -7,6 +7,7 @@ import { MobileNav } from "@/components/layout/MobileNav";
 import { KeyboardShortcuts } from "@/components/layout/KeyboardShortcuts";
 import { CommandPalette } from "@/components/command/CommandPalette";
 import { ServerVersionGuard } from "@/components/layout/ServerVersionGuard";
+import { ControlPlaneBanner } from "@/components/layout/ControlPlaneBanner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { LiveAnnouncer } from "@/components/shared/LiveAnnouncer";
 
@@ -26,6 +27,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
         <Suspense fallback={<div className="h-12 shrink-0 border-b border-[var(--border-subtle)]" />}>
           <TopNav />
         </Suspense>
+        <ControlPlaneBanner />
         <main
           id="main"
           tabIndex={-1}
