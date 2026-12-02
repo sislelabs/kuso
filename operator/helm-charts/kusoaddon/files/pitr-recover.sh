@@ -38,7 +38,8 @@ set -- -c listen_addresses= -c unix_socket_directories="${SOCK}" -c hba_file="${
   -c ssl=off -c archive_mode=off -c hot_standby=on -c primary_conninfo= -c primary_slot_name= \
   -c synchronous_standby_names= -c max_logical_replication_workers=0 -c default_transaction_read_only=off \
   -c logging_collector=off -c log_destination=stderr -c log_min_messages=info -c lc_messages=C -c log_timezone=UTC \
-  -c "restore_command=cp ${RST}/wal/%f \"%p\"" -c recovery_target_timeline=current
+  -c "restore_command=if [ -f ${RST}/wal/%f.gz ]; then gunzip -c ${RST}/wal/%f.gz > \"%p\"; else cp ${RST}/wal/%f \"%p\"; fi" \
+  -c "archive_cleanup_command=pg_archivecleanup -x .gz ${RST}/wal %r" -c recovery_target_timeline=current
 if [ "${TARGETED}" = 1 ]; then
   set -- "$@" -c "recovery_target_time=${TARGET%Z}+00" -c recovery_target_inclusive=on -c recovery_target_action=promote
 fi

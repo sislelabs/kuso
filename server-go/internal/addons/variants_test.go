@@ -59,7 +59,7 @@ func TestAddRestored_KeepsVariantAndPin(t *testing.T) {
 	s := fakeService(t, seedProj("alpha"))
 	pin := &kube.KusoAddonImagePin{Image: "pgvector/pgvector:pg17", Digest: "sha256:" + strings.Repeat("a", 64)}
 	src := &kube.KusoAddon{Spec: kube.KusoAddonSpec{Project: "alpha", Kind: "postgres", Version: "17", Variant: "pgvector", ImagePin: pin, AppRole: true}}
-	got, err := s.AddRestored(context.Background(), "alpha", "copy", src, kube.KusoAddonRestoreFrom{ID: "r"})
+	got, err := s.AddRestored(context.Background(), "alpha", "copy", src, kube.KusoAddonRestoreFrom{ID: "r"}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

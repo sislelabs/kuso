@@ -35,7 +35,7 @@ func TestAddRestored_IsNeverAutoMounted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.AddRestored(ctx, "p", "db-restored", src, restoreFrom); err != nil {
+	if _, err := s.AddRestored(ctx, "p", "db-restored", src, restoreFrom, 0); err != nil {
 		t.Fatal(err)
 	}
 	mounted := func(env string) []string {
@@ -83,7 +83,7 @@ func TestAddRestored_CarriesDataShapeOnly(t *testing.T) {
 		Backup:         &kube.KusoBackup{Schedule: "0 3 * * *", RetentionDays: 0, Bucket: "other", PITR: &kube.KusoBackupPITR{Enabled: true}},
 	}))
 	src, _ := s.GetOwned(ctx, "p", "db")
-	a, err := s.AddRestored(ctx, "p", "db2", src, restoreFrom)
+	a, err := s.AddRestored(ctx, "p", "db2", src, restoreFrom, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,8 +100,25 @@ func TestAddRestored_CarriesDataShapeOnly(t *testing.T) {
 	if b := sp.Backup; b == nil || b.Schedule != "0 3 * * *" || b.Bucket != "other" || b.RetentionDays != 0 {
 		t.Errorf("backup = %+v", sp.Backup)
 	}
-	if _, err := s.AddRestored(ctx, "p", "db", src, restoreFrom); !errors.Is(err, ErrConflict) {
+	if _, err := s.AddRestored(ctx, "p", "db", src, restoreFrom, 0); !errors.Is(err, ErrConflict) {
 		t.Errorf("restoring into an existing addon = %v, want ErrConflict", err)
+	}
+}
+
+// D6-1: the restore unpacks archived WAL next to the data, so the copy's
+// disk has room for it on top of the source's.
+func TestAddRestored_RoomForTheStagedWAL(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := fakeService(t, seedProj("p"), seedPITRAddon("p-db", kube.KusoAddonSpec{Project: "p", Kind: "postgres", Size: "small"}))
+	src, _ := s.GetOwned(ctx, "p", "db")
+	a, err := s.AddRestored(ctx, "p", "db2", src, restoreFrom, 3<<30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 5Gi (small) + 3Gi + 0.75Gi, rounded up.
+	if a.Spec.StorageSize != "9Gi" {
+		t.Errorf("storage = %q, want 9Gi", a.Spec.StorageSize)
 	}
 }
 
@@ -115,7 +132,7 @@ func TestAddRestored_HyphenatedProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := s.AddRestored(ctx, "my-app", "db2", src, restoreFrom)
+	a, err := s.AddRestored(ctx, "my-app", "db2", src, restoreFrom, 0)
 	if err != nil || a.Spec.Database != "" {
 		t.Fatalf("AddRestored = %+v, %v", a, err)
 	}

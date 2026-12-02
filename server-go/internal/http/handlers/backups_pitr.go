@@ -253,6 +253,11 @@ func (h *BackupsHandler) RestorePITR(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadGateway, "check recovery archive: "+err.Error())
 		return
 	}
+	stage, err := store.StagingBytes(ctx, prefix, gen, base, target)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, "check recovery archive: "+err.Error())
+		return
+	}
 	keySecret := backup.KeySecretName(cr.Name)
 	if key, err := h.readBackupKey(ctx, ns, keySecret); err != nil || key == "" {
 		writeErr(w, http.StatusConflict, "the addon's backup encryption key ("+keySecret+") is missing, so its archive can't be read")
@@ -283,7 +288,7 @@ func (h *BackupsHandler) RestorePITR(w http.ResponseWriter, r *http.Request) {
 		Image:       backup.Image(),
 		KeySecret:   keySecret,
 		S3Secret:    s3Secret,
-	})
+	}, stage)
 	if err != nil {
 		switch {
 		case errors.Is(err, addons.ErrInvalid):
