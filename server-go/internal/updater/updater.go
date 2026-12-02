@@ -859,6 +859,12 @@ func (s *Service) StartUpdateWith(ctx context.Context, targetVersion string, opt
 		return "", errors.New("an update is already being started")
 	}
 	defer s.startMu.Unlock()
+	// The status as it was before the checks: the "pending" write below only
+	// lands if no other replica's update has written it since.
+	statusRV, err := s.statusVersion(ctx)
+	if err != nil {
+		return "", fmt.Errorf("check for a running update: %w", err)
+	}
 	jobName, err := s.nextUpdateJobName(ctx)
 	if err != nil {
 		return "", fmt.Errorf("check for a running update: %w", err)
@@ -947,11 +953,13 @@ func (s *Service) StartUpdateWith(ctx context.Context, targetVersion string, opt
 
 	// Reset / create the status ConfigMap so the UI doesn't see a
 	// stale "done" from the previous run.
-	if err := s.writeStatus(ctx, UpdateStatus{
+	if err := s.writeStatusIf(ctx, UpdateStatus{
 		Phase:   "pending",
 		Started: time.Now().UTC(),
 		Updated: time.Now().UTC(),
-	}); err != nil {
+	}, statusRV); apierrors.IsConflict(err) || apierrors.IsAlreadyExists(err) {
+		return "", errors.New("an update is already being started by another replica")
+	} else if err != nil {
 		return "", fmt.Errorf("write status: %w", err)
 	}
 
@@ -1150,6 +1158,30 @@ func (s *Service) latestUpdateJob(ctx context.Context) (name string, failed, fou
 }
 
 func (s *Service) writeStatus(ctx context.Context, st UpdateStatus) error {
+	return s.writeStatusIf(ctx, st, anyVersion)
+}
+
+const anyVersion = "*"
+
+// statusVersion is the status ConfigMap's resourceVersion, "" when there is
+// none.
+func (s *Service) statusVersion(ctx context.Context) (string, error) {
+	cm, err := s.Kube.Clientset.CoreV1().ConfigMaps(s.Namespace).Get(ctx, updateConfigMapName, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if cm.ResourceVersion == "" {
+		return anyVersion, nil // a fake without versions
+	}
+	return cm.ResourceVersion, nil
+}
+
+// writeStatusIf writes st only over resourceVersion rv: "" only if there is
+// none yet, anyVersion over whatever is there.
+func (s *Service) writeStatusIf(ctx context.Context, st UpdateStatus, rv string) error {
 	body, _ := json.Marshal(st)
 	cm := &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{
@@ -1159,9 +1191,15 @@ func (s *Service) writeStatus(ctx context.Context, st UpdateStatus) error {
 		},
 		Data: map[string]string{"status": string(body)},
 	}
-	_, err := s.Kube.Clientset.CoreV1().ConfigMaps(s.Namespace).Create(ctx, cm, metav1.CreateOptions{})
-	if apierrors.IsAlreadyExists(err) {
-		_, err = s.Kube.Clientset.CoreV1().ConfigMaps(s.Namespace).Update(ctx, cm, metav1.UpdateOptions{})
+	cms := s.Kube.Clientset.CoreV1().ConfigMaps(s.Namespace)
+	if rv != "" && rv != anyVersion {
+		cm.ResourceVersion = rv
+		_, err := cms.Update(ctx, cm, metav1.UpdateOptions{})
+		return err
+	}
+	_, err := cms.Create(ctx, cm, metav1.CreateOptions{})
+	if apierrors.IsAlreadyExists(err) && rv == anyVersion {
+		_, err = cms.Update(ctx, cm, metav1.UpdateOptions{})
 	}
 	return err
 }

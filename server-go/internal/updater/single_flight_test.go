@@ -13,6 +13,7 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 
 	"kuso/server/internal/kube"
+	"kuso/server/internal/kube/kubetest"
 )
 
 // A second StartUpdate while an updater Job was still running started a
@@ -38,6 +39,7 @@ func TestStartUpdate_TwoReplicasStartOneJob(t *testing.T) {
 	a, cs := pinnedService(t, "v0.32.4", "v0.33.0")
 	b, _ := pinnedService(t, "v0.32.4", "v0.33.0")
 	b.Kube = a.Kube
+	kubetest.Strict(cs)
 	// The manifest download sits between the check and the Job create.
 	inner, raced := a.client.Transport, false
 	a.client.Transport = rtFunc(func(r *http.Request) (*http.Response, error) {
@@ -60,8 +62,8 @@ func TestStartUpdate_TwoReplicasStartOneJob(t *testing.T) {
 	if err != nil || len(jobs.Items) != 1 {
 		t.Fatalf("updater jobs = %d (%v), want 1", len(jobs.Items), err)
 	}
-	if st, _ := a.Status(context.Background()); st.Phase == "failed" {
-		t.Errorf("the refused start marked the running update %q", st.Phase)
+	if st, _ := a.Status(context.Background()); st.Phase != "applying" {
+		t.Errorf("the refused start overwrote the running update's phase: %q", st.Phase)
 	}
 }
 
