@@ -63,6 +63,8 @@ type oaOperation struct {
 	// DryRun is the query that makes this write a preview: it runs every
 	// check, answers what would change, and writes nothing.
 	DryRun string `json:"x-kuso-dry-run,omitempty"`
+	// Clients is the route's entry in clientCoverage.
+	Clients string `json:"x-kuso-clients,omitempty"`
 }
 
 // oaDryRun are the writes that preview with a query parameter.
@@ -187,6 +189,7 @@ func openAPISpec(routes chi.Routes, authed map[string]bool) (*oaDoc, error) {
 			op.RequestBody = &oaBody{Content: map[string]oaMedia{"application/json": media}}
 		}
 		key := method + " " + pattern
+		op.Clients = clientCoverage[key]
 		if q := oaDryRun[key]; q != "" {
 			op.DryRun = q
 			op.Parameters = append(op.Parameters, oaParameter{Name: strings.SplitN(q, "=", 2)[0], In: "query", Schema: oaSchema{Type: "string"}})
