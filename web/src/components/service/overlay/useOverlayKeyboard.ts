@@ -5,6 +5,15 @@ import { NESTED_SURFACE_SELECTOR } from "@/lib/escape-layer";
 import { singleKeyShortcutsOn } from "@/lib/shortcuts";
 
 const CHORD_TIMEOUT_MS = 1200;
+const HANDOFF_MS = 5000;
+
+// Set when a side panel hands over to its full page (a tab that opens
+// there, "o", the expand button): the page then puts focus on its
+// selected tab instead of leaving it on <body>.
+let handoffAt = 0;
+export function handOffFocusToPage() {
+  handoffAt = Date.now();
+}
 
 function isTypingTarget(el: EventTarget | null): boolean {
   if (!(el instanceof HTMLElement)) return false;
@@ -62,8 +71,14 @@ export function useOverlayKeyboard({
   useEffect(() => {
     if (!open) return;
     const restoreTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const handedOff = !manageFocus && Date.now() - handoffAt < HANDOFF_MS;
+    handoffAt = 0;
     // Wait a frame so the panel has mounted before we move focus into it.
     const raf = requestAnimationFrame(() => {
+      if (handedOff) {
+        const tab = panelRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ?? panelRef.current;
+        tab?.focus({ preventScroll: true });
+      }
       if (!manageFocus) return;
       const panel = panelRef.current;
       if (!panel || panel.contains(document.activeElement)) return;
