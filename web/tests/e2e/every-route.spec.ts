@@ -214,6 +214,35 @@ test("the shell's output reaches a screen reader", async ({ page }) => {
   await expect(page.locator(".xterm-accessibility-tree")).toContainText("[kuso]", { timeout: 15_000 });
 });
 
+test.describe("a menu of actions", () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+  for (const [route, trigger] of [
+    ["/projects/shop/services/api", "More service actions"],
+    ["/projects", "Account menu"],
+  ] as const) {
+    test(`${trigger} moves with the arrow keys`, async ({ page }) => {
+      await mockApi(page);
+      await page.goto(route);
+      await settled(page);
+      await page.getByRole("button", { name: trigger }).focus();
+      await page.keyboard.press("Enter");
+      const popup = page.locator('[data-slot="popover-content"]');
+      await expect(popup).toBeVisible();
+      const focused = () => page.evaluate(() => document.activeElement?.textContent?.trim().slice(0, 30) ?? "");
+      const seen: string[] = [];
+      for (const key of ["ArrowDown", "ArrowDown", "ArrowUp", "End", "Home"]) {
+        await page.keyboard.press(key);
+        await expect(popup).toBeVisible();
+        expect(await popup.evaluate((p) => p.contains(document.activeElement)), `${key} stays in the menu`).toBe(true);
+        seen.push(await focused());
+      }
+      expect(seen[0], "ArrowDown moves").not.toEqual(seen[1]);
+      expect(seen[2], "ArrowUp goes back").toEqual(seen[0]);
+      expect(seen[3], "End goes elsewhere").not.toEqual(seen[4]);
+    });
+  }
+});
+
 test.describe("at 400% zoom (320x256)", () => {
   test.use({ viewport: { width: 320, height: 256 } });
   for (const route of ["/projects", "/projects/shop/services/api", "/settings/config"]) {
