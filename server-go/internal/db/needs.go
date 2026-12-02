@@ -80,17 +80,20 @@ type VolumeUsage struct {
 const volumeUsageRetention = 14 * 24 * time.Hour
 
 // InsertVolumeUsage records a reading in its hour's bucket (the first one
-// wins) and drops readings past the retention.
+// wins). A reading that opens a new bucket also drops readings past the
+// retention, so the prune runs once per volume per hour instead of on
+// every health tick.
 func (d *DB) InsertVolumeUsage(ctx context.Context, v VolumeUsage) error {
 	_, err := d.ExecContext(ctx, `
-		INSERT INTO "VolumeUsage" ("namespace","pvc","ts","project","addon","usedBytes","capacityBytes")
-		VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`,
-		v.Namespace, v.PVC, v.Ts.UTC().Truncate(time.Hour), v.Project, v.Addon, v.UsedBytes, v.CapacityBytes)
+		WITH ins AS (
+			INSERT INTO "VolumeUsage" ("namespace","pvc","ts","project","addon","usedBytes","capacityBytes")
+			VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING RETURNING 1
+		)
+		DELETE FROM "VolumeUsage" WHERE "ts" < $8 AND EXISTS (SELECT 1 FROM ins)`,
+		v.Namespace, v.PVC, v.Ts.UTC().Truncate(time.Hour), v.Project, v.Addon, v.UsedBytes, v.CapacityBytes,
+		time.Now().Add(-volumeUsageRetention).UTC())
 	if err != nil {
 		return fmt.Errorf("insert volume usage: %w", err)
-	}
-	if _, err := d.ExecContext(ctx, `DELETE FROM "VolumeUsage" WHERE "ts" < $1`, time.Now().Add(-volumeUsageRetention).UTC()); err != nil {
-		return fmt.Errorf("prune volume usage: %w", err)
 	}
 	return nil
 }

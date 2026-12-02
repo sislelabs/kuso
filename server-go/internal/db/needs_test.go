@@ -52,8 +52,16 @@ func TestVolumeUsage_HourBucketFirstWinsAndPrunes(t *testing.T) {
 	if err := d.InsertVolumeUsage(ctx, v); err != nil {
 		t.Fatal(err)
 	}
+	if got, _ := d.ListVolumeUsageSince(ctx, now.Add(-30*24*time.Hour)); len(got) != 2 {
+		t.Fatalf("a reading in a filled bucket pruned: %d readings, want 2", len(got))
+	}
+	next := v
+	next.Ts = now.Add(time.Hour)
+	if err := d.InsertVolumeUsage(ctx, next); err != nil {
+		t.Fatal(err)
+	}
 	got, err := d.ListVolumeUsageSince(ctx, now.Add(-30*24*time.Hour))
-	if err != nil || len(got) != 1 || got[0].UsedBytes != 10 || got[0].Addon != "db" {
+	if err != nil || len(got) != 2 || got[0].UsedBytes != 10 || got[0].Addon != "db" {
 		t.Fatalf("readings = %+v, %v", got, err)
 	}
 }
