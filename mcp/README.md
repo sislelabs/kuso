@@ -2,7 +2,7 @@
 
 A [Model Context Protocol](https://modelcontextprotocol.io) server for kuso. It lets MCP-speaking clients (Claude Code, Cursor, Claude Desktop) drive a kuso PaaS instance — list and describe apps, deploy, troubleshoot, manage secrets, etc.
 
-40 tools registered: projects, services, environments, domains, mounted files, addons, backups and point-in-time recovery, volumes, crons, builds, image deploys and promotion, waiting for a deploy, rollback and undo, env vars and secrets, logs, log search and the request log, diagnosis, one-shot runs, disposable sandboxes, read-only SQL, image vulnerabilities, and config-as-code plan/apply.
+42 tools registered: projects, services, environments, domains, mounted files, addons, backups and point-in-time recovery, volumes, crons, builds, image deploys and promotion, waiting for a deploy, release rehearsals, rollback and undo, env vars and secrets, logs, log search and the request log, diagnosis, one-shot runs, disposable sandboxes, read-only SQL, image vulnerabilities, and config-as-code plan/apply.
 
 ## Run
 
@@ -116,6 +116,8 @@ All tools are project-shaped (intent-grouped, not REST-mirrored). Registered tod
 | `undo`              | put back what the newest settings or variable change replaced (mutating; `confirm: true`; without it, names the change) |
 | `requests`          | the ingress request log (read-only) |
 | `manage_volume`     | add, grow or remove a service's disk (mutating; `confirm: true`; remove also needs `confirmName`) |
+| `rehearse_release`  | run a new image's release hook on a throwaway copy of the env's Postgres (mutating; `confirm: true`) |
+| `list_rehearsals`   | rehearsals of a service; with `id`, duration, exit code, locks and hook output (read-only) |
 | `rollback`          | re-point an env at a previous build's image (mutating; `confirm: true`) |
 | `sql_tables`        | list an addon database's tables (read-only) |
 | `sql_query`         | one read-only SELECT against an addon (read-only) |
