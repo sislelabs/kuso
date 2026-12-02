@@ -257,6 +257,28 @@ func (c *Client) CommitOnBranch(ctx context.Context, installationID int64, owner
 	return false, nil
 }
 
+// HasWriteAccess reports whether login may push to owner/repo (admin,
+// maintain or write). Someone GitHub doesn't know there has none.
+func (c *Client) HasWriteAccess(ctx context.Context, installationID int64, owner, repo, login string) (bool, error) {
+	cli, err := c.Installation(installationID)
+	if err != nil {
+		return false, err
+	}
+	lvl, _, err := cli.Repositories.GetPermissionLevel(ctx, owner, repo, login)
+	if err != nil {
+		var ge *gogithub.ErrorResponse
+		if errors.As(err, &ge) && ge.Response != nil && ge.Response.StatusCode == http.StatusNotFound {
+			return false, nil
+		}
+		return false, fmt.Errorf("github: permission of %s on %s/%s: %w", login, owner, repo, err)
+	}
+	switch lvl.GetPermission() {
+	case "admin", "write":
+		return true, nil
+	}
+	return false, nil
+}
+
 // GetFile fetches a single file from a repo at a ref via the GitHub
 // Contents API. Returns ok=false on a 404 (the file does not exist —
 // the common, non-error case). The base64 content is decoded for the

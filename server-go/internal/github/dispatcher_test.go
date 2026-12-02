@@ -2,6 +2,8 @@ package github
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"reflect"
 	"slices"
@@ -308,7 +310,7 @@ func TestDispatch_PRMultiRepo_PreviewsOnlyMatchingService(t *testing.T) {
 	body := []byte(`{
 		"action": "opened",
 		"number": 9,
-		"pull_request": {"head": {"ref": "feat/x", "sha": "1111111111111111111111111111111111111111"}, "base": {"ref": "main"}, "state": "open"},
+		"pull_request": {"author_association": "OWNER", "head": {"ref": "feat/x", "sha": "1111111111111111111111111111111111111111"}, "base": {"ref": "main"}, "state": "open"},
 		"repository": {"full_name": "example/web"}
 	}`)
 	if err := d.Dispatch(context.Background(), "pull_request", body); err != nil {
@@ -332,7 +334,7 @@ func TestDispatch_PROpened_CreatesPreviewEnvAndBuild(t *testing.T) {
 	body := []byte(`{
 		"action": "opened",
 		"number": 42,
-		"pull_request": {"head": {"ref": "feat/x", "sha": "abcdef0123456789abcdef0123456789abcdef01"}, "state": "open"},
+		"pull_request": {"author_association": "OWNER", "head": {"ref": "feat/x", "sha": "abcdef0123456789abcdef0123456789abcdef01"}, "state": "open"},
 		"repository": {"full_name": "example/alpha"}
 	}`)
 	if err := d.Dispatch(context.Background(), "pull_request", body); err != nil {
@@ -380,7 +382,7 @@ func TestDispatch_PROpened_PreviewsBaseDomain(t *testing.T) {
 	body := []byte(`{
 		"action": "opened",
 		"number": 42,
-		"pull_request": {"head": {"ref": "feat/x", "sha": "abcdef0123456789abcdef0123456789abcdef01"}, "state": "open"},
+		"pull_request": {"author_association": "OWNER", "head": {"ref": "feat/x", "sha": "abcdef0123456789abcdef0123456789abcdef01"}, "state": "open"},
 		"repository": {"full_name": "example/alpha"}
 	}`)
 	if err := d.Dispatch(context.Background(), "pull_request", body); err != nil {
@@ -447,7 +449,7 @@ func TestDispatch_PROpened_MarksRewrittenLiteralsAsOverrides(t *testing.T) {
 	body := []byte(`{
 		"action": "opened",
 		"number": 42,
-		"pull_request": {"head": {"ref": "feat/x", "sha": "abcdef0123456789abcdef0123456789abcdef01"}, "state": "open"},
+		"pull_request": {"author_association": "OWNER", "head": {"ref": "feat/x", "sha": "abcdef0123456789abcdef0123456789abcdef01"}, "state": "open"},
 		"repository": {"full_name": "example/alpha"}
 	}`)
 	if err := d.Dispatch(context.Background(), "pull_request", body); err != nil {
@@ -525,7 +527,7 @@ func TestDispatch_PROpened_RespectsSubscribedAddons(t *testing.T) {
 	body := []byte(`{
 		"action": "opened",
 		"number": 7,
-		"pull_request": {"head": {"ref": "feat/x", "sha": "abcdef0123456789abcdef0123456789abcdef01"}, "state": "open"},
+		"pull_request": {"author_association": "OWNER", "head": {"ref": "feat/x", "sha": "abcdef0123456789abcdef0123456789abcdef01"}, "state": "open"},
 		"repository": {"full_name": "example/alpha"}
 	}`)
 	if err := d.Dispatch(context.Background(), "pull_request", body); err != nil {
@@ -616,7 +618,7 @@ func TestDispatch_PRPreview_IgnoresPushBuildOfSameSHA(t *testing.T) {
 			body := []byte(`{
 				"action": "opened",
 				"number": 42,
-				"pull_request": {"head": {"ref": "staging", "sha": "` + sha + `"}, "state": "open"},
+				"pull_request": {"author_association": "OWNER", "head": {"ref": "staging", "sha": "` + sha + `"}, "state": "open"},
 				"repository": {"full_name": "example/alpha"}
 			}`)
 			if err := d.Dispatch(context.Background(), "pull_request", body); err != nil {
@@ -658,7 +660,7 @@ func TestDispatch_PRReopened_StampsExistingBuildImage(t *testing.T) {
 	body := []byte(`{
 		"action": "reopened",
 		"number": 42,
-		"pull_request": {"head": {"ref": "feat/x", "sha": "` + sha + `"}, "state": "open"},
+		"pull_request": {"author_association": "OWNER", "head": {"ref": "feat/x", "sha": "` + sha + `"}, "state": "open"},
 		"repository": {"full_name": "example/alpha"}
 	}`)
 	if err := d.Dispatch(context.Background(), "pull_request", body); err != nil {
@@ -685,7 +687,7 @@ func TestDispatch_PROpened_NoExistingBuild_LeavesImageEmpty(t *testing.T) {
 	body := []byte(`{
 		"action": "opened",
 		"number": 43,
-		"pull_request": {"head": {"ref": "feat/y", "sha": "1111111111111111111111111111111111111111"}, "state": "open"},
+		"pull_request": {"author_association": "OWNER", "head": {"ref": "feat/y", "sha": "1111111111111111111111111111111111111111"}, "state": "open"},
 		"repository": {"full_name": "example/alpha"}
 	}`)
 	if err := d.Dispatch(context.Background(), "pull_request", body); err != nil {
@@ -723,7 +725,7 @@ func TestDispatch_PROpened_PreviewIsSingleReplica(t *testing.T) {
 	body := []byte(`{
 		"action": "opened",
 		"number": 44,
-		"pull_request": {"head": {"ref": "feat/z", "sha": "2222222222222222222222222222222222222222"}, "state": "open"},
+		"pull_request": {"author_association": "OWNER", "head": {"ref": "feat/z", "sha": "2222222222222222222222222222222222222222"}, "state": "open"},
 		"repository": {"full_name": "example/alpha"}
 	}`)
 	if err := d.Dispatch(context.Background(), "pull_request", body); err != nil {
@@ -793,7 +795,7 @@ func TestDispatch_PROpened_PropagatesReleaseHook(t *testing.T) {
 			body := []byte(`{
 				"action": "opened",
 				"number": ` + tc.number + `,
-				"pull_request": {"head": {"ref": "feat/x", "sha": "` + sha + `"}, "state": "open"},
+				"pull_request": {"author_association": "OWNER", "head": {"ref": "feat/x", "sha": "` + sha + `"}, "state": "open"},
 				"repository": {"full_name": "example/alpha"}
 			}`)
 			if err := d.Dispatch(context.Background(), "pull_request", body); err != nil {
@@ -836,7 +838,7 @@ func TestDispatch_PRSynced_RestampsReleaseHook(t *testing.T) {
 	body := []byte(`{
 		"action": "synchronize",
 		"number": 53,
-		"pull_request": {"head": {"ref": "feat/migrate", "sha": "5353535353535353535353535353535353535353"}, "state": "open"},
+		"pull_request": {"author_association": "OWNER", "head": {"ref": "feat/migrate", "sha": "5353535353535353535353535353535353535353"}, "state": "open"},
 		"repository": {"full_name": "example/alpha"}
 	}`)
 	if err := d.Dispatch(context.Background(), "pull_request", body); err != nil {
@@ -865,7 +867,7 @@ func TestDispatch_PRClosed_DeletesPreviewEnv(t *testing.T) {
 	body := []byte(`{
 		"action": "closed",
 		"number": 42,
-		"pull_request": {"head": {"ref": "feat/x", "sha": "abc"}, "state": "closed"},
+		"pull_request": {"author_association": "OWNER", "head": {"ref": "feat/x", "sha": "abc"}, "state": "closed"},
 		"repository": {"full_name": "example/alpha"}
 	}`)
 	if err := d.Dispatch(context.Background(), "pull_request", body); err != nil {
@@ -936,7 +938,7 @@ func TestDispatch_PRClosed_CancelsInFlightBuilds(t *testing.T) {
 	open := []byte(`{
 		"action": "opened",
 		"number": 42,
-		"pull_request": {"head": {"ref": "feat/x", "sha": "abc1234"}, "base": {"ref": "main"}, "state": "open", "author_association": "OWNER"},
+		"pull_request": {"author_association": "OWNER", "head": {"ref": "feat/x", "sha": "abc1234"}, "base": {"ref": "main"}, "state": "open", "author_association": "OWNER"},
 		"repository": {"full_name": "example/alpha"}
 	}`)
 	if err := d.Dispatch(ctx, "pull_request", open); err != nil {
@@ -950,7 +952,7 @@ func TestDispatch_PRClosed_CancelsInFlightBuilds(t *testing.T) {
 	closed := []byte(`{
 		"action": "closed",
 		"number": 42,
-		"pull_request": {"head": {"ref": "feat/x", "sha": "abc1234"}, "base": {"ref": "main"}, "state": "closed"},
+		"pull_request": {"author_association": "OWNER", "head": {"ref": "feat/x", "sha": "abc1234"}, "base": {"ref": "main"}, "state": "closed"},
 		"repository": {"full_name": "example/alpha"}
 	}`)
 	if err := d.Dispatch(ctx, "pull_request", closed); err != nil {
@@ -974,7 +976,7 @@ func TestDispatch_PRPreviewsDisabledSkipped(t *testing.T) {
 	body := []byte(`{
 		"action": "opened",
 		"number": 7,
-		"pull_request": {"head": {"ref": "feat/x", "sha": "abc"}, "state": "open"},
+		"pull_request": {"author_association": "OWNER", "head": {"ref": "feat/x", "sha": "abc"}, "state": "open"},
 		"repository": {"full_name": "example/alpha"}
 	}`)
 	if err := d.Dispatch(context.Background(), "pull_request", body); err != nil {
@@ -1092,7 +1094,7 @@ func TestIsForkPR(t *testing.T) {
 		{"same repo", "example/alpha", "example/alpha", "example/alpha", false},
 		{"same repo case-insensitive", "Example/Alpha", "example/alpha", "example/alpha", false},
 		{"fork", "attacker/alpha", "example/alpha", "example/alpha", true},
-		{"head absent → no fork signal", "", "example/alpha", "example/alpha", false},
+		{"head absent (deleted fork) can't be told from a fork", "", "example/alpha", "example/alpha", true},
 		{"base absent falls back to repo", "example/alpha", "", "example/alpha", false},
 		{"base absent fork", "attacker/alpha", "", "example/alpha", true},
 	}
@@ -1103,23 +1105,54 @@ func TestIsForkPR(t *testing.T) {
 	}
 }
 
-func TestAuthorIsTrusted(t *testing.T) {
+// MEMBER and COLLABORATOR cover read-only collaborators and org members
+// too, so GitHub is asked for the author's permission on the base repo.
+func TestAuthorMayWrite(t *testing.T) {
 	t.Parallel()
-	trusted := []string{"OWNER", "MEMBER", "COLLABORATOR", "member"}
-	untrusted := []string{"CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", "NONE", ""}
-	for _, a := range trusted {
+	perms := map[string]bool{"writer": true, "reader": false}
+	for _, c := range []struct {
+		association, login string
+		lookupErr          bool
+		want               bool
+	}{
+		{"OWNER", "anyone", false, true},
+		{"COLLABORATOR", "writer", false, true},
+		{"member", "writer", false, true},
+		{"COLLABORATOR", "reader", false, false},
+		{"MEMBER", "reader", false, false},
+		{"COLLABORATOR", "writer", true, false},
+		{"CONTRIBUTOR", "writer", false, false},
+		{"NONE", "writer", false, false},
+		{"", "writer", false, false},
+	} {
+		d := &Dispatcher{Logger: slog.New(slog.DiscardHandler)}
+		var asked string
+		d.WriteAccess = func(_ context.Context, id int64, owner, repo, login string) (bool, error) {
+			asked = fmt.Sprintf("%d %s/%s %s", id, owner, repo, login)
+			if c.lookupErr {
+				return true, errors.New("github down")
+			}
+			return perms[login], nil
+		}
 		p := &prEvent{}
-		p.PullRequest.AuthorAssociation = a
-		if !authorIsTrusted(p) {
-			t.Errorf("association %q should be trusted", a)
+		p.PullRequest.AuthorAssociation = c.association
+		p.PullRequest.User.Login = c.login
+		p.PullRequest.Base.Repo.FullName = "example/alpha"
+		p.Installation.ID = 7
+		if got := d.authorMayWrite(context.Background(), p, 0); got != c.want {
+			t.Errorf("%s %s (err=%t): %t, want %t", c.association, c.login, c.lookupErr, got, c.want)
+		}
+		if asked != "" && asked != "7 example/alpha "+c.login {
+			t.Errorf("asked %q", asked)
 		}
 	}
-	for _, a := range untrusted {
-		p := &prEvent{}
-		p.PullRequest.AuthorAssociation = a
-		if authorIsTrusted(p) {
-			t.Errorf("association %q should NOT be trusted", a)
-		}
+	unwired := &Dispatcher{Logger: slog.New(slog.DiscardHandler)}
+	p := &prEvent{}
+	p.PullRequest.AuthorAssociation = "COLLABORATOR"
+	p.PullRequest.User.Login = "writer"
+	p.PullRequest.Base.Repo.FullName = "example/alpha"
+	if unwired.authorMayWrite(context.Background(), p, 7) {
+		t.Error("a collaborator was trusted with nothing to ask")
 	}
 }
 
@@ -1131,6 +1164,7 @@ func TestDispatch_PRFork(t *testing.T) {
 		number      string
 		headRepo    string
 		association string
+		login       string
 		wantPreview bool
 	}{
 		{
@@ -1142,10 +1176,29 @@ func TestDispatch_PRFork(t *testing.T) {
 			number:  "66", headRepo: "attacker/alpha", association: "NONE",
 		},
 		{
-			// A fork PR by a COLLABORATOR (write-level trust) still previews.
+			// A fork PR by a COLLABORATOR with write access still previews.
 			name:    "TrustedAuthorAllowed",
 			project: seedProj("alpha", "https://github.com/example/alpha", "main", true, 5),
-			number:  "67", headRepo: "collab/alpha", association: "COLLABORATOR",
+			number:  "67", headRepo: "collab/alpha", association: "COLLABORATOR", login: "writer",
+			wantPreview: true,
+		},
+		{
+			// COLLABORATOR also covers read-only collaborators.
+			name:    "ReadOnlyCollaboratorSkipped",
+			project: seedProj("alpha", "https://github.com/example/alpha", "main", true, 5),
+			number:  "69", headRepo: "reader/alpha", association: "COLLABORATOR", login: "reader",
+		},
+		{
+			// A deleted fork has a null head.repo: an outsider's PR still
+			// doesn't preview.
+			name:    "NullHeadRepoUntrustedSkipped",
+			project: seedProj("alpha", "https://github.com/example/alpha", "main", true, 5),
+			number:  "70", association: "NONE",
+		},
+		{
+			name:    "NullHeadRepoTrustedAllowed",
+			project: seedProj("alpha", "https://github.com/example/alpha", "main", true, 5),
+			number:  "71", association: "OWNER",
 			wantPreview: true,
 		},
 		{
@@ -1168,11 +1221,17 @@ func TestDispatch_PRFork(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			d := newDispatcher(t, tc.project, seedSvc("alpha", "web"))
+			d.WriteAccess = func(_ context.Context, _ int64, _, _, login string) (bool, error) { return login == "writer", nil }
+			repo := `null`
+			if tc.headRepo != "" {
+				repo = `{"full_name": "` + tc.headRepo + `"}`
+			}
 			body := []byte(`{
 				"action": "opened",
 				"number": ` + tc.number + `,
 				"pull_request": {
-					"head": {"ref": "feat", "sha": "abcdef0123456789abcdef0123456789abcdef01", "repo": {"full_name": "` + tc.headRepo + `"}},
+					"user": {"login": "` + tc.login + `"},
+					"head": {"ref": "feat", "sha": "abcdef0123456789abcdef0123456789abcdef01", "repo": ` + repo + `},
 					"base": {"ref": "main", "repo": {"full_name": "example/alpha"}},
 					"author_association": "` + tc.association + `",
 					"state": "open"
