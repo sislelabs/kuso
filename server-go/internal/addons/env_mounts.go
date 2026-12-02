@@ -126,7 +126,12 @@ func (s *Service) settleMounts(ctx context.Context, project string, m *pendingMo
 	done := make(chan error, 1)
 	safego.Go(nil, "addon-mounts", func() {
 		err := errors.New("stopped")
-		defer func() { done <- err }()
+		defer func() {
+			done <- err
+			if s.mountsSettled != nil {
+				s.mountsSettled()
+			}
+		}()
 		wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mountsBudget)
 		defer cancel()
 		if err = level(wctx); err == nil {

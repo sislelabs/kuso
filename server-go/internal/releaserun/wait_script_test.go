@@ -40,10 +40,24 @@ fi
 exit 0
 `
 
-// sleepStub records the script's retry sleeps, then really sleeps.
+// sleepStub records the script's retry sleeps, then really sleeps; with a
+// $STUB_DIR/clock it moves that clock instead.
 const sleepStub = `#!/bin/bash
 echo "$*" >> "$STUB_DIR/sleeps"
+if [ -f "$STUB_DIR/clock" ]; then
+  awk -v d="$1" '{ printf "%.2f", $1 + d }' "$STUB_DIR/clock" > "$STUB_DIR/clock.new" && mv "$STUB_DIR/clock.new" "$STUB_DIR/clock"
+  exit 0
+fi
 exec /bin/sleep "$@"
+`
+
+// dateStub reads $STUB_DIR/clock for date +%s when there is one.
+const dateStub = `#!/bin/bash
+if [ -f "$STUB_DIR/clock" ] && [ "$*" = "+%s" ]; then
+  cut -d. -f1 "$STUB_DIR/clock"
+  exit 0
+fi
+exec /bin/date "$@"
 `
 
 type waitRun struct {
@@ -65,6 +79,9 @@ func runWaitScript(t *testing.T, env []string, files map[string]string) waitRun 
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "sleep"), []byte(sleepStub), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "date"), []byte(dateStub), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	for name, body := range files {
@@ -159,7 +176,9 @@ func TestWaitForAddonsScript_BudgetAndModes(t *testing.T) {
 			if tc.soft {
 				env = append(env, "WAIT_FOR_ADDONS_SOFT=1")
 			}
-			r := runWaitScript(t, env, map[string]string{"pg.down": ""})
+			// The script's clock only moves with its own sleeps, so the
+			// budget is counted in them, whatever the machine's load.
+			r := runWaitScript(t, env, map[string]string{"pg.down": "", "clock": "1000.00"})
 			if r.code != tc.wantCode {
 				t.Fatalf("exit %d, want %d\nstdout:%s\nstderr:%s", r.code, tc.wantCode, r.stdout, r.stderr)
 			}
@@ -169,9 +188,9 @@ func TestWaitForAddonsScript_BudgetAndModes(t *testing.T) {
 			if !strings.Contains(r.stdout, "redis reachable") {
 				t.Errorf("a reachable addon should still report reachable:\n%s", r.stdout)
 			}
-			// date +%s has 1s resolution, so a 2s budget ends 1-2s in.
-			if r.elapsed < time.Second || r.elapsed > 6*time.Second { // x4 budget would be 8s
-				t.Errorf("gave up after %s, want the 2s budget", r.elapsed)
+			// 2s of 0.25s retries; a 4x budget would be 32.
+			if n := strings.Count(r.sleeps, "0.25\n"); n != 8 {
+				t.Errorf("gave up after %d retries, want the 2s budget's 8:\n%s", n, r.sleeps)
 			}
 		})
 	}
