@@ -7,6 +7,7 @@
 //   describe_project   one project with services / envs / addons
 //   bootstrap_project  create a new project (mutating)
 //   update_project     edit a project (mutating)
+//   list_previews      a project's PR previews and branch envs (read-only)
 //   add_service        add a service to a project (mutating)
 //   manage_addon       add | delete an addon (mutating)
 //   subscribe_addon    mount / unmount addon conn Secrets on a service (mutating)
@@ -75,6 +76,7 @@ func Register(server *mcp.Server, cfg *config.Config) {
 	registerDescribeProject(server, client)
 	registerBootstrapProject(server, client)
 	registerUpdateProject(server, client)
+	registerListPreviews(server, client)
 	registerAddService(server, client)
 	registerManageAddon(server, client)
 	registerSubscribeAddon(server, client)
