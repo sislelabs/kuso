@@ -1,0 +1,879 @@
+package handlers
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+
+	"kuso/server/internal/auth"
+	"kuso/server/internal/backuphealth"
+	"kuso/server/internal/db"
+	"kuso/server/internal/forecast"
+	"kuso/server/internal/health"
+	"kuso/server/internal/hostcheck"
+	"kuso/server/internal/kube"
+	"kuso/server/internal/needs"
+	"kuso/server/internal/notify"
+	"kuso/server/internal/platformdrift"
+	"kuso/server/internal/playbooks"
+	"kuso/server/internal/podusage"
+	"kuso/server/internal/runs"
+	"kuso/server/internal/snapshot"
+)
+
+// needsSnapshot is the instance-wide list before it is narrowed to one
+// caller, shared by every caller for needsFresh.
+type needsSnapshot struct {
+	items   []needs.Item
+	partial []string
+}
+
+const (
+	needsFresh    = 30 * time.Second
+	needsMax      = 5 * time.Minute
+	needsBudget   = 45 * time.Second
+	buildLookBack = 14 * 24 * time.Hour
+	// tokenWarn: an API token this close to expiry is worth renewing.
+	tokenWarn = 7 * 24 * time.Hour
+	// sandboxWarn: a sandbox this close to its end is worth extending.
+	sandboxWarn = time.Hour
+	// diskShowWithin: disks forecast to fill further out stay off the list.
+	diskShowWithin = 30
+	diskFullPct    = 85
+)
+
+// MountNeeds registers the "Needs you" list, the fix playbooks, cost and
+// capacity routes.
+func (h *ProjectsHandler) MountNeeds(r chi.Router) {
+	r.Get("/api/needs", h.GetNeeds)
+	r.Post("/api/needs/{id}/dismiss", h.DismissNeed)
+	r.Delete("/api/needs/{id}/dismiss", h.RestoreNeed)
+	r.Get("/api/fixes", h.ListFixes)
+	r.Post("/api/projects/{project}/fixes/{playbook}", h.RunFix)
+	r.Get("/api/cost", h.FleetCost)
+	r.Get("/api/projects/{project}/cost", h.ProjectCost)
+	r.Get("/api/capacity", h.Capacity)
+	r.Post("/api/projects/{project}/services/{service}/envs/{env}/domains/{host}/reissue", h.ReissueCert)
+}
+
+func (h *ProjectsHandler) needsCache() *snapshot.Cache[needsSnapshot] {
+	h.needsOnce.Do(func() {
+		h.needsSnap = &snapshot.Cache[needsSnapshot]{Fresh: needsFresh, Max: needsMax, Timeout: needsBudget}
+	})
+	return h.needsSnap
+}
+
+// needsViewer resolves who is asking. ok=false when the response was
+// written.
+func (h *ProjectsHandler) needsViewer(ctx context.Context, w http.ResponseWriter) (needs.Viewer, bool) {
+	claims, ok := auth.ClaimsFromContext(ctx)
+	if !ok {
+		writeErr(w, http.StatusUnauthorized, "unauthorized")
+		return needs.Viewer{}, false
+	}
+	v := needs.Viewer{Admin: auth.CallerIsInstanceAdmin(claims), Self: claims.UserID, Projects: map[string]bool{}}
+	if v.Admin {
+		return v, true
+	}
+	all, err := h.Svc.List(ctx)
+	if err != nil {
+		h.fail(w, "needs", err)
+		return v, false
+	}
+	visible, ok := h.filterProjectsForCaller(ctx, w, all)
+	if !ok {
+		return v, false
+	}
+	for _, p := range visible {
+		v.Projects[p.Name] = true
+	}
+	return v, true
+}
+
+// GetNeeds is GET /api/needs[?project=][&all=true][&limit=]: the ranked
+// list of things the caller should act on.
+func (h *ProjectsHandler) GetNeeds(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), needsBudget+5*time.Second)
+	defer cancel()
+	v, ok := h.needsViewer(ctx, w)
+	if !ok {
+		return
+	}
+	if p := r.URL.Query().Get("project"); p != "" {
+		if !v.Admin && !v.Projects[p] {
+			writeErr(w, http.StatusNotFound, "project not found")
+			return
+		}
+		v.Admin, v.Projects = false, map[string]bool{p: true}
+	}
+	snap, _, err := h.needsCache().Get(ctx, h.buildNeeds)
+	if err != nil {
+		w.Header().Set("Retry-After", "10")
+		writeErr(w, http.StatusServiceUnavailable, "the list is still being worked out, retry shortly")
+		return
+	}
+	items := append(append([]needs.Item(nil), snap.items...), h.personalNeeds(ctx, v.Self)...)
+	dismissed := map[string]needs.Dismissal{}
+	dismissProject := map[string]string{}
+	if h.DB != nil {
+		rows, derr := h.DB.ListNeedsDismissals(ctx, v.Self)
+		if derr != nil {
+			h.Logger.Warn("needs: dismissals", "err", derr)
+		}
+		for _, d := range rows {
+			dismissed[d.ItemID] = needs.Dismissal{ItemID: d.ItemID, Episode: d.Episode, Until: d.Until}
+			dismissProject[d.ItemID] = d.Project
+		}
+	}
+	limit := 0
+	fmt.Sscan(r.URL.Query().Get("limit"), &limit)
+	now := time.Now()
+	out := needs.Select(items, v, dismissed, now, r.URL.Query().Get("all") == "true", limit)
+	out.Partial = snap.partial
+	if len(snap.partial) == 0 && h.DB != nil {
+		if stale := needs.Stale(dismissed, items, v, func(id string) string { return dismissProject[id] }); len(stale) > 0 {
+			if err := h.DB.DeleteNeedsDismissals(context.WithoutCancel(ctx), v.Self, stale...); err != nil {
+				h.Logger.Warn("needs: clear stale dismissals", "err", err)
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+type dismissNeedRequest struct {
+	// For snoozes the item for a while: "1h", "1d", "7d". Empty dismisses
+	// it until the problem starts over.
+	For string `json:"for,omitempty"`
+}
+
+// DismissNeed is POST /api/needs/{id}/dismiss {for?}.
+func (h *ProjectsHandler) DismissNeed(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), needsBudget+5*time.Second)
+	defer cancel()
+	if h.DB == nil {
+		writeErr(w, http.StatusServiceUnavailable, "dismissing needs the database")
+		return
+	}
+	var req dismissNeedRequest
+	if r.ContentLength > 0 {
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
+			return
+		}
+	}
+	var until *time.Time
+	if req.For != "" {
+		d, err := parseRangeDuration(req.For)
+		if err != nil || d <= 0 || d > 90*24*time.Hour {
+			writeErr(w, http.StatusBadRequest, "for must be a duration like 1h, 1d or 7d, at most 90d")
+			return
+		}
+		t := time.Now().Add(d).UTC()
+		until = &t
+	}
+	v, ok := h.needsViewer(ctx, w)
+	if !ok {
+		return
+	}
+	id := chi.URLParam(r, "id")
+	snap, _, err := h.needsCache().Get(ctx, h.buildNeeds)
+	if err != nil {
+		writeErr(w, http.StatusServiceUnavailable, "the list is still being worked out, retry shortly")
+		return
+	}
+	all := append(append([]needs.Item(nil), snap.items...), h.personalNeeds(ctx, v.Self)...)
+	var item *needs.Item
+	for i := range all {
+		if all[i].ID == id {
+			item = &all[i]
+			break
+		}
+	}
+	if item == nil || len(needs.Select([]needs.Item{*item}, v, nil, time.Now(), false, 1).Items) == 0 {
+		writeErr(w, http.StatusNotFound, "no open item "+id)
+		return
+	}
+	if err := h.DB.SetNeedsDismissal(ctx, v.Self, db.NeedsDismissal{ItemID: id, Project: item.Project, Episode: item.Episode, Until: until}); err != nil {
+		h.fail(w, "dismiss", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"id": id, "until": until})
+}
+
+// RestoreNeed is DELETE /api/needs/{id}/dismiss: show the item again.
+func (h *ProjectsHandler) RestoreNeed(w http.ResponseWriter, r *http.Request) {
+	claims, ok := auth.ClaimsFromContext(r.Context())
+	if !ok {
+		writeErr(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	if h.DB == nil {
+		writeErr(w, http.StatusServiceUnavailable, "dismissing needs the database")
+		return
+	}
+	if err := h.DB.DeleteNeedsDismissals(r.Context(), claims.UserID, chi.URLParam(r, "id")); err != nil {
+		h.fail(w, "restore", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// buildNeeds collects every source. A source that fails is named in
+// partial rather than failing the list.
+func (h *ProjectsHandler) buildNeeds(ctx context.Context) (needsSnapshot, error) {
+	var out needsSnapshot
+	add := func(name string, items []needs.Item, err error) {
+		if err != nil {
+			h.Logger.Warn("needs: source failed", "source", name, "err", err)
+			out.partial = append(out.partial, name)
+		}
+		out.items = append(out.items, items...)
+	}
+	envs, envErr := h.needsEnvs(ctx)
+	if envErr != nil {
+		out.partial = append(out.partial, "environments")
+	}
+	items, err := h.needsWorkloads(ctx, envs)
+	add("workloads", items, err)
+	items, err = h.needsBuilds(ctx)
+	add("builds", items, err)
+	items, err = h.needsBackups(ctx)
+	add("backups", items, err)
+	items, err = h.needsCerts(ctx, envs)
+	add("certificates", items, err)
+	items, err = h.needsCapacity(ctx)
+	add("capacity", items, err)
+	add("memory", h.needsMemory(envs), nil)
+	items, err = h.needsFeed(ctx)
+	add("alerts", items, err)
+	items, err = h.needsPlatform(ctx)
+	add("platform", items, err)
+	items, err = h.needsSandboxes(ctx)
+	add("sandboxes", items, err)
+	return out, nil
+}
+
+// needsEnv is one environment CR, by its name.
+type needsEnv struct {
+	ns, cr, project, service, env string
+	hosts                         []string
+	spec                          *kube.KusoEnvironmentSpec
+}
+
+func (h *ProjectsHandler) needsEnvs(ctx context.Context) (map[string]needsEnv, error) {
+	out := map[string]needsEnv{}
+	if h.Kube == nil || h.Kube.Dynamic == nil {
+		return out, nil
+	}
+	envs, err := h.Kube.ListKusoEnvironments(ctx, "")
+	if err != nil {
+		return out, err
+	}
+	for i := range envs {
+		e := &envs[i]
+		name := e.Labels[kube.LabelEnv]
+		if name == "" {
+			name = "production"
+			if !isProductionEnv(e) {
+				name = strings.TrimPrefix(e.Name, e.Spec.Service+"-")
+			}
+		}
+		hosts := []string{}
+		for _, host := range append([]string{e.Spec.Host}, e.Spec.AdditionalHosts...) {
+			if host != "" {
+				hosts = append(hosts, strings.ToLower(host))
+			}
+		}
+		out[e.Namespace+"/"+e.Name] = needsEnv{ns: e.Namespace, cr: e.Name, project: e.Spec.Project,
+			service: strings.TrimPrefix(e.Spec.Service, e.Spec.Project+"-"), env: name, hosts: hosts, spec: &e.Spec}
+	}
+	return out, nil
+}
+
+func svcTarget(project, service, env string) playbooks.Target {
+	return playbooks.Target{Project: project, Name: service, Env: env}
+}
+
+func shortAddon(project, cr string) string { return strings.TrimPrefix(cr, project+"-") }
+
+func addonLink(project, addon string) string {
+	return "/projects/" + project + "/addons/" + addon
+}
+
+func timePtr(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	t = t.UTC()
+	return &t
+}
+
+// needsWorkloads turns pods that can't run into items.
+func (h *ProjectsHandler) needsWorkloads(ctx context.Context, envs map[string]needsEnv) ([]needs.Item, error) {
+	if h.Kube == nil {
+		return nil, nil
+	}
+	pods, err := h.Kube.ListProjectPods(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []needs.Item
+	for _, b := range health.BadWorkloads(pods) {
+		if b.Project == "" {
+			continue
+		}
+		cause, fixKey := workloadCause(b)
+		if b.Addon != "" {
+			addon := shortAddon(b.Project, b.Addon)
+			out = append(out, needs.Item{
+				ID: needs.ID(needs.KindCrashing, b.Project, "addon", addon), Kind: needs.KindCrashing, Severity: needs.Critical,
+				Project: b.Project, Addon: addon, Since: timePtr(b.Since), Episode: b.Since.UTC().Format(time.RFC3339),
+				Title:  fmt.Sprintf("Addon %s is not running", addon),
+				Cause:  cause,
+				Impact: "Every service that uses it fails its requests to it.",
+				Fixes: []needs.Fix{
+					needs.CommandFix("See why", fmt.Sprintf("kuso project addon events %s %s", b.Project, addon), addonLink(b.Project, addon)),
+				},
+			})
+			continue
+		}
+		e, ok := envs[b.Namespace+"/"+b.EnvCR]
+		env := e.env
+		if !ok || env == "" {
+			env = "production"
+		}
+		link := notify.ServiceLink(b.Project, b.Service, "logs", env)
+		it := needs.Item{
+			Project: b.Project, Service: b.Service, Env: env, Since: timePtr(b.Since), Episode: b.Since.UTC().Format(time.RFC3339),
+			Cause: cause,
+		}
+		t := svcTarget(b.Project, b.Service, env)
+		why := needs.CommandFix("See why", fmt.Sprintf("kuso service crash %s %s --env %s", b.Project, b.Service, env), link)
+		if b.Serving {
+			it.Kind, it.Severity = needs.KindRolloutFailing, needs.High
+			it.Title = fmt.Sprintf("%s (%s): the new version can't start", b.Service, env)
+			it.Impact = "The previous version keeps serving, so users are fine for now, but this deploy never lands."
+			it.Fixes = []needs.Fix{needs.PlaybookFix(playbooks.Rollback, "Stop it and keep the old version", t), why}
+		} else {
+			it.Kind, it.Severity = needs.KindCrashing, needs.Critical
+			if env != "production" {
+				it.Severity = needs.High
+			}
+			it.Title = fmt.Sprintf("%s (%s) is down", b.Service, env)
+			it.Impact = "Requests to it fail until it starts again."
+			it.Fixes = []needs.Fix{needs.PlaybookFix(playbooks.Rollback, "", t), needs.PlaybookFix(playbooks.RevertConfig, "", t), why}
+			if fixKey == "" && !b.OOM {
+				it.Fixes = append([]needs.Fix{needs.PlaybookFix(playbooks.Restart, "", t)}, it.Fixes...)
+			}
+		}
+		it.ID = needs.ID(it.Kind, b.Project, b.Service, env)
+		out = append(out, it)
+	}
+	return out, nil
+}
+
+// workloadCause says in plain words why a pod can't run. fixKey is set
+// when restarting can't help.
+func workloadCause(b health.BadWorkload) (cause, fixKey string) {
+	r := strings.TrimPrefix(b.Reason, "init:")
+	switch {
+	case b.OOM:
+		return "It runs out of memory and is killed. Give it more memory (kuso project service set <project> <service> --size large) or find what grows.", "oom"
+	case r == "ImagePullBackOff" || r == "ErrImagePull":
+		return "The image it should run can't be downloaded: it was deleted, the name is wrong, or the registry refuses the pull.", "image"
+	case r == "CreateContainerConfigError":
+		return "A variable or secret it reads does not exist, so the app can't be started.", "config"
+	}
+	return "The app starts and then exits, again and again. Its logs say why.", ""
+}
+
+// cveBlockedMarker is in the message the vulnerability gate writes on a
+// build it refused (vulnscan.BlockMessage).
+const cveBlockedMarker = "fixable critical"
+
+// needsBuilds reports services whose newest build failed.
+func (h *ProjectsHandler) needsBuilds(ctx context.Context) ([]needs.Item, error) {
+	if h.DB == nil {
+		return nil, nil
+	}
+	recs, err := h.DB.ListLatestBuildRecords(ctx, time.Now().Add(-buildLookBack))
+	if err != nil {
+		return nil, err
+	}
+	var out []needs.Item
+	for _, rec := range recs {
+		if rec.Status != "failed" && rec.Status != "release-failed" {
+			continue
+		}
+		svc := strings.TrimPrefix(rec.Service, rec.Project+"-")
+		it := needs.Item{
+			Project: rec.Project, Service: svc, Severity: needs.High, Since: timePtr(rec.CreatedAt),
+			Episode: rec.BuildName, Cause: firstLine(rec.ErrorMessage),
+		}
+		link := notify.ServiceLink(rec.Project, svc, "deployments", "")
+		why := needs.CommandFix("See why", fmt.Sprintf("kuso build why %s %s", rec.Project, svc), link)
+		switch {
+		case strings.Contains(rec.ErrorMessage, cveBlockedMarker):
+			it.Kind = needs.KindCVEBlocked
+			it.Title = fmt.Sprintf("%s: the newest build was held back for a critical vulnerability", svc)
+			it.Impact = "The previous version keeps serving; the change you pushed is not live."
+			it.Fixes = []needs.Fix{needs.CommandFix("See the vulnerabilities", fmt.Sprintf("kuso vulns show %s %s", rec.Project, svc), notify.ServiceLink(rec.Project, svc, "vulnerabilities", ""))}
+		case rec.Status == "release-failed":
+			it.Kind = needs.KindBuildFailing
+			it.Title = fmt.Sprintf("%s: the release command of the newest build failed", svc)
+			it.Impact = "The new version is not serving, and the database may be half-migrated."
+			it.Fixes = []needs.Fix{why, needs.CommandFix("Run the release command again", fmt.Sprintf("kuso build retry-release %s %s %s", rec.Project, svc, rec.BuildName), link)}
+		default:
+			it.Kind = needs.KindBuildFailing
+			it.Title = fmt.Sprintf("%s: the newest build failed", svc)
+			it.Impact = "The previous version keeps serving; the change you pushed is not live."
+			it.Fixes = []needs.Fix{why, needs.CommandFix("Build again", fmt.Sprintf("kuso build trigger %s %s", rec.Project, svc), link)}
+		}
+		if rec.Branch != "" {
+			it.Title += " (" + rec.Branch + ")"
+		}
+		if rec.PreviewEnv != "" {
+			it.Env, it.Severity = rec.PreviewEnv, needs.Low
+		}
+		it.ID = needs.ID(it.Kind, rec.Project, svc, rec.Branch)
+		out = append(out, it)
+	}
+	return out, nil
+}
+
+// needsBackups reports addon backups that fail and databases with none.
+func (h *ProjectsHandler) needsBackups(ctx context.Context) ([]needs.Item, error) {
+	if h.Kube == nil || h.Kube.Clientset == nil || h.Kube.Dynamic == nil {
+		return nil, nil
+	}
+	rows, complete := backuphealth.ComputeAddons(ctx, h.Kube, h.Namespace)
+	if !backuphealth.ApplyPITR(ctx, h.Kube, h.Namespace, rows) {
+		complete = false
+	}
+	var out []needs.Item
+	for _, b := range rows {
+		if b.Project == "" {
+			continue
+		}
+		addon := shortAddon(b.Project, b.Addon)
+		t := playbooks.Target{Project: b.Project, Name: addon}
+		switch {
+		case !b.Healthy && b.Covered:
+			it := needs.Item{
+				ID: needs.ID(needs.KindBackupFailing, b.Project, addon), Kind: needs.KindBackupFailing, Severity: needs.High,
+				Project: b.Project, Addon: addon, Episode: b.LastSuccessAt,
+				Title:  fmt.Sprintf("Backups of %s are failing", addon),
+				Cause:  b.Detail,
+				Impact: "If its data is lost now, it can only be restored from " + lastGood(b.LastSuccessAt) + ".",
+				Fixes:  []needs.Fix{needs.PlaybookFix(playbooks.RerunBackup, "", t)},
+			}
+			if !b.SecretPresent {
+				it.Severity = needs.Critical
+				it.Cause = "Backup storage is not set up, so every backup run fails."
+				it.Fixes = []needs.Fix{{Label: "Set up backup storage", Link: "/settings/backups", CLI: "kuso backup settings set --help", Note: "Needs an instance admin."}}
+			}
+			if ts, err := time.Parse(time.RFC3339, b.LastSuccessAt); err == nil {
+				it.Since = timePtr(ts)
+			}
+			out = append(out, it)
+		case b.Unprotected:
+			out = append(out, needs.Item{
+				ID: needs.ID(needs.KindBackupMissing, b.Project, addon), Kind: needs.KindBackupMissing, Severity: needs.Medium,
+				Project: b.Project, Addon: addon,
+				Title:  fmt.Sprintf("%s has no backup", addon),
+				Cause:  b.Detail,
+				Impact: "Its data can't be brought back if the disk or the database is lost.",
+				Fixes: []needs.Fix{needs.CommandFix("Back it up every night",
+					fmt.Sprintf("kuso addon-backup schedule %s %s --schedule \"0 3 * * *\"", b.Project, addon), addonLink(b.Project, addon))},
+			})
+		}
+	}
+	if !complete {
+		return out, errors.New("backup health read was incomplete")
+	}
+	return out, nil
+}
+
+func lastGood(rfc3339 string) string {
+	t, err := time.Parse(time.RFC3339, rfc3339)
+	if err != nil {
+		return "no backup at all"
+	}
+	return "the last good backup, " + t.UTC().Format("Jan 2 15:04 UTC")
+}
+
+// needsCerts reports certificates that are failing or about to expire.
+func (h *ProjectsHandler) needsCerts(ctx context.Context, envs map[string]needsEnv) ([]needs.Item, error) {
+	if h.Kube == nil || h.Kube.Dynamic == nil {
+		return nil, nil
+	}
+	certs, err := h.insightsCerts.list(ctx, h.Kube.Dynamic)
+	if err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	byHost := map[string]needsEnv{}
+	for _, e := range envs {
+		for _, host := range e.hosts {
+			if _, taken := byHost[host]; !taken || e.env == "production" {
+				byHost[host] = e
+			}
+		}
+	}
+	now := time.Now()
+	var out []needs.Item
+	for _, c := range certs {
+		problem, bad := hostcheck.CertProblem(c, now, certWarnDays)
+		if !bad {
+			continue
+		}
+		for _, name := range c.DNSNames {
+			e, ok := byHost[strings.ToLower(name)]
+			if !ok {
+				continue
+			}
+			sev := needs.High
+			if c.NotAfter != nil && c.NotAfter.Before(now.Add(48*time.Hour)) {
+				sev = needs.Critical
+			}
+			t := svcTarget(e.project, e.service, e.env)
+			t.Host = name
+			out = append(out, needs.Item{
+				ID: needs.ID(needs.KindCertFailing, e.project, name), Kind: needs.KindCertFailing, Severity: sev,
+				Project: e.project, Service: e.service, Env: e.env,
+				Title:  fmt.Sprintf("The certificate for %s: %s", name, problem),
+				Cause:  "kuso could not get a new certificate. The usual reason is DNS that does not point at this server.",
+				Impact: "Once it expires, browsers show a security warning and most visitors leave.",
+				Fixes: []needs.Fix{
+					needs.CommandFix("Check DNS", fmt.Sprintf("kuso domains status %s %s --env %s", e.project, e.service, e.env), notify.ServiceLink(e.project, e.service, "domains", e.env)),
+					needs.PlaybookFix(playbooks.ReissueCert, "", t),
+				},
+			})
+		}
+	}
+	return out, nil
+}
+
+// needsCapacity reports database disks and node disks filling up.
+func (h *ProjectsHandler) needsCapacity(ctx context.Context) ([]needs.Item, error) {
+	if h.DB == nil {
+		return nil, nil
+	}
+	now := time.Now()
+	vols, err := h.DB.ListVolumeUsageSince(ctx, now.Add(-forecast.Window))
+	if err != nil {
+		return nil, err
+	}
+	var out []needs.Item
+	for _, v := range forecast.Volumes(vols, now) {
+		pct := 0
+		if v.Capacity > 0 {
+			pct = int(v.Used * 100 / v.Capacity)
+		}
+		soon := v.FullAt != nil && v.Days <= diskShowWithin
+		if !soon && pct < diskFullPct {
+			continue
+		}
+		sev := needs.Medium
+		switch {
+		case pct >= 95 || (v.FullAt != nil && v.Days <= 1):
+			sev = needs.Critical
+		case v.Soon() || pct >= diskFullPct:
+			sev = needs.High
+		}
+		state := v.Text()
+		if state == "" {
+			state = fmt.Sprintf("%d%% full", pct)
+		}
+		it := needs.Item{
+			Kind: needs.KindDiskFilling, Severity: sev, Project: v.Project,
+			Impact: "A full disk stops the database accepting writes.",
+		}
+		if v.Addon == "" {
+			it.ID = needs.ID(needs.KindDiskFilling, "control-plane", v.PVC)
+			it.Title = "kuso's own database disk is " + state
+			it.Cause = "Its data and write-ahead log grow faster than space is freed."
+			it.Project = ""
+			it.Fixes = []needs.Fix{{Label: "Grow the disk with your storage provider", Note: "kuso can't grow its own database disk; it needs access to the server."}}
+		} else {
+			addon := shortAddon(v.Project, v.Addon)
+			it.ID, it.Addon = needs.ID(needs.KindDiskFilling, v.Project, addon), addon
+			it.Title = fmt.Sprintf("The disk of %s is %s", addon, state)
+			it.Cause = "Its data grows faster than space is freed."
+			t := playbooks.Target{Project: v.Project, Name: addon, Size: grownSize(int64(v.Capacity))}
+			it.Fixes = []needs.Fix{needs.PlaybookFix(playbooks.GrowDisk, "Grow it to "+t.Size, t)}
+		}
+		out = append(out, it)
+	}
+	metrics, err := h.DB.ListNodeMetricsSince(ctx, now.Add(-forecast.Window))
+	if err != nil {
+		return out, err
+	}
+	for _, n := range forecast.Nodes(metrics, now) {
+		for _, part := range []struct {
+			what   string
+			r      forecast.Result
+			impact string
+		}{
+			{"disk", n.Disk, "Once it is full the node evicts pods, and a database on it stops accepting writes."},
+			{"memory", n.Memory, "Once it is full the node kills pods to free memory."},
+		} {
+			if part.r.FullAt == nil || part.r.Days > diskShowWithin {
+				continue
+			}
+			sev := needs.Medium
+			if part.r.Days <= 1 {
+				sev = needs.Critical
+			} else if part.r.Soon() {
+				sev = needs.High
+			}
+			kind := needs.KindDiskFilling
+			if part.what == "memory" {
+				kind = needs.KindMemoryFilling
+			}
+			out = append(out, needs.Item{
+				ID: needs.ID(kind, "node", n.Node), Kind: kind, Severity: sev, Node: n.Node,
+				Title:  fmt.Sprintf("Server %s %s %s", n.Node, part.what, part.r.Text()),
+				Cause:  "Use has grown steadily over the last week.",
+				Impact: part.impact,
+				Fixes:  []needs.Fix{{Label: "See what uses it", Link: "/settings/nodes", CLI: "kuso node list"}},
+			})
+		}
+	}
+	return out, nil
+}
+
+// grownSize is the next disk size to offer: half again, at least 1 GiB
+// more, in whole GiB.
+func grownSize(capacity int64) string {
+	g := (capacity + (1 << 30) - 1) >> 30
+	next := max(g+g/2, g+1)
+	return fmt.Sprintf("%dGi", next)
+}
+
+// memoryWarnWithin: a service's memory trend reaching its limit within
+// this many hours is worth a word (the history covers podusage.Retention).
+const memoryWarnWithin = 72
+
+// needsMemory reports production services whose memory climbs toward
+// their limit (a leak, or a size too small) before they are killed.
+func (h *ProjectsHandler) needsMemory(envs map[string]needsEnv) []needs.Item {
+	if h.Usage == nil {
+		return nil
+	}
+	now := time.Now()
+	var out []needs.Item
+	for _, e := range envs {
+		if e.env != "production" || e.spec == nil {
+			continue
+		}
+		res := parseResources(e.spec.Resources)
+		if res == nil || res.MemLimitBytes <= 0 {
+			continue
+		}
+		hist := h.Usage.History(podusage.Key{Project: e.project, Service: e.service, Env: e.cr}, now, podusage.Retention, 0)
+		var samples []forecast.Sample
+		for _, s := range hist.Samples {
+			if s.Pods > 0 {
+				samples = append(samples, forecast.Sample{At: time.UnixMilli(s.T), Used: float64(s.MemBytes / int64(s.Pods))})
+			}
+		}
+		r := forecast.Fit(samples, float64(res.MemLimitBytes), now)
+		if r.FullAt == nil || r.FullAt.Sub(now) > memoryWarnWithin*time.Hour {
+			continue
+		}
+		hours := int(r.FullAt.Sub(now).Hours())
+		t := svcTarget(e.project, e.service, e.env)
+		out = append(out, needs.Item{
+			ID: needs.ID(needs.KindMemoryFilling, e.project, e.service), Kind: needs.KindMemoryFilling, Severity: needs.High,
+			Project: e.project, Service: e.service, Env: e.env,
+			Title:  fmt.Sprintf("%s reaches its memory limit in ~%d hours", e.service, hours),
+			Cause:  "Its memory use has climbed steadily over the last day: a leak, or a size too small for its load.",
+			Impact: "At the limit it is killed and restarted, dropping the requests it was serving.",
+			Fixes: []needs.Fix{
+				needs.PlaybookFix(playbooks.Restart, "Restart to free memory for now", t),
+				needs.CommandFix("Give it more memory", fmt.Sprintf("kuso project service set %s %s --size large", e.project, e.service), notify.ServiceLink(e.project, e.service, "settings", "")),
+			},
+		})
+	}
+	return out
+}
+
+// needsFeed turns open problems from the notification feed that no live
+// source above covers (alert rules, uptime checks, nodes, platform parts,
+// security notices) into items.
+func (h *ProjectsHandler) needsFeed(ctx context.Context) ([]needs.Item, error) {
+	if h.DB == nil {
+		return nil, nil
+	}
+	events, err := h.DB.ListAttentionNotificationEvents(ctx, 200)
+	if err != nil {
+		return nil, err
+	}
+	var out []needs.Item
+	seen := map[string]bool{}
+	for _, e := range events {
+		kind, sev := "", needs.Medium
+		switch {
+		case e.Type == "alert.fired":
+			if e.Extra["kind"] == "capacity.forecast" || e.Extra["pvc"] != "" {
+				continue // needsCapacity reads the same disks live
+			}
+			kind = needs.KindAlert
+			if e.Severity == "error" {
+				sev = needs.High
+			}
+		case e.Type == "uptime.down":
+			kind, sev = needs.KindSiteDown, needs.Critical
+		case e.Type == "node.unreachable":
+			kind, sev = needs.KindNodeDown, needs.Critical
+		case e.Type == "platform.unhealthy" || e.Type == "ingress.down" || e.Type == "alert.engine_degraded":
+			kind, sev = needs.KindPlatform, needs.High
+			if e.Type == "ingress.down" {
+				sev = needs.Critical
+			}
+		case strings.HasPrefix(e.Type, "security."):
+			kind = needs.KindAlert
+		default:
+			continue
+		}
+		key := needs.ID(kind, e.Project, e.Service, e.Extra["rule_id"], e.Extra["node"], e.Extra["component"], e.Extra["env"])
+		if kind == needs.KindAlert && e.Extra["rule_id"] == "" {
+			key = needs.ID(kind, e.Project, fmt.Sprint(e.ID))
+		}
+		if seen[key] {
+			continue // the newest row of the same problem is enough
+		}
+		seen[key] = true
+		it := needs.Item{
+			ID: key, Kind: kind, Severity: sev, Project: e.Project, Service: e.Service, Env: e.Extra["env"], Node: e.Extra["node"],
+			Title: strings.TrimSpace(strings.TrimLeft(e.Title, "✓✗⚠⊘▶ ")), Cause: firstLine(e.Body),
+			Since: timePtr(e.CreatedAt), Episode: fmt.Sprint(e.ID),
+		}
+		if e.URL != "" {
+			it.Fixes = []needs.Fix{{Label: "Open", Link: e.URL}}
+		}
+		out = append(out, it)
+	}
+	return out, nil
+}
+
+// needsPlatform reports kuso's own state: an update, drifted platform
+// pieces, the control-plane backup. Admin-only items (Project "").
+func (h *ProjectsHandler) needsPlatform(ctx context.Context) ([]needs.Item, error) {
+	var out []needs.Item
+	if h.Updater != nil {
+		if st := h.Updater.State(); st.NeedsUpdate && st.Latest != "" {
+			out = append(out, needs.Item{
+				ID: needs.ID(needs.KindUpdate, st.Latest), Kind: needs.KindUpdate, Severity: needs.Low, Episode: st.Latest,
+				Title:  fmt.Sprintf("kuso %s is available (you run %s)", st.Latest, st.Current),
+				Impact: "Updates carry fixes; the further behind, the bigger each update.",
+				Fixes:  []needs.Fix{{Label: "Update", CLI: "kuso upgrade", Link: "/settings/updates"}},
+			})
+		}
+	}
+	if h.Kube == nil || h.Kube.Clientset == nil || h.Kube.Dynamic == nil {
+		return out, nil
+	}
+	items, err := platformdrift.Check(ctx, h.Kube, h.Namespace)
+	if err != nil {
+		return out, err
+	}
+	var outdated []string
+	for _, it := range items {
+		if it.State == platformdrift.StateOutdated {
+			outdated = append(outdated, it.Kind+" "+it.Name)
+		}
+	}
+	if len(outdated) > 0 {
+		sort.Strings(outdated)
+		out = append(out, needs.Item{
+			ID: needs.ID(needs.KindDrift, "platform"), Kind: needs.KindDrift, Severity: needs.Medium, Episode: strings.Join(outdated, ","),
+			Title:  fmt.Sprintf("%d platform pieces still run an older setup", len(outdated)),
+			Cause:  "An update can't change these itself: " + strings.Join(outdated, ", ") + ".",
+			Impact: "Fixes in the newer setup (limits, security settings) are not in effect.",
+			Fixes:  []needs.Fix{{Label: "See the differences", Link: "/settings/health", Note: "Applying them needs access to the server (ssh)."}},
+		})
+	}
+	cp := backuphealth.Compute(ctx, h.Kube, h.Namespace)
+	if cp.Configured && !cp.Healthy {
+		out = append(out, needs.Item{
+			ID: needs.ID(needs.KindBackupFailing, "control-plane"), Kind: needs.KindBackupFailing, Severity: needs.Critical,
+			Title:  "kuso's own database is not being backed up",
+			Cause:  cp.Detail,
+			Impact: "If this server is lost, every project's settings, users and history go with it.",
+			Fixes:  []needs.Fix{{Label: "Open backup settings", Link: "/settings/backups", CLI: "kuso backup health"}},
+		})
+	}
+	return out, nil
+}
+
+// needsSandboxes reports sandboxes about to be removed.
+func (h *ProjectsHandler) needsSandboxes(ctx context.Context) ([]needs.Item, error) {
+	if h.Kube == nil || h.Kube.Dynamic == nil {
+		return nil, nil
+	}
+	list, err := h.Kube.ListKusoRunsSelector(ctx, "", runs.LabelSandbox+"=true")
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	var out []needs.Item
+	for _, r := range list {
+		exp, perr := time.Parse(time.RFC3339, r.Annotations[runs.AnnSandboxExpiresAt])
+		if perr != nil || exp.Before(now) || exp.Sub(now) > sandboxWarn {
+			continue
+		}
+		project := r.Spec.Project
+		out = append(out, needs.Item{
+			ID: needs.ID(needs.KindSandboxExpires, project, r.Name), Kind: needs.KindSandboxExpires, Severity: needs.Low,
+			Project: project, Episode: r.Annotations[runs.AnnSandboxExpiresAt],
+			Title:  fmt.Sprintf("Sandbox %s is removed in %d minutes", r.Name, int(exp.Sub(now).Minutes())),
+			Impact: "Whatever runs in it, and its files, go with it.",
+			Fixes:  []needs.Fix{needs.CommandFix("Give it more time", fmt.Sprintf("kuso sandbox extend %s %s", project, r.Name), "")},
+		})
+	}
+	return out, nil
+}
+
+// personalNeeds are the caller's own items: API tokens about to expire.
+func (h *ProjectsHandler) personalNeeds(ctx context.Context, userID string) []needs.Item {
+	if h.DB == nil || userID == "" {
+		return nil
+	}
+	toks, err := h.DB.ListTokensForUser(ctx, userID)
+	if err != nil {
+		h.Logger.Warn("needs: list tokens", "err", err)
+		return nil
+	}
+	now := time.Now()
+	var out []needs.Item
+	for _, t := range toks {
+		if !t.IsActive || t.ExpiresAt.Before(now) || t.ExpiresAt.Sub(now) > tokenWarn {
+			continue
+		}
+		name := t.Name.String
+		if name == "" {
+			name = t.ID
+		}
+		days := int(t.ExpiresAt.Sub(now).Hours() / 24)
+		out = append(out, needs.Item{
+			ID: needs.ID(needs.KindTokenExpiring, t.ID), Kind: needs.KindTokenExpiring, Severity: needs.Medium, Self: userID,
+			Episode: t.ExpiresAt.UTC().Format(time.RFC3339),
+			Title:   fmt.Sprintf("Your API token %q expires in %d days", name, days),
+			Impact:  "Whatever uses it (CI, an agent, a script) stops working when it does.",
+			Fixes:   []needs.Fix{{Label: "Make a new token", CLI: "kuso token create --help", Link: "/settings/tokens"}},
+		})
+	}
+	return out
+}

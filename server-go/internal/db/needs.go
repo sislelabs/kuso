@@ -115,6 +115,34 @@ func (d *DB) ListVolumeUsageSince(ctx context.Context, since time.Time) ([]Volum
 	return out, rows.Err()
 }
 
+// ListLatestBuildRecords returns the newest build record of each
+// (project, service, branch) created since.
+func (d *DB) ListLatestBuildRecords(ctx context.Context, since time.Time) ([]BuildRecord, error) {
+	rows, err := d.QueryContext(ctx, `
+		SELECT DISTINCT ON ("project","service","branch")
+		       "buildName","project","service","branch","commitSha","commitMessage",
+		       "imageTag","status","errorMessage","createdAt",
+		       COALESCE("previewEnv",''),COALESCE("targetEnv",'')
+		  FROM "BuildRecord"
+		 WHERE "createdAt" >= $1
+		 ORDER BY "project","service","branch","createdAt" DESC
+		 LIMIT $2`, since.UTC(), fleetBuildRecordCap)
+	if err != nil {
+		return nil, fmt.Errorf("list latest build records: %w", err)
+	}
+	defer rows.Close()
+	var out []BuildRecord
+	for rows.Next() {
+		var r BuildRecord
+		if err := rows.Scan(&r.BuildName, &r.Project, &r.Service, &r.Branch, &r.CommitSha, &r.CommitMessage,
+			&r.ImageTag, &r.Status, &r.ErrorMessage, &r.CreatedAt, &r.PreviewEnv, &r.TargetEnv); err != nil {
+			return nil, fmt.Errorf("scan latest build record: %w", err)
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 // ListNodeMetricsSince returns every node's samples since, oldest first.
 func (d *DB) ListNodeMetricsSince(ctx context.Context, since time.Time) ([]NodeMetric, error) {
 	rows, err := d.QueryContext(ctx, `

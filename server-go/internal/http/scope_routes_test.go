@@ -79,18 +79,35 @@ var deployRoutes = []string{
 	"POST /api/projects/{project}/services/{service}/builds/{build}/cancel",
 	"POST /api/projects/{project}/services/{service}/builds/{build}/retry-release",
 	"POST /api/projects/{project}/services/{service}/builds/{build}/rollback",
+	"POST /api/projects/{project}/services/{service}/envs/{env}/domains/{host}/reissue",
 	"POST /api/projects/{project}/services/{service}/promote",
 	"POST /api/projects/{project}/services/{service}/restart",
 	"PUT /api/projects/{project}/services/{service}/envs/{env}/image",
 }
 
+// readMutations are the non-GET routes open to read tokens: the ones that
+// re-dispatch every call they make through the router (checked again
+// there), and the caller's own view of the "Needs you" list.
+var readMutations = []string{
+	"POST /api/ws/ticket",
+	"POST /mcp",
+	"POST /api/projects/{project}/fixes/{playbook}",
+	"POST /api/needs/{id}/dismiss",
+	"DELETE /api/needs/{id}/dismiss",
+}
+
 // globalRoutes name no project. The list ones filter their answer.
 var globalRoutes = []string{
+	"DELETE /api/needs/{id}/dismiss",
 	"GET /api/auth/session",
+	"GET /api/capacity",
+	"GET /api/cost",
 	"GET /api/errors/summary",
+	"GET /api/fixes",
 	"GET /api/insights",
 	"GET /api/kubernetes/envs/{env}/metrics",
 	"GET /api/kubernetes/envs/{env}/timeseries",
+	"GET /api/needs",
 	"GET /api/openapi.json",
 	"GET /api/projects",
 	"GET /api/projects/pulse",
@@ -100,6 +117,7 @@ var globalRoutes = []string{
 	"GET /api/uptime",
 	"GET /api/users/profile",
 	"GET /api/vulns",
+	"POST /api/needs/{id}/dismiss",
 	"POST /api/ws/ticket",
 	"POST /mcp",
 }
@@ -209,7 +227,7 @@ func TestScopedTokenRoutes(t *testing.T) {
 			}
 			continue
 		}
-		if inTable && need == auth.AccessRead && rt.method != http.MethodGet && key != "POST /api/ws/ticket" && key != "POST /mcp" {
+		if inTable && need == auth.AccessRead && rt.method != http.MethodGet && !slices.Contains(readMutations, key) {
 			t.Errorf("%s mutates and is open to read tokens", key)
 		}
 		if inTable && need == auth.AccessDeploy {

@@ -41,6 +41,18 @@ var scopedRoutes = map[string]Access{
 	"GET /api/errors/summary":   AccessRead,
 	"GET /api/uptime":           AccessRead,
 	"GET /api/vulns":            AccessRead,
+	// The "Needs you" list, cost and capacity filter their answer to the
+	// caller's projects; dismissing is the caller's own view only.
+	"GET /api/needs":                   AccessRead,
+	"POST /api/needs/{id}/dismiss":     AccessRead,
+	"DELETE /api/needs/{id}/dismiss":   AccessRead,
+	"GET /api/fixes":                   AccessRead,
+	"GET /api/cost":                    AccessRead,
+	"GET /api/capacity":                AccessRead,
+	"GET /api/projects/{project}/cost": AccessRead,
+	// A fix is the API call it stands for, made through the router with
+	// the same token, so that call is checked against this table again.
+	"POST /api/projects/{project}/fixes/{playbook}": AccessRead,
 	// The env's own project decides (requireEnvAccessAnyNS).
 	"GET /api/kubernetes/envs/{env}/metrics":    AccessRead,
 	"GET /api/kubernetes/envs/{env}/timeseries": AccessRead,
@@ -114,17 +126,18 @@ var scopedRoutes = map[string]Access{
 	"GET /api/projects/{project}/addons/{addon}/logs":                                    AccessRead,
 
 	// Deploys of what the service is already configured to run.
-	"POST /api/projects/{project}/services/{service}/builds":                       AccessDeploy,
-	"POST /api/projects/{project}/services/{service}/builds/{build}/cancel":        AccessDeploy,
-	"POST /api/projects/{project}/services/{service}/builds/{build}/rollback":      AccessDeploy,
-	"POST /api/projects/{project}/services/{service}/builds/{build}/retry-release": AccessDeploy,
-	"POST /api/projects/{project}/services/{service}/restart":                      AccessDeploy,
-	"PUT /api/projects/{project}/services/{service}/envs/{env}/image":              AccessDeploy,
-	"POST /api/projects/{project}/services/{service}/promote":                      AccessDeploy,
-	"DELETE /api/projects/{project}/services/{service}/envs/{env}/image":           AccessFull,
-	"GET /api/projects/{project}/services/{service}/files":                         AccessFull,
-	"PUT /api/projects/{project}/services/{service}/files":                         AccessFull,
-	"DELETE /api/projects/{project}/services/{service}/files":                      AccessFull,
+	"POST /api/projects/{project}/services/{service}/builds":                            AccessDeploy,
+	"POST /api/projects/{project}/services/{service}/builds/{build}/cancel":             AccessDeploy,
+	"POST /api/projects/{project}/services/{service}/builds/{build}/rollback":           AccessDeploy,
+	"POST /api/projects/{project}/services/{service}/builds/{build}/retry-release":      AccessDeploy,
+	"POST /api/projects/{project}/services/{service}/restart":                           AccessDeploy,
+	"POST /api/projects/{project}/services/{service}/envs/{env}/domains/{host}/reissue": AccessDeploy,
+	"PUT /api/projects/{project}/services/{service}/envs/{env}/image":                   AccessDeploy,
+	"POST /api/projects/{project}/services/{service}/promote":                           AccessDeploy,
+	"DELETE /api/projects/{project}/services/{service}/envs/{env}/image":                AccessFull,
+	"GET /api/projects/{project}/services/{service}/files":                              AccessFull,
+	"PUT /api/projects/{project}/services/{service}/files":                              AccessFull,
+	"DELETE /api/projects/{project}/services/{service}/files":                           AccessFull,
 
 	// Project-limited full tokens: the rest of one project's surface.
 	"PATCH /api/projects/{project}":                                             AccessFull,
