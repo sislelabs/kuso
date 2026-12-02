@@ -42,6 +42,9 @@ func checkRespErr(resp *resty.Response, err error) error {
 func apiErrorMessage(status int, body string) string {
 	msg, reqID := parseErrEnvelope(body)
 	msg = strings.TrimSpace(msg)
+	if status == http.StatusServiceUnavailable && msg == "no available server" {
+		msg = "kuso server is not ready: no replica is in service, try again in a minute"
+	}
 	if msg == "" {
 		msg = strings.ToLower(http.StatusText(status))
 		if msg == "" {

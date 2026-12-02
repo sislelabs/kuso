@@ -126,6 +126,43 @@ function observeWarning(method: string, path: string, res: Response) {
   });
 }
 
+// X-Kuso-Db: "unavailable" rides every API answer while kuso-server can't
+// reach its control-plane Postgres. Reads served from the cluster keep
+// working; the shell shows a banner instead of a page of failed requests.
+let controlPlaneDBDown = false;
+const controlPlaneDBListeners = new Set<(down: boolean) => void>();
+
+function observeControlPlaneDB(res: Response) {
+  const down = res.headers.get("X-Kuso-Db") === "unavailable";
+  // Only kuso-server can say the database is back; a proxy's answer can't.
+  if (down === controlPlaneDBDown || (!down && !res.headers.get("X-Kuso-Server-Version"))) return;
+  controlPlaneDBDown = down;
+  controlPlaneDBListeners.forEach((cb) => {
+    try {
+      cb(down);
+    } catch {
+      /* listener errors must not break the api call */
+    }
+  });
+}
+
+export function getControlPlaneDBDown(): boolean {
+  return controlPlaneDBDown;
+}
+
+export function onControlPlaneDB(cb: (down: boolean) => void): () => void {
+  controlPlaneDBListeners.add(cb);
+  return () => {
+    controlPlaneDBListeners.delete(cb);
+  };
+}
+
+// Traefik answers "no available server" when no kuso-server replica is in
+// service; say that instead of a bare 503.
+function proxyNotReady(status: number, body: unknown): boolean {
+  return status === 503 && typeof body === "string" && /no available server/i.test(body);
+}
+
 type Options = Omit<RequestInit, "body"> & { body?: unknown };
 
 export async function api<T>(path: string, opts: Options = {}): Promise<T> {
@@ -148,6 +185,7 @@ export async function api<T>(path: string, opts: Options = {}): Promise<T> {
   });
   observeServerVersion(res.headers.get("X-Kuso-Server-Version"));
   observeWarning((opts.method ?? "GET").toUpperCase(), path, res);
+  observeControlPlaneDB(res);
   if (res.status === 204) return undefined as T;
   const text = await res.text();
   let parsed: unknown = undefined;
@@ -159,6 +197,9 @@ export async function api<T>(path: string, opts: Options = {}): Promise<T> {
     }
   }
   if (!res.ok) {
+    if (proxyNotReady(res.status, parsed)) {
+      throw new ApiError(res.status, { error: "kuso server is not ready: no replica is in service. Try again in a minute.", code: "server_not_ready" }, "503");
+    }
     throw new ApiError(res.status, parsed, `${res.status} ${res.statusText}`);
   }
   return parsed as T;

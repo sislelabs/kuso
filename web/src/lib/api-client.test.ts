@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api, ApiError, isUnroutedEndpoint, onApiWarning, type ApiWarning } from "./api-client";
+import { api, ApiError, getControlPlaneDBDown, isUnroutedEndpoint, onApiWarning, onControlPlaneDB, type ApiWarning } from "./api-client";
 
 describe("isUnroutedEndpoint", () => {
   it("is the router's fallback, not a handler's 404", () => {
@@ -240,5 +240,37 @@ describe("X-Kuso-Warning", () => {
     await api("/api/projects/p/addons");
     off();
     expect(seen).toEqual([]);
+  });
+});
+
+// r5 M3: the control-plane database outage is a banner, and Traefik's bare
+// 503 reads as the server not being ready.
+describe("control-plane database state", () => {
+  function stub(status: number, body: string | null, headers: Record<string, string>) {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(body, { status, headers })));
+  }
+
+  it("turns on from any kuso answer and off only from kuso-server", async () => {
+    const seen: boolean[] = [];
+    const off = onControlPlaneDB((d) => seen.push(d));
+    stub(200, "{}", { "X-Kuso-Db": "unavailable", "X-Kuso-Server-Version": "v1" });
+    await api("/api/projects");
+    expect(getControlPlaneDBDown()).toBe(true);
+    stub(200, "{}", {});
+    await api("/api/projects");
+    expect(getControlPlaneDBDown()).toBe(true);
+    stub(200, "{}", { "X-Kuso-Server-Version": "v1" });
+    await api("/api/projects");
+    off();
+    expect(getControlPlaneDBDown()).toBe(false);
+    expect(seen).toEqual([true, false]);
+  });
+
+  it("names Traefik's no available server", async () => {
+    stub(503, "no available server", { "Content-Type": "text/plain" });
+    const err = (await api("/api/projects").catch((e: unknown) => e)) as ApiError;
+    expect(err.status).toBe(503);
+    expect(err.code).toBe("server_not_ready");
+    expect(err.message).toMatch(/not ready/);
   });
 });
