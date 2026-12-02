@@ -52,7 +52,8 @@ func TestGenerateSecret(t *testing.T) {
 		`{"key":"JWT_SECRET"}`:                             403,
 		`{"key":"JWT_SECRET","env":"qa","format":"emoji"}`: 400,
 		`{"key":"JWT_SECRET","env":"qa","length":8}`:       400,
-		`{"env":"qa"}`: 400,
+		`{"env":"qa"}`:                    400,
+		`{"key":"a/b.sql.gz","env":"qa"}`: 400,
 	} {
 		if w := f.do([]string{"qa"}, "POST", "/services/web/secrets/generate", body); w.Code != want {
 			t.Errorf("%s: %d %s, want %d", body, w.Code, w.Body, want)

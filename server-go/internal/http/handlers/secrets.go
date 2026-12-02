@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"slices"
 	"time"
 
@@ -128,6 +129,8 @@ func (h *SecretsHandler) Set(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
+var envNameRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
 // generateSecretRequest is the body of POST .../secrets/generate.
 type generateSecretRequest struct {
 	Key string `json:"key"`
@@ -171,8 +174,8 @@ func (h *SecretsHandler) Generate(w http.ResponseWriter, r *http.Request) {
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
 		return
 	}
-	if req.Key == "" {
-		writeErr(w, http.StatusBadRequest, "key is required")
+	if !envNameRE.MatchString(req.Key) {
+		writeErr(w, http.StatusBadRequest, "key must be a variable name: letters, digits and _, not starting with a digit")
 		return
 	}
 	if req.Format == "" {
