@@ -105,7 +105,7 @@ export function DangerSection({
       title="Danger zone"
       icon={Trash2}
       tone="danger"
-      description="These actions apply immediately, aren't staged and can't be undone."
+      description="These apply immediately and aren't staged. A deleted service or environment goes to the project's recycle bin first, where it can be restored."
     >
       {env && <DeleteEnvBlock project={project} service={service} env={env} canWrite={canWrite} />}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
