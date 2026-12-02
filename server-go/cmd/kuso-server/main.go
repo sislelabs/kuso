@@ -1307,6 +1307,8 @@ func main() {
 				goSafe(logger, "propagation-repair", func() { projSvc.RunPropagationRepair(workCtx) })
 				// Env-group creates and deletes a server died in.
 				goSafe(logger, "env-group-ops", func() { projSvc.RunEnvGroupOps(workCtx) })
+				// Service renames a server died in, or couldn't undo.
+				goSafe(logger, "rename-repair", func() { projSvc.RunRenameRepair(workCtx) })
 			}
 			// Likewise for addon adds and deletes cut off before every env of
 			// the project had followed.
