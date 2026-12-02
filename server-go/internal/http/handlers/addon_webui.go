@@ -211,12 +211,54 @@ func confineConsoleResponse(res *http.Response, prefix, origin string) {
 		return
 	}
 	p := res.Request.URL.Path
+	confineLocation(res.Header, p, prefix, origin)
 	last := p[strings.LastIndex(p, "/")+1:]
 	if strings.HasPrefix(p, "/api/") || (strings.HasPrefix(p, "/view/") && strings.Contains(last, ".")) {
 		res.Header.Set("Content-Security-Policy", webUIContentSandbox)
 	} else if pol := consoleShellPolicy(origin, prefix); pol != "" {
 		res.Header.Add("Content-Security-Policy", pol)
 	}
+}
+
+// confineLocation keeps a console's redirects inside its mount (S6-2). CSP
+// stops matching paths once a fetch is redirected, so a redirect from the
+// mount to /api would carry the session cookie to the kuso API. The upstream
+// sees paths without the mount, so its own absolute paths are mapped into
+// it; redirects to another site are left alone.
+func confineLocation(h http.Header, upstreamPath, prefix, origin string) {
+	loc := h.Get("Location")
+	if loc == "" {
+		return
+	}
+	mount := prefix + "/"
+	u, err := url.Parse(loc)
+	if err != nil {
+		h.Set("Location", mount)
+		return
+	}
+	base := &url.URL{Path: prefix + upstreamPath}
+	if o, err := url.Parse(origin); err == nil {
+		base.Scheme, base.Host = o.Scheme, o.Host
+	}
+	if u.Host != "" && !strings.EqualFold(u.Host, base.Host) {
+		return
+	}
+	r := base.ResolveReference(u)
+	// Browsers also read a backslash as a slash and %2e as a dot.
+	norm := strings.NewReplacer(`\`, "/", "%5c", "/", "%2e", ".").Replace(strings.ToLower(r.EscapedPath()))
+	for _, seg := range strings.Split(norm, "/") {
+		if seg == "." || seg == ".." {
+			h.Set("Location", mount)
+			return
+		}
+	}
+	path := r.EscapedPath()
+	if path != prefix && !strings.HasPrefix(path, mount) {
+		path = prefix + "/" + strings.TrimLeft(path, `/\`)
+	}
+	out := &url.URL{RawPath: path, RawQuery: r.RawQuery, Fragment: r.Fragment}
+	out.Path, _ = url.PathUnescape(path)
+	h.Set("Location", out.String())
 }
 
 // consoleShellPolicy confines a console's own pages (SEC-6). They share
