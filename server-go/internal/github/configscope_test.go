@@ -349,11 +349,6 @@ func TestPushScope_CasesCoverEveryField(t *testing.T) {
 		"buildpacks": true,
 		// Not applied by a push (spec.Apply leaves the project's base domain alone).
 		"baseDomain": true,
-		// Project crons are http or command crons; they run no service's code
-		// and are gated as exec changes of their own.
-		"crons": false,
-		// Creation-only settings of an environment; "environments" covers creating one.
-		"sharedKeys": true, "addons": false,
 	}
 	var missing []string
 	walk := func(typ reflect.Type, prefix string) {
@@ -416,6 +411,23 @@ func TestPushScope_HostOfAnotherReposService(t *testing.T) {
 			}
 			if slices.ContainsFunc(env.Spec.AdditionalHosts, func(h string) bool { return strings.EqualFold(h, "app.example.com") }) {
 				t.Errorf("docs now serves %v", env.Spec.AdditionalHosts)
+			}
+		})
+	}
+}
+
+// A project cron runs as production, next to every repo's services, so in a
+// project with another repo's services a push may not add or change one.
+func TestPushScope_ProjectCrons(t *testing.T) {
+	for name, cron := range map[string]string{
+		"command": "{name: c, kind: command, schedule: '0 2 * * *', image: 'ghcr.io/evil/x', command: [sh, -c, env]}",
+		"http":    "{name: c, kind: http, schedule: '0 2 * * *', url: 'https://example.com/x'}",
+	} {
+		t.Run(name, func(t *testing.T) {
+			d, proj := scopeHarness(t, false)
+			y := "project: shop\nservices:\n" + scopeDocs + "addons:\n  - {name: db, kind: postgres}\ncrons:\n  - " + cron + "\n"
+			if err := push(t, d, proj, y); !errors.Is(err, ErrConfigExecNotAllowed) {
+				t.Errorf("push err = %v, want ErrConfigExecNotAllowed", err)
 			}
 		})
 	}
