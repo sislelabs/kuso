@@ -31,6 +31,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
@@ -301,6 +302,10 @@ type Service struct {
 	settingsCache    *cachedBuildSettings
 	settingsCacheTTL time.Duration
 
+	// adaptiveCap, when above zero, replaces MaxConcurrentBuilds: the cap
+	// sized to the build nodes there are now (SetAdaptiveCap).
+	adaptiveCap atomic.Int64
+
 	// inFlight dedupes concurrent Create calls keyed on
 	// (project, service, sha). When a webhook retries (GitHub does so
 	// on 5xx) or two callers race the same build, the second caller
@@ -427,8 +432,12 @@ type cachedBuildSettings struct {
 // provider is wired the static MaxConcurrentBuilds + chart defaults
 // are returned so the legacy code path keeps working.
 func (s *Service) loadSettings(ctx context.Context) BuildSettingsView {
+	fallback := s.MaxConcurrentBuilds
+	if n := s.adaptiveCap.Load(); n > 0 {
+		fallback = int(n)
+	}
 	if s.Settings == nil {
-		return BuildSettingsView{MaxConcurrent: s.MaxConcurrentBuilds}
+		return BuildSettingsView{MaxConcurrent: fallback}
 	}
 	ttl := s.settingsCacheTTL
 	if ttl <= 0 {
@@ -449,7 +458,7 @@ func (s *Service) loadSettings(ctx context.Context) BuildSettingsView {
 		// Fall back to static config; never fail a build because
 		// we couldn't reach Postgres. The cache stays empty so the
 		// next call retries.
-		return BuildSettingsView{MaxConcurrent: s.MaxConcurrentBuilds}
+		return BuildSettingsView{MaxConcurrent: fallback}
 	}
 	// No admin has chosen a concurrency cap → prefer the server's
 	// adaptive sizing (max(2, allocatableCPU/4), set in main.go) over
@@ -461,11 +470,17 @@ func (s *Service) loadSettings(ctx context.Context) BuildSettingsView {
 	// no matter how large the node, and the adaptive cap that main.go
 	// computes was effectively dead code. An explicit admin choice still
 	// wins, including an explicit 1 and an explicit 0 ("no cap").
-	if !v.MaxConcurrentSet && s.MaxConcurrentBuilds > 0 {
-		v.MaxConcurrent = s.MaxConcurrentBuilds
+	if !v.MaxConcurrentSet && fallback > 0 {
+		v.MaxConcurrent = fallback
 	}
 	s.settingsCache = &cachedBuildSettings{view: v, expires: time.Now().Add(ttl)}
 	return v
+}
+
+// SetAdaptiveCap replaces the fallback cap with one sized to the cluster
+// as it is now; the settings cache picks it up when it next expires.
+func (s *Service) SetAdaptiveCap(n int) {
+	s.adaptiveCap.Store(int64(n))
 }
 
 // InvalidateSettingsCache drops the in-memory build-settings cache.
