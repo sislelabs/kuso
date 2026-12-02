@@ -103,10 +103,20 @@ func TestSandboxExecPathGetsTheLargerBodyCap(t *testing.T) {
 }
 
 // What an editor's sandbox in qa mounts: qa's own database and secret,
-// none of production's.
+// none of production's. A project admin's token limited to qa gets no more:
+// qa's values include what it inherits from production.
 func TestEditorSandboxHoldsNoProductionData(t *testing.T) {
+	for _, who := range []struct {
+		user  string
+		scope *auth.TokenScope
+	}{{"editor", nil}, {"padmin", &auth.TokenScope{Access: auth.AccessFull, Environments: []string{"qa"}}}} {
+		t.Run(who.user, func(t *testing.T) { sandboxHoldsNoProductionData(t, who.user, who.scope) })
+	}
+}
+
+func sandboxHoldsNoProductionData(t *testing.T, user string, scope *auth.TokenScope) {
 	g, _ := personRig(t)
-	w := call(g.r, g.session(t, "editor", nil), "POST", "/api/projects/alpha/sandboxes", `{"service":"web","env":"qa"}`)
+	w := call(g.r, g.session(t, user, scope), "POST", "/api/projects/alpha/sandboxes", `{"service":"web","env":"qa"}`)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create: %d %s", w.Code, w.Body)
 	}
