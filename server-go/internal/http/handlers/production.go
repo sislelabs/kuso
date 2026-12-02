@@ -87,9 +87,6 @@ var editorBodyRoutes = map[string]bool{
 	"POST /api/projects/{project}/services/{service}/envs":                             true,
 	"POST /api/projects/{project}/services/{service}/volumes/{volume}/backups/run":     true,
 	"POST /api/projects/{project}/services/{service}/volumes/{volume}/backups/restore": true,
-	// A fix makes its API calls through the router, where each one meets
-	// this gate itself.
-	"POST /api/projects/{project}/fixes/{playbook}": true,
 }
 
 // EditorMay says where a project editor may make the change "METHOD pattern"

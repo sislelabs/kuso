@@ -14,6 +14,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 
 	"kuso/server/internal/audit"
+	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/playbooks"
 )
@@ -71,6 +72,11 @@ func (h *ProjectsHandler) RunFix(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	if h.Dispatch == nil {
 		writeErr(w, http.StatusServiceUnavailable, "fixes are unavailable on this server")
+		return
+	}
+	// Viewers and outsiders get the commands from the list, not the button;
+	// each call a fix makes is judged again on its own.
+	if !requireProjectAccess(ctx, w, h.DB, chi.URLParam(r, "project"), db.ProjectRoleEditor) {
 		return
 	}
 	pb, ok := playbooks.Get(playbooks.ID(chi.URLParam(r, "playbook")))

@@ -62,15 +62,18 @@ var productionRoutes = map[string]ProductionChange{
 	"POST /api/projects/{project}/services/{service}/envs/{env}/serving-revert":         ProductionRevert,
 	"POST /api/projects/{project}/services/{service}/restart":                           ProductionServing,
 	"POST /api/projects/{project}/services/{service}/envs/{env}/domains/{host}/reissue": ProductionServing,
-	"POST /api/projects/{project}/services/{service}/wake":                              ProductionServing,
-	"POST /api/projects/{project}/services/{service}/crons/{name}/run":                  ProductionServing,
-	"POST /api/projects/{project}/crons/{name}/run":                                     ProductionServing,
-	"POST /api/projects/{project}/services/{service}/errors/{fingerprint}/resolve":      ProductionServing,
-	"DELETE /api/projects/{project}/services/{service}/errors/{fingerprint}/resolve":    ProductionServing,
-	"POST /api/projects/{project}/services/{service}/healthcheck/test":                  ProductionServing,
-	"POST /api/projects/{project}/services/{service}/vulns/scan":                        ProductionServing,
-	"POST /api/projects/{project}/addons/{addon}/vulns/scan":                            ProductionServing,
-	"POST /api/alerts/{id}/test":                                                        ProductionServing,
+	// A fix makes its API calls through the router, where each one meets
+	// the production rule itself (a config undo there still needs an admin).
+	"POST /api/projects/{project}/fixes/{playbook}":                                  ProductionServing,
+	"POST /api/projects/{project}/services/{service}/wake":                           ProductionServing,
+	"POST /api/projects/{project}/services/{service}/crons/{name}/run":               ProductionServing,
+	"POST /api/projects/{project}/crons/{name}/run":                                  ProductionServing,
+	"POST /api/projects/{project}/services/{service}/errors/{fingerprint}/resolve":   ProductionServing,
+	"DELETE /api/projects/{project}/services/{service}/errors/{fingerprint}/resolve": ProductionServing,
+	"POST /api/projects/{project}/services/{service}/healthcheck/test":               ProductionServing,
+	"POST /api/projects/{project}/services/{service}/vulns/scan":                     ProductionServing,
+	"POST /api/projects/{project}/addons/{addon}/vulns/scan":                         ProductionServing,
+	"POST /api/alerts/{id}/test":                                                     ProductionServing,
 }
 
 // ProductionRoutes returns a copy of productionRoutes.

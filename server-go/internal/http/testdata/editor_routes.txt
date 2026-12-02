@@ -46,6 +46,7 @@ POST /api/projects/{project}/apply
 POST /api/projects/{project}/crons
 POST /api/projects/{project}/crons/{name}/run
 POST /api/projects/{project}/env-groups
+POST /api/projects/{project}/fixes/{playbook}
 POST /api/projects/{project}/registry-credentials
 POST /api/projects/{project}/revisions/{id}/revert
 POST /api/projects/{project}/runs/{run}/cancel
@@ -61,6 +62,7 @@ POST /api/projects/{project}/services/{service}/domains
 POST /api/projects/{project}/services/{service}/env
 POST /api/projects/{project}/services/{service}/envs
 POST /api/projects/{project}/services/{service}/envs/{env}/domains
+POST /api/projects/{project}/services/{service}/envs/{env}/domains/{host}/reissue
 POST /api/projects/{project}/services/{service}/envs/{env}/serving-revert
 POST /api/projects/{project}/services/{service}/errors/{fingerprint}/resolve
 POST /api/projects/{project}/services/{service}/healthcheck/test

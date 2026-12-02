@@ -53,7 +53,7 @@ var envRoutes = map[string]EnvRule{
 	"GET /api/cost":                                 EnvRefused,
 	"GET /api/capacity":                             EnvRefused,
 	"GET /api/projects/{project}/cost":              EnvRefused,
-	"POST /api/projects/{project}/fixes/{playbook}": EnvMetadata,
+	"POST /api/projects/{project}/fixes/{playbook}": EnvRefused,
 	"DELETE /api/projects/{project}/addons/{addon}/pitr/archive": EnvRefused,
 	"GET /api/openapi.json":                                                              EnvMetadata,
 	"GET /api/projects/{project}/addons/{addon}/backups/jobs":                            EnvRefused,
