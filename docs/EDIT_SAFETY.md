@@ -14,6 +14,8 @@ Which spec fields on a running `KusoEnvironment` (or `KusoService`) can you chan
 | `networkPolicy.envIsolation`, `isolateNonProdEnvs` | ⚠️ With caveat | No pod restart once env labels are stamped. Use `kuso project isolation enable`, which checks first. Pods that use an addon they don't subscribe to lose it. |
 | `networkPolicy.knownEnvScopes`, `addonScopes`, `nodeBlockCIDRs` | ⚠️ Server-managed | Recomputed by the leader; hand edits are overwritten. Switch node IPs with `kuso instance-config network-settings set blockNodeIPs=true`: no restart, but a pod or build that connects to a node's public IP on purpose (SSH to the host, a database on the host) loses it. |
 | `networkPolicy.extraBlockCIDRs` | ✅ Yes | Adds egress exceptions. No restart; new and open connections to those ranges drop. |
+| `previews.branchEnvs` | ✅ Yes | Read on the next push. Turning it off or narrowing the pattern starts nothing and stops nothing: running branch envs stay until their branch is deleted, their time to live runs out or the idle reclaim takes them. |
+| `previews.reclaimAfterDays` | ❌ Deletes data | Unset means 7. Previews and branch envs that got no push for that many days are deleted with their database copies, after a notification a day earlier (12 hours when set to 1). Lowering it can put many previews past the line at once: each still gets its full notice from when the notification goes out. 0 keeps them. |
 
 ## KusoEnvironment
 
