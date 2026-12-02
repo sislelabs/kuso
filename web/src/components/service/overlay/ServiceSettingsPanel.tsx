@@ -381,11 +381,11 @@ export function ServiceSettingsPanel({ project, service, svc, env }: Props) {
 
   const certIssuer = useCertIssuer(project, service, envName, domainsApply && !!activeEnv);
   const rootRef = useRef<HTMLDivElement>(null);
-  const active = useScrollSpy(rootRef, sections.map((s) => s.id).join(","));
+  const [active, pinActive] = useScrollSpy(rootRef, sections.map((s) => s.id).join(","));
   // Section jumps move focus to the section heading (not just the
   // viewport), so the next Tab enters that card.
   const jump = (id: string) => {
-    revealSettingsTarget(id);
+    if (revealSettingsTarget(id)) pinActive(id);
   };
   const [find, setFind] = useState("");
   // Field matches come from the rendered labels, so a search lands on
@@ -602,16 +602,31 @@ function DirtyDot({ immediate }: { immediate: boolean }) {
 // useScrollSpy returns the id of the section whose top has passed the top
 // of the overlay's scroll container (the one being read), not the next
 // one coming up. `idsKey` is the comma-joined section list.
-function useScrollSpy(rootRef: React.RefObject<HTMLDivElement | null>, idsKey: string): string {
+function useScrollSpy(
+  rootRef: React.RefObject<HTMLDivElement | null>,
+  idsKey: string,
+): [string, (id: string) => void] {
   const ids = useMemo(() => idsKey.split(","), [idsKey]);
   const [active, setActive] = useState(ids[0] ?? "");
+  // A section picked in the nav stays the active one until the user
+  // scrolls by hand: a short card at the end of a jump may not reach the
+  // top, and the spy then named the card above it (Placement for Files).
+  const pinned = useRef<string | null>(null);
+  const pin = useCallback((id: string) => {
+    pinned.current = id;
+    setActive(id);
+  }, []);
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
     let scroller: HTMLElement | null = root.parentElement;
     while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
     const target: HTMLElement | Window = scroller ?? window;
+    const unpin = () => {
+      pinned.current = null;
+    };
     const update = () => {
+      if (pinned.current) return;
       const top = scroller ? scroller.getBoundingClientRect().top : 0;
       let current = ids[0] ?? "";
       for (const id of ids) {
@@ -631,9 +646,14 @@ function useScrollSpy(rootRef: React.RefObject<HTMLDivElement | null>, idsKey: s
     };
     update();
     target.addEventListener("scroll", update, { passive: true });
-    return () => target.removeEventListener("scroll", update);
+    const manual = ["wheel", "touchmove", "keydown"] as const;
+    for (const ev of manual) window.addEventListener(ev, unpin, { passive: true });
+    return () => {
+      target.removeEventListener("scroll", update);
+      for (const ev of manual) window.removeEventListener(ev, unpin);
+    };
   }, [rootRef, ids]);
-  return active;
+  return [active, pin];
 }
 
 // MobileSectionNav: below md the side nav becomes a sticky, horizontally
