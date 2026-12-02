@@ -137,10 +137,13 @@ func (s *Service) PlanServingRevert(ctx context.Context, project, service, env s
 	if err != nil {
 		return nil, err
 	}
-	return s.planServingRevert(ctx, project, cur.Namespace, cur.Name)
+	return s.planServingRevert(ctx, project, cur.Namespace, cur.Name, false)
 }
 
-func (s *Service) planServingRevert(ctx context.Context, project, ns, envCR string) (*ServingRevert, error) {
+// planServingRevert plans going back to the ReplicaSet still serving or,
+// with previous, to the one before the current, which no longer has pods
+// once a rollout finished.
+func (s *Service) planServingRevert(ctx context.Context, project, ns, envCR string, previous bool) (*ServingRevert, error) {
 	env, err := s.Kube.GetKusoEnvironment(ctx, ns, envCR)
 	if err != nil {
 		return nil, fmt.Errorf("get env: %w", err)
@@ -164,7 +167,7 @@ func (s *Service) planServingRevert(ctx context.Context, project, ns, envCR stri
 	if err != nil {
 		return nil, err
 	}
-	rs, err := s.servingReplicaSet(ctx, ns, envCR)
+	rs, err := s.servingReplicaSet(ctx, ns, envCR, previous)
 	if errors.Is(err, errNoServing) {
 		return no("no earlier version of %s is serving", short)
 	}
@@ -240,8 +243,9 @@ func (s *Service) planServingRevert(ctx context.Context, project, ns, envCR stri
 }
 
 // servingReplicaSet is the newest ReplicaSet of env's Deployment, other than
-// the one being rolled out, that has ready pods.
-func (s *Service) servingReplicaSet(ctx context.Context, ns, envCR string) (*appsv1.ReplicaSet, error) {
+// the one being rolled out, that has ready pods; with previous, the newest
+// older than the current one, ready pods or not.
+func (s *Service) servingReplicaSet(ctx context.Context, ns, envCR string, previous bool) (*appsv1.ReplicaSet, error) {
 	const revAnno = "deployment.kubernetes.io/revision"
 	dep, err := s.Kube.Clientset.AppsV1().Deployments(ns).Get(ctx, envCR, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
@@ -264,7 +268,14 @@ func (s *Service) servingReplicaSet(ctx context.Context, ns, envCR string) (*app
 		if owner := metav1.GetControllerOf(r); owner == nil || owner.UID != dep.UID {
 			continue
 		}
-		if r.Annotations[revAnno] == dep.Annotations[revAnno] || r.Status.ReadyReplicas == 0 {
+		if r.Annotations[revAnno] == dep.Annotations[revAnno] {
+			continue
+		}
+		if previous {
+			if cur, _ := strconv.ParseInt(dep.Annotations[revAnno], 10, 64); rev(r) >= cur {
+				continue
+			}
+		} else if r.Status.ReadyReplicas == 0 {
 			continue
 		}
 		if best == nil || rev(r) > rev(best) {
@@ -875,7 +886,7 @@ func (s *Service) ApplyServingRevert(ctx context.Context, project, service, envN
 	short := kube.ServiceShort(project, cur.Spec.Service)
 	mu := s.lockService(project, short)
 	defer mu.Unlock()
-	plan, err := s.planServingRevert(ctx, project, cur.Namespace, cur.Name)
+	plan, err := s.planServingRevert(ctx, project, cur.Namespace, cur.Name, false)
 	if err != nil {
 		return nil, err
 	}
@@ -885,6 +896,34 @@ func (s *Service) ApplyServingRevert(ctx context.Context, project, service, envN
 	if plan.Token != token {
 		return nil, fmt.Errorf("%w: the settings or the serving version changed since this was previewed; look at it again", ErrConflict)
 	}
+	return s.applyServingRevert(ctx, project, short, plan)
+}
+
+// GuardRevert takes an environment back to the version that served before
+// its current one, for the deploy check's guard. It is refused when the
+// environment no longer runs image (someone deployed since the verdict).
+func (s *Service) GuardRevert(ctx context.Context, project, service, envName, image string) (*ServingRevert, error) {
+	cur, err := s.ResolveDeployEnv(ctx, project, service, envName)
+	if err != nil {
+		return nil, err
+	}
+	if cur.Spec.Image == nil || cur.Spec.Image.TagRef() != image {
+		return nil, fmt.Errorf("%w: the environment no longer runs %s", ErrConflict, image)
+	}
+	short := kube.ServiceShort(project, cur.Spec.Service)
+	mu := s.lockService(project, short)
+	defer mu.Unlock()
+	plan, err := s.planServingRevert(ctx, project, cur.Namespace, cur.Name, true)
+	if err != nil {
+		return nil, err
+	}
+	if !plan.Available {
+		return nil, fmt.Errorf("%w: %s", ErrNotRevertable, plan.Reason)
+	}
+	return s.applyServingRevert(ctx, project, short, plan)
+}
+
+func (s *Service) applyServingRevert(ctx context.Context, project, short string, plan *ServingRevert) (*ServingRevert, error) {
 	st := plan.st
 	ctx, rev := s.beginRevision(ctx)
 	ctx, done := s.captureServiceVars(ctx, st.ns, project, short)
