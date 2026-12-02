@@ -2,8 +2,12 @@ package registryauth
 
 import (
 	"fmt"
+	"net"
+	"net/netip"
 	"os"
+	"slices"
 	"strings"
+	"sync/atomic"
 )
 
 // inClusterRegistryName is the Service name every alias of the in-cluster
@@ -27,12 +31,36 @@ func ForeignRepo(project, repository string) bool {
 	if !ok {
 		return false
 	}
-	hostname, _, _ := strings.Cut(host, ":")
-	if hostname != inClusterRegistryName && !strings.HasPrefix(hostname, inClusterRegistryName+".") {
+	hostname := host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		hostname = h
+	}
+	hostname = strings.Trim(hostname, "[]")
+	if hostname != inClusterRegistryName && !strings.HasPrefix(hostname, inClusterRegistryName+".") && !isInClusterAddr(hostname) {
 		return false
 	}
 	owner, _, _ := strings.Cut(path, "/")
 	return owner != strings.ToLower(project)
+}
+
+var inClusterAddrs atomic.Pointer[[]netip.Addr]
+
+// SetInClusterAddrs records the addresses of the in-cluster registry's
+// Service, which name it as well as its DNS names do (ISO-R6-2).
+func SetInClusterAddrs(addrs ...string) {
+	var out []netip.Addr
+	for _, a := range addrs {
+		if ip, err := netip.ParseAddr(a); err == nil {
+			out = append(out, ip.Unmap())
+		}
+	}
+	inClusterAddrs.Store(&out)
+}
+
+func isInClusterAddr(host string) bool {
+	ip, err := netip.ParseAddr(host)
+	list := inClusterAddrs.Load()
+	return err == nil && list != nil && slices.Contains(*list, ip.Unmap())
 }
 
 // ForeignRepoReason is the user-facing rejection for a foreign repository;

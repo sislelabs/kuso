@@ -689,6 +689,15 @@ func main() {
 		goSafe(logger, "warn-env-expansions", func() { projSvc.WarnEnvExpansions(ctx, logger) })
 		goSafe(logger, "heal-ingress-auth-markers", func() { projSvc.HealIngressAuthMarkers(ctx, logger) })
 		goSafe(logger, "heal-production-conn-refs", func() { projSvc.HealProductionConnRefs(ctx, logger) })
+		// An image may name the in-cluster registry by its Service address.
+		goSafe(logger, "registry-addrs", func() {
+			svc, err := kc.Clientset.CoreV1().Services(*namespace).Get(ctx, "kuso-registry", metav1.GetOptions{})
+			if err != nil {
+				logger.Warn("registry Service lookup failed; images naming it by address aren't checked", "err", err)
+				return
+			}
+			registryauth.SetInClusterAddrs(append([]string{svc.Spec.ClusterIP}, svc.Spec.ClusterIPs...)...)
+		})
 		secSvc = secrets.New(kc, *namespace)
 		secSvc.NSResolver = nsResolver
 		// Wire the per-env Secret cleanup hook so DeleteEnvironment in
