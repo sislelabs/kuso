@@ -173,7 +173,7 @@ func deriveEnvState(in envStateInput) (string, string) {
 		if in.CrashDetail != "" {
 			return stateCrashLooping, in.CrashDetail
 		}
-		return stateCrashLooping, "pod is crash-looping"
+		return stateCrashLooping, "keeps crashing"
 	}
 	if in.Stuck != nil && in.Stuck.Kind != podreason.KindCrashLoop {
 		if in.Ready > 0 {
@@ -264,14 +264,19 @@ func crashLoopSignal(pods []*corev1.Pod) (bool, string) {
 		}
 		for i := range p.Status.ContainerStatuses {
 			cs := &p.Status.ContainerStatuses[i]
+			// People read this line: plain words, the raw state is in
+			// the pod list.
 			if w := cs.State.Waiting; w != nil && w.Reason == "CrashLoopBackOff" {
-				return true, fmt.Sprintf("container %q in CrashLoopBackOff (%d restarts)", cs.Name, cs.RestartCount)
+				if t := cs.LastTerminationState.Terminated; t != nil {
+					return true, fmt.Sprintf("crashes on start, exit code %d (restarted %d times)", t.ExitCode, cs.RestartCount)
+				}
+				return true, fmt.Sprintf("crashes on start (restarted %d times)", cs.RestartCount)
 			}
 			if cs.Ready || cs.RestartCount < stormRestarts {
 				continue
 			}
 			if t := cs.LastTerminationState.Terminated; t != nil && time.Since(t.FinishedAt.Time) < stormWindow {
-				return true, fmt.Sprintf("container %q restart storm (%d restarts, last exit code %d)", cs.Name, cs.RestartCount, t.ExitCode)
+				return true, fmt.Sprintf("keeps restarting, exit code %d (restarted %d times)", t.ExitCode, cs.RestartCount)
 			}
 		}
 	}
