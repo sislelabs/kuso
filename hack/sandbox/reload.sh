@@ -25,6 +25,7 @@ for t in "${targets[@]}"; do
   case "$t" in
     server)
       build_image server; import_image server; apply_crds
+      if command -v go >/dev/null; then (cd "${REPO_ROOT}/cli" && go build -o "${STATE_DIR}/bin/kuso" ./cmd); fi
       node_kubectl -n kuso rollout restart deployment/kuso-server deployment/kuso-activator >/dev/null
       node_kubectl -n kuso rollout status deployment/kuso-server --timeout=300s
       ;;
