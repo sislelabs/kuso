@@ -49,6 +49,10 @@ func TestRunEnvNamesAnEnvironment(t *testing.T) {
 	var got []string
 	old := false
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/projects/shop/services" {
+			_, _ = io.WriteString(w, `[]`) // the env copy lookup
+			return
+		}
 		got = append(got, r.Method+" "+r.URL.Path)
 		w.Header().Set("Content-Type", "application/json")
 		if old && strings.Contains(r.URL.Path, "/envs/") {

@@ -30,6 +30,8 @@ type rolloutResult struct {
 	Service     string `json:"service"`
 	Environment string `json:"environment"`
 	State       string `json:"state"`
+	// base is the service a copy belongs to (Service for any other).
+	base string
 }
 
 const (
@@ -101,7 +103,7 @@ func rolloutReason(status map[string]any, now time.Time) string {
 func waitRollout(project string, services, groups []string, timeout time.Duration) error {
 	target := project
 	if len(services) == 1 {
-		target += "/" + services[0]
+		target += "/" + displayService(services[0])
 	}
 	shown := map[string]string{}
 	failingSince := map[string]time.Time{}
@@ -122,19 +124,20 @@ func waitRollout(project string, services, groups []string, timeout time.Duratio
 		defer func() { lastRollout = result }()
 		for _, e := range envs {
 			svc, group := short(asString(mapAt(e, "spec")["service"]), project), envGroupOf(e)
-			if !envMatches(svc, group, project, services, groups) {
+			base := envBaseService(e, project)
+			if !envMatches(svc, group, project, services, groups) && !envMatches(base, group, project, services, groups) && !namesCopy(svc, base, project, services) {
 				continue
 			}
 			matched++
 			status := mapAt(e, "status")
-			key := svc + " (" + group + ")"
+			key := base + " (" + group + ")"
 			verdict := rolloutVerdict(status)
 			line := rolloutLine(status, verdict)
 			if shown[key] != line {
 				fmt.Printf("  %s: %s\n", key, line)
 				shown[key] = line
 			}
-			result = append(result, rolloutResult{Service: svc, Environment: group, State: asString(status["state"])})
+			result = append(result, rolloutResult{Service: svc, Environment: group, State: asString(status["state"]), base: base})
 			switch verdict {
 			case rolloutSettled:
 				delete(failingSince, key)
@@ -157,13 +160,13 @@ func waitRollout(project string, services, groups []string, timeout time.Duratio
 					failingSince[key] = p.now()
 				}
 				if p.now().Sub(failingSince[key]) >= rolloutFailHold(status) {
-					return false, rolloutFailure(project, svc, group, asString(mapAt(e, "spec")["runtime"]), status, p.now())
+					return false, rolloutFailure(project, base, group, asString(mapAt(e, "spec")["runtime"]), status, p.now())
 				}
 				last = key + ": " + line
 			}
 		}
 		if matched == 0 {
-			return false, &apiError{msg: fmt.Sprintf("%s has no %s environment", target, strings.Join(groups, "/")), status: 404, code: "not_found"}
+			return false, &apiError{msg: fmt.Sprintf("%s has no %s environment; list them with: kuso environment list %s", target, strings.Join(groups, "/"), project), status: 404, code: "not_found"}
 		}
 		if waiting > 0 {
 			okPolls = 0
@@ -186,7 +189,7 @@ func rolloutDone(project, served string) string {
 	for _, r := range lastRollout {
 		if r.State == "sleeping" {
 			asleep = append(asleep, fmt.Sprintf("not verified: asleep. %s (%s) starts the change on its next request; nothing has run it yet.\n  check it now: kuso project service wake %s %s --env %s && kuso rollout wait %s %s --env %s",
-				r.Service, r.Environment, project, r.Service, r.Environment, project, r.Service, r.Environment))
+				r.base, r.Environment, project, r.base, r.Environment, project, r.base, r.Environment))
 		}
 	}
 	if len(asleep) == 0 {
@@ -210,6 +213,24 @@ func envMatches(svc, group, project string, services, groups []string) bool {
 		return slices.ContainsFunc([]string{s, stripPrefix(s, project+"-")}, func(s string) bool {
 			return svc == s || svc == s+"-"+group
 		})
+	})
+}
+
+// envBaseService is the service env belongs to as a user sees it: for an
+// env group's copy (web-staging), the service it copies (web).
+func envBaseService(e map[string]any, project string) string {
+	if src := asString(mapAt(mapAt(e, "metadata"), "annotations")[annGroupSource]); src != "" {
+		return short(src, project)
+	}
+	return short(asString(mapAt(e, "spec")["service"]), project)
+}
+
+// namesCopy reports whether services names the copy svc itself: a copy
+// has one environment, so whichever env the command defaulted to, that
+// one is meant.
+func namesCopy(svc, base, project string, services []string) bool {
+	return svc != base && slices.ContainsFunc(services, func(s string) bool {
+		return s == svc || stripPrefix(s, project+"-") == svc
 	})
 }
 
@@ -303,12 +324,21 @@ func waitBuildServing(project, service, id, env string, timeout time.Duration) e
 		}
 		return &rolloutError{state: "not_promoted", msg: fmt.Sprintf("build %s succeeded but no environment runs it: a newer build or a rollback was deployed instead (kuso build list %s %s)", id, project, service)}
 	}
-	fmt.Printf("waiting for %s/%s (%s) to serve build %s\n", project, service, strings.Join(groups, ", "), id)
+	fmt.Printf("waiting for %s/%s (%s) to serve build %s\n", project, displayService(service), strings.Join(groups, ", "), id)
 	if err := waitRollout(project, []string{service}, groups, timeout); err != nil {
 		return err
 	}
 	fmt.Println(rolloutDone(project, fmt.Sprintf("build %s is serving on %s", id, strings.Join(groups, ", "))))
 	return nil
+}
+
+// servedWhat names the env the last wait of service saw, so a copy reads
+// as an environment of its service: project/web (staging).
+func servedWhat(project, service, group string) string {
+	if len(lastRollout) == 1 {
+		return fmt.Sprintf("%s/%s (%s)", project, lastRollout[0].base, lastRollout[0].Environment)
+	}
+	return fmt.Sprintf("%s/%s (%s)", project, displayService(service), group)
 }
 
 func prefixed(prefix, s string) string {
@@ -344,7 +374,7 @@ func addRolloutWait(c *cobra.Command, envFlag string) {
 		if err := waitRollout(args[0], []string{args[1]}, []string{group}, timeout); err != nil {
 			return err
 		}
-		fmt.Println(rolloutDone(args[0], fmt.Sprintf("%s/%s (%s) is serving the change", args[0], args[1], group)))
+		fmt.Println(rolloutDone(args[0], servedWhat(args[0], args[1], group)+" is serving the change"))
 		return nil
 	}
 }
@@ -383,17 +413,19 @@ one fails.`,
 				group = "production"
 			}
 			var services []string
-			what := args[0]
 			if len(args) == 2 {
 				services = []string{args[1]}
-				what += "/" + args[1]
 			}
 			err := waitRollout(args[0], services, []string{group}, timeout)
 			jsonResult = lastRollout
 			if err != nil {
 				return err
 			}
-			fmt.Println(rolloutDone(args[0], fmt.Sprintf("%s (%s) is serving", what, group)))
+			what := args[0] + " (" + group + ")"
+			if len(args) == 2 {
+				what = servedWhat(args[0], args[1], group)
+			}
+			fmt.Println(rolloutDone(args[0], what+" is serving"))
 			return nil
 		},
 	}

@@ -33,6 +33,7 @@ func enforceArgContracts(root *cobra.Command) {
 		}
 	}
 	walk(root)
+	resolveEnvCopies(root)
 	aliasWaitTimeouts(root)
 	enforceOutputContracts(root)
 }

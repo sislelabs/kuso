@@ -35,7 +35,7 @@ environment (staging, preview-pr-N).`,
 		if env == "" {
 			env = "production"
 		}
-		fmt.Printf("restarting %s/%s (%s) at %s — pods roll on their current image\n", args[0], args[1], env, out.RestartedAt)
+		fmt.Printf("restarting %s/%s (%s) at %s — pods roll on their current image\n", args[0], displayService(args[1]), env, out.RestartedAt)
 		return nil
 	},
 }

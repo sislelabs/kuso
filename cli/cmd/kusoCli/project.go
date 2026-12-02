@@ -1092,7 +1092,9 @@ Secret and never returns it. Supply it via --repo-token, on stdin with
 		if err := splitImageFlags(&serviceSetImageRepo, &serviceSetImageTag); err != nil {
 			return err
 		}
-		if cmd.Flags().Changed("env") {
+		// A copy has one environment, so --env on it means the whole copy
+		// unless an image is being set.
+		if cmd.Flags().Changed("env") && (envCopyTarget == nil || serviceSetImageTag != "" || serviceSetImageRepo != "") {
 			return setEnvImage(cmd, args[0], args[1], serviceSetEnv)
 		}
 		api.SkipImageCheck(serviceSkipImageCheck)

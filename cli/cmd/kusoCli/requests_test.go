@@ -15,6 +15,10 @@ func TestRequestsCommandQuery(t *testing.T) {
 	var got []string
 	var q url.Values
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/projects/shop/services" {
+			_, _ = w.Write([]byte(`[]`)) // the env copy lookup
+			return
+		}
 		got = append(got, r.URL.Path)
 		q = r.URL.Query()
 		w.Header().Set("Content-Type", "application/json")
