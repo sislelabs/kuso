@@ -24,6 +24,7 @@ var (
 	serviceSetReleaseCmd        string
 	serviceSetReleaseTimeout    int
 	serviceSetReleaseClear      bool
+	serviceSetRehearse          string // "on" | "off" | "" (leave alone)
 	serviceSetSnapshot          string // "on" | "off" | "" (leave alone)
 	serviceSetPreviews          string // "on" | "off" | "" (leave alone)
 	serviceSetBuildArgs         []string
@@ -55,6 +56,7 @@ func addServiceSetFieldFlags(cmd *cobra.Command) {
 	f.StringVar(&serviceSetReleaseCmd, "release-cmd", "", "pre-deploy release hook (migrations), e.g. 'npx prisma migrate deploy'; shell syntax is stored as sh -c '...'")
 	f.IntVar(&serviceSetReleaseTimeout, "release-timeout", 0, "release hook timeout in seconds (default 900)")
 	f.BoolVar(&serviceSetReleaseClear, "release-clear", false, "remove the release hook")
+	f.StringVar(&serviceSetRehearse, "release-rehearse", "", "before a production deploy, run the release hook on a throwaway copy of the Postgres data and deploy only if it passes (on|off)")
 	f.StringVar(&serviceSetSnapshot, "snapshot-before-deploy", "", "snapshot subscribed postgres addons before the release hook runs (on|off)")
 	f.StringVar(&serviceSetPreviews, "previews", "", "PR previews for this service: off opts out, on follows the project setting (on|off)")
 	f.StringArrayVar(&serviceSetBuildArgs, "build-arg", nil, "build-time KEY=VALUE, repeatable; replaces ALL build args (not for secrets)")
@@ -179,6 +181,19 @@ func applyServiceSetFields(cmd *cobra.Command, req *kusoApi.PatchServiceRequest,
 			return fmt.Errorf("--release-timeout needs a release hook; this service has none, so pass --release-cmd too")
 		}
 		req.Release = rel
+	}
+	if changed("release-rehearse") {
+		if serviceSetReleaseClear {
+			return fmt.Errorf("--release-clear can't be combined with --release-rehearse")
+		}
+		v, err := parseSetOnOff("release-rehearse", serviceSetRehearse)
+		if err != nil {
+			return err
+		}
+		if req.Release == nil {
+			req.Release = &kusoApi.PatchReleaseRequest{}
+		}
+		req.Release.Rehearse = &v
 	}
 
 	if hc, err := healthcheckPatch(changed, current); err != nil {
