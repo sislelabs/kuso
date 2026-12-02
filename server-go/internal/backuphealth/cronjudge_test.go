@@ -102,3 +102,26 @@ func TestComputeAddons_ScheduleOnUnbackedKind(t *testing.T) {
 		t.Errorf("unscheduled unbacked kind is a gap, not a page: %+v", r)
 	}
 }
+
+// r5 L3: a manual run that succeeded is the last success shown, and a later
+// failed run is named, without either deciding the scheduled verdict.
+func TestJudgeCronJob_ShowsManualRuns(t *testing.T) {
+	now := time.Now()
+	ago := func(h float64) time.Time { return now.Add(-time.Duration(h * float64(time.Hour))) }
+	cj := &batchv1.CronJob{ObjectMeta: metav1.ObjectMeta{Name: "a-pg-backup", CreationTimestamp: metav1.NewTime(ago(2))}}
+	cj.Spec.Schedule = "0 3 * * *"
+	ok, bad := ago(1.5), ago(1)
+	v := judgeCronJob(cj, []batchv1.Job{
+		ownedJob("m1", true, ago(1.6), &ok, true),
+		ownedJob("m2", true, ago(1.1), &bad, false),
+	}, now)
+	if !v.shownSuccess.Equal(ok) {
+		t.Errorf("shown success = %v, want the manual run's %v", v.shownSuccess, ok)
+	}
+	if !v.failedAfter.Equal(bad) {
+		t.Errorf("latest failure = %v, want %v", v.failedAfter, bad)
+	}
+	if !v.lastSuccess.IsZero() || v.problem != "" {
+		t.Errorf("scheduled verdict changed: %+v", v)
+	}
+}

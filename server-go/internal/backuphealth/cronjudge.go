@@ -19,6 +19,12 @@ type cronVerdict struct {
 	problem     string // "" = healthy
 	// everSucceeded: some run, a manual one included, has succeeded.
 	everSucceeded bool
+	// shownSuccess is the newest success of any run, manual included: what
+	// "last success" shows. Health still goes by the scheduled ones.
+	shownSuccess time.Time
+	// failedAfter is the newest failed run, manual included, when it came
+	// after every success; zero otherwise.
+	failedAfter time.Time
 }
 
 // overdue says by how much a run of schedule is late when the last one ended
@@ -61,7 +67,7 @@ func ownedBy(j *batchv1.Job, cj *batchv1.CronJob) bool {
 // scheduled Jobs decide; the status field is a fallback once the history
 // limit has removed them, and only when no manual run could have set it.
 func judgeCronJob(cj *batchv1.CronJob, jobs []batchv1.Job, now time.Time) cronVerdict {
-	var scheduled []batchv1.Job
+	var scheduled, owned []batchv1.Job
 	var manualSuccess time.Time
 	var stuck *batchv1.Job
 	for i := range jobs {
@@ -69,6 +75,7 @@ func judgeCronJob(cj *batchv1.CronJob, jobs []batchv1.Job, now time.Time) cronVe
 		if !ownedBy(j, cj) {
 			continue
 		}
+		owned = append(owned, *j)
 		done := j.Status.Succeeded > 0 || j.Status.Failed > 0 || j.Status.CompletionTime != nil
 		if !done && j.Status.StartTime != nil && now.Sub(j.Status.StartTime.Time) > stuckRunAfter {
 			if stuck == nil || j.Status.StartTime.Before(stuck.Status.StartTime) {
@@ -90,7 +97,13 @@ func judgeCronJob(cj *batchv1.CronJob, jobs []batchv1.Job, now time.Time) cronVe
 		}
 	}
 
-	v := cronVerdict{lastSuccess: success, everSucceeded: !success.IsZero() || !manualSuccess.IsZero()}
+	v := cronVerdict{lastSuccess: success, everSucceeded: !success.IsZero() || !manualSuccess.IsZero(), shownSuccess: success}
+	if manualSuccess.After(v.shownSuccess) {
+		v.shownSuccess = manualSuccess
+	}
+	if _, failed := newestTerminalTimes(owned); failed.After(v.shownSuccess) {
+		v.failedAfter = failed
+	}
 	since := success
 	if since.IsZero() {
 		since = cj.CreationTimestamp.Time
