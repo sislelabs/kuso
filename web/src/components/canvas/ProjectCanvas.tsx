@@ -124,6 +124,14 @@ interface ContextState {
   items: ContextMenuEntry[];
 }
 
+// Where a node's actions menu opens. A click from the keyboard or a screen
+// reader carries no pointer position (0,0), so it opens at the button.
+function menuPoint(e: React.MouseEvent): { x: number; y: number } {
+  if (e.detail > 0 || e.clientX !== 0 || e.clientY !== 0) return { x: e.clientX, y: e.clientY };
+  const r = (e.currentTarget as Element).getBoundingClientRect();
+  return { x: r.left, y: r.bottom + 4 };
+}
+
 export function ProjectCanvas({
   project,
   selectedEnv,
@@ -1117,7 +1125,7 @@ export function ProjectCanvas({
           }),
       },
     ];
-    setCtx({ open: true, x: e.clientX, y: e.clientY, items });
+    setCtx({ open: true, ...menuPoint(e), items });
   };
 
   // Right-click on an addon node — Open / Delete. Delete sends the
@@ -1177,7 +1185,7 @@ export function ProjectCanvas({
           }),
       },
     ];
-    setCtx({ open: true, x: e.clientX, y: e.clientY, items });
+    setCtx({ open: true, ...menuPoint(e), items });
   };
 
   const resetLayout = () => {
@@ -1208,7 +1216,7 @@ export function ProjectCanvas({
         onSelect: () => setEditCronName(data.cron.metadata.name),
       },
     ];
-    setCtx({ open: true, x: e.clientX, y: e.clientY, items });
+    setCtx({ open: true, ...menuPoint(e), items });
   };
 
   // Right-click on empty pane — Add service / Add addon / Reset layout.
@@ -1264,7 +1272,7 @@ export function ProjectCanvas({
         onSelect: resetLayout,
       },
     ];
-    setCtx({ open: true, x: e.clientX, y: e.clientY, items });
+    setCtx({ open: true, ...menuPoint(e), items });
   };
 
   return (
@@ -1311,6 +1319,11 @@ export function ProjectCanvas({
           onAddCron={() => setShowAddCron(true)}
         />
         <div className="absolute right-3 top-3 z-10 flex items-center gap-2">
+          {allCrons.isError && !allCrons.data && (
+            <span role="status" className="canvas-float inline-flex h-8 items-center rounded-lg px-2.5 text-xs font-medium text-[var(--warning)]">
+              Cron jobs couldn&apos;t load
+            </span>
+          )}
           <button
             type="button"
             onClick={resetLayout}
