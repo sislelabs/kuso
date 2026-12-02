@@ -64,6 +64,7 @@ var scopedRoutes = map[string]Access{
 	"GET /api/projects/{project}/logs/search":                                     AccessRead,
 	"GET /api/projects/{project}/errors/summary":                                  AccessRead,
 	"GET /api/projects/{project}/envs":                                            AccessRead,
+	"GET /api/projects/{project}/previews":                                        AccessRead,
 	"GET /api/projects/{project}/envs/{env}":                                      AccessRead,
 	"GET /api/projects/{project}/env-groups":                                      AccessRead,
 	"GET /api/projects/{project}/env-groups/{name}":                               AccessRead,

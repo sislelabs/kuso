@@ -177,3 +177,51 @@ func TestSweepExpiredPreviews_BranchEnvIgnoresPRState(t *testing.T) {
 		t.Fatalf("deleted %d (err %v), want the expired branch env", n, err)
 	}
 }
+
+func TestValidateBranchEnvs(t *testing.T) {
+	t.Parallel()
+	for _, bad := range []BranchEnvsRequest{
+		{Pattern: "agent/* x"},
+		{Pattern: "agent/*", TTL: "30m"},
+		{Pattern: "agent/*", TTL: "3d"},
+		{Pattern: "agent/*", Max: 101},
+	} {
+		if _, err := validateBranchEnvs(&bad); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%+v: err = %v, want ErrInvalid", bad, err)
+		}
+	}
+	if got, err := validateBranchEnvs(&BranchEnvsRequest{Pattern: " "}); got != nil || err != nil {
+		t.Errorf("blank pattern = %+v, %v; want off", got, err)
+	}
+	got, err := validateBranchEnvs(&BranchEnvsRequest{Pattern: "agent/*", TTL: "72h", Max: 3})
+	if err != nil || got.Pattern != "agent/*" || got.TTL != "72h" || got.Max != 3 {
+		t.Errorf("valid = %+v, %v", got, err)
+	}
+}
+
+func TestListPreviews_GroupsBranchEnvAcrossServices(t *testing.T) {
+	t.Parallel()
+	pushed := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	s := fakeService(t,
+		seedProject("alpha", kube.KusoProjectSpec{}),
+		seedIdlePreview("web", "alpha-web-br-agent-x", "preview-br-agent-x", pushed.Format(time.RFC3339)),
+		seedIdlePreview("api", "alpha-api-br-agent-x", "preview-br-agent-x", pushed.Format(time.RFC3339)),
+	)
+	got, err := s.ListPreviews(context.Background(), "alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("want one preview, got %+v", got)
+	}
+	p := got[0]
+	if p.Name != "preview-br-agent-x" || p.Kind != "branch" || p.Branch != "agent/x" {
+		t.Errorf("preview = %+v", p)
+	}
+	if len(p.Services) != 2 || p.Services[0].Service != "api" || p.Services[1].Service != "web" {
+		t.Errorf("services = %+v", p.Services)
+	}
+	if want := pushed.Add(7 * 24 * time.Hour).Format(time.RFC3339); p.ReclaimAt != want {
+		t.Errorf("reclaimAt = %q, want %q", p.ReclaimAt, want)
+	}
+}

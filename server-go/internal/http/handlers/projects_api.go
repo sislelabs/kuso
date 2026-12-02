@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 
+	apiv1 "github.com/sislelabs/kuso/api/apiv1"
+
 	"kuso/server/internal/kube"
 	"kuso/server/internal/projects"
 )
@@ -127,6 +129,7 @@ type ProjectsAPI interface {
 
 	// Environments
 	ListEnvironments(ctx context.Context, project string) ([]kube.KusoEnvironment, error)
+	ListPreviews(ctx context.Context, project string) ([]apiv1.Preview, error)
 	GetEnvironment(ctx context.Context, project, env string) (*kube.KusoEnvironment, error)
 	AddEnvironment(ctx context.Context, project, service string, req projects.CreateEnvRequest) (*kube.KusoEnvironment, error)
 	NamedEnvInheritanceWarnings(ctx context.Context, project, service, env string) []string

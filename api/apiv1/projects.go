@@ -90,6 +90,48 @@ type PreviewsSettings struct {
 	Enabled    bool   `json:"enabled"`
 	TTLDays    int    `json:"ttlDays,omitempty"`
 	BaseDomain string `json:"baseDomain,omitempty"`
+	// BranchEnvs gives pushes to matching branches their own environment.
+	BranchEnvs *BranchEnvsSettings `json:"branchEnvs,omitempty"`
+	// ReclaimAfterDays: see PreviewsPatch.ReclaimAfterDays.
+	ReclaimAfterDays *int `json:"reclaimAfterDays,omitempty"`
+}
+
+// BranchEnvsSettings is previews.branchEnvs. Pattern "" turns them off.
+type BranchEnvsSettings struct {
+	// Pattern selects branches, e.g. "agent/*" ("*" also matches "/").
+	Pattern string `json:"pattern"`
+	// TTL is how long an env lives after its last push ("72h"); "" = 72h.
+	TTL string `json:"ttl,omitempty"`
+	// Max caps the branch envs a project runs at once; 0 = 10.
+	Max int `json:"max,omitempty"`
+}
+
+// Preview is one entry of GET /api/projects/{project}/previews: a pull
+// request's preview or a branch env, across the services it covers.
+type Preview struct {
+	// Name is the environment name commands take: preview-pr-12,
+	// preview-br-agent-fix-login.
+	Name string `json:"name"`
+	// Kind is "pull-request" or "branch".
+	Kind        string           `json:"kind"`
+	PullRequest int              `json:"pullRequest,omitempty"`
+	Branch      string           `json:"branch,omitempty"`
+	Services    []PreviewService `json:"services"`
+	// LastPushAt is the last push kuso saw (RFC 3339), "" before the first.
+	LastPushAt string `json:"lastPushAt,omitempty"`
+	// ExpiresAt is when the TTL deletes it unless something is pushed.
+	ExpiresAt string `json:"expiresAt,omitempty"`
+	// ReclaimAt is when the idle reclaim deletes it unless something is
+	// pushed; "" when the project keeps idle previews.
+	ReclaimAt string `json:"reclaimAt,omitempty"`
+}
+
+// PreviewService is one service's environment within a Preview.
+type PreviewService struct {
+	Service string `json:"service"`
+	// Env is the environment's resource name.
+	Env string `json:"env"`
+	URL string `json:"url,omitempty"`
 }
 
 // PreviewsPatch is the update-time shape — pointer fields so callers
@@ -101,6 +143,13 @@ type PreviewsPatch struct {
 	BasicAuthSecret *string `json:"basicAuthSecret,omitempty"`
 	SkipDrafts      *bool   `json:"skipDrafts,omitempty"`
 	RequireLabel    *string `json:"requireLabel,omitempty"`
+	// BranchEnvs replaces previews.branchEnvs; a pattern of "" turns
+	// branch envs off (running ones stay until their branch or TTL goes).
+	BranchEnvs *BranchEnvsSettings `json:"branchEnvs,omitempty"`
+	// ReclaimAfterDays deletes previews and branch envs that got no push
+	// for this many days (a notification goes out a day before); 0 keeps
+	// them. Unset on a project means 7.
+	ReclaimAfterDays *int `json:"reclaimAfterDays,omitempty"`
 }
 
 // Helpers for building pointer literals tersely. Go 1.21+ has

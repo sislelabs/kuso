@@ -218,10 +218,19 @@ func (s *Service) Create(ctx context.Context, req CreateProjectRequest) (*kube.K
 
 	previewsEnabled := false
 	previewsTTL := 7
+	var branchEnvs *kube.KusoBranchEnvsSpec
+	var reclaimDays *int
 	if req.Previews != nil {
 		previewsEnabled = req.Previews.Enabled
 		if req.Previews.TTLDays > 0 {
 			previewsTTL = req.Previews.TTLDays
+		}
+		var err error
+		if branchEnvs, err = validateBranchEnvs(req.Previews.BranchEnvs); err != nil {
+			return nil, err
+		}
+		if reclaimDays, err = validateReclaimDays(req.Previews.ReclaimAfterDays); err != nil {
+			return nil, err
 		}
 	}
 	var ghSpec *kube.KusoProjectGithubSpec
@@ -289,8 +298,10 @@ func (s *Service) Create(ctx context.Context, req CreateProjectRequest) (*kube.K
 			DefaultRepo: defaultRepo,
 			GitHub:      ghSpec,
 			Previews: &kube.KusoPreviewsSpec{
-				Enabled: previewsEnabled,
-				TTLDays: previewsTTL,
+				Enabled:          previewsEnabled,
+				TTLDays:          previewsTTL,
+				BranchEnvs:       branchEnvs,
+				ReclaimAfterDays: reclaimDays,
 			},
 			// A new project has no env pod without its env label, so the
 			// readiness check that gates turning isolation on for older
@@ -491,6 +502,20 @@ func (s *Service) Update(ctx context.Context, name string, req UpdateProjectRequ
 					return err
 				}
 				cur.Spec.Previews.RequireLabel = label
+			}
+			if req.Previews.BranchEnvs != nil {
+				b, err := validateBranchEnvs(req.Previews.BranchEnvs)
+				if err != nil {
+					return err
+				}
+				cur.Spec.Previews.BranchEnvs = b
+			}
+			if req.Previews.ReclaimAfterDays != nil {
+				days, err := validateReclaimDays(req.Previews.ReclaimAfterDays)
+				if err != nil {
+					return err
+				}
+				cur.Spec.Previews.ReclaimAfterDays = days
 			}
 		}
 		if req.AlwaysOn != nil {
