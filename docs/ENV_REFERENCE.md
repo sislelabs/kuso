@@ -133,6 +133,7 @@ Activator variables go on `deploy/kuso-activator`. Durations use Go syntax (`90s
 | `KUSO_LOG_MAX_BYTES` | 40% of the volume, else 4 GiB | Space stored app logs, requests and errors may use (`4Gi` style). `0` removes the cap. |
 | `KUSO_LOG_RETENTION_DAYS` | `7` | Age at which app log lines are removed. |
 | `KUSO_LOG_RETENTION_WARN_HOURS` | `24` | Warn when the space cap leaves less history than this. |
+| `KUSO_TRASH_RETENTION` | `48h` | How long a deleted service, environment, addon or project waits in the recycle bin, stopped with its data, before it is deleted for good. A duration (`36h`) or days (`3d`). `0` turns the bin off: deletes act at once, as before it existed. |
 | `KUSO_LOG_MAX_LINES_PER_MIN` | `6000` | Lines stored per service and minute. |
 | `KUSO_LOG_MAX_LINES_PER_MIN_TOTAL` | `30000` | Lines stored per minute in total. |
 | `KUSO_LOG_SEARCH_INDEX` | on | `none` drops the substring index: slower search, about 1.7 times more history. |
