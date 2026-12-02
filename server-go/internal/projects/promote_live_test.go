@@ -15,12 +15,12 @@ import (
 // that remembers healthy images runs up to half a minute later.
 func TestPromoteImage_AcceptsWhatIsServing(t *testing.T) {
 	t.Parallel()
-	dep := func(image string, want, updated, ready int32) *appsv1.Deployment {
+	dep := func(image string, want, total, updated, ready int32) *appsv1.Deployment {
 		return &appsv1.Deployment{
 			ObjectMeta: metav1.ObjectMeta{Name: "alpha-web-staging", Namespace: "kuso"},
 			Spec: appsv1.DeploymentSpec{Replicas: &want, Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{
 				Containers: []corev1.Container{{Name: "app", Image: image}}}}},
-			Status: appsv1.DeploymentStatus{Replicas: 3, UpdatedReplicas: updated, ReadyReplicas: ready, AvailableReplicas: ready},
+			Status: appsv1.DeploymentStatus{Replicas: total, UpdatedReplicas: updated, ReadyReplicas: ready, AvailableReplicas: ready},
 		}
 	}
 	const img = "ghcr.io/acme/web:v1"
@@ -29,10 +29,13 @@ func TestPromoteImage_AcceptsWhatIsServing(t *testing.T) {
 		dep  *appsv1.Deployment
 		want string
 	}{
-		{"serving", dep(img, 2, 2, 2), ""},
-		{"old image", dep("ghcr.io/acme/web:v0", 2, 2, 2), "still rolling out"},
-		{"pods not ready", dep(img, 2, 2, 1), "still rolling out"},
-		{"asleep", dep(img, 0, 0, 0), "asleep or stopped"},
+		{"serving", dep(img, 2, 2, 2, 2), ""},
+		{"old image", dep("ghcr.io/acme/web:v0", 2, 2, 2, 2), "still rolling out"},
+		{"pods not ready", dep(img, 2, 2, 2, 1), "still rolling out"},
+		// The new pod can't schedule (or crashloops) while the old one keeps
+		// serving: updated and ready both reach 1, counted on different pods.
+		{"new pod pending, old pod serving", dep(img, 1, 2, 1, 1), "has not run healthy"},
+		{"asleep", dep(img, 0, 0, 0, 0), "asleep or stopped"},
 		{"no deployment", nil, "has not run healthy"},
 	} {
 		s := imageDeployService(t, nil, nil)
