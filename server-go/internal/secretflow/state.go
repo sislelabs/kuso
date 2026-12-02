@@ -561,12 +561,34 @@ func (s *state) sandbox(run *kube.KusoRun) ([]string, error) {
 		case !ok || a == nil:
 		case a.Spec.Kind == "mailpit":
 			continue
-		case !external(a) && !productionLabel(a.Labels[kube.LabelEnv]):
+		case !external(a) && !productionLabel(a.Labels[kube.LabelEnv]) && a.Spec.UseInstanceAddon == "" && a.Spec.RestoreFrom == nil && !s.productionReads(cr):
 			continue
 		}
 		return []string{"sandbox secrets (" + n + ")"}, nil
 	}
 	return nil, nil
+}
+
+// productionReads: a production environment mounts or references the
+// addon's credentials.
+func (s *state) productionReads(addon string) bool {
+	for i := range s.envs {
+		e := &s.envs[i]
+		if !productionLabel(e.Labels[kube.LabelEnv]) {
+			continue
+		}
+		for _, n := range e.Spec.EnvFromSecrets {
+			if n == addon+suffixConn || n == addon+"-readonly" {
+				return true
+			}
+		}
+		for _, v := range e.Spec.EnvVars {
+			if n, _ := projects.SecretKeyRef(v.ValueFrom); n == addon+suffixConn || n == addon+"-readonly" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func addonViolations(before, after *kube.KusoAddon) []string {
