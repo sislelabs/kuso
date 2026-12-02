@@ -47,6 +47,7 @@ func TestWait(t *testing.T) {
 		"busy server":         {nil, "", []string{"503", "429", ok}, "SERVING", false},
 		"busy to the end":     {map[string]any{"timeoutSeconds": 1}, "", []string{"503"}, "STILL WAITING: the server is busy", false},
 		"no such environment": {map[string]any{"env": "nope"}, "", []string{ok}, "no environment nope", true},
+		"asleep":              {nil, "", []string{applying, `{"state":"sleeping"}`}, "ASLEEP (unverified): shop/api (production)", false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			n := 0
