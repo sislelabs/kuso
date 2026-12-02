@@ -244,6 +244,9 @@ type updateProjectArgs struct {
 	ClearGithubInstallation bool   `json:"clear_github_installation,omitempty" jsonschema:"detach the project from any GitHub App installation"`
 	Previews                string `json:"previews,omitempty" jsonschema:"preview environments; omit to leave alone" enum:"on,off"`
 	PreviewsTTLDays         int    `json:"previews_ttl_days,omitempty" jsonschema:"new preview env TTL in days (omit to leave alone)"`
+	BranchEnvs              string `json:"branch_envs,omitempty" jsonschema:"pushes to matching branches (e.g. agent/*) get a preview, no PR; off"`
+	BranchEnvsTTL           string `json:"branch_envs_ttl,omitempty" jsonschema:"after last push (default 72h)"`
+	PreviewsReclaimDays     *int   `json:"previews_reclaim_days,omitempty" jsonschema:"remove idle previews after N days (7; 0 = keep)"`
 	Confirm                 bool   `json:"confirm,omitempty" jsonschema:"must be true — guards against accidental edits"`
 }
 
@@ -284,8 +287,21 @@ func runUpdateProject(ctx context.Context, client *kusoclient.Client, args updat
 	} else if args.GithubInstallationID != 0 {
 		body["github"] = map[string]any{"installationId": args.GithubInstallationID}
 	}
-	if args.Previews != "" || args.PreviewsTTLDays > 0 {
+	if args.BranchEnvs == "" && args.BranchEnvsTTL != "" {
+		return updateProjectResult{}, errors.New("branch_envs_ttl goes with branch_envs (the setting is replaced as a whole)")
+	}
+	if args.Previews != "" || args.PreviewsTTLDays > 0 || args.BranchEnvs != "" || args.PreviewsReclaimDays != nil {
 		pv := map[string]any{}
+		if args.BranchEnvs != "" {
+			pattern := args.BranchEnvs
+			if strings.EqualFold(pattern, "off") {
+				pattern = ""
+			}
+			pv["branchEnvs"] = map[string]any{"pattern": pattern, "ttl": args.BranchEnvsTTL}
+		}
+		if args.PreviewsReclaimDays != nil {
+			pv["reclaimAfterDays"] = *args.PreviewsReclaimDays
+		}
 		switch strings.ToLower(args.Previews) {
 		case "on", "true", "yes":
 			pv["enabled"] = true
@@ -310,7 +326,7 @@ func runUpdateProject(ctx context.Context, client *kusoclient.Client, args updat
 func registerUpdateProject(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "Edit project", effect: overwrite, idempotent: true, structured: true}, &mcp.Tool{
 		Name: "update_project",
-		Description: "Patch a kuso project's spec — flip previews on/off, change default branch, swap or detach a GitHub App installation. " +
+		Description: "Patch a kuso project's spec — flip previews on/off, branch envs, idle reclaim, change default branch, swap or detach a GitHub App installation. " +
 			"Only fields explicitly provided are touched; anything omitted is left alone. REQUIRES confirm=true.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args updateProjectArgs) (*mcp.CallToolResult, updateProjectResult, error) {
 		out, err := runUpdateProject(ctx, client, args)
