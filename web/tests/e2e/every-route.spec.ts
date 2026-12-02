@@ -214,6 +214,25 @@ test("the shell's output reaches a screen reader", async ({ page }) => {
   await expect(page.locator(".xterm-accessibility-tree")).toContainText("[kuso]", { timeout: 15_000 });
 });
 
+test.describe("at 400% zoom (320x256)", () => {
+  test.use({ viewport: { width: 320, height: 256 } });
+  for (const route of ["/projects", "/projects/shop/services/api", "/settings/config"]) {
+    test(`${route} leaves most of the height to the page`, async ({ page }) => {
+      await mockApi(page);
+      await page.goto(route);
+      await settled(page);
+      const chrome = await page.evaluate(() => {
+        const top = document.getElementById("main")?.getBoundingClientRect().top ?? 0;
+        const bottom = document.querySelector("nav[aria-label='Primary']")?.getBoundingClientRect().height ?? 0;
+        return top + bottom;
+      });
+      expect(chrome, "px of fixed chrome").toBeLessThanOrEqual(256 * 0.25);
+      await expect(page.getByRole("button", { name: /^(Search|Open command palette)/i }).filter({ visible: true }).first()).toBeVisible();
+      await expect(page.getByRole("button", { name: /^Notifications/ }).filter({ visible: true }).first()).toBeVisible();
+    });
+  }
+});
+
 test.describe("a side panel handing over to its page", () => {
   test.use({ viewport: { width: 1440, height: 900 } });
   for (const [route, tab, page] of [

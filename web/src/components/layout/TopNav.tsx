@@ -165,16 +165,19 @@ export function TopNav() {
 
       {/* One tab stop for the global actions; arrows move along the row. */}
       <div role="group" aria-label="Global actions" className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
-        {/* Search + global actions live in the bottom bar on phones. */}
+        {/* Search + global actions live in the bottom bar on phones,
+            unless the screen is too short for one. */}
         <div className="hidden w-64 xl:block 2xl:w-80">
           <CommandTrigger wide />
         </div>
-        <div className="hidden sm:flex xl:hidden">
+        <div className="hidden sm:flex xl:hidden shortest:max-xl:flex">
           <CommandTrigger />
         </div>
         {/* Cluster health and what needs you, read together. */}
-        <div className="hidden h-8 items-center gap-px rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-0.5 sm:flex">
-          <ServersPopover />
+        <div className="hidden h-8 items-center gap-px rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-0.5 sm:flex shortest:flex">
+          <div className="contents shortest:max-sm:hidden">
+            <ServersPopover />
+          </div>
           <NotificationsButton className="h-7 min-w-7" />
         </div>
         <UserMenu />
