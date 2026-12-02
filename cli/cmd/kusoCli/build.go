@@ -758,10 +758,7 @@ confirmation; pass --yes to skip it.`,
 			if api == nil {
 				return fmt.Errorf("not logged in; run 'kuso login' first")
 			}
-			target := buildRollbackEnv
-			if target == "" {
-				target = "production"
-			}
+			target := defaultEnv(buildRollbackEnv)
 			var build string
 			switch {
 			case len(args) == 3 && buildRollbackPrevious:
