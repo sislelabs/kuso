@@ -37,6 +37,9 @@ type Config struct {
 	// Stateless: no request carries a session, so the server can't ask the
 	// client anything back (no elicitation).
 	Stateless bool
+	// Session is sent as X-Kuso-Session on every API call, so the server
+	// records this run's changes as one agent session.
+	Session string
 }
 
 // FromEnv resolves the kuso-mcp configuration. Environment variables win:

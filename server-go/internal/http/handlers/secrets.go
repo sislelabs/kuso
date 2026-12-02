@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"regexp"
+	"slices"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -34,6 +36,7 @@ type SecretsHandler struct {
 func (h *SecretsHandler) Mount(r chi.Router) {
 	r.Get("/api/projects/{project}/services/{service}/secrets", h.List)
 	r.Post("/api/projects/{project}/services/{service}/secrets", h.Set)
+	r.Post("/api/projects/{project}/services/{service}/secrets/generate", h.Generate)
 	r.Delete("/api/projects/{project}/services/{service}/secrets/{key}", h.Unset)
 }
 
@@ -124,6 +127,108 @@ func (h *SecretsHandler) Set(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+var envNameRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// generateSecretRequest is the body of POST .../secrets/generate.
+type generateSecretRequest struct {
+	Key string `json:"key"`
+	Env string `json:"env,omitempty"`
+	// Format is hex (default), base64, alnum or uuid; Length is in
+	// characters (default 32, ignored for uuid).
+	Format string `json:"format,omitempty"`
+	Length int    `json:"length,omitempty"`
+	// IfMissing leaves a key that already exists alone.
+	IfMissing bool `json:"ifMissing,omitempty"`
+	Force     bool `json:"force,omitempty"`
+}
+
+// generateSecretResponse never carries the value.
+type generateSecretResponse struct {
+	Key         string `json:"key"`
+	Env         string `json:"env,omitempty"`
+	Format      string `json:"format"`
+	Length      int    `json:"length"`
+	Generated   bool   `json:"generated"`
+	Fingerprint string `json:"fingerprint,omitempty"`
+}
+
+// Generate makes a random value on the server and stores it as a secret,
+// so it never passes through the caller (an agent's transcript, a shell's
+// history). The answer says only whether it was made and a fingerprint.
+func (h *SecretsHandler) Generate(w http.ResponseWriter, r *http.Request) {
+	var req generateSecretRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
+		return
+	}
+	project, service := chi.URLParam(r, "project"), chi.URLParam(r, "service")
+	ctx, cancel := secretsCtx(r)
+	defer cancel()
+	if !requireEnvScope(ctx, w, project, func(ctx context.Context) ([]string, error) {
+		return h.Svc.ScopeTargets(ctx, project, service, req.Env, req.Key)
+	}) {
+		return
+	}
+	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
+		return
+	}
+	if !envNameRE.MatchString(req.Key) {
+		writeErr(w, http.StatusBadRequest, "key must be a variable name: letters, digits and _, not starting with a digit")
+		return
+	}
+	if req.Format == "" {
+		req.Format = secrets.FormatHex
+	}
+	if req.Length == 0 {
+		req.Length = secrets.DefaultGenerateLength
+	}
+	if req.Format == secrets.FormatUUID {
+		req.Length = 36
+	}
+	value, err := secrets.Generate(req.Format, req.Length)
+	if err != nil {
+		h.fail(w, "generate secret", err)
+		return
+	}
+	out := generateSecretResponse{Key: req.Key, Env: req.Env, Format: req.Format, Length: req.Length}
+	if req.IfMissing {
+		keys, err := h.Svc.ListKeys(ctx, project, service, req.Env)
+		if err != nil {
+			h.fail(w, "generate secret", err)
+			return
+		}
+		if slices.Contains(keys, req.Key) {
+			writeJSON(w, http.StatusOK, out)
+			return
+		}
+	}
+	if refuseExecUnlessAdmin(ctx, w, h.DB, project, projects.ExecSecretValueFields(req.Key, value)) {
+		return
+	}
+	if err := h.Svc.SetKeyOpts(ctx, project, service, req.Env, req.Key, value, secrets.SetOptions{Force: req.Force}); err != nil {
+		h.fail(w, "generate secret", err)
+		return
+	}
+	if kind := secrets.GeneratedKind(req.Format, req.Length); kind != "" && req.Env == "" {
+		if err := h.Svc.MarkGenerated(ctx, project, service, req.Key, kind); err != nil {
+			h.Logger.Warn("mark generated secret", "project", project, "service", service, "key", req.Key, "err", err)
+		}
+	}
+	out.Generated, out.Fingerprint = true, secrets.Fingerprint(value)
+	if h.Audit != nil {
+		h.Audit.Log(ctx, audit.Entry{
+			User:     auditUser(ctx),
+			Severity: "info",
+			Action:   "secret.generate",
+			Pipeline: project,
+			App:      service,
+			Resource: "secret",
+			Message:  fmt.Sprintf("generated key=%q env=%q format=%s length=%d %s", req.Key, req.Env, req.Format, req.Length, out.Fingerprint),
+		})
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // Unset removes a single key from the scoped Secret. Returns 404 when

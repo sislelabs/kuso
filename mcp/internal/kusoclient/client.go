@@ -36,8 +36,33 @@ const maxResponseBytes = 16 << 20
 func New(cfg *config.Config) *Client {
 	return &Client{
 		cfg:  cfg,
-		http: &http.Client{Timeout: requestTimeout, Transport: cfg.Transport},
+		http: &http.Client{Timeout: requestTimeout, Transport: withSession(cfg.Transport, cfg.Session)},
 	}
+}
+
+// sessionHeader names the agent session a request belongs to.
+const sessionHeader = "X-Kuso-Session"
+
+// withSession sends session on every request rt carries.
+func withSession(rt http.RoundTripper, session string) http.RoundTripper {
+	if session == "" {
+		return rt
+	}
+	if rt == nil {
+		rt = http.DefaultTransport
+	}
+	return sessionTransport{rt: rt, session: session}
+}
+
+type sessionTransport struct {
+	rt      http.RoundTripper
+	session string
+}
+
+func (t sessionTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	req = req.Clone(req.Context())
+	req.Header.Set(sessionHeader, t.session)
+	return t.rt.RoundTrip(req)
 }
 
 // URL returns the base URL of the configured kuso server.

@@ -20,6 +20,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	mcpembed "github.com/sislelabs/kuso/mcp/embed"
 
+	"kuso/server/internal/actor"
 	"kuso/server/internal/audit"
 	"kuso/server/internal/auth"
 	httphandlers "kuso/server/internal/http/handlers"
@@ -220,9 +221,29 @@ func (m *mcpServer) caller(r *http.Request) *mcpembed.Caller {
 		ReadOnly:       readOnly,
 		ReadOnlyReason: why,
 		DeployOnly:     claims.Scope != nil && claims.Scope.Access == auth.AccessDeploy,
-		Transport:      &apiTransport{api: m.api, from: r, slots: m.slots},
+		Transport:      &apiTransport{api: m.api, from: r, slots: m.slots, session: mcpSession(r, claims, time.Now())},
 		OnCall:         func(c mcpembed.Call) { m.record(r.Context(), claims, c, readOnly) },
 	}
+}
+
+// mcpSession is the agent session the tools' API calls are recorded under:
+// the client's own X-Kuso-Session, else one per token and day, since this
+// endpoint keeps no session of its own between requests.
+func mcpSession(r *http.Request, claims *auth.Claims, now time.Time) string {
+	if _, s, ok := actor.ParseSession(r.Header.Get(actor.SessionHeader)); ok {
+		return s
+	}
+	id := claims.ID
+	if id == "" {
+		id = claims.UserID
+	}
+	if len(id) > 12 {
+		id = id[:12]
+	}
+	if _, s, ok := actor.ParseSession("mcp:" + now.UTC().Format("20060102") + "-" + id); ok {
+		return s
+	}
+	return "mcp:" + now.UTC().Format("20060102")
 }
 
 // record audits every tool call that could change something; the API calls
@@ -268,6 +289,8 @@ type apiTransport struct {
 	api   http.Handler
 	from  *http.Request
 	slots chan struct{}
+	// session is sent as X-Kuso-Session on every call.
+	session string
 }
 
 func (t *apiTransport) RoundTrip(req *http.Request) (resp *http.Response, err error) {
@@ -306,6 +329,9 @@ func (t *apiTransport) RoundTrip(req *http.Request) (resp *http.Response, err er
 		if v := t.from.Header.Values(h); len(v) > 0 {
 			in.Header[h] = v
 		}
+	}
+	if t.session != "" {
+		in.Header.Set(actor.SessionHeader, t.session)
 	}
 	// This is not a net/http goroutine, so nothing above recovers a panic
 	// the router lets through (http.ErrAbortHandler).

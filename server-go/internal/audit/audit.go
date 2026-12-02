@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"kuso/server/internal/actor"
 	"kuso/server/internal/db"
 )
 
@@ -174,6 +175,20 @@ type Entry struct {
 	Pipeline  string    `json:"pipeline"`
 	Resource  string    `json:"resource"`
 	Message   string    `json:"message"`
+	// Who was behind it (internal/actor): filled from the request by Log
+	// when left empty. "" on rows written before sessions existed.
+	ActorKind string `json:"actorKind,omitempty"`
+	TokenID   string `json:"tokenId,omitempty"`
+	Agent     string `json:"agent,omitempty"`
+	Session   string `json:"session,omitempty"`
+}
+
+// entryCols are the columns scanEntry reads, in its order.
+const entryCols = `id, timestamp, severity, action, namespace, phase, app, pipeline, resource, message, "user", "actorKind", "tokenId", "agent", "session"`
+
+func scanEntry(sc interface{ Scan(...any) error }, e *Entry) error {
+	return sc.Scan(&e.ID, &e.Timestamp, &e.Severity, &e.Action, &e.Namespace, &e.Phase, &e.App, &e.Pipeline,
+		&e.Resource, &e.Message, &e.User, &e.ActorKind, &e.TokenID, &e.Agent, &e.Session)
 }
 
 type markKey struct{}
@@ -195,6 +210,10 @@ func (s *Service) Log(ctx context.Context, e Entry) {
 	}
 	if e.User == "" {
 		e.User = "1" // system user
+	}
+	if e.ActorKind == "" {
+		a := actor.From(ctx)
+		e.ActorKind, e.TokenID, e.Agent, e.Session = a.Kind, a.TokenID, a.Agent, a.Session
 	}
 	if e.Severity == "" {
 		e.Severity = "normal"
@@ -222,9 +241,11 @@ func (s *Service) Log(ctx context.Context, e Entry) {
 		// `user` is a Postgres reserved word; camelCase columns also
 		// need quoting. Unquoted, the INSERT silently fails the FK.
 		if _, err := s.DB.ExecContext(ctx, `
-INSERT INTO "Audit" (timestamp, severity, action, namespace, phase, app, pipeline, resource, message, "user", "createdAt", "updatedAt")
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+INSERT INTO "Audit" (timestamp, severity, action, namespace, phase, app, pipeline, resource, message, "user", "createdAt", "updatedAt",
+                     "actorKind", "tokenId", "agent", "session")
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
 			now, e.Severity, e.Action, e.Namespace, e.Phase, e.App, e.Pipeline, e.Resource, e.Message, e.User, now, now,
+			e.ActorKind, e.TokenID, e.Agent, e.Session,
 		); err != nil {
 			// Logging an audit row must never affect the call site — log
 			// the failure and move on.
@@ -256,7 +277,7 @@ func (s *Service) Get(ctx context.Context, after int64, limit int) (entries []En
 		limit = 100
 	}
 	q := `
-SELECT id, timestamp, severity, action, namespace, phase, app, pipeline, resource, message, "user"
+SELECT ` + entryCols + `
 FROM "Audit"`
 	args := []any{}
 	if after > 0 {
@@ -273,7 +294,7 @@ FROM "Audit"`
 	var out []Entry
 	for rows.Next() {
 		var e Entry
-		if err := rows.Scan(&e.ID, &e.Timestamp, &e.Severity, &e.Action, &e.Namespace, &e.Phase, &e.App, &e.Pipeline, &e.Resource, &e.Message, &e.User); err != nil {
+		if err := scanEntry(rows, &e); err != nil {
 			return nil, 0, false, err
 		}
 		out = append(out, e)
@@ -316,7 +337,7 @@ func (s *Service) GetForProjectSince(ctx context.Context, project string, since 
 	// position as the slice grows (the optional `after` clause shifts the
 	// LIMIT placeholder, so we can't hard-code the indices).
 	q := `
-SELECT id, timestamp, severity, action, namespace, phase, app, pipeline, resource, message, "user"
+SELECT ` + entryCols + `
 FROM "Audit" WHERE pipeline = $1 AND timestamp >= $2`
 	args := []any{project, since.UTC()}
 	if after > 0 {
@@ -334,7 +355,7 @@ FROM "Audit" WHERE pipeline = $1 AND timestamp >= $2`
 	var out []Entry
 	for rows.Next() {
 		var e Entry
-		if err := rows.Scan(&e.ID, &e.Timestamp, &e.Severity, &e.Action, &e.Namespace, &e.Phase, &e.App, &e.Pipeline, &e.Resource, &e.Message, &e.User); err != nil {
+		if err := scanEntry(rows, &e); err != nil {
 			return nil, 0, false, err
 		}
 		out = append(out, e)
@@ -365,7 +386,7 @@ func (s *Service) GetForApp(ctx context.Context, pipeline, phase, app string, si
 		limit = 100
 	}
 	rows, err := s.DB.QueryContext(ctx, `
-SELECT id, timestamp, severity, action, namespace, phase, app, pipeline, resource, message, "user"
+SELECT `+entryCols+`
 FROM "Audit" WHERE pipeline = $1 AND ($2 = '*' OR phase = $2) AND app = $3 AND timestamp >= $5
 ORDER BY id DESC LIMIT $4`, pipeline, phase, app, limit+1, since.UTC()) // +1 row detects truncation
 	if err != nil {
@@ -375,7 +396,7 @@ ORDER BY id DESC LIMIT $4`, pipeline, phase, app, limit+1, since.UTC()) // +1 ro
 	var out []Entry
 	for rows.Next() {
 		var e Entry
-		if err := rows.Scan(&e.ID, &e.Timestamp, &e.Severity, &e.Action, &e.Namespace, &e.Phase, &e.App, &e.Pipeline, &e.Resource, &e.Message, &e.User); err != nil {
+		if err := scanEntry(rows, &e); err != nil {
 			return nil, 0, false, err
 		}
 		out = append(out, e)

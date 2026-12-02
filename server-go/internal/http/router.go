@@ -512,6 +512,7 @@ func mountAuthenticatedRoutes(
 	bootstrapH *httphandlers.NodeBootstrapHandler,
 	apiSpec http.Handler,
 ) {
+	root := r
 	r.Group(func(r chi.Router) {
 		r.Use(cookieCSRFMiddleware)
 		r.Use(httphandlers.RefuseConsoleOriginatedAPI)
@@ -580,6 +581,7 @@ func mountAuthenticatedRoutes(
 		}
 		// Repo inspection by URL (branches, runtime) — works with no GitHub App.
 		(&httphandlers.ReposHandler{Remote: &gitremote.Inspector{}, Logger: d.Logger}).Mount(r.With(httphandlers.RequireNotPending(d.DB)))
+		(&httphandlers.LaunchHandler{Remote: &gitremote.Inspector{}, Logger: d.Logger}).Mount(r.With(httphandlers.RequireNotPending(d.DB)))
 		if d.Logs != nil {
 			logsH := &httphandlers.LogsHandler{Svc: d.Logs, Builds: d.Builds, Runs: d.Runs, DB: d.DB, Logger: d.Logger}
 			logsH.Mount(r)
@@ -801,6 +803,9 @@ func mountAuthenticatedRoutes(
 		if d.Audit != nil {
 			auditH := &httphandlers.AuditHandler{Svc: d.Audit, DB: d.DB, Logger: d.Logger, Kube: d.Kube, Namespace: d.Namespace}
 			auditH.Mount(r)
+			if d.DB != nil {
+				(&httphandlers.SessionsHandler{Audit: d.Audit, DB: d.DB, Logger: d.Logger, API: root}).Mount(r)
+			}
 		}
 		// Incident-response agent — operator-facing endpoints (list,
 		// detail, feedback, resolve). Admin-gated at the handler. The

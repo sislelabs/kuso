@@ -68,6 +68,7 @@ POST /api/projects/{project}/services/{service}/promote
 POST /api/projects/{project}/services/{service}/rename
 POST /api/projects/{project}/services/{service}/restart
 POST /api/projects/{project}/services/{service}/secrets
+POST /api/projects/{project}/services/{service}/secrets/generate
 POST /api/projects/{project}/services/{service}/start
 POST /api/projects/{project}/services/{service}/stop
 POST /api/projects/{project}/services/{service}/volumes/{volume}/backups/restore

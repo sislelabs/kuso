@@ -1,0 +1,52 @@
+package kusoApi
+
+import (
+	"github.com/go-resty/resty/v2"
+
+	apiv1 "github.com/sislelabs/kuso/api/apiv1"
+)
+
+// GenerateSecretRequest is POST .../secrets/generate. The value is made
+// on the server and never comes back.
+type GenerateSecretRequest struct {
+	Key       string `json:"key"`
+	Env       string `json:"env,omitempty"`
+	Format    string `json:"format,omitempty"`
+	Length    int    `json:"length,omitempty"`
+	IfMissing bool   `json:"ifMissing,omitempty"`
+	Force     bool   `json:"force,omitempty"`
+}
+
+func (k *KusoClient) GenerateSecret(project, service string, req GenerateSecretRequest) (*resty.Response, error) {
+	k.client.SetBody(req)
+	return k.client.Post("/api/projects/" + esc(project) + "/services/" + esc(service) + "/secrets/generate")
+}
+
+// ListSessions is GET /api/sessions: agent sessions, newest first.
+func (k *KusoClient) ListSessions(mine bool) (*resty.Response, error) {
+	q := ""
+	if mine {
+		q = "?mine=1"
+	}
+	return k.client.Get("/api/sessions" + q)
+}
+
+// GetSession is one session's changes and the plan to undo them.
+func (k *KusoClient) GetSession(session string) (*resty.Response, error) {
+	return k.client.Get("/api/sessions/" + esc(session))
+}
+
+// UndoSession takes back a session's changes, newest first.
+func (k *KusoClient) UndoSession(session string, dryRun bool) (*resty.Response, error) {
+	q := ""
+	if dryRun {
+		q = "?dryRun=true"
+	}
+	return k.client.Post("/api/sessions/" + esc(session) + "/undo" + q)
+}
+
+// LaunchPlan asks the server how it would run a repo.
+func (k *KusoClient) LaunchPlan(req apiv1.LaunchPlanRequest) (*resty.Response, error) {
+	k.client.SetBody(req)
+	return k.client.Post("/api/launch/plan")
+}
