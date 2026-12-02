@@ -58,6 +58,14 @@ func shellArgv(argv []string) string {
 
 var assignmentRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
 
+// shellBuiltins exist only inside a shell: as argv[0] there is no binary to
+// run (`exit 3` fails to start instead of exiting 3).
+var shellBuiltins = map[string]bool{
+	"exit": true, "cd": true, "export": true, "source": true, ".": true, "exec": true, "set": true,
+	"unset": true, "eval": true, "trap": true, "ulimit": true, "umask": true, "wait": true, "alias": true,
+	"readonly": true, "shift": true, "return": true,
+}
+
 func isShellName(word string) bool {
 	switch path.Base(word) {
 	case "sh", "bash", "ash", "dash", "zsh", "ksh":
@@ -143,7 +151,7 @@ func splitWords(line string) (words []string, shell bool, err error) {
 	}
 	flush()
 	if len(words) > 0 {
-		if assignmentRe.MatchString(words[0]) {
+		if assignmentRe.MatchString(words[0]) || shellBuiltins[words[0]] {
 			shell = true
 		}
 		if dqExpand && !isShellName(words[0]) {
