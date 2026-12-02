@@ -143,7 +143,9 @@ export interface KusoServiceSpec {
   // command (with the new image + service env) BEFORE a rollout is
   // promoted. Non-zero exit fails the deploy and keeps the old
   // version serving. Undefined/absent = no hook.
-  release?: { command?: string[]; timeoutSeconds?: number };
+  // rehearse: production deploys wait for a passing run of the hook on a
+  // throwaway copy of the database.
+  release?: { command?: string[]; timeoutSeconds?: number; rehearse?: boolean };
   // waitForCI holds push/PR builds until the commit's GitHub checks pass.
   waitForCI?: boolean;
   // autoDeployPaused stops GitHub pushes from building this service.

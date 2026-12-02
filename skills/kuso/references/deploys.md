@@ -51,6 +51,26 @@ Job naming: `<env-name>-release-<short-image-tag>`. Re-deploying the same tag is
 
 To clear the hook: `kuso project service set <p> <svc> --release-clear`.
 
+## Rehearsing a release on a copy of the data
+
+A rehearsal runs the release hook of an image that isn't deployed yet against a throwaway copy of the environment's Postgres. It records how long the hook took, its exit code, the last lines of its output, the write-blocking table locks it held (sampled once a second) and its longest transaction. Then it deletes the copy. Use it before a migration you don't trust on production-sized data.
+
+```bash
+kuso release rehearse tickero api                 # what waits to deploy: a held release or the newest build not live yet
+kuso release rehearse tickero api --build <id>    # or --image <tag>; --from staging copies staging instead
+kuso release list tickero api                     # newest first
+kuso release get tickero api <id>                 # the evidence
+# Gate production on it: each production deploy waits for a passing rehearsal of its exact image.
+kuso project service set tickero api --release-rehearse on
+```
+
+- The copy is a point-in-time copy when point-in-time recovery is on and its archive is less than 6 hours behind. Otherwise it is a fresh `pg_dump` of the database. Copying a large database takes as long as a restore would, and the gate waits for it.
+- With the gate on, a failed rehearsal fails the release (`release-failed`) with the evidence in the message, and production keeps serving the old image. `kuso build retry-release` forgets that failure and rehearses again.
+- **Postgres only.** A service whose hook needs MySQL or an external Postgres can't be rehearsed, because kuso has no way to copy those. Redis, S3 and similar addons are left out, and the result lists them under "Ran without".
+- **Isolation:** the pod gets the env's variables, but its Postgres credentials point at the copy. Production connection secrets are not mounted, and the rehearsal is refused if any remaining variable still holds production's password or host. The pod has no internet access and no kuso API access. It still shares the project's network unless the project's environment isolation is on (`kuso project isolation enable <p>`).
+- Starting one needs the project admin role, because the hook's output can show production data. In the web UI, a release-failed deploy has a **Rehearse** button, and the Release hook settings have the switch.
+- Each rehearsal adds one addon to the project and removes it afterwards.
+
 ## Commit statuses and wait-for-CI
 
 Every build of a real commit on a GitHub repo posts a commit status: context `kuso/<service>`, or `kuso/<service> (<env>)` for a non-production env or PR preview. It goes `pending` (queued / waiting for CI / building), then `success` when deployed, `failure` on a build, release-hook or CI failure, and `error` when cancelled or superseded. The status links to the service's Deployments tab. This needs the GitHub App's **Commit statuses: write** and **Checks: read** permissions. Installs made before these were added must accept the new permissions on GitHub first. Until then, statuses fail quietly (server log only).

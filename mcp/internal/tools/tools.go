@@ -108,6 +108,7 @@ func Register(server *mcp.Server, cfg *config.Config) {
 	registerRequests(server, client)
 	registerVolumes(server, client)
 	registerRelease(server, client)
+	registerRehearse(server, client)
 	registerSandbox(server, client)
 	registerCallAPI(server, client)
 	registerNeeds(server, client)

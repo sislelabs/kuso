@@ -1,6 +1,6 @@
-export { rollbackToBuild, retryRelease, setAutoDeployPaused } from "./api";
-export type { RetryReleaseResult } from "./api";
-export { useRollbackToBuild, useRetryRelease, useSetAutoDeployPaused } from "./hooks";
+export { rollbackToBuild, retryRelease, setAutoDeployPaused, startRehearsal, getRehearsal } from "./api";
+export type { RetryReleaseResult, Rehearsal, RehearsalStatus } from "./api";
+export { useRollbackToBuild, useRetryRelease, useSetAutoDeployPaused, useStartRehearsal, useRehearsal } from "./hooks";
 export {
   hasLiveInfo,
   liveBuildId,

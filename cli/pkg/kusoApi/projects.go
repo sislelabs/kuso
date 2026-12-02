@@ -271,6 +271,7 @@ type PatchReleaseRequest struct {
 	Command        []string `json:"command,omitempty"`
 	TimeoutSeconds int      `json:"timeoutSeconds,omitempty"`
 	Clear          bool     `json:"clear,omitempty"`
+	Rehearse       *bool    `json:"rehearse,omitempty"`
 }
 
 // PatchServicePreviewsRequest mirrors the server's projects.PatchPreviewsRequest.

@@ -382,7 +382,7 @@ func diffServiceSpec(live *kube.KusoService, desired ServiceSpec) (projects.Patc
 		if timeout <= 0 {
 			timeout = 900
 		}
-		to = renderRelease(&kube.KusoReleaseSpec{Command: req.Release.Command, TimeoutSeconds: timeout})
+		to = renderRelease(&kube.KusoReleaseSpec{Command: req.Release.Command, TimeoutSeconds: timeout, Rehearse: req.Release.Rehearse != nil && *req.Release.Rehearse})
 	}
 	if from == to {
 		req.Release = nil
@@ -1061,6 +1061,9 @@ func pullSecretName(project, ref string) string {
 func renderRelease(r *kube.KusoReleaseSpec) string {
 	if r == nil || len(r.Command) == 0 {
 		return "(none)"
+	}
+	if r.Rehearse {
+		return fmt.Sprintf("%s (timeout %ds, rehearsed)", renderList(r.Command), r.TimeoutSeconds)
 	}
 	return fmt.Sprintf("%s (timeout %ds)", renderList(r.Command), r.TimeoutSeconds)
 }

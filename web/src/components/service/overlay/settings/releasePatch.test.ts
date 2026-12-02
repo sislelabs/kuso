@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { releasePatch } from "./releasePatch";
+import { releasePatch, withRehearse } from "./releasePatch";
 
 const argv = ["sh", "-c", "npx payload migrate && node seed.js"];
 const joined = argv.join(" ");
@@ -26,5 +26,19 @@ describe("releasePatch", () => {
   it("sends nothing when unchanged or when there was never a hook", () => {
     expect(releasePatch(joined, "900", joined, "900", argv)).toBeUndefined();
     expect(releasePatch("", "60", "", "", undefined)).toBeUndefined();
+  });
+});
+
+describe("withRehearse", () => {
+  const hook = { command: ["./migrate"], timeoutSeconds: 0 };
+  it("sends the switch alone when only it changed", () => {
+    expect(withRehearse(undefined, true, false)).toEqual({ rehearse: true });
+  });
+  it("rides along a command edit", () => {
+    expect(withRehearse(hook, false, true)).toEqual({ ...hook, rehearse: false });
+  });
+  it("leaves an unchanged switch out and never joins a clear", () => {
+    expect(withRehearse(hook, true, true)).toEqual(hook);
+    expect(withRehearse({ clear: true }, false, true)).toEqual({ clear: true });
   });
 });

@@ -610,6 +610,9 @@ spec:
                       type: integer
                       description: Hard cap on the Job. On timeout the build is marked release-failed. Default 900s (15min).
                       default: 900
+                    rehearse:
+                      type: boolean
+                      description: When true, a deploy to production first runs the hook on a throwaway copy of production's Postgres and only goes ahead if that rehearsal passes.
                 snapshotBeforeDeploy:
                   type: boolean
                   description: |

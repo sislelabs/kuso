@@ -236,6 +236,9 @@ func (h *HealthcheckSpec) kube() *kube.KusoHealthcheck {
 type ReleaseSpec struct {
 	Command        []string `yaml:"command,omitempty"`
 	TimeoutSeconds int      `yaml:"timeoutSeconds,omitempty"`
+	// Rehearse: production deploys wait for the hook to pass on a copy of
+	// production's Postgres first.
+	Rehearse bool `yaml:"rehearse,omitempty"`
 }
 
 // EnvValue is one entry in a service's env: map. It's a tagged union so
