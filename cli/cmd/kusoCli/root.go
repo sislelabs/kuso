@@ -59,7 +59,7 @@ var (
 
 var rootCmd = &cobra.Command{
 	Use:   "kuso",
-	Short: "kuso — a self-hosted Kubernetes-native PaaS",
+	Short: "kuso deploys your apps from git to a URL, on servers you run",
 	// A failure inside a command's RunE is a RUNTIME error (the run failed, the
 	// server 500'd, the build errored) — not the user misusing the CLI. Cobra's
 	// default dumps the full usage/help block on any RunE error, which buries the
@@ -71,23 +71,30 @@ var rootCmd = &cobra.Command{
 	SilenceErrors: true,
 	// Typos like "kuso notifcations" get a "Did you mean" line.
 	SuggestionsMinimumDistance: 2,
-	Long: `kuso ships your code from a git repo to a running URL on a
-Kubernetes cluster you control. Project graph, services, environments,
-addons, builds, secrets — all driven by a small set of CRDs reconciled
-by a helm-operator.
+	Long: `kuso builds your app from a git repo and runs it at a URL, on servers you
+run. A project holds your services (web, api, worker) and their databases.
 
-Run ` + "`kuso login`" + ` once to point at a kuso server, then explore the
-command tree.`,
-	Example: `  kuso login --api https://kuso.example.com          # once, per instance
-  kuso doctor                                       # verify session + DNS + webhooks
+What you do every day:
+
+  Deploy          git push; or kuso build trigger <project> <service> --follow
+  See what runs   kuso status <project>
+  Read logs       kuso logs <project> <service> --follow
+  Why it broke    kuso service crash <project> <service>
+  Roll back       kuso build rollback <project> <service> --previous
+  Add a database  kuso project addon add <project> db --kind postgres
+  Query it        kuso db sql <project> db "SELECT count(*) FROM users"
+  Set a variable  kuso env set <project> <service> KEY=value
+  Staging         kuso environment create <project> staging,
+                  then add --env staging to any command
+  Custom domain   kuso domains add <project> <service> app.example.com
+
+Start with 'kuso login', then 'kuso project create'. Every command has
+--help, and 'kuso commands' lists them all.`,
+	Example: `  kuso login --api https://kuso.example.com
   kuso project create my-app --repo https://github.com/me/my-app
-  kuso status my-app                                # services, URLs, builds, addons
-  kuso logs my-app web --follow                     # tail production logs
-  kuso db sql my-app my-app-db "SELECT count(*) FROM users"
-
-Deploying is a git push: kuso builds and rolls the new pod for you.
-Use 'kuso build trigger' only for an out-of-band rebuild.
-`,
+  kuso status my-app
+  kuso logs my-app web --follow
+  kuso build trigger my-app web --env staging --follow`,
 }
 
 // Execute is the entry point called by cmd/main.go. Wires up shared

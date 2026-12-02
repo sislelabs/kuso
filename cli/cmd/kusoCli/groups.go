@@ -30,13 +30,13 @@ const (
 // from the init()-registration order in each file.
 func registerCommandGroups(root *cobra.Command) {
 	root.AddGroup(
-		&cobra.Group{ID: groupDeploy, Title: "Ship code:"},
-		&cobra.Group{ID: groupInspect, Title: "Inspect & debug:"},
-		&cobra.Group{ID: groupData, Title: "Data & addons:"},
-		&cobra.Group{ID: groupConfig, Title: "Configure a project:"},
-		&cobra.Group{ID: groupAccess, Title: "Users & access:"},
-		&cobra.Group{ID: groupPlatform, Title: "Cluster & platform:"},
-		&cobra.Group{ID: groupSetup, Title: "Setup & session:"},
+		&cobra.Group{ID: groupDeploy, Title: "Deploy and roll back:"},
+		&cobra.Group{ID: groupInspect, Title: "See what's running:"},
+		&cobra.Group{ID: groupData, Title: "Databases and backups:"},
+		&cobra.Group{ID: groupConfig, Title: "Projects, variables and domains:"},
+		&cobra.Group{ID: groupAccess, Title: "People and access:"},
+		&cobra.Group{ID: groupPlatform, Title: "Servers (admins):"},
+		&cobra.Group{ID: groupSetup, Title: "Sign in and set up:"},
 	)
 
 	assign := map[string]string{
@@ -105,14 +105,15 @@ func registerCommandGroups(root *cobra.Command) {
 		"remote":          groupPlatform,
 
 		// First-run and session.
-		"login":   groupSetup,
-		"logout":  groupSetup,
-		"init":    groupSetup,
-		"github":  groupSetup,
-		"import":  groupSetup,
-		"migrate": groupSetup,
-		"api":     groupSetup,
-		"version": groupSetup,
+		"login":    groupSetup,
+		"logout":   groupSetup,
+		"init":     groupSetup,
+		"github":   groupSetup,
+		"import":   groupSetup,
+		"migrate":  groupSetup,
+		"api":      groupSetup,
+		"version":  groupSetup,
+		"commands": groupSetup,
 	}
 
 	for _, c := range root.Commands() {
