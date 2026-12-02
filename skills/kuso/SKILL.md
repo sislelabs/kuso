@@ -25,6 +25,7 @@ Details are in `references/`, next to this file. Open the one that matches and s
 | kuso.yml, `kuso apply`, docker-compose import | `references/config-as-code.md` |
 | Sleep, stop, maintenance page, passwords, scaling, request limits | `references/runtime.md` |
 | Cron jobs | `references/crons.md` |
+| A disposable pod to run commands or tests in | `references/sandboxes.md` |
 | Domains, DNS, certificates | `references/domains.md` |
 | Alerts, uptime checks, log and metrics drains | `references/observability.md` |
 | CVE findings, a `vuln-blocked` build | `references/vulnerabilities.md` |

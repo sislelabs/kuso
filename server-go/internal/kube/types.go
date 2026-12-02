@@ -1856,6 +1856,44 @@ type KusoRunSpec struct {
 	// an operator restart's initial cache sync can't resurrect a
 	// finished Job.
 	Done bool `json:"done,omitempty"`
+	// Mode "sandbox" keeps the pod alive (Command is a sleep) for
+	// exec until it expires; empty is a one-shot run.
+	Mode    string          `json:"mode,omitempty"`
+	Sandbox *KusoRunSandbox `json:"sandbox,omitempty"`
+}
+
+// RunModeSandbox is KusoRunSpec.Mode of a disposable sandbox.
+const RunModeSandbox = "sandbox"
+
+// IsSandbox reports whether r is a sandbox rather than a one-shot run.
+func (r *KusoRun) IsSandbox() bool { return r != nil && r.Spec.Mode == RunModeSandbox }
+
+// KusoRunSandbox is what a sandbox has beyond a run.
+type KusoRunSandbox struct {
+	// Storage caps the /workspace emptyDir and the container's
+	// ephemeral storage.
+	Storage string `json:"storage,omitempty"`
+	// Size is the pod-size preset its resources came from.
+	Size string `json:"size,omitempty"`
+	// ProductionData: a project admin asked for production's secrets
+	// and addons, which are otherwise withheld.
+	ProductionData bool `json:"productionData,omitempty"`
+	// Withheld names the secrets and variables of the environment that
+	// were left out.
+	Withheld []string `json:"withheld,omitempty"`
+	// Repo is checked out into /workspace/src before the pod starts.
+	Repo *KusoRunSandboxRepo `json:"repo,omitempty"`
+}
+
+// KusoRunSandboxRepo is the checkout of a sandbox. A private repository is
+// cloned with the token in the <run>-git-token Secret.
+type KusoRunSandboxRepo struct {
+	URL     string `json:"url"`
+	Ref     string `json:"ref"`
+	Private bool   `json:"private,omitempty"`
+	// User is the HTTP user name the token goes with: x-access-token
+	// (GitHub) or oauth2 (GitLab).
+	User string `json:"user,omitempty"`
 }
 
 // KusoRunEnv is a single env var for the run. Usually a plain key/value

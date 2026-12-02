@@ -135,6 +135,11 @@ kuso run <project> <service> --memory 2Gi --cpu 1 -- <cmd>  # raise the run cont
 kuso run cancel <project> <run>                           # kill a running one-shot
 kuso logs <project> <service> --env run:<run>             # output of an earlier run
 
+# Sandboxes: a disposable pod to exec into, as one environment (references/sandboxes.md)
+kuso sandbox create <project> --service <svc> --env staging --repo --wait
+kuso sandbox exec <project> <sandbox> -- <cmd>            # its exit code; output when it ends
+kuso sandbox cp|logs|extend|list|delete …
+
 # Shells + domains
 kuso shell <project> <service>                  # sh -l in a pod via the server (admin role; no kubeconfig needed)
 kuso exec <project> <service> [--env E] [-i] -- <cmd>   # one command in the running pod; separate stdout/stderr, its exit code

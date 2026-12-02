@@ -27,8 +27,6 @@ package runs
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -42,6 +40,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 
+	"kuso/server/internal/audit"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/releaserun"
 )
@@ -79,6 +78,19 @@ type Service struct {
 
 	// LogArchive keeps run output past the pod. Nil keeps none.
 	LogArchive LogArchive
+
+	// Sources resolves a sandbox's checkout; nil refuses checkouts.
+	Sources CloneSources
+	// Sizes resolves pod-size presets for sandboxes; nil uses a default.
+	Sizes SizeResolver
+	// SandboxQuota is the most live sandboxes a project may have
+	// (KUSO_SANDBOX_MAX_PER_PROJECT); 0 is DefaultSandboxQuota.
+	SandboxQuota int
+	// SandboxUserNS runs every sandbox in a user namespace
+	// (KUSO_SANDBOX_USERNS).
+	SandboxUserNS bool
+	// Audit records sandbox expiry. Nil-safe.
+	Audit *audit.Service
 }
 
 // namespaceResolver mirrors the interface in builds + addons.
@@ -436,7 +448,7 @@ func (s *Service) List(ctx context.Context, project, service string) ([]kube.Kus
 	}
 	out := make([]kube.KusoRun, 0, len(runs))
 	for _, r := range runs {
-		if r.Spec.Project != want {
+		if r.Spec.Project != want || r.IsSandbox() {
 			continue
 		}
 		if wantFQN != "" && r.Spec.Service != wantFQN {
@@ -481,7 +493,7 @@ func (s *Service) Get(ctx context.Context, project, name string) (*kube.KusoRun,
 		}
 		return nil, fmt.Errorf("get run: %w", err)
 	}
-	if !runOwnedByProject(r, project) {
+	if !runOwnedByProject(r, project) || r.IsSandbox() {
 		return nil, fmt.Errorf("%w: run %s", ErrNotFound, name)
 	}
 	return r, nil
@@ -505,7 +517,7 @@ func (s *Service) Cancel(ctx context.Context, project, name string) error {
 	// Ownership guard: run names are semi-predictable, so verify the
 	// fetched CR actually belongs to this project before cancelling.
 	// 404 on mismatch (no existence leak).
-	if !runOwnedByProject(r, project) {
+	if !runOwnedByProject(r, project) || r.IsSandbox() {
 		return fmt.Errorf("%w: run %s", ErrNotFound, name)
 	}
 	phase := r.Annotations["kuso.sislelabs.com/run-phase"]
@@ -585,16 +597,7 @@ func (s *Service) nsFor(ctx context.Context, project string) string {
 // kube.MaxReleaseNameLen; a long project+service prefix is cut and a hash
 // of the full prefix appended so distinct services stay distinct.
 func genRunName(project, service string) string {
-	suffix := strings.ToLower(base36(time.Now().UnixMilli()))
-	prefix := project + "-" + service
-	tail := "-run-" + suffix
-	if len(prefix)+len(tail) > kube.MaxReleaseNameLen {
-		sum := sha256.Sum256([]byte(prefix))
-		h := hex.EncodeToString(sum[:])[:8]
-		keep := kube.MaxReleaseNameLen - len(tail) - len("-"+h)
-		prefix = strings.TrimRight(prefix[:keep], "-") + "-" + h
-	}
-	return prefix + tail
+	return genName(project+"-"+service, "-run-")
 }
 
 // mergeRunEnv builds the run's env: the service's own env vars first (both plain
@@ -664,4 +667,11 @@ func base36(n int64) string {
 		n /= 36
 	}
 	return out
+}
+
+func fromUnstructured(obj map[string]any, out any) error {
+	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(obj, out); err != nil {
+		return fmt.Errorf("decode run: %w", err)
+	}
+	return nil
 }

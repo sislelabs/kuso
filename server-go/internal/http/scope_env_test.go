@@ -197,6 +197,19 @@ func newEnvScopeRigDB(t *testing.T, d *db.DB) *envScopeRig {
 	run("r-old", "web", "")
 	run("r-gone", "web", "alpha-web-deleted")
 	run("r-qa", "web", "alpha-web-qa")
+	// s-prod runs as production, s-qa as qa, s-qa-data as qa with
+	// production's data.
+	sandbox := func(name, label string, prodData bool) {
+		seed(kube.GVRRuns, "KusoRun", name,
+			map[string]string{kube.LabelProject: "alpha", runs.LabelSandbox: "true", "kuso.sislelabs.com/run-phase": "running"},
+			map[string]string{runs.AnnRunEnv: "alpha-web-" + label, runs.AnnRunEnvLabel: label, "kuso.sislelabs.com/run-phase": "running",
+				runs.AnnSandboxExpiresAt: time.Now().Add(time.Hour).UTC().Format(time.RFC3339)},
+			&kube.KusoRun{Spec: kube.KusoRunSpec{Project: "alpha", Service: "alpha-web", Mode: kube.RunModeSandbox,
+				Image: &kube.KusoImage{Repository: "r/alpha/web", Tag: "t"}, Sandbox: &kube.KusoRunSandbox{ProductionData: prodData}}})
+	}
+	sandbox("s-prod", "production", false)
+	sandbox("s-qa", "qa", false)
+	sandbox("s-qa-data", "qa", true)
 
 	iss, err := auth.NewIssuer("test-secret", time.Hour)
 	if err != nil {
@@ -309,6 +322,7 @@ func TestEnvLimitedTokenCannotTouchProduction(t *testing.T) {
 // (or something that can't be told from it) on a route.
 func eachProductionRequest(pattern string, fn func(path, body string)) {
 	addonNames := []string{"db", "db-used", "db-ext", "db-inst", "alpha-db", "nope"}
+	sandboxes := []string{"s-prod", "s-qa-data", "nope"}
 	targets := []struct{ service, env, build, run string }{
 		{"web", "", "b-prod", "r-prod"},
 		{"web", "production", "b-orphan", "r-old"},
@@ -324,7 +338,7 @@ func eachProductionRequest(pattern string, fn func(path, body string)) {
 	}
 	for i, tg := range targets {
 		vars := map[string]string{"project": "alpha", "service": tg.service, "env": tg.env, "build": tg.build, "run": tg.run, "name": "FOO",
-			"addon": addonNames[i%len(addonNames)]}
+			"addon": addonNames[i%len(addonNames)], "sandbox": sandboxes[i%len(sandboxes)]}
 		if strings.Contains(pattern, "{env}") && (tg.env == "" || strings.Contains(tg.env, ":")) {
 			continue
 		}
@@ -475,6 +489,14 @@ var envReachable = []struct{ method, path, body string }{
 	{"POST", svcPath + "web/secrets", `{"key":"FOO","value":"x","env":"qa"}`},
 	{"POST", svcPath + "web-staging/secrets", `{"key":"FOO","value":"x"}`},
 	{"DELETE", "/api/projects/alpha/runs/r-qa", ""},
+	{"GET", "/api/projects/alpha/sandboxes?env=qa", ""},
+	{"POST", "/api/projects/alpha/sandboxes", `{"service":"web","env":"qa"}`},
+	{"POST", "/api/projects/alpha/sandboxes", `{"env":"qa","image":"node:22"}`},
+	{"GET", "/api/projects/alpha/sandboxes/s-qa", ""},
+	{"GET", "/api/projects/alpha/sandboxes/s-qa/logs", ""},
+	{"POST", "/api/projects/alpha/sandboxes/s-qa/extend", `{"ttl":"1h"}`},
+	{"POST", "/api/projects/alpha/sandboxes/s-qa/exec", `{"command":["true"]}`},
+	{"DELETE", "/api/projects/alpha/sandboxes/s-qa", ""},
 }
 
 // The same token gets past the check for its own environments. The empty

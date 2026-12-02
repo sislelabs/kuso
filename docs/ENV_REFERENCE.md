@@ -153,6 +153,8 @@ Activator variables go on `deploy/kuso-activator`. Durations use Go syntax (`90s
 | `KUSO_NOTIFY_RETENTION_DAYS` | `7` | Age at which delivered notifications and feed entries are removed. A problem nothing has closed yet (a crash with no recovery, an unresolved alert) stays in the feed for up to 90 days. Each project keeps at most its newest 200 activity and 500 problem entries. |
 | `KUSO_NOTIFY_DEADLETTER_RETENTION_DAYS` | `30` | Age at which undeliverable notifications are removed. |
 | `KUSO_RUN_RETENTION_DAYS` | `7` | Age at which finished runs are removed. |
+| `KUSO_SANDBOX_MAX_PER_PROJECT` | `5` | Live sandboxes a project may have at once. |
+| `KUSO_SANDBOX_USERNS` | off | `true` runs every sandbox in a Kubernetes user namespace (`hostUsers: false`); the nodes must support them. |
 | `KUSO_HELM_HISTORY_PRUNE` | off | `dryrun` or `on` prunes old helm release Secrets. |
 | `KUSO_HELM_HISTORY_MAX` | `3` | Helm revisions kept per release. |
 | `KUSO_DAILY_CLEANUP_DISABLED` | off | `true` stops the daily retention pass. |
