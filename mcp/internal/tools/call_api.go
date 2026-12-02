@@ -210,7 +210,13 @@ func registerCallAPI(server *mcp.Server, client *kusoclient.Client) {
 		if why := apiPathRefused(tmpl, op); why != "" {
 			return nil, struct{}{}, fmt.Errorf("call_api does not send %s %s: %s", method, tmpl, why)
 		}
-		if method != http.MethodGet && client.DeployOnly() && op.ScopedToken != "read" && op.ScopedToken != "deploy" {
+		// A read-only session may still carry a login's whole authority
+		// (an unscoped token on the hosted /mcp, or --read-only over a
+		// login): it reads what a read token may, not secrets or values.
+		switch {
+		case client.ReadOnly() && op.ScopedToken != "read":
+			return nil, struct{}{}, client.ReadOnlyError(fmt.Sprintf("call_api %s %s, which a read token can't call,", method, tmpl))
+		case client.DeployOnly() && op.ScopedToken != "read" && op.ScopedToken != "deploy":
 			return nil, struct{}{}, fmt.Errorf("%w: this token may only deploy; %s %s needs %s access", kusoclient.ErrReadOnly, method, tmpl, fallback(op.ScopedToken, "an unscoped token"))
 		}
 		var body []byte
