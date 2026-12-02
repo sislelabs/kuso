@@ -230,6 +230,21 @@ func rolloutLine(status map[string]any, verdict string) string {
 	return label
 }
 
+// failingRolloutHints are the commands for a failing rollout of svc in
+// group. Every one names the env: without --env they act on production.
+func failingRolloutHints(project, svc, group, runtime string) (look, back string) {
+	env := ""
+	if group != "" && group != "production" {
+		env = " --env " + group
+	}
+	look = fmt.Sprintf("kuso service crash %s %s%s", project, svc, env)
+	back = fmt.Sprintf("kuso build rollback %s %s --previous%s", project, svc, env)
+	if runtime == "image" {
+		back = fmt.Sprintf("kuso rollout revert %s %s%s", project, svc, env)
+	}
+	return look, back
+}
+
 func rolloutFailure(project, svc, group, runtime string, status map[string]any, now time.Time) error {
 	state := asString(status["state"])
 	if asString(status["applyError"]) != "" {
@@ -237,18 +252,11 @@ func rolloutFailure(project, svc, group, runtime string, status map[string]any, 
 	}
 	msg := fmt.Sprintf("%s/%s (%s) is not serving the new version. %s: %s", project, svc, group,
 		serviceStatusLabel(asString(status["state"])), rolloutReason(status, now))
-	env := ""
-	if group != "production" {
-		env = " --env " + group
-	}
 	switch state {
 	case "rollout_failing", "crashlooping", "stuck":
-		back := fmt.Sprintf("kuso build rollback %s %s --previous%s", project, svc, env)
-		if runtime == "image" {
-			back = fmt.Sprintf("kuso deploy image %s %s <earlier tag> --env %s", project, svc, group)
-		}
-		msg += fmt.Sprintf("\n  look:      kuso service crash %s %s%s\n  roll back: %s, or kuso revision undo %s %s for a config change",
-			project, svc, env, back, project, svc)
+		look, back := failingRolloutHints(project, svc, group, runtime)
+		msg += fmt.Sprintf("\n  look:      %s\n  roll back: %s, or kuso revision undo %s %s for a config change",
+			look, back, project, svc)
 	case "stopped":
 		msg += fmt.Sprintf("\n  start it: kuso project service start %s %s", project, svc)
 	}
