@@ -414,6 +414,17 @@ type ProjectUptimeSpec struct {
 type ProjectPreviewsSpec struct {
 	SkipDrafts   bool   `yaml:"skipDrafts,omitempty"`
 	RequireLabel string `yaml:"requireLabel,omitempty"`
+	// BranchEnvs and ReclaimAfterDays are left as they are when absent, so
+	// adding the block for the gates doesn't switch them off.
+	BranchEnvs       *BranchEnvsSpec `yaml:"branchEnvs,omitempty"`
+	ReclaimAfterDays *int            `yaml:"reclaimAfterDays,omitempty"`
+}
+
+// BranchEnvsSpec is previews.branchEnvs; a blank pattern turns them off.
+type BranchEnvsSpec struct {
+	Pattern string `yaml:"pattern"`
+	TTL     string `yaml:"ttl,omitempty"`
+	Max     int    `yaml:"max,omitempty"`
 }
 
 type UptimeSpec struct {
