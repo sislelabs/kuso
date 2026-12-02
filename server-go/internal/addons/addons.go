@@ -2348,7 +2348,7 @@ func (s *Service) createExternalSecret(ctx context.Context, ns, project, addonFQ
 	} else if !apierrors.IsNotFound(err) {
 		return "", fmt.Errorf("preflight source secret: %w", err)
 	}
-	if _, err := s.Kube.Clientset.CoreV1().Secrets(ns).Create(ctx, sec, metav1.CreateOptions{}); err != nil {
+	if _, err := s.Kube.CreateProjectSecret(ctx, ns, sec); err != nil {
 		return "", fmt.Errorf("create source secret: %w", err)
 	}
 	return name, nil
@@ -2471,7 +2471,7 @@ func (s *Service) mirrorExternalSecret(ctx context.Context, ns, project, addonFQ
 	} else if !apierrors.IsNotFound(err) {
 		return fmt.Errorf("preflight conn secret: %w", err)
 	}
-	if _, err := s.Kube.Clientset.CoreV1().Secrets(ns).Create(ctx, dst, metav1.CreateOptions{}); err != nil {
+	if _, err := s.Kube.CreateProjectSecret(ctx, ns, dst); err != nil {
 		return fmt.Errorf("create conn secret: %w", err)
 	}
 	return nil

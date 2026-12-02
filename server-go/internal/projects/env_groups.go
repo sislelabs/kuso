@@ -1811,7 +1811,7 @@ func (s *Service) copyManagedServiceSecret(ctx context.Context, ns, srcShort, ds
 		Type: corev1.SecretTypeOpaque,
 		Data: data,
 	}
-	_, err = s.Kube.Clientset.CoreV1().Secrets(ns).Create(ctx, dst, metav1.CreateOptions{})
+	_, err = s.Kube.CreateProjectSecret(ctx, ns, dst)
 	if apierrors.IsAlreadyExists(err) {
 		// A leftover from an earlier failed or deleted group: refresh it so
 		// a production rotation since then reaches the clone.

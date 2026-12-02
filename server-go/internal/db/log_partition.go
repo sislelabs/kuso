@@ -260,6 +260,7 @@ func (d *DB) MigrateLogLineToPartitioned(ctx context.Context, logger *slog.Logge
 		"LogLine_project_service_ts_idx",
 		"LogLine_project_service_id_idx",
 		"LogLine_project_service_env_id_idx",
+		"LogLine_project_id_idx",
 		"LogLine_ts_idx",
 		"LogLine_line_trgm_idx",
 	} {
@@ -297,6 +298,9 @@ func (d *DB) MigrateLogLineToPartitioned(ctx context.Context, logger *slog.Logge
 	}
 	if _, err := d.ExecContext(ctx, `CREATE INDEX "LogLine_project_service_env_id_idx" ON "LogLine"("project","service","env","id" DESC)`); err != nil {
 		return fmt.Errorf("create idx project_service_env_id: %w", err)
+	}
+	if _, err := d.ExecContext(ctx, `CREATE INDEX "LogLine_project_id_idx" ON "LogLine"("project","id" DESC)`); err != nil {
+		return fmt.Errorf("create idx project_id: %w", err)
 	}
 	if _, err := d.ExecContext(ctx, `CREATE INDEX "LogLine_ts_idx" ON "LogLine"("ts")`); err != nil {
 		return fmt.Errorf("create idx ts: %w", err)

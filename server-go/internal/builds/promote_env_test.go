@@ -147,11 +147,16 @@ func TestFollowImage_MovesWorkersOfTheSameEnv(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "alpha-jobs", Namespace: "kuso"},
 		Spec:       kube.KusoServiceSpec{Project: "alpha", Runtime: "worker", FromService: "web"},
 	}
+	source := promoEnv("staging", "develop", "v2", "b1")
+	source.Spec.Image.Repository = "r"
 	s := fakeService(t, seedProject("alpha", "main", "https://github.com/example/alpha", 0), seedService("alpha", "web"),
 		typedSeed(kube.GVRServices, "KusoService", worker),
+		typedSeed(kube.GVREnvironments, "KusoEnvironment", source),
 		seedLabelledEnv("alpha", "jobs", "alpha-jobs-production", "production", "main"),
 		seedLabelledEnv("alpha", "jobs", "alpha-jobs-staging", "staging", "develop"))
-	s.FollowImage(ctx, promoEnv("staging", "develop", "t1", "b1"), kube.KusoImage{Repository: "r", Tag: "v2"}, "b1")
+	if err := s.FollowImage(ctx, source, kube.KusoImage{Repository: "r", Tag: "v2"}, "b1"); err != nil {
+		t.Fatal(err)
+	}
 	st, _ := s.Kube.GetKusoEnvironment(ctx, "kuso", "alpha-jobs-staging")
 	prod, _ := s.Kube.GetKusoEnvironment(ctx, "kuso", "alpha-jobs-production")
 	if st.Spec.Image == nil || st.Spec.Image.Tag != "v2" || st.Annotations[annPromotedBuild] != "b1" {

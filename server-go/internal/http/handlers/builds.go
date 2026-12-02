@@ -384,10 +384,12 @@ func (h *BuildsHandler) Rollback(w http.ResponseWriter, r *http.Request) {
 		Force: req.Force,
 		Actor: actorName(ctx),
 	})
-	if err != nil {
+	if err != nil && !errors.Is(err, builds.ErrFollowersBehind) {
 		h.fail(w, "rollback build", err)
 		return
 	}
+	// The environment rolled back either way: it is audited before saying
+	// what did not follow it.
 	if h.Audit != nil {
 		env := req.Env
 		if env == "" {
@@ -403,6 +405,10 @@ func (h *BuildsHandler) Rollback(w http.ResponseWriter, r *http.Request) {
 			Resource: "build",
 			Message:  fmt.Sprintf("rolled %s back to build %s (env CR %s, force=%v)", env, build, out.Name, req.Force),
 		})
+	}
+	if err != nil {
+		h.fail(w, "rollback build", err)
+		return
 	}
 	maskEnvIfNeeded(ctx, h.DB, project, out)
 	writeJSON(w, http.StatusOK, out)
@@ -851,6 +857,11 @@ func (h *BuildsHandler) fail(w http.ResponseWriter, op string, err error) {
 		// Pass the conflict message through so the UI can show
 		// "build already in flight" instead of a bare 409.
 		writeErr(w, http.StatusConflict, err.Error())
+	case errors.Is(err, builds.ErrFollowersBehind):
+		h.Logger.Warn("builds handler", "op", op, "err", err)
+		writeErr(w, http.StatusServiceUnavailable, builds.ErrFollowersBehind.Error())
+	case errors.Is(err, kube.ErrProjectDeleting):
+		writeErr(w, http.StatusConflict, kube.ErrProjectDeleting.Error())
 	default:
 		h.Logger.Error("builds handler", "op", op, "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal")

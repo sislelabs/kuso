@@ -315,7 +315,9 @@ func create[T any](ctx context.Context, c *Client, gvr schema.GroupVersionResour
 	if err != nil {
 		return nil, err
 	}
-	created, err := c.Dynamic.Resource(gvr).Namespace(namespace).Create(ctx, u, metav1.CreateOptions{})
+	created, err := c.guardCreate(ctx, gvr, namespace, u, func() (*unstructured.Unstructured, error) {
+		return c.Dynamic.Resource(gvr).Namespace(namespace).Create(ctx, u, metav1.CreateOptions{})
+	})
 	if err != nil {
 		return nil, fmt.Errorf("kube: create %s in %q: %w", gvr.Resource, namespace, err)
 	}
