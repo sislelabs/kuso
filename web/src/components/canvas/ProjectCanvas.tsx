@@ -1795,7 +1795,7 @@ function styleEdge(e: Edge, hot: Set<string>, ports: Map<string, EdgePorts>, box
   return {
     ...e,
     type: "routed",
-    data: { ...e.data, stepPosition: p?.stepPosition ?? 0.5, boxes },
+    data: { ...e.data, stepPosition: p?.stepPosition ?? 0.5, lane: p?.lane, boxes },
     sourceHandle: p?.sourceHandle,
     targetHandle: p?.targetHandle,
     animated: false,
