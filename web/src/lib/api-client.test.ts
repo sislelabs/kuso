@@ -1,5 +1,18 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api, ApiError, onApiWarning, type ApiWarning } from "./api-client";
+import { api, ApiError, isUnroutedEndpoint, onApiWarning, type ApiWarning } from "./api-client";
+
+describe("isUnroutedEndpoint", () => {
+  it("is the router's fallback, not a handler's 404", () => {
+    expect(isUnroutedEndpoint(new ApiError(404, { error: "no API route GET /api/x", code: "not_found" }, "404 Not Found"))).toBe(true);
+    expect(isUnroutedEndpoint(new ApiError(405, { error: "method PUT not allowed on /api/x" }, "405"))).toBe(true);
+    expect(isUnroutedEndpoint(new ApiError(404, "404 page not found", "404 Not Found"))).toBe(true);
+    expect(isUnroutedEndpoint(new ApiError(404, undefined, "404 Not Found"))).toBe(true);
+    expect(
+      isUnroutedEndpoint(new ApiError(404, { error: 'service ux5-app/web-staging has no environment "staging"', code: "not_found" }, "404")),
+    ).toBe(false);
+    expect(isUnroutedEndpoint(new ApiError(500, undefined, "500 Internal Server Error"))).toBe(false);
+  });
+});
 
 // ---------------------------------------------------------------------------
 // ApiError — tiered friendly-message extraction.

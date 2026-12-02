@@ -209,7 +209,9 @@ export function ProjectAccessPanel({ project }: { project: string }) {
         Override sets the role on <span className="text-[var(--text-secondary)]">this</span>{" "}
         project. &ldquo;inherit&rdquo; uses the grantee&apos;s instance role (viewer if they
         have none). Reading env values, opening a pod shell, the SQL browser, project export,
-        and triggering runs are admin-only regardless of override. A grant limited to some
+        and starting one-off runs (<code>kuso run</code>) are admin-only regardless of override.
+        An editor deploys, rolls back and restarts production, but changes its settings,
+        variables and domains only when Settings → Production access allows it. A grant limited to some
         environments applies its role only to them: production, service settings, domains,
         crons and shared secrets stay read-only. Instance admins are never limited.
       </p>

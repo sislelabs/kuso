@@ -15,6 +15,7 @@ import {
   type ServiceEnvForm,
 } from "@/features/projects";
 import { friendlyApiError } from "@/features/projects/names";
+import { useProductionGate } from "@/features/auth";
 import { cn, serviceShortName } from "@/lib/utils";
 import { isProductionResource } from "@/lib/env-group";
 
@@ -37,6 +38,8 @@ export function ServiceEnvironmentForm({
   const qc = useQueryClient();
   const addons = useAddons(project);
   const groups = useEnvGroups(project);
+  // The production rule: sharing production's addons needs the project admin role.
+  const productionGate = useProductionGate(project);
   const shorts = services.map((s) => serviceShortName(project, s.metadata.name));
   const [service, setService] = useState(shorts[0] ?? "");
   const [form, setForm] = useState<ServiceEnvForm>({
@@ -148,7 +151,12 @@ export function ServiceEnvironmentForm({
             <Pill active={!form.shareAddons} onClick={() => set({ shareAddons: false })}>
               own addons
             </Pill>
-            <Pill active={form.shareAddons} onClick={() => set({ shareAddons: true })}>
+            <Pill
+              active={form.shareAddons}
+              onClick={() => set({ shareAddons: true })}
+              disabled={!!productionGate}
+              title={productionGate ? "Sharing production's addons lets this environment change production's data, which needs the project admin role." : undefined}
+            >
               share production&apos;s
             </Pill>
           </div>
@@ -251,14 +259,28 @@ function Label({
   );
 }
 
-function Pill({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+function Pill({
+  active,
+  onClick,
+  children,
+  disabled,
+  title,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+  disabled?: boolean;
+  title?: string;
+}) {
   return (
     <button
       type="button"
       aria-pressed={active}
       onClick={onClick}
+      disabled={disabled}
+      title={title}
       className={cn(
-        "rounded-md border px-2 py-1 font-mono text-xs transition-colors",
+        "rounded-md border px-2 py-1 font-mono text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-50",
         active
           ? "border-[var(--accent)]/40 bg-[var(--accent-subtle)] text-[var(--text-primary)]"
           : "border-[var(--border-subtle)] text-[var(--text-tertiary)] hover:text-[var(--text-primary)]",

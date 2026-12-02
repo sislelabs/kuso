@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -259,8 +260,22 @@ func runManageCron(ctx context.Context, client *kusoclient.Client, args manageCr
 		return fmt.Sprintf("cron %s updated", args.Name), nil
 	case "run":
 		var run jobRun
-		if err := client.PostJSON(ctx, cronPath(args.Project, args.Service, args.Name, "run"), nil, &run); err != nil {
-			return "", fmt.Errorf("run cron: %w", err)
+		// Right after add the operator hasn't made the CronJob yet; the
+		// server says so with a 409 that a moment's wait clears.
+		for deadline := time.Now().Add(20 * waitPoll); ; {
+			err := client.PostJSON(ctx, cronPath(args.Project, args.Service, args.Name, "run"), nil, &run)
+			if err == nil {
+				break
+			}
+			var ae *kusoclient.APIError
+			if !errors.As(err, &ae) || ae.Status != 409 || !strings.Contains(ae.Body, "set up on the cluster yet") || time.Now().After(deadline) {
+				return "", fmt.Errorf("run cron: %w", err)
+			}
+			select {
+			case <-ctx.Done():
+				return "", fmt.Errorf("run cron: %w", ctx.Err())
+			case <-time.After(waitPoll):
+			}
 		}
 		return fmt.Sprintf("run %s started; follow it with list_crons (project=%s, service=%s, name=%s)", run.Name, args.Project, args.Service, args.Name), nil
 	case "delete":

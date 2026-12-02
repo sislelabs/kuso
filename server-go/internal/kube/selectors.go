@@ -23,6 +23,8 @@ const (
 	LabelProject = LabelPrefix + "project"
 	LabelService = LabelPrefix + "service"
 	LabelEnv     = LabelPrefix + "env"
+	// LabelReleaseEnv names the env CR a release-hook pod runs for.
+	LabelReleaseEnv = LabelPrefix + "release-env"
 )
 
 // LabelSelector builds a properly-formatted kube label selector

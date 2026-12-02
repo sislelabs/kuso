@@ -359,6 +359,8 @@ var (
 	serviceAddMinReplicas int
 	serviceAddMaxReplicas int
 	serviceAddNoBuild     bool
+	serviceAddWait        bool
+	serviceAddWaitTimeout time.Duration
 )
 
 var projectServiceCmd = &cobra.Command{
@@ -585,6 +587,28 @@ var runServiceAdd = func(cmd *cobra.Command, args []string) error {
 	if req.Release != nil {
 		fmt.Printf("  release hook: %s\n", shellArgv(req.Release.Command))
 	}
+	if !serviceAddWait {
+		return nil
+	}
+	return waitServiceAdded(args[0], args[1], created.FirstBuild)
+}
+
+// waitServiceAdded is service add --wait: the first build and its rollout,
+// or for a service that deploys without a build (an image), the rollout.
+func waitServiceAdded(project, service string, fb *serviceFirstBuild) error {
+	switch {
+	case fb != nil && fb.Skipped:
+		fmt.Println("nothing to wait for: the first build was skipped (--no-build)")
+		return nil
+	case fb != nil && fb.Triggered:
+		return waitBuild(project, service, "", false, serviceAddWaitTimeout)
+	case fb != nil:
+		return &rolloutError{state: "build_failed", msg: "the first build did not start: " + fb.Error}
+	}
+	if err := waitRollout(project, []string{service}, []string{"production"}, serviceAddWaitTimeout); err != nil {
+		return err
+	}
+	fmt.Println(rolloutDone(project, fmt.Sprintf("%s/%s (production) is serving", project, service)))
 	return nil
 }
 
@@ -2212,6 +2236,8 @@ func init() {
 	serviceAddCmd.Flags().BoolVar(&serviceSkipImageCheck, "skip-image-check", false, "don't ask the registry whether the image exists")
 	serviceAddCmd.Flags().IntVar(&serviceAddMinReplicas, "replicas", 0, "minimum replica count (HPA min). Defaults to 1; set 2+ for rolling-update gap-free + node-drain survival.")
 	serviceAddCmd.Flags().BoolVar(&serviceAddNoBuild, "no-build", false, "create the service without starting its first build (set env vars first, then kuso build trigger)")
+	serviceAddCmd.Flags().BoolVar(&serviceAddWait, "wait", false, "block until the first build is deployed and serving (an image service: until it serves); non-zero exit if it fails")
+	serviceAddCmd.Flags().DurationVar(&serviceAddWaitTimeout, "wait-timeout", 30*time.Minute, "with --wait, how long to wait")
 	serviceAddCmd.Flags().IntVar(&serviceAddMaxReplicas, "max-replicas", 0, "maximum replica count (HPA max). Defaults to 5, or --replicas value if higher.")
 	addServiceAddFieldFlags(serviceAddCmd)
 	projectServiceCmd.AddCommand(serviceDeleteCmd)
@@ -2323,6 +2349,8 @@ func init() {
 	serviceAddTopCmd.Flags().BoolVar(&serviceSkipImageCheck, "skip-image-check", false, "don't ask the registry whether the image exists")
 	serviceAddTopCmd.Flags().IntVar(&serviceAddMinReplicas, "replicas", 0, "minimum replica count (HPA min). Defaults to 1; set 2+ for rolling-update gap-free + node-drain survival.")
 	serviceAddTopCmd.Flags().BoolVar(&serviceAddNoBuild, "no-build", false, "create the service without starting its first build (set env vars first, then kuso build trigger)")
+	serviceAddTopCmd.Flags().BoolVar(&serviceAddWait, "wait", false, "block until the first build is deployed and serving (an image service: until it serves); non-zero exit if it fails")
+	serviceAddTopCmd.Flags().DurationVar(&serviceAddWaitTimeout, "wait-timeout", 30*time.Minute, "with --wait, how long to wait")
 	serviceAddTopCmd.Flags().IntVar(&serviceAddMaxReplicas, "max-replicas", 0, "maximum replica count (HPA max). Defaults to 5, or --replicas value if higher.")
 	addServiceAddFieldFlags(serviceAddTopCmd)
 	// Top-level alias `kuso service set` mirrors the long form. Cobra

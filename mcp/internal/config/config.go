@@ -24,6 +24,8 @@ type Config struct {
 
 	// ReadOnly disables tools that mutate state when true.
 	ReadOnly bool
+	// ReadOnlyReason says why, in every refusal; "" is the --read-only flag.
+	ReadOnlyReason string
 
 	// DeployOnly: the token may deploy and otherwise read, so only those
 	// tools are offered.

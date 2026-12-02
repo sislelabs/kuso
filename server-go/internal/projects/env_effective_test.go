@@ -115,3 +115,24 @@ func TestGetEnvForEnv_UnknownEnv(t *testing.T) {
 		t.Error("want not found, not production's list")
 	}
 }
+
+// A whole-project copy's service values are its environment's own, so the
+// copy's one env shows them; only a base service's production values are
+// withheld from its other environments.
+func TestGetEnvForEnv_CopyShowsItsOwnSharedValue(t *testing.T) {
+	t.Parallel()
+	svc := seedService("p", "web-staging", kube.KusoServiceSpec{EnvVars: []kube.KusoEnvVar{{Name: "PINNED", Value: "copy-shared"}}})
+	svc.obj.SetLabels(map[string]string{labelProject: "p", labelService: "web-staging", labelEnv: "staging"})
+	env := seedEnvWithVars("p", "web-staging", "staging", "main", "p-web-staging-production", kube.KusoEnvVar{Name: "PINNED", Value: "pinned"})
+	_ = unstructured.SetNestedSlice(env.obj.Object, []any{"PINNED"}, "spec", "envOverrides")
+	s := fakeServiceWithSecrets(t, nil, seedProject("p", kube.KusoProjectSpec{}), svc, env)
+	for _, addressed := range []struct{ service, env string }{{"web-staging", "staging"}, {"web-staging", "production"}, {"web", "staging"}} {
+		got, err := s.GetEnvForEnv(context.Background(), "p", addressed.service, addressed.env, true)
+		if err != nil {
+			t.Fatalf("%v: %v", addressed, err)
+		}
+		if len(got) != 1 || !got[0].EnvOnly || got[0].Value != "copy-shared" {
+			t.Errorf("%v: %+v, want PINNED marked with the copy's shared value", addressed, got)
+		}
+	}
+}

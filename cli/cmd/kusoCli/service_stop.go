@@ -124,6 +124,7 @@ func init() {
 	// projectServiceCmd is the package-level var defined in project.go.
 	projectServiceCmd.AddCommand(serviceStopCmd)
 	projectServiceCmd.AddCommand(serviceStartCmd)
+	addRolloutWait(serviceStartCmd, "")
 	serviceStopCmd.Flags().BoolVarP(&serviceStopYes, "yes", "y", false, "skip the confirmation prompt")
 
 	// projectCmd is the package-level var defined in project.go.

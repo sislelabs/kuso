@@ -1,4 +1,5 @@
 import { envGroupName, isProductionGroup } from "@/lib/env-group";
+import { ApiError } from "@/lib/api-client";
 import type { KusoEnvironment } from "@/types/projects";
 
 const SOURCE_SERVICE = "kuso.sislelabs.com/env-group-source-service";
@@ -23,4 +24,11 @@ export function promotableFrom(project: string, service: string, env?: KusoEnvir
   const source = env.metadata.annotations?.[SOURCE_SERVICE];
   const prefix = `${project}-`;
   return { service: source?.startsWith(prefix) ? source.slice(prefix.length) : service, from, tag };
+}
+
+// promotionNeedsForce: the server refused because the image may carry
+// build-time values the target does not use. Only a rebuild for the target
+// or a forced promotion (project admin) gets past it.
+export function promotionNeedsForce(e: unknown): boolean {
+  return e instanceof ApiError && e.status === 400 && /force the promotion/.test(e.message);
 }

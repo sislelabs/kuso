@@ -53,8 +53,10 @@ func rolloutVerdict(status map[string]any) string {
 	case "rollout_failing", "crashlooping", "stuck", "release_failed", "build_failed", "no_image":
 		return rolloutFailing
 	case "stopped":
-		// A volume backup stops the env and starts it again.
-		if strings.Contains(asString(status["stateDetail"]), "kuso starts it again") {
+		// A volume backup stops the env and starts it again. Older servers
+		// also said "scaled to 0 replicas" for a start the Deployment had
+		// not caught up with yet; a real stop says "kuso stop".
+		if d := asString(status["stateDetail"]); strings.Contains(d, "kuso starts it again") || d == "scaled to 0 replicas" {
 			return rolloutWaiting
 		}
 		return rolloutFailing
@@ -176,6 +178,23 @@ func waitRollout(project string, services, groups []string, timeout time.Duratio
 	return err
 }
 
+// rolloutDone is the line a successful wait ends with: served, unless an
+// env it waited for is asleep. Then nothing has run the change yet, so it
+// is not verified.
+func rolloutDone(project, served string) string {
+	var asleep []string
+	for _, r := range lastRollout {
+		if r.State == "sleeping" {
+			asleep = append(asleep, fmt.Sprintf("not verified: asleep. %s (%s) starts the change on its next request; nothing has run it yet.\n  check it now: kuso project service wake %s %s --env %s && kuso rollout wait %s %s --env %s",
+				r.Service, r.Environment, project, r.Service, r.Environment, project, r.Service, r.Environment))
+		}
+	}
+	if len(asleep) == 0 {
+		return served
+	}
+	return strings.Join(asleep, "\n")
+}
+
 // envMatches reports whether an env is one being waited for. With no env
 // named, a clone (web-staging for web) is not the service itself.
 func envMatches(svc, group, project string, services, groups []string) bool {
@@ -213,6 +232,21 @@ func rolloutLine(status map[string]any, verdict string) string {
 	return label
 }
 
+// failingRolloutHints are the commands for a failing rollout of svc in
+// group. Every one names the env: without --env they act on production.
+func failingRolloutHints(project, svc, group, runtime string) (look, back string) {
+	env := ""
+	if group != "" && group != "production" {
+		env = " --env " + group
+	}
+	look = fmt.Sprintf("kuso service crash %s %s%s", project, svc, env)
+	back = fmt.Sprintf("kuso build rollback %s %s --previous%s", project, svc, env)
+	if runtime == "image" {
+		back = fmt.Sprintf("kuso rollout revert %s %s%s", project, svc, env)
+	}
+	return look, back
+}
+
 func rolloutFailure(project, svc, group, runtime string, status map[string]any, now time.Time) error {
 	state := asString(status["state"])
 	if asString(status["applyError"]) != "" {
@@ -220,18 +254,11 @@ func rolloutFailure(project, svc, group, runtime string, status map[string]any, 
 	}
 	msg := fmt.Sprintf("%s/%s (%s) is not serving the new version. %s: %s", project, svc, group,
 		serviceStatusLabel(asString(status["state"])), rolloutReason(status, now))
-	env := ""
-	if group != "production" {
-		env = " --env " + group
-	}
 	switch state {
 	case "rollout_failing", "crashlooping", "stuck":
-		back := fmt.Sprintf("kuso build rollback %s %s --previous%s", project, svc, env)
-		if runtime == "image" {
-			back = fmt.Sprintf("kuso deploy image %s %s <earlier tag> --env %s", project, svc, group)
-		}
-		msg += fmt.Sprintf("\n  look:      kuso service crash %s %s%s\n  roll back: %s, or kuso revision undo %s %s for a config change",
-			project, svc, env, back, project, svc)
+		look, back := failingRolloutHints(project, svc, group, runtime)
+		msg += fmt.Sprintf("\n  look:      %s\n  roll back: %s, or kuso revision undo %s %s for a config change",
+			look, back, project, svc)
 	case "stopped":
 		msg += fmt.Sprintf("\n  start it: kuso project service start %s %s", project, svc)
 	}
@@ -277,7 +304,7 @@ func waitBuildServing(project, service, id, env string, timeout time.Duration) e
 	if err := waitRollout(project, []string{service}, groups, timeout); err != nil {
 		return err
 	}
-	fmt.Printf("build %s is serving on %s\n", id, strings.Join(groups, ", "))
+	fmt.Println(rolloutDone(project, fmt.Sprintf("build %s is serving on %s", id, strings.Join(groups, ", "))))
 	return nil
 }
 
@@ -314,7 +341,7 @@ func addRolloutWait(c *cobra.Command, envFlag string) {
 		if err := waitRollout(args[0], []string{args[1]}, []string{group}, timeout); err != nil {
 			return err
 		}
-		fmt.Printf("%s/%s (%s) is serving the change\n", args[0], args[1], group)
+		fmt.Println(rolloutDone(args[0], fmt.Sprintf("%s/%s (%s) is serving the change", args[0], args[1], group)))
 		return nil
 	}
 }
@@ -337,8 +364,9 @@ it waits for every service in the environment.
 
 Use it after any command that changes pods; 'build trigger --follow',
 'build wait' and the --wait flag on env set, service set, restart,
-rollback, undo and apply already include it. A sleeping service counts as
-done; a stopped one does not.`,
+rollback, undo and apply already include it. A sleeping service exits 0
+but says "not verified: asleep" (nothing has run the change yet); a stopped
+one fails.`,
 		Example: `  kuso rollout wait shop web
   kuso rollout wait shop web --env staging --timeout 5m
   kuso rollout wait shop`,
@@ -362,7 +390,7 @@ done; a stopped one does not.`,
 			if err != nil {
 				return err
 			}
-			fmt.Printf("%s (%s) is serving\n", what, group)
+			fmt.Println(rolloutDone(args[0], fmt.Sprintf("%s (%s) is serving", what, group)))
 			return nil
 		},
 	}

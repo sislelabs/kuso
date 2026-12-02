@@ -324,7 +324,7 @@ export function usePromoteImage(project: string, service: string) {
   const qc = useQueryClient();
   return useMutation({
     meta: selfHandledErrors,
-    mutationFn: (body: { from: string; to?: string }) => promoteImage(project, service, body),
+    mutationFn: (body: { from: string; to?: string; force?: boolean }) => promoteImage(project, service, body),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: serviceQueryKey(project, service) });
       qc.invalidateQueries({ queryKey: ["projects", project] });

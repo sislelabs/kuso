@@ -797,6 +797,9 @@ func (h *BuildsHandler) Create(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := buildsCtx(r)
 	defer cancel()
 	project, service := chi.URLParam(r, "project"), chi.URLParam(r, "service")
+	if req.Env != "" {
+		service, req.Env = h.Svc.EnvTarget(ctx, project, service, req.Env)
+	}
 	if !requireEnvScope(ctx, w, project, func(ctx context.Context) ([]string, error) {
 		return h.Svc.CreateTargets(ctx, project, service, req)
 	}) {

@@ -245,8 +245,11 @@ export function AddCronDialog({ project, open, onClose }: Props) {
                   <FieldError {...f.error("url")} />
                   <p id="cron-new-url-hint" className="mt-1 text-xs text-[var(--text-tertiary)]">
                     Cron fails on non-2xx. Add auth via the URL (token query
-                    string) or hit a sibling service via{" "}
-                    <code>${"{{ svc.URL }}/cron/..."}</code> at deploy time.
+                    string). To call a service of this project, use its
+                    in-cluster address:{" "}
+                    <code className="break-all">{`http://${project}-<service>-production/cron/...`}</code>.
+                    References like <code>{"${{ web.URL }}"}</code> aren&apos;t
+                    resolved here.
                   </p>
                 </div>
               )}

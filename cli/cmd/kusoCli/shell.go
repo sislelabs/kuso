@@ -205,11 +205,8 @@ func runKubectlShell(project, service string) error {
 		return fmt.Errorf("pod lookup: %w", err)
 	}
 	var info struct {
-		Namespace string `json:"namespace"`
-		Pods      []struct {
-			Name  string `json:"name"`
-			Ready bool   `json:"ready"`
-		} `json:"pods"`
+		Namespace string            `json:"namespace"`
+		Pods      []kubectlShellPod `json:"pods"`
 	}
 	if err := json.Unmarshal(resp.Body(), &info); err != nil {
 		return fmt.Errorf("decode pods: %w", err)
@@ -217,17 +214,7 @@ func runKubectlShell(project, service string) error {
 	if len(info.Pods) == 0 {
 		return fmt.Errorf("no pods running for %s/%s in env %s", project, service, shellEnv)
 	}
-	target := info.Pods[0].Name
-	for _, p := range info.Pods {
-		if shellPod != "" && p.Name == shellPod {
-			target = p.Name
-			break
-		}
-		if shellPod == "" && p.Ready {
-			target = p.Name
-			break
-		}
-	}
+	target := pickShellPod(info.Pods, shellPod)
 
 	kArgs := []string{"--context", shellContext, "-n", info.Namespace, "exec", "-it", target}
 	if shellContainer != "" {
@@ -240,6 +227,30 @@ func runKubectlShell(project, service string) error {
 	c.Stdout = os.Stdout
 	c.Stderr = os.Stderr
 	return c.Run()
+}
+
+type kubectlShellPod struct {
+	Name    string `json:"name"`
+	Ready   bool   `json:"ready"`
+	Current bool   `json:"current"`
+}
+
+// pickShellPod is the server's pickPod: the named pod, else a Ready pod of
+// the current ReplicaSet (an old one's pod stays Ready while it drains), else
+// any Ready pod, else the first.
+func pickShellPod(pods []kubectlShellPod, want string) string {
+	for _, match := range []func(kubectlShellPod) bool{
+		func(p kubectlShellPod) bool { return want != "" && p.Name == want },
+		func(p kubectlShellPod) bool { return want == "" && p.Ready && p.Current },
+		func(p kubectlShellPod) bool { return want == "" && p.Ready },
+	} {
+		for _, p := range pods {
+			if match(p) {
+				return p.Name
+			}
+		}
+	}
+	return pods[0].Name
 }
 
 func init() {

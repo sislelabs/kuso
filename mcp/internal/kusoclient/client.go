@@ -46,6 +46,16 @@ func (c *Client) URL() string { return c.cfg.URL }
 // ReadOnly reports whether mutating endpoints should be refused.
 func (c *Client) ReadOnly() bool { return c.cfg.ReadOnly }
 
+// ReadOnlyError refuses what, saying why this server only reads: the
+// --read-only flag, or (on the kuso server's /mcp) the token's scope.
+func (c *Client) ReadOnlyError(what string) error {
+	why := c.cfg.ReadOnlyReason
+	if why == "" {
+		why = "kuso-mcp is running in --read-only mode"
+	}
+	return fmt.Errorf("%s; %s is refused", why, what)
+}
+
 // APIError is returned when the kuso server replies with a non-2xx status.
 type APIError struct {
 	Status int
@@ -113,7 +123,7 @@ func (c *Client) GetJSONHeader(ctx context.Context, path string, out any) (http.
 // PostJSON issues a POST with a JSON body and decodes the JSON response.
 func (c *Client) PostJSON(ctx context.Context, path string, body, out any) error {
 	if c.cfg.ReadOnly {
-		return fmt.Errorf("kuso-mcp is in read-only mode; refusing %s %s", http.MethodPost, path)
+		return c.ReadOnlyError(http.MethodPost + " " + path)
 	}
 	return c.doJSON(ctx, http.MethodPost, path, body, out)
 }
@@ -122,7 +132,7 @@ func (c *Client) PostJSON(ctx context.Context, path string, body, out any) error
 // server's X-Kuso-Warning header: a write that landed, with a caveat.
 func (c *Client) PostWithWarning(ctx context.Context, path string, body any) (string, error) {
 	if c.cfg.ReadOnly {
-		return "", fmt.Errorf("kuso-mcp is in read-only mode; refusing %s %s", http.MethodPost, path)
+		return "", c.ReadOnlyError(http.MethodPost + " " + path)
 	}
 	h, err := c.do(ctx, http.MethodPost, path, body, nil)
 	if err != nil {
@@ -139,7 +149,7 @@ func (c *Client) PostWithWarning(ctx context.Context, path string, body any) (st
 // read-only refusal.
 func (c *Client) PostRaw(ctx context.Context, path, contentType string, body []byte, readOnlyOk bool, out any) error {
 	if c.cfg.ReadOnly && !readOnlyOk {
-		return fmt.Errorf("kuso-mcp is in read-only mode; refusing %s %s", http.MethodPost, path)
+		return c.ReadOnlyError(http.MethodPost + " " + path)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.cfg.URL+path, strings.NewReader(string(body)))
 	if err != nil {
@@ -178,7 +188,7 @@ func (c *Client) DeleteJSON(ctx context.Context, path string) error {
 // X-Kuso-Warning header: a non-fatal problem on a delete that landed.
 func (c *Client) DeleteWithWarning(ctx context.Context, path string) (string, error) {
 	if c.cfg.ReadOnly {
-		return "", fmt.Errorf("kuso-mcp is in read-only mode; refusing %s %s", http.MethodDelete, path)
+		return "", c.ReadOnlyError(http.MethodDelete + " " + path)
 	}
 	h, err := c.do(ctx, http.MethodDelete, path, nil, nil)
 	if err != nil {
@@ -190,7 +200,7 @@ func (c *Client) DeleteWithWarning(ctx context.Context, path string) (string, er
 // PutJSON issues a PUT with a JSON body. Refused in read-only mode.
 func (c *Client) PutJSON(ctx context.Context, path string, body, out any) error {
 	if c.cfg.ReadOnly {
-		return fmt.Errorf("kuso-mcp is in read-only mode; refusing %s %s", http.MethodPut, path)
+		return c.ReadOnlyError(http.MethodPut + " " + path)
 	}
 	return c.doJSON(ctx, http.MethodPut, path, body, out)
 }
@@ -198,7 +208,7 @@ func (c *Client) PutJSON(ctx context.Context, path string, body, out any) error 
 // PatchJSON issues a PATCH with a JSON body. Refused in read-only mode.
 func (c *Client) PatchJSON(ctx context.Context, path string, body, out any) error {
 	if c.cfg.ReadOnly {
-		return fmt.Errorf("kuso-mcp is in read-only mode; refusing %s %s", http.MethodPatch, path)
+		return c.ReadOnlyError(http.MethodPatch + " " + path)
 	}
 	return c.doJSON(ctx, http.MethodPatch, path, body, out)
 }

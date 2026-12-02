@@ -18,10 +18,12 @@ import (
 	"log"
 	"os"
 	"runtime/debug"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/sislelabs/kuso/mcp/internal/config"
+	"github.com/sislelabs/kuso/mcp/internal/kusoclient"
 )
 
 const serverName = "kuso-mcp"
@@ -62,6 +64,28 @@ func resolveVersion(stamped string, bi *debug.BuildInfo) string {
 	return "dev-" + rev + dirty
 }
 
+// applyTokenScope offers a scoped token only the tools it may use, as the
+// server's /mcp does: a read token listed all 39 tools and learned its
+// scope from a 403. A session that can't be read changes nothing.
+func applyTokenScope(ctx context.Context, cfg *config.Config) {
+	var sess struct {
+		Scope *struct {
+			Access string `json:"access"`
+		} `json:"scope"`
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if err := kusoclient.New(cfg).GetJSON(ctx, "/api/auth/session", &sess); err != nil || sess.Scope == nil {
+		return
+	}
+	switch sess.Scope.Access {
+	case "read":
+		cfg.ReadOnly, cfg.ReadOnlyReason = true, "this API token's scope is read-only"
+	case "deploy":
+		cfg.DeployOnly = true
+	}
+}
+
 func buildVersion() string {
 	bi, _ := debug.ReadBuildInfo()
 	return resolveVersion(serverVersion, bi)
@@ -95,6 +119,7 @@ func main() {
 		os.Exit(1)
 	}
 	cfg.ReadOnly = *readOnly
+	applyTokenScope(context.Background(), cfg)
 	if err := newServer(cfg).Run(context.Background(), &mcp.StdioTransport{}); err != nil {
 		log.Fatalf("kuso-mcp: server failed: %v", err)
 	}

@@ -175,36 +175,43 @@ none is running.`,
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
-		project, service := args[0], args[1]
 		id := ""
 		if len(args) == 3 {
 			id = args[2]
-		} else {
-			resp, err := api.ListBuilds(project, service)
-			if _, verr := pollVerdict("list builds", resp, err); verr != nil {
-				return verr
-			}
-			var items []buildSummaryRow
-			if err := json.Unmarshal(resp.Body(), &items); err != nil {
-				return fmt.Errorf("decode builds: %w", err)
-			}
-			b, ok := pickBuildToWait(items)
-			if !ok {
-				return fmt.Errorf("%s/%s has no builds", project, service)
-			}
-			id = b.ID
 		}
-		fmt.Printf("waiting on build %s\n", id)
-		status, err := pollBuildToTerminal(project, service, id, buildWaitTimeout)
-		if err != nil {
-			return err
-		}
-		fmt.Printf("build %s %s\n", id, status)
-		if buildSkipRollout || status != "succeeded" {
-			return nil
-		}
-		return waitBuildServing(project, service, id, "", buildWaitTimeout)
+		return waitBuild(args[0], args[1], id, buildSkipRollout, buildWaitTimeout)
 	},
+}
+
+// waitBuild is `build wait`: the build id, or with none the newest
+// unfinished build (else the newest), until it is built and, unless
+// skipRollout, served.
+func waitBuild(project, service, id string, skipRollout bool, timeout time.Duration) error {
+	if id == "" {
+		resp, err := api.ListBuilds(project, service)
+		if _, verr := pollVerdict("list builds", resp, err); verr != nil {
+			return verr
+		}
+		var items []buildSummaryRow
+		if err := json.Unmarshal(resp.Body(), &items); err != nil {
+			return fmt.Errorf("decode builds: %w", err)
+		}
+		b, ok := pickBuildToWait(items)
+		if !ok {
+			return fmt.Errorf("%s/%s has no builds", project, service)
+		}
+		id = b.ID
+	}
+	fmt.Printf("waiting on build %s\n", id)
+	status, err := pollBuildToTerminal(project, service, id, timeout)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("build %s %s\n", id, status)
+	if skipRollout || status != "succeeded" {
+		return nil
+	}
+	return waitBuildServing(project, service, id, "", timeout)
 }
 
 var buildTriggerCmd = &cobra.Command{
@@ -752,13 +759,15 @@ confirmation; pass --yes to skip it.`,
 	addRolloutWait(rollbackCmd, "env")
 	buildCmd.AddCommand(rollbackCmd)
 
+	var retryFollow bool
+	var retryTimeout time.Duration
 	retryReleaseCmd := &cobra.Command{
 		Use:   "retry-release <project> <service> <build>",
 		Short: "Re-run a release-failed build's release hook and promote it on success",
 		Long: `Re-run the release hook (migration) of a build whose image built fine
 but whose release hook failed. On success the image is promoted exactly
-as a fresh green build would be. Follow the outcome with
-'kuso build list'.`,
+as a fresh green build would be. --follow waits for the hook and the
+rollout.`,
 		Args: cobra.ExactArgs(3),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if api == nil {
@@ -773,9 +782,16 @@ as a fresh green build would be. Follow the outcome with
 			}
 			_ = json.Unmarshal(resp.Body(), &out)
 			fmt.Printf("release hook of %s queued for retry (job %s)\n", args[2], out.Job)
-			return nil
+			if !retryFollow {
+				return nil
+			}
+			// The retry sets the build running before it answers, so the
+			// wait can't read the old release-failed state.
+			return waitBuild(args[0], args[1], args[2], false, retryTimeout)
 		},
 	}
+	retryReleaseCmd.Flags().BoolVarP(&retryFollow, "follow", "f", false, "wait for the release hook and the rollout; non-zero exit if either fails")
+	retryReleaseCmd.Flags().DurationVar(&retryTimeout, "timeout", 30*time.Minute, "with --follow, how long to wait")
 	buildCmd.AddCommand(retryReleaseCmd)
 
 	cancelCmd := &cobra.Command{

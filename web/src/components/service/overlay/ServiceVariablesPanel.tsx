@@ -48,9 +48,11 @@ function VariablesPanelBody({ project, service, env, highlight }: PanelProps & {
     }
     return Array.from(names).sort((a, b) => (a === "production" ? -1 : b === "production" ? 1 : a.localeCompare(b)));
   }, [envs.data, project, service]);
-  // The per-environment write addresses the env by name; a preview's env is
-  // named after its PR, not its group.
-  const hasOwnEnv = (envs.data ?? []).some((e) => e.metadata.name === `${project}-${service}-${env}`);
+  // The per-environment write resolves the env the server's way, by group
+  // label: a preview's CR is named after its PR, not its group.
+  const hasOwnEnv = (envs.data ?? []).some(
+    (e) => (e.spec.service === service || e.spec.service === `${project}-${service}`) && envGroupName(e) === env,
+  );
   const restartImpact = useMemo(
     () => (envs.data ? restartImpactFromEnvs(envs.data, project, service, envGroupName) : undefined),
     [envs.data, project, service],

@@ -101,6 +101,7 @@ func Register(server *mcp.Server, cfg *config.Config) {
 	registerRequests(server, client)
 	registerVolumes(server, client)
 	registerRelease(server, client)
+	server.AddReceivingMiddleware(argHints())
 
 	switch {
 	case cfg.ReadOnly:

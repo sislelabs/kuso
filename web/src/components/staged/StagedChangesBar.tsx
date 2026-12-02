@@ -178,18 +178,19 @@ export function StagedChangesBar({
                 {failed && <span className="text-[var(--error)]"> · some failed</span>}
               </span>
             </span>
-            {canWrite ? (
-              <div className="flex items-center gap-1.5">
-                <Button variant="ghost" size="sm" onClick={() => setConfirmDiscard(true)}>
-                  Discard all
-                </Button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {!canWrite && <span className="text-xs text-[var(--text-secondary)]">{gate ?? "Read-only for your role"}</span>}
+              {/* Discard needs no role: a change that can't be deployed must
+                  still be droppable, or it sits in the bar on every page. */}
+              <Button variant="ghost" size="sm" onClick={() => setConfirmDiscard(true)}>
+                Discard all
+              </Button>
+              {canWrite && (
                 <Button size="sm" onClick={() => setReviewOpen(true)} title="Review and deploy (⌘⇧↵)">
                   Review and deploy
                 </Button>
-              </div>
-            ) : (
-              <span className="text-xs text-[var(--text-secondary)]">{gate ?? "Read-only for your role"}</span>
-            )}
+              )}
+            </div>
           </div>
         </div>
       )}

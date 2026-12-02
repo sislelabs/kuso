@@ -59,7 +59,7 @@ export {
   storageClassOptions,
 } from "./api";
 export { buildBlock, type BuildBlock } from "./buildBlock";
-export { promotableFrom } from "./promote";
+export { promotableFrom, promotionNeedsForce } from "./promote";
 export { buildTriggerMessage } from "./buildTrigger";
 export {
   pickRollbackTarget,

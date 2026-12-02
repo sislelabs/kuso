@@ -73,7 +73,7 @@ func registerUndo(server *mcp.Server, client *kusoclient.Client) {
 		Description: "Take back a service's newest settings or variable change (port, command, scale, health check, image, domains, addon subscriptions, variables, secrets): the values it replaced are put back, secrets included, and every environment rolls. For a bad build use rollback. Call it without confirm to see which change it would undo. REQUIRES confirm=true.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args undoArgs) (*mcp.CallToolResult, struct{}, error) {
 		if client.ReadOnly() {
-			return nil, struct{}{}, errors.New("kuso-mcp is running in --read-only mode; undo is refused")
+			return nil, struct{}{}, client.ReadOnlyError("undo")
 		}
 		if args.Project == "" || args.Service == "" {
 			return nil, struct{}{}, errors.New("project and service are required")

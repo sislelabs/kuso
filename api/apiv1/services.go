@@ -280,6 +280,10 @@ type SetEnvVarRequest struct {
 	// is set, Value is the value and SecretRef/SecretValue are ignored.
 	// Omitted (false) → the legacy explicit three-form contract, unchanged.
 	Auto bool `json:"auto,omitempty"`
+	// Force sets the value although the service takes the same name from
+	// a shared secret (env share), which it then replaces. Without it
+	// that write is refused with 409 code "shadowed".
+	Force bool `json:"force,omitempty"`
 }
 
 // SecretRefBody is the shape valueFrom.secretKeyRef takes in the
