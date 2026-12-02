@@ -56,7 +56,7 @@ kuso mcp --http 127.0.0.1:8765                # streamable HTTP at /mcp; callers
 
 The endpoint at `<instance>/mcp` takes an API token as a bearer token (never a cookie) and acts with exactly that token's scope: a `read` token only reads, `deploy` or `full` limited to projects or environments can change things there, and an unscoped token only reads. 240 requests a minute per token; `?readonly=1` refuses writes whatever the token allows; `KUSO_MCP_HTTP=off` on the server turns it off.
 
-Credentials: `KUSO_URL` + `KUSO_TOKEN` win when set, for the CLI and for kuso-mcp; otherwise both use `~/.kuso`. Give an agent a scoped token: `kuso token create --name mcp --access read`, or `--access deploy --project shop`. A `read` or `deploy` token is refused by `get_env`, `sql_query`, `set_env`, `run` and config plan/apply.
+Credentials: `KUSO_URL` + `KUSO_TOKEN` win when set, for the CLI and for kuso-mcp; otherwise both use `~/.kuso`. Give an agent a scoped token: `kuso token create --name mcp --access read`, or `--access deploy --project shop`. A `read` or `deploy` token is refused by `get_env`, `sql_query`, `set_env`, `run` and config plan/apply. A token never has more than its owner: an editor's token gets 403 on `run` and `sql_query` in every environment.
 
 ## JSON output and errors
 

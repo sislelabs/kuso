@@ -198,7 +198,7 @@ func (h *RunsHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !callerCanReadSecrets(ctx, h.DB, project) {
-		writeErr(w, http.StatusForbidden, "forbidden: triggering a run requires the admin role")
+		refuseAdminOnly(ctx, w, "triggering a run")
 		return
 	}
 	if claims, ok := auth.ClaimsFromContext(ctx); ok && claims != nil {

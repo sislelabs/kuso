@@ -62,11 +62,13 @@ users or the instance.
 
 --env limits the token to environments with that name ("staging",
 "preview-pr-7"), or to every one but production with "non-production".
-It may build, restart, roll back, run commands, set variables and read
-logs there, and see the project's status. Anything that could change
-production, or that isn't about one environment, is refused: service
-settings, domains, addons, creating or deleting environments, the shell,
-and builds of a branch production deploys.`,
+There it may build, restart, roll back, set variables, read logs and see
+the project's status. One-off runs ("kuso run") and SQL need its owner to
+be a project admin: an editor's token can't do them, in any environment.
+Anything that could change production, or that isn't about one
+environment, is refused: service settings, domains, addons, creating or
+deleting environments, the shell, and builds of a branch production
+deploys.`,
 	Example: `  kuso token create --name 'github-actions' --access deploy --project shop
   kuso token create --name agent --project shop --env staging
   kuso token create --name agent --access read
