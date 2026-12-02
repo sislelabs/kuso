@@ -613,6 +613,7 @@ func init() {
 	buildCmd.AddCommand(buildWaitCmd)
 	buildWaitCmd.Flags().DurationVar(&buildWaitTimeout, "timeout", 20*time.Minute, "how long to wait for the build, and again for its rollout")
 	buildWaitCmd.Flags().BoolVar(&buildSkipRollout, "no-rollout", false, "stop when the build finishes instead of when its pods serve it")
+	buildWaitCmd.Flags().BoolVar(&noVerify, "no-verify", false, "stop when its pods serve it, without waiting for the deploy check's verdict")
 	buildTriggerCmd.Flags().StringVar(&buildTriggerBranch, "branch", "", "branch to build (default: project default branch)")
 	buildTriggerCmd.Flags().StringVar(&buildTriggerRef, "ref", "", "full 40-character commit SHA to build (use --branch for a branch head)")
 	buildTriggerCmd.Flags().BoolVar(&buildTriggerDryRun, "dry-run", false, "print what would build without creating a build")
@@ -620,6 +621,7 @@ func init() {
 	buildTriggerCmd.Flags().BoolVarP(&buildTriggerFollow, "follow", "f", false, "block until the build is built, deployed and serving; non-zero exit when it or its pods fail")
 	buildTriggerCmd.Flags().DurationVar(&buildWaitTimeout, "timeout", 20*time.Minute, "with --follow, how long to wait for the build, and again for its rollout")
 	buildTriggerCmd.Flags().BoolVar(&buildSkipRollout, "no-rollout", false, "with --follow, stop when the build finishes")
+	buildTriggerCmd.Flags().BoolVar(&noVerify, "no-verify", false, "with --follow, stop when it serves, without waiting for the deploy check's verdict")
 	buildTriggerCmd.Flags().StringVar(&buildTriggerEnv, "env", "", "build for this environment (staging, preview-pr-N): uses its branch and its build-time env vars")
 
 	buildCmd.AddCommand(buildListCmd)
@@ -847,6 +849,7 @@ rollout.`,
 	redeployCmd.Flags().BoolVarP(&buildTriggerFollow, "follow", "f", false, "block until the build is built, deployed and serving; non-zero exit when it or its pods fail")
 	redeployCmd.Flags().DurationVar(&buildWaitTimeout, "timeout", 20*time.Minute, "with --follow, how long to wait for the build, and again for its rollout")
 	redeployCmd.Flags().BoolVar(&buildSkipRollout, "no-rollout", false, "with --follow, stop when the build finishes")
+	redeployCmd.Flags().BoolVar(&noVerify, "no-verify", false, "with --follow, stop when it serves, without waiting for the deploy check's verdict")
 	redeployCmd.Flags().StringVar(&buildTriggerEnv, "env", "", "build for this environment (staging, preview-pr-N): uses its branch and its build-time env vars")
 	rootCmd.AddCommand(redeployCmd)
 }

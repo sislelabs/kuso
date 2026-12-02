@@ -59,7 +59,12 @@ var buildWhyCmd = &cobra.Command{
 	Long: `Fetch a service's builds and explain a failed one: a classified summary
 plus the suggested remediation, including a copy-pasteable fix. With no
 buildId it explains a rollout whose pods are failing, else the most recent
-failed or release-failed build; pass a buildId to explain a specific one.`,
+failed or release-failed build, else a deploy the deploy check found
+regressed; pass a buildId to explain a specific one.
+
+It ends with a fix brief: what changed between the last good build and
+this one (commits and files, variables by name, image, addon image
+updates, nodes) and the one thing to do next.`,
 	Example: `  kuso build why analiz api
   kuso build why analiz api build-abc123`,
 	Args: cobra.RangeArgs(2, 3),
@@ -89,14 +94,16 @@ failed or release-failed build; pass a buildId to explain a specific one.`,
 				return err
 			}
 			if len(bad) > 0 {
+				brief := fetchFixBrief(project, service, bad[0].Environment, "")
 				if outputFormat == "json" {
-					return jsonOut(map[string]any{"status": "rollout_failing", "rollouts": bad})
+					return jsonOut(map[string]any{"status": "rollout_failing", "rollouts": bad, "fixBrief": brief})
 				}
 				for _, r := range bad {
 					look, back := failingRolloutHints(project, service, r.Environment, r.runtime)
 					fmt.Printf("the last build deployed, but %s (%s) does not serve it. %s: %s\n  why its pods fail: %s\n  roll back:         %s\n",
 						service, r.Environment, r.State, r.Reason, look, back)
 				}
+				printFixBrief(brief)
 				return nil
 			}
 		}
@@ -123,6 +130,15 @@ failed or release-failed build; pass a buildId to explain a specific one.`,
 				}
 			}
 			if target == nil {
+				// A deploy that serves but regressed has no failed build either.
+				if brief := fetchFixBrief(project, service, buildWhyEnv, ""); brief != nil && brief.Status == "failing" {
+					if outputFormat == "json" {
+						return jsonOut(map[string]any{"status": "regressed", "fixBrief": brief})
+					}
+					fmt.Println(brief.Problem)
+					printFixBrief(brief)
+					return nil
+				}
 				// Nothing failed is a successful answer, not an error.
 				if outputFormat == "json" {
 					return jsonOut(map[string]any{"status": "ok", "message": "no failed builds and no failing rollout"})
@@ -132,9 +148,11 @@ failed or release-failed build; pass a buildId to explain a specific one.`,
 			}
 		}
 
+		brief := fetchFixBrief(project, service, buildWhyEnv, target.ID)
 		if outputFormat == "json" {
-			return jsonOut(target)
+			return jsonOut(buildWhyResult{buildWhyRow: *target, FixBrief: brief})
 		}
+		defer printFixBrief(brief)
 
 		fmt.Printf("build %s (%s)\n", target.ID, target.Status)
 		if fc := target.FailureClass; fc != nil {
@@ -236,5 +254,6 @@ func isFailedStatus(s string) bool {
 
 func init() {
 	buildWhyCmd.Flags().StringVarP(&outputFormat, "output", "o", "table", "output format [table, json]")
+	buildWhyCmd.Flags().StringVar(&buildWhyEnv, "env", "", "environment the brief compares in (default production)")
 	buildCmd.AddCommand(buildWhyCmd)
 }
