@@ -46,6 +46,19 @@ spec:
         - name: mysql
           image: {{ include "kusoaddon.image" (list $ (printf "mysql:%s" $version)) }}
           {{- include "kusoaddon.containerSecurityContext" . | nindent 10 }}
+          {{- /* With binary logging on (the 8.x default) the app user could
+                 not create a trigger at all, and a row past the 64M default
+                 max_allowed_packet could be written in pieces but never
+                 restored. An addon created before this keeps running
+                 without them: adding them would restart its database. Its
+                 restores sign in as the admin, which needs neither. */}}
+          {{- $liveArgs := list }}
+          {{- if $existingSts }}
+          {{- $liveArgs = (index $existingSts.spec.template.spec.containers 0).args | default list }}
+          {{- end }}
+          {{- if or (not $existingSts) $liveArgs }}
+          args: ["--log-bin-trust-function-creators=1", "--max-allowed-packet=1G"]
+          {{- end }}
           ports:
             - name: mysql
               containerPort: 3306
