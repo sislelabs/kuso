@@ -41,7 +41,7 @@ func TestDispatch_PRClosed_ReclaimsPreviewVolumePVCs(t *testing.T) {
 	body := []byte(`{
 		"action": "closed",
 		"number": 42,
-		"pull_request": {"head": {"ref": "feat/x", "sha": "abc"}, "state": "closed"},
+		"pull_request": {"author_association": "OWNER", "head": {"ref": "feat/x", "sha": "abc"}, "state": "closed"},
 		"repository": {"full_name": "example/alpha"}
 	}`)
 	if err := d.Dispatch(ctx, "pull_request", body); err != nil {

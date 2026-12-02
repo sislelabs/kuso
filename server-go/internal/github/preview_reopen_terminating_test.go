@@ -14,6 +14,7 @@ const reopenPR42 = `{
 	"action": "reopened",
 	"number": 42,
 	"pull_request": {
+		"author_association": "OWNER",
 		"head": {"ref": "feat/x", "sha": "abcdef0123456789abcdef0123456789abcdef01"},
 		"base": {"ref": "main"},
 		"state": "open"

@@ -32,6 +32,7 @@ func TestDispatch_PROpened_ServiceGetFailureFailsClosed(t *testing.T) {
 		"action": "opened",
 		"number": 43,
 		"pull_request": {
+			"author_association": "OWNER",
 			"head": {"ref": "feat/y", "sha": "abcdef0123456789abcdef0123456789abcdef02"},
 			"base": {"ref": "main"},
 			"state": "open"
@@ -80,6 +81,7 @@ func TestDispatch_PROpened_CloneFailureFailsClosed(t *testing.T) {
 		"action": "opened",
 		"number": 42,
 		"pull_request": {
+			"author_association": "OWNER",
 			"head": {"ref": "feat/x", "sha": "abcdef0123456789abcdef0123456789abcdef01"},
 			"base": {"ref": "main"},
 			"state": "open"

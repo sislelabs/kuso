@@ -60,6 +60,9 @@ type Dispatcher struct {
 	// replace the source's in envFromSecrets. nil = previews share
 	// production addons (riskier; prefer wiring this).
 	PreviewDB PreviewDB
+	// WriteAccess reports whether login may push to owner/repo. nil asks
+	// GitHub through Client.
+	WriteAccess func(ctx context.Context, installationID int64, owner, repo, login string) (bool, error)
 	// Notifier receives a failure event when a preview is refused (for
 	// example its database clone failed). nil = log only.
 	Notifier builds.EventEmitter
@@ -251,33 +254,29 @@ type prEvent struct {
 		} `json:"labels"`
 		// AuthorAssociation is GitHub's relationship of the PR author to
 		// the base repo: OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR, NONE, …
-		// Only the first three imply write-level trust; the rest are
-		// untrusted outsiders for the purpose of running code with prod
-		// secrets. See isForkPR / authorIsTrusted.
+		// Only OWNER implies write access; MEMBER and COLLABORATOR may
+		// (authorMayWrite asks GitHub); the rest are untrusted outsiders
+		// for the purpose of running code with prod secrets.
 		AuthorAssociation string `json:"author_association"`
 	} `json:"pull_request"`
 	Repository struct {
 		FullName string `json:"full_name"`
 	} `json:"repository"`
+	Installation struct {
+		ID int64 `json:"id"`
+	} `json:"installation"`
 }
 
-// isForkPR reports whether the PR's head branch lives in a different
-// repo than the base — i.e. it comes from a fork. GitHub always
-// populates head.repo.full_name for same-repo AND fork PRs on the
-// opened/reopened/synchronize events this gate runs on (it only nulls
-// head.repo for the rare deleted-fork case, which cannot occur on those
-// deploy actions). So a present head.repo that differs from the base is
-// the positive signal for a fork; an absent head.repo means the payload
-// carries no fork provenance and is treated as same-repo (not a fork)
-// rather than blocking a legitimate same-repo PR on a under-specified
-// event. A same-repo PR has head.repo.full_name == base.repo.full_name
-// == the webhook's repository.full_name.
+// isForkPR reports whether the PR's head branch may live in a different
+// repo than the base — i.e. it comes from a fork. A same-repo PR has
+// head.repo.full_name == base.repo.full_name == the webhook's
+// repository.full_name. GitHub nulls head.repo when the fork was deleted,
+// and that can't be told from a fork, so it counts as one: a trusted
+// author's PR still deploys.
 func isForkPR(pr *prEvent) bool {
 	head := pr.PullRequest.Head.Repo.FullName
 	if head == "" {
-		// No head-repo provenance in the payload → not a positive fork
-		// signal. Real same-repo PRs on deploy events always carry it.
-		return false
+		return true
 	}
 	base := pr.PullRequest.Base.Repo.FullName
 	if base == "" {
@@ -286,18 +285,42 @@ func isForkPR(pr *prEvent) bool {
 	return !strings.EqualFold(head, base)
 }
 
-// authorIsTrusted reports whether the PR author has write-level
-// association with the base repo. Only OWNER/MEMBER/COLLABORATOR are
-// trusted to run build + seed code against production secrets; every
-// other association (CONTRIBUTOR, FIRST_TIME_CONTRIBUTOR, NONE, "") is
-// an untrusted outsider.
-func authorIsTrusted(pr *prEvent) bool {
+// authorMayWrite reports whether the PR author may push to the base repo,
+// and so may run build + seed code against production secrets anyway.
+// OWNER may. MEMBER and COLLABORATOR also cover org members and
+// collaborators with read access only, so GitHub is asked; a failed
+// lookup counts as no. Every other association is an outsider.
+// installationID is the project's, for an event that doesn't carry one.
+func (d *Dispatcher) authorMayWrite(ctx context.Context, pr *prEvent, installationID int64) bool {
 	switch strings.ToUpper(pr.PullRequest.AuthorAssociation) {
-	case "OWNER", "MEMBER", "COLLABORATOR":
+	case "OWNER":
 		return true
+	case "MEMBER", "COLLABORATOR":
 	default:
 		return false
 	}
+	check := d.WriteAccess
+	if check == nil && d.Client != nil {
+		check = d.Client.HasWriteAccess
+	}
+	base := pr.PullRequest.Base.Repo.FullName
+	if base == "" {
+		base = pr.Repository.FullName
+	}
+	owner, repo, ok := strings.Cut(base, "/")
+	login := pr.PullRequest.User.Login
+	if check == nil || !ok || login == "" {
+		return false
+	}
+	if pr.Installation.ID != 0 {
+		installationID = pr.Installation.ID
+	}
+	can, err := check(ctx, installationID, owner, repo, login)
+	if err != nil {
+		d.Logger.Warn("preview: author permission lookup failed; treating the author as an outsider", "repo", base, "author", login, "err", err)
+		return false
+	}
+	return can
 }
 
 type installationEvent struct {
@@ -665,11 +688,15 @@ func (d *Dispatcher) onPullRequest(ctx context.Context, body []byte) error {
 			// opened by an untrusted author that is arbitrary code
 			// execution in-cluster with production credentials. Only
 			// auto-deploy when the PR is same-repo OR the author has
-			// write-level association, unless the project has explicitly
-			// opted into fork previews. Skipping is per-project so a
-			// multi-repo project's trusted PRs are unaffected.
-			if isForkPR(&pr) && !authorIsTrusted(&pr) &&
-				!(proj.Spec.Previews != nil && proj.Spec.Previews.AllowForkPreviews) {
+			// write access, unless the project has explicitly opted into
+			// fork previews. Skipping is per-project so a multi-repo
+			// project's trusted PRs are unaffected.
+			var projInstallation int64
+			if proj.Spec.GitHub != nil {
+				projInstallation = proj.Spec.GitHub.InstallationID
+			}
+			if isForkPR(&pr) && !(proj.Spec.Previews != nil && proj.Spec.Previews.AllowForkPreviews) &&
+				!d.authorMayWrite(ctx, &pr, projInstallation) {
 				d.Logger.Warn("preview skipped: untrusted fork PR (set previews.allowForkPreviews to override)",
 					"project", proj.Name, "pr", pr.Number,
 					"headRepo", pr.PullRequest.Head.Repo.FullName,
