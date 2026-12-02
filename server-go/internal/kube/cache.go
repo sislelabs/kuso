@@ -787,6 +787,44 @@ func (c *Cache) SecretExists(namespace, name string) (exists, ok bool) {
 	return err == nil, true
 }
 
+// ObjectNames is "namespace/name" of every Deployment, or every Secret
+// that isn't a helm release, the informers hold. False for any other kind
+// and before they have synced.
+func (c *Cache) ObjectNames(gvr schema.GroupVersionResource) (map[string]bool, bool) {
+	if c == nil {
+		return nil, false
+	}
+	var objs []metav1.Object
+	switch gvr {
+	case appsv1.SchemeGroupVersion.WithResource("deployments"):
+		if c.depLister == nil || c.depSynced == nil || !c.depSynced() {
+			return nil, false
+		}
+		list, err := c.depLister.List(labels.Everything())
+		if err != nil {
+			return nil, false
+		}
+		for _, d := range list {
+			objs = append(objs, d)
+		}
+	case corev1.SchemeGroupVersion.WithResource("secrets"):
+		list, ok := c.ListSecrets(metav1.NamespaceAll)
+		if !ok {
+			return nil, false
+		}
+		for _, s := range list {
+			objs = append(objs, s)
+		}
+	default:
+		return nil, false
+	}
+	out := make(map[string]bool, len(objs))
+	for _, o := range objs {
+		out[o.GetNamespace()+"/"+o.GetName()] = true
+	}
+	return out, true
+}
+
 // SecretsSynced reports whether the Secret informer has completed its
 // initial list, i.e. a SecretKeysOnly miss means the Secret does not exist.
 func (c *Cache) SecretsSynced() bool {

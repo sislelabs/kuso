@@ -158,6 +158,35 @@ func TestPass_NudgesForEveryKind(t *testing.T) {
 	}
 }
 
+// SCL6-3: kinds an informer already holds are read from it, not listed from
+// the apiserver every pass.
+func TestPass_ReadsCachedKindsFromTheCache(t *testing.T) {
+	x := newWorld(t, cr("KusoEnvironment", "alpha-web-production"))
+	x.deploy("alpha-web-production", "kusoenvironment", 1, doc("apps/v1", "Deployment", "alpha-web-production"))
+	cached := map[string]bool{"kuso/alpha-web-production": true}
+	x.w.Cached = func(gvr schema.GroupVersionResource) (map[string]bool, bool) {
+		return cached, gvr.Resource == "deployments"
+	}
+	list := x.w.List
+	x.w.List = func(ctx context.Context, gvr schema.GroupVersionResource, opts metav1.ListOptions) ([]metav1.PartialObjectMetadata, error) {
+		if gvr.Resource == "deployments" {
+			t.Error("listed deployments from the apiserver")
+		}
+		return list(ctx, gvr, opts)
+	}
+	x.pass(0)
+	x.pass(Interval)
+	if x.nudge(kube.GVREnvironments, "alpha-web-production") != "" {
+		t.Fatal("nudged with the Deployment in the cache")
+	}
+	delete(cached, "kuso/alpha-web-production")
+	x.pass(Interval)
+	x.pass(Interval)
+	if x.nudge(kube.GVREnvironments, "alpha-web-production") == "" {
+		t.Fatal("a Deployment gone from the cache was not missed")
+	}
+}
+
 // Retries back off, an alert follows when they don't help, and the all-clear
 // when the object is back.
 func TestPass_BacksOffAlertsAndResolves(t *testing.T) {
