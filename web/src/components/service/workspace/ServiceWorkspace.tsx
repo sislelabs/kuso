@@ -1183,7 +1183,7 @@ export function ServiceWorkspace({
 // hook failed) keep the last green version serving, so the only useful
 // jump is to the failed build on Deployments.
 const PROBLEM_LABEL: Record<string, string> = {
-  crashlooping: "Crashlooping",
+  crashlooping: "Crashing",
   degraded: "Degraded",
   build_failed: "Build failed",
   release_failed: "Release failed",

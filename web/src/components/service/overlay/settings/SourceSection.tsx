@@ -15,7 +15,7 @@ import { useProject } from "@/features/projects";
 import { discardService } from "@/features/staged";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
-import { Section, Field, FieldGrid, Code, monoInputClass, textareaClass, type SectionProps } from "./_primitives";
+import { Section, Field, FieldGrid, Code, monoInputClass, textareaClass, useShowAdvanced, type SectionProps } from "./_primitives";
 import { DeployHookRow } from "./DeployHookRow";
 import { BranchInput } from "./BranchInput";
 import { DisplayNameField } from "./DisplayNameField";
@@ -122,6 +122,7 @@ export function SourceSection({
       : "GitHub";
 
   const displayNameField = <DisplayNameField project={project} service={service} />;
+  const showAdvanced = useShowAdvanced();
 
   // An image service has no repo, branch or watch paths: its source is
   // the registry image, which is edited in the Image section (#build).
@@ -200,6 +201,7 @@ export function SourceSection({
             suggest={state.repoURL.trim() === deployedRepoURL.trim()}
           />
         </Field>
+        {(showAdvanced || !!state.repoPath) && (
         <Field label="Root directory" hint="Subdirectory for monorepos. Blank builds from the repo root." htmlFor="svc-path">
           <Input
             id="svc-path"
@@ -210,9 +212,11 @@ export function SourceSection({
             spellCheck={false}
           />
         </Field>
+        )}
       </FieldGrid>
       {/* Push-build gate for monorepos. PR previews and manual builds
           ignore it; a push whose file list is unknown builds anyway. */}
+      {(showAdvanced || !!state.watchPaths.trim()) && (
       <Field
         label="Watch paths"
         hint="A push only builds when a changed file matches one of these globs, one per line. Blank builds on every push."
@@ -228,6 +232,7 @@ export function SourceSection({
           className={textareaClass}
         />
       </Field>
+      )}
       {/* Write-only clone credential for a private repo no GitHub App
           installation reaches. The server stores it in a Secret and never
           returns it; blank on save keeps the existing token. */}
@@ -246,7 +251,7 @@ export function SourceSection({
         </Field>
       )}
       {state.repoURL.trim() && <DeployHookRow project={project} service={service} />}
-      <RenameRow project={project} service={service} />
+      {showAdvanced && <RenameRow project={project} service={service} />}
     </Section>
   );
 }

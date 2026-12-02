@@ -394,7 +394,7 @@ function useLiveHealth(project: string, service: string, env?: KusoEnvironment, 
     const desired = (env?.status?.replicas as { desired?: number } | undefined)?.desired;
     return { label: podServingSplit(pods.data.pods, desired), tone: inFlight.failing ? "warn" : "ok" };
   }
-  if (state === "crashlooping") return { label: "Crashlooping", tone: "bad" };
+  if (state === "crashlooping") return { label: "Crashing", tone: "bad" };
   if (state === "stuck") return { label: "Stuck", tone: "bad" };
   if (state === "rollout_failing") return { label: "New version failing · previous version serving", tone: "warn" };
   if (state === "sleeping") return { label: "Sleeping", tone: "idle" };
