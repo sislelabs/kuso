@@ -425,7 +425,7 @@ function RuleRow({
             disabled={!routed || test.pending}
             disabledReason={!routed ? "No channel receives this rule's alerts" : undefined}
             onClick={() => test.send(() => testAlert(rule.id))}
-            aria-label={`Send a test alert for ${rule.name}`}
+            aria-label={`Send test alert for ${rule.name}`}
           >
             <Send aria-hidden className="h-3.5 w-3.5" />
             {test.pending ? "Sending…" : "Send test"}
