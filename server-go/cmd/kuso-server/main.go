@@ -673,6 +673,7 @@ func main() {
 		}
 		nsResolver := kube.NewProjectNamespaceResolver(kc, *namespace)
 		projSvc = projects.New(kc, *namespace)
+		projSvc.Notify = notifyDisp.EmitDurable
 		// Heal services whose managed <svc>-secrets Secret exists but was
 		// never mounted on their env CRs (the pre-fix unified-write gap:
 		// values sat in the Secret while pods ran without them). Runs in
@@ -1461,6 +1462,9 @@ func main() {
 		// secrets along with the env CR. Without this, every
 		// closed PR leaks <project>-<service>-pr-N-secrets.
 		disp.Secrets = secSvc
+		// Branch envs go through the full env delete on branch delete,
+		// so their clones and volumes are reclaimed like a TTL expiry.
+		disp.DeleteEnvironment = projSvc.DeleteEnvironment
 		// v0.17.0 Phase 2: reviewer-page integration. The
 		// reviewer URL is posted as a PR comment and SHARED WITH
 		// THE CLIENT, so it must NOT expose the internal platform
@@ -2238,6 +2242,12 @@ func runPreviewCleanup(ctx context.Context, svc *projects.Service, logger *slog.
 	tick := func() {
 		c, cancel := context.WithTimeout(ctx, 60*time.Second)
 		defer cancel()
+		warned, reclaimed := svc.SweepIdlePreviews(c, time.Now(), func(name string, err error) {
+			logger.Warn("preview-reclaim", "env", name, "err", err)
+		})
+		if warned+reclaimed > 0 {
+			logger.Info("preview-reclaim", "warned", warned, "reclaimed", reclaimed)
+		}
 		n, err := svc.SweepExpiredPreviews(c, func(name string, err error) {
 			logger.Warn("preview-cleanup", "env", name, "err", err)
 		})

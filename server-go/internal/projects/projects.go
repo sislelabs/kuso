@@ -20,6 +20,7 @@ import (
 
 	"kuso/server/internal/builds"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/notify"
 )
 
 // Service is the entrypoint Phase 3 handlers depend on. It holds a kube
@@ -97,6 +98,11 @@ type Service struct {
 	// nil = legacy delete-on-expiry (no GitHub App configured).
 	// Wired in main.go against the github client + installation cache.
 	PreviewPROpen func(ctx context.Context, project string, prNumber int) (bool, error)
+
+	// Notify sends the idle-preview reclaim notices (SweepIdlePreviews). It
+	// returns an error when no channel got the event, so the warning is
+	// retried before anything is deleted. nil = the reclaim runs silently.
+	Notify func(notify.Event) error
 
 	// ProvisionInstanceAddon provisions the per-project database +
 	// <addon>-conn secret for an instance-shared addon (spec.useInstanceAddon)
