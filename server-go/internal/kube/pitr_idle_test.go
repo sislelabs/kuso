@@ -56,6 +56,10 @@ echo 101:101: > "${WORK}/snap"; echo 101:101: > "${WORK}/snap-at-close"
 mark; mark
 echo 102:102: > "${WORK}/snap"; echo 102:103:102 > "${WORK}/snap-at-close"
 mark; mark
+echo 102:102: > "${WORK}/snap-at-close"
+mark
+LAST_SEG=000000010000000000000009
+mark
 `
 	out, err := exec.Command(bash, "-c", script).CombinedOutput()
 	if err != nil {
@@ -71,6 +75,8 @@ mark; mark
 		seg("02") + " 2",
 		seg("03") + " 3", // a write still in flight when it was closed
 		seg("04") + " 4", // so the next mark can't call it idle
+		seg("05") + " 5", // closed with nothing in flight
+		seg("09") + " 5", // idle, after a base backup closed segments up to 09
 	}, "\n")
 	if got := strings.TrimSpace(string(out)); got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
