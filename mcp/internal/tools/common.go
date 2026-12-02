@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -71,6 +73,7 @@ func addTool[In, Out any](server *mcp.Server, o toolOpts, t *mcp.Tool, h mcp.Too
 		panic(fmt.Sprintf("tool %s: %v", t.Name, err)) // a bad struct tag; every test run hits it
 	}
 	t.InputSchema = schema
+	toolArgs.Store(t.Name, slices.Sorted(maps.Keys(schema.Properties)))
 	mcp.AddTool(server, t, func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
 		res, out, err := h(ctx, req, in)
 		if err != nil {
