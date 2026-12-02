@@ -93,6 +93,9 @@ export interface EdgePorts {
   // edges into different ports bend at different points, so parallel
   // edges between two columns don't share one vertical lane.
   stepPosition: number;
+  // A trunk's branching lane (x for left/right sides, y for top/bottom),
+  // shared by every edge in the trunk.
+  lane?: number;
 }
 
 // assignPorts picks, for every edge, the facing sides of its two nodes
@@ -103,7 +106,9 @@ export function assignPorts(
   edges: readonly { id: string; source: string; target: string }[],
   boxById: ReadonlyMap<string, Box>,
 ): Map<string, EdgePorts> {
-  type End = { edge: string; end: "source" | "target"; key: string; side: Side; other: number };
+  // `own`/`facing`: the coordinate of this end's side and of the other
+  // box's facing side, across the gap between them.
+  type End = { edge: string; end: "source" | "target"; key: string; side: Side; other: number; own: number; facing: number };
   const ends: End[] = [];
   for (const e of edges) {
     const s = boxById.get(e.source);
@@ -114,8 +119,10 @@ export function assignPorts(
       const c = center(b);
       return side === "left" || side === "right" ? c.cy : c.cx;
     };
-    ends.push({ edge: e.id, end: "source", key: `${e.source}|${sides.source}`, side: sides.source, other: along(t, sides.source) });
-    ends.push({ edge: e.id, end: "target", key: `${e.target}|${sides.target}`, side: sides.target, other: along(s, sides.target) });
+    const edgeAt = (b: Box, side: Side) =>
+      side === "left" ? b.x : side === "right" ? b.x + b.w : side === "top" ? b.y : b.y + b.h;
+    ends.push({ edge: e.id, end: "source", key: `${e.source}|${sides.source}`, side: sides.source, other: along(t, sides.source), own: edgeAt(s, sides.source), facing: edgeAt(t, sides.target) });
+    ends.push({ edge: e.id, end: "target", key: `${e.target}|${sides.target}`, side: sides.target, other: along(s, sides.target), own: edgeAt(t, sides.target), facing: edgeAt(s, sides.source) });
   }
   const groups = new Map<string, End[]>();
   for (const end of ends) {
@@ -124,21 +131,38 @@ export function assignPorts(
     else groups.set(end.key, [end]);
   }
   const slot = new Map<string, { side: Side; slot: number }>();
+  const mid = (PORT_SLOTS - 1) / 2;
+  // Edges fanning out of one side leave as a single trunk from its middle
+  // and branch at one lane; spread over the slots they ran as parallel
+  // lines a few pixels apart.
+  const trunk = new Map<string, number>();
   for (const g of groups.values()) {
+    if (g[0].end === "source" && g.length > 1) {
+      // Branch halfway to the nearest target, so no branch cuts a card.
+      const forward = g[0].side === "right" || g[0].side === "bottom";
+      const nearest = forward ? Math.min(...g.map((x) => x.facing)) : Math.max(...g.map((x) => x.facing));
+      const lane = (g[0].own + nearest) / 2;
+      for (const end of g) {
+        slot.set(`${end.edge}|source`, { side: end.side, slot: mid });
+        trunk.set(end.edge, lane);
+      }
+      continue;
+    }
     g.sort((a, b) => a.other - b.other || (a.edge < b.edge ? -1 : 1));
     const slots = slotsFor(g.length);
     g.forEach((end, i) => slot.set(`${end.edge}|${end.end}`, { side: end.side, slot: slots[i] }));
   }
   const out = new Map<string, EdgePorts>();
-  const mid = (PORT_SLOTS - 1) / 2;
   for (const e of edges) {
     const s = slot.get(`${e.id}|source`);
     const t = slot.get(`${e.id}|target`);
     if (!s || !t) continue;
+    const lane = trunk.get(e.id);
     out.set(e.id, {
       sourceHandle: portId(s.side, s.slot),
       targetHandle: portId(t.side, t.slot),
-      stepPosition: 0.5 + ((t.slot - mid) / mid) * 0.25,
+      stepPosition: lane === undefined ? 0.5 + ((t.slot - mid) / mid) * 0.25 : 0.5,
+      ...(lane === undefined ? {} : { lane }),
     });
   }
   return out;
