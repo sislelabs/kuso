@@ -230,6 +230,16 @@ The server keeps the list: kuso api GET config/exec-env-names`,
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
 		project, service, kvs := args[0], args[1], args[2:]
+		if envSetDryRun {
+			if envSecretFlag || envScopeFlag != "" {
+				return asUsage(fmt.Errorf("--dry-run previews service-level writes; drop --secret and --env"))
+			}
+			sets, err := parseKeyValues(kvs)
+			if err != nil {
+				return err
+			}
+			return previewServiceChanges(project, service, kusoApi.ServiceChangesRequest{EnvSet: sets, Force: envForceFlag})
+		}
 
 		// --secret: store an actual secret VALUE in the kuso-managed
 		// <service>-secrets Secret (envFrom-mounted) via the single-var
@@ -330,6 +340,12 @@ var envUnsetCmd = &cobra.Command{
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
 		project, service, keys := args[0], args[1], args[2:]
+		if envUnsetDryRun {
+			if envScopeFlag != "" {
+				return asUsage(fmt.Errorf("--dry-run previews service-level removals; drop --env"))
+			}
+			return previewServiceChanges(project, service, kusoApi.ServiceChangesRequest{EnvUnset: keys})
+		}
 
 		// KEY is variadic, so one stray shell word (an unquoted glob, a
 		// trailing token) silently removes an extra variable. Echo the

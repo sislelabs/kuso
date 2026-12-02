@@ -313,12 +313,15 @@ redeploy or restart them after the flip.`,
 		if !changed {
 			return fmt.Errorf("pass at least one of --version --size --storage-size --database --ha --tls")
 		}
+		if addonUpdateDryRun {
+			return previewAddonUpdate(args[0], args[1], req)
+		}
 		resp, err := api.UpdateAddon(args[0], args[1], req)
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("update addon: %w", err)
 		}
 		fmt.Printf("addon %s/%s updated\n", args[0], args[1])
-		return nil
+		return waitAddonSettledIfAsked(args[0], args[1], addonRestartSettle)
 	},
 }
 
