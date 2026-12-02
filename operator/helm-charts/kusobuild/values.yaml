@@ -139,15 +139,6 @@ auth:
   secretName: ""   # Secret with key .dockerconfigjson (kaniko) or username+password (buildpacks)
   registry: ""     # registry hostname for buildpacks env JSON
 
-# Registry transport. The default in-cluster kuso-registry runs plain
-# HTTP, so kaniko needs --insecure for it. External registries (GHCR,
-# Docker Hub, ECR) MUST be HTTPS — set allowInsecure=false in production
-# overrides. The server flips this based on which registry the project
-# pushes to.
-registry:
-  allowInsecure: true   # kaniko --insecure + --skip-tls-verify
-  cacheRepo: ""         # explicit cache repo override; defaults to <repository>/.cache
-
 # Resources for the kaniko Job pod. Builds are CPU-and-memory-heavy
 # (especially nixpacks: nix-env compiles glibc/gcc on cold cache,
 # AND kaniko has to tar the full /nix store at snapshot time).
