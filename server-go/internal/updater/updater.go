@@ -958,7 +958,7 @@ func (s *Service) StartUpdateWith(ctx context.Context, targetVersion string, opt
 		Started: time.Now().UTC(),
 		Updated: time.Now().UTC(),
 	}, statusRV); apierrors.IsConflict(err) || apierrors.IsAlreadyExists(err) {
-		return "", errors.New("an update is already being started by another replica")
+		return "", errors.New("an update is already being started: the update status changed meanwhile; check `kuso upgrade status` and try again")
 	} else if err != nil {
 		return "", fmt.Errorf("write status: %w", err)
 	}

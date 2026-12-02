@@ -111,6 +111,15 @@ func (s *Service) undoRename(ctx context.Context, ns, project, from, to string) 
 		defer s.lockService(project, n).Unlock()
 	}
 	r := &rename{s: s, ns: ns, project: project, oldN: from, newN: to, otherSecrets: map[string]string{}}
+	svcs, err := s.Kube.ListKusoServicesByLabels(ctx, ns, map[string]string{labelProject: project})
+	if err != nil {
+		return fmt.Errorf("list services: %w", err)
+	}
+	for i := range svcs {
+		if short := shortServiceName(project, svcs[i].Name); short != from && short != to {
+			r.otherSecrets[kube.ServiceSecretName(project, short)] = short
+		}
+	}
 	st, err := r.read(ctx)
 	if err != nil {
 		return err
@@ -141,7 +150,10 @@ func (s *Service) undoRename(ctx context.Context, ns, project, from, to string) 
 				return fmt.Errorf("read secret %s: %w", name, err)
 			}
 			// Nothing but the copy uses this name: a service made there later
-			// would mount it.
+			// would mount it. One another service has made since is its own.
+			if r.otherSecrets[name] != "" || (sec.Labels[labelService] != "" && sec.Labels[labelService] != to) {
+				continue
+			}
 			if owner := sec.Labels[labelProject]; owner == "" || owner == project {
 				r.madeSecrets = append(r.madeSecrets, sec.ObjectMeta)
 			}
