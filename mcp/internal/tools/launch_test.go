@@ -108,4 +108,22 @@ func TestBootstrapLaunch(t *testing.T) {
 	if strings.Join(paths, ",") != "POST /api/launch/plan,GET /api/projects/shop,POST /api/projects,POST /api/projects/shop/apply,POST /api/projects/shop/services/web/builds" {
 		t.Fatalf("calls = %v", paths)
 	}
+
+	sess, calls = onboardSession(t, false, func(r *http.Request) (int, string) {
+		switch r.Method + " " + r.URL.Path {
+		case "POST /api/launch/plan":
+			return 200, testPlan
+		case "POST /api/projects/shop/apply":
+			return 200, `{"servicesUnchanged":["web"]}`
+		}
+		return 200, `{}`
+	})
+	if text, isErr, _ := callText(t, sess, "bootstrap_project", map[string]any{"name": "shop", "repo_url": "https://github.com/acme/shop", "launch": true, "confirm": true}); !isErr || !strings.Contains(text, "already has web") {
+		t.Fatalf("launch over an existing service: %v %s", isErr, text)
+	}
+	for _, c := range calls() {
+		if strings.Contains(c, "/builds") {
+			t.Fatalf("built after refusing: %v", calls())
+		}
+	}
 }

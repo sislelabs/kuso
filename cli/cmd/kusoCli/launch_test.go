@@ -3,6 +3,7 @@ package kusoCli
 import (
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -152,6 +153,22 @@ func TestLaunch(t *testing.T) {
 	}
 	if !strings.Contains(out, "STRIPE_KEY") || !strings.Contains(out, "port 3000") {
 		t.Errorf("plan output:\n%s", out)
+	}
+	// An existing project that already has the service is left alone.
+	dir2 := t.TempDir()
+	writeFiles(t, dir2, map[string]string{".git/config": "[remote \"origin\"]\n\turl = https://github.com/acme/shop\n"})
+	taken := maps.Clone(routes)
+	taken["GET /api/projects/shop"] = text(200, `{}`)
+	taken["POST /api/projects/shop/apply"] = text(200, `{"servicesUnchanged":["web"],"addonsToUpdate":["db"]}`)
+	s = newLaunchServer(t, taken)
+	if _, err := runParity(t, "launch", dir2, "--yes"); err == nil || !strings.Contains(err.Error(), "already has web, db") {
+		t.Fatalf("launch into a taken name: %v", err)
+	}
+	if got := strings.Join(s.reqs, ","); strings.Contains(got, "/builds") || strings.Count(got, "/apply") != 1 {
+		t.Fatalf("calls = %s", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir2, "kuso.yml")); err == nil {
+		t.Fatal("kuso.yml written for a refused launch")
 	}
 	// A repo that already has kuso.yml is applied, not launched.
 	if _, err := runParity(t, "launch", dir, "--yes"); err == nil || !strings.Contains(err.Error(), "kuso apply") {

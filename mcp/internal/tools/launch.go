@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -74,6 +75,18 @@ func runLaunch(ctx context.Context, client *kusoclient.Client, args bootstrapPro
 		fmt.Fprintf(&b, "Created project %s.\n", plan.Project)
 	case err != nil:
 		return nil, fmt.Errorf("look up project %s: %w", plan.Project, err)
+	default:
+		// Applying over a service or addon of the same name would reset it
+		// to the plan's few fields: launch only adds.
+		var dry struct {
+			ServicesToUpdate, ServicesUnchanged, AddonsToUpdate, AddonsUnchanged []string
+		}
+		if err := client.PostRaw(ctx, apiPath("api", "projects", plan.Project, "apply")+"?dryRun=1", "application/x-yaml", []byte(plan.YAML), true, &dry); err != nil {
+			return nil, fmt.Errorf("plan against %s: %w", plan.Project, err)
+		}
+		if taken := slices.Concat(dry.ServicesToUpdate, dry.ServicesUnchanged, dry.AddonsToUpdate, dry.AddonsUnchanged); len(taken) > 0 {
+			return nil, fmt.Errorf("nothing was changed: project %s already has %s; launch under another name, or change it with plan and apply", plan.Project, strings.Join(taken, ", "))
+		}
 	}
 	var applied applyResult
 	if err := client.PostRaw(ctx, apiPath("api", "projects", plan.Project, "apply"), "application/x-yaml", []byte(plan.YAML), false, &applied); err != nil {
