@@ -51,7 +51,8 @@ func (d *Dispatcher) checkConfigPushScope(ctx context.Context, ns string, plan *
 	}
 	for _, list := range [][]string{plan.CronsToCreate, plan.CronsToUpdate, plan.CronsToDelete} {
 		for _, key := range list {
-			if svc, _, ok := strings.Cut(key, "/"); ok && !builtByPushed(svc) {
+			// A project cron runs as production, next to every service.
+			if svc, _, ok := strings.Cut(key, "/"); !ok || !builtByPushed(svc) {
 				refuse("cron:%s", key)
 			}
 		}
