@@ -45,6 +45,7 @@ var clusterLists = map[string]string{
 	"reconcilehealth/reconcilehealth.go:Scan":                 "one shared snapshot",
 	"runs/gc.go:sweepFinishedRuns":                            "leader loop",
 	"scaledown/scaledown.go:evaluate":                         "leader loop",
+	"secretguard/secretguard.go:SweepNamespace":               "leader loop",
 	"volbackup/reconcile.go:envs":                             "leader loop",
 	"vulnscan/addonupdate.go:ListAddons":                      "leader loop",
 	"vulnscan/inventory.go:Environments":                      "leader loop",
