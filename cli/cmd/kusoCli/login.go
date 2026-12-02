@@ -44,6 +44,11 @@ var loginCmd = &cobra.Command{
 	Long: `Authenticate against a kuso server. The resulting token is stored
 in ~/.kuso/credentials.yaml and reused by subsequent commands.
 
+A login lasts as long as the instance's session setting says (30 days by
+default). Once it is past half that, the next command swaps it for a fresh
+one, so you only log in again after leaving the CLI unused that long. An API
+token given with --token is never swapped.
+
 The instance URL can be given as the positional argument or with --api.
 Use --api (or the positional URL) to login non-interactively (creates the instance entry on
 the fly). Use --token to install a pre-issued API token without

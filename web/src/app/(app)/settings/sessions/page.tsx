@@ -98,8 +98,9 @@ export default function SessionSettingsPage() {
       title="Sessions"
       description={
         <>
-          How long a dashboard login stays valid before kuso asks the user to sign in again. Changes apply the{" "}
-          <em>next</em> time someone signs in; existing sessions keep the lifetime they were issued with.
+          How long a login lasts without use. A login that is in use renews itself once past half this time, so people
+          who keep working are not asked to sign in again; one left unused expires on time. Changes apply at the{" "}
+          <em>next</em> sign-in or renewal.
         </>
       }
     >

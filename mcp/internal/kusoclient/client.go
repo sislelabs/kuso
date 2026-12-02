@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sislelabs/kuso/mcp/internal/config"
@@ -22,6 +23,9 @@ import (
 type Client struct {
 	cfg  *config.Config
 	http *http.Client
+
+	mu    sync.Mutex
+	token string
 }
 
 // requestTimeout sits above the server's 30s apply budget, so a slow
@@ -35,9 +39,43 @@ const maxResponseBytes = 16 << 20
 // New returns a Client backed by an http.Client with a sensible timeout.
 func New(cfg *config.Config) *Client {
 	return &Client{
-		cfg:  cfg,
-		http: &http.Client{Timeout: requestTimeout, Transport: withSession(cfg.Transport, cfg.Session)},
+		cfg:   cfg,
+		http:  &http.Client{Timeout: requestTimeout, Transport: withSession(cfg.Transport, cfg.Session)},
+		token: cfg.Token,
 	}
+}
+
+func (c *Client) bearer() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.token
+}
+
+// send does req with the current token. On a 401 it re-reads the token
+// (cfg.Refresh) and, if that gives a different one, retries once with it:
+// another process renewed the token this one was started with.
+func (c *Client) send(req *http.Request) (*http.Response, error) {
+	sent := c.bearer()
+	req.Header.Set("Authorization", "Bearer "+sent)
+	resp, err := c.http.Do(req)
+	if err != nil || resp.StatusCode != http.StatusUnauthorized || c.cfg.Refresh == nil {
+		return resp, err
+	}
+	next := c.cfg.Refresh()
+	if next == "" || next == sent || (req.Body != nil && req.Body != http.NoBody && req.GetBody == nil) {
+		return resp, nil
+	}
+	c.mu.Lock()
+	if c.token == sent {
+		c.token = next
+	}
+	c.mu.Unlock()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+	_ = resp.Body.Close()
+	// net/http resends the body through req.GetBody.
+	retry := req.Clone(req.Context())
+	retry.Header.Set("Authorization", "Bearer "+next)
+	return c.http.Do(retry)
 }
 
 // sessionHeader names the agent session a request belongs to.
@@ -228,12 +266,11 @@ func (c *Client) PostRaw(ctx context.Context, path, contentType string, body []b
 	if err != nil {
 		return fmt.Errorf("build request: %w", err)
 	}
-	req.Header.Set("Authorization", "Bearer "+c.cfg.Token)
 	req.Header.Set("Accept", "application/json")
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
-	resp, err := c.http.Do(req)
+	resp, err := c.send(req)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrUnreachable, err)
 	}
@@ -301,12 +338,11 @@ func (c *Client) Raw(ctx context.Context, method, path string, body []byte) (int
 	if err != nil {
 		return 0, nil, fmt.Errorf("build request: %w", err)
 	}
-	req.Header.Set("Authorization", "Bearer "+c.cfg.Token)
 	req.Header.Set("Accept", "application/json")
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := c.http.Do(req)
+	resp, err := c.send(req)
 	if err != nil {
 		return 0, nil, fmt.Errorf("%w: %w", ErrUnreachable, err)
 	}
@@ -335,13 +371,12 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) (ht
 	if err != nil {
 		return nil, fmt.Errorf("build request: %w", err)
 	}
-	req.Header.Set("Authorization", "Bearer "+c.cfg.Token)
 	req.Header.Set("Accept", "application/json")
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
 
-	resp, err := c.http.Do(req)
+	resp, err := c.send(req)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUnreachable, err)
 	}

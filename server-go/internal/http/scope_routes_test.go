@@ -88,7 +88,8 @@ var deployRoutes = []string{
 
 // readMutations are the non-GET routes open to read tokens: the ones that
 // re-dispatch every call they make through the router (checked again
-// there), the token's own renewal, and the caller's own view of the "Needs you" list.
+// there), the caller's own view of the "Needs you" list and a token's
+// own renewal.
 var readMutations = []string{
 	"POST /api/ws/ticket",
 	"POST /mcp",
@@ -337,11 +338,4 @@ func TestJWTVerifyCallSites(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("Issuer.Verify call sites: got %v, want %v", got, want)
 	}
-}
-
-// selfServiceWrite is a non-GET route open to env-limited tokens as
-// metadata because it changes nothing the scope guards: a ticket, the MCP
-// endpoint (each tool call is checked again) and the token's own renewal.
-func selfServiceWrite(key string) bool {
-	return key == "POST /api/ws/ticket" || key == "POST /mcp" || key == "POST /api/tokens/self/renew"
 }

@@ -225,7 +225,7 @@ var sessionSettingsCmd = &cobra.Command{
 
 var sessionSettingsGetCmd = &cobra.Command{
 	Use:   "get",
-	Short: "Show session settings (login token TTL + never-expire toggle)",
+	Short: "Show session settings (how long an unused login lasts + never-expire toggle)",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runSettingsGet("/api/admin/settings/session")

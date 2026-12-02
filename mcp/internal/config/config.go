@@ -21,6 +21,10 @@ type Config struct {
 
 	// Token is the API token used to authenticate against the kuso server.
 	Token string
+	// Refresh re-reads the token from where it is stored, for a request
+	// that got 401 because another process renewed it. Nil when the token
+	// came from somewhere kuso-mcp can't re-read.
+	Refresh func() string
 
 	// ReadOnly disables tools that mutate state when true.
 	ReadOnly bool
@@ -53,7 +57,15 @@ func FromEnv() (*Config, error) {
 	envURL := urlFromEnv()
 	envToken := strings.TrimSpace(os.Getenv("KUSO_TOKEN"))
 	if envURL != "" && envToken != "" {
-		return &Config{URL: envURL, Token: envToken}, nil
+		cfg := &Config{URL: envURL, Token: envToken}
+		// kuso mcp hands over the CLI's saved login as KUSO_TOKEN, and the
+		// CLI renews that login in place; any other token stays fixed.
+		if agent := strings.TrimSpace(os.Getenv("KUSO_AGENT")); agent != "" {
+			cfg.Refresh = AgentToken(agent, envURL)
+		} else if loginToken(envURL)() == envToken {
+			cfg.Refresh = loginToken(envURL)
+		}
+		return cfg, nil
 	}
 
 	cli := loadCLIConfig()
@@ -82,7 +94,11 @@ func FromEnv() (*Config, error) {
 		return nil, fmt.Errorf("KUSO_TOKEN is not set and no credential for %s was found in the kuso CLI credentials file (~/.kuso/credentials.yaml); set KUSO_TOKEN or run `kuso login`", resolvedURL)
 	}
 
-	return &Config{URL: resolvedURL, Token: resolvedToken}, nil
+	cfg := &Config{URL: resolvedURL, Token: resolvedToken}
+	if envToken == "" {
+		cfg.Refresh = loginToken(resolvedURL)
+	}
+	return cfg, nil
 }
 
 func urlFromEnv() string {

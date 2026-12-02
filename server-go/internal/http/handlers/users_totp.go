@@ -282,38 +282,39 @@ func newRecoveryCodes() (codes, hashes []string, err error) {
 }
 
 // loginSecondFactor runs the second step of a password login. It answers
-// for itself and returns false unless the login may go ahead.
-func (h *AuthHandler) loginSecondFactor(ctx context.Context, w http.ResponseWriter, user *db.User, code string) bool {
+// for itself and returns false unless the login may go ahead; passed
+// reports whether a second factor was checked.
+func (h *AuthHandler) loginSecondFactor(ctx context.Context, w http.ResponseWriter, user *db.User, code string) (ok, passed bool) {
 	t, err := h.DB.GetUserTOTP(ctx, user.ID)
 	if errors.Is(err, db.ErrNotFound) || (err == nil && !t.Confirmed) {
-		return true
+		return true, false
 	}
 	if err != nil {
 		h.Logger.Error("auth: load two-factor", "err", err, "user", user.ID)
 		writeErr(w, http.StatusServiceUnavailable, "login is temporarily unavailable")
-		return false
+		return false, false
 	}
 	if strings.TrimSpace(code) == "" {
 		writeErrCode(w, http.StatusUnauthorized, "two-factor code required", "totp_required")
-		return false
+		return false, false
 	}
 	if ok, retry := allowIn(ctx, "totp-login:"+user.ID, totpAttempts, totpWindow); !ok {
 		writeTooMany(w, retry)
-		return false
+		return false, false
 	}
 	ok, recovery, err := checkSecondFactor(ctx, h.DB, user.ID, t, code, time.Now())
 	if err != nil {
 		h.Logger.Error("auth: check two-factor", "err", err, "user", user.ID)
 		writeErr(w, http.StatusServiceUnavailable, "login is temporarily unavailable")
-		return false
+		return false, false
 	}
 	if !ok {
 		h.auditLogin(ctx, user.ID, "login.totp_failed", "correct password, wrong two-factor code")
 		writeErrCode(w, http.StatusUnauthorized, "two-factor code incorrect or already used", "totp_invalid")
-		return false
+		return false, false
 	}
 	if recovery {
 		h.auditLogin(ctx, user.ID, "login.recovery_code", "signed in with a two-factor recovery code")
 	}
-	return true
+	return true, true
 }
