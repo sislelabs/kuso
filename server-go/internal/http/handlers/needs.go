@@ -26,6 +26,7 @@ import (
 	"kuso/server/internal/playbooks"
 	"kuso/server/internal/podusage"
 	"kuso/server/internal/runs"
+	"kuso/server/internal/serverstate"
 	"kuso/server/internal/snapshot"
 )
 
@@ -730,6 +731,9 @@ func (h *ProjectsHandler) needsFeed(ctx context.Context) ([]needs.Item, error) {
 			if e.Extra["kind"] == "capacity.forecast" || e.Extra["pvc"] != "" {
 				continue // needsCapacity reads the same disks live
 			}
+			if isInsecureJWTAlert(e) {
+				continue // needsPlatform reads the secret's state live
+			}
 			kind = needs.KindAlert
 			if e.Severity == "error" {
 				sev = needs.High
@@ -769,10 +773,30 @@ func (h *ProjectsHandler) needsFeed(ctx context.Context) ([]needs.Item, error) {
 	return out, nil
 }
 
-// needsPlatform reports kuso's own state: an update, drifted platform
-// pieces, the control-plane backup. Admin-only items (Project "").
+// isInsecureJWTAlert is a boot's insecure JWT secret alert. Rows from
+// before the alert carried its rule_id match on the title.
+func isInsecureJWTAlert(e db.NotificationEvent) bool {
+	if id := e.Extra["rule_id"]; id != "" {
+		return id == serverstate.InsecureJWTRuleID
+	}
+	return strings.HasSuffix(e.Title, "Insecure JWT secret")
+}
+
+// needsPlatform reports kuso's own state: an unsafe JWT secret, an
+// update, drifted platform pieces, the control-plane backup. Admin-only
+// items (Project "").
 func (h *ProjectsHandler) needsPlatform(ctx context.Context) ([]needs.Item, error) {
 	var out []needs.Item
+	if p := serverstate.InsecureJWT(); p != "" {
+		out = append(out, needs.Item{
+			ID: needs.ID(needs.KindPlatform, "jwt-secret"), Kind: needs.KindPlatform, Severity: needs.Critical, Episode: p,
+			Title:  "kuso's JWT secret is insecure",
+			Cause:  p + ".",
+			Impact: "Anyone who knows it can sign in as any user, admins included.",
+			Fixes: []needs.Fix{{Label: "Rotate the secret", Note: "Set a new 32+ character random JWT_SECRET in Secret kuso/kuso-server-secrets and restart kuso-server " +
+				"(this logs everyone out), or re-run hack/install.sh. Both need access to the server (ssh)."}},
+		})
+	}
 	if h.Updater != nil {
 		if st := h.Updater.State(); st.NeedsUpdate && st.Latest != "" {
 			out = append(out, needs.Item{
