@@ -542,23 +542,33 @@ func (r *Reconciler) release(ctx context.Context, e *kube.KusoEnvironment) error
 	if err != nil {
 		return err
 	}
-	give := func() error {
+	// give writes only while the env carries the hold this decided on: one
+	// taken since (by a newer leader) is not this one's to drop.
+	give := func(holding string) (bool, error) {
 		if _, err := r.Kube.UpdateKusoEnvironmentWithRetry(ctx, e.Namespace, e.Name, func(c *kube.KusoEnvironment) error {
+			if c.Annotations[kube.AnnVolumeHold] != holding {
+				return kube.ErrAbortRetry
+			}
 			delete(c.Annotations, kube.AnnVolumeHold)
 			c.Spec.Stopped = stopped
 			return nil
-		}); err != nil {
-			return fmt.Errorf("start %s: %w", e.Name, err)
+		}); errors.Is(err, kube.ErrAbortRetry) {
+			return false, nil
+		} else if err != nil {
+			return false, fmt.Errorf("start %s: %w", e.Name, err)
 		}
-		return nil
+		return true, nil
 	}
-	if err := give(); err != nil {
+	if gave, err := give(e.Annotations[kube.AnnVolumeHold]); err != nil || !gave {
+		if !gave && err == nil {
+			r.Logger.Info("volume backup: the env has another hold now; leaving it", "env", e.Name)
+		}
 		return err
 	}
 	// A stop or start saved while the hold was on changed nothing on the env.
 	if now, err := wanted(); err == nil && now != stopped {
 		stopped = now
-		if err := give(); err != nil {
+		if _, err := give(""); err != nil {
 			return err
 		}
 	}
