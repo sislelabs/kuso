@@ -560,6 +560,10 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 - `kuso invite lookup <token>`: Resolve an invite token to its details (public read)
 - `kuso invite revoke <id>`: Revoke an invite
 
+### launch
+
+- `kuso launch [path | repo-url]`: Run a repo on kuso: look at the code, propose one plan, apply it, wait until it serves
+
 ### login
 
 - `kuso login [instance-url]`: Login to a kuso instance
@@ -585,6 +589,7 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 - `kuso mcp`: Run the kuso MCP server (installs it on first use)
 - `kuso mcp config`: Print the client config for this instance's own MCP endpoint
 - `kuso mcp install`: Download the kuso-mcp of this CLI's release to ~/.kuso/bin
+- `kuso mcp token --agent <name>`: Print an agent's API token (for MCP clients that read it from the environment)
 
 ### migrate
 
@@ -825,6 +830,7 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 ### secret
 
 - `kuso secret`: Manage secret-typed env vars (Kubernetes Secret-backed)
+- `kuso secret generate <project> <service> KEY`: Make a random secret on the server and store it; the value is never shown
 - `kuso secret list <project> <service>`: List secret keys on a service (values are never returned)
 - `kuso secret set <project> <service> KEY [VALUE|-]`: Set or replace a secret value (default scope: shared; --env to scope to one env)
 - `kuso secret unset <project> <service> KEY`: Remove a secret key from a service (--env to scope to one env)
@@ -879,6 +885,18 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 - `kuso service volume list <project> <service>`: List a service's volumes
 - `kuso service volume rm <project> <service> <name>`: Unmount a volume from a service (the PVC and its data are kept)
 - `kuso service wake <project> <service>`: Wake a slept (scale-to-zero) service back to its minimum replicas
+
+### session
+
+- `kuso session`: See what an agent session changed, and undo it as a unit
+- `kuso session list`: List agent sessions, newest first
+- `kuso session show <session>`: Show what a session changed and what undo would do
+- `kuso session undo <session>`: Undo every change of a session that can be undone, newest first
+
+### setup
+
+- `kuso setup`: Set kuso up for a tool, such as a coding agent
+- `kuso setup agent`: Give a coding agent kuso in this repo: skill, MCP config and its own narrow token
 
 ### shared-secret
 
