@@ -11,7 +11,9 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"reflect"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -186,6 +188,14 @@ func (s *Service) Log(ctx context.Context, e Entry) {
 	}
 	if e.Resource == "" {
 		e.Resource = "unknown"
+	}
+	// Postgres refuses invalid UTF-8 and NUL in text, which would lose
+	// the row.
+	ev := reflect.ValueOf(&e).Elem()
+	for i := range ev.NumField() {
+		if f := ev.Field(i); f.Kind() == reflect.String {
+			f.SetString(strings.ReplaceAll(strings.ToValidUTF8(f.String(), ""), "\x00", ""))
+		}
 	}
 	now := s.clock()
 	// Detached from the request: the mutation already committed, so a

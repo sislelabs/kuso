@@ -168,6 +168,21 @@ func TestAuditLogSurvivesCancelledRequest(t *testing.T) {
 	}
 }
 
+// Postgres refuses invalid UTF-8 and NUL in text, which lost the whole row:
+// a caller cut a command through a rune, or a header carried a NUL.
+func TestAuditLogKeepsRowsWithInvalidText(t *testing.T) {
+	d := openAuditTestDB(t)
+	s := &Service{DB: d, Enabled: true, MaxBackups: 1000}
+	s.Log(context.Background(), Entry{Action: "run.create", Severity: "warn", App: "a\x00b", Message: "psql -c \"é"[:10]})
+	rows, _, _, err := s.Get(context.Background(), 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].Message != `psql -c "` || rows[0].App != "ab" {
+		t.Fatalf("audit rows = %+v", rows)
+	}
+}
+
 // Audit must default ON with age-based retention and a large routine-row
 // safety cap. No DB needed — New skips the trim goroutine on nil.
 func TestAuditDefaults(t *testing.T) {

@@ -37,7 +37,7 @@ func sqlQueryAuditMessage(query string, backslashEscapes bool) string {
 	sum := sha256.Sum256([]byte(query))
 	q := redactSQLLiterals(query, backslashEscapes)
 	if len(q) > 4096 {
-		q = q[:4096] + "…[truncated]"
+		q = strings.ToValidUTF8(q[:4096], "") + "…[truncated]"
 	}
 	return fmt.Sprintf("[sha256:%s] %s", hex.EncodeToString(sum[:])[:16], q)
 }

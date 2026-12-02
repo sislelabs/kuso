@@ -268,7 +268,7 @@ func runByField(triggeredByUser string) EventField {
 func runCommand(command []string) string {
 	cmd := strings.Join(command, " ")
 	if len(cmd) > 200 {
-		cmd = cmd[:200] + "…"
+		cmd = strings.ToValidUTF8(cmd[:200], "") + "…"
 	}
 	return "`" + cmd + "`"
 }
