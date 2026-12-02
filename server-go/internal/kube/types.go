@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"strings"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -99,6 +100,49 @@ type KusoServiceUptime struct {
 	// healthcheck.path, then "/". Setting healthcheck.path would also
 	// switch the pod's kube probes to HTTP; this doesn't.
 	Path string `json:"path,omitempty"`
+}
+
+// KusoServiceVerify is how kuso checks a new version once it serves. Read
+// off the service CR by the deploy check loop; not mirrored onto envs.
+type KusoServiceVerify struct {
+	// Window is how long the deploy check watches a new version before it
+	// gives a verdict ("2m" when empty).
+	Window string `json:"window,omitempty"`
+	// Guard goes back to the version that served before when the verdict
+	// is regressed. Never after a release hook ran on the new image.
+	Guard bool `json:"guard,omitempty"`
+	// Checks are HTTP requests the new version must answer as expected.
+	Checks []KusoVerifyCheck `json:"checks,omitempty"`
+}
+
+// Deploy check window bounds and default.
+const (
+	VerifyWindowDefault = 2 * time.Minute
+	VerifyWindowMin     = 30 * time.Second
+	VerifyWindowMax     = 30 * time.Minute
+)
+
+// WatchWindow is how long the deploy check watches; nil or an unreadable
+// window gives the default.
+func (v *KusoServiceVerify) WatchWindow() time.Duration {
+	if v == nil || v.Window == "" {
+		return VerifyWindowDefault
+	}
+	d, err := time.ParseDuration(v.Window)
+	if err != nil || d < VerifyWindowMin || d > VerifyWindowMax {
+		return VerifyWindowDefault
+	}
+	return d
+}
+
+// KusoVerifyCheck is one GET against the new version.
+type KusoVerifyCheck struct {
+	Path string `json:"path"`
+	// Status is the expected HTTP status (200 when 0).
+	Status int `json:"status,omitempty"`
+	// Contains, when set, must appear in the first 64 KiB of the body.
+	Contains       string `json:"contains,omitempty"`
+	TimeoutSeconds int    `json:"timeoutSeconds,omitempty"`
 }
 
 // KusoProjectNetworkPolicy is spec.networkPolicy on KusoProject.
@@ -476,6 +520,8 @@ type KusoServiceSpec struct {
 	// Uptime holds the uptime-check opt-out and path. nil = checked at
 	// the default path.
 	Uptime *KusoServiceUptime `json:"uptime,omitempty"`
+	// Verify holds the deploy check settings: watch window, guard, checks.
+	Verify *KusoServiceVerify `json:"verify,omitempty"`
 }
 
 // KusoReleaseSpec configures a release hook. The Job uses the new

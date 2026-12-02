@@ -568,6 +568,51 @@
             },
             "type": "object"
           },
+          "verify": {
+            "description": "Deploy check settings. After a new version serves,\nkuso watches it for `window` and gives a verdict;\n`checks` must pass first. Read off the service CR;\nnot mirrored onto environments.\n",
+            "properties": {
+              "checks": {
+                "items": {
+                  "properties": {
+                    "contains": {
+                      "maxLength": 256,
+                      "type": "string"
+                    },
+                    "path": {
+                      "maxLength": 512,
+                      "type": "string"
+                    },
+                    "status": {
+                      "maximum": 599,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "timeoutSeconds": {
+                      "maximum": 30,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "path"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 10,
+                "type": "array"
+              },
+              "guard": {
+                "description": "Go back to the version that served before when\nthe verdict is regressed. Never after a release\nhook ran on the new image.\n",
+                "type": "boolean"
+              },
+              "window": {
+                "description": "How long to watch a new version (Go duration,\n30s to 30m). Empty means 2m.\n",
+                "maxLength": 16,
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
           "volumes": {
             "description": "Persistent volumes to mount into every env's pod. Each entry maps to a PVC + a volumeMount. Declared explicitly so the apiserver doesn't prune them on write.",
             "items": {
