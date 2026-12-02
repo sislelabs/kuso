@@ -233,7 +233,11 @@ var trashListCmd = &cobra.Command{
 			if it.LastError != "" {
 				left += " (purge failed: " + it.LastError + ")"
 			}
-			t.Append([]string{it.Project, it.Kind + "/" + it.Name, it.DeletedBy, left, data, it.Restore})
+			by := it.DeletedByName
+			if by == "" {
+				by = it.DeletedBy
+			}
+			t.Append([]string{it.Project, it.Kind + "/" + it.Name, by, left, data, it.Restore})
 		}
 		t.Render()
 		return nil

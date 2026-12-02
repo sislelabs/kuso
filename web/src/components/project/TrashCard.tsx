@@ -43,7 +43,7 @@ export function TrashCard({ project, canWrite }: { project: string; canWrite: bo
               <span className="text-xs text-[var(--text-tertiary)]">{KIND_LABEL[it.kind]}</span>
               <span className="min-w-0 truncate font-mono text-xs text-[var(--text-primary)]">{it.name}</span>
               <span className="text-xs text-[var(--text-secondary)]">
-                deleted by {it.deletedBy || "someone"} {relativeTime(it.deletedAt)}
+                deleted by {it.deletedByName || it.deletedBy || "someone"} {relativeTime(it.deletedAt)}
                 {it.purgeData ? " · data goes too" : ""}
               </span>
               <span className="ml-auto text-xs text-[var(--text-tertiary)]" title={it.purgeAt}>
