@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
+  Box,
   Bell,
   Download,
   FileCode,
@@ -50,6 +51,7 @@ import {
 import { useInstallations } from "@/features/github";
 import { SharedSecretsCard } from "@/components/project/SharedSecretsCard";
 import { RegistryCredentialsCard } from "@/components/project/RegistryCredentialsCard";
+import { SandboxesCard } from "@/components/project/SandboxesCard";
 import { PreviewPasswordField } from "@/components/project/PreviewPasswordField";
 import { ConfigTab } from "@/components/project/ConfigTab";
 import { ProjectAccessPanel } from "@/components/project/ProjectAccessPanel";
@@ -250,6 +252,7 @@ export function ProjectSettingsView() {
     { id: "scaling", label: "Scaling" },
     { id: "secrets", label: "Project secrets" },
     { id: "registry", label: "Registry credentials" },
+    { id: "sandboxes", label: "Sandboxes" },
     ...(isAdmin ? [{ id: "access", label: "Access" }] : []),
     { id: "config", label: "Config as code" },
     ...(isProjectAdmin ? [{ id: "archive", label: "Archive" }, { id: "danger", label: "Danger zone" }] : []),
@@ -544,6 +547,15 @@ export function ProjectSettingsView() {
               description="Logins for private registries (GHCR, ECR, Docker Hub). Attach one to an image service under its Image settings. Passwords are never shown again."
             >
               <RegistryCredentialsCard project={projectName} />
+            </Section>
+
+            <Section
+              id="sandboxes"
+              title="Sandboxes"
+              icon={Box}
+              description="Disposable pods to run commands in, each as one environment, deleted when they expire. Production's data stays out unless a project admin asks for it."
+            >
+              <SandboxesCard project={projectName} canWrite={canWrite} />
             </Section>
 
             {isAdmin && (
