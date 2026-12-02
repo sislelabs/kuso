@@ -135,6 +135,9 @@ const (
 	// EventProductionRule is sent once, after the upgrade that limited
 	// project editors on production (internal/auth/production.go).
 	EventProductionRule EventType = "access.production_rule"
+	// EventChangeRequest is a change request made, decided or applied
+	// (handlers/change_requests.go); Extra["status"] says which.
+	EventChangeRequest EventType = "access.change_request"
 	// Diagnostic ping fired from the "send a test message" button on
 	// the notification settings page. Not a real platform event —
 	// don't subscribe to it from alerts.
@@ -209,6 +212,7 @@ var EventCatalogue = []EventTypeInfo{
 	{EventAddonImageUpdated, "Addon image updated", "other", ""},
 	{EventAuditCheckpoint, "Audit log checkpoint", "other", ""},
 	{EventProductionRule, "Editor access to production changed", "other", ""},
+	{EventChangeRequest, "Change request made or decided", "other", ""},
 	{EventUpdateAvailable, "kuso update available", "other", ""},
 	{EventUpdateFailed, "kuso update failed", "other", "@here"},
 	{EventUpdatePartial, "kuso update needs manual steps", "other", ""},

@@ -1,4 +1,5 @@
 DELETE /api/projects/{project}/services/{service}/errors/{fingerprint}/resolve
+DELETE /api/projects/{project}/trash/{id}
 POST /api/projects/{project}/addons/{addon}/vulns/scan
 POST /api/projects/{project}/crons/{name}/run
 POST /api/projects/{project}/env-groups
@@ -17,3 +18,4 @@ POST /api/projects/{project}/services/{service}/promote
 POST /api/projects/{project}/services/{service}/restart
 POST /api/projects/{project}/services/{service}/vulns/scan
 POST /api/projects/{project}/services/{service}/wake
+POST /api/projects/{project}/trash/{id}/restore

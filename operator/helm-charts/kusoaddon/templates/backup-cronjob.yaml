@@ -41,6 +41,9 @@ spec:
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 5
   concurrencyPolicy: Forbid
+  {{- if .Values.stopped }}
+  suspend: true
+  {{- end }}
   {{- include "kusoaddon.backupStartingDeadline" . | nindent 2 }}
   jobTemplate:
     spec:
@@ -350,6 +353,9 @@ spec:
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 5
   concurrencyPolicy: Forbid
+  {{- if .Values.stopped }}
+  suspend: true
+  {{- end }}
   {{- include "kusoaddon.backupStartingDeadline" . | nindent 2 }}
   jobTemplate:
     spec:
@@ -522,6 +528,9 @@ spec:
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 5
   concurrencyPolicy: Forbid
+  {{- if .Values.stopped }}
+  suspend: true
+  {{- end }}
   {{- include "kusoaddon.backupStartingDeadline" . | nindent 2 }}
   jobTemplate:
     spec:
@@ -675,6 +684,9 @@ spec:
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 5
   concurrencyPolicy: Forbid
+  {{- if .Values.stopped }}
+  suspend: true
+  {{- end }}
   {{- include "kusoaddon.backupStartingDeadline" . | nindent 2 }}
   jobTemplate:
     spec:
@@ -815,6 +827,9 @@ spec:
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 5
   concurrencyPolicy: Forbid
+  {{- if .Values.stopped }}
+  suspend: true
+  {{- end }}
   {{- include "kusoaddon.backupStartingDeadline" . | nindent 2 }}
   jobTemplate:
     spec:
@@ -1016,6 +1031,9 @@ spec:
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 5
   concurrencyPolicy: Forbid
+  {{- if .Values.stopped }}
+  suspend: true
+  {{- end }}
   {{- include "kusoaddon.backupStartingDeadline" . | nindent 2 }}
   jobTemplate:
     spec:

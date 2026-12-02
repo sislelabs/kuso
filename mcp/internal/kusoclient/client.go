@@ -331,7 +331,7 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) (ht
 		rdr = strings.NewReader(string(buf))
 	}
 
-	req, err := http.NewRequestWithContext(ctx, method, c.cfg.URL+path, rdr)
+	req, err := http.NewRequestWithContext(ctx, method, c.cfg.URL+proposePath(ctx, method, path), rdr)
 	if err != nil {
 		return nil, fmt.Errorf("build request: %w", err)
 	}
@@ -351,7 +351,7 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) (ht
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, &APIError{Status: resp.StatusCode, Path: path, Body: string(respBody)}
 	}
-	if out == nil || len(respBody) == 0 {
+	if recordProposal(ctx, resp.StatusCode, respBody) || out == nil || len(respBody) == 0 {
 		return resp.Header, nil
 	}
 	if err := json.Unmarshal(respBody, out); err != nil {

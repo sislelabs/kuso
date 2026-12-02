@@ -90,7 +90,7 @@ metadata:
     {{- include "kusoaddon.labels" . | nindent 4 }}
 spec:
   # 1 replica — single-node addon, the DB is the SPOF anyway.
-  replicas: 1
+  replicas: {{ if .Values.stopped }}0{{ else }}1{{ end }}
   strategy:
     type: RollingUpdate
     rollingUpdate:

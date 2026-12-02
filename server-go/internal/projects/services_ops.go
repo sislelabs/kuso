@@ -2909,6 +2909,9 @@ func (s *Service) PatchService(ctx context.Context, project, service string, req
 	if err != nil {
 		return nil, err
 	}
+	if kube.InBin(current.Annotations) {
+		return nil, fmt.Errorf("%w: service %s is in the recycle bin; restore it first (kuso trash restore %s service/%s)", ErrConflict, service, project, service)
+	}
 	if req.Domains != nil {
 		if err := s.checkDomainsFree(ctx, project, service, current.Spec.Domains, *req.Domains); err != nil {
 			return nil, err

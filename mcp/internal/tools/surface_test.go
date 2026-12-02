@@ -101,15 +101,16 @@ func TestEveryToolIsAnnotated(t *testing.T) {
 // What a client loads before the first call. call_api took about 1 KB of
 // it in place of the ~30 tools the rest of the API would need; needs, fix
 // and cost took ~1.6 KB, list_previews and branch envs ~0.7 KB, the two
-// rehearsal tools ~1.4 KB, environment overrides ~0.3 KB.
+// rehearsal tools ~1.4 KB, environment overrides ~0.3 KB, change_requests
+// and trash ~1.2 KB. Past this, fold tools together instead of raising it.
 func TestToolDefinitionsStaySmall(t *testing.T) {
 	raw, err := json.Marshal(listAllTools(t, newFullSurfaceSession(t)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("%d bytes of tool definitions", len(raw))
-	if len(raw) > 53_000 {
-		t.Errorf("tool definitions are %d bytes; keep them under 53000", len(raw))
+	if len(raw) > 54_500 {
+		t.Errorf("tool definitions are %d bytes; keep them under 54500", len(raw))
 	}
 }
 

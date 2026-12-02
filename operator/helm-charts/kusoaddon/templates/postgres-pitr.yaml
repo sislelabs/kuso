@@ -82,7 +82,7 @@ metadata:
     {{- include "kusoaddon.labels" . | nindent 4 }}
     kuso.sislelabs.com/role: wal-archiver
 spec:
-  replicas: 1
+  replicas: {{ if .Values.stopped }}0{{ else }}1{{ end }}
   strategy:
     type: Recreate
   selector:

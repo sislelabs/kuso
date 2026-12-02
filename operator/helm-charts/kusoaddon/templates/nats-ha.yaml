@@ -95,7 +95,7 @@ metadata:
     {{- include "kusoaddon.labels" . | nindent 4 }}
 spec:
   serviceName: {{ $name }}-cluster
-  replicas: 3
+  replicas: {{ if .Values.stopped }}0{{ else }}3{{ end }}
   podManagementPolicy: Parallel
   selector:
     matchLabels:

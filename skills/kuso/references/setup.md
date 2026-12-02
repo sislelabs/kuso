@@ -81,6 +81,7 @@ kuso mcp --http 127.0.0.1:8765                # streamable HTTP at /mcp; callers
 - Change without confirm: `sandbox` (create, list, exec, cp, extend; delete needs confirm). See [sandboxes.md](sandboxes.md).
 - `bootstrap_project` with `launch: true` and `repo_url` is `kuso launch` (references/create.md): without confirm it returns the plan, with `confirm: true` it creates, applies and starts the build; then `wait` on that build.
 - `set_secret` with `generate: "hex"` (or base64, alnum, uuid) and no value has the server make the value; only a fingerprint comes back.
+- Change requests and the recycle bin: `change_requests` (propose, list, show; approve and reject need confirm) and `trash` (list; restore and purge need confirm). See [requests-and-trash.md](requests-and-trash.md).
 - `run` takes `environment`; empty is production. (`env` in it means extra variables.) In every other tool `env` is the environment.
 - A read-only session lists only the reading tools.
 - `apply` needs `confirm` only when the YAML sets `prune: true` or the plan has a destructive change (dropped volume or domain, cleared release hook, scale to 0). Run `plan` first.

@@ -178,7 +178,7 @@ func computeEnvSpec(svc *kube.KusoService, env *kube.KusoEnvironment, in envSpec
 		}
 	}
 	if ch.Stopped && !keep(OverrideStopped) {
-		spec.Stopped = svc.Spec.Stopped
+		spec.Stopped = svc.Spec.Stopped || kube.InBin(env.Annotations)
 	}
 	if ch.Sleep && !keep(OverrideSleep) {
 		spec.Sleep = envSleepFrom(svc.Spec.Sleep)

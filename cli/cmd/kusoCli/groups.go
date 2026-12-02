@@ -86,6 +86,8 @@ func registerCommandGroups(root *cobra.Command) {
 		"secret":        groupConfig,
 		"shared-secret": groupConfig,
 		"domains":       groupConfig,
+		"trash":         groupConfig,
+		"request":       groupAccess,
 
 		// Who can do what.
 		"user":   groupAccess,

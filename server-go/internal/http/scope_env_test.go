@@ -95,6 +95,13 @@ func newEnvScopeRig(t *testing.T) *envScopeRig {
 
 func newEnvScopeRigDB(t *testing.T, d *db.DB) *envScopeRig {
 	t.Helper()
+	return newEnvScopeRigWith(t, d, nil)
+}
+
+// newEnvScopeRigWith is newEnvScopeRigDB, with a hook that changes the
+// router's dependencies before it is built.
+func newEnvScopeRigWith(t *testing.T, d *db.DB, with func(*Deps)) *envScopeRig {
+	t.Helper()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 		kube.GVRProjects: "KusoProjectList", kube.GVRServices: "KusoServiceList",
 		kube.GVREnvironments: "KusoEnvironmentList", kube.GVRAddons: "KusoAddonList",
@@ -260,7 +267,7 @@ func newEnvScopeRigDB(t *testing.T, d *db.DB) *envScopeRig {
 	if d.DB != nil {
 		aud = audit.New(t.Context(), d)
 	}
-	h := NewRouter(Deps{
+	deps := Deps{
 		DB: d, LogDB: &db.LogDB{}, Issuer: iss, Kube: kc, Namespace: "kuso", Audit: aud,
 		Projects: ps, Secrets: ss, Builds: builds.New(kc, "kuso"),
 		Spec: &spec.Reconciler{Projects: ps, Addons: as, Crons: cr, Secrets: ss},
@@ -269,7 +276,11 @@ func newEnvScopeRigDB(t *testing.T, d *db.DB) *envScopeRig {
 		Runs:       runs.New(kc, "kuso", nil), ProjectSecrets: shared,
 		UsageHistory: &podusage.Store{}, RegistryAuth: &registryauth.Store{}, InstanceSecrets: &instancesecrets.Service{},
 		Logger: slog.New(slog.DiscardHandler), BaseCtx: t.Context(),
-	})
+	}
+	if with != nil {
+		with(&deps)
+	}
+	h := NewRouter(deps)
 	return &envScopeRig{r: h.(chi.Router), iss: iss, dyn: dyn, cs: cs}
 }
 
