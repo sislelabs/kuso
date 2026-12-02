@@ -121,8 +121,15 @@ func TestDBUnavailableMW(t *testing.T) {
 	}
 }
 
+// resetDBCheck forgets the last check, and at the end waits out one still
+// running so the next test starts clean.
 func resetDBCheck(t *testing.T) {
 	t.Helper()
 	lastDBCheck.Store(nil)
-	t.Cleanup(func() { lastDBCheck.Store(nil) })
+	t.Cleanup(func() {
+		for deadline := time.Now().Add(10 * time.Second); dbChecking.Load() && time.Now().Before(deadline); {
+			time.Sleep(10 * time.Millisecond)
+		}
+		lastDBCheck.Store(nil)
+	})
 }
