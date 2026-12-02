@@ -2,7 +2,7 @@
 
 import { Network } from "lucide-react";
 import { Input } from "@/components/ui/input";
-import { Section, Field, FieldGrid, SwitchField, Code, monoInputClass, type SectionProps } from "./_primitives";
+import { Section, Field, FieldGrid, SwitchField, Code, monoInputClass, useShowAdvanced, type SectionProps } from "./_primitives";
 
 // NetworkingSection: how the service is reachable and what it can reach.
 // Domains live in their own card (DomainsCard) because they apply
@@ -15,14 +15,15 @@ export function NetworkingSection({
   // Whether the cluster can issue certificates; undefined = unknown.
   certIssuer?: boolean;
 }) {
+  const showAdvanced = useShowAdvanced();
   return (
     <Section
       id="networking"
       title="Networking"
       icon={Network}
       status={state.internal ? "Internal only" : "Public"}
-      description="The port your app listens on, whether it's on the internet, and what its pods can reach."
-      footerNote="Port and egress changes roll the pods. Going internal removes the public URL."
+      description="The port your app listens on and whether it's on the internet."
+      footerNote="Port changes restart the service. Going internal removes the public URL."
     >
       <Field
         label="Port"
@@ -48,38 +49,42 @@ export function NetworkingSection({
         label="Internal only"
         hint={
           state.internal
-            ? "No public URL. Other services in the project reach it over cluster DNS."
+            ? "No public URL. Other services in the project can still reach it."
             : certIssuer === true
-              ? "Public: served through the ingress with a generated domain and a Let's Encrypt certificate."
+              ? "Public: gets a generated domain with an HTTPS certificate."
               : certIssuer === false
-                ? "Public: served through the ingress with a generated domain, over plain HTTP. This cluster has no certificate issuer (cert-manager), so no certificate is requested."
-                : "Public: served through the ingress with a generated domain."
+                ? "Public: gets a generated domain, served over plain HTTP. This server can't issue HTTPS certificates (an admin can set that up)."
+                : "Public: gets a generated domain."
         }
         on={state.internal}
         onChange={(v) => setState((s) => ({ ...s, internal: v }))}
       />
+      {showAdvanced && (
       <SwitchField
         label="Private egress"
         hint={
           state.privateEgress
-            ? "Pods can only reach this project's services, not the public internet."
-            : "Pods can reach the public internet."
+            ? "The app can only reach this project's services, not the public internet."
+            : "The app can reach the public internet."
         }
         on={state.privateEgress}
         onChange={(v) => setState((s) => ({ ...s, privateEgress: v }))}
       />
+      )}
+      {showAdvanced && (
       <SwitchField
         label="kuso API access"
-        hint="Let pods call the kuso API in-cluster, for apps that orchestrate kuso."
+        hint="Let the app call the kuso API directly, for apps that manage kuso."
         on={state.platformApiEgress}
         onChange={(v) => setState((s) => ({ ...s, platformApiEgress: v }))}
       />
-      {!state.internal && (
+      )}
+      {showAdvanced && !state.internal && (
         <div className="space-y-4 border-t border-[var(--border-subtle)] pt-5">
           <div>
             <div className="text-[13px] font-medium text-[var(--text-primary)]">Request limits</div>
             <p className="mt-0.5 text-xs leading-relaxed text-[var(--text-secondary)]">
-              Per ingress replica. Past a limit the service answers 429. Blank uses the project default.
+              Past a limit the service answers 429 Too Many Requests. Blank uses the project default.
             </p>
           </div>
           <FieldGrid cols={3}>

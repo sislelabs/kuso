@@ -27,7 +27,8 @@ import {
   MapPin,
   ShieldAlert,
   Rocket,
-  Moon,
+  KeyRound,
+  ChevronDown,
   Activity,
   Globe,
   GitBranch,
@@ -46,6 +47,7 @@ import { stopsFirst } from "@/lib/rollout-gap";
 import {
   Code,
   Section,
+  SettingsAdvancedContext,
   SettingsEnvContext,
   SettingsSaveProvider,
   fromSvc,
@@ -71,7 +73,6 @@ import { AccessSection } from "./settings/AccessSection";
 import { IntegrationsSection } from "./settings/IntegrationsSection";
 import { NetworkingSection } from "./settings/NetworkingSection";
 import { ScaleSection } from "./settings/ScaleSection";
-import { SleepSection } from "./settings/SleepSection";
 import { PlacementSection } from "./settings/PlacementSection";
 import { FilesSection } from "./settings/FilesSection";
 import { VolumesSection } from "./settings/VolumesSection";
@@ -83,7 +84,7 @@ import { UptimeSection } from "./settings/UptimeSection";
 import { HealthcheckSection } from "./settings/HealthcheckSection";
 import { SecuritySection } from "./settings/SecuritySection";
 import { DangerSection } from "./settings/DangerSection";
-import { findSettingsFields, revealSettingsTarget, type SettingsFieldHit } from "./settings/reveal";
+import { findSettingsFields, onRevealAdvanced, revealSettingsTarget, type SettingsFieldHit } from "./settings/reveal";
 import { ProductionGateNote } from "@/components/shared/ProductionGateNote";
 
 interface Props {
@@ -96,27 +97,30 @@ interface Props {
   // env-branch control that PATCHes the env CR's spec.branch and lets
   // the user point one service at a different branch within this env.
   env?: string;
+  onNavigate?: (tab: string, anchor?: string) => void;
 }
 
+// Basics is what most services ever need; Advanced stays folded until
+// asked for (or a search or deep link lands in it).
 const SECTIONS = [
-  { id: "source", label: "Source", icon: Github },
-  { id: "domains", label: "Domains", icon: Globe },
-  { id: "access", label: "Access", icon: Lock },
-  { id: "networking", label: "Networking", icon: Network },
-  { id: "scale", label: "Scale", icon: Layers3 },
-  { id: "sleep", label: "Sleep", icon: Moon },
-  { id: "placement", label: "Placement", icon: MapPin },
-  { id: "volumes", label: "Volumes", icon: HardDrive },
-  { id: "files", label: "Files", icon: FileText },
-  { id: "build", label: "Build", icon: Hammer },
-  { id: "deploy", label: "Deploy", icon: Cloud },
-  { id: "release", label: "Release hook", icon: Rocket },
-  { id: "healthcheck", label: "Health check", icon: HeartPulse },
-  { id: "uptime", label: "Uptime", icon: Activity },
-  { id: "alerts", label: "Alerts", icon: BellRing },
-  { id: "integrations", label: "Integrations", icon: Puzzle },
-  { id: "security", label: "Security", icon: ShieldAlert },
-  { id: "danger", label: "Danger zone", icon: Trash2 },
+  { id: "source", label: "Source", icon: Github, advanced: false },
+  { id: "domains", label: "Domains", icon: Globe, advanced: false },
+  { id: "networking", label: "Networking", icon: Network, advanced: false },
+  { id: "scale", label: "Scale and sleep", icon: Layers3, advanced: false },
+  { id: "healthcheck", label: "Health check", icon: HeartPulse, advanced: false },
+  { id: "variables", label: "Variables", icon: KeyRound, advanced: false },
+  { id: "access", label: "Access", icon: Lock, advanced: true },
+  { id: "placement", label: "Placement", icon: MapPin, advanced: true },
+  { id: "volumes", label: "Volumes", icon: HardDrive, advanced: true },
+  { id: "files", label: "Files", icon: FileText, advanced: true },
+  { id: "build", label: "Build", icon: Hammer, advanced: true },
+  { id: "deploy", label: "Deploy", icon: Cloud, advanced: true },
+  { id: "release", label: "Release hook", icon: Rocket, advanced: true },
+  { id: "uptime", label: "Uptime", icon: Activity, advanced: true },
+  { id: "alerts", label: "Alerts", icon: BellRing, advanced: true },
+  { id: "integrations", label: "Integrations", icon: Puzzle, advanced: true },
+  { id: "security", label: "Security", icon: ShieldAlert, advanced: true },
+  { id: "danger", label: "Danger zone", icon: Trash2, advanced: false },
 ] as const;
 
 // Words people search for that aren't a section's name.
@@ -125,8 +129,8 @@ const SECTION_KEYWORDS: Record<string, string> = {
   domains: "domain hostname dns tls https certificate url",
   access: "password protect basic auth private maintenance mode 503",
   networking: "port internal public expose protocol",
-  scale: "replicas autoscale cpu memory size resources instances",
-  sleep: "idle scale to zero wake",
+  scale: "replicas autoscale cpu memory size resources instances sleep idle scale to zero wake",
+  variables: "env environment variables secrets config",
   placement: "node region label pin",
   volumes: "disk storage persistent mount pvc",
   files: "config secret file mount nginx.conf certificate configmap",
@@ -147,6 +151,7 @@ function sectionMatches(id: string, label: string, query: string): boolean {
 }
 
 const SECTION_LABEL: Record<string, string> = Object.fromEntries(SECTIONS.map((s) => [s.id, s.label]));
+const ADVANCED_SAVEABLE = new Set<string>(SECTIONS.filter((s) => s.advanced).map((s) => s.id));
 const SAVED_FLASH_MS = 3000;
 // Cards that save on their own instead of staging: removing a volume
 // orphans its data, so it keeps its own confirm and applies at once.
@@ -168,7 +173,7 @@ function sameValue(a: unknown, b: unknown): boolean {
 // StagedChangesBar, so a service rolls once however many cards changed.
 // Volumes still save per card. Each card lives in ./settings/; this file
 // owns the form state, the staging and the section nav.
-export function ServiceSettingsPanel({ project, service, svc, env }: Props) {
+export function ServiceSettingsPanel({ project, service, svc, env, onNavigate }: Props) {
   const onProduction = !env || env === "production";
   const envName = env || "production";
   // useEnvironments is cached + shared with the canvas, so this doesn't
@@ -251,6 +256,7 @@ export function ServiceSettingsPanel({ project, service, svc, env }: Props) {
 
   const dirty = useMemo(() => dirtySections(state, baseline), [state, baseline]);
   const immediateDirty = dirty.filter((d) => IMMEDIATE.includes(d));
+  const advancedDirty = dirty.filter((d) => ADVANCED_SAVEABLE.has(d)).length;
   const stagedError = staged?.errors?.settings;
 
   // Clear the "Saved" flash after a few seconds.
@@ -371,14 +377,26 @@ export function ServiceSettingsPanel({ project, service, svc, env }: Props) {
   const healthcheckApplies = state.runtime !== "worker";
   // Sign-in helpers need a public URL for the OAuth callback.
   const integrationsApply = state.runtime !== "worker" && !baseline.internal;
-  const sections = SECTIONS.filter(
+  const shown = SECTIONS.filter(
     (s) =>
       (s.id !== "uptime" || uptimeApplies) &&
       (s.id !== "integrations" || integrationsApply) &&
       (s.id !== "domains" || domainsApply) &&
       (s.id !== "access" || accessApplies) &&
       (s.id !== "healthcheck" || healthcheckApplies),
-  ).map((s) => (s.id === "build" && state.runtime === "image" ? { ...s, label: "Image", icon: Package } : s));
+  ).map((s) =>
+    s.id === "build" && state.runtime === "image" ? { ...s, label: "Image", icon: Package, advanced: false } : s,
+  );
+  // Nav order follows the page: Basics (an image service's Image card
+  // right after Source), then Advanced, then the danger zone.
+  const sections = [
+    ...shown.filter((s) => s.id === "source"),
+    ...shown.filter((s) => s.id === "build" && !s.advanced),
+    ...shown.filter((s) => !s.advanced && s.id !== "source" && s.id !== "build" && s.id !== "danger"),
+    ...shown.filter((s) => s.advanced),
+    ...shown.filter((s) => s.id === "danger"),
+  ];
+  const [advancedOpen, setAdvancedOpen] = useState(false);
 
   const certIssuer = useCertIssuer(project, service, envName, domainsApply && !!activeEnv);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -386,6 +404,13 @@ export function ServiceSettingsPanel({ project, service, svc, env }: Props) {
   // Section jumps move focus to the section heading (not just the
   // viewport), so the next Tab enters that card.
   const jump = (id: string) => {
+    if (sections.find((s) => s.id === id)?.advanced && !showAdvanced) {
+      setAdvancedOpen(true);
+      window.setTimeout(() => {
+        if (revealSettingsTarget(id)) pinActive(id);
+      }, 50);
+      return;
+    }
     if (revealSettingsTarget(id)) pinActive(id);
   };
   const [find, setFind] = useState("");
@@ -395,9 +420,13 @@ export function ServiceSettingsPanel({ project, service, svc, env }: Props) {
   useEffect(() => {
     const root = rootRef.current;
     setFieldHits(root ? findSettingsFields(root, find).slice(0, 8) : []);
-  }, [find]);
+  }, [find, advancedOpen]);
+  // A search or a jump into Advanced opens it first.
+  const showAdvanced = advancedOpen || find.trim().length >= 2;
+  useEffect(() => onRevealAdvanced(() => setAdvancedOpen(true)), []);
   const hitSections = new Set(fieldHits.map((h) => h.section));
   const railSections = sections.filter((s) => sectionMatches(s.id, s.label, find) || hitSections.has(s.id));
+  const mobileSections = showAdvanced ? sections : sections.filter((s) => !s.advanced);
   const findFirst = () => {
     if (fieldHits[0]) revealSettingsTarget(fieldHits[0].target);
     else if (railSections[0]) jump(railSections[0].id);
@@ -420,10 +449,14 @@ export function ServiceSettingsPanel({ project, service, svc, env }: Props) {
     <SettingsEnvContext.Provider value={cloneEnv}>
     <SettingsSaveProvider value={saveApi}>
       <div ref={rootRef} className="relative">
-        <MobileSectionNav sections={sections} active={active} dirty={dirty} onJump={jump} />
+        <MobileSectionNav sections={mobileSections} active={active} dirty={dirty} onJump={jump} />
         <div className="grid grid-cols-1 gap-0 pb-28 md:grid-cols-[minmax(0,1fr)_168px]">
           <div className="min-w-0 space-y-6 px-3 py-4 sm:px-5 md:py-5">
             <ProductionGateNote project={project} env={resourceGroup(svc?.metadata.labels)} />
+            <p className="text-[13px] leading-relaxed text-[var(--text-secondary)]">
+              Changes wait in the bar at the bottom and deploy together, so the service restarts once. Cards marked{" "}
+              <span className="font-medium text-[var(--text-primary)]">Applies now</span> save on their own.
+            </p>
             {!onProduction && env && svc?.spec.runtime !== "image" && <EnvBranchSection project={project} env={env} service={service} svc={svc} />}
             <SourceSection
               state={state}
@@ -432,6 +465,9 @@ export function ServiceSettingsPanel({ project, service, svc, env }: Props) {
               service={service}
               deployedRepoURL={baseline.repoURL}
             />
+            {state.runtime === "image" && (
+              <BuildSection state={state} setState={setState} project={project} canExec={canExec} />
+            )}
             {domainsApply && (
               <DomainsCard
                 project={project}
@@ -442,6 +478,37 @@ export function ServiceSettingsPanel({ project, service, svc, env }: Props) {
                 canWrite={canWriteEnv}
               />
             )}
+            <SettingsAdvancedContext.Provider value={showAdvanced}>
+              <NetworkingSection state={state} setState={setState} certIssuer={certIssuer} />
+              <ScaleSection state={state} setState={setState} environments={serviceEnvCount} />
+            </SettingsAdvancedContext.Provider>
+            {healthcheckApplies && (
+              <HealthcheckSection state={state} setState={setState} project={project} service={service} env={envName} />
+            )}
+            <VariablesLinkSection onOpen={onNavigate ? () => onNavigate("variables") : undefined} />
+
+            <div className="flex items-center gap-3 pt-2">
+              <Button
+                variant="outline"
+                size="sm"
+                aria-expanded={showAdvanced}
+                aria-controls="settings-advanced"
+                onClick={() => setAdvancedOpen((v) => !v)}
+                disabled={find.trim().length >= 2}
+                disabledReason={find.trim().length >= 2 ? "Clear the search to fold Advanced again" : undefined}
+              >
+                <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", showAdvanced && "rotate-180")} />
+                {showAdvanced ? "Hide advanced settings" : "Advanced settings"}
+              </Button>
+              {!showAdvanced && (
+                <span className="text-xs text-[var(--text-tertiary)]">
+                  {advancedDirty > 0
+                    ? `${advancedDirty} staged change${advancedDirty === 1 ? "" : "s"} in here`
+                    : "Access, volumes, build, release hook, alerts, security and more"}
+                </span>
+              )}
+            </div>
+            <div id="settings-advanced" data-settings-advanced hidden={!showAdvanced} className="space-y-6">
             {accessApplies && (
               <AccessSection
                 key={activeEnv?.metadata.name ?? envName}
@@ -453,9 +520,6 @@ export function ServiceSettingsPanel({ project, service, svc, env }: Props) {
                 canWrite={canWriteEnv}
               />
             )}
-            <NetworkingSection state={state} setState={setState} certIssuer={certIssuer} />
-            <ScaleSection state={state} setState={setState} environments={serviceEnvCount} />
-            <SleepSection state={state} setState={setState} />
             <PlacementSection state={state} setState={setState} />
             <VolumesSection
               state={state}
@@ -468,18 +532,18 @@ export function ServiceSettingsPanel({ project, service, svc, env }: Props) {
               canDownload={canExec}
             />
             <FilesSection project={project} service={service} canEdit={canExec} />
-            <BuildSection state={state} setState={setState} project={project} canExec={canExec} />
+            {state.runtime !== "image" && (
+              <BuildSection state={state} setState={setState} project={project} canExec={canExec} />
+            )}
             <DeploySection project={project} service={service} state={state} setState={setState} canExec={canExec} />
             <ReleaseSection state={state} setState={setState} canExec={canExec} />
-            {healthcheckApplies && (
-              <HealthcheckSection state={state} setState={setState} project={project} service={service} env={envName} />
-            )}
             {uptimeApplies && <UptimeSection project={project} state={state} setState={setState} />}
             <AlertsSection project={project} service={service} env={envName} svc={svc} />
             {integrationsApply && (
               <IntegrationsSection project={project} service={service} host={activeEnv?.spec.host ?? ""} canWrite={canWrite} />
             )}
             <SecuritySection state={state} setState={setState} />
+            </div>
             <DangerSection
               project={project}
               service={service}
@@ -530,10 +594,16 @@ export function ServiceSettingsPanel({ project, service, svc, env }: Props) {
               </ul>
             )}
             <ul className="space-y-0.5 text-[13px]">
-              {railSections.map((s) => {
+              {railSections.map((s, i) => {
                 const isDirty = isSaveableSection(s.id) && dirty.includes(s.id);
+                const firstAdvanced = s.advanced && !railSections[i - 1]?.advanced;
                 return (
                   <li key={s.id}>
+                    {firstAdvanced && (
+                      <div className="mt-2 border-t border-[var(--border-subtle)] px-2 pt-2 pb-1 text-xs text-[var(--text-tertiary)]">
+                        Advanced
+                      </div>
+                    )}
                     <button
                       type="button"
                       onClick={() => jump(s.id)}
@@ -827,6 +897,29 @@ function EnvBranchSection({
         )}
       </p>
       </>
+      )}
+    </Section>
+  );
+}
+
+// VariablesLinkSection: variables have their own tab; Basics points there
+// so nobody hunts for them among the settings.
+function VariablesLinkSection({ onOpen }: { onOpen?: () => void }) {
+  return (
+    <Section
+      id="variables"
+      title="Variables"
+      icon={KeyRound}
+      scope="none"
+      applies="none"
+      description="Environment variables and secrets, including the ones your databases provide, live in the Variables tab."
+    >
+      {onOpen ? (
+        <Button variant="secondary" size="sm" onClick={onOpen}>
+          Open Variables
+        </Button>
+      ) : (
+        <p className="text-xs text-[var(--text-secondary)]">Open the Variables tab above.</p>
       )}
     </Section>
   );

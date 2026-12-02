@@ -1146,6 +1146,7 @@ export function ServiceWorkspace({
                         service={service ?? ""}
                         svc={svc.data}
                         env={envParam}
+                        onNavigate={navigateTo}
                       />
                     </div>
                   )}

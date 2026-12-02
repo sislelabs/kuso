@@ -1,6 +1,14 @@
 import { smoothScroll } from "@/lib/reduced-motion";
 
 const FLASH_MS = 1600;
+const ADVANCED_EVENT = "kuso:settings-advanced";
+
+// onRevealAdvanced runs `open` when a reveal lands in the folded Advanced
+// settings. Returns the unsubscribe.
+export function onRevealAdvanced(open: () => void): () => void {
+  window.addEventListener(ADVANCED_EVENT, open);
+  return () => window.removeEventListener(ADVANCED_EVENT, open);
+}
 
 // revealSettingsTarget scrolls a settings target into view and moves
 // keyboard focus there, so the next Tab continues from what's on screen.
@@ -10,6 +18,12 @@ const FLASH_MS = 1600;
 export function revealSettingsTarget(id: string): boolean {
   const el = document.getElementById(id);
   if (!el) return false;
+  // A target inside the folded Advanced block: unfold it, then reveal.
+  if (el.closest("[data-settings-advanced][hidden]")) {
+    window.dispatchEvent(new Event(ADVANCED_EVENT));
+    window.setTimeout(() => revealSettingsTarget(id), 50);
+    return true;
+  }
   const field = el.closest<HTMLElement>("[data-settings-field]");
   const target = field ?? el;
   target.scrollIntoView({ behavior: smoothScroll(), block: field ? "center" : "start" });

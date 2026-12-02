@@ -62,7 +62,10 @@ export function buildServicePatch(
     const max = Number(state.scaleMax);
     const cpu = Number(state.scaleCPU);
     if (!Number.isInteger(min) || min < 0 || !Number.isInteger(max) || max < Math.max(min, 1)) {
-      return { error: "Replicas: min must be 0 or more, and max at least min (and at least 1)" };
+      return { error: "Instances: the most must be at least the number that always runs, and at least 1" };
+    }
+    if (state.sleepEnabled && min >= 2) {
+      return { error: `Sleep can't be on while ${min} instances must always run. Set instances to 1 or turn sleep off.` };
     }
     if (scaleChanged) {
       body.scale = { min, max, targetCPU: cpu };
