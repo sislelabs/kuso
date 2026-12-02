@@ -55,6 +55,7 @@ import { relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { BuildLogViewer } from "./BuildLogViewer";
 import { DeployCheckLine } from "./DeployCheckLine";
+import { RehearseReleaseButton } from "./RehearseReleaseButton";
 import { actorLabel, CommitRef, CompareLink, Dot, LiveDuration } from "./deployParts";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Button } from "@/components/ui/button";
@@ -443,7 +444,13 @@ function PrimaryAction({
       />
     );
   }
-  if (s === "release-failed") return <RetryReleaseButton project={project} service={service} buildId={b.id} sha={sha} />;
+  if (s === "release-failed")
+    return (
+      <>
+        <RehearseReleaseButton project={project} service={service} env={env} buildId={b.id} sha={sha} className={ACTION_BTN} />
+        <RetryReleaseButton project={project} service={service} buildId={b.id} sha={sha} />
+      </>
+    );
   if (s === "running" || s === "pending" || s === "queued") return <CancelButton project={project} service={service} buildId={b.id} />;
   if (s === "failed" || s === "cancelled") {
     const stuck = s === "failed" ? unretryableReason(b, fatalLine) : undefined;

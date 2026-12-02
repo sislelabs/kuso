@@ -58,6 +58,11 @@ func (s *Service) RetryRelease(ctx context.Context, project, service, buildName 
 	if active != "" && active != buildName {
 		return "", fmt.Errorf("%w: build %s of this service is still in progress; retry the release after it finishes", ErrConflict, active)
 	}
+	if s.ForgetFailedRehearsals != nil {
+		if err := s.ForgetFailedRehearsals(ctx, project, service, b.Spec.Image.Ref()); err != nil {
+			return "", fmt.Errorf("forget the failed rehearsal: %w", err)
+		}
+	}
 	patch, err := json.Marshal(map[string]any{
 		"metadata": map[string]any{"annotations": map[string]any{
 			annRetryRelease:   time.Now().UTC().Format(time.RFC3339),

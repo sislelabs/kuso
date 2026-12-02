@@ -251,6 +251,9 @@ type Service struct {
 	// BuildkitTLS mirrors the buildkitd client certificate into the
 	// build's namespace. nil = builds connect in plaintext.
 	BuildkitTLS *buildkittls.Store
+	// ForgetFailedRehearsals lets RetryRelease rehearse an image again
+	// whose rehearsal failed (rehearsal: the newest rehearsal decides).
+	ForgetFailedRehearsals func(ctx context.Context, project, service, image string) error
 	// Tokens mints fresh github installation tokens for the build's
 	// clone init container. Optional — nil means we still create the
 	// expected secret (empty value) so pods start, but private repos

@@ -84,6 +84,8 @@ var scopedRoutes = map[string]Access{
 	"GET /api/projects/{project}/services":                                        AccessRead,
 	"GET /api/projects/{project}/services/{service}":                              AccessRead,
 	"GET /api/projects/{project}/services/{service}/builds":                       AccessRead,
+	"GET /api/projects/{project}/services/{service}/rehearsals":                   AccessRead,
+	"GET /api/projects/{project}/services/{service}/rehearsals/{id}":              AccessRead,
 	"GET /api/projects/{project}/services/{service}/logs":                         AccessRead,
 	"GET /api/projects/{project}/services/{service}/logs/search":                  AccessRead,
 	"GET /api/projects/{project}/services/{service}/errors":                       AccessRead,
@@ -141,6 +143,8 @@ var scopedRoutes = map[string]Access{
 	"GET /api/projects/{project}/services/{service}/files":                              AccessFull,
 	"PUT /api/projects/{project}/services/{service}/files":                              AccessFull,
 	"DELETE /api/projects/{project}/services/{service}/files":                           AccessFull,
+	// Copies production's data into a pod running the image: admin only.
+	"POST /api/projects/{project}/services/{service}/rehearsals": AccessFull,
 
 	// Project-limited full tokens: the rest of one project's surface.
 	"PATCH /api/projects/{project}":                                             AccessFull,

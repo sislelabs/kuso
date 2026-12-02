@@ -36,6 +36,7 @@ var projectAdminRoutes = []string{
 	"POST /api/projects/{project}/services",            // likewise
 	"POST /api/projects/{project}/services/{service}/crons",
 	"POST /api/projects/{project}/services/{service}/envs/{env}/runs",
+	"POST /api/projects/{project}/services/{service}/rehearsals",
 	"POST /api/projects/{project}/services/{service}/runs",
 	"PUT /api/projects/{project}/env-isolation",
 	// In production or with its data; editors may in other environments

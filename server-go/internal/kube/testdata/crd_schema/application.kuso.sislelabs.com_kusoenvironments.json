@@ -440,6 +440,9 @@
                 },
                 "type": "array"
               },
+              "rehearse": {
+                "type": "boolean"
+              },
               "timeoutSeconds": {
                 "default": 900,
                 "type": "integer"

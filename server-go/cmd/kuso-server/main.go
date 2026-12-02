@@ -83,6 +83,7 @@ import (
 	"kuso/server/internal/projectsecrets"
 	"kuso/server/internal/reconcilehealth"
 	"kuso/server/internal/registryauth"
+	"kuso/server/internal/rehearsal"
 	"kuso/server/internal/releaserun"
 	"kuso/server/internal/remediate"
 	"kuso/server/internal/reqlog"
@@ -437,6 +438,7 @@ func main() {
 	var statSvc *status.Service
 	var addonSvc *addons.Service
 	var upgradeSvc *pgupgrade.Service
+	var rehearsalSvc *rehearsal.Service
 	var cronSvc *crons.Service
 	var runSvc *runs.Service
 	var projectSecretSvc *projectsecrets.Service
@@ -905,6 +907,10 @@ func main() {
 		// every existing project addon. Without this, services added
 		// AFTER an addon boot without DATABASE_URL etc. and crashloop.
 		upgradeSvc = &pgupgrade.Service{Kube: kc, Addons: addonSvc, Switcher: projSvc, Audit: auditSvc, Logger: logger.With("component", "addon-upgrade")}
+		rehearsalSvc = &rehearsal.Service{Store: database, Kube: kc, Addons: addonSvc, Runner: releaserun.New(kc), HomeNS: *namespace, Logger: logger.With("component", "rehearsal")}
+		if buildSvc != nil {
+			buildSvc.ForgetFailedRehearsals = database.SupersedeFailedRehearsals
+		}
 		projSvc.AddonConnSecrets = addonSvc.ConnSecretsForProject
 		projSvc.AutoMountConnSecrets = addonSvc.AutoMountConnSecrets
 		projSvc.RefreshEnvAddons = addonSvc.RefreshEnvScope
@@ -1199,7 +1205,7 @@ func main() {
 					Logger:        logger,
 					Notifier:      notifyAdapter{notifyDisp},
 					LogArchive:    buildArchiveAdapter{database},
-					ReleaseRunner: releaserun.New(kc),
+					ReleaseRunner: productionReleaseRunner(kc, rehearsalSvc),
 					// Pre-deploy snapshot: for opted-in services, snapshot
 					// subscribed postgres addons before the release hook runs.
 					Snapshotter: func() builds.Snapshotter {
@@ -1685,6 +1691,7 @@ func main() {
 		Status:                statSvc,
 		Addons:                addonSvc,
 		Upgrade:               upgradeSvc,
+		Rehearsals:            rehearsalSvc,
 		Crons:                 cronSvc,
 		Runs:                  runSvc,
 		ProjectSecrets:        projectSecretSvc,
@@ -1951,7 +1958,7 @@ func main() {
 				Kube:      kubeClient,
 				Namespace: *namespace,
 				Logger:    logger.With("component", "imagerelease"),
-				Release:   releaserun.New(kubeClient),
+				Release:   productionReleaseRunner(kubeClient, rehearsalSvc),
 				Notify: func(project, service, msg string) {
 					short := strings.TrimPrefix(service, project+"-")
 					notifyDisp.Emit(notify.Event{
@@ -2090,6 +2097,9 @@ func main() {
 			}
 			if upgradeSvc != nil {
 				goSafe(logger, "addon-upgrade", func() { upgradeSvc.Run(workCtx) })
+			}
+			if rehearsalSvc != nil {
+				goSafe(logger, "rehearsals", func() { rehearsalSvc.Run(workCtx) })
 			}
 			goSafe(logger, "pitr", func() {
 				w := &pitr.Watcher{
@@ -3038,4 +3048,15 @@ func errorScanSkipNotifier(d *notify.Dispatcher) func(context.Context, int64) {
 			Fields:      []notify.EventField{{Name: "Skipped lines", Value: strconv.FormatInt(total, 10) + " lines skipped", Inline: true}},
 		})
 	}
+}
+
+// productionReleaseRunner is the release runner of the paths that deploy
+// to production: it holds services that ask for a rehearsal until one
+// passed.
+func productionReleaseRunner(kc *kube.Client, rehearsals *rehearsal.Service) *releaserun.Runner {
+	r := releaserun.New(kc)
+	if rehearsals != nil {
+		r.Rehearsals = rehearsals
+	}
+	return r
 }

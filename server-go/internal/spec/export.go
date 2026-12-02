@@ -231,6 +231,7 @@ func exportService(project string, cr kube.KusoService) ServiceSpec {
 		s.Release = &ReleaseSpec{
 			Command:        cr.Spec.Release.Command,
 			TimeoutSeconds: cr.Spec.Release.TimeoutSeconds,
+			Rehearse:       cr.Spec.Release.Rehearse,
 		}
 	}
 	if len(cr.Spec.BuildArgs) > 0 {

@@ -139,7 +139,7 @@ const SECTION_KEYWORDS: Record<string, string> = {
   files: "config secret file mount nginx.conf certificate configmap",
   build: "image tag registry dockerfile nixpacks buildpacks runtime build args command static",
   deploy: "auto-deploy push start command cmd ci checks previews pull request",
-  release: "migration release hook pre-deploy command",
+  release: "migration release hook pre-deploy command rehearse rehearsal",
   healthcheck: "readiness liveness probe path",
   uptime: "monitor ping check",
   deploycheck: "verify verdict guard rollback revert regression healthy smoke test",

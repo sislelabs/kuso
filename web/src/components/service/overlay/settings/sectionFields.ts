@@ -58,7 +58,7 @@ export const SECTION_FIELDS = {
     "buildpacksLifecycleImage",
   ],
   deploy: ["startCommand", "waitForCI", "previewsDisabled"],
-  release: ["releaseCommand", "releaseTimeout", "snapshotBeforeDeploy"],
+  release: ["releaseCommand", "releaseTimeout", "releaseRehearse", "snapshotBeforeDeploy"],
   healthcheck: ["hcEnabled", "hcPath", "hcPort", "hcDelay", "hcPeriod", "hcTimeout", "hcThreshold"],
   uptime: ["uptimeEnabled", "uptimePath"],
   deploycheck: ["verifyGuard", "verifyWindow", "verifyChecks"],

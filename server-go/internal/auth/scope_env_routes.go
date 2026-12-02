@@ -163,6 +163,9 @@ var envRoutes = map[string]EnvRule{
 	"DELETE /api/projects/{project}/runs/{run}":                                         EnvNamed,
 	"POST /api/projects/{project}/services/{service}/envs/{env}/domains/{host}/reissue": EnvNamed,
 	"GET /api/projects/{project}/previews":                                              EnvMetadata,
+	"POST /api/projects/{project}/services/{service}/rehearsals":                        EnvNamed,
+	"GET /api/projects/{project}/services/{service}/rehearsals":                         EnvNamed,
+	"GET /api/projects/{project}/services/{service}/rehearsals/{id}":                    EnvNamed,
 	// A sandbox acts as its environment, and as production when it holds
 	// production's data. The list needs ?env=.
 	"GET /api/projects/{project}/sandboxes":                                          EnvNamed,

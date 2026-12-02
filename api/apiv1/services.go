@@ -96,6 +96,9 @@ type EnvValue struct {
 type ServiceRelease struct {
 	Command        []string `json:"command,omitempty"`
 	TimeoutSeconds int      `json:"timeoutSeconds,omitempty"`
+	// Rehearse holds production deploys until the hook passed on a copy
+	// of production's Postgres.
+	Rehearse bool `json:"rehearse,omitempty"`
 }
 
 // ServiceSecurityContext mirrors the KusoService spec.securityContext

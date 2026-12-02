@@ -332,6 +332,10 @@
                 },
                 "type": "array"
               },
+              "rehearse": {
+                "description": "When true, a deploy to production first runs the hook on a throwaway copy of production's Postgres and only goes ahead if that rehearsal passes.",
+                "type": "boolean"
+              },
               "timeoutSeconds": {
                 "default": 900,
                 "description": "Hard cap on the Job. On timeout the build is marked release-failed. Default 900s (15min).",

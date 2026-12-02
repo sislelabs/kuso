@@ -1,7 +1,7 @@
 import { parseWatchPathsText } from "@/features/services/watchPaths";
 import { imageRefString, imageRepositoryProblem, imageTagProblem, specImageTag } from "@/features/services/imageRef";
 import type { FormState } from "./_primitives";
-import { releasePatch } from "./releasePatch";
+import { releasePatch, withRehearse } from "./releasePatch";
 import { extraServicePatch } from "./servicePatchExtras";
 import type { PatchServiceBody } from "@/features/services";
 import { describeHealthcheck, healthcheckPatch } from "./healthcheckPatch";
@@ -249,12 +249,16 @@ export function buildServicePatch(
   }
   {
     try {
-      const release = releasePatch(
-        state.releaseCommand,
-        state.releaseTimeout,
-        baseline.releaseCommand,
-        baseline.releaseTimeout,
-        stored.releaseCommand,
+      const release = withRehearse(
+        releasePatch(
+          state.releaseCommand,
+          state.releaseTimeout,
+          baseline.releaseCommand,
+          baseline.releaseTimeout,
+          stored.releaseCommand,
+        ),
+        state.releaseRehearse,
+        baseline.releaseRehearse,
       );
       if (release) body.release = release;
     } catch (e) {
@@ -388,7 +392,7 @@ export function fieldDiffValues(field: string, base: FormState, next: FormState)
         .join(" · "),
     release: (s) =>
       s.releaseCommand.trim()
-        ? `${s.releaseCommand.trim()}${s.releaseTimeout ? ` (${s.releaseTimeout}s)` : ""}`
+        ? `${s.releaseCommand.trim()}${s.releaseTimeout ? ` (${s.releaseTimeout}s)` : ""}${s.releaseRehearse ? ", rehearsed first" : ""}`
         : "",
     securityContext: (s) =>
       [

@@ -32,7 +32,7 @@ func openTestDB(t *testing.T) *DB {
 			"_PermissionToToken", "_PermissionToRole", "_UserToUserGroup",
 			"InviteRedemption", "Invite",
 			"NotificationOutbox", "NotificationEvent", "ProjectNotificationMute", "UptimeState", "DeployVerdict",
-			"VulnFinding", "VulnScan", "VulnImage", "VulnPolicy", "VulnIgnore", "VulnNotified", "BuildLog", "BuildRecord", "AlertRule", "UserProjectPref", "Incident",
+			"VulnFinding", "VulnScan", "VulnImage", "VulnPolicy", "VulnIgnore", "VulnNotified", "BuildLog", "BuildRecord", "AlertRule", "UserProjectPref", "Incident", "ReleaseRehearsal",
 			"NodeMetric", "LogLine", "SSHKey",
 			"OAuthState", "ErrorEvent", "ErrorScannerState",
 			"Audit", "RevokedToken", "UserTokenInvalidation", "Token", "Permission",

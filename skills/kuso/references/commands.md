@@ -55,6 +55,8 @@ kuso service verdicts <project> <service>       # deploy check verdicts: healthy
 kuso redeploy <project> <service>               # alias; --branch <name>, or --ref <full 40-char sha> for one commit
 kuso build rollback <project> <service> <id>    # re-point production at an older successful build (asks; --yes; --env <e>; --previous instead of <id>; another branch's, PR's or env's build, and archived ones from before kuso recorded that, need --force and project admin)
 kuso build retry-release <project> <service> <id>  # re-run a RELEASE FAILED build's hook; promotes on success
+kuso release rehearse <project> <service>         # run a new image's release hook on a throwaway copy of the database (--build <id> | --image <tag>, --from <env>, --no-wait); see references/deploys.md
+kuso release list|get <project> <service> [id]   # rehearsals and their evidence: duration, exit code, locks, output
 kuso build cancel <project> <service> <id>      # kill an in-flight build
 #   (branch deletes / force-pushes auto-cancel their in-flight builds)
 
@@ -83,7 +85,7 @@ kuso project service set <project> <service> [--port N] [--runtime rt] \
     [--internal on|off] [--private-egress on|off] [--auto-deploy on|off] [--tcp-liveness on|off] \
     [--cap-add CAP]... [--allow-privilege-escalation on|off] \
     [--target-cpu PCT] [--command ARG]... [--dockerfile <rel>] \
-    [--release-cmd '...'] [--release-timeout SEC] [--release-clear] \
+    [--release-cmd '...'] [--release-timeout SEC] [--release-clear] [--release-rehearse on|off] \
     [--snapshot-before-deploy on|off] [--previews on|off] \
     [--build-arg K=V]... [--build-args-clear] [--public-env NAME]... [--public-env-clear] \
     [--static-build-cmd '...'] [--static-output-dir dir] \

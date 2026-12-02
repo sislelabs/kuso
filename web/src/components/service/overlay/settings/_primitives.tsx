@@ -140,6 +140,7 @@ export interface FormState {
   // is the cap in seconds as a string; "" = server default (900).
   releaseCommand: string;
   releaseTimeout: string;
+  releaseRehearse: boolean;
   // Egress gates (spec.privateEgress / spec.platformApiEgress).
   privateEgress: boolean;
   platformApiEgress: boolean;
@@ -285,6 +286,7 @@ export function fromSvc(svc?: KusoService): FormState {
     hcThreshold: numStr(svc?.spec.healthcheck?.failureThreshold),
     releaseCommand: formatCommand(svc?.spec.release?.command ?? []),
     releaseTimeout: svc?.spec.release?.timeoutSeconds ? String(svc.spec.release.timeoutSeconds) : "",
+    releaseRehearse: !!svc?.spec.release?.rehearse,
     privateEgress: !!svc?.spec.privateEgress,
     platformApiEgress: !!svc?.spec.platformApiEgress,
     snapshotBeforeDeploy: !!svc?.spec.snapshotBeforeDeploy,

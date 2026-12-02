@@ -119,7 +119,7 @@ func inversePatch(req PatchServiceRequest, cur kube.KusoServiceSpec) (PatchServi
 	if req.Release != nil {
 		out.Release = &PatchReleaseRequest{Clear: true}
 		if r := cur.Release; r != nil && len(r.Command) > 0 {
-			out.Release = &PatchReleaseRequest{Command: slices.Clone(r.Command), TimeoutSeconds: r.TimeoutSeconds}
+			out.Release = &PatchReleaseRequest{Command: slices.Clone(r.Command), TimeoutSeconds: r.TimeoutSeconds, Rehearse: new(r.Rehearse)}
 		}
 	}
 	if req.SnapshotBeforeDeploy != nil {

@@ -89,6 +89,20 @@ func (r *restoreSource) apply(spec *kube.KusoAddonSpec) {
 // its own password, and WAL archiving off. Its disk is src's plus room for
 // the stageBytes of archived WAL the restore unpacks next to the data.
 func (s *Service) AddRestored(ctx context.Context, project, into string, src *kube.KusoAddon, from kube.KusoAddonRestoreFrom, stageBytes int64) (*kube.KusoAddon, error) {
+	return s.addRestored(ctx, project, into, src, from, stageBytes, nil)
+}
+
+// AddRestoredCopy is AddRestored for a throwaway copy that belongs to the
+// env scope in labels: it gets no backup schedule, and deleting it drops
+// its data.
+func (s *Service) AddRestoredCopy(ctx context.Context, project, into string, src *kube.KusoAddon, from kube.KusoAddonRestoreFrom, stageBytes int64, labels map[string]string) (*kube.KusoAddon, error) {
+	if labels[kube.LabelEnv] == "" || labels[kube.LabelEnv] == "production" {
+		return nil, fmt.Errorf("%w: a restored copy needs a non-production env label", ErrInvalid)
+	}
+	return s.addRestored(ctx, project, into, src, from, stageBytes, labels)
+}
+
+func (s *Service) addRestored(ctx context.Context, project, into string, src *kube.KusoAddon, from kube.KusoAddonRestoreFrom, stageBytes int64, labels map[string]string) (*kube.KusoAddon, error) {
 	version := src.Spec.Version
 	if version == "" {
 		version = fmt.Sprint(pitr.Major(src)) // what the chart runs for an empty version
@@ -97,11 +111,15 @@ func (s *Service) AddRestored(ctx context.Context, project, into string, src *ku
 	if err != nil {
 		return nil, err
 	}
+	rs := &restoreSource{from: from, appRole: src.Spec.AppRole, spec: src.Spec}
+	if labels != nil {
+		rs.spec.Backup = nil
+	}
 	return s.Add(ctx, project, CreateAddonRequest{
 		Name: into, Kind: "postgres", Version: version, Size: src.Spec.Size, StorageSize: storage,
 		Database: src.Spec.Database, TLS: src.Spec.TLS, Placement: src.Spec.Placement,
 		Variant: src.Spec.Variant, ImagePin: clonePin(src),
-		Restore: &restoreSource{from: from, appRole: src.Spec.AppRole, spec: src.Spec},
+		Restore: rs, ExtraLabels: labels,
 	})
 }
 
