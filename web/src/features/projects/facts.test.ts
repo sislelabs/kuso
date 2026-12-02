@@ -239,7 +239,7 @@ describe("projectStatsLabel", () => {
     });
     expect(r.scope).toBe("Production");
     expect(r.parts.map((p) => p.key)).toEqual(["cpu", "mem", "pods", "uptime"]);
-    expect(r.text).toBe("Production · 100 mCPU · Mem 390 MiB · 6 service pods · 3/3 uptime checks up");
+    expect(r.text).toBe("Production · 0.1 cores · Mem 390 MiB · 6 service pods · 3/3 uptime checks up");
     expect(r.parts[0].title).toMatch(/production service.*Addons and cron jobs excluded/);
   });
 

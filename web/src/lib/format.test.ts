@@ -22,11 +22,11 @@ describe("relativeTime", () => {
 });
 
 describe("formatCpu", () => {
-  it("uses mCPU below one core and cores above", () => {
-    expect(formatCpu(0)).toBe("<1 mCPU");
-    expect(formatCpu(0.4)).toBe("<1 mCPU");
-    expect(formatCpu(3)).toBe("3 mCPU");
-    expect(formatCpu(250.4)).toBe("250 mCPU");
+  it("always speaks in cores", () => {
+    expect(formatCpu(0)).toBe("<0.01 cores");
+    expect(formatCpu(0.4)).toBe("<0.01 cores");
+    expect(formatCpu(30)).toBe("0.03 cores");
+    expect(formatCpu(250.4)).toBe("0.25 cores");
     expect(formatCpu(1000)).toBe("1 core");
     expect(formatCpu(1340)).toBe("1.3 cores");
     expect(formatCpu(12_400)).toBe("12 cores");
@@ -39,8 +39,8 @@ describe("formatCpuOf", () => {
     expect(formatCpuOf(8_100, 24_000)).toBe("8.1 of 24 cores");
     expect(formatCpuOf(0.4, 2_000)).toBe("<0.01 of 2 cores");
     expect(formatCpuOf(1_000, 1_000)).toBe("1 of 1 core");
-    expect(formatCpuOf(120, 500)).toBe("120 of 500 mCPU");
-    expect(formatCpuOf(226, 0)).toBe("226 mCPU");
+    expect(formatCpuOf(120, 500)).toBe("0.12 of 0.5 cores");
+    expect(formatCpuOf(226, 0)).toBe("0.23 cores");
   });
 });
 
