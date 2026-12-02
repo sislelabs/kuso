@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   Box,
   Bell,
+  ClipboardCheck,
   Download,
   FileCode,
   Gauge,
@@ -14,6 +15,7 @@ import {
   HeartPulse,
   KeyRound,
   Package,
+  RotateCcw,
   Settings2,
   Trash2,
   Users as UsersIcon,
@@ -52,6 +54,8 @@ import { useInstallations } from "@/features/github";
 import { SharedSecretsCard } from "@/components/project/SharedSecretsCard";
 import { RegistryCredentialsCard } from "@/components/project/RegistryCredentialsCard";
 import { SandboxesCard } from "@/components/project/SandboxesCard";
+import { TrashCard } from "@/components/project/TrashCard";
+import { ChangeRequestsCard } from "@/components/project/ChangeRequestsCard";
 import { PreviewPasswordField } from "@/components/project/PreviewPasswordField";
 import { ConfigTab } from "@/components/project/ConfigTab";
 import { ProjectAccessPanel } from "@/components/project/ProjectAccessPanel";
@@ -72,7 +76,7 @@ import {
   type SettingsSaveApi,
 } from "@/components/service/overlay/settings/_primitives";
 import { friendlyApiError } from "@/features/projects/names";
-import { useCan, useCanOnProject, useProjectRole, Perms } from "@/features/auth/hooks";
+import { useCan, useCanOnProject, useProjectRole, useSession, Perms } from "@/features/auth/hooks";
 import { ProductionGateNote } from "@/components/shared/ProductionGateNote";
 
 const SAVED_FLASH_MS = 2500;
@@ -101,6 +105,7 @@ export function ProjectSettingsView() {
   // Delete and archive export need project-ADMIN server-side; showing them
   // to editors only hands them a ritual that ends in a 403.
   const isProjectAdmin = useProjectRole(projectName) === "admin";
+  const me = useSession().data?.user.id;
 
   const spec = project.data?.project?.spec;
   const specKey = JSON.stringify(spec ?? null);
@@ -254,6 +259,8 @@ export function ProjectSettingsView() {
     { id: "secrets", label: "Project secrets" },
     { id: "registry", label: "Registry credentials" },
     { id: "sandboxes", label: "Sandboxes" },
+    { id: "requests", label: "Change requests" },
+    { id: "trash", label: "Recycle bin" },
     ...(isAdmin ? [{ id: "access", label: "Access" }] : []),
     { id: "config", label: "Config as code" },
     ...(isProjectAdmin ? [{ id: "archive", label: "Archive" }, { id: "danger", label: "Danger zone" }] : []),
@@ -557,6 +564,24 @@ export function ProjectSettingsView() {
               description="Disposable pods to run commands in, each as one environment, deleted when they expire. Production's data stays out unless a project admin asks for it."
             >
               <SandboxesCard project={projectName} canWrite={canWrite} />
+            </Section>
+
+            <Section
+              id="requests"
+              title="Change requests"
+              icon={ClipboardCheck}
+              description="Changes to production that wait for a project admin. Approving one makes the change as you, with every check run again."
+            >
+              <ChangeRequestsCard project={projectName} isProjectAdmin={isProjectAdmin} me={me} />
+            </Section>
+
+            <Section
+              id="trash"
+              title="Recycle bin"
+              icon={RotateCcw}
+              description="Deleted services, environments and addons wait here, stopped with their data, until they are deleted for good."
+            >
+              <TrashCard project={projectName} canWrite={canWrite} />
             </Section>
 
             {isAdmin && (
