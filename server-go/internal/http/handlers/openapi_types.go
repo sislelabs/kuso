@@ -8,6 +8,7 @@ import (
 	"kuso/server/internal/addons"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/projects"
+	"kuso/server/internal/runs"
 )
 
 // OpenAPIRequests is the request bodies only this package can name, for the
@@ -50,20 +51,24 @@ func OpenAPIRequests() map[string]reflect.Type {
 func OpenAPIResponses() map[string]reflect.Type {
 	const p, s = "/api/projects/{project}", "/api/projects/{project}/services/{service}"
 	return map[string]reflect.Type{
-		"GET /api/projects":                 reflect.TypeFor[[]kube.KusoProject](),
-		"GET " + p:                          reflect.TypeFor[projects.DescribeResponse](),
-		"GET " + p + "/services":            reflect.TypeFor[[]kube.KusoService](),
-		"GET " + s:                          reflect.TypeFor[kube.KusoService](),
-		"GET " + p + "/envs":                reflect.TypeFor[[]kube.KusoEnvironment](),
-		"GET " + p + "/envs/{env}":          reflect.TypeFor[kube.KusoEnvironment](),
-		"GET " + p + "/addons":              reflect.TypeFor[[]kube.KusoAddon](),
-		"GET " + s + "/builds":              reflect.TypeFor[[]buildSummary](),
-		"POST " + s + "/builds":             reflect.TypeFor[createBuildBody](),
-		"GET " + s + "/drift":               reflect.TypeFor[projects.DriftReport](),
-		"GET " + s + "/envs/{env}/access":   reflect.TypeFor[projects.EnvAccess](),
-		"GET " + s + "/envs/{env}/resolved": reflect.TypeFor[projects.ResolvedEnv](),
-		"GET /api/users/{userId}/access":    reflect.TypeFor[userAccessResponse](),
-		"POST /api/tokens/my":               reflect.TypeFor[createTokenResponse](),
-		"POST /api/invites":                 reflect.TypeFor[createInviteResponse](),
+		"GET /api/projects":                       reflect.TypeFor[[]kube.KusoProject](),
+		"GET " + p:                                reflect.TypeFor[projects.DescribeResponse](),
+		"GET " + p + "/services":                  reflect.TypeFor[[]kube.KusoService](),
+		"GET " + s:                                reflect.TypeFor[kube.KusoService](),
+		"GET " + p + "/envs":                      reflect.TypeFor[[]kube.KusoEnvironment](),
+		"GET " + p + "/envs/{env}":                reflect.TypeFor[kube.KusoEnvironment](),
+		"GET " + p + "/addons":                    reflect.TypeFor[[]kube.KusoAddon](),
+		"GET " + s + "/builds":                    reflect.TypeFor[[]buildSummary](),
+		"POST " + s + "/builds":                   reflect.TypeFor[createBuildBody](),
+		"GET " + s + "/drift":                     reflect.TypeFor[projects.DriftReport](),
+		"GET " + s + "/envs/{env}/access":         reflect.TypeFor[projects.EnvAccess](),
+		"GET " + s + "/envs/{env}/resolved":       reflect.TypeFor[projects.ResolvedEnv](),
+		"GET " + p + "/sandboxes":                 reflect.TypeFor[[]runs.Sandbox](),
+		"POST " + p + "/sandboxes":                reflect.TypeFor[runs.Sandbox](),
+		"GET " + p + "/sandboxes/{sandbox}":       reflect.TypeFor[runs.Sandbox](),
+		"POST " + p + "/sandboxes/{sandbox}/exec": reflect.TypeFor[SandboxExecResult](),
+		"GET /api/users/{userId}/access":          reflect.TypeFor[userAccessResponse](),
+		"POST /api/tokens/my":                     reflect.TypeFor[createTokenResponse](),
+		"POST /api/invites":                       reflect.TypeFor[createInviteResponse](),
 	}
 }
