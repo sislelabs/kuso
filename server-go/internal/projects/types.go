@@ -36,6 +36,10 @@ type CreateProjectPreviewsSpec struct {
 	Enabled    bool   `json:"enabled,omitempty"`
 	TTLDays    int    `json:"ttlDays,omitempty"`
 	BaseDomain string `json:"baseDomain,omitempty"`
+	// BranchEnvs: see kube.KusoPreviewsSpec.BranchEnvs.
+	BranchEnvs *BranchEnvsRequest `json:"branchEnvs,omitempty"`
+	// ReclaimAfterDays: see kube.KusoPreviewsSpec.ReclaimAfterDays.
+	ReclaimAfterDays *int `json:"reclaimAfterDays,omitempty"`
 }
 
 // UpdateProjectRequest is the body of PATCH /api/projects/:name.
@@ -83,6 +87,11 @@ type UpdateProjectPreviewsSpec struct {
 	SkipDrafts      *bool   `json:"skipDrafts,omitempty"`
 	// RequireLabel: see kube.KusoPreviewsSpec.RequireLabel; "" clears.
 	RequireLabel *string `json:"requireLabel,omitempty"`
+	// BranchEnvs replaces kube.KusoPreviewsSpec.BranchEnvs; a "" pattern
+	// turns branch envs off.
+	BranchEnvs *BranchEnvsRequest `json:"branchEnvs,omitempty"`
+	// ReclaimAfterDays: see kube.KusoPreviewsSpec.ReclaimAfterDays.
+	ReclaimAfterDays *int `json:"reclaimAfterDays,omitempty"`
 }
 
 // CreateServiceRequest is the body of POST /api/projects/:project/services.

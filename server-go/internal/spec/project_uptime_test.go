@@ -70,4 +70,40 @@ func TestProjectPreviews_ExportAndApply(t *testing.T) {
 		fp.projectUpdates[0].Previews.Enabled != nil {
 		t.Fatalf("project updates = %+v", fp.projectUpdates)
 	}
+	if fp.projectUpdates[0].Previews.BranchEnvs != nil || fp.projectUpdates[0].Previews.ReclaimAfterDays != nil {
+		t.Fatalf("a block without branchEnvs/reclaimAfterDays must leave them alone: %+v", fp.projectUpdates[0].Previews)
+	}
+}
+
+func TestProjectBranchEnvs_ExportAndApply(t *testing.T) {
+	off := 0
+	k, ns := fakeKube(t, typedPlanSeed(kube.GVRProjects, "KusoProject", "shop", &kube.KusoProject{
+		ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: "kuso"},
+		Spec: kube.KusoProjectSpec{Previews: &kube.KusoPreviewsSpec{
+			BranchEnvs:       &kube.KusoBranchEnvsSpec{Pattern: "agent/*", TTL: "48h"},
+			ReclaimAfterDays: &off,
+		}},
+	}))
+	f, err := Export(context.Background(), k, ns, "shop")
+	if err != nil {
+		t.Fatalf("Export: %v", err)
+	}
+	if f.Previews == nil || f.Previews.BranchEnvs == nil || f.Previews.BranchEnvs.Pattern != "agent/*" ||
+		f.Previews.BranchEnvs.TTL != "48h" || f.Previews.ReclaimAfterDays == nil || *f.Previews.ReclaimAfterDays != 0 {
+		t.Fatalf("export dropped branch envs / reclaim: %+v", f.Previews)
+	}
+	parsed, err := Parse([]byte("project: shop\npreviews:\n  branchEnvs:\n    pattern: agent/*\n    ttl: 48h\n  reclaimAfterDays: 0\n"))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	fp := &fakeProjects{}
+	r := &Reconciler{Projects: fp, Addons: &fakeAddons{}, Crons: &fakeCrons{}}
+	if _, err := r.Apply(context.Background(), &Plan{}, parsed, ApplyOpts{}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	pv := fp.projectUpdates[0].Previews
+	if pv.BranchEnvs == nil || pv.BranchEnvs.Pattern != "agent/*" || pv.BranchEnvs.TTL != "48h" ||
+		pv.ReclaimAfterDays == nil || *pv.ReclaimAfterDays != 0 {
+		t.Fatalf("apply sent %+v", pv)
+	}
 }

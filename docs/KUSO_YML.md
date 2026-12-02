@@ -34,7 +34,7 @@ A push is held to tighter rules than `kuso apply`, because whoever can push to t
 | `prune` | bool | Default `false`. See above. |
 | `requestLimits` | `{maxConcurrent, ratePerSecond, burst}` | Project default for its services' [ingress limits](#ingress-limits). Leave the block out to keep whatever is set in the UI or CLI. |
 | `uptime` | `{disabled}` | `disabled: true` turns uptime checks off for the whole project. Leave the block out to keep whatever is set in the UI or CLI. |
-| `previews` | `{skipDrafts, requireLabel}` | Pull request preview gates. `skipDrafts: true` gives a draft no preview until it is marked ready; `requireLabel: <label>` previews only pull requests with that label. Turning previews on stays a UI/CLI setting. Leave the block out to keep whatever is set in the UI or CLI. |
+| `previews` | `{skipDrafts, requireLabel}` | Pull request preview gates. `skipDrafts: true` gives a draft no preview until it is marked ready; `requireLabel: <label>` previews only pull requests with that label. `branchEnvs: {pattern: agent/*, ttl: 72h, max: 10}` gives every push to a matching branch its own preview environment, with no pull request needed (`pattern: ""` turns it off). `reclaimAfterDays: 7` removes previews and branch environments that got no push for that many days (0 keeps them). Each of these two is left alone when it is missing from the block. Turning previews on stays a UI/CLI setting. Leave the block out to keep whatever is set in the UI or CLI. |
 | `services` | list | See [Services](#services). |
 | `addons` | list | See [Addons](#addons). |
 | `crons` | list | Project crons only. See [Crons](#crons). |

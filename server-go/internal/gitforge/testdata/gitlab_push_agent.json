@@ -1,0 +1,41 @@
+{
+  "object_kind": "push",
+  "event_name": "push",
+  "before": "0000000000000000000000000000000000000000",
+  "after": "8e1f0c2b3a4d5e6f708192a3b4c5d6e7f8091a2b",
+  "ref": "refs/heads/agent/fix-cart",
+  "ref_protected": false,
+  "checkout_sha": "8e1f0c2b3a4d5e6f708192a3b4c5d6e7f8091a2b",
+  "user_id": 4,
+  "user_name": "Codex Agent",
+  "user_username": "codex-agent",
+  "user_email": "",
+  "project_id": 15,
+  "project": {
+    "id": 15,
+    "name": "app",
+    "path_with_namespace": "group/sub/app",
+    "default_branch": "main",
+    "web_url": "https://gitlab.acme.com/group/sub/app",
+    "git_http_url": "https://gitlab.acme.com/group/sub/app.git"
+  },
+  "commits": [
+    {
+      "id": "8e1f0c2b3a4d5e6f708192a3b4c5d6e7f8091a2b",
+      "message": "Fix the cart total rounding\n",
+      "title": "Fix the cart total rounding",
+      "timestamp": "2026-12-01T09:01:02+00:00",
+      "author": {"name": "Codex Agent", "email": "[REDACTED]"},
+      "added": [],
+      "modified": ["src/cart.ts"],
+      "removed": []
+    }
+  ],
+  "total_commits_count": 1,
+  "repository": {
+    "name": "app",
+    "url": "git@gitlab.acme.com:group/sub/app.git",
+    "homepage": "https://gitlab.acme.com/group/sub/app",
+    "git_http_url": "https://gitlab.acme.com/group/sub/app.git"
+  }
+}

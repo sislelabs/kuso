@@ -114,7 +114,7 @@ func allowListLine(l kusoApi.EnvIPAllowList) string {
 
 var projectPreviewsCmd = &cobra.Command{
 	Use:   "previews",
-	Short: "Password in front of a project's PR previews",
+	Short: "A project's PR previews and branch environments: list them, put a password in front",
 }
 
 var projectPreviewsAccessCmd = &cobra.Command{

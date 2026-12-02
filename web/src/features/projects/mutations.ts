@@ -18,7 +18,16 @@ import {
 export interface UpdateProjectBody {
   description?: string | null;
   baseDomain?: string | null;
-  previews?: { enabled?: boolean; ttlDays?: number; baseDomain?: string; skipDrafts?: boolean; requireLabel?: string };
+  previews?: {
+    enabled?: boolean;
+    ttlDays?: number;
+    baseDomain?: string;
+    skipDrafts?: boolean;
+    requireLabel?: string;
+    // Replaces the whole setting; pattern "" turns branch envs off.
+    branchEnvs?: { pattern: string; ttl?: string; max?: number };
+    reclaimAfterDays?: number;
+  };
   defaultRepo?: { url?: string; defaultBranch?: string };
   // installationId 0 detaches the project from its GitHub App install.
   github?: { installationId: number };

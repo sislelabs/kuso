@@ -67,12 +67,21 @@ func apiv1CreateToDomain(in apiv1.CreateProjectRequest) projects.CreateProjectRe
 	}
 	if in.Previews != nil {
 		out.Previews = &projects.CreateProjectPreviewsSpec{
-			Enabled:    in.Previews.Enabled,
-			TTLDays:    in.Previews.TTLDays,
-			BaseDomain: in.Previews.BaseDomain,
+			Enabled:          in.Previews.Enabled,
+			TTLDays:          in.Previews.TTLDays,
+			BaseDomain:       in.Previews.BaseDomain,
+			BranchEnvs:       apiv1BranchEnvs(in.Previews.BranchEnvs),
+			ReclaimAfterDays: in.Previews.ReclaimAfterDays,
 		}
 	}
 	return out
+}
+
+func apiv1BranchEnvs(in *apiv1.BranchEnvsSettings) *projects.BranchEnvsRequest {
+	if in == nil {
+		return nil
+	}
+	return &projects.BranchEnvsRequest{Pattern: in.Pattern, TTL: in.TTL, Max: in.Max}
 }
 
 // apiv1CreateServiceToDomain converts the wire shape for POST
@@ -205,12 +214,14 @@ func apiv1UpdateToDomain(in apiv1.UpdateProjectRequest) projects.UpdateProjectRe
 	}
 	if in.Previews != nil {
 		out.Previews = &projects.UpdateProjectPreviewsSpec{
-			Enabled:         in.Previews.Enabled,
-			TTLDays:         in.Previews.TTLDays,
-			BaseDomain:      in.Previews.BaseDomain,
-			BasicAuthSecret: in.Previews.BasicAuthSecret,
-			SkipDrafts:      in.Previews.SkipDrafts,
-			RequireLabel:    in.Previews.RequireLabel,
+			Enabled:          in.Previews.Enabled,
+			TTLDays:          in.Previews.TTLDays,
+			BaseDomain:       in.Previews.BaseDomain,
+			BasicAuthSecret:  in.Previews.BasicAuthSecret,
+			SkipDrafts:       in.Previews.SkipDrafts,
+			RequireLabel:     in.Previews.RequireLabel,
+			BranchEnvs:       apiv1BranchEnvs(in.Previews.BranchEnvs),
+			ReclaimAfterDays: in.Previews.ReclaimAfterDays,
 		}
 	}
 	if in.Uptime != nil {
@@ -442,6 +453,9 @@ func (h *ProjectsHandler) Mount(r chi.Router) {
 	r.Post("/api/projects/{project}/services/{service}/healthcheck/test", h.TestHealthcheck)
 
 	r.Get("/api/projects/{project}/envs", h.ListEnvironments)
+	// PR previews and branch envs, one entry each, with their addresses
+	// and when they go away.
+	r.Get("/api/projects/{project}/previews", h.ListPreviews)
 	r.Get("/api/projects/{project}/envs/{env}", h.GetEnvironment)
 	r.Delete("/api/projects/{project}/envs/{env}", h.DeleteEnvironment)
 
@@ -2543,6 +2557,22 @@ func (h *ProjectsHandler) ListEnvironments(w http.ResponseWriter, r *http.Reques
 	}
 	enrichEnvsWithManagedSecretKeys(ctx, h.Svc, project, out)
 	maskEnvsIfNeeded(ctx, h.DB, project, out)
+	writeJSON(w, http.StatusOK, out)
+}
+
+// ListPreviews lists the project's previews and branch envs.
+func (h *ProjectsHandler) ListPreviews(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := projectCtx(r)
+	defer cancel()
+	project := chi.URLParam(r, "project")
+	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleViewer) {
+		return
+	}
+	out, err := h.Svc.ListPreviews(ctx, project)
+	if err != nil {
+		h.fail(w, "list previews", err)
+		return
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 

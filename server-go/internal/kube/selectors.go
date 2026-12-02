@@ -102,8 +102,8 @@ func EnvSecretName(project, service, env string) string {
 // mounts its per-PR Secret as "...-pr-N-secrets", so the label must not be
 // used verbatim for previews.
 func EnvScopeSecretName(project, service, scope string) string {
-	if n, ok := strings.CutPrefix(scope, "preview-pr-"); ok {
-		scope = "pr-" + n
+	if suffix, ok := PreviewScopeSuffix(scope); ok {
+		scope = suffix
 	}
 	return EnvSecretName(project, service, scope)
 }

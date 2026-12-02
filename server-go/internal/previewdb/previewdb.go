@@ -122,6 +122,19 @@ func (c *Cloner) EnsurePRAddons(ctx context.Context, project string, prNumber in
 	})
 }
 
+// EnsureBranchAddons is EnsurePRAddons for a branch env: same kinds, same
+// seed rules (staging, never production), clones named "<base>-br-<slug>"
+// in scope preview-br-<slug>.
+func (c *Cloner) EnsureBranchAddons(ctx context.Context, project, slug, seedFrom string) ([]string, map[string]string, error) {
+	return c.EnsureEnvAddonsMapped(ctx, project, kube.BranchEnvScopePrefix+slug, EnvAddonOpts{
+		Kinds:         addons.PreviewCloneKinds,
+		SeedAll:       true,
+		SeedFromScope: seedFrom,
+		NameSuffix:    "-br-" + slug,
+		PreviewBranch: slug,
+	})
+}
+
 // EnvAddonOpts controls how EnsureEnvAddons provisions a named env's addons.
 type EnvAddonOpts struct {
 	// Kinds limits which addon kinds get a per-env instance. Empty = postgres
@@ -136,6 +149,9 @@ type EnvAddonOpts struct {
 	// labels (kuso.sislelabs.com/preview-pr + preview-source) so the existing
 	// preview-delete sweep keeps working. Empty for named envs.
 	PreviewPR string
+	// PreviewBranch is PreviewPR for a branch env: its slug, stamped as
+	// kuso.sislelabs.com/preview-branch. Same preview behaviour.
+	PreviewBranch string
 	// SeedFromScope names the env whose postgres clone seeds this env's new
 	// clone ("" / "production" = the project's source addon). Only consulted
 	// when SeedAll is set.
@@ -151,6 +167,8 @@ type EnvAddonOpts struct {
 	// = use "-<envScope>" (named envs: "<base>-staging").
 	NameSuffix string
 }
+
+func (o EnvAddonOpts) preview() bool { return o.PreviewPR != "" || o.PreviewBranch != "" }
 
 // EnsureEnvAddons creates per-env instances of the project's stateful addons,
 // scoped by the kuso.sislelabs.com/env label = envScope, and returns the clones'
@@ -244,8 +262,12 @@ func (c *Cloner) EnsureEnvAddonsMapped(ctx context.Context, project, envScope st
 
 		extraLabels := map[string]string{kube.LabelEnv: envScope}
 		var extraAnnotations map[string]string
-		if opts.PreviewPR != "" {
-			extraLabels["kuso.sislelabs.com/preview-pr"] = opts.PreviewPR
+		if opts.preview() {
+			if opts.PreviewPR != "" {
+				extraLabels["kuso.sislelabs.com/preview-pr"] = opts.PreviewPR
+			} else {
+				extraLabels[kube.LabelPreviewBranch] = opts.PreviewBranch
+			}
 			extraLabels["kuso.sislelabs.com/preview-source"] = shortSrc
 		} else {
 			// Named envs record the source the same way env-group clones
@@ -264,7 +286,8 @@ func (c *Cloner) EnsureEnvAddonsMapped(ctx context.Context, project, envScope st
 		// have the PR's migrations run against it. Refusing keeps the
 		// dispatcher's fail-closed path.
 		if existing != nil && (existing.Labels[kube.LabelEnv] != envScope ||
-			(opts.PreviewPR != "" && existing.Labels["kuso.sislelabs.com/preview-pr"] != opts.PreviewPR)) {
+			(opts.PreviewPR != "" && existing.Labels["kuso.sislelabs.com/preview-pr"] != opts.PreviewPR) ||
+			(opts.PreviewBranch != "" && existing.Labels[kube.LabelPreviewBranch] != opts.PreviewBranch)) {
 			return nil, nil, fmt.Errorf("%w: addon %s exists but is not the %s clone of %s; rename it to let the env get its own copy",
 				addons.ErrConflict, cloneFQN, envScope, shortSrc)
 		}
@@ -315,7 +338,7 @@ func (c *Cloner) EnsureEnvAddonsMapped(ctx context.Context, project, envScope st
 		// Record the true pair while we still hold the source addon.
 		cloneByOrigin[addons.ConnSecretName(addons.CRName(project, s.Name))] = addons.ConnSecretName(cloneFQN)
 
-		if opts.PreviewPR != "" && (s.Spec.Kind == "mysql" || s.Spec.Kind == "mongodb") {
+		if opts.preview() && (s.Spec.Kind == "mysql" || s.Spec.Kind == "mongodb") {
 			// Never seeded, so migrations are all that fills it.
 			c.startMigrateOnNewImage(ns, project, envScope, cloneFQN)
 		}
@@ -328,7 +351,7 @@ func (c *Cloner) EnsureEnvAddonsMapped(ctx context.Context, project, envScope st
 			// Previews: the poller skips release Jobs for preview envs (the
 			// seed path owns them), so with no re-seed the push's new image
 			// still needs its migration run against the kept clone.
-			if opts.PreviewPR != "" {
+			if opts.preview() {
 				c.startMigrateOnNewImage(ns, project, envScope, cloneFQN)
 			}
 			continue
@@ -339,13 +362,13 @@ func (c *Cloner) EnsureEnvAddonsMapped(ctx context.Context, project, envScope st
 			if src == "" {
 				c.Logger.Warn("env addon seed: no clone of source in seed-from env; leaving clone empty",
 					"source", shortSrc, "seedFrom", opts.SeedFromScope, "clone", cloneShort)
-				if opts.PreviewPR != "" {
+				if opts.preview() {
 					c.startMigrateOnNewImage(ns, project, envScope, cloneFQN)
 				}
 				continue
 			}
 			seedSrcFQN = src
-		} else if opts.PreviewPR != "" {
+		} else if opts.preview() {
 			// A preview never gets a dump of production (ISO-4); without a
 			// seed-from env it starts empty and only runs its migrations.
 			c.startMigrateOnNewImage(ns, project, envScope, cloneFQN)

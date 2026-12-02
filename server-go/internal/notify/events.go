@@ -302,6 +302,61 @@ func SandboxExpired(project, service, env, name, createdBy string) Event {
 	}
 }
 
+// IdlePreview describes a preview or branch env the idle reclaim acts on.
+type IdlePreview struct {
+	Project string
+	// Env is the env group ("preview-pr-12", "preview-br-agent-x").
+	Env string
+	// What names it for people: "PR #12", "branch agent/x".
+	What string
+	// Envs are the env CRs (one per service).
+	Envs     []string
+	IdleDays int
+	// At is when it will be (or was) removed.
+	At time.Time
+}
+
+func (p IdlePreview) fields() []EventField {
+	return []EventField{
+		{Name: "Environments", Value: "`" + strings.Join(p.Envs, "`, `") + "`"},
+		{Name: "No push for", Value: Plural(p.IdleDays, "day"), Inline: true},
+	}
+}
+
+// PreviewReclaimSoon: an idle preview is removed in about a day unless
+// something is pushed to it.
+func PreviewReclaimSoon(p IdlePreview) Event {
+	desc := "Push to " + p.What + " to keep it. Otherwise it and its databases are deleted"
+	if tok := TimeToken(p.At); tok != "" {
+		desc += " " + tok
+	}
+	desc += "; the next push brings it back. To keep idle previews, set previews reclaim to 0 days in the project settings (kuso project update " + p.Project + " --previews-reclaim-days 0)."
+	return Event{
+		Type:        EventPreviewReclaimSoon,
+		Title:       "⌛ Idle preview removed tomorrow · " + Scope(p.Project, "", p.Env),
+		Description: desc,
+		Project:     p.Project,
+		Env:         p.Env,
+		URL:         projectURL(p.Project) + "/settings#previews",
+		Severity:    "warn",
+		Fields:      p.fields(),
+	}
+}
+
+// PreviewReclaimed: an idle preview and its data were deleted.
+func PreviewReclaimed(p IdlePreview) Event {
+	return Event{
+		Type:        EventPreviewReclaimed,
+		Title:       "⌛ Idle preview removed · " + Scope(p.Project, "", p.Env),
+		Description: "Nothing was pushed to " + p.What + " for " + Plural(p.IdleDays, "day") + ", so it was deleted with its databases. The next push brings it back.",
+		Project:     p.Project,
+		Env:         p.Env,
+		URL:         projectURL(p.Project) + "/settings#previews",
+		Severity:    "warn",
+		Fields:      p.fields(),
+	}
+}
+
 // RunStarted: a KusoRun was created. The poller fires RunSucceeded /
 // RunFailed at the terminal transition.
 func RunStarted(project, service, runName string, command []string, triggeredByUser string) Event {
