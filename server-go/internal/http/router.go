@@ -512,6 +512,7 @@ func mountAuthenticatedRoutes(
 	bootstrapH *httphandlers.NodeBootstrapHandler,
 	apiSpec http.Handler,
 ) {
+	root := r
 	r.Group(func(r chi.Router) {
 		r.Use(cookieCSRFMiddleware)
 		r.Use(httphandlers.RefuseConsoleOriginatedAPI)
@@ -796,6 +797,9 @@ func mountAuthenticatedRoutes(
 		if d.Audit != nil {
 			auditH := &httphandlers.AuditHandler{Svc: d.Audit, DB: d.DB, Logger: d.Logger, Kube: d.Kube, Namespace: d.Namespace}
 			auditH.Mount(r)
+			if d.DB != nil {
+				(&httphandlers.SessionsHandler{Audit: d.Audit, DB: d.DB, Logger: d.Logger, API: root}).Mount(r)
+			}
 		}
 		// Incident-response agent — operator-facing endpoints (list,
 		// detail, feedback, resolve). Admin-gated at the handler. The
