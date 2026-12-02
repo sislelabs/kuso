@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 import { useCan, useCanOnProject, Perms } from "@/features/auth";
 import {
   buildNeverReady,
+  buildRepository,
   buildRefLabel,
   buildTrigger,
   classifyBuild,
@@ -494,13 +495,16 @@ function DeployList({
   // First deploy: nothing on any branch has ever succeeded and the newest
   // build is on its way, or the first success is still starting its pods.
   const succeededCount = builds.filter((b) => (b.status ?? "").toLowerCase() === "succeeded").length;
+  // An env on an image no build here made (promoted by an older server
+  // that doesn't list the copy's build) has been deployed already.
+  const runsNewest = !envImage?.tag || envImage.tag === newest?.imageTag;
   const newestStatus = (newest?.status ?? "").toLowerCase();
   const firstDeploy: "queued" | "pending" | "running" | "start" | null =
     !newest
       ? null
       : succeededCount === 0 && ["queued", "pending", "running"].includes(newestStatus)
         ? (newestStatus as "queued" | "pending" | "running")
-        : succeededCount === 1 && newestStatus === "succeeded" && (!live || podsComingUp(health))
+        : succeededCount === 1 && newestStatus === "succeeded" && (live ? podsComingUp(health) : runsNewest)
           ? "start"
           : null;
   const firstLive =
@@ -516,7 +520,7 @@ function DeployList({
   // visible. Builds newer than live are roll-forwards, not rollbacks.
   const liveImages = liveImagesOf(env?.metadata?.annotations);
   const envRepo = (env?.spec as { image?: { repository?: string } } | undefined)?.image?.repository;
-  const neverReady = (b: DeployBuild) => buildNeverReady(b, liveImages, envRepo, liveId);
+  const neverReady = (b: DeployBuild) => buildNeverReady(b, liveImages, buildRepository(b, envRepo, project, service), liveId);
   const rollbackTargetId = history.find(
     (b) =>
       classifyBuild(b, liveId) === "superseded" &&

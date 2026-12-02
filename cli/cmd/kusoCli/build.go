@@ -342,6 +342,9 @@ type buildRow struct {
 	PromoteHold string `json:"promoteHold,omitempty"`
 	// LiveEnvs: env groups this build is currently promoted to.
 	LiveEnvs []string `json:"liveEnvs,omitempty"`
+	// PromotedFrom: the env-group copy the build was made for, listed
+	// because an env of this service runs or ran it by promotion.
+	PromotedFrom string `json:"promotedFrom,omitempty"`
 	// ServingEnvs: env groups whose ready pods run this build. nil on a
 	// server that doesn't report it.
 	ServingEnvs       []string `json:"servingEnvs"`
@@ -386,6 +389,9 @@ func rowReason(b buildRow) string {
 	if b.WaitingFor != "" {
 		return "waiting for " + b.WaitingFor
 	}
+	if b.PromotedFrom != "" {
+		return "promoted from " + b.PromotedFrom
+	}
 	return ""
 }
 
@@ -412,8 +418,11 @@ func previousBuild(items []buildRow, env string) (string, error) {
 		return "", fmt.Errorf("no build is live on %s — name the build to roll back to", env)
 	}
 	branch := items[live].Branch
+	// A build promoted from a copy is of the copy's branch; what the env
+	// ran before is any earlier build (the server checks it ran there).
+	promoted := items[live].PromotedFrom != ""
 	for _, b := range items[live+1:] {
-		if b.Status == "succeeded" && b.Branch == branch && b.ImageTag != "" {
+		if b.Status == "succeeded" && (promoted || b.Branch == branch) && b.ImageTag != "" {
 			return b.ID, nil
 		}
 	}

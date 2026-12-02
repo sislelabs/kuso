@@ -16,6 +16,7 @@ export {
   newerReleaseFailure,
   previousDeployTarget,
   buildNeverReady,
+  buildRepository,
   servingBuildId,
 } from "./live";
 export type { LiveImages } from "./live";

@@ -474,6 +474,10 @@ type buildSummary struct {
 	// LiveEnvs names the env groups this build is currently promoted to
 	// (the env's promoted-build annotation). Set by List only.
 	LiveEnvs []string `json:"liveEnvs,omitempty"`
+	// PromotedFrom is the env-group copy ("web-staging") a build was made
+	// for, when it is in this service's list because one of its envs runs
+	// or ran it by promotion. Set by List only.
+	PromotedFrom string `json:"promotedFrom,omitempty"`
 	// ServingEnvs names the env groups whose ready pods run this build:
 	// a promotion whose rollout fails is in LiveEnvs but not here. null
 	// when the server has no pod information. Set by List only.
@@ -705,6 +709,7 @@ func (h *BuildsHandler) List(w http.ResponseWriter, r *http.Request) {
 	if idx, ierr := h.Svc.PromotionIndex(ctx, project, service); ierr != nil {
 		h.Logger.Warn("list builds: promotion index", "project", project, "service", service, "err", ierr)
 	} else {
+		out = mergeByTime(out, h.promotedCopyBuilds(ctx, project, service, idx, out))
 		stampPromotion(out, idx)
 	}
 	out, truncated, next := paginateBuildSummaries(out, limitQ, offsetQ)
