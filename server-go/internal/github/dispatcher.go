@@ -1538,13 +1538,13 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 	env := &kube.KusoEnvironment{
 		ObjectMeta: objMeta,
 		Spec: kube.KusoEnvironmentSpec{
-			Project: proj.Name,
-			Service: serviceFQN,
-			Kind:    "preview",
+			Project:     proj.Name,
+			Service:     serviceFQN,
+			Kind:        "preview",
 			Branch:      pr.HeadRef,
 			PullRequest: t.pullRequest(pr.HeadRef),
 			TTL:         &kube.KusoTTL{ExpiresAt: expiresAt},
-			Port: port,
+			Port:        port,
 			// Previews are always a single replica with NO autoscaling —
 			// they're throwaway review envs, not production. Pin both
 			// explicitly so a baseEnv clone or a future scale propagation
