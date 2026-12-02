@@ -56,7 +56,7 @@ func openTestDB(t *testing.T) *db.DB {
 			"OAuthState", "ErrorEvent", "ErrorScannerState",
 			"Audit", "Token", "Permission",
 			"Notification", "GithubInstallation", "GithubUserLink",
-			"User", "UserGroup", "Role"
+			"User", "UserGroup", "Role", "Revision"
 		RESTART IDENTITY CASCADE
 	`); err != nil {
 		t.Fatalf("truncate: %v", err)
