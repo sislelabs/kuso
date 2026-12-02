@@ -93,7 +93,7 @@ export function HealthcheckTestButton({ runner }: { runner: HealthcheckTestRunne
       size="sm"
       onClick={runner.run}
       disabled={disabled}
-      title={runner.disabledReason ?? "Send one GET to a running pod now, using the values in this form"}
+      title={runner.disabledReason ?? "Send one GET to the running app now, using the values in this form"}
       aria-describedby={runner.disabledReason ? "hc-test-reason" : undefined}
     >
       {runner.pending ? <Loader2 className="motion-safe:animate-spin" aria-hidden /> : <Play aria-hidden />}
@@ -145,17 +145,17 @@ export function HealthcheckTestResultView({ runner }: { runner: HealthcheckTestR
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <StatusPill status={resultStatus(result)} variant="tinted" />
         <span className="text-[var(--text-secondary)]">
-          {result.latencyMs} ms from pod <span className="font-mono text-[var(--text-primary)]">{result.pod}</span>
+          {result.latencyMs} ms from <span className="font-mono text-[var(--text-primary)]">{result.pod}</span>
         </span>
       </div>
       <p className="text-[var(--text-secondary)]">
         {result.error
-          ? `The pod didn't answer: ${result.error}.`
+          ? `The app didn't answer: ${result.error}.`
           : redirect
             ? `Redirects count as healthy. kuso didn't follow it${result.location ? "; it points to" : "."}`
             : passed
-              ? "Healthy: pods answering like this are marked ready."
-              : "Unhealthy: pods answering like this would be taken out of traffic and restarted."}
+              ? "Healthy: an app answering like this is marked ready."
+              : "Unhealthy: an app answering like this would be taken out of traffic and restarted."}
         {redirect && result.location && (
           <>
             {" "}

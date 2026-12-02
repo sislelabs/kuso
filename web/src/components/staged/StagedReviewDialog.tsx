@@ -404,7 +404,7 @@ export function StagedReviewDialog({
           })}
           {sequentialNote && (
             <p className="text-xs text-[var(--text-secondary)]">
-              This server doesn&apos;t batch changes yet, so they went one at a time and pods may have restarted more
+              This server doesn&apos;t batch changes yet, so they went one at a time and the service may have restarted more
               than once.
             </p>
           )}
@@ -420,7 +420,7 @@ export function StagedReviewDialog({
           <div className="flex items-start gap-2 border-t border-[var(--border-subtle)] bg-[var(--error-subtle)] px-5 py-2.5 text-xs text-[var(--text-primary)]">
             <CircleAlert className="mt-px h-3.5 w-3.5 shrink-0 text-[var(--error)]" aria-hidden />
             <p>
-              The health check path failed its last test on {failingChecks.join(", ")}. New pods won&apos;t become
+              The health check path failed its last test on {failingChecks.join(", ")}. The new version won&apos;t become
               ready and the rollout stalls: the previous version keeps serving, or, for a service with a disk of its
               own, nothing does. Settings apply to every
               environment of the service at once; there&apos;s no staging-only deploy for them.
@@ -557,7 +557,7 @@ function HealthcheckCheckLine({ check }: { check: HealthcheckCheck }) {
       )}
       <span>
         Last test of <span className="font-mono">{check.path}</span>: {check.summary}
-        {failed ? ". Pods answering like this never become ready." : "."}
+        {failed ? ". An app answering like this never becomes ready." : "."}
       </span>
     </p>
   );

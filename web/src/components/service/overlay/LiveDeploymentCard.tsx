@@ -134,7 +134,7 @@ export function LiveDeploymentCard({
               type="button"
               onClick={() => onShowBuild?.(incoming.build.id)}
               disabled={!onShowBuild}
-              title={`${buildRefLabel(incoming.build, 7) || incoming.build.id} is deployed to ${envGroup} but its pods aren't ready yet. Show it in the history.`}
+              title={`${buildRefLabel(incoming.build, 7) || incoming.build.id} is deployed to ${envGroup} but it isn't ready yet. Show it in the history.`}
               className={cn(
                 "inline-flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-left font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus)]",
                 incoming.failing

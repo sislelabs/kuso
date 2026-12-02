@@ -428,7 +428,7 @@ function CancelRunButton({
       <ConfirmDialog
         open={confirming}
         title={`Cancel run ${runName}?`}
-        body="The run's pod is killed mid-way. A migration or script that was part-way through won't roll back."
+        body="The run is stopped mid-way. A migration or script that was part-way through won't roll back."
         confirmLabel="Cancel run"
         pending={m.isPending}
         onCancel={() => setConfirming(false)}
