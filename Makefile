@@ -106,7 +106,8 @@ test:
 	@cd build/incident-bot && GOWORK=off go vet ./... && GOWORK=off go test ./...
 
 # test-db: the CI-equivalent run (go test -race ./... in every module with
-# KUSO_TEST_PG_DSN set). ~30 test files t.Skip() without the DSN, so
+# KUSO_TEST_PG_DSN set; CI splits it into -short plus `make test-long`).
+# Dozens of test files t.Skip() without the DSN, so
 # `make test` alone never exercises them. The DB tests truncate tables in
 # t.Cleanup, so packages must not share a database: go test -exec runs each
 # package's binary under server-go/cmd/pgtestexec, which gives it its own.
@@ -133,10 +134,21 @@ BASE ?= origin/main
 TESTDB = TEST_PG_PORT="$(TEST_PG_PORT)" TEST_PG_CONTAINER="$(TEST_PG_CONTAINER)" \
 	MOD="$(MOD)" RUN="$(RUN)" ARGS="$(ARGS)" bash hack/testdb.sh
 
-.PHONY: test-pkg test-changed test-db-up test-db-down test-docker
+.PHONY: test-pkg test-changed test-db-up test-db-down test-docker test-long
 test-db:
 	@$(TESTDB) all
 	@cd build/incident-bot && GOWORK=off go vet ./... && GOWORK=off go test -race ./...
+
+# test-long: the packages whose tests check testing.Short(), without
+# -short, against KUSO_TEST_PG_DSN (CI's "long tests" job; make test-db
+# runs them too).
+PGTESTEXEC_DIR ?= $(or $(TMPDIR),/tmp)
+test-long:
+	@test -n "$$KUSO_TEST_PG_DSN" || { echo "test-long needs KUSO_TEST_PG_DSN (make test-db runs these tests too)" >&2; exit 2; }
+	@cd server-go && go build -o "$(PGTESTEXEC_DIR)/pgtestexec" ./cmd/pgtestexec && \
+	pkgs="$$(grep -rl 'testing.Short()' --include='*_test.go' . | xargs -n1 dirname | sort -u)"; \
+	[ -n "$$pkgs" ] || { echo "no tests check testing.Short()" >&2; exit 1; }; \
+	go test -race -timeout 30m -exec "$(PGTESTEXEC_DIR)/pgtestexec" $$pkgs
 
 # test-docker: the tests that run real images (backup prune in the backup
 # image, the s3 snapshot round trip against two MinIOs). They skip unless

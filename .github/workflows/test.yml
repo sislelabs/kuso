@@ -6,11 +6,12 @@
 # CLI output-format test, the tenancy ownership tests) was one unreviewed
 # commit away from silently regressing.
 #
-# The Postgres service matters as much as the test step. 15 test files
-# gate on KUSO_TEST_PG_DSN and t.Skip() without it, so a naive
-# `go test ./...` reports green while ~14% of tests — including the
-# repository layer, migrations, and the DB-backed rate limiter — never
-# run at all. Setting the DSN here makes CI exercise them for real.
+# The Postgres service matters as much as the test step. Dozens of test
+# files gate on KUSO_TEST_PG_DSN (37 read it themselves, more through
+# shared helpers) and t.Skip() without it, so a naive `go test ./...`
+# reports green while the repository layer, migrations, the DB-backed
+# rate limiter and the route matrices never run. Setting the DSN here
+# makes CI exercise them for real.
 
 name: test
 
@@ -98,7 +99,7 @@ jobs:
 
       - name: go test
         env:
-          # 15 test files t.Skip() without this. Setting it is what
+          # The DB-backed tests t.Skip() without this. Setting it is what
           # makes CI actually exercise the repository layer,
           # migrations, and the DB-backed login rate limiter.
           KUSO_TEST_PG_DSN: postgres://kuso:kuso@localhost:5432/kuso_test?sslmode=disable
@@ -113,10 +114,15 @@ jobs:
         # a private database on this server for it and drops it after,
         # so packages run in parallel. One go test over every module
         # path, so all modules share that parallelism.
+        #
+        # -short skips the tests that send thousands of requests (they
+        # check testing.Short()); the "long tests" job runs those. The
+        # explicit -timeout replaces go test's 10m default per package,
+        # which a busy runner hit for a non-defect.
         run: |
           set -euo pipefail
           (cd server-go && go build -o "$RUNNER_TEMP/pgtestexec" ./cmd/pgtestexec)
-          go test -race -exec "$RUNNER_TEMP/pgtestexec" $(go list -m -f '{{.Path}}/...')
+          go test -race -short -timeout 15m -exec "$RUNNER_TEMP/pgtestexec" $(go list -m -f '{{.Path}}/...')
 
       # The MCP server over stdio, as a client talks to it.
       - name: go test (mcp integration)
@@ -129,6 +135,43 @@ jobs:
         env:
           GOWORK: "off"
         run: go vet ./... && go test -race ./...
+
+  # The tests -short skips in the job above: whole route matrices against
+  # a real database, minutes each under -race. Their own runner, so the
+  # main job stays fast and neither shares a 10m package budget.
+  go-long:
+    name: go test (long tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: kuso
+          POSTGRES_PASSWORD: kuso
+          POSTGRES_DB: kuso_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U kuso -d kuso_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.work
+          cache: true
+          cache-dependency-path: "**/go.sum"
+
+      - name: go test (packages with tests -short skips)
+        env:
+          KUSO_TEST_PG_DSN: postgres://kuso:kuso@localhost:5432/kuso_test?sslmode=disable
+        run: make test-long PGTESTEXEC_DIR="$RUNNER_TEMP"
 
   audit:
     name: vulnerabilities + scripts

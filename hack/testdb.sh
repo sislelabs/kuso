@@ -10,7 +10,8 @@
 #   hack/testdb.sh changed [base]     go test the packages touched since base (origin/main)
 #
 # Env: TEST_PG_PORT (preferred host port), TEST_PG_CONTAINER (session
-# container name), RUN (-run regexp), ARGS (extra go test flags).
+# container name), RUN (-run regexp), ARGS (extra go test flags),
+# TEST_TIMEOUT (go test -timeout, default 45m).
 #
 # Each invocation gets its own database: on the session container when one
 # is up (created and dropped around the run), otherwise on a fresh container
@@ -166,7 +167,9 @@ build_exec() {
 
 go_test_flags() {
 	build_exec
-	GOFLAGS_EXTRA=(-race -exec "$PGTESTEXEC")
+	# go test's own 10m per package is less than the route matrices take
+	# under -race on a busy machine.
+	GOFLAGS_EXTRA=(-race -timeout "${TEST_TIMEOUT:-45m}" -exec "$PGTESTEXEC")
 	[ -n "${RUN:-}" ] && GOFLAGS_EXTRA+=(-run "$RUN")
 	if [ -n "${ARGS:-}" ]; then
 		# shellcheck disable=SC2206
