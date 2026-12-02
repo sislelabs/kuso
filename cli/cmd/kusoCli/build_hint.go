@@ -93,9 +93,10 @@ failed or release-failed build; pass a buildId to explain a specific one.`,
 					return jsonOut(map[string]any{"status": "rollout_failing", "rollouts": bad})
 				}
 				for _, r := range bad {
-					fmt.Printf("the last build deployed, but %s (%s) does not serve it. %s: %s\n", service, r.Environment, r.State, r.Reason)
+					look, back := failingRolloutHints(project, service, r.Environment, r.runtime)
+					fmt.Printf("the last build deployed, but %s (%s) does not serve it. %s: %s\n  why its pods fail: %s\n  roll back:         %s\n",
+						service, r.Environment, r.State, r.Reason, look, back)
 				}
-				fmt.Printf("\nwhy its pods fail: kuso service crash %s %s\nroll back:         kuso build rollback %s %s --previous\n", project, service, project, service)
 				return nil
 			}
 		}
@@ -198,6 +199,7 @@ type failingRollout struct {
 	Environment string `json:"environment"`
 	State       string `json:"state"`
 	Reason      string `json:"reason"`
+	runtime     string
 }
 
 // failingRollouts is the service's envs whose newest version doesn't serve.
@@ -219,7 +221,7 @@ func failingRollouts(project, service string) ([]failingRollout, error) {
 		status := mapAt(e, "status")
 		switch asString(status["state"]) {
 		case "rollout_failing", "crashlooping", "stuck":
-			out = append(out, failingRollout{group, serviceStatusLabel(asString(status["state"])), rolloutReason(status, pollNow())})
+			out = append(out, failingRollout{group, serviceStatusLabel(asString(status["state"])), rolloutReason(status, pollNow()), asString(mapAt(e, "spec")["runtime"])})
 		}
 	}
 	return out, nil
