@@ -32,6 +32,8 @@ const (
 	ChainRoutine  = "routine"
 
 	hashVersion = "kuso-audit-v1"
+	// actorHashTag opens the attribution fields in a row's encoding.
+	actorHashTag = "actor"
 )
 
 // Chains lists every chain in a stable order.
@@ -61,6 +63,12 @@ type chainRecord struct {
 	Resource  string
 	Message   string
 	User      string
+	// Attribution (migration 0022). Hashed only when any is set, so every
+	// row written before it keeps its hash.
+	ActorKind string
+	TokenID   string
+	Agent     string
+	Session   string
 }
 
 // rowHash is sha256(prev || encoding). Every string is length-prefixed so
@@ -92,6 +100,13 @@ func rowHash(prev []byte, r chainRecord) []byte {
 	str(r.Resource)
 	str(r.Message)
 	str(r.User)
+	if r.ActorKind != "" || r.TokenID != "" || r.Agent != "" || r.Session != "" {
+		str(actorHashTag)
+		str(r.ActorKind)
+		str(r.TokenID)
+		str(r.Agent)
+		str(r.Session)
+	}
 	return h.Sum(nil)
 }
 
@@ -118,16 +133,17 @@ func (s *Service) insertChained(ctx context.Context, e Entry, now time.Time) err
 		Chain: chain, Seq: seq, Timestamp: now,
 		Severity: e.Severity, Action: e.Action, Namespace: e.Namespace, Phase: e.Phase,
 		App: e.App, Pipeline: e.Pipeline, Resource: e.Resource, Message: e.Message, User: e.User,
+		ActorKind: e.ActorKind, TokenID: e.TokenID, Agent: e.Agent, Session: e.Session,
 	})
 	if _, err := tx.ExecContext(ctx, `
 WITH head AS (
   UPDATE "AuditChainHead" SET "seq" = $14, "hash" = $16 WHERE "chain" = $13
 )
 INSERT INTO "Audit" (timestamp, severity, action, namespace, phase, app, pipeline, resource, message, "user", "createdAt", "updatedAt",
-                     "chain", "chainSeq", "prevHash", "hash")
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+                     "chain", "chainSeq", "prevHash", "hash", "actorKind", "tokenId", "agent", "session")
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)`,
 		now, e.Severity, e.Action, e.Namespace, e.Phase, e.App, e.Pipeline, e.Resource, e.Message, e.User, now, now,
-		chain, seq, prev, hash,
+		chain, seq, prev, hash, e.ActorKind, e.TokenID, e.Agent, e.Session,
 	); err != nil {
 		return err
 	}
@@ -261,13 +277,13 @@ WHERE "chainSeq" IS NULL AND "timestamp" >= (SELECT min("createdAt") FROM "Audit
 	return rep, nil
 }
 
-const chainRowCols = `"chainSeq", "prevHash", "hash", timestamp, severity, action, namespace, phase, app, pipeline, resource, message, "user"`
+const chainRowCols = `"chainSeq", "prevHash", "hash", timestamp, severity, action, namespace, phase, app, pipeline, resource, message, "user", "actorKind", "tokenId", "agent", "session"`
 
 func scanChainRow(sc interface{ Scan(...any) error }, chain string) (chainRecord, []byte, []byte, error) {
 	r := chainRecord{Chain: chain}
 	var prev, stored []byte
 	err := sc.Scan(&r.Seq, &prev, &stored, &r.Timestamp, &r.Severity, &r.Action, &r.Namespace,
-		&r.Phase, &r.App, &r.Pipeline, &r.Resource, &r.Message, &r.User)
+		&r.Phase, &r.App, &r.Pipeline, &r.Resource, &r.Message, &r.User, &r.ActorKind, &r.TokenID, &r.Agent, &r.Session)
 	return r, prev, stored, err
 }
 

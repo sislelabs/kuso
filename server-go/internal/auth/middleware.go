@@ -9,6 +9,7 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 
+	"kuso/server/internal/actor"
 	"kuso/server/internal/db"
 	"kuso/server/internal/httperr"
 	"kuso/server/internal/serverstate"
@@ -157,6 +158,7 @@ func (i *Issuer) Middleware(skip ...string) func(http.Handler) http.Handler {
 				i.seen(claims)
 			}
 			ctx := context.WithValue(r.Context(), claimsCtxKey, claims)
+			ctx = actor.With(ctx, actor.Resolve(claims.Strategy == "token", claims.ID, r.Header.Get(actor.SessionHeader)))
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
