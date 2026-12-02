@@ -796,6 +796,13 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 - `kuso registry logout <project> <registry>`: Delete a registry credential
 - `kuso registry rebuild [project...]`: Rebuild the live images of every environment (recovery after losing the in-cluster registry)
 
+### release
+
+- `kuso release`: Rehearse a service's release hook (migration) on a copy of its data
+- `kuso release get <project> <service> <id>`: Show what a rehearsal found: duration, exit code, locks, output
+- `kuso release list <project> <service>`: List a service's rehearsals, newest first
+- `kuso release rehearse <project> <service>`: Run the release hook of a new image on a throwaway copy of the database
+
 ### remote
 
 - `kuso remote`: Manage configured kuso instances
