@@ -150,7 +150,7 @@ Activator variables go on `deploy/kuso-activator`. Durations use Go syntax (`90s
 | `KUSO_AUDIT_TRIM_TIMEOUT` | `60s` | Time limit for one trim. |
 | `KUSO_AUDIT_CHECKPOINT_INTERVAL` | `1h` | Shortest gap between audit chain checkpoints. |
 | `KUSO_AUDIT_CHECKPOINT_DISABLED` | off | `true` sends no checkpoints. |
-| `KUSO_NOTIFY_RETENTION_DAYS` | `7` | Age at which delivered notifications are removed. |
+| `KUSO_NOTIFY_RETENTION_DAYS` | `7` | Age at which delivered notifications and feed entries are removed. A problem nothing has closed yet (a crash with no recovery, an unresolved alert) stays in the feed for up to 90 days. Each project keeps at most its newest 200 activity and 500 problem entries. |
 | `KUSO_NOTIFY_DEADLETTER_RETENTION_DAYS` | `30` | Age at which undeliverable notifications are removed. |
 | `KUSO_RUN_RETENTION_DAYS` | `7` | Age at which finished runs are removed. |
 | `KUSO_HELM_HISTORY_PRUNE` | off | `dryrun` or `on` prunes old helm release Secrets. |
