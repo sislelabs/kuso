@@ -230,7 +230,6 @@ function UsedBy({
             type="button"
             disabled={!canWrite || busy}
             title={canWrite ? undefined : "Requires editor access on this project"}
-            aria-label={on ? `Disconnect ${svc}` : `Connect ${svc}`}
             onClick={() => setConfirm({ svc, on: !on })}
             className={cn(
               "inline-flex items-center gap-1.5 rounded border px-1.5 py-0.5 text-xs transition-colors",
