@@ -17,7 +17,7 @@ import (
 	"kuso/server/internal/kube"
 )
 
-func TestRolledOut(t *testing.T) {
+func TestServes(t *testing.T) {
 	t.Parallel()
 	two := int32(2)
 	dep := func(img string, ready, updated, total int32) *appsv1.Deployment {
@@ -39,7 +39,7 @@ func TestRolledOut(t *testing.T) {
 		{"no deployment", nil, false},
 	}
 	for _, c := range cases {
-		if got := rolledOut(c.d, "nginx:1.27"); got != c.want {
+		if got := Serves(c.d, "nginx:1.27"); got != c.want {
 			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
 		}
 	}
