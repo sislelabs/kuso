@@ -145,16 +145,63 @@ func healthz(w http.ResponseWriter, _ *http.Request) {
 	_, _ = w.Write(body)
 }
 
+// checkDB pings the control-plane database and records the answer for
+// dbUnavailableMW. A ping that times out only because every pool
+// connection is checked out means Postgres is up and in use ("busy").
+func checkDB(ctx context.Context, d Deps) string {
+	err := d.DB.PingContext(ctx)
+	switch {
+	case err != nil && poolSaturated(d.DB.DB.Stats()):
+		serverstate.SetDBUnavailable(false)
+		return "busy"
+	case err != nil:
+		// Generic word: readyz is on the public router and raw Postgres
+		// errors leak the DSN host/user. Detail stays in the pod log.
+		was := serverstate.DBUnavailable()
+		serverstate.SetDBUnavailable(true)
+		if d.Logger != nil && !was {
+			d.Logger.Warn("control-plane database check failed", "err", err)
+		}
+		return "unavailable"
+	default:
+		serverstate.SetDBUnavailable(false)
+		return "ok"
+	}
+}
+
+// WatchDB re-checks the database every interval until ctx ends, so a replica
+// notices an outage (and its end) between readiness probes.
+func WatchDB(ctx context.Context, d Deps, interval time.Duration) {
+	if d.DB == nil {
+		return
+	}
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		pctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		checkDB(pctx, d)
+		cancel()
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
 // poolSaturated reports whether every connection the pool may open is
 // checked out.
 func poolSaturated(st sql.DBStats) bool {
 	return st.MaxOpenConnections > 0 && st.InUse >= st.MaxOpenConnections
 }
 
-// readyz returns 200 only when the dependencies kuso-server actually
-// needs to serve traffic are healthy: DB reachable + kube informer
-// cache synced (when the cache is enabled). Each check has a 1s
-// budget — readiness probes run every few seconds and a slow probe
+// readyz returns 200 when the process can serve: the kube informer cache
+// synced (when the cache is enabled), CRDs current, the leader's poller
+// alive. The database is checked and reported, never gating: most reads come
+// from the informer cache, and draining every replica on a control-plane
+// database outage turned the whole API and UI into Traefik's bare 503. Paths
+// that need the database answer their own 503 (dbUnavailableMW). Each check
+// has a 1s budget — readiness probes run every few seconds and a slow probe
 // pins the kube control plane.
 //
 // Response shape:
@@ -168,24 +215,7 @@ func readyz(d Deps) http.HandlerFunc {
 		if d.DB != nil {
 			ctx, cancel := context.WithTimeout(r.Context(), time.Second)
 			defer cancel()
-			if err := d.DB.PingContext(ctx); err != nil && poolSaturated(d.DB.DB.Stats()) {
-				// Every pool connection is checked out, so the ping only
-				// timed out waiting for one: Postgres is up and in use.
-				// Draining the (often only) replica under load would take
-				// the API down exactly when it is busiest.
-				checks["db"] = "busy"
-			} else if err != nil {
-				// Generic body — readyz is on the public router and
-				// raw Postgres errors leak the DSN host/user. Real
-				// detail goes to slog where it stays inside the pod.
-				checks["db"] = "unavailable"
-				ready = false
-				if d.Logger != nil {
-					d.Logger.Warn("readyz: db ping failed", "err", err)
-				}
-			} else {
-				checks["db"] = "ok"
-			}
+			checks["db"] = checkDB(ctx, d)
 		}
 
 		// Cache is optional — one-shot CLI runs disable it. When wired,

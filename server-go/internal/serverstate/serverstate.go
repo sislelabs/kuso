@@ -14,6 +14,7 @@ package serverstate
 
 import (
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -334,3 +335,13 @@ func CRDStale() *CRDStaleInfo {
 	defer mu.RUnlock()
 	return crdStale
 }
+
+var dbUnavailable atomic.Bool
+
+// SetDBUnavailable records whether this replica's last control-plane
+// database check failed. Reads served from the informer cache keep working;
+// requests that need the database answer a 503 that says so.
+func SetDBUnavailable(v bool) { dbUnavailable.Store(v) }
+
+// DBUnavailable reports the last database check.
+func DBUnavailable() bool { return dbUnavailable.Load() }
