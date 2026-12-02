@@ -6,13 +6,17 @@ import { Github, GitBranch, Info, PauseCircle, X } from "lucide-react";
 import { useRouteParams } from "@/lib/dynamic-params";
 import type { KusoServiceSpec } from "@/types/projects";
 import { githubRepoSlug } from "@/features/builds";
-import { useRepoAccess, type RepoAccess } from "@/features/github";
+import { useRepoAccess, useSetupStatus, type RepoAccess } from "@/features/github";
 import { Button } from "@/components/ui/button";
 import { Perms, useCan } from "@/features/auth";
 
 export type PushDeploy =
   | { on: true; repo: string; branch: string; watchPaths: string[] }
   | { on: false; paused: true; repo: string; branch: string }
+  // The App or repo-access check hasn't answered yet.
+  | { on: false; paused?: false; checking: true }
+  // The check failed or the viewer may not run it: neither on nor off.
+  | { on: false; paused?: false; unknown: true; repo: string; branch: string }
   | {
       on: false;
       paused?: false;
@@ -87,7 +91,8 @@ export function pushDeployState({
       instanceWide: true,
     };
   }
-  if (repoAccess === "pending") return null;
+  if (repoAccess === "pending") return { on: false, checking: true };
+  if (githubConfigured !== true || repoAccess === "unknown") return { on: false, unknown: true, repo: slug, branch };
   if (repoAccess === "none") {
     return {
       on: false,
@@ -99,23 +104,34 @@ export function pushDeployState({
   return { on: true, repo: slug, branch, watchPaths: spec.watchPaths ?? [] };
 }
 
-// usePushRepoAccess is pushDeployState's repoAccess for a service.
+// usePushRepoAccess is pushDeployState's repoAccess for a service. While
+// the App setup check is still loading it is "pending", not "unknown".
 export function usePushRepoAccess(
   spec: KusoServiceSpec | undefined,
   projectRepoUrl: string | undefined,
   githubConfigured: boolean | undefined,
 ): RepoAccess {
+  const setup = useSetupStatus();
   const url = spec?.repo?.url || projectRepoUrl;
   const slug = spec && spec.runtime !== "image" && url ? githubRepoSlug(url) : null;
-  return useRepoAccess(slug, spec?.github?.installationId ?? 0, githubConfigured === true);
+  const access = useRepoAccess(slug, spec?.github?.installationId ?? 0, githubConfigured === true);
+  return githubConfigured === undefined && setup.isPending ? "pending" : access;
+}
+
+// isPushDeployLine: states shown as the one line under the Deployments
+// heading; the rest get a box of their own.
+export function isPushDeployLine(state: PushDeploy): boolean {
+  return state.on || "checking" in state || "unknown" in state;
 }
 
 // autoDeploySwitchCopy is the settings switch's word and reason for the
 // same state the Deployments banner shows, so "Enabled" never sits next
 // to a banner saying pushes can't deploy.
-export function autoDeploySwitchCopy(state: PushDeploy): { label: string; blocked?: string } {
+export function autoDeploySwitchCopy(state: PushDeploy): { label: string; blocked?: string; unverified?: string } {
   if (state.on) return { label: "Enabled" };
   if (state.paused) return { label: "Paused" };
+  if ("checking" in state) return { label: "Enabled", unverified: "Checking whether pushes reach kuso…" };
+  if ("unknown" in state) return { label: "Enabled", unverified: "Couldn't check whether pushes reach kuso, so a push may not deploy." };
   if (state.instanceWide) {
     return {
       label: "Enabled · blocked",
@@ -151,6 +167,19 @@ export function AutoDeployBanner({
           </span>
         )}
         .
+      </p>
+    );
+  }
+  if ("checking" in state) {
+    // Holds the one-line height so the answer doesn't push the page down.
+    return <p aria-hidden className="h-4 text-xs" />;
+  }
+  if ("unknown" in state) {
+    return (
+      <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-[var(--text-secondary)]">
+        <Info aria-hidden className="h-3.5 w-3.5 text-[var(--text-tertiary)]" />
+        Couldn&apos;t check whether pushes to <span className="font-mono text-[var(--text-primary)]">{state.branch}</span> on{" "}
+        <span className="font-mono text-[var(--text-primary)]">{state.repo}</span> deploy automatically.
       </p>
     );
   }

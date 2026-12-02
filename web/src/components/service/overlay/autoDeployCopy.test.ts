@@ -19,6 +19,18 @@ describe("autoDeploySwitchCopy", () => {
     const state = pushDeployState({ spec, githubConfigured: true, repoAccess: "none" })!;
     expect(state).toMatchObject({ on: false, reason: expect.stringContaining("acme/api") });
     expect(autoDeploySwitchCopy(state).label).toBe("Enabled · blocked");
-    expect(pushDeployState({ spec, githubConfigured: true, repoAccess: "pending" })).toBeNull();
+    expect(pushDeployState({ spec, githubConfigured: true, repoAccess: "pending" })).toEqual({ on: false, checking: true });
+  });
+  // Only a confirmed App + repo access may claim pushes deploy. A failed or
+  // forbidden check is unknown, not on.
+  it("never says pushes deploy when the check failed or hasn't answered", () => {
+    for (const githubConfigured of [true, undefined] as const) {
+      const state = pushDeployState({ spec, githubConfigured, repoAccess: "unknown" })!;
+      expect(state).toEqual({ on: false, unknown: true, repo: "acme/api", branch: "main" });
+      expect(autoDeploySwitchCopy(state)).toEqual({ label: "Enabled", unverified: expect.stringMatching(/Couldn't check/) });
+    }
+    const checking = pushDeployState({ spec, githubConfigured: undefined, repoAccess: "pending" })!;
+    expect(checking).toEqual({ on: false, checking: true });
+    expect(autoDeploySwitchCopy(checking)).toEqual({ label: "Enabled", unverified: expect.stringMatching(/^Checking/) });
   });
 });
