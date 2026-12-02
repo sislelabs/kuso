@@ -62,6 +62,11 @@ func (f *copyProject) serve(t *testing.T) {
 		base := "/api/projects/" + f.project
 		var body any = map[string]any{}
 		switch {
+		case r.URL.Path == base:
+			body = map[string]any{"project": map[string]any{"metadata": map[string]any{"name": f.project}},
+				"services": f.services(), "environments": f.envs()}
+		case r.URL.Path == base+"/addons" || strings.HasSuffix(r.URL.Path, "/summary"):
+			body = []any{}
 		case r.URL.Path == base+"/services":
 			body = f.services()
 		case r.URL.Path == base+"/envs":
@@ -214,6 +219,74 @@ func TestResolveServiceEnv(t *testing.T) {
 		}
 		if name != tc.want {
 			t.Errorf("%s --env %s: %q, want %q", tc.svc, tc.env, name, tc.want)
+		}
+	}
+}
+
+// Where a user looks at a project, staging is an environment of web, not a
+// second service called web-staging.
+func TestCopiesShowAsEnvironmentsOfTheirService(t *testing.T) {
+	for _, tc := range []struct {
+		args          []string
+		want, notWant []string
+	}{
+		{[]string{"status", "shop"}, []string{"service web ", "  staging  ", "last build (staging):"}, []string{"web-staging"}},
+		{[]string{"get", "services", "shop"}, []string{"staging: Live"}, []string{"web-staging"}},
+		{[]string{"build", "list", "shop", "web"}, []string{"staging environment:"}, nil},
+	} {
+		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
+			f := &copyProject{project: "shop", service: "web"}
+			f.serve(t)
+			var err error
+			out := captureStdout(t, func() { _, err = runRoot(t, tc.args...) })
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, w := range tc.want {
+				if !strings.Contains(out, w) {
+					t.Errorf("output lacks %q:\n%s", w, out)
+				}
+			}
+			for _, w := range tc.notWant {
+				if strings.Contains(out, w) {
+					t.Errorf("output has %q:\n%s", w, out)
+				}
+			}
+		})
+	}
+}
+
+func TestStatusJSONNamesACopysEnvironment(t *testing.T) {
+	f := &copyProject{project: "shop", service: "web"}
+	f.serve(t)
+	t.Cleanup(func() { statusOutput = "table" })
+	var err error
+	out := captureStdout(t, func() { _, err = runRoot(t, "status", "shop", "-o", "json") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Services []struct {
+			Name, EnvironmentOf string
+		}
+		Environments []struct {
+			Name, ServiceName string
+		}
+	}
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatal(err, out)
+	}
+	var envs []string
+	for _, e := range doc.Environments {
+		envs = append(envs, e.ServiceName+"/"+e.Name)
+	}
+	slices.Sort(envs)
+	if strings.Join(envs, " ") != "web/production web/staging" {
+		t.Errorf("environments %v", envs)
+	}
+	for _, s := range doc.Services {
+		if s.Name == "web-staging" && s.EnvironmentOf != "web" {
+			t.Errorf("copy has environmentOf %q", s.EnvironmentOf)
 		}
 	}
 }

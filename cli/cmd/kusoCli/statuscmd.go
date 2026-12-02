@@ -93,6 +93,33 @@ var statusCmd = &cobra.Command{
 		if err := json.Unmarshal(resp.Body(), &rollup); err != nil {
 			return fmt.Errorf("decode: %w", err)
 		}
+		pname := rollup.Project.Metadata.Name
+		// An environment's copy of a service (web-staging) shows as that
+		// environment of its service (web), not as a service of its own.
+		var raw struct {
+			Services     []map[string]any `json:"services"`
+			Environments []map[string]any `json:"environments"`
+		}
+		_ = json.Unmarshal(resp.Body(), &raw)
+		copies := map[string]envCopy{}
+		for _, s := range raw.Services {
+			if c, ok := copyOf(s, pname); ok {
+				copies[resourceName(s)] = c
+			}
+		}
+		envGroup, envBase := map[string]string{}, map[string]string{}
+		for _, e := range raw.Environments {
+			if g := asString(mapAt(mapAt(e, "metadata"), "labels")[labelEnvGroup]); g != "" {
+				envGroup[resourceName(e)] = g
+			}
+			envBase[resourceName(e)] = envBaseService(e, pname)
+		}
+		envName := func(crName, service, kind string) string {
+			if g := envGroup[crName]; g != "" {
+				return g
+			}
+			return envShortName(crName, service, kind)
+		}
 
 		// The server lists in cache order, which changes between calls.
 		sort.Slice(rollup.Services, func(i, j int) bool {
@@ -116,6 +143,9 @@ var statusCmd = &cobra.Command{
 				Metadata  any          `json:"metadata"`
 				Spec      any          `json:"spec"`
 				LastBuild *statusBuild `json:"lastBuild"`
+				// EnvironmentOf is set on an environment's copy of a service:
+				// the service it is that environment of.
+				EnvironmentOf string `json:"environmentOf,omitempty"`
 			}
 			doc := struct {
 				Project      any              `json:"project"`
@@ -133,14 +163,14 @@ var statusCmd = &cobra.Command{
 			envs := []envOut{}
 			for _, e := range rollup.Environments {
 				envs = append(envs, envOut{
-					Name:        envShortName(e.Metadata.Name, e.Spec.Service, e.Spec.Kind),
-					ServiceName: short(e.Spec.Service, rollup.Project.Metadata.Name),
+					Name:        envName(e.Metadata.Name, e.Spec.Service, e.Spec.Kind),
+					ServiceName: envBase[e.Metadata.Name],
 					Metadata:    e.Metadata, Spec: e.Spec, Status: e.Status,
 				})
 			}
 			doc.Environments = envs
 			for _, s := range rollup.Services {
-				so := svcOut{Name: short(s.Metadata.Name, rollup.Project.Metadata.Name), Metadata: s.Metadata, Spec: s.Spec}
+				so := svcOut{Name: short(s.Metadata.Name, rollup.Project.Metadata.Name), Metadata: s.Metadata, Spec: s.Spec, EnvironmentOf: copies[s.Metadata.Name].base}
 				if br, err := api.ListBuilds(project, short(s.Metadata.Name, rollup.Project.Metadata.Name)); err == nil && br.StatusCode() < 300 {
 					var builds []statusBuild
 					if json.Unmarshal(br.Body(), &builds) == nil {
@@ -163,10 +193,13 @@ var statusCmd = &cobra.Command{
 			fmt.Printf("  warning: %s\n", w)
 		}
 		for _, s := range rollup.Services {
-			fmt.Printf("\nservice %s   runtime=%s port=%d\n",
-				short(s.Metadata.Name, rollup.Project.Metadata.Name), s.Spec.Runtime, s.Spec.Port)
+			if _, isCopy := copies[s.Metadata.Name]; isCopy {
+				continue
+			}
+			svcShort := short(s.Metadata.Name, pname)
+			fmt.Printf("\nservice %s   runtime=%s port=%d\n", svcShort, s.Spec.Runtime, s.Spec.Port)
 			for _, e := range rollup.Environments {
-				if e.Spec.Service != s.Metadata.Name {
+				if envBase[e.Metadata.Name] != svcShort {
 					continue
 				}
 				phase, _ := e.Status["phase"].(string)
@@ -190,7 +223,7 @@ var statusCmd = &cobra.Command{
 					maint := map[string]any{"maintenance": map[string]any{"enabled": e.Spec.Maintenance != nil && e.Spec.Maintenance.Enabled}}
 					stateCol = fmt.Sprintf("  state=%s (%s)", state, envStatusLabel(maint, e.Status))
 				}
-				fmt.Printf("  %s  %-10s replicas=%s%s\n", envShortName(e.Metadata.Name, e.Spec.Service, e.Spec.Kind), phase, replicaInfo, stateCol)
+				fmt.Printf("  %s  %-10s replicas=%s%s\n", envName(e.Metadata.Name, e.Spec.Service, e.Spec.Kind), phase, replicaInfo, stateCol)
 				// The plain-language reason for any state that isn't Live,
 				// plus the failing-rollout / stuck facts behind it. Quiet
 				// when healthy to keep the screen calm.
@@ -225,13 +258,27 @@ var statusCmd = &cobra.Command{
 					fmt.Printf("    branch %s\n", e.Spec.Branch)
 				}
 			}
-			svcShort := short(s.Metadata.Name, rollup.Project.Metadata.Name)
-			if br, err := api.ListBuilds(project, svcShort); err == nil && br.StatusCode() < 300 {
+			buildsOf := []envCopy{{base: svcShort, name: svcShort}}
+			for _, c := range copies {
+				if c.base == svcShort {
+					buildsOf = append(buildsOf, c)
+				}
+			}
+			sort.Slice(buildsOf[1:], func(i, j int) bool { return buildsOf[1+i].group < buildsOf[1+j].group })
+			for _, c := range buildsOf {
+				br, err := api.ListBuilds(project, c.name)
+				if err != nil || br.StatusCode() >= 300 {
+					continue
+				}
 				var builds []statusBuild
-				if json.Unmarshal(br.Body(), &builds) == nil {
-					if line := lastBuildLine(builds); line != "" {
-						fmt.Printf("  %s\n", line)
+				if json.Unmarshal(br.Body(), &builds) != nil {
+					continue
+				}
+				if line := lastBuildLine(builds); line != "" {
+					if c.group != "" {
+						line = strings.Replace(line, "last build:", "last build ("+c.group+"):", 1)
 					}
+					fmt.Printf("  %s\n", line)
 				}
 			}
 		}

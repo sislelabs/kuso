@@ -459,71 +459,105 @@ var buildListCmd = &cobra.Command{
 		case "json":
 			return jsonOut(items)
 		case "table", "":
-			// Empty list: print a one-line "no builds" so polling scripts
-			// can grep `^no builds` to detect the empty case instead of
-			// trying to parse an empty-body table. Returning the
-			// header-only frame was scriptable but ugly.
-			if len(items) == 0 {
-				fmt.Println("no builds yet — try `kuso build trigger <project> <service>`")
-				return nil
-			}
-			// Add a REASON column only when at least one row has a failure
-			// message — keeps successful-only listings narrow on small terms,
-			// surfaces the actual cause when a build's failed so users don't
-			// have to ssh to the cluster to find out why.
-			showReason := false
-			for _, b := range items {
-				if rowReason(b) != "" {
-					showReason = true
-					break
+			printBuildTable(items)
+			// An environment's copy of the service builds on its own; its
+			// builds are that environment's.
+			if buildListOffset == 0 {
+				if copies, _, err := envCopiesOf(args[0]); err == nil {
+					printCopyBuilds(args[0], stripPrefix(args[1], args[0]+"-"), copies)
 				}
 			}
-			t := tablewriter.NewWriter(os.Stdout)
-			header := []string{"ID", "BRANCH", "SHA", "TAG", "STATUS", "LIVE", "AGE"}
-			if showReason {
-				header = append(header, "REASON")
-			}
-			t.SetHeader(header)
-			for _, b := range items {
-				sha := displaySha(b.CommitSha)
-				status := b.Status
-				if b.Status == "queued" && b.QueuePosition > 0 {
-					status = fmt.Sprintf("queued (#%d)", b.QueuePosition)
-				}
-				if b.PromoteHold != "" && (b.Status == "running" || b.Status == "pending") {
-					// Only rewrite non-terminal rows: a stale annotation on
-					// a terminal build must not masquerade as held.
-					status = "held"
-				}
-				row := []string{
-					b.ID,
-					b.Branch,
-					sha,
-					b.ImageTag,
-					status,
-					liveText(b),
-					relativeAge(b.StartedAt),
-				}
-				if showReason {
-					reason := rowReason(b)
-					// Cap to one line; the full text is in `-o json` for
-					// scripts and in the archived build log for humans.
-					if i := indexNewline(reason); i >= 0 {
-						reason = reason[:i]
-					}
-					if len(reason) > 80 {
-						reason = reason[:77] + "..."
-					}
-					row = append(row, reason)
-				}
-				t.Append(row)
-			}
-			t.Render()
 			return nil
 		default:
 			return fmt.Errorf("unsupported output format %q", outputFormat)
 		}
 	},
+}
+
+// printBuildTable renders one service's builds, newest first.
+func printBuildTable(items []buildRow) {
+	// Empty list: print a one-line "no builds" so polling scripts
+	// can grep `^no builds` to detect the empty case instead of
+	// trying to parse an empty-body table. Returning the
+	// header-only frame was scriptable but ugly.
+	if len(items) == 0 {
+		fmt.Println("no builds yet — try `kuso build trigger <project> <service>`")
+		return
+	}
+	// Add a REASON column only when at least one row has a failure
+	// message — keeps successful-only listings narrow on small terms,
+	// surfaces the actual cause when a build's failed so users don't
+	// have to ssh to the cluster to find out why.
+	showReason := false
+	for _, b := range items {
+		if rowReason(b) != "" {
+			showReason = true
+			break
+		}
+	}
+	t := tablewriter.NewWriter(os.Stdout)
+	header := []string{"ID", "BRANCH", "SHA", "TAG", "STATUS", "LIVE", "AGE"}
+	if showReason {
+		header = append(header, "REASON")
+	}
+	t.SetHeader(header)
+	for _, b := range items {
+		sha := displaySha(b.CommitSha)
+		status := b.Status
+		if b.Status == "queued" && b.QueuePosition > 0 {
+			status = fmt.Sprintf("queued (#%d)", b.QueuePosition)
+		}
+		if b.PromoteHold != "" && (b.Status == "running" || b.Status == "pending") {
+			// Only rewrite non-terminal rows: a stale annotation on
+			// a terminal build must not masquerade as held.
+			status = "held"
+		}
+		row := []string{
+			b.ID,
+			b.Branch,
+			sha,
+			b.ImageTag,
+			status,
+			liveText(b),
+			relativeAge(b.StartedAt),
+		}
+		if showReason {
+			reason := rowReason(b)
+			// Cap to one line; the full text is in `-o json` for
+			// scripts and in the archived build log for humans.
+			if i := indexNewline(reason); i >= 0 {
+				reason = reason[:i]
+			}
+			if len(reason) > 80 {
+				reason = reason[:77] + "..."
+			}
+			row = append(row, reason)
+		}
+		t.Append(row)
+	}
+	t.Render()
+}
+
+func printCopyBuilds(project, service string, copies map[string]envCopy) {
+	var groups []envCopy
+	for _, c := range copies {
+		if c.base == service {
+			groups = append(groups, c)
+		}
+	}
+	sort.Slice(groups, func(i, j int) bool { return groups[i].group < groups[j].group })
+	for _, c := range groups {
+		resp, err := api.ListBuildsPage(project, c.name, buildListLimit, 0)
+		if checkRespErr(resp, err) != nil {
+			continue
+		}
+		var items []buildRow
+		if json.Unmarshal(resp.Body(), &items) != nil {
+			continue
+		}
+		fmt.Printf("\n%s environment:\n", c.group)
+		printBuildTable(items)
+	}
 }
 
 // buildLatestRows decodes the /builds/latest payload (map keyed by
