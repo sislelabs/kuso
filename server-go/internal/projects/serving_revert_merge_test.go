@@ -50,7 +50,7 @@ func TestServingRevert_KeepsAKeySetMeanwhile(t *testing.T) {
 	if !raced.Load() {
 		t.Fatal("the revert wrote no secret")
 	}
-	got := s.readSecretData(ctx, "kuso", name)
+	got := s.readSecretData(ctx, "kuso", "alpha", name)
 	if got["TOKEN"] != "one" {
 		t.Errorf("TOKEN = %q, want it reverted to one", got["TOKEN"])
 	}
