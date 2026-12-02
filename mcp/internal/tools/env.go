@@ -94,10 +94,11 @@ type setSecretArgs struct {
 	Project string `json:"project"`
 	Service string `json:"service" jsonschema:"service short name"`
 	Key     string `json:"key" jsonschema:"secret key name"`
-	Value   string `json:"value" jsonschema:"secret value (may be empty to set a present-but-blank key)"`
+	Value   string `json:"value,omitempty" jsonschema:"secret value (may be empty to set a present-but-blank key)"`
 	Env     string `json:"env,omitempty" jsonschema:"scope to one environment; empty = shared across all envs"`
 	Force   bool   `json:"force,omitempty" jsonschema:"bypass the shadow check when this would override a project-shared key of the same name"`
 	Confirm bool   `json:"confirm,omitempty" jsonschema:"must be true: it can overwrite an existing credential, and pods roll"`
+	Generate string `json:"generate,omitempty" jsonschema:"server makes a random 32-char value instead" enum:"hex,base64,alnum,uuid"`
 }
 
 // setSecretRequest mirrors the server's setSecretRequest.
@@ -242,7 +243,7 @@ func setServiceEnv(ctx context.Context, client *kusoclient.Client, args setEnvAr
 func registerSetSecret(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "Set secret", effect: overwrite, idempotent: true}, &mcp.Tool{
 		Name:        "set_secret",
-		Description: "Upsert ONE secret-typed key into a service's Secret (single-key, not a whole-list replace). Optionally scope to one env. REQUIRES confirm=true (a secret write to the live service, possibly overwriting an existing credential). If it would shadow a project-shared key the server returns 409 (code \"shadowed\") — retry with force=true to override intentionally.",
+		Description: "Upsert ONE secret-typed key into a service's Secret (single-key, not a whole-list replace). Optionally scope to one env. generate (for JWT_SECRET and the like) keeps the value out of the conversation. REQUIRES confirm=true (a secret write to the live service, possibly overwriting an existing credential). If it would shadow a project-shared key the server returns 409 (code \"shadowed\") — retry with force=true to override intentionally.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args setSecretArgs) (*mcp.CallToolResult, struct{}, error) {
 		if args.Project == "" || args.Service == "" {
 			return nil, struct{}{}, errors.New("project and service are required")
@@ -253,14 +254,35 @@ func registerSetSecret(server *mcp.Server, client *kusoclient.Client) {
 		if !args.Confirm {
 			return nil, struct{}{}, errors.New("confirm=true is required — set_secret writes a secret to the live service and can overwrite an existing credential")
 		}
+		scope := "shared"
+		if args.Env != "" {
+			scope = "env=" + args.Env
+		}
+		if args.Generate != "" {
+			if args.Value != "" {
+				return nil, struct{}{}, errors.New("pass value or generate, not both")
+			}
+			var out struct {
+				Format      string `json:"format"`
+				Length      int    `json:"length"`
+				Generated   bool   `json:"generated"`
+				Fingerprint string `json:"fingerprint"`
+			}
+			body := map[string]any{"key": args.Key, "env": args.Env, "format": args.Generate, "force": args.Force}
+			path := apiPath("api", "projects", args.Project, "services", args.Service, "secrets", "generate")
+			if err := client.PostJSON(ctx, path, body, &out); err != nil {
+				return nil, struct{}{}, fmt.Errorf("generate secret: %w", err)
+			}
+			text := fmt.Sprintf("secret %s on %s (%s) already set; left as it is", args.Key, args.Service, scope)
+			if out.Generated {
+				text = fmt.Sprintf("generated secret %s on %s (%s): %d %s characters, %s; the value stays on the server", args.Key, args.Service, scope, out.Length, out.Format, out.Fingerprint)
+			}
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, struct{}{}, nil
+		}
 		body := setSecretRequest{Key: args.Key, Value: args.Value, Env: args.Env, Force: args.Force}
 		path := apiPath("api", "projects", args.Project, "services", args.Service, "secrets")
 		if err := client.PostJSON(ctx, path, body, nil); err != nil {
 			return nil, struct{}{}, fmt.Errorf("set secret: %w", err)
-		}
-		scope := "shared"
-		if args.Env != "" {
-			scope = "env=" + args.Env
 		}
 		text := fmt.Sprintf("set secret %s on %s (%s)", args.Key, args.Service, scope)
 		return &mcp.CallToolResult{
