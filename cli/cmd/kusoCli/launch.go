@@ -124,12 +124,6 @@ func runLaunch(plan apiv1.LaunchPlan, dir string, quiet bool) (launchResult, err
 			fmt.Printf(format+"\n", a...)
 		}
 	}
-	if dir != "" {
-		if err := os.WriteFile(filepath.Join(dir, manifestNamePrimary), []byte(plan.YAML), 0o644); err != nil {
-			return res, fmt.Errorf("write kuso.yml: %w", err)
-		}
-		say("wrote %s", filepath.Join(dir, manifestNamePrimary))
-	}
 	resp, err := api.GetProject(plan.Project)
 	switch {
 	case err == nil && resp.StatusCode() == http.StatusNotFound:
@@ -146,6 +140,15 @@ func runLaunch(plan apiv1.LaunchPlan, dir string, quiet bool) (launchResult, err
 		if err := checkRespErr(resp, err); err != nil {
 			return res, fmt.Errorf("look up project %s: %w", plan.Project, err)
 		}
+		if err := launchCollisions(plan); err != nil {
+			return res, err
+		}
+	}
+	if dir != "" {
+		if err := os.WriteFile(filepath.Join(dir, manifestNamePrimary), []byte(plan.YAML), 0o644); err != nil {
+			return res, fmt.Errorf("write kuso.yml: %w", err)
+		}
+		say("wrote %s", filepath.Join(dir, manifestNamePrimary))
 	}
 	ar, err := api.Apply(plan.Project, []byte(plan.YAML), false, false)
 	if err := checkRespErr(ar, err); err != nil {
@@ -201,6 +204,30 @@ func runLaunch(plan apiv1.LaunchPlan, dir string, quiet bool) (launchResult, err
 		say("still unset: %s (kuso secret set %s %s KEY -)", strings.Join(plan.NeedValue, ", "), plan.Project, plan.Service.Name)
 	}
 	return res, nil
+}
+
+// launchCollisions refuses a launch into an existing project that already
+// has a service or addon of the same name: applying the plan would reset
+// it to the plan's few fields. Launch only adds.
+func launchCollisions(plan apiv1.LaunchPlan) error {
+	resp, err := api.Apply(plan.Project, []byte(plan.YAML), true, false)
+	if err := checkRespErr(resp, err); err != nil {
+		return fmt.Errorf("plan against %s: %w", plan.Project, err)
+	}
+	var p struct {
+		ServicesToUpdate  []string `json:"servicesToUpdate"`
+		ServicesUnchanged []string `json:"servicesUnchanged"`
+		AddonsToUpdate    []string `json:"addonsToUpdate"`
+		AddonsUnchanged   []string `json:"addonsUnchanged"`
+	}
+	if err := json.Unmarshal(resp.Body(), &p); err != nil {
+		return fmt.Errorf("decode plan: %w", err)
+	}
+	taken := slices.Concat(p.ServicesToUpdate, p.ServicesUnchanged, p.AddonsToUpdate, p.AddonsUnchanged)
+	if len(taken) == 0 {
+		return nil
+	}
+	return fmt.Errorf("nothing was changed: project %s already has %s, which the plan would overwrite. Launch with --project <new name>, or describe the change in kuso.yml and run 'kuso apply'", plan.Project, strings.Join(taken, ", "))
 }
 
 // productionURL is the URL the service's production environment serves.
