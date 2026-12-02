@@ -560,7 +560,7 @@ export const ROUTES: readonly string[] = [
   "/projects/shop/settings",
   "/projects/shop/services/new",
   "/projects/internal-tools/services/reports",
-  ...["deployments", "variables", "logs", "metrics", "errors", "requests", "terminal", "runs", "crons", "vulnerabilities", "settings"].map(
+  ...["deployments", "variables", "logs", "metrics", "errors", "requests", "shell", "runs", "crons", "vulnerabilities", "settings"].map(
     (t) => `/projects/shop/services/api?tab=${t}`,
   ),
   "/projects/shop/services/worker",
