@@ -21,6 +21,21 @@ export function defaultServiceHost(
   return `${service}.${base}`;
 }
 
+// Mirrors buildEnvHost in server-go/internal/projects/env_groups.go: the
+// host a service gets in a whole-project environment such as staging.
+export function envGroupServiceHost(
+  service: string,
+  project: string,
+  env: string,
+  projectBaseDomain: string,
+  instanceDomain: string
+): string {
+  const base = trimDots(projectBaseDomain) || trimDots(instanceDomain);
+  if (service === project) return `${env}-${project}.${base}`;
+  if (base.startsWith(`${project}.`)) return `${service}-${env}.${base}`;
+  return `${service}-${env}.${project}.${base}`;
+}
+
 function trimDots(s: string): string {
   return s.trim().replace(/^\.+|\.+$/g, "");
 }
