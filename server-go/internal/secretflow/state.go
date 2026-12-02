@@ -536,6 +536,39 @@ func (s *state) cron(before, after *kube.KusoCron) ([]string, error) {
 	return fields, nil
 }
 
+// sandbox: every Secret a new sandbox reads is the conn of a database kuso
+// made for a non-production environment (which the caller may tunnel to),
+// or of a mail catcher.
+func (s *state) sandbox(run *kube.KusoRun) ([]string, error) {
+	if err := s.load(); err != nil {
+		return nil, err
+	}
+	names := slices.Clone(run.Spec.EnvFromSecrets)
+	for _, v := range run.Spec.Env {
+		if name, _ := projects.SecretKeyRef(v.ValueFrom); name != "" {
+			names = append(names, name)
+		} else if v.ValueFrom != nil {
+			names = append(names, "valueFrom of "+v.Name)
+		}
+	}
+	for _, n := range names {
+		cr, ok := strings.CutSuffix(n, suffixConn)
+		if !ok {
+			cr, ok = strings.CutSuffix(n, "-readonly")
+		}
+		a := s.addons[cr]
+		switch {
+		case !ok || a == nil:
+		case a.Spec.Kind == "mailpit":
+			continue
+		case !external(a) && !productionLabel(a.Labels[kube.LabelEnv]):
+			continue
+		}
+		return []string{"sandbox secrets (" + n + ")"}, nil
+	}
+	return nil, nil
+}
+
 func addonViolations(before, after *kube.KusoAddon) []string {
 	var had kube.KusoAddonSpec
 	if before != nil {

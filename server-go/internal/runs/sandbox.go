@@ -27,6 +27,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/validation"
 
 	"kuso/server/internal/audit"
 	"kuso/server/internal/kube"
@@ -246,6 +247,9 @@ func (s *Service) sandboxTarget(ctx context.Context, ns, project string, req San
 		label = "production"
 	}
 	if label != "production" {
+		if errs := validation.IsValidLabelValue(label); len(errs) > 0 {
+			return sandboxTarget{}, fmt.Errorf("%w: environment %q of project %s", ErrNotFound, label, project)
+		}
 		envs, err := s.Kube.ListKusoEnvironmentsByLabels(ctx, ns, map[string]string{kube.LabelProject: project, kube.LabelEnv: label})
 		if err != nil {
 			return sandboxTarget{}, fmt.Errorf("list envs: %w", err)
@@ -270,22 +274,25 @@ func (s *Service) SandboxEnvLabel(ctx context.Context, project string, req Sandb
 	return t.label, nil
 }
 
-// sandboxMounts picks what of an environment a sandbox gets: the
-// environment's own addons, its own secret and (for a service that runs
-// only there) the service's secret. Production's addons, the service's and
-// project's shared secrets and the instance secret are withheld unless
-// productionData. Variables with a literal value are kept only for callers
-// who may read them; a reference is kept when its Secret is.
+// sandboxMounts picks what of an environment a sandbox gets. Production's
+// addons, the service's and project's shared secrets and the instance
+// secret are withheld unless productionData. A caller who may read the
+// project's secrets gets the environment's own addons, its own secret, the
+// service's secret when the service runs only there, and the literal
+// variables; anyone else only the databases kuso made for the environment
+// (which they may tunnel to) and mail catchers. A variable that references
+// a Secret is kept when the Secret is.
 func sandboxMounts(t sandboxTarget, project string, svcOwned bool, addons []kube.KusoAddon, productionData, readSecrets bool) (from []string, vars []kube.KusoRunEnv, withheld []string) {
 	own := map[string]bool{}
 	for i := range addons {
 		a := &addons[i]
 		l := a.Labels[kube.LabelEnv]
-		if a.Spec.Kind == "mailpit" || (!t.prod && l != "" && l == t.label) {
+		external := a.Spec.External != nil && a.Spec.External.SecretName != ""
+		if a.Spec.Kind == "mailpit" || (!t.prod && l != "" && l == t.label && (readSecrets || !external)) {
 			own[a.Name+"-conn"], own[a.Name+"-readonly"] = true, true
 		}
 	}
-	if !t.prod && t.env != nil {
+	if readSecrets && !t.prod && t.env != nil {
 		svc := serviceShort(project, t.fqn)
 		own[kube.EnvScopeSecretName(project, svc, t.label)] = true
 		if svcOwned {

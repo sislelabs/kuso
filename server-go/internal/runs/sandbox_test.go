@@ -114,12 +114,12 @@ func TestSandboxWithholdsProductionData(t *testing.T) {
 		noProdData bool
 	}{
 		{"qa, editor", SandboxRequest{Service: "web", Env: "qa"},
-			[]string{"alpha-db-qa-conn", "alpha-web-qa-secrets", "alpha-mail-conn"}, []string{"DB"}, true},
+			[]string{"alpha-db-qa-conn", "alpha-mail-conn"}, []string{"DB"}, true},
 		{"qa, admin", SandboxRequest{Service: "web", Env: "qa", ReadSecrets: true},
 			[]string{"alpha-db-qa-conn", "alpha-web-qa-secrets", "alpha-mail-conn"}, []string{"MODE", "DB"}, true},
 		{"production, admin", SandboxRequest{Service: "web", ReadSecrets: true},
 			nil, []string{"MODE"}, true},
-		{"staging clone owns its service secret", SandboxRequest{Service: "web-staging", Env: "staging"},
+		{"staging clone owns its service secret", SandboxRequest{Service: "web-staging", Env: "staging", ReadSecrets: true},
 			[]string{"alpha-web-staging-secrets", "alpha-db-staging-conn"}, nil, true},
 		{"no service, qa", SandboxRequest{Env: "qa", Image: "node:22"},
 			[]string{"alpha-db-qa-conn", "alpha-mail-conn"}, nil, true},
@@ -221,7 +221,9 @@ func TestSandboxCreateShape(t *testing.T) {
 
 type fakeSources struct{ src CloneSource }
 
-func (f fakeSources) CloneSource(context.Context, string, string) (CloneSource, error) { return f.src, nil }
+func (f fakeSources) CloneSource(context.Context, string, string) (CloneSource, error) {
+	return f.src, nil
+}
 
 func TestSandboxCheckout(t *testing.T) {
 	s, _, cs := sandboxFixture(t)
