@@ -146,33 +146,7 @@ func checkConfigExecChanges(plan *spec.Plan, f *spec.File, proj *kube.KusoProjec
 	if proj == nil {
 		proj = &kube.KusoProject{}
 	}
-	desired := make(map[string]spec.ServiceSpec, len(f.Services))
-	for _, s := range f.Services {
-		desired[s.Name] = s
-	}
-	live := make(map[string]*unstructured.Unstructured, len(svcs))
-	for i := range svcs {
-		live[strings.TrimPrefix(svcs[i].GetName(), f.Project+"-")] = &svcs[i]
-	}
-	// An existing service is judged by what it builds now, not by what
-	// the push asks for: otherwise the push could repoint a service at
-	// the pushed repo (or flip it off runtime=image) and then pass as
-	// "built by the pushed repo" (SEC-1).
-	builtByPushed := func(name string) bool {
-		var runtime, repo string
-		if l := live[name]; l != nil {
-			runtime, _, _ = unstructured.NestedString(l.Object, "spec", "runtime")
-			repo, _ = serviceEffectiveRepo(l, proj)
-		} else {
-			d := desired[name]
-			runtime = d.Runtime
-			repo, _, _ = strings.Cut(d.Repo, "#")
-			if repo == "" {
-				repo, _ = serviceEffectiveRepo(nil, proj)
-			}
-		}
-		return runtime != "image" && repoMatches(repo, pushed)
-	}
+	desired, live, builtByPushed := pushBuilds(f, proj, svcs, pushed)
 	newAddons := map[string]bool{}
 	for _, a := range plan.AddonsToCreate {
 		newAddons[a] = true
@@ -273,6 +247,37 @@ func checkConfigExecChanges(plan *spec.Plan, f *spec.File, proj *kube.KusoProjec
 		ErrConfigExecNotAllowed, strings.Join(msg, "; "))
 }
 
+// pushBuilds indexes the file's and the live services by short name, with
+// whether the pushed repo builds a service. An existing service is judged by
+// what it builds now, not by what the push asks for: otherwise the push could
+// repoint a service at the pushed repo (or flip it off runtime=image) and then
+// pass as "built by the pushed repo" (SEC-1).
+func pushBuilds(f *spec.File, proj *kube.KusoProject, svcs []unstructured.Unstructured, pushed string) (map[string]spec.ServiceSpec, map[string]*unstructured.Unstructured, func(string) bool) {
+	desired := make(map[string]spec.ServiceSpec, len(f.Services))
+	for _, s := range f.Services {
+		desired[s.Name] = s
+	}
+	live := make(map[string]*unstructured.Unstructured, len(svcs))
+	for i := range svcs {
+		live[strings.TrimPrefix(svcs[i].GetName(), f.Project+"-")] = &svcs[i]
+	}
+	return desired, live, func(name string) bool {
+		var runtime, repo string
+		if l := live[name]; l != nil {
+			runtime, _, _ = unstructured.NestedString(l.Object, "spec", "runtime")
+			repo, _ = serviceEffectiveRepo(l, proj)
+		} else {
+			d := desired[name]
+			runtime = d.Runtime
+			repo, _, _ = strings.Cut(d.Repo, "#")
+			if repo == "" {
+				repo, _ = serviceEffectiveRepo(nil, proj)
+			}
+		}
+		return runtime != "image" && repoMatches(repo, pushed)
+	}
+}
+
 // environmentChanges reports whether the plan sets one override: always for
 // an environment it creates.
 func environmentChanges(plan *spec.Plan, env, svc, key string) bool {
@@ -352,4 +357,55 @@ func configAsCodeEnabled(proj *kube.KusoProject) bool {
 		return false
 	}
 	return proj.Spec.ConfigAsCode == nil || proj.Spec.ConfigAsCode.Enabled
+}
+
+// applyPushedConfig is what a push does with the kuso.yaml it carries:
+// gate it, then apply it. proj and svcs are the project as the push found it.
+func (d *Dispatcher) applyPushedConfig(ctx context.Context, proj *kube.KusoProject, svcs []unstructured.Unstructured, pushed, pusher, sha string, parsed *spec.File) error {
+	if err := checkConfigRepoBinding(parsed, configBoundRepos(proj, svcs, pushed)); err != nil {
+		d.auditConfigApply(ctx, proj.Name, pusher, sha, "refused: "+err.Error(), "warn")
+		return err
+	}
+	note := ""
+	if parsed.Prune && !configPruneAllowed(proj) {
+		parsed.Prune = false
+		note = "; prune ignored (set spec.configAsCode.allowPrune to let pushes delete)"
+		d.Logger.Warn("config-as-code: prune:true ignored on push; project hasn't opted in", "project", proj.Name)
+	}
+	parsed.DefaultRepo = proj.Spec.DefaultRepo
+	ns := d.nsFor(ctx, proj.Name)
+	plan, err := spec.PlanFor(ctx, d.Kube, ns, parsed)
+	if err != nil {
+		return err
+	}
+	if !configPruneAllowed(proj) {
+		if held := plan.HoldAddonLosses(); len(held) > 0 {
+			note += "; addon changes that lose backups or a pooler ignored (" + strings.Join(held, ", ") + ")"
+			d.Logger.Warn("config-as-code: destructive addon changes ignored on push", "project", proj.Name, "addons", held)
+		}
+	}
+	err = checkConfigExecChanges(plan, parsed, proj, svcs, pushed)
+	if err == nil {
+		err = d.checkConfigPushScope(ctx, ns, plan, parsed, proj, svcs, pushed)
+	}
+	if err != nil {
+		d.auditConfigApply(ctx, proj.Name, pusher, sha, "refused: "+err.Error(), "warn")
+		return err
+	}
+	// GitHub-driven applies never rotate generated secrets (generate-once):
+	// a push to main must not silently roll PAYLOAD_SECRET and log everyone out.
+	res, err := d.Reconciler.Apply(ctx, plan, parsed, spec.ApplyOpts{})
+	msg := "applied " + plan.Summary() + note
+	switch {
+	case err != nil:
+		msg = "apply failed: " + err.Error()
+	case res != nil && len(res.Errors) > 0:
+		msg += fmt.Sprintf("; %d step errors", len(res.Errors))
+	}
+	severity := "info"
+	if parsed.Prune {
+		severity = "warn" // a prune-capable push can delete services, addons and crons
+	}
+	d.auditConfigApply(ctx, proj.Name, pusher, sha, msg, severity)
+	return err
 }
