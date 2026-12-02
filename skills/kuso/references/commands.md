@@ -309,9 +309,18 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 - `kuso build wait <project> <service> [build-id]`: Block until a build is deployed and serving (default: the service's in-flight build)
 - `kuso build why <project> <service> [buildId]`: Explain why a build failed (classified failure + remediation)
 
+### capacity
+
+- `kuso capacity`: When database disks and servers fill up at the current growth
+
 ### commands
 
 - `kuso commands`: List every command with what it does
+
+### cost
+
+- `kuso cost [project]`: Monthly cost estimate per project, or per service and addon of one
+- `kuso cost rates`: Show or set the prices cost estimates use
 
 ### cp
 
@@ -416,6 +425,11 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 ### exec
 
 - `kuso exec <project> <service> -- <command> [args...]`: Run one command in a service's running pod and exit with its code
+
+### fix
+
+- `kuso fix <fix> <project> <service|addon>`: Run a one-click fix: restart, roll back, undo a config change, grow a disk, …
+- `kuso fix list`: List the fixes kuso can run
 
 ### get
 
@@ -595,6 +609,12 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 
 - `kuso migrate`: Migrate resources from another platform into kuso
 - `kuso migrate coolify`: Migrate a Coolify v4 instance to kuso (dry-run by default)
+
+### needs
+
+- `kuso needs`: What needs you now, most urgent first, with the fix for each
+- `kuso needs dismiss <id>`: Hide an item until it starts over, or snooze it with --for
+- `kuso needs restore <id>`: Show a dismissed or snoozed item again
 
 ### node
 

@@ -72,10 +72,11 @@ func (h *ProjectsHandler) rates() cost.Rates {
 // projectUsage adds up what each env and addon of the listed projects
 // reserves. Addons that run nothing of their own count zero.
 func (h *ProjectsHandler) projectUsage(ctx context.Context, keep func(project string) bool) (map[string]map[string]map[string]cost.Usage, map[string]map[string]cost.Usage, error) {
-	envs, err := h.Kube.ListKusoEnvironments(ctx, "")
+	snap, err := h.crs(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
+	envs := snap.envs
 	svcs := map[string]map[string]map[string]cost.Usage{} // project → service → env
 	for i := range envs {
 		e := &envs[i]
@@ -96,10 +97,7 @@ func (h *ProjectsHandler) projectUsage(ctx context.Context, keep func(project st
 		}
 		svcs[p][svc][name] = svcs[p][svc][name].Add(cost.Env(&e.Spec))
 	}
-	list, err := h.Kube.ListKusoAddons(ctx, "")
-	if err != nil {
-		return nil, nil, err
-	}
+	list := snap.addons
 	adds := map[string]map[string]cost.Usage{}
 	for i := range list {
 		a := &list[i]
@@ -231,7 +229,7 @@ func (h *ProjectsHandler) planCost(ctx context.Context, ns string, f *spec.File,
 			live[strings.TrimPrefix(e.Spec.Service, f.Project+"-")] = &e.Spec
 		}
 	}
-	addonList, err := h.Kube.ListKusoAddons(ctx, ns)
+	addonList, err := h.Kube.ListKusoAddonsByLabels(ctx, ns, map[string]string{kube.LabelProject: f.Project})
 	if err != nil {
 		return nil
 	}

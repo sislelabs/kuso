@@ -62,3 +62,27 @@ func (h *ProjectsHandler) envs(ctx context.Context) ([]fleetEnv, error) {
 	h.fleetOnce.Do(func() { h.fleetEnvs = newFleetCache[[]fleetEnv]() })
 	return h.fleetEnvs.get(ctx, func(ctx context.Context) ([]fleetEnv, error) { return listFleetEnvs(ctx, h.Kube) })
 }
+
+// fleetCRs is every environment and addon, read-only and shared by the
+// needs and cost endpoints: each caller filters it to what it may see.
+type fleetCRs struct {
+	envs   []kube.KusoEnvironment
+	addons []kube.KusoAddon
+}
+
+func listFleetCRs(ctx context.Context, kc *kube.Client) (fleetCRs, error) {
+	envs, err := kc.ListKusoEnvironments(ctx, "")
+	if err != nil {
+		return fleetCRs{}, err
+	}
+	addons, err := kc.ListKusoAddons(ctx, "")
+	if err != nil {
+		return fleetCRs{}, err
+	}
+	return fleetCRs{envs: envs, addons: addons}, nil
+}
+
+func (h *ProjectsHandler) crs(ctx context.Context) (fleetCRs, error) {
+	h.crsOnce.Do(func() { h.fleetCRs = newFleetCache[fleetCRs]() })
+	return h.fleetCRs.get(ctx, func(ctx context.Context) (fleetCRs, error) { return listFleetCRs(ctx, h.Kube) })
+}

@@ -273,10 +273,11 @@ func (h *ProjectsHandler) needsEnvs(ctx context.Context) (map[string]needsEnv, e
 	if h.Kube == nil || h.Kube.Dynamic == nil {
 		return out, nil
 	}
-	envs, err := h.Kube.ListKusoEnvironments(ctx, "")
+	snap, err := h.crs(ctx)
 	if err != nil {
 		return out, err
 	}
+	envs := snap.envs
 	for i := range envs {
 		e := &envs[i]
 		name := e.Labels[kube.LabelEnv]
