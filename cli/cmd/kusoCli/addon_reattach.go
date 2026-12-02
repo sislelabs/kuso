@@ -83,7 +83,7 @@ of the same name. Public TCP stays off.
 
 Its older backups are listed again once an instance admin adopts them:
 
-  kuso api POST admin/backups/adopt -f project=<project> -f addon=<project>-<name> -f confirm=<project>/<project>-<name>`,
+  kuso addon-backup adopt <project> <name>`,
 	Example: `  kuso project addon retained shop
   kuso project addon reattach shop db --confirm db`,
 	Args: cobra.ExactArgs(2),
