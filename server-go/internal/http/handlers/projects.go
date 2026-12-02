@@ -734,6 +734,10 @@ func (h *ProjectsHandler) Create(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if len(retained) > 0 {
+			if it := heldInBin(ctx, h.Bin, trash.KindProject, req.Name, isName(req.Name)); it != nil {
+				h.fail(w, "create project", binHeldErr(projects.ErrConflict, it))
+				return
+			}
 			writeErr(w, http.StatusConflict, fmt.Sprintf(
 				"project name %q still holds data from a deleted project (%s); ask an instance admin to re-create it, or pick another name",
 				req.Name, strings.Join(retained, ", ")))
@@ -742,6 +746,7 @@ func (h *ProjectsHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := h.Svc.Create(ctx, req)
 	if err != nil {
+		err = binHolds(ctx, h.Bin, err, projects.ErrConflict, trash.KindProject, req.Name, isName(req.Name))
 		h.fail(w, "create project", err)
 		return
 	}
@@ -1395,6 +1400,7 @@ func (h *ProjectsHandler) AddService(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := h.Svc.AddService(ctx, project, addReq)
 	if err != nil {
+		err = binHolds(ctx, h.Bin, err, projects.ErrConflict, trash.KindService, project, isName(addReq.Name))
 		h.fail(w, "add service", err)
 		return
 	}
@@ -2646,6 +2652,7 @@ func (h *ProjectsHandler) AddEnvironment(w http.ResponseWriter, r *http.Request)
 		req,
 	)
 	if err != nil {
+		err = binHolds(ctx, h.Bin, err, projects.ErrConflict, trash.KindEnvironment, project, isName(project+"-"+service+"-"+req.Name))
 		h.fail(w, "add environment", err)
 		return
 	}
@@ -2772,6 +2779,9 @@ func (h *ProjectsHandler) CreateEnvGroup(w http.ResponseWriter, r *http.Request)
 	out, err := h.Svc.CreateEnvGroup(ctx, project, body)
 	pending := errors.Is(err, projects.ErrOperationPending)
 	if err != nil && !pending {
+		err = binHolds(ctx, h.Bin, err, projects.ErrConflict, trash.KindEnvironment, project, func(n string) bool {
+			return strings.HasPrefix(n, project+"-") && strings.HasSuffix(n, "-"+body.Name)
+		})
 		h.fail(w, "create env-group", err)
 		return
 	}
