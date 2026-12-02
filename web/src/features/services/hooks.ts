@@ -387,7 +387,9 @@ export function useCronRuns(project: string, path: string) {
 
 export function useCronRunLogs(project: string, path: string, run: string, running: boolean) {
   return useQuery({
-    queryKey: [...cronRunsQueryKey(project, path), run, "logs"] as const,
+    // running is in the key: the lines a finished run left are fetched once
+    // more, not read from the last poll taken while it was still starting.
+    queryKey: [...cronRunsQueryKey(project, path), run, "logs", running] as const,
     queryFn: () => getCronRunLogs(path, run),
     refetchInterval: running ? 3_000 : false,
   });
