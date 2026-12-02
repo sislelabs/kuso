@@ -197,6 +197,7 @@ func (s *Service) RunPropagationRepair(ctx context.Context) {
 }
 
 func (s *Service) repairPropagation(ctx context.Context, now time.Time) {
+	s.repairBaseDomains(ctx)
 	svcs, err := s.Kube.ListKusoServices(ctx, "")
 	if err != nil {
 		slog.WarnContext(ctx, "propagation repair: list services", "err", err)
