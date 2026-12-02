@@ -176,6 +176,7 @@ type bootstrapProjectArgs struct {
 	Namespace string `json:"namespace,omitempty" jsonschema:"Kubernetes namespace (default: kuso-<name>)"`
 	Previews  bool   `json:"previews,omitempty" jsonschema:"enable PR-based preview environments (default: false)"`
 	Confirm   bool   `json:"confirm,omitempty" jsonschema:"must be true to actually create — prevents accidental project creation"`
+	Launch    bool   `json:"launch,omitempty" jsonschema:"plan it from the repo's code"`
 }
 
 type bootstrapProjectResult struct {
@@ -216,8 +217,12 @@ func registerBootstrapProject(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "Create project", effect: adds, structured: true}, &mcp.Tool{
 		Name: "bootstrap_project",
 		Description: "Create a new kuso project. Production environment is auto-created when services are added later via add_service. " +
-			"REQUIRES confirm=true.",
+			"REQUIRES confirm=true. launch=true plans it from the code at repo_url (service, addons, variables) to show the user; confirm=true then applies it and builds.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args bootstrapProjectArgs) (*mcp.CallToolResult, bootstrapProjectResult, error) {
+		if args.Launch {
+			res, err := runLaunch(ctx, client, args)
+			return res, bootstrapProjectResult{}, err
+		}
 		out, err := runBootstrapProject(ctx, client, args)
 		if err != nil {
 			return nil, bootstrapProjectResult{}, err

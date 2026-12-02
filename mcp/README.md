@@ -97,14 +97,14 @@ All tools are project-shaped (intent-grouped, not REST-mirrored). Registered tod
 | `describe_project`  | project + services + envs + addons in one call |
 | `status`            | a project's environments and addons: state, reason, replicas, URL |
 | `logs`              | recent output of running pods, or a search of the stored logs (`query`, `since`, `beforeId`) |
-| `bootstrap_project` | create a project (mutating; `confirm: true`) |
+| `bootstrap_project` | create a project (mutating; `confirm: true`); `launch: true` with `repo_url` plans it from the code and, on confirm, applies the plan and starts the first build |
 | `update_project`    | patch project fields (mutating; `confirm: true`) |
 | `add_service`       | add a service from a repo, an `image`, or as a worker (mutating; `confirm: true`) |
 | `manage_addon`      | add / delete addons (mutating; `confirm: true`; delete also needs `confirmName` equal to the addon name) |
 | `subscribe_addon`   | mount or unmount an addon's connection Secret on a service; services with a subscription list only get a new addon once subscribed (mutating; `confirm: true`) |
 | `get_env`           | a service's env vars, including addon `valueFrom` refs (read-only) |
 | `set_env`           | upsert / remove individual env vars, same storage rules as `kuso env set`; unnamed keys are untouched; `env` scopes the write to one environment's overrides (mutating; `confirm: true`) |
-| `set_secret`        | set secret-backed vars (mutating; `confirm: true`) |
+| `set_secret`        | set secret-backed vars; `generate` has the server make a random value that never comes back (mutating; `confirm: true`) |
 | `build`             | trigger a build, optionally for one `env` (mutating; `confirm: true`) |
 | `build_status`      | build state for a service, incl. promotion hold / not-promoted reason |
 | `run`               | one-shot command in an `environment` of a service, production when empty (mutating; `confirm: true`) |
