@@ -10,6 +10,22 @@ import (
 	"testing"
 )
 
+func TestCompareCommits(t *testing.T) {
+	gh := fakeGH(t, func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/repos/acme/shop/compare/aaa...bbb") {
+			t.Errorf("path %s", r.URL.Path)
+		}
+		_, _ = w.Write([]byte(`{"commits":[{"sha":"c1","commit":{"message":"Fix cart\n\nlong body","author":{"name":"Ivo"}}},{"sha":"c2","author":{"login":"bot"},"commit":{"message":"Bump"}}],"files":[{"filename":"src/cart.ts"}]}`))
+	})
+	got, err := compareCommits(context.Background(), gh, "acme", "shop", "aaa", "bbb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Commits) != 2 || got.Commits[0] != (CompareCommit{SHA: "c1", Message: "Fix cart", Author: "Ivo"}) || got.Commits[1].Author != "bot" || len(got.Files) != 1 || got.Files[0] != "src/cart.ts" {
+		t.Fatalf("compare = %+v", got)
+	}
+}
+
 func TestUpsertPRCommentEditsItsOwnComment(t *testing.T) {
 	var mu sync.Mutex
 	comments := []map[string]any{{"id": 1, "body": "looks good"}}
