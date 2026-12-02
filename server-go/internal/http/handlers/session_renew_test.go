@@ -54,6 +54,13 @@ func TestRenewSession(t *testing.T) {
 	}
 
 	old := halfLived()
+	// Added to a group after logging in: the renewed session carries it.
+	if err := d.CreateGroup(ctx, "g-renew", "renewers", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.AddUserToGroup(ctx, userID, "g-renew"); err != nil {
+		t.Fatal(err)
+	}
 	code, next, exp := renew(old)
 	if code != http.StatusOK || next == "" {
 		t.Fatalf("half-lived session: %d, want 200 with a token", code)
@@ -65,6 +72,9 @@ func TestRenewSession(t *testing.T) {
 	_ = json.Unmarshal(do(next, http.MethodGet, "/api/auth/session").Body.Bytes(), &who)
 	if who.UserID != userID || who.Username != "admin" || who.Role != "admin" {
 		t.Errorf("renewed session is %+v, want user %s / admin / admin", who, userID)
+	}
+	if g := claimOf(t, next, "userGroups"); !strings.Contains(g, "renewers") {
+		t.Errorf("renewed session's groups are %s, want the group added since login", g)
 	}
 	if code, _, _ := renew(old); code != http.StatusConflict {
 		t.Errorf("second renew of the same session: %d, want 409", code)
@@ -125,4 +135,15 @@ func jtiOf(t *testing.T, tok string) string {
 		t.Fatalf("no jti in %q", tok)
 	}
 	return c.JTI
+}
+
+func claimOf(t *testing.T, tok, key string) string {
+	t.Helper()
+	parts := strings.Split(tok, ".")
+	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
+	var c map[string]json.RawMessage
+	if err != nil || json.Unmarshal(raw, &c) != nil {
+		t.Fatalf("unreadable token %q", tok)
+	}
+	return string(c[key])
 }
