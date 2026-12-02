@@ -57,7 +57,7 @@ export function CronPolicyFields({
             min={0}
             value={value.activeDeadlineSeconds}
             onChange={(e) => onChange({ ...value, activeDeadlineSeconds: e.target.value })}
-            placeholder="none"
+            placeholder="auto: 10× the interval"
             className="mt-1 h-7 font-mono text-xs"
           />
         </label>
