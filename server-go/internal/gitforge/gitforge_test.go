@@ -193,7 +193,6 @@ func (f *fakeGitLab) serve(t *testing.T) *httptest.Server {
 }
 
 func TestGitLab_ConfirmUsesTheAPIsView(t *testing.T) {
-	t.Parallel()
 	f := &fakeGitLab{token: "glpat-x", mr: map[string]any{
 		"iid": 7, "state": "opened", "draft": true, "sha": "1111111111111111111111111111111111111111",
 		"source_branch": "feat", "target_branch": "main", "source_project_id": 2, "target_project_id": 1,
@@ -223,7 +222,6 @@ func TestGitLab_ConfirmUsesTheAPIsView(t *testing.T) {
 }
 
 func TestGitLab_ChangedFilesPages(t *testing.T) {
-	t.Parallel()
 	f := &fakeGitLab{token: "t", mr: map[string]any{"iid": 7, "state": "opened", "source_project_id": 1, "target_project_id": 1},
 		diffs: [][]map[string]string{
 			{{"old_path": "apps/api/a.go", "new_path": "apps/api/a.go"}},
@@ -240,7 +238,6 @@ func TestGitLab_ChangedFilesPages(t *testing.T) {
 }
 
 func TestGitLab_StatusesAndCI(t *testing.T) {
-	t.Parallel()
 	f := &fakeGitLab{token: "t"}
 	g, _ := NewGitLab(f.serve(t).URL+"/group/sub/app", "t")
 	if err := g.PostStatus(context.Background(), "abc", github.CommitStatusInput{State: "failure", Context: "kuso/web", Description: "Build failed"}); err != nil {
