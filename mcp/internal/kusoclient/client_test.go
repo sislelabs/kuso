@@ -77,17 +77,14 @@ func TestAPIErrorEnvelopeUnwrap(t *testing.T) {
 		body string
 		want string
 	}{
-		{`{"error":"service not found","code":"not_found"}`, "service not found"},
-		{"plain text body", "plain text body"},
+		{`{"error":"service not found","code":"gone"}`, "returned 404 gone: service not found"},
+		{"plain text body", "returned 404 not_found: plain text body"},
 		{`{"message":"no error field"}`, `{"message":"no error field"}`},
-		{"", ""},
+		{"", "returned 404 not_found: "},
 	}
 	for _, tc := range cases {
 		e := &APIError{Status: 404, Path: "/api/x", Body: tc.body}
-		if got := errEnvelopeMessage(e.Body); got != tc.want {
-			t.Errorf("errEnvelopeMessage(%q) = %q, want %q", tc.body, got, tc.want)
-		}
-		if tc.want != "" && !strings.Contains(e.Error(), tc.want) {
+		if !strings.Contains(e.Error(), tc.want) {
 			t.Errorf("Error() = %q, want it to contain %q", e.Error(), tc.want)
 		}
 	}

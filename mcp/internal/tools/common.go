@@ -77,7 +77,7 @@ func addTool[In, Out any](server *mcp.Server, o toolOpts, t *mcp.Tool, h mcp.Too
 	mcp.AddTool(server, t, func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
 		res, out, err := h(ctx, req, in)
 		if err != nil {
-			return nil, nil, errors.New(capResult(err.Error()))
+			return toolError(err), nil, nil
 		}
 		for _, c := range res.Content {
 			if tc, ok := c.(*mcp.TextContent); ok {
@@ -89,6 +89,44 @@ func addTool[In, Out any](server *mcp.Server, o toolOpts, t *mcp.Tool, h mcp.Too
 		}
 		return res, nil, nil
 	})
+}
+
+// errorCodes are the codes Instructions say how to act on: the server's
+// common ones and the ones a tool sets before any request.
+var errorCodes = []string{
+	"production_admin_required", "forbidden", "not_found", "conflict", "shadowed", "bad_request", "invalid",
+	"rate_limited", "unavailable", "db_unavailable", "confirm_required", "read_only", "usage", "unreachable",
+}
+
+// toolError is a failed call: the message, and {status, code, requestId} as
+// structuredContent so an agent acts on the code instead of the prose.
+func toolError(err error) *mcp.CallToolResult {
+	sc := map[string]any{"code": errorCode(err)}
+	var api *kusoclient.APIError
+	if errors.As(err, &api) {
+		env := api.Envelope()
+		sc["status"] = api.Status
+		if env.RequestID != "" {
+			sc["requestId"] = env.RequestID
+		}
+	}
+	return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: capResult(err.Error())}}, StructuredContent: sc}
+}
+
+func errorCode(err error) string {
+	var api *kusoclient.APIError
+	switch msg := err.Error(); {
+	case errors.As(err, &api):
+		return api.Envelope().Code
+	case errors.Is(err, kusoclient.ErrReadOnly):
+		return "read_only"
+	case errors.Is(err, kusoclient.ErrUnreachable):
+		return "unreachable"
+	case strings.Contains(msg, "confirm=true"), strings.Contains(msg, "confirmName"):
+		return "confirm_required"
+	default:
+		return "usage"
+	}
 }
 
 func textResult(s string) *mcp.CallToolResult {
