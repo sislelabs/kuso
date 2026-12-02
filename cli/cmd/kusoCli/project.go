@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -838,7 +839,7 @@ var serviceAddTopCmd = &cobra.Command{
 	RunE:  runServiceAdd,
 }
 
-var serviceDeleteYes bool
+var serviceDeleteYes, serviceDeleteWithEnvs bool
 
 var serviceDeleteCmd = &cobra.Command{
 	Use:     "delete <project> <name>",
@@ -849,15 +850,54 @@ var serviceDeleteCmd = &cobra.Command{
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
-		if err := confirmDestructive(serviceDeleteYes,
-			fmt.Sprintf("Delete service %s/%s?", args[0], args[1])); err != nil {
+		project, name := args[0], stripPrefix(args[1], args[0]+"-")
+		copies, all, _ := envCopiesOf(project)
+		if !slices.Contains(all, name) {
+			name = args[1]
+		}
+		var envs []envCopy
+		for _, c := range copies {
+			if c.base == name {
+				envs = append(envs, c)
+			}
+		}
+		sort.Slice(envs, func(i, j int) bool { return envs[i].group < envs[j].group })
+		prompt := fmt.Sprintf("Delete service %s/%s?", project, name)
+		if c, ok := copies[name]; ok {
+			prompt = fmt.Sprintf("Delete the %s environment of %s/%s?", c.group, project, c.base)
+		}
+		if len(envs) > 0 {
+			if serviceDeleteWithEnvs {
+				prompt = fmt.Sprintf("Delete service %s/%s and its %s %s?", project, name, envCopyGroups(envs), envWord(len(envs)))
+			} else {
+				prompt += fmt.Sprintf(" Its %s %s keep running; add --with-environments to delete them too.", envCopyGroups(envs), envWord(len(envs)))
+			}
+		}
+		if err := confirmDestructive(serviceDeleteYes, prompt); err != nil {
 			return err
 		}
-		resp, err := api.DeleteService(args[0], args[1])
+		if serviceDeleteWithEnvs {
+			for _, c := range envs {
+				resp, err := api.DeleteService(project, c.name)
+				if err := checkRespErr(resp, err); err != nil {
+					return fmt.Errorf("delete the %s environment of %s: %w", c.group, name, err)
+				}
+				fmt.Printf("deleted the %s environment of %s/%s\n", c.group, project, name)
+			}
+		}
+		resp, err := api.DeleteService(project, args[1])
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("delete service: %w", err)
 		}
-		fmt.Printf("service %s/%s deleted\n", args[0], args[1])
+		if c, ok := copies[name]; ok {
+			fmt.Printf("deleted the %s environment of %s/%s\n", c.group, project, c.base)
+			return nil
+		}
+		fmt.Printf("service %s/%s deleted\n", project, name)
+		if len(envs) > 0 && !serviceDeleteWithEnvs {
+			fmt.Printf("its %s %s still run: kuso service delete %s %s --with-environments removes them, or kuso environment delete %s <name> removes an environment from every service\n",
+				envCopyGroups(envs), envWord(len(envs)), project, name, project)
+		}
 		return nil
 	},
 }
@@ -2244,6 +2284,7 @@ func init() {
 	addServiceAddFieldFlags(serviceAddCmd)
 	projectServiceCmd.AddCommand(serviceDeleteCmd)
 	serviceDeleteCmd.Flags().BoolVarP(&serviceDeleteYes, "yes", "y", false, "skip the confirmation prompt")
+	serviceDeleteCmd.Flags().BoolVar(&serviceDeleteWithEnvs, "with-environments", false, "also delete the service's other environments (staging and the like)")
 	projectServiceCmd.AddCommand(serviceRenameCmd)
 	serviceRenameCmd.Flags().BoolVarP(&serviceRenameYes, "yes", "y", false, "skip the confirmation prompt")
 	addRolloutWait(serviceSetCmd, "env")
