@@ -11,6 +11,8 @@ export interface TrashItem {
   name: string;
   purgeData: boolean;
   deletedBy: string;
+  // The deleter's username; absent when the user no longer exists.
+  deletedByName?: string;
   deletedAt: string;
   purgeAt: string;
   lastError?: string;

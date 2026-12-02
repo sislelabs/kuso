@@ -151,9 +151,9 @@ func registerTrash(server *mcp.Server, client *kusoclient.Client) {
 				path = apiPath("api", "projects", args.Project, "trash")
 			}
 			var list []struct {
-				ID, Kind, Project, Name, DeletedBy, LastError string
-				PurgeData                                     bool
-				PurgeAt                                       time.Time
+				ID, Kind, Project, Name, DeletedBy, DeletedByName, LastError string
+				PurgeData                                                    bool
+				PurgeAt                                                      time.Time
 			}
 			if err := client.GetJSON(ctx, path, &list); err != nil {
 				return nil, struct{}{}, fmt.Errorf("list the recycle bin: %w", err)
@@ -163,7 +163,11 @@ func registerTrash(server *mcp.Server, client *kusoclient.Client) {
 			}
 			var b strings.Builder
 			for _, it := range list {
-				fmt.Fprintf(&b, "%s  %s:%s in %s, deleted by %s, gone in %s, data too: %t", it.ID, it.Kind, it.Name, it.Project, it.DeletedBy, time.Until(it.PurgeAt).Round(time.Minute), it.PurgeData)
+				by := it.DeletedByName
+				if by == "" {
+					by = it.DeletedBy
+				}
+				fmt.Fprintf(&b, "%s  %s:%s in %s, deleted by %s, gone in %s, data too: %t", it.ID, it.Kind, it.Name, it.Project, by, time.Until(it.PurgeAt).Round(time.Minute), it.PurgeData)
 				if it.LastError != "" {
 					b.WriteString(", last purge failed: " + it.LastError)
 				}

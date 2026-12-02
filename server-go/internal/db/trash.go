@@ -31,12 +31,19 @@ type TrashItem struct {
 	PurgeData bool          `json:"purgeData"`
 	Changes   []TrashChange `json:"-"`
 	DeletedBy string        `json:"deletedBy"`
-	DeletedAt time.Time     `json:"deletedAt"`
-	PurgeAt   time.Time     `json:"purgeAt"`
-	LastError string        `json:"lastError,omitempty"`
+	// DeletedByName is DeletedBy's username; "" when the user is gone.
+	DeletedByName string    `json:"deletedByName,omitempty"`
+	DeletedAt     time.Time `json:"deletedAt"`
+	PurgeAt       time.Time `json:"purgeAt"`
+	LastError     string    `json:"lastError,omitempty"`
 }
 
 const trashColumns = `"id","kind","project","name","namespace","purgeData","changes","deletedBy","deletedAt","purgeAt","lastError"`
+
+// trashSelect reads trashColumns plus the deleter's username.
+const trashSelect = `SELECT t."id",t."kind",t."project",t."name",t."namespace",t."purgeData",t."changes",t."deletedBy",
+	t."deletedAt",t."purgeAt",t."lastError",COALESCE(u."username",'')
+	FROM "TrashItem" t LEFT JOIN "User" u ON u."id" = t."deletedBy"`
 
 // InsertTrashItem records it; ErrTrashExists when the object is in the bin.
 func (d *DB) InsertTrashItem(ctx context.Context, it *TrashItem) error {
@@ -88,7 +95,7 @@ func (d *DB) DeleteTrashItem(ctx context.Context, id string) (bool, error) {
 
 // GetTrashItem returns sql.ErrNoRows when there is none.
 func (d *DB) GetTrashItem(ctx context.Context, id string) (*TrashItem, error) {
-	rows, err := d.QueryContext(ctx, `SELECT `+trashColumns+` FROM "TrashItem" WHERE "id"=$1`, id)
+	rows, err := d.QueryContext(ctx, trashSelect+` WHERE t."id"=$1`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -104,8 +111,8 @@ func (d *DB) GetTrashItem(ctx context.Context, id string) (*TrashItem, error) {
 
 // ListTrash lists the bin of project, or of every project when "".
 func (d *DB) ListTrash(ctx context.Context, project string) ([]TrashItem, error) {
-	rows, err := d.QueryContext(ctx, `SELECT `+trashColumns+` FROM "TrashItem"
-		WHERE $1 = '' OR "project" = $1 ORDER BY "deletedAt" DESC`, project)
+	rows, err := d.QueryContext(ctx, trashSelect+`
+		WHERE $1 = '' OR t."project" = $1 ORDER BY t."deletedAt" DESC`, project)
 	if err != nil {
 		return nil, err
 	}
@@ -114,7 +121,7 @@ func (d *DB) ListTrash(ctx context.Context, project string) ([]TrashItem, error)
 
 // DueTrash lists items whose time in the bin is up at now.
 func (d *DB) DueTrash(ctx context.Context, now time.Time) ([]TrashItem, error) {
-	rows, err := d.QueryContext(ctx, `SELECT `+trashColumns+` FROM "TrashItem" WHERE "purgeAt" <= $1 ORDER BY "purgeAt"`, now)
+	rows, err := d.QueryContext(ctx, trashSelect+` WHERE t."purgeAt" <= $1 ORDER BY t."purgeAt"`, now)
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +135,7 @@ func scanTrash(rows *sql.Rows) ([]TrashItem, error) {
 		var it TrashItem
 		var changes []byte
 		if err := rows.Scan(&it.ID, &it.Kind, &it.Project, &it.Name, &it.Namespace, &it.PurgeData, &changes,
-			&it.DeletedBy, &it.DeletedAt, &it.PurgeAt, &it.LastError); err != nil {
+			&it.DeletedBy, &it.DeletedAt, &it.PurgeAt, &it.LastError, &it.DeletedByName); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(changes, &it.Changes); err != nil {
