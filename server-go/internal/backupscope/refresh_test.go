@@ -69,7 +69,7 @@ func newRig(t *testing.T) *rig {
 		cronjob("kuso", "alpha", true), cronjob("kuso-beta", "beta", false),
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "kuso-delta", Labels: map[string]string{kube.ManagedByLabel: kube.ManagedByValue}}},
 	)
-	g := &rig{kc: &kube.Client{Clientset: cs, Dynamic: dyn}, cs: cs, now: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)}
+	g := &rig{kc: &kube.Client{Clientset: cs, Dynamic: dyn}, cs: cs, now: time.Now().UTC().Truncate(time.Hour)} // the code compares expiry with the real clock
 	if err := g.kc.SetScopedBackupCredential(context.Background(), "gamma", "GAMMA", "gammasecret"); err != nil {
 		t.Fatal(err)
 	}
