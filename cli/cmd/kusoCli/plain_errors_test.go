@@ -1,0 +1,60 @@
+package kusoCli
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestPlainError(t *testing.T) {
+	for _, tc := range []struct {
+		msg, project, service string
+		want                  []string
+	}{
+		{`shop/web (production) is not serving: container "app" in CrashLoopBackOff`, "shop", "web",
+			[]string{"the app keeps crashing on start (", "CrashLoopBackOff)", "next: kuso service crash shop web"}},
+		{`Back-off pulling image: ImagePullBackOff`, "shop", "web --env staging",
+			[]string{"can't download the app's image", "next: kuso build list shop web --env staging"}},
+		{`0/3 nodes are available: 3 Insufficient memory`, "", "", []string{"no server has room", "next: kuso usage"}},
+		{`Operation cannot be fulfilled on kusoservices "shop-web": the object has been modified; please apply your changes to the latest version and try again (409)`, "", "",
+			[]string{"run the command again"}},
+		{`Get "https://k/api": context deadline exceeded`, "", "", []string{"didn't answer in time", "next: kuso doctor"}},
+		// No service named: no command that needs one.
+		{`OOMKilled`, "shop", "", []string{"ran out of memory"}},
+	} {
+		got := plainError(tc.msg, tc.project, tc.service)
+		for _, w := range tc.want {
+			if !strings.Contains(got, w) {
+				t.Errorf("%q: %q lacks %q", tc.msg, got, w)
+			}
+		}
+		if tc.service == "" && strings.Contains(got, "kuso service") {
+			t.Errorf("%q: %q names a service command with no service", tc.msg, got)
+		}
+	}
+	if got := plainError("project shop not found (404)", "shop", ""); got != "project shop not found (404)" {
+		t.Errorf("a plain message changed: %q", got)
+	}
+}
+
+func TestFailedTargetNamesTheEnvironment(t *testing.T) {
+	enforceArgContracts(rootCmd)
+	f := &copyProject{project: "shop", service: "web"}
+	f.serve(t)
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"service", "crash", "shop", "web"}, "web"},
+		{[]string{"service", "crash", "shop", "web", "--env", "staging"}, "web --env staging"},
+		{[]string{"build", "list", "shop", "web-staging"}, "web --env staging"},
+	} {
+		captureStdout(t, func() { _, _ = runRoot(t, tc.args...) })
+		cmd, _, err := rootCmd.Find(tc.args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p, s := failedTarget(cmd); p != "shop" || s != tc.want {
+			t.Errorf("%v: %q %q, want shop %q", tc.args, p, s, tc.want)
+		}
+	}
+}

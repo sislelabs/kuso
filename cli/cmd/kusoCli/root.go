@@ -229,7 +229,8 @@ func Execute() {
 		}
 		// With SilenceErrors set on rootCmd, cobra no longer prints the error
 		// itself — so this is the single place the message is shown, then exit 1.
-		fmt.Fprintln(os.Stderr, err)
+		project, service := failedTarget(cmd)
+		fmt.Fprintln(os.Stderr, plainError(err.Error(), project, service))
 		os.Exit(exitCodeOf(err))
 	}
 }

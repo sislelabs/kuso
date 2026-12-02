@@ -1,0 +1,94 @@
+package kusoCli
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+
+	"github.com/spf13/cobra"
+)
+
+// plainRule turns a Kubernetes message into a sentence, and says what to
+// run next. next takes the project and service; "" when the rule has no
+// command or the failed command named neither.
+type plainRule struct {
+	re   *regexp.Regexp
+	say  string
+	next func(project, service string) string
+}
+
+func onService(format string) func(string, string) string {
+	return func(project, service string) string {
+		if project == "" || service == "" {
+			return ""
+		}
+		return fmt.Sprintf(format, project, service)
+	}
+}
+
+func always(cmd string) func(string, string) string {
+	return func(string, string) string { return cmd }
+}
+
+var plainRules = []plainRule{
+	{regexp.MustCompile(`CrashLoopBackOff|Back-off restarting failed container`), "the app keeps crashing on start",
+		onService("kuso service crash %s %s")},
+	{regexp.MustCompile(`OOMKilled`), "the app ran out of memory and was stopped",
+		onService("kuso service metrics %s %s, then give it more with: kuso service set %[1]s %[2]s --size <preset>")},
+	{regexp.MustCompile(`ImagePullBackOff|ErrImagePull|InvalidImageName|manifest unknown`), "the server can't download the app's image",
+		onService("kuso build list %s %s")},
+	{regexp.MustCompile(`Unschedulable|\d+/\d+ nodes are available|Insufficient (cpu|memory)`), "no server has room to run it",
+		always("kuso usage")},
+	{regexp.MustCompile(`the object has been modified; please apply your changes to the latest version`), "it was changed by something else at the same moment; run the command again",
+		nil},
+	{regexp.MustCompile(`forbidden: User "system:serviceaccount:[^"]*"`), "the kuso server isn't allowed to do this on the cluster; an admin has to grant it (see kuso health)",
+		nil},
+	{regexp.MustCompile(`context deadline exceeded|Client\.Timeout exceeded`), "the kuso server didn't answer in time",
+		always("kuso doctor")},
+	{regexp.MustCompile(`dial tcp [^ ]+: connect: connection refused`), "the kuso server can't be reached",
+		always("kuso doctor")},
+}
+
+// plainError is what the terminal shows for err: the message, with a plain
+// sentence ahead of any Kubernetes term in it and the command to run next.
+// -o json keeps the raw message.
+func plainError(msg, project, service string) string {
+	for _, r := range plainRules {
+		if !r.re.MatchString(msg) {
+			continue
+		}
+		out := r.say + " (" + strings.TrimSpace(msg) + ")"
+		if r.next != nil {
+			if next := r.next(project, service); next != "" {
+				out += "\n  next: " + next
+			}
+		}
+		return out
+	}
+	return msg
+}
+
+// failedTarget is the project and service the failed command named.
+func failedTarget(cmd *cobra.Command) (project, service string) {
+	if cmd == nil {
+		return "", ""
+	}
+	args := cmd.Flags().Args()
+	fields := strings.Fields(cmd.Use)
+	if len(args) > 0 && len(fields) > 1 && fields[1] == "<project>" {
+		project = args[0]
+	}
+	i := serviceArgIndex(cmd, args)
+	if i < 0 {
+		return project, ""
+	}
+	service = args[i]
+	env, _ := cmd.Flags().GetString("env")
+	if t := envCopyTarget; t != nil && (service == t.name || service == t.base) {
+		service, env = t.base, t.group
+	}
+	if env != "" && env != "production" {
+		service += " --env " + env
+	}
+	return project, service
+}
