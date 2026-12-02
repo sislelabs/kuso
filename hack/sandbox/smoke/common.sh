@@ -104,16 +104,27 @@ project_exists() {
   "$K" get projects -o json 2>/dev/null | jq -e --arg p "$1" '.[] | select(.metadata.name==$p or .name==$p)' >/dev/null
 }
 
-# delete_project <name>: delete and wait for its CRs to go.
+# delete_project <name>: delete for good, skipping the recycle bin, and
+# wait for its CRs to go. A project an earlier run left in the bin is
+# purged from there: the bin hides it from lists but keeps its name taken.
 delete_project() {
   local p="$1" ns
-  project_exists "$p" || return 0
-  ns="$(project_ns "$p")"
-  "$K" project delete "$p" --yes --purge-data >/dev/null 2>&1 || true
+  if project_exists "$p"; then
+    ns="$(project_ns "$p")"
+    "$K" project delete "$p" --yes --purge-data --now >/dev/null 2>&1 || true
+  elif project_in_bin "$p"; then
+    ns="kuso-${p}"
+    "$K" trash purge "$p" "project/${p}" --yes >/dev/null 2>&1 || true
+  else
+    return 0
+  fi
   eventually 180 project_gone "$p" || true
   # A re-create of the same name fails while the old namespace terminates.
   [[ -n "$ns" && "$ns" != "kuso" ]] && { eventually 180 ns_gone "$ns" || true; }
   return 0
+}
+project_in_bin() {
+  "$K" trash list "$1" -o json 2>/dev/null | jq -e '.[] | select(.kind=="project")' >/dev/null
 }
 ns_gone() { ! node_kubectl get ns "$1" >/dev/null 2>&1; }
 project_gone() {

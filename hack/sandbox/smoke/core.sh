@@ -78,7 +78,7 @@ core_main() {
 
   [[ "${KEEP:-0}" == "1" ]] && return 0
   step "delete the project"
-  "$K" project delete "$CORE_PROJECT" --yes --purge-data >/dev/null
+  "$K" project delete "$CORE_PROJECT" --yes --purge-data --now >/dev/null
   check "every project CR is gone after delete" eventually 180 project_gone "$CORE_PROJECT"
 }
 

@@ -141,12 +141,12 @@ backup_main() {
   fi
 
   step "a plain addon delete keeps data; --purge-data clears it afterwards"
-  "$K" project addon delete "$BK_PROJECT" db2 -y >/dev/null
+  "$K" project addon delete "$BK_PROJECT" db2 -y --now >/dev/null
   require "db2 addon CR is gone" eventually 120 bk_addon_gone db2
   check "db2 data volume kept" bk_has_pvc db2
   out="$("$K" project addon add "$BK_PROJECT" db2 --kind postgres --version 16 --size small 2>&1 || true)"
   check "re-add is refused and names the purge command" grep -qF "kuso project addon delete ${BK_PROJECT} db2 --purge-data" <<<"$out"
-  check "--purge-data after the CR is gone succeeds" "$K" project addon delete "$BK_PROJECT" db2 --purge-data -y
+  check "--purge-data after the CR is gone succeeds" "$K" project addon delete "$BK_PROJECT" db2 --purge-data -y --now
   check "db2 data volume removed" eventually 180 bk_no_pvc db2
 
   step "mysql addon: back up, damage, restore in place"

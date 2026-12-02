@@ -29,6 +29,48 @@ func binItem(it db.TrashItem) BinItem {
 	return BinItem{TrashItem: it, Restore: fmt.Sprintf("kuso trash restore %s %s/%s", it.Project, it.Kind, it.Name)}
 }
 
+// binHolds explains a create that conflicted because what holds the name
+// is in the recycle bin, which a bare "already exists" doesn't say. It
+// returns err unchanged when err isn't a conflict or nothing in the bin
+// matches.
+func binHolds(ctx context.Context, bin *trash.Service, err, conflict error, kind, project string, holds func(name string) bool) error {
+	if !errors.Is(err, conflict) {
+		return err
+	}
+	if it := heldInBin(ctx, bin, kind, project, holds); it != nil {
+		return binHeldErr(conflict, it)
+	}
+	return err
+}
+
+// heldInBin is the bin item of kind in project whose name holds matches:
+// a service's or addon's short name, an environment's CR name, the
+// project's name. nil when there is none or the bin is off.
+func heldInBin(ctx context.Context, bin *trash.Service, kind, project string, holds func(name string) bool) *db.TrashItem {
+	if !bin.Enabled() {
+		return nil
+	}
+	items, err := bin.List(ctx, project)
+	if err != nil {
+		return nil
+	}
+	for i := range items {
+		if items[i].Kind == kind && holds(items[i].Name) {
+			return &items[i]
+		}
+	}
+	return nil
+}
+
+func binHeldErr(conflict error, it *db.TrashItem) error {
+	ref := it.Kind + "/" + it.Name
+	return fmt.Errorf("%w: %s %s was deleted and is in the recycle bin until %s, which keeps its name taken. "+
+		"Restore it with: kuso trash restore %s %s. Or free the name now, deleting it for good: kuso trash purge %s %s",
+		conflict, it.Kind, it.Name, it.PurgeAt.Format(time.RFC3339), it.Project, ref, it.Project, ref)
+}
+
+func isName(name string) func(string) bool { return func(n string) bool { return n == name } }
+
 // TrashHandler serves the recycle bin.
 type TrashHandler struct {
 	Bin       *trash.Service
@@ -214,13 +256,14 @@ func binFail(w http.ResponseWriter, err error) {
 // moveToBin is a delete that keeps what it deletes in the recycle bin. It
 // answers and returns true when it did; false means the caller deletes
 // right away, as before the bin: the bin is off, ?now=true asked for it,
-// or the object is never kept (a pull request's preview).
+// or the object is never kept (a pull request's preview), or a purge of
+// data whose object is gone already, which the bin has nothing to keep of.
 func moveToBin(ctx context.Context, w http.ResponseWriter, r *http.Request, bin *trash.Service, a *audit.Service, kind, project, name string, purgeData bool) bool {
 	if !bin.Enabled() || r.URL.Query().Get("now") == "true" {
 		return false
 	}
 	it, err := bin.Put(ctx, kind, project, name, auditUser(ctx), purgeData)
-	if errors.Is(err, trash.ErrNotKept) {
+	if errors.Is(err, trash.ErrNotKept) || purgeData && errors.Is(err, trash.ErrNotFound) {
 		return false
 	}
 	if err != nil {
