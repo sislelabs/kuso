@@ -26,10 +26,10 @@ func TestGuardRevertAfterTheRolloutFinished(t *testing.T) {
 	if plan, err := s.PlanServingRevert(ctx, "alpha", "web", "production"); err != nil || plan.Available {
 		t.Fatalf("serving revert after the rollout finished: %+v %v", plan, err)
 	}
-	if _, err := s.GuardRevert(ctx, "alpha", "web", "production", "nginx:2"); !errors.Is(err, ErrConflict) {
+	if _, err := s.GuardRevert(ctx, "alpha", "kuso", "alpha-web-production", "nginx:2"); !errors.Is(err, ErrConflict) {
 		t.Fatalf("a revert of an image the env no longer runs: %v, want a conflict", err)
 	}
-	if _, err := s.GuardRevert(ctx, "alpha", "web", "production", "nginx:3"); err != nil {
+	if _, err := s.GuardRevert(ctx, "alpha", "kuso", "alpha-web-production", "nginx:3"); err != nil {
 		t.Fatal(err)
 	}
 	if svc, env, _ := servingState3(t, s); svc.Image.Tag != "2" || env.Image.Tag != "2" {

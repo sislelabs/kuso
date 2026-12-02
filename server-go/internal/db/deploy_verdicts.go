@@ -155,6 +155,28 @@ func (d *DB) ListDeployVerdicts(ctx context.Context, project, service, env strin
 	return out, rows.Err()
 }
 
+// LatestDeployVerdictsForEnv returns the newest verdict of every service
+// of project in one env group (a pull request's preview), by service.
+func (d *DB) LatestDeployVerdictsForEnv(ctx context.Context, project, env string) ([]DeployVerdict, error) {
+	rows, err := d.QueryContext(ctx, `
+		SELECT DISTINCT ON ("service") `+deployVerdictCols+` FROM "DeployVerdict"
+		WHERE "project"=$1 AND "env"=$2 AND "state" <> 'baseline'
+		ORDER BY "service", "servingSince" DESC`, project, env)
+	if err != nil {
+		return nil, fmt.Errorf("latest deploy verdicts of %s: %w", env, err)
+	}
+	defer rows.Close()
+	out := []DeployVerdict{}
+	for rows.Next() {
+		v, err := scanDeployVerdict(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan deploy verdict: %w", err)
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
 // DeployVerdictsByBuild returns, for each build of the service that has
 // one, its newest verdict per environment.
 func (d *DB) DeployVerdictsByBuild(ctx context.Context, project, service string, builds []string) (map[string][]DeployVerdict, error) {
