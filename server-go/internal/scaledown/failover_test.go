@@ -71,3 +71,11 @@ func TestFailover(t *testing.T) {
 	pass(failbackAfter)
 	check("back")
 }
+
+// r5 L1: an activator outage reroutes awake services within 15s of the
+// last replica going, before the operator's Ingress update.
+func TestFailoverDetectionBudget(t *testing.T) {
+	if worst := FailoverInterval + failoverAfter; worst > 15*time.Second {
+		t.Errorf("worst-case detection %s, want <= 15s", worst)
+	}
+}
