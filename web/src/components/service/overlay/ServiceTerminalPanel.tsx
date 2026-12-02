@@ -65,6 +65,9 @@ export function ServiceTerminalPanel({
     const consoleFg = css.getPropertyValue("--console-fg").trim() || "white";
     const term = new Terminal({
       cursorBlink: true,
+      // A readable row buffer plus a live region for new output; without
+      // it the canvas is all a screen reader gets.
+      screenReaderMode: true,
       fontSize: 13,
       fontFamily:
         "ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace",

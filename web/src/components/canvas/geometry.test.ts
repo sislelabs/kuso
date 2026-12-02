@@ -102,6 +102,36 @@ describe("assignPorts", () => {
     expect(steps.size).toBe(3);
   });
 
+  it("bundles edges fanning out of one side into a trunk that branches at one lane", () => {
+    // One addon on the left feeding four stacked services on the right.
+    const boxes = new Map(
+      [box("db", 0, 300), box("s1", 500, 0), box("s2", 500, 200), box("s3", 500, 400), box("s4", 500, 600)].map((b) => [b.id, b]),
+    );
+    const ports = assignPorts(
+      ["s1", "s2", "s3", "s4"].map((t) => ({ id: t, source: "db", target: t })),
+      boxes,
+    );
+    const out = ["s1", "s2", "s3", "s4"].map((id) => ports.get(id));
+    // Parallel lines 10px apart read as clutter: one trunk instead.
+    expect(new Set(out.map((p) => p?.sourceHandle))).toEqual(new Set(["right-3"]));
+    expect(new Set(out.map((p) => p?.stepPosition)).size).toBe(1);
+    // One lane for all, halfway between db's right side and the nearest card.
+    expect(new Set(out.map((p) => p?.lane))).toEqual(new Set([(200 + 500) / 2]));
+  });
+
+  it("branches a trunk before the nearest of targets at different depths", () => {
+    const boxes = new Map([box("db", 0, 200), box("near", 300, 0), box("far", 360, 400)].map((b) => [b.id, b]));
+    const ports = assignPorts(
+      [
+        { id: "a", source: "db", target: "near" },
+        { id: "b", source: "db", target: "far" },
+      ],
+      boxes,
+    );
+    expect(ports.get("a")?.lane).toBe(250);
+    expect(ports.get("b")?.lane).toBe(250);
+  });
+
   it("keeps a lone edge on the middle slots with a centred bend", () => {
     const boxes = new Map([box("a", 0, 0), box("b", 500, 0)].map((b) => [b.id, b]));
     expect(assignPorts([{ id: "e", source: "a", target: "b" }], boxes).get("e")).toEqual({

@@ -27,6 +27,32 @@ function NamedByTrigger() {
   return <span ref={ref} hidden />
 }
 
+// Arrow keys move between a popover's buttons and links, as in a menu;
+// fields and widgets that own their arrows keep them.
+const ARROW_OWNERS =
+  'input, textarea, select, [contenteditable="true"], [role="radiogroup"], [role="radio"], [role="tablist"], [role="listbox"], [role="combobox"], [role="grid"], [role="slider"], [role="menu"], [cmdk-root]'
+const ARROW_STOPS = 'button:not([disabled]), a[href], [role="menuitem"]:not([aria-disabled="true"])'
+
+function moveByArrow(e: React.KeyboardEvent<HTMLElement>) {
+  if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return
+  if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return
+  const target = e.target instanceof Element ? e.target : null
+  if (target?.closest(ARROW_OWNERS)) return
+  const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>(ARROW_STOPS)).filter(
+    (el) => el.tabIndex >= 0 && el.getClientRects().length > 0 && !el.closest(ARROW_OWNERS),
+  )
+  if (items.length < 2) return
+  const i = items.indexOf(document.activeElement as HTMLElement)
+  const to =
+    e.key === "Home" ? 0
+    : e.key === "End" ? items.length - 1
+    : e.key === "ArrowDown" ? (i + 1) % items.length
+    : i < 0 ? items.length - 1
+    : (i - 1 + items.length) % items.length
+  e.preventDefault()
+  items[to].focus()
+}
+
 function PopoverContent({
   className,
   align = "center",
@@ -35,6 +61,7 @@ function PopoverContent({
   sideOffset = 4,
   anchor,
   children,
+  onKeyDown,
   ...props
 }: PopoverPrimitive.Popup.Props &
   Pick<
@@ -57,6 +84,10 @@ function PopoverContent({
             "z-50 flex w-72 origin-(--transform-origin) flex-col gap-2.5 rounded-lg border border-[var(--border-default)] bg-popover p-2.5 text-sm text-popover-foreground shadow-[var(--shadow-lg),var(--highlight)] outline-hidden duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
             className
           )}
+          onKeyDown={(e) => {
+            onKeyDown?.(e)
+            moveByArrow(e)
+          }}
           {...props}
         >
           {children}

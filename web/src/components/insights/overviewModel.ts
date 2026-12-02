@@ -1,5 +1,5 @@
 import type { Insights, InsightsPoint, InsightsService } from "@/features/insights";
-import { formatCpu, formatLatency } from "@/lib/format";
+import { formatCpu, formatCpuOf, formatLatency } from "@/lib/format";
 import { deployEffect, groupDeploys, metricDef, serviceId, serviceLabel, type DeployGroup, type MetricKey } from "./insightsModel";
 
 export type Tone = "danger" | "warning";
@@ -155,7 +155,7 @@ export function findOutliers(data: Insights): Outlier[] {
     const cpuLimit = s.resources?.cpuLimitMilli;
     const cpuRecent = avg(lastHour(s.cpu, until));
     if (cpuLimit && cpuRecent !== null && cpuRecent / pods >= cpuLimit * 0.85) {
-      add({ metric: "cpu", tone: "warning", kind: "Near CPU limit", detail: `${formatCpu(cpuRecent / pods)} of ${formatCpu(cpuLimit)} per pod` });
+      add({ metric: "cpu", tone: "warning", kind: "Near CPU limit", detail: `${formatCpuOf(cpuRecent / pods, cpuLimit)} per pod` });
     }
 
     if (at) {

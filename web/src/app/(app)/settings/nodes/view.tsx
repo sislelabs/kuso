@@ -16,7 +16,7 @@ import { toastError } from "@/lib/errors";
 import { AlertTriangle, ChevronRight, Plus, X, Save, MapPin, Tag, Trash2, Package, RotateCcw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
-import { formatCpu, relativeTime } from "@/lib/format";
+import { formatCpu, formatCpuOf, relativeTime } from "@/lib/format";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { useCan, Perms } from "@/features/auth";
 import { nodesQueryKey, useNodes, type NodeSummary } from "@/features/cluster";
@@ -874,7 +874,7 @@ function NodeStats({ node }: { node: NodeSummary }) {
           label="CPU"
           detail={
             hasUsage
-              ? `${formatCpu(node.cpuUsageMilli ?? 0)} of ${formatCpu(node.cpuCapacityMilli ?? 0)}`
+              ? formatCpuOf(node.cpuUsageMilli ?? 0, node.cpuCapacityMilli ?? 0)
               : formatCpu(node.cpuCapacityMilli ?? 0)
           }
           pct={hasUsage ? pct(node.cpuUsageMilli ?? 0, node.cpuCapacityMilli) : null}

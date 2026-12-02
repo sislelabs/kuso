@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ArrowRight, ChartLine, SlidersHorizontal } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { formatCpu, relativeTime } from "@/lib/format";
+import { formatCpuOf, relativeTime } from "@/lib/format";
 import { SERVICE_STATUS, TONE_CLASSES } from "@/lib/status";
 import { cn } from "@/lib/utils";
 import type { ProjectsPulse } from "@/features/projects";
@@ -327,8 +327,7 @@ export function FleetStrip({
               {capacity.memTotal ? <span className={of}>/ {formatBytes(capacity.memTotal)}</span> : null}
             </div>
             <div className={small}>
-              {capacity.label}, CPU {formatCpu(capacity.cpuUsedMilli)}
-              {capacity.cpuTotalMilli ? ` of ${capacity.cpuTotalMilli / 1000}` : ""}
+              {capacity.label}, CPU {formatCpuOf(capacity.cpuUsedMilli, capacity.cpuTotalMilli ?? 0)}
             </div>
           </div>
         </Link>
