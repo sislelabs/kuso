@@ -285,6 +285,9 @@ lifts the ~50 certs/week LE ceiling for many-tenant platforms:
 			}
 			fmt.Printf("bound %s to %s/%s env=%s\n", host, project, service, domainsEnv)
 			fmt.Print(dnsTargetHint(host, fetchIngressTarget()))
+			if domainsAddWait {
+				return waitDomainReady(project, service, domainsEnv, host, true, domainsAddWaitTimeout)
+			}
 			return nil
 		}
 
@@ -294,6 +297,9 @@ lifts the ~50 certs/week LE ceiling for many-tenant platforms:
 		}
 		fmt.Printf("bound %s to %s/%s\n", host, project, service)
 		fmt.Print(dnsTargetHint(host, fetchIngressTarget()))
+		if domainsAddWait {
+			return waitDomainReady(project, service, "", host, !domainsAddNoTLS, domainsAddWaitTimeout)
+		}
 		return nil
 	},
 }
