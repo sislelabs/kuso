@@ -313,7 +313,7 @@ export function BuildRow({
             "col-start-2 flex items-center gap-1 sm:col-start-3 sm:row-start-1 sm:self-start",
             quietActions &&
               !isOpen &&
-              "opacity-70 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 has-[[data-popup-open]]:opacity-100 [@media(hover:none)]:opacity-100",
+              "opacity-85 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 has-[[data-popup-open]]:opacity-100 [@media(hover:none)]:opacity-100",
           )}
         >
           <PrimaryAction
