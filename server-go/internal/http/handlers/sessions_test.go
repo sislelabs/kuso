@@ -78,8 +78,12 @@ func TestSessionUndo(t *testing.T) {
 	au.Log(agentCtx, audit.Entry{User: "a", Action: "addon.delete", Pipeline: project, Message: "deleted db"})
 
 	claims := &auth.Claims{UserID: "a", Username: "admin", Permissions: []string{string(auth.PermSettingsAdmin)}}
+	inner := 0
 	withClaims := func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.Contains(r.URL.Path, "/revert") {
+				inner++
+			}
 			if r.Header.Get(actor.SessionHeader) != "" {
 				t.Errorf("an undo step carried the session header")
 			}
@@ -121,6 +125,9 @@ func TestSessionUndo(t *testing.T) {
 	code, rep := call(http.MethodGet, "/api/sessions/"+session)
 	if code != http.StatusOK || steps(rep) != "a-api/refused a-v1/planned a-cfg/planned" || rec.applied != 0 || rec.replay != "" {
 		t.Fatalf("show: %d %s applied=%d replay=%q %+v", code, steps(rep), rec.applied, rec.replay, rep.Steps)
+	}
+	if inner != 0 {
+		t.Fatalf("showing a session sent %d revert requests", inner)
 	}
 	if !strings.Contains(rep.Steps[0].Reason, "afterwards") || len(rep.NotUndone) != 1 || rep.NotUndone[0].Action != "addon.delete" {
 		t.Fatalf("report: %+v", rep)

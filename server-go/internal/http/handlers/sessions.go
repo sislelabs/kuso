@@ -204,9 +204,14 @@ func (h *SessionsHandler) run(ctx context.Context, r *http.Request, session stri
 			rep.Steps = append(rep.Steps, st)
 			continue
 		}
-		code, msg := h.revert(ctx, r, st, dryRun)
+		// A plan is worked out from the revisions alone: a dry run through
+		// the router would leave an audit row for every step of every look.
+		if dryRun {
+			rep.Steps = append(rep.Steps, st)
+			continue
+		}
+		code, msg := h.revert(r, st)
 		switch {
-		case code/100 == 2 && dryRun:
 		case code/100 == 2:
 			st.Status = "undone"
 			rep.Undone += st.Covers
@@ -222,6 +227,8 @@ func (h *SessionsHandler) run(ctx context.Context, r *http.Request, session stri
 	}
 	return rep
 }
+
+const noEarlierValue = "kuso kept no earlier value of this change; put it back from the resource's history ('kuso revision list') if you need to"
 
 // planUndo turns a session's revisions (newest first) into undo steps in
 // the order to run them. Variable changes to one resource collapse into
@@ -253,8 +260,11 @@ func planUndo(revs []db.Revision) []undoStep {
 			if st.Covers > 1 {
 				st.Summary = strconv.Itoa(st.Covers) + " variable changes, from " + first.Summary
 			}
-		} else if projects.RevisionInformational(rv.Snapshot) {
-			st.Status, st.Reason = "refused", "it records what changed but stores nothing to put back"
+			if _, _, undo, _ := projects.RevisionUndoRef(first.Snapshot); undo == "" {
+				st.Status, st.Reason = "refused", noEarlierValue
+			}
+		} else if _, ok := projects.UndoSnapshot(rv.Snapshot); rv.Kind != "service" || !ok {
+			st.Status, st.Reason = "refused", noEarlierValue
 		}
 		out = append(out, st)
 	}
@@ -284,12 +294,8 @@ func (h *SessionsHandler) laterByOthers(ctx context.Context, session string, st 
 // revert runs the revision undo as its own request through the router,
 // with the caller's credentials and without the session header, so the
 // undo is attributed to the caller and never joins the session it undoes.
-func (h *SessionsHandler) revert(ctx context.Context, from *http.Request, st undoStep, dryRun bool) (int, string) {
-	q := url.Values{"mode": {"undo"}}
-	if dryRun {
-		q.Set("dryRun", "true")
-	}
-	path := "/api/projects/" + url.PathEscape(st.Project) + "/revisions/" + url.PathEscape(st.Revision) + "/revert?" + q.Encode()
+func (h *SessionsHandler) revert(from *http.Request, st undoStep) (int, string) {
+	path := "/api/projects/" + url.PathEscape(st.Project) + "/revisions/" + url.PathEscape(st.Revision) + "/revert?mode=undo"
 	// A fresh context: the caller's carries its own route and claims, and
 	// the step authenticates again from the copied headers.
 	stepCtx, cancel := context.WithTimeout(context.Background(), time.Minute)
