@@ -34,7 +34,7 @@ func (s *Service) ProductionAddons(ctx context.Context, project string) (map[str
 
 	out := map[string]bool{}
 	var values []string
-	read := s.secretReader(ctx, ns)
+	read := s.secretReader(ctx, ns, project)
 	visit := func(env *kube.KusoEnvironment) error {
 		if !isProductionEnv(env) {
 			return nil

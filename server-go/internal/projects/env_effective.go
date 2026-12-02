@@ -49,7 +49,7 @@ func (s *Service) GetEnvForEnv(ctx context.Context, project, service, envName st
 
 	vals := map[string]ResolvedEnvVar{}
 	if reveal {
-		if vals, _, err = podEnvValues(project, env, s.secretReader(ctx, ns)); err != nil {
+		if vals, _, err = podEnvValues(project, env, s.secretReader(ctx, ns, project)); err != nil {
 			return nil, err
 		}
 	}
@@ -70,7 +70,7 @@ func (s *Service) GetEnvForEnv(ctx context.Context, project, service, envName st
 		case ev.EnvOnly && !production:
 			ev.Value = ""
 		case ev.EnvOnly:
-			ev.Value = s.sharedValue(ctx, ns, shared, e, reveal)
+			ev.Value = s.sharedValue(ctx, ns, project, shared, e, reveal)
 		case e.Source != "":
 			ev.Value = vals[e.Name].Value
 		case e.ValueFrom != nil:
@@ -93,7 +93,7 @@ func (s *Service) GetEnvForEnv(ctx context.Context, project, service, envName st
 }
 
 // sharedValue is the service-level value of a name the env replaces.
-func (s *Service) sharedValue(ctx context.Context, ns, sharedSecret string, e kube.KusoEnvVar, reveal bool) string {
+func (s *Service) sharedValue(ctx context.Context, ns, project, sharedSecret string, e kube.KusoEnvVar, reveal bool) string {
 	switch {
 	case !reveal:
 		if e.ValueFrom != nil {
@@ -101,10 +101,10 @@ func (s *Service) sharedValue(ctx context.Context, ns, sharedSecret string, e ku
 		}
 		return e.Value
 	case e.Source == managedSecretSource:
-		return s.readSecretData(ctx, ns, sharedSecret)[e.Name]
+		return s.readSecretData(ctx, ns, project, sharedSecret)[e.Name]
 	case e.ValueFrom != nil:
 		if skr := secretKeyRefOf(e); skr != nil {
-			return s.readSecretData(ctx, ns, skr.name)[skr.key]
+			return s.readSecretData(ctx, ns, project, skr.name)[skr.key]
 		}
 		return ""
 	}

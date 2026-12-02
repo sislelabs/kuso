@@ -1776,9 +1776,9 @@ func (s *Service) copyManagedServiceSecret(ctx context.Context, ns, srcShort, ds
 	srcName := kube.ServiceSecretName(project, srcShort)
 	dstName := kube.ServiceSecretName(project, dstShort)
 
-	src, err := s.Kube.Clientset.CoreV1().Secrets(ns).Get(ctx, srcName, metav1.GetOptions{})
-	if apierrors.IsNotFound(err) {
-		return false, nil // nothing to copy
+	src, err := s.Kube.GetOwnedSecret(ctx, ns, project, srcName)
+	if apierrors.IsNotFound(err) || errors.Is(err, kube.ErrNotOwned) {
+		return false, nil // nothing of this project's to copy
 	}
 	if err != nil {
 		return false, fmt.Errorf("read source secret %s: %w", srcName, err)

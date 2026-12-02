@@ -847,8 +847,7 @@ func (s *Service) DeleteWithOptions(ctx context.Context, name string, opts Delet
 		// secrets.
 		for _, svc := range services {
 			short := shortServiceName(name, svc.Name)
-			if derr := s.Kube.Clientset.CoreV1().Secrets(ns).
-				Delete(ctx, kube.ServiceSecretName(name, short), metav1.DeleteOptions{}); derr != nil && !apierrors.IsNotFound(derr) {
+			if derr := s.Kube.DeleteOwnedSecret(ctx, ns, name, kube.ServiceSecretName(name, short)); derr != nil {
 				return fmt.Errorf("delete service secret for %s: %w", svc.Name, derr)
 			}
 			for _, e := range envs {
@@ -866,8 +865,7 @@ func (s *Service) DeleteWithOptions(ctx context.Context, name string, opts Delet
 				if envKind == "" {
 					continue
 				}
-				if derr := s.Kube.Clientset.CoreV1().Secrets(ns).
-					Delete(ctx, kube.EnvSecretName(name, short, envKind), metav1.DeleteOptions{}); derr != nil && !apierrors.IsNotFound(derr) {
+				if derr := s.Kube.DeleteOwnedSecret(ctx, ns, name, kube.EnvSecretName(name, short, envKind)); derr != nil {
 					return fmt.Errorf("delete env secret for %s/%s: %w", svc.Name, envKind, derr)
 				}
 			}

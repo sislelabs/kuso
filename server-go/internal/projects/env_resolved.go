@@ -108,7 +108,7 @@ func (s *Service) ResolveEnv(ctx context.Context, project, service, envName stri
 		out.Name = envName
 	}
 
-	vals, unresolved, err := podEnvValues(project, env, s.secretReader(ctx, ns))
+	vals, unresolved, err := podEnvValues(project, env, s.secretReader(ctx, ns, project))
 	if err != nil {
 		return nil, err
 	}
@@ -207,19 +207,26 @@ func (s *Service) limitOrigins(ctx context.Context, project, ns string, env *kub
 }
 
 // secretReader reads Secrets of ns once each, without the keys no tenant
-// sees. A missing one reads as empty.
-func (s *Service) secretReader(ctx context.Context, ns string) func(name string) (map[string]string, error) {
+// sees. A missing one reads as empty, and so does another project's under
+// a name kuso derived for project (a home-namespace collision).
+func (s *Service) secretReader(ctx context.Context, ns, project string) func(name string) (map[string]string, error) {
 	secrets := map[string]map[string]string{}
 	return func(name string) (map[string]string, error) {
 		if d, ok := secrets[name]; ok {
 			return d, nil
 		}
 		sec, gerr := s.Kube.Clientset.CoreV1().Secrets(ns).Get(ctx, name, metav1.GetOptions{})
+		if gerr == nil && strings.HasPrefix(name, project+"-") {
+			if _, gerr = s.Kube.GetOwnedSecret(ctx, ns, project, name); errors.Is(gerr, kube.ErrNotOwned) {
+				sec = nil
+				gerr = nil
+			}
+		}
 		if gerr != nil && !apierrors.IsNotFound(gerr) {
 			return nil, fmt.Errorf("read secret %s: %w", name, gerr)
 		}
 		d := map[string]string{}
-		if gerr == nil {
+		if gerr == nil && sec != nil {
 			for k, v := range sec.Data {
 				if !hiddenSharedKey(name, k) {
 					d[k] = string(v)
