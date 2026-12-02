@@ -32,7 +32,15 @@
       },
       "nodes": ["node-1", "node-2"]
     },
-    "alwaysOn": true
+    "alwaysOn": true,
+    "environments": [
+      {
+        "name": "staging", "kind": "custom", "branch": "main", "joinNewServices": true,
+        "isolation": { "addons": { "db": "own", "storage": "shared" }, "sharedKeys": "inherit", "serviceSecrets": "copy", "s3ReadWrite": true },
+        "seedFrom": "production", "ttl": { "expiresAt": "2027-01-01T00:00:00Z", "idleAfter": "72h" },
+        "createdAt": "2026-12-02T00:00:00Z", "layout": "v2", "migration": { "state": "cut", "opID": "op-1" }
+      }
+    ]
   },
   "status": {
     "phase": "Ready",

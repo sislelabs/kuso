@@ -403,6 +403,8 @@ func (h *ProjectsHandler) Mount(r chi.Router) {
 	// that wins over the service-level value for that key (e.g. staging's
 	// NEXT_PUBLIC_ENVIRONMENT=staging vs production's =production).
 	r.Get("/api/projects/{project}/services/{service}/envs/{env}/access", h.GetEnvAccess)
+	r.Get("/api/projects/{project}/services/{service}/envs/{env}/overrides", h.GetEnvOverrides)
+	r.Patch("/api/projects/{project}/services/{service}/envs/{env}/overrides", h.PatchEnvOverrides)
 	r.Get("/api/projects/{project}/services/{service}/files", h.ListFiles)
 	r.Put("/api/projects/{project}/services/{service}/files", h.SetFile)
 	r.Delete("/api/projects/{project}/services/{service}/files", h.DeleteFile)

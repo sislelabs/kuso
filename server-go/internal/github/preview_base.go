@@ -86,15 +86,20 @@ func (d *Dispatcher) resolvePreviewBase(ctx context.Context, ns, project, servic
 			return nil, fmt.Errorf("get env %s-%s: %w", serviceFQN, name, gerr)
 		}
 	}
-	switch {
-	case plain != nil && (group == nil || plain.Spec.Branch == baseRef || group.Spec.Branch != baseRef):
-		return &previewBase{Env: plain, Scope: name, Secrets: []string{kube.EnvSecretName(project, short, name)}}, nil
-	case group != nil:
-		clone := short + "-" + name
-		return &previewBase{Env: group, Scope: name, Secrets: []string{
-			kube.ServiceSecretName(project, clone),
-			kube.EnvSecretName(project, clone, name),
-		}}, nil
+	base := group
+	if plain != nil && (group == nil || plain.Spec.Branch == baseRef || group.Spec.Branch != baseRef) {
+		base = plain
+	}
+	if base != nil {
+		// The previewed service's own Secret holds production's values.
+		secrets := slices.DeleteFunc(kube.EnvManagedSecrets(project, base), func(n string) bool {
+			return n == kube.ServiceSecretName(project, short)
+		})
+		if base == plain && base.Labels[kube.LabelService] == "" {
+			// Unlabelled legacy CR: its Secret is named after the selector.
+			secrets = []string{kube.EnvSecretName(project, short, name)}
+		}
+		return &previewBase{Env: base, Scope: name, Secrets: secrets}, nil
 	}
 	return nil, fmt.Errorf("%w %q for %s", errNoStagingEnv, name, short)
 }

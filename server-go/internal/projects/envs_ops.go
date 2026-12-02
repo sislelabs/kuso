@@ -417,7 +417,7 @@ func (s *Service) deleteEnvironmentWith(ctx context.Context, project, env string
 	var deletedCloneAddons []string
 	var cloneSel map[string]string
 	var cloneScope string
-	if pr := previewPRNumber(env, serviceFQN); pr != "" {
+	if pr := previewPRNumberOf(e, env, serviceFQN); pr != "" {
 		cloneScope = "preview-pr-" + pr
 		cloneSel = map[string]string{
 			kube.LabelProject:               project,
@@ -672,6 +672,21 @@ func envScopeForDelete(e *kube.KusoEnvironment, env, project, serviceFQN string)
 		}
 	}
 	return ""
+}
+
+// previewPRNumberOf is the PR number of the env being deleted: from the
+// pre-read CR's env label when it still exists, else from its name.
+func previewPRNumberOf(e *kube.KusoEnvironment, env, serviceFQN string) string {
+	if e != nil {
+		if g := e.Labels[kube.LabelEnv]; g != "" {
+			pr, _ := strings.CutPrefix(g, "preview-pr-")
+			if pr == g {
+				return ""
+			}
+			return pr
+		}
+	}
+	return previewPRNumber(env, serviceFQN)
 }
 
 // previewPRNumber extracts the PR number from a preview env CR name.

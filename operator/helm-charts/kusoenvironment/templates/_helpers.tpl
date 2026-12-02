@@ -12,8 +12,8 @@ app.kubernetes.io/name: kusoenvironment
 app.kubernetes.io/instance: {{ .Release.Name | quote }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 kuso.sislelabs.com/project: {{ .Values.project | default "unknown" | quote }}
-kuso.sislelabs.com/service: {{ .Values.service | default "unknown" | quote }}
-kuso.sislelabs.com/env-kind: {{ .Values.kind | default "production" | quote }}
+kuso.sislelabs.com/service: {{ (.Values.workloadLabels).service | default .Values.service | default "unknown" | quote }}
+kuso.sislelabs.com/env-kind: {{ (.Values.workloadLabels).kind | default .Values.kind | default "production" | quote }}
 {{- end }}
 
 {{- define "kusoenvironment.selectorLabels" -}}

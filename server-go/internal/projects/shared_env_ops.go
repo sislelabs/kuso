@@ -364,16 +364,27 @@ func (s *Service) missingSiblingWarnings(ctx context.Context, ns, project string
 	if err != nil {
 		return nil
 	}
-	exists := make(map[string]bool, len(envs))
+	// Keyed by (service, env label): a sibling's staging env is the one
+	// labelled staging, whatever its CR is named. Unlabelled legacy CRs
+	// can only be matched by name.
+	exists := make(map[[2]string]bool, len(envs))
+	unlabelled := map[string]bool{}
 	for i := range envs {
-		exists[envs[i].Name] = true
+		if g := envs[i].Labels[labelEnv]; g != "" && envs[i].Spec.Service != "" {
+			exists[[2]string{envs[i].Spec.Service, g}] = true
+		} else {
+			unlabelled[envs[i].Name] = true
+		}
+	}
+	has := func(sibling, scope string) bool {
+		return exists[[2]string{sibling, scope}] || unlabelled[sibling+"-"+scope]
 	}
 	var out []string
 	suffix := "-production." + ns + ".svc.cluster.local"
 	for _, e := range svc.Spec.EnvVars {
 		host := strings.TrimPrefix(e.Value, "http://")
 		sibling, ok := strings.CutSuffix(strings.SplitN(host, "/", 2)[0], suffix)
-		if !ok || sibling == svc.Name || !exists[sibling+"-production"] || exists[sibling+"-"+env] {
+		if !ok || sibling == svc.Name || !has(sibling, "production") || has(sibling, env) {
 			continue
 		}
 		short := kube.ServiceShort(project, sibling)

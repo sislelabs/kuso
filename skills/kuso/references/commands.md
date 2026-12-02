@@ -420,7 +420,10 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 - `kuso environment maintenance`: Turn an environment's maintenance page on or off
 - `kuso environment maintenance off <project> <service>`: Serve the app again
 - `kuso environment maintenance on <project> <service>`: Answer visitors with a 503 maintenance page; pods keep running
+- `kuso environment override <project> <service>`: Keep settings of one environment when production changes
+- `kuso environment overrides <project> <service>`: Show which settings an environment takes from production and which it keeps
 - `kuso environment protect <project> <service>`: Put a password in front of one environment
+- `kuso environment reset <project> <service> [setting...]`: Make settings of one environment follow production again
 - `kuso environment set-branch <project> <group> <service> <branch>`: Build one service of an environment from another branch
 - `kuso environment unprotect <project> <service>`: Remove an environment's password
 

@@ -550,7 +550,7 @@ func (s *Service) clearEnvCREnvVar(ctx context.Context, ns, project, service, na
 	}
 	secretName := kube.ServiceSecretName(project, service)
 	clearable := func(env *kube.KusoEnvironment) bool {
-		return envServesServiceSecret(env, secretName) && !slices.Contains(env.Spec.EnvOverrides, name)
+		return envServesServiceSecret(project, env, secretName) && !slices.Contains(env.Spec.EnvOverrides, name)
 	}
 	for i := range envs {
 		e := &envs[i]

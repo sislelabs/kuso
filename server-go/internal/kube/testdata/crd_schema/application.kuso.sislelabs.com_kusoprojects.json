@@ -60,6 +60,74 @@
           "description": {
             "type": "string"
           },
+          "environments": {
+            "description": "The project's environments other than production, each one env CR per member service. Server-managed.",
+            "items": {
+              "properties": {
+                "branch": {
+                  "description": "Branch services that join this environment track.",
+                  "type": "string"
+                },
+                "createdAt": {
+                  "type": "string"
+                },
+                "isolation": {
+                  "properties": {
+                    "addons": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "description": "Short addon name to own or shared.",
+                      "type": "object"
+                    },
+                    "s3ReadWrite": {
+                      "type": "boolean"
+                    },
+                    "serviceSecrets": {
+                      "type": "string"
+                    },
+                    "sharedKeys": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "joinNewServices": {
+                  "type": "boolean"
+                },
+                "kind": {
+                  "description": "custom or branch; checked by the server.",
+                  "type": "string"
+                },
+                "layout": {
+                  "type": "string"
+                },
+                "migration": {
+                  "type": "object",
+                  "x-kubernetes-preserve-unknown-fields": true
+                },
+                "name": {
+                  "type": "string"
+                },
+                "seedFrom": {
+                  "type": "string"
+                },
+                "ttl": {
+                  "properties": {
+                    "expiresAt": {
+                      "type": "string"
+                    },
+                    "idleAfter": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "object"
+            },
+            "type": "array"
+          },
           "github": {
             "properties": {
               "installationId": {
