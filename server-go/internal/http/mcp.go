@@ -205,14 +205,23 @@ func (m *mcpServer) caller(r *http.Request) *mcpembed.Caller {
 	if !ok {
 		return nil
 	}
-	readOnly := claims.Scope == nil || (claims.Scope.Access != auth.AccessDeploy && claims.Scope.Access != auth.AccessFull) ||
-		r.URL.Query().Get("readonly") == "1"
+	why := ""
+	switch {
+	case claims.Scope == nil:
+		why = "this token has no scope, so /mcp only reads with it; to let an agent change things, create an API token with deploy or full access (Settings → API tokens, or kuso token create)"
+	case claims.Scope.Access != auth.AccessDeploy && claims.Scope.Access != auth.AccessFull:
+		why = "this API token's scope is " + string(claims.Scope.Access) + "-only"
+	case r.URL.Query().Get("readonly") == "1":
+		why = "the client asked for read-only (?readonly=1)"
+	}
+	readOnly := why != ""
 	return &mcpembed.Caller{
-		Token:      strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")),
-		ReadOnly:   readOnly,
-		DeployOnly: claims.Scope != nil && claims.Scope.Access == auth.AccessDeploy,
-		Transport:  &apiTransport{api: m.api, from: r, slots: m.slots},
-		OnCall:     func(c mcpembed.Call) { m.record(r.Context(), claims, c, readOnly) },
+		Token:          strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")),
+		ReadOnly:       readOnly,
+		ReadOnlyReason: why,
+		DeployOnly:     claims.Scope != nil && claims.Scope.Access == auth.AccessDeploy,
+		Transport:      &apiTransport{api: m.api, from: r, slots: m.slots},
+		OnCall:         func(c mcpembed.Call) { m.record(r.Context(), claims, c, readOnly) },
 	}
 }
 

@@ -19,6 +19,8 @@ type Caller struct {
 	Token string
 	// ReadOnly refuses every tool that changes anything.
 	ReadOnly bool
+	// ReadOnlyReason is said in each refusal (e.g. the token's scope).
+	ReadOnlyReason string
 	// DeployOnly offers the tools that read and the ones that deploy.
 	DeployOnly bool
 	// Transport carries those API calls.
@@ -49,7 +51,7 @@ func Handler(version, baseURL string, caller func(*http.Request) *Caller) http.H
 			return nil
 		}
 		s := mcp.NewServer(&mcp.Implementation{Name: "kuso", Version: version}, opts)
-		tools.Register(s, &config.Config{URL: baseURL, Token: c.Token, ReadOnly: c.ReadOnly, DeployOnly: c.DeployOnly, Transport: c.Transport})
+		tools.Register(s, &config.Config{URL: baseURL, Token: c.Token, ReadOnly: c.ReadOnly, ReadOnlyReason: c.ReadOnlyReason, DeployOnly: c.DeployOnly, Transport: c.Transport})
 		if c.OnCall != nil {
 			s.AddReceivingMiddleware(onCall(c.OnCall))
 		}
