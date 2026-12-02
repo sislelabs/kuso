@@ -401,6 +401,17 @@ func callerCanReadSecrets(ctx context.Context, dbConn *db.DB, project string) bo
 	return callerHasProjectPerm(ctx, dbConn, project, auth.PermSecretsRead)
 }
 
+// refuseAdminOnly answers a non-admin's call to something only a project
+// admin may do. An API token is told it can't have more than its owner, so
+// an agent holding an editor's token doesn't go looking for a wider one.
+func refuseAdminOnly(ctx context.Context, w http.ResponseWriter, what string) {
+	msg := "forbidden: " + what + " requires the project admin role"
+	if c, ok := auth.ClaimsFromContext(ctx); ok && c.Strategy == "token" {
+		msg += "; an API token never has more than its owner, and this one's owner isn't a project admin here"
+	}
+	writeErr(w, http.StatusForbidden, msg)
+}
+
 // refuseExecFields answers a non-admin's attempt to set a service field
 // that picks code run with the service's secrets (projects.ExecPatchFields).
 // That is the same capability as reading the secrets, so it carries the

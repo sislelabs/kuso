@@ -27,7 +27,7 @@ func (h *BackupsHandler) SQLDatabases(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !callerCanRunSQL(ctx, h.DB, project) {
-		writeErr(w, http.StatusForbidden, "forbidden: the SQL browser requires the admin role")
+		refuseAdminOnly(ctx, w, "the SQL browser")
 		return
 	}
 	conn, err := h.pgConn(ctx, project, addon, "")

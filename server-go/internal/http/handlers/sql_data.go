@@ -374,7 +374,7 @@ func (h *BackupsHandler) sqlBrowserGate(ctx context.Context, w http.ResponseWrit
 		return false
 	}
 	if !callerCanRunSQL(ctx, h.DB, project) {
-		writeErr(w, http.StatusForbidden, "forbidden: the data browser requires the admin role")
+		refuseAdminOnly(ctx, w, "the data browser")
 		return false
 	}
 	return true
@@ -392,7 +392,7 @@ func (h *BackupsHandler) dataGuard(w http.ResponseWriter, r *http.Request, schem
 		return nil, colSet{}, false
 	}
 	if !callerCanRunSQL(ctx, h.DB, project) {
-		writeErr(w, http.StatusForbidden, "forbidden: the data browser requires the admin role")
+		refuseAdminOnly(ctx, w, "the data browser")
 		return nil, colSet{}, false
 	}
 	if schema == "" || table == "" {
@@ -442,7 +442,7 @@ func (h *BackupsHandler) SQLColumns(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !callerCanRunSQL(ctx, h.DB, project) {
-		writeErr(w, http.StatusForbidden, "forbidden: the data browser requires the admin role")
+		refuseAdminOnly(ctx, w, "the data browser")
 		return
 	}
 	if schema == "" || table == "" {
