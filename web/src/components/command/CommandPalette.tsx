@@ -631,7 +631,7 @@ export function CommandPalette() {
               onSelect={() => go(`/projects/${encodeURIComponent(currentProject)}?add=addon`)}
               icon={<Database />}
             >
-              Add addon
+              Add database
             </Row>
             <Row
               id="ctx" value="add cron"
@@ -881,7 +881,7 @@ export function CommandPalette() {
             Add service
           </Row>
           <Row value="add addon" keywords={["new", "database", "postgres", "redis"]} onSelect={() => go(`/projects/${enc}?add=addon`)} icon={<Database />}>
-            Add addon
+            Add database
           </Row>
           <Row value="add cron" keywords={["new", "schedule", "job"]} onSelect={() => go(`/projects/${enc}?add=cron`)} icon={<Clock />}>
             Add cron job

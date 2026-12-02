@@ -729,7 +729,7 @@ export function ServiceWorkspace({
       return (
         <span
           className="inline-flex items-center gap-1.5 rounded-md border border-[var(--info)]/40 bg-[var(--info-subtle)] px-2 py-0.5 text-xs text-[var(--info)]"
-          title={`Rolling out the latest spec${what}. Pods are restarting to pick up your change.`}
+          title={`Rolling out the latest spec${what}. The service is restarting to pick up your change.`}
         >
           <span className="size-1.5 animate-pulse rounded-full bg-[var(--info)]" />
           Applying changes{what}…
@@ -754,7 +754,7 @@ export function ServiceWorkspace({
           service={service}
           envGroup={envGroup}
           variant="chip"
-          title={`Pods still run the old ${d.podsStale.join(", ")}`}
+          title={`Still running the old ${d.podsStale.join(", ")}`}
         />
       );
     }
@@ -1146,6 +1146,7 @@ export function ServiceWorkspace({
                         service={service ?? ""}
                         svc={svc.data}
                         env={envParam}
+                        onNavigate={navigateTo}
                       />
                     </div>
                   )}
@@ -1182,7 +1183,7 @@ export function ServiceWorkspace({
 // hook failed) keep the last green version serving, so the only useful
 // jump is to the failed build on Deployments.
 const PROBLEM_LABEL: Record<string, string> = {
-  crashlooping: "Crashlooping",
+  crashlooping: "Crashing",
   degraded: "Degraded",
   build_failed: "Build failed",
   release_failed: "Release failed",
@@ -1327,7 +1328,7 @@ function RestartControl({
           onClick={() => {
             if (canWrite) setConfirming(true);
           }}
-          title={canWrite ? (title ?? `Restart the ${envGroup} pods`) : undefined}
+          title={canWrite ? (title ?? `Restart ${envGroup}`) : undefined}
           className={
             variant === "chip"
               ? "inline-flex items-center gap-1 rounded-md border border-[var(--info)]/45 bg-[var(--info-subtle)] h-7 px-2.5 text-xs font-medium text-[var(--info)] hover:brightness-110 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
@@ -1341,7 +1342,7 @@ function RestartControl({
       <ConfirmDialog
         open={confirming}
         title={`Restart ${service}`}
-        body={`Replaces the ${envGroup} pods with fresh ones running the same version.`}
+        body={`Starts ${envGroup} again, running the same version.`}
         confirmLabel="Restart"
         destructive={false}
         pending={restart.isPending}
@@ -1374,7 +1375,7 @@ function WakeControl({ project, service, env }: { project: string; service: stri
         onClick={() => {
           if (canWrite) void onWake();
         }}
-        title={canWrite ? "Start a pod now instead of on the next request" : undefined}
+        title={canWrite ? "Wake it now instead of on the next request" : undefined}
         className="inline-flex items-center gap-1 rounded-md border border-[var(--success)]/45 bg-[var(--success-subtle)] h-7 px-2.5 text-xs font-medium text-[var(--success)] hover:brightness-110 disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
       >
         <Sun className="h-3 w-3" />

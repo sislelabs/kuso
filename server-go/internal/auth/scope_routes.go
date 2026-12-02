@@ -277,6 +277,12 @@ var scopedRoutes = map[string]Access{
 	"POST /api/projects/{project}/addons/{addon}/vulns/update-image":    AccessFull,
 	"POST /api/projects/{project}/addons/{addon}/vulns/ignores":         AccessFull,
 	"DELETE /api/projects/{project}/addons/{addon}/vulns/ignores/{id}":  AccessFull,
+
+	// Staged edits hold plain variable values: full access to read too.
+	"GET /api/projects/{project}/staged":              AccessFull,
+	"DELETE /api/projects/{project}/staged":           AccessFull,
+	"PUT /api/projects/{project}/staged/{service}":    AccessFull,
+	"DELETE /api/projects/{project}/staged/{service}": AccessFull,
 }
 
 // ScopedRoutes returns a copy of the route table, keyed "METHOD pattern".

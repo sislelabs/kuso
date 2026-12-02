@@ -57,32 +57,31 @@ export function stripRepoCredentials(raw?: string): string {
   return scheme + rest;
 }
 
-// formatCpu is the one CPU format: millicores below one core
-// ("3 mCPU", "250 mCPU"), cores from there ("1 core", "1.3 cores",
-// "12 cores"). Idle pods read "<1 mCPU", never "0".
+// formatCpu is the one CPU format, always in cores: "0.25 cores",
+// "1 core", "1.3 cores", "12 cores". Idle reads "<0.01 cores", never "0".
 export function formatCpu(milli: number): string {
   if (!Number.isFinite(milli)) return "—";
-  // metrics-server reports whole millicores, so 0 from a running pod means
-  // "under 1", not "nothing".
-  if (milli < 1) return "<1 mCPU";
-  if (milli < 999.5) return `${Math.round(milli)} mCPU`;
+  // metrics-server reports whole millicores, so 0 from a running process
+  // means "under 1", not "nothing".
   const cores = milli / 1000;
-  const v = cores >= 10 ? cores.toFixed(0) : cores.toFixed(1).replace(/\.0$/, "");
+  if (cores < 0.005) return "<0.01 cores";
+  const v = coreNumber(cores);
   return `${v} ${v === "1" ? "core" : "cores"}`;
 }
 
-// formatCpuOf: "0.23 of 11 cores", "120 of 500 mCPU". Both numbers in
-// the total's unit, so the pair reads as one quantity.
+function coreNumber(cores: number): string {
+  if (cores >= 10) return cores.toFixed(0);
+  if (cores >= 1) return cores.toFixed(1).replace(/\.0$/, "");
+  return cores.toFixed(2).replace(/0$/, "");
+}
+
+// formatCpuOf: "0.23 of 11 cores", "0.12 of 0.5 cores". Both numbers in
+// cores, so the pair reads as one quantity.
 export function formatCpuOf(usedMilli: number, totalMilli: number): string {
   if (!(totalMilli > 0)) return formatCpu(usedMilli);
-  if (totalMilli < 999.5) return `${Math.round(usedMilli)} of ${Math.round(totalMilli)} mCPU`;
   const total = formatCpu(totalMilli);
   const cores = usedMilli / 1000;
-  const used =
-    cores >= 10 ? cores.toFixed(0)
-    : cores >= 1 ? cores.toFixed(1).replace(/\.0$/, "")
-    : cores < 0.005 ? "<0.01"
-    : cores.toFixed(2).replace(/0$/, "");
+  const used = cores < 0.005 ? "<0.01" : coreNumber(cores);
   return `${used} of ${total}`;
 }
 

@@ -327,13 +327,13 @@ func classifyFromSignal(sig Signal) (Classification, bool) {
 		return Classification{
 			Kind:    KindOOM,
 			Tab:     TabLogs,
-			Summary: "Pod ran out of memory. Raise its memory limit in Settings → Scale.",
+			Summary: "Ran out of memory and was restarted. Pick a bigger size in Settings → Scale and sleep.",
 		}, true
 	case "CrashLoopBackOff":
 		return Classification{
 			Kind:    KindCrashLoop,
 			Tab:     TabLogs,
-			Summary: "Pod keeps crashing. See logs for the failing stack.",
+			Summary: "Crashes on start. The last lines it printed before exiting show why.",
 		}, true
 	case "ErrImagePull", "ImagePullBackOff":
 		return Classification{Kind: KindImagePullFailed, Tab: TabSettings, Summary: imagePullSummary(sig)}, true
@@ -344,7 +344,7 @@ func classifyFromSignal(sig Signal) (Classification, bool) {
 		return Classification{
 			Kind:    KindMissingEnv,
 			Tab:     TabVariables,
-			Summary: "Container config error — a referenced env-var secret is missing.",
+			Summary: "Can't start: a variable it needs points at a secret that doesn't exist.",
 		}, true
 	}
 	// Exit-code-only fallback when Reason was blank (some kubelet
@@ -354,7 +354,7 @@ func classifyFromSignal(sig Signal) (Classification, bool) {
 		return Classification{
 			Kind:    KindOOM,
 			Tab:     TabLogs,
-			Summary: "Pod ran out of memory (SIGKILL). Raise its memory limit in Settings → Scale.",
+			Summary: "Ran out of memory and was stopped. Pick a bigger size in Settings → Scale and sleep.",
 		}, true
 	}
 	return Classification{}, false

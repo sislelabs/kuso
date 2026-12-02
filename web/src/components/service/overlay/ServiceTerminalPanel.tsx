@@ -244,7 +244,7 @@ export function ServiceTerminalPanel({
         className="h-[420px] w-full overflow-hidden rounded-md border border-[var(--border-subtle)] bg-[var(--console-bg)] p-2"
       />
       <p className="text-xs text-[var(--text-tertiary)]">
-        Interactive shell in the service&apos;s pod. Requires the admin role
+        Interactive shell in a running instance of the service. Requires the admin role
         (a shell can read every secret via the environment). The session
         ends when you leave this tab.
       </p>

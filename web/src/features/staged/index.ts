@@ -18,6 +18,8 @@ export {
   stageSettings,
   useStagedProject,
   useStagedService,
+  adoptStagedService,
 } from "./store";
 export { fingerprint } from "./fingerprint";
+export { useStagedSync, type RemoteStagedChange } from "./sync";
 export { applyServiceChanges, type ServiceChangesBody, type ServiceChangeResult, type ServiceChangesResult } from "./api";

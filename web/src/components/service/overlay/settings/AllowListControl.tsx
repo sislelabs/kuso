@@ -8,6 +8,24 @@ import { useEnvAccessMutations, type EnvIPAllowList } from "@/features/services"
 import { toastError } from "@/lib/errors";
 import { Callout, Code, Field, SwitchField, textareaClass } from "./_primitives";
 import { parseRanges, rangesError } from "./accessForm";
+import { InfraDetails } from "@/components/shared/InfraDetails";
+
+// The server explains a refused mode in ingress terms; people get a plain
+// line, admins the exact reason one click down.
+function Unavailable({ reason, warning }: { reason: string; warning?: boolean }) {
+  return (
+    <Callout tone={warning ? "warning" : "info"}>
+      <p>
+        {warning
+          ? "This server can no longer check addresses reliably, so the allowlist may not hold."
+          : "IP allowlists aren't available on this server yet. An admin can turn them on (Settings, Health)."}
+      </p>
+      <InfraDetails label="Details for admins" className="mt-2">
+        <p className="break-words font-mono text-xs">{reason}</p>
+      </InfraDetails>
+    </Callout>
+  );
+}
 
 interface AllowListControlProps {
   project: string;
@@ -62,10 +80,10 @@ export function AllowListControl({ project, service, envName, list, canWrite }: 
           ? "Off. Any address can connect. The Authorization header is left alone, so APIs keep working."
           : list.applied
             ? "On. Other addresses get a 403."
-            : "Saved, but the ingress doesn't have the rule yet. If this lasts, the operator is older than the server."
+            : "Saved, but it isn't enforced yet. If this lasts, ask an admin to update kuso."
       }
     >
-      {reason && (list.enabled || !usable) && <Callout tone={list.enabled ? "warning" : "info"}>{reason}</Callout>}
+      {reason && (list.enabled || !usable) && <Unavailable reason={reason} warning={list.enabled} />}
       {canWrite && (usable || list.enabled) ? (
         <>
           <textarea
@@ -81,12 +99,16 @@ export function AllowListControl({ project, service, envName, list, canWrite }: 
           <p className="text-xs text-[var(--text-secondary)]">{error ?? "One address or CIDR range per line."}</p>
           <SwitchField
             label="Clients come through a proxy"
-            hint={list.proxyReason ?? "The address is the one the proxy reports. Clients that skip the proxy are refused."}
+            hint={
+              list.proxyReason
+                ? "Not available on this server yet."
+                : "The address is the one the proxy reports. Clients that skip the proxy are refused."
+            }
             on={behindProxy}
             onChange={setBehindProxy}
             disabled={!!list.proxyReason && !behindProxy}
           />
-          {!behindProxy && list.directReason && !list.proxyReason && <Callout>{list.directReason}</Callout>}
+          {!behindProxy && list.directReason && !list.proxyReason && <Unavailable reason={list.directReason} />}
           <div className="flex gap-2">
             <Button
               type="button"

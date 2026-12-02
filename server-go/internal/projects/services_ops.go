@@ -585,6 +585,9 @@ func (s *Service) AddService(ctx context.Context, project string, req CreateServ
 		sleep.NonProduction = req.Sleep.NonProduction
 		sleep.ServeStale = req.Sleep.ServeStale
 	}
+	if err := validateSleepScale(sleep, scale); err != nil {
+		return nil, err
+	}
 
 	// Cascade-delete the service CR when the project is deleted — but
 	// ONLY when the child lands in the same namespace as the project CR.
@@ -2482,6 +2485,19 @@ func effectiveScaleMin(svc *kube.KusoService) int {
 	return min
 }
 
+// validateSleepScale refuses production sleep (scale to zero when idle)
+// next to a floor of two or more always-on replicas: the two settings
+// contradict each other and the UI could not say which one wins.
+func validateSleepScale(sleep *kube.KusoServiceSleep, scale *kube.KusoScaleSpec) error {
+	if sleep == nil || !sleep.Enabled || scale == nil {
+		return nil
+	}
+	if min := scale.MinValue(); min >= 2 {
+		return fmt.Errorf("%w: sleep can't be on while scale.min is %d (that many replicas must always run); set min to 1 or turn sleep off", ErrInvalid, min)
+	}
+	return nil
+}
+
 // intPtr is the obvious helper for int → *int. Used so JSON marshal
 // emits zero values (omitempty drops bare 0).
 func intPtr(v int) *int { return &v }
@@ -3007,6 +3023,7 @@ func (s *Service) PatchService(ctx context.Context, project, service string, req
 		// (the old default) keep working; only a patch that creates the
 		// conflict is refused, so unrelated scale edits don't start failing.
 		volumeScaleWasOK := ValidateVolumeScale(svc.Spec.Volumes, svc.Spec.Scale) == nil
+		sleepScaleWasOK := validateSleepScale(svc.Spec.Sleep, svc.Spec.Scale) == nil
 		scaleChanged := false
 		if req.Scale != nil {
 			if svc.Spec.Scale == nil {
@@ -3077,6 +3094,11 @@ func (s *Service) PatchService(ctx context.Context, project, service string, req
 					// env.spec.replicaCount.
 					scaleChanged = true
 				}
+			}
+		}
+		if (req.Scale != nil || req.Sleep != nil) && sleepScaleWasOK {
+			if err := validateSleepScale(svc.Spec.Sleep, svc.Spec.Scale); err != nil {
+				return err
 			}
 		}
 		volumesChanged := false

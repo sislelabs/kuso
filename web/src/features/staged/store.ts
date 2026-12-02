@@ -3,7 +3,8 @@ import type { StagedEnv, StagedHealthcheckTest, StagedProject, StagedService, St
 
 // A module-level store, so staged edits outlive the panel, the overlay
 // and the full-page shell, and every view of a service reads the same
-// set. Mirrored to sessionStorage (this tab only) so a reload keeps them.
+// set. Mirrored to sessionStorage (this tab only) so a reload keeps them,
+// and to the server (sync.ts) so a closed tab and teammates do too.
 
 const STORAGE_KEY = "kuso.staged.v1";
 // Write-only credential: never persisted, even per tab.
@@ -94,6 +95,7 @@ export function markSending(project: string, service: string, on: boolean) {
   if (on) sending.add(`${project}/${service}`);
   else sending.delete(`${project}/${service}`);
   persist();
+  for (const l of listeners) l();
 }
 
 function isEmptyService(s: StagedService): boolean {
@@ -123,6 +125,21 @@ function commit(project: string, service: string, fn: (prev: StagedService) => S
 function subscribe(fn: () => void) {
   listeners.add(fn);
   return () => listeners.delete(fn);
+}
+
+export const subscribeStaged = subscribe;
+
+export function isSending(project: string, service: string): boolean {
+  return sending.has(`${project}/${service}`);
+}
+
+// adoptStagedService takes in edits saved elsewhere (the server copy from
+// another tab or a teammate), unless this tab already has its own.
+export function adoptStagedService(project: string, service: string, data: StagedService): boolean {
+  hydrate();
+  if (state[project]?.[service] || isEmptyService(data)) return false;
+  commit(project, service, () => ({ env: data.env, settings: data.settings, healthcheckTest: data.healthcheckTest }));
+  return true;
 }
 
 export function getStagedState(): StagedState {
@@ -233,7 +250,15 @@ export function discardProject(project: string) {
 // resetStaged drops every staged edit, in memory and in storage. Called
 // when the signed-in identity changes so one user's edits can't be
 // applied under the next user's session.
+const resetHooks = new Set<() => void>();
+
+// onStagedReset runs `fn` whenever resetStaged drops everything.
+export function onStagedReset(fn: () => void) {
+  resetHooks.add(fn);
+}
+
 export function resetStaged() {
+  for (const fn of resetHooks) fn();
   state = EMPTY;
   hydrated = true;
   if (typeof window !== "undefined") {

@@ -44,8 +44,8 @@ func TestDeriveEnvState(t *testing.T) {
 		{"degraded partial ready", mod(func(in *envStateInput) { in.Ready = 1 }), stateDegraded, "1/2"},
 		{"crashlooping", mod(func(in *envStateInput) {
 			in.CrashLooping = true
-			in.CrashDetail = `container "app" in CrashLoopBackOff (7 restarts)`
-		}), stateCrashLooping, "CrashLoopBackOff"},
+			in.CrashDetail = "crashes on start, exit code 1 (restarted 7 times)"
+		}), stateCrashLooping, "crashes on start"},
 		{"deploying zero ready", mod(func(in *envStateInput) { in.Ready = 0 }), stateDeploying, "rollout in progress"},
 		{"stuck unschedulable, nothing serving", mod(func(in *envStateInput) {
 			in.Ready = 0
@@ -212,6 +212,12 @@ func TestCrashLoopSignal(t *testing.T) {
 			}
 			if got && detail == "" {
 				t.Fatalf("positive signal must carry a detail string")
+			}
+			// The detail is the status line people read: no kubelet terms.
+			for _, raw := range []string{"CrashLoopBackOff", "container", "pod"} {
+				if strings.Contains(detail, raw) {
+					t.Errorf("detail %q uses the raw term %q", detail, raw)
+				}
 			}
 		})
 	}

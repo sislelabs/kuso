@@ -174,7 +174,7 @@ export function RevisionRow({
                   {" "}(<span className="font-mono">{revision.summary}</span>)
                 </>
               ) : null}
-              . Other settings keep their current values. Pods restart if one of them needs it.
+              . Other settings keep their current values. The service restarts if one of them needs it.
             </span>
             <SettingMoves revision={revision} undo={undoable} />
             </>
@@ -265,7 +265,7 @@ function UndoPlan({
           </li>
         ))}
       </ul>
-      <p>{oneEnv ? "This environment's pods restart once." : "The service's pods restart once, in every environment it runs in."}</p>
+      <p>{oneEnv ? "This environment restarts once." : "The service restarts once, in every environment it runs in."}</p>
     </div>
   );
 }

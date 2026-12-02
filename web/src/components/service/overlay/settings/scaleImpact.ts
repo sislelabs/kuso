@@ -30,15 +30,31 @@ export function parseMemory(q: string): number | null {
   return Number(m[1]) * MEM_UNITS[m[2] ?? ""];
 }
 
+// formatCPU and formatMemory are for people, not kubectl: "0.1 core",
+// "1.5 cores", "256 MB", "2 GB".
+// formatCPU and formatMemory are for people, not kubectl: "0.1 core",
+// "1.5 cores", "256 MB", "2 GB".
 export function formatCPU(cores: number): string {
-  if (cores < 1) return `${Math.round(cores * 1000)}m`;
-  return `${Number(cores.toFixed(2))}`;
+  const v = Number(cores.toFixed(cores < 1 ? 2 : 1));
+  return `${v} ${v <= 1 ? "core" : "cores"}`;
 }
 
 export function formatMemory(bytes: number): string {
   const gi = bytes / 1024 ** 3;
-  if (gi >= 1) return `${Number(gi.toFixed(2))}Gi`;
-  return `${Math.round(bytes / 1024 ** 2)}Mi`;
+  if (gi >= 1) return `${Number(gi.toFixed(1))} GB`;
+  return `${Math.round(bytes / 1024 ** 2)} MB`;
+}
+
+// plainCPU / plainMemory render a Kubernetes quantity ("100m", "256Mi")
+// in those words; anything unparseable comes back as typed.
+export function plainCPU(q: string): string {
+  const n = parseCPU(q);
+  return n === null ? q : formatCPU(n);
+}
+
+export function plainMemory(q: string): string {
+  const n = parseMemory(q);
+  return n === null ? q : formatMemory(n);
 }
 
 export interface ScaleImpact {
