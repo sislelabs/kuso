@@ -25,6 +25,12 @@ Use it in one of two ways:
                  Settings -> Webhooks, content type application/json, "Just
                  the push event"). kuso builds pushes to a branch one of the
                  service's environments deploys and ignores everything else.
+  PR previews    GitLab, Gitea and Forgejo: also send merge request / pull
+                 request events and set the webhook's secret token (GitLab)
+                 or secret (Gitea, Forgejo) to the last segment of the URL.
+                 With the project's previews on, each request gets a
+                 preview, statuses and a comment, posted with the service's
+                 stored repo token (needs API access, not a deploy token).
   CI or script   curl -X POST <url>            build the default branch
                  curl -X POST '<url>?ref=<40-char sha>'
   Prebuilt image curl -X POST '<url>?tag=v1.4.2&env=staging'
