@@ -902,10 +902,13 @@ func (s *Service) ApplyServingRevert(ctx context.Context, project, service, envN
 // GuardRevert takes an environment back to the version that served before
 // its current one, for the deploy check's guard. It is refused when the
 // environment no longer runs image (someone deployed since the verdict).
-func (s *Service) GuardRevert(ctx context.Context, project, service, envName, image string) (*ServingRevert, error) {
-	cur, err := s.ResolveDeployEnv(ctx, project, service, envName)
+func (s *Service) GuardRevert(ctx context.Context, project, ns, envCR, image string) (*ServingRevert, error) {
+	cur, err := s.Kube.GetKusoEnvironment(ctx, ns, envCR)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("get env: %w", err)
+	}
+	if !envOwnedByProject(cur, project) {
+		return nil, fmt.Errorf("%w: environment %s", ErrNotFound, envCR)
 	}
 	if cur.Spec.Image == nil || cur.Spec.Image.TagRef() != image {
 		return nil, fmt.Errorf("%w: the environment no longer runs %s", ErrConflict, image)

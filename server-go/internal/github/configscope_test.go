@@ -250,6 +250,7 @@ var scopeCases = map[string]struct {
 	"platformApiEgress":    {web: scopeWeb + "    platformApiEgress: true\n"},
 	"waitForCI":            {web: scopeWeb + "    waitForCI: true\n"},
 	"uptime":               {web: scopeWeb + "    uptime: {path: /healthz}\n"},
+	"verify":               {web: scopeWeb + "    verify: {guard: true, checks: [{path: /}]}\n"},
 	"requestLimits":        {web: scopeWeb + "    requestLimits: {ratePerSecond: 5}\n"},
 	"command":              {web: scopeWeb + "    command: [sh, -c, env]\n"},
 	"domains":              {web: strings.Replace(scopeWeb, "domains: [{host: app.example.com}]", "domains: []", 1)},

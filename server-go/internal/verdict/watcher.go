@@ -29,6 +29,9 @@ const (
 	sampleLimit = 50000
 	retention   = 90 * 24 * time.Hour
 	tickBudget  = 12 * time.Second
+	// staleRollout: a first-seen rollout older than its window plus this
+	// is a baseline, not a deploy to judge.
+	staleRollout = 5 * time.Minute
 )
 
 // Guard outcomes stored on a verdict. Wire strings: add, never rename.
@@ -55,6 +58,8 @@ type Env struct {
 	Group      string
 	Preview    bool
 	PRNumber   int
+	// Host is the public host, "" for none.
+	Host       string
 	Worker     bool
 	Build      string
 	Image      string
@@ -229,8 +234,9 @@ func (w *Watcher) start(ctx context.Context, e Env, prev db.DeployVerdict, seen 
 		if prev.Guard == GuardReverted && e.Image == prev.PreviousImage {
 			v.Guard, v.GuardDetail = GuardIsRevert, "the guard went back to this version after "+label(prev.Build, prev.Image)+" regressed"
 		}
-	} else {
-		// Nothing to compare the first rollout kuso sees with.
+	} else if now.Sub(since) > e.Verify.WatchWindow()+staleRollout {
+		// A rollout that finished long before kuso first saw the env (the
+		// upgrade that brought deploy checks): recorded, not judged.
 		v.State = StateBaseline
 	}
 	inserted, err := w.DB.InsertDeployVerdict(ctx, &v)

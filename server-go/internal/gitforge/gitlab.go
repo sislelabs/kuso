@@ -304,6 +304,40 @@ func (g *GitLab) PostComment(ctx context.Context, body string) error {
 	return nil
 }
 
+// UpsertComment keeps one note on merge request number: the first that
+// contains marker is edited to body, else body is added.
+func (g *GitLab) UpsertComment(ctx context.Context, number int, marker, body string) error {
+	for page := 1; page <= maxListPages; page++ {
+		var notes []struct {
+			ID   int64  `json:"id"`
+			Body string `json:"body"`
+		}
+		hdr, err := call(ctx, "GET", g.api(fmt.Sprintf("/merge_requests/%d/notes?per_page=100&page=%d&sort=asc", number, page)), g.auth(), nil, &notes)
+		if err != nil {
+			return fmt.Errorf("gitlab: notes of !%d: %w", number, err)
+		}
+		for _, n := range notes {
+			if !strings.Contains(n.Body, marker) {
+				continue
+			}
+			if n.Body == body {
+				return nil
+			}
+			if _, err := call(ctx, "PUT", g.api(fmt.Sprintf("/merge_requests/%d/notes/%d", number, n.ID)), g.auth(), map[string]string{"body": body}, nil); err != nil {
+				return fmt.Errorf("gitlab: edit note on !%d: %w", number, err)
+			}
+			return nil
+		}
+		if hdr.Get("X-Next-Page") == "" {
+			break
+		}
+	}
+	if _, err := call(ctx, "POST", g.api(fmt.Sprintf("/merge_requests/%d/notes", number)), g.auth(), map[string]string{"body": body}, nil); err != nil {
+		return fmt.Errorf("gitlab: comment on !%d: %w", number, err)
+	}
+	return nil
+}
+
 // CIVerdict aggregates the commit's jobs and external statuses, skipping
 // the ones under the kuso/ prefix (kuso's own).
 func (g *GitLab) CIVerdict(ctx context.Context, sha string) (github.CIVerdict, error) {

@@ -76,6 +76,7 @@ func EnvOf(e *kube.KusoEnvironment, svc *kube.KusoService, servingSince time.Tim
 	if e.Spec.PullRequest != nil {
 		out.PRNumber = e.Spec.PullRequest.Number
 	}
+	out.Host = e.Spec.Host
 	if t, err := time.Parse(time.RFC3339Nano, e.Annotations[kube.AnnPromotedAt]); err == nil {
 		out.PromotedAt = t
 	}
