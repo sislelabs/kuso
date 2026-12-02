@@ -107,7 +107,7 @@ export function PitrSection({ project, addon, canWrite }: { project: string; add
               <span id="pitr-label">Archive every change to S3</span>
             </div>
             <p id="pitr-cost" className="text-xs text-[var(--text-tertiary)]">
-              Adds one small pod, a 2 GiB volume, and bucket space for daily base backups plus WAL. The database is not
+              Adds one small helper process, a 2 GiB volume, and bucket space for daily base backups plus WAL. The database is not
               restarted.
             </p>
           </div>

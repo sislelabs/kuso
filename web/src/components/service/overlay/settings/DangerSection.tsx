@@ -329,7 +329,7 @@ function DeleteEnvBlock({
         title={`Delete ${service} from ${env.group}?`}
         body={
           <p>
-            Its pods, environment-scoped variables, volumes and any addon copies made for this environment are deleted
+            Its running instances, environment-scoped variables, volumes and any database copies made for this environment are deleted
             with their data. Production is not touched.
           </p>
         }

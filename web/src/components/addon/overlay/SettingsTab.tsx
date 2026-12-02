@@ -514,14 +514,14 @@ function ConfigurationSection({
             </label>
             {requireTLS !== initial.requireTLS && (
               <p className="mt-1.5 pl-5 text-xs leading-relaxed text-[var(--warning)]">
-                The DB pod restarts {requireTLS ? "serving" : "without"} TLS and the
-                conn secret re-renders with the new sslmode — but services keep the
-                OLD value until their pods restart. Redeploy or restart every
+                The database restarts {requireTLS ? "serving" : "without"} TLS and its
+                connection URL gets the new sslmode, but services keep the
+                OLD value until they restart. Redeploy or restart every
                 subscribed service after saving.
               </p>
             )}
             <p className="mt-1.5 pl-5 text-xs leading-relaxed text-[var(--text-tertiary)]">
-              Data is untouched (pod template + conn secret only). Go/pgx and libpq
+              Data is untouched (only the server process and its connection URL change). Go/pgx and libpq
               accept the self-signed cert under require; default node-postgres
               rejects it.
             </p>
@@ -674,8 +674,8 @@ function ExternalSummarySection({
 
       <div className="flex items-center gap-3">
         <p className="flex-1 text-xs text-[var(--text-secondary)]">
-          Rotated the password upstream? Re-mirror the credentials so new pods
-          get them.
+          Rotated the password upstream? Re-mirror the credentials so services
+          get them on their next restart.
         </p>
         <Button variant="outline" size="sm" disabled={resync.isPending} onClick={() => resync.mutate()}>
           <RefreshCw className="h-3.5 w-3.5" />
@@ -1202,7 +1202,7 @@ function PublicTCPSection({
           </div>
           <p className="text-hint">
             Empty accepts any source. Matched against the client address
-            Traefik sees.
+            kuso sees.
           </p>
         </div>
         {enabled ? (

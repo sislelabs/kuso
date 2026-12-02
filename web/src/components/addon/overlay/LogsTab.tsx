@@ -50,7 +50,7 @@ export function LogsTab({ project, addon }: { project: string; addon: string }) 
         ) : logs.isError ? (
           <QueryErrorState what="addon logs" error={logs.error} onRetry={() => void logs.refetch()} />
         ) : logs.data.length === 0 ? (
-          <p className="text-xs text-[var(--text-secondary)]">No pod has started yet, so there is nothing to read. The events below say why.</p>
+          <p className="text-xs text-[var(--text-secondary)]">Nothing has started yet, so there is nothing to read. The events below say why.</p>
         ) : (
           logs.data.map((l) => <LogBlock key={`${l.pod}/${l.container}/${l.previous ? "p" : "c"}`} log={l} />)
         )}
@@ -206,7 +206,7 @@ export function RestartAddonButton({ project, addon }: { project: string; addon:
         title={`Restart ${addon}?`}
         destructive={false}
         confirmLabel="Restart"
-        body="Pods that aren't ready are replaced; if all are ready, they restart one at a time. Clients lose their connections meanwhile. The data volume stays."
+        body="Instances that aren't ready are replaced; if all are ready, they restart one at a time. Clients lose their connections meanwhile. The data volume stays."
         pending={restart.isPending}
         onCancel={() => setConfirm(false)}
         onConfirm={() =>

@@ -1765,7 +1765,7 @@ export function EnvVarsEditor({
       <ConfirmDialog
         open={pendingUnsub != null}
         title={`Remove ${pendingUnsub ?? ""} from this service?`}
-        body="The service stops receiving this shared secret. The running pod keeps it until its next restart or deploy."
+        body="The service stops receiving this shared secret. The running version keeps it until its next restart or deploy."
         confirmLabel="Remove"
         pending={subscriptionSaving}
         onCancel={() => setPendingUnsub(null)}
