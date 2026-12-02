@@ -59,6 +59,20 @@ type planResult struct {
 	// ExecChanges are planned changes that pick code run with the
 	// service's secrets; applying them takes the project admin role.
 	ExecChanges []execChange `json:"execChanges,omitempty"`
+	// Cost is the monthly estimate change ("+€6.40/mo"). Absent on older
+	// servers.
+	Cost *planCost `json:"cost,omitempty"`
+}
+
+type planCost struct {
+	Lines []struct {
+		Resource string `json:"resource"`
+		Delta    string `json:"delta"`
+	} `json:"lines"`
+	After struct {
+		Text string `json:"text"`
+	} `json:"after"`
+	Delta string `json:"delta,omitempty"`
 }
 
 type resourceChange struct {
@@ -142,6 +156,12 @@ func writePlanSections(b *strings.Builder, p planResult) {
 	}
 	for _, e := range p.ExecChanges {
 		fmt.Fprintf(b, "  ! needs the project admin role (runs code with the service's secrets): %s %s\n", e.Resource, strings.Join(e.Fields, ", "))
+	}
+	if c := p.Cost; c != nil && c.Delta != "" {
+		for _, l := range c.Lines {
+			fmt.Fprintf(b, "  cost %s: %s\n", l.Resource, l.Delta)
+		}
+		fmt.Fprintf(b, "  cost total: %s (production then %s, estimate from reserved resources)\n", c.Delta, c.After.Text)
 	}
 }
 
