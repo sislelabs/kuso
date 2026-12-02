@@ -52,6 +52,56 @@ type Gate struct {
 
 	// checked is when a run's addon was last asked about.
 	checked map[types.UID]time.Time
+	// jobs replaces the cache in tests.
+	jobs func() ([]*batchv1.Job, bool)
+	// sent is what this gate patched that the cache may not show yet.
+	sent map[string]sentPatch
+}
+
+type sentPatch struct {
+	suspend bool
+	at      time.Time
+}
+
+// sentFor bounds how long a patch outranks the cache: a watch that lags
+// longer has bigger problems, and somebody else may have changed the Job.
+const sentFor = 30 * time.Second
+
+func jobKey(j *batchv1.Job) string { return j.Namespace + "/" + j.Name + "/" + string(j.UID) }
+
+// withSent shows each Job as this gate last patched it until the cache
+// catches up, so a run resumed one tick ago counts as running.
+func (g *Gate) withSent(jobs []*batchv1.Job, now time.Time) []*batchv1.Job {
+	maps.DeleteFunc(g.sent, func(_ string, p sentPatch) bool { return now.Sub(p.at) > sentFor })
+	if len(g.sent) == 0 {
+		return jobs
+	}
+	out := make([]*batchv1.Job, len(jobs))
+	for i, j := range jobs {
+		out[i] = j
+		p, ok := g.sent[jobKey(j)]
+		if !ok {
+			continue
+		}
+		if (j.Spec.Suspend != nil && *j.Spec.Suspend) == p.suspend {
+			delete(g.sent, jobKey(j))
+			continue
+		}
+		c := j.DeepCopy()
+		c.Spec.Suspend = &p.suspend
+		if p.suspend {
+			if c.Annotations == nil {
+				c.Annotations = map[string]string{}
+			}
+			c.Annotations[AnnQueued] = now.UTC().Format(time.RFC3339)
+		} else {
+			delete(c.Annotations, AnnQueued)
+			// It had its turn: see resumed.
+			c.Status.Conditions = append(c.Status.Conditions, batchv1.JobCondition{Type: batchv1.JobSuspended, Status: "False"})
+		}
+		out[i] = c
+	}
+	return out
 }
 
 func (g *Gate) Run(ctx context.Context) {
@@ -72,17 +122,22 @@ func (g *Gate) sweep(ctx context.Context, now time.Time) {
 	if err != nil {
 		return
 	}
-	jobs, ok := g.Kube.Cache.ListJobs("", sel)
+	list := g.jobs
+	if list == nil {
+		list = func() ([]*batchv1.Job, bool) { return g.Kube.Cache.ListJobs("", sel) }
+	}
+	jobs, ok := list()
 	if !ok {
 		return
 	}
 	maps.DeleteFunc(g.checked, func(_ types.UID, at time.Time) bool { return now.Sub(at) > time.Hour })
+	jobs = g.withSent(jobs, now)
 	suspend, resume := plan(jobs, g.Limit, now, func(j *batchv1.Job) bool { return g.busy(ctx, j, now) })
 	for _, j := range suspend {
-		g.patch(ctx, j, fmt.Sprintf(`{"metadata":{"annotations":{%q:%q}},"spec":{"suspend":true}}`, AnnQueued, now.UTC().Format(time.RFC3339)))
+		g.patch(ctx, j, true, now, fmt.Sprintf(`{"metadata":{"annotations":{%q:%q}},"spec":{"suspend":true}}`, AnnQueued, now.UTC().Format(time.RFC3339)))
 	}
 	for _, j := range resume {
-		g.patch(ctx, j, fmt.Sprintf(`{"metadata":{"annotations":{%q:null}},"spec":{"suspend":false}}`, AnnQueued))
+		g.patch(ctx, j, false, now, fmt.Sprintf(`{"metadata":{"annotations":{%q:null}},"spec":{"suspend":false}}`, AnnQueued))
 	}
 }
 
@@ -121,12 +176,17 @@ func (g *Gate) busy(ctx context.Context, j *batchv1.Job, now time.Time) bool {
 	return err != nil
 }
 
-func (g *Gate) patch(ctx context.Context, j *batchv1.Job, body string) {
+func (g *Gate) patch(ctx context.Context, j *batchv1.Job, suspend bool, now time.Time, body string) {
 	pctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if _, err := g.Kube.Clientset.BatchV1().Jobs(j.Namespace).Patch(pctx, j.Name, types.MergePatchType, []byte(body), metav1.PatchOptions{}); err != nil {
 		g.Logger.Warn("backup gate", "job", j.Namespace+"/"+j.Name, "err", err)
+		return
 	}
+	if g.sent == nil {
+		g.sent = map[string]sentPatch{}
+	}
+	g.sent[jobKey(j)] = sentPatch{suspend: suspend, at: now}
 }
 
 // plan decides which Jobs to suspend and which to resume. Runs somebody asked

@@ -121,6 +121,38 @@ func TestGateQueuesTheStormAndDrainsIt(t *testing.T) {
 	}
 }
 
+// C-3: the cache still shows a run the gate just resumed as queued. A run
+// that starts meanwhile must be counted against the resumed one, not run too.
+func TestGateCountsWhatItResumedBeforeTheCacheSeesIt(t *testing.T) {
+	now := time.Now()
+	yes := true
+	var cached []*batchv1.Job
+	for i := range 4 {
+		j := backupJob(fmt.Sprintf("r%d", i), now.Add(-time.Hour))
+		j.Status.StartTime = &metav1.Time{Time: now.Add(-time.Hour)}
+		cached = append(cached, j)
+	}
+	q := backupJob("q", now.Add(-time.Minute))
+	q.Spec.Suspend = &yes
+	q.Annotations = map[string]string{AnnQueued: "x"}
+	cached = append(cached, q)
+	late := backupJob("late", now)
+	cs := kubefake.NewSimpleClientset(q, late)
+	g := &Gate{Kube: &kube.Client{Clientset: cs}, Limit: 5, Logger: slog.New(slog.DiscardHandler),
+		jobs: func() ([]*batchv1.Job, bool) { return cached, true }}
+	g.sweep(t.Context(), now)
+	got, err := cs.BatchV1().Jobs(q.Namespace).Get(t.Context(), "q", metav1.GetOptions{})
+	if err != nil || *got.Spec.Suspend {
+		t.Fatalf("q not resumed: %v", err)
+	}
+	cached = append(cached, late)
+	g.sweep(t.Context(), now.Add(tick))
+	got, err = cs.BatchV1().Jobs(late.Namespace).Get(t.Context(), "late", metav1.GetOptions{})
+	if err != nil || got.Spec.Suspend == nil || !*got.Spec.Suspend {
+		t.Errorf("a sixth run started while the resumed one was not yet in the cache")
+	}
+}
+
 func TestGateOffResumesWhatItQueued(t *testing.T) {
 	yes := true
 	q := backupJob("q", time.Now())
