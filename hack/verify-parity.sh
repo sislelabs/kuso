@@ -134,6 +134,7 @@ verb_specs=(
   "env-group|create delete list"
   "project grant|add list remove"
   "run|cancel delete"
+  "sandbox|create list exec cp logs extend delete"
   "addon|add"
   "cron|add delete"
   "domain|add remove"
