@@ -1089,6 +1089,10 @@ spec:
                   export RCLONE_CONFIG_DST_ACCESS_KEY_ID="${AWS_ACCESS_KEY_ID}"
                   export RCLONE_CONFIG_DST_SECRET_ACCESS_KEY="${AWS_SECRET_ACCESS_KEY}"
                   export RCLONE_CONFIG_DST_REGION="${AWS_DEFAULT_REGION:-us-east-1}"
+                  # Keys byte for byte: rclone's default encoding reads a key
+                  # with U+201B (its escape character) as another name, which
+                  # is then "not found" and failed the whole snapshot.
+                  export RCLONE_CONFIG_SRC_ENCODING=Raw RCLONE_CONFIG_DST_ENCODING=Raw
                   # Encrypt like the DB dumps when the addon has a backup key
                   # (BLOB-6): an rclone crypt remote over the snapshot root.
                   # File contents are encrypted; names stay readable (plus a

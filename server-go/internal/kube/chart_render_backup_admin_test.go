@@ -1,10 +1,13 @@
 package kube
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"kuso/server/internal/backup"
 )
 
 type renderedCronJob struct {
@@ -67,6 +70,27 @@ func backupJobEnv(t *testing.T, out string) map[string]string {
 	}
 	t.Fatalf("no backup CronJob rendered:\n%s", out)
 	return nil
+}
+
+// L-1: every rclone S3 remote of the bucket snapshot and its restore keeps
+// keys byte for byte; the default encoding turned a key with U+201B into
+// another name and failed the whole snapshot.
+func TestS3Snapshot_RcloneRemotesRaw(t *testing.T) {
+	remote := regexp.MustCompile(`RCLONE_CONFIG_([A-Z0-9]+)_TYPE=s3`)
+	for name, script := range map[string]string{
+		"backup":  renderedCronJobScript(t, "s3"),
+		"restore": backup.S3SnapshotRestoreScript,
+	} {
+		ms := remote.FindAllStringSubmatch(script, -1)
+		if len(ms) == 0 {
+			t.Fatalf("%s: no rclone s3 remote", name)
+		}
+		for _, m := range ms {
+			if !regexp.MustCompile(`RCLONE_CONFIG_` + m[1] + `_ENCODING=Raw\b`).MatchString(script) {
+				t.Errorf("%s: remote %s keeps rclone's default name encoding", name, strings.ToLower(m[1]))
+			}
+		}
+	}
 }
 
 // D-3/D-4: a new mysql lets its app user create triggers with binary logging
