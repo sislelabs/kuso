@@ -810,6 +810,14 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 - `kuso remote delete [name]`: Remove an instance from the local config
 - `kuso remote select [name]`: Switch the active kuso instance
 
+### request
+
+- `kuso request`: Production changes waiting for a project admin
+- `kuso request approve <id>`: Make the requested change, as you
+- `kuso request list`: List your requests and those you can decide
+- `kuso request reject <id>`: Turn a request down (or withdraw your own)
+- `kuso request show <id>`: Show a request: what it changes, who asked and why
+
 ### requests
 
 - `kuso requests <project> [service]`: Show the HTTP requests a service answered (errors, slow ones and a sample of the rest)
@@ -965,6 +973,13 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 - `kuso token create`: Create a new API token. Prints the token ONCE — save it.
 - `kuso token list`: List your API tokens (without the token values)
 - `kuso token revoke <id>`: Revoke an API token
+
+### trash
+
+- `kuso trash`: Deleted services, environments, addons and projects, kept for a while
+- `kuso trash list [project]`: List what is in the recycle bin
+- `kuso trash purge <project> <kind/name | id>`: Delete something in the recycle bin for good, now
+- `kuso trash restore <project> <kind/name | id>`: Bring something back from the recycle bin
 
 ### upgrade
 

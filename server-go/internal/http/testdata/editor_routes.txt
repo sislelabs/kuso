@@ -28,6 +28,7 @@ PATCH /api/projects/{project}
 PATCH /api/projects/{project}/addons/{addon}
 PATCH /api/projects/{project}/crons/{name}
 PATCH /api/projects/{project}/env-groups/{name}/services/{service}/branch
+PATCH /api/projects/{project}/services/{service}/envs/{env}/overrides
 POST /api/projects/{project}/addons
 POST /api/projects/{project}/addons/{addon}/backups/drill
 POST /api/projects/{project}/addons/{addon}/backups/restore

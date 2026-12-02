@@ -24,12 +24,15 @@ func TestEverySpecFieldIsClassified(t *testing.T) {
 			"Image EnvVars EnvFromSecrets PublicEnv Files Volumes Command Release",
 			// Branch: NewEnvExecFields and EnvGroupBranchExecFields.
 			// PendingImage: only the build poller writes it.
-			"Project Service Kind EnvScope DisableServiceLinks EphemeralStorageLimit BasicAuthSecret BasicAuthMarker IPAllowList Maintenance Branch PullRequest TTL PendingImage Port Healthcheck TCPLiveness ReplicaCount Autoscaling RequestLimits SpreadPolicy Sleep AutoSleep Host AdditionalHosts TLSHosts WildcardDomains DomainRoutes Internal PrivateEgress PlatformAPIEgress Stopped TLSEnabled ClusterIssuer IngressClassName EnvOverrides SharedEnvKeys SubscribedAddons SecretsRev ServiceConfig Resources SecurityContext Placement Runtime SnapshotBeforeDeploy MinReadySeconds RevisionHistoryLimit ActivatorBypass"},
+			// Overrides names pinned fields; their values are judged as
+			// themselves. WorkloadLabels pins the service and env-kind pod
+			// labels, which no network policy selects on.
+			"Project Service Kind EnvScope DisableServiceLinks EphemeralStorageLimit BasicAuthSecret BasicAuthMarker IPAllowList Maintenance Branch PullRequest TTL PendingImage Port Healthcheck TCPLiveness ReplicaCount Autoscaling RequestLimits SpreadPolicy Sleep AutoSleep Host AdditionalHosts TLSHosts WildcardDomains DomainRoutes Internal PrivateEgress PlatformAPIEgress Stopped TLSEnabled ClusterIssuer IngressClassName EnvOverrides SharedEnvKeys SubscribedAddons SecretsRev ServiceConfig Resources SecurityContext Placement Runtime SnapshotBeforeDeploy MinReadySeconds RevisionHistoryLimit ActivatorBypass Overrides WorkloadLabels"},
 		{kube.KusoAddonSpec{},
 			"PasswordSecret External UseInstanceAddon Pooler Backup",
 			// PublicTCP and Backup's bucket are for instance admins;
 			// RestoreFrom marks the copy for addonTunnels.
-			"Project Kind Version Size HA SingleNode StorageSize Resources Database Placement PodHardening EnvScope AppRole PublicTCP WebUI TLS ImagePin Variant ProjectNetworkPolicy RestoreFrom"},
+			"Project Kind Version Size HA SingleNode StorageSize Resources Database Placement PodHardening EnvScope AppRole PublicTCP WebUI TLS ImagePin Variant ProjectNetworkPolicy RestoreFrom Stopped"},
 		{kube.KusoCronSpec{},
 			"Command Image Service EnvFromSecrets Env",
 			"Project Kind URL Schedule Suspend ConcurrencyPolicy SuccessfulJobsHistoryLimit FailedJobsHistoryLimit ActiveDeadlineSeconds StartingDeadlineSeconds Resources PinImage Placement EnvScope DisplayName OnFailure PrivateEgress PlatformAPIEgress SecurityContext"},
