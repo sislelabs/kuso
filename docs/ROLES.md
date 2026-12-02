@@ -58,7 +58,9 @@ only when a project admin asks for them (`--allow-production-data`). See
 `skills/kuso/references/sandboxes.md`.
 
 A refusal answers 403 with the code `production_admin_required`, and names the
-command that makes the same change in another environment.
+command that makes the same change in another environment. When a request is
+refused partway, the services, environments, addons and Secrets it had already
+changed are put back.
 
 API tokens follow their owner: a `deploy` or `full` token of an editor has the
 editor's limits. Access limited to environments (`--env`) works the same way

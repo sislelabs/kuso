@@ -411,11 +411,5 @@ func (g *guard) productionSecret(ctx context.Context, ns string, sec *corev1.Sec
 }
 
 func (c *Caller) refuseProduction(project string) error {
-	r := &Refusal{Production: auth.ProductionRefusal(project, "kuso env-group create "+project+" staging")}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.refusal == nil {
-		c.refusal = r
-	}
-	return r
+	return c.refused(&Refusal{Production: auth.ProductionRefusal(project, "kuso env-group create "+project+" staging")})
 }
