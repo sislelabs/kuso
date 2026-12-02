@@ -4,9 +4,6 @@ import { useEffect, useRef } from "react";
 import { NESTED_SURFACE_SELECTOR } from "@/lib/escape-layer";
 import { singleKeyShortcutsOn } from "@/lib/shortcuts";
 
-const FOCUSABLE =
-  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
-
 const CHORD_TIMEOUT_MS = 1200;
 
 function isTypingTarget(el: EventTarget | null): boolean {
@@ -24,7 +21,6 @@ function isTypingTarget(el: EventTarget | null): boolean {
 
 // useOverlayKeyboard gives a slide-over dialog its keyboard model:
 //  - "g" then a letter jumps to a tab (chords map letter → action),
-//  - Tab / Shift+Tab stay inside the panel,
 //  - focus moves into the panel on open and, on close, back to the thing
 //    that opened it: the element carrying data-focus-key={restoreKey}
 //    (canvas node or list row, looked up fresh because the canvas
@@ -45,7 +41,8 @@ export function useOverlayKeyboard({
   // Single-key shortcuts (no "g" prefix), e.g. "o" opens the full page.
   keys?: Record<string, () => void>;
   restoreKey?: string;
-  // Dialog behaviour: move focus in on open, trap Tab, restore on close.
+  // Dialog behaviour: move focus in on open and restore it on close (the
+  // dialog around the panel traps Tab).
   // Off for the full-page workspace, which is a page, not a dialog.
   manageFocus?: boolean;
 }) {
@@ -89,24 +86,6 @@ export function useOverlayKeyboard({
         target === document.body ||
         panel.contains(target) ||
         (!manageFocus && !(target instanceof Element && target.closest(NESTED_SURFACE_SELECTOR)));
-
-      if (e.key === "Tab" && insideOrBody && manageFocus) {
-        const items = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
-          (el) => el.offsetParent !== null || el === document.activeElement,
-        );
-        if (items.length === 0) return;
-        const first = items[0];
-        const last = items[items.length - 1];
-        const activeEl = document.activeElement;
-        if (e.shiftKey && (activeEl === first || !panel.contains(activeEl))) {
-          e.preventDefault();
-          last.focus();
-        } else if (!e.shiftKey && (activeEl === last || !panel.contains(activeEl))) {
-          e.preventDefault();
-          first.focus();
-        }
-        return;
-      }
 
       if (!singleKeyShortcutsOn() || !insideOrBody || e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(e.target)) return;
       const key = e.key.toLowerCase();

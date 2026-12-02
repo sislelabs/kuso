@@ -150,3 +150,57 @@ test.describe("for a viewer", () => {
     });
   }
 });
+
+// Every modal surface: with it open, no number of Tab or Shift+Tab presses
+// may put focus on the page behind it.
+const MODALS: { name: string; route: string; width?: number; open?: (page: Page) => Promise<void> }[] = [
+  { name: "service peek", route: "/projects/shop?service=api" },
+  { name: "service peek at 1024", route: "/projects/shop?service=api", width: 1024 },
+  { name: "addon peek", route: "/projects/shop?addon=db" },
+  {
+    name: "cron editor",
+    route: "/projects/shop/services/api?tab=crons",
+    open: (page) => page.getByRole("button", { name: /^Edit cron/ }).first().click(),
+  },
+  { name: "project logs sheet", route: "/projects/shop", open: (page) => page.getByRole("button", { name: "Search logs" }).click() },
+  {
+    name: "confirm dialog",
+    route: "/projects/shop/services/api",
+    open: async (page) => {
+      await page.getByRole("button", { name: "More service actions" }).click();
+      await page.getByRole("button", { name: /^Restart/ }).click();
+    },
+  },
+  { name: "settings sheet", route: "/settings/config", width: 390, open: (page) => page.locator('main button[aria-haspopup="dialog"]:has(.lucide-chevrons-up-down)').click() },
+  { name: "alerts sheet", route: "/projects", width: 390, open: (page) => page.getByRole("navigation", { name: "Primary" }).getByRole("button", { name: /^Notifications/ }).click() },
+];
+
+test.describe("an open panel", () => {
+  for (const m of MODALS) {
+    test(`${m.name} keeps Tab and Shift+Tab inside`, async ({ page }) => {
+      await page.setViewportSize({ width: m.width ?? 1440, height: m.width && m.width < 500 ? 844 : 900 });
+      await mockApi(page);
+      await page.goto(m.route);
+      await settled(page);
+      await m.open?.(page);
+      const dialog = page.locator('[role="dialog"]').filter({ visible: true }).last();
+      await expect(dialog).toBeVisible();
+      await page.waitForTimeout(400);
+      for (const key of ["Shift+Tab", "Tab"]) {
+        const seen = new Set<string>();
+        for (let i = 0; i < 40; i++) {
+          await page.keyboard.press(key);
+          await page.waitForTimeout(50);
+          const at = await dialog.evaluate((d) => {
+            const a = document.activeElement;
+            const label = `${a?.tagName} ${(a?.getAttribute("aria-label") ?? a?.textContent ?? "").trim().slice(0, 40) || a?.outerHTML.slice(0, 80)}`;
+            return { inside: !!a && d.contains(a), label };
+          });
+          expect(at.inside, `${key} #${i + 1} reached ${at.label}`).toBe(true);
+          seen.add(at.label);
+        }
+        expect(seen.size, `${key} moves between controls`).toBeGreaterThan(1);
+      }
+    });
+  }
+});
