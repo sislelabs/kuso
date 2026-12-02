@@ -185,7 +185,7 @@ var EventCatalogue = []EventTypeInfo{
 	{EventDeployRolledBack, "Deploy rolled back", "build", ""},
 	{EventDeployVerified, "Deploy checked: healthy", "build", ""},
 	{EventDeployRegressed, "Deploy checked: regressed", "build", "@here"}, // production only; other envs are warn
-	{EventPodCrashed, "Pod crashed", "runtime", "@here"}, // production only; other envs are warn
+	{EventPodCrashed, "Pod crashed", "runtime", "@here"},                  // production only; other envs are warn
 	{EventPodRecovered, "Pod recovered", "runtime", ""},
 	{EventUptimeDown, "Service down", "runtime", "@here"},
 	{EventUptimeRecovered, "Service back up", "runtime", ""},

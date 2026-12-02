@@ -92,13 +92,13 @@ type getEnvResult struct {
 }
 
 type setSecretArgs struct {
-	Project string `json:"project"`
-	Service string `json:"service" jsonschema:"service short name"`
-	Key     string `json:"key" jsonschema:"secret key name"`
-	Value   string `json:"value,omitempty" jsonschema:"secret value (may be empty to set a present-but-blank key)"`
-	Env     string `json:"env,omitempty" jsonschema:"scope to one environment; empty = shared across all envs"`
-	Force   bool   `json:"force,omitempty" jsonschema:"bypass the shadow check when this would override a project-shared key of the same name"`
-	Confirm bool   `json:"confirm,omitempty" jsonschema:"must be true: it can overwrite an existing credential, and pods roll"`
+	Project  string `json:"project"`
+	Service  string `json:"service" jsonschema:"service short name"`
+	Key      string `json:"key" jsonschema:"secret key name"`
+	Value    string `json:"value,omitempty" jsonschema:"secret value (may be empty to set a present-but-blank key)"`
+	Env      string `json:"env,omitempty" jsonschema:"scope to one environment; empty = shared across all envs"`
+	Force    bool   `json:"force,omitempty" jsonschema:"bypass the shadow check when this would override a project-shared key of the same name"`
+	Confirm  bool   `json:"confirm,omitempty" jsonschema:"must be true: it can overwrite an existing credential, and pods roll"`
 	Generate string `json:"generate,omitempty" jsonschema:"server makes a random 32-char value instead" enum:"hex,base64,alnum,uuid"`
 }
 
