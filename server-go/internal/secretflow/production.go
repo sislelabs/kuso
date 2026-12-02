@@ -144,9 +144,9 @@ func (g *guard) takesProductionHost(ctx context.Context, gvr schema.GroupVersion
 }
 
 // readsProductionConn reports a write that gives another environment a
-// variable read from the Secret of an addon production uses, of the project's
-// own addons, or of an external one, which it didn't read before: subscribing
-// it to that addon is refused the same (ISO-R6-1).
+// variable read from, or a mount of, the Secret of an addon production uses,
+// of the project's own addons, or of an external one, which it didn't read
+// before: subscribing it to that addon is refused the same (ISO-R6-1).
 func (g *guard) readsProductionConn(ctx context.Context, gvr schema.GroupVersionResource, ns, project string, cur, next *unstructured.Unstructured) (bool, error) {
 	if next == nil || gvr != kube.GVREnvironments && gvr != kube.GVRServices {
 		return false, nil
@@ -183,6 +183,15 @@ func (g *guard) readsProductionConn(ctx context.Context, gvr schema.GroupVersion
 		}
 	}
 	fresh := map[string]bool{}
+	// A new env's mounts are judged when it's created (requireNewEnv).
+	if cur != nil {
+		from, _, _ := unstructured.NestedStringSlice(next.Object, "spec", "envFromSecrets")
+		for _, n := range from {
+			if !had[n] {
+				fresh[n] = true
+			}
+		}
+	}
 	for name, secret := range secretRefs(next) {
 		if !had[secret] && !had[name+"="+secret] {
 			fresh[secret] = true
