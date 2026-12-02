@@ -5,7 +5,17 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { useCanOnProject, Perms, useProductionGate } from "@/features/auth";
 import { useQueries } from "@tanstack/react-query";
-import { discardProject, hasUnpersistedStaged, lostNames, onStagedReviewRequest, useStagedProject } from "@/features/staged";
+import {
+  adoptStagedService,
+  countServiceChanges,
+  discardProject,
+  hasUnpersistedStaged,
+  lostNames,
+  onStagedReviewRequest,
+  useStagedProject,
+  useStagedSync,
+  type RemoteStagedChange,
+} from "@/features/staged";
 import { getService } from "@/features/services/api";
 import { serviceQueryKey } from "@/features/services/hooks";
 import { reviewItemCount } from "./plan";
@@ -83,6 +93,7 @@ export function StagedChangesBar({
   const [reviewOpen, setReviewOpen] = useState(false);
   const panelHasBar = useStickyBarMounted();
   const hidden = placement === "fixed" && panelHasBar;
+  const teammates = useStagedSync(project).filter((c) => countServiceChanges(c.data) > 0);
   useEffect(() => {
     if (placement !== "sticky") return;
     setStickyBars(1);
@@ -135,7 +146,10 @@ export function StagedChangesBar({
   useKeepFocusClear(!hidden && changes > 0 ? barEl : null);
   useAnnounceChange(String(changes), (n) => (n === "0" ? "No staged changes" : `${n} staged ${n === "1" ? "change" : "changes"}`), !hidden);
 
-  if (hidden || (changes === 0 && !reviewOpen)) return null;
+  if (hidden) return null;
+  if (changes === 0 && !reviewOpen) {
+    return teammates.length > 0 ? <TeammatesStaged changes={teammates} project={project} placement={placement} className={className} /> : null;
+  }
   return (
     <>
       {changes > 0 && (
@@ -176,6 +190,9 @@ export function StagedChangesBar({
                   </span>
                 )}
                 {failed && <span className="text-[var(--error)]"> · some failed</span>}
+                {teammates.length > 0 && (
+                  <span className="text-[var(--text-secondary)]"> · {teammateSummary(teammates)}</span>
+                )}
               </span>
             </span>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -211,6 +228,64 @@ export function StagedChangesBar({
   );
 }
 
+// teammateSummary: "ana has 2 staged on api" / "2 teammates have staged changes".
+function teammateSummary(changes: readonly RemoteStagedChange[]): string {
+  const people = [...new Set(changes.map((c) => c.username || "a teammate"))];
+  if (people.length > 1) return `${people.length} teammates have staged changes`;
+  const n = changes.reduce((sum, c) => sum + countServiceChanges(c.data), 0);
+  const services = [...new Set(changes.map((c) => c.service))];
+  return `${people[0]} has ${n} staged on ${services.length === 1 ? services[0] : `${services.length} services`}`;
+}
+
+// TeammatesStaged: nothing staged here, but a teammate has edits waiting.
+// Continuing copies them into this tab (their copy stays theirs); a secret
+// they typed comes across blank, to be typed again.
+function TeammatesStaged({
+  changes,
+  project,
+  placement,
+  className,
+}: {
+  changes: readonly RemoteStagedChange[];
+  project: string;
+  placement: "fixed" | "sticky";
+  className?: string;
+}) {
+  const canWrite = useCanOnProject(project, Perms.ServicesWrite);
+  return (
+    <div
+      className={cn(
+        "pointer-events-none z-30 flex justify-center px-3",
+        placement === "fixed"
+          ? "fixed inset-x-0 bottom-[calc(var(--mobile-nav-h)*2+env(safe-area-inset-bottom))] sm:bottom-4"
+          : "sticky bottom-3",
+        className,
+      )}
+    >
+      <div
+        role="region"
+        aria-label="Teammates' staged changes"
+        className="pointer-events-auto flex max-w-full flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-elevated)] py-2 pr-2 pl-3 shadow-[var(--shadow-lg)]"
+      >
+        <span className="text-[13px] text-[var(--text-secondary)]">
+          {teammateSummary(changes)}, not deployed yet.
+        </span>
+        {canWrite && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              for (const c of changes) adoptStagedService(project, c.service, c.data);
+            }}
+          >
+            Continue their changes
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // useKeepFocusClear scrolls the focused control up when the bar sits on
 // top of it: the bar appears on the first keystroke, often right over
 // the field being typed into, and later focus moves can land under it.
@@ -236,8 +311,9 @@ function useKeepFocusClear(bar: HTMLElement | null) {
 }
 
 // useWarnOnUnload asks before a reload or tab close would drop staged
-// edits. Most survive a reload (sessionStorage); secret values and
-// write-only fields are never stored, so those would be lost.
+// edits. Most survive a reload and a closed tab (sessionStorage and the
+// server copy); secret values and write-only fields are never stored, so
+// those would be lost.
 function useWarnOnUnload(project: string) {
   const staged = useStagedProject(project);
   const atRisk = !!staged && hasUnpersistedStaged(project);
