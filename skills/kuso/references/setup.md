@@ -78,7 +78,7 @@ where `result` is the API's answer (build id, run name, the one-time token of `t
 {"ok": false, "error": "addon shop/db already exists (409)", "code": "conflict", "status": 409, "requestId": "…"}
 ```
 
-`notes` holds what the command wrote to stderr. `run --follow` exits with the command's own code, also under `-o json`, where `result` carries `phase` and `exitCode`. Errors without an API answer have a code too: `network_error`, `timeout`, `command_failed`, or a rollout state.
+`notes` holds what the command wrote to stderr. `run --follow` exits with the command's own code, also under `-o json`, where `result` carries `phase` and `exitCode`. Errors without an API answer have a code too: `network_error`, `timeout`, `command_failed`, or a rollout state. A mistake on the command line (missing argument, unknown flag or command, a required flag left out) is `usage` and exits 2; every other failure exits 1, so a script can tell "fix the command" from "the server said no".
 
 Codes by status: `bad_request` (400), `unauthorized`, `forbidden`, `not_found`, `method_not_allowed`, `conflict`, `gone`, `too_large`, `invalid` (422, the request is well formed but refused, such as a write in `db sql`), `rate_limited`, `unavailable` (503), `internal`. Some answers carry a finer code instead, such as `production_admin_required` or `db_unavailable`. Large lists say when they are cut: a line on stderr, or the `X-Kuso-Truncated` and `X-Kuso-Next-Offset`/`X-Kuso-Next-After` headers (`kuso api -i` shows them); page with `--limit`/`--offset`/`--after`.
 
@@ -99,4 +99,10 @@ kuso api --spec
 - `dev` runs a local command with that environment's variables; addon hosts become 127.0.0.1 tunnels. `env pull` writes `.env.local` (0600, must be git-ignored); its addon hosts only work in-cluster.
 - Default environment is the only named one, else `staging`. Production, or an environment sharing an addon with production, needs `--production` and confirmation: ask the user first.
 - Project admins get all values and tunnels; editors the connection values of, and tunnels to, addons that belong to a non-production environment; access limited to an environment (grant, or a `full` token with `--env`) that environment's own. Left-out variables are named on stderr: set them locally, never work around it. Never print pulled values.
-- `kuso api --spec` is OpenAPI 3 of every route (large: pass a path prefix, `kuso api --spec projects/{project}/crons`); `x-kuso-scoped-token` is the access a scoped token needs. The common request bodies are described.
+- `kuso api --spec` is OpenAPI 3 of every route (large: pass a path prefix, `kuso api --spec projects/{project}/crons`); `x-kuso-scoped-token` is the access a scoped token needs, `x-kuso-clients` the command or tool that reaches the route, and `x-kuso-dry-run` the query that turns a write into a preview. The common request bodies are described.
+
+## Preview and wait
+
+- `--dry-run` asks the server to check a change and say what it would do, writing nothing: `env set`, `env unset`, `service set`, `service apply-changes` (each variable is add, change or remove, and whether the pods roll) and `project addon update` (each field from and to, and whether the addon restarts). The checks are the real ones, so a change production refuses is refused here too.
+- `--wait` blocks until the change is done: `domains add --wait` until the host has its certificate (it stops at once on a CAA record or a missing cert-manager), `project addon update --wait` until the addon is back up.
+- `build cancel <p> <s>` without a build id stops the build in flight.
