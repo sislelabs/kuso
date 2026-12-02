@@ -37,10 +37,12 @@ type Failover struct {
 }
 
 const (
-	// FailoverInterval between checks.
-	FailoverInterval = 10 * time.Second
-	// failoverAfter the last ready replica went. A rolling update keeps one.
-	failoverAfter = 20 * time.Second
+	// FailoverInterval between checks: a cache read, so cheap.
+	FailoverInterval = 5 * time.Second
+	// failoverAfter the last ready replica went. A rolling update keeps one,
+	// so this only rides out a probe blip; every second of it is a second
+	// awake sleep-enabled services answer 504 (r5 L1).
+	failoverAfter = 10 * time.Second
 	// failbackAfter a replica has been ready that long.
 	failbackAfter = time.Minute
 	// failoverPerTick paces the Ingress changes.
