@@ -32,6 +32,11 @@ function quoteWord(w: string): string {
 
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 const SHELLS = new Set(["sh", "bash", "ash", "dash", "zsh", "ksh"]);
+// Builtins exist only inside a shell: as argv[0] there is no binary to run.
+const SHELL_BUILTINS = new Set([
+  "exit", "cd", "export", "source", ".", "exec", "set", "unset", "eval", "trap", "ulimit", "umask", "wait", "alias",
+  "readonly", "shift", "return",
+]);
 
 function isShellName(word: string): boolean {
   return SHELLS.has(word.replace(/\/+$/, "").split("/").pop() ?? "");
@@ -124,7 +129,7 @@ function splitWords(line: string): Split {
   }
   flush();
   if (words.length > 0) {
-    if (ASSIGNMENT.test(words[0])) shell = true;
+    if (ASSIGNMENT.test(words[0]) || SHELL_BUILTINS.has(words[0])) shell = true;
     // Inside a shell's own -c script, $X belongs to that script.
     if (quotedExpansion && !isShellName(words[0])) shell = true;
   }
