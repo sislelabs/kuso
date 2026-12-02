@@ -23,7 +23,7 @@ func TestProductionRefusalFitsTheRequest(t *testing.T) {
 		{"GET", "/api/projects/{project}/addons/{addon}/sql/tables",
 			[]string{"reading production's data"}, []string{"would change production"}},
 		{"PATCH", "/api/projects/{project}/services/{service}",
-			[]string{"would change production", "kuso env-group create shop staging", "kuso service set shop web-staging"}, nil},
+			[]string{"would change production", "kuso environment create shop staging", "kuso service set shop web --env staging"}, nil},
 		{"PUT", "/api/projects/{project}/services/{service}/env-vars/{key}",
 			[]string{"would change production", "kuso env set shop web KEY=VALUE --env staging"}, nil},
 	} {

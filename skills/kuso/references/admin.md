@@ -22,7 +22,7 @@ kuso db row insert <p> <addon> --table todo --set title=x [--null col]
 kuso db row update <p> <addon> --table todo --where id=7 --set done=true
 kuso db row delete <p> <addon> --table todo --where id=7 --yes
 
-kuso env-group set-branch <p> <group> <service> <branch>   # one service on another branch (not production)
+kuso environment set-branch <p> <env> <service> <branch>   # one service on another branch (not production)
 kuso node remove <node> --dry-run                 # (admin) list the volumes that would be lost
 
 # More inspection / ops

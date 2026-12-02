@@ -276,7 +276,7 @@ func readsData(ctx context.Context) bool {
 func insteadOf(ctx context.Context, project string) string {
 	rc := chi.RouteContext(ctx)
 	if rc == nil {
-		return "kuso env-group create " + project + " staging"
+		return "kuso environment create " + project + " staging"
 	}
 	p, service := rc.RoutePattern(), rc.URLParam("service")
 	on := func(cmd, rest string) string {
@@ -289,7 +289,7 @@ func insteadOf(ctx context.Context, project string) string {
 	case p == "/api/projects/{project}/services/{service}":
 		// Settings are the service's, so its environments share them; an env
 		// group's copy is a service of its own.
-		return "kuso env-group create " + project + " staging, then change the copy: kuso service set " + project + " " + service + "-staging"
+		return "kuso environment create " + project + " staging, then change it there: kuso service set " + project + " " + service + " --env staging"
 	case strings.Contains(p, "/secrets"):
 		return on("secret set", "KEY --env staging")
 	case strings.Contains(p, "/env-vars"), strings.HasSuffix(p, "/env"), strings.HasSuffix(p, "/changes"):
@@ -305,7 +305,7 @@ func insteadOf(ctx context.Context, project string) string {
 	case strings.HasSuffix(p, "/maintenance"):
 		return on("environment maintenance on", "--env staging")
 	}
-	return "kuso env-group create " + project + " staging"
+	return "kuso environment create " + project + " staging"
 }
 
 // requireNewEnv is the production rule for creating environment name. An

@@ -3,8 +3,10 @@ package kusoCli
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -65,7 +67,7 @@ func (f *copyProject) serve(t *testing.T) {
 		case r.URL.Path == base:
 			body = map[string]any{"project": map[string]any{"metadata": map[string]any{"name": f.project}},
 				"services": f.services(), "environments": f.envs()}
-		case r.URL.Path == base+"/addons" || strings.HasSuffix(r.URL.Path, "/summary"):
+		case r.URL.Path == base+"/addons" || r.URL.Path == base+"/env-groups" || strings.HasSuffix(r.URL.Path, "/summary"):
 			body = []any{}
 		case r.URL.Path == base+"/services":
 			body = f.services()
@@ -291,6 +293,42 @@ func TestServiceDeleteNamesItsEnvironments(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The old environment spellings still run and name the new command, which
+// takes the same arguments.
+func TestOldEnvironmentSpellingsNameTheNewCommand(t *testing.T) {
+	for _, old := range [][]string{
+		{"env-group", "list", "shop"},
+		{"env-group", "set-branch", "shop", "staging", "web", "dev"},
+		{"project", "env", "delete", "shop", "shop-web-qa", "--yes"},
+	} {
+		f := &copyProject{project: "shop", service: "web"}
+		f.serve(t)
+		orig := os.Stderr
+		r, w, _ := os.Pipe()
+		os.Stderr = w
+		var err error
+		captureStdout(t, func() { _, err = runRoot(t, old...) })
+		_ = w.Close()
+		os.Stderr = orig
+		b, _ := io.ReadAll(r)
+		if err != nil {
+			t.Fatalf("%v: %v", old, err)
+		}
+		i := slices.Index(old, "env") + 1
+		if old[0] == "env-group" {
+			i = 1
+		}
+		want := "kuso environment " + strings.Join(slices.DeleteFunc(slices.Clone(old[i:]), func(s string) bool { return s == "--yes" }), " ")
+		if !strings.Contains(string(b), want) {
+			t.Errorf("%v: stderr %q lacks %q", old, b, want)
+		}
+		if _, _, err := rootCmd.Find(strings.Fields(want)[1:]); err != nil {
+			t.Errorf("%s: %v", want, err)
+		}
+	}
+	envDeleteYes = false
 }
 
 func TestStatusJSONNamesACopysEnvironment(t *testing.T) {

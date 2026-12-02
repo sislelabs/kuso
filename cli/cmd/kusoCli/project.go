@@ -2120,8 +2120,9 @@ password too, since it shared the old one.`,
 // ---------------- env subcommand ----------------
 
 var projectEnvCmd = &cobra.Command{
-	Use:   "env",
-	Short: "Manage environments within a project",
+	Use:              "env",
+	Short:            "Old name for 'kuso environment' (still works)",
+	PersistentPreRun: printNewEnvironmentCommand,
 }
 
 var envDeleteYes bool

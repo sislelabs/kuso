@@ -82,8 +82,8 @@ With `waitForCI` on, builds from a push or PR preview are created **queued** and
   Production's s3 buckets are mounted read-only. Every other addon kind and
   external addons are withheld; a service that needs one in previews names it
   in `previewEnvVars`.
-- Only production services get previews. Env-group clones (`api-qa` from
-  `kuso env-group create <p> qa`) never do.
+- Only production services get previews. An environment made with
+  `kuso environment create <p> qa` never does.
 - **Which services**: a service with watch paths gets a preview only when the
   PR changes a file they match (checked against the whole PR, every push).
   When the host can't list the files in full, every service gets one. A
