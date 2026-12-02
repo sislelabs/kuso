@@ -119,23 +119,41 @@ func TestAddAndDeleteListAddonsOncePerPass(t *testing.T) {
 	}
 }
 
-// A pass that outlasts its request goes on without it.
+// A pass that outlasts its request goes on without it. The request ends
+// once the pass has started writing envs, and the test waits for the pass
+// itself: wall-clock bounds on either side failed under load (OPS-L1).
 func TestAddFinishesAfterItsRequestEnded(t *testing.T) {
 	s, srv := mountsFixture(t, 60)
+	settled := make(chan struct{})
+	s.mountsSettled = func() { close(settled) }
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	returned := make(chan struct{})
+	var writes atomic.Int32
 	srv.Before(func(verb, path string) int {
-		if verb == "update" && strings.Contains(path, "kusoenvironments") {
-			time.Sleep(10 * time.Millisecond)
+		if verb == "update" && strings.Contains(path, "kusoenvironments") && writes.Add(1) == 3 {
+			cancel()
+			// Hold the pass until Add has returned without it.
+			select {
+			case <-returned:
+			case <-time.After(time.Minute):
+				t.Error("Add waited for the pass after its request ended")
+			}
 		}
 		return 0
 	})
-	ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
-	defer cancel()
 	a, err := s.Add(ctx, "big", CreateAddonRequest{Name: "cache", Kind: "redis"})
+	close(returned)
 	if a == nil || !errors.Is(err, ErrEnvRefresh) {
 		t.Fatalf("Add = %v, %v; want the addon and ErrEnvRefresh", a, err)
 	}
-	eventually(t, "every env mounts the addon", func() bool { return mounting(t, s, "big-cache-conn") == 60 })
-	eventually(t, "marker cleared", func() bool { return owedMounts(t, s) == nil })
+	<-settled
+	if n := mounting(t, s, "big-cache-conn"); n != 60 {
+		t.Errorf("%d of 60 envs mount the addon", n)
+	}
+	if m := owedMounts(t, s); m != nil {
+		t.Errorf("marker left behind: %+v", m)
+	}
 }
 
 // What neither the request nor its server finished, the repair loop does.
