@@ -188,7 +188,7 @@ export default function GroupsSettingsPage() {
               groupName={(groups.data ?? []).find((g) => g.id === selected)?.name ?? selected}
               onDeleted={() => setSelected(null)}
             />
-          ) : (
+          ) : groups.isError ? null : (
             <p className="rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-secondary)]/60 p-8 text-center text-sm text-[var(--text-secondary)]">
               Pick a group, or click <span className="font-medium text-[var(--text-secondary)]">New</span> to create one.
             </p>
