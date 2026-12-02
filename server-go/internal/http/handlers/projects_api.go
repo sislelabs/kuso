@@ -65,6 +65,7 @@ type ProjectsAPI interface {
 	SetEnvValue(ctx context.Context, project, service, name, value string) (*kube.KusoService, error)
 	UnsetEnvVar(ctx context.Context, project, service, name string) (*kube.KusoService, error)
 	ApplyServiceChanges(ctx context.Context, project, service string, req projects.ServiceChangesRequest) (*projects.ServiceChangesResult, error)
+	PreviewServiceChanges(ctx context.Context, project, service string, req projects.ServiceChangesRequest) (*projects.ServiceChangesPreview, error)
 	GetEnv(ctx context.Context, project, service string) ([]projects.EnvVar, error)
 	GetEnvScoped(ctx context.Context, project, service, envName string, reveal bool) ([]projects.EnvVar, error)
 	GetEnvForEnv(ctx context.Context, project, service, envName string, reveal bool) ([]projects.EnvVar, error)

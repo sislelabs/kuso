@@ -34,6 +34,9 @@ func auditWrites(a *audit.Service) func(http.Handler) http.Handler {
 			if rc := chi.RouteContext(ctx); rc != nil {
 				pattern = rc.RoutePattern()
 			}
+			if q := oaDryRun[r.Method+" "+pattern]; q != "" && strings.Contains("&"+r.URL.RawQuery+"&", "&"+q+"&") {
+				return // a preview changed nothing
+			}
 			a.Log(ctx, audit.Entry{
 				User:     user,
 				Severity: "info",
