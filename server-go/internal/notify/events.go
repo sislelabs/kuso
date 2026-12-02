@@ -283,6 +283,25 @@ func runFields(runName, triggeredByUser string, durationMs int64) []EventField {
 	return fields
 }
 
+// SandboxExpired: the runs poller deleted a sandbox at its expiry.
+func SandboxExpired(project, service, env, name, createdBy string) Event {
+	fields := []EventField{{Name: "Sandbox", Value: "`" + name + "`", Inline: true}}
+	if createdBy != "" {
+		fields = append(fields, EventField{Name: "Created by", Value: createdBy, Inline: true})
+	}
+	return Event{
+		Type:        EventSandboxExpired,
+		Title:       "⌛ Sandbox expired · " + Scope(project, service, env),
+		Description: "Its pod and workspace are gone. Extend a sandbox before it expires with kuso sandbox extend.",
+		Project:     project,
+		Service:     service,
+		Env:         env,
+		URL:         projectURL(project) + "/settings#sandboxes",
+		Severity:    "info",
+		Fields:      fields,
+	}
+}
+
 // RunStarted: a KusoRun was created. The poller fires RunSucceeded /
 // RunFailed at the terminal transition.
 func RunStarted(project, service, runName string, command []string, triggeredByUser string) Event {

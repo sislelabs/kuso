@@ -115,6 +115,13 @@
             },
             "type": "object"
           },
+          "mode": {
+            "enum": [
+              "",
+              "sandbox"
+            ],
+            "type": "string"
+          },
           "placement": {
             "type": "object",
             "x-kubernetes-preserve-unknown-fields": true
@@ -136,6 +143,56 @@
           "resources": {
             "type": "object",
             "x-kubernetes-preserve-unknown-fields": true
+          },
+          "sandbox": {
+            "properties": {
+              "productionData": {
+                "type": "boolean"
+              },
+              "repo": {
+                "properties": {
+                  "private": {
+                    "type": "boolean"
+                  },
+                  "ref": {
+                    "maxLength": 255,
+                    "pattern": "^[A-Za-z0-9._/-]+$",
+                    "type": "string"
+                  },
+                  "url": {
+                    "pattern": "^https?://[^\\s@]+$",
+                    "type": "string"
+                  },
+                  "user": {
+                    "enum": [
+                      "x-access-token",
+                      "oauth2"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "url",
+                  "ref"
+                ],
+                "type": "object"
+              },
+              "size": {
+                "maxLength": 63,
+                "type": "string"
+              },
+              "storage": {
+                "pattern": "^[0-9]+(Mi|Gi)$",
+                "type": "string"
+              },
+              "withheld": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "type": "object"
           },
           "securityContext": {
             "description": "The owning service's opt-in extra Linux capabilities and privilege escalation (copied from its production env), for images that self-drop root at runtime. Default drops ALL caps with no escalation.",

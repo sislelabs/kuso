@@ -47,9 +47,13 @@ func (p *Poller) sweepFinishedRuns(ctx context.Context, now time.Time) int {
 			p.logger().Warn("runs gc: list", "ns", ns, "err", err)
 			continue
 		}
+		p.sweepEndedSandboxes(ctx, ns, runs, now)
 		byService := map[string][]*kube.KusoRun{}
 		for i := range runs {
 			r := &runs[i]
+			if r.IsSandbox() {
+				continue
+			}
 			key := r.Spec.Project + "/" + r.Spec.Service
 			byService[key] = append(byService[key], r)
 		}
