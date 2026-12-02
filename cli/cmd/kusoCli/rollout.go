@@ -365,11 +365,9 @@ func addRolloutWait(c *cobra.Command, envFlag string) {
 		if f := cmd.Flags().Lookup("dry-run"); f != nil && f.Value.String() == "true" {
 			return nil
 		}
-		group := "production"
+		group := defaultEnv("")
 		if envFlag != "" {
-			if g := cmd.Flags().Lookup(envFlag).Value.String(); g != "" {
-				group = g
-			}
+			group = defaultEnv(cmd.Flags().Lookup(envFlag).Value.String())
 		}
 		if err := waitRollout(args[0], []string{args[1]}, []string{group}, timeout); err != nil {
 			return err

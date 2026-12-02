@@ -48,10 +48,7 @@ service runs in. --dry-run prints the changes.
 				return fmt.Errorf("not logged in; run 'kuso login' first")
 			}
 			project, service := args[0], args[1]
-			group := env
-			if group == "" {
-				group = "production"
-			}
+			group := defaultEnv(env)
 			resp, err := api.PreviewServingRevert(project, service, group)
 			if err := checkRespErr(resp, err); err != nil {
 				return fmt.Errorf("preview revert: %w", err)

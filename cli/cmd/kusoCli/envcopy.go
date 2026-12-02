@@ -94,9 +94,12 @@ func resolveServiceEnv(project, service, env string, hasEnvFlag bool) (*envCopy,
 	}
 	if c, ok := copies[service]; ok {
 		if env != "" && env != c.group {
-			return nil, fmt.Errorf("%s is the %s environment of %s; for %s use: --env %s with service %s", service, c.group, c.base, env, env, c.base)
+			return nil, fmt.Errorf("%s is the %s environment of %s; to reach %s, name %s with --env %s", service, c.group, c.base, env, c.base, env)
 		}
 		return &c, nil
+	}
+	if env == "" || env == "production" {
+		return nil, nil
 	}
 	if c, ok := copyIn(copies, service, env); ok {
 		return &c, nil
@@ -188,22 +191,19 @@ func wrapEnvCopy(c *cobra.Command) {
 		env, _ := cmd.Flags().GetString("env")
 		// A copy's name always has a dash (web-staging); a plain name in
 		// production needs no lookup.
-		if env == "production" || env == "" && !strings.Contains(args[i], "-") || env != "" && !envNameRE.MatchString(env) {
+		if (env == "" || env == "production") && !strings.Contains(args[i], "-") || env != "" && !envNameRE.MatchString(env) {
 			return run(cmd, args)
 		}
 		target, err := resolveServiceEnv(args[0], args[i], env, hasEnvFlag)
 		if err != nil {
 			return err
 		}
+		// A copy named as itself keeps its own --env default; the waits
+		// find its one environment by name.
 		if target != nil {
 			envCopyTarget = target
 			args = slices.Clone(args)
 			args[i] = target.name
-			if env == "" && hasEnvFlag {
-				if err := cmd.Flags().Set("env", target.group); err != nil {
-					return err
-				}
-			}
 		}
 		return run(cmd, args)
 	}
@@ -216,6 +216,18 @@ func envCopyGroups(cs []envCopy) string {
 		groups[i] = c.group
 	}
 	return strings.Join(groups, ", ")
+}
+
+// defaultEnv is the environment a command acts in when --env is env: the
+// copy's own one when a copy was named, else production.
+func defaultEnv(env string) string {
+	switch {
+	case env != "":
+		return env
+	case envCopyTarget != nil:
+		return envCopyTarget.group
+	}
+	return "production"
 }
 
 func envWord(n int) string {

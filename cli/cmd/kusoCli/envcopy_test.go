@@ -199,6 +199,11 @@ func TestResolveServiceEnv(t *testing.T) {
 		{"web-staging", "", true, "web-staging", ""},
 		{"web-staging", "staging", false, "web-staging", ""},
 		{"web-staging", "qa", true, "", "web-staging is the staging environment of web"},
+		{"web-staging", "production", true, "", "web-staging is the staging environment of web"},
+		{"web-staging", "production", false, "", "web-staging is the staging environment of web"},
+		// A service with a dash that isn't a copy, on a whole-service command.
+		{"web", "", false, "", ""},
+		{"api-worker", "", false, "", ""},
 		{"web", "qa", false, "", "web has no qa environment"},
 		// A per-service environment of web: the server resolves it.
 		{"web", "qa", true, "", ""},
@@ -255,6 +260,21 @@ func TestCopiesShowAsEnvironmentsOfTheirService(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A copy named as itself acts in its own environment, not in production.
+func TestCopyNamedAsItselfDefaultsToItsEnvironment(t *testing.T) {
+	f := &copyProject{project: "shop", service: "web"}
+	f.serve(t)
+	var err error
+	captureStdout(t, func() { _, err = runRoot(t, "build", "rollback", "shop", "web-staging", "--previous", "--yes") })
+	if err == nil || strings.Contains(err.Error(), "production") {
+		t.Errorf("rollback --previous of the copy looked at production: %v", err)
+	}
+	out := captureStdout(t, func() { _, err = runRoot(t, "service", "restart", "shop", "web-staging") })
+	if err != nil || !strings.Contains(out, "shop/web (staging)") {
+		t.Errorf("restart: %v\n%s", err, out)
 	}
 }
 

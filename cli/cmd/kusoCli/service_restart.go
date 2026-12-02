@@ -31,10 +31,7 @@ environment (staging, preview-pr-N).`,
 			RestartedAt string `json:"restartedAt"`
 		}
 		_ = json.Unmarshal(resp.Body(), &out)
-		env := serviceRestartEnv
-		if env == "" {
-			env = "production"
-		}
+		env := defaultEnv(serviceRestartEnv)
 		fmt.Printf("restarting %s/%s (%s) at %s — pods roll on their current image\n", args[0], displayService(args[1]), env, out.RestartedAt)
 		return nil
 	},
