@@ -1,8 +1,7 @@
 import { envGroupName, isProductionGroup } from "@/lib/env-group";
+import { sourceServiceOf } from "@/lib/env-target";
 import { ApiError } from "@/lib/api-client";
 import type { KusoEnvironment } from "@/types/projects";
-
-const SOURCE_SERVICE = "kuso.sislelabs.com/env-group-source-service";
 
 export interface PromotionSource {
   // The service whose production env takes the image. For an env-group
@@ -21,9 +20,8 @@ export function promotableFrom(project: string, service: string, env?: KusoEnvir
   if (env.spec.kind === "preview" || from.startsWith("preview-")) return undefined;
   const tag = env.spec.image?.tag;
   if (!tag) return undefined;
-  const source = env.metadata.annotations?.[SOURCE_SERVICE];
-  const prefix = `${project}-`;
-  return { service: source?.startsWith(prefix) ? source.slice(prefix.length) : service, from, tag };
+  // The env's labels name its group, not a copy: only its annotation counts.
+  return { service: sourceServiceOf(project, service, { metadata: { name: env.metadata.name, annotations: env.metadata.annotations } }), from, tag };
 }
 
 // promotionNeedsForce: the server refused because the image may carry
