@@ -39,6 +39,7 @@ var envRoutes = map[string]EnvRule{
 	"GET /api/projects":                         EnvMetadata,
 	"GET /api/projects/summary":                 EnvMetadata,
 	"POST /mcp":                                 EnvMetadata,
+	"POST /api/tokens/self/renew":               EnvMetadata,
 	"GET /api/projects/pulse":                   EnvRefused,
 	"GET /api/kubernetes/envs/{env}/metrics":    EnvNamed,
 	"GET /api/kubernetes/envs/{env}/timeseries": EnvNamed,

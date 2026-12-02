@@ -60,7 +60,8 @@ ON CONFLICT ("jti") DO UPDATE SET
 }
 
 // IsTokenRevoked is the per-jti probe. Hot path on every
-// authenticated request.
+// authenticated request. A row whose revokedAt is still ahead is a
+// renewed token's overlap (see RenewToken): not revoked yet.
 //
 // Returns (revoked, err). err is nil when the row genuinely doesn't
 // exist (ErrNoRows is squashed). The caller decides fail-open vs
@@ -73,7 +74,7 @@ func (d *DB) IsTokenRevoked(ctx context.Context, jti string) (bool, error) {
 	}
 	var present int
 	err := d.QueryRowContext(ctx,
-		`SELECT 1 FROM "RevokedToken" WHERE "jti" = $1 LIMIT 1`, jti,
+		`SELECT 1 FROM "RevokedToken" WHERE "jti" = $1 AND "revokedAt" <= now() LIMIT 1`, jti,
 	).Scan(&present)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
