@@ -36,8 +36,8 @@ import (
 	"kuso/server/internal/projects"
 	"kuso/server/internal/snapshot"
 	"kuso/server/internal/spec"
-	"kuso/server/internal/updater"
 	"kuso/server/internal/trash"
+	"kuso/server/internal/updater"
 )
 
 // apiv1CreateToDomain narrows the shared wire DTO down to the
