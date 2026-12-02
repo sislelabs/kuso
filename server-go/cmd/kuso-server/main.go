@@ -1790,7 +1790,7 @@ func main() {
 				} else {
 					serverstate.RegisterLoop(serverstate.LoopDriftRepair, driftrepair.Interval)
 					drift := &driftrepair.Watcher{
-						Kube: kubeClient, List: driftrepair.MetadataLister(md), Notify: notifyDisp,
+						Kube: kubeClient, List: driftrepair.MetadataLister(md), Cached: kubeClient.Cache.ObjectNames, Notify: notifyDisp,
 						Logger: logger.With("component", "drift-repair"),
 						RepairAddon: func(ctx context.Context, a *kube.KusoAddon) error {
 							_, err := addonSvc.Repair(ctx, a.Spec.Project, addons.ShortName(a.Spec.Project, a.Name))

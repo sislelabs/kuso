@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
@@ -39,6 +40,32 @@ func TestGetPod_ServesFromInformer(t *testing.T) {
 	}
 	if pod.Status.Phase != corev1.PodRunning {
 		t.Errorf("phase = %q, want Running", pod.Status.Phase)
+	}
+}
+
+// SCL6-3: drift repair reads these names instead of listing the kinds.
+func TestObjectNames_DeploymentsAndSecretsFromInformers(t *testing.T) {
+	cs := fake.NewSimpleClientset(
+		&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "web", Namespace: "a"}},
+		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "web-conn", Namespace: "b"}},
+	)
+	c := &Client{Clientset: cs, Dynamic: fakeClient(t).Dynamic}
+	c.Cache = NewCache(c)
+	c.Cache.Start()
+	t.Cleanup(c.Cache.Stop)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if !c.Cache.WaitForSync(ctx) {
+		t.Fatal("informers did not sync")
+	}
+	if got, ok := c.Cache.ObjectNames(appsv1.SchemeGroupVersion.WithResource("deployments")); !ok || len(got) != 1 || !got["a/web"] {
+		t.Errorf("deployments = %v, %v", got, ok)
+	}
+	if got, ok := c.Cache.ObjectNames(corev1.SchemeGroupVersion.WithResource("secrets")); !ok || len(got) != 1 || !got["b/web-conn"] {
+		t.Errorf("secrets = %v, %v", got, ok)
+	}
+	if _, ok := c.Cache.ObjectNames(corev1.SchemeGroupVersion.WithResource("configmaps")); ok {
+		t.Error("an uncached kind must be listed")
 	}
 }
 

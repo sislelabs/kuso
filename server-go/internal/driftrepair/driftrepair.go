@@ -115,6 +115,9 @@ type Watcher struct {
 	Kube *kube.Client
 	// List returns every object of a kind, metadata only.
 	List func(ctx context.Context, gvr schema.GroupVersionResource, opts metav1.ListOptions) ([]metav1.PartialObjectMetadata, error)
+	// Cached returns "namespace/name" of every object of a kind from an
+	// informer that has synced, false to List it instead. Optional.
+	Cached func(gvr schema.GroupVersionResource) (map[string]bool, bool)
 	// RepairAddon puts an addon's lost Secrets back and makes its datastore
 	// agree with them.
 	RepairAddon func(ctx context.Context, a *kube.KusoAddon) error
@@ -177,6 +180,12 @@ func (w *Watcher) pass(ctx context.Context) error {
 	have := map[schema.GroupVersionResource]map[string]bool{}
 	var listErr error
 	for _, gvr := range kinds {
+		if w.Cached != nil {
+			if set, ok := w.Cached(gvr); ok {
+				have[gvr] = set
+				continue
+			}
+		}
 		opts := metav1.ListOptions{}
 		if gvr == secretsGVR {
 			opts.FieldSelector = "type!=helm.sh/release.v1"
