@@ -259,13 +259,26 @@ spec:
               env:
                 - name: PROBE_URL
                   value: {{ .Values.url | quote }}
+              {{- /* Each run is a new pod, and kube-router puts a new pod's
+                     IP into the project's network policies ~1-20s after it
+                     starts; until then a call to a service of the project
+                     is refused. Retry only curl 6 (no DNS answer) and 7 (no
+                     connection), for at most 30s: the request never left
+                     the pod, so the endpoint can't be called twice. */}}
               command: ["sh", "-c"]
               args:
                 - |
-                  set -e
                   echo "==> probe $PROBE_URL"
-                  curl -fsS -o /dev/null -w "status=%{http_code} time=%{time_total}s\n" "$PROBE_URL"
-                  echo "==> ok"
+                  tries=0
+                  while :; do
+                    rc=0
+                    curl -fsS -o /dev/null -w "status=%{http_code} time=%{time_total}s\n" "$PROBE_URL" || rc=$?
+                    if [ "$rc" != 6 ] && [ "$rc" != 7 ] || [ "$tries" -ge 30 ]; then break; fi
+                    tries=$((tries + 1))
+                    sleep 1
+                  done
+                  [ "$rc" = 0 ] && echo "==> ok"
+                  exit "$rc"
               {{- else }}
               {{- $tagRef := printf "%s:%s" (.Values.image).repository ((.Values.image).tag | default "latest") }}
               {{- $ref := $tagRef }}
