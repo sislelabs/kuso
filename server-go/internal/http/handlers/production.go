@@ -349,7 +349,8 @@ func requireNewEnv(ctx context.Context, w http.ResponseWriter, project, name str
 }
 
 // requireOwnAddons refuses an editor who subscribes an environment's service
-// to addons that belong to production.
+// to addons that belong to production: by label, by production mounting it,
+// or by holding a restore of production's data (addonWriteTargets).
 func (h *ProjectsHandler) requireOwnAddons(ctx context.Context, w http.ResponseWriter, project, service string, names []string) bool {
 	claims, _ := auth.ClaimsFromContext(ctx)
 	if !claims.ProductionGated(project) {
@@ -360,17 +361,22 @@ func (h *ProjectsHandler) requireOwnAddons(ctx context.Context, w http.ResponseW
 		h.fail(w, "set subscribed addons", err)
 		return false
 	}
+	envs, err := projectEnvs(ctx, h.Kube, h.Namespace, project)
+	if err != nil {
+		h.fail(w, "set subscribed addons", err)
+		return false
+	}
+	// An env of the service that mounts the conn already gains nothing.
+	mounted := func(n string) bool {
+		return slices.ContainsFunc(envs, func(e kube.KusoEnvironment) bool {
+			return e.Spec.Service == cur.Name && slices.Contains(e.Spec.EnvFromSecrets, addons.CRName(project, n)+"-conn")
+		})
+	}
 	for _, n := range names {
-		if slices.Contains(cur.Spec.SubscribedAddons, n) {
+		if slices.Contains(cur.Spec.SubscribedAddons, n) || mounted(n) {
 			continue
 		}
-		if !requireNonProduction(ctx, w, project, func(ctx context.Context) ([]string, error) {
-			a, err := h.Kube.GetKusoAddon(ctx, projectNamespace(ctx, h.Kube, h.Namespace, project), addons.CRName(project, n))
-			if err != nil {
-				return nil, err
-			}
-			return []string{a.Labels[kube.LabelEnv]}, nil
-		}) {
+		if !requireNonProduction(ctx, w, project, addonWriteTargets(h.Kube, h.Namespace, h.Svc.ProductionAddons, project, n)) {
 			return false
 		}
 	}
