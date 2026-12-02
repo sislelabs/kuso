@@ -37,6 +37,14 @@ Also registered: `kuso_db_migrations_{applied,pending}`,
 `kuso_drain_lines_{sent,dropped}_total` and
 `kuso_helm_history_prunable_revisions_total`.
 
+Your apps' own numbers are on a separate endpoint, `GET /api/metrics/export`
+(bearer: an admin API token or `KUSO_METRICS_SCRAPE_TOKEN`). It serves one
+series per environment, labelled `project`, `service` and `env`:
+`kuso_env_http_requests_per_second`, `kuso_env_http_5xx_per_second` and
+`kuso_env_http_p95_latency_seconds` (from Traefik, over the last 5 minutes),
+and `kuso_env_cpu_cores`, `kuso_env_memory_bytes` and `kuso_env_pods` (from
+metrics-server). An environment with no data has no series, not a zero.
+
 ## The three Grafana panels you should build first
 
 These three turn the scalability work from "guess" to "measure":
