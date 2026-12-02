@@ -188,7 +188,7 @@ func (h *TokensAdminHandler) IssueForUser(w http.ResponseWriter, r *http.Request
 			req.Name, user.Username, user.ID, scope, expiresAt.UTC().Format(time.RFC3339)),
 	})
 	writeJSON(w, http.StatusOK, createTokenResponse{
-		Name: req.Name, Token: jwt, ExpiresAt: expiresAt.UTC().Format(time.RFC3339),
+		ID: id, Name: req.Name, Token: jwt, ExpiresAt: expiresAt.UTC().Format(time.RFC3339),
 		tokenScopeView: viewTokenScope(scope),
 	})
 }

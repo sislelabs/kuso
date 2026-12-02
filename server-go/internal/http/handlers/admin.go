@@ -263,6 +263,7 @@ type createTokenRequest struct {
 }
 
 type createTokenResponse struct {
+	ID        string `json:"id"`
 	Name      string `json:"name"`
 	Token     string `json:"token"`
 	ExpiresAt string `json:"expiresAt"`
@@ -455,6 +456,7 @@ func (h *AdminHandler) CreateMyToken(w http.ResponseWriter, r *http.Request) {
 	auditAccess(r.Context(), h.Audit, "critical", "token.create", "token/"+id,
 		"minted API token "+strconv.Quote(req.Name)+" with "+scope.String()+", expiring "+expiresAt.UTC().Format(time.RFC3339))
 	writeJSON(w, http.StatusOK, createTokenResponse{
+		ID:             id,
 		Name:           req.Name,
 		Token:          jwt,
 		ExpiresAt:      expiresAt.UTC().Format(time.RFC3339),
