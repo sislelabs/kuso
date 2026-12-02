@@ -156,6 +156,14 @@ func (r *Reconciler) Apply(ctx context.Context, plan *Plan, f *File, opts ApplyO
 			out.Errors = append(out.Errors, StepError{Resource: "project:" + f.Project, Op: "update", Message: err.Error()})
 		}
 	}
+	if f.Previews != nil {
+		skip, label := f.Previews.SkipDrafts, f.Previews.RequireLabel
+		if _, err := r.Projects.Update(ctx, f.Project, projects.UpdateProjectRequest{
+			Previews: &projects.UpdateProjectPreviewsSpec{SkipDrafts: &skip, RequireLabel: &label},
+		}); err != nil {
+			out.Errors = append(out.Errors, StepError{Resource: "project:" + f.Project, Op: "update", Message: err.Error()})
+		}
+	}
 	if f.RequestLimits != nil {
 		if _, err := r.Projects.Update(ctx, f.Project, projects.UpdateProjectRequest{RequestLimits: f.RequestLimits.patch()}); err != nil {
 			out.Errors = append(out.Errors, StepError{Resource: "project:" + f.Project, Op: "update", Message: err.Error()})

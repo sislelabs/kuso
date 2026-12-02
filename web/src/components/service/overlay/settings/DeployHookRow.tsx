@@ -59,7 +59,7 @@ export function DeployHookRow({ project, service }: { project: string; service: 
       label="Deploy hook"
       hint={
         hook.data?.enabled
-          ? "Add this URL as a repository webhook (JSON, push events) or POST to it from CI. Anyone with the URL can start a build."
+          ? "Add this URL as a repository webhook (JSON, push events) or POST to it from CI. Anyone with the URL can start a build. On GitLab, Gitea or Forgejo, also tick merge/pull request events and set the webhook's secret to the last part of the URL to get PR previews."
           : "A secret URL that starts a build. Use it when the GitHub App doesn't cover this repository."
       }
     >

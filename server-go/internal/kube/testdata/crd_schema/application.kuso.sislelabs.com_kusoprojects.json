@@ -186,6 +186,16 @@
                 "default": false,
                 "type": "boolean"
               },
+              "requireLabel": {
+                "description": "Only pull requests carrying this label get a preview; adding the label deploys one. Empty = no label gate. Removing the label leaves a running preview alone.",
+                "maxLength": 50,
+                "type": "string"
+              },
+              "skipDrafts": {
+                "default": false,
+                "description": "Draft pull requests get no preview until they are marked ready for review. A preview that already exists keeps running.",
+                "type": "boolean"
+              },
               "triggers": {
                 "description": "Gate preview-env spawn on PR target branch. Empty = pre-v0.17 behavior (spawn on every PR). Non-empty = only PRs targeting one of the listed branches spawn a preview; the matched entry's baseEnv selects which existing env to clone env-vars and addon subscriptions from.",
                 "items": {

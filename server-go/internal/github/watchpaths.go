@@ -21,10 +21,9 @@ import (
 // service builds. A redundant build costs minutes; a skipped one ships
 // stale code silently.
 //
-// Scope: GitHub push events only. PR previews ignore both watch paths
-// and skip directives — the pull_request payload carries neither the
-// changed files nor the head commit message, and a stale preview is
-// more confusing than a redundant one.
+// PR previews apply the same watch paths to the PR's whole changed-file
+// list, which the git host is asked for (Forge.ChangedFiles). They ignore
+// skip directives: the pull_request payload carries no commit message.
 
 // GitHub truncates push payloads (commit list and per-push file list).
 // Hitting either cap means the list we see may be partial, so the push

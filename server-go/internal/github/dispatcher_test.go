@@ -1138,8 +1138,9 @@ func TestAuthorMayWrite(t *testing.T) {
 		p.PullRequest.AuthorAssociation = c.association
 		p.PullRequest.User.Login = c.login
 		p.PullRequest.Base.Repo.FullName = "example/alpha"
+		p.Repository.FullName = "example/alpha"
 		p.Installation.ID = 7
-		if got := d.authorMayWrite(context.Background(), p, 0); got != c.want {
+		if got := d.authorMayWrite(context.Background(), p.neutral(), 0); got != c.want {
 			t.Errorf("%s %s (err=%t): %t, want %t", c.association, c.login, c.lookupErr, got, c.want)
 		}
 		if asked != "" && asked != "7 example/alpha "+c.login {
@@ -1151,7 +1152,8 @@ func TestAuthorMayWrite(t *testing.T) {
 	p.PullRequest.AuthorAssociation = "COLLABORATOR"
 	p.PullRequest.User.Login = "writer"
 	p.PullRequest.Base.Repo.FullName = "example/alpha"
-	if unwired.authorMayWrite(context.Background(), p, 7) {
+	p.Repository.FullName = "example/alpha"
+	if unwired.authorMayWrite(context.Background(), p.neutral(), 7) {
 		t.Error("a collaborator was trusted with nothing to ask")
 	}
 }

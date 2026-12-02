@@ -451,6 +451,31 @@ export function ProjectSettingsView() {
                       />
                     </Field>
                   </FieldGrid>
+                  <SwitchField
+                    label="Skip draft pull requests"
+                    on={form.previewsSkipDrafts}
+                    onChange={(v) => set("previewsSkipDrafts", v)}
+                    disabled={!canWrite}
+                    hint="A draft gets its preview when it is marked ready for review."
+                  />
+                  <Field
+                    label="Required label"
+                    htmlFor="previewsLabel"
+                    hint="Only pull requests with this label get a preview; adding the label deploys one. Blank previews every pull request."
+                  >
+                    <Input
+                      id="previewsLabel"
+                      value={form.previewsLabel}
+                      onChange={(e) => set("previewsLabel", e.target.value)}
+                      placeholder="no label needed"
+                      maxLength={50}
+                      spellCheck={false}
+                      disabled={!canWrite}
+                    />
+                  </Field>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    A service with watch paths gets a preview only when the pull request changes a file they match.
+                  </p>
                   <PreviewPasswordField project={projectName} canWrite={canWrite} />
                   <Callout>
                     Each preview gets its own Postgres and Redis. Postgres starts as a copy of staging&apos;s database, or

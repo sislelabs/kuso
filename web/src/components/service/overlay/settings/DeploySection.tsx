@@ -67,7 +67,7 @@ export function DeploySection({
       {!isImage && (
         <SwitchField
           label="Wait for CI"
-          hint="Hold builds from pushes and PR previews until the commit's GitHub checks pass. A failing check cancels the build."
+          hint="Hold builds from pushes and PR previews until the commit's GitHub checks or GitLab pipeline jobs pass. A failing check cancels the build."
           on={state.waitForCI}
           onChange={(v) => setState((s) => ({ ...s, waitForCI: v }))}
         />
