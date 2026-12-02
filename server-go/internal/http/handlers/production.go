@@ -254,7 +254,21 @@ func targetNotFound(err error) bool {
 const ProductionAccessCode = "production_admin_required"
 
 func refuseProduction(ctx context.Context, w http.ResponseWriter, project string) {
-	writeErrCode(w, http.StatusForbidden, "forbidden: "+auth.ProductionRefusal(project, insteadOf(ctx, project)).Error(), ProductionAccessCode)
+	err := auth.ProductionRefusal(project, insteadOf(ctx, project))
+	if readsData(ctx) {
+		err = auth.ProductionReadRefusal(project, insteadOf(ctx, project))
+	}
+	writeErrCode(w, http.StatusForbidden, "forbidden: "+err.Error(), ProductionAccessCode)
+}
+
+// readsData: the request reads what production stores, and changes nothing.
+func readsData(ctx context.Context) bool {
+	rc := chi.RouteContext(ctx)
+	if rc == nil {
+		return false
+	}
+	p := rc.RoutePattern()
+	return strings.Contains(p, "/sql/") && (rc.RouteMethod == http.MethodGet || strings.HasSuffix(p, "/sql/query"))
 }
 
 // insteadOf is the command that makes the request's change in another
@@ -269,7 +283,13 @@ func insteadOf(ctx context.Context, project string) string {
 		return strings.TrimSpace("kuso " + cmd + " " + project + " " + service + " " + rest)
 	}
 	switch {
+	case strings.Contains(p, "/sql/"):
+		return "kuso db sql " + project + ` ADDON "SELECT …" on an addon of another environment (kuso get addons ` + project + ")"
 	case service == "":
+	case p == "/api/projects/{project}/services/{service}":
+		// Settings are the service's, so its environments share them; an env
+		// group's copy is a service of its own.
+		return "kuso env-group create " + project + " staging, then change the copy: kuso service set " + project + " " + service + "-staging"
 	case strings.Contains(p, "/secrets"):
 		return on("secret set", "KEY --env staging")
 	case strings.Contains(p, "/env-vars"), strings.HasSuffix(p, "/env"), strings.HasSuffix(p, "/changes"):
