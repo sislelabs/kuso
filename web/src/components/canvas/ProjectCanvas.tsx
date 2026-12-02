@@ -1654,12 +1654,12 @@ function AddMenuPanel({
           {canServicesWrite ? (
             <a href={`/projects/${encodeURIComponent(project)}/services/new`} className={itemCls}>
               <BoxIcon aria-hidden />
-              {item("Service", "From a repo, an image or a template")}
+              {item("Service", "From a repo or an image")}
             </a>
           ) : (
             <button type="button" disabled title={needsEditor} className={itemCls}>
               <BoxIcon aria-hidden />
-              {item("Service", "From a repo, an image or a template")}
+              {item("Service", "From a repo or an image")}
             </button>
           )}
           <button
