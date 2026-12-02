@@ -958,7 +958,6 @@ function Stat({
     <button
       type="button"
       onClick={onClick}
-      aria-label={`${label}: ${pct === null ? "no usage data" : `${pct}% used`}, ${detail}. Show 7-day history`}
       className={cn(
         cls,
         "transition-colors outline-none hover:bg-[var(--bg-secondary)] focus-visible:ring-2 focus-visible:ring-[var(--focus)] focus-visible:ring-inset"

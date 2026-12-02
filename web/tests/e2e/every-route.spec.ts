@@ -104,6 +104,31 @@ test.describe("when every read fails", () => {
   }
 });
 
+// axe-core isn't a dependency: point KUSO_E2E_AXE at an axe.min.js
+// (e.g. from `npm pack axe-core`) to run this part.
+const AXE = process.env.KUSO_E2E_AXE;
+
+for (const colorScheme of ["light", "dark"] as const) {
+  test.describe(`axe in ${colorScheme}`, () => {
+    test.skip(!AXE, "set KUSO_E2E_AXE to an axe.min.js");
+    test.use({ viewport: { width: 1440, height: 900 }, colorScheme });
+    for (const route of ROUTES) {
+      test(`${route} has no axe violations`, async ({ page }) => {
+        await mockApi(page);
+        await page.goto(route);
+        await settled(page);
+        await page.addScriptTag({ path: AXE! });
+        const violations = await page.evaluate(async () => {
+          const axe = (window as unknown as { axe: { run: (ctx: Document, o: object) => Promise<{ violations: { id: string; nodes: { target: string[]; failureSummary?: string }[] }[] }> } }).axe;
+          const r = await axe.run(document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"] });
+          return r.violations.map((v) => `${v.id}: ${v.nodes.map((n) => `${n.target.join(" ")} ${n.failureSummary?.split("\n")[1]?.trim() ?? ""}`).join(" | ")}`);
+        });
+        expect(violations).toEqual([]);
+      });
+    }
+  });
+}
+
 // Their own token and password are the only things a viewer may change.
 const VIEWER_MAY = /^(Issue token|Save|Change)$/;
 

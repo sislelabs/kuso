@@ -214,7 +214,6 @@ function AppCard({ app: a, onSelect }: { app: MarketplaceApp; onSelect: () => vo
       type="button"
       data-app-card
       onClick={onSelect}
-      aria-label={`Deploy ${a.title}`}
       className="group flex h-full w-full items-start gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-4 text-left outline-none transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-tertiary)]/40 focus-visible:border-[var(--ring)] focus-visible:ring-2 focus-visible:ring-[var(--ring)]/40"
     >
       <AppIcon app={a.name} title={a.title} hasIcon={a.hasIcon} className="h-10 w-10" />
