@@ -50,8 +50,7 @@ server hasn't picked the new config up yet.`,
 		if err := json.Unmarshal(resp.Body(), &data); err != nil {
 			return fmt.Errorf("decode response: %w", err)
 		}
-		// setup-status is admin-only; a non-admin still gets the
-		// install-url half.
+		// setup-status gives a non-admin only "configured".
 		var setup map[string]any
 		if sresp, serr := api.GithubSetupStatus(); checkRespErr(sresp, serr) == nil {
 			_ = json.Unmarshal(sresp.Body(), &setup)
