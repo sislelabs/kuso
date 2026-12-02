@@ -66,6 +66,10 @@ nothing. --enable turns it on (keeping an existing URL) and prints the URL.`,
 				fmt.Fprintf(cmd.ErrOrStderr(), "deploy hook for %s/%s is disabled; turn it on with: kuso service deploy-hook %s %s --enable\n", project, service, project, service)
 				return nil
 			}
+			if out.URL == "" {
+				fmt.Fprintf(cmd.ErrOrStderr(), "deploy hook for %s/%s is enabled; it deploys to production, so only a project admin of %s sees its URL\n", project, service, project)
+				return nil
+			}
 			fmt.Println(out.URL)
 			return nil
 		}

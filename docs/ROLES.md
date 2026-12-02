@@ -35,7 +35,7 @@ repository's authority and is not affected.
 | Restart, wake, run an existing cron now | | yes | yes |
 | Resolve errors, test a health check, rescan for vulnerabilities, test an alert | | yes | yes |
 | Variables, secrets, settings, scale, stop and start, domains, volumes, files | | | yes |
-| Add, change or delete services, addons, crons, deploy hooks | | | yes |
+| Add, change or delete services, addons, crons, deploy hooks; see a deploy hook's URL | | | yes |
 | Deploy a picked image tag, another branch, a forced rollback or promotion | | | yes |
 | Run a backup, restore, export, tunnel, SQL | | | yes |
 | One-off runs, shell, reading secret values | | | yes |

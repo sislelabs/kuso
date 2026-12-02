@@ -153,6 +153,37 @@ func (c *Claims) ProductionChange(project string) ProductionChange {
 	return ProductionAny
 }
 
+// MayChangeProduction reports whether the production rule would let this
+// caller change production's objects in project, whatever the method of the
+// request. A read that hands out a credential acting on production asks it.
+func (c *Claims) MayChangeProduction(ctx context.Context, project string) bool {
+	switch {
+	case c == nil:
+		return false
+	case CallerIsInstanceAdmin(c):
+		return true
+	case c.EnvConfined(project):
+		return false
+	}
+	switch c.baseRole(project) {
+	case db.ProjectRoleAdmin:
+		return true
+	case db.ProjectRoleEditor:
+		if c.policy == nil {
+			return false
+		}
+		open, err := c.policy(ctx)
+		return err == nil && open
+	}
+	return false
+}
+
+// ReachesProduction reports whether labels include production's, or one
+// that can't be told from it, or are empty.
+func ReachesProduction(labels []string) bool {
+	return !coversEnvironments([]string{EnvNonProduction}, labels)
+}
+
 // ProductionLimited reports whether ProductionChange is less than any for
 // some project.
 func (c *Claims) ProductionLimited() bool {

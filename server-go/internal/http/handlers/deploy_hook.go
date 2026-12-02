@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"kuso/server/internal/audit"
+	"kuso/server/internal/auth"
 	"kuso/server/internal/builds"
 	"kuso/server/internal/db"
 	"kuso/server/internal/projects"
@@ -60,8 +61,9 @@ func (h *DeployHookHandler) MountPublic(r chi.Router) {
 
 type deployHookBody struct {
 	Enabled bool `json:"enabled"`
-	// URL is the full trigger URL. Only present for callers who may
-	// trigger builds anyway (project editors).
+	// URL is the full trigger URL. Only present for callers who may change
+	// every environment the hook deploys to (project admins, or editors
+	// when production isn't one of them).
 	URL string `json:"url,omitempty"`
 }
 
@@ -82,10 +84,21 @@ func (h *DeployHookHandler) Get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := deployHookBody{Enabled: tok != ""}
-	if tok != "" {
+	if tok != "" && h.mayHoldURL(ctx, project, service) {
 		out.URL = deployHookURL(r, project, service, tok)
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// mayHoldURL: the URL deploys to every environment of the service, so it
+// is production's credential when production is one of them.
+func (h *DeployHookHandler) mayHoldURL(ctx context.Context, project, service string) bool {
+	claims, _ := auth.ClaimsFromContext(ctx)
+	if claims.MayChangeProduction(ctx, project) {
+		return true
+	}
+	labels, err := serviceTargets(h.Svc.Kube, h.Svc.Namespace, project, service)(ctx)
+	return err == nil && !auth.ReachesProduction(labels)
 }
 
 func (h *DeployHookHandler) Enable(w http.ResponseWriter, r *http.Request) {
