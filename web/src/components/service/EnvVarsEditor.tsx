@@ -1374,11 +1374,14 @@ export function EnvVarsEditor({
     const noteAddons = sources.filter((src): src is string => !!src && unprovidedAddons.has(src) && !attachedNotes.has(src));
     if (view === "table" && !q && noteAddons.length > 0) {
       for (const a of noteAddons) attachedNotes.add(a);
-      body.push(
-        <div key={`group-note:${g}`} className="bg-[var(--bg-secondary)]/40 px-3 py-2 pl-8">
-          <UnprovidedNote project={project} rows={unprovided.filter((r) => r.addon && noteAddons.includes(r.addon))} />
-        </div>,
-      );
+      // Nobody chose these keys: the note waits until the group is opened.
+      if (open) {
+        body.push(
+          <div key={`group-note:${g}`} className="bg-[var(--bg-secondary)]/40 px-3 py-2 pl-8">
+            <UnprovidedNote project={project} rows={unprovided.filter((r) => r.addon && noteAddons.includes(r.addon))} />
+          </div>,
+        );
+      }
     }
   }
   const looseUnprovided = unprovided.filter((r) => !r.addon || !attachedNotes.has(r.addon));
