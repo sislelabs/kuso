@@ -130,7 +130,7 @@ function CrashDetails({
 
       {fixes.length > 0 && (
         <div className="space-y-1.5">
-          {missingVar && (
+          {missingVar && !cls?.summary?.includes(missingVar) && (
             <p className="text-xs text-[var(--text-secondary)]">
               It needs <span className="font-mono text-[var(--text-primary)]">{missingVar}</span>, which isn&apos;t set.
             </p>

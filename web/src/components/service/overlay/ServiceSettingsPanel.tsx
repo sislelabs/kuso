@@ -447,6 +447,7 @@ export function ServiceSettingsPanel({ project, service, svc, env, onNavigate }:
 
   return (
     <SettingsEnvContext.Provider value={cloneEnv}>
+    <SettingsAdvancedContext.Provider value={showAdvanced}>
     <SettingsSaveProvider value={saveApi}>
       <div ref={rootRef} className="relative">
         <MobileSectionNav sections={mobileSections} active={active} dirty={dirty} onJump={jump} />
@@ -478,10 +479,8 @@ export function ServiceSettingsPanel({ project, service, svc, env, onNavigate }:
                 canWrite={canWriteEnv}
               />
             )}
-            <SettingsAdvancedContext.Provider value={showAdvanced}>
-              <NetworkingSection state={state} setState={setState} certIssuer={certIssuer} />
-              <ScaleSection state={state} setState={setState} environments={serviceEnvCount} />
-            </SettingsAdvancedContext.Provider>
+            <NetworkingSection state={state} setState={setState} certIssuer={certIssuer} />
+            <ScaleSection state={state} setState={setState} environments={serviceEnvCount} />
             {healthcheckApplies && (
               <HealthcheckSection state={state} setState={setState} project={project} service={service} env={envName} />
             )}
@@ -649,6 +648,7 @@ export function ServiceSettingsPanel({ project, service, svc, env, onNavigate }:
         />
       </div>
     </SettingsSaveProvider>
+    </SettingsAdvancedContext.Provider>
     </SettingsEnvContext.Provider>
   );
 }
@@ -702,7 +702,8 @@ function useScrollSpy(
       let current = ids[0] ?? "";
       for (const id of ids) {
         const el = document.getElementById(id);
-        if (!el) continue;
+        // Folded Advanced cards have no box; they'd read as scrolled past.
+        if (!el || el.getClientRects().length === 0) continue;
         // The section's scroll margin is the band a jump leaves above it
         // (room for the sticky strip on phones); past that, it's the one
         // being read. A few px of slack for subpixel layouts.

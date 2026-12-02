@@ -234,7 +234,7 @@ function teammateSummary(changes: readonly RemoteStagedChange[]): string {
   if (people.length > 1) return `${people.length} teammates have staged changes`;
   const n = changes.reduce((sum, c) => sum + countServiceChanges(c.data), 0);
   const services = [...new Set(changes.map((c) => c.service))];
-  return `${people[0]} has ${n} staged on ${services.length === 1 ? services[0] : `${services.length} services`}`;
+  return `${people[0]} has ${n} staged ${n === 1 ? "change" : "changes"} on ${services.length === 1 ? services[0] : `${services.length} services`}`;
 }
 
 // TeammatesStaged: nothing staged here, but a teammate has edits waiting.
