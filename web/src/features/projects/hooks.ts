@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery, type QueryClient } from "@tanstack/react-query";
+import { addonStatusFromServer, type AddonStatus } from "@/lib/status";
 import {
   getProject,
   getProjectsPulse,
@@ -123,12 +124,21 @@ export function useEnvironments(project: string) {
   });
 }
 
+// An addon on its way up (or down) is polled until it settles: fetched once,
+// a new Postgres read Provisioning, and the project 1 failing, long after
+// the app was running on it.
 export function useAddons(project: string) {
   return useQuery({
     queryKey: addonsQueryKey(project),
     queryFn: () => listAddons(project),
     enabled: !!project,
+    refetchInterval: (q) => (q.state.data?.some((a) => addonSettling(addonStatusFromServer(a).status)) ? 5_000 : 30_000),
+    refetchIntervalInBackground: false,
   });
+}
+
+export function addonSettling(status: AddonStatus): boolean {
+  return status !== "live" && status !== "external";
 }
 
 // useProjectsPulse feeds the home page's fleet strip. The server caches
