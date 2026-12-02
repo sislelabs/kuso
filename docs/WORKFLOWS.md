@@ -405,6 +405,8 @@ Wire envelope: `{ success: bool, data?: ..., message?: string }`.
 - Body: `{ envVars: [...] }`. Replaces the service's env list wholesale.
 
 ### `GET /api/projects/{project}/envs` ✅
+### `GET /api/projects/{project}/previews` ✅
+- PR previews and branch envs, one entry each: `{ name, kind: "pull-request"|"branch", pullRequest?, branch?, services: [{ service, env, url }], lastPushAt?, expiresAt?, reclaimAt? }`. Viewer access.
 ### `GET /api/projects/{project}/envs/{env}` ✅ (rejects cross-project guesses)
 ### `DELETE /api/projects/{project}/envs/{env}` ✅
 - Refuses production envs.

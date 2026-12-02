@@ -109,3 +109,45 @@ With `waitForCI` on, builds from a push or PR preview are created **queued** and
   correctly carries no addon conns; only db-subscribers get the `<addon>-pr-N`
   clone (never production, never non-subscribers). Shared-secret keys follow
   `sharedEnvKeys` the same way production does.
+- List them: `kuso project previews list <p>` (MCP `list_previews`) shows each
+  preview and branch env, its addresses, last push and when it goes away.
+
+## Branch environments (no pull request)
+
+For coding agents and quick experiments: every push to a branch that matches
+the project's pattern gets its own preview environment.
+
+- Turn on: `kuso project update <p> --branch-envs 'agent/*'` (`*` also matches
+  `/`). Optional `--branch-envs-ttl 48h` (default 72h after the last push) and
+  `--branch-envs-max` (default 10 at once; a new branch past that is refused
+  with a notification). `--branch-envs ''` turns it off; running ones stay
+  until they expire. kuso.yml: `previews: {branchEnvs: {pattern, ttl, max}}`.
+  MCP: `update_project` with `branch_envs`.
+- It works like a PR preview: staging's config, its own database copies seeded
+  from staging (never production), the previews password, watch paths. It
+  needs a staging env too. Turning PR previews on is not required.
+- Name `preview-br-<slug>`, where the slug is the branch lowercased with other
+  characters turned into `-` (`agent/Fix-Login` → `agent-fix-login`; long
+  names are cut and get a short hash). Pass it as `--env` to logs, env, run.
+  Host: `<svc>-<slug>.<previews domain or base domain>`.
+- A service whose production or named env already deploys that branch gets
+  no branch env. So does a service with `previews.disabled`.
+- The commit gets a `kuso/branch-env` status linking to the address. There is
+  no PR comment.
+- Removed with its data when the branch is deleted or the time to live runs
+  out. A push restarts the clock.
+- GitHub App: works from push events. GitLab, Gitea, Forgejo or a plain GitHub
+  repo webhook: the service deploy hook creates them only from a signed
+  delivery (webhook secret set), never from the bare hook URL.
+- Known gap: a worker that runs another service's image (`fromService`) gets
+  no image in a branch env.
+
+## Idle previews are removed
+
+On for every project: a PR preview or branch env with no push for 7 days is
+deleted with its database copies. A `preview.reclaim_soon` notification goes
+out a day before (it shows under Needs attention). A push in the meantime keeps
+it. When it goes, a `preview.reclaimed` notification lists what went. The next
+push to the PR or branch creates it again, starting from fresh staging copies.
+Change it with `kuso project update <p> --previews-reclaim-days N` (0 keeps
+them), kuso.yml `previews.reclaimAfterDays`, or the project settings page.
