@@ -462,7 +462,11 @@ func updateWithRetryAs[T any](
 // inside the callback survives mid-flight helm-operator status
 // patches.
 func (c *Client) UpdateKusoServiceWithRetry(ctx context.Context, namespace, name string, mutate func(*KusoService) error) (*KusoService, error) {
-	return updateWithRetry[KusoService](ctx, c, GVRServices, "KusoService", namespace, name, func(s *KusoService) error {
+	// The config it had is kept once the write went through: a write
+	// refused for the caller changes nothing.
+	var replaced *KusoService
+	out, err := updateWithRetry[KusoService](ctx, c, GVRServices, "KusoService", namespace, name, func(s *KusoService) error {
+		replaced = nil
 		if err := ServiceWritable(s); err != nil {
 			return err
 		}
@@ -478,10 +482,14 @@ func (c *Client) UpdateKusoServiceWithRetry(ctx context.Context, namespace, name
 			return err
 		}
 		if ServiceConfigHash(before.Spec) != ServiceConfigHash(s.Spec) {
-			c.keepServiceConfig(ctx, &before)
+			replaced = &before
 		}
 		return nil
 	})
+	if err == nil && replaced != nil {
+		c.keepServiceConfig(ctx, replaced)
+	}
+	return out, err
 }
 
 // AnnotationRenamedTo marks a service whose copy under that name is in use.

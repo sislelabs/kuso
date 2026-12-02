@@ -1285,6 +1285,18 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 	// per-env-addon block.
 	var envCloneByOrigin map[string]string
 	var excludedConns []string
+	if !req.ShareAddons && s.EnvAddons == nil && s.EnvAddonsFrom == nil {
+		// Nothing can be copied here, so every ref to a project addon would
+		// read production's.
+		leaked, err := s.unclonedAddonRefs(ctx, project, svc.Spec.EnvVars, nil)
+		if err != nil {
+			return nil, err
+		}
+		if len(leaked) > 0 {
+			return nil, fmt.Errorf("%w: %s would still point at production addons that env %q can't get its own copy of here (%s); pass --share-addons to share them deliberately",
+				ErrInvalid, service, req.Name, strings.Join(leaked, ", "))
+		}
+	}
 	if !req.ShareAddons && (s.EnvAddons != nil || s.EnvAddonsFrom != nil) {
 		// Resolve the seed source's postgres conn-secret if --seed-from was given.
 		var seedAll bool
@@ -2215,6 +2227,7 @@ func (s *Service) checkCallerGroupRefs(ctx context.Context, ns, project, service
 		return nil
 	}
 	var mounted []string
+	owns := false
 	callerFQN := serviceCRName(project, service)
 	envs, lerr := s.Kube.ListKusoEnvironmentsByLabels(ctx, ns, map[string]string{labelProject: project, labelEnv: callerGroup})
 	if lerr != nil {
@@ -2223,9 +2236,10 @@ func (s *Service) checkCallerGroupRefs(ctx context.Context, ns, project, service
 	for i := range envs {
 		if envs[i].Spec.Service == callerFQN {
 			mounted = append(mounted, envs[i].Spec.EnvFromSecrets...)
+			owns = owns || addons.OwnsAddons(envs[i].Annotations)
 		}
 	}
-	return s.checkGroupAddonRefs(ctx, ns, project, callerGroup, mounted, conns)
+	return s.checkGroupAddonRefs(ctx, ns, project, callerGroup, owns, mounted, conns)
 }
 
 // pendingConnOwned decides a speculative <project>-<addon>-conn ref the

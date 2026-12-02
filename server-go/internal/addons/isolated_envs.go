@@ -51,6 +51,13 @@ func cloneableForNamedEnvs(a *kube.KusoAddon) bool {
 	return !isExternal(a) && slices.Contains(PreviewCloneKinds, a.Spec.Kind)
 }
 
+// WithheldFromNamedEnv reports whether a named env isolated from production
+// may not newly reach production's addon a, by mount or by variable alike.
+// owns: the env was made to have addons of its own (OwnsAddons).
+func WithheldFromNamedEnv(a *kube.KusoAddon, owns bool) bool {
+	return cloneableForNamedEnvs(a) || owns && a.Spec.Kind != "mailpit"
+}
+
 // WithholdProductionConns removes PRODUCTION addon conns that must not reach
 // an env isolated from production data, returning the kept list and the
 // withheld names. It runs after the clone swap, so a project conn still in
@@ -102,7 +109,7 @@ func WithholdProductionConns(next, prev []string, all []kube.KusoAddon, envScope
 				kept = append(kept, ro)
 			}
 			continue
-		case !preview && (cloneableForNamedEnvs(a) || (owns && a.Spec.Kind != "mailpit")) && !slices.Contains(prev, n):
+		case !preview && WithheldFromNamedEnv(a, owns) && !slices.Contains(prev, n):
 			withheld = append(withheld, n)
 			continue
 		}
@@ -120,9 +127,9 @@ func WithholdProductionConns(next, prev []string, all []kube.KusoAddon, envScope
 //   - preview envs: a ref to a conn not SharedWithPreviews is dropped
 //     unless optIn (previews.previewEnvVars) names that var and Secret; a
 //     native s3 ref moves to its PreviewReadOnlyConn.
-//   - named envs that own at least one clone: a ref to a cloneable-kind
-//     conn is dropped unless the env already read it, through the same
-//     var (prevVars) or a whole-Secret mount (prevFrom).
+//   - named envs that own at least one clone, or own their addons: a ref to
+//     a conn WithheldFromNamedEnv is dropped unless the env already read it,
+//     through the same var (prevVars) or a whole-Secret mount (prevFrom).
 //   - production and named envs without clones are untouched.
 func WithholdProductionConnRefs(vars, prevVars []kube.KusoEnvVar, prevFrom []string, all []kube.KusoAddon, envScope string, preview, owns bool, optIn []kube.KusoEnvVar) (kept []kube.KusoEnvVar, withheld []string) {
 	if !preview && (envScope == "" || envScope == "production") {
@@ -164,7 +171,7 @@ func WithholdProductionConnRefs(vars, prevVars []kube.KusoEnvVar, prevFrom []str
 			}
 		case preview && PreviewReadOnlyConn(a) != "":
 			v = withSecretRefName(v, PreviewReadOnlyConn(a))
-		case !preview && cloneableForNamedEnvs(a) && !hasRef(prevVars, v.Name, conn) && !slices.Contains(prevFrom, conn):
+		case !preview && WithheldFromNamedEnv(a, owns) && !hasRef(prevVars, v.Name, conn) && !slices.Contains(prevFrom, conn):
 			withheld = append(withheld, v.Name+"->"+conn)
 			continue
 		}
