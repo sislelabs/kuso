@@ -19,6 +19,11 @@ export interface ProjectSettingsForm {
   previewsDomain: string;
   previewsSkipDrafts: boolean;
   previewsLabel: string;
+  branchEnvsPattern: string;
+  branchEnvsTtl: string;
+  // Not editable here; sent back so saving the pattern keeps it.
+  branchEnvsMax: number;
+  reclaimDays: string;
   uptimeEnabled: boolean;
   alwaysOn: boolean;
   limitMaxConcurrent: string;
@@ -30,7 +35,13 @@ export type ProjectSettingsSection = "general" | "previews" | "monitoring" | "sc
 
 export const PROJECT_SETTINGS_FIELDS: Record<ProjectSettingsSection, (keyof ProjectSettingsForm)[]> = {
   general: ["description", "baseDomain", "repoURL", "repoBranch", "installationId"],
-  previews: ["previewsEnabled", "previewsTtl", "previewsDomain", "previewsSkipDrafts", "previewsLabel"],
+  previews: ["previewsEnabled", "previewsTtl", "previewsDomain", "previewsSkipDrafts",
+    "previewsLabel",
+    "branchEnvsPattern",
+    "branchEnvsTtl",
+    "branchEnvsMax",
+    "reclaimDays",
+  ],
   monitoring: ["uptimeEnabled"],
   scaling: ["alwaysOn", "limitMaxConcurrent", "limitRate", "limitBurst"],
 };
@@ -48,6 +59,10 @@ export function formFromSpec(spec: KusoProject["spec"] | undefined): ProjectSett
     previewsDomain: s.previews?.baseDomain ?? "",
     previewsSkipDrafts: !!s.previews?.skipDrafts,
     previewsLabel: s.previews?.requireLabel ?? "",
+    branchEnvsPattern: s.previews?.branchEnvs?.pattern ?? "",
+    branchEnvsTtl: s.previews?.branchEnvs?.ttl ?? "",
+    branchEnvsMax: s.previews?.branchEnvs?.max ?? 0,
+    reclaimDays: String(s.previews?.reclaimAfterDays ?? 7),
     uptimeEnabled: s.uptime?.disabled !== true,
     alwaysOn: !!s.alwaysOn,
     limitMaxConcurrent: String(s.requestLimits?.maxConcurrent || ""),
@@ -102,15 +117,35 @@ export function sectionPatch(
       }
       if (changed("installationId")) body.github = { installationId: form.installationId };
       break;
-    case "previews":
+    case "previews": {
+      let reclaimAfterDays: number | undefined;
+      if (changed("reclaimDays")) {
+        const n = Number(form.reclaimDays.trim());
+        if (form.reclaimDays.trim() === "" || !Number.isInteger(n) || n < 0 || n > 365) {
+          return { ok: false, error: "Remove idle previews after: a whole number of days, 0 to 365 (0 keeps them)." };
+        }
+        reclaimAfterDays = n;
+      }
+      const branchChanged = changed("branchEnvsPattern") || changed("branchEnvsTtl");
       body.previews = {
         enabled: form.previewsEnabled,
         ttlDays: clampPreviewTtl(form.previewsTtl),
         ...(changed("previewsDomain") ? { baseDomain: form.previewsDomain.trim() } : {}),
         ...(changed("previewsSkipDrafts") ? { skipDrafts: form.previewsSkipDrafts } : {}),
         ...(changed("previewsLabel") ? { requireLabel: form.previewsLabel.trim() } : {}),
+        ...(branchChanged
+          ? {
+              branchEnvs: {
+                pattern: form.branchEnvsPattern.trim(),
+                ttl: form.branchEnvsTtl.trim() || undefined,
+                max: form.branchEnvsMax || undefined,
+              },
+            }
+          : {}),
+        ...(reclaimAfterDays !== undefined ? { reclaimAfterDays } : {}),
       };
       break;
+    }
     case "monitoring":
       body.uptime = { disabled: !form.uptimeEnabled };
       break;

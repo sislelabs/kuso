@@ -60,6 +60,7 @@ import {
   Sun,
   AlertTriangle,
   LayoutGrid,
+  GitBranch,
 } from "lucide-react";
 import { TONE_CLASSES, type StatusTone } from "@/lib/status";
 import { buildCardModel } from "@/components/project/list/projectCardModel";
@@ -213,7 +214,8 @@ function NonProdChip({ project }: { project: string }) {
   const env = search?.get("env") ?? "production";
   if (env === "production") return null;
   const isPreview = env.startsWith("pr-") || env.startsWith("preview-");
-  const label = isPreview ? "Preview" : "Non-production";
+  const isBranchEnv = env.startsWith("preview-br-");
+  const label = isBranchEnv ? "Branch preview" : isPreview ? "Preview" : "Non-production";
   return (
     <Popover>
       <PopoverTrigger
@@ -233,7 +235,12 @@ function NonProdChip({ project }: { project: string }) {
           You&apos;re viewing <span className="font-mono text-[var(--text-primary)]">{env}</span> in{" "}
           <span className="font-mono">{project}</span>.
         </p>
-        {isPreview ? (
+        {isBranchEnv ? (
+          <p>
+            This is a branch environment: every push to its branch deploys here. It is removed when the branch is
+            deleted or after a stretch without pushes, with its own databases.
+          </p>
+        ) : isPreview ? (
           <p>This is a PR-driven preview env. It closes automatically when the PR is merged or closed.</p>
         ) : (
           <>
@@ -466,7 +473,7 @@ function EnvironmentSwitcher({ project }: { project: string }) {
     const d = projectData.data;
     if (!d || currentEnv === "production") return null;
     const env = d.environments.find(
-      (e) => envGroupLabel(e) === currentEnv && e.spec.pullRequest?.number,
+      (e) => envGroupLabel(e) === currentEnv && (e.spec.pullRequest?.number || currentEnv.startsWith("preview-br-")),
     );
     if (!env) return null;
     const pr = env.spec.pullRequest?.number;
@@ -611,8 +618,12 @@ function EnvironmentSwitcher({ project }: { project: string }) {
               : undefined
           }
         >
-          <GitPullRequest className="h-3 w-3" aria-hidden />
-          {preview.url ? (
+          {preview.pr ? (
+            <GitPullRequest className="h-3 w-3" aria-hidden />
+          ) : (
+            <GitBranch className="h-3 w-3" aria-hidden />
+          )}
+          {!preview.pr ? null : preview.url ? (
             <a
               href={preview.url}
               target="_blank"
@@ -636,7 +647,7 @@ function EnvironmentSwitcher({ project }: { project: string }) {
             Deletes every service, environment and env-scoped addon in{" "}
             <span className="font-mono text-[var(--text-primary)]">{currentEnv}</span>, including
             the data in its own databases. Production is not touched.
-            {preview && " A new push to the PR can create the preview again."}
+            {preview && ` A new push to the ${preview.pr ? "PR" : "branch"} can create the preview again.`}
           </>
         }
         typeToConfirm={currentEnv}
