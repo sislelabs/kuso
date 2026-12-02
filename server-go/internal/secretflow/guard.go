@@ -256,7 +256,7 @@ func (r *guardedNS) Update(ctx context.Context, o *unstructured.Unstructured, op
 	defer r.written(ctx)
 	out, err := r.ResourceInterface.Update(ctx, o, opts, sub...)
 	if err == nil && cur != nil {
-		journal(ctx, "update "+r.gvr.Resource+" "+cur.GetName(), undoWrite(r.ResourceInterface, cur))
+		journal(ctx, "update "+r.gvr.Resource+" "+cur.GetName(), undoWrite(r.ResourceInterface, cur, out))
 	}
 	return out, err
 }
@@ -284,7 +284,7 @@ func (r *guardedNS) Patch(ctx context.Context, name string, pt types.PatchType, 
 	defer r.written(ctx)
 	out, err := r.ResourceInterface.Patch(ctx, name, pt, data, opts, sub...)
 	if err == nil && cur != nil {
-		journal(ctx, "patch "+r.gvr.Resource+" "+name, undoWrite(r.ResourceInterface, cur))
+		journal(ctx, "patch "+r.gvr.Resource+" "+name, undoWrite(r.ResourceInterface, cur, out))
 	}
 	return out, err
 }
@@ -516,7 +516,7 @@ func (s *guardedSecrets) Update(ctx context.Context, sec *corev1.Secret, opts me
 	defer forget(ctx, s.ns, sec.Name)
 	out, err := s.SecretInterface.Update(ctx, sec, opts)
 	if err == nil && cur != nil {
-		journal(ctx, "update secret "+cur.Name, undoSecretWrite(s.SecretInterface, cur))
+		journal(ctx, "update secret "+cur.Name, undoSecretWrite(s.SecretInterface, cur, out))
 	}
 	return out, err
 }
@@ -580,7 +580,7 @@ func (s *guardedSecrets) Patch(ctx context.Context, name string, pt types.PatchT
 	defer forget(ctx, s.ns, name)
 	out, err := s.SecretInterface.Patch(ctx, name, pt, data, opts, sub...)
 	if err == nil && cur != nil {
-		journal(ctx, "patch secret "+name, undoSecretWrite(s.SecretInterface, cur))
+		journal(ctx, "patch secret "+name, undoSecretWrite(s.SecretInterface, cur, out))
 	}
 	return out, err
 }
