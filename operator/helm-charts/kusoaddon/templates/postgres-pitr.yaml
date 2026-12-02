@@ -96,6 +96,7 @@ spec:
         # its own pods, and uploads need public egress.
         kuso.sislelabs.com/role: wal-archiver
         kuso.sislelabs.com/network-egress-public: "true"
+        kuso.sislelabs.com/s3-session-token: "true"
         kuso.sislelabs.com/addon: {{ .Release.Name | quote }}
         kuso.sislelabs.com/project: {{ .Values.project | default "" | quote }}
       annotations:

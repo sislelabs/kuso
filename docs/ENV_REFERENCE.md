@@ -104,6 +104,7 @@ Activator variables go on `deploy/kuso-activator`. Durations use Go syntax (`90s
 | Variable | Default | Effect |
 |---|---|---|
 | `KUSO_BACKUP_MAX_CONCURRENT` | 8 | Scheduled addon and volume backups that run at a time. Later ones wait their turn. `0` lets them all run. |
+| `KUSO_BACKUP_SCOPED_KEYS` | on | Each project's backup pods get a temporary key limited to the project's `<project>/` prefix, minted from the storage's STS (AWS, MinIO) and renewed by kuso. `off` puts every project back on the bucket-wide key. |
 | `KUSO_BUILD_MAX_CONCURRENT` | from node CPU | Concurrent builds. Settings overrides it. |
 | `KUSO_BUILD_ADMIT_TIMEOUT_SECONDS` | `60` | How long an API build request waits for a slot. |
 | `KUSO_BUILDKITD_MAX_PARALLELISM` | `3` | Must match `max-parallelism` in the buildkitd ConfigMap. |

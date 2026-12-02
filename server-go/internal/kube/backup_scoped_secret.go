@@ -118,11 +118,7 @@ func (c *Client) SetScopedBackupCredential(ctx context.Context, project, accessK
 // bucket change must reach them like it reaches the shared copies.
 // Projects that never had a key (no rendered Secret) are left alone.
 func (c *Client) HealScopedBackupSecrets(ctx context.Context) (int, error) {
-	if c == nil || c.Clientset == nil {
-		return 0, nil
-	}
-	// No key store: no project was ever scoped, so nothing was rendered.
-	if _, err := c.Clientset.CoreV1().Secrets(ServerSANamespace).Get(ctx, BackupScopedSecretName, metav1.GetOptions{}); apierrors.IsNotFound(err) {
+	if c == nil || c.Clientset == nil || c.Dynamic == nil {
 		return 0, nil
 	}
 	scoped, err := c.ListScopedBackupCredentials(ctx)
@@ -148,7 +144,8 @@ func (c *Client) HealScopedBackupSecrets(ctx context.Context) (int, error) {
 		if ns == "" {
 			ns = ServerSANamespace
 		}
-		if _, gerr := c.Clientset.CoreV1().Secrets(ns).Get(ctx, ProjectBackupSecretName(p), metav1.GetOptions{}); gerr == nil {
+		// A minted key is the refresher's to renew or drop.
+		if sec, gerr := c.Clientset.CoreV1().Secrets(ns).Get(ctx, ProjectBackupSecretName(p), metav1.GetOptions{}); gerr == nil && mintedOf(sec) == nil {
 			projects[p] = false
 		}
 	}
@@ -192,27 +189,5 @@ func (c *Client) renderProjectBackupSecret(ctx context.Context, project string, 
 		}
 		data["accessKeyId"], data["secretAccessKey"] = store.Data[ak], store.Data[sk]
 	}
-	ns := ServerSANamespace
-	if p, err := c.GetKusoProject(ctx, ServerSANamespace, project); err == nil && p.Spec.Namespace != "" {
-		ns = p.Spec.Namespace
-	} else if err != nil && !apierrors.IsNotFound(err) {
-		return fmt.Errorf("kube: resolve namespace of %s: %w", project, err)
-	}
-	want := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: ProjectBackupSecretName(project), Namespace: ns,
-			Labels: map[string]string{ManagedByLabel: ManagedByValue, LabelBackupCredential: project, LabelProject: project},
-		},
-		Type: corev1.SecretTypeOpaque,
-		Data: data,
-	}
-	secrets := c.Clientset.CoreV1().Secrets(ns)
-	_, err = secrets.Create(ctx, want, metav1.CreateOptions{})
-	if apierrors.IsAlreadyExists(err) {
-		_, err = secrets.Update(ctx, want, metav1.UpdateOptions{})
-	}
-	if err != nil {
-		return fmt.Errorf("kube: write %s/%s: %w", ns, want.Name, err)
-	}
-	return nil
+	return c.writeProjectBackupSecret(ctx, project, data, nil, nil)
 }

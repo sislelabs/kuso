@@ -34,6 +34,7 @@ import (
 	"kuso/server/internal/backupgate"
 	"kuso/server/internal/backuphealth"
 	"kuso/server/internal/backupjobs"
+	"kuso/server/internal/backupscope"
 	"kuso/server/internal/buildcontroller"
 	"kuso/server/internal/buildkit"
 	"kuso/server/internal/buildkittls"
@@ -1963,6 +1964,12 @@ func main() {
 				if n > 0 {
 					logger.Info("backup secret propagated", "namespaces", n)
 				}
+			})
+			goSafe(logger, "backup-scoped-keys", func() {
+				(&backupscope.Refresher{
+					Kube: kubeClient, Mint: backupscope.Minter{}.Mint, Off: backupscope.Disabled(),
+					Logger: logger.With("component", "backupkeys"),
+				}).Run(workCtx)
 			})
 			serverstate.RegisterLoop(serverstate.LoopBackupHealth, backuphealth.DefaultInterval)
 			goSafe(logger, "backuphealth", func() {

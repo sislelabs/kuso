@@ -176,6 +176,12 @@ For warm-spare DR (faster than re-running install), point `kuso-postgres-conn` a
 
 HA Postgres addons (CNPG-backed `KusoAddon.spec.ha = true`) get the same scheduled `pg_dump` job, pointed at the `<addon>-rw` primary Service. No CNPG/barman backup is configured for them; see `docs/ADDON_HA.md`.
 
+### Each project's backups use their own key
+
+The key in `kuso-backup-s3` can read and delete every project's dumps. Backup, restore and WAL-archive pods don't get it when kuso can mint something narrower: where the storage has an STS (AWS, MinIO), kuso asks it for a temporary key limited to the project's `<project>/` prefix, checks that it can't reach outside that prefix, writes it to `kuso-backup-s3-<project>` in the project's namespace and renews it at half its life (36 hours on AWS, 7 days elsewhere). A project switches over once its addons were re-rendered by an operator that passes the session token, which after an upgrade takes up to one reconcile (30 minutes). On AWS the key in `kuso-backup-s3` must be an IAM user allowed `sts:GetFederationToken`.
+
+Storage without an STS (Cloudflare R2, Hetzner) keeps the bucket-wide key, and `kuso backup health` names the projects that still use it. For those, create a key limited to the prefix on the storage side and hand it to kuso: `kuso backup settings project-key policy <project>` prints the policy, `kuso backup settings project-key set <project>` stores the key. A key set this way wins over a minted one. If a minted key can't be renewed, kuso keeps it while it lasts and then puts the project back on the bucket-wide key, so backups keep running. `KUSO_BACKUP_SCOPED_KEYS=off` on kuso-server stops minting and does the same for every project.
+
 ### What an addon backup holds
 
 | Kind | In the backup | Not in it |

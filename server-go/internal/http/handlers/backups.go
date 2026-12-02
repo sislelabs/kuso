@@ -16,8 +16,6 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/go-chi/chi/v5"
 	_ "github.com/lib/pq" // postgres driver registers itself with database/sql
@@ -32,8 +30,8 @@ import (
 	"kuso/server/internal/audit"
 	"kuso/server/internal/auth"
 	"kuso/server/internal/backup"
+	"kuso/server/internal/backupscope"
 	"kuso/server/internal/db"
-	"kuso/server/internal/httpx"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/pitr"
 )
@@ -1087,6 +1085,7 @@ func restoreS3EnvFrom(secret, bucketOverride string) []corev1.EnvVar {
 		envFromSecret("S3_ENDPOINT", secret, "endpoint"),
 		envFromSecret("AWS_ACCESS_KEY_ID", secret, "accessKeyId"),
 		envFromSecret("AWS_SECRET_ACCESS_KEY", secret, "secretAccessKey"),
+		envFromSecretOptional("AWS_SESSION_TOKEN", secret, "sessionToken"),
 		envFromSecretOptional("AWS_DEFAULT_REGION", secret, "region"),
 	}
 }
@@ -1235,33 +1234,7 @@ func (h *BackupsHandler) s3Client(ctx context.Context) (*s3.Client, string, erro
 
 // newBackupS3Client builds an S3 client for an admin-supplied endpoint.
 func newBackupS3Client(ctx context.Context, endpoint, region, akid, skey string) (*s3.Client, error) {
-	if region == "" {
-		region = "auto"
-	}
-	// The endpoint is admin-supplied and validateWebhookURL only blocks IP
-	// literals — a hostname that RESOLVES to a private/metadata address (IMDS
-	// 169.254.169.254, RFC1918, .svc) would otherwise be reachable on the
-	// AWS SDK's default transport. Dial through the SSRF-safe client, which
-	// resolves the host, rejects reserved-range IPs, dials only the
-	// validated IP (defeating DNS rebinding between check and dial), and
-	// re-validates every redirect hop (S3 region moves redirect, so
-	// refusing outright would break legitimate endpoints). Same guard the
-	// notification/coolify-import outbound clients use. Timeout 0: the
-	// SDK bounds each request with ctx.
-	cfg, err := awsconfig.LoadDefaultConfig(ctx,
-		awsconfig.WithRegion(region),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(akid, skey, "")),
-		awsconfig.WithHTTPClient(httpx.SSRFSafeClient(0)),
-	)
-	if err != nil {
-		return nil, err
-	}
-	return s3.NewFromConfig(cfg, func(o *s3.Options) {
-		if endpoint != "" {
-			o.BaseEndpoint = aws.String(endpoint)
-			o.UsePathStyle = true // Most S3-compatible stores need this
-		}
-	}), nil
+	return backupscope.NewS3Client(ctx, nil, endpoint, region, akid, skey, "")
 }
 
 func backupCtx(r *http.Request) (context.Context, context.CancelFunc) {

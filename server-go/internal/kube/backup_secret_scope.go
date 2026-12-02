@@ -3,6 +3,7 @@ package kube
 import (
 	"context"
 	"fmt"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -10,15 +11,16 @@ import (
 )
 
 // namespaceFullyScoped reports whether ns hosts at least one project and
-// every project there has a scoped backup key whose rendered Secret
-// exists in ns (so the chart's lookup picks it over the shared one).
+// every project there has a scoped backup key (set by an admin, or minted
+// and unexpired) whose rendered Secret exists in ns (so the chart's lookup
+// picks it over the shared one).
 func (c *Client) namespaceFullyScoped(ctx context.Context, ns string) (bool, error) {
 	if c.Dynamic == nil {
 		return false, nil
 	}
 	store, err := c.Clientset.CoreV1().Secrets(ServerSANamespace).Get(ctx, BackupScopedSecretName, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
-		return false, nil
+		store, err = &corev1.Secret{}, nil
 	}
 	if err != nil {
 		return false, fmt.Errorf("kube: read %s: %w", BackupScopedSecretName, err)
@@ -36,16 +38,18 @@ func (c *Client) namespaceFullyScoped(ctx context.Context, ns string) (bool, err
 		if pns != ns {
 			continue
 		}
-		ak, sk := scopedKeys(projects[i].Name)
-		if len(store.Data[ak]) == 0 || len(store.Data[sk]) == 0 {
-			return false, nil
-		}
 		name := ProjectBackupSecretName(projects[i].Name)
-		if _, err := c.Clientset.CoreV1().Secrets(ns).Get(ctx, name, metav1.GetOptions{}); err != nil {
+		sec, err := c.Clientset.CoreV1().Secrets(ns).Get(ctx, name, metav1.GetOptions{})
+		if err != nil {
 			if apierrors.IsNotFound(err) {
 				return false, nil
 			}
 			return false, fmt.Errorf("kube: read %s/%s: %w", ns, name, err)
+		}
+		ak, sk := scopedKeys(projects[i].Name)
+		minted := mintedOf(sec)
+		if (len(store.Data[ak]) == 0 || len(store.Data[sk]) == 0) && (minted == nil || !time.Now().Before(minted.Expires)) {
+			return false, nil
 		}
 		n++
 	}
