@@ -83,9 +83,10 @@ func (h *GithubConfigureHandler) MountPublic(r chi.Router) {
 // slug. Used by /settings/github to render either the wizard form or
 // the "already configured" panel with a "Reconfigure" affordance.
 func (h *GithubConfigureHandler) SetupStatus(w http.ResponseWriter, r *http.Request) {
-	if !h.requireAdmin(w, r) {
-		return
-	}
+	// Whether pushes reach kuso at all is what every member's "does a push
+	// deploy this?" line needs; the App's identity stays with admins.
+	claims, _ := auth.ClaimsFromContext(r.Context())
+	admin := claims != nil && auth.Has(claims.Permissions, auth.PermSettingsAdmin)
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	out := map[string]any{"configured": false}
@@ -100,6 +101,10 @@ func (h *GithubConfigureHandler) SetupStatus(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	out["configured"] = secretConfigured(sec)
+	if !admin {
+		writeJSON(w, http.StatusOK, out)
+		return
+	}
 	if v, ok := sec.Data["GITHUB_APP_SLUG"]; ok {
 		out["appSlug"] = string(v)
 	}
