@@ -71,7 +71,7 @@ export function HealthcheckSection({
       {suggestion && (
         <Callout>
           <div className="flex flex-wrap items-center gap-3">
-            <span className="min-w-0 flex-1">
+            <span className="min-w-0 flex-1 basis-60">
               Your app answers <Code>GET {suggestion}</Code> with a 2xx. Using it lets kuso hold traffic until the app is
               really up.
             </span>
