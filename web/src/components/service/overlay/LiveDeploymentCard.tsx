@@ -197,6 +197,12 @@ export function LiveDeploymentCard({
             <span className="max-w-[18ch] truncate" title={build.branch}>
               {build.branch ?? "—"}
             </span>
+            {build.promotedFrom && (
+              <>
+                <Dot />
+                <span>promoted from {build.promotedFrom}</span>
+              </>
+            )}
             {who && (
               <>
                 <Dot />

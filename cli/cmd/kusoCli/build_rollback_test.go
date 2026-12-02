@@ -21,4 +21,17 @@ func TestPreviousBuild(t *testing.T) {
 	if _, err := previousBuild(items, "staging"); err == nil {
 		t.Error("nothing live on staging; want an error")
 	}
+
+	// Production promoted from staging runs the copy's build: what it ran
+	// before is production's own build, whatever branch staging builds.
+	promoted := []buildRow{
+		{ID: "s2", Branch: "develop", Status: "succeeded", ImageTag: "s2", LiveEnvs: []string{"production"}, PromotedFrom: "web-staging"},
+		{ID: "b1", Branch: "main", Status: "succeeded", ImageTag: "t1"},
+	}
+	if got, err := previousBuild(promoted, "production"); err != nil || got != "b1" {
+		t.Errorf("promoted production: got %q, %v; want b1", got, err)
+	}
+	if got := rowReason(promoted[0]); got != "promoted from web-staging" {
+		t.Errorf("reason = %q", got)
+	}
 }
