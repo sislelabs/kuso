@@ -17,6 +17,7 @@ kuso addon-backup restore <p> <addon> <s3-key> --confirm <target> --wait   # in-
 kuso addon-backup status <p> <addon> [job]         # recent backup/restore/drill jobs, or one with its failure reason
 kuso project addon retained <p>                    # deleted addons whose data was kept
 kuso project addon reattach <p> <addon> --confirm <addon>   # bring one back over its data
+kuso addon-backup adopt <p> <addon> --yes          # (admin) after a reinstall: give the addon the backups an earlier one of that name left
 
 # Point-in-time recovery: single-node Postgres 16-18. Enabling never restarts
 # the DB. Restore always creates a NEW addon; nothing is subscribed to it.
