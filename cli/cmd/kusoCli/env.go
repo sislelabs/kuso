@@ -51,6 +51,10 @@ var envScopeFlag string
 // wire field).
 var envSecretFlag bool
 
+// envForceFlag sets a value although the service takes the same name from a
+// shared secret (env share), like secret set --force.
+var envForceFlag bool
+
 // managedSecretSource mirrors the server's Source tag on env vars
 // enumerated from the kuso-managed <service>-secrets envFrom mount
 // (kube.KusoEnvVar.Source). Kept in sync with server-go's
@@ -58,6 +62,18 @@ var envSecretFlag bool
 const managedSecretSource = "managed-secret"
 
 const addonSecretSource = "addon-secret"
+
+// sharedEnvSource marks a row env list adds for a key the service takes
+// from a project or instance shared secret (env share).
+const sharedEnvSource = "shared"
+
+type envListRow struct {
+	Name      string         `json:"name"`
+	Value     string         `json:"value"`
+	ValueFrom map[string]any `json:"valueFrom,omitempty"`
+	Source    string         `json:"source,omitempty"`
+	Addon     string         `json:"addon,omitempty"`
+}
 
 // envRevealFlag is bound LOCALLY on envListCmd (NOT a shared package global).
 // The CLI has a documented hazard where binding shared globals across many
@@ -123,18 +139,29 @@ var envListCmd = &cobra.Command{
 		// reveal=true AND admin, `revealed` is true and every value is
 		// resolved to plaintext.
 		var data struct {
-			EnvVars []struct {
-				Name      string         `json:"name"`
-				Value     string         `json:"value"`
-				ValueFrom map[string]any `json:"valueFrom,omitempty"`
-				Source    string         `json:"source,omitempty"`
-				Addon     string         `json:"addon,omitempty"`
-			} `json:"envVars"`
-			Masked   bool `json:"masked"`
-			Revealed bool `json:"revealed"`
+			EnvVars  []envListRow `json:"envVars"`
+			Masked   bool         `json:"masked"`
+			Revealed bool         `json:"revealed"`
 		}
 		if err := json.Unmarshal(resp.Body(), &data); err != nil {
 			return fmt.Errorf("decode response: %w", err)
+		}
+		// Keys the service takes from a shared secret (env share) reach the
+		// pod too; without them a later env set of the name looked safe.
+		if envScopeFlag == "" {
+			sub, err := readSubscription(args[0], args[1])
+			if err != nil {
+				return err
+			}
+			listed := map[string]bool{}
+			for _, e := range data.EnvVars {
+				listed[e.Name] = true
+			}
+			for _, k := range sub.Subscribed {
+				if !listed[k] {
+					data.EnvVars = append(data.EnvVars, envListRow{Name: k, Source: sharedEnvSource})
+				}
+			}
 		}
 		switch outputFormat {
 		case "json":
@@ -149,6 +176,8 @@ var envListCmd = &cobra.Command{
 			revealed := data.Revealed
 			for _, e := range data.EnvVars {
 				switch {
+				case e.Source == sharedEnvSource:
+					t.Append([]string{e.Name, "(from a shared secret)", "shared"})
 				case e.Source == managedSecretSource:
 					// The kuso managed secret: value lives in the
 					// <service>-secrets Secret (envFrom-mounted), off the CR.
@@ -217,7 +246,7 @@ The server keeps the list: kuso api GET config/exec-env-names`,
 					return fmt.Errorf("argument %q is not KEY=VALUE", kv)
 				}
 				val := kv[eq+1:]
-				resp, err := api.SetEnvVar(project, service, kv[:eq], kusoApi.SetEnvVarRequest{SecretValue: &val})
+				resp, err := api.SetEnvVar(project, service, kv[:eq], kusoApi.SetEnvVarRequest{SecretValue: &val, Force: envForceFlag})
 				if err := checkRespErr(resp, err); err != nil {
 					return err
 				}
@@ -252,7 +281,7 @@ The server keeps the list: kuso api GET config/exec-env-names`,
 			if err != nil {
 				return err
 			}
-			res, err := applyServiceChanges(project, service, kusoApi.ServiceChangesRequest{EnvSet: sets})
+			res, err := applyServiceChanges(project, service, kusoApi.ServiceChangesRequest{EnvSet: sets, Force: envForceFlag})
 			if err != errChangesUnsupported {
 				if res != nil {
 					fmt.Printf("set %d env var(s) on %s/%s (%s)\n", appliedCount(res, "env-set"), project, service, rolloutNote(res))
@@ -277,6 +306,7 @@ The server keeps the list: kuso api GET config/exec-env-names`,
 			resp, err := api.SetEnvVar(project, service, kv[:eq], kusoApi.SetEnvVarRequest{
 				Value: kv[eq+1:],
 				Auto:  true,
+				Force: envForceFlag,
 			})
 			if err := checkRespErr(resp, err); err != nil {
 				return err
@@ -715,6 +745,7 @@ func init() {
 	// --secret: store the VALUE in the kuso-managed <service>-secrets Secret
 	// (envFrom-mounted) instead of as a plaintext literal on the CR.
 	envSetCmd.Flags().BoolVar(&envSecretFlag, "secret", false, "store the value as a managed secret in <service>-secrets (envFrom-mounted) instead of a plaintext literal")
+	envSetCmd.Flags().BoolVar(&envForceFlag, "force", false, "set a name the service also takes from a shared secret (env share); the service value then replaces it")
 	envUnsetCmd.Flags().StringVar(&envScopeFlag, "env", "", "scope to one `environment` by name (e.g. production, staging, preview-pr-12); empty = service-level (all envs)")
 	envUnsetCmd.Flags().BoolVarP(&envUnsetYes, "yes", "y", false, "skip the confirmation prompt")
 

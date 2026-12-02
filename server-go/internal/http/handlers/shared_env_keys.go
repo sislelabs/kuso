@@ -1,12 +1,16 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/go-chi/chi/v5"
 
 	"kuso/server/internal/db"
+	"kuso/server/internal/kube"
 )
 
 // GET /api/projects/{project}/services/{service}/shared-env-keys
@@ -78,4 +82,30 @@ func (h *ProjectsHandler) SetSharedEnvKeys(w http.ResponseWriter, r *http.Reques
 	maskServiceEnvIfNeeded(ctx, h.DB, project, updated)
 	redactServiceRepoIfNeeded(ctx, h.DB, project, updated)
 	writeJSON(w, http.StatusOK, updated)
+}
+
+// refuseSharedShadow refuses a new service value for a name the service
+// takes from a shared secret (env share): the service value wins in the
+// pod, so the shared one would silently stop reaching it. force goes
+// ahead, as secret set's does. Editing a value the service already has is
+// not a new shadow.
+func (h *ProjectsHandler) refuseSharedShadow(ctx context.Context, w http.ResponseWriter, project, service string, names []string, force bool) bool {
+	if force || len(names) == 0 {
+		return false
+	}
+	svc, err := h.Svc.GetService(ctx, project, service)
+	if err != nil {
+		return false // the write itself reports the missing service
+	}
+	h.Svc.EnrichServiceWithManagedSecretKeys(ctx, project, service, svc)
+	for _, name := range names {
+		if !slices.Contains(svc.Spec.SharedEnvKeys, name) || slices.ContainsFunc(svc.Spec.EnvVars, func(e kube.KusoEnvVar) bool { return e.Name == name }) {
+			continue
+		}
+		writeErrExtra(w, http.StatusConflict, fmt.Sprintf(
+			"%s/%s takes %s from a shared secret (env share); a service value of the same name would replace it in the pods. Run 'kuso env unshare %s %s %s' first, or pass --force (API: \"force\": true) to override it",
+			project, service, name, project, service, name), "shadowed", map[string]any{"key": name, "scope": "shared"})
+		return true
+	}
+	return false
 }

@@ -53,6 +53,9 @@ export async function applyStagedService(
         envUnset: plan.envUnset,
         patch,
         message: message.trim() || undefined,
+        // The editor badges a value that overrides a shared secret; the
+        // server refuses one only for callers that never saw it.
+        force: true,
       });
     } catch (e) {
       if (!(e instanceof ApiError && (e.status === 404 || e.status === 405))) {

@@ -85,7 +85,7 @@ export async function setServiceEnvValue(
 ): Promise<void> {
   return api(
     `/api/projects/${encodeURIComponent(project)}/services/${encodeURIComponent(service)}/env-vars/${encodeURIComponent(name)}`,
-    { method: "PUT", body: { value, auto: true } },
+    { method: "PUT", body: { value, auto: true, force: true } },
   );
 }
 
