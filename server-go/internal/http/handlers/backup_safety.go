@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"kuso/server/internal/audit"
+	"kuso/server/internal/backupscope"
 	"kuso/server/internal/kube"
 )
 
@@ -113,6 +115,26 @@ func computeBackupBucketSafety(ctx context.Context, kc *kube.Client, ns string) 
 			out.ScopedProjects = append(out.ScopedProjects, s.Project)
 		}
 	}
+	if projects, perr := kc.ListKusoProjects(ctx, ns); perr == nil {
+		var shared []string
+		for i := range projects {
+			p := projects[i].Name
+			if slices.Contains(out.ScopedProjects, p) {
+				continue
+			}
+			if m, merr := kc.MintedBackupCredentialOf(ctx, p); merr == nil && m != nil && time.Now().Before(m.Expires) {
+				out.ScopedProjects = append(out.ScopedProjects, p)
+				continue
+			}
+			shared = append(shared, p)
+		}
+		slices.Sort(out.ScopedProjects)
+		if len(shared) > 0 && !backupscope.Disabled() {
+			out.Warnings = append(out.Warnings, fmt.Sprintf("%d project(s) back up with the bucket-wide key, so each one's backup pods can read and delete every other project's dumps: %s. "+
+				"kuso gives each project a key limited to its own prefix where the storage has an STS (AWS, MinIO), once its addons were re-rendered after an upgrade; "+
+				"on other storage set one per project with `kuso backup settings project-key set <project>`.", len(shared), strings.Join(shared, ", ")))
+		}
+	}
 	cli, err := newBackupS3Client(ctx, string(sec.Data["endpoint"]), string(sec.Data["region"]),
 		string(sec.Data["accessKeyId"]), string(sec.Data["secretAccessKey"]))
 	if err != nil {
@@ -150,60 +172,6 @@ func backupBucketReachable(ctx context.Context, kc *kube.Client, ns, bucket stri
 type ScopedBackupCredentialRequest struct {
 	AccessKeyID     string `json:"accessKeyId"`
 	SecretAccessKey string `json:"secretAccessKey"`
-}
-
-// scopedCredentialProbe is the S3 surface the scope check needs.
-type scopedCredentialProbe interface {
-	PutObject(ctx context.Context, in *s3.PutObjectInput, opts ...func(*s3.Options)) (*s3.PutObjectOutput, error)
-	DeleteObject(ctx context.Context, in *s3.DeleteObjectInput, opts ...func(*s3.Options)) (*s3.DeleteObjectOutput, error)
-	ListObjectsV2(ctx context.Context, in *s3.ListObjectsV2Input, opts ...func(*s3.Options)) (*s3.ListObjectsV2Output, error)
-}
-
-// verifyScopedCredential proves a project key can do what a backup run
-// does under <project>/ (write, list, delete) and cannot write or list
-// outside it. A key that reaches the whole bucket would only rename the
-// shared credential's problem.
-func verifyScopedCredential(ctx context.Context, cli scopedCredentialProbe, bucket, project string) error {
-	in := project + "/.kuso-credential-check"
-	if _, err := cli.PutObject(ctx, &s3.PutObjectInput{Bucket: aws.String(bucket), Key: aws.String(in), Body: strings.NewReader("ok")}); err != nil {
-		return fmt.Errorf("cannot write under %s/: %w", project, err)
-	}
-	if _, err := cli.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: aws.String(bucket), Prefix: aws.String(project + "/"), MaxKeys: aws.Int32(1)}); err != nil {
-		return fmt.Errorf("cannot list under %s/: %w", project, err)
-	}
-	if _, err := cli.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(in)}); err != nil {
-		return fmt.Errorf("cannot delete under %s/ (retention pruning needs it): %w", project, err)
-	}
-	out := ".kuso-scope-check-" + project
-	if _, err := cli.PutObject(ctx, &s3.PutObjectInput{Bucket: aws.String(bucket), Key: aws.String(out), Body: strings.NewReader("x")}); err == nil {
-		_, _ = cli.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(bucket), Key: aws.String(out)})
-		return fmt.Errorf("the key can write outside %s/; limit it to that prefix (see the policy endpoint)", project)
-	}
-	if _, err := cli.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: aws.String(bucket), MaxKeys: aws.Int32(1)}); err == nil {
-		return fmt.Errorf("the key can list the whole bucket; limit listing to the %s/ prefix (see the policy endpoint)", project)
-	}
-	return nil
-}
-
-// scopedBackupPolicy is an AWS/MinIO policy limiting a key to project's
-// prefix in bucket: what a backup run and its retention prune need.
-func scopedBackupPolicy(bucket, project string) map[string]any {
-	return map[string]any{
-		"Version": "2012-10-17",
-		"Statement": []map[string]any{
-			{
-				"Effect":    "Allow",
-				"Action":    []string{"s3:ListBucket"},
-				"Resource":  []string{"arn:aws:s3:::" + bucket},
-				"Condition": map[string]any{"StringLike": map[string]any{"s3:prefix": []string{project + "/*"}}},
-			},
-			{
-				"Effect":   "Allow",
-				"Action":   []string{"s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload", "s3:ListMultipartUploadParts"},
-				"Resource": []string{"arn:aws:s3:::" + bucket + "/" + project + "/*"},
-			},
-		},
-	}
 }
 
 func (h *BackupsHandler) requireProjectExists(ctx context.Context, w http.ResponseWriter, project string) bool {
@@ -252,7 +220,7 @@ func (h *BackupsHandler) ScopedCredentialPolicy(w http.ResponseWriter, r *http.R
 		writeErr(w, http.StatusPreconditionFailed, "backups not configured: set backup settings first")
 		return
 	}
-	writeJSON(w, http.StatusOK, scopedBackupPolicy(string(sec.Data["bucket"]), project))
+	writeJSON(w, http.StatusOK, backupscope.Policy([]string{string(sec.Data["bucket"])}, project))
 }
 
 // PutScopedCredential is PUT /api/admin/backup-settings/projects/{project}.
@@ -282,7 +250,7 @@ func (h *BackupsHandler) PutScopedCredential(w http.ResponseWriter, r *http.Requ
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := verifyScopedCredential(ctx, cli, string(sec.Data["bucket"]), project); err != nil {
+	if err := backupscope.Verify(ctx, cli, string(sec.Data["bucket"]), project); err != nil {
 		writeErr(w, http.StatusBadRequest, "key rejected: "+err.Error())
 		return
 	}

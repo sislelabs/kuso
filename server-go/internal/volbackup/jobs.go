@@ -153,6 +153,7 @@ func storageEnv(t Target, s3Secret string) []corev1.EnvVar {
 		secretEnv("S3_ENDPOINT", s3Secret, "endpoint", true),
 		secretEnv("AWS_ACCESS_KEY_ID", s3Secret, "accessKeyId", true),
 		secretEnv("AWS_SECRET_ACCESS_KEY", s3Secret, "secretAccessKey", true),
+		secretEnv("AWS_SESSION_TOKEN", s3Secret, "sessionToken", true),
 		secretEnv("AWS_DEFAULT_REGION", s3Secret, "region", true),
 	}
 }

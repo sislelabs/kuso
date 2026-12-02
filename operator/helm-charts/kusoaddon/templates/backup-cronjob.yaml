@@ -58,6 +58,7 @@ spec:
         metadata:
           labels:
             kuso.sislelabs.com/role: backup
+            kuso.sislelabs.com/s3-session-token: "true"
             # Every backup uploads its artifact to S3, so the pod needs
             # outbound internet. Without this the project NetworkPolicy
             # blocks the upload and the dump is discarded after a
@@ -300,6 +301,7 @@ spec:
                 - { name: S3_ENDPOINT,   valueFrom: { secretKeyRef: { name: {{ include "kusoaddon.backupS3SecretName" . }}, key: endpoint, optional: true } } }
                 - { name: AWS_ACCESS_KEY_ID,     valueFrom: { secretKeyRef: { name: {{ include "kusoaddon.backupS3SecretName" . }}, key: accessKeyId, optional: true } } }
                 - { name: AWS_SECRET_ACCESS_KEY, valueFrom: { secretKeyRef: { name: {{ include "kusoaddon.backupS3SecretName" . }}, key: secretAccessKey, optional: true } } }
+                - { name: AWS_SESSION_TOKEN,     valueFrom: { secretKeyRef: { name: {{ include "kusoaddon.backupS3SecretName" . }}, key: sessionToken, optional: true } } }
                 - { name: AWS_DEFAULT_REGION,    valueFrom: { secretKeyRef: { name: {{ include "kusoaddon.backupS3SecretName" . }}, key: region, optional: true } } }
                 {{- include "kusoaddon.backupExtraEnv" . | nindent 16 }}
 {{- end }}
@@ -355,6 +357,7 @@ spec:
         metadata:
           labels:
             kuso.sislelabs.com/role: backup
+            kuso.sislelabs.com/s3-session-token: "true"
             kuso.sislelabs.com/addon: {{ .Release.Name | quote }}
             kuso.sislelabs.com/project: {{ .Values.project | default "" | quote }}
             # External backups need outbound to the managed provider —
@@ -479,6 +482,7 @@ spec:
                 - { name: S3_ENDPOINT,   valueFrom: { secretKeyRef: { name: {{ include "kusoaddon.backupS3SecretName" . }}, key: endpoint, optional: true } } }
                 - { name: AWS_ACCESS_KEY_ID,     valueFrom: { secretKeyRef: { name: {{ include "kusoaddon.backupS3SecretName" . }}, key: accessKeyId, optional: true } } }
                 - { name: AWS_SECRET_ACCESS_KEY, valueFrom: { secretKeyRef: { name: {{ include "kusoaddon.backupS3SecretName" . }}, key: secretAccessKey, optional: true } } }
+                - { name: AWS_SESSION_TOKEN,     valueFrom: { secretKeyRef: { name: {{ include "kusoaddon.backupS3SecretName" . }}, key: sessionToken, optional: true } } }
                 - { name: AWS_DEFAULT_REGION,    valueFrom: { secretKeyRef: { name: {{ include "kusoaddon.backupS3SecretName" . }}, key: region, optional: true } } }
                 {{- include "kusoaddon.backupExtraEnv" . | nindent 16 }}
 {{- end }}
@@ -525,6 +529,7 @@ spec:
         metadata:
           labels:
             kuso.sislelabs.com/role: backup
+            kuso.sislelabs.com/s3-session-token: "true"
             # Every backup uploads its artifact to S3, so the pod needs
             # outbound internet. Without this the project NetworkPolicy
             # blocks the upload and the dump is discarded after a
@@ -633,6 +638,7 @@ spec:
                 - { name: S3_ENDPOINT,   valueFrom: { secretKeyRef: { name: {{ include "kusoaddon.backupS3SecretName" . }}, key: endpoint, optional: true } } }
                 - { name: AWS_ACCESS_KEY_ID,     valueFrom: { secretKeyRef: { name: {{ include "kusoaddon.backupS3SecretName" . }}, key: accessKeyId, optional: true } } }
                 - { name: AWS_SECRET_ACCESS_KEY, valueFrom: { secretKeyRef: { name: {{ include "kusoaddon.backupS3SecretName" . }}, key: secretAccessKey, optional: true } } }
+                - { name: AWS_SESSION_TOKEN,     valueFrom: { secretKeyRef: { name: {{ include "kusoaddon.backupS3SecretName" . }}, key: sessionToken, optional: true } } }
                 - { name: AWS_DEFAULT_REGION,    valueFrom: { secretKeyRef: { name: {{ include "kusoaddon.backupS3SecretName" . }}, key: region, optional: true } } }
                 {{- include "kusoaddon.backupExtraEnv" . | nindent 16 }}
 {{- end }}
@@ -676,6 +682,7 @@ spec:
         metadata:
           labels:
             kuso.sislelabs.com/role: backup
+            kuso.sislelabs.com/s3-session-token: "true"
             # Every backup uploads its artifact to S3, so the pod needs
             # outbound internet. Without this the project NetworkPolicy
             # blocks the upload and the dump is discarded after a
@@ -774,6 +781,7 @@ spec:
                 - { name: S3_ENDPOINT,   valueFrom: { secretKeyRef: { name: {{ include "kusoaddon.backupS3SecretName" . }}, key: endpoint, optional: true } } }
                 - { name: AWS_ACCESS_KEY_ID,     valueFrom: { secretKeyRef: { name: {{ include "kusoaddon.backupS3SecretName" . }}, key: accessKeyId, optional: true } } }
                 - { name: AWS_SECRET_ACCESS_KEY, valueFrom: { secretKeyRef: { name: {{ include "kusoaddon.backupS3SecretName" . }}, key: secretAccessKey, optional: true } } }
+                - { name: AWS_SESSION_TOKEN,     valueFrom: { secretKeyRef: { name: {{ include "kusoaddon.backupS3SecretName" . }}, key: sessionToken, optional: true } } }
                 - { name: AWS_DEFAULT_REGION,    valueFrom: { secretKeyRef: { name: {{ include "kusoaddon.backupS3SecretName" . }}, key: region, optional: true } } }
                 {{- include "kusoaddon.backupExtraEnv" . | nindent 16 }}
 {{- end }}
@@ -814,6 +822,7 @@ spec:
         metadata:
           labels:
             kuso.sislelabs.com/role: backup
+            kuso.sislelabs.com/s3-session-token: "true"
             # Every backup uploads its artifact to S3, so the pod needs
             # outbound internet. Without this the project NetworkPolicy
             # blocks the upload and the dump is discarded after a
@@ -941,6 +950,7 @@ spec:
                 - { name: S3_ENDPOINT,   valueFrom: { secretKeyRef: { name: {{ include "kusoaddon.backupS3SecretName" . }}, key: endpoint, optional: true } } }
                 - { name: AWS_ACCESS_KEY_ID,     valueFrom: { secretKeyRef: { name: {{ include "kusoaddon.backupS3SecretName" . }}, key: accessKeyId, optional: true } } }
                 - { name: AWS_SECRET_ACCESS_KEY, valueFrom: { secretKeyRef: { name: {{ include "kusoaddon.backupS3SecretName" . }}, key: secretAccessKey, optional: true } } }
+                - { name: AWS_SESSION_TOKEN,     valueFrom: { secretKeyRef: { name: {{ include "kusoaddon.backupS3SecretName" . }}, key: sessionToken, optional: true } } }
                 - { name: AWS_DEFAULT_REGION,    valueFrom: { secretKeyRef: { name: {{ include "kusoaddon.backupS3SecretName" . }}, key: region, optional: true } } }
                 {{- include "kusoaddon.backupExtraEnv" . | nindent 16 }}
 {{- end }}
@@ -985,6 +995,7 @@ spec:
         metadata:
           labels:
             kuso.sislelabs.com/role: backup
+            kuso.sislelabs.com/s3-session-token: "true"
             # Every backup uploads its artifact to S3, so the pod needs
             # outbound internet. Without this the project NetworkPolicy
             # blocks the upload and the dump is discarded after a
@@ -1050,6 +1061,7 @@ spec:
                   export RCLONE_CONFIG_DST_ENDPOINT="${S3_ENDPOINT}"
                   export RCLONE_CONFIG_DST_ACCESS_KEY_ID="${AWS_ACCESS_KEY_ID}"
                   export RCLONE_CONFIG_DST_SECRET_ACCESS_KEY="${AWS_SECRET_ACCESS_KEY}"
+                  export RCLONE_CONFIG_DST_SESSION_TOKEN="${AWS_SESSION_TOKEN:-}"
                   export RCLONE_CONFIG_DST_REGION="${AWS_DEFAULT_REGION:-us-east-1}"
                   # Encrypt like the DB dumps when the addon has a backup key
                   # (BLOB-6): an rclone crypt remote over the snapshot root.
@@ -1162,6 +1174,7 @@ spec:
                 - { name: S3_ENDPOINT,   valueFrom: { secretKeyRef: { name: {{ include "kusoaddon.backupS3SecretName" . }}, key: endpoint, optional: true } } }
                 - { name: AWS_ACCESS_KEY_ID,     valueFrom: { secretKeyRef: { name: {{ include "kusoaddon.backupS3SecretName" . }}, key: accessKeyId, optional: true } } }
                 - { name: AWS_SECRET_ACCESS_KEY, valueFrom: { secretKeyRef: { name: {{ include "kusoaddon.backupS3SecretName" . }}, key: secretAccessKey, optional: true } } }
+                - { name: AWS_SESSION_TOKEN,     valueFrom: { secretKeyRef: { name: {{ include "kusoaddon.backupS3SecretName" . }}, key: sessionToken, optional: true } } }
                 - { name: AWS_DEFAULT_REGION,    valueFrom: { secretKeyRef: { name: {{ include "kusoaddon.backupS3SecretName" . }}, key: region, optional: true } } }
                 {{- include "kusoaddon.backupExtraEnv" . | nindent 16 }}
 {{- end }}

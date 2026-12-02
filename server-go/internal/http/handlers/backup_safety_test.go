@@ -6,8 +6,10 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -22,6 +24,7 @@ import (
 	k8sfake "k8s.io/client-go/kubernetes/fake"
 
 	"kuso/server/internal/auth"
+	"kuso/server/internal/backupscope"
 	"kuso/server/internal/kube"
 )
 
@@ -163,14 +166,14 @@ func TestVerifyScopedCredential(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	scoped := &fakeScopedS3{prefix: "alpha/", objects: map[string]bool{}}
-	if err := verifyScopedCredential(ctx, scoped, "b", "alpha"); err != nil {
+	if err := backupscope.Verify(ctx, scoped, "b", "alpha"); err != nil {
 		t.Errorf("prefix-scoped key rejected: %v", err)
 	}
 	if len(scoped.objects) != 0 {
 		t.Errorf("probe objects left behind: %v", scoped.objects)
 	}
 	whole := &fakeScopedS3{objects: map[string]bool{}}
-	if err := verifyScopedCredential(ctx, whole, "b", "alpha"); err == nil {
+	if err := backupscope.Verify(ctx, whole, "b", "alpha"); err == nil {
 		t.Error("a bucket-wide key was accepted as project-scoped")
 	}
 	if len(whole.objects) != 0 {
@@ -178,11 +181,11 @@ func TestVerifyScopedCredential(t *testing.T) {
 	}
 	// Writes scoped, listing not: every project's dump names leak.
 	lister := &fakeScopedS3{prefix: "alpha/", listAll: true, objects: map[string]bool{}}
-	if err := verifyScopedCredential(ctx, lister, "b", "alpha"); err == nil {
+	if err := backupscope.Verify(ctx, lister, "b", "alpha"); err == nil {
 		t.Error("a key that lists the whole bucket was accepted")
 	}
 	other := &fakeScopedS3{prefix: "beta/", objects: map[string]bool{}}
-	if err := verifyScopedCredential(ctx, other, "b", "alpha"); err == nil {
+	if err := backupscope.Verify(ctx, other, "b", "alpha"); err == nil {
 		t.Error("another project's key was accepted")
 	}
 }
@@ -253,5 +256,34 @@ func TestPutScopedCredential_RendersProjectSecret(t *testing.T) {
 	}
 	if string(got.Data["accessKeyId"]) != "SHARED" {
 		t.Errorf("unset left the project key in place: %v", got.Data)
+	}
+}
+
+// ISO-2: the health page names the projects still on the bucket-wide key.
+func TestBackupBucketSafety_NamesProjectsOnTheSharedKey(t *testing.T) {
+	cs := k8sfake.NewSimpleClientset(&corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: backupSecretName, Namespace: "kuso"},
+		Data:       map[string][]byte{"bucket": []byte("b"), "endpoint": []byte("https://s3.invalid"), "accessKeyId": []byte("SHARED"), "secretAccessKey": []byte("SK")},
+	})
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{kube.GVRProjects: "KusoProjectList"})
+	for _, p := range []string{"alpha", "beta"} {
+		if err := dyn.Tracker().Create(kube.GVRProjects, &unstructured.Unstructured{Object: map[string]any{
+			"apiVersion": "application.kuso.sislelabs.com/v1alpha1", "kind": "KusoProject",
+			"metadata": map[string]any{"name": p, "namespace": "kuso"},
+		}}, "kuso"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	kc := &kube.Client{Clientset: cs, Dynamic: dyn}
+	now := time.Now()
+	if err := kc.WriteMintedBackupSecret(context.Background(), "alpha", kube.MintedBackupCredential{AccessKeyID: "A", SecretAccessKey: "S", SessionToken: "T", Issued: now, Expires: now.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	out := computeBackupBucketSafety(context.Background(), kc, "kuso")
+	if out == nil || strings.Join(out.ScopedProjects, ",") != "alpha" {
+		t.Fatalf("scoped %+v", out)
+	}
+	if !slices.ContainsFunc(out.Warnings, func(w string) bool { return strings.Contains(w, "bucket-wide key") && strings.Contains(w, ": beta.") }) {
+		t.Errorf("no warning naming beta: %q", out.Warnings)
 	}
 }

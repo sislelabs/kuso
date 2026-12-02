@@ -22,16 +22,19 @@ load_s3() {
   S3_ENDPOINT=$(read_secret "${S3_DIR}/endpoint")
   AWS_ACCESS_KEY_ID=$(read_secret "${S3_DIR}/accessKeyId")
   AWS_SECRET_ACCESS_KEY=$(read_secret "${S3_DIR}/secretAccessKey")
+  AWS_SESSION_TOKEN=$(read_secret "${S3_DIR}/sessionToken")
   AWS_DEFAULT_REGION=$(read_secret "${S3_DIR}/region")
   BUCKET="${BUCKET_OVERRIDE:-}"
   if [ -z "${BUCKET}" ]; then BUCKET=$(read_secret "${S3_DIR}/bucket"); fi
   if [ -z "${BUCKET}" ] || [ -z "${S3_ENDPOINT}" ] || [ -z "${AWS_ACCESS_KEY_ID}" ] || [ -z "${AWS_SECRET_ACCESS_KEY}" ]; then return 1; fi
   if [ -z "${AWS_DEFAULT_REGION}" ]; then AWS_DEFAULT_REGION=us-east-1; fi
   export S3_ENDPOINT AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_DEFAULT_REGION
+  if [ -n "${AWS_SESSION_TOKEN}" ]; then export AWS_SESSION_TOKEN; else unset AWS_SESSION_TOKEN; fi
   export AWS_REQUEST_CHECKSUM_CALCULATION=when_required AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
   export RCLONE_CONFIG_BK_TYPE=s3 RCLONE_CONFIG_BK_PROVIDER=Other RCLONE_CONFIG_BK_NO_CHECK_BUCKET=true
   export RCLONE_CONFIG_BK_ENDPOINT="${S3_ENDPOINT}" RCLONE_CONFIG_BK_REGION="${AWS_DEFAULT_REGION}"
   export RCLONE_CONFIG_BK_ACCESS_KEY_ID="${AWS_ACCESS_KEY_ID}" RCLONE_CONFIG_BK_SECRET_ACCESS_KEY="${AWS_SECRET_ACCESS_KEY}"
+  export RCLONE_CONFIG_BK_SESSION_TOKEN="${AWS_SESSION_TOKEN:-}"
   export RCLONE_CONFIG=/dev/null
 }
 
