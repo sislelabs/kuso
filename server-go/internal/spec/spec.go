@@ -58,6 +58,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"kuso/server/internal/addons"
+	"kuso/server/internal/cost"
 	"kuso/server/internal/crons"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/projects"
@@ -702,6 +703,10 @@ type Plan struct {
 	// delete kept. Creating them is refused; ApplyOpts.AdoptData brings
 	// that data back instead.
 	AddonsRetained []RetainedAddon `json:"addonsRetained,omitempty"`
+
+	// Cost is what the plan changes in the monthly estimate. Set by the
+	// API on a dry run; nil when it couldn't be worked out.
+	Cost *cost.Plan `json:"cost,omitempty"`
 
 	// badRefs holds, per service, the new ${{ }} refs that can't work.
 	// Apply refuses that service's create or env write.

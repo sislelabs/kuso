@@ -512,6 +512,7 @@ func mountAuthenticatedRoutes(
 	bootstrapH *httphandlers.NodeBootstrapHandler,
 	apiSpec http.Handler,
 ) {
+	root := r
 	r.Group(func(r chi.Router) {
 		r.Use(cookieCSRFMiddleware)
 		r.Use(httphandlers.RefuseConsoleOriginatedAPI)
@@ -542,6 +543,9 @@ func mountAuthenticatedRoutes(
 				DB:         d.DB,
 				Audit:      d.Audit,
 				Usage:      d.UsageHistory,
+				Cfg:        d.Config,
+				Updater:    d.Updater,
+				Dispatch:   root,
 			}
 			// Only wire the addon reverter when the addon service exists —
 			// assigning a nil *addons.Service to the interface would make
@@ -557,6 +561,7 @@ func mountAuthenticatedRoutes(
 				projH.FirstBuildTrigger = d.Builds
 			}
 			projH.Mount(r)
+			projH.MountNeeds(r)
 		}
 		// Per-user project preferences (starring + folders for the
 		// projects grid). DB-backed; scoped to the JWT user.
