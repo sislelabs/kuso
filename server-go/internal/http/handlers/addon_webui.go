@@ -240,7 +240,10 @@ func confineLocation(h http.Header, upstreamPath, prefix, origin string) {
 	if o, err := url.Parse(origin); err == nil {
 		base.Scheme, base.Host = o.Scheme, o.Host
 	}
-	if u.Host != "" && !strings.EqualFold(u.Host, base.Host) {
+	// Cookies are kept per host, whatever the port or scheme, so any URL on
+	// the kuso host is the kuso origin here.
+	host := func(x *url.URL) string { return strings.TrimSuffix(strings.ToLower(x.Hostname()), ".") }
+	if u.Host != "" && host(u) != host(base) {
 		return
 	}
 	r := base.ResolveReference(u)
