@@ -804,21 +804,40 @@ rollout.`,
 	buildCmd.AddCommand(retryReleaseCmd)
 
 	cancelCmd := &cobra.Command{
-		Use:   "cancel <project> <service> <build>",
-		Short: "Stop an in-flight build",
+		Use:   "cancel <project> <service> [build]",
+		Short: "Stop an in-flight build (default: the newest one running)",
 		Long: "Stop a running or pending build. The build CR is preserved with " +
 			"phase=cancelled so it stays visible in `kuso build list`. Returns " +
-			"409 when the build already reached a terminal phase.",
-		Args: cobra.ExactArgs(3),
+			"409 when the build already reached a terminal phase. Without a build " +
+			"id it stops the newest build that hasn't finished.",
+		Args: cobra.RangeArgs(2, 3),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if api == nil {
 				return fmt.Errorf("not logged in; run 'kuso login' first")
 			}
-			resp, err := api.CancelBuild(args[0], args[1], args[2])
+			id := ""
+			if len(args) == 3 {
+				id = args[2]
+			} else {
+				resp, err := api.ListBuilds(args[0], args[1])
+				if err := checkRespErr(resp, err); err != nil {
+					return fmt.Errorf("list builds: %w", err)
+				}
+				var items []buildSummaryRow
+				if err := json.Unmarshal(resp.Body(), &items); err != nil {
+					return fmt.Errorf("decode builds: %w", err)
+				}
+				b, ok := pickBuildToWait(items)
+				if done, _ := classifyBuildStatus(b.ID, b); !ok || done || b.Status == "skipped" {
+					return fmt.Errorf("%s/%s has no build in flight", args[0], args[1])
+				}
+				id = b.ID
+			}
+			resp, err := api.CancelBuild(args[0], args[1], id)
 			if err := checkRespErr(resp, err); err != nil {
 				return fmt.Errorf("cancel build: %w", err)
 			}
-			fmt.Printf("build %s cancelled\n", args[2])
+			fmt.Printf("build %s cancelled\n", id)
 			return nil
 		},
 	}
