@@ -159,8 +159,10 @@ func (h *SandboxesHandler) Create(w http.ResponseWriter, r *http.Request) {
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
 		return
 	}
-	req.ReadSecrets = callerCanReadSecrets(ctx, h.DB, project)
 	req.Isolated = envConfined(ctx, project)
+	// An environment's values include what it inherits from production,
+	// which a caller confined to environments reads masked.
+	req.ReadSecrets = callerCanReadSecrets(ctx, h.DB, project) && !req.Isolated
 	if label == "" {
 		var err error
 		if label, err = h.Svc.SandboxEnvLabel(ctx, project, req); err != nil {
