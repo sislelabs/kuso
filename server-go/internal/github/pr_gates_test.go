@@ -195,7 +195,10 @@ func TestPreview_RequireLabel(t *testing.T) {
 	}
 	for i, s := range steps {
 		pr := monoPR(s.action, f)
-		pr.AddedLabel, pr.Labels = s.added, s.labels
+		pr.Labels = s.labels
+		if s.added != "" {
+			pr.AddedLabels = []string{s.added}
+		}
 		if err := d.handlePullRequest(context.Background(), pr); err != nil {
 			t.Fatal(err)
 		}

@@ -3,8 +3,12 @@ package github
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strconv"
 	"strings"
 	"time"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"kuso/server/internal/kube"
 )
@@ -33,8 +37,8 @@ type PullRequestEvent struct {
 	BaseRef  string
 	Draft    bool
 	Labels   []string
-	// AddedLabel is the label a PRActionLabeled event added.
-	AddedLabel string
+	// AddedLabels are the labels a PRActionLabeled event added.
+	AddedLabels []string
 	// Fork is true when the head branch lives in another repo.
 	Fork bool
 	// AuthorTrusted is true when the host vouches that the author has
@@ -104,7 +108,6 @@ func (p *prEvent) neutral() *PullRequestEvent {
 		HeadSHA:       p.PullRequest.Head.SHA,
 		BaseRef:       p.PullRequest.Base.Ref,
 		Draft:         p.PullRequest.Draft,
-		AddedLabel:    p.Label.Name,
 		Fork:          isForkPR(p),
 		AuthorTrusted: authorIsTrusted(p),
 		CreatedAt:     p.PullRequest.CreatedAt,
@@ -113,6 +116,9 @@ func (p *prEvent) neutral() *PullRequestEvent {
 	}
 	for _, l := range p.PullRequest.Labels {
 		out.Labels = append(out.Labels, l.Name)
+	}
+	if p.Label.Name != "" {
+		out.AddedLabels = []string{p.Label.Name}
 	}
 	return out
 }
@@ -220,7 +226,7 @@ func previewActionDeploys(spec *kube.KusoPreviewsSpec, pr *PullRequestEvent) boo
 		return spec != nil && spec.SkipDrafts
 	case PRActionLabeled:
 		return spec != nil && strings.TrimSpace(spec.RequireLabel) != "" &&
-			strings.EqualFold(strings.TrimSpace(pr.AddedLabel), strings.TrimSpace(spec.RequireLabel))
+			hasLabel(pr.AddedLabels, strings.TrimSpace(spec.RequireLabel))
 	}
 	return false
 }
@@ -233,4 +239,85 @@ func previewFirstDeploy(action string) bool {
 		return true
 	}
 	return false
+}
+
+// HookForge is a git host reached with a service's stored token.
+type HookForge interface {
+	Forge
+	// Confirm re-reads the request from the host's API and overwrites
+	// what a deploy-hook payload can't be trusted for (the hook URL is a
+	// bearer secret, not a signature): head commit and branch, draft,
+	// labels, fork and author trust. An error refuses the event.
+	Confirm(ctx context.Context, pr *PullRequestEvent) error
+}
+
+// ErrHookSkipped marks a deploy-hook request event that is acknowledged
+// and ignored.
+var ErrHookSkipped = errors.New("skipped")
+
+// hookPRTimeout bounds one hook-delivered request event, like a GitHub
+// delivery.
+const hookPRTimeout = 5 * time.Minute
+
+// DispatchHookPullRequest runs a pull/merge request event that the deploy
+// hook of project/service received. The event must be for that service's
+// repo, and it only ever touches that project. The work runs in the
+// background, ordered per request like GitHub deliveries; newForge builds
+// the host client from the service's repo URL and stored token.
+func (d *Dispatcher) DispatchHookPullRequest(parent context.Context, project, service string, pr *PullRequestEvent,
+	newForge func(repoURL, token string) (HookForge, error)) error {
+	ns := d.nsFor(parent, project)
+	svc, err := d.Kube.GetKusoService(parent, ns, project+"-"+service)
+	if err != nil {
+		return fmt.Errorf("get service %s/%s: %w", project, service, err)
+	}
+	repoURL, tokenSecret := "", ""
+	if svc.Spec.Repo != nil {
+		repoURL, tokenSecret = svc.Spec.Repo.URL, svc.Spec.Repo.TokenSecret
+	}
+	if repoURL == "" {
+		proj, err := d.Kube.GetKusoProject(parent, d.Namespace, project)
+		if err != nil {
+			return fmt.Errorf("get project %s: %w", project, err)
+		}
+		if proj.Spec.DefaultRepo != nil {
+			repoURL = proj.Spec.DefaultRepo.URL
+		}
+	}
+	if repoURL == "" || kube.RepoIdentity(repoURL) != pr.RepoID {
+		return fmt.Errorf("%w: request is for %s, %s/%s builds %s", ErrHookSkipped, pr.RepoID, project, service, kube.RepoIdentity(repoURL))
+	}
+	pr.Project = project
+	run := func() {
+		ctx, cancel := context.WithTimeout(parent, hookPRTimeout)
+		defer cancel()
+		token := ""
+		if tokenSecret != "" {
+			sec, err := d.Kube.Clientset.CoreV1().Secrets(ns).Get(ctx, tokenSecret, metav1.GetOptions{})
+			if err != nil {
+				d.Logger.Warn("hook pull request: read repo token", "project", project, "service", service, "err", err)
+			} else {
+				token = string(sec.Data[kube.RepoTokenSecretKey])
+			}
+		}
+		forge, err := newForge(repoURL, token)
+		if err != nil {
+			d.Logger.Warn("hook pull request: host client", "project", project, "service", service, "err", err)
+			return
+		}
+		if pr.Action != PRActionClosed {
+			if err := forge.Confirm(ctx, pr); err != nil {
+				d.Logger.Warn("hook pull request refused: could not confirm it with the git host",
+					"project", project, "repo", pr.RepoID, "pr", pr.Number, "err", err)
+				return
+			}
+		}
+		pr.Forge = forge
+		if err := d.handlePullRequest(ctx, pr); err != nil {
+			d.Logger.Error("hook pull request", "project", project, "repo", pr.RepoID, "pr", pr.Number, "err", err)
+			d.notifyDispatchFailed("pull request", pr.RepoID+"#"+strconv.Itoa(pr.Number), err)
+		}
+	}
+	d.serial.submit("pr:"+strings.ToLower(pr.Repo)+"#"+strconv.Itoa(pr.Number), run)
+	return nil
 }
