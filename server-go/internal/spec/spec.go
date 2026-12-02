@@ -705,7 +705,7 @@ type Plan struct {
 	AddonsRetained []RetainedAddon `json:"addonsRetained,omitempty"`
 
 	// Cost is what the plan changes in the monthly estimate. Set by the
-	// API on a dry run; nil when it couldn't be worked out.
+	// apply endpoint; nil when it couldn't be worked out.
 	Cost *cost.Plan `json:"cost,omitempty"`
 
 	// badRefs holds, per service, the new ${{ }} refs that can't work.

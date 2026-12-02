@@ -350,6 +350,20 @@ type applyPlan struct {
 		Resource string   `json:"resource"`
 		Fields   []string `json:"fields"`
 	} `json:"execChanges"`
+	Cost *applyCost `json:"cost"`
+}
+
+// applyCost is what the plan changes in the monthly cost estimate.
+type applyCost struct {
+	Lines []struct {
+		Resource string `json:"resource"`
+		Delta    string `json:"delta"`
+	} `json:"lines"`
+	After struct {
+		Text string `json:"text"`
+	} `json:"after"`
+	Delta string `json:"delta"`
+	Note  string `json:"note"`
 }
 
 // renderApplyResult prints the plan (dry run) or ApplyResult (real
@@ -402,11 +416,20 @@ func renderApplyResult(out, errOut io.Writer, body []byte, dryRun bool) bool {
 			fmt.Fprintf(out, "      %s: %s → %s%s\n", f.Field, f.From, f.To, mark)
 		}
 	}
+	costDelta := map[string]string{}
+	if p.Cost != nil {
+		for _, l := range p.Cost.Lines {
+			costDelta[l.Resource] = l.Delta
+		}
+	}
 	section := func(sign, kind string, names []string) {
 		for _, n := range names {
 			fmt.Fprintf(out, "  %s %s %s\n", sign, kind, n)
 			if c, ok := changes[kind+":"+n]; ok {
 				printFields(c.Fields)
+			}
+			if d := costDelta[kind+":"+n]; d != "" {
+				fmt.Fprintf(out, "      cost: %s\n", d)
 			}
 		}
 	}
@@ -429,6 +452,9 @@ func renderApplyResult(out, errOut io.Writer, body []byte, dryRun bool) bool {
 		kind, name, _ := strings.Cut(c.Resource, ":")
 		fmt.Fprintf(out, "  ! %s %s (drift, not applied — apply doesn't modify this)\n", kind, name)
 		printFields(c.Fields)
+	}
+	if p.Cost != nil && p.Cost.Delta != "" {
+		fmt.Fprintf(out, "\ncost: %s (production then %s). %s\n", p.Cost.Delta, p.Cost.After.Text, p.Cost.Note)
 	}
 	if destructive > 0 {
 		s := "s"
