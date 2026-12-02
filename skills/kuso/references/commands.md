@@ -147,7 +147,8 @@ kuso domains status <project> <service> [--env e] [--fresh]   # per-host DNS + c
 # Imperative resource creation
 kuso project create <name> --repo <url> [--domain <d>] [--branch <b>] [--previews]
 kuso project update <name> [--domain <d>] [--previews=on|off] [--previews-ttl <days>] \
-       [--previews-domain <base>] [--github-installation <id>] [--always-on on|off] \
+       [--previews-domain <base>] [--previews-skip-drafts on|off] [--previews-require-label <l>] \
+       [--github-installation <id>] [--always-on on|off] \
        [--max-concurrent N] [--rate-limit RPS] [--rate-burst N] \
        [--repo <url>] [--branch <b>] [--repo-path <dir>] [--repo-clear] \
        [--incident-monitoring on|off]

@@ -80,6 +80,9 @@ type UpdateProjectPreviewsSpec struct {
 	BaseDomain *string `json:"baseDomain,omitempty"`
 	// BasicAuthSecret: see kube.KusoPreviewsSpec.BasicAuthSecret; "" clears.
 	BasicAuthSecret *string `json:"basicAuthSecret,omitempty"`
+	SkipDrafts      *bool   `json:"skipDrafts,omitempty"`
+	// RequireLabel: see kube.KusoPreviewsSpec.RequireLabel; "" clears.
+	RequireLabel *string `json:"requireLabel,omitempty"`
 }
 
 // CreateServiceRequest is the body of POST /api/projects/:project/services.

@@ -76,10 +76,13 @@ type File struct {
 	// RequestLimits is the project default for its services' ingress
 	// limits. A missing block leaves the live setting alone.
 	RequestLimits *RequestLimitsSpec `yaml:"requestLimits,omitempty"`
-	Prune         bool               `yaml:"prune,omitempty"`
-	Services      []ServiceSpec      `yaml:"services,omitempty"`
-	Addons        []AddonSpec        `yaml:"addons,omitempty"`
-	Crons         []CronSpec         `yaml:"crons,omitempty"`
+	// Previews holds the pull request preview gates. A missing block
+	// leaves the live settings alone.
+	Previews *ProjectPreviewsSpec `yaml:"previews,omitempty"`
+	Prune    bool                 `yaml:"prune,omitempty"`
+	Services []ServiceSpec        `yaml:"services,omitempty"`
+	Addons   []AddonSpec          `yaml:"addons,omitempty"`
+	Crons    []CronSpec           `yaml:"crons,omitempty"`
 	// Environments are the project's named environments. A missing block
 	// leaves them alone, and so does an environment that isn't listed.
 	Environments map[string]EnvironmentSpec `yaml:"environments,omitempty"`
@@ -403,6 +406,14 @@ type ScaleSpec struct {
 // ProjectUptimeSpec mirrors kube.KusoProjectUptime.
 type ProjectUptimeSpec struct {
 	Disabled bool `yaml:"disabled,omitempty"`
+}
+
+// ProjectPreviewsSpec is the kuso.yaml form of the project's preview gates
+// (kube.KusoPreviewsSpec.SkipDrafts / RequireLabel). Turning previews on
+// stays a dashboard/CLI decision: it needs a staging env first.
+type ProjectPreviewsSpec struct {
+	SkipDrafts   bool   `yaml:"skipDrafts,omitempty"`
+	RequireLabel string `yaml:"requireLabel,omitempty"`
 }
 
 type UptimeSpec struct {

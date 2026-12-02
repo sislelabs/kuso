@@ -19,6 +19,15 @@ describe("project settings cards", () => {
     expect(sectionPatch("scaling", form, base)).toEqual({ ok: true, body: { alwaysOn: true } });
   });
 
+  it("sends the preview gates only when they changed", () => {
+    const form = { ...base, previewsSkipDrafts: true, previewsLabel: " preview " };
+    expect(sectionPatch("previews", form, base)).toEqual({
+      ok: true,
+      body: { previews: { enabled: false, ttlDays: 7, skipDrafts: true, requireLabel: "preview" } },
+    });
+    expect(sectionPatch("previews", base, base)).toEqual({ ok: true, body: { previews: { enabled: false, ttlDays: 7 } } });
+  });
+
   it("clears the default repo when its URL is emptied", () => {
     const form = { ...base, repoURL: "" };
     expect(sectionPatch("general", form, base)).toEqual({ ok: true, body: { clearDefaultRepo: true } });

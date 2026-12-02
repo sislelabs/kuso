@@ -99,6 +99,8 @@ type PreviewsPatch struct {
 	TTLDays         *int    `json:"ttlDays,omitempty"`
 	BaseDomain      *string `json:"baseDomain,omitempty"`
 	BasicAuthSecret *string `json:"basicAuthSecret,omitempty"`
+	SkipDrafts      *bool   `json:"skipDrafts,omitempty"`
+	RequireLabel    *string `json:"requireLabel,omitempty"`
 }
 
 // Helpers for building pointer literals tersely. Go 1.21+ has

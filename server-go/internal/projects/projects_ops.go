@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	appsv1 "k8s.io/api/apps/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -479,6 +481,16 @@ func (s *Service) Update(ctx context.Context, name string, req UpdateProjectRequ
 			}
 			if req.Previews.BasicAuthSecret != nil {
 				cur.Spec.Previews.BasicAuthSecret = strings.TrimSpace(*req.Previews.BasicAuthSecret)
+			}
+			if req.Previews.SkipDrafts != nil {
+				cur.Spec.Previews.SkipDrafts = *req.Previews.SkipDrafts
+			}
+			if req.Previews.RequireLabel != nil {
+				label, err := validatePreviewLabel(*req.Previews.RequireLabel)
+				if err != nil {
+					return err
+				}
+				cur.Spec.Previews.RequireLabel = label
 			}
 		}
 		if req.AlwaysOn != nil {
@@ -1725,4 +1737,17 @@ func (s *Service) lookupServiceScaleMax(ctx context.Context, ns, serviceFQN stri
 		return 0
 	}
 	return svc.Spec.Scale.Max
+}
+
+// validatePreviewLabel trims a previews.requireLabel value and refuses one
+// no git host could put on a pull request.
+func validatePreviewLabel(raw string) (string, error) {
+	label := strings.TrimSpace(raw)
+	if utf8.RuneCountInString(label) > 50 {
+		return "", fmt.Errorf("%w: previews.requireLabel is longer than 50 characters", ErrInvalid)
+	}
+	if strings.IndexFunc(label, unicode.IsControl) >= 0 {
+		return "", fmt.Errorf("%w: previews.requireLabel has a control character", ErrInvalid)
+	}
+	return label, nil
 }

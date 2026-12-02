@@ -1,0 +1,50 @@
+{
+  "object_kind": "merge_request",
+  "event_type": "merge_request",
+  "user": {"id": 1, "name": "Administrator", "username": "root", "avatar_url": "https://www.gravatar.com/avatar/e64c7d89f26bd1972efa854d13d7dd61?s=40&d=identicon", "email": "admin@example.com"},
+  "project": {
+    "id": 1,
+    "name": "Gitlab Test",
+    "description": "Aut reprehenderit ut est.",
+    "web_url": "https://gitlab.example.com/gitlabhq/gitlab-test",
+    "git_ssh_url": "git@gitlab.example.com:gitlabhq/gitlab-test.git",
+    "git_http_url": "https://gitlab.example.com/gitlabhq/gitlab-test.git",
+    "namespace": "GitlabHQ",
+    "visibility_level": 20,
+    "path_with_namespace": "gitlabhq/gitlab-test",
+    "default_branch": "master"
+  },
+  "repository": {"name": "Gitlab Test", "url": "https://gitlab.example.com/gitlabhq/gitlab-test.git", "homepage": "https://gitlab.example.com/gitlabhq/gitlab-test"},
+  "object_attributes": {
+    "id": 99,
+    "iid": 1,
+    "target_branch": "master",
+    "source_branch": "ms-viewport",
+    "source_project_id": 14,
+    "author_id": 51,
+    "assignee_ids": [6],
+    "title": "MS-Viewport",
+    "created_at": "2013-12-03T17:23:34Z",
+    "updated_at": "2013-12-03T17:23:34Z",
+    "state": "opened",
+    "blocking_discussions_resolved": true,
+    "work_in_progress": false,
+    "draft": false,
+    "first_contribution": true,
+    "merge_status": "unchecked",
+    "target_project_id": 14,
+    "description": "",
+    "source": {"name": "Awesome Project", "web_url": "http://example.com/awesome_space/awesome_project", "path_with_namespace": "awesome_space/awesome_project"},
+    "target": {"name": "Awesome Project", "web_url": "http://example.com/awesome_space/awesome_project", "path_with_namespace": "awesome_space/awesome_project"},
+    "last_commit": {
+      "id": "da1560886d4f094c3e6c9ef40349f7d38b5d27d7",
+      "message": "fixed readme",
+      "timestamp": "2012-01-03T23:36:29+02:00",
+      "url": "http://example.com/awesome_space/awesome_project/commits/da1560886d4f094c3e6c9ef40349f7d38b5d27d7"
+    },
+    "url": "http://example.com/diaspora/merge_requests/1",
+    "action": "open"
+  },
+  "labels": [{"id": 206, "title": "API", "color": "#ffffff", "project_id": 14, "type": "ProjectLabel", "group_id": 41}],
+  "changes": {}
+}

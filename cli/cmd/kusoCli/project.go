@@ -88,6 +88,8 @@ var (
 	projectUpdatePreviewsTTL    int
 	projectUpdatePreviewsDomain string // base domain for preview hosts, "" = leave alone
 	projectUpdatePreviewsAuth   string // htpasswd Secret previews sit behind, "" = public
+	projectUpdatePreviewsDrafts string // "on" | "off": skip draft PRs
+	projectUpdatePreviewsLabel  string // label a PR needs for a preview, "" = none
 	projectUpdateAlwaysOn       string // "on" | "off" | "" (leave alone)
 	projectUpdateIncidentMon    string // "on" | "off" | "" (leave alone)
 	projectUpdateRepoPath       string
@@ -110,7 +112,8 @@ installation use --github-installation-clear (sets installationId to 0).`,
   kuso project update analiz --github-installation-clear
   kuso project update analiz --repo-path apps/api
   kuso project update analiz --repo-clear
-  kuso project update analiz --incident-monitoring=on`,
+  kuso project update analiz --incident-monitoring=on
+  kuso project update analiz --previews-skip-drafts=on --previews-require-label preview`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
@@ -154,7 +157,8 @@ installation use --github-installation-clear (sets installationId to 0).`,
 		} else if cmd.Flags().Changed("github-installation") {
 			req.GitHub = &kusoApi.GitHubInstallationRef{InstallationID: projectUpdateInstallation}
 		}
-		if cmd.Flags().Changed("previews") || cmd.Flags().Changed("previews-ttl") || cmd.Flags().Changed("previews-domain") || cmd.Flags().Changed("previews-auth-secret") {
+		if cmd.Flags().Changed("previews") || cmd.Flags().Changed("previews-ttl") || cmd.Flags().Changed("previews-domain") || cmd.Flags().Changed("previews-auth-secret") ||
+			cmd.Flags().Changed("previews-skip-drafts") || cmd.Flags().Changed("previews-require-label") {
 			pv := &kusoApi.PreviewsPatch{}
 			switch projectUpdatePreviews {
 			case "on", "true", "yes":
@@ -174,6 +178,19 @@ installation use --github-installation-clear (sets installationId to 0).`,
 			}
 			if cmd.Flags().Changed("previews-auth-secret") {
 				pv.BasicAuthSecret = kusoApi.StringPtr(projectUpdatePreviewsAuth)
+			}
+			if cmd.Flags().Changed("previews-skip-drafts") {
+				switch projectUpdatePreviewsDrafts {
+				case "on", "true", "yes":
+					pv.SkipDrafts = kusoApi.BoolPtr(true)
+				case "off", "false", "no":
+					pv.SkipDrafts = kusoApi.BoolPtr(false)
+				default:
+					return fmt.Errorf("--previews-skip-drafts must be on|off (got %q)", projectUpdatePreviewsDrafts)
+				}
+			}
+			if cmd.Flags().Changed("previews-require-label") {
+				pv.RequireLabel = kusoApi.StringPtr(projectUpdatePreviewsLabel)
 			}
 			req.Previews = pv
 		}
@@ -993,7 +1010,7 @@ Settings → Source / Networking flow.
   --private-egress=off          # allow public internet egress
   --platform-api-egress=on      # allow calling the kuso API (http://kuso-server) from pods
   --platform-api-egress=off     # revoke kuso API access (the default)
-  --wait-for-ci=on              # hold push/PR builds until GitHub CI checks pass
+  --wait-for-ci=on              # hold push/PR builds until GitHub checks / GitLab jobs pass
   --wait-for-ci=off             # build immediately on push (the default)
   --cap-add SETUID --cap-add SETGID   # add back Linux capabilities (repeatable)
   --allow-privilege-escalation=on     # allow a process to gain more privs than its parent
@@ -2168,6 +2185,8 @@ func init() {
 	projectUpdateCmd.Flags().StringVar(&projectUpdatePreviews, "previews", "", "enable/disable preview envs (on|off)")
 	projectUpdateCmd.Flags().IntVar(&projectUpdatePreviewsTTL, "previews-ttl", 0, "preview env TTL in days")
 	projectUpdateCmd.Flags().StringVar(&projectUpdatePreviewsAuth, "previews-auth-secret", "", "Secret in the project namespace with htpasswd lines under key \"users\"; every PR preview then asks for those credentials (\"\" = public)")
+	projectUpdateCmd.Flags().StringVar(&projectUpdatePreviewsDrafts, "previews-skip-drafts", "", "draft pull requests get no preview until marked ready for review (on|off)")
+	projectUpdateCmd.Flags().StringVar(&projectUpdatePreviewsLabel, "previews-require-label", "", "only pull requests with this label get a preview; adding the label deploys one (\"\" = no label gate)")
 	projectUpdateCmd.Flags().StringVar(&projectUpdatePreviewsDomain, "previews-domain", "", "base domain for preview hosts, e.g. tickero.bg (previews become <svc>-pr-N.<domain>); needs wildcard DNS for *.<domain>")
 	projectUpdateCmd.Flags().StringVar(&projectUpdateAlwaysOn, "always-on", "", "force every service to never scale to zero (on|off)")
 	projectUpdateCmd.Flags().StringVar(&projectUpdateIncidentMon, "incident-monitoring", "", "let the incident-response agent watch this project (on|off)")
@@ -2209,7 +2228,7 @@ func init() {
 	serviceSetCmd.Flags().StringVar(&serviceSetPrivateEgress, "private-egress", "", "deny public internet egress (on|off)")
 	serviceSetCmd.Flags().StringVar(&serviceSetTCPLiveness, "tcp-liveness", "", "default TCP liveness probe (on|off); off for a process that doesn't listen on its port; rolls the pods")
 	serviceSetCmd.Flags().StringVar(&serviceSetPlatformAPIEgress, "platform-api-egress", "", "allow pods to call the kuso API over in-cluster DNS (on|off)")
-	serviceSetCmd.Flags().StringVar(&serviceSetWaitForCI, "wait-for-ci", "", "hold push/PR builds until the commit's GitHub CI checks pass (on|off)")
+	serviceSetCmd.Flags().StringVar(&serviceSetWaitForCI, "wait-for-ci", "", "hold push/PR builds until the commit's GitHub checks or GitLab jobs pass (on|off)")
 	serviceSetCmd.Flags().StringVar(&serviceSetStrictBuildSecrets, "strict-build-secrets", "", strictBuildSecretsHelp)
 	serviceSetCmd.Flags().StringVar(&serviceSetAutoDeploy, "auto-deploy", "", "build on GitHub pushes (on|off); off pauses push deploys, manual deploys still work")
 	serviceSetCmd.Flags().BoolVar(&serviceSkipImageCheck, "skip-image-check", false, "don't ask the registry whether the image exists")
@@ -2320,7 +2339,7 @@ func init() {
 	serviceSetTopCmd.Flags().StringVar(&serviceSetPrivateEgress, "private-egress", "", "deny public internet egress (on|off)")
 	serviceSetTopCmd.Flags().StringVar(&serviceSetTCPLiveness, "tcp-liveness", "", "default TCP liveness probe (on|off); off for a process that doesn't listen on its port; rolls the pods")
 	serviceSetTopCmd.Flags().StringVar(&serviceSetPlatformAPIEgress, "platform-api-egress", "", "allow pods to call the kuso API over in-cluster DNS (on|off)")
-	serviceSetTopCmd.Flags().StringVar(&serviceSetWaitForCI, "wait-for-ci", "", "hold push/PR builds until the commit's GitHub CI checks pass (on|off)")
+	serviceSetTopCmd.Flags().StringVar(&serviceSetWaitForCI, "wait-for-ci", "", "hold push/PR builds until the commit's GitHub checks or GitLab jobs pass (on|off)")
 	serviceSetTopCmd.Flags().StringVar(&serviceSetStrictBuildSecrets, "strict-build-secrets", "", strictBuildSecretsHelp)
 	serviceSetTopCmd.Flags().StringVar(&serviceSetAutoDeploy, "auto-deploy", "", "build on GitHub pushes (on|off); off pauses push deploys, manual deploys still work")
 	serviceSetTopCmd.Flags().BoolVar(&serviceSkipImageCheck, "skip-image-check", false, "don't ask the registry whether the image exists")

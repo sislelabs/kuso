@@ -73,7 +73,9 @@ kuso project addon list papelito web                   # verify what's mounted
 #    ('' clears them; kuso.yml: `watchPaths: [...]`). A push whose file
 #    list GitHub truncated builds anyway. `[skip ci]`, `[ci skip]` or
 #    `[skip kuso]` in the head commit message makes kuso ignore the push
-#    entirely (no builds, no kuso.yml apply). PR previews ignore both.
+#    entirely (no builds, no kuso.yml apply). A PR preview follows the
+#    same watch paths against every file the PR changes (all services when
+#    the host can't list them); skip directives don't apply to previews.
 kuso build list papelito web
 
 # Watch it
