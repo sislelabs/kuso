@@ -52,6 +52,10 @@ func (failingPreviewDB) EnsurePRAddons(context.Context, string, int, string) ([]
 	return nil, nil, errors.New("provision db-pr-42 for env preview-pr-42: admission webhook timeout")
 }
 
+func (failingPreviewDB) EnsureBranchAddons(context.Context, string, string, string) ([]string, map[string]string, error) {
+	return nil, nil, errors.New("provision db-br-x for env preview-br-x: admission webhook timeout")
+}
+
 func (failingPreviewDB) DeletePRAddons(context.Context, string, int, func(context.Context) bool) error {
 	return nil
 }

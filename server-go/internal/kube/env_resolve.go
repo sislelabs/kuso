@@ -62,8 +62,8 @@ func (c *Client) ResolveServiceEnv(ctx context.Context, ns, project, service, en
 	}
 
 	names := []string{env, fqn + "-" + env}
-	if n, ok := strings.CutPrefix(env, "preview-pr-"); ok {
-		names = append(names, fqn+"-pr-"+n)
+	if suffix, ok := PreviewScopeSuffix(env); ok {
+		names = append(names, fqn+"-"+suffix)
 	}
 	for _, name := range names {
 		e, gerr := c.GetKusoEnvironment(ctx, ns, name)

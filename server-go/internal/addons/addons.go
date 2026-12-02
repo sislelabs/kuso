@@ -576,7 +576,7 @@ func (s *Service) Add(ctx context.Context, project string, req CreateAddonReques
 	// A deleted native addon keeps its data PVC; re-adding the name would
 	// silently mount that old data (and crash-loop a new engine version
 	// against an old data directory).
-	// A PR preview clone is the exception: an earlier PR's leftovers are
+	// A PR preview or branch env clone is the exception: an earlier one's leftovers are
 	// stale by definition, so purge them rather than leave the preview
 	// without a database.
 	pvcs, err := s.retainedPVCsForAddon(ctx, ns, fqn)
@@ -584,7 +584,7 @@ func (s *Service) Add(ctx context.Context, project string, req CreateAddonReques
 		return nil, fmt.Errorf("check for retained data: %w", err)
 	}
 	if len(pvcs) > 0 && req.reattach == nil {
-		if req.ExtraLabels["kuso.sislelabs.com/preview-pr"] == "" {
+		if req.ExtraLabels["kuso.sislelabs.com/preview-pr"] == "" && req.ExtraLabels[kube.LabelPreviewBranch] == "" {
 			return nil, fmt.Errorf("%w: data from a previous %s still exists (%s) — bring it back with: kuso project addon reattach %s %s --confirm %s, pick another name, or remove it for good with: kuso project addon delete %s %s --purge-data", ErrConflict, req.Name, strings.Join(pvcs, ", "), project, req.Name, req.Name, project, req.Name)
 		}
 		if err := s.purgeNativeData(ctx, ns, fqn); err != nil {
