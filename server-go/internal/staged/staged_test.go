@@ -58,3 +58,21 @@ func TestSanitize_RefusesJunk(t *testing.T) {
 		}
 	}
 }
+
+func TestRedact_KeepsNamesOnly(t *testing.T) {
+	t.Parallel()
+	d, err := Sanitize([]byte(`{"env":{"set":[{"name":"LOG_LEVEL","value":"debug","before":"info","sensitive":false}],
+		"unset":[{"name":"OLD","before":"x","sensitive":false}]},"settings":{"fields":{"port":"8080"},"base":{}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, _ := json.Marshal(Redact(d))
+	for _, v := range []string{"debug", "info", `"x"`} {
+		if strings.Contains(string(out), v) {
+			t.Errorf("redacted view keeps %s: %s", v, out)
+		}
+	}
+	if !strings.Contains(string(out), "LOG_LEVEL") || !strings.Contains(string(out), "8080") {
+		t.Errorf("redacted view lost the names or settings: %s", out)
+	}
+}

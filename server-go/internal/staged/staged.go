@@ -142,6 +142,25 @@ func Sanitize(raw []byte) (Data, error) {
 	return d, nil
 }
 
+// Redact is a teammate's view of someone else's staged edits for a caller
+// who may not read variable values (secrets:read): names stay, every
+// value and deployed value goes, and the sets are marked lost so
+// continuing them asks for the values.
+func Redact(d Data) Data {
+	if d.Env == nil {
+		return d
+	}
+	env := Env{Set: make([]EnvSet, len(d.Env.Set)), Unset: make([]EnvUnset, len(d.Env.Unset))}
+	for i, e := range d.Env.Set {
+		env.Set[i] = EnvSet{Name: e.Name, Before: keepNullOnly(e.Before), Sensitive: true, Lost: true}
+	}
+	for i, u := range d.Env.Unset {
+		env.Unset[i] = EnvUnset{Name: u.Name, Sensitive: true}
+	}
+	d.Env = &env
+	return d
+}
+
 func secretValue(name, value string) bool {
 	return builds.IsCredentialLiteral(name, value)
 }

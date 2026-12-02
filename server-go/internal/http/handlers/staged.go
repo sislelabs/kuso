@@ -27,8 +27,9 @@ type stagedChangeOut struct {
 }
 
 // ListStagedChanges: GET /api/projects/{project}/staged. Every author's
-// staged edits, so a teammate's half-done change is visible. Editors only:
-// staged rows carry plain variable values.
+// staged edits, so a teammate's half-done change is visible. Editors and
+// up; a caller who may not read variable values sees a teammate's
+// variable names without their values.
 func (h *ProjectsHandler) ListStagedChanges(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := projectCtx(r)
 	defer cancel()
@@ -43,11 +44,25 @@ func (h *ProjectsHandler) ListStagedChanges(w http.ResponseWriter, r *http.Reque
 		writeErr(w, http.StatusInternalServerError, "internal")
 		return
 	}
+	// Editors see variable values masked everywhere else; a teammate's
+	// staged values (and the deployed values beside them) are no different.
+	canRead := callerCanReadSecrets(ctx, h.DB, project)
 	out := make([]stagedChangeOut, 0, len(rows))
 	for _, c := range rows {
+		mine := claims != nil && c.UserID == claims.UserID
+		data := c.Data
+		if !mine && !canRead {
+			var d staged.Data
+			if err := json.Unmarshal(c.Data, &d); err != nil {
+				continue
+			}
+			if data, err = json.Marshal(staged.Redact(d)); err != nil {
+				continue
+			}
+		}
 		out = append(out, stagedChangeOut{
-			Service: c.Service, UserID: c.UserID, Username: c.Username, Mine: claims != nil && c.UserID == claims.UserID,
-			Data: c.Data, UpdatedAt: c.UpdatedAt.UTC().Format("2006-01-02T15:04:05Z07:00"),
+			Service: c.Service, UserID: c.UserID, Username: c.Username, Mine: mine,
+			Data: data, UpdatedAt: c.UpdatedAt.UTC().Format("2006-01-02T15:04:05Z07:00"),
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"changes": out})
