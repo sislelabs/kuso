@@ -1010,7 +1010,7 @@ Settings → Source / Networking flow.
   --private-egress=off          # allow public internet egress
   --platform-api-egress=on      # allow calling the kuso API (http://kuso-server) from pods
   --platform-api-egress=off     # revoke kuso API access (the default)
-  --wait-for-ci=on              # hold push/PR builds until GitHub CI checks pass
+  --wait-for-ci=on              # hold push/PR builds until GitHub checks / GitLab jobs pass
   --wait-for-ci=off             # build immediately on push (the default)
   --cap-add SETUID --cap-add SETGID   # add back Linux capabilities (repeatable)
   --allow-privilege-escalation=on     # allow a process to gain more privs than its parent
@@ -2228,7 +2228,7 @@ func init() {
 	serviceSetCmd.Flags().StringVar(&serviceSetPrivateEgress, "private-egress", "", "deny public internet egress (on|off)")
 	serviceSetCmd.Flags().StringVar(&serviceSetTCPLiveness, "tcp-liveness", "", "default TCP liveness probe (on|off); off for a process that doesn't listen on its port; rolls the pods")
 	serviceSetCmd.Flags().StringVar(&serviceSetPlatformAPIEgress, "platform-api-egress", "", "allow pods to call the kuso API over in-cluster DNS (on|off)")
-	serviceSetCmd.Flags().StringVar(&serviceSetWaitForCI, "wait-for-ci", "", "hold push/PR builds until the commit's GitHub CI checks pass (on|off)")
+	serviceSetCmd.Flags().StringVar(&serviceSetWaitForCI, "wait-for-ci", "", "hold push/PR builds until the commit's GitHub checks or GitLab jobs pass (on|off)")
 	serviceSetCmd.Flags().StringVar(&serviceSetStrictBuildSecrets, "strict-build-secrets", "", strictBuildSecretsHelp)
 	serviceSetCmd.Flags().StringVar(&serviceSetAutoDeploy, "auto-deploy", "", "build on GitHub pushes (on|off); off pauses push deploys, manual deploys still work")
 	serviceSetCmd.Flags().BoolVar(&serviceSkipImageCheck, "skip-image-check", false, "don't ask the registry whether the image exists")
@@ -2339,7 +2339,7 @@ func init() {
 	serviceSetTopCmd.Flags().StringVar(&serviceSetPrivateEgress, "private-egress", "", "deny public internet egress (on|off)")
 	serviceSetTopCmd.Flags().StringVar(&serviceSetTCPLiveness, "tcp-liveness", "", "default TCP liveness probe (on|off); off for a process that doesn't listen on its port; rolls the pods")
 	serviceSetTopCmd.Flags().StringVar(&serviceSetPlatformAPIEgress, "platform-api-egress", "", "allow pods to call the kuso API over in-cluster DNS (on|off)")
-	serviceSetTopCmd.Flags().StringVar(&serviceSetWaitForCI, "wait-for-ci", "", "hold push/PR builds until the commit's GitHub CI checks pass (on|off)")
+	serviceSetTopCmd.Flags().StringVar(&serviceSetWaitForCI, "wait-for-ci", "", "hold push/PR builds until the commit's GitHub checks or GitLab jobs pass (on|off)")
 	serviceSetTopCmd.Flags().StringVar(&serviceSetStrictBuildSecrets, "strict-build-secrets", "", strictBuildSecretsHelp)
 	serviceSetTopCmd.Flags().StringVar(&serviceSetAutoDeploy, "auto-deploy", "", "build on GitHub pushes (on|off); off pauses push deploys, manual deploys still work")
 	serviceSetTopCmd.Flags().BoolVar(&serviceSkipImageCheck, "skip-image-check", false, "don't ask the registry whether the image exists")
