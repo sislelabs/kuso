@@ -50,6 +50,14 @@ fingerprint() {
   { find . -xdev ! -path ./.kuso-restore ! -path './.kuso-restore/*' -exec stat -c '%n|%i|%s|%Y|%Z' {} + 2>/dev/null || true; } | sort | sha256sum
 }
 
+# A restore that stopped while swapping its copy in leaves the rest of it in
+# .kuso-restore and the volume half old, half restored: not a copy to trust.
+INTERRUPTED=""
+if [ -n "$(find ./.kuso-restore -mindepth 1 -maxdepth 1 2>/dev/null | head -1)" ]; then
+  INTERRUPTED=1
+  echo "WARNING: a restore into this volume did not finish (.kuso-restore is not empty), so it may hold part of the old files and part of the restored ones; this copy is marked changed. Run the restore again." >&2
+fi
+
 USED_KB=$({ du -skx . 2>/dev/null || true; } | awk 'END {print $1 + 0}')
 EXPECT=$(( USED_KB * 1126 + 1048576 ))
 
@@ -89,6 +97,7 @@ while :; do
   fi
   ATTEMPT=$((ATTEMPT+1))
 done
+[ -z "${INTERRUPTED}" ] || CONSISTENCY=changed
 
 SHA=$(awk '{print $1}' /tmp/sha)
 BYTES=$(tr -d ' \n' < /tmp/len)
