@@ -10,6 +10,23 @@ import (
 	"kuso/pkg/kusoApi"
 )
 
+// --jq on an error answer printed a jq type error and hid the 404.
+func TestAPIJQLeavesAnErrorBodyAlone(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"error":"service shop/nope not found","code":"not_found"}`))
+	}))
+	defer srv.Close()
+	prev := api
+	api = &kusoApi.KusoClient{}
+	api.Init(srv.URL, "t")
+	t.Cleanup(func() { api, apiJQ = prev, "" })
+	out, err := runRoot(t, "api", "GET", "projects/shop/services/nope", "--jq", ".[].name")
+	if err == nil || !strings.Contains(err.Error(), "HTTP 404") || !strings.Contains(out, "not found") {
+		t.Errorf("out %q err %v", out, err)
+	}
+}
+
 func TestAPISpecFlag(t *testing.T) {
 	var got string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
