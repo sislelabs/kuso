@@ -98,15 +98,16 @@ func TestEveryToolIsAnnotated(t *testing.T) {
 	}
 }
 
-// What a client loads before the first call.
+// What a client loads before the first call. call_api took about 1 KB of
+// it in place of the ~30 tools the rest of the API would need.
 func TestToolDefinitionsStaySmall(t *testing.T) {
 	raw, err := json.Marshal(listAllTools(t, newFullSurfaceSession(t)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("%d bytes of tool definitions", len(raw))
-	if len(raw) > 46_500 {
-		t.Errorf("tool definitions are %d bytes; keep them under 46500", len(raw))
+	if len(raw) > 47_500 {
+		t.Errorf("tool definitions are %d bytes; keep them under 47500", len(raw))
 	}
 }
 
@@ -123,9 +124,10 @@ func TestAnnotationsMatchBehaviour(t *testing.T) {
 	for _, readOnly := range []bool{false, true} {
 		sess, reqs := fullSession(t, readOnly, reply(`{}`))
 		if readOnly {
-			// A read-only session isn't offered the writers at all.
+			// A read-only session isn't offered the writers at all, but
+			// call_api, which only GETs there.
 			for _, tool := range listAllTools(t, sess) {
-				if !tool.Annotations.ReadOnlyHint {
+				if !tool.Annotations.ReadOnlyHint && tool.Name != "call_api" {
 					t.Errorf("%s is listed in read-only mode", tool.Name)
 				}
 			}

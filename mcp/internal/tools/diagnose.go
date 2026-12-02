@@ -19,7 +19,7 @@ import (
 type diagnoseArgs struct {
 	Project string `json:"project"`
 	Service string `json:"service,omitempty" jsonschema:"service short name"`
-	Addon   string `json:"addon,omitempty" jsonschema:"diagnose this addon instead: state, pods, events, recent logs"`
+	Addon   string `json:"addon,omitempty" jsonschema:"an addon instead of a service"`
 	Env     string `json:"env,omitempty" jsonschema:"environment; empty = production"`
 	Build   string `json:"build,omitempty" jsonschema:"explain this build; default: the newest one that failed"`
 }
@@ -46,7 +46,7 @@ func (r *remediation) text() string {
 func registerDiagnose(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "Diagnose service", effect: reads}, &mcp.Tool{
 		Name:        "diagnose",
-		Description: "Why a service isn't up, in one call: the newest failed build (or the one named) with its classified cause and fix, the last container death with its exit code and output, and recent kube events. With addon instead of service: the addon's state, its pods and why they don't start, events and the last log lines. Read-only. Use it when status or build_status shows anything but a healthy service or addon; then logs for more output.",
+		Description: "Why a service isn't up, in one call: the newest failed build (or the one named) with its classified cause and fix, the last container death with its exit code and output, and recent kube events. With addon: its state, pods, events and last log lines. Read-only. Use it when status or build_status shows anything but a healthy service or addon; then logs for more output.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args diagnoseArgs) (*mcp.CallToolResult, struct{}, error) {
 		if args.Project == "" || (args.Service == "") == (args.Addon == "") {
 			return nil, struct{}{}, errors.New("project and one of service or addon are required")

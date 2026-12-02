@@ -30,7 +30,7 @@ func TestDeployOnlySessionListsDeploys(t *testing.T) {
 		}
 	}
 	slices.Sort(writers)
-	if got := strings.Join(writers, " "); got != "build deploy_image manage_service rollback" {
+	if got := strings.Join(writers, " "); got != "build call_api deploy_image manage_service rollback" {
 		t.Errorf("writers offered: %s", got)
 	}
 }

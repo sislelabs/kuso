@@ -31,7 +31,7 @@ type tokenKey struct{}
 func httpHandler(kusoURL string, readOnly bool) http.Handler {
 	streamable := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
 		token, _ := r.Context().Value(tokenKey{}).(string)
-		return newServer(&config.Config{URL: kusoURL, Token: token, ReadOnly: readOnly})
+		return newServer(&config.Config{URL: kusoURL, Token: token, ReadOnly: readOnly, Stateless: true})
 	}, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
 
 	mux := http.NewServeMux()
