@@ -583,7 +583,7 @@ func (s *Service) upsertKey(ctx context.Context, ns, project, name, key, value s
 		Type: corev1.SecretTypeOpaque,
 		Data: map[string][]byte{key: dec},
 	}
-	if _, err := s.Kube.Clientset.CoreV1().Secrets(ns).Create(ctx, sec, metav1.CreateOptions{}); err != nil {
+	if _, err := s.Kube.CreateProjectSecret(ctx, ns, sec); err != nil {
 		if apierrors.IsAlreadyExists(err) {
 			_, err2 := s.Kube.Clientset.CoreV1().Secrets(ns).
 				Patch(ctx, name, types.MergePatchType, []byte(patch), metav1.PatchOptions{})

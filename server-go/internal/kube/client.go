@@ -51,6 +51,10 @@ type Client struct {
 	// server. Constructed and started by the server bootstrap; nil
 	// in tests and CLI flows where a single round-trip is fine.
 	Cache *Cache
+
+	// ProjectNamespace is where KusoProject CRs live. Set, creates of a
+	// project's objects are kept apart from its delete (GuardProjectCreate).
+	ProjectNamespace string
 }
 
 // NewClient resolves a *rest.Config and builds typed + dynamic clients.

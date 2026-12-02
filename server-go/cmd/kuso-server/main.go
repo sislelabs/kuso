@@ -524,6 +524,7 @@ func main() {
 		// namespace lookups hit the same cache. Empty spec.namespace
 		// resolves to the home ns, preserving existing single-tenant
 		// behaviour without per-call overhead.
+		kc.ProjectNamespace = *namespace
 		secretflow.Install(kc)
 		kubeClient = kc
 		// SSH host-key pins for node join must outlive this pod.

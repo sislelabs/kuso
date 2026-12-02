@@ -3950,7 +3950,7 @@ func (s *Service) storeRepoToken(ctx context.Context, project, service, token st
 		// does not, so Data keeps prod + tests consistent.
 		Data: map[string][]byte{kube.RepoTokenSecretKey: []byte(token)},
 	}
-	_, err = s.Kube.Clientset.CoreV1().Secrets(ns).Create(ctx, sec, metav1.CreateOptions{})
+	_, err = s.Kube.CreateProjectSecret(ctx, ns, sec)
 	if apierrors.IsAlreadyExists(err) {
 		_, uerr := s.Kube.Clientset.CoreV1().Secrets(ns).Update(ctx, sec, metav1.UpdateOptions{})
 		if uerr != nil {

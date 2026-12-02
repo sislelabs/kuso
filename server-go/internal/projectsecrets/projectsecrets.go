@@ -180,7 +180,7 @@ func (s *Service) SetKey(ctx context.Context, project, key, value string, opts S
 				Data: map[string][]byte{key: []byte(value)},
 				Type: corev1.SecretTypeOpaque,
 			}
-			if _, cerr := s.Kube.Clientset.CoreV1().Secrets(ns).Create(ctx, fresh, metav1.CreateOptions{}); cerr != nil {
+			if _, cerr := s.Kube.CreateProjectSecret(ctx, ns, fresh); cerr != nil {
 				// A racing create won: retry into the read+update path.
 				if apierrors.IsAlreadyExists(cerr) {
 					return apierrors.NewConflict(corev1.Resource("secrets"), name, cerr)
