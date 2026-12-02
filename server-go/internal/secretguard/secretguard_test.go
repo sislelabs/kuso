@@ -102,6 +102,34 @@ func TestSweep_RestoresSecretDeletedOutsideKuso(t *testing.T) {
 	}
 }
 
+// A project's delete removes its Secrets before its CRs: no restore, no page.
+func TestSweep_ProjectBeingDeleted(t *testing.T) {
+	ctx := context.Background()
+	g, kc, events := fixture(t)
+	if err := g.SweepNamespace(ctx, "kuso"); err != nil {
+		t.Fatal(err)
+	}
+	proj := toU(t, "KusoProject", &kube.KusoProject{ObjectMeta: metav1.ObjectMeta{
+		Name: "alpha", Namespace: "kuso", Annotations: map[string]string{kube.AnnotationProjectDeleting: "true"},
+	}})
+	if _, err := kc.Dynamic.Resource(kube.GVRProjects).Namespace("kuso").Create(ctx, proj, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	kc.ProjectNamespace = "kuso"
+	if err := kc.Clientset.CoreV1().Secrets("kuso").Delete(ctx, secretName, metav1.DeleteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.SweepNamespace(ctx, "kuso"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := kc.Clientset.CoreV1().Secrets("kuso").Get(ctx, secretName, metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+		t.Errorf("restored into a project being deleted: %v", err)
+	}
+	if len(*events) != 0 {
+		t.Errorf("events = %+v", *events)
+	}
+}
+
 // kuso's own delete (the last variable unset) must stay deleted.
 func TestSweep_LeavesKusoDeleteAlone(t *testing.T) {
 	ctx := context.Background()

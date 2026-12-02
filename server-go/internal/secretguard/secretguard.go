@@ -234,7 +234,8 @@ func (g *Guard) restore(ctx context.Context, ns string, k serviceKey, name strin
 		Data: data,
 	}
 	_, err := g.Kube.CreateProjectSecret(ctx, ns, sec)
-	if apierrors.IsAlreadyExists(err) {
+	// A project being deleted removes its Secrets before its CRs.
+	if apierrors.IsAlreadyExists(err) || errors.Is(err, kube.ErrProjectDeleting) {
 		return nil
 	}
 	if err != nil {
