@@ -60,6 +60,18 @@ type oaOperation struct {
 	// "non-production" or "nowhere". Empty on reads and outside projects.
 	Editor    string `json:"x-kuso-editor,omitempty"`
 	WebSocket bool   `json:"x-kuso-websocket,omitempty"`
+	// DryRun is the query that makes this write a preview: it runs every
+	// check, answers what would change, and writes nothing.
+	DryRun string `json:"x-kuso-dry-run,omitempty"`
+}
+
+// oaDryRun are the writes that preview with a query parameter.
+var oaDryRun = map[string]string{
+	"POST /api/projects/{project}/apply":                      "dryRun=1",
+	"POST /api/projects/{project}/services/{service}/changes": "dryRun=true",
+	"PATCH /api/projects/{project}/addons/{addon}":            "dryRun=true",
+	"POST /api/projects/{project}/revisions/{id}/revert":      "dryRun=true",
+	"POST /api/admin/restore/state":                           "dryRun=true",
 }
 
 type oaParameter struct {
@@ -175,6 +187,10 @@ func openAPISpec(routes chi.Routes, authed map[string]bool) (*oaDoc, error) {
 			op.RequestBody = &oaBody{Content: map[string]oaMedia{"application/json": media}}
 		}
 		key := method + " " + pattern
+		if q := oaDryRun[key]; q != "" {
+			op.DryRun = q
+			op.Parameters = append(op.Parameters, oaParameter{Name: strings.SplitN(q, "=", 2)[0], In: "query", Schema: oaSchema{Type: "string"}})
+		}
 		switch access, ok := scoped[key]; {
 		case ok:
 			op.ScopedToken = string(access)

@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/url"
 	"reflect"
 	"regexp"
@@ -1056,21 +1057,9 @@ func (s *Service) Update(ctx context.Context, project, name string, req UpdateAd
 	// F-03 on the service side.
 	// An addon no pod of which ever ran has no data directory to clash with,
 	// so its version may still change.
-	var unstarted []corev1.Pod
-	if req.Version != nil && s.Kube.Clientset != nil {
-		cr, _, pods, perr := s.addonPods(ctx, project, name)
-		if perr != nil {
-			return nil, perr
-		}
-		if *req.Version != cr.Spec.Version {
-			first, nerr := s.neverStarted(ctx, ns, cr, pods)
-			if nerr != nil {
-				return nil, nerr
-			}
-			if first {
-				unstarted = pods
-			}
-		}
+	unstarted, err := s.unstartedPods(ctx, ns, project, name, req)
+	if err != nil {
+		return nil, err
 	}
 	// Only a change that restarts the database must wait its turn: a GitOps
 	// re-apply sends every field, most of them as they are.
@@ -1081,143 +1070,7 @@ func (s *Service) Update(ctx context.Context, project, name string, req UpdateAd
 		}
 		defer done()
 	}
-	updated, err := s.Kube.UpdateKusoAddonWithRetry(ctx, ns, fqn, func(addon *kube.KusoAddon) error {
-		// Ownership guard: a pre-qualified name can resolve to a sibling
-		// project's CR when project names overlap (foo vs foo-bar).
-		// Checked inside the closure so it re-applies on every retry.
-		if !addonOwnedByProject(addon, project) {
-			return fmt.Errorf("%w: addon %s/%s", ErrNotFound, project, name)
-		}
-		// Version is IMMUTABLE on a live addon (docs/EDIT_SAFETY.md:
-		// version = "treat as new addon"). For data-dir-versioned engines
-		// (postgres/mysql/mongodb) the on-disk data directory is tagged with
-		// the major version — a pg 16→17 bump boots a v17 binary against a
-		// v16 PVC and crash-loops ("database files are incompatible with
-		// server"). We refuse ANY version change here (the simplest, safest
-		// rule); a no-op patch (same value) is allowed so RevertAddon and
-		// idempotent re-saves still pass. To move versions: back up, delete,
-		// recreate at the new version, then restore.
-		if req.Version != nil && *req.Version != addon.Spec.Version && len(unstarted) > 0 {
-			if *req.Version == "" || !addonVersionRe.MatchString(*req.Version) {
-				return fmt.Errorf("%w: version must be an image tag", ErrInvalid)
-			}
-			if err := checkEngineVersion(addon.Spec.Kind, *req.Version); err != nil {
-				return err
-			}
-			if err := checkVariant(CreateAddonRequest{Kind: addon.Spec.Kind, Variant: addon.Spec.Variant, Version: *req.Version}, false); err != nil {
-				return err
-			}
-			addon.Spec.Version = *req.Version
-			addon.Spec.ImagePin = variantPin(addon.Spec.Variant, *req.Version)
-			setNeverStarted(addon)
-		}
-		if req.Version != nil && *req.Version != addon.Spec.Version {
-			return fmt.Errorf("%w: changing the version on a live addon is not supported — a new-version engine crash-loops against the old data directory; %s", ErrConflict, newVersionHint(addon, *req.Version))
-		}
-		if err := s.applyStorage(ctx, ns, addon, req.Size, req.StorageSize); err != nil {
-			return err
-		}
-		// HA is IMMUTABLE on a live addon (docs/EDIT_SAFETY.md: size/ha/
-		// storageSize/database are all "❌ No"). Flipping ha switches the
-		// chart between the single-pod StatefulSet and the CloudNativePG
-		// topology — DIFFERENT StatefulSets/PVCs. The old data PVC is
-		// abandoned and an empty DB bootstraps in its place: silent data
-		// loss. Refuse the toggle; a no-op patch (same value) is allowed
-		// so RevertAddon and idempotent re-saves still pass. To actually
-		// change HA: back up, delete, recreate at the new HA setting,
-		// restore.
-		if req.HA != nil && *req.HA != addon.Spec.HA {
-			return fmt.Errorf("%w: changing HA on a live addon is not supported — it abandons the existing data PVC and bootstraps an empty DB; back up, recreate under a new name, then restore", ErrConflict)
-		}
-		if req.Database != nil && *req.Database != addon.Spec.Database {
-			return fmt.Errorf("%w: changing the database name on a live addon is not supported — it orphans the existing data; back up, recreate under a new name, then restore", ErrConflict)
-		}
-		if req.Backup != nil {
-			// Lazy-init the spec.backup struct so we can patch a single
-			// field without overwriting the other one. The chart treats
-			// missing fields as "use default" — Schedule "" → no cronjob,
-			// RetentionDays 0 → keep forever (chart's prune step skips),
-			// so a fresh block must start at the default, not Go's zero.
-			if addon.Spec.Backup == nil {
-				addon.Spec.Backup = &kube.KusoBackup{RetentionDays: DefaultBackupRetentionDays}
-			}
-			if req.Backup.Schedule != nil {
-				s := strings.TrimSpace(*req.Backup.Schedule)
-				// Empty disables the cronjob — that's the canonical "turn
-				// off backups" path. Non-empty must look like a five-field
-				// cron expression so the user sees the error here, not
-				// when the cronjob fails to parse hours later.
-				if s != "" && !cronExpr5.MatchString(s) {
-					return fmt.Errorf("%w: backup schedule %q must be a 5-field cron expression (e.g. `0 3 * * *`)", ErrInvalid, s)
-				}
-				// Only a changed schedule is checked, so re-applying an
-				// existing config (kuso apply) keeps working.
-				if s != "" && s != addon.Spec.Backup.Schedule && !kube.AddonKindHasBackupProducer(addon.Spec.Kind) {
-					return fmt.Errorf("%w: kuso has no backup producer for kind %s, so a backup schedule would never run; back it up outside kuso", ErrInvalid, addon.Spec.Kind)
-				}
-				addon.Spec.Backup.Schedule = s
-			}
-			if req.Backup.RetentionDays != nil {
-				d := *req.Backup.RetentionDays
-				// Cap at 3650 days (10 years) — anything larger is almost
-				// certainly a typo (someone meant retention HOURS) and the
-				// prune step's date arithmetic should stay sane. Negatives
-				// are rejected; 0 means "keep forever" and is allowed.
-				if d < 0 || d > 3650 {
-					return fmt.Errorf("%w: backup retentionDays %d must be 0..3650", ErrInvalid, d)
-				}
-				addon.Spec.Backup.RetentionDays = d
-			}
-			if req.Backup.Bucket != nil {
-				b := strings.TrimSpace(*req.Backup.Bucket)
-				// Empty clears the override — back to the instance-wide
-				// bucket. Anything else must be a plausible bucket name so
-				// a typo fails here rather than as a broken upload later.
-				if b != "" && !s3BucketName.MatchString(b) {
-					return fmt.Errorf("%w: backup bucket %q must be 3-63 chars, lowercase alphanumeric with dots/hyphens", ErrInvalid, b)
-				}
-				addon.Spec.Backup.Bucket = b
-			}
-		}
-		if req.TLS != nil {
-			// Same validation as Add: "disable"/"require", postgres-only.
-			// The flip itself is live-safe (EDIT_SAFETY.md: pod template +
-			// conn secret re-render; PVC untouched) — but subscribed envs
-			// keep the stale sslmode until restarted.
-			v := *req.TLS
-			if v != "" && v != "disable" && v != "require" {
-				return fmt.Errorf("%w: tls must be \"disable\" or \"require\", got %q", ErrInvalid, v)
-			}
-			if v == "require" && addon.Spec.Kind != "postgres" {
-				return fmt.Errorf("%w: tls=require is only supported on kind=postgres addons", ErrInvalid)
-			}
-			// Only a change is refused, so a revision replay of an addon
-			// that already carries the inert value still passes.
-			if v == "require" && v != addon.Spec.TLS {
-				ext := addon.Spec.External != nil && addon.Spec.External.SecretName != ""
-				if msg := tlsRequireUnsupported(addon.Spec.HA, ext, addon.Spec.UseInstanceAddon); msg != "" {
-					return fmt.Errorf("%w: %s", ErrInvalid, msg)
-				}
-			}
-			addon.Spec.TLS = v
-		}
-		if req.Pooler != nil {
-			// Lazy-init so toggling the pooler doesn't disturb other
-			// spec fields. The chart treats a nil pooler block and
-			// {enabled:false} identically (no pooler rendered).
-			if addon.Spec.Pooler == nil {
-				addon.Spec.Pooler = &kube.KusoAddonPooler{}
-			}
-			before := PoolerTarget(addon.Spec.Pooler)
-			req.Pooler.apply(addon.Spec.Pooler)
-			if PoolerTarget(addon.Spec.Pooler) != before || req.Pooler.PoolSize != nil {
-				if err := validatePooler(*addon.Spec.Pooler); err != nil {
-					return err
-				}
-			}
-		}
-		return nil
-	})
+	updated, err := s.Kube.UpdateKusoAddonWithRetry(ctx, ns, fqn, s.updateMutation(ctx, ns, project, name, req, unstarted))
 	if err != nil {
 		// updateWithRetry wraps NotFound as the underlying err; unwrap
 		// to give the caller a clean sentinel for the 404 path.
@@ -2710,4 +2563,233 @@ func (s *Service) deleteCloneConnSecret(ctx context.Context, ns, addonFQN string
 		return fmt.Errorf("delete Secret %s: %w", name, err)
 	}
 	return nil
+}
+
+// unstartedPods are the addon's pods when req changes the version of an
+// addon no pod of which ever ran, whose data directory can't clash.
+func (s *Service) unstartedPods(ctx context.Context, ns, project, name string, req UpdateAddonRequest) ([]corev1.Pod, error) {
+	if req.Version == nil || s.Kube.Clientset == nil {
+		return nil, nil
+	}
+	cr, _, pods, err := s.addonPods(ctx, project, name)
+	if err != nil {
+		return nil, err
+	}
+	if *req.Version == cr.Spec.Version {
+		return nil, nil
+	}
+	first, err := s.neverStarted(ctx, ns, cr, pods)
+	if err != nil || !first {
+		return nil, err
+	}
+	return pods, nil
+}
+
+// updateMutation is Update's change to one addon CR: every check, and the
+// new spec. It writes nothing, so PreviewUpdate runs it on a copy.
+func (s *Service) updateMutation(ctx context.Context, ns, project, name string, req UpdateAddonRequest, unstarted []corev1.Pod) func(*kube.KusoAddon) error {
+	return func(addon *kube.KusoAddon) error {
+		// Ownership guard: a pre-qualified name can resolve to a sibling
+		// project's CR when project names overlap (foo vs foo-bar).
+		// Checked inside the closure so it re-applies on every retry.
+		if !addonOwnedByProject(addon, project) {
+			return fmt.Errorf("%w: addon %s/%s", ErrNotFound, project, name)
+		}
+		// Version is IMMUTABLE on a live addon (docs/EDIT_SAFETY.md:
+		// version = "treat as new addon"). For data-dir-versioned engines
+		// (postgres/mysql/mongodb) the on-disk data directory is tagged with
+		// the major version — a pg 16→17 bump boots a v17 binary against a
+		// v16 PVC and crash-loops ("database files are incompatible with
+		// server"). We refuse ANY version change here (the simplest, safest
+		// rule); a no-op patch (same value) is allowed so RevertAddon and
+		// idempotent re-saves still pass. To move versions: back up, delete,
+		// recreate at the new version, then restore.
+		if req.Version != nil && *req.Version != addon.Spec.Version && len(unstarted) > 0 {
+			if *req.Version == "" || !addonVersionRe.MatchString(*req.Version) {
+				return fmt.Errorf("%w: version must be an image tag", ErrInvalid)
+			}
+			if err := checkEngineVersion(addon.Spec.Kind, *req.Version); err != nil {
+				return err
+			}
+			if err := checkVariant(CreateAddonRequest{Kind: addon.Spec.Kind, Variant: addon.Spec.Variant, Version: *req.Version}, false); err != nil {
+				return err
+			}
+			addon.Spec.Version = *req.Version
+			addon.Spec.ImagePin = variantPin(addon.Spec.Variant, *req.Version)
+			setNeverStarted(addon)
+		}
+		if req.Version != nil && *req.Version != addon.Spec.Version {
+			return fmt.Errorf("%w: changing the version on a live addon is not supported — a new-version engine crash-loops against the old data directory; %s", ErrConflict, newVersionHint(addon, *req.Version))
+		}
+		if err := s.applyStorage(ctx, ns, addon, req.Size, req.StorageSize); err != nil {
+			return err
+		}
+		// HA is IMMUTABLE on a live addon (docs/EDIT_SAFETY.md: size/ha/
+		// storageSize/database are all "❌ No"). Flipping ha switches the
+		// chart between the single-pod StatefulSet and the CloudNativePG
+		// topology — DIFFERENT StatefulSets/PVCs. The old data PVC is
+		// abandoned and an empty DB bootstraps in its place: silent data
+		// loss. Refuse the toggle; a no-op patch (same value) is allowed
+		// so RevertAddon and idempotent re-saves still pass. To actually
+		// change HA: back up, delete, recreate at the new HA setting,
+		// restore.
+		if req.HA != nil && *req.HA != addon.Spec.HA {
+			return fmt.Errorf("%w: changing HA on a live addon is not supported — it abandons the existing data PVC and bootstraps an empty DB; back up, recreate under a new name, then restore", ErrConflict)
+		}
+		if req.Database != nil && *req.Database != addon.Spec.Database {
+			return fmt.Errorf("%w: changing the database name on a live addon is not supported — it orphans the existing data; back up, recreate under a new name, then restore", ErrConflict)
+		}
+		if req.Backup != nil {
+			// Lazy-init the spec.backup struct so we can patch a single
+			// field without overwriting the other one. The chart treats
+			// missing fields as "use default" — Schedule "" → no cronjob,
+			// RetentionDays 0 → keep forever (chart's prune step skips),
+			// so a fresh block must start at the default, not Go's zero.
+			if addon.Spec.Backup == nil {
+				addon.Spec.Backup = &kube.KusoBackup{RetentionDays: DefaultBackupRetentionDays}
+			}
+			if req.Backup.Schedule != nil {
+				s := strings.TrimSpace(*req.Backup.Schedule)
+				// Empty disables the cronjob — that's the canonical "turn
+				// off backups" path. Non-empty must look like a five-field
+				// cron expression so the user sees the error here, not
+				// when the cronjob fails to parse hours later.
+				if s != "" && !cronExpr5.MatchString(s) {
+					return fmt.Errorf("%w: backup schedule %q must be a 5-field cron expression (e.g. `0 3 * * *`)", ErrInvalid, s)
+				}
+				// Only a changed schedule is checked, so re-applying an
+				// existing config (kuso apply) keeps working.
+				if s != "" && s != addon.Spec.Backup.Schedule && !kube.AddonKindHasBackupProducer(addon.Spec.Kind) {
+					return fmt.Errorf("%w: kuso has no backup producer for kind %s, so a backup schedule would never run; back it up outside kuso", ErrInvalid, addon.Spec.Kind)
+				}
+				addon.Spec.Backup.Schedule = s
+			}
+			if req.Backup.RetentionDays != nil {
+				d := *req.Backup.RetentionDays
+				// Cap at 3650 days (10 years) — anything larger is almost
+				// certainly a typo (someone meant retention HOURS) and the
+				// prune step's date arithmetic should stay sane. Negatives
+				// are rejected; 0 means "keep forever" and is allowed.
+				if d < 0 || d > 3650 {
+					return fmt.Errorf("%w: backup retentionDays %d must be 0..3650", ErrInvalid, d)
+				}
+				addon.Spec.Backup.RetentionDays = d
+			}
+			if req.Backup.Bucket != nil {
+				b := strings.TrimSpace(*req.Backup.Bucket)
+				// Empty clears the override — back to the instance-wide
+				// bucket. Anything else must be a plausible bucket name so
+				// a typo fails here rather than as a broken upload later.
+				if b != "" && !s3BucketName.MatchString(b) {
+					return fmt.Errorf("%w: backup bucket %q must be 3-63 chars, lowercase alphanumeric with dots/hyphens", ErrInvalid, b)
+				}
+				addon.Spec.Backup.Bucket = b
+			}
+		}
+		if req.TLS != nil {
+			// Same validation as Add: "disable"/"require", postgres-only.
+			// The flip itself is live-safe (EDIT_SAFETY.md: pod template +
+			// conn secret re-render; PVC untouched) — but subscribed envs
+			// keep the stale sslmode until restarted.
+			v := *req.TLS
+			if v != "" && v != "disable" && v != "require" {
+				return fmt.Errorf("%w: tls must be \"disable\" or \"require\", got %q", ErrInvalid, v)
+			}
+			if v == "require" && addon.Spec.Kind != "postgres" {
+				return fmt.Errorf("%w: tls=require is only supported on kind=postgres addons", ErrInvalid)
+			}
+			// Only a change is refused, so a revision replay of an addon
+			// that already carries the inert value still passes.
+			if v == "require" && v != addon.Spec.TLS {
+				ext := addon.Spec.External != nil && addon.Spec.External.SecretName != ""
+				if msg := tlsRequireUnsupported(addon.Spec.HA, ext, addon.Spec.UseInstanceAddon); msg != "" {
+					return fmt.Errorf("%w: %s", ErrInvalid, msg)
+				}
+			}
+			addon.Spec.TLS = v
+		}
+		if req.Pooler != nil {
+			// Lazy-init so toggling the pooler doesn't disturb other
+			// spec fields. The chart treats a nil pooler block and
+			// {enabled:false} identically (no pooler rendered).
+			if addon.Spec.Pooler == nil {
+				addon.Spec.Pooler = &kube.KusoAddonPooler{}
+			}
+			before := PoolerTarget(addon.Spec.Pooler)
+			req.Pooler.apply(addon.Spec.Pooler)
+			if PoolerTarget(addon.Spec.Pooler) != before || req.Pooler.PoolSize != nil {
+				if err := validatePooler(*addon.Spec.Pooler); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+}
+
+// AddonChange is one spec field an update changes.
+type AddonChange struct {
+	Field string `json:"field"`
+	From  any    `json:"from"`
+	To    any    `json:"to"`
+}
+
+// UpdatePreview is what Update would do, without doing it.
+type UpdatePreview struct {
+	DryRun  bool          `json:"dryRun"`
+	Changes []AddonChange `json:"changes"`
+	// Restarts: the addon's pods are replaced, so clients reconnect.
+	Restarts bool `json:"restarts"`
+}
+
+// PreviewUpdate runs Update's checks against the live addon and reports the
+// fields it would change, writing nothing.
+func (s *Service) PreviewUpdate(ctx context.Context, project, name string, req UpdateAddonRequest) (*UpdatePreview, error) {
+	ns := s.nsFor(ctx, project)
+	cur, err := s.GetOwned(ctx, project, name)
+	if err != nil {
+		return nil, err
+	}
+	unstarted, err := s.unstartedPods(ctx, ns, project, name, req)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := json.Marshal(cur)
+	if err != nil {
+		return nil, err
+	}
+	var next kube.KusoAddon
+	if err := json.Unmarshal(raw, &next); err != nil {
+		return nil, err
+	}
+	if err := s.updateMutation(ctx, ns, project, name, req, unstarted)(&next); err != nil {
+		return nil, err
+	}
+	out := &UpdatePreview{DryRun: true, Changes: specChanges(cur.Spec, next.Spec), Restarts: req.restarts(cur) || len(unstarted) > 0}
+	return out, nil
+}
+
+// specChanges lists the top-level spec fields that differ.
+func specChanges(a, b kube.KusoAddonSpec) []AddonChange {
+	toMap := func(v kube.KusoAddonSpec) map[string]any {
+		var m map[string]any
+		raw, _ := json.Marshal(v)
+		_ = json.Unmarshal(raw, &m)
+		return m
+	}
+	from, to := toMap(a), toMap(b)
+	keys := map[string]bool{}
+	for k := range from {
+		keys[k] = true
+	}
+	for k := range to {
+		keys[k] = true
+	}
+	out := []AddonChange{}
+	for _, k := range slices.Sorted(maps.Keys(keys)) {
+		if !reflect.DeepEqual(from[k], to[k]) {
+			out = append(out, AddonChange{Field: k, From: from[k], To: to[k]})
+		}
+	}
+	return out
 }

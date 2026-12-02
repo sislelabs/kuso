@@ -47,6 +47,14 @@ func TestOpenAPI_CoversEveryRoute(t *testing.T) {
 			t.Errorf("oaResponses types %s, which is not a route", key)
 		}
 	}
+	for key := range oaDryRun {
+		if !mounted[key] {
+			t.Errorf("oaDryRun marks %s, which is not a route", key)
+		}
+	}
+	if got := doc.Paths["/api/projects/{project}/addons/{addon}"]["patch"].DryRun; got != "dryRun=true" {
+		t.Errorf("PATCH addon x-kuso-dry-run = %q", got)
+	}
 	if len(oaBodies) < 40 {
 		t.Errorf("only %d request bodies are typed", len(oaBodies))
 	}
@@ -100,7 +108,9 @@ func TestOpenAPI_CoversEveryRoute(t *testing.T) {
 		shapes[shape] = path
 		var declared []string
 		for _, p := range op.Parameters {
-			declared = append(declared, p.Name)
+			if p.In == "path" {
+				declared = append(declared, p.Name)
+			}
 		}
 		if _, names := oaPath(path); !slices.Equal(declared, names) {
 			t.Errorf("%s: parameters %v, path has %v", key, declared, names)

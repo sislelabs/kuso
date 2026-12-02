@@ -1916,6 +1916,15 @@ func (h *ProjectsHandler) ApplyServiceChanges(w http.ResponseWriter, r *http.Req
 			return
 		}
 	}
+	if queryDryRun(r) {
+		prev, err := h.Svc.PreviewServiceChanges(ctx, project, service, req)
+		if err != nil {
+			h.fail(w, "preview service changes", err)
+			return
+		}
+		writeJSON(w, http.StatusOK, prev)
+		return
+	}
 	res, err := h.Svc.ApplyServiceChanges(ctx, project, service, req)
 	if err != nil {
 		h.fail(w, "apply service changes", err)

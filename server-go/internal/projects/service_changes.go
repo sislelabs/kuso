@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -180,4 +181,104 @@ func (s *Service) flushRolloutBatch(ctx context.Context, project, service string
 		return err
 	}
 	return s.propagateChangedToEnvs(ctx, ns, project, service, svc, changed)
+}
+
+// ServiceChangesPreview is what ApplyServiceChanges would do, without doing
+// it: each variable's action and, for a patch, the values it replaces.
+type ServiceChangesPreview struct {
+	DryRun bool                 `json:"dryRun"`
+	Env    []ServiceEnvPreview  `json:"env,omitempty"`
+	Patch  *ServicePatchPreview `json:"patch,omitempty"`
+	// RollsOut: every environment of the service gets new pods.
+	RollsOut bool `json:"rollsOut"`
+}
+
+// ServiceEnvPreview is one variable: "add", "change", "remove" or "absent"
+// (a removal of a variable that isn't set). Values are never echoed.
+type ServiceEnvPreview struct {
+	Name   string `json:"name"`
+	Action string `json:"action"`
+}
+
+// ServicePatchPreview is the patch's fields as they are and as they would
+// be. Build argument values are masked.
+type ServicePatchPreview struct {
+	Before PatchServiceRequest `json:"before"`
+	After  PatchServiceRequest `json:"after"`
+}
+
+// PreviewServiceChanges validates req as ApplyServiceChanges would and
+// reports what it would change, writing nothing.
+func (s *Service) PreviewServiceChanges(ctx context.Context, project, service string, req ServiceChangesRequest) (*ServiceChangesPreview, error) {
+	if len(req.EnvSet) == 0 && len(req.EnvUnset) == 0 && req.Patch == nil {
+		return nil, fmt.Errorf("%w: no changes", ErrInvalid)
+	}
+	cur, err := s.GetService(ctx, project, service)
+	if err != nil {
+		return nil, err
+	}
+	out := &ServiceChangesPreview{DryRun: true}
+	if len(req.EnvSet)+len(req.EnvUnset) > 0 {
+		vars, err := s.GetEnv(ctx, project, service)
+		if err != nil {
+			return nil, err
+		}
+		have := map[string]bool{}
+		for _, v := range vars {
+			have[v.Name] = true
+		}
+		for _, e := range req.EnvSet {
+			name := strings.TrimSpace(e.Name)
+			if !validEnvVarName(name) {
+				return nil, fmt.Errorf("%w: env var name %q must match [A-Za-z_][A-Za-z0-9_]*", ErrInvalid, name)
+			}
+			if reason := envNameReserved(name); reason != "" {
+				return nil, fmt.Errorf("%w: %q is reserved — %s", ErrInvalid, name, reason)
+			}
+			if _, _, err := ParseVarRef(e.Value); err != nil {
+				return nil, fmt.Errorf("env var %q: %w", name, err)
+			}
+			action := "add"
+			if have[name] {
+				action = "change"
+			}
+			out.Env = append(out.Env, ServiceEnvPreview{Name: name, Action: action})
+		}
+		for _, name := range req.EnvUnset {
+			action := "absent"
+			if have[name] {
+				action = "remove"
+			}
+			out.Env = append(out.Env, ServiceEnvPreview{Name: name, Action: action})
+			out.RollsOut = out.RollsOut || have[name]
+		}
+		out.RollsOut = out.RollsOut || len(req.EnvSet) > 0
+	}
+	if req.Patch != nil {
+		after := *req.Patch
+		if _, err := validatePatchRequest(&after); err != nil {
+			return nil, err
+		}
+		before, _ := inversePatch(after, cur.Spec)
+		before.BuildArgs, after.BuildArgs = maskedBuildArgs(before.BuildArgs), maskedBuildArgs(after.BuildArgs)
+		if after.Repo != nil && after.Repo.Token != "" {
+			r := *after.Repo
+			r.Token = EnvMaskSentinel
+			after.Repo = &r
+		}
+		out.Patch = &ServicePatchPreview{Before: before, After: after}
+		out.RollsOut = true
+	}
+	return out, nil
+}
+
+func maskedBuildArgs(in *map[string]string) *map[string]string {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string]string, len(*in))
+	for k := range *in {
+		out[k] = EnvMaskSentinel
+	}
+	return &out
 }
