@@ -44,6 +44,21 @@ type pendingPropagation struct {
 	// after a partial failure so the envs that took the change are left
 	// alone by the replay.
 	Envs []string `json:"envs"`
+	// Since is when the newest save the marker carries was made; At moves
+	// with every attempt. Zero on markers written before it.
+	Since time.Time `json:"since,omitzero"`
+}
+
+// savedAt is when what the marker owes was decided. A deploy to an env
+// after it is newer than the marker, and its replay must leave that alone.
+func (p *pendingPropagation) savedAt() time.Time {
+	if p == nil {
+		return time.Time{}
+	}
+	if !p.Since.IsZero() {
+		return p.Since
+	}
+	return p.At
 }
 
 func readPropagation(svc *kube.KusoService) *pendingPropagation {
@@ -110,7 +125,8 @@ func markPropagation(svc *kube.KusoService, c changedFields) {
 	if c.none() {
 		return
 	}
-	p := pendingPropagation{ID: uuid.NewString(), At: time.Now().UTC()}
+	now := time.Now().UTC()
+	p := pendingPropagation{ID: uuid.NewString(), At: now, Since: now}
 	p.set(svc, readPropagation(svc).changed().union(c))
 }
 
@@ -124,13 +140,16 @@ func (s *Service) owePropagation(ctx context.Context, ns, name string, c changed
 	_, err := s.Kube.UpdateKusoServiceWithRetry(ctx, ns, name, func(svc *kube.KusoService) error {
 		live := readPropagation(svc)
 		p := pendingPropagation{ID: uuid.NewString(), At: time.Now().UTC()}
+		p.Since = p.At
 		switch {
 		case live != nil && (prev == nil || live.ID != prev.ID):
 			c = live.changed().union(c)
+			p.Since = live.savedAt()
 		default:
 			p.Envs = envs
 			if prev != nil {
 				p.Attempts = prev.Attempts + 1
+				p.Since = prev.savedAt()
 			}
 		}
 		p.set(svc, c)
@@ -215,6 +234,9 @@ func (s *Service) repairService(ctx context.Context, listed *kube.KusoService, n
 	}
 	p := readPropagation(svc)
 	if p == nil || now.Before(p.nextTry()) {
+		return nil
+	}
+	if proj, err := s.Kube.GetKusoProject(ctx, s.Namespace, project); err == nil && kube.ProjectDeleting(proj) {
 		return nil
 	}
 	return s.propagate(ctx, listed.Namespace, project, short, svc, changedFields{}, p)

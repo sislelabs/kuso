@@ -37,7 +37,7 @@ const annEnvGroupSource = "kuso.sislelabs.com/env-group-source-service"
 // BuildPromotions checks the build behind a promoted image (builds.Service).
 type BuildPromotions interface {
 	CheckPromotable(ctx context.Context, project string, from, to *kube.KusoEnvironment, force bool) (*builds.PromotionSource, error)
-	FollowImage(ctx context.Context, env *kube.KusoEnvironment, img kube.KusoImage, build string)
+	FollowImage(ctx context.Context, env *kube.KusoEnvironment, img kube.KusoImage, build string) error
 }
 
 // PromoteImage deploys exactly the image From runs to To: same manifest, no
