@@ -204,3 +204,21 @@ test.describe("an open panel", () => {
     });
   }
 });
+
+test.describe("a side panel handing over to its page", () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+  for (const [route, tab, page] of [
+    ["/projects/shop?service=api", "Logs", /\/services\/api\?/],
+    ["/projects/shop?service=api", "Settings", /\/services\/api\?/],
+  ] as const) {
+    test(`${route} keeps focus on ${tab}`, async ({ page: p }) => {
+      await mockApi(p);
+      await p.goto(route);
+      await settled(p);
+      await p.getByRole("tab", { name: tab }).focus();
+      await p.keyboard.press("Enter");
+      await p.waitForURL(page);
+      await expect(p.getByRole("tab", { name: tab, selected: true })).toBeFocused();
+    });
+  }
+});
