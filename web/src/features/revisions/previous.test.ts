@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { holdsEarlierValue, isConfigChange, isCurrentValue, mergeVarSets } from "./previous";
+import { holdsEarlierValue, isConfigChange, isCurrentValue, mergeVarSets, settingMoves } from "./previous";
 import type { Revision } from "./api";
 
 const when = (minutesAgo: number) => new Date(Date.UTC(2026, 10, 9, 12, 0) - minutesAgo * 60_000).toISOString();
@@ -51,5 +51,22 @@ describe("variable changes", () => {
   it("sees a secret write as a config change", () => {
     expect(isConfigChange(secret("s", 1))).toBe(true);
     expect(isConfigChange(rev("r", 1, { op: "service.rename", informational: true }))).toBe(false);
+  });
+});
+
+// r5 ux L12: the settings undo dialog names the values it writes.
+describe("settingMoves", () => {
+  const snap = { patch: { port: 9090, image: { repository: "x" }, healthcheck: { path: "/up" } }, before: { port: 8080 } };
+  it("lists each field the undo puts back, from and to", () => {
+    expect(settingMoves(snap, true)).toEqual([
+      { field: "healthcheck", from: '{"path":"/up"}', to: "unset" },
+      { field: "port", from: "9090", to: "8080" },
+    ]);
+  });
+  it("lists the saved values for a revert", () => {
+    expect(settingMoves(snap, false).map((m) => [m.field, m.to])).toEqual([
+      ["healthcheck", '{"path":"/up"}'],
+      ["port", "9090"],
+    ]);
   });
 });
