@@ -146,6 +146,7 @@ func apiv1CreateServiceToDomain(in apiv1.CreateServiceRequest) projects.CreateSe
 		out.Release = &projects.PatchReleaseRequest{
 			Command:        in.Release.Command,
 			TimeoutSeconds: in.Release.TimeoutSeconds,
+			Rehearse:       &in.Release.Rehearse,
 		}
 	}
 	out.SnapshotBeforeDeploy = in.SnapshotBeforeDeploy

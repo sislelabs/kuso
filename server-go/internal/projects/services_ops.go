@@ -639,7 +639,7 @@ func (s *Service) AddService(ctx context.Context, project string, req CreateServ
 		if timeout <= 0 {
 			timeout = 900
 		}
-		releaseSpec = &kube.KusoReleaseSpec{Command: req.Release.Command, TimeoutSeconds: timeout}
+		releaseSpec = &kube.KusoReleaseSpec{Command: req.Release.Command, TimeoutSeconds: timeout, Rehearse: req.Release.Rehearse != nil && *req.Release.Rehearse}
 	}
 	snapshotBeforeDeploy := req.SnapshotBeforeDeploy != nil && *req.SnapshotBeforeDeploy
 	// Without requests the scheduler packs pods blind and an idle app can
@@ -2734,6 +2734,9 @@ type PatchReleaseRequest struct {
 	Command        []string `json:"command,omitempty"`
 	TimeoutSeconds int      `json:"timeoutSeconds,omitempty"`
 	Clear          bool     `json:"clear,omitempty"`
+	// Rehearse turns the production rehearsal on or off; nil keeps it.
+	// Sent without a command it changes only this switch.
+	Rehearse *bool `json:"rehearse,omitempty"`
 }
 
 type PatchPreviewsRequest struct {
@@ -3410,6 +3413,14 @@ func (s *Service) PatchService(ctx context.Context, project, service string, req
 		if req.Release != nil {
 			if req.Release.Clear {
 				svc.Spec.Release = nil
+			} else if len(req.Release.Command) == 0 && req.Release.Rehearse != nil {
+				// Only the rehearsal switch: the hook itself stays.
+				if svc.Spec.Release == nil || len(svc.Spec.Release.Command) == 0 {
+					return fmt.Errorf("%w: rehearse needs a release hook; set its command first", ErrInvalid)
+				}
+				rel := *svc.Spec.Release
+				rel.Rehearse = *req.Release.Rehearse
+				svc.Spec.Release = &rel
 			} else if len(req.Release.Command) == 0 {
 				// Empty command treated as "clear" — there's no
 				// such thing as a release hook with no argv.
@@ -3419,9 +3430,14 @@ func (s *Service) PatchService(ctx context.Context, project, service string, req
 				if timeout <= 0 {
 					timeout = 900
 				}
+				rehearse := svc.Spec.Release != nil && svc.Spec.Release.Rehearse
+				if req.Release.Rehearse != nil {
+					rehearse = *req.Release.Rehearse
+				}
 				svc.Spec.Release = &kube.KusoReleaseSpec{
 					Command:        req.Release.Command,
 					TimeoutSeconds: timeout,
+					Rehearse:       rehearse,
 				}
 			}
 			releaseChanged = true
