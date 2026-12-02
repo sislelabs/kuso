@@ -227,7 +227,7 @@ func (m *mover) move(ctx context.Context) error {
 
 // service stops a service and suspends its crons.
 func (m *mover) service(ctx context.Context, fqn string) error {
-	crons, err := m.s.Kube.ListKusoCrons(ctx, m.it.Namespace)
+	crons, err := m.s.Kube.ListProjectCrons(ctx, m.it.Namespace, m.it.Project)
 	if err != nil {
 		return fmt.Errorf("list crons: %w", err)
 	}
@@ -297,7 +297,7 @@ func (m *mover) project(ctx context.Context) error {
 			return err
 		}
 	}
-	crons, err := m.s.Kube.ListKusoCrons(ctx, ns)
+	crons, err := m.s.Kube.ListProjectCrons(ctx, ns, project)
 	if err != nil {
 		return fmt.Errorf("list crons: %w", err)
 	}
