@@ -53,6 +53,13 @@ func createDB(dsn string) (string, func() error, error) {
 	if err != nil {
 		return "", nil, fmt.Errorf("parse KUSO_TEST_PG_DSN: %w", err)
 	}
+	// A dead server otherwise hangs every test binary until go test's timeout.
+	q := u.Query()
+	if q.Get("connect_timeout") == "" {
+		q.Set("connect_timeout", "10")
+		u.RawQuery = q.Encode()
+		dsn = u.String()
+	}
 	parent := strings.TrimPrefix(u.Path, "/")
 	if parent == "" {
 		parent = "kuso_test"
