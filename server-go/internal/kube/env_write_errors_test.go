@@ -28,11 +28,12 @@ var envWrites = []string{
 // swallowedEnvWrites are the env writes whose error is only logged, each
 // with why nothing is lost. A new one fails TestEnvWriteErrorsReachTheCaller.
 var swallowedEnvWrites = map[string]string{
-	"activator/activator.go:recordActivity:UpdateKusoEnvironmentBookkeeping (only logged)":                "a last-activity stamp; the next request writes it again",
-	"projects/base_domain_owed.go:repairBaseDomains:levelBaseDomain (only logged)":                        "the repair loop: what is left stays owed on the project",
-	"projects/image_promoted_at.go:HealImagePromotedAt:UpdateKusoEnvironmentWithRetry (only logged)":      "a boot heal of a display-only stamp; the next boot retries",
-	"projects/ingress_auth_marker.go:HealIngressAuthMarkers:UpdateKusoEnvironmentWithRetry (only logged)": "a boot heal; the next boot retries",
-	"scaledown/failover.go:tick:UpdateKusoEnvironmentWithRetry (only logged)":                             "decided from live state every tick; the next tick retries",
+	"activator/activator.go:recordActivity:UpdateKusoEnvironmentBookkeeping (only logged)":                      "a last-activity stamp; the next request writes it again",
+	"projects/base_domain_owed.go:repairBaseDomains:levelBaseDomain (only logged)":                              "the repair loop: what is left stays owed on the project",
+	"projects/image_promoted_at.go:HealImagePromotedAt:UpdateKusoEnvironmentWithRetry (only logged)":            "a boot heal of a display-only stamp; the next boot retries",
+	"projects/ingress_auth_marker.go:HealIngressAuthMarkers:UpdateKusoEnvironmentWithRetry (only logged)":       "a boot heal; the next boot retries",
+	"projects/heal_production_conn_refs.go:HealProductionConnRefs:UpdateKusoEnvironmentWithRetry (only logged)": "a boot heal; the next boot retries, and every write withholds the same",
+	"scaledown/failover.go:tick:UpdateKusoEnvironmentWithRetry (only logged)":                                   "decided from live state every tick; the next tick retries",
 }
 
 // TestEnvWriteErrorsReachTheCaller fails on an env write whose error is

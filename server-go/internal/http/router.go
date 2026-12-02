@@ -516,6 +516,7 @@ func mountAuthenticatedRoutes(
 		r.Use(cookieCSRFMiddleware)
 		r.Use(httphandlers.RefuseConsoleOriginatedAPI)
 		r.Use(d.Issuer.Middleware())
+		r.Use(auditWrites(d.Audit))
 		gate := &httphandlers.ProductionGate{Kube: d.Kube, Namespace: d.Namespace, Secrets: d.Secrets}
 		if d.Projects != nil {
 			gate.Production = d.Projects.ProductionAddons
