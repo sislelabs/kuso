@@ -274,7 +274,7 @@ export function AddonWorkspace({
   });
 
   // The Data browser is full-bleed on the page; the rest read better at a measure.
-  const width = page ? cn("flow-root w-full", tab === "sql" ? "h-full max-w-none" : "max-w-6xl lg:px-3 lg:py-2") : "h-full";
+  const width = page ? cn("flow-root w-full", tab === "sql" ? "h-full max-w-none" : "max-w-[75rem] lg:px-3 lg:py-2") : "h-full";
   const activeEntry = Object.values(panels).find((e) => e.dirty && e.onSave);
 
   const content = open ? (
@@ -297,6 +297,7 @@ export function AddonWorkspace({
         onChange={guardedSetTab}
         idPrefix="addon-overlay"
         label="Addon sections"
+        inset={page ? "px-3 lg:px-5" : undefined}
       />
 
       <div
