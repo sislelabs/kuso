@@ -27,6 +27,15 @@ export class ApiError extends Error {
   }
 }
 
+// isUnroutedEndpoint: the server has no such route, so it is older than the
+// endpoint. Its router answers "no API route …" / "method … not allowed"
+// (very old servers: "404 page not found"). A 404 from a handler, such as a
+// missing environment, is a real answer and must be shown as one.
+export function isUnroutedEndpoint(e: unknown): boolean {
+  if (!(e instanceof ApiError) || (e.status !== 404 && e.status !== 405)) return false;
+  return /^(no API route |method \S+ not allowed|40[45]( |$))/.test(e.message);
+}
+
 // clearJwt asks the server to drop the session cookie. POST /auth/logout
 // sets Max-Age=-1 so the browser evicts it. The previous local-storage
 // path is gone.
