@@ -94,6 +94,18 @@ if [ "$(jstr "${WORK}/wm.json" mac)" != "$(mac "kuso-pitr-mark:${GEN}:${WT}:${WW
 if [[ "${WT}" < "${TARGET}" ]]; then die "the archive only reaches ${WT}, before ${TARGET}"; fi
 keys=$(s3_keys "${G}/wal/") || die "cannot list the archived WAL"
 printf '%s\n' "${keys}" | sed -n 's|.*/wal/\([0-9A-F]\{24\}\)$|\1|p' | sort | awk -v s="${SWAL}" -v e="${CAP}" '$0 >= s && (e == "" || $0 <= e)' > "${WORK}/names" || die "cannot write to ${WORK} (is the node's disk full?)"
+rc lsf --format sp --separator ' ' "bk:${BUCKET}/${G}/wal/" > "${WORK}/sizes" || die "cannot list the archived WAL"
+# room_for_batch: refuse before the volume fills, with what it lacks. The
+# replay needs a few segments of its own besides.
+room_for_batch() {
+  local need free
+  need=$(awk 'NR == FNR { want[$1] = 1; next } ($2 in want) { n += $1 } END { printf "%d", n }' "${WORK}/batch" "${WORK}/sizes")
+  need=$(( need + 4 * SEGSIZE + 268435456 ))
+  free=$(df -Pk "${RST}" | awk 'NR == 2 { printf "%d", $4 * 1024 }')
+  if [ -n "${free}" ] && [ "${free}" -lt "${need}" ]; then
+    die "the restore volume is too small: the archived WAL up to ${TARGET} does not fit ($(( free / 1048576 )) MiB free, the next part needs $(( need / 1048576 )) MiB); restore again into an addon with a bigger storage size"
+  fi
+}
 want="${SWAL}"; END=""; reached=0
 while [ "${reached}" = 0 ]; do
   : > "${WORK}/batch" || die "cannot write to ${WORK} (is the node's disk full?)"
@@ -107,11 +119,14 @@ while [ "${reached}" = 0 ]; do
     break
   fi
   rm -rf "${RST}/dl"; mkdir -p "${RST}/dl"
+  room_for_batch
   rc copy --s3-no-check-bucket --no-traverse --transfers 8 --files-from-raw "${WORK}/batch" "bk:${BUCKET}/${G}/wal" "${RST}/dl" || die "downloading WAL failed"
   while read -r name; do
     [ -f "${RST}/dl/${name}" ] || die "archived WAL segment ${name} is missing"
-    open_object "${RST}/dl/${name}" "${name}" "${GEN}" "${RST}/wal/${name}" || die "archived WAL segment ${name} is corrupted"
-    if [ "$(wc -c < "${RST}/wal/${name}" | tr -d ' ')" != "${SEGSIZE}" ]; then die "archived WAL segment ${name} has the wrong size"; fi
+    # Kept compressed: a segment a switch closed early is mostly zeros, and
+    # the replay unpacks one at a time.
+    open_object "${RST}/dl/${name}" "${name}" "${GEN}" "${RST}/wal/${name}" gz || die "archived WAL segment ${name} is corrupted"
+    if [ "$(gunzip -c "${RST}/wal/${name}.gz" | wc -c | tr -d ' ')" != "${SEGSIZE}" ]; then die "archived WAL segment ${name} has the wrong size"; fi
     END="${name}"
     rm -f "${RST}/dl/${name}"
     if [ "${OBJ_MARK}" != "-" ] && [[ ! "${OBJ_MARK}" < "${TARGET}" ]]; then reached=1; break; fi

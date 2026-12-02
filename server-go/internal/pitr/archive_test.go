@@ -262,6 +262,53 @@ func TestCheckChain(t *testing.T) {
 	}
 }
 
+// datedS3 adds sizes and upload times to fakeS3's listing.
+type datedS3 struct {
+	fakeS3
+	at map[string]time.Time
+}
+
+func (f datedS3) ListObjectsV2(ctx context.Context, in *s3.ListObjectsV2Input, opts ...func(*s3.Options)) (*s3.ListObjectsV2Output, error) {
+	out, err := f.fakeS3.ListObjectsV2(ctx, in, opts...)
+	for i := range out.Contents {
+		k := aws.ToString(out.Contents[i].Key)
+		out.Contents[i].Size = aws.Int64(int64(len(f.fakeS3[k])))
+		if at, ok := f.at[k]; ok {
+			out.Contents[i].LastModified = aws.Time(at)
+		}
+	}
+	return out, err
+}
+
+// D6-1: the restored addon's volume is sized for the WAL a restore to the
+// target stages, not for the whole archive.
+func TestStagingBytes(t *testing.T) {
+	f := fakeS3{}
+	f.gen(genA, "enabled", day(3, 0), 40)
+	f.base(genA, day(1, 1), 10, 11)
+	f.wal(genA, 8, 40)
+	at := map[string]time.Time{}
+	for i := 8; i <= 40; i++ {
+		k := pfx + "/" + genA + "/wal/" + seg(i)
+		f[k] = strings.Repeat("x", 1000)
+		at[k] = day(1, 0).Add(time.Duration(i) * time.Hour)
+	}
+	s := Store{Client: datedS3{f, at}, Bucket: "b"}
+	g, b, err := load(t, f, nil).Pick(day(2, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.StagingBytes(context.Background(), pfx, g, b, day(2, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Segments 10..24 were uploaded by day 2 00:00; 25 within the slack is
+	// not, so the count stops at 24.
+	if want := int64(15 * 1000); got != want {
+		t.Errorf("staging bytes = %d, want %d", got, want)
+	}
+}
+
 func TestIsArchiveKey(t *testing.T) {
 	for key, want := range map[string]bool{
 		"p/p-db/pitr/current.json":            true,

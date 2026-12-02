@@ -32,6 +32,7 @@ if [ -x "/usr/libexec/postgresql${PG_MAJOR}/pg_receivewal" ]; then PGBIN="/usr/l
 
 STATE=starting; DETAIL="starting"
 GEN=""; SYSID=""; TLI=""; SEGSIZE=""; LAST_SEG=""; LAST_MARK=""
+IDLE_SNAP=""; IDLE_SEG=""; IDLE_POS=0
 STORE=""; MOVED=0
 BASE_PID=""; BASE_OK_AT=0; BASE_TRY_AT=0; BASE_ERR=""; HAVE_BASE=0
 RECV_PID=""; RECV_FAILS=0; RECV_AT=0; GAP_NOTE=""; MARK_AT=0; PUB_AT=0; AUDIT_AT=0; SETUP_AT=0; SETUP_OK=0
@@ -132,7 +133,7 @@ new_generation() {
   s3_put_json "{\"version\":1,\"gen\":\"${gen}\",\"sysid\":\"${CUR_SYSID}\",\"timeline\":${CUR_TLI},\"segSize\":${SEGSIZE},\"pgMajor\":${PG_MAJOR},\"addonUID\":\"${OWNER_UID:-}\",\"startedAt\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\",\"reason\":\"$(esc "${reason}")\"}" "${PITR_PREFIX}/${gen}/gen.json" || return 1
   s3_put_json "{\"version\":1,\"gen\":\"${gen}\",\"sysid\":\"${CUR_SYSID}\",\"timeline\":${CUR_TLI},\"addonUID\":\"${OWNER_UID:-}\"}" "${PITR_PREFIX}/current.json" || return 1
   GEN="${gen}"; SYSID="${CUR_SYSID}"; TLI="${CUR_TLI}"
-  LAST_SEG=""; LAST_MARK=""; HAVE_BASE=0; BASE_OK_AT=0; BASE_TRY_AT=0; BASE_ERR=""; MARK_AT=0
+  LAST_SEG=""; LAST_MARK=""; HAVE_BASE=0; BASE_OK_AT=0; BASE_TRY_AT=0; BASE_ERR=""; MARK_AT=0; IDLE_SNAP=""
   if [ -n "${old}" ] || [ "${reason}" != "enabled" ]; then GAP_NOTE="$(date -u +%Y-%m-%dT%H:%M:%SZ) ${reason}"; fi
   log "new archive generation ${gen}: ${reason}"
 }
@@ -176,7 +177,7 @@ check_store() {
     log "backup storage changed; starting a new archive there"
     stop_receiver; kill_base
     GEN=""; PENDING_T=""; PENDING_C=""; READY_T=""; READY_C=""
-    LAST_SEG=""; LAST_MARK=""; HAVE_BASE=0; BASE_OK_AT=0; BASE_TRY_AT=0; BASE_ERR=""; MARK_AT=0
+    LAST_SEG=""; LAST_MARK=""; HAVE_BASE=0; BASE_OK_AT=0; BASE_TRY_AT=0; BASE_ERR=""; MARK_AT=0; IDLE_SNAP=""
     MOVED=1
   fi
   STORE="${now}"
@@ -366,21 +367,49 @@ upload_pending() {
 
 # take_mark: "every commit up to T is in segments <= C". T is read before
 # the LSN, so it can only understate.
+#
+# The open segment is closed only when a transaction that wrote anything
+# may have run since the last close. Closing one is itself WAL the server
+# follows up on (a standby snapshot, a checkpoint), so closing it every
+# minute regardless kept an idle database at a new 16 MB segment a minute,
+# all of which a restore has to stage. Idle means the snapshot read just
+# before the last close is unchanged and had nothing in flight: then no
+# transaction with an xid has finished since, and every commit is in the
+# segment that close ended.
 take_mark() {
-  local out t lsn c
-  out=$(rq -c "SELECT to_char((clock_timestamp() - interval '${MARK_MARGIN}') AT TIME ZONE 'UTC', '${TIMEFMT}')" -c "SELECT pg_current_wal_insert_lsn()" -c "SELECT pg_switch_wal()") || return 1
-  t=$(printf '%s\n' "${out}" | sed -n 1p); lsn=$(printf '%s\n' "${out}" | sed -n 2p)
+  local out t lsn snap c
+  out=$(rq -c "SELECT to_char((clock_timestamp() - interval '${MARK_MARGIN}') AT TIME ZONE 'UTC', '${TIMEFMT}')" -c "SELECT pg_current_wal_insert_lsn()" -c "SELECT pg_current_snapshot()") || return 1
+  t=$(printf '%s\n' "${out}" | sed -n 1p); lsn=$(printf '%s\n' "${out}" | sed -n 2p); snap=$(printf '%s\n' "${out}" | sed -n 3p)
   if [ -n "${LAST_MARK}" ] && [[ "${t}" < "${LAST_MARK}" ]]; then
     if [[ "$(date -u -d "$(echo "${t}" | cut -c1-19 | tr T ' ')" +%s)" -lt $(( $(date -u -d "$(echo "${LAST_MARK}" | cut -c1-19 | tr T ' ')" +%s) - 5 )) ]]; then
       new_generation "the database clock moved backwards"
     fi
     return 0
   fi
-  c=$(seg_of_lsn "${TLI}" "${lsn}" "${SEGSIZE}")
-  if [ -n "${LAST_SEG}" ] && [[ "${c}" < "${LAST_SEG}" ]]; then new_generation "the database is behind the archived WAL: it was rolled back"; return; fi
+  if [ -n "${IDLE_SNAP}" ] && [ "${snap}" = "${IDLE_SNAP}" ] && [ "$(lsn_pos "${lsn}")" -ge "${IDLE_POS}" ]; then
+    c="${IDLE_SEG}"
+  else
+    c=$(seg_of_lsn "${TLI}" "${lsn}" "${SEGSIZE}")
+    if [ -n "${LAST_SEG}" ] && [[ "${c}" < "${LAST_SEG}" ]]; then new_generation "the database is behind the archived WAL: it was rolled back"; return; fi
+    close_segment || return 1
+  fi
   PENDING_T="${t}"; PENDING_C="${c}"
   if [[ "${c}" > "${LAST_SEG}" ]]; then printf '%s' "${t}" > "${MARKS}/${c}"; fi
   MARK_AT=$(date +%s)
+}
+
+# close_segment: switch to a new WAL segment, and note what an idle database
+# looks like from here.
+close_segment() {
+  local out snap
+  IDLE_SNAP=""
+  out=$(rq -c "SELECT pg_current_snapshot()" -c "SELECT pg_walfile_name(pg_switch_wal() - 1)" -c "SELECT pg_current_wal_insert_lsn()") || return 1
+  snap=$(printf '%s\n' "${out}" | sed -n 1p)
+  IDLE_SEG=$(printf '%s\n' "${out}" | sed -n 2p)
+  IDLE_POS=$(lsn_pos "$(printf '%s\n' "${out}" | sed -n 3p)")
+  is_seg "${IDLE_SEG}" || return 1
+  # xmin:xmax: with no transaction in flight.
+  if [[ "${snap}" =~ ^([0-9]+):([0-9]+):$ ]] && [ "${BASH_REMATCH[1]}" = "${BASH_REMATCH[2]}" ]; then IDLE_SNAP="${snap}"; fi
 }
 
 # publish_mark: move the watermark once everything up to it is uploaded.

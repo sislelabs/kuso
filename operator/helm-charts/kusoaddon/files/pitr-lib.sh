@@ -107,8 +107,9 @@ next_seg() {
   printf -v NEXT '%s%08X%08X' "${1:0:8}" "${hi}" "${lo}"
 }
 
-# open_object FILE NAME GEN DEST: verify and decrypt one archived WAL object
-# into DEST (uncompressed). Sets OBJ_MARK. Any mismatch fails.
+# open_object FILE NAME GEN DEST [gz]: verify and decrypt one archived WAL
+# object into DEST (uncompressed), or with gz into DEST.gz as stored. Sets
+# OBJ_MARK. Any mismatch fails.
 open_object() {
   local magic sha m mark hdr
   hdr=$(head -n 1 "$1" | head -c 400 | tr -d '\0')
@@ -117,6 +118,7 @@ open_object() {
   if [ "${m}" != "$(mac "kuso-pitr-wal:$3:$2:${sha}:${mark}")" ]; then log "$2: signature MISMATCH (not written with this addon's backup key)"; return 1; fi
   tail -c +$(( ${#hdr} + 2 )) "$1" | openssl enc -d "${ENC_ARGS[@]}" -pass "file:${KEY_FILE}" -out "$4.gz" 2>/dev/null || { rm -f "$4.gz"; log "$2: cannot decrypt"; return 1; }
   if [ "$(sha_of "$4.gz")" != "${sha}" ]; then rm -f "$4.gz"; log "$2: checksum MISMATCH"; return 1; fi
+  if [ "${5:-}" = gz ]; then OBJ_MARK="${mark}"; return 0; fi
   gunzip -c "$4.gz" > "$4" || { rm -f "$4.gz" "$4"; log "$2: cannot decompress"; return 1; }
   rm -f "$4.gz"
   OBJ_MARK="${mark}"
@@ -132,6 +134,11 @@ seg_of_lsn() {
   seg=$(( pos / $3 ))
   if [ $(( pos % $3 )) -le 40 ]; then seg=$(( seg - 1 )); fi
   printf '%08X%08X%08X' "$((10#$1))" $(( seg / per )) $(( seg % per ))
+}
+
+lsn_pos() { # LSN: its byte position
+  local hi=${1%%/*} lo=${1##*/}
+  echo $(( (16#${hi} << 32) + 16#${lo} ))
 }
 
 seg_containing() { # TLI LSN SEGSIZE: the segment a record starting at LSN is in

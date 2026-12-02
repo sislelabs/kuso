@@ -560,6 +560,33 @@ func (s Store) CheckChain(ctx context.Context, prefix string, g *Generation, b B
 	return nil
 }
 
+// stagingSlack: a segment holding commits up to the target is uploaded at
+// most about this long after it, unless the archiver was behind.
+const stagingSlack = 15 * time.Minute
+
+// StagingBytes is about how much archived WAL a restore of b to target
+// stages on the new addon's volume: the segments from the base's start
+// until the first one uploaded well after target. The restore itself checks
+// for room before each part, so a low estimate fails early and clearly.
+func (s Store) StagingBytes(ctx context.Context, prefix string, g *Generation, b Base, target time.Time) (int64, error) {
+	dir := prefix + "/" + g.ID + "/wal/"
+	var total int64
+	err := s.list(ctx, &s3.ListObjectsV2Input{Prefix: aws.String(dir)}, func(out *s3.ListObjectsV2Output) bool {
+		for _, o := range out.Contents {
+			name := strings.TrimPrefix(aws.ToString(o.Key), dir)
+			if !segRe.MatchString(name) || name < b.StartWAL {
+				continue
+			}
+			if o.LastModified != nil && o.LastModified.After(target.Add(stagingSlack)) {
+				return false
+			}
+			total += aws.ToInt64(o.Size)
+		}
+		return true
+	})
+	return total, err
+}
+
 // NewestBase is when the newest usable base backup ended, zero without one.
 func (a *Archive) NewestBase() time.Time {
 	var t time.Time

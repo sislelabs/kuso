@@ -85,19 +85,40 @@ func (r *restoreSource) apply(spec *kube.KusoAddonSpec) {
 }
 
 // AddRestored creates the addon a point-in-time restore fills: same engine
-// version, size, storage, placement and database as src, nothing subscribed
-// to it, its own password, and WAL archiving off.
-func (s *Service) AddRestored(ctx context.Context, project, into string, src *kube.KusoAddon, from kube.KusoAddonRestoreFrom) (*kube.KusoAddon, error) {
+// version, size, placement and database as src, nothing subscribed to it,
+// its own password, and WAL archiving off. Its disk is src's plus room for
+// the stageBytes of archived WAL the restore unpacks next to the data.
+func (s *Service) AddRestored(ctx context.Context, project, into string, src *kube.KusoAddon, from kube.KusoAddonRestoreFrom, stageBytes int64) (*kube.KusoAddon, error) {
 	version := src.Spec.Version
 	if version == "" {
 		version = fmt.Sprint(pitr.Major(src)) // what the chart runs for an empty version
 	}
+	storage, err := restoreStorage(src, stageBytes)
+	if err != nil {
+		return nil, err
+	}
 	return s.Add(ctx, project, CreateAddonRequest{
-		Name: into, Kind: "postgres", Version: version, Size: src.Spec.Size, StorageSize: src.Spec.StorageSize,
+		Name: into, Kind: "postgres", Version: version, Size: src.Spec.Size, StorageSize: storage,
 		Database: src.Spec.Database, TLS: src.Spec.TLS, Placement: src.Spec.Placement,
 		Variant: src.Spec.Variant, ImagePin: clonePin(src),
 		Restore: &restoreSource{from: from, appRole: src.Spec.AppRole, spec: src.Spec},
 	})
+}
+
+// restoreStorage is src's storage size, grown by a quarter more than the
+// staged WAL and rounded up to whole GiB; src's own value when nothing is
+// staged.
+func restoreStorage(src *kube.KusoAddon, stageBytes int64) (string, error) {
+	if stageBytes <= 0 {
+		return src.Spec.StorageSize, nil
+	}
+	q, err := effectiveStorage(src.Spec.Size, src.Spec.StorageSize)
+	if err != nil {
+		return "", err
+	}
+	const gi = int64(1) << 30
+	total := q.Value() + stageBytes + stageBytes/4
+	return fmt.Sprintf("%dGi", (total+gi-1)/gi), nil
 }
 
 // clonePin is the source's image pin for a copy of its data directory, whose
