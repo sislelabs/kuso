@@ -1633,6 +1633,7 @@ func main() {
 	if kubeClient != nil {
 		httphandlers.WarmInsights()
 	}
+	goSafe(logger, "db-watch", func() { httpsrv.WatchDB(ctx, httpsrv.Deps{DB: database, Logger: logger}, 5*time.Second) })
 	r := httpsrv.NewRouter(httpsrv.Deps{
 		DB:                    database,
 		RegistryAuth:          registryAuth,

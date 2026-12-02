@@ -1,0 +1,82 @@
+package http
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	_ "github.com/lib/pq"
+
+	"kuso/server/internal/db"
+	"kuso/server/internal/serverstate"
+)
+
+// r5 M3: with the control-plane database unreachable the replica stays
+// ready (reads come from the informer cache) and reports the database.
+func TestReadyz_DBDownStaysReady(t *testing.T) {
+	stubPollerClock(t, 0, false)
+	t.Cleanup(func() { serverstate.SetDBUnavailable(false) })
+	raw, err := sql.Open("postgres", "postgres://u:p@127.0.0.1:1/x?sslmode=disable&connect_timeout=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = raw.Close() })
+	rec := httptest.NewRecorder()
+	readyz(Deps{DB: &db.DB{DB: raw}})(rec, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("readyz = %d (%s), want 200", rec.Code, rec.Body.String())
+	}
+	var body struct{ Checks map[string]string }
+	_ = json.Unmarshal(rec.Body.Bytes(), &body)
+	if body.Checks["db"] != "unavailable" {
+		t.Errorf("checks = %v", body.Checks)
+	}
+	if !serverstate.DBUnavailable() {
+		t.Error("outage not recorded")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	WatchDB(ctx, Deps{}, time.Second)
+}
+
+// A handler's 500 during the outage reads as the database outage; a 200, a
+// 404, and any 500 once the database is back pass through unchanged.
+func TestDBUnavailableMW(t *testing.T) {
+	t.Cleanup(func() { serverstate.SetDBUnavailable(false) })
+	h := dbUnavailableMW(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/fail":
+			http.Error(w, "pq: connection refused", http.StatusInternalServerError)
+		case "/api/missing":
+			w.WriteHeader(http.StatusNotFound)
+		default:
+			_, _ = w.Write([]byte(`{"ok":true}`))
+		}
+	}))
+	do := func(path string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		return rec
+	}
+	serverstate.SetDBUnavailable(true)
+	rec := do("/api/fail")
+	var env map[string]any
+	_ = json.Unmarshal(rec.Body.Bytes(), &env)
+	if rec.Code != http.StatusServiceUnavailable || env["code"] != "db_unavailable" {
+		t.Fatalf("outage 500 -> %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := do("/api/projects"); rec.Code != http.StatusOK || rec.Body.String() != `{"ok":true}` || rec.Header().Get(dbStateHeader) != "unavailable" {
+		t.Errorf("cache read -> %d %s %v", rec.Code, rec.Body.String(), rec.Header())
+	}
+	if rec := do("/api/missing"); rec.Code != http.StatusNotFound {
+		t.Errorf("404 -> %d", rec.Code)
+	}
+	serverstate.SetDBUnavailable(false)
+	if rec := do("/api/fail"); rec.Code != http.StatusInternalServerError {
+		t.Errorf("500 with the database up -> %d", rec.Code)
+	}
+}

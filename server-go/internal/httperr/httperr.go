@@ -55,6 +55,16 @@ func WriteExtra(w http.ResponseWriter, status int, msg, code string, extra map[s
 	_, _ = w.Write(append(b, '\n'))
 }
 
+// DBUnavailableCode marks a request refused because the control-plane
+// database can't be reached; the web shows a banner on it.
+const DBUnavailableCode = "db_unavailable"
+
+// WriteDBUnavailable answers 503 control-plane database unavailable.
+func WriteDBUnavailable(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "10")
+	WriteExtra(w, http.StatusServiceUnavailable, "control-plane database unavailable: kuso can't reach its Postgres, so this request can't be served; pages read from the cluster still work", DBUnavailableCode, nil)
+}
+
 // Code derives the machine `code` from the HTTP status. Deliberately
 // coarse; call sites that need a finer code pass it to WriteExtra.
 func Code(status int) string {

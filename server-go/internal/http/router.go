@@ -187,6 +187,7 @@ func NewRouter(d Deps) http.Handler {
 	// missing-field list. GET still works so the SPA can load and
 	// the operator sees the banner.
 	r.Use(refuseWritesIfCRDStale)
+	r.Use(dbUnavailableMW)
 	if os.Getenv("KUSO_DEV_CORS") == "1" {
 		// Loud warning if this leaked into a production env: the
 		// header `Access-Control-Allow-Origin: *` lets any origin

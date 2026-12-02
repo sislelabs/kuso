@@ -11,6 +11,7 @@ import (
 
 	"kuso/server/internal/db"
 	"kuso/server/internal/httperr"
+	"kuso/server/internal/serverstate"
 )
 
 // ctxKey is unexported so callers must go through ClaimsFromContext.
@@ -136,6 +137,12 @@ func (i *Issuer) Middleware(skip ...string) func(http.Handler) http.Handler {
 			// previously revoked token. See the RevocationChecker type
 			// doc above and cmd/kuso-server/revocation.go.
 			if i.CheckRevoked(r.Context(), claims) {
+				// Fail-closed while the database is down: refused all the
+				// same, but a 401 would log every user out of the UI.
+				if serverstate.DBUnavailable() {
+					httperr.WriteDBUnavailable(w)
+					return
+				}
 				// Also the fail-closed answer when the revocation store is
 				// unreachable, so don't claim the token was revoked.
 				httperr.Write(w, http.StatusUnauthorized, "unauthorized: token is no longer accepted; log in again")
