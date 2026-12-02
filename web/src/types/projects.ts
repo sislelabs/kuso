@@ -31,6 +31,8 @@ export interface KusoProjectSpec {
     baseDomain?: string;
     // PR target branch → the env a preview copies (never production).
     triggers?: { branch: string; baseEnv: string }[];
+    skipDrafts?: boolean;
+    requireLabel?: string;
   };
   // alwaysOn=true overrides every per-service sleep config so all
   // services in this project run with scale-to-zero disabled.

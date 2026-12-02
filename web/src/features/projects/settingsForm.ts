@@ -17,6 +17,8 @@ export interface ProjectSettingsForm {
   // Raw input strings so a field can be emptied while typing.
   previewsTtl: string;
   previewsDomain: string;
+  previewsSkipDrafts: boolean;
+  previewsLabel: string;
   uptimeEnabled: boolean;
   alwaysOn: boolean;
   limitMaxConcurrent: string;
@@ -28,7 +30,7 @@ export type ProjectSettingsSection = "general" | "previews" | "monitoring" | "sc
 
 export const PROJECT_SETTINGS_FIELDS: Record<ProjectSettingsSection, (keyof ProjectSettingsForm)[]> = {
   general: ["description", "baseDomain", "repoURL", "repoBranch", "installationId"],
-  previews: ["previewsEnabled", "previewsTtl", "previewsDomain"],
+  previews: ["previewsEnabled", "previewsTtl", "previewsDomain", "previewsSkipDrafts", "previewsLabel"],
   monitoring: ["uptimeEnabled"],
   scaling: ["alwaysOn", "limitMaxConcurrent", "limitRate", "limitBurst"],
 };
@@ -44,6 +46,8 @@ export function formFromSpec(spec: KusoProject["spec"] | undefined): ProjectSett
     previewsEnabled: !!s.previews?.enabled,
     previewsTtl: String(s.previews?.ttlDays ?? 7),
     previewsDomain: s.previews?.baseDomain ?? "",
+    previewsSkipDrafts: !!s.previews?.skipDrafts,
+    previewsLabel: s.previews?.requireLabel ?? "",
     uptimeEnabled: s.uptime?.disabled !== true,
     alwaysOn: !!s.alwaysOn,
     limitMaxConcurrent: String(s.requestLimits?.maxConcurrent || ""),
@@ -103,6 +107,8 @@ export function sectionPatch(
         enabled: form.previewsEnabled,
         ttlDays: clampPreviewTtl(form.previewsTtl),
         ...(changed("previewsDomain") ? { baseDomain: form.previewsDomain.trim() } : {}),
+        ...(changed("previewsSkipDrafts") ? { skipDrafts: form.previewsSkipDrafts } : {}),
+        ...(changed("previewsLabel") ? { requireLabel: form.previewsLabel.trim() } : {}),
       };
       break;
     case "monitoring":
