@@ -183,6 +183,12 @@ func (f *fakeGitLab) serve(t *testing.T) *httptest.Server {
 		}
 	}))
 	t.Cleanup(srv.Close)
+	// The production client refuses loopback and plain http; the fake
+	// lives on both.
+	t.Setenv("KUSO_ALLOW_PRIVATE_OUTBOUND", "true")
+	prev := httpClient
+	httpClient = srv.Client()
+	t.Cleanup(func() { httpClient = prev })
 	return srv
 }
 
@@ -265,5 +271,19 @@ func TestGitLab_StatusesAndCI(t *testing.T) {
 	}
 	if v := check([]map[string]any{{"name": "test", "status": "failed"}}); v.State != github.CIStateFailure || v.Failed != "test" {
 		t.Errorf("failed job = %+v", v)
+	}
+}
+
+func TestRepoAPI_RefusesPlainHTTPUnlessPrivateAllowed(t *testing.T) {
+	t.Setenv("KUSO_ALLOW_PRIVATE_OUTBOUND", "")
+	if _, _, err := repoAPI("http://gitlab.internal/group/app.git"); err == nil {
+		t.Fatal("plain http repo accepted: the token would travel in the clear")
+	}
+	if root, _, err := repoAPI("https://gitlab.example.com/group/app.git"); err != nil || root != "https://gitlab.example.com" {
+		t.Fatalf("https repo: %q %v", root, err)
+	}
+	t.Setenv("KUSO_ALLOW_PRIVATE_OUTBOUND", "true")
+	if root, _, err := repoAPI("http://gitlab.internal/group/app.git"); err != nil || root != "http://gitlab.internal" {
+		t.Fatalf("allowed private http: %q %v", root, err)
 	}
 }

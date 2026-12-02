@@ -231,3 +231,7 @@ func blockCIDRs() []*net.IPNet {
 	}
 	return out
 }
+
+// PrivateOutboundAllowed reports whether the operator let outbound calls
+// reach private addresses (KUSO_ALLOW_PRIVATE_OUTBOUND=true).
+func PrivateOutboundAllowed() bool { return isAllowPrivateOutbound() }

@@ -15,10 +15,14 @@ import (
 	"strings"
 	"time"
 
+	"kuso/server/internal/httpx"
 	"kuso/server/internal/kube"
 )
 
-var httpClient = &http.Client{Timeout: 15 * time.Second}
+// httpClient sends the service's stored token, so it may not reach private
+// or reserved addresses (unless KUSO_ALLOW_PRIVATE_OUTBOUND) or follow a
+// redirect to another host.
+var httpClient = httpx.SSRFSafeNoRedirectClient(15 * time.Second)
 
 // maxListPages bounds every paged listing (100 per page).
 const maxListPages = 30
@@ -34,6 +38,11 @@ func repoAPI(repoURL string) (root, path string, err error) {
 	}
 	scheme := "https://"
 	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(repoURL)), "http://") {
+		// The token would travel in the clear: only for hosts on a private
+		// network the operator allowed.
+		if !httpx.PrivateOutboundAllowed() {
+			return "", "", fmt.Errorf("repo URL %q is plain http; kuso sends the stored token only over https", kube.StripRepoURLCredentials(repoURL))
+		}
 		scheme = "http://"
 	}
 	return scheme + host, path, nil
