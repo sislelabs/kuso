@@ -45,7 +45,7 @@ type Store interface {
 	ListRehearsals(ctx context.Context, project, service string, limit int) ([]db.Rehearsal, error)
 	UnfinishedRehearsals(ctx context.Context) ([]db.Rehearsal, error)
 	SaveRehearsal(ctx context.Context, r db.Rehearsal) error
-	SupersedeFailedRehearsals(ctx context.Context, env, image string) error
+	SupersedeFailedRehearsals(ctx context.Context, project, service, image string) error
 }
 
 // Steps of a running rehearsal.

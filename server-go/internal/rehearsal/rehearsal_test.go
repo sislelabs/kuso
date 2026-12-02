@@ -106,7 +106,17 @@ func (m *memStore) SaveRehearsal(_ context.Context, r db.Rehearsal) error {
 	return db.ErrRehearsalNotFound
 }
 
-func (m *memStore) SupersedeFailedRehearsals(context.Context, string, string) error { return nil }
+func (m *memStore) SupersedeFailedRehearsals(_ context.Context, project, service, image string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.rows {
+		r := &m.rows[i]
+		if r.Project == project && r.Service == service && r.Image == image && (r.Status == db.RehearsalFailed || r.Status == db.RehearsalError) {
+			r.Superseded = true
+		}
+	}
+	return nil
+}
 
 func (m *memStore) get(t *testing.T, id int64) db.Rehearsal {
 	t.Helper()

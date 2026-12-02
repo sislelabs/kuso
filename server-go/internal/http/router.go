@@ -50,6 +50,7 @@ import (
 	"kuso/server/internal/reconcilehealth"
 	"kuso/server/internal/registryauth"
 	"kuso/server/internal/registrycreds"
+	"kuso/server/internal/rehearsal"
 	"kuso/server/internal/remediate"
 	"kuso/server/internal/runs"
 	"kuso/server/internal/secretflow"
@@ -84,6 +85,7 @@ type Deps struct {
 	Status          *status.Service
 	Addons          *addons.Service
 	Upgrade         *pgupgrade.Service
+	Rehearsals      *rehearsal.Service
 	Crons           *crons.Service
 	Runs            *runs.Service
 	ProjectSecrets  *projectsecrets.Service
@@ -572,6 +574,9 @@ func mountAuthenticatedRoutes(
 			buildH := &httphandlers.BuildsHandler{Svc: d.Builds, DB: d.DB, Audit: d.Audit, Logger: d.Logger}
 			buildH.Mount(r)
 			(&httphandlers.DeployHookHandler{Hooks: d.Builds, Svc: d.Builds, DB: d.DB, Audit: d.Audit, Logger: d.Logger}).Mount(r)
+		}
+		if d.Rehearsals != nil {
+			(&httphandlers.RehearsalsHandler{Svc: d.Rehearsals, DB: d.DB, Audit: d.Audit, Logger: d.Logger}).Mount(r)
 		}
 		// Repo inspection by URL (branches, runtime) — works with no GitHub App.
 		(&httphandlers.ReposHandler{Remote: &gitremote.Inspector{}, Logger: d.Logger}).Mount(r.With(httphandlers.RequireNotPending(d.DB)))

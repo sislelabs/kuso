@@ -237,10 +237,12 @@ WHERE "id" = $1 AND ("status" IN ('pending','running') OR "status" = $2)`,
 	return nil
 }
 
-// SupersedeFailedRehearsals marks the final, unsuccessful rehearsals of
-// image for env as superseded, so the next deploy of it rehearses again.
-func (d *DB) SupersedeFailedRehearsals(ctx context.Context, env, image string) error {
+// SupersedeFailedRehearsals marks a service's final, unsuccessful
+// rehearsals of image as superseded, so the next deploy of it rehearses
+// again.
+func (d *DB) SupersedeFailedRehearsals(ctx context.Context, project, service, image string) error {
 	_, err := d.ExecContext(ctx, `UPDATE "ReleaseRehearsal" SET "superseded" = true
-WHERE "env" = $1 AND "image" = $2 AND "status" = ANY($3)`, env, image, pq.Array([]string{RehearsalFailed, RehearsalError}))
+WHERE "project" = $1 AND "service" = $2 AND "image" = $3 AND "status" = ANY($4)`,
+		project, service, image, pq.Array([]string{RehearsalFailed, RehearsalError}))
 	return err
 }
