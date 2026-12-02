@@ -451,6 +451,7 @@ func ComputeAddons(ctx context.Context, kc *kube.Client, namespace string) ([]Ad
 			st.SecretPresent = present
 		}
 		cronProblem := ""
+		var latestFailed time.Time
 		cj, cerr := sweep.cronJob(ctx, ns, a.Name+"-backup")
 		switch {
 		case cerr == nil && cj != nil:
@@ -465,9 +466,10 @@ func ComputeAddons(ctx context.Context, kc *kube.Client, namespace string) ([]Ad
 				continue // transient — skip, don't guess
 			}
 			v := judgeCronJob(cj, jobs, time.Now())
-			if !v.lastSuccess.IsZero() {
-				st.LastSuccessAt = v.lastSuccess.UTC().Format(time.RFC3339)
+			if !v.shownSuccess.IsZero() {
+				st.LastSuccessAt = v.shownSuccess.UTC().Format(time.RFC3339)
 			}
+			latestFailed = v.failedAfter
 			st.Healthy = st.SecretPresent && v.problem == ""
 			st.Unprotected = !v.everSucceeded
 			cronProblem = v.problem
@@ -488,6 +490,8 @@ func ComputeAddons(ctx context.Context, kc *kube.Client, namespace string) ([]Ad
 			st.Detail = cronProblem
 		case !st.Healthy:
 			st.Detail = "last scheduled run has not succeeded"
+		case !latestFailed.IsZero():
+			st.Detail = "the latest run, at " + latestFailed.UTC().Format(time.RFC3339) + ", failed; scheduled runs before it succeeded"
 		case st.Unprotected:
 			st.Detail = "pending first backup"
 		}
