@@ -99,15 +99,16 @@ func TestEveryToolIsAnnotated(t *testing.T) {
 }
 
 // What a client loads before the first call. call_api took about 1 KB of
-// it in place of the ~30 tools the rest of the API would need.
+// it in place of the ~30 tools the rest of the API would need; needs, fix
+// and cost took ~1.6 KB.
 func TestToolDefinitionsStaySmall(t *testing.T) {
 	raw, err := json.Marshal(listAllTools(t, newFullSurfaceSession(t)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("%d bytes of tool definitions", len(raw))
-	if len(raw) > 48_500 {
-		t.Errorf("tool definitions are %d bytes; keep them under 48500", len(raw))
+	if len(raw) > 50_000 {
+		t.Errorf("tool definitions are %d bytes; keep them under 50000", len(raw))
 	}
 }
 

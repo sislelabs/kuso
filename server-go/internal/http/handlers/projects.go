@@ -27,12 +27,15 @@ import (
 	"kuso/server/internal/audit"
 	"kuso/server/internal/auth"
 	"kuso/server/internal/builds"
+	"kuso/server/internal/config"
 	"kuso/server/internal/db"
 	"kuso/server/internal/imagecheck"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/podusage"
 	"kuso/server/internal/projects"
+	"kuso/server/internal/snapshot"
 	"kuso/server/internal/spec"
+	"kuso/server/internal/updater"
 )
 
 // apiv1CreateToDomain narrows the shared wire DTO down to the
@@ -280,6 +283,16 @@ type ProjectsHandler struct {
 
 	// ImageChecker answers image-check; nil uses the public-only default.
 	ImageChecker *imagecheck.Checker
+
+	// Cfg holds the cost rates; nil reports resource amounts only.
+	Cfg *config.Service
+	// Updater reports a pending kuso update on the "Needs you" list.
+	Updater *updater.Service
+	// Dispatch is the whole router: fixes run as the API calls they stand
+	// for, through it, with the caller's own credentials.
+	Dispatch  http.Handler
+	needsOnce sync.Once
+	needsSnap *snapshot.Cache[needsSnapshot]
 }
 
 // AddonReverter is the slice of addons.Service the revisions revert
@@ -1518,6 +1531,7 @@ func (h *ProjectsHandler) Apply(w http.ResponseWriter, r *http.Request) {
 	if err := h.Reconciler.MarkRetained(ctx, plan, f.Project); err != nil {
 		h.Logger.Warn("apply: kept addon data not checked", "project", f.Project, "err", err)
 	}
+	plan.Cost = h.planCost(ctx, spec.ExecNamespace(ctx, h.Kube, h.Namespace, f.Project), f, plan)
 	if r.URL.Query().Get("dryRun") == "1" {
 		writeJSON(w, http.StatusOK, plan)
 		return

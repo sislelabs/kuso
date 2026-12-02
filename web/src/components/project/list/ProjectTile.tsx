@@ -124,6 +124,7 @@ function Plate({ model, errors }: { model: ProjectCardModel; errors: ProjectErro
 export function ProjectTile({
   model,
   errors,
+  cost,
   starred,
   onToggleStar,
   actions,
@@ -132,6 +133,8 @@ export function ProjectTile({
 }: {
   model: ProjectCardModel;
   errors: ProjectErrorSummary | undefined;
+  // Monthly cost estimate; only set when the instance has prices.
+  cost?: string;
   starred: boolean;
   onToggleStar: () => void;
   actions: ProjectCardActions;
@@ -233,12 +236,18 @@ export function ProjectTile({
             >
               {errTotal === undefined ? "—" : compact(errTotal)}
             </Cell>
-            <Cell
-              label="Memory"
-              title={metrics ? `${formatCpu(metrics.cpuMillicores)} CPU across ${metrics.pods} pod${metrics.pods === 1 ? "" : "s"}` : undefined}
-            >
-              {metrics ? formatBytes(metrics.memBytes) : "—"}
-            </Cell>
+            {cost ? (
+              <Cell label="Per month" title="Estimate from the CPU, memory and disk the project reserves">
+                {cost.replace(/\/mo$/, "")}
+              </Cell>
+            ) : (
+              <Cell
+                label="Memory"
+                title={metrics ? `${formatCpu(metrics.cpuMillicores)} CPU across ${metrics.pods} pod${metrics.pods === 1 ? "" : "s"}` : undefined}
+              >
+                {metrics ? formatBytes(metrics.memBytes) : "—"}
+              </Cell>
+            )}
           </dl>
         </div>
       </article>

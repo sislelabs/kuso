@@ -54,13 +54,17 @@ var ErrProduction = errors.New("this would change production, which needs the pr
 // it runs with. Each handler keeps its own checks (tracked branch, same
 // repository, promotion gates).
 var productionRoutes = map[string]ProductionChange{
-	"POST /api/projects/{project}/services/{service}/builds":                         ProductionServing,
-	"POST /api/projects/{project}/services/{service}/builds/{build}/cancel":          ProductionServing,
-	"POST /api/projects/{project}/services/{service}/builds/{build}/rollback":        ProductionServing,
-	"POST /api/projects/{project}/services/{service}/builds/{build}/retry-release":   ProductionServing,
-	"POST /api/projects/{project}/services/{service}/promote":                        ProductionServing,
-	"POST /api/projects/{project}/services/{service}/envs/{env}/serving-revert":      ProductionRevert,
-	"POST /api/projects/{project}/services/{service}/restart":                        ProductionServing,
+	"POST /api/projects/{project}/services/{service}/builds":                            ProductionServing,
+	"POST /api/projects/{project}/services/{service}/builds/{build}/cancel":             ProductionServing,
+	"POST /api/projects/{project}/services/{service}/builds/{build}/rollback":           ProductionServing,
+	"POST /api/projects/{project}/services/{service}/builds/{build}/retry-release":      ProductionServing,
+	"POST /api/projects/{project}/services/{service}/promote":                           ProductionServing,
+	"POST /api/projects/{project}/services/{service}/envs/{env}/serving-revert":         ProductionRevert,
+	"POST /api/projects/{project}/services/{service}/restart":                           ProductionServing,
+	"POST /api/projects/{project}/services/{service}/envs/{env}/domains/{host}/reissue": ProductionServing,
+	// A fix makes its API calls through the router, where each one meets
+	// the production rule itself (a config undo there still needs an admin).
+	"POST /api/projects/{project}/fixes/{playbook}":                                  ProductionServing,
 	"POST /api/projects/{project}/services/{service}/wake":                           ProductionServing,
 	"POST /api/projects/{project}/services/{service}/crons/{name}/run":               ProductionServing,
 	"POST /api/projects/{project}/crons/{name}/run":                                  ProductionServing,

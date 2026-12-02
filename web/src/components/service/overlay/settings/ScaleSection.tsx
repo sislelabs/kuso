@@ -1,5 +1,6 @@
 "use client";
 
+import { ServiceCost } from "@/components/needs/ResourceCost";
 import { Select } from "@/components/ui/select";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -30,7 +31,13 @@ type NumField = "scaleMin" | "scaleMax" | "scaleCPU" | "scaleUpWindow" | "scaleU
 // ScaleSection is one card for how many instances run and whether
 // production sleeps: sleep owns "zero when idle", so there is no second
 // control (min replicas 0) that means the same thing.
-export function ScaleSection({ state, setState, environments }: SectionProps & { environments: number }) {
+export function ScaleSection({
+  state,
+  setState,
+  environments,
+  project,
+  service,
+}: SectionProps & { environments: number; project?: string; service?: string }) {
   const showAdvanced = useShowAdvanced();
   const min = Number(state.scaleMin);
   const max = Number(state.scaleMax);
@@ -212,6 +219,7 @@ export function ScaleSection({ state, setState, environments }: SectionProps & {
           environments,
         })}
       />
+      {project && service && <ServiceCost project={project} service={service} />}
       {showAdvanced && (
         <div className="space-y-5 border-t border-[var(--border-subtle)] pt-5">
           <Field label="CPU target" hint="Add an instance once average CPU passes this." htmlFor="scale-cpu">

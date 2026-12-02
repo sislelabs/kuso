@@ -1,0 +1,151 @@
+package handlers
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes/fake"
+
+	"kuso/server/internal/auth"
+	"kuso/server/internal/kube"
+	"kuso/server/internal/needs"
+	"kuso/server/internal/playbooks"
+)
+
+func needsPod(name, instance, waiting string, ready bool) *corev1.Pod {
+	p := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "kuso", CreationTimestamp: metav1.NewTime(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)),
+		Labels: map[string]string{kube.LabelProject: "shop", kube.LabelService: strings.TrimSuffix(strings.TrimSuffix(instance, "-production"), "-staging"), "app.kubernetes.io/instance": instance}}}
+	cs := corev1.ContainerStatus{Name: "app", Ready: ready}
+	if waiting != "" {
+		cs.State.Waiting = &corev1.ContainerStateWaiting{Reason: waiting}
+	}
+	p.Status.ContainerStatuses = []corev1.ContainerStatus{cs}
+	if ready {
+		p.Status.Phase = corev1.PodRunning
+		p.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}
+	}
+	return p
+}
+
+func TestNeedsWorkloads_OutageVersusStuckRollout(t *testing.T) {
+	cs := fake.NewSimpleClientset(
+		needsPod("web-new", "shop-web-production", "CrashLoopBackOff", false),
+		needsPod("web-old", "shop-web-production", "", true),
+		needsPod("web-stg", "shop-web-staging", "CrashLoopBackOff", false),
+		needsPod("api", "shop-api-production", "CreateContainerConfigError", false),
+	)
+	h := &ProjectsHandler{Kube: &kube.Client{Clientset: cs}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	envs := map[string]needsEnv{
+		"kuso/shop-web-production": {project: "shop", service: "web", env: "production"},
+		"kuso/shop-web-staging":    {project: "shop", service: "web", env: "staging"},
+	}
+	items, err := h.needsWorkloads(t.Context(), envs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]needs.Item{}
+	for _, it := range items {
+		byID[it.ID] = it
+	}
+	prod := byID["rollout-failing:shop:web:production"]
+	if prod.Severity != needs.High || len(prod.Fixes) == 0 || prod.Fixes[0].Playbook != playbooks.Rollback {
+		t.Fatalf("stuck rollout = %+v", prod)
+	}
+	stg := byID["crashing:shop:web:staging"]
+	if stg.Severity != needs.High || stg.Fixes[0].Playbook != playbooks.Restart {
+		t.Fatalf("staging crash = %+v", stg)
+	}
+	if stg.Fixes[0].CLI != "kuso fix restart shop web --env staging" {
+		t.Fatalf("cli = %q", stg.Fixes[0].CLI)
+	}
+	api := byID["crashing:shop:api:production"]
+	if api.Severity != needs.Critical || api.Fixes[0].Playbook == playbooks.Restart {
+		t.Fatalf("a missing secret is an outage a restart can't fix: %+v", api)
+	}
+}
+
+func TestPreviousGoodBuild(t *testing.T) {
+	builds := []fixBuild{
+		{ID: "b4", Status: "failed", Branch: "main"},
+		{ID: "b3", Status: "succeeded", Branch: "main", ImageTag: "t3", LiveEnvs: []string{"production"}},
+		{ID: "b2", Status: "succeeded", Branch: "feat", ImageTag: "t2"},
+		{ID: "b1", Status: "succeeded", Branch: "main", ImageTag: "t1"},
+	}
+	prev, live, err := previousGoodBuild(builds, "production")
+	if err != nil || prev.ID != "b1" || live.ID != "b3" {
+		t.Fatalf("prev=%s live=%s err=%v", prev.ID, live.ID, err)
+	}
+	if _, _, err := previousGoodBuild(builds, "staging"); err == nil {
+		t.Fatal("no build live on staging must refuse")
+	}
+	if _, _, err := previousGoodBuild(builds[:3], "production"); err == nil {
+		t.Fatal("no older build of the branch must refuse")
+	}
+}
+
+func TestNewestConfigChangeSkipsRecords(t *testing.T) {
+	var revs []fixRevision
+	if err := json.Unmarshal([]byte(`[
+		{"id":"r3","createdAt":"2026-12-02T10:00:00.123Z","snapshot":{"informational":true}},
+		{"id":"r2","createdAt":"2026-12-02T09:00:00Z","snapshot":{"patch":{"port":1}}},
+		{"id":"r1","createdAt":"2026-12-01T09:00:00Z","snapshot":{}}]`), &revs); err != nil {
+		t.Fatal(err)
+	}
+	if r, ok := newestConfigChange(revs); !ok || r.ID != "r2" {
+		t.Fatalf("got %+v %v", r, ok)
+	}
+}
+
+func TestGrownSize(t *testing.T) {
+	for capBytes, want := range map[int64]string{5 << 30: "7Gi", 1 << 30: "2Gi", 20 << 30: "30Gi", (5 << 30) + 1: "9Gi"} {
+		if got := grownSize(capBytes); got != want {
+			t.Errorf("grownSize(%d) = %s, want %s", capBytes, got, want)
+		}
+	}
+}
+
+// GET /api/needs ranks the shared snapshot for the caller; ?project=
+// narrows it to one project and drops the platform's items.
+func TestGetNeeds_RanksAndNarrows(t *testing.T) {
+	h := &ProjectsHandler{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	snap := needsSnapshot{items: []needs.Item{
+		{ID: "low:shop", Severity: needs.Low, Project: "shop"},
+		{ID: "crit:shop", Severity: needs.Critical, Project: "shop"},
+		{ID: "high:blog", Severity: needs.High, Project: "blog"},
+		{ID: "platform", Severity: needs.Medium},
+	}, partial: []string{"backups"}}
+	if _, _, err := h.needsCache().Get(t.Context(), func(context.Context) (needsSnapshot, error) { return snap, nil }); err != nil {
+		t.Fatal(err)
+	}
+	get := func(q string) needs.View {
+		r := httptest.NewRequest(http.MethodGet, "/api/needs"+q, nil)
+		r = r.WithContext(auth.ContextWithClaims(r.Context(), &auth.Claims{UserID: "u1", Permissions: []string{string(auth.PermSettingsAdmin)}}))
+		w := httptest.NewRecorder()
+		h.GetNeeds(w, r)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", q, w.Code, w.Body)
+		}
+		var v needs.View
+		if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	v := get("")
+	if len(v.Items) != 4 || v.Items[0].ID != "crit:shop" || v.Items[3].ID != "low:shop" || len(v.Partial) != 1 {
+		t.Fatalf("admin view = %+v", v)
+	}
+	v = get("?project=shop")
+	if len(v.Items) != 2 || v.Items[0].ID != "crit:shop" {
+		t.Fatalf("project view = %+v", v)
+	}
+}

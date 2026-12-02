@@ -27,6 +27,7 @@ import (
 	"kuso/server/internal/builds"
 	"kuso/server/internal/crons"
 	"kuso/server/internal/db"
+	"kuso/server/internal/hostcheck"
 	httphandlers "kuso/server/internal/http/handlers"
 	"kuso/server/internal/instancesecrets"
 	"kuso/server/internal/kube"
@@ -97,6 +98,7 @@ func newEnvScopeRigDB(t *testing.T, d *db.DB) *envScopeRig {
 		kube.GVRProjects: "KusoProjectList", kube.GVRServices: "KusoServiceList",
 		kube.GVREnvironments: "KusoEnvironmentList", kube.GVRAddons: "KusoAddonList",
 		kube.GVRCrons: "KusoCronList", kube.GVRRuns: "KusoRunList", kube.GVRBuilds: "KusoBuildList",
+		hostcheck.GVRCertificates: "CertificateList",
 	})
 	seed := func(gvr schema.GroupVersionResource, kind, name string, labels, annos map[string]string, obj any) {
 		t.Helper()
