@@ -235,6 +235,7 @@ func runAsJSON(cmd *cobra.Command, args []string, run func(*cobra.Command, []str
 		dec := json.NewDecoder(bytes.NewReader(body))
 		dec.UseNumber()
 		if dec.Decode(&result) == nil {
+			unwrapSQLNullsDeep(result)
 			result = slimJSON(pruneResult("", result, text))
 		}
 	}
@@ -245,6 +246,21 @@ func runAsJSON(cmd *cobra.Command, args []string, run func(*cobra.Command, []str
 		return &capturedError{err: err, text: text, notes: notes, result: result}
 	}
 	return jsonOut(commandResult{OK: true, Command: cmd.CommandPath(), Message: text, Notes: notes, Result: result})
+}
+
+// unwrapSQLNullsDeep is unwrapSQLNulls on every object inside v.
+func unwrapSQLNullsDeep(v any) {
+	switch t := v.(type) {
+	case map[string]any:
+		unwrapSQLNulls(t)
+		for _, e := range t {
+			unwrapSQLNullsDeep(e)
+		}
+	case []any:
+		for _, e := range t {
+			unwrapSQLNullsDeep(e)
+		}
+	}
 }
 
 // jsonResult replaces the API's answer as "result" when a command knows a
