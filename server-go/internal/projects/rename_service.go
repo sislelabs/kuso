@@ -662,6 +662,9 @@ func (r *rename) undo(ctx context.Context) bool {
 		warn("secret", m.Name, r.s.Kube.Clientset.CoreV1().Secrets(r.ns).
 			Delete(ctx, m.Name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &m.UID}}))
 	}
+	// The target goes last, and only once the rest has: its claim is how
+	// RunRenameRepair finds what is left.
+	keepTarget = keepTarget || !clean
 	if r.madeTarget && !keepTarget {
 		warn("service", r.newN, r.s.Kube.Dynamic.Resource(kube.GVRServices).Namespace(r.ns).
 			Delete(ctx, r.target.Name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &r.target.UID}}))

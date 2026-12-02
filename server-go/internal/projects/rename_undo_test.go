@@ -107,6 +107,46 @@ func TestRenameRepair_UndoesARenameCutOffBeforeTheSwitch(t *testing.T) {
 	}
 }
 
+// A copied Secret the undo couldn't delete must not lose the target that
+// leads the repair loop to it: left alone, the next service of that name
+// would mount it.
+func TestRenameRepair_RemovesASecretTheUndoCouldNot(t *testing.T) {
+	s, cs := strictRename(t)
+	ctx := context.Background()
+	blip, armed, dead := 0, true, true
+	s.Kube.Dynamic.(*dynamicfake.FakeDynamicClient).PrependReactor("*", "*", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		switch {
+		case armed && a.GetVerb() == "create" && a.GetResource().Resource == "kusoenvironments":
+			armed, blip = false, 1
+		case blip > 0 && a.GetVerb() == "get" && a.GetResource().Resource == "kusoservices":
+			blip--
+			return true, nil, fmt.Errorf("connection refused")
+		}
+		return false, nil, nil
+	})
+	cs.PrependReactor("delete", "secrets", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		return dead && !strings.HasSuffix(a.(k8stesting.DeleteAction).GetName(), addonop.LockSuffix), nil, fmt.Errorf("connection refused")
+	})
+	if _, err := s.RenameService(ctx, "alpha", "web", "api"); err == nil {
+		t.Fatal("want an error")
+	}
+	if _, err := s.Kube.GetKusoService(ctx, "kuso", "alpha-api"); err != nil {
+		t.Fatalf("the target went while a copied secret stayed: %v", err)
+	}
+	dead = false
+	expireRenameClaim(t, s, "alpha-api")
+	s.repairRenames(ctx)
+	got := secretNames(t, cs)
+	for _, n := range []string{"alpha-api-secrets", "alpha-api-production-secrets"} {
+		if _, left := got[n]; left {
+			t.Errorf("copied secret %s is left behind", n)
+		}
+	}
+	if _, err := s.Kube.GetKusoService(ctx, "kuso", "alpha-api"); err == nil {
+		t.Error("the copied service is left behind")
+	}
+}
+
 // Cut off after the switch: the repair loop finishes the rename.
 func TestRenameRepair_FinishesARenameCutOffAfterTheSwitch(t *testing.T) {
 	s, cs := strictRename(t)
