@@ -78,6 +78,11 @@ type Dispatcher struct {
 	// page integration is disabled; previews still spawn, just without
 	// the public review URL.
 	DB *db.DB
+	// DeleteEnvironment removes an env with everything it owns
+	// (projects.Service.DeleteEnvironment): the branch-delete path uses it
+	// so branch envs get the same data reclaim as a TTL expiry. nil = left
+	// to the TTL sweep.
+	DeleteEnvironment func(ctx context.Context, project, env string) error
 	// ReviewBaseURL is the prefix kuso prepends to /<token> when
 	// rendering the reviewer URL in PR comments + emails. Typically
 	// "https://kuso.sislelabs.com/r" (note: not /api — the page is
@@ -105,6 +110,7 @@ type Dispatcher struct {
 // previewdb directly (and so tests can stub it).
 type PreviewDB interface {
 	EnsurePRAddons(ctx context.Context, project string, prNumber int, seedFrom string) ([]string, map[string]string, error)
+	EnsureBranchAddons(ctx context.Context, project, slug, seedFrom string) ([]string, map[string]string, error)
 	DeletePRAddons(ctx context.Context, project string, prNumber int, closed func(context.Context) bool) error
 }
 
@@ -361,6 +367,7 @@ func (d *Dispatcher) onPush(ctx context.Context, body []byte) error {
 				}
 			}
 		}
+		d.onBranchPush(ctx, &branchPush{Repo: repoFullName, RepoID: "github.com/" + strings.ToLower(repoFullName), Branch: branch}, true)
 		return nil
 	}
 	// [skip ci] / [ci skip] / [skip kuso] in the HEAD commit: kuso ignores
@@ -460,6 +467,18 @@ func (d *Dispatcher) onPush(ctx context.Context, body []byte) error {
 					d.Logger.Info("config-as-code applied", "project", proj.Name)
 				}
 			}
+		}
+
+		if proj.Spec.Previews.BranchEnvsOn() {
+			d.deployBranchEnvs(ctx, &proj, svcItems, &branchPush{
+				Repo:    repoFullName,
+				RepoID:  "github.com/" + strings.ToLower(repoFullName),
+				Branch:  branch,
+				SHA:     headSHA,
+				Pusher:  p.Pusher.Name,
+				Message: p.HeadCommit.Message,
+				Changes: changes,
+			}, envBranches)
 		}
 
 		for i := range svcItems {
@@ -1062,8 +1081,11 @@ func (d *Dispatcher) envBranchesByService(ctx context.Context, project string) m
 	}
 	for i := range raw.Items {
 		obj := raw.Items[i].Object
-		// Preview env (spec.pullRequest set) — skip.
+		// Preview env (spec.pullRequest set, or a branch env) — skip.
 		if _, found, _ := unstructured.NestedMap(obj, "spec", "pullRequest"); found {
+			continue
+		}
+		if kind, _, _ := unstructured.NestedString(obj, "spec", "kind"); kind == "preview" {
 			continue
 		}
 		envBranch, _, _ := unstructured.NestedString(obj, "spec", "branch")
@@ -1088,7 +1110,8 @@ func (d *Dispatcher) envBranchesByService(ctx context.Context, project string) m
 // per-env secrets, addon subscriptions and the DB seed come from base (the
 // service's staging env), never from production.
 func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProject, serviceFQN string, pr *PullRequestEvent, base *previewBase, previewed map[string]bool) error {
-	envName := fmt.Sprintf("%s-pr-%d", serviceFQN, pr.Number)
+	t := targetOf(pr)
+	envName := serviceFQN + "-" + t.suffix()
 	short := strings.TrimPrefix(serviceFQN, proj.Name+"-")
 	if short == "" {
 		short = serviceFQN
@@ -1106,17 +1129,20 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 	if baseDomain == "" {
 		baseDomain = proj.Name + "." + config.DefaultBaseDomain()
 	}
-	ttlDays := 7
-	if proj.Spec.Previews != nil && proj.Spec.Previews.TTLDays > 0 {
-		ttlDays = proj.Spec.Previews.TTLDays
+	ttl := 7 * 24 * time.Hour
+	if t.branch() {
+		ttl = proj.Spec.Previews.BranchEnvs.BranchEnvTTL()
+	} else if proj.Spec.Previews != nil && proj.Spec.Previews.TTLDays > 0 {
+		ttl = time.Duration(proj.Spec.Previews.TTLDays) * 24 * time.Hour
 	}
-	expiresAt := time.Now().Add(time.Duration(ttlDays) * 24 * time.Hour).UTC().Format(time.RFC3339)
+	pushedAt := time.Now().UTC()
+	expiresAt := pushedAt.Add(ttl).Format(time.RFC3339)
 
 	ns := d.nsFor(ctx, proj.Name)
 	// A close→reopen inside the helm-uninstall finalizer window finds the
 	// env and its clones still present but terminating; updating/reusing
 	// them leaves nothing once the finalizers finish. Wait them out.
-	if err := d.awaitPreviewTeardown(ctx, ns, proj.Name, envName, pr.Number); err != nil {
+	if err := d.awaitPreviewTeardown(ctx, ns, proj.Name, envName, t); err != nil {
 		return err
 	}
 	existing, err := d.Kube.GetKusoEnvironment(ctx, ns, envName)
@@ -1129,18 +1155,25 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 	// Service "web" env "x-pr-1" has the CR name of service "web-x"'s PR 1.
 	if existing != nil && !isPreviewOf(existing, proj.Name, serviceFQN) {
 		cerr := fmt.Errorf("environment %s is not a preview of %s; rename one of them", envName, short)
-		d.notifyPreviewRefused(proj.Name, short, pr.Number, cerr)
+		d.notifyPreviewRefused(proj.Name, short, t, cerr)
+		return cerr
+	}
+	// Two branches can share a slug ("agent/x" and "agent-x"); the second
+	// must not take over the first one's environment.
+	if t.branch() && existing != nil && existing.Spec.Branch != pr.HeadRef {
+		cerr := fmt.Errorf("branch %q has the same environment name as branch %q (%s); rename one of them", pr.HeadRef, existing.Spec.Branch, envName)
+		d.notifyPreviewRefused(proj.Name, short, t, cerr)
 		return cerr
 	}
 	// Before anything is cloned: a new preview claims its host, and an
 	// existing one does when previews.baseDomain moved it.
 	if existing == nil {
 		if cerr := projects.CheckReleaseNameFree(ctx, d.Kube, ns, d.Namespace, envName); cerr != nil {
-			d.notifyPreviewRefused(proj.Name, short, pr.Number, cerr)
+			d.notifyPreviewRefused(proj.Name, short, t, cerr)
 			return cerr
 		}
 	}
-	host := fmt.Sprintf("%s-pr-%d.%s", short, pr.Number, baseDomain)
+	host := t.host(short, baseDomain)
 	if existing == nil || !strings.EqualFold(existing.Spec.Host, host) {
 		all, err := projects.EnvsOverlapping(ctx, d.Kube, host)
 		if err != nil {
@@ -1148,7 +1181,7 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 		}
 		if cerr := projects.CheckPreviewHost(all, host, proj.Name, envName, baseDomain == proj.Spec.BaseDomain); cerr != nil {
 			cerr = fmt.Errorf("preview host: %w", cerr)
-			d.notifyPreviewRefused(proj.Name, short, pr.Number, cerr)
+			d.notifyPreviewRefused(proj.Name, short, t, cerr)
 			return cerr
 		}
 	}
@@ -1202,14 +1235,20 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 		// cloneByOrigin comes from the cloner, which held the source addon
 		// while creating the clone. Do NOT re-derive it from the clone's
 		// name — see EnsureEnvAddonsMapped for why that fails open.
-		_, cloneByOrigin, err := d.PreviewDB.EnsurePRAddons(ctx, proj.Name, pr.Number, base.Scope)
+		var cloneByOrigin map[string]string
+		var err error
+		if t.branch() {
+			_, cloneByOrigin, err = d.PreviewDB.EnsureBranchAddons(ctx, proj.Name, t.slug, base.Scope)
+		} else {
+			_, cloneByOrigin, err = d.PreviewDB.EnsurePRAddons(ctx, proj.Name, pr.Number, base.Scope)
+		}
 		if err != nil {
 			// Fail closed. Without its clone the preview would mount the
 			// production conn, and its seed command and release hook would
 			// write to the production database on every push. Leave any
 			// existing preview env untouched; the next push retries.
-			d.notifyPreviewRefused(proj.Name, short, pr.Number, err)
-			return fmt.Errorf("preview db clone for PR #%d: %w", pr.Number, err)
+			d.notifyPreviewRefused(proj.Name, short, t, err)
+			return fmt.Errorf("preview db clone for %s: %w", t, err)
 		}
 		pgCloneMap = cloneByOrigin
 	}
@@ -1218,8 +1257,8 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 	// Fail closed when they can't be read.
 	baseClones, err := d.Kube.ListKusoAddonsByLabels(ctx, ns, map[string]string{kube.LabelProject: proj.Name, kube.LabelEnv: base.Scope})
 	if err != nil {
-		d.notifyPreviewRefused(proj.Name, short, pr.Number, err)
-		return fmt.Errorf("preview base addons for PR #%d: %w", pr.Number, err)
+		d.notifyPreviewRefused(proj.Name, short, t, err)
+		return fmt.Errorf("preview base addons for %s: %w", t, err)
 	}
 	baseSwap, baseWithheld := stagingConnSwaps(baseClones, proj.Name, pgCloneMap)
 	connSwap := make(map[string]string, len(pgCloneMap)+len(baseSwap))
@@ -1237,8 +1276,8 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 	// when the addon set can't be read.
 	unclonedProd, readOnly, err := d.unclonedProductionConns(ctx, ns, proj.Name, connSwap)
 	if err != nil {
-		d.notifyPreviewRefused(proj.Name, short, pr.Number, err)
-		return fmt.Errorf("preview addon isolation for PR #%d: %w", pr.Number, err)
+		d.notifyPreviewRefused(proj.Name, short, t, err)
+		return fmt.Errorf("preview addon isolation for %s: %w", t, err)
 	}
 	for k, v := range readOnly {
 		if _, ok := connSwap[k]; !ok {
@@ -1277,7 +1316,7 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 	// Leave the env untouched; the next push retries.
 	svc, err := d.Kube.GetKusoService(ctx, ns, serviceFQN)
 	if err != nil {
-		return fmt.Errorf("get service %s for PR #%d preview: %w", serviceFQN, pr.Number, err)
+		return fmt.Errorf("get service %s for the preview of %s: %w", serviceFQN, t, err)
 	}
 	if svc != nil {
 		if svc.Spec.Port > 0 {
@@ -1391,7 +1430,7 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 	// The map is built per call so it can't be stale across PR sync
 	// events; project + service list is already cached by the
 	// kube informer so this is a slice walk, not new API calls.
-	hostRewrite := d.buildPreviewHostRewrite(ctx, proj, pr.Number, baseDomain, previewed)
+	hostRewrite := d.buildPreviewHostRewrite(ctx, proj, t, baseDomain, previewed)
 	mergedEnvVars = rewriteEnvVarValues(mergedEnvVars, hostRewrite)
 	// Repoint any envVar secretKeyRef that targets a source addon-conn
 	// Secret (e.g. DATABASE_READ_URL → tickero-db-conn) to the per-PR
@@ -1431,7 +1470,7 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 	var notifyValues bool
 	{
 		swapped, err := d.clonePerEnvSecretsForPreview(
-			ctx, ns, proj.Name, short, base, pr.Number,
+			ctx, ns, proj.Name, short, base, t,
 			envFromSecrets, mergedEnvVars, hostRewrite, svcPreviewEnvVars,
 		)
 		if err != nil {
@@ -1478,8 +1517,9 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 		Labels: map[string]string{
 			"kuso.sislelabs.com/project": proj.Name,
 			"kuso.sislelabs.com/service": short,
-			"kuso.sislelabs.com/env":     fmt.Sprintf("preview-pr-%d", pr.Number),
+			"kuso.sislelabs.com/env":     t.scope(),
 		},
+		Annotations: map[string]string{kube.AnnLastPushAt: pushedAt.Format(time.RFC3339)},
 	}
 	if parentSvc != nil {
 		objMeta.OwnerReferences = []metav1.OwnerReference{kube.OwnerRefForService(parentSvc)}
@@ -1489,7 +1529,7 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 		svcFiles = svc.Spec.Files
 	}
 	previewFiles := func(mounted []string) ([]kube.KusoEnvFile, error) {
-		return d.Kube.EnvFiles(ctx, ns, proj.Name, short, fmt.Sprintf("preview-pr-%d", pr.Number), svcFiles, mounted)
+		return d.Kube.EnvFiles(ctx, ns, proj.Name, short, t.scope(), svcFiles, mounted)
 	}
 	files, err := previewFiles(envFromSecrets)
 	if err != nil {
@@ -1498,16 +1538,13 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 	env := &kube.KusoEnvironment{
 		ObjectMeta: objMeta,
 		Spec: kube.KusoEnvironmentSpec{
-			Project: proj.Name,
-			Service: serviceFQN,
-			Kind:    "preview",
-			Branch:  pr.HeadRef,
-			PullRequest: &kube.KusoPullRequest{
-				Number:  pr.Number,
-				HeadRef: pr.HeadRef,
-			},
-			TTL:  &kube.KusoTTL{ExpiresAt: expiresAt},
-			Port: port,
+			Project:     proj.Name,
+			Service:     serviceFQN,
+			Kind:        "preview",
+			Branch:      pr.HeadRef,
+			PullRequest: t.pullRequest(pr.HeadRef),
+			TTL:         &kube.KusoTTL{ExpiresAt: expiresAt},
+			Port:        port,
 			// Previews are always a single replica with NO autoscaling —
 			// they're throwaway review envs, not production. Pin both
 			// explicitly so a baseEnv clone or a future scale propagation
@@ -1636,12 +1673,13 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 				return err
 			}
 			cur.Spec = spec
+			stampPush(cur, pushedAt)
 			return nil
 		}); err != nil {
 			return fmt.Errorf("update preview env: %w", err)
 		}
 	} else {
-		if d.prClosedSince(ctx, pr) {
+		if !t.branch() && d.prClosedSince(ctx, pr) {
 			return fmt.Errorf("PR #%d was closed meanwhile", pr.Number)
 		}
 		secret, err := d.livePreviewAuth(ctx, proj.Name)
@@ -1676,7 +1714,7 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 			Ref:             pr.HeadSHA,
 			TriggeredBy:     "webhook",
 			TriggeredByUser: pr.Author,
-			CommitMessage:   fmt.Sprintf("PR #%d: %s", pr.Number, pr.Title),
+			CommitMessage:   t.commitMessage(pr.Title),
 			// SECURITY (HIGH-2): mark this as a preview build so builds.Create
 			// resolves build-time env from THIS preview env's isolated vars
 			// (per-PR clone DB creds, subscription-filtered) instead of the
@@ -1714,7 +1752,7 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 	if parentSvc != nil && parentSvc.Spec.Previews != nil && parentSvc.Spec.Previews.Seed != "" {
 		buildImage := previewSeedImage(seedBuild, proj.Name, short, pr.HeadSHA)
 		seedEnvVars := envVarsForSeed(mergedEnvVars)
-		if err := d.runPreviewSeedJob(ctx, proj.Name, envName, fmt.Sprintf("preview-pr-%d", pr.Number), buildImage, parentSvc.Spec.Previews.Seed, envFromSecrets, seedEnvVars, parentSvc.Spec.PrivateEgress, parentSvc.Spec.PlatformAPIEgress, parentSvc.Spec.SecurityContext); err != nil {
+		if err := d.runPreviewSeedJob(ctx, proj.Name, envName, t.scope(), buildImage, parentSvc.Spec.Previews.Seed, envFromSecrets, seedEnvVars, parentSvc.Spec.PrivateEgress, parentSvc.Spec.PlatformAPIEgress, parentSvc.Spec.SecurityContext); err != nil {
 			d.Logger.Warn("preview seed job", "env", envName, "err", err)
 		}
 	}
@@ -1737,22 +1775,26 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 		withheldValues = nil
 	}
 	if len(notifyConns) > 0 || len(withheldValues) > 0 {
-		d.notifyPreviewWithheld(proj.Name, short, pr.Number, notifyConns, withheldValues)
+		d.notifyPreviewWithheld(proj.Name, short, t, notifyConns, withheldValues)
 	}
-	d.Logger.Info("PR preview env ready", "env", envName, "pr", pr.Number)
+	d.Logger.Info("preview env ready", "env", envName, "preview", t.String())
 	return nil
 }
 
 // notifyPreviewRefused reports a preview that was not deployed so the
 // failure is visible outside the server log.
-func (d *Dispatcher) notifyPreviewRefused(project, service string, prNumber int, cause error) {
+func (d *Dispatcher) notifyPreviewRefused(project, service string, t previewTarget, cause error) {
 	if d.Notifier == nil {
 		return
 	}
+	scope := project
+	if service != "" {
+		scope += "/" + service
+	}
 	d.Notifier.Emit(builds.EventEnvelope{
 		Type:     "build.failed",
-		Title:    fmt.Sprintf("Preview for PR #%d not deployed: %s/%s", prNumber, project, service),
-		Body:     fmt.Sprintf("The per-PR database clone failed, so the preview was not started against the production database: %v", cause),
+		Title:    fmt.Sprintf("Preview for %s not deployed: %s", t, scope),
+		Body:     fmt.Sprintf("The preview was not started (it never falls back to production's data): %v", cause),
 		Project:  project,
 		Service:  service,
 		Severity: "error",
@@ -1762,7 +1804,7 @@ func (d *Dispatcher) notifyPreviewRefused(project, service string, prNumber int,
 // notifyPreviewWithheld reports a preview that was deployed without some of
 // production's addon conns (no per-PR clone of them exists) or without keys
 // whose staging value is production's value.
-func (d *Dispatcher) notifyPreviewWithheld(project, service string, prNumber int, conns, keys []string) {
+func (d *Dispatcher) notifyPreviewWithheld(project, service string, t previewTarget, conns, keys []string) {
 	if d.Notifier == nil {
 		return
 	}
@@ -1777,7 +1819,7 @@ func (d *Dispatcher) notifyPreviewWithheld(project, service string, prNumber int
 	}
 	d.Notifier.Emit(builds.EventEnvelope{
 		Type:     "build.failed",
-		Title:    fmt.Sprintf("Preview for PR #%d deployed without some production config: %s/%s", prNumber, project, service),
+		Title:    fmt.Sprintf("Preview for %s deployed without some production config: %s/%s", t, project, service),
 		Body:     strings.Join(parts, " ") + " The preview may fail where it needs them.",
 		Project:  project,
 		Service:  service,
@@ -2017,10 +2059,10 @@ var (
 // awaitPreviewTeardown blocks until neither the preview env nor any of the
 // PR's addon clones is terminating, or errors once previewTeardownWait
 // passes.
-func (d *Dispatcher) awaitPreviewTeardown(ctx context.Context, ns, project, envName string, prNumber int) error {
+func (d *Dispatcher) awaitPreviewTeardown(ctx context.Context, ns, project, envName string, t previewTarget) error {
 	deadline := time.Now().Add(previewTeardownWait)
 	for {
-		what, err := d.previewTerminating(ctx, ns, project, envName, prNumber)
+		what, err := d.previewTerminating(ctx, ns, project, envName, t)
 		if err != nil {
 			return err
 		}
@@ -2038,7 +2080,7 @@ func (d *Dispatcher) awaitPreviewTeardown(ctx context.Context, ns, project, envN
 	}
 }
 
-func (d *Dispatcher) previewTerminating(ctx context.Context, ns, project, envName string, prNumber int) (string, error) {
+func (d *Dispatcher) previewTerminating(ctx context.Context, ns, project, envName string, t previewTarget) (string, error) {
 	env, err := d.Kube.GetKusoEnvironment(ctx, ns, envName)
 	if err != nil && !apierrors.IsNotFound(err) {
 		return "", fmt.Errorf("get existing env: %w", err)
@@ -2049,10 +2091,7 @@ func (d *Dispatcher) previewTerminating(ctx context.Context, ns, project, envNam
 	if d.PreviewDB == nil {
 		return "", nil
 	}
-	clones, err := d.Kube.ListKusoAddonsByLabels(ctx, ns, map[string]string{
-		kube.LabelProject:               project,
-		"kuso.sislelabs.com/preview-pr": strconv.Itoa(prNumber),
-	})
+	clones, err := d.Kube.ListKusoAddonsByLabels(ctx, ns, t.cloneSelector(project))
 	if err != nil {
 		return "", fmt.Errorf("list preview addon clones: %w", err)
 	}
@@ -2493,7 +2532,7 @@ func (d *Dispatcher) closeReviewerSurface(ctx context.Context, project string, p
 // branch — that service has the apex on spec.domains and its
 // preview's host comes through naturally. No hardcoded "frontend"
 // / "web" / "www" assumption needed.
-func (d *Dispatcher) buildPreviewHostRewrite(ctx context.Context, proj *kube.KusoProject, prNumber int, baseDomain string, previewed map[string]bool) map[string]string {
+func (d *Dispatcher) buildPreviewHostRewrite(ctx context.Context, proj *kube.KusoProject, t previewTarget, baseDomain string, previewed map[string]bool) map[string]string {
 	out := map[string]string{}
 	if d.Kube == nil {
 		return out
@@ -2522,7 +2561,7 @@ func (d *Dispatcher) buildPreviewHostRewrite(ctx context.Context, proj *kube.Kus
 			if previewed != nil && !previewed[target] {
 				continue
 			}
-			previewSvc := fmt.Sprintf("%s%s-pr-%d", prefix, target, prNumber)
+			previewSvc := prefix + target + "-" + t.suffix()
 			for _, suf := range []string{fmt.Sprintf(".%s.svc.cluster.local", ns), fmt.Sprintf(".%s.svc", ns), ""} {
 				out[fqn+"-production"+suf] = previewSvc + suf
 				out[fqn+suf] = previewSvc + suf
@@ -2544,7 +2583,7 @@ func (d *Dispatcher) buildPreviewHostRewrite(ctx context.Context, proj *kube.Kus
 				}
 			}
 		}
-		for from, to := range previewRewriteEntries(proj.Name, short, prNumber, ns, baseDomain, customDomains) {
+		for from, to := range previewRewriteEntries(proj.Name, short, t, ns, baseDomain, customDomains) {
 			out[from] = to
 		}
 	}
@@ -2556,7 +2595,7 @@ func (d *Dispatcher) buildPreviewHostRewrite(ctx context.Context, proj *kube.Kus
 				continue
 			}
 			if _, set := out[e.Spec.Host]; !set {
-				out[e.Spec.Host] = fmt.Sprintf("%s-pr-%d.%s", target, prNumber, baseDomain)
+				out[e.Spec.Host] = t.host(target, baseDomain)
 			}
 		}
 	}
@@ -2574,9 +2613,9 @@ func (d *Dispatcher) buildPreviewHostRewrite(ctx context.Context, proj *kube.Kus
 // The boundary-aware matcher (rewriteHostInValue) requires each key to be a
 // full host token, so we enumerate the concrete in-cluster DNS forms a
 // service-to-service URL can take rather than matching a bare prefix.
-func previewRewriteEntries(project, short string, prNumber int, ns, baseDomain string, customDomains []string) map[string]string {
+func previewRewriteEntries(project, short string, t previewTarget, ns, baseDomain string, customDomains []string) map[string]string {
 	out := map[string]string{}
-	previewHost := fmt.Sprintf("%s-pr-%d.%s", short, prNumber, baseDomain)
+	previewHost := t.host(short, baseDomain)
 	out[fmt.Sprintf("%s.%s", short, baseDomain)] = previewHost
 	for _, host := range customDomains {
 		out[host] = previewHost
@@ -2589,7 +2628,7 @@ func previewRewriteEntries(project, short string, prNumber int, ns, baseDomain s
 	// resolves (FQDN, .svc, bare) for the common non-preview env names plus
 	// the bare service form, each mapped to this PR's service.
 	fqn := project + "-" + short
-	prevSvc := fmt.Sprintf("%s-pr-%d", fqn, prNumber)
+	prevSvc := fqn + "-" + t.suffix()
 	dnsSuffixes := []string{
 		fmt.Sprintf(".%s.svc.cluster.local", ns),
 		fmt.Sprintf(".%s.svc", ns),
@@ -2756,7 +2795,7 @@ func (d *Dispatcher) clonePerEnvSecretsForPreview(
 	ctx context.Context,
 	ns, project, serviceShort string,
 	base *previewBase,
-	prNumber int,
+	t previewTarget,
 	envFromSecrets []string,
 	envVars []kube.KusoEnvVar,
 	hostRewrite map[string]string,
@@ -2765,7 +2804,7 @@ func (d *Dispatcher) clonePerEnvSecretsForPreview(
 	if d.Kube == nil || d.Kube.Clientset == nil {
 		return &secretSwapResult{envFromSecrets: envFromSecrets, envVars: envVars}, nil
 	}
-	prSecretName := kube.EnvSecretName(project, serviceShort, fmt.Sprintf("pr-%d", prNumber))
+	prSecretName := kube.EnvSecretName(project, serviceShort, t.suffix())
 	swapAll := func() *secretSwapResult {
 		out := &secretSwapResult{envFromSecrets: envFromSecrets, envVars: envVars}
 		for _, n := range base.Secrets {
@@ -2871,7 +2910,7 @@ func (d *Dispatcher) clonePerEnvSecretsForPreview(
 			Labels: map[string]string{
 				kube.LabelProject:               project,
 				"kuso.sislelabs.com/service":    serviceShort,
-				"kuso.sislelabs.com/env":        fmt.Sprintf("preview-pr-%d", prNumber),
+				"kuso.sislelabs.com/env":        t.scope(),
 				"kuso.sislelabs.com/source-env": base.Scope,
 			},
 		},

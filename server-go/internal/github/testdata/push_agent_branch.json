@@ -1,0 +1,45 @@
+{
+  "ref": "refs/heads/agent/fix-login",
+  "before": "0000000000000000000000000000000000000000",
+  "after": "5f3c2d1e0b9a8f7e6d5c4b3a2918070605040302",
+  "repository": {
+    "id": 812345678,
+    "name": "alpha",
+    "full_name": "example/alpha",
+    "private": true,
+    "owner": {"name": "example", "login": "example"},
+    "html_url": "https://github.com/example/alpha",
+    "default_branch": "main",
+    "master_branch": "main"
+  },
+  "pusher": {"name": "claude-agent", "email": "agent@example.com"},
+  "sender": {"login": "claude-agent", "type": "User"},
+  "installation": {"id": 41234567},
+  "created": true,
+  "deleted": false,
+  "forced": false,
+  "base_ref": null,
+  "compare": "https://github.com/example/alpha/commit/5f3c2d1e0b9a",
+  "commits": [
+    {
+      "id": "5f3c2d1e0b9a8f7e6d5c4b3a2918070605040302",
+      "distinct": true,
+      "message": "Fix the login redirect\n\nThe callback dropped the return path.",
+      "timestamp": "2026-12-01T10:12:44+02:00",
+      "author": {"name": "claude-agent", "email": "agent@example.com", "username": "claude-agent"},
+      "added": [],
+      "removed": [],
+      "modified": ["src/auth/callback.ts"]
+    }
+  ],
+  "head_commit": {
+    "id": "5f3c2d1e0b9a8f7e6d5c4b3a2918070605040302",
+    "distinct": true,
+    "message": "Fix the login redirect\n\nThe callback dropped the return path.",
+    "timestamp": "2026-12-01T10:12:44+02:00",
+    "author": {"name": "claude-agent", "email": "agent@example.com", "username": "claude-agent"},
+    "added": [],
+    "removed": [],
+    "modified": ["src/auth/callback.ts"]
+  }
+}

@@ -2,7 +2,7 @@
 
 A [Model Context Protocol](https://modelcontextprotocol.io) server for kuso. It lets MCP-speaking clients (Claude Code, Cursor, Claude Desktop) drive a kuso PaaS instance — list and describe apps, deploy, troubleshoot, manage secrets, etc.
 
-44 tools registered: what needs attention and one-click fixes, cost estimates, projects, services, environments, domains, mounted files, addons, backups and point-in-time recovery, volumes, crons, builds, image deploys and promotion, waiting for a deploy, rollback and undo, env vars and secrets, logs, log search and the request log, diagnosis, one-shot runs, disposable sandboxes, read-only SQL, image vulnerabilities, config-as-code plan/apply, and `call_api` for any other operation in `/api/openapi.json`.
+45 tools registered: what needs attention and one-click fixes, cost estimates, projects, PR previews and branch environments, services, environments, domains, mounted files, addons, backups and point-in-time recovery, volumes, crons, builds, image deploys and promotion, waiting for a deploy, rollback and undo, env vars and secrets, logs, log search and the request log, diagnosis, one-shot runs, disposable sandboxes, read-only SQL, image vulnerabilities, config-as-code plan/apply, and `call_api` for any other operation in `/api/openapi.json`.
 
 ## Run
 
@@ -98,7 +98,8 @@ All tools are project-shaped (intent-grouped, not REST-mirrored). Registered tod
 | `status`            | a project's environments and addons: state, reason, replicas, URL |
 | `logs`              | recent output of running pods, or a search of the stored logs (`query`, `since`, `beforeId`) |
 | `bootstrap_project` | create a project (mutating; `confirm: true`); `launch: true` with `repo_url` plans it from the code and, on confirm, applies the plan and starts the first build |
-| `update_project`    | patch project fields (mutating; `confirm: true`) |
+| `update_project`    | patch project fields, including branch environments and the idle-preview reclaim (mutating; `confirm: true`) |
+| `list_previews`     | a project's PR previews and branch environments: URLs, last push, when each is removed |
 | `add_service`       | add a service from a repo, an `image`, or as a worker (mutating; `confirm: true`) |
 | `manage_addon`      | add / delete addons (mutating; `confirm: true`; delete also needs `confirmName` equal to the addon name) |
 | `subscribe_addon`   | mount or unmount an addon's connection Secret on a service; services with a subscription list only get a new addon once subscribed (mutating; `confirm: true`) |

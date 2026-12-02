@@ -488,6 +488,62 @@ export function ProjectSettingsView() {
                   </Callout>
                 </>
               )}
+              <FieldGrid>
+                <Field
+                  label="Branch environments"
+                  htmlFor="branchEnvsPattern"
+                  hint={
+                    <>
+                      Every push to a matching branch gets its own preview, no pull request needed, at{" "}
+                      <Code>&lt;svc&gt;-&lt;branch&gt;.{form.previewsDomain.trim() || domainShown}</Code>. Handy for
+                      coding agents. Blank turns it off.
+                    </>
+                  }
+                >
+                  <Input
+                    id="branchEnvsPattern"
+                    value={form.branchEnvsPattern}
+                    onChange={(e) => set("branchEnvsPattern", e.target.value)}
+                    placeholder="agent/*"
+                    maxLength={100}
+                    className={monoInputClass}
+                    spellCheck={false}
+                    disabled={!canWrite}
+                  />
+                </Field>
+                <Field
+                  label="Branch environment lifetime"
+                  htmlFor="branchEnvsTtl"
+                  hint="Time after the last push, then it is removed. Also removed when the branch is deleted."
+                >
+                  <Input
+                    id="branchEnvsTtl"
+                    value={form.branchEnvsTtl}
+                    onChange={(e) => set("branchEnvsTtl", e.target.value)}
+                    placeholder="72h"
+                    maxLength={20}
+                    className={monoInputClass}
+                    spellCheck={false}
+                    disabled={!canWrite || !form.branchEnvsPattern.trim()}
+                  />
+                </Field>
+              </FieldGrid>
+              <Field
+                label="Remove idle previews after"
+                htmlFor="reclaimDays"
+                hint="Days without a push, for pull request previews and branch environments. You get a notice a day before; the next push brings it back. 0 keeps them."
+              >
+                <Input
+                  id="reclaimDays"
+                  type="number"
+                  min={0}
+                  max={365}
+                  value={form.reclaimDays}
+                  onChange={(e) => set("reclaimDays", e.target.value)}
+                  className={monoInputClass}
+                  disabled={!canWrite}
+                />
+              </Field>
             </Section>
 
             <NotificationsCard project={projectName} canWrite={canWrite} />

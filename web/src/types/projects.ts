@@ -33,6 +33,10 @@ export interface KusoProjectSpec {
     triggers?: { branch: string; baseEnv: string }[];
     skipDrafts?: boolean;
     requireLabel?: string;
+    // A push to a branch matching pattern gets its own preview env.
+    branchEnvs?: { pattern: string; ttl?: string; max?: number };
+    // Days without a push before a preview is removed; absent = 7, 0 = never.
+    reclaimAfterDays?: number;
   };
   // alwaysOn=true overrides every per-service sleep config so all
   // services in this project run with scale-to-zero disabled.

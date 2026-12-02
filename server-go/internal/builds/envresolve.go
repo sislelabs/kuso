@@ -76,8 +76,8 @@ func (s *Service) resolveEnv(ctx context.Context, ns, project, service, env stri
 		}
 	}
 	names := []string{env, fqn + "-" + env}
-	if n, ok := strings.CutPrefix(env, "preview-pr-"); ok {
-		names = append(names, fqn+"-pr-"+n)
+	if suffix, ok := kube.PreviewScopeSuffix(env); ok {
+		names = append(names, fqn+"-"+suffix)
 	}
 	for _, name := range names {
 		e, gerr := s.Kube.GetKusoEnvironment(ctx, ns, name)

@@ -123,7 +123,7 @@ func TestPreviewHostRewrite_OnlyPreviewedServices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := d.buildPreviewHostRewrite(context.Background(), proj, 12, "mono.example.com", map[string]bool{"web": true})
+	got := d.buildPreviewHostRewrite(context.Background(), proj, previewTarget{pr: 12}, "mono.example.com", map[string]bool{"web": true})
 	if got["web.mono.example.com"] != "web-pr-12.mono.example.com" {
 		t.Errorf("previewed service not rewritten: %v", got)
 	}
@@ -132,7 +132,7 @@ func TestPreviewHostRewrite_OnlyPreviewedServices(t *testing.T) {
 			t.Errorf("unpreviewed api rewritten: %s -> %s", from, to)
 		}
 	}
-	all := d.buildPreviewHostRewrite(context.Background(), proj, 12, "mono.example.com", nil)
+	all := d.buildPreviewHostRewrite(context.Background(), proj, previewTarget{pr: 12}, "mono.example.com", nil)
 	if all["api.mono.example.com"] != "api-pr-12.mono.example.com" {
 		t.Errorf("nil set must rewrite every service: %v", all)
 	}

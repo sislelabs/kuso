@@ -91,6 +91,10 @@ var (
 	projectUpdatePreviewsAuth   string // htpasswd Secret previews sit behind, "" = public
 	projectUpdatePreviewsDrafts string // "on" | "off": skip draft PRs
 	projectUpdatePreviewsLabel  string // label a PR needs for a preview, "" = none
+	projectUpdateBranchEnvs     string // branch pattern for branch envs, "" = off
+	projectUpdateBranchEnvsTTL  string
+	projectUpdateBranchEnvsMax  int
+	projectUpdateReclaimDays    int
 	projectUpdateAlwaysOn       string // "on" | "off" | "" (leave alone)
 	projectUpdateIncidentMon    string // "on" | "off" | "" (leave alone)
 	projectUpdateRepoPath       string
@@ -114,7 +118,9 @@ installation use --github-installation-clear (sets installationId to 0).`,
   kuso project update analiz --repo-path apps/api
   kuso project update analiz --repo-clear
   kuso project update analiz --incident-monitoring=on
-  kuso project update analiz --previews-skip-drafts=on --previews-require-label preview`,
+  kuso project update analiz --previews-skip-drafts=on --previews-require-label preview
+  kuso project update analiz --branch-envs 'agent/*' --branch-envs-ttl 48h
+  kuso project update analiz --previews-reclaim-days 0`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
@@ -159,7 +165,9 @@ installation use --github-installation-clear (sets installationId to 0).`,
 			req.GitHub = &kusoApi.GitHubInstallationRef{InstallationID: projectUpdateInstallation}
 		}
 		if cmd.Flags().Changed("previews") || cmd.Flags().Changed("previews-ttl") || cmd.Flags().Changed("previews-domain") || cmd.Flags().Changed("previews-auth-secret") ||
-			cmd.Flags().Changed("previews-skip-drafts") || cmd.Flags().Changed("previews-require-label") {
+			cmd.Flags().Changed("previews-skip-drafts") || cmd.Flags().Changed("previews-require-label") ||
+			cmd.Flags().Changed("branch-envs") || cmd.Flags().Changed("branch-envs-ttl") || cmd.Flags().Changed("branch-envs-max") ||
+			cmd.Flags().Changed("previews-reclaim-days") {
 			pv := &kusoApi.PreviewsPatch{}
 			switch projectUpdatePreviews {
 			case "on", "true", "yes":
@@ -192,6 +200,14 @@ installation use --github-installation-clear (sets installationId to 0).`,
 			}
 			if cmd.Flags().Changed("previews-require-label") {
 				pv.RequireLabel = kusoApi.StringPtr(projectUpdatePreviewsLabel)
+			}
+			if cmd.Flags().Changed("branch-envs") {
+				pv.BranchEnvs = &kusoApi.BranchEnvsSettings{Pattern: projectUpdateBranchEnvs, TTL: projectUpdateBranchEnvsTTL, Max: projectUpdateBranchEnvsMax}
+			} else if cmd.Flags().Changed("branch-envs-ttl") || cmd.Flags().Changed("branch-envs-max") {
+				return fmt.Errorf("--branch-envs-ttl / --branch-envs-max go with --branch-envs <pattern> (the setting is replaced as a whole)")
+			}
+			if cmd.Flags().Changed("previews-reclaim-days") {
+				pv.ReclaimAfterDays = kusoApi.IntPtr(projectUpdateReclaimDays)
 			}
 			req.Previews = pv
 		}
@@ -321,6 +337,9 @@ var projectDescribeCmd = &cobra.Command{
 			fmt.Printf("  branch:    %s\n", asString(repo["defaultBranch"]))
 			fmt.Printf("  base:      %s\n", asString(spec["baseDomain"]))
 			fmt.Printf("  previews:  %s\n", boolText(previews["enabled"]))
+			if be := mapAt(previews, "branchEnvs"); asString(be["pattern"]) != "" {
+				fmt.Printf("  branch envs: pushes to %s\n", asString(be["pattern"]))
+			}
 
 			services, _ := data["services"].([]any)
 			envs, _ := data["environments"].([]any)
@@ -2261,6 +2280,10 @@ func init() {
 	projectUpdateCmd.Flags().StringVar(&projectUpdatePreviewsAuth, "previews-auth-secret", "", "Secret in the project namespace with htpasswd lines under key \"users\"; every PR preview then asks for those credentials (\"\" = public)")
 	projectUpdateCmd.Flags().StringVar(&projectUpdatePreviewsDrafts, "previews-skip-drafts", "", "draft pull requests get no preview until marked ready for review (on|off)")
 	projectUpdateCmd.Flags().StringVar(&projectUpdatePreviewsLabel, "previews-require-label", "", "only pull requests with this label get a preview; adding the label deploys one (\"\" = no label gate)")
+	projectUpdateCmd.Flags().StringVar(&projectUpdateBranchEnvs, "branch-envs", "", "give every push to a branch matching this pattern its own preview environment, no pull request needed, e.g. 'agent/*' (\"\" = off)")
+	projectUpdateCmd.Flags().StringVar(&projectUpdateBranchEnvsTTL, "branch-envs-ttl", "", "how long a branch environment lives after its last push (default 72h)")
+	projectUpdateCmd.Flags().IntVar(&projectUpdateBranchEnvsMax, "branch-envs-max", 0, "most branch environments running at once (default 10)")
+	projectUpdateCmd.Flags().IntVar(&projectUpdateReclaimDays, "previews-reclaim-days", 0, "remove previews and branch environments after this many days without a push, with a notice a day before (default 7, 0 = keep them)")
 	projectUpdateCmd.Flags().StringVar(&projectUpdatePreviewsDomain, "previews-domain", "", "base domain for preview hosts, e.g. tickero.bg (previews become <svc>-pr-N.<domain>); needs wildcard DNS for *.<domain>")
 	projectUpdateCmd.Flags().StringVar(&projectUpdateAlwaysOn, "always-on", "", "force every service to never scale to zero (on|off)")
 	projectUpdateCmd.Flags().StringVar(&projectUpdateIncidentMon, "incident-monitoring", "", "let the incident-response agent watch this project (on|off)")

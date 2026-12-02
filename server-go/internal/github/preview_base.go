@@ -117,7 +117,8 @@ func previewSkipMessage(baseName string, services []string, wholeProject bool) s
 // preview came up at all, a PR comment.
 func (d *Dispatcher) reportPreviewSkipped(ctx context.Context, proj *kube.KusoProject, pr *PullRequestEvent, baseName string, services []string, wholeProject bool) {
 	msg := previewSkipMessage(baseName, services, wholeProject)
-	d.Logger.Info(msg, "project", proj.Name, "pr", pr.Number)
+	t := targetOf(pr)
+	d.Logger.Info(msg, "project", proj.Name, "preview", t.String())
 	forge := d.forgeFor(proj, pr)
 	if pr.HeadSHA != "" {
 		if err := forge.PostStatus(ctx, pr.HeadSHA, CommitStatusInput{
@@ -128,7 +129,7 @@ func (d *Dispatcher) reportPreviewSkipped(ctx context.Context, proj *kube.KusoPr
 			d.Logger.Warn("preview skipped: commit status", "project", proj.Name, "pr", pr.Number, "err", err)
 		}
 	}
-	key := fmt.Sprintf("%s/%s#%d", proj.Name, pr.Repo, pr.Number)
+	key := fmt.Sprintf("%s/%s#%s", proj.Name, pr.Repo, t.suffix())
 	d.closedMu.Lock()
 	if d.skipReported == nil {
 		d.skipReported = map[string]bool{}
@@ -142,15 +143,15 @@ func (d *Dispatcher) reportPreviewSkipped(ctx context.Context, proj *kube.KusoPr
 	if d.Notifier != nil {
 		d.Notifier.Emit(builds.EventEnvelope{
 			Type:  "build.failed",
-			Title: fmt.Sprintf("Preview for PR #%d not deployed: %s", pr.Number, proj.Name),
+			Title: fmt.Sprintf("Preview for %s not deployed: %s", t, proj.Name),
 			Body: msg + ". Previews copy their config and secrets from a " + baseName +
 				" environment, never from production. Create one (kuso env create, or a " + baseName +
-				" environment group) and push to the PR again.",
+				" environment group) and push again.",
 			Project:  proj.Name,
 			Severity: "warn",
 		})
 	}
-	if wholeProject && pr.Action != PRActionSynchronize {
+	if wholeProject && pr.Action != PRActionSynchronize && !t.branch() {
 		body := fmt.Sprintf("**%s.**\n\nkuso previews copy their config and secrets from a `%s` environment and never from production. "+
 			"Add a `%s` environment to the project, then push to this PR to get a preview.\n\n_kuso %s_",
 			strings.ToUpper(msg[:1])+msg[1:], baseName, baseName, version.Version())

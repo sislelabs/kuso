@@ -38,6 +38,9 @@ type (
 	GitHubInstallationRef = apiv1.GitHubInstallationRef
 	PreviewsSettings      = apiv1.PreviewsSettings
 	PreviewsPatch         = apiv1.PreviewsPatch
+	BranchEnvsSettings    = apiv1.BranchEnvsSettings
+	Preview               = apiv1.Preview
+	PreviewService        = apiv1.PreviewService
 
 	// Service + addon DTOs land here from apiv1 so the CLI shares
 	// the canonical wire shape with server-go. Fields appearing in
@@ -95,6 +98,11 @@ func (k *KusoClient) GetProjects() (*resty.Response, error) {
 
 func (k *KusoClient) GetProject(name string) (*resty.Response, error) {
 	return k.client.Get("/api/projects/" + esc(name))
+}
+
+// GetPreviews lists a project's PR previews and branch environments.
+func (k *KusoClient) GetPreviews(project string) (*resty.Response, error) {
+	return k.client.Get("/api/projects/" + esc(project) + "/previews")
 }
 
 func (k *KusoClient) CreateProject(req CreateProjectRequest) (*resty.Response, error) {

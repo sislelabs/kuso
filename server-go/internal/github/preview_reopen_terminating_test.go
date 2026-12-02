@@ -71,6 +71,10 @@ func (r *countingPreviewDB) EnsurePRAddons(context.Context, string, int, string)
 	r.ensured++
 	return nil, map[string]string{}, nil
 }
+func (r *countingPreviewDB) EnsureBranchAddons(context.Context, string, string, string) ([]string, map[string]string, error) {
+	r.ensured++
+	return nil, map[string]string{}, nil
+}
 func (r *countingPreviewDB) DeletePRAddons(context.Context, string, int, func(context.Context) bool) error {
 	return nil
 }

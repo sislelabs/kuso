@@ -212,6 +212,10 @@ func (s *Service) SweepExpiredPreviews(ctx context.Context, onErr func(name stri
 // ok=false when neither yields a number, in which case the sweep
 // falls back to legacy delete-on-expiry.
 func previewPRNumberFromEnv(e *kube.KusoEnvironment) (int, bool) {
+	// A branch env has no PR, even when its slug reads "...-pr-12".
+	if kube.IsBranchEnv(e) {
+		return 0, false
+	}
 	if v, ok := strings.CutPrefix(e.Labels[kube.LabelEnv], "preview-pr-"); ok {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
 			return n, true

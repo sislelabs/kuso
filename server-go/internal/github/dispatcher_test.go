@@ -1055,7 +1055,7 @@ func TestSwapPGCloneSecretRefsInEnvVars(t *testing.T) {
 // while only the browser-side NEXT_PUBLIC_API_URL is rewritten.
 func TestPreviewRewriteEntries_InClusterDNS(t *testing.T) {
 	t.Parallel()
-	got := previewRewriteEntries("tickero", "api", 36, "kuso", "tickero.bg", []string{"api.tickero.bg"})
+	got := previewRewriteEntries("tickero", "api", previewTarget{pr: 36}, "kuso", "tickero.bg", []string{"api.tickero.bg"})
 
 	// Public host (existing behaviour) preserved.
 	if got["api.tickero.bg"] != "api-pr-36.tickero.bg" {

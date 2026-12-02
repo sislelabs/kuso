@@ -26,6 +26,10 @@ func (*recordingPreviewDB) EnsurePRAddons(context.Context, string, int, string) 
 	return nil, nil, nil
 }
 
+func (*recordingPreviewDB) EnsureBranchAddons(context.Context, string, string, string) ([]string, map[string]string, error) {
+	return nil, nil, nil
+}
+
 func (r *recordingPreviewDB) DeletePRAddons(_ context.Context, _ string, n int, _ func(context.Context) bool) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -426,6 +430,11 @@ func TestDispatchKey(t *testing.T) {
 type closingPreviewDB struct {
 	recordingPreviewDB
 	onEnsure func()
+}
+
+func (c *closingPreviewDB) EnsureBranchAddons(context.Context, string, string, string) ([]string, map[string]string, error) {
+	c.onEnsure()
+	return nil, nil, nil
 }
 
 func (c *closingPreviewDB) EnsurePRAddons(context.Context, string, int, string) ([]string, map[string]string, error) {

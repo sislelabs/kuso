@@ -28,6 +28,21 @@ describe("project settings cards", () => {
     expect(sectionPatch("previews", base, base)).toEqual({ ok: true, body: { previews: { enabled: false, ttlDays: 7 } } });
   });
 
+  it("sends branch envs whole, keeping max, and checks the idle days", () => {
+    const seeded = formFromSpec({ previews: { branchEnvs: { pattern: "agent/*", max: 4 }, reclaimAfterDays: 0 } });
+    expect(seeded.reclaimDays).toBe("0");
+    expect(sectionPatch("previews", { ...seeded, branchEnvsTtl: "48h" }, seeded)).toEqual({
+      ok: true,
+      body: { previews: { enabled: false, ttlDays: 7, branchEnvs: { pattern: "agent/*", ttl: "48h", max: 4 } } },
+    });
+    expect(sectionPatch("previews", { ...base, reclaimDays: "3" }, base)).toEqual({
+      ok: true,
+      body: { previews: { enabled: false, ttlDays: 7, reclaimAfterDays: 3 } },
+    });
+    expect(sectionPatch("previews", { ...base, reclaimDays: "1.5" }, base).ok).toBe(false);
+    expect(sectionPatch("previews", { ...base, reclaimDays: "" }, base).ok).toBe(false);
+  });
+
   it("clears the default repo when its URL is emptied", () => {
     const form = { ...base, repoURL: "" };
     expect(sectionPatch("general", form, base)).toEqual({ ok: true, body: { clearDefaultRepo: true } });

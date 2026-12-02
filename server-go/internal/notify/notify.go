@@ -97,6 +97,11 @@ const (
 	EventCronFailed EventType = "cron.failed"
 	// EventSandboxExpired: a sandbox reached its expiry and was deleted.
 	EventSandboxExpired EventType = "sandbox.expired"
+	// Idle preview reclaim: a preview or branch env got no push for the
+	// project's previews.reclaimAfterDays. reclaim_soon goes out a day
+	// before; reclaimed once it and its data are deleted.
+	EventPreviewReclaimSoon EventType = "preview.reclaim_soon"
+	EventPreviewReclaimed   EventType = "preview.reclaimed"
 	// EventUpdateAvailable fires once per new kuso release the updater
 	// poll sees. Nothing installs until an admin presses Update.
 	EventUpdateAvailable EventType = "update.available"
@@ -188,6 +193,8 @@ var EventCatalogue = []EventTypeInfo{
 	{EventRunFailed, "Run failed", "jobs", "@here"},
 	{EventCronFailed, "Cron failed", "jobs", ""},
 	{EventSandboxExpired, "Sandbox expired", "jobs", ""},
+	{EventPreviewReclaimSoon, "Idle preview about to be removed", "build", ""},
+	{EventPreviewReclaimed, "Idle preview removed", "build", ""},
 	{EventNodeUnreachable, "Node unreachable", "nodes", "@here"},
 	{EventNodeRecovered, "Node recovered", "nodes", ""},
 	{EventNodeUpdatesAvailable, "Host updates available", "nodes", ""},
