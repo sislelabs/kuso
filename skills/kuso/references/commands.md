@@ -225,6 +225,7 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 ### addon-backup
 
 - `kuso addon-backup`: List addon S3 backups + restore
+- `kuso addon-backup adopt <project> <addon>`: Give an addon the backups an earlier addon of the same name left (instance admin)
 - `kuso addon-backup download <project> <addon>`: Download an on-demand dump of the addon to a local file
 - `kuso addon-backup drill <project> <addon>`: Prove a backup restores: replay it into a scratch database and count it
 - `kuso addon-backup list <project> <addon>`: List S3 backup objects for an addon
@@ -293,7 +294,7 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 ### build
 
 - `kuso build`: Trigger and inspect builds
-- `kuso build cancel <project> <service> <build>`: Stop an in-flight build
+- `kuso build cancel <project> <service> [build]`: Stop an in-flight build (default: the newest one running)
 - `kuso build latest <project>`: Show the latest build per service in a project
 - `kuso build list <project> <service>`: List recent builds for a service (newest first)
 - `kuso build retry-release <project> <service> <build>`: Re-run a release-failed build's release hook and promote it on success
@@ -590,6 +591,7 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 - `kuso node add-token`: Mint a single-use bootstrap token; print the curl one-liner.
 - `kuso node apply-updates <name>`: Apply pending host package updates on a node (privileged Job).
 - `kuso node cleanup`: Delete completed pods + finished Jobs cluster-wide (admin only).
+- `kuso node consumers <node>`: What uses a node's CPU, memory and disk right now (instance admin)
 - `kuso node history <name>`: Show up-to-7-days of CPU/RAM/disk samples for a node.
 - `kuso node join`: SSH into a remote VM and join it to the cluster as a k3s agent.
 - `kuso node label`: Set or remove kuso-managed labels on a node.
