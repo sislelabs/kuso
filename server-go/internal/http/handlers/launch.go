@@ -66,9 +66,9 @@ func (h *LaunchHandler) Plan(w http.ResponseWriter, r *http.Request) {
 		if err := h.readRemote(ctx, &req); err != nil {
 			switch {
 			case errors.Is(err, gitremote.ErrNotAccessible):
-				writeErr(w, http.StatusNotFound, "can't read the repository: it's private or doesn't exist. Run kuso launch in a checkout instead")
+				writeErr(w, http.StatusNotFound, "can't read the repository: it's private or doesn't exist. Run 'kuso launch' in a checkout instead")
 			case errors.Is(err, gitremote.ErrUnsupported):
-				writeErr(w, http.StatusBadRequest, "reading a repo by URL works for github.com; run kuso launch in a checkout for other hosts")
+				writeErr(w, http.StatusBadRequest, "reading a repo by URL works for github.com; run 'kuso launch' in a checkout for other hosts")
 			default:
 				h.Logger.Info("launch: read repo", "repo", req.RepoURL, "err", err)
 				writeErr(w, http.StatusBadGateway, "couldn't read the repository: "+err.Error())

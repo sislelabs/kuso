@@ -117,7 +117,7 @@ func Plan(ctx context.Context, req apiv1.LaunchPlanRequest) (*apiv1.LaunchPlan, 
 		}
 	}
 	if strings.TrimSpace(req.RepoURL) == "" {
-		return nil, fmt.Errorf("%w: kuso builds from a git repo; push the code and pass its URL (or run kuso launch in a checkout with an origin remote)", ErrInvalid)
+		return nil, fmt.Errorf("%w: kuso builds from a git repo; push the code and pass its URL (or run 'kuso launch' in a checkout with an origin remote)", ErrInvalid)
 	}
 	project := projects.SlugifyServiceName(req.Project)
 	if project == "" {

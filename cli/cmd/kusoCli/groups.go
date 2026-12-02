@@ -51,6 +51,9 @@ func registerCommandGroups(root *cobra.Command) {
 		"cron":        groupDeploy,
 		"mcp":         groupSetup,
 		"revision":    groupDeploy,
+		"launch":      groupDeploy,
+		"session":     groupDeploy,
+		"setup":       groupSetup,
 
 		// Finding out what's going on.
 		"status":        groupInspect,
