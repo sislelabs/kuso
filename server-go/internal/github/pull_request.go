@@ -61,6 +61,10 @@ type PullRequestEvent struct {
 	// Forge reports back to the host and lists the changed files. nil =
 	// GitHub through the dispatcher's App client.
 	Forge Forge
+
+	// branchSlug is set when the event stands for a push to a branch env's
+	// branch (deployBranchEnvs); Number is then 0.
+	branchSlug string
 }
 
 // Actions the preview path acts on. Hosts map their own names onto these.

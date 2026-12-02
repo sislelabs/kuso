@@ -154,6 +154,42 @@ spec:
                         preview; adding the label deploys one. Empty = no
                         label gate. Removing the label leaves a running
                         preview alone.
+                    branchEnvs:
+                      type: object
+                      description: >-
+                        Give every push to a matching branch its own preview
+                        environment, no pull request needed (same isolation
+                        as PR previews). Deleted when the branch is deleted
+                        or ttl after its last push.
+                      properties:
+                        pattern:
+                          type: string
+                          maxLength: 100
+                          description: >-
+                            Branches that get an environment, e.g. "agent/*".
+                            "*" matches any characters, "/" included.
+                        ttl:
+                          type: string
+                          maxLength: 20
+                          description: >-
+                            How long a branch env lives after its last push,
+                            as a duration such as "72h". Empty = 72h.
+                        max:
+                          type: integer
+                          minimum: 0
+                          maximum: 100
+                          description: >-
+                            Most branch envs the project runs at once.
+                            0 = 10.
+                    reclaimAfterDays:
+                      type: integer
+                      minimum: 0
+                      maximum: 365
+                      description: >-
+                        Previews and branch envs with no push for this many
+                        days are deleted with their data (a notification
+                        goes out a day before) and come back on the next
+                        push. Unset = 7, 0 = never.
                 configAsCode:
                   type: object
                   description: >-

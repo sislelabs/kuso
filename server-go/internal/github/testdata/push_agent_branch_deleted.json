@@ -1,0 +1,22 @@
+{
+  "ref": "refs/heads/agent/fix-login",
+  "before": "5f3c2d1e0b9a8f7e6d5c4b3a2918070605040302",
+  "after": "0000000000000000000000000000000000000000",
+  "repository": {
+    "id": 812345678,
+    "name": "alpha",
+    "full_name": "example/alpha",
+    "private": true,
+    "owner": {"name": "example", "login": "example"},
+    "default_branch": "main"
+  },
+  "pusher": {"name": "claude-agent", "email": "agent@example.com"},
+  "sender": {"login": "claude-agent", "type": "User"},
+  "installation": {"id": 41234567},
+  "created": false,
+  "deleted": true,
+  "forced": false,
+  "base_ref": null,
+  "commits": [],
+  "head_commit": null
+}

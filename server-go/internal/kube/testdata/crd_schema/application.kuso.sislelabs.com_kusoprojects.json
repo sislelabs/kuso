@@ -178,6 +178,28 @@
                   }
                 ]
               },
+              "branchEnvs": {
+                "description": "Give every push to a matching branch its own preview environment, no pull request needed (same isolation as PR previews). Deleted when the branch is deleted or ttl after its last push.",
+                "properties": {
+                  "max": {
+                    "description": "Most branch envs the project runs at once. 0 = 10.",
+                    "maximum": 100,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "pattern": {
+                    "description": "Branches that get an environment, e.g. \"agent/*\". \"*\" matches any characters, \"/\" included.",
+                    "maxLength": 100,
+                    "type": "string"
+                  },
+                  "ttl": {
+                    "description": "How long a branch env lives after its last push, as a duration such as \"72h\". Empty = 72h.",
+                    "maxLength": 20,
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
               "defaultReviewerEmail": {
                 "description": "Address kuso sends the magic-link reviewer URL to when the PR has no `reviewer:\u003cemail\u003e` label. Empty = no email; operator gets the URL only from the dashboard + GitHub PR comment.",
                 "type": "string"
@@ -185,6 +207,12 @@
               "enabled": {
                 "default": false,
                 "type": "boolean"
+              },
+              "reclaimAfterDays": {
+                "description": "Previews and branch envs with no push for this many days are deleted with their data (a notification goes out a day before) and come back on the next push. Unset = 7, 0 = never.",
+                "maximum": 365,
+                "minimum": 0,
+                "type": "integer"
               },
               "requireLabel": {
                 "description": "Only pull requests carrying this label get a preview; adding the label deploys one. Empty = no label gate. Removing the label leaves a running preview alone.",

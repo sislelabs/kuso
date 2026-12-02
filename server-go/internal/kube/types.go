@@ -253,6 +253,25 @@ type KusoPreviewsSpec struct {
 	// htpasswd lines under key "users". When set, every preview's ingress
 	// requires those credentials (ISO-12). Empty = previews are public.
 	BasicAuthSecret string `json:"basicAuthSecret,omitempty"`
+	// BranchEnvs gives every push to a matching branch its own preview
+	// environment, no pull request needed. nil = off.
+	BranchEnvs *KusoBranchEnvsSpec `json:"branchEnvs,omitempty"`
+	// ReclaimAfterDays deletes previews and branch envs that got no push
+	// for this many days (with a warning a day before); the next push
+	// brings them back. nil = DefaultReclaimAfterDays, 0 = never.
+	ReclaimAfterDays *int `json:"reclaimAfterDays,omitempty"`
+}
+
+// KusoBranchEnvsSpec configures branch environments.
+type KusoBranchEnvsSpec struct {
+	// Pattern selects the branches, e.g. "agent/*" ("*" also matches "/").
+	Pattern string `json:"pattern,omitempty"`
+	// TTL is how long a branch env lives after its last push, as a Go
+	// duration ("72h"). Empty = DefaultBranchEnvTTL.
+	TTL string `json:"ttl,omitempty"`
+	// Max caps how many branch envs the project runs at once.
+	// 0 = DefaultBranchEnvMax.
+	Max int `json:"max,omitempty"`
 }
 
 // KusoPreviewTrigger pairs a PR target branch with the env whose

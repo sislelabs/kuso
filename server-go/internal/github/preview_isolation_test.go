@@ -24,6 +24,10 @@ func (s stubPreviewDB) EnsurePRAddons(context.Context, string, int, string) ([]s
 	return conns, s.pairs, nil
 }
 
+func (s stubPreviewDB) EnsureBranchAddons(ctx context.Context, project, _ string, seedFrom string) ([]string, map[string]string, error) {
+	return s.EnsurePRAddons(ctx, project, 0, seedFrom)
+}
+
 func (stubPreviewDB) DeletePRAddons(context.Context, string, int, func(context.Context) bool) error {
 	return nil
 }
