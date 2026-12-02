@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -182,10 +183,73 @@ ON CONFLICT ("jti") DO UPDATE SET
 	); err != nil {
 		return fmt.Errorf("db: revoke deleted token: %w", err)
 	}
+	// The token this one was renewed from is still in its overlap; it
+	// goes with it.
+	if _, err := tx.ExecContext(ctx, `
+UPDATE "RevokedToken" SET "revokedAt" = now()
+WHERE "reason" = $1 AND "revokedAt" > now()`, renewedReason(jti)); err != nil {
+		return fmt.Errorf("db: revoke renewed-from token: %w", err)
+	}
 
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("db: delete token commit: %w", err)
 	}
 	rollback = false
+	return nil
+}
+
+// ErrTokenRenewed is a renew of a token that was already renewed.
+var ErrTokenRenewed = errors.New("db: token was already renewed")
+
+func renewedReason(newID string) string { return "renewed:" + newID }
+
+// RenewToken replaces the token oldID of userID with next, which takes the
+// old one's name, in one
+// transaction: the old row goes and its jti is revoked from now+overlap,
+// so a process that read it just before the renew keeps working that
+// long. Deleting next revokes it at once (deleteAndRevokeToken). oldExp is
+// the old JWT's own expiry, which bounds how long the revocation row is
+// kept. ErrNotFound when the row is gone, ErrTokenRenewed when it went in
+// a renew.
+func (d *DB) RenewToken(ctx context.Context, oldID, userID string, oldExp time.Time, overlap time.Duration, next *Token) error {
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("db: renew token begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	err = tx.QueryRowContext(ctx, `DELETE FROM "Token" WHERE id = $1 AND "userId" = $2 AND "isActive" RETURNING name`,
+		oldID, userID).Scan(&next.Name)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("db: renew token: %w", err)
+	}
+	if err != nil {
+		var reason string
+		err := tx.QueryRowContext(ctx, `SELECT "reason" FROM "RevokedToken" WHERE "jti" = $1`, oldID).Scan(&reason)
+		if err == nil && strings.HasPrefix(reason, renewedReason("")) {
+			return ErrTokenRenewed
+		}
+		return ErrNotFound
+	}
+	now := prismaNow()
+	if _, err := tx.ExecContext(ctx, `
+INSERT INTO "Token" (id, name, "userId", "expiresAt", "isActive", role, groups, "createdAt", "updatedAt", scope)
+VALUES ($1, $2, $3, $4, true, '', '', $5, $5, $6)`,
+		next.ID, next.Name, userID, prismaAt(next.ExpiresAt), now, next.Scope,
+	); err != nil {
+		return fmt.Errorf("db: renew token insert: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `
+INSERT INTO "RevokedToken" ("jti", "userId", "reason", "expiresAt", "revokedAt")
+VALUES ($1, $2, $3, $4, now() + make_interval(secs => $5))
+ON CONFLICT ("jti") DO NOTHING`,
+		oldID, userID, renewedReason(next.ID), oldExp.UTC(), overlap.Seconds(),
+	); err != nil {
+		return fmt.Errorf("db: renew token revoke old: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("db: renew token commit: %w", err)
+	}
+	next.UserID, next.IsActive, next.CreatedAt = userID, true, now.Time
 	return nil
 }
