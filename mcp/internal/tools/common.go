@@ -74,6 +74,16 @@ func addTool[In, Out any](server *mcp.Server, o toolOpts, t *mcp.Tool, h mcp.Too
 	}
 	t.InputSchema = schema
 	toolArgs.Store(t.Name, slices.Sorted(maps.Keys(schema.Properties)))
+	if o.effect != reads {
+		proposersOf(server).Store(t.Name, proposer(func(ctx context.Context, req *mcp.CallToolRequest, args json.RawMessage) (*mcp.CallToolResult, error) {
+			var in In
+			if err := json.Unmarshal(args, &in); err != nil {
+				return nil, fmt.Errorf("arguments of %s: %w", t.Name, err)
+			}
+			res, _, err := h(ctx, req, in)
+			return res, err
+		}))
+	}
 	mcp.AddTool(server, t, func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
 		res, out, err := h(ctx, req, in)
 		if err != nil {
