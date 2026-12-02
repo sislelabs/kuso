@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import type { ProjectsPulse } from "@/features/projects";
 import type { AttentionItem } from "./fleetModel";
 import { formatBytes } from "./projectCardModel";
-import { DEFAULT_PANELS, PANELS, type FleetBackups, type FleetRead, type FleetUptime, type FleetVulns, type PanelKey } from "./fleetPanels";
+import { DEFAULT_PANELS, PANELS, prodVerdict, type FleetBackups, type FleetRead, type FleetUptime, type FleetVulns, type PanelKey } from "./fleetPanels";
 
 const inlineLink =
   "rounded-sm text-[var(--text-primary)] underline decoration-[var(--border-strong)] underline-offset-[3px] outline-none hover:decoration-[var(--text-primary)] focus-visible:ring-2 focus-visible:ring-[var(--ring)]";
@@ -387,19 +387,33 @@ export function FleetStrip({
 function CvesCell({ vulns: read }: { vulns: FleetRead<FleetVulns> }) {
   const vulns = read.data;
   const prod = vulns?.production;
+  const verdict = prod ? prodVerdict(prod) : undefined;
   const showCritical = !prod || prod.critical > 0;
-  const n = prod ? (showCritical ? prod.critical : prod.high) : undefined;
-  const clean = !!prod && prod.critical + prod.high === 0;
+  const n = !prod || verdict === "unscanned" ? undefined : showCritical ? prod.critical : prod.high;
+  const clean = verdict === "clean";
   const otherN = vulns ? vulns.other.critical : 0;
+  const unitText =
+    verdict === "unscanned" ? "production not scanned" : clean ? "CVEs in production" : showCritical ? "critical in production" : "high in production";
+  const sub = !vulns
+    ? "CVEs in running images"
+    : verdict === "unscanned"
+      ? vulns.mode === "off"
+        ? "Scanning is off"
+        : "No production image scanned yet"
+      : verdict === "partial"
+        ? `${prod!.unscanned} of ${prod!.images + prod!.unscanned} images not scanned yet`
+        : otherN > 0
+          ? `+${otherN} in staging & addons`
+          : clean
+            ? `none critical or high in ${prod!.images} ${prod!.images === 1 ? "image" : "images"}`
+            : "none in staging & addons";
   const body = (
     <div className="min-w-0">
       <div className={cn(big, prod && prod.critical > 0 && "text-[var(--danger)]", clean && !read.failed && "text-[var(--success)]")}>
         {n === undefined ? "—" : n}
-        <span className={unit}>{clean ? "CVEs in production" : showCritical ? "critical in production" : "high in production"}</span>
+        <span className={unit}>{unitText}</span>
       </div>
-      <div className={small}>
-        {!vulns ? "CVEs in running images" : otherN > 0 ? `+${otherN} in staging & addons` : clean ? `none critical or high in ${prod?.images ?? 0} images` : "none in staging & addons"}
-      </div>
+      <div className={small}>{sub}</div>
       {read.failed && <StaleNote missing={!vulns} />}
     </div>
   );

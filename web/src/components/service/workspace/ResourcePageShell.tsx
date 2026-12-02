@@ -75,7 +75,18 @@ export function ResourcePageShell({
             <span className="ml-auto truncate font-mono text-xs text-[var(--text-tertiary)]">{project}</span>
           </Link>
         </div>
-        <ResourceRail resources={resources} loading={proj.isPending} active={active} hrefFor={hrefFor} cronHref={cronHref} />
+        <ResourceRail
+          resources={resources}
+          loading={proj.isPending}
+          unread={[
+            ...(proj.isError && !proj.data ? ["services"] : []),
+            ...(addons.isError && !addons.data ? ["addons"] : []),
+            ...(crons.isError && !crons.data ? ["cron jobs"] : []),
+          ]}
+          active={active}
+          hrefFor={hrefFor}
+          cronHref={cronHref}
+        />
       </aside>
       <div className="flex min-w-0 flex-1 flex-col short:overflow-y-auto">
         <div className="flex h-11 shrink-0 items-center gap-1 border-b border-[var(--border-subtle)] px-2 sm:px-4 lg:hidden">
@@ -110,12 +121,15 @@ function StatusDot({ tone, label }: { tone: keyof typeof STATUS_TONE; label: str
 function ResourceRail({
   resources,
   loading,
+  unread,
   active,
   hrefFor,
   cronHref,
 }: {
   resources: Resources | null;
   loading: boolean;
+  // Lists whose read failed: an empty group would claim there are none.
+  unread: string[];
   active: ActiveResource;
   hrefFor: (kind: ActiveResource["kind"], name: string) => string;
   cronHref: (c: RailCron) => string;
@@ -152,18 +166,25 @@ function ResourceRail({
           </div>
         ) : (
           <>
-            <RailGroup title="Services" count={services.length}>
-              {services.map((s) => (
-                <RailRow
-                  key={`s:${s.name}`}
-                  href={hrefFor("service", s.name)}
-                  active={active.kind === "service" && active.name === s.name}
-                  icon={<RuntimeIcon runtime={s.runtime} className="h-3.5 w-3.5" />}
-                  label={s.display}
-                  status={s.status}
-                />
-              ))}
-            </RailGroup>
+            {unread.length > 0 && (
+              <p role="status" className="px-2 py-2 text-xs text-[var(--warning)]">
+                Couldn&apos;t load {unread.join(" or ")}. Showing what loaded.
+              </p>
+            )}
+            {!unread.includes("services") && (
+              <RailGroup title="Services" count={services.length}>
+                {services.map((s) => (
+                  <RailRow
+                    key={`s:${s.name}`}
+                    href={hrefFor("service", s.name)}
+                    active={active.kind === "service" && active.name === s.name}
+                    icon={<RuntimeIcon runtime={s.runtime} className="h-3.5 w-3.5" />}
+                    label={s.display}
+                    status={s.status}
+                  />
+                ))}
+              </RailGroup>
+            )}
             {addons.length > 0 ? (
               <RailGroup title="Addons" count={addons.length}>
                 {addons.map((a) => (

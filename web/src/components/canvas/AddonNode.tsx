@@ -50,7 +50,7 @@ export function AddonNode({ id, data }: { id: string; data: AddonNodeData }) {
         // 3 grid units tall (services are 5) so addons read as supporting
         // pieces; both snap to the same 24px grid.
         nodeCardClass,
-        "flex h-[72px] flex-col justify-center px-3 py-2",
+        "flex min-h-[72px] flex-col justify-center px-3 py-2",
         nodeBorderClass(status.tone, tone.border),
         nodeFocusClass,
       )}

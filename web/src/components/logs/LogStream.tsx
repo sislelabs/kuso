@@ -186,9 +186,8 @@ export function LogStream({ project, service, env = "production", height = "40vh
               if (el) el.scrollTop = el.scrollHeight;
             }}
             className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2 rounded-full border border-[var(--warning)]/40 bg-[var(--console-bg)]/95 px-3 py-1 text-xs font-medium text-[var(--warning)] shadow-md backdrop-blur hover:bg-[var(--console-bg-hover)]"
-            aria-label="Scroll paused — jump to live tail"
           >
-            Paused · Jump to live ↓
+            Paused · Jump to live <span aria-hidden>↓</span>
           </button>
         )}
       <div

@@ -520,16 +520,17 @@ const LEGEND_TEXT = "Each ◆ and dashed line on the charts marks a deploy: a bu
 // the charts only show on hover.
 function DeployLegend({ markers }: { markers: ChartMarker[] }) {
   const count = markers.length;
+  const shown = count === 0 ? "No deploys in range" : `${count} ${count === 1 ? "deploy" : "deploys"}`;
   return (
     <Popover>
       <PopoverTrigger
         className="inline-flex h-7 items-center gap-1.5 rounded-md border border-[var(--border-subtle)] px-2 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]/40"
-        aria-label={`${count === 0 ? "No deploys" : `${count} ${count === 1 ? "deploy" : "deploys"}`} in this range. ${LEGEND_TEXT} Show the list.`}
+        aria-label={`${shown}. ${LEGEND_TEXT} Show the list.`}
       >
         <svg aria-hidden width="10" height="10" viewBox="0 0 10 10" className="shrink-0">
           <path d="M5,0 L10,5 L5,10 L0,5 Z" fill="var(--text-primary)" />
         </svg>
-        {count === 0 ? "No deploys in range" : `${count} ${count === 1 ? "deploy" : "deploys"}`}
+        {shown}
       </PopoverTrigger>
       <PopoverContent align="end" className="w-72 gap-2 p-3 text-xs">
         <p className="text-[var(--text-secondary)]">{LEGEND_TEXT}</p>

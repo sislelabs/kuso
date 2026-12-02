@@ -347,7 +347,7 @@ function ProjectPicker({ currentProject }: { currentProject: string }) {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
-        aria-label={currentProject ? `Project: ${currentProject}. Switch project` : "Switch project"}
+        aria-label={`${label}, switch project`}
         className="inline-flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 text-[13px] font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-tertiary)] data-[popup-open]:bg-[var(--bg-elevated)] data-[popup-open]:shadow-[var(--shadow-sm)]"
       >
         {currentProject ? (

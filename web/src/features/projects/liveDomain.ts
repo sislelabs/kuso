@@ -26,8 +26,8 @@ export function customDomainServing(d: DomainCheck | undefined): boolean {
 
 // useCustomHostServing asks the domain status endpoint whether a custom
 // host answers yet. undefined = not asked / no answer yet (keep the
-// custom host). One cached request per service env, shared by the project
-// card, the canvas node and the list view.
+// custom host), false also when the check failed. One cached request per
+// service env, shared by the project card, the canvas node and the list view.
 function useCustomHostServing(
   project: string,
   service: string | undefined,
@@ -45,7 +45,11 @@ function useCustomHostServing(
     refetchOnWindowFocus: false,
     retry: false,
   });
-  if (!host || !status.data) return undefined;
+  if (!host) return undefined;
+  // A failed check can't vouch for the custom host; the auto host is
+  // kuso's own and always answers.
+  if (status.isError && !status.data) return false;
+  if (!status.data) return undefined;
   const d = status.data.domains?.find((x) => x.host.toLowerCase() === host.toLowerCase());
   return customDomainServing(d);
 }
@@ -107,7 +111,7 @@ export function liveUrlFallback(env: KusoEnvironmentSummary | undefined, url: st
 }
 
 // useLiveUrl applies a precomputed fallback: the custom URL while it
-// serves (or while we don't know), else the auto host.
+// serves (or while the check is pending), else the auto host.
 export function useLiveUrl(
   project: string,
   serviceShort: string,

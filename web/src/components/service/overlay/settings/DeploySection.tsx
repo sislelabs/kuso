@@ -126,6 +126,8 @@ function AutoDeploySwitch({ project, service, branch }: { project: string; servi
       hint={
         copy.blocked && !paused ? (
           <>{copy.blocked} Until then pushes don&apos;t build; redeploy by hand.</>
+        ) : copy.unverified && !paused ? (
+          <>{copy.unverified} Saves immediately.</>
         ) : paused ? (
           <>
             Paused: pushes to <Code>{branch}</Code> don&apos;t build. Manual deploys and PR previews still run. Saves

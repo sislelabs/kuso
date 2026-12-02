@@ -118,7 +118,7 @@ export function InsertRowDialog({
                   </p>
                   <div className="space-y-0.5">
                     <div className="flex items-center gap-1">
-                      <label className="flex items-center gap-1 font-mono text-xs text-[var(--text-tertiary)]">
+                      <label className="flex min-h-6 items-center gap-1 font-mono text-xs text-[var(--text-tertiary)]">
                         <input
                           type="checkbox"
                           checked={fs.omit}
@@ -130,6 +130,7 @@ export function InsertRowDialog({
                         <button
                           type="button"
                           onClick={() => set(c.name, { isNull: !fs.isNull })}
+                          aria-pressed={fs.isNull}
                           className={`rounded px-1 text-xs ${
                             fs.isNull
                               ? "bg-[var(--warning-subtle)] text-[var(--warning)]"

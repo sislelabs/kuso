@@ -12,5 +12,5 @@ export {
 } from "./errors";
 export type { FleetErrors, ServiceErrorCount } from "./errors";
 export { errorTitle, groupTitle } from "./title";
-export { errorGroupState, errorRowLabel, sinceDeployWindow, useErrorGroupsWithResolved, useResolveError } from "./resolve";
+export { errorGroupState, sinceDeployWindow, useErrorGroupsWithResolved, useResolveError } from "./resolve";
 export type { ErrorGroupState } from "./resolve";

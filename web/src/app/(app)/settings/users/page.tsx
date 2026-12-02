@@ -686,66 +686,67 @@ function UserRowItem({
             </Button>
           </>
         )}
+        {/* Dialogs portal out, but their markers stay here: inside a cell, not the row. */}
+        {canWrite && (
+          <>
+            <ConfirmDialog
+              open={pendingRole !== null}
+              title={`Change ${u.username}'s instance role?`}
+              body={
+                <div className="space-y-2">
+                  <p>
+                    <span className="font-medium text-[var(--text-primary)]">{roleLabel(currentRole)}</span>
+                    {" \u2192 "}
+                    <span className="font-medium text-[var(--text-primary)]">{roleLabel(pendingRole ?? "")}</span>
+                  </p>
+                  <p>{INSTANCE_ROLE_GRANTS[pendingRole ?? ""] ?? ""}</p>
+                  <p>Their sessions are reissued, so the change applies on their next request.</p>
+                </div>
+              }
+              confirmLabel="Change role"
+              destructive={false}
+              pending={setInstanceRole.isPending}
+              onConfirm={() => {
+                if (pendingRole !== null) setInstanceRole.mutate(pendingRole);
+              }}
+              onCancel={() => setPendingRole(null)}
+            />
+            <ConfirmDialog
+              open={confirmDisable}
+              title={`Disable ${u.username}?`}
+              body={
+                <p>
+                  {u.username} can no longer sign in until you enable the account
+                  again. Nothing is deleted.
+                </p>
+              }
+              confirmLabel="Disable user"
+              destructive
+              pending={toggleActive.isPending}
+              onConfirm={() => toggleActive.mutate(false)}
+              onCancel={() => setConfirmDisable(false)}
+            />
+            <ConfirmDialog
+              open={confirmOpen}
+              title={`Delete ${u.username}?`}
+              body={
+                <p>
+                  Permanently removes the account, group memberships, and any
+                  tokens issued to this user. The user's projects are not
+                  touched. This cannot be undone.
+                </p>
+              }
+              typeToConfirm={u.username}
+              confirmLabel="Delete user"
+              destructive
+              pending={remove.isPending}
+              onConfirm={() => remove.mutate()}
+              onCancel={() => setConfirmOpen(false)}
+            />
+          </>
+        )}
       </div>
 
-      {canWrite && (
-        <>
-          <ConfirmDialog
-            open={pendingRole !== null}
-            title={`Change ${u.username}'s instance role?`}
-            body={
-              <div className="space-y-2">
-                <p>
-                  <span className="font-medium text-[var(--text-primary)]">{roleLabel(currentRole)}</span>
-                  {" \u2192 "}
-                  <span className="font-medium text-[var(--text-primary)]">{roleLabel(pendingRole ?? "")}</span>
-                </p>
-                <p>{INSTANCE_ROLE_GRANTS[pendingRole ?? ""] ?? ""}</p>
-                <p>Their sessions are reissued, so the change applies on their next request.</p>
-              </div>
-            }
-            confirmLabel="Change role"
-            destructive={false}
-            pending={setInstanceRole.isPending}
-            onConfirm={() => {
-              if (pendingRole !== null) setInstanceRole.mutate(pendingRole);
-            }}
-            onCancel={() => setPendingRole(null)}
-          />
-          <ConfirmDialog
-            open={confirmDisable}
-            title={`Disable ${u.username}?`}
-            body={
-              <p>
-                {u.username} can no longer sign in until you enable the account
-                again. Nothing is deleted.
-              </p>
-            }
-            confirmLabel="Disable user"
-            destructive
-            pending={toggleActive.isPending}
-            onConfirm={() => toggleActive.mutate(false)}
-            onCancel={() => setConfirmDisable(false)}
-          />
-          <ConfirmDialog
-            open={confirmOpen}
-            title={`Delete ${u.username}?`}
-            body={
-              <p>
-                Permanently removes the account, group memberships, and any
-                tokens issued to this user. The user's projects are not
-                touched. This cannot be undone.
-              </p>
-            }
-            typeToConfirm={u.username}
-            confirmLabel="Delete user"
-            destructive
-            pending={remove.isPending}
-            onConfirm={() => remove.mutate()}
-            onCancel={() => setConfirmOpen(false)}
-          />
-        </>
-      )}
     </div>
   );
 }
