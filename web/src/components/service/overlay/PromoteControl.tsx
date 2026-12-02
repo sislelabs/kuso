@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { Perms, useCanOnProject } from "@/features/auth";
-import { promotableFrom, promotionNeedsForce, usePromoteImage, useTriggerBuild } from "@/features/services";
+import { buildBlock, promotableFrom, promotionNeedsForce, usePromoteImage, useService, useTriggerBuild } from "@/features/services";
 import { snapshotRollout, trackRollout } from "@/features/projects/rolloutToast";
 import { describeError, toastError } from "@/lib/errors";
 import type { KusoEnvironment } from "@/types/projects";
@@ -28,6 +28,9 @@ export function PromoteControl({
   const source = promotableFrom(project, service, env);
   const promote = usePromoteImage(project, source?.service ?? service);
   const rebuild = useTriggerBuild(project, source?.service ?? service);
+  const target = useService(project, source?.service ?? service);
+  // A service kuso doesn't build (an image, a worker) has nothing to rebuild.
+  const canRebuild = !!target.data && !buildBlock(target.data.spec);
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   // Why the server refused to move the image unchanged; the dialog then
@@ -86,7 +89,7 @@ export function PromoteControl({
         open={open}
         title={blocked ? `${source.from}'s image can't move unchanged` : `Promote ${source.from} to production?`}
         destructive={false}
-        confirmLabel={blocked ? (canForce ? "Promote anyway" : "Rebuild for production") : "Promote"}
+        confirmLabel={blocked ? (canForce ? "Promote anyway" : canRebuild ? "Rebuild for production" : "Close") : "Promote"}
         pending={promote.isPending || rebuild.isPending}
         body={
           blocked ? (
@@ -97,7 +100,7 @@ export function PromoteControl({
                   ? "Promote anyway if the image doesn't contain those values (they are read at run time). Otherwise rebuild production from its branch."
                   : "Rebuilding production from its branch picks up production's own values. Only a project admin can promote the image anyway."}
               </span>
-              {canForce && (
+              {canForce && canRebuild && (
                 <Button size="sm" variant="secondary" disabled={rebuild.isPending} onClick={() => void rebuildProduction()}>
                   Rebuild for production instead
                 </Button>
@@ -117,7 +120,7 @@ export function PromoteControl({
             </span>
           )
         }
-        onConfirm={() => void (blocked ? (canForce ? run(true) : rebuildProduction()) : run(false))}
+        onConfirm={() => void (blocked ? (canForce ? run(true) : canRebuild ? rebuildProduction() : close()) : run(false))}
         onCancel={close}
       />
     </>
