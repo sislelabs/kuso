@@ -18,6 +18,7 @@ package kusoCli
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"sort"
 
@@ -91,23 +92,28 @@ var runEnvironmentAdd = func(cmd *cobra.Command, args []string) error {
 var environmentCmd = &cobra.Command{
 	Use:     "environment",
 	Aliases: []string{"environments"},
-	Short:   "Manage long-lived environments (staging, qa, ...) on a service",
-	Long: `Manage long-lived KusoEnvironment resources on a service.
+	Short:   "Create and manage environments (staging, qa, a client demo)",
+	Long: `An environment is another running copy of your app next to production:
+staging, qa, a client demo. Production exists from the first service on.
 
-Each KusoService gets a "production" env created automatically. Use this
-command to add a "staging", "qa", or per-branch env that builds from a
-different git branch and (optionally) serves on a different host.
+  kuso environment create shop staging            every service, with its own empty databases
+  kuso environment add shop web qa --branch dev   one service only
+  kuso environment list shop
+  kuso environment set-branch shop staging web feat/x
+  kuso environment delete shop staging
 
-By default a new env gets its OWN addons (its own databases, caches, s3) so
-staging/qa never touch production data — the same isolation PR previews get.
-The postgres DB starts empty; pass --seed-from <env> to copy a snapshot
-(project admins only: whoever can reach the new env can read the copy), or
---share-addons to fall back to sharing the project's production addons.
-A shared env reads production s3 buckets through their read-only user;
-add --s3-read-write to let it write them.
+Once it exists, every command takes --env:
+  kuso build trigger shop web --env staging --follow
+  kuso logs shop web --env staging
+  kuso promote shop web --from staging
 
-This is distinct from "kuso env" which manages environment VARIABLES on
-a service.`,
+A new environment gets its own databases, caches and buckets, so it never
+touches production data. create --share-addon <name> and add --share-addons
+share production's instead; add --seed-from <env> copies a database.
+
+'kuso env' is different: it sets variables. The older spellings
+'kuso env-group ...' and 'kuso project env ...' still work and print the new
+command.`,
 }
 
 var environmentAddCmd = &cobra.Command{
@@ -131,12 +137,21 @@ var environmentDeleteCmd = &cobra.Command{
 	Use:     "delete <project> <env>",
 	Aliases: []string{"rm"},
 	Short:   "Delete an environment (production cannot be deleted)",
-	Args:    cobra.ExactArgs(2),
-	Example: `  kuso environment delete tickero tickero-api-staging
+	Long: `Delete an environment. A name like staging deletes it from every service
+(with the databases made for it); a name from 'kuso environment list' like
+tickero-api-staging deletes that one service's environment.`,
+	Args: cobra.ExactArgs(2),
+	Example: `  kuso environment delete tickero staging
   kuso environment rm tickero tickero-api-staging --yes`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
+		}
+		if args[1] == "production" {
+			return fmt.Errorf("production can't be deleted; delete a service with 'kuso service delete %s <service>' or the project with 'kuso project delete %s'", args[0], args[0])
+		}
+		if resp, err := api.GetEnvGroup(args[0], args[1]); err == nil && resp.StatusCode() == http.StatusOK {
+			return deleteEnvGroup(args[0], args[1], environmentDeleteYes)
 		}
 		if err := confirmDestructive(environmentDeleteYes,
 			fmt.Sprintf("Delete environment %s/%s?", args[0], args[1])); err != nil {
@@ -216,6 +231,7 @@ func init() {
 	environmentCmd.AddCommand(environmentAddCmd)
 	environmentCmd.AddCommand(environmentDeleteCmd)
 	environmentCmd.AddCommand(environmentListCmd)
+	environmentCmd.AddCommand(aliasOf(envGroupCreateCmd), aliasOf(envGroupGetCmd), aliasOf(envGroupSetBranchCmd))
 	environmentDeleteCmd.Flags().BoolVarP(&environmentDeleteYes, "yes", "y", false, "skip the confirmation prompt")
 	environmentListCmd.Flags().StringVarP(&outputFormat, "output", "o", "table", "output format: table|json")
 	environmentAddCmd.Flags().StringVar(&environmentAddBranch, "branch", "", "git branch this env builds from (required)")

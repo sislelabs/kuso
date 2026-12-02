@@ -31,6 +31,10 @@ func TestEnvGroupWaitsForTheOperation(t *testing.T) {
 			[]string{running, `{"name":"demo","operation":{"kind":"create","state":"failed","error":"clone env for web failed"}}`},
 			"clone env for web failed", ""},
 		{"delete", []string{"env-group", "delete", "shop", "demo", "-y"}, []string{running, "404"}, "", "deleted"},
+		{"environment create", []string{"environment", "create", "shop", "demo"},
+			[]string{running, `{"name":"demo","operation":{"kind":"create","state":"succeeded"}}`}, "", "environment shop/demo created"},
+		// The first GET is delete asking whether demo is a whole environment.
+		{"environment delete", []string{"environment", "delete", "shop", "demo", "-y"}, []string{running, running, "404"}, "", "environment shop/demo deleted"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			n := 0
@@ -58,7 +62,7 @@ func TestEnvGroupWaitsForTheOperation(t *testing.T) {
 			t.Cleanup(srv.Close)
 			api = &kusoApi.KusoClient{}
 			api.Init(srv.URL, "test-token")
-			t.Cleanup(func() { api = nil; envGroupDeleteYes = false })
+			t.Cleanup(func() { api = nil; envGroupDeleteYes, environmentDeleteYes = false, false })
 			var err error
 			out := captureStdout(t, func() { _, err = runRoot(t, tc.args...) })
 			if tc.wantErr == "" && err != nil || tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)) {

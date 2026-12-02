@@ -35,16 +35,18 @@ var (
 var envGroupCmd = &cobra.Command{
 	Use:     "env-group",
 	Aliases: []string{"env-groups", "envgroup"},
-	Short:   "Manage env groups (staging/qa/demo across every service in a project)",
-	Long: `Manage env groups: clone every service + addon in a project into a new
-named environment set (e.g. "staging", "client-demo").
+	Short:   "Old name for 'kuso environment' (still works)",
+	Long: `Old name for 'kuso environment': env-group create/get/list/delete/set-branch
+run 'kuso environment create/get/list/delete/set-branch'. Scripts that use it
+keep working; each run prints the new command on stderr.`,
+	Hidden:           true,
+	PersistentPreRun: printNewEnvironmentCommand,
+}
 
-By default each addon gets its OWN fresh empty datastore so the group never
-touches production data. Use --share-addon <name> to reuse production's
-datastore for a specific addon instead.
-
-Distinct from "kuso environment" (a single service's extra env) and
-"kuso env" (env VARIABLES on a service).`,
+// printNewEnvironmentCommand tells a user of an old environment spelling
+// the command it is now, on stderr so output stays parseable.
+func printNewEnvironmentCommand(cmd *cobra.Command, args []string) {
+	fmt.Fprintln(os.Stderr, "note: this is now 'kuso environment "+strings.Join(append([]string{cmd.Name()}, args...), " ")+"'")
 }
 
 var envGroupListCmd = &cobra.Command{
@@ -91,7 +93,7 @@ var envGroupListCmd = &cobra.Command{
 
 var envGroupGetCmd = &cobra.Command{
 	Use:   "get <project> <name>",
-	Short: "Show one env group's services + addons",
+	Short: "Show an environment's services and databases",
 	Args:  cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
@@ -108,7 +110,7 @@ var envGroupGetCmd = &cobra.Command{
 		if outputFormat == "json" {
 			return jsonOut(e)
 		}
-		fmt.Printf("env-group %s/%s (kind=%s)\n", args[0], asString(e["name"]), asString(e["kind"]))
+		fmt.Printf("environment %s/%s (kind=%s)\n", args[0], asString(e["name"]), asString(e["kind"]))
 		fmt.Printf("  services: %s\n", joinAny(e["services"]))
 		fmt.Printf("  addons:   %s\n", joinAny(e["addons"]))
 		return nil
@@ -117,11 +119,11 @@ var envGroupGetCmd = &cobra.Command{
 
 var envGroupCreateCmd = &cobra.Command{
 	Use:   "create <project> <name>",
-	Short: "Create an env group (clones every service + addon into a new env set)",
+	Short: "Create an environment for every service, with its own databases",
 	Args:  cobra.ExactArgs(2),
-	Example: `  kuso env-group create tickero staging
-  kuso env-group create tickero staging --share-addon redis   # reuse prod redis, fresh DB
-  kuso env-group create tickero qa --no-shared-keys           # no production shared secrets`,
+	Example: `  kuso environment create tickero staging
+  kuso environment create tickero staging --share-addon redis   # reuse prod redis, fresh DB
+  kuso environment create tickero qa --no-shared-keys           # no production shared secrets`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
@@ -178,7 +180,7 @@ func waitEnvGroup(project, name string, body []byte) ([]byte, error) {
 		case op.State == "failed":
 			return nil, fmt.Errorf("%s", op.Error)
 		case time.Now().After(deadline):
-			return nil, fmt.Errorf("the %s is still running on the server; follow it with 'kuso env-group get %s %s -o json'", op.Kind, project, name)
+			return nil, fmt.Errorf("the %s is still running on the server; follow it with 'kuso environment get %s %s -o json'", op.Kind, project, name)
 		}
 		fmt.Fprintf(os.Stderr, "%s of %s/%s: %d of %d services\n", op.Kind, project, name, op.Done, op.Total)
 		resp, err := api.GetEnvGroup(project, name)
@@ -210,15 +212,16 @@ func envGroupCreateMsg(project, name string, body []byte) (string, error) {
 		}
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "env-group %s/%s created (addons default to fresh; --share-addon to reuse prod)\n", project, name)
+	fmt.Fprintf(&b, "environment %s/%s created with its own databases (--share-addon reuses production's)\n", project, name)
+	fmt.Fprintf(&b, "it runs production's current image; build it from a branch with: kuso environment set-branch %s %s <service> <branch>, then kuso build trigger %s <service> --env %s --follow\n", project, name, project, name)
 	if len(resp.RewrittenEnvVars) > 0 {
-		b.WriteString("env vars retargeted at this group's clones:\n")
+		b.WriteString("variables pointed at this environment's services instead of production's:\n")
 		for _, k := range resp.RewrittenEnvVars {
 			fmt.Fprintf(&b, "  %s\n", k)
 		}
 	}
 	if len(resp.Warnings) > 0 {
-		b.WriteString("WARNING: this group still reads production values or hosts; review them:\n")
+		b.WriteString("WARNING: this environment still reads production values or hosts; review them:\n")
 		for _, w := range resp.Warnings {
 			fmt.Fprintf(&b, "  %s\n", w)
 		}
@@ -229,40 +232,44 @@ func envGroupCreateMsg(project, name string, body []byte) (string, error) {
 var envGroupDeleteCmd = &cobra.Command{
 	Use:     "delete <project> <name>",
 	Aliases: []string{"rm"},
-	Short:   "Delete an env group (production cannot be deleted)",
+	Short:   "Delete an environment from every service (production cannot be deleted)",
 	Args:    cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
-		if err := confirmDestructive(envGroupDeleteYes,
-			fmt.Sprintf("Delete env-group %s/%s (tears down its services' envs + fresh addons)?", args[0], args[1])); err != nil {
-			return err
-		}
-		resp, err := api.DeleteEnvGroup(args[0], args[1])
-		if err := checkRespErr(resp, err); err != nil {
-			return fmt.Errorf("delete env-group: %w", err)
-		}
-		if resp.StatusCode() == http.StatusAccepted {
-			if _, err := waitEnvGroup(args[0], args[1], resp.Body()); err != nil {
-				return fmt.Errorf("delete env-group: %w", err)
-			}
-		}
-		fmt.Printf("env-group %s/%s deleted\n", args[0], args[1])
-		return nil
+		return deleteEnvGroup(args[0], args[1], envGroupDeleteYes)
 	},
+}
+
+func deleteEnvGroup(project, name string, yes bool) error {
+	if err := confirmDestructive(yes,
+		fmt.Sprintf("Delete environment %s/%s from every service, with the databases made for it?", project, name)); err != nil {
+		return err
+	}
+	resp, err := api.DeleteEnvGroup(project, name)
+	if err := checkRespErr(resp, err); err != nil {
+		return fmt.Errorf("delete environment: %w", err)
+	}
+	if resp.StatusCode() == http.StatusAccepted {
+		if _, err := waitEnvGroup(project, name, resp.Body()); err != nil {
+			return fmt.Errorf("delete environment: %w", err)
+		}
+	}
+	fmt.Printf("environment %s/%s deleted\n", project, name)
+	return nil
 }
 
 var envGroupSetBranchCmd = &cobra.Command{
 	Use:   "set-branch <project> <group> <service> <branch>",
-	Short: "Point one service in a non-production env group at a different branch",
-	Long: `Change the git branch one service tracks inside a non-production env
-group (e.g. try a feature branch of api in staging while the other services
-stay on theirs). Production is not env-scoped: change its branch with
-'kuso service set <project> <service> --branch'. The new branch deploys on its next
-build; trigger one with 'kuso build trigger <project> <service>-<group>'.`,
-	Example: `  kuso env-group set-branch shop staging api feat/new-checkout
-  kuso env-group set-branch shop qa web main`,
+	Short: "Build one service of an environment from another branch",
+	Long: `Change the git branch one service builds from in an environment other
+than production (try a feature branch of api in staging while the other
+services stay on theirs). For production use
+'kuso service set <project> <service> --branch'. The new branch deploys on the
+next build: kuso build trigger <project> <service> --env <environment> --follow`,
+	Example: `  kuso environment set-branch shop staging api feat/new-checkout
+  kuso environment set-branch shop qa web main`,
 	Args: cobra.ExactArgs(4),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
@@ -275,7 +282,7 @@ build; trigger one with 'kuso build trigger <project> <service>-<group>'.`,
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("set branch: %w", err)
 		}
-		fmt.Printf("%s/%s in env-group %s now tracks branch %s\n", project, service, group, branch)
+		fmt.Printf("%s/%s (%s) now builds from branch %s; deploy it with: kuso build trigger %s %s --env %s --follow\n", project, service, group, branch, project, service, group)
 		return nil
 	},
 }

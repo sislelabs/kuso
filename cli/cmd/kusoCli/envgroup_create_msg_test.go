@@ -15,8 +15,8 @@ func TestEnvGroupCreateMsg_ShowsRewritesAndWarnings(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"env-group e2e/qa created",
-		"retargeted at this group's clones:\n  web-qa: API_BASE",
+		"environment e2e/qa created",
+		"instead of production's:\n  web-qa: API_BASE",
 		"WARNING",
 		"  web-qa: CDN still points at cdn.e2e.example.com",
 	} {
@@ -29,7 +29,7 @@ func TestEnvGroupCreateMsg_ShowsRewritesAndWarnings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(plain, "WARNING") || strings.Contains(plain, "retargeted") {
+	if strings.Contains(plain, "WARNING") || strings.Contains(plain, "instead of production") {
 		t.Errorf("nothing rewritten/warned, yet: %q", plain)
 	}
 }

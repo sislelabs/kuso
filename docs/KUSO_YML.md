@@ -234,7 +234,7 @@ environments:
           DATABASE_URL: ${{ db.DATABASE_URL }}   # staging's copy of db
 ```
 
-An environment that doesn't exist is created the way `kuso env-group create` does it: a copy of every service and, unless `addons` says `shared`, an empty copy of every addon. An external addon can't be copied, so it has to be `shared`.
+An environment that doesn't exist is created the way `kuso environment create` does it: a copy of every service and, unless `addons` says `shared`, an empty copy of every addon. An external addon can't be copied, so it has to be `shared`.
 
 In such an environment `web` is a service of its own, `web-staging`. Commands given `web --env staging` reach it; changes to `web` itself (variables, files, crons, scale) do not.
 

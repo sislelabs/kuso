@@ -48,7 +48,7 @@ Details are in `references/`, next to this file. Open the one that matches and s
 ## Rules
 
 1. **Look before you change**: `kuso status <p>`, `kuso build why`, `kuso service crash|events`. Say what you will change on production before doing it.
-2. **Staging is `--env staging`, everywhere.** Without `--env`, `kuso env set` reaches every environment except a copy made by kuso.yml or `env-group` (`references/create.md`). Builds take `--env` too.
+2. **Staging is `--env staging`, everywhere.** Without `--env`, `kuso env set` reaches every environment except one made by kuso.yml or `kuso environment create` (`references/create.md`). Every command that takes a service takes `--env`.
 3. **Read data with `kuso db sql`, change it with a migration** (release hook, or `kuso run`). `kuso run` uses production's real secrets unless you pass `--env`.
 4. **Never paste a credential into a command.** Use stdin (`secret set … -`, `login --token -`, `login --password-stdin`, `registry login --password-stdin`). Addon credentials are already in the pod's environment.
 5. **`--purge-data`, `prune: true`, `db row`, restores and deletes are irreversible or close to it.** Only when the user asked for that, by name. Run `kuso apply --dry-run` before every `kuso apply` and read each delete line.
