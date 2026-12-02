@@ -41,3 +41,25 @@ func TestPreviewReview_GetByToken_EmptyServicesIsArray(t *testing.T) {
 		t.Fatalf("services not an empty array: %s", rec.Body.String())
 	}
 }
+
+// The caps cut by bytes; a cut through a rune left invalid UTF-8 that
+// Postgres refuses, so the decision answered 500.
+func TestPreviewReview_DecisionCapsKeepUTF8(t *testing.T) {
+	d := openHandlerTestDB(t)
+	ctx := context.Background()
+	if _, err := d.ExecContext(ctx, `TRUNCATE TABLE "PreviewReview" RESTART IDENTITY CASCADE`); err != nil {
+		t.Fatal(err)
+	}
+	rev, err := d.CreatePreviewReview(ctx, db.PreviewReview{Project: "p1", PRNumber: 4, PRTitle: "x", HeadRef: "feat", BaseRef: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := chi.NewRouter()
+	(&httphandlers.PreviewReviewHandler{DB: d}).Mount(r)
+	body := `{"decision":"approved","comment":"` + strings.Repeat("a", 4095) + `é","reviewer":"` + strings.Repeat("b", 253) + `é"}`
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/reviews/"+rev.Token+"/decision", strings.NewReader(body)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+}

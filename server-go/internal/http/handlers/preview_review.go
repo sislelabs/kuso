@@ -211,10 +211,10 @@ func (h *PreviewReviewHandler) PostDecision(w http.ResponseWriter, r *http.Reque
 	)
 	comment := body.Comment
 	if len(comment) > maxComment {
-		comment = comment[:maxComment]
+		comment = strings.ToValidUTF8(comment[:maxComment], "")
 	}
 	if len(reviewer) > maxReviewer {
-		reviewer = reviewer[:maxReviewer]
+		reviewer = strings.ToValidUTF8(reviewer[:maxReviewer], "")
 	}
 	if err := h.DB.SetPreviewReviewDecision(ctx, token, body.Decision, comment, reviewer); err != nil {
 		switch {

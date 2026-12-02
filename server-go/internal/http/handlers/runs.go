@@ -222,7 +222,7 @@ func (h *RunsHandler) Create(w http.ResponseWriter, r *http.Request) {
 		// of long-since-GC'd Job pods.
 		cmd := redactRunCommand(strings.Join(req.Command, " "))
 		if len(cmd) > 512 {
-			cmd = cmd[:512] + "…"
+			cmd = strings.ToValidUTF8(cmd[:512], "") + "…"
 		}
 		h.Audit.Log(ctx, audit.Entry{
 			User:     auditUser(ctx),

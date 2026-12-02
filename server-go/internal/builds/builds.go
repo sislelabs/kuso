@@ -2798,7 +2798,7 @@ func extractFailureReason(logs string) string {
 		if m := re.FindString(logs); m != "" {
 			m = strings.TrimSpace(m)
 			if len(m) > 256 {
-				m = m[:256]
+				m = strings.ToValidUTF8(m[:256], "")
 			}
 			return m
 		}
