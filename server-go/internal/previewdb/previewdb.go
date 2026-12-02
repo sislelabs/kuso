@@ -1029,7 +1029,9 @@ func buildSeedJob(ns, project, sourceFQN, cloneFQN string, ownerUID types.UID, n
 							envFromSecret("DST_USER", addons.ConnSecretName(cloneFQN), "POSTGRES_USER"),
 							envFromSecret("DST_DB", addons.ConnSecretName(cloneFQN), "POSTGRES_DB"),
 							envFromSecret("DST_PASSWORD", addons.ConnSecretName(cloneFQN), "POSTGRES_PASSWORD"),
-							// Only appRole clones have the admin Secret.
+							// Only appRole addons have the admin Secret.
+							envFromSecretOptional("SRC_ADMIN_USER", sourceFQN+"-admin", "ADMIN_USER"),
+							envFromSecretOptional("SRC_ADMIN_PASSWORD", sourceFQN+"-admin", "ADMIN_PASSWORD"),
 							envFromSecretOptional("DST_ADMIN_USER", cloneFQN+"-admin", "ADMIN_USER"),
 							envFromSecretOptional("DST_ADMIN_PASSWORD", cloneFQN+"-admin", "ADMIN_PASSWORD"),
 						},

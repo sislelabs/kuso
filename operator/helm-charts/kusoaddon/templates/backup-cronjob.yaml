@@ -266,7 +266,15 @@ spec:
                 # was wrong and caused all backups to fail with DNS
                 # resolution errors.
                 - { name: POSTGRES_HOST, value: {{ printf "%s%s" (include "kusoaddon.fullname" .) (ternary "-rw" "" (eq (toString .Values.ha) "true")) | quote }} }
+                {{- if and .Values.appRole (not .Values.ha) }}
+                # appRole: the conn role is no superuser, and a table it owns
+                # with FORCE ROW LEVEL SECURITY makes pg_dump fail as that
+                # role. Dump as the superuser in <name>-admin.
+                - { name: POSTGRES_USER, valueFrom: { secretKeyRef: { name: {{ printf "%s-admin" (include "kusoaddon.fullname" .) | quote }}, key: ADMIN_USER } } }
+                - { name: POSTGRES_PASSWORD, valueFrom: { secretKeyRef: { name: {{ printf "%s-admin" (include "kusoaddon.fullname" .) | quote }}, key: ADMIN_PASSWORD } } }
+                {{- else }}
                 - { name: POSTGRES_USER, value: "kuso" }
+                {{- end }}
                 # Database name MUST match what postgres.yaml created
                 # (which falls back to .Values.project, not "kuso"),
                 # otherwise pg_dump fails with `database "kuso" does
@@ -275,11 +283,13 @@ spec:
                 #   .Values.database → .Values.project → "kuso"
                 - { name: POSTGRES_DB,   value: {{ .Values.database | default .Values.project | default "kuso" | quote }} }
                 - { name: RETENTION_DAYS, value: {{ include "kusoaddon.backupRetentionDays" . | quote }} }
+                {{- if not (and .Values.appRole (not .Values.ha)) }}
                 - name: POSTGRES_PASSWORD
                   valueFrom:
                     secretKeyRef:
                       name: {{ printf "%s-conn" (include "kusoaddon.fullname" .) | quote }}
                       key: POSTGRES_PASSWORD
+                {{- end }}
                 # S3 credentials: cluster-wide Secret managed by the
                 # kuso server's settings page.
                 # S3 creds are optional:true so the CronJob installs and
