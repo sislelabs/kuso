@@ -611,7 +611,7 @@ func (s *Service) writeEnvsPass(ctx context.Context, ns, project, service string
 				env.Spec.PlatformAPIEgress = svc.Spec.PlatformAPIEgress
 			}
 			if changed.Stopped {
-				env.Spec.Stopped = svc.Spec.Stopped
+				env.Spec.Stopped = svc.Spec.Stopped || kube.InBin(env.Annotations)
 			}
 			if changed.Sleep {
 				env.Spec.Sleep = envSleepFrom(svc.Spec.Sleep)

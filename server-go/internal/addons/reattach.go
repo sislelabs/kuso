@@ -295,6 +295,8 @@ func (s *Service) Reattach(ctx context.Context, project, name string, req Reatta
 		return nil, fmt.Errorf("%w: the kept data is a %s addon's, not %s", ErrInvalid, spec.Kind, firstNonEmpty(req.Kind, kind))
 	}
 	spec.Project = project
+	// Deleted from the recycle bin, where it was stopped.
+	spec.Stopped = false
 	// Public addresses may have been taken since, and an old image pin may
 	// be gone from the registry.
 	spec.PublicTCP, spec.WebUI = nil, nil

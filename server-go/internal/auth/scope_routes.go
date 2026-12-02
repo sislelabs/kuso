@@ -41,6 +41,15 @@ var scopedRoutes = map[string]Access{
 	"GET /api/errors/summary":   AccessRead,
 	"GET /api/uptime":           AccessRead,
 	"GET /api/vulns":            AccessRead,
+	// Filtered by CallerProjectRole: a project's entries need a role in it.
+	"GET /api/trash": AccessRead,
+	// The caller's own requests and those of projects they administer;
+	// deciding checks the admin role of the request's project, and
+	// approving replays the request with this same token.
+	"GET /api/change-requests":               AccessRead,
+	"GET /api/change-requests/{id}":          AccessRead,
+	"POST /api/change-requests/{id}/approve": AccessFull,
+	"POST /api/change-requests/{id}/reject":  AccessFull,
 	// The env's own project decides (requireEnvAccessAnyNS).
 	"GET /api/kubernetes/envs/{env}/metrics":    AccessRead,
 	"GET /api/kubernetes/envs/{env}/timeseries": AccessRead,
@@ -232,9 +241,13 @@ var scopedRoutes = map[string]Access{
 	"POST /api/projects/{project}/services/{service}/vulns/ignores":                  AccessFull,
 	"DELETE /api/projects/{project}/services/{service}/vulns/ignores/{id}":           AccessFull,
 
-	"POST /api/projects/{project}/addons":                               AccessFull,
-	"PATCH /api/projects/{project}/addons/{addon}":                      AccessFull,
-	"GET /api/projects/{project}/retained-addons":                       AccessFull,
+	"POST /api/projects/{project}/addons":          AccessFull,
+	"PATCH /api/projects/{project}/addons/{addon}": AccessFull,
+	"GET /api/projects/{project}/retained-addons":  AccessFull,
+	// The recycle bin: the handlers check the role and the production rule.
+	"GET /api/projects/{project}/trash":                                 AccessRead,
+	"POST /api/projects/{project}/trash/{id}/restore":                   AccessFull,
+	"DELETE /api/projects/{project}/trash/{id}":                         AccessFull,
 	"POST /api/projects/{project}/addons/{addon}/reattach":              AccessFull,
 	"DELETE /api/projects/{project}/addons/{addon}":                     AccessFull,
 	"PUT /api/projects/{project}/addons/{addon}/placement":              AccessFull,

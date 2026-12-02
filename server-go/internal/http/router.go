@@ -58,6 +58,7 @@ import (
 	"kuso/server/internal/spa"
 	"kuso/server/internal/spec"
 	"kuso/server/internal/status"
+	"kuso/server/internal/trash"
 	"kuso/server/internal/updater"
 	"kuso/server/internal/uptime"
 	"kuso/server/internal/version"
@@ -124,11 +125,16 @@ type Deps struct {
 	// nil the version endpoint reports the running version with update
 	// checks off, and the update routes answer 503.
 	Updater *updater.Service
-	Logger  *slog.Logger
+	// Trash is the recycle bin deletes go to. Optional: nil gets one that
+	// is off (deletes act at once) but still lists, restores and purges.
+	Trash  *trash.Service
+	Logger *slog.Logger
 	// BaseCtx is the server's lifecycle context. Background work
 	// kicked off from request handlers (webhook dispatch, preview-DB
 	// seeds) derives from this so graceful shutdown cancels them.
 	BaseCtx context.Context
+
+	changeRequests *httphandlers.ChangeRequests
 }
 
 // GithubDeps bundles the optional GitHub-app surface. Nil when the App
@@ -468,6 +474,12 @@ func NewRouter(d Deps) http.Handler {
 	// still one block with conditional gates per handler — collapsing
 	// still one block with conditional gates per handler — collapsing
 	// further requires per-handler Module constructors (deferred).
+	if d.Trash == nil && d.DB != nil {
+		d.Trash = &trash.Service{DB: d.DB, Kube: d.Kube, Namespace: d.Namespace, Projects: d.Projects, Addons: d.Addons, Logger: d.Logger}
+	}
+	if d.DB != nil {
+		d.changeRequests = &httphandlers.ChangeRequests{DB: d.DB, Kube: d.Kube, Namespace: d.Namespace, Audit: d.Audit, Notify: d.Notify, Logger: d.Logger, Replay: r}
+	}
 	apiSpec := &openAPI{routes: r}
 	apiSpec.mounted(func() { mountAuthenticatedRoutes(r, d, authH, ghHandler, bootstrapH, apiSpec) })
 
@@ -516,13 +528,23 @@ func mountAuthenticatedRoutes(
 		r.Use(cookieCSRFMiddleware)
 		r.Use(httphandlers.RefuseConsoleOriginatedAPI)
 		r.Use(d.Issuer.Middleware())
+		if d.changeRequests != nil {
+			r.Use(d.changeRequests.Propose)
+		}
 		r.Use(auditWrites(d.Audit))
-		gate := &httphandlers.ProductionGate{Kube: d.Kube, Namespace: d.Namespace, Secrets: d.Secrets}
+		gate := &httphandlers.ProductionGate{Kube: d.Kube, Namespace: d.Namespace, Secrets: d.Secrets, Bin: d.Trash}
 		if d.Projects != nil {
 			gate.Production = d.Projects.ProductionAddons
 		}
 		r.Use(judgeWrites(d.DB, gate.Production))
 		r.Use(gate.Middleware)
+		r.Use((&httphandlers.BinGuard{Kube: d.Kube, Namespace: d.Namespace}).Middleware)
+		if d.changeRequests != nil {
+			d.changeRequests.Mount(r)
+		}
+		if d.Trash != nil {
+			(&httphandlers.TrashHandler{Bin: d.Trash, DB: d.DB, Kube: d.Kube, Namespace: d.Namespace, Audit: d.Audit, Logger: d.Logger}).Mount(r)
+		}
 		r.Get("/api/auth/session", authH.Session)
 		r.Post("/api/ws/ticket", httphandlers.WSTicket(d.Issuer))
 		r.With(httphandlers.RequireNotPending(d.DB)).Get("/api/openapi.json", apiSpec.ServeHTTP)
@@ -542,6 +564,7 @@ func mountAuthenticatedRoutes(
 				DB:         d.DB,
 				Audit:      d.Audit,
 				Usage:      d.UsageHistory,
+				Bin:        d.Trash,
 			}
 			// Only wire the addon reverter when the addon service exists —
 			// assigning a nil *addons.Service to the interface would make
@@ -728,7 +751,7 @@ func mountAuthenticatedRoutes(
 			(&httphandlers.BuildkitTLSHandler{Store: d.Builds.BuildkitTLS, Audit: d.Audit, Logger: d.Logger}).Mount(r)
 		}
 		if d.Addons != nil {
-			addonsH := &httphandlers.AddonsHandler{Svc: d.Addons, DB: d.DB, Audit: d.Audit, Logger: d.Logger, Upgrade: d.Upgrade}
+			addonsH := &httphandlers.AddonsHandler{Svc: d.Addons, DB: d.DB, Audit: d.Audit, Logger: d.Logger, Upgrade: d.Upgrade, Bin: d.Trash}
 			if d.Projects != nil {
 				addonsH.Production = d.Projects.ProductionAddons
 			}

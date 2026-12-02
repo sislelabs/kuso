@@ -16,6 +16,7 @@ import (
 	"kuso/server/internal/kube"
 	"kuso/server/internal/projects"
 	"kuso/server/internal/secrets"
+	"kuso/server/internal/trash"
 )
 
 // ProductionGate applies the production rule (auth/production.go) to the
@@ -30,6 +31,8 @@ type ProductionGate struct {
 	Secrets   *secrets.Service
 	// Production is projects.Service.ProductionAddons.
 	Production func(ctx context.Context, project string) (map[string]bool, error)
+	// Bin resolves the recycle bin's items for its restore and purge.
+	Bin *trash.Service
 }
 
 type envTargets = func(context.Context) ([]string, error)
@@ -47,6 +50,8 @@ var editorTargets = func() map[string]func(g *ProductionGate, r *http.Request) e
 		"DELETE /api/projects/{project}/envs/{env}":                                 (*ProductionGate).envCR,
 		"DELETE /api/projects/{project}/env-groups/{name}":                          (*ProductionGate).group,
 		"PATCH /api/projects/{project}/env-groups/{name}/services/{service}/branch": (*ProductionGate).group,
+		"POST /api/projects/{project}/trash/{id}/restore":                           (*ProductionGate).binItem,
+		"DELETE /api/projects/{project}/trash/{id}":                                 (*ProductionGate).binItem,
 	}
 	for _, r := range []string{
 		"DELETE " + svc, "POST " + svc + "/rename", "POST " + svc + "/stop", "POST " + svc + "/start",
@@ -155,6 +160,30 @@ func (g *ProductionGate) withAddons(project string, targets envTargets) envTarge
 	}
 }
 
+// binItem is what restoring or purging a recycle bin item acts on: what
+// deleting its object did. A whole project is production's.
+func (g *ProductionGate) binItem(r *http.Request) envTargets {
+	project, ref := chi.URLParam(r, "project"), chi.URLParam(r, "id")
+	return func(ctx context.Context) ([]string, error) {
+		if g.Bin == nil {
+			return nil, errors.New("no recycle bin")
+		}
+		it, err := lookupBinItem(ctx, g.Bin, project, ref)
+		if err != nil {
+			return nil, err
+		}
+		switch it.Kind {
+		case trash.KindService:
+			return serviceTargets(g.Kube, g.Namespace, project, it.Name)(ctx)
+		case trash.KindEnvironment:
+			return g.withAddons(project, envCRTarget(g.Kube, g.Namespace, project, it.Name))(ctx)
+		case trash.KindAddon:
+			return addonWriteTargets(g.Kube, g.Namespace, g.Production, project, it.Name)(ctx)
+		}
+		return []string{"production"}, nil
+	}
+}
+
 func (g *ProductionGate) secretKey(r *http.Request) envTargets {
 	return func(ctx context.Context) ([]string, error) {
 		if g.Secrets == nil {
@@ -247,7 +276,7 @@ func requireNonProduction(ctx context.Context, w http.ResponseWriter, project st
 
 func targetNotFound(err error) bool {
 	return errors.Is(err, kube.ErrEnvNotFound) || errors.Is(err, kube.ErrNotOwned) || errors.Is(err, crons.ErrNotFound) ||
-		errors.Is(err, secrets.ErrNotFound) || apierrors.IsNotFound(err)
+		errors.Is(err, secrets.ErrNotFound) || errors.Is(err, trash.ErrNotFound) || apierrors.IsNotFound(err)
 }
 
 // ProductionAccessCode is the error code of a 403 from the production rule.

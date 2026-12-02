@@ -1,0 +1,245 @@
+package handlers
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"kuso/server/internal/audit"
+	"kuso/server/internal/auth"
+	"kuso/server/internal/db"
+	"kuso/server/internal/kube"
+	"kuso/server/internal/projects"
+	"kuso/server/internal/trash"
+)
+
+// BinItem is a recycle bin entry as the API shows it.
+type BinItem struct {
+	db.TrashItem
+	// Restore is the command that brings it back.
+	Restore string `json:"restore"`
+}
+
+func binItem(it db.TrashItem) BinItem {
+	return BinItem{TrashItem: it, Restore: fmt.Sprintf("kuso trash restore %s %s/%s", it.Project, it.Kind, it.Name)}
+}
+
+// TrashHandler serves the recycle bin.
+type TrashHandler struct {
+	Bin       *trash.Service
+	DB        *db.DB
+	Kube      *kube.Client
+	Namespace string
+	Audit     *audit.Service
+	Logger    *slog.Logger
+}
+
+// Mount registers the bin routes.
+func (h *TrashHandler) Mount(r chi.Router) {
+	r.Get("/api/trash", h.ListAll)
+	r.Get("/api/projects/{project}/trash", h.List)
+	r.Post("/api/projects/{project}/trash/{id}/restore", h.Restore)
+	r.Delete("/api/projects/{project}/trash/{id}", h.Purge)
+}
+
+// ListAll lists the bin of every project the caller can see.
+func (h *TrashHandler) ListAll(w http.ResponseWriter, r *http.Request) {
+	items, err := h.Bin.List(r.Context(), "")
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "list the recycle bin: "+err.Error())
+		return
+	}
+	out := []BinItem{}
+	for _, it := range items {
+		if callerRoleIn(r.Context(), h.DB, it.Project) != "" {
+			out = append(out, binItem(it))
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// List lists one project's bin.
+func (h *TrashHandler) List(w http.ResponseWriter, r *http.Request) {
+	project := chi.URLParam(r, "project")
+	if !requireProjectAccess(r.Context(), w, h.DB, project, db.ProjectRoleViewer) {
+		return
+	}
+	items, err := h.Bin.List(r.Context(), project)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "list the recycle bin: "+err.Error())
+		return
+	}
+	out := make([]BinItem, 0, len(items))
+	for _, it := range items {
+		out = append(out, binItem(it))
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// item resolves {id}, which may also be "<kind>/<name>" or "<kind>:<name>".
+func (h *TrashHandler) item(ctx context.Context, w http.ResponseWriter, project string) (*db.TrashItem, bool) {
+	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
+		return nil, false
+	}
+	it, err := lookupBinItem(ctx, h.Bin, project, chi.URLParamFromCtx(ctx, "id"))
+	if err != nil {
+		binFail(w, err)
+		return nil, false
+	}
+	// Bringing back or ending a whole project is the project admin's, as
+	// its delete is.
+	if (it.Kind == trash.KindProject || it.PurgeData) && !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleAdmin) {
+		return nil, false
+	}
+	return it, true
+}
+
+func lookupBinItem(ctx context.Context, bin *trash.Service, project, ref string) (*db.TrashItem, error) {
+	if kind, name, ok := cutRef(ref); ok {
+		items, err := bin.List(ctx, project)
+		if err != nil {
+			return nil, err
+		}
+		for i := range items {
+			if items[i].Kind == kind && (items[i].Name == name || kind == trash.KindProject && name == project) {
+				return &items[i], nil
+			}
+		}
+		return nil, fmt.Errorf("%w: no %s %s in the bin of %s", trash.ErrNotFound, kind, name, project)
+	}
+	return bin.Get(ctx, project, ref)
+}
+
+func cutRef(ref string) (kind, name string, ok bool) {
+	for _, sep := range []string{"/", ":"} {
+		for _, k := range []string{trash.KindService, trash.KindEnvironment, trash.KindAddon, trash.KindProject} {
+			if p := k + sep; len(ref) > len(p) && ref[:len(p)] == p {
+				return k, ref[len(p):], true
+			}
+		}
+	}
+	return "", "", false
+}
+
+// Restore brings an item back as it was before the delete.
+func (h *TrashHandler) Restore(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), time.Minute)
+	defer cancel()
+	project := chi.URLParam(r, "project")
+	it, ok := h.item(ctx, w, project)
+	if !ok {
+		return
+	}
+	if _, err := h.Bin.Restore(ctx, project, it.ID); err != nil {
+		binFail(w, err)
+		return
+	}
+	h.audit(ctx, it, "trash.restore", "warn", fmt.Sprintf("restored %s %s from the recycle bin", it.Kind, it.Name))
+	writeJSON(w, http.StatusOK, binItem(*it))
+}
+
+// Purge deletes an item for good now.
+func (h *TrashHandler) Purge(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), projectDeleteBudget)
+	defer cancel()
+	project := chi.URLParam(r, "project")
+	it, ok := h.item(ctx, w, project)
+	if !ok {
+		return
+	}
+	if r.URL.Query().Get("confirm") != it.Name {
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("purging deletes %s %s for good: set ?confirm=%s to go on", it.Kind, it.Name, it.Name))
+		return
+	}
+	if err := h.Bin.Purge(ctx, it); err != nil {
+		binFail(w, err)
+		return
+	}
+	msg := fmt.Sprintf("purged %s %s from the recycle bin", it.Kind, it.Name)
+	if it.PurgeData {
+		msg += " with its data"
+	}
+	h.audit(ctx, it, "trash.purge", "critical", msg)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *TrashHandler) audit(ctx context.Context, it *db.TrashItem, action, sev, msg string) {
+	if h.Audit == nil {
+		return
+	}
+	e := audit.Entry{User: auditUser(ctx), Severity: sev, Action: action, Pipeline: it.Project, Resource: "kuso" + it.Kind, Message: msg}
+	if it.Kind != trash.KindProject {
+		e.App = it.Name
+	}
+	h.Audit.Log(ctx, e)
+}
+
+// callerRoleIn is the caller's role in project: admin for an instance
+// admin, "" for none.
+func callerRoleIn(ctx context.Context, d *db.DB, project string) db.ProjectRole {
+	claims, ok := auth.ClaimsFromContext(ctx)
+	switch {
+	case !ok:
+		return ""
+	case auth.CallerIsInstanceAdmin(claims):
+		return db.ProjectRoleAdmin
+	case d == nil:
+		return ""
+	}
+	tenancy, err := d.ListUserTenancyCached(ctx, claims.UserID)
+	if err != nil {
+		return ""
+	}
+	return auth.CallerProjectRole(claims, tenancy, project)
+}
+
+func binFail(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, trash.ErrNotFound), errors.Is(err, projects.ErrNotFound):
+		writeErr(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, trash.ErrInBin), errors.Is(err, projects.ErrConflict):
+		writeErr(w, http.StatusConflict, err.Error())
+	case errors.Is(err, projects.ErrInvalid):
+		writeErr(w, http.StatusBadRequest, err.Error())
+	default:
+		writeErr(w, http.StatusInternalServerError, err.Error())
+	}
+}
+
+// moveToBin is a delete that keeps what it deletes in the recycle bin. It
+// answers and returns true when it did; false means the caller deletes
+// right away, as before the bin: the bin is off, ?now=true asked for it,
+// or the object is never kept (a pull request's preview).
+func moveToBin(ctx context.Context, w http.ResponseWriter, r *http.Request, bin *trash.Service, a *audit.Service, kind, project, name string, purgeData bool) bool {
+	if !bin.Enabled() || r.URL.Query().Get("now") == "true" {
+		return false
+	}
+	it, err := bin.Put(ctx, kind, project, name, auditUser(ctx), purgeData)
+	if errors.Is(err, trash.ErrNotKept) {
+		return false
+	}
+	if err != nil {
+		binFail(w, err)
+		return true
+	}
+	if a != nil {
+		e := audit.Entry{User: auditUser(ctx), Severity: "warn", Action: kind + ".delete", Pipeline: project, Resource: "kuso" + kind,
+			Message: fmt.Sprintf("moved %s %s to the recycle bin until %s", kind, it.Name, it.PurgeAt.Format(time.RFC3339))}
+		if kind != trash.KindProject {
+			e.App = it.Name
+		}
+		a.Log(ctx, e)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"inBin": true,
+		"item":  binItem(*it),
+		"message": fmt.Sprintf("%s %s is in the recycle bin until %s. Restore it with: kuso trash restore %s %s/%s",
+			kind, it.Name, it.PurgeAt.Format(time.RFC3339), project, kind, it.Name),
+	})
+	return true
+}

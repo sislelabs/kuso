@@ -53,6 +53,7 @@ func (w *refusalWriter) WriteHeader(code int) {
 	if ref := w.caller.Refused(); ref != nil {
 		w.replaced = true
 		w.Header().Del("Content-Length")
+		w.Header().Set(httphandlers.RefusedMidwayHeader, "1")
 		code := httperr.Code(http.StatusForbidden)
 		if ref.Production != nil {
 			code = httphandlers.ProductionAccessCode

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -33,6 +34,7 @@ import (
 	"kuso/server/internal/podusage"
 	"kuso/server/internal/projects"
 	"kuso/server/internal/spec"
+	"kuso/server/internal/trash"
 )
 
 // apiv1CreateToDomain narrows the shared wire DTO down to the
@@ -258,6 +260,9 @@ type ProjectsHandler struct {
 	// revisions revert path for kind=addon). Optional — when nil,
 	// addon revert returns 501. Satisfied by *addons.Service.
 	AddonReverter AddonReverter
+	// Bin keeps deleted services, environments and projects for a while.
+	// Nil or off deletes right away.
+	Bin *trash.Service
 	// FirstBuildTrigger kicks the initial build for a newly created
 	// repo-backed service. Optional — when nil, service creation
 	// behaves as before (the service waits for the next git push).
@@ -734,6 +739,7 @@ func (h *ProjectsHandler) Describe(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, "describe project", err)
 		return
 	}
+	describeNotInBin(out)
 	// The rollup embeds full Service + Environment CRs, both carrying
 	// env-var VALUES. Mask them for callers who can't read secrets — the
 	// same admin-only gate GetService/GetEnv enforce.
@@ -964,6 +970,7 @@ func (h *ProjectsHandler) summaryItem(ctx context.Context, proj *kube.KusoProjec
 			Metrics: projectMetricsResponse{Project: name},
 		}, false
 	}
+	describeNotInBin(d)
 	// Managed-secret keys join the env-var names the palette searches.
 	// Values are never serialized here, so there is nothing to mask;
 	// repo URLs still lose their credentials.
@@ -1203,6 +1210,9 @@ func (h *ProjectsHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	// through so the DB cleanup below runs (a stale grant would re-attach
 	// to a project reborn under this name) and report them as warnings.
 	var warnings []string
+	if moveToBin(ctx, w, r, h.Bin, h.Audit, trash.KindProject, project, "", opts.PurgeData) {
+		return
+	}
 	if err := h.Svc.DeleteWithOptions(ctx, project, opts); err != nil {
 		if !errors.Is(err, projects.ErrCleanupOrphans) {
 			h.fail(w, "delete project", err)
@@ -1223,27 +1233,7 @@ func (h *ProjectsHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	if h.DB != nil {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		if n, gerr := h.DB.RemoveProjectGrantsForProject(ctx, project); gerr != nil {
-			h.Logger.Error("delete project: removing grants failed — stale rows will re-attach to a reborn project name",
-				"project", project, "err", gerr)
-		} else if n > 0 {
-			h.Logger.Info("delete project: removed grants", "project", project, "count", n)
-		}
-		if merr := h.DB.ClearProjectNotificationMute(ctx, project); merr != nil {
-			h.Logger.Error("delete project: clearing notification mute failed — a reborn project name starts muted",
-				"project", project, "err", merr)
-		}
-		// Alert rules, logs, error events, uptime state and build history
-		// are keyed by project name too; left behind, a reborn project
-		// inherits them.
-		if perr := errors.Join(
-			h.DB.PurgeProjectState(ctx, project),
-			h.DB.DeleteBuildRecordsForProject(ctx, project),
-			h.DB.DeleteBuildLogsForProject(ctx, project),
-		); perr != nil {
-			h.Logger.Error("delete project: purging project-scoped rows failed — a reborn project name inherits them",
-				"project", project, "err", perr)
-		}
+		_ = PurgeProjectRows(ctx, h.DB, h.Logger, project)
 	}
 	if h.Audit != nil {
 		// Project delete is the most destructive single op — it
@@ -1277,6 +1267,37 @@ func (h *ProjectsHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// PurgeProjectRows deletes what the database keeps about a deleted project.
+// Best-effort: each failure is logged, and the first returned.
+func PurgeProjectRows(ctx context.Context, d *db.DB, logger *slog.Logger, project string) error {
+	var first error
+	if n, gerr := d.RemoveProjectGrantsForProject(ctx, project); gerr != nil {
+		logger.Error("delete project: removing grants failed — stale rows will re-attach to a reborn project name",
+			"project", project, "err", gerr)
+		first = gerr
+	} else if n > 0 {
+		logger.Info("delete project: removed grants", "project", project, "count", n)
+	}
+	if merr := d.ClearProjectNotificationMute(ctx, project); merr != nil {
+		logger.Error("delete project: clearing notification mute failed — a reborn project name starts muted",
+			"project", project, "err", merr)
+		first = cmp.Or(first, merr)
+	}
+	// Alert rules, logs, error events, uptime state and build history
+	// are keyed by project name too; left behind, a reborn project
+	// inherits them.
+	if perr := errors.Join(
+		d.PurgeProjectState(ctx, project),
+		d.DeleteBuildRecordsForProject(ctx, project),
+		d.DeleteBuildLogsForProject(ctx, project),
+	); perr != nil {
+		logger.Error("delete project: purging project-scoped rows failed — a reborn project name inherits them",
+			"project", project, "err", perr)
+		first = cmp.Or(first, perr)
+	}
+	return first
+}
+
 func (h *ProjectsHandler) ListServices(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := projectCtx(r)
 	defer cancel()
@@ -1289,6 +1310,7 @@ func (h *ProjectsHandler) ListServices(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, "list services", err)
 		return
 	}
+	out = notInBin(out)
 	enrichServicesWithManagedSecretKeys(ctx, h.Svc, project, out)
 	maskServicesEnvIfNeeded(ctx, h.DB, project, out)
 	redactServicesRepoIfNeeded(ctx, h.DB, project, out)
@@ -1999,6 +2021,9 @@ func (h *ProjectsHandler) DeleteService(w http.ResponseWriter, r *http.Request) 
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
 		return
 	}
+	if moveToBin(ctx, w, r, h.Bin, h.Audit, trash.KindService, project, service, false) {
+		return
+	}
 	if err := h.Svc.DeleteService(ctx, project, service); err != nil {
 		h.fail(w, "delete service", err)
 		return
@@ -2510,6 +2535,7 @@ func (h *ProjectsHandler) ListEnvironments(w http.ResponseWriter, r *http.Reques
 		h.fail(w, "list envs", err)
 		return
 	}
+	out = notInBin(out)
 	enrichEnvsWithManagedSecretKeys(ctx, h.Svc, project, out)
 	maskEnvsIfNeeded(ctx, h.DB, project, out)
 	writeJSON(w, http.StatusOK, out)
@@ -2605,6 +2631,9 @@ func (h *ProjectsHandler) DeleteEnvironment(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	project, env := chi.URLParam(r, "project"), chi.URLParam(r, "env")
+	if moveToBin(ctx, w, r, h.Bin, h.Audit, trash.KindEnvironment, project, env, false) {
+		return
+	}
 	if err := h.Svc.DeleteEnvironment(ctx, project, env); err != nil {
 		h.fail(w, "delete env", err)
 		return
