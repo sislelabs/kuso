@@ -102,6 +102,16 @@ allowlist is per-source-IP, add the new node's IP to **all three**
 rules — it's easy to update 6443/10250 (TCP) and forget the 8472 (UDP)
 rule, which leaves exactly this half-broken state.
 
+## Clocks must agree
+
+Keep every node's clock synced (systemd-timesyncd or chrony; both Ubuntu and
+Debian enable one by default). kuso-server replicas on different nodes
+compare wall-clock stamps that each other wrote: addon operation locks
+expire by the writer's clock, and "the newer deploy wins" orders image
+deploys by when each was asked for. A node whose clock is off by N seconds
+shifts both by N seconds. Check with `timedatectl` (`System clock
+synchronized: yes`).
+
 ## Security model
 
 | Property                | Value                                                  |
