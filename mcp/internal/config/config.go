@@ -33,6 +33,10 @@ type Config struct {
 
 	// Transport carries the API calls. nil is the network.
 	Transport http.RoundTripper
+
+	// Stateless: no request carries a session, so the server can't ask the
+	// client anything back (no elicitation).
+	Stateless bool
 }
 
 // FromEnv resolves the kuso-mcp configuration. Environment variables win:

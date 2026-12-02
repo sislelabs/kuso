@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
 
@@ -173,10 +174,15 @@ func registerSetEnv(server *mcp.Server, client *kusoclient.Client) {
 				return nil, struct{}{}, errors.New("every envVars entry needs a name")
 			}
 		}
+		env := strings.TrimSpace(args.Env)
 		if !args.Confirm {
+			if env == "" && !client.ReadOnly() {
+				if err := previewServiceEnv(ctx, client, args); err != nil {
+					return nil, struct{}{}, err
+				}
+			}
 			return nil, struct{}{}, errors.New("confirm=true is required — set_env writes to the live service and triggers a rolling restart")
 		}
-		env := strings.TrimSpace(args.Env)
 		if env == "" {
 			return setServiceEnv(ctx, client, args)
 		}
@@ -267,4 +273,40 @@ func registerSetSecret(server *mcp.Server, client *kusoclient.Client) {
 			Content: []mcp.Content{&mcp.TextContent{Text: text}},
 		}, struct{}{}, nil
 	})
+}
+
+// previewServiceEnv asks the server what a service-level write would do.
+// The answer is the refusal: what it would change, or the server's reason
+// it would be refused. A server without the preview says nothing.
+func previewServiceEnv(ctx context.Context, client *kusoclient.Client, args setEnvArgs) error {
+	var p struct {
+		DryRun bool `json:"dryRun"`
+		Env    []struct {
+			Name   string `json:"name"`
+			Action string `json:"action"`
+		} `json:"env"`
+		RollsOut bool `json:"rollsOut"`
+	}
+	path := apiPath("api", "projects", args.Project, "services", args.Service, "changes") + "?dryRun=true"
+	err := client.PostJSON(ctx, path, serviceChangesRequest{EnvSet: args.EnvVars, EnvUnset: args.Unset, Force: args.Force}, &p)
+	var api *kusoclient.APIError
+	switch {
+	case errors.As(err, &api) && api.Status != http.StatusNotFound && api.Status != http.StatusMethodNotAllowed:
+		return fmt.Errorf("this write would be refused: %w", err)
+	case err != nil || !p.DryRun:
+		return nil
+	}
+	var parts []string
+	for _, e := range p.Env {
+		if e.Action == "absent" {
+			parts = append(parts, e.Name+" is not set")
+			continue
+		}
+		parts = append(parts, e.Action+" "+e.Name)
+	}
+	what := strings.Join(parts, ", ")
+	if p.RollsOut {
+		what += "; every environment rolls out"
+	}
+	return fmt.Errorf("confirm=true is required: this would %s", what)
 }

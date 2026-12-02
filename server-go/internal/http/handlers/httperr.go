@@ -80,3 +80,10 @@ func kubeErrStatus(err error) (status int, ok bool) {
 	}
 	return 0, false
 }
+
+// queryDryRun reports ?dryRun=true (or 1): validate and describe the
+// change, write nothing.
+func queryDryRun(r *http.Request) bool {
+	v := r.URL.Query().Get("dryRun")
+	return v == "true" || v == "1"
+}

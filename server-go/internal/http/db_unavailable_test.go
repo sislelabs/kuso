@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -15,10 +16,49 @@ import (
 	"kuso/server/internal/serverstate"
 )
 
+// r6 M1: a database that accepts connections and never answers must not
+// hold readyz past its budget, or kubelet's probe times out and drains every
+// replica.
+func TestReadyz_HungDBAnswersWithinBudget(t *testing.T) {
+	stubPollerClock(t, 0, false)
+	resetDBCheck(t)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			t.Cleanup(func() { _ = c.Close() })
+		}
+	}()
+	raw, err := sql.Open("postgres", "postgres://u:p@"+ln.Addr().String()+"/x?sslmode=disable&connect_timeout=5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = raw.Close() })
+	for i := range 2 {
+		start := time.Now()
+		rec := httptest.NewRecorder()
+		readyz(Deps{DB: &db.DB{DB: raw}})(rec, httptest.NewRequest(http.MethodGet, "/readyz", nil))
+		if took := time.Since(start); took > 1500*time.Millisecond {
+			t.Fatalf("probe %d took %s", i, took)
+		}
+		if rec.Code != http.StatusOK {
+			t.Fatalf("readyz = %d (%s)", rec.Code, rec.Body.String())
+		}
+	}
+}
+
 // r5 M3: with the control-plane database unreachable the replica stays
 // ready (reads come from the informer cache) and reports the database.
 func TestReadyz_DBDownStaysReady(t *testing.T) {
 	stubPollerClock(t, 0, false)
+	resetDBCheck(t)
 	t.Cleanup(func() { serverstate.SetDBUnavailable(false) })
 	raw, err := sql.Open("postgres", "postgres://u:p@127.0.0.1:1/x?sslmode=disable&connect_timeout=1")
 	if err != nil {
@@ -79,4 +119,17 @@ func TestDBUnavailableMW(t *testing.T) {
 	if rec := do("/api/fail"); rec.Code != http.StatusInternalServerError {
 		t.Errorf("500 with the database up -> %d", rec.Code)
 	}
+}
+
+// resetDBCheck forgets the last check, and at the end waits out one still
+// running so the next test starts clean.
+func resetDBCheck(t *testing.T) {
+	t.Helper()
+	lastDBCheck.Store(nil)
+	t.Cleanup(func() {
+		for deadline := time.Now().Add(10 * time.Second); dbChecking.Load() && time.Now().Before(deadline); {
+			time.Sleep(10 * time.Millisecond)
+		}
+		lastDBCheck.Store(nil)
+	})
 }

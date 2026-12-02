@@ -99,7 +99,7 @@ func parseKeyValues(kvs []string) ([]kusoApi.ServiceChangeEnvSet, error) {
 func newServiceApplyChangesCmd() *cobra.Command {
 	var sets, unsets []string
 	var patchFile, message string
-	var yes bool
+	var yes, dryRun bool
 	c := &cobra.Command{
 		Use:   "apply-changes <project> <service>",
 		Short: "Apply several variable and spec edits with a single rollout",
@@ -142,6 +142,9 @@ the rest are applied and rolled out. Values are stored the way
 			if len(req.EnvSet) == 0 && len(req.EnvUnset) == 0 && req.Patch == nil {
 				return fmt.Errorf("nothing to apply: pass --set, --unset or --patch-file")
 			}
+			if dryRun {
+				return previewServiceChanges(args[0], args[1], req)
+			}
 			if len(req.EnvUnset) > 0 {
 				if err := confirmDestructive(yes, fmt.Sprintf("Remove %s from %s/%s? The values are not recoverable.",
 					strings.Join(req.EnvUnset, ", "), args[0], args[1])); err != nil {
@@ -164,6 +167,7 @@ the rest are applied and rolled out. Values are stored the way
 	c.Flags().StringVar(&patchFile, "patch-file", "", "JSON service patch to apply in the same rollout ('-' reads stdin)")
 	c.Flags().StringVarP(&message, "message", "m", "", "note for the audit log")
 	c.Flags().BoolVarP(&yes, "yes", "y", false, "skip the confirmation prompt for --unset")
+	c.Flags().BoolVar(&dryRun, "dry-run", false, dryRunUsage)
 	return c
 }
 

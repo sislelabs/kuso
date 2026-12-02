@@ -703,6 +703,15 @@ func (h *AddonsHandler) Update(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if queryDryRun(r) {
+		prev, err := h.Svc.PreviewUpdate(ctx, chi.URLParam(r, "project"), chi.URLParam(r, "addon"), req)
+		if err != nil {
+			h.fail(w, "preview addon update", err)
+			return
+		}
+		writeJSON(w, http.StatusOK, prev)
+		return
+	}
 	out, err := h.Svc.Update(ctx, chi.URLParam(r, "project"), chi.URLParam(r, "addon"), req)
 	if err != nil {
 		h.fail(w, "update addon", err)

@@ -64,7 +64,7 @@ func unknownSubcommand(cmd *cobra.Command, args []string) error {
 	if s := cmd.SuggestionsFor(args[0]); len(s) > 0 {
 		msg += "\n\nDid you mean this?\n\t" + strings.Join(s, "\n\t")
 	}
-	return fmt.Errorf("%s\nRun '%s --help' for usage", msg, cmd.CommandPath())
+	return asUsage(fmt.Errorf("%s\nRun '%s --help' for usage", msg, cmd.CommandPath()))
 }
 
 const (
@@ -79,7 +79,7 @@ const (
 func withUsageLine(validate cobra.PositionalArgs) cobra.PositionalArgs {
 	return func(cmd *cobra.Command, args []string) error {
 		if err := validate(cmd, args); err != nil {
-			return fmt.Errorf("%w\nUsage: %s", err, cmd.UseLine())
+			return asUsage(fmt.Errorf("%w\nUsage: %s", err, cmd.UseLine()))
 		}
 		return nil
 	}

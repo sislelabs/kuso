@@ -1432,6 +1432,13 @@ Secret and never returns it. Supply it via --repo-token, on stdin with
 		if reflect.DeepEqual(req, kusoApi.PatchServiceRequest{}) {
 			return fmt.Errorf("nothing to change: pass at least one setting flag (see 'kuso service set --help')")
 		}
+		if serviceSetDryRun {
+			raw, err := json.Marshal(req)
+			if err != nil {
+				return err
+			}
+			return previewServiceChanges(args[0], args[1], kusoApi.ServiceChangesRequest{Patch: raw})
+		}
 		resp, err := api.PatchService(args[0], args[1], req)
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("patch service: %w", imageCheckHint(err))
