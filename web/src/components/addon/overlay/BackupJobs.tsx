@@ -24,12 +24,14 @@ export function BackupJobCallout({
   job,
   canRead,
   into,
+  addonKind,
 }: {
   project: string;
   addon: string;
   job: BackupJob;
   canRead: boolean;
   into?: string;
+  addonKind?: string;
 }) {
   const failed = job.phase === "Failed";
   const detail = useBackupJob(project, addon, job.name, canRead && failed);
@@ -59,7 +61,7 @@ export function BackupJobCallout({
           )}
         </>
       ) : job.kind === "restore" && isJobDone(job) ? (
-        "The data was loaded."
+        restoreDoneText(addonKind)
       ) : (
         <span className="font-mono text-xs">{job.name}</span>
       )}
@@ -67,9 +69,35 @@ export function BackupJobCallout({
   );
 }
 
+// restoreDoneText: a restore that loads over what is there keeps what was
+// made after the backup, so "loaded" alone read as a clean rollback.
+export function restoreDoneText(addonKind: string | undefined): string {
+  switch (addonKind) {
+    case "postgres":
+      return "The data was loaded. Unless \u201cDrop everything first\u201d was ticked, tables and rows made after this backup are still there.";
+    case "mysql":
+      return "The data was loaded. Tables the backup doesn\u2019t hold are still there.";
+    case "mongodb":
+      return "The data was loaded. Collections the backup doesn\u2019t hold are still there.";
+  }
+  return "The data was loaded.";
+}
+
 // FollowedRestore tracks a restore this page started into another addon,
 // whose job belongs to that addon.
-export function FollowedRestore({ project, into, job, canRead }: { project: string; into: string; job: string; canRead: boolean }) {
+export function FollowedRestore({
+  project,
+  into,
+  job,
+  canRead,
+  addonKind,
+}: {
+  project: string;
+  into: string;
+  job: string;
+  canRead: boolean;
+  addonKind?: string;
+}) {
   const q = useBackupJob(project, into, job);
   if (q.isError) {
     return (
@@ -85,6 +113,7 @@ export function FollowedRestore({ project, into, job, canRead }: { project: stri
       job={q.data ?? { name: job, kind: "restore", phase: "Running" }}
       canRead={canRead}
       into={into}
+      addonKind={addonKind}
     />
   );
 }
