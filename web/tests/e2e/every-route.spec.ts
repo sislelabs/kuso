@@ -214,6 +214,35 @@ test("the shell's output reaches a screen reader", async ({ page }) => {
   await expect(page.locator(".xterm-accessibility-tree")).toContainText("[kuso]", { timeout: 15_000 });
 });
 
+test.describe("with a side panel open", () => {
+  test("at 1440 the top bar stays in reach", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await mockApi(page);
+    await page.goto("/projects/shop?service=api");
+    await settled(page);
+    const reachable = await page.evaluate(() =>
+      Array.from(document.querySelectorAll<HTMLElement>("header [role=group][aria-label='Global actions'] button"))
+        .filter((b) => b.getClientRects().length > 0)
+        .map((b) => {
+          const r = b.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+          return { name: b.getAttribute("aria-label") ?? b.textContent?.trim(), hit: !!hit && b.contains(hit) };
+        }),
+    );
+    expect(reachable.length).toBeGreaterThan(0);
+    expect(reachable.filter((b) => !b.hit)).toEqual([]);
+  });
+
+  test("at 1024 the canvas strip beside it is blurred", async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await mockApi(page);
+    await page.goto("/projects/shop?service=api");
+    await settled(page);
+    const filter = await page.locator('[role="dialog"][aria-modal="true"] > button[aria-label="Close"]').evaluate((b) => getComputedStyle(b).backdropFilter);
+    expect(filter).toContain("blur");
+  });
+});
+
 test.describe("a menu of actions", () => {
   test.use({ viewport: { width: 1440, height: 900 } });
   for (const [route, trigger] of [
