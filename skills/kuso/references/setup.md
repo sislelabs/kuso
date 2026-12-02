@@ -11,6 +11,8 @@ printf %s "$TOKEN" | kuso login --api https://kuso.<your-domain> --token -   # k
 printf %s "$PASSWORD" | kuso login --api https://kuso.<your-domain> -u <user> --password-stdin
 ```
 
+A login lasts as long as the instance's session setting (30 days by default, `kuso instance-config session-settings get`). It renews itself while used: once past half its life, the next CLI command, or the dashboard within the hour, swaps it for a fresh one. Only a login left unused that long expires. Logging out, the user being disabled, or their role or password changing ends a login at once. A login made without a two-factor code stops renewing once two-factor is turned on for that account. After any of these, run `kuso login` again.
+
 ## Giving a coding agent kuso
 
 ```bash
@@ -23,7 +25,7 @@ kuso setup agent --project shop --transport http     # the instance's hosted /mc
 Run it in the repo, logged in as yourself. It installs this skill into the repo (`.claude/skills/kuso`, `.cursor/skills/kuso` or `.agents/skills/kuso`), writes kuso's entry in the agent's MCP config (`.mcp.json`, `.cursor/mcp.json` or `.codex/config.toml`; other entries are kept) and mints a token for the agent alone:
 
 - limited to the one project, to its non-production environments unless `--env` names others, and `full` access there unless `--access` says less;
-- expiring (`--ttl`, default 30 days), named `agent:<client>:<project>`. The token renews itself while the agent uses it: once it is past half its life, the next `kuso mcp --agent` or `kuso mcp token --agent` swaps it for a fresh one of the same scope and length. One left unused for 30 days expires, and revoking it (`kuso token revoke`) stops it for good. The replaced token keeps working for a day, so agent sessions already running carry on;
+- expiring (`--ttl`, default 30 days), named `agent:<client>:<project>`. The token renews itself while the agent uses it: once it is past half its life, the next `kuso mcp --agent` or `kuso mcp token --agent` swaps it for a fresh one of the same scope and length. One left unused for 30 days expires, and revoking it (`kuso token revoke`) stops it for good. The replaced token keeps working for a day, and a running `kuso mcp --agent` picks up the new one by itself the first time the old one is refused;
 - stored in `~/.kuso/agents/<client>-<project>.json` (0600), never in the repo. The MCP config runs `kuso mcp --agent <client>-<project>`, which uses that token instead of your login.
 
 Running it again keeps the token while it fits and has a week left; otherwise it mints a new one and revokes the old. It prints what the token can and can't do. Production changes, service settings, domains, addons and new environments stay with a person. For HTTP clients other than Claude Code, export the token where the client starts: `export KUSO_MCP_TOKEN=$(kuso mcp token --agent cursor-shop)`. That shell keeps the token it read, so run the export again in a new shell rather than reusing an old one.

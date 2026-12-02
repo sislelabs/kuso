@@ -525,6 +525,7 @@ func mountAuthenticatedRoutes(
 		r.Use(judgeWrites(d.DB, gate.Production))
 		r.Use(gate.Middleware)
 		r.Get("/api/auth/session", authH.Session)
+		r.Post("/api/auth/session/renew", authH.RenewSession)
 		r.Post("/api/ws/ticket", httphandlers.WSTicket(d.Issuer))
 		r.With(httphandlers.RequireNotPending(d.DB)).Get("/api/openapi.json", apiSpec.ServeHTTP)
 

@@ -177,15 +177,23 @@ func writeCredentials(path string, settings map[string]any) error {
 	if err != nil {
 		return fmt.Errorf("marshal credentials: %w", err)
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, body, 0o600); err != nil {
+	// A temp name of its own, so two kuso processes saving at once (a
+	// login renewal and a login) can't write into each other's file.
+	f, err := os.CreateTemp(filepath.Dir(path), ".credentials.*.tmp")
+	if err != nil {
 		return fmt.Errorf("write tmp credentials: %w", err)
 	}
-	// WriteFile's mode argument only applies when the file is CREATED —
-	// a stale tmp file left by an older run keeps whatever (possibly
-	// wider) mode it already had, and the rename below would promote it
-	// to the live credentials path. Chmod unconditionally so 0600 is
-	// guaranteed regardless of umask or leftovers.
+	tmp := f.Name()
+	_, err = f.Write(body)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("write tmp credentials: %w", err)
+	}
+	// CreateTemp makes it 0600 already; keep the explicit chmod so the
+	// mode never depends on that detail.
 	if err := os.Chmod(tmp, 0o600); err != nil {
 		_ = os.Remove(tmp)
 		return fmt.Errorf("chmod tmp credentials: %w", err)

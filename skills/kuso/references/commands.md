@@ -545,7 +545,7 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 - `kuso instance-config runpack delete <id>`: Delete a runpack (instance-wide)
 - `kuso instance-config runpack list`: List runpacks
 - `kuso instance-config session-settings`: Read/write the instance session settings (admin)
-- `kuso instance-config session-settings get`: Show session settings (login token TTL + never-expire toggle)
+- `kuso instance-config session-settings get`: Show session settings (how long an unused login lasts + never-expire toggle)
 - `kuso instance-config session-settings set <key>=<value> [<key>=<value> ...]`: Set session-settings keys (read-modify-write)
 - `kuso instance-config set <key>=<value> [<key>=<value> ...]`: Set top-level instance config keys (read-modify-write)
 - `kuso instance-config templates`: Show service templates
