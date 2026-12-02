@@ -21,6 +21,7 @@ import (
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/pgupgrade"
+	"kuso/server/internal/trash"
 )
 
 // apiv1CreateAddonToDomain converts the wire shape to the internal
@@ -103,6 +104,8 @@ type AddonsHandler struct {
 	// Production is projects.Service.ProductionAddons. Nil leaves connection
 	// values to admins.
 	Production func(ctx context.Context, project string) (map[string]bool, error)
+	// Bin keeps deleted addons for a while. Nil or off deletes right away.
+	Bin *trash.Service
 }
 
 // Mount registers the routes onto the given chi router.
@@ -478,7 +481,7 @@ func (h *AddonsHandler) List(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, "list addons", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, h.Svc.WithLiveStatus(out))
+	writeJSON(w, http.StatusOK, h.Svc.WithLiveStatus(notInBin(out)))
 }
 
 func (h *AddonsHandler) Pods(w http.ResponseWriter, r *http.Request) {
@@ -766,6 +769,9 @@ func (h *AddonsHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	purge := r.URL.Query().Get("purgeData") == "true"
+	if moveToBin(ctx, w, r, h.Bin, h.Audit, trash.KindAddon, project, addon, purge) {
+		return
+	}
 	if err := h.Svc.DeleteWith(ctx, project, addon, addons.DeleteOptions{PurgeData: purge}); err != nil {
 		if errors.Is(err, addons.ErrPurgeIncomplete) && h.Audit != nil {
 			h.Audit.Log(ctx, audit.Entry{User: auditUser(ctx), Severity: "critical", Action: "addon.delete", Pipeline: project, App: addon,

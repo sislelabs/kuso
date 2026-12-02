@@ -22,6 +22,8 @@ func TestPurgeProjectState(t *testing.T) {
 			`INSERT INTO "VulnIgnore" ("scope","project","service","vulnId","reason") VALUES ('service', $1, 's', 'CVE-1', 'r')`,
 			`INSERT INTO "VulnImage" ("digest","imageRef","ownerKind","project","service") VALUES ('sha256:x', 'r', 'service', $1, 's')`,
 			`INSERT INTO "VulnNotified" ("ownerKey","vulnId") VALUES ('service:' || $1 || '/s', 'CVE-1')`,
+			`INSERT INTO "ChangeRequest" ("id","project","method","path","route","summary","requestedBy","expiresAt") VALUES ($1 || '-cr', $1, 'POST', '/x', 'POST /x', 's', 'u', now())`,
+			`INSERT INTO "TrashItem" ("id","kind","project","name","namespace","purgeAt") VALUES ($1 || '-bin', 'service', $1, 'web', 'kuso', now())`,
 		} {
 			if _, err := d.ExecContext(ctx, q, p); err != nil {
 				t.Fatalf("seed %s: %v", p, err)
@@ -33,7 +35,7 @@ func TestPurgeProjectState(t *testing.T) {
 	if err := d.PurgeProjectState(ctx, "purge-doomed"); err != nil {
 		t.Fatalf("PurgeProjectState: %v", err)
 	}
-	for _, table := range []string{"AlertRule", "LogLine", "HttpRequest", "ErrorEvent", "UptimeState", "EnvHint", "VulnPolicy", "VulnIgnore", "VulnImage"} {
+	for _, table := range []string{"AlertRule", "LogLine", "HttpRequest", "ErrorEvent", "UptimeState", "EnvHint", "VulnPolicy", "VulnIgnore", "VulnImage", "ChangeRequest", "TrashItem"} {
 		var doomed, kept int
 		if err := d.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE "project"='purge-doomed'), count(*) FILTER (WHERE "project"='purge-keep') FROM "`+table+`"`).Scan(&doomed, &kept); err != nil {
 			t.Fatalf("count %s: %v", table, err)

@@ -872,3 +872,55 @@ CREATE TABLE IF NOT EXISTS "UserRecoveryCode" (
     "codeHash" TEXT NOT NULL,
     PRIMARY KEY ("userId", "codeHash")
 );
+
+-- Recycle bin (internal/trash). One row per deleted service, addon,
+-- environment or project kept for a while before it is really deleted.
+-- The objects stay in the cluster, stopped and marked with the
+-- kuso.sislelabs.com/in-bin annotation; "changes" records what the move
+-- stopped (kind, CR name, whether it was stopped already) so a restore
+-- undoes exactly that. No specs or values are copied here.
+CREATE TABLE IF NOT EXISTS "TrashItem" (
+    "id"        TEXT PRIMARY KEY,
+    "kind"      TEXT NOT NULL,
+    "project"   TEXT NOT NULL,
+    "name"      TEXT NOT NULL,
+    "namespace" TEXT NOT NULL,
+    "purgeData" BOOLEAN NOT NULL DEFAULT false,
+    "changes"   JSONB NOT NULL DEFAULT '[]',
+    "deletedBy" TEXT NOT NULL DEFAULT '',
+    "deletedAt" TIMESTAMPTZ NOT NULL DEFAULT now(),
+    "purgeAt"   TIMESTAMPTZ NOT NULL,
+    "lastError" TEXT NOT NULL DEFAULT ''
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "TrashItem_object_uq" ON "TrashItem"("project", "kind", "name");
+CREATE INDEX IF NOT EXISTS "TrashItem_purgeAt_idx" ON "TrashItem"("purgeAt");
+
+-- Change requests (internal/http/propose.go): a change the production rule
+-- refused, kept for a project admin to approve or reject. "body" never
+-- holds a secret value: a change carrying one can't be proposed. Approval
+-- replays method, path, query and body as the approver.
+CREATE TABLE IF NOT EXISTS "ChangeRequest" (
+    "id"            TEXT PRIMARY KEY,
+    "project"       TEXT NOT NULL,
+    "method"        TEXT NOT NULL,
+    "path"          TEXT NOT NULL,
+    "query"         TEXT NOT NULL DEFAULT '',
+    "route"         TEXT NOT NULL,
+    "body"          TEXT NOT NULL DEFAULT '',
+    "summary"       TEXT NOT NULL,
+    "reason"        TEXT NOT NULL DEFAULT '',
+    "targets"       JSONB NOT NULL DEFAULT '[]',
+    "requestedBy"   TEXT NOT NULL,
+    "requesterName" TEXT NOT NULL DEFAULT '',
+    "status"        TEXT NOT NULL DEFAULT 'pending',
+    "decidedBy"     TEXT NOT NULL DEFAULT '',
+    "deciderName"   TEXT NOT NULL DEFAULT '',
+    "decidedAt"     TIMESTAMPTZ,
+    "note"          TEXT NOT NULL DEFAULT '',
+    "resultStatus"  INTEGER NOT NULL DEFAULT 0,
+    "resultMessage" TEXT NOT NULL DEFAULT '',
+    "createdAt"     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    "expiresAt"     TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX IF NOT EXISTS "ChangeRequest_project_status_idx" ON "ChangeRequest"("project", "status");
+CREATE INDEX IF NOT EXISTS "ChangeRequest_requester_idx" ON "ChangeRequest"("requestedBy");

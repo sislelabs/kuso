@@ -1,0 +1,232 @@
+package http
+
+import (
+	"encoding/json"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
+
+	"kuso/server/internal/addons"
+	"kuso/server/internal/db"
+	"kuso/server/internal/kube"
+	"kuso/server/internal/projects"
+	"kuso/server/internal/trash"
+)
+
+// binRig is personRig with the recycle bin on.
+func binRig(t *testing.T) (*envScopeRig, *db.DB, *trash.Service) {
+	t.Helper()
+	var bin *trash.Service
+	g, d := personRigWith(t, func(deps *Deps) {
+		bin = &trash.Service{DB: deps.DB, Kube: deps.Kube, Namespace: "kuso", Projects: deps.Projects, Addons: deps.Addons, Retention: trash.DefaultRetention}
+		deps.Trash = bin
+	})
+	if _, err := d.ExecContext(t.Context(), `TRUNCATE "TrashItem", "ChangeRequest"`); err != nil {
+		t.Fatal(err)
+	}
+	return g, d, bin
+}
+
+// restarted is a bin as a new server process has it: nothing but the
+// cluster and the database.
+func (g *envScopeRig) restarted(d *db.DB) *trash.Service {
+	kc := &kube.Client{Clientset: g.cs, Dynamic: g.dyn}
+	return &trash.Service{DB: d, Kube: kc, Namespace: "kuso", Projects: projects.New(kc, "kuso"), Addons: addons.New(kc, "kuso"), Retention: trash.DefaultRetention}
+}
+
+type crState struct {
+	exists, stopped, suspended bool
+	inBin                      string
+}
+
+func (g *envScopeRig) cr(t *testing.T, gvr schema.GroupVersionResource, name string) crState {
+	t.Helper()
+	u, err := g.dyn.Resource(gvr).Namespace("kuso").Get(t.Context(), name, metav1.GetOptions{})
+	if err != nil {
+		return crState{}
+	}
+	spec, _ := u.Object["spec"].(map[string]any)
+	stopped, _ := spec["stopped"].(bool)
+	suspended, _ := spec["suspend"].(bool)
+	return crState{exists: true, stopped: stopped, suspended: suspended, inBin: u.GetAnnotations()[kube.AnnInBin]}
+}
+
+func binDelete(t *testing.T, g *envScopeRig, tok, path string) db.TrashItem {
+	t.Helper()
+	w := call(g.r, tok, http.MethodDelete, path, "")
+	var out struct {
+		InBin bool         `json:"inBin"`
+		Item  db.TrashItem `json:"item"`
+	}
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil || !out.InBin {
+		t.Fatalf("DELETE %s: %d %s, want it moved to the bin", path, w.Code, w.Body)
+	}
+	return out.Item
+}
+
+// TestRecycleBinKeepsEveryKind deletes one of each kind: it must stop and
+// stay in the cluster, and come back as it was from a bin that only has
+// the cluster and the database (a restarted server).
+func TestRecycleBinKeepsEveryKind(t *testing.T) {
+	g, d, _ := binRig(t)
+	admin := g.session(t, "padmin", nil)
+	ctx := t.Context()
+
+	for _, tc := range []struct {
+		kind, path string
+		gvr        schema.GroupVersionResource
+		cr         string
+		stops      func(crState) bool
+		list       string
+	}{
+		{trash.KindService, "/api/projects/alpha/services/web-staging", kube.GVRServices, "alpha-web-staging",
+			func(s crState) bool { return s.stopped }, "/api/projects/alpha/services"},
+		{trash.KindEnvironment, "/api/projects/alpha/envs/alpha-web-qa", kube.GVREnvironments, "alpha-web-qa",
+			func(s crState) bool { return s.stopped }, "/api/projects/alpha/envs"},
+		{trash.KindAddon, "/api/projects/alpha/addons/db-qa?confirm=db-qa", kube.GVRAddons, "alpha-db-qa",
+			func(s crState) bool { return s.stopped }, "/api/projects/alpha/addons"},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			it := binDelete(t, g, admin, tc.path)
+			got := g.cr(t, tc.gvr, tc.cr)
+			if !got.exists || !tc.stops(got) || got.inBin != it.ID {
+				t.Fatalf("%s after delete: %+v, want kept, stopped and marked %s", tc.cr, got, it.ID)
+			}
+			if w := call(g.r, admin, http.MethodGet, tc.list, ""); strings.Contains(w.Body.String(), `"`+tc.cr+`"`) {
+				t.Errorf("GET %s still lists %s: %s", tc.list, tc.cr, w.Body)
+			}
+			if _, err := g.restarted(d).Restore(ctx, "alpha", it.ID); err != nil {
+				t.Fatal(err)
+			}
+			if got := g.cr(t, tc.gvr, tc.cr); !got.exists || got.stopped || got.inBin != "" {
+				t.Fatalf("%s after restore: %+v, want running and unmarked", tc.cr, got)
+			}
+			if w := call(g.r, admin, http.MethodGet, tc.list, ""); !strings.Contains(w.Body.String(), `"`+tc.cr+`"`) && tc.kind != trash.KindService {
+				t.Errorf("GET %s doesn't list %s after restore: %s", tc.list, tc.cr, w.Body)
+			}
+		})
+	}
+	// A service's environments stop with it and start again with it.
+	t.Run("service environments", func(t *testing.T) {
+		it := binDelete(t, g, admin, "/api/projects/alpha/services/web-staging")
+		if got := g.cr(t, kube.GVREnvironments, "alpha-web-staging-production"); !got.stopped {
+			t.Errorf("environment of a binned service: %+v, want stopped", got)
+		}
+		if w := call(g.r, admin, http.MethodPatch, "/api/projects/alpha/services/web-staging", `{"port":8080}`); w.Code != http.StatusConflict {
+			t.Errorf("PATCH of a binned service: %d %s, want 409", w.Code, w.Body)
+		}
+		if _, err := g.restarted(d).Restore(ctx, "alpha", it.ID); err != nil {
+			t.Fatal(err)
+		}
+		if got := g.cr(t, kube.GVREnvironments, "alpha-web-staging-production"); got.stopped {
+			t.Errorf("environment after restore: %+v, want started", got)
+		}
+	})
+}
+
+// TestRecycleBinProject: a project's delete stops all it has and its
+// restore leaves stopped what was stopped before.
+func TestRecycleBinProject(t *testing.T) {
+	g, _, _ := binRig(t)
+	admin := g.session(t, "padmin", nil)
+	if _, err := g.dyn.Resource(kube.GVRServices).Namespace("kuso").Patch(t.Context(), "alpha-api", types.MergePatchType, []byte(`{"spec":{"stopped":true}}`), metav1.PatchOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	it := binDelete(t, g, admin, "/api/projects/alpha?confirm=alpha")
+	for _, c := range []struct {
+		gvr  schema.GroupVersionResource
+		name string
+	}{{kube.GVRServices, "alpha-web"}, {kube.GVRServices, "alpha-api"}, {kube.GVRAddons, "alpha-db"}, {kube.GVRAddons, "alpha-db-qa"}} {
+		if got := g.cr(t, c.gvr, c.name); !got.exists || !got.stopped || got.inBin != it.ID {
+			t.Errorf("%s in a binned project: %+v", c.name, got)
+		}
+	}
+	if got := g.cr(t, kube.GVRCrons, "alpha-nightly"); !got.suspended || got.inBin != it.ID {
+		t.Errorf("cron in a binned project: %+v, want suspended", got)
+	}
+	if got := g.cr(t, kube.GVRProjects, "alpha"); got.inBin != it.ID {
+		t.Errorf("project: %+v, want marked", got)
+	}
+	if w := call(g.r, admin, http.MethodGet, "/api/projects", ""); strings.Contains(w.Body.String(), `"alpha"`) {
+		t.Errorf("project list shows a binned project: %s", w.Body)
+	}
+	if w := call(g.r, admin, http.MethodPost, "/api/projects/alpha/services/web/stop", ""); w.Code != http.StatusConflict {
+		t.Errorf("write to a binned project: %d %s, want 409", w.Code, w.Body)
+	}
+	if w := call(g.r, g.session(t, "editor", nil), http.MethodPost, "/api/projects/alpha/trash/project:alpha/restore", ""); w.Code != http.StatusForbidden {
+		t.Errorf("editor restored a project: %d %s", w.Code, w.Body)
+	}
+	if w := call(g.r, admin, http.MethodPost, "/api/projects/alpha/trash/project:alpha/restore", ""); w.Code != http.StatusOK {
+		t.Fatalf("restore: %d %s", w.Code, w.Body)
+	}
+	for name, want := range map[string]bool{"alpha-web": false, "alpha-api": true} {
+		if got := g.cr(t, kube.GVRServices, name); got.stopped != want || got.inBin != "" {
+			t.Errorf("%s after restore: %+v, want stopped=%t", name, got, want)
+		}
+	}
+	if got := g.cr(t, kube.GVRCrons, "alpha-nightly"); got.suspended || got.inBin != "" {
+		t.Errorf("cron after restore: %+v", got)
+	}
+	if got := g.cr(t, kube.GVRAddons, "alpha-db"); got.stopped || got.inBin != "" {
+		t.Errorf("addon after restore: %+v", got)
+	}
+}
+
+// TestRecycleBinPurge: an item purges by hand, by time, and the bin can
+// be skipped; purging what production runs is the project admin's.
+func TestRecycleBinPurge(t *testing.T) {
+	g, d, bin := binRig(t)
+	admin, editor := g.session(t, "padmin", nil), g.session(t, "editor", nil)
+	ctx := t.Context()
+
+	binDelete(t, g, admin, "/api/projects/alpha/addons/db-qa?confirm=db-qa")
+	if w := call(g.r, editor, http.MethodDelete, "/api/projects/alpha/trash/addon:db-qa", ""); w.Code != http.StatusBadRequest {
+		t.Errorf("purge without confirm: %d %s, want 400", w.Code, w.Body)
+	}
+	if w := call(g.r, editor, http.MethodDelete, "/api/projects/alpha/trash/addon:db-qa?confirm=db-qa", ""); w.Code != http.StatusNoContent {
+		t.Fatalf("purge: %d %s", w.Code, w.Body)
+	}
+	if got := g.cr(t, kube.GVRAddons, "alpha-db-qa"); got.exists {
+		t.Errorf("purged addon still there: %+v", got)
+	}
+
+	it := binDelete(t, g, admin, "/api/projects/alpha/envs/alpha-web-qa")
+	if _, err := d.ExecContext(ctx, `UPDATE "TrashItem" SET "purgeAt" = $1 WHERE id = $2`, time.Now().Add(-time.Minute), it.ID); err != nil {
+		t.Fatal(err)
+	}
+	bin.PurgeDue(ctx)
+	if got := g.cr(t, kube.GVREnvironments, "alpha-web-qa"); got.exists {
+		t.Errorf("environment past its time: %+v, want purged", got)
+	}
+	if items, _ := bin.List(ctx, "alpha"); len(items) != 0 {
+		t.Errorf("bin after purges: %+v", items)
+	}
+
+	if w := call(g.r, admin, http.MethodDelete, "/api/projects/alpha/addons/db-dev?confirm=db-dev&now=true", ""); w.Code >= 300 || strings.Contains(w.Body.String(), "inBin") {
+		t.Errorf("delete now: %d %s", w.Code, w.Body)
+	}
+	if got := g.cr(t, kube.GVRAddons, "alpha-db-dev"); got.exists {
+		t.Errorf("deleted now, still there: %+v", got)
+	}
+
+	// web runs production: its item is the project admin's.
+	binDelete(t, g, admin, "/api/projects/alpha/services/web")
+	for _, rq := range []struct{ method, path string }{
+		{http.MethodPost, "/api/projects/alpha/trash/service:web/restore"},
+		{http.MethodDelete, "/api/projects/alpha/trash/service:web?confirm=web"},
+	} {
+		w := call(g.r, editor, rq.method, rq.path, "")
+		if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "production_admin_required") {
+			t.Errorf("editor %s %s: %d %s, want production_admin_required", rq.method, rq.path, w.Code, w.Body)
+		}
+	}
+	if items, _ := bin.List(ctx, "alpha"); !slices.ContainsFunc(items, func(i db.TrashItem) bool { return i.Name == "web" }) {
+		t.Errorf("an editor took web out of the bin: %+v", items)
+	}
+}

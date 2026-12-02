@@ -28,9 +28,11 @@ import (
 	"kuso/server/internal/rollout"
 )
 
-// List returns every KusoProject in the configured namespace.
+// List returns every KusoProject in the configured namespace, except the
+// ones in the recycle bin.
 func (s *Service) List(ctx context.Context) ([]kube.KusoProject, error) {
-	return s.Kube.ListKusoProjects(ctx, s.Namespace)
+	out, err := s.Kube.ListKusoProjects(ctx, s.Namespace)
+	return slices.DeleteFunc(out, func(p kube.KusoProject) bool { return kube.InBin(p.Annotations) }), err
 }
 
 // Get returns a single project by name, or ErrNotFound.

@@ -93,6 +93,7 @@ import (
 	"kuso/server/internal/serverstate"
 	"kuso/server/internal/spec"
 	"kuso/server/internal/status"
+	"kuso/server/internal/trash"
 	"kuso/server/internal/updater"
 	"kuso/server/internal/uptime"
 	"kuso/server/internal/version"
@@ -444,6 +445,7 @@ func main() {
 	var previewDisp *ghpkg.Dispatcher
 	var kubeClient *kube.Client
 	var specRecon *spec.Reconciler
+	var binSvc *trash.Service
 	var updaterSvc *updater.Service
 
 	// Notify dispatcher is independent of kube — it only needs the DB
@@ -998,6 +1000,30 @@ func main() {
 		// validation rules stay in one place.
 		specRecon = &spec.Reconciler{Projects: projSvc, Addons: addonSvc, Crons: cronSvc, Secrets: secSvc}
 
+		retention, err := trash.ParseRetention(os.Getenv("KUSO_TRASH_RETENTION"))
+		if err != nil {
+			logger.Warn("recycle bin: bad KUSO_TRASH_RETENTION; keeping the default", "err", err)
+			retention = trash.DefaultRetention
+		}
+		binLog := logger.With("component", "trash")
+		binSvc = &trash.Service{
+			DB: database, Kube: kc, Namespace: *namespace, Projects: projSvc, Addons: addonSvc, Retention: retention, Logger: binLog,
+			ProjectPurged: func(ctx context.Context, project string) error {
+				return httphandlers.PurgeProjectRows(ctx, database, binLog, project)
+			},
+			Event: func(ctx context.Context, it *db.TrashItem, action, msg string) {
+				sev := "critical"
+				if action != "trash.purge" {
+					sev = "error"
+				}
+				e := audit.Entry{User: "system", Severity: sev, Action: action, Pipeline: it.Project, Resource: "kuso" + it.Kind, Message: msg}
+				if it.Kind != trash.KindProject {
+					e.App = it.Name
+				}
+				auditSvc.Log(ctx, e)
+			},
+		}
+
 		// Per-replica workers. These are safe to run on every pod —
 		// they don't mutate cluster state or write the same DB rows
 		// from multiple replicas.
@@ -1340,6 +1366,11 @@ func main() {
 			// the project had followed.
 			if addonSvc != nil {
 				goSafe(logger, "addon-mounts-repair", func() { addonSvc.RunMountsRepair(workCtx) })
+			}
+			// Purges recycle bin items whose time is up. Not in the heartbeat
+			// registry, for the reason propagation-repair isn't.
+			if binSvc.Enabled() {
+				goSafe(logger, "trash-purge", func() { binSvc.Run(workCtx) })
 			}
 			goSafe(logger, "platform-manifests", func() {
 				platformdrift.Run(workCtx, kc, *namespace, logger.With("component", "platform-manifests"))
@@ -1688,6 +1719,7 @@ func main() {
 		Previews:              previewDisp,
 		Notify:                notifyDisp,
 		Spec:                  specRecon,
+		Trash:                 binSvc,
 		Kube:                  kubeClient,
 		Namespace:             *namespace,
 		UsageHistory:          usageStore,
