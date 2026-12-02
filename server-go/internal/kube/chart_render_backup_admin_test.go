@@ -69,6 +69,17 @@ func backupJobEnv(t *testing.T, out string) map[string]string {
 	return nil
 }
 
+// D-3/D-4: a new mysql lets its app user create triggers with binary logging
+// on and accepts the 1G packet a restore of a large row needs.
+func TestMySQLChart_ServerFlags(t *testing.T) {
+	out := helmTemplateAddon(t, "mysql")
+	for _, flag := range []string{"--log-bin-trust-function-creators=1", "--max-allowed-packet=1G"} {
+		if !strings.Contains(out, `"`+flag+`"`) {
+			t.Errorf("mysqld is not started with %s", flag)
+		}
+	}
+}
+
 // D-2/D-3: the app role of an appRole addon can own objects it cannot dump
 // (a FORCE ROW LEVEL SECURITY table, a root-defined MySQL routine), so the
 // scheduled backup, and the pre-restore snapshot made from it, dump as the
@@ -84,6 +95,9 @@ func TestAddonBackup_AppRoleDumpsAsAdmin(t *testing.T) {
 		{"postgres legacy", "postgres", nil, "POSTGRES_USER", "POSTGRES_PASSWORD", "kuso", "test-addon-conn/POSTGRES_PASSWORD"},
 		// CNPG has no -admin Secret.
 		{"postgres ha", "postgres", []string{"ha=true", "appRole=true"}, "POSTGRES_USER", "POSTGRES_PASSWORD", "kuso", "test-addon-conn/POSTGRES_PASSWORD"},
+		{"mysql appRole", "mysql", []string{"appRole=true"}, "MYSQL_ADMIN_USER", "MYSQL_ADMIN_PASSWORD", "test-addon-admin/ADMIN_USER", "test-addon-admin/ADMIN_PASSWORD"},
+		// Before appRole, root shared the app password.
+		{"mysql legacy", "mysql", nil, "MYSQL_ADMIN_USER", "MYSQL_ADMIN_PASSWORD", "root", "test-addon-conn/MYSQL_PASSWORD"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			out := helmTemplateAddon(t, tc.kind, append([]string{"backup.schedule=0 3 * * *"}, tc.sets...)...)

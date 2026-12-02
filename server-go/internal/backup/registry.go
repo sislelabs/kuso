@@ -618,7 +618,30 @@ echo "==> piping into mysql"
 # Service. A per-addon CA would let this verify.
 cat > /tmp/generated.awk <<'KUSOAWK'
 ` + mysqlGeneratedAwk + `KUSOAWK
-gunzip -c /tmp/dump.sql.gz | LC_ALL=C awk -f /tmp/generated.awk | MYSQL_PWD="${MYSQL_PASSWORD}" mysql --skip-ssl-verify-server-cert -h "${MYSQL_HOST}" -u "${MYSQL_USER}" "${MYSQL_DB}"
+# The app user can create neither a view, routine, trigger or event whose
+# DEFINER is root, nor (with binary logging on) a trigger at all, so the
+# dump stopped there and everything after it stayed unrestored. Restore as
+# the admin, which also lifts max_allowed_packet to its 1G maximum for rows
+# the 64M default refuses. Restoring into another addon, the definers become
+# its app user; without an admin, whoever restores.
+RESTORE_USER="${MYSQL_USER}"; RESTORE_PASSWORD="${MYSQL_PASSWORD}"; DEFINER_TO=""
+admin() { MYSQL_PWD="${MYSQL_ADMIN_PASSWORD}" mysql --skip-ssl-verify-server-cert -N -B -h "${MYSQL_HOST}" -u "${MYSQL_ADMIN_USER}" "$@"; }
+if [ -n "${MYSQL_ADMIN_USER:-}" ] && admin -e "SELECT 1" >/dev/null 2>&1; then
+  RESTORE_USER="${MYSQL_ADMIN_USER}"; RESTORE_PASSWORD="${MYSQL_ADMIN_PASSWORD}"
+  if [ "$(admin -e "SELECT @@GLOBAL.max_allowed_packet")" -lt 1073741824 ]; then
+    admin -e "SET GLOBAL max_allowed_packet = 1073741824"
+  fi
+  if [ "${RESTORE_STRIP_OWNERSHIP:-}" = "1" ]; then DEFINER_TO="` + "\\`${MYSQL_USER}\\`@\\`%\\`" + `"; fi
+else
+  echo "==> restoring as ${MYSQL_USER}: the admin can't sign in, so every definer becomes ${MYSQL_USER}"
+  DEFINER_TO=CURRENT_USER
+fi
+definers() {
+  if [ -z "${DEFINER_TO}" ]; then cat; return; fi
+  LC_ALL=C awk -v to="${DEFINER_TO}" '/^INSERT INTO / { print; next } { gsub(/DEFINER=` + "`[^`]*`@`[^`]*`" + `/, "DEFINER=" to); print }'
+}
+gunzip -c /tmp/dump.sql.gz | LC_ALL=C awk -f /tmp/generated.awk | definers \
+  | MYSQL_PWD="${RESTORE_PASSWORD}" mysql --skip-ssl-verify-server-cert --max-allowed-packet=1G -h "${MYSQL_HOST}" -u "${RESTORE_USER}" "${MYSQL_DB}"
 echo "==> done"
 `
 }

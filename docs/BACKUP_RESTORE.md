@@ -180,8 +180,8 @@ HA Postgres addons (CNPG-backed `KusoAddon.spec.ha = true`) get the same schedul
 
 | Kind | In the backup | Not in it |
 | --- | --- | --- |
-| Postgres | Every database on the addon (each under its own key), large objects, sequences, extra roles with their passwords, grants and settings, each database's `ALTER DATABASE ... SET` | Preload-library settings, `REVOKE`s on the database itself. External: only the database the connection string names. Without a superuser (HA, instance-shared, newer addons) there are no extra roles to save |
-| MySQL | The addon's database and any other its user was granted, with routines, events, triggers, views | Users and grants (the app user can't make any) |
+| Postgres | Every database on the addon (each under its own key), large objects, sequences, extra roles with their passwords, grants and settings, each database's `ALTER DATABASE ... SET` | Preload-library settings, `REVOKE`s on the database itself. External: only the database the connection string names. Without a superuser (HA, instance-shared) there are no extra roles to save, and a table with `FORCE ROW LEVEL SECURITY` fails the backup |
+| MySQL | Every database on the addon (each under its own key), with routines, events, triggers, views, dumped as root | Users and grants |
 | MongoDB | Every database, indexes, views, time series, users, custom roles | kuso's own user |
 | Redis, Valkey | Every key in every database with its expiry, stream groups, functions, vector sets | `ACL` users and `CONFIG SET`, which a pod restart drops as well |
 | S3 | Every bucket's current objects with their headers and `x-amz-meta-*`. Snapshots taken before this was added have no headers | Object tags, older versions, bucket policies, lifecycle rules, MinIO users |
@@ -199,7 +199,7 @@ A dump drops and re-creates what it contains. If a migration has added a table, 
 
 ### MySQL and MongoDB
 
-A restore replaces every table or collection the dump holds and leaves the ones it doesn't. A MongoDB backup holds every database of the addon, so a restore replaces the collections of all of them; `--into` puts the source's own database under the destination's name and keeps the other names. Anything a later migration added is still there afterwards. For exactly the dump, restore into an empty addon with `--into`. Neither is atomic: a restore that dies halfway leaves part of the data, and running it again fixes it.
+A restore replaces every table or collection the dump holds and leaves the ones it doesn't. A MongoDB backup holds every database of the addon, so a restore replaces the collections of all of them; `--into` puts the source's own database under the destination's name and keeps the other names. Anything a later migration added is still there afterwards. For exactly the dump, restore into an empty addon with `--into`. Neither is atomic: a restore that dies halfway leaves part of the data, and running it again fixes it. A MySQL backup and restore sign in as root, so objects root defined come back with their definer, and the restore raises the server's `max_allowed_packet` to its 1G maximum for large rows (until the next restart). A backup with a row that could not be restored fails instead of uploading.
 
 ### Redis and Valkey
 

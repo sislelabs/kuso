@@ -780,6 +780,7 @@ func (h *BackupsHandler) Restore(w http.ResponseWriter, r *http.Request) {
 	if destCR.Spec.Kind == "postgres" {
 		restoreEnv = append(restoreEnv, corev1.EnvVar{Name: "PGOPTIONS", Value: "-c lock_timeout=" + restoreLockTimeout})
 	}
+	restoreEnv = append(restoreEnv, mysqlAdminEnv(destCR)...)
 	// A multi-DB addon's sibling dump (`<ts>.db-<name>.sql.gz`) is a
 	// `--clean` dump of THAT logical database. Fed to the conn Secret's
 	// POSTGRES_DB it would drop and replace the primary DB's tables.
@@ -1014,6 +1015,27 @@ func restoreConnEnv(kind, releaseName string, external bool) []corev1.EnvVar {
 		envFromSecret("POSTGRES_USER", releaseName+"-conn", "POSTGRES_USER"),
 		envFromSecret("POSTGRES_DB", releaseName+"-conn", "POSTGRES_DB"),
 		envFromSecret("POSTGRES_PASSWORD", releaseName+"-conn", "POSTGRES_PASSWORD"),
+	}
+}
+
+// mysqlAdminEnv is the account a mysql restore signs in as when it can: the
+// app user cannot create a view, routine, trigger or event whose DEFINER is
+// root, nor a trigger at all while binary logging is on, nor raise
+// max_allowed_packet for a large row. An addon from before appRole has no
+// admin Secret; its root shares the app password.
+func mysqlAdminEnv(cr *kube.KusoAddon) []corev1.EnvVar {
+	if cr.Spec.Kind != "mysql" || isExternalAddon(cr) {
+		return nil
+	}
+	if cr.Spec.AppRole {
+		return []corev1.EnvVar{
+			envFromSecretOptional("MYSQL_ADMIN_USER", cr.Name+"-admin", "ADMIN_USER"),
+			envFromSecretOptional("MYSQL_ADMIN_PASSWORD", cr.Name+"-admin", "ADMIN_PASSWORD"),
+		}
+	}
+	return []corev1.EnvVar{
+		{Name: "MYSQL_ADMIN_USER", Value: "root"},
+		envFromSecret("MYSQL_ADMIN_PASSWORD", cr.Name+"-conn", "MYSQL_PASSWORD"),
 	}
 }
 
