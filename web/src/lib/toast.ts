@@ -29,17 +29,42 @@ function withDefault(opts: Opts, fallback: number): ExternalToast {
   return { duration: fallback, ...(opts ?? {}) };
 }
 
+// Open error toasts. A success that follows supersedes them: a 30s error
+// outlived the save that fixed it and covered the drawer's Save button.
+const openErrors = new Set<string | number>();
+
+function dismissErrors() {
+  for (const id of openErrors) sonnerToast.dismiss(id);
+  openErrors.clear();
+}
+
 export const kt = {
-  success: (msg: string, opts?: Opts) =>
-    sonnerToast.success(msg, withDefault(opts, DEFAULTS.success)),
+  success: (msg: string, opts?: Opts) => {
+    dismissErrors();
+    return sonnerToast.success(msg, withDefault(opts, DEFAULTS.success));
+  },
   info: (msg: string, opts?: Opts) =>
     sonnerToast.info?.(msg, withDefault(opts, DEFAULTS.info)) ??
     sonnerToast(msg, withDefault(opts, DEFAULTS.info)),
   warning: (msg: string, opts?: Opts) =>
     sonnerToast.warning?.(msg, withDefault(opts, DEFAULTS.warning)) ??
     sonnerToast(msg, withDefault(opts, DEFAULTS.warning)),
-  error: (msg: string, opts?: Opts) =>
-    sonnerToast.error(msg, withDefault(opts, DEFAULTS.error)),
+  error: (msg: string, opts?: Opts) => {
+    const o = withDefault(opts, DEFAULTS.error);
+    const id = sonnerToast.error(msg, {
+      ...o,
+      onDismiss: (t) => {
+        openErrors.delete(t.id);
+        o.onDismiss?.(t);
+      },
+      onAutoClose: (t) => {
+        openErrors.delete(t.id);
+        o.onAutoClose?.(t);
+      },
+    });
+    openErrors.add(id);
+    return id;
+  },
   message: (msg: string, opts?: Opts) =>
     sonnerToast.message(msg, withDefault(opts, DEFAULTS.info)),
   promise: sonnerToast.promise,
