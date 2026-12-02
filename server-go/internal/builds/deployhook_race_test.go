@@ -19,7 +19,7 @@ func TestDeployHook_ConcurrentEnableAgrees(t *testing.T) {
 	other := &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Name: DeployHookSecretName("shop", "api"), Namespace: "kuso",
 			Labels: map[string]string{"kuso.sislelabs.com/project": "shop", "kuso.sislelabs.com/service": "api"}},
-		Data:       map[string][]byte{deployHookTokenKey: []byte("theirs")},
+		Data: map[string][]byte{deployHookTokenKey: []byte("theirs")},
 	}
 	cs.PrependReactor("create", "secrets", func(k8stesting.Action) (bool, runtime.Object, error) {
 		_ = cs.Tracker().Add(other)
