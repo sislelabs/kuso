@@ -136,29 +136,7 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	roleName, _ := h.DB.UserRoleName(ctx, user.ID)
-	if roleName == "" {
-		roleName = "none"
-	}
-	groups, _ := h.DB.UserGroupNames(ctx, user.ID)
-	if groups == nil {
-		groups = []string{}
-	}
-	perms, _ := h.DB.UserPermissions(ctx, user.ID)
-	if perms == nil {
-		perms = []string{}
-	}
-	// Union the role-derived perms with the instance + project role
-	// table from the user's group memberships. Both pivots are
-	// active: role-perms covers the admin/superuser shape; UserGroup
-	// tenancy covers per-project membership.
-	if tenancy, terr := h.DB.ListUserTenancy(ctx, user.ID); terr == nil {
-		for _, p := range auth.Compute(tenancy) {
-			if !contains(perms, p) {
-				perms = append(perms, p)
-			}
-		}
-	}
+	roleName, groups, perms := h.sessionAccess(ctx, user.ID)
 
 	// Session lifetime is admin-configurable (Setting table, session.*
 	// keys) so an install that finds the default 30-day expiry too
@@ -202,6 +180,34 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewEncoder(w).Encode(loginResponse{AccessToken: tok}); err != nil {
 		h.Logger.Error("auth: write response", "err", err)
 	}
+}
+
+// sessionAccess is what a login session carries about the user, read fresh.
+func (h *AuthHandler) sessionAccess(ctx context.Context, userID string) (role string, groups, perms []string) {
+	role, _ = h.DB.UserRoleName(ctx, userID)
+	if role == "" {
+		role = "none"
+	}
+	groups, _ = h.DB.UserGroupNames(ctx, userID)
+	if groups == nil {
+		groups = []string{}
+	}
+	perms, _ = h.DB.UserPermissions(ctx, userID)
+	if perms == nil {
+		perms = []string{}
+	}
+	// Union the role-derived perms with the instance + project role
+	// table from the user's group memberships. Both pivots are
+	// active: role-perms covers the admin/superuser shape; UserGroup
+	// tenancy covers per-project membership.
+	if tenancy, terr := h.DB.ListUserTenancy(ctx, userID); terr == nil {
+		for _, p := range auth.Compute(tenancy) {
+			if !contains(perms, p) {
+				perms = append(perms, p)
+			}
+		}
+	}
+	return role, groups, perms
 }
 
 func (h *AuthHandler) auditLogin(ctx context.Context, userID, action, msg string) {
@@ -492,12 +498,13 @@ func (h *AuthHandler) RenewSession(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	role, groups, perms := h.sessionAccess(ctx, user.ID)
 	next := auth.Claims{
-		UserID:      claims.UserID,
-		Username:    claims.Username,
-		Role:        claims.Role,
-		UserGroups:  claims.UserGroups,
-		Permissions: claims.Permissions,
+		UserID:      user.ID,
+		Username:    user.Username,
+		Role:        role,
+		UserGroups:  groups,
+		Permissions: perms,
 		Strategy:    claims.Strategy,
 		MFA:         claims.MFA,
 	}
