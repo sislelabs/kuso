@@ -192,7 +192,7 @@ func (w *Watcher) Tick(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		if e.ServingSince.IsZero() || e.Desired == 0 || e.Image == "" {
+		if e.ServingSince.IsZero() || e.Image == "" {
 			continue
 		}
 		since := e.ServingSince.UTC().Truncate(time.Microsecond)
@@ -206,7 +206,9 @@ func (w *Watcher) Tick(ctx context.Context) {
 		case seen && prev.ServingSince.After(since):
 			continue // a stale read of the Deployment
 		}
-		w.start(ctx, e, prev, seen, now)
+		if e.Desired > 0 {
+			w.start(ctx, e, prev, seen, now)
+		}
 	}
 	if now.Sub(w.lastPrune) > time.Hour {
 		w.lastPrune = now
