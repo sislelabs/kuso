@@ -26,6 +26,8 @@ import { FleetStrip, ProblemList, type FleetStripCapacity } from "./WallSummary"
 import { useFleetBackups, useFleetUptime, useFleetVulns, usePanelPrefs } from "./fleetPanels";
 import type { ProjectCardActions } from "./ProjectCardMenu";
 import { ProjectsToolbar } from "./ProjectsToolbar";
+import { NeedsPanel } from "@/components/needs/NeedsPanel";
+import { useFleetCost, useNeeds } from "@/features/needs";
 import {
   buildCardModel,
   collapsedSummary,
@@ -102,6 +104,13 @@ export function ProjectsList({
   const { byProject } = useProjectPrefs();
   const setPref = useSetProjectPref();
   const summaryQuery = useProjectsSummary();
+  const needs = useNeeds();
+  const fleetCost = useFleetCost();
+  const costByProject = useMemo(() => {
+    const m = new Map<string, string>();
+    if (fleetCost.data?.priced) for (const c of fleetCost.data.projects) m.set(c.project, c.text);
+    return m;
+  }, [fleetCost.data]);
   const summaryByName = useMemo(() => {
     const m = new Map<string, ProjectSummaryItem>();
     for (const item of summaryQuery.data ?? []) m.set(item.project.metadata.name, item);
@@ -269,6 +278,7 @@ export function ProjectsList({
           heading={hasSections ? "h3" : "h2"}
           model={e.model}
           errors={fleetErrors.byProject.get(e.model.name)}
+          cost={costByProject.get(e.model.name)}
           starred={e.starred}
           onToggleStar={() => setPref.mutate({ project: e.model.name, starred: !e.starred, folder: e.folder })}
           actions={actionsFor(e)}
@@ -301,6 +311,7 @@ export function ProjectsList({
             null,
           )
         : header("Projects", `${projects.length} project${projects.length === 1 ? "" : "s"}`)}
+      <NeedsPanel />
       {summaryQuery.data && (
         <FleetStrip
           panels={panels}
@@ -321,7 +332,9 @@ export function ProjectsList({
           fallbackLastDeploy={fleet.lastDeploy}
         />
       )}
-      {summaryQuery.data && <ProblemList items={fleet.attention} />}
+      {summaryQuery.data && (
+        <ProblemList items={needs.data ? fleet.attention.filter((a) => a.tone !== "danger" && a.tone !== "warning") : fleet.attention} />
+      )}
       <ProjectsToolbar
         query={query}
         onQuery={setQuery}

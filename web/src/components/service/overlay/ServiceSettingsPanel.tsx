@@ -484,7 +484,7 @@ export function ServiceSettingsPanel({ project, service, svc, env, onNavigate }:
               />
             )}
             <NetworkingSection state={state} setState={setState} certIssuer={certIssuer} />
-            <ScaleSection state={state} setState={setState} environments={serviceEnvCount} />
+            <ScaleSection state={state} setState={setState} environments={serviceEnvCount} project={project} service={service} />
             {healthcheckApplies && (
               <HealthcheckSection state={state} setState={setState} project={project} service={service} env={envName} />
             )}

@@ -79,6 +79,7 @@ declare -A alias_map=(
   ["openapi.json"]="api"
   ["docs"]="status"
   ["spec"]="apply"
+  ["fixes"]="fix"
 )
 
 # --- 4. report ----------------------------------------------------

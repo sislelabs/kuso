@@ -19,6 +19,7 @@ Details are in `references/`, next to this file. Open the one that matches and s
 | Set env vars or secrets, `${{ }}` references, an addon's variables missing, build-time values | `references/env-vars.md` |
 | Databases and other addons: connection keys, queries, TLS, pooler, public access | `references/addons.md` |
 | Backups, restore, point-in-time recovery | `references/backups.md` |
+| Is anything wrong (`kuso needs`), one-click fixes, cost, disks filling up | `references/needs.md` |
 | A build or service is failing, "not working", safe edits | `references/debugging.md` |
 | How a push becomes a deploy, release hooks and migrations, wait-for-CI, PR previews | `references/deploys.md` |
 | Create a project, service or staging environment | `references/create.md` |

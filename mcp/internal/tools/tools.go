@@ -49,6 +49,9 @@
 //   manage_volume      add | resize | remove a disk (mutating)
 //   call_api           any operation in /api/openapi.json (GET reads;
 //                      anything else needs confirm)
+//   needs              what needs attention, ranked, with fixes (read-only)
+//   fix                run a one-click fix, dry run without confirm (mutating)
+//   cost               monthly cost estimate (read-only)
 //
 // With apply + build + status + logs an agent can drive a deploy
 // end-to-end (init/author kuso.yml → apply → build → status → logs)
@@ -105,6 +108,7 @@ func Register(server *mcp.Server, cfg *config.Config) {
 	registerRelease(server, client)
 	registerSandbox(server, client)
 	registerCallAPI(server, client)
+	registerNeeds(server, client)
 	server.AddReceivingMiddleware(argHints())
 	if !cfg.Stateless {
 		server.AddReceivingMiddleware(elicitConfirm())

@@ -1,5 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { parseRate } from "./CostRatesSection";
+import { costSettings, parseRate } from "./CostRatesSection";
+
+describe("costSettings", () => {
+  it("writes the monthly prices and keeps the usage page's hourly ones in step", () => {
+    expect(costSettings({ cpu: 7.3, mem: 3.65, disk: 0.1, currency: "EUR" })).toEqual({
+      cpuPerMonth: 7.3,
+      memGBPerMonth: 3.65,
+      diskGBPerMonth: 0.1,
+      cpuPerHour: 0.01,
+      memGBPerHour: 0.005,
+      currency: "EUR",
+    });
+  });
+});
 
 describe("parseRate", () => {
   it("reads decimals and treats blank as zero", () => {

@@ -58,7 +58,7 @@ func (o toolOpts) annotations() *mcp.ToolAnnotations {
 
 // onProduction are the writes an editor's token may make on production, or
 // that no environment owns.
-var onProduction = map[string]bool{"build": true, "rollback": true, "bootstrap_project": true, "run": true}
+var onProduction = map[string]bool{"build": true, "rollback": true, "bootstrap_project": true, "run": true, "fix": true}
 
 // addTool registers a tool with its annotations and the result budget. No
 // output schema is declared: the schemas were half of the tool definitions

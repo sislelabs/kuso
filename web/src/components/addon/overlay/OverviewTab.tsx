@@ -1,5 +1,6 @@
 "use client";
 
+import { AddonCostAndCapacity } from "@/components/needs/ResourceCost";
 import { ENV_GROUP_LABEL } from "@/lib/env-group";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -96,6 +97,7 @@ export function OverviewTab({
   return (
     <div className="space-y-4 p-5">
       <HealthStrip project={project} addon={addon} kind={kind} cr={cr} storageSize={storageSize} tier={tier} />
+      <AddonCostAndCapacity project={project} addon={addon.startsWith(`${project}-`) ? addon.slice(project.length + 1) : addon} />
 
       {pitr.data?.restore && <RestoreResult restore={pitr.data.restore} />}
 
