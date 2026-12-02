@@ -504,8 +504,10 @@ function EnvironmentSwitcher({ project }: { project: string }) {
             aria-hidden
             className={cn(
               "inline-block h-1.5 w-1.5 rounded-full",
+              // Which kind of environment, not its health: green read as
+              // "all well" while a production service failed.
               currentEnv === "production"
-                ? "bg-[var(--success)]"
+                ? "bg-[var(--accent)]"
                 : currentEnv.startsWith("pr-") || currentEnv.startsWith("preview-")
                   ? "bg-[var(--info)]"
                   : "bg-[var(--text-tertiary)]",
@@ -544,7 +546,7 @@ function EnvironmentSwitcher({ project }: { project: string }) {
                           className={cn(
                             "inline-block h-1.5 w-1.5 shrink-0 rounded-full",
                             e.kind === "production"
-                              ? "bg-[var(--success)]"
+                              ? "bg-[var(--accent)]"
                               : e.kind === "preview"
                                 ? "bg-[var(--info)]"
                                 : "bg-[var(--text-tertiary)]",
