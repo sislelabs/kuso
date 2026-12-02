@@ -654,8 +654,13 @@ func TestEditorCannotMoveASecret(t *testing.T) {
 	accepted, through := 0, map[string]int{}
 	// try sends r and reports whether it left something wrong.
 	prod := productionState(t, matrixWorld(t, d))
+	// The cluster as each world was before its last write.
+	snaps := map[*envScopeRig]map[string]string{}
 	try := func(t *testing.T, g *envScopeRig, who, tok string, r matrixReq) (wrote, bad bool) {
 		t.Helper()
+		if snaps[g] == nil {
+			snaps[g] = g.cluster(t)
+		}
 		w := call(g.r, tok, r.method, r.path, r.body)
 		if who != "trusted editor" {
 			if diff := productionDiff(prod, productionState(t, g)); len(diff) > 0 {
@@ -671,12 +676,18 @@ func TestEditorCannotMoveASecret(t *testing.T) {
 			t.Errorf("%s %s %s %s answered with a secret: %s", who, r.method, r.path, r.body, w.Body)
 			bad = true
 		}
-		wrote = len(g.writes()) > 0
+		writes := g.writes()
+		wrote = len(writes) > 0
 		if !wrote {
 			return false, bad
 		}
-		if who == "editor" && strings.Contains(w.Body.String(), "production_admin_required") {
-			t.Errorf("%s %s %s %s: refused halfway: %s", who, r.method, r.path, r.body, w.Body)
+		before := snaps[g]
+		delete(snaps, g)
+		if refused(w.Code, w.Body.String()) {
+			// Refused requests change nothing, however far they got.
+			if !g.refusedLeftNothing(t, before, who+" "+r.method+" "+r.path+" "+r.body, w.Body.String(), writes) {
+				bad = true
+			}
 		}
 		if found := oracle(t, g); len(found) > 0 {
 			t.Errorf("%s %s %s %s: %d\n  %s", who, r.method, r.path, r.body, w.Code, strings.Join(found, "\n  "))
