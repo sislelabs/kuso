@@ -1332,7 +1332,7 @@ DFDIR="$CTX"
 DFNAME="$DF"
 if [ -n "${KUSO_SECRET_SCOPE:-}" ] && [ -f "$CTX/$DF" ] && grep -qi 'type=secret' "$CTX/$DF"; then
   mkdir -p /tmp/kuso-df
-  awk -v m="--mount=type=secret,id=${KUSO_SECRET_SCOPE},required=false,target=/run/secrets/${KUSO_SECRET_SCOPE}" '
+  if awk -v m="--mount=type=secret,id=${KUSO_SECRET_SCOPE},required=false,target=/run/secrets/${KUSO_SECRET_SCOPE}" '
     function flush(   i, t) {
       t = ""
       for (i = 1; i <= n; i++) t = t "\n" buf[i]
@@ -1378,12 +1378,15 @@ if [ -n "${KUSO_SECRET_SCOPE:-}" ] && [ -f "$CTX/$DF" ] && grep -qi 'type=secret
       }
     }
     END { if (n) flush() }
-  ' "$CTX/$DF" > /tmp/kuso-df/Dockerfile
-  if [ -f "$CTX/$DF.dockerignore" ]; then
-    cp "$CTX/$DF.dockerignore" /tmp/kuso-df/Dockerfile.dockerignore
+  ' "$CTX/$DF" > /tmp/kuso-df/Dockerfile && [ -s /tmp/kuso-df/Dockerfile ]; then
+    if [ -f "$CTX/$DF.dockerignore" ]; then
+      cp "$CTX/$DF.dockerignore" /tmp/kuso-df/Dockerfile.dockerignore
+    fi
+    DFDIR=/tmp/kuso-df
+    DFNAME=Dockerfile
+  else
+    echo "WARNING: could not scope this build's secret mounts; RUN steps that mount a secret may reuse another environment's cache"
   fi
-  DFDIR=/tmp/kuso-df
-  DFNAME=Dockerfile
 fi
 `
 
