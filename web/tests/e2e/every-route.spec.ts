@@ -233,6 +233,27 @@ test.describe("with a side panel open", () => {
     expect(reachable.filter((b) => !b.hit)).toEqual([]);
   });
 
+  test("with reduced motion it appears without sliding", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.addInitScript(() => {
+      const w = window as unknown as { __slide: number[] };
+      w.__slide = [];
+      const tick = () => {
+        const panel = document.querySelector('[role="dialog"][aria-modal="true"] > div');
+        if (panel) w.__slide.push(new DOMMatrix(getComputedStyle(panel).transform).m41);
+        if (w.__slide.length < 30) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    });
+    await mockApi(page);
+    await page.goto("/projects/shop?service=api");
+    await settled(page);
+    const xs = await page.evaluate(() => (window as unknown as { __slide: number[] }).__slide);
+    // At most the one frame before the first paint sits off-screen.
+    expect(xs.filter((x) => x > 0 && x < 896), xs.join(" ")).toEqual([]);
+  });
+
   test("at 1024 the canvas strip beside it is blurred", async ({ page }) => {
     await page.setViewportSize({ width: 1024, height: 768 });
     await mockApi(page);
