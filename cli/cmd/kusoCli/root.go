@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -125,26 +126,33 @@ func envAPIURL() string {
 // instance name == host, as the MCP server does); with no match we send
 // no token rather than leak the current instance's JWT to another host.
 func resolveToken() string {
+	tok, _ := resolveSavedToken()
+	return tok
+}
+
+// resolveSavedToken is resolveToken that also names the saved instance the
+// token came from, "" for KUSO_TOKEN.
+func resolveSavedToken() (tok, instance string) {
 	// Set but empty is a CI secret that isn't there, not a wish to act as
 	// whoever logged in on this machine.
 	if tok, set := os.LookupEnv("KUSO_TOKEN"); set {
-		return strings.TrimSpace(tok)
+		return strings.TrimSpace(tok), ""
 	}
 	if credentialsConfig == nil {
-		return ""
+		return "", ""
 	}
 	envURL := envAPIURL()
 	if envURL == "" {
 		if currentInstanceName == "" {
-			return ""
+			return "", ""
 		}
-		return strings.TrimSpace(credentialsConfig.GetString(currentInstanceName))
+		return strings.TrimSpace(credentialsConfig.GetString(currentInstanceName)), currentInstanceName
 	}
 	want := strings.TrimRight(envURL, "/")
 	for name, inst := range instanceList {
 		if strings.TrimRight(strings.TrimSpace(inst.ApiUrl), "/") == want {
 			if tok := strings.TrimSpace(credentialsConfig.GetString(name)); tok != "" {
-				return tok
+				return tok, name
 			}
 		}
 	}
@@ -153,15 +161,15 @@ func resolveToken() string {
 		for name := range instanceList {
 			if strings.EqualFold(name, host) {
 				if tok := strings.TrimSpace(credentialsConfig.GetString(name)); tok != "" {
-					return tok
+					return tok, name
 				}
 			}
 		}
 		if tok := strings.TrimSpace(credentialsConfig.GetString(host)); tok != "" {
-			return tok
+			return tok, host
 		}
 	}
-	return ""
+	return "", ""
 }
 
 func Execute() {
@@ -188,7 +196,7 @@ func Execute() {
 	// env var) while every real command failed "not logged in; run
 	// 'kuso login' first". The diagnostic tool actively disagreed with
 	// the thing it was diagnosing.
-	tok := resolveToken()
+	tok, savedInstance := resolveSavedToken()
 	if v, set := os.LookupEnv("KUSO_TOKEN"); set && strings.TrimSpace(v) == "" {
 		fmt.Fprintln(os.Stderr, "warning: KUSO_TOKEN is set but empty, so no token is sent; unset it to use the saved login")
 	}
@@ -197,6 +205,12 @@ func Execute() {
 	// when the env var is unset.
 	apiURL := resolveAPIURL()
 	api.Init(apiURL, tok)
+	if target, _, err := rootCmd.Find(os.Args[1:]); savedInstance != "" && err == nil && !noRenewCommands[target.Name()] {
+		if next := renewSavedLogin(savedInstance, tok, time.Now()); next != tok {
+			tok = next
+			api.Init(apiURL, tok)
+		}
+	}
 	api.ExtraQuery, api.OnDeferred = deferredQuery, printDeferred
 	version.ServerVersion = func() (string, error) {
 		if tok == "" {

@@ -549,6 +549,7 @@ func mountAuthenticatedRoutes(
 			(&httphandlers.TrashHandler{Bin: d.Trash, DB: d.DB, Kube: d.Kube, Namespace: d.Namespace, Audit: d.Audit, Logger: d.Logger}).Mount(r)
 		}
 		r.Get("/api/auth/session", authH.Session)
+		r.Post("/api/auth/session/renew", authH.RenewSession)
 		r.Post("/api/ws/ticket", httphandlers.WSTicket(d.Issuer))
 		r.With(httphandlers.RequireNotPending(d.DB)).Get("/api/openapi.json", apiSpec.ServeHTTP)
 

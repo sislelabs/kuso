@@ -166,6 +166,38 @@ function proxyNotReady(status: number, body: unknown): boolean {
   return status === 503 && typeof body === "string" && /no available server/i.test(body);
 }
 
+// Sliding login: while someone keeps using the app, ask the server at most
+// once an hour to renew the session cookie. The server renews only past
+// half the session's life (204 before that), so an unused session still
+// expires on time. The last attempt is shared across tabs.
+const SESSION_RENEW_PATH = "/api/auth/session/renew";
+const SESSION_RENEW_EVERY_MS = 60 * 60 * 1000;
+const SESSION_RENEW_KEY = "kuso.sessionRenewAt";
+let sessionRenewAt = 0;
+
+function readRenewAt(): number {
+  try {
+    return Math.max(sessionRenewAt, Number(window.localStorage.getItem(SESSION_RENEW_KEY)) || 0);
+  } catch {
+    return sessionRenewAt;
+  }
+}
+
+function maybeRenewSession(path: string) {
+  if (typeof window === "undefined" || path.startsWith("/api/auth/")) return;
+  const now = Date.now();
+  if (now - readRenewAt() < SESSION_RENEW_EVERY_MS) return;
+  sessionRenewAt = now;
+  try {
+    window.localStorage.setItem(SESSION_RENEW_KEY, String(now));
+  } catch {
+    /* private window: the in-memory mark still throttles this tab */
+  }
+  fetch(`${env.apiBase}${SESSION_RENEW_PATH}`, { method: "POST", credentials: "include" }).catch(() => {
+    /* the session keeps working until its own expiry */
+  });
+}
+
 type Options = Omit<RequestInit, "body"> & { body?: unknown };
 
 export async function api<T>(path: string, opts: Options = {}): Promise<T> {
@@ -189,6 +221,7 @@ export async function api<T>(path: string, opts: Options = {}): Promise<T> {
   observeServerVersion(res.headers.get("X-Kuso-Server-Version"));
   observeWarning((opts.method ?? "GET").toUpperCase(), path, res);
   observeControlPlaneDB(res);
+  if (res.ok) maybeRenewSession(path);
   if (res.status === 204) return undefined as T;
   const text = await res.text();
   let parsed: unknown = undefined;
