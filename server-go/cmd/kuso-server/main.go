@@ -688,6 +688,7 @@ func main() {
 		goSafe(logger, "heal-image-promoted-at", func() { projSvc.HealImagePromotedAt(ctx, logger) })
 		goSafe(logger, "warn-env-expansions", func() { projSvc.WarnEnvExpansions(ctx, logger) })
 		goSafe(logger, "heal-ingress-auth-markers", func() { projSvc.HealIngressAuthMarkers(ctx, logger) })
+		goSafe(logger, "heal-production-conn-refs", func() { projSvc.HealProductionConnRefs(ctx, logger) })
 		secSvc = secrets.New(kc, *namespace)
 		secSvc.NSResolver = nsResolver
 		// Wire the per-env Secret cleanup hook so DeleteEnvironment in
