@@ -207,6 +207,8 @@ export function ServiceSettingsPanel({ project, service, svc, env }: Props) {
   const [pendingSave, setPendingSave] = useState<PendingSave | null>(null);
   const patch = usePatchService(project, service);
   const canWrite = useCanOnProject(project, Perms.ServicesWrite, resourceGroup(svc?.metadata.labels));
+  const canWriteRef = useRef(canWrite);
+  canWriteRef.current = canWrite;
   // Domains, access and deleting the environment are the environment's own.
   const canWriteEnv = useCanOnProject(project, Perms.ServicesWrite, envName);
   // Command, image, release hook and build command/images run code with
@@ -220,6 +222,9 @@ export function ServiceSettingsPanel({ project, service, svc, env }: Props) {
   // overrides of the deployed value.
   const setState = useCallback<React.Dispatch<React.SetStateAction<FormState>>>(
     (update) => {
+      // A change the server would refuse is never staged: it showed up in
+      // the bar on every page with no way to deploy it.
+      if (!canWriteRef.current) return;
       const base = baselineRef.current;
       const cur = getStagedState()[project]?.[service]?.settings;
       const current: FormState = { ...overlaySettings(base, cur?.fields), ...localRef.current };
