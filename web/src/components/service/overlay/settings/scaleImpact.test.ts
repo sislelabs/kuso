@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatCPU, formatMemory, parseCPU, parseMemory, scaleImpact } from "./scaleImpact";
+import { formatCPU, formatMemory, plainCPU, plainMemory, parseCPU, parseMemory, scaleImpact } from "./scaleImpact";
 
 describe("scaleImpact", () => {
   it("parses kubernetes quantities", () => {
@@ -28,9 +28,13 @@ describe("scaleImpact", () => {
   });
 
   it("formats totals readably", () => {
-    expect(formatCPU(0.5)).toBe("500m");
-    expect(formatCPU(1.5)).toBe("1.5");
-    expect(formatMemory(640 * 1024 ** 2)).toBe("640Mi");
-    expect(formatMemory(5 * 1024 ** 3)).toBe("5Gi");
+    expect(formatCPU(0.5)).toBe("0.5 core");
+    expect(formatCPU(1)).toBe("1 core");
+    expect(formatCPU(1.5)).toBe("1.5 cores");
+    expect(formatMemory(640 * 1024 ** 2)).toBe("640 MB");
+    expect(formatMemory(5 * 1024 ** 3)).toBe("5 GB");
+    expect(plainCPU("100m")).toBe("0.1 core");
+    expect(plainMemory("256Mi")).toBe("256 MB");
+    expect(plainMemory("lots")).toBe("lots");
   });
 });
