@@ -1631,9 +1631,12 @@ func (s *Service) populateLiveStatus(ctx context.Context, ns string, e *kube.Kus
 		return
 	}
 	// Prefer the Deployment informer cache — every Describe used to
-	// do an O(envs) live Get. Cache miss falls back to live Get so
-	// boot / fresh-CR cases still work.
+	// do an O(envs) live Get. Before the informer has synced a miss falls
+	// back to a live Get; after, it means there is no Deployment (yet).
 	dep, ok := s.Kube.Cache.GetDeployment(ns, e.Name)
+	if !ok && s.Kube.Cache.DeploymentsSynced() {
+		return
+	}
 	if !ok {
 		var err error
 		dep, err = s.Kube.Clientset.AppsV1().Deployments(ns).Get(ctx, e.Name, metav1.GetOptions{})

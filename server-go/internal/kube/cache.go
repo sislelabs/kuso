@@ -787,6 +787,12 @@ func (c *Cache) SecretExists(namespace, name string) (exists, ok bool) {
 	return err == nil, true
 }
 
+// DeploymentsSynced reports whether the Deployment informer has listed
+// once, so that a GetDeployment miss means there is no such Deployment.
+func (c *Cache) DeploymentsSynced() bool {
+	return c != nil && c.depLister != nil && c.depSynced != nil && c.depSynced()
+}
+
 // ObjectNames is "namespace/name" of every Deployment, or every Secret
 // that isn't a helm release, the informers hold. False for any other kind
 // and before they have synced.
