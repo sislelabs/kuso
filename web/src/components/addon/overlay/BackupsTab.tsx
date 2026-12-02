@@ -397,16 +397,23 @@ function ConfirmRestore({
   onConfirm: (key: string, into?: string, confirm?: string, replace?: boolean) => void;
 }) {
   const [target, setTarget] = useState<string>("");
-  const [replace, setReplace] = useState(false);
+  // Postgres defaults to a clean restore (empty the database, then load):
+  // the server saves a copy of what's there first, so it can be undone.
+  // Keeping newer tables is the Advanced choice.
+  const [merge, setMerge] = useState(false);
+  const [advanced, setAdvanced] = useState(false);
+  const replace = kind === "postgres" && !merge;
   const inPlace = target === "";
   // Reset to in-place every time a new backup is picked so the user
-  // explicitly opts into the cross-addon path each time.
+  // explicitly opts into the cross-database path each time.
   useEffect(() => {
     if (item) {
       setTarget("");
-      setReplace(false);
+      setMerge(false);
+      setAdvanced(false);
     }
   }, [item]);
+  const into = target || sourceName;
   return (
     <ConfirmDialog
       open={item !== null}
@@ -415,39 +422,20 @@ function ConfirmRestore({
         item && (
           <div className="space-y-2">
             <p>
-              Loads <span className="font-mono">{tail(item.key.replace(/\/$/, ""))}</span> into:
+              {kind === "postgres" && !merge ? (
+                <>
+                  kuso first saves a copy of <span className="font-mono">{into}</span> as it is now (listed as
+                  &ldquo;Before a restore&rdquo;), then replaces everything in it with{" "}
+                  <span className="font-mono">{tail(item.key.replace(/\/$/, ""))}</span>. If it goes wrong, restore that
+                  copy.
+                </>
+              ) : (
+                <>
+                  kuso first saves a copy of <span className="font-mono">{into}</span> as it is now, then loads{" "}
+                  <span className="font-mono">{tail(item.key.replace(/\/$/, ""))}</span> into it.
+                </>
+              )}
             </p>
-            <Select
-              size="sm"
-              id="restore-target"
-              aria-label="Restore into"
-              value={target}
-              onChange={(e) => setTarget(e.target.value)}
-              className="font-mono"
-            >
-              <option value="">{sourceName} (overwrite)</option>
-              {siblings.map((s) => (
-                <option key={s} value={s}>
-                  {s} (overwrite)
-                </option>
-              ))}
-            </Select>
-            <p className="text-[var(--error)]">Existing data in {target || sourceName} is overwritten.</p>
-            {kind === "postgres" && (
-              <label className="flex items-start gap-2 text-[var(--text-secondary)]">
-                <input
-                  type="checkbox"
-                  className="mt-0.5"
-                  checked={replace}
-                  onChange={(e) => setReplace(e.target.checked)}
-                />
-                <span>
-                  Drop everything in the database first. Without it, tables and rows added since this backup stay next to
-                  the restored data, and a restore that would have to replace something they depend on fails and changes
-                  nothing.
-                </span>
-              </label>
-            )}
             {(kind === "redis" || kind === "valkey") && (
               <p className="text-[var(--text-tertiary)]">
                 Every key is removed and the backup&apos;s keys are loaded. Stop the apps that write to it first.
@@ -467,11 +455,55 @@ function ConfirmRestore({
                 tags and older versions aren&apos;t part of a backup.
               </p>
             )}
-            {!inPlace && (
-              <p className="text-[var(--text-tertiary)]">
-                {sourceName} is left untouched. {target} must be an existing {kind} addon.
-              </p>
+            {(siblings.length > 0 || kind === "postgres") && (
+              <button
+                type="button"
+                aria-expanded={advanced}
+                onClick={() => setAdvanced((v) => !v)}
+                className="text-xs font-medium text-[var(--text-secondary)] underline-offset-2 hover:text-[var(--text-primary)] hover:underline"
+              >
+                {advanced ? "Hide advanced" : "Advanced"}
+              </button>
             )}
+            {advanced && (
+              <div className="space-y-2 rounded-md border border-[var(--border-subtle)] p-2.5">
+                {siblings.length > 0 && (
+                  <label className="block space-y-1">
+                    <span className="text-xs text-[var(--text-secondary)]">Restore into</span>
+                    <Select
+                      size="sm"
+                      id="restore-target"
+                      aria-label="Restore into"
+                      value={target}
+                      onChange={(e) => setTarget(e.target.value)}
+                      className="font-mono"
+                    >
+                      <option value="">{sourceName} (this database)</option>
+                      {siblings.map((s) => (
+                        <option key={s} value={s}>
+                          {s}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                )}
+                {kind === "postgres" && (
+                  <label className="flex items-start gap-2 text-[var(--text-secondary)]">
+                    <input type="checkbox" className="mt-0.5" checked={merge} onChange={(e) => setMerge(e.target.checked)} />
+                    <span>
+                      Merge instead: keep tables and rows added since this backup next to the restored data. A restore
+                      that would have to replace something they depend on fails and changes nothing.
+                    </span>
+                  </label>
+                )}
+                {!inPlace && (
+                  <p className="text-[var(--text-tertiary)]">
+                    {sourceName} is left untouched; {target} gets this backup&apos;s data.
+                  </p>
+                )}
+              </div>
+            )}
+            <p className="text-[var(--error)]">The current data in {into} is replaced.</p>
           </div>
         )
       }
