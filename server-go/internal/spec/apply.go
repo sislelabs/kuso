@@ -158,9 +158,11 @@ func (r *Reconciler) Apply(ctx context.Context, plan *Plan, f *File, opts ApplyO
 	}
 	if f.Previews != nil {
 		skip, label := f.Previews.SkipDrafts, f.Previews.RequireLabel
-		if _, err := r.Projects.Update(ctx, f.Project, projects.UpdateProjectRequest{
-			Previews: &projects.UpdateProjectPreviewsSpec{SkipDrafts: &skip, RequireLabel: &label},
-		}); err != nil {
+		pv := &projects.UpdateProjectPreviewsSpec{SkipDrafts: &skip, RequireLabel: &label, ReclaimAfterDays: f.Previews.ReclaimAfterDays}
+		if b := f.Previews.BranchEnvs; b != nil {
+			pv.BranchEnvs = &projects.BranchEnvsRequest{Pattern: b.Pattern, TTL: b.TTL, Max: b.Max}
+		}
+		if _, err := r.Projects.Update(ctx, f.Project, projects.UpdateProjectRequest{Previews: pv}); err != nil {
 			out.Errors = append(out.Errors, StepError{Resource: "project:" + f.Project, Op: "update", Message: err.Error()})
 		}
 	}
