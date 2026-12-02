@@ -22,6 +22,7 @@ const testAPIDoc = `{"paths":{
  "/api/projects/{project}/services/{service}/builds/{build}/cancel":{"post":{"summary":"Cancel builds","x-kuso-scoped-token":"deploy"}},
  "/api/projects/summary":{"get":{"summary":"Summary","x-kuso-scoped-token":"read"}},
  "/api/projects/{project}":{"get":{"summary":"Get project","x-kuso-scoped-token":"read"}},
+ "/api/projects/{project}/services/{service}/env":{"get":{"summary":"Get env","x-kuso-scoped-token":"full"}},
  "/ws/projects/{project}/services/{service}/logs":{"get":{"summary":"Stream","x-kuso-websocket":true}}
 }}`
 
@@ -159,8 +160,11 @@ func TestCallAPIModes(t *testing.T) {
 	if text, isErr, _ := callText(t, sess, "call_api", map[string]any{"method": "PATCH", "path": "/api/projects/shop/addons/db", "confirm": true}); !isErr || !strings.Contains(text, "refused") {
 		t.Errorf("read-only PATCH: %s", text)
 	}
+	if text, isErr, _ := callText(t, sess, "call_api", map[string]any{"method": "GET", "path": "/api/projects/shop/services/web/env", "query": map[string]string{"reveal": "true"}}); !isErr || !strings.Contains(text, "a read token can't call") {
+		t.Errorf("read-only GET of values: %s", text)
+	}
 	for _, r := range reqs() {
-		if r.Method != http.MethodGet {
+		if r.Method != http.MethodGet || strings.Contains(r.Path, "/env") {
 			t.Errorf("read-only sent %s %s", r.Method, r.Path)
 		}
 	}
