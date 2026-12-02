@@ -64,6 +64,8 @@ type waiter struct {
 	deadline     time.Time
 	last         string
 	failingSince map[string]time.Time
+	// asleep lists the envs of the last rollout read that are asleep.
+	asleep []string
 }
 
 func (w *waiter) run(ctx context.Context) (string, error) {
@@ -101,6 +103,10 @@ func (w *waiter) run(ctx context.Context) (string, error) {
 		// One good read can predate the change; two in a row don't.
 		if ok++; ok < 2 {
 			return "", false, nil
+		}
+		if len(w.asleep) > 0 {
+			return fmt.Sprintf("ASLEEP (unverified): %s/%s (%s) is asleep, so nothing has run the change yet. To verify it, manage_service action=wake env=%s, then wait again.",
+				w.args.Project, w.args.Service, strings.Join(w.asleep, ", "), w.asleep[0]), true, nil
 		}
 		return fmt.Sprintf("SERVING: %s/%s (%s)", w.args.Project, w.args.Service, strings.Join(envs, ", ")), true, nil
 	})
@@ -178,6 +184,7 @@ func (w *waiter) rolloutStep(ctx context.Context, want []string) (text string, s
 		return "", false, fmt.Errorf("list environments: %w", err)
 	}
 	matched, waiting := 0, false
+	w.asleep = nil
 	for _, e := range envs {
 		env := fallback(e.Metadata.Labels["kuso.sislelabs.com/env"], envShortName(e.Metadata.Name, e.Spec.Service, e.Spec.Kind))
 		svc := shortServiceName(e.Spec.Service, w.args.Project)
@@ -217,6 +224,7 @@ func (w *waiter) rolloutStep(ctx context.Context, want []string) (text string, s
 					w.args.Project, mine, env, state, clip(fallback(applyErr, detail), 600)), false, nil
 			}
 		case state == "sleeping":
+			w.asleep = append(w.asleep, env)
 		case state == "running" && pending == "":
 			delete(w.failingSince, env)
 		default:

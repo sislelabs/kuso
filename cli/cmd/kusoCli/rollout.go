@@ -176,6 +176,23 @@ func waitRollout(project string, services, groups []string, timeout time.Duratio
 	return err
 }
 
+// rolloutDone is the line a successful wait ends with: served, unless an
+// env it waited for is asleep. Then nothing has run the change yet, so it
+// is not verified.
+func rolloutDone(project, served string) string {
+	var asleep []string
+	for _, r := range lastRollout {
+		if r.State == "sleeping" {
+			asleep = append(asleep, fmt.Sprintf("not verified: asleep. %s (%s) starts the change on its next request; nothing has run it yet.\n  check it now: kuso project service wake %s %s --env %s && kuso rollout wait %s %s --env %s",
+				r.Service, r.Environment, project, r.Service, r.Environment, project, r.Service, r.Environment))
+		}
+	}
+	if len(asleep) == 0 {
+		return served
+	}
+	return strings.Join(asleep, "\n")
+}
+
 // envMatches reports whether an env is one being waited for. With no env
 // named, a clone (web-staging for web) is not the service itself.
 func envMatches(svc, group, project string, services, groups []string) bool {
@@ -277,7 +294,7 @@ func waitBuildServing(project, service, id, env string, timeout time.Duration) e
 	if err := waitRollout(project, []string{service}, groups, timeout); err != nil {
 		return err
 	}
-	fmt.Printf("build %s is serving on %s\n", id, strings.Join(groups, ", "))
+	fmt.Println(rolloutDone(project, fmt.Sprintf("build %s is serving on %s", id, strings.Join(groups, ", "))))
 	return nil
 }
 
@@ -314,7 +331,7 @@ func addRolloutWait(c *cobra.Command, envFlag string) {
 		if err := waitRollout(args[0], []string{args[1]}, []string{group}, timeout); err != nil {
 			return err
 		}
-		fmt.Printf("%s/%s (%s) is serving the change\n", args[0], args[1], group)
+		fmt.Println(rolloutDone(args[0], fmt.Sprintf("%s/%s (%s) is serving the change", args[0], args[1], group)))
 		return nil
 	}
 }
@@ -337,8 +354,9 @@ it waits for every service in the environment.
 
 Use it after any command that changes pods; 'build trigger --follow',
 'build wait' and the --wait flag on env set, service set, restart,
-rollback, undo and apply already include it. A sleeping service counts as
-done; a stopped one does not.`,
+rollback, undo and apply already include it. A sleeping service exits 0
+but says "not verified: asleep" (nothing has run the change yet); a stopped
+one fails.`,
 		Example: `  kuso rollout wait shop web
   kuso rollout wait shop web --env staging --timeout 5m
   kuso rollout wait shop`,
@@ -362,7 +380,7 @@ done; a stopped one does not.`,
 			if err != nil {
 				return err
 			}
-			fmt.Printf("%s (%s) is serving\n", what, group)
+			fmt.Println(rolloutDone(args[0], fmt.Sprintf("%s (%s) is serving", what, group)))
 			return nil
 		},
 	}

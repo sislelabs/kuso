@@ -399,6 +399,8 @@ func TestManageToolsGateAndSend(t *testing.T) {
 		{"manage_addon", map[string]any{"action": "reattach", "name": "db"}, ""},
 		{"manage_addon", map[string]any{"action": "reattach", "name": "db", "confirmName": "db"}, `POST /api/projects/shop/addons/db/reattach {"confirm":"db"}`},
 		{"manage_service", map[string]any{"action": "scale", "service": "api", "min": 2}, `PATCH /api/projects/shop/services/api {"scale":{"min":2}}`},
+		{"manage_service", map[string]any{"action": "scale", "service": "api", "min": 0, "max": 3}, ""},
+		{"manage_service", map[string]any{"action": "wake", "service": "api", "env": "staging"}, `POST /api/projects/shop/services/api/wake?env=staging `},
 	} {
 		c.args["project"] = "shop"
 		n := len(reqs())
