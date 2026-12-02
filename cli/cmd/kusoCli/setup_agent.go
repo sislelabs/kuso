@@ -144,7 +144,7 @@ shows them and 'kuso session undo' takes one back.`,
 		} else {
 			res.SkillError = skillErr.Error()
 		}
-		if setupTransport == "http" && client != "claude-code" {
+		if setupTransport == "http" && client == "cursor" {
 			res.Next = append(res.Next, "export "+mcpTokenVar+"=$(kuso mcp token --agent "+name+")   # in the shell that starts "+cc.title)
 		}
 		res.Next = append(res.Next, "restart "+cc.title+" in "+dir+" so it loads the skill and the MCP server")
@@ -602,7 +602,9 @@ func writeAgentConfig(client, path, transport, base, agent string) error {
 	if client == "codex" {
 		var block string
 		if transport == "http" {
-			block = fmt.Sprintf("[mcp_servers.kuso]\nurl = %q\nbearer_token_env_var = %q\n", base+"/mcp", mcpTokenVar)
+			// Codex runs the helper for its headers, so a renewed token is
+			// picked up without the shell export Cursor still needs.
+			block = fmt.Sprintf("[mcp_servers.kuso]\nurl = %q\nhttp_headers_helper = %q\n", base+"/mcp", cmd+" mcp token --agent "+agent+" --header")
 		} else {
 			block = fmt.Sprintf("[mcp_servers.kuso]\ncommand = %q\nargs = [%q, %q, %q]\n", cmd, stdioArgs[0], stdioArgs[1], stdioArgs[2])
 		}
