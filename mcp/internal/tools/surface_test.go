@@ -393,6 +393,8 @@ func TestManageToolsGateAndSend(t *testing.T) {
 		{"manage_domain", map[string]any{"action": "remove", "service": "api", "host": "a.b", "env": "staging"}, ""},
 		{"manage_domain", map[string]any{"action": "nope", "service": "api", "host": "a.b"}, ""},
 		{"manage_environment", map[string]any{"action": "maintenance_on", "service": "api", "name": "production", "message": "back soon"}, `PUT /api/projects/shop/services/api/envs/production/maintenance {"enabled":true,"message":"back soon"}`},
+		{"manage_environment", map[string]any{"action": "override", "service": "api", "name": "staging", "keep": []string{"sleep"}, "set": map[string]any{"replicaCount": 1}}, `PATCH /api/projects/shop/services/api/envs/staging/overrides {"pin":["sleep"],"set":{"replicaCount":1}}`},
+		{"manage_environment", map[string]any{"action": "override", "service": "api", "name": "staging"}, ""},
 		{"manage_environment", map[string]any{"action": "protect", "service": "api", "name": "staging"}, `PUT /api/projects/shop/services/api/envs/staging/password {"password":"","username":""}`},
 		{"manage_environment", map[string]any{"action": "unprotect", "service": "api", "name": "staging"}, `DELETE /api/projects/shop/services/api/envs/staging/password `},
 		{"manage_backup", map[string]any{"action": "pitr_enable", "addon": "db"}, `PUT /api/projects/shop/addons/db/pitr {"enabled":true}`},

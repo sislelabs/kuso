@@ -166,6 +166,7 @@ var envRoutes = map[string]EnvRule{
 	"POST /api/projects/{project}/services/{service}/rehearsals":                        EnvNamed,
 	"GET /api/projects/{project}/services/{service}/rehearsals":                         EnvNamed,
 	"GET /api/projects/{project}/services/{service}/rehearsals/{id}":                    EnvNamed,
+	"GET /api/projects/{project}/services/{service}/envs/{env}/overrides":               EnvNamed,
 	// A sandbox acts as its environment, and as production when it holds
 	// production's data. The list needs ?env=.
 	"GET /api/projects/{project}/sandboxes":                                          EnvNamed,
@@ -214,6 +215,7 @@ var envRoutes = map[string]EnvRule{
 	"PUT /api/projects/{project}/previews/password":                                  EnvRefused,
 	"DELETE /api/projects/{project}/previews/password":                               EnvRefused,
 	"PUT /api/projects/{project}/services/{service}/envs/{env}/maintenance":          EnvNamed,
+	"PATCH /api/projects/{project}/services/{service}/envs/{env}/overrides":          EnvNamed,
 	"POST /api/projects/{project}/services/{service}/wake":                           EnvNamed,
 	"POST /api/projects/{project}/services/{service}/stop":                           EnvRefused,
 	"POST /api/projects/{project}/services/{service}/start":                          EnvRefused,

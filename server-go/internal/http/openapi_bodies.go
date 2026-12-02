@@ -35,6 +35,7 @@ var oaBodies = map[string]reflect.Type{
 	"PATCH /api/projects/{project}/addons/{addon}":                          reflect.TypeFor[apiv1.UpdateAddonRequest](),
 	"PUT /api/projects/{project}/services/{service}/envs/{env}/password":    reflect.TypeFor[projects.SetEnvPasswordRequest](),
 	"PUT /api/projects/{project}/services/{service}/envs/{env}/maintenance": reflect.TypeFor[projects.EnvMaintenance](),
+	"PATCH /api/projects/{project}/services/{service}/envs/{env}/overrides": reflect.TypeFor[projects.PatchEnvOverridesRequest](),
 	"POST /api/projects/{project}/env-groups":                               reflect.TypeFor[projects.CreateEnvGroupRequest](),
 	"POST /api/projects/{project}/sandboxes":                                reflect.TypeFor[runs.SandboxRequest](),
 	"POST /api/projects/{project}/sandboxes/{sandbox}/exec":                 reflect.TypeFor[httphandlers.SandboxExecRequest](),

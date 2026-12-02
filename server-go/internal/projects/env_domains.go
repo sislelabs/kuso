@@ -385,7 +385,7 @@ func (s *Service) SetEnvScopedVar(ctx context.Context, project, service, envName
 			if callerGroup != "production" {
 				svcRefScope = "production"
 			}
-			v = rescopeServiceRefLiterals([]kube.KusoEnvVar{v}, ns, svcRefScope)[0]
+			v = rescopeServiceRefLiterals([]kube.KusoEnvVar{v}, ns, svcRefScope, s.scopeSiblingEnvs(ctx, ns, project, svcRefScope))[0]
 			// Only a resolved ref is rescoped: a typed production URL in an
 			// override is the user's deliberate choice.
 			if svcRefScope != "production" && !addons.IsPreviewEnv(env) && strings.Contains(req.Value, "${{") {

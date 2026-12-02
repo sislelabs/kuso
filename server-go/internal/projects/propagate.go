@@ -359,15 +359,14 @@ func (s *Service) writeEnvsPass(ctx context.Context, ns, project, service string
 			if changed.SecretsRev != "" {
 				env.Spec.SecretsRev = changed.SecretsRev
 			}
-			// Healthcheck likewise mirrors unconditionally — a service-level
-			// edit (add/remove the HTTP probe) must reach every env so the
-			// chart re-renders the probe block. Idempotent when unchanged.
-			env.Spec.Healthcheck = svc.Spec.Healthcheck
-			env.Spec.TCPLiveness = svc.Spec.TCPLiveness
-			// SecurityContext mirrors unconditionally like Healthcheck —
-			// a service-level caps/escalation edit must reach every env
-			// so the chart re-renders the container securityContext.
-			env.Spec.SecurityContext = svc.Spec.SecurityContext
+			// The plain service-derived field groups, minus the ones this env
+			// overrides. Healthcheck and securityContext mirror on every
+			// pass so a probe or caps edit always reaches the chart.
+			in := envSpecInputs{Changed: changed, PlacementProject: placementProject, ProjectRequestLimits: projectRequestLimits}
+			if changed.Scale {
+				in.SpreadPolicy = s.resolveSpreadPolicy(ctx)
+			}
+			env.Spec = computeEnvSpec(svc, env, in)
 			if !tuningOnly {
 				env.Spec.ServiceConfig = kube.ServiceConfigHash(svc.Spec)
 			}
@@ -380,8 +379,9 @@ func (s *Service) writeEnvsPass(ctx context.Context, ns, project, service string
 				// untouched. The env CR also mirrors the subscription
 				// list so the dashboard's per-env view can read it
 				// without re-resolving the service spec.
-				env.Spec.SharedEnvKeys = svc.Spec.SharedEnvKeys
-				env.Spec.SubscribedAddons = svc.Spec.SubscribedAddons
+				sharedEnvKeys, subscribedAddons := envSubscriptions(svc, env)
+				env.Spec.SharedEnvKeys = sharedEnvKeys
+				env.Spec.SubscribedAddons = subscribedAddons
 				// Rewrite service-ref literals to the env-scoped form.
 				// svc.Spec.EnvVars carries production-scoped literals
 				// (set by buildServiceResolver at SetEnv time); per-
@@ -400,13 +400,13 @@ func (s *Service) writeEnvsPass(ctx context.Context, ns, project, service string
 				if serviceGroup(svc) != "production" {
 					svcRefScope = "production"
 				}
-				rescopedSvcEnvVars := rescopeServiceRefLiterals(svc.Spec.EnvVars, ns, svcRefScope)
+				rescopedSvcEnvVars := rescopeServiceRefLiterals(svc.Spec.EnvVars, ns, svcRefScope, s.scopeSiblingEnvs(ctx, ns, project, svcRefScope))
 				if svcRefScope != "production" && !addons.IsPreviewEnv(env) {
 					rescopedSvcEnvVars = rescopePublicHosts(rescopedSvcEnvVars, s.namedEnvPublicHosts(ctx, ns, project, envScope, "", ""))
 				}
 				merged, prunedFrom, err := s.resolveSharedEnvKeysForEnv(
 					ctx, ns, project,
-					svc.Spec.SharedEnvKeys,
+					sharedEnvKeys,
 					rescopedSvcEnvVars,
 					env.Spec.EnvVars, // preserve per-env overrides (R-bug)
 					env.Spec.EnvFromSecrets,
@@ -439,7 +439,7 @@ func (s *Service) writeEnvsPass(ctx context.Context, ns, project, service string
 					merged = addons.DropPreviewSharedRefs(merged, project, optIn)
 				}
 				prevEnvVars := env.Spec.EnvVars
-				env.Spec.EnvVars = merged
+				env.Spec.EnvVars = dropUnsetVars(merged, env)
 				// Filter the propagated envFromSecrets by the addon
 				// subscription. nil SubscribedAddons = legacy auto-
 				// mount-all (no change); non-nil = only addons in the
@@ -449,10 +449,10 @@ func (s *Service) writeEnvsPass(ctx context.Context, ns, project, service string
 				// this path could preserve a clone but never restore one; preview
 				// envs lost theirs on every propagation after the parent addon
 				// changed, and mounted the production source instead.
-				prunedFrom = s.ensureEnvClones(ctx, ns, project, envScope, prunedFrom, svc.Spec.SubscribedAddons, addons.IsPreviewEnv(env))
-				if svc.Spec.SubscribedAddons != nil {
+				prunedFrom = s.ensureEnvClones(ctx, ns, project, envScope, prunedFrom, subscribedAddons, addons.IsPreviewEnv(env))
+				if subscribedAddons != nil {
 					projectAddons := s.listProjectAddonConnSecrets(ctx, project)
-					prunedFrom = filterEnvFromForSubscription(prunedFrom, svc.Spec.SubscribedAddons, projectAddons, project)
+					prunedFrom = filterEnvFromForSubscription(prunedFrom, subscribedAddons, projectAddons, project)
 				}
 				prunedFrom = addons.DropExcludedAddonConns(prunedFrom, env.Annotations)
 				// A preview, or a named env with its own clones, must not pick
@@ -478,7 +478,7 @@ func (s *Service) writeEnvsPass(ctx context.Context, ns, project, service string
 						prunedFrom = addons.ScrubPreviewSharedMounts(prunedFrom, project)
 					} else if addons.SharedS3ReadOnly(env.Annotations) {
 						swaps := addons.ReadOnlyS3Swaps(all)
-						prunedFrom = addons.SwapToReadOnlyS3(prunedFrom, swaps, addons.SubscriptionAllows(svc.Spec.SubscribedAddons, project))
+						prunedFrom = addons.SwapToReadOnlyS3(prunedFrom, swaps, addons.SubscriptionAllows(subscribedAddons, project))
 						env.Spec.EnvVars = rescopeAddonConnRefsByOrigin(env.Spec.EnvVars, swaps)
 					}
 				}
@@ -487,28 +487,12 @@ func (s *Service) writeEnvsPass(ctx context.Context, ns, project, service string
 				// kind. See kube.CloneConnsLast.
 				env.Spec.EnvFromSecrets = kube.CloneConnsLast(prunedFrom, envScope)
 			}
-			if changed.Files || changed.SecretsRev != "" {
+			if (changed.Files || changed.SecretsRev != "") && !env.Spec.Overrides.HasField(OverrideFiles) {
 				files, err := s.envFiles(ctx, ns, project, service, svc.Spec.Files, env)
 				if err != nil {
 					return err
 				}
 				env.Spec.Files = files
-			}
-			if changed.Placement {
-				if placementProject != nil {
-					env.Spec.Placement = ResolvePlacement(placementProject.Spec.Placement, svc.Spec.Placement)
-				} else {
-					env.Spec.Placement = svc.Spec.Placement
-				}
-			}
-			if changed.Volumes {
-				env.Spec.Volumes = kube.VolumesForEnv(svc.Spec.Volumes, kube.IsProductionEnv(env))
-			}
-			if changed.Resources {
-				env.Spec.Resources = svc.Spec.Resources
-			}
-			if changed.RequestLimits {
-				env.Spec.RequestLimits = kube.ResolveRequestLimits(projectRequestLimits, svc.Spec.RequestLimits)
 			}
 			// Image, for runtime=image services only. These skip the build
 			// pipeline entirely (builds.Create refuses them and points the
@@ -542,29 +526,6 @@ func (s *Service) writeEnvsPass(ctx context.Context, ns, project, service string
 					kube.ClearPendingImage(env)
 				}
 			}
-			if changed.Port {
-				port := svc.Spec.Port
-				if port == 0 {
-					port = 8080
-				}
-				env.Spec.Port = port
-			}
-			if changed.Scale && env.Spec.Kind != "preview" {
-				// Preview envs are pinned to a single replica with no HPA
-				// (see ensurePreviewEnv). A production scale change (e.g.
-				// min 2 / max 5) must NOT bleed its HPA into live preview
-				// envs — this loop lists envs by {project,service} with no
-				// kind filter, so without this guard every open PR preview
-				// would silently scale to production's minReplicas.
-				auto := autoscalingFromScale(svc.Spec.Scale)
-				env.Spec.SetReplicaCount(effectiveScaleMin(svc))
-				env.Spec.Autoscaling = auto
-				// Re-evaluate node-spread on every scale change: a
-				// service scaled 1→2 must pick up hard spread on the
-				// same write that adds the replica, and the live node
-				// count may have changed since the env was created.
-				env.Spec.SpreadPolicy = s.resolveSpreadPolicy(ctx)
-			}
 			if changed.Domains {
 				// Custom domains are now per-env (env.Spec.AdditionalHosts).
 				// Stop overwriting them from the service-level template;
@@ -581,9 +542,6 @@ func (s *Service) writeEnvsPass(ctx context.Context, ns, project, service string
 				// is now only used as a seed template at AddEnvironment
 				// time.
 				_ = svc
-			}
-			if changed.Internal {
-				env.Spec.Internal = svc.Spec.Internal
 			}
 			if changed.Runtime {
 				env.Spec.Runtime = svc.Spec.Runtime
@@ -603,27 +561,6 @@ func (s *Service) writeEnvsPass(ctx context.Context, ns, project, service string
 						env.Spec.TLSHosts = computeTLSHosts(host, env.Spec.AdditionalHosts)
 					}
 				}
-			}
-			if changed.PrivateEgress {
-				env.Spec.PrivateEgress = svc.Spec.PrivateEgress
-			}
-			if changed.PlatformAPIEgress {
-				env.Spec.PlatformAPIEgress = svc.Spec.PlatformAPIEgress
-			}
-			if changed.Stopped {
-				env.Spec.Stopped = svc.Spec.Stopped
-			}
-			if changed.Sleep {
-				env.Spec.Sleep = envSleepFrom(svc.Spec.Sleep)
-			}
-			if changed.Release {
-				env.Spec.Release = svc.Spec.Release
-			}
-			if changed.Snapshot {
-				env.Spec.SnapshotBeforeDeploy = svc.Spec.SnapshotBeforeDeploy
-			}
-			if changed.Command {
-				env.Spec.Command = svc.Spec.Command
 			}
 			return nil
 		}
@@ -881,37 +818,62 @@ func rescopePublicHosts(in []kube.KusoEnvVar, hosts map[string]string) []kube.Ku
 }
 
 // rescopeServiceRefLiterals walks every envVar value looking for the
-// in-cluster DNS form "<fqn>-production.<ns>.svc.cluster.local" and
-// rewrites the "-production" segment to the target env's short name.
+// in-cluster DNS form "<fqn>-production.<ns>.svc.cluster.local" and points
+// it at the sibling's env in envScope: siblings maps a production env CR
+// name to the env CR (= Service) name of the same service labelled
+// envScope, from scopeSiblingEnvs. A sibling with no such env yet gets
+// "<fqn>-<scope>", the name the env it is waiting for will have.
 // Production envs (envScope=="production") pass through unchanged.
-// Worker envs / non-production envs get their staging-scoped sibling.
 //
-// Why string-substitute instead of re-resolving via the resolver:
-// the resolver requires the project's service list + each env's
-// host data which the propagation hot-loop doesn't carry. The
-// production-scoped literal already stored on svc.Spec.EnvVars
-// follows a deterministic shape (set by ExpandServiceKey), so a
-// targeted regex rewrite is safe and cheap.
-func rescopeServiceRefLiterals(in []kube.KusoEnvVar, ns, envScope string) []kube.KusoEnvVar {
+// The production-scoped literal stored on svc.Spec.EnvVars follows a
+// deterministic shape (set by ExpandServiceKey), so a targeted rewrite is
+// safe and cheap in the propagation hot loop.
+func rescopeServiceRefLiterals(in []kube.KusoEnvVar, ns, envScope string, siblings map[string]string) []kube.KusoEnvVar {
 	if envScope == "" || envScope == "production" || len(in) == 0 {
 		return in
 	}
-	suffix := ".svc.cluster.local"
-	prodSeg := "-production." + ns + suffix
-	envSeg := "-" + envScope + "." + ns + suffix
+	suffix := "." + ns + ".svc.cluster.local"
+	prodSeg := "-production" + suffix
+	re := regexp.MustCompile(`[a-z0-9][a-z0-9-]*` + regexp.QuoteMeta(prodSeg))
 	out := make([]kube.KusoEnvVar, len(in))
 	for i, e := range in {
-		if e.Value == "" || e.ValueFrom != nil {
-			out[i] = e
-			continue
-		}
-		if !strings.Contains(e.Value, prodSeg) {
+		if e.Value == "" || e.ValueFrom != nil || !strings.Contains(e.Value, prodSeg) {
 			out[i] = e
 			continue
 		}
 		copy := e
-		copy.Value = strings.ReplaceAll(e.Value, prodSeg, envSeg)
+		copy.Value = re.ReplaceAllStringFunc(e.Value, func(m string) string {
+			fqn := strings.TrimSuffix(m, prodSeg)
+			if name, ok := siblings[fqn+"-production"]; ok {
+				return name + suffix
+			}
+			return fqn + "-" + envScope + suffix
+		})
 		out[i] = copy
+	}
+	return out
+}
+
+// scopeSiblingEnvs maps "<fqn>-production" to the name of the env CR of
+// service fqn labelled scope, for every service of project that has one.
+// The env label is the identity: a migrated staging env keeps the name
+// "<p>-api-staging-production", which no name rewrite can produce.
+func (s *Service) scopeSiblingEnvs(ctx context.Context, ns, project, scope string) map[string]string {
+	// Previews keep the historical "<fqn>-<scope>" rewrite for now.
+	if scope == "" || scope == "production" || strings.HasPrefix(scope, "preview-pr-") {
+		return nil
+	}
+	envs, err := s.Kube.ListKusoEnvironmentsByLabels(ctx, ns, map[string]string{labelProject: project, labelEnv: scope})
+	if err != nil {
+		return nil
+	}
+	out := make(map[string]string, len(envs))
+	for i := range envs {
+		e := &envs[i]
+		if e.Spec.Service == "" || !kube.EnvOwnedBy(e, project, "") || e.DeletionTimestamp != nil {
+			continue
+		}
+		out[e.Spec.Service+"-production"] = e.Name
 	}
 	return out
 }

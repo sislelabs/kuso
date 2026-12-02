@@ -16,7 +16,7 @@ metadata:
     Deployment, not the pod template: it never rolls a pod. Values that
     shape no pod are left out so their changes don't touch the Deployment.
   */}}
-  {{- $config := omit .Values "global" "host" "additionalHosts" "tlsHosts" "wildcardDomains" "domainRoutes" "internal" "tlsEnabled" "clusterIssuer" "ingressClassName" "ingressLimitsEnabled" "requestLimits" "ipAllowList" "maintenance" "basicAuthSecret" "basicAuthMarker" "sleep" "autoSleep" "activatorBypass" "stopped" "pendingImage" "snapshotBeforeDeploy" "ttl" "pullRequest" "branch" }}
+  {{- $config := omit .Values "global" "host" "additionalHosts" "tlsHosts" "wildcardDomains" "domainRoutes" "internal" "tlsEnabled" "clusterIssuer" "ingressClassName" "ingressLimitsEnabled" "requestLimits" "ipAllowList" "maintenance" "basicAuthSecret" "basicAuthMarker" "sleep" "autoSleep" "activatorBypass" "stopped" "pendingImage" "snapshotBeforeDeploy" "ttl" "pullRequest" "branch" "overrides" }}
   {{- $fileSums := list }}
   {{- range $files }}
   {{- $fileSums = append $fileSums (dict "path" .path "secret" .secret "secretKey" .secretKey "mode" .mode "sha256" (.content | sha256sum)) }}

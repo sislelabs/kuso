@@ -576,6 +576,38 @@ spec:
                           stopDuring:
                             type: boolean
                             description: Stop the service while its volume is copied.
+                overrides:
+                  type: object
+                  description: >-
+                    What this env keeps as its own instead of following its
+                    service. Server-managed; the chart does not render it.
+                  properties:
+                    fields:
+                      type: array
+                      description: Field groups (scale, resources, sleep, ...) propagation leaves alone.
+                      items:
+                        type: string
+                    varsUnset:
+                      type: array
+                      description: Service variables this env does not get.
+                      items:
+                        type: string
+                    buildArgs:
+                      type: object
+                      description: Build args merged over the service's for builds made for this env.
+                      additionalProperties:
+                        type: string
+                workloadLabels:
+                  type: object
+                  description: >-
+                    Pins the pod-template labels the chart otherwise derives
+                    from spec.service and spec.kind, so re-pointing either
+                    doesn't roll the pods.
+                  properties:
+                    service:
+                      type: string
+                    kind:
+                      type: string
             status:
               type: object
               x-kubernetes-preserve-unknown-fields: true

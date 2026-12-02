@@ -1,0 +1,330 @@
+package projects
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"slices"
+	"sort"
+	"strings"
+
+	"kuso/server/internal/kube"
+)
+
+// Origins of an env's value of one field group.
+const (
+	OriginService = "production"
+	OriginEnv     = "this env"
+)
+
+// EnvOverrideField is one field group of an env: where its value comes
+// from, the env's value and what following the service gives.
+type EnvOverrideField struct {
+	Field  string `json:"field"`
+	Origin string `json:"origin"`
+	// Value is the env's current value, keyed by env spec field.
+	Value map[string]any `json:"value"`
+	// ServiceValue is what the env runs when it follows the service; nil
+	// when it can only be worked out by a deploy (files).
+	ServiceValue map[string]any `json:"serviceValue,omitempty"`
+	// Settable is whether PATCH accepts a value for it ("set"); the rest
+	// can be pinned at their current value or reset.
+	Settable bool `json:"settable"`
+}
+
+// EnvOverrides is what one env of a service keeps as its own.
+type EnvOverrides struct {
+	Service string             `json:"service"`
+	Env     string             `json:"env"`
+	EnvCR   string             `json:"envCR"`
+	Fields  []EnvOverrideField `json:"fields"`
+	// PinnedVars are the variables set for this env only.
+	PinnedVars []string `json:"pinnedVars"`
+	// VarsUnset are service variables this env does not get.
+	VarsUnset []string          `json:"varsUnset"`
+	BuildArgs map[string]string `json:"buildArgs"`
+}
+
+// PatchEnvOverridesRequest changes what an env keeps as its own.
+type PatchEnvOverridesRequest struct {
+	// Set gives env spec fields (by JSON name) a value of their own, which
+	// pins their field group.
+	Set map[string]json.RawMessage `json:"set,omitempty"`
+	// Pin keeps field groups at their current value.
+	Pin []string `json:"pin,omitempty"`
+	// Reset puts field groups back to the service's value.
+	Reset []string `json:"reset,omitempty"`
+	// VarsUnset and BuildArgs replace the lists when present.
+	VarsUnset *[]string          `json:"varsUnset,omitempty"`
+	BuildArgs *map[string]string `json:"buildArgs,omitempty"`
+}
+
+// settableOverrideFields are the env spec fields PATCH takes a value for.
+// The others need the validation their service-level editors do (placement
+// labels, volume sizes, file sources, subscriptions), so they can only be
+// pinned or reset here.
+var settableOverrideFields = map[string]bool{
+	"replicaCount": true, "autoscaling": true, "port": true, "command": true, "resources": true,
+	"sleep": true, "stopped": true, "internal": true, "privateEgress": true, "platformApiEgress": true,
+	"release": true, "snapshotBeforeDeploy": true, "healthcheck": true, "tcpLiveness": true,
+}
+
+// overrideEnv resolves the env of a service whose overrides are read or
+// changed. Production is the service itself, and a preview is rebuilt
+// from its base env on every push, so neither has overrides.
+func (s *Service) overrideEnv(ctx context.Context, project, service, envName string) (*kube.KusoEnvironment, *kube.KusoService, string, error) {
+	env, ns, err := s.accessEnv(ctx, project, service, envName)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	svc, err := s.Kube.GetOwnedService(ctx, ns, project, env.Spec.Service)
+	if err != nil {
+		if kube.IsNotFoundOrNotOwned(err) {
+			return nil, nil, "", fmt.Errorf("%w: service %s/%s", ErrNotFound, project, service)
+		}
+		return nil, nil, "", fmt.Errorf("get service: %w", err)
+	}
+	return env, svc, ns, nil
+}
+
+func refuseOverrideEnv(env *kube.KusoEnvironment) error {
+	switch {
+	case kube.IsProductionEnv(env):
+		return fmt.Errorf("%w: production runs the service's own settings; change the service instead", ErrInvalid)
+	case kube.IsPreviewEnv(env):
+		return fmt.Errorf("%w: a preview is rebuilt from its base environment on every push; override the base environment instead", ErrConflict)
+	}
+	return nil
+}
+
+// GetEnvOverrides reads, per field group, whether env follows the service
+// or keeps its own value.
+func (s *Service) GetEnvOverrides(ctx context.Context, project, service, envName string) (*EnvOverrides, error) {
+	env, svc, ns, err := s.overrideEnv(ctx, project, service, envName)
+	if err != nil {
+		return nil, err
+	}
+	follow := s.followingSpec(ctx, ns, project, svc, env)
+	out := &EnvOverrides{
+		Service: kube.ServiceShort(project, svc.Name), Env: kube.EnvScope(env), EnvCR: env.Name,
+		Fields: []EnvOverrideField{}, PinnedVars: slices.Clone(env.Spec.EnvOverrides), VarsUnset: []string{}, BuildArgs: map[string]string{},
+	}
+	if out.PinnedVars == nil {
+		out.PinnedVars = []string{}
+	}
+	if o := env.Spec.Overrides; o != nil {
+		out.VarsUnset = append(out.VarsUnset, o.VarsUnset...)
+		maps.Copy(out.BuildArgs, o.BuildArgs)
+	}
+	for _, g := range OverrideFieldGroups {
+		f := EnvOverrideField{Field: g, Origin: OriginService, Value: groupValues(&env.Spec, g), Settable: groupSettable(g)}
+		if env.Spec.Overrides.HasField(g) {
+			f.Origin = OriginEnv
+		}
+		switch g {
+		case OverrideFiles:
+		case OverrideSubscriptions:
+			f.ServiceValue = map[string]any{"sharedEnvKeys": svc.Spec.SharedEnvKeys, "subscribedAddons": svc.Spec.SubscribedAddons}
+		default:
+			f.ServiceValue = groupValues(&follow, g)
+		}
+		out.Fields = append(out.Fields, f)
+	}
+	return out, nil
+}
+
+// followingSpec is env's spec as computeEnvSpec stamps it with no override.
+func (s *Service) followingSpec(ctx context.Context, ns, project string, svc *kube.KusoService, env *kube.KusoEnvironment) kube.KusoEnvironmentSpec {
+	probe := *env
+	probe.Spec.Overrides = nil
+	in := envSpecInputs{Changed: allServiceFields(), SpreadPolicy: env.Spec.SpreadPolicy}
+	if proj, err := s.Kube.GetKusoProject(ctx, s.Namespace, project); err == nil {
+		in.PlacementProject, in.ProjectRequestLimits = proj, proj.Spec.RequestLimits
+	} else {
+		in.Changed.Placement, in.Changed.RequestLimits = false, false
+	}
+	return computeEnvSpec(svc, &probe, in)
+}
+
+func groupSettable(g string) bool {
+	for name, class := range envSpecFieldClass {
+		if class == g && settableOverrideFields[name] {
+			return true
+		}
+	}
+	return false
+}
+
+// groupValues is the group's fields of spec, keyed by JSON name.
+func groupValues(spec *kube.KusoEnvironmentSpec, g string) map[string]any {
+	out := map[string]any{}
+	for name, class := range envSpecFieldClass {
+		if class == g {
+			out[name] = specField(spec, name)
+		}
+	}
+	return out
+}
+
+// PatchEnvOverrides pins, sets or resets field groups of one env, and
+// replaces its unset variables and build args. A reset re-stamps the
+// group from the service in the same write path propagation uses.
+func (s *Service) PatchEnvOverrides(ctx context.Context, project, service, envName string, req PatchEnvOverridesRequest) (*EnvOverrides, error) {
+	setGroups, err := validateOverridePatch(req)
+	if err != nil {
+		return nil, err
+	}
+	env, svc, ns, err := s.overrideEnv(ctx, project, service, envName)
+	if err != nil {
+		return nil, err
+	}
+	if err := refuseOverrideEnv(env); err != nil {
+		return nil, err
+	}
+	short := kube.ServiceShort(project, svc.Name)
+	mu := s.lockService(project, short)
+	if _, err := s.updateOwnedEnvWithRetry(ctx, ns, project, env.Name, func(e *kube.KusoEnvironment) error {
+		if err := applySetFields(&e.Spec, req.Set); err != nil {
+			return err
+		}
+		o := kube.KusoEnvOverrides{}
+		if e.Spec.Overrides != nil {
+			o = *e.Spec.Overrides
+			o.Fields = slices.Clone(o.Fields)
+		}
+		for _, g := range append(slices.Clone(req.Pin), setGroups...) {
+			if !slices.Contains(o.Fields, g) {
+				o.Fields = append(o.Fields, g)
+			}
+		}
+		o.Fields = slices.DeleteFunc(o.Fields, func(g string) bool { return slices.Contains(req.Reset, g) })
+		sortOverrideGroups(o.Fields)
+		if req.VarsUnset != nil {
+			o.VarsUnset = normalizeNames(*req.VarsUnset)
+		}
+		if req.BuildArgs != nil {
+			o.BuildArgs = maps.Clone(*req.BuildArgs)
+			if len(o.BuildArgs) == 0 {
+				o.BuildArgs = nil
+			}
+		}
+		e.Spec.Overrides = &o
+		if len(o.Fields) == 0 && len(o.VarsUnset) == 0 && len(o.BuildArgs) == 0 {
+			e.Spec.Overrides = nil
+		}
+		return nil
+	}); err != nil {
+		mu.Unlock()
+		return nil, fmt.Errorf("update env: %w", err)
+	}
+	mu.Unlock()
+	// A reset group, or a change of what the env unsets, takes the
+	// service's values again: run the propagation for this env.
+	if len(req.Reset) > 0 || req.VarsUnset != nil {
+		changed := allServiceFields()
+		changed.EnvVars = req.VarsUnset != nil || slices.Contains(req.Reset, OverrideSubscriptions)
+		changed.Files = slices.Contains(req.Reset, OverrideFiles)
+		if _, err := s.writeEnvs(ctx, ns, project, short, svc, changed, changedFields{}, nil, env.Name); err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrPropagationPending, err)
+		}
+	}
+	return s.GetEnvOverrides(ctx, project, service, envName)
+}
+
+func validateOverridePatch(req PatchEnvOverridesRequest) ([]string, error) {
+	var setGroups []string
+	for name := range req.Set {
+		g := envSpecFieldClass[name]
+		if !IsOverrideFieldGroup(g) {
+			return nil, fmt.Errorf("%w: %q is not a setting an environment can override", ErrInvalid, name)
+		}
+		if !settableOverrideFields[name] {
+			return nil, fmt.Errorf("%w: %s can't be given a value here; pin %q to keep the environment's current value, or change it on the service", ErrInvalid, name, g)
+		}
+		if !slices.Contains(setGroups, g) {
+			setGroups = append(setGroups, g)
+		}
+	}
+	for _, g := range append(slices.Clone(req.Pin), req.Reset...) {
+		if !IsOverrideFieldGroup(g) {
+			return nil, fmt.Errorf("%w: unknown field %q (one of %s)", ErrInvalid, g, strings.Join(OverrideFieldGroups, ", "))
+		}
+	}
+	for _, g := range req.Reset {
+		if slices.Contains(req.Pin, g) || slices.Contains(setGroups, g) {
+			return nil, fmt.Errorf("%w: %s is both kept and reset", ErrInvalid, g)
+		}
+	}
+	if req.VarsUnset != nil {
+		for _, n := range *req.VarsUnset {
+			if strings.TrimSpace(n) == "" {
+				return nil, fmt.Errorf("%w: an unset variable needs a name", ErrInvalid)
+			}
+		}
+	}
+	if req.BuildArgs != nil {
+		for k := range *req.BuildArgs {
+			if strings.TrimSpace(k) == "" {
+				return nil, fmt.Errorf("%w: a build arg needs a name", ErrInvalid)
+			}
+		}
+	}
+	return setGroups, nil
+}
+
+// applySetFields writes JSON values onto the named spec fields, checking
+// them the way the service-level editors do.
+func applySetFields(spec *kube.KusoEnvironmentSpec, set map[string]json.RawMessage) error {
+	if len(set) == 0 {
+		return nil
+	}
+	raw, err := json.Marshal(spec)
+	if err != nil {
+		return err
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return err
+	}
+	maps.Copy(m, set)
+	raw, err = json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	var next kube.KusoEnvironmentSpec
+	if err := json.Unmarshal(raw, &next); err != nil {
+		return fmt.Errorf("%w: %v", ErrInvalid, err)
+	}
+	if _, ok := set["port"]; ok {
+		if err := validatePort(next.Port, false); err != nil {
+			return err
+		}
+	}
+	if _, ok := set["replicaCount"]; ok && next.ReplicaCountValue() < 0 {
+		return fmt.Errorf("%w: replicaCount must be >= 0", ErrInvalid)
+	}
+	if _, ok := set["resources"]; ok {
+		if err := validateResources(next.Resources); err != nil {
+			return err
+		}
+	}
+	*spec = next
+	return nil
+}
+
+func sortOverrideGroups(gs []string) {
+	sort.SliceStable(gs, func(i, j int) bool {
+		return slices.Index(OverrideFieldGroups, gs[i]) < slices.Index(OverrideFieldGroups, gs[j])
+	})
+}
+
+func normalizeNames(in []string) []string {
+	var out []string
+	for _, n := range in {
+		if n = strings.TrimSpace(n); n != "" && !slices.Contains(out, n) {
+			out = append(out, n)
+		}
+	}
+	return out
+}

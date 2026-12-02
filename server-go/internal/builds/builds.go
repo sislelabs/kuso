@@ -4127,10 +4127,9 @@ func (s *Service) repointCrons(ctx context.Context, ns, project, sourceShortName
 			}
 			// Refresh the env the cron inherits along with the image: vars
 			// set since the cron was created otherwise never reach it.
-			prod, perr := s.Kube.GetKusoEnvironment(ctx, ns, c.Spec.Service+"-production")
-			if perr != nil && !strings.HasPrefix(c.Spec.Service, project+"-") {
-				prod, perr = s.Kube.GetKusoEnvironment(ctx, ns, project+"-"+c.Spec.Service+"-production")
-			}
+			// The env the cron follows is the one labelled with its
+			// envScope; a staging cron must not take production's mounts.
+			prod, perr := s.Kube.CronSourceEnv(ctx, ns, project, live)
 			// Read after the cron, so the last of a racing promote and
 			// rollback to write it saw where the env ended up.
 			if perr == nil && prod.Spec.Image != nil && prod.Spec.Image.Tag != "" && prod.Spec.Image.Tag != img.Tag {
