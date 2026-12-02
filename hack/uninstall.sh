@@ -180,7 +180,20 @@ if [[ -f /etc/systemd/system/k3s.service.d/10-resource-protection.conf ]]; then
 fi
 
 log "kuso host files removed."
+cat <<'EOF'
+
+Left in place, because they may be in use by more than kuso:
+  - /usr/local/bin/helm: install.sh put it there when helm was missing.
+    Remove it with `rm /usr/local/bin/helm` if nothing else uses it.
+  - Nodes joined with Add Node carry their own kuso-registry entries in
+    /etc/rancher/k3s/registries.yaml and /etc/hosts. Run this script with
+    --keep-cluster on each of them to remove those, and
+    /usr/local/bin/k3s-agent-uninstall.sh there to take the node out.
+EOF
 if [[ "$KEEP_CLUSTER" -eq 1 ]]; then
+  if [[ -f /etc/rancher/k3s/config.yaml.d/50-kuso-agent-token.yaml ]]; then
+    warn "kept /etc/rancher/k3s/config.yaml.d/50-kuso-agent-token.yaml: the agent token of the k3s that install.sh set up, which k3s reads on start; remove it only together with k3s."
+  fi
   cat <<'EOF'
 
 To remove kuso from the cluster, in this order. The custom resources carry
