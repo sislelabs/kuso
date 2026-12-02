@@ -14,6 +14,17 @@ package http
 // TestClientCoverage fails on a route missing here; the CLI and MCP tests
 // fail on a command or tool named here that doesn't exist.
 var clientCoverage = map[string]string{
+	"POST /api/launch/plan": "cli:launch",
+	"GET /api/projects/{project}/services/{service}/deploy-checks":     "cli:service verdicts",
+	"GET /api/projects/{project}/services/{service}/fix-brief":         "cli:build why",
+	"POST /api/projects/{project}/services/{service}/secrets/generate": "cli:secret generate",
+	"GET /api/projects/{project}/staged":                               "cli:staged list",
+	"DELETE /api/projects/{project}/staged":                            "cli:staged discard",
+	"PUT /api/projects/{project}/staged/{service}":                     "web-only:edits staged in the dashboard before one apply; agents write directly",
+	"DELETE /api/projects/{project}/staged/{service}":                  "cli:staged discard",
+	"GET /api/sessions":                                                                  "cli:session list",
+	"GET /api/sessions/{session}":                                                        "cli:session show",
+	"POST /api/sessions/{session}/undo":                                                  "cli:session undo",
 	"CONNECT /api/projects/{project}/addons/{addon}/webui":                               "web-only:an addon's own web UI, in a browser",
 	"CONNECT /api/projects/{project}/addons/{addon}/webui/*":                             "web-only:an addon's own web UI, in a browser",
 	"DELETE /api/admin/backup-settings/projects/{project}":                               "cli:backup settings project-key unset",

@@ -916,6 +916,12 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 - `kuso ssh-key list`: List stored SSH keys (private bytes are never shown).
 - `kuso ssh-key rm <id>`: Delete a stored SSH key by id.
 
+### staged
+
+- `kuso staged`: See or drop edits staged in the web UI but not deployed
+- `kuso staged discard <project> [service]`: Drop your own staged edits (one service, or the whole project)
+- `kuso staged list <project>`: List everyone's staged edits in a project
+
 ### status
 
 - `kuso status [project]`: Show the project rollup: services, URLs, replicas, last build, addons.
