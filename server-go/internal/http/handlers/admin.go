@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	jwtlib "github.com/golang-jwt/jwt/v5"
 
 	"kuso/server/internal/audit"
 	"kuso/server/internal/auth"
@@ -44,6 +45,7 @@ func (h *AdminHandler) Mount(r chi.Router) {
 	r.Get("/api/tokens/my", h.ListMyTokens)
 	r.Post("/api/tokens/my", h.CreateMyToken)
 	r.Delete("/api/tokens/my/{id}", h.DeleteMyToken)
+	r.Post("/api/tokens/self/renew", h.RenewSelfToken)
 
 	// SQLite write-lock observability. Admin-only because it's a
 	// process-level diagnostic, not a per-user signal.
@@ -584,4 +586,93 @@ func nullStr(n sql.NullString) string {
 		return ""
 	}
 	return n.String
+}
+
+// renewOverlap is how long a renewed token keeps working beside its
+// successor: long enough for an MCP process that read it before another
+// renewed it to finish a working day. Equal to renewMinAge, so at most two
+// generations of a token are ever live.
+var (
+	renewOverlap = 24 * time.Hour
+	renewMinAge  = 24 * time.Hour
+)
+
+// RenewSelfToken swaps the scoped API token the caller authenticates with
+// for a fresh one: same owner, scope, name and lifetime, measured from now.
+// A token nobody presents still expires, and revoking the new one kills the
+// old one too.
+func (h *AdminHandler) RenewSelfToken(w http.ResponseWriter, r *http.Request) {
+	claims, ok := auth.ClaimsFromContext(r.Context())
+	if !ok {
+		writeErr(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	if claims.Strategy != "token" || claims.Scope == nil || claims.ID == "" {
+		writeErr(w, http.StatusForbidden, "forbidden: only a scoped API token can renew itself")
+		return
+	}
+	if claims.IssuedAt == nil || claims.ExpiresAt == nil {
+		writeErr(w, http.StatusForbidden, "forbidden: this token has no expiry to renew")
+		return
+	}
+	if !requireNotPending(r.Context(), w, h.DB) {
+		return
+	}
+	issued, oldExp := claims.IssuedAt.Time, claims.ExpiresAt.Time
+	if age := time.Since(issued); age < renewMinAge {
+		w.Header().Set("Retry-After", strconv.Itoa(int((renewMinAge-age).Seconds())+1))
+		writeErr(w, http.StatusTooManyRequests, "this token was issued less than a day ago; it can renew once a day")
+		return
+	}
+	const maxTokenTTL = 365 * 24 * time.Hour
+	lifetime := min(oldExp.Sub(issued), maxTokenTTL)
+	expiresAt := time.Now().UTC().Add(lifetime)
+
+	ctx, cancel := adminCtx(r)
+	defer cancel()
+	scopeCol, err := storedScope(claims.Scope)
+	if err != nil {
+		h.fail(w, "token scope", err)
+		return
+	}
+	id, err := newID()
+	if err != nil {
+		h.fail(w, "token id", err)
+		return
+	}
+	jwt, err := h.Issuer.SignWithExpiry(auth.Claims{
+		UserID:           claims.UserID,
+		Username:         claims.Username,
+		Role:             claims.Role,
+		UserGroups:       claims.UserGroups,
+		Strategy:         "token",
+		Scope:            claims.Scope,
+		RegisteredClaims: jwtlib.RegisteredClaims{ID: id},
+	}, expiresAt)
+	if err != nil {
+		h.fail(w, "sign token", err)
+		return
+	}
+	next := &db.Token{ID: id, ExpiresAt: expiresAt, Scope: scopeCol}
+	if err := h.DB.RenewToken(ctx, claims.ID, claims.UserID, oldExp, renewOverlap, next); err != nil {
+		switch {
+		case errors.Is(err, db.ErrTokenRenewed):
+			writeErr(w, http.StatusConflict, "this token was already renewed; use the new one")
+		case errors.Is(err, db.ErrNotFound):
+			writeErr(w, http.StatusUnauthorized, "unauthorized: token is no longer accepted")
+		default:
+			h.fail(w, "renew token", err)
+		}
+		return
+	}
+	name := nullStr(next.Name)
+	auditAccess(r.Context(), h.Audit, "info", "token.renew", "token/"+id,
+		"API token "+strconv.Quote(name)+" renewed itself (was token/"+claims.ID+"), expiring "+expiresAt.Format(time.RFC3339))
+	writeJSON(w, http.StatusOK, createTokenResponse{
+		ID:             id,
+		Name:           name,
+		Token:          jwt,
+		ExpiresAt:      expiresAt.Format(time.RFC3339),
+		tokenScopeView: viewTokenScope(claims.Scope),
+	})
 }
