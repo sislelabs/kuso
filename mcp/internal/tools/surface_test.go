@@ -105,8 +105,9 @@ func TestToolDefinitionsStaySmall(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("%d bytes of tool definitions", len(raw))
-	if len(raw) > 46_500 {
-		t.Errorf("tool definitions are %d bytes; keep them under 46500", len(raw))
+	// 46500 plus change_requests and trash (about 1.9 KB together).
+	if len(raw) > 48_500 {
+		t.Errorf("tool definitions are %d bytes; keep them under 48500", len(raw))
 	}
 }
 
