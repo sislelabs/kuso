@@ -32,6 +32,10 @@ type rolloutResult struct {
 	State       string `json:"state"`
 	// base is the service a copy belongs to (Service for any other).
 	base string
+	// Verdict is the deploy check of the change, once it has one.
+	Verdict *rolloutVerdictResult `json:"verdict,omitempty"`
+	// ServingSince is when the env's current version finished rolling out.
+	ServingSince string `json:"-"`
 }
 
 const (
@@ -137,7 +141,7 @@ func waitRollout(project string, services, groups []string, timeout time.Duratio
 				fmt.Printf("  %s: %s\n", key, line)
 				shown[key] = line
 			}
-			result = append(result, rolloutResult{Service: svc, Environment: group, State: asString(status["state"]), base: base})
+			result = append(result, rolloutResult{Service: svc, Environment: group, State: asString(status["state"]), base: base, ServingSince: asString(status["rolloutCompletedAt"])})
 			switch verdict {
 			case rolloutSettled:
 				delete(failingSince, key)
@@ -329,7 +333,10 @@ func waitBuildServing(project, service, id, env string, timeout time.Duration) e
 		return err
 	}
 	fmt.Println(rolloutDone(project, fmt.Sprintf("build %s is serving on %s", id, strings.Join(groups, ", "))))
-	return nil
+	if noVerify {
+		return nil
+	}
+	return waitVerdicts(project)
 }
 
 // servedWhat names the env the last wait of service saw, so a copy reads
@@ -397,7 +404,12 @@ Use it after any command that changes pods; 'build trigger --follow',
 'build wait' and the --wait flag on env set, service set, restart,
 rollback, undo and apply already include it. A sleeping service exits 0
 but says "not verified: asleep" (nothing has run the change yet); a stopped
-one fails.`,
+one fails.
+
+Once it serves, it waits for the deploy check (2 minutes unless the
+service sets another window): healthy, not verified (too little traffic
+to tell), or regressed, which exits non-zero with the evidence and the
+command that goes back. --no-verify returns as soon as it serves.`,
 		Example: `  kuso rollout wait shop web
   kuso rollout wait shop web --env staging --timeout 5m
   kuso rollout wait shop`,
@@ -424,11 +436,17 @@ one fails.`,
 				what = servedWhat(args[0], args[1], group)
 			}
 			fmt.Println(rolloutDone(args[0], what+" is serving"))
-			return nil
+			if noVerify {
+				return nil
+			}
+			err = waitVerdicts(args[0])
+			jsonResult = lastRollout
+			return err
 		},
 	}
 	waitCmd.Flags().StringVar(&env, "env", "", "environment to wait for (default production)")
 	waitCmd.Flags().DurationVar(&timeout, "timeout", 10*time.Minute, "how long to wait")
+	waitCmd.Flags().BoolVar(&noVerify, "no-verify", false, "return once it serves, without waiting for the deploy check's verdict")
 	rolloutCmd.AddCommand(waitCmd)
 	rootCmd.AddCommand(rolloutCmd)
 }

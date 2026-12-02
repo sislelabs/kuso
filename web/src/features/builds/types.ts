@@ -22,6 +22,18 @@ export interface DeployBuild extends BuildSummary {
   releaseJob?: string;
   releaseLogTail?: string;
   stalled?: DeployStall;
+  // The deploy check verdict in each environment the build went live in.
+  deployChecks?: BuildDeployCheck[];
+}
+
+export type DeployCheckState = "watching" | "healthy" | "regressed" | "inconclusive";
+
+export interface BuildDeployCheck {
+  environment: string;
+  state: DeployCheckState;
+  summary?: string;
+  // What the guard did on a regression: reverted, held, revert_failed.
+  guard?: string;
 }
 
 export type BuildRowStatus =

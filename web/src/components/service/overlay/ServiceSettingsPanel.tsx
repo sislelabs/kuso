@@ -26,6 +26,7 @@ import {
   HardDrive,
   MapPin,
   ShieldAlert,
+  ShieldCheck,
   Rocket,
   Moon,
   Activity,
@@ -80,6 +81,7 @@ import { AlertsSection } from "./settings/AlertsSection";
 import { DeploySection } from "./settings/DeploySection";
 import { ReleaseSection } from "./settings/ReleaseSection";
 import { UptimeSection } from "./settings/UptimeSection";
+import { DeployCheckSection } from "./settings/DeployCheckSection";
 import { HealthcheckSection } from "./settings/HealthcheckSection";
 import { SecuritySection } from "./settings/SecuritySection";
 import { DangerSection } from "./settings/DangerSection";
@@ -113,6 +115,7 @@ const SECTIONS = [
   { id: "release", label: "Release hook", icon: Rocket },
   { id: "healthcheck", label: "Health check", icon: HeartPulse },
   { id: "uptime", label: "Uptime", icon: Activity },
+  { id: "deploycheck", label: "Deploy check", icon: ShieldCheck },
   { id: "alerts", label: "Alerts", icon: BellRing },
   { id: "integrations", label: "Integrations", icon: Puzzle },
   { id: "security", label: "Security", icon: ShieldAlert },
@@ -135,6 +138,7 @@ const SECTION_KEYWORDS: Record<string, string> = {
   release: "migration release hook pre-deploy command",
   healthcheck: "readiness liveness probe path",
   uptime: "monitor ping check",
+  deploycheck: "verify verdict guard rollback revert regression healthy smoke test",
   security: "capabilities privilege root security context",
   alerts: "alert rule notify notification page error rate latency",
   danger: "delete remove",
@@ -475,6 +479,7 @@ export function ServiceSettingsPanel({ project, service, svc, env }: Props) {
               <HealthcheckSection state={state} setState={setState} project={project} service={service} env={envName} />
             )}
             {uptimeApplies && <UptimeSection project={project} state={state} setState={setState} />}
+            <DeployCheckSection state={state} setState={setState} worker={state.runtime === "worker"} />
             <AlertsSection project={project} service={service} env={envName} svc={svc} />
             {integrationsApply && (
               <IntegrationsSection project={project} service={service} host={activeEnv?.spec.host ?? ""} canWrite={canWrite} />

@@ -187,6 +187,12 @@ func exportService(project string, cr kube.KusoService) ServiceSpec {
 	if cr.Spec.Uptime != nil {
 		s.Uptime = &UptimeSpec{Disabled: cr.Spec.Uptime.Disabled, Path: cr.Spec.Uptime.Path}
 	}
+	if v := cr.Spec.Verify; v != nil {
+		s.Verify = &VerifySpec{Window: v.Window, Guard: v.Guard}
+		for _, c := range v.Checks {
+			s.Verify.Checks = append(s.Verify.Checks, VerifyCheckSpec(c))
+		}
+	}
 	s.RequestLimits = requestLimitsSpec(cr.Spec.RequestLimits)
 	if cr.Spec.Sleep != nil {
 		s.Sleep = &SleepSpec{

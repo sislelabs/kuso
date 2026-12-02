@@ -38,6 +38,7 @@ Activator variables go on `deploy/kuso-activator`. Durations use Go syntax (`90s
 | `KUSO_PROMETHEUS_URL` | bundled Prometheus | Base URL for the HTTP alert rules and charts. |
 | `KUSO_INGRESS_IPS` | discovered | Comma-separated public ingress IPs for the DNS check. Set it behind an external load balancer or NAT. |
 | `KUSO_UPTIME_DISABLED` | off | `true` stops uptime checks. |
+| `KUSO_DEPLOY_CHECK_DISABLED` | off | `true` stops deploy checks: no verdicts, no guard, no PR deploy report. |
 | `KUSO_UPTIME_EXTERNAL_URL` | unset | Public URL to probe from inside the cluster. Leave unset where a pod can't reach its own public address. |
 | `KUSO_UPTIME_INGRESS_URL` | discovered | Traefik base URL for the ingress probe. |
 | `KUSO_HEALTH_DISABLED` | off | `true` stops crash, disk and platform alerts. |

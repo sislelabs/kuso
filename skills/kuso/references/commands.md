@@ -44,11 +44,12 @@ kuso logs search <project> [service] --q "<query>" [--since 1h] [--limit 100]
 # Builds  (NB: a normal `git push`/merge to a tracked branch already deploys —
 #          these are for OUT-OF-BAND rebuilds, not the normal ship flow.)
 kuso build list <project> <service>             # newest first; status = pending|running|succeeded|failed|release-failed|cancelled
-kuso build why <project> <service> [id]         # classified failure cause + suggested fix
+kuso build why <project> <service> [id]         # classified failure cause + fix brief (what changed since the last good build, next action)
 kuso build trigger <project> <service>          # manual rebuild of the default branch
 kuso build wait <project> <service> [id]        # block until it is built AND its pods serve; non-zero when either fails
 #   (--no-rollout stops at the end of the build; LIVE in build list is what pods run)
-kuso rollout wait <project> [service] [--env e] # block until the last change of any kind serves, or say why it doesn't
+kuso rollout wait <project> [service] [--env e] # block until the last change serves and passes the deploy check (--no-verify: serving is enough)
+kuso service verdicts <project> <service>       # deploy check verdicts: healthy / regressed / inconclusive, and what the guard did
 #   --dry-run prints what would build and creates NOTHING; --compile-only runs a
 #   real build on the shared builder but skips push + promotion.
 kuso redeploy <project> <service>               # alias; --branch <name>, or --ref <full 40-char sha> for one commit
@@ -722,6 +723,7 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 - `kuso project service start <project> <service>`: Clear a hard-stop, restoring the service to its configured replicas
 - `kuso project service stop <project> <service>`: Hard-stop a service: pin it to 0 replicas and disable wake-on-traffic
 - `kuso project service test-healthcheck <project> <service>`: Probe a health-check path on one of the service's running pods
+- `kuso project service verdicts <project> <service>`: Deploy check verdicts of a service's recent deploys
 - `kuso project service volume`: Manage a service's persistent volumes
 - `kuso project service volume add <project> <service> <name>`: Add a persistent volume to a service (redeploys it)
 - `kuso project service volume backup`: Back up a service's volumes and restore them
@@ -857,6 +859,7 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 - `kuso service start <project> <service>`: Clear a hard-stop, restoring the service to its configured replicas
 - `kuso service stop <project> <service>`: Hard-stop a service: pin it to 0 replicas and disable wake-on-traffic
 - `kuso service test-healthcheck <project> <service>`: Probe a health-check path on one of the service's running pods
+- `kuso service verdicts <project> <service>`: Deploy check verdicts of a service's recent deploys
 - `kuso service volume`: Manage a service's persistent volumes
 - `kuso service volume add <project> <service> <name>`: Add a persistent volume to a service (redeploys it)
 - `kuso service volume backup`: Back up a service's volumes and restore them

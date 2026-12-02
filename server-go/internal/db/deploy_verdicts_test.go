@@ -1,0 +1,137 @@
+package db
+
+import (
+	"context"
+	"testing"
+	"time"
+)
+
+func TestDeployVerdicts(t *testing.T) {
+	d := openTestDB(t)
+	ctx := context.Background()
+	t0 := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	row := func(env string, at time.Time, state, build string) *DeployVerdict {
+		return &DeployVerdict{Namespace: "kuso", EnvName: "shop-web-" + env, Project: "shop", Service: "web", Env: env,
+			Build: build, DeployedAt: at, ServingSince: at, WindowEndsAt: at.Add(2 * time.Minute), State: state}
+	}
+	base := row("production", t0, "baseline", "b1")
+	if ok, err := d.InsertDeployVerdict(ctx, base); err != nil || !ok {
+		t.Fatalf("insert baseline: %v %v", ok, err)
+	}
+	again := row("production", t0, "watching", "b1")
+	if ok, err := d.InsertDeployVerdict(ctx, again); err != nil || ok {
+		t.Fatalf("same rollout inserted twice: %v %v", ok, err)
+	}
+	watch := row("production", t0.Add(time.Hour), "watching", "b2")
+	if _, err := d.InsertDeployVerdict(ctx, watch); err != nil {
+		t.Fatal(err)
+	}
+	staging := row("staging", t0.Add(30*time.Minute), "watching", "b2")
+	if _, err := d.InsertDeployVerdict(ctx, staging); err != nil {
+		t.Fatal(err)
+	}
+
+	latest, err := d.LatestDeployVerdicts(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := latest["kuso/shop-web-production"]; got.ID != watch.ID || got.State != "watching" {
+		t.Fatalf("latest production = %+v, want the b2 row", got)
+	}
+
+	watch.State, watch.Summary, watch.DecidedAt = "regressed", "new errors", t0.Add(time.Hour+2*time.Minute)
+	watch.Evidence = []byte(`[{"kind":"new_errors"}]`)
+	if ok, err := d.DecideDeployVerdict(ctx, *watch); err != nil || !ok {
+		t.Fatalf("decide: %v %v", ok, err)
+	}
+	if ok, err := d.DecideDeployVerdict(ctx, *watch); err != nil || ok {
+		t.Fatalf("a decided row was decided again: %v %v", ok, err)
+	}
+	if err := d.SetDeployVerdictGuard(ctx, watch.ID, "reverted", "back to b1"); err != nil {
+		t.Fatal(err)
+	}
+
+	list, err := d.ListDeployVerdicts(ctx, "shop", "web", "production", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].Build != "b2" || list[0].State != "regressed" || list[0].Guard != "reverted" || string(list[0].Evidence) != `[{"kind": "new_errors"}]` {
+		t.Fatalf("list = %+v, want only the decided b2 row (baseline hidden)", list)
+	}
+	if all, _ := d.ListDeployVerdicts(ctx, "shop", "web", "", 10); len(all) != 2 {
+		t.Fatalf("all envs = %d rows, want 2", len(all))
+	}
+
+	byBuild, err := d.DeployVerdictsByBuild(ctx, "shop", "web", []string{"b1", "b2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(byBuild["b1"]) != 0 || len(byBuild["b2"]) != 2 || byBuild["b2"][0].Env != "production" {
+		t.Fatalf("by build = %+v", byBuild)
+	}
+
+	n, err := d.PruneDeployVerdicts(ctx, t0.Add(48*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("pruned %d, want only the superseded baseline", n)
+	}
+	latest, _ = d.LatestDeployVerdicts(ctx)
+	if len(latest) != 2 {
+		t.Fatalf("every env keeps its newest row, got %d", len(latest))
+	}
+}
+
+func TestNewErrorFingerprints(t *testing.T) {
+	d := openTestDB(t)
+	ctx := context.Background()
+	deploy := time.Now().UTC().Truncate(time.Minute).Add(-10 * time.Minute)
+	ev := func(fp string, at time.Time, n int64, env string) ErrorEvent {
+		return ErrorEvent{Project: "shop", Service: "shop-web", Env: env, Pod: "p", Fingerprint: fp, Message: fp + " boom", Ts: at, Count: n}
+	}
+	events := []ErrorEvent{
+		ev("old", deploy.Add(-3*time.Hour), 4, "production"),
+		ev("old", deploy.Add(time.Minute), 9, "production"),
+		ev("fresh", deploy.Add(2*time.Minute), 3, "production"),
+		ev("fresh", deploy.Add(3*time.Minute), 2, "production"),
+		ev("rare", deploy.Add(4*time.Minute), 1, "production"),
+		ev("elsewhere", deploy.Add(time.Minute), 7, "staging"),
+		ev("late", deploy.Add(30*time.Minute), 7, "production"),
+	}
+	if err := d.RecordErrors(ctx, events, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, err := d.NewErrorFingerprints(ctx, "shop", "shop-web", "production", deploy, deploy.Add(10*time.Minute), 7*24*time.Hour, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Fingerprint != "fresh" || got[0].Count != 5 || got[1].Fingerprint != "rare" {
+		t.Fatalf("new fingerprints = %+v, want fresh(5) then rare", got)
+	}
+}
+
+func TestRequestSamples(t *testing.T) {
+	d := openTestDB(t).AsLogDB()
+	ctx := context.Background()
+	if _, err := d.ExecContext(ctx, `TRUNCATE "HttpRequest" RESTART IDENTITY`); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	rows := []HTTPRequest{
+		{Ts: now.Add(-time.Minute), Project: "shop", Service: "shop-web", Env: "production", Host: "h", Method: "GET", Path: "/", Status: 200, DurationMs: 12, Sampled: true},
+		{Ts: now.Add(-30 * time.Second), Project: "shop", Service: "shop-web", Env: "production", Host: "h", Method: "GET", Path: "/", Status: 502, DurationMs: 40},
+		{Ts: now.Add(-30 * time.Second), Project: "shop", Service: "shop-web", Env: "staging", Host: "h", Method: "GET", Path: "/", Status: 500, DurationMs: 40},
+		{Ts: now.Add(-2 * time.Hour), Project: "shop", Service: "shop-web", Env: "production", Host: "h", Method: "GET", Path: "/", Status: 500, DurationMs: 40},
+	}
+	if err := d.InsertHTTPRequests(ctx, rows); err != nil {
+		t.Fatal(err)
+	}
+	got, err := d.RequestSamples(ctx, "shop", "shop-web", "production", now.Add(-time.Hour), now, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Status != 502 || got[1] != (RequestSample{Status: 200, DurationMs: 12, Sampled: true}) {
+		t.Fatalf("samples = %+v", got)
+	}
+}

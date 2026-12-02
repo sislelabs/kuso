@@ -46,7 +46,7 @@ func (r *remediation) text() string {
 func registerDiagnose(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "Diagnose service", effect: reads}, &mcp.Tool{
 		Name:        "diagnose",
-		Description: "Why a service isn't up, in one call: the newest failed build (or the one named) with its classified cause and fix, the last container death with its exit code and output, and recent kube events. With addon: its state, pods, events and last log lines. Read-only. Use it when status or build_status shows anything but a healthy service or addon; then logs for more output.",
+		Description: "Why a service isn't up or regressed, in one call: the failed build's cause and fix, the last container death, recent events, what changed since the last good build, and one next action. With addon: its state, pods, events, last log lines. Read-only. Use when status, build_status or wait shows anything but healthy.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args diagnoseArgs) (*mcp.CallToolResult, struct{}, error) {
 		if args.Project == "" || (args.Service == "") == (args.Addon == "") {
 			return nil, struct{}{}, errors.New("project and one of service or addon are required")
@@ -58,6 +58,9 @@ func registerDiagnose(server *mcp.Server, client *kusoclient.Client) {
 			diagnoseBuild(ctx, client, args),
 			diagnoseCrash(ctx, client, args),
 			diagnoseEvents(ctx, client, args),
+		}
+		if brief := diagnoseBrief(ctx, client, args); brief != "" {
+			sections = append(sections, brief)
 		}
 		return textResult(strings.Join(sections, "\n")), struct{}{}, nil
 	})

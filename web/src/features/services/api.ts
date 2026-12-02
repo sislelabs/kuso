@@ -1,5 +1,5 @@
 import { api } from "@/lib/api-client";
-import type { DomainRules, KusoEnvVar, KusoEnvironment, KusoService, KusoVolumeBackup } from "@/types/projects";
+import type { DomainRules, KusoEnvVar, KusoEnvironment, KusoService, KusoVolumeBackup, VerifyCheck } from "@/types/projects";
 
 export async function getService(project: string, service: string): Promise<KusoService> {
   return api(`/api/projects/${encodeURIComponent(project)}/services/${encodeURIComponent(service)}`);
@@ -496,6 +496,8 @@ export interface PatchServiceBody {
   // uptime: both fields optional; an absent field is left unchanged and
   // path "" clears the override.
   uptime?: { disabled?: boolean; path?: string };
+  // verify: absent fields are left unchanged; checks replaces the list.
+  verify?: { window?: string; guard?: boolean; checks?: VerifyCheck[] };
   // Ingress limits. 0 clears a field (use the project default), -1 on
   // maxConcurrent / ratePerSecond means no limit.
   requestLimits?: { maxConcurrent?: number; ratePerSecond?: number; burst?: number };

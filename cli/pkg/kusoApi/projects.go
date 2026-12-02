@@ -205,6 +205,7 @@ type PatchServiceRequest struct {
 	StrictBuildSecrets *bool                        `json:"strictBuildSecrets,omitempty"`
 	AutoDeployPaused   *bool                        `json:"autoDeployPaused,omitempty"`
 	Uptime             *UptimePatch                 `json:"uptime,omitempty"`
+	Verify             *VerifyPatch                 `json:"verify,omitempty"`
 	RequestLimits      *RequestLimitsPatch          `json:"requestLimits,omitempty"`
 	Scale              *PatchScaleRequest           `json:"scale,omitempty"`
 	Repo               *PatchRepoRequest            `json:"repo,omitempty"`

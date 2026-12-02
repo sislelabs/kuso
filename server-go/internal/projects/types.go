@@ -169,6 +169,7 @@ type CreateServiceRequest struct {
 	// already writes to persistent disk.
 	Volumes []VolumePatch     `json:"volumes,omitempty"`
 	Uptime  *UpdateUptimeSpec `json:"uptime,omitempty"`
+	Verify  *UpdateVerifySpec `json:"verify,omitempty"`
 	// RequestLimits sets the service's ingress limits at creation.
 	RequestLimits *PatchRequestLimits `json:"requestLimits,omitempty"`
 	// EnvValues are stored like SetEnvValue stores them (chooseEnvStorage):

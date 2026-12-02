@@ -409,6 +409,7 @@ func serviceCreateReq(s ServiceSpec) projects.CreateServiceRequest {
 		disabled, path := s.Uptime.Disabled, s.Uptime.Path
 		req.Uptime = &projects.UpdateUptimeSpec{Disabled: &disabled, Path: &path}
 	}
+	req.Verify = s.Verify.patch()
 	req.RequestLimits = s.RequestLimits.patch()
 	if s.Placement != nil {
 		req.Placement = &kube.KusoPlacement{Labels: s.Placement.Labels, Nodes: s.Placement.Nodes}
@@ -647,6 +648,7 @@ func servicePatchReq(s ServiceSpec) projects.PatchServiceRequest {
 		PlatformAPIEgress: &platformAPIEgress,
 		WaitForCI:         &waitForCI,
 		Uptime:            uptime,
+		Verify:            s.Verify.patch(),
 		RequestLimits:     s.RequestLimits.patch(),
 		Domains:           &domains,
 		Scale:             scale,

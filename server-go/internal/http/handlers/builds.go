@@ -496,6 +496,9 @@ type buildSummary struct {
 	// Stalled explains an in-flight build whose pod hasn't started a
 	// minute in (unschedulable, builder image pull failure, …).
 	Stalled *builds.Stall `json:"stalled,omitempty"`
+	// DeployChecks are the deploy check verdicts of the build, one per
+	// environment it went live in. Set by List only.
+	DeployChecks []buildDeployCheck `json:"deployChecks,omitempty"`
 }
 
 // stampStalls fills Stalled on in-flight summaries from their live CRs.
@@ -719,6 +722,7 @@ func (h *BuildsHandler) List(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	explainMissingBranch(out)
+	h.stampDeployChecks(ctx, project, service, out)
 	if truncated {
 		setTruncationHeaders(w, headerNextOffset, strconv.Itoa(next))
 	}

@@ -1,0 +1,101 @@
+package main
+
+import (
+	"context"
+	"log/slog"
+	"time"
+
+	"kuso/server/internal/builds"
+	"kuso/server/internal/db"
+	"kuso/server/internal/gitforge"
+	"kuso/server/internal/kube"
+	"kuso/server/internal/notify"
+	"kuso/server/internal/safego"
+	"kuso/server/internal/verdict"
+)
+
+// prReporter is verdict.Reporter: a commit status per verdict and, for a
+// pull request's preview, one deploy report comment kept up to date. Each
+// step is best-effort; a host or App permission that refuses it is
+// skipped and logged.
+type prReporter struct {
+	gh     *githubBuildBridge
+	builds *builds.Service
+	kube   *kube.Client
+	db     *db.DB
+	logger *slog.Logger
+}
+
+func (r *prReporter) Report(ctx context.Context, e verdict.Env, v db.DeployVerdict) {
+	if v.Build == "" {
+		return
+	}
+	safego.Go(r.logger, "pr-report", func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		r.report(ctx, e, v)
+	})
+}
+
+func (r *prReporter) report(ctx context.Context, e verdict.Env, v db.DeployVerdict) {
+	facts, err := r.builds.BuildFacts(ctx, e.Namespace, v.Build)
+	if err != nil || !facts.HasTarget {
+		return
+	}
+	st := facts.Target
+	st.State, st.Description = verdict.CommitState(v.State), clipStatus(v.Summary)
+	st.TargetPath = notify.ServiceLink(e.Project, e.Service, "deployments", e.Group)
+	if err := r.gh.PostCommitStatus(ctx, st); err != nil {
+		r.logger.Info("deploy check commit status not posted", "build", v.Build, "err", err)
+	}
+	if !e.Preview || e.PRNumber <= 0 {
+		return
+	}
+	verdicts, err := r.db.LatestDeployVerdictsForEnv(ctx, e.Project, e.Group)
+	if err != nil {
+		r.logger.Warn("deploy report: read verdicts", "env", e.Group, "err", err)
+		return
+	}
+	rows := make([]verdict.ReportRow, 0, len(verdicts))
+	for _, x := range verdicts {
+		row := verdict.ReportRow{Verdict: x}
+		if env, err := r.kube.GetKusoEnvironment(ctx, x.Namespace, x.EnvName); err == nil {
+			if env.Spec.Host != "" {
+				row.PreviewURL = "https://" + env.Spec.Host
+			}
+			row.ReleaseHook = env.Spec.Release != nil && len(env.Spec.Release.Command) > 0
+		}
+		if x.Build != "" {
+			if f, err := r.builds.BuildFacts(ctx, x.Namespace, x.Build); err == nil {
+				row.VulnGate, row.Commit = f.VulnGate, f.Commit
+			}
+		}
+		rows = append(rows, row)
+	}
+	body := verdict.ReportBody(e.PRNumber, rows)
+	switch st.Provider {
+	case kube.ProviderGitLab:
+		gl, err := gitforge.NewGitLab(st.RepoURL, st.Token)
+		if err == nil {
+			err = gl.UpsertComment(ctx, e.PRNumber, verdict.ReportMarker, body)
+		}
+		if err != nil {
+			r.logger.Info("deploy report not posted", "env", e.Group, "err", err)
+		}
+	default:
+		c := r.gh.cli.Load()
+		if c == nil {
+			return
+		}
+		if err := c.UpsertPRComment(ctx, st.InstallationID, st.Owner, st.Repo, e.PRNumber, verdict.ReportMarker, body); err != nil {
+			r.logger.Info("deploy report not posted (the GitHub App may lack issues: write)", "env", e.Group, "err", err)
+		}
+	}
+}
+
+func clipStatus(s string) string {
+	if r := []rune(s); len(r) > 140 {
+		return string(r[:139]) + "…"
+	}
+	return s
+}

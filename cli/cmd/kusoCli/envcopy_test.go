@@ -63,6 +63,10 @@ func (f *copyProject) serve(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		base := "/api/projects/" + f.project
 		var body any = map[string]any{}
+		if strings.HasSuffix(r.URL.Path, "/deploy-checks") {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		switch {
 		case r.URL.Path == base:
 			body = map[string]any{"project": map[string]any{"metadata": map[string]any{"name": f.project}},
