@@ -858,6 +858,22 @@ func main() {
 		runSvc.Notifier = runsNotifyAdapter{notifyDisp}
 		if database != nil {
 			runSvc.LogArchive = database
+			runSvc.Sizes = func(ctx context.Context, name string) (map[string]any, string, bool, error) {
+				if name == "" {
+					var err error
+					if name, err = podsizes.DefaultName(ctx, database); err != nil || name == podsizes.None {
+						return nil, "", true, err
+					}
+				}
+				res, ok, err := podsizes.ResourcesFor(ctx, database, name)
+				return res, name, ok, err
+			}
+		}
+		runSvc.Audit = auditSvc
+		runSvc.SandboxQuota = envInt("KUSO_SANDBOX_MAX_PER_PROJECT", runs.DefaultSandboxQuota)
+		runSvc.SandboxUserNS = os.Getenv("KUSO_SANDBOX_USERNS") == "true"
+		if buildSvc != nil {
+			runSvc.Sources = sandboxSources{buildSvc}
 		}
 		projectSecretSvc = projectsecrets.New(kc, *namespace)
 		projectSecretSvc.NSResolver = nsResolver
@@ -2804,11 +2820,21 @@ func (a runsNotifyAdapter) Emit(e runs.RunEvent) {
 		ev = notify.RunSucceeded(e.Project, e.Service, e.RunName, e.Command, e.UserName, e.DurationMs)
 	case "failed":
 		ev = notify.RunFailed(e.Project, e.Service, e.RunName, e.Command, e.UserName, e.Message, e.DurationMs)
+	case "sandbox-expired":
+		ev = notify.SandboxExpired(e.Project, e.Service, e.Env, e.RunName, e.UserName)
 	default:
 		return
 	}
 	ev.Env = e.Env
 	a.d.Emit(ev)
+}
+
+// sandboxSources hands sandboxes the clone source a build would use.
+type sandboxSources struct{ b *builds.Service }
+
+func (s sandboxSources) CloneSource(ctx context.Context, project, service string) (runs.CloneSource, error) {
+	src, err := s.b.CloneSource(ctx, project, service)
+	return runs.CloneSource{URL: src.URL, DefaultBranch: src.DefaultBranch, Token: src.Token, User: src.User}, err
 }
 
 // preflightCRDs returns the kuso CRDs that DON'T exist on the cluster.

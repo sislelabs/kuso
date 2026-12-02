@@ -83,3 +83,13 @@ containerSecurityContext:
 # Env scope the job runs as (server-stamped). Drives the env-isolation pod
 # labels; empty = legacy, unlabelled.
 envScope: ""
+
+# mode "sandbox": a long-lived pod for exec (server-stamped; see
+# kuso.sislelabs.com/sandbox-expires-at). Empty is a one-shot run.
+mode: ""
+# sandbox: storage caps the /workspace emptyDir; repo, when set, is
+# cloned into /workspace/src by the clone init container.
+sandbox: {}
+# cloneImage runs the sandbox's clone. Same pin as the build clone
+# (buildcontroller.defaultCloneImage).
+cloneImage: "alpine/git:2.54.0@sha256:6a1fdb962814ca11508ca8d1bab94375b5b7ac4e4a9a40981c29fc32c02f095d"

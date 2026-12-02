@@ -2,7 +2,7 @@
 
 A [Model Context Protocol](https://modelcontextprotocol.io) server for kuso. It lets MCP-speaking clients (Claude Code, Cursor, Claude Desktop) drive a kuso PaaS instance — list and describe apps, deploy, troubleshoot, manage secrets, etc.
 
-39 tools registered: projects, services, environments, domains, mounted files, addons, backups and point-in-time recovery, volumes, crons, builds, image deploys and promotion, waiting for a deploy, rollback and undo, env vars and secrets, logs, log search and the request log, diagnosis, one-shot runs, read-only SQL, image vulnerabilities, and config-as-code plan/apply.
+40 tools registered: projects, services, environments, domains, mounted files, addons, backups and point-in-time recovery, volumes, crons, builds, image deploys and promotion, waiting for a deploy, rollback and undo, env vars and secrets, logs, log search and the request log, diagnosis, one-shot runs, disposable sandboxes, read-only SQL, image vulnerabilities, and config-as-code plan/apply.
 
 ## Run
 

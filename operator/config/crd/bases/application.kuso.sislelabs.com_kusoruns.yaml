@@ -224,6 +224,47 @@ spec:
                 done:
                   type: boolean
                   default: false
+                # mode "sandbox": a long-lived pod (command is a sleep) that
+                # people and agents exec into until it expires. kuso-server
+                # deletes it at its expiry annotation; timeoutSeconds is the
+                # backstop.
+                mode:
+                  type: string
+                  enum: ["", sandbox]
+                sandbox:
+                  type: object
+                  properties:
+                    storage:
+                      type: string
+                      pattern: "^[0-9]+(Mi|Gi)$"
+                    size:
+                      type: string
+                      maxLength: 63
+                    productionData:
+                      type: boolean
+                    withheld:
+                      type: array
+                      items:
+                        type: string
+                    # Cloned into /workspace/src by an init container. The
+                    # token of a private repository is read from the
+                    # <release>-git-token Secret, never from this spec.
+                    repo:
+                      type: object
+                      required: [url, ref]
+                      properties:
+                        url:
+                          type: string
+                          pattern: "^https?://[^\\s@]+$"
+                        ref:
+                          type: string
+                          pattern: "^[A-Za-z0-9._/-]+$"
+                          maxLength: 255
+                        private:
+                          type: boolean
+                        user:
+                          type: string
+                          enum: [x-access-token, oauth2]
             status:
               type: object
               x-kubernetes-preserve-unknown-fields: true

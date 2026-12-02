@@ -258,9 +258,19 @@ func (g *guard) isProduction(ctx context.Context, gvr schema.GroupVersionResourc
 			return false, err
 		}
 		return productionLabel(s.Labels[kube.LabelEnv]), nil
+	case kube.GVRRuns:
+		if mode, _, _ := unstructured.NestedString(o.Object, "spec", "mode"); mode != kube.RunModeSandbox {
+			return false, nil
+		}
+		data, _, _ := unstructured.NestedBool(o.Object, "spec", "sandbox", "productionData")
+		return data || productionLabel(o.GetAnnotations()[annRunEnvLabel]), nil
 	}
 	return false, nil
 }
+
+// annRunEnvLabel is runs.AnnRunEnvLabel: the environment a run or sandbox
+// runs as.
+const annRunEnvLabel = "kuso.sislelabs.com/run-env-label"
 
 // productionSecret judges a write of a Secret workloads read, by what it is
 // named after.

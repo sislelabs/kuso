@@ -162,3 +162,26 @@ kuso.sislelabs.com/env: {{ .Values.envScope | quote }}
 {{- end }}
 {{- end }}
 {{- end -}}
+
+{{/*
+kusorun.sandboxCloneScript — the clone init container of a sandbox with a
+repository: a shallow fetch of REPO_REF (a branch, tag or commit) into
+/workspace/src, readable and writable by whatever user the image runs as.
+*/}}
+{{- define "kusorun.sandboxCloneScript" -}}
+set -eu
+if [ -n "${KUSO_GIT_TOKEN:-}" ]; then
+  export GIT_CONFIG_COUNT=1
+  export GIT_CONFIG_KEY_0=http.extraHeader
+  GIT_CONFIG_VALUE_0="Authorization: Basic $(printf '%s:%s' "$REPO_USER" "$KUSO_GIT_TOKEN" | base64 | tr -d '\n')"
+  export GIT_CONFIG_VALUE_0
+fi
+unset KUSO_GIT_TOKEN
+git init -q /workspace/src
+cd /workspace/src
+git remote add origin "$REPO_URL"
+git fetch -q --depth 1 origin "$REPO_REF"
+git -c advice.detachedHead=false checkout -q FETCH_HEAD
+echo "sandbox: checked out $REPO_REF at $(git rev-parse HEAD)"
+chmod -R a+rwX /workspace/src
+{{- end -}}

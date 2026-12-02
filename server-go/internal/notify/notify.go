@@ -95,6 +95,8 @@ const (
 	// tab by default — refund-deadline sweeps, voucher expiry, etc.
 	// need to ping an oncall channel directly.
 	EventCronFailed EventType = "cron.failed"
+	// EventSandboxExpired: a sandbox reached its expiry and was deleted.
+	EventSandboxExpired EventType = "sandbox.expired"
 	// EventUpdateAvailable fires once per new kuso release the updater
 	// poll sees. Nothing installs until an admin presses Update.
 	EventUpdateAvailable EventType = "update.available"
@@ -176,6 +178,7 @@ var EventCatalogue = []EventTypeInfo{
 	{EventRunSucceeded, "Run succeeded", "jobs", ""},
 	{EventRunFailed, "Run failed", "jobs", "@here"},
 	{EventCronFailed, "Cron failed", "jobs", ""},
+	{EventSandboxExpired, "Sandbox expired", "jobs", ""},
 	{EventNodeUnreachable, "Node unreachable", "nodes", "@here"},
 	{EventNodeRecovered, "Node recovered", "nodes", ""},
 	{EventNodeUpdatesAvailable, "Host updates available", "nodes", ""},

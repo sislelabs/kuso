@@ -3,6 +3,7 @@ DELETE /api/projects/{project}/addons/{addon}/vulns/ignores/{id}
 DELETE /api/projects/{project}/env-groups/{name}
 DELETE /api/projects/{project}/envs/{env}
 DELETE /api/projects/{project}/runs/{run}
+DELETE /api/projects/{project}/sandboxes/{sandbox}
 DELETE /api/projects/{project}/services/{service}
 DELETE /api/projects/{project}/services/{service}/crons/{name}
 DELETE /api/projects/{project}/services/{service}/deploy-hook
@@ -31,6 +32,8 @@ POST /api/projects/{project}/addons/{addon}/webui/*
 POST /api/projects/{project}/crons/{name}/run
 POST /api/projects/{project}/env-groups
 POST /api/projects/{project}/runs/{run}/cancel
+POST /api/projects/{project}/sandboxes/{sandbox}/exec
+POST /api/projects/{project}/sandboxes/{sandbox}/extend
 POST /api/projects/{project}/services/{service}/builds
 POST /api/projects/{project}/services/{service}/builds/{build}/cancel
 POST /api/projects/{project}/services/{service}/builds/{build}/retry-release

@@ -121,9 +121,14 @@ func (p *Poller) tick(ctx context.Context) error {
 			p.logger().Warn("runs poller: list", "ns", ns, "err", err)
 			continue
 		}
+		now := time.Now()
 		for i := range runs {
 			r := &runs[i]
 			if isTerminal(r.Annotations[annRunPhase]) {
+				continue
+			}
+			if r.IsSandbox() && sandboxExpired(r, now) {
+				p.expireSandbox(ctx, ns, r)
 				continue
 			}
 			err := p.observe(ctx, ns, r)
@@ -246,7 +251,13 @@ func (p *Poller) observe(ctx context.Context, ns string, r *kube.KusoRun) error 
 		return ignoreConflict(p.markLive(ctx, ns, r, "pending", issue))
 	}
 	if r.Annotations[annRunPhase] != "running" || r.Annotations[annRunMessage] != "" {
-		return ignoreConflict(p.markLive(ctx, ns, r, "running", ""))
+		if err := p.markLive(ctx, ns, r, "running", ""); err != nil {
+			return ignoreConflict(err)
+		}
+		// The clone is done once the sandbox container runs.
+		if r.IsSandbox() && r.Spec.Sandbox != nil && r.Spec.Sandbox.Repo != nil && r.Spec.Sandbox.Repo.Private {
+			p.Svc.dropGitToken(ctx, ns, r.Name)
+		}
 	}
 	return nil
 }
@@ -261,7 +272,7 @@ func (p *Poller) observe(ctx context.Context, ns string, r *kube.KusoRun) error 
 // annotation from r (the cached snapshot) and only emit when it
 // was non-terminal at the start of the observe call.
 func (p *Poller) emitTerminal(r *kube.KusoRun, kind, message string) {
-	if p.Svc == nil || p.Svc.Notifier == nil {
+	if p.Svc == nil || p.Svc.Notifier == nil || r.IsSandbox() {
 		return
 	}
 	prev := r.Annotations[annRunPhase]

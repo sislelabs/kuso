@@ -758,6 +758,8 @@ func mountAuthenticatedRoutes(
 			if d.Runs != nil {
 				runsH := &httphandlers.RunsHandler{Svc: d.Runs, DB: d.DB, Audit: d.Audit, Logger: d.Logger}
 				runsH.Mount(r)
+				sbH := &httphandlers.SandboxesHandler{Svc: d.Runs, DB: d.DB, Audit: d.Audit, Logger: d.Logger}
+				sbH.Mount(r)
 			}
 			if d.ProjectSecrets != nil {
 				psH := &httphandlers.ProjectSecretsHandler{Svc: d.ProjectSecrets, DB: d.DB, Audit: d.Audit, Logger: d.Logger}
@@ -1112,11 +1114,21 @@ func maxBodyBytes(n int64) func(http.Handler) http.Handler {
 				if r.URL.Path == "/api/admin/restore/state" {
 					limit = httphandlers.MaxStateArchiveBytes
 				}
+				// A sandbox command's stdin is a file `kuso sandbox cp` uploads.
+				if isSandboxExecPath(r.URL.Path) {
+					limit = httphandlers.MaxSandboxExecRequestBytes
+				}
 				r.Body = http.MaxBytesReader(w, r.Body, limit)
 			}
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// isSandboxExecPath matches /api/projects/{project}/sandboxes/{sandbox}/exec.
+func isSandboxExecPath(p string) bool {
+	parts := strings.Split(p, "/")
+	return len(parts) == 7 && parts[1] == "api" && parts[2] == "projects" && parts[4] == "sandboxes" && parts[6] == "exec"
 }
 
 // isStreamingPath reports whether a path serves a long-lived stream

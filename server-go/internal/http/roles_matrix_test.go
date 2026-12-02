@@ -38,6 +38,12 @@ var projectAdminRoutes = []string{
 	"POST /api/projects/{project}/services/{service}/envs/{env}/runs",
 	"POST /api/projects/{project}/services/{service}/runs",
 	"PUT /api/projects/{project}/env-isolation",
+	// In production or with its data; editors may in other environments
+	// (editor_other_routes.txt).
+	"POST /api/projects/{project}/sandboxes",
+	"POST /api/projects/{project}/sandboxes/{sandbox}/exec",
+	"POST /api/projects/{project}/sandboxes/{sandbox}/extend",
+	"DELETE /api/projects/{project}/sandboxes/{sandbox}",
 }
 
 // Project routes open to nobody below instance admin or user:write.
@@ -122,9 +128,9 @@ func TestProjectRouteMinimumRoles(t *testing.T) {
 		t.Fatalf("only %d mutating project routes mounted", len(routes))
 	}
 	production := map[string]string{"project": "alpha", "service": "web", "env": "production", "addon": "db",
-		"build": "b-prod", "run": "r-prod", "name": "FOO", "volume": "data"}
+		"build": "b-prod", "run": "r-prod", "name": "FOO", "volume": "data", "sandbox": "s-prod"}
 	other := map[string]string{"project": "alpha", "service": "web-staging", "env": "staging", "addon": "db-qa",
-		"build": "b-staging", "run": "r-qa", "name": "FOO", "volume": "data"}
+		"build": "b-staging", "run": "r-qa", "name": "FOO", "volume": "data", "sandbox": "s-qa"}
 	fresh := func() {
 		g = newEnvScopeRigDB(t, d)
 		g.iss.SetProductionPolicy(func(context.Context) (bool, error) { return open, nil })
