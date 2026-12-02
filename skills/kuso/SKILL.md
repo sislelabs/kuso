@@ -50,7 +50,7 @@ Details are in `references/`, next to this file. Open the one that matches and s
 1. **Look before you change**: `kuso status <p>`, `kuso build why`, `kuso service crash|events`. Say what you will change on production before doing it.
 2. **Staging is `--env staging`, everywhere.** Without `--env`, `kuso env set` reaches every environment except a copy made by kuso.yml or `env-group` (`references/create.md`). Builds take `--env` too.
 3. **Read data with `kuso db sql`, change it with a migration** (release hook, or `kuso run`). `kuso run` uses production's real secrets unless you pass `--env`.
-4. **Never paste a credential into a command.** Use stdin (`secret set … -`, `login --token -`, `login --password-stdin`, `registry login --password-stdin`). Addon credentials are already in the pod's environment.
+4. **Never paste a credential into a command.** A value that only has to be random (JWT_SECRET) you never see: `kuso secret generate <p> <s> KEY`. Others go through stdin (`secret set … -`, `login --token -`, `login --password-stdin`, `registry login --password-stdin`). Addon credentials are already in the pod's environment.
 5. **`--purge-data`, `prune: true`, `db row`, restores and deletes are irreversible or close to it.** Only when the user asked for that, by name. Run `kuso apply --dry-run` before every `kuso apply` and read each delete line.
 6. **A change is done when it serves.** Wait with the CLI, never a poll loop: `build trigger --follow`, `build wait`, `rollout wait` (after anything else; or `--wait` on the command), `run --follow`, `cron run --wait`. Non-zero means it failed, with the reason.
 7. **Destructive commands need `--yes` when there is no terminal.** They refuse with exit 1 and say so; nothing runs half way.

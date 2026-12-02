@@ -29,6 +29,21 @@ key (409 otherwise). Some project scaffolds' CLAUDE.md mandate `secret set` for
 provider secrets (`STRIPE_SECRET_KEY`, `RESEND_API_KEY`, webhook signing
 secrets); follow that when it says so.
 
+**`secret generate` for values that only have to be random** (JWT_SECRET,
+SESSION_KEY, APP_KEY): the server makes the value and stores it, and you only
+ever see a fingerprint, so it never lands in a transcript, shell history or log.
+
+```bash
+kuso secret generate shop api JWT_SECRET                     # 32 hex characters
+kuso secret generate shop api SESSION_KEY --format base64 --length 48
+kuso secret generate shop api APP_KEY --if-missing --env staging   # safe to repeat
+```
+
+Formats: `hex` (default), `base64`, `alnum`, `uuid`; `--length` is characters
+(at least 16). Without `--if-missing` it makes a new value each time, and the
+app sees it after its pods restart. In kuso.yml, `KEY: {generate: hex32}` does
+the same once per key. MCP: `set_secret` with `generate`.
+
 ## Build-time vs runtime: secrets are NOT available during the build
 
 **The rule:** a `secret set` / addon-conn / any `secretKeyRef`-sourced value is

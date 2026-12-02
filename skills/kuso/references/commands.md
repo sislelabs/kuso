@@ -192,6 +192,11 @@ kuso upgrade status --wait                      # block on a running update (sta
 kuso revision list <project> <kind> <name>      # kind ∈ {service, environment, addon, cron}
 kuso revision revert <project> <id>             # replay an old snapshot
 kuso token create --name ci --access deploy --project shop   # scoped API token (printed ONCE); --access read|deploy|full
+kuso setup agent --project shop                 # skill + MCP config + a narrow expiring token for a coding agent (setup.md)
+kuso session list                               # agent sessions; then: kuso session show <id>
+kuso session undo <id> --dry-run                # take a session's changes back, newest first (--yes to run)
+kuso launch [path|repo-url] [--project p] [--yes]       # plan from the code, apply on one yes, wait until it serves (create.md)
+kuso secret generate <p> <s> KEY [--format hex|base64|alnum|uuid] [--length 32] [--if-missing]   # value made and kept on the server
 
 # Wait instead of polling
 #   build trigger --follow | build wait | rollout wait | cron run --wait | addon-backup run|restore --wait |
