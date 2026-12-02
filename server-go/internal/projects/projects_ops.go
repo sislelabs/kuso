@@ -535,14 +535,17 @@ func (s *Service) Update(ctx context.Context, name string, req UpdateProjectRequ
 	// pattern; user-customised hosts (added via the Networking tab
 	// or via `kuso domains add`) stay put. Best-effort: a partial
 	// failure logs but doesn't fail the project update.
-	if req.BaseDomain != nil && prevBaseDomain != out.Spec.BaseDomain {
-		if perr := s.propagateBaseDomain(ctx, name, prevBaseDomain, out.Spec.BaseDomain); perr != nil {
-			// slog, not fmt.Printf: a partial propagation leaves SOME
-			// envs on the old value, which is the same silent-drift
-			// failure the propagation exists to prevent. On stdout with
-			// no level or fields it was invisible to log-based alerting.
-			slog.Warn("propagate baseDomain failed; some envs may still carry the old host",
-				"project", name, "from", prevBaseDomain, "to", out.Spec.BaseDomain, "err", perr)
+	// What a failed earlier change left is owed too: saving the same value
+	// again retries it.
+	if req.BaseDomain != nil {
+		from := owedBaseDomains(out)
+		if prevBaseDomain != out.Spec.BaseDomain {
+			from = append(from, prevBaseDomain)
+		}
+		if perr := s.levelBaseDomain(ctx, name, from, out.Spec.BaseDomain); perr != nil {
+			slog.Warn("propagate baseDomain failed; some envs still carry the old host, the repair loop retries",
+				"project", name, "from", from, "to", out.Spec.BaseDomain, "err", perr)
+			pending = append(pending, perr)
 		}
 	}
 	// Propagate a default-branch change to envs still tracking the old

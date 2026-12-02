@@ -148,6 +148,9 @@ func (h *ProjectSecretsHandler) fail(w http.ResponseWriter, op string, err error
 		writeErr(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, projectsecrets.ErrNotFound):
 		writeErr(w, http.StatusNotFound, notFoundMsg(err, projectsecrets.ErrNotFound, "secret"))
+	case errors.Is(err, projectsecrets.ErrRollPending):
+		h.Logger.Warn("project secrets handler", "op", op, "err", err)
+		writeErr(w, http.StatusServiceUnavailable, projectsecrets.ErrRollPending.Error())
 	default:
 		h.Logger.Error("project secrets handler", "op", op, "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal")
