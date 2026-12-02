@@ -46,6 +46,9 @@ func (c *Client) URL() string { return c.cfg.URL }
 // ReadOnly reports whether mutating endpoints should be refused.
 func (c *Client) ReadOnly() bool { return c.cfg.ReadOnly }
 
+// DeployOnly reports whether the token may only deploy and read.
+func (c *Client) DeployOnly() bool { return c.cfg.DeployOnly }
+
 // ReadOnlyError refuses what, saying why this server only reads: the
 // --read-only flag, or (on the kuso server's /mcp) the token's scope.
 func (c *Client) ReadOnlyError(what string) error {
@@ -256,6 +259,35 @@ func (c *Client) PatchJSON(ctx context.Context, path string, body, out any) erro
 		return c.ReadOnlyError(http.MethodPatch + " " + path)
 	}
 	return c.doJSON(ctx, http.MethodPatch, path, body, out)
+}
+
+// Raw sends one request and returns the answer whatever its status, for a
+// caller that reports the status itself. Refused in read-only mode unless
+// the method is GET.
+func (c *Client) Raw(ctx context.Context, method, path string, body []byte) (int, []byte, error) {
+	if c.cfg.ReadOnly && method != http.MethodGet {
+		return 0, nil, c.ReadOnlyError(method + " " + path)
+	}
+	var rdr io.Reader
+	if body != nil {
+		rdr = strings.NewReader(string(body))
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.cfg.URL+path, rdr)
+	if err != nil {
+		return 0, nil, fmt.Errorf("build request: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+c.cfg.Token)
+	req.Header.Set("Accept", "application/json")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return 0, nil, fmt.Errorf("%w: %w", ErrUnreachable, err)
+	}
+	defer resp.Body.Close()
+	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+	return resp.StatusCode, respBody, nil
 }
 
 func (c *Client) doJSON(ctx context.Context, method, path string, body, out any) error {

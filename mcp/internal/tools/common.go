@@ -95,7 +95,7 @@ func addTool[In, Out any](server *mcp.Server, o toolOpts, t *mcp.Tool, h mcp.Too
 // common ones and the ones a tool sets before any request.
 var errorCodes = []string{
 	"production_admin_required", "forbidden", "not_found", "conflict", "shadowed", "bad_request", "invalid",
-	"rate_limited", "unavailable", "db_unavailable", "confirm_required", "read_only", "usage", "unreachable",
+	"rate_limited", "unavailable", "db_unavailable", "confirm_required", "declined", "read_only", "usage", "unreachable",
 }
 
 // toolError is a failed call: the message, and {status, code, requestId} as

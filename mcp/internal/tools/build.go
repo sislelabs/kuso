@@ -30,7 +30,7 @@ type buildArgs struct {
 	Ref         string `json:"ref,omitempty" jsonschema:"full 40-character commit SHA to build; overrides branch. Branch names, tags and short SHAs are rejected: use branch to build a branch head"`
 	Env         string `json:"env,omitempty" jsonschema:"build for one environment (staging, preview-pr-N): uses its branch and build-time env vars; default production"`
 	CompileOnly bool   `json:"compileOnly,omitempty" jsonschema:"run a real build on the shared builder but push and promote nothing"`
-	Cancel      string `json:"cancel,omitempty" jsonschema:"stop a build instead of starting one: its id, or running for the newest unfinished one"`
+	Cancel      string `json:"cancel,omitempty" jsonschema:"stop a build instead: its id, or running"`
 	Confirm     bool   `json:"confirm,omitempty" jsonschema:"must be true — a build without compileOnly PROMOTES a new image to the live environment (a production deploy)"`
 }
 

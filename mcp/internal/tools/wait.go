@@ -23,6 +23,8 @@ type waitArgs struct {
 	Env            string `json:"env,omitempty" jsonschema:"environment; empty = production (with build: every env the build deploys to)"`
 	Build          string `json:"build,omitempty" jsonschema:"wait for this build first, then for its pods"`
 	Run            string `json:"run,omitempty" jsonschema:"wait for this one-shot run instead"`
+	Domain         string `json:"domain,omitempty" jsonschema:"a hostname of service: wait for its certificate"`
+	Addon          string `json:"addon,omitempty" jsonschema:"wait until this addon is up"`
 	TimeoutSeconds int    `json:"timeoutSeconds,omitempty" jsonschema:"default 45, max 50"`
 }
 
@@ -40,10 +42,10 @@ var (
 func registerWait(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "Wait for deploy, build or run", effect: reads}, &mcp.Tool{
 		Name:        "wait",
-		Description: "Block until a service's last change (deploy, config, variables, rollback, restart) is serving, or say why it isn't; with build, until that build has built and serves; with run, until that run ends. Read-only. Answers SERVING, FAILED with the reason, or STILL WAITING: then call it again. Use it after every change instead of polling status.",
+		Description: "Block until a service's last change (deploy, config, variables, rollback, restart) is serving, or say why it isn't; with build, until that build has built and serves; with run, until that run ends; domain: until it has a certificate; addon: until it is up. Read-only. Answers SERVING, FAILED with the reason, or STILL WAITING: then call it again. Use it after every change instead of polling status.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args waitArgs) (*mcp.CallToolResult, struct{}, error) {
-		if args.Project == "" || args.Service == "" && args.Run == "" {
-			return nil, struct{}{}, errors.New("project and service (or run) are required")
+		if args.Project == "" || args.Service == "" && args.Run == "" && args.Addon == "" || args.Domain != "" && args.Service == "" {
+			return nil, struct{}{}, errors.New("project and service (or run, or addon) are required; domain needs service")
 		}
 		d := waitDefault
 		if args.TimeoutSeconds > 0 {
@@ -69,8 +71,28 @@ type waiter struct {
 }
 
 func (w *waiter) run(ctx context.Context) (string, error) {
-	if w.args.Run != "" {
+	switch {
+	case w.args.Run != "":
 		return w.poll(ctx, w.runStep)
+	case w.args.Domain != "":
+		return w.poll(ctx, w.domainStep)
+	case w.args.Addon != "":
+		ok := 0
+		return w.poll(ctx, func(ctx context.Context) (string, bool, error) {
+			text, up, err := w.addonStep(ctx)
+			if err != nil || text != "" {
+				return text, true, err
+			}
+			if !up {
+				ok = 0
+				return "", false, nil
+			}
+			// One good read can predate the change; two in a row don't.
+			if ok++; ok < 2 {
+				return "", false, nil
+			}
+			return "SERVING: addon " + w.args.Addon + " is up", true, nil
+		})
 	}
 	var envs []string
 	if w.args.Env != "" || w.args.Build == "" {
@@ -262,4 +284,74 @@ func (w *waiter) runStep(ctx context.Context) (string, bool, error) {
 		return text, true, nil
 	}
 	return "", false, nil
+}
+
+// domainStep reads the host's DNS and certificate once.
+func (w *waiter) domainStep(ctx context.Context) (string, bool, error) {
+	var out struct {
+		Domains []struct {
+			Host string `json:"host"`
+			DNS  struct {
+				Status string `json:"status"`
+			} `json:"dns"`
+			TLS struct {
+				Status  string `json:"status"`
+				Cause   string `json:"cause"`
+				Message string `json:"message"`
+			} `json:"tls"`
+		} `json:"domains"`
+	}
+	env := fallback(strings.TrimSpace(w.args.Env), "production")
+	path := apiPath("api", "projects", w.args.Project, "services", w.args.Service, "envs", env, "domains", "status") + "?fresh=1"
+	if err := w.client.GetJSON(ctx, path, &out); err != nil {
+		return "", false, fmt.Errorf("domain status: %w", err)
+	}
+	host := strings.ToLower(strings.TrimSpace(w.args.Domain))
+	for _, d := range out.Domains {
+		if d.Host != host {
+			continue
+		}
+		w.last = host + ": dns=" + d.DNS.Status + " tls=" + d.TLS.Status
+		switch {
+		case d.TLS.Status == "ready" || d.TLS.Status == "external":
+			return "SERVING: " + host + " has a valid certificate", true, nil
+		case d.TLS.Cause == "caa" || d.TLS.Cause == "cert_manager_missing":
+			return "FAILED: " + host + " can't get a certificate (" + d.TLS.Cause + "): " + clip(d.TLS.Message, 400), true, nil
+		case d.DNS.Status == "mismatch" || d.DNS.Status == "unresolved":
+			w.last += "; its DNS must point at the cluster (domain_status shows where)"
+		}
+		return "", false, nil
+	}
+	w.last = host + " is not served by " + w.args.Service + " [" + env + "] yet"
+	return "", false, nil
+}
+
+// addonStep reads the addon's state once; text ends the wait.
+func (w *waiter) addonStep(ctx context.Context) (text string, up bool, err error) {
+	var addons []struct {
+		Metadata struct {
+			Name string `json:"name"`
+		} `json:"metadata"`
+		Status map[string]any `json:"status"`
+	}
+	if err := w.client.GetJSON(ctx, apiPath("api", "projects", w.args.Project, "addons"), &addons); err != nil {
+		return "", false, fmt.Errorf("list addons: %w", err)
+	}
+	short := strings.TrimPrefix(w.args.Addon, w.args.Project+"-")
+	for _, a := range addons {
+		if strings.TrimPrefix(a.Metadata.Name, w.args.Project+"-") != short {
+			continue
+		}
+		state, _ := a.Status["state"].(string)
+		detail, _ := a.Status["stateDetail"].(string)
+		w.last = "addon " + short + " is " + fallback(state, "unknown")
+		switch state {
+		case "live", "external":
+			return "", true, nil
+		case "stuck", "failing":
+			return "FAILED: addon " + short + " is " + state + ": " + clip(detail, 600) + "\ndiagnose addon=" + short + " shows why.", false, nil
+		}
+		return "", false, nil
+	}
+	return "", false, fmt.Errorf("%s has no addon %s", w.args.Project, short)
 }

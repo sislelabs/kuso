@@ -75,3 +75,15 @@ func TestEmbeddedSession(t *testing.T) {
 		t.Errorf("%d read-only tools found", n)
 	}
 }
+
+// call_api is audited as a write only when it can write.
+func TestCallAPIWrites(t *testing.T) {
+	for args, want := range map[string]bool{`{"method":"GET"}`: false, `{"method":"get"}`: false, `{"method":"POST"}`: true, `{}`: true, `nope`: true} {
+		if got := writes("call_api", []byte(args)); got != want {
+			t.Errorf("%s: writes=%v", args, got)
+		}
+	}
+	if writes("list_projects", nil) || !writes("manage_service", nil) {
+		t.Error("annotated tools")
+	}
+}
