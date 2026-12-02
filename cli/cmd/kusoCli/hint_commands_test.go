@@ -4,7 +4,8 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"os"
+	"io/fs"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -21,17 +22,25 @@ var hintRe = regexp.MustCompile("kuso ((?:[a-z][a-z0-9-]*|%[sdvq]|<[^<>\n]+>|--?
 // Agents copy the commands kuso prints as they stand: each may pass only
 // flags the command has and no more positional arguments than it takes
 // (AG-5: a hint passed the tag positionally to a command that takes --tag).
+// The server's and the MCP server's messages print them too.
 func TestPrintedCommandsParse(t *testing.T) {
-	files, err := os.ReadDir(".")
-	if err != nil {
-		t.Fatal(err)
+	var names []string
+	for _, root := range []string{".", "../../../server-go/internal", "../../../mcp/internal"} {
+		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if !d.IsDir() && strings.HasSuffix(path, ".go") && !strings.HasSuffix(path, "_test.go") {
+				names = append(names, path)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	fset := token.NewFileSet()
-	for _, f := range files {
-		name := f.Name()
-		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
-			continue
-		}
+	for _, name := range names {
 		file, err := parser.ParseFile(fset, name, nil, 0)
 		if err != nil {
 			t.Fatal(err)
