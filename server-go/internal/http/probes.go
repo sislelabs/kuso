@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"kuso/server/internal/serverstate"
@@ -149,6 +150,44 @@ func healthz(w http.ResponseWriter, _ *http.Request) {
 // dbUnavailableMW. A ping that times out only because every pool
 // connection is checked out means Postgres is up and in use ("busy").
 func checkDB(ctx context.Context, d Deps) string {
+	word := pingDB(ctx, d)
+	lastDBCheck.Store(&word)
+	return word
+}
+
+// lastDBCheck is the newest checkDB answer; dbChecking is set while one runs.
+var (
+	lastDBCheck atomic.Pointer[string]
+	dbChecking  atomic.Bool
+)
+
+// readyzDB is the database word for readyz without waiting on the database:
+// lib/pq can sit out its whole connect_timeout whatever the context says, and
+// a probe slower than kubelet's timeout drains the replica. It answers
+// WatchDB's last result; before there is one it checks, for at most budget.
+func readyzDB(d Deps, budget time.Duration) string {
+	if w := lastDBCheck.Load(); w != nil {
+		return *w
+	}
+	if !dbChecking.CompareAndSwap(false, true) {
+		return "checking"
+	}
+	done := make(chan string, 1)
+	go func() {
+		defer dbChecking.Store(false)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		done <- checkDB(ctx, d)
+	}()
+	select {
+	case w := <-done:
+		return w
+	case <-time.After(budget):
+		return "checking"
+	}
+}
+
+func pingDB(ctx context.Context, d Deps) string {
 	err := d.DB.PingContext(ctx)
 	switch {
 	case err != nil && poolSaturated(d.DB.DB.Stats()):
@@ -213,9 +252,7 @@ func readyz(d Deps) http.HandlerFunc {
 		ready := true
 
 		if d.DB != nil {
-			ctx, cancel := context.WithTimeout(r.Context(), time.Second)
-			defer cancel()
-			checks["db"] = checkDB(ctx, d)
+			checks["db"] = readyzDB(d, 900*time.Millisecond)
 		}
 
 		// Cache is optional — one-shot CLI runs disable it. When wired,
