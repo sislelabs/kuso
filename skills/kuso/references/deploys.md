@@ -172,10 +172,16 @@ the project's pattern gets its own preview environment.
 - It works like a PR preview: staging's config, its own database copies seeded
   from staging (never production), the previews password, watch paths. It
   needs a staging env too. Turning PR previews on is not required.
-- Name `preview-br-<slug>`, where the slug is the branch lowercased with other
-  characters turned into `-` (`agent/Fix-Login` → `agent-fix-login`; long
-  names are cut and get a short hash). Pass it as `--env` to logs, env, run.
-  Host: `<svc>-<slug>.<previews domain or base domain>`.
+- Name `preview-br-<slug>`. A branch that is already a valid slug keeps its
+  name (`fix-login` → `fix-login`). Any other branch is lowercased, other
+  characters become `-`, and a short hash of the branch is added
+  (`agent/Fix-Login` → `agent-fix-login-1a2b3c`), so `agent/fix-login` and
+  `agent-fix-login` never share an env. Long names are cut before the hash.
+  Branch envs made before the hash was added keep their old name. Run
+  `kuso get envs <p>` for the exact name, and pass it as `--env` to logs, env
+  and run. Host: `<svc>-<slug>.<previews domain or base domain>`.
+- A push never takes over another branch's env, and deleting a branch removes
+  only that branch's envs.
 - A service whose production or named env already deploys that branch gets
   no branch env. So does a service with `previews.disabled`.
 - The commit gets a `kuso/branch-env` status linking to the address. There is
