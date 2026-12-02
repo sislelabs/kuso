@@ -53,3 +53,37 @@ func TestLoginSecondFactor(t *testing.T) {
 		t.Error("a plain 401 asked for a code")
 	}
 }
+
+// An agent without a terminal logs in without putting the password on argv.
+func TestLoginPasswordStdin(t *testing.T) {
+	var got map[string]string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":"unauthorized"}`))
+	}))
+	defer srv.Close()
+	origAPI, origTTY, origIn := api, stdinIsTTYFn, secretStdin
+	t.Cleanup(func() {
+		api, stdinIsTTYFn, secretStdin = origAPI, origTTY, origIn
+		loginUsername, loginPassword, loginPasswordStdin = "", "", false
+	})
+	api = new(kusoApi.KusoClient)
+	api.Init(srv.URL, "")
+	stdinIsTTYFn = func() bool { return false }
+	loginUsername = "ana"
+
+	if err := runUsernamePasswordLogin(); err == nil || !strings.Contains(err.Error(), "--password-stdin") {
+		t.Errorf("no terminal, no password: %v", err)
+	}
+	if got != nil {
+		t.Errorf("sent %v without a password", got)
+	}
+	loginPasswordStdin, secretStdin = true, strings.NewReader("s3cret pw\n")
+	if err := runUsernamePasswordLogin(); err == nil || !strings.Contains(err.Error(), "wrong username or password") {
+		t.Errorf("with stdin: %v", err)
+	}
+	if got["password"] != "s3cret pw" || got["username"] != "ana" {
+		t.Errorf("sent %v", got)
+	}
+}

@@ -8,6 +8,7 @@ kuso doctor
 
 # If doctor fails on token: log in. (`kuso login https://kuso.<your-domain>` works too.)
 printf %s "$TOKEN" | kuso login --api https://kuso.<your-domain> --token -   # keeps it out of the process list
+printf %s "$PASSWORD" | kuso login --api https://kuso.<your-domain> -u <user> --password-stdin
 ```
 
 ## Finding your way around the CLI
