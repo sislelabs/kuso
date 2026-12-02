@@ -205,6 +205,15 @@ test.describe("an open panel", () => {
   }
 });
 
+test("the shell's output reaches a screen reader", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mockApi(page);
+  await page.goto("/projects/shop/services/api?tab=shell");
+  await expect(page.locator(".xterm-accessibility-tree")).toHaveCount(1, { timeout: 15_000 });
+  await expect(page.locator(".xterm [aria-live]")).toHaveCount(1);
+  await expect(page.locator(".xterm-accessibility-tree")).toContainText("[kuso]", { timeout: 15_000 });
+});
+
 test.describe("a side panel handing over to its page", () => {
   test.use({ viewport: { width: 1440, height: 900 } });
   for (const [route, tab, page] of [
