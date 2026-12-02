@@ -311,6 +311,14 @@ func TestVolumeBackup_ChangingAndFailing_Docker(t *testing.T) {
 	}
 	_, _ = r.run("rm", "-f", writer)
 
+	// L-2: a restore interrupted mid-swap leaves part of its copy staged;
+	// the volume beside it is no stable copy.
+	r.root("src", `mkdir -p /volume/.kuso-restore && printf rest > /volume/.kuso-restore/not-moved-yet`)
+	if out, err := r.backup(); err != nil || !strings.Contains(out, "consistency=changed") || !strings.Contains(out, "did not finish") {
+		t.Errorf("a half-swapped volume must be marked changed: %v\n%s", err, out)
+	}
+	r.root("src", `rm -rf /volume/.kuso-restore`)
+
 	before := len(r.keys())
 	// Without DAC_OVERRIDE the unreadable file makes tar fail.
 	r.root("src", `chmod 000 /volume/busy; chown 4242 /volume/busy`)

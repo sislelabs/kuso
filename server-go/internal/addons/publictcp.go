@@ -96,8 +96,9 @@ var publicTCPKinds = map[string]bool{
 
 // checkPublicTCPSupported refuses addons the chart can't expose, so the
 // user gets a 400 instead of a port that never routes. With HA only
-// postgres (via CNPG's -rw Service) and nats are routable: redis-ha has
-// no master-tracking Service. External and instance-shared addons have
+// postgres (via CNPG's -rw Service) and nats are routable: redis-ha's
+// <name> reaches any of its pods (exposing <name>-primary is not built).
+// External and instance-shared addons have
 // no in-cluster pod of their own.
 func checkPublicTCPSupported(spec *kube.KusoAddonSpec) error {
 	switch {

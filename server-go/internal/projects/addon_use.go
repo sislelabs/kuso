@@ -94,5 +94,5 @@ func cronAsEnv(c *kube.KusoCron) *kube.KusoEnvironment {
 // addonHostRE matches a host of the addon: its Service, one its chart
 // derives from it, or one of its pods.
 func addonHostRE(cr string) *regexp.Regexp {
-	return regexp.MustCompile(`(^|[^A-Za-z0-9-])` + regexp.QuoteMeta(cr) + `(-(rw|ro|r|pooler|sentinel|cluster|headless|[0-9]+))?([^A-Za-z0-9-]|$)`)
+	return regexp.MustCompile(`(^|[^A-Za-z0-9-])` + regexp.QuoteMeta(cr) + `(-(rw|ro|r|pooler|sentinel|primary|cluster|headless|[0-9]+))?([^A-Za-z0-9-]|$)`)
 }

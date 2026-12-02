@@ -186,8 +186,8 @@ Storage without an STS (Cloudflare R2, Hetzner) keeps the bucket-wide key, and `
 
 | Kind | In the backup | Not in it |
 | --- | --- | --- |
-| Postgres | Every database on the addon (each under its own key), large objects, sequences, extra roles with their passwords, grants and settings, each database's `ALTER DATABASE ... SET` | Preload-library settings, `REVOKE`s on the database itself. External: only the database the connection string names. Without a superuser (HA, instance-shared, newer addons) there are no extra roles to save |
-| MySQL | The addon's database and any other its user was granted, with routines, events, triggers, views | Users and grants (the app user can't make any) |
+| Postgres | Every database on the addon (each under its own key), large objects, sequences, extra roles with their passwords, grants and settings, each database's `ALTER DATABASE ... SET` | Preload-library settings, `REVOKE`s on the database itself. External: only the database the connection string names. Without a superuser (HA, instance-shared) there are no extra roles to save, and a table with `FORCE ROW LEVEL SECURITY` fails the backup |
+| MySQL | Every database on the addon (each under its own key), with routines, events, triggers, views, dumped as root | Users and grants |
 | MongoDB | Every database, indexes, views, time series, users, custom roles | kuso's own user |
 | Redis, Valkey | Every key in every database with its expiry, stream groups, functions, vector sets | `ACL` users and `CONFIG SET`, which a pod restart drops as well |
 | S3 | Every bucket's current objects with their headers and `x-amz-meta-*`. Snapshots taken before this was added have no headers | Object tags, older versions, bucket policies, lifecycle rules, MinIO users |
@@ -205,7 +205,7 @@ A dump drops and re-creates what it contains. If a migration has added a table, 
 
 ### MySQL and MongoDB
 
-A restore replaces every table or collection the dump holds and leaves the ones it doesn't. A MongoDB backup holds every database of the addon, so a restore replaces the collections of all of them; `--into` puts the source's own database under the destination's name and keeps the other names. Anything a later migration added is still there afterwards. For exactly the dump, restore into an empty addon with `--into`. Neither is atomic: a restore that dies halfway leaves part of the data, and running it again fixes it.
+A restore replaces every table or collection the dump holds and leaves the ones it doesn't. A MongoDB backup holds every database of the addon, so a restore replaces the collections of all of them; `--into` puts the source's own database under the destination's name and keeps the other names. Anything a later migration added is still there afterwards. For exactly the dump, restore into an empty addon with `--into`. Neither is atomic: a restore that dies halfway leaves part of the data, and running it again fixes it. A MySQL backup signs in as root, and so does a restore of a backup signed with the addon's backup key, so objects root defined come back with their definer (any other restore runs as the app user and makes it every definer), and the restore raises the server's `max_allowed_packet` to its 1G maximum for large rows (until the next restart). A backup with a row that could not be restored fails instead of uploading.
 
 ### Redis and Valkey
 
@@ -227,7 +227,7 @@ kuso project addon retained <project>
 kuso project addon reattach <project> <addon> --confirm <addon>
 ```
 
-The Add addon dialog lists the same. kuso records the addon's settings when it is deleted, so it returns with the same engine version, size, database and backup schedule. Services have to subscribe again, public TCP stays off, and the older backups are listed again. It takes a project admin. An instance admin is needed for data left by an earlier project of the same name (deleting a project keeps its addons' data and settings the same way), and for an addon deleted before kuso recorded its settings, which also needs `--version` and comes back with the default backup schedule. An admin's reattach brings the older backups along too. With `--purge-data` there is nothing left to bring back; add the addon again, adopt its backups and restore one.
+The Add addon dialog lists the same. kuso records the addon's settings when it is deleted, so it returns with the same engine version, size, database and backup schedule. Services have to subscribe again, public TCP stays off, and the older backups are listed again. Retention leaves those older backups alone until an instance admin [adopts](#adopting-older-backups) them, so they pile up in the bucket until then. It takes a project admin. An instance admin is needed for data left by an earlier project of the same name (deleting a project keeps its addons' data and settings the same way), and for an addon deleted before kuso recorded its settings, which also needs `--version` and comes back with the default backup schedule. An admin's reattach brings the older backups along too. With `--purge-data` there is nothing left to bring back; add the addon again, adopt its backups and restore one.
 
 ### A connection Secret that was deleted
 

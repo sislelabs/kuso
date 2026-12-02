@@ -77,7 +77,8 @@ Some things don't work from outside the cluster. kuso prints a note for each:
 
 - Kafka clients follow the broker's in-cluster address. Redpanda's HTTP APIs work.
 - Redis Sentinel answers with in-cluster addresses, so those variables are left
-  alone. `REDIS_URL` of an HA Redis goes to one fixed pod, which may be a replica.
+  alone. `REDIS_URL` of an HA Redis goes through `<addon>-primary`, which follows
+  the master. An older value naming one pod may reach a replica.
 - URLs of other services that end in `.svc` or `.svc.cluster.local`. A bare
   in-cluster name gets no note.
 

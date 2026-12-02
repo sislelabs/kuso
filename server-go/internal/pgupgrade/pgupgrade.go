@@ -842,6 +842,8 @@ func buildJob(target *kube.KusoAddon, st State, final bool) *batchv1.Job {
 		}
 	}
 	env = append(env,
+		secretEnv("SRC_ADMIN_USER", st.Source+"-admin", "ADMIN_USER", true),
+		secretEnv("SRC_ADMIN_PASSWORD", st.Source+"-admin", "ADMIN_PASSWORD", true),
 		secretEnv("DST_ADMIN_USER", target.Name+"-admin", "ADMIN_USER", true),
 		secretEnv("DST_ADMIN_PASSWORD", target.Name+"-admin", "ADMIN_PASSWORD", true))
 	labels := map[string]string{"kuso.sislelabs.com/role": jobRole, kube.LabelProject: target.Spec.Project}

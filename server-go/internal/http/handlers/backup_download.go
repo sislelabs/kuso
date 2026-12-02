@@ -382,6 +382,17 @@ func (h *BackupsHandler) addonDSN(ctx context.Context, ns string, cr *kube.KusoA
 	if pass == "" {
 		return "", fmt.Errorf("addon -conn secret missing POSTGRES_PASSWORD")
 	}
+	// The conn role of an appRole addon is no superuser, and pg_dump fails as
+	// it on a table it owns with FORCE ROW LEVEL SECURITY.
+	if cr.Spec.AppRole {
+		admin, err := h.Kube.Clientset.CoreV1().Secrets(ns).Get(ctx, releaseName+"-admin", metav1.GetOptions{})
+		if err != nil {
+			return "", fmt.Errorf("read the addon's admin secret: %w", err)
+		}
+		if u, p := string(admin.Data["ADMIN_USER"]), string(admin.Data["ADMIN_PASSWORD"]); u != "" && p != "" {
+			user, pass = u, p
+		}
+	}
 	// URL form so pg_dump takes it as a single connection-string arg.
 	// sslmode=disable + connect_timeout match pgConn's in-cluster dial.
 	// Built with net/url: a password containing @ / ? # : broke the

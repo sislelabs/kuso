@@ -98,6 +98,7 @@ verify_mac() { # sha256
     exit 1
   fi
   echo "==> manifest signature OK"
+  MAC_OK=1
 }
 verify_manifest() { # artifact
   echo "==> checking for manifest s3://${BUCKET}/${KEY}.manifest.json"
@@ -222,6 +223,16 @@ echo "==> done"
 `
 }
 
+// pgCopyAwk opens every awk filter of a plain dump: it passes COPY data
+// through untouched. Data starts only at a COPY under a "Data for Name"
+// header (any COPY in a dump without comments), so a function body with a
+// line reading "COPY x FROM stdin;" does not leave the rest of the dump
+// taken for data.
+const pgCopyAwk = `
+    copy { if ($0 == "\\.") copy = 0; print; next }
+    /^-- (Data for )?Name: / { named = 1; data = ($0 ~ /; Type: TABLE DATA;/) }
+    (data || !named) && /^COPY .* FROM stdin;$/ { data = 0; body = copy = 1; print; next }`
+
 // StripPreambleGUCsShell defines strip_preamble_gucs, a filter that drops the
 // session settings a newer pg_dump writes ahead of the first object and an
 // older server may not know (lock_timeout it knows, but the dump's 0 would
@@ -231,9 +242,7 @@ echo "==> done"
 // transaction halfway, so a later error left the database half restored.
 const StripPreambleGUCsShell = `
 strip_preamble_gucs() {
-  awk '
-    copy { if ($0 == "\\.") copy = 0; print; next }
-    /^COPY .* FROM stdin;$/ { body = copy = 1; print; next }
+  awk '` + pgCopyAwk + `
     /^-- (Data for )?Name: .*; Type: / { body = 1; blobs = ($0 ~ /; Type: BLOBS;/) }
     blobs && /^(BEGIN|COMMIT);$/ { next }
     body { print; next }
@@ -255,18 +264,14 @@ const pgOwnershipFilterShell = `
 pg_ownership_filter() {
   # A drill runs on the live server: no roles or role settings from the dump.
   if [ "${RESTORE_NO_GLOBALS:-}" = "1" ]; then
-    awk '
-      copy { print; if ($0 == "\\.") copy = 0; next }
-      /^COPY .* FROM stdin;$/ { copy = 1; print; next }
+    awk '` + pgCopyAwk + `
       /^DO \$kuso_globals\$ .*; -- kuso-globals$/ { next }
       { print }'
     return
   fi
   if [ "${RESTORE_STRIP_OWNERSHIP:-}" != "1" ]; then cat; return; fi
   echo "==> restoring into another addon: dropping the source's ownership and grants" >&2
-  awk '
-    copy { print; if ($0 == "\\.") copy = 0; next }
-    /^COPY .* FROM stdin;$/ { copy = 1; print; next }
+  awk '` + pgCopyAwk + `
     /^DO \$kuso_globals\$ .*; -- kuso-globals$/ { next }
     /^-- (Data for )?Name: .*; Type: / { t = $0; sub(/.*; Type: /, "", t); sub(/;.*/, "", t); print; next }
     /^ALTER [A-Z ]+ .* OWNER TO [^ ]+;$/ { next }
@@ -362,9 +367,7 @@ kept_exts() { # dsn
   psql -X -qAt "$1" -c ` + shellQuote(keptExtsSQL) + ` | tr '\n' ' '
 }
 cp_dump_filter() {
-  strip_preamble_gucs | strip_exts | awk '
-    copy { if ($0 == "\\.") copy = 0; print; next }
-    /^COPY .* FROM stdin;$/ { copy = 1; print; next }
+  strip_preamble_gucs | strip_exts | awk '` + pgCopyAwk + `
     /^(DROP SCHEMA IF EXISTS|CREATE SCHEMA) "?public"?;$/ { next }
     { print }'
 }
@@ -618,7 +621,35 @@ echo "==> piping into mysql"
 # Service. A per-addon CA would let this verify.
 cat > /tmp/generated.awk <<'KUSOAWK'
 ` + mysqlGeneratedAwk + `KUSOAWK
-gunzip -c /tmp/dump.sql.gz | LC_ALL=C awk -f /tmp/generated.awk | MYSQL_PWD="${MYSQL_PASSWORD}" mysql --skip-ssl-verify-server-cert -h "${MYSQL_HOST}" -u "${MYSQL_USER}" "${MYSQL_DB}"
+# The app user can create neither a view, routine, trigger or event whose
+# DEFINER is root, nor (with binary logging on) a trigger at all, so the
+# dump stopped there and everything after it stayed unrestored. Restore as
+# the admin, which also lifts max_allowed_packet to its 1G maximum for rows
+# the 64M default refuses. Only a dump signed with the addon's backup key is
+# replayed as root: anyone who can write the bucket could forge another.
+# Restoring into another addon, the definers become its app user; without
+# the admin, whoever restores.
+RESTORE_USER="${MYSQL_USER}"; RESTORE_PASSWORD="${MYSQL_PASSWORD}"; DEFINER_TO=""
+admin() { MYSQL_PWD="${MYSQL_ADMIN_PASSWORD}" mysql --skip-ssl-verify-server-cert -N -B -h "${MYSQL_HOST}" -u "${MYSQL_ADMIN_USER}" "$@"; }
+if [ "${MAC_OK:-}" != 1 ]; then
+  echo "==> restoring as ${MYSQL_USER}: the backup is not signed with this addon's key, so every definer becomes ${MYSQL_USER}"
+  DEFINER_TO=CURRENT_USER
+elif [ -n "${MYSQL_ADMIN_USER:-}" ] && admin -e "SELECT 1" >/dev/null 2>&1; then
+  RESTORE_USER="${MYSQL_ADMIN_USER}"; RESTORE_PASSWORD="${MYSQL_ADMIN_PASSWORD}"
+  if [ "$(admin -e "SELECT @@GLOBAL.max_allowed_packet")" -lt 1073741824 ]; then
+    admin -e "SET GLOBAL max_allowed_packet = 1073741824"
+  fi
+  if [ "${RESTORE_STRIP_OWNERSHIP:-}" = "1" ]; then DEFINER_TO="` + "\\`${MYSQL_USER}\\`@\\`%\\`" + `"; fi
+else
+  echo "==> restoring as ${MYSQL_USER}: the admin can't sign in, so every definer becomes ${MYSQL_USER}"
+  DEFINER_TO=CURRENT_USER
+fi
+definers() {
+  if [ -z "${DEFINER_TO}" ]; then cat; return; fi
+  LC_ALL=C awk -v to="${DEFINER_TO}" '/^INSERT INTO / { print; next } { gsub(/DEFINER=` + "`[^`]*`@`[^`]*`" + `/, "DEFINER=" to); print }'
+}
+gunzip -c /tmp/dump.sql.gz | LC_ALL=C awk -f /tmp/generated.awk | definers \
+  | MYSQL_PWD="${RESTORE_PASSWORD}" mysql --skip-ssl-verify-server-cert --max-allowed-packet=1G -h "${MYSQL_HOST}" -u "${RESTORE_USER}" "${MYSQL_DB}"
 echo "==> done"
 `
 }

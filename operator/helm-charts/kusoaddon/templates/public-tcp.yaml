@@ -35,9 +35,9 @@ entrypoint.
 {{- if eq .Values.kind "s3" -}}{{- $svcPort = 9000 -}}{{- end -}}
 {{- /* HA variants. CNPG creates <name>-rw/-ro/-r, never <name>, so the
        route targets -rw (follows the primary, same as the conn Secret).
-       redis-ha's <name> is a headless Service over all three pods with no
-       master-tracking Service, so ~2/3 of connections would land on a
-       read-only replica: not exposable until there is one. nats-ha's
+       redis-ha's <name> is a headless Service over all three pods, so ~2/3
+       of connections would land on a read-only replica; routing to
+       <name>-primary instead is not built. nats-ha's
        <name> client Service is fine — any cluster node serves clients. */ -}}
 {{- if .Values.ha -}}
 {{- if eq .Values.kind "postgres" -}}{{- $svcName = printf "%s-rw" $name -}}
