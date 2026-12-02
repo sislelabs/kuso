@@ -61,6 +61,37 @@ func TestDeployHook_UnknownServiceIsNotFound(t *testing.T) {
 	}
 }
 
+// alpha/pay-api and alpha-pay/api name the same Secret in the home
+// namespace; the second project must not read, rotate or delete the first's.
+func TestDeployHook_CollidingNamesStayWithTheirProject(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := fakeService(t,
+		seedProject("alpha", "main", "https://github.com/acme/a", 0),
+		seedProject("alpha-pay", "main", "https://github.com/acme/b", 0),
+		seedService("alpha", "pay-api"),
+	)
+	tok, err := s.EnsureDeployHook(ctx, "alpha", "pay-api", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.EnsureDeployHook(ctx, "alpha-pay", "api", true); !errors.Is(err, ErrNotFound) {
+		t.Errorf("alpha-pay rotated alpha's hook: %q %v", got, err)
+	}
+	if got, err := s.DeployHookToken(ctx, "alpha-pay", "api"); got != "" || err != nil {
+		t.Errorf("alpha-pay reads alpha's token: %q %v", got, err)
+	}
+	if s.VerifyDeployHook(ctx, "alpha-pay", "api", tok) {
+		t.Error("alpha's token triggers alpha-pay/api")
+	}
+	if err := s.DeleteDeployHook(ctx, "alpha-pay", "api"); err != nil {
+		t.Errorf("delete: %v", err)
+	}
+	if !s.VerifyDeployHook(ctx, "alpha", "pay-api", tok) {
+		t.Error("alpha-pay changed alpha's hook")
+	}
+}
+
 // A push to a branch no environment tracks must not start a build.
 func TestDeployedBranches_DefaultPlusEnvBranches(t *testing.T) {
 	t.Parallel()
