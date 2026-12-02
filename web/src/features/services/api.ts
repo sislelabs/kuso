@@ -489,7 +489,7 @@ export interface PatchServiceBody {
   // version serving. clear:true drops the hook; otherwise `command`
   // replaces the argv and `timeoutSeconds` the cap (server default
   // 900 when <= 0).
-  release?: { command?: string[]; timeoutSeconds?: number; clear?: boolean };
+  release?: { command?: string[]; timeoutSeconds?: number; clear?: boolean; rehearse?: boolean };
   // waitForCI holds push/PR builds until the commit's GitHub checks
   // (excluding kuso/* statuses) are green. Absent leaves it unchanged.
   waitForCI?: boolean;
