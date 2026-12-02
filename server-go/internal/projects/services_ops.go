@@ -2855,67 +2855,9 @@ func (s *Service) RevertService(ctx context.Context, project, service string, ra
 }
 
 func (s *Service) PatchService(ctx context.Context, project, service string, req PatchServiceRequest) (*kube.KusoService, error) {
-	if err := kube.ValidateSecurityContext(req.SecurityContext); err != nil {
-		return nil, fmt.Errorf("%w: %s", ErrInvalid, err.Error())
-	}
-	if req.Sleep != nil && req.Sleep.NonProduction != nil {
-		if err := validateSleepNonProduction(*req.Sleep.NonProduction); err != nil {
-			return nil, err
-		}
-	}
-	if err := validateRequestLimits(req.RequestLimits); err != nil {
+	watchPaths, err := validatePatchRequest(&req)
+	if err != nil {
 		return nil, err
-	}
-	// BuildArgs keys must be POSIX identifiers (they become KUSO_BA_<KEY>
-	// container vars + `--opt build-arg:KEY=` / `ENV KEY VALUE` at render).
-	// Reject a bad key at the API boundary rather than silently dropping it
-	// at render (buildArgsContainerVars re-validates as defense-in-depth).
-	if req.BuildArgs != nil {
-		if err := validateBuildArgs(*req.BuildArgs); err != nil {
-			return nil, err
-		}
-	}
-	var watchPaths []string
-	if req.WatchPaths != nil {
-		var err error
-		if watchPaths, err = normalizeWatchPaths(*req.WatchPaths); err != nil {
-			return nil, err
-		}
-	}
-	if req.Port != nil {
-		if err := validatePort(*req.Port, false); err != nil {
-			return nil, err
-		}
-	}
-	if req.Runtime != nil {
-		if err := validateRuntime(*req.Runtime); err != nil {
-			return nil, err
-		}
-	}
-	if err := validateScalePatch(req.Scale); err != nil {
-		return nil, err
-	}
-	if req.Volumes != nil {
-		if err := validateVolumes(*req.Volumes); err != nil {
-			return nil, err
-		}
-	}
-	if req.Resources != nil {
-		if err := validateResources(*req.Resources); err != nil {
-			return nil, err
-		}
-	}
-	if req.Files != nil {
-		if _, err := NormalizeFiles(*req.Files); err != nil {
-			return nil, err
-		}
-	}
-	if req.Domains != nil {
-		doms, err := normalizeServiceDomains(*req.Domains)
-		if err != nil {
-			return nil, err
-		}
-		req.Domains = &doms
 	}
 	// Resolved outside the retry loop: one Secret read, not one per 409.
 	pullSecretRef := ""
@@ -4045,4 +3987,72 @@ func normalizeUptimePath(p string) (string, error) {
 		return "", fmt.Errorf("%w: uptime.path must be an absolute path like /health", ErrInvalid)
 	}
 	return p, nil
+}
+
+// validatePatchRequest checks a patch without reading anything, and
+// normalizes its domains in place. It returns the normalized watch paths.
+func validatePatchRequest(req *PatchServiceRequest) ([]string, error) {
+	if err := kube.ValidateSecurityContext(req.SecurityContext); err != nil {
+		return nil, fmt.Errorf("%w: %s", ErrInvalid, err.Error())
+	}
+	if req.Sleep != nil && req.Sleep.NonProduction != nil {
+		if err := validateSleepNonProduction(*req.Sleep.NonProduction); err != nil {
+			return nil, err
+		}
+	}
+	if err := validateRequestLimits(req.RequestLimits); err != nil {
+		return nil, err
+	}
+	// BuildArgs keys must be POSIX identifiers (they become KUSO_BA_<KEY>
+	// container vars + `--opt build-arg:KEY=` / `ENV KEY VALUE` at render).
+	// Reject a bad key at the API boundary rather than silently dropping it
+	// at render (buildArgsContainerVars re-validates as defense-in-depth).
+	if req.BuildArgs != nil {
+		if err := validateBuildArgs(*req.BuildArgs); err != nil {
+			return nil, err
+		}
+	}
+	var watchPaths []string
+	if req.WatchPaths != nil {
+		var err error
+		if watchPaths, err = normalizeWatchPaths(*req.WatchPaths); err != nil {
+			return nil, err
+		}
+	}
+	if req.Port != nil {
+		if err := validatePort(*req.Port, false); err != nil {
+			return nil, err
+		}
+	}
+	if req.Runtime != nil {
+		if err := validateRuntime(*req.Runtime); err != nil {
+			return nil, err
+		}
+	}
+	if err := validateScalePatch(req.Scale); err != nil {
+		return nil, err
+	}
+	if req.Volumes != nil {
+		if err := validateVolumes(*req.Volumes); err != nil {
+			return nil, err
+		}
+	}
+	if req.Resources != nil {
+		if err := validateResources(*req.Resources); err != nil {
+			return nil, err
+		}
+	}
+	if req.Files != nil {
+		if _, err := NormalizeFiles(*req.Files); err != nil {
+			return nil, err
+		}
+	}
+	if req.Domains != nil {
+		doms, err := normalizeServiceDomains(*req.Domains)
+		if err != nil {
+			return nil, err
+		}
+		req.Domains = &doms
+	}
+	return watchPaths, nil
 }

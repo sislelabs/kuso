@@ -14,8 +14,15 @@ import (
 // waitAddonLive blocks until the addon has been up for two polls in a row.
 // A server that doesn't report addon states ends the wait at once.
 func waitAddonLive(project, addon string, timeout time.Duration) error {
+	return waitAddonUp(project, addon, timeout, 0)
+}
+
+// waitAddonUp is waitAddonLive that counts no poll before settle has passed:
+// after an update the old pods still read as up until the restart begins.
+func waitAddonUp(project, addon string, timeout, settle time.Duration) error {
 	ok, last := 0, "not listed"
 	p := newPoller(5*time.Second, timeout, 24)
+	from := p.now()
 	err := p.run("poll addon", func() (*resty.Response, error) {
 		return api.GetAddonsForProject(project)
 	}, func(body []byte) (bool, error) {
@@ -35,7 +42,7 @@ func waitAddonLive(project, addon string, timeout time.Duration) error {
 			if detail != "" {
 				last += ": " + detail
 			}
-			if state == "live" || state == "external" {
+			if (state == "live" || state == "external") && p.now().Sub(from) >= settle {
 				ok++
 				return ok >= 2, nil
 			}
@@ -60,11 +67,19 @@ func addAddonWait(c *cobra.Command) {
 }
 
 func waitAddonIfAsked(project, addon string) error {
+	return waitAddonSettledIfAsked(project, addon, 0)
+}
+
+// addonRestartSettle is how long an update's wait ignores "up": the
+// operator starts replacing the pods within seconds of the change.
+const addonRestartSettle = 30 * time.Second
+
+func waitAddonSettledIfAsked(project, addon string, settle time.Duration) error {
 	if !addonWait {
 		return nil
 	}
 	addon = strings.TrimPrefix(addon, project+"-")
-	if err := waitAddonLive(project, addon, addonWaitTimeout); err != nil {
+	if err := waitAddonUp(project, addon, addonWaitTimeout, settle); err != nil {
 		return err
 	}
 	fmt.Printf("addon %s/%s is up\n", project, addon)

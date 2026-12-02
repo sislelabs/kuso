@@ -80,3 +80,58 @@ func mcpCallOf(tool string, writes bool) mcpembed.Call {
 }
 
 func quiet() *slog.Logger { return slog.New(slog.DiscardHandler) }
+
+// P1: call_api on the hosted endpoint reads the document and sends each
+// request through the router with the caller's token, so the token's scope
+// is judged again on every call.
+func TestMCPCallAPIFollowsTheToken(t *testing.T) {
+	dsn := os.Getenv("KUSO_TEST_PG_DSN")
+	if dsn == "" {
+		t.Skip("KUSO_TEST_PG_DSN not set")
+	}
+	d, err := db.Open(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = d.Close() })
+	ctx := t.Context()
+	if _, err := d.ExecContext(ctx, `TRUNCATE "User", "UserGroup", "ProjectGrant" CASCADE`); err != nil {
+		t.Fatal(err)
+	}
+	d.EvictAllTenancy()
+	// The rig's tokens belong to "root", an instance admin.
+	if _, err := d.ExecContext(ctx, `INSERT INTO "User" (id, username, email, password, "isActive", provider, "createdAt", "updatedAt")
+		VALUES ('root', 'root', 'root@example.com', 'h', true, 'local', NOW(), NOW())`); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.CreateGroup(ctx, "admins", "admins", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.ExecContext(ctx, `UPDATE "UserGroup" SET "instanceRole" = 'admin' WHERE id = 'admins'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.AddUserToGroup(ctx, "root", "admins"); err != nil {
+		t.Fatal(err)
+	}
+	g := newEnvScopeRigDB(t, d)
+	httphandlers.SetRateLimiterDB(nil)
+	read := g.token(t, auth.TokenScope{Access: auth.AccessRead})
+	deploy := g.token(t, auth.TokenScope{Access: auth.AccessDeploy, Projects: []string{"alpha"}})
+	qa := g.token(t, auth.TokenScope{Access: auth.AccessFull, Environments: []string{"qa"}})
+	for _, c := range []struct{ name, tok, args, want string }{
+		{"index", read, `{"method":"GET","path":"/api/openapi.json","query":{"search":"env-groups"}}`, "POST /api/projects/{project}/env-groups"},
+		{"a read", read, `{"method":"GET","path":"/api/projects/alpha"}`, ": 200"},
+		{"another project", deploy, `{"method":"GET","path":"/api/projects/beta"}`, "this needs a token that includes project"},
+		{"beyond deploy", deploy, `{"method":"PATCH","path":"/api/projects/alpha/addons/db","body":{"size":"large"},"confirm":true}`, "this token may only deploy"},
+		{"read-only", read, `{"method":"DELETE","path":"/api/projects/alpha","confirm":true}`, "scope is read-only"},
+		{"production", qa, `{"method":"POST","path":"/api/projects/alpha/services/web/restart","body":{"env":"production"},"confirm":true}`, "scope"},
+	} {
+		a := mcpCall(t, g.r, "/mcp", c.tok, "call_api", c.args)
+		if !strings.Contains(a.text(), c.want) || a.Result.IsError != (c.want != ": 200" && c.name != "index") {
+			t.Errorf("%s: %v %q, want %q", c.name, a.Result.IsError, a.text(), c.want)
+		}
+	}
+	if wr := g.writes(); len(wr) > 0 {
+		t.Errorf("refused calls changed the cluster: %v", wr)
+	}
+}

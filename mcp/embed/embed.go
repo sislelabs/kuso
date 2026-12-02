@@ -4,7 +4,9 @@ package embed
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
+	"strings"
 	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -51,7 +53,7 @@ func Handler(version, baseURL string, caller func(*http.Request) *Caller) http.H
 			return nil
 		}
 		s := mcp.NewServer(&mcp.Implementation{Name: "kuso", Version: version}, opts)
-		tools.Register(s, &config.Config{URL: baseURL, Token: c.Token, ReadOnly: c.ReadOnly, ReadOnlyReason: c.ReadOnlyReason, DeployOnly: c.DeployOnly, Transport: c.Transport})
+		tools.Register(s, &config.Config{URL: baseURL, Token: c.Token, ReadOnly: c.ReadOnly, ReadOnlyReason: c.ReadOnlyReason, DeployOnly: c.DeployOnly, Transport: c.Transport, Stateless: true})
 		if c.OnCall != nil {
 			s.AddReceivingMiddleware(onCall(c.OnCall))
 		}
@@ -63,11 +65,26 @@ func onCall(f func(Call)) mcp.Middleware {
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 			if p, ok := req.GetParams().(*mcp.CallToolParamsRaw); ok && p != nil {
-				f(Call{Tool: p.Name, Writes: !readers()[p.Name], Arguments: p.Arguments})
+				f(Call{Tool: p.Name, Writes: writes(p.Name, p.Arguments), Arguments: p.Arguments})
 			}
 			return next(ctx, method, req)
 		}
 	}
+}
+
+// writes reports whether a call can change something: any tool not
+// annotated read-only, except call_api sending a GET.
+func writes(tool string, args json.RawMessage) bool {
+	if readers()[tool] {
+		return false
+	}
+	if tool == "call_api" {
+		var a struct {
+			Method string `json:"method"`
+		}
+		return json.Unmarshal(args, &a) != nil || !strings.EqualFold(strings.TrimSpace(a.Method), http.MethodGet)
+	}
+	return true
 }
 
 // readers are the tools annotated read-only.

@@ -18,7 +18,8 @@ import (
 
 type diagnoseArgs struct {
 	Project string `json:"project"`
-	Service string `json:"service" jsonschema:"service short name"`
+	Service string `json:"service,omitempty" jsonschema:"service short name"`
+	Addon   string `json:"addon,omitempty" jsonschema:"an addon instead of a service"`
 	Env     string `json:"env,omitempty" jsonschema:"environment; empty = production"`
 	Build   string `json:"build,omitempty" jsonschema:"explain this build; default: the newest one that failed"`
 }
@@ -45,10 +46,13 @@ func (r *remediation) text() string {
 func registerDiagnose(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "Diagnose service", effect: reads}, &mcp.Tool{
 		Name:        "diagnose",
-		Description: "Why a service isn't up, in one call: the newest failed build (or the one named) with its classified cause and fix, the last container death with its exit code and output, and recent kube events. Read-only. Use it when status or build_status shows anything but a healthy service; then logs for more output.",
+		Description: "Why a service isn't up, in one call: the newest failed build (or the one named) with its classified cause and fix, the last container death with its exit code and output, and recent kube events. With addon: its state, pods, events and last log lines. Read-only. Use it when status or build_status shows anything but a healthy service or addon; then logs for more output.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args diagnoseArgs) (*mcp.CallToolResult, struct{}, error) {
-		if args.Project == "" || args.Service == "" {
-			return nil, struct{}{}, errors.New("project and service are required")
+		if args.Project == "" || (args.Service == "") == (args.Addon == "") {
+			return nil, struct{}{}, errors.New("project and one of service or addon are required")
+		}
+		if args.Addon != "" {
+			return textResult(diagnoseAddon(ctx, client, args.Project, args.Addon)), struct{}{}, nil
 		}
 		sections := []string{
 			diagnoseBuild(ctx, client, args),
@@ -154,6 +158,10 @@ func diagnoseCrash(ctx context.Context, client *kusoclient.Client, args diagnose
 }
 
 func diagnoseEvents(ctx context.Context, client *kusoclient.Client, args diagnoseArgs) string {
+	return eventsSection(ctx, client, envQuery(apiPath("api", "projects", args.Project, "services", args.Service, "events"), args.Env))
+}
+
+func eventsSection(ctx context.Context, client *kusoclient.Client, path string) string {
 	var out struct {
 		Events []struct {
 			Type     string `json:"type"`
@@ -165,7 +173,6 @@ func diagnoseEvents(ctx context.Context, client *kusoclient.Client, args diagnos
 			LastSeen string `json:"lastSeen"`
 		} `json:"events"`
 	}
-	path := envQuery(apiPath("api", "projects", args.Project, "services", args.Service, "events"), args.Env)
 	if err := client.GetJSON(ctx, path, &out); err != nil {
 		return "events: " + err.Error()
 	}
@@ -183,4 +190,97 @@ func diagnoseEvents(ctx context.Context, client *kusoclient.Client, args diagnos
 	}
 	// Kubelet messages quote image names, commands and probe answers.
 	return "events:\n" + wrapUntrusted(body) + note
+}
+
+// diagnoseAddon is what the CLI's project addon pods, events and logs show,
+// in one read.
+func diagnoseAddon(ctx context.Context, client *kusoclient.Client, project, addon string) string {
+	short := strings.TrimPrefix(addon, project+"-")
+	state := "addon " + short + ": not found in " + project
+	for _, ln := range addonStates(ctx, client, project) {
+		if strings.HasPrefix(ln, "  addon "+short+" ") || strings.HasPrefix(ln, "  addons:") {
+			state = strings.TrimSpace(ln)
+		}
+	}
+	base := []string{"api", "projects", project, "addons", short}
+	return strings.Join([]string{
+		state,
+		addonPodsSection(ctx, client, apiPath(append(base, "pods")...)),
+		eventsSection(ctx, client, apiPath(append(base, "events")...)),
+		addonLogsSection(ctx, client, apiPath(append(base, "logs")...)+"?tail=40"),
+	}, "\n")
+}
+
+func addonPodsSection(ctx context.Context, client *kusoclient.Client, path string) string {
+	var out struct {
+		Pods []struct {
+			Name      string `json:"name"`
+			Ready     bool   `json:"ready"`
+			Phase     string `json:"phase"`
+			Component string `json:"component"`
+			Restarts  int32  `json:"restarts"`
+			Message   string `json:"message"`
+			Summary   string `json:"summary"`
+		} `json:"pods"`
+		RunningVersion string `json:"runningVersion"`
+	}
+	if err := client.GetJSON(ctx, path, &out); err != nil {
+		return "pods: " + err.Error()
+	}
+	if len(out.Pods) == 0 {
+		return "pods: none, so connections to the addon are refused"
+	}
+	lines := []string{"pods:"}
+	if out.RunningVersion != "" {
+		lines[0] = "pods (running version " + out.RunningVersion + "):"
+	}
+	for _, p := range out.Pods {
+		ln := fmt.Sprintf("  %s %s ready=%v restarts=%d", p.Name, fallback(p.Component, "main"), p.Ready, p.Restarts)
+		if p.Phase != "" {
+			ln += " phase=" + p.Phase
+		}
+		if why := fallback(p.Summary, p.Message); why != "" {
+			ln += "\n    " + clip(why, 600)
+		}
+		lines = append(lines, ln)
+	}
+	body, _ := headLines(lines, 4000)
+	return strings.TrimRight(body, "\n")
+}
+
+func addonLogsSection(ctx context.Context, client *kusoclient.Client, path string) string {
+	var out struct {
+		Logs []struct {
+			Pod       string   `json:"pod"`
+			Container string   `json:"container"`
+			Previous  bool     `json:"previous"`
+			Lines     []string `json:"lines"`
+			Error     string   `json:"error"`
+		} `json:"logs"`
+	}
+	if err := client.GetJSON(ctx, path, &out); err != nil {
+		return "logs: " + err.Error()
+	}
+	if len(out.Logs) == 0 {
+		return "logs: no pods, so no logs"
+	}
+	var b strings.Builder
+	for _, l := range out.Logs {
+		run := ""
+		if l.Previous {
+			run = " (before its last restart)"
+		}
+		fmt.Fprintf(&b, "==> %s %s%s\n", l.Pod, l.Container, run)
+		if l.Error != "" {
+			b.WriteString(clip(l.Error, 400) + "\n")
+		}
+		var lines []string
+		for _, ln := range l.Lines {
+			lines = append(lines, clip(ln, 500))
+		}
+		tail, _ := tailLines(lines, 3000)
+		b.WriteString(tail)
+	}
+	// A datastore logs the statements that fail, with their values.
+	return "logs:\n" + wrapUntrusted(cutBytes(b.String(), 9000))
 }

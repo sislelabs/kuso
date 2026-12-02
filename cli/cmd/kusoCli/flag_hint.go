@@ -21,7 +21,7 @@ func flagErrorHint(c *cobra.Command, err error) error {
 			hint = fmt.Sprintf("did you mean --%s? %s", near, hint)
 		}
 	}
-	return fmt.Errorf("%w\n%s", err, hint)
+	return asUsage(fmt.Errorf("%w\n%s", err, hint))
 }
 
 // nearestFlag is c's flag closest to name, within two edits.

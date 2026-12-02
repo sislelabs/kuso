@@ -23,6 +23,7 @@ kuso db row update <p> <addon> --table todo --where id=7 --set done=true
 kuso db row delete <p> <addon> --table todo --where id=7 --yes
 
 kuso environment set-branch <p> <env> <service> <branch>   # one service on another branch (not production)
+kuso node consumers <node>                        # (admin) what uses the node's CPU, memory and disk; run before remove
 kuso node remove <node> --dry-run                 # (admin) list the volumes that would be lost
 
 # More inspection / ops

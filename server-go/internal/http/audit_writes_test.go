@@ -55,6 +55,31 @@ func TestEveryChangeIsAudited(t *testing.T) {
 }
 
 // UX L10: an editor's variable on one environment is in the project's trail.
+// P5: a preview of staged changes runs the gates, writes nothing and leaves
+// no audit row that reads like a change.
+func TestServiceChangesDryRun(t *testing.T) {
+	g, d := personRig(t)
+	tok := g.session(t, "owner", nil)
+	count := func() (n int) {
+		if err := d.QueryRowContext(t.Context(), `SELECT count(*) FROM "Audit"`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := count()
+	w := call(g.r, tok, http.MethodPost, "/api/projects/alpha/services/web/changes?dryRun=true", `{"envSet":[{"name":"DRY_PROBE","value":"x"}]}`)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"dryRun":true`) || !strings.Contains(w.Body.String(), `"action":"add"`) {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if count() != before {
+		t.Error("a dry run wrote an audit row")
+	}
+	w = call(g.r, tok, http.MethodGet, "/api/projects/alpha/services/web/env", "")
+	if strings.Contains(w.Body.String(), "DRY_PROBE") {
+		t.Errorf("a dry run set the variable: %s", w.Body)
+	}
+}
+
 func TestEnvScopedVarIsAudited(t *testing.T) {
 	g, d := personRig(t)
 	tok := g.session(t, "editor", nil)

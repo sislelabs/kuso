@@ -46,6 +46,9 @@ func (c *Client) URL() string { return c.cfg.URL }
 // ReadOnly reports whether mutating endpoints should be refused.
 func (c *Client) ReadOnly() bool { return c.cfg.ReadOnly }
 
+// DeployOnly reports whether the token may only deploy and read.
+func (c *Client) DeployOnly() bool { return c.cfg.DeployOnly }
+
 // ReadOnlyError refuses what, saying why this server only reads: the
 // --read-only flag, or (on the kuso server's /mcp) the token's scope.
 func (c *Client) ReadOnlyError(what string) error {
@@ -53,7 +56,7 @@ func (c *Client) ReadOnlyError(what string) error {
 	if why == "" {
 		why = "kuso-mcp is running in --read-only mode"
 	}
-	return fmt.Errorf("%s; %s is refused", why, what)
+	return fmt.Errorf("%w: %s; %s is refused", ErrReadOnly, why, what)
 }
 
 // APIError is returned when the kuso server replies with a non-2xx status.
@@ -85,27 +88,72 @@ func Busy(err error) bool {
 const errBodyLimit = 2000
 
 func (e *APIError) Error() string {
-	return fmt.Sprintf("kuso server %s returned %d: %s", e.Path, e.Status, truncate(errEnvelopeMessage(e.Body), errBodyLimit))
+	env := e.Envelope()
+	msg := env.Error
+	if msg == "" {
+		msg = e.Body
+	}
+	return fmt.Sprintf("kuso server %s returned %d %s: %s", e.Path, e.Status, env.Code, truncate(msg, errBodyLimit))
 }
 
-// errEnvelopeMessage extracts the "error" field from the server's JSON
-// error envelope ({"error": "...", "code": "..."}) so tool results show
-// the message instead of raw JSON. Non-envelope bodies (older servers,
-// proxies) are returned unchanged; the raw body always stays on
-// APIError.Body.
-func errEnvelopeMessage(body string) string {
-	trimmed := strings.TrimSpace(body)
-	if !strings.HasPrefix(trimmed, "{") {
-		return body
-	}
-	var env struct {
-		Error string `json:"error"`
-	}
-	if json.Unmarshal([]byte(trimmed), &env) == nil && env.Error != "" {
-		return env.Error
-	}
-	return body
+// Envelope is the server's JSON error envelope. Code falls back to the one
+// the server derives from the status, so an older server or a proxy's
+// answer still carries one.
+type Envelope struct {
+	Error     string `json:"error"`
+	Code      string `json:"code"`
+	RequestID string `json:"requestId"`
 }
+
+// Envelope decodes the body; the raw body always stays on APIError.Body.
+func (e *APIError) Envelope() Envelope {
+	var env Envelope
+	if t := strings.TrimSpace(e.Body); strings.HasPrefix(t, "{") {
+		_ = json.Unmarshal([]byte(t), &env)
+	}
+	if env.Code == "" {
+		env.Code = statusCode(e.Status)
+	}
+	return env
+}
+
+// statusCode mirrors server-go/internal/httperr.Code.
+func statusCode(status int) string {
+	switch status {
+	case http.StatusBadRequest:
+		return "bad_request"
+	case http.StatusUnauthorized:
+		return "unauthorized"
+	case http.StatusForbidden:
+		return "forbidden"
+	case http.StatusNotFound:
+		return "not_found"
+	case http.StatusMethodNotAllowed:
+		return "method_not_allowed"
+	case http.StatusConflict:
+		return "conflict"
+	case http.StatusGone:
+		return "gone"
+	case http.StatusRequestEntityTooLarge:
+		return "too_large"
+	case http.StatusUnprocessableEntity:
+		return "invalid"
+	case http.StatusTooManyRequests:
+		return "rate_limited"
+	case http.StatusServiceUnavailable:
+		return "unavailable"
+	}
+	if status >= 500 {
+		return "internal"
+	}
+	return "error"
+}
+
+// ErrReadOnly marks a refusal by --read-only or the token's scope.
+var ErrReadOnly = errors.New("read-only")
+
+// ErrUnreachable marks a request that never got an answer.
+var ErrUnreachable = errors.New("kuso server request failed")
 
 // GetJSON issues a GET against the kuso server and decodes the JSON response
 // into out. If out is nil, the response body is discarded. Path must begin
@@ -162,7 +210,7 @@ func (c *Client) PostRaw(ctx context.Context, path, contentType string, body []b
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("kuso server request failed: %w", err)
+		return fmt.Errorf("%w: %w", ErrUnreachable, err)
 	}
 	defer resp.Body.Close()
 	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
@@ -213,6 +261,35 @@ func (c *Client) PatchJSON(ctx context.Context, path string, body, out any) erro
 	return c.doJSON(ctx, http.MethodPatch, path, body, out)
 }
 
+// Raw sends one request and returns the answer whatever its status, for a
+// caller that reports the status itself. Refused in read-only mode unless
+// the method is GET.
+func (c *Client) Raw(ctx context.Context, method, path string, body []byte) (int, []byte, error) {
+	if c.cfg.ReadOnly && method != http.MethodGet {
+		return 0, nil, c.ReadOnlyError(method + " " + path)
+	}
+	var rdr io.Reader
+	if body != nil {
+		rdr = strings.NewReader(string(body))
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.cfg.URL+path, rdr)
+	if err != nil {
+		return 0, nil, fmt.Errorf("build request: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+c.cfg.Token)
+	req.Header.Set("Accept", "application/json")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return 0, nil, fmt.Errorf("%w: %w", ErrUnreachable, err)
+	}
+	defer resp.Body.Close()
+	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+	return resp.StatusCode, respBody, nil
+}
+
 func (c *Client) doJSON(ctx context.Context, method, path string, body, out any) error {
 	_, err := c.do(ctx, method, path, body, out)
 	return err
@@ -241,7 +318,7 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) (ht
 
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("kuso server request failed: %w", err)
+		return nil, fmt.Errorf("%w: %w", ErrUnreachable, err)
 	}
 	defer resp.Body.Close()
 
