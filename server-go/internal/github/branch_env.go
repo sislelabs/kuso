@@ -19,9 +19,9 @@ import (
 // (a branch env, KusoPreviewsSpec.BranchEnvs). Everything a preview is
 // named by derives from it; see kube.BranchEnvScopePrefix.
 type previewTarget struct {
-	pr     int
-	slug   string // branch env only
-	name   string // branch env only: the branch
+	pr   int
+	slug string // branch env only
+	name string // branch env only: the branch
 }
 
 func targetOf(pr *PullRequestEvent) previewTarget {
