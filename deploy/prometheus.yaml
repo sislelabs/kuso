@@ -83,10 +83,13 @@ data:
       # annotations. Lets users expose /metrics from their own apps
       # and have it picked up automatically.
       - job_name: kubernetes-pods
-        # Per-target caps: these are tenant /metrics endpoints, and this
-        # Prometheus has a 1Gi limit. A target over either cap fails its
-        # own scrape (up=0 for that pod) instead of filling the TSDB.
-        sample_limit: 20000
+        # Caps: these are tenant /metrics endpoints, and this Prometheus
+        # has a 1Gi limit and feeds alerts and scaledown. A target over a
+        # per-target cap fails its own scrape (up=0 for that pod); more
+        # opted-in pods than target_limit fail this job's scrapes, never
+        # traefik's. Together they bound tenants at 150k samples (SCL-5).
+        sample_limit: 5000
+        target_limit: 30
         body_size_limit: 20MB
         # Prometheus 3 fails a scrape whose Content-Type is missing or not
         # a metrics format (2.x silently parsed it as text). Tenant
@@ -176,7 +179,7 @@ spec:
       annotations:
         # Prometheus never rereads its config, so a changed one has to
         # restart it. platformdrift's TestConfigRestartsItsReaders prints it.
-        kuso.sislelabs.com/config-sha: "b2829fb5ef88f49d"
+        kuso.sislelabs.com/config-sha: "c7ae428ac448cf71"
     spec:
       serviceAccountName: kuso-prometheus
       containers:

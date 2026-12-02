@@ -340,6 +340,8 @@ func (h *CronsHandler) fail(w http.ResponseWriter, op string, err error) {
 		writeErr(w, http.StatusConflict, err.Error())
 	case errors.Is(err, crons.ErrInvalid):
 		writeErr(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, kube.ErrProjectDeleting):
+		writeErr(w, http.StatusConflict, kube.ErrProjectDeleting.Error())
 	default:
 		h.Logger.Error("crons handler", "op", op, "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal")

@@ -2,6 +2,7 @@ package builds
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -136,20 +137,21 @@ func bakedLiterals(env map[string]string, public []string) map[string]string {
 // FollowImage moves what runs a service's image without an env of its own
 // to choose it: the fromService workers of the same environment, and on
 // production the service's crons. build is "" for an image kuso did not
-// build. Best-effort: the environment already moved.
-func (s *Service) FollowImage(ctx context.Context, env *kube.KusoEnvironment, img kube.KusoImage, build string) {
+// build. The environment already moved: what did not follow is in the error,
+// and following again (deploying the same image) is safe.
+func (s *Service) FollowImage(ctx context.Context, env *kube.KusoEnvironment, img kube.KusoImage, build string) error {
 	project, ns := env.Spec.Project, env.Namespace
 	short := strings.TrimPrefix(env.Spec.Service, project+"-")
 	log := slog.Default()
+	var errs []error
 	if isProductionEnv(env) {
 		if err := s.repointCrons(ctx, ns, project, short, img, log); err != nil {
-			log.Warn("follow image: repoint crons", "project", project, "service", short, "err", err)
+			errs = append(errs, fmt.Errorf("repoint crons of %s: %w", short, err))
 		}
 	}
 	svcs, err := s.Kube.ListProjectServices(ctx, ns, project)
 	if err != nil {
-		log.Warn("follow image: list services", "project", project, "err", err)
-		return
+		return errors.Join(append(errs, fmt.Errorf("list services: %w", err))...)
 	}
 	group := envGroupName(env, env.Spec.Service)
 	for i := range svcs {
@@ -158,28 +160,66 @@ func (s *Service) FollowImage(ctx context.Context, env *kube.KusoEnvironment, im
 		}
 		workerShort := strings.TrimPrefix(svcs[i].Name, project+"-")
 		worker, err := s.resolveEnv(ctx, ns, project, workerShort, group)
-		if err != nil {
+		if errors.Is(err, ErrNotFound) {
 			continue // the worker doesn't run in this environment
 		}
-		pinned := img
-		if _, err := s.Kube.UpdateKusoEnvironmentWithRetry(ctx, ns, worker.Name, func(e *kube.KusoEnvironment) error {
-			e.Spec.Image = &pinned
-			if build != "" {
-				if e.Annotations == nil {
-					e.Annotations = map[string]string{}
-				}
-				e.Annotations[annPromotedBuild] = build
-			}
-			kube.StampPromotedAt(e, time.Now())
-			return nil
-		}); err != nil {
-			log.Warn("follow image: update worker", "env", worker.Name, "err", err)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		err = s.followSource(ctx, ns, worker.Name, env.Name, img, build)
+		switch {
+		case errors.Is(err, kube.ErrAbortRetry):
+		case errors.Is(err, errEnvMovedOn):
+			log.Info("follow image: the environment moved on meanwhile; leaving the worker to that deploy", "env", worker.Name, "tag", img.Tag)
+			continue
+		case err != nil:
+			errs = append(errs, fmt.Errorf("update worker %s: %w", worker.Name, err))
 			continue
 		}
 		if isProductionEnv(worker) {
 			if err := s.repointCrons(ctx, ns, project, workerShort, img, log); err != nil {
-				log.Warn("follow image: repoint worker crons", "service", svcs[i].Name, "err", err)
+				errs = append(errs, fmt.Errorf("repoint crons of %s: %w", workerShort, err))
 			}
 		}
 	}
+	return errors.Join(errs...)
+}
+
+// followSource puts the worker env on img, the image source runs, unless
+// source runs another one by now (errEnvMovedOn) or the worker already has
+// it (kube.ErrAbortRetry). Source is read inside the write, so of two follows
+// finishing out of order the older one loses; the worker is dated with the
+// source's deploy, so a build older than that can't take it back either.
+func (s *Service) followSource(ctx context.Context, ns, worker, source string, img kube.KusoImage, build string) error {
+	_, err := s.Kube.UpdateKusoEnvironmentWithRetry(ctx, ns, worker, func(e *kube.KusoEnvironment) error {
+		src, err := s.Kube.GetKusoEnvironment(ctx, ns, source)
+		if err != nil {
+			return err
+		}
+		if src.Spec.Image == nil || src.Spec.Image.TagRef() != img.TagRef() {
+			return errEnvMovedOn
+		}
+		deployed := time.Now()
+		if t, err := time.Parse(time.RFC3339Nano, src.Annotations[kube.AnnPromotedAt]); err == nil {
+			deployed = t
+		}
+		if kube.DeployedSince(e, deployed) {
+			return errEnvMovedOn
+		}
+		if e.Spec.Image != nil && e.Spec.Image.Ref() == img.Ref() {
+			return kube.ErrAbortRetry
+		}
+		pinned := img
+		e.Spec.Image = &pinned
+		if build != "" {
+			if e.Annotations == nil {
+				e.Annotations = map[string]string{}
+			}
+			e.Annotations[annPromotedBuild] = build
+		}
+		kube.StampPromotedAt(e, deployed)
+		return nil
+	})
+	return err
 }

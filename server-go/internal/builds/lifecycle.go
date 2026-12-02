@@ -405,14 +405,21 @@ func (s *Service) Rollback(ctx context.Context, project, service, envName, build
 	}
 	// Crons inherit the production image; leaving them on the bad build
 	// kept scheduled jobs running it until the next deploy.
+	var behind []error
 	if isProductionEnv(cur) {
 		img := kube.KusoImage{Repository: imageRepo, Tag: imageTag}
 		if cerr := s.repointCrons(ctx, ns, project, service, img, slog.Default()); cerr != nil {
-			slog.Default().Warn("rollback: repoint crons", "project", project, "service", service, "err", cerr)
+			behind = append(behind, fmt.Errorf("crons: %w", cerr))
 		}
 	}
-	s.rollbackFromServiceConsumers(ctx, ns, project, service, group, buildName, now, kube.KusoImage{Repository: imageRepo, Tag: imageTag}, b, opts.Force)
+	if werr := s.rollbackFromServiceConsumers(ctx, ns, project, service, group, buildName, envCRName, kube.KusoImage{Repository: imageRepo, Tag: imageTag}, b, opts.Force); werr != nil {
+		behind = append(behind, werr)
+	}
 	s.emitRolledBack(project, service, group, buildName, prevBuild, imageTag, opts)
+	if len(behind) > 0 {
+		slog.WarnContext(ctx, "rollback: what follows the environment did not all move", "project", project, "service", service, "env", group, "err", errors.Join(behind...))
+		return &e, fmt.Errorf("%w: %w", ErrFollowersBehind, errors.Join(behind...))
+	}
 	return &e, nil
 }
 
@@ -443,20 +450,17 @@ func (s *Service) checkRollbackSource(ctx context.Context, project, service stri
 // rollbackFromServiceConsumers moves runtime=worker services that reuse
 // this service's image (spec.fromService) onto the rolled-back image in
 // the same env group. Without it a rollback left the workers on the bad
-// build until the next deploy. Best-effort: the source env already
-// rolled, so failures are logged, not returned.
-func (s *Service) rollbackFromServiceConsumers(ctx context.Context, ns, project, service, group, buildName, promotedAt string, img kube.KusoImage, b *kube.KusoBuild, force bool) {
+// build until the next deploy. The source env already rolled: what did
+// not follow is returned, and rolling back again retries it.
+func (s *Service) rollbackFromServiceConsumers(ctx context.Context, ns, project, service, group, buildName, source string, img kube.KusoImage, b *kube.KusoBuild, force bool) error {
 	log := slog.Default()
 	defaultBranch := s.defaultBranchIn(ctx, ns, project, project+"-"+service)
 	workers, err := s.Kube.ListProjectServices(ctx, ns, project)
 	if err != nil {
-		log.Warn("rollback: list services for fromService consumers", "project", project, "err", err)
-		return
+		return fmt.Errorf("list services for fromService consumers: %w", err)
 	}
-	patch := fmt.Sprintf(
-		`{"spec":{"image":{"repository":%q,"tag":%q,"pullPolicy":"IfNotPresent"}},"metadata":{"annotations":{%q:%q,%q:%q}}}`,
-		img.Repository, img.Tag, annPromotedBuild, buildName, annPromotedAt, promotedAt,
-	)
+	img.PullPolicy = "IfNotPresent"
+	var errs []error
 	for i := range workers {
 		w := &workers[i]
 		if w.Spec.Project != project || w.Spec.FromService != service {
@@ -464,25 +468,33 @@ func (s *Service) rollbackFromServiceConsumers(ctx context.Context, ns, project,
 		}
 		workerShort := strings.TrimPrefix(w.Name, project+"-")
 		env, err := s.resolveEnv(ctx, ns, project, workerShort, group)
+		if errors.Is(err, ErrNotFound) {
+			continue // the worker doesn't run in this env group
+		}
 		if err != nil {
-			// The worker may simply not run in this env group.
+			errs = append(errs, err)
 			continue
 		}
 		if !force && (!previewPromotionAllowed(b, env, false) || !promotionBranchMatches(b.Spec.Branch, env.Spec.Branch, defaultBranch)) {
 			log.Info("rollback: fromService consumer doesn't take this build", "env", env.Name, "build", buildName)
 			continue
 		}
-		if _, err := s.Kube.Dynamic.Resource(kube.GVREnvironments).Namespace(ns).
-			Patch(ctx, env.Name, types.MergePatchType, []byte(patch), metav1.PatchOptions{}); err != nil {
-			log.Warn("rollback: patch fromService consumer", "env", env.Name, "err", err)
+		err = s.followSource(ctx, ns, env.Name, source, img, buildName)
+		switch {
+		case errors.Is(err, kube.ErrAbortRetry):
+		case errors.Is(err, errEnvMovedOn):
+			continue
+		case err != nil:
+			errs = append(errs, fmt.Errorf("worker %s: %w", env.Name, err))
 			continue
 		}
 		if isProductionEnv(env) {
 			if cerr := s.repointCrons(ctx, ns, project, workerShort, img, log); cerr != nil {
-				log.Warn("rollback: repoint worker crons", "service", w.Name, "err", cerr)
+				errs = append(errs, fmt.Errorf("crons of %s: %w", workerShort, cerr))
 			}
 		}
 	}
+	return errors.Join(errs...)
 }
 
 func (s *Service) emitRolledBack(project, service, group, buildName, prevBuild, imageTag string, opts RollbackOptions) {

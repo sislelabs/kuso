@@ -27,20 +27,34 @@ import (
 // until then.
 type deferredIndex struct {
 	name string
-	// def is everything after `ON "LogLine" `.
+	// def is everything after `ON "<table>" `.
 	def string
 	// migration is the versioned migration this index stands in for, or
 	// 0 when it comes from the schema.sql baseline.
 	migration int
+	// table is the table it is on, "" for LogLine.
+	table string
 }
 
 const deferredIndexTable = "LogLine"
+
+func (ix deferredIndex) on() string {
+	if ix.table != "" {
+		return ix.table
+	}
+	return deferredIndexTable
+}
 
 var deferredIndexes = []deferredIndex{
 	{name: "LogLine_project_service_id_idx", def: `("project", "service", "id" DESC)`, migration: 12},
 	// Serves env-filtered log search: without it a quiet env's lines are
 	// found by reading every line of its service.
 	{name: "LogLine_project_service_env_id_idx", def: `("project", "service", "env", "id" DESC)`},
+	// A whole project's search (no service picked): without it a quiet
+	// project's lines are found by reading the newest of every project's
+	// (SCL-1, 3-4 s on 5M rows).
+	{name: "LogLine_project_id_idx", def: `("project", "id" DESC)`},
+	{name: "HttpRequest_project_id_idx", def: `("project", "id" DESC)`, table: "HttpRequest"},
 	{name: logTrigramIndex, def: `USING GIN ("line" gin_trgm_ops)`},
 }
 
@@ -119,22 +133,26 @@ func (d *DB) BuildDeferredIndexes(ctx context.Context, logger *slog.Logger) erro
 		return fmt.Errorf("deferred indexes: statement_timeout: %w", err)
 	}
 
-	var relkind string
-	err = conn.QueryRowContext(ctx,
-		`SELECT relkind::text FROM pg_class WHERE oid = to_regclass($1)`, quoteIdent(deferredIndexTable)).Scan(&relkind)
-	if errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("deferred indexes: table %q missing", deferredIndexTable)
-	}
-	if err != nil {
-		return fmt.Errorf("deferred indexes: inspect table: %w", err)
-	}
 	// Postgres can't build an index CONCURRENTLY on a partitioned
 	// parent. MigrateLogLineToPartitioned creates these indexes itself,
 	// so this branch only fires if one was dropped by hand.
-	partitioned := relkind == "p"
-
+	partitionedTables := map[string]bool{}
 	var errs []error
+	for _, table := range []string{deferredIndexTable, "HttpRequest"} {
+		var relkind string
+		err := conn.QueryRowContext(ctx,
+			`SELECT relkind::text FROM pg_class WHERE oid = to_regclass($1)`, quoteIdent(table)).Scan(&relkind)
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("deferred indexes: table %q missing", table)
+		}
+		if err != nil {
+			return fmt.Errorf("deferred indexes: inspect table: %w", err)
+		}
+		partitionedTables[table] = relkind == "p"
+	}
+
 	for _, ix := range deferredIndexes {
+		partitioned := partitionedTables[ix.on()]
 		if ix.name == logTrigramIndex && !LogTrigramIndexEnabled() {
 			if err := dropDeferredIndex(ctx, conn, ix.name, partitioned, logger); err != nil {
 				errs = append(errs, fmt.Errorf("%s: %w", ix.name, err))
@@ -166,9 +184,9 @@ func (d *DB) buildDeferredIndex(ctx context.Context, conn *sql.Conn, ix deferred
 		}
 	}
 
-	stmt := `CREATE INDEX CONCURRENTLY IF NOT EXISTS ` + quoteIdent(ix.name) + ` ON ` + quoteIdent(deferredIndexTable) + ` ` + ix.def
+	stmt := `CREATE INDEX CONCURRENTLY IF NOT EXISTS ` + quoteIdent(ix.name) + ` ON ` + quoteIdent(ix.on()) + ` ` + ix.def
 	if partitioned {
-		stmt = `CREATE INDEX IF NOT EXISTS ` + quoteIdent(ix.name) + ` ON ` + quoteIdent(deferredIndexTable) + ` ` + ix.def
+		stmt = `CREATE INDEX IF NOT EXISTS ` + quoteIdent(ix.name) + ` ON ` + quoteIdent(ix.on()) + ` ` + ix.def
 	}
 	logger.Info("deferred indexes: building", "index", ix.name, "concurrently", !partitioned)
 	start := time.Now()

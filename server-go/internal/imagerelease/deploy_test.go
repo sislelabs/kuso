@@ -44,8 +44,9 @@ func TestRelease_SnapshotPrecedesTheHookAndPromotionIsReported(t *testing.T) {
 		snaps, promoted := 0, ""
 		w := &Watcher{Kube: kc, Namespace: "kuso", Logger: slog.Default(), Release: run,
 			Snapshot: func(context.Context, string, *kube.KusoEnvironment) ([]string, error) { snaps++; return nil, c.snapErr },
-			OnPromoted: func(_ context.Context, e *kube.KusoEnvironment, img kube.KusoImage, build string) {
+			OnPromoted: func(_ context.Context, e *kube.KusoEnvironment, img kube.KusoImage, build string) error {
 				promoted = e.Name + " " + img.Ref() + " " + build
+				return nil
 			},
 		}
 		if err := w.reconcileOnce(ctx); err != nil {

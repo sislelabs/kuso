@@ -72,6 +72,13 @@ func PromotePending(env *KusoEnvironment, now time.Time) {
 	ClearPendingImage(env)
 }
 
+// DeployedSince reports whether env was last asked for an image after t. A
+// replayed or followed write of something decided at t must not undo it.
+func DeployedSince(env *KusoEnvironment, t time.Time) bool {
+	at, err := time.Parse(time.RFC3339Nano, LastDeployAt(env))
+	return err == nil && !t.IsZero() && at.After(t)
+}
+
 // LastDeployAt is when the newest image of env was asked for, live or still
 // behind its release hook; "" when never recorded.
 func LastDeployAt(env *KusoEnvironment) string {

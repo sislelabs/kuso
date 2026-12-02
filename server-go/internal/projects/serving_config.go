@@ -23,6 +23,7 @@ import (
 	"k8s.io/client-go/util/retry"
 
 	"kuso/server/internal/addons"
+	"kuso/server/internal/builds"
 	"kuso/server/internal/kube"
 )
 
@@ -905,19 +906,25 @@ func (s *Service) ApplyServingRevert(ctx context.Context, project, service, envN
 		return nil, errors.Join(err, restoreSecrets())
 	}
 	s.recordServingRevert(ctx, rev, st, plan)
+	var followErr error
 	if slices.Contains(st.envFields, "Image") && s.Promotions != nil {
-		s.Promotions.FollowImage(ctx, st.env, *st.ran.Image, "")
+		if err := s.Promotions.FollowImage(ctx, st.env, *st.ran.Image, ""); err != nil {
+			followErr = fmt.Errorf("%w: %w", builds.ErrFollowersBehind, err)
+		}
 	}
 	if owed != nil {
 		if len(st.others) == 0 {
 			s.clearPropagation(ctx, st.ns, svc.Name, owed)
-			return plan, nil
+		} else {
+			rest := *owed
+			rest.Envs = st.others
+			if err := s.propagate(ctx, st.ns, project, short, svc, changedFields{}, &rest); err != nil {
+				return nil, errors.Join(err, followErr)
+			}
 		}
-		rest := *owed
-		rest.Envs = st.others
-		if err := s.propagate(ctx, st.ns, project, short, svc, changedFields{}, &rest); err != nil {
-			return nil, err
-		}
+	}
+	if followErr != nil {
+		return nil, followErr
 	}
 	return plan, nil
 }
@@ -934,14 +941,14 @@ func (s *Service) writeServingSecrets(ctx context.Context, st *servingState) (un
 		defer cancel()
 		var errs []error
 		for name, data := range before {
-			if _, err := s.putSecretData(uctx, st, name, data); err != nil {
+			if _, err := s.putSecretKeys(uctx, st, name, data, st.secretKeys[name]); err != nil {
 				errs = append(errs, fmt.Errorf("secret %s was changed and could not be changed back: %w", name, err))
 			}
 		}
 		return errors.Join(errs...)
 	}
 	for _, name := range slices.Sorted(maps.Keys(st.secrets)) {
-		old, err := s.putSecretData(ctx, st, name, st.secrets[name])
+		old, err := s.putSecretKeys(ctx, st, name, st.secrets[name], st.secretKeys[name])
 		if err != nil {
 			return undo, errors.Join(fmt.Errorf("write secret %s: %w", name, err), undo())
 		}
@@ -950,27 +957,51 @@ func (s *Service) writeServingSecrets(ctx context.Context, st *servingState) (un
 	return undo, nil
 }
 
-func (s *Service) putSecretData(ctx context.Context, st *servingState, name string, data map[string][]byte) (old map[string][]byte, err error) {
-	secrets := s.Kube.Clientset.CoreV1().Secrets(st.ns)
+// putSecretKeys gives the managed Secret name the value want has for each of
+// keys, removing a key want lacks, and leaves every other key as it is now:
+// one another request set meanwhile stays. old is what those keys held.
+func (s *Service) putSecretKeys(ctx context.Context, st *servingState, name string, want map[string][]byte, keys map[string]string) (old map[string][]byte, err error) {
+	apply := func(data map[string][]byte) map[string][]byte {
+		out := maps.Clone(data)
+		if out == nil {
+			out = map[string][]byte{}
+		}
+		for k := range keys {
+			if v, ok := want[k]; ok {
+				out[k] = v
+			} else {
+				delete(out, k)
+			}
+		}
+		return out
+	}
 	err = retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+		old = map[string][]byte{}
 		sec, err := s.Kube.GetOwnedSecret(ctx, st.ns, st.project, name)
 		if apierrors.IsNotFound(err) {
-			_, err = secrets.Create(ctx, &corev1.Secret{
+			_, err = s.Kube.CreateProjectSecret(ctx, st.ns, &corev1.Secret{
 				ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: st.ns, Labels: map[string]string{
 					kube.ManagedByLabel: "kuso-server", kube.LabelProject: st.project, kube.LabelService: st.service,
 				}},
 				Type: corev1.SecretTypeOpaque,
-				Data: data,
-			}, metav1.CreateOptions{})
+				Data: apply(nil),
+			})
+			if apierrors.IsAlreadyExists(err) {
+				return apierrors.NewConflict(corev1.Resource("secrets"), name, err)
+			}
 			return err
 		}
 		if err != nil {
 			return err
 		}
-		old = sec.Data
+		for k := range keys {
+			if v, ok := sec.Data[k]; ok {
+				old[k] = v
+			}
+		}
 		sec = sec.DeepCopy()
-		sec.Data = data
-		_, err = secrets.Update(ctx, sec, metav1.UpdateOptions{})
+		sec.Data = apply(sec.Data)
+		_, err = s.Kube.Clientset.CoreV1().Secrets(st.ns).Update(ctx, sec, metav1.UpdateOptions{})
 		return err
 	})
 	return old, err

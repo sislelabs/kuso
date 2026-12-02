@@ -523,7 +523,8 @@ func (s *Service) writeEnvsPass(ctx context.Context, ns, project, service string
 			// is withheld behind pendingImage so an un-migrated image
 			// never serves. The imagerelease watcher runs the hook and
 			// promotes pendingImage→image.
-			if changed.Image && svc.Spec.Runtime == "image" && env.Annotations[kube.AnnOwnImage] == "" && (explicit.Image || !imageArrived(env, svc.Spec.Image)) {
+			if changed.Image && svc.Spec.Runtime == "image" && env.Annotations[kube.AnnOwnImage] == "" &&
+				(explicit.Image || !imageArrived(env, svc.Spec.Image) && !kube.DeployedSince(env, owed.savedAt())) {
 				if svc.Spec.Image != nil &&
 					svc.Spec.Release != nil && len(svc.Spec.Release.Command) > 0 {
 					kube.SetPendingImage(env, svc.Spec.Image, "", time.Now())

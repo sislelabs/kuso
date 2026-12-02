@@ -26,6 +26,7 @@ import (
 
 	"kuso/server/internal/audit"
 	"kuso/server/internal/auth"
+	"kuso/server/internal/builds"
 	"kuso/server/internal/db"
 	"kuso/server/internal/imagecheck"
 	"kuso/server/internal/kube"
@@ -2815,6 +2816,11 @@ func (h *ProjectsHandler) fail(w http.ResponseWriter, op string, err error) {
 		writeErr(w, http.StatusNotFound, notFoundMsg(err, projects.ErrNotFound, kindFromOp(op)))
 	case errors.Is(err, kube.ErrServiceRenamed):
 		writeErr(w, http.StatusConflict, kube.ErrServiceRenamed.Error())
+	case errors.Is(err, kube.ErrProjectDeleting):
+		writeErr(w, http.StatusConflict, kube.ErrProjectDeleting.Error())
+	case errors.Is(err, builds.ErrFollowersBehind):
+		h.Logger.Warn("projects handler", "op", op, "err", err)
+		writeErr(w, http.StatusServiceUnavailable, builds.ErrFollowersBehind.Error())
 	case errors.Is(err, projects.ErrConflict):
 		// Pass the wrapped message through so the UI shows
 		// "env "staging" already exists" instead of bare "conflict".

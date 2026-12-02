@@ -89,6 +89,9 @@ func SecretName(project string) string {
 var (
 	ErrInvalid  = errors.New("projectsecrets: invalid")
 	ErrNotFound = errors.New("projectsecrets: not found")
+	// ErrRollPending: the value is saved, but some environments still run
+	// with the old one. Doing the same again restarts them.
+	ErrRollPending = errors.New("saved, but some environments still run the old value; do the same again to restart them")
 )
 
 // ListKeys returns the keys (no values) currently stored. Empty
@@ -180,7 +183,7 @@ func (s *Service) SetKey(ctx context.Context, project, key, value string, opts S
 				Data: map[string][]byte{key: []byte(value)},
 				Type: corev1.SecretTypeOpaque,
 			}
-			if _, cerr := s.Kube.Clientset.CoreV1().Secrets(ns).Create(ctx, fresh, metav1.CreateOptions{}); cerr != nil {
+			if _, cerr := s.Kube.CreateProjectSecret(ctx, ns, fresh); cerr != nil {
 				// A racing create won: retry into the read+update path.
 				if apierrors.IsAlreadyExists(cerr) {
 					return apierrors.NewConflict(corev1.Resource("secrets"), name, cerr)
@@ -314,11 +317,8 @@ func (s *Service) UnsetKey(ctx context.Context, project, key string) (UnsetResul
 // they hold the env they were launched with, even after the backing
 // Secret changes. New pods get the new value; existing ones don't.
 //
-// Best-effort: a patch error on a single env is logged + counted as
-// a miss, but doesn't abort the loop or fail the secret write. The
-// secret value is the source of truth — partial rollout is a
-// recoverable degraded state, while refusing the secret update on a
-// rollout failure would leave the cluster with no path forward.
+// A patch error on one env doesn't stop the others; the secret write
+// stands, and the misses come back as ErrRollPending.
 //
 // Returns the number of envs successfully rolled.
 func (s *Service) rollDependentEnvs(ctx context.Context, project, ns, secretName, key string) (int, error) {
@@ -331,6 +331,7 @@ func (s *Service) rollDependentEnvs(ctx context.Context, project, ns, secretName
 	rev := strconv.FormatInt(time.Now().UnixMilli(), 10)
 	patch := fmt.Sprintf(`{"spec":{"secretsRev":%q}}`, rev)
 	rolled := 0
+	var missed []error
 	for _, e := range envs {
 		hasIt := slices.Contains(e.Spec.EnvFromSecrets, secretName)
 		if !hasIt && key != "" {
@@ -345,11 +346,14 @@ func (s *Service) rollDependentEnvs(ctx context.Context, project, ns, secretName
 		_, perr := s.Kube.Dynamic.Resource(kube.GVREnvironments).Namespace(ns).
 			Patch(ctx, e.Name, types.MergePatchType, []byte(patch), metav1.PatchOptions{})
 		if perr != nil {
-			slog.Warn("projectsecrets: bump secretsRev failed",
-				"env", e.Name, "project", project, "err", perr)
+			missed = append(missed, fmt.Errorf("env %s: %w", e.Name, perr))
 			continue
 		}
 		rolled++
+	}
+	if len(missed) > 0 {
+		slog.Warn("projectsecrets: bump secretsRev failed", "project", project, "err", errors.Join(missed...))
+		return rolled, fmt.Errorf("%w: %w", ErrRollPending, errors.Join(missed...))
 	}
 	return rolled, nil
 }

@@ -107,6 +107,21 @@ func (c *Client) LiveProjectCRs(ctx context.Context, gvr schema.GroupVersionReso
 	return out, nil
 }
 
+// LiveProjectList is LiveProjectCRs decoded.
+func LiveProjectList[T any](ctx context.Context, c *Client, gvr schema.GroupVersionResource, namespace, project string) ([]T, error) {
+	items, err := c.LiveProjectCRs(ctx, gvr, namespace, project)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]T, len(items))
+	for i := range items {
+		if err := fromUnstructured(&items[i], &out[i]); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
 // SecretsMeta returns the Secrets of namespace without their values, and
 // without helm's release Secrets. From the informer when it is warm: callers
 // must not change them.

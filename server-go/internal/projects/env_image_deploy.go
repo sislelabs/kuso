@@ -212,6 +212,7 @@ func (s *Service) deployImage(ctx context.Context, project string, svc *kube.Kus
 	}
 	primary := primaryEnv(cur)
 	before := "none"
+	asked := time.Now().UTC()
 	_, err := s.Kube.UpdateKusoEnvironmentWithRetry(ctx, cur.Namespace, cur.Name, func(e *kube.KusoEnvironment) error {
 		out.Pending, out.Unchanged = false, false
 		if repo := envRepository(e); opts.ifRepository != "" && repo != "" && repo != opts.ifRepository {
@@ -254,17 +255,20 @@ func (s *Service) deployImage(ctx context.Context, project string, svc *kube.Kus
 		return nil, fmt.Errorf("set env image: %w", err)
 	}
 	if primary && svc.Spec.Runtime == "image" {
-		if err := s.serviceImageFromEnv(ctx, svc, cur); err != nil {
+		if err := s.serviceImageFromEnv(ctx, svc, cur, asked); err != nil {
 			return nil, fmt.Errorf("the environment has the image, but the service's own was not set: %w", err)
 		}
 	}
-	if out.Unchanged {
-		return out, nil
+	if !out.Unchanged {
+		s.recordEnvImage(ctx, scope, project, cur, group, before, opts.from, img)
 	}
+	// Unchanged too: deploying the same image again is how what did not
+	// follow last time is retried.
 	if !out.Pending && s.Promotions != nil {
-		s.Promotions.FollowImage(ctx, cur, img, opts.build)
+		if err := s.Promotions.FollowImage(ctx, cur, img, opts.build); err != nil {
+			return nil, fmt.Errorf("%w: %w", builds.ErrFollowersBehind, err)
+		}
 	}
-	s.recordEnvImage(ctx, scope, project, cur, group, before, opts.from, img)
 	return out, nil
 }
 
@@ -272,9 +276,9 @@ func (s *Service) deployImage(ctx context.Context, project string, svc *kube.Kus
 // deployed with. It reads the env inside the service write, so of two
 // deploys the one whose env write won is also the one the service names.
 // Without the propagation marker: the deploy is that env's only.
-func (s *Service) serviceImageFromEnv(ctx context.Context, svc *kube.KusoService, env *kube.KusoEnvironment) error {
+func (s *Service) serviceImageFromEnv(ctx context.Context, svc *kube.KusoService, env *kube.KusoEnvironment, asked time.Time) error {
 	for range 5 {
-		moved, err := s.setServiceImageFromEnv(ctx, svc, env)
+		moved, err := s.setServiceImageFromEnv(ctx, svc, env, asked)
 		if err != nil || !moved {
 			return err
 		}
@@ -285,7 +289,7 @@ func (s *Service) serviceImageFromEnv(ctx context.Context, svc *kube.KusoService
 // setServiceImageFromEnv also reports that the env moved on after it was read:
 // a deploy of what the service named writes no service, so nothing made this
 // write fail.
-func (s *Service) setServiceImageFromEnv(ctx context.Context, svc *kube.KusoService, env *kube.KusoEnvironment) (moved bool, err error) {
+func (s *Service) setServiceImageFromEnv(ctx context.Context, svc *kube.KusoService, env *kube.KusoEnvironment, asked time.Time) (moved bool, err error) {
 	var read string
 	wrote := false
 	_, err = s.Kube.UpdateKusoServiceWithRetry(ctx, env.Namespace, svc.Name, func(live *kube.KusoService) error {
@@ -295,8 +299,9 @@ func (s *Service) setServiceImageFromEnv(ctx context.Context, svc *kube.KusoServ
 			return err
 		}
 		read = e.ResourceVersion
-		// A service-wide change on its way to the env is newer than the deploy.
-		if p := readPropagation(live); p.covers(e.Name) && p.changed().Image {
+		// A service-wide change saved after the deploy was asked for is on
+		// its way to the env and newer; one saved before is not.
+		if p := readPropagation(live); p.covers(e.Name) && p.changed().Image && p.savedAt().After(asked) {
 			return nil
 		}
 		img := e.Spec.PendingImage

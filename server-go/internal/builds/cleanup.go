@@ -448,6 +448,14 @@ func SweepImagesPastWindow(
 
 	deleted := 0
 	for _, t := range targets {
+		// The views above are minutes old by the last delete: a rollback
+		// or cron pinned to an aged-out tag since must not lose its image.
+		if used, uerr := tagInUseNow(ctx, kc, namespace, t); uerr != nil || used {
+			if logFn != nil {
+				logFn("image-sweep: tag in use now, or unreadable — skipped", "repo", t.repo, "tag", t.tag, "err", uerr)
+			}
+			continue
+		}
 		if len(protectedDigests) > 0 {
 			dg, derr := del.ResolveTagDigest(ctx, t.repo, t.tag)
 			if derr != nil {
@@ -486,6 +494,38 @@ func SweepImagesPastWindow(
 		}
 	}
 	return deleted, nil
+}
+
+// tagInUseNow reports whether an env or cron of the target's project
+// references its tag, read live.
+func tagInUseNow(ctx context.Context, kc *kube.Client, namespace string, t untagTarget) (bool, error) {
+	project, _, _ := strings.Cut(t.repo, "/")
+	uses := func(img *kube.KusoImage) bool {
+		if img == nil || img.Tag != t.tag {
+			return false
+		}
+		_, repo, _ := strings.Cut(img.Repository, "/")
+		return repo == t.repo
+	}
+	envs, err := kube.LiveProjectList[kube.KusoEnvironment](ctx, kc, kube.GVREnvironments, namespace, project)
+	if err != nil {
+		return false, err
+	}
+	for i := range envs {
+		if uses(envs[i].Spec.Image) || uses(envs[i].Spec.PendingImage) {
+			return true, nil
+		}
+	}
+	crons, err := kube.LiveProjectList[kube.KusoCron](ctx, kc, kube.GVRCrons, namespace, project)
+	if err != nil {
+		return false, err
+	}
+	for i := range crons {
+		if uses(crons[i].Spec.Image) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // svcKey groups builds by project + service short-name.

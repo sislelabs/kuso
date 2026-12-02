@@ -105,6 +105,11 @@ func (s *Service) saveEnvGroupOp(ctx context.Context, project, group string, op 
 		if cur := envGroupOpsOf(p.Annotations)[group]; op.State != OpRunning && cur != nil && cur.ID != op.ID {
 			return kube.ErrAbortRetry
 		}
+		// The project's delete waits for the operations it saw running;
+		// one recorded after that would run on.
+		if op.State == OpRunning && kube.ProjectDeleting(p) {
+			return fmt.Errorf("%w: project %s is being deleted", ErrConflict, project)
+		}
 		raw, err := json.Marshal(op)
 		if err != nil {
 			return err
@@ -340,7 +345,7 @@ func (s *Service) resumeEnvGroupOps(ctx context.Context, now time.Time) {
 	}
 	for i := range list {
 		p := &list[i]
-		if p.DeletionTimestamp != nil {
+		if kube.ProjectDeleting(p) {
 			continue
 		}
 		for group, op := range envGroupOpsOf(p.Annotations) {

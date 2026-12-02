@@ -31,6 +31,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
@@ -301,6 +302,10 @@ type Service struct {
 	settingsCache    *cachedBuildSettings
 	settingsCacheTTL time.Duration
 
+	// adaptiveCap, when above zero, replaces MaxConcurrentBuilds: the cap
+	// sized to the build nodes there are now (SetAdaptiveCap).
+	adaptiveCap atomic.Int64
+
 	// inFlight dedupes concurrent Create calls keyed on
 	// (project, service, sha). When a webhook retries (GitHub does so
 	// on 5xx) or two callers race the same build, the second caller
@@ -427,8 +432,12 @@ type cachedBuildSettings struct {
 // provider is wired the static MaxConcurrentBuilds + chart defaults
 // are returned so the legacy code path keeps working.
 func (s *Service) loadSettings(ctx context.Context) BuildSettingsView {
+	fallback := s.MaxConcurrentBuilds
+	if n := s.adaptiveCap.Load(); n > 0 {
+		fallback = int(n)
+	}
 	if s.Settings == nil {
-		return BuildSettingsView{MaxConcurrent: s.MaxConcurrentBuilds}
+		return BuildSettingsView{MaxConcurrent: fallback}
 	}
 	ttl := s.settingsCacheTTL
 	if ttl <= 0 {
@@ -449,7 +458,7 @@ func (s *Service) loadSettings(ctx context.Context) BuildSettingsView {
 		// Fall back to static config; never fail a build because
 		// we couldn't reach Postgres. The cache stays empty so the
 		// next call retries.
-		return BuildSettingsView{MaxConcurrent: s.MaxConcurrentBuilds}
+		return BuildSettingsView{MaxConcurrent: fallback}
 	}
 	// No admin has chosen a concurrency cap → prefer the server's
 	// adaptive sizing (max(2, allocatableCPU/4), set in main.go) over
@@ -461,11 +470,17 @@ func (s *Service) loadSettings(ctx context.Context) BuildSettingsView {
 	// no matter how large the node, and the adaptive cap that main.go
 	// computes was effectively dead code. An explicit admin choice still
 	// wins, including an explicit 1 and an explicit 0 ("no cap").
-	if !v.MaxConcurrentSet && s.MaxConcurrentBuilds > 0 {
-		v.MaxConcurrent = s.MaxConcurrentBuilds
+	if !v.MaxConcurrentSet && fallback > 0 {
+		v.MaxConcurrent = fallback
 	}
 	s.settingsCache = &cachedBuildSettings{view: v, expires: time.Now().Add(ttl)}
 	return v
+}
+
+// SetAdaptiveCap replaces the fallback cap with one sized to the cluster
+// as it is now; the settings cache picks it up when it next expires.
+func (s *Service) SetAdaptiveCap(n int) {
+	s.adaptiveCap.Store(int64(n))
 }
 
 // InvalidateSettingsCache drops the in-memory build-settings cache.
@@ -693,6 +708,9 @@ var (
 	ErrConflict = errors.New("builds: conflict")
 	// ErrForbidden is a request the caller's project role doesn't cover.
 	ErrForbidden = errors.New("builds: forbidden")
+	// ErrFollowersBehind: the environment moved, but a worker or cron that
+	// runs its image did not; doing the same again moves them.
+	ErrFollowersBehind = errors.New("the environment moved, but not everything that runs its image did; do the same again to retry")
 )
 
 // CreateBuildRequest is the body of POST /api/projects/:p/services/:s/builds.
@@ -3897,7 +3915,7 @@ func (p *Poller) promoteImageCount(ctx context.Context, ns string, b *kube.KusoB
 	// its image.
 	if matched > 0 && b.Annotations[AnnPreviewEnv] == "" {
 		if err := p.promoteToCrons(ctx, ns, b, shortService); err != nil {
-			p.logger().Warn("promote to crons failed", "service", b.Spec.Service, "err", err)
+			promoteErr = errors.Join(promoteErr, fmt.Errorf("crons: %w", err))
 		}
 	}
 	if !claimed {
@@ -3907,13 +3925,10 @@ func (p *Poller) promoteImageCount(ctx context.Context, ns string, b *kube.KusoB
 			return matched, cerr
 		}
 	}
+	// A worker left on the old image while the web runs the new (migrated)
+	// one is retried like any env: the build stays unfinished until it took.
 	if err := p.promoteToFromServiceConsumers(ctx, ns, b, shortService, bTrigger); err != nil {
-		// Workers being stale is a real bug but not worth failing the
-		// whole promotion over — the api/web env did get patched and
-		// users see traffic. Log and move on; the next reconcile picks
-		// up the worker.
-		p.logger().Warn("promote to fromService consumers failed",
-			"service", b.Spec.Service, "err", err)
+		promoteErr = errors.Join(promoteErr, fmt.Errorf("fromService consumers: %w", err))
 	}
 	if promoteErr != nil {
 		// At least one matched env failed to promote. Return an error so
@@ -3949,6 +3964,7 @@ func (p *Poller) promoteToFromServiceConsumers(ctx context.Context, ns string, b
 	// MED-6: same empty-env-branch = default-branch semantics as promoteImage.
 	defaultBranch := p.Svc.defaultBranchIn(ctx, ns, b.Spec.Project, b.Spec.Service)
 	pinned := p.lazyPinnedImage(ctx, ns, b)
+	var errs []error
 	for i := range rawSvcs {
 		var s kube.KusoService
 		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(rawSvcs[i].Object, &s); err != nil {
@@ -3967,7 +3983,7 @@ func (p *Poller) promoteToFromServiceConsumers(ctx context.Context, ns string, b
 		rawEnvs, err := p.Svc.Kube.Dynamic.Resource(kube.GVREnvironments).Namespace(ns).
 			List(ctx, metav1.ListOptions{LabelSelector: workerSelector})
 		if err != nil {
-			p.logger().Warn("list worker envs failed", "service", s.Name, "err", err)
+			errs = append(errs, fmt.Errorf("list envs of %s: %w", s.Name, err))
 			continue
 		}
 		workerPromoted := 0
@@ -3989,7 +4005,7 @@ func (p *Poller) promoteToFromServiceConsumers(ctx context.Context, ns string, b
 			}
 			promoted, err := p.promoteEnvImageCAS(ctx, ns, e.Name, b.Name, bTrigger, pinned())
 			if err != nil {
-				p.logger().Warn("promote worker env failed", "env", e.Name, "err", err)
+				errs = append(errs, fmt.Errorf("env %s: %w", e.Name, err))
 				continue
 			}
 			if !promoted {
@@ -4004,11 +4020,11 @@ func (p *Poller) promoteToFromServiceConsumers(ctx context.Context, ns string, b
 		if workerPromoted > 0 {
 			workerShort := strings.TrimPrefix(s.Name, b.Spec.Project+"-")
 			if err := p.promoteToCrons(ctx, ns, b, workerShort); err != nil {
-				p.logger().Warn("promote worker crons failed", "service", s.Name, "err", err)
+				errs = append(errs, fmt.Errorf("crons of %s: %w", s.Name, err))
 			}
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // promoteToCrons repoints every KusoCron that inherits this service's
@@ -4068,6 +4084,7 @@ func (s *Service) repointCrons(ctx context.Context, ns, project, sourceShortName
 	if err != nil {
 		return fmt.Errorf("list crons: %w", err)
 	}
+	var errs []error
 	for i := range crons {
 		c := &crons[i]
 		if c.Spec.Project != project {
@@ -4130,12 +4147,12 @@ func (s *Service) repointCrons(ctx context.Context, ns, project, sourceShortName
 			log.Info("not repointing cron: production has moved to another image", "cron", name, "tag", img.Tag)
 			continue
 		} else if uerr != nil {
-			log.Warn("promote cron image failed", "cron", name, "err", uerr)
+			errs = append(errs, fmt.Errorf("cron %s: %w", name, uerr))
 			continue
 		}
 		log.Info("cron image promoted", "cron", name, "service", sourceShortName, "tag", img.Tag)
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // ReleaseRunner is the interface the build poller calls into for the
