@@ -1525,8 +1525,8 @@ func (h *ProjectsHandler) Apply(w http.ResponseWriter, r *http.Request) {
 	if err := h.Reconciler.MarkRetained(ctx, plan, f.Project); err != nil {
 		h.Logger.Warn("apply: kept addon data not checked", "project", f.Project, "err", err)
 	}
+	plan.Cost = h.planCost(ctx, spec.ExecNamespace(ctx, h.Kube, h.Namespace, f.Project), f, plan)
 	if r.URL.Query().Get("dryRun") == "1" {
-		plan.Cost = h.planCost(ctx, spec.ExecNamespace(ctx, h.Kube, h.Namespace, f.Project), f, plan)
 		writeJSON(w, http.StatusOK, plan)
 		return
 	}
