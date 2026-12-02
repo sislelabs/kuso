@@ -52,12 +52,17 @@ const (
 	commitStatusRetryMax       = 10 * time.Minute
 )
 
-// CommitStatus is one GitHub commit status to post. TargetPath is the
-// dashboard path; the adapter makes it absolute.
+// CommitStatus is one commit status to post. TargetPath is the
+// dashboard path; the adapter makes it absolute. A GitHub status names the
+// App installation and owner/repo; a GitLab one (Provider gitlab) the
+// repo URL and the service's stored token.
 type CommitStatus struct {
+	Provider       kube.RepoProvider
 	InstallationID int64
 	Owner          string
 	Repo           string
+	RepoURL        string
+	Token          string
 	SHA            string
 	Context        string
 	State          string // pending | success | failure | error
@@ -87,6 +92,16 @@ func githubCommitTarget(b *kube.KusoBuild) (installationID int64, owner, repo, s
 		return 0, "", "", "", false
 	}
 	return b.Spec.GithubInstallationID, owner, repo, b.Spec.Ref, true
+}
+
+// gitlabCommitTarget reports whether b can carry a GitLab commit status: a
+// real SHA on a GitLab repo the service stores an API token for.
+func gitlabCommitTarget(b *kube.KusoBuild) (repoURL, tokenSecret, sha string, ok bool) {
+	if b == nil || b.Spec.Repo == nil || b.Spec.Repo.TokenSecret == "" || !shaRE.MatchString(b.Spec.Ref) ||
+		kube.RepoProviderForRef(b.Spec.Repo) != kube.ProviderGitLab {
+		return "", "", "", false
+	}
+	return b.Spec.Repo.URL, b.Spec.Repo.TokenSecret, b.Spec.Ref, true
 }
 
 // desiredCommitStatus maps a build's phase annotations to the GitHub
@@ -210,7 +225,14 @@ func (p *Poller) syncCommitStatuses(ctx context.Context, ns string, builds []kub
 	p.statusMu.Unlock()
 	for i := range builds {
 		b := &builds[i]
-		inst, owner, repo, sha, ok := githubCommitTarget(b)
+		target := CommitStatus{Provider: kube.ProviderGitHub}
+		var ok bool
+		var tokenSecret string
+		target.InstallationID, target.Owner, target.Repo, target.SHA, ok = githubCommitTarget(b)
+		if !ok {
+			target.Provider = kube.ProviderGitLab
+			target.RepoURL, tokenSecret, target.SHA, ok = gitlabCommitTarget(b)
+		}
 		if !ok {
 			continue
 		}
@@ -248,10 +270,15 @@ func (p *Poller) syncCommitStatuses(ctx context.Context, ns string, builds []kub
 			if env != "" {
 				path = withEnvParam(path, []buildTarget{{Env: env}})
 			}
-			err := p.CommitStatuses.PostCommitStatus(sctx, CommitStatus{
-				InstallationID: inst, Owner: owner, Repo: repo, SHA: sha,
-				Context: statusCtx, State: state, Description: desc, TargetPath: path,
-			})
+			st := target
+			st.Context, st.State, st.Description, st.TargetPath = statusCtx, state, desc, path
+			var err error
+			if tokenSecret != "" {
+				st.Token, err = p.Svc.readRepoToken(sctx, ns, tokenSecret)
+			}
+			if err == nil {
+				err = p.CommitStatuses.PostCommitStatus(sctx, st)
+			}
 			p.statusMu.Lock()
 			if err != nil {
 				r := p.statusRetry[id]
