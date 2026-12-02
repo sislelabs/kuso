@@ -107,7 +107,11 @@ function RunLog({ project, path, run }: { project: string; path: string; run: Cr
         <QueryErrorState what="run logs" error={logs.error} onRetry={() => void logs.refetch()} />
       ) : lines.length === 0 ? (
         <p className="text-xs text-[var(--text-tertiary)]">
-          {run.phase === "Running" ? "No output yet." : "The run's pod is gone; search its output in the Logs tab."}
+          {run.phase === "Running"
+            ? "No output yet."
+            : path.includes("/services/")
+              ? "The run's pod is gone; search its output in the service's Logs tab."
+              : "The run's pod is gone, so its output can't be read here."}
         </p>
       ) : (
         <pre className="max-h-64 overflow-auto font-mono text-xs whitespace-pre-wrap text-[var(--text-primary)]">
