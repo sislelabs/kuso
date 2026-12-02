@@ -388,6 +388,10 @@ take_mark() {
   fi
   if [ -n "${IDLE_SNAP}" ] && [ "${snap}" = "${IDLE_SNAP}" ] && [ "$(lsn_pos "${lsn}")" -ge "${IDLE_POS}" ]; then
     c="${IDLE_SEG}"
+    # Closed since by something else (a base backup's end, a VACUUM that
+    # filled one): the claim holds for those too, and a base is only
+    # restorable once the watermark reaches its end.
+    if [[ "${LAST_SEG}" > "${c}" ]]; then c="${LAST_SEG}"; fi
   else
     c=$(seg_of_lsn "${TLI}" "${lsn}" "${SEGSIZE}")
     if [ -n "${LAST_SEG}" ] && [[ "${c}" < "${LAST_SEG}" ]]; then new_generation "the database is behind the archived WAL: it was rolled back"; return; fi
