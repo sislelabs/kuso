@@ -468,19 +468,21 @@ func registerManageBackup(server *mcp.Server, client *kusoclient.Client) {
 // ---------- service lifecycle ----------
 
 type manageServiceArgs struct {
-	Project string `json:"project"`
-	Service string `json:"service" jsonschema:"service short name"`
-	Action  string `json:"action" jsonschema:"what to do" enum:"restart,stop,start,wake,scale"`
-	Env     string `json:"env,omitempty" jsonschema:"restart/wake: environment; empty = production"`
-	Min     *int   `json:"min,omitempty" jsonschema:"scale: minimum replicas, at least 1"`
-	Max     *int   `json:"max,omitempty" jsonschema:"scale: maximum replicas; equal to min = no autoscaling"`
-	Confirm bool   `json:"confirm,omitempty" jsonschema:"must be true; stop takes the service offline until it is started again"`
+	Project string    `json:"project"`
+	Service string    `json:"service" jsonschema:"service short name"`
+	Action  string    `json:"action" jsonschema:"what to do" enum:"restart,stop,start,wake,scale,check"`
+	Env     string    `json:"env,omitempty" jsonschema:"restart/wake: environment; empty = production"`
+	Min     *int      `json:"min,omitempty" jsonschema:"scale: minimum replicas, at least 1"`
+	Max     *int      `json:"max,omitempty" jsonschema:"scale: maximum replicas; equal to min = no autoscaling"`
+	Guard   *bool     `json:"guard,omitempty" jsonschema:"check: revert if regressed"`
+	Checks  *[]string `json:"checks,omitempty" jsonschema:"check: PATH[=STATUS][#TEXT] GETs"`
+	Confirm bool      `json:"confirm,omitempty" jsonschema:"must be true; stop takes the service offline until it is started again"`
 }
 
 func registerManageService(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "Restart, stop or scale service", effect: overwrite, idempotent: true}, &mcp.Tool{
 		Name:        "manage_service",
-		Description: "restart rolls an environment's pods on their current image. stop pins the service to zero and shows visitors a stopped page until start; wake brings a sleeping env up. scale sets minimum and maximum replicas. To undo a bad deploy use rollback, not restart. REQUIRES confirm=true.",
+		Description: "restart rolls an environment's pods on their current image. stop pins the service to zero and shows visitors a stopped page until start; wake brings a sleeping env up. scale sets minimum and maximum replicas. check sets the deploy check. To undo a bad deploy use rollback, not restart. REQUIRES confirm=true.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args manageServiceArgs) (*mcp.CallToolResult, struct{}, error) {
 		if err := refuseMutation(client, "manage_service", args.Confirm, "it changes what is running"); err != nil {
 			return nil, struct{}{}, err
@@ -518,8 +520,24 @@ func registerManageService(server *mcp.Server, client *kusoclient.Client) {
 				scale["max"] = *args.Max
 			}
 			err = client.PatchJSON(ctx, apiPath(base...), map[string]any{"scale": scale}, nil)
+		case "check":
+			verify := map[string]any{}
+			if args.Guard != nil {
+				verify["guard"] = *args.Guard
+			}
+			if args.Checks != nil {
+				checks, perr := parseChecks(*args.Checks)
+				if perr != nil {
+					return nil, struct{}{}, perr
+				}
+				verify["checks"] = checks
+			}
+			if len(verify) == 0 {
+				return nil, struct{}{}, errors.New("check needs guard and/or checks")
+			}
+			err = client.PatchJSON(ctx, apiPath(base...), map[string]any{"verify": verify}, nil)
 		default:
-			return nil, struct{}{}, fmt.Errorf("unknown action %q (want restart | stop | start | wake | scale)", args.Action)
+			return nil, struct{}{}, fmt.Errorf("unknown action %q (want restart | stop | start | wake | scale | check)", args.Action)
 		}
 		if err != nil {
 			return nil, struct{}{}, fmt.Errorf("%s: %w", args.Action, err)
