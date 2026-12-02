@@ -87,3 +87,23 @@ func TestBackupSecretPresent_AcceptsScopedSecret(t *testing.T) {
 		t.Errorf("project with neither secret: present=%v err=%v", ok, err)
 	}
 }
+
+// r5 L2: a purged project's namespace stays (it holds the backup key) but
+// no project runs there: the sweeps neither copy the bucket-wide key in nor
+// leave one behind.
+func TestSyncBackupCopy_SkipsNamespaceWithoutProject(t *testing.T) {
+	ctx := context.Background()
+	c, cs := scopedFixture(t, staleSharedCopy("kuso-gone"))
+	if err := c.SyncBackupSecretCopy(ctx, "kuso-gone"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cs.CoreV1().Secrets("kuso-gone").Get(ctx, backupSecretName, metav1.GetOptions{}); err == nil {
+		t.Error("bucket-wide key kept in a namespace no project owns")
+	}
+	if err := c.SyncBackupSecretCopy(ctx, "kuso-blog"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cs.CoreV1().Secrets("kuso-blog").Get(ctx, backupSecretName, metav1.GetOptions{}); err != nil {
+		t.Errorf("live project lost its copy: %v", err)
+	}
+}

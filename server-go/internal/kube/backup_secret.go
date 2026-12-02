@@ -117,7 +117,7 @@ func (c *Client) HealBackupSecrets(ctx context.Context) (int, error) {
 		if ns == ServerSANamespace {
 			continue
 		}
-		if err := c.ensureBackupSecret(ctx, ns); err != nil {
+		if err := c.syncBackupCopy(ctx, ns); err != nil {
 			if firstErr == nil {
 				firstErr = err
 			}
@@ -129,4 +129,38 @@ func (c *Client) HealBackupSecrets(ctx context.Context) (int, error) {
 		firstErr = err
 	}
 	return healed, firstErr
+}
+
+// syncBackupCopy is ensureBackupSecret for the background sweeps: a
+// namespace no live project runs in (the one a purged project leaves, kept
+// for its backup key) gets no credential, and loses a copy nothing reads.
+func (c *Client) syncBackupCopy(ctx context.Context, ns string) error {
+	owned, err := c.namespaceHasLiveProject(ctx, ns)
+	if err != nil {
+		return err
+	}
+	if !owned {
+		return c.dropSharedBackupCopy(ctx, ns)
+	}
+	return c.ensureBackupSecret(ctx, ns)
+}
+
+func (c *Client) namespaceHasLiveProject(ctx context.Context, ns string) (bool, error) {
+	if c.Dynamic == nil {
+		return true, nil
+	}
+	projects, err := listLive[KusoProject](ctx, c, GVRProjects, ServerSANamespace, nil)
+	if err != nil {
+		return false, fmt.Errorf("kube: list projects: %w", err)
+	}
+	for i := range projects {
+		pns := projects[i].Spec.Namespace
+		if pns == "" {
+			pns = ServerSANamespace
+		}
+		if pns == ns && !ProjectDeleting(&projects[i]) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
