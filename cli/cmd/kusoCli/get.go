@@ -186,21 +186,36 @@ var getServicesCmd = &cobra.Command{
 			// json and parse `metadata.name`.
 			// STATUS/REASON are the production env's rollup, as on the
 			// dashboard canvas. Best-effort: blank when envs can't be read.
-			prod := productionEnvsByService(args[0])
-			t.SetHeader([]string{"SERVICE", "RUNTIME", "PORT", "PATH", "STATUS", "REASON"})
+			// An environment's copy of a service (web-staging) is a row of
+			// ENVIRONMENTS on its service, not a service of its own.
+			envs := envsByService(args[0])
+			t.SetHeader([]string{"SERVICE", "RUNTIME", "PORT", "PATH", "STATUS", "REASON", "ENVIRONMENTS"})
 			for _, s := range items {
+				if _, isCopy := copyOf(s, args[0]); isCopy {
+					continue
+				}
 				spec := mapAt(s, "spec")
 				repo := mapAt(spec, "repo")
 				short := stripPrefix(resourceName(s), args[0]+"-")
-				status := mapAt(prod[resourceName(s)], "status")
-				prodSpec := mapAt(prod[resourceName(s)], "spec")
+				var prod map[string]any
+				var others []string
+				for _, e := range envs[short] {
+					if g := envGroupOf(e); g == "production" {
+						prod = e
+					} else {
+						others = append(others, g+": "+envStatusLabel(mapAt(e, "spec"), mapAt(e, "status")))
+					}
+				}
+				sort.Strings(others)
+				status := mapAt(prod, "status")
 				t.Append([]string{
 					short,
 					asString(spec["runtime"]),
 					asString(spec["port"]),
 					asString(repo["path"]),
-					envStatusLabel(prodSpec, status),
+					envStatusLabel(mapAt(prod, "spec"), status),
 					envStatusShortReason(status),
+					strings.Join(others, ", "),
 				})
 			}
 			t.Render()
@@ -459,9 +474,9 @@ func init() {
 	getCmd.PersistentFlags().StringVarP(&outputFormat, "output", "o", "table", "output format [table, json]")
 }
 
-// productionEnvsByService maps FQ service name → its production-group env
-// (nil map on any error; callers render blanks).
-func productionEnvsByService(project string) map[string]map[string]any {
+// envsByService maps a service's short name to its environments, its
+// copies' included. Best-effort: nil when the envs can't be read.
+func envsByService(project string) map[string][]map[string]any {
 	resp, err := api.GetEnvironments(project)
 	if err != nil || resp.StatusCode() >= 300 {
 		return nil
@@ -470,11 +485,10 @@ func productionEnvsByService(project string) map[string]map[string]any {
 	if json.Unmarshal(resp.Body(), &envs) != nil {
 		return nil
 	}
-	out := map[string]map[string]any{}
+	out := map[string][]map[string]any{}
 	for _, e := range envs {
-		if envGroupOf(e) == "production" {
-			out[asString(mapAt(e, "spec")["service"])] = e
-		}
+		base := envBaseService(e, project)
+		out[base] = append(out[base], e)
 	}
 	return out
 }
