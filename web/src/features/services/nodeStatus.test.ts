@@ -212,6 +212,14 @@ describe("deriveServiceStatus rollout", () => {
     ]);
   });
 
+  // r5 ux L8: a config rollout keeps the image; "9e7f · 9e7f still serving".
+  it("says a config rollout is one, not the same tag twice", () => {
+    const s = deriveServiceStatus({
+      env: env({ state: "deploying", rollout: { ...inFlight, newImage: "r:9e7f", previousImage: "r:9e7f" } }),
+    });
+    expect(s.detail).toBe("New config · previous pods still serving");
+  });
+
   it("names a stuck pull by the registry's answer while the old version serves", () => {
     const failing = { ...inFlight, failing: true, kind: "image_pull" };
     const notFound = deriveServiceStatus({ env: env({ state: "rollout_failing", rollout: { ...failing, pullCause: "not_found" } }) });

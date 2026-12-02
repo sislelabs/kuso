@@ -976,7 +976,7 @@ function ImageDeploymentCard({
   }, [settling, qc, project]);
   const podList = pods.data ? ((pods.data.pods ?? []) as RolloutPod[]) : undefined;
   const inFlight = rolloutInFlight(env);
-  const podState = imageRolloutState(envState, podList, silent?.summary, env?.status?.rolloutPending === "applying");
+  const podState = imageRolloutState(envState, podList, silent?.summary, env?.status?.rolloutPending === "applying", !!inFlight);
   // The env already names the new tag, but the operator hasn't rolled it
   // into the pods yet: every ready pod still runs the previous image.
   const state: RolloutState | undefined =
