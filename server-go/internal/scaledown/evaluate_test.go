@@ -238,6 +238,41 @@ func TestEvaluate_SleepsEveryEnvByPolicy(t *testing.T) {
 	}
 }
 
+// SCL6-5: one Prometheus query per eligible env and tick, 8 at a time, let a
+// slow Prometheus keep every idle preview awake. One query per idle window
+// reads them all, and an env with traffic still stays up.
+func TestEvaluate_OneTrafficQueryPerTick(t *testing.T) {
+	now := time.Date(2026, 9, 28, 12, 0, 0, 0, time.UTC)
+	idle := map[string]string{LastActivityAnnotation: now.Add(-2 * time.Hour).Format(time.RFC3339)}
+	f := &fixture{}
+	f.service("alpha-web", nil, map[string]any{})
+	for _, pr := range []string{"1", "2", "3", "10"} {
+		f.env("alpha-web-pr-"+pr, "alpha-web", nil, idle, map[string]any{"kind": "preview", "autoSleep": true}, 1, "kuso-activator")
+	}
+	w := f.watcher(t, now)
+	queries := 0
+	prom := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+		queries++
+		_, _ = rw.Write([]byte(`{"status":"success","data":{"result":[
+			{"metric":{"service":"kuso-alpha-web-pr-1-3000@kubernetes"},"value":[0,"4"]},
+			{"metric":{"service":"kuso-alpha-web-pr-10-3000@kubernetes"},"value":[0,"0"]}]}}`))
+	}))
+	t.Cleanup(prom.Close)
+	w.PromURL, w.httpc = prom.URL, prom.Client()
+	w.evaluate(context.Background())
+	if queries != 1 {
+		t.Errorf("%d Prometheus queries for one tick, want 1", queries)
+	}
+	if got := replicas(t, w.Kube, "alpha-web-pr-1"); got != 1 {
+		t.Errorf("pr-1 had traffic but was slept")
+	}
+	for _, name := range []string{"alpha-web-pr-2", "alpha-web-pr-3", "alpha-web-pr-10"} {
+		if got := replicas(t, w.Kube, name); got != 0 {
+			t.Errorf("%s is idle but replicas = %d", name, got)
+		}
+	}
+}
+
 func TestEvaluate_ProjectAlwaysOnKeepsEverythingUp(t *testing.T) {
 	now := time.Date(2026, 9, 28, 12, 0, 0, 0, time.UTC)
 	idle := map[string]string{LastActivityAnnotation: now.Add(-2 * time.Hour).Format(time.RFC3339)}
