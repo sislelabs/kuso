@@ -750,14 +750,14 @@ confirmation; pass --yes to skip it.`,
 				return fmt.Errorf("name the build to roll back to, or pass --previous")
 			}
 			if err := confirmDestructive(buildRollbackYes, fmt.Sprintf(
-				"Roll %s/%s (%s) back to build %s? Its pods restart on the older image.", args[0], args[1], target, build)); err != nil {
+				"Roll %s/%s (%s) back to build %s? Its pods restart on the older image.", args[0], displayService(args[1]), target, build)); err != nil {
 				return err
 			}
 			resp, err := api.RollbackBuild(args[0], args[1], build, buildRollbackEnv, buildRollbackForce)
 			if err := checkRespErr(resp, err); err != nil {
 				return err
 			}
-			fmt.Printf("rolled %s/%s (%s) back to build %s\n", args[0], args[1], target, build)
+			fmt.Printf("rolled %s/%s (%s) back to build %s\n", args[0], displayService(args[1]), target, build)
 			return nil
 		},
 	}

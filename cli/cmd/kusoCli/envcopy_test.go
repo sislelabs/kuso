@@ -1,0 +1,219 @@
+package kusoCli
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/spf13/cobra"
+
+	"kuso/pkg/kusoApi"
+)
+
+// copyProject is a fake kuso server for one project with a service and its
+// staging copy (the env group's clone, <svc>-staging).
+type copyProject struct {
+	project, service string
+	mu               sync.Mutex
+	paths            []string
+}
+
+func (f *copyProject) copyName() string { return f.service + "-staging" }
+
+func (f *copyProject) services() []map[string]any {
+	p := f.project
+	return []map[string]any{
+		{"metadata": map[string]any{"name": p + "-" + f.service, "labels": map[string]any{
+			"kuso.sislelabs.com/project": p, "kuso.sislelabs.com/service": f.service}}},
+		{"metadata": map[string]any{"name": p + "-" + f.copyName(),
+			"labels":      map[string]any{"kuso.sislelabs.com/project": p, "kuso.sislelabs.com/service": f.copyName(), "kuso.sislelabs.com/env": "staging"},
+			"annotations": map[string]any{"kuso.sislelabs.com/env-group-source-service": p + "-" + f.service}}},
+	}
+}
+
+func (f *copyProject) envs() []map[string]any {
+	p := f.project
+	env := func(svc, group string, ann map[string]any) map[string]any {
+		return map[string]any{
+			"metadata": map[string]any{"name": p + "-" + svc + "-production", "annotations": ann,
+				"labels": map[string]any{"kuso.sislelabs.com/project": p, "kuso.sislelabs.com/service": svc, "kuso.sislelabs.com/env": group}},
+			"spec":   map[string]any{"service": p + "-" + svc, "kind": "production", "runtime": "dockerfile"},
+			"status": map[string]any{"state": "running"},
+		}
+	}
+	return []map[string]any{
+		env(f.service, "production", nil),
+		env(f.copyName(), "staging", map[string]any{"kuso.sislelabs.com/env-group-source-service": p + "-" + f.service}),
+	}
+}
+
+func (f *copyProject) serve(t *testing.T) {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		f.paths = append(f.paths, r.Method+" "+r.URL.Path)
+		f.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		base := "/api/projects/" + f.project
+		var body any = map[string]any{}
+		switch {
+		case r.URL.Path == base+"/services":
+			body = f.services()
+		case r.URL.Path == base+"/envs":
+			body = f.envs()
+		case strings.HasSuffix(r.URL.Path, "/builds") && r.Method == http.MethodPost:
+			body = map[string]any{"id": "b1", "branch": "staging", "status": "pending"}
+		case strings.HasSuffix(r.URL.Path, "/builds"):
+			body = []map[string]any{{"id": "b1", "branch": "staging", "status": "succeeded", "liveEnvs": f.liveEnvs(r.URL.Path)}}
+		}
+		_ = json.NewEncoder(w).Encode(body)
+	}))
+	t.Cleanup(srv.Close)
+	api = &kusoApi.KusoClient{}
+	api.Init(srv.URL, "test-token")
+	t.Cleanup(func() { api = nil })
+}
+
+// liveEnvs is the env group a build of the service in path runs on.
+func (f *copyProject) liveEnvs(path string) []string {
+	if strings.Contains(path, "/services/"+f.copyName()+"/") {
+		return []string{"staging"}
+	}
+	return []string{"production"}
+}
+
+// hit reports whether a request went to a path under the service named.
+func (f *copyProject) hit(svc string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, p := range f.paths {
+		if strings.Contains(p, "/services/"+svc+"/") || strings.HasSuffix(p, "/services/"+svc) {
+			return true
+		}
+	}
+	return false
+}
+
+// Every command that waits for a deploy works on a staging copy, whether it
+// is named as <svc> --env staging or by the copy's own name.
+func TestWaitingCommandsOnAStagingCopy(t *testing.T) {
+	for _, proj := range []struct{ project, service string }{{"shop", "web"}, {"simp-todo", "simp-todo"}} {
+		svc, cp := proj.service, proj.service+"-staging"
+		cases := [][]string{
+			{"build", "trigger", "{p}", cp, "--follow"},
+			{"build", "trigger", "{p}", svc, "--env", "staging", "--follow"},
+			{"build", "wait", "{p}", cp},
+			{"build", "wait", "{p}", svc, "--env", "staging"},
+			{"rollout", "wait", "{p}", cp},
+			{"rollout", "wait", "{p}", svc, "--env", "staging"},
+			{"service", "restart", "{p}", cp, "--wait"},
+			{"service", "restart", "{p}", svc, "--env", "staging", "--wait"},
+			{"service", "start", "{p}", cp, "--wait"},
+			{"service", "start", "{p}", svc, "--env", "staging", "--wait"},
+			{"env", "set", "{p}", cp, "A=1", "--wait"},
+			{"env", "set", "{p}", svc, "A=1", "--env", "staging", "--wait"},
+			{"env", "unset", "{p}", svc, "A", "--env", "staging", "--wait", "--yes"},
+			{"service", "set", "{p}", cp, "--port", "8080", "--wait"},
+			{"service", "set", "{p}", svc, "--env", "staging", "--port", "8080", "--wait"},
+			{"service", "file", "rm", "{p}", svc, "/a", "--env", "staging", "--wait", "--yes"},
+		}
+		for _, args := range cases {
+			name := proj.project + " " + strings.Join(args, " ")
+			t.Run(name, func(t *testing.T) {
+				fakeClock(t)
+				f := &copyProject{project: proj.project, service: proj.service}
+				f.serve(t)
+				for i := range args {
+					args[i] = strings.ReplaceAll(args[i], "{p}", proj.project)
+				}
+				var err error
+				out := captureStdout(t, func() { _, err = runRoot(t, args...) })
+				if err != nil {
+					t.Fatalf("err = %v\n%s", err, out)
+				}
+				// rollout wait reads only the project's env list.
+				if args[0] != "rollout" && !f.hit(cp) {
+					t.Errorf("no request reached the copy %s: %v", cp, f.paths)
+				}
+				if f.hit(svc) {
+					t.Errorf("a request reached production's %s: %v", svc, f.paths)
+				}
+				if strings.Contains(out, fmt.Sprintf("%s (", cp)) {
+					t.Errorf("output names the copy %s instead of %s (staging):\n%s", cp, svc, out)
+				}
+			})
+		}
+	}
+}
+
+// Every command that takes a service takes --env and goes through the copy
+// resolution, so the next command added can't miss it.
+func TestEveryServiceCommandResolvesEnvCopies(t *testing.T) {
+	enforceArgContracts(rootCmd)
+	n := 0
+	var walk func(c *cobra.Command)
+	walk = func(c *cobra.Command) {
+		fields := strings.Fields(c.Use)
+		if c.Runnable() && len(fields) >= 3 && fields[1] == "<project>" && (fields[2] == "<service>" || fields[2] == "[service]") &&
+			!slices.ContainsFunc(envCopySkip, func(p string) bool { return c.CommandPath() == p || strings.HasPrefix(c.CommandPath(), p+" ") }) {
+			n++
+			if c.Annotations[envCopyWrapped] == "" {
+				t.Errorf("%s does not resolve env copies", c.CommandPath())
+			}
+			if c.Flags().Lookup("env") == nil {
+				t.Errorf("%s has no --env", c.CommandPath())
+			}
+		}
+		for _, s := range c.Commands() {
+			walk(s)
+		}
+	}
+	walk(rootCmd)
+	if n < 80 {
+		t.Fatalf("only %d service commands found; the Use parsing broke", n)
+	}
+}
+
+func TestResolveServiceEnv(t *testing.T) {
+	f := &copyProject{project: "shop", service: "web"}
+	f.serve(t)
+	for _, tc := range []struct {
+		svc, env   string
+		hasEnvFlag bool
+		want, err  string
+	}{
+		{"web", "staging", true, "web-staging", ""},
+		{"shop-web", "staging", false, "web-staging", ""},
+		{"web-staging", "", true, "web-staging", ""},
+		{"web-staging", "staging", false, "web-staging", ""},
+		{"web-staging", "qa", true, "", "web-staging is the staging environment of web"},
+		{"web", "qa", false, "", "web has no qa environment"},
+		// A per-service environment of web: the server resolves it.
+		{"web", "qa", true, "", ""},
+		{"api", "staging", false, "", ""},
+	} {
+		got, err := resolveServiceEnv("shop", tc.svc, tc.env, tc.hasEnvFlag)
+		if tc.err != "" {
+			if err == nil || !strings.Contains(err.Error(), tc.err) {
+				t.Errorf("%s --env %s: err = %v, want %q", tc.svc, tc.env, err, tc.err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s --env %s: %v", tc.svc, tc.env, err)
+			continue
+		}
+		name := ""
+		if got != nil {
+			name = got.name
+		}
+		if name != tc.want {
+			t.Errorf("%s --env %s: %q, want %q", tc.svc, tc.env, name, tc.want)
+		}
+	}
+}

@@ -73,7 +73,7 @@ service runs in. --dry-run prints the changes.
 			if dryRun {
 				return nil
 			}
-			prompt := fmt.Sprintf("%s/%s (%s): go back to what is serving?", project, service, group)
+			prompt := fmt.Sprintf("%s/%s (%s): go back to what is serving?", project, displayService(service), group)
 			if len(plan.OtherEnvironments) > 0 {
 				prompt += fmt.Sprintf(" This also rolls %s.", strings.Join(plan.OtherEnvironments, ", "))
 			}
@@ -84,7 +84,7 @@ service runs in. --dry-run prints the changes.
 			if err := checkRespErr(resp, err); err != nil {
 				return fmt.Errorf("revert: %w", err)
 			}
-			fmt.Printf("%s/%s (%s) is being taken back to the serving config; it is done when 'kuso rollout wait %s %s --env %s' says so\n", project, service, group, project, service, group)
+			fmt.Printf("%s/%s (%s) is being taken back to the serving config; it is done when 'kuso rollout wait %s %s --env %s' says so\n", project, displayService(service), group, project, displayService(service), group)
 			return nil
 		},
 	}

@@ -68,7 +68,7 @@ role.`,
 				return fmt.Errorf("--follow-service can't be combined with --tag or --image-repo")
 			}
 			if err := confirmDestructive(deployImageYes, fmt.Sprintf(
-				"Put %s/%s (%s) back on the service's image? Its pods restart on that image.", args[0], args[1], deployImageEnv)); err != nil {
+				"Put %s/%s (%s) back on the service's image? Its pods restart on that image.", args[0], displayService(args[1]), deployImageEnv)); err != nil {
 				return err
 			}
 			return printDeployed(args[0], "deployed", deployImageOutput)(api.FollowServiceImage(args[0], args[1], deployImageEnv))
@@ -161,7 +161,7 @@ func supersededBy(env map[string]any, want *kusoApi.DeployImageResult) string {
 }
 
 func deployedLines(project, verb string, out kusoApi.DeployImageResult) string {
-	what := fmt.Sprintf("%s/%s (%s)", project, out.Service, out.Environment)
+	what := fmt.Sprintf("%s/%s (%s)", project, displayService(out.Service), out.Environment)
 	image := out.Image
 	if out.Digest != "" {
 		image += " (" + truncate(out.Digest, 19) + ")"
