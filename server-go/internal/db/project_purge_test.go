@@ -17,6 +17,7 @@ func TestPurgeProjectState(t *testing.T) {
 			`INSERT INTO "HttpRequest" ("ts","project","service","host","method","path","status","durationMs") VALUES (now(), $1, 's', 'h', 'GET', '/', 200, 1)`,
 			`INSERT INTO "ErrorEvent" ("project","service","fingerprint","message","ts") VALUES ($1, 's', 'f', 'm', now())`,
 			`INSERT INTO "UptimeState" ("namespace","env","project","service") VALUES ('kuso', $1 || '-env', $1, 's')`,
+			`INSERT INTO "DeployVerdict" ("namespace","envName","project","service","env","deployedAt","servingSince","windowEndsAt","state") VALUES ('kuso', $1 || '-env', $1, 's', 'production', now(), now(), now(), 'baseline')`,
 			`INSERT INTO "EnvHint" ("project","service","name","lastSeen") VALUES ($1, 's', 'FOO', now())`,
 			`INSERT INTO "VulnPolicy" ("project","service","mode") VALUES ($1, 's', 'off')`,
 			`INSERT INTO "VulnIgnore" ("scope","project","service","vulnId","reason") VALUES ('service', $1, 's', 'CVE-1', 'r')`,
@@ -33,7 +34,7 @@ func TestPurgeProjectState(t *testing.T) {
 	if err := d.PurgeProjectState(ctx, "purge-doomed"); err != nil {
 		t.Fatalf("PurgeProjectState: %v", err)
 	}
-	for _, table := range []string{"AlertRule", "LogLine", "HttpRequest", "ErrorEvent", "UptimeState", "EnvHint", "VulnPolicy", "VulnIgnore", "VulnImage"} {
+	for _, table := range []string{"AlertRule", "LogLine", "HttpRequest", "ErrorEvent", "UptimeState", "DeployVerdict", "EnvHint", "VulnPolicy", "VulnIgnore", "VulnImage"} {
 		var doomed, kept int
 		if err := d.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE "project"='purge-doomed'), count(*) FILTER (WHERE "project"='purge-keep') FROM "`+table+`"`).Scan(&doomed, &kept); err != nil {
 			t.Fatalf("count %s: %v", table, err)
