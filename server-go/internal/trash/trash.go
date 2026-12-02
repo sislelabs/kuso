@@ -1,0 +1,514 @@
+// Package trash is the recycle bin. Deleting a service, environment, addon
+// or project moves it here instead: everything stays in the cluster, its
+// workloads go to zero replicas, its crons and backups stop, and it is
+// marked with kube.AnnInBin so lists hide it and writes to it are refused.
+// Nothing is removed, so a restore only undoes those steps. When its time
+// in the bin is up (Retention), Purge runs the same delete the API ran
+// before the bin existed, with the options the delete asked for.
+package trash
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
+
+	"kuso/server/internal/addons"
+	"kuso/server/internal/db"
+	"kuso/server/internal/kube"
+	"kuso/server/internal/projects"
+)
+
+// Kinds of bin items.
+const (
+	KindService     = "service"
+	KindEnvironment = "environment"
+	KindAddon       = "addon"
+	KindProject     = "project"
+	kindCron        = "cron"
+)
+
+var (
+	// ErrNotFound: no such object, or no such bin item in the project.
+	ErrNotFound = errors.New("not found")
+	// ErrInBin: the object is in the bin already.
+	ErrInBin = errors.New("already in the recycle bin")
+	// ErrNotKept: this object is deleted right away, never kept in the bin.
+	ErrNotKept = errors.New("not kept in the recycle bin")
+)
+
+// DefaultRetention is how long a deleted object is kept.
+const DefaultRetention = 48 * time.Hour
+
+// Service is the recycle bin.
+type Service struct {
+	DB        *db.DB
+	Kube      *kube.Client
+	Namespace string
+	Projects  *projects.Service
+	Addons    *addons.Service
+	// Retention is how long an item stays; 0 deletes right away.
+	Retention time.Duration
+	// ProjectPurged clears what the database keeps about a deleted
+	// project (grants, mutes, logs); the API's project delete does the same.
+	ProjectPurged func(ctx context.Context, project string) error
+	// Event reports a purge for the audit log and notifications.
+	Event  func(ctx context.Context, it *db.TrashItem, action, msg string)
+	Logger *slog.Logger
+	now    func() time.Time
+}
+
+// Enabled reports whether deletes go to the bin.
+func (s *Service) Enabled() bool { return s != nil && s.DB != nil && s.Retention > 0 }
+
+func (s *Service) clock() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now().UTC()
+}
+
+func (s *Service) logger() *slog.Logger {
+	if s.Logger != nil {
+		return s.Logger
+	}
+	return slog.Default()
+}
+
+func (s *Service) namespace(ctx context.Context, project string) (string, error) {
+	p, err := s.Kube.GetKusoProject(ctx, s.Namespace, project)
+	if apierrors.IsNotFound(err) {
+		return "", fmt.Errorf("%w: project %s", ErrNotFound, project)
+	}
+	if err != nil {
+		return "", err
+	}
+	if p.Spec.Namespace != "" {
+		return p.Spec.Namespace, nil
+	}
+	return s.Namespace, nil
+}
+
+// Put moves an object into the bin. name is the service's or addon's short
+// name, or the environment's CR name; "" for a project.
+func (s *Service) Put(ctx context.Context, kind, project, name, by string, purgeData bool) (*db.TrashItem, error) {
+	ns, err := s.namespace(ctx, project)
+	if err != nil {
+		return nil, err
+	}
+	if kind == KindProject {
+		name = project
+	}
+	if err := s.check(ctx, kind, ns, project, name); err != nil {
+		return nil, err
+	}
+	now := s.clock()
+	it := &db.TrashItem{Kind: kind, Project: project, Name: name, Namespace: ns, PurgeData: purgeData,
+		DeletedBy: by, DeletedAt: now, PurgeAt: now.Add(s.Retention)}
+	if err := s.DB.InsertTrashItem(ctx, it); err != nil {
+		if errors.Is(err, db.ErrTrashExists) {
+			return nil, fmt.Errorf("%w: %s %s", ErrInBin, kind, name)
+		}
+		return nil, err
+	}
+	m := &mover{s: s, it: it}
+	if err := m.move(ctx); err != nil {
+		// Leave nothing half-moved: put back what was stopped.
+		uerr := s.undo(context.WithoutCancel(ctx), it, m.changes)
+		if uerr == nil {
+			_, uerr = s.DB.DeleteTrashItem(context.WithoutCancel(ctx), it.ID)
+		}
+		return nil, errors.Join(err, uerr)
+	}
+	it.Changes = m.changes
+	return it, nil
+}
+
+// check refuses what can't go to the bin.
+func (s *Service) check(ctx context.Context, kind, ns, project, name string) error {
+	switch kind {
+	case KindService:
+		svc, err := s.Projects.GetService(ctx, project, name)
+		if err != nil {
+			return err
+		}
+		if kube.InBin(svc.Annotations) {
+			return fmt.Errorf("%w: service %s", ErrInBin, name)
+		}
+	case KindEnvironment:
+		env, err := s.Kube.GetOwnedEnv(ctx, ns, project, "", name)
+		if err != nil {
+			return notFound(err, "environment "+name)
+		}
+		if kube.InBin(env.Annotations) {
+			return fmt.Errorf("%w: environment %s", ErrInBin, name)
+		}
+		label := env.Labels[kube.LabelEnv]
+		if label == "" {
+			label = env.Spec.Kind
+		}
+		if label == "production" {
+			return fmt.Errorf("%w: cannot delete production environment %s", projects.ErrInvalid, name)
+		}
+		// A pull request's preview comes and goes with the pull request.
+		if strings.HasPrefix(label, "preview-") {
+			return fmt.Errorf("%w: %s is a pull request preview", ErrNotKept, name)
+		}
+	case KindAddon:
+		a, err := s.Kube.GetKusoAddon(ctx, ns, addons.CRName(project, name))
+		if err != nil {
+			return notFound(err, "addon "+name)
+		}
+		if a.Spec.Project != project && a.Labels[kube.LabelProject] != project {
+			return fmt.Errorf("%w: addon %s", ErrNotFound, name)
+		}
+		if kube.InBin(a.Annotations) {
+			return fmt.Errorf("%w: addon %s", ErrInBin, name)
+		}
+		if a.Labels["kuso.sislelabs.com/preview-pr"] != "" {
+			return fmt.Errorf("%w: %s is a pull request preview's copy", ErrNotKept, name)
+		}
+	case KindProject:
+		p, err := s.Projects.Get(ctx, project)
+		if err != nil {
+			return err
+		}
+		if kube.InBin(p.Annotations) {
+			return fmt.Errorf("%w: project %s", ErrInBin, project)
+		}
+	default:
+		return fmt.Errorf("%w: kind %q", projects.ErrInvalid, kind)
+	}
+	return nil
+}
+
+func notFound(err error, what string) error {
+	if apierrors.IsNotFound(err) || errors.Is(err, kube.ErrNotOwned) {
+		return fmt.Errorf("%w: %s", ErrNotFound, what)
+	}
+	return err
+}
+
+// mover stops one item's objects and records each step as it lands.
+type mover struct {
+	s       *Service
+	it      *db.TrashItem
+	changes []db.TrashChange
+}
+
+func (m *mover) record(ctx context.Context, c db.TrashChange) error {
+	m.changes = append(m.changes, c)
+	return m.s.DB.UpdateTrashChanges(ctx, m.it.ID, m.changes)
+}
+
+func (m *mover) move(ctx context.Context) error {
+	it := m.it
+	switch it.Kind {
+	case KindService:
+		return m.service(ctx, kube.ServiceFQN(it.Project, it.Name))
+	case KindEnvironment:
+		return m.stop(ctx, kube.GVREnvironments, KindEnvironment, it.Name, "stopped")
+	case KindAddon:
+		return m.stop(ctx, kube.GVRAddons, KindAddon, addons.CRName(it.Project, it.Name), "stopped")
+	case KindProject:
+		return m.project(ctx)
+	}
+	return nil
+}
+
+// service stops a service and suspends its crons.
+func (m *mover) service(ctx context.Context, fqn string) error {
+	crons, err := m.s.Kube.ListProjectCrons(ctx, m.it.Namespace, m.it.Project)
+	if err != nil {
+		return fmt.Errorf("list crons: %w", err)
+	}
+	for i := range crons {
+		c := &crons[i]
+		if c.Spec.Service != fqn || c.Spec.Project != m.it.Project || kube.InBin(c.Annotations) {
+			continue
+		}
+		if err := m.stop(ctx, kube.GVRCrons, kindCron, c.Name, "suspend"); err != nil {
+			return err
+		}
+	}
+	svc, err := m.s.Kube.GetKusoService(ctx, m.it.Namespace, fqn)
+	if err != nil {
+		return err
+	}
+	was := svc.Spec.Stopped
+	if err := m.record(ctx, db.TrashChange{Kind: KindService, Name: fqn, Was: was}); err != nil {
+		return err
+	}
+	if !was {
+		if err := m.s.Projects.StopService(ctx, m.it.Project, strings.TrimPrefix(fqn, m.it.Project+"-")); err != nil {
+			return fmt.Errorf("stop service: %w", err)
+		}
+	}
+	return m.s.mark(ctx, kube.GVRServices, m.it.Namespace, fqn, m.it.ID, nil)
+}
+
+// stop sets field (stopped or suspend) of a CR and marks it.
+func (m *mover) stop(ctx context.Context, gvr schema.GroupVersionResource, kind, name, field string) error {
+	u, err := m.s.Kube.Dynamic.Resource(gvr).Namespace(m.it.Namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return notFound(err, kind+" "+name)
+	}
+	was, _, _ := unstructuredBool(u.Object, "spec", field)
+	if err := m.record(ctx, db.TrashChange{Kind: kind, Name: name, Was: was}); err != nil {
+		return err
+	}
+	return m.s.mark(ctx, gvr, m.it.Namespace, name, m.it.ID, map[string]any{field: true})
+}
+
+// project stops every service, addon and cron of the project that isn't
+// in the bin already, then marks the project.
+func (m *mover) project(ctx context.Context) error {
+	project, ns := m.it.Project, m.it.Namespace
+	svcs, err := m.s.Kube.ListKusoServicesByLabels(ctx, ns, map[string]string{kube.LabelProject: project})
+	if err != nil {
+		return fmt.Errorf("list services: %w", err)
+	}
+	for i := range svcs {
+		if svcs[i].Spec.Project != project || kube.InBin(svcs[i].Annotations) {
+			continue
+		}
+		if err := m.service(ctx, svcs[i].Name); err != nil {
+			return err
+		}
+	}
+	list, err := m.s.Kube.ListKusoAddonsLive(ctx, ns, map[string]string{kube.LabelProject: project})
+	if err != nil {
+		return fmt.Errorf("list addons: %w", err)
+	}
+	for i := range list {
+		if kube.InBin(list[i].Annotations) {
+			continue
+		}
+		if err := m.stop(ctx, kube.GVRAddons, KindAddon, list[i].Name, "stopped"); err != nil {
+			return err
+		}
+	}
+	crons, err := m.s.Kube.ListProjectCrons(ctx, ns, project)
+	if err != nil {
+		return fmt.Errorf("list crons: %w", err)
+	}
+	for i := range crons {
+		if crons[i].Spec.Project != project || kube.InBin(crons[i].Annotations) {
+			continue
+		}
+		if err := m.stop(ctx, kube.GVRCrons, kindCron, crons[i].Name, "suspend"); err != nil {
+			return err
+		}
+	}
+	if err := m.record(ctx, db.TrashChange{Kind: KindProject, Name: project}); err != nil {
+		return err
+	}
+	return m.s.mark(ctx, kube.GVRProjects, m.s.Namespace, project, m.it.ID, nil)
+}
+
+// mark sets the bin annotation (id, or nil to clear it) and spec fields.
+func (s *Service) mark(ctx context.Context, gvr schema.GroupVersionResource, ns, name string, id any, spec map[string]any) error {
+	patch := map[string]any{"metadata": map[string]any{"annotations": map[string]any{kube.AnnInBin: id}}}
+	if len(spec) > 0 {
+		patch["spec"] = spec
+	}
+	body, err := json.Marshal(patch)
+	if err != nil {
+		return err
+	}
+	_, err = s.Kube.Dynamic.Resource(gvr).Namespace(ns).Patch(ctx, name, types.MergePatchType, body, metav1.PatchOptions{})
+	return err
+}
+
+// Restore puts everything the item stopped back as it was and drops it
+// from the bin.
+func (s *Service) Restore(ctx context.Context, project, id string) (*db.TrashItem, error) {
+	it, err := s.Get(ctx, project, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.undo(ctx, it, it.Changes); err != nil {
+		return nil, err
+	}
+	if _, err := s.DB.DeleteTrashItem(ctx, it.ID); err != nil {
+		return nil, err
+	}
+	return it, nil
+}
+
+// undo reverses changes, last first. An object marked by another item, or
+// gone, is left alone.
+func (s *Service) undo(ctx context.Context, it *db.TrashItem, changes []db.TrashChange) error {
+	var errs []error
+	for i := len(changes) - 1; i >= 0; i-- {
+		c := changes[i]
+		var err error
+		switch c.Kind {
+		case KindProject:
+			err = s.unmark(ctx, kube.GVRProjects, s.Namespace, c.Name, it.ID, nil)
+		case KindService:
+			err = s.unmark(ctx, kube.GVRServices, it.Namespace, c.Name, it.ID, nil)
+			if err == nil && !c.Was {
+				err = s.Projects.StartService(ctx, it.Project, strings.TrimPrefix(c.Name, it.Project+"-"))
+			}
+		case KindEnvironment:
+			err = s.unmark(ctx, kube.GVREnvironments, it.Namespace, c.Name, it.ID, map[string]any{"stopped": c.Was})
+		case KindAddon:
+			err = s.unmark(ctx, kube.GVRAddons, it.Namespace, c.Name, it.ID, map[string]any{"stopped": c.Was})
+		case kindCron:
+			err = s.unmark(ctx, kube.GVRCrons, it.Namespace, c.Name, it.ID, map[string]any{"suspend": c.Was})
+		}
+		if err != nil && !apierrors.IsNotFound(err) && !errors.Is(err, projects.ErrNotFound) {
+			errs = append(errs, fmt.Errorf("%s %s: %w", c.Kind, c.Name, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (s *Service) unmark(ctx context.Context, gvr schema.GroupVersionResource, ns, name, id string, spec map[string]any) error {
+	u, err := s.Kube.Dynamic.Resource(gvr).Namespace(ns).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return err
+	}
+	if got := u.GetAnnotations()[kube.AnnInBin]; got != "" && got != id {
+		return nil
+	}
+	return s.mark(ctx, gvr, ns, name, nil, spec)
+}
+
+// Get returns project's bin item id.
+func (s *Service) Get(ctx context.Context, project, id string) (*db.TrashItem, error) {
+	it, err := s.DB.GetTrashItem(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && it.Project != project {
+		return nil, fmt.Errorf("%w: nothing in the bin of %s with id %s", ErrNotFound, project, id)
+	}
+	return it, err
+}
+
+// List lists project's bin, or every project's when "".
+func (s *Service) List(ctx context.Context, project string) ([]db.TrashItem, error) {
+	return s.DB.ListTrash(ctx, project)
+}
+
+// Purge deletes the item's object for good, the way the API deleted it
+// before the bin, and drops the item.
+func (s *Service) Purge(ctx context.Context, it *db.TrashItem) error {
+	var err error
+	switch it.Kind {
+	case KindService:
+		err = s.Projects.DeleteService(ctx, it.Project, it.Name)
+	case KindEnvironment:
+		err = s.Projects.DeleteEnvironment(ctx, it.Project, it.Name)
+	case KindAddon:
+		err = s.Addons.DeleteWith(ctx, it.Project, it.Name, addons.DeleteOptions{PurgeData: it.PurgeData})
+		if errors.Is(err, addons.ErrEnvRefresh) {
+			s.logger().Warn("trash: addon purged, env refresh failed", "project", it.Project, "addon", it.Name, "err", err)
+			err = nil
+		}
+	case KindProject:
+		err = s.Projects.DeleteWithOptions(ctx, it.Project, projects.DeleteProjectOptions{PurgeData: it.PurgeData})
+		if errors.Is(err, projects.ErrCleanupOrphans) {
+			s.logger().Warn("trash: project purged with leftovers", "project", it.Project, "err", err)
+			err = nil
+		}
+		if err == nil && s.ProjectPurged != nil {
+			err = s.ProjectPurged(ctx, it.Project)
+		}
+	}
+	if err != nil && !apierrors.IsNotFound(err) && !errors.Is(err, projects.ErrNotFound) && !errors.Is(err, addons.ErrNotFound) {
+		return err
+	}
+	_, derr := s.DB.DeleteTrashItem(ctx, it.ID)
+	return derr
+}
+
+// PurgeDue purges every item whose time is up; failures stay for the next
+// round with their error recorded.
+func (s *Service) PurgeDue(ctx context.Context) {
+	due, err := s.DB.DueTrash(ctx, s.clock())
+	if err != nil {
+		s.logger().Warn("trash: list due items", "err", err)
+		return
+	}
+	for i := range due {
+		it := &due[i]
+		if err := s.Purge(ctx, it); err != nil {
+			s.logger().Warn("trash: purge failed; retrying next round", "kind", it.Kind, "project", it.Project, "name", it.Name, "err", err)
+			_ = s.DB.SetTrashError(ctx, it.ID, err.Error())
+			if s.Event != nil {
+				s.Event(ctx, it, "trash.purge_failed", err.Error())
+			}
+			continue
+		}
+		if s.Event != nil {
+			s.Event(ctx, it, "trash.purge", fmt.Sprintf("purged %s %s of %s after %s in the recycle bin", it.Kind, it.Name, it.Project, s.Retention))
+		}
+	}
+}
+
+// PurgeInterval is how often Run looks for items whose time is up.
+const PurgeInterval = 5 * time.Minute
+
+// Run purges due items until ctx ends. Leader-only.
+func (s *Service) Run(ctx context.Context) {
+	t := time.NewTicker(PurgeInterval)
+	defer t.Stop()
+	for {
+		s.PurgeDue(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+func unstructuredBool(obj map[string]any, path ...string) (bool, bool, error) {
+	cur := obj
+	for i, p := range path {
+		v, ok := cur[p]
+		if !ok {
+			return false, false, nil
+		}
+		if i == len(path)-1 {
+			b, ok := v.(bool)
+			return b, ok, nil
+		}
+		if cur, ok = v.(map[string]any); !ok {
+			return false, false, nil
+		}
+	}
+	return false, false, nil
+}
+
+// ParseRetention reads KUSO_TRASH_RETENTION: a Go duration or a number of
+// days ("2d"); "" is DefaultRetention, "0" turns the bin off.
+func ParseRetention(v string) (time.Duration, error) {
+	v = strings.TrimSpace(v)
+	switch {
+	case v == "":
+		return DefaultRetention, nil
+	case v == "0":
+		return 0, nil
+	case strings.HasSuffix(v, "d"):
+		var days float64
+		if _, err := fmt.Sscanf(strings.TrimSuffix(v, "d"), "%g", &days); err != nil || days < 0 {
+			return 0, fmt.Errorf("KUSO_TRASH_RETENTION %q: want a duration such as 48h or 2d", v)
+		}
+		return time.Duration(days * float64(24*time.Hour)), nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d < 0 {
+		return 0, fmt.Errorf("KUSO_TRASH_RETENTION %q: want a duration such as 48h or 2d", v)
+	}
+	return d, nil
+}

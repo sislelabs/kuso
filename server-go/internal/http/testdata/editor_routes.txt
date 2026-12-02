@@ -23,6 +23,7 @@ DELETE /api/projects/{project}/services/{service}/vulns/ignores/{id}
 DELETE /api/projects/{project}/shared-secrets/{key}
 DELETE /api/projects/{project}/staged
 DELETE /api/projects/{project}/staged/{service}
+DELETE /api/projects/{project}/trash/{id}
 PATCH /api/projects/{project}
 PATCH /api/projects/{project}/addons/{addon}
 PATCH /api/projects/{project}/crons/{name}
@@ -82,6 +83,7 @@ POST /api/projects/{project}/services/{service}/vulns/scan
 POST /api/projects/{project}/services/{service}/wake
 POST /api/projects/{project}/start
 POST /api/projects/{project}/stop
+POST /api/projects/{project}/trash/{id}/restore
 PUT /api/projects/{project}/addons/{addon}/pitr
 PUT /api/projects/{project}/addons/{addon}/placement
 PUT /api/projects/{project}/notifications/mute

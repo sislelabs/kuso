@@ -223,7 +223,7 @@ metadata:
     {{- include "kusoaddon.labels" . | nindent 4 }}
 spec:
   serviceName: {{ $name }}
-  replicas: 3
+  replicas: {{ if .Values.stopped }}0{{ else }}3{{ end }}
   # OrderedReady (the default) so pod 0 is up + replicating before
   # 1 + 2 try to RESLAVEOF it. This matters on first boot; once
   # Sentinel is monitoring, pod restart order is irrelevant.
@@ -377,7 +377,7 @@ metadata:
   labels:
     {{- include "kusoaddon.labels" . | nindent 4 }}
 spec:
-  replicas: 3
+  replicas: {{ if .Values.stopped }}0{{ else }}3{{ end }}
   selector:
     matchLabels:
       {{- include "kusoaddon.selectorLabels" . | nindent 6 }}
@@ -521,7 +521,7 @@ metadata:
   labels:
     {{- include "kusoaddon.labels" . | nindent 4 }}
 spec:
-  replicas: 2
+  replicas: {{ if .Values.stopped }}0{{ else }}2{{ end }}
   selector:
     matchLabels:
       {{- include "kusoaddon.selectorLabels" . | nindent 6 }}

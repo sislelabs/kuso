@@ -197,6 +197,7 @@ func Execute() {
 	// when the env var is unset.
 	apiURL := resolveAPIURL()
 	api.Init(apiURL, tok)
+	api.ExtraQuery, api.OnDeferred = deferredQuery, printDeferred
 	version.ServerVersion = func() (string, error) {
 		if tok == "" {
 			return "", fmt.Errorf("not logged in; run 'kuso login'")

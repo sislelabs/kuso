@@ -23,6 +23,11 @@ import (
 //	qaeditor editor on qa only
 func personRig(t *testing.T) (*envScopeRig, *db.DB) {
 	t.Helper()
+	return personRigWith(t, nil)
+}
+
+func personRigWith(t *testing.T, with func(*Deps)) (*envScopeRig, *db.DB) {
+	t.Helper()
 	dsn := os.Getenv("KUSO_TEST_PG_DSN")
 	if dsn == "" {
 		t.Skip("KUSO_TEST_PG_DSN not set")
@@ -75,7 +80,7 @@ func personRig(t *testing.T) (*envScopeRig, *db.DB) {
 	if _, err := d.ExecContext(ctx, `UPDATE "ProjectGrant" SET environments = NULL WHERE "userId" = 'former'`); err != nil {
 		t.Fatal(err)
 	}
-	return newEnvScopeRigDB(t, d), d
+	return newEnvScopeRigWith(t, d, with), d
 }
 
 // editorsMayEditProduction sets the instance setting.

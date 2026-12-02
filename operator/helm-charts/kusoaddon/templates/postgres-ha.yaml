@@ -100,6 +100,9 @@ metadata:
     # VCT-spawned PVCs a StatefulSet never GCs and helm doesn't own). A
     # deliberate teardown goes through the PurgeData path, not helm uninstall.
     "helm.sh/resource-policy": keep
+    {{- if .Values.stopped }}
+    cnpg.io/hibernation: "on"
+    {{- end }}
 spec:
   imageName: {{ include "kusoaddon.image" (list $ (printf "ghcr.io/cloudnative-pg/postgresql:%s" $version)) }}
   instances: 3
@@ -229,7 +232,7 @@ metadata:
 spec:
   cluster:
     name: {{ $name }}
-  instances: 1
+  instances: {{ if .Values.stopped }}0{{ else }}1{{ end }}
   type: rw
   pgbouncer:
     poolMode: transaction

@@ -1,0 +1,154 @@
+package http
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+
+	"kuso/server/internal/db"
+	"kuso/server/internal/kube"
+)
+
+func (g *envScopeRig) port(t *testing.T, cr string) int64 {
+	t.Helper()
+	u, err := g.dyn.Resource(kube.GVRServices).Namespace("kuso").Get(t.Context(), cr, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec, _ := u.Object["spec"].(map[string]any)
+	switch p := spec["port"].(type) {
+	case int64:
+		return p
+	case float64:
+		return int64(p)
+	}
+	return 0
+}
+
+func propose(t *testing.T, g *envScopeRig, tok, method, path, body string) db.ChangeRequest {
+	t.Helper()
+	w := call(g.r, tok, method, path, body)
+	var out struct {
+		ChangeRequest db.ChangeRequest `json:"changeRequest"`
+	}
+	if w.Code != http.StatusAccepted || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.ChangeRequest.ID == "" {
+		t.Fatalf("%s %s: %d %s, want a change request", method, path, w.Code, w.Body)
+	}
+	if wr := g.writes(); len(wr) > 0 {
+		t.Fatalf("proposing changed the cluster: %v", wr)
+	}
+	return out.ChangeRequest
+}
+
+func crStatus(t *testing.T, d *db.DB, id string) string {
+	t.Helper()
+	var s string
+	if err := d.QueryRowContext(t.Context(), `SELECT status FROM "ChangeRequest" WHERE id = $1`, id).Scan(&s); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// TestChangeRequestFlow: an editor's refused production change becomes a
+// request only when asked for, never with a secret in it, and is applied
+// as the approving admin, unless what it changes moved since.
+func TestChangeRequestFlow(t *testing.T) {
+	g, d, _ := binRig(t)
+	editor, admin, viewer := g.session(t, "editor", nil), g.session(t, "padmin", nil), g.session(t, "viewer", nil)
+	g.writes()
+
+	if w := call(g.r, editor, http.MethodPatch, "/api/projects/alpha/services/web", `{"port":9090}`); w.Code != http.StatusForbidden {
+		t.Fatalf("editor PATCH of production without propose: %d %s", w.Code, w.Body)
+	}
+	cr := propose(t, g, editor, http.MethodPatch, "/api/projects/alpha/services/web?propose=1&proposeReason=new+port", `{"port":9090}`)
+	if cr.Status != db.ChangePending || cr.Reason != "new port" || cr.Summary != "change the settings of web" || cr.RequestedBy != "editor" {
+		t.Errorf("request: %+v", cr)
+	}
+
+	// A secret value is never stored.
+	w := call(g.r, editor, http.MethodPost, "/api/projects/alpha/services/web/changes?propose=1", `{"envSet":[{"name":"K","value":"hunter2-canary"}]}`)
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), `"proposable":false`) {
+		t.Errorf("proposal with a secret value: %d %s", w.Code, w.Body)
+	}
+	var n int
+	if err := d.QueryRowContext(t.Context(), `SELECT count(*) FROM "ChangeRequest" WHERE body LIKE '%hunter2%'`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("a secret value was stored: %d rows, %v", n, err)
+	}
+
+	// The write judge refuses this one while the handler writes: what
+	// landed before it makes a replay a different change.
+	w = call(g.r, editor, http.MethodPost, "/api/projects/alpha/services/web-staging/changes?propose=1",
+		`{"envSet":[{"name":"BASE","value":"${{ db.PROD_URL }}"}]}`)
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), `"proposable":false`) {
+		t.Errorf("proposal refused midway: %d %s", w.Code, w.Body)
+	}
+	g.writes()
+
+	list := func(tok, q string) string {
+		return call(g.r, tok, http.MethodGet, "/api/change-requests"+q, "").Body.String()
+	}
+	if !strings.Contains(list(admin, ""), cr.ID) || !strings.Contains(list(editor, "?mine=1"), cr.ID) {
+		t.Errorf("request missing from the lists of its admin or its requester")
+	}
+	if strings.Contains(list(viewer, ""), cr.ID) {
+		t.Errorf("a viewer sees the request")
+	}
+	if w := call(g.r, editor, http.MethodPost, "/api/change-requests/"+cr.ID+"/approve", ""); w.Code != http.StatusForbidden {
+		t.Errorf("editor approved: %d %s", w.Code, w.Body)
+	}
+	if w := call(g.r, admin, http.MethodPost, "/api/change-requests/"+cr.ID+"/approve", `{"note":"ok"}`); w.Code != http.StatusOK {
+		t.Fatalf("approve: %d %s", w.Code, w.Body)
+	}
+	if got := g.port(t, "alpha-web"); got != 9090 {
+		t.Errorf("port after approval: %d", got)
+	}
+	if s := crStatus(t, d, cr.ID); s != db.ChangeApplied {
+		t.Errorf("status after approval: %s", s)
+	}
+	if w := call(g.r, admin, http.MethodPost, "/api/change-requests/"+cr.ID+"/approve", ""); w.Code != http.StatusConflict {
+		t.Errorf("second approval: %d %s", w.Code, w.Body)
+	}
+
+	// web changed after this request: it is stale, and nothing is applied.
+	g.writes()
+	old := propose(t, g, editor, http.MethodPatch, "/api/projects/alpha/services/web?propose=1", `{"port":7070}`)
+	if _, err := g.dyn.Resource(kube.GVRServices).Namespace("kuso").Patch(t.Context(), "alpha-web", types.MergePatchType, []byte(`{"metadata":{"generation":9}}`), metav1.PatchOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	w = call(g.r, admin, http.MethodPost, "/api/change-requests/"+old.ID+"/approve", "")
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"stale"`) {
+		t.Errorf("stale approval: %d %s", w.Code, w.Body)
+	}
+	if got := g.port(t, "alpha-web"); got != 9090 || crStatus(t, d, old.ID) != db.ChangeStale {
+		t.Errorf("stale request applied: port %d, status %s", got, crStatus(t, d, old.ID))
+	}
+
+	// Rejected by an admin, withdrawn by its requester, expired by time.
+	g.writes()
+	rej := propose(t, g, editor, http.MethodPost, "/api/projects/alpha/services/web/stop?propose=1", "")
+	wd := propose(t, g, editor, http.MethodPost, "/api/projects/alpha/services/web/stop?propose=1", "")
+	exp := propose(t, g, editor, http.MethodPost, "/api/projects/alpha/services/web/stop?propose=1", "")
+	if w := call(g.r, admin, http.MethodPost, "/api/change-requests/"+rej.ID+"/reject", `{"note":"no"}`); w.Code != http.StatusOK || crStatus(t, d, rej.ID) != db.ChangeRejected {
+		t.Errorf("reject: %d %s", w.Code, w.Body)
+	}
+	if w := call(g.r, editor, http.MethodPost, "/api/change-requests/"+wd.ID+"/reject", ""); w.Code != http.StatusOK || crStatus(t, d, wd.ID) != db.ChangeWithdrawn {
+		t.Errorf("withdraw: %d %s", w.Code, w.Body)
+	}
+	if _, err := d.ExecContext(t.Context(), `UPDATE "ChangeRequest" SET "expiresAt" = $1 WHERE id = $2`, time.Now().Add(-time.Minute), exp.ID); err != nil {
+		t.Fatal(err)
+	}
+	if w := call(g.r, admin, http.MethodPost, "/api/change-requests/"+exp.ID+"/approve", ""); w.Code != http.StatusConflict {
+		t.Errorf("approve of an expired request: %d %s", w.Code, w.Body)
+	}
+	if s := crStatus(t, d, exp.ID); s != db.ChangeExpired {
+		t.Errorf("expired request: %s", s)
+	}
+	if got := g.cr(t, kube.GVRServices, "alpha-web"); got.stopped {
+		t.Errorf("a rejected, withdrawn or expired stop was applied")
+	}
+}

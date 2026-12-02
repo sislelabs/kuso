@@ -288,6 +288,16 @@ var envRoutes = map[string]EnvRule{
 	"DELETE /api/projects/{project}/staged":           EnvRefused,
 	"PUT /api/projects/{project}/staged/{service}":    EnvRefused,
 	"DELETE /api/projects/{project}/staged/{service}": EnvRefused,
+	"GET /api/projects/{project}/trash":               EnvRefused,
+	"POST /api/projects/{project}/trash/{id}/restore": EnvRefused,
+	"DELETE /api/projects/{project}/trash/{id}":       EnvRefused,
+	"GET /api/trash": EnvRefused,
+	// Lists only the caller's own requests to such a token: deciding
+	// needs a role that may change production.
+	"GET /api/change-requests":               EnvMetadata,
+	"GET /api/change-requests/{id}":          EnvMetadata,
+	"POST /api/change-requests/{id}/approve": EnvRefused,
+	"POST /api/change-requests/{id}/reject":  EnvRefused,
 }
 
 // EnvRuleOf is the rule of "METHOD pattern".

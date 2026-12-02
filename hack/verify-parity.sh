@@ -80,6 +80,7 @@ declare -A alias_map=(
   ["docs"]="status"
   ["spec"]="apply"
   ["fixes"]="fix"
+  ["change-requests"]="request"
 )
 
 # --- 4. report ----------------------------------------------------
@@ -139,6 +140,8 @@ verb_specs=(
   "addon|add"
   "cron|add delete"
   "domain|add remove"
+  "trash|list restore purge"
+  "request|list show approve reject"
 )
 
 cli_use_words="$(

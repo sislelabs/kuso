@@ -17,6 +17,7 @@ DELETE /api/projects/{project}/services/{service}/envs/{env}/password
 DELETE /api/projects/{project}/services/{service}/errors/{fingerprint}/resolve
 DELETE /api/projects/{project}/services/{service}/secrets/{key}
 DELETE /api/projects/{project}/services/{service}/vulns/ignores/{id}
+DELETE /api/projects/{project}/trash/{id}
 PATCH /api/projects/{project}/addons/{addon}
 PATCH /api/projects/{project}/env-groups/{name}/services/{service}/branch
 POST /api/projects/{project}/addons/{addon}/backups/drill
@@ -63,6 +64,7 @@ POST /api/projects/{project}/services/{service}/volumes/{volume}/backups/run
 POST /api/projects/{project}/services/{service}/vulns/ignores
 POST /api/projects/{project}/services/{service}/vulns/scan
 POST /api/projects/{project}/services/{service}/wake
+POST /api/projects/{project}/trash/{id}/restore
 PUT /api/projects/{project}/addons/{addon}/pitr
 PUT /api/projects/{project}/addons/{addon}/placement
 PUT /api/projects/{project}/services/{service}/env-vars/{name}

@@ -1,0 +1,679 @@
+package handlers
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+
+	"kuso/server/internal/addons"
+	"kuso/server/internal/audit"
+	"kuso/server/internal/auth"
+	"kuso/server/internal/db"
+	"kuso/server/internal/kube"
+	"kuso/server/internal/notify"
+)
+
+// A change request is a change the production rule refused, kept for a
+// project admin. The caller asks for one with ?propose=1 (and an optional
+// ?proposeReason=); approving replays the request as the approver, so
+// every check runs again.
+
+// ChangeRequestTTL is how long a request waits for a decision.
+const ChangeRequestTTL = 7 * 24 * time.Hour
+
+// RefusedMidwayHeader marks a 403 the write judge gave while the handler
+// was already writing.
+const RefusedMidwayHeader = "X-Kuso-Refused-Midway"
+
+// proposable are the routes whose refused changes may become requests,
+// with what each does ({param} is the URL parameter). Anything else is
+// refused as before, with the reason.
+var proposable = func() map[string]string {
+	const (
+		p     = "/api/projects/{project}"
+		svc   = p + "/services/{service}"
+		env   = svc + "/envs/{env}"
+		addon = p + "/addons/{addon}"
+	)
+	return map[string]string{
+		"PATCH " + p:                         "change the settings of project {project}",
+		"DELETE " + p:                        "delete project {project}",
+		"POST " + p + "/services":            "add a service to {project}",
+		"POST " + p + "/addons":              "add an addon to {project}",
+		"DELETE " + p + "/envs/{env}":        "delete environment {env}",
+		"POST " + p + "/trash/{id}/restore":  "restore {id} from the recycle bin",
+		"PATCH " + svc:                       "change the settings of {service}",
+		"DELETE " + svc:                      "delete service {service}",
+		"POST " + svc + "/changes":           "change variables and settings of {service}",
+		"PUT " + svc + "/env-vars/{name}":    "set variable {name} on {service}",
+		"DELETE " + svc + "/env-vars/{name}": "remove variable {name} from {service}",
+		"DELETE " + svc + "/secrets/{key}":   "remove secret {key} from {service}",
+		"POST " + svc + "/domains":           "add a domain to {service}",
+		"DELETE " + svc + "/domains/{host}":  "remove domain {host} from {service}",
+		"PUT " + svc + "/subscribed-addons":  "change which addons {service} uses",
+		"PUT " + svc + "/shared-env-keys":    "change which shared variables {service} uses",
+		"POST " + svc + "/stop":              "stop {service}",
+		"POST " + svc + "/start":             "start {service}",
+		"PUT " + env + "/env-vars/{name}":    "set variable {name} on {service} in {env}",
+		"DELETE " + env + "/env-vars/{name}": "remove variable {name} from {service} in {env}",
+		"POST " + env + "/domains":           "add a domain to {service} in {env}",
+		"PUT " + env + "/domains":            "set the domains of {service} in {env}",
+		"DELETE " + env + "/domains/{host}":  "remove domain {host} from {service} in {env}",
+		"PUT " + env + "/maintenance":        "turn the maintenance page of {service} in {env} on or off",
+		"PUT " + env + "/ip-allowlist":       "limit who can reach {service} in {env}",
+		"DELETE " + env + "/ip-allowlist":    "let anyone reach {service} in {env}",
+		"DELETE " + env + "/password":        "remove the password of {service} in {env}",
+		"PATCH " + addon:                     "change addon {addon}",
+		"DELETE " + addon:                    "delete addon {addon}",
+		"PUT " + addon + "/placement":        "move addon {addon} to other servers",
+		"POST " + addon + "/restart":         "restart addon {addon}",
+		"POST " + addon + "/backups/run":     "back up addon {addon} now",
+	}
+}()
+
+// ProposableRoutes returns a copy of the routes a request can be made for.
+func ProposableRoutes() map[string]string {
+	out := make(map[string]string, len(proposable))
+	for k, v := range proposable {
+		out[k] = v
+	}
+	return out
+}
+
+// secretKeys are body fields whose values are secrets: substrings of the
+// lowercased key, and whole keys.
+var (
+	secretKeyParts = []string{"password", "token", "credential", "apikey", "accesskey", "privatekey", "dsn", "buildargs", "buildenv"}
+	secretKeys     = map[string]bool{"value": true, "values": true, "secret": true, "secrets": true, "secretvalue": true, "files": true, "content": true, "set": true}
+	varRef         = regexp.MustCompile(`^\$\{\{\s*[A-Za-z0-9_.\-]+\s*\}\}$`)
+)
+
+// secretIn names a field of the JSON body that holds a secret value, or
+// returns "". A variable value counts as one: kuso keeps them as secrets.
+// A reference (${{ addon.KEY }}) is not a value. A body that isn't JSON
+// can't be checked, so it counts as one too.
+func secretIn(body []byte) string {
+	if len(bytes.TrimSpace(body)) == 0 {
+		return ""
+	}
+	var v any
+	if err := json.Unmarshal(body, &v); err != nil {
+		return "the body"
+	}
+	return secretWalk("", v)
+}
+
+func secretWalk(path string, v any) string {
+	switch t := v.(type) {
+	case map[string]any:
+		for k, sub := range t {
+			p := strings.TrimPrefix(path+"."+k, ".")
+			if isSecretKey(k) && !emptyOrRef(sub) {
+				return p
+			}
+			if got := secretWalk(p, sub); got != "" {
+				return got
+			}
+		}
+	case []any:
+		for i, sub := range t {
+			if got := secretWalk(fmt.Sprintf("%s[%d]", path, i), sub); got != "" {
+				return got
+			}
+		}
+	case string:
+		if u, err := url.Parse(t); err == nil && u.User != nil {
+			if _, ok := u.User.Password(); ok {
+				return path
+			}
+		}
+	}
+	return ""
+}
+
+func isSecretKey(k string) bool {
+	k = strings.ToLower(strings.NewReplacer("_", "", "-", "").Replace(k))
+	if secretKeys[k] {
+		return true
+	}
+	for _, p := range secretKeyParts {
+		if strings.Contains(k, p) {
+			return true
+		}
+	}
+	return false
+}
+
+func emptyOrRef(v any) bool {
+	switch t := v.(type) {
+	case nil:
+		return true
+	case string:
+		return t == "" || varRef.MatchString(strings.TrimSpace(t))
+	case bool:
+		return !t
+	case map[string]any:
+		return len(t) == 0
+	case []any:
+		return len(t) == 0
+	}
+	return false
+}
+
+// whyNotProposable says why a refused request can't become a change
+// request, or "" when it can.
+func whyNotProposable(route string, body []byte) string {
+	if _, ok := proposable[route]; !ok {
+		return "this kind of change can't be proposed; ask a project admin to make it"
+	}
+	if f := secretIn(body); f != "" {
+		return fmt.Sprintf("%s holds a secret value, and a change request never stores one; ask a project admin to set it, or propose a reference such as ${{ addon.KEY }}", f)
+	}
+	return ""
+}
+
+func describeChange(route string, params map[string]string) string {
+	out := proposable[route]
+	for k, v := range params {
+		out = strings.ReplaceAll(out, "{"+k+"}", v)
+	}
+	return out
+}
+
+// ChangeRequests is the change request store and its HTTP surface.
+type ChangeRequests struct {
+	DB        *db.DB
+	Kube      *kube.Client
+	Namespace string
+	Audit     *audit.Service
+	Notify    *notify.Dispatcher
+	Logger    *slog.Logger
+	// Replay serves an approved request; the API's own router.
+	Replay http.Handler
+}
+
+// Propose turns an opted-in request the production rule refuses into a
+// change request. Runs after authentication, outside the production gate.
+func (c *ChangeRequests) Propose(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions || !truthy(q.Get("propose")) || c.DB == nil {
+			next.ServeHTTP(w, r)
+			return
+		}
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			writeErr(w, http.StatusRequestEntityTooLarge, "read body: "+err.Error())
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		reason := strings.TrimSpace(q.Get("proposeReason"))
+		q.Del("propose")
+		q.Del("proposeReason")
+		r.URL.RawQuery = q.Encode()
+		pw := &proposeWriter{ResponseWriter: w}
+		next.ServeHTTP(pw, r)
+		if !pw.held {
+			return
+		}
+		var refusal struct {
+			Error string `json:"error"`
+			Code  string `json:"code"`
+		}
+		_ = json.Unmarshal(pw.buf.Bytes(), &refusal)
+		rc := chi.RouteContext(r.Context())
+		if refusal.Code != ProductionAccessCode || rc == nil {
+			pw.release()
+			return
+		}
+		route := r.Method + " " + rc.RoutePattern()
+		why := whyNotProposable(route, body)
+		if pw.Header().Get(RefusedMidwayHeader) != "" {
+			// Writes before the refused one may have landed: a replay
+			// would not be the change that was asked for.
+			why = "it was refused while being applied, and part of it may have been made; ask a project admin to make it"
+		}
+		pw.Header().Del(RefusedMidwayHeader)
+		if why != "" {
+			pw.Header().Del("Content-Length")
+			writeErrExtra(w, http.StatusForbidden, refusal.Error+". It can't be sent for approval: "+why, ProductionAccessCode, map[string]any{"proposable": false})
+			return
+		}
+		params := map[string]string{}
+		for i, k := range rc.URLParams.Keys {
+			params[k] = rc.URLParams.Values[i]
+		}
+		claims, _ := auth.ClaimsFromContext(r.Context())
+		cr := &db.ChangeRequest{
+			Project: params["project"], Method: r.Method, Path: r.URL.Path, Query: r.URL.RawQuery, Route: route,
+			Body: string(body), Summary: describeChange(route, params), Reason: reason,
+			Targets:     c.targets(r.Context(), params),
+			RequestedBy: claims.UserID, RequesterName: callerName(claims),
+			ExpiresAt: time.Now().UTC().Add(ChangeRequestTTL),
+		}
+		if len(cr.Reason) > 500 {
+			cr.Reason = cr.Reason[:500]
+		}
+		ctx := context.WithoutCancel(r.Context())
+		if err := c.DB.InsertChangeRequest(ctx, cr); err != nil {
+			pw.Header().Del("Content-Length")
+			writeErr(w, http.StatusInternalServerError, "record the change request: "+err.Error())
+			return
+		}
+		c.log(ctx, cr, "change_request.create", "info", fmt.Sprintf("%s asked to %s", cr.RequesterName, cr.Summary))
+		c.emit(cr, "Change request: "+cr.Summary, fmt.Sprintf("%s asks a project admin of %s to %s. Approve it with: kuso request approve %s", cr.RequesterName, cr.Project, cr.Summary, cr.ID))
+		pw.Header().Del("Content-Length")
+		writeJSON(w, http.StatusAccepted, map[string]any{
+			"changeRequest": cr,
+			"message":       fmt.Sprintf("Production needs a project admin, so this is now change request %s for the admins of %s. See it with: kuso request show %s", cr.ID, cr.Project, cr.ID),
+		})
+	})
+}
+
+func truthy(v string) bool { return v == "1" || v == "true" || v == "yes" }
+
+func callerName(c *auth.Claims) string {
+	if c == nil {
+		return ""
+	}
+	if c.Username != "" {
+		return c.Username
+	}
+	return c.UserID
+}
+
+// proposeWriter holds back a 403, which may become a change request, and
+// passes everything else straight through.
+type proposeWriter struct {
+	http.ResponseWriter
+	held, wrote bool
+	code        int
+	buf         bytes.Buffer
+}
+
+func (p *proposeWriter) Unwrap() http.ResponseWriter { return p.ResponseWriter }
+
+func (p *proposeWriter) WriteHeader(code int) {
+	if p.wrote {
+		return
+	}
+	if code < http.StatusOK {
+		p.ResponseWriter.WriteHeader(code)
+		return
+	}
+	p.wrote, p.code = true, code
+	if code == http.StatusForbidden {
+		p.held = true
+		return
+	}
+	p.ResponseWriter.WriteHeader(code)
+}
+
+func (p *proposeWriter) Write(b []byte) (int, error) {
+	if !p.wrote {
+		p.WriteHeader(http.StatusOK)
+	}
+	if p.held {
+		return p.buf.Write(b)
+	}
+	return p.ResponseWriter.Write(b)
+}
+
+func (p *proposeWriter) Flush() {
+	if f, ok := p.ResponseWriter.(http.Flusher); ok && !p.held {
+		f.Flush()
+	}
+}
+
+func (p *proposeWriter) release() {
+	p.ResponseWriter.WriteHeader(p.code)
+	_, _ = p.ResponseWriter.Write(p.buf.Bytes())
+}
+
+// targets is what the change acts on, as it is now: the addon, the
+// environment, the service or the project, whichever the path names most
+// narrowly. A later change to it makes the request stale.
+func (c *ChangeRequests) targets(ctx context.Context, params map[string]string) []db.ChangeTarget {
+	project := params["project"]
+	if c.Kube == nil || project == "" {
+		return []db.ChangeTarget{}
+	}
+	ns := projectNamespace(ctx, c.Kube, c.Namespace, project)
+	var kind, name string
+	var gvr schema.GroupVersionResource
+	switch {
+	case params["addon"] != "":
+		kind, name, gvr = "addon", addons.CRName(project, params["addon"]), kube.GVRAddons
+	case params["service"] != "" && params["env"] != "":
+		kind, gvr = "environment", kube.GVREnvironments
+		if e, err := c.Kube.ResolveServiceEnv(ctx, ns, project, params["service"], params["env"]); err == nil {
+			name = e.Name
+		} else {
+			name = kube.ServiceFQN(project, params["service"]) + "-" + params["env"]
+		}
+	case params["service"] != "":
+		kind, name, gvr = "service", kube.ServiceFQN(project, params["service"]), kube.GVRServices
+	case params["env"] != "":
+		kind, name, gvr = "environment", params["env"], kube.GVREnvironments
+	default:
+		kind, name, gvr, ns = "project", project, kube.GVRProjects, c.Namespace
+	}
+	return []db.ChangeTarget{{Kind: kind, Name: name, Generation: c.generation(ctx, gvr, ns, name)}}
+}
+
+func (c *ChangeRequests) generation(ctx context.Context, gvr schema.GroupVersionResource, ns, name string) int64 {
+	if ns == "" {
+		ns = c.Namespace
+	}
+	u, err := c.Kube.Dynamic.Resource(gvr).Namespace(ns).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return 0
+	}
+	// A CR without a status subresource bumps nothing on its own; the
+	// annotations count too (the recycle bin marks objects there).
+	g := u.GetGeneration()
+	if g == 0 {
+		g = 1
+	}
+	if kube.InBin(u.GetAnnotations()) {
+		g = -g
+	}
+	return g
+}
+
+// stale names the target that changed since the request was made.
+func (c *ChangeRequests) stale(ctx context.Context, cr *db.ChangeRequest) string {
+	params := map[string]string{"project": cr.Project}
+	rctx := chi.NewRouteContext()
+	if c.Replay != nil {
+		if rt, ok := c.Replay.(chi.Routes); ok && rt.Match(rctx, cr.Method, cr.Path) {
+			for i, k := range rctx.URLParams.Keys {
+				params[k] = rctx.URLParams.Values[i]
+			}
+		}
+	}
+	now := c.targets(ctx, params)
+	for i, t := range cr.Targets {
+		if i >= len(now) || now[i] != t {
+			return t.Kind + " " + t.Name
+		}
+	}
+	return ""
+}
+
+func (c *ChangeRequests) log(ctx context.Context, cr *db.ChangeRequest, action, sev, msg string) {
+	if c.Audit == nil {
+		return
+	}
+	c.Audit.Log(ctx, audit.Entry{User: auditUser(ctx), Severity: sev, Action: action, Pipeline: cr.Project, Resource: "changerequest", Message: msg + " (" + cr.ID + ")"})
+}
+
+func (c *ChangeRequests) emit(cr *db.ChangeRequest, title, desc string) {
+	if c.Notify == nil {
+		return
+	}
+	c.Notify.Emit(notify.Event{
+		Type: notify.EventChangeRequest, Timestamp: time.Now().UTC(), Project: cr.Project, Title: title, Description: desc,
+		Severity: "info", URL: "/requests?id=" + cr.ID,
+		Extra: map[string]string{"changeRequest": cr.ID, "status": cr.Status, "requestedBy": cr.RequesterName},
+	})
+}
+
+// Mount registers the change request routes.
+func (c *ChangeRequests) Mount(r chi.Router) {
+	r.Get("/api/change-requests", c.List)
+	r.Get("/api/change-requests/{id}", c.Get)
+	r.Post("/api/change-requests/{id}/approve", c.Approve)
+	r.Post("/api/change-requests/{id}/reject", c.Reject)
+}
+
+// List shows the requests the caller made and those of the projects they
+// administer (?project=, ?status=, ?mine=1).
+func (c *ChangeRequests) List(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	claims, ok := auth.ClaimsFromContext(ctx)
+	if !ok {
+		writeErr(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	q := r.URL.Query()
+	f := db.ChangeFilter{Status: q.Get("status"), RequestedBy: claims.UserID}
+	if !truthy(q.Get("mine")) {
+		f.Projects = c.adminProjects(ctx, q.Get("project"))
+	}
+	out, err := c.DB.ListChangeRequests(ctx, f)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "list change requests: "+err.Error())
+		return
+	}
+	if p := q.Get("project"); p != "" {
+		kept := out[:0]
+		for _, cr := range out {
+			if cr.Project == p {
+				kept = append(kept, cr)
+			}
+		}
+		out = kept
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// adminProjects are the projects whose requests the caller decides.
+func (c *ChangeRequests) adminProjects(ctx context.Context, only string) []string {
+	var names []string
+	if only != "" {
+		names = []string{only}
+	} else if c.Kube != nil {
+		ps, err := c.Kube.ListKusoProjects(ctx, c.Namespace)
+		if err != nil {
+			return nil
+		}
+		for _, p := range ps {
+			names = append(names, p.Name)
+		}
+	}
+	out := []string{}
+	for _, p := range names {
+		if mayDecide(ctx, c.DB, p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// mayDecide: a project admin who may change production.
+func mayDecide(ctx context.Context, d *db.DB, project string) bool {
+	claims, ok := auth.ClaimsFromContext(ctx)
+	return ok && callerRoleIn(ctx, d, project) == db.ProjectRoleAdmin && claims.MayChangeProduction(ctx, project)
+}
+
+func (c *ChangeRequests) load(w http.ResponseWriter, r *http.Request) (*db.ChangeRequest, bool) {
+	ctx := r.Context()
+	cr, err := c.DB.GetChangeRequest(ctx, chi.URLParam(r, "id"))
+	if errors.Is(err, sql.ErrNoRows) {
+		writeErr(w, http.StatusNotFound, "no such change request")
+		return nil, false
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return nil, false
+	}
+	claims, _ := auth.ClaimsFromContext(ctx)
+	if claims == nil || cr.RequestedBy != claims.UserID && callerRoleIn(ctx, c.DB, cr.Project) == "" {
+		writeErr(w, http.StatusNotFound, "no such change request")
+		return nil, false
+	}
+	return cr, true
+}
+
+// Get shows one request, with whether its target changed since.
+func (c *ChangeRequests) Get(w http.ResponseWriter, r *http.Request) {
+	cr, ok := c.load(w, r)
+	if !ok {
+		return
+	}
+	out := map[string]any{"changeRequest": cr}
+	if cr.Status == db.ChangePending {
+		if s := c.stale(r.Context(), cr); s != "" {
+			out["staleBecause"] = s + " changed since the request was made"
+		}
+		out["mayDecide"] = mayDecide(r.Context(), c.DB, cr.Project)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+type decision struct {
+	Note string `json:"note"`
+}
+
+func readDecision(r *http.Request) decision {
+	var d decision
+	_ = json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&d)
+	d.Note = strings.TrimSpace(d.Note)
+	return d
+}
+
+// Reject turns a request down; its requester may withdraw it the same way.
+func (c *ChangeRequests) Reject(w http.ResponseWriter, r *http.Request) {
+	cr, ok := c.load(w, r)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	claims, _ := auth.ClaimsFromContext(ctx)
+	status := db.ChangeRejected
+	switch {
+	case mayDecide(ctx, c.DB, cr.Project):
+	case cr.RequestedBy == claims.UserID:
+		status = db.ChangeWithdrawn
+	default:
+		writeErr(w, http.StatusForbidden, "forbidden: deciding a change request needs the project admin role of "+cr.Project)
+		return
+	}
+	d := readDecision(r)
+	if err := c.DB.ClaimChangeRequest(ctx, cr.ID, status, claims.UserID, callerName(claims), d.Note); err != nil {
+		c.decideFail(w, err)
+		return
+	}
+	cr, _ = c.DB.GetChangeRequest(ctx, cr.ID)
+	c.log(ctx, cr, "change_request."+status, "info", fmt.Sprintf("%s %s the request of %s to %s", callerName(claims), status, cr.RequesterName, cr.Summary))
+	c.emit(cr, "Change request "+status+": "+cr.Summary, fmt.Sprintf("%s %s it. %s", callerName(claims), status, d.Note))
+	writeJSON(w, http.StatusOK, map[string]any{"changeRequest": cr})
+}
+
+func (c *ChangeRequests) decideFail(w http.ResponseWriter, err error) {
+	if errors.Is(err, db.ErrChangeDecided) {
+		writeErr(w, http.StatusConflict, err.Error())
+		return
+	}
+	writeErr(w, http.StatusInternalServerError, err.Error())
+}
+
+// Approve replays the request as the caller, who must be a project admin
+// that may change production, unless its target changed since.
+func (c *ChangeRequests) Approve(w http.ResponseWriter, r *http.Request) {
+	cr, ok := c.load(w, r)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	claims, _ := auth.ClaimsFromContext(ctx)
+	if !mayDecide(ctx, c.DB, cr.Project) {
+		writeErr(w, http.StatusForbidden, "forbidden: approving a change request needs the project admin role of "+cr.Project)
+		return
+	}
+	if cr.Status != db.ChangePending {
+		writeErr(w, http.StatusConflict, fmt.Sprintf("this change request is %s", cr.Status))
+		return
+	}
+	d := readDecision(r)
+	if s := c.stale(ctx, cr); s != "" {
+		if err := c.DB.ClaimChangeRequest(ctx, cr.ID, db.ChangeStale, claims.UserID, callerName(claims), d.Note); err != nil {
+			c.decideFail(w, err)
+			return
+		}
+		cr, _ = c.DB.GetChangeRequest(ctx, cr.ID)
+		c.emit(cr, "Change request out of date: "+cr.Summary, s+" changed after the request was made; it needs a new one.")
+		writeErrCode(w, http.StatusConflict, fmt.Sprintf("%s changed after the request was made, so it was not applied; ask for a new one", s), "stale")
+		return
+	}
+	if c.Replay == nil {
+		writeErr(w, http.StatusServiceUnavailable, "change requests can't be applied on this server")
+		return
+	}
+	if err := c.DB.ClaimChangeRequest(ctx, cr.ID, db.ChangeApplying, claims.UserID, callerName(claims), d.Note); err != nil {
+		c.decideFail(w, err)
+		return
+	}
+	status, msg := c.replay(r, cr)
+	final := db.ChangeApplied
+	if status >= 300 {
+		final = db.ChangeFailed
+	}
+	bg := context.WithoutCancel(ctx)
+	if err := c.DB.FinishChangeRequest(bg, cr.ID, final, status, msg); err != nil {
+		writeErr(w, http.StatusInternalServerError, "applied, but recording that failed: "+err.Error())
+		return
+	}
+	cr, _ = c.DB.GetChangeRequest(bg, cr.ID)
+	sev := "warn"
+	if final == db.ChangeFailed {
+		sev = "error"
+	}
+	c.log(bg, cr, "change_request."+final, sev, fmt.Sprintf("%s approved the request of %s to %s: %d %s", callerName(claims), cr.RequesterName, cr.Summary, status, msg))
+	c.emit(cr, "Change request "+final+": "+cr.Summary, fmt.Sprintf("%s approved the request of %s; the result was %d %s", callerName(claims), cr.RequesterName, status, msg))
+	code := http.StatusOK
+	if final == db.ChangeFailed {
+		code = http.StatusUnprocessableEntity
+	}
+	writeJSON(w, code, map[string]any{"changeRequest": cr})
+}
+
+// replay sends the stored request through the API as the approver: with
+// the approver's own credentials, through every middleware and check.
+func (c *ChangeRequests) replay(r *http.Request, cr *db.ChangeRequest) (int, string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	target := cr.Path
+	if cr.Query != "" {
+		target += "?" + cr.Query
+	}
+	req, err := http.NewRequestWithContext(ctx, cr.Method, target, strings.NewReader(cr.Body))
+	if err != nil {
+		return http.StatusInternalServerError, err.Error()
+	}
+	req.Header = r.Header.Clone()
+	req.Header.Del("Content-Length")
+	req.Header.Del("Accept-Encoding")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Kuso-Change-Request", cr.ID)
+	req.RemoteAddr, req.Host = r.RemoteAddr, r.Host
+	rec := httptest.NewRecorder()
+	c.Replay.ServeHTTP(rec, req)
+	var env struct {
+		Error string `json:"error"`
+	}
+	if rec.Code >= 300 {
+		_ = json.Unmarshal(rec.Body.Bytes(), &env)
+		if env.Error == "" {
+			env.Error = http.StatusText(rec.Code)
+		}
+		return rec.Code, env.Error
+	}
+	return rec.Code, "applied"
+}
