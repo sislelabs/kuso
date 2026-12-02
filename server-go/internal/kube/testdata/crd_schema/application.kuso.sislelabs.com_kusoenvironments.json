@@ -354,6 +354,33 @@
             "minimum": 0,
             "type": "integer"
           },
+          "overrides": {
+            "description": "What this env keeps as its own instead of following its service. Server-managed; the chart does not render it.",
+            "properties": {
+              "buildArgs": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Build args merged over the service's for builds made for this env.",
+                "type": "object"
+              },
+              "fields": {
+                "description": "Field groups (scale, resources, sleep, ...) propagation leaves alone.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "varsUnset": {
+                "description": "Service variables this env does not get.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "type": "object"
+          },
           "pendingImage": {
             "description": "A runtime=image target withheld until the service's release hook (migration) succeeds. Promoted to image by the imagerelease watcher.",
             "properties": {
@@ -656,6 +683,18 @@
               "type": "object"
             },
             "type": "array"
+          },
+          "workloadLabels": {
+            "description": "Pins the pod-template labels the chart otherwise derives from spec.service and spec.kind, so re-pointing either doesn't roll the pods.",
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "service": {
+                "type": "string"
+              }
+            },
+            "type": "object"
           }
         },
         "required": [
