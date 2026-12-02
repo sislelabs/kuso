@@ -125,19 +125,21 @@ func TestMCPFollowsTheToken(t *testing.T) {
 	for _, c := range []struct {
 		name, path, tok string
 		readOnly        bool
+		// why: the refusal says what makes the token read-only.
+		why string
 	}{
-		{"unscoped", "/mcp", full, true},
-		{"read", "/mcp", read, true},
-		{"deploy", "/mcp", deploy, false},
-		{"environment", "/mcp", qa, false},
-		{"deploy, asked for read-only", "/mcp?readonly=1", deploy, true},
+		{"unscoped", "/mcp", full, true, "no scope"},
+		{"read", "/mcp", read, true, "scope is read-only"},
+		{"deploy", "/mcp", deploy, false, ""},
+		{"environment", "/mcp", qa, false, ""},
+		{"deploy, asked for read-only", "/mcp?readonly=1", deploy, true, "?readonly=1"},
 	} {
 		var list mcpAnswer
 		if err := json.Unmarshal(mcpPost(g.r, c.path, c.tok, mcpList, nil).Body.Bytes(), &list); err != nil || (len(list.Result.Tools) < 30) != (c.readOnly || c.name == "deploy") || len(list.Result.Tools) < 15 {
 			t.Errorf("%s: %d tools, %v", c.name, len(list.Result.Tools), err)
 		}
 		a := mcpCall(t, g.r, c.path, c.tok, "build", `{"project":"alpha","service":"web","confirm":true}`)
-		if got := strings.Contains(a.text(), "read-only"); got != c.readOnly || !a.Result.IsError {
+		if got := c.why != "" && strings.Contains(a.text(), c.why); got != c.readOnly || !a.Result.IsError {
 			t.Errorf("%s: build: %+v", c.name, a)
 		}
 	}

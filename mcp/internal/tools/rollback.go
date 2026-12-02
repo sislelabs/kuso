@@ -163,7 +163,7 @@ func registerRollback(server *mcp.Server, client *kusoclient.Client) {
 					"(a production deploy). Run list_builds first to confirm the target build succeeded")
 		}
 		if client.ReadOnly() {
-			return nil, rollbackResult{}, errors.New("kuso-mcp is running in --read-only mode; rollback is refused")
+			return nil, rollbackResult{}, client.ReadOnlyError("rollback")
 		}
 		path := apiPath("api", "projects", args.Project, "services", args.Service, "builds", args.Build, "rollback")
 		q := url.Values{}

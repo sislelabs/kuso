@@ -95,7 +95,7 @@ func textResult(s string) *mcp.CallToolResult {
 // refuseMutation is the gate of every mutating tool.
 func refuseMutation(client *kusoclient.Client, tool string, confirm bool, why string) error {
 	if client.ReadOnly() {
-		return fmt.Errorf("kuso-mcp is running in --read-only mode; %s is refused", tool)
+		return client.ReadOnlyError(tool)
 	}
 	if !confirm {
 		return fmt.Errorf("confirm=true is required: %s", why)
