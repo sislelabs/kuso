@@ -13,6 +13,9 @@ export interface DeployStall extends BuildStall {
 export interface DeployBuild extends BuildSummary {
   // Env-group names where this build is the one currently live.
   liveEnvs?: string[];
+  // The env-group copy ("web-staging") the build was made for, when an env
+  // of this service runs or ran it because it was promoted from there.
+  promotedFrom?: string;
   waitingFor?: string;
   notPromotedReason?: string;
   cancelReason?: string;

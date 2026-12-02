@@ -3,7 +3,20 @@ import { serviceShortName } from "@/lib/utils";
 import type { KusoEnvironmentSummary } from "@/types/projects";
 
 interface Named {
-  metadata: { name: string; labels?: Record<string, string> };
+  metadata: { name: string; labels?: Record<string, string>; annotations?: Record<string, string> };
+}
+
+const SOURCE_SERVICE = "kuso.sislelabs.com/env-group-source-service";
+
+// sourceServiceOf is the short name of the service an env group's copy was
+// made from ("web" for "web-staging"), or service itself when it is no
+// copy. Routes under /env-groups/{group}/services/ take this name; sending
+// the copy's makes the server add the group suffix a second time.
+export function sourceServiceOf(project: string, service: string, svc: Named | undefined): string {
+  const src = svc?.metadata.annotations?.[SOURCE_SERVICE];
+  if (src) return serviceShortName(project, src);
+  const group = resourceGroup(svc?.metadata.labels);
+  return group === "production" ? service : cloneBaseName(service, group);
 }
 
 // shortNameFromURL reads the short name a URL segment means. URLs written

@@ -203,6 +203,21 @@ export interface LiveImages {
   refs: Set<string>;
 }
 
+// buildRepository is the registry repository build b pushed to: the
+// service's own, or the copy's it was promoted from. envRepo is what the
+// env runs now, which after a promotion is the copy's, so it can't stand
+// for every build. Builds push to <registry>/<project>/<service>.
+export function buildRepository(
+  b: Pick<DeployBuild, "promotedFrom">,
+  envRepo: string | undefined,
+  project: string,
+  service: string,
+): string | undefined {
+  const m = envRepo?.match(/^(.*\/)[^/]+$/);
+  if (!m || !m[1].endsWith(`/${project}/`)) return envRepo;
+  return m[1] + (b.promotedFrom ?? service);
+}
+
 // buildNeverReady: a succeeded build that went out after the env started
 // recording rollouts but never reached a ready rollout there (it crashed
 // on start or never passed its health check). Not a safe rollback target.

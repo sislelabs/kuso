@@ -162,16 +162,26 @@ func runServicePods(cmd *cobra.Command, args []string) error {
 		}
 		t := tablewriter.NewWriter(os.Stdout)
 		t.SetHeader([]string{"POD", "PHASE", "READY", "RESTARTS", "CONTAINERS"})
+		stale := false
 		for _, p := range out.Pods {
+			phase := asString(p["phase"])
+			// Absent on older servers, where every pod counted as current.
+			if cur, ok := p["current"].(bool); ok && !cur {
+				phase += " (not current)"
+				stale = true
+			}
 			t.Append([]string{
 				asString(p["name"]),
-				asString(p["phase"]),
+				phase,
 				boolText(p["ready"]),
 				asString(p["restarts"]),
 				joinAny(p["containers"]),
 			})
 		}
 		t.Render()
+		if stale {
+			fmt.Println("(not current): a pod of an earlier version or a release hook; it doesn't serve the current version")
+		}
 		return nil
 	default:
 		return fmt.Errorf("unsupported output format %q", outputFormat)
@@ -401,9 +411,10 @@ func errorsWindow(project, service, since, env string, sinceDeploy bool) (string
 	if err := json.Unmarshal(resp.Body(), &envs); err != nil {
 		return "", "", fmt.Errorf("decode environments: %w", err)
 	}
-	fq := project + "-" + stripPrefix(service, project+"-")
+	// The service as given, or given with the project's prefix.
+	fqs := []string{project + "-" + service, project + "-" + stripPrefix(service, project+"-")}
 	for _, e := range envs {
-		if asString(mapAt(e, "spec")["service"]) != fq || envGroupOf(e) != group {
+		if !slices.Contains(fqs, asString(mapAt(e, "spec")["service"])) || envGroupOf(e) != group {
 			continue
 		}
 		at, ok := envDeployedAt(e)

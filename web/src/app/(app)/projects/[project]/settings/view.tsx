@@ -92,8 +92,9 @@ export function ProjectSettingsView() {
   const project = useProject(projectName);
   const update = useUpdateProject(projectName);
   const del = useDeleteProject();
-  const installations = useInstallations();
   const isAdmin = useCan(Perms.SettingsAdmin);
+  // Admin-only server-side: an editor's call is a 403 in the console.
+  const installations = useInstallations({ enabled: isAdmin });
   const canWrite = useCanOnProject(projectName, Perms.ProjectWrite);
   // Delete and archive export need project-ADMIN server-side; showing them
   // to editors only hands them a ritual that ends in a 403.

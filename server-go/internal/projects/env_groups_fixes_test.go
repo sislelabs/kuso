@@ -61,6 +61,17 @@ func TestSetServiceBranchInEnv_MovesCloneServiceBranch(t *testing.T) {
 	if got := coalesce(clone.Spec.Repo); got.DefaultBranch != "develop" || got.URL != "https://github.com/acme/web" {
 		t.Fatalf("clone repo = %+v, want develop on the same URL", got)
 	}
+	// The dashboard names the copy itself (H1: it got a 404 for
+	// acme-web-staging-staging).
+	if err := s.SetServiceBranchInEnv(ctx, "acme", "staging", "web-staging", "release"); err != nil {
+		t.Fatalf("SetServiceBranchInEnv by the copy's name: %v", err)
+	}
+	if clone, err = s.Kube.GetKusoService(ctx, "kuso", "acme-web-staging"); err != nil {
+		t.Fatal(err)
+	}
+	if got := coalesce(clone.Spec.Repo); got.DefaultBranch != "release" {
+		t.Fatalf("clone repo = %+v, want release", got)
+	}
 	prod, err := s.Kube.GetKusoService(ctx, "kuso", "acme-web")
 	if err != nil {
 		t.Fatal(err)

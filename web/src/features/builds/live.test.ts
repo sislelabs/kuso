@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildNeverReady,
+  buildRepository,
   previousDeployTarget,
   buildNote,
   buildStall,
@@ -223,5 +224,23 @@ describe("buildNeverReady", () => {
     ];
     expect(previousDeployTarget(builds, "production")?.target.id).toBe("bad");
     expect(previousDeployTarget(builds, "production", (x) => buildNeverReady(x, live, repo, "cur"))?.target.id).toBe("good");
+  });
+});
+
+describe("buildRepository", () => {
+  const reg = "kuso-registry.kuso.svc.cluster.local:5000";
+  it("names the service's own repository after production was promoted from a copy", () => {
+    const envRepo = `${reg}/shop/web-staging`;
+    expect(buildRepository(b("own"), envRepo, "shop", "web")).toBe(`${reg}/shop/web`);
+    expect(buildRepository(b("promoted", { promotedFrom: "web-staging" }), envRepo, "shop", "web")).toBe(envRepo);
+  });
+  it("keeps an image the registry convention doesn't cover", () => {
+    expect(buildRepository(b("x"), "ghcr.io/acme/web", "shop", "web")).toBe("ghcr.io/acme/web");
+    expect(buildRepository(b("x"), undefined, "shop", "web")).toBeUndefined();
+  });
+  it("keeps the own builds of a promoted production off the never-ready list", () => {
+    const live = { since: 0, refs: new Set([`${reg}/shop/web:t1`, `${reg}/shop/web-staging:t2`]) };
+    const own = b("own", { status: "succeeded", imageTag: "t1", finishedAt: "2026-12-01T10:00:00Z" });
+    expect(buildNeverReady(own, live, buildRepository(own, `${reg}/shop/web-staging`, "shop", "web"), "promoted")).toBe(false);
   });
 });

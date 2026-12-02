@@ -31,8 +31,10 @@ var (
 	loginInstance string // override instance name; defaults to API host
 	loginUsername string
 	loginPassword string
-	loginToken    string
-	loginCode     string
+	// loginPasswordStdin reads the password from stdin, off argv.
+	loginPasswordStdin bool
+	loginToken         string
+	loginCode          string
 )
 
 var loginCmd = &cobra.Command{
@@ -50,6 +52,7 @@ trading credentials.`,
   kuso login https://kuso.example.com
   kuso login --api https://kuso.example.com -u admin -p '<password>'
   kuso login --api https://kuso.example.com -u admin -p '<password>' --code 123456
+  printf %s "$PASSWORD" | kuso login --api https://kuso.example.com -u admin --password-stdin
   kuso login --api https://kuso.example.com --token <jwt>
   printf %s "$TOKEN" | kuso login --api https://kuso.example.com --token -`,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -93,7 +96,7 @@ trading credentials.`,
 		// a path that doesn't require leaking a password into shell
 		// history. Users mint a token from /settings/tokens and paste
 		// it here. Empty answer falls through to username/password.
-		if loginUsername == "" && loginPassword == "" {
+		if loginUsername == "" && loginPassword == "" && !loginPasswordStdin {
 			pasted := promptLine("Paste an API token (leave blank for username+password)", "", "")
 			if strings.TrimSpace(pasted) != "" {
 				return persistToken(strings.TrimSpace(pasted))
@@ -108,7 +111,8 @@ func init() {
 	loginCmd.Flags().StringVar(&loginAPIURL, "api", "", "Kuso API URL (e.g. https://kuso.example.com); triggers non-interactive mode")
 	loginCmd.Flags().StringVar(&loginInstance, "instance", "", "Instance name in ~/.kuso/kuso.yaml (defaults to the API hostname)")
 	loginCmd.Flags().StringVarP(&loginUsername, "username", "u", "", "Username (non-interactive)")
-	loginCmd.Flags().StringVarP(&loginPassword, "password", "p", "", "Password (non-interactive)")
+	loginCmd.Flags().StringVarP(&loginPassword, "password", "p", "", "Password (non-interactive; prefer --password-stdin, argv is visible to other processes)")
+	loginCmd.Flags().BoolVar(&loginPasswordStdin, "password-stdin", false, "Read the password from the first line of stdin")
 	loginCmd.Flags().StringVar(&loginCode, "code", "", "Two-factor or recovery code, for accounts with two-factor login")
 	loginCmd.Flags().StringVar(&loginToken, "token", "", "Pre-issued JWT or API token; '-' reads it from stdin. Skips username/password")
 }
@@ -169,7 +173,18 @@ func runUsernamePasswordLogin() error {
 		user = promptLine("Username", "", "")
 	}
 	pass := loginPassword
-	if pass == "" {
+	switch {
+	case loginPasswordStdin:
+		if pass != "" {
+			return errors.New("pass the password once: --password or --password-stdin")
+		}
+		var err error
+		if pass, err = readNewPassword(true); err != nil {
+			return err
+		}
+	case pass == "" && !stdinIsTTYFn():
+		return errors.New("no terminal to prompt for the password on; pipe it with --password-stdin")
+	case pass == "":
 		fmt.Print("? Password: ")
 		bytePw, err := term.ReadPassword(int(syscall.Stdin))
 		fmt.Println()

@@ -167,14 +167,18 @@ var groupMemberListCmd = &cobra.Command{
 }
 
 var groupMemberAddCmd = &cobra.Command{
-	Use:   "add <id> <userId>",
+	Use:   "add <id> <username|userId>",
 	Short: "Add a user to a group",
 	Args:  cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
-		resp, err := api.AddGroupMember(args[0], args[1])
+		user, err := resolveUserRef(args[1])
+		if err != nil {
+			return err
+		}
+		resp, err := api.AddGroupMember(args[0], user)
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("add member: %w", err)
 		}
@@ -186,7 +190,7 @@ var groupMemberAddCmd = &cobra.Command{
 var groupMemberRemoveYes bool
 
 var groupMemberRemoveCmd = &cobra.Command{
-	Use:     "rm <id> <userId>",
+	Use:     "rm <id> <username|userId>",
 	Aliases: []string{"remove"},
 	Short:   "Remove a user from a group",
 	Long: "Remove a user from a group.\n\n" +
@@ -204,7 +208,11 @@ var groupMemberRemoveCmd = &cobra.Command{
 				args[1], args[0])); err != nil {
 			return err
 		}
-		resp, err := api.RemoveGroupMember(args[0], args[1])
+		user, err := resolveUserRef(args[1])
+		if err != nil {
+			return err
+		}
+		resp, err := api.RemoveGroupMember(args[0], user)
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("remove member: %w", err)
 		}

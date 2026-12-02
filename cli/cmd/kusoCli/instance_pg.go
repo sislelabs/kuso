@@ -22,7 +22,7 @@ import (
 //     anywhere). `kuso instance-pg external <DSN>`.
 //
 // Once registered, per-project DBs are carved out via
-// `kuso project addon add … --use-instance-addon pg`.
+// `kuso project addon connect-instance … --instance pg`.
 
 var instancePGCmd = &cobra.Command{
 	Use:     "instance-pg",
@@ -88,7 +88,7 @@ to block until the PG is Ready and the admin DSN has been
 registered into instance-secrets.
 
 Once Ready, per-project DBs are provisioned via:
-    kuso project addon add <project> <name> postgres --use-instance-addon pg
+    kuso project addon connect-instance <project> <name> --instance pg
 
 Refuses when a managed PG already exists or an external DSN is
 configured — disable the existing one first. When a data volume from an
@@ -143,7 +143,7 @@ Refuses when an on-cluster managed PG already exists — run
 		if err := checkRespErr(resp, err); err != nil {
 			return err
 		}
-		fmt.Println("external Postgres registered — projects can now use --use-instance-addon pg")
+		fmt.Println("external Postgres registered — projects can now use kuso project addon connect-instance <project> <name> --instance pg")
 		return nil
 	},
 }

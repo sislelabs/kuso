@@ -113,7 +113,10 @@ export function ProjectAccessPanel({ project }: { project: string }) {
           environments: g.environments,
         },
       }),
-    onSuccess: invalidate,
+    onSuccess: () => {
+      toast.success("Access updated");
+      invalidate();
+    },
     onError: (e) => toastError(e, "Update failed"),
   });
 

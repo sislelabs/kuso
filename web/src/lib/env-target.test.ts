@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { counterpartIn, placeService, shortNameFromURL } from "./env-target";
+import { counterpartIn, placeService, shortNameFromURL, sourceServiceOf } from "./env-target";
 import type { KusoEnvironmentSummary } from "@/types/projects";
 
 const ENV = "kuso.sislelabs.com/env";
@@ -49,5 +49,20 @@ describe("counterpartIn", () => {
     expect(counterpartIn("two", "web-staging", "production", services)).toBe("web");
     expect(counterpartIn("two", "web-staging", "preview-pr-7", services)).toBe("web-pr-7");
     expect(counterpartIn("two", "web", "qa", services)).toBeNull();
+  });
+});
+
+describe("sourceServiceOf", () => {
+  const SRC = "kuso.sislelabs.com/env-group-source-service";
+  it("names the service an env group's copy was made from", () => {
+    const copy = { metadata: { name: "ux6-app-ux6-app-staging", labels: { [ENV]: "staging" }, annotations: { [SRC]: "ux6-app-ux6-app" } } };
+    expect(sourceServiceOf("ux6-app", "ux6-app-staging", copy)).toBe("ux6-app");
+  });
+  it("falls back to the copy's name without its group", () => {
+    expect(sourceServiceOf("shop", "web-staging", svc("shop-web-staging", "staging"))).toBe("web");
+  });
+  it("keeps a service that is no copy", () => {
+    expect(sourceServiceOf("shop", "web", svc("shop-web"))).toBe("web");
+    expect(sourceServiceOf("shop", "web", undefined)).toBe("web");
   });
 });

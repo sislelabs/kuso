@@ -5,11 +5,30 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
 )
+
+// An agent refused with an editor's token must learn that no token of that
+// owner will do, not go asking for a wider one.
+func TestRefuseAdminOnly_SaysATokenCantOutrankItsOwner(t *testing.T) {
+	for _, tc := range []struct {
+		strategy string
+		owner    bool
+	}{{"token", true}, {"local", false}} {
+		rec := httptest.NewRecorder()
+		ctx := auth.ContextWithClaims(context.Background(), &auth.Claims{UserID: "u", Strategy: tc.strategy})
+		refuseAdminOnly(ctx, rec, "triggering a run")
+		body := rec.Body.String()
+		if rec.Code != http.StatusForbidden || !strings.Contains(body, "triggering a run requires the project admin role") ||
+			strings.Contains(body, "never has more than its owner") != tc.owner {
+			t.Errorf("%s: %d %s", tc.strategy, rec.Code, body)
+		}
+	}
+}
 
 // authz.go is the chokepoint that projects/kubernetes/invites/addons all
 // funnel through. The handlers themselves call kube and are awkward to

@@ -9,6 +9,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 
+	"kuso/server/internal/imagerelease"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/rollout"
 )
@@ -180,4 +181,41 @@ func (s *Service) LiveBuildNames(ctx context.Context, namespaces []string) ([]st
 	}
 	sort.Strings(out)
 	return out, nil
+}
+
+// annGroupSource names the service an env-group copy was made from.
+const annGroupSource = "kuso.sislelabs.com/env-group-source-service"
+
+// ServiceRepo is the registry repository a service's builds push to.
+func ServiceRepo(project, service string) string {
+	return fmt.Sprintf("%s/%s/%s", RegistryHost, project, service)
+}
+
+// Copies lists the short names of the service's env-group copies
+// ("web-staging" for "web"). Promoting from one deploys a build of the copy.
+func (s *Service) Copies(ctx context.Context, project, service string) ([]string, error) {
+	svcs, err := s.Kube.ListProjectServices(ctx, s.nsFor(ctx, project), project)
+	if err != nil {
+		return nil, fmt.Errorf("list services of %s: %w", project, err)
+	}
+	var out []string
+	for i := range svcs {
+		if svcs[i].Spec.Project == project && svcs[i].Annotations[annGroupSource] == project+"-"+service {
+			out = append(out, strings.TrimPrefix(svcs[i].Name, project+"-"))
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+// Served reports whether an env of the service runs repo:tag, or once ran
+// it fully rolled out.
+func (x *PromotionIndex) Served(repo, tag string) bool {
+	if x == nil || repo == "" || tag == "" {
+		return false
+	}
+	ref := repo + ":" + tag
+	return slices.ContainsFunc(x.envs, func(e kube.KusoEnvironment) bool {
+		return e.Spec.Image != nil && e.Spec.Image.TagRef() == ref || imagerelease.RanLive(&e, ref)
+	})
 }

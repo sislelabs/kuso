@@ -44,6 +44,22 @@ func TestGenericJSONOutput(t *testing.T) {
 	}
 }
 
+// Go's sql.Null* wrappers in an API answer reach -o json as plain values
+// (AG-10: invite create printed {"String":…,"Valid":…}).
+func TestGenericJSONUnwrapsSQLNulls(t *testing.T) {
+	t.Cleanup(func() { _ = inviteCreateCmd.Flags().Set("output", "text") })
+	scriptedServer(t, []scriptedResp{{200, `{"invite":{"id":"i1","groupId":{"String":"","Valid":false},` +
+		`"expiresAt":{"Time":"2026-12-09T00:00:00Z","Valid":true},"maxUses":1},"url":"https://k/invite/x"}`}})
+	out, err := jsonRun(t, "invite", "create", "-o", "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv, _ := out["result"].(map[string]any)["invite"].(map[string]any)
+	if inv["expiresAt"] != "2026-12-09T00:00:00Z" || inv["groupId"] != nil || inv["id"] != "i1" {
+		t.Errorf("invite = %v", inv)
+	}
+}
+
 func TestGenericJSONKeepsTheOneTimeToken(t *testing.T) {
 	t.Cleanup(func() { _ = tokenCreateCmd.Flags().Set("output", "text") })
 	scriptedServer(t, []scriptedResp{{201, `{"id":"t1","token":"kuso_abc","name":"ci"}`}})
@@ -114,7 +130,8 @@ func TestNetworkErrorHasACode(t *testing.T) {
 	_, err := jsonRun(t, "run", "cancel", "p", "r1", "-o", "json")
 	var b strings.Builder
 	writeJSONError(&b, "x", err)
-	if !strings.Contains(b.String(), `"code": "network_error"`) {
+	// Compact off a terminal, like stdout: one line per error.
+	if !strings.Contains(b.String(), `"code":"network_error"`) || strings.Count(b.String(), "\n") != 1 {
 		t.Errorf("got %s", b.String())
 	}
 }

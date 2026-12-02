@@ -8,6 +8,7 @@ kuso doctor
 
 # If doctor fails on token: log in. (`kuso login https://kuso.<your-domain>` works too.)
 printf %s "$TOKEN" | kuso login --api https://kuso.<your-domain> --token -   # keeps it out of the process list
+printf %s "$PASSWORD" | kuso login --api https://kuso.<your-domain> -u <user> --password-stdin
 ```
 
 ## Finding your way around the CLI
@@ -56,7 +57,7 @@ kuso mcp --http 127.0.0.1:8765                # streamable HTTP at /mcp; callers
 
 The endpoint at `<instance>/mcp` takes an API token as a bearer token (never a cookie) and acts with exactly that token's scope: a `read` token only reads, `deploy` or `full` limited to projects or environments can change things there, and an unscoped token only reads. 240 requests a minute per token; `?readonly=1` refuses writes whatever the token allows; `KUSO_MCP_HTTP=off` on the server turns it off.
 
-Credentials: `KUSO_URL` + `KUSO_TOKEN` win when set, for the CLI and for kuso-mcp; otherwise both use `~/.kuso`. Give an agent a scoped token: `kuso token create --name mcp --access read`, or `--access deploy --project shop`. A `read` or `deploy` token is refused by `get_env`, `sql_query`, `set_env`, `run` and config plan/apply.
+Credentials: `KUSO_URL` + `KUSO_TOKEN` win when set, for the CLI and for kuso-mcp; otherwise both use `~/.kuso`. Give an agent a scoped token: `kuso token create --name mcp --access read`, or `--access deploy --project shop`. A `read` or `deploy` token is refused by `get_env`, `sql_query`, `set_env`, `run` and config plan/apply. A token never has more than its owner: an editor's token gets 403 on `run` and `sql_query` in every environment.
 
 ## JSON output and errors
 
@@ -66,7 +67,7 @@ Every command takes `-o json` except sessions (`shell`, `exec`, `db connect`) an
 {"ok": true, "command": "kuso build trigger", "message": "<the text>", "result": { "id": "…" }}
 ```
 
-where `result` is the API's answer (build id, run name, the one-time token of `token create`). Under `-o json` a failure prints one object to stderr and exits non-zero, and prompts are off, so pass `--yes` where a command asks:
+where `result` is the API's answer (build id, run name, the one-time token of `token create`). Under `-o json` a failure prints one object to stderr (compact unless stderr is a terminal) and exits non-zero, and prompts are off, so pass `--yes` where a command asks:
 
 ```json
 {"ok": false, "error": "addon shop/db already exists (409)", "code": "conflict", "status": 409, "requestId": "…"}
@@ -74,7 +75,7 @@ where `result` is the API's answer (build id, run name, the one-time token of `t
 
 `notes` holds what the command wrote to stderr. `run --follow` exits with the command's own code, also under `-o json`, where `result` carries `phase` and `exitCode`. Errors without an API answer have a code too: `network_error`, `timeout`, `command_failed`, or a rollout state.
 
-Codes: `not_found`, `conflict`, `bad_request`, `forbidden`, `unauthorized`, `rate_limited`, `internal`. Large lists say when they are cut: a line on stderr, or the `X-Kuso-Truncated` and `X-Kuso-Next-Offset`/`X-Kuso-Next-After` headers (`kuso api -i` shows them); page with `--limit`/`--offset`/`--after`.
+Codes by status: `bad_request` (400), `unauthorized`, `forbidden`, `not_found`, `method_not_allowed`, `conflict`, `gone`, `too_large`, `invalid` (422, the request is well formed but refused, such as a write in `db sql`), `rate_limited`, `unavailable` (503), `internal`. Some answers carry a finer code instead, such as `production_admin_required` or `db_unavailable`. Large lists say when they are cut: a line on stderr, or the `X-Kuso-Truncated` and `X-Kuso-Next-Offset`/`X-Kuso-Next-After` headers (`kuso api -i` shows them); page with `--limit`/`--offset`/`--after`.
 
 `status -o json` carries `name` (services) and `name` + `serviceName` (environments): the short names commands take. `metadata.name` is the resource name with its project prefix.
 
