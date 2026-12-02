@@ -2197,6 +2197,7 @@ func init() {
 	projectCreateCmd.Flags().StringVar(&projectCreateNamespace, "namespace", "", "execution namespace for this project's child resources (default: kuso-<name>)")
 
 	projectCmd.AddCommand(projectDeleteCmd)
+	projectDeleteCmd.Flags().BoolVar(&deleteNow, "now", false, "delete right away instead of keeping it in the recycle bin")
 	projectDeleteCmd.Flags().BoolVarP(&projectDeleteYes, "yes", "y", false, "skip the confirmation prompt")
 	projectDeleteCmd.Flags().BoolVar(&projectDeletePurgeData, "purge-data", false, "also delete every addon PVC labeled with this project (default keeps PVCs)")
 	projectCmd.AddCommand(projectUpdateCmd)
@@ -2241,6 +2242,7 @@ func init() {
 	serviceAddCmd.Flags().IntVar(&serviceAddMaxReplicas, "max-replicas", 0, "maximum replica count (HPA max). Defaults to 5, or --replicas value if higher.")
 	addServiceAddFieldFlags(serviceAddCmd)
 	projectServiceCmd.AddCommand(serviceDeleteCmd)
+	serviceDeleteCmd.Flags().BoolVar(&deleteNow, "now", false, "delete right away instead of keeping it in the recycle bin")
 	serviceDeleteCmd.Flags().BoolVarP(&serviceDeleteYes, "yes", "y", false, "skip the confirmation prompt")
 	projectServiceCmd.AddCommand(serviceRenameCmd)
 	serviceRenameCmd.Flags().BoolVarP(&serviceRenameYes, "yes", "y", false, "skip the confirmation prompt")
@@ -2299,6 +2301,7 @@ func init() {
 	addonAddCmd.Flags().StringVar(&addonAddTLS, "tls", "", "in-cluster wire TLS for postgres: disable|require (conn secret advertises the matching sslmode)")
 	_ = addonAddCmd.MarkFlagRequired("kind")
 	projectAddonCmd.AddCommand(addonDeleteCmd)
+	addonDeleteCmd.Flags().BoolVar(&deleteNow, "now", false, "delete right away instead of keeping it in the recycle bin")
 	addonDeleteCmd.Flags().BoolVarP(&addonDeleteYes, "yes", "y", false, "skip the confirmation prompt")
 	addonDeleteCmd.Flags().BoolVar(&addonDeletePurge, "purge-data", false, "also erase the addon's data volume and credentials (irreversible)")
 
@@ -2328,6 +2331,7 @@ func init() {
 
 	projectCmd.AddCommand(projectEnvCmd)
 	projectEnvCmd.AddCommand(envDeleteCmd)
+	envDeleteCmd.Flags().BoolVar(&deleteNow, "now", false, "delete right away instead of keeping it in the recycle bin")
 	envDeleteCmd.Flags().BoolVarP(&envDeleteYes, "yes", "y", false, "skip the confirmation prompt")
 
 	// Top-level alias: `kuso service add <project> <name>` → same as

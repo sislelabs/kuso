@@ -10,6 +10,7 @@ package kusoApi
 import (
 	"crypto/tls"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"net/url"
 	"os"
@@ -35,6 +36,30 @@ type KusoClient struct {
 	// OnResponse, when set, sees every answered request. Only -o json uses
 	// it, to report what the API returned.
 	OnResponse func(method string, status int, body []byte)
+
+	// ExtraQuery, when set, adds query parameters to every request of a
+	// method: --propose and --now.
+	ExtraQuery func(method string) map[string]string
+	// OnDeferred, when set, sees an answer that took the change but did
+	// not make it yet: a change request for an admin, or a delete into
+	// the recycle bin.
+	OnDeferred func(body []byte)
+}
+
+// deferred reports an answer that recorded a change request or moved
+// something to the recycle bin.
+func deferred(status int, body []byte) bool {
+	if status != 200 && status != 202 {
+		return false
+	}
+	var v struct {
+		ChangeRequest *struct{} `json:"changeRequest"`
+		InBin         bool      `json:"inBin"`
+	}
+	if json.Unmarshal(body, &v) != nil {
+		return false
+	}
+	return status == 202 && v.ChangeRequest != nil || v.InBin
 }
 
 // request keeps the `k.client.SetBody(x); k.client.Post(p)` call shape
@@ -166,15 +191,23 @@ func (k *KusoClient) newResty(timeout time.Duration) *resty.Client {
 	// covers them all: empty base URL → ErrNotConfigured (resty unwraps
 	// its internal retry wrapper before returning, so errors.Is still
 	// matches the sentinel).
-	rc.OnBeforeRequest(func(_ *resty.Client, _ *resty.Request) error {
+	rc.OnBeforeRequest(func(_ *resty.Client, r *resty.Request) error {
 		if strings.TrimSpace(k.baseURL) == "" {
 			return ErrNotConfigured
+		}
+		if k.ExtraQuery != nil {
+			for key, v := range k.ExtraQuery(r.Method) {
+				r.SetQueryParam(key, v)
+			}
 		}
 		return nil
 	})
 	rc.OnAfterResponse(func(_ *resty.Client, r *resty.Response) error {
 		if k.OnResponse != nil {
 			k.OnResponse(r.Request.Method, r.StatusCode(), r.Body())
+		}
+		if k.OnDeferred != nil && deferred(r.StatusCode(), r.Body()) {
+			k.OnDeferred(r.Body())
 		}
 		return nil
 	})

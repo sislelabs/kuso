@@ -216,6 +216,7 @@ func init() {
 	environmentCmd.AddCommand(environmentAddCmd)
 	environmentCmd.AddCommand(environmentDeleteCmd)
 	environmentCmd.AddCommand(environmentListCmd)
+	environmentDeleteCmd.Flags().BoolVar(&deleteNow, "now", false, "delete right away instead of keeping it in the recycle bin")
 	environmentDeleteCmd.Flags().BoolVarP(&environmentDeleteYes, "yes", "y", false, "skip the confirmation prompt")
 	environmentListCmd.Flags().StringVarP(&outputFormat, "output", "o", "table", "output format: table|json")
 	environmentAddCmd.Flags().StringVar(&environmentAddBranch, "branch", "", "git branch this env builds from (required)")

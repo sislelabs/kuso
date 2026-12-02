@@ -79,6 +79,7 @@ declare -A alias_map=(
   ["openapi.json"]="api"
   ["docs"]="status"
   ["spec"]="apply"
+  ["change-requests"]="request"
 )
 
 # --- 4. report ----------------------------------------------------
@@ -138,6 +139,8 @@ verb_specs=(
   "addon|add"
   "cron|add delete"
   "domain|add remove"
+  "trash|list restore purge"
+  "request|list show approve reject"
 )
 
 cli_use_words="$(
