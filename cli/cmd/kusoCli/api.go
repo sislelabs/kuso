@@ -146,7 +146,9 @@ ID; values with a leading zero are never coerced.`,
 				return err
 			}
 		}
-		if apiJQ != "" {
+		// An error body is shown as it is: --jq on a 404 envelope printed a
+		// jq type error instead of the 404.
+		if apiJQ != "" && resp.StatusCode() < 300 {
 			filtered, jerr := applyJQ(out, apiJQ)
 			if jerr != nil {
 				return jerr
