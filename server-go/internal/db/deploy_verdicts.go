@@ -69,13 +69,13 @@ func jsonOr(raw json.RawMessage, def string) string {
 func (d *DB) InsertDeployVerdict(ctx context.Context, v *DeployVerdict) (inserted bool, err error) {
 	err = d.QueryRowContext(ctx, `
 		INSERT INTO "DeployVerdict" ("namespace","envName","project","service","env","build","previousBuild","image","previousImage",
-			"deployedAt","servingSince","windowEndsAt","state","summary","evidence","signals","checks")
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+			"deployedAt","servingSince","windowEndsAt","state","summary","evidence","signals","checks","guard","guardDetail")
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
 		ON CONFLICT ("namespace","envName","servingSince") DO NOTHING
 		RETURNING "id"`,
 		v.Namespace, v.EnvName, v.Project, v.Service, v.Env, v.Build, v.PreviousBuild, v.Image, v.PreviousImage,
 		v.DeployedAt.UTC(), v.ServingSince.UTC(), v.WindowEndsAt.UTC(), v.State, v.Summary,
-		jsonOr(v.Evidence, "[]"), jsonOr(v.Signals, "{}"), jsonOr(v.Checks, "[]"),
+		jsonOr(v.Evidence, "[]"), jsonOr(v.Signals, "{}"), jsonOr(v.Checks, "[]"), v.Guard, v.GuardDetail,
 	).Scan(&v.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil

@@ -140,6 +140,13 @@ const (
 // build (builds.Rollback).
 const EventDeployRolledBack EventType = "deploy.rolledback"
 
+// Deploy check verdicts (internal/verdict): healthy or inconclusive, and
+// regressed (which also says what the guard did).
+const (
+	EventDeployVerified  EventType = "deploy.verified"
+	EventDeployRegressed EventType = "deploy.regressed"
+)
+
 // EventTypeInfo is one entry of the subscribable-event catalogue served
 // at GET /api/notifications/event-types. The JSON shape is a contract
 // with the web settings UI.
@@ -168,6 +175,8 @@ var EventCatalogue = []EventTypeInfo{
 	{EventBuildCancelled, "Build cancelled", "build", ""},
 	{EventBuildSuperseded, "Build superseded", "build", ""},
 	{EventDeployRolledBack, "Deploy rolled back", "build", ""},
+	{EventDeployVerified, "Deploy checked: healthy", "build", ""},
+	{EventDeployRegressed, "Deploy checked: regressed", "build", "@here"}, // production only; other envs are warn
 	{EventPodCrashed, "Pod crashed", "runtime", "@here"}, // production only; other envs are warn
 	{EventPodRecovered, "Pod recovered", "runtime", ""},
 	{EventUptimeDown, "Service down", "runtime", "@here"},
