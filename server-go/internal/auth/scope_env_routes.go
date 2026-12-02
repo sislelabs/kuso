@@ -87,6 +87,7 @@ var envRoutes = map[string]EnvRule{
 	"GET /api/projects/{project}/logs/search":                                      EnvNamed,
 	"GET /api/projects/{project}/errors/summary":                                   EnvNamed,
 	"GET /api/projects/{project}/envs":                                             EnvMetadata,
+	"GET /api/projects/{project}/previews":                                         EnvMetadata,
 	"GET /api/projects/{project}/envs/{env}":                                       EnvMetadata,
 	"GET /api/projects/{project}/env-groups":                                       EnvMetadata,
 	"GET /api/projects/{project}/env-groups/{name}":                                EnvMetadata,
