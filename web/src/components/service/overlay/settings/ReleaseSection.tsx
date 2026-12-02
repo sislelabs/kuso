@@ -49,6 +49,13 @@ export function ReleaseSection({ state, setState, canExec = true }: SectionProps
         </WithSuffix>
       </Field>
       <SwitchField
+        label="Rehearse before production"
+        hint="Before a production deploy, run the hook on a throwaway copy of the Postgres data and deploy only if it passes. Production data is never touched. Needs a hook."
+        on={state.releaseRehearse}
+        onChange={(v) => setState((s) => ({ ...s, releaseRehearse: v }))}
+        disabled={!canExec || (!hasHook && !state.releaseRehearse)}
+      />
+      <SwitchField
         label="Snapshot databases first"
         hint="Back up this service's Postgres addons before the hook runs. Only fires when a hook is set."
         on={state.snapshotBeforeDeploy}
