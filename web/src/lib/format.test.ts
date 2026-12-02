@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatCpu, formatLatency, relativeTime } from "./format";
+import { formatCpu, formatCpuOf, formatLatency, relativeTime } from "./format";
 
 const now = Date.parse("2026-10-01T12:00:00Z");
 const at = (offsetSec: number) => new Date(now + offsetSec * 1000).toISOString();
@@ -30,6 +30,17 @@ describe("formatCpu", () => {
     expect(formatCpu(1000)).toBe("1 core");
     expect(formatCpu(1340)).toBe("1.3 cores");
     expect(formatCpu(12_400)).toBe("12 cores");
+  });
+});
+
+describe("formatCpuOf", () => {
+  it("states both numbers in the total's unit, once", () => {
+    expect(formatCpuOf(226, 11_000)).toBe("0.23 of 11 cores");
+    expect(formatCpuOf(8_100, 24_000)).toBe("8.1 of 24 cores");
+    expect(formatCpuOf(0.4, 2_000)).toBe("<0.01 of 2 cores");
+    expect(formatCpuOf(1_000, 1_000)).toBe("1 of 1 core");
+    expect(formatCpuOf(120, 500)).toBe("120 of 500 mCPU");
+    expect(formatCpuOf(226, 0)).toBe("226 mCPU");
   });
 });
 

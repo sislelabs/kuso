@@ -71,6 +71,21 @@ export function formatCpu(milli: number): string {
   return `${v} ${v === "1" ? "core" : "cores"}`;
 }
 
+// formatCpuOf: "0.23 of 11 cores", "120 of 500 mCPU". Both numbers in
+// the total's unit, so the pair reads as one quantity.
+export function formatCpuOf(usedMilli: number, totalMilli: number): string {
+  if (!(totalMilli > 0)) return formatCpu(usedMilli);
+  if (totalMilli < 999.5) return `${Math.round(usedMilli)} of ${Math.round(totalMilli)} mCPU`;
+  const total = formatCpu(totalMilli);
+  const cores = usedMilli / 1000;
+  const used =
+    cores >= 10 ? cores.toFixed(0)
+    : cores >= 1 ? cores.toFixed(1).replace(/\.0$/, "")
+    : cores < 0.005 ? "<0.01"
+    : cores.toFixed(2).replace(/0$/, "");
+  return `${used} of ${total}`;
+}
+
 // formatLatency: "4 ms", "1.2 s".
 export function formatLatency(ms: number): string {
   if (!Number.isFinite(ms) || ms < 0) return "—";
