@@ -21,6 +21,7 @@ import { useCan, Perms } from "@/features/auth";
 import { ControlPlaneBackupSection } from "@/components/settings/ControlPlaneBackupSection";
 import { addonBackupCoverageText, summarizeAddonBackups } from "@/components/health/backupCoverage";
 import { useFieldErrors } from "@/lib/use-field-errors";
+import { addonBadge, coverageDetail, volumeBadge, type CoverageBadge } from "@/components/settings/backupBadges";
 import { FieldError } from "@/components/ui/field-error";
 
 interface HealthEntry {
@@ -84,32 +85,17 @@ interface BucketSafety {
   warnings?: string[];
 }
 
-type CoverageBadge = "on-schedule" | "overdue" | "unprotected" | "unsupported" | "via-instance" | "not-covered";
-
-function badgeFor(row: AddonBackupRow): CoverageBadge {
-  if (row.healthy && row.unprotected) return "unprotected";
-  if (row.healthy && row.unsupported) return "unsupported";
-  if (!row.covered) return row.instanceShared ? "via-instance" : "not-covered";
-  return row.healthy ? "on-schedule" : "overdue";
-}
-
-function volumeBadgeFor(v: VolumeItem): CoverageBadge {
-  if (!v.scheduled) return "unprotected";
-  if (!v.healthy) return "overdue";
-  return v.unprotected ? "not-covered" : "on-schedule";
-}
-
 function volumeRows(v: ServiceVolumeRow): { key: string; name: string; badge: CoverageBadge; age?: string; detail?: string }[] {
   const id = `${v.project ?? ""}/${v.service}`;
   if (!v.items?.length) {
-    return [{ key: id, name: `${v.service} · ${v.volumes.join(", ")}`, badge: v.exempt ? "not-covered" : "unprotected", detail: v.detail }];
+    return [{ key: id, name: `${v.service} · ${v.volumes.join(", ")}`, badge: v.exempt ? "not-covered" : "unprotected", detail: coverageDetail(v.detail) }];
   }
   return v.items.map((i) => ({
     key: `${id}/${i.volume}`,
     name: `${v.service} · ${i.volume}`,
-    badge: volumeBadgeFor(i),
+    badge: volumeBadge(i),
     age: i.lastSuccessAt ? relativeTime(i.lastSuccessAt) : undefined,
-    detail: i.detail,
+    detail: coverageDetail(i.detail),
   }));
 }
 
@@ -120,6 +106,7 @@ function volumeRows(v: ServiceVolumeRow): { key: string; name: string; badge: Co
 const BADGE: Record<CoverageBadge, StatusMeta> = {
   "on-schedule": { ...RUN_STATUS.succeeded, label: "On schedule" },
   overdue: { ...RUN_STATUS.failed, label: "Overdue" },
+  "first-pending": { label: "First backup pending", tone: "neutral" },
   unprotected: { label: "Unprotected", tone: "warning" },
   unsupported: { label: "No backup support", tone: "warning" },
   "via-instance": { label: "Via instance", tone: "neutral" },
@@ -138,9 +125,14 @@ function CoverageRow({
   detail?: string;
 }) {
   return (
-    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 text-sm sm:px-5" title={detail}>
-      <span data-identity className="min-w-0 flex-1 basis-40 font-mono text-[13px] text-[var(--text-primary)] [overflow-wrap:anywhere]">
-        {name}
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 text-sm sm:px-5">
+      <span className="min-w-0 flex-1 basis-40">
+        <span data-identity className="block font-mono text-[13px] text-[var(--text-primary)] [overflow-wrap:anywhere]">
+          {name}
+        </span>
+        {detail && badge !== "on-schedule" && (
+          <span className="mt-0.5 block text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]">{detail}</span>
+        )}
       </span>
       {age && (
         <span className="shrink-0 text-xs text-[var(--text-tertiary)]" title="Last run that succeeded">
@@ -166,12 +158,13 @@ function AddonBackupList({
     overdue: 0,
     unprotected: 1,
     unsupported: 2,
-    "not-covered": 3,
-    "on-schedule": 4,
-    "via-instance": 5,
+    "first-pending": 3,
+    "not-covered": 4,
+    "on-schedule": 5,
+    "via-instance": 6,
   };
   const sorted = [...addons].sort(
-    (a, b) => rank[badgeFor(a)] - rank[badgeFor(b)] || a.addon.localeCompare(b.addon),
+    (a, b) => rank[addonBadge(a)] - rank[addonBadge(b)] || a.addon.localeCompare(b.addon),
   );
   return (
     <SettingsSection
@@ -179,7 +172,7 @@ function AddonBackupList({
       title="Addon and volume backups"
       description={
         <>
-          Overdue first, then addons with no schedule. Ages are the last run that succeeded.
+          Overdue first, then addons with no schedule, then scheduled ones still waiting for their first run. Ages are the last run that succeeded.
           {!complete && <span className="ml-1 text-[var(--warning)]">Partial list: some namespaces couldn&apos;t be read.</span>}
         </>
       }
@@ -190,9 +183,9 @@ function AddonBackupList({
           <CoverageRow
             key={`${a.namespace}/${a.addon}`}
             name={a.addon}
-            badge={badgeFor(a)}
+            badge={addonBadge(a)}
             age={a.lastSuccessAt ? relativeTime(a.lastSuccessAt) : undefined}
-            detail={a.detail}
+            detail={coverageDetail(a.detail)}
           />
         ))}
         {volumes.flatMap(volumeRows).map(({ key, ...row }) => (
@@ -247,11 +240,16 @@ function CoverageHeadline({ data, s3 }: { data: BackupHealthResp; s3: "yes" | "n
   const items = volumes.flatMap((v) => v.items ?? []);
   const volumesOpen = volumes.filter((v) => !v.exempt && !v.items?.length).length + items.filter((v) => !v.scheduled).length;
   const volumesFailing = items.filter((v) => v.scheduled && !v.healthy).length;
-  const good = c.uncovered === 0 && c.failing === 0 && volumesOpen === 0 && volumesFailing === 0 && s3 === "yes" && complete;
+  const firstPending =
+    (data.addonBackups ?? []).filter((a) => addonBadge(a) === "first-pending").length +
+    items.filter((v) => volumeBadge(v) === "first-pending").length;
+
   const parts = [c.total === 0 ? "No addons to back up" : addonBackupCoverageText(c)];
   if (volumesOpen > 0) parts.push(`${volumesOpen} volume${volumesOpen === 1 ? "" : "s"} not backed up`);
   if (volumesFailing > 0) parts.push(`${volumesFailing} volume backup${volumesFailing === 1 ? "" : "s"} failing`);
+  const good = c.uncovered === 0 && c.failing === 0 && volumesOpen === 0 && volumesFailing === 0 && firstPending === 0 && s3 === "yes" && complete;
   if (c.failing > 0) parts.push(`${c.failing} overdue`);
+  if (firstPending > 0) parts.push(`${firstPending} waiting for a first backup`);
   const Icon = good ? ShieldCheck : ShieldAlert;
   const unexported = data.backupKeysUnexported?.length ?? 0;
   const issues: { key: string; tone: "danger" | "warning"; title: string; body: ReactNode }[] = [];
@@ -287,7 +285,13 @@ function CoverageHeadline({ data, s3 }: { data: BackupHealthResp; s3: "yes" | "n
       key: "bucket",
       tone: "warning",
       title: `Backup bucket ${data.bucket.bucket}`,
-      body: data.bucket.warnings.join(" "),
+      body: (
+        <ul className="list-disc space-y-0.5 pl-4">
+          {data.bucket.warnings.map((w) => (
+            <li key={w}>{coverageDetail(w)}.</li>
+          ))}
+        </ul>
+      ),
     });
   }
   return (
@@ -311,7 +315,9 @@ function CoverageHeadline({ data, s3 }: { data: BackupHealthResp; s3: "yes" | "n
                   ? "Addons without a schedule aren't backed up. Set one on each addon's Backups tab."
                   : volumesOpen > 0 && c.failing === 0
                     ? "Turn on backups for a volume in its service's settings, under Volumes."
-                    : "A scheduled run hasn't succeeded since its last tick. Open the addon's Backups tab for the log."}
+                    : c.failing === 0 && volumesFailing === 0
+                      ? "Nothing has failed. New schedules are covered once their first run lands."
+                      : "A scheduled run hasn't succeeded since its last tick. Open the addon's Backups tab for the log."}
             {!complete && " Some namespaces couldn't be read, so the counts may be low."}
           </p>
         </div>
