@@ -395,14 +395,18 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
 
                 <dl className="space-y-1.5 text-xs">
                   <div className="flex items-start gap-2">
-                    <Package className="mt-0.5 h-3 w-3 shrink-0 text-[var(--text-tertiary)]" />
-                    <dt className="w-16 shrink-0 text-[var(--text-tertiary)]">image</dt>
+                    <dt className="flex w-[5.25rem] shrink-0 items-start gap-2 text-[var(--text-tertiary)]">
+                      <Package aria-hidden className="mt-0.5 h-3 w-3 shrink-0" />
+                      image
+                    </dt>
                     <dd className="min-w-0 break-all font-mono text-[var(--text-secondary)]">{imageLabel}</dd>
                   </div>
 
                   <div className="flex items-start gap-2">
-                    <Terminal className="mt-0.5 h-3 w-3 shrink-0 text-[var(--text-tertiary)]" />
-                    <dt className="w-16 shrink-0 text-[var(--text-tertiary)]">command</dt>
+                    <dt className="flex w-[5.25rem] shrink-0 items-start gap-2 text-[var(--text-tertiary)]">
+                      <Terminal aria-hidden className="mt-0.5 h-3 w-3 shrink-0" />
+                      command
+                    </dt>
                     <dd className="min-w-0 break-all font-mono text-[var(--text-secondary)]">
                       {kind === "http" ? `curl ${url || cron.spec.url || "—"}` : cmd.trim() || "—"}
                     </dd>
@@ -410,8 +414,10 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
 
                   {secrets.length > 0 && (
                     <div className="flex items-start gap-2">
-                      <KeyRound className="mt-0.5 h-3 w-3 shrink-0 text-[var(--text-tertiary)]" />
-                      <dt className="w-16 shrink-0 text-[var(--text-tertiary)]">env from</dt>
+                      <dt className="flex w-[5.25rem] shrink-0 items-start gap-2 text-[var(--text-tertiary)]">
+                        <KeyRound aria-hidden className="mt-0.5 h-3 w-3 shrink-0" />
+                        env from
+                      </dt>
                       <dd className="flex min-w-0 flex-wrap gap-1">
                         {secrets.map((s) => (
                           <span
@@ -426,8 +432,10 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
                   )}
 
                   <div className="flex items-start gap-2">
-                    <Clock className="mt-0.5 h-3 w-3 shrink-0 text-[var(--text-tertiary)]" />
-                    <dt className="w-16 shrink-0 text-[var(--text-tertiary)]">policy</dt>
+                    <dt className="flex w-[5.25rem] shrink-0 items-start gap-2 text-[var(--text-tertiary)]">
+                      <Clock aria-hidden className="mt-0.5 h-3 w-3 shrink-0" />
+                      policy
+                    </dt>
                     <dd className="min-w-0 font-mono text-[var(--text-secondary)]">
                       {concurrency}
                       {deadline ? ` · timeout ${deadline}s` : ""}

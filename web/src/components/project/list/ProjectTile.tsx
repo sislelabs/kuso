@@ -53,6 +53,8 @@ function ServiceNode({ project, s, errs }: { project: string; s: ServiceTile; er
           )}
         />
         <span className="truncate">{s.name}</span>
+        {/* Separate words, so "api 3" matches the label. */}
+        {errs > 0 && " "}
         {errs > 0 && (
           <span
             aria-hidden
