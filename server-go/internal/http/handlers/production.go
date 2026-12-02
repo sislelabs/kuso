@@ -293,7 +293,7 @@ func insteadOf(ctx context.Context, project string) string {
 func requireNewEnv(ctx context.Context, w http.ResponseWriter, project, name string, sharesAddons bool) bool {
 	claims, _ := auth.ClaimsFromContext(ctx)
 	if sharesAddons && claims.ProductionGated(project) {
-		writeErrCode(w, http.StatusForbidden, "forbidden: sharing production's addons with a new environment lets it change production's data, which needs the project admin role; leave it out to give "+name+" its own", ProductionAccessCode)
+		writeErrCode(w, http.StatusForbidden, "forbidden: sharing production's addons with a new environment lets it change production's data, which needs the project admin role; give "+name+" its own addons instead", ProductionAccessCode)
 		return false
 	}
 	return requireNonProduction(ctx, w, project, func(context.Context) ([]string, error) { return []string{name}, nil })
