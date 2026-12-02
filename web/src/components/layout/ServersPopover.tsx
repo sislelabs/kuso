@@ -46,7 +46,7 @@ export function ServersPopover() {
       <PopoverTrigger
         aria-label={
           nodes.data
-            ? `Cluster nodes: ${ready} of ${total} ready${pressured ? `, ${pressured} under resource pressure` : ""}`
+            ? `${ready}/${total} nodes ready${pressured ? `, ${pressured} under resource pressure` : ""}`
             : "Cluster nodes"
         }
         title="Cluster nodes"

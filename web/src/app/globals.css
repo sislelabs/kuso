@@ -562,3 +562,36 @@ textarea::placeholder {
    affordance instead. */
 .scrollbar-none { scrollbar-width: none; }
 .scrollbar-none::-webkit-scrollbar { display: none; }
+
+/* Windows High Contrast / forced colors. The UA repaints backgrounds and
+   drops box-shadows, so every state drawn only with a fill or a ring
+   (switch knob and track, selected tab, chosen segment, pressed toggle,
+   active option, status dot, canvas focus) needs a system-colour cue.
+   Unlayered so it beats the component utilities. */
+@media (forced-colors: active) {
+  :focus-visible { outline-color: Highlight; }
+  .react-flow__node:focus-visible,
+  .react-flow__node.selected { outline: 2px solid Highlight; outline-offset: 2px; }
+
+  [role="switch"] { forced-color-adjust: none; background: Canvas; border-color: ButtonText; }
+  [role="switch"] > span { background: ButtonText; box-shadow: none; }
+  [role="switch"][aria-checked="true"] { background: Highlight; border-color: Highlight; }
+  [role="switch"][aria-checked="true"] > span { background: HighlightText; }
+  [role="switch"]:disabled { border-color: GrayText; }
+  [role="switch"]:disabled > span { background: GrayText; }
+
+  [role="tab"][aria-selected="true"]::after { forced-color-adjust: none; background-color: Highlight; }
+  :is([role="radio"][aria-checked="true"], [aria-pressed="true"], [role="option"][aria-selected="true"]):not(input) {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+  [aria-current="page"] { text-decoration: underline 2px; text-underline-offset: 4px; }
+
+  /* Dots, bars and other empty filled shapes keep their own colour, ringed
+     so a hue close to the background still shows. */
+  :is(span[class*="bg-"], div[class*="rounded-full"][class*="bg-"]):empty:not([role="switch"] > span, [class*="bg-transparent"]) {
+    forced-color-adjust: none;
+    outline: 1px solid CanvasText;
+  }
+}

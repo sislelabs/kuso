@@ -10,7 +10,6 @@ import type { BuildSummary, ErrorGroup } from "@/features/services";
 import { useEnvironments } from "@/features/projects";
 import {
   errorGroupState,
-  errorRowLabel,
   errorTitle,
   groupTitle,
   sinceDeployWindow,
@@ -394,7 +393,6 @@ function ErrorRow({
       <button
         type="button"
         onClick={onToggle}
-        aria-label={errorRowLabel(title, group.count, relativeTime(group.lastSeen), state)}
         aria-expanded={isOpen}
         aria-controls={panelId}
         className="flex min-w-0 flex-1 items-start gap-3 px-3.5 py-3 text-left hover:bg-[var(--bg-tertiary)]/40"

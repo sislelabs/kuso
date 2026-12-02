@@ -60,7 +60,7 @@ import { envGroupName } from "@/lib/env-group";
 import { BuildRow } from "./BuildRow";
 import { buildDurationLabel } from "./deployParts";
 import { LiveDeploymentCard, type LiveHealth } from "./LiveDeploymentCard";
-import { AutoDeployBanner, pushDeployState, usePushRepoAccess } from "./AutoDeployBanner";
+import { AutoDeployBanner, isPushDeployLine, pushDeployState, usePushRepoAccess } from "./AutoDeployBanner";
 import { buildMissingBranch } from "../workspace/fixFirst";
 import { RevisionGroup, RevisionRow } from "./RevisionRow";
 import { ServicePodsSection } from "./ServicePodsSection";
@@ -163,7 +163,7 @@ export function ServiceDeploymentsPanel({ project, service, env, url, onNavigate
           <h2 className="text-sm font-semibold text-[var(--text-primary)]">
             Deployments <span className="font-normal text-[var(--text-secondary)]">· {group}</span>
           </h2>
-          {pushDeploy?.on && <AutoDeployBanner state={pushDeploy} />}
+          {pushDeploy && isPushDeployLine(pushDeploy) && <AutoDeployBanner state={pushDeploy} />}
         </div>
         <div className="flex items-center gap-2">
           {/* A passing check is in the header line. */}
@@ -177,7 +177,7 @@ export function ServiceDeploymentsPanel({ project, service, env, url, onNavigate
       </div>
 
       {/* A worker's card says whose deploys it follows. */}
-      {pushDeploy && !pushDeploy.on && redeploy.blocked?.kind !== "worker" && (
+      {pushDeploy && !isPushDeployLine(pushDeploy) && redeploy.blocked?.kind !== "worker" && (
         <AutoDeployBanner
           state={pushDeploy}
           onNavigate={onNavigate}

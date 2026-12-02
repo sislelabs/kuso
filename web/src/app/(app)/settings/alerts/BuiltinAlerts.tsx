@@ -125,7 +125,7 @@ function BuiltinRow({ row }: { row: BuiltinAlertRow }) {
           disabled={!routed || test.pending}
           disabledReason={!routed ? "No channel receives this alert" : undefined}
           onClick={() => test.send(() => testEventType(row.type))}
-          aria-label={`Send a test ${row.label} alert`}
+          aria-label={`Send test ${row.label} alert`}
         >
           <Send aria-hidden className="h-3.5 w-3.5" />
           {test.pending ? "Sending…" : "Send test"}

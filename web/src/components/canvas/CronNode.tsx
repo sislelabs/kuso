@@ -109,7 +109,7 @@ export function CronNode({ id, data }: { id: string; data: CronNodeData }) {
         // neutral; paused crons dim.
         nodeCardClass,
         // Dashed: a cron is a schedule, not a running thing.
-        "flex h-[96px] flex-col border-dashed p-2.5",
+        "flex min-h-[96px] flex-col border-dashed p-2.5",
         suspended
           ? "opacity-70 border-[var(--border-default)]"
           : "border-[var(--border-strong)]/70 hover:border-[var(--border-strong)]",

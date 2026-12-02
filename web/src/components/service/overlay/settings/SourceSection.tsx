@@ -1,7 +1,7 @@
 "use client";
 
 import { smoothScroll } from "@/lib/reduced-motion";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { Github, ExternalLink, Eye, EyeOff, Package } from "lucide-react";
@@ -310,6 +310,10 @@ function RenameRow({ project, service }: { project: string; service: string }) {
   const qc = useQueryClient();
   const canWrite = useCanOnProject(project, Perms.ServicesWrite);
   const [revealed, setRevealed] = useState(false);
+  // "Change slug…" disappears when clicked: land on Rename, or the row.
+  const focusRevealed = useCallback((el: HTMLDivElement | null) => {
+    (el?.querySelector<HTMLElement>("button:not(:disabled)") ?? el)?.focus();
+  }, []);
   const [open, setOpen] = useState(false);
   const [newName, setNewName] = useState(service);
   const f = useFieldErrors<"slug">();
@@ -364,7 +368,11 @@ function RenameRow({ project, service }: { project: string; service: string }) {
           Change slug…
         </button>
       ) : (
-        <div className="flex items-center gap-1.5">
+        <div
+          ref={focusRevealed}
+          tabIndex={-1}
+          className="flex items-center gap-1.5 outline-none"
+        >
           <Input value={service} disabled aria-label="Current slug" className={cn(monoInputClass, "flex-1")} />
           {canWrite && (
             <Button

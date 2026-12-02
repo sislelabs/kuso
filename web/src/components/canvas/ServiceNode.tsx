@@ -385,7 +385,7 @@ function UrlPill({ url }: { url: string }) {
         type="button"
         onClick={onCopy}
         aria-label={`Copy ${display}`}
-        className="nodrag inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--text-tertiary)] hover:bg-[var(--bg-primary)] hover:text-[var(--text-primary)]"
+        className="nodrag relative inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--text-tertiary)] after:absolute after:-inset-0.5 after:content-[''] hover:bg-[var(--bg-primary)] hover:text-[var(--text-primary)]"
       >
         {copied ? <Check className="h-3 w-3 text-[var(--success)]" /> : <Copy className="h-3 w-3" />}
       </button>

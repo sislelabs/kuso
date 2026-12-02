@@ -21,12 +21,10 @@ export function TemplateCard() {
   const market = useMarketplace();
   const apps = market.data ?? [];
   const shown = featuredApps(apps, 3);
-  const titles = shown.map((a) => a.title).join(", ");
   const more = apps.length - shown.length;
   return (
     <Link
       href="/marketplace"
-      aria-label={apps.length > 0 ? `Templates: ${apps.length} one-click apps, including ${titles}` : "Templates"}
       className="group flex h-full flex-col gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)] px-3 py-3 text-left transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-tertiary)]"
     >
       <span className="flex items-center justify-between">
