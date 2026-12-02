@@ -328,6 +328,8 @@ func (h *RunsHandler) fail(w http.ResponseWriter, op string, err error) {
 		writeErr(w, http.StatusNotFound, notFoundMsg(err, runs.ErrNotFound, "run"))
 	case errors.Is(err, runs.ErrConflict):
 		writeErr(w, http.StatusConflict, err.Error())
+	case errors.Is(err, kube.ErrProjectDeleting):
+		writeErr(w, http.StatusConflict, kube.ErrProjectDeleting.Error())
 	default:
 		h.Logger.Error("runs handler", "op", op, "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal")
