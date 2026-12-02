@@ -274,6 +274,30 @@ func (s *Service) SandboxEnvLabel(ctx context.Context, project string, req Sandb
 	return t.label, nil
 }
 
+// productionHolds reports an addon that is production's data whatever its
+// label: one a production environment reads, a database on a shared
+// instance server, or a copy restored from a backup (docs/ROLES.md).
+func productionHolds(a *kube.KusoAddon, envs []kube.KusoEnvironment) bool {
+	if a.Spec.UseInstanceAddon != "" || a.Spec.RestoreFrom != nil {
+		return true
+	}
+	conns := []string{a.Name + "-conn", a.Name + "-readonly"}
+	for i := range envs {
+		if l := envs[i].Labels[kube.LabelEnv]; l != "" && l != "production" {
+			continue
+		}
+		if slices.ContainsFunc(envs[i].Spec.EnvFromSecrets, func(n string) bool { return slices.Contains(conns, n) }) {
+			return true
+		}
+		for _, v := range envs[i].Spec.EnvVars {
+			if ref, _ := v.ValueFrom["secretKeyRef"].(map[string]any); ref != nil && slices.Contains(conns, fmt.Sprint(ref["name"])) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // sandboxMounts picks what of an environment a sandbox gets. Production's
 // addons, the service's and project's shared secrets and the instance
 // secret are withheld unless productionData. A caller who may read the
@@ -288,7 +312,11 @@ func sandboxMounts(t sandboxTarget, project string, svcOwned bool, addons []kube
 		a := &addons[i]
 		l := a.Labels[kube.LabelEnv]
 		external := a.Spec.External != nil && a.Spec.External.SecretName != ""
-		if a.Spec.Kind == "mailpit" || (!t.prod && l != "" && l == t.label && (readSecrets || !external)) {
+		ownsIt := !t.prod && l != "" && l == t.label && (readSecrets || !external)
+		// A sandbox without a service has no environment to copy mounts
+		// from; asked for production's data, it gets production's addons.
+		prodsIt := productionData && t.env == nil && (l == "" || l == "production")
+		if a.Spec.Kind == "mailpit" || ownsIt || prodsIt {
 			own[a.Name+"-conn"], own[a.Name+"-readonly"] = true, true
 		}
 	}
@@ -396,6 +424,13 @@ func (s *Service) CreateSandbox(ctx context.Context, project string, req Sandbox
 		off := false
 		c.HostUsers = &off
 		sc = &c
+	}
+	envs, err := s.Kube.ListKusoEnvironmentsByLabels(ctx, ns, map[string]string{kube.LabelProject: project})
+	if err != nil {
+		return nil, fmt.Errorf("list envs: %w", err)
+	}
+	if !req.AllowProductionData {
+		addonList = slices.DeleteFunc(addonList, func(a kube.KusoAddon) bool { return a.Spec.Kind != "mailpit" && productionHolds(&a, envs) })
 	}
 	from, vars, withheld := sandboxMounts(t, project, svcOwned, addonList, req.AllowProductionData, req.ReadSecrets)
 	vars = overlayVars(vars, req.Vars)

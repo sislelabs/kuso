@@ -62,10 +62,10 @@ func sandboxFixture(t *testing.T) (*Service, *dynamicfake.FakeDynamicClient, *ku
 	prodRef := map[string]any{"secretKeyRef": map[string]any{"name": "alpha-db-conn", "key": "DATABASE_URL"}}
 	qaRef := map[string]any{"secretKeyRef": map[string]any{"name": "alpha-db-qa-conn", "key": "DATABASE_URL"}}
 	env("alpha-web-production", "web", "production",
-		[]string{"alpha-db-conn", "alpha-web-secrets", "alpha-shared", "kuso-instance-shared"},
+		[]string{"alpha-db-conn", "alpha-web-secrets", "alpha-shared", "kuso-instance-shared", "alpha-db-used-conn"},
 		[]kube.KusoEnvVar{{Name: "MODE", Value: "prod"}, {Name: "PROD_DB", ValueFrom: prodRef}})
 	env("alpha-web-qa", "web", "qa",
-		[]string{"alpha-db-qa-conn", "alpha-db-conn", "alpha-web-secrets", "alpha-web-qa-secrets", "alpha-shared", "kuso-instance-shared", "alpha-mail-conn"},
+		[]string{"alpha-db-qa-conn", "alpha-db-conn", "alpha-web-secrets", "alpha-web-qa-secrets", "alpha-shared", "kuso-instance-shared", "alpha-mail-conn", "alpha-db-used-conn", "alpha-db-inst-conn"},
 		[]kube.KusoEnvVar{{Name: "MODE", Value: "qa"}, {Name: "DB", ValueFrom: qaRef}, {Name: "PROD_DB", ValueFrom: prodRef}})
 	env("alpha-web-staging-production", "web-staging", "staging",
 		[]string{"alpha-web-staging-secrets", "alpha-db-staging-conn"}, nil)
@@ -80,6 +80,10 @@ func sandboxFixture(t *testing.T) (*Service, *dynamicfake.FakeDynamicClient, *ku
 	addon("alpha-db-qa", "postgres", "qa")
 	addon("alpha-db-staging", "postgres", "staging")
 	addon("alpha-mail", "mailpit", "")
+	// qa's by label, but production reads it; and a database on a shared server.
+	addon("alpha-db-used", "postgres", "qa")
+	seed(kube.GVRAddons, "KusoAddon", &kube.KusoAddon{ObjectMeta: metav1.ObjectMeta{Name: "alpha-db-inst", Labels: map[string]string{kube.LabelProject: "alpha", kube.LabelEnv: "qa"}},
+		Spec: kube.KusoAddonSpec{Project: "alpha", Kind: "postgres", UseInstanceAddon: "pg"}})
 	cs := kubefake.NewSimpleClientset()
 	s := New(&kube.Client{Dynamic: dyn, Clientset: cs}, "kuso", slog.New(slog.DiscardHandler))
 	return s, dyn, cs
@@ -105,7 +109,7 @@ func varNames(vars []kube.KusoRunEnv) []string {
 // Production's addons and shared secrets never reach a sandbox unless a
 // project admin asks for them, in any environment.
 func TestSandboxWithholdsProductionData(t *testing.T) {
-	prodConns := []string{"alpha-db-conn", "alpha-web-secrets", "alpha-shared", "kuso-instance-shared"}
+	prodConns := []string{"alpha-db-conn", "alpha-web-secrets", "alpha-shared", "kuso-instance-shared", "alpha-db-used-conn", "alpha-db-inst-conn"}
 	for _, c := range []struct {
 		name       string
 		req        SandboxRequest
@@ -125,8 +129,10 @@ func TestSandboxWithholdsProductionData(t *testing.T) {
 			[]string{"alpha-db-qa-conn", "alpha-mail-conn"}, nil, true},
 		{"no service, production", SandboxRequest{Image: "node:22", ReadSecrets: true},
 			[]string{"alpha-mail-conn"}, nil, true},
+		{"no service, production, admin opts in", SandboxRequest{Image: "node:22", ReadSecrets: true, AllowProductionData: true},
+			[]string{"alpha-db-conn", "alpha-mail-conn"}, nil, false},
 		{"qa, admin opts in", SandboxRequest{Service: "web", Env: "qa", ReadSecrets: true, AllowProductionData: true},
-			[]string{"alpha-db-qa-conn", "alpha-db-conn", "alpha-web-secrets", "alpha-web-qa-secrets", "alpha-shared", "kuso-instance-shared", "alpha-mail-conn"},
+			[]string{"alpha-db-qa-conn", "alpha-db-conn", "alpha-web-secrets", "alpha-web-qa-secrets", "alpha-shared", "kuso-instance-shared", "alpha-mail-conn", "alpha-db-used-conn", "alpha-db-inst-conn"},
 			[]string{"MODE", "DB", "PROD_DB"}, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
