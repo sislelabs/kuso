@@ -1951,27 +1951,7 @@ func (s *Service) refreshPass(ctx context.Context, project, onlyScope string, se
 				}
 				perEnv = withoutShared
 			}
-			// The short service name + env name live on labels every
-			// kuso-created env CR carries. A hand-created CR missing
-			// the service label degrades gracefully.
-			svc := live.Labels[kube.LabelService]
-			if svc != "" {
-				// Never on a preview: the service secret holds production's
-				// `kuso env set` values (live payment keys, admin tokens).
-				// Every other writer excludes previews; see the dispatcher's
-				// scrubPreviewEnvFrom.
-				if !preview {
-					perEnv = append(perEnv, kube.ServiceSecretName(project, svc))
-				}
-				if envName := live.Labels[kube.LabelEnv]; envName != "" {
-					perEnv = append(perEnv, kube.EnvScopeSecretName(project, svc, envName))
-					// `kuso secret set --env preview-pr-N` writes the
-					// label-named Secret; keep it where it's already mounted.
-					if legacy := kube.EnvSecretName(project, svc, envName); slices.Contains(live.Spec.EnvFromSecrets, legacy) {
-						perEnv = append(perEnv, legacy)
-					}
-				}
-			}
+			perEnv = append(perEnv, kube.EnvManagedSecrets(project, live)...)
 			// perEnv is the desired SET; the ORDER comes from the env's live
 			// list. This refresh rebuilt the list alphabetically while the
 			// subscribe path appended, so the first addon event after a

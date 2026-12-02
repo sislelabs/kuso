@@ -7,31 +7,21 @@ import (
 	"reflect"
 	"slices"
 
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-
 	"kuso/server/internal/crons"
 	"kuso/server/internal/kube"
 )
 
 // refreshServiceCrons re-stamps env + envFromSecrets on every service cron
-// from the service's production env. Crons snapshot both at create and were
-// otherwise only refreshed when a build promoted a NEW image tag, so an env
-// var, secret mount or addon change never reached the nightly job. The image
+// from the env it follows: the env of the service labelled with the cron's
+// envScope (kube.CronSourceEnv), so a staging cron never picks up
+// production's mounts. Crons snapshot both at create and were otherwise
+// only refreshed when a build promoted a NEW image tag, so an env var,
+// secret mount or addon change never reached the nightly job. The image
 // is left alone (build promotion / `kuso cron sync` own it, and pinImage
 // pins it), so pinned crons get the env refresh too.
 func (s *Service) refreshServiceCrons(ctx context.Context, ns, project, service string) error {
 	short := kube.ServiceShort(project, service)
 	fqn := serviceCRName(project, short)
-	prod, err := s.Kube.GetKusoEnvironment(ctx, ns, productionEnvName(project, short))
-	if apierrors.IsNotFound(err) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("get production env: %w", err)
-	}
-	if prod.Spec.Project != "" && prod.Spec.Project != project {
-		return nil
-	}
 	list, err := s.Kube.ListProjectCrons(ctx, ns, project)
 	if err != nil {
 		return fmt.Errorf("list crons: %w", err)
@@ -45,18 +35,26 @@ func (s *Service) refreshServiceCrons(ctx context.Context, ns, project, service 
 		if c.Spec.Service != fqn && c.Spec.Service != short {
 			continue
 		}
-		if slices.Equal(c.Spec.EnvFromSecrets, prod.Spec.EnvFromSecrets) && reflect.DeepEqual(c.Spec.Env, crons.EnvForCron(prod.Spec.EnvVars)) {
+		src, err := s.Kube.CronSourceEnv(ctx, ns, project, c)
+		if kube.IsNotFoundOrNotOwned(err) || errors.Is(err, kube.ErrEnvNotFound) {
+			continue
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("cron %s: resolve env: %w", c.Name, err))
+			continue
+		}
+		if slices.Equal(c.Spec.EnvFromSecrets, src.Spec.EnvFromSecrets) && reflect.DeepEqual(c.Spec.Env, crons.EnvForCron(src.Spec.EnvVars)) {
 			continue
 		}
 		if _, uerr := s.Kube.UpdateKusoCronWithRetry(ctx, ns, c.Name, func(live *kube.KusoCron) error {
 			// Re-read under the cron's resourceVersion so two refreshes
 			// can't leave the older env behind.
-			prod, err := s.Kube.GetKusoEnvironment(ctx, ns, prod.Name)
+			env, err := s.Kube.GetKusoEnvironment(ctx, ns, src.Name)
 			if err != nil {
 				return err
 			}
-			live.Spec.EnvFromSecrets = slices.Clone(prod.Spec.EnvFromSecrets)
-			live.Spec.Env = crons.EnvForCron(prod.Spec.EnvVars)
+			live.Spec.EnvFromSecrets = slices.Clone(env.Spec.EnvFromSecrets)
+			live.Spec.Env = crons.EnvForCron(env.Spec.EnvVars)
 			return nil
 		}); uerr != nil {
 			errs = append(errs, fmt.Errorf("update cron %s: %w", c.Name, uerr))

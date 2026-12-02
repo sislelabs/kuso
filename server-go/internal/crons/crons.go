@@ -8,6 +8,7 @@
 package crons
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -786,22 +787,33 @@ func defaultStartingDeadline(v int) int {
 	return v
 }
 
-// resolveFromProductionEnv looks up "<service-fqn>-production" and
-// returns the image + envFromSecrets the cron should inherit. Errors
-// when the production env doesn't exist yet — the user has to deploy
-// the service before adding crons.
+// resolveFromProductionEnv returns the env a new cron of serviceFQN
+// inherits image + envFromSecrets from (kube.HomeEnvOf). Errors when it
+// doesn't exist yet — the user has to deploy the service before adding
+// crons.
 //
 // The env must belong to project and serviceFQN: in the shared namespace
-// the derived name can be another project's production env, and the cron
+// a derived name can be another project's production env, and the cron
 // would inherit (and on every sync re-pull) its image and secrets.
 func (s *Service) resolveFromProductionEnv(ctx context.Context, ns, project, serviceFQN string) (*kube.KusoEnvironment, error) {
-	envName := serviceFQN + "-production"
-	env, err := s.Kube.GetOwnedEnv(ctx, ns, project, serviceFQN, envName)
+	env, err := s.Kube.HomeEnvOf(ctx, ns, project, serviceFQN)
+	return envOrInvalid(env, err, "production env "+serviceFQN+"-production")
+}
+
+// resolveCronSource is the env an existing cron follows: the env of its
+// service labelled with its envScope (kube.CronSourceEnv), never the
+// production env by name.
+func (s *Service) resolveCronSource(ctx context.Context, ns, project string, c *kube.KusoCron) (*kube.KusoEnvironment, error) {
+	env, err := s.Kube.CronSourceEnv(ctx, ns, project, c)
+	return envOrInvalid(env, err, cmp.Or(c.Spec.EnvScope, "production")+" env of "+c.Spec.Service)
+}
+
+func envOrInvalid(env *kube.KusoEnvironment, err error, what string) (*kube.KusoEnvironment, error) {
 	if err != nil {
-		if kube.IsNotFoundOrNotOwned(err) {
-			return nil, fmt.Errorf("%w: production env %s not found — deploy the service before adding crons", ErrInvalid, envName)
+		if kube.IsNotFoundOrNotOwned(err) || errors.Is(err, kube.ErrEnvNotFound) {
+			return nil, fmt.Errorf("%w: %s not found — deploy the service before adding crons", ErrInvalid, what)
 		}
-		return nil, fmt.Errorf("lookup production env: %w", err)
+		return nil, fmt.Errorf("lookup env: %w", err)
 	}
 	return env, nil
 }
@@ -836,7 +848,7 @@ func (s *Service) serviceEgress(ctx context.Context, ns, project, serviceFQN str
 	if svc, err := s.Kube.GetOwnedService(ctx, ns, project, serviceFQN); err == nil && svc != nil {
 		return svc.Spec.PrivateEgress, svc.Spec.PlatformAPIEgress
 	}
-	if env, err := s.Kube.GetOwnedEnv(ctx, ns, project, serviceFQN, serviceFQN+"-production"); err == nil && env != nil {
+	if env, err := s.Kube.HomeEnvOf(ctx, ns, project, serviceFQN); err == nil && env != nil {
 		return env.Spec.PrivateEgress, env.Spec.PlatformAPIEgress
 	}
 	return true, false
@@ -906,10 +918,10 @@ func (s *Service) SyncFromService(ctx context.Context, project, service, name st
 		return nil, err
 	}
 	serviceFQN := kube.ServiceFQN(project, service)
-	// Resolve once outside the retry loop — the production env is the
+	// Resolve once outside the retry loop — the cron's env is the
 	// source of truth and a 409 retry on the cron CR doesn't change
 	// what we'd resolve here.
-	prod, err := s.resolveFromProductionEnv(ctx, ns, project, serviceFQN)
+	prod, err := s.resolveCronSource(ctx, ns, project, owned)
 	if err != nil {
 		return nil, err
 	}

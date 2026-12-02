@@ -1378,7 +1378,7 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 	// hit the production sibling. Mirror propagate.go's rescope so a
 	// staging env's API_URL targets <svc>-staging instead. (production
 	// is a no-op in rescopeServiceRefLiterals.)
-	scopedSvcEnvVars := rescopeServiceRefLiterals(svc.Spec.EnvVars, ns, req.Name)
+	scopedSvcEnvVars := rescopeServiceRefLiterals(svc.Spec.EnvVars, ns, req.Name, s.scopeSiblingEnvs(ctx, ns, project, req.Name))
 	if serviceGroup(svc) == "production" {
 		scopedSvcEnvVars = rescopePublicHosts(scopedSvcEnvVars, s.namedEnvPublicHosts(ctx, ns, project, req.Name, svc.Name, host))
 	}
