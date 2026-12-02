@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"maps"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -120,6 +121,9 @@ func (s *Service) saveEnvGroupOp(ctx context.Context, project, group string, op 
 		p.Annotations[annEnvGroupOpPrefix+group] = string(raw)
 		return nil
 	})
+	if err == nil && op.State == OpRunning {
+		markRecorded(ctx)
+	}
 	if err == nil || apierrors.IsNotFound(err) || errors.Is(err, kube.ErrAbortRetry) {
 		return nil
 	}
@@ -181,18 +185,34 @@ func clip(s string, n int) string {
 	return s
 }
 
+// recordedKey carries the func a detached operation calls once it is
+// recorded where a client can see it.
+type recordedKey struct{}
+
+// markRecorded tells detach the operation can now be polled.
+func markRecorded(ctx context.Context) {
+	if f, ok := ctx.Value(recordedKey{}).(func()); ok {
+		f()
+	}
+}
+
 // detach runs work to its end whatever becomes of ctx, and waits for it as
-// long as ctx lasts.
+// long as ctx lasts. A caller whose ctx ends first gets ErrOperationPending,
+// but only once work has recorded the operation (markRecorded) or ended: a
+// client that polls right after must find it.
 func detach[T any](ctx context.Context, name string, work func(context.Context) (T, error)) (T, error) {
 	type result struct {
 		val T
 		err error
 	}
 	done := make(chan result, 1)
+	recorded := make(chan struct{})
+	var once sync.Once
 	safego.Go(nil, name, func() {
 		res := result{err: errors.New(name + " stopped")}
 		defer func() { done <- res }()
-		wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), envGroupOpBudget)
+		base := context.WithValue(context.WithoutCancel(ctx), recordedKey{}, func() { once.Do(func() { close(recorded) }) })
+		wctx, cancel := context.WithTimeout(base, envGroupOpBudget)
 		defer cancel()
 		res.val, res.err = work(wctx)
 		if res.err != nil && ctx.Err() != nil {
@@ -203,6 +223,11 @@ func detach[T any](ctx context.Context, name string, work func(context.Context) 
 	case res := <-done:
 		return res.val, res.err
 	case <-ctx.Done():
+	}
+	select {
+	case res := <-done:
+		return res.val, res.err
+	case <-recorded:
 		var zero T
 		return zero, ErrOperationPending
 	}
