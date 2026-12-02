@@ -14,6 +14,7 @@ package http
 // TestClientCoverage fails on a route missing here; the CLI and MCP tests
 // fail on a command or tool named here that doesn't exist.
 var clientCoverage = map[string]string{
+	"GET /api/projects/{project}/previews":          "cli:project previews list",
 	"GET /api/capacity":                             "cli:capacity",
 	"GET /api/cost":                                 "cli:cost",
 	"GET /api/fixes":                                "cli:fix list",

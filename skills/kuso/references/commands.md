@@ -716,8 +716,9 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 - `kuso project mute <project>`: Silence external notifications (Discord/Slack/webhook) for a project
 - `kuso project mute-status <project>`: Show whether a project's notifications are muted
 - `kuso project mutes`: List projects with muted notifications (admin)
-- `kuso project previews`: Password in front of a project's PR previews
+- `kuso project previews`: A project's PR previews and branch environments: list them, put a password in front
 - `kuso project previews access <project>`: Show whether previews ask for a password
+- `kuso project previews list <project>`: List a project's PR previews and branch environments
 - `kuso project previews protect <project>`: Put a password in front of every PR preview
 - `kuso project previews unprotect <project>`: Make the project's previews public
 - `kuso project service`: Manage services within a project
