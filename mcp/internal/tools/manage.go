@@ -38,7 +38,7 @@ type manageDomainArgs struct {
 	RedirectTo  string `json:"redirectTo,omitempty" jsonschema:"add: redirect every request to this hostname"`
 	Replace     bool   `json:"replace,omitempty" jsonschema:"add: overwrite the host's existing routing"`
 	ConfirmName string `json:"confirmName,omitempty" jsonschema:"required for remove: the hostname typed again"`
-	Confirm     bool   `json:"confirm" jsonschema:"must be true to actually change routing"`
+	Confirm     bool   `json:"confirm,omitempty" jsonschema:"must be true to actually change routing"`
 }
 
 func registerDomains(server *mcp.Server, client *kusoclient.Client) {
@@ -158,7 +158,7 @@ type manageEnvironmentArgs struct {
 	Message     string `json:"message,omitempty" jsonschema:"maintenance_on: text shown to visitors"`
 	RetryAfter  int    `json:"retryAfterSeconds,omitempty" jsonschema:"maintenance_on: when visitors should come back"`
 	ConfirmName string `json:"confirmName,omitempty" jsonschema:"required for delete: the environment name typed again"`
-	Confirm     bool   `json:"confirm" jsonschema:"must be true to actually create or delete"`
+	Confirm     bool   `json:"confirm,omitempty" jsonschema:"must be true to actually create or delete"`
 }
 
 func registerEnvironments(server *mcp.Server, client *kusoclient.Client) {
@@ -282,7 +282,7 @@ type manageBackupArgs struct {
 	Replace      bool   `json:"replace,omitempty" jsonschema:"restore, postgres: empty the database first, in the same transaction"`
 	SkipSnapshot bool   `json:"skipSnapshot,omitempty" jsonschema:"restore: don't back up the destination before overwriting it"`
 	ConfirmName  string `json:"confirmName,omitempty" jsonschema:"required for restore: the name of the addon that gets overwritten (addon, or into), as the user named it"`
-	Confirm      bool   `json:"confirm" jsonschema:"must be true"`
+	Confirm      bool   `json:"confirm,omitempty" jsonschema:"must be true"`
 }
 
 func registerBackups(server *mcp.Server, client *kusoclient.Client) {
@@ -474,7 +474,7 @@ type manageServiceArgs struct {
 	Env     string `json:"env,omitempty" jsonschema:"restart/wake: environment; empty = production"`
 	Min     *int   `json:"min,omitempty" jsonschema:"scale: minimum replicas, at least 1"`
 	Max     *int   `json:"max,omitempty" jsonschema:"scale: maximum replicas; equal to min = no autoscaling"`
-	Confirm bool   `json:"confirm" jsonschema:"must be true; stop takes the service offline until it is started again"`
+	Confirm bool   `json:"confirm,omitempty" jsonschema:"must be true; stop takes the service offline until it is started again"`
 }
 
 func registerManageService(server *mcp.Server, client *kusoclient.Client) {

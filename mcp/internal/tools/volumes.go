@@ -21,7 +21,7 @@ type manageVolumeArgs struct {
 	MountPath   string `json:"mountPath,omitempty" jsonschema:"add: where the container sees it, e.g. /data"`
 	SizeGi      int    `json:"sizeGi,omitempty" jsonschema:"add, resize: size in GiB (default 1; it only grows)"`
 	ConfirmName string `json:"confirmName,omitempty" jsonschema:"required for remove: the volume name typed again"`
-	Confirm     bool   `json:"confirm" jsonschema:"must be true"`
+	Confirm     bool   `json:"confirm,omitempty" jsonschema:"must be true"`
 }
 
 func registerVolumes(server *mcp.Server, client *kusoclient.Client) {

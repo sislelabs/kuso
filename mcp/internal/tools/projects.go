@@ -175,7 +175,7 @@ type bootstrapProjectArgs struct {
 	Domain    string `json:"domain,omitempty" jsonschema:"base domain (services get <name>.<this>; default: cluster default)"`
 	Namespace string `json:"namespace,omitempty" jsonschema:"Kubernetes namespace (default: kuso-<name>)"`
 	Previews  bool   `json:"previews,omitempty" jsonschema:"enable PR-based preview environments (default: false)"`
-	Confirm   bool   `json:"confirm" jsonschema:"must be true to actually create — prevents accidental project creation"`
+	Confirm   bool   `json:"confirm,omitempty" jsonschema:"must be true to actually create — prevents accidental project creation"`
 }
 
 type bootstrapProjectResult struct {
@@ -244,7 +244,7 @@ type updateProjectArgs struct {
 	ClearGithubInstallation bool   `json:"clear_github_installation,omitempty" jsonschema:"detach the project from any GitHub App installation"`
 	Previews                string `json:"previews,omitempty" jsonschema:"preview environments; omit to leave alone" enum:"on,off"`
 	PreviewsTTLDays         int    `json:"previews_ttl_days,omitempty" jsonschema:"new preview env TTL in days (omit to leave alone)"`
-	Confirm                 bool   `json:"confirm" jsonschema:"must be true — guards against accidental edits"`
+	Confirm                 bool   `json:"confirm,omitempty" jsonschema:"must be true — guards against accidental edits"`
 }
 
 type updateProjectResult struct {
@@ -341,7 +341,7 @@ type addServiceArgs struct {
 	Branch          string   `json:"branch,omitempty" jsonschema:"branch production deploys (default: the project's)"`
 	// SkipFirstBuild maps to the server's skipFirstBuild.
 	SkipFirstBuild bool `json:"skipFirstBuild,omitempty" jsonschema:"create the service without starting its first build (it is otherwise built and deployed right away)"`
-	Confirm        bool `json:"confirm" jsonschema:"must be true to actually add"`
+	Confirm        bool `json:"confirm,omitempty" jsonschema:"must be true to actually add"`
 }
 
 type addServiceResult struct {
@@ -466,7 +466,7 @@ type manageAddonArgs struct {
 	Version string `json:"version,omitempty"`
 	Size    string `json:"size,omitempty" jsonschema:"small|medium|large (default: small)"`
 	HA      bool   `json:"ha,omitempty"`
-	Confirm bool   `json:"confirm" jsonschema:"must be true to actually mutate"`
+	Confirm bool   `json:"confirm,omitempty" jsonschema:"must be true to actually mutate"`
 	// ConfirmName is forwarded as the server's ?confirm= data-loss
 	// guard; it must come from the caller, never be copied from Name.
 	ConfirmName string `json:"confirmName,omitempty" jsonschema:"required for delete and reattach: the addon name typed out again, exactly as the user named it"`
@@ -606,7 +606,7 @@ type subscribeAddonArgs struct {
 	Service     string   `json:"service" jsonschema:"service short name"`
 	Subscribe   []string `json:"subscribe,omitempty" jsonschema:"addon names to mount into the service (their connection Secret is injected)"`
 	Unsubscribe []string `json:"unsubscribe,omitempty" jsonschema:"addon names to stop mounting"`
-	Confirm     bool     `json:"confirm" jsonschema:"must be true — changing subscriptions rolls the service's pods"`
+	Confirm     bool     `json:"confirm,omitempty" jsonschema:"must be true — changing subscriptions rolls the service's pods"`
 }
 
 type subscribeAddonResult struct {
