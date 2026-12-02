@@ -43,17 +43,19 @@ func (g *fakeGate) Check(_ context.Context, req builds.VulnGateRequest) (builds.
 }
 
 type fakePromotions struct {
-	source   *builds.PromotionSource
-	err      error
-	followed []string
+	source    *builds.PromotionSource
+	err       error
+	followed  []string
+	followErr error
 }
 
 func (f *fakePromotions) CheckPromotable(context.Context, string, *kube.KusoEnvironment, *kube.KusoEnvironment, bool) (*builds.PromotionSource, error) {
 	return f.source, f.err
 }
 
-func (f *fakePromotions) FollowImage(_ context.Context, env *kube.KusoEnvironment, img kube.KusoImage, _ string) {
+func (f *fakePromotions) FollowImage(_ context.Context, env *kube.KusoEnvironment, img kube.KusoImage, _ string) error {
 	f.followed = append(f.followed, env.Name+"="+img.TagRef())
+	return f.followErr
 }
 
 func imageEnv(name, env, tag string, mut func(*kube.KusoEnvironment)) seed {

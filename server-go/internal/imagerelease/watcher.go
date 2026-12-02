@@ -82,7 +82,7 @@ type Watcher struct {
 	// with snapshotBeforeDeploy. An error keeps the hook from running.
 	Snapshot func(ctx context.Context, ns string, env *kube.KusoEnvironment) ([]string, error)
 	// OnPromoted runs after a pending image went live.
-	OnPromoted func(ctx context.Context, env *kube.KusoEnvironment, img kube.KusoImage, build string)
+	OnPromoted func(ctx context.Context, env *kube.KusoEnvironment, img kube.KusoImage, build string) error
 
 	// running holds the envs whose release is in flight, so later ticks
 	// skip them instead of starting a duplicate run.
@@ -234,7 +234,9 @@ func (w *Watcher) release(ctx context.Context, e *kube.KusoEnvironment) {
 			return
 		}
 		if w.OnPromoted != nil {
-			w.OnPromoted(ctx, e, *e.Spec.PendingImage, e.Annotations[kube.AnnPendingBuild])
+			if err := w.OnPromoted(ctx, e, *e.Spec.PendingImage, e.Annotations[kube.AnnPendingBuild]); err != nil {
+				w.Logger.Error("imagerelease: promoted, but what runs the env's image did not all follow; deploy the image again to retry", "env", e.Name, "err", err)
+			}
 		}
 		w.Logger.Info("imagerelease: promoted after release", "env", e.Name, "job", res.JobName)
 	default: // Failed / TimedOut
