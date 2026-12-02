@@ -32,6 +32,22 @@ kuso environment access <p> <svc> [--env X] [-o json]               # current st
 - `allow-ips` answers 403 to other addresses and leaves `Authorization` alone: use it where `protect` would break an API. It is refused (409, with the reason) where Traefik doesn't see real client addresses: the Traefik Service needs `externalTrafficPolicy: Local`, and behind a proxy `--behind-proxy` needs `forwardedHeaders.trustedIPs` on both entrypoints that don't cover the pod network. `environment access` says whether the ingress carries the rule yet.
 - Preview envs: 409 for all three. `kuso project previews protect <p>` puts one password in front of every preview, live ones included; `previews unprotect`, `previews access`.
 
+## Settings one environment keeps (overrides)
+
+A non-production environment takes its settings from the service, so `service set` changes reach staging too. To keep some of them as its own:
+
+```bash
+kuso environment overrides <p> <svc> --env staging [-o json]            # each setting: follows production, or kept by this env
+kuso environment override <p> <svc> --env staging --set replicaCount=1 --keep sleep
+kuso environment override <p> <svc> --env staging --unset-vars STRIPE_LIVE_KEY   # service variables it doesn't get; replaces the list
+kuso environment reset <p> <svc> --env staging scale sleep             # follow production again; --all resets everything
+```
+
+- The settings are files, scale, resources, requestLimits, securityContext, sleep, stopped, placement, command, port, healthcheck, release, snapshot, volumes, egress, internal and subscriptions. `--keep` holds one at its current value; `--set` gives a field a new value (replicaCount, autoscaling, port, command, resources, sleep, stopped, internal, privateEgress, platformApiEgress, release, snapshotBeforeDeploy, healthcheck, tcpLiveness).
+- `override` restarts pods only if a `--set` value differs. `reset` restamps the env from the service, so pods restart if the values differ.
+- Production (it is the service) is refused with 400 and previews (rebuilt from their base env) with 409.
+- MCP: `manage_environment` with `action: override` and `keep` / `set` / `reset`.
+
 ## wakeOn excludePaths — keep callback paths warm
 
 ePay.bg / Stripe / GitHub webhooks have short retry timeouts; a cold-start can exceed the sender's window. `spec.sleep.wakeOn.excludePaths` is the "this deployment MUST stay reachable" signal: when set, no env of the service sleeps, even with `scale.min=0`. Not a kuso.yml field (the strict parser rejects it; `kuso apply` leaves it untouched) — set it with the sleep command:

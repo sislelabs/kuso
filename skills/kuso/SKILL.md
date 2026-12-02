@@ -23,7 +23,7 @@ Details are in `references/`, next to this file. Open the one that matches and s
 | How a push becomes a deploy, release hooks and migrations, wait-for-CI, PR previews | `references/deploys.md` |
 | Create a project, service or staging environment | `references/create.md` |
 | kuso.yml, `kuso apply`, docker-compose import | `references/config-as-code.md` |
-| Sleep, stop, maintenance page, passwords, scaling, request limits | `references/runtime.md` |
+| Sleep, stop, maintenance page, passwords, settings one environment keeps (overrides), scaling, request limits | `references/runtime.md` |
 | Cron jobs | `references/crons.md` |
 | A disposable pod to run commands or tests in | `references/sandboxes.md` |
 | Domains, DNS, certificates | `references/domains.md` |
