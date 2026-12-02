@@ -615,3 +615,36 @@ func TestClassify_RegistryUnreachable(t *testing.T) {
 		t.Errorf("another registry: %s", got)
 	}
 }
+
+// r5 M1: every way buildctl/nixpacks report that buildkitd went away is a
+// platform restart, not the user's code: classify it so the one-shot retry
+// runs and no build.failed page names the repo.
+func TestClassify_BuildDaemonGoneTexts(t *testing.T) {
+	t.Parallel()
+	for _, line := range []string{
+		`error: failed to run Build function: Unavailable: connection error: desc = "transport: Error while dialing: dial tcp 10.42.0.32:1234: connect: connection refused"`,
+		`error: failed to solve: Unavailable: connection error: desc = "transport: Error while dialing: dial tcp 10.43.12.5:1234: connect: connection refused"`,
+		`error: failed to get status: rpc error: code = Unavailable desc = connection error: desc = "transport: Error while dialing: dial tcp 10.43.12.5:1234: connect: connection refused"`,
+		`error: failed to receive status: rpc error: code = Unavailable desc = error reading from server: read tcp 10.42.0.40:51234->10.43.12.5:1234: read: connection reset by peer`,
+		`error: failed to receive status: rpc error: code = Unavailable desc = error reading from server: EOF`,
+		`error: failed to solve: rpc error: code = Unavailable desc = error reading from server: EOF`,
+		`error: failed to solve: rpc error: code = Unavailable desc = transport is closing`,
+		`error: failed to solve: Unavailable: closing transport due to: connection error: desc = "error reading from server: EOF", received prior goaway: code: NO_ERROR, debug data: ""`,
+		`error: failed to solve: Unavailable: connection error: desc = "transport: Error while dialing: dial tcp: lookup kuso-buildkitd.kuso.svc.cluster.local on 10.43.0.10:53: no such host"`,
+		`error: listing workers for Build: failed to list workers: Unavailable: connection error: desc = "transport: Error while dialing: dial tcp: lookup kuso-buildkitd.kuso.svc.cluster.local: i/o timeout"`,
+		`error: failed to run Build function: rpc error: code = Unavailable desc = connection error: desc = "transport: Error while dialing: dial tcp 10.42.0.32:1234: i/o timeout"`,
+	} {
+		tail := []string{"==> buildkit: daemon=tcp://kuso-buildkitd.kuso.svc.cluster.local:1234", "#12 [build 3/7] RUN pnpm install --frozen-lockfile", line}
+		if got := Classify(tail, Signal{}).Kind; got != KindBuildDaemonLost {
+			t.Errorf("%s\n got %s, want %s", line, got, KindBuildDaemonLost)
+		}
+	}
+	for line, want := range map[string]Kind{
+		`fatal: unable to access 'https://github.com/acme/reports.git/': Could not resolve host: github.com`: KindCloneUnreachable,
+		`ERROR: failed to solve: failed to push kuso-registry.kuso.svc.cluster.local:5000/rel/api:abc: failed to do request: Head "http://kuso-registry.kuso.svc.cluster.local:5000/v2/rel/api/blobs/sha256:0": dial tcp 10.43.1.2:5000: connect: connection refused`: KindRegistryUnreachable,
+	} {
+		if got := Classify([]string{line}, Signal{}).Kind; got != want {
+			t.Errorf("%s\n got %s, want %s", line, got, want)
+		}
+	}
+}

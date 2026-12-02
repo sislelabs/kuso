@@ -626,7 +626,11 @@ var logDetectors = []logDetector{
 		kind:      KindBuildDaemonLost,
 		tab:       TabLogs,
 		buildTime: true,
-		re:        regexp.MustCompile(`(?i)failed to receive status: rpc error: code = (?:Unavailable|Canceled)|error reading from server: (?:connection reset by peer|EOF)|failed to solve: (?:rpc error: code = )?Canceled`),
+		// buildkitd is the build client's only gRPC peer, so any gRPC
+		// transport failure (refused, reset, EOF, DNS, goaway) means it went
+		// away. Both status renderings occur: grpc's "rpc error: code =
+		// Unavailable" and buildkit's grpcerrors "Unavailable: ...".
+		re: regexp.MustCompile(`(?i)rpc error: code = Unavailable|\bUnavailable: (?:connection error|closing transport|error reading from server|transport is closing)|transport: Error while dialing|error reading from server: |transport is closing|failed to receive status: rpc error: code = Canceled|failed to solve: (?:rpc error: code = )?Canceled`),
 		summarize: func(line string) string {
 			return "The build daemon dropped the build (overloaded or restarted). Not a problem in your code."
 		},
