@@ -221,6 +221,8 @@ export function InviteRedeemView() {
                 <Input
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
+                  autoComplete="username"
+                  autoCapitalize="none"
                   className="h-9 text-sm"
                   required
                   autoFocus={tallViewport()}
@@ -232,6 +234,7 @@ export function InviteRedeemView() {
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
+                  autoComplete="email"
                   className="h-9 text-sm"
                   required
                   spellCheck={false}
@@ -242,6 +245,7 @@ export function InviteRedeemView() {
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
+                  autoComplete="new-password"
                   className="h-9 text-sm"
                   required
                   minLength={8}
