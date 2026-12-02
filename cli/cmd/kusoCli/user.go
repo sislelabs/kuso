@@ -119,7 +119,7 @@ var userCreateCmd = &cobra.Command{
 }
 
 var userDeleteCmd = &cobra.Command{
-	Use:     "delete <id>",
+	Use:     "delete <username|id>",
 	Aliases: []string{"rm"},
 	Short:   "Delete a user",
 	Args:    cobra.ExactArgs(1),
@@ -127,11 +127,15 @@ var userDeleteCmd = &cobra.Command{
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
+		id, err := resolveUserRef(args[0])
+		if err != nil {
+			return err
+		}
 		if err := confirmDestructive(userYes,
 			fmt.Sprintf("Delete user %s (revokes their access immediately)?", args[0])); err != nil {
 			return err
 		}
-		resp, err := api.DeleteUser(args[0])
+		resp, err := api.DeleteUser(id)
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("delete user: %w", err)
 		}
@@ -141,7 +145,7 @@ var userDeleteCmd = &cobra.Command{
 }
 
 var userSetPasswordCmd = &cobra.Command{
-	Use:   "set-password <id>",
+	Use:   "set-password <username|id>",
 	Short: "Set a user's password (admin; logs the user out of all sessions)",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -151,7 +155,11 @@ var userSetPasswordCmd = &cobra.Command{
 		if userSetPassword == "" {
 			return fmt.Errorf("--password is required")
 		}
-		resp, err := api.SetUserPassword(args[0], userSetPassword)
+		id, err := resolveUserRef(args[0])
+		if err != nil {
+			return err
+		}
+		resp, err := api.SetUserPassword(id, userSetPassword)
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("set password: %w", err)
 		}
@@ -161,7 +169,7 @@ var userSetPasswordCmd = &cobra.Command{
 }
 
 var userRoleCmd = &cobra.Command{
-	Use:   "role <id>",
+	Use:   "role <username|id>",
 	Short: "Set a user's instance role (admin|editor|viewer, or empty to clear)",
 	Args:  cobra.ExactArgs(1),
 	Example: `  kuso user role <id> --role editor
@@ -173,7 +181,11 @@ var userRoleCmd = &cobra.Command{
 		if userRoleValue != "" && userRoleValue != "admin" && userRoleValue != "editor" && userRoleValue != "viewer" {
 			return fmt.Errorf("invalid --role %q (want admin|editor|viewer, or '' to clear)", userRoleValue)
 		}
-		resp, err := api.SetUserInstanceRole(args[0], kusoApi.SetUserInstanceRoleRequest{Role: userRoleValue})
+		id, err := resolveUserRef(args[0])
+		if err != nil {
+			return err
+		}
+		resp, err := api.SetUserInstanceRole(id, kusoApi.SetUserInstanceRoleRequest{Role: userRoleValue})
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("set instance role: %w", err)
 		}
