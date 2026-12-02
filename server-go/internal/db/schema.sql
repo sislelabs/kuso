@@ -872,3 +872,32 @@ CREATE TABLE IF NOT EXISTS "UserRecoveryCode" (
     "codeHash" TEXT NOT NULL,
     PRIMARY KEY ("userId", "codeHash")
 );
+
+-- "Needs you" list (internal/needs): an item a user dismissed until the
+-- problem starts over ("episode") or snoozed ("until"). "project" is the
+-- item's project ('' for the platform), so a narrower view only clears its
+-- own rows.
+CREATE TABLE IF NOT EXISTS "NeedsDismissal" (
+    "userId"    TEXT NOT NULL REFERENCES "User"("id") ON DELETE CASCADE,
+    "itemId"    TEXT NOT NULL,
+    "project"   TEXT NOT NULL DEFAULT '',
+    "episode"   TEXT NOT NULL DEFAULT '',
+    "until"     TIMESTAMPTZ,
+    "createdAt" TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY ("userId", "itemId")
+);
+
+-- Hourly fill readings of database volumes (addon disks, the control-plane
+-- Postgres), written by the health watcher and read by the capacity
+-- forecast. The first reading in an hour wins.
+CREATE TABLE IF NOT EXISTS "VolumeUsage" (
+    "namespace"     TEXT        NOT NULL,
+    "pvc"           TEXT        NOT NULL,
+    "ts"            TIMESTAMPTZ NOT NULL,
+    "project"       TEXT        NOT NULL DEFAULT '',
+    "addon"         TEXT        NOT NULL DEFAULT '',
+    "usedBytes"     BIGINT      NOT NULL,
+    "capacityBytes" BIGINT      NOT NULL,
+    PRIMARY KEY ("namespace", "pvc", "ts")
+);
+CREATE INDEX IF NOT EXISTS "VolumeUsage_ts_idx" ON "VolumeUsage" ("ts");
