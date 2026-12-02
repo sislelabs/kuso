@@ -243,6 +243,12 @@ type KusoPreviewsSpec struct {
 	// OWNER/MEMBER/COLLABORATOR. Only enable for private/trusted repos
 	// where every PR author is already trusted with production creds.
 	AllowForkPreviews bool `json:"allowForkPreviews,omitempty"`
+	// SkipDrafts: draft pull requests get no preview until marked ready
+	// for review.
+	SkipDrafts bool `json:"skipDrafts,omitempty"`
+	// RequireLabel: only pull requests carrying this label get a preview.
+	// Empty = no label gate.
+	RequireLabel string `json:"requireLabel,omitempty"`
 	// BasicAuthSecret names a Secret in the project's namespace holding
 	// htpasswd lines under key "users". When set, every preview's ingress
 	// requires those credentials (ISO-12). Empty = previews are public.

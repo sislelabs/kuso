@@ -205,6 +205,8 @@ func apiv1UpdateToDomain(in apiv1.UpdateProjectRequest) projects.UpdateProjectRe
 			TTLDays:         in.Previews.TTLDays,
 			BaseDomain:      in.Previews.BaseDomain,
 			BasicAuthSecret: in.Previews.BasicAuthSecret,
+			SkipDrafts:      in.Previews.SkipDrafts,
+			RequireLabel:    in.Previews.RequireLabel,
 		}
 	}
 	if in.Uptime != nil {

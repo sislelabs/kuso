@@ -115,16 +115,12 @@ func previewSkipMessage(baseName string, services []string, wholeProject bool) s
 // visible: a failing kuso/preview commit status on the PR head (every
 // push), and once per PR a notification (bell feed + webhooks) and, when no
 // preview came up at all, a PR comment.
-func (d *Dispatcher) reportPreviewSkipped(ctx context.Context, proj *kube.KusoProject, pr prEvent, baseName string, services []string, wholeProject bool) {
+func (d *Dispatcher) reportPreviewSkipped(ctx context.Context, proj *kube.KusoProject, pr *PullRequestEvent, baseName string, services []string, wholeProject bool) {
 	msg := previewSkipMessage(baseName, services, wholeProject)
 	d.Logger.Info(msg, "project", proj.Name, "pr", pr.Number)
-	installationID := int64(0)
-	if proj.Spec.GitHub != nil {
-		installationID = proj.Spec.GitHub.InstallationID
-	}
-	owner, repo, _ := strings.Cut(pr.Repository.FullName, "/")
-	if d.Client != nil && installationID != 0 && pr.PullRequest.Head.SHA != "" && repo != "" {
-		if err := d.Client.PostCommitStatus(ctx, installationID, owner, repo, pr.PullRequest.Head.SHA, CommitStatusInput{
+	forge := d.forgeFor(proj, pr)
+	if pr.HeadSHA != "" {
+		if err := forge.PostStatus(ctx, pr.HeadSHA, CommitStatusInput{
 			State:       CIStateFailure,
 			Context:     previewStatusContext,
 			Description: truncateStatus(msg),
@@ -132,7 +128,7 @@ func (d *Dispatcher) reportPreviewSkipped(ctx context.Context, proj *kube.KusoPr
 			d.Logger.Warn("preview skipped: commit status", "project", proj.Name, "pr", pr.Number, "err", err)
 		}
 	}
-	key := fmt.Sprintf("%s/%s#%d", proj.Name, pr.Repository.FullName, pr.Number)
+	key := fmt.Sprintf("%s/%s#%d", proj.Name, pr.Repo, pr.Number)
 	d.closedMu.Lock()
 	if d.skipReported == nil {
 		d.skipReported = map[string]bool{}
@@ -154,12 +150,11 @@ func (d *Dispatcher) reportPreviewSkipped(ctx context.Context, proj *kube.KusoPr
 			Severity: "warn",
 		})
 	}
-	if wholeProject && d.Client != nil && installationID != 0 &&
-		(pr.Action == "opened" || pr.Action == "reopened") {
+	if wholeProject && pr.Action != PRActionSynchronize {
 		body := fmt.Sprintf("**%s.**\n\nkuso previews copy their config and secrets from a `%s` environment and never from production. "+
 			"Add a `%s` environment to the project, then push to this PR to get a preview.\n\n_kuso %s_",
 			strings.ToUpper(msg[:1])+msg[1:], baseName, baseName, version.Version())
-		if err := d.Client.PostPRComment(ctx, installationID, pr.Repository.FullName, pr.Number, body); err != nil {
+		if err := forge.PostComment(ctx, body); err != nil {
 			d.Logger.Warn("preview skipped: PR comment", "project", proj.Name, "pr", pr.Number, "err", err)
 		}
 	}
