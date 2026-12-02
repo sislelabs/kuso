@@ -148,7 +148,12 @@ func (i *Issuer) Middleware(skip ...string) func(http.Handler) http.Handler {
 				httperr.Write(w, http.StatusUnauthorized, "unauthorized: token is no longer accepted; log in again")
 				return
 			}
-			i.ResolvePermissions(r.Context(), claims)
+			// During an outage the empty permission set a failed lookup
+			// leaves would tell an admin they lack access.
+			if !i.ResolvePermissions(r.Context(), claims) && serverstate.DBUnavailable() {
+				httperr.WriteDBUnavailable(w)
+				return
+			}
 			if err := CheckTokenScope(r, claims); err != nil {
 				httperr.Write(w, http.StatusForbidden, "forbidden: "+err.Error())
 				return
@@ -195,9 +200,11 @@ func (i *Issuer) CheckRevoked(ctx context.Context, c *Claims) bool {
 // WebSocket upgraders) MUST call this after Verify + CheckRevoked,
 // for the same reason they must call CheckRevoked: a stale-claims
 // bypass on those surfaces would undo the per-request model.
-func (i *Issuer) ResolvePermissions(ctx context.Context, c *Claims) {
+//
+// It reports false when a lookup failed.
+func (i *Issuer) ResolvePermissions(ctx context.Context, c *Claims) bool {
 	if c == nil {
-		return
+		return true
 	}
 	c.tenancy, c.tenancyFailed, c.policy = nil, false, i.policy
 	if i.tenancy != nil {
@@ -210,16 +217,17 @@ func (i *Issuer) ResolvePermissions(ctx context.Context, c *Claims) {
 	// Instance permissions are never in a scope, whoever owns the token.
 	if c.Scope != nil {
 		c.Permissions = []string{}
-		return
+		return !c.tenancyFailed
 	}
 	if i.resolvePerms == nil {
-		return
+		return !c.tenancyFailed
 	}
-	if perms, ok := i.resolvePerms(ctx, c); ok {
-		c.Permissions = perms
-	} else {
-		c.Permissions = []string{}
+	perms, ok := i.resolvePerms(ctx, c)
+	if !ok {
+		perms = []string{}
 	}
+	c.Permissions = perms
+	return ok && !c.tenancyFailed
 }
 
 // ClaimsFromContext returns the verified Claims previously stored by
