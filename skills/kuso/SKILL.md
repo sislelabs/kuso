@@ -20,6 +20,7 @@ Details are in `references/`, next to this file. Open the one that matches and s
 | Databases and other addons: connection keys, queries, TLS, pooler, public access | `references/addons.md` |
 | Backups, restore, point-in-time recovery | `references/backups.md` |
 | Is anything wrong (`kuso needs`), one-click fixes, cost, disks filling up | `references/needs.md` |
+| An editor needs a production change approved (`kuso request`), undo a delete (`kuso trash restore`) | `references/requests-and-trash.md` |
 | A build or service is failing, "not working", safe edits | `references/debugging.md` |
 | How a push becomes a deploy, release hooks and migrations, wait-for-CI, PR previews | `references/deploys.md` |
 | Create a project, service or staging environment | `references/create.md` |
