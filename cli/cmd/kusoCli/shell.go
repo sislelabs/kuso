@@ -205,7 +205,7 @@ func runKubectlShell(project, service string) error {
 		return fmt.Errorf("pod lookup: %w", err)
 	}
 	var info struct {
-		Namespace string `json:"namespace"`
+		Namespace string            `json:"namespace"`
 		Pods      []kubectlShellPod `json:"pods"`
 	}
 	if err := json.Unmarshal(resp.Body(), &info); err != nil {
