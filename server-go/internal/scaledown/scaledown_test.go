@@ -113,17 +113,3 @@ func TestActivatorReady(t *testing.T) {
 		}
 	})
 }
-
-func TestEscapePromLabel(t *testing.T) {
-	t.Parallel()
-	// dots and dashes appear in real ns-env names; dots must be escaped
-	// (regex any-char) but dashes are literal in PromQL =~.
-	got := escapePromLabel("kuso-papelito-web-production")
-	want := "kuso-papelito-web-production"
-	if got != want {
-		t.Errorf("got %q, want %q", got, want)
-	}
-	if got := escapePromLabel("a.b"); got != `a\.b` {
-		t.Errorf("dot escape: got %q", got)
-	}
-}

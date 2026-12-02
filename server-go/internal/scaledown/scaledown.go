@@ -28,6 +28,7 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -173,6 +174,7 @@ func (w *Watcher) evaluate(ctx context.Context) {
 	}
 	passCtx, cancel := context.WithTimeout(ctx, evaluatePassBudget)
 	defer cancel()
+	traffic := w.readTraffic(passCtx, policies)
 	var (
 		mu  sync.Mutex
 		wg  sync.WaitGroup
@@ -190,7 +192,7 @@ func (w *Watcher) evaluate(ctx context.Context) {
 		go func() {
 			defer wg.Done()
 			defer func() { <-sem }()
-			if w.evaluateEnv(passCtx, svc, env, pol) {
+			if w.evaluateEnv(passCtx, svc, env, pol, traffic) {
 				mu.Lock()
 				candidates[envKey(env)] = env
 				mu.Unlock()
@@ -346,7 +348,7 @@ func (w *Watcher) deploymentReplicas(ctx context.Context, ns, name string) (int3
 
 // evaluateEnv reconciles one env's routing / wake state and reports
 // whether it is idle and may be slept (evaluate makes the final call).
-func (w *Watcher) evaluateEnv(ctx context.Context, svc *kube.KusoService, env *kube.KusoEnvironment, pol Policy) bool {
+func (w *Watcher) evaluateEnv(ctx context.Context, svc *kube.KusoService, env *kube.KusoEnvironment, pol Policy, traffic map[int]map[string]float64) bool {
 	ns := env.Namespace
 	if ns == "" {
 		ns = w.Namespace
@@ -394,7 +396,7 @@ func (w *Watcher) evaluateEnv(ctx context.Context, svc *kube.KusoService, env *k
 	}
 
 	idleMin := pol.AfterMinutes
-	active, err := w.requestsInWindow(ctx, ns, envName, idleMin)
+	active, err := requestsInWindow(traffic, ns, envName, idleMin)
 	if err != nil {
 		// Prometheus unreachable / no data — fail safe by NOT scaling
 		// down (better a warm pod than a wrongly-slept app).
@@ -495,21 +497,53 @@ func (w *Watcher) routedViaActivator(ctx context.Context, ns, envName string) bo
 	return false
 }
 
-// requestsInWindow returns the number of requests the env's traefik
-// service handled over the last idleMin minutes. 0 means idle.
-func (w *Watcher) requestsInWindow(ctx context.Context, ns, envName string, idleMin int) (float64, error) {
-	q := fmt.Sprintf(
-		`sum(increase(traefik_service_requests_total{service=~"%s"}[%dm])) or vector(0)`,
-		traefikServiceMatcher(ns, envName), idleMin)
-	return w.promInstant(ctx, q)
+// readTraffic reads, per idle window the eligible envs use, the requests
+// every traefik service handled over it: one query per window, not per env.
+// A window whose query failed is absent.
+func (w *Watcher) readTraffic(ctx context.Context, policies map[string]Policy) map[int]map[string]float64 {
+	out := map[int]map[string]float64{}
+	for _, pol := range policies {
+		if !pol.Eligible() {
+			continue
+		}
+		if _, done := out[pol.AfterMinutes]; done {
+			continue
+		}
+		q := fmt.Sprintf(`sum by (service) (increase(traefik_service_requests_total[%dm]))`, pol.AfterMinutes)
+		byService, err := w.promVector(ctx, q)
+		if err != nil {
+			// Prometheus unreachable: every env on this window stays up.
+			w.Logger.Warn("scaledown: prometheus query", "window", pol.AfterMinutes, "err", err)
+			out[pol.AfterMinutes] = nil
+			continue
+		}
+		out[pol.AfterMinutes] = byService
+	}
+	return out
 }
 
-// traefikServiceMatcher matches an env's traefik service label,
-// "<namespace>-<envname>-<port>@kubernetes". The "-" after the env name
-// keeps preview pr-1 from also counting pr-10..pr-19's traffic (and so
-// never going idle).
-func traefikServiceMatcher(ns, envName string) string {
-	return escapePromLabel(ns+"-"+envName+"-") + ".*@kubernetes"
+// requestsInWindow returns the number of requests the env's traefik
+// service handled over the last idleMin minutes. 0 means idle.
+func requestsInWindow(traffic map[int]map[string]float64, ns, envName string, idleMin int) (float64, error) {
+	byService := traffic[idleMin]
+	if byService == nil {
+		return 0, fmt.Errorf("no request counts for the last %dm", idleMin)
+	}
+	var n float64
+	for svc, v := range byService {
+		if traefikServiceOf(svc, ns, envName) {
+			n += v
+		}
+	}
+	return n, nil
+}
+
+// traefikServiceOf reports whether a traefik service label,
+// "<namespace>-<envname>-<port>@kubernetes", is the env's. The "-" after
+// the env name keeps preview pr-1 from also counting pr-10..pr-19's
+// traffic (and so never going idle).
+func traefikServiceOf(label, ns, envName string) bool {
+	return strings.HasPrefix(label, ns+"-"+envName+"-") && strings.HasSuffix(label, "@kubernetes")
 }
 
 // PreSleepReplicasAnnotation records the replica count an env had just
@@ -646,62 +680,47 @@ func activeSince(stamp string, now time.Time, idleMin int) bool {
 	return now.Sub(ts) < time.Duration(idleMin)*time.Minute
 }
 
-// promInstant runs a PromQL instant query and returns the first scalar
-// result (0 if no series).
-func (w *Watcher) promInstant(ctx context.Context, query string) (float64, error) {
+// promVector runs a PromQL instant query and returns its values by the
+// series' service label. An empty result is an empty map.
+func (w *Watcher) promVector(ctx context.Context, query string) (map[string]float64, error) {
 	q := url.Values{}
 	q.Set("query", query)
-	u := w.PromURL + "/api/v1/query?" + q.Encode()
-	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", w.PromURL+"/api/v1/query?"+q.Encode(), nil)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	resp, err := w.httpc.Do(req)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return 0, fmt.Errorf("prometheus: status %d", resp.StatusCode)
+		return nil, fmt.Errorf("prometheus: status %d", resp.StatusCode)
 	}
 	var body struct {
 		Status string `json:"status"`
 		Data   struct {
 			Result []struct {
-				Value [2]any `json:"value"`
+				Metric map[string]string `json:"metric"`
+				Value  [2]any            `json:"value"`
 			} `json:"result"`
 		} `json:"data"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
-		return 0, err
+		return nil, err
 	}
-	if body.Status != "success" || len(body.Data.Result) == 0 {
-		return 0, nil
+	if body.Status != "success" {
+		return nil, fmt.Errorf("prometheus: status %q", body.Status)
 	}
-	// value is [unixTime, "<float-as-string>"]
-	s, ok := body.Data.Result[0].Value[1].(string)
-	if !ok {
-		return 0, nil
-	}
-	f, err := strconv.ParseFloat(s, 64)
-	if err != nil {
-		return 0, nil
-	}
-	return f, nil
-}
-
-// escapePromLabel escapes regex metacharacters in a label value used
-// inside a =~ matcher.
-func escapePromLabel(s string) string {
-	out := make([]byte, 0, len(s))
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		switch c {
-		case '.', '+', '*', '?', '(', ')', '|', '[', ']', '{', '}', '^', '$', '\\':
-			out = append(out, '\\', c)
-		default:
-			out = append(out, c)
+	out := make(map[string]float64, len(body.Data.Result))
+	for _, r := range body.Data.Result {
+		s, _ := r.Value[1].(string)
+		f, err := strconv.ParseFloat(s, 64)
+		if err != nil {
+			// Unreadable: count it as traffic, so nothing sleeps on it.
+			f = 1
 		}
+		out[r.Metric["service"]] += f
 	}
-	return string(out)
+	return out, nil
 }
