@@ -860,6 +860,8 @@ func (h *BuildsHandler) fail(w http.ResponseWriter, op string, err error) {
 	case errors.Is(err, builds.ErrFollowersBehind):
 		h.Logger.Warn("builds handler", "op", op, "err", err)
 		writeErr(w, http.StatusServiceUnavailable, builds.ErrFollowersBehind.Error())
+	case errors.Is(err, kube.ErrProjectDeleting):
+		writeErr(w, http.StatusConflict, kube.ErrProjectDeleting.Error())
 	default:
 		h.Logger.Error("builds handler", "op", op, "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal")

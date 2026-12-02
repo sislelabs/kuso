@@ -176,6 +176,8 @@ func (h *SecretsHandler) fail(w http.ResponseWriter, op string, err error) {
 		writeErr(w, http.StatusConflict, kube.ErrServiceRenamed.Error())
 	case errors.Is(err, projects.ErrConflict):
 		writeErr(w, http.StatusConflict, err.Error())
+	case errors.Is(err, kube.ErrProjectDeleting):
+		writeErr(w, http.StatusConflict, kube.ErrProjectDeleting.Error())
 	default:
 		h.Logger.Error("secrets handler", "op", op, "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal")

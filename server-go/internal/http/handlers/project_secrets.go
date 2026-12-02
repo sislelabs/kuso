@@ -24,6 +24,7 @@ import (
 
 	"kuso/server/internal/audit"
 	"kuso/server/internal/db"
+	"kuso/server/internal/kube"
 	"kuso/server/internal/projects"
 	"kuso/server/internal/projectsecrets"
 	"kuso/server/internal/secrets"
@@ -148,6 +149,8 @@ func (h *ProjectSecretsHandler) fail(w http.ResponseWriter, op string, err error
 		writeErr(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, projectsecrets.ErrNotFound):
 		writeErr(w, http.StatusNotFound, notFoundMsg(err, projectsecrets.ErrNotFound, "secret"))
+	case errors.Is(err, kube.ErrProjectDeleting):
+		writeErr(w, http.StatusConflict, kube.ErrProjectDeleting.Error())
 	case errors.Is(err, projectsecrets.ErrRollPending):
 		h.Logger.Warn("project secrets handler", "op", op, "err", err)
 		writeErr(w, http.StatusServiceUnavailable, projectsecrets.ErrRollPending.Error())
