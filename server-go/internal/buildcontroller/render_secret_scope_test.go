@@ -29,12 +29,14 @@ func TestSecretMountScope(t *testing.T) {
 		t.Fatalf("scope %q is not stable", base)
 	}
 	for name, edit := range map[string]func(b *kube.KusoBuild){
-		"another project":   func(b *kube.KusoBuild) { b.Spec.Project = "beta" },
-		"another service":   func(b *kube.KusoBuild) { b.Spec.Service = "web" },
-		"a preview":         func(b *kube.KusoBuild) { b.Annotations = map[string]string{builds.AnnPreviewEnv: "alpha-api-pr-1"} },
-		"a named env":       func(b *kube.KusoBuild) { b.Annotations = map[string]string{builds.AnnTargetEnv: "staging"} },
-		"another branch":    func(b *kube.KusoBuild) { b.Spec.Branch = "qa" },
-		"another secret":    func(b *kube.KusoBuild) { b.Spec.BuildEnv["DATABASE_URL"] = "kuso-secret-ref://alpha-db-qa-conn/DATABASE_URL" },
+		"another project": func(b *kube.KusoBuild) { b.Spec.Project = "beta" },
+		"another service": func(b *kube.KusoBuild) { b.Spec.Service = "web" },
+		"a preview":       func(b *kube.KusoBuild) { b.Annotations = map[string]string{builds.AnnPreviewEnv: "alpha-api-pr-1"} },
+		"a named env":     func(b *kube.KusoBuild) { b.Annotations = map[string]string{builds.AnnTargetEnv: "staging"} },
+		"another branch":  func(b *kube.KusoBuild) { b.Spec.Branch = "qa" },
+		"another secret": func(b *kube.KusoBuild) {
+			b.Spec.BuildEnv["DATABASE_URL"] = "kuso-secret-ref://alpha-db-qa-conn/DATABASE_URL"
+		},
 		"one more secret":   func(b *kube.KusoBuild) { b.Spec.BuildEnv["API_KEY"] = "kuso-secret-ref://alpha-shared/API_KEY" },
 		"no secrets at all": func(b *kube.KusoBuild) { b.Spec.BuildEnv = nil },
 	} {
