@@ -12,6 +12,7 @@ import { useUserDirectory } from "@/features/users";
 import { SettingsPage } from "@/components/settings/SettingsPage";
 import { SettingsNotice } from "@/components/settings/SettingsSection";
 import { UserBadge } from "@/components/activity/UserBadge";
+import { AgentSessions } from "@/components/activity/AgentSessions";
 import { AuditMessage } from "@/components/activity/AuditMessage";
 import { auditActionLabel, auditIsNotable } from "@/components/activity/audit-text";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
@@ -49,6 +50,8 @@ interface AuditRow {
   pipeline: string;
   resource: string;
   message: string;
+  agent?: string;
+  session?: string;
 }
 
 interface AuditResp {
@@ -102,6 +105,8 @@ export default function ActivityPage() {
         </>
       }
     >
+      <AgentSessions />
+
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <FilterInput label="Project" value={project} onChange={setProject} placeholder="All projects" />
         <FilterInput label="User" value={user} onChange={setUser} placeholder="Username or id" />
@@ -160,6 +165,11 @@ export default function ActivityPage() {
                   </span>
                   <span role="cell" className="col-start-1 row-start-1 min-w-0 xl:col-start-auto xl:row-start-auto">
                     <UserBadge id={r.user} />
+                    {r.agent && (
+                      <span className="ml-1.5 text-2xs text-[var(--text-secondary)]" title={r.session}>
+                        via {r.agent}
+                      </span>
+                    )}
                   </span>
                   <span role="cell" className="col-span-2 min-w-0 xl:col-span-1">
                     <span className={cn("text-sm", actionTone(r.action, r.severity))} title={r.action}>

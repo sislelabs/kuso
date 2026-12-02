@@ -19,6 +19,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"kuso/server/internal/actor"
 )
 
 // RevisionRetention bounds how far back the history goes. 90 days is
@@ -42,6 +44,9 @@ type Revision struct {
 	Summary   string          `json:"summary,omitempty"`
 	Snapshot  json.RawMessage `json:"snapshot"`
 	CreatedAt time.Time       `json:"createdAt"`
+	// Session is the agent session that made the change (internal/actor),
+	// filled from the request by InsertRevision.
+	Session string `json:"session,omitempty"`
 	// ChangedKeys names the env keys a secret write touched. Derived by
 	// the handler from the snapshot on read; never stored, never values.
 	ChangedKeys []string `json:"changedKeys,omitempty"`
@@ -61,10 +66,13 @@ func (d *DB) InsertRevision(ctx context.Context, r Revision) error {
 	if r.CreatedAt.IsZero() {
 		r.CreatedAt = time.Now().UTC()
 	}
+	if r.Session == "" {
+		r.Session = actor.From(ctx).Session
+	}
 	_, err := d.ExecContext(ctx, `
-		INSERT INTO "Revision"("id", "project", "kind", "name", "actor", "summary", "snapshot", "createdAt")
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-	`, r.ID, r.Project, r.Kind, r.Name, r.Actor, r.Summary, []byte(r.Snapshot), r.CreatedAt)
+		INSERT INTO "Revision"("id", "project", "kind", "name", "actor", "summary", "snapshot", "createdAt", "session")
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+	`, r.ID, r.Project, r.Kind, r.Name, r.Actor, r.Summary, []byte(r.Snapshot), r.CreatedAt, r.Session)
 	if err != nil {
 		return fmt.Errorf("insert revision: %w", err)
 	}
@@ -88,7 +96,7 @@ func (d *DB) ListRevisions(ctx context.Context, project, kind, name string, limi
 		limit = 50
 	}
 	rows, err := d.QueryContext(ctx, `
-		SELECT "id", "project", "kind", "name", "actor", "summary", "snapshot", "createdAt"
+		SELECT `+revisionCols+`
 		FROM "Revision"
 		WHERE "project" = $1 AND "kind" = $2 AND "name" = $3
 		ORDER BY "createdAt" DESC
@@ -98,17 +106,63 @@ func (d *DB) ListRevisions(ctx context.Context, project, kind, name string, limi
 		return nil, fmt.Errorf("list revisions: %w", err)
 	}
 	defer rows.Close()
-	out := make([]Revision, 0, limit)
+	return scanRevisions(rows, limit)
+}
+
+const revisionCols = `"id", "project", "kind", "name", "actor", "summary", "snapshot", "createdAt", "session"`
+
+func scanRevision(sc interface{ Scan(...any) error }, r *Revision) error {
+	var snap []byte
+	if err := sc.Scan(&r.ID, &r.Project, &r.Kind, &r.Name, &r.Actor, &r.Summary, &snap, &r.CreatedAt, &r.Session); err != nil {
+		return err
+	}
+	r.Snapshot = json.RawMessage(snap)
+	return nil
+}
+
+func scanRevisions(rows *sql.Rows, size int) ([]Revision, error) {
+	out := make([]Revision, 0, size)
 	for rows.Next() {
 		var r Revision
-		var snap []byte
-		if err := rows.Scan(&r.ID, &r.Project, &r.Kind, &r.Name, &r.Actor, &r.Summary, &snap, &r.CreatedAt); err != nil {
+		if err := scanRevision(rows, &r); err != nil {
 			return nil, fmt.Errorf("scan revision: %w", err)
 		}
-		r.Snapshot = json.RawMessage(snap)
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// ListSessionRevisions returns the revisions one agent session recorded,
+// newest first.
+func (d *DB) ListSessionRevisions(ctx context.Context, session string) ([]Revision, error) {
+	rows, err := d.QueryContext(ctx, `
+		SELECT `+revisionCols+`
+		FROM "Revision" WHERE "session" = $1 AND "session" <> ''
+		ORDER BY "createdAt" DESC, "id" DESC
+		LIMIT 500
+	`, session)
+	if err != nil {
+		return nil, fmt.Errorf("list session revisions: %w", err)
+	}
+	defer rows.Close()
+	return scanRevisions(rows, 16)
+}
+
+// RevisionsAfter returns the revisions of one resource recorded after t,
+// whoever made them, newest first.
+func (d *DB) RevisionsAfter(ctx context.Context, project, kind, name string, t time.Time) ([]Revision, error) {
+	rows, err := d.QueryContext(ctx, `
+		SELECT `+revisionCols+`
+		FROM "Revision"
+		WHERE "project" = $1 AND "kind" = $2 AND "name" = $3 AND "createdAt" > $4
+		ORDER BY "createdAt" DESC
+		LIMIT $5
+	`, project, kind, name, t, RevisionMaxPerCR)
+	if err != nil {
+		return nil, fmt.Errorf("revisions after: %w", err)
+	}
+	defer rows.Close()
+	return scanRevisions(rows, 4)
 }
 
 // ImageDeploy is one image a service or environment was pointed at. Image
@@ -155,18 +209,16 @@ func (d *DB) ListImageDeploysSince(ctx context.Context, t time.Time) ([]ImageDep
 // "DB error" via errors.Is.
 func (d *DB) GetRevision(ctx context.Context, id string) (*Revision, error) {
 	row := d.QueryRowContext(ctx, `
-		SELECT "id", "project", "kind", "name", "actor", "summary", "snapshot", "createdAt"
+		SELECT `+revisionCols+`
 		FROM "Revision" WHERE "id" = $1
 	`, id)
 	var r Revision
-	var snap []byte
-	if err := row.Scan(&r.ID, &r.Project, &r.Kind, &r.Name, &r.Actor, &r.Summary, &snap, &r.CreatedAt); err != nil {
+	if err := scanRevision(row, &r); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, err
 		}
 		return nil, fmt.Errorf("get revision: %w", err)
 	}
-	r.Snapshot = json.RawMessage(snap)
 	return &r, nil
 }
 

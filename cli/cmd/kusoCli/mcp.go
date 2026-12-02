@@ -52,6 +52,9 @@ The instance also serves the same tools at <instance>/mcp, which needs no
 local binary: 'kuso mcp config' prints the client config. Run at a terminal
 instead of by a client, 'kuso mcp' prints it too.
 
+--agent runs it as an agent 'kuso setup agent' set up: on that agent's own
+token, with its changes recorded as one agent session.
+
 --read-only refuses every tool that changes anything. --http serves
 streamable HTTP at /mcp instead of stdio; every caller must then send its own
 kuso API token as a bearer token, and this CLI's login is not used.`,
@@ -70,12 +73,22 @@ kuso API token as a bearer token, and this CLI's login is not used.`,
 			return err
 		}
 		url := strings.TrimRight(resolveAPIURL(), "/")
+		var agent *agentRecord
+		if mcpAgent != "" {
+			if agent, err = loadAgent(mcpAgent); err != nil {
+				return err
+			}
+			url = agent.URL
+		}
 		if url == "" {
 			return fmt.Errorf("no instance configured; run 'kuso login' first, or set KUSO_URL")
 		}
 		args := []string{}
 		env := withoutEnv(os.Environ(), "KUSO_URL", "KUSO_API_URL", "KUSO_TOKEN")
 		env = append(env, "KUSO_URL="+url)
+		if agent != nil && os.Getenv("KUSO_SESSION") == "" {
+			env = append(env, "KUSO_SESSION="+agentSession(agent.Client))
+		}
 		if mcpReadOnly {
 			args = append(args, "--read-only")
 		}
@@ -83,6 +96,9 @@ kuso API token as a bearer token, and this CLI's login is not used.`,
 			args = append(args, "--http", mcpHTTPAddr)
 		} else {
 			token := resolveToken()
+			if agent != nil {
+				token = agent.Token
+			}
 			if token == "" {
 				return fmt.Errorf("not logged in to %s; run 'kuso login' first, or set KUSO_TOKEN", url)
 			}
@@ -309,5 +325,6 @@ func init() {
 	mcpCmd.AddCommand(mcpInstallCmd)
 	mcpCmd.Flags().BoolVar(&mcpReadOnly, "read-only", false, "refuse every tool that changes anything")
 	mcpCmd.Flags().StringVar(&mcpHTTPAddr, "http", "", "serve streamable HTTP at this `address` instead of stdio; callers send their own kuso token")
+	mcpCmd.Flags().StringVar(&mcpAgent, "agent", "", "run as this agent from kuso setup agent, on its own token")
 	mcpInstallCmd.Flags().BoolVar(&mcpForce, "force", false, "reinstall even when this version is there")
 }

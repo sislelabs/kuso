@@ -44,20 +44,30 @@ type KusoClient struct {
 type request struct {
 	rc, dl          *resty.Client
 	token, host, ua string
+	// session is sent as X-Kuso-Session (KUSO_SESSION), so the server
+	// records an agent's changes under its session.
+	session string
 	// Body / headers are pending state for the next verb call only.
 	Body    any
 	headers map[string]string
 }
 
 func (r *request) base() *resty.Request {
-	return r.rc.R().
+	req := r.rc.R().
 		SetAuthScheme("Bearer").
 		SetAuthToken(r.token).
 		SetHeader("Host", r.host).
 		SetHeader("Accept", "application/json").
 		SetHeader("Content-Type", "application/json").
 		SetHeader("User-Agent", r.ua)
+	if r.session != "" {
+		req.SetHeader(SessionHeader, r.session)
+	}
+	return req
 }
+
+// SessionHeader names the agent session a request belongs to.
+const SessionHeader = "X-Kuso-Session"
 
 func (r *request) SetBody(body any) *request {
 	r.Body = body
@@ -147,7 +157,7 @@ func (k *KusoClient) SetApiUrl(apiURL, bearerToken string) {
 	rc := k.newResty(timeout)
 	// Downloads (backup dumps) can legitimately run far past the
 	// per-request timeout, so they get their own client without one.
-	k.client = &request{rc: rc, dl: k.newResty(0), token: bearerToken, host: k.host, ua: ua}
+	k.client = &request{rc: rc, dl: k.newResty(0), token: bearerToken, host: k.host, ua: ua, session: strings.TrimSpace(os.Getenv("KUSO_SESSION"))}
 	k.bearerToken = bearerToken
 }
 

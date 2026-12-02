@@ -207,6 +207,7 @@ var envRoutes = map[string]EnvRule{
 	"POST /api/projects/{project}/services/{service}/healthcheck/test":               EnvRefused,
 	"GET /api/projects/{project}/services/{service}/secrets":                         EnvNamed,
 	"POST /api/projects/{project}/services/{service}/secrets":                        EnvNamed,
+	"POST /api/projects/{project}/services/{service}/secrets/generate":               EnvNamed,
 	"DELETE /api/projects/{project}/services/{service}/secrets/{key}":                EnvRefused,
 	"GET /api/projects/{project}/services/{service}/deploy-hook":                     EnvRefused,
 	"POST /api/projects/{project}/services/{service}/deploy-hook":                    EnvRefused,

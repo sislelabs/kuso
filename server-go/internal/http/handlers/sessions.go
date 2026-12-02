@@ -1,0 +1,397 @@
+package handlers
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"kuso/server/internal/actor"
+	"kuso/server/internal/audit"
+	"kuso/server/internal/auth"
+	"kuso/server/internal/db"
+	"kuso/server/internal/projects"
+)
+
+// SessionsHandler lists agent sessions (the audit rows and revisions one
+// X-Kuso-Session recorded) and undoes one as a unit, newest change first,
+// through the revision undo each change already has.
+type SessionsHandler struct {
+	Audit  *audit.Service
+	DB     *db.DB
+	Logger *slog.Logger
+	// API is the whole router: each undo step is the ordinary revert
+	// request, so it passes the same scope, production and project gates.
+	API http.Handler
+}
+
+// Mount registers the routes onto the bearer-protected router.
+func (h *SessionsHandler) Mount(r chi.Router) {
+	r.Get("/api/sessions", h.List)
+	r.Get("/api/sessions/{session}", h.Show)
+	r.Post("/api/sessions/{session}/undo", h.Undo)
+}
+
+// List returns the newest sessions: everyone's for an instance admin
+// (?mine=1 narrows to the caller's), the caller's own for anyone else.
+func (h *SessionsHandler) List(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	claims, ok := auth.ClaimsFromContext(ctx)
+	if !ok {
+		writeErr(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	user := claims.UserID
+	if isInstanceAdmin(ctx) && r.URL.Query().Get("mine") != "1" {
+		user = ""
+	}
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	out, err := h.Audit.ListSessions(ctx, user, limit)
+	if err != nil {
+		h.Logger.Error("list sessions", "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal")
+		return
+	}
+	h.resolveUsers(ctx, out)
+	writeJSON(w, http.StatusOK, out)
+}
+
+// sessionView is GET /api/sessions/{session}.
+type sessionView struct {
+	Session string        `json:"session"`
+	Agent   string        `json:"agent"`
+	Changes []audit.Entry `json:"changes"`
+	Undo    *undoReport   `json:"undo"`
+}
+
+// Show returns a session's changes, oldest first, with the undo plan.
+func (h *SessionsHandler) Show(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	session := chi.URLParam(r, "session")
+	rows, ok := h.sessionRows(ctx, w, session)
+	if !ok {
+		return
+	}
+	rep := h.run(ctx, r, session, rows, true)
+	agent, _, _ := actor.ParseSession(session)
+	writeJSON(w, http.StatusOK, sessionView{Session: session, Agent: agent, Changes: rows, Undo: rep})
+}
+
+// Undo takes back every change of the session that can be undone, newest
+// first. ?dryRun=true only plans. It stops at the first step that fails.
+func (h *SessionsHandler) Undo(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	defer cancel()
+	session := chi.URLParam(r, "session")
+	rows, ok := h.sessionRows(ctx, w, session)
+	if !ok {
+		return
+	}
+	dryRun := r.URL.Query().Get("dryRun") == "true"
+	rep := h.run(ctx, r, session, rows, dryRun)
+	if !dryRun && h.Audit != nil {
+		h.Audit.Log(ctx, audit.Entry{
+			User: auditUser(ctx), Severity: "warn", Action: "session.undo", Resource: "session/" + session,
+			Message: "undid " + strconv.Itoa(rep.Undone) + " change(s) of agent session " + session + ", " + strconv.Itoa(len(rep.NotUndone)) + " left as they are",
+		})
+	}
+	writeJSON(w, http.StatusOK, rep)
+}
+
+// sessionRows loads a session the caller may see: an instance admin any,
+// anyone else only one they made.
+func (h *SessionsHandler) sessionRows(ctx context.Context, w http.ResponseWriter, session string) ([]audit.Entry, bool) {
+	if _, _, ok := actor.ParseSession(session); !ok {
+		writeErr(w, http.StatusBadRequest, "not a session id: it looks like <agent>:<id>, from 'kuso session list'")
+		return nil, false
+	}
+	rows, err := h.Audit.GetForSession(ctx, session)
+	if err != nil {
+		h.Logger.Error("get session", "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal")
+		return nil, false
+	}
+	me := auditUser(ctx)
+	if !isInstanceAdmin(ctx) {
+		rows = slices.DeleteFunc(rows, func(e audit.Entry) bool { return e.User != me })
+	}
+	if len(rows) == 0 {
+		writeErr(w, http.StatusNotFound, "no session "+session+" (or none of yours)")
+		return nil, false
+	}
+	return rows, true
+}
+
+// undoReport is the answer of an undo, planned or done.
+type undoReport struct {
+	Session string     `json:"session"`
+	DryRun  bool       `json:"dryRun"`
+	Steps   []undoStep `json:"steps"`
+	// NotUndone are the session's changes undo leaves as they are.
+	NotUndone []undoSkip `json:"notUndone"`
+	Undone    int        `json:"undone"`
+	// Stopped is set when a step failed; the steps after it didn't run.
+	Stopped bool `json:"stopped,omitempty"`
+}
+
+// undoStep is one revision taken back.
+type undoStep struct {
+	Revision string    `json:"revision"`
+	Project  string    `json:"project"`
+	Kind     string    `json:"kind"`
+	Name     string    `json:"name"`
+	Summary  string    `json:"summary"`
+	At       time.Time `json:"at"`
+	// Covers counts the session's changes this one step takes back: a
+	// variable undo restores the state from before the first of them.
+	Covers int    `json:"covers"`
+	Status string `json:"status"` // planned, undone, refused, failed, skipped
+	Reason string `json:"reason,omitempty"`
+}
+
+// undoSkip is a change undo can't take back, and why.
+type undoSkip struct {
+	At      time.Time `json:"at"`
+	Action  string    `json:"action"`
+	Project string    `json:"project,omitempty"`
+	Service string    `json:"service,omitempty"`
+	Message string    `json:"message"`
+	Reason  string    `json:"reason"`
+}
+
+func (h *SessionsHandler) run(ctx context.Context, r *http.Request, session string, rows []audit.Entry, dryRun bool) *undoReport {
+	rep := &undoReport{Session: session, DryRun: dryRun, Steps: []undoStep{}, NotUndone: []undoSkip{}}
+	for _, e := range rows {
+		if why := notUndoable(e.Action); why != "" {
+			rep.NotUndone = append(rep.NotUndone, undoSkip{At: e.Timestamp, Action: e.Action, Project: e.Pipeline, Service: e.App, Message: e.Message, Reason: why})
+		}
+	}
+	revs, err := h.DB.ListSessionRevisions(ctx, session)
+	if err != nil {
+		h.Logger.Error("session revisions", "err", err)
+		rep.Stopped = true
+		return rep
+	}
+	if !isInstanceAdmin(ctx) {
+		me := auth.ActorName(ctx)
+		revs = slices.DeleteFunc(revs, func(rv db.Revision) bool { return rv.Actor != me && rv.Actor != auditUser(ctx) })
+	}
+	steps := planUndo(revs)
+	// Checked for every step before any runs: each undo is itself a new
+	// revision, which would otherwise read as someone else's later change.
+	for i := range steps {
+		if steps[i].Status == "planned" {
+			if later := h.laterByOthers(ctx, session, steps[i]); later != "" {
+				steps[i].Status, steps[i].Reason = "refused", later
+			}
+		}
+	}
+	for _, st := range steps {
+		if st.Status != "planned" || rep.Stopped {
+			if rep.Stopped && st.Status == "planned" {
+				st.Status, st.Reason = "skipped", "an earlier step failed"
+			}
+			rep.Steps = append(rep.Steps, st)
+			continue
+		}
+		// A plan is worked out from the revisions alone: a dry run through
+		// the router would leave an audit row for every step of every look.
+		if dryRun {
+			rep.Steps = append(rep.Steps, st)
+			continue
+		}
+		code, msg := h.revert(r, st)
+		switch {
+		case code/100 == 2:
+			st.Status = "undone"
+			rep.Undone += st.Covers
+		case code == http.StatusUnprocessableEntity || code == http.StatusForbidden || code == http.StatusNotImplemented:
+			st.Status, st.Reason = "refused", msg
+		default:
+			st.Status, st.Reason = "failed", msg
+			if !dryRun {
+				rep.Stopped = true
+			}
+		}
+		rep.Steps = append(rep.Steps, st)
+	}
+	return rep
+}
+
+const noEarlierValue = "kuso kept no earlier value of this change; put it back from the resource's history ('kuso revision list') if you need to"
+
+// planUndo turns a session's revisions (newest first) into undo steps in
+// the order to run them. Variable changes to one resource collapse into
+// one step on the oldest: undoing it restores the variables from before
+// the session, the later ones included.
+func planUndo(revs []db.Revision) []undoStep {
+	type key struct{ project, kind, name string }
+	oldestVar := map[key]int{}
+	varCount := map[key]int{}
+	for i, rv := range revs {
+		if _, _, _, isVar := projects.RevisionUndoRef(rv.Snapshot); isVar {
+			k := key{rv.Project, rv.Kind, rv.Name}
+			oldestVar[k] = i
+			varCount[k]++
+		}
+	}
+	var out []undoStep
+	emitted := map[key]bool{}
+	for _, rv := range revs {
+		st := undoStep{Revision: rv.ID, Project: rv.Project, Kind: rv.Kind, Name: rv.Name, Summary: rv.Summary, At: rv.CreatedAt, Covers: 1, Status: "planned"}
+		if _, _, _, isVar := projects.RevisionUndoRef(rv.Snapshot); isVar {
+			k := key{rv.Project, rv.Kind, rv.Name}
+			if emitted[k] {
+				continue
+			}
+			emitted[k] = true
+			first := revs[oldestVar[k]]
+			st.Revision, st.Summary, st.At, st.Covers = first.ID, first.Summary, first.CreatedAt, varCount[k]
+			if st.Covers > 1 {
+				st.Summary = strconv.Itoa(st.Covers) + " variable changes, from " + first.Summary
+			}
+			if _, _, undo, _ := projects.RevisionUndoRef(first.Snapshot); undo == "" {
+				st.Status, st.Reason = "refused", noEarlierValue
+			}
+		} else if _, ok := projects.UndoSnapshot(rv.Snapshot); rv.Kind != "service" || !ok {
+			st.Status, st.Reason = "refused", noEarlierValue
+		}
+		out = append(out, st)
+	}
+	return out
+}
+
+// laterByOthers names a change to the same resource made after the step by
+// someone outside the session, "" when there is none: undoing over it
+// would throw that change away.
+func (h *SessionsHandler) laterByOthers(ctx context.Context, session string, st undoStep) string {
+	later, err := h.DB.RevisionsAfter(ctx, st.Project, st.Kind, st.Name, st.At)
+	if err != nil {
+		return "could not check for later changes: " + err.Error()
+	}
+	for _, rv := range later {
+		if rv.Session != session {
+			who := rv.Actor
+			if who == "" {
+				who = "someone"
+			}
+			return who + " changed " + st.Name + " afterwards (" + rv.Summary + ", " + rv.CreatedAt.UTC().Format(time.RFC3339) + "); undo it with 'kuso revision undo' if you mean to"
+		}
+	}
+	return ""
+}
+
+// revert runs the revision undo as its own request through the router,
+// with the caller's credentials and without the session header, so the
+// undo is attributed to the caller and never joins the session it undoes.
+func (h *SessionsHandler) revert(from *http.Request, st undoStep) (int, string) {
+	path := "/api/projects/" + url.PathEscape(st.Project) + "/revisions/" + url.PathEscape(st.Revision) + "/revert?mode=undo"
+	// A fresh context: the caller's carries its own route and claims, and
+	// the step authenticates again from the copied headers.
+	stepCtx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	in, err := http.NewRequestWithContext(stepCtx, http.MethodPost, path, http.NoBody)
+	if err != nil {
+		return http.StatusInternalServerError, err.Error()
+	}
+	in.Header = from.Header.Clone()
+	in.Header.Del(actor.SessionHeader)
+	in.Header.Del("Content-Length")
+	in.Host, in.RemoteAddr = from.Host, from.RemoteAddr
+	rec := &bufferedResponse{header: http.Header{}}
+	h.API.ServeHTTP(rec, in)
+	if rec.status == 0 {
+		rec.status = http.StatusOK
+	}
+	if rec.status/100 == 2 {
+		return rec.status, ""
+	}
+	var env struct {
+		Error string `json:"error"`
+	}
+	if json.Unmarshal(rec.body.Bytes(), &env) == nil && env.Error != "" {
+		return rec.status, env.Error
+	}
+	if msg := strings.TrimSpace(rec.body.String()); msg != "" {
+		return rec.status, msg
+	}
+	return rec.status, "the revert answered HTTP " + strconv.Itoa(rec.status)
+}
+
+// notUndoable says why an audited change can't be taken back by a
+// revision undo, "" for one that can or that changes nothing itself.
+func notUndoable(action string) string {
+	a := strings.ToLower(action)
+	switch {
+	case a == "mcp.tool" || a == "session.undo" || strings.HasSuffix(a, "_read") || strings.HasSuffix(a, "_query") ||
+		strings.HasSuffix(a, ".read") || a == "project.export" || a == "addon.backup_download":
+		return ""
+	case strings.Contains(a, "delete") || strings.Contains(a, "purge") || strings.Contains(a, "remove"):
+		return "a delete: undo can't bring it back"
+	case strings.Contains(a, "sql_write") || strings.HasPrefix(a, "run.") || a == "cron.run" ||
+		strings.Contains(a, "restore") || strings.HasPrefix(a, "service.exec") || strings.HasPrefix(a, "service.shell") ||
+		strings.HasPrefix(a, "service.terminal"):
+		return "a data write or command: kuso can't know what it changed"
+	case strings.HasPrefix(a, "build.") || a == "deploy":
+		return "a build or deploy: roll back with 'kuso build rollback <project> <service> --previous'"
+	case strings.HasPrefix(a, "secret.") || strings.HasPrefix(a, "sharedsecret."):
+		return "a secret: earlier values aren't kept, set it again"
+	case strings.HasPrefix(a, "token.") || strings.Contains(a, "password_rotate"):
+		return "a credential change: issue or revoke it by hand"
+	case a == "service.restart" || a == "addon.restart" || a == "service.stop" || a == "service.start":
+		return "a restart, stop or start: nothing to put back (start or stop it again)"
+	}
+	return ""
+}
+
+// resolveUsers turns stored user ids into usernames.
+func (h *SessionsHandler) resolveUsers(ctx context.Context, sessions []audit.Session) {
+	seen := map[string]string{}
+	for i := range sessions {
+		id := sessions[i].User
+		name, ok := seen[id]
+		if !ok {
+			name = id
+			if u, err := h.DB.FindUserByID(ctx, id); err == nil && u != nil && u.Username != "" {
+				name = u.Username
+			}
+			seen[id] = name
+		}
+		sessions[i].User = name
+	}
+}
+
+// bufferedResponse collects one in-process response.
+type bufferedResponse struct {
+	header http.Header
+	status int
+	body   bytes.Buffer
+}
+
+func (w *bufferedResponse) Header() http.Header { return w.header }
+
+func (w *bufferedResponse) WriteHeader(code int) {
+	if w.status == 0 {
+		w.status = code
+	}
+}
+
+func (w *bufferedResponse) Write(b []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	if w.body.Len() > 1<<20 {
+		return len(b), nil
+	}
+	return w.body.Write(b)
+}

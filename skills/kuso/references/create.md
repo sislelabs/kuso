@@ -1,5 +1,17 @@
 # Creating a project, service and environment
 
+## Quickest: `kuso launch` from the code
+
+```bash
+kuso launch                                  # in the repo (or a monorepo app's directory)
+kuso launch ./apps/web --project shop
+kuso launch https://github.com/acme/todo --yes -o json   # public github.com repo, no checkout
+```
+
+It reads the code and shows one plan: the service (runtime and port, from the Dockerfile or the framework), a health check when the source has a `/healthz`-style route, a release hook for the migrations it finds (prisma migrations, a `migrate` package script, Django, Rails, alembic), the addons the dependencies point at (pg or a prisma postgres schema → Postgres, redis/ioredis/bullmq → Valkey, an S3 SDK → S3, mongoose → MongoDB, amqplib → RabbitMQ, nats, kafkajs → Redpanda), and the variables `.env.example` lists: addon references for differently named URLs, generated secrets for keys like `SESSION_SECRET`, and the ones you still set yourself (third-party keys). The addons' own variables (`DATABASE_URL`, `REDIS_URL`) arrive by themselves.
+
+One yes (or `--yes`) writes `kuso.yml`, creates the project if needed, applies it, starts the first build and waits until it serves, then prints the URL. Nothing changes before that. A repo that already has `kuso.yml` is refused: use `kuso apply`. The plan runs one service; for a compose file with several, `kuso import compose`. Set the listed unset keys afterwards with `kuso secret set <p> <s> KEY -`.
+
 ## Imperative path (recommended) — create everything via subcommands
 
 ```bash

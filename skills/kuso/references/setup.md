@@ -11,6 +11,36 @@ printf %s "$TOKEN" | kuso login --api https://kuso.<your-domain> --token -   # k
 printf %s "$PASSWORD" | kuso login --api https://kuso.<your-domain> -u <user> --password-stdin
 ```
 
+## Giving a coding agent kuso
+
+```bash
+kuso setup agent --project shop                      # Claude Code, stdio, 30-day token
+kuso setup agent --project shop --env staging --access deploy --ttl 7d
+kuso setup agent --project shop --client cursor      # or codex
+kuso setup agent --project shop --transport http     # the instance's hosted /mcp
+```
+
+Run it in the repo, logged in as yourself. It installs this skill into the repo (`.claude/skills/kuso`, `.cursor/skills/kuso` or `.agents/skills/kuso`), writes kuso's entry in the agent's MCP config (`.mcp.json`, `.cursor/mcp.json` or `.codex/config.toml`; other entries are kept) and mints a token for the agent alone:
+
+- limited to the one project, to its non-production environments unless `--env` names others, and `full` access there unless `--access` says less;
+- expiring (`--ttl`, default 30 days), named `agent:<client>:<project>`;
+- stored in `~/.kuso/agents/<client>-<project>.json` (0600), never in the repo. The MCP config runs `kuso mcp --agent <client>-<project>`, which uses that token instead of your login.
+
+Running it again keeps the token while it fits and has a week left; otherwise it mints a new one and revokes the old. It prints what the token can and can't do. Production changes, service settings, domains, addons and new environments stay with a person. For HTTP clients other than Claude Code, export the token where the client starts: `export KUSO_MCP_TOKEN=$(kuso mcp token --agent cursor-shop)`.
+
+## Agent sessions: what an agent changed, and undoing it
+
+Every request can carry an agent session label (`X-Kuso-Session`, `<agent>:<id>`). `kuso mcp` gives each run its own, the hosted `/mcp` one per token and day, and the CLI sends `$KUSO_SESSION` when set (`export KUSO_SESSION=claude-code:fix-login`). Audit rows record it with the token and agent name.
+
+```bash
+kuso session list                         # newest first; admins see everyone's (--mine for yours)
+kuso session show claude-code:7f3a9c      # each change, and what undo would do
+kuso session undo claude-code:7f3a9c --dry-run
+kuso session undo claude-code:7f3a9c --yes
+```
+
+`undo` takes back the session's setting and variable changes, newest first, through the same undo `kuso revision undo` uses; the variable changes to one service collapse into one step that restores them as they were before the session. It leaves alone a resource someone else changed after the session, stops at the first failed step, and lists what it can't take back: deletes, data writes and commands (`db sql`, `run`, restores), builds (roll back with `kuso build rollback --previous`), secrets (earlier values aren't kept) and restarts. Sessions are for people: a token limited in scope can't list or undo them.
+
 ## Finding your way around the CLI
 
 `kuso --help` groups its ~60 commands by task — **Ship code**, **Inspect &
@@ -48,6 +78,8 @@ kuso mcp --http 127.0.0.1:8765                # streamable HTTP at /mcp; callers
 - Change (each needs `confirm: true`): `bootstrap_project`, `update_project`, `add_service`, `manage_service` (restart, stop, start, wake, scale), `deploy_image` (a tag, or promote one environment's image), `manage_volume`, `manage_file` (mounted config files), `manage_environment` (create, delete, password, maintenance), `manage_domain` (host, path, redirect), `manage_cron`, `manage_addon`, `subscribe_addon`, `manage_backup` (backup, restore, point-in-time recovery), `set_env`, `set_secret`, `build` (`cancel: "running"` stops the build in flight), `rollback` (a build), `undo` (a settings or variable change), `run`, `apply`.
 - Change or read anything else (env groups, shared secrets, alerts, uptime checks, notifications, metrics, addon resize and upgrade, marketplace, volume backups, deletes): `call_api`. Find the operation with `call_api` `GET /api/openapi.json` and `query.search`, read its body with `query.operation: "PATCH /api/projects/{project}/addons/{addon}"`, then call it with the path filled in. GET reads; a read-only session reads only what a read token may (no variable values or secrets). Anything else needs `confirm`; without it the tool names the operation and, where the server can preview it (`x-kuso-dry-run`), shows the server's dry run. A deploy token may send only what a deploy token may do; the server checks every call against the token either way. WebSockets, addon web UIs and sign-in are not sent.
 - Change without confirm: `sandbox` (create, list, exec, cp, extend; delete needs confirm). See [sandboxes.md](sandboxes.md).
+- `bootstrap_project` with `launch: true` and `repo_url` is `kuso launch` (references/create.md): without confirm it returns the plan, with `confirm: true` it creates, applies and starts the build; then `wait` on that build.
+- `set_secret` with `generate: "hex"` (or base64, alnum, uuid) and no value has the server make the value; only a fingerprint comes back.
 - `run` takes `environment`; empty is production. (`env` in it means extra variables.) In every other tool `env` is the environment.
 - A read-only session lists only the reading tools.
 - `apply` needs `confirm` only when the YAML sets `prune: true` or the plan has a destructive change (dropped volume or domain, cleared release hook, scale to 0). Run `plan` first.
@@ -62,7 +94,7 @@ kuso mcp --http 127.0.0.1:8765                # streamable HTTP at /mcp; callers
 
 The endpoint at `<instance>/mcp` takes an API token as a bearer token (never a cookie) and acts with exactly that token's scope: a `read` token only reads, `deploy` or `full` limited to projects or environments can change things there, and an unscoped token only reads. 240 requests a minute per token; `?readonly=1` refuses writes whatever the token allows; `KUSO_MCP_HTTP=off` on the server turns it off.
 
-Credentials: `KUSO_URL` + `KUSO_TOKEN` win when set, for the CLI and for kuso-mcp; otherwise both use `~/.kuso`. Give an agent a scoped token: `kuso token create --name mcp --access read`, or `--access deploy --project shop`. A `read` or `deploy` token is refused by `get_env`, `sql_query`, `set_env`, `run` and config plan/apply. A token never has more than its owner: an editor's token gets 403 on `run` and `sql_query` in every environment.
+Credentials: `KUSO_URL` + `KUSO_TOKEN` win when set, for the CLI and for kuso-mcp; otherwise both use `~/.kuso`. Give an agent a scoped token: `kuso setup agent` (above) makes one and wires it in; by hand, `kuso token create --name mcp --access read`, or `--access deploy --project shop`. A `read` or `deploy` token is refused by `get_env`, `sql_query`, `set_env`, `run` and config plan/apply. A token never has more than its owner: an editor's token gets 403 on `run` and `sql_query` in every environment.
 
 ## JSON output and errors
 

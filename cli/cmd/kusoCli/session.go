@@ -1,0 +1,248 @@
+package kusoCli
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+
+	"github.com/olekukonko/tablewriter"
+	"github.com/spf13/cobra"
+)
+
+// `kuso session`: what one agent session changed, and undoing it as a
+// unit. A session is the X-Kuso-Session label its requests carried: kuso
+// mcp sets one per run, and the CLI sends KUSO_SESSION when it is set.
+
+var sessionCmd = &cobra.Command{
+	Use:   "session",
+	Short: "See what an agent session changed, and undo it as a unit",
+	Long: `An agent session is every change made under one session label: kuso mcp
+gives each run one, the hosted /mcp one per token and day, and the CLI
+sends $KUSO_SESSION when it is set ("claude-code:fix-login").
+
+'session undo' takes back every change of the session that kuso can undo,
+newest first, through the same undo each change has on its own. It skips
+a resource someone changed after the session, and lists what it can't
+take back: deletes, data writes, builds, secrets.`,
+}
+
+var (
+	sessionListMine bool
+	sessionUndoYes  bool
+	sessionUndoDry  bool
+)
+
+type sessionRow struct {
+	Session  string   `json:"session"`
+	Agent    string   `json:"agent"`
+	User     string   `json:"user"`
+	TokenID  string   `json:"tokenId"`
+	First    string   `json:"first"`
+	Last     string   `json:"last"`
+	Changes  int      `json:"changes"`
+	Projects []string `json:"projects"`
+}
+
+type undoStepRow struct {
+	Revision string `json:"revision"`
+	Project  string `json:"project"`
+	Kind     string `json:"kind"`
+	Name     string `json:"name"`
+	Summary  string `json:"summary"`
+	At       string `json:"at"`
+	Covers   int    `json:"covers"`
+	Status   string `json:"status"`
+	Reason   string `json:"reason"`
+}
+
+type undoSkipRow struct {
+	At      string `json:"at"`
+	Action  string `json:"action"`
+	Project string `json:"project"`
+	Service string `json:"service"`
+	Message string `json:"message"`
+	Reason  string `json:"reason"`
+}
+
+type undoReportRow struct {
+	Session   string        `json:"session"`
+	DryRun    bool          `json:"dryRun"`
+	Steps     []undoStepRow `json:"steps"`
+	NotUndone []undoSkipRow `json:"notUndone"`
+	Undone    int           `json:"undone"`
+	Stopped   bool          `json:"stopped"`
+}
+
+var sessionListCmd = &cobra.Command{
+	Use:     "list",
+	Aliases: []string{"ls"},
+	Short:   "List agent sessions, newest first",
+	Example: `  kuso session list
+  kuso session list --mine -o json`,
+	Args: cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, _ []string) error {
+		if api == nil {
+			return fmt.Errorf("not logged in; run 'kuso login' first")
+		}
+		resp, err := api.ListSessions(sessionListMine)
+		if err := checkRespErr(resp, err); err != nil {
+			return err
+		}
+		var rows []sessionRow
+		if err := json.Unmarshal(resp.Body(), &rows); err != nil {
+			return fmt.Errorf("decode response: %w", err)
+		}
+		if outputFormat == "json" {
+			return jsonOut(rows)
+		}
+		if len(rows) == 0 {
+			fmt.Println("no agent sessions yet")
+			return nil
+		}
+		t := tablewriter.NewWriter(os.Stdout)
+		t.SetHeader([]string{"SESSION", "AGENT", "USER", "CHANGES", "PROJECTS", "LAST"})
+		for _, r := range rows {
+			t.Append([]string{r.Session, r.Agent, r.User, strconv.Itoa(r.Changes), strings.Join(r.Projects, ", "), relativeAge(r.Last)})
+		}
+		t.Render()
+		return nil
+	},
+}
+
+var sessionShowCmd = &cobra.Command{
+	Use:   "show <session>",
+	Short: "Show what a session changed and what undo would do",
+	Example: `  kuso session show claude-code:7f3a9c
+  kuso session show claude-code:7f3a9c -o json`,
+	Args: cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		if api == nil {
+			return fmt.Errorf("not logged in; run 'kuso login' first")
+		}
+		resp, err := api.GetSession(args[0])
+		if err := checkRespErr(resp, err); err != nil {
+			return err
+		}
+		var v struct {
+			Session string `json:"session"`
+			Agent   string `json:"agent"`
+			Changes []struct {
+				Timestamp string `json:"timestamp"`
+				Action    string `json:"action"`
+				Pipeline  string `json:"pipeline"`
+				App       string `json:"app"`
+				Message   string `json:"message"`
+			} `json:"changes"`
+			Undo undoReportRow `json:"undo"`
+		}
+		if err := json.Unmarshal(resp.Body(), &v); err != nil {
+			return fmt.Errorf("decode response: %w", err)
+		}
+		if outputFormat == "json" {
+			fmt.Println(string(resp.Body()))
+			return nil
+		}
+		fmt.Printf("session %s (%s), %d change(s)\n\n", v.Session, v.Agent, len(v.Changes))
+		for _, c := range v.Changes {
+			where := c.Pipeline
+			if c.App != "" {
+				where += "/" + c.App
+			}
+			fmt.Printf("  %s  %-24s %-20s %s\n", relativeAge(c.Timestamp), c.Action, where, c.Message)
+		}
+		fmt.Println()
+		printUndoReport(v.Undo)
+		fmt.Printf("\nTake it back: kuso session undo %s\n", v.Session)
+		return nil
+	},
+}
+
+var sessionUndoCmd = &cobra.Command{
+	Use:   "undo <session>",
+	Short: "Undo every change of a session that can be undone, newest first",
+	Long: `Undo every change of a session that kuso can undo, newest first: settings
+and variables go back to what they were before the session. A resource
+someone else changed after the session is left alone, and the report lists
+what can't be undone (deletes, data writes, builds, secrets).
+
+It stops at the first step that fails. --dry-run shows the plan.`,
+	Example: `  kuso session undo claude-code:7f3a9c --dry-run
+  kuso session undo claude-code:7f3a9c --yes`,
+	Args: cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		if api == nil {
+			return fmt.Errorf("not logged in; run 'kuso login' first")
+		}
+		if !sessionUndoDry {
+			if err := confirmDestructive(sessionUndoYes, fmt.Sprintf("Undo the changes of session %s?", args[0])); err != nil {
+				return err
+			}
+		}
+		resp, err := api.UndoSession(args[0], sessionUndoDry)
+		if err := checkRespErr(resp, err); err != nil {
+			return err
+		}
+		var rep undoReportRow
+		if err := json.Unmarshal(resp.Body(), &rep); err != nil {
+			return fmt.Errorf("decode response: %w", err)
+		}
+		if outputFormat == "json" {
+			if err := jsonOut(rep); err != nil {
+				return err
+			}
+		} else {
+			printUndoReport(rep)
+		}
+		if rep.Stopped {
+			return &exitError{msg: "undo stopped at a failed step; the steps after it did not run", code: 1}
+		}
+		return nil
+	},
+}
+
+func printUndoReport(rep undoReportRow) {
+	verb := "Undo"
+	if rep.DryRun {
+		verb = "Undo would"
+	}
+	if len(rep.Steps) == 0 {
+		fmt.Println("Nothing to undo: the session recorded no setting or variable change.")
+	} else {
+		fmt.Printf("%s:\n", verb)
+		for _, s := range rep.Steps {
+			mark := map[string]string{"planned": "will undo", "undone": "undone", "refused": "can't undo", "failed": "failed", "skipped": "skipped"}[s.Status]
+			if rep.DryRun && s.Status == "planned" {
+				mark = "would undo"
+			}
+			line := fmt.Sprintf("  %-11s %s %s/%s: %s", mark, s.Kind, s.Project, s.Name, s.Summary)
+			if s.Reason != "" {
+				line += " (" + s.Reason + ")"
+			}
+			fmt.Println(line)
+		}
+	}
+	if !rep.DryRun {
+		fmt.Printf("%d change(s) undone.\n", rep.Undone)
+	}
+	if len(rep.NotUndone) > 0 {
+		fmt.Println("Left as they are:")
+		for _, s := range rep.NotUndone {
+			where := s.Project
+			if s.Service != "" {
+				where += "/" + s.Service
+			}
+			fmt.Printf("  %s %s: %s\n", s.Action, where, s.Reason)
+		}
+	}
+}
+
+func init() {
+	rootCmd.AddCommand(sessionCmd)
+	sessionCmd.AddCommand(sessionListCmd, sessionShowCmd, sessionUndoCmd)
+	sessionCmd.PersistentFlags().StringVarP(&outputFormat, "output", "o", "table", "output format [table, json]")
+	sessionListCmd.Flags().BoolVar(&sessionListMine, "mine", false, "only your own sessions (an admin sees everyone's by default)")
+	sessionUndoCmd.Flags().BoolVarP(&sessionUndoYes, "yes", "y", false, "skip the confirmation prompt")
+	sessionUndoCmd.Flags().BoolVar(&sessionUndoDry, "dry-run", false, "show what would be undone and change nothing")
+}
