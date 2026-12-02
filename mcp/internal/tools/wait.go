@@ -43,7 +43,7 @@ var (
 func registerWait(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "Wait for deploy, build or run", effect: reads}, &mcp.Tool{
 		Name:        "wait",
-		Description: "Block until the last change serves and passed its ~2 min deploy check (build: built, serving, checked; run: ended; domain: has a certificate; addon: up). Read-only. Answers HEALTHY, SERVING NOT VERIFIED, REGRESSED (evidence, way back), FAILED (why) or STILL WAITING: call again. Use after every change.",
+		Description: "Block until the last change serves and passed its ~2 min deploy check (build: built, serving, checked; run: ended; domain: has a certificate; addon: up). Read-only. Answers HEALTHY, SERVING NOT VERIFIED, REGRESSED (evidence, way back), FAILED (why) or STILL WAITING: call again. Use after any change.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args waitArgs) (*mcp.CallToolResult, struct{}, error) {
 		if args.Project == "" || args.Service == "" && args.Run == "" && args.Addon == "" || args.Domain != "" && args.Service == "" {
 			return nil, struct{}{}, errors.New("project and service (or run, or addon) are required; domain needs service")
