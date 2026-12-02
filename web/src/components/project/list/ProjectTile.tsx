@@ -34,7 +34,7 @@ function ServiceNode({ project, s, errs }: { project: string; s: ServiceTile; er
         title={[`${s.name}: ${meta.label}`, errs > 0 ? `${plural(errs, "error")} in 24h` : "", s.detail ?? ""]
           .filter(Boolean)
           .join("\n")}
-        aria-label={`${s.name}, ${meta.label}${errs > 0 ? `, ${plural(errs, "error")} in the last 24 hours` : ""}`}
+        aria-label={errs > 0 ? `${s.name} ${compact(errs)} ${errs === 1 ? "error" : "errors"} in the last 24 hours, ${meta.label}` : `${s.name}, ${meta.label}`}
         className={cn(
           "pointer-events-auto flex h-6 max-w-[9.5rem] items-center gap-1.5 overflow-hidden rounded-[5px] border pl-1.5 text-xs shadow-node outline-none transition-[border-color,box-shadow] focus-visible:ring-2 focus-visible:ring-[var(--ring)]",
           errs > 0 ? "pr-0" : "pr-2",
