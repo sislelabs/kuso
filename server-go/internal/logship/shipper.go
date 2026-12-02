@@ -557,6 +557,34 @@ func (s *Shipper) reconcilePodList(ctx context.Context, ns string, pods []*corev
 	s.mu.Unlock()
 }
 
+// podEnv is the env group (stored with each line) and env CR name (log
+// drains tag lines with it) of a pod: an env pod's helm release, or the env
+// a release hook ran for.
+func (s *Shipper) podEnv(ctx context.Context, ns string, l map[string]string) (env, envName string) {
+	env = l[kube.LabelEnv]
+	envName = env
+	// Env pods stamped with spec.envScope carry the env-group label too.
+	if l["app.kubernetes.io/name"] == "kusoenvironment" && l["app.kubernetes.io/instance"] != "" {
+		envName = l["app.kubernetes.io/instance"]
+	}
+	if env == "" {
+		envName = l["app.kubernetes.io/instance"]
+		if envName == "" {
+			// A production release hook has no env-group label; without
+			// its env its output matched no ?env= filter.
+			envName = l[kube.LabelReleaseEnv]
+		}
+		// Env pods don't carry the env-group label (adding it to the
+		// pod template would roll every tenant pod), so read it off
+		// the env CR. Without this the stored env is empty and the
+		// logs/errors ?env= filters match nothing.
+		if s.envGroup != nil && envName != "" {
+			env = s.envGroup(ctx, ns, envName)
+		}
+	}
+	return env, envName
+}
+
 // logContainer picks the container the API server would pick for a
 // GetLogs call without a container name; "" when it would refuse.
 func logContainer(p *corev1.Pod) string {
@@ -592,23 +620,7 @@ func (s *Shipper) streamContainer(ctx context.Context, ns string, pod corev1.Pod
 	// Pull project / service / env labels off the pod for metadata.
 	project := pod.Labels["kuso.sislelabs.com/project"]
 	service := pod.Labels["kuso.sislelabs.com/service"]
-	env := pod.Labels["kuso.sislelabs.com/env"]
-	envName := env
-	// Env pods stamped with spec.envScope carry the env-group label too;
-	// envName must stay the env CR name (log drains tag lines with it).
-	if pod.Labels["app.kubernetes.io/name"] == "kusoenvironment" && pod.Labels["app.kubernetes.io/instance"] != "" {
-		envName = pod.Labels["app.kubernetes.io/instance"]
-	}
-	if env == "" {
-		envName = pod.Labels["app.kubernetes.io/instance"]
-		// Env pods don't carry the env-group label (adding it to the
-		// pod template would roll every tenant pod), so read it off
-		// the env CR. Without this the stored env is empty and the
-		// logs/errors ?env= filters match nothing.
-		if s.envGroup != nil {
-			env = s.envGroup(ctx, ns, envName)
-		}
-	}
+	env, envName := s.podEnv(ctx, ns, pod.Labels)
 	envKind := pod.Labels["kuso.sislelabs.com/env-kind"]
 
 	// Held through the resume-point reads and the open, then released:
