@@ -371,9 +371,17 @@ func (g *guard) object(ctx context.Context, gvr schema.GroupVersionResource, ns 
 			fields, err = s.cron(before, after)
 		}
 	case kube.GVRRuns:
-		// A run is a command of the caller's choice.
+		// A run is a command of the caller's choice. So is a sandbox: it
+		// may hold only what the caller can reach anyway.
 		if cur == nil {
-			fields = []string{"run"}
+			var run kube.KusoRun
+			if err = runtime.DefaultUnstructuredConverter.FromUnstructured(next.Object, &run); err == nil {
+				if run.IsSandbox() {
+					fields, err = s.sandbox(&run)
+				} else {
+					fields = []string{"run"}
+				}
+			}
 		}
 	}
 	if err != nil {
