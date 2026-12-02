@@ -13,6 +13,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { EnvLimitSelect } from "@/components/users/EnvLimitSelect";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
+import Link from "next/link";
+import { useCan, Perms } from "@/features/auth";
 
 // ProjectAccessPanel — the role-system-v2 per-project access list.
 // Admins add users or groups to a project, each with an optional role
@@ -51,6 +53,7 @@ const OVERRIDE_OPTIONS: { value: ProjectRole; label: string }[] = [
 
 export function ProjectAccessPanel({ project }: { project: string }) {
   const qc = useQueryClient();
+  const canInvite = useCan(Perms.UserWrite);
   const key = ["admin", "project-grants", project] as const;
 
   const grants = useQuery({
@@ -158,6 +161,15 @@ export function ProjectAccessPanel({ project }: { project: string }) {
           <span className="ml-auto font-mono text-xs text-[var(--text-tertiary)]">
             {rows.length} {rows.length === 1 ? "grant" : "grants"}
           </span>
+          {canInvite && (
+            <Link
+              href={`/settings/users?invite=${encodeURIComponent(project)}`}
+              className="inline-flex items-center gap-1 text-xs font-medium text-[var(--text-primary)] hover:underline"
+            >
+              <UserPlus aria-hidden className="h-3.5 w-3.5" />
+              Invite someone
+            </Link>
+          )}
         </header>
 
         {rows.length === 0 ? (

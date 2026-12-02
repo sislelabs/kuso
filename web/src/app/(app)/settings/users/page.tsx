@@ -2,7 +2,7 @@
 
 import { Switch } from "@/components/ui/switch";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api-client";
 import { Input } from "@/components/ui/input";
@@ -12,7 +12,8 @@ import { useCan, useSession, Perms } from "@/features/auth";
 import { resetUserPassword } from "@/features/profile/api";
 import { resetUserTOTP } from "@/features/profile/totp";
 import { toast } from "sonner";
-import { Plus, Trash2, KeyRound, Copy, Check } from "lucide-react";
+import { Plus, Trash2, KeyRound, Copy, Check, ChevronRight } from "lucide-react";
+import { useProjects } from "@/features/projects";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { relativeTime } from "@/lib/format";
@@ -167,6 +168,10 @@ const USER_GRID =
 
 // ---------- Invitations ----------
 
+function editorOn(project: string): ProjectGrantDraft {
+  return { project, role: "editor", environments: [] };
+}
+
 interface GroupRow {
   id: string;
   name: string;
@@ -179,6 +184,15 @@ function InvitesSection() {
     queryFn: () => api<InviteRow[]>("/api/invites"),
   });
   const [showNew, setShowNew] = useState(false);
+  // ?invite=<project> (from a project's Access tab) opens the dialog for it.
+  const [inviteProject, setInviteProject] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    const p = new URLSearchParams(window.location.search).get("invite");
+    if (p) {
+      setInviteProject(p);
+      setShowNew(true);
+    }
+  }, []);
   const [pendingRevoke, setPendingRevoke] = useState<InviteRow | null>(null);
 
   const revoke = useMutation({
@@ -230,7 +244,7 @@ function InvitesSection() {
         </ul>
       )}
 
-      {showNew && <CreateInviteDialog onClose={() => setShowNew(false)} />}
+      {showNew && <CreateInviteDialog project={inviteProject} onClose={() => setShowNew(false)} />}
       <ConfirmDialog
         open={pendingRevoke !== null}
         title="Revoke this invite?"
@@ -329,8 +343,9 @@ function InviteLink({ url }: { url: string }) {
   );
 }
 
-function CreateInviteDialog({ onClose }: { onClose: () => void }) {
+function CreateInviteDialog({ onClose, project }: { onClose: () => void; project?: string }) {
   const qc = useQueryClient();
+  const allProjects = useProjects();
   const groups = useQuery({
     queryKey: ["admin", "groups"],
     queryFn: () => api<GroupRow[]>("/api/groups"),
@@ -340,7 +355,18 @@ function CreateInviteDialog({ onClose }: { onClose: () => void }) {
   const [expiresIn, setExpiresIn] = useState("168h"); // 7 days default
   const [maxUses, setMaxUses] = useState(1);
   const [note, setNote] = useState("");
-  const [projects, setProjects] = useState<ProjectGrantDraft[]>([]);
+  const [projects, setProjects] = useState<ProjectGrantDraft[]>(project ? [editorOn(project)] : []);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  // The default is a working invite: Editor on the project it came from,
+  // or on the only project there is. No project at all signs someone up
+  // to a page that says they have no access.
+  const onlyProject = allProjects.data?.length === 1 ? allProjects.data[0].metadata.name : undefined;
+  const seeded = useRef(!!project);
+  useEffect(() => {
+    if (seeded.current || !onlyProject) return;
+    seeded.current = true;
+    setProjects((cur) => (cur.length === 0 ? [editorOn(onlyProject)] : cur));
+  }, [onlyProject]);
 
   const create = useMutation({
     mutationFn: () =>
@@ -387,6 +413,17 @@ function CreateInviteDialog({ onClose }: { onClose: () => void }) {
                 : "Without a project, they sign up to a page that says they have no access."
           }
         />
+        <button
+          type="button"
+          aria-expanded={optionsOpen}
+          onClick={() => setOptionsOpen((v) => !v)}
+          className="inline-flex items-center gap-1 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+        >
+          <ChevronRight aria-hidden className={cn("h-3.5 w-3.5 transition-transform", optionsOpen && "rotate-90")} />
+          Options: group, role, expiry, uses, note
+        </button>
+        {optionsOpen && (
+        <>
         <Field label="Group" hint="Optional. The invitee joins it on sign-up and gets the projects granted to it.">
           <SettingsSelect value={groupId} onChange={(e) => setGroupId(e.target.value)}>
             <option value="">No group</option>
@@ -399,7 +436,7 @@ function CreateInviteDialog({ onClose }: { onClose: () => void }) {
         </Field>
         <Field label="Instance role" hint="Admin opens everything. Editor and Viewer set their level on granted projects.">
           <SettingsSelect value={instanceRole} onChange={(e) => setInstanceRole(e.target.value)}>
-            <option value="">Use the group default</option>
+            <option value="">{groupId ? "Use the group default" : "Only the projects above"}</option>
             <option value="admin">Admin</option>
             <option value="editor">Editor</option>
             <option value="viewer">Viewer</option>
@@ -430,6 +467,8 @@ function CreateInviteDialog({ onClose }: { onClose: () => void }) {
             placeholder="e.g. team onboarding"
           />
         </Field>
+        </>
+        )}
       </div>
       <footer className="mt-4 flex justify-end gap-2">
         <Button variant="ghost" size="sm" onClick={onClose} disabled={create.isPending}>
