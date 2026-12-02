@@ -13,7 +13,7 @@ import { useNodes } from "@/features/cluster";
 import { nodePressures } from "@/components/layout/nodeHealth";
 import { attentionItems } from "@/components/project/list/fleetModel";
 import { buildCardModel, serviceShortName } from "@/components/project/list/projectCardModel";
-import { useFleetBackups, useFleetUptime, useFleetVulns, type FleetVulns } from "@/components/project/list/fleetPanels";
+import { prodVerdict, useFleetBackups, useFleetUptime, useFleetVulns, type FleetVulns } from "@/components/project/list/fleetPanels";
 import { Skeleton } from "@/components/ui/skeleton";
 import { metricDef, serviceLabel, type MetricKey } from "./insightsModel";
 import {
@@ -292,6 +292,17 @@ function lastDeployByProject(summary: readonly ProjectSummaryItem[], projects: P
 
 const STALE_MS = 30 * 24 * 3600 * 1000;
 
+function UnscannedNote({ projects }: { projects: string[] }) {
+  const shown = projects.slice(0, 3).join(", ");
+  const more = projects.length > 3 ? ` and ${projects.length - 3} more` : "";
+  return (
+    <span className="block text-xs text-[var(--text-tertiary)]">
+      Not fully scanned yet: {shown}
+      {more}.
+    </span>
+  );
+}
+
 function SecurityTable({ vulns, failed, lastDeploy }: { vulns: FleetVulns | undefined; failed: boolean; lastDeploy: Map<string, string | undefined> }) {
   const all = useMemo(
     () =>
@@ -302,7 +313,9 @@ function SecurityTable({ vulns, failed, lastDeploy }: { vulns: FleetVulns | unde
   );
   // Projects with nothing critical or high anywhere fold into one line.
   const rows = all.filter((r) => r.critical + r.high + r.otherCritical + r.otherHigh > 0);
-  const clean = all.length - rows.length;
+  const rest = all.filter((r) => !rows.includes(r));
+  const clean = rest.filter((r) => prodVerdict(r) === "clean").length;
+  const unscanned = rest.filter((r) => prodVerdict(r) !== "clean").map((r) => r.project);
   return (
     <Section title="Security by project" count={rows.filter((r) => r.critical > 0).length}>
       {!vulns && failed ? (
@@ -311,6 +324,15 @@ function SecurityTable({ vulns, failed, lastDeploy }: { vulns: FleetVulns | unde
         <div className="space-y-2 p-4">
           <Skeleton className="h-5 w-full" />
           <Skeleton className="h-5 w-full" />
+        </div>
+      ) : rows.length === 0 ? (
+        <div className="px-4 py-4 text-[13px] text-[var(--text-secondary)]">
+          {clean > 0
+            ? `No critical or high CVEs in production across ${clean} scanned ${clean === 1 ? "project" : "projects"}.`
+            : vulns.mode === "off"
+              ? "Scanning is off, so there are no CVE counts. Turn it on in Settings → Vulnerabilities."
+              : "No production image has been scanned yet. Scans run after each build and nightly."}
+          {clean > 0 && unscanned.length > 0 && <UnscannedNote projects={unscanned} />}
         </div>
       ) : (
         <ScrollX label="Security by project">
@@ -356,6 +378,11 @@ function SecurityTable({ vulns, failed, lastDeploy }: { vulns: FleetVulns | unde
           {clean > 0 && (
             <p className="border-t border-[var(--border-subtle)] px-4 py-2.5 text-xs text-[var(--text-tertiary)]">
               {clean} more {clean === 1 ? "project has" : "projects have"} no critical or high CVEs.
+            </p>
+          )}
+          {unscanned.length > 0 && (
+            <p className="border-t border-[var(--border-subtle)] px-4 py-2.5 text-xs text-[var(--text-tertiary)]">
+              <UnscannedNote projects={unscanned} />
             </p>
           )}
         </ScrollX>
