@@ -806,6 +806,8 @@ The riskiest parts, in order: R1 (silent secret crossover, the leak class this c
 
 ## 14. Owner decisions
 
+Decided 2026-12-02 (owner delegated): every recommendation below is accepted as written.
+
 | # | Decision | Recommendation |
 |---|---|---|
 | D1 | Default `serviceSecrets` for new environments: `inherit` (single-service env today, production's service-level secrets flow in) or `copy` (env group today, a snapshot at creation) | `copy` for whole-project environments created in the UI, `inherit` offered explicitly; both are just isolation values |
