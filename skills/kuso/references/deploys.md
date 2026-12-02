@@ -69,6 +69,32 @@ With `waitForCI` on, builds from a push or PR preview are created **queued** and
 
 `build list` shows in LIVE the environments whose pods run the build; `production (not serving)` is a deploy whose pods failed while the previous version kept serving.
 
+## Knowing a deploy works (the deploy check)
+
+Serving is not the same as working. Once a new version serves, kuso watches it for a window (2 minutes by default) and gives a verdict:
+
+- **healthy**: no new error fingerprints, no restarts, 5xx rate and p95 latency in line with the version before.
+- **regressed**: one of: an error never seen in the 7 days before the deploy (3+ times), a 5xx rate at least double the previous version's (and 2%+), p95 latency doubled and 200 ms+ slower, a container restart, a pod that stopped being ready, or a failed `verify` check. The evidence says which.
+- **inconclusive**: under about 20 requests in the window (or no request log): nothing bad seen, but nothing proven either.
+
+`rollout wait`, `build wait` and `build trigger --follow` wait for it after the change serves and exit non-zero on `regressed` (code `regressed`, with the evidence and the command that goes back); `--no-verify` returns as soon as it serves. MCP `wait` answers `HEALTHY`, `SERVING, NOT VERIFIED` or `REGRESSED` (`skipCheck` skips it). `kuso service verdicts <p> <s> [--env e]` lists past verdicts; deployment rows in the UI show them; notifications are `deploy.verified` and `deploy.regressed`.
+
+Settings (`kuso service set`, the Deploy check section in settings, kuso.yml `verify:`, MCP `manage_service action=check`):
+
+```bash
+kuso service set shop web --verify-window 5m                      # 30s to 30m
+kuso service set shop web --guard on                               # go back automatically on a regression
+kuso service set shop web --verify-check '/checkout=200#Add to cart' --verify-check /health
+kuso service set shop web --verify-checks-clear
+```
+
+- **Checks** (`PATH[=STATUS][#TEXT]`, GET only, 200 when no status) run against the new pods as soon as they serve. A failed check is release-failed semantics: kuso goes back to the version before at once (guard or not), marks the build `release-failed` with "deploy check failed: ...", and the previous version serves. Keep checks side-effect free.
+- **Guard** goes back to the version that served before (image and config, the same machinery as `rollout revert`) on any regression. It never goes back after a release hook ran on the new image (the migration may have changed the database): it says so and gives `kuso build rollback ... --previous`. It never reverts its own revert, and never touches a preview. Every guard revert is audited (`environment.guard_revert`).
+
+When something regressed or failed, `kuso build why <p> <s> [--env e]` (MCP `diagnose`) ends with a **fix brief**: the last good build and the first bad one, the commits and files between them (GitHub repos behind the App), configuration changes by variable name (values never), the image change, addon images kuso updated since, the nodes, and one next action: `rollback`, `undo`, `fix-code <file>` or `set-env <KEY>`, with the command. API: `GET /api/projects/{p}/services/{s}/fix-brief?env=&build=`.
+
+For pull requests, each preview deploy keeps one **deploy report** comment on the PR up to date (preview URL, migration, vulnerability gate, verdict, new errors, p95 against the version before) and posts a `kuso/<service> deploy check` commit status (red on regressed), so `gh pr checks` sees it. A GitHub App without `issues: write` (or a GitLab token without API scope) skips the comment.
+
 ## Preview (PR) environments
 
 - Enable: `kuso project update <p> --previews=on --github-installation <id>`

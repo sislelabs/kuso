@@ -44,11 +44,12 @@ kuso logs search <project> [service] --q "<query>" [--since 1h] [--limit 100]
 # Builds  (NB: a normal `git push`/merge to a tracked branch already deploys —
 #          these are for OUT-OF-BAND rebuilds, not the normal ship flow.)
 kuso build list <project> <service>             # newest first; status = pending|running|succeeded|failed|release-failed|cancelled
-kuso build why <project> <service> [id]         # classified failure cause + suggested fix
+kuso build why <project> <service> [id]         # classified failure cause + fix brief (what changed since the last good build, next action)
 kuso build trigger <project> <service>          # manual rebuild of the default branch
 kuso build wait <project> <service> [id]        # block until it is built AND its pods serve; non-zero when either fails
 #   (--no-rollout stops at the end of the build; LIVE in build list is what pods run)
-kuso rollout wait <project> [service] [--env e] # block until the last change of any kind serves, or say why it doesn't
+kuso rollout wait <project> [service] [--env e] # block until the last change serves and passes the deploy check (--no-verify: serving is enough)
+kuso service verdicts <project> <service>       # deploy check verdicts: healthy / regressed / inconclusive, and what the guard did
 #   --dry-run prints what would build and creates NOTHING; --compile-only runs a
 #   real build on the shared builder but skips push + promotion.
 kuso redeploy <project> <service>               # alias; --branch <name>, or --ref <full 40-char sha> for one commit
