@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   __resetStagedForTests,
   clearApplied,
@@ -6,6 +6,7 @@ import {
   getStagedState,
   hasUnpersistedStaged,
   lostNames,
+  markSending,
   persistable,
   recordHealthcheckTest,
   resetStaged,
@@ -146,5 +147,33 @@ describe("a reload", () => {
     expect(lostNames(getStagedState().p?.api)).toEqual(["repoToken"]);
     stageSettings("p", "api", { fields: { repoToken: "x" }, base: {} });
     expect(lostNames(getStagedState().p?.api)).toEqual([]);
+  });
+});
+
+// r5 ux L2: a reload in the middle of a deploy must not bring back what was
+// sent: it applied, and after a later revert it read as staged again.
+describe("edits being sent", () => {
+  const store = new Map<string, string>();
+  beforeEach(() => {
+    __resetStagedForTests();
+    store.clear();
+    vi.stubGlobal("window", {
+      sessionStorage: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => void store.set(k, v),
+        removeItem: (k: string) => void store.delete(k),
+      },
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("stay out of storage until the outcome is in", () => {
+    stageSettings("p", "api", { fields: { port: "9090" }, base: { port: "8080" } });
+    expect(store.get("kuso.staged.v1")).toContain("9090");
+    markSending("p", "api", true);
+    expect(store.has("kuso.staged.v1")).toBe(false);
+    expect(getStagedState().p?.api?.settings).toBeDefined();
+    markSending("p", "api", false);
+    expect(store.get("kuso.staged.v1")).toContain("9090");
   });
 });
