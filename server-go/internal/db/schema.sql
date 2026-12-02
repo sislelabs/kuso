@@ -506,6 +506,8 @@ CREATE INDEX IF NOT EXISTS "BuildRecord_project_service_idx" ON "BuildRecord"("p
 -- Covers ListBuildRecords' WHERE project,service ORDER BY createdAt DESC LIMIT.
 -- See migrations/0006.
 CREATE INDEX IF NOT EXISTS "BuildRecord_project_service_createdAt_idx" ON "BuildRecord"("project","service","createdAt" DESC);
+-- ListBuildRecordsSince (pulse, insights) filters on createdAt alone.
+CREATE INDEX IF NOT EXISTS "BuildRecord_createdAt_idx" ON "BuildRecord"("createdAt" DESC);
 
 -- v0.7: alert rules.
 CREATE TABLE IF NOT EXISTS "AlertRule" (
