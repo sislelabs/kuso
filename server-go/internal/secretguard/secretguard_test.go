@@ -1,0 +1,155 @@
+package secretguard
+
+import (
+	"context"
+	"testing"
+
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
+	kubefake "k8s.io/client-go/kubernetes/fake"
+
+	"kuso/server/internal/kube"
+	"kuso/server/internal/notify"
+)
+
+const secretName = "alpha-web-secrets"
+
+func toU(t *testing.T, kind string, obj any) *unstructured.Unstructured {
+	t.Helper()
+	m, err := runtime.DefaultUnstructuredConverter.ToUnstructured(obj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := &unstructured.Unstructured{Object: m}
+	u.SetAPIVersion("application.kuso.sislelabs.com/v1alpha1")
+	u.SetKind(kind)
+	return u
+}
+
+func fixture(t *testing.T) (*Guard, *kube.Client, *[]notify.Event) {
+	t.Helper()
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
+		kube.GVRProjects: "KusoProjectList", kube.GVRServices: "KusoServiceList", kube.GVREnvironments: "KusoEnvironmentList",
+	})
+	labels := map[string]string{kube.LabelProject: "alpha", kube.LabelService: "web"}
+	svc := toU(t, "KusoService", &kube.KusoService{
+		ObjectMeta: metav1.ObjectMeta{Name: "alpha-web", Namespace: "kuso", Labels: labels},
+		Spec:       kube.KusoServiceSpec{Project: "alpha"},
+	})
+	env := toU(t, "KusoEnvironment", &kube.KusoEnvironment{
+		ObjectMeta: metav1.ObjectMeta{Name: "alpha-web-production", Namespace: "kuso", Labels: map[string]string{
+			kube.LabelProject: "alpha", kube.LabelService: "web", kube.LabelEnv: "production",
+		}},
+		Spec: kube.KusoEnvironmentSpec{EnvFromSecrets: []string{secretName, "alpha-db-conn"}},
+	})
+	if err := dyn.Tracker().Create(kube.GVRServices, svc, "kuso"); err != nil {
+		t.Fatal(err)
+	}
+	if err := dyn.Tracker().Create(kube.GVREnvironments, env, "kuso"); err != nil {
+		t.Fatal(err)
+	}
+	cs := kubefake.NewSimpleClientset(&corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: secretName, Namespace: "kuso", Labels: map[string]string{kube.LabelProject: "alpha"}},
+		Data:       map[string][]byte{"MIGRATE_ON_BOOT": []byte("1"), "API_KEY": []byte("k")},
+	})
+	kc := &kube.Client{Dynamic: dyn, Clientset: cs}
+	var events []notify.Event
+	return &Guard{Kube: kc, Namespace: "kuso", Emit: func(e notify.Event) { events = append(events, e) }}, kc, &events
+}
+
+// r5 M2: a variables Secret deleted out of band comes back with the values
+// it held, and the deletion is reported.
+func TestSweep_RestoresSecretDeletedOutsideKuso(t *testing.T) {
+	ctx := context.Background()
+	g, kc, events := fixture(t)
+	if err := g.SweepNamespace(ctx, "kuso"); err != nil {
+		t.Fatal(err)
+	}
+	if err := kc.Clientset.CoreV1().Secrets("kuso").Delete(ctx, secretName, metav1.DeleteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.SweepNamespace(ctx, "kuso"); err != nil {
+		t.Fatal(err)
+	}
+	sec, err := kc.Clientset.CoreV1().Secrets("kuso").Get(ctx, secretName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("secret not restored: %v", err)
+	}
+	if string(sec.Data["MIGRATE_ON_BOOT"]) != "1" || string(sec.Data["API_KEY"]) != "k" {
+		t.Errorf("restored data = %v", sec.Data)
+	}
+	if sec.Labels[kube.LabelProject] != "alpha" {
+		t.Errorf("restored labels = %v", sec.Labels)
+	}
+	if len(*events) != 1 || (*events)[0].Severity != "warn" || (*events)[0].Project != "alpha" {
+		t.Fatalf("events = %+v", *events)
+	}
+	hist, err := kc.LoadConfigHistory(ctx, "kuso", "alpha", "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cm, _ := kc.Clientset.CoreV1().Secrets("kuso").Get(ctx, kube.ConfigHistorySecretName("alpha", "web"), metav1.GetOptions{})
+	if got := kube.LiveSecretKeys(cm)[secretName]; len(got) != 2 {
+		t.Errorf("key-name annotation = %v", got)
+	}
+	if _, ok := hist.LiveSecret(secretName); !ok {
+		t.Error("copy gone after restore")
+	}
+}
+
+// kuso's own delete (the last variable unset) must stay deleted.
+func TestSweep_LeavesKusoDeleteAlone(t *testing.T) {
+	ctx := context.Background()
+	g, kc, events := fixture(t)
+	if err := g.SweepNamespace(ctx, "kuso"); err != nil {
+		t.Fatal(err)
+	}
+	if err := kc.DeleteManagedSecret(ctx, "kuso", "alpha", "web", secretName, metav1.DeleteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.SweepNamespace(ctx, "kuso"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := kc.Clientset.CoreV1().Secrets("kuso").Get(ctx, secretName, metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+		t.Fatalf("kuso's delete was undone: %v", err)
+	}
+	if len(*events) != 0 {
+		t.Errorf("events = %+v", *events)
+	}
+}
+
+// A copy of a Secret no env mounts any more is dropped, so a later mount of
+// the same name never brings back old values.
+func TestSweep_ForgetsUnmountedSecret(t *testing.T) {
+	ctx := context.Background()
+	g, kc, _ := fixture(t)
+	if err := g.SweepNamespace(ctx, "kuso"); err != nil {
+		t.Fatal(err)
+	}
+	env, err := kc.GetKusoEnvironment(ctx, "kuso", "alpha-web-production")
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.Spec.EnvFromSecrets = []string{"alpha-db-conn"}
+	if _, err := kc.UpdateKusoEnvironmentWithRetry(ctx, "kuso", env.Name, func(live *kube.KusoEnvironment) error {
+		live.Spec.EnvFromSecrets = []string{"alpha-db-conn"}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.SweepNamespace(ctx, "kuso"); err != nil {
+		t.Fatal(err)
+	}
+	hist, err := kc.LoadConfigHistory(ctx, "kuso", "alpha", "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := hist.LiveSecret(secretName); ok {
+		t.Error("copy of an unmounted Secret kept")
+	}
+}

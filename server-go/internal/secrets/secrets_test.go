@@ -668,3 +668,31 @@ func TestFindEnv_ExactMatchBeatsSuffix(t *testing.T) {
 		t.Fatalf("findEnv(staging) selected %q, want alpha-web-staging", got.Name)
 	}
 }
+
+// r5 M2: unsetting the last variable drops kuso's copy of the Secret, so the
+// secretguard sweep does not bring the variable back.
+func TestUnsetKey_LastKeyForgetsGuardCopy(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := fakeService(t, seedEnv("alpha-web-production", "alpha", "web", "production", []string{"alpha-web-secrets"}))
+	data := map[string][]byte{"K": []byte("v")}
+	if _, err := s.Kube.Clientset.CoreV1().Secrets("kuso").Create(ctx, &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "alpha-web-secrets", Namespace: "kuso", Labels: map[string]string{kube.LabelProject: "alpha"}},
+		Data:       data,
+	}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Kube.KeepLiveSecret(ctx, "kuso", "alpha", "web", "alpha-web-secrets", data); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UnsetKey(ctx, "alpha", "web", "", "K"); err != nil {
+		t.Fatal(err)
+	}
+	hist, err := s.Kube.LoadConfigHistory(ctx, "kuso", "alpha", "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := hist.LiveSecret("alpha-web-secrets"); ok {
+		t.Error("kuso's copy survived the delete: the guard would restore an unset variable")
+	}
+}

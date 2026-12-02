@@ -797,7 +797,7 @@ func (s *Service) tryRemoveManagedSecretKey(ctx context.Context, ns, project, se
 		return false, nil
 	}
 	if len(sec.Data) == 1 {
-		if derr := secrets.Delete(ctx, name, metav1.DeleteOptions{
+		if derr := s.Kube.DeleteManagedSecret(ctx, ns, project, service, name, metav1.DeleteOptions{
 			Preconditions: &metav1.Preconditions{UID: &sec.UID, ResourceVersion: &sec.ResourceVersion},
 		}); derr != nil && !apierrors.IsNotFound(derr) {
 			return false, fmt.Errorf("delete secret %s: %w", name, derr)

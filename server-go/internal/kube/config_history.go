@@ -41,7 +41,16 @@ const (
 	configKeyPrefix  = "config."
 	secretsKeyPrefix = "secrets."
 	configMetaKey    = "meta"
+	// liveSecretsKey is what each managed Secret of the service holds now,
+	// kept by internal/secretguard so one deleted outside kuso can be put
+	// back. AnnLiveSecretKeys lists its key names per Secret, readable from
+	// the data-stripped informer cache.
+	liveSecretsKey = "live"
 )
+
+// AnnLiveSecretKeys is a JSON object {secret name: [key names]} on the
+// config-history Secret: the variables each managed Secret is known to hold.
+const AnnLiveSecretKeys = "kuso.sislelabs.com/live-secret-keys"
 
 // ConfigHistorySecretName holds a service's earlier configs. Never mounted
 // and not referenceable from an env var, like VarHistorySecretName.
@@ -124,6 +133,23 @@ type ConfigHistory struct {
 	meta    configMeta
 	configs map[string]storedConfig
 	secrets map[int64]storedSecrets
+	live    map[string]map[string][]byte
+}
+
+// LiveSecret is what the managed Secret name held when kuso last saw it.
+func (h *ConfigHistory) LiveSecret(name string) (map[string][]byte, bool) {
+	v, ok := h.live[name]
+	return v, ok && len(v) > 0
+}
+
+// LiveSecretNames are the managed Secrets kuso holds a copy of.
+func (h *ConfigHistory) LiveSecretNames() []string {
+	out := make([]string, 0, len(h.live))
+	for n := range h.live {
+		out = append(out, n)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // Config is the stored service config named hash; "" names the one envs ran
@@ -197,6 +223,9 @@ func unpackHistory(b []byte, v any) error {
 func decodeConfigHistory(data map[string][]byte) *ConfigHistory {
 	h := &ConfigHistory{configs: map[string]storedConfig{}, secrets: map[int64]storedSecrets{}}
 	_ = json.Unmarshal(data[configMetaKey], &h.meta)
+	if raw, ok := data[liveSecretsKey]; ok {
+		_ = unpackHistory(raw, &h.live)
+	}
 	for k, raw := range data {
 		if hash, ok := strings.CutPrefix(k, configKeyPrefix); ok {
 			var c storedConfig
@@ -302,6 +331,74 @@ func (c *Client) keepSecretValues(ctx context.Context, ns, project, service stri
 	})
 }
 
+// KeepLiveSecret records what the managed Secret name holds now; nil or
+// empty data forgets it. A no-op when the record already says so.
+func (c *Client) KeepLiveSecret(ctx context.Context, ns, project, service, name string, data map[string][]byte) error {
+	return c.editConfigHistory(ctx, ns, project, service, func(raw map[string][]byte, _ *configMeta) (bool, error) {
+		live := map[string]map[string][]byte{}
+		if b, ok := raw[liveSecretsKey]; ok {
+			if err := unpackHistory(b, &live); err != nil {
+				live = map[string]map[string][]byte{}
+			}
+		}
+		old, had := live[name]
+		if len(data) == 0 {
+			if !had {
+				return false, nil
+			}
+			delete(live, name)
+		} else {
+			if had && reflect.DeepEqual(old, data) {
+				return false, nil
+			}
+			live[name] = data
+		}
+		if len(live) == 0 {
+			delete(raw, liveSecretsKey)
+			return true, nil
+		}
+		b, err := packHistory(live)
+		raw[liveSecretsKey] = b
+		return true, err
+	})
+}
+
+// DeleteManagedSecret deletes a service's managed variables Secret on
+// purpose: kuso's copy goes first, so secretguard does not put it back.
+func (c *Client) DeleteManagedSecret(ctx context.Context, ns, project, service, name string, opts metav1.DeleteOptions) error {
+	if err := c.KeepLiveSecret(ctx, ns, project, service, name, nil); err != nil {
+		return fmt.Errorf("forget the copy of %s: %w", name, err)
+	}
+	return c.Clientset.CoreV1().Secrets(ns).Delete(ctx, name, opts)
+}
+
+func liveSecretKeysAnnotation(raw []byte) (string, error) {
+	live := map[string]map[string][]byte{}
+	if err := unpackHistory(raw, &live); err != nil {
+		return "", err
+	}
+	keys := make(map[string][]string, len(live))
+	for name, data := range live {
+		ks := make([]string, 0, len(data))
+		for k := range data {
+			ks = append(ks, k)
+		}
+		sort.Strings(ks)
+		keys[name] = ks
+	}
+	b, err := json.Marshal(keys)
+	return string(b), err
+}
+
+// LiveSecretKeys reads AnnLiveSecretKeys off a config-history Secret.
+func LiveSecretKeys(sec *corev1.Secret) map[string][]string {
+	out := map[string][]string{}
+	if sec != nil {
+		_ = json.Unmarshal([]byte(sec.Annotations[AnnLiveSecretKeys]), &out)
+	}
+	return out
+}
+
 func (c *Client) editConfigHistory(ctx context.Context, ns, project, service string, edit func(data map[string][]byte, meta *configMeta) (bool, error)) error {
 	// The change it precedes must not be lost to a caller that went away.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
@@ -336,6 +433,18 @@ func (c *Client) editConfigHistory(ctx context.Context, ns, project, service str
 		trimConfigHistory(sec.Data, &meta)
 		if sec.Data[configMetaKey], err = json.Marshal(meta); err != nil {
 			return err
+		}
+		if raw, ok := sec.Data[liveSecretsKey]; ok {
+			ann, err := liveSecretKeysAnnotation(raw)
+			if err != nil {
+				return err
+			}
+			if sec.Annotations == nil {
+				sec.Annotations = map[string]string{}
+			}
+			sec.Annotations[AnnLiveSecretKeys] = ann
+		} else {
+			delete(sec.Annotations, AnnLiveSecretKeys)
 		}
 		if missing {
 			_, err = secrets.Create(ctx, sec, metav1.CreateOptions{})
