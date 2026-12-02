@@ -30,6 +30,7 @@ type buildArgs struct {
 	Ref         string `json:"ref,omitempty" jsonschema:"full 40-character commit SHA to build; overrides branch. Branch names, tags and short SHAs are rejected: use branch to build a branch head"`
 	Env         string `json:"env,omitempty" jsonschema:"build for one environment (staging, preview-pr-N): uses its branch and build-time env vars; default production"`
 	CompileOnly bool   `json:"compileOnly,omitempty" jsonschema:"run a real build on the shared builder but push and promote nothing"`
+	Cancel      string `json:"cancel,omitempty" jsonschema:"stop a build instead of starting one: its id, or running for the newest unfinished one"`
 	Confirm     bool   `json:"confirm,omitempty" jsonschema:"must be true — a build without compileOnly PROMOTES a new image to the live environment (a production deploy)"`
 }
 
@@ -175,10 +176,13 @@ func newestBuild(ctx context.Context, client *kusoclient.Client, args buildStatu
 func registerBuild(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "Build and deploy", effect: overwrite, structured: true}, &mcp.Tool{
 		Name:        "build",
-		Description: "Trigger a build of a service from a branch head or a full commit SHA (ref). REQUIRES confirm=true — a build without compileOnly promotes a new image to the live environment (a production deploy). Returns the build id; pass it to wait, which says whether its pods serve.",
+		Description: "Trigger a build of a service from a branch head or a full commit SHA (ref). REQUIRES confirm=true — a build without compileOnly promotes a new image to the live environment (a production deploy). Returns the build id; pass it to wait, which says whether its pods serve. cancel=running stops the build in flight instead.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args buildArgs) (*mcp.CallToolResult, buildSummary, error) {
 		if args.Project == "" || args.Service == "" {
 			return nil, buildSummary{}, errors.New("project and service are required")
+		}
+		if args.Cancel != "" {
+			return cancelBuild(ctx, client, args)
 		}
 		if !args.Confirm {
 			return nil, buildSummary{}, errors.New("confirm=true is required — a build promotes a new image to the live environment (production deploy)")
@@ -239,4 +243,35 @@ func registerBuild(server *mcp.Server, client *kusoclient.Client) {
 			Content: []mcp.Content{&mcp.TextContent{Text: text}},
 		}, out.fenced(), nil
 	})
+}
+
+// buildFinished are the statuses a build ends in.
+var buildFinished = []string{"succeeded", "failed", "error", "cancelled", "superseded", "timeout", "release-failed", "skipped"}
+
+// cancelBuild stops the named build, or with "running" the newest one that
+// hasn't finished; without confirm it only names which.
+func cancelBuild(ctx context.Context, client *kusoclient.Client, args buildArgs) (*mcp.CallToolResult, buildSummary, error) {
+	base := []string{"api", "projects", args.Project, "services", args.Service, "builds"}
+	id := args.Cancel
+	if id == "running" {
+		var list []buildSummary
+		if err := client.GetJSON(ctx, apiPath(base...), &list); err != nil {
+			return nil, buildSummary{}, fmt.Errorf("list builds: %w", err)
+		}
+		i := slices.IndexFunc(list, func(b buildSummary) bool { return !slices.Contains(buildFinished, b.Status) })
+		if i < 0 {
+			return nil, buildSummary{}, fmt.Errorf("%s/%s has no build in flight", args.Project, args.Service)
+		}
+		id = list[i].ID
+	}
+	if client.ReadOnly() {
+		return nil, buildSummary{}, client.ReadOnlyError("build cancel")
+	}
+	if !args.Confirm {
+		return nil, buildSummary{}, fmt.Errorf("confirm=true is required: this stops build %s; nothing it built is deployed", id)
+	}
+	if err := client.PostJSON(ctx, apiPath(append(base, id, "cancel")...), nil, nil); err != nil {
+		return nil, buildSummary{}, fmt.Errorf("cancel build: %w", err)
+	}
+	return textResult("build " + id + " cancelled"), buildSummary{ID: id, Status: "cancelled"}, nil
 }
