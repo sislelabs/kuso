@@ -398,7 +398,7 @@ func (s *Service) SetEnvScopedVar(ctx context.Context, project, service, envName
 				}
 				v = rescopeAddonConnRefsByOrigin([]kube.KusoEnvVar{v}, cloneByOrigin)[0]
 				if conn, _ := secretRefNameOf(v.ValueFrom); conn != "" && !addons.IsPreviewEnv(env) {
-					if err := s.checkGroupAddonRefs(ctx, ns, project, envScope, env.Spec.EnvFromSecrets, []string{conn}); err != nil {
+					if err := s.checkGroupAddonRefs(ctx, ns, project, envScope, addons.OwnsAddons(env.Annotations), env.Spec.EnvFromSecrets, []string{conn}); err != nil {
 						return err
 					}
 				}
