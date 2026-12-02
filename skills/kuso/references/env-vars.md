@@ -29,6 +29,10 @@ key (409 otherwise). Some project scaffolds' CLAUDE.md mandate `secret set` for
 provider secrets (`STRIPE_SECRET_KEY`, `RESEND_API_KEY`, webhook signing
 secrets); follow that when it says so.
 
+## Staged edits from the web UI
+
+Edits made in the web UI wait in its "Review and deploy" bar. They are kept on the server per person (`GET/DELETE /api/projects/{p}/staged`, `PUT …/staged/{service}`), so a closed tab doesn't lose them and teammates see them. Secret-looking values are never stored: they come back blank and marked "value needed". `kuso staged list <p>` shows everyone's; `kuso staged discard <p> [service]` drops your own. Staged edits are not live config: `kuso env list` shows only what is deployed.
+
 ## Build-time vs runtime: secrets are NOT available during the build
 
 **The rule:** a `secret set` / addon-conn / any `secretKeyRef`-sourced value is
