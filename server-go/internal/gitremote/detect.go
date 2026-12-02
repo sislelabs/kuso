@@ -61,6 +61,36 @@ func (in *Inspector) DetectRuntime(ctx context.Context, repoURL, branch, path, t
 	}), nil
 }
 
+// ListDir returns the entries of dir at branch, a directory with a
+// trailing "/", through GitHub's contents API.
+func (in *Inspector) ListDir(ctx context.Context, repoURL, branch, dir, token string) ([]string, error) {
+	owner, repo, ok := githubOwnerRepo(repoURL)
+	if !ok {
+		return nil, fmt.Errorf("%w: reading a repo needs a github.com repo", ErrUnsupported)
+	}
+	u := fmt.Sprintf("%s/repos/%s/%s/contents/%s?ref=%s",
+		in.githubAPI(), url.PathEscape(owner), url.PathEscape(repo), escapePath(strings.Trim(dir, "/")), url.QueryEscape(branch))
+	body, err := in.githubGet(ctx, u, "application/vnd.github+json", token)
+	if err != nil {
+		return nil, err
+	}
+	var entries []struct {
+		Name string `json:"name"`
+		Type string `json:"type"`
+	}
+	if err := json.Unmarshal(body, &entries); err != nil {
+		return nil, fmt.Errorf("%s is not a directory in %s/%s", dir, owner, repo)
+	}
+	out := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if e.Type == "dir" {
+			e.Name += "/"
+		}
+		out = append(out, e.Name)
+	}
+	return out, nil
+}
+
 func (in *Inspector) githubAPI() string {
 	if in != nil && in.GitHubAPI != "" {
 		return strings.TrimRight(in.GitHubAPI, "/")
