@@ -51,9 +51,11 @@ func (h *RehearsalsHandler) fail(w http.ResponseWriter, err error) {
 	}
 }
 
-// env resolves the environment a request names and checks the token may
-// act on it, writing the error when it can't.
-func (h *RehearsalsHandler) env(ctx context.Context, w http.ResponseWriter, project, service, from string) (*kube.KusoEnvironment, bool) {
+// env checks the token may act on the environment a request names and the
+// caller holds minRole, then resolves it, writing the error when it can't.
+// Membership comes before the lookup, so a 404 tells only a member what
+// exists.
+func (h *RehearsalsHandler) env(ctx context.Context, w http.ResponseWriter, project, service, from string, minRole db.ProjectRole) (*kube.KusoEnvironment, bool) {
 	var env *kube.KusoEnvironment
 	resolve := func(ctx context.Context) ([]string, error) {
 		if h.Svc == nil {
@@ -71,6 +73,9 @@ func (h *RehearsalsHandler) env(ctx context.Context, w http.ResponseWriter, proj
 		return []string{label}, nil
 	}
 	if !requireEnvScope(ctx, w, project, resolve) {
+		return nil, false
+	}
+	if !requireProjectAccess(ctx, w, h.DB, project, minRole) {
 		return nil, false
 	}
 	if env == nil {
@@ -95,10 +100,7 @@ func (h *RehearsalsHandler) Start(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if _, ok := h.env(ctx, w, project, service, req.Env); !ok {
-		return
-	}
-	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleAdmin) {
+	if _, ok := h.env(ctx, w, project, service, req.Env, db.ProjectRoleAdmin); !ok {
 		return
 	}
 	env, image, build, err := h.Svc.Resolve(ctx, project, service, req)
@@ -122,11 +124,8 @@ func (h *RehearsalsHandler) List(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 	project, service := chi.URLParam(r, "project"), chi.URLParam(r, "service")
-	env, ok := h.env(ctx, w, project, service, r.URL.Query().Get("env"))
+	env, ok := h.env(ctx, w, project, service, r.URL.Query().Get("env"), db.ProjectRoleViewer)
 	if !ok {
-		return
-	}
-	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleViewer) {
 		return
 	}
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
@@ -148,11 +147,8 @@ func (h *RehearsalsHandler) Get(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 	project, service := chi.URLParam(r, "project"), chi.URLParam(r, "service")
-	env, ok := h.env(ctx, w, project, service, r.URL.Query().Get("env"))
+	env, ok := h.env(ctx, w, project, service, r.URL.Query().Get("env"), db.ProjectRoleViewer)
 	if !ok {
-		return
-	}
-	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleViewer) {
 		return
 	}
 	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
