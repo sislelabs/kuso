@@ -21,4 +21,10 @@ describe("autoDeploySwitchCopy", () => {
     expect(autoDeploySwitchCopy(state).label).toBe("Enabled · blocked");
     expect(pushDeployState({ spec, githubConfigured: true, repoAccess: "pending" })).toBeNull();
   });
+  // Editors and viewers can't read the GitHub setup (403), so it's unknown:
+  // that must not read as "pushes deploy automatically".
+  it("claims nothing when the GitHub setup or repo access can't be read", () => {
+    expect(pushDeployState({ spec, githubConfigured: undefined, repoAccess: "unknown" })).toBeNull();
+    expect(pushDeployState({ spec, githubConfigured: true, repoAccess: "unknown" })).toBeNull();
+  });
 });
