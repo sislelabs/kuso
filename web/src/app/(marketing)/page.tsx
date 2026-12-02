@@ -134,7 +134,7 @@ function Feature({
       <div className="mb-3 inline-flex h-9 w-9 items-center justify-center rounded-md bg-[var(--bg-tertiary)] text-[var(--text-secondary)]">
         <Icon className="h-4 w-4" />
       </div>
-      <h3 className="mb-1 text-base font-semibold tracking-tight">{title}</h3>
+      <h2 className="mb-1 text-base font-semibold tracking-tight">{title}</h2>
       <p className="text-sm text-[var(--text-secondary)]">{copy}</p>
     </div>
   );
