@@ -43,6 +43,10 @@ var (
 	serviceSetHCPeriod          int32
 	serviceSetHCTimeout         int32
 	serviceSetHCFailures        int32
+	serviceSetGuard             string
+	serviceSetVerifyWindow      string
+	serviceSetVerifyChecks      []string
+	serviceSetVerifyChecksClear bool
 )
 
 // addServiceSetFieldFlags registers the flags read by applyServiceSetFields.
@@ -75,6 +79,10 @@ func addServiceSetFieldFlags(cmd *cobra.Command) {
 	f.Int32Var(&serviceSetHCPeriod, "healthcheck-period", 0, "seconds between probes (max 300)")
 	f.Int32Var(&serviceSetHCTimeout, "healthcheck-timeout", 0, "probe timeout in seconds (max 60, at most the period)")
 	f.Int32Var(&serviceSetHCFailures, "healthcheck-failure-threshold", 0, "failed probes before a pod is marked unready (max 30)")
+	f.StringVar(&serviceSetGuard, "guard", "", "go back to the version before when a deploy check regresses (on|off); never after a release hook ran")
+	f.StringVar(&serviceSetVerifyWindow, "verify-window", "", "how long the deploy check watches a new version, 30s to 30m ('' = 2m)")
+	f.StringArrayVar(&serviceSetVerifyChecks, "verify-check", nil, "HTTP check a new version must pass: PATH[=STATUS][#TEXT], e.g. /checkout=200#Add to cart; repeatable, replaces the list")
+	f.BoolVar(&serviceSetVerifyChecksClear, "verify-checks-clear", false, "remove every deploy check")
 }
 
 // currentServiceSpec is the subset of GET .../services/{s} that the
@@ -293,6 +301,12 @@ func applyServiceSetFields(cmd *cobra.Command, req *kusoApi.PatchServiceRequest,
 			return fmt.Errorf("--image-tag needs an image; this service has none, so pass --image-repo too")
 		}
 		req.Image = img
+	}
+
+	if v, err := verifyPatch(changed); err != nil {
+		return err
+	} else if v != nil {
+		req.Verify = v
 	}
 
 	if changed("target-cpu") {

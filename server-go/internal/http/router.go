@@ -572,6 +572,11 @@ func mountAuthenticatedRoutes(
 			buildH := &httphandlers.BuildsHandler{Svc: d.Builds, DB: d.DB, Audit: d.Audit, Logger: d.Logger}
 			buildH.Mount(r)
 			(&httphandlers.DeployHookHandler{Hooks: d.Builds, Svc: d.Builds, DB: d.DB, Audit: d.Audit, Logger: d.Logger}).Mount(r)
+			checksH := &httphandlers.DeployChecksHandler{DB: d.DB, Builds: d.Builds, Logger: d.Logger}
+			if d.Github != nil && d.Github.Client != nil {
+				checksH.Compare = d.Github.Client.CompareCommits
+			}
+			checksH.Mount(r)
 		}
 		// Repo inspection by URL (branches, runtime) — works with no GitHub App.
 		(&httphandlers.ReposHandler{Remote: &gitremote.Inspector{}, Logger: d.Logger}).Mount(r.With(httphandlers.RequireNotPending(d.DB)))

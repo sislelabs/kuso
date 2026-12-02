@@ -85,6 +85,7 @@ import (
 	"kuso/server/internal/registryauth"
 	"kuso/server/internal/releaserun"
 	"kuso/server/internal/remediate"
+	"kuso/server/internal/reqlog"
 	"kuso/server/internal/runs"
 	"kuso/server/internal/scaledown"
 	"kuso/server/internal/secretflow"
@@ -95,6 +96,7 @@ import (
 	"kuso/server/internal/status"
 	"kuso/server/internal/updater"
 	"kuso/server/internal/uptime"
+	"kuso/server/internal/verdict"
 	"kuso/server/internal/version"
 	"kuso/server/internal/volbackup"
 	"kuso/server/internal/vulnscan"
@@ -1790,6 +1792,7 @@ func main() {
 						serverstate.LoopIncidents,
 						serverstate.LoopAutoRemediate,
 						serverstate.LoopUptime,
+						serverstate.LoopDeployCheck,
 						serverstate.LoopVulnScan,
 						serverstate.LoopDriftRepair,
 						serverstate.LoopActivatorFailover,
@@ -1847,6 +1850,24 @@ func main() {
 					Logger:    logger.With("component", "uptime"),
 				}
 				goSafe(logger, "uptime", func() { uptimeWatcher.Run(workCtx) })
+			}
+			// Deploy checks: a verdict for every new version once its
+			// window ends, the guard, and the PR report.
+			if !verdict.Disabled() && projSvc != nil && buildSvc != nil {
+				serverstate.RegisterLoop(serverstate.LoopDeployCheck, verdict.Interval)
+				deployCheck := &verdict.Watcher{
+					Cluster:     verdict.KubeCluster{Kube: kubeClient},
+					DB:          database,
+					Requests:    logDB,
+					Actions:     deployCheckActions{proj: projSvc, builds: buildSvc},
+					Reporter:    &prReporter{gh: ghBridge, builds: buildSvc, kube: kubeClient, db: database, logger: logger.With("component", "pr-report")},
+					Notify:      notifyDisp,
+					Audit:       auditSvc,
+					Logger:      logger.With("component", "deploy-check"),
+					SampleEvery: reqlog.LoadConfig().SampleEvery,
+					RequestLog:  requestLogOn(kubeClient),
+				}
+				goSafe(logger, "deploy-check", func() { deployCheck.Run(workCtx) })
 			}
 			// Vulnerability scanning: the queue worker (scan Jobs, one at
 			// a time) and the nightly sweep. Only the sweep beats every

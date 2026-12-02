@@ -26,6 +26,7 @@ type waitArgs struct {
 	Domain         string `json:"domain,omitempty" jsonschema:"a hostname of service: wait for its certificate"`
 	Addon          string `json:"addon,omitempty" jsonschema:"wait until this addon is up"`
 	TimeoutSeconds int    `json:"timeoutSeconds,omitempty" jsonschema:"default 45, max 50"`
+	SkipCheck      bool   `json:"skipCheck,omitempty" jsonschema:"skip the deploy check"`
 }
 
 const (
@@ -42,7 +43,7 @@ var (
 func registerWait(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "Wait for deploy, build or run", effect: reads}, &mcp.Tool{
 		Name:        "wait",
-		Description: "Block until a service's last change (deploy, config, variables, rollback, restart) is serving, or say why it isn't; with build, until that build has built and serves; with run, until that run ends; domain: until it has a certificate; addon: until it is up. Read-only. Answers SERVING, FAILED with the reason, or STILL WAITING: then call it again. Use it after every change instead of polling status.",
+		Description: "Block until the last change serves and passed its ~2 min deploy check (build: built, serving, checked; run: ended; domain: has a certificate; addon: up). Read-only. Answers HEALTHY, SERVING NOT VERIFIED, REGRESSED (evidence, way back), FAILED (why) or STILL WAITING: call again. Use after every change.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args waitArgs) (*mcp.CallToolResult, struct{}, error) {
 		if args.Project == "" || args.Service == "" && args.Run == "" && args.Addon == "" || args.Domain != "" && args.Service == "" {
 			return nil, struct{}{}, errors.New("project and service (or run, or addon) are required; domain needs service")
@@ -51,7 +52,7 @@ func registerWait(server *mcp.Server, client *kusoclient.Client) {
 		if args.TimeoutSeconds > 0 {
 			d = min(time.Duration(args.TimeoutSeconds)*time.Second, waitMax)
 		}
-		w := &waiter{client: client, args: args, deadline: time.Now().Add(d), failingSince: map[string]time.Time{}}
+		w := &waiter{client: client, args: args, deadline: time.Now().Add(d), failingSince: map[string]time.Time{}, servingSince: map[string]string{}}
 		text, err := w.run(ctx)
 		if err != nil {
 			return nil, struct{}{}, err
@@ -68,6 +69,8 @@ type waiter struct {
 	failingSince map[string]time.Time
 	// asleep lists the envs of the last rollout read that are asleep.
 	asleep []string
+	// servingSince is each env's rolloutCompletedAt from the last read.
+	servingSince map[string]string
 }
 
 func (w *waiter) run(ctx context.Context) (string, error) {
@@ -113,7 +116,7 @@ func (w *waiter) run(ctx context.Context) (string, error) {
 		}
 	}
 	ok := 0
-	return w.poll(ctx, func(ctx context.Context) (string, bool, error) {
+	text, err := w.poll(ctx, func(ctx context.Context) (string, bool, error) {
 		text, settled, err := w.rolloutStep(ctx, envs)
 		if err != nil || text != "" {
 			return text, true, err
@@ -130,8 +133,26 @@ func (w *waiter) run(ctx context.Context) (string, error) {
 			return fmt.Sprintf("ASLEEP (unverified): %s/%s (%s) is asleep, so nothing has run the change yet. To verify it, manage_service action=wake env=%s, then wait again.",
 				w.args.Project, w.args.Service, strings.Join(w.asleep, ", "), w.asleep[0]), true, nil
 		}
-		return fmt.Sprintf("SERVING: %s/%s (%s)", w.args.Project, w.args.Service, strings.Join(envs, ", ")), true, nil
+		return "", true, nil
 	})
+	if err != nil || text != "" || w.args.Service == "" {
+		return text, err
+	}
+	serving := fmt.Sprintf("SERVING: %s/%s (%s)", w.args.Project, w.args.Service, strings.Join(envs, ", "))
+	if w.args.SkipCheck {
+		return serving, nil
+	}
+	text, err = w.poll(ctx, func(ctx context.Context) (string, bool, error) { return w.verdictStep(ctx, envs) })
+	if err != nil {
+		return "", err
+	}
+	if text == "" {
+		return serving, nil
+	}
+	if strings.HasPrefix(text, "STILL WAITING") {
+		return serving + "; " + strings.TrimPrefix(text, "STILL WAITING: "), nil
+	}
+	return text, nil
 }
 
 // poll runs step until it is done or the time is up. A done step with no
@@ -217,6 +238,7 @@ func (w *waiter) rolloutStep(ctx context.Context, want []string) (text string, s
 		matched++
 		str := func(k string) string { s, _ := e.Status[k].(string); return s }
 		state, pending, detail := str("state"), str("rolloutPending"), str("stateDetail")
+		w.servingSince[env] = str("rolloutCompletedAt")
 		applyErr := str("applyError")
 		failing := applyErr != "" || slices.Contains([]string{"rollout_failing", "crashlooping", "stuck", "release_failed", "build_failed", "no_image"}, state) ||
 			state == "stopped" && !strings.Contains(detail, "kuso starts it again") && detail != "scaled to 0 replicas"

@@ -90,6 +90,7 @@ const (
 	LoopAutoRemediate  = "auto-remediate"
 	LoopLogship        = "logship"
 	LoopUptime         = "uptime"
+	LoopDeployCheck    = "deploy-check"
 	LoopVulnScan       = "vulnscan"
 	LoopDriftRepair    = "drift-repair"
 	// LoopActivatorFailover is scaledown.Failover.

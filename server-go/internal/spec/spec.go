@@ -113,6 +113,10 @@ type ServiceSpec struct {
 	// Uptime sets the uptime-check opt-out and path. A missing block
 	// leaves the live settings alone.
 	Uptime *UptimeSpec `yaml:"uptime,omitempty"`
+	// Verify is the deploy check: how long to watch a new version, whether
+	// to go back on a regression, and the HTTP checks it must pass. A
+	// missing block leaves the live settings alone.
+	Verify *VerifySpec `yaml:"verify,omitempty"`
 	// RequestLimits caps the service's use of the shared ingress. A
 	// missing block leaves the live limits alone; a present block is
 	// written whole, omitted keys falling back to the project's.
@@ -419,6 +423,33 @@ type ProjectPreviewsSpec struct {
 type UptimeSpec struct {
 	Disabled bool   `yaml:"disabled,omitempty"`
 	Path     string `yaml:"path,omitempty"`
+}
+
+// VerifySpec is the kuso.yaml form of kube.KusoServiceVerify.
+type VerifySpec struct {
+	Window string            `yaml:"window,omitempty"`
+	Guard  bool              `yaml:"guard,omitempty"`
+	Checks []VerifyCheckSpec `yaml:"checks,omitempty"`
+}
+
+type VerifyCheckSpec struct {
+	Path           string `yaml:"path"`
+	Status         int    `yaml:"status,omitempty"`
+	Contains       string `yaml:"contains,omitempty"`
+	TimeoutSeconds int    `yaml:"timeoutSeconds,omitempty"`
+}
+
+// patch is the request that sets the live settings to v, all of them.
+func (v *VerifySpec) patch() *projects.UpdateVerifySpec {
+	if v == nil {
+		return nil
+	}
+	window, guard := v.Window, v.Guard
+	checks := make([]projects.VerifyCheck, 0, len(v.Checks))
+	for _, c := range v.Checks {
+		checks = append(checks, projects.VerifyCheck(c))
+	}
+	return &projects.UpdateVerifySpec{Window: &window, Guard: &guard, Checks: &checks}
 }
 
 type SleepSpec struct {

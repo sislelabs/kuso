@@ -122,6 +122,9 @@ func desiredCommitStatus(b *kube.KusoBuild) (key, state, desc string) {
 	case "failed":
 		return "failure", "failure", statusDesc("Build failed", failureSummary(a, msg))
 	case "release-failed":
+		if a[AnnCheckFailed] == "true" {
+			return "failure", "failure", statusDesc("", msg)
+		}
 		return "failure", "failure", statusDesc("Release hook failed", failureSummary(a, lastLine(msg)))
 	case "cancelled":
 		switch a[annCIGate] {

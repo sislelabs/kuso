@@ -5,6 +5,7 @@ import { releasePatch } from "./releasePatch";
 import { extraServicePatch } from "./servicePatchExtras";
 import type { PatchServiceBody } from "@/features/services";
 import { describeHealthcheck, healthcheckPatch } from "./healthcheckPatch";
+import { parseVerifyChecks } from "./verifyChecks";
 
 // buildServicePatch turns the edited form into the PATCH body, sending only
 // fields that differ from the baseline. Returns the first validation error
@@ -229,6 +230,21 @@ export function buildServicePatch(
     }
   }
   {
+    const verify: NonNullable<PatchServiceBody["verify"]> = {};
+    if (state.verifyGuard !== baseline.verifyGuard) verify.guard = state.verifyGuard;
+    if (state.verifyWindow.trim() !== baseline.verifyWindow) {
+      const w = state.verifyWindow.trim();
+      if (w && !/^\d+(s|m)$/.test(w)) return { error: "Watch time is a number of seconds or minutes, like 90s or 5m" };
+      verify.window = w;
+    }
+    if (state.verifyChecks !== baseline.verifyChecks) {
+      const checks = parseVerifyChecks(state.verifyChecks);
+      if ("error" in checks) return { error: checks.error };
+      verify.checks = checks.checks;
+    }
+    if (Object.keys(verify).length > 0) body.verify = verify;
+  }
+  {
     try {
       const release = releasePatch(
         state.releaseCommand,
@@ -363,6 +379,10 @@ export function fieldDiffValues(field: string, base: FormState, next: FormState)
     waitForCI: (s) => (s.waitForCI ? "wait for CI" : "build immediately"),
     healthcheck: describeHealthcheck,
     uptime: (s) => (s.uptimeEnabled ? `checked at ${s.uptimePath.trim() || "default path"}` : "not checked"),
+    deploycheck: (s) =>
+      [`watch ${s.verifyWindow.trim() || "2m"}`, s.verifyGuard && "guard on", s.verifyChecks.trim() && `checks: ${s.verifyChecks.trim().split("\n").join(", ")}`]
+        .filter(Boolean)
+        .join(" · "),
     release: (s) =>
       s.releaseCommand.trim()
         ? `${s.releaseCommand.trim()}${s.releaseTimeout ? ` (${s.releaseTimeout}s)` : ""}`
