@@ -48,28 +48,30 @@ interface CopyPair {
 
 const COPY: Record<FailureKind, CopyPair> = {
   missing_env: {
-    headline: "Build crashed: missing env var.",
-    body: "Add it below, or paste a ${{ addon.KEY }} reference to wire it from a managed addon.",
+    headline: "A variable the app needs isn't set.",
+    body: "Set it below, or add the database that provides it and kuso wires it in.",
   },
   oom: {
-    headline: "Pod ran out of memory.",
-    body: "Bump the memory request in Settings → Scale, or check the logs for a leak.",
+    headline: "The app ran out of memory and was stopped.",
+    body: "Pick a bigger size in Settings → Scale and sleep, or check the logs for a leak.",
+    action: { label: "Open Settings → Scale and sleep", tab: "settings", anchor: "scale" },
   },
   crash_loop: {
-    headline: "Pod keeps crashing.",
-    body: "Check the log viewer below — the crash is usually in the last few lines before each restart.",
+    headline: "The app crashes on start and keeps restarting.",
+    body: "The last lines it printed before each restart usually say why.",
+    action: { label: "Open logs", tab: "logs" },
   },
   image_pull_failed: {
-    headline: "Couldn't pull the image.",
-    body: "Check the registry credentials and image tag in Settings → Source.",
+    headline: "Can't download the app's image.",
+    body: "Check the image name and tag, and the registry login if it's private.",
   },
   port_conflict: {
-    headline: "Container port is already in use.",
-    body: "Something inside the container is binding the same port the service is configured for.",
+    headline: "The app's port is already in use.",
+    body: "Something else in the app is listening on the port this service is set to.",
   },
   healthcheck_failed: {
     headline: "Health check failing.",
-    body: "The pod isn't answering its health check. Check the app's startup time and the health check path and port.",
+    body: "The app isn't answering its health check. Check how long it takes to start, and the health check path and port.",
     action: { label: "Open Settings → Health check", tab: "settings", anchor: "healthcheck" },
   },
   build_command_failed: {
@@ -111,15 +113,15 @@ const COPY: Record<FailureKind, CopyPair> = {
   },
   registry_unreachable: {
     headline: "kuso's registry didn't accept the image.",
-    body: "The build finished, but kuso-registry was down or out of disk when the image was pushed. Nothing in your code needs to change; retry once it is back.",
+    body: "The build finished, but kuso's image store was down or out of disk when the image was saved. Nothing in your code needs to change; retry once it is back.",
   },
   build_daemon_lost: {
     headline: "The build daemon dropped this build twice.",
-    body: "buildkitd lost the build session, usually because it was busy or restarted, and a second attempt went the same way. Nothing in your code needs to change; retry the build.",
+    body: "The build server lost the build, usually because it was busy or restarted, and a second attempt went the same way. Nothing in your code needs to change; retry the build.",
   },
   clone_unreachable: {
     headline: "kuso couldn't reach the git host.",
-    body: "The clone failed before any code was read: DNS or the network to the repository host didn't answer. Check the repository URL and the cluster's outbound network, then retry.",
+    body: "The download failed before any code was read: the repository host didn't answer. Check the repository URL, then retry.",
   },
   "vuln-blocked": {
     headline: "Blocked: the image has fixable critical vulnerabilities.",
@@ -131,13 +133,14 @@ const COPY: Record<FailureKind, CopyPair> = {
     body: "The previous version keeps running. The hook's last log line is below — fix it and push again.",
   },
   missing_capability: {
-    headline: "The image needs Linux capabilities kuso drops by default.",
+    headline: "The image needs system permissions kuso turns off by default.",
     body: "Its startup changes file owners, switches user or binds a port below 1024. Check the logs for the failing call, then add the capabilities it needs.",
     action: { label: "Open Settings → Security", tab: "settings", anchor: "security" },
   },
   migration_lock: {
     headline: "Migrations timed out waiting for the database lock.",
-    body: "Another migrate is holding Prisma's lock, usually one that went through the connection pooler, or a second replica migrating at start. Run migrations once as a release hook on the direct database URL, not in the start command.",
+    body: "Another migration is holding the lock, usually one that went through the connection pooler, or a second instance migrating at start. Run migrations once as a release hook on the direct database URL, not in the start command.",
+    action: { label: "Open Settings → Release hook", tab: "settings", anchor: "release" },
   },
   generic: {
     headline: "Deploy failed.",

@@ -156,7 +156,9 @@ export function ScaleSection({ state, setState, environments }: SectionProps & {
         label="Size"
         htmlFor="scale-pod-size"
         hint={
-          selectedPreset ? (
+          sizes.isError ? (
+            "Couldn't load the size list. The current size is kept."
+          ) : selectedPreset ? (
             <>
               Each instance gets {selectedPreset.CPURequest ? plainCPU(selectedPreset.CPURequest) : "no guaranteed"} CPU and{" "}
               {selectedPreset.MemoryRequest ? plainMemory(selectedPreset.MemoryRequest) : "no guaranteed"} memory, and can

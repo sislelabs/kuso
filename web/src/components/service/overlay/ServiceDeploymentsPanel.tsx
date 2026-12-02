@@ -65,6 +65,7 @@ import { AutoDeployBanner, isPushDeployLine, pushDeployState, usePushRepoAccess 
 import { buildMissingBranch } from "../workspace/fixFirst";
 import { RevisionGroup, RevisionRow } from "./RevisionRow";
 import { ServicePodsSection } from "./ServicePodsSection";
+import { InfraDetails } from "@/components/shared/InfraDetails";
 import { ServiceEventsSection } from "./ServiceEventsSection";
 import { ServiceAuditSection } from "./ServiceAuditSection";
 import { servicePageHref } from "../workspace/hrefs";
@@ -237,10 +238,14 @@ export function ServiceDeploymentsPanel({ project, service, env, url, onNavigate
           drawn first they would be pushed off screen when it lands. */}
       {isImage || builds.isFetched ? (
         <>
-          <ServicePodsSection project={project} service={service} envName={env?.metadata?.name} env={env} />
-          {env ? (
-            <ServiceEventsSection project={project} service={service} envName={env?.metadata?.name} canSeeClusterEvents={canSeeClusterEvents} />
-          ) : null}
+          {/* The platform's own view (instances, cluster events, raw
+              reasons) stays one click away; the cards above say it plainly. */}
+          <InfraDetails>
+            <ServicePodsSection project={project} service={service} envName={env?.metadata?.name} env={env} />
+            {env ? (
+              <ServiceEventsSection project={project} service={service} envName={env?.metadata?.name} canSeeClusterEvents={canSeeClusterEvents} />
+            ) : null}
+          </InfraDetails>
           <ServiceAuditSection project={project} service={service} />
         </>
       ) : null}
@@ -291,7 +296,7 @@ function RolloutFailingCard({
         <div className="min-w-0 space-y-1">
           <p className="text-sm font-semibold text-[var(--text-primary)]">Reverting {revert.changeLabel || "the change"}…</p>
           <p className="text-xs text-[var(--text-secondary)]">
-            The previous version keeps serving while the failing pods are removed. This says done once every pod runs its config again.
+            The previous version keeps serving while the failing instances are removed. This says done once every instance runs its config again.
           </p>
         </div>
       </section>
@@ -398,7 +403,7 @@ function useLiveHealth(project: string, service: string, env?: KusoEnvironment, 
   const all = pods.data?.pods;
   if (!all) return undefined;
   const list = all.filter(isCurrentPod);
-  if (list.length === 0) return { label: "No running pods", tone: "idle" };
+  if (list.length === 0) return { label: "Not running", tone: "idle" };
   const ready = list.filter((p) => p.ready).length;
   const label = `${ready}/${list.length} ${list.length === 1 ? "instance" : "instances"} ready`;
   return { label, tone: ready === list.length ? "ok" : ready === 0 ? "bad" : "warn" };
@@ -926,7 +931,7 @@ function RollbackMarker({
 // have been created). A crashloop is labelled as such and isn't this.
 function podsComingUp(h?: LiveHealth): boolean {
   if (!h) return false;
-  return h.label === "No running pods" || (h.tone !== "ok" && / ready$/.test(h.label));
+  return h.label === "Not running" || (h.tone !== "ok" && / ready$/.test(h.label));
 }
 
 function recentlyFinished(b: DeployBuild, minutes: number): boolean {
@@ -995,7 +1000,7 @@ function ImageDeploymentCard({
           step: "scheduling",
           status: "active",
           title: `Rolling out ${imageTag(inFlight.newImage) ?? "the new image"}`,
-          detail: `${imageTag(inFlight.previousImage) ?? "The previous version"} ${stopsFirst(env?.spec.volumes) ? "stops before the new pod starts" : "keeps serving until the new pods are ready"}.`,
+          detail: `${imageTag(inFlight.previousImage) ?? "The previous version"} ${stopsFirst(env?.spec.volumes) ? "stops before the new instance starts" : "keeps serving until the new instances are ready"}.`,
         }
       : podState;
   // An env rolled back on its own runs a different image than the service.
@@ -1006,7 +1011,7 @@ function ImageDeploymentCard({
 
   if (!state) {
     return pods.isError ? (
-      <QueryErrorState what="pods" error={pods.error} onRetry={() => void pods.refetch()} />
+      <QueryErrorState what="instances" error={pods.error} onRetry={() => void pods.refetch()} />
     ) : (
       <Skeleton className="h-36 w-full rounded-lg" />
     );
@@ -1380,7 +1385,7 @@ function ImageReleaseRow({
             </time>
           </span>
           {digest && (
-            <span className="font-mono" title="Digest the running pods pulled">
+            <span className="font-mono" title="Digest the running instances pulled">
               · {digest}
             </span>
           )}
@@ -1427,7 +1432,7 @@ function ImageReleaseRow({
           <div className="space-y-3">
             <p>
               Sets {allEnvs ? "every environment of this service" : <strong>{envGroup}</strong>} to{" "}
-              <span className="font-mono">{release.ref}</span> and rolls its pods.
+              <span className="font-mono">{release.ref}</span> and restarts it.
               {allEnvs ? "" : " Other environments keep the image they run."} A release hook, if configured, runs first.
             </p>
             {canScopeAll && (
