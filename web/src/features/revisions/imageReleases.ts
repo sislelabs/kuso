@@ -81,6 +81,32 @@ export function imageRef(repository: string, tag: string | undefined): string {
   return `${repository}:${tag || "latest"}`;
 }
 
+// A deploy to the service's primary environment records the env's image
+// change and an informational copy on the service. Shown together (the
+// panel reads both histories) that one deploy read as two releases.
+function dropMirroredEnvImages(revisions: Revision[]): Revision[] {
+  const key = (r: Revision): string | null => {
+    const s = r.snapshot;
+    if (!s || typeof s !== "object") return null;
+    const o = s as Record<string, unknown>;
+    const img = o.op === "environment.image" ? imageOf(o.image) : null;
+    return img ? `${String(o.service)}/${String(o.env)}/${imageRef(img.repository, img.tag)}` : null;
+  };
+  const informational = (r: Revision): boolean =>
+    !!r.snapshot && typeof r.snapshot === "object" && (r.snapshot as Record<string, unknown>).informational === true;
+  const owned = new Map<string, number[]>();
+  for (const r of revisions) {
+    const k = key(r);
+    if (k && !informational(r)) owned.set(k, [...(owned.get(k) ?? []), Date.parse(r.createdAt)]);
+  }
+  return revisions.filter((r) => {
+    const k = key(r);
+    if (!k || !informational(r) || r.kind !== "service") return true;
+    const t = Date.parse(r.createdAt);
+    return !(owned.get(k) ?? []).some((o) => Math.abs(o - t) < 60_000);
+  });
+}
+
 // imageReleases picks the revisions that set a runtime=image service's
 // image (each saved tag, plus the create-time one on newer servers),
 // newest first. Everything else stays a plain config change.
@@ -89,7 +115,7 @@ export function imageReleases(
   currentImage: { repository?: string; tag?: string } | undefined,
 ): { releases: ImageRelease[]; other: Revision[] } {
   const currentRef = currentImage?.repository ? imageRef(currentImage.repository, currentImage.tag) : "";
-  const sorted = [...revisions].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  const sorted = dropMirroredEnvImages(revisions).sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   const releases: ImageRelease[] = [];
   const other: Revision[] = [];
   let currentFound = false;

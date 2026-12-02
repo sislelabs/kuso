@@ -118,3 +118,17 @@ describe("env-scoped rollbacks and never-ran releases", () => {
     expect(liveImagesOf({ "kuso.sislelabs.com/live-images": "{oops" })).toBeNull();
   });
 });
+
+// r5 ux L1: a deploy to production is recorded on the environment and, as
+// an informational copy, on the service; together they are one release.
+describe("mirrored environment deploys", () => {
+  it("counts a production deploy once", () => {
+    const snap = { op: "environment.image", service: "web", env: "production", image: { repository: "nginx", tag: "9.9" } };
+    const envRev: Revision = { ...rev("env", "2026-11-05T00:00:00Z", snap), kind: "environment", name: "web-production" };
+    const mirror = rev("svc", "2026-11-05T00:00:01Z", { ...snap, informational: true });
+    const { releases } = imageReleases([envRev, mirror], { repository: "nginx", tag: "9.9" });
+    expect(releases.map((r) => r.revision.id)).toEqual(["env"]);
+    // Shown alone (no access to the environment's history) the copy stays.
+    expect(imageReleases([mirror], undefined).releases.map((r) => r.revision.id)).toEqual(["svc"]);
+  });
+});
