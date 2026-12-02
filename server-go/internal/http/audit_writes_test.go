@@ -1,0 +1,77 @@
+package http
+
+import (
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// Every change a signed-in caller makes leaves an audit row, whether or not
+// its handler writes one: each mutating route of the real router that
+// answers 2xx must have added a row (UX L10: a per-environment variable set
+// by an editor left none).
+func TestEveryChangeIsAudited(t *testing.T) {
+	g, d := personRig(t)
+	tok := g.session(t, "owner", nil)
+	count := func() int {
+		var n int
+		if err := d.QueryRowContext(t.Context(), `SELECT count(*) FROM "Audit"`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	vars := map[string]string{"project": "alpha", "service": "web", "env": "qa", "name": "AUDIT_PROBE", "addon": "db-qa", "build": "b-qa", "run": "r-qa"}
+	routes := walkRoutes(t, g.r)
+	// Deletes last, so the project is still there for the rest.
+	slices.SortStableFunc(routes, func(a, b route) int {
+		return map[bool]int{true: 1, false: 0}[a.method == http.MethodDelete] - map[bool]int{true: 1, false: 0}[b.method == http.MethodDelete]
+	})
+	succeeded := 0
+	for _, rt := range routes {
+		switch rt.method {
+		case http.MethodGet, http.MethodHead, http.MethodOptions:
+			continue
+		}
+		path := fill(rt.pattern, vars)
+		probe, _ := http.NewRequest(rt.method, path, nil)
+		if !mutates(probe) || personal(path) || strings.HasPrefix(path, "/api/auth/") {
+			continue
+		}
+		before := count()
+		w := call(g.r, tok, rt.method, path, `{}`)
+		if w.Code >= 300 {
+			continue
+		}
+		succeeded++
+		if count() == before {
+			t.Errorf("%s %s answered %d and wrote no audit row", rt.method, rt.pattern, w.Code)
+		}
+	}
+	if succeeded < 20 {
+		t.Errorf("only %d changes went through; the test isn't exercising handlers", succeeded)
+	}
+	t.Logf("%d changes went through", succeeded)
+}
+
+// UX L10: an editor's variable on one environment is in the project's trail.
+func TestEnvScopedVarIsAudited(t *testing.T) {
+	g, d := personRig(t)
+	tok := g.session(t, "editor", nil)
+	for _, c := range []struct{ method, body, action string }{
+		{"PUT", `{"value":"x"}`, "service.env.set"},
+		{"DELETE", ``, "service.env.unset"},
+	} {
+		w := call(g.r, tok, c.method, "/api/projects/alpha/services/web/envs/qa/env-vars/API_KEY", c.body)
+		if w.Code >= 300 {
+			t.Fatalf("%s: %d %s", c.method, w.Code, w.Body)
+		}
+		var msg string
+		if err := d.QueryRowContext(t.Context(), `SELECT message FROM "Audit" WHERE action = $1 AND pipeline = 'alpha' AND "user" = 'editor'`, c.action).Scan(&msg); err != nil {
+			t.Fatalf("%s: no %s row: %v", c.method, c.action, err)
+		}
+		if !strings.Contains(msg, "API_KEY") || strings.Contains(msg, `"x"`) {
+			t.Errorf("%s: message %q", c.method, msg)
+		}
+	}
+}

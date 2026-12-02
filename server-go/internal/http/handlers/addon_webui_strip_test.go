@@ -154,3 +154,58 @@ func TestRefuseConsoleOriginatedAPI(t *testing.T) {
 		}
 	}
 }
+
+// S6-2: CSP drops path matching after a redirect, so a console's redirect
+// must not leave its mount on the kuso origin.
+func TestAddonWebUIProxy_ConfinesRedirects(t *testing.T) {
+	const prefix = "/api/projects/p/addons/mail/webui"
+	for loc, want := range map[string]string{
+		"/api/projects/q/addons/db/vulns":          prefix + "/api/projects/q/addons/db/vulns",
+		"https://kuso.example.com/api/auth/me?x=1": prefix + "/api/auth/me?x=1",
+		"//KUSO.example.com/api/auth/me":           prefix + "/api/auth/me",
+		"../../../../../../api/auth/me":            prefix + "/api/api/auth/me",
+		"/%2e%2e/%2e%2e/api/auth/me":               prefix + "/",
+		`/x/..\..\..\..\..\..\api/auth/me`:         prefix + "/",
+		`/\kuso.example.com/api/auth/me`:           prefix + "/%5Ckuso.example.com/api/auth/me",
+		"login?next=%2F":                           prefix + "/ui/login?next=%2F",
+		prefix + "/ui/":                            prefix + "/ui/",
+		"https://other.example.net/x":              "https://other.example.net/x",
+		"https://kuso.example.com:443/api/auth/me": prefix + "/api/auth/me",
+		"https://kuso.example.com./api/auth/me":    prefix + "/api/auth/me",
+		"http://kuso.example.com:8080/api/auth/me": prefix + "/api/auth/me",
+		"https://u:p@kuso.example.com/api/auth/me": prefix + "/api/auth/me",
+		"https://KUSO.Example.COM.:443/api/x":      prefix + "/api/x",
+	} {
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Location", loc)
+			w.WriteHeader(http.StatusFound)
+		}))
+		target, _ := url.Parse(upstream.URL)
+		rec := httptest.NewRecorder()
+		newAddonWebUIProxy(target, prefix, "https://kuso.example.com").ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/ui/index", nil))
+		upstream.Close()
+		got := rec.Result().Header.Get("Location")
+		if got != want {
+			t.Errorf("Location %q became %q, want %q", loc, got, want)
+		}
+		if u, err := url.Parse(got); err == nil && (u.Host == "" || u.Host == "kuso.example.com") && !strings.HasPrefix(u.Path, prefix+"/") {
+			t.Errorf("Location %q leaves the mount: %q", loc, got)
+		}
+	}
+}
+
+// S6-2 on a kuso reached by an IPv6 address.
+func TestConfineLocation_IPv6Origin(t *testing.T) {
+	const prefix = "/api/projects/p/addons/mail/webui"
+	for loc, want := range map[string]string{
+		"https://[FD00::1]:443/api/auth/me": prefix + "/api/auth/me",
+		"https://[fd00::1]/api/auth/me":     prefix + "/api/auth/me",
+		"https://[fd00::2]/api/auth/me":     "https://[fd00::2]/api/auth/me",
+	} {
+		h := http.Header{"Location": {loc}}
+		confineLocation(h, "/ui/index", prefix, "https://[fd00::1]")
+		if got := h.Get("Location"); got != want {
+			t.Errorf("Location %q became %q, want %q", loc, got, want)
+		}
+	}
+}

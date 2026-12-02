@@ -6,6 +6,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
 	"kuso/server/internal/projects"
 )
@@ -28,6 +29,8 @@ func (h *ProjectsHandler) TestHealthcheck(w http.ResponseWriter, r *http.Request
 	}
 	podSvc, podEnv := envGroupTarget(ctx, h.Kube, h.Namespace, project, service, req.Env)
 	req.Env = podEnv
+	claims, _ := auth.ClaimsFromContext(ctx)
+	req.HideProductionBody = !claims.MayChangeProduction(ctx, project)
 	out, err := h.Svc.TestHealthcheck(ctx, project, podSvc, req)
 	if err != nil {
 		h.fail(w, "probe environment", err)

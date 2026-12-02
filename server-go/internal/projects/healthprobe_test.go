@@ -172,6 +172,45 @@ func TestTestHealthcheck_DoesNotFollowRedirects(t *testing.T) {
 	}
 }
 
+// S6-3: a caller who may not change production gets only the status of a
+// production probe: the body and the redirect skip the env's password, IP
+// allowlist and maintenance page.
+func TestTestHealthcheck_HidesProductionBody(t *testing.T) {
+	t.Parallel()
+	s, _ := probeFixture(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", "/secret-next")
+		w.WriteHeader(http.StatusFound)
+		_, _ = w.Write([]byte("DB_PASSWORD=hunter2"))
+	}))
+	ctx := context.Background()
+	for _, c := range []struct {
+		name       string
+		label      string
+		hide, seen bool
+	}{
+		{"production, limited caller", "production", true, false},
+		{"production, admin", "production", false, true},
+		{"staging, limited caller", "staging", true, true},
+	} {
+		if _, err := s.Kube.UpdateKusoEnvironmentWithRetry(ctx, "kuso", "alpha-web-production", func(e *kube.KusoEnvironment) error {
+			e.Labels = map[string]string{kube.LabelEnv: c.label}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		res, err := s.TestHealthcheck(ctx, "alpha", "web", HealthProbeRequest{Path: "/env", HideProductionBody: c.hide})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Status != http.StatusFound {
+			t.Errorf("%s: status = %d, want 302", c.name, res.Status)
+		}
+		if got := res.BodySnippet != "" || res.Location != ""; got != c.seen {
+			t.Errorf("%s: body %q location %q, want shown=%v", c.name, res.BodySnippet, res.Location, c.seen)
+		}
+	}
+}
+
 func TestTestHealthcheck_NoReadyPod(t *testing.T) {
 	t.Parallel()
 	s, _ := probeFixture(t, http.NotFoundHandler())

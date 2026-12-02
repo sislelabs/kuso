@@ -67,6 +67,13 @@ func (g *guard) production(ctx context.Context, gvr schema.GroupVersionResource,
 		if takes {
 			return c.refuseProduction(project)
 		}
+		reads, err := g.readsProductionConn(ctx, gvr, ns, project, cur, next)
+		if err != nil {
+			return fmt.Errorf("check what the change reaches: %w", err)
+		}
+		if reads {
+			return c.refuseProduction(project)
+		}
 		return nil
 	}
 	if cur != nil && next != nil {
@@ -134,6 +141,91 @@ func (g *guard) takesProductionHost(ctx context.Context, gvr schema.GroupVersion
 		}
 	}
 	return false, nil
+}
+
+// readsProductionConn reports a write that gives another environment a
+// variable read from the Secret of an addon production uses, of the project's
+// own addons, or of an external one, which it didn't read before: subscribing
+// it to that addon is refused the same (ISO-R6-1).
+func (g *guard) readsProductionConn(ctx context.Context, gvr schema.GroupVersionResource, ns, project string, cur, next *unstructured.Unstructured) (bool, error) {
+	if next == nil || gvr != kube.GVREnvironments && gvr != kube.GVRServices {
+		return false, nil
+	}
+	had := map[string]bool{}
+	if cur != nil {
+		from, _, _ := unstructured.NestedStringSlice(cur.Object, "spec", "envFromSecrets")
+		for _, n := range from {
+			had[n] = true
+		}
+		for name, secret := range secretRefs(cur) {
+			had[name+"="+secret] = true
+		}
+	}
+	if gvr == kube.GVRServices {
+		// A service's variables reach its environments, which judge by what
+		// they read.
+		envs, err := g.kc.ListKusoEnvironmentsByLabels(ctx, ns, map[string]string{kube.LabelProject: project})
+		if err != nil {
+			return false, err
+		}
+		for i := range envs {
+			if envs[i].Spec.Service != next.GetName() {
+				continue
+			}
+			for _, n := range envs[i].Spec.EnvFromSecrets {
+				had[n] = true
+			}
+			for _, v := range envs[i].Spec.EnvVars {
+				if secret, _, _ := unstructured.NestedString(v.ValueFrom, "secretKeyRef", "name"); secret != "" {
+					had[v.Name+"="+secret] = true
+				}
+			}
+		}
+	}
+	fresh := map[string]bool{}
+	for name, secret := range secretRefs(next) {
+		if !had[secret] && !had[name+"="+secret] {
+			fresh[secret] = true
+		}
+	}
+	if len(fresh) == 0 {
+		return false, nil
+	}
+	list, err := g.kc.ListKusoAddonsByLabels(ctx, ns, map[string]string{kube.LabelProject: project})
+	if err != nil {
+		return false, err
+	}
+	var uses map[string]bool
+	if c := callerOf(ctx); c.ProductionAddons != nil {
+		if uses, err = c.ProductionAddons(ctx, project); err != nil {
+			return false, err
+		}
+	}
+	for i := range list {
+		a := &list[i]
+		if a.Spec.Project != project || !(a.Labels[kube.LabelEnv] == "" || uses[a.Name] || external(a)) {
+			continue
+		}
+		if fresh[a.Name+suffixConn] || fresh[a.Name+suffixExternal] {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// secretRefs maps each variable of o's spec.envVars read from a Secret to
+// that Secret.
+func secretRefs(o *unstructured.Unstructured) map[string]string {
+	out := map[string]string{}
+	vars, _, _ := unstructured.NestedSlice(o.Object, "spec", "envVars")
+	for _, v := range vars {
+		m, _ := v.(map[string]any)
+		name, _ := m["name"].(string)
+		if secret, _, _ := unstructured.NestedString(m, "valueFrom", "secretKeyRef", "name"); secret != "" {
+			out[name] = secret
+		}
+	}
+	return out
 }
 
 // servedHosts is each host o serves, with its routing rules.

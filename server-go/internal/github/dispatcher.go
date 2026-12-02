@@ -451,48 +451,7 @@ func (d *Dispatcher) onPush(ctx context.Context, body []byte) error {
 					return d.Client.GetFile(ctx, installationID, o, r, rf, path)
 				}
 				apply := func(ctx context.Context, parsed *spec.File) error {
-					if err := checkConfigRepoBinding(parsed, configBoundRepos(&proj, svcItems, repoFullName)); err != nil {
-						d.auditConfigApply(ctx, proj.Name, p.Pusher.Name, headSHA, "refused: "+err.Error(), "warn")
-						return err
-					}
-					note := ""
-					if parsed.Prune && !configPruneAllowed(&proj) {
-						parsed.Prune = false
-						note = "; prune ignored (set spec.configAsCode.allowPrune to let pushes delete)"
-						d.Logger.Warn("config-as-code: prune:true ignored on push; project hasn't opted in", "project", proj.Name)
-					}
-					parsed.DefaultRepo = proj.Spec.DefaultRepo
-					plan, err := spec.PlanFor(ctx, d.Kube, d.nsFor(ctx, proj.Name), parsed)
-					if err != nil {
-						return err
-					}
-					if !configPruneAllowed(&proj) {
-						if held := plan.HoldAddonLosses(); len(held) > 0 {
-							note += "; addon changes that lose backups or a pooler ignored (" + strings.Join(held, ", ") + ")"
-							d.Logger.Warn("config-as-code: destructive addon changes ignored on push", "project", proj.Name, "addons", held)
-						}
-					}
-					if err := checkConfigExecChanges(plan, parsed, &proj, svcItems, repoFullName); err != nil {
-						d.auditConfigApply(ctx, proj.Name, p.Pusher.Name, headSHA, "refused: "+err.Error(), "warn")
-						return err
-					}
-					// GitHub-driven applies never rotate generated
-					// secrets (generate-once) — a push to main must not
-					// silently roll PAYLOAD_SECRET and log everyone out.
-					res, err := d.Reconciler.Apply(ctx, plan, parsed, spec.ApplyOpts{})
-					msg := "applied " + plan.Summary() + note
-					switch {
-					case err != nil:
-						msg = "apply failed: " + err.Error()
-					case res != nil && len(res.Errors) > 0:
-						msg += fmt.Sprintf("; %d step errors", len(res.Errors))
-					}
-					severity := "info"
-					if parsed.Prune {
-						severity = "warn" // a prune-capable push can delete services, addons and crons
-					}
-					d.auditConfigApply(ctx, proj.Name, p.Pusher.Name, headSHA, msg, severity)
-					return err
+					return d.applyPushedConfig(ctx, &proj, svcItems, repoFullName, p.Pusher.Name, headSHA, parsed)
 				}
 				if err := applyConfigFromRepo(ctx, fetch, apply, owner, repoName, headSHA, proj.Name); err != nil {
 					// Do NOT return — builds must still run.

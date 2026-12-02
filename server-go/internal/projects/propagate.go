@@ -1097,11 +1097,11 @@ func (s *Service) envCloneConnByOrigin(ctx context.Context, ns, project, envScop
 // checkGroupAddonRefs refuses explicit secretKeyRefs (conns) to a production
 // addon an isolated env group has no copy of. Propagation only re-scopes refs
 // to addons the group cloned, so any other ref would read production data from
-// an env that otherwise uses its own. The exemptions mirror
-// addons.WithholdProductionConns: groups with no clones share production by
-// design, external and non-postgres/redis addons are always shared with named
-// envs, and a conn the env already mounts was shared on purpose at creation.
-func (s *Service) checkGroupAddonRefs(ctx context.Context, ns, project, group string, mounted, conns []string) error {
+// an env that otherwise uses its own. It refuses what
+// addons.WithholdProductionConns would drop from a mount: groups with no
+// clones that don't own their addons share production by design, and a conn
+// the env already mounts was shared on purpose at creation.
+func (s *Service) checkGroupAddonRefs(ctx context.Context, ns, project, group string, owns bool, mounted, conns []string) error {
 	if group == "" || group == "production" || len(conns) == 0 {
 		return nil
 	}
@@ -1109,7 +1109,7 @@ func (s *Service) checkGroupAddonRefs(ctx context.Context, ns, project, group st
 	if err != nil {
 		return fmt.Errorf("list addons: %w", err)
 	}
-	isolated := false
+	isolated := owns
 	prodByConn := make(map[string]*kube.KusoAddon, len(all))
 	for i := range all {
 		if env := all[i].Labels[labelEnv]; env != "" {
@@ -1124,13 +1124,7 @@ func (s *Service) checkGroupAddonRefs(ctx context.Context, ns, project, group st
 	cloned := s.envCloneConnByOrigin(ctx, ns, project, group)
 	for _, conn := range conns {
 		a, ok := prodByConn[conn]
-		if !ok || cloned[conn] != "" || slices.Contains(mounted, conn) {
-			continue
-		}
-		if a.Spec.External != nil && a.Spec.External.SecretName != "" {
-			continue
-		}
-		if a.Spec.Kind != "postgres" && a.Spec.Kind != "redis" {
+		if !ok || cloned[conn] != "" || slices.Contains(mounted, conn) || !addons.WithheldFromNamedEnv(a, owns) {
 			continue
 		}
 		return fmt.Errorf("%w: addon %s is not provisioned for env group %s (it uses its own addons); %s would read production's %s",

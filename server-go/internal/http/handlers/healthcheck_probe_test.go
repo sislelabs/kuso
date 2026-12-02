@@ -18,9 +18,11 @@ import (
 type probeFakeSvc struct {
 	ProjectsAPI
 	calls int
+	last  projects.HealthProbeRequest
 }
 
-func (f *probeFakeSvc) TestHealthcheck(context.Context, string, string, projects.HealthProbeRequest) (*projects.HealthProbeResult, error) {
+func (f *probeFakeSvc) TestHealthcheck(_ context.Context, _, _ string, req projects.HealthProbeRequest) (*projects.HealthProbeResult, error) {
+	f.last = req
 	f.calls++
 	return &projects.HealthProbeResult{Status: 200, Pod: "p"}, nil
 }
@@ -49,6 +51,9 @@ func TestHealthcheckProbe_NonMemberForbidden(t *testing.T) {
 	if rr.Code != http.StatusOK || fake.calls != 1 {
 		t.Fatalf("admin status = %d calls = %d, want 200", rr.Code, fake.calls)
 	}
+	if fake.last.HideProductionBody {
+		t.Error("an instance admin gets only the status of a production probe")
+	}
 }
 
 // PG-backed: a project viewer can read the settings but not run the probe;
@@ -65,5 +70,8 @@ func TestHealthcheckProbe_ViewerForbiddenEditorAllowed(t *testing.T) {
 	}
 	if rr := probeRequest(t, h, &auth.Claims{UserID: "editor", Permissions: []string{}}); rr.Code != http.StatusOK || fake.calls != 1 {
 		t.Fatalf("editor status = %d calls = %d, want 200", rr.Code, fake.calls)
+	}
+	if !fake.last.HideProductionBody {
+		t.Error("S6-3: an editor sees the body of a production probe")
 	}
 }

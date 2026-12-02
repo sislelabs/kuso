@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"kuso/server/internal/db"
@@ -175,8 +176,20 @@ type Entry struct {
 	Message   string    `json:"message"`
 }
 
+type markKey struct{}
+
+// MarkRequest returns ctx under which Log notes that it ran, and a report of
+// whether it has: a request that logged nothing itself gets a generic row.
+func MarkRequest(ctx context.Context) (context.Context, func() bool) {
+	m := &atomic.Bool{}
+	return context.WithValue(ctx, markKey{}, m), m.Load
+}
+
 // Log writes one entry. No-op when disabled or DB is nil.
 func (s *Service) Log(ctx context.Context, e Entry) {
+	if m, _ := ctx.Value(markKey{}).(*atomic.Bool); m != nil {
+		m.Store(true)
+	}
 	if s == nil || !s.Enabled || s.DB == nil {
 		return
 	}
