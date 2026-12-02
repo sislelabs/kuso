@@ -210,6 +210,7 @@ var scopedRoutes = map[string]Access{
 	"POST /api/projects/{project}/services/{service}/healthcheck/test":               AccessFull,
 	"GET /api/projects/{project}/services/{service}/secrets":                         AccessFull,
 	"POST /api/projects/{project}/services/{service}/secrets":                        AccessFull,
+	"POST /api/projects/{project}/services/{service}/secrets/generate":               AccessFull,
 	"DELETE /api/projects/{project}/services/{service}/secrets/{key}":                AccessFull,
 	"GET /api/projects/{project}/services/{service}/deploy-hook":                     AccessFull,
 	"POST /api/projects/{project}/services/{service}/deploy-hook":                    AccessFull,
