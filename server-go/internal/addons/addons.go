@@ -383,6 +383,9 @@ func (s *Service) listProjectScoped(ctx context.Context, project string) ([]kube
 		if a.Labels[kube.LabelEnv] != "" {
 			continue // env-scoped clone; belongs to one env, not the project
 		}
+		if detachedInBin(&a) {
+			continue
+		}
 		out = append(out, a)
 	}
 	return out, nil
@@ -1661,6 +1664,8 @@ type connSets struct {
 	baseSecrets       []string
 	projectAddonConns []string
 	restored          map[string]bool
+	// binned: env name -> the conns of addons in the bin it mounted.
+	binned map[string][]string
 }
 
 func (s *Service) connSets(ctx context.Context, project string, extraConnSecrets []string, excludeConnSecrets map[string]bool) (*connSets, error) {
@@ -1675,7 +1680,7 @@ func (s *Service) connSets(ctx context.Context, project string, extraConnSecrets
 	addonList = slices.DeleteFunc(addonList, func(a kube.KusoAddon) bool { return a.DeletionTimestamp != nil })
 	addons := make([]kube.KusoAddon, 0, len(addonList))
 	for _, a := range addonList {
-		if a.Labels[kube.LabelEnv] == "" {
+		if a.Labels[kube.LabelEnv] == "" && !detachedInBin(&a) {
 			addons = append(addons, a)
 		}
 	}
@@ -1756,7 +1761,7 @@ func (s *Service) connSets(ctx context.Context, project string, extraConnSecrets
 	for _, conn := range extraConnSecrets {
 		addAddonConn(conn)
 	}
-	return &connSets{addonList: addonList, baseSecrets: baseSecrets, projectAddonConns: projectAddonConns, restored: restoredConns(addons)}, nil
+	return &connSets{addonList: addonList, baseSecrets: baseSecrets, projectAddonConns: projectAddonConns, restored: restoredConns(addons), binned: binnedMounts(addonList)}, nil
 }
 
 // refreshEnvSecretsScoped is refreshEnvSecretsFiltered limited to the envs
@@ -1915,7 +1920,11 @@ func (s *Service) refreshPass(ctx context.Context, project, onlyScope string, se
 						mounted = append(mounted, rw)
 					}
 				}
-				perEnv = GuardAutoMounts(mounted, perEnv, addonList)
+				// An addon in the bin still holds its place: another one of its
+				// kind must not take over its variables while it is away.
+				held := sets.binned[live.Name]
+				perEnv = GuardAutoMounts(append(mounted, held...), append(perEnv, held...), addonList)
+				perEnv = slices.DeleteFunc(perEnv, func(n string) bool { return slices.Contains(held, n) })
 			}
 			// Apply the per-service addon subscription filter when the
 			// env CR carries one. nil = legacy mount-all.
