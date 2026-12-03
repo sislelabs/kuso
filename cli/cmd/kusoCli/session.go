@@ -209,7 +209,11 @@ func printUndoReport(rep undoReportRow) {
 		verb = "Undo would"
 	}
 	if len(rep.Steps) == 0 {
-		fmt.Println("Nothing to undo: the session recorded no setting or variable change.")
+		if len(rep.NotUndone) > 0 {
+			fmt.Println("Nothing undo can take back: the session's changes are listed below.")
+		} else {
+			fmt.Println("Nothing to undo: the session recorded no setting or variable change.")
+		}
 	} else {
 		fmt.Printf("%s:\n", verb)
 		for _, s := range rep.Steps {

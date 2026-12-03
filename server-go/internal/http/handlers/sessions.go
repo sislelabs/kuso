@@ -386,6 +386,8 @@ func notUndoable(action string) string {
 		return "a secret: earlier values aren't kept, set it again"
 	case strings.HasPrefix(a, "token.") || strings.Contains(a, "password_rotate"):
 		return "a credential change: issue or revoke it by hand"
+	case strings.HasPrefix(a, "environment.overrides"):
+		return "an environment override: kuso keeps no earlier value of it; put the setting back with 'kuso environment reset <project> <service> --env <env> <setting>' (or override it again)"
 	case a == "service.restart" || a == "addon.restart" || a == "service.stop" || a == "service.start":
 		return "a restart, stop or start: nothing to put back (start or stop it again)"
 	}
