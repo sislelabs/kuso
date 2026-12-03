@@ -533,3 +533,11 @@ func TestStatusNamesEnvsAndAddons(t *testing.T) {
 		t.Errorf("%v\n%s", err, text)
 	}
 }
+
+func TestLogsHeaderNamesTheAskedEnv(t *testing.T) {
+	sess, _ := fullSession(t, true, reply(`{"env":"shop-api-staging-production","lines":[{"pod":"p","line":"hi"}]}`))
+	text, isErr, _ := callText(t, sess, "logs", map[string]any{"project": "shop", "service": "api", "env": "staging"})
+	if isErr || !strings.Contains(text, "(env=staging, 1 lines)") {
+		t.Errorf("%v\n%s", isErr, text)
+	}
+}

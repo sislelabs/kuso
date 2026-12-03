@@ -318,7 +318,7 @@ func (s *Service) recordEnvDomainsChange(ctx context.Context, scope *revisionSco
 		return
 	}
 	scope.record(ctx, project, "environment", envRevisionName(project, service, envName),
-		"env "+envName+": "+summary, envDomainsSnapshot(shortServiceName(project, service), envName, after))
+		"env "+envShownName(project, after, envName)+": "+summary, envDomainsSnapshot(shortServiceName(project, service), envName, after))
 }
 
 // RevertServiceSnapshot replays a stored service-kind snapshot through the
@@ -669,7 +669,7 @@ func (s *Service) replayEnvOverrides(ctx context.Context, project string, snap r
 		return nil
 	}
 	scope.record(ctx, project, "environment", envRevisionName(project, snap.Service, snap.Env),
-		"env "+snap.Env+": "+summary, envOverridesSnapshot(snap.Service, snap.Env, after))
+		"env "+envShownName(project, after, snap.Env)+": "+summary, envOverridesSnapshot(snap.Service, snap.Env, after))
 	return nil
 }
 
@@ -712,5 +712,17 @@ func recordEnvOverrides(ctx context.Context, rev *revisionScope, project, servic
 		return
 	}
 	rev.record(ctx, project, "environment", envRevisionName(project, service, envName),
-		"env "+envName+": "+summary, envOverridesSnapshot(shortServiceName(project, service), envName, updated))
+		"env "+envShownName(project, updated, envName)+": "+summary, envOverridesSnapshot(shortServiceName(project, service), envName, updated))
+}
+
+// envShownName is the env name a summary shows: an env group's copy runs a
+// "production" env CR, and is shown as its group.
+func envShownName(project string, e *kube.KusoEnvironment, fallback string) string {
+	if e == nil {
+		return fallback
+	}
+	if _, env := kube.EnvShownAs(project, e); env != "" {
+		return env
+	}
+	return fallback
 }

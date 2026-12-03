@@ -116,3 +116,12 @@ func TestPlanEnvUndoTakesNewestVariableChange(t *testing.T) {
 		t.Errorf("unstored change: %v", err)
 	}
 }
+
+func TestUndoReportNamesEnvStepAsShown(t *testing.T) {
+	out := captureStdout(t, func() {
+		printUndoReport(undoReportRow{DryRun: true, Steps: []undoStepRow{{Status: "planned", Kind: "environment", Project: "shop", Name: "box-staging-production", Shown: "box/staging", Summary: "env staging: env set X"}}})
+	})
+	if !strings.Contains(out, "environment shop/box/staging: env staging: env set X") || strings.Contains(out, "production") {
+		t.Errorf("report:\n%s", out)
+	}
+}
