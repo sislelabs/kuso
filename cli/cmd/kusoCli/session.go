@@ -29,7 +29,8 @@ only sessions every change of which it made itself.
 'session undo' takes back every change of the session that kuso can undo,
 newest first, through the same undo each change has on its own. It skips
 a resource someone changed after the session, and lists what it can't
-take back: deletes, data writes, builds, secrets.`,
+take back: what the session created (with the command that deletes each),
+deletes, data writes, builds, secrets.`,
 }
 
 var (
