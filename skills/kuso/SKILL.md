@@ -16,6 +16,7 @@ Details are in `references/`, next to this file. Open the one that matches and s
 
 | Task | Read |
 |---|---|
+| Query prod data, run code or a local script in a pod, local tools against a remote DB, wait for a push, prod is down | `references/recipes.md` |
 | Set env vars or secrets, `${{ }}` references, an addon's variables missing, build-time values | `references/env-vars.md` |
 | Databases and other addons: connection keys, queries, TLS, pooler, public access | `references/addons.md` |
 | Backups, restore, point-in-time recovery | `references/backups.md` |
