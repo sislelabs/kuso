@@ -654,6 +654,41 @@ func inferServiceFQNFromEnv(env string) string {
 	return ""
 }
 
+// EnvScopeAddons are the addons deleting env would reclaim: the ones made for
+// its named environment (staging's own database), when no other environment
+// outside the recycle bin sits in it. Previews and production have none.
+func (s *Service) EnvScopeAddons(ctx context.Context, project, env string) ([]kube.KusoAddon, error) {
+	ns, err := s.namespaceFor(ctx, project)
+	if err != nil {
+		return nil, err
+	}
+	e, err := s.Kube.GetOwnedEnv(ctx, ns, project, "", env)
+	if err != nil {
+		return nil, err
+	}
+	scope := envScopeForDelete(e, env, project, e.Spec.Service)
+	if scope == "" || scope == "production" || previewPRNumberOf(e, env, e.Spec.Service) != "" {
+		return nil, nil
+	}
+	users, err := s.liveEnvsInScope(ctx, ns, project, scope, env)
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range users {
+		other, err := s.Kube.GetKusoEnvironment(ctx, ns, name)
+		if apierrors.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !kube.InBin(other.Annotations) {
+			return nil, nil
+		}
+	}
+	return s.Kube.ListKusoAddonsLive(ctx, ns, map[string]string{kube.LabelProject: project, kube.LabelEnv: scope})
+}
+
 // envScopeForDelete returns the env's kuso.sislelabs.com/env scope value (the env
 // short name, e.g. "staging") used to find its per-env addon clones on delete.
 // Prefers the CR's own env label when present; otherwise derives it from the env

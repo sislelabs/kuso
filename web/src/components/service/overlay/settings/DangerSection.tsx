@@ -329,8 +329,9 @@ function DeleteEnvBlock({
         title={`Delete ${service} from ${env.group}?`}
         body={
           <p>
-            Its running instances, environment-scoped variables, volumes and any database copies made for this environment are deleted
-            with their data. Production is not touched.
+            It stops and goes to the recycle bin with its environment-scoped variables and volumes. When it is the last service in{" "}
+            {env.group}, the databases made for {env.group} go with it. Restoring it brings them back; when the bin is emptied
+            they are deleted with their data. Production is not touched.
           </p>
         }
         confirmLabel="Delete environment"
