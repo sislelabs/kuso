@@ -28,6 +28,7 @@ import (
 	"kuso/server/internal/addons"
 	"kuso/server/internal/audit"
 	"kuso/server/internal/auth"
+	"kuso/server/internal/builds"
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/notify"
@@ -118,11 +119,23 @@ var (
 	varRef         = regexp.MustCompile(`^\$\{\{\s*[A-Za-z0-9_.\-]+\s*\}\}$`)
 )
 
+// plainVarRoutes set variables: a value there next to a variable name (the
+// {name} of the route, or a "name" beside it) is the variable's value.
+var plainVarRoutes = map[string]bool{
+	"PUT /api/projects/{project}/services/{service}/env-vars/{name}":            true,
+	"PUT /api/projects/{project}/services/{service}/envs/{env}/env-vars/{name}": true,
+	"POST /api/projects/{project}/services/{service}/changes":                   true,
+}
+
 // secretIn names a field of the JSON body that holds a secret value, or
-// returns "". A variable value counts as one: kuso keeps them as secrets.
-// A reference (${{ addon.KEY }}) is not a value. A body that isn't JSON
-// can't be checked, so it counts as one too.
-func secretIn(body []byte) string {
+// returns "". A variable value counts as one unless name says which
+// variable it is (varName) and neither name nor value looks like a
+// credential (builds.IsCredentialLiteral, the rule that masks env values):
+// LOG_LEVEL=debug can be proposed, API_KEY=… and a URL with a password
+// can't. A reference (${{ addon.KEY }}) is not a value. A body that isn't
+// JSON can't be checked, so it counts as one too. varName is "" on a route
+// that doesn't set variables.
+func secretIn(body []byte, varRoute bool, varName string) string {
 	if len(bytes.TrimSpace(body)) == 0 {
 		return ""
 	}
@@ -130,24 +143,31 @@ func secretIn(body []byte) string {
 	if err := json.Unmarshal(body, &v); err != nil {
 		return "the body"
 	}
-	return secretWalk("", v)
+	return secretWalk("", v, varRoute, varName)
 }
 
-func secretWalk(path string, v any) string {
+func secretWalk(path string, v any, varRoute bool, varName string) string {
 	switch t := v.(type) {
 	case map[string]any:
+		name := ""
+		if varRoute {
+			name = varName
+			if n, ok := t["name"].(string); ok {
+				name = n
+			}
+		}
 		for k, sub := range t {
 			p := strings.TrimPrefix(path+"."+k, ".")
-			if isSecretKey(k) && !emptyOrRef(sub) {
+			if isSecretKey(k) && !emptyOrRef(sub) && !plainVarValue(k, name, sub) {
 				return p
 			}
-			if got := secretWalk(p, sub); got != "" {
+			if got := secretWalk(p, sub, varRoute, ""); got != "" {
 				return got
 			}
 		}
 	case []any:
 		for i, sub := range t {
-			if got := secretWalk(fmt.Sprintf("%s[%d]", path, i), sub); got != "" {
+			if got := secretWalk(fmt.Sprintf("%s[%d]", path, i), sub, varRoute, ""); got != "" {
 				return got
 			}
 		}
@@ -159,6 +179,13 @@ func secretWalk(path string, v any) string {
 		}
 	}
 	return ""
+}
+
+// plainVarValue: field k is the value of variable name, and neither looks
+// like a credential.
+func plainVarValue(k, name string, v any) bool {
+	s, ok := v.(string)
+	return ok && name != "" && strings.EqualFold(k, "value") && validEnvName(name) && !builds.IsCredentialLiteral(name, s)
 }
 
 func isSecretKey(k string) bool {
@@ -192,7 +219,7 @@ func emptyOrRef(v any) bool {
 
 // whyNotProposable says why a refused request can't become a change
 // request, or "" when it can.
-func whyNotProposable(route string, query url.Values, body []byte) string {
+func whyNotProposable(route string, query url.Values, body []byte, varName string) string {
 	if _, ok := proposable[route]; !ok {
 		return "this kind of change can't be proposed; ask a project admin to make it"
 	}
@@ -201,7 +228,7 @@ func whyNotProposable(route string, query url.Values, body []byte) string {
 			return fmt.Sprintf("the query parameter %q changes what the request does, and a change request doesn't carry it; ask a project admin to make it", k)
 		}
 	}
-	if f := secretIn(body); f != "" {
+	if f := secretIn(body, plainVarRoutes[route], varName); f != "" {
 		return fmt.Sprintf("%s holds a secret value, and a change request never stores one; ask a project admin to set it, or propose a reference such as ${{ addon.KEY }}", f)
 	}
 	return unknownBodyField(route, body)
@@ -432,7 +459,7 @@ func (c *ChangeRequests) Propose(next http.Handler) http.Handler {
 			return
 		}
 		route := r.Method + " " + rc.RoutePattern()
-		why := whyNotProposable(route, q, body)
+		why := whyNotProposable(route, q, body, rc.URLParam("name"))
 		if pw.Header().Get(RefusedMidwayHeader) != "" {
 			// Writes before the refused one may have landed: a replay
 			// would not be the change that was asked for.
@@ -505,7 +532,7 @@ func (c *ChangeRequests) markUnproposable(next http.Handler, w http.ResponseWrit
 	if claims, _ := auth.ClaimsFromContext(r.Context()); c.DB != nil && envLimitedRefusal(r, claims, refusal["code"]) {
 		msg, _ := refusal["error"].(string)
 		if body, whole := readBody(r, tee); whole && pw.Header().Get(RefusedMidwayHeader) == "" && msg != "" &&
-			whyNotProposable(r.Method+" "+rc.RoutePattern(), r.URL.Query(), body) == "" {
+			whyNotProposable(r.Method+" "+rc.RoutePattern(), r.URL.Query(), body, rc.URLParam("name")) == "" {
 			refusal["error"] = msg + proposeHint
 			c.rewrite(pw, refusal)
 			return
@@ -519,7 +546,7 @@ func (c *ChangeRequests) markUnproposable(next http.Handler, w http.ResponseWrit
 		pw.release()
 		return
 	}
-	if pw.Header().Get(RefusedMidwayHeader) == "" && whyNotProposable(r.Method+" "+rc.RoutePattern(), r.URL.Query(), nil) == "" {
+	if pw.Header().Get(RefusedMidwayHeader) == "" && whyNotProposable(r.Method+" "+rc.RoutePattern(), r.URL.Query(), nil, "") == "" {
 		pw.release()
 		return
 	}
@@ -556,7 +583,7 @@ func (c *ChangeRequests) ProposeRefused(w http.ResponseWriter, r *http.Request, 
 	}
 	if !truthy(q.Get("propose")) {
 		body, whole := readBody(r, &bodyCopy{})
-		if !whole || whyNotProposable(r.Method+" "+rc.RoutePattern(), q, body) != "" {
+		if !whole || whyNotProposable(r.Method+" "+rc.RoutePattern(), q, body, rc.URLParam("name")) != "" {
 			return false
 		}
 		writeErr(w, http.StatusForbidden, "forbidden: "+err.Error()+proposeHint)
@@ -572,7 +599,7 @@ func (c *ChangeRequests) ProposeRefused(w http.ResponseWriter, r *http.Request, 
 	q.Del("proposeReason")
 	r.URL.RawQuery = q.Encode()
 	r = r.WithContext(auth.ContextWithClaims(r.Context(), claims))
-	c.record(w, r, claims, rc, body, reason, "forbidden: "+err.Error(), whyNotProposable(r.Method+" "+rc.RoutePattern(), q, body))
+	c.record(w, r, claims, rc, body, reason, "forbidden: "+err.Error(), whyNotProposable(r.Method+" "+rc.RoutePattern(), q, body, rc.URLParam("name")))
 	return true
 }
 

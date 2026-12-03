@@ -14,7 +14,7 @@ kuso request reject <id>           # an admin declines; the requester withdraws 
 
 - `--propose` works on any command. It does something only when production refuses the change. A change production allows is made as usual.
 - Approving replays the stored request as the approving admin, so every check runs again. If the service, environment or addon it changes was changed after the request was made, the request is out of date (`stale`) and nothing is applied. Ask for it again.
-- A request never stores a secret value. Proposing a variable value, a secret, a password or a file is refused. Propose a reference such as `${{ db.DATABASE_URL }}` instead, or ask an admin to set the value.
+- A request never stores a secret value. A plain variable (`LOG_LEVEL=debug`) can be proposed; one whose name or value looks like a credential (`API_KEY`, `*_SECRET`, a URL or DSN with a password, a webhook URL), a `--secret` value, a password or a file is refused. Propose a reference such as `${{ db.DATABASE_URL }}` instead, or ask an admin to set the value.
 - A change kuso refused while applying it, after part of it was made, can't be proposed either.
 - Requests expire after 7 days. Both sides get a notification (`access.change_request`) on every decision, and each one is in the audit log.
 - MCP: `change_requests` with `action: propose`, `tool` and `arguments` (the writing tool and its arguments), then `list`, `show`, `approve` and `reject`.
