@@ -47,6 +47,7 @@ var clusterLists = map[string]string{
 	"runs/gc.go:sweepFinishedRuns":                            "leader loop",
 	"scaledown/scaledown.go:evaluate":                         "leader loop",
 	"secretguard/secretguard.go:SweepNamespace":               "leader loop",
+	"trash/recover.go:orphans":                                "leader loop",
 	"verdict/kube.go:Envs":                                    "leader loop",
 	"volbackup/reconcile.go:envs":                             "leader loop",
 	"vulnscan/addonupdate.go:ListAddons":                      "leader loop",
