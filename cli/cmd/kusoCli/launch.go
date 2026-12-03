@@ -87,9 +87,11 @@ github.com repos), and no kuso.yml is written.`,
 		if !launchYes {
 			if !stdinIsTTYFn() {
 				if jsonMode {
-					return jsonOut(map[string]any{"plan": plan, "applied": false})
+					if err := jsonOut(map[string]any{"plan": plan, "applied": false}); err != nil {
+						return err
+					}
 				}
-				return fmt.Errorf("nothing was changed: re-run with --yes to launch it")
+				return &exitError{msg: "nothing was changed: re-run with --yes to launch it", code: 1}
 			}
 			fmt.Fprint(os.Stderr, "\nLaunch it? [y/N] ")
 			ans, _ := bufio.NewReader(os.Stdin).ReadString('\n')
