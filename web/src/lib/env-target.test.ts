@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { counterpartIn, placeService, shortNameFromURL, sourceServiceOf } from "./env-target";
+import { counterpartIn, placeService, serviceLabel, shortNameFromURL, sourceServiceOf } from "./env-target";
 import type { KusoEnvironmentSummary } from "@/types/projects";
 
 const ENV = "kuso.sislelabs.com/env";
@@ -64,5 +64,16 @@ describe("sourceServiceOf", () => {
   it("keeps a service that is no copy", () => {
     expect(sourceServiceOf("shop", "web", svc("shop-web"))).toBe("web");
     expect(sourceServiceOf("shop", "web", undefined)).toBe("web");
+  });
+});
+
+describe("serviceLabel", () => {
+  it("names a staging copy after the service it copies", () => {
+    expect(serviceLabel("shop", svc("shop-web-staging", "staging"))).toBe("web");
+    expect(serviceLabel("shop", { ...svc("shop-web-staging", "staging"), spec: { displayName: "Storefront-staging" } })).toBe("Storefront");
+  });
+  it("keeps a production service's own name", () => {
+    expect(serviceLabel("shop", svc("shop-web"))).toBe("web");
+    expect(serviceLabel("shop", { ...svc("shop-web"), spec: { displayName: "Storefront" } })).toBe("Storefront");
   });
 });

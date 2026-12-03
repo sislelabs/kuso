@@ -12,6 +12,7 @@ import type { KusoEnvironment, KusoService } from "@/types/projects";
 import { useProjectUptime } from "@/features/uptime";
 import { uptimeTitle } from "@/components/uptime/UptimeBadge";
 import { cn, serviceShortName } from "@/lib/utils";
+import { serviceLabel } from "@/lib/env-target";
 import { ViewToggle } from "./ViewToggle";
 import type { ProjectViewMode } from "./projectViewPref";
 
@@ -145,7 +146,7 @@ function HealthSummary({
     const env = mine.find((e) => isProductionGroup(e)) ?? mine[0];
     const short = serviceShortName(project, svc.metadata.name);
     const status = deriveServiceStatus({ stopped: !!svc.spec.stopped, env, latestBuild: latestBuilds.data?.[short] });
-    return { short, name: svc.spec.displayName?.trim() || short, status };
+    return { short, name: serviceLabel(project, svc), status };
   });
   const production = selectedEnv === "production";
   const checks = production && uptime.data?.enabled ? (uptime.data.services ?? []) : null;

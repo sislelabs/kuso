@@ -24,6 +24,7 @@ import { EditCronDialog } from "@/components/cron/EditCronDialog";
 import { isProductionGroup } from "@/lib/env-group";
 import { relativeTime } from "@/lib/format";
 import { cn, serviceShortName } from "@/lib/utils";
+import { serviceLabel } from "@/lib/env-target";
 import { sortBySeverity } from "./listSort";
 
 interface Props {
@@ -59,7 +60,7 @@ export function ProjectListView({ project, selectedEnv, services, addons, envs, 
       const forSvc = envs.filter((e) => e.spec.service === s.metadata.name);
       const env = forSvc.find((e) => isProductionGroup(e)) ?? forSvc[0];
       const status = deriveServiceStatus({ stopped: !!s.spec.stopped, env, latestBuild: latestBuilds.data?.[short] });
-      return { s, short, env, status, name: s.spec.displayName?.trim() || short };
+      return { s, short, env, status, name: serviceLabel(project, s) };
     }),
   );
   const addonRows = sortBySeverity(

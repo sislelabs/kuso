@@ -6,6 +6,7 @@ import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { KusoAddon, KusoEnvironment, KusoService, KusoEnvVar } from "@/types/projects";
 import { cn, serviceShortName } from "@/lib/utils";
+import { serviceLabel } from "@/lib/env-target";
 import {
   buildTriggerMessage,
   deriveAddonStatus,
@@ -98,7 +99,7 @@ export function MobileIncidentView({
       const short = serviceShortName(project, svc.metadata.name);
       const build = latestBuilds.data?.[short];
       const status = deriveServiceStatus({ stopped: !!svc.spec.stopped, env, latestBuild: build });
-      return { svc, env, short, build, status, name: svc.spec.displayName?.trim() || short };
+      return { svc, env, short, build, status, name: serviceLabel(project, svc) };
     }),
   );
   const { vulnSummaries, errorSummaries, errorHot } = useServiceBadges(project, selectedEnv, services);
@@ -416,7 +417,7 @@ function MobileServiceCard({
   onSelectService?: (svcName: string, tab?: string) => void;
 }) {
   const shortName = serviceShortName(project, service.metadata.name);
-  const displayName = service.spec.displayName?.trim() || shortName;
+  const displayName = serviceLabel(project, service);
   const trigger = useTriggerBuild(project, shortName);
   const blocked = buildBlock(service.spec);
   const stop = useStopService(project, shortName);
