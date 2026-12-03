@@ -179,6 +179,8 @@ func (g *ProductionGate) binItem(r *http.Request) envTargets {
 			return g.withAddons(project, envCRTarget(g.Kube, g.Namespace, project, it.Name))(ctx)
 		case trash.KindAddon:
 			return addonWriteTargets(g.Kube, g.Namespace, g.Production, project, it.Name)(ctx)
+		case trash.KindEnvGroup:
+			return []string{it.Name}, nil
 		}
 		return []string{"production"}, nil
 	}

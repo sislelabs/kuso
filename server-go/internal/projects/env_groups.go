@@ -207,7 +207,7 @@ func (s *Service) envGroups(ctx context.Context, project string) (map[string]*En
 	for i := range envs {
 		e := envs[i]
 		groupName := e.Labels[labelEnv]
-		if groupName == "" {
+		if groupName == "" || groupName != "production" && kube.InBin(e.Annotations) {
 			continue
 		}
 		g := mk(groupName)
@@ -264,6 +264,9 @@ func (s *Service) envGroups(ctx context.Context, project string) (map[string]*En
 		groupName := a.Labels[labelEnv]
 		if groupName == "" {
 			groupName = "production"
+		}
+		if groupName != "production" && kube.InBin(a.Annotations) {
+			continue
 		}
 		g := mk(groupName)
 		g.addons[short] = struct{}{}

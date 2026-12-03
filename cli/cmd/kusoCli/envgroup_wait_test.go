@@ -74,3 +74,22 @@ func TestEnvGroupWaitsForTheOperation(t *testing.T) {
 		})
 	}
 }
+
+// A delete the server kept in the recycle bin says so, with how to restore.
+func TestEnvGroupDeleteSaysRecycleBin(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodDelete {
+			_, _ = w.Write([]byte(`{"inBin":true,"message":"envgroup demo is in the recycle bin until later. Restore it with: kuso trash restore shop envgroup/demo"}`))
+		}
+	}))
+	t.Cleanup(srv.Close)
+	api = &kusoApi.KusoClient{}
+	api.Init(srv.URL, "test-token")
+	t.Cleanup(func() { api = nil; envGroupDeleteYes = false })
+	var err error
+	out := captureStdout(t, func() { _, err = runRoot(t, "env-group", "delete", "shop", "demo", "-y") })
+	if err != nil || !strings.Contains(out, "kuso trash restore shop envgroup/demo") || strings.Contains(out, "deleted") {
+		t.Errorf("err %v, output %q: want the recycle bin message", err, out)
+	}
+}
