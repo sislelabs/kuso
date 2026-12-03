@@ -233,7 +233,9 @@ func Execute() {
 		setUsageTemplate(cmd)
 	}
 
-	if cmd, err := rootCmd.ExecuteC(); err != nil {
+	cmd, err := rootCmd.ExecuteC()
+	noticeOutdated(cmd, os.Args[1:], apiURL)
+	if err != nil {
 		err = classifyUsage(err)
 		var child childExitError
 		if errors.As(err, &child) {
