@@ -24,7 +24,7 @@ kuso request reject <id>           # an admin declines; the requester withdraws 
 
 Deleting a service, environment, addon or project moves it to its project's recycle bin. While it is there:
 
-- it is stopped: no pods, its crons and backups paused. Its data, volumes and credentials stay.
+- it is stopped: no pods, its crons paused. An addon's scheduled backups pause too; backup health shows it as in the bin, not as failing. A service's volume backups keep running on their schedule. Its data, volumes and credentials stay.
 - its name stays taken. It is hidden from lists, and changing it is refused until it is restored.
 - domains stay with it. They are released only when it is purged.
 
