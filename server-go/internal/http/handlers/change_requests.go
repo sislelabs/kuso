@@ -458,7 +458,7 @@ func (c *ChangeRequests) record(w http.ResponseWriter, r *http.Request, claims *
 		Project: params["project"], Method: r.Method, Path: r.URL.Path, Query: r.URL.RawQuery, Route: route,
 		Body: string(body), Summary: describeChange(route, params, r.URL.Query(), body), Reason: reason,
 		Targets:     c.targets(r.Context(), params),
-		RequestedBy: claims.UserID, RequesterName: callerName(claims),
+		RequestedBy: claims.UserID, RequesterName: c.requesterName(r.Context(), claims),
 		ExpiresAt: time.Now().UTC().Add(ChangeRequestTTL),
 	}
 	if len(cr.Reason) > 500 {
@@ -478,6 +478,25 @@ func (c *ChangeRequests) record(w http.ResponseWriter, r *http.Request, claims *
 }
 
 func truthy(v string) bool { return v == "1" || v == "true" || v == "yes" }
+
+// requesterName is callerName, with the API token's name when the request
+// came with one: an agent's request reads as the agent's, not its owner's.
+func (c *ChangeRequests) requesterName(ctx context.Context, claims *auth.Claims) string {
+	name := callerName(claims)
+	if claims == nil || claims.Strategy != "token" || claims.ID == "" || c.DB == nil {
+		return name
+	}
+	toks, err := c.DB.ListTokensForUser(ctx, claims.UserID)
+	if err != nil {
+		return name
+	}
+	for _, t := range toks {
+		if t.ID == claims.ID && t.Name.Valid && t.Name.String != "" {
+			return name + " (token " + t.Name.String + ")"
+		}
+	}
+	return name
+}
 
 func callerName(c *auth.Claims) string {
 	if c == nil {
