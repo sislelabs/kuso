@@ -308,12 +308,13 @@ func envShortName(crName, service, kind string) string {
 }
 
 type statusBuild struct {
-	ID           string `json:"id"`
-	Status       string `json:"status"`
-	Branch       string `json:"branch"`
-	StartedAt    string `json:"startedAt"`
-	CreatedAt    string `json:"createdAt,omitempty"`
-	ErrorMessage string `json:"errorMessage,omitempty"`
+	ID           string      `json:"id"`
+	Status       string      `json:"status"`
+	Branch       string      `json:"branch"`
+	StartedAt    string      `json:"startedAt"`
+	CreatedAt    string      `json:"createdAt,omitempty"`
+	ErrorMessage string      `json:"errorMessage,omitempty"`
+	Stalled      *buildStall `json:"stalled,omitempty"`
 }
 
 // lastBuildLine summarises the newest build. The list is live CRs
@@ -329,6 +330,9 @@ func lastBuildLine(builds []statusBuild) string {
 	}
 	if latest.Status == "failed" && latest.ErrorMessage != "" {
 		line += "\n    " + latest.ErrorMessage
+	}
+	if latest.Stalled != nil && latest.Stalled.Summary != "" {
+		line += "\n    stalled: " + latest.Stalled.Summary
 	}
 	return line
 }

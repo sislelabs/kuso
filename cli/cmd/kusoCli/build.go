@@ -60,8 +60,16 @@ type buildSummaryRow struct {
 	Status       string `json:"status"`
 	ErrorMessage string `json:"errorMessage,omitempty"`
 	// WaitingFor and QueuePosition say why a build isn't moving.
-	WaitingFor    string `json:"waitingFor,omitempty"`
-	QueuePosition int    `json:"queuePosition,omitempty"`
+	WaitingFor    string      `json:"waitingFor,omitempty"`
+	QueuePosition int         `json:"queuePosition,omitempty"`
+	Stalled       *buildStall `json:"stalled,omitempty"`
+}
+
+// buildStall is why an in-flight build's pod hasn't started, e.g. no node
+// has room for it.
+type buildStall struct {
+	Kind    string `json:"kind"`
+	Summary string `json:"summary"`
 }
 
 // progress is the line a wait prints when it changes.
@@ -72,6 +80,9 @@ func (b buildSummaryRow) progress() string {
 	}
 	if b.WaitingFor != "" {
 		s += " (waiting for " + b.WaitingFor + ")"
+	}
+	if b.Stalled != nil && b.Stalled.Summary != "" {
+		s += " (stalled: " + b.Stalled.Summary + ")"
 	}
 	return s
 }
