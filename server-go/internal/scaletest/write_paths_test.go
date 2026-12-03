@@ -20,6 +20,7 @@ import (
 	"kuso/server/internal/kube"
 	"kuso/server/internal/kube/kubetest"
 	"kuso/server/internal/projects"
+	"kuso/server/internal/secretguard"
 )
 
 const (
@@ -67,6 +68,9 @@ func seedService(srv *kubetest.Server, project, short string) {
 			"metadata": map[string]any{"name": name, "namespace": home}, "data": map[string]any{"v": strings.Repeat("QUFB", kb*256)}})
 	}
 	secret("sh.helm.release.v1."+fqn+".v1", "helm.sh/release.v1", 4)
+	srv.Put("/api/v1/secrets", map[string]any{"apiVersion": "v1", "kind": "Secret", "type": "Opaque",
+		"metadata": map[string]any{"name": fqn + "-secrets", "namespace": home, "labels": map[string]any{kube.LabelProject: project, kube.LabelService: short}},
+		"data":     map[string]any{"API_KEY": "QUFB"}})
 	srv.Put(crds+"kusoservices", obj("KusoService", fqn, project, map[string]any{kube.LabelService: short, kube.LabelEnv: "production"},
 		map[string]any{"runtime": "dockerfile", "port": int64(8080), "envVars": vars,
 			"repo":             map[string]any{"url": "https://github.com/acme/" + project, "defaultBranch": "main"},
@@ -247,6 +251,12 @@ func TestWritePathsStayWithinMemory(t *testing.T) {
 		}},
 		{"set all variables", 40, 16, func(ctx context.Context, p string) error {
 			return f.projects.SetEnv(ctx, p, "svc0", []projects.EnvVar{{Name: "URL", Value: "${{ svc1.URL }}"}})
+		}},
+		// What each variables write costs the leader 10s later (SC-1: it was a
+		// sweep of the whole namespace, 2,001 calls).
+		{"variables secret change sweep", 10, 4, func(ctx context.Context, p string) error {
+			g := &secretguard.Guard{Kube: f.kube, Namespace: home}
+			return g.SweepChanged(ctx, home, map[string]bool{p + "-svc0-secrets": true})
 		}},
 		{"deploy", 25, 16, func(ctx context.Context, p string) error {
 			_, err := f.builds.Create(ctx, p, "svc3", builds.CreateBuildRequest{Ref: strings.Repeat("a", 40)})

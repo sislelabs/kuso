@@ -181,3 +181,30 @@ func TestSweep_ForgetsUnmountedSecret(t *testing.T) {
 		t.Error("copy of an unmounted Secret kept")
 	}
 }
+
+// SC-1: a Secret event sweeps only the services mounting that Secret.
+func TestSweepChanged_OnlyServicesMountingTheSecret(t *testing.T) {
+	ctx := context.Background()
+	g, kc, events := fixture(t)
+	if err := g.SweepNamespace(ctx, "kuso"); err != nil {
+		t.Fatal(err)
+	}
+	if err := kc.Clientset.CoreV1().Secrets("kuso").Delete(ctx, secretName, metav1.DeleteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.SweepChanged(ctx, "kuso", map[string]bool{"beta-api-secrets": true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := kc.Clientset.CoreV1().Secrets("kuso").Get(ctx, secretName, metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+		t.Fatalf("a change to another Secret swept alpha/web: %v", err)
+	}
+	if err := g.SweepChanged(ctx, "kuso", map[string]bool{secretName: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := kc.Clientset.CoreV1().Secrets("kuso").Get(ctx, secretName, metav1.GetOptions{}); err != nil {
+		t.Fatalf("secret not restored: %v", err)
+	}
+	if len(*events) != 1 {
+		t.Fatalf("events = %+v", *events)
+	}
+}
