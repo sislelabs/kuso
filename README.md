@@ -75,6 +75,8 @@ kuso login --api https://kuso.example.com -u admin
 kuso doctor          # verifies DNS, TLS, auth, and the GitHub webhook round-trip
 ```
 
+The CLI keeps itself current: once a day it updates to the server's version (or the latest signed release) in the background, along with any kuso skill copies older than it. `kuso self-update` does it on demand; `KUSO_AUTO_UPDATE=0` turns it off.
+
 ### Set up your agent
 
 From any project repo deployed on kuso:

@@ -111,6 +111,9 @@ func saveInstances() error {
 		}
 	}
 	doc["instances"] = insts
+	if on, set := autoUpdateSetting(cfgPath); set {
+		doc["autoUpdate"] = on
+	}
 	if currentInstanceName != "" {
 		doc["currentInstance"] = currentInstanceName
 	}
