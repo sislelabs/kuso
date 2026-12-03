@@ -105,3 +105,32 @@ func TestMiddleware_LookupCutShortIs503(t *testing.T) {
 		}
 	}
 }
+
+// Writes outlive their client, so the access lookups carry their own
+// deadline: one queued on a dead database ends as the 503 instead of
+// waiting for Postgres to come back and letting the write land then.
+func TestMiddleware_AccessLookupsHaveADeadline(t *testing.T) {
+	serverstate.SetDBUnavailable(false)
+	defer func(b time.Duration) { accessLookupBudget = b }(accessLookupBudget)
+	accessLookupBudget = 50 * time.Millisecond
+	iss, _ := NewIssuer("s", time.Hour)
+	iss.SetTenancyResolver(func(ctx context.Context, _ string) (db.GroupTenancy, error) {
+		<-ctx.Done()
+		return db.GroupTenancy{}, ctx.Err()
+	})
+	tok, _ := iss.Sign(Claims{UserID: "u1", Username: "u1", Role: "admin"})
+	h := iss.Middleware()(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
+	req := httptest.NewRequest(http.MethodPut, "/api/projects/p/services/s/env-vars/X", nil) // context without deadline
+	req.Header.Set("Authorization", "Bearer "+tok)
+	rr := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() { h.ServeHTTP(rr, req); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("access lookup still waiting after 3s")
+	}
+	if rr.Code != http.StatusServiceUnavailable {
+		t.Fatalf("got %d %s, want the outage 503", rr.Code, rr.Body.String())
+	}
+}
