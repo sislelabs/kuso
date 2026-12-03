@@ -321,9 +321,10 @@ func rolloutFailure(project, svc, group, runtime string, status map[string]any, 
 
 // waitBuildServing waits for a succeeded build's environments to serve it.
 func waitBuildServing(project, service, id, env string, timeout time.Duration) error {
+	until := pollNow().Add(timeout)
 	var groups []string
 	reason := ""
-	p := newPoller(3*time.Second, 30*time.Second, 24)
+	p := newPoller(3*time.Second, min(30*time.Second, timeout), 24)
 	err := p.run("poll builds", func() (*resty.Response, error) {
 		return api.ListBuilds(project, service)
 	}, func(body []byte) (bool, error) {
@@ -355,14 +356,14 @@ func waitBuildServing(project, service, id, env string, timeout time.Duration) e
 		return &rolloutError{state: "not_promoted", msg: fmt.Sprintf("build %s succeeded but no environment runs it: a newer build or a rollback was deployed instead (kuso build list %s %s)", id, project, service)}
 	}
 	fmt.Printf("waiting for %s/%s (%s) to serve build %s\n", project, displayService(service), strings.Join(groups, ", "), id)
-	if err := waitRollout(project, []string{service}, groups, timeout); err != nil {
+	if err := waitRollout(project, []string{service}, groups, until.Sub(pollNow())); err != nil {
 		return err
 	}
 	fmt.Println(rolloutDone(project, fmt.Sprintf("build %s is serving on %s", id, strings.Join(groups, ", "))))
 	if noVerify {
 		return nil
 	}
-	return waitVerdicts(project)
+	return waitVerdicts(project, until)
 }
 
 // servedWhat names the env the last wait of service saw, so a copy reads
@@ -465,7 +466,7 @@ command that goes back. --no-verify returns as soon as it serves.`,
 			if noVerify {
 				return nil
 			}
-			err = waitVerdicts(args[0])
+			err = waitVerdicts(args[0], time.Time{})
 			jsonResult = lastRollout
 			return err
 		},

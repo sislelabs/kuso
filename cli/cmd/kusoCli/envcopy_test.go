@@ -208,7 +208,7 @@ func TestResolveServiceEnv(t *testing.T) {
 		// A service with a dash that isn't a copy, on a whole-service command.
 		{"web", "", false, "", ""},
 		{"api-worker", "", false, "", ""},
-		{"web", "qa", false, "", "web has no qa environment"},
+		{"web", "qa", false, "", "web has no qa copy"},
 		// A per-service environment of web: the server resolves it.
 		{"web", "qa", true, "", ""},
 		{"api", "staging", false, "", ""},

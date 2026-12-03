@@ -89,7 +89,7 @@ After a push, wait on the build of that commit instead of looping over `build li
 
 ```bash
 git push
-kuso build wait <p> <s> --commit $(git rev-parse HEAD)            # add --env staging for a staging branch
+kuso build wait <p> <s> --commit $(git rev-parse HEAD)            # a staging branch's commit too; --env only for a `kuso environment create` copy
 ```
 
 It waits up to `--appear-timeout` (3m) for the build of the commit to show up, then like `build wait <id>`. No build in that time means the branch isn't tracked or the push didn't touch the service's path; it says so and names `kuso build list`.

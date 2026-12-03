@@ -78,7 +78,9 @@ var scopedRoutes = map[string]Access{
 
 	"GET /ws/projects/{project}/services/{service}/logs":     AccessRead,
 	"GET /ws/projects/{project}/services/{service}/terminal": AccessFull,
-	"GET /ws/projects/{project}/addons/{addon}/portforward":  AccessFull,
+	// One command in a live pod (kuso exec, kuso cp): like a run.
+	"GET /ws/projects/{project}/services/{service}/exec":    AccessFull,
+	"GET /ws/projects/{project}/addons/{addon}/portforward": AccessFull,
 
 	// Reads: viewer-level answers with no env values, secrets or commands.
 	"GET /api/projects/{project}":                                                 AccessRead,
@@ -389,7 +391,7 @@ func (c *Claims) OwnerEdits(project string) bool {
 func (s *TokenScope) check(method, pattern, project string) error {
 	need, ok := scopedRoutes[method+" "+pattern]
 	if !ok {
-		return fmt.Errorf("%w: the token has %s; use a token with full access to every project", ErrScope, s)
+		return fmt.Errorf("%w: the token has %s; no limited token may call %s %s, so use your own login", ErrScope, s, method, pattern)
 	}
 	if s.Access.rank() < need.rank() {
 		return fmt.Errorf("%w: the token has %s; this needs %s access", ErrScope, s, need)

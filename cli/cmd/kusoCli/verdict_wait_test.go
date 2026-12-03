@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestWaitVerdicts(t *testing.T) {
@@ -38,7 +39,7 @@ func TestWaitVerdicts(t *testing.T) {
 			lastRollout = []rolloutResult{{Service: "web", Environment: "production", State: "running", ServingSince: since}}
 			t.Cleanup(func() { lastRollout = nil })
 			var err error
-			out := captureStdout(t, func() { err = waitVerdicts("p") })
+			out := captureStdout(t, func() { err = waitVerdicts("p", time.Time{}) })
 			var re *rolloutError
 			switch {
 			case c.state == "" && err != nil:
