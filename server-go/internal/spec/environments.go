@@ -268,7 +268,7 @@ func diffOverrides(live map[string]string, want map[string]EnvValue, project str
 }
 
 // applyEnvironments creates and updates the planned environments.
-func (r *Reconciler) applyEnvironments(ctx context.Context, plan *Plan, f *File, out *ApplyResult) {
+func (r *Reconciler) applyEnvironments(ctx context.Context, plan *Plan, f *File, opts ApplyOpts, out *ApplyResult) {
 	fail := func(name, op string, err error) {
 		out.Errors = append(out.Errors, StepError{Resource: "environment:" + name, Op: op, Message: err.Error()})
 	}
@@ -284,7 +284,7 @@ func (r *Reconciler) applyEnvironments(ctx context.Context, plan *Plan, f *File,
 			continue
 		}
 		e := f.Environments[name]
-		req := projects.CreateEnvGroupRequest{Name: name, SharedKeys: e.SharedKeys, AddonPolicy: map[string]projects.AddonPolicy{}}
+		req := projects.CreateEnvGroupRequest{Name: name, SharedKeys: e.SharedKeys, AddonPolicy: map[string]projects.AddonPolicy{}, ReadSecrets: !opts.WithholdSecrets}
 		for a, p := range e.Addons {
 			req.AddonPolicy[a] = projects.AddonPolicy(p)
 		}

@@ -44,6 +44,7 @@ var targetSuffixes = []struct {
 	{"_HOSTNAME", targetHost}, {"_HOSTS", targetHost}, {"_HOST", targetHost}, {"_SERVERS", targetHost},
 	{"_SERVER", targetHost}, {"_ADDRESS", targetHost}, {"_ADDR", targetHost}, {"_BROKERS", targetHost},
 	{"_URL", targetURL}, {"_URI", targetURL}, {"_DSN", targetURL},
+	{"_ENDPOINTS", targetURL}, {"_NODES", targetHost}, {"_NODE", targetHost}, {"_PROXY", targetHost},
 }
 
 // targetFamilies are prefixes applications mix: a DB_HOST is used with a
@@ -56,6 +57,7 @@ var targetFamilies = [][]string{
 	{"RABBITMQ", "AMQP"},
 	{"S3", "AWS", "MINIO"},
 	{"MEILI", "MEILISEARCH"},
+	{"ELASTIC", "ELASTICSEARCH", "OPENSEARCH"},
 }
 
 // selfStems are prefixes whose SECRET signs the app's own cookies and tokens.
@@ -84,6 +86,10 @@ func targetOf(name string) (stem string, kind targetKind, ok bool) {
 	if name == "PGHOST" || name == "PGHOSTADDR" {
 		return "PG", targetHost, true
 	}
+	// AWS_ENDPOINT_URL_S3: the AWS SDKs' per-service endpoint.
+	if s, _, found := strings.Cut(name, "_ENDPOINT_URL_"); found && s != "" {
+		return s, targetURL, true
+	}
 	for _, t := range targetSuffixes {
 		if s, found := strings.CutSuffix(name, t.suffix); found && s != "" {
 			if t.kind == targetIdentity && selfStems[s] {
@@ -95,12 +101,16 @@ func targetOf(name string) (stem string, kind targetKind, ok bool) {
 	return "", 0, false
 }
 
-// familyOf is the prefixes whose credentials go with stem's address. A
-// SMTP_PRIMARY_HOST goes with a SMTP_PASSWORD too when its own family has
-// none, so the first word's family counts as well.
+// familyOf is the prefixes whose credentials go with stem's address. The
+// first word alone counts, and so does its family: OPENAI_PROXY goes with
+// OPENAI_API_KEY, SMTP_PRIMARY_HOST with SMTP_PASSWORD, ELASTICSEARCH_URL
+// with ELASTIC_PASSWORD.
 func familyOf(stem string) []string {
 	out := []string{stem}
 	first, _, _ := strings.Cut(stem, "_")
+	if first != stem {
+		out = append(out, first)
+	}
 	for _, f := range targetFamilies {
 		if slices.Contains(f, first) {
 			out = append(out, f...)

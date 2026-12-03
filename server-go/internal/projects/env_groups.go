@@ -87,6 +87,10 @@ type CreateEnvGroupRequest struct {
 	// S3ReadWrite lets the group's envs write the production buckets of
 	// s3 addons it shares (policy shared). Default: read-only (BLOB-R9).
 	S3ReadWrite bool `json:"s3ReadWrite,omitempty"`
+	// ReadSecrets: the caller may read the project's secret values. Without
+	// it the group gets none of production's: managed-secret keys holding
+	// production's value are left empty and shared keys aren't inherited.
+	ReadSecrets bool `json:"-"`
 }
 
 const (
@@ -386,6 +390,7 @@ func (s *Service) createEnvGroup(outer context.Context, project string, req Crea
 	made := map[schema.GroupVersionResource]map[string]*unstructured.Unstructured{}
 	started := false
 	if resume != nil {
+		req.ReadSecrets = resume.ReadSecrets
 		if err := s.takeUpEnvGroupOp(ctx, project, req.Name, resume); err != nil {
 			return nil, err
 		}
@@ -568,7 +573,7 @@ func (s *Service) createEnvGroup(outer context.Context, project string, req Crea
 	op := resume
 	if op == nil {
 		op = newEnvGroupOp(EnvGroupOpCreate, len(services))
-		op.Request = &req
+		op.Request, op.ReadSecrets = &req, req.ReadSecrets
 		if err := s.saveEnvGroupOp(ctx, project, req.Name, op); err != nil {
 			return nil, err
 		}
@@ -812,7 +817,11 @@ func (s *Service) createEnvGroup(outer context.Context, project string, req Crea
 		sharedKeys := item.svc.Spec.SharedEnvKeys
 		if req.SharedKeys == SharedKeysNone {
 			sharedKeys = []string{}
-		} else if inherited := s.inheritedSharedKeys(ctx, ns, project, sharedKeys); len(inherited) > 0 {
+		} else if inherited := s.inheritedSharedKeys(ctx, ns, project, sharedKeys); len(inherited) > 0 && !req.ReadSecrets {
+			sharedKeys = []string{}
+			hostWarnings = append(hostWarnings, fmt.Sprintf("%s: %d project shared secret(s) not inherited (%s): inheriting production's values needs a project admin; give the group its own with `kuso secret set %s %s KEY VALUE --force`, or ask a project admin to subscribe it",
+				newSvcShort, len(inherited), strings.Join(inherited, ", "), project, newSvcShort))
+		} else if len(inherited) > 0 {
 			// ISO-3: these carry production's live value into the group and
 			// were the one inheritance the create output never mentioned.
 			hostWarnings = append(hostWarnings, fmt.Sprintf("%s: %d project shared secret(s) inherited with production's value (%s); give the group its own with `kuso secret set %s %s KEY VALUE --force`, or create the group with shared keys off",
@@ -900,12 +909,18 @@ func (s *Service) createEnvGroup(outer context.Context, project string, req Crea
 			if !utf8.Valid(val) {
 				if len(val) > 0 {
 					prodValued = append(prodValued, key)
+					if !req.ReadSecrets {
+						return []byte{}
+					}
 				}
 				return val
 			}
 			out, _ := rewriteProdHosts(string(val), prodHosts)
 			if len(val) > 0 && out == string(val) {
 				prodValued = append(prodValued, key)
+				if !req.ReadSecrets {
+					return []byte{}
+				}
 			}
 			rw, warn := literalNotes(newSvcShort, key, string(val), out)
 			secretRewrites, secretWarnings = append(secretRewrites, rw...), append(secretWarnings, warn...)
@@ -917,7 +932,10 @@ func (s *Service) createEnvGroup(outer context.Context, project string, req Crea
 			hostWarnings = append(hostWarnings, secretWarnings...)
 			// The copy keeps production's live values (ISO-1, ISO-9); PR
 			// previews based on this group withhold every one of them.
-			if len(prodValued) > 0 {
+			if len(prodValued) > 0 && !req.ReadSecrets {
+				hostWarnings = append(hostWarnings, fmt.Sprintf("%s: %d secret(s) left empty (%s): copying production's values needs a project admin; set each with `kuso secret set %s %s KEY VALUE`, or ask a project admin",
+					newSvcShort, len(prodValued), strings.Join(prodValued, ", "), project, newSvcShort))
+			} else if len(prodValued) > 0 {
 				hostWarnings = append(hostWarnings, fmt.Sprintf("%s: %d secret(s) copied with production's value (%s); give the group its own values, PR previews based on it won't receive these",
 					newSvcShort, len(prodValued), strings.Join(prodValued, ", ")))
 			}

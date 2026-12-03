@@ -175,7 +175,8 @@ export function NewEnvironmentDialog({ project, open, onClose, onCreated }: Prop
             <DialogDescription className="text-xs text-[var(--text-secondary)]">
               These variables still name a production host kuso couldn&apos;t map to a clone, or hold
               production&apos;s secret values. Until you change them, this environment may read from or write
-              to production.
+              to production. Secrets left empty need a value of the environment&apos;s own; only a project admin
+              can copy production&apos;s.
             </DialogDescription>
           </DialogHeader>
           <div className="flex-1 space-y-3 overflow-y-auto p-4">
