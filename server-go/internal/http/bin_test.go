@@ -372,3 +372,35 @@ func TestRecycleBinRestoreDuringMove(t *testing.T) {
 		t.Errorf("project after restore: %+v", got)
 	}
 }
+
+// TestRecycleBinPurgeSparesARestoredObject: a control-plane database
+// restored to before an item's restore brings its row back; when that row
+// comes due, the purge drops the row and leaves the live object alone.
+func TestRecycleBinPurgeSparesARestoredObject(t *testing.T) {
+	g, d, bin := binRig(t)
+	admin := g.session(t, "padmin", nil)
+	ctx := t.Context()
+
+	it := binDelete(t, g, admin, "/api/projects/alpha/addons/db-qa?confirm=db-qa")
+	saved, err := bin.Get(ctx, "alpha", it.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bin.Restore(ctx, "alpha", it.ID); err != nil {
+		t.Fatal(err)
+	}
+	saved.PurgeAt = time.Now().Add(-time.Minute)
+	if err := d.InsertTrashItem(ctx, saved); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.UpdateTrashChanges(ctx, saved.ID, saved.Changes); err != nil {
+		t.Fatal(err)
+	}
+	bin.PurgeDue(ctx)
+	if got := g.cr(t, kube.GVRAddons, "alpha-db-qa"); !got.exists || got.inBin != "" {
+		t.Errorf("restored addon after its stale item came due: %+v, want it live", got)
+	}
+	if items, _ := bin.List(ctx, "alpha"); len(items) != 0 {
+		t.Errorf("bin after the stale purge: %+v", items)
+	}
+}

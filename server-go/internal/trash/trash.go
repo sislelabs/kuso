@@ -535,7 +535,18 @@ func (s *Service) Purge(ctx context.Context, it *db.TrashItem) error {
 }
 
 func (s *Service) purge(ctx context.Context, it *db.TrashItem) error {
-	var err error
+	stale, err := s.stale(ctx, it)
+	if err != nil {
+		return err
+	}
+	if stale {
+		// A control-plane database restored to before the item's restore
+		// brings the row back for objects that are live again: drop the row,
+		// never the objects.
+		s.logger().Warn("trash: item outlived its restore, dropping only the row", "item", it.ID, "kind", it.Kind, "name", it.Name)
+		_, derr := s.DB.DeleteTrashItem(ctx, it.ID)
+		return derr
+	}
 	switch it.Kind {
 	case KindService:
 		err = s.Projects.DeleteService(ctx, it.Project, it.Name)
@@ -655,4 +666,38 @@ func ParseRetention(v string) (time.Duration, error) {
 		return 0, fmt.Errorf("KUSO_TRASH_RETENTION %q: want a duration such as 48h or 2d", v)
 	}
 	return d, nil
+}
+
+// stale reports an item none of whose recorded objects that still exist
+// carries its mark: they were restored after the row was saved.
+func (s *Service) stale(ctx context.Context, it *db.TrashItem) (bool, error) {
+	seen := false
+	for _, c := range it.Changes {
+		gvr, ns := kube.GVRProjects, s.Namespace
+		switch c.Kind {
+		case KindService:
+			gvr, ns = kube.GVRServices, it.Namespace
+		case KindEnvironment:
+			gvr, ns = kube.GVREnvironments, it.Namespace
+		case KindAddon:
+			gvr, ns = kube.GVRAddons, it.Namespace
+		case kindCron:
+			gvr, ns = kube.GVRCrons, it.Namespace
+		case KindProject:
+		default:
+			continue
+		}
+		u, err := s.Kube.Dynamic.Resource(gvr).Namespace(ns).Get(ctx, c.Name, metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return false, fmt.Errorf("check %s %s is still in the bin: %w", c.Kind, c.Name, err)
+		}
+		if u.GetAnnotations()[kube.AnnInBin] == it.ID {
+			return false, nil
+		}
+		seen = true
+	}
+	return seen, nil
 }
