@@ -119,6 +119,8 @@ func registerCommandGroups(root *cobra.Command) {
 		"api":      groupSetup,
 		"version":  groupSetup,
 		"commands": groupSetup,
+
+		"self-update": groupSetup,
 	}
 
 	for _, c := range root.Commands() {

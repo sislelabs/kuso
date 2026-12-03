@@ -233,6 +233,8 @@ func Execute() {
 		setUsageTemplate(cmd)
 	}
 
+	autoUpdateHook(os.Args[1:], os.Stderr, time.Now())
+
 	if cmd, err := rootCmd.ExecuteC(); err != nil {
 		err = classifyUsage(err)
 		var child childExitError

@@ -20,7 +20,7 @@ Copy `SKILL.md` and `references/` from this directory into `.claude/skills/kuso/
 
 ## Update
 
-Re-run the same `curl`. `install.sh` replaces the files with the version that matches your installed `kuso` CLI (its release tag), or with `main` when there's no CLI on PATH or it's a dev build. To pin a different release, use the commands below. `export` matters: the variable has to be set before the shell expands the URL, and `install.sh` (run by `bash`) reads it too.
+The `kuso` CLI refreshes copies older than itself on its own, once a day, in the current repo and in the repos `kuso setup agent` set up; `kuso self-update --skills-only` does it now. To update by hand, re-run the same `curl`. `install.sh` replaces the files with the version that matches your installed `kuso` CLI (its release tag), or with `main` when there's no CLI on PATH or it's a dev build. To pin a different release, use the commands below. `export` matters: the variable has to be set before the shell expands the URL, and `install.sh` (run by `bash`) reads it too.
 
 ```bash
 export KUSO_SKILL_REF=v0.27.7
