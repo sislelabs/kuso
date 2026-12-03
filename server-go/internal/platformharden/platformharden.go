@@ -11,8 +11,9 @@
 // kuso-server has in deploy/server-go.yaml.
 //
 // Idempotent: safe to run on every kuso-server boot. Only patches
-// when the existing config is below the floor; never overrides
-// operator-tuned higher values.
+// when the existing config is below the floor or still carries a
+// default an earlier kuso shipped; never overrides operator-tuned
+// values.
 //
 // Limits are raised when one is already set, never introduced. This
 // package used to stamp 256Mi / 500m on a Traefik that shipped with no
@@ -42,10 +43,16 @@ import (
 // container name within it.
 type Target struct {
 	Namespace, Deployment, ContainerName string
-	// CPU / mem floors. Never lowered, only raised. Operators can
-	// always tune up by hand and we won't overwrite. A limit floor
-	// applies only to a container that already has that limit.
+	// CPU / mem floors. Raised, and lowered only from a Legacy value
+	// below. Operators can always tune up by hand and we won't
+	// overwrite. A limit floor applies only to a container that already
+	// has that limit.
 	CPURequest, MemRequest, CPULimit, MemLimit string
+	// LegacyCPURequest / LegacyMemRequest are requests an earlier kuso
+	// shipped. A request equal to one is set to the current floor, even
+	// when that lowers it; any other value was set by the operator and
+	// stays. Requests only: a lowered limit can OOM-kill the pod.
+	LegacyCPURequest, LegacyMemRequest string
 	// LegacyCPULimit is a CPU limit an earlier kuso stamped on this
 	// container and that should not be there at all. A limit equal to
 	// it is removed; any other value was set by the operator and stays.
@@ -79,6 +86,8 @@ var defaults = []Target{
 		MemRequest:     "256Mi",
 		MemLimit:       "1Gi",
 		LegacyCPULimit: "500m",
+		// install.sh and this floor before the single-node sizing.
+		LegacyCPURequest: "250m",
 		// Past this the Go collector runs harder instead of the kernel
 		// OOM-killing the proxy.
 		GoMemLimitPercent: 80,
@@ -131,6 +140,12 @@ var defaults = []Target{
 		Namespace:     "kuso",
 		Deployment:    "kuso-prometheus",
 		ContainerName: "prometheus",
+		// deploy/prometheus.yaml before the single-node sizing; the
+		// updater never re-applies that Deployment.
+		CPURequest:       "20m",
+		MemRequest:       "96Mi",
+		LegacyCPURequest: "50m",
+		LegacyMemRequest: "256Mi",
 	},
 }
 
@@ -366,13 +381,15 @@ func buildPatch(dep *appsv1.Deployment, t Target, priority bool) (map[string]any
 	// Resources. Strategic merge respects sub-keys, so we only emit
 	// the ones we want to change.
 	resPatch := map[string]map[string]any{}
-	if needRaise(c.Resources.Requests, corev1.ResourceCPU, t.CPURequest, true) {
+	if needRaise(c.Resources.Requests, corev1.ResourceCPU, t.CPURequest, true) ||
+		isLegacy(c.Resources.Requests, corev1.ResourceCPU, t.LegacyCPURequest) {
 		ensure(resPatch, "requests")["cpu"] = t.CPURequest
 	}
-	if needRaise(c.Resources.Requests, corev1.ResourceMemory, t.MemRequest, true) {
+	if needRaise(c.Resources.Requests, corev1.ResourceMemory, t.MemRequest, true) ||
+		isLegacy(c.Resources.Requests, corev1.ResourceMemory, t.LegacyMemRequest) {
 		ensure(resPatch, "requests")["memory"] = t.MemRequest
 	}
-	if isLegacyLimit(c.Resources.Limits, corev1.ResourceCPU, t.LegacyCPULimit) {
+	if isLegacy(c.Resources.Limits, corev1.ResourceCPU, t.LegacyCPULimit) {
 		// null deletes the key in a strategic merge patch.
 		ensure(resPatch, "limits")["cpu"] = nil
 	} else if needRaise(c.Resources.Limits, corev1.ResourceCPU, t.CPULimit, false) {
@@ -433,7 +450,7 @@ func goMemLimit(c *corev1.Container, t Target) string {
 	return fmt.Sprintf("%dMiB", limit.Value()*int64(t.GoMemLimitPercent)/100/(1<<20))
 }
 
-func isLegacyLimit(have corev1.ResourceList, k corev1.ResourceName, legacy string) bool {
+func isLegacy(have corev1.ResourceList, k corev1.ResourceName, legacy string) bool {
 	if legacy == "" {
 		return false
 	}
