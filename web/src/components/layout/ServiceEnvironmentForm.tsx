@@ -18,6 +18,7 @@ import { friendlyApiError } from "@/features/projects/names";
 import { useProductionGate } from "@/features/auth";
 import { cn, serviceShortName } from "@/lib/utils";
 import { isProductionResource } from "@/lib/env-group";
+import { webHint } from "@/lib/cliHint";
 
 const STATEFUL_KINDS = ["postgres", "redis", "s3"];
 
@@ -79,7 +80,7 @@ export function ServiceEnvironmentForm({
       // Secrets it reads with production's value; a per-env value needs
       // an explicit override.
       for (const w of res?.warnings ?? []) {
-        toast.warning(w, { duration: 15000 });
+        toast.warning(webHint(w, form.name.trim()), { duration: 15000 });
       }
       onCreated(form.name.trim());
     },

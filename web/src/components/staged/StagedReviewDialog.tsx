@@ -16,6 +16,7 @@ import { buildsQueryKey, serviceQueryKey } from "@/features/services/hooks";
 import { buildTriggerMessage } from "@/features/services/buildTrigger";
 import {
   clearApplied,
+  clearRequested,
   discardLostField,
   fingerprint,
   lostNames,
@@ -46,7 +47,7 @@ import {
 
 const LOST_NOTE = "Needs its value again: secrets aren't kept across a reload.";
 
-type Phase = "idle" | "applying" | "done" | "failed";
+type Phase = "idle" | "applying" | "done" | "requested" | "failed";
 
 const PATCH_LABEL: Record<string, string> = {
   port: "Port",
@@ -165,6 +166,7 @@ export function StagedReviewDialog({
     let ok = 0;
     let failed = 0;
     let notRolledOut = 0;
+    let requested: string | null = null;
     // Services go one at a time so a failure is attributed cleanly; each
     // service is a single request and a single rollout.
     for (const service of services) {
@@ -181,6 +183,12 @@ export function StagedReviewDialog({
         const out = await applyStagedService(project, service, current, message, {
           neverDeployed: neverDeployed(services.indexOf(service)),
         });
+        if (out.requested) {
+          requested = out.requested.message;
+          clearRequested(project, service, current);
+          setPhase((p) => ({ ...p, [service]: "requested" }));
+          continue;
+        }
         if (out.sequential) setSequentialNote(true);
         // Refetch before un-staging so the editors re-seed from the new
         // deployed values instead of flashing the old ones.
@@ -214,8 +222,9 @@ export function StagedReviewDialog({
       }
     }
     setBusy(false);
+    if (requested) toast.success("Change requested — an admin will review it", { description: requested });
     if (failed === 0) {
-      if (!anyRestart && !anyBuild) toast.success(`Applied changes to ${ok} ${ok === 1 ? "service" : "services"}. No restart needed.`);
+      if (!requested && !anyRestart && !anyBuild) toast.success(`Applied changes to ${ok} ${ok === 1 ? "service" : "services"}. No restart needed.`);
       setMessage("");
       setPhase({});
       onOpenChange(false);
@@ -304,6 +313,11 @@ export function StagedReviewDialog({
                     {ph === "done" && (
                       <>
                         <Check className="h-3.5 w-3.5 text-[var(--success)]" /> Applied
+                      </>
+                    )}
+                    {ph === "requested" && (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-[var(--success)]" /> Requested
                       </>
                     )}
                     {ph === "failed" && (

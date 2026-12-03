@@ -8,8 +8,12 @@ import { Input } from "@/components/ui/input";
 import { useSetEnvScopedVar } from "@/features/services";
 import { snapshotRollout, trackRollout } from "@/features/projects/rolloutToast";
 import { describeError } from "@/lib/errors";
+import { toast } from "@/lib/toast";
+import { ChangeRequested, useRequestMode } from "@/lib/requestMode";
+import { useProductionRule } from "@/features/auth";
 import { ENV_NAME_RE, reservedEnvWarning } from "@/components/service/envVarTransforms";
 import { refIssue, type RefNames } from "./refIssue";
+import { unrequestableValue } from "./requestable";
 
 export interface EnvOnlyDraft {
   name: string;
@@ -58,6 +62,12 @@ export function EnvOnlyDialog({
   const nameError =
     trimmed && !ENV_NAME_RE.test(trimmed) ? "Use letters, digits and _ only, not starting with a digit." : reservedEnvWarning(trimmed);
   const issue = refIssue(value, refNames);
+  // In request mode a write the production rule refuses becomes a change
+  // request, and the server never takes a literal value as one.
+  const requestMode = useRequestMode(project);
+  const productionRule = useProductionRule(project, env);
+  const requesting = requestMode && !!productionRule;
+  const notRequestable = requesting ? unrequestableValue(value) : null;
 
   const submit = async () => {
     setError(null);
@@ -72,6 +82,11 @@ export function EnvOnlyDialog({
       });
       onClose();
     } catch (e) {
+      if (e instanceof ChangeRequested) {
+        toast.success("Change requested — an admin will review it", { description: e.message });
+        onClose();
+        return;
+      }
       setError(describeError(e, `Couldn't set ${trimmed}`));
     }
   };
@@ -130,6 +145,7 @@ export function EnvOnlyDialog({
               className="h-8 font-mono text-[13px]"
             />
             {issue && <p className="text-xs text-[var(--warning)]">{issue}</p>}
+            {notRequestable && <p className="text-xs text-[var(--text-secondary)]">{notRequestable}</p>}
           </div>
           {error && (
             <p role="alert" className="text-xs text-[var(--error)]">
@@ -140,8 +156,8 @@ export function EnvOnlyDialog({
             <Button type="button" variant="ghost" size="sm" onClick={onClose} disabled={set.isPending}>
               Cancel
             </Button>
-            <Button type="submit" size="sm" disabled={!trimmed || !!nameError || !value || set.isPending}>
-              {set.isPending ? "Applying…" : `Set in ${env}`}
+            <Button type="submit" size="sm" disabled={!trimmed || !!nameError || !value || !!notRequestable || set.isPending}>
+              {set.isPending ? "Applying…" : requesting ? `Request for ${env}` : `Set in ${env}`}
             </Button>
           </DialogFooter>
         </form>

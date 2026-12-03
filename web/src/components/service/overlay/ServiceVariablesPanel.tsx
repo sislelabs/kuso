@@ -5,7 +5,10 @@ import { useSearchParams } from "next/navigation";
 import { EnvVarsEditor } from "@/components/service/EnvVarsEditor";
 import { restartImpactFromEnvs } from "@/components/service/envvars/restartImpact";
 import { useEnvironments } from "@/features/projects";
+import { Perms, useCanOnProject } from "@/features/auth";
+import { useCanChangeService, useServiceEnvFor } from "@/features/services";
 import { envGroupName } from "@/lib/env-group";
+import { ProductionGateNote } from "@/components/shared/ProductionGateNote";
 
 type PanelProps = {
   project: string;
@@ -53,6 +56,18 @@ function VariablesPanelBody({ project, service, env, highlight }: PanelProps & {
   const hasOwnEnv = (envs.data ?? []).some(
     (e) => (e.spec.service === service || e.spec.service === `${project}-${service}`) && envGroupName(e) === env,
   );
+  // Name the control this person has: the Add menu edits the list, and a
+  // role that can't see values gets "Set in <env>" instead (EnvVarsEditor).
+  const masked = useServiceEnvFor(project, service, env).data?.masked ?? false;
+  const canWrite = useCanChangeService(project, service, Perms.SecretsWrite);
+  const canSetHere = useCanOnProject(project, Perms.SecretsWrite, env);
+  const how = !hasOwnEnv
+    ? undefined
+    : !masked && canWrite
+      ? `use Add → Only for ${env}, or a variable's menu`
+      : masked && canSetHere
+        ? `use Set in ${env}`
+        : undefined;
   const restartImpact = useMemo(
     () => (envs.data ? restartImpactFromEnvs(envs.data, project, service, envGroupName) : undefined),
     [envs.data, project, service],
@@ -60,7 +75,8 @@ function VariablesPanelBody({ project, service, env, highlight }: PanelProps & {
 
   return (
     <>
-      {groups.length > 1 && <SharedScopeBanner groups={groups} env={hasOwnEnv ? env : undefined} />}
+      <ProductionGateNote project={project} env={env} className="mb-4" />
+      {groups.length > 1 && <SharedScopeBanner groups={groups} env={env} how={how} />}
       <EnvVarsEditor
         project={project}
         service={service}
@@ -80,7 +96,7 @@ function listJoin(items: string[]): string {
 
 // SharedScopeBanner says out loud that a save here lands in every
 // environment, and how to give just one its own value.
-function SharedScopeBanner({ groups, env }: { groups: string[]; env?: string }) {
+function SharedScopeBanner({ groups, env, how }: { groups: string[]; env: string; how?: string }) {
   const shown = groups.length > 4 ? [...groups.slice(0, 3), `${groups.length - 3} more`] : groups;
   return (
     <div className="mb-4 rounded-md border border-[var(--info)]/30 bg-[var(--info-subtle)] px-3 py-2.5 text-[13px] text-[var(--text-primary)]">
@@ -88,10 +104,10 @@ function SharedScopeBanner({ groups, env }: { groups: string[]; env?: string }) 
         <span className="font-medium">Shared by {listJoin(shown)}.</span>{" "}
         <span className="text-[var(--text-secondary)]">Changes here are staged and apply to every environment when you deploy them.</span>
       </p>
-      {env && (
-      <p className="mt-1 text-xs text-[var(--text-secondary)]">
-        To give {env} its own value, use Add → Only for {env}, or a variable&apos;s menu. Those carry a badge that says &ldquo;{env} only&rdquo;.
-      </p>
+      {how && (
+        <p className="mt-1 text-xs text-[var(--text-secondary)]">
+          To give {env} its own value, {how}. Those carry a badge that says &ldquo;{env} only&rdquo;.
+        </p>
       )}
     </div>
   );

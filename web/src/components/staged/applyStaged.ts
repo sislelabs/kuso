@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { ApiError } from "@/lib/api-client";
 import { describeError } from "@/lib/errors";
+import { ChangeRequested } from "@/lib/requestMode";
 import {
   getService,
   patchService,
@@ -24,6 +25,9 @@ export interface ServiceApplyOutcome {
   // Set when the plan builds: the build the apply started, or why it
   // couldn't start (the settings are applied either way).
   build?: { ok: true; result: TriggerBuildResult } | { ok: false; error: string };
+  // Request mode: nothing was applied, the whole batch became one change
+  // request for the project admins.
+  requested?: ChangeRequested;
 }
 
 // applyStagedService applies one service's staged edits. It reads the
@@ -58,6 +62,7 @@ export async function applyStagedService(
         force: true,
       });
     } catch (e) {
+      if (e instanceof ChangeRequested) return { appliedEnv: [], settingsApplied: false, errors, sequential, requested: e };
       if (!(e instanceof ApiError && (e.status === 404 || e.status === 405))) {
         const msg = describeError(e, "Request failed");
         for (const s of plan.envSet) errors[`env:${s.name}`] = msg;

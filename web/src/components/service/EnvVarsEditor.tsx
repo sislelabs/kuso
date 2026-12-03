@@ -37,7 +37,8 @@ import { setSharedSecret } from "@/features/project-secrets/api";
 import { applySubscriptionDelta, putSubscriptionRebased } from "@/features/addons/subscriptionDelta";
 import { useProject, useAddons } from "@/features/projects";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCanOnProject, Perms, useProductionGate } from "@/features/auth";
+import { useCanOnProject, Perms, useProductionGate, useProductionRule } from "@/features/auth";
+import { useRequestMode } from "@/lib/requestMode";
 import { api, ApiError } from "@/lib/api-client";
 import {
   ENV_MASK_SENTINEL,
@@ -260,6 +261,9 @@ export function EnvVarsEditor({
   // Values aren't shown to this role, so the list is read-only, but one
   // environment's variable can be set without seeing it.
   const canSetHere = useCanOnProject(project, Perms.SecretsWrite, envScope) && masked;
+  const requestMode = useRequestMode(project);
+  const productionRule = useProductionRule(project, envScope);
+  const requestingHere = requestMode && !!productionRule;
   const canExec = useCanOnProject(project, Perms.SecretsRead);
   const execNames = useExecEnvNames(canWrite && !canExec).data;
   // Reading the example file is an editor action server-side (it may hold
@@ -1514,8 +1518,13 @@ export function EnvVarsEditor({
             </button>
           )}
           {canSetHere && (
-            <Button size="sm" variant="outline" onClick={() => setEnvOnlyDraft({ name: "", value: "", existing: false })}>
-              <Plus className="h-3.5 w-3.5" /> Set in {envScope}
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setEnvOnlyDraft({ name: "", value: "", existing: false })}
+              title={requestingHere ? "Only a ${{ reference }} can be requested. A value needs a project admin." : undefined}
+            >
+              <Plus className="h-3.5 w-3.5" /> {requestingHere ? `Request for ${envScope}` : `Set in ${envScope}`}
             </Button>
           )}
           {canWrite && view === "table" && (

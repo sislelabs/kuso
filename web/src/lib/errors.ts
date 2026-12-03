@@ -2,6 +2,9 @@ import { ApiError, canPropose, proposeChange } from "./api-client";
 import { toast } from "./toast";
 import { ChangeRequested } from "./requestMode";
 
+const PRODUCTION_ADMIN_REQUIRED = "production_admin_required";
+const MAX_MESSAGE = 400;
+
 const NETWORK = "Couldn't reach the kuso server. Check your connection and try again.";
 
 // Bare status words the server emits when it has nothing better to say
@@ -49,9 +52,11 @@ const TECHNICAL = [
 // isHumanMessage decides whether the server's own message is worth
 // showing verbatim. Conflict and validation messages usually are
 // ("addon demo/db already exists"); transport and decode errors aren't.
+// Length alone doesn't disqualify one: the longest are often the ones that
+// say what to do instead, so describeError clips them.
 export function isHumanMessage(msg: string): boolean {
   const m = msg.trim();
-  if (m === "" || m.length >= 400) return false;
+  if (m === "" || m.length > MAX_MESSAGE * 5) return false;
   if (BARE.has(m.toLowerCase().replace(/[.!]+$/, ""))) return false;
   return !TECHNICAL.some((re) => re.test(m));
 }
@@ -69,10 +74,18 @@ export function stripWrap(msg: string): string {
   return m;
 }
 
+// clip shortens a long message to the first sentences that fit.
+function clip(msg: string): string {
+  if (msg.length <= MAX_MESSAGE) return msg;
+  const head = msg.slice(0, MAX_MESSAGE);
+  const end = Math.max(head.lastIndexOf(". "), head.lastIndexOf("; "));
+  return `${(end > MAX_MESSAGE / 3 ? head.slice(0, end) : head.replace(/\s+\S*$/, "")).trimEnd()}…`;
+}
+
 function sentence(msg: string): string {
   const m = msg.trim();
   const capped = m.charAt(0).toUpperCase() + m.slice(1);
-  return /[.!?]$/.test(capped) ? capped : `${capped}.`;
+  return /[.!?…]$/.test(capped) ? capped : `${capped}.`;
 }
 
 function isNetworkError(e: unknown): boolean {
@@ -109,7 +122,10 @@ export function describeError(e: unknown, fallback: string): string {
   if (isAbort(e)) return "The request took too long and was cancelled. Try again.";
   if (e instanceof ApiError) {
     const reason = stripWrap(e.message);
-    const human = isHumanMessage(reason) ? sentence(reason) : null;
+    // The production rule's refusal says what the caller can do instead
+    // (another environment, a reference, ask an admin): always show it whole.
+    if (e.code === PRODUCTION_ADMIN_REQUIRED && reason) return sentence(reason);
+    const human = isHumanMessage(reason) ? sentence(clip(reason)) : null;
     // 401 and 5xx: the generic sentence is more useful than whatever the
     // server put there ("unauthorized", "kube: patch …"), except a short
     // human 5xx message, which we keep alongside.
@@ -126,8 +142,8 @@ export function describeError(e: unknown, fallback: string): string {
     }
     return forStatus(e.status) ?? fallback;
   }
-  if (e instanceof Error && isHumanMessage(e.message)) return sentence(e.message);
-  if (typeof e === "string" && isHumanMessage(e)) return sentence(e);
+  if (e instanceof Error && isHumanMessage(e.message)) return sentence(clip(e.message));
+  if (typeof e === "string" && isHumanMessage(e)) return sentence(clip(e));
   return fallback;
 }
 

@@ -12,6 +12,7 @@ const api = vi.hoisted(() => ({
 vi.mock("@/features/services/api", () => api);
 vi.mock("@/features/staged", () => ({ applyServiceChanges: api.applyServiceChanges }));
 
+import { ChangeRequested } from "@/lib/requestMode";
 import { applyStagedService } from "./applyStaged";
 
 const svc = {
@@ -43,5 +44,14 @@ describe("applyStagedService", () => {
     api.applyServiceChanges.mockResolvedValue({ results: [{ kind: "patch", ok: false, error: "nope" }], rolledOut: false });
     await applyStagedService("p", "api", { settings: { fields: { repoBranch: "dev" }, base: { repoBranch: "main" } } }, "");
     expect(api.triggerBuild).not.toHaveBeenCalled();
+  });
+
+  it("reports a change request as requested, not failed, and builds nothing", async () => {
+    api.applyServiceChanges.mockRejectedValue(new ChangeRequested("cr1"));
+    const out = await applyStagedService("p", "api", { settings: { fields: { repoBranch: "dev" }, base: { repoBranch: "main" } } }, "");
+    expect(out.requested?.id).toBe("cr1");
+    expect(out.errors).toEqual({});
+    expect(api.triggerBuild).not.toHaveBeenCalled();
+    expect(api.patchService).not.toHaveBeenCalled();
   });
 });
