@@ -3,6 +3,8 @@ package handlers
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -28,6 +30,9 @@ type fixRequest struct {
 	Value  string `json:"value,omitempty"`
 	Size   string `json:"size,omitempty"`
 	DryRun bool   `json:"dryRun,omitempty"`
+	// PlanID is the dry run's planId: the fix runs only while its plan is
+	// still the one shown. Required for every fix that isn't safe.
+	PlanID string `json:"planId,omitempty"`
 }
 
 // fixCall is the API call a fix stands for.
@@ -46,6 +51,8 @@ type fixResponse struct {
 	DryRun   bool         `json:"dryRun"`
 	// Plan says what this run does (or did) to this target.
 	Plan string `json:"plan"`
+	// PlanID names this plan; a run sends it back.
+	PlanID string `json:"planId"`
 	// Call is the API call it makes; the same call works by hand.
 	Call fixCall `json:"call"`
 	// Preview is the underlying endpoint's own dry run, when it has one.
@@ -110,8 +117,17 @@ func (h *ProjectsHandler) RunFix(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out.Plan, out.Call, out.Preview = plan, call, preview
+	out.PlanID = fixPlanID(plan, call)
 	if req.DryRun {
 		writeJSON(w, http.StatusOK, out)
+		return
+	}
+	if req.PlanID == "" && !pb.Safe {
+		writeErr(w, http.StatusBadRequest, "run it with dryRun first and send back its planId, so what runs is the plan you saw")
+		return
+	}
+	if req.PlanID != "" && req.PlanID != out.PlanID {
+		writeErrExtra(w, http.StatusConflict, "the plan changed since the dry run: "+plan+" Look at it again before running it.", "plan_changed", map[string]any{"plan": plan, "planId": out.PlanID})
 		return
 	}
 	code, body := sub.call(call.Method, call.Path, call.body)
@@ -131,6 +147,13 @@ func (h *ProjectsHandler) RunFix(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// fixPlanID fingerprints a plan: the same text and call give the same id,
+// so a teammate's rollback or grow since the dry run changes it.
+func fixPlanID(plan string, call fixCall) string {
+	sum := sha256.Sum256([]byte(plan + "\x00" + call.Method + "\x00" + call.Path))
+	return hex.EncodeToString(sum[:8])
 }
 
 // planFix works out what pb does to t. A non-zero status is a refusal

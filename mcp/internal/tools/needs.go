@@ -54,6 +54,7 @@ type fixArgs struct {
 	Value    string `json:"value,omitempty"`
 	Size     string `json:"size,omitempty"`
 	Confirm  bool   `json:"confirm,omitempty" jsonschema:"false = dry run"`
+	PlanID   string `json:"planId,omitempty" jsonschema:"confirm: the dry run's planId"`
 }
 
 type fixResult struct {
@@ -61,6 +62,7 @@ type fixResult struct {
 	Safe   bool   `json:"safe"`
 	DryRun bool   `json:"dryRun"`
 	Plan   string `json:"plan"`
+	PlanID string `json:"planId,omitempty"`
 	Status int    `json:"status,omitempty"`
 }
 
@@ -135,7 +137,7 @@ func registerNeeds(server *mcp.Server, client *kusoclient.Client) {
 		if client.ReadOnly() {
 			return nil, fixResult{}, client.ReadOnlyError("fix")
 		}
-		body := map[string]any{"target": args.Target, "env": args.Env, "host": args.Host, "key": args.Key, "value": args.Value, "size": args.Size, "dryRun": !args.Confirm}
+		body := map[string]any{"target": args.Target, "env": args.Env, "host": args.Host, "key": args.Key, "value": args.Value, "size": args.Size, "dryRun": !args.Confirm, "planId": args.PlanID}
 		path := apiPath("api", "projects", args.Project, "fixes", args.Playbook)
 		var out fixResult
 		var err error
@@ -148,7 +150,7 @@ func registerNeeds(server *mcp.Server, client *kusoclient.Client) {
 			return nil, fixResult{}, fmt.Errorf("fix %s: %w", args.Playbook, err)
 		}
 		if out.DryRun {
-			return textResult("Dry run — nothing changed. It would: " + out.Plan + " Call fix again with confirm=true to run it."), out, nil
+			return textResult("Dry run — nothing changed. It would: " + out.Plan + " Call fix again with confirm=true and planId=" + out.PlanID + " to run it."), out, nil
 		}
 		return textResult("Done: " + out.Plan + " Use `wait` to see it serve."), out, nil
 	})

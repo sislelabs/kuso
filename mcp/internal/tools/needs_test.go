@@ -15,18 +15,18 @@ func TestFix_DryRunWithoutConfirm(t *testing.T) {
 		if calls > 1 {
 			dry = "false"
 		}
-		_, _ = io.WriteString(w, `{"title":"Restart","safe":true,"dryRun":`+dry+`,"plan":"Restart web (production)."}`)
+		_, _ = io.WriteString(w, `{"title":"Restart","safe":true,"dryRun":`+dry+`,"plan":"Restart web (production).","planId":"p1"}`)
 	})
 	text, isErr, err := callText(t, sess, "fix", map[string]any{"playbook": "restart", "project": "shop", "target": "web"})
-	if err != nil || isErr || !strings.Contains(text, "Dry run — nothing changed") {
+	if err != nil || isErr || !strings.Contains(text, "Dry run — nothing changed") || !strings.Contains(text, "planId=p1") {
 		t.Fatalf("without confirm: %q %v %v", text, isErr, err)
 	}
-	text, isErr, err = callText(t, sess, "fix", map[string]any{"playbook": "restart", "project": "shop", "target": "web", "confirm": true})
+	text, isErr, err = callText(t, sess, "fix", map[string]any{"playbook": "restart", "project": "shop", "target": "web", "confirm": true, "planId": "p1"})
 	if err != nil || isErr || !strings.HasPrefix(text, "Done: Restart web") {
 		t.Fatalf("with confirm: %q %v %v", text, isErr, err)
 	}
 	got := reqs()
-	if len(got) != 2 || got[0].Path != "/api/projects/shop/fixes/restart" || !strings.Contains(got[0].Body, `"dryRun":true`) || !strings.Contains(got[1].Body, `"dryRun":false`) {
+	if len(got) != 2 || got[0].Path != "/api/projects/shop/fixes/restart" || !strings.Contains(got[0].Body, `"dryRun":true`) || !strings.Contains(got[1].Body, `"dryRun":false`) || !strings.Contains(got[1].Body, `"planId":"p1"`) {
 		t.Fatalf("requests = %+v", got)
 	}
 }
