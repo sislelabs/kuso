@@ -585,8 +585,10 @@ func (d *Dispatcher) handlePullRequest(ctx context.Context, pr *PullRequestEvent
 		if closedAt.IsZero() {
 			closedAt = pr.UpdatedAt
 		}
-		if closedAt.IsZero() {
-			closedAt = time.Now()
+		// A close stamped in the future would skip every later delivery
+		// for the PR until that time, so it counts as closed now.
+		if now := time.Now(); closedAt.IsZero() || closedAt.After(now) {
+			closedAt = now
 		}
 		d.markPRClosed(ctx, repoFullName, pr.Number, closedAt)
 	case PRActionReopened:

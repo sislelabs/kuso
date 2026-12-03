@@ -261,6 +261,7 @@ func TestPRClose_TombstoneOrdersByGitHubTime(t *testing.T) {
 	// tombstone TTL and the test starts failing a day after it was written.
 	base := time.Now().Add(-time.Hour).UTC().Truncate(time.Minute)
 	at := func(min int) string { return base.Add(time.Duration(min) * time.Minute).Format(time.RFC3339) }
+	later := time.Now().Add(time.Minute).UTC().Format(time.RFC3339)
 	for _, tc := range []struct {
 		name  string
 		steps [][]byte
@@ -275,6 +276,18 @@ func TestPRClose_TombstoneOrdersByGitHubTime(t *testing.T) {
 			prBodyAt(t, "opened", 8, at(0), ""),
 			prBodyAt(t, "closed", 8, at(5), at(5)),
 			prBodyAt(t, "opened", 8, at(10), ""),
+		}, true},
+		// A close stamped in the future must not hold back deliveries sent
+		// after it arrived.
+		{"opened after a future close", [][]byte{
+			prBodyAt(t, "opened", 8, at(0), ""),
+			prBodyAt(t, "closed", 8, "2099-01-01T00:00:00Z", "2099-01-01T00:00:00Z"),
+			prBodyAt(t, "opened", 8, later, ""),
+		}, true},
+		{"synchronize after a future close", [][]byte{
+			prBodyAt(t, "opened", 8, at(0), ""),
+			prBodyAt(t, "closed", 8, "", "2099-01-01T00:00:00Z"),
+			prBodyAt(t, "synchronize", 8, later, ""),
 		}, true},
 		{"untimed opened after close", [][]byte{
 			prBodyAt(t, "opened", 8, "", ""),
