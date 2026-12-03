@@ -19,6 +19,16 @@ export function sourceServiceOf(project: string, service: string, svc: Named | u
   return group === "production" ? service : cloneBaseName(service, group);
 }
 
+// serviceLabel is the name a person reads for a service: its display name,
+// else its short name, and for an env group's copy the name of the service
+// it copies ("web", not "web-staging"); the environment is shown beside it.
+export function serviceLabel(project: string, svc: Named & { spec?: { displayName?: string } }): string {
+  const group = resourceGroup(svc.metadata.labels);
+  const own = svc.spec?.displayName?.trim();
+  if (own) return cloneBaseName(own, group);
+  return sourceServiceOf(project, serviceShortName(project, svc.metadata.name), svc);
+}
+
 // shortNameFromURL reads the short name a URL segment means. URLs written
 // by notifications have carried both "web" and "<project>-web", and a
 // service may itself start with the project's name (the staging clone of

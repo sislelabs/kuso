@@ -6,6 +6,8 @@
 import dagre from "dagre";
 import type { Node, Edge } from "@xyflow/react";
 import { serviceShortName } from "@/lib/utils";
+import { serviceLabel } from "@/lib/env-target";
+import type { KusoService } from "@/types/projects";
 import {
   ADDON_NODE_CHROME,
   COMPACT_SERVICE_NODE_HEIGHT,
@@ -38,10 +40,9 @@ function widthOf(n: Node): number {
   }
   if (n.type !== "service") return NODE_WIDTH;
   if (compactNode(n)) return COMPACT_SERVICE_NODE_WIDTH;
-  const d = n.data as { project?: unknown; service?: { metadata?: { name?: unknown }; spec?: { displayName?: unknown } } };
-  const display = typeof d.service?.spec?.displayName === "string" ? d.service.spec.displayName.trim() : "";
-  const full = typeof d.service?.metadata?.name === "string" ? d.service.metadata.name : "";
-  return serviceNodeWidth(display || serviceShortName(typeof d.project === "string" ? d.project : "", full));
+  const d = n.data as { project?: unknown; service?: KusoService };
+  if (!d.service || typeof d.service.metadata?.name !== "string") return serviceNodeWidth("");
+  return serviceNodeWidth(serviceLabel(typeof d.project === "string" ? d.project : "", d.service));
 }
 
 export function autoLayout(nodes: Node[], edges: Edge[]): Node[] {
