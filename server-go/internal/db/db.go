@@ -158,7 +158,7 @@ func Open(dsn string) (*DB, error) {
 	if dsn == "" {
 		return nil, fmt.Errorf("db: empty DSN (set KUSO_DB_DSN)")
 	}
-	sqldb, err := sql.Open("postgres", withConnectTimeout(withUTCSession(dsn)))
+	sqldb, err := openPool(withConnectTimeout(withUTCSession(dsn)))
 	if err != nil {
 		return nil, fmt.Errorf("db: open: %w", err)
 	}
@@ -233,7 +233,7 @@ func pingWithBackoff(ctx context.Context, ping func(context.Context) error, log 
 	delay := 500 * time.Millisecond
 	for attempt := 1; ; attempt++ {
 		pctx, cancel := context.WithTimeout(ctx, pingTimeout)
-		err := ping(pctx)
+		err := ping(WithProbe(pctx))
 		cancel()
 		if err == nil {
 			if attempt > 1 {

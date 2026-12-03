@@ -2,9 +2,11 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"database/sql/driver"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"syscall"
 
@@ -49,3 +51,50 @@ func IsOutage(err error) bool {
 // knownDown is the fail-fast check: while the watch has the database
 // down, each probe would otherwise sit out the connect timeout.
 func knownDown() bool { return serverstate.DBUnavailable() }
+
+type probeKey struct{}
+
+// WithProbe marks ctx as the database check's own: its dials go out while
+// the database is marked down, which is how the check sees it come back.
+func WithProbe(ctx context.Context) context.Context {
+	return context.WithValue(ctx, probeKey{}, true)
+}
+
+func isProbe(ctx context.Context) bool {
+	v, _ := ctx.Value(probeKey{}).(bool)
+	return v
+}
+
+// outageConnector makes the pool the first to know about an outage. A dial
+// that can't reach Postgres marks it down at once, rather than at the next
+// database check, and while it is down every other dial fails at once:
+// otherwise each waits out connect_timeout holding a pool slot, background
+// loops fill the pool with such dials, and a request queues behind them for
+// minutes with no deadline of its own.
+type outageConnector struct{ driver.Connector }
+
+func (c outageConnector) Connect(ctx context.Context) (driver.Conn, error) {
+	if knownDown() && !isProbe(ctx) {
+		return nil, ErrUnavailable
+	}
+	conn, err := c.Connector.Connect(ctx)
+	switch {
+	case err == nil:
+		serverstate.SetDBUnavailable(false)
+	case ctx.Err() == nil && IsOutage(err):
+		if !serverstate.DBUnavailable() {
+			slog.Default().Warn("control-plane database unreachable", "err", err)
+		}
+		serverstate.SetDBUnavailable(true)
+	}
+	return conn, err
+}
+
+// openPool opens a lib/pq pool whose dials go through outageConnector.
+func openPool(dsn string) (*sql.DB, error) {
+	c, err := pq.NewConnector(dsn)
+	if err != nil {
+		return nil, err
+	}
+	return sql.OpenDB(outageConnector{c}), nil
+}
