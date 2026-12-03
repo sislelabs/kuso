@@ -170,6 +170,22 @@ func TestLogin_UnknownUser(t *testing.T) {
 	}
 }
 
+// A failed user lookup is the server's problem, not a wrong password: during
+// a database outage the team must not be told their passwords are wrong.
+func TestLogin_LookupFailureIsNotWrongPassword(t *testing.T) {
+	r, d, _ := newTestServer(t)
+	seedAdmin(t, d, "pw")
+	if err := d.DB.Close(); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(`{"username":"admin","password":"pw"}`))
+	rr := httptest.NewRecorder()
+	r.ServeHTTP(rr, req)
+	if rr.Code < 500 {
+		t.Fatalf("login with the database gone: %d %s, want a server error", rr.Code, rr.Body)
+	}
+}
+
 func TestLogin_BadRequestBody(t *testing.T) {
 	r, _, _ := newTestServer(t)
 	req := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader("{not-json"))

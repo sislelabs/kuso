@@ -113,6 +113,12 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	if err != nil && strings.Contains(req.Username, "@") {
 		user, err = h.DB.FindUserByEmail(ctx, req.Username)
 	}
+	if err != nil && !errors.Is(err, db.ErrNotFound) {
+		// Not "wrong password": the lookup itself failed, which during a
+		// database outage dbUnavailableMW reports as such.
+		writeErr(w, http.StatusInternalServerError, "couldn't look up the account")
+		return
+	}
 	if !allowAccountLogin(ctx, w, r, req.Username, user) {
 		return
 	}
