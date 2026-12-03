@@ -29,6 +29,7 @@ var logsSearchCmd = &cobra.Command{
 	Short: "Search the persisted log archive (case-insensitive substring)",
 	Args:  cobra.RangeArgs(1, 2),
 	Example: `  kuso logs search myproj api --q OOMKilled --since 1h
+  kuso logs search myproj api -q OOMKilled -q 'connection refused' -q ECONNRESET
   kuso logs search myproj --q 'connection refused' --limit 100
   kuso logs search myproj api --since 2026-05-04T08:00:00Z --until 2026-05-04T09:00:00Z`,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -41,7 +42,6 @@ var logsSearchCmd = &cobra.Command{
 			service = args[1]
 		}
 		params := map[string]string{
-			"q":     logsSearchQ,
 			"env":   logsSearchEnv,
 			"limit": logsSearchLimit,
 		}
@@ -63,13 +63,13 @@ var logsSearchCmd = &cobra.Command{
 		var body []byte
 		var err error
 		if service == "" {
-			r, e := api.SearchProjectLogs(project, params)
+			r, e := api.SearchProjectLogs(project, params, logsSearchQ...)
 			err = e
 			if r != nil {
 				code, body = r.StatusCode(), r.Body()
 			}
 		} else {
-			r, e := api.SearchLogs(project, service, params)
+			r, e := api.SearchLogs(project, service, params, logsSearchQ...)
 			err = e
 			if r != nil {
 				code, body = r.StatusCode(), r.Body()
@@ -80,6 +80,14 @@ var logsSearchCmd = &cobra.Command{
 		}
 		if code >= 300 {
 			return newAPIError(code, string(body))
+		}
+		if len(logsSearchQ) > 1 {
+			var echo struct {
+				Terms []string `json:"terms"`
+			}
+			if json.Unmarshal(body, &echo) == nil && echo.Terms == nil {
+				return fmt.Errorf("this kuso server searches only the first --q; run one search per term, or upgrade the server")
+			}
 		}
 		if logsSearchOutput == "json" {
 			fmt.Println(string(body))
@@ -114,7 +122,7 @@ var logsSearchCmd = &cobra.Command{
 }
 
 var (
-	logsSearchQ     string
+	logsSearchQ     []string
 	logsSearchEnv   string
 	logsSearchLimit string
 	logsSearchSince string
@@ -167,7 +175,7 @@ func parseLookback(s string) (time.Duration, error) {
 
 func init() {
 	logsCmd.AddCommand(logsSearchCmd)
-	logsSearchCmd.Flags().StringVarP(&logsSearchQ, "q", "q", "", "case-insensitive substring to find in log lines (matched literally — no quoting/AND/OR/prefix)")
+	logsSearchCmd.Flags().StringArrayVarP(&logsSearchQ, "q", "q", nil, "case-insensitive substring to find in log lines, matched literally; repeat it to find lines with any of them (up to 10)")
 	logsSearchCmd.Flags().StringVar(&logsSearchEnv, "env", "", "filter by `environment` name (e.g. production, staging, preview-pr-12)")
 	logsSearchCmd.Flags().StringVar(&logsSearchLimit, "limit", "100", "max lines to return (server caps at 500)")
 	logsSearchCmd.Flags().StringVar(&logsSearchSince, "since", "", "lower bound (1h, 7d, 2026-01-01, RFC3339, unix)")

@@ -7,12 +7,27 @@ import "github.com/go-resty/resty/v2"
 // SearchLogs hits the FTS5-backed log search endpoint scoped to one
 // service. Empty `q` returns every line (newest first) in the
 // optional time range.
-func (k *KusoClient) SearchLogs(project, service string, q map[string]string) (*resty.Response, error) {
-	return k.client.Get("/api/projects/" + esc(project) + "/services/" + esc(service) + "/logs/search" + buildLogQuery(q))
+// Each of terms is sent as its own q; the server ORs them.
+func (k *KusoClient) SearchLogs(project, service string, q map[string]string, terms ...string) (*resty.Response, error) {
+	return k.client.Get("/api/projects/" + esc(project) + "/services/" + esc(service) + "/logs/search" + withTerms(buildLogQuery(q), terms))
 }
 
-func (k *KusoClient) SearchProjectLogs(project string, q map[string]string) (*resty.Response, error) {
-	return k.client.Get("/api/projects/" + esc(project) + "/logs/search" + buildLogQuery(q))
+func (k *KusoClient) SearchProjectLogs(project string, q map[string]string, terms ...string) (*resty.Response, error) {
+	return k.client.Get("/api/projects/" + esc(project) + "/logs/search" + withTerms(buildLogQuery(q), terms))
+}
+
+func withTerms(query string, terms []string) string {
+	for _, t := range terms {
+		if t == "" {
+			continue
+		}
+		sep := "&"
+		if query == "" {
+			sep = "?"
+		}
+		query += sep + "q=" + urlEscape(t)
+	}
+	return query
 }
 
 func buildLogQuery(q map[string]string) string {
