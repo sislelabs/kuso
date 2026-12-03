@@ -151,7 +151,7 @@ func (i *Issuer) Middleware(skip ...string) func(http.Handler) http.Handler {
 				// Fail-closed while the database is down: refused all the
 				// same, but a 401 would log every user out of the UI.
 				if serverstate.DBUnavailable() {
-					httperr.WriteDBUnavailable(w)
+					httperr.WriteDBUnavailableNoAccessCopy(w)
 					return
 				}
 				// Also the fail-closed answer when the revocation store is
@@ -162,7 +162,7 @@ func (i *Issuer) Middleware(skip ...string) func(http.Handler) http.Handler {
 			// During an outage the empty permission set a failed lookup
 			// leaves would tell an admin they lack access.
 			if !i.ResolvePermissions(r.Context(), claims) && serverstate.DBUnavailable() {
-				httperr.WriteDBUnavailable(w)
+				httperr.WriteDBUnavailableNoAccessCopy(w)
 				return
 			}
 			if err := CheckTokenScope(r, claims); err != nil {

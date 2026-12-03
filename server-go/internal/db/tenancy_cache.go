@@ -3,10 +3,11 @@
 // "_UserToUserGroup" on every request.
 //
 // Why this exists:
-//   The frontend polls aggressively (canvas 5s, services 10s, builds
-//   3s during a build). Every authorized non-admin request re-runs
-//   the tenancy join. Twenty active project users ≈ 10 SELECTs/sec
-//   on the same index lookup, fighting for a 25-conn pool.
+//
+//	The frontend polls aggressively (canvas 5s, services 10s, builds
+//	3s during a build). Every authorized non-admin request re-runs
+//	the tenancy join. Twenty active project users ≈ 10 SELECTs/sec
+//	on the same index lookup, fighting for a 25-conn pool.
 //
 // Correctness:
 //   - 60s TTL is well below the JWT expiry; tokens themselves are
@@ -41,6 +42,16 @@ const tenancyCacheTTL = 60 * time.Second
 // when eviction was purely process-local). One indexed single-row
 // SELECT per replica per 5s — noise next to the JOIN the cache saves.
 const tenancyRevPollInterval = 5 * time.Second
+
+// tenancyStaleTTL is how long an entry may stand in for the database
+// while it is unreachable. It matches the revocation checker's outage
+// window, so a cached access set never outlives the token check above it.
+const tenancyStaleTTL = 5 * time.Minute
+
+// tenancyCacheMax caps each map. Keys are verified user ids, so this only
+// bounds memory; at the cap, entries past the stale window are dropped and
+// a still-full map stops taking new users.
+const tenancyCacheMax = 10000
 
 type tenancyCacheEntry struct {
 	tenancy  GroupTenancy
@@ -98,13 +109,38 @@ func (c *tenancyCache) get(userID string) (GroupTenancy, bool) {
 	return e.tenancy, true
 }
 
+// getStale returns an entry up to tenancyStaleTTL old, for an outage only.
+// A changed rev still disqualifies it: that edit was read before the outage.
+func (c *tenancyCache) getStale(userID string) (GroupTenancy, bool) {
+	if c == nil || userID == "" {
+		return GroupTenancy{}, false
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	e, ok := c.entries[userID]
+	if !ok || e.rev != c.rev || time.Since(e.storedAt) > tenancyStaleTTL {
+		return GroupTenancy{}, false
+	}
+	return e.tenancy, true
+}
+
 func (c *tenancyCache) put(userID string, t GroupTenancy, rev int64) {
 	if c == nil || userID == "" {
 		return
 	}
 	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, ok := c.entries[userID]; !ok && len(c.entries) >= tenancyCacheMax {
+		for k, e := range c.entries {
+			if time.Since(e.storedAt) > tenancyStaleTTL {
+				delete(c.entries, k)
+			}
+		}
+		if len(c.entries) >= tenancyCacheMax {
+			return
+		}
+	}
 	c.entries[userID] = tenancyCacheEntry{tenancy: t, storedAt: time.Now(), rev: rev}
-	c.mu.Unlock()
 }
 
 func (c *tenancyCache) evict(userID string) {
@@ -141,13 +177,36 @@ func (c *tenancyCache) getPerms(userID string) ([]string, bool) {
 	return e.perms, true
 }
 
+func (c *tenancyCache) getStalePerms(userID string) ([]string, bool) {
+	if c == nil || userID == "" {
+		return nil, false
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	e, ok := c.rolePerms[userID]
+	if !ok || e.rev != c.rev || time.Since(e.storedAt) > tenancyStaleTTL {
+		return nil, false
+	}
+	return e.perms, true
+}
+
 func (c *tenancyCache) putPerms(userID string, perms []string, rev int64) {
 	if c == nil || userID == "" {
 		return
 	}
 	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, ok := c.rolePerms[userID]; !ok && len(c.rolePerms) >= tenancyCacheMax {
+		for k, e := range c.rolePerms {
+			if time.Since(e.storedAt) > tenancyStaleTTL {
+				delete(c.rolePerms, k)
+			}
+		}
+		if len(c.rolePerms) >= tenancyCacheMax {
+			return
+		}
+	}
 	c.rolePerms[userID] = rolePermsEntry{perms: perms, storedAt: time.Now(), rev: rev}
-	c.mu.Unlock()
 }
 
 // revSnapshot returns the rev to stamp a new entry with. Refreshing
@@ -198,6 +257,9 @@ func (c *tenancyCache) bumpLocal(rev int64) {
 // readTenancyRev fetches the shared revision counter. ok=false on any
 // error — the caller keeps its previous rev (60s-TTL fallback).
 func (d *DB) readTenancyRev(ctx context.Context) (int64, bool) {
+	if knownDown() {
+		return 0, false
+	}
 	var rev int64
 	err := d.QueryRowContext(ctx, `SELECT rev FROM "TenancyRev" WHERE id = 1`).Scan(&rev)
 	if err != nil {
@@ -252,8 +314,17 @@ func (d *DB) ListUserTenancyCached(ctx context.Context, userID string) (GroupTen
 			return t, nil
 		}
 	}
-	t, err := d.ListUserTenancy(ctx, userID)
+	var t GroupTenancy
+	err := ErrUnavailable
+	if !knownDown() {
+		t, err = d.ListUserTenancy(ctx, userID)
+	}
 	if err != nil {
+		if IsOutage(err) {
+			if t, ok := d.tenancy.getStale(userID); ok {
+				return t, nil
+			}
+		}
 		return GroupTenancy{}, err
 	}
 	if d.tenancy != nil {
@@ -278,8 +349,17 @@ func (d *DB) UserPermissionsCached(ctx context.Context, userID string) ([]string
 			return p, nil
 		}
 	}
-	p, err := d.UserPermissions(ctx, userID)
+	var p []string
+	err := ErrUnavailable
+	if !knownDown() {
+		p, err = d.UserPermissions(ctx, userID)
+	}
 	if err != nil {
+		if IsOutage(err) {
+			if p, ok := d.tenancy.getStalePerms(userID); ok {
+				return p, nil
+			}
+		}
 		return nil, err
 	}
 	if p == nil {
