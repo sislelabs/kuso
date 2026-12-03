@@ -782,6 +782,10 @@ func (h *AddonsHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	if moveToBin(ctx, w, r, h.Bin, h.Audit, trash.KindAddon, project, addon, purge) {
 		return
 	}
+	// Dropping the data right away is what purging it from the bin is.
+	if purge && !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleAdmin) {
+		return
+	}
 	if err := h.Svc.DeleteWith(ctx, project, addon, addons.DeleteOptions{PurgeData: purge}); err != nil {
 		if errors.Is(err, addons.ErrPurgeIncomplete) && h.Audit != nil {
 			h.Audit.Log(ctx, audit.Entry{User: auditUser(ctx), Severity: "critical", Action: "addon.delete", Pipeline: project, App: addon,
