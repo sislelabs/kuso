@@ -438,8 +438,12 @@ function DeployImageControl({
   const scopable = !!env && groups.length > 1 && groups.includes(group);
   const [scope, setScope] = useState<"env" | "all">("env");
   // Someone with access to this environment alone can't move the others.
-  const canAll = useCanOnProject(project, Perms.Deploy);
+  // Pointing every environment at a new image changes production's config,
+  // which the production rule keeps from editors.
+  const canAll = useCanOnProject(project, Perms.Deploy) && !useProductionGate(project);
   const oneEnv = scopable && (scope === "env" || !canAll);
+  const targetEnv = oneEnv || (!scopable && env) ? group : undefined;
+  const gate = useProductionGate(project, targetEnv);
   const running = oneEnv && env.spec.image?.repository ? env.spec.image : svc?.spec.image;
   const repository = running?.repository ?? "";
   const currentTag = running?.tag || "latest";
@@ -466,7 +470,7 @@ function DeployImageControl({
     if (parsed.error || !parsed.tag) return;
     try {
       const snap = await snapshotRollout(project, service, oneEnv ? group : undefined);
-      await deploy.mutateAsync({ repository: parsed.repository, tag: parsed.tag, force: missing, env: oneEnv || (!scopable && env) ? group : undefined });
+      await deploy.mutateAsync({ repository: parsed.repository, tag: parsed.tag, force: missing, env: targetEnv });
       trackRollout(snap, { label: `${service} on ${parsed.tag}`, qc, startedText: `Deploying ${parsed.repository}:${parsed.tag}` });
       setOpen(false);
     } catch (e) {
@@ -492,7 +496,9 @@ function DeployImageControl({
         explain={
           !canWrite
             ? NO_ACCESS
-            : label
+            : gate
+              ? gate
+              : label
               ? "The current image can't be pulled. Roll out a tag or image that exists."
               : "Roll out another tag of this image. No build runs."
         }
@@ -502,7 +508,7 @@ function DeployImageControl({
             <Button
               size="sm"
               variant={secondary ? "secondary" : undefined}
-              disabled={!canWrite || deploy.isPending}
+              disabled={!canWrite || !!gate || deploy.isPending}
               className="h-7 px-2.5 text-xs"
             >
               <Package className="h-3 w-3" />
