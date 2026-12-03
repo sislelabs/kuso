@@ -230,7 +230,8 @@ func (h *TerminalWSHandler) pickExecPod(w http.ResponseWriter, r *http.Request, 
 	}
 	podList, err := h.Svc.ListPods(rctx, project, podSvc, podEnv)
 	if err != nil || podList == nil || len(podList.Pods) == 0 {
-		writeErr(w, http.StatusServiceUnavailable, "no running pods for this service in that environment")
+		status, msg := h.noPodsReason(rctx, project, service, env, scoped)
+		writeErr(w, status, msg)
 		return execPod{}, false
 	}
 	pod := pickPod(podList.Pods, podName)
@@ -401,4 +402,25 @@ func refuseProductionData(ctx context.Context, k *kube.Client, homeNS, project s
 		return fmt.Errorf("%w: environment %s uses production's %s, which this access may not reach", auth.ErrScope, e.Labels[kube.LabelEnv], strings.Join(hits, ", "))
 	}
 	return nil
+}
+
+// noPodsReason tells apart the three reasons an exec finds no pod: the
+// service or environment doesn't exist, it is asleep, or it has no ready pod.
+func (h *TerminalWSHandler) noPodsReason(ctx context.Context, project, service, env string, e *kube.KusoEnvironment) (int, string) {
+	if env == "" {
+		env = "production"
+	}
+	if e == nil && h.Kube != nil {
+		if ns := projectNamespace(ctx, h.Kube, h.Namespace, project); ns != "" {
+			var err error
+			e, err = h.Kube.ResolveServiceEnv(ctx, ns, project, service, env)
+			if errors.Is(err, kube.ErrEnvNotFound) {
+				return http.StatusNotFound, fmt.Sprintf("%s has no service %q with an environment %q: see kuso get services %s", project, service, env, project)
+			}
+		}
+	}
+	if e != nil && (e.Spec.AutoSleep || (e.Spec.Sleep != nil && e.Spec.Sleep.Enabled)) {
+		return http.StatusServiceUnavailable, fmt.Sprintf("%s (%s) has no running pod, likely asleep: wake it with kuso project service wake %s %s --env %s, then retry", service, env, project, service, env)
+	}
+	return http.StatusServiceUnavailable, fmt.Sprintf("no running pods for %s in %s: see kuso service pods %s %s --env %s", service, env, project, service, env)
 }
