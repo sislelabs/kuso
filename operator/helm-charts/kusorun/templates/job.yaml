@@ -17,10 +17,10 @@ spec:
   activeDeadlineSeconds: {{ .Values.timeoutSeconds }}
   {{- end }}
   # The kuso runs poller treats the Job's terminal state as the
-  # source of truth for the run's outcome. Once it's done we set
-  # ttlSecondsAfterFinished so the Job (+ pod) is garbage-collected
-  # without operator intervention. The KusoRun CR itself stays for
-  # audit trail.
+  # source of truth for the run's outcome. ttlSecondsAfterFinished
+  # garbage-collects the Job and its pod 24h after it finishes, and the
+  # pod's log goes with it: run output is not kept anywhere else. The
+  # KusoRun CR stays, with the outcome but not the output.
   # Only the poller flips .Values.done. If the Job is reaped before it
   # does (kuso-server down), helm-operator's reconcile recreates the Job
   # and re-runs the command, so the TTL must outlast any plausible
