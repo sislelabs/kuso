@@ -32,7 +32,13 @@ export function FixButton({
 
   const run = async (dryRun: boolean) => {
     try {
-      const res = await fix.mutateAsync({ playbook, target, value: needsValue ? value : undefined, dryRun });
+      const res = await fix.mutateAsync({
+        playbook,
+        target,
+        value: needsValue ? value : undefined,
+        dryRun,
+        planId: dryRun ? undefined : plan?.planId,
+      });
       if (dryRun) {
         setPlan(res);
         return;

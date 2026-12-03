@@ -80,6 +80,7 @@ export interface FixRequest {
   target: FixTarget;
   value?: string;
   dryRun: boolean;
+  planId?: string;
 }
 
 export interface FixResult {
@@ -89,17 +90,18 @@ export interface FixResult {
   safe: boolean;
   dryRun: boolean;
   plan: string;
+  planId: string;
   call: { method: string; path: string };
   status?: number;
   cli: string;
   mcp: string;
 }
 
-export async function runFix({ playbook, target, value, dryRun }: FixRequest): Promise<FixResult> {
+export async function runFix({ playbook, target, value, dryRun, planId }: FixRequest): Promise<FixResult> {
   const { project, ...rest } = target;
   return api<FixResult>(`/api/projects/${encodeURIComponent(project)}/fixes/${encodeURIComponent(playbook)}`, {
     method: "POST",
-    body: { ...rest, value, dryRun },
+    body: { ...rest, value, dryRun, planId },
   });
 }
 
