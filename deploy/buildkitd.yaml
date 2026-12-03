@@ -176,6 +176,8 @@ spec:
             requests:
               cpu: 200m
               memory: 512Mi
+            # install.sh rewrites this line to 55% of the build nodes'
+            # allocatable memory when that is less (buildkitd_mem_limit).
             limits:
               cpu: "4"
               memory: 6Gi

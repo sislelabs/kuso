@@ -102,3 +102,38 @@ func TestInstallerAdminPasswordRerun(t *testing.T) {
 		t.Errorf("lost Secret: calls %q\n%s", calls, out)
 	}
 }
+
+// L-3: a 6Gi buildkitd limit on a 4 GB host never fires before the host
+// OOM-kills something else.
+func TestBuildkitdMemLimit(t *testing.T) {
+	fn := shellFunc(t, "install.sh", "buildkitd_mem_limit")
+	for _, c := range []struct{ in, want string }{
+		{"3880200Ki", "2084Mi"},            // 4 GB VPS
+		{"7895000Ki\n3880200Ki", "2084Mi"}, // smallest build node wins
+		{"16Gi", "6Gi"},
+		{"11170Mi", "6143Mi"},
+		{"11200Mi", "6Gi"},
+		{"1Gi", "1024Mi"},
+		{"", "6Gi"},
+	} {
+		out, err := sh(t, fn+"\nprintf '%s\\n' '"+c.in+"' | buildkitd_mem_limit")
+		if err != nil || strings.TrimSpace(out) != c.want {
+			t.Errorf("%q: %q %v, want %s", c.in, out, err, c.want)
+		}
+	}
+}
+
+// install.sh's sed rewrites this exact line; reformatting it would ship
+// the 6Gi limit to every host again.
+func TestBuildkitdMemLimitLineIsRewritable(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "deploy", "buildkitd.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(raw), "\n              memory: 6Gi\n"); n != 1 {
+		t.Errorf("deploy/buildkitd.yaml has %d '              memory: 6Gi' lines, install.sh's sed needs exactly 1", n)
+	}
+	if !strings.Contains(section(t, "install.sh", "# -------- 8a2. buildkitd", "\n# -------- "), `s/^              memory: 6Gi\$/`) {
+		t.Error("install.sh no longer rewrites the buildkitd memory limit")
+	}
+}

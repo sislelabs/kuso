@@ -613,6 +613,33 @@ pg_instances() {
   echo "$want"
 }
 
+# buildkitd_mem_limit reads the allocatable memory of the build nodes, one
+# quantity per line, and prints the buildkitd memory limit: 55% of the
+# smallest, between 1Gi and 6Gi. A limit above what the host can give
+# never fires: the host OOM-kills something else first. No input keeps 6Gi.
+buildkitd_mem_limit() {
+  awk '
+    function mib(v,  n, u) {
+      n = v + 0; u = v; sub(/^[0-9.]+/, "", u)
+      if (u == "Ki") return n / 1024
+      if (u == "Mi") return n
+      if (u == "Gi") return n * 1024
+      if (u == "Ti") return n * 1048576
+      if (u == "k") return n * 1000 / 1048576
+      if (u == "M") return n * 1e6 / 1048576
+      if (u == "G") return n * 1e9 / 1048576
+      return n / 1048576
+    }
+    $1 ~ /^[0-9]/ { m = mib($1); if (min == "" || m < min) min = m }
+    END {
+      if (min == "") { print "6Gi"; exit }
+      l = int(min * 55 / 100)
+      if (l >= 6144) { print "6Gi"; exit }
+      if (l < 1024) l = 1024
+      printf "%dMi\n", l
+    }'
+}
+
 ensure_registry_hosts_entry() {
   local ip="$1"
   if ! grep -q '\bkuso-registry\.kuso\.svc\.cluster\.local\b' /etc/hosts 2>/dev/null; then
@@ -995,7 +1022,20 @@ fi
 if [[ -z "$(kubectl get nodes -l '!node-role.kubernetes.io/control-plane' -o name 2>/dev/null)" ]]; then
   kubectl label nodes -l node-role.kubernetes.io/control-plane kuso.sislelabs.com/build-daemon=on --overwrite >/dev/null
 fi
-kuso_manifest "deploy/buildkitd.yaml" | kubectl apply -f - >/dev/null
+# Sized from the nodes the daemon runs on today; a node added later gets
+# the same limit.
+BUILDKITD_MEM_LIMIT="$(
+  {
+    kubectl get nodes -l '!node-role.kubernetes.io/control-plane,kuso.sislelabs.com/build-daemon!=off' \
+      -o jsonpath='{range .items[*]}{.status.allocatable.memory}{"\n"}{end}' 2>/dev/null || true
+    kubectl get nodes -l 'kuso.sislelabs.com/build-daemon=on' \
+      -o jsonpath='{range .items[*]}{.status.allocatable.memory}{"\n"}{end}' 2>/dev/null || true
+  } | buildkitd_mem_limit
+)" || BUILDKITD_MEM_LIMIT=6Gi
+log "buildkitd memory limit: ${BUILDKITD_MEM_LIMIT}"
+kuso_manifest "deploy/buildkitd.yaml" \
+  | sed "s/^              memory: 6Gi\$/              memory: ${BUILDKITD_MEM_LIMIT}/" \
+  | kubectl apply -f - >/dev/null
 if [[ "$BK_TLS_MINT" != "1" ]]; then
   kubectl -n kuso rollout status daemonset/kuso-buildkitd --timeout=180s \
     || warn "kuso-buildkitd not yet ready"
