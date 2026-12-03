@@ -1195,6 +1195,11 @@ func main() {
 					}
 				})
 			}
+			// Control-plane DB outages, reported once it is back. Not in the
+			// liveness registry: it beats on no fixed tick.
+			goSafe(logger, "db-outage-report", func() {
+				httpsrv.ReportDBOutages(workCtx, notifyDisp.EmitDurable, 5*time.Second)
+			})
 			// Variables Secrets deleted outside kuso: put back, and say so.
 			// Not in the liveness registry: it beats on no fixed tick.
 			goSafe(logger, "secretguard", func() {
