@@ -44,6 +44,9 @@
 #   KUSO_ADMIN_PASSWORD         override the auto-generated admin password
 #                               (on a re-run, changes the account's password)
 #   KUSO_SKIP_K3S=1             assume k3s + traefik already installed
+#   KUSO_PLATFORM_REPLICAS      replicas of traefik, the activator and the
+#                               control-plane pooler (default: 1 on a
+#                               single node, 2 otherwise)
 #   KUSO_K3S_VERSION            pin the k3s release (e.g. v1.35.4+k3s1);
 #                               default: v1.36.6+k3s1 (bump deliberately)
 #   KUSO_INSECURE_SECRETS=1     reuse the well-known dev secrets (kind/dev only)
@@ -110,7 +113,8 @@ Usage:
     | sudo bash -s -- --domain kuso.example.com --email you@example.com
 
 Prerequisites:
-  - a fresh root-capable Ubuntu/Debian host
+  - a fresh root-capable Ubuntu/Debian host, at least 2 vCPU and 4 GB RAM
+    (that runs kuso plus a small app, its database and one build at a time)
   - DNS: <domain> (and a *.<domain> wildcard for previews) → this host's public IP
   - inbound TCP 80 + 443 open (ACME http-01 + traefik); 6443 if you add nodes
 
@@ -130,6 +134,9 @@ Flags / env:
   KUSO_BLOCK_NODE_IPS=on|off             keep app pods and builds off the nodes'
                                          public IPs (default on for fresh installs)
   KUSO_SKIP_K3S=1                        assume k3s + traefik already installed
+  KUSO_PLATFORM_REPLICAS=1|2             replicas of traefik, the activator and the
+                                         control-plane pooler (default 1 on a
+                                         single node, 2 with more nodes)
   KUSO_K3S_VERSION                       pin the k3s release (default: v1.36.6+k3s1)
   KUSO_TCP_PROXY_PORTS                   traefik entrypoint pool for addon
                                          public-TCP endpoints (default
@@ -393,6 +400,19 @@ fail, but you'll be on your own for diagnosis)."
   fi
 fi
 
+# -------- 0b. host size --------
+# 2 vCPU / 4 GB is the smallest host kuso is sized for: the platform
+# reserves about 1.4 cores and 2.2 GiB of it, which leaves room for a small
+# app, its database and one build. A 4 GB VPS reports ~3.8 GiB, hence 3500.
+MIN_CPUS=2
+MIN_MEM_MIB=3500
+host_cpus="$(nproc 2>/dev/null || echo 0)"
+host_mem_mib="$(awk '/^MemTotal:/ { printf "%d", $2 / 1024 }' /proc/meminfo 2>/dev/null || echo 0)"
+if (( host_cpus < MIN_CPUS || host_mem_mib < MIN_MEM_MIB )); then
+  warn "this host has ${host_cpus} vCPU / ${host_mem_mib} MiB; kuso needs at least ${MIN_CPUS} vCPU / 4 GB."
+  warn "The install continues, but apps and builds may stay Pending for lack of room."
+fi
+
 # -------- 1. k3s --------
 if [[ "${KUSO_SKIP_K3S:-0}" != "1" ]] && ! command -v k3s >/dev/null 2>&1; then
   log "installing k3s (single-node, traefik disabled — we install our own)"
@@ -618,6 +638,18 @@ until kubectl get nodes 2>/dev/null | grep -q ' Ready '; do
 done
 log "k3s ready"
 
+# Extra replicas of traefik, the activator and the pooler only help when
+# they can run on another node. On a single node they guard against
+# nothing and still reserve CPU and memory, so one node gets one of each.
+# A node added later doesn't change this; scale them by hand then.
+KUSO_NODE_COUNT="$(kubectl get nodes --no-headers 2>/dev/null | wc -l | tr -d ' ' || true)"
+if (( ${KUSO_NODE_COUNT:-0} > 1 )); then
+  PLATFORM_REPLICAS="${KUSO_PLATFORM_REPLICAS:-2}"
+else
+  PLATFORM_REPLICAS="${KUSO_PLATFORM_REPLICAS:-1}"
+fi
+[[ "$PLATFORM_REPLICAS" =~ ^[1-9]$ ]] || die "KUSO_PLATFORM_REPLICAS must be 1-9, got '${PLATFORM_REPLICAS}'"
+
 # -------- 3. helm --------
 # Pinned + checksum-verified, deliberately NOT the upstream
 # `get-helm-3 | bash` one-liner.
@@ -721,25 +753,30 @@ elif [[ -n "$KUSO_TCP_PROXY_PORTS" && "$KUSO_TCP_PROXY_PORTS" != "0" ]]; then
 fi
 
 # Traefik carries every public route (all projects, the kuso UI/API and
-# addon public-TCP), so it runs 2 replicas, spread across nodes when there
-# is more than one, behind a PDB: a node drain (pkg-update reboot) or one
-# crashed pod no longer takes down all ingress. On a single node both
-# replicas share it; the anti-affinity is only preferred.
+# addon public-TCP), so on more than one node it runs 2 replicas spread
+# across nodes behind a PDB: a node drain (pkg-update reboot) or one
+# crashed pod no longer takes down all ingress. A single node runs one
+# replica and no PDB, which would only block draining that node.
 TRAEFIK_AFFINITY='{"podAntiAffinity":{"preferredDuringSchedulingIgnoredDuringExecution":[{"weight":100,"podAffinityTerm":{"topologyKey":"kubernetes.io/hostname","labelSelector":{"matchLabels":{"app.kubernetes.io/name":"traefik"}}}}]}}'
 # Resources: guaranteed CPU and memory, a memory limit sized for several
 # thousand open connections per replica, and no CPU limit (a throttled
-# proxy queues requests for every host). kuso-server's platformharden
-# keeps these as floors and adds GOMEMLIMIT and the kuso-platform
-# priority class on first boot.
+# proxy queues requests for every host). The CPU request is what an idle
+# proxy needs with headroom, not a burst reservation. kuso-server's
+# platformharden keeps these as floors and adds GOMEMLIMIT and the
+# kuso-platform priority class on first boot.
 TRAEFIK_HA_ARGS=(
-  --set deployment.replicas=2
-  --set resources.requests.cpu=250m
+  --set deployment.replicas="${PLATFORM_REPLICAS}"
+  --set resources.requests.cpu=100m
   --set resources.requests.memory=256Mi
   --set resources.limits.memory=1Gi
-  --set podDisruptionBudget.enabled=true
-  --set podDisruptionBudget.minAvailable=1
-  --set-json "affinity=${TRAEFIK_AFFINITY}"
 )
+if (( PLATFORM_REPLICAS > 1 )); then
+  TRAEFIK_HA_ARGS+=(
+    --set podDisruptionBudget.enabled=true
+    --set podDisruptionBudget.minAvailable=1
+    --set-json "affinity=${TRAEFIK_AFFINITY}"
+  )
+fi
 # Request log (docs/REQUEST_LOG.md): kuso-server reads traefik's access log
 # off its pods. Opt-in, because on a busy proxy every line is CPU and disk.
 # Query strings, headers and client addresses are never written.
@@ -806,7 +843,7 @@ else
     warn "  helm upgrade traefik traefik/traefik -n traefik --reuse-values --version <installed chart version> ${TRAEFIK_ACCESS_LOG_ARGS[*]}"
   fi
   traefik_replicas="$(kubectl get deploy -n traefik traefik -o jsonpath='{.spec.replicas}' 2>/dev/null || true)"
-  if [[ "$traefik_replicas" == "1" ]]; then
+  if [[ "$traefik_replicas" == "1" ]] && (( PLATFORM_REPLICAS > 1 )); then
     warn "traefik runs a single replica with no PDB: one pod crash or node drain takes down all ingress."
     warn "To make it highly available (rolls traefik once):"
     warn "  helm upgrade traefik traefik/traefik -n traefik --reuse-values --set deployment.replicas=2 --set podDisruptionBudget.enabled=true --set podDisruptionBudget.minAvailable=1 --set-json 'affinity=${TRAEFIK_AFFINITY}'"
@@ -1122,7 +1159,7 @@ else
   #
   # A cluster that already runs more keeps its size on a re-run, whatever
   # the flag says now: applying 1 would drop its standbys.
-  PG_MANIFEST=$(kuso_manifest "deploy/postgres.yaml")
+  PG_MANIFEST=$(kuso_manifest "deploy/postgres.yaml" | sed "s/^  replicas: 2\$/  replicas: ${PLATFORM_REPLICAS}/")
   PG_INSTANCES=$(pg_instances "$(kubectl -n kuso get clusters.postgresql.cnpg.io kuso-postgres -o jsonpath='{.spec.instances}' 2>/dev/null || true)" "${KUSO_POSTGRES_HA:-0}")
   if [[ "$PG_INSTANCES" -gt 1 ]]; then
     log "kuso-postgres Cluster: ${PG_INSTANCES} instances (primary + standbys)"
@@ -1655,6 +1692,7 @@ fi
 # Best-effort: a cluster without scale-to-zero users still works, the
 # activator just sits idle. Same image-tag rewrite as the server.
 kuso_manifest "deploy/kuso-activator.yaml" \
+  | sed "s/^  replicas: 2\$/  replicas: ${PLATFORM_REPLICAS}/" \
   | sed -E "s|kuso-server-go:v[0-9]+\\.[0-9]+\\.[0-9]+([-A-Za-z0-9.]*)?|kuso-server-go:${KUSO_SERVER_IMAGE_REF}|g" \
   | kubectl apply -f - >/dev/null 2>&1 || warn "kuso-activator apply failed (scale-to-zero wake won't work until fixed)"
 
@@ -1908,6 +1946,42 @@ EOF
   fi
 fi
 
+# --- room left for apps: allocatable minus what running pods request ---
+# Prints "<alloc cpu m> <alloc MiB> <requested cpu m> <requested MiB>".
+cluster_headroom() {
+  {
+    kubectl get nodes -o jsonpath='{range .items[*]}A|{.status.allocatable.cpu}|{.status.allocatable.memory}{"\n"}{end}'
+    kubectl get pods -A --field-selector=status.phase!=Succeeded,status.phase!=Failed \
+      -o jsonpath='{range .items[*]}{range .spec.containers[*]}R|{.resources.requests.cpu}|{.resources.requests.memory}{"\n"}{end}{end}'
+  } 2>/dev/null | awk -F'|' '
+    function cpu(v) { if (v == "") return 0; if (v ~ /m$/) return substr(v, 1, length(v) - 1) + 0; return v * 1000 }
+    function mib(v,  n, u) {
+      if (v == "") return 0
+      n = v + 0; u = v; sub(/^[0-9.]+/, "", u)
+      if (u == "Ki") return n / 1024
+      if (u == "Mi") return n
+      if (u == "Gi") return n * 1024
+      if (u == "Ti") return n * 1048576
+      if (u == "k") return n * 1000 / 1048576
+      if (u == "M") return n * 1e6 / 1048576
+      if (u == "G") return n * 1e9 / 1048576
+      return n / 1048576
+    }
+    $1 == "A" { ac += cpu($2); am += mib($3) }
+    $1 == "R" { rc += cpu($2); rm += mib($3) }
+    END { printf "%d %d %d %d\n", ac, am, rc, rm }'
+}
+ROOM_LINE=""
+if read -r alloc_cpu alloc_mib req_cpu req_mib < <(cluster_headroom) && (( alloc_cpu > 0 )); then
+  free_cpu=$(( alloc_cpu - req_cpu ))
+  free_mib=$(( alloc_mib - req_mib ))
+  ROOM_LINE="  Room for apps: ${free_cpu}m CPU / ${free_mib} MiB (pods request ${req_cpu}m / ${req_mib} MiB of ${alloc_cpu}m / ${alloc_mib} MiB)"
+  # A small app (100m / 256Mi), its database (same) and a build (50m / 64Mi).
+  if (( free_cpu < 250 || free_mib < 576 )); then
+    warn "only ${free_cpu}m CPU / ${free_mib} MiB is left for apps; a small app with a database and a build may not fit. Use a bigger host or add a node."
+  fi
+fi
+
 # --- final at-a-glance summary of what got provisioned + how to verify ---
 if kubectl get secret -n kuso kuso-github-app >/dev/null 2>&1; then
   GH_LINE="    ✓ GitHub App — configured"
@@ -1925,6 +1999,7 @@ cat <<EOF
   kuso is installed
 ────────────────────────────────────────────────────────────────────
   Dashboard:   https://${KUSO_DOMAIN}/        (admin / ${PW_DISPLAY})
+${ROOM_LINE}
 
   Provisioned:
     ✓ k3s + traefik + cert-manager

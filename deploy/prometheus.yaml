@@ -198,8 +198,10 @@ spec:
             # Dockerfile RUN steps in the buildkitd pod.
           ports:
             - { containerPort: 9090, name: http }
+          # ~1k series uses ~90Mi and ~3m CPU at rest; the limit leaves
+          # room for the head block to grow with more scraped pods.
           resources:
-            requests: { cpu: 50m, memory: 256Mi }
+            requests: { cpu: 20m, memory: 96Mi }
             limits:   { cpu: 500m, memory: 1Gi }
           volumeMounts:
             - { name: config, mountPath: /etc/prometheus }

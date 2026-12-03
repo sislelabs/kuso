@@ -383,12 +383,13 @@ metadata:
   name: kuso-pgbouncer
   namespace: kuso
 spec:
-  # minAvailable=1 keeps at least one pooler reachable during voluntary
-  # disruptions (node drain, autoscaler-down, the k3s upgrade
+  # maxUnavailable=1 keeps one of the two poolers reachable during
+  # voluntary disruptions (node drain, autoscaler-down, the k3s upgrade
   # controller). Paired with replicas=2 and the anti-affinity below,
   # a node drain rolls one pooler at a time without taking the whole
-  # DB path down.
-  minAvailable: 1
+  # DB path down. Not minAvailable=1: a single-node install runs one
+  # pooler, and that would make its only node undrainable.
+  maxUnavailable: 1
   selector:
     matchLabels: { app.kubernetes.io/name: kuso-pgbouncer }
 ---
@@ -404,7 +405,8 @@ spec:
   # a single-replica pooler is a SPOF in front of CNPG's 3-replica
   # HA. Anti-affinity below spreads the pair across nodes when
   # possible. v0.12 shipped this single-replica which was a real
-  # availability regression; v0.13 corrects it.
+  # availability regression; v0.13 corrects it. install.sh runs one
+  # on a single-node cluster, where both would share the node.
   replicas: 2
   strategy:
     type: RollingUpdate
