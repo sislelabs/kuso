@@ -76,11 +76,11 @@ var scopedRoutes = map[string]Access{
 	// The token replaces itself with one of the same scope.
 	"POST /api/tokens/self/renew": AccessRead,
 	// Only the changes of a session the token made itself. Each undo
-	// step is a revert through the router with the same token, checked
-	// against this table again.
+	// step is a revision revert through the router with the same token,
+	// checked against this table again, and a revert needs full access.
 	"GET /api/sessions":                 AccessRead,
 	"GET /api/sessions/{session}":       AccessRead,
-	"POST /api/sessions/{session}/undo": AccessRead,
+	"POST /api/sessions/{session}/undo": AccessFull,
 
 	"GET /ws/projects/{project}/services/{service}/logs":     AccessRead,
 	"GET /ws/projects/{project}/services/{service}/terminal": AccessFull,

@@ -97,9 +97,15 @@ var readMutations = []string{
 	"POST /mcp",
 	"POST /api/tokens/self/renew",
 	"POST /api/projects/{project}/fixes/{playbook}",
-	"POST /api/sessions/{session}/undo",
 	"POST /api/needs/{id}/dismiss",
 	"DELETE /api/needs/{id}/dismiss",
+}
+
+// redispatchMutations need more than read access but change nothing
+// themselves: each step is its own request through the router, checked
+// against both tables again.
+var redispatchMutations = []string{
+	"POST /api/sessions/{session}/undo",
 }
 
 // globalRoutes name no project. The list ones filter their answer.
