@@ -73,6 +73,48 @@ func TestNeedsWorkloads_OutageVersusStuckRollout(t *testing.T) {
 	}
 }
 
+func TestNeedsWorkloads_NoNodeHasRoom(t *testing.T) {
+	stuck := metav1.NewTime(time.Now().Add(-15 * time.Minute))
+	pending := func(name, instance string) *corev1.Pod {
+		p := needsPod(name, instance, "", false)
+		p.Status.ContainerStatuses = nil
+		p.Status.Phase = corev1.PodPending
+		p.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodScheduled, Status: corev1.ConditionFalse, Reason: corev1.PodReasonUnschedulable,
+			Message: "0/3 nodes are available: 3 Insufficient memory. preemption: 0/3 nodes are available: 3 No preemption victims found for incoming pod.", LastTransitionTime: stuck}}
+		return p
+	}
+	pg := pending("pg-0", "shop-pg")
+	pg.Labels["kuso.sislelabs.com/addon"] = "shop-pg"
+	cs := fake.NewSimpleClientset(pending("web-new", "shop-web-production"), needsPod("web-old", "shop-web-production", "", true), pg)
+	h := &ProjectsHandler{Kube: &kube.Client{Clientset: cs}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	three := 3
+	envs := map[string]needsEnv{"kuso/shop-web-production": {project: "shop", service: "web", env: "production", spec: &kube.KusoEnvironmentSpec{ReplicaCount: &three}}}
+	items, err := h.needsWorkloads(t.Context(), envs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]needs.Item{}
+	for _, it := range items {
+		byID[it.ID] = it
+	}
+	web := byID["rollout-failing:shop:web:production"]
+	if web.Cause != "No node has room: 3 Insufficient memory" {
+		t.Fatalf("cause = %q", web.Cause)
+	}
+	if len(web.Fixes) < 2 || web.Fixes[0].CLI != "kuso project service set shop web --size small" || web.Fixes[1].CLI != "kuso project service set shop web --replicas 2" {
+		t.Fatalf("fixes = %+v", web.Fixes)
+	}
+	for _, f := range web.Fixes {
+		if f.Playbook == playbooks.Restart || f.Playbook == playbooks.Rollback {
+			t.Fatalf("restarting can't make room: %+v", web.Fixes)
+		}
+	}
+	pgItem := byID["crashing:shop:addon:pg"]
+	if pgItem.Severity != needs.Critical || pgItem.Fixes[0].CLI != "kuso project addon update shop pg --size small" {
+		t.Fatalf("addon = %+v", pgItem)
+	}
+}
+
 func TestPreviousGoodBuild(t *testing.T) {
 	builds := []fixBuild{
 		{ID: "b4", Status: "failed", Branch: "main"},
