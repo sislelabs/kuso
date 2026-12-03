@@ -68,8 +68,8 @@ func (d *apiDoc) UnmarshalJSON(b []byte) error {
 }
 
 // index answers GET /api/openapi.json: the whole document is far over the
-// result budget, so it is one line per operation, filtered by search, or
-// the full entry of the operation named.
+// result budget, so it is one line per operation call_api can send,
+// filtered by search, or the full entry of the operation named.
 func (d *apiDoc) index(search, operation string) *mcp.CallToolResult {
 	if method, tmpl, ok := strings.Cut(strings.TrimSpace(operation), " "); ok {
 		op, ok := d.Paths[tmpl][strings.ToLower(method)]
@@ -83,7 +83,7 @@ func (d *apiDoc) index(search, operation string) *mcp.CallToolResult {
 	for _, tmpl := range slices.Sorted(maps.Keys(d.Paths)) {
 		for _, m := range slices.Sorted(maps.Keys(d.Paths[tmpl])) {
 			op := d.Paths[tmpl][m]
-			if search != "" && !strings.Contains(strings.ToLower(tmpl+" "+op.Summary), search) {
+			if search != "" && !strings.Contains(strings.ToLower(tmpl+" "+op.Summary), search) || apiPathRefused(tmpl, op) != "" {
 				continue
 			}
 			ln := strings.ToUpper(m) + " " + tmpl + "  " + op.Summary + "  [token: " + fallback(op.ScopedToken, "public")

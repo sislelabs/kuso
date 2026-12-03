@@ -144,6 +144,11 @@ func TestCallAPI(t *testing.T) {
 	if !strings.Contains(text, "PATCH /api/projects/{project}/addons/{addon}  Update addons") || strings.Contains(text, "env-groups") {
 		t.Errorf("search: %s", text)
 	}
+	// What call_api refuses to send isn't offered.
+	text, _ = call(map[string]any{"method": "GET", "path": "/api/openapi.json"})
+	if strings.Contains(text, "/ws/") || strings.Contains(text, "/webui/") || !strings.Contains(text, "/addons/{addon}/logs") {
+		t.Errorf("index lists operations call_api can't send: %s", text)
+	}
 	text, _ = call(map[string]any{"method": "GET", "path": "/api/openapi.json", "query": map[string]string{"operation": "PATCH /api/projects/{project}/addons/{addon}"}})
 	if !strings.Contains(text, `"size"`) {
 		t.Errorf("operation: %s", text)

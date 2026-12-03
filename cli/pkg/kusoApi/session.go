@@ -1,6 +1,8 @@
 package kusoApi
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -18,7 +20,7 @@ import (
 // while each command runs in a fresh shell: the agent's own conversation id
 // when it exports one (Claude Code's CLAUDE_CODE_SESSION_ID), else the
 // agent's process id (CLAUDE_PID, or the parent of the CLI's shell), else
-// the day.
+// the day and a random part.
 func SessionFromEnv(getenv func(string) string, cwd string) string {
 	switch s := strings.TrimSpace(getenv("KUSO_SESSION")); s {
 	case "none":
@@ -42,10 +44,14 @@ func SessionFromEnv(getenv func(string) string, cwd string) string {
 		conv = getenv("CLAUDE_PID")
 	}
 	if conv == "" {
-		if pp := os.Getppid(); pp > 1 {
+		if pp := getppid(); pp > 1 {
 			conv = "p" + strconv.Itoa(pp)
 		} else {
-			conv = time.Now().UTC().Format("20060102")
+			// Nothing ties this command to the others of its conversation,
+			// and the day alone is the same label for everyone on it.
+			b := make([]byte, 3)
+			_, _ = rand.Read(b)
+			conv = time.Now().UTC().Format("20060102") + "-" + hex.EncodeToString(b)
 		}
 	}
 	id := labelPart(repoName(cwd)) + "." + labelPart(conv)
@@ -54,6 +60,8 @@ func SessionFromEnv(getenv func(string) string, cwd string) string {
 	}
 	return agent + ":" + strings.TrimLeft(id, ".")
 }
+
+var getppid = os.Getppid
 
 // detectAgent names the coding agent running the CLI, "" for a person.
 func detectAgent(getenv func(string) string) string {
