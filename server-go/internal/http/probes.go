@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"kuso/server/internal/db"
 	"kuso/server/internal/serverstate"
 	"kuso/server/internal/version"
 )
@@ -188,10 +189,11 @@ func readyzDB(d Deps, budget time.Duration) string {
 }
 
 func pingDB(ctx context.Context, d Deps) string {
-	err := d.DB.PingContext(ctx)
+	err := d.DB.PingContext(db.WithProbe(ctx))
 	switch {
-	case err != nil && poolSaturated(d.DB.DB.Stats()):
-		serverstate.SetDBUnavailable(false)
+	case err != nil && poolSaturated(d.DB.DB.Stats()) && !serverstate.DBUnavailable():
+		// A full pool says nothing about reachability: during an outage it
+		// is full of dials timing out, so it keeps a down database down.
 		return "busy"
 	case err != nil:
 		// Generic word: readyz is on the public router and raw Postgres
