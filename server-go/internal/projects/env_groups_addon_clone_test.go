@@ -128,3 +128,26 @@ func TestCreateEnvGroup_RejectsOverlongDerivedNames(t *testing.T) {
 		t.Fatal("service clone created before the name check")
 	}
 }
+
+// An addon in the recycle bin isn't copied: the copy would inherit its stop
+// and outlive the bin's purge.
+func TestCreateEnvGroup_SkipsBinnedAddon(t *testing.T) {
+	t.Parallel()
+	s := fakeService(t,
+		seedProject("acme", kube.KusoProjectSpec{BaseDomain: "apps.example.com"}),
+		seedService("acme", "web", kube.KusoServiceSpec{Project: "acme", Port: 8080, SubscribedAddons: []string{"db"}}),
+		seedEnv("acme", "web", "production", "main", "acme-web-production"),
+		typedSeed(kube.GVRAddons, "KusoAddon", "acme-db", &kube.KusoAddon{
+			ObjectMeta: metav1.ObjectMeta{Name: "acme-db", Namespace: "kuso", Labels: map[string]string{labelProject: "acme"},
+				Annotations: map[string]string{kube.AnnInBin: "2026-12-03T00:00:00Z"}},
+			Spec: kube.KusoAddonSpec{Project: "acme", Kind: "postgres"},
+		}),
+	)
+	ctx := context.Background()
+	if _, err := s.CreateEnvGroup(ctx, "acme", CreateEnvGroupRequest{Name: "staging"}); err != nil {
+		t.Fatalf("CreateEnvGroup: %v", err)
+	}
+	if c, _ := s.Kube.GetKusoAddon(ctx, "kuso", "acme-db-staging"); c != nil {
+		t.Fatal("a binned addon was copied into the group")
+	}
+}
