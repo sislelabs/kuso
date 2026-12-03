@@ -19,8 +19,10 @@ const SEVERITY: Record<NeedSeverity, { label: string; dot: string; text: string 
   low: { label: "When you can", dot: "bg-[var(--border-strong)]", text: "text-[var(--text-tertiary)]" },
 };
 
-// Rows shown before "Show more".
+// Rows shown before "Show more": three on wide screens, two on phones, so
+// the list doesn't push the projects a screen down.
 const COLLAPSED = 3;
+const COLLAPSED_SMALL = 2;
 
 // The last item count, per viewer, sizes the loading placeholder so the
 // page below doesn't jump when the list lands.
@@ -68,6 +70,7 @@ export function NeedsPanel({ project, className }: { project?: string; className
   const { items, hidden, partial } = q.data;
   const shown = expanded ? items : items.slice(0, COLLAPSED);
   const more = items.length - COLLAPSED;
+  const moreSmall = items.length - COLLAPSED_SMALL;
 
   return (
     <section aria-label="Needs you" className={cn(frame, className)}>
@@ -98,19 +101,26 @@ export function NeedsPanel({ project, className }: { project?: string; className
         </p>
       ) : (
         <ul id={listId} className="divide-y divide-[var(--border-subtle)]">
-          {shown.map((it) => (
-            <NeedRow key={it.id} item={it} />
+          {shown.map((it, i) => (
+            <NeedRow key={it.id} item={it} className={!expanded && i >= COLLAPSED_SMALL ? "max-sm:hidden" : undefined} />
           ))}
         </ul>
       )}
-      {more > 0 && (
+      {moreSmall > 0 && (
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
-          className={cn(moreRow, "hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-primary)]")}
+          className={cn(moreRow, "hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-primary)]", more <= 0 && "sm:hidden")}
         >
           <ChevronDown className={cn("size-3.5 transition-transform", expanded && "rotate-180")} aria-hidden />
-          {expanded ? "Show fewer" : `Show ${more} more`}
+          {expanded ? (
+            "Show fewer"
+          ) : (
+            <>
+              <span className="sm:hidden">Show {moreSmall} more</span>
+              {more > 0 && <span className="max-sm:hidden">Show {more} more</span>}
+            </>
+          )}
         </button>
       )}
     </section>
@@ -134,7 +144,7 @@ function NeedsPlaceholder({ count, className }: { count: number; className?: str
       ) : (
         <ul className="divide-y divide-[var(--border-subtle)]">
           {Array.from({ length: rows }, (_, i) => (
-            <li key={i} className="flex h-[176px] gap-3 px-4 py-3 sm:h-[126px]">
+            <li key={i} className={cn("flex h-[176px] gap-3 px-4 py-3 sm:h-[126px]", i >= COLLAPSED_SMALL && "max-sm:hidden")}>
               <Skeleton className="mt-1.5 size-2 shrink-0 rounded-full" />
               <div className="flex-1">
                 <Skeleton className="h-3.5 w-2/3 rounded" />
@@ -146,8 +156,8 @@ function NeedsPlaceholder({ count, className }: { count: number; className?: str
           ))}
         </ul>
       )}
-      {count > COLLAPSED && (
-        <div className={moreRow} aria-hidden>
+      {count > COLLAPSED_SMALL && (
+        <div className={cn(moreRow, count <= COLLAPSED && "sm:hidden")} aria-hidden>
           <span className="invisible">Show more</span>
         </div>
       )}
@@ -161,10 +171,10 @@ function where(it: NeedItem): string {
   return parts.join(" / ") + env;
 }
 
-function NeedRow({ item }: { item: NeedItem }) {
+function NeedRow({ item, className }: { item: NeedItem; className?: string }) {
   const sev = SEVERITY[item.severity];
   return (
-    <li className={cn("px-4 py-3", item.hidden && "opacity-60")}>
+    <li className={cn("px-4 py-3", item.hidden && "opacity-60", className)}>
       <div className="flex min-w-0 items-start gap-3">
         <span aria-hidden className={cn("mt-1.5 size-2 shrink-0 rounded-full", sev.dot)} />
         <div className="min-w-0 flex-1">
