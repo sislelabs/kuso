@@ -5,6 +5,7 @@ import (
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/kube"
 	"kuso/server/internal/secretflow"
 )
 
@@ -22,6 +23,13 @@ func SecretFlowCaller(d *db.DB, productionAddons func(context.Context, string) (
 			return claims.ProductionChange(project)
 		},
 		ProductionAddons: productionAddons,
+		RanBefore: func(ctx context.Context, project, service string, image kube.KusoImage) bool {
+			if d == nil || d.DB == nil {
+				return false
+			}
+			ok, err := d.ImageReplaced(ctx, project, service, image.Repository, image.Tag)
+			return err == nil && ok
+		},
 		Limited: func(ctx context.Context) bool {
 			claims, _ := auth.ClaimsFromContext(ctx)
 			return claims.ProductionLimited()

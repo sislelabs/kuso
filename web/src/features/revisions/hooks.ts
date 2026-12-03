@@ -20,7 +20,9 @@ export function useRevertRevision(project: string) {
     meta: { skipGlobalErrorToast: true },
     mutationFn: (arg: string | { id: string; env?: string }) =>
       typeof arg === "string" ? revertRevision(project, arg) : revertRevision(project, arg.id, arg.env),
-    onSuccess: () => {
+    // A refusal can come after writes the server then put back, and the
+    // rollout state cached in between would keep saying "Applying changes".
+    onSettled: () => {
       qc.invalidateQueries({ queryKey: ["projects", project] });
     },
   });
