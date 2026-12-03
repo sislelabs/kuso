@@ -4,7 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
+	k8stesting "k8s.io/client-go/testing"
 
 	"kuso/server/internal/kube"
 )
@@ -108,5 +114,34 @@ func TestPatchEnvOverrides_RefusesProductionPreviewsAndUnknownFields(t *testing.
 	}
 	if e.Spec.Overrides != nil {
 		t.Errorf("a refused patch wrote %+v", e.Spec.Overrides)
+	}
+}
+
+// The reply describes the write even when reads still serve the env as it
+// was before it, as a lagging informer does.
+func TestPatchEnvOverrides_ReplyIsTheWrittenEnv(t *testing.T) {
+	s := overridesFixture(t, kube.KusoEnvironmentSpec{})
+	ctx := context.Background()
+	dyn := s.Kube.Dynamic.(*dynamicfake.FakeDynamicClient)
+	before, err := dyn.Resource(kube.GVREnvironments).Namespace("kuso").List(ctx, metav1.ListOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	written := false
+	dyn.PrependReactor("update", "kusoenvironments", func(k8stesting.Action) (bool, runtime.Object, error) {
+		written = true
+		return false, nil, nil
+	})
+	dyn.PrependReactor("list", "kusoenvironments", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return written, before.DeepCopy(), nil
+	})
+	out, err := s.PatchEnvOverrides(ctx, "alpha", "web", "staging", PatchEnvOverridesRequest{
+		Set: map[string]json.RawMessage{"port": json.RawMessage("9999")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := overrideField(t, out, OverridePort)
+	if f.Origin != OriginEnv || fmt.Sprint(f.Value["port"]) != "9999" {
+		t.Errorf("port = %+v, want this env's own 9999", f)
 	}
 }
