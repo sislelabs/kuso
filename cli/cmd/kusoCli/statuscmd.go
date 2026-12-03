@@ -283,6 +283,9 @@ var statusCmd = &cobra.Command{
 				}
 			}
 		}
+		if nr, err := api.GetNeeds(project, false); err == nil && nr.StatusCode() < 300 {
+			fmt.Print(failingRequestsLines(nr.Body()))
+		}
 		if er, err := api.RawGet("/api/projects/" + escPath(project) + "/errors/summary"); err == nil && er.StatusCode() < 300 {
 			fmt.Print(errorSummaryLine(project, er.Body(), copies))
 		}
@@ -429,6 +432,29 @@ func errorSummaryLine(project string, body []byte, copies map[string]envCopy) st
 		parts = append(parts, fmt.Sprintf("%s %d in %d group(s)", cmp.Or(label[n], n), s.Occurrences, s.Groups))
 	}
 	return "\nerrors (24h): " + strings.Join(parts, ", ") + "  (kuso service errors " + project + " <service>)\n"
+}
+
+// failingRequestsLines lists the envs the "Needs you" list says answer
+// most requests with a 5xx. The errors line counts logged errors only,
+// so an app that fails every request without logging one read as fine.
+func failingRequestsLines(body []byte) string {
+	var view kusoApi.NeedsView
+	if json.Unmarshal(body, &view) != nil {
+		return ""
+	}
+	var b strings.Builder
+	for _, it := range view.Items {
+		if it.Kind != "server-errors" {
+			continue
+		}
+		fmt.Fprintf(&b, "\nfailing requests: %s\n  %s\n", it.Title, it.Cause)
+		for _, f := range it.Fixes {
+			if f.CLI != "" {
+				fmt.Fprintf(&b, "  %s: %s\n", f.Label, f.CLI)
+			}
+		}
+	}
+	return b.String()
 }
 
 type statusProjectNetworkPolicy struct {

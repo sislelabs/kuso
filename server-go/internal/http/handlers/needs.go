@@ -250,6 +250,12 @@ func (h *ProjectsHandler) buildNeeds(ctx context.Context) (needsSnapshot, error)
 	}
 	items, err := h.needsWorkloads(ctx, envs)
 	add("workloads", items, err)
+	down := map[string]bool{}
+	for _, it := range items {
+		down[needs.ID("", it.Project, it.Service, it.Env)] = true
+	}
+	items, err = h.needsServerErrors(ctx, envs, down)
+	add("traffic", items, err)
 	items, err = h.needsBuilds(ctx, envs)
 	add("builds", items, err)
 	items, err = h.needsBackups(ctx)

@@ -1,6 +1,7 @@
 package kusoCli
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -54,7 +55,8 @@ func waitVerdicts(project string, until time.Time) error {
 			continue
 		}
 		r.Verdict = v
-		key := r.Service + " (" + r.Environment + ")"
+		svc := r.shown()
+		key := svc + " (" + r.Environment + ")"
 		switch v.State {
 		case "healthy":
 			fmt.Printf("  %s: healthy: %s\n", key, v.Summary)
@@ -62,7 +64,7 @@ func waitVerdicts(project string, until time.Time) error {
 			fmt.Printf("  %s: not verified: %s\n", key, v.Summary)
 		case "watching":
 			fmt.Printf("  %s: %s (the deploy check keeps watching for restarts and new errors: kuso service verdicts %s %s%s)\n",
-				key, v.Summary, project, r.Service, envFlag(r.Environment))
+				key, v.Summary, project, svc, envFlag(r.Environment))
 		case "regressed":
 			state = "regressed"
 			regressed = append(regressed, regressedMessage(project, *r, v))
@@ -75,7 +77,8 @@ func waitVerdicts(project string, until time.Time) error {
 }
 
 func regressedMessage(project string, r rolloutResult, v *rolloutVerdictResult) string {
-	msg := fmt.Sprintf("%s/%s (%s) serves the new version but the deploy check found a regression: %s", project, r.Service, r.Environment, v.Summary)
+	svc := r.shown()
+	msg := fmt.Sprintf("%s/%s (%s) serves the new version but the deploy check found a regression: %s", project, svc, r.Environment, v.Summary)
 	for _, e := range v.Evidence {
 		if e.Regressed {
 			msg += "\n  - " + e.Summary
@@ -89,8 +92,12 @@ func regressedMessage(project string, r rolloutResult, v *rolloutVerdictResult) 
 	default:
 		msg += "\n  roll back: " + v.Suggest
 	}
-	return msg + fmt.Sprintf("\n  what changed: kuso build why %s %s%s", project, r.Service, envFlag(r.Environment))
+	return msg + fmt.Sprintf("\n  what changed: kuso build why %s %s%s", project, svc, envFlag(r.Environment))
 }
+
+// shown is the name a person types for r: a copy (web-staging) is shown
+// as its base, with --env naming the environment.
+func (r rolloutResult) shown() string { return cmp.Or(r.base, r.Service) }
 
 func envFlag(env string) string {
 	if env == "" || env == "production" {
@@ -150,7 +157,7 @@ func waitVerdict(project string, r *rolloutResult, until time.Time) (*rolloutVer
 				if !announced {
 					announced = true
 					if end, err := time.Parse(time.RFC3339, row.WindowEndsAt); err == nil {
-						fmt.Printf("  %s (%s): checking the new version until %s (deploy check; --no-verify skips it)\n", r.Service, r.Environment, end.Local().Format("15:04:05"))
+						fmt.Printf("  %s (%s): checking the new version until %s (deploy check; --no-verify skips it)\n", r.shown(), r.Environment, end.Local().Format("15:04:05"))
 						deadline = capped(end.Add(verdictSlack))
 					}
 				}
@@ -159,7 +166,7 @@ func waitVerdict(project string, r *rolloutResult, until time.Time) (*rolloutVer
 		if !pollNow().Before(deadline) {
 			if announced {
 				return nil, false, &rolloutError{state: "timeout", msg: fmt.Sprintf("%s/%s (%s) serves the change but its deploy check has no verdict yet; see kuso service verdicts %s %s%s",
-					project, r.Service, r.Environment, project, r.Service, envFlag(r.Environment))}
+					project, r.shown(), r.Environment, project, r.shown(), envFlag(r.Environment))}
 			}
 			return nil, false, nil
 		}
@@ -191,9 +198,9 @@ func toVerdictResult(project string, r *rolloutResult, row kusoApi.DeployCheck) 
 	_ = json.Unmarshal(row.Evidence, &v.Evidence)
 	if row.State == "regressed" && row.Guard != "reverted" {
 		if row.Image != row.PreviousImage {
-			v.Suggest = fmt.Sprintf("kuso build rollback %s %s --previous --yes%s", project, r.Service, envFlag(r.Environment))
+			v.Suggest = fmt.Sprintf("kuso build rollback %s %s --previous --yes%s", project, r.shown(), envFlag(r.Environment))
 		} else {
-			v.Suggest = fmt.Sprintf("kuso revision undo %s %s%s", project, r.Service, envFlag(r.Environment))
+			v.Suggest = fmt.Sprintf("kuso revision undo %s %s%s", project, r.shown(), envFlag(r.Environment))
 		}
 	}
 	return v

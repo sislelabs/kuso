@@ -76,6 +76,23 @@ const (
 	groupOnly = "kuso.group-only"
 )
 
+// nonEmptyArgs refuses an empty positional: it reaches the API as an empty
+// path segment and comes back as a bare "No API route" 404.
+func nonEmptyArgs(cmd *cobra.Command, args []string) error {
+	names := strings.Fields(strings.TrimPrefix(cmd.Use, cmd.Name()))
+	for i, a := range args {
+		if strings.TrimSpace(a) != "" {
+			continue
+		}
+		name := fmt.Sprintf("argument %d", i+1)
+		if i < len(names) {
+			name = names[i]
+		}
+		return fmt.Errorf("%s is empty", name)
+	}
+	return nil
+}
+
 // withUsageLine appends the command's usage line to an arg-count error.
 // Root has SilenceUsage set, so without this a wrong arg count prints only
 // cobra's bare "accepts 2 arg(s), received 1".
