@@ -56,6 +56,10 @@ func TestWait(t *testing.T) {
 					_, _ = io.WriteString(w, "["+c.build+"]")
 					return
 				}
+				if strings.HasSuffix(r.URL.Path, "/services") {
+					_, _ = io.WriteString(w, "[]")
+					return
+				}
 				e := c.envs[min(n, len(c.envs)-1)]
 				n++
 				if code, err := strconv.Atoi(e); err == nil {
@@ -167,4 +171,38 @@ func TestEnumsAndInstructions(t *testing.T) {
 		}
 	}
 	t.Error("the instructions name no tool")
+}
+
+// A build of web in staging is a build of web's copy web-staging: wait and
+// build_status find it there, as `kuso build wait --env` does.
+func TestBuildOfAnEnvCopy(t *testing.T) {
+	fastWait(t)
+	services := `[{"metadata":{"name":"shop-api"}},{"metadata":{"name":"shop-api-staging","labels":{"kuso.sislelabs.com/env":"staging"},"annotations":{"kuso.sislelabs.com/env-group-source-service":"shop-api"}}}]`
+	envs := `[{"metadata":{"name":"shop-api-staging-staging","labels":{"kuso.sislelabs.com/env":"staging"}},"spec":{"service":"shop-api-staging","kind":"custom"},"status":{"state":"running"}}]`
+	sess, _ := fullSession(t, true, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/projects/shop/services":
+			_, _ = io.WriteString(w, services)
+		case "/api/projects/shop/services/api/builds":
+			_, _ = io.WriteString(w, `[]`)
+		case "/api/projects/shop/services/api-staging/builds":
+			_, _ = io.WriteString(w, `[{"id":"s1","branch":"staging","status":"succeeded","liveEnvs":["staging"]}]`)
+		case "/api/projects/shop/envs":
+			_, _ = io.WriteString(w, envs)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	for _, env := range []string{"", "staging"} {
+		args := map[string]any{"project": "shop", "service": "api", "build": "s1", "skipCheck": true}
+		if env != "" {
+			args["env"] = env
+		}
+		if text, isErr, err := callText(t, sess, "wait", args); err != nil || isErr || !strings.Contains(text, "SERVING: shop/api (staging)") {
+			t.Errorf("wait env=%q: err=%v isErr=%v %s", env, err, isErr, text)
+		}
+	}
+	if text, _, err := callText(t, sess, "build_status", map[string]any{"project": "shop", "service": "api", "env": "staging"}); err != nil || !strings.Contains(text, "build s1: status=succeeded") {
+		t.Errorf("build_status: err=%v %s", err, text)
+	}
 }
