@@ -15,12 +15,15 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+
+	apiv1 "github.com/sislelabs/kuso/api/apiv1"
 
 	"kuso/server/internal/addons"
 	"kuso/server/internal/audit"
@@ -201,50 +204,163 @@ func whyNotProposable(route string, query url.Values, body []byte) string {
 	if f := secretIn(body); f != "" {
 		return fmt.Sprintf("%s holds a secret value, and a change request never stores one; ask a project admin to set it, or propose a reference such as ${{ addon.KEY }}", f)
 	}
-	return ""
+	return unknownBodyField(route, body)
 }
 
+// summaryCap bounds the shown fields of a stored summary. A field that
+// doesn't fit is left out by name and counted, never silently.
+const summaryCap = 1500
+
+// summaryTailRoom is kept free under summaryCap for naming what was left out.
+const summaryTailRoom = 300
+
 // describeChange says what the request does, from the fields it will
-// replay: the route, then its query and body values.
-func describeChange(route string, params map[string]string, query url.Values, body []byte) string {
-	out := proposable[route]
-	for k, v := range params {
-		out = strings.ReplaceAll(out, "{"+k+"}", v)
-	}
+// replay: the route, then every query and body value in full. It returns
+// how many fields didn't fit under summaryCap; the summary names them.
+func describeChange(route string, params map[string]string, query url.Values, body []byte) (string, int) {
+	out := describeAction(route, params)
 	var parts []string
 	for _, k := range slices.Sorted(maps.Keys(query)) {
-		parts = append(parts, k+"="+strings.Join(query[k], ","))
+		vals := make([]string, len(query[k]))
+		for i, v := range query[k] {
+			vals[i] = v
+			if !plainWord.MatchString(v) {
+				vals[i] = showString(v)
+			}
+		}
+		parts = append(parts, k+"="+strings.Join(vals, ","))
 	}
 	var v any
 	if json.Unmarshal(body, &v) == nil {
 		parts = append(parts, bodyFields("", v)...)
 	}
 	if len(parts) == 0 {
-		return out
+		return out, 0
 	}
-	out += ": " + strings.Join(parts, ", ")
-	if len(out) > 600 {
-		out = out[:597] + "..."
+	out += ": "
+	shown, omitted := []string{}, []string{}
+	room := summaryCap - len(out) - summaryTailRoom
+	for _, part := range parts {
+		if len(part)+2 > room {
+			name, _, _ := strings.Cut(part, "=")
+			omitted = append(omitted, name)
+			continue
+		}
+		room -= len(part) + 2
+		shown = append(shown, part)
 	}
-	return out
+	out += strings.Join(shown, ", ")
+	if len(omitted) > 0 {
+		out += fmt.Sprintf(" ... and %d more fields too long to show here (%s); review the full change with kuso request show", len(omitted), strings.Join(omitted, ", "))
+	}
+	return out, len(omitted)
 }
 
 // bodyFields lists a JSON body as path=value, objects flattened.
 func bodyFields(path string, v any) []string {
 	m, ok := v.(map[string]any)
 	if !ok || len(m) == 0 {
-		b, _ := json.Marshal(v)
-		val := string(b)
-		if len(val) > 80 {
-			val = val[:77] + "..."
-		}
-		return []string{strings.TrimPrefix(path+"=", "=") + val}
+		return []string{strings.TrimPrefix(path+"=", "=") + showValue(v)}
 	}
 	var out []string
 	for _, k := range slices.Sorted(maps.Keys(m)) {
 		out = append(out, bodyFields(strings.TrimPrefix(path+"."+k, "."), m[k])...)
 	}
 	return out
+}
+
+// describeAction is what the route does, with its URL parameters.
+func describeAction(route string, params map[string]string) string {
+	out := proposable[route]
+	for k, v := range params {
+		out = strings.ReplaceAll(out, "{"+k+"}", v)
+	}
+	return out
+}
+
+// showValue renders a JSON value with every string in it through
+// showString, so a list or an object hides nothing either.
+func showValue(v any) string {
+	switch t := v.(type) {
+	case string:
+		return showString(t)
+	case []any:
+		items := make([]string, len(t))
+		for i, item := range t {
+			items[i] = showValue(item)
+		}
+		return "[" + strings.Join(items, ", ") + "]"
+	case map[string]any:
+		items := make([]string, 0, len(t))
+		for _, k := range slices.Sorted(maps.Keys(t)) {
+			items = append(items, showString(k)+": "+showValue(t[k]))
+		}
+		return "{" + strings.Join(items, ", ") + "}"
+	}
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+var (
+	whitespaceRun = regexp.MustCompile(` {3,}`)
+	plainWord     = regexp.MustCompile(`^[A-Za-z0-9_.\-]*$`)
+)
+
+// showString quotes a value so nothing in it can hide the rest: control
+// and invisible characters are escaped, and a run of spaces is counted.
+func showString(s string) string {
+	return whitespaceRun.ReplaceAllStringFunc(strconv.Quote(s), func(run string) string {
+		return fmt.Sprintf("<%d spaces>", len(run))
+	})
+}
+
+// proposalBodies are the request types of the proposable routes that take
+// a body, the same ones their handlers decode. A proposal's body must
+// decode into its route's type with no unknown field, so nothing rides
+// along that the summary shows but the handler ignores; a route not
+// listed takes no body.
+var proposalBodies = map[string]func() any{
+	"PATCH /api/projects/{project}":                                             func() any { return new(apiv1.UpdateProjectRequest) },
+	"POST /api/projects/{project}/services":                                     func() any { return new(apiv1.CreateServiceRequest) },
+	"POST /api/projects/{project}/addons":                                       func() any { return new(apiv1.CreateAddonRequest) },
+	"PATCH /api/projects/{project}/services/{service}":                          func() any { return new(projects.PatchServiceRequest) },
+	"POST /api/projects/{project}/services/{service}/changes":                   func() any { return new(projects.ServiceChangesRequest) },
+	"PUT /api/projects/{project}/services/{service}/env-vars/{name}":            func() any { return new(apiv1.SetEnvVarRequest) },
+	"POST /api/projects/{project}/services/{service}/domains":                   func() any { return new(apiv1.AddDomainRequest) },
+	"PUT /api/projects/{project}/services/{service}/subscribed-addons":          func() any { return new(setSubscribedAddonsRequest) },
+	"PUT /api/projects/{project}/services/{service}/shared-env-keys":            func() any { return new(setSharedEnvKeysRequest) },
+	"PUT /api/projects/{project}/services/{service}/envs/{env}/env-vars/{name}": func() any { return new(apiv1.SetEnvVarRequest) },
+	"POST /api/projects/{project}/services/{service}/envs/{env}/domains":        func() any { return new(addEnvDomainRequest) },
+	"PUT /api/projects/{project}/services/{service}/envs/{env}/domains":         func() any { return new(setEnvDomainsRequest) },
+	"PUT /api/projects/{project}/services/{service}/envs/{env}/maintenance":     func() any { return new(projects.EnvMaintenance) },
+	"PUT /api/projects/{project}/services/{service}/envs/{env}/ip-allowlist":    func() any { return new(projects.SetEnvIPAllowListRequest) },
+	"PATCH /api/projects/{project}/addons/{addon}":                              func() any { return new(apiv1.UpdateAddonRequest) },
+	"PUT /api/projects/{project}/addons/{addon}/placement":                      func() any { return new(kube.KusoPlacement) },
+}
+
+// unknownBodyField says why a proposal's body isn't one its route's
+// handler reads in full, or "" when it is.
+func unknownBodyField(route string, body []byte) string {
+	trimmed := bytes.TrimSpace(body)
+	newBody, ok := proposalBodies[route]
+	if !ok {
+		if len(trimmed) == 0 || string(trimmed) == "{}" || string(trimmed) == "null" {
+			return ""
+		}
+		return "this change takes no body, and one was sent"
+	}
+	if len(trimmed) == 0 {
+		return ""
+	}
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(newBody()); err != nil {
+		return "the body isn't one this change reads in full: " + err.Error()
+	}
+	if dec.More() {
+		return "the body holds more than one JSON value"
+	}
+	return ""
 }
 
 // ChangeRequests is the change request store and its HTTP surface.
@@ -486,9 +602,10 @@ func (c *ChangeRequests) record(w http.ResponseWriter, r *http.Request, claims *
 			c.Logger.Warn("change request: validate before storing", "route", route, "err", err)
 		}
 	}
+	summary, omitted := describeChange(route, params, r.URL.Query(), body)
 	cr := &db.ChangeRequest{
 		Project: params["project"], Method: r.Method, Path: r.URL.Path, Query: r.URL.RawQuery, Route: route,
-		Body: string(body), Summary: describeChange(route, params, r.URL.Query(), body), Reason: reason,
+		Body: string(body), Summary: summary, Reason: reason,
 		Targets:     c.targets(r.Context(), params),
 		RequestedBy: claims.UserID, RequesterName: c.requesterName(r.Context(), claims),
 		ExpiresAt: time.Now().UTC().Add(ChangeRequestTTL),
@@ -502,11 +619,22 @@ func (c *ChangeRequests) record(w http.ResponseWriter, r *http.Request, claims *
 		return
 	}
 	c.log(ctx, cr, "change_request.create", "info", fmt.Sprintf("%s asked to %s", cr.RequesterName, cr.Summary))
-	c.emit(cr, "Change request: "+cr.Summary, fmt.Sprintf("%s asks a project admin of %s to %s. Approve it with: kuso request approve %s", cr.RequesterName, cr.Project, cr.Summary, cr.ID))
+	c.emit(cr, "Change request: "+describeAction(route, params), createdNotice(cr, omitted))
 	writeJSON(w, http.StatusAccepted, map[string]any{
 		"changeRequest": cr,
 		"message":       fmt.Sprintf("This needs a project admin, so it is now change request %s for the admins of %s. See it with: kuso request show %s", cr.ID, cr.Project, cr.ID),
 	})
+}
+
+// createdNotice describes a new request for the admins. Channels cut a
+// long description, so what to do comes first: the summary is never the
+// whole review.
+func createdNotice(cr *db.ChangeRequest, omitted int) string {
+	desc := fmt.Sprintf("Read the full change with kuso request show %s, then approve it with kuso request approve %s.", cr.ID, cr.ID)
+	if omitted > 0 {
+		desc += fmt.Sprintf(" %d of its fields are not in this summary.", omitted)
+	}
+	return desc + fmt.Sprintf(" %s asks a project admin of %s to %s", cr.RequesterName, cr.Project, cr.Summary)
 }
 
 func truthy(v string) bool { return v == "1" || v == "true" || v == "yes" }

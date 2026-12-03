@@ -38,6 +38,11 @@ func (h *ProjectsHandler) GetSharedEnvKeys(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, out)
 }
 
+type setSharedEnvKeysRequest struct {
+	Keys     []string `json:"keys"`
+	Expected []string `json:"expected"`
+}
+
 // PUT /api/projects/{project}/services/{service}/shared-env-keys
 // Body: { "keys": ["DATABASE_URL", "JWT_SECRET", ...] }
 // Replaces the subscription list outright. Pass [] (non-nil empty)
@@ -45,10 +50,7 @@ func (h *ProjectsHandler) GetSharedEnvKeys(w http.ResponseWriter, r *http.Reques
 // buttons fan out to this same endpoint. Optional "expected" is the
 // list the client read; a mismatch with the live list is a 409.
 func (h *ProjectsHandler) SetSharedEnvKeys(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Keys     []string `json:"keys"`
-		Expected []string `json:"expected"`
-	}
+	var body setSharedEnvKeysRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
