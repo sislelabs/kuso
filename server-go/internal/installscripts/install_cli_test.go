@@ -60,6 +60,10 @@ func TestInstallCLI(t *testing.T) {
 		{"cli swapped", "v0.60.0", map[string]string{asset: "evil", "SHA256SUMS": goodSums, "SHA256SUMS.sig": sign(goodSums)}, nil, "checksum mismatch", false, false},
 		{"mcp swapped", "v0.60.0", map[string]string{asset: "cli", mcp: "evil", "SHA256SUMS": goodSums, "SHA256SUMS.sig": sign(goodSums)}, nil, "checksum mismatch for " + mcp, false, false},
 		{"no sums", "v0.60.0", map[string]string{asset: "cli"}, nil, "has no SHA256SUMS", false, false},
+		// S8-1: macOS's LibreSSL can't check the signature, which used to
+		// install anyway.
+		{"no OpenSSL 3", "v0.60.0", map[string]string{asset: "cli", mcp: "mcp", "SHA256SUMS": goodSums, "SHA256SUMS.sig": sign(goodSums)}, []string{"KUSO_CLI_OPENSSL=libressl"}, "without OpenSSL 3", false, false},
+		{"no OpenSSL 3, accepted", "v0.60.0", map[string]string{asset: "cli", mcp: "mcp", "SHA256SUMS": goodSums, "SHA256SUMS.sig": sign(goodSums)}, []string{"KUSO_CLI_OPENSSL=libressl", "KUSO_CLI_ALLOW_UNVERIFIED=1"}, "", true, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if c.needsOpenSSL && !openssl3 {
@@ -79,6 +83,7 @@ func TestInstallCLI(t *testing.T) {
 				write(filepath.Join(dir, "assets", name), body, 0o644)
 			}
 			write(filepath.Join(dir, "install.sh"), script, 0o755)
+			write(filepath.Join(dir, "bin", "libressl"), "#!/bin/sh\necho 'LibreSSL 3.3.6'\n", 0o755)
 			write(filepath.Join(dir, "bin", "curl"), `#!/bin/sh
 while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift ;; http*) url="$1" ;; esac; shift; done
 case "$url" in */releases/download/`+c.version+`/*) ;; *) exit 22 ;; esac
