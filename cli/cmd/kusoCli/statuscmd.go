@@ -2,6 +2,7 @@ package kusoCli
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -283,7 +284,12 @@ var statusCmd = &cobra.Command{
 				}
 			}
 		}
-		if nr, err := api.GetNeeds(project, false); err == nil && nr.StatusCode() < 300 {
+		// The needs list can take long to build on a cold cache; status
+		// doesn't wait for it.
+		nctx, ncancel := context.WithTimeout(context.Background(), 4*time.Second)
+		nr, err := api.GetNeedsCtx(nctx, project, false)
+		ncancel()
+		if err == nil && nr.StatusCode() < 300 {
 			fmt.Print(failingRequestsLines(nr.Body()))
 		}
 		if er, err := api.RawGet("/api/projects/" + escPath(project) + "/errors/summary"); err == nil && er.StatusCode() < 300 {
