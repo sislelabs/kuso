@@ -342,12 +342,29 @@ func CRDStale() *CRDStaleInfo {
 	return crdStale
 }
 
-var dbUnavailable atomic.Bool
+var (
+	dbUnavailable      atomic.Bool
+	dbUnavailableSince atomic.Pointer[time.Time]
+)
 
 // SetDBUnavailable records whether this replica's last control-plane
 // database check failed. Reads served from the informer cache keep working;
 // requests that need the database answer a 503 that says so.
-func SetDBUnavailable(v bool) { dbUnavailable.Store(v) }
+func SetDBUnavailable(v bool) {
+	if dbUnavailable.Swap(v) != v && v {
+		now := time.Now()
+		dbUnavailableSince.Store(&now)
+	}
+}
+
+// DBUnavailableSince is when the current (or last) database outage this
+// replica saw began; zero when it has seen none.
+func DBUnavailableSince() time.Time {
+	if t := dbUnavailableSince.Load(); t != nil {
+		return *t
+	}
+	return time.Time{}
+}
 
 // DBUnavailable reports the last database check.
 func DBUnavailable() bool { return dbUnavailable.Load() }
