@@ -232,6 +232,29 @@ export function productionGate(
   return role === "editor" && production && !editorsMayEdit ? PRODUCTION_GATE : undefined;
 }
 
+export const NEEDS_EDITOR = "Requires editor access on this project";
+export const PRODUCTION_NEEDS_ADMIN = "Changing production needs the project admin role.";
+
+// noWriteReason says why someone with role can't change env of a project
+// (left out: what production shares). Only editors are let into production
+// by the setting, so a viewer there is told it takes an admin too.
+export function noWriteReason(
+  role: "admin" | "editor" | "viewer" | "",
+  env: string | undefined,
+  editorsMayEdit: boolean,
+): string {
+  const gate = productionGate(role, env, editorsMayEdit);
+  if (gate) return gate;
+  const production = !env || env === "production";
+  return production && !editorsMayEdit ? PRODUCTION_NEEDS_ADMIN : NEEDS_EDITOR;
+}
+
+export function useNoWriteReason(project: string, env?: string): string {
+  const role = useProjectRole(project, env);
+  const { data } = useSession();
+  return noWriteReason(role, env, data?.session.editorsMayEditProduction ?? false);
+}
+
 // Common permission strings — match what server/internal/auth/permissions.go
 // emits. Re-declared here so consumers don't have to memorize the
 // magic strings or chase typos.
