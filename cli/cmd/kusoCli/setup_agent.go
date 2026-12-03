@@ -225,9 +225,10 @@ func agentCan(r agentRecord) []string {
 	case "read":
 		return []string{"see status, builds, logs and metrics of " + r.Project}
 	case "deploy":
-		return []string{"see status, builds and logs " + where, "build, restart and roll back " + where}
+		return []string{"see status, builds, logs and crons " + where, "build, restart and roll back " + where}
 	}
-	return []string{"see status, builds and logs " + where, "build, restart, roll back and set variables and secrets " + where}
+	return []string{"see status, builds, logs and crons " + where, "build, restart, roll back and set variables and secrets " + where,
+		"edit, run and delete the crons that run " + where}
 }
 
 func agentCannot(r agentRecord) []string {
@@ -235,7 +236,8 @@ func agentCannot(r agentRecord) []string {
 	if !slices.Contains(r.Environments, "production") {
 		out = append(out, "change production: anything that could, a person with access has to do")
 	}
-	out = append(out, "change service settings, domains or addons, or create and delete environments (those touch every environment)")
+	out = append(out, "change service settings, domains or addons, or create and delete environments (those touch every environment)",
+		"create crons (a new service cron runs as production), or touch one that mounts production's secrets")
 	return out
 }
 
