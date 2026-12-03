@@ -368,18 +368,21 @@ func parseRunEnvFlags(flags []string) ([]kusoApi.RunEnvVar, error) {
 // method existed but was never wired to a command — you could start a run
 // but not stop it from the CLI.
 var runCancelCmd = &cobra.Command{
-	Use:   "cancel <project> <run>",
+	Use:   "cancel <project> [service] <run>",
 	Short: "Cancel an in-flight run",
-	Args:  cobra.ExactArgs(2),
+	// Run names are unique per project, so the service, as in `run list`,
+	// is optional and only the last argument names the run.
+	Args: cobra.RangeArgs(2, 3),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
-		resp, err := api.CancelRun(args[0], args[1])
+		run := args[len(args)-1]
+		resp, err := api.CancelRun(args[0], run)
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("cancel run: %w", err)
 		}
-		fmt.Printf("run %s/%s cancelled\n", args[0], args[1])
+		fmt.Printf("run %s/%s cancelled\n", args[0], run)
 		return nil
 	},
 }

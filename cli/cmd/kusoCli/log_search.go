@@ -167,7 +167,7 @@ func parseLookback(s string) (time.Duration, error) {
 
 func init() {
 	logsCmd.AddCommand(logsSearchCmd)
-	logsSearchCmd.Flags().StringVar(&logsSearchQ, "q", "", "case-insensitive substring to find in log lines (matched literally — no quoting/AND/OR/prefix)")
+	logsSearchCmd.Flags().StringVarP(&logsSearchQ, "q", "q", "", "case-insensitive substring to find in log lines (matched literally — no quoting/AND/OR/prefix)")
 	logsSearchCmd.Flags().StringVar(&logsSearchEnv, "env", "", "filter by `environment` name (e.g. production, staging, preview-pr-12)")
 	logsSearchCmd.Flags().StringVar(&logsSearchLimit, "limit", "100", "max lines to return (server caps at 500)")
 	logsSearchCmd.Flags().StringVar(&logsSearchSince, "since", "", "lower bound (1h, 7d, 2026-01-01, RFC3339, unix)")
