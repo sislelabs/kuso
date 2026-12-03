@@ -7,8 +7,8 @@
 // surface they should leave alone.
 //
 // Groups are assigned here rather than in each command's own file so the
-// whole taxonomy is visible in one place; adding a command without a group
-// is not an error — it lands under "Additional Commands".
+// whole taxonomy is visible in one place. A command without a group lands
+// under "Additional Commands"; TestEveryTopLevelCommandHasAHelpGroup fails.
 package kusoCli
 
 import "github.com/spf13/cobra"
@@ -53,6 +53,13 @@ func registerCommandGroups(root *cobra.Command) {
 		"revision":    groupDeploy,
 		"launch":      groupDeploy,
 		"session":     groupDeploy,
+		"deploy":      groupDeploy,
+		"promote":     groupDeploy,
+		"rollout":     groupDeploy,
+		"release":     groupDeploy,
+		"fix":         groupDeploy,
+		"staged":      groupDeploy,
+		"sandbox":     groupDeploy,
 		"setup":       groupSetup,
 
 		// Finding out what's going on.
@@ -69,6 +76,12 @@ func registerCommandGroups(root *cobra.Command) {
 		"audit":         groupInspect,
 		"notifications": groupInspect,
 		"usage":         groupInspect,
+		"needs":         groupInspect,
+		"exec":          groupInspect,
+		"cp":            groupInspect,
+		"cost":          groupInspect,
+		"capacity":      groupInspect,
+		"vulns":         groupInspect,
 
 		// Databases, caches, queues, and their backups.
 		"db":             groupData,
@@ -87,6 +100,8 @@ func registerCommandGroups(root *cobra.Command) {
 		"shared-secret": groupConfig,
 		"domains":       groupConfig,
 		"trash":         groupConfig,
+		"drain":         groupConfig,
+		"registry":      groupConfig,
 		"request":       groupAccess,
 
 		// Who can do what.
@@ -128,4 +143,7 @@ func registerCommandGroups(root *cobra.Command) {
 			c.GroupID = id
 		}
 	}
+	// cobra adds these two itself, at Execute.
+	root.SetHelpCommandGroupID(groupSetup)
+	root.SetCompletionCommandGroupID(groupSetup)
 }
