@@ -1,6 +1,7 @@
 export * from "./types";
 export {
   clearApplied,
+  clearRequested,
   countServiceChanges,
   hasUnpersistedStaged,
   discardProject,

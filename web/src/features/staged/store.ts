@@ -223,6 +223,15 @@ export function clearApplied(
   });
 }
 
+// clearRequested un-stages what went out as a change request: none of it
+// is applied yet, but keeping it staged would offer a Retry that files the
+// same request again. Edits staged while it was sending stay.
+export function clearRequested(project: string, service: string, sent: StagedService) {
+  const env = [...(sent.env?.set ?? []).map((e) => e.name), ...(sent.env?.unset ?? []).map((u) => u.name)];
+  clearApplied(project, service, { sent, env, settings: true });
+  setStagedErrors(project, service, undefined);
+}
+
 function leftSettings(prev: StagedService, sent: StagedService): Pick<StagedService, "settings" | "healthcheckTest"> {
   const done = sent.settings?.fields ?? {};
   const left = Object.entries(prev.settings?.fields ?? {}).filter(([k, v]) => !(k in done) || !sameValue(v, done[k]));

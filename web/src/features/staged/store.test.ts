@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   __resetStagedForTests,
   clearApplied,
+  clearRequested,
   countServiceChanges,
   getStagedState,
   hasUnpersistedStaged,
@@ -22,6 +23,17 @@ describe("staged store", () => {
     stageEnv("p", "api", { set: [{ name: "A", value: "1", before: null, sensitive: false }], unset: [] });
     expect(countServiceChanges(getStagedState().p?.api)).toBe(1);
     stageEnv("p", "api", undefined);
+    expect(getStagedState().p).toBeUndefined();
+  });
+
+  it("clearRequested un-stages a requested change and its old errors", () => {
+    stageEnv("p", "api", {
+      set: [{ name: "A", value: "1", before: null, sensitive: false }],
+      unset: [{ name: "B", before: "2", sensitive: false }],
+    });
+    stageSettings("p", "api", { fields: { scaleMax: "3" }, base: { scaleMax: "5" } });
+    setStagedErrors("p", "api", { request: "an earlier attempt failed" });
+    clearRequested("p", "api", getStagedState().p?.api ?? {});
     expect(getStagedState().p).toBeUndefined();
   });
 
