@@ -64,7 +64,7 @@ func registerExec(server *mcp.Server, client *kusoclient.Client) {
 		if err := client.PostJSONTimeout(ctx, p, body, &res, time.Duration(timeout+30)*time.Second); err != nil {
 			return nil, struct{}{}, fmt.Errorf("exec: %w", err)
 		}
-		return textResult(execText(res)), struct{}{}, nil
+		return exitResult(execText(res), res.ExitCode), struct{}{}, nil
 	})
 }
 
