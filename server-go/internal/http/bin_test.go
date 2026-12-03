@@ -3,6 +3,7 @@ package http
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -11,8 +12,10 @@ import (
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	k8stesting "k8s.io/client-go/testing"
 
 	"kuso/server/internal/addons"
 	"kuso/server/internal/db"
@@ -325,5 +328,47 @@ func TestRecycleBinGuardsEnvsAndDirectPurge(t *testing.T) {
 	}
 	if got := g.cr(t, kube.GVRAddons, "alpha-db-qa"); got.exists {
 		t.Errorf("admin's direct purge left the addon")
+	}
+}
+
+// TestRecycleBinRestoreDuringMove: a restore that lands while the delete is
+// still stopping things is refused, instead of putting back half and leaving
+// the rest marked under an item it removed (C8-1).
+func TestRecycleBinRestoreDuringMove(t *testing.T) {
+	g, d, bin := binRig(t)
+	admin := g.session(t, "padmin", nil)
+	var once sync.Once
+	var during error
+	g.dyn.PrependReactor("*", "kusoservices", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		if a.GetVerb() != "patch" && a.GetVerb() != "update" {
+			return false, nil, nil
+		}
+		once.Do(func() {
+			items, err := d.ListTrash(t.Context(), "alpha")
+			if err != nil || len(items) != 1 {
+				during = fmt.Errorf("bin mid-move: %v %v", items, err)
+				return
+			}
+			// Reactors run under the fake client's lock, so a restore that
+			// reaches the cluster here blocks; the claim must refuse it first.
+			done := make(chan error, 1)
+			go func() { _, err := bin.Restore(t.Context(), "alpha", items[0].ID); done <- err }()
+			select {
+			case during = <-done:
+			case <-time.After(3 * time.Second):
+				during = errors.New("the restore ran against the half-moved project")
+			}
+		})
+		return false, nil, nil
+	})
+	it := binDelete(t, g, admin, "/api/projects/alpha?confirm=alpha")
+	if !errors.Is(during, trash.ErrBusy) {
+		t.Fatalf("restore during the move: %v, want busy", during)
+	}
+	if _, err := bin.Restore(t.Context(), "alpha", it.ID); err != nil {
+		t.Fatalf("restore after the move: %v", err)
+	}
+	if got := g.cr(t, kube.GVRProjects, "alpha"); got.inBin != "" {
+		t.Errorf("project after restore: %+v", got)
 	}
 }

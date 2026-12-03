@@ -116,7 +116,9 @@ func (s *Service) Put(ctx context.Context, kind, project, name, by string, purge
 	now := s.clock()
 	it := &db.TrashItem{Kind: kind, Project: project, Name: name, Namespace: ns, PurgeData: purgeData,
 		DeletedBy: by, DeletedAt: now, PurgeAt: now.Add(s.Retention)}
-	if err := s.DB.InsertTrashItem(ctx, it); err != nil {
+	// Claimed until the move is done, so a restore can't run against a
+	// half-moved object and leave the rest marked under no item (C8-1).
+	if err := s.DB.InsertClaimedTrashItem(ctx, it); err != nil {
 		if errors.Is(err, db.ErrTrashExists) {
 			return nil, fmt.Errorf("%w: %s %s", ErrInBin, kind, name)
 		}
@@ -132,6 +134,10 @@ func (s *Service) Put(ctx context.Context, kind, project, name, by string, purge
 		return nil, errors.Join(err, uerr)
 	}
 	it.Changes = m.changes
+	if err := s.DB.ReleaseTrashItem(context.WithoutCancel(ctx), it.ID); err != nil {
+		// The claim lapses after trashClaimTTL; until then restore says busy.
+		s.logger().Warn("trash: release after move", "item", it.ID, "err", err)
+	}
 	return it, nil
 }
 

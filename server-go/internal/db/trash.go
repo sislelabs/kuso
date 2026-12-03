@@ -54,6 +54,17 @@ const trashSelect = `SELECT t."id",t."kind",t."project",t."name",t."namespace",t
 
 // InsertTrashItem records it; ErrTrashExists when the object is in the bin.
 func (d *DB) InsertTrashItem(ctx context.Context, it *TrashItem) error {
+	return d.insertTrashItem(ctx, it, false)
+}
+
+// InsertClaimedTrashItem records it already claimed, for the delete that is
+// still moving the object in: a restore or purge meanwhile gets ErrTrashBusy
+// until ReleaseTrashItem.
+func (d *DB) InsertClaimedTrashItem(ctx context.Context, it *TrashItem) error {
+	return d.insertTrashItem(ctx, it, true)
+}
+
+func (d *DB) insertTrashItem(ctx context.Context, it *TrashItem, claimed bool) error {
 	if it.ID == "" {
 		it.ID = randomHexID(8)
 	}
@@ -61,10 +72,10 @@ func (d *DB) InsertTrashItem(ctx context.Context, it *TrashItem) error {
 	if err != nil {
 		return err
 	}
-	res, err := d.ExecContext(ctx, `INSERT INTO "TrashItem" (`+trashColumns+`)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'')
+	res, err := d.ExecContext(ctx, `INSERT INTO "TrashItem" (`+trashColumns+`,"claimedAt")
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'',CASE WHEN $11 THEN now() END)
 		ON CONFLICT ("project","kind","name") DO NOTHING`,
-		it.ID, it.Kind, it.Project, it.Name, it.Namespace, it.PurgeData, changes, it.DeletedBy, it.DeletedAt, it.PurgeAt)
+		it.ID, it.Kind, it.Project, it.Name, it.Namespace, it.PurgeData, changes, it.DeletedBy, it.DeletedAt, it.PurgeAt, claimed)
 	if err != nil {
 		return fmt.Errorf("insert trash item: %w", err)
 	}
