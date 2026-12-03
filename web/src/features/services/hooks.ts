@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { IDLE_POLL_MS, projectPollMs } from "@/lib/polling";
 import {
   addEnvDomain,
   type EnvDomainBody,
@@ -125,16 +126,19 @@ export function useUnsetEnvScopedVar(project: string, service: string, env: stri
 // in the shipper but the UI doesn't need sub-second refresh, the
 // banner just has to appear within "minute or so" of a crash for the
 // user to make the connection.
-// useDrift polls the spec-vs-running drift report. Short refetch
-// interval (10s) so a save on the settings panel surfaces the
-// rolling-out indicator within one tick — slower would feel like
-// the UI ate the save.
+// useDrift polls the spec-vs-running drift report: fast while the report
+// or the project shows a rollout in flight, slow otherwise. A save
+// invalidates it, so the rolling-out indicator still shows at once.
 export function useDrift(project: string, service: string, env: string) {
+  const qc = useQueryClient();
   return useQuery({
     queryKey: ["projects", project, "services", service, "drift", env] as const,
     queryFn: () => getDrift(project, service, env),
     enabled: !!project && !!service,
-    refetchInterval: 10_000,
+    refetchInterval: (q) => {
+      const d = q.state.data;
+      return projectPollMs(qc, project, !!d && (d.rolloutPending || d.specPending.length > 0 || d.podsStale.length > 0));
+    },
     refetchIntervalInBackground: false,
     staleTime: 5_000,
   });
@@ -157,18 +161,16 @@ export function useBuilds(project: string, service: string) {
     queryKey: buildsQueryKey(project, service),
     queryFn: () => listBuilds(project, service),
     enabled: !!project && !!service,
-    // 5s while a build is in flight (pending/running) so chip
-    // transitions catch up fast; back to 10s when everything is
-    // settled. We sniff the latest build's status from the cached
-    // data — undefined on first load so the first refetch is at 5s
-    // (cheap), and any user opening the panel gets snappy updates
-    // through the build lifecycle.
+    // 3s while the newest build is in flight so chip transitions catch
+    // up fast; slow when everything is settled. A build started here
+    // invalidates this list, so the slow poll only has to notice builds
+    // started elsewhere (a git push).
     refetchInterval: (q) => {
       const list = q.state.data ?? [];
       const newest = list[0];
       const s = (newest?.status ?? "").toLowerCase();
       if (s === "pending" || s === "running" || s === "queued") return 3_000;
-      return 10_000;
+      return IDLE_POLL_MS;
     },
     refetchIntervalInBackground: false,
   });
@@ -419,7 +421,7 @@ export function useCronSource(project: string, service: string, name: string, im
 
 // useRuns lists the recent KusoRuns for (project, service). Polling
 // cadence mirrors useBuilds: fast (3s) while an in-flight run is
-// observable, slow (15s) when everything is settled. The poller on
+// observable, slow when everything is settled. The poller on
 // the server stamps phase annotations every 5s, so 3s on the client
 // catches transitions within one round-trip.
 export function useRuns(project: string, service: string, env: string) {
@@ -435,7 +437,7 @@ export function useRuns(project: string, service: string, env: string) {
         const p = runPhase(r);
         if (p === "pending" || p === "running") return 3_000;
       }
-      return 15_000;
+      return IDLE_POLL_MS;
     },
     refetchIntervalInBackground: false,
   });
