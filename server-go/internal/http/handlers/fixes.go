@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -14,6 +15,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 
 	"kuso/server/internal/audit"
+	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/playbooks"
@@ -74,24 +76,36 @@ func (h *ProjectsHandler) RunFix(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, "fixes are unavailable on this server")
 		return
 	}
-	// Viewers and outsiders get the commands from the list, not the button;
-	// each call a fix makes is judged again on its own.
-	if !requireProjectAccess(ctx, w, h.DB, chi.URLParam(r, "project"), db.ProjectRoleEditor) {
-		return
-	}
-	pb, ok := playbooks.Get(playbooks.ID(chi.URLParam(r, "playbook")))
-	if !ok {
-		writeErr(w, http.StatusNotFound, "no such fix; GET /api/fixes lists them")
-		return
-	}
+	project := chi.URLParam(r, "project")
+	pb, known := playbooks.Get(playbooks.ID(chi.URLParam(r, "playbook")))
 	var req fixRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
-	t := playbooks.Target{Project: chi.URLParam(r, "project"), Name: req.Target, Env: req.Env, Host: req.Host, Key: req.Key, Value: req.Value, Size: req.Size}
+	t := playbooks.Target{Project: project, Name: req.Target, Env: req.Env, Host: req.Host, Key: req.Key, Value: req.Value, Size: req.Size}
 	if t.Env == "" && pb.On == playbooks.OnService {
 		t.Env = "production"
+	}
+	// A caller limited to environments may fix a service in one of them;
+	// an addon's fix is about what every environment of it shares.
+	if claims, ok := auth.ClaimsFromContext(ctx); ok && claims.EnvLimited(project) {
+		targets := func(context.Context) ([]string, error) { return nil, errors.New("not one environment's") }
+		if pb.On == playbooks.OnService {
+			targets = serviceEnvTarget(h.Kube, h.Namespace, project, t.Name, t.Env)
+		}
+		if !requireEnvScope(ctx, w, project, targets) {
+			return
+		}
+	}
+	// Viewers and outsiders get the commands from the list, not the button;
+	// each call a fix makes is judged again on its own.
+	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
+		return
+	}
+	if !known {
+		writeErr(w, http.StatusNotFound, "no such fix; GET /api/fixes lists them")
+		return
 	}
 	if err := pb.Check(t); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())

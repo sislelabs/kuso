@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"kuso/server/internal/auth"
 	"kuso/server/internal/cost"
 	"kuso/server/internal/db"
 	"kuso/server/internal/forecast"
@@ -70,18 +71,20 @@ func (h *ProjectsHandler) rates() cost.Rates {
 }
 
 // projectUsage adds up what each env and addon of the listed projects
-// reserves. Addons that run nothing of their own count zero.
+// reserves, leaving out what a caller limited to environments doesn't see.
+// Addons that run nothing of their own count zero.
 func (h *ProjectsHandler) projectUsage(ctx context.Context, keep func(project string) bool) (map[string]map[string]map[string]cost.Usage, map[string]map[string]cost.Usage, error) {
 	snap, err := h.crs(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
+	claims, _ := auth.ClaimsFromContext(ctx)
 	envs := snap.envs
 	svcs := map[string]map[string]map[string]cost.Usage{} // project → service → env
 	for i := range envs {
 		e := &envs[i]
 		p := e.Spec.Project
-		if !keep(p) {
+		if !keep(p) || !claims.SeesEnvironment(p, e.Labels[kube.LabelEnv]) {
 			continue
 		}
 		svc := strings.TrimPrefix(e.Spec.Service, p+"-")
@@ -102,7 +105,7 @@ func (h *ProjectsHandler) projectUsage(ctx context.Context, keep func(project st
 	for i := range list {
 		a := &list[i]
 		p := a.Labels[kube.LabelProject]
-		if p == "" || !keep(p) {
+		if p == "" || !keep(p) || !claims.SeesEnvironment(p, a.Labels[kube.LabelEnv]) {
 			continue
 		}
 		if adds[p] == nil {

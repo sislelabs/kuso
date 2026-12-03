@@ -158,11 +158,17 @@ type Viewer struct {
 	Projects map[string]bool
 	// Self is the viewer's user id, matched against Item.Self.
 	Self string
+	// Env, when set, says whether the viewer sees items about environment
+	// env of project; an item that names no environment is checked as "".
+	Env func(project, env string) bool
 }
 
 func (v Viewer) sees(it Item) bool {
 	if it.Self != "" {
 		return it.Self == v.Self
+	}
+	if v.Env != nil && !v.Env(it.Project, it.Env) {
+		return false
 	}
 	if v.Admin {
 		return true
