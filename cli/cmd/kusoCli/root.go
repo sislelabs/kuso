@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"strings"
@@ -246,24 +247,36 @@ func Execute() {
 	cmd, err := rootCmd.ExecuteC()
 	noticeOutdated(cmd, os.Args[1:])
 	if err != nil {
-		err = classifyUsage(err)
-		var child childExitError
-		if errors.As(err, &child) {
-			os.Exit(int(child))
-		}
-		if wantsJSON(cmd, os.Args[1:]) {
-			writeJSONError(os.Stderr, cmd.CommandPath(), err)
-			os.Exit(exitCodeOf(err))
-		}
-		// With SilenceErrors set on rootCmd, cobra no longer prints the error
-		// itself — so this is the single place the message is shown, then exit 1.
-		project, service := failedTarget(cmd)
-		fmt.Fprintln(os.Stderr, plainError(err.Error(), project, service))
-		if hint := agentRefusalHint(err.Error()); hint != "" {
-			fmt.Fprintln(os.Stderr, hint)
-		}
-		os.Exit(exitCodeOf(err))
+		os.Exit(reportFailure(cmd, os.Args[1:], err, os.Stderr))
 	}
+}
+
+// reportFailure shows err the way the command's output format promises and
+// returns the exit code.
+func reportFailure(cmd *cobra.Command, args []string, err error, stderr io.Writer) int {
+	err = classifyUsage(err)
+	asJSON := wantsJSON(cmd, args)
+	var child childExitError
+	if errors.As(err, &child) {
+		// The command printed its own output, unless -o json captured it:
+		// then the error object is the only place that output shows.
+		if asJSON {
+			writeJSONError(stderr, cmd.CommandPath(), err)
+		}
+		return int(child)
+	}
+	if asJSON {
+		writeJSONError(stderr, cmd.CommandPath(), err)
+		return exitCodeOf(err)
+	}
+	// With SilenceErrors set on rootCmd, cobra no longer prints the error
+	// itself — so this is the single place the message is shown.
+	project, service := failedTarget(cmd)
+	fmt.Fprintln(stderr, plainError(err.Error(), project, service))
+	if hint := agentRefusalHint(err.Error()); hint != "" {
+		fmt.Fprintln(stderr, hint)
+	}
+	return exitCodeOf(err)
 }
 
 // exitError is an error that decides the process's exit code.
