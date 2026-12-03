@@ -1,6 +1,7 @@
 package kusoCli
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -283,7 +284,7 @@ var statusCmd = &cobra.Command{
 			}
 		}
 		if er, err := api.RawGet("/api/projects/" + escPath(project) + "/errors/summary"); err == nil && er.StatusCode() < 300 {
-			fmt.Print(errorSummaryLine(project, er.Body()))
+			fmt.Print(errorSummaryLine(project, er.Body(), copies))
 		}
 		if ar, err := api.GetAddonsForProject(project); err == nil && ar.StatusCode() < 300 {
 			var addons []map[string]any
@@ -394,8 +395,9 @@ func short(full, project string) string {
 
 // errorSummaryLine renders GET /errors/summary (open error groups per
 // service in the last 24h; resolved groups that haven't recurred don't
-// count) as one line. "" when the body can't be read.
-func errorSummaryLine(project string, body []byte) string {
+// count) as one line, naming an env group's copy "web (staging)". "" when
+// the body can't be read.
+func errorSummaryLine(project string, body []byte, copies map[string]envCopy) string {
 	var sum struct {
 		Services map[string]struct {
 			Occurrences int64 `json:"occurrences"`
@@ -413,10 +415,14 @@ func errorSummaryLine(project string, body []byte) string {
 		names = append(names, n)
 	}
 	sort.Strings(names)
+	label := map[string]string{}
+	for _, c := range copies {
+		label[c.name] = c.base + " (" + c.group + ")"
+	}
 	parts := make([]string, 0, len(names))
 	for _, n := range names {
 		s := sum.Services[n]
-		parts = append(parts, fmt.Sprintf("%s %d in %d group(s)", n, s.Occurrences, s.Groups))
+		parts = append(parts, fmt.Sprintf("%s %d in %d group(s)", cmp.Or(label[n], n), s.Occurrences, s.Groups))
 	}
 	return "\nerrors (24h): " + strings.Join(parts, ", ") + "  (kuso service errors " + project + " <service>)\n"
 }
