@@ -109,6 +109,8 @@ export function NeedsPanel({ project, className }: { project?: string; className
       {moreSmall > 0 && (
         <button
           type="button"
+          aria-expanded={expanded}
+          aria-controls={listId}
           onClick={() => setExpanded((v) => !v)}
           className={cn(moreRow, "hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-primary)]", more <= 0 && "sm:hidden")}
         >
