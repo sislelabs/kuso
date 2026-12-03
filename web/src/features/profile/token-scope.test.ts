@@ -26,6 +26,15 @@ describe("token scope", () => {
     expect(assertScopeApplied(asked, asked)).toBe(asked);
   });
 
+  it("asks for data access only on a read token", () => {
+    const read = { access: "read" as const, projects: [], environments: [], data: true };
+    expect(scopeRequest(read)).toEqual(read);
+    expect(scopeRequest({ ...read, access: "deploy" })).toEqual({ access: "deploy", projects: [], environments: [] });
+    expect(() => assertScopeApplied(read, { access: "read", projects: [], environments: [] })).toThrow(/ignored/);
+    expect(assertScopeApplied(read, read)).toBe(read);
+    expect(scopeLabel(read)).toBe("Read · with data");
+  });
+
   it("labels rows", () => {
     expect(scopeLabel({})).toBe("Full access");
     expect(scopeLabel({ access: "deploy", projects: ["shop"] })).toBe("Deploy · shop");

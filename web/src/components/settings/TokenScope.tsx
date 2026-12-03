@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 import { SettingsField } from "./SettingsSection";
 
 const ACCESS: { id: TokenAccess; label: string; hint: string }[] = [
-  { id: "read", label: "Read", hint: "Status, builds, logs and metrics. No env values, secrets or changes." },
+  { id: "read", label: "Read", hint: "Status, builds, logs and metrics. No changes or secrets, and no env values unless you tick the box below." },
   { id: "deploy", label: "Deploy", hint: "Read, plus build, cancel, restart and roll back. Good for CI." },
   { id: "full", label: "Full access", hint: "Everything the token's owner can do." },
 ];
@@ -70,6 +70,26 @@ export function TokenScopeFields({
             </label>
           ))}
         </div>
+        {value.access === "read" && (
+          <div className="mt-3 flex items-start gap-2">
+            <input
+              id={`${idPrefix}-data`}
+              type="checkbox"
+              checked={value.data === true}
+              onChange={(e) => onChange({ ...value, data: e.target.checked })}
+              aria-describedby={`${idPrefix}-data-hint`}
+              className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--accent)]"
+            />
+            <span>
+              <label htmlFor={`${idPrefix}-data`} className="block text-sm text-[var(--text-primary)]">
+                Also read databases and plain variable values
+              </label>
+              <span id={`${idPrefix}-data-hint`} className="mt-0.5 block text-xs text-[var(--text-secondary)]">
+                Read-only SQL and non-secret values, in projects where the owner is an admin.
+              </span>
+            </span>
+          </div>
+        )}
       </SettingsField>
       <SettingsField
         label="Projects"

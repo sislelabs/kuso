@@ -139,7 +139,7 @@ shows them and 'kuso session undo' takes one back.`,
 		}
 		name := sanitizeName(client + "-" + project)
 		prev, _ := loadAgent(name)
-		rec, reused, err := ensureAgentToken(agentRecord{Name: name, Client: client, URL: base, Project: project, Access: setupAccess, Environments: envs}, exp)
+		rec, reused, err := ensureAgentToken(agentRecord{Name: name, Client: client, URL: base, Project: project, Access: setupAccess, Environments: envs, Data: setupAccess == "read"}, exp)
 		if err != nil {
 			return err
 		}
@@ -162,7 +162,7 @@ shows them and 'kuso session undo' takes one back.`,
 		}
 		res := setupAgentResult{
 			Client: client, Dir: dir, Config: configPath, Transport: setupTransport, Agent: name, CLIDir: root,
-			Token: setupTokenView{ID: rec.ID, Name: rec.TokenName, Scope: scopeText(rec.Access, []string{rec.Project}, rec.Environments), ExpiresAt: rec.ExpiresAt, Reused: reused, File: agentFile(name)},
+			Token: setupTokenView{ID: rec.ID, Name: rec.TokenName, Scope: scopeText(rec.Access, []string{rec.Project}, rec.Environments, rec.Data), ExpiresAt: rec.ExpiresAt, Reused: reused, File: agentFile(name)},
 			Can:   agentCan(rec), Cannot: agentCannot(rec),
 		}
 		if skillErr == nil {
@@ -252,8 +252,11 @@ func agentCan(r agentRecord) []string {
 	where := "in " + r.Project + "'s " + strings.Join(r.Environments, ", ") + " environments"
 	switch r.Access {
 	case "read":
-		return []string{"see status, builds, logs and metrics of " + r.Project + ", production included",
-			"read its databases with SQL in a read-only transaction, and variables' plain values, if you are its admin"}
+		out := []string{"see status, builds, logs and metrics of " + r.Project + ", production included"}
+		if r.Data {
+			out = append(out, "read its databases with SQL in a read-only transaction, and variables' plain values, if you are its admin")
+		}
+		return out
 	case "deploy":
 		return []string{"see status, builds, logs and crons " + where, "build, restart and roll back " + where}
 	}
@@ -315,6 +318,7 @@ type agentRecord struct {
 	Project      string   `json:"project"`
 	Access       string   `json:"access"`
 	Environments []string `json:"environments"`
+	Data         bool     `json:"data,omitempty"`
 	ID           string   `json:"id"`
 	TokenName    string   `json:"tokenName"`
 	Token        string   `json:"token"`
@@ -471,7 +475,7 @@ const agentTokenMinLife = 7 * 24 * time.Hour
 // a new one and revokes the old.
 func ensureAgentToken(want agentRecord, exp time.Time) (agentRecord, bool, error) {
 	old, _ := loadAgent(want.Name)
-	if old != nil && old.URL == want.URL && old.Project == want.Project && old.Access == want.Access &&
+	if old != nil && old.URL == want.URL && old.Project == want.Project && old.Access == want.Access && old.Data == want.Data &&
 		sameSet(old.Environments, want.Environments) && tokenLive(old.ID) {
 		if t, err := time.Parse(time.RFC3339, old.ExpiresAt); err == nil && time.Until(t) > agentTokenMinLife {
 			return *old, true, nil
@@ -480,7 +484,7 @@ func ensureAgentToken(want agentRecord, exp time.Time) (agentRecord, bool, error
 	tokenName := "agent:" + want.Client + ":" + want.Project
 	resp, err := api.CreateToken(kusoApi.CreateTokenRequest{
 		Name: tokenName, ExpiresAt: exp.UTC().Format(time.RFC3339), Access: want.Access,
-		Projects: []string{want.Project}, Environments: want.Environments,
+		Projects: []string{want.Project}, Environments: want.Environments, Data: want.Data,
 	})
 	if err := checkRespErr(resp, err); err != nil {
 		return want, false, fmt.Errorf("mint the agent's token: %w (it needs your own login, not a token limited in scope)", err)
@@ -492,6 +496,7 @@ func ensureAgentToken(want agentRecord, exp time.Time) (agentRecord, bool, error
 		Access       string   `json:"access"`
 		Projects     []string `json:"projects"`
 		Environments []string `json:"environments"`
+		Data         bool     `json:"data"`
 	}
 	if err := json.Unmarshal(resp.Body(), &got); err != nil || got.Token == "" {
 		return want, false, fmt.Errorf("decode the new token: %v", err)
@@ -503,7 +508,7 @@ func ensureAgentToken(want agentRecord, exp time.Time) (agentRecord, bool, error
 		return want, false, fmt.Errorf("the server issued a wider token than asked for (it predates token scopes); it was revoked. Upgrade the server")
 	}
 	rec := want
-	rec.ID, rec.TokenName, rec.Token, rec.ExpiresAt = got.ID, tokenName, got.Token, got.ExpiresAt
+	rec.ID, rec.TokenName, rec.Token, rec.ExpiresAt, rec.Data = got.ID, tokenName, got.Token, got.ExpiresAt, got.Data
 	if err := saveAgent(rec); err != nil {
 		if got.ID != "" {
 			_, _ = api.DeleteToken(got.ID)

@@ -197,7 +197,7 @@ kuso upgrade --version vX.Y.Z                   # upgrades the SERVER, not the C
 kuso upgrade status --wait                      # block on a running update (started anywhere); non-zero on failure
 kuso revision list <project> <kind> <name>      # kind ∈ {service, environment, addon, cron}
 kuso revision revert <project> <id>             # replay an old snapshot
-kuso token create --name ci --access deploy --project shop   # scoped API token (printed ONCE); --access read|deploy|full
+kuso token create --name ci --access deploy --project shop   # scoped API token (printed ONCE); --access read|deploy|full; --data lets a read token run db sql and see plain values
 kuso setup agent --project shop                 # skill + MCP config + a narrow expiring token for a coding agent (setup.md)
 kuso session list                               # agent sessions; then: kuso session show <id>
 kuso session undo <id> --dry-run                # take a session's changes back, newest first (--yes to run)

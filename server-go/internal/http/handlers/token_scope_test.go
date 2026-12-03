@@ -48,6 +48,7 @@ func TestCreateScopedToken(t *testing.T) {
 		`{"name":"a"}`:                                     "full access",
 		`{"name":"b","access":"read"}`:                     "read access",
 		`{"name":"c","access":"deploy","projects":["p1"]}`: "deploy access, limited to p1",
+		`{"name":"d","access":"read","data":true}`:         "read access, with data",
 	} {
 		w := post(member, body)
 		var resp createTokenResponse
@@ -73,6 +74,8 @@ func TestCreateScopedToken(t *testing.T) {
 		`{"name":"x","access":"admin"}`,
 		`{"name":"x","access":"read","projects":[""]}`,
 		`{"name":"x","access":"read","projects":["p2"]}`,
+		`{"name":"x","access":"deploy","data":true}`,
+		`{"name":"x","data":true}`,
 	} {
 		if w := post(member, bad); w.Code != http.StatusBadRequest {
 			t.Errorf("%s: %d, want 400", bad, w.Code)
@@ -92,7 +95,7 @@ func TestCreateScopedToken(t *testing.T) {
 		Name, Access string
 		Projects     []string
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &rows); err != nil || len(rows) != 4 {
+	if err := json.Unmarshal(w.Body.Bytes(), &rows); err != nil || len(rows) != 5 {
 		t.Fatalf("list: %s (%v)", w.Body, err)
 	}
 	if rows[0].Access != "read" || len(rows[0].Projects) != 1 || rows[1].Access != "full" {
@@ -132,14 +135,22 @@ func TestScopedAdminTokenIsCapped(t *testing.T) {
 	for _, c := range []*auth.Claims{read, deploy} {
 		ctx := auth.WithClaimsForTest(t.Context(), c)
 		for _, p := range []auth.Permission{auth.PermSecretsRead, auth.PermSecretsWrite, auth.PermShellExec, auth.PermSQLRead} {
-			// A read token of an admin runs its read-only SQL.
-			if c == read && p == auth.PermSQLRead {
-				continue
-			}
 			if callerHasProjectPerm(ctx, d, "p1", p) {
 				t.Errorf("%s token holds %s", c.Scope.Access, p)
 			}
 		}
+		if readTokenOfSecretReader(ctx, d, "p1") {
+			t.Errorf("%s token sees plain values", c.Scope.Access)
+		}
+	}
+	data := scopedClaims("root", auth.AccessRead)
+	data.Scope.Data = true
+	ctx := auth.WithClaimsForTest(t.Context(), data)
+	if !callerHasProjectPerm(ctx, d, "p1", auth.PermSQLRead) || !readTokenOfSecretReader(ctx, d, "p1") {
+		t.Error("an admin's read token with data access can't run SQL or see plain values")
+	}
+	if callerHasProjectPerm(ctx, d, "p1", auth.PermSecretsRead) {
+		t.Error("a read token with data access holds secrets:read")
 	}
 
 	h := &ProjectsHandler{Svc: newSummaryFake(), DB: d, Logger: slog.Default()}

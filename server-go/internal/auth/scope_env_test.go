@@ -11,15 +11,15 @@ import (
 )
 
 func TestNewTokenScopeEnvironments(t *testing.T) {
-	s, err := NewTokenScope("", nil, []string{"staging", "qa", "qa"})
+	s, err := NewTokenScope("", nil, []string{"staging", "qa", "qa"}, false)
 	if err != nil || s == nil || s.String() != "full access, environments qa, staging" {
 		t.Fatalf("got %v, %v", s, err)
 	}
-	if s, err := NewTokenScope("deploy", []string{"a"}, []string{EnvNonProduction}); err != nil || s.String() != "deploy access, limited to a, environments non-production" {
+	if s, err := NewTokenScope("deploy", []string{"a"}, []string{EnvNonProduction}, false); err != nil || s.String() != "deploy access, limited to a, environments non-production" {
 		t.Fatalf("got %v, %v", s, err)
 	}
 	for _, bad := range []string{"production", "", "*", "Staging", "a/b"} {
-		if _, err := NewTokenScope("", nil, []string{bad}); !errors.Is(err, ErrInvalidScope) {
+		if _, err := NewTokenScope("", nil, []string{bad}, false); !errors.Is(err, ErrInvalidScope) {
 			t.Errorf("%q: err = %v, want ErrInvalidScope", bad, err)
 		}
 	}
@@ -27,7 +27,7 @@ func TestNewTokenScopeEnvironments(t *testing.T) {
 	for i := range many {
 		many[i] = "e" + strings.Repeat("x", i)
 	}
-	if _, err := NewTokenScope("", nil, many); !errors.Is(err, ErrInvalidScope) {
+	if _, err := NewTokenScope("", nil, many, false); !errors.Is(err, ErrInvalidScope) {
 		t.Errorf("%d environments accepted", len(many))
 	}
 }

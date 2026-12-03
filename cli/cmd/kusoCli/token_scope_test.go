@@ -70,3 +70,20 @@ func TestTokenCreateRefusesUnscopedAnswer(t *testing.T) {
 		t.Errorf("plain create body changed: %v", body)
 	}
 }
+
+func TestTokenCreateData(t *testing.T) {
+	p := newParityServer(t, map[string]string{
+		"POST /api/tokens/my": `{"name":"dash","token":"jwt.x.y","expiresAt":"2027-01-01T00:00:00Z","access":"read","projects":[],"data":true}`,
+	})
+	t.Cleanup(func() { tokenCreateData = false })
+	out, err := runParity(t, "token", "create", "--name", "dash", "--access", "read", "--data")
+	if err != nil || !strings.Contains(out, "read access, with data") {
+		t.Fatalf("create: %v\n%s", err, out)
+	}
+	if body := p.find(t, "POST", "/api/tokens/my").Body; body["access"] != "read" || body["data"] != true {
+		t.Errorf("body: %v", body)
+	}
+	if _, err := runParity(t, "token", "create", "--name", "x", "--access", "deploy", "--data"); err == nil || !strings.Contains(err.Error(), "--data needs --access read") {
+		t.Errorf("--data with deploy: %v", err)
+	}
+}
