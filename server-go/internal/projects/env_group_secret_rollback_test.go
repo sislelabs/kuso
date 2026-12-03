@@ -52,7 +52,7 @@ func TestCreateEnvGroup_RefreshesLeftoverSecretCopy(t *testing.T) {
 		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha", Port: 8080}),
 		seedEnv("alpha", "web", "production", "main", "alpha-web-production"),
 	)
-	if _, err := s.CreateEnvGroup(context.Background(), "alpha", CreateEnvGroupRequest{Name: "qa"}); err != nil {
+	if _, err := s.CreateEnvGroup(context.Background(), "alpha", CreateEnvGroupRequest{Name: "qa", ReadSecrets: true}); err != nil {
 		t.Fatalf("CreateEnvGroup: %v", err)
 	}
 	if got := string(getSecret(t, s, "kuso", "alpha-web-qa-secrets").Data["API_KEY"]); got != "rotated" {

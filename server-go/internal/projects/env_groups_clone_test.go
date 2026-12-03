@@ -267,7 +267,7 @@ func TestCreateEnvGroup_CarriesServiceSecrets(t *testing.T) {
 		seedEnv("acme", "web", "production", "main", "acme-web-production"),
 	)
 
-	if _, err := s.CreateEnvGroup(context.Background(), "acme", CreateEnvGroupRequest{Name: "staging"}); err != nil {
+	if _, err := s.CreateEnvGroup(context.Background(), "acme", CreateEnvGroupRequest{Name: "staging", ReadSecrets: true}); err != nil {
 		t.Fatalf("CreateEnvGroup: %v", err)
 	}
 

@@ -1610,9 +1610,10 @@ func (h *ProjectsHandler) Apply(w http.ResponseWriter, r *http.Request) {
 	// ?rotateSecrets=1 forces generated secrets to be re-minted (the
 	// deliberate escape hatch); the default is generate-once.
 	opts := spec.ApplyOpts{
-		RotateSecrets: r.URL.Query().Get("rotateSecrets") == "1",
-		AdoptData:     adopt,
-		InstanceAdmin: isInstanceAdmin(ctx),
+		RotateSecrets:   r.URL.Query().Get("rotateSecrets") == "1",
+		AdoptData:       adopt,
+		InstanceAdmin:   isInstanceAdmin(ctx),
+		WithholdSecrets: !callerCanReadSecrets(ctx, h.DB, f.Project),
 	}
 	if h.Audit != nil {
 		h.Audit.Log(ctx, audit.Entry{
@@ -2854,6 +2855,7 @@ func (h *ProjectsHandler) CreateEnvGroup(w http.ResponseWriter, r *http.Request)
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
 		return
 	}
+	body.ReadSecrets = callerCanReadSecrets(ctx, h.DB, project)
 	if it := heldInBin(ctx, h.Bin, trash.KindEnvGroup, project, isName(body.Name)); it != nil {
 		h.fail(w, "create env-group", binHeldErr(projects.ErrConflict, it))
 		return
