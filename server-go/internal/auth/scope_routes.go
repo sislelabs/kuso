@@ -215,6 +215,7 @@ var scopedRoutes = map[string]Access{
 	"DELETE /api/projects/{project}/sandboxes/{sandbox}":      AccessFull,
 
 	"POST /api/projects/{project}/services":                                          AccessFull,
+	"POST /api/projects/{project}/services/{service}/exec":                           AccessFull,
 	"PATCH /api/projects/{project}/services/{service}":                               AccessFull,
 	"DELETE /api/projects/{project}/services/{service}":                              AccessFull,
 	"POST /api/projects/{project}/services/{service}/domains":                        AccessFull,

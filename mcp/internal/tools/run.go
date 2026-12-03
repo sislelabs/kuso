@@ -30,7 +30,7 @@ type runArgs struct {
 	Command        []string   `json:"command" jsonschema:"argv to exec in the run container; use sh -c when shell expansion is needed"`
 	Environment    string     `json:"environment,omitempty" jsonschema:"environment whose image, variables and databases it uses (staging, preview-pr-N); empty = PRODUCTION"`
 	Env            []runEnvKV `json:"env,omitempty" jsonschema:"extra variables (not an environment)"`
-	TimeoutSeconds int        `json:"timeoutSeconds,omitempty" jsonschema:"max run duration in seconds; 0 = use server default (1800)"`
+	TimeoutSeconds int        `json:"timeoutSeconds,omitempty" jsonschema:"max run duration; default 1800"`
 	// AllowProductionData mirrors the server's guard.
 	AllowProductionData bool `json:"allowProductionData,omitempty" jsonschema:"run in a non-production environment that shares production's database anyway"`
 	Confirm             bool `json:"confirm,omitempty" jsonschema:"must be true: the command can change the environment's live data"`

@@ -589,6 +589,10 @@ func mountAuthenticatedRoutes(
 			}
 			projH.Mount(r)
 			projH.MountNeeds(r)
+			if d.Kube != nil {
+				execH := &httphandlers.TerminalWSHandler{Namespace: d.Namespace, Svc: d.Projects, Kube: d.Kube, DB: d.DB, Audit: d.Audit, Logger: d.Logger}
+				execH.MountAPI(r)
+			}
 		}
 		// Per-user project preferences (starring + folders for the
 		// projects grid). DB-backed; scoped to the JWT user.

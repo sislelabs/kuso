@@ -22,10 +22,10 @@ type vulnsArgs struct {
 	Service  string `json:"service,omitempty" jsonschema:"service short name; set exactly one of service or addon"`
 	Addon    string `json:"addon,omitempty" jsonschema:"addon name; set exactly one of service or addon"`
 	Env      string `json:"env,omitempty" jsonschema:"service environment; empty = production (services only)"`
-	Severity string `json:"severity,omitempty" jsonschema:"comma-separated severities to include, e.g. CRITICAL,HIGH; empty = all"`
+	Severity string `json:"severity,omitempty" jsonschema:"e.g. CRITICAL,HIGH; empty = all"`
 	Fixable  bool   `json:"fixable,omitempty" jsonschema:"only findings that have a fixed version"`
 	Limit    int    `json:"limit,omitempty" jsonschema:"max findings to return (default 50, max 100)"`
-	Offset   int    `json:"offset,omitempty" jsonschema:"skip this many findings (the next page is named in the result)"`
+	Offset   int    `json:"offset,omitempty" jsonschema:"skip this many findings"`
 }
 
 type vulnCounts struct {

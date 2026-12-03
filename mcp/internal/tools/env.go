@@ -35,7 +35,7 @@ type envKV struct {
 type setEnvArgs struct {
 	Project string   `json:"project"`
 	Service string   `json:"service" jsonschema:"service short name"`
-	EnvVars []envKV  `json:"envVars,omitempty" jsonschema:"env vars to create or overwrite; keys not listed here are left untouched"`
+	EnvVars []envKV  `json:"envVars,omitempty" jsonschema:"vars to create or overwrite; others are left untouched"`
 	Unset   []string `json:"unset,omitempty" jsonschema:"env var names to remove"`
 	Env     string   `json:"env,omitempty" jsonschema:"write overrides on one environment (staging, preview-pr-N) instead of service-level vars, which reach EVERY env incl. production"`
 	Force   bool     `json:"force,omitempty" jsonschema:"allow replacing a key from env share"`
@@ -99,9 +99,9 @@ type setSecretArgs struct {
 	Project  string `json:"project"`
 	Service  string `json:"service" jsonschema:"service short name"`
 	Key      string `json:"key" jsonschema:"secret key name"`
-	Value    string `json:"value,omitempty" jsonschema:"secret value (may be empty to set a present-but-blank key)"`
+	Value    string `json:"value,omitempty" jsonschema:"may be empty"`
 	Env      string `json:"env,omitempty" jsonschema:"scope to one environment; empty = shared across all envs"`
-	Force    bool   `json:"force,omitempty" jsonschema:"bypass the shadow check when this would override a project-shared key of the same name"`
+	Force    bool   `json:"force,omitempty" jsonschema:"override a project-shared key of the same name"`
 	Confirm  bool   `json:"confirm,omitempty" jsonschema:"must be true: it can overwrite an existing credential, and pods roll"`
 	Generate string `json:"generate,omitempty" jsonschema:"server makes a random 32-char value instead" enum:"hex,base64,alnum,uuid"`
 }
@@ -117,7 +117,7 @@ type setSecretRequest struct {
 func registerGetEnv(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "Read env vars", effect: reads}, &mcp.Tool{
 		Name:        "get_env",
-		Description: "List a service's env vars, including valueFrom secretKeyRef entries (addon / shared-secret refs) and kuso-managed secret keys. Values are masked unless the token may read secrets. Read-only. Call this before set_env to see what is already there.",
+		Description: "List a service's env vars, incl. secretKeyRef entries (addon / shared-secret refs) and managed secret keys. Values are masked unless the token may read secrets. Read-only.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args getEnvArgs) (*mcp.CallToolResult, getEnvResult, error) {
 		if args.Project == "" || args.Service == "" {
 			return nil, getEnvResult{}, errors.New("project and service are required")
@@ -175,7 +175,7 @@ func describeValueFrom(vf map[string]any) string {
 func registerSetEnv(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "Set env vars", effect: overwrite, idempotent: true}, &mcp.Tool{
 		Name:        "set_env",
-		Description: "Create/overwrite the env vars listed in envVars and remove the names listed in unset. This is the same write as `kuso env set`: the server decides storage, so a ${{ addon.KEY }} value becomes an addon secret ref, a build-relevant name stays a spec literal, and everything else (API keys included) becomes a managed secret. Per-key: env vars you don't mention (including addon refs) are left untouched. Without env the write is service-level and applies to EVERY environment including production (all keys in one rollout); pass env to write per-env overrides on just that environment (stored as given). REQUIRES confirm=true (a write to the live service; pods roll). Use get_env to read the current list first. Use set_secret only to scope a secret to one env or to override a project-shared key.",
+		Description: "Set the env vars in envVars and remove the names in unset; the rest (addon refs included) stay. Same write as `kuso env set`: the server picks storage (${{ addon.KEY }} becomes an addon secret ref, a build-relevant name a spec literal, the rest managed secrets). Without env it applies to EVERY environment incl. production, in one rollout; env writes overrides on that environment only (stored as given). REQUIRES confirm=true: pods roll. Read first with get_env. Use set_secret only to scope a secret to one env or to override a project-shared key.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args setEnvArgs) (*mcp.CallToolResult, struct{}, error) {
 		if args.Project == "" || args.Service == "" {
 			return nil, struct{}{}, errors.New("project and service are required")
@@ -262,7 +262,7 @@ func setServiceEnv(ctx context.Context, client *kusoclient.Client, args setEnvAr
 func registerSetSecret(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "Set secret", effect: overwrite, idempotent: true}, &mcp.Tool{
 		Name:        "set_secret",
-		Description: "Upsert ONE secret-typed key into a service's Secret (single-key, not a whole-list replace). Optionally scope to one env. generate (for JWT_SECRET and the like) keeps the value out of the conversation. REQUIRES confirm=true (a secret write to the live service, possibly overwriting an existing credential). If it would shadow a project-shared key the server returns 409 (code \"shadowed\") — retry with force=true to override intentionally.",
+		Description: "Upsert ONE secret key into a service's Secret, optionally for one env. generate (JWT_SECRET and the like) keeps the value out of the conversation. REQUIRES confirm=true: it may overwrite a credential. Shadowing a project-shared key answers 409 (code \"shadowed\"); force=true overrides it.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args setSecretArgs) (*mcp.CallToolResult, struct{}, error) {
 		if args.Project == "" || args.Service == "" {
 			return nil, struct{}{}, errors.New("project and service are required")

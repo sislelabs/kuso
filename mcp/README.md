@@ -2,7 +2,7 @@
 
 A [Model Context Protocol](https://modelcontextprotocol.io) server for kuso. It lets MCP-speaking clients (Claude Code, Cursor, Claude Desktop) drive a kuso PaaS instance — list and describe apps, deploy, troubleshoot, manage secrets, etc.
 
-49 tools registered: what needs attention and one-click fixes, cost estimates, projects, PR previews and branch environments, services, environments, domains, mounted files, addons, backups and point-in-time recovery, volumes, crons, builds, image deploys and promotion, waiting for a deploy, release rehearsals, rollback and undo, change requests and the recycle bin, env vars and secrets, logs, log search and the request log, diagnosis, one-shot runs, disposable sandboxes, read-only SQL, image vulnerabilities, config-as-code plan/apply, and `call_api` for any other operation in `/api/openapi.json`.
+50 tools registered: what needs attention and one-click fixes, cost estimates, projects, PR previews and branch environments, services, environments, domains, mounted files, addons, backups and point-in-time recovery, volumes, crons, builds, image deploys and promotion, waiting for a deploy, release rehearsals, rollback and undo, change requests and the recycle bin, env vars and secrets, logs, log search and the request log, diagnosis, one-shot runs, commands in a running pod, disposable sandboxes, read-only SQL, image vulnerabilities, config-as-code plan/apply, and `call_api` for any other operation in `/api/openapi.json`.
 
 ## Run
 
@@ -84,7 +84,7 @@ kuso token create --name mcp --access deploy --project shop
 ```
 
 A `read` or `deploy` token is refused by the tools that need more:
-`get_env`, `sql_query`, `set_env`, `run`, config plan/apply.
+`get_env`, `sql_query`, `set_env`, `run`, `exec`, config plan/apply.
 
 ## Tool surface
 
@@ -110,6 +110,7 @@ All tools are project-shaped (intent-grouped, not REST-mirrored). Registered tod
 | `build_status`      | build state for a service, incl. promotion hold / not-promoted reason |
 | `run`               | one-shot command in an `environment` of a service, production when empty (mutating; `confirm: true`) |
 | `run_status`        | a run's phase and failure reason, to follow a `run` to completion (read-only) |
+| `exec`              | one command in a running pod of a service (argv, no TTY): exit code, stdout, stderr; project admin, `confirm: true` |
 | `plan`              | diff a kuso.yaml against live state (read-only) |
 | `apply`             | reconcile kuso.yaml (mutating; `confirm: true` when the YAML sets `prune: true` or the plan has a destructive field change such as a dropped volume or domain — other creates/updates apply without it, so `plan` first) |
 | `list_builds`       | recent builds for a service, newest first (read-only) |

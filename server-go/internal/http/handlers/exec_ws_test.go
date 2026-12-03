@@ -38,6 +38,27 @@ type execCall struct {
 // the containers app and sidecar, and records what would run.
 func execRig(t *testing.T, run func(opts remotecommand.StreamOptions) error) (dial func(claims auth.Claims, query string) (*websocket.Conn, *http.Response, error), calls func() []execCall) {
 	t.Helper()
+	h, iss, calls := execHandler(t, func(_ context.Context, o remotecommand.StreamOptions) error { return run(o) })
+	r := chi.NewRouter()
+	h.Mount(r)
+	srv := httptest.NewServer(r)
+	t.Cleanup(srv.Close)
+	return func(c auth.Claims, query string) (*websocket.Conn, *http.Response, error) {
+		tok, err := iss.Sign(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := websocket.Dialer{Subprotocols: []string{"kuso.bearer", tok}}
+		conn, resp, err := d.Dial("ws"+strings.TrimPrefix(srv.URL, "http")+"/ws/projects/p1/services/web/exec"+query, nil)
+		if conn != nil {
+			t.Cleanup(func() { _ = conn.Close() })
+		}
+		return conn, resp, err
+	}, calls
+}
+
+func execHandler(t *testing.T, run func(ctx context.Context, opts remotecommand.StreamOptions) error) (*TerminalWSHandler, *auth.Issuer, func() []execCall) {
+	t.Helper()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 		kube.GVRProjects: "KusoProjectList", kube.GVRServices: "KusoServiceList", kube.GVREnvironments: "KusoEnvironmentList",
 	})
@@ -71,36 +92,21 @@ func execRig(t *testing.T, run func(opts remotecommand.StreamOptions) error) (di
 	}
 	ch := make(chan execCall, 8)
 	h := &TerminalWSHandler{Svc: projects.New(k, "kuso"), Kube: k, Issuer: iss, Logger: quietLogger(), Namespace: "kuso",
-		testExec: func(_ context.Context, ns, pod, container string, req execRequest, opts remotecommand.StreamOptions) error {
+		testExec: func(ctx context.Context, ns, pod, container string, req execRequest, opts remotecommand.StreamOptions) error {
 			ch <- execCall{ns, pod, container, req}
-			return run(opts)
+			return run(ctx, opts)
 		}}
-	r := chi.NewRouter()
-	h.Mount(r)
-	srv := httptest.NewServer(r)
-	t.Cleanup(srv.Close)
-	return func(c auth.Claims, query string) (*websocket.Conn, *http.Response, error) {
-			tok, err := iss.Sign(c)
-			if err != nil {
-				t.Fatal(err)
-			}
-			d := websocket.Dialer{Subprotocols: []string{"kuso.bearer", tok}}
-			conn, resp, err := d.Dial("ws"+strings.TrimPrefix(srv.URL, "http")+"/ws/projects/p1/services/web/exec"+query, nil)
-			if conn != nil {
-				t.Cleanup(func() { _ = conn.Close() })
-			}
-			return conn, resp, err
-		}, func() []execCall {
-			var out []execCall
-			for {
-				select {
-				case c := <-ch:
-					out = append(out, c)
-				default:
-					return out
-				}
+	return h, iss, func() []execCall {
+		var out []execCall
+		for {
+			select {
+			case c := <-ch:
+				out = append(out, c)
+			default:
+				return out
 			}
 		}
+	}
 }
 
 var execAdmin = auth.Claims{UserID: "root", Username: "root", Permissions: []string{string(auth.PermSettingsAdmin)}}

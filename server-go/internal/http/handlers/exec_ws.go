@@ -90,65 +90,11 @@ func (h *TerminalWSHandler) Exec(w http.ResponseWriter, r *http.Request) {
 	r = r.WithContext(auth.ContextWithClaims(r.Context(), claims))
 	project, service := chi.URLParam(r, "project"), chi.URLParam(r, "service")
 	q := r.URL.Query()
-	var scoped *kube.KusoEnvironment
-	sctx, scancel := context.WithTimeout(r.Context(), 10*time.Second)
-	err := checkEnvScope(sctx, claims, project, envTarget(func(ctx context.Context) (*kube.KusoEnvironment, error) {
-		if h.Kube == nil {
-			return nil, errors.New("no kube client")
-		}
-		ns := projectNamespace(ctx, h.Kube, h.Namespace, project)
-		if ns == "" {
-			return nil, errors.New("project namespace unknown")
-		}
-		var err error
-		scoped, err = h.Kube.ResolveServiceEnv(ctx, ns, project, service, q.Get("env"))
-		return scoped, err
-	}))
-	if err == nil && claims.EnvConfined(project) {
-		err = refuseProductionData(sctx, h.Kube, h.Namespace, project, scoped)
-	} else {
-		scoped = nil
-	}
-	scancel()
-	if err != nil {
-		writeErr(w, http.StatusForbidden, "forbidden: "+err.Error())
-		return
-	}
-	if !callerHasProjectPerm(r.Context(), h.DB, project, auth.PermShellExec) {
-		writeErr(w, http.StatusForbidden, "forbidden: shell access requires the admin role")
-		return
-	}
-	if !h.acquireSlot(claims.UserID) {
-		writeErr(w, http.StatusTooManyRequests, "too many concurrent shell sessions")
+	t, ok := h.execTarget(w, r, claims, project, service, q.Get("env"), q.Get("pod"), q.Get("container"))
+	if !ok {
 		return
 	}
 	defer h.releaseSlot(claims.UserID)
-
-	rctx, rcancel := context.WithTimeout(r.Context(), 10*time.Second)
-	podSvc, podEnv := envGroupTarget(rctx, h.Kube, h.Namespace, project, service, q.Get("env"))
-	if scoped != nil {
-		// The env that was checked, not a second lookup of the name.
-		podSvc, podEnv = scoped.Spec.Service, scoped.Name
-	}
-	podList, err := h.Svc.ListPods(rctx, project, podSvc, podEnv)
-	rcancel()
-	if err != nil || podList == nil || len(podList.Pods) == 0 {
-		writeErr(w, http.StatusServiceUnavailable, "no running pods for this service in that environment")
-		return
-	}
-	pod := pickPod(podList.Pods, q.Get("pod"))
-	if pod == nil {
-		writeErr(w, http.StatusServiceUnavailable, "requested pod not found or not ready")
-		return
-	}
-	container := q.Get("container")
-	if container == "" && len(pod.Containers) > 0 {
-		container = pod.Containers[0]
-	}
-	if !slices.Contains(pod.Containers, container) {
-		writeErr(w, http.StatusBadRequest, fmt.Sprintf("pod %s has no container %q (it has %s)", pod.Name, container, strings.Join(pod.Containers, ", ")))
-		return
-	}
 
 	conn, err := upgrader.Upgrade(w, r, respHeader)
 	if err != nil {
@@ -185,22 +131,7 @@ func (h *TerminalWSHandler) Exec(w http.ResponseWriter, r *http.Request) {
 		finishExec(out, execResult{Error: err.Error()})
 		return
 	}
-	if h.Audit != nil {
-		cmd := redactRunCommand(strings.Join(req.Command, " "))
-		if len(cmd) > 512 {
-			cmd = strings.ToValidUTF8(cmd[:512], "") + "…"
-		}
-		h.Audit.Log(r.Context(), audit.Entry{
-			User:     claims.UserID,
-			Severity: "warn",
-			Action:   "service.exec",
-			Pipeline: project,
-			Phase:    podEnv,
-			App:      service,
-			Resource: "kuspod",
-			Message:  fmt.Sprintf("ran %q in pod %s (container %s)", cmd, pod.Name, container),
-		})
-	}
+	h.auditExec(r.Context(), claims, project, service, t, req.Command)
 
 	stdinR, stdinW := io.Pipe()
 	defer stdinR.Close()
@@ -219,7 +150,7 @@ func (h *TerminalWSHandler) Exec(w http.ResponseWriter, r *http.Request) {
 	if h.testExec != nil {
 		run = h.testExec
 	}
-	err = run(ctx, podList.Namespace, pod.Name, container, req, opts)
+	err = run(ctx, t.ns, t.pod, t.container, req, opts)
 
 	res := execResult{}
 	var exit utilexec.ExitError
@@ -239,9 +170,103 @@ func (h *TerminalWSHandler) Exec(w http.ResponseWriter, r *http.Request) {
 	default:
 		res.Error = err.Error()
 	}
-	h.Logger.Info("service exec", "user", claims.Username, "project", project, "service", service, "pod", pod.Name,
+	h.Logger.Info("service exec", "user", claims.Username, "project", project, "service", service, "pod", t.pod,
 		"stdoutBytes", stdout.sent.Load(), "err", res.Error)
 	finishExec(out, res)
+}
+
+// execPod is the container a checked exec runs in.
+type execPod struct{ ns, pod, container, env string }
+
+// execTarget makes every check an exec makes, takes one of the caller's
+// shell slots and picks the container. On refusal it has answered and holds
+// no slot.
+func (h *TerminalWSHandler) execTarget(w http.ResponseWriter, r *http.Request, claims *auth.Claims, project, service, env, podName, container string) (execPod, bool) {
+	var scoped *kube.KusoEnvironment
+	sctx, scancel := context.WithTimeout(r.Context(), 10*time.Second)
+	err := checkEnvScope(sctx, claims, project, envTarget(func(ctx context.Context) (*kube.KusoEnvironment, error) {
+		if h.Kube == nil {
+			return nil, errors.New("no kube client")
+		}
+		ns := projectNamespace(ctx, h.Kube, h.Namespace, project)
+		if ns == "" {
+			return nil, errors.New("project namespace unknown")
+		}
+		var err error
+		scoped, err = h.Kube.ResolveServiceEnv(ctx, ns, project, service, env)
+		return scoped, err
+	}))
+	if err == nil && claims.EnvConfined(project) {
+		err = refuseProductionData(sctx, h.Kube, h.Namespace, project, scoped)
+	} else {
+		scoped = nil
+	}
+	scancel()
+	if err != nil {
+		writeErr(w, http.StatusForbidden, "forbidden: "+err.Error())
+		return execPod{}, false
+	}
+	if !callerHasProjectPerm(r.Context(), h.DB, project, auth.PermShellExec) {
+		writeErr(w, http.StatusForbidden, "forbidden: shell access requires the admin role")
+		return execPod{}, false
+	}
+	if !h.acquireSlot(claims.UserID) {
+		writeErr(w, http.StatusTooManyRequests, "too many concurrent shell sessions")
+		return execPod{}, false
+	}
+	t, ok := h.pickExecPod(w, r, project, service, env, podName, container, scoped)
+	if !ok {
+		h.releaseSlot(claims.UserID)
+	}
+	return t, ok
+}
+
+func (h *TerminalWSHandler) pickExecPod(w http.ResponseWriter, r *http.Request, project, service, env, podName, container string, scoped *kube.KusoEnvironment) (execPod, bool) {
+	rctx, rcancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer rcancel()
+	podSvc, podEnv := envGroupTarget(rctx, h.Kube, h.Namespace, project, service, env)
+	if scoped != nil {
+		// The env that was checked, not a second lookup of the name.
+		podSvc, podEnv = scoped.Spec.Service, scoped.Name
+	}
+	podList, err := h.Svc.ListPods(rctx, project, podSvc, podEnv)
+	if err != nil || podList == nil || len(podList.Pods) == 0 {
+		writeErr(w, http.StatusServiceUnavailable, "no running pods for this service in that environment")
+		return execPod{}, false
+	}
+	pod := pickPod(podList.Pods, podName)
+	if pod == nil {
+		writeErr(w, http.StatusServiceUnavailable, "requested pod not found or not ready")
+		return execPod{}, false
+	}
+	if container == "" && len(pod.Containers) > 0 {
+		container = pod.Containers[0]
+	}
+	if !slices.Contains(pod.Containers, container) {
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("pod %s has no container %q (it has %s)", pod.Name, container, strings.Join(pod.Containers, ", ")))
+		return execPod{}, false
+	}
+	return execPod{ns: podList.Namespace, pod: pod.Name, container: container, env: podEnv}, true
+}
+
+func (h *TerminalWSHandler) auditExec(ctx context.Context, claims *auth.Claims, project, service string, t execPod, command []string) {
+	if h.Audit == nil {
+		return
+	}
+	cmd := redactRunCommand(strings.Join(command, " "))
+	if len(cmd) > 512 {
+		cmd = strings.ToValidUTF8(cmd[:512], "") + "…"
+	}
+	h.Audit.Log(ctx, audit.Entry{
+		User:     claims.UserID,
+		Severity: "warn",
+		Action:   "service.exec",
+		Pipeline: project,
+		Phase:    t.env,
+		App:      service,
+		Resource: "kuspod",
+		Message:  fmt.Sprintf("ran %q in pod %s (container %s)", cmd, t.pod, t.container),
+	})
 }
 
 // execInPod runs the command over the kubelet's exec stream.
