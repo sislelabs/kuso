@@ -24,7 +24,9 @@ func TestBuildWaitCommitNeverAppears(t *testing.T) {
 	fakeClock(t)
 	scriptedServer(t, []scriptedResp{{200, `[{"id":"old","status":"succeeded","commitSha":"ffffffff"}]`}})
 	var err error
-	captureStdout(t, func() { _, err = runRoot(t, "build", "wait", "shop", "web", "--commit", "1a2b3c4d", "--appear-timeout", "2m") })
+	captureStdout(t, func() {
+		_, err = runRoot(t, "build", "wait", "shop", "web", "--commit", "1a2b3c4d", "--appear-timeout", "2m")
+	})
 	if err == nil || !strings.Contains(err.Error(), "no build of 1a2b3c4d for shop/web after 2m0s") || !strings.Contains(err.Error(), "kuso build list shop web") {
 		t.Fatalf("want the bounded appear error, got %v", err)
 	}
