@@ -480,7 +480,7 @@ func NewRouter(d Deps) http.Handler {
 		d.Trash = &trash.Service{DB: d.DB, Kube: d.Kube, Namespace: d.Namespace, Projects: d.Projects, Addons: d.Addons, Logger: d.Logger}
 	}
 	if d.DB != nil {
-		d.changeRequests = &httphandlers.ChangeRequests{DB: d.DB, Kube: d.Kube, Namespace: d.Namespace, Audit: d.Audit, Notify: d.Notify, Logger: d.Logger, Replay: r}
+		d.changeRequests = &httphandlers.ChangeRequests{DB: d.DB, Kube: d.Kube, Namespace: d.Namespace, Audit: d.Audit, Notify: d.Notify, Logger: d.Logger, Replay: r, Projects: d.Projects}
 		d.Issuer.SetScopeRefusalHandler(d.changeRequests.ProposeRefused)
 	}
 	apiSpec := &openAPI{routes: r}

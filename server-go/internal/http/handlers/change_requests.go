@@ -28,6 +28,7 @@ import (
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/notify"
+	"kuso/server/internal/projects"
 )
 
 // A change request is a change the production rule refused, kept for a
@@ -256,6 +257,23 @@ type ChangeRequests struct {
 	Logger    *slog.Logger
 	// Replay serves an approved request; the API's own router.
 	Replay http.Handler
+	// Projects runs a proposed change's validation before it is stored,
+	// for the routes validateProposal knows. nil stores it unchecked.
+	Projects *projects.Service
+}
+
+// validateProposal runs the checks the direct write would, so a change
+// that can't be made is refused now rather than at approval. Only the
+// service settings patch has a write-free validator; other routes pass.
+func (c *ChangeRequests) validateProposal(ctx context.Context, route string, params map[string]string, body []byte) error {
+	if c.Projects == nil || route != "PATCH /api/projects/{project}/services/{service}" {
+		return nil
+	}
+	var req projects.PatchServiceRequest
+	if err := json.Unmarshal(body, &req); err != nil {
+		return fmt.Errorf("%w: %s", projects.ErrInvalid, err.Error())
+	}
+	return c.Projects.ValidatePatch(ctx, params["project"], params["service"], req)
 }
 
 // Propose turns an opted-in request the production rule refuses into a
@@ -453,6 +471,20 @@ func (c *ChangeRequests) record(w http.ResponseWriter, r *http.Request, claims *
 	params := map[string]string{}
 	for i, k := range rc.URLParams.Keys {
 		params[k] = rc.URLParams.Values[i]
+	}
+	if err := c.validateProposal(r.Context(), route, params, body); err != nil {
+		switch {
+		case errors.Is(err, projects.ErrInvalid):
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		case errors.Is(err, projects.ErrNotFound):
+			writeErr(w, http.StatusNotFound, "service not found")
+			return
+		}
+		// Not the change's fault: the approval replay checks it again.
+		if c.Logger != nil {
+			c.Logger.Warn("change request: validate before storing", "route", route, "err", err)
+		}
 	}
 	cr := &db.ChangeRequest{
 		Project: params["project"], Method: r.Method, Path: r.URL.Path, Query: r.URL.RawQuery, Route: route,
