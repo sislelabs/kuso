@@ -140,13 +140,26 @@ func diagnoseCrash(ctx context.Context, client *kusoclient.Client, args diagnose
 				Remediation *remediation `json:"remediation"`
 			} `json:"classification"`
 		} `json:"crash"`
+		Waiting *struct {
+			Pod       string `json:"pod"`
+			Container string `json:"container"`
+			Reason    string `json:"reason"`
+			Message   string `json:"message"`
+		} `json:"waiting"`
 	}
 	path := envQuery(apiPath("api", "projects", args.Project, "services", args.Service, "crash"), args.Env)
 	if err := client.GetJSON(ctx, path, &out); err != nil {
 		return "crash: " + err.Error()
 	}
+	stuck := ""
+	if w := out.Waiting; w != nil {
+		stuck = fmt.Sprintf("cannot start: pod %s container %s is %s\n", w.Pod, w.Container, w.Reason) + wrapUntrusted(clip(w.Message, 2000)) + "\n"
+	}
 	c := out.Crash
 	if c == nil {
+		if stuck != "" {
+			return "crash: " + stuck
+		}
 		return "crash: no container has died"
 	}
 	var lines []string
@@ -157,7 +170,7 @@ func diagnoseCrash(ctx context.Context, client *kusoclient.Client, args diagnose
 	if cl := c.Classification; cl != nil {
 		body += clip(cl.Summary, 1000) + "\n" + cl.Remediation.text()
 	}
-	return fmt.Sprintf("crash: pod %s exited with code %d (%s) at %s, %d restart(s)\n", c.Pod, c.ExitCode, c.Reason, c.FinishedAt, c.Restarts) + wrapUntrusted(body)
+	return "crash: " + stuck + fmt.Sprintf("pod %s exited with code %d (%s) at %s, %d restart(s)\n", c.Pod, c.ExitCode, c.Reason, c.FinishedAt, c.Restarts) + wrapUntrusted(body)
 }
 
 func diagnoseEvents(ctx context.Context, client *kusoclient.Client, args diagnoseArgs) string {
