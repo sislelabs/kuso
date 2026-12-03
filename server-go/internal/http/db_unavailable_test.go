@@ -125,6 +125,13 @@ func TestDBUnavailableMW(t *testing.T) {
 			t.Errorf("%s during the outage -> %d %s", m, rec.Code, rec.Body.String())
 		}
 	}
+	for _, path := range []string{"/api/github/webhook", "/api/webhooks/github", "/api/hooks/deploy/p/s/tok"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, path, nil))
+		if rec.Code != http.StatusOK {
+			t.Errorf("hook %s during the outage -> %d %s; a paused push is never redelivered", path, rec.Code, rec.Body.String())
+		}
+	}
 	serverstate.SetDBUnavailable(false)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/projects", nil))
