@@ -128,7 +128,7 @@ func registerGetEnv(server *mcp.Server, client *kusoclient.Client) {
 		}
 		head := fmt.Sprintf("%d env var(s) on %s", len(out.EnvVars), args.Service)
 		if env := strings.TrimSpace(args.Env); env != "" {
-			head += " [env=" + env + ", overrides only: it also gets the service-level vars]"
+			head += " [env=" + env + ", set on this env only (values and secrets): it also gets the service-level vars]"
 		}
 		if out.Masked {
 			head += " (values masked)"
@@ -140,6 +140,8 @@ func registerGetEnv(server *mcp.Server, client *kusoclient.Client) {
 				lines = append(lines, fmt.Sprintf("  %s  <from %s>", e.Name, describeValueFrom(e.ValueFrom)))
 			case e.Addon != "":
 				lines = append(lines, fmt.Sprintf("  %s  <from addon %s>", e.Name, e.Addon))
+			case e.Source == "env-secret" && e.Value == "":
+				lines = append(lines, fmt.Sprintf("  %s  <secret set on this env>", e.Name))
 			case e.Source != "":
 				lines = append(lines, fmt.Sprintf("  %s=%s  (%s)", e.Name, clip(e.Value, 500), e.Source))
 			default:

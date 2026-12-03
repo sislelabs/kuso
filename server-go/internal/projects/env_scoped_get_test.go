@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 
+	"k8s.io/apimachinery/pkg/runtime"
+
 	"kuso/server/internal/kube"
 )
 
@@ -80,5 +82,30 @@ func TestGetEnvScoped_UnknownEnvIsNotFound(t *testing.T) {
 	_, err := s.GetEnvScoped(context.Background(), "alpha", "web", "nope", false)
 	if !errors.Is(err, ErrNotFound) {
 		t.Errorf("got %v, want ErrNotFound", err)
+	}
+}
+
+// A secret set on one env only lives in that env's own Secret: the scoped
+// read lists it beside the CR's overrides, masked unless revealed.
+func TestGetEnvScoped_ListsEnvOnlySecrets(t *testing.T) {
+	t.Parallel()
+	staging := withEnvFrom(seedEnvWithVars("alpha", "web", "staging", "dev", "alpha-web-staging",
+		kube.KusoEnvVar{Name: "MODE", Value: "debug"}), "alpha-web-secrets", "alpha-web-staging-secrets")
+	s := fakeServiceWithSecrets(t, []runtime.Object{
+		resolvedSecret("alpha-web-secrets", map[string]string{"SHARED": "all"}),
+		resolvedSecret("alpha-web-staging-secrets", map[string]string{"STRIPE_KEY": "sk_test"}),
+	}, seedProject("alpha", kube.KusoProjectSpec{}), seedService("alpha", "web", kube.KusoServiceSpec{}), staging)
+	for _, reveal := range []bool{false, true} {
+		got, err := s.GetEnvScoped(context.Background(), "alpha", "web", "staging", reveal)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := ""
+		if reveal {
+			want = "sk_test"
+		}
+		if len(got) != 2 || got[0].Name != "MODE" || got[1].Name != "STRIPE_KEY" || got[1].Source != envSecretSource || got[1].Value != want {
+			t.Errorf("reveal=%v: %+v, want MODE and the env's STRIPE_KEY", reveal, got)
+		}
 	}
 }

@@ -17,6 +17,7 @@ package projects
 import (
 	"context"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -554,6 +555,24 @@ func (s *Service) GetEnvScoped(ctx context.Context, project, service, envName st
 			if skr := secretKeyRefOf(e); skr != nil {
 				ev.Value = s.readSecretData(ctx, ns, project, skr.name)[skr.key]
 			}
+		}
+		out = append(out, ev)
+	}
+	// A secret set for this env only lives in the env's own Secret, not on
+	// the CR: list it too, so the read shows everything the env sets.
+	winners, err := s.envFromWinners(ctx, ns, envCR.Spec.EnvFromSecrets)
+	if err != nil {
+		return nil, err
+	}
+	short, shared := kube.ServiceShort(project, service), kube.ServiceSecretName(project, kube.ServiceShort(project, service))
+	for _, k := range slices.Sorted(maps.Keys(winners)) {
+		name := winners[k]
+		if name == shared || !isManagedServiceSecretName(name, project, short) || slices.ContainsFunc(out, func(e EnvVar) bool { return e.Name == k }) {
+			continue
+		}
+		ev := EnvVar{Name: k, Source: envSecretSource}
+		if reveal {
+			ev.Value = s.readSecretData(ctx, ns, project, name)[k]
 		}
 		out = append(out, ev)
 	}

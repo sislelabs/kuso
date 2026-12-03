@@ -61,6 +61,10 @@ const managedSecretSource = "managed-secret"
 
 const addonSecretSource = "addon-secret"
 
+// envSecretSource marks a secret set for one environment only (the env's
+// own <service>-<env>-secrets), listed by env list --env.
+const envSecretSource = "env-secret"
+
 // sharedEnvSource marks a row env list adds for a key the service takes
 // from a project or instance shared secret (env share).
 const sharedEnvSource = "shared"
@@ -187,6 +191,12 @@ var envListCmd = &cobra.Command{
 				case e.Source == managedSecretSource:
 					// The kuso managed secret: value lives in the
 					// <service>-secrets Secret (envFrom-mounted), off the CR.
+					val := "•••••"
+					if revealed {
+						val = e.Value
+					}
+					t.Append([]string{e.Name, val, "secret"})
+				case e.Source == envSecretSource:
 					val := "•••••"
 					if revealed {
 						val = e.Value
