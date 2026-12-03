@@ -9,10 +9,12 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -85,6 +87,15 @@ var proposable = func() map[string]string {
 		"POST " + addon + "/backups/run":     "back up addon {addon} now",
 	}
 }()
+
+// proposableQuery are the query keys a request may carry, per route; any
+// other key is refused, so what is approved is what the summary says. A
+// delete that skips the recycle bin (now) or drops data (purgeData) is
+// never proposed: purge it from the bin once it is there.
+var proposableQuery = map[string][]string{
+	"DELETE /api/projects/{project}/addons/{addon}":                   {"confirm"},
+	"DELETE /api/projects/{project}/services/{service}/secrets/{key}": {"env"},
+}
 
 // ProposableRoutes returns a copy of the routes a request can be made for.
 func ProposableRoutes() map[string]string {
@@ -177,9 +188,14 @@ func emptyOrRef(v any) bool {
 
 // whyNotProposable says why a refused request can't become a change
 // request, or "" when it can.
-func whyNotProposable(route string, body []byte) string {
+func whyNotProposable(route string, query url.Values, body []byte) string {
 	if _, ok := proposable[route]; !ok {
 		return "this kind of change can't be proposed; ask a project admin to make it"
+	}
+	for k := range query {
+		if !slices.Contains(proposableQuery[route], k) {
+			return fmt.Sprintf("the query parameter %q changes what the request does, and a change request doesn't carry it; ask a project admin to make it", k)
+		}
 	}
 	if f := secretIn(body); f != "" {
 		return fmt.Sprintf("%s holds a secret value, and a change request never stores one; ask a project admin to set it, or propose a reference such as ${{ addon.KEY }}", f)
@@ -187,10 +203,45 @@ func whyNotProposable(route string, body []byte) string {
 	return ""
 }
 
-func describeChange(route string, params map[string]string) string {
+// describeChange says what the request does, from the fields it will
+// replay: the route, then its query and body values.
+func describeChange(route string, params map[string]string, query url.Values, body []byte) string {
 	out := proposable[route]
 	for k, v := range params {
 		out = strings.ReplaceAll(out, "{"+k+"}", v)
+	}
+	var parts []string
+	for _, k := range slices.Sorted(maps.Keys(query)) {
+		parts = append(parts, k+"="+strings.Join(query[k], ","))
+	}
+	var v any
+	if json.Unmarshal(body, &v) == nil {
+		parts = append(parts, bodyFields("", v)...)
+	}
+	if len(parts) == 0 {
+		return out
+	}
+	out += ": " + strings.Join(parts, ", ")
+	if len(out) > 600 {
+		out = out[:597] + "..."
+	}
+	return out
+}
+
+// bodyFields lists a JSON body as path=value, objects flattened.
+func bodyFields(path string, v any) []string {
+	m, ok := v.(map[string]any)
+	if !ok || len(m) == 0 {
+		b, _ := json.Marshal(v)
+		val := string(b)
+		if len(val) > 80 {
+			val = val[:77] + "..."
+		}
+		return []string{strings.TrimPrefix(path+"=", "=") + val}
+	}
+	var out []string
+	for _, k := range slices.Sorted(maps.Keys(m)) {
+		out = append(out, bodyFields(strings.TrimPrefix(path+"."+k, "."), m[k])...)
 	}
 	return out
 }
@@ -242,7 +293,7 @@ func (c *ChangeRequests) Propose(next http.Handler) http.Handler {
 			return
 		}
 		route := r.Method + " " + rc.RoutePattern()
-		why := whyNotProposable(route, body)
+		why := whyNotProposable(route, q, body)
 		if pw.Header().Get(RefusedMidwayHeader) != "" {
 			// Writes before the refused one may have landed: a replay
 			// would not be the change that was asked for.
@@ -261,7 +312,7 @@ func (c *ChangeRequests) Propose(next http.Handler) http.Handler {
 		claims, _ := auth.ClaimsFromContext(r.Context())
 		cr := &db.ChangeRequest{
 			Project: params["project"], Method: r.Method, Path: r.URL.Path, Query: r.URL.RawQuery, Route: route,
-			Body: string(body), Summary: describeChange(route, params), Reason: reason,
+			Body: string(body), Summary: describeChange(route, params, q, body), Reason: reason,
 			Targets:     c.targets(r.Context(), params),
 			RequestedBy: claims.UserID, RequesterName: callerName(claims),
 			ExpiresAt: time.Now().UTC().Add(ChangeRequestTTL),

@@ -97,6 +97,7 @@ type FixRequest struct {
 	Value  string `json:"value,omitempty"`
 	Size   string `json:"size,omitempty"`
 	DryRun bool   `json:"dryRun,omitempty"`
+	PlanID string `json:"planId,omitempty"`
 }
 
 // FixResult is what a fix or its dry run answers.
@@ -107,6 +108,7 @@ type FixResult struct {
 	Safe     bool   `json:"safe"`
 	DryRun   bool   `json:"dryRun"`
 	Plan     string `json:"plan"`
+	PlanID   string `json:"planId"`
 	Call     struct {
 		Method string `json:"method"`
 		Path   string `json:"path"`
