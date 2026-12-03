@@ -132,6 +132,9 @@ func TestLaunch(t *testing.T) {
 	if strings.Join(s.reqs, ",") != "POST /api/launch/plan" {
 		t.Fatalf("an unconfirmed launch called %v", s.reqs)
 	}
+	if out, err := runParity(t, "launch", dir, "-o", "json"); err == nil || !strings.Contains(out, `"applied":false`) {
+		t.Fatalf("unconfirmed JSON launch: %v\n%s", err, out)
+	}
 	if _, err := os.Stat(filepath.Join(dir, "kuso.yml")); err == nil {
 		t.Fatal("kuso.yml written before confirming")
 	}
