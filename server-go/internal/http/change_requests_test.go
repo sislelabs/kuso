@@ -286,3 +286,20 @@ func TestEnvLimitedTokenProposes(t *testing.T) {
 		t.Errorf("after approval: port %d, status %s", got, crStatus(t, d, port.ID))
 	}
 }
+
+// R8 Low: a proposed change the direct write would refuse is refused when
+// proposed, not stored to fail at approval.
+func TestProposalRunsTheWriteValidation(t *testing.T) {
+	g, d, _ := binRig(t)
+	editor := g.session(t, "editor", nil)
+	g.writes()
+	w := call(g.r, editor, http.MethodPatch, "/api/projects/alpha/services/web?propose=1", `{"scale":{"min":5,"max":2}}`)
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "scale") {
+		t.Fatalf("invalid proposal: %d %s, want a 400 naming scale", w.Code, w.Body)
+	}
+	var n int
+	if err := d.QueryRowContext(t.Context(), `SELECT count(*) FROM "ChangeRequest"`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("stored %d change requests (%v), want none", n, err)
+	}
+	propose(t, g, editor, http.MethodPatch, "/api/projects/alpha/services/web?propose=1", `{"scale":{"min":2,"max":5}}`)
+}

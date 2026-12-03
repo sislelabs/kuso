@@ -4141,3 +4141,36 @@ func validatePatchRequest(req *PatchServiceRequest) ([]string, error) {
 	}
 	return watchPaths, nil
 }
+
+// ValidatePatch runs PatchService's checks of req against the service as
+// it is now, without writing anything: what a change request runs before it
+// is stored, so it isn't refused only at approval. It covers the request's
+// own checks and the scale min/max pairing with the current spec; checks
+// that need the full write (domains, volumes, image pull secret) still run
+// at approval.
+func (s *Service) ValidatePatch(ctx context.Context, project, service string, req PatchServiceRequest) error {
+	if _, err := validatePatchRequest(&req); err != nil {
+		return err
+	}
+	if req.Scale == nil || (req.Scale.Min == nil && req.Scale.Max == nil) {
+		return nil
+	}
+	cur, err := s.GetService(ctx, project, service)
+	if err != nil {
+		return err
+	}
+	sc := kube.KusoScaleSpec{}
+	if cur.Spec.Scale != nil {
+		sc = *cur.Spec.Scale
+	}
+	if req.Scale.Min != nil {
+		sc.SetMin(*req.Scale.Min)
+	}
+	if req.Scale.Max != nil {
+		sc.Max = *req.Scale.Max
+	}
+	if sc.Max > 0 && sc.MinValue() > sc.Max {
+		return fmt.Errorf("%w: scale.min (%d) must not exceed scale.max (%d); change both together", ErrInvalid, sc.MinValue(), sc.Max)
+	}
+	return nil
+}
