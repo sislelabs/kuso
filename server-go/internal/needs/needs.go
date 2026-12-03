@@ -44,6 +44,7 @@ func (s Severity) rank() int {
 const (
 	KindRolloutFailing = "rollout-failing"
 	KindCrashing       = "crashing"
+	KindServerErrors   = "server-errors"
 	KindBuildFailing   = "build-failing"
 	KindCVEBlocked     = "cve-blocked"
 	KindBackupFailing  = "backup-failing"
