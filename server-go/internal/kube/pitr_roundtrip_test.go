@@ -424,6 +424,7 @@ func TestPITR_RoundTrip_Docker(t *testing.T) {
 func testPITRRoundTrip(t *testing.T, l *pitrLab) {
 	started := l.must("inspect", "-f", "{{.State.StartedAt}} {{.RestartCount}}", l.id+"-db")
 	l.sql(`CREATE ROLE kuso_browser LOGIN PASSWORD 'src-browser-pw'`)
+	l.sql(`CREATE ROLE kuso_reader LOGIN PASSWORD 'src-reader-pw'`)
 	a := l.archiver()
 	gen := l.waitArchived(l.dbNow())
 	base := l.waitBase(gen)
@@ -477,7 +478,7 @@ func testPITRRoundTrip(t *testing.T, l *pitrLab) {
 	if err := l.login(db, "kuso", "new-conn-pw"); err != nil {
 		t.Errorf("the new password does not work")
 	}
-	for user, pw := range map[string]string{l.admin(): "src-admin-pw", "kuso": "src-app-pw", "kuso_browser": "src-browser-pw", "kuso_pitr": "pitr-role-pw"} {
+	for user, pw := range map[string]string{l.admin(): "src-admin-pw", "kuso": "src-app-pw", "kuso_browser": "src-browser-pw", "kuso_reader": "src-reader-pw", "kuso_pitr": "pitr-role-pw"} {
 		if err := l.login(db, user, pw); err == nil {
 			t.Errorf("the source's %s password still works on the copy", user)
 		}

@@ -95,6 +95,7 @@ if [ -n "${ADMIN_PASSWORD:-}" ]; then q -v pw="${ADMIN_PASSWORD}" <<< "ALTER ROL
 q -v db="${POSTGRES_DB}" <<< 'ALTER DATABASE :"db" RESET default_transaction_read_only' || die "cannot make the copy writable"
 q -v pw="${CONN_PASSWORD}" >/dev/null <<'SQL' || die "cannot reset the inherited roles and settings"
 SELECT 'ALTER ROLE kuso_browser PASSWORD ' || quote_literal(:'pw') WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kuso_browser') \gexec
+SELECT 'ALTER ROLE kuso_reader PASSWORD ' || quote_literal(:'pw') WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kuso_reader') \gexec
 SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots;
 SELECT 'ALTER SYSTEM RESET max_slot_wal_keep_size' FROM pg_roles WHERE rolname = 'kuso_pitr' AND pg_size_bytes(current_setting('max_slot_wal_keep_size')) = pg_size_bytes(substring(shobj_description(oid, 'pg_authid') FROM '^kuso max_slot_wal_keep_size=([0-9]+MB)$')) \gexec
 SELECT 'ALTER ROLE kuso_pitr NOLOGIN NOREPLICATION PASSWORD NULL' WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kuso_pitr') \gexec
