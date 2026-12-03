@@ -110,6 +110,10 @@ func writeJSONError(w io.Writer, command string, err error) {
 	if errors.As(err, &xe) {
 		out.ExitCode, out.Code = exitCodeOf(err), "command_failed"
 	}
+	var child childExitError
+	if errors.As(err, &child) {
+		out.ExitCode, out.Code = int(child), "command_failed"
+	}
 	out.Code = cmp.Or(errorCode(err), out.Code)
 	var ae *apiError
 	if errors.As(err, &ae) {

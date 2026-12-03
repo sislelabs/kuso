@@ -256,3 +256,27 @@ func TestCpHostileArchive(t *testing.T) {
 		t.Error("escaped the destination")
 	}
 }
+
+// A failing command's output must reach a -o json caller, with its exit code.
+func TestExecJSONKeepsFailingOutput(t *testing.T) {
+	fakeExec(t, nil)
+	t.Cleanup(func() { _ = execCmd.Flags().Set("output", "text") })
+	args := []string{"exec", "shop", "web", "-o", "json", "--", "sh", "-c", "echo hi; echo warn >&2; exit 4"}
+	var runErr error
+	stdout, _ := grabStdout(func() error { _, runErr = runRoot(t, args...); return nil })
+	cmd, _, _ := rootCmd.Find(args)
+	var stderr bytes.Buffer
+	if code := reportFailure(cmd, args, runErr, &stderr); code != 4 {
+		t.Errorf("exit code %d, want 4", code)
+	}
+	if stdout != "" {
+		t.Errorf("stdout = %q, want only the error object on stderr", stdout)
+	}
+	var got commandError
+	if err := json.Unmarshal(stderr.Bytes(), &got); err != nil {
+		t.Fatalf("stderr is not one JSON object: %v\n%s", err, stderr.String())
+	}
+	if got.OK || got.ExitCode != 4 || got.Message != "hi" || got.Notes != "warn" || got.Command != "kuso exec" {
+		t.Errorf("got %s", stderr.String())
+	}
+}
