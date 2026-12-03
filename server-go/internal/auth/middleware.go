@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/golang-jwt/jwt/v5"
 
 	"kuso/server/internal/actor"
@@ -169,7 +170,11 @@ func (i *Issuer) Middleware(skip ...string) func(http.Handler) http.Handler {
 				if i.scopeRefused != nil && i.scopeRefused(w, r, claims, err) {
 					return
 				}
-				httperr.Write(w, http.StatusForbidden, "forbidden: "+err.Error())
+				msg := "forbidden: " + err.Error()
+				if rc := chi.RouteContext(r.Context()); rc != nil && claims.RefusedOnlyForEnvironments(r.Method, rc.RoutePattern(), chi.URLParam(r, "project")) {
+					msg += claims.ProposeHint(r.Method, chi.URLParam(r, "project"))
+				}
+				httperr.Write(w, http.StatusForbidden, msg)
 				return
 			}
 			if i.seen != nil {
