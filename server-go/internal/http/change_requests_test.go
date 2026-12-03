@@ -1,12 +1,15 @@
 package http
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
+	jwtlib "github.com/golang-jwt/jwt/v5"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
@@ -252,6 +255,18 @@ func TestEnvLimitedTokenProposes(t *testing.T) {
 		t.Errorf("request from the scope's refusal: %+v", stop)
 	}
 	port := propose(t, g, agent, http.MethodPatch, "/api/projects/alpha/services/web?propose=1", `{"port":9191}`)
+
+	// A request made with a named API token says which token asked.
+	if err := d.CreateToken(context.Background(), &db.Token{ID: "tok-agent", Name: sql.NullString{String: "agent:claude-code:alpha", Valid: true}, UserID: "editor", ExpiresAt: time.Now().Add(time.Hour), IsActive: true}); err != nil {
+		t.Fatal(err)
+	}
+	named, err := g.iss.Sign(auth.Claims{UserID: "editor", Username: "editor", Strategy: "token", Scope: scope(auth.AccessFull), RegisteredClaims: jwtlib.RegisteredClaims{ID: "tok-agent"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cr := propose(t, g, named, http.MethodPost, "/api/projects/alpha/services/web/start?propose=1", ""); cr.RequesterName != "editor (token agent:claude-code:alpha)" {
+		t.Errorf("named token's request is by %q", cr.RequesterName)
+	}
 
 	for name, tok := range map[string]string{
 		"viewer's token":  g.session(t, "viewer", scope(auth.AccessFull)),
