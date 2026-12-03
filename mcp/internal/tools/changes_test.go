@@ -54,3 +54,17 @@ func TestChangeRequestPropose(t *testing.T) {
 		t.Errorf("propose ran a reading tool: %s", resultText(res))
 	}
 }
+
+// show prints the query and body the approval replays.
+func TestChangeRequestShowPrintsRequest(t *testing.T) {
+	sess, _ := fullSession(t, false, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"changeRequest":{"id":"c1","method":"DELETE","path":"/api/projects/shop/addons/db","query":"confirm=db","body":"{\"x\":1}","status":"pending"}}`))
+	})
+	res, err := sess.CallTool(context.Background(), &mcp.CallToolParams{Name: "change_requests", Arguments: map[string]any{"action": "show", "id": "c1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := resultText(res); !strings.Contains(got, `DELETE /api/projects/shop/addons/db?confirm=db {"x":1}`) {
+		t.Errorf("show: %s", got)
+	}
+}

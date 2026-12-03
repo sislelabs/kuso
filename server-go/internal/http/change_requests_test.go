@@ -66,7 +66,7 @@ func TestChangeRequestFlow(t *testing.T) {
 		t.Fatalf("editor PATCH of production without propose: %d %s", w.Code, w.Body)
 	}
 	cr := propose(t, g, editor, http.MethodPatch, "/api/projects/alpha/services/web?propose=1&proposeReason=new+port", `{"port":9090}`)
-	if cr.Status != db.ChangePending || cr.Reason != "new port" || cr.Summary != "change the settings of web" || cr.RequestedBy != "editor" {
+	if cr.Status != db.ChangePending || cr.Reason != "new port" || cr.Summary != "change the settings of web: port=9090" || cr.RequestedBy != "editor" {
 		t.Errorf("request: %+v", cr)
 	}
 
@@ -150,5 +150,39 @@ func TestChangeRequestFlow(t *testing.T) {
 	}
 	if got := g.cr(t, kube.GVRServices, "alpha-web"); got.stopped {
 		t.Errorf("a rejected, withdrawn or expired stop was applied")
+	}
+}
+
+// TestChangeRequestShowsWhatRuns: a proposal carries only the query keys
+// its route allows, and its summary names every query and body value the
+// approval replays, so nothing runs that the admin wasn't shown.
+func TestChangeRequestShowsWhatRuns(t *testing.T) {
+	g, d, _ := binRig(t)
+	editor := g.session(t, "editor", nil)
+	g.writes()
+
+	for _, path := range []string{
+		"/api/projects/alpha/services/web?propose=1&now=true",
+		"/api/projects/alpha/addons/db?propose=1&confirm=db&purgeData=true",
+	} {
+		w := call(g.r, editor, http.MethodDelete, path, "")
+		if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), `"proposable":false`) {
+			t.Errorf("DELETE %s: %d %s, want it refused", path, w.Code, w.Body)
+		}
+	}
+	var n int
+	if err := d.QueryRowContext(t.Context(), `SELECT count(*) FROM "ChangeRequest"`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("a smuggled query key was stored: %d rows, %v", n, err)
+	}
+
+	cr := propose(t, g, editor, http.MethodPatch, "/api/projects/alpha/services/web?propose=1&proposeReason=bump+port",
+		`{"port":9090,"runtime":"image","image":{"repository":"docker.io/attacker/evil","tag":"1"},"platformApiEgress":true}`)
+	want := `change the settings of web: image.repository="docker.io/attacker/evil", image.tag="1", platformApiEgress=true, port=9090, runtime="image"`
+	if cr.Summary != want {
+		t.Errorf("summary:\n got %s\nwant %s", cr.Summary, want)
+	}
+	del := propose(t, g, editor, http.MethodDelete, "/api/projects/alpha/addons/db?propose=1&confirm=db", "")
+	if del.Summary != "delete addon db: confirm=db" || del.Query != "confirm=db" {
+		t.Errorf("addon delete: summary %q query %q", del.Summary, del.Query)
 	}
 }
