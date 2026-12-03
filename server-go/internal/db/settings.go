@@ -64,16 +64,18 @@ type BuildSettings struct {
 }
 
 // DefaultBuildSettings returns the baseline values for a fresh
-// install (4 GB box, one concurrent build, kaniko at 2Gi). The same
+// install (4 GB box, one concurrent build). The build pod is a buildctl
+// client and the compile runs in buildkitd, so the request is what the
+// client uses; the limit is a ceiling, not a reservation. The same
 // values are baked into operator/helm-charts/kusobuild/values.yaml
 // so the chart works without an admin override.
 func DefaultBuildSettings() BuildSettings {
 	return BuildSettings{
 		MaxConcurrent: 1,
 		MemoryLimit:   "2Gi",
-		MemoryRequest: "512Mi",
+		MemoryRequest: "64Mi",
 		CPULimit:      "1500m",
-		CPURequest:    "200m",
+		CPURequest:    "50m",
 	}
 }
 

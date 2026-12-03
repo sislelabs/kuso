@@ -199,9 +199,9 @@ log "prometheus"
 kubectl create secret generic kuso-prometheus-scrape -n kuso --dry-run=client -o yaml \
   --from-literal=token="dev-metrics-scrape-token-do-not-use" \
   | kubectl apply -f - >/dev/null
-# The production sizing (256Mi request) is more than the sandbox needs.
+# The production retention (2GB) is more than the sandbox needs.
 manifest prometheus \
-  | sed -E 's|requests: \{ cpu: 50m, memory: 256Mi \}|requests: { cpu: 20m, memory: 96Mi }|; s|retention.size=2GB|retention.size=512MB|' \
+  | sed -E 's|retention.size=2GB|retention.size=512MB|' \
   | kubectl apply -f - >/dev/null
 
 if [[ "${KUSO_SANDBOX_S3:-1}" == "1" ]]; then

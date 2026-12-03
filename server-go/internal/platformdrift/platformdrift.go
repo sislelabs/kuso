@@ -184,7 +184,28 @@ func checkOne(ctx context.Context, kc *kube.Client, ns string, m manifest) (Item
 	if b := baseOf(liveObj); b != nil {
 		base = b[compared]
 	}
-	return withDiffs(it, diff(m.obj.Object[compared], base, liveObj[compared])), true
+	shipped, live := m.obj.Object[compared], liveObj[compared]
+	if it.Kind == "Deployment" {
+		shipped, base, live = withoutReplicas(shipped), withoutReplicas(base), withoutReplicas(live)
+	}
+	return withDiffs(it, diff(shipped, base, live)), true
+}
+
+// withoutReplicas drops a Deployment's replica count, which install.sh
+// picks per cluster (one on a single node), so a count other than the
+// manifest's says nothing about the manifest's age.
+func withoutReplicas(spec any) any {
+	m, ok := spec.(map[string]any)
+	if !ok {
+		return spec
+	}
+	out := make(map[string]any, len(m))
+	for k, v := range m {
+		if k != "replicas" {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 // checkDaemonSet compares pods, since kuso-server may not read DaemonSets.

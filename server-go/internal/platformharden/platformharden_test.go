@@ -89,7 +89,7 @@ func TestBuildPatch_NeverAddsALimitToAnUnlimitedContainer(t *testing.T) {
 // 500m the proxy was throttled from 1,600 req/s up.
 func TestBuildPatch_TraefikLegacyLimitsAreLifted(t *testing.T) {
 	dep := deployment("", corev1.ResourceRequirements{
-		Requests: quantities("cpu", "100m", "memory", "96Mi"),
+		Requests: quantities("cpu", "50m", "memory", "96Mi"),
 		Limits:   quantities("cpu", "500m", "memory", "256Mi"),
 	})
 	c, _ := patched(t, dep, traefikTarget(t), false)
@@ -102,8 +102,8 @@ func TestBuildPatch_TraefikLegacyLimitsAreLifted(t *testing.T) {
 		t.Errorf("memory limit = %v, want 1Gi", limits["memory"])
 	}
 	requests := res["requests"].(map[string]any)
-	if requests["cpu"] != "250m" || requests["memory"] != "256Mi" {
-		t.Errorf("requests = %v, want 250m / 256Mi", requests)
+	if requests["cpu"] != "100m" || requests["memory"] != "256Mi" {
+		t.Errorf("requests = %v, want 100m / 256Mi", requests)
 	}
 }
 

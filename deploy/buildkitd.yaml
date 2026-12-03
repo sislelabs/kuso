@@ -107,7 +107,7 @@ spec:
       labels:
         app.kubernetes.io/name: kuso-buildkitd
       annotations:
-        kuso.sislelabs.com/config-sha: "bf6342c49c1b9dca"
+        kuso.sislelabs.com/config-sha: "5605fcba28dcd2ca"
     spec:
       # priorityClassName gives the daemons the same standing as the
       # other kuso-* control-plane pods so a tenant scale-up cannot evict
@@ -156,11 +156,13 @@ spec:
             # the file header comment for the trade-off.
             privileged: true
           readinessProbe:
-            # Same address and TLS mode the daemon was started with.
-            exec:
-              command: [/bin/sh, /etc/buildkit/probe.sh]
+            # The daemon opens :1234 once it is up (start.sh waits for the
+            # TLS certificates before starting it). A TCP check spares a
+            # buildctl process every few seconds on every build node.
+            tcpSocket:
+              port: grpc
             initialDelaySeconds: 5
-            periodSeconds: 5
+            periodSeconds: 10
           volumeMounts:
             - name: state
               mountPath: /var/lib/buildkit
@@ -260,10 +262,8 @@ data:
         sleep 5
       done
       set -- "$@" --tlscacert /certs/ca.crt --tlscert /certs/tls.crt --tlskey /certs/tls.key
-      : > /tmp/kuso-buildkitd-tls
       echo "[buildkitd] mutual TLS required"
     else
-      rm -f /tmp/kuso-buildkitd-tls
       echo "[buildkitd] no client authentication (kuso-buildkitd-tls not enabled)"
     fi
     # A RUN step may open raw sockets. In this pod's network namespace that
@@ -297,12 +297,6 @@ data:
       echo "[buildkitd] this kernel has no bridge or NAT support; RUN steps share the daemon's network and any build can read other builds' traffic" >&2
     fi
     exec buildkitd "$@" --config "$conf"
-  probe.sh: |
-    if [ -f /tmp/kuso-buildkitd-tls ]; then
-      exec buildctl --addr tcp://127.0.0.1:1234 --tlsservername kuso-buildkitd \
-        --tlscacert /certs/ca.crt --tlscert /certs/client.crt --tlskey /certs/client.key debug workers
-    fi
-    exec buildctl --addr tcp://127.0.0.1:1234 debug workers
 ---
 # NetworkPolicy: only kuso build pods may reach the BuildKit daemon.
 #

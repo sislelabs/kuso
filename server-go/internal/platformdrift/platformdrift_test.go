@@ -257,6 +257,24 @@ func TestCheck_Deployment(t *testing.T) {
 	}
 }
 
+// install.sh applies the activator with one replica on a single node; the
+// manifest says two. That is the install's choice, not an old manifest.
+func TestCheck_ReplicasArePerInstall(t *testing.T) {
+	raw, err := os.ReadFile("../../../deploy/kuso-activator.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	single := strings.Replace(string(raw), "\n  replicas: 2\n", "\n  replicas: 1\n", 1)
+	if single == string(raw) {
+		t.Fatal("deploy/kuso-activator.yaml no longer says replicas: 2; install.sh's sed would miss it too")
+	}
+	var d appsv1.Deployment
+	decode(t, []byte(single), "Deployment", "kuso-activator", &d)
+	if st, f := itemState(t, client(&d), "Deployment", "kuso-activator"); st != StateCurrent {
+		t.Fatalf("single-node install: %s %v", st, f)
+	}
+}
+
 // v0.49.0 replaced the buildkitd Deployment with a DaemonSet that the
 // updater never applied.
 func TestCheck_DaemonSetReadsPods(t *testing.T) {
