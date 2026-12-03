@@ -147,10 +147,16 @@ func (i *Issuer) Middleware(skip ...string) func(http.Handler) http.Handler {
 			// — a transient DB outage must NOT silently un-revoke a
 			// previously revoked token. See the RevocationChecker type
 			// doc above and cmd/kuso-server/revocation.go.
-			if i.CheckRevoked(r.Context(), claims) {
+			// Writes are detached from their client (finishWrites), so
+			// without a deadline here a lookup queued on a dead database
+			// waits for it to return and the write lands after the client
+			// gave up.
+			lctx, cancel := context.WithTimeout(r.Context(), accessLookupBudget)
+			defer cancel()
+			if i.CheckRevoked(lctx, claims) {
 				// Fail-closed while the database is down: refused all the
 				// same, but a 401 would log every user out of the UI.
-				if lookupCutShort(r.Context()) {
+				if lookupCutShort(lctx) {
 					httperr.WriteDBUnavailableNoAccessCopy(w)
 					return
 				}
@@ -161,7 +167,7 @@ func (i *Issuer) Middleware(skip ...string) func(http.Handler) http.Handler {
 			}
 			// During an outage the empty permission set a failed lookup
 			// leaves would tell an admin they lack access.
-			if !i.ResolvePermissions(r.Context(), claims) && lookupCutShort(r.Context()) {
+			if !i.ResolvePermissions(lctx, claims) && lookupCutShort(lctx) {
 				httperr.WriteDBUnavailableNoAccessCopy(w)
 				return
 			}
@@ -181,6 +187,11 @@ func (i *Issuer) Middleware(skip ...string) func(http.Handler) http.Handler {
 		})
 	}
 }
+
+// accessLookupBudget bounds the access lookups of one request: longer than
+// connect_timeout, so a first dial to a dead database fails as the outage
+// and the cached access copy answers, and well inside a client's timeout.
+var accessLookupBudget = 10 * time.Second
 
 // lookupCutShort reports whether an access lookup that failed may have
 // failed for want of the database rather than on its answer: the database
