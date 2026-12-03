@@ -52,7 +52,8 @@ func TestServiceSetEnv_RefusesServiceWideFlags(t *testing.T) {
 		}
 	}
 	err := setEnvImage(cmd, "shop", "web", "staging")
-	if err == nil || !strings.Contains(err.Error(), "--port") || strings.Contains(err.Error(), "--image-tag") {
+	if err == nil || !strings.Contains(err.Error(), "--port applies") ||
+		!strings.Contains(err.Error(), "kuso environment override shop web --env staging --set <field>=<value> (here --set port=9000)") {
 		t.Errorf("got %v", err)
 	}
 }

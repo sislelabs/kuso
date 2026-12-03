@@ -227,9 +227,20 @@ func setEnvImage(cmd *cobra.Command, project, service, env string) error {
 	})
 	if len(other) > 0 {
 		sort.Strings(other)
-		return fmt.Errorf("--env sets the image of one environment only; %s applies to the whole service", strings.Join(other, ", "))
+		return fmt.Errorf("service set --env changes only one environment's image (--image-tag); %s applies to the whole service. Per-environment settings: kuso environment override %s %s --env %s --set <field>=<value>%s",
+			strings.Join(other, ", "), project, service, env, overrideExample(cmd))
 	}
 	return deployEnvImage(project, service, env, serviceSetImageRepo, serviceSetImageTag, serviceSkipImageCheck, "")
+}
+
+// overrideExample spells the --set for a service set flag that has one.
+func overrideExample(cmd *cobra.Command) string {
+	for flag, field := range map[string]string{"replicas": "replicaCount", "port": "port"} {
+		if f := cmd.Flags().Lookup(flag); f != nil && f.Changed {
+			return fmt.Sprintf(" (here --set %s=%s)", field, f.Value.String())
+		}
+	}
+	return ""
 }
 
 func init() {
