@@ -27,6 +27,13 @@ describe("isUnroutedEndpoint", () => {
 // ---------------------------------------------------------------------------
 
 describe("ApiError message extraction", () => {
+  it("never shows a proxy's HTML error page as the message", () => {
+    expect(new ApiError(502, "<html><body>Bad Gateway</body></html>", "502 Bad Gateway").message).toBe("The server didn't answer (502)");
+    expect(new ApiError(504, "<!DOCTYPE html>\n<html><head><title>504</title></head></html>", "504 ").message).toBe("The server didn't answer (504)");
+    expect(new ApiError(500, "<html><body>oops</body></html>", "500 Internal Server Error").message).toBe("500 Internal Server Error");
+    expect(new ApiError(502, "upstream closed the connection", "502 Bad Gateway").message).toBe("upstream closed the connection");
+  });
+
   it("prefers a non-empty string body (conflict passthrough)", () => {
     const e = new ApiError(409, "addon foo/bar already exists", "409 Conflict");
     expect(e.message).toBe("addon foo/bar already exists");
@@ -175,7 +182,8 @@ describe("api()", () => {
     stubFetch(502, "<html>bad gateway</html>", "text/html");
     const err = (await api("/api/x").catch((e: unknown) => e)) as ApiError;
     expect(err).toBeInstanceOf(ApiError);
-    expect(err.message).toBe("<html>bad gateway</html>");
+    expect(err.body).toBe("<html>bad gateway</html>");
+    expect(err.message).toBe("The server didn't answer (502)");
   });
 
   it("parses the full server envelope {error, code} end to end", async () => {

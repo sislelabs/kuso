@@ -44,7 +44,7 @@ export function wallTitle(input: {
   running: number;
 }): string {
   const broken = input.attention.filter((a) => a.tone === "danger" || a.tone === "warning").length;
-  if (broken > 0) return `${broken} ${broken === 1 ? "service needs" : "services need"} you`;
+  if (broken > 0) return `${broken} ${broken === 1 ? "service isn't" : "services aren't"} healthy`;
   const moving = input.attention.filter((a) => a.tone === "progress").length;
   if (input.running === 0) return "Nothing is running";
   if (moving > 0) return `Everything is up, ${moving} ${moving === 1 ? "deploy" : "deploys"} in progress`;
