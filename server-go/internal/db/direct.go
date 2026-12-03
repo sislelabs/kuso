@@ -82,14 +82,14 @@ func openMaintenance(pooledDSN string, log *slog.Logger) (pool *sql.DB, sessionS
 		// as it has always been treated.
 		target = pooledDSN
 	}
-	m, err := sql.Open("postgres", withConnectTimeout(withUTCSession(withSessionOption(target,
+	m, err := openPool(withConnectTimeout(withUTCSession(withSessionOption(target,
 		"-c statement_timeout=0 -c idle_in_transaction_session_timeout=0"))))
 	if err == nil {
 		m.SetMaxOpenConns(2)
 		m.SetMaxIdleConns(1)
 		m.SetConnMaxIdleTime(5 * time.Minute)
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		err = m.PingContext(ctx)
+		err = m.PingContext(WithProbe(ctx))
 		cancel()
 		if err == nil {
 			return m, true
