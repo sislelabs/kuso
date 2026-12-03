@@ -16,6 +16,7 @@ Details are in `references/`, next to this file. Open the one that matches and s
 
 | Task | Read |
 |---|---|
+| Query prod data, run code or a local script in a pod, local tools against a remote DB, wait for a push, prod is down | `references/recipes.md` |
 | Set env vars or secrets, `${{ }}` references, an addon's variables missing, build-time values | `references/env-vars.md` |
 | Databases and other addons: connection keys, queries, TLS, pooler, public access | `references/addons.md` |
 | Backups, restore, point-in-time recovery | `references/backups.md` |
@@ -54,7 +55,7 @@ Details are in `references/`, next to this file. Open the one that matches and s
 3. **Read data with `kuso db sql`, change it with a migration** (release hook, or `kuso run`). `kuso run` uses production's real secrets unless you pass `--env`.
 4. **Never paste a credential into a command.** A value that only has to be random (JWT_SECRET) you never see: `kuso secret generate <p> <s> KEY`. Others go through stdin (`secret set … -`, `login --token -`, `login --password-stdin`, `registry login --password-stdin`). Addon credentials are already in the pod's environment.
 5. **`--purge-data`, `prune: true`, `db row`, restores and deletes are irreversible or close to it.** Only when the user asked for that, by name. Run `kuso apply --dry-run` before every `kuso apply` and read each delete line.
-6. **A change is done when it serves.** Wait with the CLI, never a poll loop: `build trigger --follow`, `build wait`, `rollout wait` (after anything else; or `--wait` on the command), `run --follow`, `cron run --wait`. Non-zero means it failed, with the reason. Once a change serves, these also wait out the 2-minute deploy check, so a fresh service takes 2–4 minutes: give the call that long, or pass `--no-verify` to return as soon as it serves.
+6. **A change is done when it serves.** Wait with the CLI, never a poll loop: after `git push`, `kuso build wait <p> <s> --commit $(git rev-parse HEAD)`; else `build trigger --follow`, `build wait`, `rollout wait` (after anything else; or `--wait` on the command), `run --follow`, `cron run --wait`. Non-zero means it failed, with the reason. Once a change serves, these also wait out the 2-minute deploy check, so a fresh service takes 2–4 minutes: give the call that long, or pass `--no-verify` to return as soon as it serves.
 7. **Destructive commands need `--yes` when there is no terminal.** They refuse with exit 1 and say so; nothing runs half way.
 8. **Script with `-o json`.** Errors are one object on stderr (`{"ok": false, "error", "code", "status"}`). Never scrape ids out of prose.
 9. A command that prints success and did something else is a kuso bug. Report it; don't work around it with `kubectl`.
@@ -71,7 +72,7 @@ Details are in `references/`, next to this file. Open the one that matches and s
 | `secret set` | `<p> <s> KEY [VALUE]`, VALUE `-` = stdin |
 | `shared-secret set` | one `KEY=value` per call |
 | `cron run`, `cron runs`, `cron logs` | `<p> <name>` for a project cron, `<p> <service> <name>` for a service cron |
-| `logs search` | the text is `--q "…"`, not positional; at least 3 characters |
+| `logs search` | the text is `--q "…"` (or `-q`), not positional; at least 3 characters; repeat it for lines with any of up to 10 texts |
 | `environment delete` | the full name from `kuso environment list` (`<project>-<service>-<env>`) |
 
 `accepts N arg(s), received M` means the shape is wrong.

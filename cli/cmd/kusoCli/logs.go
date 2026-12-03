@@ -298,6 +298,7 @@ func init() {
 	rootCmd.AddCommand(logsCmd)
 	logsCmd.Flags().StringVar(&logsEnv, "env", "production", "environment (production|preview-pr-N|<custom>)")
 	logsCmd.Flags().IntVar(&logsLines, "lines", 200, "number of lines to show, 1-2000: the newest N across all the env's pods (each pod's last N, merged by timestamp)")
+	logsCmd.Flags().VarPF(logsCmd.Flags().Lookup("lines").Value, "tail", "", "same as --lines").Hidden = true
 	logsCmd.Flags().BoolVarP(&logsFollow, "follow", "f", false, "stream live logs over WebSocket until ^C")
 	logsCmd.Flags().StringVarP(&logsOutput, "output", "o", "text", "output format [text, json]; with --follow, one JSON object per line")
 	logsCmd.Flags().StringVar(&logsBuild, "build", "", "tail this `build-id`'s pod logs (ids from kuso build list)")

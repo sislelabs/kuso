@@ -12,6 +12,7 @@ import (
 // non-root group is to print help and exit 0 on `kuso get bogusxyz`,
 // which scripts read as success. A bare `kuso get` still prints help.
 func enforceArgContracts(root *cobra.Command) {
+	registerGuessedCommands(root)
 	var walk func(c *cobra.Command)
 	walk = func(c *cobra.Command) {
 		if c != root && c.HasSubCommands() && !c.Runnable() {

@@ -1615,19 +1615,25 @@ func readSubscribedAddons(project, service string) (*subscribableAddonsShape, er
 }
 
 var addonListCmd = &cobra.Command{
-	Use:   "list <project> <service>",
-	Short: "List which addons a service is subscribed to (and which it could be)",
+	Use:   "list <project> [service]",
+	Short: "List a project's addons, or which ones a service is subscribed to",
 	Long: `Show a service's addon subscriptions. Only subscribed addons have their
 connection secret (DATABASE_URL, REDIS_URL, …) injected into the service's pods.
 
+Without a service it lists the project's addons, as kuso get addons does.
+
 Examples:
+  kuso project addon list myproj
   kuso project addon list myproj web
   kuso project addon subscribe myproj web cache      # mount the redis addon's conn
   kuso project addon unsubscribe myproj web cache`,
-	Args: cobra.ExactArgs(2),
+	Args: cobra.RangeArgs(1, 2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
+		}
+		if len(args) == 1 {
+			return getAddonsCmd.RunE(cmd, args)
 		}
 		sub, err := readSubscribedAddons(args[0], args[1])
 		if err != nil {

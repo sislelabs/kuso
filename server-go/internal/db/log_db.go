@@ -15,6 +15,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -230,9 +231,14 @@ const MaxLogSearchLimit = 500
 // was a parallel seq scan of the whole LogLine.
 const MinLogQueryRunes = 3
 
+// MaxLogQueryTerms bounds the ORed search texts of one search.
+const MaxLogQueryTerms = 10
+
 var (
 	// ErrLogQueryTooShort: a non-empty query under MinLogQueryRunes.
 	ErrLogQueryTooShort = errors.New("log search query too short")
+	// ErrLogTooManyTerms: more than MaxLogQueryTerms search texts.
+	ErrLogTooManyTerms = errors.New("too many log search terms")
 	// ErrLogSearchTooBroad: the query hit logQueryTimeout (or its caller's
 	// deadline) before finding enough rows.
 	ErrLogSearchTooBroad = errors.New("log search too broad")
@@ -289,24 +295,29 @@ func ClampLogLimit(limit int) int {
 // the query path is just simpler.
 func (d *LogDB) SearchLogs(ctx context.Context, req SearchLogsRequest) ([]LogLine, error) {
 	limit := ClampLogLimit(req.Limit)
-	q := strings.TrimSpace(req.Query)
-	if q != "" && utf8.RuneCountInString(q) < MinLogQueryRunes {
-		return nil, fmt.Errorf("%w: need at least %d characters", ErrLogQueryTooShort, MinLogQueryRunes)
+	terms, err := logSearchTerms(req)
+	if err != nil {
+		return nil, err
 	}
 	var sqlStr strings.Builder
 	args := []any{}
 	n := 0
 	sqlStr.WriteString(`SELECT id, ts, pod, project, service, env, line FROM "LogLine" WHERE 1=1`)
-	if q != "" {
-		// Case-insensitive LIKE. Postgres ILIKE is the cheap path; if
-		// the working set ever needs ranked match, swap for tsvector.
-		// Escape user-supplied %, _, and \ — without this a search for
-		// "100%" matches every line containing "100" (the % becomes
-		// the wildcard) and "user_id" wildcards every char between
-		// "user" and "id".
+	// Case-insensitive LIKE, one per term, ORed; each can use the trigram
+	// index. Escape user-supplied %, _, and \ — without this a search for
+	// "100%" matches every line containing "100" (the % becomes the
+	// wildcard) and "user_id" wildcards every char between "user" and "id".
+	for i, t := range terms {
 		n++
-		fmt.Fprintf(&sqlStr, ` AND line ILIKE $%d ESCAPE '\'`, n)
-		args = append(args, "%"+escapeLike(q)+"%")
+		sep := " AND ("
+		if i > 0 {
+			sep = " OR "
+		}
+		fmt.Fprintf(&sqlStr, `%sline ILIKE $%d ESCAPE '\'`, sep, n)
+		args = append(args, "%"+escapeLike(t)+"%")
+	}
+	if len(terms) > 0 {
+		sqlStr.WriteString(")")
 	}
 	if req.Project != "" {
 		n++
@@ -352,7 +363,7 @@ func (d *LogDB) SearchLogs(ctx context.Context, req SearchLogsRequest) ([]LogLin
 	args = append(args, limit)
 
 	out := []LogLine{}
-	err := d.withLogQueryTimeout(ctx, func(tx *sql.Tx) error {
+	err = d.withLogQueryTimeout(ctx, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, sqlStr.String(), args...)
 		if err != nil {
 			return err
@@ -382,6 +393,26 @@ func (d *LogDB) SearchLogs(ctx context.Context, req SearchLogsRequest) ([]LogLin
 		}
 	}
 	return out, nil
+}
+
+// logSearchTerms is Query and Queries, trimmed, blanks and repeats
+// dropped, each long enough for the trigram index.
+func logSearchTerms(req SearchLogsRequest) ([]string, error) {
+	var terms []string
+	for _, t := range append([]string{req.Query}, req.Queries...) {
+		t = strings.TrimSpace(t)
+		if t == "" || slices.Contains(terms, t) {
+			continue
+		}
+		if utf8.RuneCountInString(t) < MinLogQueryRunes {
+			return nil, fmt.Errorf("%w: need at least %d characters", ErrLogQueryTooShort, MinLogQueryRunes)
+		}
+		terms = append(terms, t)
+	}
+	if len(terms) > MaxLogQueryTerms {
+		return nil, fmt.Errorf("%w: at most %d", ErrLogTooManyTerms, MaxLogQueryTerms)
+	}
+	return terms, nil
 }
 
 // CountLogMatches is the alert-rule helper: how many matches in a

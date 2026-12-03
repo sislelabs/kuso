@@ -24,7 +24,10 @@ type SearchLogsRequest struct {
 	Project string
 	Service string
 	Env     string
-	Query   string    // FTS5 MATCH; empty means "no text filter"
+	Query   string // substring; empty means "no text filter"
+	// Queries are more substrings, ORed with Query: a line matching any
+	// of them is returned.
+	Queries []string
 	Since   time.Time // inclusive; zero = no lower bound
 	Until   time.Time // exclusive; zero = no upper bound
 	Limit   int
