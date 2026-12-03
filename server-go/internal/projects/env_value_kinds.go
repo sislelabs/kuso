@@ -1,0 +1,67 @@
+package projects
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+
+	corev1 "k8s.io/api/core/v1"
+
+	"kuso/server/internal/builds"
+)
+
+// envValueKindsAnnotation on <project>-<service>-secrets records, per key,
+// whether the value was written as a secret or as a plain value that
+// env list may show: {"GREETING":"plain:<hash>","API_KEY":"secret"}.
+// A plain entry carries a hash of the value it was written with, so a
+// writer that doesn't know about the annotation (kuso secret set) and
+// changes the value turns the key back into a secret. Keys with no entry
+// predate the annotation and read as unknown.
+const envValueKindsAnnotation = "kuso.sislelabs.com/env-value-kinds"
+
+const envValueSecret = "secret"
+
+func plainValueMark(value string) string {
+	sum := sha256.Sum256([]byte(value))
+	return "plain:" + hex.EncodeToString(sum[:8])
+}
+
+// plainUnlessCredential is the kind a write that didn't ask for --secret
+// gets: plain, unless the name or value looks like a credential.
+func plainUnlessCredential(name, value string) bool {
+	return !builds.IsCredentialLiteral(name, value)
+}
+
+func envValueKinds(sec *corev1.Secret) map[string]string {
+	out := map[string]string{}
+	if sec != nil {
+		_ = json.Unmarshal([]byte(sec.Annotations[envValueKindsAnnotation]), &out)
+	}
+	return out
+}
+
+// markEnvValueKind records key's kind on sec in place.
+func markEnvValueKind(sec *corev1.Secret, key, value string, plain bool) {
+	kinds := envValueKinds(sec)
+	if plain {
+		kinds[key] = plainValueMark(value)
+	} else {
+		kinds[key] = envValueSecret
+	}
+	b, _ := json.Marshal(kinds)
+	if sec.Annotations == nil {
+		sec.Annotations = map[string]string{}
+	}
+	sec.Annotations[envValueKindsAnnotation] = string(b)
+}
+
+// plainState reports whether key's current value was written as plain:
+// nil when the Secret has no record of the key.
+func plainState(kinds map[string]string, key, value string) *bool {
+	mark, ok := kinds[key]
+	if !ok {
+		return nil
+	}
+	plain := mark == plainValueMark(value)
+	return &plain
+}

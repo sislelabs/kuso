@@ -50,6 +50,8 @@ func (s *Service) GetEnvForEnv(ctx context.Context, project, service, envName st
 	svc.Spec.EnvVars = mergeAddonWinners(svc.Spec.EnvVars, winners, addonConnSecretNames(env.Spec.EnvFromSecrets, project))
 	s.EnrichServiceWithManagedSecretKeys(ctx, project, owner, svc)
 
+	sharedSec := s.readSecret(ctx, ns, project, shared)
+	sharedData, kinds := secretStrings(sharedSec), envValueKinds(sharedSec)
 	vals := map[string]ResolvedEnvVar{}
 	if reveal {
 		if vals, _, err = podEnvValues(project, env, s.secretReader(ctx, ns, project)); err != nil {
@@ -69,11 +71,16 @@ func (s *Service) GetEnvForEnv(ctx context.Context, project, service, envName st
 		mine, inline := inEnv[e.Name]
 		ev.EnvOnly = slices.Contains(env.Spec.EnvOverrides, e.Name) ||
 			(!inline && ownWins[e.Name])
+		if v, ok := sharedData[e.Name]; ok && e.Source == managedSecretSource {
+			ev.Plain = plainState(kinds, e.Name, v)
+		}
 		switch {
 		case ev.EnvOnly && !production:
 			ev.Value = ""
 		case ev.EnvOnly:
 			ev.Value = s.sharedValue(ctx, ns, project, shared, e, reveal)
+		case !reveal && ev.Plain != nil && *ev.Plain:
+			ev.Value = sharedData[e.Name]
 		case e.Source != "":
 			ev.Value = vals[e.Name].Value
 		case e.ValueFrom != nil:

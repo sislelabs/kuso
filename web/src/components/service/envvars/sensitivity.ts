@@ -101,3 +101,9 @@ export function valueLooksSecret(value: string): boolean {
 export function isSensitiveVar(name: string, value: string): boolean {
   return isSensitiveKey(name) || valueLooksSecret(value);
 }
+
+// The server's record (KusoEnvVar.plain) decides a managed row; the guess
+// only covers rows without one, or a value edited since it was read.
+export function isSecretRow(name: string, value: string, plain: boolean | undefined): boolean {
+  return plain === undefined ? isSensitiveVar(name, value) : !plain;
+}

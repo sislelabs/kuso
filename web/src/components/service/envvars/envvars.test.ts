@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Row } from "@/components/service/envVarTransforms";
-import { isSensitiveKey, isSensitiveVar, valueLooksSecret } from "./sensitivity";
+import { isSecretRow, isSensitiveKey, isSensitiveVar, valueLooksSecret } from "./sensitivity";
 import { buildEnvDiff, parseRawEnv, reconcileRaw, rowsToRaw, HIDDEN_MARKER, READONLY_MARKER } from "./rawEnv";
 import { applyRefPick, findRefTrigger, rankMatches } from "./refAutocomplete";
 import { restartImpactFromEnvs, restartNote } from "./restartImpact";
@@ -51,6 +51,15 @@ describe("isSensitiveKey", () => {
     "MONKEY_COUNT",
     "",
   ])("shows %s", (k) => expect(isSensitiveKey(k)).toBe(false));
+});
+
+describe("isSecretRow", () => {
+  it("follows the server's record and guesses only without one", () => {
+    expect(isSecretRow("API_KEY", "x", true)).toBe(false);
+    expect(isSecretRow("GREETING", "hello", false)).toBe(true);
+    expect(isSecretRow("API_KEY", "x", undefined)).toBe(true);
+    expect(isSecretRow("GREETING", "hello", undefined)).toBe(false);
+  });
 });
 
 describe("valueLooksSecret", () => {
