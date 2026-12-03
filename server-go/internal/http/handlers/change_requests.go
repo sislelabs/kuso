@@ -293,10 +293,7 @@ func (c *ChangeRequests) Propose(next http.Handler) http.Handler {
 		_ = json.Unmarshal(pw.buf.Bytes(), &refusal)
 		rc := chi.RouteContext(r.Context())
 		claims, _ := auth.ClaimsFromContext(r.Context())
-		// An env-limited token's handler refuses what is outside its
-		// environments; its owner's change goes to an admin all the same.
-		envOnly := claims != nil && claims.Scope.EnvLimited() && refusal.Code == "forbidden" && claims.OwnerEdits(chi.URLParam(r, "project"))
-		if (refusal.Code != ProductionAccessCode && !envOnly) || rc == nil {
+		if (refusal.Code != ProductionAccessCode && !envLimitedRefusal(r, claims, refusal.Code)) || rc == nil {
 			pw.release()
 			return
 		}
@@ -313,19 +310,74 @@ func (c *ChangeRequests) Propose(next http.Handler) http.Handler {
 	})
 }
 
+// proposeHint ends the refusal of a write an env-limited token's owner
+// could send to a project admin as it is.
+const proposeHint = "; or propose it to a project admin: rerun with --propose (kuso CLI) or use change_requests action=propose (MCP)"
+
+// envLimitedRefusal reports whether a refusal is an env-limited token's
+// handler refusing what is outside its environments; its owner's change
+// goes to an admin all the same.
+func envLimitedRefusal(r *http.Request, claims *auth.Claims, code any) bool {
+	return claims != nil && claims.Scope.EnvLimited() && code == "forbidden" && claims.OwnerEdits(chi.URLParam(r, "project"))
+}
+
+// bodyCopy keeps the first proposeBodyCap bytes of a request body.
+type bodyCopy struct {
+	bytes.Buffer
+	over bool
+}
+
+const proposeBodyCap = 1 << 20
+
+func (b *bodyCopy) Write(p []byte) (int, error) {
+	if room := proposeBodyCap - b.Len(); len(p) > room {
+		b.over = true
+		b.Buffer.Write(p[:max(room, 0)])
+		return len(p), nil
+	}
+	return b.Buffer.Write(p)
+}
+
+// readBody is the body the handler read through tee, then the rest of it.
+func readBody(r *http.Request, tee *bodyCopy) ([]byte, bool) {
+	_, err := io.Copy(tee, r.Body)
+	return tee.Bytes(), err == nil && !tee.over
+}
+
 // markUnproposable serves a request made without ?propose=1. A production
 // refusal of a route or query that can't become a change request says
 // proposable:false, so a client doesn't offer to send it for approval.
-// The body isn't read here; a secret in it is found on the retry.
+// The body isn't read here; a secret in it is found on the retry. An
+// env-limited token's refusal of what it could propose says so instead.
 func (c *ChangeRequests) markUnproposable(next http.Handler, w http.ResponseWriter, r *http.Request) {
 	pw := &proposeWriter{ResponseWriter: w}
+	tee := &bodyCopy{}
+	if r.Body != nil && c.DB != nil {
+		r.Body = struct {
+			io.Reader
+			io.Closer
+		}{io.TeeReader(r.Body, tee), r.Body}
+	}
 	next.ServeHTTP(pw, r)
 	if !pw.held {
 		return
 	}
 	var refusal map[string]any
 	rc := chi.RouteContext(r.Context())
-	if json.Unmarshal(pw.buf.Bytes(), &refusal) != nil || refusal["code"] != ProductionAccessCode || rc == nil {
+	if json.Unmarshal(pw.buf.Bytes(), &refusal) != nil || rc == nil {
+		pw.release()
+		return
+	}
+	if claims, _ := auth.ClaimsFromContext(r.Context()); c.DB != nil && envLimitedRefusal(r, claims, refusal["code"]) {
+		msg, _ := refusal["error"].(string)
+		if body, whole := readBody(r, tee); whole && pw.Header().Get(RefusedMidwayHeader) == "" && msg != "" &&
+			whyNotProposable(r.Method+" "+rc.RoutePattern(), r.URL.Query(), body) == "" {
+			refusal["error"] = msg + proposeHint
+			c.rewrite(pw, refusal)
+			return
+		}
+	}
+	if refusal["code"] != ProductionAccessCode {
 		pw.release()
 		return
 	}
@@ -338,6 +390,10 @@ func (c *ChangeRequests) markUnproposable(next http.Handler, w http.ResponseWrit
 		return
 	}
 	refusal["proposable"] = false
+	c.rewrite(pw, refusal)
+}
+
+func (c *ChangeRequests) rewrite(pw *proposeWriter, refusal map[string]any) {
 	b, err := json.Marshal(refusal)
 	if err != nil {
 		pw.release()
@@ -353,15 +409,24 @@ func (c *ChangeRequests) markUnproposable(next http.Handler, w http.ResponseWrit
 // env-limited token's scope refused, whose owner may edit the project,
 // becomes a change request like one the production rule refused. Approval
 // replays it as the admin, so nothing is decided on this token's word.
+// Without ?propose=1 the refusal says it could be proposed, when it could.
 func (c *ChangeRequests) ProposeRefused(w http.ResponseWriter, r *http.Request, claims *auth.Claims, err error) bool {
 	q := r.URL.Query()
-	if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions || !truthy(q.Get("propose")) || c.DB == nil {
+	if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions || c.DB == nil {
 		return false
 	}
 	rc := chi.RouteContext(r.Context())
 	project := chi.URLParam(r, "project")
 	if rc == nil || project == "" || !claims.RefusedOnlyForEnvironments(r.Method, rc.RoutePattern(), project) || !claims.OwnerEdits(project) {
 		return false
+	}
+	if !truthy(q.Get("propose")) {
+		body, whole := readBody(r, &bodyCopy{})
+		if !whole || whyNotProposable(r.Method+" "+rc.RoutePattern(), q, body) != "" {
+			return false
+		}
+		writeErr(w, http.StatusForbidden, "forbidden: "+err.Error()+proposeHint)
+		return true
 	}
 	body, rerr := io.ReadAll(r.Body)
 	if rerr != nil {
