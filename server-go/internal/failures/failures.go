@@ -779,6 +779,14 @@ func extractUnreachableHost(line string) string {
 	return strings.TrimRight(m[1], ".")
 }
 
+// MissingEnvName is the variable a missing-env failure names, or "".
+func (c Classification) MissingEnvName() string {
+	if c.Kind != KindMissingEnv {
+		return ""
+	}
+	return extractEnvName(c.LineHint)
+}
+
 func extractEnvName(line string) string {
 	return envNameRE.FindString(line)
 }

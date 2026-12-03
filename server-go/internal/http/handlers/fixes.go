@@ -184,17 +184,9 @@ func planFix(sub subCaller, pb playbooks.Playbook, t playbooks.Target) (plan str
 	case playbooks.Wake:
 		return "Wake " + where + " now.", fixCall{Method: http.MethodPost, Path: svc + "/wake?env=" + url.QueryEscape(t.Env)}, nil, 0, ""
 	case playbooks.Rollback:
-		code, body := sub.call(http.MethodGet, svc+"/builds", nil)
-		if code >= 400 {
-			return "", fixCall{}, nil, code, errorText(body)
-		}
-		var builds []fixBuild
-		if err := json.Unmarshal(body, &builds); err != nil {
-			return "", fixCall{}, nil, http.StatusBadGateway, "decode builds: " + err.Error()
-		}
-		prev, live, err := previousGoodBuild(builds, t.Env)
-		if err != nil {
-			return "", fixCall{}, nil, http.StatusConflict, err.Error()
+		prev, live, status, msg := rollbackBuilds(sub, t)
+		if status != 0 {
+			return "", fixCall{}, nil, status, msg
 		}
 		plan = fmt.Sprintf("Roll %s back from build %s to build %s", where, live.ID, prev.ID)
 		if m := firstLine(prev.CommitMessage); m != "" {
@@ -203,17 +195,9 @@ func planFix(sub subCaller, pb playbooks.Playbook, t playbooks.Target) (plan str
 		return plan + ". Its pods restart on the older image.",
 			fixCall{Method: http.MethodPost, Path: svc + "/builds/" + url.PathEscape(prev.ID) + "/rollback", body: map[string]string{"env": t.Env}}, nil, 0, ""
 	case playbooks.RevertConfig:
-		code, body := sub.call(http.MethodGet, "/api/projects/"+p+"/revisions/service/"+url.PathEscape(t.Name), nil)
-		if code >= 400 {
-			return "", fixCall{}, nil, code, errorText(body)
-		}
-		var revs []fixRevision
-		if err := json.Unmarshal(body, &revs); err != nil {
-			return "", fixCall{}, nil, http.StatusBadGateway, "decode revisions: " + err.Error()
-		}
-		rev, ok := newestConfigChange(revs)
-		if !ok {
-			return "", fixCall{}, nil, http.StatusConflict, "no config change of " + t.Name + " to undo"
+		rev, status, msg := configChangeToUndo(sub, t)
+		if status != 0 {
+			return "", fixCall{}, nil, status, msg
 		}
 		path := "/api/projects/" + p + "/revisions/" + url.PathEscape(rev.ID) + "/revert?mode=undo"
 		code, prevBody := sub.call(http.MethodPost, path+"&dryRun=true", nil)
@@ -282,6 +266,57 @@ func planFix(sub subCaller, pb playbooks.Playbook, t playbooks.Target) (plan str
 		return "Back up " + t.Name + " now.", fixCall{Method: http.MethodPost, Path: addon + "/backups/run"}, nil, 0, ""
 	}
 	return "", fixCall{}, nil, http.StatusNotImplemented, "fix " + string(pb.ID) + " is not wired"
+}
+
+// rollbackBuilds is the rollback's precondition: the build live on t.Env
+// and an earlier good one to go back to. A non-zero status is a refusal.
+func rollbackBuilds(sub subCaller, t playbooks.Target) (prev, live fixBuild, status int, msg string) {
+	code, body := sub.call(http.MethodGet, "/api/projects/"+url.PathEscape(t.Project)+"/services/"+url.PathEscape(t.Name)+"/builds", nil)
+	if code >= 400 {
+		return prev, live, code, errorText(body)
+	}
+	var builds []fixBuild
+	if err := json.Unmarshal(body, &builds); err != nil {
+		return prev, live, http.StatusBadGateway, "decode builds: " + err.Error()
+	}
+	prev, live, err := previousGoodBuild(builds, t.Env)
+	if err != nil {
+		return prev, live, http.StatusConflict, err.Error()
+	}
+	return prev, live, 0, ""
+}
+
+// configChangeToUndo is revert-config's precondition: the newest change
+// of t's config. A non-zero status is a refusal.
+func configChangeToUndo(sub subCaller, t playbooks.Target) (fixRevision, int, string) {
+	code, body := sub.call(http.MethodGet, "/api/projects/"+url.PathEscape(t.Project)+"/revisions/service/"+url.PathEscape(t.Name), nil)
+	if code >= 400 {
+		return fixRevision{}, code, errorText(body)
+	}
+	var revs []fixRevision
+	if err := json.Unmarshal(body, &revs); err != nil {
+		return fixRevision{}, http.StatusBadGateway, "decode revisions: " + err.Error()
+	}
+	rev, ok := newestConfigChange(revs)
+	if !ok {
+		return fixRevision{}, http.StatusConflict, "no config change of " + t.Name + " to undo"
+	}
+	return rev, 0, ""
+}
+
+// fixApplies reports whether the fix handler would get past its own
+// precondition for pb on t, so a list only offers fixes that can run.
+// Playbooks without one always apply.
+func fixApplies(sub subCaller, pb playbooks.ID, t playbooks.Target) bool {
+	switch pb {
+	case playbooks.Rollback:
+		_, _, status, _ := rollbackBuilds(sub, t)
+		return status == 0
+	case playbooks.RevertConfig:
+		_, status, _ := configChangeToUndo(sub, t)
+		return status == 0
+	}
+	return true
 }
 
 // currentStorage is the addon's disk size: its storageSize, else the size
