@@ -8,8 +8,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/go-chi/chi/v5"
-
 	"kuso/server/internal/addons"
 	"kuso/server/internal/auth"
 	"kuso/server/internal/builds"
@@ -33,11 +31,7 @@ func requireEnvScope(ctx context.Context, w http.ResponseWriter, project string,
 		return requireNonProduction(ctx, w, project, targets)
 	}
 	if err := checkEnvScope(ctx, claims, project, targets); err != nil {
-		hint := ""
-		if rc := chi.RouteContext(ctx); rc != nil {
-			hint = claims.ProposeHint(rc.RouteMethod, project)
-		}
-		writeErr(w, http.StatusForbidden, "forbidden: "+err.Error()+hint)
+		writeErr(w, http.StatusForbidden, "forbidden: "+err.Error())
 		return false
 	}
 	return true

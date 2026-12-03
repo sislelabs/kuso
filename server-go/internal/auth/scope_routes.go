@@ -376,19 +376,6 @@ func (c *Claims) RefusedOnlyForEnvironments(method, pattern, project string) boo
 	return wide.check(method, pattern, project) == nil
 }
 
-// ProposeHint is what a refusal of a write to project adds when an
-// env-limited token's owner could send it to a project admin instead.
-func (c *Claims) ProposeHint(method, project string) string {
-	switch method {
-	case http.MethodGet, http.MethodHead, http.MethodOptions:
-		return ""
-	}
-	if c == nil || !c.Scope.EnvLimited() || !c.OwnerEdits(project) {
-		return ""
-	}
-	return "; or propose it to a project admin: rerun with --propose (kuso CLI) or use change_requests action=propose (MCP)"
-}
-
 // OwnerEdits reports whether the token's owner holds the editor or admin
 // role on project, on every environment or on some.
 func (c *Claims) OwnerEdits(project string) bool {
