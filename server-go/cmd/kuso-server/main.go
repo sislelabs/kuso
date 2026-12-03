@@ -1372,6 +1372,7 @@ func main() {
 				goSafe(logger, "platformharden", func() {
 					platformharden.Run(workCtx, kc, logger)
 					platformharden.EnsureIngressLimits(workCtx, kc, logger)
+					platformharden.RightSizeSingleNode(workCtx, kc, *namespace, logger)
 				})
 			}
 			// Replays service saves whose env writes didn't all land. Not in
