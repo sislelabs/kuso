@@ -34,6 +34,7 @@ const ROLLOUT_CAUSE: Record<string, string> = {
   config_error: "Config error",
   stalled: "Rollout stalled",
   not_listening: "Nothing on its port",
+  unschedulable: "No server can run it",
 };
 
 type EnvStatus = Record<string, unknown> | undefined;

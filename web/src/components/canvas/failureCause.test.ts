@@ -18,6 +18,10 @@ describe("failureCause", () => {
     const st: NodeStatus = { kind: "rollout_failing", label: "Rollout failing", tone: "warning" };
     expect(failureCause(st, { rollout: { kind: "healthcheck", probeResult: "404" } })).toBe("Health check 404");
   });
+  it("says no server can run an unschedulable rollout, not a config error", () => {
+    const st: NodeStatus = { kind: "rollout_failing", label: "Rollout failing", tone: "warning" };
+    expect(failureCause(st, { rollout: { kind: "unschedulable" } })).toBe("No server can run it");
+  });
   it("stays quiet for a healthy card", () => {
     expect(failureCause({ kind: "live", label: "Live", tone: "success" }, undefined)).toBeUndefined();
   });

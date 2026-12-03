@@ -79,6 +79,18 @@ func TestAnalyzeRollout(t *testing.T) {
 		}
 	})
 
+	t.Run("a pod no node has room for is unschedulable, not a config error", func(t *testing.T) {
+		p := rsPod("new", "bbb", time.Minute, false, 0, now)
+		p.Status.Phase = corev1.PodPending
+		p.Status.ContainerStatuses = nil
+		p.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodScheduled, Status: corev1.ConditionFalse, Reason: "Unschedulable",
+			Message: "0/1 nodes are available: 1 Insufficient memory."}}
+		f := Analyze([]*corev1.Pod{old, p}, nil, false, now)
+		if !f.Failing || f.Kind != KindUnschedulable || !strings.Contains(f.Cause, "enough free memory") {
+			t.Fatalf("got %+v", f)
+		}
+	})
+
 	t.Run("crashloop without a health check", func(t *testing.T) {
 		p := rsPod("new", "bbb", time.Minute, false, 4, now)
 		p.Status.ContainerStatuses[0].State.Waiting = &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}
