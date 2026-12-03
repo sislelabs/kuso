@@ -84,11 +84,15 @@ type envVarOut struct {
 	ValueFrom map[string]any `json:"valueFrom,omitempty"`
 	Source    string         `json:"source,omitempty"`
 	Addon     string         `json:"addon,omitempty"`
+	EnvOnly   bool           `json:"envOnly,omitempty"`
 }
 
 type getEnvResult struct {
 	EnvVars []envVarOut `json:"envVars"`
 	Masked  bool        `json:"masked"`
+	// EnvService: the env runs as this copy of the service, and EnvVars is
+	// its whole list.
+	EnvService string `json:"envService,omitempty"`
 }
 
 type setSecretArgs struct {
@@ -127,7 +131,10 @@ func registerGetEnv(server *mcp.Server, client *kusoclient.Client) {
 			return nil, getEnvResult{}, fmt.Errorf("get env: %w", err)
 		}
 		head := fmt.Sprintf("%d env var(s) on %s", len(out.EnvVars), args.Service)
-		if env := strings.TrimSpace(args.Env); env != "" {
+		switch env := strings.TrimSpace(args.Env); {
+		case env != "" && out.EnvService != "":
+			head += " [env=" + env + " runs as service " + out.EnvService + ": this is everything it runs with; (env only) marks its overrides]"
+		case env != "":
 			head += " [env=" + env + ", set on this env only (values and secrets): it also gets the service-level vars]"
 		}
 		if out.Masked {
@@ -135,6 +142,7 @@ func registerGetEnv(server *mcp.Server, client *kusoclient.Client) {
 		}
 		lines := make([]string, 0, len(out.EnvVars))
 		for _, e := range out.EnvVars {
+			n := len(lines)
 			switch {
 			case e.ValueFrom != nil:
 				lines = append(lines, fmt.Sprintf("  %s  <from %s>", e.Name, describeValueFrom(e.ValueFrom)))
@@ -146,6 +154,9 @@ func registerGetEnv(server *mcp.Server, client *kusoclient.Client) {
 				lines = append(lines, fmt.Sprintf("  %s=%s  (%s)", e.Name, clip(e.Value, 500), e.Source))
 			default:
 				lines = append(lines, fmt.Sprintf("  %s=%s", e.Name, clip(e.Value, 500)))
+			}
+			if out.EnvService != "" && e.EnvOnly {
+				lines[n] += "  (env only)"
 			}
 		}
 		return textResult(head + ":\n" + listText(lines, "the rest are in the kuso CLI: kuso env list")), out, nil

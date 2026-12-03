@@ -2164,6 +2164,7 @@ func (h *ProjectsHandler) GetEnv(w http.ResponseWriter, r *http.Request) {
 	reveal := r.URL.Query().Get("reveal") == "true" && canReadSecrets
 	var out []projects.EnvVar
 	var err error
+	copyOf := ""
 	// ?env=<name> returns that ONE environment's overrides (what
 	// `kuso env set --env` writes) instead of the service-level list. These
 	// were previously unreadable anywhere, so an override could pin a value
@@ -2175,6 +2176,22 @@ func (h *ProjectsHandler) GetEnv(w http.ResponseWriter, r *http.Request) {
 	} else if envName != "" {
 		svc, envName := envGroupTarget(ctx, h.Kube, h.Namespace, project, chi.URLParam(r, "service"), envName)
 		out, err = h.Svc.GetEnvScoped(ctx, project, svc, envName, reveal)
+		for i := range out {
+			out[i].EnvOnly = true
+		}
+		// An env group's copy of the service runs only that environment,
+		// so its own list is what the environment runs with.
+		if err == nil && h.isEnvGroupCopy(ctx, project, svc) {
+			get := h.Svc.GetEnv
+			if reveal {
+				get = h.Svc.GetEnvRevealed
+			}
+			var base []projects.EnvVar
+			if base, err = get(ctx, project, svc); err == nil {
+				out = withOverrides(base, out)
+				copyOf = svc
+			}
+		}
 	} else if reveal {
 		out, err = h.Svc.GetEnvRevealed(ctx, project, chi.URLParam(r, "service"))
 	} else {
@@ -2194,7 +2211,36 @@ func (h *ProjectsHandler) GetEnv(w http.ResponseWriter, r *http.Request) {
 		out = maskEnvValues(out)
 		masked = true
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"envVars": out, "masked": masked, "revealed": reveal})
+	resp := map[string]any{"envVars": out, "masked": masked, "revealed": reveal}
+	if copyOf != "" {
+		resp["envService"] = copyOf
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (h *ProjectsHandler) isEnvGroupCopy(ctx context.Context, project, service string) bool {
+	svc, err := h.Svc.GetService(ctx, project, service)
+	if err != nil {
+		return false
+	}
+	g := svc.Labels[kube.LabelEnv]
+	return g != "" && g != "production"
+}
+
+// withOverrides is base with each override in place of its name, or added.
+func withOverrides(base, overrides []projects.EnvVar) []projects.EnvVar {
+	at := make(map[string]int, len(base))
+	for i, e := range base {
+		at[e.Name] = i
+	}
+	for _, o := range overrides {
+		if i, ok := at[o.Name]; ok {
+			base[i] = o
+		} else {
+			base = append(base, o)
+		}
+	}
+	return base
 }
 
 // GetDrift returns the pending-changes summary for a service. Used
