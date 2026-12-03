@@ -237,11 +237,23 @@ var trashListCmd = &cobra.Command{
 			if by == "" {
 				by = it.DeletedBy
 			}
-			t.Append([]string{it.Project, it.Kind + "/" + it.Name, by, left, data, it.Restore})
+			t.Append([]string{it.Project, trashWhat(it), by, left, data, it.Restore})
 		}
 		t.Render()
 		return nil
 	},
+}
+
+// trashWhat is the WHAT column: what a person calls the item. RESTORE
+// keeps the kind/name the commands take.
+func trashWhat(it kusoApi.TrashItem) string {
+	switch {
+	case it.Kind == "envgroup":
+		return "environment " + it.Name + " (every service)"
+	case it.Label != "":
+		return it.Kind + " " + it.Label
+	}
+	return it.Kind + "/" + it.Name
 }
 
 // trashRef sends "<kind>/<name>" as "<kind>:<name>": an escaped slash

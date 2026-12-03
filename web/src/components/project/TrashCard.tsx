@@ -7,7 +7,7 @@ import { toastError } from "@/lib/errors";
 import { relativeTime } from "@/lib/format";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
-import { usePurgeTrash, useRestoreTrash, useTrash, type TrashItem } from "@/features/trash";
+import { trashItemName, usePurgeTrash, useRestoreTrash, useTrash, type TrashItem } from "@/features/trash";
 
 const KIND_LABEL: Record<TrashItem["kind"], string> = {
   service: "Service",
@@ -42,7 +42,7 @@ export function TrashCard({ project, canWrite }: { project: string; canWrite: bo
               className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-[var(--border-subtle)] bg-[var(--bg-secondary)]/40 px-3 py-2 last:border-b-0"
             >
               <span className="text-xs text-[var(--text-tertiary)]">{KIND_LABEL[it.kind]}</span>
-              <span className="min-w-0 truncate font-mono text-xs text-[var(--text-primary)]">{it.name}</span>
+              <span className="min-w-0 truncate font-mono text-xs text-[var(--text-primary)]">{trashItemName(it)}</span>
               <span className="text-xs text-[var(--text-secondary)]">
                 deleted by {it.deletedByName || it.deletedBy || "someone"} {relativeTime(it.deletedAt)}
                 {it.purgeData ? " · data goes too" : ""}
@@ -59,8 +59,8 @@ export function TrashCard({ project, canWrite }: { project: string; canWrite: bo
                     type="button"
                     onClick={() =>
                       restore.mutate(it, {
-                        onSuccess: () => kt.success(`Restored ${it.name}`),
-                        onError: (e) => toastError(e, `Couldn't restore ${it.name}`),
+                        onSuccess: () => kt.success(`Restored ${trashItemName(it)}`),
+                        onError: (e) => toastError(e, `Couldn't restore ${trashItemName(it)}`),
                       })
                     }
                     disabled={restore.isPending}
