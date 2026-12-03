@@ -183,8 +183,11 @@ func (g *guard) readsProductionConn(ctx context.Context, gvr schema.GroupVersion
 		}
 	}
 	fresh := map[string]bool{}
-	// A new env's mounts are judged when it's created (requireNewEnv).
-	if cur != nil {
+	// A new env's mounts are judged when it's created (requireNewEnv). With
+	// no subscribedAddons the service mounts every project addon by design
+	// (legacy mount-all), so a refresh re-adding them grants nothing new.
+	subs, _, _ := unstructured.NestedFieldNoCopy(next.Object, "spec", "subscribedAddons")
+	if cur != nil && subs != nil {
 		from, _, _ := unstructured.NestedStringSlice(next.Object, "spec", "envFromSecrets")
 		for _, n := range from {
 			if !had[n] {
