@@ -229,3 +229,37 @@ func TestGrants_Environments(t *testing.T) {
 		}
 	}
 }
+
+// A project grant and its removal show in the project's audit, the one
+// `kuso audit --app <project>` reads.
+func TestGrants_AuditedOnTheProject(t *testing.T) {
+	d := openHandlerTestDB(t)
+	iss, _ := auth.NewIssuer("test-secret", time.Hour)
+	r := httpsrv.NewRouter(httpsrv.Deps{DB: d, Issuer: iss, Logger: slog.Default(), Audit: &audit.Service{DB: d, Enabled: true}})
+	seedGrantsUser(t, d, "alice")
+	admin := mintToken(t, iss, "admin", auth.PermSettingsAdmin, auth.PermUserWrite)
+	rr := do(t, r, http.MethodPost, "/api/projects/p1/grants", admin, `{"userId":"alice","role":"editor"}`)
+	var added struct{ ID string }
+	if err := json.Unmarshal(rr.Body.Bytes(), &added); rr.Code != http.StatusOK || err != nil || added.ID == "" {
+		t.Fatalf("add: %d %s", rr.Code, rr.Body)
+	}
+	if rr := do(t, r, http.MethodDelete, "/api/projects/p1/grants/"+added.ID, admin, ""); rr.Code != http.StatusNoContent {
+		t.Fatalf("remove: %d %s", rr.Code, rr.Body)
+	}
+	rr = do(t, r, http.MethodGet, "/api/audit?project=p1", admin, "")
+	var out struct {
+		Audit []struct{ Action string }
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &out); rr.Code != http.StatusOK || err != nil {
+		t.Fatalf("audit: %d %s", rr.Code, rr.Body)
+	}
+	got := map[string]bool{}
+	for _, e := range out.Audit {
+		got[e.Action] = true
+	}
+	for _, want := range []string{"project.grant.add", "project.grant.remove"} {
+		if !got[want] {
+			t.Errorf("project audit has no %s: %s", want, rr.Body)
+		}
+	}
+}

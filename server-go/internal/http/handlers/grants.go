@@ -50,8 +50,9 @@ type GrantsHandler struct {
 
 // auditGrant writes one grant-surface audit row. Severity is "warn" for
 // every mutation on this handler — matching RolesHandler, which treats
-// authorization changes as inherently notable rather than routine.
-func (h *GrantsHandler) auditGrant(ctx context.Context, action, resource, message string) {
+// authorization changes as inherently notable rather than routine. A
+// project grant's row carries its project, so the project's audit shows it.
+func (h *GrantsHandler) auditGrant(ctx context.Context, project, action, resource, message string) {
 	if h.Audit == nil {
 		return
 	}
@@ -59,6 +60,7 @@ func (h *GrantsHandler) auditGrant(ctx context.Context, action, resource, messag
 		User:     auditUser(ctx),
 		Severity: "warn",
 		Action:   action,
+		Pipeline: project,
 		Resource: resource,
 		Message:  message,
 	})
@@ -178,7 +180,7 @@ func (h *GrantsHandler) SetUserInstanceRole(w http.ResponseWriter, r *http.Reque
 	if err := h.DB.InvalidateUserTokens(ctx, userID, "user.instance-role.update", time.Now()); err != nil {
 		h.Logger.Warn("set user role: invalidate tokens", "user", userID, "err", err)
 	}
-	h.auditGrant(ctx, "user.instance-role.update", "user",
+	h.auditGrant(ctx, "", "user.instance-role.update", "user",
 		fmt.Sprintf("set instance role of user id=%s to %q", userID, roleForAudit(string(body.Role))))
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -375,7 +377,7 @@ func (h *GrantsHandler) SetGroupInstanceRole(w http.ResponseWriter, r *http.Requ
 	} else if n > 0 {
 		h.Logger.Info("set group role: invalidated tokens", "group", groupID, "users", n)
 	}
-	h.auditGrant(ctx, "group.instance-role.update", "group",
+	h.auditGrant(ctx, "", "group.instance-role.update", "group",
 		fmt.Sprintf("set instance role of group id=%s to %q", groupID, roleForAudit(string(body.Role))))
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -453,7 +455,7 @@ func (h *GrantsHandler) AddGrant(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "internal")
 		return
 	}
-	h.auditGrant(ctx, "project.grant.add", "project",
+	h.auditGrant(ctx, project, "project.grant.add", "project",
 		fmt.Sprintf("granted %s access to project %q with role %q, %s (grant id=%s)",
 			granteeForAudit(body.UserID, body.GroupID), project, roleForAudit(string(body.Role)), limitForAudit(body.Environments), id))
 	resp := map[string]any{"id": id}
@@ -517,7 +519,7 @@ func (h *GrantsHandler) RemoveGrant(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "internal")
 		return
 	}
-	h.auditGrant(ctx, "project.grant.remove", "project",
+	h.auditGrant(ctx, project, "project.grant.remove", "project",
 		fmt.Sprintf("revoked %s access to project %q (grant id=%s)",
 			granteeForAudit(userID, groupID), project, grantID))
 	w.WriteHeader(http.StatusNoContent)
