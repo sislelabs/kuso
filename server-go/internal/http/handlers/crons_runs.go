@@ -59,6 +59,9 @@ func (h *CronsHandler) Run(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := cronsCtx(r)
 	defer cancel()
 	project := chi.URLParam(r, "project")
+	if !requireEnvScope(ctx, w, project, h.cronTarget(r)) {
+		return
+	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
 		return
 	}
@@ -130,6 +133,9 @@ func (h *CronsHandler) ListRuns(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := cronsCtx(r)
 	defer cancel()
 	project := chi.URLParam(r, "project")
+	if !requireEnvScope(ctx, w, project, h.cronTarget(r)) {
+		return
+	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleViewer) {
 		return
 	}
@@ -162,6 +168,9 @@ func (h *CronsHandler) RunLogs(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := cronsCtx(r)
 	defer cancel()
 	project, name := chi.URLParam(r, "project"), chi.URLParam(r, "run")
+	if !requireEnvScope(ctx, w, project, h.cronTarget(r)) {
+		return
+	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleViewer) {
 		return
 	}

@@ -244,7 +244,7 @@ func (m *mover) move(ctx context.Context) error {
 	it := m.it
 	switch it.Kind {
 	case KindService:
-		return m.service(ctx, kube.ServiceFQN(it.Project, it.Name))
+		return m.serviceWithCopies(ctx)
 	case KindEnvironment:
 		return m.stop(ctx, kube.GVREnvironments, KindEnvironment, it.Name, "stopped")
 	case KindAddon:
@@ -302,6 +302,24 @@ func (m *mover) envGroup(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// serviceWithCopies stops the service and the copies env groups made of
+// it, which run with its secrets and data.
+func (m *mover) serviceWithCopies(ctx context.Context) error {
+	copies, err := m.s.Projects.EnvGroupCopies(ctx, m.it.Project, m.it.Name)
+	if err != nil {
+		return err
+	}
+	for i := range copies {
+		if kube.InBin(copies[i].Annotations) {
+			continue
+		}
+		if err := m.service(ctx, copies[i].Name); err != nil {
+			return err
+		}
+	}
+	return m.service(ctx, kube.ServiceFQN(m.it.Project, m.it.Name))
 }
 
 // service stops a service and suspends its crons.

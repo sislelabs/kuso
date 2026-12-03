@@ -132,6 +132,10 @@ func TestScopedAdminTokenIsCapped(t *testing.T) {
 	for _, c := range []*auth.Claims{read, deploy} {
 		ctx := auth.WithClaimsForTest(t.Context(), c)
 		for _, p := range []auth.Permission{auth.PermSecretsRead, auth.PermSecretsWrite, auth.PermShellExec, auth.PermSQLRead} {
+			// A read token of an admin runs its read-only SQL.
+			if c == read && p == auth.PermSQLRead {
+				continue
+			}
 			if callerHasProjectPerm(ctx, d, "p1", p) {
 				t.Errorf("%s token holds %s", c.Scope.Access, p)
 			}

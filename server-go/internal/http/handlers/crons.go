@@ -87,6 +87,9 @@ func (h *CronsHandler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	project := chi.URLParam(r, "project")
 	name := chi.URLParam(r, "name")
+	if !requireEnvScope(ctx, w, project, h.cronTarget(r)) {
+		return
+	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
 		return
 	}
@@ -128,6 +131,9 @@ func (h *CronsHandler) DeleteProject(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	project := chi.URLParam(r, "project")
 	name := chi.URLParam(r, "name")
+	if !requireEnvScope(ctx, w, project, h.cronTarget(r)) {
+		return
+	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
 		return
 	}
@@ -142,6 +148,9 @@ func (h *CronsHandler) DeleteProject(w http.ResponseWriter, r *http.Request) {
 func (h *CronsHandler) Sync(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := cronsCtx(r)
 	defer cancel()
+	if !requireEnvScope(ctx, w, chi.URLParam(r, "project"), h.cronTarget(r)) {
+		return
+	}
 	if !requireProjectAccess(ctx, w, h.DB, chi.URLParam(r, "project"), db.ProjectRoleEditor) {
 		return
 	}
@@ -173,7 +182,7 @@ func (h *CronsHandler) ListForProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out = withCronJobStatus(ctx, h.Svc.Kube, out)
-	writeJSON(w, http.StatusOK, scopedCrons(ctx, maskCronsIfNeeded(ctx, h.DB, project, out)))
+	writeJSON(w, http.StatusOK, scopedCrons(ctx, maskCronsIfNeeded(ctx, h.DB, project, envVisibleCrons(ctx, project, out))))
 }
 
 func (h *CronsHandler) List(w http.ResponseWriter, r *http.Request) {
@@ -192,16 +201,19 @@ func (h *CronsHandler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out = withCronJobStatus(ctx, h.Svc.Kube, out)
-	writeJSON(w, http.StatusOK, scopedCrons(ctx, maskCronsIfNeeded(ctx, h.DB, project, out)))
+	writeJSON(w, http.StatusOK, scopedCrons(ctx, maskCronsIfNeeded(ctx, h.DB, project, envVisibleCrons(ctx, project, out))))
 }
 
 func (h *CronsHandler) Get(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := cronsCtx(r)
 	defer cancel()
-	if !requireProjectAccess(ctx, w, h.DB, chi.URLParam(r, "project"), db.ProjectRoleViewer) {
+	project := chi.URLParam(r, "project")
+	if !requireEnvScope(ctx, w, project, h.cronTarget(r)) {
 		return
 	}
-	project := chi.URLParam(r, "project")
+	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleViewer) {
+		return
+	}
 	out, err := h.Svc.Get(ctx, project, chi.URLParam(r, "service"), chi.URLParam(r, "name"))
 	if err != nil {
 		h.fail(w, "get cron", err)
@@ -220,6 +232,9 @@ func (h *CronsHandler) Source(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := cronsCtx(r)
 	defer cancel()
 	project := chi.URLParam(r, "project")
+	if !requireEnvScope(ctx, w, project, h.cronTarget(r)) {
+		return
+	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
 		return
 	}
@@ -275,6 +290,9 @@ func (h *CronsHandler) Update(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := cronsCtx(r)
 	defer cancel()
 	project := chi.URLParam(r, "project")
+	if !requireEnvScope(ctx, w, project, h.cronTarget(r)) {
+		return
+	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
 		return
 	}
@@ -298,6 +316,9 @@ func (h *CronsHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := cronsCtx(r)
 	defer cancel()
 	project, service, name := chi.URLParam(r, "project"), chi.URLParam(r, "service"), chi.URLParam(r, "name")
+	if !requireEnvScope(ctx, w, project, h.cronTarget(r)) {
+		return
+	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
 		return
 	}

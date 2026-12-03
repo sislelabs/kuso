@@ -26,6 +26,11 @@ const (
 // is about one environment: their handlers leave out every row outside the
 // caller's environments (Claims.SeesEnvironment).
 //
+// The cron lists are EnvMetadata the same way, by the env each cron runs
+// as. A cron's own routes are EnvNamed on that env, and production's too
+// when the cron mounts a Secret production does. Creating a cron is
+// refused: a new service cron runs as the service's production env.
+//
 // Refused although they name one environment: DELETE of an override or
 // secret (the value inherited from production would take its place),
 // custom domains (a hostname is claimed for the whole instance), creating
@@ -66,11 +71,11 @@ var envRoutes = map[string]EnvRule{
 	"GET /api/projects/{project}/addons/{addon}/events":                                  EnvNamed,
 	"GET /api/projects/{project}/addons/{addon}/logs":                                    EnvNamed,
 	"GET /api/projects/{project}/addons/{addon}/upgrade":                                 EnvRefused,
-	"GET /api/projects/{project}/crons/{name}/runs":                                      EnvRefused,
-	"GET /api/projects/{project}/crons/{name}/runs/{run}/logs":                           EnvRefused,
+	"GET /api/projects/{project}/crons/{name}/runs":                                      EnvNamed,
+	"GET /api/projects/{project}/crons/{name}/runs/{run}/logs":                           EnvNamed,
 	"GET /api/projects/{project}/requests":                                               EnvNamed,
-	"GET /api/projects/{project}/services/{service}/crons/{name}/runs":                   EnvRefused,
-	"GET /api/projects/{project}/services/{service}/crons/{name}/runs/{run}/logs":        EnvRefused,
+	"GET /api/projects/{project}/services/{service}/crons/{name}/runs":                   EnvNamed,
+	"GET /api/projects/{project}/services/{service}/crons/{name}/runs/{run}/logs":        EnvNamed,
 	"GET /api/projects/{project}/services/{service}/requests":                            EnvNamed,
 	"GET /api/projects/{project}/services/{service}/volumes/backups":                     EnvRefused,
 	"GET /api/projects/{project}/services/{service}/volumes/{volume}/backups":            EnvRefused,
@@ -80,8 +85,8 @@ var envRoutes = map[string]EnvRule{
 	"POST /api/projects/{project}/addons/{addon}/upgrade":                                EnvRefused,
 	"POST /api/projects/{project}/addons/{addon}/upgrade/rollback":                       EnvRefused,
 	"POST /api/projects/{project}/addons/{addon}/upgrade/switch":                         EnvRefused,
-	"POST /api/projects/{project}/crons/{name}/run":                                      EnvRefused,
-	"POST /api/projects/{project}/services/{service}/crons/{name}/run":                   EnvRefused,
+	"POST /api/projects/{project}/crons/{name}/run":                                      EnvNamed,
+	"POST /api/projects/{project}/services/{service}/crons/{name}/run":                   EnvNamed,
 	"POST /api/projects/{project}/services/{service}/volumes/{volume}/backups/restore":   EnvRefused,
 	"POST /api/projects/{project}/services/{service}/volumes/{volume}/backups/run":       EnvRefused,
 	"POST /api/ws/ticket":                                                               EnvMetadata,
@@ -160,10 +165,10 @@ var envRoutes = map[string]EnvRule{
 	"GET /api/projects/{project}/registry-credentials":                                  EnvRefused,
 	"POST /api/projects/{project}/registry-credentials":                                 EnvRefused,
 	"DELETE /api/projects/{project}/registry-credentials/{registry}":                    EnvRefused,
-	"GET /api/projects/{project}/crons":                                                 EnvRefused,
+	"GET /api/projects/{project}/crons":                                                 EnvMetadata,
 	"POST /api/projects/{project}/crons":                                                EnvRefused,
-	"PATCH /api/projects/{project}/crons/{name}":                                        EnvRefused,
-	"DELETE /api/projects/{project}/crons/{name}":                                       EnvRefused,
+	"PATCH /api/projects/{project}/crons/{name}":                                        EnvNamed,
+	"DELETE /api/projects/{project}/crons/{name}":                                       EnvNamed,
 	"GET /api/projects/{project}/runs/{run}":                                            EnvNamed,
 	"POST /api/projects/{project}/runs/{run}/cancel":                                    EnvNamed,
 	"DELETE /api/projects/{project}/runs/{run}":                                         EnvNamed,
@@ -237,13 +242,13 @@ var envRoutes = map[string]EnvRule{
 	"POST /api/projects/{project}/services/{service}/runs":                           EnvNamed,
 	"GET /api/projects/{project}/services/{service}/envs/{env}/runs":                 EnvNamed,
 	"POST /api/projects/{project}/services/{service}/envs/{env}/runs":                EnvNamed,
-	"GET /api/projects/{project}/services/{service}/crons":                           EnvRefused,
+	"GET /api/projects/{project}/services/{service}/crons":                           EnvMetadata,
 	"POST /api/projects/{project}/services/{service}/crons":                          EnvRefused,
-	"GET /api/projects/{project}/services/{service}/crons/{name}":                    EnvRefused,
-	"PATCH /api/projects/{project}/services/{service}/crons/{name}":                  EnvRefused,
-	"DELETE /api/projects/{project}/services/{service}/crons/{name}":                 EnvRefused,
-	"POST /api/projects/{project}/services/{service}/crons/{name}/sync":              EnvRefused,
-	"GET /api/projects/{project}/services/{service}/crons/{name}/source":             EnvRefused,
+	"GET /api/projects/{project}/services/{service}/crons/{name}":                    EnvNamed,
+	"PATCH /api/projects/{project}/services/{service}/crons/{name}":                  EnvNamed,
+	"DELETE /api/projects/{project}/services/{service}/crons/{name}":                 EnvNamed,
+	"POST /api/projects/{project}/services/{service}/crons/{name}/sync":              EnvNamed,
+	"GET /api/projects/{project}/services/{service}/crons/{name}/source":             EnvNamed,
 	"POST /api/projects/{project}/services/{service}/errors/{fingerprint}/resolve":   EnvRefused,
 	"DELETE /api/projects/{project}/services/{service}/errors/{fingerprint}/resolve": EnvRefused,
 	"POST /api/projects/{project}/services/{service}/vulns/scan":                     EnvRefused,
