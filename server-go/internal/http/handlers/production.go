@@ -235,6 +235,7 @@ func (g *ProductionGate) Middleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		r = r.WithContext(g.withOtherEnvs(r.Context()))
 		key := r.Method + " " + chi.RouteContext(r.Context()).RoutePattern()
 		if strings.HasPrefix(chi.RouteContext(r.Context()).RoutePattern(), "/api/me/") || editorBodyRoutes[key] || auth.EnvRuleOf(key) == auth.EnvNamed {
 			next.ServeHTTP(w, r)
@@ -303,15 +304,22 @@ func readsData(ctx context.Context) bool {
 }
 
 // insteadOf is the command that makes the request's change in another
-// environment.
+// environment: one the project has, else staging after creating it.
 func insteadOf(ctx context.Context, project string) string {
 	rc := chi.RouteContext(ctx)
 	if rc == nil {
 		return "kuso environment create " + project + " staging"
 	}
+	other, create := "staging", "kuso environment create "+project+" staging, then "
+	if names := otherEnvNames(ctx, project); len(names) > 0 {
+		other, create = names[0], ""
+		if slices.Contains(names, "staging") {
+			other = "staging"
+		}
+	}
 	p, service := rc.RoutePattern(), rc.URLParam("service")
 	on := func(cmd, rest string) string {
-		return strings.TrimSpace("kuso " + cmd + " " + project + " " + service + " " + rest)
+		return create + strings.TrimSpace("kuso "+cmd+" "+project+" "+service+" "+rest)
 	}
 	switch {
 	case strings.Contains(p, "/sql/"):
@@ -320,23 +328,58 @@ func insteadOf(ctx context.Context, project string) string {
 	case p == "/api/projects/{project}/services/{service}":
 		// Settings are the service's, so its environments share them; an env
 		// group's copy is a service of its own.
+		if create == "" {
+			return "change it in " + other + ": kuso service set " + project + " " + service + " --env " + other
+		}
 		return "kuso environment create " + project + " staging, then change it there: kuso service set " + project + " " + service + " --env staging"
 	case strings.Contains(p, "/secrets"):
-		return on("secret set", "KEY --env staging")
+		return on("secret set", "KEY --env "+other)
 	case strings.Contains(p, "/env-vars"), strings.HasSuffix(p, "/env"), strings.HasSuffix(p, "/changes"):
-		return on("env set", "KEY=VALUE --env staging")
+		return on("env set", "KEY=VALUE --env "+other)
 	case strings.Contains(p, "/domains"):
-		return on("environment domain add", "staging HOST")
+		return on("environment domain add", other+" HOST")
 	case strings.HasSuffix(p, "/image"):
-		return on("deploy image", "--env staging --tag TAG")
+		return on("deploy image", "--env "+other+" --tag TAG")
 	case strings.HasSuffix(p, "/password"):
-		return on("environment protect", "--env staging")
+		return on("environment protect", "--env "+other)
 	case strings.HasSuffix(p, "/ip-allowlist"):
-		return on("environment allow-ips", "--env staging RANGE")
+		return on("environment allow-ips", "--env "+other+" RANGE")
 	case strings.HasSuffix(p, "/maintenance"):
-		return on("environment maintenance on", "--env staging")
+		return on("environment maintenance on", "--env "+other)
 	}
 	return "kuso environment create " + project + " staging"
+}
+
+type otherEnvsKey struct{}
+
+// withOtherEnvs lets a refusal further down name the project's other
+// environments. Previews come and go with their pull request, so they
+// aren't offered.
+func (g *ProductionGate) withOtherEnvs(ctx context.Context) context.Context {
+	return context.WithValue(ctx, otherEnvsKey{}, func(ctx context.Context, project string) []string {
+		envs, err := projectEnvs(ctx, g.Kube, g.Namespace, project)
+		if err != nil {
+			return nil
+		}
+		var out []string
+		for i := range envs {
+			l := envs[i].Labels[kube.LabelEnv]
+			if l != "" && l != "production" && !strings.HasPrefix(l, "preview-") && !slices.Contains(out, l) {
+				out = append(out, l)
+			}
+		}
+		slices.Sort(out)
+		return out
+	})
+}
+
+// otherEnvNames is the project's environments besides production and its
+// previews, sorted; nil when unknown.
+func otherEnvNames(ctx context.Context, project string) []string {
+	if fn, ok := ctx.Value(otherEnvsKey{}).(func(context.Context, string) []string); ok {
+		return fn(ctx, project)
+	}
+	return nil
 }
 
 // requireNewEnv is the production rule for creating environment name. An

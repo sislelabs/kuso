@@ -50,3 +50,25 @@ func TestProductionRefusalFitsTheRequest(t *testing.T) {
 		}
 	}
 }
+
+// The refusal of a production image deploy names an environment the
+// project has, and only says create staging when it has none.
+func TestProductionRefusalNamesAnEnvironmentThatExists(t *testing.T) {
+	refuse := func(envs []string) string {
+		rc := chi.NewRouteContext()
+		rc.RoutePatterns, rc.RouteMethod = []string{"/api/projects/{project}/services/{service}/envs/{env}/image"}, "PUT"
+		rc.URLParams.Add("project", "shop")
+		rc.URLParams.Add("service", "web")
+		ctx := context.WithValue(context.Background(), chi.RouteCtxKey, rc)
+		ctx = context.WithValue(ctx, otherEnvsKey{}, func(context.Context, string) []string { return envs })
+		rec := httptest.NewRecorder()
+		refuseProduction(ctx, rec, "shop")
+		return rec.Body.String()
+	}
+	if body := refuse([]string{"qa"}); !strings.Contains(body, "kuso deploy image shop web --env qa --tag TAG") || strings.Contains(body, "staging") {
+		t.Errorf("with qa: %s", body)
+	}
+	if body := refuse(nil); !strings.Contains(body, "kuso environment create shop staging, then kuso deploy image shop web --env staging") {
+		t.Errorf("with none: %s", body)
+	}
+}
