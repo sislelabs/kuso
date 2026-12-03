@@ -166,3 +166,40 @@ func TestFollowImage_MovesWorkersOfTheSameEnv(t *testing.T) {
 		t.Errorf("production worker moved: %+v", prod.Spec.Image)
 	}
 }
+
+// An env-group copy runs its source's image until it builds its own; that
+// image is promotable, and without one the error names the build command.
+func TestCheckPromotableEnvGroupCopy(t *testing.T) {
+	t.Parallel()
+	copyEnv := func(tag string) *kube.KusoEnvironment {
+		e := promoEnv("staging", "main", tag, "")
+		e.Name = "alpha-web-staging-production"
+		e.Labels[kube.LabelService] = "web-staging"
+		e.Annotations = map[string]string{annGroupSource: "alpha-web"}
+		e.Spec.Service = "alpha-web-staging"
+		return e
+	}
+	svc := typedSeed(kube.GVRServices, "KusoService", &kube.KusoService{
+		ObjectMeta: metav1.ObjectMeta{Name: "alpha-web", Namespace: "kuso", Labels: map[string]string{kube.LabelProject: "alpha"}},
+		Spec:       kube.KusoServiceSpec{Project: "alpha", EnvVars: []kube.KusoEnvVar{{Name: "APP_NAME", Value: "shop"}}},
+	})
+	build := promoBuild(func(b *kube.KusoBuild) {
+		b.Labels = map[string]string{kube.LabelProject: "alpha", kube.LabelService: "alpha-web"}
+		b.Spec.Branch = "main"
+	})
+	s := fakeService(t, seedProject("alpha", "main", "https://github.com/example/alpha", 0), svc, build)
+	prod := promoEnv("production", "main", "t1", "b1")
+
+	got, err := s.CheckPromotable(context.Background(), "alpha", copyEnv("t1"), prod, false)
+	if err != nil {
+		t.Fatalf("copy running production's build: %v", err)
+	}
+	if got.Build != "b1" || got.CrossBranch {
+		t.Errorf("got %+v, want build b1 on the same branch", got)
+	}
+
+	_, err = s.CheckPromotable(context.Background(), "alpha", copyEnv("t-unknown"), prod, false)
+	if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "kuso build trigger alpha web --env staging") {
+		t.Fatalf("err %v, want the build command", err)
+	}
+}
