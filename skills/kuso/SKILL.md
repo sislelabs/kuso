@@ -71,7 +71,7 @@ Details are in `references/`, next to this file. Open the one that matches and s
 | `secret set` | `<p> <s> KEY [VALUE]`, VALUE `-` = stdin |
 | `shared-secret set` | one `KEY=value` per call |
 | `cron run`, `cron runs`, `cron logs` | `<p> <name>` for a project cron, `<p> <service> <name>` for a service cron |
-| `logs search` | the text is `--q "…"`, not positional; at least 3 characters |
+| `logs search` | the text is `--q "…"` (or `-q`), not positional; at least 3 characters; repeat it for lines with any of up to 10 texts |
 | `environment delete` | the full name from `kuso environment list` (`<project>-<service>-<env>`) |
 
 `accepts N arg(s), received M` means the shape is wrong.

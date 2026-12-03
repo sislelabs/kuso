@@ -40,6 +40,8 @@ kuso logs <project> <service> --build <id>      # a build pod's logs
 kuso logs search <project> [service] --q "<query>" [--since 1h] [--limit 100]
                                                 # full-text search the persisted archive
                                                 # query is the --q FLAG, NOT positional
+                                                # repeat -q for lines with ANY of them: -q OOMKilled -q ECONNRESET
+                                                # build pods are archived too: the [project/service/env/pod] tag says which pod a match came from
 
 # Builds  (NB: a normal `git push`/merge to a tracked branch already deploys —
 #          these are for OUT-OF-BAND rebuilds, not the normal ship flow.)

@@ -119,7 +119,7 @@ func (h *LogSearchHandler) search(w http.ResponseWriter, r *http.Request, projec
 		Project:  project,
 		Service:  service,
 		Env:      env,
-		Query:    q.Get("q"),
+		Queries:  q["q"],
 		Since:    since,
 		Until:    until,
 		Limit:    limit,
@@ -129,6 +129,9 @@ func (h *LogSearchHandler) search(w http.ResponseWriter, r *http.Request, projec
 	switch {
 	case errors.Is(err, db.ErrLogQueryTooShort):
 		writeErr(w, http.StatusBadRequest, fmt.Sprintf("search text needs at least %d characters", db.MinLogQueryRunes))
+		return
+	case errors.Is(err, db.ErrLogTooManyTerms):
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("at most %d search texts (q) per search", db.MaxLogQueryTerms))
 		return
 	case errors.Is(err, db.ErrLogSearchTooBroad), errors.Is(err, context.DeadlineExceeded):
 		writeErr(w, http.StatusUnprocessableEntity, "search too broad: narrow the time range, pick a service, or use a longer search text")
@@ -155,7 +158,9 @@ func (h *LogSearchHandler) search(w http.ResponseWriter, r *http.Request, projec
 		"project": project,
 		"service": service,
 		"q":       q.Get("q"),
-		"lines":   rows,
+		// terms tells a client this server ORs every q, not just the first.
+		"terms": q["q"],
+		"lines": rows,
 	}
 	if beforeID <= 0 && afterID <= 0 {
 		resp["retention"] = h.cachedRetention(ctx)

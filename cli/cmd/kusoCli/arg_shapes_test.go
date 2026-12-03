@@ -2,8 +2,13 @@ package kusoCli
 
 import (
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"kuso/pkg/kusoApi"
 )
 
 func TestNaturalArgShapesHitTheRightEndpoint(t *testing.T) {
@@ -100,5 +105,36 @@ func TestEnvListProjectGroupsByService(t *testing.T) {
 	})
 	if !strings.Contains(table, "== api ==") || !strings.Contains(table, "== web ==") || strings.Index(table, "API_KEY") > strings.Index(table, "== web ==") {
 		t.Fatalf("want grouped tables, got:\n%s", table)
+	}
+}
+
+func TestLogsSearchSendsEveryQ(t *testing.T) {
+	var raw string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw = r.URL.RawQuery
+		_, _ = io.WriteString(w, `{"terms":["a"],"lines":[]}`)
+	}))
+	t.Cleanup(srv.Close)
+	api = &kusoApi.KusoClient{}
+	api.Init(srv.URL, "t")
+	t.Cleanup(func() { api = nil })
+	captureStdout(t, func() {
+		if _, err := runRoot(t, "logs", "search", "shop", "web", "-q", "OOMKilled", "--q", "cron/export"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if !strings.Contains(raw, "q=OOMKilled") || !strings.Contains(raw, "q=cron%2Fexport") {
+		t.Fatalf("query %q lacks a term", raw)
+	}
+}
+
+// A server that reads only the first q answers without terms; two --q must
+// not quietly search one.
+func TestLogsSearchOldServerRefusesSeveralQ(t *testing.T) {
+	pathRecorder(t, func(string) string { return `{"q":"a","lines":[]}` })
+	var err error
+	captureStdout(t, func() { _, err = runRoot(t, "logs", "search", "shop", "-q", "aaa", "-q", "bbb") })
+	if err == nil || !strings.Contains(err.Error(), "searches only the first --q") {
+		t.Fatalf("want a refusal, got %v", err)
 	}
 }
