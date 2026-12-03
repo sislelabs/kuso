@@ -46,7 +46,8 @@ func (h *SessionsHandler) Mount(r chi.Router) {
 
 // List returns the newest sessions: everyone's for an instance admin
 // (?mine=1 narrows to the caller's), the caller's own for anyone else, and
-// for an API token only the sessions it alone recorded.
+// for an API token the sessions it recorded changes in, counting only its
+// own.
 func (h *SessionsHandler) List(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
@@ -86,11 +87,11 @@ func (h *SessionsHandler) Show(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	session := chi.URLParam(r, "session")
-	rows, ok := h.sessionRows(ctx, w, r, session)
+	rows, others, ok := h.sessionRows(ctx, w, r, session)
 	if !ok {
 		return
 	}
-	rep := h.run(ctx, r, session, rows, true)
+	rep := h.run(ctx, r, session, rows, others, true)
 	agent, _, _ := actor.ParseSession(session)
 	writeJSON(w, http.StatusOK, sessionView{Session: session, Agent: agent, Changes: rows, Undo: rep})
 }
@@ -101,12 +102,12 @@ func (h *SessionsHandler) Undo(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
 	session := chi.URLParam(r, "session")
-	rows, ok := h.sessionRows(ctx, w, r, session)
+	rows, others, ok := h.sessionRows(ctx, w, r, session)
 	if !ok {
 		return
 	}
 	dryRun := r.URL.Query().Get("dryRun") == "true"
-	rep := h.run(ctx, r, session, rows, dryRun)
+	rep := h.run(ctx, r, session, rows, others, dryRun)
 	if !dryRun && h.Audit != nil {
 		h.Audit.Log(ctx, audit.Entry{
 			User: auditUser(ctx), Severity: "warn", Action: "session.undo", Resource: "session/" + session,
@@ -126,31 +127,34 @@ func anyonesSession(ctx context.Context, r *http.Request) bool {
 
 // sessionRows loads a session the caller may see: their own changes in it,
 // everyone's for an instance admin with ?anyone=1, and for an API token
-// only a session every change of which it made itself.
-func (h *SessionsHandler) sessionRows(ctx context.Context, w http.ResponseWriter, r *http.Request, session string) ([]audit.Entry, bool) {
+// the changes it made itself. others is set for a token when someone else
+// changed something under the same session: the person's own token.create
+// from 'kuso setup agent' doesn't count, a config change does.
+func (h *SessionsHandler) sessionRows(ctx context.Context, w http.ResponseWriter, r *http.Request, session string) (rows []audit.Entry, others, ok bool) {
 	if _, _, ok := actor.ParseSession(session); !ok {
 		writeErr(w, http.StatusBadRequest, "not a session id: it looks like <agent>:<id>, from 'kuso session list'")
-		return nil, false
+		return nil, false, false
 	}
 	rows, err := h.Audit.GetForSession(ctx, session)
 	if err != nil {
 		h.Logger.Error("get session", "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal")
-		return nil, false
+		return nil, false, false
 	}
 	me := auditUser(ctx)
 	if c, ok := auth.ClaimsFromContext(ctx); ok && c.Strategy == "token" {
-		if slices.ContainsFunc(rows, func(e audit.Entry) bool { return e.TokenID != c.ID }) {
-			rows = nil
-		}
+		others = slices.ContainsFunc(rows, func(e audit.Entry) bool {
+			return e.TokenID != c.ID && !strings.HasPrefix(strings.ToLower(e.Action), "token.") && !readOnlyAction(e.Action)
+		})
+		rows = slices.DeleteFunc(rows, func(e audit.Entry) bool { return e.TokenID != c.ID })
 	} else if !anyonesSession(ctx, r) {
 		rows = slices.DeleteFunc(rows, func(e audit.Entry) bool { return e.User != me })
 	}
 	if len(rows) == 0 {
 		writeErr(w, http.StatusNotFound, "no session "+session+" (or none of yours)")
-		return nil, false
+		return nil, false, false
 	}
-	return rows, true
+	return rows, others, true
 }
 
 // undoReport is the answer of an undo, planned or done.
@@ -193,7 +197,12 @@ type undoSkip struct {
 	Reason  string    `json:"reason"`
 }
 
-func (h *SessionsHandler) run(ctx context.Context, r *http.Request, session string, rows []audit.Entry, dryRun bool) *undoReport {
+// othersChanged is the reason a token's undo leaves the session's config
+// changes alone: revisions name the person, not the token, so its own can't
+// be told from theirs.
+const othersChanged = "this session also holds changes made without this token, and kuso can't tell which configuration changes were the token's; undo them from the person's login ('kuso session undo')"
+
+func (h *SessionsHandler) run(ctx context.Context, r *http.Request, session string, rows []audit.Entry, others, dryRun bool) *undoReport {
 	rep := &undoReport{Session: session, DryRun: dryRun, Steps: []undoStep{}, NotUndone: []undoSkip{}}
 	for _, e := range rows {
 		why := createdHint(e)
@@ -213,6 +222,10 @@ func (h *SessionsHandler) run(ctx context.Context, r *http.Request, session stri
 	if !anyonesSession(ctx, r) {
 		me := auth.ActorName(ctx)
 		revs = slices.DeleteFunc(revs, func(rv db.Revision) bool { return rv.Actor != me && rv.Actor != auditUser(ctx) })
+	}
+	if others && len(revs) > 0 {
+		revs = nil
+		rep.NotUndone = append(rep.NotUndone, undoSkip{At: time.Now().UTC(), Action: "session", Message: "configuration changes", Reason: othersChanged})
 	}
 	steps := planUndo(revs)
 	h.nameEnvSteps(ctx, steps)
@@ -427,11 +440,17 @@ func createdRevision(rv db.Revision) string {
 
 // notUndoable says why an audited change can't be taken back by a
 // revision undo, "" for one that can or that changes nothing itself.
+// readOnlyAction: the audit action records a look, not a change.
+func readOnlyAction(action string) bool {
+	a := strings.ToLower(action)
+	return a == "mcp.tool" || a == "session.undo" || strings.HasSuffix(a, "_read") || strings.HasSuffix(a, "_query") ||
+		strings.HasSuffix(a, ".read") || a == "project.export" || a == "addon.backup_download"
+}
+
 func notUndoable(action string) string {
 	a := strings.ToLower(action)
 	switch {
-	case a == "mcp.tool" || a == "session.undo" || strings.HasSuffix(a, "_read") || strings.HasSuffix(a, "_query") ||
-		strings.HasSuffix(a, ".read") || a == "project.export" || a == "addon.backup_download":
+	case readOnlyAction(a):
 		return ""
 	case strings.Contains(a, "delete") || strings.Contains(a, "purge") || strings.Contains(a, "remove"):
 		return "a delete: undo can't bring it back"
