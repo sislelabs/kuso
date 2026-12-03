@@ -353,6 +353,35 @@ func TestEnvList_ShowsSharedKeys(t *testing.T) {
 	}
 }
 
+// An older server refuses the shared-key subscription to the tokens
+// `kuso setup agent` mints; the variables must still be listed.
+func TestEnvList_SurvivesForbiddenSubscription(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/shared-env-keys") {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = io.WriteString(w, `{"error":"forbidden: this needs full access","code":"forbidden"}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"envVars":[{"name":"LOG_LEVEL","value":"debug"}]}`)
+	}))
+	defer srv.Close()
+	api = &kusoApi.KusoClient{}
+	api.Init(srv.URL, "test-token")
+	defer func() { api = nil }()
+	orig := os.Stderr
+	out := captureStdout(t, func() {
+		os.Stderr = os.Stdout
+		defer func() { os.Stderr = orig }()
+		if err := envListCmd.RunE(envListCmd, []string{"alpha", "web"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if !rowHas(out, "LOG_LEVEL", "debug", "env") || !strings.Contains(out, "shared secrets are not listed") {
+		t.Errorf("got:\n%s", out)
+	}
+}
+
 // TestEnvList_AddonSecretShowsSource covers addon-supplied keys: the server
 // sends them with no value, so a blank VALUE cell read as "unset" and invited
 // an `env set` that shadows the addon secret. They must name their addon,
