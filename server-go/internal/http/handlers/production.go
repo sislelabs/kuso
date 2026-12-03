@@ -366,11 +366,22 @@ func (h *ProjectsHandler) requireOwnAddons(ctx context.Context, w http.ResponseW
 		h.fail(w, "set subscribed addons", err)
 		return false
 	}
-	// An env of the service that mounts the conn already gains nothing.
+	// The subscription gains nothing when every non-production env of the
+	// service mounts the conn already. Production's own mount doesn't count:
+	// it always has production's addons.
 	mounted := func(n string) bool {
-		return slices.ContainsFunc(envs, func(e kube.KusoEnvironment) bool {
-			return e.Spec.Service == cur.Name && slices.Contains(e.Spec.EnvFromSecrets, addons.CRName(project, n)+"-conn")
-		})
+		conn, some := addons.CRName(project, n)+"-conn", false
+		for i := range envs {
+			e := &envs[i]
+			if e.Spec.Service != cur.Name || kube.IsProductionEnv(e) {
+				continue
+			}
+			if !slices.Contains(e.Spec.EnvFromSecrets, conn) {
+				return false
+			}
+			some = true
+		}
+		return some
 	}
 	for _, n := range names {
 		if slices.Contains(cur.Spec.SubscribedAddons, n) || mounted(n) {
