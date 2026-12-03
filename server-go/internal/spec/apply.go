@@ -95,6 +95,9 @@ type ApplyOpts struct {
 	RotateSecrets bool
 	AdoptData     bool
 	InstanceAdmin bool
+	// WithholdSecrets: the caller may not read the project's secrets, so
+	// environments it creates get none of production's values.
+	WithholdSecrets bool
 }
 
 // MarkRetained fills plan.AddonsRetained. Best-effort: without it an addon
@@ -384,7 +387,7 @@ func (r *Reconciler) Apply(ctx context.Context, plan *Plan, f *File, opts ApplyO
 		}
 	}
 
-	r.applyEnvironments(ctx, plan, f, out)
+	r.applyEnvironments(ctx, plan, f, opts, out)
 	return out, nil
 }
 

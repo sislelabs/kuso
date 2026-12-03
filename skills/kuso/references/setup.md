@@ -11,7 +11,7 @@ printf %s "$TOKEN" | kuso login --api https://kuso.<your-domain> --token -   # k
 printf %s "$PASSWORD" | kuso login --api https://kuso.<your-domain> -u <user> --password-stdin
 ```
 
-A login lasts as long as the instance's session setting (30 days by default, `kuso instance-config session-settings get`). It renews itself while used: once past half its life, the next CLI command, or the dashboard within the hour, swaps it for a fresh one. Only a login left unused that long expires. Logging out, the user being disabled, or their role or password changing ends a login at once. A login made without a two-factor code stops renewing once two-factor is turned on for that account. After any of these, run `kuso login` again.
+A login lasts as long as the instance's session setting (30 days by default, `kuso instance-config session-settings get`). It renews itself while used: once past half its life, the next CLI command, or the dashboard within the hour, swaps it for a fresh one. Only a login left unused that long expires, and none renews once 30 days have passed since you logged in: it then works until its expiry. Logging out, the user being disabled, or their role or password changing ends a login at once. A login made without a two-factor code stops renewing once two-factor is turned on for that account. After any of these, run `kuso login` again.
 
 ## Keeping the CLI and this skill current
 

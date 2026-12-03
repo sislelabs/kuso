@@ -145,7 +145,7 @@ func TestCreateEnvGroup_SharedKeyInheritance(t *testing.T) {
 		seedEnv("acme", "legacy", "production", "main", "acme-legacy-production"),
 	)
 	ctx := context.Background()
-	sum, err := s.CreateEnvGroup(ctx, "acme", CreateEnvGroupRequest{Name: "qa"})
+	sum, err := s.CreateEnvGroup(ctx, "acme", CreateEnvGroupRequest{Name: "qa", ReadSecrets: true})
 	if err != nil {
 		t.Fatal(err)
 	}

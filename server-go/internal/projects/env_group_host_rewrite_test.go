@@ -46,7 +46,7 @@ func TestCreateEnvGroup_RewritesSiblingProductionHosts(t *testing.T) {
 		seedEnvDivergent("e2e", "web", "production", "production", "e2e-web-production", "web.e2e.example.com"),
 	)
 
-	sum, err := s.CreateEnvGroup(context.Background(), "e2e", CreateEnvGroupRequest{Name: "qa"})
+	sum, err := s.CreateEnvGroup(context.Background(), "e2e", CreateEnvGroupRequest{Name: "qa", ReadSecrets: true})
 	if err != nil {
 		t.Fatalf("CreateEnvGroup: %v", err)
 	}
