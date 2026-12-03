@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { SettingsPage, SettingsPageLoading } from "@/components/settings/SettingsPage";
 import { SettingsNotice, SettingsSection } from "@/components/settings/SettingsSection";
 import { useSession } from "@/features/auth";
-import { canRestore, roleIn, timeLeft, useAllTrash, useRestoreAnyTrash, type TrashItem } from "@/features/trash";
+import { canRestore, roleIn, timeLeft, trashItemName, useAllTrash, useRestoreAnyTrash, type TrashItem } from "@/features/trash";
 import { relativeTime } from "@/lib/format";
 import { kt } from "@/lib/toast";
 import { toastError } from "@/lib/errors";
@@ -49,7 +49,7 @@ export default function RecycleBinPage() {
                 >
                   <span className="text-xs text-[var(--text-tertiary)]">{KIND_LABEL[it.kind]}</span>
                   <span className="min-w-0 truncate font-mono text-xs text-[var(--text-primary)]">
-                    {it.kind === "project" ? it.project : `${it.project} / ${it.name}`}
+                    {it.kind === "project" ? it.project : `${it.project} / ${trashItemName(it)}`}
                   </span>
                   <span className="text-xs text-[var(--text-secondary)]">
                     deleted by {it.deletedByName || it.deletedBy || "someone"} {relativeTime(it.deletedAt)}
@@ -65,8 +65,8 @@ export default function RecycleBinPage() {
                       disabled={restore.isPending}
                       onClick={() =>
                         restore.mutate(it, {
-                          onSuccess: () => kt.success(`Restored ${it.kind === "project" ? it.project : it.name}`),
-                          onError: (e) => toastError(e, `Couldn't restore ${it.name}`),
+                          onSuccess: () => kt.success(`Restored ${trashItemName(it)}`),
+                          onError: (e) => toastError(e, `Couldn't restore ${trashItemName(it)}`),
                         })
                       }
                     >

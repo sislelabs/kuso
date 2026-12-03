@@ -22,12 +22,13 @@ import (
 
 // Rollout-failure kinds (status.rollout.kind). Wire strings: add, never rename.
 const (
-	KindHealthcheck  = "healthcheck"
-	KindCrash        = "crash"
-	KindImagePull    = "image_pull"
-	KindConfig       = "config_error"
-	KindStalled      = "stalled"
-	KindNotListening = "not_listening" // runs, but its port refuses the startup probe
+	KindHealthcheck   = "healthcheck"
+	KindCrash         = "crash"
+	KindImagePull     = "image_pull"
+	KindConfig        = "config_error"
+	KindStalled       = "stalled"
+	KindNotListening  = "not_listening" // runs, but its port refuses the startup probe
+	KindUnschedulable = "unschedulable" // no node has room for the new pod
 )
 
 // Facts describes a Deployment caught between two ReplicaSets.
@@ -230,8 +231,10 @@ func Analyze(pods []*corev1.Pod, hc *kube.KusoHealthcheck, deadlineExceeded bool
 		case issue != nil && issue.Kind == podreason.KindImagePull:
 			f.PullCause = PullCause(issue.Message)
 			f.Kind, f.Cause = KindImagePull, PullFailureCause(f.PullCause, f.NewImage)
-		case issue != nil && (issue.Kind == podreason.KindConfig || issue.Kind == podreason.KindUnschedulable):
+		case issue != nil && issue.Kind == podreason.KindConfig:
 			f.Kind, f.Cause = KindConfig, "the new version can't start: "+lowerFirst(issue.Summary)
+		case issue != nil && issue.Kind == podreason.KindUnschedulable:
+			f.Kind, f.Cause = KindUnschedulable, "the new version can't be placed: "+lowerFirst(issue.Summary)
 		case issue != nil && issue.Kind == podreason.KindNotListening:
 			f.Kind, f.Cause = KindNotListening, "the new version runs but "+strings.TrimPrefix(issue.Summary, "The app is running but ")
 		// An app that exits non-zero on its own is crashing whatever its

@@ -110,10 +110,15 @@ func TestEnvStatusShortReasonKeepsPreviousServing(t *testing.T) {
 func TestErrorSummaryLine(t *testing.T) {
 	body := []byte(`{"since":"2026-11-08T00:00:00Z","services":{"web":{"occurrences":2,"groups":1},"api":{"occurrences":9,"groups":3}}}`)
 	want := "\nerrors (24h): api 9 in 3 group(s), web 2 in 1 group(s)  (kuso service errors shop <service>)\n"
-	if got := errorSummaryLine("shop", body); got != want {
+	if got := errorSummaryLine("shop", body, nil); got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
-	if got := errorSummaryLine("shop", []byte(`{"services":{}}`)); got != "\nerrors (24h): none\n" {
+	if got := errorSummaryLine("shop", []byte(`{"services":{}}`), nil); got != "\nerrors (24h): none\n" {
 		t.Errorf("empty: got %q", got)
+	}
+	copies := map[string]envCopy{"shop-web-staging": {base: "web", name: "web-staging", group: "staging"}}
+	staged := []byte(`{"services":{"web-staging":{"occurrences":1,"groups":1}}}`)
+	if got := errorSummaryLine("shop", staged, copies); !strings.Contains(got, "web (staging) 1 in 1") {
+		t.Errorf("copy: got %q", got)
 	}
 }

@@ -21,6 +21,7 @@ import { RuntimeIcon } from "@/components/service/RuntimeIcon";
 import { cn, serviceShortName } from "@/lib/utils";
 import { relativeTime } from "@/lib/format";
 import { stuckFacts } from "@/lib/status";
+import { serviceLabel } from "@/lib/env-target";
 import { toast } from "sonner";
 import { ErrorBadge, VulnBadge } from "./NodeBadges";
 import { failureCause } from "./failureCause";
@@ -77,7 +78,7 @@ export function ServiceNode({ id, data }: { id: string; data: ServiceNodeData })
   const replicas = replicasFor(data.env);
   const shortName = serviceShortName(data.project, data.service.metadata.name);
   const url = useLiveServiceUrl(data.project, shortName, data.env, serviceUrl(data.service, data.env));
-  const displayName = data.service.spec.displayName?.trim() || shortName;
+  const displayName = serviceLabel(data.project, data.service);
   const deployedAt = lastDeployedAt(data.env);
   const dimmed = status.kind === "sleeping" || status.kind === "stopped";
   const live = liveBuildOf(data.latestBuild);

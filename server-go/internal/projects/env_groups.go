@@ -204,10 +204,20 @@ func (s *Service) envGroups(ctx context.Context, project string) (map[string]*En
 
 	// Walk every env CR; bucket by labelEnv. Read the anchor annotation
 	// to recover the policy + kind on whichever env carries it.
+	// A service in the recycle bin is marked on its CR only; its envs
+	// would otherwise still count as running in their group.
+	binned := map[string]bool{}
+	if svcs, err := s.Kube.ListProjectServices(ctx, ns, project); err == nil {
+		for i := range svcs {
+			if kube.InBin(svcs[i].Annotations) {
+				binned[svcs[i].Name] = true
+			}
+		}
+	}
 	for i := range envs {
 		e := envs[i]
 		groupName := e.Labels[labelEnv]
-		if groupName == "" || groupName != "production" && kube.InBin(e.Annotations) {
+		if groupName == "" || groupName != "production" && kube.InBin(e.Annotations) || binned[e.Spec.Service] {
 			continue
 		}
 		g := mk(groupName)

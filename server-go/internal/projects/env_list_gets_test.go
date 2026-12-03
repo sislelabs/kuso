@@ -54,3 +54,27 @@ func TestEnvListings_NoPerEnvServiceGet(t *testing.T) {
 		t.Errorf("groups = %+v", groups)
 	}
 }
+
+// A service in the recycle bin is not one of production's services: the env
+// switcher said "production · 2 services" with one running.
+func TestEnvGroups_SkipBinnedService(t *testing.T) {
+	t.Parallel()
+	binned := typedSeed(kube.GVRServices, "KusoService", "alpha-old", &kube.KusoService{
+		ObjectMeta: metav1.ObjectMeta{Name: "alpha-old", Namespace: "kuso",
+			Labels:      map[string]string{labelProject: "alpha"},
+			Annotations: map[string]string{kube.AnnInBin: "item-1"}},
+		Spec: kube.KusoServiceSpec{Project: "alpha"},
+	})
+	s := fakeService(t, seedProject("alpha", kube.KusoProjectSpec{}),
+		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha"}),
+		seedEnv("alpha", "web", "production", "main", "alpha-web-production"),
+		binned,
+		seedEnv("alpha", "old", "production", "main", "alpha-old-production"))
+	groups, err := s.ListEnvGroups(context.Background(), "alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(groups) != 1 || fmt.Sprint(groups[0].Services) != "[web]" {
+		t.Errorf("groups = %+v, want production with [web]", groups)
+	}
+}

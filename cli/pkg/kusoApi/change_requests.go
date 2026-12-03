@@ -87,6 +87,9 @@ type TrashItem struct {
 	PurgeAt       time.Time `json:"purgeAt"`
 	LastError     string    `json:"lastError,omitempty"`
 	Restore       string    `json:"restore"`
+	// Label is how a person reads Name ("web · staging"), from a server
+	// that sends it.
+	Label string `json:"label,omitempty"`
 }
 
 // ListTrash lists a project's recycle bin, or every visible project's

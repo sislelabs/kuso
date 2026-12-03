@@ -17,6 +17,14 @@ export interface TrashItem {
   purgeAt: string;
   lastError?: string;
   restore: string;
+  // How a person reads name ("web · staging"); absent when name is it.
+  label?: string;
+}
+
+// trashItemName is what the bin shows for it. The purge confirmation still
+// types it.name, the name the server checks.
+export function trashItemName(it: TrashItem): string {
+  return it.label || (it.kind === "project" ? it.project : it.name);
 }
 
 export const trashQueryKey = (project: string) => ["projects", project, "trash"] as const;
