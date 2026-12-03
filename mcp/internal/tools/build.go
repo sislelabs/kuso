@@ -147,7 +147,46 @@ func promotionNotes(s buildSummary) string {
 // newestBuild finds the newest build matching args. An env goes through
 // the server's env-aware latest-per-service view (it knows each env's
 // branch); a branch filters the newest-first list.
+// envCopies are service's env-group copies (staging of web runs as its own
+// service, web-staging), short name by environment; an env's builds are
+// its copy's, as `kuso build list --env` reads them.
+func envCopies(ctx context.Context, client *kusoclient.Client, project, service string) (map[string]string, error) {
+	var items []struct {
+		Metadata struct {
+			Name        string            `json:"name"`
+			Labels      map[string]string `json:"labels"`
+			Annotations map[string]string `json:"annotations"`
+		} `json:"metadata"`
+	}
+	if err := client.GetJSON(ctx, apiPath("api", "projects", project, "services"), &items); err != nil {
+		return nil, fmt.Errorf("list services: %w", err)
+	}
+	base := shortServiceName(service, project)
+	out := map[string]string{}
+	for _, it := range items {
+		group := it.Metadata.Labels["kuso.sislelabs.com/env"]
+		if group == "" || group == "production" {
+			continue
+		}
+		name := shortServiceName(it.Metadata.Name, project)
+		src := shortServiceName(it.Metadata.Annotations["kuso.sislelabs.com/env-group-source-service"], project)
+		if src == base || src == "" && name == base+"-"+group {
+			out[group] = name
+		}
+	}
+	return out, nil
+}
+
 func newestBuild(ctx context.Context, client *kusoclient.Client, args buildStatusArgs) (buildSummary, bool, error) {
+	if args.Env != "" && args.Env != "production" {
+		copies, err := envCopies(ctx, client, args.Project, args.Service)
+		if err != nil {
+			return buildSummary{}, false, err
+		}
+		if c, ok := copies[args.Env]; ok {
+			args.Service, args.Env = c, ""
+		}
+	}
 	if args.Env != "" {
 		var latest map[string]buildSummary
 		path := apiPath("api", "projects", args.Project, "builds", "latest") + "?" + url.Values{"env": {args.Env}}.Encode()

@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -71,6 +72,8 @@ type waiter struct {
 	asleep []string
 	// servingSince is each env's rolloutCompletedAt from the last read.
 	servingSince map[string]string
+	// buildOf is the service whose builds hold args.Build, once found.
+	buildOf string
 }
 
 func (w *waiter) run(ctx context.Context) (string, error) {
@@ -180,15 +183,10 @@ func (w *waiter) poll(ctx context.Context, step func(context.Context) (text stri
 }
 
 func (w *waiter) buildStep(ctx context.Context) (text string, done bool, live []string, err error) {
-	var list []buildSummary
-	if err := w.client.GetJSON(ctx, apiPath("api", "projects", w.args.Project, "services", w.args.Service, "builds"), &list); err != nil {
-		return "", false, nil, fmt.Errorf("list builds: %w", err)
+	b, err := w.findBuild(ctx)
+	if err != nil {
+		return "", false, nil, err
 	}
-	i := slices.IndexFunc(list, func(b buildSummary) bool { return b.ID == w.args.Build })
-	if i < 0 {
-		return "", false, nil, fmt.Errorf("build %s is not a build of %s/%s", w.args.Build, w.args.Project, w.args.Service)
-	}
-	b := list[i]
 	w.last = "build " + b.ID + " is " + b.Status + strings.ReplaceAll(promotionNotes(b), "\n  ", "; ")
 	switch b.Status {
 	case "succeeded":
@@ -207,6 +205,39 @@ func (w *waiter) buildStep(ctx context.Context) (text string, done bool, live []
 		return text, true, nil, nil
 	}
 	return "", false, nil, nil
+}
+
+// findBuild looks for the build among the service's, then among its env
+// copies': a build of web in staging belongs to web-staging.
+func (w *waiter) findBuild(ctx context.Context) (buildSummary, error) {
+	services := []string{w.args.Service}
+	if w.buildOf != "" {
+		services = []string{w.buildOf}
+	}
+	for i := 0; i < len(services); i++ {
+		var list []buildSummary
+		if err := w.client.GetJSON(ctx, apiPath("api", "projects", w.args.Project, "services", services[i], "builds"), &list); err != nil {
+			return buildSummary{}, fmt.Errorf("list builds: %w", err)
+		}
+		if j := slices.IndexFunc(list, func(b buildSummary) bool { return b.ID == w.args.Build }); j >= 0 {
+			w.buildOf = services[i]
+			return list[j], nil
+		}
+		if i == 0 && w.buildOf == "" {
+			copies, err := envCopies(ctx, w.client, w.args.Project, w.args.Service)
+			if err != nil {
+				return buildSummary{}, err
+			}
+			if c, ok := copies[w.args.Env]; ok {
+				services = append(services, c)
+			} else if w.args.Env == "" {
+				for _, g := range slices.Sorted(maps.Keys(copies)) {
+					services = append(services, copies[g])
+				}
+			}
+		}
+	}
+	return buildSummary{}, fmt.Errorf("build %s is not a build of %s/%s", w.args.Build, w.args.Project, w.args.Service)
 }
 
 // rolloutStep reads the envs once. text is the failure that ends the wait.
