@@ -60,3 +60,29 @@ func TestNotificationAttention_PlatformRecoveryClosesEpisode(t *testing.T) {
 		t.Errorf("attention unread = %d after the rules recovered, want 2", n)
 	}
 }
+
+// R8-REL-3: what a new alert-engine leader reads to resume its down flags.
+func TestListOpenNotificationEvents_OnlyOpenRowsOfTheTypes(t *testing.T) {
+	d := openTestDB(t)
+	ctx := context.Background()
+	if _, err := d.ExecContext(ctx, `DELETE FROM "NotificationEvent"`); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range []NotificationEvent{
+		{Type: "ingress.down", Title: "traffic stopped", Severity: "error", Extra: map[string]string{"source": "traffic stopped"}},
+		{Type: "ingress.down", Title: "all 5xx", Severity: "error", Extra: map[string]string{"source": "5xx on every host"}},
+		{Type: "platform.unhealthy", Title: "registry", Severity: "error", Extra: map[string]string{"component": "registry"}},
+		{Type: "platform.recovered", Title: "5xx over", Severity: "info", Extra: map[string]string{"component": "ingress (5xx on every host)"}},
+	} {
+		if err := d.InsertNotificationEvent(ctx, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, err := d.ListOpenNotificationEvents(ctx, []string{"ingress.down", "alert.engine_degraded"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].Title != "traffic stopped" {
+		t.Fatalf("open = %+v, want only the traffic-stopped row", list)
+	}
+}
