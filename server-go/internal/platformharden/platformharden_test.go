@@ -234,3 +234,54 @@ func TestBuildPatch_OperatorLegacyGoMemLimitIsRecomputed(t *testing.T) {
 		t.Errorf("operator-set GOMEMLIMIT overwritten: %v", got["env"])
 	}
 }
+
+func target(t *testing.T, deployment string) Target {
+	t.Helper()
+	for _, tg := range defaults {
+		if tg.Deployment == deployment {
+			return tg
+		}
+	}
+	t.Fatalf("no %s target", deployment)
+	return Target{}
+}
+
+// M-1: installs from before the single-node sizing kept traefik at 250m
+// and prometheus at 50m/256Mi, since the floors only ever raised.
+func TestBuildPatch_LowersRequestsLeftAtAnOldDefault(t *testing.T) {
+	cases := []struct {
+		deployment, container string
+		have                  corev1.ResourceList
+		want                  map[string]any
+	}{
+		{"traefik", "traefik", quantities("cpu", "250m", "memory", "256Mi"), map[string]any{"cpu": "100m"}},
+		{"kuso-prometheus", "prometheus", quantities("cpu", "50m", "memory", "256Mi"), map[string]any{"cpu": "20m", "memory": "96Mi"}},
+	}
+	for _, tc := range cases {
+		dep := deployment("kuso-platform", corev1.ResourceRequirements{
+			Requests: tc.have,
+			Limits:   quantities("memory", "1Gi"),
+		})
+		dep.Spec.Template.Spec.Containers[0].Name = tc.container
+		dep.Spec.Template.Spec.Containers[0].Env = []corev1.EnvVar{{Name: "GOMEMLIMIT", Value: "819MiB"}}
+		c, _ := patched(t, dep, target(t, tc.deployment), true)
+		got, _ := json.Marshal(c["resources"])
+		want, _ := json.Marshal(map[string]any{"requests": tc.want})
+		if string(got) != string(want) {
+			t.Errorf("%s: resources patch = %s, want %s", tc.deployment, got, want)
+		}
+	}
+}
+
+// A request other than an old default was set by someone, so it stays,
+// above the floor or not far from it.
+func TestBuildPatch_KeepsOperatorSetRequests(t *testing.T) {
+	for _, have := range []string{"200m", "300m", "1"} {
+		dep := deployment("kuso-platform", corev1.ResourceRequirements{
+			Requests: quantities("cpu", have, "memory", "256Mi"),
+		})
+		if patch, fields := buildPatch(dep, traefikTarget(t), true); patch != nil {
+			t.Errorf("cpu request %s: got patch for %v: %v", have, fields, patch)
+		}
+	}
+}
