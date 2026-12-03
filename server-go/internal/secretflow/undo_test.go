@@ -141,3 +141,62 @@ func TestRollbackKeepsAnAcceptedRequest(t *testing.T) {
 		t.Error("an accepted delete was undone")
 	}
 }
+
+// C7-1: the put-back takes back only what the refused request changed; an
+// image promotion and an annotation written in between stay.
+func TestRollbackKeepsOtherWritersChanges(t *testing.T) {
+	kc, dyn, cs := undoRig(t)
+	c := &Caller{MayReadSecrets: func(context.Context, string) bool { return true }}
+	ctx := WithCaller(t.Context(), c)
+	if _, err := kc.Dynamic.Resource(kube.GVRServices).Namespace("kuso").Patch(ctx, "alpha-web", types.MergePatchType,
+		[]byte(`{"spec":{"port":81}}`), metav1.PatchOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := kc.Clientset.CoreV1().Secrets("kuso").Patch(kube.WithServerValues(ctx), "a-secrets", types.MergePatchType,
+		[]byte(`{"data":{"K":"eA=="}}`), metav1.PatchOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	other := dyn.Resource(kube.GVRServices).Namespace("kuso")
+	web, err := other.Get(t.Context(), "alpha-web", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := unstructured.SetNestedField(web.Object, "r/web:t2", "spec", "image"); err != nil {
+		t.Fatal(err)
+	}
+	web.SetAnnotations(map[string]string{"kuso.sislelabs.com/in-bin": "true"})
+	if _, err := other.Update(t.Context(), web, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	sec, err := cs.CoreV1().Secrets("kuso").Get(t.Context(), "a-secrets", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sec.Data["OTHER"] = []byte("o")
+	if _, err := cs.CoreV1().Secrets("kuso").Update(t.Context(), sec, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	c.refuse([]string{"test"})
+
+	web, err = other.Get(t.Context(), "alpha-web", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if port, _, _ := unstructured.NestedInt64(web.Object, "spec", "port"); port != 80 {
+		t.Errorf("port %d, want the request's change taken back to 80", port)
+	}
+	if img, _, _ := unstructured.NestedString(web.Object, "spec", "image"); img != "r/web:t2" {
+		t.Errorf("image %q, want the promotion kept", img)
+	}
+	if web.GetAnnotations()["kuso.sislelabs.com/in-bin"] != "true" {
+		t.Errorf("annotations %v, want the other writer's kept", web.GetAnnotations())
+	}
+	sec, err = cs.CoreV1().Secrets("kuso").Get(t.Context(), "a-secrets", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(sec.Data["K"]) != "a-secrets" || string(sec.Data["OTHER"]) != "o" {
+		t.Errorf("secret data %q, want K put back and OTHER kept", sec.Data)
+	}
+}

@@ -47,6 +47,7 @@ kuso environment reset <p> <svc> --env staging scale sleep             # follow 
 - The settings are files, scale, resources, requestLimits, securityContext, sleep, stopped, placement, command, port, healthcheck, release, snapshot, volumes, egress, internal and subscriptions. `--keep` holds one at its current value; `--set` gives a field a new value (replicaCount, autoscaling, port, command, resources, sleep, stopped, internal, privateEgress, platformApiEgress, release, snapshotBeforeDeploy, healthcheck, tcpLiveness).
 - `override` restarts pods only if a `--set` value differs. `reset` restamps the env from the service, so pods restart if the values differ.
 - Production (it is the service) is refused with 400 and previews (rebuilt from their base env) with 409.
+- Overrides follow the same rules as `service set`. Setting `command`, `release` or build args needs the project admin role, because the env runs with the service's secrets. A token limited to environments can't set or reset `stopped`, `internal`, `privateEgress`, `platformApiEgress` or `snapshotBeforeDeploy`. Both answer 403.
 - MCP: `manage_environment` with `action: override` and `keep` / `set` / `reset`.
 
 ## wakeOn excludePaths — keep callback paths warm

@@ -27,6 +27,7 @@ import (
 type envScopeFixture struct {
 	r http.Handler
 	k *kube.Client
+	d *db.DB
 }
 
 // newEnvScopeFixture: service web with production, qa (its own database),
@@ -79,7 +80,7 @@ func newEnvScopeFixture(t *testing.T) *envScopeFixture {
 	rh.Mount(r)
 	sh.Mount(r)
 	bh.Mount(r)
-	return &envScopeFixture{r: r, k: k}
+	return &envScopeFixture{r: r, k: k, d: d}
 }
 
 // do runs a request as an instance admin's token, without the route

@@ -77,28 +77,29 @@ func TestBranchPush_CreatesIsolatedBranchEnv(t *testing.T) {
 	d.AddonConnSecrets = func(context.Context, string) ([]string, error) { return []string{"alpha-db-conn"}, nil }
 	seedSecret(t, d, "alpha-api-staging-secrets", map[string]string{"SITE": "https://api-staging.alpha.example.com"})
 	ctx := context.Background()
+	slug := kube.BranchSlug("agent/fix-login")
 
 	before := time.Now().UTC().Add(-time.Second)
 	if err := d.Dispatch(ctx, "push", readPayload(t, "push_agent_branch.json")); err != nil {
 		t.Fatalf("Dispatch push: %v", err)
 	}
-	env, err := d.Kube.GetKusoEnvironment(ctx, "kuso", "alpha-api-br-agent-fix-login")
+	env, err := d.Kube.GetKusoEnvironment(ctx, "kuso", "alpha-api-br-"+slug)
 	if err != nil {
 		t.Fatalf("branch env not created: %v", err)
 	}
 	if env.Spec.Kind != "preview" || env.Spec.PullRequest != nil || env.Spec.Branch != "agent/fix-login" {
 		t.Errorf("kind/pr/branch = %q/%v/%q", env.Spec.Kind, env.Spec.PullRequest, env.Spec.Branch)
 	}
-	if got := env.Labels[kube.LabelEnv]; got != "preview-br-agent-fix-login" {
+	if got := env.Labels[kube.LabelEnv]; got != "preview-br-"+slug {
 		t.Errorf("env label = %q", got)
 	}
-	if env.Spec.Host != "api-agent-fix-login.alpha.example.com" {
-		t.Errorf("host = %q, want api-agent-fix-login.alpha.example.com", env.Spec.Host)
+	if env.Spec.Host != "api-"+slug+".alpha.example.com" {
+		t.Errorf("host = %q, want api-%s.alpha.example.com", env.Spec.Host, slug)
 	}
-	if !slices.Equal(db.slugs, []string{"agent-fix-login"}) || !slices.Equal(db.seeds, []string{"staging"}) {
-		t.Errorf("clones asked for %v seeded from %v, want agent-fix-login from staging", db.slugs, db.seeds)
+	if !slices.Equal(db.slugs, []string{slug}) || !slices.Equal(db.seeds, []string{"staging"}) {
+		t.Errorf("clones asked for %v seeded from %v, want %s from staging", db.slugs, db.seeds, slug)
 	}
-	if !slices.Contains(env.Spec.EnvFromSecrets, "alpha-db-br-agent-fix-login-conn") || slices.Contains(env.Spec.EnvFromSecrets, "alpha-db-conn") {
+	if !slices.Contains(env.Spec.EnvFromSecrets, "alpha-db-br-"+slug+"-conn") || slices.Contains(env.Spec.EnvFromSecrets, "alpha-db-conn") {
 		t.Errorf("env does not mount its own database clone only: %v", env.Spec.EnvFromSecrets)
 	}
 	for _, n := range []string{"alpha-api-production-secrets", "alpha-api-secrets", "alpha-api-staging-secrets"} {
@@ -106,7 +107,7 @@ func TestBranchPush_CreatesIsolatedBranchEnv(t *testing.T) {
 			t.Errorf("branch env mounts %s: %v", n, env.Spec.EnvFromSecrets)
 		}
 	}
-	if !slices.Contains(env.Spec.EnvFromSecrets, "alpha-api-br-agent-fix-login-secrets") {
+	if !slices.Contains(env.Spec.EnvFromSecrets, "alpha-api-br-"+slug+"-secrets") {
 		t.Errorf("branch env lacks its own copy of staging's secret: %v", env.Spec.EnvFromSecrets)
 	}
 	exp, err := time.Parse(time.RFC3339, env.Spec.TTL.ExpiresAt)
@@ -154,7 +155,7 @@ func TestBranchPush_RepeatPushRefreshes(t *testing.T) {
 	if err := d.Dispatch(ctx, "push", payload); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.Kube.UpdateKusoEnvironmentWithRetry(ctx, "kuso", "alpha-api-br-agent-fix-login", func(e *kube.KusoEnvironment) error {
+	if _, err := d.Kube.UpdateKusoEnvironmentWithRetry(ctx, "kuso", "alpha-api-br-"+kube.BranchSlug("agent/fix-login"), func(e *kube.KusoEnvironment) error {
 		e.Annotations[kube.AnnLastPushAt] = "2020-01-01T00:00:00Z"
 		e.Annotations[kube.AnnReclaimWarnedAt] = "2020-01-07T00:00:00Z"
 		return nil
@@ -165,7 +166,7 @@ func TestBranchPush_RepeatPushRefreshes(t *testing.T) {
 	if err := d.Dispatch(ctx, "push", []byte(second)); err != nil {
 		t.Fatal(err)
 	}
-	env, err := d.Kube.GetKusoEnvironment(ctx, "kuso", "alpha-api-br-agent-fix-login")
+	env, err := d.Kube.GetKusoEnvironment(ctx, "kuso", "alpha-api-br-"+kube.BranchSlug("agent/fix-login"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +200,7 @@ func TestBranchPush_DeleteRemovesEnvsWithTheirData(t *testing.T) {
 		t.Fatal(err)
 	}
 	slices.Sort(deleted)
-	if want := []string{"alpha-api-br-agent-fix-login", "alpha-web-br-agent-fix-login"}; !slices.Equal(deleted, want) {
+	if want := []string{"alpha-api-br-"+kube.BranchSlug("agent/fix-login"), "alpha-web-br-"+kube.BranchSlug("agent/fix-login")}; !slices.Equal(deleted, want) {
 		t.Errorf("deleted %v, want %v", deleted, want)
 	}
 }
@@ -213,7 +214,7 @@ func TestBranchPush_DeleteAfterFeatureTurnedOff(t *testing.T) {
 	if err := d.Dispatch(context.Background(), "push", readPayload(t, "push_agent_branch_deleted.json")); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(deleted, []string{"alpha-api-br-agent-fix-login"}) {
+	if !slices.Equal(deleted, []string{"alpha-api-br-"+kube.BranchSlug("agent/fix-login")}) {
 		t.Errorf("deleted %v", deleted)
 	}
 }
@@ -228,7 +229,7 @@ func TestBranchPush_LimitRefusesNewBranch(t *testing.T) {
 	if err := d.Dispatch(ctx, "push", readPayload(t, "push_agent_branch.json")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.Kube.GetKusoEnvironment(ctx, "kuso", "alpha-api-br-agent-fix-login"); !apierrors.IsNotFound(err) {
+	if _, err := d.Kube.GetKusoEnvironment(ctx, "kuso", "alpha-api-br-"+kube.BranchSlug("agent/fix-login")); !apierrors.IsNotFound(err) {
 		t.Fatalf("env created past the limit (err=%v)", err)
 	}
 	if len(rec.events) != 1 || !strings.Contains(rec.events[0].Body, "branch environments") {
@@ -253,9 +254,8 @@ func TestDispatchHookBranchPush_SkipsWhatGetsNoEnv(t *testing.T) {
 	}
 }
 
-// "agent/fix-login" and "agent-fix-login" share a slug; the second branch
-// must not take over the first one's env.
-func TestBranchPush_SlugCollisionRefused(t *testing.T) {
+// D7-1: "agent/fix-login" and "agent-fix-login" get envs of their own.
+func TestBranchPush_LookalikeBranchesGetTheirOwnEnv(t *testing.T) {
 	t.Parallel()
 	d := newDispatcher(t, branchProj("agent*", 0), seedSvc("alpha", "api"), seedBranchEnv("api", "agent-fix-login"))
 	d.PreviewDB = &branchDB{}
@@ -263,8 +263,63 @@ func TestBranchPush_SlugCollisionRefused(t *testing.T) {
 	if err := d.Dispatch(ctx, "push", readPayload(t, "push_agent_branch.json")); err != nil {
 		t.Fatal(err)
 	}
+	if env, err := d.Kube.GetKusoEnvironment(ctx, "kuso", "alpha-api-br-agent-fix-login"); err != nil || env.Spec.Branch != "agent-fix-login" {
+		t.Errorf("lookalike branch took the env over: %+v err=%v", env, err)
+	}
+	if env, err := d.Kube.GetKusoEnvironment(ctx, "kuso", "alpha-api-br-"+kube.BranchSlug("agent/fix-login")); err != nil || env.Spec.Branch != "agent/fix-login" {
+		t.Errorf("pushed branch has no env of its own: %+v err=%v", env, err)
+	}
+}
+
+// seedLegacyBranchEnv is an env made before every changed name got a hash.
+func seedLegacyBranchEnv(service, branch string) seed {
+	slug := kube.LegacyBranchSlug(branch)
+	return seedEnvCR(&kube.KusoEnvironment{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:   "alpha-" + service + "-br-" + slug,
+			Labels: map[string]string{kube.LabelProject: "alpha", kube.LabelService: service, kube.LabelEnv: kube.BranchEnvScopePrefix + slug},
+		},
+		Spec: kube.KusoEnvironmentSpec{Project: "alpha", Service: "alpha-" + service, Kind: "preview", Branch: branch},
+	})
+}
+
+// An env from before the hash keeps serving its own branch, and a lookalike
+// branch that now slugs to its name neither takes it over nor deletes it.
+func TestBranchPush_LegacyEnvKeepsItsBranch(t *testing.T) {
+	t.Parallel()
+	d := newDispatcher(t, branchProj("agent*", 0), seedSvc("alpha", "api"), seedLegacyBranchEnv("api", "agent/fix-login"))
+	d.PreviewDB = &branchDB{}
+	var deleted []string
+	d.DeleteEnvironment = func(_ context.Context, _, env string) error { deleted = append(deleted, env); return nil }
+	ctx := context.Background()
+	if err := d.Dispatch(ctx, "push", readPayload(t, "push_agent_branch.json")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Kube.GetKusoEnvironment(ctx, "kuso", "alpha-api-br-"+kube.BranchSlug("agent/fix-login")); !apierrors.IsNotFound(err) {
+		t.Errorf("a push of agent/fix-login made a second env next to its legacy one (err=%v)", err)
+	}
 	env, err := d.Kube.GetKusoEnvironment(ctx, "kuso", "alpha-api-br-agent-fix-login")
-	if err != nil || env.Spec.Branch != "agent-fix-login" {
-		t.Errorf("colliding branch took the env over: %+v err=%v", env, err)
+	if err != nil || env.Annotations[kube.AnnLastPushAt] == "" {
+		t.Fatalf("legacy env not refreshed by its branch: %+v err=%v", env, err)
+	}
+	lookalike := strings.ReplaceAll(string(readPayload(t, "push_agent_branch.json")), "agent/fix-login", "agent-fix-login")
+	if err := d.Dispatch(ctx, "push", []byte(lookalike)); err != nil {
+		t.Fatal(err)
+	}
+	if env, err := d.Kube.GetKusoEnvironment(ctx, "kuso", "alpha-api-br-agent-fix-login"); err != nil || env.Spec.Branch != "agent/fix-login" {
+		t.Errorf("lookalike branch took the legacy env over: %+v err=%v", env, err)
+	}
+	gone := strings.ReplaceAll(string(readPayload(t, "push_agent_branch_deleted.json")), "agent/fix-login", "agent-fix-login")
+	if err := d.Dispatch(ctx, "push", []byte(gone)); err != nil {
+		t.Fatal(err)
+	}
+	if len(deleted) != 0 {
+		t.Errorf("deleting the lookalike branch tore down %v", deleted)
+	}
+	if err := d.Dispatch(ctx, "push", readPayload(t, "push_agent_branch_deleted.json")); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(deleted, []string{"alpha-api-br-agent-fix-login"}) {
+		t.Errorf("deleting agent/fix-login removed %v, want its legacy env", deleted)
 	}
 }
