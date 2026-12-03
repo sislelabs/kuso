@@ -93,9 +93,12 @@ func registerLogs(server *mcp.Server, client *kusoclient.Client) {
 			lines = append(lines, fmt.Sprintf("[%s] %s", l.Pod, clip(l.Line, logLineBytes)))
 		}
 		body, shown := tailLines(lines, maxBodyBytes)
-		head := fmt.Sprintf("logs %s (env=%s, %d lines):\n", args.Service, out.Env, shown)
+		// out.Env is the env CR, "shop-web-staging-production" for an env
+		// group's staging: say the env that was asked for.
+		env := fallback(args.Env, out.Env)
+		head := fmt.Sprintf("logs %s (env=%s, %d lines):\n", args.Service, env, shown)
 		if shown < len(lines) {
-			head = fmt.Sprintf("logs %s (env=%s, newest %d of %d lines; search the rest with query or since):\n", args.Service, out.Env, shown, len(lines))
+			head = fmt.Sprintf("logs %s (env=%s, newest %d of %d lines; search the rest with query or since):\n", args.Service, env, shown, len(lines))
 		}
 		// Log lines are arbitrary application stdout/stderr — a fully
 		// attacker-controlled channel. Fence them so a line that reads

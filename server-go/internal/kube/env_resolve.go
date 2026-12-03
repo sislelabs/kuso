@@ -114,3 +114,23 @@ func (c *Client) ServiceEnvTarget(ctx context.Context, ns, project, service, env
 	}
 	return service, env
 }
+
+// AnnEnvGroupSource names the service an env group's copy was made from.
+const AnnEnvGroupSource = "kuso.sislelabs.com/env-group-source-service"
+
+// EnvShownAs is the short service and env name e is shown under, as
+// `kuso status` labels it: an env group's copy "web-staging" runs a
+// "production" env CR, and is staging of web.
+func EnvShownAs(project string, e *KusoEnvironment) (service, env string) {
+	service, env, _ = ServiceEnvRef(project, e)
+	if service == "" {
+		service = strings.TrimPrefix(e.Spec.Service, project+"-")
+	}
+	if g := e.Labels[LabelEnv]; g != "" {
+		env = g
+		if src := e.Annotations[AnnEnvGroupSource]; src != "" {
+			service = strings.TrimPrefix(src, project+"-")
+		}
+	}
+	return service, env
+}

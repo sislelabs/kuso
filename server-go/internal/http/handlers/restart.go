@@ -65,10 +65,17 @@ func (h *BuildsHandler) Restart(w http.ResponseWriter, r *http.Request) {
 			Phase:    req.Env,
 			App:      service,
 			Resource: "service",
-			Message:  fmt.Sprintf("restarted %s (deployment %s) without a build", req.Env, env.Name),
+			Message:  restartMessage(project, env),
 		})
 	}
 	writeJSON(w, http.StatusAccepted, map[string]string{"restartedAt": at.Format(time.RFC3339)})
+}
+
+// restartMessage names the env as `kuso status` does: an env group's copy
+// runs a "production" env CR and is its group's env.
+func restartMessage(project string, env *kube.KusoEnvironment) string {
+	_, shown := kube.EnvShownAs(project, env)
+	return fmt.Sprintf("restarted %s (deployment %s) without a build", shown, env.Name)
 }
 
 // RetryRelease re-runs the release hook of a release-failed build and

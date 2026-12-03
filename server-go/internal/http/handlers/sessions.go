@@ -18,6 +18,7 @@ import (
 	"kuso/server/internal/audit"
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/kube"
 	"kuso/server/internal/projects"
 )
 
@@ -31,6 +32,9 @@ type SessionsHandler struct {
 	// API is the whole router: each undo step is the ordinary revert
 	// request, so it passes the same scope, production and project gates.
 	API http.Handler
+	// Kube names env steps as `kuso status` does. Optional.
+	Kube      *kube.Client
+	Namespace string
 }
 
 // Mount registers the routes onto the bearer-protected router.
@@ -146,12 +150,15 @@ type undoReport struct {
 
 // undoStep is one revision taken back.
 type undoStep struct {
-	Revision string    `json:"revision"`
-	Project  string    `json:"project"`
-	Kind     string    `json:"kind"`
-	Name     string    `json:"name"`
-	Summary  string    `json:"summary"`
-	At       time.Time `json:"at"`
+	Revision string `json:"revision"`
+	Project  string `json:"project"`
+	Kind     string `json:"kind"`
+	Name     string `json:"name"`
+	// Shown is an environment step's "<service>/<env>": an env group's
+	// copy "web-staging-production" is web/staging.
+	Shown   string    `json:"shown,omitempty"`
+	Summary string    `json:"summary"`
+	At      time.Time `json:"at"`
 	// Covers counts the session's changes this one step takes back: a
 	// variable undo restores the state from before the first of them.
 	Covers int    `json:"covers"`
@@ -187,6 +194,7 @@ func (h *SessionsHandler) run(ctx context.Context, r *http.Request, session stri
 		revs = slices.DeleteFunc(revs, func(rv db.Revision) bool { return rv.Actor != me && rv.Actor != auditUser(ctx) })
 	}
 	steps := planUndo(revs)
+	h.nameEnvSteps(ctx, steps)
 	// Checked for every step before any runs: each undo is itself a new
 	// revision, which would otherwise read as someone else's later change.
 	for i := range steps {
@@ -226,6 +234,36 @@ func (h *SessionsHandler) run(ctx context.Context, r *http.Request, session stri
 		rep.Steps = append(rep.Steps, st)
 	}
 	return rep
+}
+
+// nameEnvSteps sets Shown on environment steps, and in summaries recorded
+// before they named the group ("env production: …" for web-staging's env)
+// puts the group in.
+func (h *SessionsHandler) nameEnvSteps(ctx context.Context, steps []undoStep) {
+	if h.Kube == nil {
+		return
+	}
+	for i := range steps {
+		st := &steps[i]
+		if st.Kind != "environment" {
+			continue
+		}
+		ns := projectNamespace(ctx, h.Kube, h.Namespace, st.Project)
+		if ns == "" {
+			continue
+		}
+		e, err := h.Kube.GetKusoEnvironment(ctx, ns, st.Project+"-"+st.Name)
+		if err != nil {
+			continue
+		}
+		svc, env := kube.EnvShownAs(st.Project, e)
+		st.Shown = svc + "/" + env
+		if _, suffix, ok := kube.ServiceEnvRef(st.Project, e); ok && suffix != env {
+			if rest, cut := strings.CutPrefix(st.Summary, "env "+suffix+": "); cut {
+				st.Summary = "env " + env + ": " + rest
+			}
+		}
+	}
 }
 
 const noEarlierValue = "kuso kept no earlier value of this change; put it back from the resource's history ('kuso revision list') if you need to"
