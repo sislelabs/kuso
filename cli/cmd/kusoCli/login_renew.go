@@ -46,7 +46,7 @@ func renewSavedLogin(instance, tok string, now time.Time) string {
 		return tok
 	case http.StatusForbidden:
 		if strings.Contains(string(resp.Body()), "session_max_age") {
-			fmt.Fprintf(os.Stderr, "kuso: your login is too old to renew; it works until %s, run kuso login before then\n", exp.UTC().Format(time.RFC3339))
+			fmt.Fprintf(os.Stderr, "kuso: your login is too old to renew; it works until %s. Log in again before then: kuso login\n", exp.UTC().Format(time.RFC3339))
 			return tok
 		}
 		fmt.Fprintf(os.Stderr, "kuso: could not renew your login, still using it until %s: HTTP %d\n", exp.UTC().Format(time.RFC3339), resp.StatusCode())
