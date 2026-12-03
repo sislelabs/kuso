@@ -41,7 +41,7 @@ func TestSandboxTool(t *testing.T) {
 	}
 
 	text, isErr := call(map[string]any{"project": "shop", "action": "create", "service": "web", "environment": "staging", "repoRef": "HEAD"})
-	if isErr || !strings.Contains(text, "shop-web-sbx-1") || !strings.Contains(text, "withheld: shop-db-conn") {
+	if isErr || !strings.Contains(text, "shop-web-sbx-1") || !strings.Contains(text, "withheld: shop-db-conn") || !strings.Contains(text, "next: list environment=staging") {
 		t.Errorf("create: %s", text)
 	}
 	var body map[string]any

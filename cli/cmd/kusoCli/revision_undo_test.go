@@ -94,3 +94,34 @@ func TestPlanUndoUndoesTheNewestVariableChange(t *testing.T) {
 		t.Fatalf("err=%v; want a refusal naming FOO", err)
 	}
 }
+
+// An env's newer image or domain change doesn't hide its variable change.
+func TestPlanEnvUndoTakesNewestVariableChange(t *testing.T) {
+	vars := rev("vars", "2026-11-09T10:00:00Z", `{"op":"environment.overrides","service":"web","env":"staging","undo":"u1"}`)
+	vars.Undoable = true
+	revs := []revisionRow{
+		rev("older", "2026-11-09T09:00:00Z", `{"op":"environment.overrides","service":"web","env":"staging","undo":"u0"}`),
+		vars,
+		rev("image", "2026-11-09T11:00:00Z", `{"op":"environment.image"}`),
+	}
+	plan, err := planEnvUndo(revs, "staging")
+	if err != nil || plan.change.ID != "vars" || !plan.undoVars {
+		t.Fatalf("plan = %+v, %v; want an undo of vars", plan, err)
+	}
+	if _, err := planEnvUndo(revs[2:], "staging"); err == nil || !strings.Contains(err.Error(), "no variable change on staging") {
+		t.Errorf("only an image change: %v", err)
+	}
+	vars.Undoable = false
+	if _, err := planEnvUndo([]revisionRow{vars}, "staging"); err == nil || !strings.Contains(err.Error(), "no longer has its earlier values") {
+		t.Errorf("unstored change: %v", err)
+	}
+}
+
+func TestUndoReportNamesEnvStepAsShown(t *testing.T) {
+	out := captureStdout(t, func() {
+		printUndoReport(undoReportRow{DryRun: true, Steps: []undoStepRow{{Status: "planned", Kind: "environment", Project: "shop", Name: "box-staging-production", Shown: "box/staging", Summary: "env staging: env set X"}}})
+	})
+	if !strings.Contains(out, "environment shop/box/staging: env staging: env set X") || strings.Contains(out, "production") {
+		t.Errorf("report:\n%s", out)
+	}
+}

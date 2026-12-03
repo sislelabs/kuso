@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -18,6 +19,7 @@ import (
 type undoArgs struct {
 	Project string `json:"project"`
 	Service string `json:"service" jsonschema:"service short name"`
+	Env     string `json:"env,omitempty" jsonschema:"undo the variable change made on this environment alone"`
 	Confirm bool   `json:"confirm,omitempty" jsonschema:"must be true to undo; without it the refusal names the change"`
 }
 
@@ -67,10 +69,19 @@ func (r revision) change() (what string, exact bool) {
 	return what, len(snap.Before) > 0 && string(snap.Before) != "null"
 }
 
+// envVars: a variable change recorded on one environment.
+func (r revision) envVars() bool {
+	var snap struct {
+		Op string `json:"op"`
+	}
+	_ = json.Unmarshal(r.Snapshot, &snap)
+	return snap.Op == "environment.overrides"
+}
+
 func registerUndo(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "Undo config change", effect: overwrite}, &mcp.Tool{
 		Name:        "undo",
-		Description: "Take back a service's newest settings or variable change (port, command, scale, health check, image, domains, addon subscriptions, variables, secrets): the values it replaced are put back, secrets included, and every environment rolls. For a bad build use rollback. Call it without confirm to see which change it would undo. REQUIRES confirm=true.",
+		Description: "Take back a service's newest settings or variable change (port, command, scale, health check, image, domains, addon subscriptions, variables, secrets): the values it replaced are put back, secrets included, and every environment rolls (with env, only that one). For a bad build use rollback. Call it without confirm to see which change it would undo. REQUIRES confirm=true.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args undoArgs) (*mcp.CallToolResult, struct{}, error) {
 		if client.ReadOnly() {
 			return nil, struct{}{}, client.ReadOnlyError("undo")
@@ -78,21 +89,25 @@ func registerUndo(server *mcp.Server, client *kusoclient.Client) {
 		if args.Project == "" || args.Service == "" {
 			return nil, struct{}{}, errors.New("project and service are required")
 		}
+		path, rolls := apiPath("api", "projects", args.Project, "revisions", "service", args.Service), "every environment"
+		if args.Env != "" {
+			path, rolls = path+"?"+url.Values{"env": {args.Env}}.Encode(), args.Env
+		}
 		var revs []revision
-		if err := client.GetJSON(ctx, apiPath("api", "projects", args.Project, "revisions", "service", args.Service), &revs); err != nil {
+		if err := client.GetJSON(ctx, path, &revs); err != nil {
 			return nil, struct{}{}, fmt.Errorf("list changes: %w", err)
 		}
 		slices.SortStableFunc(revs, func(a, b revision) int { return strings.Compare(b.CreatedAt, a.CreatedAt) })
 		for _, r := range revs {
 			what, exact := r.change()
-			if what == "" {
+			if what == "" || args.Env != "" && !r.envVars() {
 				continue
 			}
 			if !exact {
 				return nil, struct{}{}, fmt.Errorf("the newest change (%s, %s) stored no earlier value; set it back by hand or use `kuso revision revert`", what, r.CreatedAt)
 			}
 			if !args.Confirm {
-				return nil, struct{}{}, fmt.Errorf("confirm=true is required: this would undo %s from %s and roll every environment", what, r.CreatedAt)
+				return nil, struct{}{}, fmt.Errorf("confirm=true is required: this would undo %s from %s and roll %s", what, r.CreatedAt, rolls)
 			}
 			if err := client.PostJSON(ctx, apiPath("api", "projects", args.Project, "revisions", r.ID, "revert")+"?mode=undo", nil, nil); err != nil {
 				return nil, struct{}{}, fmt.Errorf("undo: %w", err)

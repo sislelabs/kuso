@@ -246,6 +246,24 @@ func TestMutationsRecordOneRevision(t *testing.T) {
 			},
 			kind: "environment", resource: "web-staging", summary: "env staging: env unset APP_ENV",
 		},
+		{
+			// An env group's copy runs a "production" env CR; it is qa.
+			name: "SetEnvScopedVarOnGroupCopy",
+			run: func(ctx context.Context, s *Service) error {
+				bg := context.Background()
+				clone := &kube.KusoService{ObjectMeta: metav1.ObjectMeta{Name: "alpha-web-qa", Namespace: "kuso", Labels: map[string]string{labelProject: "alpha", labelService: "web-qa"}},
+					Spec: kube.KusoServiceSpec{Project: "alpha"}}
+				if _, err := s.Kube.CreateKusoService(bg, "kuso", clone); err != nil {
+					return err
+				}
+				if _, err := s.Kube.CreateKusoEnvironment(bg, "kuso", groupEnvCR("alpha", "web", "qa", "main")); err != nil {
+					return err
+				}
+				_, err := s.SetEnvScopedVar(ctx, "alpha", "web-qa", "production", "APP_ENV", SetEnvVarRequest{Value: "qa"})
+				return err
+			},
+			kind: "environment", resource: "web-qa-production", summary: "env qa: env set APP_ENV",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

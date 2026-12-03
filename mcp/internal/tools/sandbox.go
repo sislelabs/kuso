@@ -125,7 +125,11 @@ func registerSandbox(server *mcp.Server, client *kusoclient.Client) {
 			if len(sb.Withheld) > 0 {
 				text += "\nwithheld: " + clip(strings.Join(sb.Withheld, ", "), 600)
 			}
-			return textResult(text + "\nnext: list until phase=running, then exec"), struct{}{}, nil
+			next := "\nnext: list until phase=running, then exec"
+			if a.Environment != "" {
+				next = "\nnext: list environment=" + a.Environment + " until phase=running, then exec"
+			}
+			return textResult(text + next), struct{}{}, nil
 		case "exec", "cp":
 			p, err := one()
 			if err != nil {

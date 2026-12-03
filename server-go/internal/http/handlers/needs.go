@@ -722,9 +722,24 @@ func (h *ProjectsHandler) needsFeed(ctx context.Context) ([]needs.Item, error) {
 	if err != nil {
 		return nil, err
 	}
+	// A deleted project's rows never get their closing event.
+	var live map[string]bool
+	if h.Svc != nil {
+		ps, err := h.Svc.List(ctx)
+		if err != nil {
+			return nil, err
+		}
+		live = make(map[string]bool, len(ps))
+		for _, p := range ps {
+			live[p.Name] = true
+		}
+	}
 	var out []needs.Item
 	seen := map[string]bool{}
 	for _, e := range events {
+		if live != nil && e.Project != "" && !live[e.Project] {
+			continue
+		}
 		kind, sev := "", needs.Medium
 		switch {
 		case e.Type == "alert.fired":
@@ -891,14 +906,25 @@ func (h *ProjectsHandler) personalNeeds(ctx context.Context, userID string) []ne
 		if name == "" {
 			name = t.ID
 		}
-		days := int(t.ExpiresAt.Sub(now).Hours() / 24)
 		out = append(out, needs.Item{
 			ID: needs.ID(needs.KindTokenExpiring, t.ID), Kind: needs.KindTokenExpiring, Severity: needs.Medium, Self: userID,
 			Episode: t.ExpiresAt.UTC().Format(time.RFC3339),
-			Title:   fmt.Sprintf("Your API token %q expires in %d days", name, days),
+			Title:   fmt.Sprintf("Your API token %q expires in %s", name, expiresIn(t.ExpiresAt.Sub(now))),
 			Impact:  "Whatever uses it (CI, an agent, a script) stops working when it does.",
 			Fixes:   []needs.Fix{{Label: "Make a new token", CLI: "kuso token create --help", Link: "/settings/tokens"}},
 		})
 	}
 	return out
+}
+
+// expiresIn is d in whole days, or hours under two days: "0 days" for a
+// token with 23 hours left reads as already gone.
+func expiresIn(d time.Duration) string {
+	if h := int(d.Hours()); h < 48 {
+		if h <= 1 {
+			return "an hour"
+		}
+		return fmt.Sprintf("%d hours", h)
+	}
+	return fmt.Sprintf("%d days", int(d.Hours()/24))
 }

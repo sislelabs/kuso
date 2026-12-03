@@ -777,6 +777,28 @@ func (c *Cache) OnSecretChange(fn func(namespace, name string)) (func(), error) 
 	return func() { _ = c.secretInformer.RemoveEventHandler(reg) }, nil
 }
 
+// OnPodChange calls fn with every Pod added or changed. fn gets the shared
+// informer object: read only. The returned func removes the handler. nil
+// cache: a no-op.
+func (c *Cache) OnPodChange(fn func(*corev1.Pod)) (func(), error) {
+	if c == nil || c.podInformer == nil {
+		return func() {}, nil
+	}
+	call := func(obj any) {
+		if p, ok := obj.(*corev1.Pod); ok {
+			fn(p)
+		}
+	}
+	reg, err := c.podInformer.AddEventHandler(cache.ResourceEventHandlerFuncs{
+		AddFunc:    call,
+		UpdateFunc: func(_, obj any) { call(obj) },
+	})
+	if err != nil {
+		return func() {}, err
+	}
+	return func() { _ = c.podInformer.RemoveEventHandler(reg) }, nil
+}
+
 // SecretExists answers from the informer cache. ok is false while it is
 // still syncing: fall back to a live GET.
 func (c *Cache) SecretExists(namespace, name string) (exists, ok bool) {

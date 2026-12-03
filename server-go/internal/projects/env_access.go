@@ -405,6 +405,6 @@ func (s *Service) recordEnvAccessChange(ctx context.Context, rev *revisionScope,
 	if !ok {
 		short, suffix = shortServiceName(project, env.Spec.Service), env.Name
 	}
-	rev.record(ctx, project, "environment", envRevisionName(project, short, suffix), "env "+suffix+": "+what,
+	rev.record(ctx, project, "environment", envRevisionName(project, short, suffix), "env "+envShownName(project, env, suffix)+": "+what,
 		revisionSnapshot{Op: revOpEnvAccess, Informational: true, Service: short, Env: suffix})
 }

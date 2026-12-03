@@ -50,6 +50,7 @@ type undoStepRow struct {
 	Project  string `json:"project"`
 	Kind     string `json:"kind"`
 	Name     string `json:"name"`
+	Shown    string `json:"shown"`
 	Summary  string `json:"summary"`
 	At       string `json:"at"`
 	Covers   int    `json:"covers"`
@@ -216,7 +217,11 @@ func printUndoReport(rep undoReportRow) {
 			if rep.DryRun && s.Status == "planned" {
 				mark = "would undo"
 			}
-			line := fmt.Sprintf("  %-11s %s %s/%s: %s", mark, s.Kind, s.Project, s.Name, s.Summary)
+			name := s.Name
+			if s.Shown != "" {
+				name = s.Shown
+			}
+			line := fmt.Sprintf("  %-11s %s %s/%s: %s", mark, s.Kind, s.Project, name, s.Summary)
 			if s.Reason != "" {
 				line += " (" + s.Reason + ")"
 			}
