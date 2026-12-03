@@ -283,8 +283,11 @@ type AddonBackupStatus struct {
 	// all and can't be given one. Healthy stays true so the rollup doesn't
 	// go red over something no setting can fix, but no surface may call it
 	// ok either.
-	Unsupported bool   `json:"unsupported,omitempty"`
-	Detail      string `json:"detail,omitempty"`
+	Unsupported bool `json:"unsupported,omitempty"`
+	// InBin: the addon is in the recycle bin, which suspends its backups on
+	// purpose; reported, never alerted on.
+	InBin  bool   `json:"inBin,omitempty"`
+	Detail string `json:"detail,omitempty"`
 	// PITR is set when point-in-time recovery is on (ApplyPITR). An
 	// unhealthy archive makes the row unhealthy too.
 	PITR *PITRStatus `json:"pitr,omitempty"`
@@ -380,6 +383,12 @@ func ComputeAddons(ctx context.Context, kc *kube.Client, namespace string) ([]Ad
 			Project:   project,
 			Namespace: ns,
 			Kind:      a.Spec.Kind,
+		}
+		if kube.InBin(a.Annotations) {
+			st.InBin, st.Healthy = true, true
+			st.Detail = "in the recycle bin; its backups are paused until it is restored"
+			out = append(out, st)
+			continue
 		}
 		if a.Spec.UseInstanceAddon != "" {
 			if a.Spec.Backup != nil && a.Spec.Backup.Schedule != "" {

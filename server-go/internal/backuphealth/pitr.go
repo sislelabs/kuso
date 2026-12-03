@@ -55,7 +55,7 @@ func applyPITR(ctx context.Context, kc *kube.Client, check pitrChecker, rows []A
 	var todo []*result
 	for i := range rows {
 		r := &rows[i]
-		if r.Kind != "postgres" {
+		if r.Kind != "postgres" || r.InBin {
 			continue
 		}
 		if byNS[r.Namespace] == nil {
