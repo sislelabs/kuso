@@ -13,6 +13,18 @@ printf %s "$PASSWORD" | kuso login --api https://kuso.<your-domain> -u <user> --
 
 A login lasts as long as the instance's session setting (30 days by default, `kuso instance-config session-settings get`). It renews itself while used: once past half its life, the next CLI command, or the dashboard within the hour, swaps it for a fresh one. Only a login left unused that long expires. Logging out, the user being disabled, or their role or password changing ends a login at once. A login made without a two-factor code stops renewing once two-factor is turned on for that account. After any of these, run `kuso login` again.
 
+## Keeping the CLI and this skill current
+
+At most once a day, a normal `kuso` command starts `kuso self-update --auto` in the background. It installs the newer of the server's version and the latest release (never older, and only a signed release), updates a `kuso-mcp` next to the binary, then reinstalls this skill wherever a copy is older than the CLI: in the dirs `kuso setup agent` set up, and in the current repo's `.claude/`, `.cursor/` and `.agents/skills/kuso`. The next command says what changed on stderr, never under `-o json`. A refreshed skill in a repo is a change to commit.
+
+```bash
+kuso self-update --check            # what would be installed
+kuso self-update                    # update now; --version vX.Y.Z picks one
+kuso self-update --skills-only      # refresh old skill copies now
+```
+
+`KUSO_AUTO_UPDATE=0`, `autoUpdate: false` in `~/.kuso/kuso.yaml`, or `CI=true` turns the background run off; dev builds never update. A binary it can't replace (a read-only dir, Homebrew, Nix) gets a once-a-day note with the command to run. The background run logs to `~/.kuso/self-update.log`.
+
 ## Giving a coding agent kuso
 
 ```bash
