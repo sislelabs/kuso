@@ -110,6 +110,8 @@ var runCmd = &cobra.Command{
 		result := runResult{Name: runName, Environment: where, Phase: phase, Command: command}
 		jsonResult = &result
 		if !runFollow {
+			fmt.Fprintf(os.Stderr, "  it runs in the background; see how it ended with: kuso run list %s %s%s (or pass -f to stream it and wait)\n",
+				project, service, envFlag(runEnvName))
 			return nil
 		}
 		return streamRunUntilDone(project, service, &result)
