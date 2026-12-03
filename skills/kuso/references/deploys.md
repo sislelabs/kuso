@@ -150,7 +150,9 @@ For pull requests, each preview deploy keeps one **deploy report** comment on th
 - **GitLab, Gitea, Forgejo**: no App; use the service's deploy hook
   (`kuso service deploy-hook <p> <svc> --enable`). Add it as the repo webhook
   with push and merge/pull request events, and set the webhook's secret
-  token (GitLab) or secret (Gitea, Forgejo) to the hook URL's last segment.
+  token (GitLab) or secret (Gitea, Forgejo) to the hook's webhook secret
+  (`--secret` prints it; the hook URL's last segment still works for PR
+  events on webhooks set up before webhook secrets, not for branch envs).
   kuso re-reads each request from the host API with the service's stored
   token before building, so the token needs API read access. Fork requests
   get a preview only when the author can push to the repo (GitLab Developer,
@@ -198,8 +200,11 @@ the project's pattern gets its own preview environment.
 - Removed with its data when the branch is deleted or the time to live runs
   out. A push restarts the clock.
 - GitHub App: works from push events. GitLab, Gitea, Forgejo or a plain GitHub
-  repo webhook: the service deploy hook creates them only from a signed
-  delivery (webhook secret set), never from the bare hook URL.
+  repo webhook: the service deploy hook creates and deletes them only from a
+  delivery signed with the hook's webhook secret (`kuso service deploy-hook
+  <p> <svc> --secret`; set it as the webhook's secret). The hook URL, or a
+  signature made with the URL's token, never does. The pushed commit builds
+  only if the clone finds it on the branch.
 - Known gap: a worker that runs another service's image (`fromService`) gets
   no image in a branch env.
 

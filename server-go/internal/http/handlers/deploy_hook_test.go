@@ -19,13 +19,18 @@ import (
 const hookSHA = "46fe4156ba59e4cd0afd264febce9890068f253d"
 
 type fakeHookBuilds struct {
-	token    string
-	branches []string
-	created  []builds.CreateBuildRequest
+	token         string
+	webhookSecret string
+	branches      []string
+	created       []builds.CreateBuildRequest
 }
 
 func (f *fakeHookBuilds) VerifyDeployHook(_ context.Context, _, _, presented string) bool {
 	return f.token != "" && presented == f.token
+}
+
+func (f *fakeHookBuilds) DeployHookWebhookSecret(context.Context, string, string) (string, error) {
+	return f.webhookSecret, nil
 }
 
 func (f *fakeHookBuilds) DeployedBranches(context.Context, string, string) ([]string, error) {

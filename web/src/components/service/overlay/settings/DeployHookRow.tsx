@@ -32,7 +32,7 @@ export function DeployHookRow({ project, service }: { project: string; service: 
     mutationFn: (rotate: boolean) => enableDeployHook(project, service, rotate),
     onSuccess: (next, rotate) => {
       onDone(next);
-      if (rotate) toast.success("Deploy hook rotated. The old URL no longer works.");
+      if (rotate) toast.success("Deploy hook rotated. The old URL and webhook secret no longer work.");
     },
   });
   const disable = useMutation({
@@ -59,7 +59,7 @@ export function DeployHookRow({ project, service }: { project: string; service: 
       label="Deploy hook"
       hint={
         hook.data?.enabled
-          ? "Add this URL as a repository webhook (JSON, push events) or POST to it from CI. Anyone with the URL can start a build. On GitLab, Gitea or Forgejo, also tick merge/pull request events and set the webhook's secret to the last part of the URL to get PR previews."
+          ? "Add this URL as a repository webhook (JSON, push events) or POST to it from CI. Anyone with the URL can start a build. Set the webhook's secret to the webhook secret below: branch environments need it, and on GitLab, Gitea or Forgejo so do PR previews (tick merge/pull request events too)."
           : "A secret URL that starts a build. Use it when the GitHub App doesn't cover this repository."
       }
     >
@@ -83,6 +83,19 @@ export function DeployHookRow({ project, service }: { project: string; service: 
               {copied ? <Check className="h-3.5 w-3.5 text-[var(--success)]" /> : <Copy className="h-3.5 w-3.5" />}
             </button>
           </div>
+          {hook.data.webhookSecret ? (
+            <input
+              readOnly
+              value={hook.data.webhookSecret}
+              aria-label="Webhook secret"
+              onFocus={(e) => e.currentTarget.select()}
+              className="h-8 w-full min-w-0 rounded-sm border bg-input px-3 font-mono text-[12px] text-[var(--text-secondary)] outline-none focus-visible:border-ring"
+            />
+          ) : (
+            <Button type="button" size="xs" variant="outline" disabled={busy} onClick={() => enable.mutate(false)}>
+              Make a webhook secret
+            </Button>
+          )}
           <div className="flex items-center gap-2">
             <Button type="button" size="xs" variant="outline" disabled={busy} onClick={() => enable.mutate(true)}>
               Rotate URL

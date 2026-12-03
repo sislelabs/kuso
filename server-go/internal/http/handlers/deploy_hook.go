@@ -31,6 +31,7 @@ const maxHookBody = 25 << 20
 // hookBuilds is the slice of builds.Service the public trigger needs.
 type hookBuilds interface {
 	VerifyDeployHook(ctx context.Context, project, service, presented string) bool
+	DeployHookWebhookSecret(ctx context.Context, project, service string) (string, error)
 	DeployedBranches(ctx context.Context, project, service string) ([]string, error)
 	CreateWithOutcome(ctx context.Context, project, service string, req builds.CreateBuildRequest) (builds.CreateOutcome, error)
 }
@@ -85,6 +86,10 @@ type deployHookBody struct {
 	// every environment the hook deploys to (project admins, or editors
 	// when production isn't one of them).
 	URL string `json:"url,omitempty"`
+	// WebhookSecret is what to set as the git host's webhook secret, so
+	// its deliveries are signed with something the URL doesn't carry.
+	// Shown to the same callers as URL; needed for branch environments.
+	WebhookSecret string `json:"webhookSecret,omitempty"`
 }
 
 func deployHookURL(r *http.Request, project, service, token string) string {
@@ -106,6 +111,10 @@ func (h *DeployHookHandler) Get(w http.ResponseWriter, r *http.Request) {
 	out := deployHookBody{Enabled: tok != ""}
 	if tok != "" && h.mayHoldURL(ctx, project, service) {
 		out.URL = deployHookURL(r, project, service, tok)
+		if out.WebhookSecret, err = h.Svc.DeployHookWebhookSecret(ctx, project, service); err != nil {
+			h.fail(w, "get deploy hook", err)
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -147,7 +156,12 @@ func (h *DeployHookHandler) Enable(w http.ResponseWriter, r *http.Request) {
 		action = "deployhook.rotate"
 	}
 	h.audit(ctx, action, project, service)
-	writeJSON(w, http.StatusOK, deployHookBody{Enabled: true, URL: deployHookURL(r, project, service, tok)})
+	secret, err := h.Svc.DeployHookWebhookSecret(ctx, project, service)
+	if err != nil {
+		h.fail(w, "enable deploy hook", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, deployHookBody{Enabled: true, URL: deployHookURL(r, project, service, tok), WebhookSecret: secret})
 }
 
 func (h *DeployHookHandler) Disable(w http.ResponseWriter, r *http.Request) {
@@ -187,8 +201,12 @@ func (h *DeployHookHandler) audit(ctx context.Context, action, project, service 
 //   - a GitLab push hook (X-Gitlab-Event): same;
 //   - a GitLab merge request hook, or a Gitea/Forgejo pull request hook:
 //     runs the project's PR previews for the service's repo. These must
-//     also carry the hook token as the webhook's secret token (GitLab)
-//     or signing secret (Gitea, Forgejo);
+//     also carry the hook's webhook secret (or, from before there was one,
+//     the hook token) as the webhook's secret token (GitLab) or signing
+//     secret (Gitea, Forgejo);
+//   - a push to a branch no environment deploys, or a branch delete, runs
+//     the project's branch environments, only when signed with the hook's
+//     webhook secret;
 //   - anything else (curl, CI): builds the default branch, or ?branch= /
 //     ?ref=<40-char sha>; for a runtime=image service, deploys ?tag= to
 //     ?env= (production when left out).
@@ -218,7 +236,7 @@ func (h *DeployHookHandler) Trigger(w http.ResponseWriter, r *http.Request) {
 		branch, sha := push.branch, push.sha
 		if push.deleted {
 			// Nothing builds; a branch env of the branch goes with it.
-			if h.branchPush(w, r, project, service, chi.URLParam(r, "token"), body, push) {
+			if h.branchPush(w, r, project, service, body, push) {
 				return
 			}
 		}
@@ -229,7 +247,7 @@ func (h *DeployHookHandler) Trigger(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if !containsString(deployed, branch) {
-				if h.branchPush(w, r, project, service, chi.URLParam(r, "token"), body, push) {
+				if h.branchPush(w, r, project, service, body, push) {
 					return
 				}
 				skip = fmt.Sprintf("no environment of %s/%s deploys branch %q", project, service, branch)
@@ -298,12 +316,15 @@ func hookPullRequestKind(r *http.Request) (parse func([]byte) (*github.PullReque
 	return nil, nil, false
 }
 
-// hookSecretMatches checks the second factor a request delivery must
-// carry: GitLab's X-Gitlab-Token set to the hook token, or a Gitea/Forgejo
-// HMAC-SHA256 body signature keyed with it.
-func hookSecretMatches(r *http.Request, token string, body []byte) bool {
+// hookSecretMatches checks a delivery's signature: GitLab's X-Gitlab-Token
+// set to secret, or a Gitea/Forgejo/GitHub HMAC-SHA256 body signature
+// keyed with it.
+func hookSecretMatches(r *http.Request, secret string, body []byte) bool {
+	if secret == "" {
+		return false
+	}
 	if r.Header.Get("X-Gitlab-Event") != "" {
-		return subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Gitlab-Token")), []byte(token)) == 1
+		return subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Gitlab-Token")), []byte(secret)) == 1
 	}
 	sig := r.Header.Get("X-Forgejo-Signature")
 	if sig == "" {
@@ -316,7 +337,7 @@ func hookSecretMatches(r *http.Request, token string, body []byte) bool {
 	if err != nil || len(got) == 0 {
 		return false
 	}
-	mac := hmac.New(sha256.New, []byte(token))
+	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write(body)
 	return hmac.Equal(got, mac.Sum(nil))
 }
@@ -331,10 +352,12 @@ func (h *DeployHookHandler) pullRequestHook(w http.ResponseWriter, r *http.Reque
 		writeErr(w, http.StatusBadRequest, "read body: "+err.Error())
 		return
 	}
-	if !hookSecretMatches(r, token, body) {
+	// The hook token is still taken here, as it was before webhook
+	// secrets: the request is re-read from the host before it builds.
+	if !hookSecretMatches(r, h.webhookSecret(r.Context(), project, service), body) && !hookSecretMatches(r, token, body) {
 		// 200, not 401: hosts disable a webhook that keeps failing, and
 		// this one also delivers the pushes that deploy.
-		writeJSON(w, http.StatusOK, map[string]string{"skipped": "pull request events need the webhook's secret token set to the deploy hook token (the last segment of this URL)"})
+		writeJSON(w, http.StatusOK, map[string]string{"skipped": "pull request events need the webhook's secret set to the deploy hook's webhook secret (kuso service deploy-hook <project> <service> --secret)"})
 		return
 	}
 	if h.Previews == nil {
@@ -422,10 +445,11 @@ func parsePushHook(event string, body []byte) (hookPush, string) {
 
 // branchPush hands a push to a branch the service doesn't deploy to the
 // project's branch environments (previews.branchEnvs). The hook URL alone
-// must not create environments, so the delivery has to be signed like a
-// pull request event. Reports whether it answered the request.
-func (h *DeployHookHandler) branchPush(w http.ResponseWriter, r *http.Request, project, service, token string, body []byte, push hookPush) bool {
-	if h.Previews == nil || !hookSecretMatches(r, token, body) {
+// must not create or delete environments, so the delivery has to be signed
+// with the hook's webhook secret, which the URL doesn't carry. Reports
+// whether it answered the request.
+func (h *DeployHookHandler) branchPush(w http.ResponseWriter, r *http.Request, project, service string, body []byte, push hookPush) bool {
+	if h.Previews == nil || !hookSecretMatches(r, h.webhookSecret(r.Context(), project, service), body) {
 		return false
 	}
 	parent := h.BaseCtx
@@ -447,6 +471,17 @@ func (h *DeployHookHandler) branchPush(w http.ResponseWriter, r *http.Request, p
 	h.Logger.Info("deploy hook: branch environment queued", "project", project, "service", service, "branch", push.branch, "deleted", push.deleted)
 	writeJSON(w, http.StatusAccepted, map[string]any{"accepted": "branch environment", "branch": push.branch, "deleted": push.deleted})
 	return true
+}
+
+// webhookSecret is the hook's webhook secret, "" when it has none or the
+// lookup failed (which then refuses what needs it).
+func (h *DeployHookHandler) webhookSecret(ctx context.Context, project, service string) string {
+	s, err := h.Hooks.DeployHookWebhookSecret(ctx, project, service)
+	if err != nil {
+		h.Logger.Warn("deploy hook: read webhook secret", "project", project, "service", service, "err", err)
+		return ""
+	}
+	return s
 }
 
 func containsString(list []string, want string) bool {

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"sort"
 	"testing"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 func TestDeployHook_EnableVerifyRotateDisable(t *testing.T) {
@@ -109,4 +111,48 @@ func TestDeployedBranches_DefaultPlusEnvBranches(t *testing.T) {
 	if len(got) != 2 || got[0] != "develop" || got[1] != "main" {
 		t.Errorf("branches = %v, want [develop main]", got)
 	}
+}
+
+// S9-2: the hook has a webhook secret apart from its token, kept across
+// enables, replaced by a rotate, and added to a hook made before it.
+func TestDeployHook_WebhookSecretIsNotTheToken(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := fakeService(t, seedProject("shop", "main", "https://github.com/acme/api", 0), seedService("shop", "api"))
+	tok, err := s.EnsureDeployHook(ctx, "shop", "api", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sec, err := s.DeployHookWebhookSecret(ctx, "shop", "api")
+	if err != nil || len(sec) < 32 || sec == tok {
+		t.Fatalf("webhook secret %q err %v, want its own secret", sec, err)
+	}
+	if _, err := s.EnsureDeployHook(ctx, "shop", "api", false); err != nil || mustSecret(t, s) != sec {
+		t.Error("enabling again changed the webhook secret")
+	}
+	if _, err := s.EnsureDeployHook(ctx, "shop", "api", true); err != nil || mustSecret(t, s) == sec {
+		t.Errorf("rotate kept the webhook secret (err %v)", err)
+	}
+
+	old, _ := s.Kube.Clientset.CoreV1().Secrets("kuso").Get(ctx, DeployHookSecretName("shop", "api"), metav1.GetOptions{})
+	delete(old.Data, deployHookWebhookSecretKey)
+	if _, err := s.Kube.Clientset.CoreV1().Secrets("kuso").Update(ctx, old, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustSecret(t, s); got != "" {
+		t.Fatalf("old hook has secret %q", got)
+	}
+	again, err := s.EnsureDeployHook(ctx, "shop", "api", false)
+	if err != nil || again != string(old.Data[deployHookTokenKey]) || len(mustSecret(t, s)) < 32 {
+		t.Errorf("enabling an old hook: token kept %v, secret %q, err %v", again == string(old.Data[deployHookTokenKey]), mustSecret(t, s), err)
+	}
+}
+
+func mustSecret(t *testing.T, s *Service) string {
+	t.Helper()
+	v, err := s.DeployHookWebhookSecret(context.Background(), "shop", "api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
 }

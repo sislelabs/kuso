@@ -109,6 +109,9 @@ type branchPush struct {
 	Forge Forge
 	// Project limits the push to one project ("" = every project).
 	Project string
+	// shaOnBranch: the SHA came from a deploy-hook payload, so its build
+	// must find it on Branch (see PullRequestEvent.shaOnBranch).
+	shaOnBranch bool
 }
 
 // branchEnvServices returns the services of proj a push to b gives a branch
@@ -145,17 +148,18 @@ func (d *Dispatcher) deployBranchEnvs(ctx context.Context, proj *kube.KusoProjec
 	}
 	ns := d.nsFor(ctx, proj.Name)
 	ev := &PullRequestEvent{
-		Action:     PRActionSynchronize,
-		Repo:       b.Repo,
-		RepoID:     b.RepoID,
-		Title:      firstLine(b.Message),
-		Author:     b.Pusher,
-		HeadRef:    b.Branch,
-		HeadSHA:    b.SHA,
-		BaseRef:    projectDefaultBranch(proj),
-		Project:    proj.Name,
-		Forge:      b.Forge,
-		branchSlug: d.branchEnvSlug(ctx, ns, proj.Name, b.Branch),
+		Action:      PRActionSynchronize,
+		Repo:        b.Repo,
+		RepoID:      b.RepoID,
+		Title:       firstLine(b.Message),
+		Author:      b.Pusher,
+		HeadRef:     b.Branch,
+		HeadSHA:     b.SHA,
+		BaseRef:     projectDefaultBranch(proj),
+		Project:     proj.Name,
+		Forge:       b.Forge,
+		branchSlug:  d.branchEnvSlug(ctx, ns, proj.Name, b.Branch),
+		shaOnBranch: b.shaOnBranch,
 	}
 	t := targetOf(ev)
 	if err := d.branchEnvRoom(ctx, ns, proj, t); err != nil {
@@ -391,9 +395,11 @@ const hookBranchTimeout = 5 * time.Minute
 
 // DispatchHookBranchPush runs the branch env side of a push the deploy hook
 // of project/service received (GitLab, Gitea, Forgejo, or a GitHub repo
-// webhook). The caller has checked the delivery's signature: the hook URL
-// alone must not create environments. It only touches project; the work is
-// ordered per ref like GitHub deliveries. newForge builds the host client
+// webhook). The caller has checked the delivery's signature against the
+// hook's webhook secret: the hook URL alone must not create or delete
+// environments. The pushed SHA builds only if the clone finds it on the
+// branch. It only touches project; the work is ordered per ref like GitHub
+// deliveries. newForge builds the host client
 // for the commit status; nil = no status.
 func (d *Dispatcher) DispatchHookBranchPush(parent context.Context, project, service, branch, sha, pusher, message string, deleted bool,
 	newForge func(repoURL, token string) (HookForge, error)) error {
@@ -432,7 +438,7 @@ func (d *Dispatcher) DispatchHookBranchPush(parent context.Context, project, ser
 		return fmt.Errorf("%w: branch %s gets no branch environment in %s", ErrHookSkipped, branch, project)
 	}
 	repoID := kube.RepoIdentity(repoURL)
-	b := &branchPush{Repo: repoID, RepoID: repoID, Branch: branch, SHA: sha, Pusher: pusher, Message: message, Project: project}
+	b := &branchPush{Repo: repoID, RepoID: repoID, Branch: branch, SHA: sha, Pusher: pusher, Message: message, Project: project, shaOnBranch: true}
 	run := func() {
 		ctx, cancel := context.WithTimeout(parent, hookBranchTimeout)
 		defer cancel()

@@ -115,7 +115,7 @@ kuso service file list|show|set|rm <project> <service> [path]   # single config/
 kuso service file set <p> <s> /etc/nginx/nginx.conf --from-file ./nginx.conf   # project admin; redeploys
 kuso service file set <p> <s> /etc/gcp/sa.json --secret GCP_SA   # a secret set with `kuso secret set`; per-env values follow
 kuso project service placement show|set|clear <project> <service> [--label k=v]... [--node n]...
-kuso project service deploy-hook <project> <service>   # show URL; --enable / --rotate / --disable
+kuso project service deploy-hook <project> <service>   # show URL; --enable / --rotate / --disable; --secret prints the webhook secret
 
 # Prebuilt images, staging first (runtime=image; a deploy-level or env-limited token is enough)
 kuso deploy image <project> <service> --env staging --tag v2 --wait   # only staging; digest pinned; hook runs first

@@ -323,3 +323,35 @@ func TestBranchPush_LegacyEnvKeepsItsBranch(t *testing.T) {
 		t.Errorf("deleting agent/fix-login removed %v, want its legacy env", deleted)
 	}
 }
+
+// S9-2: a deploy-hook payload's SHA isn't the App's word, so the branch
+// env build must find it on the branch at clone time; an App push isn't
+// marked.
+func TestDispatchHookBranchPush_BuildChecksTheSHAIsOnTheBranch(t *testing.T) {
+	t.Parallel()
+	d := newDispatcher(t, branchProj("agent/*", 0), seedSvc("alpha", "api"), prodEnvWithSecret())
+	d.PreviewDB = &branchDB{}
+	seedSecret(t, d, "alpha-api-staging-secrets", map[string]string{"SITE": "x"})
+	ctx := context.Background()
+	const sha = "5f3c2d1e0b9a8f7e6d5c4b3a2918070605040302"
+	if err := d.DispatchHookBranchPush(ctx, "alpha", "api", "agent/fix-login", sha, "dev", "msg", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	d.serial.submit("push:"+strings.ToLower(kube.RepoIdentity("https://github.com/example/alpha"))+"@refs/heads/agent/fix-login", func() { close(done) })
+	<-done
+	bs, _ := d.Builds.List(ctx, "alpha", "api")
+	if len(bs) != 1 || bs[0].Spec.Ref != sha || bs[0].Annotations[builds.AnnRefOnBranch] == "" {
+		t.Fatalf("want one build of %s checked against its branch, got %+v", sha, bs)
+	}
+
+	app := newDispatcher(t, branchProj("agent/*", 0), seedSvc("alpha", "api"), prodEnvWithSecret())
+	app.PreviewDB = &branchDB{}
+	seedSecret(t, app, "alpha-api-staging-secrets", map[string]string{"SITE": "x"})
+	if err := app.Dispatch(ctx, "push", readPayload(t, "push_agent_branch.json")); err != nil {
+		t.Fatal(err)
+	}
+	if bs, _ := app.Builds.List(ctx, "alpha", "api"); len(bs) != 1 || bs[0].Annotations[builds.AnnRefOnBranch] != "" {
+		t.Errorf("App push build marked: %+v", bs)
+	}
+}

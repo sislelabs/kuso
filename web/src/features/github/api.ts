@@ -176,6 +176,7 @@ export async function inspectRepo(body: {
 export interface DeployHook {
   enabled: boolean;
   url?: string;
+  webhookSecret?: string;
 }
 
 function deployHookPath(project: string, service: string): string {

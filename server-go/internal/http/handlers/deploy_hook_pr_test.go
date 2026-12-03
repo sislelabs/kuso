@@ -58,7 +58,7 @@ func readPayload(t *testing.T, name string) string {
 }
 
 func TestDeployHook_GitLabMergeRequestNeedsTheSecretToken(t *testing.T) {
-	f := &fakeHookBuilds{token: "tok", branches: []string{"main"}}
+	f := &fakeHookBuilds{token: "tok", webhookSecret: "whsec", branches: []string{"main"}}
 	p := &fakeHookPreviews{}
 	h := prHookServer(f, p)
 	body := readPayload(t, "gitlab_mr_open.json")
@@ -74,16 +74,19 @@ func TestDeployHook_GitLabMergeRequestNeedsTheSecretToken(t *testing.T) {
 	}
 	for _, secret := range []string{"", "wrong"} {
 		rec := send(secret)
-		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "secret token") {
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "webhook secret") {
 			t.Errorf("secret %q: %d %s", secret, rec.Code, rec.Body)
 		}
 	}
 	if len(p.got) != 0 {
 		t.Fatalf("dispatched without the secret token: %d", len(p.got))
 	}
-	rec := send("tok")
-	if rec.Code != http.StatusAccepted || len(p.got) != 1 || p.got[0].Action != github.PRActionOpened || p.got[0].Number != 1 {
-		t.Fatalf("%d %s, dispatched %+v", rec.Code, rec.Body, p.got)
+	// The hook token still works here, from before webhook secrets.
+	for i, secret := range []string{"whsec", "tok"} {
+		rec := send(secret)
+		if rec.Code != http.StatusAccepted || len(p.got) != i+1 || p.got[i].Action != github.PRActionOpened || p.got[i].Number != 1 {
+			t.Fatalf("secret %q: %d %s, dispatched %+v", secret, rec.Code, rec.Body, p.got)
+		}
 	}
 	if len(f.created) != 0 {
 		t.Errorf("a merge request event started a push build: %+v", f.created)
