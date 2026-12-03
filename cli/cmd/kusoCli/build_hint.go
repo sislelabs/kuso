@@ -98,10 +98,15 @@ updates, nodes) and the one thing to do next.`,
 				if outputFormat == "json" {
 					return jsonOut(map[string]any{"status": "rollout_failing", "rollouts": bad, "fixBrief": brief})
 				}
+				var rows []buildRow
+				_ = json.Unmarshal(resp.Body(), &rows)
 				for _, r := range bad {
-					look, back := failingRolloutHints(project, service, r.Environment, r.runtime)
-					fmt.Printf("the last build deployed, but %s (%s) does not serve it. %s: %s\n  why its pods fail: %s\n  roll back:         %s\n",
-						service, r.Environment, r.State, r.Reason, look, back)
+					_, prevErr := previousBuild(rows, defaultEnv(r.Environment))
+					look, back := failingRolloutHints(project, service, r.Environment, r.runtime, prevErr == nil)
+					fmt.Printf("the last build deployed, but %s (%s) does not serve it. %s: %s\n  why its pods fail: %s\n", service, r.Environment, r.State, r.Reason, look)
+					if back != "" {
+						fmt.Printf("  roll back:         %s\n", back)
+					}
 				}
 				printFixBrief(brief)
 				return nil

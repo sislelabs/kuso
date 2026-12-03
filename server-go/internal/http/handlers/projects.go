@@ -2361,7 +2361,9 @@ func (h *ProjectsHandler) imageChecker() *imagecheck.Checker {
 }
 
 // CrashReport is GET /api/projects/{project}/services/{service}/crash.
-// {"crash": null} when no container of the env has died.
+// {"crash": null} when no container of the env has died; "waiting" names
+// a container that cannot start (image pull, config error) with the
+// kubelet's full message.
 func (h *ProjectsHandler) CrashReport(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := projectCtx(r)
 	defer cancel()
@@ -2373,12 +2375,16 @@ func (h *ProjectsHandler) CrashReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	podSvc, podEnv := envGroupTarget(ctx, h.Kube, h.Namespace, project, chi.URLParam(r, "service"), r.URL.Query().Get("env"))
-	out, err := h.Svc.CrashReport(ctx, project, podSvc, podEnv)
+	out, waiting, err := h.Svc.CrashReport(ctx, project, podSvc, podEnv)
 	if err != nil {
 		h.fail(w, "crash report", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"crash": out})
+	resp := map[string]any{"crash": out}
+	if waiting != nil {
+		resp["waiting"] = waiting
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (h *ProjectsHandler) ListPods(w http.ResponseWriter, r *http.Request) {

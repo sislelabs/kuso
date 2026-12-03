@@ -38,7 +38,8 @@ func TestBuildWhyExplainsAFailingRollout(t *testing.T) {
 func TestBuildWhyHintsNameTheEnvironment(t *testing.T) {
 	staging := `[{"metadata":{"name":"p-web-staging","labels":{"kuso.sislelabs.com/env":"staging"}},"spec":{"service":"p-web","kind":"staging"},"status":{"state":"rollout_failing","stateDetail":"exit code 1"}},` +
 		`{"metadata":{"name":"p-web-production","labels":{"kuso.sislelabs.com/env":"production"}},"spec":{"service":"p-web","kind":"production"},"status":{"state":"running"}}]`
-	scriptedServer(t, []scriptedResp{{200, `[{"id":"b1","status":"succeeded"}]`}, {200, staging}})
+	builds := `[{"id":"b2","status":"succeeded","branch":"main","imageTag":"t2","liveEnvs":["staging"]},{"id":"b1","status":"succeeded","branch":"main","imageTag":"t1"}]`
+	scriptedServer(t, []scriptedResp{{200, builds}, {200, staging}})
 	out := captureStdout(t, func() {
 		if _, err := runRoot(t, "build", "why", "p", "web"); err != nil {
 			t.Fatal(err)
@@ -51,14 +52,25 @@ func TestBuildWhyHintsNameTheEnvironment(t *testing.T) {
 	}
 	for _, rt := range []string{"", "image", "dockerfile"} {
 		for _, group := range []string{"staging", "preview-pr-7"} {
-			look, back := failingRolloutHints("p", "web", group, rt)
+			look, back := failingRolloutHints("p", "web", group, rt, true)
 			if !strings.HasSuffix(look, "--env "+group) || !strings.Contains(back, "--env "+group) {
 				t.Errorf("%s/%s: %q, %q", rt, group, look, back)
 			}
 		}
 	}
-	if _, back := failingRolloutHints("p", "web", "production", "image"); back != "kuso rollout revert p web" {
+	if _, back := failingRolloutHints("p", "web", "production", "image", false); back != "kuso rollout revert p web" {
 		t.Errorf("image service: %q", back)
+	}
+
+	// A first deploy has no earlier build: --previous would only fail.
+	scriptedServer(t, []scriptedResp{{200, `[{"id":"b1","status":"succeeded","branch":"main","imageTag":"t1","liveEnvs":["staging"]}]`}, {200, staging}})
+	out = captureStdout(t, func() {
+		if _, err := runRoot(t, "build", "why", "p", "web"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if strings.Contains(out, "--previous") || !strings.Contains(out, "kuso service crash p web --env staging") {
+		t.Errorf("first deploy hints:\n%s", out)
 	}
 }
 

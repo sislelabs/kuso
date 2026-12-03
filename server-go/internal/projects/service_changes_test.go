@@ -39,7 +39,7 @@ func stagedFixture(t *testing.T) *Service {
 	// Steady state: the managed Secret is already mounted (heal sweep /
 	// first write), so attaching it is a no-op during the batch.
 	ns := "kuso"
-	if err := s.upsertManagedSecretKey(context.Background(), ns, "alpha", "web", "SEED", "x"); err != nil {
+	if err := s.upsertManagedSecretKey(context.Background(), ns, "alpha", "web", "SEED", "x", false); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.attachServiceSecretToEnvs(context.Background(), ns, "alpha", "web"); err != nil {

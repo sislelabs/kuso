@@ -1,6 +1,7 @@
 package kusoCli
 
 import (
+	"strings"
 	"testing"
 
 	"kuso/pkg/kusoApi"
@@ -53,5 +54,20 @@ func TestHealthcheckPatchKeepsUnchangedFields(t *testing.T) {
 	cur.Spec.Healthcheck = nil
 	if _, err := healthcheckPatch(changedSet("healthcheck-period"), current); err == nil {
 		t.Fatal("tuning a missing health check without --healthcheck-path should fail")
+	}
+}
+
+// An image that cannot be pulled never dies, so the crash view must show
+// the kubelet's whole message rather than "no container has died".
+func TestServiceCrashShowsStuckContainer(t *testing.T) {
+	const msg = `Failed to pull image "r/x:bad": failed to resolve reference "r/x:bad": r/x:bad: not found`
+	scriptedServer(t, []scriptedResp{{200, `{"crash":null,"waiting":{"pod":"web-1","container":"app","reason":"ImagePullBackOff","message":"` + strings.ReplaceAll(msg, `"`, `\"`) + `"}}`}})
+	out := captureStdout(t, func() {
+		if _, err := runRoot(t, "service", "crash", "shop", "web"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if !strings.Contains(out, msg) || !strings.Contains(out, "ImagePullBackOff") || strings.Contains(out, "has died") {
+		t.Errorf("got:\n%s", out)
 	}
 }

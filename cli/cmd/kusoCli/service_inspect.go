@@ -10,6 +10,7 @@
 package kusoCli
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -62,10 +63,12 @@ func newServiceCrashCmd() *cobra.Command {
 	var env, output string
 	c := &cobra.Command{
 		Use:   "crash <project> <service>",
-		Short: "Show why a service's container last died: exit, log tail and diagnosis",
+		Short: "Show why a service's container last died or cannot start: exit, log tail and diagnosis",
 		Long: `Show the last time one of the env's containers died: exit reason and
 code, what it printed before dying, and kuso's reading of that output (the
-same diagnosis the dashboard shows on a crash-looping service).`,
+same diagnosis the dashboard shows on a crash-looping service). A container
+that cannot start at all (image pull failure, config error) is reported
+with the kubelet's full message.`,
 		Example: `  kuso service crash shop api
   kuso service crash shop api --env staging -o json`,
 		Args: cobra.ExactArgs(2),
@@ -81,7 +84,13 @@ same diagnosis the dashboard shows on a crash-looping service).`,
 				return fmt.Errorf("crash report: %w", err)
 			}
 			var out struct {
-				Crash *crashReport `json:"crash"`
+				Crash   *crashReport `json:"crash"`
+				Waiting *struct {
+					Pod       string `json:"pod"`
+					Container string `json:"container"`
+					Reason    string `json:"reason"`
+					Message   string `json:"message"`
+				} `json:"waiting,omitempty"`
 			}
 			if err := json.Unmarshal(resp.Body(), &out); err != nil {
 				return fmt.Errorf("decode response: %w", err)
@@ -89,8 +98,16 @@ same diagnosis the dashboard shows on a crash-looping service).`,
 			if output == "json" {
 				return jsonOut(out)
 			}
+			if w := out.Waiting; w != nil {
+				fmt.Printf("%s/%s cannot start (%s):\n  %s\n", w.Pod, w.Container, w.Reason, cmp.Or(w.Message, "no message from the kubelet"))
+				if out.Crash != nil {
+					fmt.Println()
+				}
+			}
 			if out.Crash == nil {
-				fmt.Printf("no container of %s/%s has died\n", args[0], args[1])
+				if out.Waiting == nil {
+					fmt.Printf("no container of %s/%s has died\n", args[0], args[1])
+				}
 				return nil
 			}
 			fmt.Print(renderCrash(out.Crash))

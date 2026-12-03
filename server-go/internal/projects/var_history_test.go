@@ -160,7 +160,7 @@ func TestVarUndoRefusesWhatItCannotRestoreExactly(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Written behind the history's back (kuso secret set).
-	if err := s.upsertManagedSecretKey(ctx, "kuso", "alpha", "web", "FOO", "elsewhere"); err != nil {
+	if err := s.upsertManagedSecretKey(ctx, "kuso", "alpha", "web", "FOO", "elsewhere", false); err != nil {
 		t.Fatal(err)
 	}
 	if err := undoFrom(t, s, "", *revs, 0); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "FOO") || strings.Contains(err.Error(), "elsewhere") {

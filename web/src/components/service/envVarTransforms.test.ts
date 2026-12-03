@@ -149,6 +149,7 @@ describe("round-trip losslessness", () => {
     expect(row.secretBacked).toBe(true);
     expect(row.fromSecret).toBe(false);
     expect(row.value).toBe("");
+    expect(displayRow({ name: "GREETING", source: "managed-secret", plain: true } as KusoEnvVar).plain).toBe(true);
   });
 
   it("resolved service URL literal reverses to ${{ svc.URL }}", () => {

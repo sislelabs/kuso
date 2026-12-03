@@ -76,3 +76,23 @@ func TestPickCrash(t *testing.T) {
 		t.Fatalf("job pod: got %+v, want nil", got)
 	}
 }
+
+func TestPickWaiting(t *testing.T) {
+	t.Parallel()
+	const msg = `Failed to pull image "registry/x:bad": failed to resolve reference "registry/x:bad": not found`
+	pulling := crashPod("cur", "new", corev1.ContainerStatus{Name: "app", State: corev1.ContainerState{
+		Waiting: &corev1.ContainerStateWaiting{Reason: "ImagePullBackOff", Message: msg},
+	}})
+	got := pickWaiting([]corev1.Pod{pulling}, "new")
+	if got == nil || got.Reason != "ImagePullBackOff" || got.Message != msg || got.Pod != "cur" || got.Container != "app" {
+		t.Fatalf("got %+v, want the full pull message", got)
+	}
+
+	// An old ReplicaSet's pod and a plain crash loop are not "stuck".
+	if got := pickWaiting([]corev1.Pod{crashPod("old", "prev", pulling.Status.ContainerStatuses[0])}, "new"); got != nil {
+		t.Fatalf("old pod: got %+v, want nil", got)
+	}
+	if got := pickWaiting([]corev1.Pod{crashPod("loop", "new", lastExit(1, "Error", time.Now(), 2))}, "new"); got != nil {
+		t.Fatalf("crash loop: got %+v, want nil", got)
+	}
+}

@@ -226,8 +226,12 @@ func TestEnvLimitedTokenProposes(t *testing.T) {
 	agent, admin := g.session(t, "editor", scope(auth.AccessFull)), g.session(t, "padmin", nil)
 	g.writes()
 
-	if w := call(g.r, agent, http.MethodPost, "/api/projects/alpha/services/web/stop", ""); w.Code != http.StatusForbidden {
+	// Both refusals say the change can be proposed instead.
+	if w := call(g.r, agent, http.MethodPost, "/api/projects/alpha/services/web/stop", ""); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "--propose") {
 		t.Fatalf("stop without propose: %d %s", w.Code, w.Body)
+	}
+	if w := call(g.r, agent, http.MethodPatch, "/api/projects/alpha/services/web", `{"port":9090}`); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "change_requests action=propose") {
+		t.Fatalf("patch without propose: %d %s", w.Code, w.Body)
 	}
 	stop := propose(t, g, agent, http.MethodPost, "/api/projects/alpha/services/web/stop?propose=1&proposeReason=r", "")
 	if stop.RequestedBy != "editor" || stop.Reason != "r" || stop.Query != "" {
@@ -239,7 +243,7 @@ func TestEnvLimitedTokenProposes(t *testing.T) {
 		"viewer's token":  g.session(t, "viewer", scope(auth.AccessFull)),
 		"read-only token": g.session(t, "editor", scope(auth.AccessRead)),
 	} {
-		if w := call(g.r, tok, http.MethodPatch, "/api/projects/alpha/services/web?propose=1", `{"port":9292}`); w.Code != http.StatusForbidden {
+		if w := call(g.r, tok, http.MethodPatch, "/api/projects/alpha/services/web?propose=1", `{"port":9292}`); w.Code != http.StatusForbidden || strings.Contains(w.Body.String(), "propose it") {
 			t.Errorf("%s: %d %s, want a plain refusal", name, w.Code, w.Body)
 		}
 	}
