@@ -600,7 +600,10 @@ var (
 // RenewSelfToken swaps the scoped API token the caller authenticates with
 // for a fresh one: same owner, scope, name and lifetime, measured from now.
 // A token nobody presents still expires, and revoking the new one kills the
-// old one too.
+// old one too. Renewing again with the old token while it still works
+// answers the same new token, so a client that lost the first answer
+// isn't locked out once the overlap ends: it is signed again from the
+// stored id and times, and no token is ever stored.
 func (h *AdminHandler) RenewSelfToken(w http.ResponseWriter, r *http.Request) {
 	claims, ok := auth.ClaimsFromContext(r.Context())
 	if !ok {
@@ -626,7 +629,10 @@ func (h *AdminHandler) RenewSelfToken(w http.ResponseWriter, r *http.Request) {
 	}
 	const maxTokenTTL = 365 * 24 * time.Hour
 	lifetime := min(oldExp.Sub(issued), maxTokenTTL)
-	expiresAt := time.Now().UTC().Add(lifetime)
+	// Whole seconds, as the JWT carries them, so the answer can be signed
+	// again byte for byte.
+	issuedAt := time.Now().UTC().Truncate(time.Second)
+	expiresAt := issuedAt.Add(lifetime).Truncate(time.Second)
 
 	ctx, cancel := adminCtx(r)
 	defer cancel()
@@ -640,24 +646,43 @@ func (h *AdminHandler) RenewSelfToken(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, "token id", err)
 		return
 	}
-	jwt, err := h.Issuer.SignWithExpiry(auth.Claims{
-		UserID:           claims.UserID,
-		Username:         claims.Username,
-		Role:             claims.Role,
-		UserGroups:       claims.UserGroups,
-		Strategy:         "token",
-		Scope:            claims.Scope,
-		RegisteredClaims: jwtlib.RegisteredClaims{ID: id},
-	}, expiresAt)
+	successor := func(id string, issuedAt, expiresAt time.Time) (string, error) {
+		return h.Issuer.SignIssuedAt(auth.Claims{
+			UserID:           claims.UserID,
+			Username:         claims.Username,
+			Role:             claims.Role,
+			UserGroups:       claims.UserGroups,
+			Strategy:         "token",
+			Scope:            claims.Scope,
+			RegisteredClaims: jwtlib.RegisteredClaims{ID: id},
+		}, issuedAt, expiresAt)
+	}
+	jwt, err := successor(id, issuedAt, expiresAt)
 	if err != nil {
 		h.fail(w, "sign token", err)
 		return
 	}
-	next := &db.Token{ID: id, ExpiresAt: expiresAt, Scope: scopeCol}
+	next := &db.Token{ID: id, ExpiresAt: expiresAt, CreatedAt: issuedAt, Scope: scopeCol}
 	if err := h.DB.RenewToken(ctx, claims.ID, claims.UserID, oldExp, renewOverlap, next); err != nil {
 		switch {
 		case errors.Is(err, db.ErrTokenRenewed):
-			writeErr(w, http.StatusConflict, "this token was already renewed; use the new one")
+			prev, perr := h.DB.RenewedSuccessor(ctx, claims.ID, claims.UserID)
+			if perr != nil {
+				writeErr(w, http.StatusConflict, "this token was already renewed; use the new one")
+				return
+			}
+			again, serr := successor(prev.ID, prev.CreatedAt, prev.ExpiresAt)
+			if serr != nil {
+				h.fail(w, "sign token", serr)
+				return
+			}
+			writeJSON(w, http.StatusOK, createTokenResponse{
+				ID:             prev.ID,
+				Name:           nullStr(prev.Name),
+				Token:          again,
+				ExpiresAt:      prev.ExpiresAt.Format(time.RFC3339),
+				tokenScopeView: viewTokenScope(claims.Scope),
+			})
 		case errors.Is(err, db.ErrNotFound):
 			writeErr(w, http.StatusUnauthorized, "unauthorized: token is no longer accepted")
 		default:

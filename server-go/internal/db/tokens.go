@@ -198,13 +198,43 @@ WHERE "reason" = $1 AND "revokedAt" > now()`, renewedReason(jti)); err != nil {
 	return nil
 }
 
+// RenewedSuccessor is the live token oldID of userID was renewed into,
+// while oldID still works beside it. ErrNotFound otherwise.
+func (d *DB) RenewedSuccessor(ctx context.Context, oldID, userID string) (*Token, error) {
+	var reason string
+	err := d.QueryRowContext(ctx, `SELECT "reason" FROM "RevokedToken" WHERE "jti" = $1 AND "userId" = $2 AND "revokedAt" > now()`,
+		oldID, userID).Scan(&reason)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("db: renewed successor: %w", err)
+	}
+	id, ok := strings.CutPrefix(reason, renewedReason(""))
+	if !ok || id == "" {
+		return nil, ErrNotFound
+	}
+	t := Token{ID: id}
+	var exp, created prismaTime
+	err = d.QueryRowContext(ctx, `SELECT name, "expiresAt", "createdAt" FROM "Token" WHERE id = $1 AND "userId" = $2 AND "isActive"`,
+		id, userID).Scan(&t.Name, &exp, &created)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("db: renewed successor: %w", err)
+	}
+	t.UserID, t.IsActive, t.ExpiresAt, t.CreatedAt = userID, true, exp.Time, created.Time
+	return &t, nil
+}
+
 // ErrTokenRenewed is a renew of a token that was already renewed.
 var ErrTokenRenewed = errors.New("db: token was already renewed")
 
 func renewedReason(newID string) string { return "renewed:" + newID }
 
 // RenewToken replaces the token oldID of userID with next, which takes the
-// old one's name, in one
+// old one's name and, when set, keeps next.CreatedAt, in one
 // transaction: the old row goes and its jti is revoked from now+overlap,
 // so a process that read it just before the renew keeps working that
 // long. Deleting next revokes it at once (deleteAndRevokeToken). oldExp is
@@ -232,6 +262,9 @@ func (d *DB) RenewToken(ctx context.Context, oldID, userID string, oldExp time.T
 		return ErrNotFound
 	}
 	now := prismaNow()
+	if !next.CreatedAt.IsZero() {
+		now = prismaAt(next.CreatedAt)
+	}
 	if _, err := tx.ExecContext(ctx, `
 INSERT INTO "Token" (id, name, "userId", "expiresAt", "isActive", role, groups, "createdAt", "updatedAt", scope)
 VALUES ($1, $2, $3, $4, true, '', '', $5, $5, $6)`,
