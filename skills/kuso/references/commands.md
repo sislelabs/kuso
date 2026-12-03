@@ -348,7 +348,7 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 ### db
 
 - `kuso db`: Connect to an addon database from your local environment
-- `kuso db columns <project> <addon> --table <table> [--schema <schema>]`: Show a table's columns, types, and primary key
+- `kuso db columns <project> <addon> <table> [--schema <schema>]`: Show a table's columns, types, and primary key
 - `kuso db connect <project> <addon>`: Open a tunnel and print (or exec) a localhost connection string
 - `kuso db databases <project> <addon>`: List the logical databases on a postgres addon's server
 - `kuso db port-forward <project> <addon>`: Open a local TCP listener tunnelled to an addon pod
@@ -356,7 +356,7 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 - `kuso db row delete <project> <addon>`: Delete one row, addressed by its full primary key
 - `kuso db row insert <project> <addon>`: Insert one row into a table
 - `kuso db row update <project> <addon>`: Update one row, addressed by its full primary key
-- `kuso db rows <project> <addon> --table <table> [--schema <schema>] [--limit N]`: Page rows from a single table
+- `kuso db rows <project> <addon> <table> [--schema <schema>] [--limit N]`: Page rows from a single table
 - `kuso db sql <project> <addon> <query> [--limit N]`: Run a read-only SELECT against an addon database
 - `kuso db tables <project> <addon>`: List the addon database's user tables
 
@@ -396,7 +396,7 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 - `kuso env`: Manage plain environment variables on a service
 - `kuso env detected <project> <service>`: List env-var names kuso detected as referenced by a service
 - `kuso env example <project> <service>`: List the variables in the service repo's .env.example
-- `kuso env list <project> <service>`: List a service's env vars, managed secrets, and addon/shared refs
+- `kuso env list <project> [service]`: List a service's env vars, managed secrets, and addon/shared refs
 - `kuso env pull <project> <service>`: Write one environment's values to a local env file
 - `kuso env set <project> <service> KEY=VALUE [KEY=VALUE ...]`: Set or replace plain env vars on a service
 - `kuso env share <project> <service> KEY [KEY ...]`: Subscribe a service to keys from project/instance shared secrets
@@ -668,7 +668,7 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 - `kuso project addon connect-instance <project> <name>`: Provision a per-project database on an instance-shared server (admin must register the server via instance secrets first)
 - `kuso project addon delete <project> <name>`: Delete an addon (its data volume and credentials are kept unless --purge-data)
 - `kuso project addon events <project> <name>`: List recent kube events for an addon's pods, workload and volume
-- `kuso project addon list <project> <service>`: List which addons a service is subscribed to (and which it could be)
+- `kuso project addon list <project> [service]`: List a project's addons, or which ones a service is subscribed to
 - `kuso project addon logs <project> <name>`: Show an addon's recent log lines, including the run before a restart
 - `kuso project addon placement`: Pin an addon to specific nodes (editor)
 - `kuso project addon placement clear <project> <addon>`: Remove an addon's node placement (schedules anywhere)
@@ -853,7 +853,7 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 ### run
 
 - `kuso run <project> <service> -- <command…>`: Run a one-shot task in a service's image (migrations, seeds, scripts)
-- `kuso run cancel <project> <run>`: Cancel an in-flight run
+- `kuso run cancel <project> [service] <run>`: Cancel an in-flight run
 - `kuso run delete <project> <run>`: Delete a run (record + pod)
 - `kuso run list <project> <service>`: List a service's runs, newest first
 
