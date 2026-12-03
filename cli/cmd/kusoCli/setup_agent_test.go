@@ -16,7 +16,7 @@ func TestSetupAgent(t *testing.T) {
 	repo := t.TempDir()
 	exp := time.Now().Add(30 * 24 * time.Hour).UTC().Format(time.RFC3339)
 	token := func(id, env string) string {
-		return `{"id":"` + id + `","name":"agent:claude-code:shop","token":"jwt.` + id + `","expiresAt":"` + exp + `","access":"full","projects":["shop"],"environments":["` + env + `"]}`
+		return `{"id":"` + id + `","name":"agent:claude-code:shop","token":"jwt.` + id + `","expiresAt":"` + exp + `","access":"full","projects":["shop"],"environments":["` + env + `"],"readProduction":` + map[bool]string{true: "true", false: "false"}[env == "non-production"] + `}`
 	}
 	p := newParityServer(t, map[string]string{
 		"POST /api/tokens/my":                       token("t1", "non-production"),
@@ -37,11 +37,11 @@ func TestSetupAgent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("setup: %v\n%s", err, out)
 	}
-	if strings.Contains(out, "jwt.t1") || !strings.Contains(out, "full access to shop in non-production") {
+	if strings.Contains(out, "jwt.t1") || !strings.Contains(out, "full access to shop in non-production, reading production") || !strings.Contains(out, "read production too") {
 		t.Fatalf("output:\n%s", out)
 	}
 	body := p.find(t, "POST", "/api/tokens/my").Body
-	if body["access"] != "full" || body["name"] != "agent:claude-code:shop" || p.find(t, "POST", "/api/tokens/my").Auth != "Bearer test-token" {
+	if body["access"] != "full" || body["readProduction"] != true || body["name"] != "agent:claude-code:shop" || p.find(t, "POST", "/api/tokens/my").Auth != "Bearer test-token" {
 		t.Fatalf("token request: %v", body)
 	}
 	var cfg struct {

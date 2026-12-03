@@ -34,16 +34,17 @@ var tokenCmd = &cobra.Command{
 }
 
 var (
-	tokenCreateName    string
-	tokenCreateExpires string
-	tokenCreateUser    string
-	tokenCreateAccess  string
-	tokenCreateProject []string
-	tokenCreateEnv     []string
-	tokenCreateData    bool
-	tokenRevokeYes     bool
-	tokenRevokeAny     bool
-	tokenListAll       bool
+	tokenCreateName     string
+	tokenCreateExpires  string
+	tokenCreateUser     string
+	tokenCreateAccess   string
+	tokenCreateProject  []string
+	tokenCreateEnv      []string
+	tokenCreateData     bool
+	tokenCreateReadProd bool
+	tokenRevokeYes      bool
+	tokenRevokeAny      bool
+	tokenListAll        bool
 )
 
 var tokenCreateCmd = &cobra.Command{
@@ -102,13 +103,17 @@ deploys.`,
 		if tokenCreateData && tokenCreateAccess != "read" {
 			return fmt.Errorf("--data needs --access read")
 		}
+		if tokenCreateReadProd && len(tokenCreateEnv) == 0 {
+			return fmt.Errorf("--read-production needs --env: a token not limited to environments already reaches production")
+		}
 		req := kusoApi.CreateTokenRequest{
 			Name:      tokenCreateName,
 			ExpiresAt: exp.Format(time.RFC3339),
 			Projects:  tokenCreateProject,
 
-			Environments: tokenCreateEnv,
-			Data:         tokenCreateData,
+			Environments:   tokenCreateEnv,
+			Data:           tokenCreateData,
+			ReadProduction: tokenCreateReadProd,
 		}
 		if tokenCreateAccess != "full" || len(tokenCreateProject) > 0 || len(tokenCreateEnv) > 0 {
 			req.Access = tokenCreateAccess
@@ -129,8 +134,9 @@ deploys.`,
 			Access    string   `json:"access"`
 			Projects  []string `json:"projects"`
 
-			Environments []string `json:"environments"`
-			Data         bool     `json:"data"`
+			Environments   []string `json:"environments"`
+			Data           bool     `json:"data"`
+			ReadProduction bool     `json:"readProduction"`
 		}
 		// The token is shown exactly once — a swallowed decode error
 		// here would print an empty token and lose it forever.
@@ -142,10 +148,13 @@ deploys.`,
 		if req.Access != "" && (data.Access != req.Access || !sameSet(data.Projects, req.Projects) || !sameSet(data.Environments, req.Environments)) {
 			return fmt.Errorf("the server ignored --access, --project or --env and issued a wider token, not shown here: revoke %q ('kuso token list', 'kuso token revoke <id>') and upgrade the server", data.Name)
 		}
+		if req.ReadProduction && !data.ReadProduction {
+			fmt.Fprintln(os.Stderr, "The server ignored --read-production: this token can't read production. Upgrade the server for that.")
+		}
 		if req.Data && !data.Data {
 			fmt.Fprintln(os.Stderr, "The server ignored --data: this token can't run SQL or see variable values. Upgrade the server for that.")
 		}
-		fmt.Printf("Token %q created with %s. Expires %s.\n\n", data.Name, scopeText(data.Access, data.Projects, data.Environments, data.Data), data.ExpiresAt)
+		fmt.Printf("Token %q created with %s. Expires %s.\n\n", data.Name, scopeText(data.Access, data.Projects, data.Environments, data.Data, data.ReadProduction), data.ExpiresAt)
 		fmt.Println("  --- This token is shown ONCE. Save it now. ---")
 		fmt.Println()
 		fmt.Println(data.Token)
@@ -258,7 +267,7 @@ func sameSet(got, want []string) bool {
 	return true
 }
 
-func scopeText(access string, projects, environments []string, data bool) string {
+func scopeText(access string, projects, environments []string, data, readProduction bool) string {
 	if access == "" {
 		access = "full" // a server from before scopes
 	}
@@ -271,6 +280,9 @@ func scopeText(access string, projects, environments []string, data bool) string
 	}
 	if data {
 		out += ", with data"
+	}
+	if readProduction {
+		out += ", reading production"
 	}
 	return out
 }
@@ -286,7 +298,8 @@ func tokenScopeText(tok map[string]any) string {
 		return out
 	}
 	data, _ := tok["data"].(bool)
-	return scopeText(asString(tok["access"]), list("projects"), list("environments"), data)
+	readProd, _ := tok["readProduction"].(bool)
+	return scopeText(asString(tok["access"]), list("projects"), list("environments"), data, readProd)
 }
 
 // listAllTokens renders GET /api/tokens: every user's tokens.
@@ -365,6 +378,7 @@ func init() {
 	tokenCreateCmd.Flags().StringVar(&tokenCreateAccess, "access", "full", "what the token may do: read, deploy or full")
 	tokenCreateCmd.Flags().StringArrayVar(&tokenCreateProject, "project", nil, "limit the token to this project (repeatable)")
 	tokenCreateCmd.Flags().StringArrayVar(&tokenCreateEnv, "env", nil, "limit the token to this `environment`, or non-production (repeatable)")
+	tokenCreateCmd.Flags().BoolVar(&tokenCreateReadProd, "read-production", false, "lets a token limited by --env also read production: status, logs, errors, builds, events and metrics, never variable values, SQL, a shell or a change")
 	tokenCreateCmd.Flags().BoolVar(&tokenCreateData, "data", false, "lets a read token also run read-only SQL on its projects' databases and see plain, non-secret variable values, if its owner may")
 	tokenCreateCmd.Flags().StringVar(&tokenCreateUser, "user", "", "issue the token for this user id instead of yourself (admin)")
 }
