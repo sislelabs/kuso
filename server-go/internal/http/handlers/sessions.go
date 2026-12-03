@@ -20,6 +20,7 @@ import (
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/projects"
+	"kuso/server/internal/trash"
 )
 
 // SessionsHandler lists agent sessions (the audit rows and revisions one
@@ -206,6 +207,9 @@ func (h *SessionsHandler) run(ctx context.Context, r *http.Request, session stri
 	rep := &undoReport{Session: session, DryRun: dryRun, Steps: []undoStep{}, NotUndone: []undoSkip{}}
 	for _, e := range rows {
 		why := createdHint(e)
+		if why == "" {
+			why = binnedHint(e)
+		}
 		if why == "" {
 			why = notUndoable(e.Action)
 		}
@@ -424,6 +428,21 @@ func createdHint(e audit.Entry) string {
 		return "a kuso.yaml apply (kuso apply, kuso launch): " + keepsCreated + "delete what it added with 'kuso service delete', 'kuso project addon delete' and 'kuso cron delete', or all of it with 'kuso project delete " + p + "' if the session created the project"
 	}
 	return ""
+}
+
+// binnedHint says how to restore what a delete moved to the recycle bin
+// (moveToBin's audit row), "" for another change. A delete that skipped
+// the bin is gone and keeps notUndoable's answer.
+func binnedHint(e audit.Entry) string {
+	kind, ok := strings.CutSuffix(e.Action, ".delete")
+	if !ok || !strings.HasPrefix(e.Message, "moved "+kind+" ") || !strings.Contains(e.Message, " to the recycle bin") {
+		return ""
+	}
+	name := e.App
+	if kind == trash.KindProject {
+		name = e.Pipeline
+	}
+	return "a delete into the recycle bin: undo doesn't bring it back, but 'kuso trash restore " + e.Pipeline + " " + kind + "/" + name + "' does, until the bin purges it"
 }
 
 // createdRevision says how to remove a service or cron the revision
