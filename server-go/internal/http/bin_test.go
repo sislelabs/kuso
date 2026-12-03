@@ -293,3 +293,37 @@ func TestRecycleBinOneActionPerItem(t *testing.T) {
 		t.Errorf("restore once free: %d %s", w.Code, w.Body)
 	}
 }
+
+// D7-3: a write to an environment in the bin is refused like one to a
+// service or addon there, on both route forms that name it.
+// D7-2: dropping an addon's data right away needs project admin, as
+// purging it from the bin does.
+func TestRecycleBinGuardsEnvsAndDirectPurge(t *testing.T) {
+	g, _, _ := binRig(t)
+	admin := g.session(t, "padmin", nil)
+	editor := g.session(t, "editor", nil)
+
+	binDelete(t, g, admin, "/api/projects/alpha/envs/alpha-web-qa")
+	g.writes()
+	w := call(g.r, admin, http.MethodPut, "/api/projects/alpha/services/web/envs/qa/env-vars/LOG_LEVEL", `{"value":"debug"}`)
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "recycle bin") {
+		t.Errorf("write to a binned env: %d %s, want 409", w.Code, w.Body)
+	}
+	if writes := g.writes(); len(writes) != 0 {
+		t.Errorf("a write to a binned env changed %v", writes)
+	}
+
+	const purge = "/api/projects/alpha/addons/db-qa?confirm=db-qa&purgeData=true&now=true"
+	if w := call(g.r, editor, http.MethodDelete, purge, ""); w.Code != http.StatusForbidden {
+		t.Errorf("editor's direct purge: %d %s, want 403", w.Code, w.Body)
+	}
+	if got := g.cr(t, kube.GVRAddons, "alpha-db-qa"); !got.exists {
+		t.Fatalf("an editor's direct purge deleted the addon")
+	}
+	if w := call(g.r, admin, http.MethodDelete, purge, ""); w.Code >= 300 {
+		t.Errorf("admin's direct purge: %d %s", w.Code, w.Body)
+	}
+	if got := g.cr(t, kube.GVRAddons, "alpha-db-qa"); got.exists {
+		t.Errorf("admin's direct purge left the addon")
+	}
+}
