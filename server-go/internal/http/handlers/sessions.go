@@ -45,7 +45,8 @@ func (h *SessionsHandler) Mount(r chi.Router) {
 }
 
 // List returns the newest sessions: everyone's for an instance admin
-// (?mine=1 narrows to the caller's), the caller's own for anyone else.
+// (?mine=1 narrows to the caller's), the caller's own for anyone else, and
+// for an API token only the sessions it alone recorded.
 func (h *SessionsHandler) List(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
@@ -54,12 +55,15 @@ func (h *SessionsHandler) List(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
-	user := claims.UserID
-	if isInstanceAdmin(ctx) && r.URL.Query().Get("mine") != "1" {
+	user, token := claims.UserID, ""
+	switch {
+	case claims.Strategy == "token":
+		user, token = "", claims.ID
+	case isInstanceAdmin(ctx) && r.URL.Query().Get("mine") != "1":
 		user = ""
 	}
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	out, err := h.Audit.ListSessions(ctx, user, limit)
+	out, err := h.Audit.ListSessions(ctx, user, token, limit)
 	if err != nil {
 		h.Logger.Error("list sessions", "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal")
@@ -82,7 +86,7 @@ func (h *SessionsHandler) Show(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	session := chi.URLParam(r, "session")
-	rows, ok := h.sessionRows(ctx, w, session)
+	rows, ok := h.sessionRows(ctx, w, r, session)
 	if !ok {
 		return
 	}
@@ -97,7 +101,7 @@ func (h *SessionsHandler) Undo(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
 	session := chi.URLParam(r, "session")
-	rows, ok := h.sessionRows(ctx, w, session)
+	rows, ok := h.sessionRows(ctx, w, r, session)
 	if !ok {
 		return
 	}
@@ -112,9 +116,18 @@ func (h *SessionsHandler) Undo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, rep)
 }
 
-// sessionRows loads a session the caller may see: an instance admin any,
-// anyone else only one they made.
-func (h *SessionsHandler) sessionRows(ctx context.Context, w http.ResponseWriter, session string) ([]audit.Entry, bool) {
+// anyonesSession: an instance admin asked for a session's changes by
+// everyone (?anyone=1). Without it an admin sees and undoes only their own,
+// so an undo can't take back a teammate's changes made under the same label.
+func anyonesSession(ctx context.Context, r *http.Request) bool {
+	c, ok := auth.ClaimsFromContext(ctx)
+	return ok && c.Strategy != "token" && isInstanceAdmin(ctx) && r.URL.Query().Get("anyone") == "1"
+}
+
+// sessionRows loads a session the caller may see: their own changes in it,
+// everyone's for an instance admin with ?anyone=1, and for an API token
+// only a session every change of which it made itself.
+func (h *SessionsHandler) sessionRows(ctx context.Context, w http.ResponseWriter, r *http.Request, session string) ([]audit.Entry, bool) {
 	if _, _, ok := actor.ParseSession(session); !ok {
 		writeErr(w, http.StatusBadRequest, "not a session id: it looks like <agent>:<id>, from 'kuso session list'")
 		return nil, false
@@ -126,7 +139,11 @@ func (h *SessionsHandler) sessionRows(ctx context.Context, w http.ResponseWriter
 		return nil, false
 	}
 	me := auditUser(ctx)
-	if !isInstanceAdmin(ctx) {
+	if c, ok := auth.ClaimsFromContext(ctx); ok && c.Strategy == "token" {
+		if slices.ContainsFunc(rows, func(e audit.Entry) bool { return e.TokenID != c.ID }) {
+			rows = nil
+		}
+	} else if !anyonesSession(ctx, r) {
 		rows = slices.DeleteFunc(rows, func(e audit.Entry) bool { return e.User != me })
 	}
 	if len(rows) == 0 {
@@ -189,7 +206,7 @@ func (h *SessionsHandler) run(ctx context.Context, r *http.Request, session stri
 		rep.Stopped = true
 		return rep
 	}
-	if !isInstanceAdmin(ctx) {
+	if !anyonesSession(ctx, r) {
 		me := auth.ActorName(ctx)
 		revs = slices.DeleteFunc(revs, func(rv db.Revision) bool { return rv.Actor != me && rv.Actor != auditUser(ctx) })
 	}
