@@ -56,6 +56,12 @@ func TestMake(t *testing.T) {
 				Changes: []Change{{At: t0.Add(4 * time.Hour), Summary: "set PORT", Names: []string{"PORT"}}}},
 			kind: ActionUndo, command: "kuso revision undo shop web",
 		},
+		"config change on staging is undone on staging": {
+			f: Facts{Project: "shop", Service: "web", Env: "staging", Builds: builds(good("b3", 3*time.Hour)),
+				Verdict: &Verdict{Build: "b3", State: "regressed", Summary: "restarted"},
+				Changes: []Change{{At: t0.Add(4 * time.Hour), Summary: "set PORT", Names: []string{"PORT"}}}},
+			kind: ActionUndo, command: "kuso revision undo shop web --env staging",
+		},
 		"skips a regressed build when picking the last good": {
 			f:    Facts{Builds: builds(failedBuild, Build{ID: "b2", Status: "succeeded", Branch: "main", Verdict: "regressed"}, good("b1", 0))},
 			kind: ActionFixCode, lastGood: "b1",

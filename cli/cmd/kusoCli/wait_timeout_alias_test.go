@@ -42,6 +42,10 @@ func TestRolloutFailure_ImageServiceRevertsToWhatServes(t *testing.T) {
 	if err := rolloutFailure("p", "web", "production", "dockerfile", status, time.Now()); !strings.Contains(err.Error(), "build rollback p web --previous,") {
 		t.Error(err)
 	}
+	// Without --env the undo takes back a service change and rolls production.
+	if err := rolloutFailure("p", "web", "staging", "dockerfile", status, time.Now()); !strings.Contains(err.Error(), "revision undo p web --env staging") {
+		t.Error(err)
+	}
 	if _, err := previousBuild(nil, "production"); err == nil || !strings.Contains(err.Error(), "kuso deploy image") {
 		t.Error(err)
 	}

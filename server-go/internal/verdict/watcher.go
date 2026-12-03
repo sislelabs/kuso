@@ -417,7 +417,7 @@ func RollbackCommand(project, service, group string, imageChanged bool) string {
 	if imageChanged {
 		return fmt.Sprintf("kuso build rollback %s %s --previous%s", project, service, env)
 	}
-	return fmt.Sprintf("kuso revision undo %s %s", project, service)
+	return fmt.Sprintf("kuso revision undo %s %s%s", project, service, env)
 }
 
 func label(build, image string) string {
