@@ -207,7 +207,9 @@ func registerStatus(server *mcp.Server, client *kusoclient.Client) {
 			} `json:"project"`
 			Environments []struct {
 				Metadata struct {
-					Name string `json:"name"`
+					Name        string            `json:"name"`
+					Labels      map[string]string `json:"labels"`
+					Annotations map[string]string `json:"annotations"`
 				} `json:"metadata"`
 				Spec struct {
 					Service string `json:"service"`
@@ -243,7 +245,16 @@ func registerStatus(server *mcp.Server, client *kusoclient.Client) {
 			}
 			state, _ := e.Status["state"].(string)
 			detail, _ := e.Status["stateDetail"].(string)
-			se := statusEnv{Service: shortServiceName(e.Spec.Service, out.Project), Env: envShortName(e.Metadata.Name, e.Spec.Service, e.Spec.Kind), Phase: phase, Replicas: replicas, URL: url, State: state, StateDetail: detail}
+			// An env group's copy (web-staging) is staging of web, not a
+			// second production; label it as `kuso status` does.
+			svc, env := e.Spec.Service, envShortName(e.Metadata.Name, e.Spec.Service, e.Spec.Kind)
+			if g := e.Metadata.Labels["kuso.sislelabs.com/env"]; g != "" {
+				env = g
+				if src := e.Metadata.Annotations["kuso.sislelabs.com/env-group-source-service"]; src != "" {
+					svc = src
+				}
+			}
+			se := statusEnv{Service: shortServiceName(svc, out.Project), Env: env, Phase: phase, Replicas: replicas, URL: url, State: state, StateDetail: detail}
 			out.Environments = append(out.Environments, se)
 			ln := fmt.Sprintf("  %s/%s  %s  replicas=%s", se.Service, se.Env, se.Phase, se.Replicas)
 			if se.State != "" {
