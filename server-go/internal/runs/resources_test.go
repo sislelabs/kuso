@@ -3,6 +3,7 @@ package runs
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"testing"
 	"time"
@@ -60,6 +61,28 @@ func TestCreate_PlumbsResources(t *testing.T) {
 	}
 	if run.Spec.Resources != nil {
 		t.Errorf("no resources requested, got %v (want chart default)", run.Spec.Resources)
+	}
+
+	// A limit below the chart's default request must bring the request
+	// down with it, or the Job is invalid.
+	time.Sleep(2 * time.Millisecond)
+	req = CreateRunRequest{}
+	if err := json.Unmarshal([]byte(`{"command":["x"],"resources":{"limits":{"memory":"48Mi","cpu":"50m"}}}`), &req); err != nil {
+		t.Fatal(err)
+	}
+	if run, err = s.Create(context.Background(), "alpha", "web", req); err != nil {
+		t.Fatal(err)
+	}
+	if requests, _ := run.Spec.Resources["requests"].(map[string]any); requests["memory"] != "48Mi" || requests["cpu"] != "50m" {
+		t.Errorf("run resources = %v, want requests equal to the limits", run.Spec.Resources)
+	}
+	time.Sleep(2 * time.Millisecond)
+	req = CreateRunRequest{}
+	if err := json.Unmarshal([]byte(`{"command":["x"],"resources":{"limits":{"memory":"48Mi"},"requests":{"memory":"1Gi"}}}`), &req); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Create(context.Background(), "alpha", "web", req); !errors.Is(err, ErrInvalid) {
+		t.Errorf("request above its limit: %v, want ErrInvalid", err)
 	}
 
 	if err := json.Unmarshal([]byte(`{"command":["x"],"resources":{"limits":{"memory":"lots"}}}`), &req); err == nil {

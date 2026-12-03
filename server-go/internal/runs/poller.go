@@ -133,6 +133,10 @@ func (p *Poller) tick(ctx context.Context) error {
 			}
 			err := p.observe(ctx, ns, r)
 			if apierrors.IsNotFound(err) {
+				if msg := releaseFailure(r.Status); msg != "" {
+					p.failRun(ctx, ns, r, "run job could not be created: "+msg)
+					continue
+				}
 				p.failIfJobLost(ctx, ns, r, time.Now())
 				continue
 			}
@@ -159,14 +163,36 @@ func (p *Poller) failIfJobLost(ctx context.Context, ns string, r *kube.KusoRun, 
 	if now.Sub(r.CreationTimestamp.Time) < limit {
 		return
 	}
-	const msg = "run job not found: it never started, or was removed before kuso saw it finish"
+	p.failRun(ctx, ns, r, "run job not found: it never started, or was removed before kuso saw it finish")
+}
+
+func (p *Poller) failRun(ctx context.Context, ns string, r *kube.KusoRun, msg string) {
 	if err := p.markFailed(ctx, ns, r, msg, nil); err != nil {
 		if !apierrors.IsConflict(err) {
-			p.logger().Warn("runs poller: fail lost run", "run", r.Name, "ns", ns, "err", err)
+			p.logger().Warn("runs poller: fail run", "run", r.Name, "ns", ns, "err", err)
 		}
 		return
 	}
 	p.emitTerminal(r, "failed", msg)
+}
+
+// releaseFailure is the message of the helm-operator's ReleaseFailed or
+// Irreconcilable condition on a run, "" when neither holds. The apiserver
+// refusing the Job (a request above its limit) fails the release, and the
+// Job never appears.
+func releaseFailure(status map[string]any) string {
+	conds, _ := status["conditions"].([]any)
+	for _, raw := range conds {
+		c, ok := raw.(map[string]any)
+		if !ok || c["status"] != "True" || c["type"] != "ReleaseFailed" && c["type"] != "Irreconcilable" {
+			continue
+		}
+		if m, _ := c["message"].(string); m != "" {
+			return m
+		}
+		return fmt.Sprint(c["type"])
+	}
+	return ""
 }
 
 // observe reads the Job, decides what to patch, and writes the
