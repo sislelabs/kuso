@@ -67,10 +67,40 @@ func cronRefArgs(project, service, name string) string {
 	return project + " " + service + " " + name
 }
 
+// cronElsewhere adds to a 404 for service's cron name the services whose
+// environments do have one by that name: a cron added with --env staging
+// belongs to the env-group copy web-staging, not to web.
+func cronElsewhere(err error, project, service, name string) error {
+	var ae *apiError
+	if service == "" || !errors.As(err, &ae) || ae.status != 404 {
+		return err
+	}
+	resp, lerr := api.ListCrons(project)
+	if checkRespErr(resp, lerr) != nil {
+		return err
+	}
+	var items []map[string]any
+	if json.Unmarshal(resp.Body(), &items) != nil {
+		return err
+	}
+	short := stripPrefix(service, project+"-")
+	var in []string
+	for _, c := range items {
+		svc := stripPrefix(asString(mapAt(c, "spec")["service"]), project+"-")
+		if svc != short && strings.HasPrefix(svc, short+"-") && cronShortName(project, svc, asString(mapAt(c, "metadata")["name"])) == name {
+			in = append(in, svc)
+		}
+	}
+	if len(in) == 0 {
+		return err
+	}
+	return fmt.Errorf("%w; a cron named %s runs in %s: kuso cron run %s %s %s", err, name, strings.Join(in, ", "), project, in[0], name)
+}
+
 func fetchCronRuns(project, service, name string) ([]jobRun, error) {
 	resp, err := api.ListCronRuns(project, service, name)
 	if err := checkRespErr(resp, err); err != nil {
-		return nil, err
+		return nil, cronElsewhere(err, project, service, name)
 	}
 	var out struct {
 		Runs []jobRun `json:"runs"`
@@ -84,7 +114,7 @@ func fetchCronRuns(project, service, name string) ([]jobRun, error) {
 func fetchCronRunLog(project, service, name, run string, lines int) ([]string, error) {
 	resp, err := api.CronRunLogs(project, service, name, run, lines)
 	if err := checkRespErr(resp, err); err != nil {
-		return nil, err
+		return nil, cronElsewhere(err, project, service, name)
 	}
 	var out struct {
 		Lines []string `json:"lines"`
@@ -154,7 +184,7 @@ tries.`,
 		project, service, name := cronRef(args)
 		resp, err := runCronWhenReady(project, service, name)
 		if err != nil {
-			return fmt.Errorf("run cron: %w", err)
+			return fmt.Errorf("run cron: %w", cronElsewhere(err, project, service, name))
 		}
 		var run jobRun
 		if err := json.Unmarshal(resp.Body(), &run); err != nil {

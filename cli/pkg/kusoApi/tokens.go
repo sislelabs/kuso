@@ -18,6 +18,9 @@ type CreateTokenRequest struct {
 	// Data lets a read token run read-only SQL and see plain variable
 	// values where its owner may.
 	Data bool `json:"data,omitempty"`
+	// ReadProduction lets a token limited to environments also read
+	// production: status, logs, errors, builds, events and metrics.
+	ReadProduction bool `json:"readProduction,omitempty"`
 }
 
 func (k *KusoClient) ListTokens() (*resty.Response, error) {

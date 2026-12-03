@@ -58,10 +58,12 @@ var setupAgentCmd = &cobra.Command{
   1. installs (or updates) the kuso skill into the repo,
   2. writes the agent's MCP config, pointing at 'kuso mcp --agent <name>'
      (or the instance's hosted /mcp with --transport http),
-  3. mints an API token for the agent alone: limited to one project, to
-     non-production environments by default, and expiring (30 days by
-     default). It is kept in ~/.kuso/agents, never in the repo, and your
-     own login is never handed to the agent.
+  3. mints an API token for the agent alone: limited to one project, and
+     expiring (30 days by default). Without --env it changes only
+     non-production environments and reads production too: status, logs,
+     errors, crash reports, builds, events and metrics, never variable
+     values, SQL or a shell. It is kept in ~/.kuso/agents, never in the
+     repo, and your own login is never handed to the agent.
 
 Every kuso command run inside the repo (its git root) then uses the agent's
 token too, so an agent driving the CLI is held to the same scope; 'kuso
@@ -125,8 +127,10 @@ shows them and 'kuso session undo' takes one back.`,
 			return fmt.Errorf("name the project the agent works on: --project <name> ('kuso get projects' lists them)")
 		}
 		envs := setupEnv
+		readProd := false
 		if len(envs) == 0 {
 			envs = []string{"non-production"}
+			readProd = true
 		}
 		if slices.Contains(envs, "production") {
 			// A token can't be limited to production; an agent that reads
@@ -141,7 +145,7 @@ shows them and 'kuso session undo' takes one back.`,
 			return fmt.Errorf("--ttl: %w", err)
 		}
 		root := repoRoot(dir)
-		want := agentRecord{Client: client, URL: base, Project: project, Access: setupAccess, Environments: envs, Data: setupAccess == "read"}
+		want := agentRecord{Client: client, URL: base, Project: project, Access: setupAccess, Environments: envs, Data: setupAccess == "read", ReadProduction: readProd && setupAccess != "read"}
 		baseName := sanitizeName(client + "-" + project)
 		name, kept, err := pickAgentName(baseName, want, root)
 		if err != nil {
@@ -175,11 +179,11 @@ shows them and 'kuso session undo' takes one back.`,
 		}
 		res := setupAgentResult{
 			Client: client, Dir: dir, Config: configPath, Transport: setupTransport, Agent: name, CLIDir: root,
-			Token: setupTokenView{ID: rec.ID, Name: rec.TokenName, Scope: scopeText(rec.Access, []string{rec.Project}, rec.Environments, rec.Data), ExpiresAt: rec.ExpiresAt, Reused: reused, File: agentFile(name)},
+			Token: setupTokenView{ID: rec.ID, Name: rec.TokenName, Scope: rec.scope(), ExpiresAt: rec.ExpiresAt, Reused: reused, File: agentFile(name)},
 			Can:   agentCan(rec), Cannot: agentCannot(rec), Left: left,
 		}
 		if kept != nil {
-			res.Kept = &setupKeptAgent{Agent: kept.Name, Scope: scopeText(kept.Access, []string{kept.Project}, kept.Environments, kept.Data), Dirs: otherDirs(*kept, root)}
+			res.Kept = &setupKeptAgent{Agent: kept.Name, Scope: kept.scope(), Dirs: otherDirs(*kept, root)}
 		}
 		if skillErr == nil {
 			res.Skill = filepath.Join(dir, cc.skillDir)
@@ -293,11 +297,16 @@ func agentCan(r agentRecord) []string {
 			out = append(out, "read its databases with SQL in a read-only transaction, and variables' plain values, if you are its admin")
 		}
 		return out
-	case "deploy":
-		return []string{"see status, builds, logs and crons " + where, "build, restart and roll back " + where}
 	}
-	return []string{"see status, builds, logs and crons " + where, "build, restart, roll back and set variables and secrets " + where,
-		"edit, run and delete the crons that run " + where}
+	var out []string
+	if r.ReadProduction {
+		out = append(out, "read production too: status, logs, errors, crash reports, builds, events and metrics (not variable values, SQL or a shell)")
+	}
+	if r.Access == "deploy" {
+		return append(out, "see status, builds, logs and crons "+where, "build, restart and roll back "+where)
+	}
+	return append(out, "see status, builds, logs and crons "+where, "build, restart, roll back and set variables and secrets "+where,
+		"edit, run and delete the crons that run "+where)
 }
 
 func agentCannot(r agentRecord) []string {
@@ -307,6 +316,9 @@ func agentCannot(r agentRecord) []string {
 	}
 	if !slices.Contains(r.Environments, "production") {
 		out = append(out, "change production: anything that could, a person with access has to do")
+		if !r.ReadProduction {
+			out = append(out, "read production's logs or status ('kuso setup agent --project "+r.Project+"' without --env gives an agent that does)")
+		}
 	}
 	out = append(out, "change service settings, domains or addons, or create and delete environments (those touch every environment)",
 		"create crons (a new service cron runs as production), or touch one that mounts production's secrets")
@@ -355,12 +367,19 @@ type agentRecord struct {
 	Access       string   `json:"access"`
 	Environments []string `json:"environments"`
 	Data         bool     `json:"data,omitempty"`
-	ID           string   `json:"id"`
-	TokenName    string   `json:"tokenName"`
-	Token        string   `json:"token"`
-	ExpiresAt    string   `json:"expiresAt"`
+	// ReadProduction: the token limited to Environments also reads
+	// production (status, logs, errors, builds, events, metrics).
+	ReadProduction bool   `json:"readProduction,omitempty"`
+	ID             string `json:"id"`
+	TokenName      string `json:"tokenName"`
+	Token          string `json:"token"`
+	ExpiresAt      string `json:"expiresAt"`
 	// Dirs are the repos whose kuso commands run on this token.
 	Dirs []string `json:"dirs,omitempty"`
+}
+
+func (r agentRecord) scope() string {
+	return scopeText(r.Access, []string{r.Project}, r.Environments, r.Data, r.ReadProduction)
 }
 
 var agentNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
@@ -439,7 +458,7 @@ func setupAgentAgain(rec agentRecord) string {
 	switch {
 	case len(rec.Environments) == 0 && rec.Access == "read":
 		cmd += " --env production"
-	case len(rec.Environments) > 0 && !sameSet(rec.Environments, []string{"non-production"}):
+	case len(rec.Environments) > 0 && (!sameSet(rec.Environments, []string{"non-production"}) || !rec.ReadProduction):
 		cmd += " --env " + strings.Join(rec.Environments, ",")
 	}
 	if rec.Access != "" && rec.Access != "full" {
@@ -449,7 +468,7 @@ func setupAgentAgain(rec agentRecord) string {
 }
 
 func sameAgentScope(a, b agentRecord) bool {
-	return a.Project == b.Project && a.Access == b.Access && a.Data == b.Data && sameSet(a.Environments, b.Environments)
+	return a.Project == b.Project && a.Access == b.Access && a.Data == b.Data && a.ReadProduction == b.ReadProduction && sameSet(a.Environments, b.Environments)
 }
 
 // otherDirs are the repos besides root that run on rec.
@@ -501,7 +520,7 @@ func pickAgentName(base string, want agentRecord, root string) (name string, kep
 	}
 	if cur != nil && cur.Project != want.Project {
 		return "", nil, fmt.Errorf("agent %s, which this scope would get, belongs to project %s; set this repo up with the scope agent %s has (%s)",
-			scoped, cur.Project, base, scopeText(prev.Access, []string{prev.Project}, prev.Environments, prev.Data))
+			scoped, cur.Project, base, prev.scope())
 	}
 	return scoped, prev, nil
 }
@@ -609,8 +628,7 @@ const agentTokenMinLife = 7 * 24 * time.Hour
 // a new one and revokes the old.
 func ensureAgentToken(want agentRecord, exp time.Time) (agentRecord, bool, error) {
 	old, _ := loadAgent(want.Name)
-	if old != nil && old.URL == want.URL && old.Project == want.Project && old.Access == want.Access && old.Data == want.Data &&
-		sameSet(old.Environments, want.Environments) && tokenLive(old.ID) {
+	if old != nil && old.URL == want.URL && sameAgentScope(*old, want) && tokenLive(old.ID) {
 		if t, err := time.Parse(time.RFC3339, old.ExpiresAt); err == nil && time.Until(t) > agentTokenMinLife {
 			return *old, true, nil
 		}
@@ -621,7 +639,7 @@ func ensureAgentToken(want agentRecord, exp time.Time) (agentRecord, bool, error
 	}
 	resp, err := api.CreateToken(kusoApi.CreateTokenRequest{
 		Name: tokenName, ExpiresAt: exp.UTC().Format(time.RFC3339), Access: want.Access,
-		Projects: []string{want.Project}, Environments: want.Environments, Data: want.Data,
+		Projects: []string{want.Project}, Environments: want.Environments, Data: want.Data, ReadProduction: want.ReadProduction,
 	})
 	if err := checkRespErr(resp, err); err != nil {
 		return want, false, fmt.Errorf("mint the agent's token: %w (it needs your own login, not a token limited in scope)", err)
@@ -634,6 +652,9 @@ func ensureAgentToken(want agentRecord, exp time.Time) (agentRecord, bool, error
 		Projects     []string `json:"projects"`
 		Environments []string `json:"environments"`
 		Data         bool     `json:"data"`
+		// ReadProduction is false from a server that predates it: the
+		// agent then can't read production, which is narrower, not wider.
+		ReadProduction bool `json:"readProduction"`
 	}
 	if err := json.Unmarshal(resp.Body(), &got); err != nil || got.Token == "" {
 		return want, false, fmt.Errorf("decode the new token: %v", err)
@@ -644,8 +665,11 @@ func ensureAgentToken(want agentRecord, exp time.Time) (agentRecord, bool, error
 		}
 		return want, false, fmt.Errorf("the server issued a wider token than asked for (it predates token scopes); it was revoked. Upgrade the server")
 	}
+	if want.ReadProduction && !got.ReadProduction {
+		fmt.Fprintln(os.Stderr, "kuso: the server predates agents that read production; this agent reaches only its own environments until the server is upgraded")
+	}
 	rec := want
-	rec.ID, rec.TokenName, rec.Token, rec.ExpiresAt, rec.Data = got.ID, tokenName, got.Token, got.ExpiresAt, got.Data
+	rec.ID, rec.TokenName, rec.Token, rec.ExpiresAt, rec.Data, rec.ReadProduction = got.ID, tokenName, got.Token, got.ExpiresAt, got.Data, got.ReadProduction
 	if err := saveAgent(rec); err != nil {
 		if got.ID != "" {
 			_, _ = api.DeleteToken(got.ID)

@@ -45,6 +45,11 @@ type TokenScope struct {
 	// Data lets a read token run read-only SQL and see plain variable
 	// values where its owner may (ReadTokenOwnerHas).
 	Data bool `json:"data,omitempty"`
+	// ReadProduction lets a token limited to environments also read
+	// production as a viewer: status, logs, errors, builds, events and
+	// metrics, on GET routes a read token may call. Never variable values,
+	// SQL, a shell or any change. Tokens from before it have false.
+	ReadProduction bool `json:"readProduction,omitempty"`
 }
 
 // EnvNonProduction in Environments means every environment except
@@ -68,7 +73,7 @@ var scopeProjectRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 // NewTokenScope validates a requested scope. Full access to every project
 // and environment is nil, so such a token's claims are what they always
 // were.
-func NewTokenScope(access string, projects, environments []string, data bool) (*TokenScope, error) {
+func NewTokenScope(access string, projects, environments []string, data, readProduction bool) (*TokenScope, error) {
 	a := Access(access)
 	if a == "" {
 		a = AccessFull
@@ -94,10 +99,13 @@ func NewTokenScope(access string, projects, environments []string, data bool) (*
 	if err != nil {
 		return nil, fmt.Errorf("%w: a token %w", ErrInvalidScope, err)
 	}
+	if readProduction && len(es) == 0 {
+		return nil, fmt.Errorf("%w: reading production is for a token limited to environments; one that isn't already reaches production", ErrInvalidScope)
+	}
 	if a == AccessFull && len(ps) == 0 && len(es) == 0 {
 		return nil, nil
 	}
-	return &TokenScope{Access: a, Projects: ps, Environments: es, Data: data}, nil
+	return &TokenScope{Access: a, Projects: ps, Environments: es, Data: data, ReadProduction: readProduction}, nil
 }
 
 // GrantEnvironmentNames validates, sorts and dedupes the environments a
@@ -192,12 +200,25 @@ func (c *Claims) GrantEnvironments(project string, labels ...string) bool {
 	if c.grantedIn(project) {
 		all = slices.Concat(c.envLabels, labels)
 	}
-	c.env = envDenied
+	c.env, c.prodRead = envDenied, false
 	if !c.AllowsEnvironments(project, labels...) {
-		return false
+		if !c.readRoute || !c.readsProduction(project, labels...) {
+			return false
+		}
+		c.prodRead = true
 	}
 	c.env, c.envProject, c.envLabels = envGranted, project, slices.Clone(all)
 	return true
+}
+
+// readsProduction reports whether a ReadProduction scope covers labels:
+// each one is production or in the scope. Only for an owner with a role on
+// every environment of project.
+func (c *Claims) readsProduction(project string, labels ...string) bool {
+	if c == nil || c.Scope == nil || !c.Scope.ReadProduction || !c.Scope.EnvLimited() || c.ownerLimited(project) || len(labels) == 0 {
+		return false
+	}
+	return !slices.ContainsFunc(labels, func(l string) bool { return l != productionEnv && !coversEnvironment(c.Scope.Environments, l) })
 }
 
 // AllowsEnvironments reports whether the caller's limits on project cover
@@ -215,7 +236,7 @@ func (c *Claims) AllowsEnvironments(project string, labels ...string) bool {
 // label of project belongs in a list the caller reads: always, unless the
 // caller reaches project only through environments that don't include it.
 func (c *Claims) SeesEnvironment(project, label string) bool {
-	return !c.EnvConfined(project) || c.AllowsEnvironments(project, label)
+	return !c.EnvConfined(project) || c.AllowsEnvironments(project, label) || c.readsProduction(project, label)
 }
 
 // EnvFallback reports whether a request GrantEnvironments refused may go on
@@ -299,6 +320,9 @@ func (s *TokenScope) String() string {
 	if s.Data {
 		out += ", with data"
 	}
+	if s.ReadProduction {
+		out += ", reading production"
+	}
 	return out
 }
 
@@ -333,6 +357,9 @@ func CallerProjectRole(c *Claims, t db.GroupTenancy, project string) db.ProjectR
 			return db.ProjectRoleViewer
 		}
 		return ""
+	}
+	if c.prodRead {
+		return db.ProjectRoleViewer
 	}
 	switch c.Scope.Access {
 	case AccessFull:

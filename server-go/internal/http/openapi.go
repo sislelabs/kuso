@@ -273,8 +273,8 @@ func oaSummary(method, pattern string, h http.Handler) string {
 		if fn := runtime.FuncForPC(v.Pointer()); fn != nil {
 			if m := oaHandlerName.FindStringSubmatch(fn.Name()); m != nil {
 				words := splitCamel(m[1])
-				if !strings.Contains(words, " ") { // "List" of a BuildsHandler
-					words += " " + lastNoun(pattern)
+				if noun := lastNoun(pattern, words); !strings.Contains(words, " ") && noun != "" { // "List" of a BuildsHandler
+					words += " " + noun
 				}
 				return words
 			}
@@ -283,11 +283,16 @@ func oaSummary(method, pattern string, h http.Handler) string {
 	return method + " " + pattern
 }
 
-// lastNoun is the last segment of the pattern that isn't a parameter.
-func lastNoun(pattern string) string {
+// lastNoun is the last segment of the pattern that isn't a parameter or
+// the verb itself, so Undo on /sessions/{session}/undo reads "Undo
+// sessions", not "Undo undo".
+func lastNoun(pattern, verb string) string {
 	segs := strings.Split(strings.Trim(pattern, "/"), "/")
+	if len(segs) > 1 && (segs[0] == "api" || segs[0] == "ws") {
+		segs = segs[1:]
+	}
 	for _, s := range slices.Backward(segs) {
-		if !strings.HasPrefix(s, "{") && s != "*" {
+		if !strings.HasPrefix(s, "{") && s != "*" && !strings.EqualFold(s, verb) {
 			return s
 		}
 	}

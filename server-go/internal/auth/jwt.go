@@ -62,9 +62,15 @@ type Claims struct {
 	// Per-request state, never part of the token: env by CheckTokenScope
 	// and GrantEnvironments (with the project and labels it granted), the
 	// owner's live access by ResolvePermissions.
-	env           envState
-	envProject    string
-	envLabels     []string
+	env        envState
+	envProject string
+	envLabels  []string
+	// readRoute: the route only reads (a GET a read token may call), so a
+	// ReadProduction scope may answer it from production.
+	readRoute bool
+	// prodRead: GrantEnvironments opened production to this request through
+	// ReadProduction; the caller is a viewer in it.
+	prodRead      bool
 	tenancy       *db.GroupTenancy
 	tenancyFailed bool
 	// What an editor may do to production in this request, set by

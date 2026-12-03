@@ -141,6 +141,9 @@ func (h *ProjectsHandler) GetNeeds(w http.ResponseWriter, r *http.Request) {
 	fmt.Sscan(r.URL.Query().Get("limit"), &limit)
 	now := time.Now()
 	out := needs.Select(items, v, dismissed, now, r.URL.Query().Get("all") == "true", limit)
+	if h.Dispatch != nil {
+		offerableFixes(subCaller{h: h.Dispatch, r: r.WithContext(ctx)}, out.Items)
+	}
 	out.Partial = snap.partial
 	if len(snap.partial) == 0 && h.DB != nil {
 		if stale := needs.Stale(dismissed, items, v, func(id string) string { return dismissProject[id] }); len(stale) > 0 {
@@ -366,11 +369,20 @@ func (h *ProjectsHandler) needsWorkloads(ctx context.Context, envs map[string]ne
 		}
 		t := svcTarget(b.Project, b.Service, env)
 		why := needs.CommandFix("See why", fmt.Sprintf("kuso service crash %s %s --env %s", b.Project, b.Service, env), link)
+		var missing []needs.Fix
+		if fixKey == "" && !b.OOM {
+			if name := h.crashMissingEnv(ctx, b); name != "" {
+				fixKey = "env"
+				it.Cause = fmt.Sprintf("It exits because %s is not set.", name)
+				missing = []needs.Fix{missingEnvFix(b.Project, b.Service, env, name, notify.ServiceLink(b.Project, b.Service, "variables", env))}
+			}
+		}
 		if b.Serving {
 			it.Kind, it.Severity = needs.KindRolloutFailing, needs.High
 			it.Title = fmt.Sprintf("%s (%s): the new version can't start", b.Service, env)
 			it.Impact = "The previous version keeps serving, so users are fine for now, but this deploy never lands."
-			it.Fixes = []needs.Fix{needs.PlaybookFix(playbooks.Rollback, "Stop it and keep the old version", t), why}
+			it.Fixes = append(missing, needs.PlaybookFix(playbooks.Rollback, "Stop it and keep the old version", t),
+				needs.CommandFix("Go back to what is serving", fmt.Sprintf("kuso rollout revert %s %s --env %s --dry-run", b.Project, b.Service, env), link), why)
 		} else {
 			it.Kind, it.Severity = needs.KindCrashing, needs.Critical
 			if env != "production" {
@@ -378,7 +390,7 @@ func (h *ProjectsHandler) needsWorkloads(ctx context.Context, envs map[string]ne
 			}
 			it.Title = fmt.Sprintf("%s (%s) is down", b.Service, env)
 			it.Impact = "Requests to it fail until it starts again."
-			it.Fixes = []needs.Fix{needs.PlaybookFix(playbooks.Rollback, "", t), needs.PlaybookFix(playbooks.RevertConfig, "", t), why}
+			it.Fixes = append(missing, needs.PlaybookFix(playbooks.Rollback, "", t), needs.PlaybookFix(playbooks.RevertConfig, "", t), why)
 			if fixKey == "" && !b.OOM {
 				it.Fixes = append([]needs.Fix{needs.PlaybookFix(playbooks.Restart, "", t)}, it.Fixes...)
 			}
@@ -387,6 +399,59 @@ func (h *ProjectsHandler) needsWorkloads(ctx context.Context, envs map[string]ne
 		out = append(out, it)
 	}
 	return out, nil
+}
+
+// crashMissingEnv is the variable a crashing service's last run said it
+// is missing, read from its logs the way `kuso service crash` reads them;
+// "" when it said nothing of the kind or the logs could not be read.
+func (h *ProjectsHandler) crashMissingEnv(ctx context.Context, b health.BadWorkload) string {
+	if h.Svc == nil || b.EnvCR == "" {
+		return ""
+	}
+	report, _, err := h.Svc.CrashReport(ctx, b.Project, b.Service, b.EnvCR)
+	if err != nil || report == nil || report.Classification == nil {
+		return ""
+	}
+	return report.Classification.MissingEnvName()
+}
+
+// missingEnvFix is the command that sets the variable a crash names.
+func missingEnvFix(project, service, env, name, link string) needs.Fix {
+	cli := fmt.Sprintf("kuso env set %s %s %s=<value>", project, service, name)
+	if env != "" && env != "production" {
+		cli += " --env " + env
+	}
+	return needs.CommandFix("Set "+name, cli, link)
+}
+
+// offerableFixes drops the one-click fixes the fix handler would refuse
+// for the caller (a rollback with no earlier build, an undo with no config
+// change), judged by the handler's own precondition. Fixes are replaced,
+// never edited in place: they share arrays with the cached snapshot.
+func offerableFixes(sub subCaller, items []needs.Item) {
+	type key struct {
+		pb playbooks.ID
+		t  playbooks.Target
+	}
+	known := map[key]bool{}
+	for i := range items {
+		kept := []needs.Fix{}
+		for _, f := range items[i].Fixes {
+			if f.Target != nil && (f.Playbook == playbooks.Rollback || f.Playbook == playbooks.RevertConfig) {
+				k := key{f.Playbook, *f.Target}
+				ok, seen := known[k]
+				if !seen {
+					ok = fixApplies(sub, f.Playbook, *f.Target)
+					known[k] = ok
+				}
+				if !ok {
+					continue
+				}
+			}
+			kept = append(kept, f)
+		}
+		items[i].Fixes = kept
+	}
 }
 
 // unschedulableItem is the item for a workload whose pod no node has room
