@@ -727,7 +727,18 @@ func (h *ProjectsHandler) needsCapacity(ctx context.Context) ([]needs.Item, erro
 	if err != nil {
 		return out, err
 	}
+	reserved := h.nodeMemoryReserved()
 	for _, n := range forecast.Nodes(metrics, now) {
+		if pct, ok := reserved[n.Node]; ok && pct >= memReservedPct {
+			out = append(out, needs.Item{
+				ID: needs.ID(needs.KindMemoryFilling, "node", n.Node), Kind: needs.KindMemoryFilling, Severity: needs.High, Node: n.Node,
+				Title:  fmt.Sprintf("Server %s memory is %d%% reserved by its pods", n.Node, pct),
+				Cause:  "The scheduler places a pod by the memory it asks for, not what is in use, so new pods and rollouts may not fit here however low use looks.",
+				Impact: "A deploy or a restarted addon can wait for a node with room instead of starting.",
+				Fixes:  []needs.Fix{{Label: "See what reserves it", Link: "/settings/nodes", CLI: "kuso node list"}},
+			})
+			n.Memory = forecast.Result{}
+		}
 		for _, part := range []struct {
 			what   string
 			r      forecast.Result
@@ -759,6 +770,33 @@ func (h *ProjectsHandler) needsCapacity(ctx context.Context) ([]needs.Item, erro
 		}
 	}
 	return out, nil
+}
+
+// memReservedPct is how much of a node's allocatable memory its pods may
+// ask for before it is worth saying new pods may not fit.
+const memReservedPct = 90
+
+// nodeMemoryReserved is each node's requested memory as a percentage of
+// its allocatable memory; nil when the caches aren't ready.
+func (h *ProjectsHandler) nodeMemoryReserved() map[string]int {
+	if h.Kube == nil {
+		return nil
+	}
+	nodes, ok := h.Kube.Cache.ListNodes()
+	if !ok {
+		return nil
+	}
+	requested, ok := h.Kube.Cache.PodMemoryRequestsByNode()
+	if !ok {
+		return nil
+	}
+	out := map[string]int{}
+	for _, n := range nodes {
+		if alloc := n.Status.Allocatable.Memory().Value(); alloc > 0 {
+			out[n.Name] = int(requested[n.Name] * 100 / alloc)
+		}
+	}
+	return out
 }
 
 // grownSize is the next disk size to offer: half again, at least 1 GiB

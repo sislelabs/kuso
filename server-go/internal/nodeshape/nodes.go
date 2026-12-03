@@ -49,14 +49,19 @@ type Summary struct {
 	// Capacity + live usage. Capacity is what the kubelet reports;
 	// Usage is what's actually being consumed (from metrics-server).
 	// All values in milli (CPU) or bytes (memory/disk).
-	CPUCapacityMilli   int64 `json:"cpuCapacityMilli"`
-	CPUUsageMilli      int64 `json:"cpuUsageMilli"`
-	MemCapacityBytes   int64 `json:"memCapacityBytes"`
-	MemUsageBytes      int64 `json:"memUsageBytes"`
-	DiskCapacityBytes  int64 `json:"diskCapacityBytes"`
-	DiskAvailableBytes int64 `json:"diskAvailableBytes"`
-	Pods               int   `json:"pods"`
-	PodsCapacity       int   `json:"podsCapacity"`
+	CPUCapacityMilli int64 `json:"cpuCapacityMilli"`
+	CPUUsageMilli    int64 `json:"cpuUsageMilli"`
+	MemCapacityBytes int64 `json:"memCapacityBytes"`
+	MemUsageBytes    int64 `json:"memUsageBytes"`
+	// MemAllocatableBytes is what pods may ask for in all, and
+	// MemRequestedBytes what the pods on the node ask for: a new pod fits
+	// only in the gap, however little is in use.
+	MemAllocatableBytes int64 `json:"memAllocatableBytes"`
+	MemRequestedBytes   int64 `json:"memRequestedBytes"`
+	DiskCapacityBytes   int64 `json:"diskCapacityBytes"`
+	DiskAvailableBytes  int64 `json:"diskAvailableBytes"`
+	Pods                int   `json:"pods"`
+	PodsCapacity        int   `json:"podsCapacity"`
 	// Conditions carries the kubelet's pressure conditions
 	// (MemoryPressure, DiskPressure, PIDPressure) with status "True" or
 	// "False". A True one means the kubelet is evicting / refusing pods.
@@ -152,6 +157,7 @@ func buildSummary(n *corev1.Node, podCount int, u Usage) Summary {
 	// users intuitively expect when they read "16Gi RAM."
 	cpuCap := n.Status.Capacity.Cpu().MilliValue()
 	memCap, _ := n.Status.Capacity.Memory().AsInt64()
+	memAlloc, _ := n.Status.Allocatable.Memory().AsInt64()
 	// Static fallback; see Usage's comment for why these two cannot be
 	// read as used-vs-free. Real kubelet numbers override when present.
 	diskCap, _ := n.Status.Capacity.StorageEphemeral().AsInt64()
@@ -163,24 +169,25 @@ func buildSummary(n *corev1.Node, podCount int, u Usage) Summary {
 	podsCap, _ := n.Status.Capacity.Pods().AsInt64()
 	unreachable := n.Annotations["kuso.sislelabs.com/cordoned-by-nodewatch"] == "true"
 	return Summary{
-		Name:               n.Name,
-		Ready:              ready,
-		Roles:              roles(n.Labels),
-		Region:             region,
-		Zone:               zone,
-		KusoLabels:         kusoLabels,
-		Schedulable:        !n.Spec.Unschedulable,
-		Unreachable:        unreachable,
-		CreatedAt:          n.CreationTimestamp.Format(time.RFC3339),
-		CPUCapacityMilli:   cpuCap,
-		CPUUsageMilli:      u.CPUMilli,
-		MemCapacityBytes:   memCap,
-		MemUsageBytes:      u.MemBytes,
-		DiskCapacityBytes:  diskCap,
-		DiskAvailableBytes: diskAvail,
-		Pods:               podCount,
-		PodsCapacity:       int(podsCap),
-		Conditions:         pressureConditions(n),
+		Name:                n.Name,
+		Ready:               ready,
+		Roles:               roles(n.Labels),
+		Region:              region,
+		Zone:                zone,
+		KusoLabels:          kusoLabels,
+		Schedulable:         !n.Spec.Unschedulable,
+		Unreachable:         unreachable,
+		CreatedAt:           n.CreationTimestamp.Format(time.RFC3339),
+		CPUCapacityMilli:    cpuCap,
+		CPUUsageMilli:       u.CPUMilli,
+		MemCapacityBytes:    memCap,
+		MemUsageBytes:       u.MemBytes,
+		MemAllocatableBytes: memAlloc,
+		DiskCapacityBytes:   diskCap,
+		DiskAvailableBytes:  diskAvail,
+		Pods:                podCount,
+		PodsCapacity:        int(podsCap),
+		Conditions:          pressureConditions(n),
 	}
 }
 
