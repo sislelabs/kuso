@@ -694,6 +694,12 @@ func (k *KusoClient) ListRevisions(project, kind, name string) (*resty.Response,
 	return k.client.Get("/api/projects/" + esc(project) + "/revisions/" + esc(kind) + "/" + esc(name))
 }
 
+// ListEnvRevisions lists the changes recorded on one environment of a
+// service (env-scoped variables, image, domains), resolved server-side.
+func (k *KusoClient) ListEnvRevisions(project, service, env string) (*resty.Response, error) {
+	return k.client.Get("/api/projects/" + esc(project) + "/revisions/service/" + esc(service) + "?env=" + url.QueryEscape(env))
+}
+
 // GetRevision returns one revision (full snapshot included).
 func (k *KusoClient) GetRevision(project, id string) (*resty.Response, error) {
 	return k.client.Get("/api/projects/" + esc(project) + "/revisions/" + esc(id))
