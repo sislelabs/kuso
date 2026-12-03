@@ -7,8 +7,13 @@ import (
 	"strings"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/kube"
 )
 
 // agentTokenRig is newEnvScopeRig over a real DB whose user "root" is an
@@ -90,6 +95,34 @@ func TestEnvListOfEnvGroupShowsWhatItRunsWith(t *testing.T) {
 		}
 		if strings.Contains(w.Body.String(), "prod-literal") {
 			t.Errorf("%s shows production's variable: %s", path, w.Body)
+		}
+	}
+}
+
+// environment create copies production's secret values into the copy's
+// own Secret. A token limited to non-production environments must not read
+// them there; a value the environment has since changed it may.
+func TestEnvLimitedTokenCannotReadCopiedProductionSecrets(t *testing.T) {
+	g := agentTokenRig(t)
+	markStagingCopyOfWeb(t, g)
+	if _, err := g.cs.CoreV1().Secrets("kuso").Create(t.Context(), &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "alpha-web-staging-secrets", Namespace: "kuso", Labels: map[string]string{kube.LabelProject: "alpha"}},
+		Data:       bytesOf(map[string]string{"SERVICE_KEY": "service-secret", "OWN_KEY": "staging-own"}),
+	}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	patch := `{"spec":{"envFromSecrets":["alpha-db-lit-conn","alpha-web-staging-secrets"]}}`
+	if _, err := g.dyn.Resource(kube.GVREnvironments).Namespace("kuso").Patch(t.Context(), "alpha-web-staging-production", types.MergePatchType, []byte(patch), metav1.PatchOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	staging := g.token(t, auth.TokenScope{Access: auth.AccessFull, Projects: []string{"alpha"}, Environments: []string{auth.EnvNonProduction}})
+	for _, path := range []string{"web/envs/staging/resolved", "web/env?env=staging&reveal=true"} {
+		w := call(g.r, staging, http.MethodGet, "/api/projects/alpha/services/"+path, "")
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "staging-own") {
+			t.Errorf("%s: %d %s", path, w.Code, w.Body)
+		}
+		if strings.Contains(w.Body.String(), "service-secret") {
+			t.Errorf("%s shows production's copied value: %s", path, w.Body)
 		}
 	}
 }

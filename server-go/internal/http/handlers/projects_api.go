@@ -70,6 +70,7 @@ type ProjectsAPI interface {
 	PreviewServiceChanges(ctx context.Context, project, service string, req projects.ServiceChangesRequest) (*projects.ServiceChangesPreview, error)
 	GetEnv(ctx context.Context, project, service string) ([]projects.EnvVar, error)
 	GetEnvScoped(ctx context.Context, project, service, envName string, reveal bool) ([]projects.EnvVar, error)
+	ProductionCopiedKeys(ctx context.Context, project, service string) map[string]bool
 	GetEnvForEnv(ctx context.Context, project, service, envName string, reveal bool) ([]projects.EnvVar, error)
 	// GetEnvRevealed resolves every value to plaintext (admin-only reveal).
 	GetEnvRevealed(ctx context.Context, project, service string) ([]projects.EnvVar, error)
