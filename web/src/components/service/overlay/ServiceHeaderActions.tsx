@@ -440,7 +440,9 @@ function DeployImageControl({
   // Someone with access to this environment alone can't move the others.
   // Pointing every environment at a new image changes production's config,
   // which the production rule keeps from editors.
-  const canAll = useCanOnProject(project, Perms.Deploy) && !useProductionGate(project);
+  const canDeploy = useCanOnProject(project, Perms.Deploy);
+  const projectGate = useProductionGate(project);
+  const canAll = canDeploy && !projectGate;
   const oneEnv = scopable && (scope === "env" || !canAll);
   const targetEnv = oneEnv || (!scopable && env) ? group : undefined;
   const gate = useProductionGate(project, targetEnv);
