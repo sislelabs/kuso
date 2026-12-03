@@ -465,7 +465,7 @@ func (c *ChangeRequests) emit(cr *db.ChangeRequest, title, desc string) {
 	}
 	c.Notify.Emit(notify.Event{
 		Type: notify.EventChangeRequest, Timestamp: time.Now().UTC(), Project: cr.Project, Title: title, Description: desc,
-		Severity: "info", URL: "/requests?id=" + cr.ID,
+		Severity: "info", URL: "/projects/" + url.PathEscape(cr.Project) + "/settings#requests",
 		Extra: map[string]string{"changeRequest": cr.ID, "status": cr.Status, "requestedBy": cr.RequesterName},
 	})
 }
