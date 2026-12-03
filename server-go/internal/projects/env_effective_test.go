@@ -37,8 +37,9 @@ func effectiveFixture(t *testing.T) *Service {
 		secretRefVar("DIRECT_URL", "p-db-staging-conn", "DIRECT_URL"),
 		kube.KusoEnvVar{Name: "API", Value: "http://p-api-staging.kuso.svc.cluster.local:8080"},
 		kube.KusoEnvVar{Name: "PINNED", Value: "staging"},
+		kube.KusoEnvVar{Name: "STAGING_ONLY", Value: "plain"},
 	), "p-web-secrets", "p-web-staging-secrets", "p-db-staging-conn")
-	_ = unstructured.SetNestedSlice(staging.obj.Object, []any{"PINNED"}, "spec", "envOverrides")
+	_ = unstructured.SetNestedSlice(staging.obj.Object, []any{"PINNED", "STAGING_ONLY"}, "spec", "envOverrides")
 	return fakeServiceWithSecrets(t, []runtime.Object{
 		resolvedSecret("p-web-secrets", map[string]string{"SHARED": "all", "TOKEN": "prod-token"}),
 		resolvedSecret("p-web-staging-secrets", map[string]string{"TOKEN": "staging-token", "ONLY": "s"}),
@@ -80,6 +81,13 @@ func TestGetEnvForEnv_StagingNeverReadsProduction(t *testing.T) {
 	if r := st["ONLY"]; r.Source != envSecretSource || r.Value != "s" {
 		t.Errorf("ONLY: %+v", r)
 	}
+	// The env's own plain values show, beside a service value or alone.
+	if r := st["PINNED"]; r.EnvValue != "staging" {
+		t.Errorf("PINNED: %+v, want staging's own value", r)
+	}
+	if r := st["STAGING_ONLY"]; !r.EnvOnly || r.Value != "plain" {
+		t.Errorf("STAGING_ONLY: %+v", r)
+	}
 	for name, r := range st {
 		for _, v := range []string{r.Value, r.EnvValue} {
 			if v == "postgres://p-db/prod" || v == "postgres://p-db/direct" || v == "prod-token" {
@@ -91,8 +99,10 @@ func TestGetEnvForEnv_StagingNeverReadsProduction(t *testing.T) {
 	if r := prod["DATABASE_URL"]; r.Addon != "db" || r.Value != "postgres://p-db/prod" {
 		t.Errorf("production DATABASE_URL: %+v", r)
 	}
-	if _, ok := prod["ONLY"]; ok {
-		t.Error("production lists staging's key")
+	for _, k := range []string{"ONLY", "STAGING_ONLY"} {
+		if _, ok := prod[k]; ok {
+			t.Errorf("production lists staging's %s", k)
+		}
 	}
 }
 

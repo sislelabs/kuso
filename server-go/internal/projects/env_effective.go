@@ -77,6 +77,9 @@ func (s *Service) GetEnvForEnv(ctx context.Context, project, service, envName st
 		switch {
 		case ev.EnvOnly && !production:
 			ev.Value = ""
+			if inline && mine.ValueFrom == nil {
+				ev.EnvValue = mine.Value
+			}
 		case ev.EnvOnly:
 			ev.Value = s.sharedValue(ctx, ns, project, shared, e, reveal)
 		case !reveal && ev.Plain != nil && *ev.Plain:
@@ -92,6 +95,17 @@ func (s *Service) GetEnvForEnv(ctx context.Context, project, service, envName st
 			ev.EnvValue = mine.Value
 		}
 		out = append(out, ev)
+	}
+	// A plain value set for this env only has no service row to sit on.
+	for _, e := range env.Spec.EnvVars {
+		if !seen[e.Name] && slices.Contains(env.Spec.EnvOverrides, e.Name) {
+			seen[e.Name] = true
+			ev := EnvVar{Name: e.Name, Value: e.Value, ValueFrom: e.ValueFrom, EnvOnly: true}
+			if e.ValueFrom != nil {
+				ev.Value, ev.EnvRef = vals[e.Name].Value, addonKeyRef(project, e)
+			}
+			out = append(out, ev)
+		}
 	}
 	for _, k := range slices.Sorted(maps.Keys(ownWins)) {
 		if _, inline := inEnv[k]; !seen[k] && !inline {
