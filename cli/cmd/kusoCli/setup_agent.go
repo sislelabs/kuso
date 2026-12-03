@@ -63,6 +63,11 @@ var setupAgentCmd = &cobra.Command{
      default). It is kept in ~/.kuso/agents, never in the repo, and your
      own login is never handed to the agent.
 
+Every kuso command run inside the repo (its git root) then uses the agent's
+token too, so an agent driving the CLI is held to the same scope; 'kuso
+version' shows the identity in use. KUSO_AS_ME=1 runs a command on your own
+login; setup, login, logout, token and mcp always do.
+
 The token renews itself while the agent uses it: past half its life, the
 next 'kuso mcp --agent' swaps it for a fresh one of the same scope and
 length. One left unused for 30 days (the --ttl) expires, and revoking it
@@ -124,9 +129,22 @@ shows them and 'kuso session undo' takes one back.`,
 			return fmt.Errorf("--ttl: %w", err)
 		}
 		name := sanitizeName(client + "-" + project)
+		prev, _ := loadAgent(name)
 		rec, reused, err := ensureAgentToken(agentRecord{Name: name, Client: client, URL: base, Project: project, Access: setupAccess, Environments: envs}, exp)
 		if err != nil {
 			return err
+		}
+		root := repoRoot(dir)
+		changed := false
+		if prev != nil {
+			for _, d := range prev.Dirs {
+				changed = addAgentDir(&rec, d) || changed
+			}
+		}
+		if addAgentDir(&rec, root) || changed {
+			if err := saveAgent(rec); err != nil {
+				return fmt.Errorf("store the agent's repo: %w", err)
+			}
 		}
 		skillRef, skillErr := installSkill(filepath.Join(dir, cc.skillDir))
 		configPath := filepath.Join(dir, cc.configFile)
@@ -134,7 +152,7 @@ shows them and 'kuso session undo' takes one back.`,
 			return err
 		}
 		res := setupAgentResult{
-			Client: client, Dir: dir, Config: configPath, Transport: setupTransport, Agent: name,
+			Client: client, Dir: dir, Config: configPath, Transport: setupTransport, Agent: name, CLIDir: root,
 			Token: setupTokenView{ID: rec.ID, Name: rec.TokenName, Scope: scopeText(rec.Access, []string{rec.Project}, rec.Environments), ExpiresAt: rec.ExpiresAt, Reused: reused, File: agentFile(name)},
 			Can:   agentCan(rec), Cannot: agentCannot(rec),
 		}
@@ -175,6 +193,7 @@ type setupAgentResult struct {
 	SkillError string         `json:"skillError,omitempty"`
 	Config     string         `json:"config"`
 	Transport  string         `json:"transport"`
+	CLIDir     string         `json:"cliDir"`
 	Token      setupTokenView `json:"token"`
 	Can        []string       `json:"can"`
 	Cannot     []string       `json:"cannot"`
@@ -193,6 +212,7 @@ func printSetupAgent(r setupAgentResult, title string) {
 		how = "the instance's hosted /mcp"
 	}
 	fmt.Printf("  MCP     %s → %s\n", relTo(r.Dir, r.Config), how)
+	fmt.Printf("  CLI     every kuso command run in %s uses the agent's token\n          (%s=1 kuso ... runs one as you)\n", r.CLIDir, asMeEnv)
 	state := "new"
 	if r.Token.Reused {
 		state = "kept"
@@ -284,6 +304,8 @@ type agentRecord struct {
 	TokenName    string   `json:"tokenName"`
 	Token        string   `json:"token"`
 	ExpiresAt    string   `json:"expiresAt"`
+	// Dirs are the repos whose kuso commands run on this token.
+	Dirs []string `json:"dirs,omitempty"`
 }
 
 var agentNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
