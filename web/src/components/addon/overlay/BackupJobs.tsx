@@ -55,8 +55,9 @@ export function BackupJobCallout({
           )}
           {job.kind === "restore" && (
             <span className="mt-1 block">
-              Check the data before relying on it. A merge restore that fails because a migration added tables or views
-              works as a full replace (the default).
+              A replace restore that fails can leave the data partly loaded, so check it before relying on it. A merge
+              restore that fails changes nothing; if a migration added tables or views since the backup, restore with
+              replace (the default).
             </span>
           )}
         </>

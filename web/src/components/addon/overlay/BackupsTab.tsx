@@ -527,7 +527,11 @@ function ConfirmRestore({
                 )}
               </div>
             )}
-            <p className="text-[var(--error)]">The current data in {into} is replaced.</p>
+            <p className="text-[var(--error)]">
+              {kind === "postgres" && merge
+                ? `What the backup holds replaces the same data in ${into}; tables and rows added since stay.`
+                : `The current data in ${into} is replaced.`}
+            </p>
           </div>
         )
       }
