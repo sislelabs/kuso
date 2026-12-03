@@ -10,8 +10,19 @@ const (
 	// KeyExportedAtAnnotation is stamped on a key Secret each time it is
 	// exported, so health can say which keys still exist only in-cluster.
 	KeyExportedAtAnnotation = "kuso.sislelabs.com/backup-key-exported-at"
-	keySecretSuffix         = "-backup-key"
+	// KeyArchivedFromAnnotation names the "<namespace>/<secret>" a key was
+	// copied from before project delete removed that namespace.
+	KeyArchivedFromAnnotation = "kuso.sislelabs.com/backup-key-archived-from"
+	keySecretSuffix           = "-backup-key"
 )
+
+// ArchivedKeySecretName is the home-namespace copy of a key whose project
+// namespace was deleted. Named by key id, so a project recreated and
+// deleted again adds a copy only for a new key. The -backup-key suffix
+// lets an exported bundle import again.
+func ArchivedKeySecretName(keyID string) string {
+	return "kuso-archived-" + keyID + keySecretSuffix
+}
 
 // KeyRoleSelector is the label selector for every backup-key Secret.
 func KeyRoleSelector() string { return KeyRoleLabel + "=" + KeyRoleValue }
