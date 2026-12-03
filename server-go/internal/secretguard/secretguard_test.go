@@ -208,3 +208,39 @@ func TestSweepChanged_OnlyServicesMountingTheSecret(t *testing.T) {
 		t.Fatalf("events = %+v", *events)
 	}
 }
+
+// A targeted sweep sees only the changed Secret: it must not forget the copy
+// of another one the service still mounts.
+func TestSweepChanged_KeepsOtherMountedCopies(t *testing.T) {
+	ctx := context.Background()
+	g, kc, _ := fixture(t)
+	scope := kube.EnvScopeSecretName("alpha", "web", "production")
+	if _, err := kc.UpdateKusoEnvironmentWithRetry(ctx, "kuso", "alpha-web-production", func(live *kube.KusoEnvironment) error {
+		live.Spec.EnvFromSecrets = append(live.Spec.EnvFromSecrets, scope)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := kc.Clientset.CoreV1().Secrets("kuso").Create(ctx, &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: scope, Namespace: "kuso", Labels: map[string]string{kube.LabelProject: "alpha"}},
+		Data:       map[string][]byte{"ONLY_PROD": []byte("1")},
+	}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.SweepNamespace(ctx, "kuso"); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.SweepChanged(ctx, "kuso", map[string]bool{scope: true}); err != nil {
+		t.Fatal(err)
+	}
+	hist, err := kc.LoadConfigHistory(ctx, "kuso", "alpha", "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := hist.LiveSecret(secretName); !ok {
+		t.Error("targeted sweep of the env-scope Secret forgot the service Secret's copy")
+	}
+	if _, ok := hist.LiveSecret(scope); !ok {
+		t.Error("env-scope Secret's copy missing")
+	}
+}
