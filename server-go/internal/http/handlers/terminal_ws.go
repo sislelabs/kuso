@@ -46,8 +46,9 @@ type TerminalWSHandler struct {
 	Logger *slog.Logger
 	// Namespace is the home namespace.
 	Namespace string
-	// ConsoleEnabled is the kuso.console.enabled kill switch; nil allows.
-	ConsoleEnabled func() bool
+	// ShellAllowed is the shell kill switch for every route that runs a
+	// process in a pod; nil refuses, so a route mounted without it is shut.
+	ShellAllowed func() bool
 
 	// Per-user concurrency cap, same rationale as LogsWSHandler:
 	// a tab-storm must not open unbounded exec streams against the
@@ -57,6 +58,20 @@ type TerminalWSHandler struct {
 
 	// testExec replaces the kubelet stream in tests.
 	testExec func(ctx context.Context, ns, pod, container string, req execRequest, opts remotecommand.StreamOptions) error
+}
+
+// shellDisabledMessage names the setting that turned shell access off.
+const shellDisabledMessage = "forbidden: shell access is disabled on this instance (KUSO_SHELL_DISABLED or kuso.shell.disabled in the Kuso CR)"
+
+func shellAllowed(allowed func() bool) bool { return allowed != nil && allowed() }
+
+// shellRefused answers 403 unless the kill switch allows shell access.
+func shellRefused(w http.ResponseWriter, allowed func() bool) bool {
+	if shellAllowed(allowed) {
+		return false
+	}
+	writeErr(w, http.StatusForbidden, shellDisabledMessage)
+	return true
 }
 
 // maxTerminalsPerUser caps concurrent shell sessions per principal.
@@ -77,8 +92,7 @@ func (h *TerminalWSHandler) MountAPI(r chi.Router) {
 // Terminal upgrades to a WebSocket and proxies an interactive exec
 // into one pod of the service.
 func (h *TerminalWSHandler) Terminal(w http.ResponseWriter, r *http.Request) {
-	if h.ConsoleEnabled != nil && !h.ConsoleEnabled() {
-		writeErr(w, http.StatusForbidden, "forbidden: the browser terminal is disabled on this instance (kuso.console.enabled is false)")
+	if shellRefused(w, h.ShellAllowed) {
 		return
 	}
 	claims, respHeader, ok := authenticateWS(w, r, h.Issuer)
@@ -161,7 +175,7 @@ func (h *TerminalWSHandler) Terminal(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	watchWSAccess(ctx, cancel, conn, h.Issuer, claims, func(ctx context.Context, _ *auth.Claims) bool {
-		return (h.ConsoleEnabled == nil || h.ConsoleEnabled()) && callerHasProjectPerm(ctx, h.DB, project, auth.PermShellExec)
+		return shellAllowed(h.ShellAllowed) && callerHasProjectPerm(ctx, h.DB, project, auth.PermShellExec)
 	})
 
 	// stdinPipe carries bytes from the WS read loop to the kube exec

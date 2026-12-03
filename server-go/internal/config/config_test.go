@@ -48,6 +48,7 @@ func TestReload_AppliesCROverlay(t *testing.T) {
 		"kuso": map[string]any{
 			"console": map[string]any{"enabled": true},
 			"admin":   map[string]any{"disabled": true},
+			"shell":   map[string]any{"disabled": true},
 		},
 	}, true)
 	if err := s.Reload(context.Background()); err != nil {
@@ -59,6 +60,9 @@ func TestReload_AppliesCROverlay(t *testing.T) {
 	}
 	if !feats.AdminDisabled {
 		t.Error("AdminDisabled should be true from CR overlay")
+	}
+	if !feats.ShellDisabled {
+		t.Error("ShellDisabled should be true from CR overlay")
 	}
 	if !feats.Sleep {
 		t.Error("Sleep should be true (zeropod-system ns present)")

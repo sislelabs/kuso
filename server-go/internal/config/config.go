@@ -46,6 +46,8 @@ type Features struct {
 	AdminDisabled  bool
 	GithubAuth     bool
 	OAuth2Auth     bool
+	// ShellDisabled refuses every route that runs a process in a pod.
+	ShellDisabled bool
 }
 
 // New constructs a Service. namespace falls back to "kuso".
@@ -57,7 +59,7 @@ func New(k *kube.Client, namespace string) *Service {
 }
 
 // featuresFromEnv reads the env-driven boolean flags. The Kuso-CR-driven
-// fields (sleep, banner, console.enabled, admin.disabled) are folded in
+// fields (sleep, banner, console.enabled, admin.disabled, shell.disabled) are folded in
 // by Reload from the live CR.
 //
 // GithubAuth mirrors auth.NewGithubOAuth's fallback chain: when the
@@ -86,6 +88,7 @@ func featuresFromEnv() Features {
 		ConsoleEnabled: os.Getenv("KUSO_CONSOLE_ENABLED") == "true",
 		AuditEnabled:   os.Getenv("KUSO_AUDIT_ENABLED") != "false",
 		AdminDisabled:  os.Getenv("KUSO_ADMIN_DISABLED") == "true",
+		ShellDisabled:  os.Getenv("KUSO_SHELL_DISABLED") == "true",
 		GithubAuth:     githubID != "" && githubSecret != "" && githubCallback != "",
 		OAuth2Auth: os.Getenv("OAUTH2_CLIENT_AUTH_URL") != "" &&
 			os.Getenv("OAUTH2_CLIENT_TOKEN_URL") != "" &&
@@ -180,6 +183,11 @@ func (s *Service) Reload(ctx context.Context) error {
 		if admin, ok := kusoMap["admin"].(map[string]any); ok {
 			if v, ok := admin["disabled"].(bool); ok {
 				s.features.AdminDisabled = v
+			}
+		}
+		if shell, ok := kusoMap["shell"].(map[string]any); ok {
+			if v, ok := shell["disabled"].(bool); ok {
+				s.features.ShellDisabled = v
 			}
 		}
 	}

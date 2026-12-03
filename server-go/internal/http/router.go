@@ -148,6 +148,10 @@ type GithubDeps struct {
 	Dispatcher *github.Dispatcher
 }
 
+// shellAllowed is the kill switch every handler that runs a process in a
+// pod is given: allowed unless KUSO_SHELL_DISABLED or kuso.shell.disabled.
+func (d Deps) shellAllowed() bool { return d.Config == nil || !d.Config.Features().ShellDisabled }
+
 // NewRouter returns the chi router with all routes registered.
 func NewRouter(d Deps) http.Handler {
 	secretflow.Install(d.Kube)
@@ -444,6 +448,8 @@ func NewRouter(d Deps) http.Handler {
 			DB:        d.DB,
 			Audit:     d.Audit,
 			Logger:    d.Logger,
+			// Each handler built from this type needs it, or its exec routes refuse.
+			ShellAllowed: d.shellAllowed,
 		}
 		termH.Mount(r)
 	}
@@ -590,10 +596,7 @@ func mountAuthenticatedRoutes(
 			projH.Mount(r)
 			projH.MountNeeds(r)
 			if d.Kube != nil {
-				execH := &httphandlers.TerminalWSHandler{Namespace: d.Namespace, Svc: d.Projects, Kube: d.Kube, DB: d.DB, Audit: d.Audit, Logger: d.Logger}
-				if cfg := d.Config; cfg != nil {
-					execH.ConsoleEnabled = func() bool { return cfg.Features().ConsoleEnabled }
-				}
+				execH := &httphandlers.TerminalWSHandler{Namespace: d.Namespace, Svc: d.Projects, Kube: d.Kube, DB: d.DB, Audit: d.Audit, Logger: d.Logger, ShellAllowed: d.shellAllowed}
 				execH.MountAPI(r)
 			}
 		}
@@ -807,7 +810,7 @@ func mountAuthenticatedRoutes(
 			if d.Runs != nil {
 				runsH := &httphandlers.RunsHandler{Svc: d.Runs, DB: d.DB, Audit: d.Audit, Logger: d.Logger}
 				runsH.Mount(r)
-				sbH := &httphandlers.SandboxesHandler{Svc: d.Runs, DB: d.DB, Audit: d.Audit, Logger: d.Logger}
+				sbH := &httphandlers.SandboxesHandler{Svc: d.Runs, DB: d.DB, Audit: d.Audit, Logger: d.Logger, ShellAllowed: d.shellAllowed}
 				sbH.Mount(r)
 			}
 			if d.ProjectSecrets != nil {

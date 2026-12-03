@@ -80,6 +80,7 @@ Activator variables go on `deploy/kuso-activator`. Durations use Go syntax (`90s
 | `KUSO_DEV_CORS` | off | `1` allows any localhost origin. Development only. |
 | `KUSO_CONSOLE_CONFINE` | on | `off` drops the content security policy around addon consoles. |
 | `KUSO_CONSOLE_ENABLED` | off | Feature flag reported to the dashboard. |
+| `KUSO_SHELL_DISABLED` | off | `true` refuses every command run in a pod: `kuso shell`, `exec` and `cp`, the browser terminal, MCP `exec` and sandbox exec. The Kuso CR's `kuso.shell.disabled` does the same without a restart. |
 | `KUSO_ADMIN_DISABLED` | off | Feature flag reported to the dashboard. |
 
 ## Network
