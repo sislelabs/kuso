@@ -443,7 +443,9 @@ spec:
       # operator action.
       initContainers:
         - name: render-userlist
-          image: alpine/k8s:1.35.10
+          # Plain alpine: the script needs only sh, md5sum and awk, and
+          # alpine/k8s is ~300 MB for a kubectl this never runs.
+          image: alpine:3.24
           command: [/bin/sh, -ec]
           args:
             - |
@@ -462,10 +464,9 @@ spec:
               # bytes — the plaintext doesn't match the md5 hash the
               # client computes from its credentials.
               #
-              # We derive the hash with `md5sum`, which the alpine/k8s
-              # image already has. printf -n is portable here because
-              # we feed the concatenation through a pipe (no shell
-              # newline appended).
+              # We derive the hash with busybox `md5sum`. printf is
+              # portable here because we feed the concatenation through
+              # a pipe (no shell newline appended).
               hash="$(printf '%s%s' "$pass" "$user" | md5sum | awk '{print $1}')"
               printf '"%s" "md5%s"\n' "$user" "$hash" > /shared/userlist.txt
               # 0444 (world-readable). The pgbouncer container runs as
