@@ -24,13 +24,21 @@ func dbUnavailableMW(next http.Handler) http.Handler {
 			// A change made now would leave no audit row or variable
 			// history, so it waits for the database like the reads that
 			// need it.
-			if !safeMethod(r.Method) {
+			if !safeMethod(r.Method) && !isHookPath(r.URL.Path) {
 				httperr.WriteDBUnavailableWritesPaused(w)
 				return
 			}
 		}
 		next.ServeHTTP(&dbOutageWriter{ResponseWriter: w}, r)
 	})
+}
+
+// isHookPath is a push from GitHub or CI. GitHub doesn't redeliver a failed
+// delivery, so pausing it would lose the deploy; the handlers decide
+// themselves what they can do without the database.
+func isHookPath(path string) bool {
+	return path == "/api/github/webhook" || path == "/api/webhooks/github" ||
+		strings.HasPrefix(path, "/api/hooks/deploy/")
 }
 
 func safeMethod(m string) bool {
