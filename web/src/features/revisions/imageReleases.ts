@@ -107,6 +107,28 @@ function dropMirroredEnvImages(revisions: Revision[]): Revision[] {
   });
 }
 
+export const OWN_IMAGE_ANNOTATION = "kuso.sislelabs.com/own-image";
+
+// releaseRevisionsFor picks the revisions an environment's release list
+// reads. The service's history is production's: it records production's
+// deploys and promotions, and its image edits reach another environment
+// only while that one follows the service (no own-image mark). Read as a
+// named environment's, those rows came out Live or Replaced for an
+// environment they never touched.
+export function releaseRevisionsFor(
+  serviceRevs: Revision[],
+  envRevs: Revision[],
+  env: { primary: boolean; ownImage: boolean },
+): Revision[] {
+  if (env.primary) return [...serviceRevs, ...envRevs];
+  const shared = serviceRevs.filter((r) => {
+    const s = r.snapshot;
+    if (s && typeof s === "object" && (s as Record<string, unknown>).op === "environment.image") return false;
+    return !env.ownImage || !patchImage(s);
+  });
+  return [...shared, ...envRevs];
+}
+
 // imageReleases picks the revisions that set a runtime=image service's
 // image (each saved tag, plus the create-time one on newer servers),
 // newest first. Everything else stays a plain config change.

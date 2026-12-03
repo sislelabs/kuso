@@ -43,6 +43,8 @@ import {
   interleaveTimeline,
   liveImagesOf,
   neverRan,
+  OWN_IMAGE_ANNOTATION,
+  releaseRevisionsFor,
   shortDigest,
   useRevertRevision,
   useReverting,
@@ -1178,13 +1180,19 @@ function ImageReleaseHistory({
     return <QueryErrorState what="release history" error={serviceRevs.error} onRetry={() => void serviceRevs.refetch()} />;
   }
   // Env revisions carry this env's own image rollbacks.
-  const { releases: all, other: config } = imageReleases(mergeVarSets([...(serviceRevs.data ?? []), ...(envRevs.data ?? [])]), image);
+  const revs = releaseRevisionsFor(serviceRevs.data ?? [], envRevs.data ?? [], {
+    // The env the service's own image belongs to: production, or an
+    // env-group copy's only env.
+    primary: !env || envGroupName(env) === "production" || env.metadata.name === `${env.spec.service}-production`,
+    ownImage: !!env?.metadata.annotations?.[OWN_IMAGE_ANNOTATION],
+  });
+  const { releases: all, other: config } = imageReleases(mergeVarSets(revs), image);
   const live = liveImagesOf(env?.metadata?.annotations);
   // A release that never became ready stays its own row: folding it into
   // "N earlier switches" after a rollback would hide the failure.
   const releases = collapseFlipFlops(all, (r) => neverRan(r, live));
   const group = envGroupName(env);
-  const outcome = configRolloutOutcome([...(serviceRevs.data ?? []), ...(envRevs.data ?? [])], env);
+  const outcome = configRolloutOutcome(revs, env);
   // interleaveTimeline orders "builds" by startedAt; a release is placed by
   // the time its tag was saved.
   const items = releases.map((r) => ({ ...r, startedAt: r.revision.createdAt }));

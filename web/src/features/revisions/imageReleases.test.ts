@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Revision } from "./api";
-import { collapseFlipFlops, imageReleases, liveImagesOf, neverRan, shortDigest } from "./imageReleases";
+import { collapseFlipFlops, imageReleases, liveImagesOf, neverRan, releaseRevisionsFor, shortDigest } from "./imageReleases";
 
 const rev = (id: string, createdAt: string, snapshot: unknown): Revision => ({
   id,
@@ -34,6 +34,37 @@ describe("imageReleases", () => {
     const again = [...revs, rev("f", "2026-11-06T00:00:00Z", { patch: { image: { repository: "nginx", tag: "1.27" } } })];
     const { releases } = imageReleases(again, { repository: "nginx", tag: "1.27" });
     expect(releases.filter((r) => r.current).map((r) => r.revision.id)).toEqual(["f"]);
+  });
+});
+
+describe("releaseRevisionsFor", () => {
+  const img = (tag: string) => ({ repository: "nginx", tag });
+  const service = [
+    rev("first", "2026-11-01T00:00:00Z", { patch: { image: img("1.25") } }),
+    // Production's promotion, copied onto the service's history.
+    rev("promo", "2026-11-04T00:00:00Z", { op: "environment.image", from: "staging", image: img("1.26"), service: "web", env: "production", informational: true }),
+    rev("port", "2026-11-02T00:00:00Z", { patch: { port: 81 } }),
+  ];
+  const staging = [{ ...rev("own", "2026-11-03T00:00:00Z", { op: "environment.image", image: img("1.26"), service: "web", env: "staging" }), kind: "environment" as const, name: "web-staging" }];
+
+  it("keeps a named environment's list to its own releases", () => {
+    const revs = releaseRevisionsFor(service, staging, { primary: false, ownImage: true });
+    const { releases, other } = imageReleases(revs, img("1.26"));
+    expect(releases.map((r) => [r.revision.id, r.current])).toEqual([["own", true]]);
+    expect(other.map((r) => r.id)).toEqual(["port"]);
+  });
+
+  it("keeps the service's image edits for an environment that follows them", () => {
+    const revs = releaseRevisionsFor(service, staging, { primary: false, ownImage: false });
+    expect(imageReleases(revs, img("1.26")).releases.map((r) => r.revision.id)).toEqual(["own", "first"]);
+  });
+
+  it("reads both histories for production", () => {
+    const revs = releaseRevisionsFor(service, [], { primary: true, ownImage: false });
+    expect(imageReleases(revs, img("1.26")).releases.map((r) => [r.revision.id, r.current])).toEqual([
+      ["promo", true],
+      ["first", false],
+    ]);
   });
 });
 
