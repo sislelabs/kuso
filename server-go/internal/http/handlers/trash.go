@@ -244,7 +244,7 @@ func binFail(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, trash.ErrNotFound), errors.Is(err, projects.ErrNotFound):
 		writeErr(w, http.StatusNotFound, err.Error())
-	case errors.Is(err, trash.ErrInBin), errors.Is(err, projects.ErrConflict):
+	case errors.Is(err, trash.ErrInBin), errors.Is(err, trash.ErrBusy), errors.Is(err, projects.ErrConflict):
 		writeErr(w, http.StatusConflict, err.Error())
 	case errors.Is(err, projects.ErrInvalid):
 		writeErr(w, http.StatusBadRequest, err.Error())
