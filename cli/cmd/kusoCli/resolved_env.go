@@ -81,6 +81,9 @@ func checkLocalProduction(env *kusoApi.ResolvedEnv, o resolveOpts) error {
 	if !env.Production {
 		what = "production addons (" + strings.Join(shared, ", ") + ")"
 	}
+	if !o.yes && !stdinIsTTYFn() {
+		return fmt.Errorf("refusing to put %s on this machine without a confirmation, and there is no terminal to ask in; add --yes to --production to do it anyway", what)
+	}
 	return confirmDestructive(o.yes, fmt.Sprintf("Use %s on this machine?", what))
 }
 

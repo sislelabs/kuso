@@ -62,9 +62,9 @@ kuso domains add papelito web papelito.example.com
 #    service's managed Secret). `kuso secret set` writes the same Secret; use it
 #    for --env scoping, stdin input, or when the project's CLAUDE.md requires it.
 kuso env set papelito web NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
-kuso secret set papelito web STRIPE_SECRET_KEY sk_live_xxx
-# Values shared across services → project-level shared secret (one K=V/call):
-kuso shared-secret set papelito JWT_SECRET=...        # subscribed services inherit it
+pbpaste | kuso secret set papelito web STRIPE_SECRET_KEY -   # value on stdin, never in the command
+# Values shared across services → project-level shared secret (one key/call):
+pbpaste | kuso shared-secret set papelito JWT_SECRET=-       # subscribed services inherit it
 # Addon-conn key whose NAME differs from what your app reads → ${{ }} alias:
 kuso env set papelito web 'S3_ACCESS_KEY=${{ storage.S3_ACCESS_KEY_ID }}'
 

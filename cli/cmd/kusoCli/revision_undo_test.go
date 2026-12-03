@@ -125,3 +125,25 @@ func TestUndoReportNamesEnvStepAsShown(t *testing.T) {
 		t.Errorf("report:\n%s", out)
 	}
 }
+
+// Undoing an undo puts the bad change back; the plan must say so.
+func TestUndoOfAnUndoSaysItReapplies(t *testing.T) {
+	revs := []revisionRow{
+		rev("bad-cmd-id-long", "2026-11-09T10:00:00Z", `{"patch":{"command":["sh","-c","exit 1"]},"before":{"command":[]}}`),
+		rev("fix", "2026-11-09T10:01:00Z", `{"patch":{"command":[]},"before":{"command":["sh","-c","exit 1"]},"revertOf":"bad-cmd-id-long"}`),
+	}
+	plan, err := planUndo(revs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan.reapplies = revertedChange(plan.change, revs)
+	if got := plan.describe(); !strings.Contains(got, "it was itself an undo of the command change from") || !strings.Contains(got, "RE-APPLIES") {
+		t.Errorf("describe = %q", got)
+	}
+	if got := revertedChange(rev("r", "2026-11-09T10:01:00Z", `{"patch":{"port":1},"revertOf":"0123456789ab"}`), nil); got != "revision 01234567" {
+		t.Errorf("unlisted revert target = %q", got)
+	}
+	if got := revertedChange(revs[0], revs); got != "" {
+		t.Errorf("a direct edit reapplies nothing, got %q", got)
+	}
+}

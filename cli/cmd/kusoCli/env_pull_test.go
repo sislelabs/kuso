@@ -47,6 +47,39 @@ func TestWriteShellEnv_RoundTripsThroughShell(t *testing.T) {
 	}
 }
 
+// Reading production values isn't destructive; the refusal says what the
+// gate is and how to pass it.
+func TestCheckLocalProductionNamesTheGate(t *testing.T) {
+	orig := stdinIsTTYFn
+	stdinIsTTYFn = func() bool { return false }
+	t.Cleanup(func() { stdinIsTTYFn = orig })
+	err := checkLocalProduction(&kusoApi.ResolvedEnv{Name: "production", Production: true}, resolveOpts{production: true})
+	if err == nil || strings.Contains(err.Error(), "destructive") || !strings.Contains(err.Error(), "production values") || !strings.Contains(err.Error(), "--yes") {
+		t.Errorf("err = %v", err)
+	}
+	if err := checkLocalProduction(&kusoApi.ResolvedEnv{Name: "production", Production: true}, resolveOpts{production: true, yes: true}); err != nil {
+		t.Errorf("with --yes: %v", err)
+	}
+}
+
+// The hint after a production pull must be a command kuso dev accepts.
+func TestDevCommandAfterPull(t *testing.T) {
+	for _, c := range []struct {
+		env             kusoApi.ResolvedEnv
+		production, yes bool
+		want            string
+	}{
+		{kusoApi.ResolvedEnv{Name: "production", Production: true}, true, true, "kuso dev shop api --production --yes -- <command>"},
+		{kusoApi.ResolvedEnv{Name: "production", Production: true}, true, false, "kuso dev shop api --production -- <command>"},
+		{kusoApi.ResolvedEnv{Name: "staging"}, false, false, "kuso dev shop api --env staging -- <command>"},
+		{kusoApi.ResolvedEnv{Name: "staging"}, true, true, "kuso dev shop api --env staging --production --yes -- <command>"},
+	} {
+		if got := devCommand("shop", "api", &c.env, c.production, c.yes); got != c.want {
+			t.Errorf("devCommand(%s, %t, %t) = %q, want %q", c.env.Name, c.production, c.yes, got, c.want)
+		}
+	}
+}
+
 func TestDotenvValue(t *testing.T) {
 	for _, c := range [][2]string{
 		{"postgres://u:p@h:5432/d?a=b", "postgres://u:p@h:5432/d?a=b"},

@@ -19,11 +19,26 @@ export function changedKeys(rev: Revision): string[] | null {
 
 const VAR_OPS = new Set(["service.envVars", "service.envSecret", "environment.overrides"]);
 
-function snapshotField(rev: Revision, field: "op" | "undo"): string {
+function snapshotField(rev: Revision, field: "op" | "undo" | "revertOf"): string {
   const s = rev.snapshot;
   if (!s || typeof s !== "object") return "";
   const v = (s as Record<string, unknown>)[field];
   return typeof v === "string" ? v : "";
+}
+
+// revertedChange names the change this revision took back (it was a revert
+// or an undo): "the command change", or "revision 1a2b3c4d" once that one is
+// no longer listed. undefined for a direct edit. Undoing such a row puts
+// that change back.
+export function revertedChange(rev: Revision, history: readonly Revision[]): { what: string; at?: string } | undefined {
+  const id = snapshotField(rev, "revertOf");
+  if (!id) return undefined;
+  const of = history.find((r) => r.id === id);
+  if (!of) return { what: `revision ${id.slice(0, 8)}` };
+  const keys = changedKeys(of)?.filter((k) => !k.startsWith("op:"));
+  if (keys && keys.length > 0) return { what: `the ${keys.join(", ")} change`, at: of.createdAt };
+  const names = changedNames(of);
+  return { what: names.length > 0 ? `the change to ${names.join(", ")}` : "an earlier change", at: of.createdAt };
 }
 
 // isVarChange: the revision set or removed variables, secret-backed or not.

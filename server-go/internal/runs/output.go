@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -190,10 +191,98 @@ func (s *Service) waitingIssue(ctx context.Context, ns, run string) (string, err
 			return "", err
 		}
 	}
+	now := time.Now()
 	for i := range pods {
-		if is := podreason.ForPod(&pods[i], time.Now()); is != nil && is.Kind != podreason.KindRolloutStall {
+		if is := podreason.ForPod(&pods[i], now); is != nil && is.Kind != podreason.KindRolloutStall {
 			return issueText(is), nil
 		}
 	}
+	for i := range pods {
+		if msg := s.addonWait(ctx, ns, &pods[i], now); msg != "" {
+			return msg, nil
+		}
+	}
 	return "", nil
+}
+
+const (
+	waitForAddonsContainer = "wait-for-addons"
+	// addonWaitQuiet: a fresh pod's first probes are often dropped until its
+	// network policy lands; only a longer wait is worth naming.
+	addonWaitQuiet = 15 * time.Second
+)
+
+// addonWait is why p still sits in its wait-for-addons init: the addon it
+// is waiting for, and what state that addon is in. "" when it isn't there,
+// or only just got there.
+func (s *Service) addonWait(ctx context.Context, ns string, p *corev1.Pod, now time.Time) string {
+	var started time.Time
+	for _, st := range p.Status.InitContainerStatuses {
+		if st.Name == waitForAddonsContainer && st.State.Running != nil {
+			started = st.State.Running.StartedAt.Time
+		}
+	}
+	if started.IsZero() || now.Sub(started) < addonWaitQuiet {
+		return ""
+	}
+	tail := int64(20)
+	lctx, cancel := context.WithTimeout(ctx, logTimeout)
+	defer cancel()
+	raw, _ := s.Kube.Clientset.CoreV1().Pods(ns).GetLogs(p.Name, &corev1.PodLogOptions{Container: waitForAddonsContainer, TailLines: &tail}).DoRaw(lctx)
+	waiting := waitingAddons(string(raw))
+	if len(waiting) == 0 {
+		return fmt.Sprintf("waiting for its addons to answer (the %s step, for %s)", waitForAddonsContainer, now.Sub(started).Round(time.Second))
+	}
+	parts := make([]string, 0, len(waiting))
+	for _, w := range waiting {
+		parts = append(parts, fmt.Sprintf("%s host %s (%s)", w.name, w.addr, s.addonState(ctx, ns, w.addr)))
+	}
+	return fmt.Sprintf("waiting for %s, for %s; the command starts once it answers or the wait gives up", strings.Join(parts, " and "), now.Sub(started).Round(time.Second))
+}
+
+type addonTarget struct{ name, addr string }
+
+// waitingAddons reads the wait-for-addons output: the addons it started
+// waiting for and has not reached.
+func waitingAddons(out string) []addonTarget {
+	var waiting []addonTarget
+	for _, line := range strings.Split(out, "\n") {
+		rest, ok := strings.CutPrefix(strings.TrimSpace(line), "wait-for-addons: ")
+		if !ok {
+			continue
+		}
+		if what, ok := strings.CutPrefix(rest, "waiting for "); ok {
+			if name, addr, ok := strings.Cut(what, " at "); ok {
+				waiting = append(waiting, addonTarget{name, addr})
+			}
+			continue
+		}
+		if name, _, ok := strings.Cut(rest, " reachable at "); ok {
+			waiting = slices.DeleteFunc(waiting, func(t addonTarget) bool { return t.name == name })
+		}
+	}
+	return waiting
+}
+
+// addonState says why the addon behind addr may not answer. In-cluster
+// addon hosts start with the addon's CR name.
+func (s *Service) addonState(ctx context.Context, ns, addr string) string {
+	host, _, _ := strings.Cut(addr, ":")
+	label, _, _ := strings.Cut(host, ".")
+	for _, name := range []string{label, strings.TrimSuffix(label, "-pooler")} {
+		a, err := s.Kube.GetKusoAddon(ctx, ns, name)
+		if err != nil {
+			continue
+		}
+		short := strings.TrimPrefix(a.Name, a.Spec.Project+"-")
+		switch {
+		case kube.InBin(a.Annotations):
+			return fmt.Sprintf("addon %s is in the recycle bin; bring it back with `kuso trash restore %s addon/%s`", short, a.Spec.Project, short)
+		case a.Spec.Stopped:
+			return fmt.Sprintf("addon %s is stopped", short)
+		default:
+			return fmt.Sprintf("addon %s is not answering; see why with `kuso project addon logs %s %s`", short, a.Spec.Project, short)
+		}
+	}
+	return "no addon of this project answers to that host"
 }
