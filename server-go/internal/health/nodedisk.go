@@ -65,7 +65,7 @@ func (w *Watcher) checkNodeDisks(ctx context.Context, onDisk map[string][]string
 		if w.diskOver == nil {
 			w.diskOver = map[string]int{}
 		}
-		fire := false
+		fire, cleared := false, false
 		switch {
 		case pct >= threshold:
 			w.diskOver[key]++
@@ -75,11 +75,25 @@ func (w *Watcher) checkNodeDisks(ctx context.Context, onDisk map[string][]string
 			}
 		case pct < volumeClearPct:
 			delete(w.diskOver, key)
+			cleared = w.fired[key]
 			delete(w.fired, key)
 		default:
 			delete(w.diskOver, key)
 		}
 		w.mu.Unlock()
+		// rule_id pairs the resolve with its fire, which is what closes the
+		// row in "Needs attention".
+		extra := map[string]string{"node": n.Name, "rule_id": nodeDiskRuleID(n.Name)}
+		if cleared {
+			if err := w.sendDurable(notify.AlertResolved(fmt.Sprintf("Node %s disk", n.Name),
+				fmt.Sprintf("%s of %s used on %s (%d%%), under the %d%% all-clear line.", gib(used), gib(fs.CapacityBytes), n.Name, pct, volumeClearPct),
+				extra)); err != nil {
+				w.mu.Lock()
+				w.fired[key] = true
+				w.mu.Unlock()
+			}
+			continue
+		}
 		if !fire {
 			continue
 		}
@@ -94,7 +108,7 @@ func (w *Watcher) checkNodeDisks(ctx context.Context, onDisk map[string][]string
 			fmt.Sprintf("Node %s disk %d%% full", n.Name, pct),
 			body,
 			"warn",
-			map[string]string{"node": n.Name},
+			extra,
 		))
 		if err != nil {
 			// Not delivered (the outbox is in Postgres, maybe on this very
@@ -105,3 +119,7 @@ func (w *Watcher) checkNodeDisks(ctx context.Context, onDisk map[string][]string
 		}
 	}
 }
+
+// nodeDiskRuleID stands in for an alert rule's id on the built-in node
+// disk alert.
+func nodeDiskRuleID(node string) string { return "node-disk-fill:" + node }

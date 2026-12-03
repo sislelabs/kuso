@@ -86,3 +86,26 @@ func TestListOpenNotificationEvents_OnlyOpenRowsOfTheTypes(t *testing.T) {
 		t.Fatalf("open = %+v, want only the traffic-stopped row", list)
 	}
 }
+
+// R8-REL-4: the node disk alert's resolve closes its fire.
+func TestNotificationAttention_NodeDiskResolveClosesFire(t *testing.T) {
+	d := openTestDB(t)
+	ctx := context.Background()
+	if _, err := d.ExecContext(ctx, `DELETE FROM "NotificationEvent"`); err != nil {
+		t.Fatal(err)
+	}
+	extra := map[string]string{"node": "n1", "rule_id": "node-disk-fill:n1"}
+	if err := d.InsertNotificationEvent(ctx, NotificationEvent{Type: "alert.fired", Title: "Node n1 disk 92% full", Severity: "warn", Extra: extra}); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := d.ListAttentionNotificationEvents(ctx, 50); len(list) != 1 {
+		t.Fatalf("attention before the resolve = %d rows, want 1", len(list))
+	}
+	if err := d.InsertNotificationEvent(ctx, NotificationEvent{Type: "alert.fired", Title: "Resolved · Node n1 disk", Severity: "info",
+		Extra: map[string]string{"node": "n1", "rule_id": "node-disk-fill:n1", "state": "resolved"}}); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := d.ListAttentionNotificationEvents(ctx, 50); len(list) != 0 {
+		t.Fatalf("attention after the resolve = %+v, want none", list)
+	}
+}

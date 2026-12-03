@@ -45,11 +45,48 @@ func TestNodeDiskFillAlert(t *testing.T) {
 
 	usedPct = 50
 	w.checkNodeDisks(ctx, onDisk)
+	if len(events) != 2 || events[1].Extra["state"] != "resolved" || events[1].Extra["rule_id"] != events[0].Extra["rule_id"] || events[0].Extra["rule_id"] == "" {
+		t.Fatalf("drain: events = %+v, want a resolve paired with the fire", events)
+	}
+	w.checkNodeDisks(ctx, onDisk)
 	usedPct = 90
 	w.checkNodeDisks(ctx, onDisk)
 	w.checkNodeDisks(ctx, onDisk)
-	if len(events) != 2 {
+	if len(events) != 3 {
 		t.Fatalf("did not re-arm after the disk drained: %d events", len(events))
+	}
+}
+
+// R8-REL-4: the fire survives a kuso-server restart, so the disk draining
+// afterwards still sends the resolve that closes it.
+func TestNodeDiskResolveAfterRestart(t *testing.T) {
+	ctx := context.Background()
+	store := &memStore{v: map[string]string{}}
+	usedPct := int64(92)
+	disks := func(context.Context, []*corev1.Node) map[string]kube.NodeFS {
+		return map[string]kube.NodeFS{"n1": {CapacityBytes: 100 << 30, AvailableBytes: (100 - usedPct) << 30}}
+	}
+	watcher := func(events *[]notify.Event) *Watcher {
+		cs := fake.NewSimpleClientset(&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "n1"}})
+		w := New(&kube.Client{Clientset: cs}, testNS, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		w.Store, w.nodeDisks = store, disks
+		w.emit = func(e notify.Event) { *events = append(*events, e) }
+		w.restoreState(ctx)
+		return w
+	}
+	var before, after []notify.Event
+	w1 := watcher(&before)
+	w1.checkNodeDisks(ctx, nil)
+	w1.checkNodeDisks(ctx, nil)
+	w1.persistState(ctx)
+	if len(before) != 1 {
+		t.Fatalf("first process: %d events, want the fire", len(before))
+	}
+	usedPct = 40
+	w2 := watcher(&after)
+	w2.checkNodeDisks(ctx, nil)
+	if len(after) != 1 || after[0].Extra["state"] != "resolved" {
+		t.Fatalf("after restart: events = %+v, want one resolve", after)
 	}
 }
 
