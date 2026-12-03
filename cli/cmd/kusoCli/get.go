@@ -56,6 +56,9 @@ func apiErrorMessage(status int, body string) string {
 		out += fmt.Sprintf(" (request id: %s)", reqID)
 	}
 	if status == http.StatusUnauthorized {
+		if repoAgent != nil {
+			return out + ": agent " + repoAgent.Name + "'s token was revoked or has expired; a person mints it a new one with `" + setupAgentAgain(*repoAgent) + "` in this repo"
+		}
 		out += ": run `kuso login` to refresh the token"
 	}
 	return out

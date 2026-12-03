@@ -171,7 +171,7 @@ func identityLine() string {
 
 // agentRefusalHint follows an error the agent's scope caused.
 func agentRefusalHint(msg string) string {
-	if repoAgent == nil || !regexp.MustCompile(`(?i)scope|unauthorized|forbidden|production|\b40[13]\b`).MatchString(msg) {
+	if repoAgent == nil || strings.Contains(msg, "kuso setup agent") || !regexp.MustCompile(`(?i)scope|unauthorized|forbidden|production|\b40[13]\b`).MatchString(msg) {
 		return ""
 	}
 	hint := "this repo runs kuso as agent " + repoAgent.Name + " (" + repoAgent.scope() + ")"
