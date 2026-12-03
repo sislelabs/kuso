@@ -22,6 +22,8 @@ func TestWaitVerdicts(t *testing.T) {
 			{200, "[" + row("watching", "") + "]"},
 			{200, "[" + row("healthy", `,"summary":"no new errors or restarts; 300 requests"`) + "]"},
 		}, out: "healthy: no new errors or restarts"},
+		"quiet app stops once it serves": {script: []scriptedResp{{200, "[" + row("watching", `,"signals":{"expectLowTraffic":true}`) + "]"}},
+			out: "web (production): live; not enough traffic to verify errors"},
 		"too quiet": {script: []scriptedResp{{200, "[" + row("inconclusive", `,"summary":"only 3 requests in 2m0s"`) + "]"}}, out: "not verified: only 3 requests"},
 		"regressed": {script: []scriptedResp{{200, "[" + row("regressed",
 			`,"summary":"9 new errors","image":"r:2","previousImage":"r:1","evidence":[{"kind":"new_errors","regressed":true,"summary":"9 new errors"},{"kind":"latency","summary":"note"}]`) + "]"}},
