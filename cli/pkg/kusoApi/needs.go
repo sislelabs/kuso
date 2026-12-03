@@ -1,6 +1,7 @@
 package kusoApi
 
 import (
+	"context"
 	"net/url"
 
 	"github.com/go-resty/resty/v2"
@@ -58,6 +59,11 @@ type NeedsView struct {
 
 // GetNeeds lists what needs the caller; project "" is every project.
 func (k *KusoClient) GetNeeds(project string, all bool) (*resty.Response, error) {
+	return k.GetNeedsCtx(context.Background(), project, all)
+}
+
+// GetNeedsCtx is GetNeeds bounded by ctx.
+func (k *KusoClient) GetNeedsCtx(ctx context.Context, project string, all bool) (*resty.Response, error) {
 	q := url.Values{}
 	if project != "" {
 		q.Set("project", project)
@@ -69,7 +75,7 @@ func (k *KusoClient) GetNeeds(project string, all bool) (*resty.Response, error)
 	if len(q) > 0 {
 		path += "?" + q.Encode()
 	}
-	return k.client.Get(path)
+	return k.client.GetCtx(ctx, path)
 }
 
 // DismissNeed hides an item until it starts over, or for a while (for:

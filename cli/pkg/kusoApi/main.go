@@ -8,6 +8,7 @@
 package kusoApi
 
 import (
+	"context"
 	"crypto/tls"
 	_ "embed"
 	"encoding/json"
@@ -124,7 +125,10 @@ func (r *request) take() *resty.Request {
 	return req
 }
 
-func (r *request) Get(url string) (*resty.Response, error)    { return r.take().Get(url) }
+func (r *request) Get(url string) (*resty.Response, error) { return r.take().Get(url) }
+func (r *request) GetCtx(ctx context.Context, url string) (*resty.Response, error) {
+	return r.take().SetContext(ctx).Get(url)
+}
 func (r *request) Post(url string) (*resty.Response, error)   { return r.take().Post(url) }
 func (r *request) Put(url string) (*resty.Response, error)    { return r.take().Put(url) }
 func (r *request) Patch(url string) (*resty.Response, error)  { return r.take().Patch(url) }
