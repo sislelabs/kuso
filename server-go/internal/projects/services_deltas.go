@@ -253,6 +253,9 @@ type SetEnvVarRequest struct {
 	Value       string                  `json:"value,omitempty"`
 	SecretRef   *SetEnvVarSecretRefBody `json:"secretRef,omitempty"`
 	SecretValue *string                 `json:"secretValue,omitempty"`
+	// plain: a SecretValue env list may show (the unified write); see
+	// envValueKindsAnnotation.
+	plain bool
 }
 
 type SetEnvVarSecretRefBody struct {
@@ -318,7 +321,7 @@ func (s *Service) setEnvVarLocked(ctx context.Context, ns, project, service, nam
 	// EnrichServiceWithManagedSecretKeys. We return the (unchanged)
 	// service spec so the caller can re-baseline like the other branches.
 	if hasSecretValue {
-		if err := s.upsertManagedSecretKey(ctx, ns, project, service, name, *req.SecretValue); err != nil {
+		if err := s.upsertManagedSecretKey(ctx, ns, project, service, name, *req.SecretValue, req.plain); err != nil {
 			return nil, err
 		}
 		// Mount the managed Secret on every non-preview env. Nothing else
@@ -450,7 +453,7 @@ func (s *Service) SetEnvValue(ctx context.Context, project, service, name, value
 
 func (s *Service) setEnvValueLocked(ctx context.Context, ns, project, service, name, value string, storage EnvStorage) (*kube.KusoService, error) {
 	if storage == StorageSecret {
-		svc, err := s.setEnvVarLocked(ctx, ns, project, service, name, SetEnvVarRequest{SecretValue: &value})
+		svc, err := s.setEnvVarLocked(ctx, ns, project, service, name, SetEnvVarRequest{SecretValue: &value, plain: plainUnlessCredential(name, value)})
 		if err != nil {
 			return svc, err
 		}
@@ -681,7 +684,7 @@ func btoi(b bool) int {
 // version of this comment claimed every env already mounted <svc>-secrets
 // — false, and the resulting gap silently dropped every literal env var
 // on pods; see managed_secret_attach.go).
-func (s *Service) upsertManagedSecretKey(ctx context.Context, ns, project, service, key, value string) error {
+func (s *Service) upsertManagedSecretKey(ctx context.Context, ns, project, service, key, value string, plain bool) error {
 	svc, err := s.Kube.GetKusoService(ctx, ns, serviceCRName(project, service))
 	if err == nil {
 		err = kube.ServiceWritable(svc)
@@ -691,11 +694,11 @@ func (s *Service) upsertManagedSecretKey(ctx context.Context, ns, project, servi
 	}
 	s.Kube.KeepSecretValues(ctx, ns, project, service)
 	return retry.RetryOnConflict(retry.DefaultBackoff, func() error {
-		return s.tryUpsertManagedSecretKey(ctx, ns, project, service, key, value)
+		return s.tryUpsertManagedSecretKey(ctx, ns, project, service, key, value, plain)
 	})
 }
 
-func (s *Service) tryUpsertManagedSecretKey(ctx context.Context, ns, project, service, key, value string) error {
+func (s *Service) tryUpsertManagedSecretKey(ctx context.Context, ns, project, service, key, value string, plain bool) error {
 	name := kube.ServiceSecretName(project, service)
 	secrets := s.Kube.Clientset.CoreV1().Secrets(ns)
 	sec, err := secrets.Get(ctx, name, metav1.GetOptions{})
@@ -717,6 +720,7 @@ func (s *Service) tryUpsertManagedSecretKey(ctx context.Context, ns, project, se
 			Type: corev1.SecretTypeOpaque,
 			Data: map[string][]byte{key: []byte(value)},
 		}
+		markEnvValueKind(sec, key, value, plain)
 		if _, cerr := secrets.Create(ctx, sec, metav1.CreateOptions{}); cerr != nil {
 			// A concurrent creator won the race — fall through to a
 			// read-modify-write patch so we don't clobber its keys.
@@ -737,6 +741,7 @@ func (s *Service) tryUpsertManagedSecretKey(ctx context.Context, ns, project, se
 		sec.Data = map[string][]byte{}
 	}
 	sec.Data[key] = []byte(value)
+	markEnvValueKind(sec, key, value, plain)
 	if _, uerr := secrets.Update(ctx, sec, metav1.UpdateOptions{}); uerr != nil {
 		return fmt.Errorf("update secret %s: %w", name, uerr)
 	}

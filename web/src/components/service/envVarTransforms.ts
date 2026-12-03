@@ -45,6 +45,8 @@ export interface Row {
   // Every other row (literal, opaque secretKeyRef, resolved addon ref)
   // is deleted implicitly by being omitted from the bulk overwrite.
   managed?: boolean;
+  // plain is the server's record for a managed row (KusoEnvVar.plain).
+  plain?: boolean;
   // origValueFrom preserves the raw `valueFrom` blob the server sent
   // for a secret-backed row that the editor has NO user-facing
   // representation for (legacy fieldRef / configMapKeyRef, a
@@ -213,6 +215,7 @@ function sharedRow(
       fromSecret: false,
       secretBacked: true,
       managed: true,
+      plain: v.plain,
       visible: false,
       origName: v.name ?? "",
     };

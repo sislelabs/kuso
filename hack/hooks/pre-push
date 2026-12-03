@@ -20,7 +20,12 @@ if [[ "${KUSO_SKIP_HOOKS:-}" == "1" ]]; then
   exit 0
 fi
 
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# The tree being pushed, not the one this file lives in: with an absolute
+# core.hooksPath a linked worktree's push runs the main checkout's copy.
+# git sets GIT_DIR for hooks, and with it set --show-toplevel just echoes
+# the cwd, so discover from the cwd without it.
+repo_root="$(env -u GIT_DIR -u GIT_WORK_TREE git rev-parse --show-toplevel 2>/dev/null)" ||
+  repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$repo_root" || exit 1
 
 # ---- figure out the range being pushed -------------------------------

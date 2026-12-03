@@ -33,6 +33,16 @@ type CrashReport struct {
 	Classification *failures.Classification `json:"classification,omitempty"`
 }
 
+// ContainerWaiting is a current container that cannot start at all
+// (ErrImagePull, CreateContainerConfigError …): there is no exit to
+// explain, so the kubelet's full message is the answer.
+type ContainerWaiting struct {
+	Pod       string `json:"pod"`
+	Container string `json:"container"`
+	Reason    string `json:"reason"`
+	Message   string `json:"message,omitempty"`
+}
+
 const (
 	crashClassifyLines = 50
 	crashShownLines    = 12
@@ -96,22 +106,51 @@ func pickCrash(pods []corev1.Pod, currentRS string) *crashTarget {
 	return best
 }
 
-// CrashReport reads the env's latest container termination. nil, nil when
-// no container of the env has died (nothing to explain).
-func (s *Service) CrashReport(ctx context.Context, project, service, env string) (*CrashReport, error) {
+// pickWaiting finds a current pod's container that is stuck before it
+// ever ran. Reasons that resolve on their own, or that a termination
+// already explains (CrashLoopBackOff), don't count.
+func pickWaiting(pods []corev1.Pod, currentRS string) *ContainerWaiting {
+	for i := range pods {
+		p := &pods[i]
+		if !podIsCurrent(p, currentRS) {
+			continue
+		}
+		for _, list := range [][]corev1.ContainerStatus{p.Status.InitContainerStatuses, p.Status.ContainerStatuses} {
+			for _, cs := range list {
+				w := cs.State.Waiting
+				if w == nil {
+					continue
+				}
+				switch w.Reason {
+				case "", "ContainerCreating", "PodInitializing", "CrashLoopBackOff":
+					continue
+				}
+				return &ContainerWaiting{Pod: p.Name, Container: cs.Name, Reason: w.Reason, Message: w.Message}
+			}
+		}
+	}
+	return nil
+}
+
+// CrashReport reads the env's latest container termination, and a
+// container stuck waiting to start. Both nil when there is nothing to
+// explain.
+func (s *Service) CrashReport(ctx context.Context, project, service, env string) (*CrashReport, *ContainerWaiting, error) {
 	ns, envCR, err := s.resolveOwnedEnv(ctx, project, service, env)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	pods, err := s.Kube.Clientset.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{
 		LabelSelector: "app.kubernetes.io/instance=" + envCR.Name,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("list pods: %w", err)
+		return nil, nil, fmt.Errorf("list pods: %w", err)
 	}
-	t := pickCrash(pods.Items, s.currentReplicaSet(ctx, ns, envCR.Name))
+	currentRS := s.currentReplicaSet(ctx, ns, envCR.Name)
+	waiting := pickWaiting(pods.Items, currentRS)
+	t := pickCrash(pods.Items, currentRS)
 	if t == nil {
-		return nil, nil
+		return nil, waiting, nil
 	}
 	lines := s.containerLogTail(ctx, ns, t.pod.Name, t.container, t.previous, crashClassifyLines)
 	cls := failures.Classify(lines, failures.Signal{Reason: t.term.Reason, ExitCode: t.term.ExitCode, Runtime: true})
@@ -142,7 +181,7 @@ func (s *Service) CrashReport(ctx context.Context, project, service, env string)
 		}
 		out.Classification = &cls
 	}
-	return out, nil
+	return out, waiting, nil
 }
 
 // containerLogTail reads the last n lines of one container's run.

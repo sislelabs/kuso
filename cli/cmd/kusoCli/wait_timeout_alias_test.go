@@ -45,4 +45,8 @@ func TestRolloutFailure_ImageServiceRevertsToWhatServes(t *testing.T) {
 	if _, err := previousBuild(nil, "production"); err == nil || !strings.Contains(err.Error(), "kuso deploy image") {
 		t.Error(err)
 	}
+	scriptedServer(t, []scriptedResp{{200, `[{"id":"b1","status":"succeeded","branch":"main","imageTag":"t1","liveEnvs":["production"]}]`}})
+	if err := rolloutFailure("p", "web", "production", "dockerfile", status, time.Now()); strings.Contains(err.Error(), "--previous") || !strings.Contains(err.Error(), "no earlier build") {
+		t.Errorf("first deploy: %v", err)
+	}
 }

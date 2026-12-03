@@ -262,17 +262,39 @@ func rolloutLine(status map[string]any, verdict string) string {
 
 // failingRolloutHints are the commands for a failing rollout of svc in
 // group. Every one names the env: without --env they act on production.
-func failingRolloutHints(project, svc, group, runtime string) (look, back string) {
+// back is empty when there is nothing to roll back to (a first deploy).
+func failingRolloutHints(project, svc, group, runtime string, canPrevious bool) (look, back string) {
 	env := ""
 	if group != "" && group != "production" {
 		env = " --env " + group
 	}
 	look = fmt.Sprintf("kuso service crash %s %s%s", project, svc, env)
-	back = fmt.Sprintf("kuso build rollback %s %s --previous%s", project, svc, env)
+	if canPrevious {
+		back = fmt.Sprintf("kuso build rollback %s %s --previous%s", project, svc, env)
+	}
 	if runtime == "image" {
 		back = fmt.Sprintf("kuso rollout revert %s %s%s", project, svc, env)
 	}
 	return look, back
+}
+
+// hasPreviousBuild reports whether `build rollback --previous` has a
+// build to go back to on group. Unknown (no session, API error) reads as
+// yes so the hint is not lost to a transient failure.
+func hasPreviousBuild(project, svc, group string) bool {
+	if api == nil {
+		return true
+	}
+	resp, err := api.ListBuilds(project, svc)
+	if checkRespErr(resp, err) != nil {
+		return true
+	}
+	var items []buildRow
+	if json.Unmarshal(resp.Body(), &items) != nil {
+		return true
+	}
+	_, err = previousBuild(items, defaultEnv(group))
+	return err == nil
 }
 
 func rolloutFailure(project, svc, group, runtime string, status map[string]any, now time.Time) error {
@@ -284,9 +306,13 @@ func rolloutFailure(project, svc, group, runtime string, status map[string]any, 
 		serviceStatusLabel(asString(status["state"])), rolloutReason(status, now))
 	switch state {
 	case "rollout_failing", "crashlooping", "stuck":
-		look, back := failingRolloutHints(project, svc, group, runtime)
-		msg += fmt.Sprintf("\n  look:      %s\n  roll back: %s, or kuso revision undo %s %s for a config change",
-			look, back, project, svc)
+		look, back := failingRolloutHints(project, svc, group, runtime, runtime != "image" && hasPreviousBuild(project, svc, group))
+		msg += "\n  look:      " + look
+		if back != "" {
+			msg += fmt.Sprintf("\n  roll back: %s, or kuso revision undo %s %s for a config change", back, project, svc)
+		} else {
+			msg += fmt.Sprintf("\n  roll back: no earlier build to go back to; kuso revision undo %s %s undoes a config change", project, svc)
+		}
 	case "stopped":
 		msg += fmt.Sprintf("\n  start it: kuso project service start %s %s", project, svc)
 	}

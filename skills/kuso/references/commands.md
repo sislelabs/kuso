@@ -730,7 +730,7 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 - `kuso project service add <project> <name>`: Add a service to a project (creates production env automatically)
 - `kuso project service apply-changes <project> <service>`: Apply several variable and spec edits with a single rollout
 - `kuso project service branches <project> <service>`: List the branches of a service's git repo
-- `kuso project service crash <project> <service>`: Show why a service's container last died: exit, log tail and diagnosis
+- `kuso project service crash <project> <service>`: Show why a service's container last died or cannot start: exit, log tail and diagnosis
 - `kuso project service delete <project> <name>`: Delete a service
 - `kuso project service deploy-hook <project> <service>`: Show or manage a service's deploy hook URL (deploy on push without a GitHub App)
 - `kuso project service drift <project> <service>`: Show whether a service's running pods match its saved spec
@@ -882,7 +882,7 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 - `kuso service add <project> <name>`: Add a service to a project (alias for `kuso project service add`)
 - `kuso service apply-changes <project> <service>`: Apply several variable and spec edits with a single rollout
 - `kuso service branches <project> <service>`: List the branches of a service's git repo
-- `kuso service crash <project> <service>`: Show why a service's container last died: exit, log tail and diagnosis
+- `kuso service crash <project> <service>`: Show why a service's container last died or cannot start: exit, log tail and diagnosis
 - `kuso service delete <project> <name>`: Delete a service
 - `kuso service deploy-hook <project> <service>`: Show or manage a service's deploy hook URL (deploy on push without a GitHub App)
 - `kuso service drift <project> <service>`: Show whether a service's running pods match its saved spec

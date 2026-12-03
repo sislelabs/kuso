@@ -277,6 +277,10 @@ type EnvVar struct {
 	// EnvOnly: the environment has its own value for this name, so it does
 	// not read this one. Value is blank outside production.
 	EnvOnly bool `json:"envOnly,omitempty"`
+	// Plain is set on a managed-secret row the Secret has a record of:
+	// true when it was written as a plain value (shown like a literal),
+	// false for a secret. Absent for keys written before the record.
+	Plain *bool `json:"plain,omitempty"`
 }
 
 // PatchRequestLimits edits a requestLimits block on a service or a

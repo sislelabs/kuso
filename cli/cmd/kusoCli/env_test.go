@@ -282,6 +282,19 @@ func TestEnvList_Rendering(t *testing.T) {
 			},
 			absent: []string{"•••••", "→ "},
 		},
+		// A value set without --secret is listed like a literal; a --secret
+		// one stays masked.
+		{
+			name: "PlainManagedValue",
+			getBody: `{"masked":false,"revealed":false,"envVars":[
+				{"name":"GREETING","source":"managed-secret","value":"hello","plain":true},
+				{"name":"TOKEN","source":"managed-secret","value":"","plain":false}
+			]}`,
+			rows: [][]string{
+				{"GREETING", "hello", "plain"},
+				{"TOKEN", "•••••", "secret"},
+			},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -440,5 +453,31 @@ func TestEnvUnset_MissingKeyIsAnErrorLikeSecretUnset(t *testing.T) {
 
 	if err := envUnsetCmd.RunE(envUnsetCmd, []string{"alpha", "web", "KEY"}); err == nil || !strings.Contains(err.Error(), "not set") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+// An editor's --reveal comes back masked; say so rather than print the
+// masks as if they were the answer.
+func TestEnvList_SaysWhenRevealRefused(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"masked":true,"revealed":false,"envVars":[{"name":"A","value":"••••••••"}]}`)
+	}))
+	defer srv.Close()
+	api = &kusoApi.KusoClient{}
+	api.Init(srv.URL, "test-token")
+	defer func() { api = nil }()
+	envRevealFlag = true
+	defer func() { envRevealFlag = false }()
+	orig := os.Stderr
+	out := captureStdout(t, func() {
+		os.Stderr = os.Stdout
+		defer func() { os.Stderr = orig }()
+		if err := envListCmd.RunE(envListCmd, []string{"alpha", "web"}); err != nil {
+			t.Fatalf("list RunE: %v", err)
+		}
+	})
+	if !strings.Contains(out, "--reveal was refused") {
+		t.Errorf("no refusal note:\n%s", out)
 	}
 }

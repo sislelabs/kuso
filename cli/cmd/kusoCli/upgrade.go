@@ -275,17 +275,22 @@ func classifyUpgradePhase(phase, message string) (terminal bool, err error) {
 	}
 }
 
+// upgradeWaitDefault matches the updater Job's deadline
+// (server-go/internal/updater/job.go updateJobDeadline): a slow but healthy
+// update can take ~25min, so a shorter wait reported a timeout mid-roll.
+const upgradeWaitDefault = 45 * time.Minute
+
 func init() {
 	rootCmd.AddCommand(upgradeCmd)
 	upgradeCmd.AddCommand(upgradeStatusCmd)
 	upgradeStatusCmd.Flags().BoolVar(&upgradeStatusWait, "wait", false, "block until the update reaches a terminal phase; non-zero exit on failure")
-	upgradeStatusCmd.Flags().DurationVar(&upgradeTimeout, "timeout", 20*time.Minute, "how long --wait waits")
+	upgradeStatusCmd.Flags().DurationVar(&upgradeTimeout, "timeout", upgradeWaitDefault, "how long --wait waits")
 	upgradeCmd.Flags().BoolVar(&upgradeCheck, "check", false, "only print version info, don't upgrade")
 	upgradeCmd.Flags().BoolVar(&upgradeRefresh, "refresh", false, "force a synchronous GitHub poll instead of using the 6h-cached value")
 	upgradeCmd.Flags().BoolVar(&upgradeForce, "force", false, "trigger update even if already current")
 	upgradeCmd.Flags().StringVar(&upgradeVersion, "version", "", "pin to a specific release tag (e.g. v0.7.13)")
 	upgradeCmd.Flags().BoolVarP(&upgradeYes, "yes", "y", false, "skip the confirmation prompt")
 	upgradeCmd.Flags().BoolVar(&upgradeAllowUnverified, "allow-unverified", false, "accept a release whose release.json can't pin its assets or updater image by hash (older releases); the server refuses them otherwise")
-	upgradeCmd.Flags().DurationVar(&upgradeTimeout, "timeout", 20*time.Minute, "how long to wait for the update to finish")
+	upgradeCmd.Flags().DurationVar(&upgradeTimeout, "timeout", upgradeWaitDefault, "how long to wait for the update to finish")
 	upgradeCmd.Flags().BoolVar(&upgradeAllowDowngrade, "allow-downgrade", false, "allow --version to roll back to a release older than the running one (admin only)")
 }

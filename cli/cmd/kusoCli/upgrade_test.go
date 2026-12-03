@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
+
 	"kuso/pkg/kusoApi"
 )
 
@@ -128,5 +130,15 @@ func TestUpgrade_RefusesWithoutConfirmOffTTY(t *testing.T) {
 	})
 	if posted {
 		t.Fatal("upgrade started the update job without confirmation")
+	}
+}
+
+// The update Job may run 45min; a 20min wait reported a healthy update
+// as timed out.
+func TestUpgradeWaitDefaultsToJobDeadline(t *testing.T) {
+	for _, c := range []*cobra.Command{upgradeCmd, upgradeStatusCmd} {
+		if got := c.Flags().Lookup("timeout").DefValue; got != "45m0s" {
+			t.Errorf("%s --timeout default = %s, want 45m0s", c.Name(), got)
+		}
 	}
 }
