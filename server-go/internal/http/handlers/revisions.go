@@ -79,11 +79,27 @@ func (h *ProjectsHandler) ListRevisions(w http.ResponseWriter, r *http.Request) 
 	project := chi.URLParam(r, "project")
 	kind := chi.URLParam(r, "kind")
 	name := chi.URLParam(r, "name")
-	if !requireEnvScope(ctx, w, project, revisionTargets(h.Kube, h.Namespace, project, kind, name)) {
+	env := strings.TrimSpace(r.URL.Query().Get("env"))
+	targets := revisionTargets(h.Kube, h.Namespace, project, kind, name)
+	if kind == "service" && env != "" {
+		targets = serviceEnvTarget(h.Kube, h.Namespace, project, name, env)
+	}
+	if !requireEnvScope(ctx, w, project, targets) {
 		return
 	}
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleViewer) {
 		return
+	}
+	// ?env= on a service lists that environment's own changes, under the
+	// name they were recorded with: an env group's clone records
+	// "web-staging-production" for web's staging.
+	if kind == "service" && env != "" {
+		cr, err := h.resolveRevisionEnv(ctx, project, name, env)
+		if err != nil {
+			h.fail(w, "list revisions", err)
+			return
+		}
+		kind, name = "environment", strings.TrimPrefix(cr, project+"-")
 	}
 	limit := 50
 	if q := r.URL.Query().Get("limit"); q != "" {
@@ -142,6 +158,24 @@ func (h *ProjectsHandler) ListRevisions(w http.ResponseWriter, r *http.Request) 
 	h.markUndoable(ctx, project, out)
 	resolveRevisionActors(ctx, out, h.usernameForID)
 	writeJSON(w, http.StatusOK, out)
+}
+
+func (h *ProjectsHandler) resolveRevisionEnv(ctx context.Context, project, service, env string) (string, error) {
+	if h.Kube == nil {
+		return "", errors.New("no kube client")
+	}
+	ns := projectNamespace(ctx, h.Kube, h.Namespace, project)
+	if ns == "" {
+		return "", fmt.Errorf("%w: project %s", projects.ErrNotFound, project)
+	}
+	e, err := h.Kube.ResolveServiceEnv(ctx, ns, project, kube.ServiceShort(project, service), env)
+	if errors.Is(err, kube.ErrEnvNotFound) {
+		return "", fmt.Errorf("%w: environment %s of %s", projects.ErrNotFound, env, service)
+	}
+	if err != nil {
+		return "", err
+	}
+	return e.Name, nil
 }
 
 // usernameForID maps a stored actor that is a user id to that user's
@@ -361,8 +395,8 @@ func (h *ProjectsHandler) RevertRevision(w http.ResponseWriter, r *http.Request)
 		http.NotFound(w, r)
 		return
 	}
-	if envConfined(ctx, rev.Project) && !confinedRevert(rev, strings.TrimSpace(r.URL.Query().Get("env"))) {
-		writeErr(w, http.StatusForbidden, "forbidden: access limited to environments can roll an image or a plain setting back, not this change")
+	if envConfined(ctx, rev.Project) && !confinedRevert(rev, strings.TrimSpace(r.URL.Query().Get("env")), r.URL.Query().Get("mode") == "undo") {
+		writeErr(w, http.StatusForbidden, "forbidden: access limited to environments can roll an image, a plain setting or one environment's variables back, not this change")
 		return
 	}
 	// A service snapshot can carry a repo or installation that was bound
@@ -503,8 +537,9 @@ func (h *ProjectsHandler) revertTargets(project, id, env string) func(context.Co
 }
 
 // confinedRevert reports whether access limited to environments may replay
-// rev: an image, or settings it could also set.
-func confinedRevert(rev *db.Revision, env string) bool {
+// rev: an image, settings it could also set, or an undo of one
+// environment's variables (restoreVars holds that to the exec gate).
+func confinedRevert(rev *db.Revision, env string, undo bool) bool {
 	var snap struct {
 		Op     string                       `json:"op"`
 		Patch  projects.PatchServiceRequest `json:"patch"`
@@ -514,7 +549,8 @@ func confinedRevert(rev *db.Revision, env string) bool {
 		return false
 	}
 	if rev.Kind == "environment" {
-		return snap.Op == "environment.image"
+		_, _, _, isVar := projects.RevisionUndoRef(rev.Snapshot)
+		return snap.Op == "environment.image" || undo && isVar
 	}
 	if rev.Kind != "service" || snap.Op != "" {
 		return false
@@ -679,7 +715,7 @@ func (h *ProjectsHandler) restoreVars(ctx context.Context, w http.ResponseWriter
 	}
 	plan, err := h.Svc.PlanVarUndo(ctx, rev.Project, service, env, run)
 	if err == nil {
-		if !callerCanReadSecrets(ctx, h.DB, rev.Project) {
+		if !mayExec(ctx, h.DB, rev.Project) {
 			if fields := plan.ExecFields(); len(fields) > 0 {
 				refuseExecFields(w, fields)
 				return

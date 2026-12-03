@@ -25,9 +25,10 @@ import (
 )
 
 type envScopeFixture struct {
-	r http.Handler
-	k *kube.Client
-	d *db.DB
+	r   http.Handler
+	k   *kube.Client
+	d   *db.DB
+	svc *projects.Service
 }
 
 // newEnvScopeFixture: service web with production, qa (its own database),
@@ -71,7 +72,8 @@ func newEnvScopeFixture(t *testing.T) *envScopeFixture {
 				EnvVars: []kube.KusoEnvVar{{Name: "SECRET", Value: "value-of-" + name}}}})
 	}
 	k := &kube.Client{Dynamic: dyn, Clientset: kubefake.NewSimpleClientset()}
-	ph := &ProjectsHandler{Svc: projects.New(k, "kuso"), Kube: k, DB: d, Logger: quietLogger(), Namespace: "kuso"}
+	svc := projects.New(k, "kuso")
+	ph := &ProjectsHandler{Svc: svc, Kube: k, DB: d, Logger: quietLogger(), Namespace: "kuso"}
 	rh := &RunsHandler{Svc: runs.New(k, "kuso", quietLogger()), DB: d, Logger: quietLogger()}
 	sh := &SecretsHandler{Svc: secrets.New(k, "kuso"), DB: d, Logger: quietLogger()}
 	bh := &BuildsHandler{Svc: builds.New(k, "kuso"), DB: d, Logger: quietLogger()}
@@ -80,7 +82,7 @@ func newEnvScopeFixture(t *testing.T) *envScopeFixture {
 	rh.Mount(r)
 	sh.Mount(r)
 	bh.Mount(r)
-	return &envScopeFixture{r: r, k: k, d: d}
+	return &envScopeFixture{r: r, k: k, d: d, svc: svc}
 }
 
 // do runs a request as an instance admin's token, without the route

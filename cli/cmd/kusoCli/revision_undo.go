@@ -169,6 +169,21 @@ func planUndo(revs []revisionRow) (*undoPlan, error) {
 	return &undoPlan{change: change, defaultPatch: patch, defaultLabel: strings.Join(labels, " and ")}, nil
 }
 
+// planEnvUndo is planUndo for one environment: only its own variable
+// changes can be taken back there.
+func planEnvUndo(revs []revisionRow, env string) (*undoPlan, error) {
+	for _, r := range sortRevisionsNewestFirst(revs) {
+		if r.snapshot().Op != "environment.overrides" {
+			continue
+		}
+		if !r.Undoable {
+			return nil, fmt.Errorf("the newest variable change on %s (%s) no longer has its earlier values stored; put them back with 'kuso env set --env %s'", env, r.Summary, env)
+		}
+		return &undoPlan{change: r, undoVars: true}, nil
+	}
+	return nil, fmt.Errorf("no variable change on %s to undo", env)
+}
+
 // describe reads after "undo" / "undid": "the healthcheck change from 2m
 // ago by re-applying revision <id> (17h ago)".
 func (p *undoPlan) describe() string {
@@ -192,6 +207,7 @@ func (p *undoPlan) describe() string {
 var (
 	revisionUndoYes    bool
 	revisionUndoDryRun bool
+	revisionUndoEnv    string
 )
 
 var revisionUndoCmd = &cobra.Command{
@@ -206,16 +222,23 @@ goes back to the values it replaced, also when it was the first one. (For
 a change recorded by an older server, an older revision that set exactly
 the same fields is replayed, or the fields go back to their defaults.)
 It's a service setting, so every environment rolls.
+--env <name> undoes the newest variable change made on that environment
+alone ('kuso env set --env', 'kuso secret set --env'); only it rolls.
 --dry-run prints the plan without changing anything.`,
 	Example: `  kuso revision undo shop api --dry-run
-  kuso revision undo shop api --yes`,
+  kuso revision undo shop api --yes
+  kuso revision undo shop api --env staging --yes`,
 	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
 		project, service := args[0], args[1]
+		env := strings.TrimSpace(revisionUndoEnv)
 		resp, err := api.ListRevisions(project, "service", service)
+		if env != "" {
+			resp, err = api.ListEnvRevisions(project, service, env)
+		}
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("list revisions: %w", err)
 		}
@@ -223,7 +246,12 @@ It's a service setting, so every environment rolls.
 		if err := json.Unmarshal(resp.Body(), &revs); err != nil {
 			return fmt.Errorf("decode: %w", err)
 		}
-		plan, err := planUndo(revs)
+		var plan *undoPlan
+		if env != "" {
+			plan, err = planEnvUndo(revs, env)
+		} else {
+			plan, err = planUndo(revs)
+		}
 		if err != nil {
 			return err
 		}
@@ -247,7 +275,11 @@ It's a service setting, so every environment rolls.
 			}
 			return nil
 		}
-		if err := confirmDestructive(revisionUndoYes, fmt.Sprintf("%s/%s: undo %s? Every environment rolls.", project, service, plan.describe())); err != nil {
+		rolls := "Every environment rolls."
+		if env != "" {
+			rolls = "Only " + env + " rolls."
+		}
+		if err := confirmDestructive(revisionUndoYes, fmt.Sprintf("%s/%s: undo %s? %s", project, service, plan.describe(), rolls)); err != nil {
 			return err
 		}
 		if plan.undoVars || plan.exact {
@@ -260,14 +292,19 @@ It's a service setting, so every environment rolls.
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("undo: %w", err)
 		}
-		fmt.Printf("%s/%s: undid %s; check the rollout with 'kuso rollout wait %s %s'\n", project, service, plan.describe(), project, service)
+		waitCmd := fmt.Sprintf("kuso rollout wait %s %s", project, service)
+		if env != "" {
+			waitCmd += " --env " + env
+		}
+		fmt.Printf("%s/%s: undid %s; check the rollout with '%s'\n", project, service, plan.describe(), waitCmd)
 		return nil
 	},
 }
 
 func init() {
-	addRolloutWait(revisionUndoCmd, "")
+	addRolloutWait(revisionUndoCmd, "env")
 	revisionCmd.AddCommand(revisionUndoCmd)
+	revisionUndoCmd.Flags().StringVar(&revisionUndoEnv, "env", "", "undo the newest variable change made on this `environment` only")
 	revisionUndoCmd.Flags().BoolVarP(&revisionUndoYes, "yes", "y", false, "skip the confirmation prompt")
 	revisionUndoCmd.Flags().BoolVar(&revisionUndoDryRun, "dry-run", false, "print what would be undone and change nothing")
 }
