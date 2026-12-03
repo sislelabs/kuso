@@ -49,7 +49,7 @@ func TestPutBackupSettings_RefreshesCustomNamespaceCopies(t *testing.T) {
 	r.Use(injectClaims(&auth.Claims{UserID: "u1", Permissions: []string{string(auth.PermSettingsAdmin)}}))
 	h.Mount(r)
 
-	body := `{"bucket":"b","endpoint":"https://s3.example.com","accessKeyId":"AK","secretAccessKey":"new-key"}`
+	body := `{"bucket":"kuso-backups","endpoint":"https://s3.example.com","accessKeyId":"AK","secretAccessKey":"new-key"}`
 	req := httptest.NewRequest(http.MethodPut, "/api/admin/backup-settings", strings.NewReader(body))
 	rr := httptest.NewRecorder()
 	r.ServeHTTP(rr, req)
@@ -63,5 +63,26 @@ func TestPutBackupSettings_RefreshesCustomNamespaceCopies(t *testing.T) {
 	}
 	if k := string(got.Data["secretAccessKey"]); k != "new-key" {
 		t.Fatalf("kuso-koreni copy still has secretAccessKey=%q after rotation", k)
+	}
+}
+
+// A CLI flag that swallowed the next word saved "--help" as the bucket.
+func TestPutBackupSettings_RefusesBadBucketName(t *testing.T) {
+	cs := k8sfake.NewSimpleClientset()
+	h := &httphandlers.BackupsHandler{Kube: &kube.Client{Clientset: cs}, Namespace: "kuso", Logger: slog.New(slog.DiscardHandler)}
+	r := chi.NewRouter()
+	r.Use(injectClaims(&auth.Claims{UserID: "u1", Permissions: []string{string(auth.PermSettingsAdmin)}}))
+	h.Mount(r)
+	for _, bucket := range []string{"--help", "ab", "Kuso", "a..b", "192.168.1.1", "xn--abc", "kuso-backups"} {
+		body := `{"bucket":"` + bucket + `","endpoint":"https://s3.example.com","accessKeyId":"AK","secretAccessKey":"k"}`
+		rr := httptest.NewRecorder()
+		r.ServeHTTP(rr, httptest.NewRequest(http.MethodPut, "/api/admin/backup-settings", strings.NewReader(body)))
+		want := http.StatusBadRequest
+		if bucket == "kuso-backups" {
+			want = http.StatusNoContent
+		}
+		if rr.Code != want {
+			t.Errorf("bucket %q: status %d, want %d (%s)", bucket, rr.Code, want, rr.Body.String())
+		}
 	}
 }

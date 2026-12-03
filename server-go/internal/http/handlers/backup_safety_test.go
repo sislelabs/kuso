@@ -67,7 +67,7 @@ func TestPutBackupSettings_HTTPNeedsOptIn(t *testing.T) {
 		r.ServeHTTP(rr, httptest.NewRequest(http.MethodPut, "/api/admin/backup-settings", strings.NewReader(body)))
 		return rr.Code
 	}
-	base := `"bucket":"b","endpoint":"http://s3.example.com","accessKeyId":"AK","secretAccessKey":"SK"`
+	base := `"bucket":"kuso-backups","endpoint":"http://s3.example.com","accessKeyId":"AK","secretAccessKey":"SK"`
 	if code := put(`{` + base + `}`); code != http.StatusBadRequest {
 		t.Fatalf("http endpoint without opt-in: status %d, want 400", code)
 	}

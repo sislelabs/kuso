@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"net"
 	"net/http"
 	"regexp"
 	"sort"
@@ -171,6 +172,24 @@ func (h *BackupsHandler) GetSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+var backupBucketRe = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
+
+// validateBackupBucket applies the S3 bucket naming rules. A CLI once saved
+// "--help" as the bucket, and every backup Job failed against it.
+func validateBackupBucket(b string) error {
+	switch {
+	case !backupBucketRe.MatchString(b):
+		return fmt.Errorf("%q is not an S3 bucket name: 3-63 lowercase letters, digits, dots or hyphens, starting and ending with a letter or digit", b)
+	case strings.Contains(b, ".."):
+		return fmt.Errorf("%q is not an S3 bucket name: no two dots in a row", b)
+	case net.ParseIP(b) != nil:
+		return fmt.Errorf("%q is not an S3 bucket name: it is an IP address", b)
+	case strings.HasPrefix(b, "xn--") || strings.HasSuffix(b, "-s3alias") || strings.HasSuffix(b, "--ol-s3"):
+		return fmt.Errorf("%q is not an S3 bucket name: the xn-- prefix and -s3alias / --ol-s3 suffixes are reserved", b)
+	}
+	return nil
+}
+
 func (h *BackupsHandler) PutSettings(w http.ResponseWriter, r *http.Request) {
 	if !requireAdmin(w, r) {
 		return
@@ -182,6 +201,10 @@ func (h *BackupsHandler) PutSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Bucket == "" || req.Endpoint == "" || req.AccessKeyID == "" {
 		writeErr(w, http.StatusBadRequest, "bucket, endpoint, accessKeyId required")
+		return
+	}
+	if err := validateBackupBucket(req.Bucket); err != nil {
+		writeErr(w, http.StatusBadRequest, "bucket: "+err.Error())
 		return
 	}
 	// Endpoint goes verbatim into the backup Job's S3 client. Same
