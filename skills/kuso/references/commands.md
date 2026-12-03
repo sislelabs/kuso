@@ -876,6 +876,10 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 - `kuso secret set <project> <service> KEY [VALUE|-]`: Set or replace a secret value (default scope: shared; --env to scope to one env)
 - `kuso secret unset <project> <service> KEY`: Remove a secret key from a service (--env to scope to one env)
 
+### self-update
+
+- `kuso self-update`: Update this kuso CLI (and kuso-mcp next to it) to a newer release
+
 ### service
 
 - `kuso service`: Manage services (alias for `kuso project service`)
