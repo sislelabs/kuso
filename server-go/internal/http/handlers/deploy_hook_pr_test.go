@@ -72,49 +72,72 @@ func TestDeployHook_GitLabMergeRequestNeedsTheSecretToken(t *testing.T) {
 		h.ServeHTTP(rec, req)
 		return rec
 	}
-	for _, secret := range []string{"", "wrong"} {
+	// The hook token is in the URL, so it must not sign the event too.
+	for _, secret := range []string{"", "wrong", "tok"} {
 		rec := send(secret)
-		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "webhook secret") {
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "not signed with the deploy hook's webhook secret") {
 			t.Errorf("secret %q: %d %s", secret, rec.Code, rec.Body)
 		}
 	}
 	if len(p.got) != 0 {
 		t.Fatalf("dispatched without the secret token: %d", len(p.got))
 	}
-	// The hook token still works here, from before webhook secrets.
-	for i, secret := range []string{"whsec", "tok"} {
-		rec := send(secret)
-		if rec.Code != http.StatusAccepted || len(p.got) != i+1 || p.got[i].Action != github.PRActionOpened || p.got[i].Number != 1 {
-			t.Fatalf("secret %q: %d %s, dispatched %+v", secret, rec.Code, rec.Body, p.got)
-		}
+	rec := send("whsec")
+	if rec.Code != http.StatusAccepted || len(p.got) != 1 || p.got[0].Action != github.PRActionOpened || p.got[0].Number != 1 {
+		t.Fatalf("webhook secret: %d %s, dispatched %+v", rec.Code, rec.Body, p.got)
 	}
 	if len(f.created) != 0 {
 		t.Errorf("a merge request event started a push build: %+v", f.created)
 	}
 }
 
+// A close tears down the preview and its database without asking the host,
+// so it must be signed with the webhook secret, not the hook token the URL
+// already carries.
 func TestDeployHook_GiteaPullRequestNeedsTheSignature(t *testing.T) {
-	f := &fakeHookBuilds{token: "tok"}
-	p := &fakeHookPreviews{err: github.ErrHookSkipped}
-	h := prHookServer(f, p)
-	body := readPayload(t, "gitea_pr_opened.json")
-	send := func(key string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodPost, "/api/hooks/deploy/shop/api/tok", strings.NewReader(body))
-		// Gitea also sends X-GitHub-Event; the Gitea header must win.
-		req.Header.Set("X-GitHub-Event", "pull_request")
-		req.Header.Set("X-Gitea-Event", "pull_request")
-		mac := hmac.New(sha256.New, []byte(key))
-		mac.Write([]byte(body))
-		req.Header.Set("X-Gitea-Signature", hex.EncodeToString(mac.Sum(nil)))
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, req)
-		return rec
+	opened := readPayload(t, "gitea_pr_opened.json")
+	closed := strings.Replace(opened, `"action": "opened"`, `"action": "closed"`, 1)
+	if closed == opened {
+		t.Fatal("fixture has no opened action to rewrite")
 	}
-	if rec := send("other"); rec.Code != http.StatusOK || len(p.got) != 0 {
-		t.Fatalf("bad signature: %d %s, dispatched %d", rec.Code, rec.Body, len(p.got))
+	for _, body := range []string{opened, closed} {
+		f := &fakeHookBuilds{token: "tok", webhookSecret: "whsec"}
+		p := &fakeHookPreviews{}
+		h := prHookServer(f, p)
+		send := func(key string) *httptest.ResponseRecorder {
+			req := httptest.NewRequest(http.MethodPost, "/api/hooks/deploy/shop/api/tok", strings.NewReader(body))
+			// Gitea also sends X-GitHub-Event; the Gitea header must win.
+			req.Header.Set("X-GitHub-Event", "pull_request")
+			req.Header.Set("X-Gitea-Event", "pull_request")
+			mac := hmac.New(sha256.New, []byte(key))
+			mac.Write([]byte(body))
+			req.Header.Set("X-Gitea-Signature", hex.EncodeToString(mac.Sum(nil)))
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			return rec
+		}
+		for _, key := range []string{"other", "tok"} {
+			if rec := send(key); rec.Code != http.StatusOK || len(p.got) != 0 || !strings.Contains(rec.Body.String(), "not accepted") {
+				t.Fatalf("signed with %q: %d %s, dispatched %d", key, rec.Code, rec.Body, len(p.got))
+			}
+		}
+		rec := send("whsec")
+		if rec.Code != http.StatusAccepted || len(p.got) != 1 {
+			t.Fatalf("webhook secret: %d %s, dispatched %d", rec.Code, rec.Body, len(p.got))
+		}
 	}
-	rec := send("tok")
-	if rec.Code != http.StatusOK || len(p.got) != 1 || !strings.Contains(rec.Body.String(), "skipped") {
+}
+
+// A hook made before webhook secrets says how to get one.
+func TestDeployHook_PullRequestWithoutWebhookSecret(t *testing.T) {
+	p := &fakeHookPreviews{}
+	h := prHookServer(&fakeHookBuilds{token: "tok"}, p)
+	req := httptest.NewRequest(http.MethodPost, "/api/hooks/deploy/shop/api/tok", strings.NewReader(readPayload(t, "gitlab_mr_open.json")))
+	req.Header.Set("X-Gitlab-Event", "Merge Request Hook")
+	req.Header.Set("X-Gitlab-Token", "tok")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || len(p.got) != 0 || !strings.Contains(rec.Body.String(), "has none yet") {
 		t.Fatalf("%d %s, dispatched %d", rec.Code, rec.Body, len(p.got))
 	}
 }

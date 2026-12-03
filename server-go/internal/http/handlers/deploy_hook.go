@@ -201,9 +201,8 @@ func (h *DeployHookHandler) audit(ctx context.Context, action, project, service 
 //   - a GitLab push hook (X-Gitlab-Event): same;
 //   - a GitLab merge request hook, or a Gitea/Forgejo pull request hook:
 //     runs the project's PR previews for the service's repo. These must
-//     also carry the hook's webhook secret (or, from before there was one,
-//     the hook token) as the webhook's secret token (GitLab) or signing
-//     secret (Gitea, Forgejo);
+//     also carry the hook's webhook secret as the webhook's secret token
+//     (GitLab) or signing secret (Gitea, Forgejo);
 //   - a push to a branch no environment deploys, or a branch delete, runs
 //     the project's branch environments, only when signed with the hook's
 //     webhook secret;
@@ -221,7 +220,7 @@ func (h *DeployHookHandler) Trigger(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if parse, newForge, ok := hookPullRequestKind(r); ok {
-		h.pullRequestHook(w, r, project, service, chi.URLParam(r, "token"), parse, newForge)
+		h.pullRequestHook(w, r, project, service, parse, newForge)
 		return
 	}
 
@@ -345,19 +344,20 @@ func hookSecretMatches(r *http.Request, secret string, body []byte) bool {
 // pullRequestHook hands a merge/pull request delivery to the previews.
 // Every refusal answers 2xx with the reason, so the host doesn't flag (and
 // eventually disable) a hook that also carries the pushes.
-func (h *DeployHookHandler) pullRequestHook(w http.ResponseWriter, r *http.Request, project, service, token string,
+func (h *DeployHookHandler) pullRequestHook(w http.ResponseWriter, r *http.Request, project, service string,
 	parse func([]byte) (*github.PullRequestEvent, string), newForge func(string, string) (github.HookForge, error)) {
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxHookBody))
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "read body: "+err.Error())
 		return
 	}
-	// The hook token is still taken here, as it was before webhook
-	// secrets: the request is re-read from the host before it builds.
-	if !hookSecretMatches(r, h.webhookSecret(r.Context(), project, service), body) && !hookSecretMatches(r, token, body) {
+	// The webhook secret, never the hook token: a close tears a preview and
+	// its database down without asking the host, so the URL alone must not
+	// be enough (the same rule as branchPush).
+	if secret := h.webhookSecret(r.Context(), project, service); !hookSecretMatches(r, secret, body) {
 		// 200, not 401: hosts disable a webhook that keeps failing, and
 		// this one also delivers the pushes that deploy.
-		writeJSON(w, http.StatusOK, map[string]string{"skipped": "pull request events need the webhook's secret set to the deploy hook's webhook secret (kuso service deploy-hook <project> <service> --secret)"})
+		writeJSON(w, http.StatusOK, map[string]string{"skipped": prHookSecretRefusal(secret)})
 		return
 	}
 	if h.Previews == nil {
@@ -383,6 +383,14 @@ func (h *DeployHookHandler) pullRequestHook(w http.ResponseWriter, r *http.Reque
 	}
 	h.Logger.Info("deploy hook: pull request queued", "project", project, "service", service, "repo", ev.RepoID, "pr", ev.Number, "action", ev.Action)
 	writeJSON(w, http.StatusAccepted, map[string]any{"accepted": ev.Action, "pullRequest": ev.Number})
+}
+
+func prHookSecretRefusal(secret string) string {
+	const get = "kuso service deploy-hook <project> <service> --secret"
+	if secret == "" {
+		return "pull request events need the deploy hook's webhook secret, and this hook has none yet; run " + get + " and set the webhook's secret to it"
+	}
+	return "this pull request event is not signed with the deploy hook's webhook secret (the hook token in the URL is not accepted); set the webhook's secret to the output of " + get
 }
 
 // pushEventName returns the git host's webhook event header, "" for a
