@@ -47,6 +47,7 @@ kuso build list <project> <service>             # newest first; status = pending
 kuso build why <project> <service> [id]         # classified failure cause + fix brief (what changed since the last good build, next action)
 kuso build trigger <project> <service>          # manual rebuild of the default branch
 kuso build wait <project> <service> [id]        # block until it is built AND its pods serve; non-zero when either fails
+kuso build wait <p> <s> --commit $(git rev-parse HEAD)   # after git push: the build of that commit
 #   (--no-rollout stops at the end of the build; LIVE in build list is what pods run)
 kuso rollout wait <project> [service] [--env e] # block until the last change serves and passes the deploy check (--no-verify: serving is enough)
 kuso service verdicts <project> <service>       # deploy check verdicts: healthy / regressed / inconclusive, and what the guard did

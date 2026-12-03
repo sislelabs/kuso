@@ -85,6 +85,15 @@ With `waitForCI` on, builds from a push or PR preview are created **queued** and
 
 ## Knowing a deploy is live
 
+After a push, wait on the build of that commit instead of looping over `build list`:
+
+```bash
+git push
+kuso build wait <p> <s> --commit $(git rev-parse HEAD)            # add --env staging for a staging branch
+```
+
+It waits up to `--appear-timeout` (3m) for the build of the commit to show up, then like `build wait <id>`. No build in that time means the branch isn't tracked or the push didn't touch the service's path; it says so and names `kuso build list`.
+
 `succeeded` means the image was built and handed to the cluster, not that its pods run. `build trigger --follow` and `build wait` go on until the pods of every environment it deploys to are ready on the new version, and exit non-zero with the cause when they crash, fail the health check, can't pull or can't be scheduled. After any other change use `kuso rollout wait <p> <s> [--env e]` or the `--wait` flag. A sleeping service counts as done; a stopped one does not. Under `-o json` the error's `code` is the state: `rollout_failing`, `crashlooping`, `stuck`, `release_failed`, `stopped`, `apply_failed`, `not_promoted`, `timeout`.
 
 `build list` shows in LIVE the environments whose pods run the build; `production (not serving)` is a deploy whose pods failed while the previous version kept serving.
