@@ -74,7 +74,10 @@ length. One left unused for 30 days (the --ttl) expires, and revoking it
 stops it for good.
 
 Running it again keeps the token while it still fits and has more than a
-week left, and rewrites only kuso's own entries in the config files.
+week left, and rewrites only kuso's own entries in the config files. Repos
+set up with the same scope share one agent; a repo asking for another scope
+while other repos use it gets an agent of its own, named after the scope
+(claude-code-shop-read-prod), so the others keep the access they had.
 
 The agent's changes are recorded as agent sessions: 'kuso session list'
 shows them and 'kuso session undo' takes one back.`,
@@ -137,13 +140,22 @@ shows them and 'kuso session undo' takes one back.`,
 		if err != nil {
 			return fmt.Errorf("--ttl: %w", err)
 		}
-		name := sanitizeName(client + "-" + project)
-		prev, _ := loadAgent(name)
-		rec, reused, err := ensureAgentToken(agentRecord{Name: name, Client: client, URL: base, Project: project, Access: setupAccess, Environments: envs, Data: setupAccess == "read"}, exp)
+		root := repoRoot(dir)
+		want := agentRecord{Client: client, URL: base, Project: project, Access: setupAccess, Environments: envs, Data: setupAccess == "read"}
+		baseName := sanitizeName(client + "-" + project)
+		name, kept, err := pickAgentName(baseName, want, root)
 		if err != nil {
 			return err
 		}
-		root := repoRoot(dir)
+		want.Name = name
+		if name != baseName {
+			want.TokenName = "agent:" + client + ":" + project + ":" + scopeSuffix(want)
+		}
+		prev, _ := loadAgent(name)
+		rec, reused, err := ensureAgentToken(want, exp)
+		if err != nil {
+			return err
+		}
 		changed := false
 		if prev != nil {
 			for _, d := range prev.Dirs {
@@ -155,6 +167,7 @@ shows them and 'kuso session undo' takes one back.`,
 				return fmt.Errorf("store the agent's repo: %w", err)
 			}
 		}
+		left := leaveOtherAgents(rec, root)
 		skillRef, skillErr := installSkill(filepath.Join(dir, cc.skillDir))
 		configPath := filepath.Join(dir, cc.configFile)
 		if err := writeAgentConfig(client, configPath, setupTransport, base, name); err != nil {
@@ -163,7 +176,10 @@ shows them and 'kuso session undo' takes one back.`,
 		res := setupAgentResult{
 			Client: client, Dir: dir, Config: configPath, Transport: setupTransport, Agent: name, CLIDir: root,
 			Token: setupTokenView{ID: rec.ID, Name: rec.TokenName, Scope: scopeText(rec.Access, []string{rec.Project}, rec.Environments, rec.Data), ExpiresAt: rec.ExpiresAt, Reused: reused, File: agentFile(name)},
-			Can:   agentCan(rec), Cannot: agentCannot(rec),
+			Can:   agentCan(rec), Cannot: agentCannot(rec), Left: left,
+		}
+		if kept != nil {
+			res.Kept = &setupKeptAgent{Agent: kept.Name, Scope: scopeText(kept.Access, []string{kept.Project}, kept.Environments, kept.Data), Dirs: otherDirs(*kept, root)}
 		}
 		if skillErr == nil {
 			res.Skill = filepath.Join(dir, cc.skillDir)
@@ -207,6 +223,17 @@ type setupAgentResult struct {
 	Can        []string       `json:"can"`
 	Cannot     []string       `json:"cannot"`
 	Next       []string       `json:"next"`
+	// Kept is the agent other repos still use, with their scope, when this
+	// repo asked for a different one.
+	Kept *setupKeptAgent `json:"kept,omitempty"`
+	// Left are the agents this repo ran on before and no longer does.
+	Left []string `json:"left,omitempty"`
+}
+
+type setupKeptAgent struct {
+	Agent string   `json:"agent"`
+	Scope string   `json:"scope"`
+	Dirs  []string `json:"dirs"`
 }
 
 func printSetupAgent(r setupAgentResult, title string) {
@@ -226,7 +253,16 @@ func printSetupAgent(r setupAgentResult, title string) {
 	if r.Token.Reused {
 		state = "kept"
 	}
-	fmt.Printf("  token   %s (%s): %s, expires %s\n          stored in %s, not in the repo\n\n", r.Token.Name, state, r.Token.Scope, r.Token.ExpiresAt, r.Token.File)
+	fmt.Printf("  token   %s (%s): %s, expires %s\n          stored in %s, not in the repo\n", r.Token.Name, state, r.Token.Scope, r.Token.ExpiresAt, r.Token.File)
+	if r.Kept != nil {
+		fmt.Printf("  agent   this repo now uses agent %s; agent %s keeps its scope (%s) for:\n", r.Agent, r.Kept.Agent, r.Kept.Scope)
+		for _, d := range r.Kept.Dirs {
+			fmt.Println("            " + d)
+		}
+	} else if len(r.Left) > 0 {
+		fmt.Printf("  agent   this repo now uses agent %s instead of %s\n", r.Agent, strings.Join(r.Left, ", "))
+	}
+	fmt.Println()
 	fmt.Println("The agent can:")
 	for _, c := range r.Can {
 		fmt.Println("  - " + c)
@@ -396,9 +432,107 @@ func renewAgent(rec *agentRecord) {
 	*rec = next
 }
 
-// setupAgentAgain is the command that mints rec's agent a new token.
+// setupAgentAgain is the command that mints rec's agent a new token of
+// the same scope.
 func setupAgentAgain(rec agentRecord) string {
-	return "kuso setup agent --project " + rec.Project + " --client " + rec.Client
+	cmd := "kuso setup agent --project " + rec.Project + " --client " + rec.Client
+	switch {
+	case len(rec.Environments) == 0 && rec.Access == "read":
+		cmd += " --env production"
+	case len(rec.Environments) > 0 && !sameSet(rec.Environments, []string{"non-production"}):
+		cmd += " --env " + strings.Join(rec.Environments, ",")
+	}
+	if rec.Access != "" && rec.Access != "full" {
+		cmd += " --access " + rec.Access
+	}
+	return cmd
+}
+
+func sameAgentScope(a, b agentRecord) bool {
+	return a.Project == b.Project && a.Access == b.Access && a.Data == b.Data && sameSet(a.Environments, b.Environments)
+}
+
+// otherDirs are the repos besides root that run on rec.
+func otherDirs(rec agentRecord, root string) []string {
+	var out []string
+	for _, d := range rec.Dirs {
+		if d != root {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// scopeSuffix names a scope inside an agent's name: read-prod, deploy-staging.
+func scopeSuffix(r agentRecord) string {
+	envs := slices.Clone(r.Environments)
+	slices.Sort(envs)
+	for i, e := range envs {
+		if e == "non-production" {
+			envs[i] = "nonprod"
+		}
+	}
+	if len(envs) == 0 {
+		envs = []string{"prod"}
+	}
+	return sanitizeName(r.Access + "-" + strings.Join(envs, "-"))
+}
+
+// pickAgentName is the agent root runs on for want's scope. Repos set up
+// with the same scope share one agent. A repo asking for another scope
+// while other repos run on the base agent gets an agent of its own, named
+// after the scope, so their access never changes behind their back; kept
+// is then that base agent.
+func pickAgentName(base string, want agentRecord, root string) (name string, kept *agentRecord, err error) {
+	prev, _ := loadAgent(base)
+	if prev == nil || sameAgentScope(*prev, want) {
+		return base, nil, nil
+	}
+	scoped := base + "-" + scopeSuffix(want)
+	if len(scoped) > 63 {
+		scoped = strings.TrimRight(scoped[:63], "-")
+	}
+	cur, _ := loadAgent(scoped)
+	if cur != nil && sameAgentScope(*cur, want) {
+		return scoped, nil, nil
+	}
+	if len(otherDirs(*prev, root)) == 0 {
+		return base, nil, nil
+	}
+	if cur != nil && cur.Project != want.Project {
+		return "", nil, fmt.Errorf("agent %s, which this scope would get, belongs to project %s; set this repo up with the scope agent %s has (%s)",
+			scoped, cur.Project, base, scopeText(prev.Access, []string{prev.Project}, prev.Environments, prev.Data))
+	}
+	return scoped, prev, nil
+}
+
+// leaveOtherAgents takes root off the client's other agents for the
+// project, so the CLI in root runs on one agent. One left with no repo is
+// revoked and removed: nothing runs on it any more.
+func leaveOtherAgents(rec agentRecord, root string) []string {
+	paths, _ := filepath.Glob(filepath.Join(homeDir(), ".kuso", "agents", "*.json"))
+	var left []string
+	for _, p := range paths {
+		name := strings.TrimSuffix(filepath.Base(p), ".json")
+		if name == rec.Name {
+			continue
+		}
+		other, err := loadAgent(name)
+		if err != nil || other.Client != rec.Client || other.Project != rec.Project || other.URL != rec.URL || !slices.Contains(other.Dirs, root) {
+			continue
+		}
+		other.Dirs = otherDirs(*other, root)
+		left = append(left, other.Name)
+		if len(other.Dirs) > 0 {
+			_ = saveAgent(*other)
+			continue
+		}
+		if other.ID != "" {
+			_, _ = api.DeleteToken(other.ID)
+		}
+		_ = os.Remove(p)
+	}
+	return left
 }
 
 // renewDue: past half its lifetime, at least a day old (the server renews a
@@ -481,7 +615,10 @@ func ensureAgentToken(want agentRecord, exp time.Time) (agentRecord, bool, error
 			return *old, true, nil
 		}
 	}
-	tokenName := "agent:" + want.Client + ":" + want.Project
+	tokenName := want.TokenName
+	if tokenName == "" {
+		tokenName = "agent:" + want.Client + ":" + want.Project
+	}
 	resp, err := api.CreateToken(kusoApi.CreateTokenRequest{
 		Name: tokenName, ExpiresAt: exp.UTC().Format(time.RFC3339), Access: want.Access,
 		Projects: []string{want.Project}, Environments: want.Environments, Data: want.Data,
