@@ -30,6 +30,20 @@ type SecretsHandler struct {
 	DB     *db.DB
 	Audit  *audit.Service
 	Logger *slog.Logger
+	// RecordWrite runs a service-wide key write as an undoable change
+	// (projects.Service.RecordSecretWrite). nil = not recorded.
+	RecordWrite func(ctx context.Context, project, service, key, summary string, write func(context.Context) error) error
+}
+
+// recorded runs write, recording it as a revision when it is a
+// service-wide key: without one, "undo my last change" skipped the secret
+// and took back an older, unrelated change. An env-scoped key has no
+// stored earlier value to undo to, so it is written unrecorded.
+func (h *SecretsHandler) recorded(ctx context.Context, project, service, env, key, summary string, write func(context.Context) error) error {
+	if h.RecordWrite == nil || env != "" {
+		return write(ctx)
+	}
+	return h.RecordWrite(ctx, project, service, key, summary, write)
 }
 
 // Mount registers the secret routes onto the given chi router.
@@ -111,7 +125,9 @@ func (h *SecretsHandler) Set(w http.ResponseWriter, r *http.Request) {
 	if refuseExecUnlessAdmin(ctx, w, h.DB, project, projects.ExecSecretValueFields(req.Key, req.Value)) {
 		return
 	}
-	if err := h.Svc.SetKeyOpts(ctx, project, service, req.Env, req.Key, req.Value, secrets.SetOptions{Force: req.Force}); err != nil {
+	if err := h.recorded(ctx, project, service, req.Env, req.Key, "secret set "+req.Key, func(ctx context.Context) error {
+		return h.Svc.SetKeyOpts(ctx, project, service, req.Env, req.Key, req.Value, secrets.SetOptions{Force: req.Force})
+	}); err != nil {
 		h.fail(w, "set secret", err)
 		return
 	}
@@ -207,7 +223,9 @@ func (h *SecretsHandler) Generate(w http.ResponseWriter, r *http.Request) {
 	if refuseExecUnlessAdmin(ctx, w, h.DB, project, projects.ExecSecretValueFields(req.Key, value)) {
 		return
 	}
-	if err := h.Svc.SetKeyOpts(ctx, project, service, req.Env, req.Key, value, secrets.SetOptions{Force: req.Force}); err != nil {
+	if err := h.recorded(ctx, project, service, req.Env, req.Key, "secret generate "+req.Key, func(ctx context.Context) error {
+		return h.Svc.SetKeyOpts(ctx, project, service, req.Env, req.Key, value, secrets.SetOptions{Force: req.Force})
+	}); err != nil {
 		h.fail(w, "generate secret", err)
 		return
 	}
@@ -243,7 +261,9 @@ func (h *SecretsHandler) Unset(w http.ResponseWriter, r *http.Request) {
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
 		return
 	}
-	if err := h.Svc.UnsetKey(ctx, project, service, env, key); err != nil {
+	if err := h.recorded(ctx, project, service, env, key, "secret unset "+key, func(ctx context.Context) error {
+		return h.Svc.UnsetKey(ctx, project, service, env, key)
+	}); err != nil {
 		h.fail(w, "unset secret", err)
 		return
 	}

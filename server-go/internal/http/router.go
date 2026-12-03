@@ -608,6 +608,9 @@ func mountAuthenticatedRoutes(
 		}
 		if d.Secrets != nil {
 			secH := &httphandlers.SecretsHandler{Svc: d.Secrets, DB: d.DB, Audit: d.Audit, Logger: d.Logger}
+			if d.Projects != nil {
+				secH.RecordWrite = d.Projects.RecordSecretWrite
+			}
 			secH.Mount(r)
 		}
 		if d.Builds != nil {

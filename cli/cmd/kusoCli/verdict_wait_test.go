@@ -61,3 +61,20 @@ func TestWaitVerdicts(t *testing.T) {
 		})
 	}
 }
+
+func TestWaitVerdictsNamesACopyByItsBase(t *testing.T) {
+	const since = "2026-11-15T11:59:50Z"
+	fakeClock(t)
+	scriptedServer(t, []scriptedResp{{200, `[{"id":1,"service":"web-staging","environment":"staging","servingSince":"` + since +
+		`","windowEndsAt":"2026-11-15T12:01:50Z","state":"watching","summary":"live, 40 requests"}]`}})
+	lastRollout = []rolloutResult{{Service: "web-staging", base: "web", Environment: "staging", State: "running", ServingSince: since}}
+	t.Cleanup(func() { lastRollout = nil })
+	var err error
+	out := captureStdout(t, func() { err = waitVerdicts("p", time.Now().Add(-time.Second)) })
+	if err != nil {
+		out += err.Error()
+	}
+	if !strings.Contains(out, "web (staging)") || !strings.Contains(out, "kuso service verdicts p web --env staging") || strings.Contains(out, "web-staging") {
+		t.Errorf("output %q", out)
+	}
+}

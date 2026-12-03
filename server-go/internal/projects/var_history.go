@@ -731,6 +731,28 @@ func (s *Service) writeManagedSecretKeys(ctx context.Context, u *VarUndo, cur ma
 	})
 }
 
+// RecordSecretWrite runs write, a set or unset of key in the service's
+// managed Secret done by the secrets package, as one variable change: the
+// value it replaces is kept in the var-history Secret, so undo can put it
+// back, and the revision names the key only.
+func (s *Service) RecordSecretWrite(ctx context.Context, project, service, key, summary string, write func(context.Context) error) error {
+	mu := s.lockService(project, service)
+	defer mu.Unlock()
+	ns, err := s.namespaceFor(ctx, project)
+	if err != nil {
+		return err
+	}
+	ctx, done := s.captureServiceVars(ctx, ns, project, service, key)
+	defer done()
+	ctx, rev := s.beginRevision(ctx)
+	if err := write(ctx); err != nil {
+		return err
+	}
+	rev.record(ctx, project, "service", shortServiceName(project, service), summary,
+		revisionSnapshot{Op: revOpEnvSecret, Informational: true, Keys: []string{key}})
+	return nil
+}
+
 // VarsMissingFromCopy names the variables of a service's managed Secret
 // whose newest recorded change left a state that data (kuso's copy of the
 // Secret) and the service spec don't reproduce: the copy predates them, so

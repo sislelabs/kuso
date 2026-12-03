@@ -172,6 +172,52 @@ func TestVarUndoRefusesWhatItCannotRestoreExactly(t *testing.T) {
 	}
 }
 
+// `kuso secret set` writes through the secrets package; its change must be
+// the newest undoable one and undo must put the earlier value back.
+func TestRecordSecretWriteIsUndoable(t *testing.T) {
+	s := revisionFixture(t, kube.KusoServiceSpec{}, managedSecret("alpha", "web", map[string]string{"API_KEY": "old-v4lue"}))
+	revs := captureRevisions(s)
+	ctx := context.Background()
+	write := func(key, value string) func(context.Context) error {
+		return func(ctx context.Context) error {
+			return s.upsertManagedSecretKey(ctx, "kuso", "alpha", "web", key, value, false)
+		}
+	}
+	if err := s.RecordSecretWrite(ctx, "alpha", "web", "API_KEY", "secret set API_KEY", write("API_KEY", "new-v4lue")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RecordSecretWrite(ctx, "alpha", "web", "FRESH", "secret set FRESH", write("FRESH", "fr3sh")); err != nil {
+		t.Fatal(err)
+	}
+	if len(*revs) != 2 {
+		t.Fatalf("want one revision per write, got %d", len(*revs))
+	}
+	for _, r := range *revs {
+		if s := string(r.snapshot); strings.Contains(s, "v4lue") || strings.Contains(s, "fr3sh") {
+			t.Fatalf("revision snapshot carries a value: %s", s)
+		}
+		if _, _, id, _ := RevisionUndoRef(r.snapshot); id == "" {
+			t.Fatalf("revision %q holds no undo reference: %s", r.summary, r.snapshot)
+		}
+	}
+	if err := undoFrom(t, s, "", *revs, 1); err != nil {
+		t.Fatal(err)
+	}
+	if got := secretValues(t, s); got["FRESH"] != "" || got["API_KEY"] != "new-v4lue" {
+		t.Fatalf("undo of the newest write: %v", got)
+	}
+	if err := undoFrom(t, s, "", (*revs)[:1], 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := secretValues(t, s); got["API_KEY"] != "old-v4lue" {
+		t.Fatalf("undo of the first write: %v", got)
+	}
+	n := len(*revs)
+	if err := s.RecordSecretWrite(ctx, "alpha", "web", "X", "secret set X", func(context.Context) error { return errors.New("boom") }); err == nil || len(*revs) != n {
+		t.Fatalf("a failed write: err = %v, revisions %d -> %d", err, n, len(*revs))
+	}
+}
+
 func TestVarUndoEnvScopedOverride(t *testing.T) {
 	s := revisionFixture(t, kube.KusoServiceSpec{EnvVars: []kube.KusoEnvVar{{Name: "MODE", Value: "prod"}}})
 	revs := captureRevisions(s)

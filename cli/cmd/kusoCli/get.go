@@ -55,6 +55,9 @@ func apiErrorMessage(status int, body string) string {
 	if reqID != "" {
 		out += fmt.Sprintf(" (request id: %s)", reqID)
 	}
+	if hint := proposeHint(body, msg); hint != "" {
+		out += hint
+	}
 	if status == http.StatusUnauthorized {
 		if repoAgent != nil {
 			return out + ": agent " + repoAgent.Name + "'s token was revoked or has expired; a person mints it a new one with `" + setupAgentAgain(*repoAgent) + "` in this repo"
@@ -62,6 +65,21 @@ func apiErrorMessage(status int, body string) string {
 		out += ": run `kuso login` to refresh the token"
 	}
 	return out
+}
+
+// proposeHint points a production refusal at --propose, which sends the
+// change to a project admin, unless the server said it can't be proposed
+// or the message already says so.
+func proposeHint(body, msg string) string {
+	var env struct {
+		Code       string `json:"code"`
+		Proposable *bool  `json:"proposable"`
+	}
+	if json.Unmarshal([]byte(strings.TrimSpace(body)), &env) != nil || env.Code != "production_admin_required" ||
+		(env.Proposable != nil && !*env.Proposable) || strings.Contains(msg, "--propose") {
+		return ""
+	}
+	return "; or ask a project admin to approve it: rerun with --propose"
 }
 
 // errEnvelopeMessage extracts the "error" field from a JSON error

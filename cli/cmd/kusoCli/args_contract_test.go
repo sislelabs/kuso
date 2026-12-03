@@ -112,6 +112,21 @@ func TestLeafRejectsStrayPositional(t *testing.T) {
 	}
 }
 
+func TestCronDeleteArgsSayWhatIsWrong(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"p", "", "ping"}, "<service> is empty"},
+		{[]string{"p", "ping"}, "kuso cron delete-project p ping"},
+	} {
+		_, err := runRoot(t, append([]string{"cron", "delete", "--yes"}, c.args...)...)
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("kuso cron delete %q: want %q, got %v", c.args, c.want, err)
+		}
+	}
+}
+
 func TestWrongArgCountPrintsUseLine(t *testing.T) {
 	_, err := runRoot(t, "project", "addon", "add", "only-one")
 	if err == nil {

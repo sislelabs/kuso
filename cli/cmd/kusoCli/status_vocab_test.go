@@ -122,3 +122,17 @@ func TestErrorSummaryLine(t *testing.T) {
 		t.Errorf("copy: got %q", got)
 	}
 }
+
+func TestFailingRequestsLines(t *testing.T) {
+	body := []byte(`{"items":[
+		{"kind":"backup-missing","title":"db has no backup"},
+		{"kind":"server-errors","title":"web (production) is answering most requests with an error","cause":"73 of 76 requests in the last 15 minutes got a server error (5xx).",
+		 "fixes":[{"label":"See the failing requests","cli":"kuso requests shop web --env production --status 5xx --since 15m"},{"label":"Open","link":"/x"}]}]}`)
+	got := failingRequestsLines(body)
+	want := "\nfailing requests: web (production) is answering most requests with an error\n" +
+		"  73 of 76 requests in the last 15 minutes got a server error (5xx).\n" +
+		"  See the failing requests: kuso requests shop web --env production --status 5xx --since 15m\n"
+	if got != want {
+		t.Fatalf("got %q\nwant %q", got, want)
+	}
+}

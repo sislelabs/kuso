@@ -309,9 +309,12 @@ type ProjectsHandler struct {
 	Updater *updater.Service
 	// Dispatch is the whole router: fixes run as the API calls they stand
 	// for, through it, with the caller's own credentials.
-	Dispatch  http.Handler
-	needsOnce sync.Once
-	needsSnap *snapshot.Cache[needsSnapshot]
+	Dispatch http.Handler
+	// PromByService runs a PromQL instant query and returns value by the
+	// Traefik "service" label. Nil uses the in-cluster Prometheus.
+	PromByService func(ctx context.Context, q string) (map[string]float64, error)
+	needsOnce     sync.Once
+	needsSnap     *snapshot.Cache[needsSnapshot]
 }
 
 // AddonReverter is the slice of addons.Service the revisions revert
