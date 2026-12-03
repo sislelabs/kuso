@@ -105,6 +105,10 @@ func (s *Service) GetEnvOverrides(ctx context.Context, project, service, envName
 	if err != nil {
 		return nil, err
 	}
+	return s.envOverridesOf(ctx, ns, project, svc, env), nil
+}
+
+func (s *Service) envOverridesOf(ctx context.Context, ns, project string, svc *kube.KusoService, env *kube.KusoEnvironment) *EnvOverrides {
 	follow := s.followingSpec(ctx, ns, project, svc, env)
 	out := &EnvOverrides{
 		Service: kube.ServiceShort(project, svc.Name), Env: kube.EnvScope(env), EnvCR: env.Name,
@@ -131,7 +135,7 @@ func (s *Service) GetEnvOverrides(ctx context.Context, project, service, envName
 		}
 		out.Fields = append(out.Fields, f)
 	}
-	return out, nil
+	return out
 }
 
 // followingSpec is env's spec as computeEnvSpec stamps it with no override.
@@ -184,7 +188,7 @@ func (s *Service) PatchEnvOverrides(ctx context.Context, project, service, envNa
 	}
 	short := kube.ServiceShort(project, svc.Name)
 	mu := s.lockService(project, short)
-	if _, err := s.updateOwnedEnvWithRetry(ctx, ns, project, env.Name, func(e *kube.KusoEnvironment) error {
+	updated, err := s.updateOwnedEnvWithRetry(ctx, ns, project, env.Name, func(e *kube.KusoEnvironment) error {
 		if err := applySetFields(&e.Spec, req.Set); err != nil {
 			return err
 		}
@@ -214,11 +218,11 @@ func (s *Service) PatchEnvOverrides(ctx context.Context, project, service, envNa
 			e.Spec.Overrides = nil
 		}
 		return nil
-	}); err != nil {
-		mu.Unlock()
+	})
+	mu.Unlock()
+	if err != nil {
 		return nil, fmt.Errorf("update env: %w", err)
 	}
-	mu.Unlock()
 	// A reset group, or a change of what the env unsets, takes the
 	// service's values again: run the propagation for this env.
 	if len(req.Reset) > 0 || req.VarsUnset != nil {
@@ -228,8 +232,20 @@ func (s *Service) PatchEnvOverrides(ctx context.Context, project, service, envNa
 		if _, err := s.writeEnvs(ctx, ns, project, short, svc, changed, changedFields{}, nil, env.Name); err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrPropagationPending, err)
 		}
+		// The propagation rewrote the reset groups' values; the informer
+		// may not have seen that write yet.
+		live, err := s.Kube.ListKusoEnvironmentsLive(ctx, ns, map[string]string{labelProject: project, labelService: short})
+		if err != nil {
+			return nil, fmt.Errorf("read env: %w", err)
+		}
+		for i := range live {
+			if live[i].Name == updated.Name {
+				updated = &live[i]
+			}
+		}
 	}
-	return s.GetEnvOverrides(ctx, project, service, envName)
+	// Built from the written object: a cache re-read can predate the write.
+	return s.envOverridesOf(ctx, ns, project, svc, updated), nil
 }
 
 func validateOverridePatch(req PatchEnvOverridesRequest) ([]string, error) {
