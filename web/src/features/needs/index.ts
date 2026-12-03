@@ -16,3 +16,4 @@ export type {
   ProjectCost,
 } from "./api";
 export { useCapacity, useDismissNeed, useFleetCost, useNeeds, useProjectCost, useRestoreNeed, useRunFix } from "./hooks";
+export { SERVER_ERRORS_KIND, serverErrorsItem } from "./serverErrors";

@@ -9,6 +9,7 @@ import { isCurrentPod, useServicePods } from "@/features/pods";
 import { podServingSplit, rolloutInFlight } from "@/features/services";
 import { lastDeployedAt } from "@/features/projects/facts";
 import { settledUptime, useProjectUptime, uptimeView, type UptimeServiceStatus } from "@/features/uptime";
+import { serverErrorsItem, useNeeds } from "@/features/needs";
 import type { KusoEnvironment } from "@/types/projects";
 import { Rocket, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -163,6 +164,7 @@ function HealthCells({
 }: ServiceHealthStripProps) {
   const pods = useServicePods(project, service, env?.metadata?.name);
   const uptime = useProjectUptime(project);
+  const needs = useNeeds({ project });
 
   // Finished pods, a draining old ReplicaSet and release-hook pods aren't instances.
   const podList =
@@ -213,6 +215,18 @@ function HealthCells({
       tone: ready === total ? "plain" : ready === 0 ? "danger" : "warning",
       title: `${ready} of ${total} instances ready`,
       tab: "deployments",
+    });
+  }
+  // Running pods and a green uptime ping can sit on an app that fails
+  // every real request; only the ingress counts show it.
+  const failing = serverErrorsItem(needs.data?.items, service, envGroup);
+  if (failing) {
+    facts.push({
+      id: "server-errors",
+      text: "most requests fail",
+      tone: "danger",
+      title: [failing.title, failing.cause].filter(Boolean).join(". "),
+      tab: "metrics",
     });
   }
   // Uptime stays in every state so the line keeps its shape; it reports
