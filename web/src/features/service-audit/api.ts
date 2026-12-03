@@ -5,6 +5,9 @@ export interface ServiceAuditEntry {
   id: number;
   timestamp: string;
   user: string;
+  // The actor's display name and avatar, joined server-side.
+  userName?: string;
+  userImage?: string;
   severity: string;
   action: string;
   namespace: string;

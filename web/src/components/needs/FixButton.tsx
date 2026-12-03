@@ -8,10 +8,13 @@ import { Input } from "@/components/ui/input";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { CopyButton } from "@/components/ui/copy-button";
 import { toastError } from "@/lib/errors";
-import { useRunFix, type FixResult, type FixTarget, type PlaybookId } from "@/features/needs";
+import { useCanOnProject } from "@/features/auth";
+import { fixPermission, useRunFix, type FixResult, type FixTarget, type PlaybookId } from "@/features/needs";
 
 // FixButton runs one of kuso's fixes. A safe fix runs on click; any other
 // first asks the server what it would do and shows that plan for a yes.
+// It renders nothing for someone the server would refuse. An addon fix
+// names no environment, so it counts as production's.
 export function FixButton({
   playbook,
   target,
@@ -26,6 +29,7 @@ export function FixButton({
   size?: "xs" | "sm";
 }) {
   const fix = useRunFix();
+  const allowed = useCanOnProject(target.project, fixPermission(playbook), target.env);
   const [plan, setPlan] = useState<FixResult | null>(null);
   const [value, setValue] = useState("");
   const needsValue = playbook === "add-missing-var";
@@ -51,6 +55,7 @@ export function FixButton({
     }
   };
 
+  if (!allowed) return null;
   return (
     <>
       <Button

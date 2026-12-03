@@ -66,6 +66,11 @@ func (h *KubernetesHandler) Nodes(w http.ResponseWriter, r *http.Request) {
 	// usage fields at 0 when it's unavailable.
 	usage := nodeMetrics(ctx, h.Kube, nodeList.Items)
 	out := nodeshape.BuildSummaries(nodeList.Items, podsByNode, usage)
+	if requested, ok := h.Kube.Cache.PodMemoryRequestsByNode(); ok {
+		for i := range out {
+			out[i].MemRequestedBytes = requested[out[i].Name]
+		}
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 

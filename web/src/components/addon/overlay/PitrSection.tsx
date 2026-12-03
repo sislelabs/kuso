@@ -40,7 +40,7 @@ const STATE_BADGE: Record<PitrState, { label: string; variant: "neutral" | "succ
 
 // PitrSection is the Backups tab's point-in-time recovery block: the
 // toggle, what can be restored, and the form that restores into a new addon.
-export function PitrSection({ project, addon, canWrite }: { project: string; addon: string; canWrite: boolean }) {
+export function PitrSection({ project, addon, canWrite, noWrite }: { project: string; addon: string; canWrite: boolean; noWrite: string }) {
   const qc = useQueryClient();
   const [confirmOff, setConfirmOff] = useState(false);
   const [confirmPurge, setConfirmPurge] = useState(false);
@@ -123,7 +123,7 @@ export function PitrSection({ project, addon, canWrite }: { project: string; add
           </p>
         )}
         {st.windows.length > 0 ? (
-          <RestoreForm project={project} addon={addon} status={st} canWrite={canWrite} />
+          <RestoreForm project={project} addon={addon} status={st} canWrite={canWrite} noWrite={noWrite} />
         ) : (
           st.enabled && (
             <p className="text-xs text-[var(--text-tertiary)]">
@@ -193,11 +193,13 @@ function RestoreForm({
   addon,
   status,
   canWrite,
+  noWrite,
 }: {
   project: string;
   addon: string;
   status: PitrStatus;
   canWrite: boolean;
+  noWrite: string;
 }) {
   const qc = useQueryClient();
   const short = addon.startsWith(`${project}-`) ? addon.slice(project.length + 1) : addon;
@@ -275,7 +277,7 @@ function RestoreForm({
           size="sm"
           variant="outline"
           disabled={!canWrite || !ok || !nameOk || restore.isPending}
-          title={canWrite ? undefined : "Requires editor access on this project"}
+          title={canWrite ? undefined : noWrite}
         >
           {restore.isPending ? "Starting…" : "Restore into new addon"}
         </Button>

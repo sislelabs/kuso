@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/lib/pq"
 )
 
 // User mirrors the columns the auth + users modules read. Optional fields
@@ -321,4 +323,42 @@ ORDER BY g.name`
 		out = append(out, s)
 	}
 	return out, rows.Err()
+}
+
+// UserDisplay is what any signed-in user may see of another: the name
+// and avatar, never the email.
+type UserDisplay struct {
+	Username string
+	Image    string
+}
+
+// UserDisplayNames looks up the users named by refs, which hold ids or,
+// for rows some writers record that way, usernames. Unknown refs are left
+// out of the map.
+func (d *DB) UserDisplayNames(ctx context.Context, refs []string) (map[string]UserDisplay, error) {
+	out := map[string]UserDisplay{}
+	if len(refs) == 0 {
+		return out, nil
+	}
+	rows, err := d.QueryContext(ctx,
+		`SELECT id, username, COALESCE(image, '') FROM "User" WHERE id = ANY($1) OR username = ANY($1)`, pq.Array(refs))
+	if err != nil {
+		return nil, fmt.Errorf("db: user display names: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var u UserDisplay
+		if err := rows.Scan(&id, &u.Username, &u.Image); err != nil {
+			return nil, fmt.Errorf("db: user display names: %w", err)
+		}
+		out[id] = u
+		if _, taken := out[u.Username]; !taken {
+			out[u.Username] = u
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("db: user display names: %w", err)
+	}
+	return out, nil
 }

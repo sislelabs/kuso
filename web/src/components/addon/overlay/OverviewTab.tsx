@@ -27,7 +27,7 @@ import { copyText } from "@/lib/clipboard";
 import { StatusDot } from "@/components/ui/status-pill";
 import { addonLabel } from "@/components/addon/AddonIcon";
 import { Button } from "@/components/ui/button";
-import { useCanOnProject, Perms } from "@/features/auth";
+import { useCanOnProject, Perms, useNoWriteReason } from "@/features/auth";
 import { cn, serviceShortName } from "@/lib/utils";
 import { resourceGroup } from "@/lib/env-group";
 import { toast } from "sonner";
@@ -189,6 +189,7 @@ function UsedBy({
   const subs = useSubscribedAddonsForServices(project, names);
   const toggle = useToggleAddonSubscription(project);
   const canWrite = useCanOnProject(project, Perms.ServicesWrite, group);
+  const noWrite = useNoWriteReason(project, group);
   const [pending, setPending] = useState<string | null>(null);
   // Connecting/disconnecting rewrites the service's env and restarts its
   // pods (disconnect drops DATABASE_URL & co.), so it gets a confirm.
@@ -234,7 +235,7 @@ function UsedBy({
             key={svc}
             type="button"
             disabled={!canWrite || busy}
-            title={canWrite ? undefined : "Requires editor access on this project"}
+            title={canWrite ? undefined : noWrite}
             onClick={() => setConfirm({ svc, on: !on })}
             className={cn(
               "inline-flex items-center gap-1.5 rounded border px-1.5 py-0.5 text-xs transition-colors",

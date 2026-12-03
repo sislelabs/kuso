@@ -42,6 +42,8 @@ interface AuditRow {
   id: number;
   timestamp: string;
   user: string;
+  userName?: string;
+  userImage?: string;
   severity: string;
   action: string;
   namespace: string;
@@ -87,7 +89,7 @@ export default function ActivityPage() {
     const a = action.trim().toLowerCase();
     return (audit ?? []).filter((r) => {
       if (u) {
-        const name = resolve(r.user)?.username.toLowerCase() ?? "";
+        const name = (r.userName ?? resolve(r.user)?.username ?? "").toLowerCase();
         if (!r.user.toLowerCase().includes(u) && !name.includes(u)) return false;
       }
       if (a && !r.action.toLowerCase().includes(a) && !auditActionLabel(r.action).toLowerCase().includes(a)) return false;
@@ -164,7 +166,7 @@ export default function ActivityPage() {
                     {r.timestamp ? relativeTime(r.timestamp) : "—"}
                   </span>
                   <span role="cell" className="col-start-1 row-start-1 min-w-0 xl:col-start-auto xl:row-start-auto">
-                    <UserBadge id={r.user} />
+                    <UserBadge id={r.user} name={r.userName} image={r.userImage} />
                     {r.agent && (
                       <span className="ml-1.5 text-2xs text-[var(--text-secondary)]" title={r.session}>
                         via {r.agent}

@@ -57,7 +57,7 @@ export type BackupNowState = { enabled: boolean; reason: string };
 // anywhere.
 export function backupNowState(
   cr: KusoAddon | undefined,
-  opts: { canWrite: boolean; list: BackupsListState },
+  opts: { canWrite: boolean; noWrite?: string; list: BackupsListState },
 ): BackupNowState {
   const spec = cr?.spec;
   if (!spec) return { enabled: false, reason: "Loading the addon…" };
@@ -69,7 +69,7 @@ export function backupNowState(
       reason: `This database lives on the shared instance database ${spec.useInstanceAddon}, which backs it up on its own schedule`,
     };
   }
-  if (!opts.canWrite) return { enabled: false, reason: "Requires editor access on this project" };
+  if (!opts.canWrite) return { enabled: false, reason: opts.noWrite ?? "Requires editor access on this project" };
   if (!spec.backup?.schedule?.trim()) return { enabled: false, reason: "Turn on a backup schedule in the Backups tab first" };
   if (opts.list.kind === "no-s3") return { enabled: false, reason: "Add S3 credentials in Settings → Backups first" };
   // A list query with no data yet flips back to pending on every refetch,
