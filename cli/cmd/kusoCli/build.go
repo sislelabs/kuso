@@ -183,16 +183,20 @@ after git push, and fails when none shows up within --appear-timeout.`,
 		if len(args) == 3 {
 			id = args[2]
 		}
+		timeout := buildWaitTimeout
 		if buildWaitCommit != "" {
 			if id != "" {
 				return asUsage(fmt.Errorf("give a build id or --commit, not both"))
 			}
+			// --timeout is the whole wait, the build showing up included.
+			start := pollNow()
 			var err error
-			if id, err = buildForCommit(args[0], args[1], buildWaitCommit, buildAppearTimeout); err != nil {
+			if id, err = buildForCommit(args[0], args[1], buildWaitCommit, min(buildAppearTimeout, timeout)); err != nil {
 				return err
 			}
+			timeout -= pollNow().Sub(start)
 		}
-		return waitBuild(args[0], args[1], id, buildSkipRollout, buildWaitTimeout)
+		return waitBuild(args[0], args[1], id, buildSkipRollout, timeout)
 	},
 }
 
