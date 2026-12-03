@@ -874,6 +874,10 @@ confirmation; pass --yes to skip it.`,
 				return err
 			}
 			fmt.Printf("rolled %s/%s (%s) back to build %s\n", args[0], displayService(args[1]), target, build)
+			if f := cmd.Flags().Lookup("wait"); f == nil || f.Value.String() != "true" {
+				fmt.Fprintf(os.Stderr, "  it is rolling out now; wait until it serves with: kuso rollout wait %s %s%s\n",
+					args[0], displayService(args[1]), envFlag(target))
+			}
 			return nil
 		},
 	}
