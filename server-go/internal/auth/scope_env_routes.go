@@ -22,6 +22,10 @@ const (
 // environments. A missing entry is EnvRefused; TestEnvRoutesClassified
 // fails until a new route is listed on purpose.
 //
+// needs, cost and the recycle bin lists are EnvMetadata although each row
+// is about one environment: their handlers leave out every row outside the
+// caller's environments (Claims.SeesEnvironment).
+//
 // Refused although they name one environment: DELETE of an override or
 // secret (the value inherited from production would take its place),
 // custom domains (a hostname is claimed for the whole instance), creating
@@ -47,14 +51,14 @@ var envRoutes = map[string]EnvRule{
 	"GET /api/errors/summary":                       EnvRefused,
 	"GET /api/uptime":                               EnvRefused,
 	"GET /api/vulns":                                EnvRefused,
-	"GET /api/needs":                                EnvRefused,
+	"GET /api/needs":                                EnvMetadata,
 	"POST /api/needs/{id}/dismiss":                  EnvRefused,
 	"DELETE /api/needs/{id}/dismiss":                EnvRefused,
 	"GET /api/fixes":                                EnvMetadata,
-	"GET /api/cost":                                 EnvRefused,
+	"GET /api/cost":                                 EnvMetadata,
 	"GET /api/capacity":                             EnvRefused,
-	"GET /api/projects/{project}/cost":              EnvRefused,
-	"POST /api/projects/{project}/fixes/{playbook}": EnvRefused,
+	"GET /api/projects/{project}/cost":              EnvMetadata,
+	"POST /api/projects/{project}/fixes/{playbook}": EnvNamed,
 	"DELETE /api/projects/{project}/addons/{addon}/pitr/archive": EnvRefused,
 	"GET /api/openapi.json":                                                              EnvMetadata,
 	"GET /api/projects/{project}/addons/{addon}/backups/jobs":                            EnvRefused,
@@ -288,10 +292,10 @@ var envRoutes = map[string]EnvRule{
 	"DELETE /api/projects/{project}/staged":           EnvRefused,
 	"PUT /api/projects/{project}/staged/{service}":    EnvRefused,
 	"DELETE /api/projects/{project}/staged/{service}": EnvRefused,
-	"GET /api/projects/{project}/trash":               EnvRefused,
+	"GET /api/projects/{project}/trash":               EnvMetadata,
 	"POST /api/projects/{project}/trash/{id}/restore": EnvRefused,
 	"DELETE /api/projects/{project}/trash/{id}":       EnvRefused,
-	"GET /api/trash": EnvRefused,
+	"GET /api/trash": EnvMetadata,
 	// Lists only the caller's own requests to such a token: deciding
 	// needs a role that may change production.
 	"GET /api/change-requests":               EnvMetadata,
