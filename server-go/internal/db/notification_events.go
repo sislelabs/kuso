@@ -17,6 +17,8 @@ import (
 	"fmt"
 	"strconv"
 	"time"
+
+	"github.com/lib/pq"
 )
 
 // NotificationEvent is one row in the feed. Mirrors the wire shape
@@ -252,8 +254,23 @@ func (d *DB) ListAttentionNotificationEvents(ctx context.Context, limit int) ([]
 	return d.listNotificationEvents(ctx, limit, false, true, "")
 }
 
+// ListOpenNotificationEvents returns the events of the given types that
+// still need attention (no later recovery closed them), newest first. A
+// leader that keeps the matching "is down" state in memory seeds it from
+// here, so a restart doesn't lose the recovery that closes the row.
+func (d *DB) ListOpenNotificationEvents(ctx context.Context, types []string) ([]NotificationEvent, error) {
+	if len(types) == 0 {
+		return []NotificationEvent{}, nil
+	}
+	return d.listNotificationEventsWhere(ctx, notificationEventCap, false, true, "", types)
+}
+
 // listNotificationEvents: project "" = every project.
 func (d *DB) listNotificationEvents(ctx context.Context, limit int, unreadOnly, attentionOnly bool, project string) ([]NotificationEvent, error) {
+	return d.listNotificationEventsWhere(ctx, limit, unreadOnly, attentionOnly, project, nil)
+}
+
+func (d *DB) listNotificationEventsWhere(ctx context.Context, limit int, unreadOnly, attentionOnly bool, project string, types []string) ([]NotificationEvent, error) {
 	if limit <= 0 || limit > notificationEventCap {
 		limit = notificationEventCap
 	}
@@ -267,8 +284,12 @@ func (d *DB) listNotificationEvents(ctx context.Context, limit int, unreadOnly, 
 	}
 	args := []any{limit}
 	if project != "" {
-		q += ` AND "project" = $2`
 		args = append(args, project)
+		q += fmt.Sprintf(` AND "project" = $%d`, len(args))
+	}
+	if types != nil {
+		args = append(args, pq.Array(types))
+		q += fmt.Sprintf(` AND "type" = ANY($%d)`, len(args))
 	}
 	q += ` ORDER BY "id" DESC LIMIT $1`
 	rows, err := d.QueryContext(ctx, q, args...)

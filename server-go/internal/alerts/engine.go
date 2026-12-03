@@ -104,6 +104,9 @@ type Engine struct {
 	// ruleFails counts consecutive failed evaluations per rule ID. Written
 	// by the rule workers, guarded by mu.
 	ruleFails map[string]ruleFailure
+	// openEventsFn is a test seam for the open platform event rows; nil
+	// reads e.DB.
+	openEventsFn func(ctx context.Context) ([]db.NotificationEvent, error)
 	// promScalarFn is a test seam for promScalar; nil queries Prometheus.
 	promScalarFn func(ctx context.Context, q string) (float64, error)
 }
@@ -151,6 +154,7 @@ func (e *Engine) Run(ctx context.Context) {
 	defer t.Stop()
 	// Run once up-front so a freshly-restarted server evaluates
 	// rules without waiting a full minute.
+	e.seedPlatformState(ctx)
 	e.tick(ctx)
 	e.platformTick(ctx, time.Now().UTC())
 	for {
@@ -159,6 +163,7 @@ func (e *Engine) Run(ctx context.Context) {
 			e.Logger.Info("alert engine stopping")
 			return
 		case <-t.C:
+			e.seedPlatformState(ctx)
 			e.tick(ctx)
 			e.platformTick(ctx, time.Now().UTC())
 			serverstate.LoopHeartbeat(serverstate.LoopAlerts)

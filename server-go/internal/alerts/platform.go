@@ -17,10 +17,13 @@ import (
 // envs below minReq, so a dead Traefik read as healthy silence) and an
 // "every host answers 5xx" check (per-service 5xx rules are opt-in).
 //
-// Firing state lives in memory; the traffic history the "traffic
-// stopped" check judges comes from Prometheus, so a fresh process
-// (upgrade, leader handover) needs no warm-up. The 5xx check's streak
-// starts at zero, so it can't fire on a fresh process's first tick.
+// Firing state lives in memory, seeded from the still-open rows in the
+// NotificationEvent table when a process starts leading: otherwise a
+// restart drops the "down" flag and nothing ever sends the recovery that
+// closes the row. The traffic history the "traffic stopped" check judges
+// comes from Prometheus, so a fresh process needs no warm-up. The 5xx
+// check's streak starts at zero, so it can't fire on a fresh process's
+// first tick.
 
 const (
 	// promFailThreshold: consecutive failed ticks before
@@ -80,6 +83,53 @@ type platformState struct {
 
 	rulesDegraded   bool
 	rulesDegradedAt time.Time
+
+	// seeded: the flags above were loaded from the open rows.
+	seeded bool
+}
+
+// seedPlatformState sets the down flags whose event row is still open.
+// It only ever sets flags, so a re-run (re-election, a retry after a
+// failed read) can't drop one this process raised itself. Retried every
+// tick until the read succeeds.
+func (e *Engine) seedPlatformState(ctx context.Context) {
+	st := &e.platform
+	if st.seeded {
+		return
+	}
+	list := e.openEventsFn
+	if list == nil {
+		if e.DB == nil {
+			return
+		}
+		list = func(ctx context.Context) ([]db.NotificationEvent, error) {
+			return e.DB.ListOpenNotificationEvents(ctx, []string{string(notify.EventIngressDown), string(notify.EventAlertEngineDown)})
+		}
+	}
+	qctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	open, err := list(qctx)
+	if err != nil {
+		e.Logger.Warn("alerts: read open platform events, retrying next tick", "err", err)
+		return
+	}
+	st.seeded = true
+	for _, ev := range open {
+		at := ev.CreatedAt
+		switch {
+		case ev.Type == string(notify.EventIngressDown) && ev.Extra["source"] == "traffic stopped" && !st.ingressDown:
+			st.ingressDown, st.downAt = true, at
+		case ev.Type == string(notify.EventIngressDown) && ev.Extra["source"] == "5xx on every host" && !st.all5xxDown:
+			st.all5xxDown, st.all5xxAt = true, at
+		case ev.Type == string(notify.EventAlertEngineDown) && ev.Extra["source"] == "rules" && !st.rulesDegraded:
+			st.rulesDegraded, st.rulesDegradedAt = true, at
+		case ev.Type == string(notify.EventAlertEngineDown) && ev.Extra["source"] == "" && !st.degraded:
+			st.degraded, st.degradedAt = true, at
+		default:
+			continue
+		}
+		e.Logger.Info("alerts: resuming an open platform alert", "type", ev.Type, "source", ev.Extra["source"], "since", at)
+	}
 }
 
 type ruleFailure struct {
@@ -116,6 +166,11 @@ func (e *Engine) ruleHealthTick(rules []db.AlertRule, now time.Time) {
 	}
 	var failing []string
 	var lastErr string
+	// streak: some rule failed its latest evaluations, if not yet
+	// promFailThreshold of them. A degraded state resumed after a restart
+	// has no counts behind it, so recovering on "none over the threshold"
+	// would close it on the first tick while the rule still fails.
+	streak := false
 	e.mu.Lock()
 	for id, f := range e.ruleFails {
 		name, ok := names[id]
@@ -123,6 +178,7 @@ func (e *Engine) ruleHealthTick(rules []db.AlertRule, now time.Time) {
 			delete(e.ruleFails, id)
 			continue
 		}
+		streak = true
 		if f.count >= promFailThreshold {
 			failing = append(failing, name)
 			lastErr = f.err
@@ -136,7 +192,7 @@ func (e *Engine) ruleHealthTick(rules []db.AlertRule, now time.Time) {
 		if e.emitDurable(notify.AlertRulesFailing(failing, promFailThreshold, lastErr)) {
 			st.rulesDegraded, st.rulesDegradedAt = true, now
 		}
-	case len(failing) == 0 && st.rulesDegraded:
+	case !streak && st.rulesDegraded:
 		if e.emitDurable(notify.PlatformRecovered("alert engine (rules)", now.Sub(st.rulesDegradedAt))) {
 			st.rulesDegraded = false
 		}

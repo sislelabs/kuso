@@ -270,3 +270,79 @@ func TestPlatformFailingRuleEmitsOnce(t *testing.T) {
 		t.Fatalf("recovered count = %d after the rule went away, want 2", n)
 	}
 }
+
+// R8-REL-3: a down state raised before a restart or leader change is
+// resumed from its open row, so the next healthy tick sends the recovery
+// that closes it, and a still-down Prometheus doesn't page a second time.
+func TestPlatform_ResumesOpenAlertsAfterRestart(t *testing.T) {
+	var got []notify.Event
+	e := newPlatformEngine(&scriptedProm{vals: []float64{5}, active: 3, failing: 0}, &got)
+	reads := 0
+	e.openEventsFn = func(context.Context) ([]db.NotificationEvent, error) {
+		reads++
+		if reads == 1 {
+			return nil, errors.New("db down")
+		}
+		return []db.NotificationEvent{
+			{Type: string(notify.EventIngressDown), Extra: map[string]string{"source": "traffic stopped"}},
+			{Type: string(notify.EventIngressDown), Extra: map[string]string{"source": "5xx on every host"}},
+			{Type: string(notify.EventAlertEngineDown)},
+		}, nil
+	}
+	e.seedPlatformState(context.Background())
+	e.seedPlatformState(context.Background())
+	e.seedPlatformState(context.Background())
+	if reads != 2 {
+		t.Fatalf("open rows read %d times, want a retry after the failure and none once seeded", reads)
+	}
+	runTicks(e, 1)
+	var recovered []string
+	for _, ev := range got {
+		if ev.Type == notify.EventPlatformRecovered {
+			recovered = append(recovered, ev.Extra["component"])
+		}
+	}
+	want := []string{"alert engine (Prometheus)", "ingress traffic", "ingress (5xx on every host)"}
+	if strings.Join(recovered, ",") != strings.Join(want, ",") {
+		t.Fatalf("recovered %v, want %v", recovered, want)
+	}
+
+	got = nil
+	down := newPlatformEngine(&scriptedProm{errs: []error{errors.New("x"), errors.New("x"), errors.New("x"), errors.New("x"), errors.New("x"), errors.New("x")}}, &got)
+	down.openEventsFn = func(context.Context) ([]db.NotificationEvent, error) {
+		return []db.NotificationEvent{{Type: string(notify.EventAlertEngineDown)}}, nil
+	}
+	down.seedPlatformState(context.Background())
+	runTicks(down, 6)
+	if n := countType(got, notify.EventAlertEngineDown); n != 0 {
+		t.Fatalf("still-down Prometheus paged %d more times", n)
+	}
+}
+
+func TestPlatform_ResumedRuleFailureWaitsForTheRule(t *testing.T) {
+	var got []notify.Event
+	e := newPlatformEngine(&scriptedProm{}, &got)
+	e.openEventsFn = func(context.Context) ([]db.NotificationEvent, error) {
+		return []db.NotificationEvent{{Type: string(notify.EventAlertEngineDown), Extra: map[string]string{"source": "rules"}}}, nil
+	}
+	e.seedPlatformState(context.Background())
+	fail := errors.New("still broken")
+	e.evaluateFn = func(context.Context, *db.AlertRule, time.Time) (bool, string, error) { return false, "", fail }
+	rules := []db.AlertRule{{ID: "r1", Name: "Node CPU", Kind: db.AlertKindNodeCPU, Enabled: true}}
+	tick := func(n int) {
+		for i := 0; i < n; i++ {
+			now := time.Now().UTC()
+			e.evalRules(context.Background(), rules, now)
+			e.ruleHealthTick(rules, now)
+		}
+	}
+	tick(promFailThreshold + 1)
+	if len(got) != 0 {
+		t.Fatalf("events while the resumed rule still fails: %+v", got)
+	}
+	fail = nil
+	tick(1)
+	if n := countType(got, notify.EventPlatformRecovered); n != 1 || got[0].Extra["component"] != "alert engine (rules)" {
+		t.Fatalf("events = %+v, want one rules recovery", got)
+	}
+}
