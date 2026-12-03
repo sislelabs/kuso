@@ -303,14 +303,12 @@ export function ProjectsList({
 
   return (
     <>
-      {summaryQuery.data
-        ? header(
-            <span className="block pb-1 font-display text-[28px] font-semibold leading-[1.1] tracking-[-0.01em] [font-stretch:108%] sm:text-[34px]">
-              {fleet.title}
-            </span>,
-            null,
-          )
-        : header("Projects", `${projects.length} project${projects.length === 1 ? "" : "s"}`)}
+      {header(
+        <span className="block pb-1 font-display text-[28px] font-semibold leading-[1.1] tracking-[-0.01em] [font-stretch:108%] sm:text-[34px]">
+          {summaryQuery.data ? fleet.title : "Projects"}
+        </span>,
+        null,
+      )}
       <NeedsPanel />
       {summaryQuery.data && (
         <FleetStrip
@@ -333,7 +331,7 @@ export function ProjectsList({
         />
       )}
       {summaryQuery.data && (
-        <ProblemList items={needs.data ? fleet.attention.filter((a) => a.tone !== "danger" && a.tone !== "warning") : fleet.attention} />
+        <ProblemList items={needs.isError ? fleet.attention : fleet.attention.filter((a) => a.tone !== "danger" && a.tone !== "warning")} />
       )}
       <ProjectsToolbar
         query={query}
