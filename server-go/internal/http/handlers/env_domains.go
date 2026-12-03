@@ -15,15 +15,24 @@ import (
 	"kuso/server/internal/projects"
 )
 
+type setEnvDomainsRequest struct {
+	Hosts []string `json:"hosts"`
+}
+
+type addEnvDomainRequest struct {
+	Host      string `json:"host"`
+	TLSSecret string `json:"tlsSecret"`
+	apiv1.DomainRules
+	Replace bool `json:"replace"`
+}
+
 // PUT /api/projects/{project}/services/{service}/envs/{env}/domains
 // Body: { "hosts": ["api-staging.example.com", ...] }
 // Replaces the env's AdditionalHosts outright. Use for the dashboard
 // Networking section's bulk save; for incremental add/remove the
 // CLI uses POST/DELETE variants below.
 func (h *ProjectsHandler) SetEnvDomains(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Hosts []string `json:"hosts"`
-	}
+	var body setEnvDomainsRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
@@ -53,12 +62,7 @@ func (h *ProjectsHandler) SetEnvDomains(w http.ResponseWriter, r *http.Request) 
 // Routing rules of an exact host (path, stripPath, redirectTo, headers)
 // are set when any is given; "replace": true also clears them.
 func (h *ProjectsHandler) AddEnvDomain(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Host      string `json:"host"`
-		TLSSecret string `json:"tlsSecret"`
-		apiv1.DomainRules
-		Replace bool `json:"replace"`
-	}
+	var body addEnvDomainRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return

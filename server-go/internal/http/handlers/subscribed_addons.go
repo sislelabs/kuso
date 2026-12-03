@@ -25,15 +25,17 @@ func (h *ProjectsHandler) GetSubscribedAddons(w http.ResponseWriter, r *http.Req
 	writeJSON(w, http.StatusOK, out)
 }
 
+type setSubscribedAddonsRequest struct {
+	Addons   []string `json:"addons"`
+	Expected []string `json:"expected"`
+}
+
 // PUT /api/projects/{project}/services/{service}/subscribed-addons
 // Body: { "addons": ["pg", "cache", ...], "expected": [...] }
 // expected is optional: the list the client read. When present and the live
 // list differs, nothing is written and the response is 409.
 func (h *ProjectsHandler) SetSubscribedAddons(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Addons   []string `json:"addons"`
-		Expected []string `json:"expected"`
-	}
+	var body setSubscribedAddonsRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
