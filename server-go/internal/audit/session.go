@@ -21,7 +21,8 @@ type Session struct {
 }
 
 // ListSessions returns the newest sessions, at most limit. user limits
-// them to one user's ("" = everyone's).
+// them to one user's ("" = everyone's); tokenID to the rows that token
+// wrote, so a session it shares with its person counts only its own.
 func (s *Service) ListSessions(ctx context.Context, user, tokenID string, limit int) ([]Session, error) {
 	if s == nil || !s.Enabled || s.DB == nil {
 		return []Session{}, nil
@@ -33,9 +34,8 @@ func (s *Service) ListSessions(ctx context.Context, user, tokenID string, limit 
 SELECT "session", min("agent"), min("user"), max("tokenId"), min(timestamp), max(timestamp), count(*),
        array_remove(array_agg(DISTINCT pipeline), '')
 FROM "Audit"
-WHERE "session" <> '' AND ($1 = '' OR "user" = $1)
+WHERE "session" <> '' AND ($1 = '' OR "user" = $1) AND ($3 = '' OR "tokenId" = $3)
 GROUP BY "session"
-HAVING $3 = '' OR bool_and("tokenId" = $3)
 ORDER BY max(timestamp) DESC
 LIMIT $2`, user, limit, tokenID)
 	if err != nil {

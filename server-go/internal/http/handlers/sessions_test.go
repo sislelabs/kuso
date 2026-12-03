@@ -105,6 +105,7 @@ func TestSessionUndo(t *testing.T) {
 	au.Log(agentCtx, audit.Entry{User: "a", Action: "service.setEnv", Pipeline: project, App: "web", Message: "set A"})
 	au.Log(agentCtx, audit.Entry{User: "a", Action: "addon.delete", Pipeline: project, Message: "deleted db"})
 	au.Log(agentCtx, audit.Entry{User: "a", Action: "addon.create", Pipeline: project, App: "cache", Message: "created cache"})
+	au.Log(agentCtx, audit.Entry{User: "a", Action: "addon.delete", Pipeline: project, App: "queue", Message: "moved addon queue to the recycle bin until 2026-12-10T00:00:00Z"})
 
 	claims := &auth.Claims{UserID: "a", Username: "admin", Permissions: []string{string(auth.PermSettingsAdmin)}}
 	inner := 0
@@ -158,8 +159,10 @@ func TestSessionUndo(t *testing.T) {
 	if inner != 0 {
 		t.Fatalf("showing a session sent %d revert requests", inner)
 	}
-	if !strings.Contains(rep.Steps[0].Reason, "afterwards") || len(rep.NotUndone) != 2 || rep.NotUndone[0].Action != "addon.delete" ||
-		!strings.Contains(rep.NotUndone[1].Reason, "kuso project addon delete "+project+" cache") {
+	if !strings.Contains(rep.Steps[0].Reason, "afterwards") || len(rep.NotUndone) != 3 || rep.NotUndone[0].Action != "addon.delete" ||
+		!strings.Contains(rep.NotUndone[0].Reason, "can't bring it back") ||
+		!strings.Contains(rep.NotUndone[1].Reason, "kuso project addon delete "+project+" cache") ||
+		!strings.Contains(rep.NotUndone[2].Reason, "'kuso trash restore "+project+" addon/queue'") {
 		t.Fatalf("report: %+v", rep)
 	}
 	code, rep = call(http.MethodPost, "/api/sessions/"+session+"/undo")
@@ -191,14 +194,15 @@ func TestSessionUndoStepReasonIsText(t *testing.T) {
 	}
 }
 
-// A token sees and undoes only sessions every change of which it made, and
-// an instance admin's undo takes back only their own changes unless they
-// ask for everyone's.
+// A token sees and undoes only its own changes of a session (the person's
+// token.create from 'kuso setup agent' under the same label doesn't hide
+// them), and an instance admin's undo takes back only their own changes
+// unless they ask for everyone's.
 func TestSessionUndoIsTheCallersOwn(t *testing.T) {
 	d := openTestDB(t)
 	ctx := context.Background()
 	project := "own" + strconv.FormatInt(time.Now().UnixNano(), 36)
-	tokOnly, mixed, shared := "claude-code:"+project+"-t", "claude-code:"+project+"-m", "claude-code:"+project+"-s"
+	tokOnly, mixed, shared, setup := "claude-code:"+project+"-t", "claude-code:"+project+"-m", "claude-code:"+project+"-s", "claude-code:"+project+"-u"
 	au := &audit.Service{DB: d, Enabled: true}
 	as := func(token, session string) context.Context {
 		return actor.With(ctx, actor.Resolve(token != "", token, session))
@@ -208,6 +212,14 @@ func TestSessionUndoIsTheCallersOwn(t *testing.T) {
 	au.Log(as("", mixed), audit.Entry{User: "a", Action: "service.setEnv", Pipeline: project, App: "web"})
 	au.Log(as("", shared), audit.Entry{User: "a", Action: "service.applyChanges", Pipeline: project, App: "web"})
 	au.Log(as("", shared), audit.Entry{User: "c", Action: "service.applyChanges", Pipeline: project, App: "api"})
+	au.Log(as("", setup), audit.Entry{User: "a", Action: "token.create", Message: "agent token"})
+	au.Log(as("tok1", setup), audit.Entry{User: "a", Action: "service.applyChanges", Pipeline: project, App: "web"})
+	for _, s := range []string{setup, mixed} {
+		if err := d.InsertRevision(as("tok1", s), db.Revision{ID: project + s, Project: project, Kind: "service", Name: "worker-" + s[len(s)-1:], Actor: "admin", Summary: "port",
+			Snapshot: []byte(`{"patch":{"port":9000},"before":{"port":8080}}`), CreatedAt: time.Now().Add(-20 * time.Minute)}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for i, rv := range []struct{ by, name string }{{"admin", "web"}, {"carol", "api"}} {
 		if err := d.InsertRevision(as("", shared), db.Revision{ID: project + rv.name, Project: project, Kind: "service", Name: rv.name, Actor: rv.by, Summary: "port",
 			Snapshot: []byte(`{"patch":{"port":9000},"before":{"port":8080}}`), CreatedAt: time.Now().Add(time.Duration(i-10) * time.Minute)}); err != nil {
@@ -233,16 +245,38 @@ func TestSessionUndoIsTheCallersOwn(t *testing.T) {
 	claims = &auth.Claims{UserID: "a", Username: "admin", Strategy: "token", Permissions: admin}
 	claims.ID = "tok1"
 	var list []audit.Session
-	if w := get("/api/sessions"); json.Unmarshal(w.Body.Bytes(), &list) != nil || len(list) != 1 || list[0].Session != tokOnly {
+	if w := get("/api/sessions"); json.Unmarshal(w.Body.Bytes(), &list) != nil || len(list) != 3 {
 		t.Fatalf("token's list: %s", w.Body)
+	}
+	for _, x := range list {
+		if x.Session == shared || x.Changes != 1 {
+			t.Fatalf("token's list counts a change it didn't make: %+v", list)
+		}
 	}
 	if w := get("/api/sessions/" + tokOnly); w.Code != http.StatusOK {
 		t.Fatalf("token's own session: %d %s", w.Code, w.Body)
 	}
-	for _, s := range []string{mixed, shared} {
-		if w := get("/api/sessions/" + s + "?anyone=1"); w.Code != http.StatusNotFound {
+	if w := get("/api/sessions/" + shared + "?anyone=1"); w.Code != http.StatusNotFound {
+		t.Fatalf("token on a session it made no change in: %d %s", w.Code, w.Body)
+	}
+	tokenView := func(s string) sessionView {
+		var v sessionView
+		w := get("/api/sessions/" + s + "?anyone=1")
+		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &v) != nil {
 			t.Fatalf("token on %s: %d %s", s, w.Code, w.Body)
 		}
+		for _, e := range v.Changes {
+			if e.TokenID != "tok1" {
+				t.Fatalf("token on %s sees a change it didn't make: %+v", s, e)
+			}
+		}
+		return v
+	}
+	if v := tokenView(setup); len(v.Changes) != 1 || len(v.Undo.Steps) != 1 || v.Undo.Steps[0].Status != "planned" {
+		t.Fatalf("token after setup agent: %+v", v)
+	}
+	if v := tokenView(mixed); len(v.Changes) != 1 || len(v.Undo.Steps) != 0 || len(v.Undo.NotUndone) != 1 || v.Undo.NotUndone[0].Reason != othersChanged {
+		t.Fatalf("token on a session the person also changed: %+v", v)
 	}
 
 	claims = &auth.Claims{UserID: "a", Username: "admin", Permissions: admin}

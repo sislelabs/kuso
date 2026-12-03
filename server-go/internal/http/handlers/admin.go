@@ -263,6 +263,8 @@ type createTokenRequest struct {
 	Projects     []string `json:"projects"`
 	Environments []string `json:"environments"`
 	Data         bool     `json:"data"`
+	// ReadProduction: an environment-limited token also reads production.
+	ReadProduction bool `json:"readProduction"`
 }
 
 type createTokenResponse struct {
@@ -275,10 +277,11 @@ type createTokenResponse struct {
 
 // tokenScopeView is how every token answer shows a scope.
 type tokenScopeView struct {
-	Access       string   `json:"access"`
-	Projects     []string `json:"projects"`
-	Environments []string `json:"environments"`
-	Data         bool     `json:"data"`
+	Access         string   `json:"access"`
+	Projects       []string `json:"projects"`
+	Environments   []string `json:"environments"`
+	Data           bool     `json:"data"`
+	ReadProduction bool     `json:"readProduction"`
 }
 
 func viewTokenScope(s *auth.TokenScope) tokenScopeView {
@@ -286,10 +289,11 @@ func viewTokenScope(s *auth.TokenScope) tokenScopeView {
 		s = &auth.TokenScope{Access: auth.AccessFull}
 	}
 	return tokenScopeView{
-		Access:       string(s.Access),
-		Projects:     append([]string{}, s.Projects...),
-		Environments: append([]string{}, s.Environments...),
-		Data:         s.Data,
+		Access:         string(s.Access),
+		Projects:       append([]string{}, s.Projects...),
+		Environments:   append([]string{}, s.Environments...),
+		Data:           s.Data,
+		ReadProduction: s.ReadProduction,
 	}
 }
 
@@ -318,7 +322,7 @@ func storedScope(s *auth.TokenScope) (string, error) {
 // a project the owner can't reach is refused: the scope would never grant
 // it, so it is a typo. On false the response is already written.
 func requestedTokenScope(ctx context.Context, w http.ResponseWriter, d *db.DB, ownerID string, req createTokenRequest) (*auth.TokenScope, bool) {
-	scope, err := auth.NewTokenScope(req.Access, req.Projects, req.Environments, req.Data)
+	scope, err := auth.NewTokenScope(req.Access, req.Projects, req.Environments, req.Data, req.ReadProduction)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return nil, false
@@ -489,15 +493,16 @@ func (h *AdminHandler) ListMyTokens(w http.ResponseWriter, r *http.Request) {
 	for _, t := range rows {
 		scope := viewStoredScope(t.Scope)
 		out = append(out, map[string]any{
-			"access":       scope.Access,
-			"projects":     scope.Projects,
-			"environments": scope.Environments,
-			"data":         scope.Data,
-			"id":           t.ID,
-			"name":         nullStr(t.Name),
-			"createdAt":    t.CreatedAt.UTC().Format(time.RFC3339),
-			"expiresAt":    t.ExpiresAt.UTC().Format(time.RFC3339),
-			"isActive":     t.IsActive,
+			"access":         scope.Access,
+			"projects":       scope.Projects,
+			"environments":   scope.Environments,
+			"data":           scope.Data,
+			"readProduction": scope.ReadProduction,
+			"id":             t.ID,
+			"name":           nullStr(t.Name),
+			"createdAt":      t.CreatedAt.UTC().Format(time.RFC3339),
+			"expiresAt":      t.ExpiresAt.UTC().Format(time.RFC3339),
+			"isActive":       t.IsActive,
 		})
 	}
 	writeJSON(w, http.StatusOK, out)

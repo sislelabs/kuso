@@ -132,7 +132,7 @@ func registerCrons(server *mcp.Server, client *kusoclient.Client) {
 
 	addTool(server, toolOpts{title: "Add, edit, run or delete a cron", effect: overwrite}, &mcp.Tool{
 		Name: "manage_cron",
-		Description: "Change crons. action add: with service, command runs on that service's image and secrets; without, pass url for an HTTP ping or image and command. edit: any of schedule, command, suspend. run: start it now, outside its schedule (then list_crons with name for the result). delete: also needs confirmName. " +
+		Description: "Change crons. action add: with service, command runs on its image and secrets; without, url (HTTP ping) or image and command. edit: any of schedule, command, suspend. run: start it now (list_crons with name shows the result). delete: also needs confirmName. " +
 			"command is an argv, one word per element; use [\"sh\",\"-c\",\"…\"] for shell syntax. REQUIRES confirm=true.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args manageCronArgs) (*mcp.CallToolResult, struct{}, error) {
 		text, err := runManageCron(ctx, client, args)
@@ -180,13 +180,14 @@ type manageCronArgs struct {
 	Action         string   `json:"action" jsonschema:"what to do" enum:"add,edit,run,delete"`
 	Name           string   `json:"name" jsonschema:"cron name"`
 	Service        string   `json:"service,omitempty" jsonschema:"the service the cron belongs to; empty = a project cron"`
+	Env            string   `json:"env,omitempty" jsonschema:"env group: web+staging = web-staging"`
 	Schedule       string   `json:"schedule,omitempty" jsonschema:"5-field cron expression or @daily-style macro"`
 	Command        []string `json:"command,omitempty" jsonschema:"argv, one word per element"`
 	URL            string   `json:"url,omitempty" jsonschema:"project cron: URL to ping"`
 	Image          string   `json:"image,omitempty" jsonschema:"project cron: image with its tag to run command in"`
 	Suspend        *bool    `json:"suspend,omitempty" jsonschema:"pause (true) or resume (false) the schedule"`
 	TimeoutSeconds int      `json:"timeoutSeconds,omitempty" jsonschema:"kill a run after this long"`
-	ConfirmName    string   `json:"confirmName,omitempty" jsonschema:"required for delete: the cron name typed again"`
+	ConfirmName    string   `json:"confirmName,omitempty" jsonschema:"for delete: the cron name again"`
 	Confirm        bool     `json:"confirm,omitempty" jsonschema:"must be true to actually change or run anything"`
 }
 
@@ -196,6 +197,12 @@ func runManageCron(ctx context.Context, client *kusoclient.Client, args manageCr
 	}
 	if args.Project == "" || args.Name == "" {
 		return "", errors.New("project and name are required")
+	}
+	if args.Env != "" && args.Env != "production" {
+		if args.Service == "" {
+			return "", errors.New("env needs service: a project cron has no environment")
+		}
+		args.Service += "-" + args.Env
 	}
 	collection := apiPath("api", "projects", args.Project, "crons")
 	if args.Service != "" {
