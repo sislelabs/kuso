@@ -13,6 +13,7 @@ export const SETTINGS_TITLES: Record<string, string> = {
   "/settings/updates": "Updates",
   "/settings/usage": "Usage & cost",
   "/settings/health": "Health",
+  "/settings/trash": "Recycle bin",
   "/settings/vulnerabilities": "Vulnerabilities",
   "/settings/users": "Users",
   "/settings/groups": "Groups",

@@ -17,6 +17,8 @@ import { MobileIncidentView } from "@/components/project/MobileIncidentView";
 import { ProjectStatusStrip } from "@/components/project/ProjectStatusStrip";
 import { TopNavPortal } from "@/components/layout/TopNav";
 import { EmptyProjectState } from "@/components/project/EmptyProjectState";
+import { DeletedProjectBanner } from "@/components/project/DeletedProjectBanner";
+import { useTrash } from "@/features/trash";
 import { ProjectNotFound } from "@/components/project/ProjectNotFound";
 import { ProjectListView } from "@/components/project/ProjectListView";
 import { FirstDeployChecklist } from "@/components/project/FirstDeployChecklist";
@@ -72,6 +74,11 @@ export function ProjectDetailView() {
   // same way, by navigating to the URL.
   const project = useProject(projectName);
   const addons = useAddons(projectName);
+  // A project in the recycle bin reads as empty: its services and addons
+  // are hidden. Ask the bin only then.
+  const looksEmpty = project.isSuccess && addons.isSuccess && project.data.services.length === 0 && addons.data.length === 0;
+  const bin = useTrash(looksEmpty ? projectName : "");
+  const binnedProject = bin.data?.find((it) => it.kind === "project");
   const stripPrefix = (s: string) => {
     const p = projectName + "-";
     return s.startsWith(p) ? s.slice(p.length) : s;
@@ -277,7 +284,7 @@ export function ProjectDetailView() {
   // isFetched, not isPending: a failed addons query goes back to pending
   // whenever a child that also reads it mounts, and gating on that unmounts
   // the child again, so the page never leaves this skeleton.
-  if (project.isPending || !addons.isFetched) {
+  if (project.isPending || !addons.isFetched || (looksEmpty && bin.isPending)) {
     return (
       <div className="p-6 lg:p-8">
         <h1 className="sr-only">{projectName}</h1>
@@ -462,6 +469,8 @@ export function ProjectDetailView() {
       </div>
     );
   }
+
+  if (binnedProject) return <DeletedProjectBanner item={binnedProject} />;
 
   if (services.length === 0 && addonsList.length === 0) {
     return (
