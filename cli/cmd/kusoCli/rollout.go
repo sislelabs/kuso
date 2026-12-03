@@ -435,7 +435,9 @@ one fails.
 Once it serves, it waits for the deploy check (2 minutes unless the
 service sets another window): healthy, not verified (too little traffic
 to tell), or regressed, which exits non-zero with the evidence and the
-command that goes back. --no-verify returns as soon as it serves.`,
+command that goes back. A service whose traffic before the deploy is too
+little to judge returns once it serves ("live; not enough traffic to
+verify errors"). --no-verify returns as soon as it serves.`,
 		Example: `  kuso rollout wait shop web
   kuso rollout wait shop web --env staging --timeout 5m
   kuso rollout wait shop`,

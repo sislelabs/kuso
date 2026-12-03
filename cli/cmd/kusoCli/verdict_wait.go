@@ -33,6 +33,8 @@ const (
 	verdictPoll  = 5 * time.Second
 )
 
+const lowTrafficSummary = "live; not enough traffic to verify errors"
+
 // waitVerdicts waits for the deploy check of every env lastRollout served
 // and fails on a regression. An env asleep has run nothing to check.
 func waitVerdicts(project string) error {
@@ -57,6 +59,9 @@ func waitVerdicts(project string) error {
 			fmt.Printf("  %s: healthy: %s\n", key, v.Summary)
 		case "inconclusive":
 			fmt.Printf("  %s: not verified: %s\n", key, v.Summary)
+		case "watching":
+			fmt.Printf("  %s: %s (the deploy check keeps watching for restarts and new errors: kuso service verdicts %s %s%s)\n",
+				key, v.Summary, project, r.Service, envFlag(r.Environment))
 		case "regressed":
 			state = "regressed"
 			regressed = append(regressed, regressedMessage(project, *r, v))
@@ -126,6 +131,14 @@ func waitVerdict(project string, r *rolloutResult) (*rolloutVerdictResult, bool,
 			if row, found := matchRollout(rows, since, hasSince, start); found {
 				if row.State != "watching" {
 					return toVerdictResult(project, r, row), true, nil
+				}
+				// Too little traffic for the check to judge: it serves, and
+				// waiting out the window would only end "not verified".
+				var sig struct {
+					ExpectLowTraffic bool `json:"expectLowTraffic"`
+				}
+				if json.Unmarshal(row.Signals, &sig) == nil && sig.ExpectLowTraffic {
+					return &rolloutVerdictResult{State: "watching", Summary: lowTrafficSummary}, true, nil
 				}
 				if !announced {
 					announced = true
