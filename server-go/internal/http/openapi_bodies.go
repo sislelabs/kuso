@@ -40,6 +40,7 @@ var oaBodies = map[string]reflect.Type{
 	"POST /api/projects/{project}/sandboxes":                                reflect.TypeFor[runs.SandboxRequest](),
 	"POST /api/projects/{project}/sandboxes/{sandbox}/exec":                 reflect.TypeFor[httphandlers.SandboxExecRequest](),
 	"POST /api/projects/{project}/sandboxes/{sandbox}/extend":               reflect.TypeFor[httphandlers.SandboxExtendRequest](),
+	"POST /api/projects/{project}/services/{service}/exec":                  reflect.TypeFor[httphandlers.ServiceExecRequest](),
 }
 
 func init() { maps.Copy(oaBodies, httphandlers.OpenAPIRequests()) }

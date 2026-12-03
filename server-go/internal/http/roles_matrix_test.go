@@ -35,6 +35,7 @@ var projectAdminRoutes = []string{
 	"PATCH /api/projects/{project}/services/{service}", // with a command, as here
 	"POST /api/projects/{project}/services",            // likewise
 	"POST /api/projects/{project}/services/{service}/crons",
+	"POST /api/projects/{project}/services/{service}/exec",
 	"POST /api/projects/{project}/services/{service}/envs/{env}/runs",
 	"POST /api/projects/{project}/services/{service}/rehearsals",
 	"POST /api/projects/{project}/services/{service}/runs",

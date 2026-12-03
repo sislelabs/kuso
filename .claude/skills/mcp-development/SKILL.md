@@ -24,7 +24,7 @@ mcp/
 │   │   └── client.go
 │   ├── types/               # shared request/response types
 │   └── tools/               # one file per verb group: tools.go, projects.go,
-│       └── ...              #   build.go, env.go, observe.go, run.go, apply.go,
+│       └── ...              #   build.go, env.go, observe.go, run.go, exec.go, apply.go,
 │                            #   plan.go, health.go, rollback.go, db.go, vulns.go,
 │                            #   diagnose.go, crons.go, manage.go; common.go has
 │                            #   addTool, the annotations and the byte budgets

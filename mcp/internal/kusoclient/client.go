@@ -55,9 +55,13 @@ func (c *Client) bearer() string {
 // (cfg.Refresh) and, if that gives a different one, retries once with it:
 // another process renewed the token this one was started with.
 func (c *Client) send(req *http.Request) (*http.Response, error) {
+	return c.sendVia(c.http, req)
+}
+
+func (c *Client) sendVia(hc *http.Client, req *http.Request) (*http.Response, error) {
 	sent := c.bearer()
 	req.Header.Set("Authorization", "Bearer "+sent)
-	resp, err := c.http.Do(req)
+	resp, err := hc.Do(req)
 	if err != nil || resp.StatusCode != http.StatusUnauthorized || c.cfg.Refresh == nil {
 		return resp, err
 	}
@@ -75,7 +79,7 @@ func (c *Client) send(req *http.Request) (*http.Response, error) {
 	// net/http resends the body through req.GetBody.
 	retry := req.Clone(req.Context())
 	retry.Header.Set("Authorization", "Bearer "+next)
-	return c.http.Do(retry)
+	return hc.Do(retry)
 }
 
 // sessionHeader names the agent session a request belongs to.
@@ -239,6 +243,18 @@ func (c *Client) PostJSON(ctx context.Context, path string, body, out any) error
 	return c.doJSON(ctx, http.MethodPost, path, body, out)
 }
 
+// PostJSONTimeout is PostJSON for a request the server may take up to
+// timeout to answer, past the usual request timeout.
+func (c *Client) PostJSONTimeout(ctx context.Context, path string, body, out any, timeout time.Duration) error {
+	if c.cfg.ReadOnly {
+		return c.ReadOnlyError(http.MethodPost + " " + path)
+	}
+	hc := *c.http
+	hc.Timeout = max(timeout, requestTimeout)
+	_, err := c.doVia(ctx, &hc, http.MethodPost, path, body, out)
+	return err
+}
+
 // PostWithWarning is PostJSON without a decoded reply that returns the
 // server's X-Kuso-Warning header: a write that landed, with a caveat.
 func (c *Client) PostWithWarning(ctx context.Context, path string, body any) (string, error) {
@@ -358,6 +374,10 @@ func (c *Client) doJSON(ctx context.Context, method, path string, body, out any)
 
 // do is doJSON returning the response headers.
 func (c *Client) do(ctx context.Context, method, path string, body, out any) (http.Header, error) {
+	return c.doVia(ctx, c.http, method, path, body, out)
+}
+
+func (c *Client) doVia(ctx context.Context, hc *http.Client, method, path string, body, out any) (http.Header, error) {
 	var rdr io.Reader
 	if body != nil {
 		buf, err := json.Marshal(body)
@@ -376,7 +396,7 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) (ht
 		req.Header.Set("Content-Type", "application/json")
 	}
 
-	resp, err := c.send(req)
+	resp, err := c.sendVia(hc, req)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUnreachable, err)
 	}

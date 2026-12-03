@@ -67,7 +67,7 @@ kuso health orphans delete --kind orphan_addon_pvc --namespace ns --name n [--dr
 kuso token create --name agent --project shop --env staging
 ```
 
-`kuso exec` and `kuso cp` need the admin role and are audited like the shell. They take a token with full access to the project. An environment token works with `--env <one of its environments>`, unless that environment uses a production addon, the same rule as `kuso run`. Deploy and read tokens are refused. `kuso shell` refuses every environment token.
+`kuso exec` and `kuso cp` (and the MCP `exec` tool) need the admin role and are audited like the shell. The MCP `exec` tool is also refused while `kuso.console.enabled` is off. They take a token with full access to the project. An environment token works with `--env <one of its environments>`, unless that environment uses a production addon, the same rule as `kuso run`. Deploy and read tokens are refused. `kuso shell` refuses every environment token.
 
 A token never has more than its owner. An editor's environment token can deploy, set variables and read logs there, but `kuso run` and `db sql` answer 403 "requires the project admin role" in every environment. Ask a project admin to run it.
 

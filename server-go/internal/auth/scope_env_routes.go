@@ -191,6 +191,7 @@ var envRoutes = map[string]EnvRule{
 	"GET /api/projects/{project}/sandboxes/{sandbox}/logs":                           EnvNamed,
 	"DELETE /api/projects/{project}/sandboxes/{sandbox}":                             EnvNamed,
 	"POST /api/projects/{project}/services":                                          EnvRefused,
+	"POST /api/projects/{project}/services/{service}/exec":                           EnvNamed,
 	"PATCH /api/projects/{project}/services/{service}":                               EnvNamed,
 	"DELETE /api/projects/{project}/services/{service}":                              EnvRefused,
 	"POST /api/projects/{project}/services/{service}/domains":                        EnvRefused,
