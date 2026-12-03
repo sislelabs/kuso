@@ -276,7 +276,7 @@ function InviteRowItem({ inv, onRevoke }: { inv: InviteRow; onRevoke: () => void
       : "bg-[var(--bg-tertiary)] text-[var(--text-secondary)]";
 
   return (
-    <div className={cn("flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-start sm:px-5", dead && "opacity-70")}>
+    <div className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-start sm:px-5">
       <div className="min-w-0 flex-1 space-y-1.5">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--text-secondary)]">
           <span className={cn("rounded-sm px-1.5 py-0.5 font-medium capitalize", statusTone)}>{status}</span>
