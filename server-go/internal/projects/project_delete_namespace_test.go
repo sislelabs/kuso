@@ -314,23 +314,73 @@ func TestDeleteProject_RemovesProjectJobs(t *testing.T) {
 
 // BLOB-11: --purge-data deleted the <addon>-backup-key Secrets (project
 // label + keep policy) and then the namespace, while the dumps stayed in the
-// bucket, now undecryptable. The key and the namespace holding it must stay.
+// bucket, now undecryptable. Later the namespace was kept instead, with its
+// buildkit and registry credentials. Now the key is copied into the home
+// namespace and the namespace goes.
 func TestDeleteProject_PurgeKeepsBackupKeys(t *testing.T) {
 	key := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "e2e-db-backup-key", Namespace: e2eNS,
-		Labels:      map[string]string{labelProject: "e2e", backup.KeyRoleLabel: backup.KeyRoleValue},
-		Annotations: map[string]string{"helm.sh/resource-policy": "keep"}}}
+		Labels: map[string]string{labelProject: "e2e", backup.KeyRoleLabel: backup.KeyRoleValue,
+			"kuso.sislelabs.com/addon": "e2e-db", "app.kubernetes.io/managed-by": "Helm"},
+		Annotations: map[string]string{"helm.sh/resource-policy": "keep", backup.KeyExportedAtAnnotation: "2026-12-01T00:00:00Z"}},
+		Data: map[string][]byte{backup.KeySecretKey: []byte("k1")}}
 	f := newDeleteNSFixture(t, e2eNS, kusoCreatedNS(e2eNS), key)
 	if err := f.s.DeleteWithOptions(context.Background(), "e2e", DeleteProjectOptions{PurgeData: true}); err != nil {
 		t.Fatalf("DeleteWithOptions: %v", err)
 	}
-	if !f.secretExists(t, e2eNS, "e2e-db-backup-key") {
-		t.Error("purge deleted the backup key; the project's dumps in the bucket are now unreadable")
+	if f.namespaceExists(t, e2eNS) {
+		t.Error("purge kept the project namespace")
 	}
-	if !f.namespaceExists(t, e2eNS) {
-		t.Error("purge deleted the namespace holding the backup key")
+	cp, err := f.cs.CoreV1().Secrets("kuso").Get(context.Background(), backup.ArchivedKeySecretName(backup.KeyID("k1")), metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("no copy of the backup key in the home namespace; the dumps are unreadable: %v", err)
 	}
-	if f.secretExists(t, e2eNS, "e2e-db-conn") {
-		t.Error("conn Secret should still be purged")
+	if string(cp.Data[backup.KeySecretKey]) != "k1" {
+		t.Errorf("copied key = %q, want k1", cp.Data[backup.KeySecretKey])
+	}
+	if cp.Labels[backup.KeyRoleLabel] != backup.KeyRoleValue || cp.Labels[labelProject] != "e2e" || cp.Labels["kuso.sislelabs.com/addon"] != "e2e-db" {
+		t.Errorf("copy lost the labels export and health find it by: %v", cp.Labels)
+	}
+	if _, helm := cp.Labels["app.kubernetes.io/managed-by"]; helm {
+		t.Error("copy claims helm ownership")
+	}
+	if cp.Annotations[backup.KeyArchivedFromAnnotation] != e2eNS+"/e2e-db-backup-key" ||
+		cp.Annotations[backup.KeyExportedAtAnnotation] != "2026-12-01T00:00:00Z" {
+		t.Errorf("copy annotations = %v", cp.Annotations)
+	}
+
+	// The fake client doesn't cascade a namespace delete.
+	if err := f.cs.CoreV1().Secrets(e2eNS).Delete(context.Background(), "e2e-db-backup-key", metav1.DeleteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	// Recreating the project brings the key back where the addon chart's
+	// lookup finds it, so a re-added e2e-db can restore the old dumps.
+	if _, err := f.s.Create(context.Background(), CreateProjectRequest{Name: "e2e"}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	back, err := f.cs.CoreV1().Secrets(e2eNS).Get(context.Background(), "e2e-db-backup-key", metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("recreated project has no backup key: %v", err)
+	}
+	if string(back.Data[backup.KeySecretKey]) != "k1" || back.Annotations["meta.helm.sh/release-name"] != "e2e-db" ||
+		back.Annotations["meta.helm.sh/release-namespace"] != e2eNS || back.Labels["app.kubernetes.io/managed-by"] != "Helm" {
+		t.Errorf("restored key not adoptable by the e2e-db release: labels %v annotations %v", back.Labels, back.Annotations)
+	}
+}
+
+// A copy that can't be made keeps the namespace, and with it the key.
+func TestDeleteProject_PurgeKeepsNamespaceWhenKeyCopyFails(t *testing.T) {
+	key := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "e2e-db-backup-key", Namespace: e2eNS,
+		Labels: map[string]string{labelProject: "e2e", backup.KeyRoleLabel: backup.KeyRoleValue}},
+		Data: map[string][]byte{backup.KeySecretKey: []byte("k1")}}
+	clash := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: backup.ArchivedKeySecretName(backup.KeyID("k1")), Namespace: "kuso"},
+		Data: map[string][]byte{backup.KeySecretKey: []byte("other")}}
+	f := newDeleteNSFixture(t, e2eNS, kusoCreatedNS(e2eNS), key, clash)
+	err := f.s.DeleteWithOptions(context.Background(), "e2e", DeleteProjectOptions{PurgeData: true})
+	if !errors.Is(err, ErrCleanupOrphans) {
+		t.Fatalf("err = %v, want ErrCleanupOrphans", err)
+	}
+	if !f.namespaceExists(t, e2eNS) || !f.secretExists(t, e2eNS, "e2e-db-backup-key") {
+		t.Error("deleted the only copy of the backup key")
 	}
 }
 
