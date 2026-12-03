@@ -146,7 +146,7 @@ function NeedsPlaceholder({ count, className }: { count: number; className?: str
       ) : (
         <ul className="divide-y divide-[var(--border-subtle)]">
           {Array.from({ length: rows }, (_, i) => (
-            <li key={i} className={cn("flex h-[176px] gap-3 px-4 py-3 sm:h-[126px]", i >= COLLAPSED_SMALL && "max-sm:hidden")}>
+            <li key={i} className={cn("flex h-[200px] gap-3 px-4 py-3 sm:h-[126px]", i >= COLLAPSED_SMALL && "max-sm:hidden")}>
               <Skeleton className="mt-1.5 size-2 shrink-0 rounded-full" />
               <div className="flex-1">
                 <Skeleton className="h-3.5 w-2/3 rounded" />
