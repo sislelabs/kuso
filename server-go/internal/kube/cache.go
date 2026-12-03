@@ -424,6 +424,41 @@ func (c *Cache) PodCountsByNode() (map[string]int, bool) {
 	return out, true
 }
 
+// PodMemoryRequestsByNode sums the memory each node's running and pending
+// pods ask for, which is what the scheduler fits new pods against.
+func (c *Cache) PodMemoryRequestsByNode() (map[string]int64, bool) {
+	if c == nil || c.podInformer == nil || c.podSynced == nil || !c.podSynced() {
+		return nil, false
+	}
+	out := map[string]int64{}
+	for _, key := range c.podInformer.GetIndexer().ListIndexFuncValues(podByNodeIndexKey) {
+		objs, err := c.podInformer.GetIndexer().ByIndex(podByNodeIndexKey, key)
+		if err != nil {
+			continue
+		}
+		for _, o := range objs {
+			if p, ok := o.(*corev1.Pod); ok && p.Status.Phase != corev1.PodSucceeded && p.Status.Phase != corev1.PodFailed {
+				out[key] += PodMemoryRequest(p)
+			}
+		}
+	}
+	return out, true
+}
+
+// PodMemoryRequest is a pod's memory request the way the scheduler counts
+// it: its containers' sum or its largest init container, whichever is
+// more, plus the runtime overhead.
+func PodMemoryRequest(p *corev1.Pod) int64 {
+	var sum, initMax int64
+	for _, c := range p.Spec.Containers {
+		sum += c.Resources.Requests.Memory().Value()
+	}
+	for _, c := range p.Spec.InitContainers {
+		initMax = max(initMax, c.Resources.Requests.Memory().Value())
+	}
+	return max(sum, initMax) + p.Spec.Overhead.Memory().Value()
+}
+
 // GetDeployment returns the Deployment by namespace+name from the
 // shared informer. Returns (nil, false) when the cache isn't ready
 // or the deployment isn't found. Callers should fall back to a live
@@ -492,7 +527,7 @@ func (c *Cache) ListPodsByInstance(namespace, instance string) ([]*corev1.Pod, b
 	}
 	out := make([]*corev1.Pod, 0, len(objs))
 	for _, o := range objs {
-		if p, ok := o.(*corev1.Pod); ok {
+		if p, ok := o.(*corev1.Pod); ok && p.Status.Phase != corev1.PodSucceeded && p.Status.Phase != corev1.PodFailed {
 			out = append(out, p)
 		}
 	}

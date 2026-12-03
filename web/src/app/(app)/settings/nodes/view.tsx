@@ -867,6 +867,10 @@ function NodeStats({ node }: { node: NodeSummary }) {
   const hasUsage = (node.cpuUsageMilli ?? 0) > 0 || (node.memUsageBytes ?? 0) > 0;
   const pct = (used: number, cap: number | undefined) => (cap ? Math.min(100, Math.round((used / cap) * 100)) : null);
   const diskUsed = (node.diskCapacityBytes ?? 0) - (node.diskAvailableBytes ?? 0);
+  const reserved =
+    node.memRequestedBytes && node.memAllocatableBytes
+      ? `${formatBytes(node.memRequestedBytes)} of ${formatBytes(node.memAllocatableBytes)} reserved (${pct(node.memRequestedBytes, node.memAllocatableBytes)}%)`
+      : undefined;
   return (
     <>
       <div className="grid grid-cols-2 gap-px overflow-hidden rounded-md border border-[var(--border-subtle)] bg-[var(--border-subtle)] lg:grid-cols-4">
@@ -888,6 +892,8 @@ function NodeStats({ node }: { node: NodeSummary }) {
               : formatBytes(node.memCapacityBytes ?? 0)
           }
           pct={hasUsage ? pct(node.memUsageBytes ?? 0, node.memCapacityBytes) : null}
+          note={reserved}
+          noteTitle="Memory the pods on this node ask for. A new pod is placed only where its request fits in what is left, however little is in use."
           onClick={() => setOpenMetric("mem")}
         />
         <Stat
@@ -925,11 +931,15 @@ function Stat({
   label,
   detail,
   pct,
+  note,
+  noteTitle,
   onClick,
 }: {
   label: string;
   detail: string;
   pct: number | null;
+  note?: string;
+  noteTitle?: string;
   onClick?: () => void;
 }) {
   const tone =
@@ -950,6 +960,11 @@ function Stat({
         />
       </div>
       <div className="mt-1.5 truncate text-xs tabular-nums text-[var(--text-tertiary)]">{detail}</div>
+      {note && (
+        <div className="mt-0.5 truncate text-xs tabular-nums text-[var(--text-secondary)]" title={noteTitle}>
+          {note}
+        </div>
+      )}
     </>
   );
   const cls = "group bg-[var(--bg-primary)] px-3 py-2.5 text-left";
