@@ -10,7 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
+
 	"kuso/server/internal/db"
+	"kuso/server/internal/http/handlers"
 )
 
 func TestRenewSession(t *testing.T) {
@@ -163,4 +166,88 @@ func claimOf(t *testing.T, tok, key string) string {
 		t.Fatalf("unreadable token %q", tok)
 	}
 	return string(c[key])
+}
+
+// A session renews for at most handlers.MaxSessionLifetime after its login,
+// whether the login time is in auth_time or, never renewed, its iat.
+func TestRenewSessionMaxLifetime(t *testing.T) {
+	r, d, iss := newAdminServer(t)
+	seedAdminUser(t, d)
+	if err := d.SetSessionSettings(context.Background(), db.SessionSettings{TTLSeconds: 3600}, "test"); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	// A real login's session, re-signed past half its life with the given
+	// login time and iat.
+	session := func(authTime *time.Time, iat time.Time) string {
+		c, err := iss.Verify(loginAndGetToken(t, r))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if authTime != nil {
+			c.AuthTime = jwt.NewNumericDate(*authTime)
+		}
+		tok, err := iss.SignIssuedAt(*c, iat, now.Add(20*time.Minute))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tok
+	}
+	renew := func(tok string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/auth/session/renew", nil)
+		req.Header.Set("Authorization", "Bearer "+tok)
+		rr := httptest.NewRecorder()
+		r.ServeHTTP(rr, req)
+		return rr
+	}
+	token := func(rr *httptest.ResponseRecorder) string {
+		var out struct {
+			AccessToken string `json:"access_token"`
+		}
+		_ = json.Unmarshal(rr.Body.Bytes(), &out)
+		return out.AccessToken
+	}
+	day := 24 * time.Hour
+	tooOld, recent := now.Add(-handlers.MaxSessionLifetime-day), now.Add(-handlers.MaxSessionLifetime+day)
+	halfLife := now.Add(-40 * time.Minute)
+
+	for name, tok := range map[string]string{
+		"logged in too long ago":         session(&tooOld, halfLife),
+		"never renewed, issued too long": session(nil, tooOld),
+	} {
+		if rr := renew(tok); rr.Code != http.StatusForbidden || !strings.Contains(rr.Body.String(), handlers.SessionMaxAgeCode) {
+			t.Errorf("%s: %d %s, want 403 %s", name, rr.Code, rr.Body, handlers.SessionMaxAgeCode)
+		}
+	}
+
+	rr := renew(session(&recent, halfLife))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("within the lifetime: %d %s", rr.Code, rr.Body)
+	}
+	if got := claimTime(t, token(rr), "auth_time"); !sameTime(got, recent) {
+		t.Errorf("renewed auth_time = %s, want the login's %s", got, recent)
+	}
+	rr = renew(session(nil, halfLife))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("never renewed: %d %s", rr.Code, rr.Body)
+	}
+	if got := claimTime(t, token(rr), "auth_time"); !sameTime(got, halfLife) {
+		t.Errorf("first renewal's auth_time = %s, want the old iat %s", got, halfLife)
+	}
+}
+
+func claimTime(t *testing.T, tok, key string) time.Time {
+	t.Helper()
+	var d jwt.NumericDate
+	if err := json.Unmarshal([]byte(claimOf(t, tok, key)), &d); err != nil {
+		t.Fatalf("%s: %v", key, err)
+	}
+	return d.Time
+}
+
+// sameTime: a token's times are in milliseconds, and the library reading
+// them back can land a step or two under.
+func sameTime(a, b time.Time) bool {
+	d := a.Sub(b)
+	return d > -5*time.Millisecond && d < 5*time.Millisecond
 }

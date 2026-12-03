@@ -221,7 +221,7 @@ func envGroupCreateMsg(project, name string, body []byte) (string, error) {
 		}
 	}
 	if len(resp.Warnings) > 0 {
-		b.WriteString("WARNING: this environment still reads production values or hosts; review them:\n")
+		b.WriteString("WARNING: review these before using this environment:\n")
 		for _, w := range resp.Warnings {
 			fmt.Fprintf(&b, "  %s\n", w)
 		}

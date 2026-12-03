@@ -362,3 +362,30 @@ func TestChangeRequestSummaryHidesNothing(t *testing.T) {
 		t.Errorf("notification title %q, want only the action", title)
 	}
 }
+
+// A %3F in a parameter stays part of it: stored decoded, the approval
+// replayed it as a query the allowed-query list never checked.
+func TestChangeRequestKeepsThePathEscaped(t *testing.T) {
+	g, d, _ := binRig(t)
+	editor, admin := g.session(t, "editor", nil), g.session(t, "padmin", nil)
+	g.writes()
+
+	const path = "/api/projects/alpha/services/web/env-vars/FOO%3Fnow=true"
+	cr := propose(t, g, editor, http.MethodDelete, path+"?propose=1", "")
+	if cr.Path != path || cr.Query != "" {
+		t.Errorf("stored %q ? %q, want %q and no query", cr.Path, cr.Query, path)
+	}
+
+	// One stored before the fix is refused rather than replayed.
+	legacy := propose(t, g, editor, http.MethodDelete, path+"?propose=1", "")
+	if _, err := d.ExecContext(t.Context(), `UPDATE "ChangeRequest" SET path = $1 WHERE id = $2`, "/api/projects/alpha/services/web/env-vars/FOO?now=true", legacy.ID); err != nil {
+		t.Fatal(err)
+	}
+	w := call(g.r, admin, http.MethodPost, "/api/change-requests/"+legacy.ID+"/approve", "")
+	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "holds a ? or #") {
+		t.Errorf("approve of a decoded path: %d %s", w.Code, w.Body)
+	}
+	if wr := g.writes(); len(wr) > 0 {
+		t.Errorf("the decoded path was replayed: %v", wr)
+	}
+}

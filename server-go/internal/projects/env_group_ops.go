@@ -76,9 +76,11 @@ type EnvGroupOperation struct {
 // envGroupOp is the record on the project.
 type envGroupOp struct {
 	EnvGroupOperation
-	Request   *CreateEnvGroupRequest `json:"request,omitempty"`
-	Rewritten []string               `json:"rewritten,omitempty"`
-	Warnings  []string               `json:"warnings,omitempty"`
+	Request *CreateEnvGroupRequest `json:"request,omitempty"`
+	// ReadSecrets is the request's, which its JSON leaves out.
+	ReadSecrets bool     `json:"readSecrets,omitempty"`
+	Rewritten   []string `json:"rewritten,omitempty"`
+	Warnings    []string `json:"warnings,omitempty"`
 }
 
 func envGroupOpsOf(annotations map[string]string) map[string]*envGroupOp {

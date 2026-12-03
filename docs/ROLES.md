@@ -57,6 +57,11 @@ secrets and variables. Production's addons and shared secrets reach a sandbox
 only when a project admin asks for them (`--allow-production-data`). See
 `skills/kuso/references/sandboxes.md`.
 
+An env group an editor creates gets the services' secret keys without
+production's values: each one is left empty, the create response names them,
+and the group doesn't inherit project shared secrets. A project admin's copy
+keeps the values.
+
 A refusal answers 403 with the code `production_admin_required`, and names the
 command that makes the same change in another environment. When a request is
 refused partway, the services, environments, addons and Secrets it had already
