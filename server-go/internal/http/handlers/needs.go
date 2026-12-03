@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
 	"kuso/server/internal/auth"
@@ -25,6 +26,7 @@ import (
 	"kuso/server/internal/notify"
 	"kuso/server/internal/platformdrift"
 	"kuso/server/internal/playbooks"
+	"kuso/server/internal/podreason"
 	"kuso/server/internal/podusage"
 	"kuso/server/internal/runs"
 	"kuso/server/internal/serverstate"
@@ -329,8 +331,12 @@ func (h *ProjectsHandler) needsWorkloads(ctx context.Context, envs map[string]ne
 		return nil, err
 	}
 	var out []needs.Item
-	for _, b := range health.BadWorkloads(pods) {
+	for _, b := range health.BadWorkloads(pods, time.Now()) {
 		if b.Project == "" {
+			continue
+		}
+		if b.Reason == corev1.PodReasonUnschedulable {
+			out = append(out, unschedulableItem(b, envs))
 			continue
 		}
 		cause, fixKey := workloadCause(b)
@@ -381,6 +387,99 @@ func (h *ProjectsHandler) needsWorkloads(ctx context.Context, envs map[string]ne
 		out = append(out, it)
 	}
 	return out, nil
+}
+
+// unschedulableItem is the item for a workload whose pod no node has room
+// for. Restarting or rolling back changes nothing here: the pod asks for
+// more than any node has free, so the fixes ask for less.
+func unschedulableItem(b health.BadWorkload, envs map[string]needsEnv) needs.Item {
+	msg := trimSchedulerMessage(b.SchedulerMessage)
+	resources := strings.Contains(strings.ToLower(msg), "insufficient")
+	cause := "No node has room: " + msg
+	if !resources {
+		cause = podreason.SummarizeScheduling(b.SchedulerMessage) + ": " + msg
+	}
+	if msg == "" {
+		cause = podreason.SummarizeScheduling(b.SchedulerMessage) + "."
+	}
+	it := needs.Item{Project: b.Project, Since: timePtr(b.Since), Episode: b.Since.UTC().Format(time.RFC3339), Cause: cause}
+	if b.Addon != "" {
+		addon := shortAddon(b.Project, b.Addon)
+		it.ID = needs.ID(needs.KindCrashing, b.Project, "addon", addon)
+		it.Kind, it.Severity, it.Addon = needs.KindCrashing, needs.Critical, addon
+		it.Title = fmt.Sprintf("Addon %s can't start: no node can take it", addon)
+		it.Impact = "Every service that uses it fails its requests to it."
+		if resources {
+			it.Fixes = append(it.Fixes, needs.CommandFix("Use a smaller size",
+				fmt.Sprintf("kuso project addon update %s %s --size small", b.Project, addon), addonLink(b.Project, addon)))
+		}
+		it.Fixes = append(it.Fixes, needs.CommandFix("See why", fmt.Sprintf("kuso project addon events %s %s", b.Project, addon), addonLink(b.Project, addon)))
+		return it
+	}
+	e, ok := envs[b.Namespace+"/"+b.EnvCR]
+	env := e.env
+	if !ok || env == "" {
+		env = "production"
+	}
+	it.Service, it.Env = b.Service, env
+	if b.Serving {
+		it.Kind, it.Severity = needs.KindRolloutFailing, needs.High
+		it.Title = fmt.Sprintf("%s (%s): the new version is waiting for a node with room", b.Service, env)
+		it.Impact = "The pods already running keep serving, but this deploy can't finish until a node has room."
+	} else {
+		it.Kind, it.Severity = needs.KindCrashing, needs.Critical
+		if env != "production" {
+			it.Severity = needs.High
+		}
+		it.Title = fmt.Sprintf("%s (%s) can't start: no node can take it", b.Service, env)
+		it.Impact = "Requests to it fail until a node has room for it."
+	}
+	settings := notify.ServiceLink(b.Project, b.Service, "settings", env)
+	if resources {
+		it.Fixes = append(it.Fixes, needs.CommandFix("Use a smaller size",
+			fmt.Sprintf("kuso project service set %s %s --size small", b.Project, b.Service), settings))
+		if replicas := envReplicas(e.spec); replicas > 1 {
+			it.Fixes = append(it.Fixes, needs.CommandFix(fmt.Sprintf("Run fewer copies (now %d)", replicas),
+				fmt.Sprintf("kuso project service set %s %s --replicas %d", b.Project, b.Service, replicas-1), settings))
+		}
+	}
+	t := svcTarget(b.Project, b.Service, env)
+	it.Fixes = append(it.Fixes, needs.PlaybookFix(playbooks.RevertConfig, "", t),
+		needs.CommandFix("See why", fmt.Sprintf("kuso service crash %s %s --env %s", b.Project, b.Service, env), notify.ServiceLink(b.Project, b.Service, "logs", env)))
+	it.ID = needs.ID(it.Kind, b.Project, b.Service, env)
+	return it
+}
+
+// envReplicas is the fewest pods the environment runs; 0 when unknown.
+func envReplicas(spec *kube.KusoEnvironmentSpec) int {
+	if spec == nil {
+		return 0
+	}
+	if spec.Autoscaling != nil && spec.Autoscaling.Enabled && spec.Autoscaling.MinReplicas > 0 {
+		return spec.Autoscaling.MinReplicas
+	}
+	if spec.ReplicaCount != nil {
+		return *spec.ReplicaCount
+	}
+	return 0
+}
+
+// trimSchedulerMessage keeps the part of a scheduler message that names
+// what is short: "0/3 nodes are available: 3 Insufficient memory.
+// preemption: ..." becomes "3 Insufficient memory".
+func trimSchedulerMessage(msg string) string {
+	msg = strings.TrimSpace(msg)
+	if i := strings.Index(msg, " preemption:"); i >= 0 {
+		msg = msg[:i]
+	}
+	if _, rest, ok := strings.Cut(msg, "nodes are available: "); ok {
+		msg = rest
+	}
+	msg = strings.TrimSuffix(strings.TrimSpace(msg), ".")
+	if len(msg) > 160 {
+		msg = msg[:157] + "..."
+	}
+	return msg
 }
 
 // workloadCause says in plain words why a pod can't run. fixKey is set
@@ -679,7 +778,18 @@ func (h *ProjectsHandler) needsCapacity(ctx context.Context) ([]needs.Item, erro
 	if err != nil {
 		return out, err
 	}
+	reserved := h.nodeMemoryReserved()
 	for _, n := range forecast.Nodes(metrics, now) {
+		if pct, ok := reserved[n.Node]; ok && pct >= memReservedPct {
+			out = append(out, needs.Item{
+				ID: needs.ID(needs.KindMemoryFilling, "node", n.Node), Kind: needs.KindMemoryFilling, Severity: needs.High, Node: n.Node,
+				Title:  fmt.Sprintf("Server %s memory is %d%% reserved by its pods", n.Node, pct),
+				Cause:  "The scheduler places a pod by the memory it asks for, not what is in use, so new pods and rollouts may not fit here however low use looks.",
+				Impact: "A deploy or a restarted addon can wait for a node with room instead of starting.",
+				Fixes:  []needs.Fix{{Label: "See what reserves it", Link: "/settings/nodes", CLI: "kuso node list"}},
+			})
+			n.Memory = forecast.Result{}
+		}
 		for _, part := range []struct {
 			what   string
 			r      forecast.Result
@@ -711,6 +821,33 @@ func (h *ProjectsHandler) needsCapacity(ctx context.Context) ([]needs.Item, erro
 		}
 	}
 	return out, nil
+}
+
+// memReservedPct is how much of a node's allocatable memory its pods may
+// ask for before it is worth saying new pods may not fit.
+const memReservedPct = 90
+
+// nodeMemoryReserved is each node's requested memory as a percentage of
+// its allocatable memory; nil when the caches aren't ready.
+func (h *ProjectsHandler) nodeMemoryReserved() map[string]int {
+	if h.Kube == nil {
+		return nil
+	}
+	nodes, ok := h.Kube.Cache.ListNodes()
+	if !ok {
+		return nil
+	}
+	requested, ok := h.Kube.Cache.PodMemoryRequestsByNode()
+	if !ok {
+		return nil
+	}
+	out := map[string]int{}
+	for _, n := range nodes {
+		if alloc := n.Status.Allocatable.Memory().Value(); alloc > 0 {
+			out[n.Name] = int(requested[n.Name] * 100 / alloc)
+		}
+	}
+	return out
 }
 
 // grownSize is the next disk size to offer: half again, at least 1 GiB

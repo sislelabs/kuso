@@ -13,6 +13,23 @@ export type PlaybookId =
   | "grow-disk"
   | "rerun-backup";
 
+// fixPermission is the project permission a playbook's API calls need.
+// Deploying and restarting stay open to editors on production; changing
+// its config, its addons or their backups takes an admin there
+// (auth/production.go), which useCanOnProject applies.
+export function fixPermission(playbook: PlaybookId): string {
+  switch (playbook) {
+    case "revert-config":
+    case "add-missing-var":
+      return "services:write";
+    case "grow-disk":
+    case "rerun-backup":
+      return "addons:write";
+    default:
+      return "services:deploy";
+  }
+}
+
 export interface FixTarget {
   project: string;
   target: string;

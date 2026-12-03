@@ -25,6 +25,10 @@ export interface NodeSummary {
   cpuUsageMilli?: number;
   memCapacityBytes?: number;
   memUsageBytes?: number;
+  // What pods may ask for in all, and what the node's pods ask for. The
+  // scheduler places a pod only in the gap, whatever the usage says.
+  memAllocatableBytes?: number;
+  memRequestedBytes?: number;
   diskCapacityBytes?: number;
   diskAvailableBytes?: number;
   pods?: number;

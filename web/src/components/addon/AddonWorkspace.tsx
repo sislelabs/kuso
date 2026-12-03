@@ -10,7 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { LoadingState } from "@/components/ui/loading-state";
 import { preloadOnIdle } from "@/lib/preload";
 import { AddonIcon, addonLabel } from "@/components/addon/AddonIcon";
-import { useCanOnProject, Perms } from "@/features/auth";
+import { useCanOnProject, Perms, useNoWriteReason } from "@/features/auth";
 import { X, ExternalLink, DatabaseBackup, Maximize2 } from "lucide-react";
 import { StatusPill } from "@/components/ui/status-pill";
 import {
@@ -508,10 +508,11 @@ function BackupNowButton({
   onOpenBackups: () => void;
 }) {
   const canWrite = useCanOnProject(project, Perms.AddonsWrite, cr?.metadata.labels?.[ENV_GROUP_LABEL]);
+  const noWrite = useNoWriteReason(project, cr?.metadata.labels?.[ENV_GROUP_LABEL]);
   const list = useAddonBackups(project, addon);
   const run = useBackupNow(project, addon);
   const listState = backupsListState(list);
-  const state = backupNowState(cr, { canWrite, list: listState });
+  const state = backupNowState(cr, { canWrite, noWrite, list: listState });
   const blocked = !state.enabled || run.isPending;
   const reasonId = `backup-now-reason-${addon}`;
   // The two blockers you can fix from here get the fix inline.

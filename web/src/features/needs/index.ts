@@ -1,4 +1,4 @@
-export { dismissNeed, forecastText, getCapacity, getFleetCost, getNeeds, getProjectCost, restoreNeed, runFix } from "./api";
+export { dismissNeed, fixPermission, forecastText, getCapacity, getFleetCost, getNeeds, getProjectCost, restoreNeed, runFix } from "./api";
 export type {
   Capacity,
   CostEstimate,

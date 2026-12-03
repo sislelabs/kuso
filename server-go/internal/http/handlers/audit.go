@@ -134,7 +134,7 @@ func (h *AuditHandler) List(w http.ResponseWriter, r *http.Request) {
 	if more && len(rows) > 0 {
 		setTruncationHeaders(w, headerNextAfter, strconv.FormatInt(rows[len(rows)-1].ID, 10))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"audit": rows, "count": count, "limit": effectiveLimit(limit)})
+	writeJSON(w, http.StatusOK, map[string]any{"audit": h.withActors(ctx, rows), "count": count, "limit": effectiveLimit(limit)})
 }
 
 // ListForApp gates on Viewer of the {pipeline} project — pipeline is
@@ -165,7 +165,44 @@ func (h *AuditHandler) ListForApp(w http.ResponseWriter, r *http.Request) {
 	if more && len(rows) > 0 {
 		setTruncationHeaders(w, headerNextAfter, strconv.FormatInt(rows[len(rows)-1].ID, 10))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"audit": rows, "count": count, "limit": effectiveLimit(limit)})
+	writeJSON(w, http.StatusOK, map[string]any{"audit": h.withActors(ctx, rows), "count": count, "limit": effectiveLimit(limit)})
+}
+
+// auditListRow is an audit entry with its actor's name and avatar, so a
+// teammate who can't list users still sees who did it.
+type auditListRow struct {
+	audit.Entry
+	UserName  string `json:"userName,omitempty"`
+	UserImage string `json:"userImage,omitempty"`
+}
+
+// withActors joins each row's user to its display name. A failed lookup
+// only costs the names: the rows still go out.
+func (h *AuditHandler) withActors(ctx context.Context, rows []audit.Entry) []auditListRow {
+	out := make([]auditListRow, len(rows))
+	refs := make([]string, 0, len(rows))
+	seen := map[string]bool{}
+	for i, e := range rows {
+		out[i].Entry = e
+		if e.User != "" && !seen[e.User] {
+			seen[e.User] = true
+			refs = append(refs, e.User)
+		}
+	}
+	if h.DB == nil || len(refs) == 0 {
+		return out
+	}
+	users, err := h.DB.UserDisplayNames(ctx, refs)
+	if err != nil {
+		h.Logger.Warn("audit: actor names", "err", err)
+		return out
+	}
+	for i := range out {
+		if u, ok := users[out[i].User]; ok {
+			out[i].UserName, out[i].UserImage = u.Username, u.Image
+		}
+	}
+	return out
 }
 
 func isInstanceAdmin(ctx context.Context) bool {

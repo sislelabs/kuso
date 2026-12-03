@@ -23,6 +23,8 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { toastError } from "@/lib/errors";
+import { useNoWriteReason } from "@/features/auth";
+import { ENV_GROUP_LABEL } from "@/lib/env-group";
 import type { KusoAddon } from "@/types/projects";
 
 const NAME_RE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
@@ -207,6 +209,7 @@ function StartForm({
   previous: AddonUpgrade | null;
   onStarted: (u: AddonUpgrade) => void;
 }) {
+  const noWrite = useNoWriteReason(project, cr.metadata.labels?.[ENV_GROUP_LABEL]);
   const targets = upgradeTargets(cr.spec.version);
   const [to, setTo] = useState(previous?.targetVersion ?? targets[targets.length - 1] ?? "");
   const [into, setInto] = useState(previous?.targetAddon ?? `${shortName(project, addon)}-new`);
@@ -299,7 +302,7 @@ function StartForm({
         size="sm"
         variant="outline"
         disabled={!canWrite || !nameOk || !to || start.isPending}
-        title={canWrite ? undefined : "Requires editor access on this project"}
+        title={canWrite ? undefined : noWrite}
       >
         {start.isPending ? "Starting…" : previous ? "Copy again" : "Copy into new addon"}
       </Button>

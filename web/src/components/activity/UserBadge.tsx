@@ -10,9 +10,22 @@ import { looksLikeUserId } from "./audit-text";
 // UserBadge renders an audit actor as avatar + name, the same shape for
 // every kind: a directory user gets their avatar (or initials), a
 // system actor a cog glyph, an unresolvable id initials + a short id.
-export function UserBadge({ id, className }: { id: string; className?: string }) {
+// name/image come from the row itself (the audit endpoints join them),
+// so a viewer who can't list users still sees teammates; the directory
+// is only the fallback.
+export function UserBadge({
+  id,
+  name,
+  image,
+  className,
+}: {
+  id: string;
+  name?: string | null;
+  image?: string | null;
+  className?: string;
+}) {
   const { resolve } = useUserDirectory();
-  const u = isSystemActor(id) ? undefined : resolve(id);
+  const u = isSystemActor(id) ? undefined : name ? { username: name, image: image ?? resolve(id)?.image } : resolve(id);
   if (u) {
     return (
       <span className={cn("inline-flex min-w-0 items-center gap-1.5", className)} title={id}>

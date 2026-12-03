@@ -34,7 +34,7 @@ func TestBadWorkloads_GroupsByEnvAndSeesTheServingPod(t *testing.T) {
 		workloadPod("web-old", "shop-web-production", t0.Add(-time.Hour), "", true),
 		workloadPod("web-staging", "shop-web-staging", t0, "ImagePullBackOff", false),
 		job,
-	})
+	}, t0.Add(time.Hour))
 	if len(got) != 2 {
 		t.Fatalf("workloads = %+v", got)
 	}
@@ -44,5 +44,37 @@ func TestBadWorkloads_GroupsByEnvAndSeesTheServingPod(t *testing.T) {
 	}
 	if stg.Serving || stg.Reason != "ImagePullBackOff" {
 		t.Fatalf("staging = %+v", stg)
+	}
+}
+
+func pendingPod(name, instance string, since time.Time, msg string) *corev1.Pod {
+	p := workloadPod(name, instance, since, "", false)
+	p.Status.ContainerStatuses = nil
+	p.Status.Phase = corev1.PodPending
+	p.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodScheduled, Status: corev1.ConditionFalse,
+		Reason: corev1.PodReasonUnschedulable, Message: msg, LastTransitionTime: metav1.NewTime(since)}}
+	return p
+}
+
+func TestBadWorkloads_PodNoNodeHasRoomFor(t *testing.T) {
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	const msg = "0/3 nodes are available: 3 Insufficient memory. preemption: 0/3 nodes are available: 3 No preemption victims found for incoming pod."
+	pg := pendingPod("pg-0", "shop-pg", now.Add(-15*time.Minute), msg)
+	pg.Labels["kuso.sislelabs.com/addon"] = "shop-pg"
+	got := BadWorkloads([]*corev1.Pod{
+		pendingPod("web-new", "shop-web-production", now.Add(-15*time.Minute), msg),
+		workloadPod("web-old", "shop-web-production", now.Add(-time.Hour), "", true),
+		pendingPod("web-stg", "shop-web-staging", now.Add(-30*time.Second), msg),
+		pg,
+	}, now)
+	if len(got) != 2 {
+		t.Fatalf("a pod waiting 30s is not stuck yet; workloads = %+v", got)
+	}
+	addon, prod := got[0], got[1]
+	if addon.Addon != "shop-pg" || addon.Reason != corev1.PodReasonUnschedulable || addon.SchedulerMessage != msg {
+		t.Fatalf("addon = %+v", addon)
+	}
+	if prod.EnvCR != "shop-web-production" || prod.Reason != corev1.PodReasonUnschedulable || !prod.Serving {
+		t.Fatalf("production = %+v", prod)
 	}
 }
