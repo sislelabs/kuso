@@ -26,7 +26,7 @@ func TestNewTokenScope(t *testing.T) {
 		{"deploy", []string{"b", "a", "b"}, "deploy access, limited to a, b"},
 		{"", []string{"a"}, "full access, limited to a"},
 	} {
-		s, err := NewTokenScope(c.access, c.projects, nil)
+		s, err := NewTokenScope(c.access, c.projects, nil, false)
 		if err != nil {
 			t.Fatalf("%+v: %v", c, err)
 		}
@@ -46,8 +46,16 @@ func TestNewTokenScope(t *testing.T) {
 		access   string
 		projects []string
 	}{{"admin", nil}, {"READ", nil}, {"read", []string{""}}, {"read", []string{"a/b"}}, {"read", []string{"*"}}, {"read", []string{"%61"}}} {
-		if _, err := NewTokenScope(bad.access, bad.projects, nil); !errors.Is(err, ErrInvalidScope) {
+		if _, err := NewTokenScope(bad.access, bad.projects, nil, false); !errors.Is(err, ErrInvalidScope) {
 			t.Errorf("%+v: err = %v, want ErrInvalidScope", bad, err)
+		}
+	}
+	if s, err := NewTokenScope("read", nil, nil, true); err != nil || !s.Data || s.String() != "read access, with data" {
+		t.Errorf("read with data: %v, %v", s, err)
+	}
+	for _, a := range []string{"", "full", "deploy"} {
+		if _, err := NewTokenScope(a, nil, nil, true); !errors.Is(err, ErrInvalidScope) {
+			t.Errorf("%q with data: err = %v, want ErrInvalidScope", a, err)
 		}
 	}
 }

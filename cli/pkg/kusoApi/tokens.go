@@ -15,6 +15,9 @@ type CreateTokenRequest struct {
 	// Environments limits the token to environments with those names, or
 	// "non-production"; empty is every environment.
 	Environments []string `json:"environments,omitempty"`
+	// Data lets a read token run read-only SQL and see plain variable
+	// values where its owner may.
+	Data bool `json:"data,omitempty"`
 }
 
 func (k *KusoClient) ListTokens() (*resty.Response, error) {

@@ -42,6 +42,9 @@ type TokenScope struct {
 	// means every environment. Production is never reachable through a
 	// non-empty list.
 	Environments []string `json:"environments,omitempty"`
+	// Data lets a read token run read-only SQL and see plain variable
+	// values where its owner may (ReadTokenOwnerHas).
+	Data bool `json:"data,omitempty"`
 }
 
 // EnvNonProduction in Environments means every environment except
@@ -65,13 +68,16 @@ var scopeProjectRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 // NewTokenScope validates a requested scope. Full access to every project
 // and environment is nil, so such a token's claims are what they always
 // were.
-func NewTokenScope(access string, projects, environments []string) (*TokenScope, error) {
+func NewTokenScope(access string, projects, environments []string, data bool) (*TokenScope, error) {
 	a := Access(access)
 	if a == "" {
 		a = AccessFull
 	}
 	if a.rank() == 0 {
 		return nil, fmt.Errorf("%w: access %q must be read, deploy or full", ErrInvalidScope, access)
+	}
+	if data && a != AccessRead {
+		return nil, fmt.Errorf("%w: data access is only for read tokens", ErrInvalidScope)
 	}
 	for _, p := range projects {
 		if !scopeProjectRE.MatchString(p) {
@@ -91,7 +97,7 @@ func NewTokenScope(access string, projects, environments []string) (*TokenScope,
 	if a == AccessFull && len(ps) == 0 && len(es) == 0 {
 		return nil, nil
 	}
-	return &TokenScope{Access: a, Projects: ps, Environments: es}, nil
+	return &TokenScope{Access: a, Projects: ps, Environments: es, Data: data}, nil
 }
 
 // GrantEnvironmentNames validates, sorts and dedupes the environments a
@@ -290,6 +296,9 @@ func (s *TokenScope) String() string {
 	if len(s.Environments) > 0 {
 		out += ", environments " + strings.Join(s.Environments, ", ")
 	}
+	if s.Data {
+		out += ", with data"
+	}
 	return out
 }
 
@@ -360,11 +369,11 @@ func CallerHasProjectPerm(c *Claims, t db.GroupTenancy, project string, want Per
 }
 
 // ReadTokenOwnerHas reports whether the caller holds a read-access token
-// whose owner has want on project, within the token's other limits. A read
-// token runs SQL as its owner may: the server runs it in a read-only
-// transaction.
+// with data access whose owner has want on project, within the token's
+// other limits. Such a token runs SQL as its owner may: the server runs it
+// in a read-only transaction.
 func ReadTokenOwnerHas(c *Claims, t db.GroupTenancy, project string, want Permission) bool {
-	if c == nil || c.Scope == nil || c.Scope.Access != AccessRead {
+	if c == nil || c.Scope == nil || c.Scope.Access != AccessRead || !c.Scope.Data {
 		return false
 	}
 	owner, scope := *c, *c.Scope
