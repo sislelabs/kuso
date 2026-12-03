@@ -279,7 +279,7 @@ function InviteRowItem({ inv, onRevoke }: { inv: InviteRow; onRevoke: () => void
     <div className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-start sm:px-5">
       <div className="min-w-0 flex-1 space-y-1.5">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--text-secondary)]">
-          <span className={cn("rounded-sm px-1.5 py-0.5 font-medium capitalize", statusTone)}>{status}</span>
+          <span className={cn("rounded-sm px-1.5 py-0.5 font-medium", statusTone)}>{status[0].toUpperCase() + status.slice(1)}</span>
           <span>
             {inv.usedCount} of {inv.maxUses} {inv.maxUses === 1 ? "use" : "uses"}
           </span>
@@ -287,7 +287,7 @@ function InviteRowItem({ inv, onRevoke }: { inv: InviteRow; onRevoke: () => void
           {(inv.projects ?? []).length > 0 && (
             <span>Opens {(inv.projects ?? []).map((p) => p.project + inviteProjectNote(p)).join(", ")}</span>
           )}
-          {expiresAt && (
+          {expiresAt && (expired || !dead) && (
             <span title={new Date(expiresAt).toLocaleString()}>
               {expired ? "Expired" : "Expires"} {relativeTime(expiresAt)}
             </span>

@@ -90,7 +90,7 @@ function SharedScopeBanner({ groups, env }: { groups: string[]; env?: string }) 
       </p>
       {env && (
       <p className="mt-1 text-xs text-[var(--text-secondary)]">
-        To give {env} its own value, use Add → Only for {env}, or a variable&apos;s menu. Those show an &ldquo;{env} only&rdquo; badge.
+        To give {env} its own value, use Add → Only for {env}, or a variable&apos;s menu. Those carry a badge that says &ldquo;{env} only&rdquo;.
       </p>
       )}
     </div>
