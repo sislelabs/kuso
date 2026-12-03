@@ -288,9 +288,10 @@ var getEnvsCmd = &cobra.Command{
 			for _, e := range items {
 				spec := mapAt(e, "spec")
 				status := mapAt(e, "status")
+				name, svc := envRow(e, args[0])
 				t.Append([]string{
-					resourceName(e),
-					stripPrefix(asString(spec["service"]), args[0]+"-"),
+					name,
+					svc,
 					envGroupOf(e),
 					asString(spec["branch"]),
 					asString(spec["host"]),
