@@ -151,7 +151,7 @@ export function notListening(status: Record<string, unknown> | undefined): NotLi
 // still serves (failing false).
 export interface RolloutFacts {
   failing: boolean;
-  // healthcheck | crash | image_pull | config_error | stalled | not_listening
+  // healthcheck | crash | image_pull | config_error | stalled | not_listening | unschedulable
   kind?: string;
   // "the new version fails its health check (GET /health → 404)"
   cause?: string;
