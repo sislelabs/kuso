@@ -1,4 +1,5 @@
 import { env } from "./env";
+import { changeRequestOf, requestModePath } from "./requestMode";
 
 export class ApiError extends Error {
   status: number;
@@ -207,6 +208,8 @@ function maybeRenewSession(path: string) {
 type Options = Omit<RequestInit, "body"> & { body?: unknown };
 
 export async function api<T>(path: string, opts: Options = {}): Promise<T> {
+  const proposed = requestModePath((opts.method ?? "GET").toUpperCase(), path);
+  if (proposed) path = proposed;
   const headers = new Headers(opts.headers);
   if (opts.body !== undefined && !(opts.body instanceof FormData)) {
     headers.set("Content-Type", "application/json");
@@ -245,6 +248,10 @@ export async function api<T>(path: string, opts: Options = {}): Promise<T> {
     const err = new ApiError(res.status, parsed, `${res.status} ${res.statusText}`);
     err.request = { method: (opts.method ?? "GET").toUpperCase(), path, body: opts.body instanceof FormData ? undefined : opts.body };
     throw err;
+  }
+  if (proposed) {
+    const cr = changeRequestOf(res.status, parsed);
+    if (cr) throw cr;
   }
   return parsed as T;
 }

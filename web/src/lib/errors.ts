@@ -1,5 +1,6 @@
 import { ApiError, canPropose, proposeChange } from "./api-client";
 import { toast } from "./toast";
+import { ChangeRequested } from "./requestMode";
 
 const NETWORK = "Couldn't reach the kuso server. Check your connection and try again.";
 
@@ -103,6 +104,7 @@ function forStatus(status: number): string | null {
 // sentence a person can act on. `fallback` is used when nothing more
 // specific is known.
 export function describeError(e: unknown, fallback: string): string {
+  if (e instanceof ChangeRequested) return e.message;
   if (isNetworkError(e)) return NETWORK;
   if (isAbort(e)) return "The request took too long and was cancelled. Try again.";
   if (e instanceof ApiError) {
@@ -138,6 +140,7 @@ export interface ToastErrorOptions {
 // describeError the detail. Retry is offered only for failures that can
 // plausibly succeed on a second try.
 export function toastError(e: unknown, fallback: string, opts: ToastErrorOptions = {}) {
+  if (e instanceof ChangeRequested) return toast.success("Change requested", { id: opts.id, description: e.message });
   const detail = describeError(e, fallback);
   const retryable =
     isNetworkError(e) || isAbort(e) || (e instanceof ApiError && (e.status >= 500 || e.status === 429 || e.status === 409));

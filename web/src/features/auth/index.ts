@@ -7,6 +7,7 @@ export {
   useCanOnProject,
   useProjectRole,
   useProductionGate,
+  useProductionRule,
   useNoWriteReason,
   usePending,
   Perms,
