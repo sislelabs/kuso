@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { holdsEarlierValue, isConfigChange, isCurrentValue, mergeVarSets, settingMoves } from "./previous";
+import { holdsEarlierValue, isConfigChange, isCurrentValue, mergeVarSets, revertedChange, settingMoves } from "./previous";
 import type { Revision } from "./api";
 
 const when = (minutesAgo: number) => new Date(Date.UTC(2026, 10, 9, 12, 0) - minutesAgo * 60_000).toISOString();
@@ -68,5 +68,15 @@ describe("settingMoves", () => {
       ["healthcheck", '{"path":"/up"}'],
       ["port", "9090"],
     ]);
+  });
+});
+
+describe("revertedChange", () => {
+  it("names the change an undo took back, so undoing it reads as re-applying", () => {
+    const bad = rev("bad-cmd", 5, { patch: { command: ["sh", "-c", "exit 1"] }, before: { command: [] } });
+    const fix = rev("fix", 1, { patch: { command: [] }, before: { command: ["sh", "-c", "exit 1"] }, revertOf: "bad-cmd" });
+    expect(revertedChange(fix, [fix, bad])).toEqual({ what: "the command change", at: bad.createdAt });
+    expect(revertedChange(fix, [fix])).toEqual({ what: "revision bad-cmd" });
+    expect(revertedChange(bad, [fix, bad])).toBeUndefined();
   });
 });

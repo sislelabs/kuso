@@ -404,3 +404,49 @@ func TestRecycleBinPurgeSparesARestoredObject(t *testing.T) {
 		t.Errorf("bin after the stale purge: %+v", items)
 	}
 }
+
+// TestRecycleBinUnmountsAddon: an addon in the bin is stopped, so its
+// services' envs stop mounting it (every run waited out wait-for-addons on
+// its gone host), and a restore mounts it back exactly as it was.
+func TestRecycleBinUnmountsAddon(t *testing.T) {
+	g, _, bin := binRig(t)
+	admin := g.session(t, "padmin", nil)
+	ctx := t.Context()
+	if err := bin.Addons.RefreshEnvSecrets(ctx, "alpha"); err != nil {
+		t.Fatal(err)
+	}
+	mounts := func() map[string][]string {
+		envs, err := bin.Kube.ListKusoEnvironmentsLive(ctx, "kuso", map[string]string{kube.LabelProject: "alpha"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string][]string{}
+		for _, e := range envs {
+			out[e.Name] = e.Spec.EnvFromSecrets
+		}
+		return out
+	}
+	before := mounts()
+	if !slices.Contains(before["alpha-web-production"], "alpha-db-conn") {
+		t.Fatalf("fixture: web doesn't mount the addon: %v", before["alpha-web-production"])
+	}
+	binDelete(t, g, admin, "/api/projects/alpha/addons/db?confirm=db")
+	for name, m := range mounts() {
+		if slices.Contains(m, "alpha-db-conn") {
+			t.Errorf("%s still mounts the binned addon: %v", name, m)
+		}
+		// Another postgres must not take over DATABASE_URL meanwhile.
+		if slices.Contains(m, "alpha-db-dev-conn") && !slices.Contains(before[name], "alpha-db-dev-conn") {
+			t.Errorf("%s mounts db-dev in the binned addon's place: %v", name, m)
+		}
+	}
+	if w := call(g.r, admin, http.MethodPost, "/api/projects/alpha/trash/addon:db/restore", ""); w.Code != http.StatusOK {
+		t.Fatalf("restore: %d %s", w.Code, w.Body)
+	}
+	after := mounts()
+	for name, m := range before {
+		if !slices.Equal(after[name], m) {
+			t.Errorf("%s after restore: %v, want %v", name, after[name], m)
+		}
+	}
+}

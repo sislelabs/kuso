@@ -82,6 +82,11 @@ func TestWait(t *testing.T) {
 	if text, _, _ := callText(t, sess, "wait", map[string]any{"project": "shop", "run": "r"}); !strings.Contains(text, "FAILED: run r, exit code 7") {
 		t.Errorf("run: %s", text)
 	}
+	// A run held by its addon wait says what it waits for.
+	sess, _ = fullSession(t, true, reply(`{"metadata":{"name":"r","annotations":{"kuso.sislelabs.com/run-phase":"pending","kuso.sislelabs.com/run-message":"waiting for postgres host shop-db:5432 (addon db is in the recycle bin)"}}}`))
+	if text, _, _ := callText(t, sess, "wait", map[string]any{"project": "shop", "run": "r", "timeoutSeconds": 1}); !strings.Contains(text, "STILL WAITING: run r is pending, not started") || !strings.Contains(text, "addon db is in the recycle bin") {
+		t.Errorf("pending run: %s", text)
+	}
 }
 
 func TestUndo(t *testing.T) {
@@ -102,6 +107,22 @@ func TestUndo(t *testing.T) {
 	sess, reqs = fullSession(t, false, reply(fmt.Sprintf(revs, `{"patch":{"port":9}}`)))
 	if text, isErr, _ := callText(t, sess, "undo", args); !isErr || !strings.Contains(text, "no earlier value") || len(reqs()) != 1 {
 		t.Errorf("a change without an earlier value: %v %s", isErr, text)
+	}
+}
+
+// Undoing an undo puts the bad change back; preview and result say so.
+func TestUndoOfAnUndoSaysItReapplies(t *testing.T) {
+	sess, reqs := fullSession(t, false, reply(`[{"id":"bad","createdAt":"2026-11-30T19:31:47Z","snapshot":{"patch":{"command":["sh","-c","exit 1"]},"before":{"command":[]}}},
+	 {"id":"fix","createdAt":"2026-11-30T19:32:03Z","snapshot":{"patch":{"command":[]},"before":{"command":["sh","-c","exit 1"]},"revertOf":"bad"}}]`))
+	args := map[string]any{"project": "shop", "service": "api", "confirm": false}
+	text, isErr, _ := callText(t, sess, "undo", args)
+	if !isErr || !strings.Contains(text, "RE-APPLY command from 2026-11-30T19:31:47Z, which was undone at 2026-11-30T19:32:03Z") {
+		t.Errorf("preview: %v %s", isErr, text)
+	}
+	args["confirm"] = true
+	text, isErr, _ = callText(t, sess, "undo", args)
+	if last := reqs()[len(reqs())-1]; isErr || last.Path != "/api/projects/shop/revisions/fix/revert?mode=undo" || !strings.Contains(text, "re-applied command from 2026-11-30T19:31:47Z") {
+		t.Errorf("undo: %s\n%s", last.Path, text)
 	}
 }
 

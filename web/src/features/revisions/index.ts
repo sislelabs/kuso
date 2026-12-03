@@ -7,7 +7,7 @@ export { interleaveTimeline, groupRevisionRuns } from "./timeline";
 export type { TimelineItem, GroupedTimelineItem } from "./timeline";
 export { collapseFlipFlops, imageReleases, imageRef, liveImagesOf, neverRan, shortDigest } from "./imageReleases";
 export type { ImageRelease } from "./imageReleases";
-export { holdsEarlierValue, isCurrentValue, isVarChange, mergeVarSets, settingMoves } from "./previous";
+export { holdsEarlierValue, isCurrentValue, isVarChange, mergeVarSets, revertedChange, settingMoves } from "./previous";
 export type { SettingMove } from "./previous";
 export { applyServingRevert, changeSubject, describeServingChange, servingChangeLabel, useServingRevert } from "./servingRevert";
 export type { ServingChange, ServingRevert } from "./servingRevert";

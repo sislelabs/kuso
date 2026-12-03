@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { describeError, toastError } from "@/lib/errors";
 import { ChevronDown, Undo2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
-import { describeRevision, holdsEarlierValue, isCurrentValue, isVarChange, planUndoRevision, settingMoves, useRevertRevision, useUndoRevision, changedNames, type Revision, type RolloutOutcome, type VarUndoChange } from "@/features/revisions";
+import { describeRevision, holdsEarlierValue, revertedChange, isCurrentValue, isVarChange, planUndoRevision, settingMoves, useRevertRevision, useUndoRevision, changedNames, type Revision, type RolloutOutcome, type VarUndoChange } from "@/features/revisions";
 import { relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { RevisionDiff } from "./RevisionChanges";
@@ -83,6 +83,8 @@ export function RevisionRow({
   const revert = vars || undoable ? undoVars : replay;
   const revertable = vars || current ? undoable : v.revertable;
   const action = vars || undoable ? "Undo" : "Revert";
+  // Undoing an undo or a revert puts back the change it took back.
+  const reverted = action === "Undo" ? revertedChange(revision, history ?? []) : undefined;
   // Undoing goes back to the state before this change, so later changes go
   // too: ask the server for the exact list before offering it.
   const plan = useQuery({
@@ -162,7 +164,14 @@ export function RevisionRow({
         destructive={false}
         confirmLabel={action}
         body={
-          vars ? (
+          <>
+          {reverted && (
+            <p className="mb-2 font-medium text-[var(--text-primary)]">
+              This change was itself an undo of {reverted.what}
+              {reverted.at ? ` from ${relativeTime(reverted.at)}` : ""}. Undoing it puts that change back.
+            </p>
+          )}
+          {vars ? (
             <UndoPlan plan={plan} own={changedNames(revision)} oneEnv={revision.kind === "environment"} />
           ) : (
             <>
@@ -178,7 +187,8 @@ export function RevisionRow({
             </span>
             <SettingMoves revision={revision} undo={undoable} />
             </>
-          )
+          )}
+          </>
         }
         pending={revert.isPending}
         onConfirm={onConfirm}
