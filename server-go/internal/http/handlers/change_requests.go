@@ -237,7 +237,11 @@ func (c *ChangeRequests) Propose(next http.Handler) http.Handler {
 		}
 		_ = json.Unmarshal(pw.buf.Bytes(), &refusal)
 		rc := chi.RouteContext(r.Context())
-		if refusal.Code != ProductionAccessCode || rc == nil {
+		claims, _ := auth.ClaimsFromContext(r.Context())
+		// An env-limited token's handler refuses what is outside its
+		// environments; its owner's change goes to an admin all the same.
+		envOnly := claims != nil && claims.Scope.EnvLimited() && refusal.Code == "forbidden" && claims.OwnerEdits(chi.URLParam(r, "project"))
+		if (refusal.Code != ProductionAccessCode && !envOnly) || rc == nil {
 			pw.release()
 			return
 		}
@@ -249,39 +253,71 @@ func (c *ChangeRequests) Propose(next http.Handler) http.Handler {
 			why = "it was refused while being applied, and part of it may have been made; ask a project admin to make it"
 		}
 		pw.Header().Del(RefusedMidwayHeader)
-		if why != "" {
-			pw.Header().Del("Content-Length")
-			writeErrExtra(w, http.StatusForbidden, refusal.Error+". It can't be sent for approval: "+why, ProductionAccessCode, map[string]any{"proposable": false})
-			return
-		}
-		params := map[string]string{}
-		for i, k := range rc.URLParams.Keys {
-			params[k] = rc.URLParams.Values[i]
-		}
-		claims, _ := auth.ClaimsFromContext(r.Context())
-		cr := &db.ChangeRequest{
-			Project: params["project"], Method: r.Method, Path: r.URL.Path, Query: r.URL.RawQuery, Route: route,
-			Body: string(body), Summary: describeChange(route, params), Reason: reason,
-			Targets:     c.targets(r.Context(), params),
-			RequestedBy: claims.UserID, RequesterName: callerName(claims),
-			ExpiresAt: time.Now().UTC().Add(ChangeRequestTTL),
-		}
-		if len(cr.Reason) > 500 {
-			cr.Reason = cr.Reason[:500]
-		}
-		ctx := context.WithoutCancel(r.Context())
-		if err := c.DB.InsertChangeRequest(ctx, cr); err != nil {
-			pw.Header().Del("Content-Length")
-			writeErr(w, http.StatusInternalServerError, "record the change request: "+err.Error())
-			return
-		}
-		c.log(ctx, cr, "change_request.create", "info", fmt.Sprintf("%s asked to %s", cr.RequesterName, cr.Summary))
-		c.emit(cr, "Change request: "+cr.Summary, fmt.Sprintf("%s asks a project admin of %s to %s. Approve it with: kuso request approve %s", cr.RequesterName, cr.Project, cr.Summary, cr.ID))
 		pw.Header().Del("Content-Length")
-		writeJSON(w, http.StatusAccepted, map[string]any{
-			"changeRequest": cr,
-			"message":       fmt.Sprintf("Production needs a project admin, so this is now change request %s for the admins of %s. See it with: kuso request show %s", cr.ID, cr.Project, cr.ID),
-		})
+		c.record(w, r, claims, rc, body, reason, refusal.Error, why)
+	})
+}
+
+// ProposeRefused is the auth.ScopeRefusalHandler: an opted-in request an
+// env-limited token's scope refused, whose owner may edit the project,
+// becomes a change request like one the production rule refused. Approval
+// replays it as the admin, so nothing is decided on this token's word.
+func (c *ChangeRequests) ProposeRefused(w http.ResponseWriter, r *http.Request, claims *auth.Claims, err error) bool {
+	q := r.URL.Query()
+	if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions || !truthy(q.Get("propose")) || c.DB == nil {
+		return false
+	}
+	rc := chi.RouteContext(r.Context())
+	project := chi.URLParam(r, "project")
+	if rc == nil || project == "" || !claims.RefusedOnlyForEnvironments(r.Method, rc.RoutePattern(), project) || !claims.OwnerEdits(project) {
+		return false
+	}
+	body, rerr := io.ReadAll(r.Body)
+	if rerr != nil {
+		writeErr(w, http.StatusRequestEntityTooLarge, "read body: "+rerr.Error())
+		return true
+	}
+	reason := strings.TrimSpace(q.Get("proposeReason"))
+	q.Del("propose")
+	q.Del("proposeReason")
+	r.URL.RawQuery = q.Encode()
+	r = r.WithContext(auth.ContextWithClaims(r.Context(), claims))
+	c.record(w, r, claims, rc, body, reason, "forbidden: "+err.Error(), whyNotProposable(r.Method+" "+rc.RoutePattern(), body))
+	return true
+}
+
+// record stores a refused request as a change request and answers 202, or
+// answers the refusal with why when it can't be one.
+func (c *ChangeRequests) record(w http.ResponseWriter, r *http.Request, claims *auth.Claims, rc *chi.Context, body []byte, reason, refusal, why string) {
+	if why != "" {
+		writeErrExtra(w, http.StatusForbidden, refusal+". It can't be sent for approval: "+why, ProductionAccessCode, map[string]any{"proposable": false})
+		return
+	}
+	route := r.Method + " " + rc.RoutePattern()
+	params := map[string]string{}
+	for i, k := range rc.URLParams.Keys {
+		params[k] = rc.URLParams.Values[i]
+	}
+	cr := &db.ChangeRequest{
+		Project: params["project"], Method: r.Method, Path: r.URL.Path, Query: r.URL.RawQuery, Route: route,
+		Body: string(body), Summary: describeChange(route, params), Reason: reason,
+		Targets:     c.targets(r.Context(), params),
+		RequestedBy: claims.UserID, RequesterName: callerName(claims),
+		ExpiresAt: time.Now().UTC().Add(ChangeRequestTTL),
+	}
+	if len(cr.Reason) > 500 {
+		cr.Reason = cr.Reason[:500]
+	}
+	ctx := context.WithoutCancel(r.Context())
+	if err := c.DB.InsertChangeRequest(ctx, cr); err != nil {
+		writeErr(w, http.StatusInternalServerError, "record the change request: "+err.Error())
+		return
+	}
+	c.log(ctx, cr, "change_request.create", "info", fmt.Sprintf("%s asked to %s", cr.RequesterName, cr.Summary))
+	c.emit(cr, "Change request: "+cr.Summary, fmt.Sprintf("%s asks a project admin of %s to %s. Approve it with: kuso request approve %s", cr.RequesterName, cr.Project, cr.Summary, cr.ID))
+	writeJSON(w, http.StatusAccepted, map[string]any{
+		"changeRequest": cr,
+		"message":       fmt.Sprintf("This needs a project admin, so it is now change request %s for the admins of %s. See it with: kuso request show %s", cr.ID, cr.Project, cr.ID),
 	})
 }
 

@@ -4,9 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+
+	"kuso/server/internal/db"
 )
 
 // ErrScope is a request the token's scope refuses.
@@ -359,6 +362,28 @@ func CheckTokenScope(r *http.Request, c *Claims) error {
 		}
 	}
 	return nil
+}
+
+// RefusedOnlyForEnvironments reports whether the caller's token is limited
+// to environments and the same token without that limit would be allowed
+// method and pattern on project.
+func (c *Claims) RefusedOnlyForEnvironments(method, pattern, project string) bool {
+	if c == nil || !c.Scope.EnvLimited() {
+		return false
+	}
+	wide := *c.Scope
+	wide.Environments = nil
+	return wide.check(method, pattern, project) == nil
+}
+
+// OwnerEdits reports whether the token's owner holds the editor or admin
+// role on project, on every environment or on some.
+func (c *Claims) OwnerEdits(project string) bool {
+	if c == nil {
+		return false
+	}
+	edits := func(r db.ProjectRole) bool { return r == db.ProjectRoleEditor || r == db.ProjectRoleAdmin }
+	return edits(c.baseRole(project)) || slices.ContainsFunc(c.limits(project), func(m db.ProjectMembership) bool { return edits(m.Role) })
 }
 
 func (s *TokenScope) check(method, pattern, project string) error {

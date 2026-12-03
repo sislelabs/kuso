@@ -89,12 +89,13 @@ type Issuer struct {
 	kid          string
 	previous     []signingKey
 	ttl          time.Duration
-	revoked      RevocationChecker  // optional; set via SetRevocationChecker
-	resolvePerms PermissionResolver // optional; set via SetPermissionResolver
-	tenancy      TenancyResolver    // optional; set via SetTenancyResolver
-	policy       ProductionPolicy   // optional; set via SetProductionPolicy
-	seen         SeenRecorder       // optional; set via SetSeenRecorder
-	tickets      TicketConsumer     // optional; set via SetTicketConsumer
+	revoked      RevocationChecker   // optional; set via SetRevocationChecker
+	resolvePerms PermissionResolver  // optional; set via SetPermissionResolver
+	tenancy      TenancyResolver     // optional; set via SetTenancyResolver
+	policy       ProductionPolicy    // optional; set via SetProductionPolicy
+	seen         SeenRecorder        // optional; set via SetSeenRecorder
+	tickets      TicketConsumer      // optional; set via SetTicketConsumer
+	scopeRefused ScopeRefusalHandler // optional; set via SetScopeRefusalHandler
 }
 
 // DevJWTSecret is the secret hack/install.sh writes under

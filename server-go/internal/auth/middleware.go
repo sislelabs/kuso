@@ -45,6 +45,16 @@ func (i *Issuer) SetRevocationChecker(fn RevocationChecker) {
 	i.revoked = fn
 }
 
+// ScopeRefusalHandler may answer a request the token's scope refused, in
+// place of the 403; it returns false to leave the refusal as it was. It
+// runs no handler of the request.
+type ScopeRefusalHandler func(w http.ResponseWriter, r *http.Request, c *Claims, err error) bool
+
+// SetScopeRefusalHandler installs it. Safe to call once at startup.
+func (i *Issuer) SetScopeRefusalHandler(fn ScopeRefusalHandler) {
+	i.scopeRefused = fn
+}
+
 // PermissionResolver recomputes a principal's effective permission set
 // from live state (DB) on each request, replacing the set baked into
 // the JWT at issue time. Returns (perms, true) on success; (nil,
@@ -156,6 +166,9 @@ func (i *Issuer) Middleware(skip ...string) func(http.Handler) http.Handler {
 				return
 			}
 			if err := CheckTokenScope(r, claims); err != nil {
+				if i.scopeRefused != nil && i.scopeRefused(w, r, claims, err) {
+					return
+				}
 				httperr.Write(w, http.StatusForbidden, "forbidden: "+err.Error())
 				return
 			}

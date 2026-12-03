@@ -481,6 +481,7 @@ func NewRouter(d Deps) http.Handler {
 	}
 	if d.DB != nil {
 		d.changeRequests = &httphandlers.ChangeRequests{DB: d.DB, Kube: d.Kube, Namespace: d.Namespace, Audit: d.Audit, Notify: d.Notify, Logger: d.Logger, Replay: r}
+		d.Issuer.SetScopeRefusalHandler(d.changeRequests.ProposeRefused)
 	}
 	apiSpec := &openAPI{routes: r}
 	apiSpec.mounted(func() { mountAuthenticatedRoutes(r, d, authH, ghHandler, bootstrapH, apiSpec) })
