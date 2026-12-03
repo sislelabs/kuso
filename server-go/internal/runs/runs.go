@@ -158,6 +158,28 @@ type CreateRunRequest struct {
 	TriggeredByUser string                       `json:"-"`
 }
 
+// requestsDefaultToLimits sets the request of each resource given only a
+// limit to that limit. Left unset, the chart's default request (128Mi,
+// 100m) was merged in, and a smaller limit made the Job invalid: the run
+// never started and never failed.
+func requestsDefaultToLimits(in *corev1.ResourceRequirements) (*corev1.ResourceRequirements, error) {
+	out := in.DeepCopy()
+	for name, limit := range out.Limits {
+		if _, ok := out.Requests[name]; !ok {
+			if out.Requests == nil {
+				out.Requests = corev1.ResourceList{}
+			}
+			out.Requests[name] = limit
+		}
+	}
+	for name, request := range out.Requests {
+		if limit, ok := out.Limits[name]; ok && request.Cmp(limit) > 0 {
+			return nil, fmt.Errorf("%w: resources: the %s request %s is above its limit %s", ErrInvalid, name, request.String(), limit.String())
+		}
+	}
+	return out, nil
+}
+
 // EnvVar mirrors kube.KusoRunEnv on the wire. Kept here so the
 // handler layer doesn't have to import kube for the JSON shape.
 type EnvVar struct {
@@ -196,7 +218,11 @@ func (s *Service) Create(ctx context.Context, project, service string, req Creat
 		if len(req.Resources.Claims) > 0 {
 			return nil, fmt.Errorf("%w: resources.claims is not supported", ErrInvalid)
 		}
-		m, err := runtime.DefaultUnstructuredConverter.ToUnstructured(req.Resources)
+		rr, err := requestsDefaultToLimits(req.Resources)
+		if err != nil {
+			return nil, err
+		}
+		m, err := runtime.DefaultUnstructuredConverter.ToUnstructured(rr)
 		if err != nil {
 			return nil, fmt.Errorf("%w: resources: %v", ErrInvalid, err)
 		}
