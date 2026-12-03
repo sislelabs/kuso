@@ -1403,7 +1403,15 @@ func databaseDown(status map[string]any) string {
 	return detail
 }
 
-func (h *BackupsHandler) pgConn(ctx context.Context, project, addon, database string) (*sql.DB, error) {
+// pgAccess picks the role pgConn connects as on a dedicated addon.
+type pgAccess int
+
+const (
+	pgRead     pgAccess = iota // kuso_reader: SELECT only
+	pgRowWrite                 // kuso_browser: the row editor's DML
+)
+
+func (h *BackupsHandler) pgConn(ctx context.Context, project, addon, database string, access pgAccess) (*sql.DB, error) {
 	t, err := h.pgTarget(ctx, project, addon, database)
 	if err != nil {
 		return nil, err
@@ -1446,6 +1454,9 @@ func (h *BackupsHandler) pgConn(ctx context.Context, project, addon, database st
 	// is a per-database NOSUPERUSER login, so it already is the restricted
 	// role; a server-wide kuso_browser there would span every tenant. The
 	// session is still checked, and refused if the role turns out privileged.
+	//
+	// Both connect as the app's own role, which can write: reads there rely
+	// on the READ ONLY transaction and blockedSQLBuiltin, not on a role.
 	if !needsBrowserRole(cr) {
 		db, err := pgOpenAsWithSSL(host, port, user, pass, dbName, sslMode)
 		if err != nil {
@@ -1466,14 +1477,18 @@ func (h *BackupsHandler) pgConn(ctx context.Context, project, addon, database st
 		return db, nil
 	}
 
-	if err := h.Addons.EnsureBrowserRole(ctx, ns, releaseName, user, pass, dbName); err != nil {
+	role, ensure := addons.ReaderRole, h.Addons.EnsureReaderRole
+	if access == pgRowWrite {
+		role, ensure = addons.BrowserRole, h.Addons.EnsureBrowserRole
+	}
+	if err := ensure(ctx, ns, releaseName, user, pass, dbName); err != nil {
 		h.Logger.Error("sql-browser: could not provision NOSUPERUSER role — refusing to open the browser as the addon superuser",
-			"project", project, "addon", addon, "err", err)
+			"project", project, "addon", addon, "role", role, "err", err)
 		return nil, fmt.Errorf("SQL browser unavailable: the restricted %s role could not be provisioned on this addon (refusing to fall back to the superuser account)",
-			addons.BrowserRole)
+			role)
 	}
 
-	db, err := pgOpenAsWithSSL(host, port, addons.BrowserRole, pass, dbName, sslMode)
+	db, err := pgOpenAsWithSSL(host, port, role, pass, dbName, sslMode)
 	if err != nil {
 		return nil, err
 	}
@@ -1482,9 +1497,9 @@ func (h *BackupsHandler) pgConn(ctx context.Context, project, addon, database st
 	if perr := db.PingContext(ctx); perr != nil {
 		_ = db.Close()
 		h.Logger.Error("sql-browser: restricted role unusable — refusing to open the browser as the addon superuser",
-			"project", project, "addon", addon, "err", perr)
+			"project", project, "addon", addon, "role", role, "err", perr)
 		return nil, fmt.Errorf("SQL browser unavailable: the restricted %s role could not connect (refusing to fall back to the superuser account)",
-			addons.BrowserRole)
+			role)
 	}
 	return db, nil
 }
@@ -1625,7 +1640,7 @@ func (h *BackupsHandler) SQLTables(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	conn, err := h.pgConn(ctx, project, addon, r.URL.Query().Get("database"))
+	conn, err := h.pgConn(ctx, project, addon, r.URL.Query().Get("database"), pgRead)
 	if err != nil {
 		writeAddonErr(w, err)
 		return
@@ -1825,7 +1840,7 @@ func (h *BackupsHandler) SQLQuery(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, "query rejected: "+reason)
 		return
 	}
-	conn, err := h.pgConn(ctx, project, addon, r.URL.Query().Get("database"))
+	conn, err := h.pgConn(ctx, project, addon, r.URL.Query().Get("database"), pgRead)
 	if err != nil {
 		writeAddonErr(w, err)
 		return

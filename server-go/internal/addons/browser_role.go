@@ -96,9 +96,75 @@ ALTER DEFAULT PRIVILEGES FOR ROLE %[4]s IN SCHEMA public GRANT SELECT, INSERT, U
 ALTER DEFAULT PRIVILEGES FOR ROLE %[4]s IN SCHEMA public GRANT SELECT, USAGE ON SEQUENCES TO %[1]s;
 `, qRole, escPass, qDB, qAdmin, BrowserRole)
 
+	return s.ensurePGRole(ctx, ns, releaseName, adminUser, dbName, key, ddl, pass, escPass)
+}
+
+// ReaderRole is the SELECT-only login role the read paths of the SQL
+// browser (sql/query, tables, columns, rows) connect as. kuso_browser keeps
+// DML for the row editor; this one has none, so a write fails on privileges
+// even if the READ ONLY transaction were escaped.
+const ReaderRole = "kuso_reader"
+
+// EnsureReaderRole provisions ReaderRole the same way EnsureBrowserRole
+// provisions kuso_browser (pod-exec as the superuser, same password).
+func (s *Service) EnsureReaderRole(ctx context.Context, ns, releaseName, adminUser, pass, dbName string) error {
+	if adminUser == "" || dbName == "" {
+		return fmt.Errorf("reader role: missing admin user or db name")
+	}
+	key := ReaderRole + "/" + browserRoleKey(ns, releaseName, dbName, pass)
+	browserRoleProvisionedMu.Lock()
+	_, done := browserRoleProvisioned[key]
+	browserRoleProvisionedMu.Unlock()
+	if done {
+		return nil
+	}
+	escPass := strings.ReplaceAll(pass, "'", "''")
+	ddl := readerRoleDDL(ReaderRole, escPass, dbName, adminUser)
+	return s.ensurePGRole(ctx, ns, releaseName, adminUser, dbName, key, ddl, pass, escPass)
+}
+
+// readerRoleDDL grants SELECT per schema rather than pg_read_all_data: that
+// role also reads pg_authid (every role's SCRAM verifier) and doesn't exist
+// on PG13. Every non-system schema is covered, not just public, and default
+// privileges for adminUser (the conn role, which runs the app's migrations)
+// make its later tables, sequences and schemas readable. Tables another role
+// creates later are picked up when the DDL next runs (a new kuso-server
+// process). The REVOKE strips DML someone granted by hand.
+func readerRoleDDL(role, escPass, dbName, adminUser string) string {
+	qRole := pq.QuoteIdentifier(role)
+	return fmt.Sprintf(`
+DO $kuso$
+DECLARE s text;
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname=%[5]s) THEN
+    ALTER ROLE %[1]s LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '%[2]s';
+  ELSE
+    CREATE ROLE %[1]s LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '%[2]s';
+  END IF;
+  FOR s IN SELECT nspname FROM pg_namespace
+            WHERE nspname NOT IN ('pg_catalog', 'information_schema') AND nspname NOT LIKE 'pg\_%%'
+  LOOP
+    EXECUTE format('GRANT USAGE ON SCHEMA %%I TO %[1]s', s);
+    EXECUTE format('GRANT SELECT ON ALL TABLES IN SCHEMA %%I TO %[1]s', s);
+    EXECUTE format('GRANT SELECT ON ALL SEQUENCES IN SCHEMA %%I TO %[1]s', s);
+    EXECUTE format('REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON ALL TABLES IN SCHEMA %%I FROM %[1]s', s);
+    EXECUTE format('REVOKE USAGE, UPDATE ON ALL SEQUENCES IN SCHEMA %%I FROM %[1]s', s);
+  END LOOP;
+END
+$kuso$;
+GRANT CONNECT ON DATABASE %[3]s TO %[1]s;
+ALTER DEFAULT PRIVILEGES FOR ROLE %[4]s GRANT USAGE ON SCHEMAS TO %[1]s;
+ALTER DEFAULT PRIVILEGES FOR ROLE %[4]s GRANT SELECT ON TABLES TO %[1]s;
+ALTER DEFAULT PRIVILEGES FOR ROLE %[4]s GRANT SELECT ON SEQUENCES TO %[1]s;
+`, qRole, escPass, pq.QuoteIdentifier(dbName), pq.QuoteIdentifier(adminUser), pq.QuoteLiteral(role))
+}
+
+// ensurePGRole runs a role-provisioning DDL in the addon's postgres pod and
+// memoizes success under key. secrets are redacted from psql's error echo.
+func (s *Service) ensurePGRole(ctx context.Context, ns, releaseName, adminUser, dbName, key, ddl string, secrets ...string) error {
 	podName, psqlUser, err := s.postgresExecTarget(ctx, ns, releaseName, adminUser)
 	if err != nil {
-		return fmt.Errorf("provision browser role: %w", err)
+		return fmt.Errorf("provision role: %w", err)
 	}
 	// psql over the local trust socket as the admin OS user — no password
 	// needed (upstream postgres image enables `local trust` for the
@@ -117,8 +183,8 @@ ALTER DEFAULT PRIVILEGES FOR ROLE %[4]s IN SCHEMA public GRANT SELECT, USAGE ON 
 		if err2 != nil {
 			// psql echoes the failing statement ("LINE 1: …"), which
 			// carries the password literal.
-			return fmt.Errorf("provision browser role: %v: %s (fallback: %v: %s)",
-				err, redactSecret(stderr, pass, escPass), err2, redactSecret(stderr2, pass, escPass))
+			return fmt.Errorf("provision role: %v: %s (fallback: %v: %s)",
+				err, redactSecret(stderr, secrets...), err2, redactSecret(stderr2, secrets...))
 		}
 	}
 	browserRoleProvisionedMu.Lock()

@@ -121,7 +121,7 @@ SELECT CASE WHEN rolsuper THEN 'pg_authid' ELSE 'pg_roles' END AS authid FROM pg
 WITH su AS (SELECT 1 FROM pg_roles WHERE rolname = current_user AND rolsuper),
 app AS (
   SELECT * FROM pg_roles
-  WHERE rolname !~ '^pg_' AND rolname NOT IN ('postgres', 'kuso', 'kuso_browser', 'kuso_pitr', current_user) AND oid <> 10 AND EXISTS (SELECT 1 FROM su)),
+  WHERE rolname !~ '^pg_' AND rolname NOT IN ('postgres', 'kuso', 'kuso_browser', 'kuso_reader', 'kuso_pitr', current_user) AND oid <> 10 AND EXISTS (SELECT 1 FROM su)),
 settings AS (
   SELECT s.setdatabase, s.setrole, split_part(c, '=', 1) AS name, substr(c, strpos(c, '=') + 1) AS val
   FROM pg_db_role_setting s, unnest(s.setconfig) AS c
@@ -141,9 +141,9 @@ stmts(ord, tag, guard, stmt) AS (
   UNION ALL SELECT 2, 'globals', 'true', quote_literal(format('GRANT %I TO %I%s', r.rolname, m.rolname, CASE WHEN am.admin_option THEN ' WITH ADMIN OPTION' ELSE '' END))
     FROM pg_auth_members am JOIN pg_roles r ON r.oid = am.roleid JOIN app m ON m.oid = am.member WHERE r.oid <> 10
   UNION ALL SELECT 3, 'globals', 'true', format('%L', format('ALTER ROLE %I %s', r.rolname, setting)) FROM quoted q JOIN pg_roles r ON r.oid = q.setrole
-    WHERE q.setdatabase = 0 AND r.rolname NOT IN ('postgres', 'kuso_browser', 'kuso_pitr') AND (r.rolname = current_user OR EXISTS (SELECT 1 FROM su))
+    WHERE q.setdatabase = 0 AND r.rolname NOT IN ('postgres', 'kuso_browser', 'kuso_reader', 'kuso_pitr') AND (r.rolname = current_user OR EXISTS (SELECT 1 FROM su))
   UNION ALL SELECT 4, 'globals', 'true', format('''ALTER ROLE %s IN DATABASE '' || quote_ident(current_database()) || %L', replace(quote_ident(r.rolname), '''', ''''''), ' ' || setting)
-    FROM quoted q JOIN pg_roles r ON r.oid = q.setrole WHERE q.setdatabase <> 0 AND r.rolname NOT IN ('postgres', 'kuso_browser', 'kuso_pitr') AND (r.rolname = current_user OR EXISTS (SELECT 1 FROM su))
+    FROM quoted q JOIN pg_roles r ON r.oid = q.setrole WHERE q.setdatabase <> 0 AND r.rolname NOT IN ('postgres', 'kuso_browser', 'kuso_reader', 'kuso_pitr') AND (r.rolname = current_user OR EXISTS (SELECT 1 FROM su))
   UNION ALL SELECT 5, 'dbsettings', 'true', format('''ALTER DATABASE '' || quote_ident(current_database()) || %L', ' ' || setting) FROM quoted WHERE setrole = 0 AND setdatabase <> 0
   UNION ALL SELECT 6, 'globals', 'true', format('''GRANT %s ON DATABASE '' || quote_ident(current_database()) || %L', x.privilege_type, format(' TO %I', app.rolname))
     FROM pg_database d, aclexplode(d.datacl) x JOIN app ON app.oid = x.grantee WHERE d.datname = current_database())

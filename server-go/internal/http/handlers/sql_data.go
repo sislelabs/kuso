@@ -384,7 +384,7 @@ func (h *BackupsHandler) sqlBrowserGate(ctx context.Context, w http.ResponseWrit
 // open a pg conn, confirm the table exists, and load its column set. On any
 // failure it writes the HTTP error and returns ok=false. The caller owns
 // closing conn when ok.
-func (h *BackupsHandler) dataGuard(w http.ResponseWriter, r *http.Request, schema, table string) (conn *sql.DB, cs colSet, ok bool) {
+func (h *BackupsHandler) dataGuard(w http.ResponseWriter, r *http.Request, schema, table string, access pgAccess) (conn *sql.DB, cs colSet, ok bool) {
 	ctx := r.Context()
 	project := chi.URLParam(r, "project")
 	addon := chi.URLParam(r, "addon")
@@ -399,7 +399,7 @@ func (h *BackupsHandler) dataGuard(w http.ResponseWriter, r *http.Request, schem
 		writeErr(w, http.StatusBadRequest, "schema and table required")
 		return nil, colSet{}, false
 	}
-	conn, err := h.pgConn(ctx, project, addon, r.URL.Query().Get("database"))
+	conn, err := h.pgConn(ctx, project, addon, r.URL.Query().Get("database"), access)
 	if err != nil {
 		writeAddonErr(w, err)
 		return nil, colSet{}, false
@@ -467,7 +467,7 @@ func (h *BackupsHandler) SQLColumns(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	conn, err := h.pgConn(cctx, project, addon, r.URL.Query().Get("database"))
+	conn, err := h.pgConn(cctx, project, addon, r.URL.Query().Get("database"), pgRead)
 	if err != nil {
 		writeAddonErr(w, err)
 		return
@@ -557,7 +557,7 @@ func (h *BackupsHandler) SQLRows(w http.ResponseWriter, r *http.Request) {
 
 	// dataGuard uses r.Context(); swap in our timeout context for the work.
 	r = r.WithContext(cctx)
-	conn, cs, ok := h.dataGuard(w, r, schema, table)
+	conn, cs, ok := h.dataGuard(w, r, schema, table, pgRead)
 	if !ok {
 		return
 	}
@@ -681,7 +681,7 @@ func (h *BackupsHandler) SQLInsertRow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r = r.WithContext(cctx)
-	conn, cs, ok := h.dataGuard(w, r, req.Schema, req.Table)
+	conn, cs, ok := h.dataGuard(w, r, req.Schema, req.Table, pgRowWrite)
 	if !ok {
 		return
 	}
@@ -724,7 +724,7 @@ func (h *BackupsHandler) SQLUpdateRow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r = r.WithContext(cctx)
-	conn, cs, ok := h.dataGuard(w, r, req.Schema, req.Table)
+	conn, cs, ok := h.dataGuard(w, r, req.Schema, req.Table, pgRowWrite)
 	if !ok {
 		return
 	}
@@ -764,7 +764,7 @@ func (h *BackupsHandler) SQLDeleteRow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r = r.WithContext(cctx)
-	conn, cs, ok := h.dataGuard(w, r, req.Schema, req.Table)
+	conn, cs, ok := h.dataGuard(w, r, req.Schema, req.Table, pgRowWrite)
 	if !ok {
 		return
 	}

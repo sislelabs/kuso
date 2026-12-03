@@ -30,7 +30,7 @@ func (h *BackupsHandler) SQLDatabases(w http.ResponseWriter, r *http.Request) {
 		refuseAdminOnly(ctx, w, "the SQL browser")
 		return
 	}
-	conn, err := h.pgConn(ctx, project, addon, "")
+	conn, err := h.pgConn(ctx, project, addon, "", pgRead)
 	if err != nil {
 		writeAddonErr(w, err)
 		return

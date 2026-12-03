@@ -12,7 +12,7 @@ kuso db sql <p> <addon> "SELECT id, email FROM users ORDER BY id DESC" --limit 2
 kuso db sql <p> <addon> "SELECT count(*) FROM orders" -o json
 ```
 
-`db sql` runs one read-only SELECT in a read-only transaction and needs the project admin role. Writes go through a migration (release hook) or `kuso run`, never `db sql`.
+`db sql` runs one statement in a read-only transaction and needs the project admin role. On a kuso-run Postgres addon it connects as a SELECT-only role; on an instance-shared or external database it uses the app's own role, so the transaction is the only barrier there. Writes go through a migration (release hook) or `kuso run`, never `db sql`.
 
 ## Run code in a live pod
 
