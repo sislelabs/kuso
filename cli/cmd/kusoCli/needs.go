@@ -218,6 +218,7 @@ says what it would do and changes nothing. 'kuso fix list' names them all;
 			}
 		}
 		req.DryRun = false
+		req.PlanID = plan.PlanID
 		resp, err = api.RunFix(args[1], args[0], req)
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("fix %s: %w", args[0], err)

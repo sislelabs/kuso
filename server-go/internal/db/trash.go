@@ -12,6 +12,13 @@ import (
 // ErrTrashExists is a second move of one object into the recycle bin.
 var ErrTrashExists = errors.New("already in the recycle bin")
 
+// ErrTrashBusy: another restore or purge holds the item.
+var ErrTrashBusy = errors.New("being restored or purged already")
+
+// trashClaimTTL is how long a claim holds; one older than this belongs to
+// a server that died mid-way, and the next claim takes it over.
+const trashClaimTTL = time.Hour
+
 // TrashChange is one object a move into the bin stopped: Kind is
 // "service", "environment", "addon", "cron" or "project", Name its CR name,
 // Was whether it was stopped (suspended) already, so a restore leaves it so.
@@ -80,6 +87,32 @@ func (d *DB) UpdateTrashChanges(ctx context.Context, id string, changes []TrashC
 // SetTrashError records why the last purge of the item failed.
 func (d *DB) SetTrashError(ctx context.Context, id, msg string) error {
 	_, err := d.ExecContext(ctx, `UPDATE "TrashItem" SET "lastError"=$2 WHERE "id"=$1`, id, msg)
+	return err
+}
+
+// ClaimTrashItem takes the item for one restore or purge: ErrTrashBusy
+// when another holds it, sql.ErrNoRows when it is gone.
+func (d *DB) ClaimTrashItem(ctx context.Context, id string) error {
+	var got string
+	err := d.QueryRowContext(ctx, `UPDATE "TrashItem" SET "claimedAt"=now()
+		WHERE "id"=$1 AND ("claimedAt" IS NULL OR "claimedAt" < now() - make_interval(secs => $2))
+		RETURNING "id"`, id, trashClaimTTL.Seconds()).Scan(&got)
+	if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	var exists bool
+	if err := d.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM "TrashItem" WHERE "id"=$1)`, id).Scan(&exists); err != nil {
+		return err
+	}
+	if exists {
+		return ErrTrashBusy
+	}
+	return sql.ErrNoRows
+}
+
+// ReleaseTrashItem lets the next restore or purge claim the item.
+func (d *DB) ReleaseTrashItem(ctx context.Context, id string) error {
+	_, err := d.ExecContext(ctx, `UPDATE "TrashItem" SET "claimedAt"=NULL WHERE "id"=$1`, id)
 	return err
 }
 

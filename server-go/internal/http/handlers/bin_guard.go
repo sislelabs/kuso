@@ -11,7 +11,7 @@ import (
 	"kuso/server/internal/kube"
 )
 
-// BinGuard refuses changes to a project, service or addon that is in the
+// BinGuard refuses changes to a project, service, environment or addon that is in the
 // recycle bin: they are stopped there, and a change would start them, or
 // be lost when the bin purges them. Deleting one again, and the bin's own
 // routes, go through.
@@ -56,6 +56,18 @@ func (g *BinGuard) Middleware(next http.Handler) http.Handler {
 		if a := chi.URLParam(r, "addon"); a != "" && ns != "" && !deletes("/api/projects/{project}/addons/{addon}") {
 			cr, err := g.Kube.GetKusoAddon(ctx, ns, addons.CRName(project, a))
 			if in("addon", a, annotationsOf(cr), err) {
+				return
+			}
+		}
+		if env := chi.URLParam(r, "env"); env != "" && ns != "" && !deletes("/api/projects/{project}/envs/{env}") {
+			var e *kube.KusoEnvironment
+			var err error
+			if svc := chi.URLParam(r, "service"); svc != "" {
+				e, err = g.Kube.ResolveServiceEnv(ctx, ns, project, svc, env)
+			} else {
+				e, err = g.Kube.GetOwnedEnv(ctx, ns, project, "", env)
+			}
+			if in("environment", env, annotationsOf(e), err) {
 				return
 			}
 		}

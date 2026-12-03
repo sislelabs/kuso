@@ -2,9 +2,11 @@ package http
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -228,5 +230,100 @@ func TestRecycleBinPurge(t *testing.T) {
 	}
 	if items, _ := bin.List(ctx, "alpha"); !slices.ContainsFunc(items, func(i db.TrashItem) bool { return i.Name == "web" }) {
 		t.Errorf("an editor took web out of the bin: %+v", items)
+	}
+}
+
+// TestRecycleBinOneActionPerItem: restores and purges of one item claim it
+// first, so of two at once exactly one acts and the other gets 409, and a
+// purge holding an old copy of a restored item deletes nothing.
+func TestRecycleBinOneActionPerItem(t *testing.T) {
+	g, d, bin := binRig(t)
+	admin := g.session(t, "padmin", nil)
+	ctx := t.Context()
+
+	it := binDelete(t, g, admin, "/api/projects/alpha/addons/db-qa?confirm=db-qa")
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	errs := make([]error, 2)
+	for i := range errs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			if i == 0 {
+				_, errs[i] = bin.Restore(ctx, "alpha", it.ID)
+			} else {
+				errs[i] = bin.Purge(ctx, &it)
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	if ok := (errs[0] == nil) != (errs[1] == nil); !ok {
+		t.Fatalf("restore and purge at once: %v / %v, want exactly one to act", errs[0], errs[1])
+	}
+	if got := g.cr(t, kube.GVRAddons, "alpha-db-qa"); got.exists == (errs[0] != nil) {
+		t.Errorf("addon after the race (restore err %v): %+v", errs[0], got)
+	}
+
+	// A purge round's stale copy of an item restored since.
+	it = binDelete(t, g, admin, "/api/projects/alpha/envs/alpha-web-qa")
+	if _, err := bin.Restore(ctx, "alpha", it.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := bin.Purge(ctx, &it); !errors.Is(err, trash.ErrNotFound) {
+		t.Errorf("purge of a restored item: %v, want not found", err)
+	}
+	if got := g.cr(t, kube.GVREnvironments, "alpha-web-qa"); !got.exists {
+		t.Errorf("a stale purge deleted the restored environment")
+	}
+
+	// One under way: the second gets 409, and a failed one lets go.
+	it = binDelete(t, g, admin, "/api/projects/alpha/envs/alpha-web-qa")
+	if err := d.ClaimTrashItem(ctx, it.ID); err != nil {
+		t.Fatal(err)
+	}
+	if w := call(g.r, admin, http.MethodPost, "/api/projects/alpha/trash/"+it.ID+"/restore", ""); w.Code != http.StatusConflict {
+		t.Errorf("restore while another runs: %d %s, want 409", w.Code, w.Body)
+	}
+	if err := d.ReleaseTrashItem(ctx, it.ID); err != nil {
+		t.Fatal(err)
+	}
+	if w := call(g.r, admin, http.MethodPost, "/api/projects/alpha/trash/"+it.ID+"/restore", ""); w.Code != http.StatusOK {
+		t.Errorf("restore once free: %d %s", w.Code, w.Body)
+	}
+}
+
+// D7-3: a write to an environment in the bin is refused like one to a
+// service or addon there, on both route forms that name it.
+// D7-2: dropping an addon's data right away needs project admin, as
+// purging it from the bin does.
+func TestRecycleBinGuardsEnvsAndDirectPurge(t *testing.T) {
+	g, _, _ := binRig(t)
+	admin := g.session(t, "padmin", nil)
+	editor := g.session(t, "editor", nil)
+
+	binDelete(t, g, admin, "/api/projects/alpha/envs/alpha-web-qa")
+	g.writes()
+	w := call(g.r, admin, http.MethodPut, "/api/projects/alpha/services/web/envs/qa/env-vars/LOG_LEVEL", `{"value":"debug"}`)
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "recycle bin") {
+		t.Errorf("write to a binned env: %d %s, want 409", w.Code, w.Body)
+	}
+	if writes := g.writes(); len(writes) != 0 {
+		t.Errorf("a write to a binned env changed %v", writes)
+	}
+
+	const purge = "/api/projects/alpha/addons/db-qa?confirm=db-qa&purgeData=true&now=true"
+	if w := call(g.r, editor, http.MethodDelete, purge, ""); w.Code != http.StatusForbidden {
+		t.Errorf("editor's direct purge: %d %s, want 403", w.Code, w.Body)
+	}
+	if got := g.cr(t, kube.GVRAddons, "alpha-db-qa"); !got.exists {
+		t.Fatalf("an editor's direct purge deleted the addon")
+	}
+	if w := call(g.r, admin, http.MethodDelete, purge, ""); w.Code >= 300 {
+		t.Errorf("admin's direct purge: %d %s", w.Code, w.Body)
+	}
+	if got := g.cr(t, kube.GVRAddons, "alpha-db-qa"); got.exists {
+		t.Errorf("admin's direct purge left the addon")
 	}
 }

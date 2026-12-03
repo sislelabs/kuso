@@ -44,6 +44,8 @@ var (
 	ErrInBin = errors.New("already in the recycle bin")
 	// ErrNotKept: this object is deleted right away, never kept in the bin.
 	ErrNotKept = errors.New("not kept in the recycle bin")
+	// ErrBusy: another restore or purge of the item is under way.
+	ErrBusy = errors.New("another restore or purge of it is under way")
 )
 
 // DefaultRetention is how long a deleted object is kept.
@@ -336,13 +338,30 @@ func (s *Service) Restore(ctx context.Context, project, id string) (*db.TrashIte
 	if err != nil {
 		return nil, err
 	}
+	if err := s.claim(ctx, it); err != nil {
+		return nil, err
+	}
 	if err := s.undo(ctx, it, it.Changes); err != nil {
+		_ = s.DB.ReleaseTrashItem(context.WithoutCancel(ctx), it.ID)
 		return nil, err
 	}
 	if _, err := s.DB.DeleteTrashItem(ctx, it.ID); err != nil {
 		return nil, err
 	}
 	return it, nil
+}
+
+// claim takes the item for one restore or purge, so a second one at the
+// same time, or a purge round holding an old copy of it, does nothing.
+func (s *Service) claim(ctx context.Context, it *db.TrashItem) error {
+	err := s.DB.ClaimTrashItem(ctx, it.ID)
+	switch {
+	case errors.Is(err, db.ErrTrashBusy):
+		return fmt.Errorf("%w: %s %s", ErrBusy, it.Kind, it.Name)
+	case errors.Is(err, sql.ErrNoRows):
+		return fmt.Errorf("%w: %s %s is no longer in the bin", ErrNotFound, it.Kind, it.Name)
+	}
+	return err
 }
 
 // undo reverses changes, last first. An object marked by another item, or
@@ -402,6 +421,17 @@ func (s *Service) List(ctx context.Context, project string) ([]db.TrashItem, err
 // Purge deletes the item's object for good, the way the API deleted it
 // before the bin, and drops the item.
 func (s *Service) Purge(ctx context.Context, it *db.TrashItem) error {
+	if err := s.claim(ctx, it); err != nil {
+		return err
+	}
+	err := s.purge(ctx, it)
+	if err != nil {
+		_ = s.DB.ReleaseTrashItem(context.WithoutCancel(ctx), it.ID)
+	}
+	return err
+}
+
+func (s *Service) purge(ctx context.Context, it *db.TrashItem) error {
 	var err error
 	switch it.Kind {
 	case KindService:
@@ -441,7 +471,11 @@ func (s *Service) PurgeDue(ctx context.Context) {
 	}
 	for i := range due {
 		it := &due[i]
-		if err := s.Purge(ctx, it); err != nil {
+		err := s.Purge(ctx, it)
+		if errors.Is(err, ErrBusy) || errors.Is(err, ErrNotFound) {
+			continue
+		}
+		if err != nil {
 			s.logger().Warn("trash: purge failed; retrying next round", "kind", it.Kind, "project", it.Project, "name", it.Name, "err", err)
 			_ = s.DB.SetTrashError(ctx, it.ID, err.Error())
 			if s.Event != nil {

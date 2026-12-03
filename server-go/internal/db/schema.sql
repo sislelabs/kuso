@@ -1012,6 +1012,9 @@ CREATE TABLE IF NOT EXISTS "TrashItem" (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "TrashItem_object_uq" ON "TrashItem"("project", "kind", "name");
 CREATE INDEX IF NOT EXISTS "TrashItem_purgeAt_idx" ON "TrashItem"("purgeAt");
+-- "claimedAt": a restore or purge holds the item (ClaimTrashItem), so two
+-- of them never both act on it.
+ALTER TABLE "TrashItem" ADD COLUMN IF NOT EXISTS "claimedAt" TIMESTAMPTZ;
 
 -- Change requests (internal/http/propose.go): a change the production rule
 -- refused, kept for a project admin to approve or reject. "body" never
