@@ -77,6 +77,8 @@ kuso restore /backups/kuso-20260504.sql.gz
 
 `kuso restore` uploads the dump to the server, which runs a one-shot Job that pipes it through `psql -v ON_ERROR_STOP=1`. The public schema is emptied and the dump loaded in one transaction, so you get exactly the dump or no change at all, whichever release it came from. Anything of your own in that schema that the dump lacks goes too. The CLI polls the Job (`--wait`, default 10m) and, once it succeeds, the server triggers a rolling restart of `kuso-server` so every replica drops stale connection state and caches. With `--no-wait`, the restart fires the first time `kuso restore status <job>` sees the Job succeed. Restores are rate-limited to a burst of 5, refilling one per hour.
 
+The recycle bin lives in this database too. Anything deleted after the dump was taken is still stopped in the cluster and marked as in the bin, but the dump has no record of it. Within five minutes kuso-server rebuilds the bin entry from the object itself and starts its retention again (48 hours by default), so `kuso trash list` shows it again and you can restore or purge it. If something was restored from the bin after the dump was taken, the dump brings its bin entry back, and that entry purges the running object when its time is up. Run `kuso trash list` after the restore and check each entry.
+
 #### An older or newer dump
 
 A dump from an earlier release loads into a newer one. kuso-server then starts, applies the migrations the dump lacks, and fills new tables with their defaults. Settings and rows only the newer release had are gone.
