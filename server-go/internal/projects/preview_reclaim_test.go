@@ -7,7 +7,13 @@ import (
 	"testing"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
+	k8stesting "k8s.io/client-go/testing"
 
 	"kuso/server/internal/kube"
 	"kuso/server/internal/notify"
@@ -223,5 +229,60 @@ func TestListPreviews_GroupsBranchEnvAcrossServices(t *testing.T) {
 	}
 	if want := pushed.Add(7 * 24 * time.Hour).Format(time.RFC3339); p.ReclaimAt != want {
 		t.Errorf("reclaimAt = %q, want %q", p.ReclaimAt, want)
+	}
+}
+
+// C9-2: a push landing between the sweep's list and its delete keeps the
+// preview; the delete carries the listed resourceVersion.
+func TestSweepIdlePreviews_PushDuringSweepKeepsIt(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	s := fakeService(t,
+		seedProject("alpha", kube.KusoProjectSpec{}),
+		seedIdlePreview("api", "alpha-api-pr-4", "preview-pr-4", now.Add(-7*24*time.Hour+time.Hour).Format(time.RFC3339)),
+	)
+	s.Notify = (&recordedNotices{}).send
+	ctx := context.Background()
+	if w, _ := s.SweepIdlePreviews(ctx, now, nil); w != 1 {
+		t.Fatal("not warned")
+	}
+	dyn := s.Kube.Dynamic.(*dynamicfake.FakeDynamicClient)
+	// The fake tracker keeps no resourceVersions; give the env one.
+	listed, err := dyn.Tracker().Get(kube.GVREnvironments, "kuso", "alpha-api-pr-4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed.(*unstructured.Unstructured).SetResourceVersion("1")
+	if err := dyn.Tracker().Update(kube.GVREnvironments, listed, "kuso"); err != nil {
+		t.Fatal(err)
+	}
+	dyn.PrependReactor("delete", "kusoenvironments", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		cur, err := dyn.Tracker().Get(kube.GVREnvironments, "kuso", "alpha-api-pr-4")
+		if err != nil {
+			return false, nil, nil
+		}
+		u := cur.(*unstructured.Unstructured)
+		if u.GetResourceVersion() == "1" {
+			u.SetResourceVersion("2")
+			u.SetAnnotations(map[string]string{kube.AnnLastPushAt: now.Add(reclaimNotice).Format(time.RFC3339)})
+			if err := dyn.Tracker().Update(kube.GVREnvironments, u, "kuso"); err != nil {
+				t.Error(err)
+			}
+		}
+		p := a.(k8stesting.DeleteAction).GetDeleteOptions().Preconditions
+		if p != nil && p.ResourceVersion != nil && *p.ResourceVersion != u.GetResourceVersion() {
+			return true, nil, apierrors.NewConflict(schema.GroupResource{Resource: "kusoenvironments"}, "alpha-api-pr-4", errors.New("rv changed"))
+		}
+		return false, nil, nil
+	})
+	var errs []string
+	if _, r := s.SweepIdlePreviews(ctx, now.Add(reclaimNotice), func(n string, err error) { errs = append(errs, n+": "+err.Error()) }); r != 0 {
+		t.Fatal("removed a preview pushed to during the sweep")
+	}
+	if getEnv(t, s, "alpha-api-pr-4") == nil {
+		t.Fatal("preview gone")
+	}
+	if len(errs) != 0 {
+		t.Errorf("a changed preview was reported as a failure: %v", errs)
 	}
 }

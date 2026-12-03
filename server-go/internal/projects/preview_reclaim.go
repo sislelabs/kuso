@@ -112,7 +112,14 @@ func (s *Service) SweepIdlePreviews(ctx context.Context, now time.Time, onErr fu
 			case !g.warnedAt.IsZero() && !now.Before(removeAt):
 				removed := 0
 				for _, e := range g.envs {
-					if err := s.DeleteEnvironment(ctx, g.project, e.Name); err != nil && !apierrors.IsNotFound(err) {
+					// The listed resourceVersion: a push since the list
+					// changed the env, so it stays and the next tick
+					// reads its new last-push.
+					err := s.deleteEnvironmentWith(ctx, g.project, e.Name, envDelete{resourceVersion: e.ResourceVersion})
+					if apierrors.IsConflict(err) {
+						break
+					}
+					if err != nil && !apierrors.IsNotFound(err) {
 						fail(e.Name, fmt.Errorf("reclaim idle preview: %w", err))
 						continue
 					}
