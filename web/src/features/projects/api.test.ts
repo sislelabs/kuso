@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { applyConfig, runSQL } from "./api";
+import { applyConfig, deleteEnvGroup, runSQL } from "./api";
 
 function serve(body: unknown) {
   vi.stubGlobal(
@@ -47,5 +47,17 @@ describe("runSQL", () => {
     const res = await runSQL("p", "p-db", "SET x = 1");
     expect(res.columns).toEqual([]);
     expect(res.rows).toEqual([]);
+  });
+});
+
+describe("deleteEnvGroup", () => {
+  it("says when the environment went to the recycle bin", async () => {
+    serve({ inBin: true, item: { id: "1", kind: "envgroup", name: "staging" } });
+    expect(await deleteEnvGroup("p", "staging")).toBe(true);
+  });
+
+  it("says when it was deleted for good", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 204 })));
+    expect(await deleteEnvGroup("p", "preview-pr-3")).toBe(false);
   });
 });

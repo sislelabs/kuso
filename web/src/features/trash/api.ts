@@ -1,8 +1,8 @@
-// The recycle bin: deleted services, environments, addons and projects,
+// The recycle bin: deleted services, environments, env groups, addons and projects,
 // stopped with their data until their time is up.
 import { api } from "@/lib/api-client";
 
-export type TrashKind = "service" | "environment" | "addon" | "project";
+export type TrashKind = "service" | "environment" | "envgroup" | "addon" | "project";
 
 export interface TrashItem {
   id: string;

@@ -14,6 +14,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"kuso/server/internal/addons"
+	"kuso/server/internal/auth"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/projects"
 )
@@ -396,7 +397,7 @@ func (s *state) service(before, after *kube.KusoService) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if img := aw.Code[projects.ExecFieldImage]; img != "" && img != bw.Code[projects.ExecFieldImage] && s.runsElsewhere(after.Name, img) {
+	if img := aw.Code[projects.ExecFieldImage]; img != "" && img != bw.Code[projects.ExecFieldImage] && (s.runsElsewhere(after.Name, img) || after.Spec.Image != nil && s.servedBefore(after.Name, *after.Spec.Image)) {
 		bw.Code[projects.ExecFieldImage] = img
 	}
 	return Violations(s.change(bw, aw)), nil
@@ -413,6 +414,19 @@ func (s *state) runsElsewhere(service, image string) bool {
 		return !productionLabel(e.Labels[kube.LabelEnv]) && !addons.IsPreviewEnv(&e) && e.Spec.Kind != "preview" &&
 			e.Spec.Image != nil && e.Spec.Image.Repository+":"+e.Spec.Image.Tag == image
 	})
+}
+
+// servedBefore: the request may choose which version production runs, and
+// service ran img before a recorded change replaced it. That is a
+// rollback, which docs/ROLES.md lets an editor make.
+func (s *state) servedBefore(service string, img kube.KusoImage) bool {
+	if s.c.RanBefore == nil || s.c.Production == nil {
+		return false
+	}
+	if may := s.c.Production(s.ctx, s.project); may != auth.ProductionServing && may != auth.ProductionRevert {
+		return false
+	}
+	return s.c.RanBefore(s.ctx, s.project, kube.ServiceShort(s.project, service), img)
 }
 
 const annEnvGroupSource = "kuso.sislelabs.com/env-group-source-service"
@@ -489,7 +503,7 @@ func (s *state) environment(before, after *kube.KusoEnvironment) ([]string, erro
 		}
 	}
 	fields := Violations(s.change(bw, aw))
-	if img := after.Spec.Image; img != nil && img.Repository != "" && !s.runs(before, svc, img.Repository) {
+	if img := after.Spec.Image; img != nil && img.Repository != "" && !s.runs(before, svc, img.Repository) && !(svc != nil && s.servedBefore(svc.Name, *img)) {
 		fields = append(fields, projects.ExecFieldImage)
 	}
 	return fields, nil

@@ -38,6 +38,9 @@ type Caller struct {
 	// ProductionAddons are the addons production uses, whichever
 	// environment they belong to.
 	ProductionAddons func(ctx context.Context, project string) (map[string]bool, error)
+	// RanBefore reports whether service (its short name) ran image before a
+	// recorded change replaced it. nil is never.
+	RanBefore func(ctx context.Context, project, service string, image kube.KusoImage) bool
 
 	mu       sync.Mutex
 	supplied map[string]bool
