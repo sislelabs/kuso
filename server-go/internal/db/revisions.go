@@ -233,3 +233,18 @@ func (d *DB) PruneRevisions(ctx context.Context) (int64, error) {
 	n, _ := res.RowsAffected()
 	return n, nil
 }
+
+// ImageReplaced reports whether a recorded change of service in project
+// replaced repository:tag, so the service ran that image before it.
+func (d *DB) ImageReplaced(ctx context.Context, project, service, repository, tag string) (bool, error) {
+	var ok bool
+	err := d.QueryRowContext(ctx, `
+		SELECT EXISTS (SELECT 1 FROM "Revision"
+		WHERE "project" = $1 AND "kind" = 'service' AND "name" = $2
+		AND "snapshot"->'before'->'image'->>'repository' = $3 AND "snapshot"->'before'->'image'->>'tag' = $4)
+	`, project, service, repository, tag).Scan(&ok)
+	if err != nil {
+		return false, fmt.Errorf("image replaced: %w", err)
+	}
+	return ok, nil
+}
