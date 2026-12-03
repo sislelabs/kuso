@@ -58,7 +58,8 @@ Details are in `references/`, next to this file. Open the one that matches and s
 6. **A change is done when it serves.** Wait with the CLI, never a poll loop: after `git push`, `kuso build wait <p> <s> --commit $(git rev-parse HEAD)`; else `build trigger --follow`, `build wait`, `rollout wait` (after anything else; or `--wait` on the command), `run --follow`, `cron run --wait`. Non-zero means it failed, with the reason. Once a change serves, these also wait out the 2-minute deploy check, so a fresh service takes 2–4 minutes: give the call that long, or pass `--no-verify` to return as soon as it serves.
 7. **Destructive commands need `--yes` when there is no terminal.** They refuse with exit 1 and say so; nothing runs half way.
 8. **Script with `-o json`.** Errors are one object on stderr (`{"ok": false, "error", "code", "status"}`). Never scrape ids out of prose.
-9. A command that prints success and did something else is a kuso bug. Report it; don't work around it with `kubectl`.
+9. **Your changes are an undoable session.** Run by Claude Code, Cursor or Codex, the CLI labels each change with this conversation (`claude-code:<repo>.<id>`), so `kuso session list` shows them and `kuso session undo` takes them back. Set `KUSO_SESSION=<agent>:<task>` to name it yourself.
+10. A command that prints success and did something else is a kuso bug. Report it; don't work around it with `kubectl`.
 
 ## Argument shapes that differ
 
@@ -123,7 +124,7 @@ Frequent causes: the app ignores `$PORT`; a build step needs a secret (secrets e
 
 - Put schema changes in a release hook (`service set --release-cmd`), not in the entrypoint or the build.
 - Subscribe each service only to the addons and shared secrets it needs; a public frontend usually needs none.
-- Give an agent a scoped token: `kuso token create --name agent --access read`, or `--access deploy --project <p>`.
+- Give an agent its own token: `kuso setup agent --project <p>` (changes outside production). To read production data, `kuso setup agent --project <p> --env production --access read`: `kuso db sql` in a read-only transaction and plain variable values, no secrets, no changes.
 - Take a backup before anything destructive, and check `kuso backup health`.
 - Don't leave `public-tcp` on: it is an internet port guarded only by the database password.
 - Prefer a named environment over testing in production.

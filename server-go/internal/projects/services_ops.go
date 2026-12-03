@@ -1691,10 +1691,52 @@ func copyLabelsWithService(in map[string]string, project, service string) map[st
 func (s *Service) DeleteService(ctx context.Context, project, service string) error {
 	mu := s.lockService(project, service)
 	defer mu.Unlock()
-	if svc, err := s.GetService(ctx, project, service); err == nil && svc.Annotations[annRenamedFrom] != "" && beingRenamed(svc) {
+	svc, err := s.GetService(ctx, project, service)
+	if err != nil {
+		return err
+	}
+	if svc.Annotations[annRenamedFrom] != "" && beingRenamed(svc) {
 		return fmt.Errorf("%w: %s is being renamed to %s right now", ErrConflict, svc.Annotations[annRenamedFrom], service)
 	}
-	return s.deleteServiceWith(ctx, project, service, serviceDelete{})
+	copies, err := s.EnvGroupCopies(ctx, project, service)
+	if err != nil {
+		return err
+	}
+	// An env group's copy runs with the service's secrets and data; left
+	// behind it kept serving after the service was gone.
+	var errs []error
+	for i := range copies {
+		short := strings.TrimPrefix(copies[i].Name, project+"-")
+		if err := s.DeleteService(ctx, project, short); err != nil && !apierrors.IsNotFound(err) && !errors.Is(err, ErrNotFound) {
+			errs = append(errs, fmt.Errorf("delete copy %s: %w", short, err))
+		}
+	}
+	err = s.deleteServiceWith(ctx, project, service, serviceDelete{})
+	if len(errs) == 0 {
+		return err
+	}
+	return errors.Join(append(errs, err)...)
+}
+
+// EnvGroupCopies lists, from the apiserver, the services env groups made
+// as copies of service.
+func (s *Service) EnvGroupCopies(ctx context.Context, project, service string) ([]kube.KusoService, error) {
+	ns, err := s.namespaceFor(ctx, project)
+	if err != nil {
+		return nil, err
+	}
+	all, err := s.Kube.ListKusoServicesLive(ctx, ns, map[string]string{labelProject: project})
+	if err != nil {
+		return nil, fmt.Errorf("list env group copies: %w", err)
+	}
+	fqn := serviceCRName(project, service)
+	var out []kube.KusoService
+	for i := range all {
+		if kube.IsEnvGroupCopyOf(&all[i], project, fqn) {
+			out = append(out, all[i])
+		}
+	}
+	return out, nil
 }
 
 // serviceDelete tunes deleteServiceWith for a rename, which keeps the build

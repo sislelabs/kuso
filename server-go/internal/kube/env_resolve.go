@@ -118,6 +118,14 @@ func (c *Client) ServiceEnvTarget(ctx context.Context, ns, project, service, env
 // AnnEnvGroupSource names the service an env group's copy was made from.
 const AnnEnvGroupSource = "kuso.sislelabs.com/env-group-source-service"
 
+// IsEnvGroupCopyOf reports whether svc is a copy an env group made of the
+// service sourceFQN of project.
+func IsEnvGroupCopyOf(svc *KusoService, project, sourceFQN string) bool {
+	g := svc.Labels[LabelEnv]
+	return svc.Name != sourceFQN && svc.Labels[LabelProject] == project && g != "" && g != "production" &&
+		svc.Annotations[AnnEnvGroupSource] == sourceFQN
+}
+
 // EnvShownAs is the short service and env name e is shown under, as
 // `kuso status` labels it: an env group's copy "web-staging" runs a
 // "production" env CR, and is staging of web.

@@ -127,6 +127,10 @@ func TestCallerProjectRoleCapsToScope(t *testing.T) {
 	}
 	for _, p := range []Permission{PermSecretsRead, PermSecretsWrite, PermShellExec, PermSQLRead, PermProjectWrite, PermAddonsWrite} {
 		for _, a := range []Access{AccessRead, AccessDeploy} {
+			// A read token of an admin runs its read-only SQL.
+			if a == AccessRead && p == PermSQLRead {
+				continue
+			}
 			if CallerHasProjectPerm(scoped(a), admin, "a", p) {
 				t.Errorf("%s token of an admin holds %s", a, p)
 			}
@@ -152,7 +156,7 @@ func TestScopeFollowsTheMatchedRoute(t *testing.T) {
 		r.Use(iss.Middleware())
 		r.Get("/api/projects/{project}", ok)
 		r.Delete("/api/projects/{project}", ok)
-		r.Get("/api/projects/{project}/services/{service}/env", ok)
+		r.Get("/api/projects/{project}/services/{service}/files", ok)
 		r.Get("/api/projects/{project}/future", ok)
 	})
 	for _, c := range []struct {
@@ -167,8 +171,8 @@ func TestScopeFollowsTheMatchedRoute(t *testing.T) {
 		{"GET", "/api/projects/%2e%2e", 403},
 		{"GET", "/api/projects/a/", 404},
 		{"GET", "/api/projects//a", 404},
-		{"GET", "/api/projects/a/services/s/env", 403},
-		{"GET", "/api/projects/a/services/s/%65nv", 404},
+		{"GET", "/api/projects/a/services/s/files", 403},
+		{"GET", "/api/projects/a/services/s/%66iles", 404},
 		{"GET", "/api/projects/a/future", 403},
 		{"POST", "/api/projects/a", 405},
 	} {

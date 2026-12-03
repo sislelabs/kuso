@@ -60,7 +60,6 @@ var editorTargets = func() map[string]func(g *ProductionGate, r *http.Request) e
 		"POST " + svc + "/deploy-hook", "DELETE " + svc + "/deploy-hook",
 		"PUT " + svc + "/subscribed-addons", "PUT " + svc + "/shared-env-keys",
 		"PUT " + svc + "/vulns/policy", "POST " + svc + "/vulns/ignores", "DELETE " + svc + "/vulns/ignores/{id}",
-		"DELETE " + svc + "/crons/{name}", "POST " + svc + "/crons/{name}/sync",
 	} {
 		out[r] = (*ProductionGate).service
 	}

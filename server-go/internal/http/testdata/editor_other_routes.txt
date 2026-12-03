@@ -1,5 +1,6 @@
 DELETE /api/projects/{project}/addons/{addon}
 DELETE /api/projects/{project}/addons/{addon}/vulns/ignores/{id}
+DELETE /api/projects/{project}/crons/{name}
 DELETE /api/projects/{project}/env-groups/{name}
 DELETE /api/projects/{project}/envs/{env}
 DELETE /api/projects/{project}/runs/{run}
@@ -19,6 +20,7 @@ DELETE /api/projects/{project}/services/{service}/secrets/{key}
 DELETE /api/projects/{project}/services/{service}/vulns/ignores/{id}
 DELETE /api/projects/{project}/trash/{id}
 PATCH /api/projects/{project}/addons/{addon}
+PATCH /api/projects/{project}/crons/{name}
 PATCH /api/projects/{project}/env-groups/{name}/services/{service}/branch
 PATCH /api/projects/{project}/services/{service}/envs/{env}/overrides
 POST /api/projects/{project}/addons/{addon}/backups/drill

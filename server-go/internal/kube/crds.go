@@ -159,6 +159,11 @@ func (c *Client) ListKusoAddonsLive(ctx context.Context, namespace string, label
 	return listLive[KusoAddon](ctx, c, GVRAddons, namespace, labels)
 }
 
+// ListKusoServicesLive is ListKusoServicesByLabels from the apiserver.
+func (c *Client) ListKusoServicesLive(ctx context.Context, namespace string, labels map[string]string) ([]KusoService, error) {
+	return listLive[KusoService](ctx, c, GVRServices, namespace, labels)
+}
+
 // ListKusoEnvironmentsLive is ListKusoEnvironmentsByLabels from the
 // apiserver: for a walk that must not miss an env created a moment ago.
 func (c *Client) ListKusoEnvironmentsLive(ctx context.Context, namespace string, labels map[string]string) ([]KusoEnvironment, error) {

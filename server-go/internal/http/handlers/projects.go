@@ -2185,7 +2185,12 @@ func (h *ProjectsHandler) GetEnv(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	masked := false
-	if !canReadSecrets {
+	switch {
+	case canReadSecrets:
+	case !envConfined(ctx, project) && readTokenOfSecretReader(ctx, h.DB, project):
+		out = maskSecretValues(out)
+		masked = true
+	default:
 		out = maskEnvValues(out)
 		masked = true
 	}

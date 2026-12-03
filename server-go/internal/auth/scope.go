@@ -343,6 +343,9 @@ func CallerProjectRole(c *Claims, t db.GroupTenancy, project string) db.ProjectR
 // token needs the editor role to deploy, but none of its config or
 // secret permissions.
 func CallerHasProjectPerm(c *Claims, t db.GroupTenancy, project string, want Permission) bool {
+	if want == PermSQLRead && ReadTokenOwnerHas(c, t, project, want) {
+		return true
+	}
 	if !HasProjectPerm(CallerProjectRole(c, t, project), want) {
 		return false
 	}
@@ -354,6 +357,20 @@ func CallerHasProjectPerm(c *Claims, t db.GroupTenancy, project string, want Per
 		return true
 	}
 	return false
+}
+
+// ReadTokenOwnerHas reports whether the caller holds a read-access token
+// whose owner has want on project, within the token's other limits. A read
+// token runs SQL as its owner may: the server runs it in a read-only
+// transaction.
+func ReadTokenOwnerHas(c *Claims, t db.GroupTenancy, project string, want Permission) bool {
+	if c == nil || c.Scope == nil || c.Scope.Access != AccessRead {
+		return false
+	}
+	owner, scope := *c, *c.Scope
+	scope.Access = AccessFull
+	owner.Scope = &scope
+	return HasProjectPerm(CallerProjectRole(&owner, t, project), want)
 }
 
 // CallerIsInstanceAdmin reports whether the caller may use the instance
