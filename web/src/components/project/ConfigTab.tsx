@@ -150,7 +150,7 @@ export function ConfigTab({ project }: { project: string }) {
             size="sm"
             onClick={onDryRun}
             disabled={loading || busy || !!loadError || !canWrite}
-            title={canWrite ? undefined : NO_WRITE}
+            title={canWrite ? undefined : (gate ?? NO_WRITE)}
           >
             <Play className="h-4 w-4" />
             Dry run
@@ -160,7 +160,7 @@ export function ConfigTab({ project }: { project: string }) {
             size="sm"
             onClick={() => void onReview()}
             disabled={loading || busy || !!loadError || !canWrite}
-            title={canWrite ? undefined : NO_WRITE}
+            title={canWrite ? undefined : (gate ?? NO_WRITE)}
           >
             <Rocket className="h-4 w-4" />
             Review and apply…
