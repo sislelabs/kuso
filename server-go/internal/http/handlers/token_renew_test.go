@@ -81,8 +81,11 @@ func TestRenewSelfToken(t *testing.T) {
 	if !works(next.Token) || !works(old.Token) {
 		t.Fatal("both tokens must work during the overlap")
 	}
-	if rr, _ := renew(old.Token); rr.Code != http.StatusConflict {
-		t.Errorf("second renew of the old token: %d %s, want 409", rr.Code, rr.Body)
+	// C9-3: a client that lost the answer asks again with the old token
+	// and gets the same new one, not a 409 that strands it after the
+	// overlap.
+	if rr, again := renew(old.Token); rr.Code != http.StatusOK || again != next {
+		t.Errorf("second renew of the old token: %d %s, want the same token %+v", rr.Code, rr.Body, next)
 	}
 
 	revoked := mint(`{"name":"gone","access":"read"}`)
@@ -119,5 +122,8 @@ func TestRenewSelfToken(t *testing.T) {
 	}
 	if works(third.Token) || works(next.Token) {
 		t.Error("revoking the renewed token must also stop the one it replaced")
+	}
+	if rr, _ := renew(next.Token); rr.Code != http.StatusUnauthorized {
+		t.Errorf("renew of a token whose successor was revoked: %d %s, want 401", rr.Code, rr.Body)
 	}
 }

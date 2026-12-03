@@ -267,7 +267,8 @@ func (i *Issuer) verificationKeys(t *jwt.Token) (any, error) {
 // for OAuth callback, "token" for long-lived API tokens issued through
 // the /api/tokens endpoint.
 func (i *Issuer) Sign(c Claims) (string, error) {
-	return i.signWith(c, time.Now().Add(i.ttl), false)
+	now := time.Now()
+	return i.signWith(c, now, now.Add(i.ttl), false)
 }
 
 // SignWithExpiry issues a JWT with a caller-provided expiry. Pass
@@ -276,11 +277,16 @@ func (i *Issuer) Sign(c Claims) (string, error) {
 // claims without exp; we use it deliberately for long-lived API
 // tokens.
 func (i *Issuer) SignWithExpiry(c Claims, expiresAt time.Time) (string, error) {
-	return i.signWith(c, expiresAt, expiresAt.IsZero())
+	return i.signWith(c, time.Now(), expiresAt, expiresAt.IsZero())
 }
 
-func (i *Issuer) signWith(c Claims, expiresAt time.Time, omitExp bool) (string, error) {
-	now := time.Now()
+// SignIssuedAt issues a JWT with given issue and expiry times. The same
+// claims and times (to the second) sign to the same token.
+func (i *Issuer) SignIssuedAt(c Claims, issuedAt, expiresAt time.Time) (string, error) {
+	return i.signWith(c, issuedAt, expiresAt, false)
+}
+
+func (i *Issuer) signWith(c Claims, now, expiresAt time.Time, omitExp bool) (string, error) {
 	c.IssuedAt = jwt.NewNumericDate(now)
 	if omitExp {
 		c.ExpiresAt = nil
@@ -359,7 +365,8 @@ func (i *Issuer) SignWSTicket(c Claims, path string) (string, error) {
 		Scope: c.Scope, ParentID: c.ID,
 	}
 	t.Audience = jwt.ClaimStrings{wsTicketAudPrefix + path}
-	return i.signWith(t, time.Now().Add(WSTicketTTL), false)
+	now := time.Now()
+	return i.signWith(t, now, now.Add(WSTicketTTL), false)
 }
 
 // WSTicketPath returns the /ws/ path a ticket opens, and false for any
