@@ -248,7 +248,11 @@ func (m *mover) move(ctx context.Context) error {
 	case KindEnvironment:
 		return m.environment(ctx)
 	case KindAddon:
-		return m.stop(ctx, kube.GVRAddons, KindAddon, addons.CRName(it.Project, it.Name), "stopped")
+		fqn := addons.CRName(it.Project, it.Name)
+		if err := m.stop(ctx, kube.GVRAddons, KindAddon, fqn, "stopped"); err != nil {
+			return err
+		}
+		return m.s.mounts(ctx, it.Project, fqn, true)
 	case KindProject:
 		return m.project(ctx)
 	case KindEnvGroup:
@@ -525,6 +529,9 @@ func (s *Service) undo(ctx context.Context, it *db.TrashItem, changes []db.Trash
 			err = s.unmark(ctx, kube.GVREnvironments, it.Namespace, c.Name, it.ID, map[string]any{"stopped": c.Was})
 		case KindAddon:
 			err = s.unmark(ctx, kube.GVRAddons, it.Namespace, c.Name, it.ID, map[string]any{"stopped": c.Was})
+			if err == nil {
+				err = s.mounts(ctx, it.Project, c.Name, false)
+			}
 		case kindCron:
 			err = s.unmark(ctx, kube.GVRCrons, it.Namespace, c.Name, it.ID, map[string]any{"suspend": c.Was})
 		}
@@ -533,6 +540,26 @@ func (s *Service) undo(ctx context.Context, it *db.TrashItem, changes []db.Trash
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// mounts unmounts an addon going into the bin from its services' envs, or
+// mounts one coming out back where it was. The envs are rewritten in the
+// background when that outlasts the request, so ErrEnvRefresh is no failure.
+func (s *Service) mounts(ctx context.Context, project, fqn string, detach bool) error {
+	if s.Addons == nil {
+		return nil
+	}
+	var err error
+	if detach {
+		err = s.Addons.DetachBinned(ctx, project, fqn)
+	} else {
+		err = s.Addons.RemountRestored(ctx, project, fqn)
+	}
+	if errors.Is(err, addons.ErrEnvRefresh) {
+		s.logger().Warn("trash: addon mounts still being updated", "project", project, "addon", fqn, "err", err)
+		return nil
+	}
+	return err
 }
 
 func (s *Service) unmark(ctx context.Context, gvr schema.GroupVersionResource, ns, name, id string, spec map[string]any) error {

@@ -388,6 +388,11 @@ func (w *waiter) runStep(ctx context.Context) (string, bool, error) {
 	}
 	out := raw.result()
 	w.last = "run " + out.Name + " is " + out.Phase
+	if out.Message != "" && out.Phase == "pending" {
+		// Why its command hasn't started: an addon it waits for, a Secret
+		// it can't mount, no node to run on.
+		w.last += ", not started:\n" + wrapUntrusted(clip(out.Message, 1000)) + "\n"
+	}
 	switch out.Phase {
 	case "succeeded", "failed", "cancelled":
 		text := strings.ToUpper(out.Phase) + ": run " + out.Name

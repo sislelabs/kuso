@@ -82,6 +82,11 @@ func TestWait(t *testing.T) {
 	if text, _, _ := callText(t, sess, "wait", map[string]any{"project": "shop", "run": "r"}); !strings.Contains(text, "FAILED: run r, exit code 7") {
 		t.Errorf("run: %s", text)
 	}
+	// A run held by its addon wait says what it waits for.
+	sess, _ = fullSession(t, true, reply(`{"metadata":{"name":"r","annotations":{"kuso.sislelabs.com/run-phase":"pending","kuso.sislelabs.com/run-message":"waiting for postgres host shop-db:5432 (addon db is in the recycle bin)"}}}`))
+	if text, _, _ := callText(t, sess, "wait", map[string]any{"project": "shop", "run": "r", "timeoutSeconds": 1}); !strings.Contains(text, "STILL WAITING: run r is pending, not started") || !strings.Contains(text, "addon db is in the recycle bin") {
+		t.Errorf("pending run: %s", text)
+	}
 }
 
 func TestUndo(t *testing.T) {
