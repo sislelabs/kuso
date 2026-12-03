@@ -24,6 +24,9 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/runtime"
 
 	"kuso/server/internal/kube"
 	"kuso/server/internal/notify"
@@ -37,13 +40,15 @@ type Guard struct {
 	Namespace string
 	Emit      func(notify.Event)
 	Logger    *slog.Logger
-	// Settle is how long after a Secret event its namespace is swept.
+	// Settle is how long after a Secret event the services mounting it are
+	// swept.
 	Settle time.Duration
 	// Interval is the full sweep period.
 	Interval time.Duration
 
-	mu       sync.Mutex
-	pending  map[string]bool
+	mu sync.Mutex
+	// pending is namespace → changed Secret names.
+	pending  map[string]map[string]bool
 	kick     chan struct{}
 	reported map[string]bool
 }
@@ -55,8 +60,9 @@ func (g *Guard) logger() *slog.Logger {
 	return slog.Default()
 }
 
-// Run sweeps every project namespace now and every Interval, and a namespace
-// Settle after a managed Secret in it changed. Returns when ctx ends.
+// Run sweeps every project namespace now and every Interval, and the
+// services mounting a managed Secret Settle after it changed. Returns when
+// ctx ends.
 func (g *Guard) Run(ctx context.Context) {
 	if g.Interval <= 0 {
 		g.Interval = 5 * time.Minute
@@ -65,7 +71,7 @@ func (g *Guard) Run(ctx context.Context) {
 		g.Settle = 10 * time.Second
 	}
 	g.mu.Lock()
-	g.pending, g.kick = map[string]bool{}, make(chan struct{}, 1)
+	g.pending, g.kick = map[string]map[string]bool{}, make(chan struct{}, 1)
 	g.mu.Unlock()
 	stop, err := g.Kube.Cache.OnSecretChange(g.noteSecret)
 	if err != nil {
@@ -88,15 +94,11 @@ func (g *Guard) Run(ctx context.Context) {
 			case <-time.After(g.Settle):
 			}
 			g.mu.Lock()
-			nss := make([]string, 0, len(g.pending))
-			for ns := range g.pending {
-				nss = append(nss, ns)
-			}
-			g.pending = map[string]bool{}
+			pending := g.pending
+			g.pending = map[string]map[string]bool{}
 			g.mu.Unlock()
-			sort.Strings(nss)
-			for _, ns := range nss {
-				if err := g.SweepNamespace(ctx, ns); err != nil {
+			for _, ns := range slices.Sorted(maps.Keys(pending)) {
+				if err := g.SweepChanged(ctx, ns, pending[ns]); err != nil {
 					g.logger().Warn("secretguard: sweep", "namespace", ns, "err", err)
 				}
 			}
@@ -113,7 +115,10 @@ func (g *Guard) noteSecret(ns, name string) {
 	if g.pending == nil {
 		return
 	}
-	g.pending[ns] = true
+	if g.pending[ns] == nil {
+		g.pending[ns] = map[string]bool{}
+	}
+	g.pending[ns][name] = true
 	select {
 	case g.kick <- struct{}{}:
 	default:
@@ -142,29 +147,86 @@ func (g *Guard) SweepAll(ctx context.Context) {
 type serviceKey struct{ project, service string }
 
 // SweepNamespace records what each mounted managed Secret holds, restores
-// one that is gone, and forgets copies of Secrets no env mounts.
+// one that is gone, and forgets copies of Secrets no env mounts. It reads
+// the envs and services live: it is the backstop for what the informer
+// missed.
 func (g *Guard) SweepNamespace(ctx context.Context, ns string) error {
 	envs, err := g.Kube.ListKusoEnvironmentsLive(ctx, ns, nil)
 	if err != nil {
 		return fmt.Errorf("list environments: %w", err)
 	}
-	mounted := map[serviceKey]map[string]bool{}
-	for i := range envs {
-		e := &envs[i]
-		project, short := e.Labels[kube.LabelProject], e.Labels[kube.LabelService]
-		if project == "" || short == "" || e.DeletionTimestamp != nil {
-			continue
+	return g.sweep(ctx, ns, mountedSecrets(envs), false)
+}
+
+// SweepChanged sweeps only the services whose envs mount one of names, read
+// from the informer cache. A Secret change must not cost a walk of every
+// service in the namespace.
+func (g *Guard) SweepChanged(ctx context.Context, ns string, names map[string]bool) error {
+	mounted, ok := g.cachedMounts(ns)
+	if !ok {
+		envs, err := g.Kube.ListKusoEnvironmentsLive(ctx, ns, nil)
+		if err != nil {
+			return fmt.Errorf("list environments: %w", err)
 		}
-		key := serviceKey{project, short}
-		if mounted[key] == nil {
-			mounted[key] = map[string]bool{}
-		}
-		for _, n := range e.Spec.EnvFromSecrets {
-			if n == kube.ServiceSecretName(project, short) || n == kube.EnvScopeSecretName(project, short, e.Labels[kube.LabelEnv]) {
-				mounted[key][n] = true
-			}
+		mounted = mountedSecrets(envs)
+	}
+	for k, set := range mounted {
+		if !hasAny(set, names) {
+			delete(mounted, k)
 		}
 	}
+	return g.sweep(ctx, ns, mounted, true)
+}
+
+func hasAny(set, names map[string]bool) bool {
+	for n := range names {
+		if set[n] {
+			return true
+		}
+	}
+	return false
+}
+
+// cachedMounts is mountedSecrets over the informer's envs, read in place:
+// decoding 1,500 envs to look at two fields allocated 30 MB.
+func (g *Guard) cachedMounts(ns string) (map[serviceKey]map[string]bool, bool) {
+	items, ok := g.Kube.Cache.ListFromCacheShared(kube.GVREnvironments, ns, labels.Everything())
+	if !ok {
+		return nil, false
+	}
+	mounted := map[serviceKey]map[string]bool{}
+	for _, u := range items {
+		from, _, _ := unstructured.NestedStringSlice(u.Object, "spec", "envFromSecrets")
+		addMounts(mounted, u.GetLabels(), u.GetDeletionTimestamp() != nil, from)
+	}
+	return mounted, true
+}
+
+func mountedSecrets(envs []kube.KusoEnvironment) map[serviceKey]map[string]bool {
+	mounted := map[serviceKey]map[string]bool{}
+	for i := range envs {
+		addMounts(mounted, envs[i].Labels, envs[i].DeletionTimestamp != nil, envs[i].Spec.EnvFromSecrets)
+	}
+	return mounted
+}
+
+func addMounts(mounted map[serviceKey]map[string]bool, lbls map[string]string, deleting bool, from []string) {
+	project, short := lbls[kube.LabelProject], lbls[kube.LabelService]
+	if project == "" || short == "" || deleting {
+		return
+	}
+	key := serviceKey{project, short}
+	if mounted[key] == nil {
+		mounted[key] = map[string]bool{}
+	}
+	for _, n := range from {
+		if n == kube.ServiceSecretName(project, short) || n == kube.EnvScopeSecretName(project, short, lbls[kube.LabelEnv]) {
+			mounted[key][n] = true
+		}
+	}
+}
+
+func (g *Guard) sweep(ctx context.Context, ns string, mounted map[serviceKey]map[string]bool, cached bool) error {
 	keys := make([]serviceKey, 0, len(mounted))
 	for k := range mounted {
 		keys = append(keys, k)
@@ -174,13 +236,38 @@ func (g *Guard) SweepNamespace(ctx context.Context, ns string) error {
 	})
 	var errs []error
 	for _, k := range keys {
-		errs = append(errs, g.sweepService(ctx, ns, k, mounted[k]))
+		errs = append(errs, g.sweepService(ctx, ns, k, mounted[k], cached))
 	}
 	return errors.Join(errs...)
 }
 
-func (g *Guard) sweepService(ctx context.Context, ns string, k serviceKey, mounted map[string]bool) error {
-	svc, err := g.Kube.GetKusoService(ctx, ns, k.project+"-"+k.service)
+func (g *Guard) getService(ctx context.Context, ns, name string, cached bool) (*kube.KusoService, error) {
+	if cached {
+		if u, found, ok := g.Kube.Cache.GetCR(kube.GVRServices, ns, name); ok {
+			if !found {
+				return nil, apierrors.NewNotFound(kube.GVRServices.GroupResource(), name)
+			}
+			var svc kube.KusoService
+			if err := runtime.DefaultUnstructuredConverter.FromUnstructured(u.Object, &svc); err != nil {
+				return nil, fmt.Errorf("decode cached service %s: %w", name, err)
+			}
+			return &svc, nil
+		}
+	}
+	return g.Kube.GetKusoService(ctx, ns, name)
+}
+
+// getSecret is GetOwnedSecret, answered NotFound without a call when the
+// synced informer has no such Secret.
+func (g *Guard) getSecret(ctx context.Context, ns, project, name string) (*corev1.Secret, error) {
+	if exists, ok := g.Kube.Cache.SecretExists(ns, name); ok && !exists {
+		return nil, apierrors.NewNotFound(corev1.Resource("secrets"), name)
+	}
+	return g.Kube.GetOwnedSecret(ctx, ns, project, name)
+}
+
+func (g *Guard) sweepService(ctx context.Context, ns string, k serviceKey, mounted map[string]bool, cached bool) error {
+	svc, err := g.getService(ctx, ns, k.project+"-"+k.service, cached)
 	if apierrors.IsNotFound(err) {
 		return nil
 	}
@@ -190,9 +277,11 @@ func (g *Guard) sweepService(ctx context.Context, ns string, k serviceKey, mount
 	if svc.DeletionTimestamp != nil || !kube.ServiceOwnedBy(svc, k.project) {
 		return nil
 	}
-	hist, err := g.Kube.LoadConfigHistory(ctx, ns, k.project, k.service)
-	if err != nil {
-		return err
+	hist := kube.EmptyConfigHistory()
+	if exists, ok := g.Kube.Cache.SecretExists(ns, kube.ConfigHistorySecretName(k.project, k.service)); !ok || exists {
+		if hist, err = g.Kube.LoadConfigHistory(ctx, ns, k.project, k.service); err != nil {
+			return err
+		}
 	}
 	var errs []error
 	for _, name := range hist.LiveSecretNames() {
@@ -206,7 +295,7 @@ func (g *Guard) sweepService(ctx context.Context, ns string, k serviceKey, mount
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		sec, err := g.Kube.GetOwnedSecret(ctx, ns, k.project, name)
+		sec, err := g.getSecret(ctx, ns, k.project, name)
 		switch {
 		case err == nil:
 			g.clearReported(ns, name)

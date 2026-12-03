@@ -243,6 +243,9 @@ func decodeConfigHistory(data map[string][]byte) *ConfigHistory {
 	return h
 }
 
+// EmptyConfigHistory is the history of a service nothing was stored for.
+func EmptyConfigHistory() *ConfigHistory { return decodeConfigHistory(nil) }
+
 // LoadConfigHistory reads what is stored for a service; empty when nothing is.
 func (c *Client) LoadConfigHistory(ctx context.Context, ns, project, service string) (*ConfigHistory, error) {
 	sec, err := c.GetOwnedSecret(ctx, ns, project, ConfigHistorySecretName(project, service))
