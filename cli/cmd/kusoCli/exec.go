@@ -32,9 +32,10 @@ The command is run as given, with no shell; use 'sh -c' for pipes and
 variables. Its processes get no signal when you interrupt kuso.
 
 Like 'kuso shell' it goes through the kuso server, needs the admin role on
-the project and is audit-logged. API tokens limited to projects, environments
-or an access level are refused. For a one-off task in a fresh pod use
-'kuso run'.`,
+the project and is audit-logged. An API token needs full access to the
+project; one limited to environments works only with --env naming one of
+them, and not where that environment uses a production addon (as with
+'kuso run'). For a one-off task in a fresh pod use 'kuso run'.`,
 	Example: `  kuso exec shop web -- ls -la /app
   kuso exec shop web --env staging -- sh -c 'env | sort'
   kuso exec shop web -i -- sh -c 'cat > /tmp/in.csv' < in.csv`,

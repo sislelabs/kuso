@@ -131,6 +131,50 @@ var globalRoutes = []string{
 	"POST /mcp",
 }
 
+// unscopedRoutes name a project or open a WebSocket and are closed to every
+// limited token on purpose. TestScopedTokenRoutes only proves an unlisted
+// route refuses scoped tokens, which is how kuso exec stayed closed to them
+// by accident; TestProjectRoutesClassified makes each one a decision.
+var unscopedRoutes = map[string]string{
+	// The addon's own web UI, proxied for a browser session.
+	"/api/projects/{project}/addons/{addon}/webui":   "browser",
+	"/api/projects/{project}/addons/{addon}/webui/*": "browser",
+	// Who may use the project: a token never grants access.
+	"/api/projects/{project}/grants":           "grants",
+	"/api/projects/{project}/grants/{grantId}": "grants",
+	// Instance-wide backup settings.
+	"/api/admin/backup-settings/projects/{project}":        "instance",
+	"/api/admin/backup-settings/projects/{project}/policy": "instance",
+	// The person's own view.
+	"/api/me/project-prefs/{project}": "person",
+}
+
+// TestProjectRoutesClassified: a route that names a project, and every
+// WebSocket, is in the scope table, public, or in unscopedRoutes.
+func TestProjectRoutesClassified(t *testing.T) {
+	r, _ := fullRouter(t)
+	table := auth.ScopedRoutes()
+	seen := map[string]bool{}
+	for _, rt := range walkRoutes(t, r) {
+		key := rt.String()
+		if !strings.Contains(rt.pattern, "{project}") && !strings.HasPrefix(rt.pattern, "/ws/") {
+			continue
+		}
+		if _, ok := unscopedRoutes[rt.pattern]; ok {
+			seen[rt.pattern] = true
+			continue
+		}
+		if _, ok := table[key]; !ok && !slices.Contains(publicRoutes, key) {
+			t.Errorf("%s is in no scope table: classify it in auth.scopedRoutes and envRoutes, or add it to unscopedRoutes", key)
+		}
+	}
+	for p := range unscopedRoutes {
+		if !seen[p] {
+			t.Errorf("unscopedRoutes lists %s, which the router doesn't mount", p)
+		}
+	}
+}
+
 // fullRouter mounts every conditional handler. The dependencies are zero
 // values, so only requests refused before a handler may be served.
 func fullRouter(t *testing.T) (chi.Router, *auth.Issuer) {
