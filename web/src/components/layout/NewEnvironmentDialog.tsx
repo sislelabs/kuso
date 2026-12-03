@@ -26,6 +26,7 @@ import { envGroupServiceHost, useInstanceDomain } from "@/lib/default-host";
 import { ServiceEnvironmentForm } from "./ServiceEnvironmentForm";
 import { useFieldErrors } from "@/lib/use-field-errors";
 import { FieldError } from "@/components/ui/field-error";
+import { webHint } from "@/lib/cliHint";
 
 interface Props {
   project: string;
@@ -181,7 +182,7 @@ export function NewEnvironmentDialog({ project, open, onClose, onCreated }: Prop
             <ul className="space-y-1 rounded-md border border-[var(--warning)]/40 bg-[var(--warning-subtle)] p-3 text-xs text-[var(--text-primary)]">
               {(warned.warnings ?? []).map((w) => (
                 <li key={w} className="[overflow-wrap:anywhere]">
-                  {w}
+                  {webHint(w, warned.name)}
                   {warnedService(w, services.map((s) => serviceShortName(project, s.metadata.name)), warned.name) && (
                     <>
                       {" "}
