@@ -65,6 +65,9 @@ type PullRequestEvent struct {
 	// branchSlug is set when the event stands for a push to a branch env's
 	// branch (deployBranchEnvs); Number is then 0.
 	branchSlug string
+	// shaOnBranch makes the build check that HeadSHA is on HeadRef: the
+	// payload that named it came through the deploy hook, not the App.
+	shaOnBranch bool
 }
 
 // Actions the preview path acts on. Hosts map their own names onto these.

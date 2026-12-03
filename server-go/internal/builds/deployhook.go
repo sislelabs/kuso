@@ -23,6 +23,11 @@ import (
 
 const deployHookTokenKey = "TOKEN"
 
+// deployHookWebhookSecretKey holds the signing secret a git host's webhook
+// is set up with. It is not part of the URL, so a delivery signed with it
+// proves it came from the host, not from someone who only has the URL.
+const deployHookWebhookSecretKey = "WEBHOOK_SECRET"
+
 // DeployHookSecretName is the per-service Secret holding the hook token.
 func DeployHookSecretName(project, service string) string {
 	return project + "-" + service + "-deploy-hook"
@@ -36,6 +41,16 @@ func (s *Service) DeployHookToken(ctx context.Context, project, service string) 
 		return "", err
 	}
 	return string(sec.Data[deployHookTokenKey]), nil
+}
+
+// DeployHookWebhookSecret returns the hook's webhook signing secret, ""
+// when the hook is off or was made before it had one.
+func (s *Service) DeployHookWebhookSecret(ctx context.Context, project, service string) (string, error) {
+	sec, err := s.deployHookSecret(ctx, project, service)
+	if sec == nil || err != nil {
+		return "", err
+	}
+	return string(sec.Data[deployHookWebhookSecretKey]), nil
 }
 
 // deployHookSecret is the service's hook Secret, nil when it has none. The
@@ -57,8 +72,9 @@ func (s *Service) deployHookSecret(ctx context.Context, project, service string)
 }
 
 // EnsureDeployHook enables the hook and returns its token. An existing
-// token is kept unless rotate is set, so the URL already pasted into a
-// repo keeps working.
+// token and webhook secret are kept unless rotate is set, so the URL
+// already pasted into a repo keeps working; a hook made before webhook
+// secrets gets one.
 func (s *Service) EnsureDeployHook(ctx context.Context, project, service string, rotate bool) (string, error) {
 	ns := s.nsFor(ctx, project)
 	if _, err := s.Kube.GetOwnedService(ctx, ns, project, project+"-"+service); err != nil {
@@ -68,15 +84,22 @@ func (s *Service) EnsureDeployHook(ctx context.Context, project, service string,
 		return "", fmt.Errorf("get service: %w", err)
 	}
 	if !rotate {
-		if tok, err := s.DeployHookToken(ctx, project, service); err != nil || tok != "" {
-			return tok, err
+		cur, err := s.deployHookSecret(ctx, project, service)
+		if err != nil {
+			return "", err
+		}
+		if cur != nil && len(cur.Data[deployHookTokenKey]) > 0 {
+			return string(cur.Data[deployHookTokenKey]), s.addWebhookSecret(ctx, cur)
 		}
 	}
-	raw := make([]byte, 32)
-	if _, err := rand.Read(raw); err != nil {
+	tok, err := randomHex()
+	if err != nil {
 		return "", fmt.Errorf("generate deploy hook token: %w", err)
 	}
-	tok := hex.EncodeToString(raw)
+	webhookSecret, err := randomHex()
+	if err != nil {
+		return "", fmt.Errorf("generate deploy hook webhook secret: %w", err)
+	}
 	sec := &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      DeployHookSecretName(project, service),
@@ -89,7 +112,7 @@ func (s *Service) EnsureDeployHook(ctx context.Context, project, service string,
 			},
 		},
 		Type: corev1.SecretTypeOpaque,
-		Data: map[string][]byte{deployHookTokenKey: []byte(tok)},
+		Data: map[string][]byte{deployHookTokenKey: []byte(tok), deployHookWebhookSecretKey: []byte(webhookSecret)},
 	}
 	secrets := s.Kube.Clientset.CoreV1().Secrets(ns)
 	if _, err := secrets.Create(ctx, sec, metav1.CreateOptions{}); apierrors.IsAlreadyExists(err) {
@@ -102,7 +125,7 @@ func (s *Service) EnsureDeployHook(ctx context.Context, project, service string,
 		}
 		if !rotate {
 			// Another enable won the race; its caller already has that URL.
-			return string(cur.Data[deployHookTokenKey]), nil
+			return string(cur.Data[deployHookTokenKey]), s.addWebhookSecret(ctx, cur)
 		}
 		sec.ResourceVersion = cur.ResourceVersion
 		if _, err := secrets.Update(ctx, sec, metav1.UpdateOptions{}); err != nil {
@@ -112,6 +135,34 @@ func (s *Service) EnsureDeployHook(ctx context.Context, project, service string,
 		return "", fmt.Errorf("create deploy hook: %w", err)
 	}
 	return tok, nil
+}
+
+// addWebhookSecret gives a hook Secret made before webhook secrets one.
+func (s *Service) addWebhookSecret(ctx context.Context, sec *corev1.Secret) error {
+	if len(sec.Data[deployHookWebhookSecretKey]) > 0 {
+		return nil
+	}
+	v, err := randomHex()
+	if err != nil {
+		return fmt.Errorf("generate deploy hook webhook secret: %w", err)
+	}
+	sec = sec.DeepCopy()
+	if sec.Data == nil {
+		sec.Data = map[string][]byte{}
+	}
+	sec.Data[deployHookWebhookSecretKey] = []byte(v)
+	if _, err := s.Kube.Clientset.CoreV1().Secrets(sec.Namespace).Update(ctx, sec, metav1.UpdateOptions{}); err != nil {
+		return fmt.Errorf("add deploy hook webhook secret: %w", err)
+	}
+	return nil
+}
+
+func randomHex() (string, error) {
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(raw), nil
 }
 
 // DeleteDeployHook disables the hook. Deleting a hook that isn't enabled

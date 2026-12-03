@@ -1721,6 +1721,9 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 			// parent service's production secrets. envName == the preview
 			// KusoEnvironment CR created/updated above.
 			PreviewEnv: envName,
+			// A deploy-hook branch push names its SHA in the payload; the
+			// clone step refuses one that isn't on the branch.
+			TrackedBranchOnly: pr.shaOnBranch,
 		}); err == nil {
 			seedBuild = b
 		} else {
