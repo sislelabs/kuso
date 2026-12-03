@@ -324,7 +324,7 @@ func TestDiagnose(t *testing.T) {
 		case strings.HasSuffix(r.URL.Path, "/builds"):
 			_, _ = io.WriteString(w, `[{"id":"b2","status":"succeeded"},{"id":"b1","status":"failed","failureClass":{"kind":"oom","summary":"ran out of memory","remediation":{"title":"Cap the heap","fix":"ENV NODE_OPTIONS=1"}}}]`)
 		case strings.HasSuffix(r.URL.Path, "/crash"):
-			_, _ = io.WriteString(w, `{"crash":{"pod":"p1","exitCode":127,"reason":"Error","log":["sh: not found"]}}`)
+			_, _ = io.WriteString(w, `{"crash":{"pod":"p1","exitCode":127,"reason":"Error","log":["sh: not found"]},"waiting":{"pod":"p2","container":"app","reason":"ImagePullBackOff","message":"failed to resolve reference r/x:bad"}}`)
 		default:
 			http.Error(w, `{"error":"forbidden"}`, http.StatusForbidden)
 		}
@@ -333,7 +333,7 @@ func TestDiagnose(t *testing.T) {
 	if err != nil || isErr {
 		t.Fatal(text, err)
 	}
-	for _, want := range []string{"build b1", "newest build is b2", "failure class: oom", "NODE_OPTIONS", "code 127", "sh: not found", "events: ", "forbidden"} {
+	for _, want := range []string{"build b1", "newest build is b2", "failure class: oom", "NODE_OPTIONS", "code 127", "sh: not found", "ImagePullBackOff", "failed to resolve reference r/x:bad", "events: ", "forbidden"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in:\n%s", want, text)
 		}
