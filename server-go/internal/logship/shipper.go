@@ -168,6 +168,11 @@ type Shipper struct {
 	buf        []db.LogLine
 	bufMu      sync.Mutex
 
+	// kick asks the pod loop for a reconcile before the next tick: a
+	// one-shot run pod is deleted seconds after it exits, well inside
+	// pollInterval, so waiting for the ticker never saw it.
+	kick chan struct{}
+
 	// Seams for tests; New wires them to the clientset and the DB.
 	openLogs     func(ctx context.Context, ns, pod string, opts *corev1.PodLogOptions) (io.ReadCloser, error)
 	lastStoredTs func(ctx context.Context, project, service, pod string, since time.Time) (time.Time, error)
@@ -266,6 +271,7 @@ func New(d *db.LogDB, k *kube.Client, namespace string, logger *slog.Logger) *Sh
 	s := &Shipper{
 		DB: d, Kube: k, Namespace: namespace, Logger: logger,
 		containers: map[string]*containerState{},
+		kick:       make(chan struct{}, 1),
 		openSem:    make(chan struct{}, maxConcurrentOpens),
 		// Pre-seed runCtx so append() called before Run() doesn't fall
 		// back to context.Background() (which would spawn an
@@ -376,6 +382,11 @@ func (s *Shipper) Run(ctx context.Context) {
 
 	// Pod watcher — list pods on a slow ticker, start follow
 	// streams for new ones, drop streams for vanished pods.
+	if stop, err := s.Kube.Cache.OnPodChange(s.notePod); err != nil {
+		s.Logger.Warn("logship pod watch", "err", err)
+	} else {
+		defer stop()
+	}
 	t := time.NewTicker(pollInterval)
 	defer t.Stop()
 	s.reconcilePods(ctx)
@@ -387,6 +398,8 @@ func (s *Shipper) Run(ctx context.Context) {
 			// and dropped the buffered lines.
 			s.flush(context.WithoutCancel(ctx))
 			return
+		case <-s.kick:
+			s.reconcilePods(ctx)
 		case <-t.C:
 			s.reconcilePods(ctx)
 			// Heartbeat off the pod-reconcile ticker (pollInterval, ~30s).
@@ -500,6 +513,33 @@ func (s *Shipper) reconcileNamespacePods(ctx context.Context, ns string) {
 		list[i] = &pods.Items[i]
 	}
 	s.reconcilePodList(ctx, ns, list)
+}
+
+// notePod kicks a reconcile for a kuso pod with output to ship that the
+// shipper has never tracked.
+func (s *Shipper) notePod(p *corev1.Pod) {
+	if p.Labels[kube.LabelProject] == "" {
+		return
+	}
+	switch p.Status.Phase {
+	case corev1.PodRunning, corev1.PodSucceeded, corev1.PodFailed:
+	default:
+		return
+	}
+	container := logContainer(p)
+	if container == "" {
+		return
+	}
+	s.mu.Lock()
+	_, known := s.containers[p.Namespace+"/"+string(p.UID)+"/"+container]
+	s.mu.Unlock()
+	if known {
+		return
+	}
+	select {
+	case s.kick <- struct{}{}:
+	default:
+	}
 }
 
 // reconcilePodList starts streams for ns's pods and drops state for pods
