@@ -201,12 +201,21 @@ func updateTarget(cur, pinned string) (string, error) {
 		}
 		return pinned, nil
 	}
+	// With an instance, the CLI follows the server's version and never
+	// passes it: a newer CLI would offer commands the API doesn't have.
 	if version.ServerVersion != nil {
-		if v, err := version.ServerVersion(); err == nil {
-			if f := strings.Fields(v); len(f) > 0 && releaseTagRE.MatchString(f[0]) && semverNewer(f[0], cur) {
-				return f[0], nil
-			}
+		v, err := version.ServerVersion()
+		if err != nil {
+			return "", fmt.Errorf("ask the server its version: %w", err)
 		}
+		f := strings.Fields(v)
+		if len(f) == 0 || !releaseTagRE.MatchString(f[0]) {
+			return "", fmt.Errorf("the server reports version %q, which isn't a release tag; pass --version", v)
+		}
+		if semverNewer(f[0], cur) {
+			return f[0], nil
+		}
+		return "", nil
 	}
 	latest, err := version.LatestRelease()
 	if err != nil {
