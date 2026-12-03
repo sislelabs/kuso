@@ -123,7 +123,7 @@ Frequent causes: the app ignores `$PORT`; a build step needs a secret (secrets e
 
 - Put schema changes in a release hook (`service set --release-cmd`), not in the entrypoint or the build.
 - Subscribe each service only to the addons and shared secrets it needs; a public frontend usually needs none.
-- Give an agent a scoped token: `kuso token create --name agent --access read`, or `--access deploy --project <p>`.
+- Give an agent its own token: `kuso setup agent --project <p>` (changes outside production). To read production data, `kuso setup agent --project <p> --env production --access read`: `kuso db sql` in a read-only transaction and plain variable values, no secrets, no changes.
 - Take a backup before anything destructive, and check `kuso backup health`.
 - Don't leave `public-tcp` on: it is an internet port guarded only by the database password.
 - Prefer a named environment over testing in production.

@@ -29,6 +29,7 @@ import (
 	"strings"
 
 	"kuso/server/internal/auth"
+	"kuso/server/internal/builds"
 	"kuso/server/internal/db"
 	"kuso/server/internal/projects"
 )
@@ -481,6 +482,31 @@ func maskEnvValues(in []projects.EnvVar) []projects.EnvVar {
 		}
 		if e.EnvValue != "" {
 			out[i].EnvValue = envMaskSentinel
+		}
+	}
+	return out
+}
+
+// readTokenOfSecretReader: the caller holds a read token whose owner may
+// read env values. It sees the plain ones (maskSecretValues).
+func readTokenOfSecretReader(ctx context.Context, dbConn *db.DB, project string) bool {
+	claims, ok := auth.ClaimsFromContext(ctx)
+	if !ok || dbConn == nil {
+		return false
+	}
+	tenancy, err := dbConn.ListUserTenancyCached(ctx, claims.UserID)
+	return err == nil && auth.ReadTokenOwnerHas(claims, tenancy, project, auth.PermSecretsRead)
+}
+
+// maskSecretValues masks every value but the plain ones: a literal of the
+// service spec whose name doesn't look like a secret's, and a managed value
+// recorded as written plain. References and secrets stay masked.
+func maskSecretValues(in []projects.EnvVar) []projects.EnvVar {
+	out := maskEnvValues(in)
+	for i, e := range in {
+		literal := e.Source == "" && e.ValueFrom == nil && !builds.IsSensitiveBuildEnvKey(e.Name)
+		if literal || e.Source == "managed-secret" && e.Plain != nil && *e.Plain {
+			out[i].Value, out[i].EnvValue = e.Value, e.EnvValue
 		}
 	}
 	return out

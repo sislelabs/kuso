@@ -75,6 +75,7 @@ The agent's changes are recorded as agent sessions: 'kuso session list'
 shows them and 'kuso session undo' takes one back.`,
 	Example: `  kuso setup agent --project shop
   kuso setup agent --project shop --env staging --access deploy
+  kuso setup agent --project shop --env production --access read
   kuso setup agent --project shop --client cursor --ttl 7d
   kuso setup agent --project shop --transport http`,
 	Args: cobra.NoArgs,
@@ -118,6 +119,14 @@ shows them and 'kuso session undo' takes one back.`,
 		envs := setupEnv
 		if len(envs) == 0 {
 			envs = []string{"non-production"}
+		}
+		if slices.Contains(envs, "production") {
+			// A token can't be limited to production; an agent that reads
+			// production gets a read token on the whole project.
+			if setupAccess != "read" || len(envs) > 1 {
+				return asUsage(fmt.Errorf("an agent may reach production only to read it: kuso setup agent --project %s --env production --access read", project))
+			}
+			envs = nil
 		}
 		exp, err := parseExpires(setupTTL)
 		if err != nil {
@@ -223,7 +232,8 @@ func agentCan(r agentRecord) []string {
 	where := "in " + r.Project + "'s " + strings.Join(r.Environments, ", ") + " environments"
 	switch r.Access {
 	case "read":
-		return []string{"see status, builds, logs and metrics of " + r.Project}
+		return []string{"see status, builds, logs and metrics of " + r.Project + ", production included",
+			"read its databases with SQL in a read-only transaction, and variables' plain values, if you are its admin"}
 	case "deploy":
 		return []string{"see status, builds, logs and crons " + where, "build, restart and roll back " + where}
 	}
@@ -233,6 +243,9 @@ func agentCan(r agentRecord) []string {
 
 func agentCannot(r agentRecord) []string {
 	out := []string{"touch other projects, tokens, users or the instance"}
+	if r.Access == "read" {
+		return append(out, "change anything, or see secret values")
+	}
 	if !slices.Contains(r.Environments, "production") {
 		out = append(out, "change production: anything that could, a person with access has to do")
 	}
@@ -750,7 +763,7 @@ func init() {
 	setupCmd.AddCommand(setupAgentCmd)
 	f := setupAgentCmd.Flags()
 	f.StringVar(&setupProject, "project", "", "the project the agent works on (default: the one kuso.yml names)")
-	f.StringSliceVar(&setupEnv, "env", nil, "environments it may change: non-production (default), or names like staging (repeatable)")
+	f.StringSliceVar(&setupEnv, "env", nil, "environments it may change: non-production (default), or names like staging (repeatable); production only with --access read")
 	f.StringVar(&setupAccess, "access", "full", "what it may do there: read, deploy (build, restart, roll back) or full (also variables and secrets)")
 	f.StringVar(&setupTTL, "ttl", "30d", "how long the token lives unused (it renews while used, once it is a day old): 30d, 7d, 2027-01-01")
 	f.StringVar(&setupClient, "client", "", "claude-code, cursor or codex (default: detected from the repo, else claude-code)")

@@ -539,7 +539,8 @@ func TestEnvLimitedTokenReachesItsEnvironments(t *testing.T) {
 				t.Errorf("staging-only token, %s %s: %d %s", c.method, c.path, w.Code, w.Body)
 			}
 		}
-		if c.method != http.MethodGet {
+		// A SQL query is a read: the server runs it read-only.
+		if c.method != http.MethodGet && !strings.HasSuffix(c.path, "/sql/query") {
 			if refused, w := g.do(read, c.method, c.path, c.body); !refused {
 				t.Errorf("read token, %s %s: %d %s", c.method, c.path, w.Code, w.Body)
 			}
