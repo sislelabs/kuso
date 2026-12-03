@@ -345,6 +345,8 @@ func (h *SessionsHandler) revert(from *http.Request, st undoStep) (int, string) 
 	in.Header = from.Header.Clone()
 	in.Header.Del(actor.SessionHeader)
 	in.Header.Del("Content-Length")
+	// The reason of a refused step is pasted into the report as text.
+	in.Header.Del("Accept-Encoding")
 	in.Host, in.RemoteAddr = from.Host, from.RemoteAddr
 	rec := &bufferedResponse{header: http.Header{}}
 	h.API.ServeHTTP(rec, in)

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	chimw "github.com/go-chi/chi/v5/middleware"
 
 	"kuso/server/internal/actor"
 	"kuso/server/internal/audit"
@@ -142,5 +143,21 @@ func TestSessionUndo(t *testing.T) {
 	claims = &auth.Claims{UserID: "b", Username: "bob"}
 	if code, _ := call(http.MethodGet, "/api/sessions/"+session); code != http.StatusNotFound {
 		t.Fatalf("another user's session: %d", code)
+	}
+}
+
+// The router gzips a JSON answer when the caller accepts it; the reason of
+// a refused step must still read as text.
+func TestSessionUndoStepReasonIsText(t *testing.T) {
+	api := chimw.Compress(5, "application/json")(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = w.Write([]byte(`{"error":"the variables already are as they were"}`))
+	}))
+	from := httptest.NewRequest(http.MethodPost, "/api/sessions/claude-code:x/undo", nil)
+	from.Header.Set("Accept-Encoding", "gzip")
+	code, msg := (&SessionsHandler{API: api}).revert(from, undoStep{Project: "p", Revision: "r"})
+	if code != http.StatusUnprocessableEntity || msg != "the variables already are as they were" {
+		t.Fatalf("%d %q", code, msg)
 	}
 }
