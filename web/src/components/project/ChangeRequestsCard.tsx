@@ -7,6 +7,15 @@ import { relativeTime } from "@/lib/format";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { useChangeRequests, useDecideChangeRequest, type ChangeRequest } from "@/features/change-requests";
 
+// The body as the approval replays it, indented when it is JSON.
+function prettyBody(body: string): string {
+  try {
+    return JSON.stringify(JSON.parse(body), null, 2);
+  } catch {
+    return body;
+  }
+}
+
 // Production changes waiting for a project admin, and the ones decided
 // lately. Approving makes the change as the admin, with every check run
 // again; a request whose target changed since is not applied.
@@ -50,6 +59,15 @@ export function ChangeRequestsCard({ project, isProjectAdmin, me }: { project: s
                   {pending ? `expires ${relativeTime(cr.expiresAt)}` : `${cr.status}${cr.deciderName ? ` by ${cr.deciderName}` : ""}`}
                 </span>
                 {cr.reason && <span className="basis-full text-xs text-[var(--text-secondary)]">&ldquo;{cr.reason}&rdquo;</span>}
+                <code className="basis-full break-all font-mono text-xs text-[var(--text-secondary)]">
+                  {cr.method} {cr.path}
+                  {cr.query ? `?${cr.query}` : ""}
+                </code>
+                {cr.body?.trim() && (
+                  <pre className="max-h-48 basis-full overflow-auto rounded bg-[var(--bg-tertiary)] px-2 py-1 font-mono text-xs text-[var(--text-secondary)]">
+                    {prettyBody(cr.body)}
+                  </pre>
+                )}
                 {cr.resultMessage && cr.status === "failed" && (
                   <span className="basis-full text-xs text-[var(--danger)]">{cr.resultMessage}</span>
                 )}

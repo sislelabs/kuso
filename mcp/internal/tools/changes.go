@@ -35,6 +35,7 @@ type changeRequest struct {
 	Project       string `json:"project"`
 	Method        string `json:"method"`
 	Path          string `json:"path"`
+	Query         string `json:"query"`
 	Body          string `json:"body"`
 	Summary       string `json:"summary"`
 	Reason        string `json:"reason"`
@@ -98,8 +99,12 @@ func registerChangeRequests(server *mcp.Server, client *kusoclient.Client) {
 				return nil, struct{}{}, fmt.Errorf("show change request: %w", err)
 			}
 			c := d.ChangeRequest
+			target := c.Path
+			if c.Query != "" {
+				target += "?" + c.Query
+			}
 			out := fmt.Sprintf("%s: %s in %s\nasked by %s at %s, because: %s\nstatus: %s\nrequest: %s %s %s\n",
-				c.ID, c.Summary, c.Project, c.RequesterName, c.CreatedAt, fallbackStr(c.Reason, "(no reason given)"), c.Status, c.Method, c.Path, c.Body)
+				c.ID, c.Summary, c.Project, c.RequesterName, c.CreatedAt, fallbackStr(c.Reason, "(no reason given)"), c.Status, c.Method, target, c.Body)
 			if d.StaleBecause != "" {
 				out += "out of date: " + d.StaleBecause + "\n"
 			}
