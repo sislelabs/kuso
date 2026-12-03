@@ -24,6 +24,9 @@ var (
 			case "text":
 				fmt.Println(GetVersionInfo())
 				fmt.Println("Server: " + serverVersionLine())
+				if Identity != nil {
+					fmt.Println("Identity: " + Identity())
+				}
 				return nil
 			default:
 				return fmt.Errorf("unsupported output format %q (want text or json)", output)
@@ -217,6 +220,7 @@ type versionInfo struct {
 	Repository  string `json:"repository"`
 	Server      string `json:"server,omitempty"`
 	ServerError string `json:"serverError,omitempty"`
+	Identity    string `json:"identity,omitempty"`
 }
 
 func currentInfo() versionInfo {
@@ -227,6 +231,9 @@ func currentInfo() versionInfo {
 		out.ServerError = err.Error()
 	} else {
 		out.Server = v
+	}
+	if Identity != nil {
+		out.Identity = Identity()
 	}
 	return out
 }
@@ -246,6 +253,10 @@ func CliCommand() *cobra.Command {
 // ServerVersion is set by the root command to ask the logged-in instance
 // for its version. Left nil when the CLI runs without an instance.
 var ServerVersion func() (string, error)
+
+// Identity says whose credentials the CLI sends and why; set by the root
+// command.
+var Identity func() string
 
 // serverVersionLine keeps `kuso version` honest: it used to print only the
 // CLI's own build, and readers took that for the cluster's version. Both

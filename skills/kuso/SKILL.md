@@ -33,7 +33,7 @@ Details are in `references/`, next to this file. Open the one that matches and s
 | Alerts, uptime checks, log and metrics drains | `references/observability.md` |
 | CVE findings, a `vuln-blocked` build | `references/vulnerabilities.md` |
 | One-click apps | `references/marketplace.md` |
-| Login, MCP server, `-o json`, error codes, what needs `--yes` | `references/setup.md` |
+| Login, which identity the CLI uses (a repo's agent token, `KUSO_AS_ME=1`), MCP server, `-o json`, error codes, what needs `--yes` | `references/setup.md` |
 | A command you don't see here | `references/commands.md` |
 | Users, tokens, roles, nodes, platform settings | `references/admin.md` |
 

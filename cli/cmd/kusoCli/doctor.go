@@ -96,7 +96,7 @@ output names the next concrete step for every finding.`,
 		if token == "" {
 			report("token", "no KUSO_TOKEN env var or saved login — run: kuso login", "fail")
 		} else {
-			report("token", "present", "pass")
+			report("token", identityLine(), "pass")
 		}
 
 		// Server URL — same resolution every other command uses
