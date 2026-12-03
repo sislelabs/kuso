@@ -70,7 +70,7 @@ func TestEveryServiceEnvRouteResolvesEnvGroups(t *testing.T) {
 			continue
 		}
 		for _, a := range envAddressings {
-			g := newEnvScopeRigDB(t, d)
+			g := newEnvScopeRigWith(t, d, consoleOn(t))
 			seedPreviewAndPods(t, g)
 			tok, err := g.iss.Sign(auth.Claims{UserID: user, Username: user, Permissions: []string{"settings:admin"}})
 			if err != nil {
