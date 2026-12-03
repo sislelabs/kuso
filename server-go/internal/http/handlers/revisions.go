@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -459,13 +458,15 @@ func (h *ProjectsHandler) RevertRevision(w http.ResponseWriter, r *http.Request)
 			h.fail(w, "revert revision", ferr)
 			return
 		}
-		if len(fields) > 0 && !(scopedEnv != "" && slices.Equal(fields, []string{projects.ExecFieldImage}) && h.imageRanBefore(ctx, rev)) {
+		if len(fields) > 0 {
 			refuseExecFields(w, fields)
 			return
 		}
 	}
 	var kind string
-	if env := scopedEnv; env != "" {
+	if env := scopedEnv; env != "" && rev.Kind == "environment" {
+		kind, err = "environment", h.replayEnvImage(projects.WithRevertOf(ctx, rev.ID), rev, env)
+	} else if env != "" {
 		// Scoped rollback: only that environment moves to the revision's
 		// image. The default (no env) replays the service-wide change.
 		kind, err = "environment", h.revertImageToEnv(projects.WithRevertOf(ctx, rev.ID), rev, env)
@@ -515,28 +516,6 @@ func (h *ProjectsHandler) allowImageRevert(r *http.Request, id string) {
 	}
 }
 
-// imageRanBefore: the image rev sets is one its service ran before a
-// recorded change replaced it, so putting it back is a rollback.
-func (h *ProjectsHandler) imageRanBefore(ctx context.Context, rev *db.Revision) bool {
-	var snap struct {
-		Patch struct {
-			Image *kube.KusoImage `json:"image"`
-		} `json:"patch"`
-	}
-	claims, ok := auth.ClaimsFromContext(ctx)
-	if !ok {
-		return false
-	}
-	if may := claims.ProductionChange(rev.Project); may != auth.ProductionServing && may != auth.ProductionRevert {
-		return false
-	}
-	if h.DB == nil || rev.Kind != "service" || json.Unmarshal(rev.Snapshot, &snap) != nil || snap.Patch.Image == nil {
-		return false
-	}
-	ok, err := h.DB.ImageReplaced(ctx, rev.Project, rev.Name, snap.Patch.Image.Repository, snap.Patch.Image.Tag)
-	return err == nil && ok
-}
-
 // revertTargets is what reverting revision id would act on. The revision is
 // loaded before its project is known to be the caller's; nothing of it is
 // answered unless the check that uses this passes.
@@ -579,6 +558,30 @@ func confinedRevert(rev *db.Revision, env string, undo bool) bool {
 		return false
 	}
 	return env != "" || len(projects.ConfinedPatchRefused(snap.Patch)) == 0 && len(projects.ConfinedPatchRefused(snap.Before)) == 0
+}
+
+// replayEnvImage replays an environment's own image change when env names
+// that environment, as "Roll back to this image" in its history does.
+func (h *ProjectsHandler) replayEnvImage(ctx context.Context, rev *db.Revision, env string) error {
+	var snap struct {
+		Op      string `json:"op"`
+		Service string `json:"service"`
+	}
+	if json.Unmarshal(rev.Snapshot, &snap) != nil || snap.Op != "environment.image" || snap.Service == "" {
+		return fmt.Errorf("%w: only image rollbacks can target one environment", projects.ErrNotRevertable)
+	}
+	ns := projectNamespace(ctx, h.Kube, h.Namespace, rev.Project)
+	if ns == "" {
+		return fmt.Errorf("%w: project %s", projects.ErrNotFound, rev.Project)
+	}
+	cur, err := h.Kube.ResolveServiceEnv(ctx, ns, rev.Project, snap.Service, env)
+	if err != nil {
+		return fmt.Errorf("%w: %v", projects.ErrNotRevertable, err)
+	}
+	if cur.Name != rev.Project+"-"+rev.Name {
+		return fmt.Errorf("%w: this image change belongs to another environment", projects.ErrNotRevertable)
+	}
+	return h.Svc.RevertEnvironmentSnapshot(ctx, rev.Project, rev.Name, rev.Snapshot)
 }
 
 // revertImageToEnv replays the image of a service revision onto one
