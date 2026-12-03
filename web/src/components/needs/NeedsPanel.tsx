@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState, useSyncExternalStore } from "react";
+import { useEffect, useId, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { BellOff, CheckCircle2, ChevronDown } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -9,7 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { relativeTime } from "@/lib/format";
 import { toastError } from "@/lib/errors";
-import { useDismissNeed, useNeeds, useRestoreNeed, type NeedItem, type NeedSeverity } from "@/features/needs";
+import { useDismissNeed, useNeeds, useRestoreNeed, type NeedFix, type NeedItem, type NeedSeverity } from "@/features/needs";
 import { FixButton } from "./FixButton";
 
 const SEVERITY: Record<NeedSeverity, { label: string; dot: string; text: string }> = {
@@ -173,14 +173,33 @@ function where(it: NeedItem): string {
   return parts.join(" / ") + env;
 }
 
+// A fix with nothing to press or copy is advice, so it reads as a line
+// of text rather than sitting among the buttons.
+const isAction = (f: NeedFix) => !!((f.playbook && f.target) || f.link || f.cli);
+
+// withCode renders `backticked` spans in server text as code.
+function withCode(text: string): ReactNode[] {
+  return text.split(/`([^`\n]+)`/).map((part, i) =>
+    i % 2 === 1 ? (
+      <code key={i} className="rounded bg-[var(--bg-tertiary)] px-1 py-px font-mono text-[0.92em]">
+        {part}
+      </code>
+    ) : (
+      part
+    ),
+  );
+}
+
 function NeedRow({ item, className }: { item: NeedItem; className?: string }) {
   const sev = SEVERITY[item.severity];
+  const actions = item.fixes.filter(isAction);
+  const hints = item.fixes.filter((f) => !isAction(f));
   return (
     <li className={cn("px-4 py-3", item.hidden && "opacity-60", className)}>
       <div className="flex min-w-0 items-start gap-3">
         <span aria-hidden className={cn("mt-1.5 size-2 shrink-0 rounded-full", sev.dot)} />
         <div className="min-w-0 flex-1">
-          <p className="text-[13px] font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]">{item.title}</p>
+          <p className="text-[13px] font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]">{withCode(item.title)}</p>
           <p className="mt-0.5 text-[12px] text-[var(--text-tertiary)]">
             <span className={cn("font-medium", sev.text)}>{sev.label}</span>
             <span className="px-1.5">·</span>
@@ -192,10 +211,16 @@ function NeedRow({ item, className }: { item: NeedItem; className?: string }) {
               </>
             )}
           </p>
-          {item.cause && <p className="mt-1.5 text-[12.5px] text-[var(--text-secondary)] [overflow-wrap:anywhere]">{item.cause}</p>}
+          {item.cause && <p className="mt-1.5 text-[12.5px] text-[var(--text-secondary)] [overflow-wrap:anywhere]">{withCode(item.cause)}</p>}
+          {hints.map((f) => (
+            <p key={f.label} className="mt-1.5 text-[12.5px] text-[var(--text-secondary)] [overflow-wrap:anywhere]">
+              <span className="font-medium text-[var(--text-primary)]">{f.label}.</span>
+              {f.note && <> {withCode(f.note)}</>}
+            </p>
+          ))}
           {item.impact && <p className="mt-0.5 text-[12.5px] text-[var(--text-secondary)]">{item.impact}</p>}
           <div className="mt-2 flex flex-wrap items-center gap-2">
-            {item.fixes.map((f) =>
+            {actions.map((f) =>
               f.playbook && f.target ? (
                 <FixButton key={f.label} playbook={f.playbook} target={f.target} label={f.label} safe={f.safe} />
               ) : f.link ? (
@@ -212,11 +237,7 @@ function NeedRow({ item, className }: { item: NeedItem; className?: string }) {
                   <span className="truncate">{f.cli}</span>
                   <CopyButton value={f.cli} size="xs" />
                 </span>
-              ) : (
-                <span key={f.label} className="text-xs text-[var(--text-secondary)]" title={f.note}>
-                  {f.label}
-                </span>
-              ),
+              ) : null,
             )}
             <DismissMenu item={item} />
           </div>
@@ -246,7 +267,7 @@ function DismissMenu({ item }: { item: NeedItem }) {
   return (
     <Popover>
       <PopoverTrigger
-        aria-label={`Dismiss: ${item.title}`}
+        aria-label={`Dismiss: ${item.title.replaceAll("`", "")}`}
         className="ml-auto inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-xs text-[var(--text-tertiary)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-primary)]"
       >
         <BellOff className="size-3.5" aria-hidden />
