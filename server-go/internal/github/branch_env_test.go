@@ -200,7 +200,7 @@ func TestBranchPush_DeleteRemovesEnvsWithTheirData(t *testing.T) {
 		t.Fatal(err)
 	}
 	slices.Sort(deleted)
-	if want := []string{"alpha-api-br-"+kube.BranchSlug("agent/fix-login"), "alpha-web-br-"+kube.BranchSlug("agent/fix-login")}; !slices.Equal(deleted, want) {
+	if want := []string{"alpha-api-br-" + kube.BranchSlug("agent/fix-login"), "alpha-web-br-" + kube.BranchSlug("agent/fix-login")}; !slices.Equal(deleted, want) {
 		t.Errorf("deleted %v, want %v", deleted, want)
 	}
 }
@@ -214,7 +214,7 @@ func TestBranchPush_DeleteAfterFeatureTurnedOff(t *testing.T) {
 	if err := d.Dispatch(context.Background(), "push", readPayload(t, "push_agent_branch_deleted.json")); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(deleted, []string{"alpha-api-br-"+kube.BranchSlug("agent/fix-login")}) {
+	if !slices.Equal(deleted, []string{"alpha-api-br-" + kube.BranchSlug("agent/fix-login")}) {
 		t.Errorf("deleted %v", deleted)
 	}
 }
