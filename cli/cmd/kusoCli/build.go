@@ -216,6 +216,7 @@ func waitBuild(project, service, id string, skipRollout bool, timeout time.Durat
 		id = b.ID
 	}
 	fmt.Printf("waiting on build %s\n", id)
+	until := pollNow().Add(timeout)
 	status, err := pollBuildToTerminal(project, service, id, timeout)
 	if err != nil {
 		return err
@@ -224,7 +225,7 @@ func waitBuild(project, service, id string, skipRollout bool, timeout time.Durat
 	if skipRollout || status != "succeeded" {
 		return nil
 	}
-	return waitBuildServing(project, service, id, "", timeout)
+	return waitBuildServing(project, service, id, "", until.Sub(pollNow()))
 }
 
 // buildForCommit is the id of the newest build of commit sha (a prefix),
@@ -696,7 +697,7 @@ func init() {
 
 	buildCmd.AddCommand(buildTriggerCmd)
 	buildCmd.AddCommand(buildWaitCmd)
-	buildWaitCmd.Flags().DurationVar(&buildWaitTimeout, "timeout", 20*time.Minute, "how long to wait for the build, and again for its rollout")
+	buildWaitCmd.Flags().DurationVar(&buildWaitTimeout, "timeout", 20*time.Minute, "how long the whole wait may take: the build, its rollout and the deploy check")
 	buildWaitCmd.Flags().BoolVar(&buildSkipRollout, "no-rollout", false, "stop when the build finishes instead of when its pods serve it")
 	buildWaitCmd.Flags().BoolVar(&noVerify, "no-verify", false, "stop when its pods serve it, without waiting for the deploy check's verdict")
 	buildWaitCmd.Flags().StringVar(&buildWaitCommit, "commit", "", "wait for the build of this `sha` (short or full), e.g. after git push")
