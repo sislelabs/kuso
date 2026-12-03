@@ -86,7 +86,7 @@ func TestSweep_RestoresSecretDeletedOutsideKuso(t *testing.T) {
 	if sec.Labels[kube.LabelProject] != "alpha" {
 		t.Errorf("restored labels = %v", sec.Labels)
 	}
-	if len(*events) != 1 || (*events)[0].Severity != "warn" || (*events)[0].Project != "alpha" {
+	if len(*events) != 1 || (*events)[0].Severity != "info" || (*events)[0].Project != "alpha" {
 		t.Fatalf("events = %+v", *events)
 	}
 	hist, err := kc.LoadConfigHistory(ctx, "kuso", "alpha", "web")

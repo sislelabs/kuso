@@ -625,7 +625,7 @@ func (s *Service) applyEnvVarUndo(ctx context.Context, u *VarUndo, names []strin
 		return err
 	}
 	rev.record(ctx, u.project, "environment", envRevisionName(u.project, u.service, u.env),
-		"env "+u.env+": "+varUndoSummary(u, names), envOverridesSnapshot(shortServiceName(u.project, u.service), u.env, updated))
+		"env "+envShownName(u.project, updated, u.env)+": "+varUndoSummary(u, names), envOverridesSnapshot(shortServiceName(u.project, u.service), u.env, updated))
 	if removed {
 		return s.reinheritServiceVars(ctx, u.ns, u.project, u.service, u.env, names)
 	}

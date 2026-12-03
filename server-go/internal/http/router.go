@@ -838,7 +838,7 @@ func mountAuthenticatedRoutes(
 			auditH := &httphandlers.AuditHandler{Svc: d.Audit, DB: d.DB, Logger: d.Logger, Kube: d.Kube, Namespace: d.Namespace}
 			auditH.Mount(r)
 			if d.DB != nil {
-				(&httphandlers.SessionsHandler{Audit: d.Audit, DB: d.DB, Logger: d.Logger, API: root}).Mount(r)
+				(&httphandlers.SessionsHandler{Audit: d.Audit, DB: d.DB, Logger: d.Logger, API: root, Kube: d.Kube, Namespace: d.Namespace}).Mount(r)
 			}
 		}
 		// Incident-response agent — operator-facing endpoints (list,
