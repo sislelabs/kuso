@@ -74,12 +74,35 @@ describe("describeError", () => {
   });
 });
 
+describe("long server messages", () => {
+  const refusal =
+    "forbidden: changing production needs the project admin role. Project editors can deploy shop and change its other environments. " +
+    "Ask a project admin of shop, or make the change outside production: kuso env set shop web FEATURE_X=on --env staging. " +
+    "It can't be sent for approval: FEATURE_X holds a secret value, and a change request never stores one; ask a project admin to set it, " +
+    "or propose a reference such as ${{ addon.KEY }}";
+
+  it("shows the production rule's refusal whole, however long", () => {
+    expect(refusal.length).toBeGreaterThan(400);
+    const msg = describeError(err(403, { error: refusal, code: "production_admin_required", proposable: false }), FB);
+    expect(msg).toMatch(/^Changing production needs the project admin role\./);
+    expect(msg).toContain("propose a reference such as ${{ addon.KEY }}.");
+  });
+
+  it("clips any other long human message at a sentence instead of hiding it", () => {
+    const long = `${"The volume is still attached to a pod that is shutting down. ".repeat(10)}Try again later`;
+    const msg = describeError(err(409, { error: long }), FB);
+    expect(msg).toMatch(/^The volume is still attached/);
+    expect(msg.length).toBeLessThanOrEqual(401);
+    expect(msg.endsWith("…")).toBe(true);
+  });
+});
+
 describe("isHumanMessage", () => {
   it("rejects status-text fallbacks and plumbing", () => {
     expect(isHumanMessage("500 Internal Server Error")).toBe(false);
     expect(isHumanMessage("dial tcp 10.0.0.1:443: connection refused")).toBe(false);
     expect(isHumanMessage("Internal")).toBe(false);
-    expect(isHumanMessage("x".repeat(400))).toBe(false);
+    expect(isHumanMessage("x".repeat(2001))).toBe(false);
     expect(isHumanMessage("domain already used by tickero/web")).toBe(true);
   });
 });
