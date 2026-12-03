@@ -31,6 +31,14 @@ func TestBlockedSQLBuiltin_CopyBypasses(t *testing.T) {
 		"SELECT dblink_connect('x')",
 		"SELECT pg_reload_conf()",
 		"SELECT pg_logfile_rotate()",
+		// other connections and locks the app depends on
+		"SELECT pg_terminate_backend(pid) FROM pg_stat_activity",
+		"SELECT PG_CANCEL_BACKEND(123)",
+		"SELECT pg_advisory_lock(42)",
+		"SELECT pg_try_advisory_lock_shared(42)",
+		"SELECT pg_advisory_xact_lock(1, 2)",
+		`SELECT U&"pg_terminate_backend"(123)`,
+		`SELECT u&'\0070g_read_file'`,
 		// comment before the payload doesn't hide it
 		"-- harmless\nCOPY (SELECT 1) TO PROGRAM 'id'",
 		"/* x */ COPY (SELECT 1) TO PROGRAM 'id'",

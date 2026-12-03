@@ -1673,7 +1673,11 @@ var sqlCommentRe = regexp.MustCompile(`(?s)/\*.*?\*/|--[^\n]*`)
 // a comment, or an open paren is caught — not just `copy ` with a
 // literal trailing space (the historical bypass: `COPY\t(SELECT 1) TO
 // PROGRAM …` contained no "copy " substring and slipped through).
-var sqlDeniedTokenRe = regexp.MustCompile(`(?i)\b(copy|pg_read_file|pg_read_binary_file|pg_ls_dir|pg_stat_file|lo_import|lo_export|lo_from_bytea|dblink|dblink_connect|dblink_exec|pg_logfile_rotate|pg_reload_conf)\b`)
+var sqlDeniedTokenRe = regexp.MustCompile(`(?i)\b(copy|pg_read_file|pg_read_binary_file|pg_ls_dir|pg_stat_file|lo_import|lo_export|lo_from_bytea|dblink|dblink_connect|dblink_exec|pg_logfile_rotate|pg_reload_conf|pg_terminate_backend|pg_cancel_backend|pg_(?:try_)?advisory_(?:xact_)?lock(?:_shared)?)\b`)
+
+// sqlUnicodeEscapeRe matches U&"…" and U&'…', which can spell a denied
+// function name without its letters appearing in the query.
+var sqlUnicodeEscapeRe = regexp.MustCompile(`(?i)\bu&["']`)
 
 // blockedSQLBuiltin rejects queries that reach Postgres' file / network
 // / process primitives, which a read-only TX does NOT stop (a SELECT
@@ -1690,8 +1694,15 @@ var sqlDeniedTokenRe = regexp.MustCompile(`(?i)\b(copy|pg_read_file|pg_read_bina
 // evadable with a tab/newline/comment/paren after the keyword.
 func blockedSQLBuiltin(q string) string {
 	scrubbed := sqlCommentRe.ReplaceAllString(q, " ")
+	if sqlUnicodeEscapeRe.MatchString(scrubbed) {
+		return "Unicode-escaped names or strings (U&)"
+	}
 	if m := sqlDeniedTokenRe.FindString(scrubbed); m != "" {
-		switch strings.ToLower(m) {
+		m = strings.ToLower(m)
+		if strings.Contains(m, "advisory") {
+			return "advisory locks, which can outlive the query and block the app"
+		}
+		switch m {
 		case "copy":
 			return "COPY (filesystem / TO PROGRAM / outbound)"
 		case "dblink", "dblink_connect", "dblink_exec":
@@ -1700,8 +1711,10 @@ func blockedSQLBuiltin(q string) string {
 			return "large-object filesystem access"
 		case "pg_logfile_rotate", "pg_reload_conf":
 			return "server-control function"
+		case "pg_terminate_backend", "pg_cancel_backend":
+			return "ending or cancelling other connections"
 		default:
-			return "filesystem access (" + strings.ToLower(m) + ")"
+			return "filesystem access (" + m + ")"
 		}
 	}
 	return ""
