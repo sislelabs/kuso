@@ -63,9 +63,21 @@ type ChangeRequest struct {
 const changeColumns = `"id","project","method","path","query","route","body","summary","reason","targets","requestedBy","requesterName",
 	"status","decidedBy","deciderName","decidedAt","note","resultStatus","resultMessage","createdAt","expiresAt"`
 
-// expireChanges marks pending requests past their expiry.
+// ChangeApplyingTimeout is how long after its approval a request may still
+// read as applying. The replay gives up after two minutes, so a row older
+// than this is one whose server stopped before recording the outcome.
+const ChangeApplyingTimeout = 10 * time.Minute
+
+// expireChanges marks pending requests past their expiry, and applying
+// ones past ChangeApplyingTimeout failed.
 func (d *DB) expireChanges(ctx context.Context) error {
-	_, err := d.ExecContext(ctx, `UPDATE "ChangeRequest" SET "status"=$1 WHERE "status"=$2 AND "expiresAt" <= now()`, ChangeExpired, ChangePending)
+	if _, err := d.ExecContext(ctx, `UPDATE "ChangeRequest" SET "status"=$1 WHERE "status"=$2 AND "expiresAt" <= now()`, ChangeExpired, ChangePending); err != nil {
+		return err
+	}
+	_, err := d.ExecContext(ctx, `UPDATE "ChangeRequest" SET "status"=$1, "resultMessage"=$2
+		WHERE "status"=$3 AND "decidedAt" <= now() - make_interval(secs => $4)`,
+		ChangeFailed, "the server stopped while applying it, so part of it may have been made; check, and ask for a new request if it is still needed",
+		ChangeApplying, ChangeApplyingTimeout.Seconds())
 	return err
 }
 

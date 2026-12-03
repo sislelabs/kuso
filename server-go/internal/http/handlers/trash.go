@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"kuso/server/internal/addons"
 	"kuso/server/internal/audit"
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
@@ -98,7 +99,7 @@ func (h *TrashHandler) ListAll(w http.ResponseWriter, r *http.Request) {
 	}
 	out := []BinItem{}
 	for _, it := range items {
-		if callerRoleIn(r.Context(), h.DB, it.Project) != "" {
+		if callerRoleIn(r.Context(), h.DB, it.Project) != "" && h.seesItem(r.Context(), &it) {
 			out = append(out, binItem(it))
 		}
 	}
@@ -118,9 +119,68 @@ func (h *TrashHandler) List(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]BinItem, 0, len(items))
 	for _, it := range items {
-		out = append(out, binItem(it))
+		if h.seesItem(r.Context(), &it) {
+			out = append(out, binItem(it))
+		}
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// seesItem reports whether a caller limited to environments may see the
+// item: only when every environment it belongs to is in their limit. A
+// project, or an item whose environments can't be read, is never shown to
+// such a caller.
+func (h *TrashHandler) seesItem(ctx context.Context, it *db.TrashItem) bool {
+	claims, ok := auth.ClaimsFromContext(ctx)
+	if !ok || !claims.EnvConfined(it.Project) {
+		return true
+	}
+	labels, err := h.itemEnvs(ctx, it)
+	return err == nil && claims.AllowsEnvironments(it.Project, labels...)
+}
+
+// itemEnvs is the env label of everything a bin item holds; "production"
+// for a service's own label left empty.
+func (h *TrashHandler) itemEnvs(ctx context.Context, it *db.TrashItem) ([]string, error) {
+	if h.Kube == nil {
+		return nil, errors.New("no kube client")
+	}
+	ns := it.Namespace
+	switch it.Kind {
+	case trash.KindEnvironment:
+		e, err := h.Kube.GetKusoEnvironment(ctx, ns, it.Name)
+		if err != nil || e.Spec.Project != it.Project {
+			return nil, errors.Join(err, errors.New("environment of another project"))
+		}
+		return []string{e.Labels[kube.LabelEnv]}, nil
+	case trash.KindAddon:
+		a, err := h.Kube.GetKusoAddon(ctx, ns, addons.CRName(it.Project, it.Name))
+		if err != nil || a.Labels[kube.LabelProject] != it.Project {
+			return nil, errors.Join(err, errors.New("addon of another project"))
+		}
+		return []string{a.Labels[kube.LabelEnv]}, nil
+	case trash.KindService:
+		svc, err := h.Kube.GetKusoService(ctx, ns, kube.ServiceFQN(it.Project, it.Name))
+		if err != nil || svc.Spec.Project != it.Project {
+			return nil, errors.Join(err, errors.New("service of another project"))
+		}
+		label := svc.Labels[kube.LabelEnv]
+		if label == "" {
+			label = "production"
+		}
+		out := []string{label}
+		envs, err := h.Kube.ListKusoEnvironmentsLive(ctx, ns, map[string]string{kube.LabelProject: it.Project})
+		if err != nil {
+			return nil, err
+		}
+		for i := range envs {
+			if envs[i].Spec.Service == svc.Name {
+				out = append(out, envs[i].Labels[kube.LabelEnv])
+			}
+		}
+		return out, nil
+	}
+	return nil, errors.New("not one environment's")
 }
 
 // item resolves {id}, which may also be "<kind>/<name>" or "<kind>:<name>".

@@ -89,6 +89,23 @@ func TestRenewSession(t *testing.T) {
 		t.Error("logging out the renewed session must end the one it replaced")
 	}
 
+	// Logging out the session that was renewed ends the one it became, and
+	// a second renew of the logged-out one is refused, not "already renewed".
+	from := halfLived()
+	code, into, _ := renew(from)
+	if code != http.StatusOK || into == "" {
+		t.Fatalf("renew: %d", code)
+	}
+	if rr := do(from, http.MethodPost, "/api/auth/logout"); rr.Code != http.StatusNoContent {
+		t.Fatalf("logout: %d", rr.Code)
+	}
+	if revoked, _ := d.IsTokenRevoked(ctx, jtiOf(t, into)); !revoked {
+		t.Error("logging out a session must end the one it was renewed into")
+	}
+	if code, _, _ := renew(from); code != http.StatusUnauthorized {
+		t.Errorf("renew of a logged-out, renewed session: %d, want 401", code)
+	}
+
 	// Logged out: the revocation row is there, refuse.
 	revoked := halfLived()
 	if rr := do(revoked, http.MethodPost, "/api/auth/logout"); rr.Code != http.StatusNoContent {

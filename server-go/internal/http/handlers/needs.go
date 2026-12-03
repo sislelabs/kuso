@@ -80,7 +80,7 @@ func (h *ProjectsHandler) needsViewer(ctx context.Context, w http.ResponseWriter
 		writeErr(w, http.StatusUnauthorized, "unauthorized")
 		return needs.Viewer{}, false
 	}
-	v := needs.Viewer{Admin: auth.CallerIsInstanceAdmin(claims), Self: claims.UserID, Projects: map[string]bool{}}
+	v := needs.Viewer{Admin: auth.CallerIsInstanceAdmin(claims), Self: claims.UserID, Projects: map[string]bool{}, Env: claims.SeesEnvironment}
 	if v.Admin {
 		return v, true
 	}
