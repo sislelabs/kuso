@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -115,7 +116,21 @@ func TestDBUnavailableMW(t *testing.T) {
 	if rec := do("/api/missing"); rec.Code != http.StatusNotFound {
 		t.Errorf("404 -> %d", rec.Code)
 	}
+	// A handler that writes only to the cluster would succeed with no
+	// audit row; the change is refused before it runs.
+	for _, m := range []string{http.MethodPut, http.MethodPost, http.MethodPatch, http.MethodDelete} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(m, "/api/projects", nil))
+		if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "changes are paused") {
+			t.Errorf("%s during the outage -> %d %s", m, rec.Code, rec.Body.String())
+		}
+	}
 	serverstate.SetDBUnavailable(false)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/projects", nil))
+	if rec.Code != http.StatusOK {
+		t.Errorf("PUT with the database up -> %d", rec.Code)
+	}
 	if rec := do("/api/fail"); rec.Code != http.StatusInternalServerError {
 		t.Errorf("500 with the database up -> %d", rec.Code)
 	}

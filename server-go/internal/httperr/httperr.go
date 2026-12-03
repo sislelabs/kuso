@@ -65,6 +65,13 @@ func WriteDBUnavailable(w http.ResponseWriter) {
 	WriteExtra(w, http.StatusServiceUnavailable, "control-plane database unavailable: kuso can't reach its Postgres, so this request can't be served; pages read from the cluster still work", DBUnavailableCode, nil)
 }
 
+// WriteDBUnavailableWritesPaused is the 503 for a change asked for while
+// the database is down: kuso can't record it in the audit log.
+func WriteDBUnavailableWritesPaused(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "10")
+	WriteExtra(w, http.StatusServiceUnavailable, "control-plane database unavailable: changes are paused until kuso can reach its Postgres again, because it can't record them; reads from the cluster still work", DBUnavailableCode, nil)
+}
+
 // WriteDBUnavailableNoAccessCopy is the 503 for a request whose access
 // check needs the database and has no recent copy to fall back on, where
 // "pages read from the cluster still work" would not be true for this user.

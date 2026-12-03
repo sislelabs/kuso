@@ -21,9 +21,20 @@ func dbUnavailableMW(next http.Handler) http.Handler {
 		}
 		if serverstate.DBUnavailable() {
 			w.Header().Set(dbStateHeader, "unavailable")
+			// A change made now would leave no audit row or variable
+			// history, so it waits for the database like the reads that
+			// need it.
+			if !safeMethod(r.Method) {
+				httperr.WriteDBUnavailableWritesPaused(w)
+				return
+			}
 		}
 		next.ServeHTTP(&dbOutageWriter{ResponseWriter: w}, r)
 	})
+}
+
+func safeMethod(m string) bool {
+	return m == http.MethodGet || m == http.MethodHead || m == http.MethodOptions
 }
 
 // dbStateHeader is set on every /api answer while the database is down, so
