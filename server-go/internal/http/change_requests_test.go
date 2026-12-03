@@ -77,10 +77,24 @@ func TestChangeRequestFlow(t *testing.T) {
 		t.Errorf("request: %+v", cr)
 	}
 
-	// A secret value is never stored.
-	w := call(g.r, editor, http.MethodPost, "/api/projects/alpha/services/web/changes?propose=1", `{"envSet":[{"name":"K","value":"hunter2-canary"}]}`)
+	// A secret value is never stored: one whose name says it is a secret,
+	// and one that carries a password, whatever its name.
+	w := call(g.r, editor, http.MethodPost, "/api/projects/alpha/services/web/changes?propose=1", `{"envSet":[{"name":"API_KEY","value":"hunter2-canary"}]}`)
 	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), `"proposable":false`) {
 		t.Errorf("proposal with a secret value: %d %s", w.Code, w.Body)
+	}
+	for _, c := range []struct{ method, path, body string }{
+		{http.MethodPost, "/api/projects/alpha/services/web/changes?propose=1", `{"envSet":[{"name":"LOG_LEVEL","value":"debug"},{"name":"UPSTREAM","value":"https://u:hunter2-canary@up.example"}]}`},
+		{http.MethodPut, "/api/projects/alpha/services/web/env-vars/API_TOKEN?propose=1", `{"value":"hunter2-canary","auto":true}`},
+		{http.MethodPut, "/api/projects/alpha/services/web/env-vars/LOG_LEVEL?propose=1", `{"secretValue":"hunter2-canary"}`},
+	} {
+		if w := call(g.r, editor, c.method, c.path, c.body); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), `"proposable":false`) {
+			t.Errorf("proposal with a secret value %s %s: %d %s", c.path, c.body, w.Code, w.Body)
+		}
+	}
+	// A plain variable can be proposed: the skill's own example.
+	if cr := propose(t, g, editor, http.MethodPut, "/api/projects/alpha/services/web/env-vars/LOG_LEVEL?propose=1", `{"value":"debug","auto":true}`); cr.Status != db.ChangePending {
+		t.Errorf("plain variable: %+v", cr)
 	}
 	var n int
 	if err := d.QueryRowContext(t.Context(), `SELECT count(*) FROM "ChangeRequest" WHERE body LIKE '%hunter2%'`).Scan(&n); err != nil || n != 0 {
@@ -245,7 +259,7 @@ func TestEnvLimitedTokenProposes(t *testing.T) {
 	// What a propose would refuse gets no hint to propose it.
 	for _, c := range []struct{ name, method, path, body string }{
 		{"create environment", http.MethodPost, "/api/projects/alpha/services/web/envs", `{"name":"prod2","branch":"main"}`},
-		{"variable value", http.MethodPut, "/api/projects/alpha/services/web/env-vars/DB", `{"value":"fast"}`},
+		{"secret variable value", http.MethodPut, "/api/projects/alpha/services/web/env-vars/DB_PASSWORD", `{"value":"fast"}`},
 		{"restart", http.MethodPost, "/api/projects/alpha/services/web/restart", ""},
 		{"dry run", http.MethodPatch, "/api/projects/alpha/services/web?dryRun=1", `{"port":9090}`},
 	} {
