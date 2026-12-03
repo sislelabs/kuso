@@ -18,9 +18,9 @@ export class ApiError extends Error {
     // text when nothing better is there.
     const friendly =
       (body && typeof body === "object" && "error" in body && typeof (body as { error: unknown }).error === "string" && (body as { error: string }).error) ||
-      (typeof body === "string" && body.trim() !== "" && body.trim()) ||
+      (typeof body === "string" && body.trim() !== "" && !looksLikeHTML(body) && body.trim()) ||
       (body && typeof body === "object" && "message" in body && typeof (body as { message: unknown }).message === "string" && (body as { message: string }).message) ||
-      message;
+      (typeof body === "string" && looksLikeHTML(body) && status >= 502 && status <= 504 ? `The server didn't answer (${status})` : message);
     super(friendly as string);
     this.status = status;
     this.body = body;
@@ -28,6 +28,12 @@ export class ApiError extends Error {
       this.code = (body as { code: string }).code;
     }
   }
+}
+
+// A proxy in front of kuso (Traefik, Cloudflare) answers errors with an
+// HTML page, which is markup to the user, not a message.
+function looksLikeHTML(body: string): boolean {
+  return /^\s*<(!doctype|html|head|body)\b/i.test(body);
 }
 
 // isUnroutedEndpoint: the server has no such route, so it is older than the
