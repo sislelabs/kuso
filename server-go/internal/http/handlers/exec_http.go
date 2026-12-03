@@ -54,7 +54,9 @@ type ServiceExecResult struct {
 
 // RunExec runs one command in one pod of the service and answers its output.
 func (h *TerminalWSHandler) RunExec(w http.ResponseWriter, r *http.Request) {
-	if h.ConsoleEnabled != nil && !h.ConsoleEnabled() {
+	// Fails closed, unlike the WebSocket routes: no hook means no switch
+	// was wired, not that shell access is allowed.
+	if h.ConsoleEnabled == nil || !h.ConsoleEnabled() {
 		writeErr(w, http.StatusForbidden, "forbidden: shell access is disabled on this instance (kuso.console.enabled is false)")
 		return
 	}

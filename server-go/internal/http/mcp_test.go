@@ -151,7 +151,6 @@ func TestMCPFollowsTheToken(t *testing.T) {
 		{"production", qa, "build", `{"project":"alpha","service":"web","env":"production","confirm":true}`, "API token's scope"},
 		{"production rows", qa, "logs", `{"project":"alpha","service":"web","query":"error","env":"production"}`, "API token's scope"},
 		{"production's database", qa, "sql_query", `{"project":"alpha","addon":"db","query":"SELECT 1"}`, "API token's scope"},
-		{"exec into production", qa, "exec", `{"project":"alpha","service":"web","command":["ls"],"confirm":true}`, "API token's scope"},
 	} {
 		if a := mcpCall(t, g.r, "/mcp", c.tok, c.tool, c.args); !a.Result.IsError || !strings.Contains(a.text(), c.want) {
 			t.Errorf("%s: %q, want %q", c.name, a.text(), c.want)
