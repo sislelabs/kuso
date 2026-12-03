@@ -18,6 +18,8 @@ func TestMaskSecretValuesKeepsOnlyPlainValues(t *testing.T) {
 		{Name: "SESSION_KEY", Value: "abc", Source: "managed-secret", Plain: &no},
 		{Name: "OLD", Value: "abc", Source: "managed-secret"},
 		{Name: "DB_PASSWORD", Value: "pw", Source: "addon-secret"},
+		{Name: "CACHE_URL", Value: "redis://default:pw@cache:6379"},
+		{Name: "ALERTS", Value: "https://hooks.slack.com/services/T/B/x", Source: "managed-secret", Plain: &yes},
 	}
 	want := map[string]string{"LOG_LEVEL": "debug", "APP_URL": "https://shop.example"}
 	for _, e := range maskSecretValues(in) {
