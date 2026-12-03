@@ -37,6 +37,7 @@ import { CronPicker } from "@/components/shared/CronPicker";
 import { useCanOnProject, Perms, useNoWriteReason } from "@/features/auth";
 import { PitrSection } from "./PitrSection";
 import { BackupJobCallout, FollowedRestore } from "./BackupJobs";
+import { noPreRestoreCopy } from "./preRestoreCopy";
 import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
 import { nightlySchedule } from "@/lib/nightly-schedule";
@@ -172,7 +173,8 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
       // the server's type-the-name safeguard.
       restoreBackup(project, addon, key, into, confirm, replace),
     onSuccess: (res, vars) => {
-      toast.success("Restore started");
+      if (res.warning) toast.warning("Restore started", { description: res.warning });
+      else toast.success("Restore started");
       setElsewhere(vars.into ? { job: res.job, into: vars.into } : null);
       setConfirmKey(null);
       qc.invalidateQueries({ queryKey: addonBackupsQueryKey(project, addon) });
@@ -365,6 +367,7 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
         sourceName={addonShort(project, addon)}
         kind={thisAddon?.spec.kind}
         siblings={siblingAddons.map((a) => addonShort(project, a.metadata.name))}
+        noCopy={(name) => noPreRestoreCopy((allAddons.data ?? []).find((a) => a.metadata.name === addonCRName(project, name)))}
         onCancel={() => setConfirmKey(null)}
         onConfirm={(key, into, confirm, replace) => {
           // The dialog stays open (pending) until the server accepts the
@@ -383,6 +386,7 @@ function ConfirmRestore({
   sourceName,
   kind,
   siblings,
+  noCopy,
   onCancel,
   onConfirm,
 }: {
@@ -393,6 +397,8 @@ function ConfirmRestore({
   sourceName: string;
   kind?: string;
   siblings: string[];
+  // Why a restore into the named addon saves no copy first; null when it does.
+  noCopy: (name: string) => string | null;
   onCancel: () => void;
   onConfirm: (key: string, into?: string, confirm?: string, replace?: boolean) => void;
 }) {
@@ -414,6 +420,8 @@ function ConfirmRestore({
     }
   }, [item]);
   const into = target || sourceName;
+  const uncopied = noCopy(into);
+  const backupName = item ? tail(item.key.replace(/\/$/, "")) : "";
   return (
     <ConfirmDialog
       open={item !== null}
@@ -422,7 +430,23 @@ function ConfirmRestore({
         item && (
           <div className="space-y-2">
             <p>
-              {kind === "postgres" && !merge ? (
+              {uncopied ? (
+                <>
+                  {replace ? (
+                    <>
+                      kuso replaces everything in <span className="font-mono">{into}</span> with{" "}
+                      <span className="font-mono">{backupName}</span>.
+                    </>
+                  ) : (
+                    <>
+                      kuso loads <span className="font-mono">{backupName}</span> into{" "}
+                      <span className="font-mono">{into}</span>.
+                    </>
+                  )}{" "}
+                  <strong>No copy of {into} is saved first</strong>: {uncopied}. To be able to undo this, back it up before
+                  restoring.
+                </>
+              ) : kind === "postgres" && !merge ? (
                 <>
                   kuso first saves a copy of <span className="font-mono">{into}</span> as it is now (listed as
                   &ldquo;Before a restore&rdquo;), then replaces everything in it with{" "}
@@ -451,8 +475,8 @@ function ConfirmRestore({
             )}
             {kind === "s3" && (
               <p className="text-[var(--text-tertiary)]">
-                Objects of the same name are replaced, others stay. No copy of the current objects is taken first. Object
-                tags and older versions aren&apos;t part of a backup.
+                Objects of the same name are replaced, others stay. Object tags and older versions aren&apos;t part of a
+                backup.
               </p>
             )}
             {(siblings.length > 0 || kind === "postgres") && (

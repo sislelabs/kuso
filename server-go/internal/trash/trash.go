@@ -246,7 +246,7 @@ func (m *mover) move(ctx context.Context) error {
 	case KindService:
 		return m.serviceWithCopies(ctx)
 	case KindEnvironment:
-		return m.stop(ctx, kube.GVREnvironments, KindEnvironment, it.Name, "stopped")
+		return m.environment(ctx)
 	case KindAddon:
 		return m.stop(ctx, kube.GVRAddons, KindAddon, addons.CRName(it.Project, it.Name), "stopped")
 	case KindProject:
@@ -298,6 +298,27 @@ func (m *mover) envGroup(ctx context.Context) error {
 			continue
 		}
 		if err := m.stop(ctx, kube.GVRAddons, KindAddon, list[i].Name, "stopped"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// environment stops the environment and the addons made for it that no
+// other environment outside the bin uses: its purge deletes them too.
+func (m *mover) environment(ctx context.Context) error {
+	own, err := m.s.Projects.EnvScopeAddons(ctx, m.it.Project, m.it.Name)
+	if err != nil {
+		return fmt.Errorf("list the environment's addons: %w", err)
+	}
+	if err := m.stop(ctx, kube.GVREnvironments, KindEnvironment, m.it.Name, "stopped"); err != nil {
+		return err
+	}
+	for i := range own {
+		if kube.InBin(own[i].Annotations) {
+			continue
+		}
+		if err := m.stop(ctx, kube.GVRAddons, KindAddon, own[i].Name, "stopped"); err != nil {
 			return err
 		}
 	}
