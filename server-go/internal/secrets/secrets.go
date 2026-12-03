@@ -369,6 +369,7 @@ func (s *Service) setKey(ctx context.Context, project, service, env, key, value 
 	if err := s.upsertKey(ctx, ns, project, name, key, value); err != nil {
 		return err
 	}
+	s.Kube.RecordLiveSecret(ctx, ns, project, service, name)
 	if envCR != nil {
 		if err := s.attachToEnv(ctx, ns, envCR.Name, name); err != nil {
 			return err
@@ -428,6 +429,9 @@ func (s *Service) unsetKey(ctx context.Context, project, service, env, key strin
 	}
 	if !res.existed {
 		return ErrNotFound
+	}
+	if !res.empty {
+		s.Kube.RecordLiveSecret(ctx, ns, project, service, name)
 	}
 	if res.empty {
 		if envCR != nil {

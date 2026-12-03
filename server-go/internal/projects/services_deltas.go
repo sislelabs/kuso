@@ -693,9 +693,13 @@ func (s *Service) upsertManagedSecretKey(ctx context.Context, ns, project, servi
 		return err
 	}
 	s.Kube.KeepSecretValues(ctx, ns, project, service)
-	return retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+	if err := retry.RetryOnConflict(retry.DefaultBackoff, func() error {
 		return s.tryUpsertManagedSecretKey(ctx, ns, project, service, key, value, plain)
-	})
+	}); err != nil {
+		return err
+	}
+	s.Kube.RecordLiveSecret(ctx, ns, project, service, kube.ServiceSecretName(project, service))
+	return nil
 }
 
 func (s *Service) tryUpsertManagedSecretKey(ctx context.Context, ns, project, service, key, value string, plain bool) error {
@@ -785,6 +789,9 @@ func (s *Service) removeManagedSecretKey(ctx context.Context, ns, project, servi
 		removed, err = s.tryRemoveManagedSecretKey(ctx, ns, project, service, key)
 		return err
 	})
+	if err == nil && removed {
+		s.Kube.RecordLiveSecret(ctx, ns, project, service, kube.ServiceSecretName(project, service))
+	}
 	return removed, err
 }
 

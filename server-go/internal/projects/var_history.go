@@ -730,3 +730,48 @@ func (s *Service) writeManagedSecretKeys(ctx context.Context, u *VarUndo, cur ma
 		return nil
 	})
 }
+
+// VarsMissingFromCopy names the variables of a service's managed Secret
+// whose newest recorded change left a state that data (kuso's copy of the
+// Secret) and the service spec don't reproduce: the copy predates them, so
+// restoring it brings back an older value or none. Only the service-wide
+// Secret has variable history; any other name returns nothing.
+func (s *Service) VarsMissingFromCopy(ctx context.Context, ns, project, service, secretName string, data map[string][]byte) ([]string, error) {
+	if secretName != kube.ServiceSecretName(project, service) {
+		return nil, nil
+	}
+	hist, err := s.loadVarHistory(ctx, ns, project, service)
+	if err != nil || len(hist) == 0 {
+		return nil, err
+	}
+	svc, err := s.Kube.GetKusoService(ctx, ns, serviceCRName(project, service))
+	if err != nil {
+		return nil, err
+	}
+	now := varStates(svc.Spec.EnvVars)
+	for k, v := range data {
+		st, val := now[k], string(v)
+		st.Secret = &val
+		now[k] = st
+	}
+	type newest struct {
+		at    time.Time
+		after string
+	}
+	last := map[string]newest{}
+	for _, e := range hist {
+		for name, c := range e.Changes {
+			if n, ok := last[name]; !ok || e.At.After(n.at) {
+				last[name] = newest{e.At, c.After}
+			}
+		}
+	}
+	var out []string
+	for name, n := range last {
+		if now[name].sum() != n.after {
+			out = append(out, name)
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}

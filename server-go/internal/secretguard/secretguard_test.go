@@ -2,6 +2,7 @@ package secretguard
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -242,5 +243,46 @@ func TestSweepChanged_KeepsOtherMountedCopies(t *testing.T) {
 	}
 	if _, ok := hist.LiveSecret(scope); !ok {
 		t.Error("env-scope Secret's copy missing")
+	}
+}
+
+// R8-REL-2: the restore keeps the value-kind marks, and a copy the variable
+// history shows is behind is reported as such, naming what to set again.
+func TestRestore_KeepsAnnotationsAndNamesLostVariables(t *testing.T) {
+	ctx := context.Background()
+	g, kc, events := fixture(t)
+	const kinds = `{"MIGRATE_ON_BOOT":"plain:x"}`
+	sec, err := kc.Clientset.CoreV1().Secrets("kuso").Get(ctx, secretName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sec.Annotations = map[string]string{"kuso.sislelabs.com/env-value-kinds": kinds, "unrelated": "x"}
+	if _, err := kc.Clientset.CoreV1().Secrets("kuso").Update(ctx, sec, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	g.MissingFromCopy = func(_ context.Context, _, _, _, _ string, data map[string][]byte) ([]string, error) {
+		if _, ok := data["OPTEST2"]; !ok {
+			return []string{"OPTEST2"}, nil
+		}
+		return nil, nil
+	}
+	if err := g.SweepNamespace(ctx, "kuso"); err != nil {
+		t.Fatal(err)
+	}
+	if err := kc.Clientset.CoreV1().Secrets("kuso").Delete(ctx, secretName, metav1.DeleteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.SweepNamespace(ctx, "kuso"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := kc.Clientset.CoreV1().Secrets("kuso").Get(ctx, secretName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("secret not restored: %v", err)
+	}
+	if got.Annotations["kuso.sislelabs.com/env-value-kinds"] != kinds || got.Annotations["unrelated"] != "" {
+		t.Errorf("restored annotations = %v", got.Annotations)
+	}
+	if len(*events) != 1 || (*events)[0].Severity != "error" || !strings.Contains((*events)[0].Description, "OPTEST2") {
+		t.Fatalf("events = %+v, want an error naming OPTEST2", *events)
 	}
 }

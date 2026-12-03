@@ -682,7 +682,7 @@ func TestUnsetKey_LastKeyForgetsGuardCopy(t *testing.T) {
 	}, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Kube.KeepLiveSecret(ctx, "kuso", "alpha", "web", "alpha-web-secrets", data); err != nil {
+	if err := s.Kube.KeepLiveSecret(ctx, "kuso", "alpha", "web", "alpha-web-secrets", &corev1.Secret{Data: data}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.UnsetKey(ctx, "alpha", "web", "", "K"); err != nil {

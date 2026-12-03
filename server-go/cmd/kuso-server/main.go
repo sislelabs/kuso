@@ -1200,7 +1200,8 @@ func main() {
 			goSafe(logger, "secretguard", func() {
 				(&secretguard.Guard{
 					Kube: kc, Namespace: *namespace, Emit: notifyDisp.Emit,
-					Logger: logger.With("component", "secretguard"),
+					Logger:          logger.With("component", "secretguard"),
+					MissingFromCopy: projSvc.VarsMissingFromCopy,
 				}).Run(workCtx)
 			})
 			// Tell readyz this pod is leading AND running the poller, so
