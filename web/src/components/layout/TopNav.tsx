@@ -648,7 +648,15 @@ function EnvironmentSwitcher({ project }: { project: string }) {
             <span className="font-mono text-[var(--text-primary)]">{currentEnv}</span>
             {preview
               ? `, including the data in its own databases. A new push to the ${preview.pr ? "PR" : "branch"} can create the preview again.`
-              : ". They wait in the recycle bin with their data until it purges them, and Settings → Recycle bin can restore them."}{" "}
+              : (
+                <>
+                  . They wait in the recycle bin with their data until it purges them, and the project&apos;s{" "}
+                  <Link href={`/projects/${encodeURIComponent(project)}/settings#trash`} className="text-[var(--link)] hover:underline">
+                    Recycle bin
+                  </Link>{" "}
+                  can restore them.
+                </>
+              )}{" "}
             Production is not touched.
           </>
         }
