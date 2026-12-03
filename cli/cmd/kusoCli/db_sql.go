@@ -72,22 +72,23 @@ information_schema are filtered out). Requires the project admin role.`,
 }
 
 var dbColumnsCmd = &cobra.Command{
-	Use:   "columns <project> <addon> --table <table> [--schema <schema>]",
+	Use:   "columns <project> <addon> <table> [--schema <schema>]",
 	Short: "Show a table's columns, types, and primary key",
 	Long: `Introspect one table's columns (name, type, nullability, default,
 enum values) plus its primary key. --schema defaults to "public".
 Requires the project admin role.`,
-	Args: cobra.ExactArgs(2),
-	Example: `  kuso db columns scubatony scubatony-db --table users
+	Args: cobra.RangeArgs(2, 3),
+	Example: `  kuso db columns scubatony scubatony-db users
   kuso db columns scubatony scubatony-db --table users --schema public -o json`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
-		if sqlTable == "" {
-			return fmt.Errorf("--table is required")
+		table, err := tableArg(cmd, args)
+		if err != nil {
+			return err
 		}
-		resp, err := api.SQLColumns(args[0], args[1], sqlSchema, sqlTable, sqlDatabase)
+		resp, err := api.SQLColumns(args[0], args[1], sqlSchema, table, sqlDatabase)
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("list columns: %w", err)
 		}
@@ -132,23 +133,24 @@ Requires the project admin role.`,
 }
 
 var dbRowsCmd = &cobra.Command{
-	Use:   "rows <project> <addon> --table <table> [--schema <schema>] [--limit N]",
+	Use:   "rows <project> <addon> <table> [--schema <schema>] [--limit N]",
 	Short: "Page rows from a single table",
 	Long: `Fetch a page of rows from one table. --schema defaults to "public",
 --limit defaults to the server's page size (100, max 1000). Renders a
 table by default; wide tables wrap badly, so -o json is often nicer (and
 is the stable shape for scripts). Requires the project admin role.`,
-	Args: cobra.ExactArgs(2),
+	Args: cobra.RangeArgs(2, 3),
 	Example: `  kuso db rows scubatony scubatony-db --table users
   kuso db rows scubatony scubatony-db --table users --limit 10 -o json | jq '.rows'`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
-		if sqlTable == "" {
-			return fmt.Errorf("--table is required")
+		table, err := tableArg(cmd, args)
+		if err != nil {
+			return err
 		}
-		resp, err := api.SQLRows(args[0], args[1], sqlSchema, sqlTable, sqlLimit, sqlOffset, sqlDatabase)
+		resp, err := api.SQLRows(args[0], args[1], sqlSchema, table, sqlLimit, sqlOffset, sqlDatabase)
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("fetch rows: %w", err)
 		}
@@ -313,10 +315,10 @@ then aim any other db subcommand at one with --database.`,
 
 func init() {
 	dbColumnsCmd.Flags().StringVar(&sqlSchema, "schema", "public", "table schema")
-	dbColumnsCmd.Flags().StringVar(&sqlTable, "table", "", "table name (required)")
+	dbColumnsCmd.Flags().StringVar(&sqlTable, "table", "", "table name (or give it as the third argument)")
 
 	dbRowsCmd.Flags().StringVar(&sqlSchema, "schema", "public", "table schema")
-	dbRowsCmd.Flags().StringVar(&sqlTable, "table", "", "table name (required)")
+	dbRowsCmd.Flags().StringVar(&sqlTable, "table", "", "table name (or give it as the third argument)")
 	dbRowsCmd.Flags().IntVar(&sqlLimit, "limit", 0, "max rows to return (0 = server default 100, max 1000)")
 	// The client and server have always taken an offset; the sole caller
 	// passed a literal 0, so tables past the 1000-row cap were
@@ -342,4 +344,19 @@ func init() {
 	dbCmd.AddCommand(dbRowsCmd)
 	dbCmd.AddCommand(dbSQLCmd)
 	dbCmd.AddCommand(dbDatabasesCmd)
+}
+
+// tableArg is the table from the third positional or --table; agents
+// reach for `kuso db columns <p> <addon> users` first.
+func tableArg(cmd *cobra.Command, args []string) (string, error) {
+	if len(args) < 3 {
+		if sqlTable == "" {
+			return "", asUsage(fmt.Errorf("name the table: %s %s %s <table>", cmd.CommandPath(), args[0], args[1]))
+		}
+		return sqlTable, nil
+	}
+	if sqlTable != "" && sqlTable != args[2] {
+		return "", asUsage(fmt.Errorf("table given twice: %q and --table %q", args[2], sqlTable))
+	}
+	return args[2], nil
 }

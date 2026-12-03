@@ -50,6 +50,8 @@ var (
 	buildTriggerEnv         string
 	buildWaitTimeout        time.Duration
 	buildSkipRollout        bool
+	buildWaitCommit         string
+	buildAppearTimeout      time.Duration
 )
 
 // buildSummaryRow is the slice of the builds list a wait needs.
@@ -167,8 +169,10 @@ serve it. Exits non-zero when the build fails, is cancelled or its release
 hook fails, when its pods crash, fail their health check or can't start,
 and on timeout. --no-rollout stops at the end of the build. Without a
 build id it waits on the newest unfinished build, or the newest build when
-none is running.`,
+none is running. --commit waits for the build of that commit, e.g. right
+after git push, and fails when none shows up within --appear-timeout.`,
 	Example: `  kuso build wait shop web
+  kuso build wait shop web --commit $(git rev-parse HEAD)
   kuso build wait shop web shop-web-1a2b3c4d5e6f-x7k2 --timeout 30m`,
 	Args: cobra.RangeArgs(2, 3),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -178,6 +182,15 @@ none is running.`,
 		id := ""
 		if len(args) == 3 {
 			id = args[2]
+		}
+		if buildWaitCommit != "" {
+			if id != "" {
+				return asUsage(fmt.Errorf("give a build id or --commit, not both"))
+			}
+			var err error
+			if id, err = buildForCommit(args[0], args[1], buildWaitCommit, buildAppearTimeout); err != nil {
+				return err
+			}
 		}
 		return waitBuild(args[0], args[1], id, buildSkipRollout, buildWaitTimeout)
 	},
@@ -212,6 +225,44 @@ func waitBuild(project, service, id string, skipRollout bool, timeout time.Durat
 		return nil
 	}
 	return waitBuildServing(project, service, id, "", timeout)
+}
+
+// buildForCommit is the id of the newest build of commit sha (a prefix),
+// polling until one appears: a push's webhook can land after the push
+// returns.
+func buildForCommit(project, service, sha string, appear time.Duration) (string, error) {
+	sha = strings.ToLower(strings.TrimSpace(sha))
+	if len(sha) < 7 || strings.Trim(sha, "0123456789abcdef") != "" {
+		return "", asUsage(fmt.Errorf("--commit wants a commit sha of at least 7 hex characters, got %q", sha))
+	}
+	id := ""
+	fmt.Printf("waiting for a build of %s\n", shortSha(sha))
+	err := newPoller(5*time.Second, appear, 24).run("list builds", func() (*resty.Response, error) {
+		return api.ListBuilds(project, service)
+	}, func(body []byte) (bool, error) {
+		var items []buildRow
+		if err := json.Unmarshal(body, &items); err != nil {
+			return false, fmt.Errorf("decode builds: %w", err)
+		}
+		for _, b := range items {
+			if strings.HasPrefix(strings.ToLower(b.CommitSha), sha) {
+				id = b.ID
+				return true, nil
+			}
+		}
+		return false, nil
+	})
+	if errors.Is(err, errPollTimeout) {
+		return "", fmt.Errorf("no build of %s for %s/%s after %s; is the branch tracked and did the push touch this service's path? check `kuso build list %s %s`", shortSha(sha), project, service, appear, project, service)
+	}
+	return id, err
+}
+
+func shortSha(sha string) string {
+	if len(sha) > 12 {
+		return sha[:12]
+	}
+	return sha
 }
 
 var buildTriggerCmd = &cobra.Command{
@@ -648,6 +699,8 @@ func init() {
 	buildWaitCmd.Flags().DurationVar(&buildWaitTimeout, "timeout", 20*time.Minute, "how long to wait for the build, and again for its rollout")
 	buildWaitCmd.Flags().BoolVar(&buildSkipRollout, "no-rollout", false, "stop when the build finishes instead of when its pods serve it")
 	buildWaitCmd.Flags().BoolVar(&noVerify, "no-verify", false, "stop when its pods serve it, without waiting for the deploy check's verdict")
+	buildWaitCmd.Flags().StringVar(&buildWaitCommit, "commit", "", "wait for the build of this `sha` (short or full), e.g. after git push")
+	buildWaitCmd.Flags().DurationVar(&buildAppearTimeout, "appear-timeout", 3*time.Minute, "with --commit, how long to wait for its build to show up")
 	buildTriggerCmd.Flags().StringVar(&buildTriggerBranch, "branch", "", "branch to build (default: project default branch)")
 	buildTriggerCmd.Flags().StringVar(&buildTriggerRef, "ref", "", "full 40-character commit SHA to build (use --branch for a branch head)")
 	buildTriggerCmd.Flags().BoolVar(&buildTriggerDryRun, "dry-run", false, "print what would build without creating a build")

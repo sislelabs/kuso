@@ -152,11 +152,12 @@ var getProjectsCmd = &cobra.Command{
 // ---------------- get services <project> ----------------
 
 var getServicesCmd = &cobra.Command{
-	Use:     "services <project>",
+	Use:     "services <project> [service]",
 	Aliases: []string{"service", "s"},
-	Short:   "List services in a project",
-	Args:    cobra.ExactArgs(1),
+	Short:   "List services in a project, or show one",
+	Args:    cobra.RangeArgs(1, 2),
 	Example: `  kuso get services analiz
+  kuso get services analiz web
   kuso get services analiz -o json`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
@@ -173,6 +174,16 @@ var getServicesCmd = &cobra.Command{
 		sort.Slice(items, func(i, j int) bool {
 			return resourceName(items[i]) < resourceName(items[j])
 		})
+		if len(args) == 2 {
+			one, err := pickService(items, args[0], args[1])
+			if err != nil {
+				return err
+			}
+			if outputFormat == "json" {
+				return jsonOut(one)
+			}
+			items = []map[string]any{one}
+		}
 		switch outputFormat {
 		case "json":
 			return jsonOut(items)
@@ -224,6 +235,21 @@ var getServicesCmd = &cobra.Command{
 			return fmt.Errorf("unsupported output format %q", outputFormat)
 		}
 	},
+}
+
+func pickService(items []map[string]any, project, service string) (map[string]any, error) {
+	var names []string
+	for _, s := range items {
+		if _, isCopy := copyOf(s, project); isCopy {
+			continue
+		}
+		short := stripPrefix(resourceName(s), project+"-")
+		if short == service || resourceName(s) == service {
+			return s, nil
+		}
+		names = append(names, short)
+	}
+	return nil, fmt.Errorf("no service %q in project %s (services: %s)", service, project, strings.Join(names, ", "))
 }
 
 // ---------------- get envs <project> ----------------

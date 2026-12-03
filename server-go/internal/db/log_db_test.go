@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 )
@@ -196,5 +197,45 @@ func TestLogDB_SearchLogsPaging(t *testing.T) {
 	}
 	if len(big) != 25 {
 		t.Errorf("clamp: got %d, want all 25", len(big))
+	}
+}
+
+// Several search texts are ORed, each escaped like a single one.
+func TestLogDB_SearchAnyOfTerms(t *testing.T) {
+	d := openTestDB(t).AsLogDB()
+	ctx := context.Background()
+	now := time.Now().UTC()
+	if err := d.InsertLogLines(ctx, []LogLine{
+		{Ts: now, Pod: "p", Project: "alpha", Service: "web", Line: "cron/export started"},
+		{Ts: now, Pod: "p", Project: "alpha", Service: "web", Line: "OOMKilled"},
+		{Ts: now, Pod: "p", Project: "alpha", Service: "web", Line: "request 200 OK"},
+		{Ts: now, Pod: "p", Project: "alpha", Service: "web", Line: "100x done"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := d.SearchLogs(ctx, SearchLogsRequest{Project: "alpha", Queries: []string{"cron/export", "oomkilled", "100%"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, r := range rows {
+		got = append(got, r.Line)
+	}
+	if len(got) != 2 || !slices.Contains(got, "cron/export started") || !slices.Contains(got, "OOMKilled") {
+		t.Fatalf("want the cron and OOM lines, got %q", got)
+	}
+	// The project filter still applies to every ORed term.
+	if rows, err := d.SearchLogs(ctx, SearchLogsRequest{Project: "beta", Queries: []string{"cron/export", "OOMKilled"}}); err != nil || len(rows) != 0 {
+		t.Fatalf("other project: %v %v", rows, err)
+	}
+	if _, err := d.SearchLogs(ctx, SearchLogsRequest{Queries: []string{"okay", "ab"}}); !errors.Is(err, ErrLogQueryTooShort) {
+		t.Fatalf("short second term: %v", err)
+	}
+	many := make([]string, MaxLogQueryTerms+1)
+	for i := range many {
+		many[i] = fmt.Sprintf("term-%d", i)
+	}
+	if _, err := d.SearchLogs(ctx, SearchLogsRequest{Queries: many}); !errors.Is(err, ErrLogTooManyTerms) {
+		t.Fatalf("too many terms: %v", err)
 	}
 }
