@@ -11,6 +11,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -23,6 +24,7 @@ type waitArgs struct {
 	Service        string `json:"service,omitempty" jsonschema:"service short name; not needed with run"`
 	Env            string `json:"env,omitempty" jsonschema:"environment; empty = production (with build: every env the build deploys to)"`
 	Build          string `json:"build,omitempty" jsonschema:"wait for this build first, then for its pods"`
+	Commit         string `json:"commit,omitempty" jsonschema:"git sha (7+ hex) just pushed: wait for its build, then as build"`
 	Run            string `json:"run,omitempty" jsonschema:"wait for this one-shot run instead"`
 	Domain         string `json:"domain,omitempty" jsonschema:"a hostname of service: wait for its certificate"`
 	Addon          string `json:"addon,omitempty" jsonschema:"wait until this addon is up"`
@@ -48,6 +50,16 @@ func registerWait(server *mcp.Server, client *kusoclient.Client) {
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args waitArgs) (*mcp.CallToolResult, struct{}, error) {
 		if args.Project == "" || args.Service == "" && args.Run == "" && args.Addon == "" || args.Domain != "" && args.Service == "" {
 			return nil, struct{}{}, errors.New("project and service (or run, or addon) are required; domain needs service")
+		}
+		if args.Commit != "" {
+			if args.Build != "" || args.Service == "" {
+				return nil, struct{}{}, errors.New("commit needs service, and goes without build")
+			}
+			sha := strings.ToLower(strings.TrimSpace(args.Commit))
+			if len(sha) < 7 || strings.Trim(sha, "0123456789abcdef") != "" {
+				return nil, struct{}{}, fmt.Errorf("commit wants a git sha of at least 7 hex characters, got %q", args.Commit)
+			}
+			args.Commit = sha
 		}
 		d := waitDefault
 		if args.TimeoutSeconds > 0 {
@@ -103,6 +115,11 @@ func (w *waiter) run(ctx context.Context) (string, error) {
 	var envs []string
 	if w.args.Env != "" || w.args.Build == "" {
 		envs = []string{fallback(strings.TrimSpace(w.args.Env), "production")}
+	}
+	if w.args.Commit != "" {
+		if text, err := w.poll(ctx, w.commitStep); err != nil || text != "" {
+			return text, err
+		}
 	}
 	if w.args.Build != "" {
 		text, err := w.poll(ctx, func(ctx context.Context) (string, bool, error) {
@@ -205,6 +222,53 @@ func (w *waiter) buildStep(ctx context.Context) (text string, done bool, live []
 		return text, true, nil, nil
 	}
 	return "", false, nil, nil
+}
+
+// commitAppear is how long a commit's build may take to show up, counted
+// from the first wait for it, as `kuso build wait --appear-timeout`.
+var commitAppear = 3 * time.Minute
+
+// commitAsked is when this process was first asked about each commit, so
+// the appear time spans the agent's repeated calls.
+var commitAsked = struct {
+	sync.Mutex
+	at map[string]time.Time
+}{at: map[string]time.Time{}}
+
+func firstAsked(key string, now time.Time) time.Time {
+	commitAsked.Lock()
+	defer commitAsked.Unlock()
+	for k, t := range commitAsked.at {
+		if now.Sub(t) > time.Hour {
+			delete(commitAsked.at, k)
+		}
+	}
+	if t, ok := commitAsked.at[key]; ok {
+		return t
+	}
+	commitAsked.at[key] = now
+	return now
+}
+
+// commitStep finds the newest build of args.Commit and goes on as a wait
+// for that build. Mirrors buildForCommit in cli/cmd/kusoCli/build.go.
+func (w *waiter) commitStep(ctx context.Context) (string, bool, error) {
+	var list []buildSummary
+	if err := w.client.GetJSON(ctx, apiPath("api", "projects", w.args.Project, "services", w.args.Service, "builds"), &list); err != nil {
+		return "", false, fmt.Errorf("list builds: %w", err)
+	}
+	if i := slices.IndexFunc(list, func(b buildSummary) bool { return strings.HasPrefix(strings.ToLower(b.CommitSha), w.args.Commit) }); i >= 0 {
+		w.args.Build = list[i].ID
+		return "", true, nil
+	}
+	short := w.args.Commit[:min(len(w.args.Commit), 12)]
+	since := firstAsked(w.args.Project+"/"+w.args.Service+"@"+w.args.Commit, time.Now())
+	if waited := time.Since(since); waited >= commitAppear {
+		return fmt.Sprintf("FAILED: no build of %s for %s/%s after %s; is the branch tracked and did the push touch this service's path? list_builds shows what was built.",
+			short, w.args.Project, w.args.Service, waited.Round(time.Second)), true, nil
+	}
+	w.last = "no build of " + short + " yet"
+	return "", false, nil
 }
 
 // findBuild looks for the build among the service's, then among its env
