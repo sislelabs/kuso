@@ -722,9 +722,24 @@ func (h *ProjectsHandler) needsFeed(ctx context.Context) ([]needs.Item, error) {
 	if err != nil {
 		return nil, err
 	}
+	// A deleted project's rows never get their closing event.
+	var live map[string]bool
+	if h.Svc != nil {
+		ps, err := h.Svc.List(ctx)
+		if err != nil {
+			return nil, err
+		}
+		live = make(map[string]bool, len(ps))
+		for _, p := range ps {
+			live[p.Name] = true
+		}
+	}
 	var out []needs.Item
 	seen := map[string]bool{}
 	for _, e := range events {
+		if live != nil && e.Project != "" && !live[e.Project] {
+			continue
+		}
 		kind, sev := "", needs.Medium
 		switch {
 		case e.Type == "alert.fired":

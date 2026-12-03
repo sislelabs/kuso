@@ -255,9 +255,11 @@ func (g *Guard) restore(ctx context.Context, ns string, k serviceKey, name strin
 	}
 	g.logger().Warn("secretguard: restored a variables Secret deleted outside kuso", "namespace", ns, "secret", name, "keys", len(keys))
 	g.clearReported(ns, name)
+	// info, not warn: a warn platform.unhealthy is an attention row that
+	// only a platform.recovered closes, and nothing is left to recover.
 	g.emit(notify.Event{
 		Type:     notify.EventPlatformUnhealthy,
-		Severity: "warn",
+		Severity: "info",
 		Project:  k.project,
 		Service:  k.service,
 		Title:    "⚠ " + k.project + "/" + k.service + " · variables Secret restored",
