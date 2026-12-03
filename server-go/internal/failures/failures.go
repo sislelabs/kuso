@@ -446,7 +446,7 @@ var logDetectors = []logDetector{
 		kind:      KindCloneRefMissing,
 		tab:       TabLogs,
 		buildTime: true,
-		re:        regexp.MustCompile(`(?i)couldn't find remote ref|remote branch \S+ not found|fatal: reference is not a tree:|unadvertised object|wanted ref \S+ not found|fatal: couldn't find remote ref`),
+		re:        cloneRefMissingRe,
 		// The default copy is for a build that FAILED on it: it never says
 		// "nothing to fix", because only the poller knows whether the ref
 		// was a throwaway branch (it then cancels and applies
@@ -863,6 +863,18 @@ func briefLine(s string) string {
 		return s
 	}
 	return strings.ToValidUTF8(s[:maxBriefLine], "") + "…"
+}
+
+var cloneRefMissingRe = regexp.MustCompile(`(?i)couldn't find remote ref|remote branch \S+ not found|fatal: reference is not a tree:|unadvertised object|wanted ref \S+ not found|fatal: couldn't find remote ref`)
+
+// refMissingSummary is in both summaries a clone_ref_missing build is
+// stored with (the default one and BranchMissing's).
+const refMissingSummary = "no longer exists in the repository"
+
+// IsRefMissing reports whether a failed build's stored message says the
+// branch or commit it cloned is gone: the raw git line or its summary.
+func IsRefMissing(msg string) bool {
+	return strings.Contains(msg, refMissingSummary) || cloneRefMissingRe.MatchString(msg)
 }
 
 // BranchMissing rewrites a clone_ref_missing classification for the case

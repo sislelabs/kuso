@@ -5,6 +5,7 @@ import {
   checkRepoAccess,
   classifyRepoReadFailure,
   inspectRepo,
+  launchPlanAddons,
   useDetectRuntime,
   useScanAddons,
   type AddonSuggestion,
@@ -82,9 +83,17 @@ export function useRepoDetection(
     const timer = setTimeout(
       () => {
         if (picked.byUrl) {
-          // No App: the server reads the repo by URL. Addon scanning is
-          // an App-only feature, so there are no suggestions here.
+          // No App: the server reads the repo by URL, and suggests addons
+          // the way `kuso launch <url>` does.
           setDet((d) => ({ ...d, suggestions: [] }));
+          void launchPlanAddons({
+            repoUrl: picked.byUrl.url,
+            token: picked.byUrl.token || undefined,
+            branch: picked.repo.defaultBranch,
+            path: trimmed || undefined,
+          }).then((suggestions) => {
+            if (mine === seq.current) setDet((d) => ({ ...d, suggestions }));
+          });
           inspectRepo({
             url: picked.byUrl.url,
             token: picked.byUrl.token || undefined,

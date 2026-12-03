@@ -309,9 +309,9 @@ func rolloutFailure(project, svc, group, runtime string, status map[string]any, 
 		look, back := failingRolloutHints(project, svc, group, runtime, runtime != "image" && hasPreviousBuild(project, svc, group))
 		msg += "\n  look:      " + look
 		if back != "" {
-			msg += fmt.Sprintf("\n  roll back: %s, or kuso revision undo %s %s for a config change", back, project, svc)
+			msg += fmt.Sprintf("\n  roll back: %s, or kuso revision undo %s %s%s for a config change", back, project, svc, envFlag(group))
 		} else {
-			msg += fmt.Sprintf("\n  roll back: no earlier build to go back to; kuso revision undo %s %s undoes a config change", project, svc)
+			msg += fmt.Sprintf("\n  roll back: no earlier build to go back to; kuso revision undo %s %s%s undoes a config change", project, svc, envFlag(group))
 		}
 	case "stopped":
 		msg += fmt.Sprintf("\n  start it: kuso project service start %s %s", project, svc)
@@ -436,7 +436,9 @@ one fails.
 Once it serves, it waits for the deploy check (2 minutes unless the
 service sets another window): healthy, not verified (too little traffic
 to tell), or regressed, which exits non-zero with the evidence and the
-command that goes back. --no-verify returns as soon as it serves.`,
+command that goes back. A service whose traffic before the deploy is too
+little to judge returns once it serves ("live; not enough traffic to
+verify errors"). --no-verify returns as soon as it serves.`,
 		Example: `  kuso rollout wait shop web
   kuso rollout wait shop web --env staging --timeout 5m
   kuso rollout wait shop`,

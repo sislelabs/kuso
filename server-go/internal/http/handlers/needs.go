@@ -16,6 +16,7 @@ import (
 	"kuso/server/internal/auth"
 	"kuso/server/internal/backuphealth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/failures"
 	"kuso/server/internal/forecast"
 	"kuso/server/internal/health"
 	"kuso/server/internal/hostcheck"
@@ -244,7 +245,7 @@ func (h *ProjectsHandler) buildNeeds(ctx context.Context) (needsSnapshot, error)
 	}
 	items, err := h.needsWorkloads(ctx, envs)
 	add("workloads", items, err)
-	items, err = h.needsBuilds(ctx)
+	items, err = h.needsBuilds(ctx, envs)
 	add("builds", items, err)
 	items, err = h.needsBackups(ctx)
 	add("backups", items, err)
@@ -401,8 +402,9 @@ func workloadCause(b health.BadWorkload) (cause, fixKey string) {
 // build it refused (vulnscan.BlockMessage).
 const cveBlockedMarker = "fixable critical"
 
-// needsBuilds reports services whose newest build failed.
-func (h *ProjectsHandler) needsBuilds(ctx context.Context) ([]needs.Item, error) {
+// needsBuilds reports services whose newest build failed. envs says
+// whether a version is already serving; nil when they could not be read.
+func (h *ProjectsHandler) needsBuilds(ctx context.Context, envs map[string]needsEnv) ([]needs.Item, error) {
 	if h.DB == nil {
 		return nil, nil
 	}
@@ -418,40 +420,89 @@ func (h *ProjectsHandler) needsBuilds(ctx context.Context) ([]needs.Item, error)
 		if rec.Status != "failed" && rec.Status != "release-failed" {
 			continue
 		}
-		svc := strings.TrimPrefix(rec.Service, rec.Project+"-")
-		it := needs.Item{
-			Project: rec.Project, Service: svc, Severity: needs.High, Since: timePtr(rec.CreatedAt),
-			Episode: rec.BuildName, Cause: firstLine(rec.ErrorMessage),
-		}
-		link := notify.ServiceLink(rec.Project, svc, "deployments", "")
-		why := needs.CommandFix("See why", fmt.Sprintf("kuso build why %s %s", rec.Project, svc), link)
-		switch {
-		case strings.Contains(rec.ErrorMessage, cveBlockedMarker):
-			it.Kind = needs.KindCVEBlocked
-			it.Title = fmt.Sprintf("%s: the newest build was held back for a critical vulnerability", svc)
-			it.Impact = "The previous version keeps serving; the change you pushed is not live."
-			it.Fixes = []needs.Fix{needs.CommandFix("See the vulnerabilities", fmt.Sprintf("kuso vulns show %s %s", rec.Project, svc), notify.ServiceLink(rec.Project, svc, "vulnerabilities", ""))}
-		case rec.Status == "release-failed":
-			it.Kind = needs.KindBuildFailing
-			it.Title = fmt.Sprintf("%s: the release command of the newest build failed", svc)
-			it.Impact = "The new version is not serving, and the database may be half-migrated."
-			it.Fixes = []needs.Fix{why, needs.CommandFix("Run the release command again", fmt.Sprintf("kuso build retry-release %s %s %s", rec.Project, svc, rec.BuildName), link)}
-		default:
-			it.Kind = needs.KindBuildFailing
-			it.Title = fmt.Sprintf("%s: the newest build failed", svc)
-			it.Impact = "The previous version keeps serving; the change you pushed is not live."
-			it.Fixes = []needs.Fix{why, needs.CommandFix("Build again", fmt.Sprintf("kuso build trigger %s %s", rec.Project, svc), link)}
-		}
-		if rec.Branch != "" {
-			it.Title += " (" + rec.Branch + ")"
-		}
-		if rec.PreviewEnv != "" {
-			it.Env, it.Severity = rec.PreviewEnv, needs.Low
-		}
-		it.ID = needs.ID(it.Kind, rec.Project, svc, rec.Branch)
-		out = append(out, it)
+		out = append(out, buildNeed(rec, envs))
 	}
 	return out, err
+}
+
+// Copy for what a failed build leaves running.
+const (
+	impactOldServes   = "The previous version keeps serving; the change you pushed is not live."
+	impactNoneServing = "Nothing is serving yet: no version of it has deployed."
+	impactUnknown     = "The change you pushed is not live."
+)
+
+func buildNeed(rec db.BuildRecord, envs map[string]needsEnv) needs.Item {
+	svc := strings.TrimPrefix(rec.Service, rec.Project+"-")
+	it := needs.Item{
+		Project: rec.Project, Service: svc, Severity: needs.High, Since: timePtr(rec.CreatedAt),
+		Episode: rec.BuildName, Cause: firstLine(rec.ErrorMessage),
+	}
+	impact := impactUnknown
+	if serving, known := buildServing(envs, rec, svc); known && serving {
+		impact = impactOldServes
+	} else if known {
+		impact = impactNoneServing
+	}
+	link := notify.ServiceLink(rec.Project, svc, "deployments", "")
+	why := needs.CommandFix("See why", fmt.Sprintf("kuso build why %s %s", rec.Project, svc), link)
+	switch {
+	case strings.Contains(rec.ErrorMessage, cveBlockedMarker):
+		it.Kind = needs.KindCVEBlocked
+		it.Title = fmt.Sprintf("%s: the newest build was held back for a critical vulnerability", svc)
+		it.Impact = impact
+		it.Fixes = []needs.Fix{needs.CommandFix("See the vulnerabilities", fmt.Sprintf("kuso vulns show %s %s", rec.Project, svc), notify.ServiceLink(rec.Project, svc, "vulnerabilities", ""))}
+	case rec.Status == "release-failed":
+		it.Kind = needs.KindBuildFailing
+		it.Title = fmt.Sprintf("%s: the release command of the newest build failed", svc)
+		it.Impact = "The new version is not serving, and the database may be half-migrated."
+		it.Fixes = []needs.Fix{why, needs.CommandFix("Run the release command again", fmt.Sprintf("kuso build retry-release %s %s %s", rec.Project, svc, rec.BuildName), link)}
+	case failures.IsRefMissing(rec.ErrorMessage):
+		it.Kind = needs.KindBuildFailing
+		it.Title = fmt.Sprintf("%s: the branch it builds no longer exists", svc)
+		it.Impact = impact
+		// Building again clones the same missing branch.
+		it.Fixes = []needs.Fix{
+			needs.CommandFix("Change branch", fmt.Sprintf("kuso project service set %s %s --branch <branch> && kuso build trigger %s %s", rec.Project, svc, rec.Project, svc), notify.ServiceLink(rec.Project, svc, "settings", "")),
+			why,
+		}
+	default:
+		it.Kind = needs.KindBuildFailing
+		it.Title = fmt.Sprintf("%s: the newest build failed", svc)
+		it.Impact = impact
+		it.Fixes = []needs.Fix{why, needs.CommandFix("Build again", fmt.Sprintf("kuso build trigger %s %s", rec.Project, svc), link)}
+	}
+	if rec.Branch != "" {
+		it.Title += " (" + rec.Branch + ")"
+	}
+	if rec.PreviewEnv != "" {
+		it.Env, it.Severity = rec.PreviewEnv, needs.Low
+	}
+	it.ID = needs.ID(it.Kind, rec.Project, svc, rec.Branch)
+	return it
+}
+
+// buildServing reports whether the env a build was for runs an image.
+// known is false when that env is not in envs.
+func buildServing(envs map[string]needsEnv, rec db.BuildRecord, svc string) (serving, known bool) {
+	want := rec.TargetEnv
+	if want == "" {
+		want = "production"
+	}
+	for _, e := range envs {
+		if e.project != rec.Project || e.service != svc {
+			continue
+		}
+		if rec.PreviewEnv != "" {
+			if e.cr != rec.PreviewEnv && e.env != rec.PreviewEnv {
+				continue
+			}
+		} else if e.env != want {
+			continue
+		}
+		return e.spec != nil && e.spec.Image != nil && e.spec.Image.Repository != "", true
+	}
+	return false, false
 }
 
 // errNeedsBuildsCapped marks the builds source partial: more services have

@@ -20,6 +20,12 @@ export interface TrashItem {
 }
 
 export const trashQueryKey = (project: string) => ["projects", project, "trash"] as const;
+export const allTrashQueryKey = ["trash"] as const;
+
+// Every project's bin the caller has a role in.
+export async function listAllTrash(): Promise<TrashItem[]> {
+  return (await api<TrashItem[] | null>("/api/trash")) ?? [];
+}
 
 const base = (project: string) => `/api/projects/${encodeURIComponent(project)}/trash`;
 

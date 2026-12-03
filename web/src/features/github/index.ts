@@ -12,6 +12,7 @@ export {
   getGithubManifest,
   getInstallURL,
   inspectRepo,
+  launchPlanAddons,
   checkRepoAccess,
   getDeployHook,
   enableDeployHook,

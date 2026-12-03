@@ -80,6 +80,23 @@ type Signals struct {
 	RequestLog bool `json:"requestLog"`
 	// Window is how long the new version was watched.
 	Window time.Duration `json:"window"`
+	// ExpectLowTraffic is set on a check still watching when the traffic
+	// before the deploy can't reach minRequests in the window, so the
+	// verdict won't rest on traffic. A wait can stop once it serves.
+	ExpectLowTraffic bool `json:"expectLowTraffic,omitempty"`
+}
+
+// expectLowTraffic reports whether a window of the given length, at the
+// rate of the baseline lookback, sees too few requests to judge. Checks
+// give a verdict without traffic, so it is false when there are any.
+func expectLowTraffic(requestLog bool, baseline Traffic, window time.Duration, hasChecks bool) bool {
+	if hasChecks {
+		return false
+	}
+	if !requestLog {
+		return true
+	}
+	return baseline.Requests*window.Seconds()/baselineLookback.Seconds() < minRequests
 }
 
 // CheckResult is one verify check run against the new version.
