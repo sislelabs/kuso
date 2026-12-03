@@ -44,6 +44,9 @@ type Guard struct {
 	Settle time.Duration
 	// Interval is the full sweep period.
 	Interval time.Duration
+	// MissingFromCopy names the variables the copy of a Secret is known to
+	// be behind on (from the variable history); nil checks nothing.
+	MissingFromCopy func(ctx context.Context, ns, project, service, secret string, data map[string][]byte) ([]string, error)
 
 	mu sync.Mutex
 	// pending is namespace → changed Secret names.
@@ -281,10 +284,10 @@ func (g *Guard) sweepService(ctx context.Context, ns string, k serviceKey, mount
 		switch {
 		case err == nil:
 			g.clearReported(ns, name)
-			errs = append(errs, g.Kube.KeepLiveSecret(ctx, ns, k.project, k.service, name, sec.Data))
+			errs = append(errs, g.Kube.KeepLiveSecret(ctx, ns, k.project, k.service, name, sec))
 		case apierrors.IsNotFound(err):
 			if data, ok := hist.LiveSecret(name); ok {
-				errs = append(errs, g.restore(ctx, ns, k, name, data))
+				errs = append(errs, g.restore(ctx, ns, k, name, data, hist.LiveSecretAnnotations(name)))
 			}
 		case errors.Is(err, kube.ErrNotOwned):
 		default:
@@ -294,10 +297,10 @@ func (g *Guard) sweepService(ctx context.Context, ns string, k serviceKey, mount
 	return errors.Join(errs...)
 }
 
-func (g *Guard) restore(ctx context.Context, ns string, k serviceKey, name string, data map[string][]byte) error {
+func (g *Guard) restore(ctx context.Context, ns string, k serviceKey, name string, data map[string][]byte, ann map[string]string) error {
 	keys := slices.Sorted(maps.Keys(data))
 	sec := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns, Labels: map[string]string{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns, Annotations: ann, Labels: map[string]string{
 			kube.LabelProject: k.project,
 			kube.LabelService: k.service,
 		}},
@@ -326,17 +329,32 @@ func (g *Guard) restore(ctx context.Context, ns string, k serviceKey, name strin
 	}
 	g.logger().Warn("secretguard: restored a variables Secret deleted outside kuso", "namespace", ns, "secret", name, "keys", len(keys))
 	g.clearReported(ns, name)
+	var behind []string
+	if g.MissingFromCopy != nil {
+		var err error
+		if behind, err = g.MissingFromCopy(ctx, ns, k.project, k.service, name, data); err != nil {
+			g.logger().Warn("secretguard: compare the restored copy with the variable history", "secret", name, "err", err)
+		}
+	}
 	// info, not warn: a warn platform.unhealthy is an attention row that
 	// only a platform.recovered closes, and nothing is left to recover.
+	// A copy that is behind is different: those values are gone.
+	desc := fmt.Sprintf("Secret %s was deleted outside kuso. kuso put back the %d variables it last held (%s). A pod that started in between ran without them: restart the service if one did.",
+		name, len(keys), strings.Join(keys, ", "))
+	title, severity := "⚠ "+k.project+"/"+k.service+" · variables Secret restored", "info"
+	if len(behind) > 0 {
+		title, severity = "✗ "+k.project+"/"+k.service+" · variables Secret restored from an older copy", "error"
+		desc += fmt.Sprintf(" The copy predates the latest change to %s: set %s again.",
+			strings.Join(behind, ", "), map[bool]string{true: "it", false: "them"}[len(behind) == 1])
+	}
 	g.emit(notify.Event{
-		Type:     notify.EventPlatformUnhealthy,
-		Severity: "info",
-		Project:  k.project,
-		Service:  k.service,
-		Title:    "⚠ " + k.project + "/" + k.service + " · variables Secret restored",
-		Description: fmt.Sprintf("Secret %s was deleted outside kuso. kuso put back the %d variables it last held (%s). A pod that started in between ran without them: restart the service if one did.",
-			name, len(keys), strings.Join(keys, ", ")),
-		Extra: map[string]string{"component": "variables", "secret": name},
+		Type:        notify.EventPlatformUnhealthy,
+		Severity:    severity,
+		Project:     k.project,
+		Service:     k.service,
+		Title:       title,
+		Description: desc,
+		Extra:       map[string]string{"component": "variables", "secret": name},
 	})
 	return nil
 }

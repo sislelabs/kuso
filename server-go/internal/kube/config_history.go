@@ -46,6 +46,10 @@ const (
 	// back. AnnLiveSecretKeys lists its key names per Secret, readable from
 	// the data-stripped informer cache.
 	liveSecretsKey = "live"
+	// liveSecretMetaKey is each copied Secret's kuso annotations
+	// (env-value-kinds, generated markers), so a restore keeps which values
+	// are plain. A separate key: older records hold data only.
+	liveSecretMetaKey = "live-meta"
 )
 
 // AnnLiveSecretKeys is a JSON object {secret name: [key names]} on the
@@ -134,12 +138,19 @@ type ConfigHistory struct {
 	configs map[string]storedConfig
 	secrets map[int64]storedSecrets
 	live    map[string]map[string][]byte
+	liveAnn map[string]map[string]string
 }
 
 // LiveSecret is what the managed Secret name held when kuso last saw it.
 func (h *ConfigHistory) LiveSecret(name string) (map[string][]byte, bool) {
 	v, ok := h.live[name]
 	return v, ok && len(v) > 0
+}
+
+// LiveSecretAnnotations are the kuso annotations name carried when kuso
+// last saw it; nil for a copy recorded before they were kept.
+func (h *ConfigHistory) LiveSecretAnnotations(name string) map[string]string {
+	return h.liveAnn[name]
 }
 
 // LiveSecretNames are the managed Secrets kuso holds a copy of.
@@ -225,6 +236,9 @@ func decodeConfigHistory(data map[string][]byte) *ConfigHistory {
 	_ = json.Unmarshal(data[configMetaKey], &h.meta)
 	if raw, ok := data[liveSecretsKey]; ok {
 		_ = unpackHistory(raw, &h.live)
+	}
+	if raw, ok := data[liveSecretMetaKey]; ok {
+		_ = unpackHistory(raw, &h.liveAnn)
 	}
 	for k, raw := range data {
 		if hash, ok := strings.CutPrefix(k, configKeyPrefix); ok {
@@ -334,9 +348,15 @@ func (c *Client) keepSecretValues(ctx context.Context, ns, project, service stri
 	})
 }
 
-// KeepLiveSecret records what the managed Secret name holds now; nil or
-// empty data forgets it. A no-op when the record already says so.
-func (c *Client) KeepLiveSecret(ctx context.Context, ns, project, service, name string, data map[string][]byte) error {
+// KeepLiveSecret records what the managed Secret name holds now, with its
+// kuso annotations; a nil sec forgets it. A no-op when the record already
+// says so.
+func (c *Client) KeepLiveSecret(ctx context.Context, ns, project, service, name string, sec *corev1.Secret) error {
+	var data map[string][]byte
+	var ann map[string]string
+	if sec != nil {
+		data, ann = sec.Data, liveSecretAnnotations(sec.Annotations)
+	}
 	return c.editConfigHistory(ctx, ns, project, service, func(raw map[string][]byte, _ *configMeta) (bool, error) {
 		live := map[string]map[string][]byte{}
 		if b, ok := raw[liveSecretsKey]; ok {
@@ -344,26 +364,76 @@ func (c *Client) KeepLiveSecret(ctx context.Context, ns, project, service, name 
 				live = map[string]map[string][]byte{}
 			}
 		}
+		meta := map[string]map[string]string{}
+		if b, ok := raw[liveSecretMetaKey]; ok {
+			if err := unpackHistory(b, &meta); err != nil {
+				meta = map[string]map[string]string{}
+			}
+		}
 		old, had := live[name]
 		if len(data) == 0 {
-			if !had {
+			if !had && meta[name] == nil {
 				return false, nil
 			}
 			delete(live, name)
+			delete(meta, name)
 		} else {
-			if had && reflect.DeepEqual(old, data) {
+			if had && reflect.DeepEqual(old, data) && reflect.DeepEqual(meta[name], ann) {
 				return false, nil
 			}
 			live[name] = data
+			if ann == nil {
+				delete(meta, name)
+			} else {
+				meta[name] = ann
+			}
 		}
-		if len(live) == 0 {
-			delete(raw, liveSecretsKey)
-			return true, nil
+		if err := putPacked(raw, liveSecretsKey, live); err != nil {
+			return false, err
 		}
-		b, err := packHistory(live)
-		raw[liveSecretsKey] = b
-		return true, err
+		return true, putPacked(raw, liveSecretMetaKey, meta)
 	})
+}
+
+func putPacked[V any](raw map[string][]byte, key string, m map[string]V) error {
+	if len(m) == 0 {
+		delete(raw, key)
+		return nil
+	}
+	b, err := packHistory(m)
+	raw[key] = b
+	return err
+}
+
+// liveSecretAnnotations are the annotations a restore must carry over: the
+// ones kuso itself writes on a managed Secret.
+func liveSecretAnnotations(in map[string]string) map[string]string {
+	var out map[string]string
+	for k, v := range in {
+		if strings.Contains(k, "kuso.sislelabs.com/") {
+			if out == nil {
+				out = map[string]string{}
+			}
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// RecordLiveSecret refreshes kuso's copy of a managed Secret right after
+// kuso wrote it, so a delete moments later is restored with that write
+// rather than the copy secretguard took before it. Best-effort.
+func (c *Client) RecordLiveSecret(ctx context.Context, ns, project, service, name string) {
+	if c == nil || c.Clientset == nil {
+		return
+	}
+	sec, err := c.GetOwnedSecret(ctx, ns, project, name)
+	if err == nil {
+		err = c.KeepLiveSecret(ctx, ns, project, service, name, sec)
+	}
+	if err != nil && !apierrors.IsNotFound(err) && !errors.Is(err, ErrNotOwned) {
+		slog.WarnContext(ctx, "config history: copy of a variables Secret not refreshed", "secret", name, "err", err)
+	}
 }
 
 // DeleteManagedSecret deletes a service's managed variables Secret on
