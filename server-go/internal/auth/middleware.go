@@ -120,7 +120,7 @@ func (i *Issuer) Middleware(skip ...string) func(http.Handler) http.Handler {
 			if err != nil {
 				msg := "unauthorized: invalid token; log in again"
 				if errors.Is(err, jwt.ErrTokenExpired) {
-					msg = "unauthorized: token expired; log in again"
+					msg = "unauthorized: token expired; log in again (kuso login), or for an agent's token run 'kuso setup agent' again"
 				}
 				httperr.Write(w, http.StatusUnauthorized, msg)
 				return
