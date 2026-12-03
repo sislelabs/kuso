@@ -33,7 +33,7 @@ Details are in `references/`, next to this file. Open the one that matches and s
 | Alerts, uptime checks, log and metrics drains | `references/observability.md` |
 | CVE findings, a `vuln-blocked` build | `references/vulnerabilities.md` |
 | One-click apps | `references/marketplace.md` |
-| Login, MCP server, `-o json`, error codes, what needs `--yes` | `references/setup.md` |
+| Login, which identity the CLI uses (a repo's agent token, `KUSO_AS_ME=1`), MCP server, `-o json`, error codes, what needs `--yes` | `references/setup.md` |
 | A command you don't see here | `references/commands.md` |
 | Users, tokens, roles, nodes, platform settings | `references/admin.md` |
 
@@ -51,7 +51,7 @@ Details are in `references/`, next to this file. Open the one that matches and s
 ## Rules
 
 1. **Look before you change**: `kuso status <p>`, `kuso build why`, `kuso service crash|events`. Say what you will change on production before doing it.
-2. **Staging is `--env staging`, everywhere.** Without `--env`, `kuso env set` reaches every environment except one made by kuso.yml or `kuso environment create` (`references/create.md`). Every command that takes a service takes `--env`.
+2. **Staging is `--env staging`, everywhere.** Without `--env`, `kuso env set` reaches every environment except one made by kuso.yml or `kuso environment create` (`references/create.md`). For an environment made by `kuso environment create`, every command that takes a service takes `--env`. For one made by `kuso environment add`, only the commands whose `--help` lists `--env` do; `service set --env` changes only the image, and its other settings go through `kuso environment override <p> <svc> --env <env> --set <field>=<value>` (`references/runtime.md`).
 3. **Read data with `kuso db sql`, change it with a migration** (release hook, or `kuso run`). `kuso run` uses production's real secrets unless you pass `--env`.
 4. **Never paste a credential into a command.** A value that only has to be random (JWT_SECRET) you never see: `kuso secret generate <p> <s> KEY`. Others go through stdin (`secret set … -`, `login --token -`, `login --password-stdin`, `registry login --password-stdin`). Addon credentials are already in the pod's environment.
 5. **`--purge-data`, `prune: true`, `db row`, restores and deletes are irreversible or close to it.** Only when the user asked for that, by name. Run `kuso apply --dry-run` before every `kuso apply` and read each delete line.

@@ -34,8 +34,9 @@ const (
 )
 
 // waitVerdicts waits for the deploy check of every env lastRollout served
-// and fails on a regression. An env asleep has run nothing to check.
-func waitVerdicts(project string) error {
+// and fails on a regression. An env asleep has run nothing to check. A
+// non-zero until ends the wait then, as a timeout once a check has started.
+func waitVerdicts(project string, until time.Time) error {
 	var regressed []string
 	state := ""
 	for i := range lastRollout {
@@ -43,7 +44,7 @@ func waitVerdicts(project string) error {
 		if r.State == "sleeping" {
 			continue
 		}
-		v, ok, err := waitVerdict(project, r)
+		v, ok, err := waitVerdict(project, r, until)
 		if err != nil {
 			return err
 		}
@@ -96,13 +97,19 @@ func envFlag(env string) string {
 // waitVerdict polls the env's deploy checks for the one of the rollout r
 // waited for. ok is false when there is none: an older server, deploy
 // checks turned off, or a rollout the server didn't see.
-func waitVerdict(project string, r *rolloutResult) (*rolloutVerdictResult, bool, error) {
+func waitVerdict(project string, r *rolloutResult, until time.Time) (*rolloutVerdictResult, bool, error) {
 	since, hasSince := time.Time{}, false
 	if t, err := time.Parse(time.RFC3339, r.ServingSince); err == nil {
 		since, hasSince = t, true
 	}
 	start := pollNow()
-	deadline := start.Add(verdictAppearWait)
+	capped := func(t time.Time) time.Time {
+		if !until.IsZero() && until.Before(t) {
+			return until
+		}
+		return t
+	}
+	deadline := capped(start.Add(verdictAppearWait))
 	announced := false
 	failures := 0
 	for {
@@ -131,7 +138,7 @@ func waitVerdict(project string, r *rolloutResult) (*rolloutVerdictResult, bool,
 					announced = true
 					if end, err := time.Parse(time.RFC3339, row.WindowEndsAt); err == nil {
 						fmt.Printf("  %s (%s): checking the new version until %s (deploy check; --no-verify skips it)\n", r.Service, r.Environment, end.Local().Format("15:04:05"))
-						deadline = end.Add(verdictSlack)
+						deadline = capped(end.Add(verdictSlack))
 					}
 				}
 			}

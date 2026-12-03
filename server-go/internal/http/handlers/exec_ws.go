@@ -1,8 +1,9 @@
 package handlers
 
 // exec_ws.go runs one command in a service's pod without a TTY, for `kuso
-// exec` and `kuso cp`. Same gate, slots and audit as the terminal, and it is
-// in no token scope.
+// exec` and `kuso cp`. Same gate, slots and audit as the terminal. A token
+// with full access to the project may use it, and one limited to
+// environments only in an environment it names, like a run.
 //
 //	GET /ws/projects/{project}/services/{service}/exec?env=X&pod=Y&container=Z
 //
@@ -34,6 +35,8 @@ import (
 
 	"kuso/server/internal/audit"
 	"kuso/server/internal/auth"
+	"kuso/server/internal/kube"
+	"kuso/server/internal/releaserun"
 )
 
 const (
@@ -84,14 +87,33 @@ func (h *TerminalWSHandler) Exec(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	// The scope table doesn't list this route; a token with a scope must
-	// not get a shell even if it one day does.
-	if claims.Scope != nil {
-		writeErr(w, http.StatusForbidden, "forbidden: "+auth.ErrScope.Error()+": no limited token may run commands in a live pod")
-		return
-	}
 	r = r.WithContext(auth.ContextWithClaims(r.Context(), claims))
 	project, service := chi.URLParam(r, "project"), chi.URLParam(r, "service")
+	q := r.URL.Query()
+	var scoped *kube.KusoEnvironment
+	sctx, scancel := context.WithTimeout(r.Context(), 10*time.Second)
+	err := checkEnvScope(sctx, claims, project, envTarget(func(ctx context.Context) (*kube.KusoEnvironment, error) {
+		if h.Kube == nil {
+			return nil, errors.New("no kube client")
+		}
+		ns := projectNamespace(ctx, h.Kube, h.Namespace, project)
+		if ns == "" {
+			return nil, errors.New("project namespace unknown")
+		}
+		var err error
+		scoped, err = h.Kube.ResolveServiceEnv(ctx, ns, project, service, q.Get("env"))
+		return scoped, err
+	}))
+	if err == nil && claims.EnvConfined(project) {
+		err = refuseProductionData(sctx, h.Kube, h.Namespace, project, scoped)
+	} else {
+		scoped = nil
+	}
+	scancel()
+	if err != nil {
+		writeErr(w, http.StatusForbidden, "forbidden: "+err.Error())
+		return
+	}
 	if !callerHasProjectPerm(r.Context(), h.DB, project, auth.PermShellExec) {
 		writeErr(w, http.StatusForbidden, "forbidden: shell access requires the admin role")
 		return
@@ -102,9 +124,12 @@ func (h *TerminalWSHandler) Exec(w http.ResponseWriter, r *http.Request) {
 	}
 	defer h.releaseSlot(claims.UserID)
 
-	q := r.URL.Query()
 	rctx, rcancel := context.WithTimeout(r.Context(), 10*time.Second)
 	podSvc, podEnv := envGroupTarget(rctx, h.Kube, h.Namespace, project, service, q.Get("env"))
+	if scoped != nil {
+		// The env that was checked, not a second lookup of the name.
+		podSvc, podEnv = scoped.Spec.Service, scoped.Name
+	}
 	podList, err := h.Svc.ListPods(rctx, project, podSvc, podEnv)
 	rcancel()
 	if err != nil || podList == nil || len(podList.Pods) == 0 {
@@ -335,4 +360,21 @@ func finishExec(out *wsStdout, res execResult) {
 	_ = out.conn.WriteMessage(websocket.TextMessage, b)
 	_ = out.conn.WriteControl(websocket.CloseMessage,
 		websocket.FormatCloseMessage(websocket.CloseNormalClosure, "done"), time.Now().Add(2*time.Second))
+}
+
+// refuseProductionData is the check a run makes for a caller limited to
+// environments (runs.CreateRunRequest.Isolated): the env's pods must not
+// hold the credentials of any production addon.
+func refuseProductionData(ctx context.Context, k *kube.Client, homeNS, project string, e *kube.KusoEnvironment) error {
+	if e == nil {
+		return fmt.Errorf("%w: no environment", auth.ErrScope)
+	}
+	hits, err := releaserun.ProductionAddons(ctx, k, projectNamespace(ctx, k, homeNS, project), e, true, func(kind string) bool { return kind == "mailpit" })
+	if err != nil {
+		return fmt.Errorf("check production data: %w", err)
+	}
+	if len(hits) > 0 {
+		return fmt.Errorf("%w: environment %s uses production's %s, which this access may not reach", auth.ErrScope, e.Labels[kube.LabelEnv], strings.Join(hits, ", "))
+	}
+	return nil
 }

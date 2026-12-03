@@ -185,8 +185,10 @@ func TestExecRefuses(t *testing.T) {
 		want   int
 	}{
 		{"not an admin", auth.Claims{UserID: "u"}, "", 403},
-		{"full token of one project", auth.Claims{UserID: "root", Scope: &auth.TokenScope{Access: auth.AccessFull, Projects: []string{"p1"}}}, "", 403},
-		{"environment token", auth.Claims{UserID: "root", Scope: &auth.TokenScope{Access: auth.AccessFull, Environments: []string{"qa"}}}, "?env=qa", 403},
+		{"full token of another project", scopedExecAdmin(auth.TokenScope{Access: auth.AccessFull, Projects: []string{"p2"}}), "", 403},
+		{"deploy token of the project", scopedExecAdmin(auth.TokenScope{Access: auth.AccessDeploy, Projects: []string{"p1"}}), "", 403},
+		{"qa token on production", scopedExecAdmin(auth.TokenScope{Access: auth.AccessFull, Environments: []string{"qa"}}), "", 403},
+		{"qa token on an unknown environment", scopedExecAdmin(auth.TokenScope{Access: auth.AccessFull, Environments: []string{"qa"}}), "?env=nope", 403},
 		{"unknown pod", execAdmin, "?pod=other", 503},
 		{"unknown container", execAdmin, "?container=nope", 400},
 		{"unknown environment", execAdmin, "?env=nope", 503},
@@ -210,6 +212,13 @@ func TestExecRefuses(t *testing.T) {
 	if got := calls(); len(got) != 0 {
 		t.Errorf("ran %+v", got)
 	}
+}
+
+func scopedExecAdmin(s auth.TokenScope) auth.Claims {
+	c := execAdmin
+	c.Strategy = "token"
+	c.Scope = &s
+	return c
 }
 
 // Output past the cap ends the command with an error, not a clean exit.

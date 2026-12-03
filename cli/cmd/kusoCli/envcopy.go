@@ -105,7 +105,7 @@ func resolveServiceEnv(project, service, env string, hasEnvFlag bool) (*envCopy,
 		return &c, nil
 	}
 	if !hasEnvFlag && slices.Contains(all, service) {
-		return nil, fmt.Errorf("%s has no %s environment; list them with: kuso environment list %s", service, env, project)
+		return nil, fmt.Errorf("this command acts on the whole service, so --env names only a copy made by 'kuso environment create', and %s has no %s copy. For one environment's own settings: kuso environment override %s %s --env %s --set <field>=<value>; kuso environment list %s lists the environments", service, env, project, service, env, project)
 	}
 	return nil, nil
 }

@@ -138,6 +138,9 @@ func resolveSavedToken() (tok, instance string) {
 	if tok, set := os.LookupEnv("KUSO_TOKEN"); set {
 		return strings.TrimSpace(tok), ""
 	}
+	if repoAgent != nil {
+		return repoAgent.Token, ""
+	}
 	if credentialsConfig == nil {
 		return "", ""
 	}
@@ -196,6 +199,10 @@ func Execute() {
 	// env var) while every real command failed "not logged in; run
 	// 'kuso login' first". The diagnostic tool actively disagreed with
 	// the thing it was diagnosing.
+	target, _, findErr := rootCmd.Find(os.Args[1:])
+	if findErr == nil {
+		pickRepoAgent(target, resolveAPIURL())
+	}
 	tok, savedInstance := resolveSavedToken()
 	if v, set := os.LookupEnv("KUSO_TOKEN"); set && strings.TrimSpace(v) == "" {
 		fmt.Fprintln(os.Stderr, "warning: KUSO_TOKEN is set but empty, so no token is sent; unset it to use the saved login")
@@ -205,7 +212,7 @@ func Execute() {
 	// when the env var is unset.
 	apiURL := resolveAPIURL()
 	api.Init(apiURL, tok)
-	if target, _, err := rootCmd.Find(os.Args[1:]); savedInstance != "" && err == nil && !noRenewCommands[target.Name()] {
+	if savedInstance != "" && findErr == nil && !noRenewCommands[target.Name()] {
 		if next := renewSavedLogin(savedInstance, tok, time.Now()); next != tok {
 			tok = next
 			api.Init(apiURL, tok)
@@ -228,6 +235,7 @@ func Execute() {
 		}
 		return v.Current + " (" + apiURL + ")", nil
 	}
+	version.Identity = identityLine
 
 	for _, cmd := range rootCmd.Commands() {
 		setUsageTemplate(cmd)
@@ -251,6 +259,9 @@ func Execute() {
 		// itself — so this is the single place the message is shown, then exit 1.
 		project, service := failedTarget(cmd)
 		fmt.Fprintln(os.Stderr, plainError(err.Error(), project, service))
+		if hint := agentRefusalHint(err.Error()); hint != "" {
+			fmt.Fprintln(os.Stderr, hint)
+		}
 		os.Exit(exitCodeOf(err))
 	}
 }

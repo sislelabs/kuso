@@ -3,6 +3,7 @@ package kusoCli
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"strconv"
 	"strings"
@@ -65,6 +66,26 @@ var (
 	cronAddTimeout           int
 	cronAddStartingDeadline  int
 )
+
+// serviceOfCron is the service a cron named name is attached to, "" when
+// none is or the list can't be read.
+func serviceOfCron(project, name string) string {
+	resp, err := api.ListCrons(project)
+	if checkRespErr(resp, err) != nil {
+		return ""
+	}
+	var items []map[string]any
+	if json.Unmarshal(resp.Body(), &items) != nil {
+		return ""
+	}
+	for _, c := range items {
+		svc := asString(mapAt(c, "spec")["service"])
+		if svc != "" && cronShortName(project, svc, asString(mapAt(c, "metadata")["name"])) == name {
+			return stripPrefix(svc, project+"-")
+		}
+	}
+	return ""
+}
 
 // cronShortName is the name the cron commands take.
 func cronShortName(project, service, name string) string {
@@ -509,6 +530,11 @@ Service-attached crons (kind=service) use 'kuso cron edit-service'.`,
 		req.OnFailure = of
 		resp, err := api.UpdateProjectCron(args[0], args[1], req)
 		if err := checkRespErr(resp, err); err != nil {
+			if resp != nil && resp.StatusCode() == http.StatusNotFound {
+				if svc := serviceOfCron(args[0], args[1]); svc != "" {
+					return fmt.Errorf("cron %s belongs to service %s, and kuso cron edit changes project crons only; use kuso cron edit-service %s %s %s with the same flags", args[1], svc, args[0], svc, args[1])
+				}
+			}
 			return err
 		}
 		fmt.Printf("cron %s/%s updated\n", args[0], args[1])
