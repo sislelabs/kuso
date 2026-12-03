@@ -30,3 +30,19 @@ func TestTrashList_ShowsUsername(t *testing.T) {
 		t.Errorf("table:\n%s", out)
 	}
 }
+
+// WHAT reads "environment web · staging", not the CR name or envgroup/<name>.
+func TestTrashWhat(t *testing.T) {
+	for _, c := range []struct {
+		it   kusoApi.TrashItem
+		want string
+	}{
+		{kusoApi.TrashItem{Kind: "environment", Name: "p-web-staging-production", Label: "web · staging"}, "environment web · staging"},
+		{kusoApi.TrashItem{Kind: "envgroup", Name: "staging"}, "environment staging (every service)"},
+		{kusoApi.TrashItem{Kind: "addon", Name: "db"}, "addon/db"},
+	} {
+		if got := trashWhat(c.it); got != c.want {
+			t.Errorf("trashWhat(%+v) = %q, want %q", c.it, got, c.want)
+		}
+	}
+}
