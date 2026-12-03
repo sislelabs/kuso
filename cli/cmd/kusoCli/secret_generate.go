@@ -24,8 +24,8 @@ like JWT_SECRET or SESSION_KEY that only need to be unguessable. The value
 never leaves the server: not in this output, the logs, or an agent's
 transcript. Only a fingerprint is printed, to tell two values apart.
 
-Running it again makes a new value (the app sees it after its pods
-restart); --if-missing leaves a key that already exists alone, so it is
+Running it again makes a new value, and the pods roll out to pick it up;
+--if-missing leaves a key that already exists alone, so it is
 safe to repeat.
 
 --length is in characters (default 32, at least 16); uuid ignores it.`,
@@ -76,7 +76,7 @@ safe to repeat.
 			return nil
 		}
 		fmt.Printf("secret %s generated on %s/%s [%s]: %d %s characters, %s\n", args[2], args[0], args[1], scope, out.Length, out.Format, out.Fingerprint)
-		fmt.Println("The value is stored only on the server; pods get it on their next restart.")
+		fmt.Println("The value is stored only on the server; the service's pods are rolling out to pick it up.")
 		return nil
 	},
 }

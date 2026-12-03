@@ -2,6 +2,7 @@ import { deriveAddonStatus, deriveCronStatus, deriveServiceStatus, type BuildSum
 import { cronsForEnv } from "@/features/projects/facts";
 import { describeCron } from "@/lib/format-time";
 import { serviceShortName } from "@/lib/utils";
+import { serviceLabel } from "@/lib/env-target";
 import type { KusoAddon, KusoEnvironment, KusoService } from "@/types/projects";
 
 const ENV_LABEL = "kuso.sislelabs.com/env";
@@ -67,7 +68,7 @@ export function railResources(
       const name = serviceShortName(project, s.metadata.name);
       return {
         name,
-        display: s.spec.displayName?.trim() || name,
+        display: serviceLabel(project, s),
         runtime: s.spec.runtime,
         status: deriveServiceStatus({ stopped: !!s.spec.stopped, env: e, latestBuild: latestBuilds?.[name] }),
       };

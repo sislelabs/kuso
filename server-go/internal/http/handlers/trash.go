@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -24,10 +25,35 @@ type BinItem struct {
 	db.TrashItem
 	// Restore is the command that brings it back.
 	Restore string `json:"restore"`
+	// Label is the name a person reads when Name is how kuso stores it: an
+	// environment or an env group's copy of a service as "web · staging".
+	Label string `json:"label,omitempty"`
 }
 
 func binItem(it db.TrashItem) BinItem {
 	return BinItem{TrashItem: it, Restore: fmt.Sprintf("kuso trash restore %s %s/%s", it.Project, it.Kind, it.Name)}
+}
+
+// listed is it as the bin list shows it, with its Label.
+func (h *TrashHandler) listed(ctx context.Context, it db.TrashItem) BinItem {
+	out := binItem(it)
+	if h.Kube == nil {
+		return out
+	}
+	switch it.Kind {
+	case trash.KindEnvironment:
+		if e, err := h.Kube.GetKusoEnvironment(ctx, it.Namespace, it.Name); err == nil {
+			svc := cmp.Or(e.Annotations[kube.AnnEnvGroupSource], e.Spec.Service)
+			out.Label = kube.ServiceShort(it.Project, svc) + " · " + cmp.Or(e.Labels[kube.LabelEnv], e.Spec.Kind)
+		}
+	case trash.KindService:
+		if s, err := h.Kube.GetKusoService(ctx, it.Namespace, kube.ServiceFQN(it.Project, it.Name)); err == nil {
+			if src := s.Annotations[kube.AnnEnvGroupSource]; src != "" && s.Labels[kube.LabelEnv] != "" {
+				out.Label = kube.ServiceShort(it.Project, src) + " · " + s.Labels[kube.LabelEnv]
+			}
+		}
+	}
+	return out
 }
 
 // binHolds explains a create that conflicted because what holds the name
@@ -100,7 +126,7 @@ func (h *TrashHandler) ListAll(w http.ResponseWriter, r *http.Request) {
 	out := []BinItem{}
 	for _, it := range items {
 		if callerRoleIn(r.Context(), h.DB, it.Project) != "" && h.seesItem(r.Context(), &it) {
-			out = append(out, binItem(it))
+			out = append(out, h.listed(r.Context(), it))
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -120,7 +146,7 @@ func (h *TrashHandler) List(w http.ResponseWriter, r *http.Request) {
 	out := make([]BinItem, 0, len(items))
 	for _, it := range items {
 		if h.seesItem(r.Context(), &it) {
-			out = append(out, binItem(it))
+			out = append(out, h.listed(r.Context(), it))
 		}
 	}
 	writeJSON(w, http.StatusOK, out)

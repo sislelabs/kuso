@@ -197,9 +197,10 @@ var environmentListCmd = &cobra.Command{
 			t.SetHeader([]string{"NAME", "SERVICE", "GROUP", "BRANCH", "HOST", "ACCESS"})
 			for _, e := range items {
 				spec := mapAt(e, "spec")
+				name, svc := envRow(e, args[0])
 				t.Append([]string{
-					resourceName(e),
-					stripPrefix(asString(spec["service"]), args[0]+"-"),
+					name,
+					svc,
 					envGroupOf(e),
 					asString(spec["branch"]),
 					asString(spec["host"]),
@@ -212,6 +213,16 @@ var environmentListCmd = &cobra.Command{
 			return fmt.Errorf("unsupported output format %q", outputFormat)
 		}
 	},
+}
+
+// envRow is the NAME and SERVICE a table shows for env e. An env group's
+// copy is listed by its group, which `environment delete` takes, and by the
+// service it copies: not as "<project>-web-staging-production".
+func envRow(e map[string]any, project string) (name, service string) {
+	if src := asString(mapAt(mapAt(e, "metadata"), "annotations")[annGroupSource]); src != "" {
+		return envGroupOf(e), short(src, project)
+	}
+	return resourceName(e), stripPrefix(asString(mapAt(e, "spec")["service"]), project+"-")
 }
 
 // Mirrored under `kuso project env add` for parallelism with
