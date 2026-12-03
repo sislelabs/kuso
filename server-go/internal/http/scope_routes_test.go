@@ -89,8 +89,10 @@ var deployRoutes = []string{
 // readMutations are the non-GET routes open to read tokens: the ones that
 // re-dispatch every call they make through the router (checked again
 // there), the caller's own view of the "Needs you" list and a token's
-// own renewal.
+// own renewal, and a SQL query, which the server runs in a read-only
+// transaction.
 var readMutations = []string{
+	"POST /api/projects/{project}/addons/{addon}/sql/query",
 	"POST /api/ws/ticket",
 	"POST /mcp",
 	"POST /api/tokens/self/renew",
