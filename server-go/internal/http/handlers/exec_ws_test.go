@@ -198,7 +198,7 @@ func TestExecRefuses(t *testing.T) {
 		{"qa token on an unknown environment", scopedExecAdmin(auth.TokenScope{Access: auth.AccessFull, Environments: []string{"qa"}}), "?env=nope", 403},
 		{"unknown pod", execAdmin, "?pod=other", 503},
 		{"unknown container", execAdmin, "?container=nope", 400},
-		{"unknown environment", execAdmin, "?env=nope", 503},
+		{"unknown environment", execAdmin, "?env=nope", 404},
 	} {
 		_, resp, err := dial(tc.claims, tc.query)
 		if err == nil || resp == nil || resp.StatusCode != tc.want {
