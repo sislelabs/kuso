@@ -796,7 +796,7 @@ func (s *Service) AddService(ctx context.Context, project string, req CreateServ
 		}
 	}
 	for i, v := range secretValues {
-		if err := s.upsertManagedSecretKey(ctx, ns, project, req.Name, v.Name, v.Value); err != nil {
+		if err := s.upsertManagedSecretKey(ctx, ns, project, req.Name, v.Name, v.Value, plainUnlessCredential(v.Name, v.Value)); err != nil {
 			dropSecrets(secretValues[:i])
 			dropToken()
 			_ = s.Kube.DeleteKusoService(ctx, ns, fqn)
@@ -1873,11 +1873,16 @@ func (s *Service) getEnv(ctx context.Context, project, service string, reveal bo
 
 	var ns string
 	var managed map[string]string
+	var kinds map[string]string
 	addonData := map[string]map[string]string{}
-	if reveal {
-		if ns, err = s.namespaceFor(ctx, project); err == nil {
-			// Pre-read the managed secret once for the managed-secret rows.
-			managed = s.readSecretData(ctx, ns, project, kube.ServiceSecretName(project, service))
+	if ns, err = s.namespaceFor(ctx, project); err == nil {
+		// Read the managed secret once for the managed-secret rows: its
+		// record says which are plain, and those show their value.
+		if slices.ContainsFunc(svc.Spec.EnvVars, func(e kube.KusoEnvVar) bool { return e.Source == managedSecretSource }) {
+			sec := s.readSecret(ctx, ns, project, kube.ServiceSecretName(project, service))
+			managed, kinds = secretStrings(sec), envValueKinds(sec)
+		}
+		if reveal {
 			for secretName := range addonSecrets {
 				addonData[secretName] = s.readSecretData(ctx, ns, project, secretName)
 			}
@@ -1892,7 +1897,14 @@ func (s *Service) getEnv(ctx context.Context, project, service string, reveal bo
 	out := make([]EnvVar, 0, len(svc.Spec.EnvVars))
 	for _, e := range svc.Spec.EnvVars {
 		ev := EnvVar{Name: e.Name, Value: e.Value, ValueFrom: e.ValueFrom, Source: e.Source, Addon: e.Addon}
+		if e.Source == managedSecretSource {
+			if v, ok := managed[e.Name]; ok {
+				ev.Plain = plainState(kinds, e.Name, v)
+			}
+		}
 		switch {
+		case !reveal && ev.Plain != nil && *ev.Plain:
+			ev.Value = managed[e.Name]
 		case !reveal:
 			if ev.ValueFrom != nil {
 				ev.Value = "" // redact opaque values
@@ -1929,6 +1941,11 @@ func (s *Service) getEnv(ctx context.Context, project, service string, reveal bo
 // project ("<project>-…") that holds another project's Secret is a name
 // collision in the home namespace, and reads as missing.
 func (s *Service) readSecretData(ctx context.Context, ns, project, name string) map[string]string {
+	return secretStrings(s.readSecret(ctx, ns, project, name))
+}
+
+// readSecret is readSecretData's Secret: nil on the same conditions.
+func (s *Service) readSecret(ctx context.Context, ns, project, name string) *corev1.Secret {
 	if s.Kube == nil || s.Kube.Clientset == nil || ns == "" || name == "" {
 		return nil
 	}
@@ -1940,6 +1957,13 @@ func (s *Service) readSecretData(ctx context.Context, ns, project, name string) 
 		if _, err := s.Kube.GetOwnedSecret(ctx, ns, project, name); err != nil {
 			return nil
 		}
+	}
+	return sec
+}
+
+func secretStrings(sec *corev1.Secret) map[string]string {
+	if sec == nil {
+		return nil
 	}
 	out := make(map[string]string, len(sec.Data))
 	for k, v := range sec.Data {

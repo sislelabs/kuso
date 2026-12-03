@@ -43,12 +43,10 @@ var envCmd = &cobra.Command{
 // wins over the service-level value for the same key.
 var envScopeFlag string
 
-// envSecretFlag routes `env set` writes into the kuso-managed
-// <service>-secrets Secret (envFrom-mounted into the pod) as an actual
-// secret VALUE, instead of a plaintext literal on the CR. These land as
-// source:"managed-secret" entries in `env list`. Service-level only — see
-// the guard in envSetCmd (the per-env override path has no secretValue
-// wire field).
+// envSecretFlag sends `env set` values as secretValue: stored in
+// <service>-secrets like the default write, but recorded as a secret so
+// `env list` masks it. Service-level only — see the guard in envSetCmd
+// (the per-env override path has no secretValue wire field).
 var envSecretFlag bool
 
 // envForceFlag sets a value although the service takes the same name from a
@@ -73,6 +71,9 @@ type envListRow struct {
 	ValueFrom map[string]any `json:"valueFrom,omitempty"`
 	Source    string         `json:"source,omitempty"`
 	Addon     string         `json:"addon,omitempty"`
+	// Plain: a managed-secret row written without --secret (nil for one
+	// the server has no record of).
+	Plain *bool `json:"plain,omitempty"`
 }
 
 // envRevealFlag is bound LOCALLY on envListCmd (NOT a shared package global).
@@ -146,6 +147,9 @@ var envListCmd = &cobra.Command{
 		if err := json.Unmarshal(resp.Body(), &data); err != nil {
 			return fmt.Errorf("decode response: %w", err)
 		}
+		if envRevealFlag && !data.Revealed {
+			fmt.Fprintln(os.Stderr, "note: --reveal was refused: reading values needs the project admin role (secrets:read), so they stay masked")
+		}
 		// Keys the service takes from a shared secret (env share) reach the
 		// pod too; without them a later env set of the name looked safe.
 		if envScopeFlag == "" {
@@ -178,6 +182,8 @@ var envListCmd = &cobra.Command{
 				switch {
 				case e.Source == sharedEnvSource:
 					t.Append([]string{e.Name, "(from a shared secret)", "shared"})
+				case e.Source == managedSecretSource && e.Plain != nil && *e.Plain:
+					t.Append([]string{e.Name, e.Value, "plain"})
 				case e.Source == managedSecretSource:
 					// The kuso managed secret: value lives in the
 					// <service>-secrets Secret (envFrom-mounted), off the CR.
@@ -219,6 +225,11 @@ var envSetCmd = &cobra.Command{
 	Use:   "set <project> <service> KEY=VALUE [KEY=VALUE ...]",
 	Short: "Set or replace plain env vars on a service",
 	Long: `Set or replace plain env vars on a service.
+
+Values that are not ${{ }} references or build-time names are stored in
+the service's managed Secret, with or without --secret. env list
+shows a value in the clear unless it was set with --secret or its name or
+value looks like a credential (API_KEY, a URL with a password, …).
 
 Names that load or choose code (NODE_OPTIONS, JAVA_TOOL_OPTIONS, LD_PRELOAD,
 BASH_ENV, PYTHONPATH, NIXPACKS_*, BP_* and similar) run code with the
@@ -758,9 +769,7 @@ func init() {
 	// --env on set/unset: write a per-env override instead of a service-level
 	// var. Empty keeps the service-level (all-envs) behavior.
 	envSetCmd.Flags().StringVar(&envScopeFlag, "env", "", "scope to one `environment` by name (e.g. production, staging, preview-pr-12); empty = service-level (all envs)")
-	// --secret: store the VALUE in the kuso-managed <service>-secrets Secret
-	// (envFrom-mounted) instead of as a plaintext literal on the CR.
-	envSetCmd.Flags().BoolVar(&envSecretFlag, "secret", false, "store the value as a managed secret in <service>-secrets (envFrom-mounted) instead of a plaintext literal")
+	envSetCmd.Flags().BoolVar(&envSecretFlag, "secret", false, "keep the value masked in env list (without it a value that doesn't look like a credential is listed in the clear); either way it is stored in <service>-secrets")
 	envSetCmd.Flags().BoolVar(&envForceFlag, "force", false, "set a name the service also takes from a shared secret (env share); the service value then replaces it")
 	envUnsetCmd.Flags().StringVar(&envScopeFlag, "env", "", "scope to one `environment` by name (e.g. production, staging, preview-pr-12); empty = service-level (all envs)")
 	envUnsetCmd.Flags().BoolVarP(&envUnsetYes, "yes", "y", false, "skip the confirmation prompt")

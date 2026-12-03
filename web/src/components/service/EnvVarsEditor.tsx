@@ -66,7 +66,7 @@ import {
   VarBadge,
   type SubscribableShape,
 } from "@/components/service/EnvVarParts";
-import { isSensitiveVar } from "@/components/service/envvars/sensitivity";
+import { isSecretRow, isSensitiveVar } from "@/components/service/envvars/sensitivity";
 import { EXEC_ENV_HINT, isExecEnvName, useExecEnvNames } from "@/components/service/envvars/execNames";
 import {
   HIDDEN_MARKER,
@@ -1100,11 +1100,12 @@ export function EnvVarsEditor({
       const notMine = !!r.envOnly && r.value === "" && !isChanged(r);
       // Refs keep their resolved value hidden by default; the ref text
       // itself is shown since it names the source, not the secret.
-      const sensitive = isRef || r.fromSecret || isSensitiveVar(r.name, plaintext ?? "");
+      const looksSecret = isSecretRow(r.name, plaintext ?? "", isChanged(r) ? undefined : r.plain);
+      const sensitive = isRef || r.fromSecret || looksSecret;
       // The rows masked by default for being secret. A ref to a service URL
       // is hidden too but isn't a secret; a managed-secret row with a plain
       // value is shown in clear, so it gets no lock either.
-      const secretValued = r.fromSecret || isSensitiveVar(r.name, plaintext ?? "");
+      const secretValued = r.fromSecret || looksSecret;
       // The addon's conn Secret carries the key but no value (e.g. its
       // pooler is off); the pod gets an empty string.
       const dangling = !masked && !isChanged(r) ? danglingRef(r, addonNames) : null;
