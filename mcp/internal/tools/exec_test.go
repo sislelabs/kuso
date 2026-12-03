@@ -35,7 +35,7 @@ func TestExecTool(t *testing.T) {
 	}
 
 	res, text := call(map[string]any{"project": "shop", "service": "web", "env": "staging", "command": []string{"sh", "-c", "exit 7"}, "confirm": true})
-	if res.IsError || !strings.HasPrefix(text, "exit 7 in pod web-1 container app") || strings.Count(text, untrustedOpen) != 2 || !strings.Contains(text, "boom") {
+	if !res.IsError || !strings.HasPrefix(text, "exit 7 in pod web-1 container app") || strings.Count(text, untrustedOpen) != 2 || !strings.Contains(text, "boom") {
 		t.Errorf("exit code and fenced output: %s", text)
 	}
 	r := reqs()[0]

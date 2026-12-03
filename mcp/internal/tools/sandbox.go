@@ -143,7 +143,7 @@ func registerSandbox(server *mcp.Server, client *kusoclient.Client) {
 			if err := client.PostJSON(ctx, p+"/exec", req, &res); err != nil {
 				return nil, struct{}{}, fmt.Errorf("%s: %w", a.Action, err)
 			}
-			return textResult(sandboxExecText(a, res)), struct{}{}, nil
+			return exitResult(sandboxExecText(a, res), res.ExitCode), struct{}{}, nil
 		case "extend":
 			p, err := one()
 			if err != nil {

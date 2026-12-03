@@ -143,6 +143,14 @@ func textResult(s string) *mcp.CallToolResult {
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: s}}}
 }
 
+// exitResult is a command's result: an error when it didn't start or
+// exited non-zero, so an agent can't read a failure as success.
+func exitResult(s string, exitCode *int) *mcp.CallToolResult {
+	r := textResult(s)
+	r.IsError = exitCode == nil || *exitCode != 0
+	return r
+}
+
 // refuseMutation is the gate of every mutating tool.
 func refuseMutation(client *kusoclient.Client, tool string, confirm bool, why string) error {
 	if client.ReadOnly() {
