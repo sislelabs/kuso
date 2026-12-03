@@ -83,7 +83,9 @@ func previewAddonUpdate(project, addon string, req kusoApi.UpdateAddonRequest) e
 }
 
 func compactValue(v any) string {
-	if v == nil {
+	// {"clear":true} is how a PATCH says "no release hook"; it is the
+	// earlier value when there was none.
+	if m, ok := v.(map[string]any); v == nil || ok && len(m) == 1 && m["clear"] == true {
 		return "(unset)"
 	}
 	b, _ := json.Marshal(v)
