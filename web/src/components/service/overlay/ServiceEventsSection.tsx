@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Info } from "lucide-react";
 import { api, ApiError } from "@/lib/api-client";
 import { relativeTime } from "@/lib/format";
+import { projectPollMs } from "@/lib/polling";
 import { cn } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
 import { collapseEvents, type ServicePodEvent } from "./podEvents";
@@ -39,11 +40,12 @@ export function ServiceEventsSection({
   envName?: string;
   canSeeClusterEvents: boolean;
 }) {
+  const qc = useQueryClient();
   const q = useQuery({
     queryKey: ["service-events", project, service, envName ?? ""],
     queryFn: () => listServiceEvents(project, service, envName ?? ""),
     enabled: !!envName,
-    refetchInterval: 15_000,
+    refetchInterval: () => projectPollMs(qc, project),
     retry: (n, e) => !(e instanceof ApiError && (e.status === 404 || e.status === 403)) && n < 2,
   });
   const unsupported = q.error instanceof ApiError && q.error.status === 404;

@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api-client";
+import { IDLE_POLL_MS } from "@/lib/polling";
 
 export interface ServingChange {
   field: string;
@@ -42,7 +43,7 @@ export function useServingRevert(project: string, service: string, env: string |
     queryKey: ["projects", project, "serving-revert", service, env ?? ""],
     queryFn: () => previewServingRevert(project, service, env ?? ""),
     enabled: !!env,
-    refetchInterval: 15_000,
+    refetchInterval: IDLE_POLL_MS,
     retry: false,
     meta: { skipGlobalErrorToast: true },
   });
