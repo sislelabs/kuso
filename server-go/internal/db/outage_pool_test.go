@@ -78,7 +78,7 @@ func TestPool_OutageFailsFastBehindBusyLoops(t *testing.T) {
 			// The database check must still reach Postgres to see it return.
 			pctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
-			if err := pool.PingContext(WithProbe(pctx)); err == nil || errors.Is(err, ErrUnavailable) {
+			if err := Probe(pctx, pool); err == nil || errors.Is(err, ErrUnavailable) {
 				t.Fatalf("probe ping = %v; want a real dial error", err)
 			}
 		})

@@ -89,11 +89,12 @@ func openMaintenance(pooledDSN string, log *slog.Logger) (pool *sql.DB, sessionS
 		m.SetMaxIdleConns(1)
 		m.SetConnMaxIdleTime(5 * time.Minute)
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		err = m.PingContext(WithProbe(ctx))
+		err = Probe(ctx, m)
 		cancel()
 		if err == nil {
 			return m, true
 		}
+		connectors.Delete(m)
 		_ = m.Close()
 	}
 	if pooled {
@@ -119,6 +120,7 @@ func (d *DB) Maintenance() *DB {
 
 func (d *DB) closeMaintenance() {
 	if d.maint != nil {
+		connectors.Delete(d.maint)
 		_ = d.maint.Close()
 	}
 }
