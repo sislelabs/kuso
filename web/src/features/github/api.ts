@@ -164,6 +164,32 @@ export interface InspectRepoResponse {
   runtimeNote?: string;
 }
 
+// POST /api/launch/plan by URL, as `kuso launch <url>` asks it: the
+// datastores the code looks like it needs. Public github.com repos only.
+interface LaunchPlanAddons {
+  addons: { kind: string; why: string }[];
+}
+
+// The plan reads only public repos, so a token means no suggestions; a
+// failed read means none too.
+export async function launchPlanAddons(body: {
+  repoUrl: string;
+  token?: string;
+  branch?: string;
+  path?: string;
+}): Promise<AddonSuggestion[]> {
+  if (body.token) return [];
+  try {
+    const plan = await api<LaunchPlanAddons>("/api/launch/plan", {
+      method: "POST",
+      body: { repoUrl: body.repoUrl, branch: body.branch, path: body.path },
+    });
+    return (plan.addons ?? []).map((a) => ({ kind: a.kind, reason: a.why }));
+  } catch {
+    return [];
+  }
+}
+
 export async function inspectRepo(body: {
   url: string;
   token?: string;

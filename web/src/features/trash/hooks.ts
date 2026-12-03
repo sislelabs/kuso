@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { listTrash, purgeTrash, restoreTrash, trashQueryKey, type TrashItem } from "./api";
+import { allTrashQueryKey, listAllTrash, listTrash, purgeTrash, restoreTrash, trashQueryKey, type TrashItem } from "./api";
 
 export function useTrash(project: string) {
   return useQuery<TrashItem[]>({
@@ -28,5 +28,24 @@ export function usePurgeTrash(project: string) {
     meta: { skipGlobalErrorToast: true },
     mutationFn: (item: TrashItem) => purgeTrash(project, item),
     onSettled: () => qc.invalidateQueries({ queryKey: trashQueryKey(project) }),
+  });
+}
+
+export function useAllTrash() {
+  return useQuery<TrashItem[]>({
+    queryKey: allTrashQueryKey,
+    queryFn: listAllTrash,
+    refetchInterval: 60_000,
+  });
+}
+
+// Restores an item of any project; a restored project comes back in the
+// project list too.
+export function useRestoreAnyTrash() {
+  const qc = useQueryClient();
+  return useMutation({
+    meta: { skipGlobalErrorToast: true },
+    mutationFn: (item: TrashItem) => restoreTrash(item.project, item.id),
+    onSettled: () => Promise.all([qc.invalidateQueries({ queryKey: ["projects"] }), qc.invalidateQueries({ queryKey: allTrashQueryKey })]),
   });
 }

@@ -65,6 +65,20 @@ func TestAnalyzeRollout(t *testing.T) {
 		})
 	}
 
+	t.Run("an app that exits 1 with a health check set is crashing", func(t *testing.T) {
+		p := rsPod("new", "bbb", 2*time.Minute, false, 4, now)
+		p.Status.ContainerStatuses[0].State.Waiting = &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}
+		p.Status.ContainerStatuses[0].LastTerminationState.Terminated = &corev1.ContainerStateTerminated{ExitCode: 1}
+		f := Analyze([]*corev1.Pod{old, p}, hc, false, now)
+		if !f.Failing || f.Kind != KindCrash || !strings.Contains(f.Cause, "exit code 1") {
+			t.Fatalf("got %+v", f)
+		}
+		p.Status.ContainerStatuses[0].LastTerminationState.Terminated.ExitCode = 137
+		if f := Analyze([]*corev1.Pod{old, p}, hc, false, now); f.Kind != KindHealthcheck {
+			t.Fatalf("a liveness kill is the health check: %+v", f)
+		}
+	})
+
 	t.Run("crashloop without a health check", func(t *testing.T) {
 		p := rsPod("new", "bbb", time.Minute, false, 4, now)
 		p.Status.ContainerStatuses[0].State.Waiting = &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}

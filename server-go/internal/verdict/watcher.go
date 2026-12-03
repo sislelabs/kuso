@@ -241,6 +241,9 @@ func (w *Watcher) start(ctx context.Context, e Env, prev db.DeployVerdict, seen 
 		// upgrade that brought deploy checks): recorded, not judged.
 		v.State = StateBaseline
 	}
+	if v.State == StateWatching {
+		v.Signals = w.watchingSignals(ctx, e, v)
+	}
 	inserted, err := w.DB.InsertDeployVerdict(ctx, &v)
 	if err != nil {
 		w.Logger.Warn("deploy check: record rollout", "env", e.key(), "err", err)
@@ -253,6 +256,26 @@ func (w *Watcher) start(ctx context.Context, e Env, prev db.DeployVerdict, seen 
 	if checks := w.runChecks(ctx, e); len(checks) > 0 && !allOK(checks) {
 		w.decide(ctx, e, v, checks)
 	}
+}
+
+// watchingSignals is the signals of a check that just started: whether it
+// can expect enough traffic to judge by. nil when that can't be read.
+func (w *Watcher) watchingSignals(ctx context.Context, e Env, v db.DeployVerdict) json.RawMessage {
+	hasChecks := e.Verify != nil && len(e.Verify.Checks) > 0 && !e.Worker
+	requestLog := w.Requests != nil && w.RequestLog(ctx)
+	var base Traffic
+	if requestLog && !hasChecks {
+		rows, err := w.Requests.RequestSamples(ctx, e.Project, e.ServiceFQN, e.Group, v.DeployedAt.Add(-baselineLookback), v.DeployedAt, sampleLimit)
+		if err != nil {
+			return nil
+		}
+		base = Estimate(rows, w.SampleEvery)
+	}
+	if !expectLowTraffic(requestLog, base, v.WindowEndsAt.Sub(v.ServingSince), hasChecks) {
+		return nil
+	}
+	out, _ := json.Marshal(Signals{RequestLog: requestLog, Baseline: base, ExpectLowTraffic: true})
+	return out
 }
 
 func (w *Watcher) runChecks(ctx context.Context, e Env) []CheckResult {
@@ -417,7 +440,7 @@ func RollbackCommand(project, service, group string, imageChanged bool) string {
 	if imageChanged {
 		return fmt.Sprintf("kuso build rollback %s %s --previous%s", project, service, env)
 	}
-	return fmt.Sprintf("kuso revision undo %s %s", project, service)
+	return fmt.Sprintf("kuso revision undo %s %s%s", project, service, env)
 }
 
 func label(build, image string) string {
