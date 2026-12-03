@@ -41,7 +41,7 @@ func TestNotUndoable(t *testing.T) {
 	for action, undoable := range map[string]bool{
 		"service.applyChanges": true, "service.setEnv": true, "mcp.tool": true, "addon.sql_query": true,
 		"addon.delete": false, "addon.sql_write": false, "build.rollback": false, "secret.generate": false,
-		"run.create": false, "service.restart": false, "addon.pitr_restore": false,
+		"run.create": false, "service.restart": false, "addon.pitr_restore": false, "environment.overrides.set": false,
 	} {
 		if (notUndoable(action) == "") != undoable {
 			t.Errorf("%s: notUndoable = %q", action, notUndoable(action))
