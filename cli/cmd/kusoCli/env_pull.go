@@ -82,10 +82,29 @@ is refused, and every read is in the audit log.`,
 		}
 		fmt.Fprintf(os.Stderr, "[kuso] wrote %d variables to %s\n", len(env.Vars), envPullOutput)
 		if len(addonHostsInValues(env)) > 0 {
-			fmt.Fprintf(os.Stderr, "[kuso] addon hosts in it only resolve inside the cluster; run the app with: kuso dev %s %s --env %s -- <command>\n", args[0], args[1], env.Name)
+			fmt.Fprintf(os.Stderr, "[kuso] addon hosts in it only resolve inside the cluster; run the app with: %s\n", devCommand(args[0], args[1], env, envPullProduction, envPullYes))
 		}
 		return nil
 	},
+}
+
+// devCommand is the `kuso dev` line that runs with the values just
+// pulled. It takes --production when the pull needed it: `--env production`
+// alone is refused, and so is an env sharing production's addons.
+func devCommand(project, service string, env *kusoApi.ResolvedEnv, production, yes bool) string {
+	cmd := fmt.Sprintf("kuso dev %s %s", project, service)
+	if env.Production {
+		cmd += " --production"
+	} else {
+		cmd += " --env " + env.Name
+		if production {
+			cmd += " --production"
+		}
+	}
+	if (env.Production || production) && yes {
+		cmd += " --yes"
+	}
+	return cmd + " -- <command>"
 }
 
 func envMap(e *kusoApi.ResolvedEnv) map[string]string {
