@@ -62,6 +62,24 @@ func TestCheckLocalProductionNamesTheGate(t *testing.T) {
 	}
 }
 
+// The hint after a production pull must be a command kuso dev accepts.
+func TestDevCommandAfterPull(t *testing.T) {
+	for _, c := range []struct {
+		env             kusoApi.ResolvedEnv
+		production, yes bool
+		want            string
+	}{
+		{kusoApi.ResolvedEnv{Name: "production", Production: true}, true, true, "kuso dev shop api --production --yes -- <command>"},
+		{kusoApi.ResolvedEnv{Name: "production", Production: true}, true, false, "kuso dev shop api --production -- <command>"},
+		{kusoApi.ResolvedEnv{Name: "staging"}, false, false, "kuso dev shop api --env staging -- <command>"},
+		{kusoApi.ResolvedEnv{Name: "staging"}, true, true, "kuso dev shop api --env staging --production --yes -- <command>"},
+	} {
+		if got := devCommand("shop", "api", &c.env, c.production, c.yes); got != c.want {
+			t.Errorf("devCommand(%s, %t, %t) = %q, want %q", c.env.Name, c.production, c.yes, got, c.want)
+		}
+	}
+}
+
 func TestDotenvValue(t *testing.T) {
 	for _, c := range [][2]string{
 		{"postgres://u:p@h:5432/d?a=b", "postgres://u:p@h:5432/d?a=b"},
