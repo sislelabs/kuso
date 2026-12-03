@@ -1,6 +1,7 @@
 package builds
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -32,8 +33,20 @@ type PromotionSource struct {
 func (s *Service) CheckPromotable(ctx context.Context, project string, from, to *kube.KusoEnvironment, force bool) (*PromotionSource, error) {
 	img := from.Spec.Image
 	name := from.Annotations[annPromotedBuild]
+	builtFor := from.Spec.Service
+	if img != nil && img.Tag != "" && name == "" {
+		inherited, err := s.inheritedBuild(ctx, project, from)
+		if err != nil {
+			return nil, err
+		}
+		if inherited != "" {
+			name, builtFor = inherited, from.Annotations[annGroupSource]
+		}
+	}
 	if img == nil || img.Tag == "" || name == "" {
-		return nil, fmt.Errorf("%w: %s runs no kuso build", ErrInvalid, envGroupName(from, from.Spec.Service))
+		group := envGroupName(from, from.Spec.Service)
+		short := kube.ServiceShort(project, cmp.Or(from.Annotations[annGroupSource], from.Spec.Service))
+		return nil, fmt.Errorf("%w: %s runs no kuso build; build it first: kuso build trigger %s %s --env %s --follow", ErrInvalid, group, project, short, group)
 	}
 	b, err := s.Kube.GetKusoBuild(ctx, from.Namespace, name)
 	archived := apierrors.IsNotFound(err)
@@ -43,7 +56,7 @@ func (s *Service) CheckPromotable(ctx context.Context, project string, from, to 
 	var tag string
 	switch {
 	case !archived:
-		if b.Spec.Project != project || b.Spec.Service != from.Spec.Service {
+		if b.Spec.Project != project || b.Spec.Service != builtFor {
 			return nil, fmt.Errorf("%w: build %s", ErrNotFound, name)
 		}
 		if b.Spec.Image != nil {
@@ -85,6 +98,31 @@ func (s *Service) CheckPromotable(ctx context.Context, project string, from, to 
 	}
 	defaultBranch := s.defaultBranchIn(ctx, to.Namespace, project, to.Spec.Service)
 	return &PromotionSource{Build: name, Branch: b.Spec.Branch, CrossBranch: !promotionBranchMatches(b.Spec.Branch, to.Spec.Branch, defaultBranch)}, nil
+}
+
+// inheritedBuild is the build behind the image an env-group copy was
+// created with: until it builds its own, a copy runs its source service's
+// image, and that image's build is recorded on the source, not the copy.
+// "" when from is no copy or no live build of the source made its image.
+func (s *Service) inheritedBuild(ctx context.Context, project string, from *kube.KusoEnvironment) (string, error) {
+	source := from.Annotations[annGroupSource]
+	if source == "" {
+		return "", nil
+	}
+	list, err := s.Kube.ListKusoBuildsByLabels(ctx, from.Namespace, map[string]string{
+		kube.LabelProject: project,
+		kube.LabelService: clampLabelValue(source),
+	})
+	if err != nil {
+		return "", fmt.Errorf("list builds of %s: %w", source, err)
+	}
+	for i := range list {
+		b := &list[i]
+		if b.Spec.Service == source && b.Spec.Image != nil && b.Spec.Image.Repository == from.Spec.Image.Repository && b.Spec.Image.Tag == from.Spec.Image.Tag {
+			return b.Name, nil
+		}
+	}
+	return "", nil
 }
 
 // bakedDifferences names the build-time inputs of b that a build for to

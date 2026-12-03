@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -147,14 +148,17 @@ func (s *Service) checkRanHealthy(ctx context.Context, service, name string, env
 	return fmt.Errorf("%w: %s has not run healthy in %s; see why with `kuso rollout wait %s %s --env %s`, or force the promotion", ErrConflict, img.TagRef(), name, env.Spec.Project, service, name)
 }
 
+// promotionErr maps a builds error onto this package's with one prefix,
+// not "projects: invalid: builds: invalid: …".
 func promotionErr(err error) error {
-	switch {
-	case errors.Is(err, builds.ErrForbidden):
-		return fmt.Errorf("%w: %w", ErrForbidden, err)
-	case errors.Is(err, builds.ErrNotFound):
-		return fmt.Errorf("%w: %w", ErrNotFound, err)
-	case errors.Is(err, builds.ErrInvalid):
-		return fmt.Errorf("%w: %w", ErrInvalid, err)
+	for _, m := range []struct{ from, to error }{
+		{builds.ErrForbidden, ErrForbidden},
+		{builds.ErrNotFound, ErrNotFound},
+		{builds.ErrInvalid, ErrInvalid},
+	} {
+		if errors.Is(err, m.from) {
+			return fmt.Errorf("%w: %s", m.to, strings.TrimPrefix(err.Error(), m.from.Error()+": "))
+		}
 	}
 	return err
 }
