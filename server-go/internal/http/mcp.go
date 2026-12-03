@@ -208,8 +208,10 @@ func (m *mcpServer) caller(r *http.Request) *mcpembed.Caller {
 	}
 	why := ""
 	switch {
+	case claims.Scope == nil && claims.Strategy == "token":
+		why = "this token has full access to every project, so /mcp only reads with it; to let an agent change things, create a token limited to the projects it may change (kuso token create --project <p>, optionally --env or --access deploy)"
 	case claims.Scope == nil:
-		why = "this token has no scope, so /mcp only reads with it; to let an agent change things, create an API token with deploy or full access (Settings → API tokens, or kuso token create)"
+		why = "a login session only reads on /mcp; to let an agent change things, create an API token limited to the projects it may change (kuso token create --project <p>, optionally --env or --access deploy)"
 	case claims.Scope.Access != auth.AccessDeploy && claims.Scope.Access != auth.AccessFull:
 		why = "this API token's scope is " + string(claims.Scope.Access) + "-only"
 	case r.URL.Query().Get("readonly") == "1":

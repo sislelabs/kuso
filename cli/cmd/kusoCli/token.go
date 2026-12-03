@@ -60,6 +60,10 @@ never gets more than its owner currently has:
 A token limited by --access, --project or --env can't manage tokens,
 users or the instance.
 
+The instance's /mcp endpoint only reads with a token that isn't limited
+in any way: give an agent's token --project (or --access deploy) to let
+it change things.
+
 --env limits the token to environments with that name ("staging",
 "preview-pr-7"), or to every one but production with "non-production".
 There it may build, restart, roll back, set variables, read logs and see
