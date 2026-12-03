@@ -149,3 +149,16 @@ func TestGetNeeds_RanksAndNarrows(t *testing.T) {
 		t.Fatalf("project view = %+v", v)
 	}
 }
+
+func TestExpiresIn(t *testing.T) {
+	for d, want := range map[time.Duration]string{
+		23 * time.Hour:               "23 hours",
+		30 * time.Minute:             "an hour",
+		47 * time.Hour:               "47 hours",
+		5*24*time.Hour + 3*time.Hour: "5 days",
+	} {
+		if got := expiresIn(d); got != want {
+			t.Errorf("expiresIn(%s) = %q, want %q", d, got, want)
+		}
+	}
+}
