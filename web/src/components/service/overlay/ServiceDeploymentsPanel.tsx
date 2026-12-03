@@ -687,7 +687,7 @@ function DeployList({
               <span className="ml-1.5 font-normal text-[var(--text-tertiary)]">
                 {/* The live build is the card above; "0 builds" beside it read as none. */}
                 {[
-                  history.length > 0 ? `${history.length} other build${history.length === 1 ? "" : "s"}` : "",
+                  history.length > 0 ? `${history.length}${live ? " other" : ""} build${history.length === 1 ? "" : "s"}` : "",
                   filter === "all" && revisions.length > 0
                     ? `${revisions.length} config change${revisions.length === 1 ? "" : "s"}`
                     : "",

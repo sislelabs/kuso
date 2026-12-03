@@ -114,7 +114,7 @@ export function QuickFixButtons({
             );
           case "set-value":
             return (
-              <Button key={fix.kind} {...common}>
+              <Button key={fix.kind} {...common} aria-label={`Set value for ${fix.varName}`}>
                 <PencilLine className="h-3.5 w-3.5" />
                 Set value
               </Button>
