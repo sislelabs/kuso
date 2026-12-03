@@ -153,6 +153,8 @@ func (h *TrashHandler) itemEnvs(ctx context.Context, it *db.TrashItem) ([]string
 			return nil, errors.Join(err, errors.New("environment of another project"))
 		}
 		return []string{e.Labels[kube.LabelEnv]}, nil
+	case trash.KindEnvGroup:
+		return []string{it.Name}, nil
 	case trash.KindAddon:
 		a, err := h.Kube.GetKusoAddon(ctx, ns, addons.CRName(it.Project, it.Name))
 		if err != nil || a.Labels[kube.LabelProject] != it.Project {
@@ -219,7 +221,7 @@ func lookupBinItem(ctx context.Context, bin *trash.Service, project, ref string)
 
 func cutRef(ref string) (kind, name string, ok bool) {
 	for _, sep := range []string{"/", ":"} {
-		for _, k := range []string{trash.KindService, trash.KindEnvironment, trash.KindAddon, trash.KindProject} {
+		for _, k := range []string{trash.KindService, trash.KindEnvironment, trash.KindEnvGroup, trash.KindAddon, trash.KindProject} {
 			if p := k + sep; len(ref) > len(p) && ref[:len(p)] == p {
 				return k, ref[len(p):], true
 			}

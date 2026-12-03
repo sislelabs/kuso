@@ -644,10 +644,12 @@ function EnvironmentSwitcher({ project }: { project: string }) {
         title={`Delete environment ${currentEnv}`}
         body={
           <>
-            Deletes every service, environment and env-scoped addon in{" "}
-            <span className="font-mono text-[var(--text-primary)]">{currentEnv}</span>, including
-            the data in its own databases. Production is not touched.
-            {preview && ` A new push to the ${preview.pr ? "PR" : "branch"} can create the preview again.`}
+            {preview ? "Deletes" : "Stops"} every service, environment and env-scoped addon in{" "}
+            <span className="font-mono text-[var(--text-primary)]">{currentEnv}</span>
+            {preview
+              ? `, including the data in its own databases. A new push to the ${preview.pr ? "PR" : "branch"} can create the preview again.`
+              : ". They wait in the recycle bin with their data until it purges them, and Settings → Recycle bin can restore them."}{" "}
+            Production is not touched.
           </>
         }
         typeToConfirm={currentEnv}
@@ -658,8 +660,8 @@ function EnvironmentSwitcher({ project }: { project: string }) {
           const name = currentEnv;
           setDeleting(true);
           try {
-            await deleteEnvGroup(project, name);
-            toast.success(`Environment ${name} deleted`);
+            const inBin = await deleteEnvGroup(project, name);
+            toast.success(inBin ? `Environment ${name} moved to the recycle bin` : `Environment ${name} deleted`);
             setConfirmDelete(false);
             qc.invalidateQueries({ queryKey: envGroupsQueryKey(project) });
             qc.invalidateQueries({ queryKey: ["projects", project] });

@@ -263,8 +263,12 @@ type ChangeRequests struct {
 func (c *ChangeRequests) Propose(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions || !truthy(q.Get("propose")) || c.DB == nil {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead || r.Method == http.MethodOptions {
 			next.ServeHTTP(w, r)
+			return
+		}
+		if !truthy(q.Get("propose")) || c.DB == nil {
+			c.markUnproposable(next, w, r)
 			return
 		}
 		body, err := io.ReadAll(r.Body)
@@ -307,6 +311,42 @@ func (c *ChangeRequests) Propose(next http.Handler) http.Handler {
 		pw.Header().Del("Content-Length")
 		c.record(w, r, claims, rc, body, reason, refusal.Error, why)
 	})
+}
+
+// markUnproposable serves a request made without ?propose=1. A production
+// refusal of a route or query that can't become a change request says
+// proposable:false, so a client doesn't offer to send it for approval.
+// The body isn't read here; a secret in it is found on the retry.
+func (c *ChangeRequests) markUnproposable(next http.Handler, w http.ResponseWriter, r *http.Request) {
+	pw := &proposeWriter{ResponseWriter: w}
+	next.ServeHTTP(pw, r)
+	if !pw.held {
+		return
+	}
+	var refusal map[string]any
+	rc := chi.RouteContext(r.Context())
+	if json.Unmarshal(pw.buf.Bytes(), &refusal) != nil || refusal["code"] != ProductionAccessCode || rc == nil {
+		pw.release()
+		return
+	}
+	if _, set := refusal["proposable"]; set {
+		pw.release()
+		return
+	}
+	if pw.Header().Get(RefusedMidwayHeader) == "" && whyNotProposable(r.Method+" "+rc.RoutePattern(), r.URL.Query(), nil) == "" {
+		pw.release()
+		return
+	}
+	refusal["proposable"] = false
+	b, err := json.Marshal(refusal)
+	if err != nil {
+		pw.release()
+		return
+	}
+	pw.buf.Reset()
+	pw.buf.Write(b)
+	pw.Header().Del("Content-Length")
+	pw.release()
 }
 
 // ProposeRefused is the auth.ScopeRefusalHandler: an opted-in request an

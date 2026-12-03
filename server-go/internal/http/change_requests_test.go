@@ -188,6 +188,32 @@ func TestChangeRequestShowsWhatRuns(t *testing.T) {
 	}
 }
 
+// TestFirstRefusalSaysUnproposable: a production refusal made without
+// ?propose=1 already says proposable:false when its route or query can't
+// become a request, so the web doesn't offer a button that fails.
+func TestFirstRefusalSaysUnproposable(t *testing.T) {
+	g, _, _ := binRig(t)
+	editor := g.session(t, "editor", nil)
+	g.writes()
+
+	for _, c := range []struct{ method, path, body string }{
+		{http.MethodPost, "/api/projects/alpha/services/web/rename", `{"name":"web2"}`},
+		{http.MethodDelete, "/api/projects/alpha/services/web?now=true", ""},
+	} {
+		w := call(g.r, editor, c.method, c.path, c.body)
+		if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), `"code":"production_admin_required"`) || !strings.Contains(w.Body.String(), `"proposable":false`) {
+			t.Errorf("%s %s: %d %s, want a production refusal with proposable:false", c.method, c.path, w.Code, w.Body)
+		}
+	}
+	w := call(g.r, editor, http.MethodPatch, "/api/projects/alpha/services/web", `{"port":9090}`)
+	if w.Code != http.StatusForbidden || strings.Contains(w.Body.String(), `"proposable"`) {
+		t.Errorf("proposable PATCH: %d %s, want a plain production refusal", w.Code, w.Body)
+	}
+	if wr := g.writes(); len(wr) > 0 {
+		t.Errorf("refusals changed the cluster: %v", wr)
+	}
+}
+
 // An env-limited token (what `kuso setup agent` makes) can't change
 // production, so its owner's production change goes to an admin as a
 // request, both when the scope refuses the route outright and when the

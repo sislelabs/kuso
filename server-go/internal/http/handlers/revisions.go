@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -458,7 +459,7 @@ func (h *ProjectsHandler) RevertRevision(w http.ResponseWriter, r *http.Request)
 			h.fail(w, "revert revision", ferr)
 			return
 		}
-		if len(fields) > 0 {
+		if len(fields) > 0 && !(scopedEnv != "" && slices.Equal(fields, []string{projects.ExecFieldImage}) && h.imageRanBefore(ctx, rev)) {
 			refuseExecFields(w, fields)
 			return
 		}
@@ -512,6 +513,28 @@ func (h *ProjectsHandler) allowImageRevert(r *http.Request, id string) {
 		rev.Kind == "service" && imageOnly && strings.TrimSpace(r.URL.Query().Get("env")) != "" {
 		claims.AllowServing(project)
 	}
+}
+
+// imageRanBefore: the image rev sets is one its service ran before a
+// recorded change replaced it, so putting it back is a rollback.
+func (h *ProjectsHandler) imageRanBefore(ctx context.Context, rev *db.Revision) bool {
+	var snap struct {
+		Patch struct {
+			Image *kube.KusoImage `json:"image"`
+		} `json:"patch"`
+	}
+	claims, ok := auth.ClaimsFromContext(ctx)
+	if !ok {
+		return false
+	}
+	if may := claims.ProductionChange(rev.Project); may != auth.ProductionServing && may != auth.ProductionRevert {
+		return false
+	}
+	if h.DB == nil || rev.Kind != "service" || json.Unmarshal(rev.Snapshot, &snap) != nil || snap.Patch.Image == nil {
+		return false
+	}
+	ok, err := h.DB.ImageReplaced(ctx, rev.Project, rev.Name, snap.Patch.Image.Repository, snap.Patch.Image.Tag)
+	return err == nil && ok
 }
 
 // revertTargets is what reverting revision id would act on. The revision is
