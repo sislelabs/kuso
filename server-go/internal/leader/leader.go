@@ -74,10 +74,7 @@ type Config struct {
 	Run func(leaderCtx context.Context)
 
 	// LeaseDuration / RenewDeadline / RetryPeriod control how
-	// aggressively we hold the lease. Defaults match the kube
-	// recommended ratios (15s / 10s / 2s) — eager enough to fail
-	// over fast on a pod kill, lax enough that a slow apiserver
-	// doesn't churn leadership.
+	// aggressively we hold the lease. Defaults: see withDefaults.
 	LeaseDuration time.Duration
 	RenewDeadline time.Duration
 	RetryPeriod   time.Duration
@@ -159,6 +156,26 @@ func waitForPreference(ctx context.Context, cfg Config, first bool) bool {
 	}
 }
 
+// withDefaults fills unset lease timings. The holder renews every
+// RetryPeriod, and each renew is an apiserver write (a sqlite write on
+// k3s): at 2s the two leases cost ~60 writes a minute on an idle
+// install, at 5s ~24. A failed renew is retried within RenewDeadline. A
+// crashed holder is replaced once its lease runs out plus a peer's next
+// retry, typically 15-20s; a clean shutdown releases the lease, so a
+// peer takes it on its next retry.
+func withDefaults(cfg Config) Config {
+	if cfg.LeaseDuration == 0 {
+		cfg.LeaseDuration = 15 * time.Second
+	}
+	if cfg.RenewDeadline == 0 {
+		cfg.RenewDeadline = 10 * time.Second
+	}
+	if cfg.RetryPeriod == 0 {
+		cfg.RetryPeriod = 5 * time.Second
+	}
+	return cfg
+}
+
 // RunWhenLeader blocks until ctx is canceled, repeatedly contesting
 // the lease and invoking cfg.Run when this process is the leader.
 // Returns when ctx is canceled — the goroutine that called this
@@ -173,15 +190,7 @@ func RunWhenLeader(ctx context.Context, cfg Config) {
 			cfg.Identity = host
 		}
 	}
-	if cfg.LeaseDuration == 0 {
-		cfg.LeaseDuration = 15 * time.Second
-	}
-	if cfg.RenewDeadline == 0 {
-		cfg.RenewDeadline = 10 * time.Second
-	}
-	if cfg.RetryPeriod == 0 {
-		cfg.RetryPeriod = 2 * time.Second
-	}
+	cfg = withDefaults(cfg)
 
 	lock := &resourcelock.LeaseLock{
 		LeaseMeta: metaFor(cfg.Namespace, cfg.LockName),
