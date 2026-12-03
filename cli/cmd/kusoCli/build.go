@@ -217,7 +217,10 @@ func waitBuild(project, service, id string, skipRollout bool, timeout time.Durat
 	}
 	fmt.Printf("waiting on build %s\n", id)
 	until := pollNow().Add(timeout)
+	res := buildWaitResult{Build: id}
+	defer func() { jsonResult = res }()
 	status, err := pollBuildToTerminal(project, service, id, timeout)
+	res.Status = status
 	if err != nil {
 		return err
 	}
@@ -225,7 +228,18 @@ func waitBuild(project, service, id string, skipRollout bool, timeout time.Durat
 	if skipRollout || status != "succeeded" {
 		return nil
 	}
-	return waitBuildServing(project, service, id, "", until.Sub(pollNow()))
+	lastRollout = nil
+	err = waitBuildServing(project, service, id, "", until.Sub(pollNow()))
+	res.Environments = lastRollout
+	return err
+}
+
+// buildWaitResult is the result of build wait -o json: the build and the
+// environments it waited on, not every environment of the project.
+type buildWaitResult struct {
+	Build        string          `json:"build"`
+	Status       string          `json:"status,omitempty"`
+	Environments []rolloutResult `json:"environments,omitempty"`
 }
 
 // buildForCommit is the id of the newest build of commit sha (a prefix),
