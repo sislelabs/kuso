@@ -92,6 +92,12 @@ func TestRepoAgentToken(t *testing.T) {
 		t.Errorf("hint for an agent that reads production: %q", h)
 	}
 	repoAgent.ReadProduction = false
+	// A revoked agent token is fixed by setting the agent up again, not by
+	// logging in.
+	if m := apiErrorMessage(401, `{"error":"unauthorized"}`); strings.Contains(m, "kuso login") ||
+		!strings.Contains(m, "kuso setup agent --project shop --client claude-code --env staging") || agentRefusalHint(m) != "" {
+		t.Errorf("401 as the agent: %q", m)
+	}
 	// Commands that mint or replace credentials stay the person's.
 	for _, args := range [][]string{{"setup", "agent"}, {"login"}, {"token", "create"}, {"mcp", "token"}} {
 		if got := tokenFor(t, args...); got != "personal-login" {
