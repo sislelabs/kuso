@@ -55,6 +55,7 @@ func TestReadsProductionConnCountsNewMounts(t *testing.T) {
 		// Mount-all is the legacy service's policy, so a refresh re-adding
 		// every conn grants nothing the env wasn't already given.
 		{"legacy mount-all refresh", legacy("alpha-web-secrets"), legacy("alpha-web-secrets", "alpha-db-used-conn"), false},
+		{"drops its list to mount production's", env("alpha-web-secrets"), legacy("alpha-web-secrets", "alpha-db-used-conn"), true},
 	} {
 		got, err := g.readsProductionConn(ctx, kube.GVREnvironments, "kuso", "alpha", c.cur, c.next)
 		if err != nil {

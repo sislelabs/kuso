@@ -183,11 +183,11 @@ func (g *guard) readsProductionConn(ctx context.Context, gvr schema.GroupVersion
 		}
 	}
 	fresh := map[string]bool{}
-	// A new env's mounts are judged when it's created (requireNewEnv). With
-	// no subscribedAddons the service mounts every project addon by design
-	// (legacy mount-all), so a refresh re-adding them grants nothing new.
-	subs, _, _ := unstructured.NestedFieldNoCopy(next.Object, "spec", "subscribedAddons")
-	if cur != nil && subs != nil {
+	// A new env's mounts are judged when it's created (requireNewEnv). An
+	// object that was mount-all (no subscribedAddons) in the live state and
+	// stays so already had every project addon by design, so a refresh
+	// re-adding them grants nothing new. Dropping the list is judged.
+	if cur != nil && !(mountsAll(cur) && mountsAll(next)) {
 		from, _, _ := unstructured.NestedStringSlice(next.Object, "spec", "envFromSecrets")
 		for _, n := range from {
 			if !had[n] {
@@ -424,4 +424,10 @@ func (g *guard) productionSecret(ctx context.Context, ns string, sec *corev1.Sec
 
 func (c *Caller) refuseProduction(project string) error {
 	return c.refused(&Refusal{Production: auth.ProductionRefusal(project, "kuso env-group create "+project+" staging")})
+}
+
+// mountsAll reports an env or service with no subscribedAddons list.
+func mountsAll(u *unstructured.Unstructured) bool {
+	v, _, _ := unstructured.NestedFieldNoCopy(u.Object, "spec", "subscribedAddons")
+	return v == nil
 }
