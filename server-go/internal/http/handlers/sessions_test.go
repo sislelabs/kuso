@@ -161,3 +161,75 @@ func TestSessionUndoStepReasonIsText(t *testing.T) {
 		t.Fatalf("%d %q", code, msg)
 	}
 }
+
+// A token sees and undoes only sessions every change of which it made, and
+// an instance admin's undo takes back only their own changes unless they
+// ask for everyone's.
+func TestSessionUndoIsTheCallersOwn(t *testing.T) {
+	d := openTestDB(t)
+	ctx := context.Background()
+	project := "own" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	tokOnly, mixed, shared := "claude-code:"+project+"-t", "claude-code:"+project+"-m", "claude-code:"+project+"-s"
+	au := &audit.Service{DB: d, Enabled: true}
+	as := func(token, session string) context.Context {
+		return actor.With(ctx, actor.Resolve(token != "", token, session))
+	}
+	au.Log(as("tok1", tokOnly), audit.Entry{User: "a", Action: "service.setEnv", Pipeline: project, App: "web"})
+	au.Log(as("tok1", mixed), audit.Entry{User: "a", Action: "service.setEnv", Pipeline: project, App: "web"})
+	au.Log(as("", mixed), audit.Entry{User: "a", Action: "service.setEnv", Pipeline: project, App: "web"})
+	au.Log(as("", shared), audit.Entry{User: "a", Action: "service.applyChanges", Pipeline: project, App: "web"})
+	au.Log(as("", shared), audit.Entry{User: "c", Action: "service.applyChanges", Pipeline: project, App: "api"})
+	for i, rv := range []struct{ by, name string }{{"admin", "web"}, {"carol", "api"}} {
+		if err := d.InsertRevision(as("", shared), db.Revision{ID: project + rv.name, Project: project, Kind: "service", Name: rv.name, Actor: rv.by, Summary: "port",
+			Snapshot: []byte(`{"patch":{"port":9000},"before":{"port":8080}}`), CreatedAt: time.Now().Add(time.Duration(i-10) * time.Minute)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var claims *auth.Claims
+	r := chi.NewRouter()
+	r.Use(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			next.ServeHTTP(w, r.WithContext(auth.WithClaimsForTest(r.Context(), claims)))
+		})
+	})
+	(&SessionsHandler{Audit: au, DB: d, Logger: slog.New(slog.DiscardHandler), API: http.NotFoundHandler()}).Mount(r)
+	get := func(path string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		return w
+	}
+	admin := []string{string(auth.PermSettingsAdmin)}
+
+	claims = &auth.Claims{UserID: "a", Username: "admin", Strategy: "token", Permissions: admin}
+	claims.ID = "tok1"
+	var list []audit.Session
+	if w := get("/api/sessions"); json.Unmarshal(w.Body.Bytes(), &list) != nil || len(list) != 1 || list[0].Session != tokOnly {
+		t.Fatalf("token's list: %s", w.Body)
+	}
+	if w := get("/api/sessions/" + tokOnly); w.Code != http.StatusOK {
+		t.Fatalf("token's own session: %d %s", w.Code, w.Body)
+	}
+	for _, s := range []string{mixed, shared} {
+		if w := get("/api/sessions/" + s + "?anyone=1"); w.Code != http.StatusNotFound {
+			t.Fatalf("token on %s: %d %s", s, w.Code, w.Body)
+		}
+	}
+
+	claims = &auth.Claims{UserID: "a", Username: "admin", Permissions: admin}
+	steps := func(path string) string {
+		var v sessionView
+		_ = json.Unmarshal(get(path).Body.Bytes(), &v)
+		var out []string
+		for _, s := range v.Undo.Steps {
+			out = append(out, s.Name)
+		}
+		return strings.Join(out, " ")
+	}
+	if got := steps("/api/sessions/" + shared); got != "web" {
+		t.Fatalf("admin's own plan: %q", got)
+	}
+	if got := steps("/api/sessions/" + shared + "?anyone=1"); got != "api web" {
+		t.Fatalf("admin's plan for everyone: %q", got)
+	}
+}

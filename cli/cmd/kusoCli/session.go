@@ -22,6 +22,10 @@ var sessionCmd = &cobra.Command{
 gives each run one, the hosted /mcp one per token and day, and the CLI
 sends $KUSO_SESSION when it is set ("claude-code:fix-login").
 
+Show and undo act on your own changes in the session; an instance admin
+passes --anyone for everyone's. An API token (an agent's) sees and undoes
+only sessions every change of which it made itself.
+
 'session undo' takes back every change of the session that kuso can undo,
 newest first, through the same undo each change has on its own. It skips
 a resource someone changed after the session, and lists what it can't
@@ -32,6 +36,7 @@ var (
 	sessionListMine bool
 	sessionUndoYes  bool
 	sessionUndoDry  bool
+	sessionAnyone   bool
 )
 
 type sessionRow struct {
@@ -122,7 +127,7 @@ var sessionShowCmd = &cobra.Command{
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
-		resp, err := api.GetSession(args[0])
+		resp, err := api.GetSession(args[0], sessionAnyone)
 		if err := checkRespErr(resp, err); err != nil {
 			return err
 		}
@@ -181,7 +186,7 @@ It stops at the first step that fails. --dry-run shows the plan.`,
 				return err
 			}
 		}
-		resp, err := api.UndoSession(args[0], sessionUndoDry)
+		resp, err := api.UndoSession(args[0], sessionUndoDry, sessionAnyone)
 		if err := checkRespErr(resp, err); err != nil {
 			return err
 		}
@@ -254,4 +259,7 @@ func init() {
 	sessionListCmd.Flags().BoolVar(&sessionListMine, "mine", false, "only your own sessions (an admin sees everyone's by default)")
 	sessionUndoCmd.Flags().BoolVarP(&sessionUndoYes, "yes", "y", false, "skip the confirmation prompt")
 	sessionUndoCmd.Flags().BoolVar(&sessionUndoDry, "dry-run", false, "show what would be undone and change nothing")
+	for _, c := range []*cobra.Command{sessionShowCmd, sessionUndoCmd} {
+		c.Flags().BoolVar(&sessionAnyone, "anyone", false, "everyone's changes in the session, not only yours (instance admins)")
+	}
 }
