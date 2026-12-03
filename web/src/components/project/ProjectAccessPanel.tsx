@@ -167,7 +167,7 @@ export function ProjectAccessPanel({ project }: { project: string }) {
               className="inline-flex items-center gap-1 text-xs font-medium text-[var(--text-primary)] hover:underline"
             >
               <UserPlus aria-hidden className="h-3.5 w-3.5" />
-              Invite someone
+              Invite someone new
             </Link>
           )}
         </header>
@@ -407,7 +407,7 @@ function AddGrantRow({
           )}
         >
           <UserPlus className="h-3 w-3" />
-          {nothingToAdd ? "everyone has access" : "add access"}
+          {nothingToAdd ? "Everyone has access" : "Give a user access"}
         </PopoverTrigger>
         <PopoverContent
           align="start"

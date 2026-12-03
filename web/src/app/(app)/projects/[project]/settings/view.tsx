@@ -616,6 +616,7 @@ export function ProjectSettingsView() {
             <Section
               id="sandboxes"
               title="Sandboxes"
+              scope="none"
               icon={Box}
               description="Disposable pods to run commands in, each as one environment, deleted when they expire. Production's data stays out unless a project admin asks for it."
             >
@@ -625,6 +626,7 @@ export function ProjectSettingsView() {
             <Section
               id="requests"
               title="Change requests"
+              scope="none"
               icon={ClipboardCheck}
               description="Changes to production that wait for a project admin. Approving one makes the change as you, with every check run again."
             >
@@ -634,6 +636,7 @@ export function ProjectSettingsView() {
             <Section
               id="trash"
               title="Recycle bin"
+              scope="none"
               icon={RotateCcw}
               description="Deleted services, environments and addons wait here, stopped with their data, until they are deleted for good."
             >
@@ -644,6 +647,7 @@ export function ProjectSettingsView() {
               <Section
                 id="access"
                 title="Access"
+                scope="none"
                 icon={UsersIcon}
                 description="Who can see and change this project. Instance admins always can."
               >
@@ -654,6 +658,7 @@ export function ProjectSettingsView() {
             <Section
               id="config"
               title="Config as code"
+              scope="none"
               icon={FileCode}
               description={
                 <>
@@ -785,6 +790,7 @@ function NotificationsCard({ project, canWrite }: { project: string; canWrite: b
     <Section
       id="notifications"
       title="Notifications"
+      scope="none"
       icon={Bell}
       status={muted === null ? undefined : muted ? "Muted" : "On"}
       description="Applies immediately, no Save needed."
@@ -812,6 +818,7 @@ function ArchiveCard({ project }: { project: string }) {
     <Section
       id="archive"
       title="Archive"
+      scope="none"
       icon={Download}
       description="A tarball of this project's services, environments, addons and secret values, to move it to another kuso instance (import it from New project). Addon data isn't included; use addon backups for that."
     >
@@ -869,6 +876,7 @@ function DangerCard({
     <Section
       id="danger"
       title="Danger zone"
+      scope="none"
       icon={AlertTriangle}
       tone="danger"
       description="Deleting a project stops its services, environments and addons and moves them to the recycle bin, where an admin can restore them until the bin empties."
