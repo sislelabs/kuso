@@ -122,7 +122,7 @@ Codes by status: `bad_request` (400), `unauthorized`, `forbidden`, `not_found`, 
 
 ## Confirmation
 
-Without a terminal these refuse unless you pass `--yes`: `env unset`, `build rollback`, `service stop`, `environment protect|unprotect|delete`, `environment maintenance on`, `domains remove`, `revision undo|revert`, `cron delete`, `project delete`, `addon delete`, `apply` with deletions, `upgrade`, and the other deletes. Restores need `--confirm <destination addon>` instead.
+Without a terminal these refuse unless you pass `--yes`: `env unset`, `build rollback`, `service stop`, `environment protect|unprotect|delete`, `environment maintenance on`, `domains remove`, `revision undo|revert`, `promote`, `cron delete`, `project delete`, `addon delete`, `apply` with deletions, `upgrade`, and the other deletes. Restores need `--confirm <destination addon>` instead.
 
 ## Local development and the API spec
 
