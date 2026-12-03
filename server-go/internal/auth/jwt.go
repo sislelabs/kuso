@@ -59,6 +59,9 @@ type Claims struct {
 	// MFA is set on a password login that passed a second factor, and
 	// carried over when the session is renewed.
 	MFA bool `json:"mfa,omitempty"`
+	// AuthTime is when the person logged in, carried over renewals. A
+	// session never renewed has none: its iat is the login.
+	AuthTime *jwt.NumericDate `json:"auth_time,omitempty"`
 	// Per-request state, never part of the token: env by CheckTokenScope
 	// and GrantEnvironments (with the project and labels it granted), the
 	// owner's live access by ResolvePermissions.

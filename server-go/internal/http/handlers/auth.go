@@ -8,12 +8,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"strings"
 	"time"
+
+	"github.com/golang-jwt/jwt/v5"
 
 	"kuso/server/internal/audit"
 	"kuso/server/internal/auth"
@@ -439,6 +442,13 @@ func isHTTPS(r *http.Request) bool {
 	return strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
 }
 
+// MaxSessionLifetime is how long after logging in a session may still be
+// renewed. The last renewal lasts one session TTL beyond it.
+const MaxSessionLifetime = 30 * 24 * time.Hour
+
+// SessionMaxAgeCode is the error code of a renewal refused for age.
+const SessionMaxAgeCode = "session_max_age"
+
 // renewSessionResponse is POST /api/auth/session/renew. AccessToken is
 // only sent to a bearer caller; a browser gets the new session as its
 // HttpOnly cookie.
@@ -470,6 +480,15 @@ func (h *AuthHandler) RenewSession(w http.ResponseWriter, r *http.Request) {
 	iat, exp := claims.IssuedAt.Time, claims.ExpiresAt.Time
 	if time.Now().Before(iat.Add(exp.Sub(iat) / 2)) {
 		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	loggedIn := iat
+	if claims.AuthTime != nil {
+		loggedIn = claims.AuthTime.Time
+	}
+	if time.Since(loggedIn) > MaxSessionLifetime {
+		writeErrCode(w, http.StatusForbidden, fmt.Sprintf("this session was opened more than %d days ago and is not renewed; it works until %s, then log in again",
+			int(MaxSessionLifetime/(24*time.Hour)), exp.UTC().Format(time.RFC3339)), SessionMaxAgeCode)
 		return
 	}
 	if h.DB == nil {
@@ -515,6 +534,7 @@ func (h *AuthHandler) RenewSession(w http.ResponseWriter, r *http.Request) {
 		Permissions: perms,
 		Strategy:    claims.Strategy,
 		MFA:         claims.MFA,
+		AuthTime:    jwt.NewNumericDate(loggedIn),
 	}
 	if next.ID, err = newID(); err != nil {
 		writeErr(w, http.StatusInternalServerError, "internal")
