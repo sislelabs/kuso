@@ -173,7 +173,7 @@ func toVerdictResult(project string, r *rolloutResult, row kusoApi.DeployCheck) 
 		if row.Image != row.PreviousImage {
 			v.Suggest = fmt.Sprintf("kuso build rollback %s %s --previous --yes%s", project, r.Service, envFlag(r.Environment))
 		} else {
-			v.Suggest = fmt.Sprintf("kuso revision undo %s %s", project, r.Service)
+			v.Suggest = fmt.Sprintf("kuso revision undo %s %s%s", project, r.Service, envFlag(r.Environment))
 		}
 	}
 	return v

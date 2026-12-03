@@ -246,7 +246,7 @@ func next(f Facts, bad Build, good *Build, b Brief) Action {
 	if len(b.ConfigChanges) > 0 && sameImage {
 		c := b.ConfigChanges[0]
 		why := "the image is the same as the last good version; the configuration changed: " + c.Summary
-		return Action{Kind: ActionUndo, Command: fmt.Sprintf("kuso revision undo %s %s", f.Project, f.Service), Why: why}
+		return Action{Kind: ActionUndo, Command: fmt.Sprintf("kuso revision undo %s %s%s", f.Project, f.Service, env), Why: why}
 	}
 	if good != nil {
 		why := fmt.Sprintf("%s; build %s worked", b.Problem, good.ID)

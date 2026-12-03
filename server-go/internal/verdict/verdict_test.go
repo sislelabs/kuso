@@ -89,3 +89,12 @@ func TestEstimate(t *testing.T) {
 		t.Errorf("all-sampled estimate = %+v", fast)
 	}
 }
+
+func TestRollbackCommandKeepsTheEnv(t *testing.T) {
+	if got := RollbackCommand("shop", "web", "staging", false); got != "kuso revision undo shop web --env staging" {
+		t.Fatal(got)
+	}
+	if got := RollbackCommand("shop", "web", "production", false); got != "kuso revision undo shop web" {
+		t.Fatal(got)
+	}
+}
