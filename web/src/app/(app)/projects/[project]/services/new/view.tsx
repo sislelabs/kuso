@@ -860,7 +860,7 @@ export function AddServiceView() {
                     hint={
                       source === "image"
                         ? "Selected ones are created with the service and connected to it."
-                        : "Found in the repo's .env.example or docker-compose. Selected ones are created with the service."
+                        : "Found in the repo's dependencies, .env.example or docker-compose. Selected ones are created with the service."
                     }
                   >
                     <div className="flex flex-wrap gap-1.5">
