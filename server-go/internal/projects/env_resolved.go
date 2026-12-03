@@ -114,13 +114,17 @@ func (s *Service) ResolveEnv(ctx context.Context, project, service, envName stri
 	}
 	out.Unresolved = append(out.Unresolved, unresolved...)
 	allowed := func(string) bool { return true }
+	var copied map[string]bool
+	copySecret := ""
 	if limit != nil {
 		if allowed, err = s.limitOrigins(ctx, project, ns, env, limit); err != nil {
 			return nil, err
 		}
+		copySecret = kube.ServiceSecretName(project, shortServiceName(project, env.Spec.Service))
+		copied = s.productionCopiedKeys(ctx, ns, project, env.Spec.Service)
 	}
 	for _, v := range vals {
-		ok := true
+		ok := !(copied[v.Name] && v.origins[copySecret])
 		for o := range v.origins {
 			ok = ok && allowed(o)
 		}
@@ -204,6 +208,39 @@ func (s *Service) limitOrigins(ctx context.Context, project, ns string, env *kub
 		}
 		return own && !foreign[origin] && secretSource(project, origin) != "shared"
 	}, nil
+}
+
+// ProductionCopiedKeys names the keys of an env group copy's managed Secret
+// that still hold the value production's service has: environment create
+// copies them, and kuso keeps no record of which were changed since, so a
+// value equal to production's is treated as production's. Nil for a
+// service that isn't such a copy.
+func (s *Service) ProductionCopiedKeys(ctx context.Context, project, service string) map[string]bool {
+	ns, err := s.namespaceFor(ctx, project)
+	if err != nil {
+		return nil
+	}
+	return s.productionCopiedKeys(ctx, ns, project, kube.ServiceFQN(project, service))
+}
+
+func (s *Service) productionCopiedKeys(ctx context.Context, ns, project, fqn string) map[string]bool {
+	svc, err := s.Kube.GetOwnedService(ctx, ns, project, fqn)
+	if err != nil {
+		return nil
+	}
+	src := svc.Annotations[kube.AnnEnvGroupSource]
+	if g := svc.Labels[labelEnv]; src == "" || g == "" || g == "production" {
+		return nil
+	}
+	mine := s.readSecretData(ctx, ns, project, kube.ServiceSecretName(project, shortServiceName(project, svc.Name)))
+	prod := s.readSecretData(ctx, ns, project, kube.ServiceSecretName(project, shortServiceName(project, src)))
+	out := map[string]bool{}
+	for k, v := range mine {
+		if pv, ok := prod[k]; ok && v != "" && v == pv {
+			out[k] = true
+		}
+	}
+	return out
 }
 
 // secretReader reads Secrets of ns once each, without the keys no tenant

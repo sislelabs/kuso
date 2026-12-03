@@ -2194,6 +2194,9 @@ func (h *ProjectsHandler) GetEnv(w http.ResponseWriter, r *http.Request) {
 			}
 			var base []projects.EnvVar
 			if base, err = get(ctx, project, svc); err == nil {
+				if envConfined(ctx, project) {
+					base = maskCopiedFromProduction(base, h.Svc.ProductionCopiedKeys(ctx, project, svc))
+				}
 				out = withOverrides(base, out)
 				copyOf = svc
 			}
@@ -2231,6 +2234,18 @@ func (h *ProjectsHandler) isEnvGroupCopy(ctx context.Context, project, service s
 	}
 	g := svc.Labels[kube.LabelEnv]
 	return g != "" && g != "production"
+}
+
+// maskCopiedFromProduction blanks the managed-secret values environment
+// create copied from production: a caller limited to environments may
+// not read production's secrets through its copy.
+func maskCopiedFromProduction(vars []projects.EnvVar, copied map[string]bool) []projects.EnvVar {
+	for i := range vars {
+		if copied[vars[i].Name] && vars[i].Source == "managed-secret" && vars[i].Value != "" {
+			vars[i].Value = envMaskSentinel
+		}
+	}
+	return vars
 }
 
 // withOverrides is base with each override in place of its name, or added.
