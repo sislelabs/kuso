@@ -500,10 +500,15 @@ func readTokenOfSecretReader(ctx context.Context, dbConn *db.DB, project string)
 
 // maskSecretValues masks every value but the plain ones: a literal of the
 // service spec whose name doesn't look like a secret's, and a managed value
-// recorded as written plain. References and secrets stay masked.
+// recorded as written plain, unless the value itself carries a credential
+// (a password in a URL or DSN, a webhook URL). References and secrets stay
+// masked.
 func maskSecretValues(in []projects.EnvVar) []projects.EnvVar {
 	out := maskEnvValues(in)
 	for i, e := range in {
+		if builds.IsBuildSecretLiteral(e.Name, e.Value) || builds.IsBuildSecretLiteral(e.Name, e.EnvValue) {
+			continue
+		}
 		literal := e.Source == "" && e.ValueFrom == nil && !builds.IsSensitiveBuildEnvKey(e.Name)
 		if literal || e.Source == "managed-secret" && e.Plain != nil && *e.Plain {
 			out[i].Value, out[i].EnvValue = e.Value, e.EnvValue
