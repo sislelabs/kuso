@@ -406,9 +406,12 @@ func (h *ProjectsHandler) needsBuilds(ctx context.Context) ([]needs.Item, error)
 	if h.DB == nil {
 		return nil, nil
 	}
-	recs, err := h.DB.ListLatestBuildRecords(ctx, time.Now().Add(-buildLookBack))
+	recs, capped, err := h.DB.ListLatestUnsucceededBuilds(ctx, time.Now().Add(-buildLookBack))
 	if err != nil {
 		return nil, err
+	}
+	if capped {
+		err = errNeedsBuildsCapped
 	}
 	var out []needs.Item
 	for _, rec := range recs {
@@ -448,8 +451,12 @@ func (h *ProjectsHandler) needsBuilds(ctx context.Context) ([]needs.Item, error)
 		it.ID = needs.ID(it.Kind, rec.Project, svc, rec.Branch)
 		out = append(out, it)
 	}
-	return out, nil
+	return out, err
 }
+
+// errNeedsBuildsCapped marks the builds source partial: more services have
+// a failing newest build than one read returns.
+var errNeedsBuildsCapped = errors.New("more failing builds than listed")
 
 // needsBackups reports addon backups that fail and databases with none.
 func (h *ProjectsHandler) needsBackups(ctx context.Context) ([]needs.Item, error) {

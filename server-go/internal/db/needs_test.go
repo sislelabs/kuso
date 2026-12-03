@@ -65,3 +65,56 @@ func TestVolumeUsage_HourBucketFirstWinsAndPrunes(t *testing.T) {
 		t.Fatalf("readings = %+v, %v", got, err)
 	}
 }
+
+// SC-2: the cap on latest builds cut whole projects off by name once there
+// were more than 2,000 (project, service, branch) groups.
+func TestListLatestUnsucceededBuilds_LateProjectsKeepTheirFailures(t *testing.T) {
+	d := openTestDB(t)
+	ctx := context.Background()
+	if _, err := d.ExecContext(ctx, `DELETE FROM "BuildRecord"`); err != nil {
+		t.Fatal(err)
+	}
+	// 100 projects × 5 services × 5 branches = 2,500 groups; every main
+	// build failed, every other branch's newest build succeeded after a
+	// failure.
+	if _, err := d.ExecContext(ctx, `
+		INSERT INTO "BuildRecord" ("buildName","project","service","branch","status","previewEnv","createdAt")
+		SELECT format('p%s-s%s-%s-%s', lpad(p::text,2,'0'), s, b, n),
+		       format('p%s', lpad(p::text,2,'0')), format('p%s-s%s', lpad(p::text,2,'0'), s),
+		       CASE WHEN b = 0 THEN 'main' ELSE format('agent-%s', b) END,
+		       CASE WHEN b = 0 OR n = 0 THEN 'failed' ELSE 'succeeded' END, '',
+		       now() - interval '1 hour' + n * interval '1 minute'
+		  FROM generate_series(0,99) p, generate_series(0,4) s, generate_series(0,4) b, generate_series(0,1) n`); err != nil {
+		t.Fatal(err)
+	}
+	recs, capped, err := d.ListLatestUnsucceededBuilds(ctx, time.Now().Add(-24*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if capped {
+		t.Error("capped with 500 failing groups")
+	}
+	failedMain := map[string]bool{}
+	for _, r := range recs {
+		if r.Status == "succeeded" {
+			t.Fatalf("succeeded build listed: %+v", r)
+		}
+		if r.Branch == "main" {
+			failedMain[r.Project] = true
+		}
+	}
+	if len(recs) != 500 || len(failedMain) != 100 || !failedMain["p99"] {
+		t.Fatalf("got %d records, failed main for %d projects (p99: %v), want 500 and 100", len(recs), len(failedMain), failedMain["p99"])
+	}
+
+	if _, err := d.ExecContext(ctx, `UPDATE "BuildRecord" SET "status" = 'failed'`); err != nil {
+		t.Fatal(err)
+	}
+	recs, capped, err = d.ListLatestUnsucceededBuilds(ctx, time.Now().Add(-24*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !capped || len(recs) != fleetBuildRecordCap {
+		t.Fatalf("2,500 failing groups: %d records, capped %v; want %d, true", len(recs), capped, fleetBuildRecordCap)
+	}
+}

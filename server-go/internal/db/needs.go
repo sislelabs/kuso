@@ -118,32 +118,40 @@ func (d *DB) ListVolumeUsageSince(ctx context.Context, since time.Time) ([]Volum
 	return out, rows.Err()
 }
 
-// ListLatestBuildRecords returns the newest build record of each
-// (project, service, branch) created since.
-func (d *DB) ListLatestBuildRecords(ctx context.Context, since time.Time) ([]BuildRecord, error) {
+// ListLatestUnsucceededBuilds returns the newest build record of each
+// (project, service, branch) created since, where that build did not
+// succeed. capped is true when there were more than fleetBuildRecordCap of
+// them and some were left out. The cap applies after the filter: applied to
+// every group it cut off whole projects by name.
+func (d *DB) ListLatestUnsucceededBuilds(ctx context.Context, since time.Time) (recs []BuildRecord, capped bool, err error) {
 	rows, err := d.QueryContext(ctx, `
-		SELECT DISTINCT ON ("project","service","branch")
-		       "buildName","project","service","branch","commitSha","commitMessage",
-		       "imageTag","status","errorMessage","createdAt",
-		       COALESCE("previewEnv",''),COALESCE("targetEnv",'')
-		  FROM "BuildRecord"
-		 WHERE "createdAt" >= $1
-		 ORDER BY "project","service","branch","createdAt" DESC
-		 LIMIT $2`, since.UTC(), fleetBuildRecordCap)
+		SELECT * FROM (
+			SELECT DISTINCT ON ("project","service","branch")
+			       "buildName","project","service","branch","commitSha","commitMessage",
+			       "imageTag","status","errorMessage","createdAt",
+			       COALESCE("previewEnv",''),COALESCE("targetEnv",'')
+			  FROM "BuildRecord"
+			 WHERE "createdAt" >= $1
+			 ORDER BY "project","service","branch","createdAt" DESC
+		) latest
+		 WHERE "status" <> 'succeeded'
+		 LIMIT $2`, since.UTC(), fleetBuildRecordCap+1)
 	if err != nil {
-		return nil, fmt.Errorf("list latest build records: %w", err)
+		return nil, false, fmt.Errorf("list latest build records: %w", err)
 	}
 	defer rows.Close()
-	var out []BuildRecord
 	for rows.Next() {
 		var r BuildRecord
 		if err := rows.Scan(&r.BuildName, &r.Project, &r.Service, &r.Branch, &r.CommitSha, &r.CommitMessage,
 			&r.ImageTag, &r.Status, &r.ErrorMessage, &r.CreatedAt, &r.PreviewEnv, &r.TargetEnv); err != nil {
-			return nil, fmt.Errorf("scan latest build record: %w", err)
+			return nil, false, fmt.Errorf("scan latest build record: %w", err)
 		}
-		out = append(out, r)
+		recs = append(recs, r)
 	}
-	return out, rows.Err()
+	if len(recs) > fleetBuildRecordCap {
+		recs, capped = recs[:fleetBuildRecordCap], true
+	}
+	return recs, capped, rows.Err()
 }
 
 // ListNodeMetricsSince returns every node's samples since, oldest first.
