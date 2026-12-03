@@ -10,6 +10,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
+	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
 )
@@ -150,5 +151,45 @@ func TestChangeRequestFlow(t *testing.T) {
 	}
 	if got := g.cr(t, kube.GVRServices, "alpha-web"); got.stopped {
 		t.Errorf("a rejected, withdrawn or expired stop was applied")
+	}
+}
+
+// An env-limited token (what `kuso setup agent` makes) can't change
+// production, so its owner's production change goes to an admin as a
+// request, both when the scope refuses the route outright and when the
+// handler refuses the environment. Approval replays it as the admin.
+func TestEnvLimitedTokenProposes(t *testing.T) {
+	g, d, _ := binRig(t)
+	scope := func(a auth.Access) *auth.TokenScope {
+		return &auth.TokenScope{Access: a, Projects: []string{"alpha"}, Environments: []string{auth.EnvNonProduction}}
+	}
+	agent, admin := g.session(t, "editor", scope(auth.AccessFull)), g.session(t, "padmin", nil)
+	g.writes()
+
+	if w := call(g.r, agent, http.MethodPost, "/api/projects/alpha/services/web/stop", ""); w.Code != http.StatusForbidden {
+		t.Fatalf("stop without propose: %d %s", w.Code, w.Body)
+	}
+	stop := propose(t, g, agent, http.MethodPost, "/api/projects/alpha/services/web/stop?propose=1&proposeReason=r", "")
+	if stop.RequestedBy != "editor" || stop.Reason != "r" || stop.Query != "" {
+		t.Errorf("request from the scope's refusal: %+v", stop)
+	}
+	port := propose(t, g, agent, http.MethodPatch, "/api/projects/alpha/services/web?propose=1", `{"port":9191}`)
+
+	for name, tok := range map[string]string{
+		"viewer's token":  g.session(t, "viewer", scope(auth.AccessFull)),
+		"read-only token": g.session(t, "editor", scope(auth.AccessRead)),
+	} {
+		if w := call(g.r, tok, http.MethodPatch, "/api/projects/alpha/services/web?propose=1", `{"port":9292}`); w.Code != http.StatusForbidden {
+			t.Errorf("%s: %d %s, want a plain refusal", name, w.Code, w.Body)
+		}
+	}
+	if w := call(g.r, agent, http.MethodPost, "/api/change-requests/"+port.ID+"/approve", ""); w.Code != http.StatusForbidden {
+		t.Errorf("the token approved its own request: %d %s", w.Code, w.Body)
+	}
+	if w := call(g.r, admin, http.MethodPost, "/api/change-requests/"+port.ID+"/approve", ""); w.Code != http.StatusOK {
+		t.Fatalf("approve: %d %s", w.Code, w.Body)
+	}
+	if got := g.port(t, "alpha-web"); got != 9191 || crStatus(t, d, port.ID) != db.ChangeApplied {
+		t.Errorf("after approval: port %d, status %s", got, crStatus(t, d, port.ID))
 	}
 }
