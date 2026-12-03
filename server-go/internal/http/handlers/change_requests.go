@@ -631,7 +631,8 @@ func (c *ChangeRequests) record(w http.ResponseWriter, r *http.Request, claims *
 	}
 	summary, omitted := describeChange(route, params, r.URL.Query(), body)
 	cr := &db.ChangeRequest{
-		Project: params["project"], Method: r.Method, Path: r.URL.Path, Query: r.URL.RawQuery, Route: route,
+		// Escaped: a decoded %3F in a parameter would replay as a query.
+		Project: params["project"], Method: r.Method, Path: r.URL.EscapedPath(), Query: r.URL.RawQuery, Route: route,
 		Body: string(body), Summary: summary, Reason: reason,
 		Targets:     c.targets(r.Context(), params),
 		RequestedBy: claims.UserID, RequesterName: c.requesterName(r.Context(), claims),
@@ -1047,6 +1048,11 @@ func (c *ChangeRequests) Approve(w http.ResponseWriter, r *http.Request) {
 func (c *ChangeRequests) replay(r *http.Request, cr *db.ChangeRequest) (int, string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
+	// A path stored decoded, before they were kept escaped, can carry a
+	// query the summary didn't show.
+	if strings.ContainsAny(cr.Path, "?#") {
+		return http.StatusBadRequest, "the request's path holds a ? or #; make the request again"
+	}
 	target := cr.Path
 	if cr.Query != "" {
 		target += "?" + cr.Query
