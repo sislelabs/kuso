@@ -72,8 +72,8 @@ login; setup, login, logout, token and mcp always do.
 
 The token renews itself while the agent uses it: past half its life, the
 next 'kuso mcp --agent' swaps it for a fresh one of the same scope and
-length. One left unused for 30 days (the --ttl) expires, and revoking it
-stops it for good.
+length. Once the agent stops using it, it expires within 15 to 30 days
+(half to all of --ttl), and revoking it stops it for good.
 
 Running it again keeps the token while it still fits and has more than a
 week left, and rewrites only kuso's own entries in the config files. Repos
