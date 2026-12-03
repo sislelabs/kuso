@@ -84,8 +84,15 @@ const (
 	defaultCloneImage         = "alpine/git:2.54.0@sha256:6a1fdb962814ca11508ca8d1bab94375b5b7ac4e4a9a40981c29fc32c02f095d"
 	defaultCacheInitImage     = "alpine:3.24"
 
-	defaultCPURequest   = "200m"
-	defaultMemRequest   = "512Mi"
+	// The buildkit container is a buildctl client: it streams the context
+	// to the project's buildkitd, which runs the build, so it needs little
+	// reserved. The buildpacks creator compiles in the pod and keeps the
+	// larger request.
+	defaultCPURequest    = "50m"
+	defaultMemRequest    = "64Mi"
+	buildpacksCPURequest = "200m"
+	buildpacksMemRequest = "512Mi"
+
 	defaultCPULimit     = "1500m"
 	defaultMemLimit     = "2Gi"
 	jobTTLSecondsAfter  = int32(3600)
@@ -875,6 +882,9 @@ func hasCache(b *kube.KusoBuild) bool {
 func resourceRequirements(b *kube.KusoBuild) (corev1.ResourceRequirements, error) {
 	reqCPU := defaultCPURequest
 	reqMem := defaultMemRequest
+	if strategyOf(b) == "buildpacks" {
+		reqCPU, reqMem = buildpacksCPURequest, buildpacksMemRequest
+	}
 	limCPU := defaultCPULimit
 	limMem := defaultMemLimit
 	if b != nil && b.Spec.Resources != nil {

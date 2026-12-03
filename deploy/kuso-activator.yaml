@@ -85,7 +85,9 @@ spec:
   # Two replicas: the activator is in the request path for waking apps,
   # so it must survive a node drain without dropping wakes. They don't
   # coordinate — all shared state is on the Deployment objects they
-  # scale, so racing replicas converge.
+  # scale, so racing replicas converge. install.sh runs one on a
+  # single-node cluster, where a second can't survive anything the
+  # first doesn't.
   replicas: 2
   selector:
     matchLabels: { app.kubernetes.io/name: kuso-activator }
@@ -164,7 +166,9 @@ spec:
             limits: { memory: 256Mi }
 ---
 # Every sleep-routed host goes through the activator, so a node drain must
-# never evict both replicas at once.
+# never evict both replicas at once. maxUnavailable rather than
+# minAvailable: the same with two replicas, and a single-node install's
+# one replica can still be drained.
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
@@ -172,7 +176,7 @@ metadata:
   namespace: kuso
   labels: { app.kubernetes.io/name: kuso-activator }
 spec:
-  minAvailable: 1
+  maxUnavailable: 1
   selector:
     matchLabels: { app.kubernetes.io/name: kuso-activator }
 ---

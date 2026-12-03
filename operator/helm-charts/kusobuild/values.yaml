@@ -162,8 +162,8 @@ auth:
 # active so the box never sees 2× the resident set.
 resources:
   requests:
-    cpu: 200m
-    memory: 512Mi
+    cpu: 50m
+    memory: 64Mi
   limits:
     cpu: 1500m
     memory: 2Gi
