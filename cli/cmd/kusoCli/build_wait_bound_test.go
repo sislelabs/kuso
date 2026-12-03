@@ -55,6 +55,29 @@ func TestBuildWaitTimeoutBoundsTheDeployCheck(t *testing.T) {
 	}
 }
 
+// --timeout bounds the wait for a --commit build to show up too: with the
+// 3 min --appear-timeout default it waited 3 min on --timeout 20s.
+func TestBuildWaitCommitHonoursTimeout(t *testing.T) {
+	fakeClock(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `[]`)
+	}))
+	t.Cleanup(srv.Close)
+	api = &kusoApi.KusoClient{}
+	api.Init(srv.URL, "test-token")
+	t.Cleanup(func() { api = nil })
+	start := pollNow()
+	var err error
+	captureStdout(t, func() { _, err = runRoot(t, "build", "wait", "p", "web", "--commit", "abcdef1", "--timeout", "20s") })
+	if err == nil || !strings.Contains(err.Error(), "no build of abcdef1") {
+		t.Fatalf("err = %v, want no build", err)
+	}
+	if took := pollNow().Sub(start); took > 25*time.Second {
+		t.Errorf("the wait took %s with --timeout 20s", took)
+	}
+}
+
 // -o json names the environment it waited on, not every one of the project.
 func TestBuildWaitJSONResult(t *testing.T) {
 	fakeClock(t)
