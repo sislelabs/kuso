@@ -110,7 +110,7 @@ All tools are project-shaped (intent-grouped, not REST-mirrored). Registered tod
 | `build_status`      | build state for a service, incl. promotion hold / not-promoted reason |
 | `run`               | one-shot command in an `environment` of a service, production when empty (mutating; `confirm: true`) |
 | `run_status`        | a run's phase and failure reason, to follow a `run` to completion (read-only) |
-| `exec`              | one command in a running pod of a service (argv, no TTY): exit code, stdout, stderr; project admin, `confirm: true`; refused unless `kuso.console.enabled` |
+| `exec`              | one command in a running pod of a service (argv, no TTY): exit code, stdout, stderr; project admin, `confirm: true`; refused while `kuso.shell.disabled` is set |
 | `plan`              | diff a kuso.yaml against live state (read-only) |
 | `apply`             | reconcile kuso.yaml (mutating; `confirm: true` when the YAML sets `prune: true` or the plan has a destructive field change such as a dropped volume or domain — other creates/updates apply without it, so `plan` first) |
 | `list_builds`       | recent builds for a service, newest first (read-only) |

@@ -14,7 +14,7 @@ import (
 // kuso exec and kuso cp take the same tokens a run does. Past every check
 // the rig has no pods, so the handler answers 503.
 func TestExecScopedTokens(t *testing.T) {
-	g, _ := personRigWith(t, consoleOn(t))
+	g, _ := personRigWith(t, shellDefault(t))
 	const ws = "/ws/projects/alpha/services/"
 	tok := func(user string, s auth.TokenScope) string { return g.session(t, user, &s) }
 	for _, c := range []struct {
@@ -65,30 +65,34 @@ func TestExecScopedTokens(t *testing.T) {
 	}
 }
 
-// consoleOn turns kuso.console.enabled on for a rig, which the one-request
-// exec needs before it checks anything else.
-func consoleOn(t *testing.T) func(*Deps) {
-	t.Setenv("KUSO_CONSOLE_ENABLED", "true")
+// shellDefault gives a rig the instance config with no shell setting, which
+// allows shell access.
+func shellDefault(t *testing.T) func(*Deps) {
+	t.Setenv("KUSO_SHELL_DISABLED", "")
 	return func(d *Deps) { d.Config = config.New(nil, "kuso") }
 }
 
-// The one-request exec obeys kuso.console.enabled, and without the switch
-// wired at all it refuses.
-func TestExecHTTPConsoleSwitch(t *testing.T) {
-	padmin := func(g *envScopeRig) string {
-		return g.session(t, "padmin", &auth.TokenScope{Access: auth.AccessFull, Projects: []string{"alpha"}})
+// KUSO_SHELL_DISABLED refuses every route that runs a process in a pod.
+func TestShellKillSwitch(t *testing.T) {
+	t.Setenv("KUSO_SHELL_DISABLED", "true")
+	g, _ := personRigWith(t, func(d *Deps) { d.Config = config.New(nil, "kuso") })
+	padmin := g.session(t, "padmin", &auth.TokenScope{Access: auth.AccessFull, Projects: []string{"alpha"}})
+	for _, c := range []struct{ method, path, body string }{
+		{http.MethodGet, "/ws/projects/alpha/services/web/terminal", ""},
+		{http.MethodGet, "/ws/projects/alpha/services/web/exec", ""},
+		{http.MethodPost, "/api/projects/alpha/services/web/exec", `{"command":["ls"]}`},
+		{http.MethodPost, "/api/projects/alpha/sandboxes/s1/exec", `{"command":["ls"]}`},
+	} {
+		w := call(g.r, padmin, c.method, c.path, c.body)
+		if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "KUSO_SHELL_DISABLED") {
+			t.Errorf("%s %s: %d %s", c.method, c.path, w.Code, w.Body)
+		}
 	}
-	const body = `{"command":["ls"]}`
-	t.Setenv("KUSO_CONSOLE_ENABLED", "false")
-	off, _ := personRigWith(t, func(d *Deps) { d.Config = config.New(nil, "kuso") })
-	unwired, _ := personRig(t)
-	for name, g := range map[string]*envScopeRig{"console disabled": off, "no switch wired": unwired} {
-		w := call(g.r, padmin(g), http.MethodPost, "/api/projects/alpha/services/web/exec", body)
-		if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "kuso.console.enabled") {
-			t.Errorf("%s: %d %s", name, w.Code, w.Body)
-		}
-		if a := mcpCall(t, g.r, "/mcp", padmin(g), "exec", `{"project":"alpha","service":"web","command":["ls"],"confirm":true}`); !a.Result.IsError || !strings.Contains(a.text(), "kuso.console.enabled") {
-			t.Errorf("%s via mcp: %q", name, a.text())
-		}
+	httphandlers.SetRateLimiterDB(nil)
+	if a := mcpCall(t, g.r, "/mcp", padmin, "exec", `{"project":"alpha","service":"web","command":["ls"],"confirm":true}`); !a.Result.IsError || !strings.Contains(a.text(), "KUSO_SHELL_DISABLED") {
+		t.Errorf("mcp exec: %q", a.text())
+	}
+	if wr := g.writes(); len(wr) > 0 {
+		t.Errorf("changed the cluster: %v", wr)
 	}
 }

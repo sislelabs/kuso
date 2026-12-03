@@ -20,7 +20,6 @@ import (
 func execHTTPRig(t *testing.T, run func(ctx context.Context, opts remotecommand.StreamOptions) error) (post func(claims auth.Claims, body string) (int, ServiceExecResult, string), calls func() []execCall) {
 	t.Helper()
 	h, iss, calls := execHandler(t, run)
-	h.ConsoleEnabled = func() bool { return true }
 	r := chi.NewRouter()
 	r.Group(func(r chi.Router) {
 		r.Use(iss.Middleware())
@@ -81,29 +80,6 @@ func TestRunExec(t *testing.T) {
 	}
 	if got := calls(); len(got) != 0 {
 		t.Errorf("a refused call ran %+v", got)
-	}
-}
-
-func TestRunExecConsoleSwitch(t *testing.T) {
-	h, iss, calls := execHandler(t, func(context.Context, remotecommand.StreamOptions) error { return nil })
-	tok, _ := iss.Sign(execAdmin)
-	for name, hook := range map[string]func() bool{"disabled": func() bool { return false }, "not wired": nil} {
-		h.ConsoleEnabled = hook
-		r := chi.NewRouter()
-		r.Group(func(r chi.Router) {
-			r.Use(iss.Middleware())
-			h.MountAPI(r)
-		})
-		req := httptest.NewRequest(http.MethodPost, "/api/projects/p1/services/web/exec", strings.NewReader(`{"command":["ls"]}`))
-		req.Header.Set("Authorization", "Bearer "+tok)
-		w := httptest.NewRecorder()
-		r.ServeHTTP(w, req)
-		if w.Code != http.StatusForbidden {
-			t.Errorf("%s: %d %s", name, w.Code, w.Body)
-		}
-	}
-	if got := calls(); len(got) != 0 {
-		t.Errorf("ran %+v", got)
 	}
 }
 

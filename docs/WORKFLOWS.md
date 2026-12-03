@@ -70,7 +70,7 @@ Conventions:
 
 ### `GET /api/auth/session` ✅
 - Auth: bearer.
-- Response: `{ isAuthenticated, userId, username, role, userGroups, permissions, adminDisabled, templatesEnabled, consoleEnabled, metricsEnabled, sleepEnabled, auditEnabled, buildPipeline }`.
+- Response: `{ isAuthenticated, userId, username, role, userGroups, permissions, adminDisabled, templatesEnabled, consoleEnabled, shellEnabled, metricsEnabled, sleepEnabled, auditEnabled, buildPipeline }`.
 - Trigger: every web-UI page on first paint; CLI `kuso user profile`.
 
 ### `GET /api/auth/github` ✅ (only when `GITHUB_CLIENT_*` are set)

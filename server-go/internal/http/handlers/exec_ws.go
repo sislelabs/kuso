@@ -79,8 +79,7 @@ func (req execRequest) validate() error {
 
 // Exec runs one command in one pod of the service.
 func (h *TerminalWSHandler) Exec(w http.ResponseWriter, r *http.Request) {
-	if h.ConsoleEnabled != nil && !h.ConsoleEnabled() {
-		writeErr(w, http.StatusForbidden, "forbidden: shell access is disabled on this instance (kuso.console.enabled is false)")
+	if shellRefused(w, h.ShellAllowed) {
 		return
 	}
 	claims, respHeader, ok := authenticateWS(w, r, h.Issuer)
@@ -112,7 +111,7 @@ func (h *TerminalWSHandler) Exec(w http.ResponseWriter, r *http.Request) {
 	stopWatching := context.AfterFunc(execs.stopped, cancel)
 	defer stopWatching()
 	watchWSAccess(ctx, cancel, conn, h.Issuer, claims, func(ctx context.Context, _ *auth.Claims) bool {
-		return (h.ConsoleEnabled == nil || h.ConsoleEnabled()) && callerHasProjectPerm(ctx, h.DB, project, auth.PermShellExec)
+		return shellAllowed(h.ShellAllowed) && callerHasProjectPerm(ctx, h.DB, project, auth.PermShellExec)
 	})
 	ka := startWSKeepalive(ctx, conn)
 	out := &wsStdout{conn: conn}

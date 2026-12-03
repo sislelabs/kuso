@@ -314,7 +314,7 @@ func fill(pattern string, vars map[string]string) string {
 // production (or something that can't be told from it), and requires a
 // refusal and no change in the cluster.
 func TestEnvLimitedTokenCannotTouchProduction(t *testing.T) {
-	g := newEnvScopeRigWith(t, &db.DB{}, consoleOn(t))
+	g := newEnvScopeRigDB(t, &db.DB{})
 	rules := auth.EnvRoutes()
 	tok := g.token(t, auth.TokenScope{Access: auth.AccessFull, Environments: []string{"qa", "staging"}})
 

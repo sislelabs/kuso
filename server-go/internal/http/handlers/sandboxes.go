@@ -65,6 +65,8 @@ type SandboxesHandler struct {
 	Logger *slog.Logger
 	// Exec overrides the kubelet exec stream (tests).
 	Exec SandboxExecFunc
+	// ShellAllowed is the shell kill switch (see TerminalWSHandler); nil refuses exec.
+	ShellAllowed func() bool
 }
 
 func (h *SandboxesHandler) Mount(r chi.Router) {
@@ -316,6 +318,9 @@ func (h *SandboxesHandler) Logs(w http.ResponseWriter, r *http.Request) {
 
 // ExecCommand runs one command in a sandbox and answers its output.
 func (h *SandboxesHandler) ExecCommand(w http.ResponseWriter, r *http.Request) {
+	if shellRefused(w, h.ShellAllowed) {
+		return
+	}
 	var req SandboxExecRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())

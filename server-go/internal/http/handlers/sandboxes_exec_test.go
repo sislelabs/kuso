@@ -26,6 +26,11 @@ import (
 
 func sandboxExecRouter(t *testing.T, exec SandboxExecFunc) *chi.Mux {
 	t.Helper()
+	return sandboxExecRouterWith(t, exec, func() bool { return true })
+}
+
+func sandboxExecRouterWith(t *testing.T, exec SandboxExecFunc, shellAllowed func() bool) *chi.Mux {
+	t.Helper()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{kube.GVRRuns: "KusoRunList"})
 	m, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&kube.KusoRun{
 		ObjectMeta: metav1.ObjectMeta{Name: "sb1", Namespace: "kuso", Labels: map[string]string{kube.LabelProject: "p1"},
@@ -44,7 +49,7 @@ func sandboxExecRouter(t *testing.T, exec SandboxExecFunc) *chi.Mux {
 		ObjectMeta: metav1.ObjectMeta{Name: "sb1-abc", Namespace: "kuso", Labels: map[string]string{"kuso.sislelabs.com/run": "sb1"}},
 		Status:     corev1.PodStatus{Phase: corev1.PodRunning},
 	})
-	h := &SandboxesHandler{Svc: runs.New(&kube.Client{Dynamic: dyn, Clientset: cs}, "kuso", quietLogger()), Logger: quietLogger(), Exec: exec}
+	h := &SandboxesHandler{Svc: runs.New(&kube.Client{Dynamic: dyn, Clientset: cs}, "kuso", quietLogger()), Logger: quietLogger(), Exec: exec, ShellAllowed: shellAllowed}
 	r := chi.NewRouter()
 	h.Mount(r)
 	return r

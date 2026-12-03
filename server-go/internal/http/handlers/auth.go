@@ -255,6 +255,7 @@ func (h *AuthHandler) Session(w http.ResponseWriter, r *http.Request) {
 		// store layer doesn't need a remap.
 		resp["adminDisabled"] = feats.AdminDisabled
 		resp["consoleEnabled"] = feats.ConsoleEnabled
+		resp["shellEnabled"] = !feats.ShellDisabled
 		resp["metricsEnabled"] = feats.Metrics
 		resp["sleepEnabled"] = feats.Sleep
 		resp["auditEnabled"] = feats.AuditEnabled

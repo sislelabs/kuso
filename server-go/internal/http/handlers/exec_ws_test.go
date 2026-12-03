@@ -92,6 +92,7 @@ func execHandler(t *testing.T, run func(ctx context.Context, opts remotecommand.
 	}
 	ch := make(chan execCall, 8)
 	h := &TerminalWSHandler{Svc: projects.New(k, "kuso"), Kube: k, Issuer: iss, Logger: quietLogger(), Namespace: "kuso",
+		ShellAllowed: func() bool { return true },
 		testExec: func(ctx context.Context, ns, pod, container string, req execRequest, opts remotecommand.StreamOptions) error {
 			ch <- execCall{ns, pod, container, req}
 			return run(ctx, opts)
