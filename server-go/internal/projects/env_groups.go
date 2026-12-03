@@ -458,6 +458,10 @@ func (s *Service) createEnvGroup(outer context.Context, project string, req Crea
 		if v := a.Labels[labelEnv]; v != "" && v != "production" {
 			continue
 		}
+		// A binned addon isn't running and is gone once the bin is purged.
+		if kube.InBin(a.Annotations) {
+			continue
+		}
 		if !a.AutoMounts() {
 			restoredConn[a.Name+"-conn"] = true
 			// A copy of another addon publishes its source's keys, so it
