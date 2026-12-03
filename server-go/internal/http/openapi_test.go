@@ -118,6 +118,15 @@ func TestOpenAPI_CoversEveryRoute(t *testing.T) {
 		if op.Summary == "" || len(op.Tags) != 1 || op.Tags[0] == "" || len(op.Responses) != 2 {
 			t.Errorf("%s: incomplete operation %+v", key, op)
 		}
+		words := strings.Fields(strings.ToLower(op.Summary))
+		if len(words) > 0 && (words[len(words)-1] == "api" || words[len(words)-1] == "ws") {
+			t.Errorf("%s: summary %q names the prefix", key, op.Summary)
+		}
+		for i := 1; i < len(words); i++ {
+			if words[i] == words[i-1] {
+				t.Errorf("%s: summary %q repeats %q", key, op.Summary, words[i])
+			}
+		}
 		isPublic := op.Security != nil && len(*op.Security) == 0
 		if isPublic {
 			public = append(public, key)
@@ -148,5 +157,8 @@ func TestOpenAPI_CoversEveryRoute(t *testing.T) {
 		if op := doc.Paths[pattern]["get"]; op.Summary != want || op.Tags[0] != "services" || op.ScopedToken != "full" {
 			t.Errorf("%s: %+v", id, op)
 		}
+	}
+	if op := doc.Paths["/api/sessions/{session}/undo"]["post"]; op.Summary != "Undo sessions" {
+		t.Errorf("undo summary %q", op.Summary)
 	}
 }
