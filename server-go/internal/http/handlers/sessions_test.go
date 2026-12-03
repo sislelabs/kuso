@@ -105,6 +105,7 @@ func TestSessionUndo(t *testing.T) {
 	au.Log(agentCtx, audit.Entry{User: "a", Action: "service.setEnv", Pipeline: project, App: "web", Message: "set A"})
 	au.Log(agentCtx, audit.Entry{User: "a", Action: "addon.delete", Pipeline: project, Message: "deleted db"})
 	au.Log(agentCtx, audit.Entry{User: "a", Action: "addon.create", Pipeline: project, App: "cache", Message: "created cache"})
+	au.Log(agentCtx, audit.Entry{User: "a", Action: "addon.delete", Pipeline: project, App: "queue", Message: "moved addon queue to the recycle bin until 2026-12-10T00:00:00Z"})
 
 	claims := &auth.Claims{UserID: "a", Username: "admin", Permissions: []string{string(auth.PermSettingsAdmin)}}
 	inner := 0
@@ -158,8 +159,10 @@ func TestSessionUndo(t *testing.T) {
 	if inner != 0 {
 		t.Fatalf("showing a session sent %d revert requests", inner)
 	}
-	if !strings.Contains(rep.Steps[0].Reason, "afterwards") || len(rep.NotUndone) != 2 || rep.NotUndone[0].Action != "addon.delete" ||
-		!strings.Contains(rep.NotUndone[1].Reason, "kuso project addon delete "+project+" cache") {
+	if !strings.Contains(rep.Steps[0].Reason, "afterwards") || len(rep.NotUndone) != 3 || rep.NotUndone[0].Action != "addon.delete" ||
+		!strings.Contains(rep.NotUndone[0].Reason, "can't bring it back") ||
+		!strings.Contains(rep.NotUndone[1].Reason, "kuso project addon delete "+project+" cache") ||
+		!strings.Contains(rep.NotUndone[2].Reason, "'kuso trash restore "+project+" addon/queue'") {
 		t.Fatalf("report: %+v", rep)
 	}
 	code, rep = call(http.MethodPost, "/api/sessions/"+session+"/undo")
