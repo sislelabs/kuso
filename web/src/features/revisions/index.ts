@@ -5,7 +5,16 @@ export { changedNames, describeRevision, summaryItems, envRevisionName, namedKey
 export type { RevisionView } from "./describe";
 export { interleaveTimeline, groupRevisionRuns } from "./timeline";
 export type { TimelineItem, GroupedTimelineItem } from "./timeline";
-export { collapseFlipFlops, imageReleases, imageRef, liveImagesOf, neverRan, shortDigest } from "./imageReleases";
+export {
+  collapseFlipFlops,
+  imageReleases,
+  imageRef,
+  liveImagesOf,
+  neverRan,
+  OWN_IMAGE_ANNOTATION,
+  releaseRevisionsFor,
+  shortDigest,
+} from "./imageReleases";
 export type { ImageRelease } from "./imageReleases";
 export { holdsEarlierValue, isCurrentValue, isVarChange, mergeVarSets, revertedChange, settingMoves } from "./previous";
 export type { SettingMove } from "./previous";
