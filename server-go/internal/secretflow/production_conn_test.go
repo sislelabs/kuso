@@ -37,7 +37,12 @@ func TestReadsProductionConnCountsNewMounts(t *testing.T) {
 		for i, m := range mounts {
 			from[i] = m
 		}
-		return &unstructured.Unstructured{Object: map[string]any{"spec": map[string]any{"project": "alpha", "envFromSecrets": from}}}
+		return &unstructured.Unstructured{Object: map[string]any{"spec": map[string]any{"project": "alpha", "envFromSecrets": from, "subscribedAddons": []any{"db-used"}}}}
+	}
+	legacy := func(mounts ...string) *unstructured.Unstructured {
+		u := env(mounts...)
+		unstructured.RemoveNestedField(u.Object, "spec", "subscribedAddons")
+		return u
 	}
 	for _, c := range []struct {
 		name      string
@@ -47,6 +52,9 @@ func TestReadsProductionConnCountsNewMounts(t *testing.T) {
 		{"mounts production's", env("alpha-web-secrets"), env("alpha-web-secrets", "alpha-db-used-conn"), true},
 		{"mounts its own", env("alpha-web-secrets"), env("alpha-web-secrets", "alpha-db-qa-conn"), false},
 		{"mounted it already", env("alpha-db-used-conn"), env("alpha-db-used-conn"), false},
+		// Mount-all is the legacy service's policy, so a refresh re-adding
+		// every conn grants nothing the env wasn't already given.
+		{"legacy mount-all refresh", legacy("alpha-web-secrets"), legacy("alpha-web-secrets", "alpha-db-used-conn"), false},
 	} {
 		got, err := g.readsProductionConn(ctx, kube.GVREnvironments, "kuso", "alpha", c.cur, c.next)
 		if err != nil {
