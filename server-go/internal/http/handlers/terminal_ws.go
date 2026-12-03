@@ -69,6 +69,11 @@ func (h *TerminalWSHandler) Mount(r chi.Router) {
 	r.Get("/ws/projects/{project}/services/{service}/exec", h.Exec)
 }
 
+// MountAPI registers the one-request exec on the authenticated API router.
+func (h *TerminalWSHandler) MountAPI(r chi.Router) {
+	r.Post("/api/projects/{project}/services/{service}/exec", h.RunExec)
+}
+
 // Terminal upgrades to a WebSocket and proxies an interactive exec
 // into one pod of the service.
 func (h *TerminalWSHandler) Terminal(w http.ResponseWriter, r *http.Request) {

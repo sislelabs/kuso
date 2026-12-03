@@ -67,6 +67,7 @@ func OpenAPIResponses() map[string]reflect.Type {
 		"POST " + p + "/sandboxes":                reflect.TypeFor[runs.Sandbox](),
 		"GET " + p + "/sandboxes/{sandbox}":       reflect.TypeFor[runs.Sandbox](),
 		"POST " + p + "/sandboxes/{sandbox}/exec": reflect.TypeFor[SandboxExecResult](),
+		"POST " + s + "/exec":                     reflect.TypeFor[ServiceExecResult](),
 		"GET /api/users/{userId}/access":          reflect.TypeFor[userAccessResponse](),
 		"POST /api/tokens/my":                     reflect.TypeFor[createTokenResponse](),
 		"POST /api/tokens/self/renew":             reflect.TypeFor[createTokenResponse](),

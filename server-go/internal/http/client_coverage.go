@@ -433,6 +433,7 @@ var clientCoverage = map[string]string{
 	"POST /api/projects/{project}/sandboxes/{sandbox}/exec":                              "cli:sandbox cp",
 	"POST /api/projects/{project}/sandboxes/{sandbox}/extend":                            "cli:sandbox extend",
 	"POST /api/projects/{project}/services":                                              "cli:project service add",
+	"POST /api/projects/{project}/services/{service}/exec":                               "mcp:exec",
 	"POST /api/projects/{project}/services/{service}/builds":                             "cli:build trigger",
 	"POST /api/projects/{project}/services/{service}/builds/{build}/cancel":              "cli:build cancel",
 	"POST /api/projects/{project}/services/{service}/builds/{build}/retry-release":       "cli:build retry-release",
