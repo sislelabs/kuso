@@ -33,7 +33,7 @@ describe("wallTitle", () => {
         { name: "web", status: "deploying" },
       ]),
     ]);
-    expect(wallTitle({ attention, running: 3 })).toBe("1 service needs you");
+    expect(wallTitle({ attention, running: 3 })).toBe("1 service isn't healthy");
   });
   it("mentions deploys in progress on an otherwise healthy fleet", () => {
     const attention = attentionItems([model("a", [{ name: "web", status: "deploying" }])]);
