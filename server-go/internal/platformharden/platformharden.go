@@ -72,8 +72,10 @@ var defaults = []Target{
 		// Every public route goes through this pod, so it gets real
 		// guaranteed CPU and memory. Memory grows with open
 		// connections (about 0.1Mi each, measured during the incident):
-		// 1Gi holds several thousand per replica.
-		CPURequest:     "250m",
+		// 1Gi holds several thousand per replica. Idle it uses ~1m CPU
+		// and has no CPU limit, so 100m is its share under contention,
+		// not a ceiling; a higher floor left 2-vCPU hosts no room.
+		CPURequest:     "100m",
 		MemRequest:     "256Mi",
 		MemLimit:       "1Gi",
 		LegacyCPULimit: "500m",

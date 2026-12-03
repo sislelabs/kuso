@@ -152,7 +152,8 @@ spec:
       # creds with reserved chars round-trip intact.
       initContainers:
         - name: render-userlist
-          image: alpine/k8s:1.35.10
+          # Plain alpine: the script needs only sh, sed and printf.
+          image: alpine:3.24
           {{- include "kusoaddon.containerSecurityContext" . | nindent 10 }}
           command: [/bin/sh, -ec]
           args:

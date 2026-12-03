@@ -43,9 +43,9 @@ const PRESETS: { label: string; size: string; vm: VMSpec; values: BuildSettings 
     // cap=2 with 1.5Gi each is fragile (nixpacks peak 1.5Gi, no margin).
     values: {
       maxConcurrent: 1,
-      memoryRequest: "512Mi",
+      memoryRequest: "64Mi",
       memoryLimit:   "2500Mi",
-      cpuRequest:    "200m",
+      cpuRequest:    "50m",
       cpuLimit:      "1500m",
     },
   },
@@ -111,9 +111,9 @@ export default function BuildSettingsPage() {
   const [s, setS] = useState<BuildSettingsResponse>({
     maxConcurrent: 1,
     memoryLimit: "2Gi",
-    memoryRequest: "512Mi",
+    memoryRequest: "64Mi",
     cpuLimit: "1500m",
-    cpuRequest: "200m",
+    cpuRequest: "50m",
   });
   const [baseline, setBaseline] = useState<BuildSettingsResponse | null>(null);
   const [savedCap, setSavedCap] = useState(false);
@@ -293,7 +293,7 @@ export default function BuildSettingsPage() {
           <SettingsField
             label="CPU request"
             htmlFor="build-cpu-req"
-            hint="Reserved CPU. 200m covers clone and push; the burst happens during the image snapshot."
+            hint="Reserved CPU. The build pod only drives buildkitd, which does the work, so 50m is enough."
           >
             <QtyInput id="build-cpu-req" value={s.cpuRequest} onChange={(v) => setS({ ...s, cpuRequest: v })} />
           </SettingsField>

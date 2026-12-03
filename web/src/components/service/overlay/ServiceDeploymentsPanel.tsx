@@ -15,6 +15,7 @@ import { imageRolloutState, ROLLOUT_STEPS, type RolloutPod, type RolloutState } 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CopyButton } from "@/components/ui/copy-button";
 import { relativeTime } from "@/lib/format";
+import { IDLE_POLL_MS } from "@/lib/polling";
 import { cn } from "@/lib/utils";
 import { useCan, useCanOnProject, Perms } from "@/features/auth";
 import {
@@ -971,7 +972,7 @@ function ImageDeploymentCard({
     enabled: !!envName,
     refetchInterval: (q) => {
       const st = imageRolloutState(envState, (q.state.data?.pods ?? undefined) as RolloutPod[] | undefined, silent?.summary);
-      return (st && st.status === "active") || envState === "deploying" ? 3_000 : 15_000;
+      return (st && st.status === "active") || envState === "deploying" ? 3_000 : IDLE_POLL_MS;
     },
   });
   const qc = useQueryClient();

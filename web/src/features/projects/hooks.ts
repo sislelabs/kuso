@@ -1,6 +1,7 @@
 "use client";
 
-import { useQuery, type QueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { IDLE_POLL_MS, projectPollMs } from "@/lib/polling";
 import { addonStatusFromServer, type AddonStatus } from "@/lib/status";
 import {
   getProject,
@@ -35,12 +36,9 @@ export function useEnvGroups(project: string) {
     queryKey: envGroupsQueryKey(project),
     queryFn: () => listEnvGroups(project),
     enabled: !!project,
-    // Refetch on the same cadence as the env switcher's parent — fast
-    // enough that creating a new env shows up in the dropdown within
-    // one paint, slow enough that idle dashboards aren't burning
-    // cycles. The list is small (one row per env-group); cost is
-    // negligible.
-    refetchInterval: 10_000,
+    // Env-group create/delete invalidate this list, so the poll only
+    // catches changes made elsewhere (CLI, another tab).
+    refetchInterval: IDLE_POLL_MS,
     refetchIntervalInBackground: false,
     staleTime: 5_000,
   });
@@ -109,16 +107,16 @@ export function useServices(project: string) {
 }
 
 export function useEnvironments(project: string) {
+  const qc = useQueryClient();
   return useQuery({
     queryKey: envsQueryKey(project),
     queryFn: () => listEnvironments(project),
     enabled: !!project,
-    // Poll on the same cadence as useBuilds so the deployments tab's
-    // ACTIVE/SUPERSEDED badges flip the moment the build poller
-    // promotes a new image tag onto the env CR. Without this, a
-    // newly-succeeded build sat as SUPERSEDED in the UI and the
-    // older one kept its ACTIVE badge until the user hard-refreshed.
-    refetchInterval: 10_000,
+    // Fast while a build or rollout is in flight so the deployments tab's
+    // ACTIVE/SUPERSEDED badges flip soon after the build poller promotes
+    // a new image tag onto the env CR; useBuilds also invalidates this
+    // list when a build finishes.
+    refetchInterval: () => projectPollMs(qc, project),
     refetchIntervalInBackground: false,
     staleTime: 5_000,
   });

@@ -1,14 +1,16 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { projectPollMs } from "@/lib/polling";
 import { listAddonPods, listServicePods } from "./api";
 
 export function useServicePods(project: string, service: string, env: string | undefined) {
+  const qc = useQueryClient();
   return useQuery({
     queryKey: ["pods", "service", project, service, env ?? ""],
     queryFn: () => listServicePods(project, service, env ?? ""),
     enabled: !!project && !!service && !!env,
-    refetchInterval: 15_000,
+    refetchInterval: () => projectPollMs(qc, project),
   });
 }
 

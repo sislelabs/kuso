@@ -41,6 +41,8 @@ The service is served at `web.shop.example.com`: each service gets `<service>.<p
 
 One command on a fresh Ubuntu 22/24 or Debian 12/13 box. x86_64/amd64 only: release images are not built for arm64, and the installer stops on other architectures. Provisions k3s + Traefik + cert-manager + Let's Encrypt + Postgres + the kuso operator/server/registry. About 5 minutes from `curl` to a logged-in dashboard.
 
+The smallest box it's sized for is 2 vCPU and 4 GB of RAM. That fits kuso, a small app, its database and one build at a time. The installer warns on anything smaller, and its final summary shows how much CPU and memory is left for your apps.
+
 **Before you run it**, point DNS at the box's public IP:
 
 ```

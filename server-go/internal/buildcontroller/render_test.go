@@ -281,22 +281,30 @@ func TestRenderJobLabelsRoundTrip(t *testing.T) {
 func TestResourceRequirements(t *testing.T) {
 	cases := []struct {
 		name                   string
+		strategy               string
 		resources              *kube.KusoBuildResources
-		wantCPUReq, wantMemLim string
+		wantCPUReq, wantMemReq string
+		wantMemLim             string
 	}{
-		{name: "Defaults", wantCPUReq: "200m", wantMemLim: "2Gi"},
+		// buildctl clients: the daemon does the work.
+		{name: "Defaults", wantCPUReq: "50m", wantMemReq: "64Mi", wantMemLim: "2Gi"},
+		{name: "NixpacksDefaults", strategy: "nixpacks", wantCPUReq: "50m", wantMemReq: "64Mi", wantMemLim: "2Gi"},
+		{name: "StaticDefaults", strategy: "static", wantCPUReq: "50m", wantMemReq: "64Mi", wantMemLim: "2Gi"},
+		// The creator compiles in the pod.
+		{name: "BuildpacksDefaults", strategy: "buildpacks", wantCPUReq: "200m", wantMemReq: "512Mi", wantMemLim: "2Gi"},
 		{
 			name: "Override",
 			resources: &kube.KusoBuildResources{
 				Requests: &kube.KusoResourceQty{CPU: "500m", Memory: "1Gi"},
 				Limits:   &kube.KusoResourceQty{CPU: "4", Memory: "8Gi"},
 			},
-			wantCPUReq: "500m", wantMemLim: "8Gi",
+			wantCPUReq: "500m", wantMemReq: "1Gi", wantMemLim: "8Gi",
 		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			b := baseBuild()
+			b.Spec.Strategy = tc.strategy
 			b.Spec.Resources = tc.resources
 			res, err := resourceRequirements(b)
 			if err != nil {
@@ -305,6 +313,10 @@ func TestResourceRequirements(t *testing.T) {
 			cpu := res.Requests[corev1.ResourceCPU]
 			if cpu.String() != tc.wantCPUReq {
 				t.Errorf("cpu request = %s, want %s", cpu.String(), tc.wantCPUReq)
+			}
+			memReq := res.Requests[corev1.ResourceMemory]
+			if memReq.String() != tc.wantMemReq {
+				t.Errorf("mem request = %s, want %s", memReq.String(), tc.wantMemReq)
 			}
 			mem := res.Limits[corev1.ResourceMemory]
 			if mem.String() != tc.wantMemLim {

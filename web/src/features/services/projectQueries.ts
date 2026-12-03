@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api-client";
+import { BUSY_POLL_MS, IDLE_POLL_MS } from "@/lib/polling";
 import type { BuildSummary, CronStatus } from "./api";
 import type { CronNodeSpec } from "./cronSpec";
 
@@ -9,8 +10,8 @@ const IN_FLIGHT = ["queued", "pending", "running", "deploying"];
 
 // useLatestBuilds is the per-project "newest build per service" map for
 // one env group, keyed by short service name. Shared by the canvas, the
-// list view and the mobile view (same query key → one poller). Polls at
-// 5s only while a build is in flight, 15s otherwise, paused when hidden.
+// list view and the mobile view (same query key → one poller). Polls fast
+// only while a build is in flight, slow otherwise, paused when hidden.
 export function useLatestBuilds(project: string, envGroup: string) {
   return useQuery<Record<string, BuildSummary>>({
     queryKey: ["projects", project, "builds", "latest", envGroup],
@@ -21,8 +22,8 @@ export function useLatestBuilds(project: string, envGroup: string) {
     enabled: !!project,
     refetchInterval: (q) =>
       Object.values(q.state.data ?? {}).some((b) => IN_FLIGHT.includes((b.status ?? "").toLowerCase()))
-        ? 5_000
-        : 15_000,
+        ? BUSY_POLL_MS
+        : IDLE_POLL_MS,
     refetchIntervalInBackground: false,
     staleTime: 5_000,
   });

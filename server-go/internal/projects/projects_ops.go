@@ -1,10 +1,12 @@
 package projects
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"reflect"
 	"regexp"
 	"slices"
@@ -16,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -331,6 +334,10 @@ func (s *Service) Create(ctx context.Context, req CreateProjectRequest) (*kube.K
 	if req.Namespace != "" && req.Namespace != s.Namespace {
 		if err := s.Kube.EnsureNamespace(ctx, req.Namespace); err != nil {
 			return nil, fmt.Errorf("%w: prepare namespace %q (create the namespace + kuso-server RBAC): %s", ErrInvalid, req.Namespace, err.Error())
+		}
+		if err := s.restoreArchivedBackupKeys(ctx, req.Namespace); err != nil {
+			slog.Warn("project create: backup keys of an earlier project in this namespace not restored; its dumps need them imported by hand",
+				"project", req.Name, "ns", req.Namespace, "err", err)
 		}
 	}
 	// The preflight above proved no project holds this name, so any build
@@ -1306,19 +1313,111 @@ func (s *Service) cleanupProjectNamespace(ctx context.Context, project, ns strin
 		slog.Info("project delete: keeping namespace kuso did not create", "project", project, "ns", ns)
 		return
 	}
-	// Deleting the namespace would take the backup-key Secrets the sweep
-	// above kept, leaving the project's dumps in the bucket undecryptable.
-	if keys, kerr := secrets.List(ctx, metav1.ListOptions{LabelSelector: backup.KeyRoleSelector()}); kerr != nil {
+	// Deleting the namespace takes the backup-key Secrets the sweep above
+	// kept, and the project's dumps in the bucket can't be read without
+	// them. Copy each into the home namespace first, where export, import,
+	// health and the state archive still find them; any failed copy keeps
+	// the namespace.
+	keys, kerr := secrets.List(ctx, metav1.ListOptions{LabelSelector: backup.KeyRoleSelector()})
+	if kerr != nil {
 		fail("SecretList", backup.KeyRoleSelector(), kerr)
 		return
-	} else if len(keys.Items) > 0 {
-		slog.Warn("project delete: keeping namespace that holds backup encryption keys; export them (kuso backup keys export) before deleting it by hand",
-			"project", project, "ns", ns, "keys", len(keys.Items))
-		return
+	}
+	for i := range keys.Items {
+		if aerr := s.archiveBackupKey(ctx, &keys.Items[i]); aerr != nil {
+			fail("Secret", keys.Items[i].Name, fmt.Errorf("copy the backup key out before deleting namespace %s (kept): %w", ns, aerr))
+			return
+		}
 	}
 	if derr := s.Kube.Clientset.CoreV1().Namespaces().Delete(ctx, ns, metav1.DeleteOptions{}); derr != nil && !apierrors.IsNotFound(derr) {
 		fail("Namespace", ns, derr)
 	}
+}
+
+// archiveBackupKey copies a backup-key Secret into the home namespace
+// (backup.ArchivedKeySecretName). It keeps the kuso labels (role, project,
+// addon, env) and the export stamp, not the helm ones: no release owns the
+// copy.
+func (s *Service) archiveBackupKey(ctx context.Context, sec *corev1.Secret) error {
+	key := sec.Data[backup.KeySecretKey]
+	if len(key) == 0 {
+		return nil
+	}
+	labels := map[string]string{}
+	for k, v := range sec.Labels {
+		if strings.HasPrefix(k, "kuso.sislelabs.com/") {
+			labels[k] = v
+		}
+	}
+	annotations := map[string]string{backup.KeyArchivedFromAnnotation: sec.Namespace + "/" + sec.Name}
+	if at := sec.Annotations[backup.KeyExportedAtAnnotation]; at != "" {
+		annotations[backup.KeyExportedAtAnnotation] = at
+	}
+	name := backup.ArchivedKeySecretName(backup.KeyID(string(key)))
+	api := s.Kube.Clientset.CoreV1().Secrets(s.Namespace)
+	_, err := api.Create(ctx, &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: s.Namespace, Labels: labels, Annotations: annotations},
+		Type:       corev1.SecretTypeOpaque,
+		Data:       map[string][]byte{backup.KeySecretKey: key},
+	}, metav1.CreateOptions{})
+	if !apierrors.IsAlreadyExists(err) {
+		return err
+	}
+	cur, err := api.Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(cur.Data[backup.KeySecretKey], key) {
+		return fmt.Errorf("%s/%s already holds a different key", s.Namespace, name)
+	}
+	return nil
+}
+
+// restoreArchivedBackupKeys puts the keys archiveBackupKey copied out of ns
+// back under their own names, so a recreated addon's chart lookup reuses
+// its key and the older dumps restore. Addon keys get the helm ownership
+// that lets the release adopt them. A Secret already there is left alone.
+// The home-namespace copies stay.
+func (s *Service) restoreArchivedBackupKeys(ctx context.Context, ns string) error {
+	if s.Kube.Clientset == nil {
+		return nil
+	}
+	list, err := s.Kube.Clientset.CoreV1().Secrets(s.Namespace).List(ctx, metav1.ListOptions{LabelSelector: backup.KeyRoleSelector()})
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for i := range list.Items {
+		cp := &list.Items[i]
+		from, name, ok := strings.Cut(cp.Annotations[backup.KeyArchivedFromAnnotation], "/")
+		if !ok || from != ns || name == "" {
+			continue
+		}
+		labels := maps.Clone(cp.Labels)
+		annotations := map[string]string{}
+		if at := cp.Annotations[backup.KeyExportedAtAnnotation]; at != "" {
+			annotations[backup.KeyExportedAtAnnotation] = at
+		}
+		if _, volume := backup.EnvForVolumeKeySecret(name); volume {
+			labels["app.kubernetes.io/managed-by"] = "kuso-server"
+		} else if release, addon := backup.ReleaseForKeySecret(name); addon {
+			labels["app.kubernetes.io/name"] = "kusoaddon"
+			labels["app.kubernetes.io/instance"] = release
+			labels["app.kubernetes.io/managed-by"] = "Helm"
+			annotations["helm.sh/resource-policy"] = "keep"
+			annotations["meta.helm.sh/release-name"] = release
+			annotations["meta.helm.sh/release-namespace"] = ns
+		}
+		_, err := s.Kube.Clientset.CoreV1().Secrets(ns).Create(ctx, &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns, Labels: labels, Annotations: annotations},
+			Type:       corev1.SecretTypeOpaque,
+			Data:       map[string][]byte{backup.KeySecretKey: cp.Data[backup.KeySecretKey]},
+		}, metav1.CreateOptions{})
+		if err != nil && !apierrors.IsAlreadyExists(err) {
+			errs = append(errs, fmt.Errorf("%s: %w", name, err))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // certSecretBelongsTo decides ownership of a cert-manager Secret in a
