@@ -24,7 +24,8 @@ sends $KUSO_SESSION when it is set ("claude-code:fix-login").
 
 Show and undo act on your own changes in the session; an instance admin
 passes --anyone for everyone's. An API token (an agent's) sees and undoes
-only sessions every change of which it made itself.
+only the changes it made itself, also in a session its person changed too
+(the token 'kuso setup agent' created counts as theirs).
 
 'session undo' takes back every change of the session that kuso can undo,
 newest first, through the same undo each change has on its own. It skips
