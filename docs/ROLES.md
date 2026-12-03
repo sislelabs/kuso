@@ -30,7 +30,7 @@ repository's authority and is not affected.
 |---|---|---|---|
 | Read status, logs, metrics, errors, requests (values masked) | yes | yes | yes |
 | Build, redeploy or retry the tracked branch; cancel a build | | yes | yes |
-| Roll back, or go back to the config or image it served before | | yes | yes |
+| Roll back, or go back to the config or image it served before (an image from another repository needs an admin) | | yes | yes |
 | Promote an image that ran healthy elsewhere, same branch or repository | | yes | yes |
 | Restart, wake, run an existing cron now | | yes | yes |
 | Resolve errors, test a health check, rescan for vulnerabilities, test an alert | | yes | yes |
