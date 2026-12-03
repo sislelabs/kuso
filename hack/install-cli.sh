@@ -121,8 +121,8 @@ newer() {
 }
 
 # verify_signature <SHA256SUMS file>: dies when the release key did not sign
-# it. Releases up to LAST_UNSIGNED have no signature; without OpenSSL 3
-# there is nothing to check it with.
+# it. Releases up to LAST_UNSIGNED have no signature; a newer one without
+# an OpenSSL 3 to check it with is refused unless KUSO_CLI_ALLOW_UNVERIFIED=1.
 verify_signature() {
   sig="$(mktemp)"
   if ! curl -fsSL -o "$sig" "https://github.com/${REPO}/releases/download/${VERSION}/SHA256SUMS.sig" 2>/dev/null; then
@@ -130,16 +130,26 @@ verify_signature() {
     newer "$VERSION" "$LAST_UNSIGNED" && unverified "release ${VERSION} has no SHA256SUMS.sig"
     return 0
   fi
-  case "$(openssl version 2>/dev/null)" in
-    "OpenSSL 3"*|"OpenSSL 4"*) ;;
-    *) rm -f "$sig"; warn "signature of SHA256SUMS not checked (needs OpenSSL 3)"; return 0 ;;
-  esac
+  # macOS's /usr/bin/openssl is LibreSSL, which can't verify Ed25519;
+  # Homebrew's OpenSSL 3 lives outside PATH by default. KUSO_CLI_OPENSSL
+  # names another one.
+  ossl=""
+  for c in ${KUSO_CLI_OPENSSL:-openssl /opt/homebrew/opt/openssl@3/bin/openssl /usr/local/opt/openssl@3/bin/openssl}; do
+    case "$("$c" version 2>/dev/null)" in
+      "OpenSSL 3"*|"OpenSSL 4"*) ossl="$c"; break ;;
+    esac
+  done
+  if [ -z "$ossl" ]; then
+    rm -f "$sig"
+    newer "$VERSION" "$LAST_UNSIGNED" && unverified "can't check the release signature without OpenSSL 3 (brew install openssl@3, or point KUSO_CLI_OPENSSL at one)"
+    return 0
+  fi
   raw="$(mktemp)"; pub="$(mktemp)"
-  tr -d '[:space:]' < "$sig" | openssl base64 -d -A > "$raw" || true
+  tr -d '[:space:]' < "$sig" | "$ossl" base64 -d -A > "$raw" || true
   # The fixed DER prefix of an Ed25519 public key, then its 32 bytes.
-  { printf '\060\052\060\005\006\003\053\145\160\003\041\000'; printf '%s' "$RELEASE_PUBKEY" | openssl base64 -d -A; } > "$pub"
+  { printf '\060\052\060\005\006\003\053\145\160\003\041\000'; printf '%s' "$RELEASE_PUBKEY" | "$ossl" base64 -d -A; } > "$pub"
   ok=0
-  openssl pkeyutl -verify -pubin -keyform DER -inkey "$pub" -rawin -in "$1" -sigfile "$raw" >/dev/null 2>&1 && ok=1
+  "$ossl" pkeyutl -verify -pubin -keyform DER -inkey "$pub" -rawin -in "$1" -sigfile "$raw" >/dev/null 2>&1 && ok=1
   rm -f "$sig" "$raw" "$pub"
   [ "$ok" = "1" ] || die "SHA256SUMS of ${VERSION} is not signed by the kuso release key — refusing to install"
   log "signature verified"
