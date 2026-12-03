@@ -262,6 +262,7 @@ type createTokenRequest struct {
 	Access       string   `json:"access"`
 	Projects     []string `json:"projects"`
 	Environments []string `json:"environments"`
+	Data         bool     `json:"data"`
 }
 
 type createTokenResponse struct {
@@ -277,6 +278,7 @@ type tokenScopeView struct {
 	Access       string   `json:"access"`
 	Projects     []string `json:"projects"`
 	Environments []string `json:"environments"`
+	Data         bool     `json:"data"`
 }
 
 func viewTokenScope(s *auth.TokenScope) tokenScopeView {
@@ -287,6 +289,7 @@ func viewTokenScope(s *auth.TokenScope) tokenScopeView {
 		Access:       string(s.Access),
 		Projects:     append([]string{}, s.Projects...),
 		Environments: append([]string{}, s.Environments...),
+		Data:         s.Data,
 	}
 }
 
@@ -314,8 +317,8 @@ func storedScope(s *auth.TokenScope) (string, error) {
 // requestedTokenScope validates the scope of a token for ownerID. Naming
 // a project the owner can't reach is refused: the scope would never grant
 // it, so it is a typo. On false the response is already written.
-func requestedTokenScope(ctx context.Context, w http.ResponseWriter, d *db.DB, ownerID, access string, projects, environments []string) (*auth.TokenScope, bool) {
-	scope, err := auth.NewTokenScope(access, projects, environments)
+func requestedTokenScope(ctx context.Context, w http.ResponseWriter, d *db.DB, ownerID string, req createTokenRequest) (*auth.TokenScope, bool) {
+	scope, err := auth.NewTokenScope(req.Access, req.Projects, req.Environments, req.Data)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return nil, false
@@ -399,7 +402,7 @@ func (h *AdminHandler) CreateMyToken(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := adminCtx(r)
 	defer cancel()
-	scope, ok := requestedTokenScope(ctx, w, h.DB, claims.UserID, req.Access, req.Projects, req.Environments)
+	scope, ok := requestedTokenScope(ctx, w, h.DB, claims.UserID, req)
 	if !ok {
 		return
 	}
@@ -489,6 +492,7 @@ func (h *AdminHandler) ListMyTokens(w http.ResponseWriter, r *http.Request) {
 			"access":       scope.Access,
 			"projects":     scope.Projects,
 			"environments": scope.Environments,
+			"data":         scope.Data,
 			"id":           t.ID,
 			"name":         nullStr(t.Name),
 			"createdAt":    t.CreatedAt.UTC().Format(time.RFC3339),

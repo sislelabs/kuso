@@ -59,6 +59,7 @@ func (h *TokensAdminHandler) ListAll(w http.ResponseWriter, r *http.Request) {
 			"access":       scope.Access,
 			"projects":     scope.Projects,
 			"environments": scope.Environments,
+			"data":         scope.Data,
 			"id":           t.ID,
 			"name":         nullStr(t.Name),
 			"createdAt":    t.CreatedAt.UTC().Format(time.RFC3339),
@@ -122,7 +123,7 @@ func (h *TokensAdminHandler) IssueForUser(w http.ResponseWriter, r *http.Request
 		}
 		return
 	}
-	scope, ok := requestedTokenScope(ctx, w, h.DB, user.ID, req.Access, req.Projects, req.Environments)
+	scope, ok := requestedTokenScope(ctx, w, h.DB, user.ID, req)
 	if !ok {
 		return
 	}
