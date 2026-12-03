@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"sync"
 	"syscall"
 
 	"github.com/lib/pq"
@@ -96,5 +97,38 @@ func openPool(dsn string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	return sql.OpenDB(outageConnector{c}), nil
+	oc := outageConnector{c}
+	pool := sql.OpenDB(oc)
+	connectors.Store(pool, oc)
+	return pool, nil
+}
+
+// connectors maps each pool openPool made to its connector, so Probe can
+// dial past the pool.
+var connectors sync.Map
+
+// Probe pings Postgres for the database check. While the database is
+// marked down, a pool full of failing dials can hand the check one of
+// their ErrUnavailable answers instead of a dial of its own, so on that
+// answer it dials once outside the pool: only a real dial sees Postgres
+// come back.
+func Probe(ctx context.Context, pool *sql.DB) error {
+	ctx = WithProbe(ctx)
+	err := pool.PingContext(ctx)
+	if !errors.Is(err, ErrUnavailable) {
+		return err
+	}
+	v, ok := connectors.Load(pool)
+	if !ok {
+		return err
+	}
+	conn, err := v.(outageConnector).Connect(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if p, ok := conn.(driver.Pinger); ok {
+		return p.Ping(ctx)
+	}
+	return nil
 }

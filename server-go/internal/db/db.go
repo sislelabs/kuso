@@ -56,6 +56,7 @@ type DB struct {
 // Close closes the main pool and the maintenance pool.
 func (d *DB) Close() error {
 	d.closeMaintenance()
+	connectors.Delete(d.DB)
 	return d.DB.Close()
 }
 
@@ -191,7 +192,7 @@ func Open(dsn string) (*DB, error) {
 	// that recovery into a kuso-server crashloop. The budget stays inside
 	// the startupProbe's 5 minutes.
 	pctx, cancel := context.WithTimeout(context.Background(), bootPingBudget)
-	err = pingWithBackoff(pctx, sqldb.PingContext, slog.Default())
+	err = pingWithBackoff(pctx, func(ctx context.Context) error { return Probe(ctx, sqldb) }, slog.Default())
 	cancel()
 	if err != nil {
 		_ = sqldb.Close()

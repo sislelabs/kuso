@@ -189,7 +189,7 @@ func readyzDB(d Deps, budget time.Duration) string {
 }
 
 func pingDB(ctx context.Context, d Deps) string {
-	err := d.DB.PingContext(db.WithProbe(ctx))
+	err := db.Probe(ctx, d.DB.DB)
 	switch {
 	case err != nil && poolSaturated(d.DB.DB.Stats()) && !serverstate.DBUnavailable():
 		// A full pool says nothing about reachability: during an outage it
