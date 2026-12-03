@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -154,7 +155,7 @@ func (d *Dispatcher) deployBranchEnvs(ctx context.Context, proj *kube.KusoProjec
 		BaseRef:    projectDefaultBranch(proj),
 		Project:    proj.Name,
 		Forge:      b.Forge,
-		branchSlug: kube.BranchSlug(b.Branch),
+		branchSlug: d.branchEnvSlug(ctx, ns, proj.Name, b.Branch),
 	}
 	t := targetOf(ev)
 	if err := d.branchEnvRoom(ctx, ns, proj, t); err != nil {
@@ -222,6 +223,30 @@ func (d *Dispatcher) deployBranchEnvs(ctx context.Context, proj *kube.KusoProjec
 	return deployed
 }
 
+// branchEnvScopes are the env labels branch's envs may carry: its slug, and
+// the slug an env made before every changed name got a hash was given.
+func branchEnvScopes(branch string) []string {
+	out := []string{kube.BranchEnvScopePrefix + kube.BranchSlug(branch)}
+	if old := kube.BranchEnvScopePrefix + kube.LegacyBranchSlug(branch); old != out[0] {
+		out = append(out, old)
+	}
+	return out
+}
+
+// branchEnvSlug is the slug of branch's env: the legacy one while an env of
+// this branch still carries it, else kube.BranchSlug.
+func (d *Dispatcher) branchEnvSlug(ctx context.Context, ns, project, branch string) string {
+	if old := kube.LegacyBranchSlug(branch); old != kube.BranchSlug(branch) {
+		envs, err := d.Kube.ListKusoEnvironmentsByLabels(ctx, ns, map[string]string{kube.LabelProject: project, kube.LabelEnv: kube.BranchEnvScopePrefix + old})
+		if err == nil && slices.ContainsFunc(envs, func(e kube.KusoEnvironment) bool {
+			return kube.IsBranchEnv(&e) && e.DeletionTimestamp == nil && e.Spec.Branch == branch
+		}) {
+			return old
+		}
+	}
+	return kube.BranchSlug(branch)
+}
+
 // branchEnvRoom refuses a new branch env once the project runs
 // BranchEnvs.Limit() of them. A branch that already has one always fits.
 func (d *Dispatcher) branchEnvRoom(ctx context.Context, ns string, proj *kube.KusoProject, t previewTarget) error {
@@ -251,11 +276,14 @@ func (d *Dispatcher) branchEnvRoom(ctx context.Context, ns string, proj *kube.Ku
 // now: a branch env outlives a pattern change until its branch goes.
 func (d *Dispatcher) teardownBranchEnvs(ctx context.Context, proj *kube.KusoProject, repoID, branch string) int {
 	ns := d.nsFor(ctx, proj.Name)
-	scope := kube.BranchEnvScopePrefix + kube.BranchSlug(branch)
-	envs, err := d.Kube.ListKusoEnvironmentsByLabels(ctx, ns, map[string]string{kube.LabelProject: proj.Name, kube.LabelEnv: scope})
-	if err != nil {
-		d.Logger.Warn("list branch envs for branch delete", "project", proj.Name, "branch", branch, "err", err)
-		return 0
+	var envs []kube.KusoEnvironment
+	for _, scope := range branchEnvScopes(branch) {
+		l, err := d.Kube.ListKusoEnvironmentsByLabels(ctx, ns, map[string]string{kube.LabelProject: proj.Name, kube.LabelEnv: scope})
+		if err != nil {
+			d.Logger.Warn("list branch envs for branch delete", "project", proj.Name, "branch", branch, "err", err)
+			return 0
+		}
+		envs = append(envs, l...)
 	}
 	svcItems, err := d.listProjectServices(ctx, proj.Name)
 	if err != nil {
@@ -389,13 +417,15 @@ func (d *Dispatcher) DispatchHookBranchPush(parent context.Context, project, ser
 		return fmt.Errorf("%w: %s/%s has no repository", ErrHookSkipped, project, service)
 	}
 	if deleted {
-		envs, err := d.Kube.ListKusoEnvironmentsByLabels(parent, ns, map[string]string{
-			kube.LabelProject: project, kube.LabelEnv: kube.BranchEnvScopePrefix + kube.BranchSlug(branch),
-		})
-		if err != nil {
-			return fmt.Errorf("list branch envs: %w", err)
+		found := false
+		for _, scope := range branchEnvScopes(branch) {
+			envs, err := d.Kube.ListKusoEnvironmentsByLabels(parent, ns, map[string]string{kube.LabelProject: project, kube.LabelEnv: scope})
+			if err != nil {
+				return fmt.Errorf("list branch envs: %w", err)
+			}
+			found = found || slices.ContainsFunc(envs, func(e kube.KusoEnvironment) bool { return e.Spec.Branch == branch })
 		}
-		if len(envs) == 0 {
+		if !found {
 			return fmt.Errorf("%w: branch %s has no environment", ErrHookSkipped, branch)
 		}
 	} else if !proj.Spec.Previews.BranchEnvsOn() || !kube.BranchEnvMatches(proj.Spec.Previews.BranchEnvs.Pattern, branch) {

@@ -98,6 +98,7 @@ type ProjectsAPI interface {
 	GetEnvAccess(ctx context.Context, project, service, envName string) (*projects.EnvAccess, error)
 	GetEnvOverrides(ctx context.Context, project, service, envName string) (*projects.EnvOverrides, error)
 	PatchEnvOverrides(ctx context.Context, project, service, envName string, req projects.PatchEnvOverridesRequest) (*projects.EnvOverrides, error)
+	EnvOverrideExecFields(ctx context.Context, project, service, envName string, req projects.PatchEnvOverridesRequest) ([]string, error)
 	SetEnvPassword(ctx context.Context, project, service, envName string, req projects.SetEnvPasswordRequest) (*projects.SetEnvPasswordResult, error)
 	ClearEnvPassword(ctx context.Context, project, service, envName string) error
 	SetEnvIPAllowList(ctx context.Context, project, service, env string, req projects.SetEnvIPAllowListRequest) (*projects.EnvIPAllowList, error)

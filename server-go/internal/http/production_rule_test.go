@@ -45,6 +45,11 @@ func TestProductionRule(t *testing.T) {
 		{"editor", "POST", "env-groups", `{"name":"demo2","addonPolicy":{"db":"shared"}}`, nil, true},
 		{"editor", "PUT", "services/web-staging/subscribed-addons", `{"addons":["db"]}`, nil, true},
 		{"editor", "PUT", "services/web-staging/subscribed-addons", `{"addons":["db-lit"]}`, nil, false},
+		// ISO7-M1: labelled qa, but production mounts db-used and db-copy
+		// holds a restore.
+		{"editor", "PUT", "services/web-staging/subscribed-addons", `{"addons":["db-used"]}`, nil, true},
+		{"editor", "PUT", "services/web-staging/subscribed-addons", `{"addons":["db-copy"]}`, nil, true},
+		{"editor", "PUT", "services/web-staging/subscribed-addons", `{"addons":["db-qa"]}`, nil, false},
 
 		// qa's own addon, and ones that are qa's but production uses, or
 		// that live elsewhere.
