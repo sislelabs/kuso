@@ -332,7 +332,7 @@ func (m *mover) service(ctx context.Context, fqn string) error {
 			return fmt.Errorf("stop service: %w", err)
 		}
 	}
-	return m.s.mark(ctx, kube.GVRServices, m.it.Namespace, fqn, m.it.ID, nil)
+	return m.mark(ctx, kube.GVRServices, m.it.Namespace, fqn, was, nil)
 }
 
 // stop sets field (stopped or suspend) of a CR and marks it.
@@ -345,7 +345,7 @@ func (m *mover) stop(ctx context.Context, gvr schema.GroupVersionResource, kind,
 	if err := m.record(ctx, db.TrashChange{Kind: kind, Name: name, Was: was}); err != nil {
 		return err
 	}
-	return m.s.mark(ctx, gvr, m.it.Namespace, name, m.it.ID, map[string]any{field: true})
+	return m.mark(ctx, gvr, m.it.Namespace, name, was, map[string]any{field: true})
 }
 
 // project stops every service, addon and cron of the project that isn't
@@ -391,12 +391,38 @@ func (m *mover) project(ctx context.Context) error {
 	if err := m.record(ctx, db.TrashChange{Kind: KindProject, Name: project}); err != nil {
 		return err
 	}
-	return m.s.mark(ctx, kube.GVRProjects, m.s.Namespace, project, m.it.ID, nil)
+	return m.mark(ctx, kube.GVRProjects, m.s.Namespace, project, false, nil)
 }
 
-// mark sets the bin annotation (id, or nil to clear it) and spec fields.
-func (s *Service) mark(ctx context.Context, gvr schema.GroupVersionResource, ns, name string, id any, spec map[string]any) error {
-	patch := map[string]any{"metadata": map[string]any{"annotations": map[string]any{kube.AnnInBin: id}}}
+// binMark is what kube.AnnInBinItem records on each object an item
+// stopped: the item, and whether that object was stopped already.
+type binMark struct {
+	Kind      string    `json:"kind"`
+	Project   string    `json:"project"`
+	Name      string    `json:"name"`
+	Namespace string    `json:"namespace"`
+	PurgeData bool      `json:"purgeData,omitempty"`
+	DeletedBy string    `json:"deletedBy,omitempty"`
+	DeletedAt time.Time `json:"deletedAt"`
+	Was       bool      `json:"was,omitempty"`
+}
+
+func (m *mover) mark(ctx context.Context, gvr schema.GroupVersionResource, ns, name string, was bool, spec map[string]any) error {
+	it := m.it
+	rec, err := json.Marshal(binMark{Kind: it.Kind, Project: it.Project, Name: it.Name, Namespace: it.Namespace,
+		PurgeData: it.PurgeData, DeletedBy: it.DeletedBy, DeletedAt: it.DeletedAt, Was: was})
+	if err != nil {
+		return err
+	}
+	return m.s.mark(ctx, gvr, ns, name, map[string]any{kube.AnnInBin: it.ID, kube.AnnInBinItem: string(rec)}, spec)
+}
+
+// mark sets the bin annotations (nil clears them) and spec fields.
+func (s *Service) mark(ctx context.Context, gvr schema.GroupVersionResource, ns, name string, ann map[string]any, spec map[string]any) error {
+	if ann == nil {
+		ann = map[string]any{kube.AnnInBin: nil, kube.AnnInBinItem: nil}
+	}
+	patch := map[string]any{"metadata": map[string]any{"annotations": ann}}
 	if len(spec) > 0 {
 		patch["spec"] = spec
 	}
@@ -575,11 +601,12 @@ func (s *Service) PurgeDue(ctx context.Context) {
 // PurgeInterval is how often Run looks for items whose time is up.
 const PurgeInterval = 5 * time.Minute
 
-// Run purges due items until ctx ends. Leader-only.
+// Run rebuilds lost items and purges due ones until ctx ends. Leader-only.
 func (s *Service) Run(ctx context.Context) {
 	t := time.NewTicker(PurgeInterval)
 	defer t.Stop()
 	for {
+		s.Recover(ctx)
 		s.PurgeDue(ctx)
 		select {
 		case <-ctx.Done():
