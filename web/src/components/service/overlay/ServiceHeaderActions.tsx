@@ -479,6 +479,19 @@ function DeployImageControl({
     }
   };
 
+  // Explained can only keep a disabled button hoverable when it is its
+  // direct child, which a popover trigger isn't.
+  if (!canWrite || gate) {
+    return (
+      <Explained label={label ? "Change image" : "Deploy image"} explain={!canWrite ? NO_ACCESS : gate ?? NO_ACCESS}>
+        <Button size="sm" variant={secondary ? "secondary" : undefined} disabled className="h-7 px-2.5 text-xs">
+          <Package className="h-3 w-3" />
+          {label ?? "Deploy image…"}
+        </Button>
+      </Explained>
+    );
+  }
+
   return (
     <Popover
       open={open}
@@ -494,13 +507,9 @@ function DeployImageControl({
       <Explained
         label={label ? "Change image" : "Deploy image"}
         explain={
-          !canWrite
-            ? NO_ACCESS
-            : gate
-              ? gate
-              : label
-              ? "The current image can't be pulled. Roll out a tag or image that exists."
-              : "Roll out another tag of this image. No build runs."
+          label
+            ? "The current image can't be pulled. Roll out a tag or image that exists."
+            : "Roll out another tag of this image. No build runs."
         }
       >
         <PopoverTrigger
@@ -508,7 +517,7 @@ function DeployImageControl({
             <Button
               size="sm"
               variant={secondary ? "secondary" : undefined}
-              disabled={!canWrite || !!gate || deploy.isPending}
+              disabled={deploy.isPending}
               className="h-7 px-2.5 text-xs"
             >
               <Package className="h-3 w-3" />
