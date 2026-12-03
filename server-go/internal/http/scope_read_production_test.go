@@ -14,7 +14,7 @@ import (
 // other route that names production: each write, variable values and
 // secrets, SQL and the shell. Its own environments keep their writes.
 func TestReadProductionTokenOnlyReadsProduction(t *testing.T) {
-	g := newEnvScopeRigWith(t, &db.DB{}, consoleOn(t))
+	g := newEnvScopeRigWith(t, &db.DB{}, shellDefault(t))
 	rules := auth.EnvRoutes()
 	tok := g.token(t, auth.TokenScope{Access: auth.AccessFull, Environments: []string{"qa", "staging"}, ReadProduction: true})
 
