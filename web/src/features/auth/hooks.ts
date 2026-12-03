@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { ApiError, clearJwt } from "@/lib/api-client";
+import { useRequestMode } from "@/lib/requestMode";
 import { getAuthMethods, getProfile, getSession, login as loginApi } from "./api";
 import type { LoginInput } from "./schemas";
 import { safeRedirectTarget } from "./redirect";
@@ -217,7 +218,15 @@ export const PRODUCTION_GATE =
 // useProductionGate is why the caller may not change env of project (left
 // out: what production shares), or undefined when the production rule does
 // not hold them. Server: internal/auth/production.go.
+// In request mode (lib/requestMode.ts) the controls open and what the rule
+// refuses goes to the project admins instead; useProductionRule still says
+// the rule holds.
 export function useProductionGate(project: string, env?: string): string | undefined {
+  const gate = useProductionRule(project, env);
+  return useRequestMode(project) ? undefined : gate;
+}
+
+export function useProductionRule(project: string, env?: string): string | undefined {
   const role = useProjectRole(project, env);
   const { data } = useSession();
   return productionGate(role, env, data?.session.editorsMayEditProduction ?? false);

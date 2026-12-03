@@ -14,7 +14,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"kuso/server/internal/addons"
-	"kuso/server/internal/auth"
+	"kuso/server/internal/imagerelease"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/projects"
 )
@@ -397,7 +397,11 @@ func (s *state) service(before, after *kube.KusoService) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if img := aw.Code[projects.ExecFieldImage]; img != "" && img != bw.Code[projects.ExecFieldImage] && (s.runsElsewhere(after.Name, img) || after.Spec.Image != nil && s.servedBefore(after.Name, *after.Spec.Image)) {
+	var from string
+	if base.Spec.Image != nil {
+		from = base.Spec.Image.Repository
+	}
+	if img := aw.Code[projects.ExecFieldImage]; img != "" && img != bw.Code[projects.ExecFieldImage] && (s.runsElsewhere(after.Name, img) || after.Spec.Image != nil && s.servedBefore(after.Name, from, *after.Spec.Image)) {
 		bw.Code[projects.ExecFieldImage] = img
 	}
 	return Violations(s.change(bw, aw)), nil
@@ -416,17 +420,21 @@ func (s *state) runsElsewhere(service, image string) bool {
 	})
 }
 
-// servedBefore: the request may choose which version production runs, and
-// service ran img before a recorded change replaced it. That is a
-// rollback, which docs/ROLES.md lets an editor make.
-func (s *state) servedBefore(service string, img kube.KusoImage) bool {
-	if s.c.RanBefore == nil || s.c.Production == nil {
+// servedBefore: service ran img, a tag of repository from, before: one of
+// its environments rolled out on it fully, or a recorded change replaced it.
+// Going back to it is a rollback, which docs/ROLES.md lets an editor make;
+// another repository stays a project admin's. Whether the request may change
+// production at all is the production rule's (production.go).
+func (s *state) servedBefore(service, from string, img kube.KusoImage) bool {
+	if img.Repository == "" || img.Repository != from {
 		return false
 	}
-	if may := s.c.Production(s.ctx, s.project); may != auth.ProductionServing && may != auth.ProductionRevert {
-		return false
+	if slices.ContainsFunc(s.envs, func(e kube.KusoEnvironment) bool {
+		return e.Spec.Service == service && e.Spec.Kind != "preview" && !addons.IsPreviewEnv(&e) && imagerelease.RanLive(&e, img.TagRef())
+	}) {
+		return true
 	}
-	return s.c.RanBefore(s.ctx, s.project, kube.ServiceShort(s.project, service), img)
+	return s.c.RanBefore != nil && s.c.RanBefore(s.ctx, s.project, kube.ServiceShort(s.project, service), img)
 }
 
 const annEnvGroupSource = "kuso.sislelabs.com/env-group-source-service"
@@ -503,7 +511,7 @@ func (s *state) environment(before, after *kube.KusoEnvironment) ([]string, erro
 		}
 	}
 	fields := Violations(s.change(bw, aw))
-	if img := after.Spec.Image; img != nil && img.Repository != "" && !s.runs(before, svc, img.Repository) && !(svc != nil && s.servedBefore(svc.Name, *img)) {
+	if img := after.Spec.Image; img != nil && img.Repository != "" && !s.runs(before, svc, img.Repository) {
 		fields = append(fields, projects.ExecFieldImage)
 	}
 	return fields, nil

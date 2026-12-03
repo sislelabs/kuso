@@ -39,7 +39,8 @@ export function ChangeRequestsCard({ project, isProjectAdmin, me }: { project: s
         <QueryErrorState what="change requests" error={list.error} onRetry={() => void list.refetch()} />
       ) : list.isPending ? null : items.length === 0 ? (
         <p className="rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-secondary)]/60 px-3 py-6 text-center text-sm text-[var(--text-secondary)]">
-          No change requests. When a change to production needs a project admin, &ldquo;Request this change&rdquo; sends it here.
+          No change requests. An editor sends a production change here with &ldquo;Request changes&rdquo; on the page they want to
+          change, or &ldquo;Request this change&rdquo; when one is refused.
         </p>
       ) : (
         <ul className="overflow-hidden rounded-md border border-[var(--border-subtle)]">

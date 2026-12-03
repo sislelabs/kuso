@@ -442,7 +442,7 @@ export async function restoreBackup(
   // Postgres: drop everything in the destination first, in the same
   // transaction.
   replace?: boolean
-): Promise<{ job: string }> {
+): Promise<{ job: string; snapshotJob?: string; warning?: string }> {
   return api(
     `/api/projects/${encodeURIComponent(project)}/addons/${encodeURIComponent(addon)}/backups/restore`,
     { method: "POST", body: { key, into, confirm, replace: replace || undefined } }
