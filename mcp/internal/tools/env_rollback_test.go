@@ -293,3 +293,24 @@ func TestSQLQuery_RendersNull(t *testing.T) {
 		t.Fatalf("text %s", text)
 	}
 }
+
+// An env group's copy of web runs as service web-staging with a production
+// env CR; status must call it staging of web, not a second production.
+func TestStatus_LabelsEnvGroupCopyByGroup(t *testing.T) {
+	sess, _ := newRecordingSession(t, func(r *http.Request) (int, string) {
+		if strings.HasSuffix(r.URL.Path, "/addons") {
+			return http.StatusOK, `[]`
+		}
+		return http.StatusOK, `{"project":{"metadata":{"name":"shop"}},"environments":[` +
+			`{"metadata":{"name":"shop-web-production","labels":{"kuso.sislelabs.com/env":"production"}},"spec":{"service":"shop-web","kind":"production"},"status":{"phase":"active"}},` +
+			`{"metadata":{"name":"shop-web-staging-production","labels":{"kuso.sislelabs.com/env":"staging"},"annotations":{"kuso.sislelabs.com/env-group-source-service":"shop-web"}},"spec":{"service":"shop-web-staging","kind":"production"},"status":{"phase":"active"}}]}`
+	})
+	res, err := sess.CallTool(context.Background(), &mcp.CallToolParams{Name: "status", Arguments: map[string]any{"project": "shop"}})
+	if err != nil || res.IsError {
+		t.Fatalf("status failed: err=%v res=%+v", err, res)
+	}
+	text := res.Content[0].(*mcp.TextContent).Text
+	if !strings.Contains(text, "web/staging") || strings.Contains(text, "web-staging/") || strings.Count(text, "/production") != 1 {
+		t.Fatalf("status mislabels the staging copy:\n%s", text)
+	}
+}

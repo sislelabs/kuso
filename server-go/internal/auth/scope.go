@@ -205,6 +205,13 @@ func (c *Claims) AllowsEnvironments(project string, labels ...string) bool {
 	})
 }
 
+// SeesEnvironment reports whether a row about the environment labelled
+// label of project belongs in a list the caller reads: always, unless the
+// caller reaches project only through environments that don't include it.
+func (c *Claims) SeesEnvironment(project, label string) bool {
+	return !c.EnvConfined(project) || c.AllowsEnvironments(project, label)
+}
+
 // EnvFallback reports whether a request GrantEnvironments refused may go on
 // with the role its owner holds on every environment of project.
 func (c *Claims) EnvFallback(project string) bool {
