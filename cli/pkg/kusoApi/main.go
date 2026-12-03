@@ -44,6 +44,9 @@ type KusoClient struct {
 	// not make it yet: a change request for an admin, or a delete into
 	// the recycle bin.
 	OnDeferred func(body []byte)
+
+	// ServerVersion is the X-Kuso-Server-Version the last answer carried.
+	ServerVersion string
 }
 
 // deferred reports an answer that recorded a change request or moved
@@ -213,6 +216,9 @@ func (k *KusoClient) newResty(timeout time.Duration) *resty.Client {
 		return nil
 	})
 	rc.OnAfterResponse(func(_ *resty.Client, r *resty.Response) error {
+		if v := r.Header().Get("X-Kuso-Server-Version"); v != "" {
+			k.ServerVersion = v
+		}
 		if k.OnResponse != nil {
 			k.OnResponse(r.Request.Method, r.StatusCode(), r.Body())
 		}
