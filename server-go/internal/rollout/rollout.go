@@ -234,6 +234,10 @@ func Analyze(pods []*corev1.Pod, hc *kube.KusoHealthcheck, deadlineExceeded bool
 			f.Kind, f.Cause = KindConfig, "the new version can't start: "+lowerFirst(issue.Summary)
 		case issue != nil && issue.Kind == podreason.KindNotListening:
 			f.Kind, f.Cause = KindNotListening, "the new version runs but "+strings.TrimPrefix(issue.Summary, "The app is running but ")
+		// An app that exits non-zero on its own is crashing whatever its
+		// health check says; a liveness kill ends in SIGTERM/SIGKILL.
+		case restarts > 0 && exitCode > 0 && exitCode != 137 && exitCode != 143:
+			f.Kind, f.Cause = KindCrash, fmt.Sprintf("the new version keeps crashing on start (exit code %d)", exitCode)
 		case hcGrace > 0 && (restarts > 0 || age > hcGrace):
 			f.Kind, f.Cause = KindHealthcheck, fmt.Sprintf("the new version fails its health check (GET %s)", hc.Path)
 		case restarts > 0 && (issue != nil || exitCode != 0):
