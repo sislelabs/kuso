@@ -185,8 +185,13 @@ func (k *KusoClient) SetApiUrl(apiURL, bearerToken string) {
 	rc := k.newResty(timeout)
 	// Downloads (backup dumps) can legitimately run far past the
 	// per-request timeout, so they get their own client without one.
-	k.client = &request{rc: rc, dl: k.newResty(0), token: bearerToken, host: k.host, ua: ua, session: strings.TrimSpace(os.Getenv("KUSO_SESSION"))}
+	k.client = &request{rc: rc, dl: k.newResty(0), token: bearerToken, host: k.host, ua: ua, session: SessionFromEnv(os.Getenv, cwdOrEmpty())}
 	k.bearerToken = bearerToken
+}
+
+func cwdOrEmpty() string {
+	d, _ := os.Getwd()
+	return d
 }
 
 // newResty builds a resty client for the configured instance; timeout 0

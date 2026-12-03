@@ -46,7 +46,7 @@ Running it again keeps the token while it fits and has a week left; otherwise it
 
 ## Agent sessions: what an agent changed, and undoing it
 
-Every request can carry an agent session label (`X-Kuso-Session`, `<agent>:<id>`). `kuso mcp` gives each run its own, the hosted `/mcp` one per token and day, and the CLI sends `$KUSO_SESSION` when set (`export KUSO_SESSION=claude-code:fix-login`). Audit rows record it with the token and agent name.
+Every request can carry an agent session label (`X-Kuso-Session`, `<agent>:<id>`). `kuso mcp` gives each run its own, the hosted `/mcp` one per token and day, and the CLI sends `$KUSO_SESSION` when set (`export KUSO_SESSION=claude-code:fix-login`). Without it, a CLI run by a coding agent (`CLAUDECODE=1`, `CURSOR_AGENT`, `CODEX_SANDBOX`/`CODEX_THREAD_ID`, or `AI_AGENT`) sends `<agent>:<repo>.<conversation>`: the conversation is Claude Code's `CLAUDE_CODE_SESSION_ID` (or Codex's thread id), else the agent's process id. `KUSO_SESSION=none` sends nothing. Audit rows record it with the token and agent name.
 
 ```bash
 kuso session list                         # newest first; admins see everyone's (--mine for yours)
