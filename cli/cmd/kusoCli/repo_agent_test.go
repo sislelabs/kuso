@@ -81,9 +81,17 @@ func TestRepoAgentToken(t *testing.T) {
 	if id := identityLine(); !strings.Contains(id, "agent claude-code-shop's token") || !strings.Contains(id, "full access to shop in staging") || !strings.Contains(id, "KUSO_AS_ME=1") {
 		t.Errorf("identity: %s", id)
 	}
-	if h := agentRefusalHint("HTTP 403"); !strings.Contains(h, "KUSO_AS_ME=1 kuso") {
+	// The fix for an agent's refusal is another agent, not the person's
+	// full login.
+	if h := agentRefusalHint("HTTP 403"); strings.Contains(h, asMeEnv) || !strings.Contains(h, "also reads production") ||
+		!strings.Contains(h, "kuso setup agent --project shop --client claude-code") {
 		t.Errorf("hint: %q", h)
 	}
+	repoAgent.ReadProduction = true
+	if h := agentRefusalHint("HTTP 403"); strings.Contains(h, asMeEnv) || !strings.Contains(h, "stay with a person") {
+		t.Errorf("hint for an agent that reads production: %q", h)
+	}
+	repoAgent.ReadProduction = false
 	// Commands that mint or replace credentials stay the person's.
 	for _, args := range [][]string{{"setup", "agent"}, {"login"}, {"token", "create"}, {"mcp", "token"}} {
 		if got := tokenFor(t, args...); got != "personal-login" {
@@ -169,7 +177,7 @@ func TestSetupAgentRecordsRepo(t *testing.T) {
 	}
 	exp := time.Now().Add(30 * 24 * time.Hour).UTC().Format(time.RFC3339)
 	p := newParityServer(t, map[string]string{
-		"POST /api/tokens/my": `{"id":"t1","token":"jwt.t1","expiresAt":"` + exp + `","access":"full","projects":["shop"],"environments":["non-production"]}`,
+		"POST /api/tokens/my": `{"id":"t1","token":"jwt.t1","expiresAt":"` + exp + `","access":"full","projects":["shop"],"environments":["non-production"],"readProduction":true}`,
 		"GET /api/tokens/my":  `[{"id":"t1","isActive":true}]`,
 	})
 	t.Setenv("KUSO_URL", api.BaseURL())
@@ -191,7 +199,7 @@ func TestSetupAgentRecordsRepo(t *testing.T) {
 	// Again from another repo, once the old token is gone so a new one is
 	// minted: both repos keep the agent.
 	newParityServer(t, map[string]string{
-		"POST /api/tokens/my": `{"id":"t2","token":"jwt.t2","expiresAt":"` + exp + `","access":"full","projects":["shop"],"environments":["non-production"]}`,
+		"POST /api/tokens/my": `{"id":"t2","token":"jwt.t2","expiresAt":"` + exp + `","access":"full","projects":["shop"],"environments":["non-production"],"readProduction":true}`,
 		"GET /api/tokens/my":  `[]`,
 	})
 	t.Setenv("KUSO_URL", api.BaseURL())

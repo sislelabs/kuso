@@ -41,7 +41,7 @@ func newTokenServer(t *testing.T) *tokenServer {
 			id := fmt.Sprintf("t%d", ts.n)
 			ts.live[id] = true
 			_ = json.NewEncoder(w).Encode(map[string]any{"id": id, "token": "jwt." + id, "expiresAt": time.Now().Add(30 * 24 * time.Hour).UTC().Format(time.RFC3339),
-				"access": req.Access, "projects": req.Projects, "environments": req.Environments, "data": req.Data})
+				"access": req.Access, "projects": req.Projects, "environments": req.Environments, "data": req.Data, "readProduction": req.ReadProduction})
 		case r.Method == http.MethodGet && r.URL.Path == "/api/tokens/my":
 			out := []map[string]any{}
 			for id := range ts.live {

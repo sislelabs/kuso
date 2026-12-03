@@ -358,6 +358,7 @@ func CheckTokenScope(r *http.Request, c *Claims) error {
 		if err := c.Scope.check(r.Method, pattern, chi.URLParam(r, "project")); err != nil {
 			return err
 		}
+		c.readRoute = ProductionReadRoute(r.Method, pattern)
 	}
 	c.gateProduction(r, pattern)
 	rule := envRoutes[r.Method+" "+pattern]
@@ -371,6 +372,28 @@ func CheckTokenScope(r *http.Request, c *Claims) error {
 		}
 	}
 	return nil
+}
+
+// productionValueRoutes are reads a read token may make that show values,
+// data or credentials. A ReadProduction scope reads production through the
+// rest of the read routes, never these.
+var productionValueRoutes = map[string]bool{
+	"GET /api/projects/{project}/services/{service}/env":               true,
+	"GET /api/projects/{project}/services/{service}/shared-env-keys":   true,
+	"GET /api/projects/{project}/services/{service}/envs/{env}/access": true,
+	"GET /api/projects/{project}/previews/password":                    true,
+	"GET /api/projects/{project}/addons/{addon}/sql/databases":         true,
+	"GET /api/projects/{project}/addons/{addon}/sql/tables":            true,
+	"GET /api/projects/{project}/addons/{addon}/sql/columns":           true,
+	"GET /api/projects/{project}/addons/{addon}/sql/rows":              true,
+}
+
+// ProductionReadRoute reports whether a ReadProduction scope may answer
+// method and pattern from production: a GET a read token may call that
+// shows no values. Everything else stays to the scope's environments.
+func ProductionReadRoute(method, pattern string) bool {
+	key := method + " " + pattern
+	return method == http.MethodGet && scopedRoutes[key] == AccessRead && !productionValueRoutes[key]
 }
 
 // RefusedOnlyForEnvironments reports whether the caller's token is limited

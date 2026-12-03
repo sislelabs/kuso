@@ -155,7 +155,7 @@ func identityLine() string {
 	switch {
 	case repoAgent != nil:
 		return "agent " + repoAgent.Name + "'s token, because this repo was set up with 'kuso setup agent' (" +
-			scopeText(repoAgent.Access, []string{repoAgent.Project}, repoAgent.Environments, repoAgent.Data) + "); " + asMeEnv + "=1 runs a command as you"
+			repoAgent.scope() + "); " + asMeEnv + "=1 runs a command as you"
 	case os.Getenv("KUSO_TOKEN") != "":
 		return "the token in KUSO_TOKEN"
 	}
@@ -174,6 +174,13 @@ func agentRefusalHint(msg string) string {
 	if repoAgent == nil || !regexp.MustCompile(`(?i)scope|unauthorized|forbidden|production|\b40[13]\b`).MatchString(msg) {
 		return ""
 	}
-	return "this repo runs kuso as agent " + repoAgent.Name + " (" + scopeText(repoAgent.Access, []string{repoAgent.Project}, repoAgent.Environments, repoAgent.Data) +
-		"); a person runs it on their own login with " + asMeEnv + "=1 kuso ..."
+	hint := "this repo runs kuso as agent " + repoAgent.Name + " (" + repoAgent.scope() + ")"
+	again := "kuso setup agent --project " + repoAgent.Project + " --client " + repoAgent.Client
+	switch {
+	case repoAgent.Access == "read":
+		return hint + "; for an agent that also changes non-production environments and still reads production, a person runs: " + again
+	case len(repoAgent.Environments) > 0 && !repoAgent.ReadProduction:
+		return hint + "; for one that also reads production (status, logs, errors, crash reports), a person runs: " + again
+	}
+	return hint + "; changing production, its variable values and its data stay with a person"
 }

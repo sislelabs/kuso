@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -11,15 +12,15 @@ import (
 )
 
 func TestNewTokenScopeEnvironments(t *testing.T) {
-	s, err := NewTokenScope("", nil, []string{"staging", "qa", "qa"}, false)
+	s, err := NewTokenScope("", nil, []string{"staging", "qa", "qa"}, false, false)
 	if err != nil || s == nil || s.String() != "full access, environments qa, staging" {
 		t.Fatalf("got %v, %v", s, err)
 	}
-	if s, err := NewTokenScope("deploy", []string{"a"}, []string{EnvNonProduction}, false); err != nil || s.String() != "deploy access, limited to a, environments non-production" {
+	if s, err := NewTokenScope("deploy", []string{"a"}, []string{EnvNonProduction}, false, false); err != nil || s.String() != "deploy access, limited to a, environments non-production" {
 		t.Fatalf("got %v, %v", s, err)
 	}
 	for _, bad := range []string{"production", "", "*", "Staging", "a/b"} {
-		if _, err := NewTokenScope("", nil, []string{bad}, false); !errors.Is(err, ErrInvalidScope) {
+		if _, err := NewTokenScope("", nil, []string{bad}, false, false); !errors.Is(err, ErrInvalidScope) {
 			t.Errorf("%q: err = %v, want ErrInvalidScope", bad, err)
 		}
 	}
@@ -27,8 +28,27 @@ func TestNewTokenScopeEnvironments(t *testing.T) {
 	for i := range many {
 		many[i] = "e" + strings.Repeat("x", i)
 	}
-	if _, err := NewTokenScope("", nil, many, false); !errors.Is(err, ErrInvalidScope) {
+	if _, err := NewTokenScope("", nil, many, false, false); !errors.Is(err, ErrInvalidScope) {
 		t.Errorf("%d environments accepted", len(many))
+	}
+}
+
+// ReadProduction only widens a token limited to environments, and a claim
+// signed before it existed reads as false.
+func TestNewTokenScopeReadProduction(t *testing.T) {
+	s, err := NewTokenScope("full", []string{"a"}, []string{EnvNonProduction}, false, true)
+	if err != nil || !s.ReadProduction || s.String() != "full access, limited to a, environments non-production, reading production" {
+		t.Fatalf("got %v, %v", s, err)
+	}
+	if _, err := NewTokenScope("read", []string{"a"}, nil, false, true); !errors.Is(err, ErrInvalidScope) {
+		t.Fatalf("a token reaching every environment took readProduction: %v", err)
+	}
+	var old TokenScope
+	if err := json.Unmarshal([]byte(`{"access":"full","environments":["non-production"]}`), &old); err != nil || old.ReadProduction {
+		t.Fatalf("old claim: %+v %v", old, err)
+	}
+	if b, _ := json.Marshal(TokenScope{Access: AccessFull}); strings.Contains(string(b), "readProduction") {
+		t.Fatalf("a scope without it still carries the field: %s", b)
 	}
 }
 
