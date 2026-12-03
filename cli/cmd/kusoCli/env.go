@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"slices"
 	"sort"
@@ -158,7 +159,13 @@ var envListCmd = &cobra.Command{
 		// pod too; without them a later env set of the name looked safe.
 		if envScopeFlag == "" {
 			sub, err := readSubscription(args[0], args[1])
-			if err != nil {
+			var ae *apiError
+			switch {
+			case errors.As(err, &ae) && ae.status == http.StatusForbidden:
+				// Older servers refuse this to read and env-limited tokens.
+				fmt.Fprintln(os.Stderr, "note: keys taken from shared secrets are not listed: this token may not read the service's shared-key subscription")
+				sub = &subscriptionShape{}
+			case err != nil:
 				return err
 			}
 			listed := map[string]bool{}

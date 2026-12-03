@@ -202,7 +202,7 @@ var envRoutes = map[string]EnvRule{
 	"GET /api/projects/{project}/services/{service}/env-example":                     EnvRefused,
 	"GET /api/projects/{project}/services/{service}/branches":                        EnvRefused,
 	"GET /api/projects/{project}/services/{service}/image-check":                     EnvRefused,
-	"GET /api/projects/{project}/services/{service}/shared-env-keys":                 EnvRefused,
+	"GET /api/projects/{project}/services/{service}/shared-env-keys":                 EnvMetadata,
 	"PUT /api/projects/{project}/services/{service}/shared-env-keys":                 EnvRefused,
 	"GET /api/projects/{project}/services/{service}/subscribed-addons":               EnvRefused,
 	"PUT /api/projects/{project}/services/{service}/subscribed-addons":               EnvRefused,

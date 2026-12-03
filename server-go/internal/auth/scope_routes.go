@@ -223,7 +223,7 @@ var scopedRoutes = map[string]Access{
 	"GET /api/projects/{project}/services/{service}/env-example":                     AccessFull,
 	"GET /api/projects/{project}/services/{service}/branches":                        AccessFull,
 	"GET /api/projects/{project}/services/{service}/image-check":                     AccessFull,
-	"GET /api/projects/{project}/services/{service}/shared-env-keys":                 AccessFull,
+	"GET /api/projects/{project}/services/{service}/shared-env-keys":                 AccessRead,
 	"PUT /api/projects/{project}/services/{service}/shared-env-keys":                 AccessFull,
 	"GET /api/projects/{project}/services/{service}/subscribed-addons":               AccessFull,
 	"PUT /api/projects/{project}/services/{service}/subscribed-addons":               AccessFull,
