@@ -447,7 +447,7 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 - `kuso get pods <project> <service>`: List the pods backing a service's environment
 - `kuso get projects`: List projects the caller has access to
 - `kuso get roles`: List roles (alias for `kuso role list`)
-- `kuso get services <project>`: List services in a project
+- `kuso get services <project> [service]`: List services in a project, or show one
 - `kuso get storageclasses`: List the cluster's storage classes (admin)
 
 ### github
