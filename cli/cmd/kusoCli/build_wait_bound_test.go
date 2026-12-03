@@ -1,10 +1,12 @@
 package kusoCli
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -50,5 +52,25 @@ func TestBuildWaitTimeoutBoundsTheDeployCheck(t *testing.T) {
 	}
 	if took := pollNow().Sub(start); took > 30*time.Second+verdictPoll {
 		t.Errorf("the wait took %s with --timeout 30s", took)
+	}
+}
+
+// -o json names the environment it waited on, not every one of the project.
+func TestBuildWaitJSONResult(t *testing.T) {
+	fakeClock(t)
+	buildWaitServer(t)
+	noVerify = true
+	t.Cleanup(func() { noVerify = false })
+	captureStdout(t, func() {
+		if err := waitBuild("p", "web", "b1", false, time.Minute); err != nil {
+			t.Fatal(err)
+		}
+	})
+	b, _ := json.Marshal(jsonResult)
+	if got := string(b); got != `{"build":"b1","status":"succeeded","environments":[{"service":"web","environment":"production","state":"running"}]}` {
+		t.Errorf("result = %s", got)
+	}
+	if strings.Contains(string(b), "p-api") {
+		t.Errorf("result lists api: %s", b)
 	}
 }
