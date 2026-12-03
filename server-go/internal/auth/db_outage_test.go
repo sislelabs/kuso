@@ -68,3 +68,40 @@ func TestMiddleware_RevocationOutageIs503(t *testing.T) {
 		t.Fatalf("database down: %d %s", rr.Code, rr.Body.String())
 	}
 }
+
+// A lookup still queued for a database connection when the request's time
+// runs out is the outage too, even before the database watch has noticed:
+// live, such a GET came back 403 a minute after its client gave up.
+func TestMiddleware_LookupCutShortIs503(t *testing.T) {
+	serverstate.SetDBUnavailable(false)
+	waitForCtx := func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }
+	for name, set := range map[string]func(*Issuer){
+		"permissions": func(i *Issuer) {
+			i.SetPermissionResolver(func(ctx context.Context, _ *Claims) ([]string, bool) { return nil, waitForCtx(ctx) == nil })
+		},
+		"tenancy": func(i *Issuer) {
+			i.SetTenancyResolver(func(ctx context.Context, _ string) (db.GroupTenancy, error) {
+				return db.GroupTenancy{}, waitForCtx(ctx)
+			})
+		},
+		"revocation": func(i *Issuer) {
+			i.SetRevocationChecker(func(ctx context.Context, _, _ string, _ time.Time) bool { return waitForCtx(ctx) != nil })
+		},
+	} {
+		iss, _ := NewIssuer("s", time.Hour)
+		set(iss)
+		tok, _ := iss.Sign(Claims{UserID: "u1", Username: "u1", Role: "admin"})
+		h := iss.Middleware()(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+		}))
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+		req := httptest.NewRequest(http.MethodGet, "/api/projects", nil).WithContext(ctx)
+		req.Header.Set("Authorization", "Bearer "+tok)
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, req)
+		cancel()
+		if rr.Code != http.StatusServiceUnavailable || !strings.Contains(rr.Body.String(), `"db_unavailable"`) {
+			t.Errorf("%s lookup cut short: %d %s", name, rr.Code, rr.Body.String())
+		}
+	}
+}

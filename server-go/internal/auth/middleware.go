@@ -150,7 +150,7 @@ func (i *Issuer) Middleware(skip ...string) func(http.Handler) http.Handler {
 			if i.CheckRevoked(r.Context(), claims) {
 				// Fail-closed while the database is down: refused all the
 				// same, but a 401 would log every user out of the UI.
-				if serverstate.DBUnavailable() {
+				if lookupCutShort(r.Context()) {
 					httperr.WriteDBUnavailableNoAccessCopy(w)
 					return
 				}
@@ -161,7 +161,7 @@ func (i *Issuer) Middleware(skip ...string) func(http.Handler) http.Handler {
 			}
 			// During an outage the empty permission set a failed lookup
 			// leaves would tell an admin they lack access.
-			if !i.ResolvePermissions(r.Context(), claims) && serverstate.DBUnavailable() {
+			if !i.ResolvePermissions(r.Context(), claims) && lookupCutShort(r.Context()) {
 				httperr.WriteDBUnavailableNoAccessCopy(w)
 				return
 			}
@@ -180,6 +180,14 @@ func (i *Issuer) Middleware(skip ...string) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
+}
+
+// lookupCutShort reports whether an access lookup that failed may have
+// failed for want of the database rather than on its answer: the database
+// is down, or the request's time ran out (the client left, or its deadline
+// passed while the lookup queued for a connection).
+func lookupCutShort(ctx context.Context) bool {
+	return serverstate.DBUnavailable() || ctx.Err() != nil
 }
 
 // CheckRevoked reports whether the given verified claims have been
