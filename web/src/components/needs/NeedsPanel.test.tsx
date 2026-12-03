@@ -49,3 +49,21 @@ describe("NeedsPanel", () => {
     expect(html).not.toContain("Show 0 more");
   });
 });
+
+describe("NeedsPanel fixes", () => {
+  it("renders an advice-only fix as text, not a chip, and its backticks as code", () => {
+    const html = render({
+      items: [
+        item(1, {
+          title: "`ERROR` matched 12 lines",
+          fixes: [{ label: "Rotate the secret", note: "Set a new `JWT_SECRET`." }],
+        }),
+      ],
+      hidden: 0,
+      total: 1,
+    });
+    expect(html).toContain("<code");
+    expect(html).not.toContain("`ERROR`");
+    expect(html).toMatch(/<p[^>]*><span[^>]*>Rotate the secret\.<\/span> Set a new <code[^>]*>JWT_SECRET<\/code>\.<\/p>/);
+  });
+});
