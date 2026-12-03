@@ -25,7 +25,6 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 
 	"kuso/server/internal/kube"
@@ -162,44 +161,25 @@ func (g *Guard) SweepNamespace(ctx context.Context, ns string) error {
 // from the informer cache. A Secret change must not cost a walk of every
 // service in the namespace.
 func (g *Guard) SweepChanged(ctx context.Context, ns string, names map[string]bool) error {
-	mounted, ok := g.cachedMounts(ns)
-	if !ok {
-		envs, err := g.Kube.ListKusoEnvironmentsLive(ctx, ns, nil)
-		if err != nil {
-			return fmt.Errorf("list environments: %w", err)
+	mounted := map[serviceKey]map[string]bool{}
+	err := g.Kube.EachCR(ctx, kube.GVREnvironments, ns, func(u *unstructured.Unstructured) {
+		// Most envs mount none of names: look before copying anything out.
+		spec, _ := u.Object["spec"].(map[string]any)
+		from, _ := spec["envFromSecrets"].([]any)
+		var hit []string
+		for _, v := range from {
+			if n, ok := v.(string); ok && names[n] {
+				hit = append(hit, n)
+			}
 		}
-		mounted = mountedSecrets(envs)
-	}
-	for k, set := range mounted {
-		if !hasAny(set, names) {
-			delete(mounted, k)
+		if len(hit) > 0 {
+			addMounts(mounted, u.GetLabels(), u.GetDeletionTimestamp() != nil, hit)
 		}
+	})
+	if err != nil {
+		return fmt.Errorf("list environments: %w", err)
 	}
 	return g.sweep(ctx, ns, mounted, true)
-}
-
-func hasAny(set, names map[string]bool) bool {
-	for n := range names {
-		if set[n] {
-			return true
-		}
-	}
-	return false
-}
-
-// cachedMounts is mountedSecrets over the informer's envs, read in place:
-// decoding 1,500 envs to look at two fields allocated 30 MB.
-func (g *Guard) cachedMounts(ns string) (map[serviceKey]map[string]bool, bool) {
-	items, ok := g.Kube.Cache.ListFromCacheShared(kube.GVREnvironments, ns, labels.Everything())
-	if !ok {
-		return nil, false
-	}
-	mounted := map[serviceKey]map[string]bool{}
-	for _, u := range items {
-		from, _, _ := unstructured.NestedStringSlice(u.Object, "spec", "envFromSecrets")
-		addMounts(mounted, u.GetLabels(), u.GetDeletionTimestamp() != nil, from)
-	}
-	return mounted, true
 }
 
 func mountedSecrets(envs []kube.KusoEnvironment) map[serviceKey]map[string]bool {
@@ -226,7 +206,7 @@ func addMounts(mounted map[serviceKey]map[string]bool, lbls map[string]string, d
 	}
 }
 
-func (g *Guard) sweep(ctx context.Context, ns string, mounted map[serviceKey]map[string]bool, cached bool) error {
+func (g *Guard) sweep(ctx context.Context, ns string, mounted map[serviceKey]map[string]bool, targeted bool) error {
 	keys := make([]serviceKey, 0, len(mounted))
 	for k := range mounted {
 		keys = append(keys, k)
@@ -236,7 +216,7 @@ func (g *Guard) sweep(ctx context.Context, ns string, mounted map[serviceKey]map
 	})
 	var errs []error
 	for _, k := range keys {
-		errs = append(errs, g.sweepService(ctx, ns, k, mounted[k], cached))
+		errs = append(errs, g.sweepService(ctx, ns, k, mounted[k], targeted))
 	}
 	return errors.Join(errs...)
 }
@@ -266,8 +246,8 @@ func (g *Guard) getSecret(ctx context.Context, ns, project, name string) (*corev
 	return g.Kube.GetOwnedSecret(ctx, ns, project, name)
 }
 
-func (g *Guard) sweepService(ctx context.Context, ns string, k serviceKey, mounted map[string]bool, cached bool) error {
-	svc, err := g.getService(ctx, ns, k.project+"-"+k.service, cached)
+func (g *Guard) sweepService(ctx context.Context, ns string, k serviceKey, mounted map[string]bool, targeted bool) error {
+	svc, err := g.getService(ctx, ns, k.project+"-"+k.service, targeted)
 	if apierrors.IsNotFound(err) {
 		return nil
 	}
@@ -284,8 +264,10 @@ func (g *Guard) sweepService(ctx context.Context, ns string, k serviceKey, mount
 		}
 	}
 	var errs []error
+	// A targeted sweep sees only the changed Secrets of a service, not all
+	// it mounts: forgetting is the full sweep's.
 	for _, name := range hist.LiveSecretNames() {
-		if !mounted[name] {
+		if !targeted && !mounted[name] {
 			errs = append(errs, g.Kube.KeepLiveSecret(ctx, ns, k.project, k.service, name, nil))
 		}
 	}
