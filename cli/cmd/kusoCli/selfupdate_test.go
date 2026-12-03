@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -163,8 +164,16 @@ func TestUpdateTargetNeverDowngrades(t *testing.T) {
 	}
 	version.LatestRelease = func() (string, error) { return "v0.55.0", nil }
 	version.ServerVersion = func() (string, error) { return "v0.50.0 (https://kuso.example)", nil }
+	if got, _ := updateTarget("v0.50.0", ""); got != "" {
+		t.Fatalf("server not newer: target %q, want none (never pass the server)", got)
+	}
+	version.ServerVersion = func() (string, error) { return "", errors.New("connection refused") }
+	if got, err := updateTarget("v0.50.0", ""); got != "" || err == nil {
+		t.Fatalf("server unreachable: target %q, %v; want no update and an error", got, err)
+	}
+	version.ServerVersion = nil
 	if got, _ := updateTarget("v0.50.0", ""); got != "v0.55.0" {
-		t.Fatalf("server not newer: target %q, want latest v0.55.0", got)
+		t.Fatalf("no instance: target %q, want latest v0.55.0", got)
 	}
 	if semverNewer("v0.9.0", "v0.10.0") || !semverNewer("v0.10.0", "v0.9.0") {
 		t.Fatal("semverNewer compares as strings")
