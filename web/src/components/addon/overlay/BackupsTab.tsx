@@ -34,7 +34,7 @@ import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { CronPicker } from "@/components/shared/CronPicker";
-import { useCanOnProject, Perms, useProductionGate } from "@/features/auth";
+import { useCanOnProject, Perms, useNoWriteReason } from "@/features/auth";
 import { PitrSection } from "./PitrSection";
 import { BackupJobCallout, FollowedRestore } from "./BackupJobs";
 import { toast } from "sonner";
@@ -159,7 +159,7 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
   // Restore + schedule edits are addons:write mutations; viewers get
   // the buttons disabled with a hint instead of a post-click 403.
   const canWrite = useCanOnProject(project, Perms.AddonsWrite, thisAddon?.metadata.labels?.[ENV_GROUP_LABEL]);
-  const gate = useProductionGate(project, thisAddon?.metadata.labels?.[ENV_GROUP_LABEL]);
+  const noWrite = useNoWriteReason(project, thisAddon?.metadata.labels?.[ENV_GROUP_LABEL]);
   const jobs = useBackupJobs(project, addon);
   // A restore into another addon is that addon's job, so it's followed by
   // name; one into this addon is in `jobs`.
@@ -194,8 +194,8 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
     </Callout>
   ) : (
     <>
-      <BackupScheduleEditor project={project} addon={addon} thisAddon={thisAddon} canWrite={canWrite} />
-      {thisAddon?.spec.kind === "postgres" && <PitrSection project={project} addon={addon} canWrite={canWrite} />}
+      <BackupScheduleEditor project={project} addon={addon} thisAddon={thisAddon} canWrite={canWrite} noWrite={noWrite} />
+      {thisAddon?.spec.kind === "postgres" && <PitrSection project={project} addon={addon} canWrite={canWrite} noWrite={noWrite} />}
     </>
   );
   const canDownload = useCanOnProject(project, Perms.SecretsRead);
@@ -348,7 +348,7 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
               size="sm"
               variant="outline"
               disabled={restore.isPending || !canWrite}
-              title={canWrite ? "Overwrite the data with this backup" : (gate ?? "Requires editor access on this project")}
+              title={canWrite ? "Overwrite the data with this backup" : noWrite}
               onClick={() => setConfirmKey(b.key)}
               className="border-[var(--error)]/40 text-[var(--error)] hover:border-[var(--error)]/70 hover:bg-[var(--error-subtle)] hover:text-[var(--error)]"
             >
@@ -538,6 +538,7 @@ function BackupScheduleEditor({
   addon,
   thisAddon,
   canWrite,
+  noWrite,
 }: {
   project: string;
   addon: string;
@@ -546,6 +547,7 @@ function BackupScheduleEditor({
   // schedule PATCHes the addon CR — viewers see the current config
   // but can't submit changes.
   canWrite: boolean;
+  noWrite: string;
 }) {
   const qc = useQueryClient();
   const initialSchedule = thisAddon?.spec.backup?.schedule ?? "";
@@ -672,7 +674,7 @@ function BackupScheduleEditor({
             onClick={() => save.mutate()}
             blockedReason={
               !canWrite
-                ? "Requires editor access on this project"
+                ? noWrite
                 : !scheduleValid
                   ? "Fix the schedule first"
                   : !retentionValid
