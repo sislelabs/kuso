@@ -30,6 +30,15 @@ func always(cmd string) func(string, string) string {
 	return func(string, string) string { return cmd }
 }
 
+// roomHint is where an unschedulable pod's cause shows: the scheduler
+// counts requests, which kuso node list shows next to live use.
+func roomHint(project, service string) string {
+	if project == "" || service == "" {
+		return "kuso node list (Mem requested is what counts, not Mem in use)"
+	}
+	return fmt.Sprintf("kuso node list (Mem requested is what counts, not Mem in use), or ask for less: kuso service set %s %s --size <preset>", project, service)
+}
+
 var plainRules = []plainRule{
 	{regexp.MustCompile(`CrashLoopBackOff|Back-off restarting failed container`), "the app keeps crashing on start",
 		onService("kuso service crash %s %s")},
@@ -38,7 +47,7 @@ var plainRules = []plainRule{
 	{regexp.MustCompile(`ImagePullBackOff|ErrImagePull|InvalidImageName|manifest unknown`), "the server can't download the app's image",
 		onService("kuso build list %s %s")},
 	{regexp.MustCompile(`Unschedulable|\d+/\d+ nodes are available|Insufficient (cpu|memory)`), "no server has room to run it",
-		always("kuso usage")},
+		roomHint},
 	{regexp.MustCompile(`the object has been modified; please apply your changes to the latest version`), "it was changed by something else at the same moment; run the command again",
 		nil},
 	{regexp.MustCompile(`forbidden: User "system:serviceaccount:[^"]*"`), "the kuso server isn't allowed to do this on the cluster; an admin has to grant it (see kuso health)",
@@ -59,7 +68,7 @@ func plainError(msg, project, service string) string {
 		}
 		out := r.say + " (" + strings.TrimSpace(msg) + ")"
 		if r.next != nil {
-			if next := r.next(project, service); next != "" {
+			if next := r.next(project, service); next != "" && !strings.Contains(msg, next) {
 				out += "\n  next: " + next
 			}
 		}

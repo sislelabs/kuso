@@ -307,6 +307,10 @@ func rolloutFailure(project, svc, group, runtime string, status map[string]any, 
 	switch state {
 	case "rollout_failing", "crashlooping", "stuck":
 		look, back := failingRolloutHints(project, svc, group, runtime, runtime != "image" && hasPreviousBuild(project, svc, group))
+		// No container ran, so there is no crash to look at.
+		if asString(mapAt(status, "stuck")["reason"]) == "unschedulable" {
+			look = roomHint(project, svc+envFlag(group))
+		}
 		msg += "\n  look:      " + look
 		if back != "" {
 			msg += fmt.Sprintf("\n  roll back: %s, or kuso revision undo %s %s%s for a config change", back, project, svc, envFlag(group))

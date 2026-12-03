@@ -29,14 +29,18 @@ type NodeSummary struct {
 	Unreachable bool              `json:"unreachable,omitempty"`
 	CreatedAt   string            `json:"createdAt,omitempty"`
 
-	CPUCapacityMilli   int64 `json:"cpuCapacityMilli"`
-	CPUUsageMilli      int64 `json:"cpuUsageMilli"`
-	MemCapacityBytes   int64 `json:"memCapacityBytes"`
-	MemUsageBytes      int64 `json:"memUsageBytes"`
-	DiskCapacityBytes  int64 `json:"diskCapacityBytes"`
-	DiskAvailableBytes int64 `json:"diskAvailableBytes"`
-	Pods               int   `json:"pods"`
-	PodsCapacity       int   `json:"podsCapacity"`
+	CPUCapacityMilli int64 `json:"cpuCapacityMilli"`
+	CPUUsageMilli    int64 `json:"cpuUsageMilli"`
+	MemCapacityBytes int64 `json:"memCapacityBytes"`
+	MemUsageBytes    int64 `json:"memUsageBytes"`
+	// A pod is scheduled against what the node's pods request out of what
+	// it allows, not against what is in use.
+	MemAllocatableBytes int64 `json:"memAllocatableBytes"`
+	MemRequestedBytes   int64 `json:"memRequestedBytes"`
+	DiskCapacityBytes   int64 `json:"diskCapacityBytes"`
+	DiskAvailableBytes  int64 `json:"diskAvailableBytes"`
+	Pods                int   `json:"pods"`
+	PodsCapacity        int   `json:"podsCapacity"`
 
 	// Conditions are the kubelet's pressure conditions; a "True" one means
 	// the node evicts or refuses pods.

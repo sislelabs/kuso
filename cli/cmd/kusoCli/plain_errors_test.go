@@ -14,7 +14,7 @@ func TestPlainError(t *testing.T) {
 			[]string{"the app keeps crashing on start (", "CrashLoopBackOff)", "next: kuso service crash shop web"}},
 		{`Back-off pulling image: ImagePullBackOff`, "shop", "web --env staging",
 			[]string{"can't download the app's image", "next: kuso build list shop web --env staging"}},
-		{`0/3 nodes are available: 3 Insufficient memory`, "", "", []string{"no server has room", "next: kuso usage"}},
+		{`0/3 nodes are available: 3 Insufficient memory`, "", "", []string{"no server has room", "next: kuso node list"}},
 		{`Operation cannot be fulfilled on kusoservices "shop-web": the object has been modified; please apply your changes to the latest version and try again (409)`, "", "",
 			[]string{"run the command again"}},
 		{`Get "https://k/api": context deadline exceeded`, "", "", []string{"didn't answer in time", "next: kuso doctor"}},
