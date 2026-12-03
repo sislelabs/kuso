@@ -466,14 +466,40 @@ growth. Flat or shrinking use shows no date. kuso alerts a week ahead.`,
 			}
 			t.Append([]string{what, fillText(v.CapacityResult), forecastText(v.CapacityResult, v.Text)})
 		}
+		requested := map[string]kusoApi.NodeSummary{}
+		if len(c.Nodes) > 0 {
+			requested = nodesByName()
+		}
 		for _, n := range c.Nodes {
 			t.Append([]string{"server " + n.Node + " disk", fillText(n.Disk), forecastText(n.Disk, "")})
 			t.Append([]string{"server " + n.Node + " memory", fillText(n.Memory), forecastText(n.Memory, "")})
+			if s, ok := requested[n.Node]; ok && s.MemAllocatableBytes > 0 {
+				left := max(s.MemAllocatableBytes-s.MemRequestedBytes, 0)
+				t.Append([]string{"server " + n.Node + " memory requested", memRequestedText(s),
+					"new pods can request " + humanBytes(left)})
+			}
 		}
 		t.Render()
 		fmt.Println(c.Note)
 		return nil
 	},
+}
+
+// nodesByName is the node list keyed by name; empty when it can't be read.
+func nodesByName() map[string]kusoApi.NodeSummary {
+	out := map[string]kusoApi.NodeSummary{}
+	resp, err := api.ListNodes()
+	if checkRespErr(resp, err) != nil {
+		return out
+	}
+	var nodes []kusoApi.NodeSummary
+	if json.Unmarshal(resp.Body(), &nodes) != nil {
+		return out
+	}
+	for _, n := range nodes {
+		out[n.Name] = n
+	}
+	return out
 }
 
 func fillText(r kusoApi.CapacityResult) string {

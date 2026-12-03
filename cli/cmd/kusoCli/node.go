@@ -264,7 +264,7 @@ var nodeListCmd = &cobra.Command{
 			return nil
 		}
 		tw := tablewriter.NewWriter(os.Stdout)
-		tw.SetHeader([]string{"Name", "Status", "Roles", "Region", "CPU", "Mem", "Pods", "Labels"})
+		tw.SetHeader([]string{"Name", "Status", "Roles", "Region", "CPU", "Mem", "Mem requested", "Pods", "Labels"})
 		for _, n := range nodes {
 			tw.Append([]string{
 				n.Name,
@@ -273,6 +273,7 @@ var nodeListCmd = &cobra.Command{
 				dashIfEmpty(n.Region),
 				fmt.Sprintf("%s / %s", formatMilliCPU(n.CPUUsageMilli), formatMilliCPU(n.CPUCapacityMilli)),
 				fmt.Sprintf("%s / %s", humanBytes(n.MemUsageBytes), humanBytes(n.MemCapacityBytes)),
+				memRequestedText(n),
 				fmt.Sprintf("%d/%d", n.Pods, n.PodsCapacity),
 				formatLabels(n.KusoLabels),
 			})
@@ -941,6 +942,17 @@ func formatMilliCPU(m int64) string {
 		return "0"
 	}
 	return fmt.Sprintf("%.1f", float64(m)/1000)
+}
+
+// memRequestedText is the node's requested memory out of what pods may
+// ask for: a pending "insufficient memory" pod is judged on this, however
+// little is in use. "—" when the server doesn't report it.
+func memRequestedText(n kusoApi.NodeSummary) string {
+	if n.MemAllocatableBytes <= 0 {
+		return "—"
+	}
+	return fmt.Sprintf("%s / %s (%d%%)", humanBytes(n.MemRequestedBytes), humanBytes(n.MemAllocatableBytes),
+		n.MemRequestedBytes*100/n.MemAllocatableBytes)
 }
 
 // humanBytes renders a byte count with a binary (Ki/Mi/Gi) suffix —
