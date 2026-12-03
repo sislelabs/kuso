@@ -16,6 +16,8 @@ import { formatCommand } from "@/lib/command";
 import { toastError } from "@/lib/errors";
 import { claimEscape, escapeHandledAbove } from "@/lib/escape-layer";
 import { useCanOnProject, Perms } from "@/features/auth";
+import { useCanChangeService } from "@/features/services";
+import { ProductionGateNote } from "@/components/shared/ProductionGateNote";
 import { useModalFocus } from "@/lib/use-modal-focus";
 import { cn, serviceShortName } from "@/lib/utils";
 import { CommandPreview } from "@/components/shared/CommandPreview";
@@ -151,6 +153,8 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
     ? !cron.spec.service || (cron.spec.kind ?? "service") !== "service"
     : false;
   const tail = cron ? shortName(project, cron.metadata.name) : "";
+  // A project cron is production's; a service's is in its service's environment.
+  const canWrite = useCanChangeService(project, isProjectScoped ? "" : serviceShortName(project, cron?.spec.service ?? ""));
 
   const save = useMutation({
     mutationFn: async () => {
@@ -338,6 +342,9 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
 
             <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
               <CronRuns project={project} path={cronPath(project, cron)} canRun={canRun} />
+              {!canWrite && <ProductionGateNote project={project} />}
+
+              <fieldset disabled={!canWrite} className="min-w-0 space-y-4">
 
               <div>
                 <label htmlFor="cron-edit-label" className="text-xs font-medium text-[var(--text-tertiary)]">
@@ -588,6 +595,7 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
               {isProjectScoped && (
                 <CronOnFailureFields value={onFailure} onChange={setOnFailure} project={project} />
               )}
+              </fieldset>
             </div>
 
             <footer className="flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] px-4 py-3">
@@ -596,7 +604,7 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
                 size="sm"
                 type="button"
                 onClick={() => setConfirmDelete(true)}
-                disabled={save.isPending || del.isPending}
+                disabled={!canWrite || save.isPending || del.isPending}
                 className="text-[var(--error)] hover:text-[var(--error)]"
               >
                 <Trash2 className="h-3.5 w-3.5" />
@@ -614,7 +622,7 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
                 <Button
                   size="sm"
                   onClick={() => save.mutate()}
-                  disabled={save.isPending || del.isPending}
+                  disabled={!canWrite || save.isPending || del.isPending}
                 >
                   <Save className="h-3 w-3" />
                   {save.isPending ? "Saving…" : "Save"}
