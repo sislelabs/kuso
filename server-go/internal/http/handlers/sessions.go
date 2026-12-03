@@ -196,7 +196,11 @@ type undoSkip struct {
 func (h *SessionsHandler) run(ctx context.Context, r *http.Request, session string, rows []audit.Entry, dryRun bool) *undoReport {
 	rep := &undoReport{Session: session, DryRun: dryRun, Steps: []undoStep{}, NotUndone: []undoSkip{}}
 	for _, e := range rows {
-		if why := notUndoable(e.Action); why != "" {
+		why := createdHint(e)
+		if why == "" {
+			why = notUndoable(e.Action)
+		}
+		if why != "" {
 			rep.NotUndone = append(rep.NotUndone, undoSkip{At: e.Timestamp, Action: e.Action, Project: e.Pipeline, Service: e.App, Message: e.Message, Reason: why})
 		}
 	}
@@ -318,6 +322,8 @@ func planUndo(revs []db.Revision) []undoStep {
 			if _, _, undo, _ := projects.RevisionUndoRef(first.Snapshot); undo == "" {
 				st.Status, st.Reason = "refused", noEarlierValue
 			}
+		} else if why := createdRevision(rv); why != "" {
+			st.Status, st.Reason = "refused", why
 		} else if _, ok := projects.UndoSnapshot(rv.Snapshot); rv.Kind != "service" || !ok {
 			st.Status, st.Reason = "refused", noEarlierValue
 		}
@@ -383,6 +389,40 @@ func (h *SessionsHandler) revert(from *http.Request, st undoStep) (int, string) 
 		return rec.status, msg
 	}
 	return rec.status, "the revert answered HTTP " + strconv.Itoa(rec.status)
+}
+
+const keepsCreated = "undo doesn't remove what the session created; "
+
+// createdHint says how to remove what an audited create made, "" for
+// another change. Services and crons are named by their create revision
+// (createdRevision) instead.
+func createdHint(e audit.Entry) string {
+	p := e.Pipeline
+	switch e.Action {
+	case "project.create":
+		return keepsCreated + "delete it with 'kuso project delete " + p + "' (it goes to the recycle bin)"
+	case "addon.create":
+		return keepsCreated + "delete it with 'kuso project addon delete " + p + " " + e.App + "' (its data is kept unless --purge-data)"
+	case "environment.create":
+		return keepsCreated + "delete it with 'kuso environment delete " + p + " " + p + "-" + e.App + "-" + e.Phase + "'"
+	case "envgroup.create":
+		return keepsCreated + "delete it with 'kuso environment delete " + p + " " + e.Phase + "'"
+	case "project.apply":
+		return "a kuso.yaml apply (kuso apply, kuso launch): " + keepsCreated + "delete what it added with 'kuso service delete', 'kuso project addon delete' and 'kuso cron delete', or all of it with 'kuso project delete " + p + "' if the session created the project"
+	}
+	return ""
+}
+
+// createdRevision says how to remove a service or cron the revision
+// created, "" for another revision.
+func createdRevision(rv db.Revision) string {
+	switch {
+	case rv.Kind == "service" && rv.Summary == "create":
+		return keepsCreated + "delete it with 'kuso service delete " + rv.Project + " " + rv.Name + "' (it goes to the recycle bin)"
+	case rv.Kind == "cron" && strings.HasPrefix(rv.Summary, "cron create"):
+		return keepsCreated + "delete it with 'kuso cron delete " + rv.Project + " <service> <name>', or 'kuso cron delete-project " + rv.Project + " <name>' for a project cron ('kuso cron list " + rv.Project + "' shows " + rv.Name + ")"
+	}
+	return ""
 }
 
 // notUndoable says why an audited change can't be taken back by a

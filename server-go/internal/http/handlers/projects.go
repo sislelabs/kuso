@@ -764,6 +764,12 @@ func (h *ProjectsHandler) Create(w http.ResponseWriter, r *http.Request) {
 			h.DB.EvictUserTenancy(claims.UserID)
 		}
 	}
+	if h.Audit != nil {
+		h.Audit.Log(ctx, audit.Entry{
+			User: auditUser(ctx), Severity: "info", Action: "project.create", Pipeline: out.Name,
+			Resource: "project/" + out.Name, Message: "created project " + out.Name,
+		})
+	}
 	// The creator is normally project-admin (self-grant above) so this
 	// is a no-op for them; it matters when the self-grant failed.
 	redactProjectRepoIfNeeded(ctx, h.DB, out)

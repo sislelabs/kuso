@@ -38,6 +38,33 @@ func TestPlanUndoCollapsesVariableChanges(t *testing.T) {
 	}
 }
 
+// Undo leaves what a session created; the plan must name each one with the
+// command that deletes it, the project and the addon included.
+func TestSessionUndoNamesWhatItCreated(t *testing.T) {
+	steps := planUndo([]db.Revision{
+		{ID: "c", Project: "p", Kind: "cron", Name: "web-nightly", Summary: "cron create (0 3 * * *)", Snapshot: []byte(`{"informational":true}`)},
+		{ID: "s", Project: "p", Kind: "service", Name: "web", Summary: "create", Snapshot: []byte(`{}`)},
+	})
+	if len(steps) != 2 || !strings.Contains(steps[0].Reason, "kuso cron delete p <service> <name>") ||
+		!strings.Contains(steps[0].Reason, "shows web-nightly") || !strings.Contains(steps[1].Reason, "kuso service delete p web") {
+		t.Fatalf("steps = %+v", steps)
+	}
+	for _, c := range []struct {
+		e    audit.Entry
+		want string
+	}{
+		{audit.Entry{Action: "project.create", Pipeline: "p"}, "kuso project delete p"},
+		{audit.Entry{Action: "addon.create", Pipeline: "p", App: "db"}, "kuso project addon delete p db"},
+		{audit.Entry{Action: "environment.create", Pipeline: "p", App: "web", Phase: "qa"}, "kuso environment delete p p-web-qa"},
+		{audit.Entry{Action: "envgroup.create", Pipeline: "p", Phase: "staging"}, "kuso environment delete p staging"},
+		{audit.Entry{Action: "project.apply", Pipeline: "p"}, "kuso project delete p"},
+	} {
+		if got := createdHint(c.e); !strings.Contains(got, c.want) {
+			t.Errorf("%s: %q", c.e.Action, got)
+		}
+	}
+}
+
 func TestNotUndoable(t *testing.T) {
 	for action, undoable := range map[string]bool{
 		"service.applyChanges": true, "service.setEnv": true, "mcp.tool": true, "addon.sql_query": true,
@@ -77,6 +104,7 @@ func TestSessionUndo(t *testing.T) {
 	au := &audit.Service{DB: d, Enabled: true}
 	au.Log(agentCtx, audit.Entry{User: "a", Action: "service.setEnv", Pipeline: project, App: "web", Message: "set A"})
 	au.Log(agentCtx, audit.Entry{User: "a", Action: "addon.delete", Pipeline: project, Message: "deleted db"})
+	au.Log(agentCtx, audit.Entry{User: "a", Action: "addon.create", Pipeline: project, App: "cache", Message: "created cache"})
 
 	claims := &auth.Claims{UserID: "a", Username: "admin", Permissions: []string{string(auth.PermSettingsAdmin)}}
 	inner := 0
@@ -130,7 +158,8 @@ func TestSessionUndo(t *testing.T) {
 	if inner != 0 {
 		t.Fatalf("showing a session sent %d revert requests", inner)
 	}
-	if !strings.Contains(rep.Steps[0].Reason, "afterwards") || len(rep.NotUndone) != 1 || rep.NotUndone[0].Action != "addon.delete" {
+	if !strings.Contains(rep.Steps[0].Reason, "afterwards") || len(rep.NotUndone) != 2 || rep.NotUndone[0].Action != "addon.delete" ||
+		!strings.Contains(rep.NotUndone[1].Reason, "kuso project addon delete "+project+" cache") {
 		t.Fatalf("report: %+v", rep)
 	}
 	code, rep = call(http.MethodPost, "/api/sessions/"+session+"/undo")
