@@ -3,6 +3,7 @@ package kusoCli
 import (
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -183,5 +184,24 @@ func TestAgentTokenRenewsPastHalfLife(t *testing.T) {
 		if c.renew && p.find(t, "POST", "/api/tokens/self/renew").Auth != "Bearer "+c.token {
 			t.Errorf("%s: renew must authenticate with the agent's own token", c.name)
 		}
+	}
+}
+
+// An expired agent token can't renew; the agent is told the command that
+// mints a new one rather than to log in.
+func TestRenewAgentExpiredSaysSetupAgain(t *testing.T) {
+	now := time.Now()
+	payload, _ := json.Marshal(map[string]int64{"iat": now.Add(-48 * time.Hour).Unix(), "exp": now.Add(-time.Hour).Unix()})
+	rec := &agentRecord{Name: "claude-code-shop", Client: "claude-code", Project: "shop",
+		Token: "x." + base64.RawURLEncoding.EncodeToString(payload) + ".y"}
+	orig := os.Stderr
+	r, w, _ := os.Pipe()
+	os.Stderr = w
+	renewAgent(rec)
+	_ = w.Close()
+	os.Stderr = orig
+	b, _ := io.ReadAll(r)
+	if want := "kuso setup agent --project shop --client claude-code"; !strings.Contains(string(b), want) {
+		t.Errorf("stderr %q lacks %q", b, want)
 	}
 }

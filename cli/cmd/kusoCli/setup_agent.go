@@ -339,6 +339,10 @@ func saveAgent(r agentRecord) error {
 // so on stderr: stdout may be an MCP stream or a header helper's answer.
 func renewAgent(rec *agentRecord) {
 	iat, exp, ok := jwtTimes(rec.Token)
+	if ok && !time.Now().Before(exp) {
+		fmt.Fprintf(os.Stderr, "kuso: agent %s's token expired at %s; mint a new one with: %s\n", rec.Name, exp.UTC().Format(time.RFC3339), setupAgentAgain(*rec))
+		return
+	}
 	if !ok || !renewDue(iat, exp, time.Now()) {
 		return
 	}
@@ -348,6 +352,11 @@ func renewAgent(rec *agentRecord) {
 		return
 	}
 	*rec = next
+}
+
+// setupAgentAgain is the command that mints rec's agent a new token.
+func setupAgentAgain(rec agentRecord) string {
+	return "kuso setup agent --project " + rec.Project + " --client " + rec.Client
 }
 
 // renewDue: past half its lifetime, at least a day old (the server renews a
@@ -740,7 +749,7 @@ func init() {
 	f.StringVar(&setupProject, "project", "", "the project the agent works on (default: the one kuso.yml names)")
 	f.StringSliceVar(&setupEnv, "env", nil, "environments it may change: non-production (default), or names like staging (repeatable)")
 	f.StringVar(&setupAccess, "access", "full", "what it may do there: read, deploy (build, restart, roll back) or full (also variables and secrets)")
-	f.StringVar(&setupTTL, "ttl", "30d", "how long the token lives unused (it renews while used): 30d, 12h, 2027-01-01")
+	f.StringVar(&setupTTL, "ttl", "30d", "how long the token lives unused (it renews while used, once it is a day old): 30d, 7d, 2027-01-01")
 	f.StringVar(&setupClient, "client", "", "claude-code, cursor or codex (default: detected from the repo, else claude-code)")
 	f.StringVar(&setupTransport, "transport", "stdio", "stdio (runs kuso mcp) or http (the instance's hosted /mcp)")
 	f.StringVar(&setupDir, "dir", ".", "the repo to set up")
