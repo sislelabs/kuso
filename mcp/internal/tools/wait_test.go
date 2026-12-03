@@ -105,6 +105,22 @@ func TestUndo(t *testing.T) {
 	}
 }
 
+// Undoing an undo puts the bad change back; preview and result say so.
+func TestUndoOfAnUndoSaysItReapplies(t *testing.T) {
+	sess, reqs := fullSession(t, false, reply(`[{"id":"bad","createdAt":"2026-11-30T19:31:47Z","snapshot":{"patch":{"command":["sh","-c","exit 1"]},"before":{"command":[]}}},
+	 {"id":"fix","createdAt":"2026-11-30T19:32:03Z","snapshot":{"patch":{"command":[]},"before":{"command":["sh","-c","exit 1"]},"revertOf":"bad"}}]`))
+	args := map[string]any{"project": "shop", "service": "api", "confirm": false}
+	text, isErr, _ := callText(t, sess, "undo", args)
+	if !isErr || !strings.Contains(text, "RE-APPLY command from 2026-11-30T19:31:47Z, which was undone at 2026-11-30T19:32:03Z") {
+		t.Errorf("preview: %v %s", isErr, text)
+	}
+	args["confirm"] = true
+	text, isErr, _ = callText(t, sess, "undo", args)
+	if last := reqs()[len(reqs())-1]; isErr || last.Path != "/api/projects/shop/revisions/fix/revert?mode=undo" || !strings.Contains(text, "re-applied command from 2026-11-30T19:31:47Z") {
+		t.Errorf("undo: %s\n%s", last.Path, text)
+	}
+}
+
 func TestUndoOneEnv(t *testing.T) {
 	sess, reqs := fullSession(t, false, reply(`[{"id":"img","createdAt":"2026-11-30T12:00:00Z","snapshot":{"op":"environment.image"}},
 	 {"id":"vars","createdAt":"2026-11-30T11:00:00Z","summary":"env staging: env set MCPVAR","undoable":true,"snapshot":{"op":"environment.overrides","undo":"u1"}}]`))

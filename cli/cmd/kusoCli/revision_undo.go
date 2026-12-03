@@ -122,6 +122,32 @@ type undoPlan struct {
 	target       *revisionRow
 	defaultPatch *kusoApi.PatchServiceRequest
 	defaultLabel string
+	// reapplies: change was itself a revert or undo, so undoing it puts
+	// back what it took back. Names that change ("revision <id>" when it
+	// is no longer listed).
+	reapplies string
+}
+
+func revertedChange(change revisionRow, revs []revisionRow) string {
+	of := change.snapshot().RevertOf
+	if of == "" {
+		return ""
+	}
+	for _, r := range revs {
+		if r.ID != of {
+			continue
+		}
+		if keys := revisionChangedKeys(r); keys != nil {
+			return fmt.Sprintf("the %s change from %s ago", strings.Join(keys, ", "), relativeAge(r.CreatedAt))
+		}
+		if r.Summary != "" {
+			return fmt.Sprintf("the change from %s ago (%s)", relativeAge(r.CreatedAt), r.Summary)
+		}
+	}
+	if len(of) > 8 {
+		of = of[:8]
+	}
+	return "revision " + of
 }
 
 func planUndo(revs []revisionRow) (*undoPlan, error) {
@@ -187,6 +213,13 @@ func planEnvUndo(revs []revisionRow, env string) (*undoPlan, error) {
 // describe reads after "undo" / "undid": "the healthcheck change from 2m
 // ago by re-applying revision <id> (17h ago)".
 func (p *undoPlan) describe() string {
+	if p.reapplies == "" {
+		return p.describeChange()
+	}
+	return p.describeChange() + " (it was itself an undo of " + p.reapplies + ", so this RE-APPLIES that change)"
+}
+
+func (p *undoPlan) describeChange() string {
 	if p.undoVars {
 		what := p.change.Summary
 		if what == "" {
@@ -255,6 +288,7 @@ alone ('kuso env set --env', 'kuso secret set --env'); only it rolls.
 		if err != nil {
 			return err
 		}
+		plan.reapplies = revertedChange(plan.change, revs)
 		if revisionUndoDryRun {
 			fmt.Printf("would undo %s\n", plan.describe())
 			if !plan.undoVars {
