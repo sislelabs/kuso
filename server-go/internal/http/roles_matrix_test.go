@@ -132,9 +132,20 @@ func TestProjectRouteMinimumRoles(t *testing.T) {
 		"build": "b-prod", "run": "r-prod", "name": "FOO", "volume": "data", "sandbox": "s-prod"}
 	other := map[string]string{"project": "alpha", "service": "web-staging", "env": "staging", "addon": "db-qa",
 		"build": "b-staging", "run": "r-qa", "name": "FOO", "volume": "data", "sandbox": "s-qa"}
-	fresh := func() {
+	// A cron route finds the cron {name} names, of the environment the
+	// vars are about.
+	fresh := func(vars map[string]string, rt route) {
 		g = newEnvScopeRigDB(t, d)
 		g.iss.SetProductionPolicy(func(context.Context) (bool, error) { return open, nil })
+		if !strings.Contains(rt.pattern, "/crons/{name}") {
+			return
+		}
+		env := "staging"
+		if vars["env"] == "production" {
+			env = "production"
+		}
+		seedCron(t, g, "alpha-"+vars["service"]+"-"+vars["name"], "alpha-"+vars["service"], env, "cron-secrets")
+		seedCron(t, g, "alpha-"+vars["name"], "", env, "cron-secrets")
 	}
 	on := func(who string, rt route, vars map[string]string) *httptest.ResponseRecorder {
 		v := maps.Clone(vars)
@@ -184,7 +195,7 @@ func TestProjectRouteMinimumRoles(t *testing.T) {
 	}{{"editor_production_routes.txt", production}, {"editor_other_routes.txt", other}} {
 		want := lines(tc.file)
 		for _, rt := range routes {
-			fresh()
+			fresh(tc.vars, rt)
 			w := on("editor", rt, tc.vars)
 			got := w.Code != http.StatusForbidden
 			if want := slices.Contains(want, rt.String()); got != want {
@@ -202,7 +213,7 @@ func TestProjectRouteMinimumRoles(t *testing.T) {
 		}
 	}
 	open = true
-	fresh()
+	fresh(production, route{})
 	want := lines("editor_routes.txt")
 	var got []string
 	for _, rt := range routes {
