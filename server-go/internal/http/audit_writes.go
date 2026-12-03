@@ -37,6 +37,9 @@ func auditWrites(a *audit.Service) func(http.Handler) http.Handler {
 			if q := oaDryRun[r.Method+" "+pattern]; q != "" && strings.Contains("&"+r.URL.RawQuery+"&", "&"+q+"&") {
 				return // a preview changed nothing
 			}
+			if probes[r.Method+" "+pattern] {
+				return
+			}
 			a.Log(ctx, audit.Entry{
 				User:     user,
 				Severity: "info",
@@ -49,6 +52,12 @@ func auditWrites(a *audit.Service) func(http.Handler) http.Handler {
 			})
 		})
 	}
+}
+
+// probes are POSTs that only look: the Settings tab sends one to find a
+// health path just by being opened, which buried real changes in the trail.
+var probes = map[string]bool{
+	"POST /api/projects/{project}/services/{service}/healthcheck/test": true,
 }
 
 // personal: what a caller keeps for themselves (a WebSocket ticket, their

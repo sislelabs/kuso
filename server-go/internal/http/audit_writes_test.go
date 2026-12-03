@@ -2,9 +2,14 @@ package http
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/go-chi/chi/v5"
+
+	"kuso/server/internal/audit"
 )
 
 // Every change a signed-in caller makes leaves an audit row, whether or not
@@ -44,8 +49,8 @@ func TestEveryChangeIsAudited(t *testing.T) {
 			continue
 		}
 		succeeded++
-		if count() == before {
-			t.Errorf("%s %s answered %d and wrote no audit row", rt.method, rt.pattern, w.Code)
+		if wrote := count() != before; wrote == probes[rt.method+" "+rt.pattern] {
+			t.Errorf("%s %s answered %d: wrote an audit row %v, want %v", rt.method, rt.pattern, w.Code, wrote, !wrote)
 		}
 	}
 	if succeeded < 20 {
@@ -97,6 +102,34 @@ func TestEnvScopedVarIsAudited(t *testing.T) {
 		}
 		if !strings.Contains(msg, "API_KEY") || strings.Contains(msg, `"x"`) {
 			t.Errorf("%s: message %q", c.method, msg)
+		}
+	}
+}
+
+// UX-L: opening a service's Settings probes its health paths; each probe
+// wrote a row that read like a change, by someone who only looked.
+func TestHealthProbeLeavesNoAuditRow(t *testing.T) {
+	_, d := personRig(t)
+	r := chi.NewRouter()
+	r.Use(auditWrites(&audit.Service{DB: d, Enabled: true}))
+	ok := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }
+	r.Post("/api/projects/{project}/services/{service}/healthcheck/test", ok)
+	r.Post("/api/projects/{project}/services/{service}/restart", ok)
+	rows := func() int {
+		var n int
+		if err := d.QueryRowContext(t.Context(), `SELECT count(*) FROM "Audit"`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	for path, want := range map[string]int{
+		"/api/projects/alpha/services/web/healthcheck/test": 0,
+		"/api/projects/alpha/services/web/restart":          1,
+	} {
+		before := rows()
+		r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, path, nil))
+		if got := rows() - before; got != want {
+			t.Errorf("POST %s wrote %d audit rows, want %d", path, got, want)
 		}
 	}
 }
