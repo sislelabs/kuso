@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"kuso/server/internal/auth"
+	"kuso/server/internal/db"
 )
 
 // revocationStore is the slice of the DB the revocation checker needs.
@@ -15,6 +16,28 @@ import (
 type revocationStore interface {
 	IsTokenRevoked(ctx context.Context, jti string) (bool, error)
 	UserTokenWatermark(ctx context.Context, userID string) (time.Time, error)
+}
+
+// failFastRevocationStore skips the probes while the database watch has
+// Postgres down: each one would otherwise wait out the connect timeout, and
+// the checker falls back to its stale cache on the error all the same.
+type failFastRevocationStore struct {
+	revocationStore
+	down func() bool
+}
+
+func (s failFastRevocationStore) IsTokenRevoked(ctx context.Context, jti string) (bool, error) {
+	if s.down() {
+		return false, db.ErrUnavailable
+	}
+	return s.revocationStore.IsTokenRevoked(ctx, jti)
+}
+
+func (s failFastRevocationStore) UserTokenWatermark(ctx context.Context, userID string) (time.Time, error) {
+	if s.down() {
+		return time.Time{}, db.ErrUnavailable
+	}
+	return s.revocationStore.UserTokenWatermark(ctx, userID)
 }
 
 // revocationFreshTTL is the happy-path read-through window. Within it a

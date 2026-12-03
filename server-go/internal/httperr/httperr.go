@@ -65,6 +65,14 @@ func WriteDBUnavailable(w http.ResponseWriter) {
 	WriteExtra(w, http.StatusServiceUnavailable, "control-plane database unavailable: kuso can't reach its Postgres, so this request can't be served; pages read from the cluster still work", DBUnavailableCode, nil)
 }
 
+// WriteDBUnavailableNoAccessCopy is the 503 for a request whose access
+// check needs the database and has no recent copy to fall back on, where
+// "pages read from the cluster still work" would not be true for this user.
+func WriteDBUnavailableNoAccessCopy(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "10")
+	WriteExtra(w, http.StatusServiceUnavailable, "control-plane database unavailable: kuso can't reach its Postgres to check your access and has no recent copy of it; try again once the database is back", DBUnavailableCode, nil)
+}
+
 // Code derives the machine `code` from the HTTP status. Deliberately
 // coarse; call sites that need a finer code pass it to WriteExtra.
 func Code(status int) string {

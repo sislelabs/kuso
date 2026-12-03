@@ -117,3 +117,20 @@ func TestRevocationCache_EvictsExpiredEntries(t *testing.T) {
 		t.Error("fresh entry missing")
 	}
 }
+
+func TestRevocation_KnownOutageSkipsProbes(t *testing.T) {
+	inner := &fakeRevStore{}
+	down := false
+	check := makeRevocationChecker(failFastRevocationStore{inner, func() bool { return down }})
+	iat := time.Now().Add(-time.Hour)
+	if check(context.Background(), "jti-1", "user-1", iat) {
+		t.Fatal("warm-up call reported revoked")
+	}
+	down = true
+	if check(context.Background(), "jti-2", "user-2", iat) != true {
+		t.Fatal("uncached token during a known outage must fail closed")
+	}
+	if inner.jtiHits != 1 || inner.wmHits != 1 {
+		t.Fatalf("probes ran during a known outage: jti=%d wm=%d", inner.jtiHits, inner.wmHits)
+	}
+}

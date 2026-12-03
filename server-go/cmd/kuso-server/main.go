@@ -216,7 +216,7 @@ func main() {
 	// 30s is a deliberate compromise: short enough that a revoked
 	// token can't outlive Postgres being down by more than 30s, long
 	// enough that a flaky pool burst doesn't 401 every active session.
-	issuer.SetRevocationChecker(makeRevocationChecker(database))
+	issuer.SetRevocationChecker(makeRevocationChecker(failFastRevocationStore{database, serverstate.DBUnavailable}))
 	// WebSocket tickets are single-use across replicas, not per process.
 	issuer.SetTicketConsumer(database.ConsumeWSTicket)
 
@@ -237,7 +237,12 @@ func main() {
 	})
 
 	issuer.SetTenancyResolver(database.ListUserTenancyCached)
-	issuer.SetProductionPolicy(database.EditorsMayEditProduction)
+	issuer.SetProductionPolicy(func(ctx context.Context) (bool, error) {
+		if serverstate.DBUnavailable() {
+			return false, db.ErrUnavailable
+		}
+		return database.EditorsMayEditProduction(ctx)
+	})
 
 	// "Last seen": sessions and CLI tokens outlive the login handlers,
 	// so bump User.lastLogin from authenticated traffic too — at most
