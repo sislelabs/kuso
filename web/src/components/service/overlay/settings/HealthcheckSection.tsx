@@ -7,7 +7,9 @@ import { Section, Field, FieldGrid, SwitchField, WithSuffix, Callout, Code, mono
 import { HC_DEFAULTS, secondsUntilRestart } from "./healthcheckPatch";
 import { HealthcheckTestButton, HealthcheckTestResultView, useHealthcheckTestRunner } from "./HealthcheckTest";
 import { Button } from "@/components/ui/button";
-import { useDetectedHealthPath } from "./healthDetect";
+import { HEALTH_CANDIDATES, useDetectedHealthPath } from "./healthDetect";
+
+const healthCandidateList = HEALTH_CANDIDATES.join(", ");
 
 // HealthcheckSection edits spec.healthcheck. Off = the chart's default TCP
 // readiness check (the port accepts connections) with no liveness probe.
@@ -24,7 +26,7 @@ export function HealthcheckSection({
   const tester = useHealthcheckTestRunner({ project, service, env, path: state.hcPath, port: state.hcPort || state.port });
   const set = (patch: Partial<typeof state>) => setState((s) => ({ ...s, ...patch }));
   const restartAfter = secondsUntilRestart(state);
-  const detected = useDetectedHealthPath({ project, service, env, enabled: !on });
+  const detected = useDetectedHealthPath({ project, service, env });
   const suggestion = !on ? detected.data : null;
   const num = (id: string, value: string, key: "hcDelay" | "hcPeriod" | "hcTimeout" | "hcThreshold", placeholder: number, suffix: string) => (
     <WithSuffix suffix={suffix}>
@@ -68,6 +70,23 @@ export function HealthcheckSection({
         on={on}
         onChange={(v) => set({ hcEnabled: v, ...(v && !state.hcPath.trim() ? { hcPath: suggestion ?? "/health" } : {}) })}
       />
+      {!on && !suggestion && detected.canProbe && (
+        <div className="flex flex-wrap items-center gap-3 text-xs leading-relaxed text-[var(--text-secondary)]">
+          <span className="min-w-0 flex-1 basis-60">
+            {detected.isFetched && !detected.isFetching ? (
+              <>None of {healthCandidateList} answered with a 2xx.</>
+            ) : (
+              <>
+                kuso can try {healthCandidateList} on a running instance. A path your app doesn&apos;t have shows in its
+                logs as a 404.
+              </>
+            )}
+          </span>
+          <Button size="sm" variant="secondary" onClick={detected.detect} disabled={detected.isFetching}>
+            {detected.isFetching ? "Looking…" : "Look for a health path"}
+          </Button>
+        </div>
+      )}
       {suggestion && (
         <Callout>
           <div className="flex flex-wrap items-center gap-3">
