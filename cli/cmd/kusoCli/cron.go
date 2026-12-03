@@ -207,7 +207,15 @@ var cronDeleteCmd = &cobra.Command{
 		"Its schedule stops immediately and the cron spec is not recoverable\n" +
 		"from kuso — re-add it from your own records. To pause it instead,\n" +
 		"suspend it with 'kuso cron edit-service ... --suspend'.",
-	Args: cobra.ExactArgs(3),
+	Args: func(cmd *cobra.Command, args []string) error {
+		if len(args) == 2 {
+			return fmt.Errorf("a service's cron takes <project> <service> <name>; for a project cron run 'kuso cron delete-project %s %s'", args[0], args[1])
+		}
+		if err := cobra.ExactArgs(3)(cmd, args); err != nil {
+			return err
+		}
+		return nonEmptyArgs(cmd, args)
+	},
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
