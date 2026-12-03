@@ -126,7 +126,7 @@ func newEnvScopeRigWith(t *testing.T, d *db.DB, with func(*Deps)) *envScopeRig {
 	}
 	seed(kube.GVRProjects, "KusoProject", "alpha", nil, nil, &kube.KusoProject{Spec: kube.KusoProjectSpec{
 		DefaultRepo: &kube.KusoRepoRef{URL: "https://github.com/acme/a", DefaultBranch: "main"}}})
-	svcVars := map[string][]kube.KusoEnvVar{"web": {{Name: "INHERITED", Value: "prod-literal"}}}
+	svcVars := map[string][]kube.KusoEnvVar{"web": {{Name: "INHERITED", Value: "prod-literal"}}, "web-staging": {{Name: "APP_MODE", Value: "staging-copy"}}}
 	svc := func(short, env, from string) {
 		l := map[string]string{kube.LabelProject: "alpha"}
 		if env != "" {
@@ -143,7 +143,8 @@ func newEnvScopeRigWith(t *testing.T, d *db.DB, with func(*Deps)) *envScopeRig {
 		"alpha-worker-qa": "alpha-db-dev-conn", "alpha-web-staging-production": "alpha-db-lit-conn",
 	}
 	vars := map[string][]kube.KusoEnvVar{
-		"alpha-api-production": {{Name: "LEGACY_DSN", Value: "postgres://u:p@alpha-db-lit:5432/d"}},
+		"alpha-api-production":         {{Name: "LEGACY_DSN", Value: "postgres://u:p@alpha-db-lit:5432/d"}},
+		"alpha-web-staging-production": {{Name: "APP_MODE", Value: "staging-copy"}, {Name: "FEATURE_X", Value: "on"}},
 		"alpha-web-qa": {
 			{Name: "INHERITED", Value: "prod-literal"}, {Name: "OWN", Value: "qa-literal"},
 			{Name: "MIXED", Value: "x-$(INHERITED)"},

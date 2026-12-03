@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	chimw "github.com/go-chi/chi/v5/middleware"
 
 	"kuso/server/internal/actor"
 	"kuso/server/internal/audit"
@@ -34,6 +35,33 @@ func TestPlanUndoCollapsesVariableChanges(t *testing.T) {
 	}
 	if strings.Join(got, " ") != "v1/planned/2 cfg/planned/1 info/refused/1" {
 		t.Fatalf("steps = %v", got)
+	}
+}
+
+// Undo leaves what a session created; the plan must name each one with the
+// command that deletes it, the project and the addon included.
+func TestSessionUndoNamesWhatItCreated(t *testing.T) {
+	steps := planUndo([]db.Revision{
+		{ID: "c", Project: "p", Kind: "cron", Name: "web-nightly", Summary: "cron create (0 3 * * *)", Snapshot: []byte(`{"informational":true}`)},
+		{ID: "s", Project: "p", Kind: "service", Name: "web", Summary: "create", Snapshot: []byte(`{}`)},
+	})
+	if len(steps) != 2 || !strings.Contains(steps[0].Reason, "kuso cron delete p <service> <name>") ||
+		!strings.Contains(steps[0].Reason, "shows web-nightly") || !strings.Contains(steps[1].Reason, "kuso service delete p web") {
+		t.Fatalf("steps = %+v", steps)
+	}
+	for _, c := range []struct {
+		e    audit.Entry
+		want string
+	}{
+		{audit.Entry{Action: "project.create", Pipeline: "p"}, "kuso project delete p"},
+		{audit.Entry{Action: "addon.create", Pipeline: "p", App: "db"}, "kuso project addon delete p db"},
+		{audit.Entry{Action: "environment.create", Pipeline: "p", App: "web", Phase: "qa"}, "kuso environment delete p p-web-qa"},
+		{audit.Entry{Action: "envgroup.create", Pipeline: "p", Phase: "staging"}, "kuso environment delete p staging"},
+		{audit.Entry{Action: "project.apply", Pipeline: "p"}, "kuso project delete p"},
+	} {
+		if got := createdHint(c.e); !strings.Contains(got, c.want) {
+			t.Errorf("%s: %q", c.e.Action, got)
+		}
 	}
 }
 
@@ -76,6 +104,7 @@ func TestSessionUndo(t *testing.T) {
 	au := &audit.Service{DB: d, Enabled: true}
 	au.Log(agentCtx, audit.Entry{User: "a", Action: "service.setEnv", Pipeline: project, App: "web", Message: "set A"})
 	au.Log(agentCtx, audit.Entry{User: "a", Action: "addon.delete", Pipeline: project, Message: "deleted db"})
+	au.Log(agentCtx, audit.Entry{User: "a", Action: "addon.create", Pipeline: project, App: "cache", Message: "created cache"})
 
 	claims := &auth.Claims{UserID: "a", Username: "admin", Permissions: []string{string(auth.PermSettingsAdmin)}}
 	inner := 0
@@ -129,7 +158,8 @@ func TestSessionUndo(t *testing.T) {
 	if inner != 0 {
 		t.Fatalf("showing a session sent %d revert requests", inner)
 	}
-	if !strings.Contains(rep.Steps[0].Reason, "afterwards") || len(rep.NotUndone) != 1 || rep.NotUndone[0].Action != "addon.delete" {
+	if !strings.Contains(rep.Steps[0].Reason, "afterwards") || len(rep.NotUndone) != 2 || rep.NotUndone[0].Action != "addon.delete" ||
+		!strings.Contains(rep.NotUndone[1].Reason, "kuso project addon delete "+project+" cache") {
 		t.Fatalf("report: %+v", rep)
 	}
 	code, rep = call(http.MethodPost, "/api/sessions/"+session+"/undo")
@@ -142,5 +172,93 @@ func TestSessionUndo(t *testing.T) {
 	claims = &auth.Claims{UserID: "b", Username: "bob"}
 	if code, _ := call(http.MethodGet, "/api/sessions/"+session); code != http.StatusNotFound {
 		t.Fatalf("another user's session: %d", code)
+	}
+}
+
+// The router gzips a JSON answer when the caller accepts it; the reason of
+// a refused step must still read as text.
+func TestSessionUndoStepReasonIsText(t *testing.T) {
+	api := chimw.Compress(5, "application/json")(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = w.Write([]byte(`{"error":"the variables already are as they were"}`))
+	}))
+	from := httptest.NewRequest(http.MethodPost, "/api/sessions/claude-code:x/undo", nil)
+	from.Header.Set("Accept-Encoding", "gzip")
+	code, msg := (&SessionsHandler{API: api}).revert(from, undoStep{Project: "p", Revision: "r"})
+	if code != http.StatusUnprocessableEntity || msg != "the variables already are as they were" {
+		t.Fatalf("%d %q", code, msg)
+	}
+}
+
+// A token sees and undoes only sessions every change of which it made, and
+// an instance admin's undo takes back only their own changes unless they
+// ask for everyone's.
+func TestSessionUndoIsTheCallersOwn(t *testing.T) {
+	d := openTestDB(t)
+	ctx := context.Background()
+	project := "own" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	tokOnly, mixed, shared := "claude-code:"+project+"-t", "claude-code:"+project+"-m", "claude-code:"+project+"-s"
+	au := &audit.Service{DB: d, Enabled: true}
+	as := func(token, session string) context.Context {
+		return actor.With(ctx, actor.Resolve(token != "", token, session))
+	}
+	au.Log(as("tok1", tokOnly), audit.Entry{User: "a", Action: "service.setEnv", Pipeline: project, App: "web"})
+	au.Log(as("tok1", mixed), audit.Entry{User: "a", Action: "service.setEnv", Pipeline: project, App: "web"})
+	au.Log(as("", mixed), audit.Entry{User: "a", Action: "service.setEnv", Pipeline: project, App: "web"})
+	au.Log(as("", shared), audit.Entry{User: "a", Action: "service.applyChanges", Pipeline: project, App: "web"})
+	au.Log(as("", shared), audit.Entry{User: "c", Action: "service.applyChanges", Pipeline: project, App: "api"})
+	for i, rv := range []struct{ by, name string }{{"admin", "web"}, {"carol", "api"}} {
+		if err := d.InsertRevision(as("", shared), db.Revision{ID: project + rv.name, Project: project, Kind: "service", Name: rv.name, Actor: rv.by, Summary: "port",
+			Snapshot: []byte(`{"patch":{"port":9000},"before":{"port":8080}}`), CreatedAt: time.Now().Add(time.Duration(i-10) * time.Minute)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var claims *auth.Claims
+	r := chi.NewRouter()
+	r.Use(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			next.ServeHTTP(w, r.WithContext(auth.WithClaimsForTest(r.Context(), claims)))
+		})
+	})
+	(&SessionsHandler{Audit: au, DB: d, Logger: slog.New(slog.DiscardHandler), API: http.NotFoundHandler()}).Mount(r)
+	get := func(path string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		return w
+	}
+	admin := []string{string(auth.PermSettingsAdmin)}
+
+	claims = &auth.Claims{UserID: "a", Username: "admin", Strategy: "token", Permissions: admin}
+	claims.ID = "tok1"
+	var list []audit.Session
+	if w := get("/api/sessions"); json.Unmarshal(w.Body.Bytes(), &list) != nil || len(list) != 1 || list[0].Session != tokOnly {
+		t.Fatalf("token's list: %s", w.Body)
+	}
+	if w := get("/api/sessions/" + tokOnly); w.Code != http.StatusOK {
+		t.Fatalf("token's own session: %d %s", w.Code, w.Body)
+	}
+	for _, s := range []string{mixed, shared} {
+		if w := get("/api/sessions/" + s + "?anyone=1"); w.Code != http.StatusNotFound {
+			t.Fatalf("token on %s: %d %s", s, w.Code, w.Body)
+		}
+	}
+
+	claims = &auth.Claims{UserID: "a", Username: "admin", Permissions: admin}
+	steps := func(path string) string {
+		var v sessionView
+		_ = json.Unmarshal(get(path).Body.Bytes(), &v)
+		var out []string
+		for _, s := range v.Undo.Steps {
+			out = append(out, s.Name)
+		}
+		return strings.Join(out, " ")
+	}
+	if got := steps("/api/sessions/" + shared); got != "web" {
+		t.Fatalf("admin's own plan: %q", got)
+	}
+	if got := steps("/api/sessions/" + shared + "?anyone=1"); got != "api web" {
+		t.Fatalf("admin's plan for everyone: %q", got)
 	}
 }

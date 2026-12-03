@@ -22,7 +22,7 @@ type Session struct {
 
 // ListSessions returns the newest sessions, at most limit. user limits
 // them to one user's ("" = everyone's).
-func (s *Service) ListSessions(ctx context.Context, user string, limit int) ([]Session, error) {
+func (s *Service) ListSessions(ctx context.Context, user, tokenID string, limit int) ([]Session, error) {
 	if s == nil || !s.Enabled || s.DB == nil {
 		return []Session{}, nil
 	}
@@ -35,8 +35,9 @@ SELECT "session", min("agent"), min("user"), max("tokenId"), min(timestamp), max
 FROM "Audit"
 WHERE "session" <> '' AND ($1 = '' OR "user" = $1)
 GROUP BY "session"
+HAVING $3 = '' OR bool_and("tokenId" = $3)
 ORDER BY max(timestamp) DESC
-LIMIT $2`, user, limit)
+LIMIT $2`, user, limit, tokenID)
 	if err != nil {
 		return nil, fmt.Errorf("audit: list sessions: %w", err)
 	}

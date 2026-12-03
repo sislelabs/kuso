@@ -1,6 +1,8 @@
 package kusoApi
 
 import (
+	"net/url"
+
 	"github.com/go-resty/resty/v2"
 
 	apiv1 "github.com/sislelabs/kuso/api/apiv1"
@@ -31,18 +33,30 @@ func (k *KusoClient) ListSessions(mine bool) (*resty.Response, error) {
 	return k.client.Get("/api/sessions" + q)
 }
 
-// GetSession is one session's changes and the plan to undo them.
-func (k *KusoClient) GetSession(session string) (*resty.Response, error) {
-	return k.client.Get("/api/sessions/" + esc(session))
+// GetSession is one session's changes and the plan to undo them: the
+// caller's own, or everyone's with anyone (instance admins).
+func (k *KusoClient) GetSession(session string, anyone bool) (*resty.Response, error) {
+	q := ""
+	if anyone {
+		q = "?anyone=1"
+	}
+	return k.client.Get("/api/sessions/" + esc(session) + q)
 }
 
 // UndoSession takes back a session's changes, newest first.
-func (k *KusoClient) UndoSession(session string, dryRun bool) (*resty.Response, error) {
-	q := ""
+func (k *KusoClient) UndoSession(session string, dryRun, anyone bool) (*resty.Response, error) {
+	q := url.Values{}
 	if dryRun {
-		q = "?dryRun=true"
+		q.Set("dryRun", "true")
 	}
-	return k.client.Post("/api/sessions/" + esc(session) + "/undo" + q)
+	if anyone {
+		q.Set("anyone", "1")
+	}
+	path := "/api/sessions/" + esc(session) + "/undo"
+	if len(q) > 0 {
+		path += "?" + q.Encode()
+	}
+	return k.client.Post(path)
 }
 
 // LaunchPlan asks the server how it would run a repo.

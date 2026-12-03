@@ -41,6 +41,7 @@ func newRecordingSession(t *testing.T, handler func(r *http.Request) (int, strin
 	client := kusoclient.New(&config.Config{URL: srv.URL, Token: "test"})
 	server := mcp.NewServer(&mcp.Implementation{Name: "kuso-mcp-test", Version: "test"}, nil)
 	registerSetEnv(server, client)
+	registerGetEnv(server, client)
 	registerRollback(server, client)
 	registerSubscribeAddon(server, client)
 	registerLogs(server, client)
@@ -312,5 +313,21 @@ func TestStatus_LabelsEnvGroupCopyByGroup(t *testing.T) {
 	text := res.Content[0].(*mcp.TextContent).Text
 	if !strings.Contains(text, "web/staging") || strings.Contains(text, "web-staging/") || strings.Count(text, "/production") != 1 {
 		t.Fatalf("status mislabels the staging copy:\n%s", text)
+	}
+}
+
+// An env that runs as its own copy of the service lists everything it runs
+// with; the header must not claim these are only its overrides.
+func TestGetEnv_EnvGroupCopy(t *testing.T) {
+	sess, _ := newRecordingSession(t, func(r *http.Request) (int, string) {
+		return http.StatusOK, `{"envService":"web-staging","envVars":[{"name":"APP_MODE","value":"copy"},{"name":"FEATURE_X","value":"on","envOnly":true}]}`
+	})
+	text, isErr, err := callText(t, sess, "get_env", map[string]any{"project": "shop", "service": "web", "env": "staging"})
+	if err != nil || isErr {
+		t.Fatalf("get_env failed: err=%v text=%s", err, text)
+	}
+	if !strings.Contains(text, "runs as service web-staging") || strings.Contains(text, "APP_MODE=copy  (env only)") ||
+		!strings.Contains(text, "FEATURE_X=on  (env only)") || strings.Contains(text, "it also gets the service-level vars") {
+		t.Fatalf("got:\n%s", text)
 	}
 }

@@ -46,15 +46,21 @@ func TestLogRecordsActorAndSessionsGroupThem(t *testing.T) {
 	if all[0].ActorKind != actor.KindHuman || all[0].Session != "" {
 		t.Fatalf("human row = %+v", all[0])
 	}
-	list, err := s.ListSessions(context.Background(), "", 10)
+	list, err := s.ListSessions(context.Background(), "", "", 10)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(list) != 1 || list[0].Changes != 2 || list[0].Agent != "claude-code" || len(list[0].Projects) != 2 {
 		t.Fatalf("sessions = %+v", list)
 	}
-	if mine, _ := s.ListSessions(context.Background(), "someone-else", 10); len(mine) != 0 {
+	if mine, _ := s.ListSessions(context.Background(), "someone-else", "", 10); len(mine) != 0 {
 		t.Fatalf("another user's sessions = %+v", mine)
+	}
+	if mine, _ := s.ListSessions(context.Background(), "", "tok1", 10); len(mine) != 1 {
+		t.Fatalf("the token's own sessions = %+v", mine)
+	}
+	if other, _ := s.ListSessions(context.Background(), "", "tok2", 10); len(other) != 0 {
+		t.Fatalf("another token's sessions = %+v", other)
 	}
 	mustVerify(t, s)
 	if _, err := d.DB.Exec(`UPDATE "Audit" SET "session" = 'claude-code:other' WHERE "session" = 'claude-code:s1'`); err != nil {

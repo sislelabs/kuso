@@ -53,3 +53,22 @@ func TestSessionFromEnv(t *testing.T) {
 		t.Errorf("labels of one conversation: %q and %q", a, b)
 	}
 }
+
+// Without a conversation id or a parent process the label is the day; two
+// agents that day must not share it.
+func TestSessionFromEnvDayFallbackIsUnique(t *testing.T) {
+	orig := getppid
+	getppid = func() int { return 1 }
+	t.Cleanup(func() { getppid = orig })
+	getenv := func(k string) string {
+		if k == "CLAUDECODE" {
+			return "1"
+		}
+		return ""
+	}
+	dir := t.TempDir()
+	a, b := SessionFromEnv(getenv, dir), SessionFromEnv(getenv, dir)
+	if a == b || !serverSessionRE.MatchString(a) || !serverSessionRE.MatchString(b) {
+		t.Errorf("labels %q and %q", a, b)
+	}
+}

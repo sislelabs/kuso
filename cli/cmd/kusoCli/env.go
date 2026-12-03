@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"slices"
 	"sort"
@@ -78,6 +79,8 @@ type envListRow struct {
 	// Plain: a managed-secret row written without --secret (nil for one
 	// the server has no record of).
 	Plain *bool `json:"plain,omitempty"`
+	// EnvOnly: set on this environment alone (env list --env).
+	EnvOnly bool `json:"envOnly,omitempty"`
 }
 
 // envRevealFlag is bound LOCALLY on envListCmd (NOT a shared package global).
@@ -147,6 +150,9 @@ var envListCmd = &cobra.Command{
 			EnvVars  []envListRow `json:"envVars"`
 			Masked   bool         `json:"masked"`
 			Revealed bool         `json:"revealed"`
+			// EnvService: the environment runs as this copy of the service,
+			// and EnvVars is its whole list.
+			EnvService string `json:"envService,omitempty"`
 		}
 		if err := json.Unmarshal(resp.Body(), &data); err != nil {
 			return fmt.Errorf("decode response: %w", err)
@@ -156,9 +162,19 @@ var envListCmd = &cobra.Command{
 		}
 		// Keys the service takes from a shared secret (env share) reach the
 		// pod too; without them a later env set of the name looked safe.
-		if envScopeFlag == "" {
-			sub, err := readSubscription(args[0], args[1])
-			if err != nil {
+		if envScopeFlag == "" || data.EnvService != "" {
+			subOf := args[1]
+			if data.EnvService != "" {
+				subOf = data.EnvService
+			}
+			sub, err := readSubscription(args[0], subOf)
+			var ae *apiError
+			switch {
+			case errors.As(err, &ae) && ae.status == http.StatusForbidden:
+				// Older servers refuse this to read and env-limited tokens.
+				fmt.Fprintln(os.Stderr, "note: keys taken from shared secrets are not listed: this token may not read the service's shared-key subscription")
+				sub = &subscriptionShape{}
+			case err != nil:
 				return err
 			}
 			listed := map[string]bool{}
@@ -182,12 +198,18 @@ var envListCmd = &cobra.Command{
 			// (reveal=true AND admin). A non-admin's reveal request comes back
 			// revealed:false, so we correctly fall back to masked rendering.
 			revealed := data.Revealed
+			row := func(e envListRow, cells []string) {
+				if data.EnvService != "" && e.EnvOnly {
+					cells[2] += ", this env only"
+				}
+				t.Append(cells)
+			}
 			for _, e := range data.EnvVars {
 				switch {
 				case e.Source == sharedEnvSource:
-					t.Append([]string{e.Name, "(from a shared secret)", "shared"})
+					row(e, []string{e.Name, "(from a shared secret)", "shared"})
 				case e.Source == managedSecretSource && e.Plain != nil && *e.Plain:
-					t.Append([]string{e.Name, e.Value, "plain"})
+					row(e, []string{e.Name, e.Value, "plain"})
 				case e.Source == managedSecretSource:
 					// The kuso managed secret: value lives in the
 					// <service>-secrets Secret (envFrom-mounted), off the CR.
@@ -195,13 +217,13 @@ var envListCmd = &cobra.Command{
 					if revealed {
 						val = e.Value
 					}
-					t.Append([]string{e.Name, val, "secret"})
+					row(e, []string{e.Name, val, "secret"})
 				case e.Source == envSecretSource:
 					val := "•••••"
 					if revealed {
 						val = e.Value
 					}
-					t.Append([]string{e.Name, val, "secret"})
+					row(e, []string{e.Name, val, "secret"})
 				case e.Source == addonSecretSource:
 					// Mounted from the addon's conn Secret. A blank value here
 					// read as "unset" and invited an `env set` that shadows it.
@@ -209,7 +231,7 @@ var envListCmd = &cobra.Command{
 					if revealed {
 						val = e.Value
 					}
-					t.Append([]string{e.Name, val, "addon"})
+					row(e, []string{e.Name, val, "addon"})
 				case e.ValueFrom != nil:
 					// An addon/shared reference — valueFrom.secretKeyRef points
 					// at another Secret. Show the wiring target when not
@@ -219,10 +241,10 @@ var envListCmd = &cobra.Command{
 					if revealed {
 						val = e.Value
 					}
-					t.Append([]string{e.Name, val, "ref"})
+					row(e, []string{e.Name, val, "ref"})
 				default:
 					// A plain literal on the CR.
-					t.Append([]string{e.Name, e.Value, "env"})
+					row(e, []string{e.Name, e.Value, "env"})
 				}
 			}
 			t.Render()
