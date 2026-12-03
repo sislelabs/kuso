@@ -256,6 +256,14 @@ func deleteEnvGroup(project, name string, yes bool) error {
 			return fmt.Errorf("delete environment: %w", err)
 		}
 	}
+	var bin struct {
+		InBin   bool   `json:"inBin"`
+		Message string `json:"message"`
+	}
+	if resp.StatusCode() == http.StatusOK && json.Unmarshal(resp.Body(), &bin) == nil && bin.InBin {
+		fmt.Println(bin.Message)
+		return nil
+	}
 	fmt.Printf("environment %s/%s deleted\n", project, name)
 	return nil
 }

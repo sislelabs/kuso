@@ -1,5 +1,5 @@
-// Package trash is the recycle bin. Deleting a service, environment, addon
-// or project moves it here instead: everything stays in the cluster, its
+// Package trash is the recycle bin. Deleting a service, environment, env
+// group, addon or project moves it here instead: everything stays in the cluster, its
 // workloads go to zero replicas, its crons and backups stop, and it is
 // marked with kube.AnnInBin so lists hide it and writes to it are refused.
 // Nothing is removed, so a restore only undoes those steps. When its time
@@ -34,7 +34,10 @@ const (
 	KindEnvironment = "environment"
 	KindAddon       = "addon"
 	KindProject     = "project"
-	kindCron        = "cron"
+	// KindEnvGroup is a named environment of the whole project (staging):
+	// its environments, the services and addons copied for it.
+	KindEnvGroup = "envgroup"
+	kindCron     = "cron"
 )
 
 var (
@@ -101,7 +104,7 @@ func (s *Service) namespace(ctx context.Context, project string) (string, error)
 }
 
 // Put moves an object into the bin. name is the service's or addon's short
-// name, or the environment's CR name; "" for a project.
+// name, the environment's CR name or the env group's name; "" for a project.
 func (s *Service) Put(ctx context.Context, kind, project, name, by string, purgeData bool) (*db.TrashItem, error) {
 	ns, err := s.namespace(ctx, project)
 	if err != nil {
@@ -185,6 +188,25 @@ func (s *Service) check(ctx context.Context, kind, ns, project, name string) err
 		if a.Labels["kuso.sislelabs.com/preview-pr"] != "" {
 			return fmt.Errorf("%w: %s is a pull request preview's copy", ErrNotKept, name)
 		}
+	case KindEnvGroup:
+		if name == "production" {
+			return fmt.Errorf("%w: cannot delete production env", projects.ErrInvalid)
+		}
+		if strings.HasPrefix(name, "preview-") {
+			return fmt.Errorf("%w: %s is a pull request preview", ErrNotKept, name)
+		}
+		envs, err := s.Kube.ListKusoEnvironmentsLive(ctx, ns, groupLabels(project, name))
+		if err != nil {
+			return fmt.Errorf("list environments of %s: %w", name, err)
+		}
+		if len(envs) == 0 {
+			return fmt.Errorf("%w: environment %s", ErrNotFound, name)
+		}
+		for i := range envs {
+			if kube.InBin(envs[i].Annotations) {
+				return fmt.Errorf("%w: environment %s", ErrInBin, envs[i].Name)
+			}
+		}
 	case KindProject:
 		p, err := s.Projects.Get(ctx, project)
 		if err != nil {
@@ -229,6 +251,55 @@ func (m *mover) move(ctx context.Context) error {
 		return m.stop(ctx, kube.GVRAddons, KindAddon, addons.CRName(it.Project, it.Name), "stopped")
 	case KindProject:
 		return m.project(ctx)
+	case KindEnvGroup:
+		return m.envGroup(ctx)
+	}
+	return nil
+}
+
+func groupLabels(project, group string) map[string]string {
+	return map[string]string{kube.LabelProject: project, kube.LabelEnv: group}
+}
+
+// envGroup stops the group's environments, the services copied for it
+// with their crons, and its addons.
+func (m *mover) envGroup(ctx context.Context) error {
+	project, ns, labels := m.it.Project, m.it.Namespace, groupLabels(m.it.Project, m.it.Name)
+	envs, err := m.s.Kube.ListKusoEnvironmentsLive(ctx, ns, labels)
+	if err != nil {
+		return fmt.Errorf("list environments: %w", err)
+	}
+	for i := range envs {
+		if envs[i].Spec.Project != project || kube.InBin(envs[i].Annotations) {
+			continue
+		}
+		if err := m.stop(ctx, kube.GVREnvironments, KindEnvironment, envs[i].Name, "stopped"); err != nil {
+			return err
+		}
+	}
+	svcs, err := m.s.Kube.ListKusoServicesByLabels(ctx, ns, labels)
+	if err != nil {
+		return fmt.Errorf("list services: %w", err)
+	}
+	for i := range svcs {
+		if svcs[i].Spec.Project != project || kube.InBin(svcs[i].Annotations) {
+			continue
+		}
+		if err := m.service(ctx, svcs[i].Name); err != nil {
+			return err
+		}
+	}
+	list, err := m.s.Kube.ListKusoAddonsLive(ctx, ns, labels)
+	if err != nil {
+		return fmt.Errorf("list addons: %w", err)
+	}
+	for i := range list {
+		if kube.InBin(list[i].Annotations) {
+			continue
+		}
+		if err := m.stop(ctx, kube.GVRAddons, KindAddon, list[i].Name, "stopped"); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -448,6 +519,12 @@ func (s *Service) purge(ctx context.Context, it *db.TrashItem) error {
 		err = s.Addons.DeleteWith(ctx, it.Project, it.Name, addons.DeleteOptions{PurgeData: it.PurgeData})
 		if errors.Is(err, addons.ErrEnvRefresh) {
 			s.logger().Warn("trash: addon purged, env refresh failed", "project", it.Project, "addon", it.Name, "err", err)
+			err = nil
+		}
+	case KindEnvGroup:
+		err = s.Projects.DeleteEnvGroup(ctx, it.Project, it.Name)
+		if errors.Is(err, projects.ErrOperationPending) {
+			s.logger().Info("trash: env group purge goes on in the background", "project", it.Project, "group", it.Name)
 			err = nil
 		}
 	case KindProject:

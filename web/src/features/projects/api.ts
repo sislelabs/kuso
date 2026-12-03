@@ -192,12 +192,16 @@ async function envGroupSettled(project: string, g: EnvGroupSummary): Promise<Env
   return g;
 }
 
-export async function deleteEnvGroup(project: string, name: string): Promise<void> {
-  const g = await api<EnvGroupSummary | undefined>(
+// deleteEnvGroup resolves true when the environment went to the recycle
+// bin, false when it was deleted for good (a preview, or the bin is off).
+export async function deleteEnvGroup(project: string, name: string): Promise<boolean> {
+  const res = await api<(EnvGroupSummary & { inBin?: undefined }) | { inBin: true } | undefined>(
     `/api/projects/${encodeURIComponent(project)}/env-groups/${encodeURIComponent(name)}?confirm=${encodeURIComponent(name)}`,
     { method: "DELETE" },
   );
-  if (g?.operation) await envGroupSettled(project, g);
+  if (res?.inBin) return true;
+  if (res?.operation) await envGroupSettled(project, res);
+  return false;
 }
 
 export async function setEnvGroupServiceBranch(

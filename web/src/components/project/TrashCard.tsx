@@ -12,6 +12,7 @@ import { usePurgeTrash, useRestoreTrash, useTrash, type TrashItem } from "@/feat
 const KIND_LABEL: Record<TrashItem["kind"], string> = {
   service: "Service",
   environment: "Environment",
+  envgroup: "Whole environment",
   addon: "Addon",
   project: "Project",
 };

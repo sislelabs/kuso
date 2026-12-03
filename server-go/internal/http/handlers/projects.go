@@ -2776,6 +2776,10 @@ func (h *ProjectsHandler) CreateEnvGroup(w http.ResponseWriter, r *http.Request)
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
 		return
 	}
+	if it := heldInBin(ctx, h.Bin, trash.KindEnvGroup, project, isName(body.Name)); it != nil {
+		h.fail(w, "create env-group", binHeldErr(projects.ErrConflict, it))
+		return
+	}
 	out, err := h.Svc.CreateEnvGroup(ctx, project, body)
 	pending := errors.Is(err, projects.ErrOperationPending)
 	if err != nil && !pending {
@@ -2839,6 +2843,9 @@ func (h *ProjectsHandler) DeleteEnvGroup(w http.ResponseWriter, r *http.Request)
 	name := chi.URLParam(r, "name")
 	if r.URL.Query().Get("confirm") != name {
 		writeErr(w, http.StatusBadRequest, "env-group delete requires ?confirm=<name> to acknowledge data loss")
+		return
+	}
+	if moveToBin(ctx, w, r, h.Bin, h.Audit, trash.KindEnvGroup, project, name, false) {
 		return
 	}
 	err := h.Svc.DeleteEnvGroup(ctx, project, name)
