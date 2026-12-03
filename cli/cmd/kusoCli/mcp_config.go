@@ -27,8 +27,9 @@ var mcpConfigCmd = &cobra.Command{
 no local binary, only a URL and an API token. The token is read from the
 environment variable ` + mcpTokenVar + `; this command never prints one.
 
-What the tools may do follows the token: a read token (or any token not
-limited in scope) only reads, a deploy or full token limited to projects or
+What the tools may do follows the token: a read token only reads, and so
+does a full token not limited to any project (kuso token create --access
+full without --project). A deploy or full token limited to projects or
 environments can change things there.`,
 	Example: `  kuso mcp config
   kuso mcp config --client cursor

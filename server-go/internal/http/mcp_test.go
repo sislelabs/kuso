@@ -119,6 +119,7 @@ func TestMCPFollowsTheToken(t *testing.T) {
 	g := newEnvScopeRig(t)
 	httphandlers.SetRateLimiterDB(nil)
 	full, _ := g.iss.Sign(auth.Claims{UserID: "root", Permissions: []string{"settings:admin"}})
+	fullToken, _ := g.iss.Sign(auth.Claims{UserID: "root", Permissions: []string{"settings:admin"}, Strategy: "token"})
 	read := g.token(t, auth.TokenScope{Access: auth.AccessRead})
 	deploy := g.token(t, auth.TokenScope{Access: auth.AccessDeploy, Projects: []string{"alpha"}})
 	qa := g.token(t, auth.TokenScope{Access: auth.AccessFull, Environments: []string{"qa"}})
@@ -128,7 +129,8 @@ func TestMCPFollowsTheToken(t *testing.T) {
 		// why: the refusal says what makes the token read-only.
 		why string
 	}{
-		{"unscoped", "/mcp", full, true, "no scope"},
+		{"login", "/mcp", full, true, "a login session only reads"},
+		{"full token, no project", "/mcp", fullToken, true, "token create --project"},
 		{"read", "/mcp", read, true, "scope is read-only"},
 		{"deploy", "/mcp", deploy, false, ""},
 		{"environment", "/mcp", qa, false, ""},
