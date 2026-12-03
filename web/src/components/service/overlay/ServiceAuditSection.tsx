@@ -59,7 +59,7 @@ export function ServiceAuditSection({
                   {auditActionLabel(e.action)}
                 </span>
                 <span className="flex min-w-0 items-center gap-1 text-[var(--text-tertiary)]">
-                  by <UserBadge id={e.user} />
+                  by <UserBadge id={e.user} name={e.userName} image={e.userImage} />
                 </span>
                 <span className="ml-auto shrink-0 text-[var(--text-tertiary)]" title={e.timestamp}>
                   {relativeTime(e.timestamp)}
