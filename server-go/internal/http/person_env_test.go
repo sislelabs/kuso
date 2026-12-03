@@ -178,7 +178,7 @@ func TestEnvLimitedPersonReachesTheirEnvironments(t *testing.T) {
 			"stager":            g.session(t, "stager", nil),
 			"read token":        g.session(t, "member", &auth.TokenScope{Access: auth.AccessRead}),
 		} {
-			if who == "stager" && !strings.Contains(c.path+c.body, "qa") || who == "read token" && (c.method == http.MethodGet || strings.HasSuffix(c.path, "/sql/query")) {
+			if who == "stager" && !strings.Contains(c.path+c.body, "qa") || who == "read token" && c.method == http.MethodGet {
 				continue
 			}
 			if w := call(g.r, tok, c.method, c.path, c.body); w.Code != http.StatusForbidden {

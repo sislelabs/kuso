@@ -13,7 +13,7 @@ func TestSetupAgentReadsProduction(t *testing.T) {
 	repo := t.TempDir()
 	exp := time.Now().Add(30 * 24 * time.Hour).UTC().Format(time.RFC3339)
 	p := newParityServer(t, map[string]string{
-		"POST /api/tokens/my":                `{"id":"t1","name":"agent:claude-code:shop","token":"jwt.t1","expiresAt":"` + exp + `","access":"read","projects":["shop"]}`,
+		"POST /api/tokens/my":                `{"id":"t1","name":"agent:claude-code:shop","token":"jwt.t1","expiresAt":"` + exp + `","access":"read","projects":["shop"],"data":true}`,
 		"GET /api/tokens/my":                 `[{"id":"t1","isActive":true}]`,
 		"GET /raw/main/skills/kuso/SKILL.md": "# kuso",
 		"GET /raw/main/skills/kuso/FILES":    "SKILL.md\n",
@@ -32,7 +32,7 @@ func TestSetupAgentReadsProduction(t *testing.T) {
 		t.Fatalf("setup: %v\n%s", err, out)
 	}
 	body := p.find(t, "POST", "/api/tokens/my").Body
-	if body["access"] != "read" || body["environments"] != nil && len(body["environments"].([]any)) > 0 {
+	if body["access"] != "read" || body["data"] != true || body["environments"] != nil && len(body["environments"].([]any)) > 0 {
 		t.Fatalf("token request: %v", body)
 	}
 	if !strings.Contains(out, "read-only transaction") || !strings.Contains(out, "change anything, or see secret values") {
