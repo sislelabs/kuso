@@ -141,6 +141,7 @@ shows them and 'kuso session undo' takes one back.`,
 		if skillErr == nil {
 			res.Skill = filepath.Join(dir, cc.skillDir)
 			res.SkillRef = skillRef
+			_ = recordSkillDir(res.Skill)
 		} else {
 			res.SkillError = skillErr.Error()
 		}
