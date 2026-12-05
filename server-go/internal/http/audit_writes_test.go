@@ -57,6 +57,36 @@ func TestEveryChangeIsAudited(t *testing.T) {
 		t.Errorf("only %d changes went through; the test isn't exercising handlers", succeeded)
 	}
 	t.Logf("%d changes went through", succeeded)
+	// AUDITRAW: a route template is not a title; type the route in routeActions.
+	rows, err := d.QueryContext(t.Context(), `SELECT DISTINCT action FROM "Audit" WHERE action LIKE 'api %'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var a string
+		if err := rows.Scan(&a); err != nil {
+			t.Fatal(err)
+		}
+		t.Errorf("audit row titled by its route: %q; add it to routeActions", a)
+	}
+	var msg string
+	if err := d.QueryRowContext(t.Context(), `SELECT message FROM "Audit" WHERE action = 'service.update' AND app = 'web'`).Scan(&msg); err != nil || msg != "change the settings of web" {
+		t.Errorf("service.update message = %q, %v", msg, err)
+	}
+}
+
+func TestRouteActionsAreRoutes(t *testing.T) {
+	g, _ := personRig(t)
+	have := map[string]bool{}
+	for _, rt := range walkRoutes(t, g.r) {
+		have[rt.method+" "+rt.pattern] = true
+	}
+	for route := range routeActions {
+		if !have[route] {
+			t.Errorf("routeActions names %q, which the router doesn't serve", route)
+		}
+	}
 }
 
 // UX L10: an editor's variable on one environment is in the project's trail.
