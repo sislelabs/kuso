@@ -21,6 +21,19 @@ const STEPS: { step: FirstDeployStep; label: string; doing: string }[] = [
   { step: "live", label: "Live", doing: "Live" },
 ];
 
+// firstDeployStep is the step the stepper marks. The build's status can
+// still say "pending" while its log is already building, so once the log
+// has moved past the clone it wins.
+export function firstDeployStep(
+  status: "queued" | "pending" | "running" | "start",
+  logStage: DeployStage,
+  stuckAt: DeployStage | undefined,
+): FirstDeployStep {
+  if (status === "start") return "start";
+  if (stuckAt) return stuckAt;
+  return status === "queued" ? "clone" : logStage;
+}
+
 // FirstDeployProgress is what a service that has never been live shows
 // while its first build runs and rolls out: one stepper from clone to
 // live, the step in words, and the streaming build log underneath.
@@ -48,7 +61,7 @@ export function FirstDeployProgress({
   // The log only shows steps that printed; the stuck container (env-detect
   // after a finished clone) says which step is really waiting.
   const stuckAt = stallStage(stall?.container);
-  const current: FirstDeployStep = status === "start" ? "start" : (stuckAt ?? (status === "running" ? stage : "clone"));
+  const current = firstDeployStep(status, stage, stuckAt);
   const idx = STEPS.findIndex((s) => s.step === current);
   const sha = buildRefLabel(build, 7);
   const repo = repoUrl?.replace(/^https?:\/\/(www\.)?(github\.com\/)?/, "");
@@ -59,7 +72,7 @@ export function FirstDeployProgress({
       ? build.queuePosition
         ? `Queued behind ${build.queuePosition - 1 > 0 ? `${build.queuePosition - 1} other build${build.queuePosition - 1 === 1 ? "" : "s"}` : "another build"}`
         : "Waiting for a build slot"
-      : status === "pending"
+      : status === "pending" && current === "clone"
         ? "Starting the build"
         : status === "start"
           ? (starting ?? STEPS[3].doing)
