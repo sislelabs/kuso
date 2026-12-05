@@ -149,10 +149,11 @@ spec:
             initialDelaySeconds: 5
             periodSeconds: 5
           # SCL-14: one pod serves every cold pull; losing a node means
-          # dozens of concurrent pulls through it.
+          # dozens of concurrent pulls through it. Idle it uses ~1m; the
+          # request keeps its share level with buildkitd's.
           resources:
             requests:
-              cpu: 100m
+              cpu: 50m
               memory: 128Mi
             limits:
               cpu: "2"

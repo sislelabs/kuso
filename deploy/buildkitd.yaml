@@ -173,8 +173,10 @@ spec:
               mountPath: /certs
               readOnly: true
           resources:
+            # Idle it uses ~5m. A build bursts to the limit; the request is
+            # only its share when the node is busy, and apps come first.
             requests:
-              cpu: 200m
+              cpu: 50m
               memory: 128Mi
             # install.sh rewrites this line to 55% of the build nodes'
             # allocatable memory when that is less (buildkitd_mem_limit).
