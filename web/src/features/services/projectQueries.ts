@@ -5,6 +5,7 @@ import { api } from "@/lib/api-client";
 import { BUSY_POLL_MS, IDLE_POLL_MS, SLOW_POLL_MS } from "@/lib/polling";
 import type { BuildSummary, CronStatus } from "./api";
 import type { CronNodeSpec } from "./cronSpec";
+import { cronListRefetchInterval } from "./hooks";
 
 const IN_FLIGHT = ["queued", "pending", "running", "deploying"];
 
@@ -42,7 +43,7 @@ export function useProjectCrons(project: string) {
     queryKey: ["projects", project, "crons"],
     queryFn: () => api(`/api/projects/${encodeURIComponent(project)}/crons`),
     enabled: !!project,
-    refetchInterval: SLOW_POLL_MS,
+    refetchInterval: (q) => cronListRefetchInterval(q.state.data, SLOW_POLL_MS),
     refetchIntervalInBackground: false,
     staleTime: 10_000,
   });
