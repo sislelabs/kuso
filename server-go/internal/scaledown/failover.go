@@ -45,7 +45,9 @@ const (
 	failoverAfter = 10 * time.Second
 	// failbackAfter a replica has been ready that long.
 	failbackAfter = time.Minute
-	// failoverPerTick paces the Ingress changes.
+	// failoverPerTick paces the Ingress changes. Each is a helm upgrade the
+	// operator runs 4 at a time, so a bigger batch doesn't route envs
+	// sooner, it only queues them there ahead of everyone's deploys.
 	failoverPerTick = 25
 )
 
