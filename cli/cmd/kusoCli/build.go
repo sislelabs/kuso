@@ -199,6 +199,9 @@ after git push, and fails when none shows up within --appear-timeout.`,
 			if id != "" {
 				return asUsage(fmt.Errorf("give a build id or --commit, not both"))
 			}
+			if serviceRunsImage(args[0], args[1]) {
+				return fmt.Errorf("%s/%s runs a prebuilt image, so no commit gets built; wait for its deploy with: kuso rollout wait %s %s", args[0], args[1], args[0], args[1])
+			}
 			// --timeout is the whole wait, the build showing up included.
 			start := pollNow()
 			var err error
@@ -338,6 +341,9 @@ var buildTriggerCmd = &cobra.Command{
 			if err := checkRespErr(resp, err); err != nil {
 				return fmt.Errorf("dry run: %w", err)
 			}
+			if err := branchNotFound(args[0], args[1], buildTriggerBranch); err != nil {
+				return fmt.Errorf("dry run: %w", err)
+			}
 			fmt.Println(buildPlanLine(args[0], args[1], buildTriggerBranch, buildTriggerRef, buildTriggerEnv))
 			return nil
 		}
@@ -349,6 +355,9 @@ var buildTriggerCmd = &cobra.Command{
 		}
 		resp, err := api.CreateBuild(args[0], args[1], req)
 		if err := checkRespErr(resp, err); err != nil {
+			if berr := branchNotFound(args[0], args[1], buildTriggerBranch); berr != nil {
+				return fmt.Errorf("trigger build: %w", berr)
+			}
 			return fmt.Errorf("trigger build: %w", err)
 		}
 		line, id, err := triggerResultLine(resp.Body(), time.Now())
@@ -369,6 +378,37 @@ var buildTriggerCmd = &cobra.Command{
 		}
 		return nil
 	},
+}
+
+// serviceRunsImage is true only when the service is readable and is
+// runtime=image.
+func serviceRunsImage(project, service string) bool {
+	resp, err := api.GetService(project, service)
+	if err != nil || resp.StatusCode() >= 300 {
+		return false
+	}
+	var svc map[string]any
+	return json.Unmarshal(resp.Body(), &svc) == nil && asString(mapAt(svc, "spec")["runtime"]) == "image"
+}
+
+// branchNotFound says so when the repo's branch list is readable, complete
+// and lacks branch. Any doubt (no branch named, list unreadable) is nil.
+func branchNotFound(project, service, branch string) error {
+	if branch == "" {
+		return nil
+	}
+	resp, err := api.RawGet(servicePath(project, service, "branches"))
+	if err != nil || resp.StatusCode() >= 300 {
+		return nil
+	}
+	var r struct {
+		Branches  []string `json:"branches"`
+		Truncated bool     `json:"truncated"`
+	}
+	if json.Unmarshal(resp.Body(), &r) != nil || r.Truncated || len(r.Branches) == 0 || slices.Contains(r.Branches, branch) {
+		return nil
+	}
+	return fmt.Errorf("branch %s not found in the repo; kuso service branches %s %s lists them", branch, project, service)
 }
 
 // buildPlanLine is the --dry-run output. The server has no plan-only
