@@ -716,12 +716,9 @@ func (s *Service) writeManagedSecretKeys(ctx context.Context, u *VarUndo, cur ma
 			if apierrors.IsAlreadyExists(err) {
 				return apierrors.NewConflict(corev1.Resource("secrets"), name, err)
 			}
-		case len(sec.Data) == 0:
-			err = secrets.Delete(ctx, name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &sec.UID, ResourceVersion: &sec.ResourceVersion}})
-			if apierrors.IsNotFound(err) {
-				err = nil
-			}
 		default:
+			// Emptied, it stays: deleting it would read to secretguard as a
+			// delete outside kuso and the undone values would come back.
 			_, err = secrets.Update(ctx, sec, metav1.UpdateOptions{})
 		}
 		if err != nil {
