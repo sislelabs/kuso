@@ -311,7 +311,7 @@ export function AddAddonDialog({ project, open, onClose }: Props) {
                   setName(e.target.value);
                   clearError("name");
                 }}
-                placeholder={kind || "db"}
+                placeholder={kind || "filled in when you pick a type"}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") onSubmit();
                 }}

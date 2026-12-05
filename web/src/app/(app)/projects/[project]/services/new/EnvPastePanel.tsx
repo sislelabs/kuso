@@ -141,8 +141,8 @@ export function EnvPastePanel({
         )}
       </div>
       <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-        Saved before the first deploy. Secrets go to the service&apos;s Kubernetes Secret, not its
-        spec. Use <span className="whitespace-nowrap font-mono">{"${{ db.DATABASE_URL }}"}</span> to reference an addon.
+        Saved before the first deploy. Secret values are kept apart from the service&apos;s settings, so
+        they never show up there. Use <span className="whitespace-nowrap font-mono">{"${{ db.DATABASE_URL }}"}</span> to reference an addon.
       </p>
     </div>
   );
