@@ -39,6 +39,13 @@ func roomHint(project, service string) string {
 	return fmt.Sprintf("kuso node list (Mem requested is what counts, not Mem in use), or ask for less: kuso service set %s %s --size <preset>", project, service)
 }
 
+// unreachableRE: the address answers with a refusal, or not at all (a
+// blackholed IP ends in i/o timeout after the dial timeout).
+var (
+	unreachableRE = regexp.MustCompile(`dial tcp [^ ]+: (connect: connection refused|i/o timeout|connect: no route to host|connect: network is unreachable)|no such host`)
+	requestURLRE  = regexp.MustCompile(`"(https?://[^/"]+)`)
+)
+
 var plainRules = []plainRule{
 	{regexp.MustCompile(`CrashLoopBackOff|Back-off restarting failed container`), "the app keeps crashing on start",
 		onService("kuso service crash %s %s")},
@@ -52,9 +59,9 @@ var plainRules = []plainRule{
 		nil},
 	{regexp.MustCompile(`forbidden: User "system:serviceaccount:[^"]*"`), "the kuso server isn't allowed to do this on the cluster; an admin has to grant it (see kuso health)",
 		nil},
-	{regexp.MustCompile(`context deadline exceeded|Client\.Timeout exceeded`), "the kuso server didn't answer in time",
+	{unreachableRE, "the kuso server can't be reached",
 		always("kuso doctor")},
-	{regexp.MustCompile(`dial tcp [^ ]+: connect: connection refused`), "the kuso server can't be reached",
+	{regexp.MustCompile(`context deadline exceeded|Client\.Timeout exceeded`), "the kuso server didn't answer in time",
 		always("kuso doctor")},
 }
 
@@ -66,7 +73,13 @@ func plainError(msg, project, service string) string {
 		if !r.re.MatchString(msg) {
 			continue
 		}
-		out := r.say + " (" + strings.TrimSpace(msg) + ")"
+		say := r.say
+		if r.re == unreachableRE {
+			if m := requestURLRE.FindStringSubmatch(msg); m != nil {
+				say = "can't reach kuso at " + m[1]
+			}
+		}
+		out := say + " (" + strings.TrimSpace(msg) + ")"
 		if r.next != nil {
 			if next := r.next(project, service); next != "" && !strings.Contains(msg, next) {
 				out += "\n  next: " + next

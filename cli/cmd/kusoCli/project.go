@@ -2126,7 +2126,8 @@ var addonRotatePasswordCmd = &cobra.Command{
 	Long: `Sets a new password on the database user apps connect as, writes it into
 <addon>-conn and restarts the pooler and every service that reads it. The old
 password stops working for new connections at once; sessions already open
-stay until they close. Supports native (non-HA) postgres and mysql. On a mysql
+stay until they close. A sandbox already running keeps the old password;
+create a new one. Supports native (non-HA) postgres and mysql. On a mysql
 addon created before separate root credentials, root moves to the new
 password too, since it shared the old one.`,
 	Args: cobra.ExactArgs(2),

@@ -206,7 +206,7 @@ func TestCrashLoopSignal(t *testing.T) {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got, detail := crashLoopSignal(tc.pods)
+			got, detail, _ := crashLoopSignal(tc.pods)
 			if got != tc.want {
 				t.Fatalf("crashLoopSignal = %v (detail=%q), want %v", got, detail, tc.want)
 			}

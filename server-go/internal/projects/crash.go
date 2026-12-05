@@ -31,6 +31,9 @@ type CrashReport struct {
 	// Log is the tail of the run that died, oldest first.
 	Log            []string                 `json:"log"`
 	Classification *failures.Classification `json:"classification,omitempty"`
+	// StoppedByHealthcheck: the kubelet stopped this run because its
+	// liveness check failed; ExitCode is the app's answer to that stop.
+	StoppedByHealthcheck bool `json:"stoppedByHealthcheck,omitempty"`
 }
 
 // ContainerWaiting is a current container that cannot start at all
@@ -154,6 +157,10 @@ func (s *Service) CrashReport(ctx context.Context, project, service, env string)
 	}
 	lines := s.containerLogTail(ctx, ns, t.pod.Name, t.container, t.previous, crashClassifyLines)
 	cls := failures.Classify(lines, failures.Signal{Reason: t.term.Reason, ExitCode: t.term.ExitCode, Runtime: true})
+	stopped := t.term.Reason != "OOMKilled" && livenessOn(&envCR.Spec) && s.livenessKilled(ctx, ns, t.pod.Name)
+	if stopped {
+		cls = livenessClassification(project, kube.ServiceShort(project, service), envCR, t.term.ExitCode)
+	}
 	shown := lines
 	if len(shown) > crashShownLines {
 		shown = shown[len(shown)-crashShownLines:]
@@ -165,6 +172,8 @@ func (s *Service) CrashReport(ctx context.Context, project, service, env string)
 		Reason:    t.term.Reason,
 		ExitCode:  t.term.ExitCode,
 		Log:       shown,
+
+		StoppedByHealthcheck: stopped,
 	}
 	if !t.term.FinishedAt.IsZero() {
 		out.FinishedAt = t.term.FinishedAt.UTC().Format(time.RFC3339)
@@ -182,6 +191,46 @@ func (s *Service) CrashReport(ctx context.Context, project, service, env string)
 		out.Classification = &cls
 	}
 	return out, waiting, nil
+}
+
+// livenessClassification explains a container its liveness check keeps
+// stopping: the exit code is the app's answer to that stop, so the fix is
+// the check, not the app's start.
+func livenessClassification(project, service string, envCR *kube.KusoEnvironment, exitCode int32) failures.Classification {
+	envFlag := ""
+	if !isProductionEnv(envCR) {
+		envFlag = " --env " + envCR.Labels[labelEnv]
+	}
+	set := fmt.Sprintf("kuso service set %s %s", project, service)
+	exit := ""
+	if exitCode > 0 {
+		exit = fmt.Sprintf(" Exit code %d is how the app answered being stopped, not a crash.", exitCode)
+	}
+	path := hcPathOf(&envCR.Spec)
+	if path == "" {
+		return failures.Classification{
+			Kind: failures.KindHealthcheckFailed, Tab: failures.TabSettings,
+			Summary: "The port check found nothing answering on the service's port, so the app was stopped and restarted." + exit,
+			Remediation: &failures.Remediation{
+				Title:  "Make the app listen on its port, or turn the port check off",
+				Detail: "A process that doesn't serve on its port (a worker, a queue consumer) shouldn't have the port check.",
+				Fix:    fmt.Sprintf("%s --port <port the app listens on>\n%s --tcp-liveness off", set, set),
+			},
+		}
+	}
+	test := fmt.Sprintf("kuso service test-healthcheck %s %s --path %s", project, service, path)
+	if p := envCR.Spec.Healthcheck.Port; p > 0 {
+		test += fmt.Sprintf(" --port %d", p)
+	}
+	return failures.Classification{
+		Kind: failures.KindHealthcheckFailed, Tab: failures.TabSettings,
+		Summary: fmt.Sprintf("The health check (GET %s) kept failing, so the app was stopped and restarted.%s", path, exit),
+		Remediation: &failures.Remediation{
+			Title:  "Fix the health check settings",
+			Detail: "See what the check gets, then point it at a path and port that answer, or remove it to go back to the port check.",
+			Fix:    fmt.Sprintf("%s%s\n%s --healthcheck-path <path that answers>\n%s --healthcheck-path ''", test, envFlag, set, set),
+		},
+	}
 }
 
 // containerLogTail reads the last n lines of one container's run.

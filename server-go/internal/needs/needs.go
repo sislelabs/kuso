@@ -63,6 +63,7 @@ const (
 	KindSandboxExpires = "sandbox-expiring"
 	KindChangeRequest  = "change-request"
 	KindSeedFailed     = "seed-failed"
+	KindCronFailing    = "cron-failing"
 )
 
 // Item is one thing to act on.

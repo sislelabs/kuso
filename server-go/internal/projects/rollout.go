@@ -8,6 +8,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/fields"
 
+	"kuso/server/internal/kube"
 	"kuso/server/internal/rollout"
 )
 
@@ -66,6 +67,24 @@ func (s *Service) podEventOutcome(ctx context.Context, ns, pod, reason string, r
 
 func (s *Service) probeFailure(ctx context.Context, ns, pod string) string {
 	return s.podEventOutcome(ctx, ns, pod, "Unhealthy", rollout.ProbeOutcome)
+}
+
+// livenessKilled: the kubelet stopped the pod's container because its
+// liveness check failed, whatever exit code the app gave on the way out.
+func (s *Service) livenessKilled(ctx context.Context, ns, pod string) bool {
+	return s.podEventOutcome(ctx, ns, pod, "Killing", rollout.LivenessKill) != ""
+}
+
+// livenessOn: the env's pods have a liveness check that can stop them.
+func livenessOn(spec *kube.KusoEnvironmentSpec) bool {
+	return (spec.Healthcheck != nil && spec.Healthcheck.Path != "") || spec.TCPLiveness
+}
+
+func hcPathOf(spec *kube.KusoEnvironmentSpec) string {
+	if spec.Healthcheck == nil {
+		return ""
+	}
+	return spec.Healthcheck.Path
 }
 
 // pullFailure reads the registry's answer from the kubelet's "Failed to

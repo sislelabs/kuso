@@ -133,13 +133,14 @@ func (w *Watcher) reconcileOnce(ctx context.Context) error {
 		for i := range envs {
 			e := &envs[i]
 			w.recordLiveImage(ctx, ns, e)
-			if e.Spec.PendingImage == nil {
+			if e.Spec.PendingImage == nil || e.Spec.Kind == "preview" {
 				continue
 			}
 			if e.Spec.Release == nil || len(e.Spec.Release.Command) == 0 {
-				continue // shouldn't happen (we only set pendingImage with a hook) — skip defensively
-			}
-			if e.Spec.Kind == "preview" {
+				// The hook was removed while this image waited on it (often
+				// after it failed): nothing is left to run, so the image goes
+				// out like any deploy without a hook.
+				w.promoteUnhooked(ctx, ns, e)
 				continue
 			}
 			if !w.dueForAttempt(e, time.Now()) {
@@ -242,6 +243,23 @@ func (w *Watcher) release(ctx context.Context, e *kube.KusoEnvironment) {
 	default: // Failed / TimedOut
 		w.failed(ctx, ns, e, res, "release hook failed for "+e.Spec.PendingImage.Tag+": "+res.Message)
 	}
+}
+
+func (w *Watcher) promoteUnhooked(ctx context.Context, ns string, e *kube.KusoEnvironment) {
+	moved, err := w.promote(ctx, ns, e.Name, e.Spec.PendingImage)
+	if err != nil {
+		w.Logger.Error("imagerelease: promote after the hook was removed", "env", e.Name, "err", err)
+		return
+	}
+	if !moved {
+		return
+	}
+	if w.OnPromoted != nil {
+		if err := w.OnPromoted(ctx, e, *e.Spec.PendingImage, e.Annotations[kube.AnnPendingBuild]); err != nil {
+			w.Logger.Error("imagerelease: promoted, but what runs the env's image did not all follow; deploy the image again to retry", "env", e.Name, "err", err)
+		}
+	}
+	w.Logger.Info("imagerelease: release hook removed; promoted the held image", "env", e.Name, "image", imageKey(e.Spec.PendingImage))
 }
 
 // hookWillSkip: the hook won't run (it would migrate production's data from
