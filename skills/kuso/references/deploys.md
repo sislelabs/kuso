@@ -36,15 +36,15 @@ Set it with `service set` (or `service add`, or `kuso.yml`'s `services[].release
 # --release-cmd: a plain command is split into an argv; shell syntax (&&, |, ;, $VAR) is stored as
 # sh -c '<line>'. The command prints what was stored. --release-timeout is seconds (default 900).
 # Passing only one of them keeps the other's current value.
-kuso project service set tickero api --release-cmd 'npx prisma migrate deploy' --release-timeout 600
+kuso project service set shop api --release-cmd 'npx prisma migrate deploy' --release-timeout 600
 # Back up subscribed postgres addons right before the hook runs (one-click restore on failure):
-kuso project service set tickero api --snapshot-before-deploy on
+kuso project service set shop api --snapshot-before-deploy on
 
 # Trigger a build — the release Job fires automatically before promote
-kuso build trigger tickero api
+kuso build trigger shop api
 
 # Inspect a failed release: build why classifies it, or read the Job logs
-kuso build why tickero api
+kuso build why shop api
 ```
 
 Job naming: `<env-name>-release-<short-image-tag>`. Re-deploying the same tag is a no-op (Job exists, already succeeded); a tag deployed with `kuso deploy image` is keyed by its digest too, so one pushed again runs the hook again. The Job runs with the env's effective envVars + envFromSecrets (so `DATABASE_URL` etc. are available) and waits for addons to be reachable first.
@@ -56,12 +56,12 @@ To clear the hook: `kuso project service set <p> <svc> --release-clear`.
 A rehearsal runs the release hook of an image that isn't deployed yet against a throwaway copy of the environment's Postgres. It records how long the hook took, its exit code, the last lines of its output, the write-blocking table locks it held (sampled once a second) and its longest transaction. Then it deletes the copy. Use it before a migration you don't trust on production-sized data.
 
 ```bash
-kuso release rehearse tickero api                 # what waits to deploy: a held release or the newest build not live yet
-kuso release rehearse tickero api --build <id>    # or --image <tag>; --from staging copies staging instead
-kuso release list tickero api                     # newest first
-kuso release get tickero api <id>                 # the evidence
+kuso release rehearse shop api                 # what waits to deploy: a held release or the newest build not live yet
+kuso release rehearse shop api --build <id>    # or --image <tag>; --from staging copies staging instead
+kuso release list shop api                     # newest first
+kuso release get shop api <id>                 # the evidence
 # Gate production on it: each production deploy waits for a passing rehearsal of its exact image.
-kuso project service set tickero api --release-rehearse on
+kuso project service set shop api --release-rehearse on
 ```
 
 - The copy is a point-in-time copy when point-in-time recovery is on and its archive is less than 6 hours behind. Otherwise it is a fresh `pg_dump` of the database. Copying a large database takes as long as a restore would, and the gate waits for it.
@@ -160,7 +160,7 @@ For pull requests, each preview deploy keeps one **deploy report** comment on th
   reviewer comment go back to the merge request. Gitea and Forgejo get
   previews and request statuses but no build statuses or wait-for-CI.
 - **Preview host base**: `kuso project update <p> --previews-domain <base>` makes
-  preview hosts `<svc>-pr-N.<base>` (e.g. `frontend-pr-35.tickero.bg`) instead of
+  preview hosts `<svc>-pr-N.<base>` (e.g. `frontend-pr-35.shop.example.com`) instead of
   the cluster base. Needs wildcard DNS for `*.<base>`.
 - Previews respect each service's subscriptions — a no-addons frontend preview
   correctly carries no addon conns; only db-subscribers get the `<addon>-pr-N`

@@ -16,16 +16,16 @@ One yes (or `--yes`) writes `kuso.yml`, creates the project if needed, applies i
 
 ```bash
 # 1. Project. Leave --repo out for image services only. --domain sets the base domain.
-kuso project create papelito \
-  --repo https://github.com/biznesguys/papelito \
-  --domain papelito.example.com
+kuso project create shop \
+  --repo https://github.com/acme/shop \
+  --domain shop.example.com
 
 # 2. Addons. Their conn secret injects into every service that
 #    subscribes or has no list (references/env-vars.md; tighten in step 5b).
 #    --wait blocks until it is up.
-kuso project addon add papelito db --kind postgres --version 16 --size small
-kuso project addon add papelito storage --kind s3
-kuso project addon add papelito cache --kind redis
+kuso project addon add shop db --kind postgres --version 16 --size small
+kuso project addon add shop storage --kind s3
+kuso project addon add shop cache --kind redis
 # All IMPLEMENTED kinds (chart renders a real workload + conn secret):
 #   postgres, redis, valkey, mongodb, mysql, rabbitmq, s3, mailpit,
 #   nats, meilisearch, clickhouse, redpanda (Kafka API).
@@ -35,43 +35,43 @@ kuso project addon add papelito cache --kind redis
 # Postgres wire TLS (off by default): --tls require  (references/addons.md).
 
 # 3. Service from a repo (default: build via dockerfile)
-kuso project service add papelito web \
+kuso project service add shop web \
   --runtime dockerfile --port 3000
 # 3a. Monorepo with a non-standard Dockerfile name/path:
 #     --dockerfile is RELATIVE to --path; default is "Dockerfile".
-kuso project service add papelito web \
+kuso project service add shop web \
   --runtime dockerfile --path . --dockerfile apps/web/Dockerfile.dev --port 3000
 
 # 3b. OR: service from a pre-built registry image (no build)
 #     kuso asks the registry first; a tag that doesn't exist is refused (--skip-image-check)
-kuso project service add papelito web \
+kuso project service add shop web \
   --runtime image \
-  --image-repo ghcr.io/sislelabs/papelito \
+  --image-repo ghcr.io/acme/shop \
   --image-tag v1.2.3 \
   --port 3000
 #     Private registry? Store a login, then attach it to the service.
 #     The password is read from stdin and never returned.
-echo "$GHCR_TOKEN" | kuso registry login papelito ghcr.io --username octo --password-stdin
-kuso project service set papelito web --image-pull-secret ghcr.io   # '' detaches
-kuso registry list papelito        # logout refuses while a service uses it
+echo "$GHCR_TOKEN" | kuso registry login shop ghcr.io --username octo --password-stdin
+kuso project service set shop web --image-pull-secret ghcr.io   # '' detaches
+kuso registry list shop        # logout refuses while a service uses it
 
 # 4. Domains
-kuso domains add papelito web papelito.example.com
+kuso domains add shop web shop.example.com
 
 # 5. Env vars — default `kuso env set` (the server stores most values in the
 #    service's managed Secret). `kuso secret set` writes the same Secret; use it
 #    for --env scoping, stdin input, or when the project's CLAUDE.md requires it.
-kuso env set papelito web NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
-pbpaste | kuso secret set papelito web STRIPE_SECRET_KEY -   # value on stdin, never in the command
+kuso env set shop web NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
+pbpaste | kuso secret set shop web STRIPE_SECRET_KEY -   # value on stdin, never in the command
 # Values shared across services → project-level shared secret (one key/call):
-pbpaste | kuso shared-secret set papelito JWT_SECRET=-       # subscribed services inherit it
+pbpaste | kuso shared-secret set shop JWT_SECRET=-       # subscribed services inherit it
 # Addon-conn key whose NAME differs from what your app reads → ${{ }} alias:
-kuso env set papelito web 'S3_ACCESS_KEY=${{ storage.S3_ACCESS_KEY_ID }}'
+kuso env set shop web 'S3_ACCESS_KEY=${{ storage.S3_ACCESS_KEY_ID }}'
 
 # 5b. Least privilege: trim a public frontend to no addons + no secrets.
-kuso env share papelito web ENVIRONMENT                # only this shared key
-kuso project addon unsubscribe papelito web db cache   # drop DB/redis conns
-kuso project addon list papelito web                   # verify what's mounted
+kuso env share shop web ENVIRONMENT                # only this shared key
+kuso project addon unsubscribe shop web db cache   # drop DB/redis conns
+kuso project addon list shop web                   # verify what's mounted
 
 # 6. The first build starts on its own: `service add` triggers it for
 #    repo-based runtimes and prints whether it started (`--no-build` skips it, so
@@ -81,18 +81,18 @@ kuso project addon list papelito web                   # verify what's mounted
 #    Monorepo: every push builds every service of the repo unless the service
 #    sets watch paths; then a push builds it only if a changed file matches.
 #    List shared code the service depends on too:
-#      kuso project service set papelito web --watch-paths 'apps/web/**,packages/ui/**'
+#      kuso project service set shop web --watch-paths 'apps/web/**,packages/ui/**'
 #    ('' clears them; kuso.yml: `watchPaths: [...]`). A push whose file
 #    list GitHub truncated builds anyway. `[skip ci]`, `[ci skip]` or
 #    `[skip kuso]` in the head commit message makes kuso ignore the push
 #    entirely (no builds, no kuso.yml apply). A PR preview follows the
 #    same watch paths against every file the PR changes (all services when
 #    the host can't list them); skip directives don't apply to previews.
-kuso build list papelito web
+kuso build list shop web
 
 # Watch it
-kuso logs papelito web -f
-kuso status papelito
+kuso logs shop web -f
+kuso status shop
 ```
 
 This imperative path is **the safe one**. Use it unless you have a specific reason to prefer config-as-code.
@@ -103,7 +103,7 @@ Long-lived non-production envs (`staging`, `qa`, `client-demo`) are first-class:
 
 ```bash
 # Create a staging env for one service, tracking the develop branch.
-kuso environment add papelito web staging --branch develop   # a branch the service doesn't deploy yet needs project admin
+kuso environment add shop web staging --branch develop   # a branch the service doesn't deploy yet needs project admin
 
 # Options:
 #   --host <fqdn>       custom host for the env (else auto <svc>-staging.<base>)
@@ -111,11 +111,11 @@ kuso environment add papelito web staging --branch develop   # a branch the serv
 #   --addons <kinds>    which stateful kinds get their OWN per-env instance
 #   --share-addons      legacy: share production's addons instead (no isolation;
 #                       s3 buckets are mounted read-only unless --s3-read-write)
-kuso environment list papelito
-kuso environment delete papelito papelito-web-staging   # full env name from `environment list`; production can't be deleted
+kuso environment list shop
+kuso environment delete shop shop-web-staging   # full env name from `environment list`; production can't be deleted
 
 # Per-env extra hostnames:
-kuso environment domain add papelito web staging staging.papelito.bg
+kuso environment domain add shop web staging staging.shop.example.com
 ```
 
 - **A new env starts with production's secret values** (the service's managed secrets and shared secrets), unless it has its own: the command lists them. Override with `kuso env set --env <name>` or `kuso secret set --env <name>` before you point it at anything live.

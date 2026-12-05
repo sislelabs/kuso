@@ -6,7 +6,7 @@
   sets the project base domain. Each service's auto-host is `<svc>.<base>`
   (the service whose short name == project gets the apex `<base>`). Changing it
   rewrites every env still on the old default host and re-mints certs.
-- **Custom domains** (`tickero.bg`, `api.tickero.bg`) are added with
+- **Custom domains** (`shop.example.com`, `api.shop.example.com`) are added with
   `kuso domains add <p> <svc> <host>` (a public host is always HTTPS; `--no-tls` is for a name that can't get a certificate). They land as the
   env's `additionalHosts` and get their own LE cert. `--env <name>` scopes to one
   env; without it the host is mirrored onto the PRODUCTION env. DNS must already
@@ -15,8 +15,8 @@
   IPs. On older servers without that endpoint, use the IP the kuso dashboard
   domain resolves to (`dig +short <kuso-domain>`).
 - A service can serve on its auto-host AND its custom hosts simultaneously.
-  Make the base domain your real domain (`--domain tickero.bg`) so the primary
-  host is `<svc>.tickero.bg` rather than `<svc>.<cluster-base>`.
+  Make the base domain your real domain (`--domain shop.example.com`) so the primary
+  host is `<svc>.shop.example.com` rather than `<svc>.<cluster-base>`.
 
 ## Path routing, redirects, headers
 

@@ -55,8 +55,8 @@ kuso environment reset <p> <svc> --env staging scale sleep             # follow 
 ePay.bg / Stripe / GitHub webhooks have short retry timeouts; a cold-start can exceed the sender's window. `spec.sleep.wakeOn.excludePaths` is the "this deployment MUST stay reachable" signal: when set, no env of the service sleeps, even with `scale.min=0`. Not a kuso.yml field (the strict parser rejects it; `kuso apply` leaves it untouched) — set it with the sleep command:
 
 ```bash
-kuso project service sleep tickero api --exclude-path /api/v1/payments/notify   # repeatable; replaces the list
-kuso project service sleep tickero api --exclude-paths-clear                    # envs can sleep again
+kuso project service sleep shop api --exclude-path /api/v1/payments/notify   # repeatable; replaces the list
+kuso project service sleep shop api --exclude-paths-clear                    # envs can sleep again
 ```
 
 **Semantic:** whole-deployment, not per-path routing. If any path matters, the whole deployment stays warm. For per-path isolation, split into two services.

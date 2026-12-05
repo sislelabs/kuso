@@ -39,10 +39,10 @@ When your addon is `external` (BYO managed Postgres via `spec.external.secretNam
 apiVersion: application.kuso.sislelabs.com/v1alpha1
 kind: KusoAddon
 spec:
-  project: tickero
+  project: shop
   kind: postgres
   external:
-    secretName: tickero-planetscale   # user creates this Secret with DATABASE_URL
+    secretName: shop-external-db   # user creates this Secret with DATABASE_URL
   backup:
     schedule: "0 3 * * *"
     retentionDays: 14

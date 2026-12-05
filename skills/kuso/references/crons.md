@@ -31,10 +31,10 @@ The cluster keeps the last three successful and three failed runs of a cron. Old
 Crons can POST an HMAC-signed payload to a webhook when they fail — anything where silent cron failure is a revenue leak. Project crons (`add-http` / `add-command` / `edit`) take it as flags; it is not a kuso.yml field:
 
 ```bash
-kuso cron edit tickero refund-deadline-sweep \
+kuso cron edit shop refund-deadline-sweep \
   --on-failure-webhook https://hooks.slack.com/services/... \
-  --on-failure-secret tickero-slack-conn:signing-secret     # optional signing key, <secret>:<key>
-kuso cron edit tickero refund-deadline-sweep --on-failure-clear
+  --on-failure-secret shop-slack-conn:signing-secret     # optional signing key, <secret>:<key>
+kuso cron edit shop refund-deadline-sweep --on-failure-clear
 ```
 
 The signing secret must be an addon conn Secret of the project (a name ending in `-conn`); the CRD rejects anything else. Editing the webhook always needs `--on-failure-webhook`, since the URL and secret are replaced together.

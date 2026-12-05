@@ -91,7 +91,7 @@ addons:
   - name: prod-db
     kind: postgres
     external:
-      secretName: tickero-planetscale   # user creates this with DATABASE_URL
+      secretName: shop-external-db   # user creates this with DATABASE_URL
     backup:
       schedule: "0 3 * * *"
       retentionDays: 14
