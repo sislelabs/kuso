@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -98,6 +99,7 @@ func (h *BackupsHandler) ListJobs(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
 	}
+	h.addRunningPodDetail(ctx, ns, runs)
 	restored, err := h.pitrRestoreRun(ctx, ns, cr)
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err.Error())
@@ -107,6 +109,29 @@ func (h *BackupsHandler) ListJobs(w http.ResponseWriter, r *http.Request) {
 		runs = append(runs, *restored) // the oldest: it came before everything else
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"jobs": runs})
+}
+
+// addRunningPodDetail says why a running job's pod hasn't started (no node
+// fits it, an image that won't pull), which the Job itself never does.
+func (h *BackupsHandler) addRunningPodDetail(ctx context.Context, ns string, runs []JobRun) {
+	var names []string
+	for _, r := range runs {
+		if r.Phase == "Running" {
+			names = append(names, r.Name)
+		}
+	}
+	if len(names) == 0 {
+		return
+	}
+	pods, err := h.Kube.Clientset.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{LabelSelector: "job-name in (" + strings.Join(names, ",") + ")"})
+	if err != nil {
+		return
+	}
+	for i := range runs {
+		if runs[i].Phase == "Running" {
+			runs[i].addPodDetail(pods.Items)
+		}
+	}
 }
 
 // JobStatus is GET …/backups/jobs/{job}: one Job's phase and, when it
