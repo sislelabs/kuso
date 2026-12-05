@@ -13,7 +13,7 @@ import (
 // noRenewCommands never renew the saved login first: they replace it,
 // drop it, or run without the network.
 var noRenewCommands = map[string]bool{
-	"login": true, "logout": true, "completion": true, "help": true, "version": true,
+	"login": true, "logout": true, "completion": true, "help": true, "version": true, "whoami": true,
 	"__complete": true, "__completeNoDesc": true,
 }
 
