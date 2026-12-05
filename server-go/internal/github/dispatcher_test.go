@@ -987,6 +987,34 @@ func TestDispatch_PRPreviewsDisabledSkipped(t *testing.T) {
 	}
 }
 
+// A service in the recycle bin gets no preview: the env would run a deleted
+// service outside the bin.
+func TestDispatch_PRSkipsBinnedService(t *testing.T) {
+	t.Parallel()
+	binned := seedSvc("alpha", "old")
+	binned.obj.SetAnnotations(map[string]string{kube.AnnInBin: "2026-12-03T00:00:00Z"})
+	d := newDispatcher(t,
+		seedProj("alpha", "https://github.com/example/alpha", "main", true, 5),
+		seedSvc("alpha", "web"),
+		binned,
+	)
+	body := []byte(`{
+		"action": "opened",
+		"number": 7,
+		"pull_request": {"author_association": "OWNER", "head": {"ref": "feat/x", "sha": "abc"}, "base": {"ref": "main"}, "state": "open"},
+		"repository": {"full_name": "example/alpha"}
+	}`)
+	if err := d.Dispatch(context.Background(), "pull_request", body); err != nil {
+		t.Fatalf("Dispatch: %v", err)
+	}
+	if _, err := d.Kube.GetKusoEnvironment(context.Background(), "kuso", "alpha-web-pr-7"); err != nil {
+		t.Fatalf("live service got no preview: %v", err)
+	}
+	if _, err := d.Kube.GetKusoEnvironment(context.Background(), "kuso", "alpha-old-pr-7"); err == nil {
+		t.Error("binned service got a preview env")
+	}
+}
+
 func TestDispatch_UnknownEvent(t *testing.T) {
 	t.Parallel()
 	d := newDispatcher(t)

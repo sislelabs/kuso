@@ -948,10 +948,15 @@ func (d *Dispatcher) onInstallationRepos(ctx context.Context, body []byte) error
 // service. We pull straight from the unstructured map rather than
 // decoding the full KusoService — both are O(1) lookups but staying on
 // the unstructured side keeps this file from importing the projects
-// package (and the import cycle that would create).
+// package (and the import cycle that would create). A service in the
+// recycle bin gets no preview or branch env either: it would run a deleted
+// service outside the bin.
 func svcPreviewsDisabled(u *unstructured.Unstructured) bool {
 	if u == nil {
 		return false
+	}
+	if kube.InBin(u.GetAnnotations()) {
+		return true
 	}
 	disabled, found, err := unstructured.NestedBool(u.Object, "spec", "previews", "disabled")
 	if err != nil || !found {

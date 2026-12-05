@@ -1213,6 +1213,9 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 	if err := kube.ServiceWritable(svc); err != nil {
 		return nil, err
 	}
+	if kube.InBin(svc.Annotations) {
+		return nil, fmt.Errorf("%w: service %s is in the recycle bin; restore it first (kuso trash restore %s service/%s)", ErrConflict, service, project, service)
+	}
 	readSpec := svc.Spec
 	proj, err := s.Kube.GetKusoProject(ctx, s.Namespace, project)
 	if err != nil {

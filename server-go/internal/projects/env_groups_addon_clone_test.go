@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -149,5 +150,49 @@ func TestCreateEnvGroup_SkipsBinnedAddon(t *testing.T) {
 	}
 	if c, _ := s.Kube.GetKusoAddon(ctx, "kuso", "acme-db-staging"); c != nil {
 		t.Fatal("a binned addon was copied into the group")
+	}
+}
+
+// Nor is a service in the recycle bin: the copy sat outside the bin, so
+// purging the service left it behind and starting it brought it back.
+func TestCreateEnvGroup_SkipsBinnedService(t *testing.T) {
+	t.Parallel()
+	binned := seedService("acme", "old", kube.KusoServiceSpec{Project: "acme", Port: 8080, Stopped: true})
+	binned.obj.SetAnnotations(map[string]string{kube.AnnInBin: "2026-12-03T00:00:00Z"})
+	s := fakeService(t,
+		seedProject("acme", kube.KusoProjectSpec{BaseDomain: "apps.example.com"}),
+		seedService("acme", "web", kube.KusoServiceSpec{Project: "acme", Port: 8080}),
+		seedEnv("acme", "web", "production", "main", "acme-web-production"),
+		binned,
+		seedEnv("acme", "old", "production", "main", "acme-old-production"),
+	)
+	ctx := context.Background()
+	if _, err := s.CreateEnvGroup(ctx, "acme", CreateEnvGroupRequest{Name: "staging"}); err != nil {
+		t.Fatalf("CreateEnvGroup: %v", err)
+	}
+	if c, _ := s.Kube.GetKusoService(ctx, "kuso", "acme-web-staging"); c == nil {
+		t.Fatal("the live service was not copied")
+	}
+	if c, _ := s.Kube.GetKusoService(ctx, "kuso", "acme-old-staging"); c != nil {
+		t.Fatal("a binned service was copied into the group")
+	}
+	if e, _ := s.Kube.GetKusoEnvironment(ctx, "kuso", "acme-old-staging"); e != nil {
+		t.Fatal("a binned service got an env in the group")
+	}
+}
+
+// Nor can a binned service be given a new environment by hand.
+func TestAddEnvironment_RefusesBinnedService(t *testing.T) {
+	t.Parallel()
+	binned := seedService("acme", "old", kube.KusoServiceSpec{Project: "acme", Port: 8080, Stopped: true})
+	binned.obj.SetAnnotations(map[string]string{kube.AnnInBin: "2026-12-03T00:00:00Z"})
+	s := fakeService(t,
+		seedProject("acme", kube.KusoProjectSpec{BaseDomain: "apps.example.com"}),
+		binned,
+		seedEnv("acme", "old", "production", "main", "acme-old-production"),
+	)
+	_, err := s.AddEnvironment(context.Background(), "acme", "old", CreateEnvRequest{Name: "qa", Branch: "main"})
+	if !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "recycle bin") {
+		t.Fatalf("err = %v, want a recycle-bin conflict", err)
 	}
 }
