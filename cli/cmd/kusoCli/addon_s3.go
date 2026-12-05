@@ -148,9 +148,18 @@ never touched. This cannot be undone.`,
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("purge: %w", err)
 		}
-		var out map[string]any
-		_ = json.Unmarshal(resp.Body(), &out)
-		fmt.Printf("deleted %v objects (%v)\n", out["deleted"], out["reason"])
+		var out struct {
+			Deleted     int      `json:"deleted"`
+			Reason      string   `json:"reason"`
+			KeysDeleted []string `json:"keysDeleted"`
+		}
+		if err := json.Unmarshal(resp.Body(), &out); err != nil {
+			return fmt.Errorf("decode: %w", err)
+		}
+		fmt.Printf("deleted %d objects (%s)\n", out.Deleted, out.Reason)
+		if len(out.KeysDeleted) > 0 {
+			fmt.Printf("deleted the backup keys that sealed them: %s\n", strings.Join(out.KeysDeleted, ", "))
+		}
 		return nil
 	},
 }
