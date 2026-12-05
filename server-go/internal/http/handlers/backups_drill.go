@@ -124,11 +124,12 @@ func addonVolumeBytes(a *kube.KusoAddon) int64 {
 }
 
 // newestPrimaryDump picks the newest primary pg_dump among keys (newest
-// first), skipping per-database sibling dumps.
+// first), skipping per-database sibling dumps and pre-restore copies, which
+// hold whatever state a restore was about to replace.
 func newestPrimaryDump(items []BackupObject) string {
 	for _, it := range items {
 		base := it.Key[strings.LastIndex(it.Key, "/")+1:]
-		if strings.HasSuffix(base, ".sql.gz") && !siblingDumpRe.MatchString(base) {
+		if it.Kind != preRestoreKind && strings.HasSuffix(base, ".sql.gz") && !siblingDumpRe.MatchString(base) {
 			return it.Key
 		}
 	}
@@ -184,6 +185,7 @@ func (h *BackupsHandler) Drill(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadGateway, "list backups: "+err.Error())
 			return
 		}
+		h.markPreRestoreDumps(ctx, project, cr.Name, items)
 		if req.Key = newestPrimaryDump(items); req.Key == "" {
 			writeErr(w, http.StatusNotFound, "no backups to drill for this addon")
 			return

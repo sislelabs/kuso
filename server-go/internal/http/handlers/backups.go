@@ -305,6 +305,12 @@ type BackupObject struct {
 	Key  string    `json:"key"`
 	Size int64     `json:"size"`
 	When time.Time `json:"when"`
+	// Kind is "pre-restore" for the copy a restore took of the data it was
+	// about to overwrite, with the backup that restore loaded and who ran
+	// it; empty for a scheduled or manual run.
+	Kind        string `json:"kind,omitempty"`
+	RestoredKey string `json:"restoredKey,omitempty"`
+	RestoredBy  string `json:"restoredBy,omitempty"`
 }
 
 // isManifestKey reports whether an S3 key is a sidecar (a manifest, or the
@@ -571,6 +577,7 @@ func (h *BackupsHandler) List(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadGateway, "list failed: "+err.Error())
 		return
 	}
+	h.markPreRestoreDumps(ctx, project, cr.Name, items)
 	w.Header().Set("X-Total-Count", strconv.Itoa(total))
 	writeJSON(w, http.StatusOK, items)
 }
@@ -856,6 +863,7 @@ func (h *BackupsHandler) Restore(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp := map[string]string{}
+	var preSnap *db.PreRestoreSnapshot
 	if !req.SkipSnapshot {
 		snap, since, warning, err := h.startPreRestoreSnapshot(ctx, ns, destCR)
 		if err != nil {
@@ -868,6 +876,7 @@ func (h *BackupsHandler) Restore(w http.ResponseWriter, r *http.Request) {
 		}
 		if snap != nil {
 			resp["snapshotJob"] = snap.Name
+			preSnap = &db.PreRestoreSnapshot{Project: project, Addon: destCR.Name, Since: since, Job: snap.Name, RestoredKey: req.Key, RestoredBy: auditUsername(ctx)}
 			// Only postgres can be asked whether the database exists yet.
 			snapDB := siblingDB
 			if destCR.Spec.Kind != "postgres" {
@@ -900,6 +909,11 @@ func (h *BackupsHandler) Restore(w http.ResponseWriter, r *http.Request) {
 	}
 	if credCopy {
 		h.adoptJobSecret(ctx, ns, created, credSecret)
+	}
+	if preSnap != nil && h.DB != nil {
+		if err := h.DB.RecordPreRestoreSnapshot(ctx, *preSnap); err != nil {
+			h.Logger.Warn("backup: record pre-restore snapshot; the list will show it as a scheduled dump", "job", preSnap.Job, "err", err)
+		}
 	}
 	// Audit: destructive cross-DB write. Logged regardless of
 	// outcome so a half-completed restore (Job created but pod
