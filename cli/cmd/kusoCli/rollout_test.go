@@ -70,6 +70,7 @@ func TestWaitRollout(t *testing.T) {
 		"bad image":                   {[]string{`{"state":"stuck","stateDetail":"the image tag v9 wasn't found"}`}, "stuck", "wasn't found"},
 		"never ready":                 {[]string{`{"state":"deploying","rolloutPending":"starting"}`}, "timeout", "not serving after"},
 		"never applied":               {[]string{`{"state":"running","rolloutPending":"applying"}`}, "timeout", "kuso health"},
+		"new service never rendered":  {[]string{`{"state":"running","rolloutPending":"applying"}`, `{"state":"unknown"}`}, "timeout", "kuso health"},
 		"stopped":                     {[]string{`{"state":"stopped","stateDetail":"stopped via kuso stop"}`}, "stopped", "service start"},
 		"volume backup":               {[]string{`{"state":"stopped","stateDetail":"stopped while a volume backup runs; kuso starts it again afterwards"}`, ok}, "", ""},
 		"asleep":                      {[]string{`{"state":"sleeping"}`}, "", ""},

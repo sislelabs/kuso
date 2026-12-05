@@ -76,6 +76,13 @@ func rolloutVerdict(status map[string]any) string {
 	return rolloutWaiting
 }
 
+// notApplied reports an env the operator hasn't rendered the change for:
+// still applying it, or a new service with no Deployment at all yet.
+func notApplied(status map[string]any) bool {
+	return asString(status["rolloutPending"]) == "applying" ||
+		asString(status["state"]) == "unknown" && asString(status["stateDetail"]) == ""
+}
+
 // rolloutFailHold is how long a failing state must last before the wait
 // gives up on it.
 func rolloutFailHold(status map[string]any) time.Duration {
@@ -113,6 +120,7 @@ func waitRollout(project string, services, groups []string, timeout time.Duratio
 	failingSince := map[string]time.Time{}
 	okPolls, superseded := 0, 0
 	last := ""
+	unapplied := false // what last names never reached the cluster
 	p := newPoller(3*time.Second, timeout, 24)
 	// The first read must not predate the change being waited for.
 	p.sleep(2 * time.Second)
@@ -149,7 +157,7 @@ func waitRollout(project string, services, groups []string, timeout time.Duratio
 					// Once may be a replica that hasn't seen the deploy yet.
 					if superseded++; superseded < 3 {
 						waiting++
-						last = key + ": still on " + other
+						last, unapplied = key+": still on "+other, false
 						continue
 					}
 					return false, &rolloutError{state: "superseded", msg: fmt.Sprintf("%s runs %s, not %s: another image was deployed after it", key, other, rolloutWant.Image)}
@@ -157,7 +165,7 @@ func waitRollout(project string, services, groups []string, timeout time.Duratio
 			case rolloutWaiting:
 				delete(failingSince, key)
 				waiting++
-				last = key + ": " + line
+				last, unapplied = key+": "+line, notApplied(status)
 			case rolloutFailing:
 				waiting++
 				if failingSince[key].IsZero() {
@@ -166,7 +174,7 @@ func waitRollout(project string, services, groups []string, timeout time.Duratio
 				if p.now().Sub(failingSince[key]) >= rolloutFailHold(status) {
 					return false, rolloutFailure(project, base, group, asString(mapAt(e, "spec")["runtime"]), status, p.now())
 				}
-				last = key + ": " + line
+				last, unapplied = key+": "+line, false
 			}
 		}
 		if matched == 0 {
@@ -181,7 +189,7 @@ func waitRollout(project string, services, groups []string, timeout time.Duratio
 	})
 	if errors.Is(err, errPollTimeout) {
 		msg := fmt.Sprintf("%s is not serving after %s: %s", target, timeout, last)
-		if strings.HasSuffix(last, rolloutLine(map[string]any{"rolloutPending": "applying"}, rolloutWaiting)) {
+		if unapplied {
 			msg += "; nothing picked the change up, so check that kuso-operator is running: kuso health"
 		}
 		return &rolloutError{state: "timeout", msg: msg}
