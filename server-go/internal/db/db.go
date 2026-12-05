@@ -156,6 +156,14 @@ func withConnectTimeout(dsn string) string {
 // Idempotent — applies the embedded schema on every Open so a fresh
 // install gets the full shape and an existing one is left intact.
 func Open(dsn string) (*DB, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), bootPingBudget)
+	defer cancel()
+	return OpenWaiting(ctx, dsn, nil)
+}
+
+// OpenWaiting is Open that waits for the database until ctx ends, telling
+// attempt (when set) how each connection try went.
+func OpenWaiting(ctx context.Context, dsn string, attempt func(error)) (*DB, error) {
 	if dsn == "" {
 		return nil, fmt.Errorf("db: empty DSN (set KUSO_DB_DSN)")
 	}
@@ -189,11 +197,14 @@ func Open(dsn string) (*DB, error) {
 
 	// Boot ping with backoff. Postgres may be starting on a fresh install
 	// or replaying WAL after a crash; exiting after a few seconds turned
-	// that recovery into a kuso-server crashloop. The budget stays inside
-	// the startupProbe's 5 minutes.
-	pctx, cancel := context.WithTimeout(context.Background(), bootPingBudget)
-	err = pingWithBackoff(pctx, func(ctx context.Context) error { return Probe(ctx, sqldb) }, slog.Default())
-	cancel()
+	// that recovery into a kuso-server crashloop.
+	err = pingWithBackoff(ctx, func(ctx context.Context) error {
+		err := Probe(ctx, sqldb)
+		if attempt != nil {
+			attempt(err)
+		}
+		return err
+	}, slog.Default())
 	if err != nil {
 		_ = sqldb.Close()
 		return nil, fmt.Errorf("db: ping: %w", err)

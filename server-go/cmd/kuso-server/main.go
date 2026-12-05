@@ -177,8 +177,54 @@ func main() {
 		logger.Info("auth: accepting tokens from previous JWT secrets", "count", len(previousJWTSecrets))
 	}
 
-	database, err := db.Open(*dbDSN)
+	// sigCtx cancels on SIGTERM / SIGINT; see workerCtx below for the
+	// two-tier shutdown.
+	sigCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	// The listener comes up before the database: until the router is
+	// wired, boot answers the probes (live while it makes progress, never
+	// ready) and tells API callers it is waiting for its database. Waiting
+	// has no deadline; restarting the pod wouldn't bring Postgres back.
+	boot := newBootHandler(time.Now)
+	handler := &swapHandler{}
+	handler.set(boot)
+	srv := &http.Server{
+		Addr:    *addr,
+		Handler: handler,
+		// ReadHeaderTimeout caps the slowloris-style header-trickle
+		// vector; ReadTimeout caps the body. WriteTimeout stays 0 so
+		// the SSE log streamer + WS log tail aren't capped — each
+		// has its own per-request timeout via context.WithTimeout in
+		// the handler. IdleTimeout closes idle keep-alive sockets so
+		// they don't pin memory forever.
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    1 << 20, // 1 MiB; chimw.RequestID + auth fit in well under
+		// BaseContext gives every request a context that derives from
+		// the server's lifecycle. On graceful Shutdown, the handler
+		// goroutines still in flight see ctx.Done() and unwind — in
+		// particular the long-lived log-tail WS goroutines, which
+		// would otherwise hang the rolling update past srv.Shutdown's
+		// timeout. sigCtx is the right parent: it cancels on
+		// SIGTERM/SIGINT, which is exactly when we want WSes to
+		// close.
+		BaseContext: func(_ net.Listener) context.Context { return sigCtx },
+	}
+	go func() {
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Error("http server failed", "err", err)
+			stop()
+		}
+	}()
+
+	database, err := db.OpenWaiting(sigCtx, *dbDSN, boot.attempt)
 	if err != nil {
+		if sigCtx.Err() != nil {
+			logger.Info("shutdown signal received while waiting for the database")
+			return
+		}
 		logger.Error("db: open", "err", err, "dsn", redactDSN(*dbDSN))
 		os.Exit(2)
 	}
@@ -272,8 +318,6 @@ func main() {
 	// log. Postgres rolls back the partial write, the operator sees
 	// the patched CR but kuso has no record — confusing during
 	// post-incident review.
-	sigCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
 	workerCtx, cancelWorkers := context.WithCancel(context.Background())
 	defer cancelWorkers()
 	// ctx is the alias most code below uses for "the long-running
@@ -1755,37 +1799,8 @@ func main() {
 		BaseCtx:               ctx,
 	})
 
-	srv := &http.Server{
-		Addr:    *addr,
-		Handler: r,
-		// ReadHeaderTimeout caps the slowloris-style header-trickle
-		// vector; ReadTimeout caps the body. WriteTimeout stays 0 so
-		// the SSE log streamer + WS log tail aren't capped — each
-		// has its own per-request timeout via context.WithTimeout in
-		// the handler. IdleTimeout closes idle keep-alive sockets so
-		// they don't pin memory forever.
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		IdleTimeout:       120 * time.Second,
-		MaxHeaderBytes:    1 << 20, // 1 MiB; chimw.RequestID + auth fit in well under
-		// BaseContext gives every request a context that derives from
-		// the server's lifecycle. On graceful Shutdown, the handler
-		// goroutines still in flight see ctx.Done() and unwind — in
-		// particular the long-lived log-tail WS goroutines, which
-		// would otherwise hang the rolling update past srv.Shutdown's
-		// timeout. sigCtx is the right parent: it cancels on
-		// SIGTERM/SIGINT, which is exactly when we want WSes to
-		// close.
-		BaseContext: func(_ net.Listener) context.Context { return sigCtx },
-	}
-
-	go func() {
-		logger.Info("kuso-server listening", "addr", *addr, "version", version.Version())
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			logger.Error("http server failed", "err", err)
-			stop()
-		}
-	}()
+	handler.set(r)
+	logger.Info("kuso-server listening", "addr", *addr, "version", version.Version())
 
 	// LogLine indexes are built CONCURRENTLY here, after the listener,
 	// rather than in db.Open: on a large table the build outlasts the
