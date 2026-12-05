@@ -346,11 +346,11 @@ func (s *Service) NamedEnvInheritanceWarnings(ctx context.Context, project, serv
 	var out []string
 	if keys, err := s.listSecretKeys(ctx, ns, kube.ServiceSecretName(project, short)); err == nil && len(keys) > 0 {
 		keys = slices.Sorted(slices.Values(keys))
-		out = append(out, fmt.Sprintf("%s: %d secret(s) shared with production, same value (%s); give %s its own with `kuso secret set %s %s KEY VALUE --env %s`",
+		out = append(out, fmt.Sprintf("%s: %d secret(s) shared with production, same value (%s); give %s its own with `kuso secret set %s %s KEY - --env %s`",
 			env, len(keys), strings.Join(keys, ", "), env, project, short, env))
 	}
 	if keys := s.inheritedSharedKeys(ctx, ns, project, svc.Spec.SharedEnvKeys); len(keys) > 0 {
-		out = append(out, fmt.Sprintf("%s: %d project shared secret(s) inherited with production's value (%s); override with `kuso secret set %s %s KEY VALUE --env %s --force`",
+		out = append(out, fmt.Sprintf("%s: %d project shared secret(s) inherited with production's value (%s); override with `kuso secret set %s %s KEY - --env %s --force`",
 			env, len(keys), strings.Join(keys, ", "), project, short, env))
 	}
 	return append(out, s.missingSiblingWarnings(ctx, ns, project, svc, env)...)

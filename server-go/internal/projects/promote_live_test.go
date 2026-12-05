@@ -48,5 +48,15 @@ func TestPromoteImage_AcceptsWhatIsServing(t *testing.T) {
 		if (err == nil) != (tc.want == "") || (err != nil && !strings.Contains(err.Error(), tc.want)) {
 			t.Errorf("%s: %v, want %q", tc.name, err, tc.want)
 		}
+		// r9b:UX-promote: an editor can't force, so isn't told to.
+		if err != nil && strings.Contains(err.Error(), "force") {
+			t.Errorf("%s: offers force to a caller who may not: %v", tc.name, err)
+		}
+		if tc.want != "" {
+			_, err = s.PromoteImage(context.Background(), "alpha", "web", PromoteRequest{From: "staging", AllowExec: true})
+			if err == nil || !strings.HasSuffix(err.Error(), "or force the promotion") {
+				t.Errorf("%s: admin isn't offered force: %v", tc.name, err)
+			}
+		}
 	}
 }

@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -124,7 +126,7 @@ func (h *ProjectsHandler) GetNeeds(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, "the list is still being worked out, retry shortly")
 		return
 	}
-	items := append(append([]needs.Item(nil), snap.items...), h.personalNeeds(ctx, v.Self)...)
+	items := append(append([]needs.Item(nil), snap.items...), h.personalNeeds(ctx, v)...)
 	dismissed := map[string]needs.Dismissal{}
 	dismissProject := map[string]string{}
 	if h.DB != nil {
@@ -196,7 +198,7 @@ func (h *ProjectsHandler) DismissNeed(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, "the list is still being worked out, retry shortly")
 		return
 	}
-	all := append(append([]needs.Item(nil), snap.items...), h.personalNeeds(ctx, v.Self)...)
+	all := append(append([]needs.Item(nil), snap.items...), h.personalNeeds(ctx, v)...)
 	var item *needs.Item
 	for i := range all {
 		if all[i].ID == id {
@@ -1152,11 +1154,22 @@ func (h *ProjectsHandler) needsSandboxes(ctx context.Context) ([]needs.Item, err
 	return out, nil
 }
 
-// personalNeeds are the caller's own items: API tokens about to expire.
-func (h *ProjectsHandler) personalNeeds(ctx context.Context, userID string) []needs.Item {
-	if h.DB == nil || userID == "" {
+// personalNeeds are the caller's own items: API tokens about to expire and
+// change requests waiting for their decision. None for a caller signed in
+// with an API token: that is an agent or a script, which can neither make
+// its owner's tokens nor decide requests, and the owner's token names are
+// none of its business.
+func (h *ProjectsHandler) personalNeeds(ctx context.Context, v needs.Viewer) []needs.Item {
+	if h.DB == nil || v.Self == "" {
 		return nil
 	}
+	if c, ok := auth.ClaimsFromContext(ctx); !ok || c.Strategy == "token" {
+		return nil
+	}
+	return append(h.tokenNeeds(ctx, v.Self), h.changeRequestNeeds(ctx, v)...)
+}
+
+func (h *ProjectsHandler) tokenNeeds(ctx context.Context, userID string) []needs.Item {
 	toks, err := h.DB.ListTokensForUser(ctx, userID)
 	if err != nil {
 		h.Logger.Warn("needs: list tokens", "err", err)
@@ -1165,7 +1178,10 @@ func (h *ProjectsHandler) personalNeeds(ctx context.Context, userID string) []ne
 	now := time.Now()
 	var out []needs.Item
 	for _, t := range toks {
-		if !t.IsActive || t.ExpiresAt.Before(now) || t.ExpiresAt.Sub(now) > tokenWarn {
+		// A token made to live a day is warned about a quarter of its life
+		// ahead, not from birth.
+		warn := min(tokenWarn, t.ExpiresAt.Sub(t.CreatedAt)/4)
+		if !t.IsActive || t.ExpiresAt.Before(now) || t.ExpiresAt.Sub(now) > warn || selfRenewing(t.Name.String) {
 			continue
 		}
 		name := t.Name.String
@@ -1178,6 +1194,66 @@ func (h *ProjectsHandler) personalNeeds(ctx context.Context, userID string) []ne
 			Title:   fmt.Sprintf("Your API token %q expires in %s", name, expiresIn(t.ExpiresAt.Sub(now))),
 			Impact:  "Whatever uses it (CI, an agent, a script) stops working when it does.",
 			Fixes:   []needs.Fix{{Label: "Make a new token", CLI: "kuso token create --help", Link: "/settings/tokens"}},
+		})
+	}
+	return out
+}
+
+// selfRenewing: the token of an agent `kuso setup agent` made, which the
+// CLI renews itself whenever the agent runs.
+func selfRenewing(name string) bool {
+	return strings.HasPrefix(name, "agent:")
+}
+
+// changeRequestNeeds is one item per project with change requests the
+// caller may decide.
+func (h *ProjectsHandler) changeRequestNeeds(ctx context.Context, v needs.Viewer) []needs.Item {
+	var projects []string
+	if v.Admin {
+		all, err := h.Svc.List(ctx)
+		if err != nil {
+			h.Logger.Warn("needs: change requests: list projects", "err", err)
+			return nil
+		}
+		for _, p := range all {
+			projects = append(projects, p.Name)
+		}
+	} else {
+		for p := range v.Projects {
+			projects = append(projects, p)
+		}
+	}
+	projects = slices.DeleteFunc(projects, func(p string) bool { return !mayDecide(ctx, h.DB, p) })
+	if len(projects) == 0 {
+		return nil
+	}
+	pending, err := h.DB.ListChangeRequests(ctx, db.ChangeFilter{Projects: projects, Status: db.ChangePending})
+	if err != nil {
+		h.Logger.Warn("needs: change requests", "err", err)
+		return nil
+	}
+	byProject := map[string][]db.ChangeRequest{}
+	for _, cr := range pending {
+		if cr.RequestedBy != v.Self && slices.Contains(projects, cr.Project) {
+			byProject[cr.Project] = append(byProject[cr.Project], cr)
+		}
+	}
+	var out []needs.Item
+	for _, p := range slices.Sorted(maps.Keys(byProject)) {
+		crs := byProject[p] // newest first
+		title := fmt.Sprintf("A change request in %s waits for your decision", p)
+		if len(crs) > 1 {
+			title = fmt.Sprintf("%d change requests in %s wait for your decision", len(crs), p)
+		}
+		first := crs[len(crs)-1]
+		since := first.CreatedAt
+		out = append(out, needs.Item{
+			ID: needs.ID(needs.KindChangeRequest, p), Kind: needs.KindChangeRequest, Severity: needs.Medium,
+			Project: p, Self: v.Self, Episode: crs[0].ID, Since: &since,
+			Title:  title,
+			Cause:  fmt.Sprintf("%s asked to %s", first.RequesterName, first.Summary),
+			Impact: fmt.Sprintf("Nothing changes until someone decides; it expires on %s.", first.ExpiresAt.UTC().Format("Jan 2")),
+			Fixes:  []needs.Fix{needs.CommandFix("Review and decide", "kuso request list --project "+p+" --status pending", "/projects/"+p+"/settings")},
 		})
 	}
 	return out

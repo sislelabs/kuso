@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -124,12 +125,30 @@ func (h *TrashHandler) ListAll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := []BinItem{}
+	hidden := 0
 	for _, it := range items {
-		if callerRoleIn(r.Context(), h.DB, it.Project) != "" && h.seesItem(r.Context(), &it) {
-			out = append(out, h.listed(r.Context(), it))
+		if callerRoleIn(r.Context(), h.DB, it.Project) == "" {
+			continue
 		}
+		if !h.seesItem(r.Context(), &it) {
+			hidden++
+			continue
+		}
+		out = append(out, h.listed(r.Context(), it))
 	}
+	setBinHidden(w, hidden)
 	writeJSON(w, http.StatusOK, out)
+}
+
+// headerBinHidden counts the items of the caller's projects left out of a
+// bin listing because they belong to environments outside the caller's
+// limit, so "empty" isn't claimed of a bin that isn't.
+const headerBinHidden = "X-Kuso-Hidden"
+
+func setBinHidden(w http.ResponseWriter, n int) {
+	if n > 0 {
+		w.Header().Set(headerBinHidden, strconv.Itoa(n))
+	}
 }
 
 // List lists one project's bin.
@@ -144,11 +163,15 @@ func (h *TrashHandler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := make([]BinItem, 0, len(items))
+	hidden := 0
 	for _, it := range items {
-		if h.seesItem(r.Context(), &it) {
-			out = append(out, h.listed(r.Context(), it))
+		if !h.seesItem(r.Context(), &it) {
+			hidden++
+			continue
 		}
+		out = append(out, h.listed(r.Context(), it))
 	}
+	setBinHidden(w, hidden)
 	writeJSON(w, http.StatusOK, out)
 }
 
