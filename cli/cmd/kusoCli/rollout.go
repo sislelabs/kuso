@@ -262,20 +262,35 @@ func rolloutLine(status map[string]any, verdict string) string {
 
 // failingRolloutHints are the commands for a failing rollout of svc in
 // group. Every one names the env: without --env they act on production.
-// back is empty when there is nothing to roll back to (a first deploy).
+// back is empty when there is nothing to roll back to (a first deploy; for
+// an image service, nothing still serving for rollout revert to go back to).
 func failingRolloutHints(project, svc, group, runtime string, canPrevious bool) (look, back string) {
 	env := ""
 	if group != "" && group != "production" {
 		env = " --env " + group
 	}
 	look = fmt.Sprintf("kuso service crash %s %s%s", project, svc, env)
-	if canPrevious {
+	switch {
+	case !canPrevious:
+	case runtime == "image":
+		back = fmt.Sprintf("kuso rollout revert %s %s%s", project, svc, env)
+	default:
 		back = fmt.Sprintf("kuso build rollback %s %s --previous%s", project, svc, env)
 	}
-	if runtime == "image" {
-		back = fmt.Sprintf("kuso rollout revert %s %s%s", project, svc, env)
-	}
 	return look, back
+}
+
+// canGoBack: rollout revert needs a version still serving; build rollback
+// needs an earlier build.
+func canGoBack(project, svc, group, runtime string, status map[string]any) bool {
+	if runtime != "image" {
+		return hasPreviousBuild(project, svc, group)
+	}
+	if b, _ := mapAt(status, "rollout")["previousServing"].(bool); b {
+		return true
+	}
+	ready, _ := mapAt(status, "replicas")["ready"].(float64)
+	return ready > 0
 }
 
 // hasPreviousBuild reports whether `build rollback --previous` has a
@@ -306,7 +321,7 @@ func rolloutFailure(project, svc, group, runtime string, status map[string]any, 
 		serviceStatusLabel(asString(status["state"])), rolloutReason(status, now))
 	switch state {
 	case "rollout_failing", "crashlooping", "stuck":
-		look, back := failingRolloutHints(project, svc, group, runtime, runtime != "image" && hasPreviousBuild(project, svc, group))
+		look, back := failingRolloutHints(project, svc, group, runtime, canGoBack(project, svc, group, runtime, status))
 		// No container ran, so there is no crash to look at.
 		if asString(mapAt(status, "stuck")["reason"]) == "unschedulable" {
 			look = roomHint(project, svc+envFlag(group))
@@ -314,6 +329,8 @@ func rolloutFailure(project, svc, group, runtime string, status map[string]any, 
 		msg += "\n  look:      " + look
 		if back != "" {
 			msg += fmt.Sprintf("\n  roll back: %s, or kuso revision undo %s %s%s for a config change", back, project, svc, envFlag(group))
+		} else if runtime == "image" {
+			msg += fmt.Sprintf("\n  roll back: no earlier version is serving to go back to; deploy a tag that works (kuso deploy image %s %s%s --tag <tag>), or kuso revision undo %s %s%s undoes a config change", project, svc, envFlag(group), project, svc, envFlag(group))
 		} else {
 			msg += fmt.Sprintf("\n  roll back: no earlier build to go back to; kuso revision undo %s %s%s undoes a config change", project, svc, envFlag(group))
 		}
