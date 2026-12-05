@@ -3,10 +3,12 @@ package kusoCli
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/go-resty/resty/v2"
 	"github.com/spf13/cobra"
 
 	"kuso/pkg/kusoApi"
@@ -150,11 +152,31 @@ func revertedChange(change revisionRow, revs []revisionRow) string {
 	return "revision " + of
 }
 
+func isServiceChange(r revisionRow) bool {
+	return revisionChangedKeys(r) != nil || r.snapshot().Op == "service.envSecret"
+}
+
+func isEnvVarChange(r revisionRow) bool {
+	return r.snapshot().Op == "environment.overrides"
+}
+
+// newestAt is when the newest revision match accepts was made; ok is
+// false when there is none.
+func newestAt(revs []revisionRow, match func(revisionRow) bool) (at time.Time, ok bool) {
+	for _, r := range sortRevisionsNewestFirst(revs) {
+		if match(r) {
+			at, _ = time.Parse(time.RFC3339, r.CreatedAt)
+			return at, true
+		}
+	}
+	return time.Time{}, false
+}
+
 func planUndo(revs []revisionRow) (*undoPlan, error) {
 	sorted := sortRevisionsNewestFirst(revs)
 	idx := -1
 	for i, r := range sorted {
-		if revisionChangedKeys(r) != nil || r.snapshot().Op == "service.envSecret" {
+		if isServiceChange(r) {
 			idx = i
 			break
 		}
@@ -199,7 +221,7 @@ func planUndo(revs []revisionRow) (*undoPlan, error) {
 // changes can be taken back there.
 func planEnvUndo(revs []revisionRow, env string) (*undoPlan, error) {
 	for _, r := range sortRevisionsNewestFirst(revs) {
-		if r.snapshot().Op != "environment.overrides" {
+		if !isEnvVarChange(r) {
 			continue
 		}
 		if !r.Undoable {
@@ -208,6 +230,22 @@ func planEnvUndo(revs []revisionRow, env string) (*undoPlan, error) {
 		return &undoPlan{change: r, undoVars: true}, nil
 	}
 	return nil, fmt.Errorf("no variable change on %s to undo", env)
+}
+
+// planCopyUndo is the plan for an environment made by 'kuso environment
+// create': its settings live on its own copy of the service (svcRevs) and
+// its variables on that copy's environment (envRevs), so the newest change
+// of either kind is the one to undo.
+func planCopyUndo(svcRevs, envRevs []revisionRow, env string) (*undoPlan, error) {
+	svcAt, svcOK := newestAt(svcRevs, isServiceChange)
+	envAt, envOK := newestAt(envRevs, isEnvVarChange)
+	switch {
+	case svcOK && (!envOK || svcAt.After(envAt)):
+		return planUndo(svcRevs)
+	case envOK:
+		return planEnvUndo(envRevs, env)
+	}
+	return nil, fmt.Errorf("no change on %s to undo", env)
 }
 
 // describe reads after "undo" / "undid": "the healthcheck change from 2m
@@ -255,8 +293,10 @@ goes back to the values it replaced, also when it was the first one. (For
 a change recorded by an older server, an older revision that set exactly
 the same fields is replayed, or the fields go back to their defaults.)
 It's a service setting, so every environment rolls.
---env <name> undoes the newest variable change made on that environment
-alone ('kuso env set --env', 'kuso secret set --env'); only it rolls.
+--env <name> undoes a change made on that environment alone; only it
+rolls. On an environment made by 'kuso environment create' that is its
+newest change of any kind ('kuso service set --env', 'kuso env set --env');
+on any other environment, its newest variable change.
 --dry-run prints the plan without changing anything.`,
 	Example: `  kuso revision undo shop api --dry-run
   kuso revision undo shop api --yes
@@ -268,22 +308,30 @@ alone ('kuso env set --env', 'kuso secret set --env'); only it rolls.
 		}
 		project, service := args[0], args[1]
 		env := strings.TrimSpace(revisionUndoEnv)
-		resp, err := api.ListRevisions(project, "service", service)
+		if env == "" && envCopyTarget != nil {
+			env = envCopyTarget.group
+		}
+		var svcRevs, envRevs []revisionRow
+		if env == "" || envCopyTarget != nil {
+			if err := listRevisionRows(&svcRevs, func() (*resty.Response, error) { return api.ListRevisions(project, "service", service) }); err != nil {
+				return err
+			}
+		}
 		if env != "" {
-			resp, err = api.ListEnvRevisions(project, service, env)
+			if err := listRevisionRows(&envRevs, func() (*resty.Response, error) { return api.ListEnvRevisions(project, service, env) }); err != nil {
+				return err
+			}
 		}
-		if err := checkRespErr(resp, err); err != nil {
-			return fmt.Errorf("list revisions: %w", err)
-		}
-		var revs []revisionRow
-		if err := json.Unmarshal(resp.Body(), &revs); err != nil {
-			return fmt.Errorf("decode: %w", err)
-		}
+		revs := append(slices.Clone(svcRevs), envRevs...)
 		var plan *undoPlan
-		if env != "" {
-			plan, err = planEnvUndo(revs, env)
-		} else {
-			plan, err = planUndo(revs)
+		var err error
+		switch {
+		case env != "" && envCopyTarget != nil:
+			plan, err = planCopyUndo(svcRevs, envRevs, env)
+		case env != "":
+			plan, err = planEnvUndo(envRevs, env)
+		default:
+			plan, err = planUndo(svcRevs)
 		}
 		if err != nil {
 			return err
@@ -313,9 +361,11 @@ alone ('kuso env set --env', 'kuso secret set --env'); only it rolls.
 		if env != "" {
 			rolls = "Only " + env + " rolls."
 		}
-		if err := confirmDestructive(revisionUndoYes, fmt.Sprintf("%s/%s: undo %s? %s", project, service, plan.describe(), rolls)); err != nil {
+		shown := displayService(service)
+		if err := confirmDestructive(revisionUndoYes, fmt.Sprintf("%s/%s: undo %s? %s", project, shown, plan.describe(), rolls)); err != nil {
 			return err
 		}
+		var resp *resty.Response
 		if plan.undoVars || plan.exact {
 			resp, err = api.UndoRevision(project, plan.change.ID)
 		} else if plan.target != nil {
@@ -326,19 +376,30 @@ alone ('kuso env set --env', 'kuso secret set --env'); only it rolls.
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("undo: %w", err)
 		}
-		waitCmd := fmt.Sprintf("kuso rollout wait %s %s", project, service)
+		waitCmd := fmt.Sprintf("kuso rollout wait %s %s", project, shown)
 		if env != "" {
 			waitCmd += " --env " + env
 		}
-		fmt.Printf("%s/%s: undid %s; check the rollout with '%s'\n", project, service, plan.describe(), waitCmd)
+		fmt.Printf("%s/%s: undid %s; check the rollout with '%s'\n", project, shown, plan.describe(), waitCmd)
 		return nil
 	},
+}
+
+func listRevisionRows(out *[]revisionRow, list func() (*resty.Response, error)) error {
+	resp, err := list()
+	if err := checkRespErr(resp, err); err != nil {
+		return fmt.Errorf("list revisions: %w", err)
+	}
+	if err := json.Unmarshal(resp.Body(), out); err != nil {
+		return fmt.Errorf("decode: %w", err)
+	}
+	return nil
 }
 
 func init() {
 	addRolloutWait(revisionUndoCmd, "env")
 	revisionCmd.AddCommand(revisionUndoCmd)
-	revisionUndoCmd.Flags().StringVar(&revisionUndoEnv, "env", "", "undo the newest variable change made on this `environment` only")
+	revisionUndoCmd.Flags().StringVar(&revisionUndoEnv, "env", "", "undo the newest change made on this `environment` only")
 	revisionUndoCmd.Flags().BoolVarP(&revisionUndoYes, "yes", "y", false, "skip the confirmation prompt")
 	revisionUndoCmd.Flags().BoolVar(&revisionUndoDryRun, "dry-run", false, "print what would be undone and change nothing")
 }

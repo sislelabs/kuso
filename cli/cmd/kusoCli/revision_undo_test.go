@@ -2,8 +2,13 @@ package kusoCli
 
 import (
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"kuso/pkg/kusoApi"
 )
 
 func rev(id, at, snapshot string) revisionRow {
@@ -145,5 +150,62 @@ func TestUndoOfAnUndoSaysItReapplies(t *testing.T) {
 	}
 	if got := revertedChange(revs[0], revs); got != "" {
 		t.Errorf("a direct edit reapplies nothing, got %q", got)
+	}
+}
+
+// S1: `rollout wait` on a broken staging made by 'kuso environment create'
+// hints `revision undo <p> <svc> --env staging`; that must undo the copy's
+// newest change of any kind, not only a variable change.
+func TestRevisionUndoEnvOnACopyUndoesNewestChangeOfAnyKind(t *testing.T) {
+	cmdChange := `{"id":"cmd","createdAt":"2026-12-01T10:00:00Z","snapshot":{"patch":{"command":["sh"]},"before":{"command":[]}}}`
+	varChange := func(at string) string {
+		return `{"id":"vars","createdAt":"` + at + `","undoable":true,"snapshot":{"op":"environment.overrides","env":"staging"}}`
+	}
+	for _, tc := range []struct {
+		varsAt, want string
+	}{
+		{"2026-12-01T09:00:00Z", "cmd"},
+		{"2026-12-01T11:00:00Z", "vars"},
+	} {
+		f := &copyProject{project: "shop", service: "web"}
+		var undone []string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch {
+			case r.URL.Path == "/api/projects/shop/services":
+				_ = json.NewEncoder(w).Encode(f.services())
+			case r.URL.Path == "/api/projects/shop/revisions/service/web-staging" && r.URL.Query().Get("env") == "staging":
+				_, _ = io.WriteString(w, "["+varChange(tc.varsAt)+"]")
+			case r.URL.Path == "/api/projects/shop/revisions/service/web-staging":
+				_, _ = io.WriteString(w, "["+cmdChange+"]")
+			case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/revert"):
+				undone = append(undone, strings.Split(r.URL.Path, "/")[5])
+				_, _ = io.WriteString(w, "{}")
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+		api = &kusoApi.KusoClient{}
+		api.Init(srv.URL, "test-token")
+		out := captureStdout(t, func() {
+			if _, err := runRoot(t, "revision", "undo", "shop", "web", "--env", "staging", "--yes"); err != nil {
+				t.Errorf("vars at %s: %v", tc.varsAt, err)
+			}
+		})
+		srv.Close()
+		api = nil
+		if len(undone) != 1 || undone[0] != tc.want {
+			t.Errorf("vars at %s: undid %v, want [%s]\n%s", tc.varsAt, undone, tc.want, out)
+		}
+		if !strings.Contains(out, "kuso rollout wait shop web --env staging") {
+			t.Errorf("vars at %s: wait hint names the internal copy:\n%s", tc.varsAt, out)
+		}
+	}
+}
+
+func TestPlanCopyUndoWithNothingToUndo(t *testing.T) {
+	_, err := planCopyUndo(nil, []revisionRow{rev("img", "2026-12-01T10:00:00Z", `{"op":"environment.image"}`)}, "staging")
+	if err == nil || err.Error() != "no change on staging to undo" {
+		t.Errorf("err = %v", err)
 	}
 }
