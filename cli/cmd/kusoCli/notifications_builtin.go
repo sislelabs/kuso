@@ -109,7 +109,7 @@ since then has no row. Test sends aren't recorded.`,
 			return fmt.Errorf("unsupported output format %q", notificationsDeliveriesOutput)
 		}
 		if len(rows) == 0 {
-			fmt.Println("no deliveries recorded in the retention window")
+			emptyList(os.Stdout, "no deliveries recorded in the retention window")
 			return nil
 		}
 		t := tablewriter.NewWriter(os.Stdout)

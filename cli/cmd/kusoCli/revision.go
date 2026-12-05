@@ -50,7 +50,7 @@ var revisionListCmd = &cobra.Command{
 			return jsonOut(items)
 		case "table", "":
 			if len(items) == 0 {
-				fmt.Println("no revisions yet")
+				emptyList(os.Stdout, "no revisions yet")
 				return nil
 			}
 			t := tablewriter.NewWriter(os.Stdout)

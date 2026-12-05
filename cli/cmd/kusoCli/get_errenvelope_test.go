@@ -43,7 +43,7 @@ func TestAPIErrorMessage(t *testing.T) {
 		{"production refusal offers --propose", 403, `{"error":"forbidden: production needs a project admin","code":"production_admin_required"}`,
 			"forbidden: production needs a project admin (403); or ask a project admin to approve it: rerun with --propose"},
 		{"unproposable production refusal", 403, `{"error":"forbidden: x","code":"production_admin_required","proposable":false}`, "forbidden: x (403)"},
-		{"traefik with no replica", 503, "no available server\n", "kuso server is not ready: no replica is in service, try again in a minute (503)"},
+		{"traefik with no replica", 503, "no available server\n", "kuso server is not ready: no replica is in service (it may be restarting, or waiting for its database); try again in a minute, and if this lasts check the control-plane Postgres (503)"},
 	}
 	for _, tc := range cases {
 		if got := apiErrorMessage(tc.status, tc.body); got != tc.want {

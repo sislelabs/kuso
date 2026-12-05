@@ -75,7 +75,7 @@ var drainListCmd = &cobra.Command{
 			return jsonOut(items)
 		}
 		if len(items) == 0 {
-			fmt.Println("no drains configured")
+			emptyList(os.Stdout, "no drains configured")
 			return nil
 		}
 		t := tablewriter.NewWriter(os.Stdout)

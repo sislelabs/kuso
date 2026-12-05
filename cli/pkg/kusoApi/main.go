@@ -13,9 +13,13 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
 	"net/url"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-resty/resty/v2"
@@ -48,6 +52,33 @@ type KusoClient struct {
 
 	// ServerVersion is the X-Kuso-Server-Version the last answer carried.
 	ServerVersion string
+
+	// Warnings receives the database-outage warning; nil means os.Stderr.
+	Warnings io.Writer
+	dbDown   atomic.Bool
+}
+
+// dbStateHeader is set on every /api answer while kuso-server can't reach
+// its Postgres; reads served from the cluster still answer 200.
+const dbStateHeader = "X-Kuso-Db"
+
+// DBUnavailableWarning is printed once per outage, on stderr.
+const DBUnavailableWarning = "warning: kuso's database is unavailable: lists may be empty or stale"
+
+// DBUnavailable reports whether the last answer said kuso's database is
+// down. An empty list is then no proof that nothing exists.
+func (k *KusoClient) DBUnavailable() bool { return k != nil && k.dbDown.Load() }
+
+func (k *KusoClient) noteDBState(h http.Header) {
+	down := h.Get(dbStateHeader) == "unavailable"
+	if k.dbDown.Swap(down) || !down {
+		return
+	}
+	w := k.Warnings
+	if w == nil {
+		w = os.Stderr
+	}
+	fmt.Fprintln(w, DBUnavailableWarning)
 }
 
 // deferred reports an answer that recorded a change request or moved
@@ -228,6 +259,7 @@ func (k *KusoClient) newResty(timeout time.Duration) *resty.Client {
 		if v := r.Header().Get("X-Kuso-Server-Version"); v != "" {
 			k.ServerVersion = v
 		}
+		k.noteDBState(r.Header())
 		if k.OnResponse != nil {
 			k.OnResponse(r.Request.Method, r.StatusCode(), r.Body())
 		}

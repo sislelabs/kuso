@@ -623,7 +623,7 @@ func printBuildTable(items []buildRow) {
 	// trying to parse an empty-body table. Returning the
 	// header-only frame was scriptable but ugly.
 	if len(items) == 0 {
-		fmt.Println("no builds yet — try `kuso build trigger <project> <service>`")
+		emptyList(os.Stdout, "no builds yet — try `kuso build trigger <project> <service>`")
 		return
 	}
 	// Add a REASON column only when at least one row has a failure
@@ -853,7 +853,7 @@ per service regardless of branch.`,
 					return jsonOut(out)
 				}
 				if len(rows) == 0 {
-					fmt.Println("no builds yet — try `kuso build trigger <project> <service>`")
+					emptyList(os.Stdout, "no builds yet — try `kuso build trigger <project> <service>`")
 					return nil
 				}
 				t := tablewriter.NewWriter(os.Stdout)

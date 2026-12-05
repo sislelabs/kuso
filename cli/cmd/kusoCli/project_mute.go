@@ -8,6 +8,7 @@ package kusoCli
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 
 	"github.com/spf13/cobra"
 )
@@ -78,7 +79,7 @@ var projectMutesCmd = &cobra.Command{
 			return jsonOut(mutes)
 		}
 		if len(mutes) == 0 {
-			fmt.Println("no muted projects")
+			emptyList(os.Stdout, "no muted projects")
 			return nil
 		}
 		for _, m := range mutes {

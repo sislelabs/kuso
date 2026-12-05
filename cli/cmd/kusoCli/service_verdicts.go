@@ -46,7 +46,7 @@ didn't (held). 'rollout wait' and 'build trigger --follow' wait for it.`,
 				return jsonOut(rows)
 			}
 			if len(rows) == 0 {
-				fmt.Fprintf(os.Stderr, "no deploy checks for %s/%s yet\n", args[0], args[1])
+				emptyList(os.Stderr, fmt.Sprintf("no deploy checks for %s/%s yet", args[0], args[1]))
 				return nil
 			}
 			t := tablewriter.NewWriter(os.Stdout)
