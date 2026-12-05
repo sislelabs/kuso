@@ -20,6 +20,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/util/retry"
 )
 
@@ -50,6 +51,10 @@ const (
 	// (env-value-kinds, generated markers), so a restore keeps which values
 	// are plain. A separate key: older records hold data only.
 	liveSecretMetaKey = "live-meta"
+	// liveSecretDeletedKey is {secret name: UID} of the managed Secrets kuso
+	// deleted on purpose. A copy of that UID taken by a sweep that read the
+	// Secret just before the delete is not kept, and none is restored.
+	liveSecretDeletedKey = "live-deleted"
 )
 
 // AnnLiveSecretKeys is a JSON object {secret name: [key names]} on the
@@ -139,10 +144,15 @@ type ConfigHistory struct {
 	secrets map[int64]storedSecrets
 	live    map[string]map[string][]byte
 	liveAnn map[string]map[string]string
+	deleted map[string]string
 }
 
-// LiveSecret is what the managed Secret name held when kuso last saw it.
+// LiveSecret is what the managed Secret name held when kuso last saw it;
+// nothing for one kuso deleted on purpose.
 func (h *ConfigHistory) LiveSecret(name string) (map[string][]byte, bool) {
+	if _, gone := h.deleted[name]; gone {
+		return nil, false
+	}
 	v, ok := h.live[name]
 	return v, ok && len(v) > 0
 }
@@ -239,6 +249,9 @@ func decodeConfigHistory(data map[string][]byte) *ConfigHistory {
 	}
 	if raw, ok := data[liveSecretMetaKey]; ok {
 		_ = unpackHistory(raw, &h.liveAnn)
+	}
+	if raw, ok := data[liveSecretDeletedKey]; ok {
+		_ = unpackHistory(raw, &h.deleted)
 	}
 	for k, raw := range data {
 		if hash, ok := strings.CutPrefix(k, configKeyPrefix); ok {
@@ -350,48 +363,68 @@ func (c *Client) keepSecretValues(ctx context.Context, ns, project, service stri
 
 // KeepLiveSecret records what the managed Secret name holds now, with its
 // kuso annotations; a nil sec forgets it. A no-op when the record already
-// says so.
+// says so, or when sec is the Secret DeleteManagedSecret deleted.
 func (c *Client) KeepLiveSecret(ctx context.Context, ns, project, service, name string, sec *corev1.Secret) error {
+	return c.editLiveSecret(ctx, ns, project, service, name, sec, "")
+}
+
+// editLiveSecret is KeepLiveSecret; a non-empty deletedUID also marks that
+// Secret as deleted by kuso.
+func (c *Client) editLiveSecret(ctx context.Context, ns, project, service, name string, sec *corev1.Secret, deletedUID types.UID) error {
 	var data map[string][]byte
 	var ann map[string]string
+	var uid types.UID
 	if sec != nil {
-		data, ann = sec.Data, liveSecretAnnotations(sec.Annotations)
+		data, ann, uid = sec.Data, liveSecretAnnotations(sec.Annotations), sec.UID
 	}
 	return c.editConfigHistory(ctx, ns, project, service, func(raw map[string][]byte, _ *configMeta) (bool, error) {
 		live := map[string]map[string][]byte{}
-		if b, ok := raw[liveSecretsKey]; ok {
-			if err := unpackHistory(b, &live); err != nil {
-				live = map[string]map[string][]byte{}
+		meta := map[string]map[string]string{}
+		deleted := map[string]string{}
+		for key, m := range map[string]any{liveSecretsKey: &live, liveSecretMetaKey: &meta, liveSecretDeletedKey: &deleted} {
+			if b, ok := raw[key]; ok {
+				_ = unpackHistory(b, m)
 			}
 		}
-		meta := map[string]map[string]string{}
-		if b, ok := raw[liveSecretMetaKey]; ok {
-			if err := unpackHistory(b, &meta); err != nil {
-				meta = map[string]map[string]string{}
+		changed := false
+		if deletedUID != "" && deleted[name] != string(deletedUID) {
+			deleted[name], changed = string(deletedUID), true
+		}
+		if len(data) > 0 {
+			if gone, ok := deleted[name]; ok {
+				if uid != "" && gone == string(uid) {
+					return false, nil
+				}
+				delete(deleted, name)
+				changed = true
 			}
 		}
 		old, had := live[name]
 		if len(data) == 0 {
-			if !had && meta[name] == nil {
-				return false, nil
+			if had || meta[name] != nil {
+				delete(live, name)
+				delete(meta, name)
+				changed = true
 			}
-			delete(live, name)
-			delete(meta, name)
-		} else {
-			if had && reflect.DeepEqual(old, data) && reflect.DeepEqual(meta[name], ann) {
-				return false, nil
-			}
+		} else if !had || !reflect.DeepEqual(old, data) || !reflect.DeepEqual(meta[name], ann) {
 			live[name] = data
 			if ann == nil {
 				delete(meta, name)
 			} else {
 				meta[name] = ann
 			}
+			changed = true
+		}
+		if !changed {
+			return false, nil
 		}
 		if err := putPacked(raw, liveSecretsKey, live); err != nil {
 			return false, err
 		}
-		return true, putPacked(raw, liveSecretMetaKey, meta)
+		if err := putPacked(raw, liveSecretMetaKey, meta); err != nil {
+			return false, err
+		}
+		return true, putPacked(raw, liveSecretDeletedKey, deleted)
 	})
 }
 
@@ -437,9 +470,17 @@ func (c *Client) RecordLiveSecret(ctx context.Context, ns, project, service, nam
 }
 
 // DeleteManagedSecret deletes a service's managed variables Secret on
-// purpose: kuso's copy goes first, so secretguard does not put it back.
+// purpose: kuso's copy goes first, and the Secret's UID is marked deleted so
+// a secretguard sweep that read it a moment earlier can't write the copy
+// back and have the next sweep put the Secret back.
 func (c *Client) DeleteManagedSecret(ctx context.Context, ns, project, service, name string, opts metav1.DeleteOptions) error {
-	if err := c.KeepLiveSecret(ctx, ns, project, service, name, nil); err != nil {
+	var uid types.UID
+	if sec, err := c.Clientset.CoreV1().Secrets(ns).Get(ctx, name, metav1.GetOptions{}); err == nil {
+		uid = sec.UID
+	} else if !apierrors.IsNotFound(err) {
+		return fmt.Errorf("read %s: %w", name, err)
+	}
+	if err := c.editLiveSecret(ctx, ns, project, service, name, nil, uid); err != nil {
 		return fmt.Errorf("forget the copy of %s: %w", name, err)
 	}
 	return c.Clientset.CoreV1().Secrets(ns).Delete(ctx, name, opts)
