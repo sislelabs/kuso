@@ -1,6 +1,7 @@
 "use client";
 
 import { addonReaders } from "@/features/addons/readers";
+import { addonSizesFor, isAddonSize } from "@/features/addons/sizes";
 import { useEnvironments } from "@/features/projects";
 import { Labeled } from "@/components/ui/labeled";
 import { Select } from "@/components/ui/select";
@@ -208,7 +209,7 @@ function ConfigurationSection({
   const qc = useQueryClient();
   const initial = {
     version: cr?.spec.version ?? "",
-    size: (cr?.spec.size ?? "small") as "small" | "medium" | "large",
+    size: cr?.spec.size ?? "small",
     ha: !!cr?.spec.ha,
     storageSize: cr?.spec.storageSize ?? "",
     database: cr?.spec.database ?? "",
@@ -403,13 +404,15 @@ function ConfigurationSection({
               value={size}
               onChange={(e) => {
                 const v = e.target.value;
-                if (v === "small" || v === "medium" || v === "large") setSize(v);
+                if (isAddonSize(v)) setSize(v);
               }}
               className="font-mono"
             >
-              <option value="small">Small</option>
-              <option value="medium">Medium</option>
-              <option value="large">Large</option>
+              {addonSizesFor(cr?.spec.kind ?? "", initial.size).map((s) => (
+                <option key={s} value={s}>
+                  {s.charAt(0).toUpperCase() + s.slice(1)}
+                </option>
+              ))}
             </Select>
             <p className="text-hint">
               {addonBlast("size")?.message}

@@ -75,7 +75,7 @@ spec:
                   type: string
                 size:
                   type: string
-                  enum: [small, medium, large]
+                  enum: [tiny, small, medium, large]
                   default: small
                 ha:
                   type: boolean

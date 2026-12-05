@@ -166,7 +166,7 @@ kuso project update <name> [--domain <d>] [--previews=on|off] [--previews-ttl <d
        [--repo <url>] [--branch <b>] [--repo-path <dir>] [--repo-clear] \
        [--incident-monitoring on|off]
 kuso project addon add <project> <name> --kind <kind> [--version <v>] \
-       [--size small|medium|large] [--ha] [--tls disable|require] \
+       [--size tiny|small|medium|large] [--ha] [--tls disable|require] \
        [--storage-size 20Gi] [--database <name>] [--pooler [--pool-size N]]
 kuso project addon pooler enable|set|disable <project> <addon> [--pool-size N] \
        [--external-backend on|off --host h --port p]

@@ -343,7 +343,7 @@ func init() {
 
 	projectAddonCmd.AddCommand(addonUpdateCmd)
 	addonUpdateCmd.Flags().StringVar(&addonUpdateVersion, "version", "", "chart/image version")
-	addonUpdateCmd.Flags().StringVar(&addonUpdateSize, "size", "", "tier: small|medium|large")
+	addonUpdateCmd.Flags().StringVar(&addonUpdateSize, "size", "", "tier: tiny|small|medium|large (tiny: postgres, redis, valkey, nats, mailpit, meilisearch only)")
 	addonUpdateCmd.Flags().StringVar(&addonUpdateStorageSize, "storage-size", "", "disk size, e.g. 20Gi (can only grow, and only where the storage class can expand)")
 	addonUpdateCmd.Flags().StringVar(&addonUpdateDatabase, "database", "", "default database name")
 	addonUpdateCmd.Flags().BoolVar(&addonUpdateHA, "ha", false, "enable high-availability (multi-replica)")

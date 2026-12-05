@@ -178,7 +178,7 @@ Each file is mounted read-only at `path`; the directory around it stays as the i
 | `name` | string | Required. |
 | `kind` | string | Required. `postgres`, `redis`, `valkey`, `mongodb`, `mysql`, `rabbitmq`, `s3`, `mailpit`, `nats`, `meilisearch`, `clickhouse` or `redpanda`. |
 | `version` | string | For example `"16"`. Quote it. |
-| `size` | string | `small`, `medium` or `large`. |
+| `size` | string | `tiny`, `small`, `medium` or `large`. `tiny` (96Mi reserved, 1Gi limit) is for `postgres`, `redis`, `valkey`, `nats`, `mailpit` and `meilisearch` only; the other kinds use more than that when idle. |
 | `ha` | bool | Replicated or clustered, where the kind supports it. |
 | `storageSize` | string | For example `10Gi`. |
 | `database` | string | Database name, where it applies. |

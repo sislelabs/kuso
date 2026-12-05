@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Copy, Eye, EyeOff } from "lucide-react";
 import { useEnvironments, useServices } from "@/features/projects";
 import { addonReaders } from "@/features/addons/readers";
+import type { AddonSize } from "@/types/projects";
 import {
   getAddonConnection,
   revealAddonSecret,
@@ -43,7 +44,7 @@ import { CopyButton } from "@/components/ui/copy-button";
 // storageSizeFromSpec mirrors the helm chart's kusoaddon.storageSize
 // helper. spec.storageSize (explicit) wins over the t-shirt size mapping.
 function storageSizeFromSpec(
-  spec: { storageSize?: string; size?: "small" | "medium" | "large" } | undefined,
+  spec: { storageSize?: string; size?: AddonSize } | undefined,
 ): string {
   if (spec?.storageSize) return spec.storageSize;
   switch (spec?.size) {

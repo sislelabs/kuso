@@ -270,7 +270,7 @@ func init() {
 	f.StringVar(&addonUpgradeTo, "to", "", "Postgres major to move to: 16, 17 or 18 (default: the one it runs)")
 	f.StringVar(&addonUpgradeInto, "into", "", "name of the new addon")
 	f.StringVar(&addonUpgradeVariant, "variant", "", "standard|pgvector|postgis (default: the same)")
-	f.StringVar(&addonUpgradeSize, "size", "", "small|medium|large (default: the same)")
+	f.StringVar(&addonUpgradeSize, "size", "", "tiny|small|medium|large (default: the same)")
 	f.StringVar(&addonUpgradeStorage, "storage-size", "", "disk of the new addon, e.g. 100Gi (default: the same)")
 	for cmd, out := range map[*cobra.Command]*string{
 		addonUpgradeCmd: &addonUpgradeOutput, addonUpgradeStatusCmd: &addonUpgradeStOutput,
