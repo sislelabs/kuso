@@ -1,6 +1,23 @@
 import { formatCommand } from "@/lib/command";
 import { describe, expect, it } from "vitest";
-import { onFailureCreateField, policyCreateFields, projectCronPatch, serviceCronPatch, type CronForm } from "./cronPatch";
+import {
+  onFailureCreateField,
+  policyCreateFields,
+  projectCronPatch,
+  serviceCronPatch,
+  serviceCronURL,
+  type CronForm,
+} from "./cronPatch";
+
+describe("serviceCronURL", () => {
+  it("builds the URL ${{ svc.URL }} expands to, plus the path", () => {
+    expect(serviceCronURL({ name: "shop-web", namespace: "kuso-shop" }, "cron/cleanup")).toBe(
+      "http://shop-web-production.kuso-shop.svc.cluster.local/cron/cleanup",
+    );
+    expect(serviceCronURL({ name: "shop-web" }, " /x ")).toBe("http://shop-web-production/x");
+    expect(serviceCronURL({ name: "shop-web" }, "")).toBe("http://shop-web-production");
+  });
+});
 
 const base: CronForm = {
   kind: "command",

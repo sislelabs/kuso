@@ -180,14 +180,16 @@ function CronRow({
 
   return (
     <li>
-      <div className="flex items-center gap-3 px-3 py-2">
+      {/* The name keeps 12rem; on a narrow screen the run state and
+          actions wrap to a second line instead of crushing it. */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2">
         <Clock className="h-3.5 w-3.5 shrink-0 text-[var(--text-tertiary)]" />
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
           aria-expanded={open}
           title="Runs, their output, and the source file this cron runs"
-          className="group flex min-w-0 flex-1 items-center gap-1.5 text-left"
+          className="group flex min-w-48 flex-1 items-center gap-1.5 text-left"
         >
           <ChevronRight
             className={cn(
@@ -331,13 +333,9 @@ function CronSourceView({
     );
   }
   const data = src.data;
-  if (!data.available) {
-    return (
-      <p className="border-t border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-tertiary)]">
-        No source to show: {data.reason ?? "unknown reason"}
-      </p>
-    );
-  }
+  // Most commands (a shell line, a binary) name no file; saying so under
+  // every cron is noise.
+  if (!data.available) return null;
   const lines = (data.content ?? "").replace(/\n$/, "").split("\n");
   return (
     <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-primary)]">

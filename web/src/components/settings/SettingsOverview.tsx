@@ -8,6 +8,7 @@ import { StatusDot } from "@/components/ui/status-pill";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCan, Perms } from "@/features/auth";
 import { useNodes } from "@/features/cluster";
+import { nodePressures } from "@/components/layout/nodeHealth";
 import { useDrains } from "@/features/drains";
 import { useInstallations, useSetupStatus } from "@/features/github";
 import { addonBackupCoverageText, addonBackupFailingText, summarizeAddonBackups } from "@/components/health/backupCoverage";
@@ -123,15 +124,31 @@ function NodesTile() {
         const ready = list.filter((n) => n.ready && !n.unreachable).length;
         const cordoned = list.filter((n) => !n.schedulable).length;
         const down = list.length - ready;
+        // A node under disk or memory pressure is still Ready, but the
+        // kubelet taints it and refuses new pods.
+        const pressured = list.flatMap((n) => {
+          const p = nodePressures(n);
+          return p.length > 0 ? [`${n.name}: ${p.map((x) => x.label.toLowerCase()).join(", ")}`] : [];
+        });
         return {
-          status: down > 0 ? meta("danger", "Degraded") : cordoned > 0 ? meta("warning", "Cordoned") : meta("success", "Ready"),
+          status:
+            down > 0
+              ? meta("danger", "Degraded")
+              : pressured.length > 0
+                ? meta("warning", "Under pressure")
+                : cordoned > 0
+                  ? meta("warning", "Cordoned")
+                  : meta("success", "Ready"),
           value: `${ready} of ${plural(list.length, "node")} ready`,
           detail:
             down > 0
               ? `${plural(down, "node")} not ready. Workloads on ${down === 1 ? "it" : "them"} may be down.`
-              : cordoned > 0
-                ? `${plural(cordoned, "node")} cordoned: no new pods land there.`
-                : "Every node is accepting work.",
+              : pressured.length > 0
+                ? `${pressured.join("; ")}. New pods can't start there until it's freed up.`
+                : cordoned > 0
+                  ? `${plural(cordoned, "node")} cordoned: no new pods land there.`
+                  : "Every node is accepting work.",
+          detailTone: down > 0 || pressured.length > 0 ? "warning" : undefined,
         };
       }}
     />

@@ -39,15 +39,20 @@ export function attentionItems(models: ReadonlyArray<ProjectCardModel>): Attenti
 
 
 // wallTitle is the home page's one-line verdict on the whole fleet:
-// problems win, then work in progress, then the all-clear.
+// problems win, then work in progress, then the all-clear. urgent counts
+// the "Now" items in the needs-you list (an insecure secret, a failed
+// build): services can all be up while something still needs doing now.
 export function wallTitle(input: {
   attention: ReadonlyArray<AttentionItem>;
   running: number;
+  urgent?: number;
 }): string {
   const broken = input.attention.filter((a) => a.tone === "danger" || a.tone === "warning").length;
   if (broken > 0) return `${broken} ${broken === 1 ? "service isn't" : "services aren't"} healthy`;
   const moving = input.attention.filter((a) => a.tone === "progress").length;
   if (input.running === 0) return "Nothing is running";
+  const urgent = input.urgent ?? 0;
+  if (urgent > 0) return `Services are up, ${urgent} urgent ${urgent === 1 ? "item" : "items"} below`;
   if (moving > 0) return `Everything is up, ${moving} ${moving === 1 ? "deploy" : "deploys"} in progress`;
   return "Everything is up";
 }

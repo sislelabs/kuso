@@ -38,7 +38,7 @@ export function AddonNode({ id, data }: { id: string; data: AddonNodeData }) {
       data-canvas-node={id}
       data-focus-key={`addon:${data.addon.metadata.name}`}
       tabIndex={data.__tabIndex ?? -1}
-      role="group"
+      role="button"
       aria-roledescription="addon"
       aria-label={`${shortName}, ${addonLabel(data.addon.spec.kind)}, ${status.label}`}
       onContextMenu={data.__onContext}

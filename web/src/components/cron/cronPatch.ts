@@ -1,5 +1,14 @@
 import { formatCommand, requireCommand } from "@/lib/command";
 
+// serviceCronURL is the in-cluster URL of a project service's production
+// env plus path: what ${{ <svc>.URL }} expands to on the server
+// (projects.ExpandServiceKey), so an HTTP cron needn't know kube DNS.
+export function serviceCronURL(svc: { name: string; namespace?: string }, path: string): string {
+  const host = `${svc.name}-production${svc.namespace ? `.${svc.namespace}.svc.cluster.local` : ""}`;
+  const p = path.trim();
+  return `http://${host}${p && !p.startsWith("/") ? "/" : ""}${p}`;
+}
+
 export interface CronImage {
   repository?: string;
   tag?: string;

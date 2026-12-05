@@ -165,12 +165,16 @@ function resolve(kind?: string): { label: string; color: string; path: string } 
   return BRANDS[k] ?? BRANDS[ALIASES[k] ?? ""] ?? null;
 }
 
+// decorative: the kind is already named in text beside the icon, so a
+// screen reader would hear it twice.
 export function AddonIcon({
   kind,
   className,
+  decorative = false,
 }: {
   kind?: string;
   className?: string;
+  decorative?: boolean;
 }) {
   const b = resolve(kind);
   if (!b) {
@@ -190,10 +194,9 @@ export function AddonIcon({
       // Brand colours are picked for white; on navy the dark ones need lifting.
       className={cn("h-4 w-4 shrink-0 text-[var(--brand)] dark:text-[color-mix(in_oklab,var(--brand)_50%,white)]", className)}
       style={{ "--brand": b.color } as React.CSSProperties}
-      role="img"
-      aria-label={b.label}
+      {...(decorative ? { "aria-hidden": true } : { role: "img", "aria-label": b.label })}
     >
-      <title>{b.label}</title>
+      {!decorative && <title>{b.label}</title>}
       <path d={b.path} fill="currentColor" />
     </svg>
   );

@@ -1092,6 +1092,11 @@ function ImageDeploymentCard({
           {silent.listeningPort ? `Change port to ${silent.listeningPort}` : "Change port"}
         </Button>
       )}
+      {state.tooBig && onNavigate && (
+        <Button size="sm" variant="secondary" className="mt-3" onClick={() => onNavigate("settings", "scale")}>
+          Use a smaller size
+        </Button>
+      )}
       {state.status === "failed" && state.step === "starting" && !silent && (
         <CrashDiagnosis project={project} service={service} envName={envName} onNavigate={onNavigate} className="mt-4" />
       )}

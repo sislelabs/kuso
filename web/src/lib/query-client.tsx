@@ -141,34 +141,39 @@ export function restoreFormDraft(): Record<string, string> | null {
 }
 
 export function QueryProvider({ children }: { children: React.ReactNode }) {
-  const [client] = useState(
-    () =>
-      new QueryClient({
-        // Cache-level handlers fire for every query/mutation; a global
-        // session-expiry redirect lives here so individual hooks don't
-        // each have to remember to handle 401 themselves.
-        queryCache: new QueryCache({ onError: onAuthError }),
-        mutationCache: new MutationCache({ onError: onMutationError }),
-        defaultOptions: {
-          queries: {
-            staleTime: 30_000,
-            refetchOnWindowFocus: true,
-            // throwOnError defaults to false in v5; explicit so render
-            // boundaries don't accidentally catch every API hiccup.
-            // Pages that want to surface errors do so by reading
-            // query.isError on the return value.
-            throwOnError: false,
-            retry: (failureCount, err) => {
-              if (err && typeof err === "object" && "status" in err) {
-                const s = (err as { status: number }).status;
-                if (s === 401 || s === 403 || s === 404) return false;
-              }
-              return failureCount < 2;
-            },
+  const [client] = useState(() => {
+    const qc: QueryClient = new QueryClient({
+      // Cache-level handlers fire for every query/mutation; a global
+      // session-expiry redirect lives here so individual hooks don't
+      // each have to remember to handle 401 themselves.
+      queryCache: new QueryCache({ onError: onAuthError }),
+      mutationCache: new MutationCache({
+        onError: onMutationError,
+        // Every change writes an audit row server-side; open audit
+        // views show it without a reload.
+        onSuccess: () => void qc.invalidateQueries({ queryKey: ["audit"] }),
+      }),
+      defaultOptions: {
+        queries: {
+          staleTime: 30_000,
+          refetchOnWindowFocus: true,
+          // throwOnError defaults to false in v5; explicit so render
+          // boundaries don't accidentally catch every API hiccup.
+          // Pages that want to surface errors do so by reading
+          // query.isError on the return value.
+          throwOnError: false,
+          retry: (failureCount, err) => {
+            if (err && typeof err === "object" && "status" in err) {
+              const s = (err as { status: number }).status;
+              if (s === 401 || s === 403 || s === 404) return false;
+            }
+            return failureCount < 2;
           },
         },
-      })
-  );
+      },
+    });
+    return qc;
+  });
   useEffect(() => onApiWarning((w) => kt.warning(w.message)), []);
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }

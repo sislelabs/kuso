@@ -126,6 +126,8 @@ const ACTION_LABELS: Record<string, string> = {
   "user.password.change.self": "Changed their password",
   "user.role.change": "Changed a user's role",
   "user.update": "Updated a user",
+  "api PUT /api/projects/{project}/staged/{service}": "Staged a change",
+  "api DELETE /api/projects/{project}/staged/{service}": "Discarded staged changes",
 };
 
 const PAST: Partial<Record<string, string>> = {
@@ -146,6 +148,7 @@ const PAST: Partial<Record<string, string>> = {
   reset: "Reset",
   restore: "Restored",
   revoke: "Revoked",
+  restart: "Restarted",
   rotate: "Rotated",
   run: "Ran",
   set: "Set",
@@ -163,6 +166,8 @@ export function auditActionLabel(action: string | undefined): string {
   if (!a) return "Event";
   const known = ACTION_LABELS[a];
   if (known) return known;
+  const route = routeActionLabel(a);
+  if (route) return route;
   const words = a
     .replace(/([a-z])([A-Z])/g, "$1 $2")
     .replace(/[._-]+/g, " ")
@@ -177,6 +182,53 @@ export function auditActionLabel(action: string | undefined): string {
   }
   const text = words.join(" ");
   return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+const ROUTE_NOUNS: Partial<Record<string, string>> = {
+  env: "variables",
+  "env-vars": "variables",
+  envs: "variables",
+  staged: "staged changes",
+  addons: "databases",
+  crons: "cron jobs",
+  healthcheck: "health check",
+};
+
+const ROUTE_VERB: Partial<Record<string, string>> = {
+  PUT: "Changed",
+  PATCH: "Changed",
+  DELETE: "Removed",
+};
+
+function articled(noun: string): string {
+  return `${/^[aeiou]/.test(noun) ? "an" : "a"} ${noun}`;
+}
+
+// The server names a change no handler described by its route
+// ("api PUT /api/projects/{project}/services/{service}/env"); this reads
+// the method and the last fixed path segment as a sentence, so new routes
+// get a plain title without a table entry each.
+function routeActionLabel(action: string): string | null {
+  const m = /^api (GET|POST|PUT|PATCH|DELETE) (\/\S*)$/i.exec(action);
+  if (!m) return null;
+  const method = m[1].toUpperCase();
+  const segs = m[2].split("/").filter((s) => s && s !== "api");
+  const isParam = (s: string) => s.startsWith("{");
+  let i = segs.length - 1;
+  while (i >= 0 && isParam(segs[i])) i--;
+  if (i < 0) return null;
+  const word = segs[i];
+  const named = isParam(segs[segs.length - 1]);
+  const mapped = ROUTE_NOUNS[word];
+  const plural = mapped ?? word.replace(/[-_]+/g, " ").toLowerCase();
+  const one = plural.endsWith("ies") ? `${plural.slice(0, -3)}y` : plural.replace(/(?<![su])s$/, "");
+  const isCollection = plural !== one;
+  if (method === "POST" && !named) {
+    if (isCollection) return `Created ${articled(one)}`;
+    return PAST[plural] ?? `Ran ${plural}`;
+  }
+  const verb = method === "DELETE" && named && isCollection ? "Deleted" : (ROUTE_VERB[method] ?? "Changed");
+  return `${verb} ${named && isCollection && !mapped ? articled(one) : plural}`;
 }
 
 // Reads, config edits and routine runs are the bulk of the log; warning
@@ -208,6 +260,9 @@ export function humanizeAuditMessage(
   let text = (message ?? "").trim();
   const details: string[] = [];
   if (!text) return { text, details };
+
+  // Route-named rows carry "PUT /api/…" as their message; the title says it.
+  if (action?.startsWith("api ") && /^[A-Z]+ \/api\//.test(text)) return { text: "", details: [text] };
 
   // Some writers just echo the action ("deployhook.enable for a/b").
   if (action && text.startsWith(`${action} `)) text = text.slice(action.length).replace(/^\s*for\s+/, "");

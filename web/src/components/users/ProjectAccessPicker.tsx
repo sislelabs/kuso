@@ -11,7 +11,7 @@ const ROLES: readonly { value: ProjectGrantDraft["role"]; label: string }[] = [
   { value: "viewer", label: "Viewer" },
   { value: "editor", label: "Editor" },
   { value: "admin", label: "Admin" },
-  { value: "", label: "Their instance role" },
+  { value: "", label: "Their instance role (Viewer if none)" },
 ];
 
 // newProjectGrant is the grant a ticked project starts with.
@@ -79,7 +79,7 @@ export function ProjectAccessPicker({
                   <>
                     <Select
                       size="sm"
-                      wrapperClassName="w-36"
+                      wrapperClassName="w-56"
                       aria-label={`Role in ${n}`}
                       value={grant.role}
                       onChange={(e) =>

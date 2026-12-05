@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { cronRunSummary } from "./CronRuns";
+import { cronRunSummary, runningReason } from "./CronRuns";
+
+describe("runningReason", () => {
+  it("says why a running run hasn't started, in words", () => {
+    expect(runningReason({ name: "r", phase: "Running", message: "PodInitializing" })).toMatch(/setup steps/);
+    expect(runningReason({ name: "r", phase: "Running" })).toBeUndefined();
+    expect(runningReason({ name: "r", phase: "Failed", message: "OOMKilled" })).toBeUndefined();
+  });
+});
 
 describe("cronRunSummary", () => {
   it("doesn't repeat an exit code the run's message already gives", () => {

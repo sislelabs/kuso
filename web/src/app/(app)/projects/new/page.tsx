@@ -39,6 +39,7 @@ import { HostClashHint } from "@/components/shared/HostClashHint";
 import { RuntimeIcon } from "@/components/service/RuntimeIcon";
 import { useCan, Perms } from "@/features/auth";
 import { defaultServiceHost, useInstanceDomain } from "@/lib/default-host";
+import { hostScheme } from "@/lib/host-scheme";
 import { defaultServiceName } from "@/lib/default-service-name";
 import { getDefaultDomain } from "@/features/cluster-config/api";
 import { restoreFormDraft } from "@/lib/query-client";
@@ -677,8 +678,7 @@ export default function NewProjectPage() {
                   <p className="break-all">
                     It will be served at{" "}
                     <span className="font-mono text-[var(--text-primary)]">
-                      https://
-                      {defaultServiceHost(serviceSlug || "web", hostProject(projectName), baseDomain, instanceDomain)}
+                      {servedAt(defaultServiceHost(serviceSlug || "web", hostProject(projectName), baseDomain, instanceDomain))}
                     </span>
                   </p>
                 </div>
@@ -1112,6 +1112,13 @@ function AdvancedFields({
       </div>
     </Disclosure>
   );
+}
+
+// servedAt is the URL a new service gets: http on an instance whose
+// domain can't have a certificate (kuso.localhost), as the service page
+// will show it.
+function servedAt(host: string): string {
+  return `${hostScheme(true, host)}://${host}`;
 }
 
 // hostProject stands in for a name that can't be part of a URL yet.

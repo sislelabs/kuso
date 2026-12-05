@@ -8,6 +8,7 @@ export function NotInEnvironment({ project, service, env }: { project: string; s
   return (
     <div className="p-6 lg:p-8">
       <EmptyState
+        page
         icon={<Layers className="h-5 w-5" />}
         title={`${service} doesn't run in ${env}`}
         description={`There is no copy of ${service} in this environment.`}

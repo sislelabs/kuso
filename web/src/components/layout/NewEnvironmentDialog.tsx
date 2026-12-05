@@ -33,6 +33,7 @@ interface Props {
   open: boolean;
   onClose: () => void;
   onCreated?: (envShortName: string) => void;
+  initialName?: string;
 }
 
 type AddonPolicy = "fresh" | "shared";
@@ -56,7 +57,7 @@ type AddonPolicy = "fresh" | "shared";
 //     usually a correctness concern. User overrides any of them.
 //
 // On success: toast + tip banner ("review env vars in [Variables]").
-export function NewEnvironmentDialog({ project, open, onClose, onCreated }: Props) {
+export function NewEnvironmentDialog({ project, open, onClose, onCreated, initialName = "" }: Props) {
   const proj = useProject(project);
   const instanceDomain = useInstanceDomain();
   // Only production/shared CRs: existing env-group clones are not
@@ -99,12 +100,12 @@ export function NewEnvironmentDialog({ project, open, onClose, onCreated }: Prop
   // it's open only fills in defaults for addons it hasn't seen.
   useEffect(() => {
     if (!open) return;
-    setName("");
+    setName(initialName);
     setScope("project");
     setInheritShared(true);
     setWarned(null);
     setPolicy({});
-  }, [open]);
+  }, [open, initialName]);
 
   // Stateful kinds default to fresh, others to shared. Users can flip any
   // of them inline; a caller the server would refuse sharing gets fresh.

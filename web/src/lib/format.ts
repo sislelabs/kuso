@@ -15,7 +15,9 @@ export function relativeTime(input?: string, now: number = Date.now()): string {
   const min = Math.floor(sec / 60);
   if (min < 60) return fmt(min, "m");
   const hr = Math.floor(min / 60);
-  if (hr < 24) return fmt(hr, "h");
+  // Counting down, "in 1d" at 47h59m undersells a whole day: hours
+  // until two days are left.
+  if (hr < (future ? 48 : 24)) return fmt(hr, "h");
   const day = Math.floor(hr / 24);
   if (day < 30) return fmt(day, "d");
   const mo = Math.floor(day / 30);
