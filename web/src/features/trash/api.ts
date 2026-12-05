@@ -27,7 +27,20 @@ export function trashItemName(it: TrashItem): string {
   return it.label || (it.kind === "project" ? it.project : it.name);
 }
 
-export const trashQueryKey = (project: string) => ["projects", project, "trash"] as const;
+// What a delete answers when it moved the object to the bin.
+export type BinnedItem = Pick<TrashItem, "id" | "project" | "purgeAt">;
+
+// binnedItem reads a delete response: the bin entry when the delete went
+// to the recycle bin, null when it was deleted for good (bin off, purge).
+export function binnedItem(res: unknown): BinnedItem | null {
+  if (typeof res !== "object" || res === null || !("inBin" in res) || res.inBin !== true || !("item" in res)) return null;
+  const it = res.item;
+  if (typeof it !== "object" || it === null || !("id" in it) || !("project" in it) || !("purgeAt" in it)) return null;
+  if (typeof it.id !== "string" || typeof it.project !== "string" || typeof it.purgeAt !== "string") return null;
+  return { id: it.id, project: it.project, purgeAt: it.purgeAt };
+}
+
+export const trashQueryKey =(project: string) => ["projects", project, "trash"] as const;
 export const allTrashQueryKey = ["trash"] as const;
 
 // Every project's bin the caller has a role in.
