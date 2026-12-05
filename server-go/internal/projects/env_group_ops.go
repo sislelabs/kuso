@@ -284,12 +284,13 @@ func (s *Service) rollbackEnvGroup(ctx context.Context, ns, project, group, id s
 	each(kube.GVRServices, "KusoService", func(n string, _ *unstructured.Unstructured) {
 		// The copy of production's managed secret values: never leave it
 		// behind ownerless.
-		secret := kube.ServiceSecretName(project, strings.TrimPrefix(n, project+"-"))
+		short := strings.TrimPrefix(n, project+"-")
+		secret := kube.ServiceSecretName(project, short)
 		if s.Kube.Clientset != nil {
 			sec, err := s.Kube.Clientset.CoreV1().Secrets(ns).Get(ctx, secret, metav1.GetOptions{})
 			fail("Secret", secret, err)
 			if err == nil && sec.Labels[labelProject] == project {
-				fail("Secret", secret, s.Kube.Clientset.CoreV1().Secrets(ns).Delete(ctx, secret, metav1.DeleteOptions{}))
+				fail("Secret", secret, s.Kube.DeleteManagedSecret(ctx, ns, project, short, secret, metav1.DeleteOptions{}))
 			}
 		}
 		fail("KusoService", n, s.Kube.DeleteKusoService(ctx, ns, n))

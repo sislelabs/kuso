@@ -15,12 +15,14 @@ import (
 // or one derived when a coding agent runs the CLI, so `kuso session undo`
 // works without the agent exporting anything. KUSO_SESSION=none sends none.
 //
-// The derived label is "<agent>:<repo>.<conversation>". The conversation
-// part must stay the same across every command of one agent conversation,
-// while each command runs in a fresh shell: the agent's own conversation id
-// when it exports one (Claude Code's CLAUDE_CODE_SESSION_ID), else the
-// agent's process id (CLAUDE_PID, or the parent of the CLI's shell), else
-// the day and a random part.
+// The derived label must stay the same across every command of one agent
+// conversation, while each command runs in a fresh shell, in whatever
+// directory: "<agent>:<conversation>" with the agent's own conversation id
+// when it exports one (Claude Code's CLAUDE_CODE_SESSION_ID), else
+// "<agent>:<repo>.<id>" with the agent's process id (CLAUDE_PID, or the
+// parent of the CLI's shell), else the day and a random part. Labels
+// recorded before carry the repo with a conversation id too; they still
+// list, show and undo as they were.
 func SessionFromEnv(getenv func(string) string, cwd string) string {
 	switch s := strings.TrimSpace(getenv("KUSO_SESSION")); s {
 	case "none":
@@ -40,9 +42,12 @@ func SessionFromEnv(getenv func(string) string, cwd string) string {
 	if len(conv) > 12 {
 		conv = conv[:12]
 	}
-	if conv == "" {
-		conv = getenv("CLAUDE_PID")
+	// A conversation id alone is the session: the agent's commands run in
+	// more than one directory, and the repo in the label split it.
+	if conv = labelPart(conv); conv != "" {
+		return agent + ":" + conv
 	}
+	conv = getenv("CLAUDE_PID")
 	if conv == "" {
 		if pp := getppid(); pp > 1 {
 			conv = "p" + strconv.Itoa(pp)

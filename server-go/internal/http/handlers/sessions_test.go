@@ -46,7 +46,16 @@ func TestSessionUndoNamesWhatItCreated(t *testing.T) {
 		{ID: "s", Project: "p", Kind: "service", Name: "web", Summary: "create", Snapshot: []byte(`{}`)},
 	})
 	if len(steps) != 2 || !strings.Contains(steps[0].Reason, "kuso cron delete p <service> <name>") ||
-		!strings.Contains(steps[0].Reason, "shows web-nightly") || !strings.Contains(steps[1].Reason, "kuso service delete p web") {
+		!strings.Contains(steps[0].Reason, "web-nightly is <service>-<name>") || !strings.Contains(steps[1].Reason, "kuso service delete p web") {
+		t.Fatalf("steps = %+v", steps)
+	}
+	// r9e B: with the names `kuso cron list` shows, the hint is the exact command.
+	steps = planUndo([]db.Revision{
+		{ID: "c", Project: "p", Kind: "cron", Name: "web-bad", Summary: "cron create (0 3 * * *)", Snapshot: []byte(`{"informational":true,"service":"web","cron":"bad"}`)},
+		{ID: "r", Project: "p", Kind: "cron", Name: "report", Summary: "cron create (http, 0 1 * * *)", Snapshot: []byte(`{"informational":true,"cron":"report"}`)},
+	})
+	if len(steps) != 2 || !strings.Contains(steps[0].Reason, "'kuso cron delete p web bad'") ||
+		!strings.Contains(steps[1].Reason, "'kuso cron delete-project p report'") {
 		t.Fatalf("steps = %+v", steps)
 	}
 	for _, c := range []struct {
