@@ -97,3 +97,24 @@ func TestRunReadOnlyPGQuery_NoColumnsIsEmptyArray(t *testing.T) {
 		t.Fatalf("want columns as [], got %s", b)
 	}
 }
+
+// AC-7: the response names each column's database type, so a client can
+// turn "25" back into a number and "false" into a boolean.
+func TestRunReadOnlyPGQuery_ReportsColumnTypes(t *testing.T) {
+	dsn := os.Getenv("KUSO_TEST_PG_DSN")
+	if dsn == "" {
+		t.Skip("KUSO_TEST_PG_DSN not set")
+	}
+	conn, err := sql.Open("postgres", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	out, _, err := runReadOnlyPGQuery(context.Background(), conn, "SELECT count(*) AS n, false AS b, 1.50::numeric AS d, 'x'::text AS s", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(out.Types, ","); got != "INT8,BOOL,NUMERIC,TEXT" {
+		t.Fatalf("types = %q", got)
+	}
+}

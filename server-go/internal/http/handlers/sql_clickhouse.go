@@ -272,15 +272,16 @@ func parseClickHouseJSONCompact(body []byte, limit int) (SQLQueryResponse, error
 	var doc struct {
 		Meta []struct {
 			Name string `json:"name"`
+			Type string `json:"type"`
 		} `json:"meta"`
 		Data [][]json.RawMessage `json:"data"`
 	}
 	if err := json.Unmarshal(body, &doc); err != nil {
 		return SQLQueryResponse{}, fmt.Errorf("parse clickhouse response: %w", err)
 	}
-	out := SQLQueryResponse{Columns: make([]string, len(doc.Meta))}
+	out := SQLQueryResponse{Columns: make([]string, len(doc.Meta)), Types: make([]string, len(doc.Meta))}
 	for i, m := range doc.Meta {
-		out.Columns[i] = m.Name
+		out.Columns[i], out.Types[i] = m.Name, m.Type
 	}
 	rows := doc.Data
 	if len(rows) > limit {
