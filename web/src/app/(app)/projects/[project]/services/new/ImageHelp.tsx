@@ -146,7 +146,7 @@ export function RuntimeConstraints({ onPick }: { onPick?: (image: string, port: 
       <p className="flex items-start gap-1.5">
         <ShieldCheck aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--text-tertiary)]" />
         <span>
-          Containers run with every Linux capability dropped. Images that need root powers at startup, like stock{" "}
+          Containers run without root powers. Images that need them at startup, like stock{" "}
           <span className="font-mono">nginx</span> or <span className="font-mono">httpd</span> (they{" "}
           <span className="font-mono">chown</span> files and switch user), crash. Use an unprivileged variant, or
           allow the capability later under Settings → Security.
