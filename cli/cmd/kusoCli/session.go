@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
@@ -206,6 +207,9 @@ It stops at the first step that fails. --dry-run shows the plan.`,
 		if rep.Stopped {
 			return &exitError{msg: "undo stopped at a failed step; the steps after it did not run", code: 1}
 		}
+		if !rep.DryRun && len(rep.Steps) > 0 && rep.Undone == 0 {
+			return &exitError{msg: "nothing was undone; the reasons are listed above", code: 1}
+		}
 		return nil
 	},
 }
@@ -233,8 +237,8 @@ func printUndoReport(rep undoReportRow) {
 				name = s.Shown
 			}
 			line := fmt.Sprintf("  %-11s %s %s/%s: %s", mark, s.Kind, s.Project, name, s.Summary)
-			if s.Reason != "" {
-				line += " (" + s.Reason + ")"
+			if r := printableText(s.Reason); r != "" {
+				line += " (" + r + ")"
 			}
 			fmt.Println(line)
 		}
@@ -252,6 +256,16 @@ func printUndoReport(rep undoReportRow) {
 			fmt.Printf("  %s %s: %s\n", s.Action, where, s.Reason)
 		}
 	}
+}
+
+// printableText drops what a terminal can't show from a server-sent reason.
+func printableText(s string) string {
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) {
+			return -1
+		}
+		return r
+	}, strings.ToValidUTF8(s, "")))
 }
 
 func init() {
