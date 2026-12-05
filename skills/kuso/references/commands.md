@@ -213,7 +213,7 @@ kuso secret generate <p> <s> KEY [--format hex|base64|alnum|uuid] [--length 32] 
 #   addon subscribe/unsubscribe, build rollback, revision undo and apply waits for the pods too
 
 # Project admin: read-only SQL browser (postgres + clickhouse)
-kuso db sql|tables|columns|rows <p> <addon> ...
+kuso db sql|tables|columns|rows <p> <addon> ...  # --env staging: that environment's copy of the addon
 # Project admin: any addon. Editor: a non-production environment's own addons. Limited to an env: that env's own
 kuso db connect <project> <addon> [--exec]      # tunnel + client from laptop
 kuso db port-forward <project> <addon>          # open local TCP port

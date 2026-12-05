@@ -35,6 +35,7 @@ func enforceArgContracts(root *cobra.Command) {
 	}
 	walk(root)
 	resolveEnvCopies(root)
+	resolveAddonEnvs(root)
 	aliasWaitTimeouts(root)
 	enforceOutputContracts(root)
 	// Last: it wraps the PreRunE the steps above set.

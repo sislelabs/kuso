@@ -75,6 +75,7 @@ kuso db tables <project> <addon>                       # list tables
 kuso db columns <project> <addon> --table users        # schema of one table
 kuso db sql <project> <addon> "SELECT count(*) FROM users"   # ad-hoc query; -o json gives numbers, booleans and null as JSON values, plus column "types"
 kuso db rows <project> <addon> --table users --limit 20      # browse rows
+kuso db tables <project> <addon> --env staging         # staging's copy of the addon (db-staging); every db command takes --env
 ```
 
 All `kuso db` commands are **admin-gated**. `kuso db sql` is read-oriented. For
