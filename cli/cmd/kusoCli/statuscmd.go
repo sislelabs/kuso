@@ -85,6 +85,9 @@ var statusCmd = &cobra.Command{
 					Kind    string `json:"kind"`
 					Host    string `json:"host"`
 					Branch  string `json:"branch"`
+					Image   *struct {
+						Tag string `json:"tag"`
+					} `json:"image,omitempty"`
 					// Set only when the env is protected / in maintenance.
 					BasicAuthSecret string                  `json:"basicAuthSecret,omitempty"`
 					Maintenance     *kusoApi.EnvMaintenance `json:"maintenance,omitempty"`
@@ -200,6 +203,32 @@ var statusCmd = &cobra.Command{
 			}
 			svcShort := short(s.Metadata.Name, pname)
 			fmt.Printf("\nservice %s   runtime=%s port=%d\n", svcShort, s.Spec.Runtime, s.Spec.Port)
+			// An image service tracks no branch and has no builds.
+			built := s.Spec.Runtime != "image"
+			buildsOf := []envCopy{{base: svcShort, name: svcShort}}
+			for _, c := range copies {
+				if c.base == svcShort {
+					buildsOf = append(buildsOf, c)
+				}
+			}
+			sort.Slice(buildsOf[1:], func(i, j int) bool { return buildsOf[1+i].group < buildsOf[1+j].group })
+			buildLists := map[string][]statusBuild{}
+			var allBuilds []statusBuild
+			for _, c := range buildsOf {
+				if !built {
+					break
+				}
+				br, err := api.ListBuilds(project, c.name)
+				if err != nil || br.StatusCode() >= 300 {
+					continue
+				}
+				var builds []statusBuild
+				if json.Unmarshal(br.Body(), &builds) != nil {
+					continue
+				}
+				buildLists[c.name] = builds
+				allBuilds = append(allBuilds, builds...)
+			}
 			for _, e := range rollup.Environments {
 				if envBase[e.Metadata.Name] != svcShort {
 					continue
@@ -220,6 +249,11 @@ var statusCmd = &cobra.Command{
 				// existing output-parsing scripts keep their columns; absent
 				// on pre-rollup servers, in which case the line is unchanged.
 				state, _ := e.Status["state"].(string)
+				if state == "no_image" {
+					// The pods are scaled to zero because nothing was ever
+					// deployed, not because the env sleeps.
+					phase = "not-deployed"
+				}
 				stateCol := ""
 				if state != "" {
 					maint := map[string]any{"maintenance": map[string]any{"enabled": e.Spec.Maintenance != nil && e.Spec.Maintenance.Enabled}}
@@ -256,24 +290,18 @@ var statusCmd = &cobra.Command{
 				// silently promoting nothing. `kuso get envs` always
 				// showed it; status disagreeing made the two views
 				// contradict each other.
-				if e.Spec.Branch != "" {
+				if e.Spec.Branch != "" && built {
 					fmt.Printf("    branch %s\n", e.Spec.Branch)
 				}
-			}
-			buildsOf := []envCopy{{base: svcShort, name: svcShort}}
-			for _, c := range copies {
-				if c.base == svcShort {
-					buildsOf = append(buildsOf, c)
+				if e.Spec.Image != nil && built {
+					if b := servingBuild(allBuilds, e.Spec.Image.Tag); b != nil {
+						fmt.Printf("    serving build %s\n", b.ID)
+					}
 				}
 			}
-			sort.Slice(buildsOf[1:], func(i, j int) bool { return buildsOf[1+i].group < buildsOf[1+j].group })
 			for _, c := range buildsOf {
-				br, err := api.ListBuilds(project, c.name)
-				if err != nil || br.StatusCode() >= 300 {
-					continue
-				}
-				var builds []statusBuild
-				if json.Unmarshal(br.Body(), &builds) != nil {
+				builds, ok := buildLists[c.name]
+				if !ok {
 					continue
 				}
 				if line := lastBuildLine(builds); line != "" {
@@ -319,6 +347,7 @@ func envShortName(crName, service, kind string) string {
 
 type statusBuild struct {
 	ID           string      `json:"id"`
+	ImageTag     string      `json:"imageTag,omitempty"`
 	Status       string      `json:"status"`
 	Branch       string      `json:"branch"`
 	StartedAt    string      `json:"startedAt"`
@@ -345,6 +374,20 @@ func lastBuildLine(builds []statusBuild) string {
 		line += "\n    stalled: " + latest.Stalled.Summary
 	}
 	return line
+}
+
+// servingBuild is the build that made the image tag an environment runs:
+// after a rollback or a promote it isn't the newest one.
+func servingBuild(builds []statusBuild, tag string) *statusBuild {
+	if tag == "" {
+		return nil
+	}
+	for i := range builds {
+		if builds[i].ImageTag == tag {
+			return &builds[i]
+		}
+	}
+	return nil
 }
 
 // latestBuild ranks by creation time, falling back to startedAt for
