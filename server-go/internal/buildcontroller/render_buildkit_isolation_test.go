@@ -1,6 +1,7 @@
 package buildcontroller
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -96,11 +97,10 @@ func TestBuildkitScript_TLSCacheNamespaceAndDigest(t *testing.T) {
 		tlsDaemon, mounted bool
 		preview            string
 		wantTLS            bool
-		wantNS             string
 	}{
-		{name: "tls daemon", tlsDaemon: true, mounted: true, wantTLS: true, wantNS: "alpha/api"},
-		{name: "plain daemon with certs", mounted: true, wantNS: "alpha/api"},
-		{name: "plain daemon without certs", preview: "alpha-api-pr-7", wantNS: "alpha/api/alpha-api-pr-7"},
+		{name: "tls daemon", tlsDaemon: true, mounted: true, wantTLS: true},
+		{name: "plain daemon with certs", mounted: true},
+		{name: "plain daemon without certs", preview: "alpha-api-pr-7"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -121,14 +121,40 @@ func TestBuildkitScript_TLSCacheNamespaceAndDigest(t *testing.T) {
 					last = strings.TrimPrefix(a, "build-arg:BUILDKIT_CACHE_MOUNT_NS=")
 				}
 			}
-			if last != tc.wantNS {
-				t.Fatalf("effective BUILDKIT_CACHE_MOUNT_NS = %q, want %q", last, tc.wantNS)
+			if want := cacheMountNamespace(b); last != want {
+				t.Fatalf("effective BUILDKIT_CACHE_MOUNT_NS = %q, want %q", last, want)
 			}
 			term, _ := os.ReadFile(filepath.Join(dir, "term"))
 			if strings.TrimSpace(string(term)) != "digest="+fakeDigest {
 				t.Fatalf("termination message = %q", term)
 			}
 		})
+	}
+}
+
+// Each project, service and preview gets its own cache-mount scope, whatever
+// the names: joined with "/" a project "a" service "b-c" and preview "d"
+// could meet another triple's string.
+func TestCacheMountNamespace_DistinctPerScope(t *testing.T) {
+	t.Parallel()
+	seen := map[string]string{}
+	for _, sc := range [][3]string{
+		{"alpha", "api", ""}, {"alpha", "api", "alpha-api-pr-7"}, {"alpha", "api/alpha-api-pr-7", ""},
+		{"alpha/api", "alpha-api-pr-7", ""}, {"beta", "api", ""}, {"alpha", "web", ""},
+	} {
+		b := baseBuild()
+		b.Spec.Project, b.Spec.Service = sc[0], sc[1]
+		if sc[2] != "" {
+			b.Annotations = map[string]string{builds.AnnPreviewEnv: sc[2]}
+		}
+		ns := cacheMountNamespace(b)
+		if prev, ok := seen[ns]; ok {
+			t.Errorf("%v shares cache-mount scope %s with %s", sc, ns, prev)
+		}
+		seen[ns] = fmt.Sprint(sc)
+		if len(ns) != len("kuso-")+32 || strings.Contains(ns, "/") {
+			t.Errorf("%v: scope %q", sc, ns)
+		}
 	}
 }
 
