@@ -1,14 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { unrequestableValue } from "./requestable";
+import { envOnlyDescription, REQUEST_VALUE_NOTE } from "./requestable";
 
-describe("unrequestableValue", () => {
-  it("refuses a literal value", () => {
-    expect(unrequestableValue("on")).toMatch(/can't be sent as a change request/);
-    expect(unrequestableValue("postgres://${{ db.HOST }}/app")).not.toBeNull();
+describe("envOnlyDescription", () => {
+  it("says a direct write applies now and restarts the environment", () => {
+    expect(envOnlyDescription({ env: "staging", ownService: false, requesting: false })).toBe(
+      "Wins over the shared value in staging. Other environments keep theirs. It applies now and restarts staging only.",
+    );
   });
 
-  it("lets a whole reference through", () => {
-    expect(unrequestableValue("${{ db.DATABASE_URL }}")).toBeNull();
-    expect(unrequestableValue("${{api.URL}}")).toBeNull();
+  it("words request mode as a request, not as a change made now", () => {
+    const text = envOnlyDescription({ env: "production", ownService: true, requesting: true });
+    expect(text).not.toMatch(/applies now/);
+    expect(text).toMatch(/project admin/);
+    expect(text).toMatch(/Nothing changes until/);
+  });
+});
+
+describe("REQUEST_VALUE_NOTE", () => {
+  it("lets plain values be requested and names what can't be", () => {
+    expect(REQUEST_VALUE_NOTE).toMatch(/plain value/i);
+    expect(REQUEST_VALUE_NOTE).not.toMatch(/never store/);
   });
 });
