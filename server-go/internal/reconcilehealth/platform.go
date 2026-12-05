@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"strings"
+	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -197,4 +198,27 @@ func k3sTokenIssues(ns string) []Issue {
 		}}
 	}
 	return nil
+}
+
+// KindControlPlaneDB: the kuso-server answering can't reach its Postgres.
+const KindControlPlaneDB Kind = "control_plane_db"
+
+// WithControlPlaneDBDown is rep with the database outage first. The scan
+// can't see it: kuso-postgres may be scaled down or external, and a cached
+// report predates the outage. rep is shared, so it is copied.
+func WithControlPlaneDBDown(rep *Report, ns string, since time.Time) *Report {
+	out := *rep
+	iss := Issue{
+		Resource: "kuso-server", Namespace: ns, Type: platformType, Kind: KindControlPlaneDB, Severity: SeverityCritical,
+		Summary: "kuso can't reach its database",
+		Detail: "Changes are refused, and lists kept in the database (builds, revisions, errors, log search) are empty or stale. " +
+			"Apps keep serving, and what kuso reads from the cluster still works.",
+		Fix: "check the control-plane Postgres (kuso-postgres, or the database KUSO_DB_DSN points at)",
+	}
+	if !since.IsZero() {
+		iss.Summary += " since " + since.UTC().Format(time.RFC3339)
+	}
+	out.Issues = append([]Issue{iss}, rep.Issues...)
+	out.Critical++
+	return &out
 }
