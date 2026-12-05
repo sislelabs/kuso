@@ -559,13 +559,16 @@ var secretSetCmd = &cobra.Command{
 	Long: `Set or replace a secret value. VALUE "-" reads it from stdin and
 --from-file reads it from a file, which keeps it out of shell history
 and the process list.`,
-	Example: `  kuso secret set shop api STRIPE_KEY sk_live_xxx
-  pbpaste | kuso secret set shop api STRIPE_KEY -
-  kuso secret set shop api TLS_KEY --from-file ./tls.key`,
+	Example: `  pbpaste | kuso secret set shop api STRIPE_KEY -
+  kuso secret set shop api TLS_KEY --from-file ./tls.key
+  kuso secret generate shop api JWT_SECRET`,
 	Args: cobra.RangeArgs(3, 4),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
+		}
+		if key, _, ok := strings.Cut(args[2], "="); ok {
+			return fmt.Errorf("secret set takes KEY VALUE, not KEY=VALUE: kuso secret set %s %s %s - (then paste the value)", args[0], args[1], key)
 		}
 		literal := ""
 		if len(args) == 4 {
@@ -701,7 +704,7 @@ Examples:
 			available = append(available, src.Keys...)
 		}
 		if unknown := missingFrom(addKeys, available); len(unknown) > 0 {
-			return fmt.Errorf("no project or instance shared secret has %s; set it first: kuso shared-secret set %s %s=<value>", strings.Join(unknown, ", "), project, unknown[0])
+			return fmt.Errorf("no project or instance shared secret has %s; set it first: kuso shared-secret set %s %s=- (then paste the value)", strings.Join(unknown, ", "), project, unknown[0])
 		}
 		baseline := append([]string{}, existing.Subscribed...)
 		seen := map[string]bool{}
