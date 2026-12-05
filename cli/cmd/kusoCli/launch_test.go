@@ -178,3 +178,20 @@ func TestLaunch(t *testing.T) {
 		t.Fatalf("second launch: %v", err)
 	}
 }
+
+// By URL the server reads no source, so the plan can't claim "no health route".
+func TestLaunchPlanByURLHealthNotChecked(t *testing.T) {
+	plan, _ := json.Marshal(apiv1.LaunchPlan{Project: "shop", RepoURL: "https://github.com/acme/shop",
+		Service: apiv1.LaunchService{Name: "web", Runtime: "nixpacks", Port: 3000}})
+	newLaunchServer(t, map[string]func(http.ResponseWriter){
+		"POST /api/launch/plan": func(w http.ResponseWriter) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(plan)
+		},
+	})
+	nonTTY(t)
+	out, _ := runParity(t, "launch", "https://github.com/acme/shop")
+	if !strings.Contains(out, "not checked (launch by URL)") || strings.Contains(out, "no health route found") {
+		t.Fatalf("plan output:\n%s", out)
+	}
+}
