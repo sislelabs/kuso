@@ -104,27 +104,39 @@ func TestRightSizeSingleNode_MissingDeploymentsAreSkipped(t *testing.T) {
 	}
 }
 
-// One replica under an old minAvailable: 1 PDB would make the node
-// undrainable; the maxUnavailable: 1 PDBs current manifests ship don't.
-func TestRightSizeSingleNode_SkipsUnderAMinAvailablePDB(t *testing.T) {
-	one := intstr.FromInt32(1)
-	got := rightSize(t, append(nodes(1),
+// One replica under a minAvailable PDB would make the node undrainable.
+// The minAvailable: 1 every install before the single-node sizing got is
+// switched to the maxUnavailable: 1 current manifests ship (the same with
+// two replicas); any other minAvailable is an operator's and stays, with
+// the Deployment left at 2.
+func TestRightSizeSingleNode_PDBs(t *testing.T) {
+	one, two := intstr.FromInt32(1), intstr.FromInt32(2)
+	pdb := func(name string, spec policyv1.PodDisruptionBudgetSpec) *policyv1.PodDisruptionBudget {
+		return &policyv1.PodDisruptionBudget{ObjectMeta: metav1.ObjectMeta{Namespace: "kuso", Name: name, ResourceVersion: "7"}, Spec: spec}
+	}
+	cs := fake.NewSimpleClientset(append(nodes(1),
 		replicaDeployment("kuso", "kuso-activator", 2, nil),
 		replicaDeployment("kuso", "kuso-pgbouncer", 2, nil),
-		&policyv1.PodDisruptionBudget{
-			ObjectMeta: metav1.ObjectMeta{Namespace: "kuso", Name: "kuso-activator"},
-			Spec:       policyv1.PodDisruptionBudgetSpec{MaxUnavailable: &one},
-		},
-		&policyv1.PodDisruptionBudget{
-			ObjectMeta: metav1.ObjectMeta{Namespace: "kuso", Name: "kuso-pgbouncer"},
-			Spec:       policyv1.PodDisruptionBudgetSpec{MinAvailable: &one},
-		},
+		pdb("kuso-activator", policyv1.PodDisruptionBudgetSpec{MinAvailable: &one}),
+		pdb("kuso-pgbouncer", policyv1.PodDisruptionBudgetSpec{MinAvailable: &two}),
 	)...)
-	if r := *got["kuso/kuso-activator"].Spec.Replicas; r != 1 {
-		t.Errorf("activator under maxUnavailable PDB: replicas = %d, want 1", r)
+	RightSizeSingleNode(context.Background(), &kube.Client{Clientset: cs}, "kuso", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ctx := context.Background()
+	act, _ := cs.AppsV1().Deployments("kuso").Get(ctx, "kuso-activator", metav1.GetOptions{})
+	if r := *act.Spec.Replicas; r != 1 {
+		t.Errorf("activator under the old minAvailable: 1 PDB: replicas = %d, want 1", r)
 	}
-	if r := *got["kuso/kuso-pgbouncer"].Spec.Replicas; r != 2 {
-		t.Errorf("pgbouncer under minAvailable PDB: replicas = %d, want 2", r)
+	actPDB, _ := cs.PolicyV1().PodDisruptionBudgets("kuso").Get(ctx, "kuso-activator", metav1.GetOptions{})
+	if actPDB.Spec.MinAvailable != nil || actPDB.Spec.MaxUnavailable == nil || actPDB.Spec.MaxUnavailable.IntValue() != 1 {
+		t.Errorf("activator PDB = %+v, want maxUnavailable: 1 only", actPDB.Spec)
+	}
+	pool, _ := cs.AppsV1().Deployments("kuso").Get(ctx, "kuso-pgbouncer", metav1.GetOptions{})
+	if r := *pool.Spec.Replicas; r != 2 {
+		t.Errorf("pgbouncer under minAvailable: 2: replicas = %d, want 2", r)
+	}
+	poolPDB, _ := cs.PolicyV1().PodDisruptionBudgets("kuso").Get(ctx, "kuso-pgbouncer", metav1.GetOptions{})
+	if poolPDB.Spec.MinAvailable == nil || poolPDB.Spec.MinAvailable.IntValue() != 2 || poolPDB.Spec.MaxUnavailable != nil {
+		t.Errorf("operator's pgbouncer PDB changed: %+v", poolPDB.Spec)
 	}
 }
 
