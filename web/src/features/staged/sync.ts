@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api-client";
+import { SLOW_POLL_MS } from "@/lib/polling";
 import { useProjectRole } from "@/features/auth/hooks";
 import { adoptStagedService, discardService, getStagedState, isSending, onStagedReset, persistable, subscribeStaged } from "./store";
 import type { StagedService } from "./types";
@@ -135,7 +136,7 @@ export function useStagedSync(project: string): RemoteStagedChange[] {
     queryKey: remoteStagedQueryKey(project),
     queryFn: () => listRemoteStaged(project),
     enabled: on,
-    refetchInterval: 30_000,
+    refetchInterval: SLOW_POLL_MS,
     retry: false,
     meta: { skipGlobalErrorToast: true },
   });

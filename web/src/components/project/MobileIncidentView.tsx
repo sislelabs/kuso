@@ -67,6 +67,9 @@ interface Props {
   envs: KusoEnvironment[];
   onSelectService?: (svcName: string, tab?: string) => void;
   onSelectAddon?: (addonName: string, tab?: string) => void;
+  // False while the view is hidden (wider screens): its alert feed has its
+  // own query and needn't load.
+  visible?: boolean;
 }
 
 function envFor(envs: KusoEnvironment[], svc: KusoService): KusoEnvironment | undefined {
@@ -89,6 +92,7 @@ export function MobileIncidentView({
   envs,
   onSelectService,
   onSelectAddon,
+  visible = true,
 }: Props) {
   // Same latest-builds query (and key) as the canvas, so the status
   // shown here matches the desktop node for the same service.
@@ -131,7 +135,7 @@ export function MobileIncidentView({
         className="rounded-xl border px-4"
       />
 
-      <ProjectAlerts project={project} onSelectService={onSelectService} />
+      <ProjectAlerts project={project} onSelectService={onSelectService} enabled={visible} />
 
       <h2 className="sr-only">Services</h2>
       {rows.map((r) => (
@@ -243,14 +247,17 @@ function StatusLabel({ status }: { status: NodeStatus }) {
 function ProjectAlerts({
   project,
   onSelectService,
+  enabled,
 }: {
   project: string;
   onSelectService?: (svcName: string, tab?: string) => void;
+  enabled: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const feed = useQuery<FeedEvent[]>({
     queryKey: ["notifications", "my-feed", "mobile", project],
     queryFn: () => fetchProjectAlerts(project, (p) => api<FeedEvent[]>(p)),
+    enabled,
     // Poll while the view is open — an on-call user is watching for the
     // next event to land, not opening a stale snapshot.
     refetchInterval: 20_000,

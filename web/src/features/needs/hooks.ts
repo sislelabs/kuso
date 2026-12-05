@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isUnroutedEndpoint } from "@/lib/api-client";
+import { STATUS_POLL_MS } from "@/lib/polling";
 import { dismissNeed, getCapacity, getFleetCost, getNeeds, getProjectCost, restoreNeed, runFix } from "./api";
 
 // An older server has no such route: don't retry it.
@@ -11,7 +12,7 @@ export function useNeeds({ project, all = false }: { project?: string; all?: boo
   return useQuery({
     queryKey: ["needs", project ?? "", all],
     queryFn: () => getNeeds({ project, all }),
-    refetchInterval: 30_000,
+    refetchInterval: STATUS_POLL_MS,
     retry: retryUnlessUnrouted,
   });
 }

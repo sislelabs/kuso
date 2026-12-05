@@ -503,6 +503,7 @@ export function ProjectDetailView() {
         envs={envs}
         onSelectService={selectService}
         onSelectAddon={selectAddon}
+        visible={phone}
       />
       <StagedChangesBar project={projectName} />
       <div ref={surfaceRef} className="relative hidden h-[calc(100vh-3rem)] flex-col overflow-hidden sm:flex">

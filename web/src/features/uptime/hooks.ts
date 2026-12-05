@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { STATUS_POLL_MS } from "@/lib/polling";
 import { getProjectUptime } from "./api";
 
 export function useProjectUptime(project: string) {
@@ -8,6 +9,6 @@ export function useProjectUptime(project: string) {
     queryKey: ["uptime", project],
     queryFn: () => getProjectUptime(project),
     enabled: !!project,
-    refetchInterval: 30_000,
+    refetchInterval: STATUS_POLL_MS,
   });
 }
