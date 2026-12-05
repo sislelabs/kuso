@@ -5,6 +5,7 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -70,6 +71,19 @@ type costArgs struct {
 	Project string `json:"project,omitempty" jsonschema:"empty = per project"`
 }
 
+// fixWrites reports a fix call that changes something: a one-click fix,
+// or a call_api request other than a GET.
+func fixWrites(call string) bool {
+	rest, ok := strings.CutPrefix(call, "call_api ")
+	if !ok {
+		return true
+	}
+	var req struct {
+		Method string `json:"method"`
+	}
+	return json.Unmarshal([]byte(rest), &req) != nil || !strings.EqualFold(req.Method, "GET")
+}
+
 func registerNeeds(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "What needs you", effect: reads}, &mcp.Tool{
 		Name:        "needs",
@@ -98,6 +112,12 @@ func registerNeeds(server *mcp.Server, client *kusoclient.Client) {
 			}
 			for _, f := range it.Fixes {
 				switch {
+				case f.MCP != "" && client.ReadOnly() && fixWrites(f.MCP):
+					fmt.Fprintf(&b, "  fix (a person with write access, not this read-only token): %s", f.Label)
+					if f.CLI != "" {
+						fmt.Fprintf(&b, " → %s", f.CLI)
+					}
+					b.WriteString("\n")
 				case f.MCP != "":
 					fmt.Fprintf(&b, "  fix: %s → %s\n", f.Label, f.MCP)
 				case f.CLI != "":
