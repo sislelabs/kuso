@@ -321,6 +321,10 @@ export interface KusoEnvironment {
       | "unknown"
       | (string & {});
     stateDetail?: string;
+    // Why the env's last change isn't live: the operator couldn't apply
+    // it, or the release hook of a deployed image failed (no build row
+    // says so for an image deploy).
+    applyError?: string;
     // When the Deployment's current ReplicaSet finished rolling out
     // (any rollout: build, config, image, rollback). Absent mid-rollout.
     rolloutCompletedAt?: string;

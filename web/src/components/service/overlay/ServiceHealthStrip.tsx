@@ -180,8 +180,9 @@ function HealthCells({
   const problem = status.tone === "danger" || status.tone === "warning";
   // Mid-rollout the previous version's pods serve while the new ones start.
   const inFlight = rolloutInFlight(env);
-  // The Deployments tab's own panel already says it, once.
-  const panelSaysIt = !!onDeployments && PANEL_STATES.has(env?.status?.state ?? "");
+  // The Deployments tab's own panel already says it, once. A held-back image
+  // deploy (applyError) has no failed build row there to say it.
+  const panelSaysIt = !!onDeployments && PANEL_STATES.has(env?.status?.state ?? "") && !env?.status?.applyError;
   const alert = panelSaysIt ? null : banner;
   const httpService = !env || !!env.spec.host || (env.spec.additionalHosts?.length ?? 0) > 0;
   const restarts = podList?.reduce((n, p) => n + (p.restarts ?? 0), 0) ?? 0;
