@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { attentionItems, lastDeployedProject, wallTitle } from "./fleetModel";
+import { attentionItems, lastDeployedProject, latestFleetDeploy, wallTitle } from "./fleetModel";
 import type { ProjectCardModel } from "./projectCardModel";
 
 function model(name: string, services: ProjectCardModel["services"], memBytes = 0): ProjectCardModel {
@@ -53,5 +53,19 @@ describe("lastDeployedProject", () => {
         { name: "c" },
       ]),
     ).toEqual({ name: "b", at: "2026-11-09T12:00:00Z" });
+  });
+});
+
+describe("latestFleetDeploy", () => {
+  const fallback = { name: "shop", at: "2026-11-09T06:00:00Z" };
+  it("names the newest counted deploy once the pulse is loaded", () => {
+    const deploys = [{ project: "api", service: "web", at: "2026-11-09T11:00:00Z" }];
+    expect(latestFleetDeploy({ deploys }, fallback)).toEqual({ name: "api", at: "2026-11-09T11:00:00Z" });
+  });
+  it("names nothing when the pulse counted no deploys, so a restart isn't shown as the latest deploy", () => {
+    expect(latestFleetDeploy({ deploys: [] }, fallback)).toBeUndefined();
+  });
+  it("uses the rollout fallback only while the pulse hasn't loaded", () => {
+    expect(latestFleetDeploy(undefined, fallback)).toEqual(fallback);
   });
 });
