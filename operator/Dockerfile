@@ -18,7 +18,21 @@ RUN V=github.com/operator-framework/operator-sdk/internal/version && \
       -ldflags "-s -w -X $V.Version=$HELM_OPERATOR_VERSION -X $V.GitVersion=$HELM_OPERATOR_VERSION-kuso -X $V.GitCommit=$HELM_OPERATOR_COMMIT -X $V.KubernetesVersion=$KUBERNETES_VERSION -X $V.ImageVersion=$HELM_OPERATOR_VERSION" \
       -o /helm-operator ./cmd/helm-operator
 
-FROM quay.io/operator-framework/helm-operator:v1.42.3@sha256:80e0787ff36e85129d7983dc219736ba8a61e69857fbe46ec7389fddcbbf92f1
+FROM quay.io/operator-framework/helm-operator:v1.42.3@sha256:80e0787ff36e85129d7983dc219736ba8a61e69857fbe46ec7389fddcbbf92f1 AS base
+# Copying our binary over the upstream one would still ship the upstream
+# one (~44 MB compressed) in the layer below. Remove it and flatten.
+USER 0
+RUN rm /usr/local/bin/helm-operator
+
+FROM scratch
+COPY --from=base / /
+# The upstream image's config, which FROM scratch does not inherit.
+ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    container=oci \
+    USER_NAME=helm \
+    USER_UID=1001
+USER 1001
+ENTRYPOINT ["/usr/local/bin/helm-operator", "run", "--watches-file=./watches.yaml"]
 
 # Annotate the image so GitHub auto-links the published package back to
 # the source repo on the repository sidebar. Without these the package
