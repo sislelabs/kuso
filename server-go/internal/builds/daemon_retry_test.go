@@ -47,3 +47,24 @@ func TestRetryLostDaemon(t *testing.T) {
 		t.Error("retried twice")
 	}
 }
+
+// A retried build that then succeeds doesn't keep "building again" as its
+// reason in build list.
+func TestDaemonRetryMessageClearedOnSuccess(t *testing.T) {
+	ctx := context.Background()
+	b := &kube.KusoBuild{
+		ObjectMeta: metav1.ObjectMeta{Name: "b1", Namespace: "kuso", Labels: map[string]string{kube.LabelProject: "alpha", kube.LabelService: "web"},
+			Annotations: map[string]string{AnnDaemonRetry: "2026-12-05T00:00:00Z", annMessage: "the build daemon went away; building again"}},
+		Spec: kube.KusoBuildSpec{Project: "alpha", Service: "alpha-web", Branch: "main", Ref: "main-x",
+			Image: &kube.KusoImage{Repository: RegistryHost + "/alpha/web", Tag: "t1"}},
+	}
+	s := fakeService(t, seedProject("alpha", "main", "https://github.com/example/alpha", 0), seedService("alpha", "web"), seedBuild(b),
+		typedSeed(kube.GVREnvironments, "KusoEnvironment", promoEnv("production", "main", "t0", "b0")))
+	if err := (&Poller{Svc: s}).markSucceeded(ctx, "kuso", b); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Kube.GetKusoBuild(ctx, "kuso", "b1")
+	if m := got.Annotations[annMessage]; m != "" {
+		t.Errorf("message = %q", m)
+	}
+}

@@ -2993,10 +2993,11 @@ func (p *Poller) markSucceeded(ctx context.Context, ns string, b *kube.KusoBuild
 	// up. We OOMKilled a 4 GB host once on this — two nixpacks
 	// builds resurrected on top of each other.
 	completedAt := time.Now().UTC().Format(time.RFC3339)
-	// A release retry parks "retrying release hook" in the message; left
-	// in place it reads as the reason on a build that then succeeded.
+	// A release or daemon retry parks "retrying release hook" / "building
+	// again" in the message; left in place it reads as the reason on a build
+	// that then succeeded.
 	msgPatch := ""
-	if b.Annotations[annRetryRelease] != "" {
+	if b.Annotations[annRetryRelease] != "" || b.Annotations[AnnDaemonRetry] != "" {
 		msgPatch = fmt.Sprintf(`,%q:null`, annMessage)
 		delete(b.Annotations, annMessage)
 	}
