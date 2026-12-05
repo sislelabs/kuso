@@ -26,6 +26,10 @@ type PromotionSource struct {
 	Branch      string
 }
 
+// OrForce is how a refusal a forced promotion would skip says so; a caller
+// that may not force has it dropped.
+const OrForce = ", or force the promotion"
+
 // CheckPromotable decides whether the build from runs may be moved to to
 // as it is. A pull request's build never may: anyone who can open a PR
 // wrote it. A build whose image has from's build-time values baked in may
@@ -85,14 +89,14 @@ func (s *Service) CheckPromotable(ctx context.Context, project string, from, to 
 	}
 	if !force {
 		if archived {
-			return nil, fmt.Errorf("%w: build %s is too old for kuso to know which build-time values are in its image; rebuild the commit, or force the promotion", ErrInvalid, name)
+			return nil, fmt.Errorf("%w: build %s is too old for kuso to know which build-time values are in its image; rebuild the commit"+OrForce, ErrInvalid, name)
 		}
 		diff, derr := s.bakedDifferences(ctx, project, b, to)
 		if derr != nil {
 			return nil, derr
 		}
 		if len(diff) > 0 {
-			return nil, fmt.Errorf("%w: the image was built with values %s does not use (%s), so it can't move there unchanged; rebuild for %s, or force the promotion if the image doesn't contain them",
+			return nil, fmt.Errorf("%w: the image was built with values %s does not use (%s), so it can't move there unchanged; rebuild for %s"+OrForce+" if the image doesn't contain them",
 				ErrInvalid, envGroupName(to, to.Spec.Service), strings.Join(diff, ", "), envGroupName(to, to.Spec.Service))
 		}
 	}
