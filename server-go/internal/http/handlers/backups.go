@@ -54,6 +54,9 @@ type BackupsHandler struct {
 	Addons    *addons.Service
 	Namespace string
 	Logger    *slog.Logger
+	// CheckStorage is asked whether new backup settings can reach their
+	// bucket before they are saved (HeadBackupBucket); nil skips the check.
+	CheckStorage func(ctx context.Context, endpoint, region, accessKeyID, secretAccessKey, bucket string) error
 
 	// testStore replaces the bucket in tests.
 	testStore volumeS3
@@ -246,6 +249,14 @@ func (h *BackupsHandler) PutSettings(w http.ResponseWriter, r *http.Request) {
 	if len(data["secretAccessKey"]) == 0 {
 		writeErr(w, http.StatusBadRequest, "secretAccessKey required on first save")
 		return
+	}
+	// A wrong key used to be saved, fanned out to every project, and found
+	// only when the next nightly backup failed.
+	if h.CheckStorage != nil {
+		if err := h.CheckStorage(ctx, req.Endpoint, req.Region, req.AccessKeyID, string(data["secretAccessKey"]), req.Bucket); err != nil {
+			writeErr(w, http.StatusBadRequest, fmt.Sprintf("these settings cannot reach bucket %q, so nothing was saved: %v", req.Bucket, err))
+			return
+		}
 	}
 
 	sec := &corev1.Secret{
@@ -1289,6 +1300,17 @@ func (h *BackupsHandler) s3Client(ctx context.Context) (*s3.Client, string, erro
 		return nil, "", err
 	}
 	return cli, string(sec.Data["bucket"]), nil
+}
+
+// HeadBackupBucket checks that the key can sign requests for bucket and
+// reach it.
+func HeadBackupBucket(ctx context.Context, endpoint, region, accessKeyID, secretAccessKey, bucket string) error {
+	cli, err := newBackupS3Client(ctx, endpoint, region, accessKeyID, secretAccessKey)
+	if err != nil {
+		return err
+	}
+	_, err = cli.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: aws.String(bucket)})
+	return err
 }
 
 // newBackupS3Client builds an S3 client for an admin-supplied endpoint.

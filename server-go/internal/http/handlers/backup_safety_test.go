@@ -49,6 +49,49 @@ func TestCheckBackupEndpointScheme(t *testing.T) {
 	}
 }
 
+// Settings the storage refuses are not saved; an omitted secret is checked
+// as the stored one.
+func TestPutBackupSettings_ChecksTheBucketFirst(t *testing.T) {
+	cs := k8sfake.NewSimpleClientset()
+	var checkedKey string
+	refuse := true
+	h := &BackupsHandler{Kube: &kube.Client{Clientset: cs}, Namespace: "kuso", Logger: slog.New(slog.DiscardHandler),
+		CheckStorage: func(_ context.Context, _, _, _, secretKey, _ string) error {
+			checkedKey = secretKey
+			if refuse {
+				return errors.New("SignatureDoesNotMatch")
+			}
+			return nil
+		}}
+	r := chi.NewRouter()
+	r.Use(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			next.ServeHTTP(w, req.WithContext(auth.WithClaimsForTest(req.Context(),
+				&auth.Claims{UserID: "u1", Permissions: []string{string(auth.PermSettingsAdmin)}})))
+		})
+	})
+	h.Mount(r)
+	put := func(body string) *httptest.ResponseRecorder {
+		rr := httptest.NewRecorder()
+		r.ServeHTTP(rr, httptest.NewRequest(http.MethodPut, "/api/admin/backup-settings", strings.NewReader(body)))
+		return rr
+	}
+	base := `"bucket":"kuso-backups","endpoint":"https://s3.example.com","accessKeyId":"AK"`
+	if rr := put(`{` + base + `,"secretAccessKey":"WRONG"}`); rr.Code != http.StatusBadRequest || !strings.Contains(rr.Body.String(), "SignatureDoesNotMatch") {
+		t.Fatalf("wrong key: %d %s", rr.Code, rr.Body)
+	}
+	if _, err := cs.CoreV1().Secrets("kuso").Get(context.Background(), backupSecretName, metav1.GetOptions{}); err == nil {
+		t.Fatal("refused settings were stored")
+	}
+	refuse = false
+	if rr := put(`{` + base + `,"secretAccessKey":"RIGHT"}`); rr.Code != http.StatusNoContent {
+		t.Fatalf("right key: %d %s", rr.Code, rr.Body)
+	}
+	if rr := put(`{` + base + `}`); rr.Code != http.StatusNoContent || checkedKey != "RIGHT" {
+		t.Fatalf("resave without the secret: %d, checked %q", rr.Code, checkedKey)
+	}
+}
+
 // A plain-http endpoint is refused unless the admin opts in, and the
 // opt-in is recorded so GET (and a later whole-form save) shows it.
 func TestPutBackupSettings_HTTPNeedsOptIn(t *testing.T) {
