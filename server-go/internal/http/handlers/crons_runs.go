@@ -267,6 +267,18 @@ func (run *JobRun) addPodDetail(pods []corev1.Pod) {
 		defer func() { run.Message = strings.TrimSpace(fmt.Sprintf("%s (tried %d times)", run.Message, n)) }()
 	}
 	for _, p := range mine {
+		if run.Phase == "Running" {
+			for _, c := range p.Status.Conditions {
+				if c.Type == corev1.PodScheduled && c.Status == corev1.ConditionFalse && c.Reason != "" {
+					run.Message = strings.TrimSpace(c.Reason + " " + c.Message)
+				}
+			}
+			for _, cs := range p.Status.InitContainerStatuses {
+				if wt := cs.State.Waiting; wt != nil && wt.Reason != "" && wt.Reason != "PodInitializing" {
+					run.Message = strings.TrimSpace(wt.Reason + " " + wt.Message)
+				}
+			}
+		}
 		for _, cs := range p.Status.ContainerStatuses {
 			if t := cs.State.Terminated; t != nil && run.Phase != "Running" {
 				code := t.ExitCode
@@ -279,7 +291,7 @@ func (run *JobRun) addPodDetail(pods []corev1.Pod) {
 					run.Message = fmt.Sprintf("the command exited with code %d", code)
 				}
 			}
-			if wt := cs.State.Waiting; wt != nil && run.Phase == "Running" && wt.Reason != "" && wt.Reason != "ContainerCreating" {
+			if wt := cs.State.Waiting; wt != nil && run.Phase == "Running" && wt.Reason != "" && wt.Reason != "ContainerCreating" && wt.Reason != "PodInitializing" {
 				run.Message = strings.TrimSpace(wt.Reason + " " + wt.Message)
 			}
 		}
