@@ -806,8 +806,30 @@ func plainValue(field string, v any) string {
 			return "GET " + t.Path
 		}
 		return "port check"
+	case map[string]any:
+		if field == "Resources" {
+			return resourcesText(t)
+		}
 	}
 	return ""
+}
+
+// resourcesText is a size as its limits ("cpu 500m, memory 512Mi"), or
+// its requests when it sets no limits; "default" when it sets neither.
+func resourcesText(res map[string]any) string {
+	for _, k := range []string{"limits", "requests"} {
+		m, _ := res[k].(map[string]any)
+		var parts []string
+		for _, r := range []string{"cpu", "memory"} {
+			if v, ok := m[r]; ok {
+				parts = append(parts, fmt.Sprintf("%s %v", r, v))
+			}
+		}
+		if len(parts) > 0 {
+			return strings.Join(parts, ", ")
+		}
+	}
+	return "default"
 }
 
 func (s *Service) servingExecFields(ctx context.Context, st *servingState) []string {
