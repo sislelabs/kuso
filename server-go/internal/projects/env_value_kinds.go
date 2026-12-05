@@ -1,13 +1,16 @@
 package projects
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"kuso/server/internal/builds"
+	"kuso/server/internal/kube"
 )
 
 // envValueKindsAnnotation on <project>-<service>-secrets records, per key,
@@ -64,4 +67,25 @@ func plainState(kinds map[string]string, key, value string) *bool {
 	}
 	plain := mark == plainValueMark(value)
 	return &plain
+}
+
+// secretMark is what a revision summary adds for a value kept as a secret;
+// a plain value is not labelled one.
+func secretMark(secret bool) string {
+	if secret {
+		return " (secret)"
+	}
+	return ""
+}
+
+// managedKeyIsSecret reports whether key of the service's managed Secret
+// holds a secret value: true unless it was written as plain, so a key from
+// before the record, or one that can't be read, counts as a secret.
+func (s *Service) managedKeyIsSecret(ctx context.Context, ns, project, service, key string) bool {
+	sec, err := s.Kube.Clientset.CoreV1().Secrets(ns).Get(ctx, kube.ServiceSecretName(project, service), metav1.GetOptions{})
+	if err != nil {
+		return true
+	}
+	p := plainState(envValueKinds(sec), key, string(sec.Data[key]))
+	return p == nil || !*p
 }
