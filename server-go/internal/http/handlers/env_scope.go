@@ -103,7 +103,7 @@ func callerEnvLabels(ctx context.Context, k *kube.Client, homeNS, project string
 	var out []string
 	for i := range envs {
 		l := envs[i].Labels[kube.LabelEnv]
-		if l != "" && l != "production" && !slices.Contains(out, l) && claims.AllowsEnvironments(project, l) {
+		if l != "" && l != "production" && !kube.InBin(envs[i].Annotations) && !slices.Contains(out, l) && claims.AllowsEnvironments(project, l) {
 			out = append(out, l)
 		}
 	}
@@ -127,7 +127,7 @@ func addonInstead(k *kube.Client, homeNS, project, addon string) func(context.Co
 		var copies, others []string
 		for i := range list {
 			a := &list[i]
-			if a.Spec.Project != project || a.Name == addons.CRName(project, addon) || !slices.Contains(envs, a.Labels[kube.LabelEnv]) {
+			if a.Spec.Project != project || a.Name == addons.CRName(project, addon) || kube.InBin(a.Annotations) || !slices.Contains(envs, a.Labels[kube.LabelEnv]) {
 				continue
 			}
 			short := strings.TrimPrefix(a.Name, project+"-")
