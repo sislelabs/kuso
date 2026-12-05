@@ -205,6 +205,9 @@ func registerEnvironments(server *mcp.Server, client *kusoclient.Client) {
 			for _, w := range out.Warnings {
 				text += "\nwarning: starts with production's value: " + clip(w, 300)
 			}
+			if args.SeedFrom != "" && !args.ShareAddons {
+				text += "\nthe database copy from " + args.SeedFrom + " runs in the background: until it lands the environment's database is empty, and a failed copy shows in needs"
+			}
 			return textResult(text), struct{}{}, nil
 		case "delete":
 			if args.ConfirmName != args.Name {
