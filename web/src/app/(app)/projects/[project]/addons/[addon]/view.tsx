@@ -9,6 +9,7 @@ import { addonPageHref, resourceFromPath } from "@/components/service/workspace/
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAddons } from "@/features/projects";
 import { shortNameFromURL } from "@/lib/env-target";
+import { resourceGroup } from "@/lib/env-group";
 
 // AddonPageView is the full-page addon workspace:
 // /projects/<p>/addons/<short name>?env=&tab=.
@@ -22,7 +23,10 @@ export function AddonPageView() {
   const project = res?.project ?? "";
   const addons = useAddons(project);
   const short = res ? (shortNameFromURL(project, res.name, addons.data ?? (addons.isError ? [] : undefined)) ?? "") : "";
-  const env = search?.get("env") ?? "production";
+  // A hand-typed or old link has no ?env: the addon's own label says
+  // which environment it belongs to (db-staging is staging's).
+  const cr = (addons.data ?? []).find((a) => a.metadata.name === `${project}-${short}`);
+  const env = search?.get("env") ?? resourceGroup(cr?.metadata.labels);
   const tab = search?.get("tab") ?? undefined;
 
   const changeTab = useCallback(
