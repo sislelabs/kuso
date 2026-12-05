@@ -60,7 +60,7 @@ func TestBlockedClickHouseBuiltin(t *testing.T) {
 
 func TestParseClickHouseJSONCompact(t *testing.T) {
 	body := []byte(`{
-		"meta": [{"name":"is_bot"},{"name":"n"},{"name":"note"}],
+		"meta": [{"name":"is_bot","type":"UInt8"},{"name":"n","type":"UInt64"},{"name":"note","type":"Nullable(String)"}],
 		"data": [[0, 20, "ok"], [1, 3, null], [0, 5, "x"]],
 		"rows": 3
 	}`)
@@ -72,6 +72,9 @@ func TestParseClickHouseJSONCompact(t *testing.T) {
 	}
 	if got := out.Columns; len(got) != 3 || got[0] != "is_bot" || got[2] != "note" {
 		t.Fatalf("columns = %v, want [is_bot n note]", got)
+	}
+	if got := strings.Join(out.Types, ","); got != "UInt8,UInt64,Nullable(String)" {
+		t.Errorf("types = %q", got)
 	}
 	if !out.Truncated {
 		t.Errorf("expected Truncated=true (3 rows, limit 2)")

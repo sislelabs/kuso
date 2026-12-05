@@ -523,6 +523,8 @@ export interface SQLQueryResponse {
   // nulls[r][c] is true when the cell is SQL NULL (rows carry "" for
   // both NULL and the empty string). Absent on older servers.
   nulls?: boolean[][];
+  // types[c] is the database's name for column c's type. Absent on older servers.
+  types?: string[];
   truncated: boolean;
   elapsed: string;
 }

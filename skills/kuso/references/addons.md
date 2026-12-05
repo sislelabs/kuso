@@ -73,7 +73,7 @@ proxies read queries through the kuso API (postgres AND clickhouse addons):
 ```bash
 kuso db tables <project> <addon>                       # list tables
 kuso db columns <project> <addon> --table users        # schema of one table
-kuso db sql <project> <addon> "SELECT count(*) FROM users"   # ad-hoc query
+kuso db sql <project> <addon> "SELECT count(*) FROM users"   # ad-hoc query; -o json gives numbers, booleans and null as JSON values, plus column "types"
 kuso db rows <project> <addon> --table users --limit 20      # browse rows
 ```
 
