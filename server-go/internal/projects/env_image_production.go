@@ -3,6 +3,7 @@ package projects
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -42,11 +43,16 @@ func (s *Service) requireRanInProduction(ctx context.Context, project string, sv
 	if err != nil {
 		return err
 	}
+	// A service that runs only outside production has no production to
+	// have run anything.
 	prod, err := s.ResolveDeployEnv(ctx, project, prodShort, "production")
+	if errors.Is(err, ErrNotFound) || err == nil && !kube.IsProductionEnv(prod) {
+		prod, err = nil, nil
+	}
 	if err != nil {
 		return err
 	}
-	isProd := env.Name == prod.Name
+	isProd := kube.IsProductionEnv(env)
 	if !isProd {
 		shares, err := s.runsWithProductionSecrets(ctx, project, env, prod)
 		if err != nil {
@@ -56,9 +62,11 @@ func (s *Service) requireRanInProduction(ctx context.Context, project string, sv
 			return nil
 		}
 	}
-	ran, err := s.productionRan(ctx, prodSvc, prod, img, g.pinned)
-	if err != nil || ran {
-		return err
+	if prod != nil {
+		ran, err := s.productionRan(ctx, prodSvc, prod, img, g.pinned)
+		if err != nil || ran {
+			return err
+		}
 	}
 	short := kube.ServiceShort(project, env.Spec.Service)
 	if src := env.Annotations[annEnvGroupSource]; src != "" {
@@ -107,7 +115,10 @@ func (s *Service) runsWithProductionSecrets(ctx context.Context, project string,
 		return true, nil
 	}
 	reads := secretsRead(env)
-	held := secretsRead(prod)
+	held := map[string]bool{}
+	if prod != nil {
+		held = secretsRead(prod)
+	}
 	for _, n := range kube.SharedSecretNames(project) {
 		held[n] = true
 	}
@@ -125,7 +136,7 @@ func (s *Service) runsWithProductionSecrets(ctx context.Context, project string,
 			return true, nil
 		}
 	}
-	if env.Annotations[annEnvGroupSource] == "" || prod.Spec.Service == env.Spec.Service {
+	if prod == nil || env.Annotations[annEnvGroupSource] == "" || prod.Spec.Service == env.Spec.Service {
 		return false, nil
 	}
 	own := kube.ServiceSecretName(project, kube.ServiceShort(project, env.Spec.Service))
