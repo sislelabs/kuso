@@ -9,7 +9,7 @@ export type BuildBlock =
   | { kind: "buildpacks"; reason: string }
   | { kind: "no-repo"; reason: string };
 
-type BuildSpec = Pick<KusoServiceSpec, "runtime" | "fromService" | "repo">;
+type BuildSpec = Pick<KusoServiceSpec, "runtime" | "fromService" | "repo" | "image">;
 
 // projectRepoUrl: undefined while the project hasn't loaded, "" when it has
 // no default repository.
@@ -18,6 +18,9 @@ export function buildBlock(spec: BuildSpec | undefined, projectRepoUrl?: string)
     case "image":
       return { kind: "image", reason: "This service runs a pre-built image. Deploy a new image tag instead." };
     case "worker":
+      if (!spec.fromService && spec.image?.repository) {
+        return { kind: "image", reason: "This worker runs a pre-built image. Deploy a new image tag instead." };
+      }
       return {
         kind: "worker",
         source: spec.fromService,

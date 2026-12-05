@@ -13,6 +13,10 @@ describe("buildBlock", () => {
     expect(buildBlock({ runtime: "buildpacks", repo })?.kind).toBe("buildpacks");
     expect(buildBlock({ runtime: "dockerfile" }, "")?.kind).toBe("no-repo");
   });
+  it("treats a worker running its own image like an image service", () => {
+    expect(buildBlock({ runtime: "worker", image: { repository: "ghcr.io/acme/jobs" } })?.kind).toBe("image");
+    expect(buildBlock({ runtime: "worker", fromService: "api", image: { repository: "x" } })?.kind).toBe("worker");
+  });
   it("lets everything else through, and anything not loaded yet", () => {
     for (const runtime of ["dockerfile", "nixpacks", "static"] as const) expect(buildBlock({ runtime, repo }, "")).toBeUndefined();
     expect(buildBlock({ runtime: "dockerfile" }, repo.url)).toBeUndefined();
@@ -22,7 +26,9 @@ describe("buildBlock", () => {
 
   it("covers every runtime the server's build preflight refuses", () => {
     const server = readFileSync(path.resolve(__dirname, "../../../../server-go/internal/builds/builds.go"), "utf8");
-    const refused = [...server.matchAll(/svcCR\.Spec\.Runtime == "(\w+)"[^{]*\{\n\t\treturn nil, false, fmt\.Errorf\("%w: /g)].map((m) => m[1]);
+    const refused = [
+      ...server.matchAll(/svcCR\.Spec\.(?:Runtime == "(\w+)"|(RegistryImage)\(\))[^{]*\{\n\t\treturn nil, false, fmt\.Errorf\("%w: /g),
+    ].map((m) => (m[2] ? "image" : m[1]));
     expect(refused).toEqual(["image", "worker", "buildpacks"]);
     for (const runtime of refused as KusoServiceSpec["runtime"][]) {
       expect(buildBlock({ runtime, fromService: "api", repo }, repo.url)).toBeDefined();
