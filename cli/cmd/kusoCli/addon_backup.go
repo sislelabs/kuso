@@ -107,7 +107,11 @@ one restore may run against a destination at a time.
 
 A postgres backup only drops what it contains. When a migration has added
 objects since, the restore rolls back; --replace empties the database first,
-in the same transaction, so the result is exactly the backup.`,
+in the same transaction, so the result is exactly the backup.
+
+An s3 restore overwrites the objects the snapshot holds and keeps any
+written since; restore into an empty addon with --into for exactly the
+snapshot.`,
 	Example: `  kuso addon-backup restore myproj postgres myproj/postgres/20260504T030000Z.sql.gz --confirm postgres
   kuso addon-backup restore myproj postgres myproj/postgres/20260504T030000Z.sql.gz --confirm postgres --wait
   kuso addon-backup restore myproj postgres myproj/postgres/20260504T030000Z.sql.gz --into postgres-rehearse --confirm postgres-rehearse`,
@@ -187,10 +191,10 @@ into place; it is not subject to the CLI's KUSO_CLI_TIMEOUT.
 Other addon kinds (redis, clickhouse, redpanda) aren't supported.
 
 The dump is the addon's entire dataset — treat the output like a
-credential. Editor role required.
+credential. Admin role required.
 
 --key downloads a stored scheduled backup (a key from 'addon-backup list')
-instead of taking a fresh dump; that needs the admin role.`,
+instead of taking a fresh dump.`,
 	Example: `  kuso addon-backup download myproj db
   kuso addon-backup download myproj db --file /tmp/db.sql.gz
   kuso addon-backup download myproj db --key myproj/myproj-db/2026-11-09T03-00-00Z.sql.gz`,
