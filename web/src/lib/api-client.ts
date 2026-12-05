@@ -243,7 +243,7 @@ export async function api<T>(path: string, opts: Options = {}): Promise<T> {
   }
   if (!res.ok) {
     if (proxyNotReady(res.status, parsed)) {
-      throw new ApiError(res.status, { error: "kuso server is not ready: no replica is in service. Try again in a minute.", code: "server_not_ready" }, "503");
+      throw new ApiError(res.status, { error: "kuso server is not ready: no replica is in service. It may be restarting or waiting for its database. Try again in a minute.", code: "server_not_ready" }, "503");
     }
     const err = new ApiError(res.status, parsed, `${res.status} ${res.statusText}`);
     err.request = { method: (opts.method ?? "GET").toUpperCase(), path, body: opts.body instanceof FormData ? undefined : opts.body };
