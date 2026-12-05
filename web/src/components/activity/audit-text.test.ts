@@ -55,3 +55,27 @@ describe("humanizeAuditMessage", () => {
     expect(humanizeAuditMessage("deployhook.enable", "deployhook.enable for noapp/web-ui", nameOf).text).toBe("noapp/web-ui");
   });
 });
+
+describe("route-named audit rows", () => {
+  it("reads the method and route as a sentence", () => {
+    expect(auditActionLabel("api PUT /api/projects/{project}/services/{service}/env")).toBe("Changed variables");
+    expect(auditActionLabel("api POST /api/projects/{project}/services")).toBe("Created a service");
+    expect(auditActionLabel("api POST /api/projects")).toBe("Created a project");
+    expect(auditActionLabel("api DELETE /api/projects/{project}/services/{service}/domains/{host}")).toBe(
+      "Deleted a domain",
+    );
+    expect(auditActionLabel("api POST /api/projects/{project}/services/{service}/restart")).toBe("Restarted");
+    expect(auditActionLabel("api PUT /api/projects/{project}/staged/{service}")).toBe("Staged a change");
+    expect(auditActionLabel("api PATCH /api/config/settings")).toBe("Changed settings");
+    expect(auditActionLabel("api POST /api/projects/{project}/status")).toBe("Ran status");
+  });
+
+  it("moves the raw method and path out of the message", () => {
+    const m = humanizeAuditMessage(
+      "api PUT /api/projects/{project}/services/{service}/env",
+      "PUT /api/projects/shop/services/web/env",
+      nameOf,
+    );
+    expect(m).toEqual({ text: "", details: ["PUT /api/projects/shop/services/web/env"] });
+  });
+});

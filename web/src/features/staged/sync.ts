@@ -1,7 +1,8 @@
 import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api-client";
-import { adoptStagedService, getStagedState, isSending, onStagedReset, persistable, subscribeStaged } from "./store";
+import { useProjectRole } from "@/features/auth/hooks";
+import { adoptStagedService, discardService, getStagedState, isSending, onStagedReset, persistable, subscribeStaged } from "./store";
 import type { StagedService } from "./types";
 
 // The server copy of staged edits (GET/PUT/DELETE /api/projects/{p}/staged).
@@ -36,6 +37,9 @@ const DEBOUNCE_MS = 700;
 // What the server last has, per "project/service", as JSON ("" = nothing).
 const synced = new Map<string, string>();
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
+// When this tab's last write per key finished (Infinity while one is in
+// flight): a list fetched before then can't say the server copy is gone.
+const writtenAt = new Map<string, number>();
 const projects = new Map<string, number>();
 let unsubscribe: (() => void) | null = null;
 
@@ -61,8 +65,11 @@ function schedule(project: string, service: string) {
       const now = storedForm(project, service);
       if ((synced.get(key) ?? "") === now) return;
       synced.set(key, now);
+      writtenAt.set(key, Infinity);
       // Best effort: a failed write leaves the edit in this tab, as before.
-      putRemoteStaged(project, service, now ? (JSON.parse(now) as StagedService) : null).catch(() => synced.delete(key));
+      putRemoteStaged(project, service, now ? (JSON.parse(now) as StagedService) : null)
+        .catch(() => synced.delete(key))
+        .finally(() => writtenAt.set(key, Date.now()));
     }, DEBOUNCE_MS),
   );
 }
@@ -93,32 +100,50 @@ export function startSync(project: string): () => void {
 // takeRemote brings the server's copy of my own edits into this tab the
 // first time it sees them (a new tab, or after the old one closed). From
 // then on this tab is the author: a later refetch must not bring back an
-// edit it just deployed or discarded.
-export function takeRemote(project: string, changes: readonly RemoteStagedChange[]) {
+// edit it just deployed or discarded. An edit this tab holds unchanged
+// since it last matched the server, but which the server no longer has,
+// was deployed or discarded elsewhere (another tab or device), so it is
+// dropped here too; deploying it again would roll the service for nothing.
+// fetchedAt is when the list was fetched.
+export function takeRemote(project: string, changes: readonly RemoteStagedChange[], fetchedAt = Date.now()) {
+  const mine = new Set<string>();
   for (const c of changes) {
     if (!c.mine) continue;
+    mine.add(c.service);
     const key = `${project}/${c.service}`;
     if (synced.has(key)) continue;
     synced.set(key, JSON.stringify(c.data));
     if (!adoptStagedService(project, c.service, c.data)) schedule(project, c.service);
   }
+  for (const [key, held] of synced) {
+    if (!held || !key.startsWith(`${project}/`)) continue;
+    const service = key.slice(project.length + 1);
+    if (mine.has(service) || timers.has(key) || isSending(project, service)) continue;
+    if ((writtenAt.get(key) ?? 0) >= fetchedAt || storedForm(project, service) !== held) continue;
+    synced.set(key, "");
+    discardService(project, service);
+  }
 }
 
 // useStagedSync keeps this project's staged edits on the server while a
 // surface showing them is mounted, and returns teammates' staged edits.
+// Viewers can't stage anything and the server refuses them the list.
 export function useStagedSync(project: string): RemoteStagedChange[] {
+  const role = useProjectRole(project);
+  const on = !!project && (role === "editor" || role === "admin");
   const q = useQuery({
     queryKey: remoteStagedQueryKey(project),
     queryFn: () => listRemoteStaged(project),
-    enabled: !!project,
+    enabled: on,
     refetchInterval: 30_000,
     retry: false,
     meta: { skipGlobalErrorToast: true },
   });
-  useEffect(() => (project ? startSync(project) : undefined), [project]);
+  useEffect(() => (on ? startSync(project) : undefined), [on, project]);
+  const { data, dataUpdatedAt } = q;
   useEffect(() => {
-    if (q.data) takeRemote(project, q.data);
-  }, [project, q.data]);
+    if (data) takeRemote(project, data, dataUpdatedAt);
+  }, [project, data, dataUpdatedAt]);
   return (q.data ?? []).filter((c) => !c.mine);
 }
 
@@ -129,6 +154,7 @@ onStagedReset(() => __resetStagedSyncForTests());
 // Test hook.
 export function __resetStagedSyncForTests() {
   synced.clear();
+  writtenAt.clear();
   for (const t of timers.values()) clearTimeout(t);
   timers.clear();
 }

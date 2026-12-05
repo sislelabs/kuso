@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { KusoAddon, KusoEnvironment, KusoService } from "@/types/projects";
-import { exclusiveAddons, serviceEnvs } from "./deletePlan";
+import { envGroupCopies, exclusiveAddons, serviceEnvs } from "./deletePlan";
 
 const svc = (name: string, spec: Partial<KusoService["spec"]>) =>
   ({ metadata: { name: `p-${name}` }, spec: { project: "p", ...spec } }) as unknown as KusoService;
@@ -29,6 +29,26 @@ describe("exclusiveAddons", () => {
       }),
     ];
     expect(exclusiveAddons("p", "api", services, addons)).toEqual([]);
+  });
+});
+
+describe("envGroupCopies", () => {
+  const copy = (name: string, group: string, source: string) =>
+    ({
+      metadata: {
+        name: `p-${name}`,
+        labels: { "kuso.sislelabs.com/env": group },
+        annotations: { "kuso.sislelabs.com/env-group-source-service": `p-${source}` },
+      },
+      spec: { project: "p" },
+    }) as unknown as KusoService;
+  it("finds the env-group copies the server deletes with the service", () => {
+    const services = [svc("api", {}), svc("web", {}), copy("api-staging", "staging", "api"), copy("web-staging", "staging", "web")];
+    expect(envGroupCopies("p", "api", services).map((s) => s.metadata.name)).toEqual(["p-api-staging"]);
+  });
+  it("doesn't count a copy's addon use as another service's", () => {
+    const services = [svc("api", { subscribedAddons: ["db"] }), { ...copy("api-staging", "staging", "api"), spec: { project: "p", subscribedAddons: ["db"] } } as KusoService];
+    expect(exclusiveAddons("p", "api", services, [addon("db")]).map((a) => a.metadata.name)).toEqual(["p-db"]);
   });
 });
 

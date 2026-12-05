@@ -10,6 +10,7 @@ import { Perms, useCanOnProject } from "@/features/auth";
 import { buildBlock, promotableFrom, promotionNeedsForce, usePromoteImage, useService, useTriggerBuild } from "@/features/services";
 import { snapshotRollout, trackRollout } from "@/features/projects/rolloutToast";
 import { describeError, toastError } from "@/lib/errors";
+import { useServingRevert, withoutRegistry } from "@/features/revisions";
 import type { KusoEnvironment } from "@/types/projects";
 
 // PromoteControl moves the exact image this environment runs to production.
@@ -39,7 +40,13 @@ export function PromoteControl({
   const canProduction = useCanOnProject(project, Perms.Deploy, "production");
   // The server takes force from project admins only.
   const canForce = useCanOnProject(project, Perms.SecretsRead, "production");
+  // What the env serves can be older than its image: a newer one that
+  // never came up healthy. Read only while the dialog is open.
+  const serving = useServingRevert(project, source?.service ?? service, open ? source?.from : undefined);
   if (!source || !canWrite || !canProduction) return null;
+  const servingImage = serving.data?.servingImage ? withoutRegistry(serving.data.servingImage) : undefined;
+  const servingTag = servingImage && !servingImage.includes("@") ? servingImage.slice(servingImage.lastIndexOf(":") + 1) : undefined;
+  const notServing = !!servingTag && !!source.tag && servingTag !== source.tag;
 
   const close = () => {
     setOpen(false);
@@ -107,16 +114,25 @@ export function PromoteControl({
               )}
             </span>
           ) : (
-            <span>
-              Production switches to exactly the image {source.from} runs now
-              {source.tag ? (
-                <>
-                  {" "}
-                  (<span className="break-all font-mono text-[var(--text-primary)]">{source.tag}</span>)
-                </>
-              ) : null}
-              . Nothing is rebuilt, and production&apos;s release hook runs first if it has one. If the image was built with variables
-              production doesn&apos;t share, kuso stops and offers a rebuild. Roll it back from production&apos;s deployments.
+            <span className="space-y-2">
+              <span className="block">
+                Production switches to exactly {source.from}&apos;s image
+                {source.tag ? (
+                  <>
+                    {" "}
+                    (<span className="break-all font-mono text-[var(--text-primary)]">{source.tag}</span>)
+                  </>
+                ) : null}
+                . Nothing is rebuilt, and production&apos;s release hook runs first if it has one. If the image was built with
+                variables production doesn&apos;t share, kuso stops and offers a rebuild. Roll it back from production&apos;s
+                deployments.
+              </span>
+              {notServing && (
+                <span className="block text-[var(--warning)]">
+                  {source.from} still serves <span className="break-all font-mono">{servingImage}</span>: {source.tag} hasn&apos;t
+                  come up healthy there, so kuso will refuse it.
+                </span>
+              )}
             </span>
           )
         }

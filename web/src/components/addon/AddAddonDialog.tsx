@@ -21,7 +21,7 @@ import {
 } from "@/components/ui/dialog";
 import { Plus } from "lucide-react";
 import { toast } from "sonner";
-import { useServices } from "@/features/projects";
+import { useEnvGroups, useServices } from "@/features/projects";
 import { isProductionResource } from "@/lib/env-group";
 import { cn, serviceShortName } from "@/lib/utils";
 
@@ -85,6 +85,9 @@ export function AddAddonDialog({ project, open, onClose }: Props) {
   const [kind, setKind] = useState<string>("");
   const [name, setName] = useState<string>("");
   const [mode, setMode] = useState<Mode>("managed");
+  const envGroups = useEnvGroups(open ? project : "");
+  // Each named environment gets its own copy of a new managed addon.
+  const copyGroups = (envGroups.data ?? []).filter((g) => g.kind === "custom").map((g) => g.name);
   const [extURL, setExtURL] = useState<string>("");
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const clearError = (k: keyof FieldErrors) =>
@@ -274,7 +277,7 @@ export function AddAddonDialog({ project, open, onClose }: Props) {
                         : "border-[var(--border-subtle)] bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)]/50"
                     )}
                   >
-                    <AddonIcon kind={k} />
+                    <AddonIcon kind={k} decorative />
                     <span className="text-xs font-medium">{addonLabel(k)}</span>
                   </button>
                 );
@@ -322,6 +325,13 @@ export function AddAddonDialog({ project, open, onClose }: Props) {
               ) : (
                 <p className="font-mono text-xs text-[var(--text-tertiary)]">
                   Lowercase letters, digits and dashes, up to 32 characters.
+                </p>
+              )}
+              {mode === "managed" && copyGroups.length > 0 && (
+                <p className="text-xs text-[var(--text-secondary)]">
+                  {copyGroups.join(", ")} {copyGroups.length === 1 ? "gets its" : "each get their"} own copy (
+                  <span className="font-mono">{`${name.trim() || kind || "db"}-${copyGroups[0]}`}</span>
+                  {copyGroups.length > 1 ? ", …" : ""}), with separate data.
                 </p>
               )}
             </div>

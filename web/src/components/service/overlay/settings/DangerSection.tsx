@@ -13,8 +13,9 @@ import { deleteAddon, deleteEnvironment, useAddons, useEnvironments, useServices
 import { friendlyApiError } from "@/features/projects/names";
 import { discardService } from "@/features/staged";
 import { serviceShortName } from "@/lib/utils";
+import { resourceGroup } from "@/lib/env-group";
 import { Section, Code } from "./_primitives";
-import { exclusiveAddons, serviceEnvs } from "./deletePlan";
+import { envGroupCopies, exclusiveAddons, serviceEnvs } from "./deletePlan";
 
 // DangerSection deletes the service (and only the service). The confirm
 // dialog lists exactly what the server's DeleteService tears down
@@ -66,7 +67,10 @@ export function DangerSection({
     [project, service, services.data, addons.data],
   );
   const kept = (addons.data ?? []).filter((a) => !alsoDelete.includes(a.metadata.name));
-  const otherServices = (services.data ?? []).filter((s) => serviceShortName(project, s.metadata.name) !== service);
+  const copies = useMemo(() => envGroupCopies(project, service, services.data ?? []), [project, service, services.data]);
+  const otherServices = (services.data ?? []).filter(
+    (s) => serviceShortName(project, s.metadata.name) !== service && !copies.includes(s),
+  );
 
   const onDelete = async () => {
     setWorking(true);
@@ -142,6 +146,12 @@ export function DangerSection({
                   title={`${myEnvs.length || "All"} environment${myEnvs.length === 1 ? "" : "s"}`}
                   detail={myEnvs.length > 0 ? myEnvs.map((e) => e.label).join(", ") : "production and any previews"}
                 />
+                {copies.length > 0 && (
+                  <PlanItem
+                    title={`Its copies in ${copies.map((c) => resourceGroup(c.metadata.labels)).join(", ")}`}
+                    detail="Each environment's own copy of this service, with its volumes and variables"
+                  />
+                )}
                 <PlanItem
                   title={volumes.length === 0 ? "No volumes" : `${volumes.length} volume${volumes.length === 1 ? "" : "s"} and their data`}
                   detail={

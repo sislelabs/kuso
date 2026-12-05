@@ -258,10 +258,13 @@ export function AddonWorkspace({
   const isSQLCapable = kind === "postgres" || kind === "postgres-ha";
   const canSQL = useCanOnProject(project, Perms.SQLRead, data?.metadata.labels?.[ENV_GROUP_LABEL] ?? "");
   const canWriteAddon = useCanOnProject(project, Perms.AddonsWrite, data?.metadata.labels?.[ENV_GROUP_LABEL]);
+  // Until the addon loads, keep the slots of the tabs it most likely has,
+  // so they don't pop in between the others (or under ?tab=backups).
+  const loading = !data && addons.isPending;
   const visibleTabs = TABS.filter((t) => {
-    if (t.id === "logs") return addonHasPods(data);
-    if (t.id === "backups") return backupsApplicable(data);
-    if (t.id === "sql") return isSQLCapable && canSQL;
+    if (t.id === "logs") return loading || addonHasPods(data);
+    if (t.id === "backups") return loading || backupsApplicable(data);
+    if (t.id === "sql") return (loading || isSQLCapable) && canSQL;
     if (t.id === "settings") return canWriteAddon;
     return true;
   });

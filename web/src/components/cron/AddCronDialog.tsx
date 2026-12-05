@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api-client";
 import { Input } from "@/components/ui/input";
@@ -10,13 +10,18 @@ import { X, Plus, Globe, Terminal } from "lucide-react";
 import { toast } from "sonner";
 import { parseCommand, requireCommand } from "@/lib/command";
 import { toastError } from "@/lib/errors";
-import { cn } from "@/lib/utils";
+import { cn, serviceShortName } from "@/lib/utils";
+import { isProductionResource } from "@/lib/env-group";
+import { Select } from "@/components/ui/select";
+import { useServices } from "@/features/projects";
 import { CommandPreview } from "@/components/shared/CommandPreview";
 import { useFieldErrors } from "@/lib/use-field-errors";
 import { FieldError } from "@/components/ui/field-error";
 import { CronPicker } from "@/components/shared/CronPicker";
 import { CronOnFailureFields, CronPolicyFields } from "./CronPolicyFields";
-import { onFailureCreateField, onFailureForm, policyCreateFields, policyForm } from "./cronPatch";
+import { onFailureCreateField, onFailureForm, policyCreateFields, policyForm, serviceCronURL } from "./cronPatch";
+
+const OTHER_URL = "__url";
 
 interface Props {
   project: string;
@@ -47,6 +52,19 @@ export function AddCronDialog({ project, open, onClose }: Props) {
   const [displayName, setDisplayName] = useState("");
   const [schedule, setSchedule] = useState("0 3 * * *");
   const [url, setUrl] = useState("");
+  // The service the HTTP cron calls (its CR name), or OTHER_URL for a
+  // typed URL. null = not picked yet: the first web service.
+  const [target, setTarget] = useState<string | null>(null);
+  const [path, setPath] = useState("");
+  const services = useServices(open ? project : "");
+  const webServices = useMemo(
+    () =>
+      (services.data ?? []).filter((s) => isProductionResource(s.metadata.labels) && s.spec.runtime !== "worker"),
+    [services.data],
+  );
+  const chosen = target ?? webServices[0]?.metadata.name ?? OTHER_URL;
+  const chosenSvc = webServices.find((s) => s.metadata.name === chosen);
+  const httpURL = chosenSvc ? serviceCronURL(chosenSvc.metadata, path) : url.trim();
   const [imageRepo, setImageRepo] = useState("");
   const [imageTag, setImageTag] = useState("latest");
   const [cmd, setCmd] = useState("");
@@ -77,7 +95,7 @@ export function AddCronDialog({ project, open, onClose }: Props) {
         ...onFailureCreateField(onFailure),
       };
       if (kind === "http") {
-        body.url = url.trim();
+        body.url = httpURL;
       } else {
         body.image = {
           repository: imageRepo.trim(),
@@ -99,6 +117,8 @@ export function AddCronDialog({ project, open, onClose }: Props) {
       setName("");
       setDisplayName("");
       setUrl("");
+      setTarget(null);
+      setPath("");
       setImageRepo("");
       setImageTag("latest");
       setCmd("");
@@ -120,7 +140,7 @@ export function AddCronDialog({ project, open, onClose }: Props) {
         : !/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/.test(n) &&
           "Use lowercase letters, digits and dashes, at most 32 characters",
       schedule: !schedule.trim() && "Enter a cron expression",
-      url: kind === "http" && !url.trim() && "Enter the URL to call",
+      url: kind === "http" && !chosenSvc && !url.trim() && "Enter the URL to call",
       image: kind === "command" && !imageRepo.trim() && "Enter the image to run",
       command: kind === "command" && (!cmd.trim() ? "Enter the command to run" : parsed.kind === "error" && parsed.error),
     });
@@ -128,7 +148,7 @@ export function AddCronDialog({ project, open, onClose }: Props) {
   };
 
   // A half-filled form shouldn't vanish on a stray backdrop click.
-  const dirty = !!(name.trim() || displayName.trim() || url.trim() || imageRepo.trim() || cmd.trim());
+  const dirty = !!(name.trim() || displayName.trim() || url.trim() || path.trim() || imageRepo.trim() || cmd.trim());
 
   return (
     <Dialog
@@ -229,27 +249,66 @@ export function AddCronDialog({ project, open, onClose }: Props) {
               </div>
 
               {kind === "http" && (
-                <div>
-                  <label htmlFor="cron-new-url" className="text-xs font-medium text-[var(--text-tertiary)]">
-                    URL
-                  </label>
-                  <Input
-                    id="cron-new-url"
-                    value={url}
-                    onChange={(e) => setUrl(e.target.value)}
-                    placeholder="https://api.example.com/cron/cleanup"
-                    className="mt-1 h-8 font-mono text-xs md:text-xs"
-                    spellCheck={false}
-                    {...f.field("url", "cron-new-url-hint")}
-                  />
-                  <FieldError {...f.error("url")} />
-                  <p id="cron-new-url-hint" className="mt-1 text-xs text-[var(--text-tertiary)]">
-                    Cron fails on non-2xx. Add auth via the URL (token query
-                    string). To call a service of this project, use its
-                    in-cluster address:{" "}
-                    <code className="break-all">{`http://${project}-<service>-production/cron/...`}</code>.
-                    References like <code>{"${{ web.URL }}"}</code> aren&apos;t
-                    resolved here.
+                <div className="space-y-2">
+                  <div className={cn("grid gap-2", chosenSvc && "grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]")}>
+                    <div>
+                      <label htmlFor="cron-new-target" className="text-xs font-medium text-[var(--text-tertiary)]">
+                        Call
+                      </label>
+                      <Select
+                        id="cron-new-target"
+                        size="sm"
+                        className="mt-1"
+                        value={chosen}
+                        onChange={(e) => setTarget(e.target.value)}
+                      >
+                        {webServices.map((s) => (
+                          <option key={s.metadata.name} value={s.metadata.name}>
+                            {serviceShortName(project, s.metadata.name)}
+                          </option>
+                        ))}
+                        <option value={OTHER_URL}>Another URL…</option>
+                      </Select>
+                    </div>
+                    {chosenSvc && (
+                      <div>
+                        <label htmlFor="cron-new-path" className="text-xs font-medium text-[var(--text-tertiary)]">
+                          Path
+                        </label>
+                        <Input
+                          id="cron-new-path"
+                          value={path}
+                          onChange={(e) => setPath(e.target.value)}
+                          placeholder="/cron/cleanup"
+                          className="mt-1 h-8 font-mono text-xs md:text-xs"
+                          spellCheck={false}
+                          aria-describedby="cron-new-url-hint"
+                        />
+                      </div>
+                    )}
+                  </div>
+                  {!chosenSvc && (
+                    <div>
+                      <label htmlFor="cron-new-url" className="text-xs font-medium text-[var(--text-tertiary)]">
+                        URL
+                      </label>
+                      <Input
+                        id="cron-new-url"
+                        value={url}
+                        onChange={(e) => setUrl(e.target.value)}
+                        placeholder="https://api.example.com/cron/cleanup"
+                        className="mt-1 h-8 font-mono text-xs md:text-xs"
+                        spellCheck={false}
+                        {...f.field("url", "cron-new-url-hint")}
+                      />
+                      <FieldError {...f.error("url")} />
+                    </div>
+                  )}
+                  <p id="cron-new-url-hint" className="text-xs text-[var(--text-tertiary)]">
+                    {chosenSvc
+                      ? "Calls the service's production copy from inside the project. "
+                      : "Add auth via the URL (token query string). "}
+                    The cron fails on a non-2xx answer.
                   </p>
                 </div>
               )}

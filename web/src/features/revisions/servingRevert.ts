@@ -60,10 +60,22 @@ export function servingChangeLabel(changes: readonly ServingChange[]): string {
   return changes.length > 2 ? `${shown} +${changes.length - 2} more` : shown;
 }
 
+// withoutRegistry drops kuso's own registry host from an image ref: it is
+// an in-cluster address nobody types ("kuso-registry.kuso.svc:5000/shop/
+// web:abc" reads as "shop/web:abc"). Other registries stay named.
+export function withoutRegistry(ref: string): string {
+  const slash = ref.indexOf("/");
+  if (slash < 0) return ref;
+  const host = ref.slice(0, slash).replace(/:\d+$/, "");
+  const own = host.startsWith("kuso-registry") || host.endsWith(".svc") || host.includes(".svc.") || host === "localhost" || host === "127.0.0.1";
+  return own ? ref.slice(slash + 1) : ref;
+}
+
 // describeServingChange says what the revert does to it.
 export function describeServingChange(c: ServingChange): string {
-  if (c.from && c.to) return `${c.from} → ${c.to}`;
-  if (c.to) return `back to ${c.to}`;
+  const shown = (v: string) => (c.field === "image" ? withoutRegistry(v) : v);
+  if (c.from && c.to) return `${shown(c.from)} → ${shown(c.to)}`;
+  if (c.to) return `back to ${shown(c.to)}`;
   switch (c.action) {
     case "add":
       return "comes back";
