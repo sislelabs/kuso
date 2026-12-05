@@ -183,7 +183,7 @@ kuso project service add <project> <name> --runtime <rt> [--port N] [--path <sub
        [--static-build-cmd '...' --static-output-dir dir]
        # runtime: dockerfile | nixpacks | static | worker | image
        # for --runtime image: --image-repo X --image-tag Y (X:Y in --image-repo works too)
-kuso environment add <project> <service> <name> --branch <b> [--seed-from <env>] \
+kuso environment add <project> <service> <name> --branch <b> [--seed-from <env> [--wait]] \
        [--addons <kinds>] [--share-addons] [--host <fqdn>]   # no --branch for an image service
 kuso project delete <name> [--purge-data] [-y]  # cascades services/envs/addons/secrets;
        # PVCs KEPT unless --purge-data (required for a clean delete+recreate — else the

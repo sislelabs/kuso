@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"os"
 	"sort"
+	"time"
 
 	"kuso/pkg/kusoApi"
 
@@ -85,6 +86,11 @@ var runEnvironmentAdd = func(cmd *cobra.Command, args []string) error {
 		fmt.Println("WARNING: this env starts with production's secret values:")
 		for _, w := range ws {
 			fmt.Printf("  %v\n", w)
+		}
+	}
+	if environmentAddSeedFrom != "" && !environmentAddShareAddons {
+		if err := seedEnvAfterAdd(args[0], args[2], environmentAddSeedFrom); err != nil {
+			return err
 		}
 	}
 	if image {
@@ -152,7 +158,7 @@ var environmentAddCmd = &cobra.Command{
 	Short: "Create a new environment for a service (e.g. staging)",
 	Args:  cobra.ExactArgs(3),
 	Example: `  kuso environment add shop api staging --branch staging
-  kuso environment add shop api staging --branch staging --seed-from production
+  kuso environment add shop api staging --branch staging --seed-from production --wait
   kuso environment add shop api staging --branch staging --share-addons
   kuso environment add shop frontend qa --branch develop --host qa.example.com
   kuso environment add shop proxy staging    # an image service needs no --branch`,
@@ -281,7 +287,9 @@ func init() {
 	environmentAddCmd.Flags().StringVar(&environmentAddBranch, "branch", "", "git branch this env builds from (required unless the service runs an image)")
 	environmentAddCmd.Flags().StringVar(&environmentAddHost, "host", "", "override the auto-generated host (default: <service>-<env>.<baseDomain>, or <env>.<baseDomain> when the service is named after the project; without a project baseDomain: <service>-<env>.<project>.<instance-domain>)")
 	environmentAddCmd.Flags().BoolVar(&environmentAddShareAddons, "share-addons", false, "share the project's addons with production instead of giving this env its own DB/redis/s3 (legacy behavior)")
-	environmentAddCmd.Flags().StringVar(&environmentAddSeedFrom, "seed-from", "", "seed this env's postgres DB from the named source env (default: empty DB)")
+	environmentAddCmd.Flags().StringVar(&environmentAddSeedFrom, "seed-from", "", "seed this env's postgres DB from the named source env (default: empty DB); the copy runs in the background")
+	environmentAddCmd.Flags().BoolVar(&environmentAddWait, "wait", false, "with --seed-from, block until the data copy has landed or failed")
+	environmentAddCmd.Flags().DurationVar(&environmentAddWaitTimeout, "wait-timeout", 30*time.Minute, "with --wait, how long to wait")
 	environmentAddCmd.Flags().StringSliceVar(&environmentAddAddons, "addons", nil, "stateful addon kinds to provision per-env (default: all the project has — postgres,redis,s3)")
 	environmentAddCmd.Flags().BoolVar(&environmentAddS3RW, "s3-read-write", false, "with --share-addons: let this env write production s3 buckets (default: read-only)")
 
@@ -293,6 +301,8 @@ func init() {
 	projectEnvAddCmd.Flags().StringVar(&environmentAddHost, "host", "", "override the auto-generated host")
 	projectEnvAddCmd.Flags().BoolVar(&environmentAddShareAddons, "share-addons", false, "share the project's addons instead of giving this env its own DB/redis/s3")
 	projectEnvAddCmd.Flags().StringVar(&environmentAddSeedFrom, "seed-from", "", "seed this env's postgres DB from the named source env (default: empty DB)")
+	projectEnvAddCmd.Flags().BoolVar(&environmentAddWait, "wait", false, "with --seed-from, block until the data copy has landed or failed")
+	projectEnvAddCmd.Flags().DurationVar(&environmentAddWaitTimeout, "wait-timeout", 30*time.Minute, "with --wait, how long to wait")
 	projectEnvAddCmd.Flags().StringSliceVar(&environmentAddAddons, "addons", nil, "stateful addon kinds to provision per-env (default: all the project has)")
 	projectEnvAddCmd.Flags().BoolVar(&environmentAddS3RW, "s3-read-write", false, "with --share-addons: let this env write production s3 buckets (default: read-only)")
 }

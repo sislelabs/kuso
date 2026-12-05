@@ -273,7 +273,45 @@ func (h *ProjectsHandler) buildNeeds(ctx context.Context) (needsSnapshot, error)
 	add("platform", items, err)
 	items, err = h.needsSandboxes(ctx)
 	add("sandboxes", items, err)
+	items, err = h.needsSeeds(ctx)
+	add("database copies", items, err)
 	return out, nil
+}
+
+// needsSeeds reports environment databases whose copy from another
+// environment failed: the environment runs, on an empty or partial one.
+func (h *ProjectsHandler) needsSeeds(ctx context.Context) ([]needs.Item, error) {
+	if h.Kube == nil || h.Kube.Dynamic == nil {
+		return nil, nil
+	}
+	snap, err := h.crs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return seedNeeds(snap.addons), nil
+}
+
+func seedNeeds(addons []kube.KusoAddon) []needs.Item {
+	var out []needs.Item
+	for i := range addons {
+		a := &addons[i]
+		state, reason := kube.SeedStateOf(a.Annotations)
+		project, env := a.Labels[kube.LabelProject], a.Labels[kube.LabelEnv]
+		if state != kube.SeedFailed || project == "" || env == "" || kube.InBin(a.Annotations) {
+			continue
+		}
+		addon := shortAddon(project, a.Name)
+		out = append(out, needs.Item{
+			ID: needs.ID(needs.KindSeedFailed, project, addon), Kind: needs.KindSeedFailed, Severity: needs.Medium,
+			Project: project, Env: env, Addon: addon, Episode: reason,
+			Title:  fmt.Sprintf("Copying data into %s failed", addon),
+			Cause:  reason,
+			Impact: fmt.Sprintf("Environment %s runs on an empty or partial database.", env),
+			Fixes: []needs.Fix{{Label: "Create the environment again", CLI: fmt.Sprintf("kuso environment delete %s %s --yes", project, env),
+				Note: "Then add it again with --seed-from to copy the data once more."}},
+		})
+	}
+	return out
 }
 
 // needsEnv is one environment CR, by its name.
