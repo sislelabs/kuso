@@ -665,6 +665,7 @@ func (h *ProjectsHandler) needsBuilds(ctx context.Context, envs map[string]needs
 	if capped {
 		err = errNeedsBuildsCapped
 	}
+	refineBuildCauses(ctx, recs, h.DB.GetBuildLog)
 	var out []needs.Item
 	for _, rec := range recs {
 		if rec.Status != "failed" && rec.Status != "release-failed" {
@@ -673,6 +674,42 @@ func (h *ProjectsHandler) needsBuilds(ctx context.Context, envs map[string]needs
 		out = append(out, buildNeed(rec, envs))
 	}
 	return out, err
+}
+
+// refineBuildCauses gives a failed record whose stored message names no
+// cause ("container exited with code 1 (clone)") the cause its archived
+// log names, as the deployments page does, so the queue doesn't offer
+// "Build again" for a branch that no longer exists.
+func refineBuildCauses(ctx context.Context, recs []db.BuildRecord, fetchLog func(ctx context.Context, project, build string) (string, error)) {
+	var sums []buildSummary
+	var idx []int
+	for i, rec := range recs {
+		if rec.Status != "failed" || strings.Contains(rec.ErrorMessage, cveBlockedMarker) {
+			continue
+		}
+		if _, ok := specificClass([]string{rec.ErrorMessage}); ok {
+			continue
+		}
+		sums = append(sums, buildSummary{ID: rec.BuildName, Status: rec.Status, Branch: rec.Branch, ErrorMessage: rec.ErrorMessage})
+		idx = append(idx, i)
+	}
+	if len(sums) == 0 {
+		return
+	}
+	reclassifyGenericFailures(ctx, sums, func(ctx context.Context, build string) (string, error) {
+		for _, rec := range recs {
+			if rec.BuildName == build {
+				return fetchLog(ctx, rec.Project, build)
+			}
+		}
+		return "", nil
+	})
+	explainMissingBranch(sums)
+	for j, s := range sums {
+		if s.FailureClass != nil && s.FailureClass.Summary != "" {
+			recs[idx[j]].ErrorMessage = s.FailureClass.Summary
+		}
+	}
 }
 
 // Copy for what a failed build leaves running.

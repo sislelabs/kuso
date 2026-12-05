@@ -81,6 +81,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
+import { toastDeleted, type BinnedItem } from "@/features/trash";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { peekWidthNow } from "@/components/service/workspace/PeekFrame";
@@ -1459,21 +1460,21 @@ export function ProjectCanvas({
         body={
           confirmDelete?.kind === "service" ? (
             <>
-              This <strong>cascades</strong> to every environment of{" "}
+              Stops every environment of{" "}
               <span className="font-mono text-[var(--text-primary)]">
                 {confirmDelete?.short}
               </span>{" "}
-              and tears down running pods. The git repo is untouched.
+              and moves it to the recycle bin, where it can be restored until the bin empties (48 hours by default). The
+              git repo is untouched.
             </>
           ) : (
             <>
-              Drops the helm release for{" "}
+              Stops{" "}
               <span className="font-mono text-[var(--text-primary)]">
                 {confirmDelete?.short}
-              </span>
-              . Its data volume (PVC) and connection secret are kept: re-adding
-              an addon with the same name reattaches the old data. To free
-              the disk, delete the PVC by hand afterwards.
+              </span>{" "}
+              and moves it to the recycle bin with its data, where it can be restored until the bin empties (48 hours by
+              default).
             </>
           )
         }
@@ -1499,21 +1500,18 @@ export function ProjectCanvas({
           setConfirmDelete(null);
 
           try {
+            let binned: BinnedItem | null;
             if (kind === "service") {
               const { deleteService } = await import("@/features/services/api");
-              await deleteService(project, short);
+              binned = await deleteService(project, short);
             } else {
               const { deleteAddon } = await import("@/features/projects/api");
-              await deleteAddon(project, short);
+              binned = await deleteAddon(project, short);
             }
             // Prefix match: describe, services, addons, envs. Without it
             // the node came back from cache on the next canvas rebuild.
             void qc.invalidateQueries({ queryKey: ["projects", project] });
-            toast.success(
-              kind === "service"
-                ? `Service ${short} deleted`
-                : `Addon ${short} deleted`
-            );
+            toastDeleted({ what: kind === "service" ? `Service ${short}` : `Addon ${short}`, binned, qc });
           } catch (err) {
             // Restore the node so the canvas matches reality.
             setNodes(prevNodes);

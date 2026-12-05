@@ -1,4 +1,5 @@
 import { api, ApiError } from "@/lib/api-client";
+import { binnedItem, type BinnedItem } from "@/features/trash/api";
 import { env } from "@/lib/env";
 import { verifyCompleteGzip } from "@/lib/gzip-verify";
 import type {
@@ -118,10 +119,12 @@ export async function createEnvironment(
 // deleteEnvironment deletes ONE env CR (full name, e.g. shop-api-staging)
 // plus its per-env secret, cloned addon data and volume PVCs. Production
 // envs are refused server-side.
-export async function deleteEnvironment(project: string, envCRName: string): Promise<void> {
-  await api(`/api/projects/${encodeURIComponent(project)}/envs/${encodeURIComponent(envCRName)}`, {
+// Resolves to the recycle-bin entry, or null when deleted for good.
+export async function deleteEnvironment(project: string, envCRName: string): Promise<BinnedItem | null> {
+  const res = await api<unknown>(`/api/projects/${encodeURIComponent(project)}/envs/${encodeURIComponent(envCRName)}`, {
     method: "DELETE",
   });
+  return binnedItem(res);
 }
 
 // EnvGroupSummary mirrors projects.EnvGroupSummary on the server. An
@@ -344,15 +347,16 @@ export async function reattachAddon(
   );
 }
 
-export async function deleteAddon(project: string, addon: string): Promise<void> {
+export async function deleteAddon(project: string, addon: string, purgeData = false): Promise<BinnedItem | null> {
   // ?confirm=<addon> is required server-side to acknowledge data
   // loss. The UI's confirm dialog already has the user type the
   // addon name; we pass that value verbatim. The server compares
   // it against the path param and rejects on mismatch.
-  return api(
-    `/api/projects/${encodeURIComponent(project)}/addons/${encodeURIComponent(addon)}?confirm=${encodeURIComponent(addon)}`,
+  const res = await api<unknown>(
+    `/api/projects/${encodeURIComponent(project)}/addons/${encodeURIComponent(addon)}?confirm=${encodeURIComponent(addon)}${purgeData ? "&purgeData=true" : ""}`,
     { method: "DELETE" }
   );
+  return binnedItem(res);
 }
 
 // updateAddon applies a partial update to spec.{version,size,ha,

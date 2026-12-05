@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	apiv1 "github.com/sislelabs/kuso/api/apiv1"
 
@@ -213,5 +214,22 @@ func TestLaunchRefusedPlanIsNotOffered(t *testing.T) {
 		if err == nil || strings.Contains(err.Error(), "re-run with --yes") || !strings.Contains(err.Error(), "already has service web") {
 			t.Fatalf("%v: %v", args, err)
 		}
+	}
+}
+
+// r9i L1: launch said "live" while the database its app reads was still
+// being pulled; the app answered 500 for minutes.
+func TestLaunchAddonsStillStarting(t *testing.T) {
+	fakeClock(t)
+	newLaunchServer(t, map[string]func(http.ResponseWriter){
+		"GET /api/projects/shop/addons": func(w http.ResponseWriter) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `[{"metadata":{"name":"shop-db"},"status":{"state":"provisioning","stateDetail":"0/1"}},
+				{"metadata":{"name":"shop-cache"},"status":{"state":"live"}}]`)
+		},
+	})
+	got := addonsStillStarting("shop", []apiv1.LaunchAddon{{Name: "db"}, {Name: "cache"}}, time.Minute)
+	if strings.Join(got, ",") != "db" {
+		t.Fatalf("still starting = %v, want [db]", got)
 	}
 }

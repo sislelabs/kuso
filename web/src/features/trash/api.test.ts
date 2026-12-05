@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { trashItemName, type TrashItem } from "./api";
+import { binnedItem, trashItemName, type TrashItem } from "./api";
 
 const item = (over: Partial<TrashItem>): TrashItem => ({
   id: "i",
@@ -21,5 +21,18 @@ describe("trashItemName", () => {
   it("falls back to the name, and to the project for a project", () => {
     expect(trashItemName(item({}))).toBe("shop-web-staging-production");
     expect(trashItemName(item({ kind: "project", name: "x" }))).toBe("shop");
+  });
+});
+
+describe("binnedItem", () => {
+  it("reads the bin entry a delete answers with", () => {
+    const res = { inBin: true, item: item({ id: "t1", purgeAt: "2026-12-07T10:00:00Z" }), message: "in the bin" };
+    expect(binnedItem(res)).toEqual({ id: "t1", project: "shop", purgeAt: "2026-12-07T10:00:00Z" });
+  });
+  it("is null when the delete was for good", () => {
+    expect(binnedItem(undefined)).toBeNull();
+    expect(binnedItem({ warnings: [] })).toBeNull();
+    expect(binnedItem({ inBin: true })).toBeNull();
+    expect(binnedItem({ inBin: true, item: { id: 1 } })).toBeNull();
   });
 });

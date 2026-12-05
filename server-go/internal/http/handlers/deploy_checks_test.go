@@ -114,4 +114,18 @@ func TestDeployChecksAndFixBrief(t *testing.T) {
 	if brief.CompareNote == "" {
 		t.Error("no note on why the commit list is empty")
 	}
+
+	// An archived build whose record holds only the clone's exit code:
+	// the log says the branch is gone, and the brief must say so too.
+	if err := d.SaveBuildRecord(ctx, db.BuildRecord{BuildName: "shop-web-b0", Project: "shop", Service: "web", Branch: "gone",
+		Status: "failed", StartedAt: "2026-12-01T09:00:00Z", ErrorMessage: "container exited with code 1 (clone)"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.SaveBuildLog(ctx, "shop-web-b0", "shop", "web", "failed", "fatal: couldn't find remote ref refs/heads/gone\n"); err != nil {
+		t.Fatal(err)
+	}
+	get("/api/projects/shop/services/web/fix-brief?build=shop-web-b0", &brief)
+	if brief.Next.Kind != fixbrief.ActionSetBranch {
+		t.Errorf("missing-branch build: next = %+v", brief.Next)
+	}
 }

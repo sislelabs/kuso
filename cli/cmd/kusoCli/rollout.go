@@ -436,8 +436,8 @@ func init() {
 	var env string
 	var timeout time.Duration
 	rolloutCmd := &cobra.Command{
-		Use:   "rollout",
-		Short: "Wait for a deploy to be serving",
+		Use:   "rollout [project] [service]",
+		Short: "Wait for a deploy to be serving (same as rollout wait)",
 	}
 	waitCmd := &cobra.Command{
 		Use:   "wait <project> [service]",
@@ -494,9 +494,19 @@ verify errors"). --no-verify returns as soon as it serves.`,
 			return err
 		},
 	}
-	waitCmd.Flags().StringVar(&env, "env", "", "environment to wait for (default production)")
-	waitCmd.Flags().DurationVar(&timeout, "timeout", 10*time.Minute, "how long to wait")
-	waitCmd.Flags().BoolVar(&noVerify, "no-verify", false, "return once it serves, without waiting for the deploy check's verdict")
+	// Bare 'kuso rollout <p> <s> --env staging' is rollout wait.
+	for _, c := range []*cobra.Command{waitCmd, rolloutCmd} {
+		c.Flags().StringVar(&env, "env", "", "environment to wait for (default production)")
+		c.Flags().DurationVar(&timeout, "timeout", 10*time.Minute, "how long to wait")
+		c.Flags().BoolVar(&noVerify, "no-verify", false, "return once it serves, without waiting for the deploy check's verdict")
+	}
+	rolloutCmd.Args = cobra.MaximumNArgs(2)
+	rolloutCmd.RunE = func(cmd *cobra.Command, args []string) error {
+		if len(args) == 0 {
+			return cmd.Help()
+		}
+		return waitCmd.RunE(cmd, args)
+	}
 	rolloutCmd.AddCommand(waitCmd)
 	rootCmd.AddCommand(rolloutCmd)
 }
