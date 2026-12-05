@@ -177,6 +177,10 @@ func agentRefusalHint(msg string) string {
 	hint := "this repo runs kuso as agent " + repoAgent.Name + " (" + repoAgent.scope() + ")"
 	again := "kuso setup agent --project " + repoAgent.Project + " --client " + repoAgent.Client
 	switch {
+	case strings.Contains(msg, "owner"):
+		// The person behind the token lacks the role; another agent of
+		// theirs wouldn't have it either.
+		return hint + "; an agent never has more than the person who set it up, so someone with that role on " + repoAgent.Project + " runs 'kuso setup agent' here instead"
 	case repoAgent.Access == "read":
 		return hint + "; for an agent that also changes non-production environments and still reads production, a person runs: " + again
 	case len(repoAgent.Environments) > 0 && !repoAgent.ReadProduction:

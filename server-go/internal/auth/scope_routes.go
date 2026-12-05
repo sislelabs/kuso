@@ -341,6 +341,13 @@ func ScopedRoutes() map[string]Access {
 	return out
 }
 
+// ReadRoute reports whether the route table classifies method and pattern
+// as a read: a scoped token with read access may call it. A POST can be one
+// (a SQL SELECT in a read-only transaction, a fix replayed through the router).
+func ReadRoute(method, pattern string) bool {
+	return scopedRoutes[method+" "+pattern] == AccessRead
+}
+
 // CheckTokenScope refuses a request the caller's token scope does not
 // cover, and one a person whose access to the project is limited to
 // environments makes on a route that isn't one environment's. It reads the
