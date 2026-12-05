@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"slices"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -88,4 +89,22 @@ func (s *Service) managedKeyIsSecret(ctx context.Context, ns, project, service, 
 	}
 	p := plainState(envValueKinds(sec), key, string(sec.Data[key]))
 	return p == nil || !*p
+}
+
+// managedSecretKeys lists, sorted, the keys of the service's managed Secret
+// that hold secret values; a variable written as plain is left out.
+func (s *Service) managedSecretKeys(ctx context.Context, ns, project, service string) []string {
+	sec, err := s.Kube.Clientset.CoreV1().Secrets(ns).Get(ctx, kube.ServiceSecretName(project, service), metav1.GetOptions{})
+	if err != nil {
+		return nil
+	}
+	kinds := envValueKinds(sec)
+	var out []string
+	for k, v := range sec.Data {
+		if p := plainState(kinds, k, string(v)); p == nil || !*p {
+			out = append(out, k)
+		}
+	}
+	slices.Sort(out)
+	return out
 }

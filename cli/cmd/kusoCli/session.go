@@ -32,7 +32,9 @@ only the changes it made itself, also in a session its person changed too
 newest first, through the same undo each change has on its own. It skips
 a resource someone changed after the session, and lists what it can't
 take back: what the session created (with the command that deletes each),
-deletes, data writes, builds, secrets.`,
+deletes, data writes, builds, an environment's own secrets. A service secret
+the session set or generated is a variable change: the plan says whether
+undo removes it (added in the session) or puts its earlier value back.`,
 }
 
 var (
@@ -54,16 +56,37 @@ type sessionRow struct {
 }
 
 type undoStepRow struct {
-	Revision string `json:"revision"`
-	Project  string `json:"project"`
-	Kind     string `json:"kind"`
-	Name     string `json:"name"`
-	Shown    string `json:"shown"`
-	Summary  string `json:"summary"`
-	At       string `json:"at"`
-	Covers   int    `json:"covers"`
-	Status   string `json:"status"`
-	Reason   string `json:"reason"`
+	Revision string          `json:"revision"`
+	Project  string          `json:"project"`
+	Kind     string          `json:"kind"`
+	Name     string          `json:"name"`
+	Shown    string          `json:"shown"`
+	Summary  string          `json:"summary"`
+	At       string          `json:"at"`
+	Covers   int             `json:"covers"`
+	Status   string          `json:"status"`
+	Reason   string          `json:"reason"`
+	Changes  []varUndoChange `json:"changes"`
+}
+
+// varUndoChange is what a variable undo does to one key.
+type varUndoChange struct {
+	Name   string `json:"name"`
+	Action string `json:"action"`
+}
+
+// describeVarUndo says what undoing does to a key, by when the change it
+// takes back was made ("in this session", "by this change").
+func describeVarUndo(c varUndoChange, made string) string {
+	switch c.Action {
+	case "remove":
+		return "removes " + c.Name + " (added " + made + ")"
+	case "change":
+		return "puts " + c.Name + " back to its earlier value"
+	case "add":
+		return "brings back " + c.Name + " (removed " + made + ")"
+	}
+	return c.Action + " " + c.Name
 }
 
 type undoSkipRow struct {
@@ -174,7 +197,9 @@ var sessionUndoCmd = &cobra.Command{
 	Long: `Undo every change of a session that kuso can undo, newest first: settings
 and variables go back to what they were before the session. A resource
 someone else changed after the session is left alone, and the report lists
-what can't be undone (deletes, data writes, builds, secrets).
+what can't be undone (deletes, data writes, builds, an environment's own
+secrets). Without --yes it shows the plan, each variable it removes or
+puts back included, and asks first.
 
 It stops at the first step that fails. --dry-run shows the plan.`,
 	Example: `  kuso session undo claude-code:7f3a9c --dry-run
@@ -184,8 +209,19 @@ It stops at the first step that fails. --dry-run shows the plan.`,
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
-		if !sessionUndoDry {
-			if err := confirmDestructive(sessionUndoYes, fmt.Sprintf("Undo the changes of session %s?", args[0])); err != nil {
+		if !sessionUndoDry && !sessionUndoYes {
+			// The plan first: what each variable step removes or restores
+			// is the part a bare "undo?" can't show.
+			resp, err := api.UndoSession(args[0], true, sessionAnyone)
+			if err := checkRespErr(resp, err); err != nil {
+				return err
+			}
+			var plan undoReportRow
+			if err := json.Unmarshal(resp.Body(), &plan); err != nil {
+				return fmt.Errorf("decode response: %w", err)
+			}
+			printUndoReport(plan)
+			if err := confirmDestructive(sessionUndoYes, fmt.Sprintf("Undo the changes of session %s as planned above?", args[0])); err != nil {
 				return err
 			}
 		}
@@ -241,6 +277,9 @@ func printUndoReport(rep undoReportRow) {
 				line += " (" + r + ")"
 			}
 			fmt.Println(line)
+			for _, c := range s.Changes {
+				fmt.Println("              " + printableText(describeVarUndo(c, "in this session")))
+			}
 		}
 	}
 	if !rep.DryRun {

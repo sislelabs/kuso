@@ -2,6 +2,7 @@ package previewdb
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -117,5 +118,26 @@ func TestWatchAndMigrate_MigratesOnlyOnNewImage(t *testing.T) {
 	jobs, _ = c.Kube.Clientset.BatchV1().Jobs("kuso").List(context.Background(), metav1.ListOptions{})
 	if len(jobs.Items) != 1 {
 		t.Fatalf("new image: %d migrate jobs, want 1", len(jobs.Items))
+	}
+}
+
+// r9h A9H-2: a seed that cannot start is recorded on the clone, so status
+// and needs can say the environment runs on an empty database; the next
+// seed clears it.
+func TestEnsureEnvAddons_RecordsAFailedSeed(t *testing.T) {
+	c, dyn := newTestCloner(t, "alpha", addonCR("alpha", "pg", "postgres"))
+	c.Namespace = "kuso"
+	c.Kube.Clientset = kubefake.NewSimpleClientset()
+	c.BaseCtx = cancelledCtx()
+	opts := EnvAddonOpts{Kinds: []string{"postgres"}, SeedAll: true, SeedFromScope: "staging"}
+	if _, err := c.EnsureEnvAddons(context.Background(), "alpha", "qa", opts); err != nil {
+		t.Fatalf("EnsureEnvAddons: %v", err)
+	}
+	if state, reason := kube.SeedStateOf(getAddon(t, dyn, "alpha-pg-qa").Annotations); state != kube.SeedFailed || !strings.Contains(reason, "staging has no copy of pg") {
+		t.Fatalf("seed = %q %q, want failed", state, reason)
+	}
+	c.markSeedPending(context.Background(), "kuso", "alpha-pg-qa", "alpha-pg")
+	if state, _ := kube.SeedStateOf(getAddon(t, dyn, "alpha-pg-qa").Annotations); state != kube.SeedRunning {
+		t.Fatalf("after a new seed started: %q, want running", state)
 	}
 }

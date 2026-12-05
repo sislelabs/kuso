@@ -123,3 +123,12 @@ func TestPlaybookFix_CommandsNeverEchoAValue(t *testing.T) {
 		t.Fatalf("mcp = %s", f.MCP)
 	}
 }
+
+// r9h A9H-L9: a command fix also carries the MCP request that does it,
+// so needs over MCP doesn't hand a shell-less agent a CLI line.
+func TestCommandFixCallAPI(t *testing.T) {
+	f := CommandFix("Back it up", "kuso addon-backup schedule p db", "").CallAPI("PATCH", "/api/projects/p/addons/db", map[string]any{"backup": map[string]string{"schedule": "0 3 * * *"}})
+	if f.CLI == "" || f.MCP != `call_api {"body":{"backup":{"schedule":"0 3 * * *"}},"confirm":true,"method":"PATCH","path":"/api/projects/p/addons/db"}` {
+		t.Fatalf("fix = %+v", f)
+	}
+}

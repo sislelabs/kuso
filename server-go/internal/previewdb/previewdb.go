@@ -362,6 +362,7 @@ func (c *Cloner) EnsureEnvAddonsMapped(ctx context.Context, project, envScope st
 			if src == "" {
 				c.Logger.Warn("env addon seed: no clone of source in seed-from env; leaving clone empty",
 					"source", shortSrc, "seedFrom", opts.SeedFromScope, "clone", cloneShort)
+				c.markSeedFailed(ctx, ns, cloneFQN, fmt.Sprintf("%s has no copy of %s to seed from, so %s starts empty", opts.SeedFromScope, shortSrc, cloneShort))
 				if opts.preview() {
 					c.startMigrateOnNewImage(ns, project, envScope, cloneFQN)
 				}
@@ -443,14 +444,14 @@ const previewPRLabel = "kuso.sislelabs.com/preview-pr"
 // goroutine starts, cleared by seedAsync after the seed lands. A server
 // restart mid-seed leaves it behind, and ResumePendingSeeds re-kicks any
 // clone still carrying it.
-const seedPendingAnnotation = "kuso.sislelabs.com/seed-pending"
+const seedPendingAnnotation = kube.AnnSeedPending
 
 // seededAtAnnotation records (RFC3339) that the owed seed's Job completed.
 // The resume sweep reads it instead of the seed Job, which is TTL-reaped
 // an hour after it finishes: once the Job was gone, a restart re-seeded
 // with `pg_dump --clean` and wiped whatever reviewers had done in the
 // preview DB. Cleared by markSeedPending when a new seed is owed.
-const seededAtAnnotation = "kuso.sislelabs.com/seeded-at"
+const seededAtAnnotation = kube.AnnSeededAt
 
 // Seed timing. A seed's wall time scales with the source DB, and a fresh
 // clone can wait minutes on PVC provisioning or an image pull, so the old
@@ -471,6 +472,7 @@ func (c *Cloner) markSeedPending(ctx context.Context, ns, cloneFQN, sourceFQN st
 		}
 		a.Annotations[seedPendingAnnotation] = sourceFQN
 		delete(a.Annotations, seededAtAnnotation)
+		delete(a.Annotations, kube.AnnSeedFailed)
 		return nil
 	}); err != nil {
 		c.Logger.Warn("seed-pending mark failed; a restart during this seed will not auto-resume",
@@ -498,9 +500,31 @@ func (c *Cloner) markSeeded(ctx context.Context, ns, cloneFQN string) {
 			a.Annotations = map[string]string{}
 		}
 		a.Annotations[seededAtAnnotation] = time.Now().UTC().Format(time.RFC3339)
+		delete(a.Annotations, kube.AnnSeedFailed)
 		return nil
 	}); err != nil && !apierrors.IsNotFound(err) {
 		c.Logger.Warn("seeded-at mark failed", "clone", cloneFQN, "ns", ns, "err", err)
+	}
+}
+
+// markSeedFailed records why the seed failed, for `kuso environment get`
+// and needs. A seed cut short by the server shutting down is no failure:
+// the resume sweep takes it up.
+func (c *Cloner) markSeedFailed(ctx context.Context, ns, cloneFQN, reason string) {
+	if ctx.Err() != nil {
+		return
+	}
+	if len(reason) > 300 {
+		reason = reason[:300]
+	}
+	if _, err := c.Kube.UpdateKusoAddonWithRetry(ctx, ns, cloneFQN, func(a *kube.KusoAddon) error {
+		if a.Annotations == nil {
+			a.Annotations = map[string]string{}
+		}
+		a.Annotations[kube.AnnSeedFailed] = reason
+		return nil
+	}); err != nil && !apierrors.IsNotFound(err) {
+		c.Logger.Warn("seed-failed mark failed", "clone", cloneFQN, "ns", ns, "err", err)
 	}
 }
 
@@ -774,6 +798,7 @@ func (c *Cloner) seedAsync(ctx context.Context, ns, project, sourceFQN, cloneFQN
 	}
 	if !c.cloneReady(ctx, ns, cloneFQN, instancePG) {
 		c.Logger.Warn("preview db clone never reached ready", "clone", cloneFQN)
+		c.markSeedFailed(ctx, ns, cloneFQN, "the database copy never started within "+cloneReadyBudget.String())
 		return
 	}
 	// Instance-pg clones provision their DB + role synchronously in
@@ -784,6 +809,7 @@ func (c *Cloner) seedAsync(ctx context.Context, ns, project, sourceFQN, cloneFQN
 	if instancePG {
 		if err := c.seedAndMigrate(ctx, ns, project, sourceFQN, cloneFQN, envScope); err != nil {
 			c.Logger.Warn("preview db seed job (instance-pg)", "clone", cloneFQN, "err", err)
+			c.markSeedFailed(ctx, ns, cloneFQN, err.Error())
 			return
 		}
 		c.clearSeedPending(ctx, ns, cloneFQN)
@@ -807,6 +833,7 @@ func (c *Cloner) seedAsync(ctx context.Context, ns, project, sourceFQN, cloneFQN
 	}
 	if err := c.seedAndMigrate(ctx, ns, project, sourceFQN, cloneFQN, envScope); err != nil {
 		c.Logger.Warn("preview db seed job", "clone", cloneFQN, "err", err)
+		c.markSeedFailed(ctx, ns, cloneFQN, err.Error())
 		return
 	}
 	c.clearSeedPending(ctx, ns, cloneFQN)

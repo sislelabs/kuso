@@ -84,6 +84,14 @@ github.com repos), and no kuso.yml is written.`,
 		if !jsonMode {
 			printLaunchPlan(plan, dir == "")
 		}
+		if plan.Refused != "" {
+			if jsonMode {
+				if err := jsonOut(map[string]any{"plan": plan, "applied": false}); err != nil {
+					return err
+				}
+			}
+			return &exitError{msg: "nothing was changed: this plan can't be applied as it is (" + plan.Refused + ")", code: 1}
+		}
 		if !launchYes {
 			if !stdinIsTTYFn() {
 				if jsonMode {

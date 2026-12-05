@@ -131,6 +131,21 @@ func TestUndoReportNamesEnvStepAsShown(t *testing.T) {
 	}
 }
 
+// r9h A9H-1: the plan names what a variable step does to each key, so a
+// generated secret the undo removes doesn't read as left alone.
+func TestUndoReportNamesEachVariable(t *testing.T) {
+	out := captureStdout(t, func() {
+		printUndoReport(undoReportRow{DryRun: true, Steps: []undoStepRow{{Status: "planned", Kind: "service", Project: "shop", Name: "web",
+			Summary: "2 variable changes, from secret generate JWT_SECRET",
+			Changes: []varUndoChange{{Name: "JWT_SECRET", Action: "remove"}, {Name: "API_KEY", Action: "change"}}}}})
+	})
+	for _, want := range []string{"removes JWT_SECRET (added in this session)", "puts API_KEY back to its earlier value"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+}
+
 // Undoing an undo puts the bad change back; the plan must say so.
 func TestUndoOfAnUndoSaysItReapplies(t *testing.T) {
 	revs := []revisionRow{

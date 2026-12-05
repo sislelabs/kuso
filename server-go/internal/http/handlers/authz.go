@@ -408,7 +408,13 @@ func callerCanReadSecrets(ctx context.Context, dbConn *db.DB, project string) bo
 func refuseAdminOnly(ctx context.Context, w http.ResponseWriter, what string) {
 	msg := "forbidden: " + what + " requires the project admin role"
 	if c, ok := auth.ClaimsFromContext(ctx); ok && c.Strategy == "token" {
-		msg += "; an API token never has more than its owner, and this one's owner isn't a project admin here"
+		if c.Scope != nil && c.Scope.Access != auth.AccessFull {
+			// The owner may well be an admin: the token's own limit is
+			// what refused it, and a wider token is the fix.
+			msg += "; this API token has " + c.Scope.String() + ", which never may: a token with full access can, when its owner is a project admin ('kuso setup agent --access full')"
+		} else {
+			msg += "; an API token never has more than its owner, and this one's owner isn't a project admin here"
+		}
 	}
 	writeErr(w, http.StatusForbidden, msg)
 }

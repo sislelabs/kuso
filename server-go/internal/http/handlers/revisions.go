@@ -677,7 +677,11 @@ func (h *ProjectsHandler) markUndoable(ctx context.Context, project string, revs
 // rev, and with undo rev itself. A set applied together is one change, so
 // the rest of rev's own set never counts as "after" it.
 func (h *ProjectsHandler) varRun(ctx context.Context, rev *db.Revision, undo bool) ([]projects.VarRevision, error) {
-	all, err := h.DB.ListRevisions(ctx, rev.Project, rev.Kind, rev.Name, db.RevisionMaxPerCR)
+	return varRunOf(ctx, h.DB, rev, undo)
+}
+
+func varRunOf(ctx context.Context, d *db.DB, rev *db.Revision, undo bool) ([]projects.VarRevision, error) {
+	all, err := d.ListRevisions(ctx, rev.Project, rev.Kind, rev.Name, db.RevisionMaxPerCR)
 	if err != nil {
 		return nil, err
 	}

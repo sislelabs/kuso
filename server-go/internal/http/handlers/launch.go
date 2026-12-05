@@ -98,7 +98,8 @@ func (h *LaunchHandler) Plan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if taken := h.taken(ctx, plan); len(taken) > 0 {
-		plan.Warnings = append(plan.Warnings, fmt.Sprintf("project %s already has %s, which this plan would overwrite, so applying it is refused. Launch with --project <new name>, or describe the change in kuso.yml and run 'kuso apply'", plan.Project, strings.Join(taken, ", ")))
+		plan.Refused = fmt.Sprintf("project %s already has %s, which this plan would overwrite, so applying it is refused. Launch with --project <new name>, or describe the change in kuso.yml and run 'kuso apply'", plan.Project, strings.Join(taken, ", "))
+		plan.Warnings = append(plan.Warnings, plan.Refused)
 	}
 	// LAUNCHHC: by URL kuso reads the files it plans from, not the source,
 	// so "no health route" would claim what wasn't looked for.
@@ -119,17 +120,24 @@ func (h *LaunchHandler) taken(ctx context.Context, plan *apiv1.LaunchPlan) []str
 		return nil
 	}
 	var out []string
+	// One in the recycle bin still holds its name until it is purged.
+	binned := func(ann map[string]string) string {
+		if kube.InBin(ann) {
+			return " (in the recycle bin: 'kuso trash list " + plan.Project + "')"
+		}
+		return ""
+	}
 	if svcs, err := h.Kube.ListProjectServices(ctx, ns, plan.Project); err == nil {
 		for i := range svcs {
 			if kube.ServiceShort(plan.Project, svcs[i].Name) == plan.Service.Name {
-				out = append(out, "service "+plan.Service.Name)
+				out = append(out, "service "+plan.Service.Name+binned(svcs[i].Annotations))
 			}
 		}
 	}
 	if list, err := h.Kube.ListProjectAddons(ctx, ns, plan.Project); err == nil {
 		for _, a := range plan.Addons {
-			if slices.ContainsFunc(list, func(l kube.KusoAddon) bool { return l.Name == addons.CRName(plan.Project, a.Name) }) {
-				out = append(out, "addon "+a.Name)
+			if i := slices.IndexFunc(list, func(l kube.KusoAddon) bool { return l.Name == addons.CRName(plan.Project, a.Name) }); i >= 0 {
+				out = append(out, "addon "+a.Name+binned(list[i].Annotations))
 			}
 		}
 	}
