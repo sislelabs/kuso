@@ -51,7 +51,7 @@ var envScopeFlag string
 var envSecretFlag bool
 
 // envForceFlag sets a value although the service takes the same name from a
-// shared secret (env share), like secret set --force.
+// shared secret (env share) or an addon, like secret set --force.
 var envForceFlag bool
 
 // managedSecretSource mirrors the server's Source tag on env vars
@@ -817,7 +817,7 @@ func init() {
 	// var. Empty keeps the service-level (all-envs) behavior.
 	envSetCmd.Flags().StringVar(&envScopeFlag, "env", "", "scope to one `environment` by name (e.g. production, staging, preview-pr-12); empty = service-level (all envs)")
 	envSetCmd.Flags().BoolVar(&envSecretFlag, "secret", false, "keep the value masked in env list (without it a value that doesn't look like a credential is listed in the clear); either way it is stored in <service>-secrets")
-	envSetCmd.Flags().BoolVar(&envForceFlag, "force", false, "set a name the service also takes from a shared secret (env share); the service value then replaces it")
+	envSetCmd.Flags().BoolVar(&envForceFlag, "force", false, "set a name the service also takes from a shared secret (env share) or an addon (DATABASE_URL from db); the service value then replaces it")
 	envUnsetCmd.Flags().StringVar(&envScopeFlag, "env", "", "scope to one `environment` by name (e.g. production, staging, preview-pr-12); empty = service-level (all envs)")
 	envUnsetCmd.Flags().BoolVarP(&envUnsetYes, "yes", "y", false, "skip the confirmation prompt")
 
