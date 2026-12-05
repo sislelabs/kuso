@@ -42,7 +42,7 @@
 #
 # Built + pushed for linux/amd64 and linux/arm64 by every `make ship`
 # (hack/release.sh) and by `make backup-image`.
-FROM alpine:3.24
+FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 
 # aws-cli >= 2.23 sends a CRC64NVME checksum on every upload and
 # validates response checksums by default. Hetzner Object Storage and

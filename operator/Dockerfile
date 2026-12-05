@@ -1,7 +1,7 @@
 # helm-operator built from the same upstream commit as the base image below,
 # with operator/patches applied. A bump changes HELM_OPERATOR_COMMIT and both
 # FROM/version lines; a patch that no longer applies fails the build.
-FROM --platform=$BUILDPLATFORM golang:1.26.11-bookworm AS build
+FROM --platform=$BUILDPLATFORM golang:1.26.11-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52 AS build
 ARG TARGETARCH
 ENV HELM_OPERATOR_VERSION=v1.42.3 \
     HELM_OPERATOR_COMMIT=2016cae87253bef07444dd47c463bdbb27c44c48 \
@@ -18,7 +18,7 @@ RUN V=github.com/operator-framework/operator-sdk/internal/version && \
       -ldflags "-s -w -X $V.Version=$HELM_OPERATOR_VERSION -X $V.GitVersion=$HELM_OPERATOR_VERSION-kuso -X $V.GitCommit=$HELM_OPERATOR_COMMIT -X $V.KubernetesVersion=$KUBERNETES_VERSION -X $V.ImageVersion=$HELM_OPERATOR_VERSION" \
       -o /helm-operator ./cmd/helm-operator
 
-FROM quay.io/operator-framework/helm-operator:v1.42.3
+FROM quay.io/operator-framework/helm-operator:v1.42.3@sha256:80e0787ff36e85129d7983dc219736ba8a61e69857fbe46ec7389fddcbbf92f1
 
 # Annotate the image so GitHub auto-links the published package back to
 # the source repo on the repository sidebar. Without these the package
