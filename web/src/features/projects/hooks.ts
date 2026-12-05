@@ -13,6 +13,7 @@ import {
   listProjects,
   listServices,
 } from "./api";
+import { envsFromDescribe, envsSeed } from "./describeSeed";
 
 export const projectsQueryKey = ["projects"] as const;
 export const projectsSummaryQueryKey = ["projects", "summary"] as const;
@@ -108,7 +109,7 @@ export function useEnvironments(project: string) {
   const qc = useQueryClient();
   return useQuery({
     queryKey: envsQueryKey(project),
-    queryFn: () => listEnvironments(project),
+    queryFn: () => envsFromDescribe(qc, project, () => listEnvironments(project)),
     enabled: !!project,
     // Fast while a build or rollout is in flight so the deployments tab's
     // ACTIVE/SUPERSEDED badges flip soon after the build poller promotes
@@ -117,6 +118,7 @@ export function useEnvironments(project: string) {
     refetchInterval: () => projectPollMs(qc, project),
     refetchIntervalInBackground: false,
     staleTime: 5_000,
+    ...envsSeed(qc, project),
   });
 }
 
