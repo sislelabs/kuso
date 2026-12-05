@@ -3,6 +3,7 @@ package kusoCli
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"sort"
@@ -34,6 +35,16 @@ func checkRespErr(resp *resty.Response, err error) error {
 	return nil
 }
 
+// emptyList prints msg for a list that came back empty, unless kuso's
+// database was down: then the server answers [] for what it couldn't read,
+// and "no builds yet — try kuso build trigger" would be a lie.
+func emptyList(w io.Writer, msg string) {
+	if api.DBUnavailable() {
+		msg = "nothing returned: kuso's database is unavailable, so this list may be incomplete"
+	}
+	fmt.Fprintln(w, msg)
+}
+
 // apiErrorMessage renders a non-2xx response as "<message> (<status>)".
 // The server speaks the JSON error envelope {"error","code","requestId"?};
 // only the message and request id reach the terminal, never raw braces.
@@ -43,7 +54,7 @@ func apiErrorMessage(status int, body string) string {
 	msg, reqID := parseErrEnvelope(body)
 	msg = strings.TrimSpace(msg)
 	if status == http.StatusServiceUnavailable && msg == "no available server" {
-		msg = "kuso server is not ready: no replica is in service, try again in a minute"
+		msg = "kuso server is not ready: no replica is in service (it may be restarting, or waiting for its database); try again in a minute, and if this lasts check the control-plane Postgres"
 	}
 	if msg == "" {
 		msg = strings.ToLower(http.StatusText(status))

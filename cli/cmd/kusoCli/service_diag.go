@@ -107,7 +107,7 @@ func runServiceErrors(cmd *cobra.Command, args []string) error {
 		return jsonOut(groups)
 	case "table", "":
 		if len(groups) == 0 {
-			fmt.Printf("no errors for %s/%s in the lookback window\n", args[0], args[1])
+			emptyList(os.Stdout, fmt.Sprintf("no errors for %s/%s in the lookback window", args[0], args[1]))
 			if hint := recent5xxHint(args[0], args[1], env); hint != "" {
 				fmt.Println(hint)
 			}
@@ -269,7 +269,7 @@ func renderFleetErrors(w io.Writer, sum kusoApi.FleetErrorSummary) {
 		}
 	}
 	if rows == 0 {
-		fmt.Fprintln(w, "no errors in the window")
+		emptyList(w, "no errors in the window")
 		return
 	}
 	t.Render()
@@ -327,7 +327,7 @@ func newServiceErrorShowCmd() *cobra.Command {
 			}
 			fmt.Printf("fingerprint %s: %d occurrence(s) in %d bucket(s) of %ds\n", d.Fingerprint, total, len(d.Buckets), d.BucketSeconds)
 			if len(d.Occurrences) == 0 {
-				fmt.Println("no occurrences in the window")
+				emptyList(os.Stdout, "no occurrences in the window")
 				return nil
 			}
 			fmt.Println("newest occurrences:")

@@ -88,7 +88,7 @@ It needs Traefik's access log, which is opt-in: see https://github.com/sislelabs
 			fmt.Println(out.Requests[i].line(service == ""))
 		}
 		if len(out.Requests) == 0 {
-			fmt.Fprintln(os.Stderr, "no matching requests")
+			emptyList(os.Stderr, "no matching requests")
 		}
 		if out.NextBeforeID > 0 {
 			fmt.Fprintf(os.Stderr, "older requests: add --before %d\n", out.NextBeforeID)

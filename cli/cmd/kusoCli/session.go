@@ -135,7 +135,7 @@ var sessionListCmd = &cobra.Command{
 			return jsonOut(rows)
 		}
 		if len(rows) == 0 {
-			fmt.Println("no agent sessions yet")
+			emptyList(os.Stdout, "no agent sessions yet")
 			return nil
 		}
 		t := tablewriter.NewWriter(os.Stdout)

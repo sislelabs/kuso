@@ -151,7 +151,7 @@ var releaseListCmd = &cobra.Command{
 			return jsonOut(items)
 		case "table", "":
 			if len(items) == 0 {
-				fmt.Printf("no rehearsals yet; start one with `kuso release rehearse %s %s`\n", args[0], args[1])
+				emptyList(os.Stdout, fmt.Sprintf("no rehearsals yet; start one with `kuso release rehearse %s %s`", args[0], args[1]))
 				return nil
 			}
 			now := time.Now()
