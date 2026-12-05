@@ -31,6 +31,29 @@ func TestTrashList_ShowsUsername(t *testing.T) {
 	}
 }
 
+// An env-limited caller is told the bin holds items they can't see.
+func TestTrashList_SaysWhatIsHidden(t *testing.T) {
+	for _, body := range []string{`[]`, `[{"id":"i1","kind":"service","project":"shop","name":"web","purgeAt":"2099-01-01T00:00:00Z"}]`} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("X-Kuso-Hidden", "2")
+			_, _ = w.Write([]byte(body))
+		}))
+		api = &kusoApi.KusoClient{}
+		api.Init(srv.URL, "test-token")
+		out := captureStdout(t, func() {
+			if _, err := runRoot(t, "trash", "list", "shop"); err != nil {
+				t.Fatal(err)
+			}
+		})
+		srv.Close()
+		api = nil
+		if !strings.Contains(out, "2 more item(s) in environments you can't see") || strings.Contains(out, "is empty") {
+			t.Errorf("body %s:\n%s", body, out)
+		}
+	}
+}
+
 // WHAT reads "environment web · staging", not the CR name or envgroup/<name>.
 func TestTrashWhat(t *testing.T) {
 	for _, c := range []struct {
