@@ -151,7 +151,7 @@ func TestRunCronRefusesUnappliedEdit(t *testing.T) {
 			t.Errorf("%s: %d %s, want %d", tc.name, rec.Code, rec.Body, tc.want)
 		}
 		jobs, _ := cs.BatchV1().Jobs("kuso").List(context.Background(), metav1.ListOptions{})
-		if tc.want == http.StatusConflict && (len(jobs.Items) != 0 || !strings.Contains(rec.Body.String(), "retry in a few seconds")) {
+		if tc.want == http.StatusConflict && (len(jobs.Items) != 0 || !strings.Contains(rec.Body.String(), "set up on the cluster yet")) {
 			t.Errorf("%s: %d jobs, %s", tc.name, len(jobs.Items), rec.Body)
 		}
 	}

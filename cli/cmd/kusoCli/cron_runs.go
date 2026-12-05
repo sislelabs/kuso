@@ -142,7 +142,7 @@ type cronRunResult struct {
 }
 
 // cronNotSetUp is in the server's 409 for a cron whose CronJob the operator
-// hasn't created yet.
+// hasn't created, or rendered since the last edit, yet.
 const cronNotSetUp = "set up on the cluster yet"
 
 // runCronWhenReady starts the run, waiting out the moment after a cron was
@@ -157,7 +157,7 @@ func runCronWhenReady(project, service, name string) (*resty.Response, error) {
 			return resp, err
 		}
 		if !told {
-			fmt.Fprintln(os.Stderr, "the cron was just added; waiting for it to be set up")
+			fmt.Fprintln(os.Stderr, "the cluster has not set up the cron or its last edit yet; waiting")
 		}
 		pollSleep(3 * time.Second)
 	}
