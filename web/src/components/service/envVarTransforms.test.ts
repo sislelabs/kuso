@@ -13,6 +13,7 @@ import {
   rowDiffLabel,
   rowsShallowEqual,
   rowsToDotenv,
+  serviceRowVars,
   rowUnchanged,
   shortServiceFromLabel,
   stripProjectPrefix,
@@ -676,5 +677,29 @@ describe("rows read as one environment", () => {
     const raw = rowsToRaw([row]);
     expect(raw).toContain("# TOKEN=");
     expect(reconcileRaw(raw, [row]).rows).toEqual([row]);
+  });
+});
+
+describe("serviceRowVars", () => {
+  // A production-only variable rendered twice: once as an "overridden"
+  // service row (the service has no such value) and once as its own
+  // "production only" row.
+  it("leaves out names only the environment sets", () => {
+    const vars: KusoEnvVar[] = [
+      { name: "PINNED", value: "shared", envOnly: true },
+      { name: "LOG_LEVEL", value: "debug", envOnly: true, noServiceValue: true },
+      { name: "ONLY", value: "s", source: "env-secret", envOnly: true, noServiceValue: true },
+      { name: "SHARED", value: "all" },
+    ];
+    expect(serviceRowVars(vars).map((v) => v.name)).toEqual(["PINNED", "SHARED"]);
+  });
+  // An env group's copy: its own vars are service rows, an override set
+  // only on the copy's environment is not.
+  it("keeps an env group copy's own variables", () => {
+    const vars: KusoEnvVar[] = [
+      { name: "GREETING", value: "", source: "managed-secret" },
+      { name: "FEATURE_X", value: "on", envOnly: true, noServiceValue: true },
+    ];
+    expect(serviceRowVars(vars).map((v) => v.name)).toEqual(["GREETING"]);
   });
 });

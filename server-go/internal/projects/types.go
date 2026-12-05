@@ -266,7 +266,7 @@ type EnvVar struct {
 	// edit writes a normal service var of the same name, which takes
 	// precedence over the envFrom mount.
 	Addon string `json:"addon,omitempty"`
-	// The three below are set by GetEnvForEnv only.
+	// The four below are set by GetEnvForEnv only.
 	//
 	// EnvValue is the environment's copy of a plain value when it differs
 	// from the shared Value (service and public host refs follow the env).
@@ -277,6 +277,9 @@ type EnvVar struct {
 	// EnvOnly: the environment has its own value for this name, so it does
 	// not read this one. Value is blank outside production.
 	EnvOnly bool `json:"envOnly,omitempty"`
+	// NoServiceValue: only the environment sets this name; the service has
+	// no value of it, so it is the environment's own row, not a service row.
+	NoServiceValue bool `json:"noServiceValue,omitempty"`
 	// Plain is set on a managed-secret row the Secret has a record of:
 	// true when it was written as a plain value (shown like a literal),
 	// false for a secret. Absent for keys written before the record.

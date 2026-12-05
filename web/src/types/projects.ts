@@ -227,6 +227,9 @@ export interface KusoEnvVar {
   envValue?: string;
   envRef?: string;
   envOnly?: boolean;
+  // noServiceValue: only the environment sets this name, so it renders as
+  // that environment's own row, never as a service row.
+  noServiceValue?: boolean;
   // plain: on a managed-secret row the server has a record of, true when
   // it was set as a plain value and false for a secret. Absent for keys
   // set before the server kept that record.
