@@ -38,7 +38,7 @@ type setEnvArgs struct {
 	EnvVars []envKV  `json:"envVars,omitempty" jsonschema:"vars to create or overwrite; others are left untouched"`
 	Unset   []string `json:"unset,omitempty" jsonschema:"env var names to remove"`
 	Env     string   `json:"env,omitempty" jsonschema:"write overrides on one environment (staging, preview-pr-N) instead of service-level vars, which reach EVERY env incl. production"`
-	Force   bool     `json:"force,omitempty" jsonschema:"allow replacing a key from env share"`
+	Force   bool     `json:"force,omitempty" jsonschema:"override a shared or addon key"`
 	Confirm bool     `json:"confirm,omitempty" jsonschema:"must be true: writes to the live service and rolls its pods"`
 }
 

@@ -19,7 +19,10 @@ plain-vs-secret: `env set` (service-level) lets the server choose storage. A
 other value — JWT secrets and API tokens included — goes to the managed Secret
 `<project>-<service>-secrets`, off the CR and the rendered spec. Those keys show
 in `kuso env list` and the Variables tab with masked values (`env list --reveal`
-for admins). `env set --secret` forces the managed-Secret path.
+for admins). `env set --secret` forces the managed-Secret path. Setting a name
+the service already gets from an addon (`DATABASE_URL` from `db`) or from `env
+share` answers 409 `shadowed`, because your value would replace the addon's in
+the pods; add `--force` only when that is what you want.
 
 **`secret set` writes that same Secret** (its keys show in `kuso secret list <p>
 <svc>`, which never returns values, and in `env list`). Use it when you need what
