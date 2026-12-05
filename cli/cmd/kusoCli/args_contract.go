@@ -70,6 +70,29 @@ func unknownSubcommand(cmd *cobra.Command, args []string) error {
 	return asUsage(fmt.Errorf("%s\nRun '%s --help' for usage", msg, cmd.CommandPath()))
 }
 
+// guessedVerbs are words agents put where a command with subcommands
+// takes a project (`kuso run status p r`).
+var guessedVerbs = map[string]bool{"status": true, "show": true, "get": true, "logs": true, "log": true, "wait": true, "describe": true, "info": true, "view": true, "ls": true, "help": true}
+
+// refuseSubcommandWord refuses a project argument that is a guessed or
+// mistyped subcommand of cmd, so it isn't taken as a project name.
+func refuseSubcommandWord(cmd *cobra.Command, word string) error {
+	if cmd.SuggestionsMinimumDistance <= 0 {
+		cmd.SuggestionsMinimumDistance = 2
+	}
+	if !guessedVerbs[word] && (len(word) < 4 || len(cmd.SuggestionsFor(word)) == 0) {
+		return nil
+	}
+	var subs []string
+	for _, c := range cmd.Commands() {
+		if c.IsAvailableCommand() {
+			subs = append(subs, c.Name())
+		}
+	}
+	return asUsage(fmt.Errorf("unknown command %q for %q (its subcommands: %s)\nUsage: %s",
+		word, cmd.CommandPath(), strings.Join(subs, ", "), cmd.UseLine()))
+}
+
 const (
 	argsUsageWrapped = "kuso.args-usage-wrapped"
 	// groupOnly marks a command that only holds subcommands.

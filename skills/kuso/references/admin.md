@@ -27,7 +27,7 @@ kuso node consumers <node>                        # (admin) what uses the node's
 kuso node remove <node> --dry-run                 # (admin) list the volumes that would be lost
 
 # More inspection / ops
-kuso audit --app <p>[/<svc>]                      # who changed what (no --app = instance-wide, admin)
+kuso audit <p> [<svc>]                            # who changed what (no project = instance-wide, admin)
 kuso get events [--namespace ns] [--type Warning] # kube events, no kubectl needed
 kuso env detected <p> <s>                         # env names the code/crash logs reference
 kuso service restart <p> <s> [--env e]            # roll pods without a rebuild

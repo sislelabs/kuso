@@ -326,6 +326,10 @@ func init() {
 	reject := decide(changeRequestRejectCmd, "rejected", func(id, note string) (*resty.Response, error) { return api.RejectChangeRequest(id, note) })
 	for _, c := range []*cobra.Command{approve, reject} {
 		c.Flags().StringVar(&crNote, "note", "", "a note for the requester")
+		// Approving never prompts (the request is the confirmation); --yes
+		// is accepted because agents add it to every mutating command.
+		c.Flags().BoolP("yes", "y", false, "accepted for symmetry; this command doesn't prompt")
+		_ = c.Flags().MarkHidden("yes")
 	}
 	changeRequestCmd.AddCommand(changeRequestListCmd, changeRequestShowCmd, approve, reject)
 	rootCmd.AddCommand(changeRequestCmd)

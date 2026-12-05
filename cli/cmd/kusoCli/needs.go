@@ -26,7 +26,7 @@ var (
 )
 
 var needsCmd = &cobra.Command{
-	Use:   "needs",
+	Use:   "needs [project]",
 	Short: "What needs you now, most urgent first, with the fix for each",
 	Long: `List the things to act on across every project you can see: services
 that are down or can't start a new version, failed builds, failing or
@@ -39,14 +39,24 @@ Items close themselves when the problem clears. Hide one with
 'kuso needs dismiss <id>' (until it starts over) or snooze it with
 --for 1d.`,
 	Example: `  kuso needs
-  kuso needs --project shop -o json
+  kuso needs shop -o json
   kuso needs dismiss crashing:shop:web:staging --for 1d`,
-	Args: cobra.NoArgs,
+	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
-		resp, err := api.GetNeeds(needsProject, needsAll)
+		project := needsProject
+		if len(args) == 1 {
+			if err := refuseSubcommandWord(cmd, args[0]); err != nil {
+				return err
+			}
+			if project != "" && project != args[0] {
+				return fmt.Errorf("name the project either as an argument or with --project, not both")
+			}
+			project = args[0]
+		}
+		resp, err := api.GetNeeds(project, needsAll)
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("needs: %w", err)
 		}
