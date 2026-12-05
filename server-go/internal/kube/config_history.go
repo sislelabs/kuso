@@ -480,6 +480,12 @@ func (c *Client) DeleteManagedSecret(ctx context.Context, ns, project, service, 
 	} else if !apierrors.IsNotFound(err) {
 		return fmt.Errorf("read %s: %w", name, err)
 	}
+	// No history yet: secretguard never copied this service's Secrets, so
+	// only its very first sweep racing this delete could; marking would
+	// create a history Secret behind a service being torn down.
+	if _, err := c.Clientset.CoreV1().Secrets(ns).Get(ctx, ConfigHistorySecretName(project, service), metav1.GetOptions{}); apierrors.IsNotFound(err) {
+		uid = ""
+	}
 	if err := c.editLiveSecret(ctx, ns, project, service, name, nil, uid); err != nil {
 		return fmt.Errorf("forget the copy of %s: %w", name, err)
 	}
