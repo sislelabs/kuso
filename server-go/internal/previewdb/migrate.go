@@ -38,6 +38,13 @@ func envNeedsMigrate(e *kube.KusoEnvironment, cloneConn string) bool {
 	return containsString(e.Spec.EnvFromSecrets, cloneConn)
 }
 
+// ownHookMigratesSeed reports an env whose own release hook migrates the
+// seeded database: the build poller runs hooks for every env but a preview,
+// and with no image yet its first promotion comes after the seed.
+func ownHookMigratesSeed(e *kube.KusoEnvironment) bool {
+	return e.Spec.Kind != "preview" && (e.Spec.Image == nil || e.Spec.Image.Tag == "")
+}
+
 func containsString(ss []string, want string) bool {
 	for _, s := range ss {
 		if s == want {
@@ -379,6 +386,13 @@ func (c *Cloner) migrateAfterSeed(ctx context.Context, ns, project string, envSc
 	}
 
 	for i := range targets {
+		if ownHookMigratesSeed(&targets[i]) {
+			// Waiting here would keep the clone's restore lock, which that
+			// release hook needs: each would wait on the other.
+			c.Logger.Info("preview migrate: left to the env's release hook on its first deploy",
+				"env", targets[i].Name, "clone", cloneFQN)
+			continue
+		}
 		// Wait for the env's image to be promoted before migrating — the
 		// build poller stamps spec.image asynchronously and it may not be
 		// present yet when the seed finishes. Re-fetch the env CR until the
