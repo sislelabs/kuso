@@ -3,7 +3,6 @@ kind: Kuso
 metadata:
   name: kuso
 spec:
-  # Default values copied from <project_dir>/helm-charts/kuso/values.yaml
   affinity: {}
   fullnameOverride: ""
   image:
