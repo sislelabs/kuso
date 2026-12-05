@@ -112,6 +112,10 @@ from the node's own stats, and list the volumes pinned to it. Run it before
 		if err := json.Unmarshal(resp.Body(), &out); err != nil {
 			return fmt.Errorf("decode response: %w", err)
 		}
+		if outputFormat == "json" {
+			_, err := fmt.Fprintln(os.Stdout, string(resp.Body()))
+			return err
+		}
 		t := tablewriter.NewWriter(os.Stdout)
 		t.SetHeader([]string{"RESOURCE", "KIND", "PROJECT", "NAME", "PODS", "USE"})
 		for _, r := range []struct {
@@ -147,4 +151,5 @@ func init() {
 	addonBackupAdoptCmd.Flags().StringVar(&backupAdoptEnv, "env", "", "adopt a service environment's volume backups instead (its full name, e.g. shop-web-production)")
 	addonBackupAdoptCmd.Flags().BoolVarP(&backupAdoptYes, "yes", "y", false, "skip the confirmation prompt")
 	nodeCmd.AddCommand(nodeConsumersCmd)
+	nodeConsumersCmd.Flags().StringVarP(&outputFormat, "output", "o", "table", "output format [table, json]")
 }
