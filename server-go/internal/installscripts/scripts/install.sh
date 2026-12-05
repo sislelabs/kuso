@@ -402,7 +402,7 @@ fi
 
 # -------- 0b. host size --------
 # 2 vCPU / 4 GB is the smallest host kuso is sized for: the platform
-# reserves about 1.4 cores and 2.2 GiB of it, which leaves room for a small
+# reserves about 1.25 cores and 1.8 GiB of it, which leaves room for a small
 # app, its database and one build. A 4 GB VPS reports ~3.8 GiB, hence 3500.
 MIN_CPUS=2
 MIN_MEM_MIB=3500
