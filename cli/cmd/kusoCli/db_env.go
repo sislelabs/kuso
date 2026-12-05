@@ -1,6 +1,7 @@
 package kusoCli
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -34,8 +35,10 @@ func addonInEnv(project, addon, env string) (name, note string, err error) {
 	if err := json.Unmarshal(resp.Body(), &addons); err != nil {
 		return "", "", fmt.Errorf("decode addons: %w", err)
 	}
-	if c := envCopyOfAddon(addons, project, addon, env); c != "" {
-		return c, "", nil
+	c, found := envCopyOfAddon(addons, project, addon, env)
+	if c != "" || !found {
+		// Not found: the command's own 404 lists the project's addons.
+		return cmp.Or(c, addon), "", nil
 	}
 	resp, err = api.GetEnvironments(project)
 	if err := checkRespErr(resp, err); err != nil {
@@ -59,8 +62,9 @@ func addonInEnv(project, addon, env string) (name, note string, err error) {
 
 // envCopyOfAddon pairs a copy with its source by the source it records,
 // falling back to the <addon>-<env> name; mirrors seedSourceForScope in
-// server-go/internal/previewdb.
-func envCopyOfAddon(addons []map[string]any, project, addon, env string) string {
+// server-go/internal/previewdb. An addon that already is env's own is its
+// own answer; found is false when the project has no addon called addon.
+func envCopyOfAddon(addons []map[string]any, project, addon, env string) (name string, found bool) {
 	var source map[string]any
 	for _, a := range addons {
 		if short(resourceName(a), project) == addon {
@@ -68,7 +72,10 @@ func envCopyOfAddon(addons []map[string]any, project, addon, env string) string 
 		}
 	}
 	if source == nil {
-		return ""
+		return "", false
+	}
+	if asString(mapAt(mapAt(source, "metadata"), "labels")[labelEnvGroup]) == env {
+		return addon, true
 	}
 	kind := asString(mapAt(source, "spec")["kind"])
 	byName, fallback := addon+"-"+env, ""
@@ -80,13 +87,13 @@ func envCopyOfAddon(addons []map[string]any, project, addon, env string) string 
 		}
 		name := short(resourceName(a), project)
 		if asString(mapAt(meta, "annotations")[annAddonSource]) == resourceName(source) || asString(labels[labelPreviewSource]) == addon {
-			return name
+			return name, true
 		}
 		if name == byName {
 			fallback = name
 		}
 	}
-	return fallback
+	return fallback, true
 }
 
 // resolveAddonEnvs gives every `kuso db` command that takes an addon --env.
