@@ -77,6 +77,11 @@ func serverStateCause(state string) string {
 func envStatusReason(status map[string]any) string {
 	state := asString(status["state"])
 	if state == "" || state == "running" {
+		// Servers before the release_failed rollup for image deploys said
+		// running while a failed release hook held the new image back.
+		if e := asString(status["applyError"]); e != "" {
+			return "Not applied: " + truncate(oneLine(e), 300)
+		}
 		return ""
 	}
 	detail := asString(status["stateDetail"])

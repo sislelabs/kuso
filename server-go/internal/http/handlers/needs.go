@@ -23,6 +23,7 @@ import (
 	"kuso/server/internal/forecast"
 	"kuso/server/internal/health"
 	"kuso/server/internal/hostcheck"
+	"kuso/server/internal/imagerelease"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/needs"
 	"kuso/server/internal/notify"
@@ -261,6 +262,7 @@ func (h *ProjectsHandler) buildNeeds(ctx context.Context) (needsSnapshot, error)
 	add("traffic", items, err)
 	items, err = h.needsBuilds(ctx, envs)
 	add("builds", items, err)
+	add("release hooks", needsReleaseHooks(envs), nil)
 	items, err = h.needsBackups(ctx)
 	add("backups", items, err)
 	items, err = h.needsCerts(ctx, envs)
@@ -282,6 +284,10 @@ type needsEnv struct {
 	ns, cr, project, service, env string
 	hosts                         []string
 	spec                          *kube.KusoEnvironmentSpec
+	// releaseFailure: the image deployed here is held back because its
+	// release hook failed (projects.ReleaseHookFailure).
+	releaseFailure  string
+	releaseFailedAt string
 }
 
 func (h *ProjectsHandler) needsEnvs(ctx context.Context) (map[string]needsEnv, error) {
@@ -310,7 +316,8 @@ func (h *ProjectsHandler) needsEnvs(ctx context.Context) (map[string]needsEnv, e
 			}
 		}
 		out[e.Namespace+"/"+e.Name] = needsEnv{ns: e.Namespace, cr: e.Name, project: e.Spec.Project,
-			service: strings.TrimPrefix(e.Spec.Service, e.Spec.Project+"-"), env: name, hosts: hosts, spec: &e.Spec}
+			service: strings.TrimPrefix(e.Spec.Service, e.Spec.Project+"-"), env: name, hosts: hosts, spec: &e.Spec,
+			releaseFailure: projects.ReleaseHookFailure(e), releaseFailedAt: e.Annotations[imagerelease.AnnFailedAt]}
 	}
 	return out, nil
 }

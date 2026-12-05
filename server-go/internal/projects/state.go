@@ -91,6 +91,10 @@ type envStateInput struct {
 	// CrashLooping + CrashDetail come from the pod informer scan.
 	CrashLooping bool
 	CrashDetail  string
+	// ReleaseHook: the release hook of a deployed image failed, so the
+	// image is held back (ReleaseHookFailure). Image deploys have no build
+	// record to say so.
+	ReleaseHook string
 	// Stuck is the worst pod issue podreason found (nil = none).
 	Stuck *podreason.Issue
 	// PortHint: a new pod runs while its port doesn't answer (podreason
@@ -198,6 +202,12 @@ func deriveEnvState(in envStateInput) (string, string) {
 			return stateStuck, in.Stuck.Summary + "; the previous version is still serving"
 		}
 		return stateStuck, in.Stuck.Summary
+	}
+	if in.ReleaseHook != "" {
+		if in.Ready > 0 {
+			return stateReleaseFailed, in.ReleaseHook
+		}
+		return stateReleaseFailed, strings.TrimSuffix(in.ReleaseHook, "; the previous image keeps serving") + "; no replicas are ready"
 	}
 	if in.BuildPhase == "release-failed" {
 		if in.Ready > 0 {
@@ -376,6 +386,7 @@ func (s *Service) populateRollupState(ctx context.Context, ns string, e *kube.Ku
 			e.Annotations[scaledown.PreSleepReplicasAnnotation] != "",
 		HasImage: (e.Spec.Image != nil && e.Spec.Image.Repository != "") ||
 			(e.Spec.PendingImage != nil && e.Spec.PendingImage.Repository != ""),
+		ReleaseHook: ReleaseHookFailure(e),
 	}
 	if e.DeletionTimestamp != nil {
 		in.DeletingFor = time.Since(e.DeletionTimestamp.Time)
