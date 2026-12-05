@@ -123,8 +123,15 @@ func hasPrefix(m map[string]string, p string) bool {
 	return false
 }
 
+// diskSized are the values install.sh sizes from the node's free disk, so
+// they differ per install.
+var diskSized = regexp.MustCompile(`(retention\.size=|maxUsedSpace = )"?[0-9.]+[KMGTP]?i?B?"?`)
+
 func same(path, a, b string) bool {
 	if a == b {
+		return true
+	}
+	if diskSized.ReplaceAllString(a, "$1") == diskSized.ReplaceAllString(b, "$1") {
 		return true
 	}
 	if strings.HasSuffix(path, ".image") {

@@ -38,6 +38,8 @@ func client(objs ...interface {
 			_, _ = cs.CoreV1().Pods(t.Namespace).Create(ctx, t, metav1.CreateOptions{})
 		case *rbacv1.ClusterRole:
 			_, _ = cs.RbacV1().ClusterRoles().Create(ctx, t, metav1.CreateOptions{})
+		case *corev1.ConfigMap:
+			_, _ = cs.CoreV1().ConfigMaps(t.Namespace).Create(ctx, t, metav1.CreateOptions{})
 		}
 	}
 	return &kube.Client{Clientset: cs}
@@ -272,6 +274,35 @@ func TestCheck_ReplicasArePerInstall(t *testing.T) {
 	decode(t, []byte(single), "Deployment", "kuso-activator", &d)
 	if st, f := itemState(t, client(&d), "Deployment", "kuso-activator"); st != StateCurrent {
 		t.Fatalf("single-node install: %s %v", st, f)
+	}
+}
+
+// install.sh sizes the build cache and metrics caps from the node's free
+// disk (r9h L-5). A small disk's sizes are the install's choice, not an old
+// manifest.
+func TestCheck_DiskSizesArePerInstall(t *testing.T) {
+	for _, c := range []struct{ file, kind, name, from, to string }{
+		{"prometheus.yaml", "Deployment", "kuso-prometheus", "retention.size=2GB\n", "retention.size=682MB\n"},
+		{"buildkitd.yaml", "ConfigMap", "kuso-buildkitd-config", `maxUsedSpace = "16GB"`, `maxUsedSpace = "5GB"`},
+	} {
+		raw, err := os.ReadFile("../../../deploy/" + c.file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		small := strings.Replace(string(raw), c.from, c.to, 1)
+		if small == string(raw) {
+			t.Fatalf("deploy/%s no longer holds %q; install.sh's sed would miss it too", c.file, c.from)
+		}
+		var obj metav1.Object
+		if c.kind == "Deployment" {
+			obj = &appsv1.Deployment{}
+		} else {
+			obj = &corev1.ConfigMap{}
+		}
+		decode(t, []byte(small), c.kind, c.name, obj)
+		if st, f := itemState(t, client(obj), c.kind, c.name); st != StateCurrent {
+			t.Errorf("%s sized for a small disk: %s %v", c.name, st, f)
+		}
 	}
 }
 

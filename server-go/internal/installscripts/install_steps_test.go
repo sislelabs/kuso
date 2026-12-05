@@ -137,3 +137,44 @@ func TestBuildkitdMemLimitLineIsRewritable(t *testing.T) {
 		t.Error("install.sh no longer rewrites the buildkitd memory limit")
 	}
 }
+
+// r9h L-5: the default disk sizes add up to 48G, more than a 40GB VPS
+// has free, so a fresh install sizes them from the free disk.
+func TestDiskSizes(t *testing.T) {
+	fn := shellFunc(t, "install.sh", "disk_sizes")
+	for _, c := range []struct{ in, want string }{
+		{"", "16GB 20Gi 10Gi 2GB"},
+		{"x", "16GB 20Gi 10Gi 2GB"},
+		{"104857600", "16GB 20Gi 10Gi 2GB"},  // 100 GiB free
+		{"67108864", "10GB 13Gi 6Gi 1365MB"}, // 64 GiB free
+		{"33554432", "5GB 6Gi 3Gi 682MB"},    // 32 GiB free: a 40GB VPS
+		{"8388608", "4GB 5Gi 2Gi 512MB"},     // floors
+	} {
+		out, err := sh(t, fn+"\nprintf '%s\\n' '"+c.in+"' | disk_sizes")
+		if err != nil || strings.TrimSpace(out) != c.want {
+			t.Errorf("%q: %q %v, want %s", c.in, out, err, c.want)
+		}
+	}
+}
+
+// install.sh's seds rewrite these exact lines; reformatting one would
+// ship the full default size to every host again.
+func TestDiskSizeLinesAreRewritable(t *testing.T) {
+	for _, c := range []struct{ file, line, sed string }{
+		{"buildkitd.yaml", "\n      maxUsedSpace = \"16GB\"\n", `s|^      maxUsedSpace = "16GB"$|`},
+		{"registry.yaml", "\n      storage: 20Gi\n", `s|^( +storage:) 20Gi$|`},
+		{"postgres.yaml", "\n    size: 10Gi\n", `s|^    size: 10Gi\$|`},
+		{"prometheus.yaml", "\n            - --storage.tsdb.retention.size=2GB\n", `s|retention\.size=2GB$|`},
+	} {
+		raw, err := os.ReadFile(filepath.Join("..", "..", "..", "deploy", c.file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := strings.Count(string(raw), c.line); n != 1 {
+			t.Errorf("deploy/%s has %d %q lines, install.sh's sed needs exactly 1", c.file, n, strings.TrimSpace(c.line))
+		}
+		if !strings.Contains(section(t, "install.sh", "# -------- 8. registry", "# -------- 9. "), c.sed) {
+			t.Errorf("install.sh no longer rewrites the size in deploy/%s", c.file)
+		}
+	}
+}
