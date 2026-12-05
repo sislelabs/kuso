@@ -16,6 +16,7 @@ import (
 	"kuso/server/internal/db"
 	"kuso/server/internal/reconcilehealth"
 	"kuso/server/internal/remediate"
+	"kuso/server/internal/serverstate"
 )
 
 // ReconcileHealthHandler exposes the control-plane reconcile-health report and
@@ -80,6 +81,9 @@ func (h *ReconcileHealthHandler) Report(w http.ResponseWriter, r *http.Request) 
 		h.Logger.Error("reconcile-health scan", "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal")
 		return
+	}
+	if serverstate.DBUnavailable() {
+		rep = reconcilehealth.WithControlPlaneDBDown(rep, h.namespace(), serverstate.DBUnavailableSince())
 	}
 	writeJSON(w, http.StatusOK, rep)
 }
