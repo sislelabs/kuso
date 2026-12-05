@@ -248,9 +248,21 @@ var envListCmd = &cobra.Command{
 				}
 			}
 			t.Render()
+			if envScopeFlag != "" && data.EnvService == "" {
+				printEnvOverridesHint(args[0], args[1], envScopeFlag)
+			}
 			return nil
 		}
 	},
+}
+
+// printEnvOverridesHint: env list --env shows only the environment's own
+// overrides, so an empty table read as "this environment gets nothing".
+func printEnvOverridesHint(project, service, env string) {
+	fmt.Fprintf(os.Stderr, "note: these are %s's own overrides; it also runs with the service's variables: kuso env list %s %s\n", env, project, service)
+	if env != "production" {
+		fmt.Fprintf(os.Stderr, "every value %s gets (needs the project admin role): kuso env pull %s %s --env %s -o dotenv\n", env, project, service, env)
+	}
 }
 
 var envSetCmd = &cobra.Command{

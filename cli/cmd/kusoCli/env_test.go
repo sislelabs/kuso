@@ -415,6 +415,38 @@ func TestEnvList_EnvGroupCopy(t *testing.T) {
 	}
 }
 
+// An environment that shares the service lists only its own overrides; an
+// empty table read as "staging gets nothing", so the listing says where the
+// rest comes from.
+func TestEnvList_EnvOverridesSayWhatElseApplies(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"envVars":[]}`)
+	}))
+	defer srv.Close()
+	api = &kusoApi.KusoClient{}
+	api.Init(srv.URL, "test-token")
+	defer func() { api = nil }()
+	for _, tc := range []struct{ env, want string }{
+		{"staging", "kuso env pull alpha web --env staging -o dotenv"},
+		{"production", "kuso env list alpha web"},
+	} {
+		envScopeFlag = tc.env
+		out := captureStdout(t, func() {
+			orig := os.Stderr
+			os.Stderr = os.Stdout
+			defer func() { os.Stderr = orig }()
+			if err := envListCmd.RunE(envListCmd, []string{"alpha", "web"}); err != nil {
+				t.Fatal(err)
+			}
+		})
+		envScopeFlag = ""
+		if !strings.Contains(out, tc.env+"'s own overrides") || !strings.Contains(out, tc.want) {
+			t.Errorf("--env %s: no hint naming %q:\n%s", tc.env, tc.want, out)
+		}
+	}
+}
+
 // TestEnvList_AddonSecretShowsSource covers addon-supplied keys: the server
 // sends them with no value, so a blank VALUE cell read as "unset" and invited
 // an `env set` that shadows the addon secret. They must name their addon,
