@@ -537,7 +537,7 @@ var secretListCmd = &cobra.Command{
 		case "json":
 			return jsonOut(data)
 		default:
-			scope := "shared"
+			scope := "all environments"
 			if secretEnvFlag != "" {
 				scope = secretEnvFlag
 			}
@@ -611,7 +611,7 @@ and the process list.`,
 		if resp.StatusCode() >= 300 {
 			return checkRespErr(resp, nil)
 		}
-		scope := "shared"
+		scope := "all environments"
 		if secretEnvFlag != "" {
 			scope = secretEnvFlag
 		}
@@ -638,7 +638,7 @@ var secretUnsetCmd = &cobra.Command{
 		}
 		// Same guard as the twin `env unset` — the value is gone for good
 		// and the pods roll.
-		scope := "shared"
+		scope := "all environments"
 		if secretEnvFlag != "" {
 			scope = secretEnvFlag
 		}

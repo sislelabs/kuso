@@ -67,7 +67,7 @@ safe to repeat.
 		if outputFormat == "json" {
 			return jsonOut(out)
 		}
-		scope := "shared"
+		scope := "all environments"
 		if secretEnvFlag != "" {
 			scope = secretEnvFlag
 		}
