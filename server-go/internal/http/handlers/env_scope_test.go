@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -103,6 +104,31 @@ func (f *envScopeFixture) env(t *testing.T, name string) *kube.KusoEnvironment {
 		t.Fatal(err)
 	}
 	return e
+}
+
+// ENVSCOPEMSG: a refused read of production's database names the
+// environment's own copy, and a refused cron says which --env to add.
+func TestEnvScopeRefusalNamesWhatToUse(t *testing.T) {
+	f := newEnvScopeFixture(t)
+	ctx := context.Background()
+	if _, err := f.k.CreateKusoAddon(ctx, "kuso", &kube.KusoAddon{
+		ObjectMeta: metav1.ObjectMeta{Name: "p1-db-qa", Labels: map[string]string{kube.LabelProject: "p1", kube.LabelEnv: "qa"}},
+		Spec:       kube.KusoAddonSpec{Project: "p1", Kind: "postgres"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	c := &auth.Claims{UserID: "root", Scope: &auth.TokenScope{Access: auth.AccessFull, Environments: []string{"qa"}}}
+	cctx := auth.WithClaimsForTest(ctx, c)
+	err := checkEnvScope(cctx, c, "p1", addonEnvTargets(f.k, "kuso", "p1", "db"))
+	if err == nil || !strings.Contains(err.Error(), "use db-qa instead") {
+		t.Errorf("refusal = %v", err)
+	}
+	if err := checkEnvScope(cctx, c, "p1", addonEnvTargets(f.k, "kuso", "p1", "db-qa")); err != nil {
+		t.Errorf("qa's own database refused: %v", err)
+	}
+	if got := envFlagInstead(f.k, "kuso", "p1")(cctx, c); got != "act on that environment's own copy with --env qa" {
+		t.Errorf("cron hint = %q", got)
+	}
 }
 
 func TestEnvLimitedTokenActsOnItsEnv(t *testing.T) {
