@@ -804,7 +804,8 @@ type serviceFirstBuild struct {
 }
 
 // serviceAddedSummary is the output of `service add`. The server's
-// firstBuild carries no build id, so the hint points at build list.
+// firstBuild carries no build id; build wait without one waits on the
+// newest unfinished build.
 func serviceAddedSummary(project, service, host string, fb *serviceFirstBuild) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "service %s/%s added\n", project, service)
@@ -816,8 +817,7 @@ func serviceAddedSummary(project, service, host string, fb *serviceFirstBuild) s
 	case fb.Skipped:
 		fmt.Fprintf(&b, "first build skipped (--no-build). Deploy with: kuso build trigger %s %s\n", project, service)
 	case fb.Triggered:
-		fmt.Fprintf(&b, "first build started. Find its id with: kuso build list %s %s\n", project, service)
-		fmt.Fprintf(&b, "then follow it with: kuso logs %s %s --build <id>\n", project, service)
+		fmt.Fprintf(&b, "first build started. Wait until it serves with: kuso build wait %s %s\n", project, service)
 	default:
 		msg := fb.Error
 		if msg == "" {
