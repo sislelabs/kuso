@@ -25,11 +25,18 @@ var (
 // returns its final state.
 func waitAddonJob(project, addon, job string, timeout time.Duration) (jobRun, error) {
 	var run jobRun
+	said := ""
 	err := newPoller(3*time.Second, timeout, 20).run("job "+job, func() (*resty.Response, error) {
 		return api.AddonBackupJob(project, addon, job)
 	}, func(body []byte) (bool, error) {
+		run = jobRun{}
 		if err := json.Unmarshal(body, &run); err != nil {
 			return false, fmt.Errorf("decode: %w", err)
+		}
+		// Why the pod hasn't started (no node fits it, an image that won't pull).
+		if run.Phase == "Running" && run.Message != "" && run.Message != said {
+			said = run.Message
+			fmt.Fprintf(os.Stderr, "job %s is waiting: %s\n", job, said)
 		}
 		return run.Phase != "Running", nil
 	})
@@ -120,6 +127,11 @@ the sibling.`,
 			t.Append([]string{r.Name, r.Kind, r.Trigger, r.Phase, orDash(r.StartedAt), orDash(r.FinishedAt)})
 		}
 		t.Render()
+		for _, r := range out.Jobs {
+			if r.Phase == "Running" && r.Message != "" {
+				fmt.Printf("%s is waiting: %s\n", r.Name, r.Message)
+			}
+		}
 		return nil
 	},
 }
