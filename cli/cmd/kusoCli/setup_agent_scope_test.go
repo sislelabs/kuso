@@ -63,6 +63,7 @@ func newTokenServer(t *testing.T) *tokenServer {
 	api.Init(srv.URL, "test-token")
 	t.Cleanup(func() { api = nil })
 	t.Setenv("KUSO_URL", srv.URL)
+	t.Setenv("KUSO_API_URL", srv.URL)
 	orig := skillBase
 	skillBase = srv.URL + "/raw"
 	t.Cleanup(func() { skillBase = orig })
