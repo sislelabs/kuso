@@ -78,6 +78,7 @@ import {
 import { friendlyApiError } from "@/features/projects/names";
 import { useCan, useCanOnProject, useProjectRole, useSession, Perms } from "@/features/auth/hooks";
 import { ProductionGateNote } from "@/components/shared/ProductionGateNote";
+import { NewEnvironmentDialog } from "@/components/layout/NewEnvironmentDialog";
 
 const SAVED_FLASH_MS = 2500;
 const SECTION_LABEL: Record<ProjectSettingsSection, string> = {
@@ -127,6 +128,7 @@ export function ProjectSettingsView() {
   const [errors, setErrors] = useState<Partial<Record<ProjectSettingsSection, string>>>({});
   const [savedAt, setSavedAt] = useState<Partial<Record<ProjectSettingsSection, number>>>({});
   const [confirmDomain, setConfirmDomain] = useState(false);
+  const [createStaging, setCreateStaging] = useState(false);
   const seededOnce = useRef(false);
 
   const dirtySections = SECTIONS.filter((s) => sectionDirty(s, form, base));
@@ -414,18 +416,32 @@ export function ProjectSettingsView() {
                   <>
                     Needs the GitHub App on the repo, a default repository and a <Code>staging</Code> environment:
                     each preview copies staging&apos;s config, secrets and database, never production&apos;s. Previews
-                    run at <Code>&lt;svc&gt;-pr-&lt;N&gt;.{form.previewsDomain.trim() || domainShown}</Code>. For a
-                    single-service backend, a named environment from the env switcher is usually the better fit.
+                    run at <Code>&lt;svc&gt;-pr-&lt;N&gt;.{form.previewsDomain.trim() || domainShown}</Code>.
                   </>
                 }
               />
               {!hasPreviewBase && (
                 <Callout tone="warning">
-                  {base.previewsEnabled
-                    ? "This project has no staging environment, so new pull requests get no preview. Existing previews keep running."
-                    : "Create a staging environment from the env switcher before turning previews on."}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      {base.previewsEnabled
+                        ? "This project has no staging environment, so new pull requests get no preview. Existing previews keep running."
+                        : "Previews need a staging environment to copy."}
+                    </span>
+                    {canWrite && (
+                      <Button size="sm" variant="secondary" onClick={() => setCreateStaging(true)}>
+                        Create staging…
+                      </Button>
+                    )}
+                  </div>
                 </Callout>
               )}
+              <NewEnvironmentDialog
+                project={projectName}
+                open={createStaging}
+                initialName="staging"
+                onClose={() => setCreateStaging(false)}
+              />
               {form.previewsEnabled && (
                 <>
                   <FieldGrid>
