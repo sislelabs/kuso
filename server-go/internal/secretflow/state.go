@@ -404,7 +404,42 @@ func (s *state) service(before, after *kube.KusoService) ([]string, error) {
 	if img := aw.Code[projects.ExecFieldImage]; img != "" && img != bw.Code[projects.ExecFieldImage] && (s.runsElsewhere(after.Name, img) || after.Spec.Image != nil && s.servedBefore(after.Name, from, *after.Spec.Image)) {
 		bw.Code[projects.ExecFieldImage] = img
 	}
-	return Violations(s.change(bw, aw)), nil
+	fields := Violations(s.change(bw, aw))
+	if !productionLabel(after.Labels[kube.LabelEnv]) {
+		fields = append(fields, s.freshSharedReads(bw, aw, before != nil && before.Spec.SharedEnvKeys == nil, nil)...)
+	}
+	return fields, nil
+}
+
+// freshSharedReads labels each variable a workload outside production
+// starts reading from a shared Secret (kube.SharedSecretNames), which holds
+// production's values. One it mounted whole already, or that its service
+// subscribes, is no new read, and neither is any with legacy: without
+// sharedEnvKeys a workload is given every shared key. Neither are values
+// kuso kept and brings back.
+func (s *state) freshSharedReads(before, after Workload, legacy bool, subscribed []string) []string {
+	if legacy {
+		return nil
+	}
+	if kube.StoredValues(s.ctx) {
+		return nil
+	}
+	had, mounted := map[Layer]bool{}, map[string]bool{}
+	for _, l := range before.Layers {
+		had[l] = true
+		mounted[l.Secret] = mounted[l.Secret] || l.Mount
+	}
+	var out []string
+	for _, l := range after.Layers {
+		if had[l] || mounted[l.Secret] || !slices.Contains(kube.SharedSecretNames(s.project), l.Secret) || l.Name == l.Key && slices.Contains(subscribed, l.Key) {
+			continue
+		}
+		f := projects.ExecEnvField(l.Name) + " (it reads " + l.Secret + ", whose values are production's)"
+		if !slices.Contains(out, f) {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // runsElsewhere: an environment of the service other than production, or of
@@ -511,6 +546,14 @@ func (s *state) environment(before, after *kube.KusoEnvironment) ([]string, erro
 		}
 	}
 	fields := Violations(s.change(bw, aw))
+	if !productionLabel(after.Labels[kube.LabelEnv]) {
+		var subscribed []string
+		legacy := before != nil && before.Spec.SharedEnvKeys == nil
+		if svc != nil {
+			subscribed, legacy = svc.Spec.SharedEnvKeys, legacy || before == nil && svc.Spec.SharedEnvKeys == nil
+		}
+		fields = append(fields, s.freshSharedReads(bw, aw, legacy, subscribed)...)
+	}
 	if img := after.Spec.Image; img != nil && img.Repository != "" && !s.runs(before, svc, img.Repository) {
 		fields = append(fields, projects.ExecFieldImage)
 	}

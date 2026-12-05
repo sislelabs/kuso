@@ -129,7 +129,7 @@ func TestDeployEnvImage_StagingFirstThenPromote(t *testing.T) {
 		t.Errorf("after service-wide change: production %s staging %s", a, b)
 	}
 
-	out, err = s.PromoteImage(ctx, "alpha", "web", PromoteRequest{From: "staging"})
+	out, err = s.PromoteImage(ctx, "alpha", "web", PromoteRequest{From: "staging", AllowExec: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +275,7 @@ func TestPromoteImage_Gates(t *testing.T) {
 		liveOn("ghcr.io/acme/web:v2")(e)
 	})
 	s.ImageGate = gate
-	if _, err := s.PromoteImage(ctx, "alpha", "web", PromoteRequest{From: "staging"}); !errors.Is(err, ErrImageBlocked) {
+	if _, err := s.PromoteImage(ctx, "alpha", "web", PromoteRequest{From: "staging", AllowExec: true}); !errors.Is(err, ErrImageBlocked) {
 		t.Errorf("vulnerable image: %v", err)
 	}
 	// A rollback must never be held back by it.
@@ -353,7 +353,7 @@ func TestDeployEnvImage_EnvGroup(t *testing.T) {
 			t.Errorf("%s spec image %+v %v, want %s", svc, got.Spec.Image, err, tag)
 		}
 	}
-	if out, err = s.PromoteImage(ctx, "alpha", "web", PromoteRequest{From: "staging"}); err != nil || out.Service != "web" {
+	if out, err = s.PromoteImage(ctx, "alpha", "web", PromoteRequest{From: "staging", AllowExec: true}); err != nil || out.Service != "web" {
 		t.Fatalf("%+v %v", out, err)
 	}
 	if got := envByName(t, s, "alpha", "web")["alpha-web-production"].Spec.Image.Tag; got != "v2" {

@@ -67,6 +67,14 @@ func (s *Service) NewEnvExecFields(ctx context.Context, project, service string,
 	if err != nil {
 		return nil, err
 	}
+	proj, err := s.Get(ctx, project)
+	if err != nil {
+		return nil, err
+	}
+	branch, err := newEnvBranch(proj, svc, req.Branch)
+	if err != nil {
+		return nil, err
+	}
 	branches, err := s.deployedBranches(ctx, project, svc, req.ShareAddons)
 	if err != nil {
 		return nil, err
@@ -75,7 +83,7 @@ func (s *Service) NewEnvExecFields(ctx context.Context, project, service string,
 	if req.SeedFrom != "" {
 		out = append(out, ExecFieldEnvSeed)
 	}
-	if !branches[req.Branch] {
+	if !branches[branch] {
 		out = append(out, ExecFieldEnvBranch)
 	}
 	return out, nil
@@ -156,6 +164,18 @@ func (s *Service) deployedBranches(ctx context.Context, project string, svc *kub
 		}
 	}
 	return out, nil
+}
+
+// newEnvBranch is the branch a new environment of svc tracks. An image
+// service builds nothing, so it may leave it out and gets production's.
+func newEnvBranch(proj *kube.KusoProject, svc *kube.KusoService, branch string) (string, error) {
+	switch {
+	case branch != "":
+		return branch, nil
+	case svc.Spec.Runtime == "image":
+		return effectiveBranch(proj, svc), nil
+	}
+	return "", fmt.Errorf("%w: branch required: which branch should the environment build from?", ErrInvalid)
 }
 
 func effectiveBranch(proj *kube.KusoProject, svc *kube.KusoService) string {

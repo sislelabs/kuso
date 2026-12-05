@@ -149,7 +149,7 @@ func (h *DeployHookHandler) deployHookImage(w http.ResponseWriter, r *http.Reque
 		writeErr(w, http.StatusServiceUnavailable, "image deploys are not available")
 		return
 	}
-	out, err := h.Images.DeployEnvImage(ctx, project, service, env, projects.DeployImageRequest{Tag: tag})
+	out, err := h.Images.DeployEnvImage(ctx, project, service, env, projects.DeployImageRequest{Tag: tag, DeployHook: true})
 	switch {
 	case err == nil:
 	case writeImageErr(w, err):

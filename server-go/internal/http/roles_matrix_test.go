@@ -181,6 +181,10 @@ func TestProjectRouteMinimumRoles(t *testing.T) {
 			if w := g.writes(); len(w) > 0 {
 				t.Errorf("%s as %s changed the cluster: %v", rt, who, w)
 			}
+			// The role before the body: a bad one tells them nothing either.
+			if code := call(g.r, toks[who], rt.method, fill(rt.pattern, production), "x").Code; code != http.StatusForbidden {
+				t.Errorf("%s as %s with a bad body: %d, want 403", rt, who, code)
+			}
 		}
 	}
 	lines := func(file string) []string {
