@@ -452,7 +452,18 @@ func createdRevision(rv db.Revision) string {
 	case rv.Kind == "service" && rv.Summary == "create":
 		return keepsCreated + "delete it with 'kuso service delete " + rv.Project + " " + rv.Name + "' (it goes to the recycle bin)"
 	case rv.Kind == "cron" && strings.HasPrefix(rv.Summary, "cron create"):
-		return keepsCreated + "delete it with 'kuso cron delete " + rv.Project + " <service> <name>', or 'kuso cron delete-project " + rv.Project + " <name>' for a project cron ('kuso cron list " + rv.Project + "' shows " + rv.Name + ")"
+		var snap struct {
+			Service string `json:"service"`
+			Cron    string `json:"cron"`
+		}
+		_ = json.Unmarshal(rv.Snapshot, &snap)
+		switch {
+		case snap.Cron != "" && snap.Service != "":
+			return keepsCreated + "delete it with 'kuso cron delete " + rv.Project + " " + snap.Service + " " + snap.Cron + "'"
+		case snap.Cron != "":
+			return keepsCreated + "delete it with 'kuso cron delete-project " + rv.Project + " " + snap.Cron + "'"
+		}
+		return keepsCreated + "delete it with 'kuso cron delete " + rv.Project + " <service> <name>', or 'kuso cron delete-project " + rv.Project + " <name>' for a project cron (" + rv.Name + " is <service>-<name> for a service cron; 'kuso cron list " + rv.Project + "' shows both)"
 	}
 	return ""
 }

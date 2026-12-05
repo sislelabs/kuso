@@ -86,10 +86,16 @@ func TestCronMutationsRecordRevisions(t *testing.T) {
 			t.Errorf("revision %d = %s/%s/%s %q, want %s/%s/%s %q", i, g.project, g.kind, g.name, g.summary, w.project, w.kind, w.name, w.summary)
 		}
 		var snap struct {
-			Informational bool `json:"informational"`
+			Informational bool   `json:"informational"`
+			Service       string `json:"service"`
+			Cron          string `json:"cron"`
 		}
 		if err := json.Unmarshal(g.snapshot, &snap); err != nil || !snap.Informational {
 			t.Errorf("revision %d snapshot must be informational JSON, got %s", i, g.snapshot)
+		}
+		// The names `kuso cron list` shows, for the undo hint.
+		if i == 0 && (snap.Service != "web" || snap.Cron != "nightly") || i == 2 && (snap.Service != "" || snap.Cron != "report") {
+			t.Errorf("revision %d names service %q cron %q: %s", i, snap.Service, snap.Cron, g.snapshot)
 		}
 		for _, leak := range []string{"SECRET-hook-path", "cron-cmd-token"} {
 			if strings.Contains(string(g.snapshot), leak) {

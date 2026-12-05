@@ -274,11 +274,9 @@ func buildForCommit(project, service, sha string, appear time.Duration) (string,
 		if err := json.Unmarshal(body, &items); err != nil {
 			return false, fmt.Errorf("decode builds: %w", err)
 		}
-		for _, b := range items {
-			if strings.HasPrefix(strings.ToLower(b.CommitSha), sha) {
-				id = b.ID
-				return true, nil
-			}
+		if b, ok := commitBuild(items, sha, "production"); ok {
+			id = b.ID
+			return true, nil
 		}
 		return false, nil
 	})
@@ -286,6 +284,29 @@ func buildForCommit(project, service, sha string, appear time.Duration) (string,
 		return "", fmt.Errorf("no build of %s for %s/%s after %s; is the branch tracked and did the push touch this service's path? check `kuso build list %s %s`", shortSha(sha), project, service, appear, project, service)
 	}
 	return id, err
+}
+
+// commitBuild picks the build of sha to follow. A commit can have one build
+// per env it was built for (a staging build of it besides production's), so
+// the one live in env wins, then one still on its way, then the newest. The
+// MCP wait tool picks the same way.
+func commitBuild(items []buildRow, sha, env string) (buildRow, bool) {
+	var match []buildRow
+	for _, b := range items {
+		if strings.HasPrefix(strings.ToLower(b.CommitSha), sha) {
+			match = append(match, b)
+		}
+	}
+	if len(match) == 0 {
+		return buildRow{}, false
+	}
+	if i := slices.IndexFunc(match, func(b buildRow) bool { return slices.Contains(b.LiveEnvs, env) }); i >= 0 {
+		return match[i], true
+	}
+	if i := slices.IndexFunc(match, func(b buildRow) bool { return len(b.LiveEnvs) == 0 && b.NotPromotedReason == "" }); i >= 0 {
+		return match[i], true
+	}
+	return match[0], true
 }
 
 func shortSha(sha string) string {
