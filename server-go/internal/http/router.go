@@ -894,7 +894,8 @@ func mountAuthenticatedRoutes(
 			// Addons is the ownership + per-project-namespace resolver for
 			// every addon-scoped backup/SQL route; without it the handler
 			// falls back to home-namespace-only resolution.
-			backupsH := &httphandlers.BackupsHandler{Kube: d.Logs.Kube, DB: d.DB, Audit: d.Audit, Addons: d.Addons, Namespace: d.Logs.Namespace, Logger: d.Logger}
+			backupsH := &httphandlers.BackupsHandler{Kube: d.Logs.Kube, DB: d.DB, Audit: d.Audit, Addons: d.Addons, Namespace: d.Logs.Namespace, Logger: d.Logger,
+				CheckStorage: httphandlers.HeadBackupBucket}
 			if d.Upgrade != nil {
 				d.Upgrade.Snapshot = backupsH.SnapshotAddon
 			}

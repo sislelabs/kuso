@@ -12,8 +12,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/kubernetes/fake"
 
 	"kuso/server/internal/kube"
 )
@@ -279,5 +281,31 @@ func TestOrphanScanner_ReportsDroppedDatabaseSeries(t *testing.T) {
 	if len(got) != 1 || got[0].Reason != "database-not-dumped:kuso-preview-pr-7" || got[0].Objects != 2 ||
 		got[0].Project != "kuso-instance" || !got[0].Newest.Equal(day1) {
 		t.Fatalf("orphans = %+v, want only the dropped preview DB's series", got)
+	}
+}
+
+func TestDropOrphanBackupKeys(t *testing.T) {
+	t.Parallel()
+	key := func(ns, name, project, addon string) *corev1.Secret {
+		return &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name, Labels: map[string]string{
+			"kuso.sislelabs.com/role": "backup-key", kube.LabelProject: project, "kuso.sislelabs.com/addon": addon}}}
+	}
+	cs := fake.NewSimpleClientset(
+		key("gone", "gone-pg-backup-key", "gone", "gone-pg"),
+		key("kuso", "kuso-archived-0123456789abcdef-backup-key", "gone", "gone-pg"),
+		key("gone", "gone-redis-backup-key", "gone", "gone-redis"),
+		key("other", "gone-pg-backup-key", "other", "gone-pg"),
+	)
+	dropped, err := dropOrphanBackupKeys(context.Background(), cs, "gone", "gone-pg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"gone/gone-pg-backup-key", "kuso/kuso-archived-0123456789abcdef-backup-key"}
+	if strings.Join(dropped, ",") != strings.Join(want, ",") {
+		t.Fatalf("dropped %v, want %v", dropped, want)
+	}
+	left, _ := cs.CoreV1().Secrets("").List(context.Background(), metav1.ListOptions{})
+	if len(left.Items) != 2 {
+		t.Fatalf("%d secrets left, want the other addon's and the other project's", len(left.Items))
 	}
 }

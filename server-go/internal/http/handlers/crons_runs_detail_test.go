@@ -45,3 +45,38 @@ func TestCronRun_SaysHowTheCommandEnded(t *testing.T) {
 		}
 	}
 }
+
+func TestRunningJob_SaysWhyItsPodIsWaiting(t *testing.T) {
+	t.Parallel()
+	pending := func(status corev1.PodStatus) []corev1.Pod {
+		status.Phase = corev1.PodPending
+		return []corev1.Pod{{ObjectMeta: metav1.ObjectMeta{Name: "j-x", Labels: map[string]string{"job-name": "j"}}, Status: status}}
+	}
+	for _, tc := range []struct {
+		name string
+		pods []corev1.Pod
+		msg  string
+	}{
+		{"unschedulable", pending(corev1.PodStatus{Conditions: []corev1.PodCondition{{
+			Type: corev1.PodScheduled, Status: corev1.ConditionFalse, Reason: corev1.PodReasonUnschedulable,
+			Message: "0/3 nodes are available: 3 Insufficient memory.",
+		}}}), "Unschedulable 0/3 nodes are available: 3 Insufficient memory."},
+		{"init container image", pending(corev1.PodStatus{InitContainerStatuses: []corev1.ContainerStatus{{
+			Name: "wait", State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ImagePullBackOff", Message: "back-off pulling"}},
+		}}, ContainerStatuses: []corev1.ContainerStatus{{
+			Name: "c", State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "PodInitializing"}},
+		}}}), "ImagePullBackOff back-off pulling"},
+		{"just started", pending(corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{
+			Name: "c", State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ContainerCreating"}},
+		}}}), ""},
+	} {
+		run := jobRun(&batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: "j"}, Status: batchv1.JobStatus{Active: 1}})
+		if run.Phase != "Running" {
+			t.Fatalf("phase %q", run.Phase)
+		}
+		run.addPodDetail(tc.pods)
+		if run.Message != tc.msg {
+			t.Errorf("%s: message %q, want %q", tc.name, run.Message, tc.msg)
+		}
+	}
+}

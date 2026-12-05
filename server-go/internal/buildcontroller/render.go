@@ -1293,13 +1293,11 @@ func cacheExport(b *kube.KusoBuild) string {
 // (BUILDKIT_CACHE_MOUNT_NS) to the service, and to the preview env for
 // preview builds, so PR code can't seed a cache production later reads
 // (ISO-7, OPS-4). A frontend that would ignore it isn't used: the script
-// picks the frontend, and the daemon allows only Docker's own.
+// picks the frontend, and the daemon allows only Docker's own. Hashed, so
+// no choice of names joins into another scope's string and any length fits.
 func cacheMountNamespace(b *kube.KusoBuild) string {
-	ns := b.Spec.Project + "/" + b.Spec.Service
-	if env := b.Annotations[builds.AnnPreviewEnv]; env != "" {
-		ns += "/" + env
-	}
-	return ns
+	sum := sha256.Sum256([]byte(b.Spec.Project + "\x00" + b.Spec.Service + "\x00" + b.Annotations[builds.AnnPreviewEnv]))
+	return "kuso-" + hex.EncodeToString(sum[:16])
 }
 
 // secretMountScope names where this build's secrets come from. BuildKit

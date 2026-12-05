@@ -11,6 +11,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	kubefake "k8s.io/client-go/kubernetes/fake"
 
@@ -284,5 +285,69 @@ func TestRestore_KeepsAnnotationsAndNamesLostVariables(t *testing.T) {
 	}
 	if len(*events) != 1 || (*events)[0].Severity != "error" || !strings.Contains((*events)[0].Description, "OPTEST2") {
 		t.Fatalf("events = %+v, want an error naming OPTEST2", *events)
+	}
+}
+
+// SECRACE: a sweep that read the Secret just before kuso deleted it on
+// purpose used to write its copy back after DeleteManagedSecret dropped it,
+// and the next sweep "restored" the Secret. The steps are interleaved by
+// hand: the guard's read, kuso's delete, the guard's late write.
+func TestDeleteManagedSecret_LateSweepWriteDoesNotRestoreIt(t *testing.T) {
+	ctx := context.Background()
+	g, kc, events := fixture(t)
+	secrets := kc.Clientset.CoreV1().Secrets("kuso")
+	setUID := func(uid string) {
+		t.Helper()
+		sec, err := secrets.Get(ctx, secretName, metav1.GetOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sec.UID = types.UID(uid)
+		if _, err := secrets.Update(ctx, sec, metav1.UpdateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setUID("uid-1")
+	if err := g.SweepNamespace(ctx, "kuso"); err != nil {
+		t.Fatal(err)
+	}
+	stale, err := kc.GetOwnedSecret(ctx, "kuso", "alpha", secretName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := kc.DeleteManagedSecret(ctx, "kuso", "alpha", "web", secretName, metav1.DeleteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := kc.KeepLiveSecret(ctx, "kuso", "alpha", "web", secretName, stale); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.SweepNamespace(ctx, "kuso"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := secrets.Get(ctx, secretName, metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+		t.Fatalf("a Secret kuso deleted on purpose came back: %v", err)
+	}
+	if len(*events) != 0 {
+		t.Fatalf("events = %+v", *events)
+	}
+
+	// A new Secret of that name is guarded again.
+	if _, err := secrets.Create(ctx, &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: secretName, Namespace: "kuso", UID: "uid-2", Labels: map[string]string{kube.LabelProject: "alpha"}},
+		Data:       map[string][]byte{"API_KEY": []byte("k2")},
+	}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.SweepNamespace(ctx, "kuso"); err != nil {
+		t.Fatal(err)
+	}
+	if err := secrets.Delete(ctx, secretName, metav1.DeleteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.SweepNamespace(ctx, "kuso"); err != nil {
+		t.Fatal(err)
+	}
+	if sec, err := secrets.Get(ctx, secretName, metav1.GetOptions{}); err != nil || string(sec.Data["API_KEY"]) != "k2" {
+		t.Fatalf("the recreated Secret was not restored after an outside delete: %v %v", sec, err)
 	}
 }

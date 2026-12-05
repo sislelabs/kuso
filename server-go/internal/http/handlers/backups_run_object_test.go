@@ -75,10 +75,11 @@ func TestManualJobFromCronJob(t *testing.T) {
 func TestRunBackup(t *testing.T) {
 	t.Parallel()
 	admin := &auth.Claims{UserID: "root", Permissions: []string{string(auth.PermSettingsAdmin)}}
+	var addonBackup *kube.KusoBackup
 	run := func(cs *fake.Clientset, claims *auth.Claims) *httptest.ResponseRecorder {
 		h := backupsHandlerWithAddons(t, &kube.KusoAddon{
 			ObjectMeta: metav1.ObjectMeta{Name: "alpha-pg"},
-			Spec:       kube.KusoAddonSpec{Project: "alpha", Kind: "postgres"},
+			Spec:       kube.KusoAddonSpec{Project: "alpha", Kind: "postgres", Backup: addonBackup},
 		})
 		h.Kube.Clientset = cs
 		h.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -112,6 +113,12 @@ func TestRunBackup(t *testing.T) {
 	if rec := run(fake.NewSimpleClientset(), admin); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "no backup schedule") {
 		t.Fatalf("no cronjob: %d %s", rec.Code, rec.Body.String())
 	}
+	// Scheduled a moment ago: the operator hasn't rendered the CronJob yet.
+	addonBackup = &kube.KusoBackup{Schedule: "0 3 * * *"}
+	if rec := run(fake.NewSimpleClientset(), admin); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "being applied") {
+		t.Fatalf("schedule set, cronjob not yet rendered: %d %s", rec.Code, rec.Body.String())
+	}
+	addonBackup = nil
 	if rec := run(fake.NewSimpleClientset(backupCronJob()), nil); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("anonymous: %d", rec.Code)
 	}

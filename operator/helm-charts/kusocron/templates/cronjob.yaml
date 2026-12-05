@@ -272,11 +272,13 @@ spec:
                   tries=0
                   while :; do
                     rc=0
-                    curl -fsS -o /dev/null -w "status=%{http_code} time=%{time_total}s\n" "$PROBE_URL" || rc=$?
+                    out=$(curl -fsS -o /dev/null -w "status=%{http_code} time=%{time_total}s\n" "$PROBE_URL" 2>&1) || rc=$?
                     if [ "$rc" != 6 ] && [ "$rc" != 7 ] || [ "$tries" -ge 30 ]; then break; fi
                     tries=$((tries + 1))
+                    echo "==> not reachable yet (curl exit $rc), retrying $tries/30"
                     sleep 1
                   done
+                  [ -n "$out" ] && echo "$out"
                   [ "$rc" = 0 ] && echo "==> ok"
                   exit "$rc"
               {{- else }}

@@ -86,7 +86,14 @@ const (
 	// KindProjectNotInstalled: the operator never created the project's
 	// helm release.
 	KindProjectNotInstalled Kind = "project_not_installed"
+	// KindDeletionStuck: a deleted CR still held by a finalizer past
+	// deletionStuckAfter. Its pods may keep running and its host hangs.
+	KindDeletionStuck Kind = "deletion_stuck"
 )
+
+// deletionStuckAfter is how long a deletion may wait on finalizers before
+// it is reported.
+const deletionStuckAfter = 10 * time.Minute
 
 // Action is the machine-readable remediation the auto-remediator knows
 // how to perform. The empty string means "no automated action — human
@@ -187,7 +194,9 @@ func (s *Scanner) Scan(ctx context.Context, namespace string) (*Report, error) {
 				namespaces = append(namespaces, pns)
 			}
 			rep.Scanned++
-			if iss, ok := ClassifyProject(&projects[i]); ok {
+			if iss, ok := ClassifyStuckDeletion("project", projects[i].Name, &projects[i].ObjectMeta, time.Now()); ok {
+				rep.Issues = append(rep.Issues, iss)
+			} else if iss, ok := ClassifyProject(&projects[i]); ok {
 				rep.Issues = append(rep.Issues, iss)
 			} else if iss, ok := ClassifyProjectInstall(&projects[i], time.Now()); ok {
 				rep.Issues = append(rep.Issues, iss)
@@ -244,7 +253,9 @@ func (s *Scanner) Scan(ctx context.Context, namespace string) (*Report, error) {
 					rep.Issues = append(rep.Issues, iss)
 				}
 			}
-			if iss, ok := ClassifyAddon(&addons[i]); ok {
+			if iss, ok := ClassifyStuckDeletion("addon", addons[i].Labels["kuso.sislelabs.com/project"], &addons[i].ObjectMeta, now); ok {
+				rep.Issues = append(rep.Issues, iss)
+			} else if iss, ok := ClassifyAddon(&addons[i]); ok {
 				rep.Issues = append(rep.Issues, iss)
 			} else if iss, ok := backupCheck(ctx, &addons[i]); ok {
 				rep.Issues = append(rep.Issues, iss)
@@ -295,7 +306,9 @@ func (s *Scanner) Scan(ctx context.Context, namespace string) (*Report, error) {
 			if untouched(envs[i].ObjectMeta, envs[i].Status, now) {
 				stalled = append(stalled, ns+"/"+envs[i].Name)
 			}
-			if iss, ok := ClassifyEnv(&envs[i]); ok {
+			if iss, ok := ClassifyStuckDeletion("environment", envs[i].Spec.Project, &envs[i].ObjectMeta, now); ok {
+				rep.Issues = append(rep.Issues, iss)
+			} else if iss, ok := ClassifyEnv(&envs[i]); ok {
 				rep.Issues = append(rep.Issues, iss)
 			} else if iss, ok := s.workloadMissing(ctx, &envs[i]); ok {
 				rep.Issues = append(rep.Issues, iss)
@@ -600,6 +613,26 @@ func ClassifyEnv(e *kube.KusoEnvironment) (Issue, bool) {
 		}, true
 	}
 	return Issue{}, false
+}
+
+// ClassifyStuckDeletion flags a CR deleted more than deletionStuckAfter ago
+// that finalizers still hold. Surface-only: removing another controller's
+// finalizer skips whatever cleanup it guards.
+func ClassifyStuckDeletion(typ, project string, m *metav1.ObjectMeta, now time.Time) (Issue, bool) {
+	if m.DeletionTimestamp == nil || len(m.Finalizers) == 0 || now.Sub(m.DeletionTimestamp.Time) < deletionStuckAfter {
+		return Issue{}, false
+	}
+	return Issue{
+		Resource:  m.Name,
+		Namespace: m.Namespace,
+		Project:   project,
+		Type:      typ,
+		Kind:      KindDeletionStuck,
+		Severity:  SeverityWarning,
+		Summary: fmt.Sprintf("Deleted %s ago but still held by finalizer %s, so it is not gone.",
+			now.Sub(m.DeletionTimestamp.Time).Truncate(time.Minute), strings.Join(m.Finalizers, ", ")),
+		Fix: "Find the controller that owns the finalizer and let it finish (its logs say why it can't). Removing the finalizer by hand skips that cleanup.",
+	}, true
 }
 
 // ClassifyProject inspects one project CR for a failed release. The
