@@ -109,6 +109,17 @@ func TestEditorSecretFlows(t *testing.T) {
 			{"editor", "PUT", "services/web/env-vars/POSTGRES_HOST", `{"secretRef":{"name":"alpha-shared","key":"MYHOST"}}`, true},
 			{"editor", "PUT", "services/web/envs/qa/env-vars/PGHOST", `{"secretRef":{"name":"alpha-shared","key":"MYHOST"}}`, true},
 		}},
+		// S9h-2: a shared Secret holds production's values.
+		{"shared secret into another environment", nil, []step{
+			{"editor", "PUT", "services/web/envs/qa/env-vars/STOLEN", `{"secretRef":{"name":"alpha-shared","key":"SHARED"}}`, true},
+			{"editor", "PUT", "services/web/envs/qa/env-vars/STOLEN", `{"secretRef":{"name":"kuso-instance-shared","key":"SHARED"}}`, true},
+			{"padmin", "PUT", "services/web/envs/qa/env-vars/STOLEN", `{"secretRef":{"name":"alpha-shared","key":"SHARED"}}`, false},
+			{"editor", "PUT", "services/web/envs/qa/env-vars/OWN", `{"value":"x"}`, false},
+			{"editor", "POST", "env-groups", `{"name":"uat"}`, false},
+			{"editor", "PUT", "services/web-uat/env-vars/STOLEN", `{"secretRef":{"name":"alpha-shared","key":"SHARED"}}`, true},
+			{"editor", "PUT", "services/web-uat/shared-env-keys", `{"keys":["SHARED"]}`, true},
+			{"editor", "PUT", "services/web-uat/env-vars/OWN", `{"value":"x"}`, false},
+		}},
 		{"base URL from a public host", nil, []step{
 			{"editor", "POST", "services/web/domains", `{"host":"evil.example.com"}`, false},
 			{"editor", "PUT", "services/web/env-vars/OPENAI_BASE_URL", `{"value":"${{ web.PUBLIC_URL }}"}`, true},

@@ -1104,8 +1104,9 @@ func (s *Service) createEnvGroup(outer context.Context, project string, req Crea
 				// "mount every project addon and inherit every shared key" —
 				// re-opening exactly the DATABASE_URL-into-a-public-frontend
 				// leak these fields exist to close. Copy them so a clone
-				// inherits the source service's subscriptions verbatim.
-				SharedEnvKeys:    item.svc.Spec.SharedEnvKeys,
+				// inherits the source service's subscriptions verbatim, except
+				// shared keys an editor's copy doesn't inherit (sharedKeys).
+				SharedEnvKeys:    sharedKeys,
 				SubscribedAddons: item.svc.Spec.SubscribedAddons,
 				// PendingImage is deliberately NOT set here. The other two
 				// literals derive it (withholding a runtime=image service's

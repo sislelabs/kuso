@@ -404,7 +404,36 @@ func (s *state) service(before, after *kube.KusoService) ([]string, error) {
 	if img := aw.Code[projects.ExecFieldImage]; img != "" && img != bw.Code[projects.ExecFieldImage] && (s.runsElsewhere(after.Name, img) || after.Spec.Image != nil && s.servedBefore(after.Name, from, *after.Spec.Image)) {
 		bw.Code[projects.ExecFieldImage] = img
 	}
-	return Violations(s.change(bw, aw)), nil
+	fields := Violations(s.change(bw, aw))
+	if !productionLabel(after.Labels[kube.LabelEnv]) {
+		fields = append(fields, s.freshSharedReads(bw, aw, nil)...)
+	}
+	return fields, nil
+}
+
+// freshSharedReads labels each variable a workload outside production
+// starts reading from a shared Secret (kube.SharedSecretNames), which holds
+// production's values. granted is what the workload's service gives it.
+// Values kuso kept and brings back are no new read.
+func (s *state) freshSharedReads(before, after Workload, granted func(Layer) bool) []string {
+	if kube.StoredValues(s.ctx) {
+		return nil
+	}
+	had := map[Layer]bool{}
+	for _, l := range before.Layers {
+		had[l] = true
+	}
+	var out []string
+	for _, l := range after.Layers {
+		if had[l] || !slices.Contains(kube.SharedSecretNames(s.project), l.Secret) || granted != nil && granted(l) {
+			continue
+		}
+		f := projects.ExecEnvField(l.Name) + " (it reads " + l.Secret + ", whose values are production's)"
+		if !slices.Contains(out, f) {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // runsElsewhere: an environment of the service other than production, or of
@@ -511,6 +540,17 @@ func (s *state) environment(before, after *kube.KusoEnvironment) ([]string, erro
 		}
 	}
 	fields := Violations(s.change(bw, aw))
+	if !productionLabel(after.Labels[kube.LabelEnv]) {
+		fields = append(fields, s.freshSharedReads(bw, aw, func(l Layer) bool {
+			if svc == nil {
+				return false
+			}
+			if l.Mount {
+				return svc.Spec.SharedEnvKeys == nil
+			}
+			return l.Name == l.Key && slices.Contains(svc.Spec.SharedEnvKeys, l.Key)
+		})...)
+	}
 	if img := after.Spec.Image; img != nil && img.Repository != "" && !s.runs(before, svc, img.Repository) {
 		fields = append(fields, projects.ExecFieldImage)
 	}
