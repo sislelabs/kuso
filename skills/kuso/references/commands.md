@@ -854,7 +854,7 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 
 ### rollout
 
-- `kuso rollout`: Wait for a deploy to be serving
+- `kuso rollout [project] [service]`: Wait for a deploy to be serving (same as rollout wait)
 - `kuso rollout revert <project> <service>`: Take a failing rollout back to the config that is still serving
 - `kuso rollout wait <project> [service]`: Block until the last change is serving, or say why it isn't
 
