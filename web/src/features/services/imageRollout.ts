@@ -21,6 +21,8 @@ export interface RolloutState {
   detail?: string;
   ready: number;
   total: number;
+  // No node has the CPU or memory the pod asks for: a smaller size fits.
+  tooBig?: boolean;
 }
 
 const PULL_FAILED = new Set(["ImagePullBackOff", "ErrImagePull", "InvalidImageName", "ErrImageNeverPull", "RegistryUnavailable"]);
@@ -97,6 +99,7 @@ export function imageRolloutState(
       detail: unscheduled.summary || unscheduled.message,
       ready,
       total,
+      tooBig: /insufficient (cpu|memory)|enough free (cpu|memory)/i.test(`${unscheduled.summary ?? ""} ${unscheduled.message ?? ""}`),
     };
   }
   // Init containers run (waiting for addons, preparing volumes) after the

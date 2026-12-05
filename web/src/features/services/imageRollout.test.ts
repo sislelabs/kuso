@@ -40,6 +40,12 @@ describe("imageRolloutState", () => {
     const st = imageRolloutState("stuck", [pod({ phase: "Pending", reason: "Unschedulable", message: "0/3 nodes are available", summary: "No node has enough memory" })]);
     expect(st).toMatchObject({ status: "failed", detail: "No node has enough memory" });
   });
+  it("offers a smaller size only when no node has the CPU or memory", () => {
+    const tooBig = pod({ phase: "Pending", reason: "Unschedulable", message: "0/3 nodes are available: 3 Insufficient memory." });
+    expect(imageRolloutState("stuck", [tooBig])?.tooBig).toBe(true);
+    const tainted = pod({ phase: "Pending", reason: "Unschedulable", message: "0/1 nodes are available: 1 node(s) had untolerated taint" });
+    expect(imageRolloutState("stuck", [tainted])?.tooBig).toBe(false);
+  });
 });
 
 describe("a container that runs but doesn't answer", () => {
