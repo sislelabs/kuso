@@ -1424,7 +1424,7 @@ func (h *ProjectsHandler) AddService(w http.ResponseWriter, r *http.Request) {
 				Pipeline: project,
 				App:      short,
 				Resource: "kusoservice",
-				Message:  fmt.Sprintf("created service %q in project %q (runtime %s)", short, project, out.Spec.Runtime),
+				Message:  fmt.Sprintf("created service %q in project %q", short, project),
 			})
 		}
 	}
