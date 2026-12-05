@@ -2,6 +2,7 @@ package kusoCli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -218,6 +219,13 @@ func planUndo(revs []revisionRow) (*undoPlan, error) {
 			return &undoPlan{change: change, target: &r}, nil
 		}
 	}
+	if slices.Contains(keys, "image") {
+		e := &noEarlierImageError{keys: keys}
+		if idx > 0 {
+			e.newer = sorted[0]
+		}
+		return nil, e
+	}
 	patch := &kusoApi.PatchServiceRequest{}
 	var labels []string
 	for _, k := range keys {
@@ -229,6 +237,29 @@ func planUndo(revs []revisionRow) (*undoPlan, error) {
 		labels = append(labels, d.label)
 	}
 	return &undoPlan{change: change, defaultPatch: patch, defaultLabel: strings.Join(labels, " and ")}, nil
+}
+
+// noEarlierImageError: the newest config change set the image (often the
+// service's creation) and nothing older says which image came before.
+// Deploys and promotes are not config changes, so undo passes them by.
+type noEarlierImageError struct {
+	keys  []string
+	newer revisionRow
+}
+
+func (e *noEarlierImageError) Error() string { return e.with("<project>", "<service>") }
+
+func (e *noEarlierImageError) with(project, service string) string {
+	msg := ""
+	if e.newer.ID != "" {
+		what := e.newer.Summary
+		if what == "" {
+			what = "a deploy"
+		}
+		msg = fmt.Sprintf("undo takes back config changes, and the newest change (%s, %s ago) is a deploy, not one. ", what, relativeAge(e.newer.CreatedAt))
+	}
+	return msg + fmt.Sprintf("The newest config change (%s) has no earlier image to go back to. Deploy the image you want back with: kuso deploy image %s %s --tag <earlier tag> (the service's Releases tab lists the tags it ran)",
+		changeWords(e.keys), project, service)
 }
 
 // planEnvUndo is planUndo for one environment: only its own variable
@@ -346,6 +377,9 @@ on any other environment, its newest variable change.
 			plan, err = planEnvUndo(envRevs, env)
 		default:
 			plan, err = planUndo(svcRevs)
+		}
+		if ie := (*noEarlierImageError)(nil); errors.As(err, &ie) {
+			return errors.New(ie.with(project, displayService(service)))
 		}
 		if err != nil {
 			return err
