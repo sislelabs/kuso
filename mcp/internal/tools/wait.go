@@ -28,6 +28,7 @@ type waitArgs struct {
 	Run            string `json:"run,omitempty" jsonschema:"wait for this one-shot run instead"`
 	Domain         string `json:"domain,omitempty" jsonschema:"a hostname of service: wait for its certificate"`
 	Addon          string `json:"addon,omitempty" jsonschema:"wait until this addon is up"`
+	Job            string `json:"job,omitempty" jsonschema:"with addon: a manage_backup job"`
 	TimeoutSeconds int    `json:"timeoutSeconds,omitempty" jsonschema:"default 45, max 50"`
 	SkipCheck      bool   `json:"skipCheck,omitempty" jsonschema:"skip the deploy check"`
 }
@@ -46,10 +47,10 @@ var (
 func registerWait(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "Wait for deploy, build or run", effect: reads}, &mcp.Tool{
 		Name:        "wait",
-		Description: "Block until the last change serves and passed its ~2 min deploy check (build: built, serving, checked; run: ended; domain: has a certificate; addon: up). Read-only. Answers HEALTHY, SERVING NOT VERIFIED, REGRESSED (evidence, way back), FAILED (why) or STILL WAITING: call again. Use after any change.",
+		Description: "Block until the last change serves and passed its ~2 min deploy check (build: built, serving, checked; run or job: ended; domain: has a certificate; addon: up). Read-only. Answers HEALTHY, SERVING NOT VERIFIED, REGRESSED (evidence, way back), FAILED (why) or STILL WAITING: call again. Use after any change.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args waitArgs) (*mcp.CallToolResult, struct{}, error) {
-		if args.Project == "" || args.Service == "" && args.Run == "" && args.Addon == "" || args.Domain != "" && args.Service == "" {
-			return nil, struct{}{}, errors.New("project and service (or run, or addon) are required; domain needs service")
+		if args.Project == "" || args.Service == "" && args.Run == "" && args.Addon == "" || args.Domain != "" && args.Service == "" || args.Job != "" && args.Addon == "" {
+			return nil, struct{}{}, errors.New("project and service (or run, or addon) are required; domain needs service, job needs addon")
 		}
 		if args.Commit != "" {
 			if args.Build != "" || args.Service == "" {
@@ -94,6 +95,8 @@ func (w *waiter) run(ctx context.Context) (string, error) {
 		return w.poll(ctx, w.runStep)
 	case w.args.Domain != "":
 		return w.poll(ctx, w.domainStep)
+	case w.args.Job != "":
+		return w.poll(ctx, w.jobStep)
 	case w.args.Addon != "":
 		ok := 0
 		return w.poll(ctx, func(ctx context.Context) (string, bool, error) {
@@ -467,6 +470,26 @@ func (w *waiter) domainStep(ctx context.Context) (string, bool, error) {
 		return "", false, nil
 	}
 	w.last = host + " is not served by " + w.args.Service + " [" + env + "] yet"
+	return "", false, nil
+}
+
+// jobStep reads a backup or restore job of the addon once.
+func (w *waiter) jobStep(ctx context.Context) (string, bool, error) {
+	var run jobRun
+	if err := w.client.GetJSON(ctx, apiPath("api", "projects", w.args.Project, "addons", w.args.Addon, "backups", "jobs", w.args.Job), &run); err != nil {
+		return "", false, fmt.Errorf("backup job: %w", err)
+	}
+	w.last = "job " + w.args.Job + " is " + fallback(run.Phase, "unknown")
+	switch run.Phase {
+	case "Succeeded":
+		return "SUCCEEDED: job " + w.args.Job, true, nil
+	case "Failed":
+		text := "FAILED: job " + w.args.Job + " failed"
+		if run.Message != "" {
+			text += "; reason (from the job's log):\n" + wrapUntrusted(clip(run.Message, 4000))
+		}
+		return text, true, nil
+	}
 	return "", false, nil
 }
 
