@@ -58,7 +58,7 @@ Details are in `references/`, next to this file. Open the one that matches and s
 6. **A change is done when it serves.** Wait with the CLI, never a poll loop: after `git push`, `kuso build wait <p> <s> --commit $(git rev-parse HEAD)`; else `build trigger --follow`, `build wait`, `rollout wait` (after anything else; or `--wait` on the command), `run --follow`, `cron run --wait`. Non-zero means it failed, with the reason. Once a change serves, these also wait out the 2-minute deploy check, so a fresh service takes 2–4 minutes: give the call that long, or pass `--no-verify` to return as soon as it serves.
 7. **Destructive commands need `--yes` when there is no terminal.** They refuse with exit 1 and say so; nothing runs half way.
 8. **Script with `-o json`.** Errors are one object on stderr (`{"ok": false, "error", "code", "status"}`). Never scrape ids out of prose.
-9. **Your changes are an undoable session.** Run by Claude Code, Cursor or Codex, the CLI labels each change with this conversation (`claude-code:<conversation>`), so `kuso session list` shows them and `kuso session undo` takes back their setting and variable changes. What the session created (project, services, addons, crons, environments) stays: undo prints the delete command for each, so run those to clean up. Set `KUSO_SESSION=<agent>:<task>` to name it yourself.
+9. **Your changes are an undoable session.** Run by Claude Code, Cursor or Codex, the CLI labels each change with this conversation (`claude-code:<conversation>`), so `kuso session list` shows them and `kuso session undo` takes back their setting and variable changes. What it created stays: undo prints the delete command for each. Set `KUSO_SESSION=<agent>:<task>` to name it yourself.
 10. A command that prints success and did something else is a kuso bug. Report it; don't work around it with `kubectl`.
 
 ## Argument shapes that differ
@@ -75,6 +75,7 @@ Details are in `references/`, next to this file. Open the one that matches and s
 | `cron run`, `cron runs`, `cron logs` | `<p> <name>` for a project cron, `<p> <service> <name>` for a service cron |
 | `logs search` | the text is `--q "…"` (or `-q`), not positional; at least 3 characters; repeat it for lines with any of up to 10 texts |
 | `environment delete` | the full name from `kuso environment list` (`<project>-<service>-<env>`) |
+| `revision list` | `<p> service <name>` (kind first) |
 
 `accepts N arg(s), received M` means the shape is wrong.
 
@@ -99,7 +100,7 @@ kuso env set <p> <s> KEY=val [--env staging]
 kuso secret set <p> <s> KEY -                   # value on stdin
 kuso build trigger <p> <s> [--env staging] --follow   # until it serves, or why not
 kuso build rollback <p> <s> --previous --yes    # undo a bad deploy
-kuso revision undo <p> <s> --dry-run            # undo a bad config change
+kuso revision undo <p> <s> --dry-run            # undo the newest config change; again re-applies it
 kuso service restart <p> <s>
 kuso run <p> <s> [--env staging] --follow -- <cmd>
 kuso cron run <p> <s> <name> --wait
