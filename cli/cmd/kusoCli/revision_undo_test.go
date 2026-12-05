@@ -2,6 +2,7 @@ package kusoCli
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -53,6 +54,26 @@ func TestPlanUndoRefusesFieldWithoutDefault(t *testing.T) {
 	_, err := planUndo([]revisionRow{rev("p", "2026-11-09T10:00:00Z", `{"patch":{"port":3000}}`)})
 	if err == nil || !strings.Contains(err.Error(), "no default") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+// r9i L4: right after a promote, undo found the service's creation (which
+// set the image) and said only "has no earlier value". It must say the
+// promote is a deploy and give the command that puts an image back.
+func TestPlanUndoAfterPromoteNamesTheImageWayBack(t *testing.T) {
+	_, err := planUndo([]revisionRow{
+		{ID: "promo", Summary: "promoted v1.10.4 from staging", CreatedAt: "2026-11-09T10:05:00Z", Snapshot: json.RawMessage(`{"informational":true,"patch":{"image":{"tag":"v1.10.4"}}}`)},
+		rev("create", "2026-11-09T10:00:00Z", `{"patch":{"image":{"tag":"v1.11.0"},"port":80}}`),
+	})
+	var ie *noEarlierImageError
+	if !errors.As(err, &ie) {
+		t.Fatalf("got %v", err)
+	}
+	msg := ie.with("shop", "web")
+	for _, want := range []string{"promoted v1.10.4 from staging", "is a deploy", "kuso deploy image shop web --tag <earlier tag>"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("message lacks %q:\n%s", want, msg)
+		}
 	}
 }
 
