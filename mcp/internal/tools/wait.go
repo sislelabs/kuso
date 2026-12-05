@@ -22,7 +22,7 @@ import (
 type waitArgs struct {
 	Project        string `json:"project"`
 	Service        string `json:"service,omitempty" jsonschema:"service short name; not needed with run"`
-	Env            string `json:"env,omitempty" jsonschema:"environment; empty = production (with build or commit: every env the build deploys to)"`
+	Env            string `json:"env,omitempty" jsonschema:"environment; empty = production (with build/commit: every env it deploys to)"`
 	Build          string `json:"build,omitempty" jsonschema:"wait for this build first, then for its pods"`
 	Commit         string `json:"commit,omitempty" jsonschema:"git sha (7+ hex) just pushed: wait for its build, then as build"`
 	Run            string `json:"run,omitempty" jsonschema:"wait for this one-shot run instead"`
