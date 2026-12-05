@@ -212,8 +212,13 @@ func main() {
 		// close.
 		BaseContext: func(_ net.Listener) context.Context { return sigCtx },
 	}
+	ln, err := net.Listen("tcp", *addr)
+	if err != nil {
+		logger.Error("http server: listen", "addr", *addr, "err", err)
+		os.Exit(1)
+	}
 	go func() {
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("http server failed", "err", err)
 			stop()
 		}
