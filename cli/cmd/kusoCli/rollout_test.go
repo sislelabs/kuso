@@ -125,6 +125,25 @@ func TestWaitRolloutAsleepIsNotVerified(t *testing.T) {
 	}
 }
 
+// r9i L3: root help says --env works on any command; bare rollout is
+// rollout wait and takes its flags.
+func TestBareRolloutTakesWaitFlags(t *testing.T) {
+	cmd, rest, err := rootCmd.Find([]string{"rollout", "shop", "web", "--env", "staging"})
+	if err != nil || cmd.Name() != "rollout" || cmd.RunE == nil {
+		t.Fatalf("find = %v %v", cmd, err)
+	}
+	defer resetCmdFlags(cmd)
+	if err := cmd.ParseFlags(rest); err != nil {
+		t.Fatalf("rollout shop web --env staging: %v", err)
+	}
+	if got := cmd.Flags().Lookup("env").Value.String(); got != "staging" {
+		t.Fatalf("--env = %q", got)
+	}
+	if err := cmd.Args(cmd, cmd.Flags().Args()); err != nil {
+		t.Fatalf("args: %v", err)
+	}
+}
+
 func TestWaitRolloutUnknownEnv(t *testing.T) {
 	fakeClock(t)
 	scriptedServer(t, []scriptedResp{{200, envsJSON(t, `{"state":"running"}`)}})
