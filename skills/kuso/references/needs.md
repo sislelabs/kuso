@@ -23,7 +23,7 @@ What it reports:
 | `crashing` | a service or addon has no pod that runs | `rollback`, `revert-config`, `restart` |
 | `rollout-failing` | the new version can't start; the old one still serves | `rollback`, then read `kuso service crash` |
 | `server-errors` | most requests to a service get a server error (5xx) | `kuso logs`, `kuso service errors` |
-| `build-failing` / `cve-blocked` | the newest build failed or was held for a critical CVE | `kuso build why`, `kuso vulns show` |
+| `build-failing` / `cve-blocked` | the newest build failed or was held for a critical CVE, or a deployed image waits behind a release hook that failed | `kuso build why`, `kuso vulns show` |
 | `backup-failing` / `backup-missing` | backups fail, or a database has none | `rerun-backup`, `kuso addon-backup schedule` |
 | `cert-failing` | a certificate failed or expires soon | check DNS, then `reissue-cert` |
 | `disk-filling` / `memory-filling` | full within 30 days at the last week's growth (or 85%+ now) | `grow-disk`, a bigger size |
@@ -31,6 +31,7 @@ What it reports:
 | `update`, `drift` | kuso update available; platform pieces on an older setup | `kuso upgrade`; drift needs ssh |
 | `token-expiring`, `sandbox-expiring` | your token or a sandbox ends soon | new token, `kuso sandbox extend` |
 | `change-request` | someone asked for a change you may approve | `kuso request list --project <p> --status pending` |
+| `cron-failing` | a cron's last 3 runs all failed | `kuso cron runs <p> [service] <name>` |
 
 Items close themselves once the condition clears. Admins also see kuso's own
 items (no project). A note "could not check …" means a source was down and
