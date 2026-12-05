@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -209,7 +210,10 @@ func withoutReplicas(spec any) any {
 }
 
 // checkDaemonSet compares pods, since kuso-server may not read DaemonSets.
-// There is no merge base, so sizing and placement are not compared.
+// There is no merge base, so placement and limits (install.sh sizes
+// buildkitd's memory limit per box) are not compared. Requests are, as an
+// edit: an older manifest's requests and an operator's look the same here,
+// and either way they hold node capacity the release no longer asks for.
 func checkDaemonSet(ctx context.Context, kc *kube.Client, ns string, m manifest, it Item) (Item, bool) {
 	sel, _, _ := unstructured.NestedStringMap(m.obj.Object, "spec", "selector", "matchLabels")
 	tpl, _, _ := unstructured.NestedMap(m.obj.Object, "spec", "template", "spec")
@@ -237,7 +241,21 @@ func checkDaemonSet(ctx context.Context, kc *kube.Client, ns string, m manifest,
 		it.State = StateUnverified
 		return it, true
 	}
-	return withDiffs(it, diff(tpl, nil, live["spec"])), true
+	return withDiffs(it, append(diff(tpl, nil, live["spec"]), requestDiffs(tpl, live["spec"])...)), true
+}
+
+var requestPath = regexp.MustCompile(`^\.(initContainers|containers)\[[^\]]+\]\.resources\.requests\.`)
+
+func requestDiffs(shipped, live any) []fieldDiff {
+	l := flatten(live)
+	var out []fieldDiff
+	for p, sv := range flatten(shipped) {
+		if requestPath.MatchString(p) && !same(p, sv, l[p]) {
+			out = append(out, fieldDiff{path: p, edited: true})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].path < out[j].path })
+	return out
 }
 
 func withDiffs(it Item, diffs []fieldDiff) Item {

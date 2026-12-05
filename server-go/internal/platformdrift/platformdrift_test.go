@@ -337,6 +337,22 @@ func TestCheck_DaemonSetReadsPods(t *testing.T) {
 	if st, f := itemState(t, client(stale), "DaemonSet", "kuso-buildkitd"); st != StateOutdated {
 		t.Errorf("old image: %s %v", st, f)
 	}
+
+	// Requests are reported (no merge base says whose they are, so as an
+	// edit); the memory limit is sized per box by install.sh and is not.
+	oldSizing := current.DeepCopy()
+	oldSizing.Spec.Containers[0].Resources.Requests = corev1.ResourceList{
+		corev1.ResourceCPU: resource.MustParse("200m"), corev1.ResourceMemory: resource.MustParse("512Mi")}
+	oldSizing.Spec.Containers[0].Resources.Limits[corev1.ResourceMemory] = resource.MustParse("2Gi")
+	st, f := itemState(t, client(oldSizing), "DaemonSet", "kuso-buildkitd")
+	if st != StateEdited || len(f) != 2 || !strings.Contains(f[0], "resources.requests.cpu") || !strings.Contains(f[1], "resources.requests.memory") {
+		t.Errorf("pre-v0.50 requests: %s %v", st, f)
+	}
+	sameQty := current.DeepCopy()
+	sameQty.Spec.Containers[0].Resources.Requests[corev1.ResourceCPU] = resource.MustParse("0.05")
+	if st, f := itemState(t, client(sameQty), "DaemonSet", "kuso-buildkitd"); st != StateCurrent {
+		t.Errorf("0.05 CPU == 50m: %s %v", st, f)
+	}
 }
 
 func TestCheck_ClusterRoleMissingRules(t *testing.T) {
