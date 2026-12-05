@@ -3,13 +3,16 @@ package kusoCli
 import (
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
+	"time"
 
 	"github.com/gorilla/websocket"
 	"github.com/spf13/cobra"
@@ -169,9 +172,8 @@ func countServicePods(project, service, env string) int {
 }
 
 // streamLogs opens the same WebSocket the web UI uses and prints
-// each frame as it arrives. Exits cleanly on ^C; reconnects are
-// out of scope (CLI sessions are short by definition — if the
-// connection drops, the operator can re-run the command).
+// each frame as it arrives. Exits cleanly on ^C. It reconnects only
+// when kuso-server restarts; any other drop fails the command.
 func streamLogs(project, service, env string, tail int) error {
 	if api == nil {
 		return fmt.Errorf("not logged in; run 'kuso login' first")
@@ -205,21 +207,23 @@ func streamLogs(project, service, env string, tail int) error {
 	if u.Path, err = url.PathUnescape(u.RawPath); err != nil {
 		return fmt.Errorf("build ws url: %w", err)
 	}
-	q := u.Query()
-	q.Set("env", env)
-	q.Set("tail", fmt.Sprintf("%d", tail))
-	u.RawQuery = q.Encode()
-
 	// Server expects "kuso.bearer, <jwt>" as a comma-separated
 	// subprotocol list — the JWT slot needs to be the next entry
 	// after the literal kuso.bearer name. Browsers split the
 	// list themselves; here we hand it to gorilla as []string.
 	dialer := wsDialer([]string{"kuso.bearer", tok})
-	conn, _, err := dialer.Dial(u.String(), wsHeader())
+	dial := func(tail int) (*websocket.Conn, error) {
+		q := u.Query()
+		q.Set("env", env)
+		q.Set("tail", fmt.Sprintf("%d", tail))
+		u.RawQuery = q.Encode()
+		conn, _, err := dialer.Dial(u.String(), wsHeader())
+		return conn, err
+	}
+	conn, err := dial(tail)
 	if err != nil {
 		return fmt.Errorf("ws connect: %w", err)
 	}
-	defer conn.Close()
 
 	// ^C unwinds cleanly. Without this the CLI hangs on the
 	// blocking ReadJSON loop and the user has to send SIGKILL.
@@ -231,13 +235,87 @@ func streamLogs(project, service, env string, tail int) error {
 	// output to detect failure.
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sigCh)
 	signaled := make(chan struct{})
+	var mu sync.Mutex
+	current := conn
+	defer func() { mu.Lock(); _ = current.Close(); mu.Unlock() }()
 	go func() {
 		<-sigCh
 		close(signaled)
-		_ = conn.Close()
+		mu.Lock()
+		_ = current.Close()
+		mu.Unlock()
 	}()
 
+	// A kuso-server restart ends the stream with "going away"; with more
+	// than one replica, or once it is back, a new stream picks up. It
+	// replays the pod's newest line, which was printed already.
+	last := map[string]string{}
+	replayed := map[string]bool{}
+	restarts := 0
+	for {
+		framed, err := readLogStream(conn, signaled, last, replayed)
+		if !errors.Is(err, errServerRestarting) {
+			return err
+		}
+		if framed {
+			restarts = 0
+		}
+		if restarts++; restarts > logsMaxRestarts {
+			return fmt.Errorf("log stream ended: kuso-server is restarting; run the command again")
+		}
+		fmt.Fprintln(os.Stderr, "==> kuso-server is restarting; reconnecting (lines logged meanwhile may be missing: kuso logs shows them)")
+		next, err := redialLogs(func() (*websocket.Conn, error) { return dial(1) }, signaled)
+		if err != nil {
+			return err
+		}
+		if next == nil {
+			return nil
+		}
+		mu.Lock()
+		_ = current.Close()
+		conn, current = next, next
+		mu.Unlock()
+		for pod := range last {
+			replayed[pod] = true
+		}
+	}
+}
+
+var errServerRestarting = errors.New("kuso-server is restarting")
+
+// logsMaxRestarts bounds reconnects that brought no log line in between,
+// and logsRedialFor how long one reconnect keeps trying.
+var (
+	logsMaxRestarts = 3
+	logsRedialFor   = time.Minute
+	logsRedialEvery = 2 * time.Second
+)
+
+// redialLogs retries dial for up to logsRedialFor; nil, nil means ^C.
+func redialLogs(dial func() (*websocket.Conn, error), signaled <-chan struct{}) (*websocket.Conn, error) {
+	deadline := time.Now().Add(logsRedialFor)
+	for {
+		conn, err := dial()
+		if err == nil {
+			return conn, nil
+		}
+		if !time.Now().Before(deadline) {
+			return nil, fmt.Errorf("log stream ended: kuso-server did not come back within %s: %w", logsRedialFor, err)
+		}
+		select {
+		case <-signaled:
+			return nil, nil
+		case <-time.After(logsRedialEvery):
+		}
+	}
+}
+
+// readLogStream prints conn's frames until it ends. last is each pod's
+// newest printed line; a pod in replayed skips its first line when it is
+// that one again. framed reports whether a log line arrived.
+func readLogStream(conn *websocket.Conn, signaled <-chan struct{}, last map[string]string, replayed map[string]bool) (framed bool, err error) {
 	// The server reports a missing env/service or a broken stream as an
 	// "error" frame followed by a Normal close, so a clean close after
 	// one must still fail the command.
@@ -254,21 +332,28 @@ func streamLogs(project, service, env string, tail int) error {
 		if err := conn.ReadJSON(&f); err != nil {
 			select {
 			case <-signaled:
-				return nil
+				return framed, nil
 			default:
 			}
 			if websocket.IsCloseError(err, websocket.CloseNormalClosure) {
-				return streamErr
+				return framed, streamErr
 			}
 			if websocket.IsCloseError(err, websocket.CloseGoingAway) {
-				return fmt.Errorf("log stream ended: kuso-server is restarting; run the command again")
+				return framed, errServerRestarting
 			}
 			// Surface every other failure as a non-zero exit so CI
 			// scripts can detect a broken stream.
-			return fmt.Errorf("ws read: %w", err)
+			return framed, fmt.Errorf("ws read: %w", err)
 		}
 		switch f.Type {
 		case "log":
+			if replayed[f.Pod] {
+				delete(replayed, f.Pod)
+				if last[f.Pod] == f.Line {
+					continue
+				}
+			}
+			last[f.Pod], framed = f.Line, true
 			if logsOutput == "json" {
 				b, _ := json.Marshal(logLine{Pod: f.Pod, Line: f.Line})
 				fmt.Println(string(b))
