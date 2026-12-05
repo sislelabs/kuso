@@ -38,10 +38,11 @@ undo removes it (added in the session) or puts its earlier value back.`,
 }
 
 var (
-	sessionListMine bool
-	sessionUndoYes  bool
-	sessionUndoDry  bool
-	sessionAnyone   bool
+	sessionListMine  bool
+	sessionListLimit int
+	sessionUndoYes   bool
+	sessionUndoDry   bool
+	sessionAnyone    bool
 )
 
 type sessionRow struct {
@@ -112,13 +113,17 @@ var sessionListCmd = &cobra.Command{
 	Aliases: []string{"ls"},
 	Short:   "List agent sessions, newest first",
 	Example: `  kuso session list
-  kuso session list --mine -o json`,
+  kuso session list --mine -o json
+  kuso session list --limit 100`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
-		resp, err := api.ListSessions(sessionListMine)
+		if sessionListLimit < 1 || sessionListLimit > 500 {
+			return fmt.Errorf("--limit must be 1-500 (got %d)", sessionListLimit)
+		}
+		resp, err := api.ListSessions(sessionListMine, sessionListLimit)
 		if err := checkRespErr(resp, err); err != nil {
 			return err
 		}
@@ -312,6 +317,7 @@ func init() {
 	sessionCmd.AddCommand(sessionListCmd, sessionShowCmd, sessionUndoCmd)
 	sessionCmd.PersistentFlags().StringVarP(&outputFormat, "output", "o", "table", "output format [table, json]")
 	sessionListCmd.Flags().BoolVar(&sessionListMine, "mine", false, "only your own sessions (an admin sees everyone's by default)")
+	sessionListCmd.Flags().IntVar(&sessionListLimit, "limit", 20, "how many sessions to list, newest first (max 500)")
 	sessionUndoCmd.Flags().BoolVarP(&sessionUndoYes, "yes", "y", false, "skip the confirmation prompt")
 	sessionUndoCmd.Flags().BoolVar(&sessionUndoDry, "dry-run", false, "show what would be undone and change nothing")
 	for _, c := range []*cobra.Command{sessionShowCmd, sessionUndoCmd} {
