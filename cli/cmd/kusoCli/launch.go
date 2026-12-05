@@ -82,7 +82,7 @@ github.com repos), and no kuso.yml is written.`,
 		}
 		jsonMode := outputFormat == "json"
 		if !jsonMode {
-			printLaunchPlan(plan)
+			printLaunchPlan(plan, dir == "")
 		}
 		if !launchYes {
 			if !stdinIsTTYFn() {
@@ -259,7 +259,9 @@ func productionURL(project, service string) string {
 	return ""
 }
 
-func printLaunchPlan(p apiv1.LaunchPlan) {
+// byURL: the server planned from the repo's files, not its source, so it
+// never looked for a health route.
+func printLaunchPlan(p apiv1.LaunchPlan, byURL bool) {
 	s := p.Service
 	fmt.Printf("Plan for %s\n\n", p.RepoURL)
 	fmt.Printf("  project  %s\n", p.Project)
@@ -268,9 +270,12 @@ func printLaunchPlan(p apiv1.LaunchPlan) {
 		what = s.Framework + ", " + s.Runtime
 	}
 	fmt.Printf("  service  %s: %s, port %d\n", s.Name, what, s.Port)
-	if s.HealthPath != "" {
+	switch {
+	case s.HealthPath != "":
 		fmt.Printf("  health   GET %s\n", s.HealthPath)
-	} else {
+	case byURL:
+		fmt.Println("  health   not checked (launch by URL); the port answering stands in")
+	default:
 		fmt.Println("  health   the port answering (no health route found)")
 	}
 	if len(s.Release) > 0 {
