@@ -50,11 +50,15 @@ The script fetched by `GET /bootstrap?token=<jti>` runs in this order:
    the node can't pull build images (see Troubleshooting). Both files
    are idempotent and survive reboot.
 6. Tunes `fs.inotify` sysctls (persisted to `/etc/sysctl.d`).
-7. Downloads the k3s installer of a pinned release, checks its sha256, and
+7. Writes `/var/lib/rancher/k3s/agent/etc/kubelet.conf.d/50-kuso-system-reserved.conf`
+   unless it exists: `systemReserved.memory` of 384 MiB + 1/32 of RAM,
+   512 to 768 MiB, so pods aren't scheduled into the memory k3s and
+   containerd use. The SSH join does the same.
+8. Downloads the k3s installer of a pinned release, checks its sha256, and
    runs it with `K3S_URL=… K3S_TOKEN=… INSTALL_K3S_VERSION=… INSTALL_K3S_EXEC="agent --node-label …"`
    (`INSTALL_K3S_VERSION` pins the control plane's own k3s version when
    it can be read).
-8. Logs `done.` — the new node should appear in `kuso node list`
+9. Logs `done.` — the new node should appear in `kuso node list`
    within ~30 seconds as kubelet registers.
 
 The k3s shared secret is never logged in plain text. Operator-visible

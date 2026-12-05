@@ -3,6 +3,7 @@ package nodejoin
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -76,6 +77,7 @@ func TestBuildInstallCommand_ChecksHash(t *testing.T) {
 		t.Fatal(err)
 	}
 	good := strings.Replace(BuildInstallCommand("https://kp:6443", "tok", nil, "n1", ""), K3sInstallerSHA256, hex.EncodeToString(sum[:]), 1)
+	good = strings.Replace(good, systemReservedCmd(kubeletConfDir, "/proc/meminfo"), "true", 1)
 	for _, c := range []struct {
 		payload string
 		ok      bool
@@ -89,5 +91,67 @@ func TestBuildInstallCommand_ChecksHash(t *testing.T) {
 		if (err == nil) != c.ok || strings.Contains(string(out), "ran https://kp:6443") != c.ok {
 			t.Errorf("payload ok=%v: err=%v out=%s", c.ok, err, out)
 		}
+	}
+}
+
+// The pull-mode bootstrap reads installCommand out of the register
+// response with sed. json.Marshal writes & and > as & / >, and
+// more fields follow it, so the script must still end up with the exact
+// command.
+func TestBootstrapScriptExtractsInstallCommand(t *testing.T) {
+	want := BuildInstallCommand("https://kp:6443", "K10::server:x", map[string]string{"region": "eu"}, "n1", "v1.36.6+k3s1")
+	body, err := json.Marshal(RegisterResponse{
+		NodeName: "n1", Labels: map[string]string{"region": "eu"}, InstallCommand: want,
+		RegistryHost: "kuso-registry.kuso.svc.cluster.local:5000", RegistryIP: "10.43.0.9",
+		RegistryUsername: "kuso", RegistryPassword: "p", RegistryAuthMarker: "m",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rest, _ := strings.Cut(bootstrapScriptTemplate, "\nINSTALL_CMD=")
+	lines, _, ok := strings.Cut(rest, "\nif [ -z \"$INSTALL_CMD\" ]")
+	if !ok {
+		t.Fatal("INSTALL_CMD extraction not found in the bootstrap script")
+	}
+	cmd := exec.Command("sh", "-c", "INSTALL_CMD="+lines+"\nprintf '%s' \"$INSTALL_CMD\"")
+	cmd.Env = []string{"RESPONSE=" + string(body), "PATH=" + os.Getenv("PATH")}
+	out, err := cmd.CombinedOutput()
+	if err != nil || string(out) != want {
+		t.Errorf("extracted (err %v):\n%s\nwant:\n%s", err, out, want)
+	}
+}
+
+// Joining workers keep memory back for the system like the server does.
+func TestSystemReservedCmd(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "sudo"), []byte("#!/bin/sh\nexec \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ memKiB, want string }{
+		{"3880200", "512Mi"},  // 4 GB: floor
+		{"8025284", "628Mi"},  // 384 + 7837/32
+		{"16384000", "768Mi"}, // cap
+		{"", "512Mi"},         // unreadable
+	} {
+		dir := filepath.Join(t.TempDir(), "kubelet.conf.d")
+		meminfo := filepath.Join(t.TempDir(), "meminfo")
+		if err := os.WriteFile(meminfo, []byte("MemTotal:       "+c.memKiB+" kB\nMemFree: 1 kB\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 { // a second run keeps the file
+			cmd := exec.Command("sh", "-c", systemReservedCmd(dir, meminfo))
+			cmd.Env = []string{"PATH=" + bin + ":" + os.Getenv("PATH")}
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("%s: %v %s", c.memKiB, err, out)
+			}
+		}
+		got, err := os.ReadFile(filepath.Join(dir, "50-kuso-system-reserved.conf"))
+		wantFile := "apiVersion: kubelet.config.k8s.io/v1beta1\nkind: KubeletConfiguration\nsystemReserved:\n  memory: " + c.want + "\n"
+		if err != nil || string(got) != wantFile {
+			t.Errorf("%s KiB: %q %v, want %q", c.memKiB, got, err, wantFile)
+		}
+	}
+	if !strings.Contains(BuildInstallCommand("https://kp:6443", "t", nil, "", ""), systemReservedCmd(kubeletConfDir, "/proc/meminfo")+" && ") {
+		t.Error("the join command does not write the reserve before installing k3s")
 	}
 }

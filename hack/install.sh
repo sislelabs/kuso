@@ -403,8 +403,8 @@ fi
 
 # -------- 0b. host size --------
 # 2 vCPU / 4 GB is the smallest host kuso is sized for: the platform
-# reserves about 1 core and 1.8 GiB of it, which leaves room for a small
-# app, its database and one build. A 4 GB VPS reports ~3.8 GiB, hence 3500.
+# requests about 1 core and 1.8 GiB, k3s keeps ~0.75 GiB back, and that
+# leaves room for a small app, its database and one build. A 4 GB VPS reports ~3.8 GiB, hence 3500.
 MIN_CPUS=2
 MIN_MEM_MIB=3500
 host_cpus="$(nproc 2>/dev/null || echo 0)"
@@ -413,6 +413,54 @@ if (( host_cpus < MIN_CPUS || host_mem_mib < MIN_MEM_MIB )); then
   warn "this host has ${host_cpus} vCPU / ${host_mem_mib} MiB; kuso needs at least ${MIN_CPUS} vCPU / 4 GB."
   warn "The install continues, but apps and builds may stay Pending for lack of room."
 fi
+
+# system_reserved_mib CP MIB: memory kept back from pods on a node of MIB
+# MiB for the OS, k3s and containerd, none of which have a pod request.
+# CP is the node's control-plane label ("true" on a server). A server runs
+# the apiserver and datastore too: 512Mi + 1/16 of RAM, 768Mi to 1Gi (k3s
+# server + containerd measured ~1Gi with 29 pods). An agent: 384Mi + 1/32,
+# 512Mi to 768Mi. nodejoin.systemReservedCmd is the agent twin.
+system_reserved_mib() {
+  local base=384 div=32 lo=512 hi=768 r
+  if [[ "$1" == "true" ]]; then base=512 div=16 lo=768 hi=1024; fi
+  r=$(( base + $2 / div ))
+  if (( r < lo )); then r=$lo; fi
+  if (( r > hi )); then r=$hi; fi
+  echo "$r"
+}
+
+mem_mib() {
+  awk -v v="$1" 'BEGIN {
+    n = v + 0; u = v; sub(/^[0-9.]+/, "", u)
+    if (u == "Ki") m = n / 1024
+    else if (u == "Mi") m = n
+    else if (u == "Gi") m = n * 1024
+    else if (u == "Ti") m = n * 1048576
+    else if (u == "k") m = n * 1000 / 1048576
+    else if (u == "M") m = n * 1e6 / 1048576
+    else if (u == "G") m = n * 1e9 / 1048576
+    else m = n / 1048576
+    printf "%d\n", m
+  }'
+}
+
+NODE_MEM_JSONPATH='{range .items[*]}{.metadata.labels.node-role\.kubernetes\.io/control-plane}|{.status.capacity.memory}|{.status.allocatable.memory}{"\n"}{end}'
+
+# app_mem_mib reads "<control-plane label>|<capacity>|<allocatable>[|<x>]"
+# per node and prints the MiB pods can use there ("<n>Mi[|<x>]"). Nodes
+# installed before kuso reserved system memory report allocatable ==
+# capacity, so the reserve comes off here as well.
+app_mem_mib() {
+  local cp cap alloc extra c a r
+  while IFS='|' read -r cp cap alloc extra; do
+    [[ -n "$cap" ]] || continue
+    c="$(mem_mib "$cap")"
+    a="$(mem_mib "${alloc:-$cap}")"
+    r=$(( c - $(system_reserved_mib "$cp" "$c") ))
+    if (( a < r )); then r=$a; fi
+    printf '%sMi%s\n' "$r" "${extra:+|$extra}"
+  done
+}
 
 # -------- 1. k3s --------
 if [[ "${KUSO_SKIP_K3S:-0}" != "1" ]] && ! command -v k3s >/dev/null 2>&1; then
@@ -445,6 +493,14 @@ if [[ "${KUSO_SKIP_K3S:-0}" != "1" ]] && ! command -v k3s >/dev/null 2>&1; then
   mkdir -p /etc/rancher/k3s/config.yaml.d
   ( umask 077; printf 'agent-token: "%s"\n' "$(random_string)$(random_string)" \
       > /etc/rancher/k3s/config.yaml.d/50-kuso-agent-token.yaml )
+  # Without a reserve, allocatable == capacity: the scheduler hands the
+  # ~1Gi k3s and containerd use to pods, and a build OOM-kills the node.
+  # A kubelet drop-in (k3s >= v1.32), not --kubelet-arg; fresh installs
+  # only, so an upgrade never restarts k3s.
+  mkdir -p /var/lib/rancher/k3s/agent/etc/kubelet.conf.d
+  printf 'apiVersion: kubelet.config.k8s.io/v1beta1\nkind: KubeletConfiguration\nsystemReserved:\n  memory: %sMi\n' \
+    "$(system_reserved_mib true "$host_mem_mib")" \
+    > /var/lib/rancher/k3s/agent/etc/kubelet.conf.d/50-kuso-system-reserved.conf
   # Node joins pin their agent to the server's version (nodejoin), so this
   # choice carries to every node added later.
   # Pinned, not "stable channel": a fresh install months from now must
@@ -614,7 +670,7 @@ pg_instances() {
   echo "$want"
 }
 
-# buildkitd_mem_limit reads the allocatable memory of the build nodes, one
+# buildkitd_mem_limit reads the memory pods can use on the build nodes, one
 # quantity per line, and prints the buildkitd memory limit: 55% of the
 # smallest, between 1Gi and 6Gi. A limit above what the host can give
 # never fires: the host OOM-kills something else first. No input keeps 6Gi.
@@ -1052,10 +1108,10 @@ fi
 BUILDKITD_MEM_LIMIT="$(
   {
     kubectl get nodes -l '!node-role.kubernetes.io/control-plane,kuso.sislelabs.com/build-daemon!=off' \
-      -o jsonpath='{range .items[*]}{.status.allocatable.memory}{"\n"}{end}' 2>/dev/null || true
+      -o jsonpath="$NODE_MEM_JSONPATH" 2>/dev/null || true
     kubectl get nodes -l 'kuso.sislelabs.com/build-daemon=on' \
-      -o jsonpath='{range .items[*]}{.status.allocatable.memory}{"\n"}{end}' 2>/dev/null || true
-  } | buildkitd_mem_limit
+      -o jsonpath="$NODE_MEM_JSONPATH" 2>/dev/null || true
+  } | app_mem_mib | buildkitd_mem_limit
 )" || BUILDKITD_MEM_LIMIT=6Gi
 log "buildkitd memory limit: ${BUILDKITD_MEM_LIMIT}"
 BK_CACHE="$(kubectl -n kuso get configmap kuso-buildkitd-config -o jsonpath='{.data.buildkitd\.toml}' 2>/dev/null \
@@ -2031,7 +2087,8 @@ fi
 # Prints "<alloc cpu m> <alloc MiB> <requested cpu m> <requested MiB>".
 cluster_headroom() {
   {
-    kubectl get nodes -o jsonpath='{range .items[*]}A|{.status.allocatable.cpu}|{.status.allocatable.memory}{"\n"}{end}'
+    kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.labels.node-role\.kubernetes\.io/control-plane}|{.status.capacity.memory}|{.status.allocatable.memory}|{.status.allocatable.cpu}{"\n"}{end}' \
+      | app_mem_mib | sed 's/^\([^|]*\)|\(.*\)$/A|\2|\1/'
     kubectl get pods -A --field-selector=status.phase!=Succeeded,status.phase!=Failed \
       -o jsonpath='{range .items[*]}{range .spec.containers[*]}R|{.resources.requests.cpu}|{.resources.requests.memory}{"\n"}{end}{end}'
   } 2>/dev/null | awk -F'|' '
