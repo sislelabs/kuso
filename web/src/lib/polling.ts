@@ -5,6 +5,13 @@ import type { QueryClient } from "@tanstack/react-query";
 // tabs don't poll at all (TanStack's refetchIntervalInBackground is false).
 export const IDLE_POLL_MS = 30_000;
 export const BUSY_POLL_MS = 5_000;
+// Lists that change only when someone edits them (env groups, crons,
+// revisions, staged edits, an idle env's drift). An edit made here
+// invalidates them at once; the poll only catches the CLI or another tab.
+export const SLOW_POLL_MS = 120_000;
+// Status that changes on its own but rarely matters to the second: uptime,
+// "needs you", the notification bell, the node list.
+export const STATUS_POLL_MS = 60_000;
 
 const BUILD_IN_FLIGHT = new Set(["queued", "pending", "running", "deploying"]);
 const ENV_TRANSITIONAL = new Set(["building", "deploying", "crashlooping", "degraded"]);
@@ -49,4 +56,10 @@ export function projectBusy(qc: QueryClient, project: string): boolean {
 
 export function projectPollMs(qc: QueryClient, project: string, busy = false): number {
   return busy || projectBusy(qc, project) ? BUSY_POLL_MS : IDLE_POLL_MS;
+}
+
+// projectSlowPollMs is projectPollMs for edit-only data: fast while work is
+// in flight, SLOW_POLL_MS otherwise.
+export function projectSlowPollMs(qc: QueryClient, project: string, busy = false): number {
+  return busy || projectBusy(qc, project) ? BUSY_POLL_MS : SLOW_POLL_MS;
 }

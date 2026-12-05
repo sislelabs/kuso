@@ -11,6 +11,7 @@ import { LoadingState } from "@/components/ui/loading-state";
 import { useCan, Perms } from "@/features/auth";
 import { useSystemVersion } from "@/features/system-version";
 import { api } from "@/lib/api-client";
+import { STATUS_POLL_MS } from "@/lib/polling";
 import { describeError, toastError } from "@/lib/errors";
 import {
   bellRows,
@@ -77,7 +78,7 @@ function useNotificationFeed() {
     queryKey: unreadKey,
     queryFn: () => api(`/api/notifications/feed?unread=true&limit=${BELL_UNREAD_LIMIT}${prefs.countAll ? "" : "&attention=true"}`),
     enabled: isAdmin,
-    refetchInterval: 30_000,
+    refetchInterval: STATUS_POLL_MS,
     staleTime: 15_000,
     retry: false,
     throwOnError: false,

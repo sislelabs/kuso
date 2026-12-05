@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { IDLE_POLL_MS, projectPollMs } from "@/lib/polling";
+import { SLOW_POLL_MS, projectPollMs } from "@/lib/polling";
 import { addonStatusFromServer, type AddonStatus } from "@/lib/status";
 import {
   getProject,
@@ -36,9 +36,7 @@ export function useEnvGroups(project: string) {
     queryKey: envGroupsQueryKey(project),
     queryFn: () => listEnvGroups(project),
     enabled: !!project,
-    // Env-group create/delete invalidate this list, so the poll only
-    // catches changes made elsewhere (CLI, another tab).
-    refetchInterval: IDLE_POLL_MS,
+    refetchInterval: SLOW_POLL_MS,
     refetchIntervalInBackground: false,
     staleTime: 5_000,
   });

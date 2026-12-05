@@ -256,6 +256,9 @@ func TestBuildPatch_LowersRequestsLeftAtAnOldDefault(t *testing.T) {
 	}{
 		{"traefik", "traefik", quantities("cpu", "250m", "memory", "256Mi"), map[string]any{"cpu": "100m"}},
 		{"kuso-prometheus", "prometheus", quantities("cpu", "50m", "memory", "256Mi"), map[string]any{"cpu": "20m", "memory": "96Mi"}},
+		// deploy/operator.yaml shipped 100m, then 200m; idle it averages ~35m.
+		{"kuso-operator-controller-manager", "manager", quantities("cpu", "200m", "memory", "256Mi"), map[string]any{"cpu": "50m"}},
+		{"kuso-operator-controller-manager", "manager", quantities("cpu", "100m", "memory", "256Mi"), map[string]any{"cpu": "50m"}},
 	}
 	for _, tc := range cases {
 		dep := deployment("kuso-platform", corev1.ResourceRequirements{

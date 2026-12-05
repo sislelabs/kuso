@@ -166,7 +166,7 @@ kuso project update <name> [--domain <d>] [--previews=on|off] [--previews-ttl <d
        [--repo <url>] [--branch <b>] [--repo-path <dir>] [--repo-clear] \
        [--incident-monitoring on|off]
 kuso project addon add <project> <name> --kind <kind> [--version <v>] \
-       [--size small|medium|large] [--ha] [--tls disable|require] \
+       [--size tiny|small|medium|large] [--ha] [--tls disable|require] \
        [--storage-size 20Gi] [--database <name>] [--pooler [--pool-size N]]
 kuso project addon pooler enable|set|disable <project> <addon> [--pool-size N] \
        [--external-backend on|off --host h --port p]
@@ -490,8 +490,8 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 
 - `kuso health`: Run the platform-trust reconcile scan over cluster resources
 - `kuso health fix <resource>`: Apply the reconcile remediation for a single flagged resource
-- `kuso health orphans`: List addon leftovers (conn Secrets, data volumes) whose addon is gone
-- `kuso health orphans delete`: Delete one orphaned addon Secret or data volume
+- `kuso health orphans`: List leftovers of deleted addons and projects
+- `kuso health orphans delete`: Delete one orphaned addon Secret, data volume or project namespace
 
 ### import
 
