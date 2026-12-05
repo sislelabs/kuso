@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -215,13 +216,30 @@ var trashListCmd = &cobra.Command{
 		if err := json.Unmarshal(resp.Body(), &list); err != nil {
 			return fmt.Errorf("decode the recycle bin: %w", err)
 		}
+		// Items in environments outside the caller's limit are left out.
+		hidden := ""
+		if n, _ := strconv.Atoi(resp.Header().Get("X-Kuso-Hidden")); n > 0 {
+			hidden = fmt.Sprintf("%d more item(s) in environments you can't see", n)
+		}
 		if outputFormat == "json" {
+			if hidden != "" {
+				fmt.Fprintln(os.Stderr, hidden)
+			}
 			return jsonOut(list)
 		}
 		if len(list) == 0 {
+			if hidden != "" {
+				fmt.Println("Nothing you can see is in the recycle bin; " + hidden + ".")
+				return nil
+			}
 			fmt.Println("The recycle bin is empty.")
 			return nil
 		}
+		defer func() {
+			if hidden != "" {
+				fmt.Println(hidden + ".")
+			}
+		}()
 		t := tablewriter.NewWriter(os.Stdout)
 		t.SetHeader([]string{"PROJECT", "WHAT", "DELETED BY", "GONE IN", "DATA TOO", "RESTORE"})
 		for _, it := range list {

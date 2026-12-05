@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -160,10 +161,18 @@ func registerTrash(server *mcp.Server, client *kusoclient.Client) {
 				PurgeData                                                    bool
 				PurgeAt                                                      time.Time
 			}
-			if err := client.GetJSON(ctx, path, &list); err != nil {
+			hdr, err := client.GetJSONHeader(ctx, path, &list)
+			if err != nil {
 				return nil, struct{}{}, fmt.Errorf("list the recycle bin: %w", err)
 			}
+			hidden := ""
+			if n, _ := strconv.Atoi(hdr.Get("X-Kuso-Hidden")); n > 0 {
+				hidden = fmt.Sprintf("%d more item(s) in environments this token can not see\n", n)
+			}
 			if len(list) == 0 {
+				if hidden != "" {
+					return textResult("nothing visible in the recycle bin; " + hidden), struct{}{}, nil
+				}
 				return textResult("the recycle bin is empty"), struct{}{}, nil
 			}
 			var b strings.Builder
@@ -178,6 +187,7 @@ func registerTrash(server *mcp.Server, client *kusoclient.Client) {
 				}
 				b.WriteString("\n")
 			}
+			b.WriteString(hidden)
 			return textResult(b.String()), struct{}{}, nil
 		case "restore":
 			if err := refuseMutation(client, "trash", args.Confirm, "restore starts what was deleted again"); err != nil {
