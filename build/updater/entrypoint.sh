@@ -188,6 +188,19 @@ manual_apply_list() {
   done < <(sed -n 's/^# kuso-manual-apply: //p' "$1")
   printf '%s\n' "$out" | cut -c1-600
 }
+# owed_manual_apply <list>: list plus what earlier updates named, kept in the
+# kuso-manual-apply ConfigMap until a cluster admin deletes it. kuso-server
+# can't read admission policies, so it can't tell when they were applied,
+# and a later update would otherwise drop what an earlier one named.
+owed_manual_apply() {
+  local prev all
+  prev=$(kubectl get configmap -n "$NS" kuso-manual-apply -o jsonpath='{.data.pending}' 2>/dev/null) || prev=""
+  all=$(printf '%s\n%s\n' "$prev" "${1//, /$'\n'}" | awk 'NF && !seen[$0]++')
+  [ -n "$all" ] || return 0
+  kubectl create configmap kuso-manual-apply -n "$NS" --from-literal=pending="$all" --dry-run=client -o yaml \
+    | kubectl apply -f - >/dev/null 2>&1 || true
+  printf '%s\n' "$all" | paste -sd, - | sed 's/,/, /g' | cut -c1-600
+}
 # running_version prints the kuso-server tag running now, "" when unknown.
 running_version() {
   local img
@@ -209,10 +222,10 @@ elif [ -n "${KUSO_MANIFESTS_URL:-}" ]; then
     # CRDs are already applied at this point, but no RBAC from an
     # unverified bundle and no image roll happens.
     verify_sha256 "$TMP_MANIFESTS" "${KUSO_MANIFESTS_SHA256:-}" "upgrade-manifests.yaml"
-    manual=$(manual_apply_list "$TMP_MANIFESTS" "$(running_version)")
+    manual=$(owed_manual_apply "$(manual_apply_list "$TMP_MANIFESTS" "$(running_version)")")
     if [ -n "$manual" ]; then
-      echo "==> this release changes manifests the updater can't apply: ${manual}"
-      MANIFESTS_WARNING="apply by hand if you run them: ${manual}"
+      echo "==> manifests the updater can't apply: ${manual}"
+      MANIFESTS_WARNING="apply by hand if you run them, then kubectl -n ${NS} delete configmap kuso-manual-apply: ${manual}"
     fi
     # server-side apply, non-fatal: capture output, warn on failure.
     if apply_out=$(kubectl apply -f "$TMP_MANIFESTS" 2>&1); then

@@ -333,7 +333,7 @@ type manageBackupArgs struct {
 func registerBackups(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "Addon backups", effect: reads}, &mcp.Tool{
 		Name:        "list_backups",
-		Description: "An addon's stored backups, newest first, its recent backup, restore and drill jobs with their phase, and for Postgres whether point-in-time recovery is on and which times it can restore; with job, that job's outcome. Read-only. Poll it after manage_backup until the job's phase is Succeeded or Failed.",
+		Description: "An addon's stored backups, newest first, its recent backup, restore and drill jobs with their phase, and for Postgres whether point-in-time recovery is on and which times it can restore. Read-only.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args listBackupsArgs) (*mcp.CallToolResult, struct{}, error) {
 		if args.Project == "" || args.Addon == "" {
 			return nil, struct{}{}, errors.New("project and addon are required")
@@ -448,13 +448,13 @@ func managePITR(ctx context.Context, client *kusoclient.Client, args manageBacku
 	if err := client.PostJSON(ctx, apiPath(append(base, "restore")...), map[string]string{"targetTime": args.To, "into": args.Into}, nil); err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("restoring %s as of %s into the new addon %s; poll list_backups addon=%s. Nothing uses it until subscribe_addon", args.Addon, args.To, args.Into, args.Into), nil
+	return fmt.Sprintf("restoring %s as of %s into the new addon %s; wait addon=%s blocks until it is up. Nothing uses it until subscribe_addon", args.Addon, args.To, args.Into, args.Into), nil
 }
 
 func registerManageBackup(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "Run or restore backup", effect: overwrite}, &mcp.Tool{
 		Name:        "manage_backup",
-		Description: "run: take the addon's scheduled backup now. restore: overwrite a database with a stored backup (key from list_backups); kuso backs the destination up first, and this also needs confirmName, the addon that gets overwritten. pitr_enable / pitr_disable archive a Postgres continuously; pitr_restore creates a NEW addon with the data of a past second and touches nothing else. Jobs return at once: poll list_backups. Only restore when the user asked for it. REQUIRES confirm=true.",
+		Description: "run: take the addon's scheduled backup now. restore: overwrite a database with a stored backup (key from list_backups); kuso backs the destination up first, and this also needs confirmName, the addon that gets overwritten. pitr_enable / pitr_disable archive a Postgres continuously; pitr_restore creates a NEW addon with the data of a past second and touches nothing else. Jobs return at once: then wait addon= job=. Only restore when the user asked for it. REQUIRES confirm=true.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args manageBackupArgs) (*mcp.CallToolResult, struct{}, error) {
 		if err := refuseMutation(client, "manage_backup", args.Confirm, "it writes a backup or overwrites a database"); err != nil {
 			return nil, struct{}{}, err
@@ -499,7 +499,7 @@ func registerManageBackup(server *mcp.Server, client *kusoclient.Client) {
 		default:
 			return nil, struct{}{}, fmt.Errorf("unknown action %q (want run | restore | pitr_enable | pitr_disable | pitr_restore)", args.Action)
 		}
-		text := fmt.Sprintf("%s job %s started; poll list_backups (project=%s, addon=%s, job=%s)", args.Action, out.Job, args.Project, dest, out.Job)
+		text := fmt.Sprintf("%s job %s started; wait project=%s addon=%s job=%s blocks until it ends", args.Action, out.Job, args.Project, dest, out.Job)
 		if out.SnapshotJob != "" {
 			text += "\nit waits for the pre-restore snapshot job " + out.SnapshotJob
 		}

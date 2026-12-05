@@ -162,7 +162,7 @@ func (i *Issuer) Middleware(skip ...string) func(http.Handler) http.Handler {
 				}
 				// Also the fail-closed answer when the revocation store is
 				// unreachable, so don't claim the token was revoked.
-				httperr.Write(w, http.StatusUnauthorized, "unauthorized: token is no longer accepted; log in again")
+				httperr.Write(w, http.StatusUnauthorized, "unauthorized: token is no longer accepted; log in again (kuso login), or for an agent's token run 'kuso setup agent' again")
 				return
 			}
 			// During an outage the empty permission set a failed lookup

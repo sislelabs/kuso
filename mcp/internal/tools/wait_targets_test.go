@@ -26,6 +26,8 @@ func TestWaitForDomainAndAddon(t *testing.T) {
 		"still issuing":      {map[string]any{"service": "web", "domain": "shop.example.com", "timeoutSeconds": 1}, []string{domain("issuing", "")}, "STILL WAITING: shop.example.com: dns=ok tls=issuing"},
 		"addon up":           {map[string]any{"addon": "db"}, []string{addon("provisioning"), addon("live")}, "SERVING: addon db is up"},
 		"addon stuck":        {map[string]any{"addon": "db"}, []string{addon("stuck")}, "no node has enough memory"},
+		"backup done":        {map[string]any{"addon": "db", "job": "shop-db-backup-1"}, []string{`{"name":"shop-db-backup-1","phase":"Running"}`, `{"name":"shop-db-backup-1","phase":"Succeeded"}`}, "SUCCEEDED: job shop-db-backup-1"},
+		"restore failed":     {map[string]any{"addon": "db", "job": "shop-db-restore-1"}, []string{`{"name":"shop-db-restore-1","phase":"Failed","message":"pg_restore: role missing"}`}, "pg_restore: role missing"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			n := 0

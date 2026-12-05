@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.28
-FROM alpine:3.24
+FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 
 # apk normally hits the network on every build. Persist /var/cache/apk
 # across builds so a no-op rebuild is ~3s instead of ~12s. We keep

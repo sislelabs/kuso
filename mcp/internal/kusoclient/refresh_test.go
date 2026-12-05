@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 
@@ -75,5 +76,43 @@ func TestRetryAfter401PicksUpRenewedAgentToken(t *testing.T) {
 		if seen[i] != want[i] {
 			t.Errorf("request %d = %q, want %q", i, seen[i], want[i])
 		}
+	}
+}
+
+// An agent can't log in: a refused agent token names the command a person
+// runs to mint it a new one, with the agent's scope.
+func TestRevokedAgentTokenNamesSetupAgent(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/ok" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":"unauthorized: token is no longer accepted"}`))
+	}))
+	t.Cleanup(srv.Close)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := filepath.Join(home, ".kuso", "agents")
+	_ = os.MkdirAll(dir, 0o700)
+	rec, _ := json.Marshal(map[string]any{"url": srv.URL, "token": "t", "client": "claude-code", "project": "shop", "environments": []string{"staging"}, "access": "deploy"})
+	if err := os.WriteFile(filepath.Join(dir, "claude-code-shop.json"), rec, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KUSO_URL", srv.URL)
+	t.Setenv("KUSO_TOKEN", "t")
+	t.Setenv("KUSO_AGENT", "claude-code-shop")
+	cfg, err := config.FromEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := New(cfg)
+	err = c.GetJSON(context.Background(), "/api/x", nil)
+	want := "`kuso setup agent --project shop --client claude-code --env staging --access deploy`"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("401 as the agent: %v, want %s", err, want)
+	}
+	if err := c.GetJSON(context.Background(), "/api/ok", nil); err == nil || strings.Contains(err.Error(), "setup agent") {
+		t.Errorf("404 carries the re-mint hint: %v", err)
 	}
 }

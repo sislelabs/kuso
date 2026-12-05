@@ -25,6 +25,17 @@ func TestManageCronRunWaitsForSetUp(t *testing.T) {
 	}
 }
 
+// In run, env is extra variables and environment names the environment;
+// every other tool uses env for the environment, so env:"staging" is the
+// natural mistake and the type error alone didn't say what to send.
+func TestRunEnvStringPointsAtEnvironment(t *testing.T) {
+	sess, _ := fullSession(t, false, func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(`{}`)) })
+	text, isErr, err := callText(t, sess, "run", map[string]any{"project": "p", "service": "web", "command": []string{"x"}, "env": "staging", "confirm": true})
+	if err != nil || !isErr || !strings.Contains(text, `environment="staging"`) {
+		t.Fatalf("%q %v %v", text, isErr, err)
+	}
+}
+
 // A wrong argument name ("sql" for "query", "subscribe" for "addons") was
 // refused naming only the bad key; the agent then guessed. The refusal now
 // names the key the tool takes.
