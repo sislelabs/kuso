@@ -109,8 +109,15 @@ func TestEditorSecretFlows(t *testing.T) {
 			{"editor", "PUT", "services/web/env-vars/POSTGRES_HOST", `{"secretRef":{"name":"alpha-shared","key":"MYHOST"}}`, true},
 			{"editor", "PUT", "services/web/envs/qa/env-vars/PGHOST", `{"secretRef":{"name":"alpha-shared","key":"MYHOST"}}`, true},
 		}},
-		// S9h-2: a shared Secret holds production's values.
-		{"shared secret into another environment", nil, []step{
+		// S9h-2: a shared Secret holds production's values. A service made
+		// today names the shared keys it gets; one without the list (legacy)
+		// is given all of them.
+		{"shared secret into another environment", func(t *testing.T, g *envScopeRig) {
+			subscribe := func(sp map[string]any) { sp["sharedEnvKeys"] = []any{} }
+			g.patchCR(t, "service", "alpha-web", subscribe)
+			g.patchCR(t, "env", "alpha-web-qa", subscribe)
+			g.patchCR(t, "env", "alpha-web-production", subscribe)
+		}, []step{
 			{"editor", "PUT", "services/web/envs/qa/env-vars/STOLEN", `{"secretRef":{"name":"alpha-shared","key":"SHARED"}}`, true},
 			{"editor", "PUT", "services/web/envs/qa/env-vars/STOLEN", `{"secretRef":{"name":"kuso-instance-shared","key":"SHARED"}}`, true},
 			{"padmin", "PUT", "services/web/envs/qa/env-vars/STOLEN", `{"secretRef":{"name":"alpha-shared","key":"SHARED"}}`, false},

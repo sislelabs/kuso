@@ -406,26 +406,32 @@ func (s *state) service(before, after *kube.KusoService) ([]string, error) {
 	}
 	fields := Violations(s.change(bw, aw))
 	if !productionLabel(after.Labels[kube.LabelEnv]) {
-		fields = append(fields, s.freshSharedReads(bw, aw, nil)...)
+		fields = append(fields, s.freshSharedReads(bw, aw, before != nil && before.Spec.SharedEnvKeys == nil, nil)...)
 	}
 	return fields, nil
 }
 
 // freshSharedReads labels each variable a workload outside production
 // starts reading from a shared Secret (kube.SharedSecretNames), which holds
-// production's values. granted is what the workload's service gives it.
-// Values kuso kept and brings back are no new read.
-func (s *state) freshSharedReads(before, after Workload, granted func(Layer) bool) []string {
+// production's values. One it mounted whole already, or that its service
+// subscribes, is no new read, and neither is any with legacy: without
+// sharedEnvKeys a workload is given every shared key. Neither are values
+// kuso kept and brings back.
+func (s *state) freshSharedReads(before, after Workload, legacy bool, subscribed []string) []string {
+	if legacy {
+		return nil
+	}
 	if kube.StoredValues(s.ctx) {
 		return nil
 	}
-	had := map[Layer]bool{}
+	had, mounted := map[Layer]bool{}, map[string]bool{}
 	for _, l := range before.Layers {
 		had[l] = true
+		mounted[l.Secret] = mounted[l.Secret] || l.Mount
 	}
 	var out []string
 	for _, l := range after.Layers {
-		if had[l] || !slices.Contains(kube.SharedSecretNames(s.project), l.Secret) || granted != nil && granted(l) {
+		if had[l] || mounted[l.Secret] || !slices.Contains(kube.SharedSecretNames(s.project), l.Secret) || l.Name == l.Key && slices.Contains(subscribed, l.Key) {
 			continue
 		}
 		f := projects.ExecEnvField(l.Name) + " (it reads " + l.Secret + ", whose values are production's)"
@@ -541,15 +547,12 @@ func (s *state) environment(before, after *kube.KusoEnvironment) ([]string, erro
 	}
 	fields := Violations(s.change(bw, aw))
 	if !productionLabel(after.Labels[kube.LabelEnv]) {
-		fields = append(fields, s.freshSharedReads(bw, aw, func(l Layer) bool {
-			if svc == nil {
-				return false
-			}
-			if l.Mount {
-				return svc.Spec.SharedEnvKeys == nil
-			}
-			return l.Name == l.Key && slices.Contains(svc.Spec.SharedEnvKeys, l.Key)
-		})...)
+		var subscribed []string
+		legacy := before != nil && before.Spec.SharedEnvKeys == nil
+		if svc != nil {
+			subscribed, legacy = svc.Spec.SharedEnvKeys, legacy || before == nil && svc.Spec.SharedEnvKeys == nil
+		}
+		fields = append(fields, s.freshSharedReads(bw, aw, legacy, subscribed)...)
 	}
 	if img := after.Spec.Image; img != nil && img.Repository != "" && !s.runs(before, svc, img.Repository) {
 		fields = append(fields, projects.ExecFieldImage)
