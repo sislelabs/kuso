@@ -285,6 +285,20 @@ func (p *Poller) deleteJobAfter(ns, name string, grace time.Duration) {
 	})
 }
 
+// bareExitPrefix starts the message for a container that exited non-zero
+// with no reason beyond the code.
+const bareExitPrefix = "container exited with code"
+
+// specificClassification is the failure classification stamped on b, when
+// it names a cause.
+func specificClassification(b *kube.KusoBuild) (failures.Classification, bool) {
+	var c failures.Classification
+	if json.Unmarshal([]byte(b.Annotations[annClassification]), &c) != nil || c.Kind == "" || c.Kind == failures.KindGeneric || c.Summary == "" {
+		return failures.Classification{}, false
+	}
+	return c, true
+}
+
 // isPlatformFailure reports whether b was failed by failStalledStart.
 func isPlatformFailure(b *kube.KusoBuild) bool {
 	var c failures.Classification

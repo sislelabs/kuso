@@ -205,6 +205,12 @@ func (h *DeployChecksHandler) buildSummaries(ctx context.Context, project, servi
 			out = append(out, recordToSummary(rec))
 		}
 	}
+	// Same reading as the deployments page, so the brief's next action
+	// matches the fix that page shows.
+	reclassifyGenericFailures(ctx, out, func(ctx context.Context, build string) (string, error) {
+		return h.DB.GetBuildLog(ctx, project, build)
+	})
+	explainMissingBranch(out)
 	return out, nil
 }
 
