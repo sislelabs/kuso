@@ -1414,7 +1414,19 @@ func (h *ProjectsHandler) AddService(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if out != nil {
-		h.Svc.EnrichServiceWithManagedSecretKeys(ctx, project, shortServiceName(project, out.Name), out)
+		short := shortServiceName(project, out.Name)
+		h.Svc.EnrichServiceWithManagedSecretKeys(ctx, project, short, out)
+		if h.Audit != nil {
+			h.Audit.Log(ctx, audit.Entry{
+				User:     auditUser(ctx),
+				Severity: "info",
+				Action:   "service.create",
+				Pipeline: project,
+				App:      short,
+				Resource: "kusoservice",
+				Message:  fmt.Sprintf("created service %q in project %q", short, project),
+			})
+		}
 	}
 	firstBuild := h.triggerFirstBuild(ctx, project, out, wire.SkipFirstBuild)
 	maskServiceEnvIfNeeded(ctx, h.DB, project, out)

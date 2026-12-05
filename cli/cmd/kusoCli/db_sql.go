@@ -19,6 +19,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
+	"strings"
 
 	"kuso/pkg/kusoApi"
 
@@ -182,6 +184,9 @@ query executes inside a read-only transaction server-side; writes and a
 handful of high-blast-radius builtins (pg_read_file, dblink, COPY, …) are
 rejected. --limit caps the returned rows (default 100, max 1000).
 
+With -o json, numeric and boolean columns come back as JSON numbers and
+booleans, SQL NULL as null, and "types" names each column's type.
+
 Requires the project admin role.`,
 	Args: cobra.ExactArgs(3),
 	Example: `  kuso db sql scubatony scubatony-db "SELECT 1 AS ok"
@@ -204,6 +209,7 @@ Requires the project admin role.`,
 		}
 		switch outputFormat {
 		case "json":
+			typedSQLRows(data)
 			return jsonOut(data)
 		case "table", "":
 			if !renderSQLTable(os.Stdout, data) {
@@ -214,6 +220,74 @@ Requires the project admin role.`,
 			return fmt.Errorf("unsupported output format %q", outputFormat)
 		}
 	},
+}
+
+// typedSQLRows rewrites the string cells of a query result in place: SQL
+// NULL becomes null, and a cell of a numeric or boolean column (by the
+// server's "types") becomes a JSON number or boolean. Numbers stay exact
+// (json.Number), so an INT8 past 2^53 or a NUMERIC keeps its digits.
+func typedSQLRows(data map[string]any) {
+	types := asAnySlice(data["types"])
+	nulls := asAnySlice(data["nulls"])
+	for r, rv := range asAnySlice(data["rows"]) {
+		cells := asAnySlice(rv)
+		rowNulls := []any(nil)
+		if r < len(nulls) {
+			rowNulls = asAnySlice(nulls[r])
+		}
+		for c, cell := range cells {
+			if c < len(rowNulls) {
+				if isNull, _ := rowNulls[c].(bool); isNull {
+					cells[c] = nil
+					continue
+				}
+			}
+			s, ok := cell.(string)
+			if !ok || c >= len(types) {
+				continue
+			}
+			switch sqlTypeClass(asString(types[c])) {
+			case "number":
+				if validJSONNumber(s) {
+					cells[c] = json.Number(s)
+				}
+			case "bool":
+				if b, err := strconv.ParseBool(s); err == nil {
+					cells[c] = b
+				}
+			}
+		}
+	}
+}
+
+// sqlTypeClass sorts a Postgres (lib/pq) or ClickHouse type name into
+// "number", "bool" or "" for everything kept as text.
+func sqlTypeClass(t string) string {
+	for _, w := range []string{"Nullable(", "LowCardinality("} {
+		if strings.HasPrefix(t, w) && strings.HasSuffix(t, ")") {
+			t = t[len(w) : len(t)-1]
+		}
+	}
+	switch strings.ToUpper(t) {
+	case "INT2", "INT4", "INT8", "FLOAT4", "FLOAT8", "NUMERIC", "OID":
+		return "number"
+	case "BOOL":
+		return "bool"
+	}
+	for _, p := range []string{"Int", "UInt", "Float", "Decimal"} {
+		if strings.HasPrefix(t, p) {
+			return "number"
+		}
+	}
+	return ""
+}
+
+func validJSONNumber(s string) bool {
+	if s == "" || !(s[0] == '-' || s[0] >= '0' && s[0] <= '9') {
+		return false
+	}
+	var n json.Number
+	return json.Unmarshal([]byte(s), &n) == nil
 }
 
 // renderSQLTable renders the SQL-browser wire shape {columns, rows,

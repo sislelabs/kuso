@@ -1,11 +1,21 @@
-// The server's test (handlers/change_requests.go secretIn): a whole
-// ${{ reference }} names its source; anything else is a value, and a
-// change request never stores one.
-const WHOLE_REF = /^\$\{\{\s*[A-Za-z0-9_.-]+\s*\}\}$/;
+// A change request may carry a variable's value when the server would store
+// it as plain (handlers/change_requests.go plainVarValue, the same rule that
+// masks env values). The server decides; its refusal names the field.
+export const REQUEST_VALUE_NOTE =
+  "A plain value can be requested. A secret (a key, password or URL with credentials) can't: enter a reference such as ${{ addon.KEY }}, or ask a project admin to set it.";
 
-export const VALUE_NOT_REQUESTABLE =
-  "A variable's value can't be sent as a change request, because requests never store secrets. Enter a reference such as ${{ addon.KEY }}, or ask a project admin to set it.";
-
-export function unrequestableValue(value: string): string | null {
-  return value === "" || WHOLE_REF.test(value) ? null : VALUE_NOT_REQUESTABLE;
+export function envOnlyDescription({
+  env,
+  ownService,
+  requesting,
+}: {
+  env: string;
+  ownService: boolean;
+  requesting: boolean;
+}): string {
+  if (requesting) {
+    return `Asks a project admin to set this for ${env}. Nothing changes until one approves it; then ${env} restarts.`;
+  }
+  const scope = ownService ? "" : `Wins over the shared value in ${env}. Other environments keep theirs. `;
+  return `${scope}It applies now and restarts ${env} only.`;
 }

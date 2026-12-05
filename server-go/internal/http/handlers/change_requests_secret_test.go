@@ -31,3 +31,15 @@ func TestSecretInLetsPlainVariablesThrough(t *testing.T) {
 		}
 	}
 }
+
+// The web's per-environment "Request for production" dialog sends a plain
+// value on the env-scoped route; it must be proposable there too.
+func TestEnvScopedPlainValueIsProposable(t *testing.T) {
+	const route = "PUT /api/projects/{project}/services/{service}/envs/{env}/env-vars/{name}"
+	if why := whyNotProposable(route, nil, []byte(`{"value":"bonjour"}`), "GREETING"); why != "" {
+		t.Errorf("plain value refused: %s", why)
+	}
+	if why := whyNotProposable(route, nil, []byte(`{"value":"bonjour"}`), "API_KEY"); why == "" {
+		t.Error("a secret-named value was proposable")
+	}
+}

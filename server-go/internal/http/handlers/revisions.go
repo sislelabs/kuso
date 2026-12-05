@@ -13,6 +13,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"kuso/server/internal/audit"
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
@@ -475,6 +476,7 @@ func (h *ProjectsHandler) RevertRevision(w http.ResponseWriter, r *http.Request)
 	}
 	switch {
 	case err == nil:
+		h.auditRevert(ctx, rev, scopedEnv, false)
 		writeJSON(w, http.StatusOK, map[string]string{"status": "reverted", "kind": kind})
 	case errors.Is(err, projects.ErrNotRevertable):
 		writeErr(w, http.StatusUnprocessableEntity, fmt.Sprintf("revision %s (%s) can't be reverted: %s", rev.ID, rev.Summary, err.Error()))
@@ -646,6 +648,7 @@ func (h *ProjectsHandler) undoConfig(ctx context.Context, w http.ResponseWriter,
 		h.fail(w, "undo revision", err)
 		return
 	}
+	h.auditRevert(ctx, rev, "", true)
 	writeJSON(w, http.StatusOK, map[string]string{"status": "reverted", "kind": rev.Kind})
 }
 
@@ -760,6 +763,7 @@ func (h *ProjectsHandler) restoreVars(ctx context.Context, w http.ResponseWriter
 	}
 	switch {
 	case err == nil:
+		h.auditRevert(ctx, rev, env, undo)
 		writeJSON(w, http.StatusOK, map[string]any{"status": "reverted", "kind": rev.Kind, "variables": plan.Names()})
 	case errors.Is(err, projects.ErrNotRevertable):
 		writeErr(w, http.StatusUnprocessableEntity, fmt.Sprintf("%s can't be undone: %s", rev.Summary, err.Error()))
@@ -800,4 +804,38 @@ func (h *ProjectsHandler) replayRevision(ctx context.Context, rev *db.Revision) 
 	default:
 		return rev.Kind, fmt.Errorf("%w: kind=%s", errRevertUnsupported, rev.Kind)
 	}
+}
+
+// auditRevert records a revert or undo against the service it moved, so
+// the service's own trail answers "who rolled this back".
+func (h *ProjectsHandler) auditRevert(ctx context.Context, rev *db.Revision, env string, undo bool) {
+	if h.Audit == nil {
+		return
+	}
+	app := rev.Name
+	if rev.Kind != "service" && rev.Kind != "addon" {
+		var snap struct {
+			Service string `json:"service"`
+		}
+		_ = json.Unmarshal(rev.Snapshot, &snap)
+		app = snap.Service
+	}
+	action, verb := "revision.revert", "rolled back to"
+	if undo {
+		action, verb = "revision.undo", "undid"
+	}
+	where := ""
+	if env != "" {
+		where = " in " + env
+	}
+	h.Audit.Log(ctx, audit.Entry{
+		User:     auditUser(ctx),
+		Severity: "info",
+		Action:   action,
+		Pipeline: rev.Project,
+		App:      app,
+		Phase:    env,
+		Resource: "revision",
+		Message:  fmt.Sprintf("%s %s change %q%s (revision %s)", verb, rev.Kind, rev.Summary, where, rev.ID),
+	})
 }
