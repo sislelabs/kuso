@@ -125,6 +125,9 @@ kuso promote <project> <service> --from staging --wait --yes          # exactly 
 kuso deploy image <project> <service> --env staging --follow-service  # back on the service's image
 #   CI without the CLI: curl -X POST '<deploy-hook url>?tag=v2&env=staging'
 #   An env deployed on its own keeps its image when the service's tag changes.
+#   Without the project admin role: into production, or an env that mounts production's
+#   secrets (`environment add` envs do), only a tag production has run; try new tags in an
+#   env group (`kuso environment create`), whose secrets start empty.
 #   promote also works for built services: never a pull request's build, not when build-time
 #   values differ between the envs, and across branches only for a project admin.
 
