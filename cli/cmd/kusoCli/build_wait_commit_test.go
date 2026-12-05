@@ -32,6 +32,23 @@ func TestBuildWaitCommitNeverAppears(t *testing.T) {
 	}
 }
 
+// r9e C: a commit built for staging too has two builds; the one production
+// runs is the one to follow, as the MCP wait tool does.
+func TestCommitBuildPrefersTheProductionBuild(t *testing.T) {
+	const sha = "1a2b3c4d5e6f7a8b9c0d1a2b3c4d5e6f7a8b9c0d"
+	items := []buildRow{
+		{ID: "stg", CommitSha: sha, LiveEnvs: []string{"staging"}},
+		{ID: "prod", CommitSha: sha, LiveEnvs: []string{"production"}},
+		{ID: "old", CommitSha: "ffffffff"},
+	}
+	if b, ok := commitBuild(items, sha[:7], "production"); !ok || b.ID != "prod" {
+		t.Fatalf("got %+v, want prod", b)
+	}
+	if b, ok := commitBuild(items[:1], sha[:7], "production"); !ok || b.ID != "stg" {
+		t.Fatalf("only a staging build: got %+v, want stg", b)
+	}
+}
+
 func TestBuildWaitCommitRejectsNonSha(t *testing.T) {
 	scriptedServer(t, []scriptedResp{{200, `[]`}})
 	_, err := runRoot(t, "build", "wait", "shop", "web", "--commit", "main")
