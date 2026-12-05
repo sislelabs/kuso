@@ -182,7 +182,7 @@ kuso project service add <project> <name> --runtime <rt> [--port N] [--path <sub
        # runtime: dockerfile | nixpacks | static | worker | image
        # for --runtime image: --image-repo X --image-tag Y (X:Y in --image-repo works too)
 kuso environment add <project> <service> <name> --branch <b> [--seed-from <env>] \
-       [--addons <kinds>] [--share-addons] [--host <fqdn>]
+       [--addons <kinds>] [--share-addons] [--host <fqdn>]   # no --branch for an image service
 kuso project delete <name> [--purge-data] [-y]  # cascades services/envs/addons/secrets;
        # PVCs KEPT unless --purge-data (required for a clean delete+recreate — else the
        # recreated postgres inherits the old data dir + password and crashloops on SASL)
