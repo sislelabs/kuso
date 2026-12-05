@@ -361,15 +361,23 @@ export const runsQueryKey = (project: string, service: string) =>
 export const cronsQueryKey = (project: string, service: string) =>
   ["projects", project, "services", service, "crons"] as const;
 
+// A cron's status pill reads status.lastRun from the list, so the list is
+// polled while any last run is still going; otherwise it falls back to idle.
+export function cronListRefetchInterval<T extends number | false>(
+  crons: readonly { status?: { lastRun?: { phase: string } } }[] | undefined,
+  idle: T,
+): T | 3_000 {
+  return crons?.some((c) => c.status?.lastRun?.phase === "Running") ? 3_000 : idle;
+}
+
 export function useServiceCrons(project: string, service: string) {
   return useQuery({
     queryKey: cronsQueryKey(project, service),
     queryFn: () => listServiceCrons(project, service),
     enabled: !!project && !!service,
-    // The overlay shell uses this purely for "is the list empty?".
-    // No need for an aggressive refetch — let it follow the default
-    // staleTime so navigating between services stays cheap.
     staleTime: 30_000,
+    refetchInterval: (q) => cronListRefetchInterval(q.state.data, false),
+    refetchIntervalInBackground: false,
   });
 }
 
