@@ -15,6 +15,7 @@ import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import Link from "next/link";
 import { useCan, Perms } from "@/features/auth";
+import { useUserAccess, userDirectoryQueryKey } from "@/features/users";
 
 // ProjectAccessPanel — the role-system-v2 per-project access list.
 // Admins add users or groups to a project, each with an optional role
@@ -78,7 +79,10 @@ export function ProjectAccessPanel({ project }: { project: string }) {
     },
   });
 
-  const invalidate = () => qc.invalidateQueries({ queryKey: key });
+  const invalidate = () => {
+    void qc.invalidateQueries({ queryKey: key });
+    void qc.invalidateQueries({ queryKey: userDirectoryQueryKey });
+  };
   const [confirmRemove, setConfirmRemove] = useState<{ id: string; label: string } | null>(null);
 
   const add = useMutation({
@@ -271,6 +275,10 @@ function GrantRow({
     },
     enabled: isGroup && open && !!grant.groupId,
   });
+  // "inherit" alone doesn't say what the user ends up with; the server's
+  // resolver does (instance role and groups together).
+  const access = useUserAccess(!isGroup && grant.roleOverride === "" ? (grant.userId ?? null) : null);
+  const inherited = access.data?.projects.find((p) => p.project === grant.project)?.role;
 
   return (
     <li className="border-b border-[var(--border-subtle)] last:border-b-0">
@@ -309,7 +317,7 @@ function GrantRow({
         >
           {OVERRIDE_OPTIONS.map((o) => (
             <option key={o.value} value={o.value}>
-              {o.label}
+              {o.value === "" && inherited ? `inherit (now ${inherited})` : o.label}
             </option>
           ))}
         </Select>
