@@ -195,3 +195,23 @@ func TestLaunchPlanByURLHealthNotChecked(t *testing.T) {
 		t.Fatalf("plan output:\n%s", out)
 	}
 }
+
+// r9h A9H-L4: a plan the server refuses is not offered for --yes, which
+// would only fail on apply; --yes itself changes nothing either.
+func TestLaunchRefusedPlanIsNotOffered(t *testing.T) {
+	plan, _ := json.Marshal(apiv1.LaunchPlan{Project: "shop", RepoURL: "https://github.com/acme/shop",
+		Service: apiv1.LaunchService{Name: "web", Runtime: "nixpacks", Port: 3000}, Refused: "project shop already has service web"})
+	newLaunchServer(t, map[string]func(http.ResponseWriter){
+		"POST /api/launch/plan": func(w http.ResponseWriter) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(plan)
+		},
+	})
+	nonTTY(t)
+	for _, args := range [][]string{{"launch", "https://github.com/acme/shop"}, {"launch", "https://github.com/acme/shop", "--yes"}} {
+		_, err := runParity(t, args...)
+		if err == nil || strings.Contains(err.Error(), "re-run with --yes") || !strings.Contains(err.Error(), "already has service web") {
+			t.Fatalf("%v: %v", args, err)
+		}
+	}
+}

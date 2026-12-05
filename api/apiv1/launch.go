@@ -38,6 +38,9 @@ type LaunchPlan struct {
 	NeedValue []string       `json:"needValue"`
 	Warnings  []string       `json:"warnings"`
 	YAML      string         `json:"yaml"`
+	// Refused says why the plan can't be applied as it is: a confirm
+	// would fail, so there is nothing to confirm.
+	Refused string `json:"refused,omitempty"`
 }
 
 // LaunchService is the one service the plan runs.
