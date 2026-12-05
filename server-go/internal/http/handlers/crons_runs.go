@@ -70,6 +70,10 @@ func (h *CronsHandler) Run(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, "run cron", err)
 		return
 	}
+	if cronEditPending(c, time.Now()) {
+		h.fail(w, "run cron", fmt.Errorf("%w: the cron's last edit hasn't reached the cluster yet, so a run now would use the previous settings; retry in a few seconds", crons.ErrConflict))
+		return
+	}
 	cs := h.Svc.Kube.Clientset
 	cj, err := cs.BatchV1().CronJobs(c.Namespace).Get(ctx, cronJobName(c.Name), metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
@@ -125,6 +129,28 @@ func (h *CronsHandler) Run(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	writeJSON(w, http.StatusAccepted, JobRun{Name: job.Name, Trigger: "manual", Phase: "Running"})
+}
+
+// cronEditGrace bounds how long an edit with no operator write after it
+// counts as not applied: an edit that renders the same CronJob leaves
+// no trace.
+const cronEditGrace = 2 * time.Minute
+
+// cronEditPending: kuso-server changed the cron after the operator last
+// reconciled it, so its CronJob, which a manual run copies, may still hold
+// the previous command, image or variables.
+func cronEditPending(c *kube.KusoCron, now time.Time) bool {
+	last := func(manager string) time.Time {
+		var t time.Time
+		for _, mf := range c.ManagedFields {
+			if mf.Manager == manager && mf.Time != nil && mf.Time.After(t) {
+				t = mf.Time.Time
+			}
+		}
+		return t
+	}
+	edit := last("kuso-server")
+	return edit.After(last("helm-operator")) && now.Sub(edit) < cronEditGrace
 }
 
 // ListRuns returns the cron's runs the cluster still keeps (three

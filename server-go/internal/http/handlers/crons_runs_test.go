@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	batchv1 "k8s.io/api/batch/v1"
@@ -26,6 +27,12 @@ import (
 
 func cronRunsRouter(t *testing.T, objs ...runtime.Object) (http.Handler, *fake.Clientset) {
 	t.Helper()
+	return cronRunsRouterWith(t, nil, objs...)
+}
+
+// cronRunsRouterWith is cronRunsRouter with the crons changed by edit first.
+func cronRunsRouterWith(t *testing.T, edit func(*kube.KusoCron), objs ...runtime.Object) (http.Handler, *fake.Clientset) {
+	t.Helper()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 		kube.GVRCrons: "KusoCronList",
 	})
@@ -34,6 +41,9 @@ func cronRunsRouter(t *testing.T, objs ...runtime.Object) (http.Handler, *fake.C
 		{ObjectMeta: metav1.ObjectMeta{Name: "shop-ping"}, Spec: kube.KusoCronSpec{Project: "shop"}},
 		{ObjectMeta: metav1.ObjectMeta{Name: "shop-two-ping"}, Spec: kube.KusoCronSpec{Project: "shop-two"}},
 	} {
+		if edit != nil {
+			edit(&c)
+		}
 		m, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&c)
 		if err != nil {
 			t.Fatal(err)
@@ -107,6 +117,43 @@ func TestRunCron(t *testing.T) {
 	}
 	if rec := cronRunsReq(h, http.MethodPost, "/api/projects/shop/crons/two-ping/run"); rec.Code != http.StatusNotFound {
 		t.Errorf("another project's cron: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// A run right after an edit the operator hasn't rendered yet would copy
+// the CronJob with the previous command: it is refused until it lands.
+func TestRunCronRefusesUnappliedEdit(t *testing.T) {
+	t.Parallel()
+	const path = "/api/projects/shop/services/api/crons/nightly/run"
+	at := func(ago time.Duration) *metav1.Time {
+		return &metav1.Time{Time: time.Now().Add(-ago).Truncate(time.Second)}
+	}
+	fields := func(edit, render time.Duration) func(*kube.KusoCron) {
+		return func(c *kube.KusoCron) {
+			c.ManagedFields = []metav1.ManagedFieldsEntry{
+				{Manager: "kuso-server", Operation: metav1.ManagedFieldsOperationUpdate, Time: at(edit)},
+				{Manager: "helm-operator", Operation: metav1.ManagedFieldsOperationUpdate, Time: at(render)},
+			}
+		}
+	}
+	for _, tc := range []struct {
+		name         string
+		edit, render time.Duration
+		want         int
+	}{
+		{"edited after the last render", 2 * time.Second, time.Minute, http.StatusConflict},
+		{"rendered since", time.Minute, 2 * time.Second, http.StatusAccepted},
+		{"edit that rendered nothing, long ago", 10 * time.Minute, time.Hour, http.StatusAccepted},
+	} {
+		h, cs := cronRunsRouterWith(t, fields(tc.edit, tc.render), cronJobObj("shop-api-nightly", "reg/app:v1", batchv1.AllowConcurrent))
+		rec := cronRunsReq(h, http.MethodPost, path)
+		if rec.Code != tc.want {
+			t.Errorf("%s: %d %s, want %d", tc.name, rec.Code, rec.Body, tc.want)
+		}
+		jobs, _ := cs.BatchV1().Jobs("kuso").List(context.Background(), metav1.ListOptions{})
+		if tc.want == http.StatusConflict && (len(jobs.Items) != 0 || !strings.Contains(rec.Body.String(), "retry in a few seconds")) {
+			t.Errorf("%s: %d jobs, %s", tc.name, len(jobs.Items), rec.Body)
+		}
 	}
 }
 
