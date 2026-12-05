@@ -37,6 +37,27 @@ export function cronRunSummary(run: CronRun): string {
   return parts.filter(Boolean).join(" · ");
 }
 
+// runningReason says why a run that's still going hasn't started its
+// command: the server sends the container's waiting reason, which reads
+// as kube jargon on its own.
+export function runningReason(run: CronRun): string | undefined {
+  if (run.phase !== "Running" || !run.message) return undefined;
+  const reason = run.message.split(" ")[0];
+  switch (reason) {
+    case "PodInitializing":
+      return "Getting ready: waiting for its setup steps";
+    case "ImagePullBackOff":
+    case "ErrImagePull":
+      return "Can't pull its image";
+    case "CrashLoopBackOff":
+      return "The command keeps exiting; retrying";
+    case "CreateContainerConfigError":
+      return "Can't start: a variable or file it needs is missing";
+    default:
+      return run.message;
+  }
+}
+
 // CronRuns: the runs the cluster still keeps, their logs, and Run now.
 export function CronRuns({ project, path, canRun }: { project: string; path: string; canRun: boolean }) {
   const runs = useCronRuns(project, path);
@@ -90,6 +111,11 @@ export function CronRuns({ project, path, canRun }: { project: string; path: str
                     {r.message}
                   </span>
                 )}
+                {runningReason(r) && (
+                  <span className="min-w-0 flex-1 truncate text-xs text-[var(--text-tertiary)]" title={r.message}>
+                    {runningReason(r)}
+                  </span>
+                )}
               </button>
               {open === r.name && <RunLog project={project} path={path} run={r} />}
             </li>
@@ -105,7 +131,11 @@ function RunLog({ project, path, run }: { project: string; path: string; run: Cr
   const lines = logs.data?.lines ?? [];
   return (
     <div className="space-y-1 border-t border-[var(--border-subtle)] bg-[var(--bg-primary)] px-3 py-2">
-      {run.message && <p className="text-xs text-[var(--error)]">{run.message}</p>}
+      {run.message && (
+        <p className={cn("text-xs", run.phase === "Running" ? "text-[var(--text-secondary)]" : "text-[var(--error)]")}>
+          {runningReason(run) ?? run.message}
+        </p>
+      )}
       {logs.isPending ? (
         <Skeleton className="h-8 w-full" />
       ) : logs.isError ? (
