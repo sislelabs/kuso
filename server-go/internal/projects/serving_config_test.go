@@ -468,7 +468,7 @@ func TestServingRevertOfAnEnvImageDeploy(t *testing.T) {
 	t.Parallel()
 	s, op := servingFixture(t, kube.KusoServiceSpec{Runtime: "image", Image: &kube.KusoImage{Repository: "nginx", Tag: "1"}, Port: 80})
 	ctx := context.Background()
-	if _, err := s.DeployEnvImage(ctx, "alpha", "web", "production", DeployImageRequest{Tag: "2"}); err != nil {
+	if _, err := s.DeployEnvImage(ctx, "alpha", "web", "production", DeployImageRequest{Tag: "2", AllowExec: true}); err != nil {
 		t.Fatal(err)
 	}
 	op.roll("alpha-web-production", 1)
@@ -485,7 +485,7 @@ func TestServingRevertOfAnEnvImageDeploy(t *testing.T) {
 		t.Errorf("image moved: %+v %+v", svc.Image, env.Image)
 	}
 	op.roll("alpha-web-production", 0) // back on the serving config; the old RS keeps serving
-	if _, err := s.DeployEnvImage(ctx, "alpha", "web", "production", DeployImageRequest{Tag: "3"}); err != nil {
+	if _, err := s.DeployEnvImage(ctx, "alpha", "web", "production", DeployImageRequest{Tag: "3", AllowExec: true}); err != nil {
 		t.Fatal(err)
 	}
 	op.roll("alpha-web-production", 0)
