@@ -1,5 +1,21 @@
 import type { KusoAddon, KusoEnvironment, KusoService } from "@/types/projects";
+import { resourceGroup } from "@/lib/env-group";
 import { serviceShortName } from "@/lib/utils";
+
+const SOURCE_SERVICE = "kuso.sislelabs.com/env-group-source-service";
+
+// envGroupCopies are the services env groups made as copies of service
+// (its staging, etc.). The server's DeleteService deletes them with it,
+// mirroring kube.IsEnvGroupCopyOf.
+export function envGroupCopies(project: string, service: string, services: readonly KusoService[]): KusoService[] {
+  const fqn = `${project}-${service}`;
+  return services.filter(
+    (s) =>
+      s.metadata.name !== fqn &&
+      resourceGroup(s.metadata.labels) !== "production" &&
+      s.metadata.annotations?.[SOURCE_SERVICE] === fqn,
+  );
+}
 
 // addonsUsedBy returns the short names of the addons a service uses: the
 // ones mounted through its subscription (unset = every addon) plus any
@@ -31,9 +47,10 @@ export function exclusiveAddons(
   const self = services.find((s) => serviceShortName(project, s.metadata.name) === service);
   if (!self) return [];
   const mine = addonsUsedBy(project, self, names);
+  const copies = envGroupCopies(project, service, services);
   const others = new Set<string>();
   for (const s of services) {
-    if (s === self) continue;
+    if (s === self || copies.includes(s)) continue;
     for (const a of addonsUsedBy(project, s, names)) others.add(a);
   }
   return addons.filter((a) => {
