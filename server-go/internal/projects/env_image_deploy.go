@@ -45,6 +45,8 @@ type DeployImageRequest struct {
 	// AllowExec: the caller may point the service at another repository
 	// (project admin). Set by the handler, never from the body.
 	AllowExec bool `json:"-"`
+	// DeployHook: the service's deploy hook asks, on CI's authority.
+	DeployHook bool `json:"-"`
 }
 
 // DeployImageResult is what an image deploy or promotion did.
@@ -132,7 +134,12 @@ func (s *Service) DeployEnvImage(ctx context.Context, project, service, env stri
 	if repository != base.Repository && registryauth.ForeignRepo(project, repository) {
 		return nil, fmt.Errorf("%w: %s", ErrInvalid, registryauth.ForeignRepoReason("image repository", project))
 	}
-	img := kube.KusoImage{Repository: repository, Tag: tag, PullPolicy: base.PullPolicy, PullSecret: base.PullSecret}
+	img := kube.KusoImage{Repository: repository, Tag: tag, PullPolicy: base.PullPolicy, PullSecret: base.PullSecret, Digest: digest}
+	if !req.AllowExec && !req.DeployHook {
+		if err := s.requireRanInProduction(ctx, project, svc, cur, img, imageGate{pinned: digest != ""}); err != nil {
+			return nil, err
+		}
+	}
 	if digest == "" {
 		if digest, err = s.resolveDigest(ctx, cur, &img, req.SkipImageCheck); err != nil {
 			return nil, err

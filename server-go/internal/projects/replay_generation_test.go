@@ -29,7 +29,7 @@ func TestImageDeployAfterFailedSave_ReplayKeepsTheDeploy(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.DeployEnvImage(ctx, "alpha", "web", "production", DeployImageRequest{Tag: tc.ask}); err != nil {
+			if _, err := s.DeployEnvImage(ctx, "alpha", "web", "production", DeployImageRequest{Tag: tc.ask, AllowExec: true}); err != nil {
 				t.Fatal(err)
 			}
 			svc, err := s.Kube.GetKusoService(ctx, "kuso", "alpha-web")

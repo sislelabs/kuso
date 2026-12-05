@@ -102,6 +102,11 @@ func (s *Service) PromoteImage(ctx context.Context, project, service string, req
 		if cur := to.Spec.Image; cur != nil && cur.Repository != "" && cur.Repository != img.Repository && !req.AllowExec {
 			return nil, fmt.Errorf("%w: %s runs %s and %s runs %s; promoting another repository requires the project admin role", ErrForbidden, req.To, cur.Repository, req.From, img.Repository)
 		}
+		if !req.AllowExec {
+			if err := s.requireRanInProduction(ctx, project, svc, to, img, imageGate{promoteFrom: envGroupOf(from), pinned: img.Digest != ""}); err != nil {
+				return nil, err
+			}
+		}
 		opts.own = true
 	} else {
 		if s.Promotions == nil {
