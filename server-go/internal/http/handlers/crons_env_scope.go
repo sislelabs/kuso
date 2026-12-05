@@ -19,6 +19,7 @@ func (h *CronsHandler) cronTarget(r *http.Request) func(context.Context) ([]stri
 		if err != nil {
 			return nil, err
 		}
+		suggestInstead(ctx, envFlagInstead(h.Svc.Kube, h.Svc.Namespace, c.Spec.Project))
 		labels := []string{c.Spec.EnvScope}
 		envs, err := projectEnvs(ctx, h.Svc.Kube, h.Svc.Namespace, c.Spec.Project)
 		if err != nil {

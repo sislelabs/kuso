@@ -44,7 +44,8 @@ func checkEnvScope(ctx context.Context, claims *auth.Claims, project string, tar
 	if !claims.EnvLimited(project) {
 		return nil
 	}
-	labels, err := targets(ctx)
+	slot := &insteadSlot{}
+	labels, err := targets(context.WithValue(ctx, insteadKey{}, slot))
 	if err != nil {
 		labels = nil
 	}
@@ -54,15 +55,116 @@ func checkEnvScope(ctx context.Context, claims *auth.Claims, project string, tar
 	if claims.GrantEnvironments(project, labels...) || claims.EnvFallback(project) {
 		return nil
 	}
-	return envScopeErr(claims, project)
+	instead := ""
+	if slot.fn != nil {
+		instead = slot.fn(ctx, claims)
+	}
+	return envScopeErr(claims, project, instead)
 }
 
-func envScopeErr(claims *auth.Claims, project string) error {
+// envScopeErr refuses an env-limited caller. instead says what they can
+// name in its place (an environment's own database, a --env); "" for the
+// generic advice.
+func envScopeErr(claims *auth.Claims, project, instead string) error {
 	why := auth.ErrEnvAccess
 	if claims.Scope.EnvLimited() {
 		why = auth.ErrScope
 	}
-	return fmt.Errorf("%w: %s; name one of those environments, and nothing production uses may be affected", why, claims.EnvLimitString(project))
+	if instead == "" {
+		instead = "name one of those environments"
+	}
+	return fmt.Errorf("%w: %s; %s, and nothing production uses may be affected", why, claims.EnvLimitString(project), instead)
+}
+
+type insteadKey struct{}
+
+// insteadSlot carries, from a targets func to its refusal, how to say what
+// the caller could act on instead: only the targets func knows what kind
+// of thing the request is about.
+type insteadSlot struct {
+	fn func(context.Context, *auth.Claims) string
+}
+
+// suggestInstead records, for the refusal of the request whose targets are
+// being resolved in ctx, how to name what the caller may act on instead.
+func suggestInstead(ctx context.Context, fn func(context.Context, *auth.Claims) string) {
+	if s, ok := ctx.Value(insteadKey{}).(*insteadSlot); ok {
+		s.fn = fn
+	}
+}
+
+// callerEnvLabels are the project's environments, other than production,
+// that the caller may act in.
+func callerEnvLabels(ctx context.Context, k *kube.Client, homeNS, project string, claims *auth.Claims) []string {
+	envs, err := projectEnvs(ctx, k, homeNS, project)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for i := range envs {
+		l := envs[i].Labels[kube.LabelEnv]
+		if l != "" && l != "production" && !slices.Contains(out, l) && claims.AllowsEnvironments(project, l) {
+			out = append(out, l)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// addonInstead names the project's addons of the environments the caller
+// may act in, the copies of addon first: "db-staging", not the production
+// database that was refused.
+func addonInstead(k *kube.Client, homeNS, project, addon string) func(context.Context, *auth.Claims) string {
+	return func(ctx context.Context, claims *auth.Claims) string {
+		envs := callerEnvLabels(ctx, k, homeNS, project, claims)
+		if len(envs) == 0 {
+			return ""
+		}
+		list, err := k.ListKusoAddonsByLabels(ctx, projectNamespace(ctx, k, homeNS, project), map[string]string{kube.LabelProject: project})
+		if err != nil {
+			return ""
+		}
+		var copies, others []string
+		for i := range list {
+			a := &list[i]
+			if a.Spec.Project != project || a.Name == addons.CRName(project, addon) || !slices.Contains(envs, a.Labels[kube.LabelEnv]) {
+				continue
+			}
+			short := strings.TrimPrefix(a.Name, project+"-")
+			if strings.HasPrefix(short, addon+"-") {
+				copies = append(copies, short)
+			} else {
+				others = append(others, short)
+			}
+		}
+		names := append(copies, others...)
+		if len(names) == 0 {
+			return ""
+		}
+		return fmt.Sprintf("%s isn't one of those environments' own; use %s instead", addon, orList(names))
+	}
+}
+
+// envFlagInstead says to name the copy in one of the caller's environments.
+func envFlagInstead(k *kube.Client, homeNS, project string) func(context.Context, *auth.Claims) string {
+	return func(ctx context.Context, claims *auth.Claims) string {
+		envs := callerEnvLabels(ctx, k, homeNS, project, claims)
+		if len(envs) == 0 {
+			return ""
+		}
+		flags := make([]string, len(envs))
+		for i, e := range envs {
+			flags[i] = "--env " + e
+		}
+		return "act on that environment's own copy with " + orList(flags)
+	}
+}
+
+func orList(items []string) string {
+	if len(items) == 1 {
+		return items[0]
+	}
+	return strings.Join(items[:len(items)-1], ", ") + " or " + items[len(items)-1]
 }
 
 // envConfined reports whether the caller acts on project only through the
@@ -341,6 +443,7 @@ func addonEnvTargets(k *kube.Client, homeNS, project, addon string) func(context
 		if a.Spec.Project != project {
 			return nil, kube.ErrNotOwned
 		}
+		suggestInstead(ctx, addonInstead(k, homeNS, project, addon))
 		if isExternalAddon(a) || isInstanceAddon(a) {
 			return nil, errors.New("the addon is not one environment's")
 		}
