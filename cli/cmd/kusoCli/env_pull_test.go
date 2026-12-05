@@ -60,6 +60,12 @@ func TestCheckLocalProductionNamesTheGate(t *testing.T) {
 	if err := checkLocalProduction(&kusoApi.ResolvedEnv{Name: "production", Production: true}, resolveOpts{production: true, yes: true}); err != nil {
 		t.Errorf("with --yes: %v", err)
 	}
+	// Without --production and without a terminal, name both flags: the
+	// confirmation --production leads to would refuse next.
+	err = checkLocalProduction(&kusoApi.ResolvedEnv{Name: "production", Production: true}, resolveOpts{})
+	if err == nil || !strings.Contains(err.Error(), "--production --yes") {
+		t.Errorf("no --production, no terminal: %v", err)
+	}
 }
 
 // The hint after a production pull must be a command kuso dev accepts.

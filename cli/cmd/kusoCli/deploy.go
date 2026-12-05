@@ -54,7 +54,8 @@ service's own image.
 A deploy-level API token may do this, and one limited to an environment may do
 it there. Another repository than the environment runs needs the project admin
 role.`,
-	Example: `  kuso deploy image shop web --env staging --tag v1.4.2 --wait
+	Example: `  kuso deploy image shop web --tag v1.4.2 --wait
+  kuso deploy image shop web --env staging --tag v1.4.2 --wait
   kuso deploy image shop web --env staging --tag v1.4.2@sha256:…
   kuso promote shop web --from staging --wait
   kuso deploy image shop web --env staging --follow-service`,
@@ -245,14 +246,13 @@ func overrideExample(cmd *cobra.Command) string {
 
 func init() {
 	f := deployImageCmd.Flags()
-	f.StringVar(&deployImageEnv, "env", "", "environment to deploy to (required)")
+	f.StringVar(&deployImageEnv, "env", "production", "environment to deploy to")
 	f.StringVar(&deployImageTag, "tag", "", "tag to deploy, optionally <tag>@sha256:<digest>")
 	f.StringVar(&deployImageRepo, "image-repo", "", "registry image (default: the one the environment runs; another needs the project admin role)")
 	f.BoolVar(&deployImageFollow, "follow-service", false, "put the environment back on the service's image")
 	f.BoolVar(&deployImageSkipCheck, "skip-image-check", false, "deploy a tag the registry says is missing")
 	f.BoolVarP(&deployImageYes, "yes", "y", false, "skip the confirmation prompt of --follow-service")
 	f.StringVarP(&deployImageOutput, "output", "o", "table", "output format [table, json]")
-	_ = deployImageCmd.MarkFlagRequired("env")
 	addRolloutWait(deployImageCmd, "env")
 	deployCmd.AddCommand(deployImageCmd)
 	rootCmd.AddCommand(deployCmd)

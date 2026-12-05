@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 // registerGuessedCommands hangs hidden aliases on the command shapes
@@ -30,6 +31,33 @@ func registerGuessedCommands(root *cobra.Command) {
 			c.Args = cobra.ExactArgs(2)
 		}
 	}
+	buildCmd.AddCommand(buildLogsGuess())
+}
+
+// buildLogsGuess is `kuso build logs <p> <s> <id>`: build logs live at
+// `kuso logs <p> <s> --build <id>`.
+func buildLogsGuess() *cobra.Command {
+	c := &cobra.Command{
+		Use:    "logs <project> <service> <build-id>",
+		Short:  "Print a build's logs (same as kuso logs <project> <service> --build <build-id>)",
+		Hidden: true,
+		Args:   cobra.RangeArgs(2, 3),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 2 {
+				return fmt.Errorf("name the build: kuso logs %s %s --build <build-id> (ids from kuso build list %s %s)", args[0], args[1], args[0], args[1])
+			}
+			old := logsBuild
+			defer func() { logsBuild = old }()
+			logsBuild = args[2]
+			return logsCmd.RunE(cmd, args[:2])
+		},
+	}
+	logsCmd.Flags().VisitAll(func(f *pflag.Flag) {
+		if f.Name != "build" && f.Name != "env" {
+			c.Flags().AddFlag(f)
+		}
+	})
+	return c
 }
 
 var guessedRegistered bool
