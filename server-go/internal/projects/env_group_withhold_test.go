@@ -126,3 +126,42 @@ func TestEnvGroupOp_KeepsReadSecrets(t *testing.T) {
 		t.Errorf("resumed admin create emptied API_KEY: %q", copied.Data["API_KEY"])
 	}
 }
+
+// A plain production value is copied as plain: it is no secret, so the
+// clone lists it as plain and the copy warning leaves it out.
+func TestCreateEnvGroup_KeepsPlainValuesPlain(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	src := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: kube.ServiceSecretName("acme", "web"), Namespace: "kuso"},
+		Data: map[string][]byte{
+			"API_KEY":  []byte("sk-prod"),
+			"GREETING": []byte("hello"),
+		},
+	}
+	markEnvValueKind(src, "API_KEY", "sk-prod", false)
+	markEnvValueKind(src, "GREETING", "hello", true)
+	s := fakeServiceWithSecrets(t, []runtime.Object{src},
+		seedProject("acme", kube.KusoProjectSpec{BaseDomain: "apps.example.com"}),
+		seedService("acme", "web", kube.KusoServiceSpec{Project: "acme", Port: 8080}),
+		seedEnv("acme", "web", "production", "main", "acme-web-production"),
+	)
+	sum, err := s.CreateEnvGroup(ctx, "acme", CreateEnvGroupRequest{Name: "stg", ReadSecrets: true})
+	if err != nil {
+		t.Fatalf("CreateEnvGroup: %v", err)
+	}
+	copied, err := s.Kube.Clientset.CoreV1().Secrets("kuso").Get(ctx, kube.ServiceSecretName("acme", "web-stg"), metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("clone secret: %v", err)
+	}
+	kinds := envValueKinds(copied)
+	if p := plainState(kinds, "GREETING", string(copied.Data["GREETING"])); p == nil || !*p {
+		t.Errorf("GREETING in the clone is not plain: kinds %v", kinds)
+	}
+	if p := plainState(kinds, "API_KEY", string(copied.Data["API_KEY"])); p == nil || *p {
+		t.Errorf("API_KEY in the clone is not a secret: kinds %v", kinds)
+	}
+	if !slices.Contains(sum.Warnings, "web-stg: 1 secret(s) copied with production's value (API_KEY); give the group its own values, PR previews based on it won't receive these") {
+		t.Errorf("copy warning should name API_KEY alone: %q", sum.Warnings)
+	}
+}

@@ -909,22 +909,29 @@ func (s *Service) createEnvGroup(outer context.Context, project string, req Crea
 		// label-consistent name. Best-effort: a missing source secret just
 		// means there's nothing to copy (service had no managed secrets).
 		var secretRewrites, secretWarnings, prodValued []string
-		rewriteSecretValue := func(key string, val []byte) []byte {
+		// A plain value (env set without --secret) is no secret: it is
+		// copied as is and stays out of the production-values warning.
+		// A caller who may not read secrets still gets none of them.
+		keepProdValue := func(key string, plain bool) bool {
+			if !req.ReadSecrets {
+				prodValued = append(prodValued, key)
+				return false
+			}
+			if !plain {
+				prodValued = append(prodValued, key)
+			}
+			return true
+		}
+		rewriteSecretValue := func(key string, val []byte, plain bool) []byte {
 			if !utf8.Valid(val) {
-				if len(val) > 0 {
-					prodValued = append(prodValued, key)
-					if !req.ReadSecrets {
-						return []byte{}
-					}
+				if len(val) > 0 && !keepProdValue(key, plain) {
+					return []byte{}
 				}
 				return val
 			}
 			out, _ := rewriteProdHosts(string(val), prodHosts)
-			if len(val) > 0 && out == string(val) {
-				prodValued = append(prodValued, key)
-				if !req.ReadSecrets {
-					return []byte{}
-				}
+			if len(val) > 0 && out == string(val) && !keepProdValue(key, plain) {
+				return []byte{}
 			}
 			rw, warn := literalNotes(newSvcShort, key, string(val), out)
 			secretRewrites, secretWarnings = append(secretRewrites, rw...), append(secretWarnings, warn...)
@@ -1809,7 +1816,7 @@ func freshAddonShorts(m map[string]string) []string {
 // destination already exists (re-run), it is left as-is. transform, when
 // set, rewrites each value (called in key order); created reports whether
 // the destination was written, i.e. whether those rewrites took effect.
-func (s *Service) copyManagedServiceSecret(ctx context.Context, ns, srcShort, dstShort, project, envName string, transform func(key string, val []byte) []byte) (created bool, err error) {
+func (s *Service) copyManagedServiceSecret(ctx context.Context, ns, srcShort, dstShort, project, envName string, transform func(key string, val []byte, plain bool) []byte) (created bool, err error) {
 	if s.Kube == nil || s.Kube.Clientset == nil {
 		return false, nil // no core client wired (test fixtures) — nothing to copy
 	}
@@ -1830,13 +1837,7 @@ func (s *Service) copyManagedServiceSecret(ctx context.Context, ns, srcShort, ds
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	for _, k := range keys {
-		v := src.Data[k]
-		if transform != nil {
-			v = transform(k, v)
-		}
-		data[k] = v
-	}
+	srcKinds := envValueKinds(src)
 	dst := &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      dstName,
@@ -1851,6 +1852,18 @@ func (s *Service) copyManagedServiceSecret(ctx context.Context, ns, srcShort, ds
 		Type: corev1.SecretTypeOpaque,
 		Data: data,
 	}
+	for _, k := range keys {
+		v := src.Data[k]
+		p := plainState(srcKinds, k, string(v))
+		plain := p != nil && *p
+		if transform != nil {
+			v = transform(k, v, plain)
+		}
+		data[k] = v
+		if p != nil {
+			markEnvValueKind(dst, k, string(v), plain)
+		}
+	}
 	_, err = s.Kube.CreateProjectSecret(ctx, ns, dst)
 	if apierrors.IsAlreadyExists(err) {
 		// A leftover from an earlier failed or deleted group: refresh it so
@@ -1863,6 +1876,14 @@ func (s *Service) copyManagedServiceSecret(ctx context.Context, ns, srcShort, ds
 			return false, fmt.Errorf("%w: secret %s already exists and doesn't belong to project %s", ErrConflict, dstName, project)
 		}
 		existing.Data = data
+		if existing.Annotations == nil {
+			existing.Annotations = map[string]string{}
+		}
+		if kinds, ok := dst.Annotations[envValueKindsAnnotation]; ok {
+			existing.Annotations[envValueKindsAnnotation] = kinds
+		} else {
+			delete(existing.Annotations, envValueKindsAnnotation)
+		}
 		if _, uerr := s.Kube.Clientset.CoreV1().Secrets(ns).Update(ctx, existing, metav1.UpdateOptions{}); uerr != nil {
 			return false, fmt.Errorf("refresh clone secret %s: %w", dstName, uerr)
 		}
