@@ -23,6 +23,7 @@ import (
 	"kuso/server/internal/forecast"
 	"kuso/server/internal/health"
 	"kuso/server/internal/hostcheck"
+	"kuso/server/internal/imagerelease"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/needs"
 	"kuso/server/internal/notify"
@@ -30,6 +31,7 @@ import (
 	"kuso/server/internal/playbooks"
 	"kuso/server/internal/podreason"
 	"kuso/server/internal/podusage"
+	"kuso/server/internal/projects"
 	"kuso/server/internal/runs"
 	"kuso/server/internal/serverstate"
 	"kuso/server/internal/snapshot"
@@ -260,6 +262,9 @@ func (h *ProjectsHandler) buildNeeds(ctx context.Context) (needsSnapshot, error)
 	add("traffic", items, err)
 	items, err = h.needsBuilds(ctx, envs)
 	add("builds", items, err)
+	add("release hooks", needsReleaseHooks(envs), nil)
+	items, err = h.needsCrons()
+	add("crons", items, err)
 	items, err = h.needsBackups(ctx)
 	add("backups", items, err)
 	items, err = h.needsCerts(ctx, envs)
@@ -319,6 +324,10 @@ type needsEnv struct {
 	ns, cr, project, service, env string
 	hosts                         []string
 	spec                          *kube.KusoEnvironmentSpec
+	// releaseFailure: the image deployed here is held back because its
+	// release hook failed (projects.ReleaseHookFailure).
+	releaseFailure  string
+	releaseFailedAt string
 }
 
 func (h *ProjectsHandler) needsEnvs(ctx context.Context) (map[string]needsEnv, error) {
@@ -347,7 +356,8 @@ func (h *ProjectsHandler) needsEnvs(ctx context.Context) (map[string]needsEnv, e
 			}
 		}
 		out[e.Namespace+"/"+e.Name] = needsEnv{ns: e.Namespace, cr: e.Name, project: e.Spec.Project,
-			service: strings.TrimPrefix(e.Spec.Service, e.Spec.Project+"-"), env: name, hosts: hosts, spec: &e.Spec}
+			service: strings.TrimPrefix(e.Spec.Service, e.Spec.Project+"-"), env: name, hosts: hosts, spec: &e.Spec,
+			releaseFailure: projects.ReleaseHookFailure(e), releaseFailedAt: e.Annotations[imagerelease.AnnFailedAt]}
 	}
 	return out, nil
 }
@@ -417,10 +427,18 @@ func (h *ProjectsHandler) needsWorkloads(ctx context.Context, envs map[string]ne
 		why := needs.CommandFix("See why", fmt.Sprintf("kuso service crash %s %s --env %s", b.Project, b.Service, env), link)
 		var missing []needs.Fix
 		if fixKey == "" && !b.OOM {
-			if name := h.crashMissingEnv(ctx, b); name != "" {
+			report := h.crashReport(ctx, b)
+			switch {
+			case report == nil:
+			case report.Classification.MissingEnvName() != "":
+				name := report.Classification.MissingEnvName()
 				fixKey = "env"
 				it.Cause = fmt.Sprintf("It exits because %s is not set.", name)
 				missing = []needs.Fix{missingEnvFix(b.Project, b.Service, env, name, notify.ServiceLink(b.Project, b.Service, "variables", env))}
+			case report.StoppedByHealthcheck:
+				fixKey = "healthcheck"
+				it.Cause = report.Classification.Summary
+				missing = healthcheckFixes(b.Project, b.Service, env, e.spec, notify.ServiceLink(b.Project, b.Service, "settings", env))
 			}
 		}
 		if b.Serving {
@@ -447,18 +465,40 @@ func (h *ProjectsHandler) needsWorkloads(ctx context.Context, envs map[string]ne
 	return out, nil
 }
 
-// crashMissingEnv is the variable a crashing service's last run said it
-// is missing, read from its logs the way `kuso service crash` reads them;
-// "" when it said nothing of the kind or the logs could not be read.
-func (h *ProjectsHandler) crashMissingEnv(ctx context.Context, b health.BadWorkload) string {
+// crashReport is what `kuso service crash` says about a crashing
+// service's last run; nil when it was not classified or could not be read.
+func (h *ProjectsHandler) crashReport(ctx context.Context, b health.BadWorkload) *projects.CrashReport {
 	if h.Svc == nil || b.EnvCR == "" {
-		return ""
+		return nil
 	}
 	report, _, err := h.Svc.CrashReport(ctx, b.Project, b.Service, b.EnvCR)
 	if err != nil || report == nil || report.Classification == nil {
-		return ""
+		return nil
 	}
-	return report.Classification.MissingEnvName()
+	return report
+}
+
+// healthcheckFixes are the commands for a service its liveness check
+// keeps stopping: see what the check gets, or take the check away.
+func healthcheckFixes(project, service, env string, spec *kube.KusoEnvironmentSpec, link string) []needs.Fix {
+	set := fmt.Sprintf("kuso service set %s %s", project, service)
+	if spec == nil {
+		return nil
+	}
+	if spec.Healthcheck == nil || spec.Healthcheck.Path == "" {
+		return []needs.Fix{needs.CommandFix("Turn the port check off", set+" --tcp-liveness off", link)}
+	}
+	test := fmt.Sprintf("kuso service test-healthcheck %s %s --path %s", project, service, spec.Healthcheck.Path)
+	if p := spec.Healthcheck.Port; p > 0 {
+		test += fmt.Sprintf(" --port %d", p)
+	}
+	if env != "" && env != "production" {
+		test += " --env " + env
+	}
+	return []needs.Fix{
+		needs.CommandFix("Test the health check", test, link),
+		needs.CommandFix("Remove the health check", set+" --healthcheck-path ''", link),
+	}
 }
 
 // missingEnvFix is the command that sets the variable a crash names.

@@ -237,7 +237,7 @@ func (s *Service) applyDBPassword(ctx context.Context, ch *credentialChange, a *
 		slog.WarnContext(ctx, "addons: the release still holds the previous password until its next reconcile", "addon", a.Name, "err", err)
 	}
 	res := &DBRotateResult{User: user, RootRotated: legacyRoot}
-	res.Message = fmt.Sprintf("%s has a new password in %s; services using it are restarting. Sessions opened with the old password stay connected until they close.", user, connName)
+	res.Message = fmt.Sprintf("%s has a new password in %s; services using it are restarting. Sessions opened with the old password stay connected until they close. A kuso sandbox already running still has the old password: create a new one (kuso sandbox create).", user, connName)
 	if legacyRoot {
 		res.Message += " This addon predates separate root credentials, so root moved to the new password too."
 	}

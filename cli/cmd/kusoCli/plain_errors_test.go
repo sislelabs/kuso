@@ -18,6 +18,11 @@ func TestPlainError(t *testing.T) {
 		{`Operation cannot be fulfilled on kusoservices "shop-web": the object has been modified; please apply your changes to the latest version and try again (409)`, "", "",
 			[]string{"run the command again"}},
 		{`Get "https://k/api": context deadline exceeded`, "", "", []string{"didn't answer in time", "next: kuso doctor"}},
+		// A blackholed address printed only the raw dial error.
+		{`Get "https://kuso.example.com/api/projects": dial tcp 10.255.255.1:443: i/o timeout (Client.Timeout exceeded while awaiting headers)`, "", "",
+			[]string{"can't reach kuso at https://kuso.example.com (", "next: kuso doctor"}},
+		{`Get "https://kuso.example.com/api/projects": dial tcp 127.0.0.1:443: connect: connection refused`, "", "",
+			[]string{"can't reach kuso at https://kuso.example.com"}},
 		// No service named: no command that needs one.
 		{`OOMKilled`, "shop", "", []string{"ran out of memory"}},
 	} {

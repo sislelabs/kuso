@@ -44,6 +44,9 @@ func TestEnvStatusReason(t *testing.T) {
 		{map[string]any{"state": "rollout_failing", "stateDetail": "the new version fails its health check (GET /h → 404); the previous version is still serving"},
 			"The new version fails its health check (GET /h → 404); the previous version is still serving"},
 		{map[string]any{"state": "deploying", "stateDetail": "rolling out — 0/1 replicas updated"}, "Rolling out — 0/1 replicas updated"},
+		// An older server called an image held back by its release hook running.
+		{map[string]any{"state": "running", "applyError": "the release hook of r:v2 failed (exit code 3, attempt 1); the previous image keeps serving"},
+			"Not applied: the release hook of r:v2 failed (exit code 3, attempt 1); the previous image keeps serving"},
 	}
 	for _, c := range cases {
 		if got := envStatusReason(c.status); got != c.want {

@@ -32,9 +32,9 @@ func (s *Service) envRolloutPending(ns string, e *kube.KusoEnvironment, svc *kub
 	return rolloutPending(e, dep, svc, time.Now())
 }
 
-// releaseHookFailure says why the env's pending image isn't live, "" while
+// ReleaseHookFailure says why the env's pending image isn't live, "" while
 // its release hook has not failed.
-func releaseHookFailure(e *kube.KusoEnvironment) string {
+func ReleaseHookFailure(e *kube.KusoEnvironment) string {
 	if e.Spec.PendingImage == nil || e.Annotations[imagerelease.AnnFailedImage] == "" {
 		return ""
 	}
@@ -55,7 +55,7 @@ func rolloutPending(e *kube.KusoEnvironment, dep *appsv1.Deployment, svc *kube.K
 	if e.Spec.Stopped {
 		return ""
 	}
-	if e.Spec.PendingImage != nil && e.Spec.Kind != "preview" && releaseHookFailure(e) == "" {
+	if e.Spec.PendingImage != nil && e.Spec.Kind != "preview" && ReleaseHookFailure(e) == "" {
 		return rolloutApplying
 	}
 	if reconcilePending(*e, now) && now.Sub(lastSpecMutation(*e)) < applyGrace {
