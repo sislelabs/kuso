@@ -118,6 +118,18 @@ type EnvGroupSummary struct {
 	// Operation is the create or delete under way, or the last one for an
 	// hour after it ended.
 	Operation *EnvGroupOperation `json:"operation,omitempty"`
+	// Seeds are the group's databases copied from another environment's:
+	// the copy runs in the background after the environment is created.
+	Seeds []EnvSeed `json:"seeds,omitempty"`
+}
+
+// EnvSeed is one database copy into an environment's database.
+type EnvSeed struct {
+	Addon string `json:"addon"`
+	// State is running, succeeded or failed.
+	State    string `json:"state"`
+	Reason   string `json:"reason,omitempty"`
+	SeededAt string `json:"seededAt,omitempty"`
 }
 
 // labelEnv constant lives in projects.go (kuso.sislelabs.com/env).
@@ -187,6 +199,7 @@ func (s *Service) envGroups(ctx context.Context, project string) (map[string]*En
 	type groupAcc struct {
 		services    map[string]struct{}
 		addons      map[string]struct{}
+		seeds       []EnvSeed
 		policy      map[string]AddonPolicy
 		kind        string
 		createdAt   string
@@ -284,6 +297,9 @@ func (s *Service) envGroups(ctx context.Context, project string) (map[string]*En
 		}
 		g := mk(groupName)
 		g.addons[short] = struct{}{}
+		if state, reason := kube.SeedStateOf(a.Annotations); state != "" {
+			g.seeds = append(g.seeds, EnvSeed{Addon: short, State: state, Reason: reason, SeededAt: a.Annotations[kube.AnnSeededAt]})
+		}
 	}
 
 	// Production is implicit even on a fresh project.
@@ -302,6 +318,7 @@ func (s *Service) envGroups(ctx context.Context, project string) (map[string]*En
 			AddonPolicy: g.policy,
 			CreatedAt:   g.createdAt,
 			Warnings:    []string{},
+			Seeds:       g.seeds,
 		}
 		if sum.Kind == "" {
 			if name == "production" {

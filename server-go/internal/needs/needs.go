@@ -7,6 +7,7 @@ package needs
 
 import (
 	"cmp"
+	"encoding/json"
 	"slices"
 	"strings"
 	"time"
@@ -61,6 +62,7 @@ const (
 	KindTokenExpiring  = "token-expiring"
 	KindSandboxExpires = "sandbox-expiring"
 	KindChangeRequest  = "change-request"
+	KindSeedFailed     = "seed-failed"
 )
 
 // Item is one thing to act on.
@@ -123,6 +125,14 @@ func PlaybookFix(id playbooks.ID, label string, t playbooks.Target) Fix {
 // CommandFix is a fix that is a command to run, not a button.
 func CommandFix(label, cli, link string) Fix {
 	return Fix{Label: label, CLI: cli, Link: link}
+}
+
+// CallAPI gives f the MCP call_api request that does what its command
+// does, for an agent with no shell.
+func (f Fix) CallAPI(method, path string, body any) Fix {
+	b, _ := json.Marshal(map[string]any{"method": method, "path": path, "body": body, "confirm": true})
+	f.MCP = "call_api " + string(b)
+	return f
 }
 
 // ID joins the parts that name an item; empty parts are dropped.

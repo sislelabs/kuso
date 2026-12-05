@@ -113,6 +113,13 @@ var envGroupGetCmd = &cobra.Command{
 		fmt.Printf("environment %s/%s (kind=%s)\n", args[0], asString(e["name"]), asString(e["kind"]))
 		fmt.Printf("  services: %s\n", joinAny(e["services"]))
 		fmt.Printf("  addons:   %s\n", joinAny(e["addons"]))
+		seeds, err := envSeedsOf(resp.Body())
+		if err != nil {
+			return err
+		}
+		for _, s := range seeds {
+			fmt.Printf("  %s\n", envSeedLine(s))
+		}
 		return nil
 	},
 }

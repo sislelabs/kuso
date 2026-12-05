@@ -107,7 +107,9 @@ kuso environment add shop web staging --branch develop   # a branch the service 
 
 # Options:
 #   --host <fqdn>       custom host for the env (else auto <svc>-staging.<base>)
-#   --seed-from <env>   copy a DB snapshot from another env (e.g. production)
+#   --seed-from <env>   copy a DB snapshot from another env (e.g. production); the
+#                       copy runs in the background (DB empty until it lands):
+#                       add --wait to block, or watch `kuso environment get shop staging`
 #   --addons <kinds>    which stateful kinds get their OWN per-env instance
 #   --share-addons      legacy: share production's addons instead (no isolation;
 #                       s3 buckets are mounted read-only unless --s3-read-write)

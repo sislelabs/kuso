@@ -107,7 +107,7 @@ var logsSearchCmd = &cobra.Command{
 			return fmt.Errorf("decode: %w", err)
 		}
 		if len(out.Lines) == 0 {
-			fmt.Fprintln(os.Stderr, "no matching log lines")
+			fmt.Fprintln(os.Stderr, "no matching log lines (lines reach the search a few seconds after they are written; for the newest, try again shortly or use 'kuso logs')")
 			return nil
 		}
 		// Print oldest-first so a tail-follow user sees chronological

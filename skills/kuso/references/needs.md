@@ -31,6 +31,7 @@ What it reports:
 | `update`, `drift` | kuso update available; platform pieces on an older setup | `kuso upgrade`; drift needs ssh |
 | `token-expiring`, `sandbox-expiring` | your token or a sandbox ends soon | new token, `kuso sandbox extend` |
 | `change-request` | someone asked for a change you may approve | `kuso request list --project <p> --status pending` |
+| `seed-failed` | an environment's database copy (`--seed-from`, previews) failed, so it runs on an empty or partial database | delete the environment and add it again |
 
 Items close themselves once the condition clears. Admins also see kuso's own
 items (no project). A note "could not check …" means a source was down and
