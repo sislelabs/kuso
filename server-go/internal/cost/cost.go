@@ -9,6 +9,7 @@ package cost
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -255,10 +256,15 @@ func Pods(resources map[string]any, n int, volumes []kube.KusoVolume) Usage {
 var addonSizes = map[string]struct {
 	cpuMilli, memBytes, diskBytes int64
 }{
+	"tiny":   {50, 96 << 20, 5 * gib},
 	"small":  {100, 256 << 20, 5 * gib},
 	"medium": {250, 512 << 20, 20 * gib},
 	"large":  {500, 1 << 30, 100 * gib},
 }
+
+// tinyKinds take the tiny size; the chart gives every other kind small
+// (addons.tinyKinds).
+var tinyKinds = []string{"postgres", "redis", "valkey", "nats", "mailpit", "meilisearch"}
 
 // haReplicas is the pod count kind runs with ha: true (docs/ADDON_HA.md).
 var haReplicas = map[string]int{"postgres": 3, "redis": 3, "nats": 3}
@@ -275,7 +281,7 @@ func Addon(s *kube.KusoAddonSpec) Usage {
 // AddonShape is Addon from the individual fields, for a planned addon.
 func AddonShape(kind, size string, ha bool, storageSize string, resources map[string]any) Usage {
 	sz, ok := addonSizes[size]
-	if !ok {
+	if !ok || (size == "tiny" && !slices.Contains(tinyKinds, kind)) {
 		sz = addonSizes["small"]
 	}
 	cpu, mem := sz.cpuMilli, sz.memBytes

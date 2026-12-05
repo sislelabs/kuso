@@ -48,11 +48,11 @@ type Target struct {
 	// overwrite. A limit floor applies only to a container that already
 	// has that limit.
 	CPURequest, MemRequest, CPULimit, MemLimit string
-	// LegacyCPURequest / LegacyMemRequest are requests an earlier kuso
+	// LegacyCPURequests / LegacyMemRequests are requests an earlier kuso
 	// shipped. A request equal to one is set to the current floor, even
 	// when that lowers it; any other value was set by the operator and
 	// stays. Requests only: a lowered limit can OOM-kill the pod.
-	LegacyCPURequest, LegacyMemRequest string
+	LegacyCPURequests, LegacyMemRequests []string
 	// LegacyCPULimit is a CPU limit an earlier kuso stamped on this
 	// container and that should not be there at all. A limit equal to
 	// it is removed; any other value was set by the operator and stays.
@@ -87,7 +87,7 @@ var defaults = []Target{
 		MemLimit:       "1Gi",
 		LegacyCPULimit: "500m",
 		// install.sh and this floor before the single-node sizing.
-		LegacyCPURequest: "250m",
+		LegacyCPURequests: []string{"250m"},
 		// Past this the Go collector runs harder instead of the kernel
 		// OOM-killing the proxy.
 		GoMemLimitPercent: 80,
@@ -98,9 +98,12 @@ var defaults = []Target{
 		Namespace:     "kuso-operator-system",
 		Deployment:    "kuso-operator-controller-manager",
 		ContainerName: "manager",
-		CPURequest:    "100m",
-		MemRequest:    "192Mi",
-		CPULimit:      "1000m",
+		// Idle it averages ~35m; the 2-core limit covers replays.
+		CPURequest: "50m",
+		// deploy/operator.yaml and this floor before the light sizing.
+		LegacyCPURequests: []string{"100m", "200m"},
+		MemRequest:        "192Mi",
+		CPULimit:          "1000m",
 		// A full replay of 2,300 releases peaks at ~610Mi (see
 		// deploy/operator.yaml). At 768Mi that left the collector too
 		// little room, and at larger fleets the kernel OOM-killed the
@@ -142,10 +145,10 @@ var defaults = []Target{
 		ContainerName: "prometheus",
 		// deploy/prometheus.yaml before the single-node sizing; the
 		// updater never re-applies that Deployment.
-		CPURequest:       "20m",
-		MemRequest:       "96Mi",
-		LegacyCPURequest: "50m",
-		LegacyMemRequest: "256Mi",
+		CPURequest:        "20m",
+		MemRequest:        "96Mi",
+		LegacyCPURequests: []string{"50m"},
+		LegacyMemRequests: []string{"256Mi"},
 	},
 }
 
@@ -382,11 +385,11 @@ func buildPatch(dep *appsv1.Deployment, t Target, priority bool) (map[string]any
 	// the ones we want to change.
 	resPatch := map[string]map[string]any{}
 	if needRaise(c.Resources.Requests, corev1.ResourceCPU, t.CPURequest, true) ||
-		isLegacy(c.Resources.Requests, corev1.ResourceCPU, t.LegacyCPURequest) {
+		isLegacy(c.Resources.Requests, corev1.ResourceCPU, t.LegacyCPURequests...) {
 		ensure(resPatch, "requests")["cpu"] = t.CPURequest
 	}
 	if needRaise(c.Resources.Requests, corev1.ResourceMemory, t.MemRequest, true) ||
-		isLegacy(c.Resources.Requests, corev1.ResourceMemory, t.LegacyMemRequest) {
+		isLegacy(c.Resources.Requests, corev1.ResourceMemory, t.LegacyMemRequests...) {
 		ensure(resPatch, "requests")["memory"] = t.MemRequest
 	}
 	if isLegacy(c.Resources.Limits, corev1.ResourceCPU, t.LegacyCPULimit) {
@@ -450,13 +453,17 @@ func goMemLimit(c *corev1.Container, t Target) string {
 	return fmt.Sprintf("%dMiB", limit.Value()*int64(t.GoMemLimitPercent)/100/(1<<20))
 }
 
-func isLegacy(have corev1.ResourceList, k corev1.ResourceName, legacy string) bool {
-	if legacy == "" {
+func isLegacy(have corev1.ResourceList, k corev1.ResourceName, legacy ...string) bool {
+	cur, has := have[k]
+	if !has {
 		return false
 	}
-	cur, has := have[k]
-	lq, err := resource.ParseQuantity(legacy)
-	return has && err == nil && cur.Cmp(lq) == 0
+	for _, l := range legacy {
+		if lq, err := resource.ParseQuantity(l); err == nil && cur.Cmp(lq) == 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // needsProbeUpgrade returns true when we should overwrite the probe

@@ -485,7 +485,7 @@ type manageAddonArgs struct {
 	Name    string `json:"name" jsonschema:"addon name (used in connection-secret name)"`
 	Kind    string `json:"kind,omitempty" jsonschema:"required for add" enum:"postgres,redis,valkey,mongodb,mysql,rabbitmq,s3,mailpit,nats,meilisearch,clickhouse,redpanda"`
 	Version string `json:"version,omitempty"`
-	Size    string `json:"size,omitempty" jsonschema:"small|medium|large (default: small)"`
+	Size    string `json:"size,omitempty" jsonschema:"tiny|small|medium|large (default small; tiny: light engines only)"`
 	HA      bool   `json:"ha,omitempty"`
 	Confirm bool   `json:"confirm,omitempty" jsonschema:"must be true to actually mutate"`
 	// ConfirmName is forwarded as the server's ?confirm= data-loss

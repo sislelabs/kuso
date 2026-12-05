@@ -364,11 +364,13 @@ export interface KusoEnvironmentSummary {
   status?: KusoEnvironment["status"];
 }
 
+export type AddonSize = "tiny" | "small" | "medium" | "large";
+
 export interface KusoAddonSpec {
   project: string;
   kind: string;
   version?: string;
-  size?: "small" | "medium" | "large";
+  size?: AddonSize;
   ha?: boolean;
   storageSize?: string;
   database?: string;

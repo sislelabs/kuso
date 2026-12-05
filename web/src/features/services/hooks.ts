@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { IDLE_POLL_MS, projectPollMs } from "@/lib/polling";
+import { IDLE_POLL_MS, projectSlowPollMs } from "@/lib/polling";
 import {
   addEnvDomain,
   type EnvDomainBody,
@@ -137,7 +137,7 @@ export function useDrift(project: string, service: string, env: string) {
     enabled: !!project && !!service,
     refetchInterval: (q) => {
       const d = q.state.data;
-      return projectPollMs(qc, project, !!d && (d.rolloutPending || d.specPending.length > 0 || d.podsStale.length > 0));
+      return projectSlowPollMs(qc, project, !!d && (d.rolloutPending || d.specPending.length > 0 || d.podsStale.length > 0));
     },
     refetchIntervalInBackground: false,
     staleTime: 5_000,

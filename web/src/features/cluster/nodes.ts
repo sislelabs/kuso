@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api-client";
+import { STATUS_POLL_MS } from "@/lib/polling";
 import { Perms, useCan } from "@/features/auth";
 import type { NodeCondition } from "@/components/layout/nodeHealth";
 
@@ -49,7 +50,7 @@ export function useNodes({ enabled = true, poll = false }: { enabled?: boolean; 
     queryFn: () => api<NodeSummary[]>("/api/kubernetes/nodes"),
     enabled: canRead && enabled,
     staleTime: 15_000,
-    refetchInterval: poll ? 30_000 : false,
+    refetchInterval: poll ? STATUS_POLL_MS : false,
   });
   return { ...query, canRead };
 }

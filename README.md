@@ -43,6 +43,8 @@ One command on a fresh Ubuntu 22/24 or Debian 12/13 box. x86_64/amd64 only: rele
 
 The smallest box it's sized for is 2 vCPU and 4 GB of RAM. That fits kuso, a small app, its database and one build at a time. The installer warns on anything smaller, and its final summary shows how much CPU and memory is left for your apps.
 
+Disk is sized from what's free when you install. With 96 GB or more free, the build cache is capped at 16 GB, the image registry gets 20 GiB, kuso's own database 10 GiB and metrics 2 GB. With less, all four shrink in step to fit in half the free disk, down to 4 GB, 5 GiB, 2 GiB and 512 MB. A 40 GB VPS with 32 GiB free gets 5 GB, 6 GiB, 3 GiB and 682 MB. Re-running the installer keeps the sizes it chose the first time. `KUSO_REGISTRY_STORAGE` sets the registry's size on a fresh install.
+
 **Before you run it**, point DNS at the box's public IP:
 
 ```

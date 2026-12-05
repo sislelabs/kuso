@@ -110,7 +110,7 @@ spec:
 on the roadmap; not in v0.10.)
 
 **Storage.** Each replica gets its own PVC, sized via the same
-`size: small|medium|large` mapping used by single-node addons (5/20/100
+`size: tiny|small|medium|large` mapping used by single-node addons (5/5/20/100
 GiB). With 3 replicas your storage cost triples — plan accordingly.
 
 **Switching from non-HA to HA on an existing addon.** The server

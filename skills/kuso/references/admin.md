@@ -13,7 +13,7 @@ kuso logs search <p> --q 'timeout' --since 1h     # whole project; add a service
 kuso get storageclasses | kuso get domains        # (admin) volume classes; every Ingress host
 kuso github status | kuso github tree <owner/repo> [--path apps]   # app config; pick a monorepo subpath
 kuso notifications event-types                    # values for --events / --mention-on
-kuso health orphans                               # leftover conn Secrets / PVCs of deleted addons
+kuso health orphans                               # leftover conn Secrets / PVCs of deleted addons, emptied namespaces of deleted projects
 
 # Single-row DB edits (admin). The full primary key is required, the row is
 # returned, and delete prompts unless --yes. Bulk or schema changes still
@@ -59,6 +59,7 @@ kuso incident-agent settings set --enabled[=false] [--cooldown-hours N] [--dry-r
 kuso incident-agent set-discord --bot-token-file - --channel <id> [--dry-run]
 kuso incident feedback <id> --text "…"            # records a reply; never approves a fix
 kuso health orphans delete --kind orphan_addon_pvc --namespace ns --name n [--dry-run]   # data is gone
+kuso health orphans delete --kind orphan_project_namespace --namespace kuso-x --name kuso-x   # backup keys kept
 ```
 
 ## Environment-limited tokens

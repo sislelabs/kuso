@@ -307,6 +307,7 @@
           "size": {
             "default": "small",
             "enum": [
+              "tiny",
               "small",
               "medium",
               "large"

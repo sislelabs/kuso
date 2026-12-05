@@ -1,7 +1,6 @@
 package projects
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -1335,42 +1334,9 @@ func (s *Service) cleanupProjectNamespace(ctx context.Context, project, ns strin
 }
 
 // archiveBackupKey copies a backup-key Secret into the home namespace
-// (backup.ArchivedKeySecretName). It keeps the kuso labels (role, project,
-// addon, env) and the export stamp, not the helm ones: no release owns the
-// copy.
+// (backup.ArchiveKey).
 func (s *Service) archiveBackupKey(ctx context.Context, sec *corev1.Secret) error {
-	key := sec.Data[backup.KeySecretKey]
-	if len(key) == 0 {
-		return nil
-	}
-	labels := map[string]string{}
-	for k, v := range sec.Labels {
-		if strings.HasPrefix(k, "kuso.sislelabs.com/") {
-			labels[k] = v
-		}
-	}
-	annotations := map[string]string{backup.KeyArchivedFromAnnotation: sec.Namespace + "/" + sec.Name}
-	if at := sec.Annotations[backup.KeyExportedAtAnnotation]; at != "" {
-		annotations[backup.KeyExportedAtAnnotation] = at
-	}
-	name := backup.ArchivedKeySecretName(backup.KeyID(string(key)))
-	api := s.Kube.Clientset.CoreV1().Secrets(s.Namespace)
-	_, err := api.Create(ctx, &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: s.Namespace, Labels: labels, Annotations: annotations},
-		Type:       corev1.SecretTypeOpaque,
-		Data:       map[string][]byte{backup.KeySecretKey: key},
-	}, metav1.CreateOptions{})
-	if !apierrors.IsAlreadyExists(err) {
-		return err
-	}
-	cur, err := api.Get(ctx, name, metav1.GetOptions{})
-	if err != nil {
-		return err
-	}
-	if !bytes.Equal(cur.Data[backup.KeySecretKey], key) {
-		return fmt.Errorf("%s/%s already holds a different key", s.Namespace, name)
-	}
-	return nil
+	return backup.ArchiveKey(ctx, s.Kube.Clientset.CoreV1().Secrets(s.Namespace), s.Namespace, sec)
 }
 
 // restoreArchivedBackupKeys puts the keys archiveBackupKey copied out of ns

@@ -16,8 +16,10 @@ import (
 // SettingKey is the Setting row holding the default preset's name.
 const SettingKey = "defaultPodSize"
 
-// FallbackName is the default preset when SettingKey is unset.
-const FallbackName = "medium"
+// FallbackName is the default preset when SettingKey is unset. The request
+// is what blocks scheduling, so the default asks for little and relies on
+// small's 1Gi limit for bursts: most apps idle at a few MiB.
+const FallbackName = "small"
 
 // None disables the default: new services get no resources.
 const None = "none"
@@ -38,10 +40,10 @@ type Store interface {
 // needs to place pods. Deterministic IDs make a concurrent seed from a
 // second replica collide on the primary key instead of duplicating rows.
 var Presets = []db.PodSize{
-	{ID: "podsize-small", Name: "small", CPURequest: "50m", MemoryRequest: "128Mi", MemoryLimit: "512Mi",
-		Description: sql.NullString{String: "light apps and workers", Valid: true}},
+	{ID: "podsize-small", Name: "small", CPURequest: "50m", MemoryRequest: "128Mi", MemoryLimit: "1Gi",
+		Description: sql.NullString{String: "default for most apps and workers", Valid: true}},
 	{ID: "podsize-medium", Name: "medium", CPURequest: "100m", MemoryRequest: "256Mi", MemoryLimit: "1Gi",
-		Description: sql.NullString{String: "default for most web apps", Valid: true}},
+		Description: sql.NullString{String: "busier web apps", Valid: true}},
 	{ID: "podsize-large", Name: "large", CPURequest: "250m", MemoryRequest: "512Mi", MemoryLimit: "2Gi",
 		Description: sql.NullString{String: "memory-heavy apps", Valid: true}},
 }

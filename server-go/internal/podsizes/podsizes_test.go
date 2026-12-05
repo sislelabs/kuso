@@ -64,7 +64,9 @@ func TestSeed_NonEmptyTableIsLeftAlone(t *testing.T) {
 	}
 }
 
-func TestDefaultResources_MediumWhenUnset(t *testing.T) {
+// The default reserves little (most apps idle at a few MiB) but keeps a 1Gi
+// memory ceiling so a Node or Next.js app isn't OOM-killed.
+func TestDefaultResources_SmallWhenUnset(t *testing.T) {
 	st := &fakeStore{}
 	if _, err := Seed(context.Background(), st); err != nil {
 		t.Fatal(err)
@@ -74,7 +76,7 @@ func TestDefaultResources_MediumWhenUnset(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]any{
-		"requests": map[string]any{"cpu": "100m", "memory": "256Mi"},
+		"requests": map[string]any{"cpu": "50m", "memory": "128Mi"},
 		"limits":   map[string]any{"memory": "1Gi"},
 	}
 	if !reflect.DeepEqual(got, want) {

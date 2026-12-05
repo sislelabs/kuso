@@ -776,7 +776,7 @@ func mountAuthenticatedRoutes(
 				Logger:     d.Logger,
 			}
 			rhH.Mount(r)
-			(&httphandlers.OrphansHandler{Kube: d.Kube, Audit: d.Audit, Logger: d.Logger}).Mount(r)
+			(&httphandlers.OrphansHandler{Kube: d.Kube, Namespace: d.Namespace, Audit: d.Audit, Logger: d.Logger}).Mount(r)
 		}
 		if d.Builds != nil && d.Builds.BuildkitTLS != nil {
 			(&httphandlers.BuildkitTLSHandler{Store: d.Builds.BuildkitTLS, Audit: d.Audit, Logger: d.Logger}).Mount(r)

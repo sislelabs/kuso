@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api-client";
-import { BUSY_POLL_MS, IDLE_POLL_MS } from "@/lib/polling";
+import { BUSY_POLL_MS, IDLE_POLL_MS, SLOW_POLL_MS } from "@/lib/polling";
 import type { BuildSummary, CronStatus } from "./api";
 import type { CronNodeSpec } from "./cronSpec";
 
@@ -42,7 +42,7 @@ export function useProjectCrons(project: string) {
     queryKey: ["projects", project, "crons"],
     queryFn: () => api(`/api/projects/${encodeURIComponent(project)}/crons`),
     enabled: !!project,
-    refetchInterval: 30_000,
+    refetchInterval: SLOW_POLL_MS,
     refetchIntervalInBackground: false,
     staleTime: 10_000,
   });
