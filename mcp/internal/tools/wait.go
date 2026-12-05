@@ -22,7 +22,7 @@ import (
 type waitArgs struct {
 	Project        string `json:"project"`
 	Service        string `json:"service,omitempty" jsonschema:"service short name; not needed with run"`
-	Env            string `json:"env,omitempty" jsonschema:"environment; empty = production (with build: every env the build deploys to)"`
+	Env            string `json:"env,omitempty" jsonschema:"environment; empty = production (with build or commit: every env the build deploys to)"`
 	Build          string `json:"build,omitempty" jsonschema:"wait for this build first, then for its pods"`
 	Commit         string `json:"commit,omitempty" jsonschema:"git sha (7+ hex) just pushed: wait for its build, then as build"`
 	Run            string `json:"run,omitempty" jsonschema:"wait for this one-shot run instead"`
@@ -113,7 +113,7 @@ func (w *waiter) run(ctx context.Context) (string, error) {
 		})
 	}
 	var envs []string
-	if w.args.Env != "" || w.args.Build == "" {
+	if w.args.Env != "" || w.args.Build == "" && w.args.Commit == "" {
 		envs = []string{fallback(strings.TrimSpace(w.args.Env), "production")}
 	}
 	if w.args.Commit != "" {
@@ -250,15 +250,15 @@ func firstAsked(key string, now time.Time) time.Time {
 	return now
 }
 
-// commitStep finds the newest build of args.Commit and goes on as a wait
-// for that build. Mirrors buildForCommit in cli/cmd/kusoCli/build.go.
+// commitStep finds the build of args.Commit (see commitBuild) and goes on
+// as a wait for that build, as `kuso build wait --commit` does.
 func (w *waiter) commitStep(ctx context.Context) (string, bool, error) {
 	var list []buildSummary
 	if err := w.client.GetJSON(ctx, apiPath("api", "projects", w.args.Project, "services", w.args.Service, "builds"), &list); err != nil {
 		return "", false, fmt.Errorf("list builds: %w", err)
 	}
-	if i := slices.IndexFunc(list, func(b buildSummary) bool { return strings.HasPrefix(strings.ToLower(b.CommitSha), w.args.Commit) }); i >= 0 {
-		w.args.Build = list[i].ID
+	if b, ok := commitBuild(list, w.args.Commit, fallback(strings.TrimSpace(w.args.Env), "production")); ok {
+		w.args.Build = b.ID
 		return "", true, nil
 	}
 	short := w.args.Commit[:min(len(w.args.Commit), 12)]
@@ -269,6 +269,28 @@ func (w *waiter) commitStep(ctx context.Context) (string, bool, error) {
 	}
 	w.last = "no build of " + short + " yet"
 	return "", false, nil
+}
+
+// commitBuild picks the build of sha to follow. A commit can have one build
+// per env it was built for (a staging build of it besides production's), so
+// the one live in env wins, then one still on its way, then the newest.
+func commitBuild(list []buildSummary, sha, env string) (buildSummary, bool) {
+	var match []buildSummary
+	for _, b := range list {
+		if strings.HasPrefix(strings.ToLower(b.CommitSha), sha) {
+			match = append(match, b)
+		}
+	}
+	if len(match) == 0 {
+		return buildSummary{}, false
+	}
+	if i := slices.IndexFunc(match, func(b buildSummary) bool { return slices.Contains(b.LiveEnvs, env) }); i >= 0 {
+		return match[i], true
+	}
+	if i := slices.IndexFunc(match, func(b buildSummary) bool { return len(b.LiveEnvs) == 0 && b.NotPromotedReason == "" }); i >= 0 {
+		return match[i], true
+	}
+	return match[0], true
 }
 
 // findBuild looks for the build among the service's, then among its env
