@@ -26,7 +26,8 @@ import (
 // `kuso secret` — manage secret-typed env vars (Kubernetes Secret-backed).
 //
 //   kuso secret list <project> <service>
-//   kuso secret set <project> <service> KEY VALUE
+//   kuso secret set <project> <service> KEY -      (value from stdin)
+//   kuso secret generate <project> <service> KEY
 //   kuso secret unset <project> <service> KEY
 //
 // Plain env vars sit on KusoService.spec.envVars and are visible in YAML.
@@ -568,7 +569,7 @@ and the process list.`,
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
 		if key, _, ok := strings.Cut(args[2], "="); ok {
-			return fmt.Errorf("secret set takes KEY VALUE, not KEY=VALUE: kuso secret set %s %s %s - (then paste the value)", args[0], args[1], key)
+			return fmt.Errorf("secret set takes the key alone, not KEY=VALUE: kuso secret set %s %s %s - (then paste the value), or kuso secret generate %s %s %s for a random one", args[0], args[1], key, args[0], args[1], key)
 		}
 		literal := ""
 		if len(args) == 4 {
