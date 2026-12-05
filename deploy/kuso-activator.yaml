@@ -160,9 +160,10 @@ spec:
           resources:
             # A fixed shared cost in front of every sleep-routed app. The
             # CPU request sets its share under contention (builds on the
-            # same node): at 25m a junk-Host flood measured ~350m and every
-            # proxied request queued behind buildkitd.
-            requests: { cpu: 100m, memory: 64Mi }
+            # same node): at 25m against buildkitd's 200m a junk-Host flood
+            # measured ~350m and every proxied request queued behind
+            # buildkitd. Keep it at least buildkitd's request.
+            requests: { cpu: 50m, memory: 64Mi }
             limits: { memory: 256Mi }
 ---
 # Every sleep-routed host goes through the activator, so a node drain must

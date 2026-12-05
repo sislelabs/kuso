@@ -383,3 +383,43 @@ func TestRunPublishesReport(t *testing.T) {
 		t.Error("Run did not deliver the backup CronJob")
 	}
 }
+
+// A CPU request is a pod's share when the node is busy. At 25m against
+// buildkitd's 200m, proxied wakes queued behind builds (RUN-11), and the
+// registry got the same raise for pull storms (SCL-14): keep both at
+// least level with buildkitd whenever any of them is retuned.
+func TestPlatformRequestsDoNotTrailBuildkitd(t *testing.T) {
+	cpu := func(file, kind, name, container string) resource.Quantity {
+		t.Helper()
+		raw, err := os.ReadFile("../../../deploy/" + file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var spec corev1.PodSpec
+		if kind == "DaemonSet" {
+			var d appsv1.DaemonSet
+			decode(t, raw, kind, name, &d)
+			spec = d.Spec.Template.Spec
+		} else {
+			var d appsv1.Deployment
+			decode(t, raw, kind, name, &d)
+			spec = d.Spec.Template.Spec
+		}
+		for _, c := range spec.Containers {
+			if c.Name == container {
+				return c.Resources.Requests[corev1.ResourceCPU]
+			}
+		}
+		t.Fatalf("%s: no container %s", name, container)
+		return resource.Quantity{}
+	}
+	build := cpu("buildkitd.yaml", "DaemonSet", "kuso-buildkitd", "buildkitd")
+	for _, p := range []struct{ file, name, container string }{
+		{"kuso-activator.yaml", "kuso-activator", "activator"},
+		{"registry.yaml", "kuso-registry", "registry"},
+	} {
+		if got := cpu(p.file, "Deployment", p.name, p.container); got.Cmp(build) < 0 {
+			t.Errorf("%s requests %s CPU, below buildkitd's %s", p.name, got.String(), build.String())
+		}
+	}
+}
