@@ -28,7 +28,7 @@ import (
 
 // waveMemberResult is what the summary card shows for one service.
 type waveMemberResult struct {
-	Phase       string // succeeded | failed | release-failed | not-serving | cancelled | superseded
+	Phase       string // succeeded | failed | release-failed | not-serving | not-running | cancelled | superseded
 	Label       string
 	Envs        []string
 	DurationMs  int64
@@ -179,6 +179,8 @@ func waveMemberLine(r waveMemberResult) string {
 		}
 	case "not-serving":
 		glyph, tail = "✗", "built, not serving"
+	case "not-running":
+		glyph, tail = "○", "deployed, not running (stopped or asleep)"
 	case "cancelled":
 		glyph, tail = "⊘", "cancelled"
 	default:
