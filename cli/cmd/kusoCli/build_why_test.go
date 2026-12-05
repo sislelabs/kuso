@@ -58,7 +58,7 @@ func TestBuildWhyHintsNameTheEnvironment(t *testing.T) {
 			}
 		}
 	}
-	if _, back := failingRolloutHints("p", "web", "production", "image", false); back != "kuso rollout revert p web" {
+	if _, back := failingRolloutHints("p", "web", "production", "image", true); back != "kuso rollout revert p web" {
 		t.Errorf("image service: %q", back)
 	}
 
