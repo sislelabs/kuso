@@ -36,6 +36,8 @@ func serviceStatusLabel(state string) string {
 		return "Stopped"
 	case "no_image":
 		return "Not deployed"
+	case "deleting":
+		return "Deleting"
 	case "unknown":
 		return "Unknown"
 	}

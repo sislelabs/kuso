@@ -33,6 +33,7 @@ export type NodeStatusKind =
   | "not_deployed"
   | "provisioning"
   | "paused"
+  | "deleting"
   | "unknown";
 
 export type NodeStatusTone = "success" | "warning" | "error" | "progress" | "info" | "muted";
@@ -83,6 +84,11 @@ function serverState(state: string | undefined, detail?: string): NodeStatus | n
       return S("stopped", "Stopped", "muted", detail);
     case "no_image":
       return S("not_deployed", "Not deployed", "info", detail);
+    // After five minutes the server names the finalizer that holds it.
+    case "deleting":
+      return detail?.startsWith("deletion blocked")
+        ? S("deleting", "Deletion stuck", "warning", detail)
+        : S("deleting", "Deleting", "progress", detail);
     default:
       return null;
   }
@@ -330,6 +336,8 @@ export function serviceBucketOf(status: NodeStatus): ServiceBucket {
     case "deploying":
     case "provisioning":
       return "in_flight";
+    case "deleting":
+      return status.tone === "warning" ? "attention" : "in_flight";
     case "sleeping":
       return "sleeping";
     case "maintenance":

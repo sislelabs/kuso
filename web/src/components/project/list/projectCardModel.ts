@@ -91,6 +91,7 @@ const STATUS_HEALTH: Record<ServiceStatus, ServiceHealth> = {
   sleeping: "sleeping",
   maintenance: "maintenance",
   stopped: "stopped",
+  deleting: "building",
   not_deployed: "pending",
   unknown: "pending",
 };
@@ -121,6 +122,7 @@ const SUMMARY_ORDER: ReadonlyArray<ServiceStatus> = [
   "sleeping",
   "maintenance",
   "stopped",
+  "deleting",
   "not_deployed",
   "unknown",
 ];

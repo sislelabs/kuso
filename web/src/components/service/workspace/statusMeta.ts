@@ -34,6 +34,7 @@ const KIND_TO_STATUS: Partial<Record<NodeStatusKind, ServiceStatus>> = {
   not_deployed: "not_deployed",
   provisioning: "deploying",
   paused: "stopped",
+  deleting: "deleting",
   unknown: "unknown",
 };
 
@@ -50,6 +51,7 @@ const TONE_TO_STATUS: Record<NodeStatusTone, ServiceStatus> = {
 // table doesn't know yet (the selector grew a state) lands by its tone,
 // so it is never counted as healthy by accident.
 export function nodeServiceStatus(s: NodeStatus): ServiceStatus {
+  if (s.kind === "deleting" && s.tone === "warning") return "degraded";
   return KIND_TO_STATUS[s.kind] ?? TONE_TO_STATUS[s.tone];
 }
 

@@ -27,6 +27,7 @@ export type ServiceStatus =
   | "sleeping"
   | "maintenance"
   | "stopped"
+  | "deleting"
   | "not_deployed"
   | "unknown";
 
@@ -47,6 +48,7 @@ export const SERVICE_STATUS: Record<ServiceStatus, StatusMeta> = {
   // Running, but visitors get the maintenance page. Deliberate, so not a warning.
   maintenance: { label: "Maintenance", tone: "info" },
   stopped: { label: "Stopped", tone: "neutral" },
+  deleting: { label: "Deleting", tone: "progress", pulse: true },
   not_deployed: { label: "Not deployed", tone: "info" },
   unknown: { label: "Unknown", tone: "neutral" },
 };
