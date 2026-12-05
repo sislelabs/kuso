@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isPreRestoreBackup, jobsToShow, type BackupJob } from "./backups";
+import { isPreRestoreBackup, jobsToShow, preRestoreNote, type BackupJob } from "./backups";
 
 const job = (j: Partial<BackupJob> & { name: string }): BackupJob => ({ kind: "backup", phase: "Succeeded", ...j });
 
@@ -27,4 +27,12 @@ it("labels the backup taken right before a restore", () => {
   expect(isPreRestoreBackup("2026-11-30T10:00:15Z", jobs)).toBe(true);
   expect(isPreRestoreBackup("2026-11-30T09:00:00Z", jobs)).toBe(false);
   expect(isPreRestoreBackup(undefined, jobs)).toBe(false);
+});
+
+it("a pre-restore dump names the restore it was taken before", () => {
+  expect(preRestoreNote({ kind: "pre-restore", restoredKey: "shop/db/2026-11-30T10-00-00Z.sql.gz", restoredBy: "ana" })).toBe(
+    "Before restore of 2026-11-30T10-00-00Z.sql.gz by ana",
+  );
+  expect(preRestoreNote({ kind: "pre-restore" })).toBe("Before restore");
+  expect(preRestoreNote({})).toBeUndefined();
 });

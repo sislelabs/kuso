@@ -369,9 +369,12 @@ func registerBackups(server *mcp.Server, client *kusoclient.Client) {
 		text := fmt.Sprintf("%d recent job(s):\n%s\n", len(jobs.Jobs), strings.Join(lines, "\n")) + pitrText(ctx, client, args.Project, args.Addon)
 
 		var objs []struct {
-			Key  string `json:"key"`
-			Size int64  `json:"size"`
-			When string `json:"when"`
+			Key         string `json:"key"`
+			Size        int64  `json:"size"`
+			When        string `json:"when"`
+			Kind        string `json:"kind"`
+			RestoredKey string `json:"restoredKey"`
+			RestoredBy  string `json:"restoredBy"`
 		}
 		if err := client.GetJSON(ctx, apiPath(base...), &objs); err != nil {
 			return textResult(text + "stored backups: " + err.Error()), struct{}{}, nil
@@ -382,7 +385,15 @@ func registerBackups(server *mcp.Server, client *kusoclient.Client) {
 		page := objs[from:min(from+limit, len(objs))]
 		lines = lines[:0]
 		for _, o := range page {
-			lines = append(lines, fmt.Sprintf("  %s  %d bytes  %s", o.Key, o.Size, o.When))
+			line := fmt.Sprintf("  %s  %d bytes  %s", o.Key, o.Size, o.When)
+			if o.Kind == "pre-restore" {
+				line += "  (taken before restoring " + fallback(o.RestoredKey, "a backup")
+				if o.RestoredBy != "" {
+					line += " by " + o.RestoredBy
+				}
+				line += ")"
+			}
+			lines = append(lines, line)
 		}
 		text += fmt.Sprintf("%d stored backup(s), newest first:\n%s", len(objs), listText(lines, "pass a smaller limit"))
 		if next := from + len(page); next < len(objs) {

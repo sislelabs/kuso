@@ -419,6 +419,10 @@ export interface BackupObject {
   key: string;
   size: number;
   when: string;
+  // "pre-restore": the copy a restore took of the data it overwrote.
+  kind?: "pre-restore";
+  restoredKey?: string;
+  restoredBy?: string;
 }
 
 export async function listBackups(project: string, addon: string): Promise<BackupObject[]> {
