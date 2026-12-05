@@ -3154,8 +3154,8 @@ func (p *Poller) markFailedClassified(ctx context.Context, ns string, b *kube.Ku
 		b.Spec.Branch == p.Svc.defaultBranchIn(ctx, ns, b.Spec.Project, b.Spec.Service) {
 		failures.BranchMissing(&classification, b.Spec.Branch)
 	} else if classification.Kind == failures.KindCloneRefMissing {
-		if cerr := p.Svc.cancelBuild(ctx, b.Spec.Project, b.Name, "ref deleted (branch deleted or force-pushed while build was queued)"); cerr == nil {
-			failures.RefDeletedWhileQueued(&classification)
+		if cerr := p.Svc.cancelBuild(ctx, b.Spec.Project, b.Name, refMissingReason(b.Spec.Branch)); cerr == nil {
+			failures.RefDeletedWhileQueued(&classification, b.Spec.Branch)
 			// Persist the classification so an explicit `kuso build why
 			// <id>` still explains a ref-deleted cancel (the auto-pick only
 			// scans failed builds; this one is cancelled). Best-effort.
@@ -4497,4 +4497,14 @@ func doneBuildNeedsPoll(u *unstructured.Unstructured, now time.Time) bool {
 	default:
 		return true
 	}
+}
+
+// refMissingReason is the cancel reason of a build whose branch the clone
+// didn't find: one never pushed reads the same as one deleted meanwhile,
+// so name the branch rather than claim it was deleted.
+func refMissingReason(branch string) string {
+	if branch == "" {
+		return "ref deleted (branch deleted or force-pushed while build was queued)"
+	}
+	return fmt.Sprintf("branch %q not found in the repository (never pushed, or deleted or force-pushed while the build was queued)", branch)
 }
