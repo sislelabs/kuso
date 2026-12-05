@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -268,14 +269,14 @@ last three that failed, and any that is going. Older output is in
 			return nil
 		}
 		t := tablewriter.NewWriter(os.Stdout)
-		t.SetHeader([]string{"RUN", "TRIGGER", "PHASE", "STARTED", "FINISHED", "REASON"})
+		t.SetHeader([]string{"RUN", "TRIGGER", "PHASE", "EXIT", "STARTED", "FINISHED", "REASON"})
 		t.SetAutoWrapText(false)
 		for _, r := range runs {
-			reason := r.Message
-			if r.ExitCode != nil && *r.ExitCode != 0 && !strings.Contains(reason, "exited with code") {
-				reason = strings.TrimSpace(fmt.Sprintf("exit code %d %s", *r.ExitCode, r.Message))
+			exit := "-"
+			if r.ExitCode != nil {
+				exit = strconv.Itoa(int(*r.ExitCode))
 			}
-			t.Append([]string{r.Name, r.Trigger, r.Phase, orDash(r.StartedAt), orDash(r.FinishedAt), orDash(reason)})
+			t.Append([]string{r.Name, r.Trigger, r.Phase, exit, orDash(r.StartedAt), orDash(r.FinishedAt), orDash(r.Message)})
 		}
 		t.Render()
 		return nil
