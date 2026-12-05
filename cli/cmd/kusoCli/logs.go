@@ -276,6 +276,11 @@ func streamLogs(project, service, env string, tail int) error {
 		mu.Lock()
 		_ = current.Close()
 		conn, current = next, next
+		select {
+		case <-signaled: // its close may have hit the old stream
+			_ = next.Close()
+		default:
+		}
 		mu.Unlock()
 		for pod := range last {
 			replayed[pod] = true
