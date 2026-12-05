@@ -378,15 +378,19 @@ export function projectHealthLine(
 
 // cronsForEnv: crons run against the production env (the server resolves
 // their image and env vars from "<service>-production"), so they belong
-// on the production view. A non-production group shows only crons
-// attached to a service cloned into that group.
-export function cronsForEnv<C extends { spec: { service?: string } }>(
+// on the production view, except a group copy's crons, which carry the
+// group label. A non-production group shows only crons attached to a
+// service cloned into that group.
+export function cronsForEnv<C extends { metadata: { name: string; labels?: Record<string, string> }; spec: { service?: string } }>(
   crons: ReadonlyArray<C>,
   services: ReadonlyArray<KusoServiceSummary>,
   envGroup: string,
   project: string,
 ): C[] {
-  if (envGroup === "production") return [...crons];
+  if (envGroup === "production") {
+    const group = (c: C) => c.metadata.labels?.[ENV_GROUP_LABEL];
+    return crons.filter((c) => !group(c) || group(c) === "production");
+  }
   const groupServices = new Set<string>();
   for (const s of services) {
     if (s.metadata.labels?.[ENV_GROUP_LABEL] !== envGroup) continue;
