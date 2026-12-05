@@ -4,11 +4,13 @@ package kusoCli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"time"
 
+	"github.com/go-resty/resty/v2"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 
@@ -67,29 +69,30 @@ func volumePhase(v volumeJobView) (done bool, err error) {
 }
 
 func waitVolumeJob(project, service, volume, job, env string, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
 	last := ""
-	for {
-		resp, err := api.VolumeBackupJob(project, service, volume, job, env)
-		if err := checkRespErr(resp, err); err != nil {
-			return err
-		}
+	var final error
+	err := newPoller(3*time.Second, timeout, 20).run("job "+job, func() (*resty.Response, error) {
+		return api.VolumeBackupJob(project, service, volume, job, env)
+	}, func(body []byte) (bool, error) {
 		var v volumeJobView
-		if err := json.Unmarshal(resp.Body(), &v); err != nil {
-			return fmt.Errorf("decode: %w", err)
+		if err := json.Unmarshal(body, &v); err != nil {
+			return false, fmt.Errorf("decode: %w", err)
 		}
 		if v.Phase != last {
 			fmt.Fprintf(os.Stderr, "%s: %s\n", job, v.Phase)
 			last = v.Phase
 		}
-		if done, err := volumePhase(v); done {
-			return err
-		}
-		if time.Now().After(deadline) {
-			return fmt.Errorf("%s is still %s after %s; it keeps running, check it with 'kuso service volume backup job'", job, v.Phase, timeout)
-		}
-		time.Sleep(3 * time.Second)
+		done, err := volumePhase(v)
+		final = err
+		return done, nil
+	})
+	if errors.Is(err, errPollTimeout) {
+		return fmt.Errorf("%s is still %s after %s; it keeps running, check it with 'kuso service volume backup job'", job, last, timeout)
 	}
+	if err != nil {
+		return err
+	}
+	return final
 }
 
 func needLogin() error {
