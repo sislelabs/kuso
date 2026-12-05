@@ -445,7 +445,7 @@ func (s *Service) createEnvGroup(outer context.Context, project string, req Crea
 	}
 	services := make([]kube.KusoService, 0, len(allServices))
 	for i := range allServices {
-		if v := allServices[i].Labels[labelEnv]; v != "" && v != "production" {
+		if v := allServices[i].Labels[labelEnv]; v != "" && v != "production" || kube.InBin(allServices[i].Annotations) {
 			continue
 		}
 		services = append(services, allServices[i])
