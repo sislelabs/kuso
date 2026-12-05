@@ -762,7 +762,8 @@ func (h *ProjectsHandler) needsBackups(ctx context.Context) ([]needs.Item, error
 				Cause:  b.Detail,
 				Impact: "Its data can't be brought back if the disk or the database is lost.",
 				Fixes: []needs.Fix{needs.CommandFix("Back it up every night",
-					fmt.Sprintf("kuso addon-backup schedule %s %s --schedule \"0 3 * * *\"", b.Project, addon), addonLink(b.Project, addon))},
+					fmt.Sprintf("kuso addon-backup schedule %s %s --schedule \"0 3 * * *\"", b.Project, addon), addonLink(b.Project, addon)).
+					CallAPI(http.MethodPatch, "/api/projects/"+b.Project+"/addons/"+addon, map[string]any{"backup": map[string]string{"schedule": "0 3 * * *"}})},
 			})
 		}
 	}
