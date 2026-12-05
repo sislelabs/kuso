@@ -357,7 +357,7 @@ func renderSQLTable(w io.Writer, data map[string]any) bool {
 	}
 	t.Render()
 	if b, ok := data["truncated"].(bool); ok && b {
-		fmt.Fprintln(os.Stderr, "[kuso] result truncated — pass --limit to fetch more")
+		fmt.Fprintln(os.Stderr, truncatedHint(len(asAnySlice(data["rows"]))))
 	}
 	return true
 }
@@ -472,4 +472,13 @@ func tableArg(cmd *cobra.Command, args []string) (string, error) {
 		return "", asUsage(fmt.Errorf("table given twice: %q and --table %q", args[2], sqlTable))
 	}
 	return args[2], nil
+}
+
+// truncatedHint says the result was cut at n rows and how to see more:
+// a larger --limit up to the server's 1000, past that a narrower query.
+func truncatedHint(n int) string {
+	if n >= 1000 {
+		return fmt.Sprintf("[kuso] showing the first %d rows, the most one query returns; narrow it with WHERE, or page with LIMIT/OFFSET in the query", n)
+	}
+	return fmt.Sprintf("[kuso] showing the first %d rows; pass a larger --limit (up to 1000) to fetch more", n)
 }

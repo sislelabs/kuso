@@ -71,8 +71,8 @@ version' shows the identity in use. KUSO_AS_ME=1 runs a command on your own
 login; setup, login, logout, token and mcp always do.
 
 The token renews itself while the agent uses it: past half its life, the
-next 'kuso mcp --agent' swaps it for a fresh one of the same scope and
-length. Once the agent stops using it, it expires within 15 to 30 days
+next 'kuso mcp --agent', or the next kuso command run in the repo, swaps it
+for a fresh one of the same scope and length. Once the agent stops using it, it expires within 15 to 30 days
 (half to all of --ttl), and revoking it stops it for good.
 
 Running it again keeps the token while it still fits and has more than a
