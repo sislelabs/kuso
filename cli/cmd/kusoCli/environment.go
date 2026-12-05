@@ -120,10 +120,10 @@ var environmentAddCmd = &cobra.Command{
 	Use:   "add <project> <service> <name>",
 	Short: "Create a new environment for a service (e.g. staging)",
 	Args:  cobra.ExactArgs(3),
-	Example: `  kuso environment add tickero api staging --branch staging
-  kuso environment add tickero api staging --branch staging --seed-from production
-  kuso environment add tickero api staging --branch staging --share-addons
-  kuso environment add tickero frontend qa --branch develop --host qa.tickero.bg`,
+	Example: `  kuso environment add shop api staging --branch staging
+  kuso environment add shop api staging --branch staging --seed-from production
+  kuso environment add shop api staging --branch staging --share-addons
+  kuso environment add shop frontend qa --branch develop --host qa.example.com`,
 	RunE: runEnvironmentAdd,
 }
 
@@ -131,7 +131,7 @@ var environmentDeleteYes bool
 
 // environmentDeleteCmd is the discoverable top-level mirror of
 // `kuso project env delete`. Both share the DeleteEnvironment API. Env
-// names are the full CR name (e.g. tickero-api-staging) — the same form
+// names are the full CR name (e.g. shop-api-staging) — the same form
 // `kuso environment list` / `kuso get envs` print.
 var environmentDeleteCmd = &cobra.Command{
 	Use:     "delete <project> <env>",
@@ -139,10 +139,10 @@ var environmentDeleteCmd = &cobra.Command{
 	Short:   "Delete an environment (production cannot be deleted)",
 	Long: `Delete an environment. A name like staging deletes it from every service
 (with the databases made for it); a name from 'kuso environment list' like
-tickero-api-staging deletes that one service's environment.`,
+shop-api-staging deletes that one service's environment.`,
 	Args: cobra.ExactArgs(2),
-	Example: `  kuso environment delete tickero staging
-  kuso environment rm tickero tickero-api-staging --yes`,
+	Example: `  kuso environment delete shop staging
+  kuso environment rm shop shop-api-staging --yes`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")

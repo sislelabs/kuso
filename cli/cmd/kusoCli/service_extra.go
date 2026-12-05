@@ -22,8 +22,8 @@ var serviceWakeCmd = &cobra.Command{
 	Long: `Kick a service that has scaled to zero back up to its configured minimum
 replicas. The wake is asynchronous — the pod comes up on the next reconcile.
 No-op for a service that's already running.`,
-	Example: `  kuso project service wake scubatony api
-  kuso project service wake scubatony api --env staging`,
+	Example: `  kuso project service wake shop api
+  kuso project service wake shop api --env staging`,
 	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
@@ -52,8 +52,8 @@ CR, and the running pods:
                     crash/image-pull failure).
 
 A clean report means the running pods match the saved spec.`,
-	Example: `  kuso project service drift scubatony api
-  kuso project service drift scubatony api -o json`,
+	Example: `  kuso project service drift shop api
+  kuso project service drift shop api -o json`,
 	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {

@@ -779,8 +779,8 @@ service short-name). Pass --env to filter to an env-group's branch
 (e.g. production, staging, preview-pr-7); omit it for the newest build
 per service regardless of branch.`,
 		Args: cobra.ExactArgs(1),
-		Example: `  kuso build latest scubatony -o json
-  kuso build latest scubatony --env production`,
+		Example: `  kuso build latest shop -o json
+  kuso build latest shop --env production`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if api == nil {
 				return fmt.Errorf("not logged in; run 'kuso login' first")
@@ -856,9 +856,9 @@ deploys, and one made for a pull request or another env.
 
 The env's pods roll to the older image right away, so it asks for
 confirmation; pass --yes to skip it.`,
-		Example: `  kuso build rollback tickero api tickero-api-3abf9b99
-  kuso build rollback tickero api tickero-api-3abf9b99 --env staging
-  kuso build rollback tickero api --previous`,
+		Example: `  kuso build rollback shop api shop-api-3abf9b99
+  kuso build rollback shop api shop-api-3abf9b99 --env staging
+  kuso build rollback shop api --previous`,
 		Args: cobra.RangeArgs(2, 3),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if api == nil {

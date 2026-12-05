@@ -196,11 +196,11 @@ func newServiceErrorsCmd() *cobra.Command {
 recur (STATE "recurred"); --resolved lists them too. Resolve or reopen a
 group by its FINGERPRINT with the resolve / reopen subcommands.`,
 		Args: cobra.ExactArgs(2),
-		Example: `  kuso service errors scubatony api --since 6h -o json
-  kuso service errors tickero api --env production
-  kuso service errors tickero api --since-deploy
-  kuso service errors show tickero api 065dc963009d57e2
-  kuso service errors resolve tickero api 065dc963009d57e2`,
+		Example: `  kuso service errors shop api --since 6h -o json
+  kuso service errors shop api --env production
+  kuso service errors shop api --since-deploy
+  kuso service errors show shop api 065dc963009d57e2
+  kuso service errors resolve shop api 065dc963009d57e2`,
 		RunE: runServiceErrors,
 	}
 	c.Flags().StringVarP(&outputFormat, "output", "o", "table", "output format [table, json]")
@@ -277,7 +277,7 @@ func newServiceErrorShowCmd() *cobra.Command {
 		Use:     "show <project> <service> <fingerprint>",
 		Short:   "Show one error group: occurrence histogram and newest raw lines",
 		Args:    cobra.ExactArgs(3),
-		Example: `  kuso service errors show tickero api 065dc963009d57e2 --since 7d`,
+		Example: `  kuso service errors show shop api 065dc963009d57e2 --since 7d`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if api == nil {
 				return fmt.Errorf("not logged in; run 'kuso login' first")
@@ -476,7 +476,7 @@ func newServicePodsCmd(use string) *cobra.Command {
 		Use:     use,
 		Short:   "List the pods backing a service's environment",
 		Args:    cobra.ExactArgs(2),
-		Example: `  kuso service pods scubatony api --env production`,
+		Example: `  kuso service pods shop api --env production`,
 		RunE:    runServicePods,
 	}
 	c.Flags().StringVarP(&outputFormat, "output", "o", "table", "output format [table, json]")

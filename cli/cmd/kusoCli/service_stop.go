@@ -27,8 +27,8 @@ NOT wake when a request arrives — visitors get a 503 until you run
 'kuso project service start'.
 
 Prompts for confirmation unless --yes.`,
-	Example: `  kuso project service stop scubatony api
-  kuso project service stop scubatony api --yes`,
+	Example: `  kuso project service stop shop api
+  kuso project service stop shop api --yes`,
 	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
@@ -53,7 +53,7 @@ var serviceStartCmd = &cobra.Command{
 	Long: `Clear a hard-stop set by 'kuso project service stop', restoring the
 service to its configured replicas. The scale-up is asynchronous — the
 pods come up on the next reconcile.`,
-	Example: `  kuso project service start scubatony api`,
+	Example: `  kuso project service start shop api`,
 	Args:    cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
@@ -79,8 +79,8 @@ service will NOT wake when a request arrives — visitors get a 503 until
 you run 'kuso project start'.
 
 Prompts for confirmation unless --yes.`,
-	Example: `  kuso project stop scubatony
-  kuso project stop scubatony --yes`,
+	Example: `  kuso project stop shop
+  kuso project stop shop --yes`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
@@ -105,7 +105,7 @@ var projectStartCmd = &cobra.Command{
 	Long: `Clear a hard-stop set by 'kuso project stop', restoring every service
 to its configured replicas. The scale-up is asynchronous — the pods
 come up on the next reconcile.`,
-	Example: `  kuso project start scubatony`,
+	Example: `  kuso project start shop`,
 	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {

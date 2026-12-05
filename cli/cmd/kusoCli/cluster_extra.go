@@ -29,7 +29,7 @@ their own namespace pass --namespace. --type keeps only events of that type
 (Warning or Normal). A cut list says so on stderr.`,
 	Example: `  kuso get events
   kuso get events --type Warning
-  kuso get events --namespace koreni -o json`,
+  kuso get events --namespace shop -o json`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		path := "/api/kubernetes/events"

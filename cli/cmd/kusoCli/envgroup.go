@@ -121,9 +121,9 @@ var envGroupCreateCmd = &cobra.Command{
 	Use:   "create <project> <name>",
 	Short: "Create an environment for every service, with its own databases",
 	Args:  cobra.ExactArgs(2),
-	Example: `  kuso environment create tickero staging
-  kuso environment create tickero staging --share-addon redis   # reuse prod redis, fresh DB
-  kuso environment create tickero qa --no-shared-keys           # no production shared secrets`,
+	Example: `  kuso environment create shop staging
+  kuso environment create shop staging --share-addon redis   # reuse prod redis, fresh DB
+  kuso environment create shop qa --no-shared-keys           # no production shared secrets`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")

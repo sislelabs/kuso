@@ -16,8 +16,8 @@ var serviceRestartCmd = &cobra.Command{
 build, no new image. Pods roll one at a time (the new pod must be Ready
 before an old one stops). Defaults to production; --env picks another
 environment (staging, preview-pr-N).`,
-	Example: `  kuso service restart tickero api
-  kuso service restart tickero api --env staging`,
+	Example: `  kuso service restart shop api
+  kuso service restart shop api --env staging`,
 	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {

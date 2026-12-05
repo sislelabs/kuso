@@ -152,9 +152,9 @@ only keys are shown; --reveal prints plaintext (DATABASE_URL, passwords,
 access keys, …). Revealing values is admin-gated server-side — the same
 boundary as reading env values or opening a shell. --keys lists keys only
 (viewer-gated) and never touches the values.`,
-	Example: `  kuso project addon secret scubatony scubatony-storage-staging
-  kuso project addon secret scubatony scubatony-storage-staging --reveal
-  kuso project addon secret scubatony scubatony-storage-staging --keys`,
+	Example: `  kuso project addon secret shop storage-staging
+  kuso project addon secret shop storage-staging --reveal
+  kuso project addon secret shop storage-staging --keys`,
 	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {

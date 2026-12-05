@@ -40,8 +40,8 @@ var (
 var environmentDomainAddCmd = &cobra.Command{
 	Use:   "add <project> <service> <env> <host>",
 	Short: "Add one hostname to an environment's additionalHosts",
-	Example: `  kuso environment domain add scubatony api staging api-staging.example.com
-  kuso environment domain add scubatony api staging staging.example.com --path /api --strip-path`,
+	Example: `  kuso environment domain add shop api staging api-staging.example.com
+  kuso environment domain add shop api staging staging.example.com --path /api --strip-path`,
 	Args: cobra.ExactArgs(4),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
@@ -76,7 +76,7 @@ var environmentDomainRmCmd = &cobra.Command{
 		"user-visible outage for anyone hitting that URL. Re-adding it later\n" +
 		"re-requests a certificate, which counts against the Let's Encrypt\n" +
 		"rate limit (50 certs/week per registered domain).",
-	Example: `  kuso environment domain rm scubatony api staging api-staging.example.com`,
+	Example: `  kuso environment domain rm shop api staging api-staging.example.com`,
 	Args:    cobra.ExactArgs(4),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
@@ -108,8 +108,8 @@ Pass no hosts to clear every additional host on that env.
 Any host dropped from the list stops serving as soon as the ingress
 reconciles, and re-adding one later re-requests its certificate
 (Let's Encrypt rate limits apply).`,
-	Example: `  kuso environment domain set scubatony api staging a.example.com b.example.com
-  kuso environment domain set scubatony api staging   # clears all`,
+	Example: `  kuso environment domain set shop api staging a.example.com b.example.com
+  kuso environment domain set shop api staging   # clears all`,
 	Args: cobra.MinimumNArgs(3),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
