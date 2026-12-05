@@ -28,7 +28,17 @@ func TestMake(t *testing.T) {
 		"nothing failing": {f: Facts{Builds: builds(good("b2", 2*time.Hour), good("b1", 0))}, kind: ActionNone},
 		"build failed names a changed file": {
 			f:    Facts{Project: "shop", Service: "web", Builds: builds(failedBuild, good("b2", 2*time.Hour)), Files: []string{"README.md", "src/cart.ts"}},
-			kind: ActionFixCode, target: "src/cart.ts", command: "kuso build why shop web b3", bad: "b3", lastGood: "b2",
+			kind: ActionFixCode, target: "src/cart.ts", command: "kuso logs shop web --build b3", bad: "b3", lastGood: "b2",
+		},
+		"deleted branch points at the branch setting": {
+			f: Facts{Project: "shop", Service: "web", Builds: builds(
+				Build{ID: "b3", Status: "failed", Branch: "gone", FailureKind: "clone_ref_missing", FailureSummary: "branch gone is not in the repository"}, good("b2", 0))},
+			kind: ActionSetBranch, command: "kuso service set shop web --branch <branch>",
+		},
+		"deleted branch on staging": {
+			f: Facts{Project: "shop", Service: "web", Env: "staging", Builds: builds(
+				Build{ID: "b3", Status: "failed", Branch: "gone", FailureKind: "clone_ref_missing"}, good("b2", 0))},
+			kind: ActionSetBranch, command: "kuso environment set-branch shop staging web <branch>",
 		},
 		"missing variable": {
 			f: Facts{Project: "shop", Service: "web", Env: "staging", Builds: builds(
@@ -36,9 +46,9 @@ func TestMake(t *testing.T) {
 			kind: ActionSetEnv, target: "STRIPE_KEY", command: "kuso env set shop web STRIPE_KEY=<value> --env staging",
 		},
 		"release hook failed points at the migration": {
-			f: Facts{Builds: builds(Build{ID: "b3", Status: "release-failed", Branch: "main", FailureSummary: "relation exists"}, good("b2", 0)),
+			f: Facts{Project: "shop", Service: "web", Builds: builds(Build{ID: "b3", Status: "release-failed", Branch: "main", FailureSummary: "relation exists"}, good("b2", 0)),
 				Files: []string{"src/a.ts", "db/migrations/0042_add.sql"}},
-			kind: ActionFixCode, target: "db/migrations/0042_add.sql",
+			kind: ActionRetryRelease, target: "db/migrations/0042_add.sql", command: "kuso build retry-release shop web b3 --follow",
 		},
 		"regressed deploy rolls back": {
 			f: Facts{Project: "shop", Service: "web", Builds: builds(good("b3", 3*time.Hour), good("b2", 2*time.Hour)),
@@ -71,6 +81,10 @@ func TestMake(t *testing.T) {
 			b := Make(c.f)
 			if b.Next.Kind != c.kind || (c.target != "" && b.Next.Target != c.target) || (c.command != "" && b.Next.Command != c.command) {
 				t.Fatalf("next = %+v, want %s %s %q", b.Next, c.kind, c.target, c.command)
+			}
+			// The brief is what `build why` prints; it can't send you back to it.
+			if strings.Contains(b.Next.Command, "build why") {
+				t.Errorf("next command %q is the command that printed it", b.Next.Command)
 			}
 			if c.bad != "" && (b.FirstBad == nil || b.FirstBad.ID != c.bad) {
 				t.Errorf("first bad = %+v, want %s", b.FirstBad, c.bad)
