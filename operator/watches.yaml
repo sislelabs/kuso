@@ -118,9 +118,7 @@
   maxConcurrentReconciles: 4
 # KusoBuild was removed from the operator's watch list as of v0.10.
 # Builds are now rendered to Jobs in-process by the kuso-server
-# build controller (server-go/internal/buildcontroller). The chart
-# at helm-charts/kusobuild/ remains in the tree as a compatibility
-# stub for older clusters; new installs do not deploy it.
+# build controller (server-go/internal/buildcontroller).
 #
 # The old block accumulated three workarounds for the
 # helm-operator path: per-CR helm-render tax (3 min reconcile), a

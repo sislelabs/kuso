@@ -33,9 +33,6 @@
 // What's different:
 //   - operator/watches.yaml no longer lists KusoBuild. The
 //     operator does not reconcile build CRs.
-//   - operator/helm-charts/kusobuild/ remains in the tree as a
-//     compatibility stub for older clusters that haven't rolled
-//     forward yet, but new installs do not deploy it.
 //   - There is no helm-release Secret per build, so the reaper's
 //     work shrinks to "clean up any pre-existing secrets from the
 //     pre-controller era" (idempotent NotFound → no-op).

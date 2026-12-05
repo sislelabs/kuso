@@ -16,6 +16,5 @@ cache
 
 /notes.txt
 
-helm-charts/kuso/secrets.yaml
 
 .DS_Store

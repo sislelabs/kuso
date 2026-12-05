@@ -883,8 +883,7 @@ type CreateOutcome struct {
 //     "<branch>-<unix-millis>" ref (kaniko clones HEAD of the branch)
 //
 // The KusoBuild CR carries the resolved image repository + tag. The
-// operator's helm-charts/kusobuild chart renders the kaniko Job; the
-// poller picks up its outcome.
+// build controller renders its Job; the poller picks up its outcome.
 func (s *Service) Create(ctx context.Context, project, service string, req CreateBuildRequest) (*kube.KusoBuild, error) {
 	out, err := s.CreateWithOutcome(ctx, project, service, req)
 	return out.Build, err
