@@ -48,8 +48,10 @@ type ServiceExecResult struct {
 	Stderr    string `json:"stderr"`
 	Truncated bool   `json:"truncated,omitempty"`
 	Error     string `json:"error,omitempty"`
-	Pod       string `json:"pod"`
-	Container string `json:"container"`
+	// MayBeRunning: the command started and its end wasn't seen.
+	MayBeRunning bool   `json:"mayBeRunning,omitempty"`
+	Pod          string `json:"pod"`
+	Container    string `json:"container"`
 }
 
 // RunExec runs one command in one pod of the service and answers its output.
@@ -119,6 +121,7 @@ func (h *TerminalWSHandler) RunExec(w http.ResponseWriter, r *http.Request) {
 	default:
 		res.Error = err.Error()
 	}
+	res.MayBeRunning = res.ExitCode == nil
 	res.Stdout = strings.ToValidUTF8(stdout.buf.String(), "�")
 	res.Stderr = strings.ToValidUTF8(stderr.buf.String(), "�")
 	h.Logger.Info("service exec", "user", claims.Username, "project", project, "service", service, "pod", t.pod,

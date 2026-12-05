@@ -173,13 +173,30 @@ func TestExecRunsTheCommand(t *testing.T) {
 			_ = c.WriteMessage(websocket.TextMessage, []byte(`{"eof":true}`))
 		}
 		out, stderr, res := collect(t, c)
-		if out != tc.out || stderr != "err" || res.ExitCode == nil || *res.ExitCode != tc.code || res.Error != "" {
+		if out != tc.out || stderr != "err" || res.ExitCode == nil || *res.ExitCode != tc.code || res.Error != "" || res.MayBeRunning {
 			t.Errorf("%s: %q %q %+v", tc.name, out, stderr, res)
+		}
+		if got := resp.Header.Get(execPodHeader); got != "web-1" {
+			t.Errorf("%s: pod header %q", tc.name, got)
 		}
 		got := calls()
 		if len(got) != 1 || got[0].ns != "kuso" || got[0].pod != "web-1" || got[0].container != tc.container {
 			t.Errorf("%s: ran %+v", tc.name, got)
 		}
+	}
+}
+
+// A stream that breaks before the exit code leaves the command's fate
+// unknown: a non-TTY exec isn't killed with its stream.
+func TestExecUnfinishedMayBeRunning(t *testing.T) {
+	dial, _ := execRig(t, func(remotecommand.StreamOptions) error { return errors.New("stream reset") })
+	c, _, err := dial(execAdmin, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = c.WriteMessage(websocket.TextMessage, []byte(`{"command":["sleep","40"]}`))
+	if _, _, res := collect(t, c); res.ExitCode != nil || !res.MayBeRunning || res.Error != "stream reset" {
+		t.Errorf("%+v", res)
 	}
 }
 

@@ -29,7 +29,9 @@ var execCmd = &cobra.Command{
 	Long: `Runs a command in one of the pods backing a service, without a terminal:
 stdout and stderr stay separate and kuso exits with the command's exit code.
 The command is run as given, with no shell; use 'sh -c' for pipes and
-variables. Its processes get no signal when you interrupt kuso.
+variables. Its processes get no signal when you interrupt kuso, nor when
+the connection drops (a kuso-server restart): then kuso exits 255 and the
+command may still be running, so check before running it again.
 
 Like 'kuso shell' it goes through the kuso server, needs the admin role on
 the project and is audit-logged. An API token needs full access to the
@@ -92,6 +94,9 @@ func runExec(t execTarget, command []string, stdin io.Reader, stdout, stderr io.
 		return 0, fmt.Errorf("ws connect: %w", err)
 	}
 	defer conn.Close()
+	if resp != nil {
+		t.pod = resp.Header.Get("X-Kuso-Exec-Pod")
+	}
 
 	first, err := json.Marshal(map[string]any{"command": command, "stdin": stdin != nil})
 	if err != nil {
@@ -120,12 +125,13 @@ func runExec(t execTarget, command []string, stdin io.Reader, stdout, stderr io.
 				}
 			default:
 			}
-			return 0, fmt.Errorf("connection lost before the command finished: %w", err)
+			return 0, execOutcomeUnknown(t, "the connection to kuso-server dropped before the command finished ("+err.Error()+")")
 		}
 		if mt == websocket.TextMessage {
 			var res struct {
-				ExitCode *int   `json:"exitCode"`
-				Error    string `json:"error"`
+				ExitCode     *int   `json:"exitCode"`
+				Error        string `json:"error"`
+				MayBeRunning bool   `json:"mayBeRunning"`
 			}
 			if err := json.Unmarshal(data, &res); err != nil {
 				return 0, fmt.Errorf("decode result: %w", err)
@@ -134,6 +140,9 @@ func runExec(t execTarget, command []string, stdin io.Reader, stdout, stderr io.
 			if res.ExitCode == nil {
 				if res.Error == "" {
 					res.Error = "no exit code"
+				}
+				if res.MayBeRunning {
+					return 0, execOutcomeUnknown(t, res.Error)
 				}
 				return 0, errors.New(res.Error)
 			}
@@ -150,6 +159,25 @@ func runExec(t execTarget, command []string, stdin io.Reader, stdout, stderr io.
 			return 0, err
 		}
 	}
+}
+
+// execUnknownExit is the exit code when the command's end wasn't seen, the
+// way ssh exits 255 for a lost connection: not a failure to re-run on.
+const execUnknownExit = 255
+
+// execOutcomeUnknown: a non-TTY exec isn't stopped with its stream, so the
+// command may still be running and re-running it could run it twice.
+func execOutcomeUnknown(t execTarget, why string) error {
+	where, flags := "the pod", ""
+	if t.env != "" && t.env != "production" {
+		flags = " --env " + t.env
+	}
+	check := fmt.Sprintf("kuso service pods %s %s%s", t.project, t.service, flags)
+	if t.pod != "" {
+		where = "pod " + t.pod
+		check = fmt.Sprintf("kuso exec %s %s%s --pod %s -- ps", t.project, t.service, flags, t.pod) + "' or '" + check
+	}
+	return &exitError{code: execUnknownExit, msg: fmt.Sprintf("%s. The command may still be running in %s: check with '%s' before running it again. For a job that must outlive a kuso-server restart, use 'kuso run'.", why, where, check)}
 }
 
 // sendStdin streams r as binary frames and ends with the EOF frame. A read

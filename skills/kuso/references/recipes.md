@@ -34,7 +34,7 @@ kuso exec <p> <s> -i -- node - < scripts/backfill.js  # in a running pod, script
 kuso run <p> <s> -f -- node -e "$(cat scripts/backfill.js)"   # in a fresh pod of the service's image
 ```
 
-`kuso run` has no stdin, so a small script goes in as an argument; a big one goes in with `kuso cp` and then `kuso exec`. Both run with production's variables unless you pass `--env`. `run -f` waits and exits with the script's exit code.
+`kuso exec` exiting 255 means the connection dropped (often a kuso-server restart) while the command kept running in the pod: check with `kuso exec <p> <s> --pod <pod> -- ps` before running it again. A migration or backfill that must survive a server restart belongs in `kuso run`. `kuso run` has no stdin, so a small script goes in as an argument; a big one goes in with `kuso cp` and then `kuso exec`. Both run with production's variables unless you pass `--env`. `run -f` waits and exits with the script's exit code.
 
 ## Run local tools against a remote database
 

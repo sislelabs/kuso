@@ -57,6 +57,12 @@ func TestExecTool(t *testing.T) {
 		t.Errorf("timeout not sent: %s", reqs()[1].Body)
 	}
 
+	answer = `{"error":"kuso-server restarted; the command may still be running in the pod","mayBeRunning":true,"stdout":"start","pod":"web-1","container":"app"}`
+	if res, text := call(map[string]any{"project": "shop", "service": "web", "env": "staging", "command": []string{"sleep", "40"}, "confirm": true}); !res.IsError ||
+		!strings.Contains(text, "may still be running in pod web-1: check with `kuso exec shop web --env staging -- ps`") || !strings.Contains(text, "run tool") || !strings.Contains(text, "start") {
+		t.Errorf("unfinished: %s", text)
+	}
+
 	answer = `{"exitCode":0,"stdout":"` + strings.Repeat("x", 3*maxBodyBytes) + `","pod":"web-1","container":"app"}`
 	if _, text := call(map[string]any{"project": "shop", "service": "web", "command": []string{"cat", "big"}, "confirm": true}); len(text) > maxResultBytes || !strings.Contains(text, "[truncated") || strings.Count(text, untrustedOpen) != strings.Count(text, untrustedClose) {
 		t.Errorf("long output: %d bytes …%s", len(text), text[max(0, len(text)-200):])
@@ -79,5 +85,27 @@ func TestExecTool(t *testing.T) {
 	}
 	if len(reqs()) != n {
 		t.Errorf("a refused call sent %d requests", len(reqs())-n)
+	}
+}
+
+// kuso-server dying mid-command loses the answer, not the command (R9R-3).
+func TestExecToolAnswerLost(t *testing.T) {
+	sess, _ := fullSession(t, false, func(w http.ResponseWriter, r *http.Request) {
+		c, _, err := w.(http.Hijacker).Hijack()
+		if err == nil {
+			_ = c.Close()
+		}
+	})
+	res, err := sess.CallTool(context.Background(), &mcp.CallToolParams{Name: "exec", Arguments: map[string]any{
+		"project": "shop", "service": "web", "command": []string{"sh", "-c", "migrate up"}, "confirm": true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := ""
+	for _, c := range res.Content {
+		text += c.(*mcp.TextContent).Text
+	}
+	if !res.IsError || !strings.Contains(text, "may still be running in a pod of web") || !strings.Contains(text, "kuso service pods shop web") {
+		t.Errorf("%s", text)
 	}
 }

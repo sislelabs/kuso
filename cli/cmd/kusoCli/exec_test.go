@@ -109,6 +109,52 @@ func TestRunExec(t *testing.T) {
 	}
 }
 
+// A server restart mid-command leaves the command running in the pod (R9R-3):
+// the error must say so, name the pod, and exit with the "unknown" code so
+// an agent doesn't re-run a migration on top of the one still running.
+func TestRunExecOutcomeUnknown(t *testing.T) {
+	for name, end := range map[string]func(*websocket.Conn){
+		"socket dropped": func(c *websocket.Conn) { _ = c.NetConn().Close() },
+		"server says": func(c *websocket.Conn) {
+			_ = c.WriteMessage(websocket.TextMessage, []byte(`{"error":"kuso-server restarted","mayBeRunning":true}`))
+		},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			c, err := (&websocket.Upgrader{Subprotocols: []string{"kuso.bearer"}}).Upgrade(w, r, http.Header{"X-Kuso-Exec-Pod": {"web-7"}})
+			if err != nil {
+				return
+			}
+			defer c.Close()
+			_, _, _ = c.ReadMessage()
+			_ = c.WriteMessage(websocket.BinaryMessage, []byte("\x01start\n"))
+			end(c)
+		}))
+		api = &kusoApi.KusoClient{}
+		api.Init(srv.URL, "t")
+		var out, stderr bytes.Buffer
+		_, err := runExec(webTarget, []string{"sh", "-c", "sleep 40"}, nil, &out, &stderr)
+		srv.Close()
+		api = nil
+		if err == nil || exitCodeOf(err) != execUnknownExit {
+			t.Fatalf("%s: %v (exit %d)", name, err, exitCodeOf(err))
+		}
+		msg := err.Error()
+		for _, want := range []string{"may still be running in pod web-7", "'kuso exec shop web --env staging --pod web-7 -- ps'", "'kuso service pods shop web --env staging'", "'kuso run'"} {
+			if !strings.Contains(msg, want) {
+				t.Errorf("%s: %q lacks %q", name, msg, want)
+			}
+		}
+		for _, hint := range []string{"exec shop web --env staging --pod web-7 -- ps", "service pods shop web --env staging"} {
+			if bad := checkHint(hint); bad != "" {
+				t.Errorf("printed %q: %s", hint, bad)
+			}
+		}
+		if out.String() != "start\n" {
+			t.Errorf("%s: output before the drop %q", name, out.String())
+		}
+	}
+}
+
 type badReader struct{}
 
 func (badReader) Read([]byte) (int, error) { return 0, errors.New("disk on fire") }
