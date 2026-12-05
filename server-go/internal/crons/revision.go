@@ -19,6 +19,10 @@ type cronRevision struct {
 	Kind          string   `json:"kind,omitempty"`
 	Schedule      string   `json:"schedule,omitempty"`
 	Suspend       bool     `json:"suspend,omitempty"`
+	// Service and Cron are the names `kuso cron list` shows (SERVICE is
+	// empty for a project cron).
+	Service string `json:"service,omitempty"`
+	Cron    string `json:"cron,omitempty"`
 }
 
 // recordRevision files a cron revision under the CR name minus the project
@@ -27,17 +31,23 @@ func (s *Service) recordRevision(ctx context.Context, project, fqn, op, summary 
 	if s.RecordRevision == nil || summary == "" {
 		return
 	}
+	name := strings.TrimPrefix(fqn, project+"-")
 	snap := cronRevision{Op: op, Informational: true, Fields: fields}
 	if cr != nil {
 		snap.Kind = cr.Spec.Kind
 		snap.Schedule = cr.Spec.Schedule
 		snap.Suspend = cr.Spec.Suspend
+		snap.Service = strings.TrimPrefix(cr.Spec.Service, project+"-")
+		snap.Cron = name
+		if snap.Service != "" {
+			snap.Cron = strings.TrimPrefix(name, snap.Service+"-")
+		}
 	}
 	b, err := json.Marshal(snap)
 	if err != nil {
 		return
 	}
-	s.RecordRevision(ctx, project, "cron", strings.TrimPrefix(fqn, project+"-"), summary, b)
+	s.RecordRevision(ctx, project, "cron", name, summary, b)
 }
 
 func updateSummary(fields []string) string {
