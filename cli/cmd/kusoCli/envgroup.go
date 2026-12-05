@@ -213,7 +213,7 @@ func envGroupCreateMsg(project, name string, body []byte) (string, error) {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "environment %s/%s created with its own databases (--share-addon reuses production's)\n", project, name)
-	fmt.Fprintf(&b, "it runs production's current image; build it from a branch with: kuso environment set-branch %s %s <service> <branch>, then kuso build trigger %s <service> --env %s --follow\n", project, name, project, name)
+	fmt.Fprintf(&b, "it runs production's current image and follows production's branch, so a push there deploys both; give it its own branch with: kuso environment set-branch %s %s <service> <branch>, then kuso build trigger %s <service> --env %s --follow\n", project, name, project, name)
 	if len(resp.RewrittenEnvVars) > 0 {
 		b.WriteString("variables pointed at this environment's services instead of production's:\n")
 		for _, k := range resp.RewrittenEnvVars {

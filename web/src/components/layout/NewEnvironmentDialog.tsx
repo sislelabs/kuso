@@ -302,8 +302,9 @@ export function NewEnvironmentDialog({ project, open, onClose, onCreated, initia
                       service after create
                     </li>
                     <li className="list-disc">
-                      Services built from a repo start on production&apos;s branch and image services on its image;
-                      change either per service after create
+                      Services built from a repo follow production&apos;s branch, so a push there deploys both
+                      environments until you pick another branch in the service&apos;s Settings → Source. Image
+                      services start on production&apos;s image
                     </li>
                     <li className="list-disc">
                       URLs follow{" "}
