@@ -15,6 +15,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
 
 	"kuso/server/internal/addons"
 	"kuso/server/internal/audit"
@@ -413,10 +415,26 @@ func (h *BackupsHandler) PurgeOrphanBackups(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	deleted, perr := sc.purge(ctx, keys)
+	// The deleted addon's backup key sealed only the dumps just removed; left
+	// behind it fails backup health as an unexported key forever.
+	var droppedKeys []string
+	var kerr error
+	if perr == nil && o.Reason == "addon-deleted" {
+		droppedKeys, kerr = dropOrphanBackupKeys(ctx, h.Kube.Clientset, req.Project, req.Addon)
+		if kerr != nil {
+			h.Logger.Warn("backup: drop the purged addon's backup keys", "project", req.Project, "addon", req.Addon, "err", kerr)
+		}
+	}
 	if h.Audit != nil {
 		msg := fmt.Sprintf("purged %d of %d orphaned backup objects (%s, %d bytes) under %s/%s/", deleted, len(keys), o.Reason, o.Bytes, req.Project, req.Addon)
 		if perr != nil {
 			msg += ": " + perr.Error()
+		}
+		if len(droppedKeys) > 0 {
+			msg += "; deleted backup keys " + strings.Join(droppedKeys, ", ")
+		}
+		if kerr != nil {
+			msg += "; backup keys not deleted: " + kerr.Error()
 		}
 		h.Audit.Log(ctx, audit.Entry{
 			User: auditUser(ctx), Severity: "critical", Action: "backup.purge",
@@ -427,5 +445,31 @@ func (h *BackupsHandler) PurgeOrphanBackups(w http.ResponseWriter, r *http.Reque
 		writeErr(w, http.StatusBadGateway, fmt.Sprintf("deleted %d of %d objects: %v", deleted, len(keys), perr))
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"deleted": deleted, "reason": o.Reason, "bytes": o.Bytes})
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": deleted, "reason": o.Reason, "bytes": o.Bytes, "keysDeleted": droppedKeys})
+}
+
+// dropOrphanBackupKeys deletes the backup-key Secrets of a deleted addon:
+// the one its chart left in the project namespace and the home-namespace
+// copy a project purge archived. Returns "<namespace>/<name>" of each.
+func dropOrphanBackupKeys(ctx context.Context, cs kubernetes.Interface, project, addon string) ([]string, error) {
+	if cs == nil {
+		return nil, nil
+	}
+	sel := kube.LabelSelector(map[string]string{backup.KeyRoleLabel: backup.KeyRoleValue, kube.LabelProject: project, "kuso.sislelabs.com/addon": addon})
+	list, err := cs.CoreV1().Secrets(metav1.NamespaceAll).List(ctx, metav1.ListOptions{LabelSelector: sel})
+	if err != nil {
+		return nil, err
+	}
+	var dropped []string
+	var errs []error
+	for _, sec := range list.Items {
+		err := cs.CoreV1().Secrets(sec.Namespace).Delete(ctx, sec.Name, metav1.DeleteOptions{})
+		if err != nil && !apierrors.IsNotFound(err) {
+			errs = append(errs, fmt.Errorf("%s/%s: %w", sec.Namespace, sec.Name, err))
+			continue
+		}
+		dropped = append(dropped, sec.Namespace+"/"+sec.Name)
+	}
+	sort.Strings(dropped)
+	return dropped, errors.Join(errs...)
 }
