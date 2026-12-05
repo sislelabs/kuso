@@ -28,7 +28,8 @@ type waitArgs struct {
 	Run            string `json:"run,omitempty" jsonschema:"wait for this one-shot run instead"`
 	Domain         string `json:"domain,omitempty" jsonschema:"a hostname of service: wait for its certificate"`
 	Addon          string `json:"addon,omitempty" jsonschema:"wait until this addon is up"`
-	Job            string `json:"job,omitempty" jsonschema:"with addon: a manage_backup job"`
+	Job            string `json:"job,omitempty" jsonschema:"with addon: a manage_backup job; with cron: its run"`
+	Cron           string `json:"cron,omitempty" jsonschema:"cron name (service: its service)"`
 	TimeoutSeconds int    `json:"timeoutSeconds,omitempty" jsonschema:"default 45, max 50"`
 	SkipCheck      bool   `json:"skipCheck,omitempty" jsonschema:"skip the deploy check"`
 }
@@ -49,8 +50,8 @@ func registerWait(server *mcp.Server, client *kusoclient.Client) {
 		Name:        "wait",
 		Description: "Block until the last change serves and passed its ~2 min deploy check (build: built, serving, checked; run or job: ended; domain: has a certificate; addon: up). Read-only. Answers HEALTHY, SERVING NOT VERIFIED, REGRESSED (evidence, way back), FAILED (why) or STILL WAITING: call again. Use after any change.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args waitArgs) (*mcp.CallToolResult, struct{}, error) {
-		if args.Project == "" || args.Service == "" && args.Run == "" && args.Addon == "" || args.Domain != "" && args.Service == "" || args.Job != "" && args.Addon == "" {
-			return nil, struct{}{}, errors.New("project and service (or run, or addon) are required; domain needs service, job needs addon")
+		if args.Project == "" || args.Service == "" && args.Run == "" && args.Addon == "" && args.Cron == "" || args.Domain != "" && args.Service == "" || args.Job != "" && (args.Addon == "") == (args.Cron == "") || args.Cron != "" && args.Job == "" {
+			return nil, struct{}{}, errors.New("project and service (or run, addon, or cron and job) are required; domain needs service, job needs addon or cron")
 		}
 		if args.Commit != "" {
 			if args.Build != "" || args.Service == "" {
@@ -71,7 +72,13 @@ func registerWait(server *mcp.Server, client *kusoclient.Client) {
 		if err != nil {
 			return nil, struct{}{}, err
 		}
-		return textResult(text), struct{}{}, nil
+		r := textResult(text)
+		for _, bad := range []string{"FAILED", "REGRESSED"} {
+			if strings.HasPrefix(text, bad) {
+				r.IsError, r.StructuredContent = true, map[string]any{"verdict": bad}
+			}
+		}
+		return r, struct{}{}, nil
 	})
 }
 
@@ -95,6 +102,8 @@ func (w *waiter) run(ctx context.Context) (string, error) {
 		return w.poll(ctx, w.runStep)
 	case w.args.Domain != "":
 		return w.poll(ctx, w.domainStep)
+	case w.args.Cron != "":
+		return w.poll(ctx, w.cronStep)
 	case w.args.Job != "":
 		return w.poll(ctx, w.jobStep)
 	case w.args.Addon != "":
@@ -491,6 +500,37 @@ func (w *waiter) jobStep(ctx context.Context) (string, bool, error) {
 		return text, true, nil
 	}
 	return "", false, nil
+}
+
+// cronStep reads the cron's runs once, as `kuso cron run --wait` does.
+func (w *waiter) cronStep(ctx context.Context) (string, bool, error) {
+	var list struct {
+		Runs []jobRun `json:"runs"`
+	}
+	if err := w.client.GetJSON(ctx, cronPath(w.args.Project, w.args.Service, w.args.Cron, "runs"), &list); err != nil {
+		return "", false, fmt.Errorf("cron runs: %w", err)
+	}
+	i := slices.IndexFunc(list.Runs, func(r jobRun) bool { return r.Name == w.args.Job })
+	if i < 0 {
+		return "", false, fmt.Errorf("run %s of cron %s is gone (deleted, or pushed out by newer runs)", w.args.Job, w.args.Cron)
+	}
+	r := list.Runs[i]
+	w.last = "run " + r.Name + " is " + fallback(r.Phase, "unknown")
+	if r.Phase == "Running" || r.Phase == "" {
+		if r.Message != "" {
+			w.last += ":\n" + wrapUntrusted(clip(r.Message, 1000)) + "\n"
+		}
+		return "", false, nil
+	}
+	text := strings.ToUpper(r.Phase) + ": run " + r.Name + " of cron " + w.args.Cron
+	if r.ExitCode != nil {
+		text += fmt.Sprintf(", exit code %d", *r.ExitCode)
+	}
+	text += "; its output: list_crons name=" + w.args.Cron + " run=" + r.Name
+	if r.Phase != "Succeeded" && r.Message != "" {
+		text += "\n" + wrapUntrusted(clip(r.Message, 4000))
+	}
+	return text, true, nil
 }
 
 // addonStep reads the addon's state once; text ends the wait.

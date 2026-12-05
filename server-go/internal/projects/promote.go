@@ -98,7 +98,7 @@ func (s *Service) PromoteImage(ctx context.Context, project, service string, req
 	}
 	img := *src
 	opts := deployOpts{from: envGroupOf(from)}
-	if svc.Spec.Runtime == "image" {
+	if svc.Spec.RegistryImage() {
 		if cur := to.Spec.Image; cur != nil && cur.Repository != "" && cur.Repository != img.Repository && !req.AllowExec {
 			return nil, fmt.Errorf("%w: %s runs %s and %s runs %s; promoting another repository requires the project admin role", ErrForbidden, req.To, cur.Repository, req.From, img.Repository)
 		}

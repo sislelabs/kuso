@@ -104,7 +104,7 @@ func (s *Service) ReadEnvExample(ctx context.Context, project, service string) (
 	if repoURL == "" && proj.Spec.DefaultRepo != nil {
 		repoURL = proj.Spec.DefaultRepo.URL
 	}
-	if repoURL == "" || svcCR.Spec.Runtime == "image" {
+	if repoURL == "" || svcCR.Spec.RegistryImage() {
 		return nil, fmt.Errorf("%w: this service doesn't build from a git repo", ErrInvalid)
 	}
 	if err := ValidateRepoURL(repoURL); err != nil {

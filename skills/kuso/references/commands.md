@@ -187,6 +187,8 @@ kuso project service add <project> <name> --runtime <rt> [--port N] [--path <sub
        [--static-build-cmd '...' --static-output-dir dir]
        # runtime: dockerfile | nixpacks | static | worker | image
        # for --runtime image: --image-repo X --image-tag Y (X:Y in --image-repo works too)
+       # a process that serves no port: --runtime worker with --from-service or --image-repo
+       #   (no port checks, no address; --tcp-liveness off is not enough)
 kuso environment add <project> <service> <name> --branch <b> [--seed-from <env> [--wait]] \
        [--addons <kinds>] [--share-addons] [--host <fqdn>]   # no --branch for an image service
 kuso project delete <name> [--purge-data] [-y]  # cascades services/envs/addons/secrets;
@@ -1049,5 +1051,9 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 - `kuso vulns settings set`: Change instance vulnerability-scanning settings
 - `kuso vulns show <project> <service|--addon addon>`: Findings for a service's or addon's live image
 - `kuso vulns update-image <project> <addon>`: Move an addon onto the newest image of its tag now (restarts it)
+
+### whoami
+
+- `kuso whoami`: Say whose credentials kuso sends (the Identity line of 'kuso version')
 
 <!-- END generated -->

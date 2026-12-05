@@ -172,7 +172,7 @@ func newEnvBranch(proj *kube.KusoProject, svc *kube.KusoService, branch string) 
 	switch {
 	case branch != "":
 		return branch, nil
-	case svc.Spec.Runtime == "image":
+	case svc.Spec.RegistryImage():
 		return effectiveBranch(proj, svc), nil
 	}
 	return "", fmt.Errorf("%w: branch required: which branch should the environment build from?", ErrInvalid)

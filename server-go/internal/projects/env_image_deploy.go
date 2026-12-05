@@ -112,7 +112,7 @@ func (s *Service) DeployEnvImage(ctx context.Context, project, service, env stri
 	if err != nil {
 		return nil, err
 	}
-	if svc.Spec.Runtime != "image" {
+	if !svc.Spec.RegistryImage() {
 		return nil, fmt.Errorf("%w: %s builds from source; deploy a build or promote another environment's image", ErrInvalid, service)
 	}
 	base := cur.Spec.Image
@@ -261,7 +261,7 @@ func (s *Service) deployImage(ctx context.Context, project string, svc *kube.Kus
 	if err != nil {
 		return nil, fmt.Errorf("set env image: %w", err)
 	}
-	if primary && svc.Spec.Runtime == "image" {
+	if primary && svc.Spec.RegistryImage() {
 		if err := s.serviceImageFromEnv(ctx, svc, cur, asked); err != nil {
 			return nil, fmt.Errorf("the environment has the image, but the service's own was not set: %w", err)
 		}
@@ -358,7 +358,7 @@ func (s *Service) FollowServiceImage(ctx context.Context, project, service, env 
 	// The service's image may change while this looks it up and writes it,
 	// and until the write the env is not one a service-wide change reaches.
 	for attempt := 0; ; attempt++ {
-		if svc.Spec.Runtime != "image" || svc.Spec.Image == nil || svc.Spec.Image.Repository == "" {
+		if !svc.Spec.RegistryImage() || svc.Spec.Image == nil || svc.Spec.Image.Repository == "" {
 			return nil, fmt.Errorf("%w: %s has no image of its own to follow", ErrInvalid, service)
 		}
 		img := *svc.Spec.Image

@@ -352,7 +352,7 @@ type addServiceArgs struct {
 	Path    string `json:"path,omitempty" jsonschema:"monorepo subpath (default '.')"`
 	Runtime string `json:"runtime,omitempty" jsonschema:"default: dockerfile, or image when image is set" enum:"dockerfile,nixpacks,static,worker,image"`
 	Port    int    `json:"port,omitempty" jsonschema:"container port (default: 8080)"`
-	Image   string `json:"image,omitempty" jsonschema:"for runtime image: registry image with its tag, e.g. ghcr.io/acme/app:v1"`
+	Image   string `json:"image,omitempty" jsonschema:"for runtime image, or worker serving no port: registry image:tag, e.g. ghcr.io/acme/app:v1"`
 	// ImagePullSecret, FromService and Command cover the other runtimes'
 	// required fields; without them add_service could only 400.
 	ImagePullSecret string   `json:"imagePullSecret,omitempty" jsonschema:"for runtime image: stored registry login for a private image"`
@@ -402,22 +402,34 @@ func runAddService(ctx context.Context, client *kusoclient.Client, args addServi
 		"runtime": runtime,
 		"port":    fallbackInt(args.Port, 8080),
 	}
-	switch runtime {
-	case "image":
+	setImage := func() error {
 		repo, tag := splitImageRef(args.Image)
 		if repo == "" {
-			return addServiceResult{}, errors.New("runtime image needs image, e.g. ghcr.io/acme/app:v1")
+			return fmt.Errorf("runtime %s needs image, e.g. ghcr.io/acme/app:v1", runtime)
 		}
 		img := map[string]string{"repository": repo, "tag": tag}
 		if args.ImagePullSecret != "" {
 			img["pullSecret"] = args.ImagePullSecret
 		}
 		body["image"] = img
-	case "worker":
-		if args.FromService == "" {
-			return addServiceResult{}, errors.New("runtime worker needs fromService (the service whose image to run)")
+		return nil
+	}
+	switch runtime {
+	case "image":
+		if err := setImage(); err != nil {
+			return addServiceResult{}, err
 		}
-		body["fromService"] = args.FromService
+	case "worker":
+		if (args.FromService == "") == (args.Image == "") {
+			return addServiceResult{}, errors.New("runtime worker needs fromService (the service whose image to run) or image (one from a registry), not both")
+		}
+		if args.Image != "" {
+			if err := setImage(); err != nil {
+				return addServiceResult{}, err
+			}
+		} else {
+			body["fromService"] = args.FromService
+		}
 		body["command"] = args.Command
 	default:
 		if args.Image != "" {

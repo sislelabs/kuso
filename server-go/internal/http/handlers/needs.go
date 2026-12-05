@@ -486,7 +486,7 @@ func healthcheckFixes(project, service, env string, spec *kube.KusoEnvironmentSp
 		return nil
 	}
 	if spec.Healthcheck == nil || spec.Healthcheck.Path == "" {
-		return []needs.Fix{needs.CommandFix("Turn the port check off", set+" --tcp-liveness off", link)}
+		return []needs.Fix{needs.CommandFix("Run it as a worker if it serves no port", set+" --runtime worker", link)}
 	}
 	test := fmt.Sprintf("kuso service test-healthcheck %s %s --path %s", project, service, spec.Healthcheck.Path)
 	if p := spec.Healthcheck.Port; p > 0 {

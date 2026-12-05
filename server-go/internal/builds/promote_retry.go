@@ -25,6 +25,36 @@ const promoteRetryMaxAge = 6 * time.Hour
 // not a failure, so it never counts toward promoteRetryMaxAge.
 var errReleaseStillRunning = errors.New("release hook still running")
 
+// annReleaseWait says what a green build's release hook is waiting for
+// before it can start (a restore or copy of its database), so a wait on
+// the build can say why the deploy isn't moving.
+const annReleaseWait = "kuso.sislelabs.com/release-wait"
+
+// noteReleaseWait records reason in annReleaseWait; "" clears it.
+func (p *Poller) noteReleaseWait(ctx context.Context, ns string, b *kube.KusoBuild, reason string) {
+	if b.Annotations[annReleaseWait] == reason {
+		return
+	}
+	val := "null"
+	if reason != "" {
+		val = fmt.Sprintf("%q", reason)
+	}
+	patch := fmt.Sprintf(`{"metadata":{"annotations":{%q:%s}}}`, annReleaseWait, val)
+	if _, err := p.Svc.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace(ns).
+		Patch(ctx, b.Name, types.MergePatchType, []byte(patch), metav1.PatchOptions{}); err != nil {
+		p.logger().Warn("release wait: annotate failed", "build", b.Name, "err", err)
+		return
+	}
+	if b.Annotations == nil {
+		b.Annotations = map[string]string{}
+	}
+	if reason == "" {
+		delete(b.Annotations, annReleaseWait)
+	} else {
+		b.Annotations[annReleaseWait] = reason
+	}
+}
+
 // annNotDeployed marks a succeeded build whose image reached none of its
 // envs: a newer build had already promoted, or no env tracks its branch.
 const annNotDeployed = "kuso.sislelabs.com/not-deployed"

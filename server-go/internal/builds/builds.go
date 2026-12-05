@@ -922,7 +922,7 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 	// re-stamp + helm reconcile) and never lands here. Refusing
 	// keeps the build pipeline honest: KusoBuild CRs only exist for
 	// services that actually build.
-	if svcCR.Spec.Runtime == "image" {
+	if svcCR.Spec.RegistryImage() {
 		return nil, false, fmt.Errorf("%w: runtime=image services don't build — change image.tag and save the service spec to redeploy", ErrInvalid)
 	}
 	// A runtime=worker service with FromService set reuses a sibling
@@ -3760,6 +3760,7 @@ func (p *Poller) promoteImageCount(ctx context.Context, ns string, b *kube.KusoB
 			if shouldSnapshot(&e, p.Snapshotter) && !releaseWillSkip(ctx, p.ReleaseRunner, ns, &e) {
 				snapKeys, serr := p.snapshotBeforeRelease(ctx, ns, b, &e)
 				if errors.Is(serr, addonop.ErrBusy) {
+					p.noteReleaseWait(ctx, ns, b, e.Name+": "+serr.Error())
 					return matched, fmt.Errorf("%w: %s waits: %w", errReleaseStillRunning, e.Name, serr)
 				}
 				if serr != nil && ctx.Err() != nil {
@@ -3802,8 +3803,10 @@ func (p *Poller) promoteImageCount(ctx context.Context, ns string, b *kube.KusoB
 				if err := p.forgetSnapshot(ctx, ns, b, &e); err != nil {
 					return matched, err
 				}
+				p.noteReleaseWait(ctx, ns, b, e.Name+": "+strings.TrimPrefix(rerr.Error(), "release hook: "))
 				return matched, fmt.Errorf("%w: %s waits: %w", errReleaseStillRunning, e.Name, rerr)
 			}
+			p.noteReleaseWait(ctx, ns, b, "")
 			if rerr != nil && ctx.Err() != nil {
 				// Our own budget ran out (a hook longer than
 				// promoteAsyncTimeout) or leadership moved: the Job is

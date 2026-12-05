@@ -133,6 +133,7 @@ func registerCommandGroups(root *cobra.Command) {
 		"migrate":  groupSetup,
 		"api":      groupSetup,
 		"version":  groupSetup,
+		"whoami":   groupSetup,
 		"commands": groupSetup,
 
 		"self-update": groupSetup,
