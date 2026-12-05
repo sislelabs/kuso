@@ -49,7 +49,7 @@ func TestWaitGivesTheDeployCheck(t *testing.T) {
 				args[k] = v
 			}
 			text, isErr, err := callText(t, sess, "wait", args)
-			if err != nil || isErr || !strings.Contains(text, c.want) {
+			if err != nil || isErr != strings.HasPrefix(text, "REGRESSED") || !strings.Contains(text, c.want) {
 				t.Errorf("err=%v isErr=%v\n%s\nwant %q", err, isErr, text, c.want)
 			}
 		})

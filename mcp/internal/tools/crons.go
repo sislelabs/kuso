@@ -132,7 +132,7 @@ func registerCrons(server *mcp.Server, client *kusoclient.Client) {
 
 	addTool(server, toolOpts{title: "Add, edit, run or delete a cron", effect: overwrite}, &mcp.Tool{
 		Name: "manage_cron",
-		Description: "Change crons. action add: with service, command runs on its image and secrets; without, url (HTTP ping) or image and command. edit: any of schedule, command, suspend. run: start it now (list_crons with name shows the result). delete: also needs confirmName. " +
+		Description: "Change crons. action add: with service, command runs on its image and secrets; without, url (HTTP ping) or image and command. edit: any of schedule, command, suspend. run: start it now (wait with cron and job blocks till it ends). delete: also needs confirmName. " +
 			"command is an argv, one word per element; use [\"sh\",\"-c\",\"…\"] for shell syntax. REQUIRES confirm=true.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args manageCronArgs) (*mcp.CallToolResult, struct{}, error) {
 		text, err := runManageCron(ctx, client, args)
@@ -284,7 +284,7 @@ func runManageCron(ctx context.Context, client *kusoclient.Client, args manageCr
 			case <-time.After(waitPoll):
 			}
 		}
-		return fmt.Sprintf("run %s started; follow it with list_crons (project=%s, service=%s, name=%s)", run.Name, args.Project, args.Service, args.Name), nil
+		return fmt.Sprintf("run %s started; wait for it with wait (project=%s, service=%s, cron=%s, job=%s)", run.Name, args.Project, args.Service, args.Name, run.Name), nil
 	case "delete":
 		if args.ConfirmName != args.Name {
 			return "", fmt.Errorf("delete stops cron %q for good: pass confirmName equal to its name (got %q)", args.Name, args.ConfirmName)

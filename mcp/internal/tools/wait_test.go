@@ -36,13 +36,13 @@ func TestWait(t *testing.T) {
 		errors bool
 	}{
 		"serving":             {nil, "", []string{applying, starting, ok}, "SERVING: shop/api (production)", false},
-		"crash":               {nil, "", []string{applying, crash}, "exit code 1", false},
-		"stopped":             {nil, "", []string{`{"state":"stopped","stateDetail":"stopped via kuso stop"}`}, "FAILED", false},
+		"crash":               {nil, "", []string{applying, crash}, "exit code 1", true},
+		"stopped":             {nil, "", []string{`{"state":"stopped","stateDetail":"stopped via kuso stop"}`}, "FAILED", true},
 		"still going":         {map[string]any{"timeoutSeconds": 1}, "", []string{starting}, "STILL WAITING: production is deploying", false},
-		"build then crash":    {map[string]any{"build": "b1"}, `{"id":"b1","status":"succeeded","liveEnvs":["production"]}`, []string{crash}, "FAILED", false},
-		"build fails":         {map[string]any{"build": "b1"}, `{"id":"b1","status":"failed","errorMessage":"tsc broke"}`, nil, "tsc broke", false},
+		"build then crash":    {map[string]any{"build": "b1"}, `{"id":"b1","status":"succeeded","liveEnvs":["production"]}`, []string{crash}, "FAILED", true},
+		"build fails":         {map[string]any{"build": "b1"}, `{"id":"b1","status":"failed","errorMessage":"tsc broke"}`, nil, "tsc broke", true},
 		"build not deployed":  {map[string]any{"build": "b1"}, `{"id":"b1","status":"succeeded","notPromotedReason":"no environment deploys branch x"}`, nil, "not deployed", false},
-		"build not for env":   {map[string]any{"build": "b1", "env": "staging"}, `{"id":"b1","status":"succeeded","liveEnvs":["production"]}`, nil, "was not deployed to staging", false},
+		"build not for env":   {map[string]any{"build": "b1", "env": "staging"}, `{"id":"b1","status":"succeeded","liveEnvs":["production"]}`, nil, "was not deployed to staging", true},
 		"no such build":       {map[string]any{"build": "zz"}, `{"id":"b1","status":"succeeded"}`, nil, "not a build of", true},
 		"busy server":         {nil, "", []string{"503", "429", ok}, "SERVING", false},
 		"busy to the end":     {map[string]any{"timeoutSeconds": 1}, "", []string{"503"}, "STILL WAITING: the server is busy", false},
