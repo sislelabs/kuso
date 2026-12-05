@@ -490,8 +490,8 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 
 - `kuso health`: Run the platform-trust reconcile scan over cluster resources
 - `kuso health fix <resource>`: Apply the reconcile remediation for a single flagged resource
-- `kuso health orphans`: List addon leftovers (conn Secrets, data volumes) whose addon is gone
-- `kuso health orphans delete`: Delete one orphaned addon Secret or data volume
+- `kuso health orphans`: List leftovers of deleted addons and projects
+- `kuso health orphans delete`: Delete one orphaned addon Secret, data volume or project namespace
 
 ### import
 

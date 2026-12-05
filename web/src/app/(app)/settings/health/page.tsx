@@ -52,12 +52,13 @@ type Severity = ReconcileIssue["severity"];
 
 const SEVERITY_ORDER: Severity[] = ["critical", "warning", "info"];
 
-// Leftovers of deleted addons. Listed on their own with a Delete button
-// instead of among reconcile problems.
+// Leftovers of deleted addons and projects. Listed on their own with a
+// Delete button instead of among reconcile problems.
 const ORPHAN_KINDS: Record<string, string> = {
   orphan_conn_secret: "credentials",
   orphan_s3_secret: "credentials",
   orphan_addon_pvc: "data",
+  orphan_project_namespace: "namespace",
 };
 const isOrphan = (i: ReconcileIssue) => !!i.kind && i.kind in ORPHAN_KINDS;
 
@@ -252,7 +253,7 @@ function OrphansSection({ orphans }: { orphans: ReconcileIssue[] }) {
   const visible = orphans.filter((o) => !deleted.has(keyOf(o)));
   if (visible.length === 0) return null;
   return (
-    <SettingsSection title="Orphans" description="Credentials and volumes left over from deleted addons." flush>
+    <SettingsSection title="Orphans" description="Credentials, volumes and namespaces left over from deleted addons and projects." flush>
       <ul className="divide-y divide-[var(--border-subtle)]">
         {visible.map((o) => (
           <li key={keyOf(o)} className="flex flex-wrap items-center gap-2 px-4 py-2.5 text-sm sm:px-5" title={o.summary}>
@@ -282,7 +283,9 @@ function OrphansSection({ orphans }: { orphans: ReconcileIssue[] }) {
           <p>
             {target?.kind === "orphan_addon_pvc"
               ? "The data in this volume is deleted. No undo."
-              : "These credentials are deleted. No undo."}
+              : target?.kind === "orphan_project_namespace"
+                ? "The namespace and the credentials left in it are deleted. Its backup keys are kept, so old backups still restore."
+                : "These credentials are deleted. No undo."}
           </p>
         }
         typeToConfirm={target?.resource}
