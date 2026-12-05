@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
+import { binnedItem, toastDeleted } from "@/features/trash";
 import { useRouteParams } from "@/lib/dynamic-params";
 import { useUnsavedEdits } from "@/lib/unsaved-edits";
 import { cn } from "@/lib/utils";
@@ -698,7 +699,7 @@ export function ProjectSettingsView() {
                     if (warnings.length > 0) {
                       toast.warning("Project deleted with leftovers", { description: warnings.join("\n") });
                     } else {
-                      toast.success("Project deleted");
+                      toastDeleted({ what: `Project ${projectName}`, binned: binnedItem(res), qc });
                     }
                     router.replace("/projects");
                   } catch (e) {
@@ -904,7 +905,7 @@ function DangerCard({
           </div>
           <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
             {purgeData
-              ? "Database volumes and credentials are deleted too. This is permanent."
+              ? "Database volumes and credentials are deleted too when the recycle bin empties (48 hours by default)."
               : "Database volumes and credentials are kept so they can be reused or removed later."}
           </p>
         </div>
