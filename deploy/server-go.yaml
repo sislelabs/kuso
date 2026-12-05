@@ -757,8 +757,10 @@ spec:
             # readiness turned the CRD-stale degraded mode (deliberately up
             # but unready, to show its banner) and any slow informer sync
             # into a CrashLoopBackOff. Readiness still keeps traffic off
-            # the pod until /readyz passes. 5 min covers boot-time schema
-            # migrations, which run before the listener comes up.
+            # the pod until /readyz passes. The listener comes up first, so
+            # this passes during boot; while booting /healthz stays 200 as
+            # long as boot makes progress (waiting for the database has no
+            # deadline), see cmd/kuso-server/boot.go.
             httpGet: { path: /healthz, port: http }
             periodSeconds: 5
             failureThreshold: 60

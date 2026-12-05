@@ -43,3 +43,20 @@ func TestPingWithBackoff_GivesUpAtDeadline(t *testing.T) {
 		t.Fatalf("did not stop at the context deadline")
 	}
 }
+
+// OpenWaiting keeps trying until its context ends and reports every try,
+// so kuso-server's boot handler can tell a wait from a wedged process.
+func TestOpenWaiting_ReportsEachTryUntilCancelled(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+	defer cancel()
+	var tries int
+	_, err := OpenWaiting(ctx, "postgres://u:p@127.0.0.1:1/kuso?sslmode=disable", func(err error) {
+		if err == nil {
+			t.Error("a closed port answered")
+		}
+		tries++
+	})
+	if err == nil || tries < 2 {
+		t.Fatalf("err = %v after %d tries, want an error after several", err, tries)
+	}
+}
