@@ -71,7 +71,7 @@ func (h *CronsHandler) Run(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if cronEditPending(c, time.Now()) {
-		h.fail(w, "run cron", fmt.Errorf("%w: the cron's last edit hasn't reached the cluster yet, so a run now would use the previous settings; retry in a few seconds", crons.ErrConflict))
+		h.fail(w, "run cron", fmt.Errorf("%w: the cron's last edit isn't set up on the cluster yet, so a run now would use the previous settings; retry in a few seconds", crons.ErrConflict))
 		return
 	}
 	cs := h.Svc.Kube.Clientset
