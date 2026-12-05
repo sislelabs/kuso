@@ -50,6 +50,10 @@ func (h *BackupsHandler) RunBackup(w http.ResponseWriter, r *http.Request) {
 	// name = CR name (kusoaddon/_helpers.tpl, backup-cronjob.yaml).
 	cj, err := h.Kube.Clientset.BatchV1().CronJobs(ns).Get(ctx, cr.Name+"-backup", metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
+		if cr.Spec.Backup != nil && cr.Spec.Backup.Schedule != "" {
+			writeErr(w, http.StatusConflict, "the backup schedule is being applied — retry in a few seconds")
+			return
+		}
 		writeErr(w, http.StatusConflict, "no backup schedule is configured for this addon — turn on scheduled backups first")
 		return
 	}
