@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -174,19 +176,47 @@ func runWSShell(project, service string) error {
 		}
 	}()
 
+	var ended error
 	for {
-		_, data, err := conn.ReadMessage()
+		mt, data, err := conn.ReadMessage()
 		if err != nil {
 			var ce *websocket.CloseError
 			if errors.As(err, &ce) && (ce.Code == websocket.CloseNormalClosure || ce.Code == websocket.CloseGoingAway) {
-				return nil
+				return ended
 			}
 			return fmt.Errorf("shell: %w", err)
+		}
+		if mt == websocket.TextMessage {
+			if e := shellEndError(string(data)); e != nil {
+				ended = e
+			}
 		}
 		if _, err := os.Stdout.Write(data); err != nil {
 			return err
 		}
 	}
+}
+
+var shellExitCodeRe = regexp.MustCompile(`exit code (\d+)`)
+
+// shellEndError reads the server's "[kuso] session ended: …" and
+// "[kuso] exec setup failed: …" frames. The remote shell's exit code
+// becomes kuso's; any other ending (sh missing, stream cut) is a failure.
+func shellEndError(frame string) error {
+	msg := strings.TrimSpace(frame)
+	for _, prefix := range []string{"[kuso] session ended:", "[kuso] exec setup failed:"} {
+		rest, ok := strings.CutPrefix(msg, prefix)
+		if !ok {
+			continue
+		}
+		if m := shellExitCodeRe.FindStringSubmatch(rest); m != nil {
+			if code, err := strconv.Atoi(m[1]); err == nil && code > 0 && code < 256 {
+				return childExitError(code)
+			}
+		}
+		return errors.New(strings.TrimSpace(rest))
+	}
+	return nil
 }
 
 func runKubectlShell(project, service string) error {

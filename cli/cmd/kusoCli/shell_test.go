@@ -38,3 +38,21 @@ func TestShellKubectlRequiresContext(t *testing.T) {
 		t.Fatalf("want --context requirement, got %v", err)
 	}
 }
+
+func TestShellEndErrorCarriesTheRemoteExitCode(t *testing.T) {
+	cases := map[string]string{
+		"\r\n[kuso] session ended: command terminated with exit code 3\r\n":     "command exited with 3",
+		"\r\n[kuso] session ended: command terminated with exit code 137\r\n":   "command exited with 137",
+		"\r\n[kuso] session ended: exec: \"sh\": executable file not found\r\n": `exec: "sh": executable file not found`,
+		"\r\n[kuso] exec setup failed: boom\r\n":                                "boom",
+	}
+	for frame, want := range cases {
+		err := shellEndError(frame)
+		if err == nil || err.Error() != want {
+			t.Errorf("%q: got %v, want %q", frame, err, want)
+		}
+	}
+	if err := shellEndError("$ echo [kuso] session ended: x\r\n"); err != nil {
+		t.Errorf("ordinary output read as an ending: %v", err)
+	}
+}
