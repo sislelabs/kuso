@@ -7,9 +7,11 @@ import (
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/intstr"
 
 	"kuso/server/internal/kube"
 )
@@ -37,7 +39,8 @@ const oldDefaultReplicas int32 = 2
 // others are cordoned or NotReady, and never on a count other than 2.
 // Scaling down doesn't go through the eviction API, so a PDB doesn't stop
 // it, but one with minAvailable would then block every drain of the node,
-// so such a Deployment is skipped.
+// so a Deployment under any minAvailable other than the old shipped 1 is
+// skipped.
 func RightSizeSingleNode(ctx context.Context, kc *kube.Client, namespace string, logger *slog.Logger) {
 	if kc == nil {
 		return
@@ -67,14 +70,20 @@ func RightSizeSingleNode(ctx context.Context, kc *kube.Client, namespace string,
 		}
 		// Installs older than the maxUnavailable PDBs still carry
 		// minAvailable: 1, which on one replica would block draining
-		// the node (pkg-update reboots). The updater re-applies PDBs, so
-		// a later boot picks this up once it has.
+		// the node (pkg-update reboots). That old value is switched to
+		// the shipped maxUnavailable: 1 here rather than waiting on the
+		// updater's best-effort PDB apply, since this only runs at boot.
 		pdb, err := kc.Clientset.PolicyV1().PodDisruptionBudgets(namespace).Get(lctx, name, metav1.GetOptions{})
 		if err != nil && !apierrors.IsNotFound(err) {
 			logger.Warn("platformharden: single-node replicas: get pdb", "deploy", name, "err", err)
 			continue
 		}
-		if err == nil && pdb.Spec.MinAvailable != nil {
+		if err == nil && isOldShippedPDB(pdb) {
+			if err := migratePDB(lctx, kc, pdb); err != nil {
+				logger.Warn("platformharden: single-node replicas: switch pdb to maxUnavailable", "deploy", name, "err", err)
+				continue
+			}
+		} else if err == nil && pdb.Spec.MinAvailable != nil {
 			logger.Warn("platformharden: single-node replicas: left at 2, its PDB still sets minAvailable and would block draining the node",
 				"deploy", name, "minAvailable", pdb.Spec.MinAvailable.String())
 			continue
@@ -92,6 +101,23 @@ func RightSizeSingleNode(ctx context.Context, kc *kube.Client, namespace string,
 		logger.Info("platformharden: scaled to 1 replica on a single-node cluster",
 			"ns", namespace, "deploy", name, "from", oldDefaultReplicas, "annotation", SingleNodeReplicasAnnotation)
 	}
+}
+
+func isOldShippedPDB(pdb *policyv1.PodDisruptionBudget) bool {
+	m := pdb.Spec.MinAvailable
+	return m != nil && m.Type == intstr.Int && m.IntVal == 1 && pdb.Spec.MaxUnavailable == nil
+}
+
+func migratePDB(ctx context.Context, kc *kube.Client, pdb *policyv1.PodDisruptionBudget) error {
+	pb, err := json.Marshal(map[string]any{
+		"metadata": map[string]any{"resourceVersion": pdb.ResourceVersion},
+		"spec":     map[string]any{"minAvailable": nil, "maxUnavailable": 1},
+	})
+	if err != nil {
+		return err
+	}
+	_, err = kc.Clientset.PolicyV1().PodDisruptionBudgets(pdb.Namespace).Patch(ctx, pdb.Name, types.MergePatchType, pb, metav1.PatchOptions{})
+	return err
 }
 
 // singleNodePatch returns the merge patch scaling dep to one replica, or
