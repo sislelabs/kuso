@@ -258,14 +258,29 @@ func lookupBinItem(ctx context.Context, bin *trash.Service, project, ref string)
 		if err != nil {
 			return nil, err
 		}
-		for i := range items {
-			if items[i].Kind == kind && (items[i].Name == name || kind == trash.KindProject && name == project) {
-				return &items[i], nil
-			}
+		if it := matchBinItem(items, project, kind, name); it != nil {
+			return it, nil
 		}
 		return nil, fmt.Errorf("%w: no %s %s in the bin of %s", trash.ErrNotFound, kind, name, project)
 	}
 	return bin.Get(ctx, project, ref)
+}
+
+// matchBinItem finds kind/name in items. A person calls a whole
+// environment (envgroup/staging) "environment/staging", so that finds it
+// when no single environment has the name.
+func matchBinItem(items []db.TrashItem, project, kind, name string) *db.TrashItem {
+	for _, k := range []string{kind, trash.KindEnvGroup} {
+		for i := range items {
+			if items[i].Kind == k && (items[i].Name == name || k == trash.KindProject && name == project) {
+				return &items[i]
+			}
+		}
+		if kind != trash.KindEnvironment {
+			break
+		}
+	}
+	return nil
 }
 
 func cutRef(ref string) (kind, name string, ok bool) {
