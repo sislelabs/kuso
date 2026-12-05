@@ -164,6 +164,11 @@ func (c *Client) ListKusoServicesLive(ctx context.Context, namespace string, lab
 	return listLive[KusoService](ctx, c, GVRServices, namespace, labels)
 }
 
+// ListKusoCronsLive lists KusoCron CRs from the apiserver.
+func (c *Client) ListKusoCronsLive(ctx context.Context, namespace string, labels map[string]string) ([]KusoCron, error) {
+	return listLive[KusoCron](ctx, c, GVRCrons, namespace, labels)
+}
+
 // ListKusoEnvironmentsLive is ListKusoEnvironmentsByLabels from the
 // apiserver: for a walk that must not miss an env created a moment ago.
 func (c *Client) ListKusoEnvironmentsLive(ctx context.Context, namespace string, labels map[string]string) ([]KusoEnvironment, error) {
