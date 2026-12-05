@@ -19,6 +19,10 @@ const (
 	ActionUndo     = "undo"
 	ActionFixCode  = "fix-code"
 	ActionSetEnv   = "set-env"
+	// ActionSetBranch: the branch the build cloned is gone.
+	ActionSetBranch = "set-branch"
+	// ActionRetryRelease: the image built; run its release hook again.
+	ActionRetryRelease = "retry-release"
 )
 
 // Build is one build as the brief needs it.
@@ -234,10 +238,22 @@ func next(f Facts, bad Build, good *Build, b Brief) Action {
 		if why == "" {
 			why = "build " + bad.ID + " " + bad.Status
 		}
-		if bad.Status == "release-failed" {
+		switch {
+		case bad.FailureKind == "clone_ref_missing":
+			cmd := fmt.Sprintf("kuso service set %s %s --branch <branch>", f.Project, f.Service)
+			if env != "" {
+				cmd = fmt.Sprintf("kuso environment set-branch %s %s %s <branch>", f.Project, f.Env, f.Service)
+			}
+			return Action{Kind: ActionSetBranch, Command: cmd, Why: why}
+		case bad.Status == "release-failed":
 			why = "the release hook failed on the new image: " + why
+			if file != "" {
+				why += "; if it fails the same way again, fix " + file
+			}
+			return Action{Kind: ActionRetryRelease, Target: file, Why: why,
+				Command: fmt.Sprintf("kuso build retry-release %s %s %s --follow", f.Project, f.Service, bad.ID)}
 		}
-		cmd := fmt.Sprintf("kuso build why %s %s %s", f.Project, f.Service, bad.ID)
+		cmd := fmt.Sprintf("kuso logs %s %s --build %s", f.Project, f.Service, bad.ID)
 		return Action{Kind: ActionFixCode, Target: file, Command: cmd, Why: why}
 	}
 	// It deployed and doesn't work. A config change after the last good
