@@ -171,10 +171,11 @@ schedule; the schedule is untouched, and a suspended cron runs too. Refused
 while a run is going, unless the cron allows overlap (--concurrency Allow).
 
 Two arguments name a project cron (add-http, add-command), three a service
-cron. --wait blocks until the run ends, prints its output and exits with the
+cron. --wait (or --follow, as in 'kuso run') blocks until the run ends, prints its output and exits with the
 command's exit code. A run by hand is tried once; one on schedule gets two more
 tries.`,
 	Example: `  kuso cron run myproj api nightly --wait
+  kuso cron run myproj api nightly -f
   kuso cron run myproj healthcheck`,
 	Args: cobra.RangeArgs(2, 3),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -195,7 +196,7 @@ tries.`,
 			if cronRunOutput == "json" {
 				return jsonOut(cronRunResult{jobRun: run})
 			}
-			fmt.Printf("run %s started\n  follow it: kuso cron runs %s\n  its output: kuso cron logs %s --run %s\n", run.Name, ref, ref, run.Name)
+			fmt.Printf("run %s started in the background\n  how it ended: kuso cron runs %s\n  its output:   kuso cron logs %s --run %s\n  (or pass --follow to wait for it)\n", run.Name, ref, ref, run.Name)
 			return nil
 		}
 		fmt.Fprintf(os.Stderr, "run %s started, waiting\n", run.Name)
@@ -214,7 +215,7 @@ tries.`,
 					run = r
 					if r.Phase == "Running" && r.Message != "" && r.Message != lastMsg {
 						lastMsg = r.Message
-						fmt.Fprintf(os.Stderr, "  not started: %s\n", r.Message)
+						fmt.Fprintf(os.Stderr, "  waiting: %s\n", r.Message)
 					}
 					return r.Phase != "Running", nil
 				}
@@ -324,6 +325,7 @@ var cronLogsCmd = &cobra.Command{
 func init() {
 	cronCmd.AddCommand(cronRunCmd, cronRunsCmd, cronLogsCmd)
 	cronRunCmd.Flags().BoolVar(&cronRunWait, "wait", false, "block until the run ends, print its output, exit non-zero on failure")
+	cronRunCmd.Flags().BoolVarP(&cronRunWait, "follow", "f", false, "same as --wait")
 	cronRunCmd.Flags().DurationVar(&cronRunTimeout, "timeout", time.Hour, "how long --wait waits")
 	cronRunCmd.Flags().StringVarP(&cronRunOutput, "output", "o", "table", "output format [table, json]")
 	cronRunsCmd.Flags().StringVarP(&cronRunsOutput, "output", "o", "table", "output format [table, json]")

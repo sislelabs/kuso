@@ -6,7 +6,7 @@
 kuso cron add <p> <svc> --name nightly --schedule '0 3 * * *' --cmd './bin/sweep'   # runs on the service's image
 kuso cron add-command <p> --name sweep --schedule '0 * * * *' --image ghcr.io/org/api --image-tag v1.2.3 --cmd '/app/bin/sweep-refunds'
 kuso cron add-http <p> --name ping --schedule '*/5 * * * *' --url 'https://...'
-kuso cron run <p> [<svc>] <name> --wait   # run it now: prints the output, non-zero exit on failure
+kuso cron run <p> [<svc>] <name> --wait   # run it now: prints the output, non-zero exit on failure (-f/--follow too)
 kuso cron runs <p> [<svc>] <name>         # recent runs: phase, exit code, reason
 kuso cron logs <p> [<svc>] <name> [--run <run>]   # output of the newest run, or one of them
 kuso cron sync <p> <svc> <name>       # re-resolve image/env from production now
