@@ -131,6 +131,9 @@ type ProjectsAPI interface {
 	// untouched. Must run BEFORE the env-value mask.
 	EnrichServiceWithManagedSecretKeys(ctx context.Context, project, service string, svc *kube.KusoService)
 	EnrichEnvWithManagedSecretKeys(ctx context.Context, project string, env *kube.KusoEnvironment)
+	// EnrichServiceWithAddonSecretKeys adds a row per key the addons the
+	// service mounts provide, and returns their conn Secrets by addon.
+	EnrichServiceWithAddonSecretKeys(ctx context.Context, project, service string, svc *kube.KusoService) map[string]string
 
 	// Environments
 	ListEnvironments(ctx context.Context, project string) ([]kube.KusoEnvironment, error)
