@@ -57,6 +57,8 @@ func TestDBCommandsResolveTheEnvironmentsCopy(t *testing.T) {
 		{[]string{"db", "tables", "shop", "data", "--env", "staging"}, "GET /api/projects/shop/addons/box/sql/tables"},
 		{[]string{"db", "tables", "shop", "db", "--env", "production"}, "GET /api/projects/shop/addons/db/sql/tables"},
 		{[]string{"db", "tables", "shop", "cache", "--env", "qa"}, "GET /api/projects/shop/addons/cache/sql/tables"},
+		{[]string{"db", "tables", "shop", "db-staging", "--env", "staging"}, "GET /api/projects/shop/addons/db-staging/sql/tables"},
+		{[]string{"db", "tables", "shop", "nope", "--env", "staging"}, "GET /api/projects/shop/addons/nope/sql/tables"},
 	} {
 		hits = nil
 		captureStdout(t, func() {
