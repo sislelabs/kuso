@@ -34,7 +34,8 @@ func TestSessionFromEnv(t *testing.T) {
 		"person":                {env(), ""},
 		"explicit":              {env("KUSO_SESSION", "claude-code:fix-login", "CLAUDECODE", "1"), "claude-code:fix-login"},
 		"opted out":             {env("KUSO_SESSION", "none", "CLAUDECODE", "1"), ""},
-		"claude code":           {env("CLAUDECODE", "1", "CLAUDE_CODE_SESSION_ID", "2b3ddc9a-f812-4644-9a7b-69142f77c064"), "claude-code:shop-web.2b3ddc9a-f81"},
+		"claude code":           {env("CLAUDECODE", "1", "CLAUDE_CODE_SESSION_ID", "2b3ddc9a-f812-4644-9a7b-69142f77c064"), "claude-code:2b3ddc9a-f81"},
+		"codex":                 {env("CODEX_THREAD_ID", "0198c0de-aaaa-bbbb"), "codex:0198c0de-aaa"},
 		"claude code, pid only": {env("CLAUDECODE", "1", "CLAUDE_PID", "95347"), "claude-code:shop-web.95347"},
 		"cursor":                {env("CURSOR_AGENT", "1", "CLAUDE_PID", "7"), "cursor:shop-web.7"},
 		"ai agent":              {env("AI_AGENT", "Gemini-CLI_1.2_agent", "CLAUDE_PID", "7"), "gemini-cli:shop-web.7"},
@@ -51,6 +52,12 @@ func TestSessionFromEnv(t *testing.T) {
 	a := SessionFromEnv(env("CLAUDECODE", "1"), sub)
 	if b := SessionFromEnv(env("CLAUDECODE", "1"), repo); a != b || !serverSessionRE.MatchString(a) {
 		t.Errorf("labels of one conversation: %q and %q", a, b)
+	}
+	// r9e T13: one conversation whose commands run in two checkouts is one
+	// session.
+	conv := env("CLAUDECODE", "1", "CLAUDE_CODE_SESSION_ID", "2b3ddc9a-f812")
+	if a, b := SessionFromEnv(conv, sub), SessionFromEnv(conv, t.TempDir()); a != b {
+		t.Errorf("one conversation in two directories: %q and %q", a, b)
 	}
 }
 
