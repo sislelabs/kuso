@@ -12,8 +12,7 @@ func TestServiceAddedSummary(t *testing.T) {
 		{"no build block", "", nil, "service shop/web added\n"},
 		{"started", "web.shop.example.com", &serviceFirstBuild{Triggered: true},
 			"service shop/web added\nhost: web.shop.example.com\n" +
-				"first build started. Find its id with: kuso build list shop web\n" +
-				"then follow it with: kuso logs shop web --build <id>\n"},
+				"first build started. Wait until it serves with: kuso build wait shop web\n"},
 		{"skipped", "", &serviceFirstBuild{Skipped: true},
 			"service shop/web added\nfirst build skipped (--no-build). Deploy with: kuso build trigger shop web\n"},
 		{"failed", "", &serviceFirstBuild{Error: "no github installation"},
