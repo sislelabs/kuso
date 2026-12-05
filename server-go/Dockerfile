@@ -18,7 +18,7 @@
 
 # ---- 1. web-build --------------------------------------------------------
 
-FROM node:24-bookworm-slim AS web-build
+FROM node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS web-build
 WORKDIR /web
 
 # Copy package metadata first so the install caches across SPA edits
@@ -47,7 +47,7 @@ RUN --mount=type=cache,target=/web/.next/cache \
 
 # ---- 2. go build ---------------------------------------------------------
 
-FROM golang:1.26.11-bookworm AS build
+FROM golang:1.26.11-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52 AS build
 ARG VERSION=v0.2.0-dev
 
 # server-go/go.mod has `replace` directives pointing at the in-repo
@@ -112,7 +112,7 @@ RUN mkdir -p /tmp/kuso-data && chmod 777 /tmp/kuso-data
 # for a working backup story; the alternatives (sidecar, separate
 # Job) all add operational complexity.
 
-FROM alpine:3.24
+FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 ARG VERSION=v0.2.0-dev
 
 LABEL maintainer="https://kuso.sislelabs.com"
