@@ -741,9 +741,11 @@ func (h *ProjectsHandler) Create(w http.ResponseWriter, r *http.Request) {
 				h.fail(w, "create project", binHeldErr(projects.ErrConflict, it))
 				return
 			}
+			// The volume names stay out: the namespace asked for may be
+			// another, live project's, which this caller can't see.
 			writeErr(w, http.StatusConflict, fmt.Sprintf(
-				"project name %q still holds data from a deleted project (%s); ask an instance admin to re-create it, or pick another name",
-				req.Name, strings.Join(retained, ", ")))
+				"project %q can't be created there: its namespace already holds kuso data; ask an instance admin, or pick another name",
+				req.Name))
 			return
 		}
 	}
