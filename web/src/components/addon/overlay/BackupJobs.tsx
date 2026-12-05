@@ -25,6 +25,7 @@ export function BackupJobCallout({
   canRead,
   into,
   addonKind,
+  merged,
 }: {
   project: string;
   addon: string;
@@ -32,6 +33,8 @@ export function BackupJobCallout({
   canRead: boolean;
   into?: string;
   addonKind?: string;
+  // How this page started the restore; undefined when it didn't.
+  merged?: boolean;
 }) {
   const failed = job.phase === "Failed";
   const detail = useBackupJob(project, addon, job.name, canRead && failed);
@@ -62,7 +65,7 @@ export function BackupJobCallout({
           )}
         </>
       ) : job.kind === "restore" && isJobDone(job) ? (
-        restoreDoneText(addonKind)
+        restoreDoneText(addonKind, merged)
       ) : (
         <span className="font-mono text-xs">{job.name}</span>
       )}
@@ -72,10 +75,13 @@ export function BackupJobCallout({
 
 // restoreDoneText: a restore that loads over what is there keeps what was
 // made after the backup, so "loaded" alone read as a clean rollback.
-export function restoreDoneText(addonKind: string | undefined): string {
+// merged is undefined when the page didn't start the restore.
+export function restoreDoneText(addonKind: string | undefined, merged: boolean | undefined): string {
   switch (addonKind) {
     case "postgres":
-      return "The data was loaded. If Merge was ticked, tables and rows made after this backup are still there.";
+      if (merged === false) return "The database now holds what the backup held.";
+      if (merged) return "The data was loaded. Tables and rows made after this backup are still there.";
+      return "The data was loaded. After a merge restore, tables and rows made after this backup are still there.";
     case "mysql":
       return "The data was loaded. Tables the backup doesn\u2019t hold are still there.";
     case "mongodb":
@@ -92,12 +98,14 @@ export function FollowedRestore({
   job,
   canRead,
   addonKind,
+  merged,
 }: {
   project: string;
   into: string;
   job: string;
   canRead: boolean;
   addonKind?: string;
+  merged?: boolean;
 }) {
   const q = useBackupJob(project, into, job);
   if (q.isError) {
@@ -115,6 +123,7 @@ export function FollowedRestore({
       canRead={canRead}
       into={into}
       addonKind={addonKind}
+      merged={merged}
     />
   );
 }

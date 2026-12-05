@@ -42,6 +42,8 @@ import { STOPS_FIRST_NOTE, stopsFirst } from "@/lib/rollout-gap";
 import { useImageCheck } from "@/features/builds";
 
 const NO_ACCESS = "Requires editor access on this project";
+const PRODUCTION_IMAGE_GATE =
+  "Changing production's image needs the project admin role. As an editor you can promote an image from another environment.";
 
 // Prefilled alert-rule links. The alerts page reads
 // ?new=1&kind=&project=&service=&env= and opens its create form with them.
@@ -485,7 +487,7 @@ function DeployImageControl({
   // direct child, which a popover trigger isn't.
   if (!canWrite || gate) {
     return (
-      <Explained label={label ? "Change image" : "Deploy image"} explain={!canWrite ? NO_ACCESS : gate ?? NO_ACCESS}>
+      <Explained label={label ? "Change image" : "Deploy image"} explain={!canWrite ? NO_ACCESS : gate ? PRODUCTION_IMAGE_GATE : NO_ACCESS}>
         <Button size="sm" variant={secondary ? "secondary" : undefined} disabled className="h-7 px-2.5 text-xs">
           <Package className="h-3 w-3" />
           {label ?? "Deploy image…"}

@@ -96,7 +96,7 @@ export function PromoteControl({
         open={open}
         title={blocked ? `${source.from}'s image can't move unchanged` : `Promote ${source.from} to production?`}
         destructive={false}
-        confirmLabel={blocked ? (canForce ? "Promote anyway" : canRebuild ? "Rebuild for production" : "Close") : "Promote"}
+        confirmLabel={blocked ? (canForce ? "Promote anyway" : canRebuild ? "Rebuild for production" : "Close") : notServing ? "Close" : "Promote"}
         pending={promote.isPending || rebuild.isPending}
         body={
           blocked ? (
@@ -130,13 +130,15 @@ export function PromoteControl({
               {notServing && (
                 <span className="block text-[var(--warning)]">
                   {source.from} still serves <span className="break-all font-mono">{servingImage}</span>: {source.tag} hasn&apos;t
-                  come up healthy there, so kuso will refuse it.
+                  come up healthy there, so it can&apos;t move to production until it does.
                 </span>
               )}
             </span>
           )
         }
-        onConfirm={() => void (blocked ? (canForce ? run(true) : canRebuild ? rebuildProduction() : close()) : run(false))}
+        onConfirm={() =>
+          void (blocked ? (canForce ? run(true) : canRebuild ? rebuildProduction() : close()) : notServing ? close() : run(false))
+        }
         onCancel={close}
       />
     </>
