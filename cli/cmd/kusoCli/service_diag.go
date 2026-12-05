@@ -108,6 +108,9 @@ func runServiceErrors(cmd *cobra.Command, args []string) error {
 	case "table", "":
 		if len(groups) == 0 {
 			fmt.Printf("no errors for %s/%s in the lookback window\n", args[0], args[1])
+			if hint := recent5xxHint(args[0], args[1], env); hint != "" {
+				fmt.Println(hint)
+			}
 			return nil
 		}
 		t := tablewriter.NewWriter(os.Stdout)
@@ -424,6 +427,26 @@ func errorsWindow(project, service, since, env string, sinceDeploy bool) (string
 		return sinceDeployWindow(at, time.Now()), group, nil
 	}
 	return "", "", fmt.Errorf("no %s environment for %s/%s", group, project, service)
+}
+
+// recent5xxHint points at `kuso requests` when the service logged no error
+// but answered 5xx: an app that puts its error only in the response body
+// never reaches the error groups.
+func recent5xxHint(project, service, env string) string {
+	resp, err := api.Requests(project, service, map[string]string{"status": "5xx", "limit": "1", "env": env})
+	if checkRespErr(resp, err) != nil {
+		return ""
+	}
+	var out requestsResponse
+	if json.Unmarshal(resp.Body(), &out) != nil || len(out.Requests) == 0 {
+		return ""
+	}
+	r := out.Requests[0]
+	cmd := fmt.Sprintf("kuso requests %s %s --status 5xx", project, service)
+	if env != "" {
+		cmd += " --env " + env
+	}
+	return fmt.Sprintf("but it answered %d to %s %s %s ago without logging an error; see %s", r.Status, r.Method, r.Path, relativeAge(r.Ts.UTC().Format(time.RFC3339)), cmd)
 }
 
 const promotedAtAnnotation = "kuso.sislelabs.com/promoted-at"
