@@ -25,6 +25,9 @@ type Config struct {
 	// that got 401 because another process renewed it. Nil when the token
 	// came from somewhere kuso-mcp can't re-read.
 	Refresh func() string
+	// Reauth is what to do when the server refuses the token; "" leaves
+	// the server's own answer.
+	Reauth string
 
 	// ReadOnly disables tools that mutate state when true.
 	ReadOnly bool
@@ -62,6 +65,7 @@ func FromEnv() (*Config, error) {
 		// CLI renews that login in place; any other token stays fixed.
 		if agent := strings.TrimSpace(os.Getenv("KUSO_AGENT")); agent != "" {
 			cfg.Refresh = AgentToken(agent, envURL)
+			cfg.Reauth = agentReauth(agent, envURL)
 		} else if loginToken(envURL)() == envToken {
 			cfg.Refresh = loginToken(envURL)
 		}

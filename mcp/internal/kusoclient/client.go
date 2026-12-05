@@ -110,6 +110,10 @@ func (t sessionTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 // URL returns the base URL of the configured kuso server.
 func (c *Client) URL() string { return c.cfg.URL }
 
+// Reauth says how to get a token the server accepts, for a 401; "" when
+// the server's own answer says it.
+func (c *Client) Reauth() string { return c.cfg.Reauth }
+
 // ReadOnly reports whether mutating endpoints should be refused.
 func (c *Client) ReadOnly() bool { return c.cfg.ReadOnly }
 
@@ -131,6 +135,17 @@ type APIError struct {
 	Status int
 	Path   string
 	Body   string
+	// Hint follows the server's message: how to get a token it accepts.
+	Hint string
+}
+
+// APIError is the error for a non-2xx answer to path.
+func (c *Client) APIError(status int, path string, body []byte) *APIError {
+	e := &APIError{Status: status, Path: path, Body: string(body)}
+	if status == http.StatusUnauthorized {
+		e.Hint = c.cfg.Reauth
+	}
+	return e
 }
 
 // Busy reports whether err is the server asking for a retry: over capacity,
@@ -160,7 +175,11 @@ func (e *APIError) Error() string {
 	if msg == "" {
 		msg = e.Body
 	}
-	return fmt.Sprintf("kuso server %s returned %d %s: %s", e.Path, e.Status, env.Code, truncate(msg, errBodyLimit))
+	out := fmt.Sprintf("kuso server %s returned %d %s: %s", e.Path, e.Status, env.Code, truncate(msg, errBodyLimit))
+	if e.Hint != "" {
+		out += "; " + e.Hint
+	}
+	return out
 }
 
 // Envelope is the server's JSON error envelope. Code falls back to the one
@@ -293,7 +312,7 @@ func (c *Client) PostRaw(ctx context.Context, path, contentType string, body []b
 	defer resp.Body.Close()
 	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return &APIError{Status: resp.StatusCode, Path: path, Body: string(respBody)}
+		return c.APIError(resp.StatusCode, path, respBody)
 	}
 	if out == nil || len(respBody) == 0 {
 		return nil
@@ -404,7 +423,7 @@ func (c *Client) doVia(ctx context.Context, hc *http.Client, method, path string
 
 	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, &APIError{Status: resp.StatusCode, Path: path, Body: string(respBody)}
+		return nil, c.APIError(resp.StatusCode, path, respBody)
 	}
 	if recordProposal(ctx, resp.StatusCode, respBody) || out == nil || len(respBody) == 0 {
 		return resp.Header, nil
