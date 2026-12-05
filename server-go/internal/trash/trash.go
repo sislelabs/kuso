@@ -349,7 +349,7 @@ func (m *mover) serviceWithCopies(ctx context.Context) error {
 
 // service stops a service and suspends its crons.
 func (m *mover) service(ctx context.Context, fqn string) error {
-	crons, err := m.s.Kube.ListKusoCronsLive(ctx, m.it.Namespace, nil)
+	crons, err := m.s.Kube.ListKusoCronsLive(ctx, m.it.Namespace, map[string]string{kube.LabelProject: m.it.Project})
 	if err != nil {
 		return fmt.Errorf("list crons: %w", err)
 	}
@@ -397,7 +397,7 @@ func (m *mover) project(ctx context.Context) error {
 	project, ns := m.it.Project, m.it.Namespace
 	// Live lists: a service or cron created a moment ago that the informer
 	// hasn't seen would stay running in a binned project.
-	svcs, err := m.s.Kube.ListKusoServicesLive(ctx, ns, nil)
+	svcs, err := m.s.Kube.ListKusoServicesLive(ctx, ns, map[string]string{kube.LabelProject: project})
 	if err != nil {
 		return fmt.Errorf("list services: %w", err)
 	}
@@ -421,7 +421,7 @@ func (m *mover) project(ctx context.Context) error {
 			return err
 		}
 	}
-	crons, err := m.s.Kube.ListKusoCronsLive(ctx, ns, nil)
+	crons, err := m.s.Kube.ListKusoCronsLive(ctx, ns, map[string]string{kube.LabelProject: project})
 	if err != nil {
 		return fmt.Errorf("list crons: %w", err)
 	}
