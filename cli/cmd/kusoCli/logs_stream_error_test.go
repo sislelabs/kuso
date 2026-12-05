@@ -12,14 +12,17 @@ import (
 	"kuso/pkg/kusoApi"
 )
 
-// A server that stops ends the stream with "going away": the command failed.
+// A server that keeps going away without a line in between fails the
+// command after a few reconnects.
 func TestStreamLogs_ServerGoingAwayFails(t *testing.T) {
 	up := websocket.Upgrader{Subprotocols: []string{"kuso.bearer"}}
+	dials := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c, err := up.Upgrade(w, r, nil)
 		if err != nil {
 			return
 		}
+		dials++
 		defer c.Close()
 		_ = c.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseGoingAway, ""))
 		_, _, _ = c.ReadMessage()
@@ -28,8 +31,41 @@ func TestStreamLogs_ServerGoingAwayFails(t *testing.T) {
 	api = &kusoApi.KusoClient{}
 	api.Init(srv.URL, "test-token")
 	defer func() { api = nil }()
-	if err := streamLogs("p", "s", "production", 10); err == nil || !strings.Contains(err.Error(), "restarting") {
-		t.Fatalf("err = %v", err)
+	if err := streamLogs("p", "s", "production", 10); err == nil || !strings.Contains(err.Error(), "restarting") || dials != logsMaxRestarts+1 {
+		t.Fatalf("err = %v after %d dials", err, dials)
+	}
+}
+
+// kuso-server restarting mid-follow: the stream reconnects, and the line
+// the new stream replays (tail=1) isn't printed twice.
+func TestStreamLogs_ReconnectsAfterServerRestart(t *testing.T) {
+	up := websocket.Upgrader{Subprotocols: []string{"kuso.bearer"}}
+	var tails []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := up.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		tails = append(tails, r.URL.Query().Get("tail"))
+		if len(tails) == 1 {
+			_ = c.WriteJSON(map[string]string{"type": "log", "pod": "web-1", "line": "first"})
+			_ = c.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseGoingAway, ""))
+		} else {
+			_ = c.WriteJSON(map[string]string{"type": "log", "pod": "web-1", "line": "first"})
+			_ = c.WriteJSON(map[string]string{"type": "log", "pod": "web-1", "line": "second"})
+			_ = c.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""))
+		}
+		_, _, _ = c.ReadMessage()
+	}))
+	defer srv.Close()
+	api = &kusoApi.KusoClient{}
+	api.Init(srv.URL, "test-token")
+	defer func() { api = nil }()
+	var err error
+	out := captureStdout(t, func() { err = streamLogs("p", "s", "production", 10) })
+	if err != nil || out != "[web-1] first\n[web-1] second\n" || strings.Join(tails, ",") != "10,1" {
+		t.Fatalf("err = %v, tails %v, output %q", err, tails, out)
 	}
 }
 
