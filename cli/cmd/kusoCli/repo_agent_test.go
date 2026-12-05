@@ -87,6 +87,11 @@ func TestRepoAgentToken(t *testing.T) {
 		!strings.Contains(h, "kuso setup agent --project shop --client claude-code") {
 		t.Errorf("hint: %q", h)
 	}
+	// Refused for the person's own role: a wider agent wouldn't help.
+	owner := "forbidden: the SQL browser requires the project admin role; an API token never has more than its owner, and this one's owner isn't a project admin of \"shop\""
+	if h := agentRefusalHint(owner); strings.Contains(h, "also reads production") || !strings.Contains(h, "never has more than the person who set it up") {
+		t.Errorf("hint for the owner's role: %q", h)
+	}
 	repoAgent.ReadProduction = true
 	if h := agentRefusalHint("HTTP 403"); strings.Contains(h, asMeEnv) || !strings.Contains(h, "stay with a person") {
 		t.Errorf("hint for an agent that reads production: %q", h)

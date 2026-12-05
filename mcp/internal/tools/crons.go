@@ -267,7 +267,7 @@ func runManageCron(ctx context.Context, client *kusoclient.Client, args manageCr
 		return fmt.Sprintf("cron %s updated", args.Name), nil
 	case "run":
 		var run jobRun
-		// Right after add the operator hasn't made the CronJob yet; the
+		// Right after add or edit the operator hasn't rendered the CronJob yet; the
 		// server says so with a 409 that a moment's wait clears.
 		for deadline := time.Now().Add(20 * waitPoll); ; {
 			err := client.PostJSON(ctx, cronPath(args.Project, args.Service, args.Name, "run"), nil, &run)

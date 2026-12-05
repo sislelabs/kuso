@@ -421,6 +421,29 @@ func refuseAdminOnly(ctx context.Context, w http.ResponseWriter, what string) {
 	writeErr(w, http.StatusForbidden, msg)
 }
 
+// refuseSQL answers a caller callerCanRunSQL refused, saying whether the
+// token's own limit or the role behind it is what's missing. A read token
+// with data access runs SQL as its owner may (auth.ReadTokenOwnerHas).
+func refuseSQL(ctx context.Context, w http.ResponseWriter, dbConn *db.DB, project, what string) {
+	msg := "forbidden: " + what + " requires the project admin role"
+	c, _ := auth.ClaimsFromContext(ctx)
+	switch {
+	case c == nil:
+	case c.Scope != nil && c.Scope.Access != auth.AccessFull && !(c.Scope.Access == auth.AccessRead && c.Scope.Data):
+		msg += fmt.Sprintf("; this API token has %s, which never reads data: a read token with data access can, when its owner is a project admin of %q ('kuso setup agent --project %s --env production --access read', or 'kuso token create --access read --data --project %s')",
+			c.Scope, project, project, project)
+	case c.Strategy == "token" || c.Scope != nil:
+		msg += fmt.Sprintf("; an API token never has more than its owner, and this one's owner isn't a project admin of %q", project)
+	case dbConn != nil:
+		if tenancy, err := dbConn.ListUserTenancyCached(ctx, c.UserID); err == nil {
+			if role := auth.CallerProjectRole(c, tenancy, project); role != "" {
+				msg += fmt.Sprintf("; your role on project %q is %s", project, role)
+			}
+		}
+	}
+	writeErr(w, http.StatusForbidden, msg)
+}
+
 // refuseExecFields answers a non-admin's attempt to set a service field
 // that picks code run with the service's secrets (projects.ExecPatchFields).
 // That is the same capability as reading the secrets, so it carries the
@@ -548,14 +571,19 @@ func roleAtLeast(have, want db.ProjectRole) bool {
 	return rank(have) >= rank(want)
 }
 
+// WriterRoleCode is the error code of RefuseNonWriters' 403.
+const WriterRoleCode = "editor_role_required"
+
 // RefuseNonWriters answers 403 to a change of a project by a caller who
 // can't change anything in it, before the route reads the body: a
 // non-member or viewer learns nothing from a validation error. The route
-// still checks the role it needs.
+// still checks the role it needs. A route the scope table classifies as a
+// read (auth.ReadRoute) changes nothing, whatever its method.
 func RefuseNonWriters(dbConn *db.DB) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			project := chi.URLParam(r, "project")
+			pattern := chi.RouteContext(r.Context()).RoutePattern()
 			claims, ok := auth.ClaimsFromContext(r.Context())
 			switch r.Method {
 			case http.MethodGet, http.MethodHead, http.MethodOptions:
@@ -564,16 +592,33 @@ func RefuseNonWriters(dbConn *db.DB) func(http.Handler) http.Handler {
 			// Access limited to environments is judged by the environment
 			// the route names (requireEnvScope), which those routes check first.
 			if !ok || project == "" || dbConn == nil || auth.CallerIsInstanceAdmin(claims) || claims.EnvLimited(project) ||
-				!strings.HasPrefix(chi.RouteContext(r.Context()).RoutePattern(), "/api/projects/{project}") {
+				!strings.HasPrefix(pattern, "/api/projects/{project}") || auth.ReadRoute(r.Method, pattern) {
 				next.ServeHTTP(w, r)
 				return
 			}
 			tenancy, err := dbConn.ListUserTenancyCached(r.Context(), claims.UserID)
-			if err != nil || !roleAtLeast(auth.MostProjectRole(claims, tenancy, project), db.ProjectRoleEditor) {
-				writeErr(w, http.StatusForbidden, "forbidden")
+			if err != nil {
+				writeErrCode(w, http.StatusForbidden, "forbidden: could not look up your role on project "+project, WriterRoleCode)
+				return
+			}
+			if role := auth.MostProjectRole(claims, tenancy, project); !roleAtLeast(role, db.ProjectRoleEditor) {
+				writeErrCode(w, http.StatusForbidden, "forbidden: "+nonWriterReason(claims, project, role), WriterRoleCode)
 				return
 			}
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// nonWriterReason: the token scope check ran first, so a token that gets
+// here is refused for its owner's role, never for its own limit.
+func nonWriterReason(claims *auth.Claims, project string, role db.ProjectRole) string {
+	who := "your role"
+	if claims.Scope != nil || claims.Strategy == "token" {
+		who = "this API token's owner's role"
+	}
+	if role == "" {
+		role = "none"
+	}
+	return fmt.Sprintf("%s on project %q is %s; this changes the project and needs the editor role", who, project, role)
 }

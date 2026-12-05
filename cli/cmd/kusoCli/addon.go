@@ -234,17 +234,13 @@ boundary as reading env values or opening a shell. --keys lists keys only
 	},
 }
 
-// maskSecret keeps the value's shape recognisable (length hint) without
-// printing it — first 3 chars then a length tag, matching how secret
-// previews are surfaced elsewhere.
+// maskSecret shows only the value's length: even three characters of a
+// password are part of it.
 func maskSecret(v string) string {
 	if v == "" {
 		return ""
 	}
-	if len(v) <= 4 {
-		return strings.Repeat("•", len(v))
-	}
-	return v[:3] + fmt.Sprintf("…(%d chars)", len(v))
+	return fmt.Sprintf("•••(%d chars)", len(v))
 }
 
 // validateAddonTLSFlag gates the --tls flag client-side so a typo'd

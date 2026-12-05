@@ -202,8 +202,18 @@ func (s *Service) waitingIssue(ctx context.Context, ns, run string) (string, err
 			return msg, nil
 		}
 	}
-	return "", nil
+	for i := range pods {
+		if pods[i].Status.Phase == corev1.PodRunning && pods[i].DeletionTimestamp == nil {
+			return "", nil
+		}
+	}
+	// An active Job whose pod is still pulling its image or in its init
+	// containers: exec and logs need a running container (SandboxPod).
+	return StillStarting, nil
 }
+
+// StillStarting is the message of a run whose pod doesn't run yet.
+const StillStarting = "still starting: pulling the image or waiting for its init containers"
 
 const (
 	waitForAddonsContainer = "wait-for-addons"

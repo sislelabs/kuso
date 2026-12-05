@@ -177,6 +177,22 @@ func TestObserve_WaitingReason(t *testing.T) {
 	}
 }
 
+// A Job with an active pod still pulling its image isn't running: a
+// sandbox reported running then refused its first exec.
+func TestObserve_PullingIsNotRunning(t *testing.T) {
+	t.Parallel()
+	pulling := &corev1.PodStatus{Phase: corev1.PodPending, ContainerStatuses: []corev1.ContainerStatus{{Name: "run",
+		State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ContainerCreating"}}}}}
+	p, _ := runFixture(t, map[string]string{annRunPhase: "pending"}, batchv1.JobStatus{Active: 1}, pulling)
+	if r := observed(t, p); r.Annotations[annRunPhase] != "pending" || r.Annotations[annRunMessage] != StillStarting {
+		t.Errorf("pulling: %v, want pending and still starting", r.Annotations)
+	}
+	p, _ = runFixture(t, map[string]string{annRunPhase: "pending", annRunMessage: StillStarting}, batchv1.JobStatus{Active: 1}, &corev1.PodStatus{Phase: corev1.PodRunning})
+	if r := observed(t, p); r.Annotations[annRunPhase] != "running" || r.Annotations[annRunMessage] != "" {
+		t.Errorf("started: %v, want running", r.Annotations)
+	}
+}
+
 func TestLastBytes(t *testing.T) {
 	t.Parallel()
 	if got := lastBytes("aaa\nbbb\nccc\n", 9); got != "ccc\n" && got != "bbb\nccc\n" {
