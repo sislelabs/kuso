@@ -2316,15 +2316,19 @@ func parseTTL(s string) time.Duration {
 func runPreviewCleanup(ctx context.Context, svc *projects.Service, logger *slog.Logger) {
 	t := time.NewTicker(5 * time.Minute)
 	defer t.Stop()
+	// Each sweep gets its own budget: a slow idle sweep used to leave the
+	// TTL sweep a spent context, so expired previews were never deleted.
 	tick := func() {
 		c, cancel := context.WithTimeout(ctx, 60*time.Second)
-		defer cancel()
 		warned, reclaimed := svc.SweepIdlePreviews(c, time.Now(), func(name string, err error) {
 			logger.Warn("preview-reclaim", "env", name, "err", err)
 		})
+		cancel()
 		if warned+reclaimed > 0 {
 			logger.Info("preview-reclaim", "warned", warned, "reclaimed", reclaimed)
 		}
+		c, cancel = context.WithTimeout(ctx, 60*time.Second)
+		defer cancel()
 		n, err := svc.SweepExpiredPreviews(c, func(name string, err error) {
 			logger.Warn("preview-cleanup", "env", name, "err", err)
 		})
