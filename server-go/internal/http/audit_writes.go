@@ -88,7 +88,8 @@ var routeActions = func() map[string]string {
 		"PATCH " + addon:                                "addon.update",
 		"PUT " + addon + "/placement":                   "addon.placement.set",
 		"POST " + addon + "/repair-password":            "addon.password_repair",
-		"DELETE /api/needs/{id}/dismiss":                "need.dismiss",
+		"POST /api/needs/{id}/dismiss":                  "need.dismiss",
+		"DELETE /api/needs/{id}/dismiss":                "need.undismiss",
 		"POST /api/admin/vulns/scan-all":                "vulns.scan",
 	}
 }()
