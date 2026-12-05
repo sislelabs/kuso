@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { SLOW_POLL_MS } from "@/lib/polling";
 import { listRevisions, revertRevision, undoRevision, type Revision, type RevisionKind } from "./api";
 
 export const revisionsQueryKey = (project: string, kind: RevisionKind, name: string) =>
@@ -9,7 +10,7 @@ export function useRevisions(project: string, kind: RevisionKind, name: string |
     queryKey: revisionsQueryKey(project, kind, name ?? ""),
     queryFn: () => listRevisions(project, kind, name ?? ""),
     enabled: !!project && !!name,
-    refetchInterval: 30_000,
+    refetchInterval: SLOW_POLL_MS,
   });
 }
 
