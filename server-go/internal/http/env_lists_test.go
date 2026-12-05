@@ -89,6 +89,10 @@ func TestEnvLimitedListsShowOnlyTheirEnvironments(t *testing.T) {
 			if !strings.Contains(body, `"name":"alpha-worker-qa"`) || strings.Contains(body, `"name":"api"`) || strings.Contains(body, `"name":"db"`) {
 				t.Errorf("%s: GET %s = %s, want only the qa environment", name, path, body)
 			}
+			// r9e:AC-2: the bin isn't called empty when it isn't.
+			if h := call(g.r, tok, http.MethodGet, path, "").Header().Get("X-Kuso-Hidden"); h != "2" {
+				t.Errorf("%s: GET %s hidden = %q, want 2 (api, db)", name, path, h)
+			}
 		}
 
 		if w := call(g.r, tok, http.MethodPost, "/api/projects/alpha/fixes/restart", `{"target":"web","env":"qa","dryRun":true}`); w.Code != http.StatusOK {
@@ -103,8 +107,8 @@ func TestEnvLimitedListsShowOnlyTheirEnvironments(t *testing.T) {
 			t.Errorf("%s: grow-disk fix: %d %s", name, w.Code, w.Body)
 		}
 	}
-	if w := call(g.r, admin, http.MethodGet, "/api/trash", ""); !strings.Contains(w.Body.String(), `"name":"api"`) || !strings.Contains(w.Body.String(), `"name":"db"`) {
-		t.Errorf("an unlimited admin's bin: %s", w.Body)
+	if w := call(g.r, admin, http.MethodGet, "/api/trash", ""); !strings.Contains(w.Body.String(), `"name":"api"`) || !strings.Contains(w.Body.String(), `"name":"db"`) || w.Header().Get("X-Kuso-Hidden") != "" {
+		t.Errorf("an unlimited admin's bin: %s %v", w.Body, w.Header())
 	}
 	if wr := g.writes(); len(wr) > 0 {
 		t.Errorf("dry runs and refusals changed the cluster: %v", wr)

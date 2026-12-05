@@ -406,7 +406,7 @@ func (s *Service) createEnvGroup(outer context.Context, project string, req Crea
 		}
 	} else if existing, _ := s.GetEnvGroup(ctx, project, req.Name); existing != nil && (len(existing.Services) > 0 || len(existing.Addons) > 0) {
 		// Conflict if any env-group of this name already exists.
-		return nil, fmt.Errorf("%w: env %q already exists in project %s", ErrConflict, req.Name, project)
+		return nil, fmt.Errorf("%w: env %q already exists in project %s; to give a service added since a copy in it, run `kuso environment add %s <service> %s --branch <branch>`", ErrConflict, req.Name, project, project, req.Name)
 	}
 
 	proj, err := s.Kube.GetKusoProject(ctx, s.Namespace, project)
@@ -823,12 +823,12 @@ func (s *Service) createEnvGroup(outer context.Context, project string, req Crea
 			sharedKeys = []string{}
 		} else if inherited := s.inheritedSharedKeys(ctx, ns, project, sharedKeys); len(inherited) > 0 && !req.ReadSecrets {
 			sharedKeys = []string{}
-			hostWarnings = append(hostWarnings, fmt.Sprintf("%s: %d project shared secret(s) not inherited (%s): inheriting production's values needs a project admin; give the group its own with `kuso secret set %s %s KEY VALUE --force`, or ask a project admin to subscribe it",
+			hostWarnings = append(hostWarnings, fmt.Sprintf("%s: %d project shared secret(s) not inherited (%s): inheriting production's values needs a project admin; give the group its own with `kuso secret set %s %s KEY - --force`, or ask a project admin to subscribe it",
 				newSvcShort, len(inherited), strings.Join(inherited, ", "), project, newSvcShort))
 		} else if len(inherited) > 0 {
 			// ISO-3: these carry production's live value into the group and
 			// were the one inheritance the create output never mentioned.
-			hostWarnings = append(hostWarnings, fmt.Sprintf("%s: %d project shared secret(s) inherited with production's value (%s); give the group its own with `kuso secret set %s %s KEY VALUE --force`, or create the group with shared keys off",
+			hostWarnings = append(hostWarnings, fmt.Sprintf("%s: %d project shared secret(s) inherited with production's value (%s); give the group its own with `kuso secret set %s %s KEY - --force`, or create the group with shared keys off",
 				newSvcShort, len(inherited), strings.Join(inherited, ", "), project, newSvcShort))
 		}
 		if sharedKeys != nil {
@@ -944,7 +944,7 @@ func (s *Service) createEnvGroup(outer context.Context, project string, req Crea
 			// The copy keeps production's live values (ISO-1, ISO-9); PR
 			// previews based on this group withhold every one of them.
 			if len(prodValued) > 0 && !req.ReadSecrets {
-				hostWarnings = append(hostWarnings, fmt.Sprintf("%s: %d secret(s) left empty (%s): copying production's values needs a project admin; set each with `kuso secret set %s %s KEY VALUE`, or ask a project admin",
+				hostWarnings = append(hostWarnings, fmt.Sprintf("%s: %d secret(s) left empty (%s): copying production's values needs a project admin; set each with `kuso secret set %s %s KEY -`, or ask a project admin",
 					newSvcShort, len(prodValued), strings.Join(prodValued, ", "), project, newSvcShort))
 			} else if len(prodValued) > 0 {
 				hostWarnings = append(hostWarnings, fmt.Sprintf("%s: %d secret(s) copied with production's value (%s); give the group its own values, PR previews based on it won't receive these",

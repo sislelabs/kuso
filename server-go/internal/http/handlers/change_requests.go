@@ -296,6 +296,12 @@ func bodyFields(path string, v any) []string {
 	return out
 }
 
+// DescribeRoute is what a proposable route does, with its URL parameters,
+// or "" for any other route.
+func DescribeRoute(route string, params map[string]string) string {
+	return describeAction(route, params)
+}
+
 // describeAction is what the route does, with its URL parameters.
 func describeAction(route string, params map[string]string) string {
 	out := proposable[route]

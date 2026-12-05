@@ -66,6 +66,10 @@ func (f *execGateFakeSvc) AddService(context.Context, string, projects.CreateSer
 func (f *execGateFakeSvc) EnrichServiceWithManagedSecretKeys(context.Context, string, string, *kube.KusoService) {
 }
 
+func (f *execGateFakeSvc) EnrichServiceWithAddonSecretKeys(context.Context, string, string, *kube.KusoService) map[string]string {
+	return nil
+}
+
 func (f *execGateFakeSvc) Get(context.Context, string) (*kube.KusoProject, error) {
 	return &kube.KusoProject{}, nil
 }

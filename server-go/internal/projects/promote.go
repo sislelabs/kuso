@@ -89,7 +89,7 @@ func (s *Service) PromoteImage(ctx context.Context, project, service string, req
 		return nil, fmt.Errorf("%w: %s is waiting for its release hook to bring up %s; promote it once it runs", ErrConflict, req.From, from.Spec.PendingImage.TagRef())
 	}
 	if !req.Force {
-		if err := s.checkRanHealthy(ctx, service, req.From, from); err != nil {
+		if err := s.checkRanHealthy(ctx, service, req.From, from, req.AllowExec); err != nil {
 			return nil, err
 		}
 	}
@@ -109,7 +109,7 @@ func (s *Service) PromoteImage(ctx context.Context, project, service string, req
 		}
 		p, err := s.Promotions.CheckPromotable(ctx, project, from, to, req.Force)
 		if err != nil {
-			return nil, promotionErr(err)
+			return nil, promotionErr(err, req.AllowExec)
 		}
 		if p.CrossBranch && !req.AllowExec {
 			return nil, fmt.Errorf("%w: the build is from branch %q, which %s does not deploy; promoting across branches requires the project admin role", ErrForbidden, p.Branch, req.To)
@@ -122,7 +122,12 @@ func (s *Service) PromoteImage(ctx context.Context, project, service string, req
 // checkRanHealthy refuses an image that hasn't run healthy in env. One the
 // Deployment serves now counts before the recorder has seen it, so that a
 // promotion can follow a wait for the rollout directly.
-func (s *Service) checkRanHealthy(ctx context.Context, service, name string, env *kube.KusoEnvironment) error {
+// mayForce: the caller may force the promotion, so the refusal says it can.
+func (s *Service) checkRanHealthy(ctx context.Context, service, name string, env *kube.KusoEnvironment, mayForce bool) error {
+	orForce := ""
+	if mayForce {
+		orForce = builds.OrForce
+	}
 	img := env.Spec.Image
 	var dep *appsv1.Deployment
 	if s.Kube.Clientset != nil {
@@ -137,27 +142,32 @@ func (s *Service) checkRanHealthy(ctx context.Context, service, name string, env
 	// A tag pushed again is live under the same name while its new pods are
 	// still coming up.
 	if rolloutPending(env, dep, nil, time.Now()) != "" {
-		return fmt.Errorf("%w: %s is still rolling out in %s; wait for it with `kuso rollout wait %s %s --env %s`, or force the promotion", ErrConflict, img.TagRef(), name, env.Spec.Project, service, name)
+		return fmt.Errorf("%w: %s is still rolling out in %s; wait for it with `kuso rollout wait %s %s --env %s`%s", ErrConflict, img.TagRef(), name, env.Spec.Project, service, name, orForce)
 	}
 	if imagerelease.RanLive(env, img.TagRef()) || imagerelease.Serves(dep, img.Ref()) {
 		return nil
 	}
 	if dep != nil && dep.Spec.Replicas != nil && *dep.Spec.Replicas == 0 {
-		return fmt.Errorf("%w: %s has never run in %s, which is asleep or stopped; open it once so its pods start, or force the promotion", ErrConflict, img.TagRef(), name)
+		return fmt.Errorf("%w: %s has never run in %s, which is asleep or stopped; open it once so its pods start%s", ErrConflict, img.TagRef(), name, orForce)
 	}
-	return fmt.Errorf("%w: %s has not run healthy in %s; see why with `kuso rollout wait %s %s --env %s`, or force the promotion", ErrConflict, img.TagRef(), name, env.Spec.Project, service, name)
+	return fmt.Errorf("%w: %s has not run healthy in %s; see why with `kuso rollout wait %s %s --env %s`%s", ErrConflict, img.TagRef(), name, env.Spec.Project, service, name, orForce)
 }
 
 // promotionErr maps a builds error onto this package's with one prefix,
-// not "projects: invalid: builds: invalid: …".
-func promotionErr(err error) error {
+// not "projects: invalid: builds: invalid: …", without the offer to force
+// for a caller who may not.
+func promotionErr(err error, mayForce bool) error {
 	for _, m := range []struct{ from, to error }{
 		{builds.ErrForbidden, ErrForbidden},
 		{builds.ErrNotFound, ErrNotFound},
 		{builds.ErrInvalid, ErrInvalid},
 	} {
 		if errors.Is(err, m.from) {
-			return fmt.Errorf("%w: %s", m.to, strings.TrimPrefix(err.Error(), m.from.Error()+": "))
+			msg := strings.TrimPrefix(err.Error(), m.from.Error()+": ")
+			if !mayForce {
+				msg = strings.Replace(msg, builds.OrForce, "", 1)
+			}
+			return fmt.Errorf("%w: %s", m.to, msg)
 		}
 	}
 	return err

@@ -28,6 +28,9 @@ const managedSecretSource = "managed-secret"
 // the override falls back to the addon's value.
 const addonSecretSource = "addon-secret"
 
+// IsAddonMount reports whether e is a row for a key an addon's mount provides.
+func IsAddonMount(e kube.KusoEnvVar) bool { return e.Source == addonSecretSource }
+
 // mergeManagedSecretKeys returns envVars plus one entry per key in the
 // kuso-managed secret `secretName` that is NOT already represented in
 // envVars under the same name. The added entries are tagged

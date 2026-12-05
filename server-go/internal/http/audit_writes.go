@@ -8,6 +8,7 @@ import (
 
 	"kuso/server/internal/audit"
 	"kuso/server/internal/auth"
+	httphandlers "kuso/server/internal/http/handlers"
 )
 
 // auditWrites gives every change a signed-in caller makes an audit row: one
@@ -40,18 +41,77 @@ func auditWrites(a *audit.Service) func(http.Handler) http.Handler {
 			if probes[r.Method+" "+pattern] {
 				return
 			}
+			action, msg := routeAudit(chi.RouteContext(ctx), r.Method+" "+pattern, r.URL.Path)
 			a.Log(ctx, audit.Entry{
 				User:     user,
 				Severity: "info",
-				Action:   "api " + r.Method + " " + pattern,
+				Action:   action,
 				Pipeline: chi.URLParam(r, "project"),
 				App:      chi.URLParam(r, "service"),
 				Phase:    chi.URLParam(r, "env"),
 				Resource: "api",
-				Message:  r.Method + " " + r.URL.Path,
+				Message:  msg,
 			})
 		})
 	}
+}
+
+// routeActions type the changes whose handlers write no row of their own,
+// so the trail titles them as changes ("service.update"), not as route
+// templates. A route missing here still gets a row, named by its route.
+var routeActions = func() map[string]string {
+	const (
+		p     = "/api/projects/{project}"
+		svc   = p + "/services/{service}"
+		env   = svc + "/envs/{env}"
+		addon = p + "/addons/{addon}"
+	)
+	return map[string]string{
+		"PATCH " + p:                                    "project.update",
+		"POST " + p + "/env-isolation/stamp":            "project.env_isolation",
+		"PUT " + p + "/staged/{service}":                "staged.set",
+		"DELETE " + p + "/staged/{service}":             "staged.delete",
+		"DELETE " + p + "/staged":                       "staged.delete",
+		"PATCH " + svc:                                  "service.update",
+		"PUT " + svc + "/env-vars/{name}":               "service.env.set",
+		"DELETE " + svc + "/env-vars/{name}":            "service.env.unset",
+		"POST " + svc + "/domains":                      "domain.add",
+		"DELETE " + svc + "/domains/{host}":             "domain.remove",
+		"POST " + env + "/domains":                      "domain.add",
+		"PUT " + env + "/domains":                       "domain.set",
+		"DELETE " + env + "/domains/{host}":             "domain.remove",
+		"PUT " + svc + "/subscribed-addons":             "service.addons.set",
+		"PUT " + svc + "/shared-env-keys":               "service.shared_vars.set",
+		"POST " + svc + "/builds":                       "build.start",
+		"POST " + svc + "/builds/{build}/cancel":        "build.cancel",
+		"POST " + svc + "/errors/{fingerprint}/resolve": "error.resolve",
+		"PATCH " + addon:                                "addon.update",
+		"PUT " + addon + "/placement":                   "addon.placement.set",
+		"POST " + addon + "/repair-password":            "addon.password_repair",
+		"DELETE /api/needs/{id}/dismiss":                "need.dismiss",
+		"POST /api/admin/vulns/scan-all":                "vulns.scan",
+	}
+}()
+
+// routeAudit is the action and message of a fallback row: the typed action
+// and, for a route a change request can describe, that description ("set
+// variable FOO on web"); else the route and the path.
+func routeAudit(rc *chi.Context, route, path string) (string, string) {
+	action, ok := routeActions[route]
+	if !ok {
+		action = "api " + route
+	}
+	if rc != nil {
+		params := make(map[string]string, len(rc.URLParams.Keys))
+		for i, k := range rc.URLParams.Keys {
+			params[k] = rc.URLParams.Values[i]
+		}
+		if msg := httphandlers.DescribeRoute(route, params); msg != "" {
+			return action, msg
+		}
+	}
+	method, _, _ := strings.Cut(route, " ")
+	return action, method + " " + path
 }
 
 // probes are POSTs that only look: the Settings tab sends one to find a

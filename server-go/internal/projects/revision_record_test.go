@@ -139,6 +139,27 @@ func TestMutationsRecordOneRevision(t *testing.T) {
 			kind: "service", resource: "web", summary: "env unset API_KEY (secret)",
 		},
 		{
+			name: "SetEnvValue plain value kept in the Secret",
+			run: func(ctx context.Context, s *Service) error {
+				_, err := s.SetEnvValue(ctx, "alpha", "web", "LOG_LEVEL", "debug")
+				return err
+			},
+			kind: "service", resource: "web", summary: "env set LOG_LEVEL",
+		},
+		{
+			name: "UnsetEnvVar plain value kept in the Secret",
+			secrets: []runtime.Object{func() *corev1.Secret {
+				sec := managedSecret("alpha", "web", map[string]string{"LOG_LEVEL": "debug", "OTHER": "y"})
+				markEnvValueKind(sec, "LOG_LEVEL", "debug", true)
+				return sec
+			}()},
+			run: func(ctx context.Context, s *Service) error {
+				_, err := s.UnsetEnvVar(ctx, "alpha", "web", "LOG_LEVEL")
+				return err
+			},
+			kind: "service", resource: "web", summary: "env unset LOG_LEVEL",
+		},
+		{
 			name: "SetSubscribedAddons",
 			spec: kube.KusoServiceSpec{SubscribedAddons: []string{"old"}},
 			run: func(ctx context.Context, s *Service) error {

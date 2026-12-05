@@ -11,6 +11,7 @@ import (
 
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/projects"
 )
 
 // GET /api/projects/{project}/services/{service}/shared-env-keys
@@ -107,6 +108,24 @@ func (h *ProjectsHandler) refuseSharedShadow(ctx context.Context, w http.Respons
 		writeErrExtra(w, http.StatusConflict, fmt.Sprintf(
 			"%s/%s takes %s from a shared secret (env share); a service value of the same name would replace it in the pods. Run 'kuso env unshare %s %s %s' first, or pass --force (API: \"force\": true) to override it",
 			project, service, name, project, service, name), "shadowed", map[string]any{"key": name, "scope": "shared"})
+		return true
+	}
+	// r9:SL-10: the same for a key an addon the service uses provides
+	// (DATABASE_URL from db): a typo'd value would win over the addon's.
+	own := map[string]bool{}
+	for _, e := range svc.Spec.EnvVars {
+		own[e.Name] = true
+	}
+	h.Svc.EnrichServiceWithAddonSecretKeys(ctx, project, service, svc)
+	for _, name := range names {
+		i := slices.IndexFunc(svc.Spec.EnvVars, func(e kube.KusoEnvVar) bool { return e.Name == name && projects.IsAddonMount(e) })
+		if own[name] || i < 0 {
+			continue
+		}
+		addon := svc.Spec.EnvVars[i].Addon
+		writeErrExtra(w, http.StatusConflict, fmt.Sprintf(
+			"%s/%s takes %s from addon %s; a service value of the same name would replace it in the pods. Pass --force (API: \"force\": true) if you mean to override it",
+			project, service, name, addon), "shadowed", map[string]any{"key": name, "scope": "addon", "addon": addon})
 		return true
 	}
 	return false

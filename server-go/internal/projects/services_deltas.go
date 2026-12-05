@@ -342,7 +342,7 @@ func (s *Service) setEnvVarLocked(ctx context.Context, ns, project, service, nam
 			return nil, fmt.Errorf("bump secretsRev after secret write: %w", err)
 		}
 		rev.record(ctx, project, "service", shortServiceName(project, service),
-			"env set "+name+" (secret)", revisionSnapshot{Op: revOpEnvSecret, Informational: true, Keys: []string{name}})
+			"env set "+name+secretMark(!req.plain), revisionSnapshot{Op: revOpEnvSecret, Informational: true, Keys: []string{name}})
 		svc, gerr := s.GetService(ctx, project, service)
 		if gerr != nil {
 			return nil, gerr
@@ -635,6 +635,7 @@ func (s *Service) UnsetEnvVar(ctx context.Context, project, service, name string
 		// Not a spec.envVars entry — it may be a managed-secret-only key
 		// (set via SecretValue mode, which never touches spec.envVars).
 		// Remove it from <project>-<service>-secrets and roll the pods.
+		wasSecret := s.managedKeyIsSecret(ctx, ns, project, service, name)
 		removed, rerr := s.removeManagedSecretKey(ctx, ns, project, service, name)
 		if rerr != nil {
 			return nil, rerr
@@ -646,7 +647,7 @@ func (s *Service) UnsetEnvVar(ctx context.Context, project, service, name string
 			return nil, fmt.Errorf("bump secretsRev after secret unset: %w", berr)
 		}
 		rev.record(ctx, project, "service", shortServiceName(project, service),
-			"env unset "+name+" (secret)", revisionSnapshot{Op: revOpEnvSecret, Informational: true, Keys: []string{name}})
+			"env unset "+name+secretMark(wasSecret), revisionSnapshot{Op: revOpEnvSecret, Informational: true, Keys: []string{name}})
 		svc, gerr := s.GetService(ctx, project, service)
 		if gerr != nil {
 			return nil, gerr

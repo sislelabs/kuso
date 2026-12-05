@@ -68,6 +68,10 @@ func TestLaunchPlanFromRepoURL(t *testing.T) {
 	if strings.Join(repo.reads, ",") != "app/package.json,app/prisma/schema.prisma" {
 		t.Fatalf("read %v", repo.reads)
 	}
+	// LAUNCHHC: by URL the source isn't read, so no health route is claimed.
+	if !strings.Contains(strings.Join(p.Warnings, "\n"), "health route not checked") {
+		t.Errorf("warnings = %q", p.Warnings)
+	}
 	w = httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/launch/plan", strings.NewReader(`{"names":["go.mod"]}`)))
 	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "git repo") {

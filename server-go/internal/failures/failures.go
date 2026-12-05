@@ -901,14 +901,18 @@ func BranchMissing(c *Classification, branch string) {
 }
 
 // RefDeletedWhileQueued is the copy for a clone_ref_missing build the
-// poller cancelled: a throwaway branch vanished while the build waited.
-func RefDeletedWhileQueued(c *Classification) {
+// poller cancelled: the branch it was asked for isn't in the repository,
+// because it went while the build waited or was never pushed (a typo).
+func RefDeletedWhileQueued(c *Classification, branch string) {
 	if c == nil || c.Kind != KindCloneRefMissing {
 		return
 	}
 	c.Summary = "The branch or commit this build targeted was deleted or force-pushed while the build was queued."
+	if branch != "" {
+		c.Summary = fmt.Sprintf("Branch %q isn't in the repository: it was never pushed, or was deleted or force-pushed while the build was queued.", branch)
+	}
 	c.Remediation = &Remediation{
-		Title:  "Nothing to fix — the ref was deleted",
-		Detail: "The branch was deleted or force-pushed (e.g. a squash-merge that removed the PR branch) while this build sat in the queue. The build is marked cancelled, not failed.",
+		Title:  "Check the branch name",
+		Detail: "If the branch name is mistyped, build the one that exists. If it was a throwaway branch that is gone (e.g. a squash-merge removed the PR branch), there is nothing to fix. The build is marked cancelled, not failed.",
 	}
 }
