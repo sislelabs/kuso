@@ -1191,9 +1191,6 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 	if req.Name == "" {
 		return nil, fmt.Errorf("%w: env name required", ErrInvalid)
 	}
-	if req.Branch == "" {
-		return nil, fmt.Errorf("%w: branch required", ErrInvalid)
-	}
 	// "activator" / "*-activator": the env's own Service would share the
 	// shape of the chart's per-env activator ExternalName mirror.
 	// "x-pr-1" on service "web" is the CR name of service "web-x"'s PR 1.
@@ -1217,6 +1214,9 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 	proj, err := s.Kube.GetKusoProject(ctx, s.Namespace, project)
 	if err != nil {
 		return nil, fmt.Errorf("get project: %w", err)
+	}
+	if req.Branch, err = newEnvBranch(proj, svc, req.Branch); err != nil {
+		return nil, err
 	}
 	ns, err := s.namespaceFor(ctx, project)
 	if err != nil {
