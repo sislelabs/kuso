@@ -1347,7 +1347,36 @@ func PurgeProjectRows(ctx context.Context, d *db.DB, logger *slog.Logger, projec
 			"project", project, "err", perr)
 		first = cmp.Or(first, perr)
 	}
+	if n, terr := revokeProjectOnlyTokens(ctx, d, project); terr != nil {
+		logger.Error("delete project: revoking its API tokens failed — a reborn project name would be reachable with them",
+			"project", project, "err", terr)
+		first = cmp.Or(first, terr)
+	} else if n > 0 {
+		logger.Info("delete project: revoked its API tokens", "project", project, "count", n)
+	}
 	return first
+}
+
+// revokeProjectOnlyTokens revokes the API tokens limited to project alone:
+// with it gone they reach nothing, and a project made again under its name
+// would match them.
+func revokeProjectOnlyTokens(ctx context.Context, d *db.DB, project string) (int, error) {
+	toks, err := d.ListAllTokens(ctx)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, t := range toks {
+		var s auth.TokenScope
+		if t.Scope == "" || json.Unmarshal([]byte(t.Scope), &s) != nil || len(s.Projects) != 1 || s.Projects[0] != project {
+			continue
+		}
+		if err := d.DeleteToken(ctx, t.ID); err != nil && !errors.Is(err, db.ErrNotFound) {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
 }
 
 func (h *ProjectsHandler) ListServices(w http.ResponseWriter, r *http.Request) {
