@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-resty/resty/v2"
 	"github.com/spf13/cobra"
 
 	apiv1 "github.com/sislelabs/kuso/api/apiv1"
@@ -109,7 +110,7 @@ github.com repos), and no kuso.yml is written.`,
 		}
 		res, err := runLaunch(plan, dir, jsonMode)
 		if jsonMode {
-			out := map[string]any{"plan": plan, "applied": res.Applied, "build": res.Build, "url": res.URL}
+			out := map[string]any{"plan": plan, "applied": res.Applied, "build": res.Build, "url": res.URL, "addonsStarting": res.Starting}
 			if err != nil {
 				out["error"] = err.Error()
 			}
@@ -125,6 +126,47 @@ type launchResult struct {
 	Applied bool
 	Build   string
 	URL     string
+	// Starting are the plan's addons that weren't up when launch stopped waiting.
+	Starting []string
+}
+
+// launchAddonWait bounds the wait for the plan's addons after the build serves.
+var launchAddonWait = 5 * time.Minute
+
+// addonsStillStarting waits up to budget for addons to come up and returns
+// the ones that didn't. A server that reports no addon states waits for none.
+func addonsStillStarting(project string, addons []apiv1.LaunchAddon, budget time.Duration) []string {
+	if len(addons) == 0 {
+		return nil
+	}
+	var starting []string
+	p := newPoller(5*time.Second, budget, 24)
+	err := p.run("poll addons", func() (*resty.Response, error) {
+		return api.GetAddonsForProject(project)
+	}, func(body []byte) (bool, error) {
+		var list []map[string]any
+		if err := json.Unmarshal(body, &list); err != nil {
+			return false, fmt.Errorf("decode addons: %w", err)
+		}
+		up := map[string]bool{}
+		for _, a := range list {
+			state, _ := addonState(a)
+			up[stripPrefix(resourceName(a), project+"-")] = state == "" || state == "live" || state == "external"
+		}
+		starting = nil
+		for _, a := range addons {
+			if name := strings.TrimPrefix(a.Name, project+"-"); !up[name] {
+				starting = append(starting, name)
+			}
+		}
+		return len(starting) == 0, nil
+	})
+	if err != nil && starting == nil {
+		for _, a := range addons {
+			starting = append(starting, strings.TrimPrefix(a.Name, project+"-"))
+		}
+	}
+	return starting
 }
 
 func runLaunch(plan apiv1.LaunchPlan, dir string, quiet bool) (launchResult, error) {
@@ -207,7 +249,15 @@ func runLaunch(plan apiv1.LaunchPlan, dir string, quiet bool) (launchResult, err
 		return res, fmt.Errorf("%w\n  see why: kuso build why %s %s", waitErr, plan.Project, plan.Service.Name)
 	}
 	res.URL = productionURL(plan.Project, plan.Service.Name)
-	if res.URL != "" {
+	// The app serves errors until the addons it was wired to are up (a
+	// first Postgres pull can outlast the build).
+	res.Starting = addonsStillStarting(plan.Project, plan.Addons, launchAddonWait)
+	switch {
+	case res.URL == "":
+	case len(res.Starting) > 0:
+		say("\n%s is deployed at %s, but %s is still starting; the app can't reach it until it is up (check: kuso get addons %s)",
+			plan.Service.Name, res.URL, strings.Join(res.Starting, ", "), plan.Project)
+	default:
 		say("\n%s is live at %s", plan.Service.Name, res.URL)
 	}
 	if len(plan.NeedValue) > 0 {
@@ -288,6 +338,8 @@ func printLaunchPlan(p apiv1.LaunchPlan, byURL bool) {
 	}
 	if len(s.Release) > 0 {
 		fmt.Printf("  release  %s, before every deploy\n", strings.Join(s.Release, " "))
+	} else {
+		fmt.Println("  release  no migration step found; nothing runs before deploys")
 	}
 	for _, a := range p.Addons {
 		fmt.Printf("  addon    %s (%s): %s\n", a.Name, a.Kind, a.Why)
