@@ -93,6 +93,11 @@ func TestEditorPromotesAnImageService(t *testing.T) {
 	if w := call(g.r, editor, "PUT", "/api/projects/alpha/services/web/envs/production/image", `{"tag":"t9","skipImageCheck":true}`); w.Code != http.StatusForbidden {
 		t.Errorf("picked tag on production: %d %s", w.Code, w.Body)
 	}
+	// S9h-1: only a tag production has run; a new one needs a project admin.
+	if w := call(g.r, editor, "POST", "/api/projects/alpha/services/web/promote", `{"from":"qa"}`); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "kuso promote alpha web --from qa") {
+		t.Errorf("promote a tag production never ran: %d %s", w.Code, w.Body)
+	}
+	markLive(t, g, "alpha-web-production", "r/alpha/web:t2")
 	if w := call(g.r, editor, "POST", "/api/projects/alpha/services/web/promote", `{"from":"qa"}`); w.Code >= 300 {
 		t.Fatalf("promote: %d %s", w.Code, w.Body)
 	}

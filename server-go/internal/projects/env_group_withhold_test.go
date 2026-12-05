@@ -64,6 +64,10 @@ func TestCreateEnvGroup_WithholdsProductionSecretsFromNonReader(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The env's own copy of the subscription is what an addon refresh reads.
+	if env.Spec.SharedEnvKeys == nil || len(env.Spec.SharedEnvKeys) != 0 {
+		t.Errorf("clone env subscribes shared keys %#v", env.Spec.SharedEnvKeys)
+	}
 	for _, v := range env.Spec.EnvVars {
 		if v.Name == "STRIPE_KEY" {
 			t.Errorf("clone env references STRIPE_KEY: %+v", v)

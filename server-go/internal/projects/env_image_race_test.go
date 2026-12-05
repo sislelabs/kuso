@@ -75,7 +75,7 @@ func TestDeployEnvImage_OverlappingProductionDeploys(t *testing.T) {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				if _, err := rs[i%3].DeployEnvImage(ctx, "alpha", "web", "production", DeployImageRequest{Tag: tag}); err != nil {
+				if _, err := rs[i%3].DeployEnvImage(ctx, "alpha", "web", "production", DeployImageRequest{Tag: tag, AllowExec: true}); err != nil {
 					t.Errorf("deploy %s: %v", tag, err)
 				}
 			}()
@@ -100,11 +100,11 @@ func TestDeployEnvImage_BackToTheServicesImageMeanwhile(t *testing.T) {
 	ctx := context.Background()
 	rs := replicas(t, 2, nil, nil)
 	once(rs[0], "update", "kusoservices", "alpha-web", func() {
-		if _, err := rs[1].DeployEnvImage(ctx, "alpha", "web", "production", DeployImageRequest{Tag: "v1"}); err != nil {
+		if _, err := rs[1].DeployEnvImage(ctx, "alpha", "web", "production", DeployImageRequest{Tag: "v1", AllowExec: true}); err != nil {
 			t.Error(err)
 		}
 	})
-	if _, err := rs[0].DeployEnvImage(ctx, "alpha", "web", "production", DeployImageRequest{Tag: "v2"}); err != nil {
+	if _, err := rs[0].DeployEnvImage(ctx, "alpha", "web", "production", DeployImageRequest{Tag: "v2", AllowExec: true}); err != nil {
 		t.Fatal(err)
 	}
 	svc, err := rs[0].GetService(ctx, "alpha", "web")

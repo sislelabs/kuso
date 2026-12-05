@@ -326,6 +326,28 @@ func (s *TokenScope) String() string {
 	return out
 }
 
+// MostProjectRole is the highest role c could act with on project in any
+// of its environments, before a request has named one: an upper bound of
+// CallerProjectRole.
+func MostProjectRole(c *Claims, t db.GroupTenancy, project string) db.ProjectRole {
+	role := ProjectRoleFor(t, project)
+	for _, m := range limitedMemberships(t, project) {
+		role = higherRole(role, m.Role)
+	}
+	if c == nil || c.Scope == nil || role == "" {
+		return role
+	}
+	switch {
+	case !c.Scope.AllowsProject(project):
+		return ""
+	case c.Scope.Access == AccessRead:
+		return db.ProjectRoleViewer
+	case c.Scope.Access == AccessDeploy && role == db.ProjectRoleAdmin:
+		return db.ProjectRoleEditor
+	}
+	return role
+}
+
 // CallerProjectRole is the caller's effective role on project: the
 // owner's live role, capped by the token's scope. An editor counts as a
 // viewer in a request the production rule closed (production.go), and

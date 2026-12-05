@@ -31,7 +31,7 @@ repository's authority and is not affected.
 | Read status, logs, metrics, errors, requests (values masked) | yes | yes | yes |
 | Build, redeploy or retry the tracked branch; cancel a build | | yes | yes |
 | Roll back, or go back to the config or image it served before (an image from another repository needs an admin) | | yes | yes |
-| Promote an image that ran healthy elsewhere, same branch or repository | | yes | yes |
+| Promote an image that ran healthy elsewhere, same branch or repository (of an image service, only a tag production has run) | | yes | yes |
 | Restart, wake, run an existing cron now | | yes | yes |
 | Resolve errors, test a health check, rescan for vulnerabilities, test an alert | | yes | yes |
 | Variables, secrets, settings, scale, stop and start, domains, volumes, files | | | yes |
@@ -44,6 +44,8 @@ repository's authority and is not affected.
 | On another environment | Viewer | Editor | Project admin |
 |---|---|---|---|
 | Its variables and secrets, image deploys, password, maintenance page, IP list, domains | | yes | yes |
+| A tag production hasn't run, where the environment runs with production's secrets | | | yes |
+| A variable read from a project or instance shared secret that its service doesn't subscribe | | | yes |
 | Settings, stop and start, domains of a service that runs only there | | yes | yes |
 | Addons of its own: settings, restart, backups, restores, tunnels | | yes | yes |
 | Create an environment or env group with empty databases; delete one | | yes | yes |
@@ -56,6 +58,12 @@ made for its environment; a project admin's also gets the environment's own
 secrets and variables. Production's addons and shared secrets reach a sandbox
 only when a project admin asks for them (`--allow-production-data`). See
 `skills/kuso/references/sandboxes.md`.
+
+An image tag is code, like a branch. An environment of the service itself
+(`kuso environment add`) mounts the service's secrets, so an editor may deploy
+there, or promote into production, only a tag production has run. To try a new
+tag, an editor makes an env group (`kuso environment create`), whose secrets
+start empty, or asks a project admin. The deploy hook deploys any tag.
 
 An env group an editor creates gets the services' secret keys without
 production's values: each one is left empty, the create response names them,

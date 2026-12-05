@@ -28,6 +28,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/go-chi/chi/v5"
+
 	"kuso/server/internal/auth"
 	"kuso/server/internal/builds"
 	"kuso/server/internal/db"
@@ -544,4 +546,34 @@ func roleAtLeast(have, want db.ProjectRole) bool {
 		return 0
 	}
 	return rank(have) >= rank(want)
+}
+
+// RefuseNonWriters answers 403 to a change of a project by a caller who
+// can't change anything in it, before the route reads the body: a
+// non-member or viewer learns nothing from a validation error. The route
+// still checks the role it needs.
+func RefuseNonWriters(dbConn *db.DB) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			project := chi.URLParam(r, "project")
+			claims, ok := auth.ClaimsFromContext(r.Context())
+			switch r.Method {
+			case http.MethodGet, http.MethodHead, http.MethodOptions:
+				ok = false
+			}
+			// Access limited to environments is judged by the environment
+			// the route names (requireEnvScope), which those routes check first.
+			if !ok || project == "" || dbConn == nil || auth.CallerIsInstanceAdmin(claims) || claims.EnvLimited(project) ||
+				!strings.HasPrefix(chi.RouteContext(r.Context()).RoutePattern(), "/api/projects/{project}") {
+				next.ServeHTTP(w, r)
+				return
+			}
+			tenancy, err := dbConn.ListUserTenancyCached(r.Context(), claims.UserID)
+			if err != nil || !roleAtLeast(auth.MostProjectRole(claims, tenancy, project), db.ProjectRoleEditor) {
+				writeErr(w, http.StatusForbidden, "forbidden")
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
 }

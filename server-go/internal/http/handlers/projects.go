@@ -2788,7 +2788,7 @@ func (h *ProjectsHandler) AddEnvironment(w http.ResponseWriter, r *http.Request)
 			App:      service,
 			Phase:    req.Name,
 			Resource: "kusoenvironment",
-			Message:  fmt.Sprintf("created environment %s/%s/%s on branch %s (shares production addons: %t)", project, service, req.Name, req.Branch, req.ShareAddons),
+			Message:  fmt.Sprintf("created environment %s/%s/%s on branch %s (shares production addons: %t)", project, service, req.Name, out.Spec.Branch, req.ShareAddons),
 		})
 	}
 	h.Svc.EnrichEnvWithManagedSecretKeys(ctx, project, out)
