@@ -51,6 +51,16 @@ func TestProjectAsArgument(t *testing.T) {
 	}
 }
 
+// env set takes KEY=VALUE, secret set KEY VALUE; the mix-up must not echo
+// the value or reach the server.
+func TestSecretSetRefusesKeyEqualsValue(t *testing.T) {
+	seen := recordAPI(t)
+	_, err := runRoot(t, "secret", "set", "shop", "api", "STRIPE_KEY=sk_live_1")
+	if err == nil || !strings.Contains(err.Error(), "kuso secret set shop api STRIPE_KEY -") || strings.Contains(err.Error(), "sk_live_1") || len(*seen) != 0 {
+		t.Errorf("err %v, requests %v", err, *seen)
+	}
+}
+
 // `kuso run status p r` used to start a run in a project called "status".
 func TestSubcommandWordIsNotAProject(t *testing.T) {
 	for _, args := range [][]string{

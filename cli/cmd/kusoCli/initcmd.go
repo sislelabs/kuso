@@ -141,7 +141,7 @@ services:
       # EXTERNAL/PROVIDER SECRETS (OPENAI_API_KEY, STRIPE_SECRET_KEY,
       # RESEND_API_KEY, …) do NOT go here — this file is committed to git.
       # Set them as secret-typed env instead (value stays out of git):
-      #   kuso secret set %s %s OPENAI_API_KEY sk-...
+      #   pbpaste | kuso secret set %s %s OPENAI_API_KEY -
       # Only non-secret values, '{ generate }' recipes, and '${{ addon.KEY }}'
       # references belong in this env block.
     publicEnv:
