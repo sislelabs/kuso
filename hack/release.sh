@@ -1519,8 +1519,8 @@ fi
 KUSO_RELEASE_CLI="${KUSO_RELEASE_CLI:-1}"
 if [[ "${KUSO_RELEASE_CLI}" == "1" ]] && command -v go >/dev/null 2>&1; then
   log "cross-building kuso and kuso-mcp (darwin/linux/windows × amd64/arm64) in parallel"
-  CLI_LDFLAGS="-X kuso/cmd/kusoCli/version.ldflagsVersion=${VERSION}"
-  MCP_LDFLAGS="-X main.serverVersion=${VERSION}"
+  CLI_LDFLAGS="-s -w -X kuso/cmd/kusoCli/version.ldflagsVersion=${VERSION}"
+  MCP_LDFLAGS="-s -w -X main.serverVersion=${VERSION}"
   if [[ "$DRY_RUN" == "1" ]]; then
     for target in darwin-arm64 darwin-amd64 linux-amd64 linux-arm64 windows-amd64 windows-arm64; do
       dry "(cd cli && GOOS=${target%-*} GOARCH=${target#*-} go build -ldflags='$CLI_LDFLAGS' -o ${DIST_DIR}/kuso-${target}$([[ $target == windows-* ]] && echo .exe) ./cmd)"
