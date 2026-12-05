@@ -200,7 +200,7 @@ func resolveIssueNamespace(resource string) (string, error) {
 
 // orphanKinds are the reconcile-health issue kinds DELETE /api/admin/orphans
 // accepts.
-var orphanKinds = map[string]bool{"orphan_conn_secret": true, "orphan_addon_pvc": true, "orphan_s3_secret": true}
+var orphanKinds = map[string]bool{"orphan_conn_secret": true, "orphan_addon_pvc": true, "orphan_s3_secret": true, "orphan_project_namespace": true}
 
 func fetchOrphans() ([]healthIssue, error) {
 	resp, err := api.ReconcileHealth()
@@ -224,11 +224,12 @@ var healthOrphansOutput string
 
 var healthOrphansCmd = &cobra.Command{
 	Use:   "orphans",
-	Short: "List addon leftovers (conn Secrets, data volumes) whose addon is gone",
-	Long: `List the orphaned addon resources the reconcile scan flags: a conn
-Secret or data PVC whose KusoAddon no longer exists. Addon delete keeps
-both on purpose, and while they exist the addon name can't be reused.
-Delete one with 'kuso health orphans delete'.`,
+	Short: "List leftovers of deleted addons and projects",
+	Long: `List the orphaned resources the reconcile scan flags: a conn Secret or
+data PVC whose KusoAddon no longer exists, and the namespace of a deleted
+project once nothing but leftover credentials remain in it. Addon delete
+keeps the Secret and PVC on purpose, and while they exist the addon name
+can't be reused. Delete one with 'kuso health orphans delete'.`,
 	Example: `  kuso health orphans
   kuso health orphans -o json`,
 	Args: cobra.NoArgs,
@@ -248,7 +249,7 @@ Delete one with 'kuso health orphans delete'.`,
 			return fmt.Errorf("unsupported output format %q", healthOrphansOutput)
 		}
 		if len(orphans) == 0 {
-			fmt.Println("no orphaned addon resources")
+			fmt.Println("no orphaned resources")
 			return nil
 		}
 		tw := tablewriter.NewWriter(os.Stdout)
@@ -270,16 +271,19 @@ var healthOrphansDelete struct {
 var healthOrphansDeleteCmd = &cobra.Command{
 	Use:     "delete",
 	Aliases: []string{"rm"},
-	Short:   "Delete one orphaned addon Secret or data volume",
+	Short:   "Delete one orphaned addon Secret, data volume or project namespace",
 	Long: `Delete one orphan the reconcile scan flagged. The server re-checks
 that the owning addon is really gone and refuses (409) otherwise. Deleting
 an orphan_addon_pvc destroys that volume's data and it is not recoverable;
 an orphan_conn_secret holds the old addon's password. Back up anything you
-need first. Prompts for the name unless --yes. --dry-run only confirms the
-target is currently flagged as an orphan.`,
+need first. For an orphan_project_namespace, --name is the namespace; its
+backup keys are copied to kuso's own namespace before it is deleted, so
+old backups still restore. Prompts for the name unless --yes. --dry-run
+only confirms the target is currently flagged as an orphan.`,
 	Example: `  kuso health orphans delete --kind orphan_addon_pvc --namespace kuso-shop --name data-shop-db-0
   kuso health orphans delete --kind orphan_conn_secret --namespace kuso --name shop-cache-conn --yes
-  kuso health orphans delete --kind orphan_addon_pvc --namespace kuso-shop --name data-shop-db-0 --dry-run`,
+  kuso health orphans delete --kind orphan_addon_pvc --namespace kuso-shop --name data-shop-db-0 --dry-run
+  kuso health orphans delete --kind orphan_project_namespace --namespace kuso-shop --name kuso-shop`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
@@ -287,7 +291,7 @@ target is currently flagged as an orphan.`,
 		}
 		f := &healthOrphansDelete
 		if !orphanKinds[f.kind] {
-			return fmt.Errorf("--kind must be orphan_conn_secret, orphan_s3_secret or orphan_addon_pvc")
+			return fmt.Errorf("--kind must be orphan_conn_secret, orphan_s3_secret, orphan_addon_pvc or orphan_project_namespace")
 		}
 		if f.namespace == "" || f.name == "" {
 			return fmt.Errorf("--namespace and --name are required (see 'kuso health orphans')")
@@ -323,9 +327,9 @@ func init() {
 	healthOrphansCmd.AddCommand(healthOrphansDeleteCmd)
 	healthOrphansCmd.Flags().StringVarP(&healthOrphansOutput, "output", "o", "table", "output format [table, json]")
 	of := healthOrphansDeleteCmd.Flags()
-	of.StringVar(&healthOrphansDelete.kind, "kind", "", "orphan_conn_secret, orphan_s3_secret or orphan_addon_pvc")
+	of.StringVar(&healthOrphansDelete.kind, "kind", "", "orphan_conn_secret, orphan_s3_secret, orphan_addon_pvc or orphan_project_namespace")
 	of.StringVar(&healthOrphansDelete.namespace, "namespace", "", "namespace of the orphan")
-	of.StringVar(&healthOrphansDelete.name, "name", "", "Secret or PVC name")
+	of.StringVar(&healthOrphansDelete.name, "name", "", "Secret or PVC name; the namespace for orphan_project_namespace")
 	of.BoolVarP(&healthOrphansDelete.yes, "yes", "y", false, "skip the confirmation prompt")
 	of.BoolVar(&healthOrphansDelete.dryRun, "dry-run", false, "only check the target is currently flagged as an orphan")
 }

@@ -17,11 +17,15 @@ import (
 )
 
 // OrphansHandler deletes leftovers of deleted addons (conn Secrets and
-// data PVCs) that the reconcile-health report lists. Admin-only.
+// data PVCs) and of deleted projects (their emptied namespace) that the
+// reconcile-health report lists. Admin-only.
 type OrphansHandler struct {
-	Kube   *kube.Client
-	Audit  *audit.Service
-	Logger *slog.Logger
+	Kube *kube.Client
+	// Namespace is kuso's home namespace, never deleted and where a
+	// deleted namespace's backup keys are kept.
+	Namespace string
+	Audit     *audit.Service
+	Logger    *slog.Logger
 }
 
 func (h *OrphansHandler) Mount(r chi.Router) {
@@ -30,7 +34,7 @@ func (h *OrphansHandler) Mount(r chi.Router) {
 
 // Delete removes one orphan after re-verifying its addon CR is absent.
 //
-// DELETE /api/admin/orphans?kind=orphan_conn_secret|orphan_addon_pvc&namespace=<ns>&name=<name>
+// DELETE /api/admin/orphans?kind=orphan_conn_secret|orphan_s3_secret|orphan_addon_pvc|orphan_project_namespace&namespace=<ns>&name=<name>
 func (h *OrphansHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	if !requireAdmin(w, r) {
 		return
@@ -44,9 +48,18 @@ func (h *OrphansHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	err := reconcilehealth.DeleteOrphan(ctx, h.Kube, kind, ns, name)
+	var err error
+	if kind == reconcilehealth.KindOrphanNamespace {
+		if name != ns {
+			writeErr(w, http.StatusBadRequest, "for "+string(kind)+", name is the namespace")
+			return
+		}
+		err = reconcilehealth.DeleteOrphanNamespace(ctx, h.Kube, h.Namespace, ns)
+	} else {
+		err = reconcilehealth.DeleteOrphan(ctx, h.Kube, kind, ns, name)
+	}
 	switch {
-	case errors.Is(err, reconcilehealth.ErrNotOrphan), errors.Is(err, addonop.ErrBusy):
+	case errors.Is(err, reconcilehealth.ErrNotOrphan), errors.Is(err, addonop.ErrBusy), apierrors.IsConflict(err):
 		writeErr(w, http.StatusConflict, err.Error())
 		return
 	case apierrors.IsNotFound(err):

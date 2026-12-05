@@ -212,6 +212,9 @@ func (s *Scanner) Scan(ctx context.Context, namespace string) (*Report, error) {
 		if !seenNS[ns] {
 			seenNS[ns] = true
 			namespaces = append(namespaces, ns)
+			if iss, ok := s.orphanNamespaceIssue(ctx, namespace, ns); ok {
+				rep.Issues = append(rep.Issues, iss)
+			}
 		}
 	}
 
