@@ -345,6 +345,25 @@ func TestTick_RefusesWhenAVariableStillReachesProduction(t *testing.T) {
 	}
 }
 
+// A file the hook's pod mounts is checked like a variable.
+func TestTick_RefusesWhenAFileStillReachesProduction(t *testing.T) {
+	ctx := context.Background()
+	env := prodEnv([]string{"acme-web-secrets", "acme-db-conn"})
+	env.Spec.Files = []kube.KusoEnvFile{{Path: "/app/config/database.yml", Content: "url: postgres://kuso:prodpassword1@db.example/acme\n"}}
+	c := newCluster(t, env, addon("acme-db", "postgres"))
+	store := &memStore{}
+	s := newService(c, store)
+	r, err := s.Start(ctx, env, &kube.KusoImage{Repository: "reg/acme/web", Tag: "v2"}, "", "maya")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Tick(ctx)
+	got := store.get(t, r.ID)
+	if got.Status != db.RehearsalError || !strings.Contains(got.Message, "/app/config/database.yml") {
+		t.Fatalf("got %+v", got)
+	}
+}
+
 // The gate starts a rehearsal when the image has none and waits for it.
 func TestAwait_StartsAndWaits(t *testing.T) {
 	ctx := context.Background()
