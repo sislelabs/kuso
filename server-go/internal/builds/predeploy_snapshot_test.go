@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -161,5 +162,35 @@ func TestPredeploySnapshot_BusyDatabaseWaits(t *testing.T) {
 	}
 	if _, err := p.promoteImageCount(ctx, "kuso", b); !errors.Is(err, errReleaseStillRunning) {
 		t.Errorf("busy snapshot: %v", err)
+	}
+}
+
+// A hook held back by a restore of its database says so to anyone waiting on
+// the build, and stops saying it once the hook has started.
+func TestReleaseWait_ShownWhileTheDatabaseIsBusy(t *testing.T) {
+	t.Parallel()
+	p, _, b := snapshotPoller(t)
+	ctx := context.Background()
+	p.ReleaseRunner = &fakeReleaseRunner{infraErr: fmt.Errorf("release hook: %w: a restore of alpha-db-staging is under way", addonop.ErrBusy)}
+	if _, err := p.promoteImageCount(ctx, "kuso", b); !errors.Is(err, errReleaseStillRunning) {
+		t.Fatalf("err = %v", err)
+	}
+	cur, err := p.Svc.Kube.GetKusoBuild(ctx, "kuso", b.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := WaitingFor(cur); !strings.Contains(got, "a restore of alpha-db-staging is under way") || !strings.HasPrefix(got, "the release hook") {
+		t.Errorf("WaitingFor = %q", got)
+	}
+	p.ReleaseRunner = &fakeReleaseRunner{outcome: releaserun.OutcomeSucceeded}
+	if _, err := p.promoteImageCount(ctx, "kuso", cur); err != nil {
+		t.Fatal(err)
+	}
+	cur, err = p.Svc.Kube.GetKusoBuild(ctx, "kuso", b.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := WaitingFor(cur); got != "" {
+		t.Errorf("after the hook started, WaitingFor = %q", got)
 	}
 }
