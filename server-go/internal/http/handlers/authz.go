@@ -555,7 +555,9 @@ func RefuseNonWriters(dbConn *db.DB) func(http.Handler) http.Handler {
 			case http.MethodGet, http.MethodHead, http.MethodOptions:
 				ok = false
 			}
-			if !ok || project == "" || dbConn == nil || auth.CallerIsInstanceAdmin(claims) ||
+			// Access limited to environments is judged by the environment
+			// the route names (requireEnvScope), which those routes check first.
+			if !ok || project == "" || dbConn == nil || auth.CallerIsInstanceAdmin(claims) || claims.EnvLimited(project) ||
 				!strings.HasPrefix(chi.RouteContext(r.Context()).RoutePattern(), "/api/projects/{project}") {
 				next.ServeHTTP(w, r)
 				return
