@@ -360,7 +360,11 @@ func TestAddServiceImageAndWorker(t *testing.T) {
 	if text, isErr := call(map[string]any{"runtime": "worker", "fromService": "api", "command": []string{"./w"}}); isErr || !strings.Contains(reqs()[1].Body, `"fromService":"api"`) {
 		t.Error(text, reqs()[1].Body)
 	}
-	for _, bad := range []map[string]any{{"runtime": "image"}, {"runtime": "worker"}, {"runtime": "nixpacks", "image": "x:1"}} {
+	if text, isErr := call(map[string]any{"runtime": "worker", "image": "postgres:16-alpine", "command": []string{"sleep", "infinity"}}); isErr ||
+		!strings.Contains(reqs()[2].Body, `"repository":"postgres"`) || strings.Contains(reqs()[2].Body, `"fromService"`) {
+		t.Error(text, reqs()[2].Body)
+	}
+	for _, bad := range []map[string]any{{"runtime": "image"}, {"runtime": "worker"}, {"runtime": "worker", "fromService": "api", "image": "x:1"}, {"runtime": "nixpacks", "image": "x:1"}} {
 		if text, isErr := call(bad); !isErr {
 			t.Errorf("%v: want an error, got %s", bad, text)
 		}

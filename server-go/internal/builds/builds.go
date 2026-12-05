@@ -922,7 +922,7 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 	// re-stamp + helm reconcile) and never lands here. Refusing
 	// keeps the build pipeline honest: KusoBuild CRs only exist for
 	// services that actually build.
-	if svcCR.Spec.Runtime == "image" {
+	if svcCR.Spec.RegistryImage() {
 		return nil, false, fmt.Errorf("%w: runtime=image services don't build — change image.tag and save the service spec to redeploy", ErrInvalid)
 	}
 	// A runtime=worker service with FromService set reuses a sibling

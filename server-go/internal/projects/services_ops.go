@@ -611,17 +611,20 @@ func (s *Service) AddService(ctx context.Context, project string, req CreateServ
 	// (otherwise the pod runs the image's default ENTRYPOINT, which
 	// for most apps is the web server). We don't enforce Command —
 	// some images do dispatch on argv-zero and the user might know
-	// what they're doing — but we require FromService.
+	// what they're doing — but we require FromService, or an image of
+	// its own (a headless process from a registry: no port, no probes).
+	imageWorker := req.Runtime == "worker" && req.Image != nil && strings.TrimSpace(req.Image.Repository) != ""
 	if req.Runtime == "worker" {
-		if strings.TrimSpace(req.FromService) == "" {
-			return nil, fmt.Errorf("%w: runtime=worker requires fromService (the sibling service whose image to reuse)", ErrInvalid)
+		hasFrom := strings.TrimSpace(req.FromService) != ""
+		if hasFrom == imageWorker {
+			return nil, fmt.Errorf("%w: runtime=worker needs exactly one of fromService (the sibling service whose image to reuse) or image.repository (an image from a registry)", ErrInvalid)
 		}
 	} else if strings.TrimSpace(req.FromService) != "" {
 		return nil, fmt.Errorf("%w: fromService is only valid with runtime=worker (got runtime=%q)", ErrInvalid, req.Runtime)
 	}
 
 	var imgSpec *kube.KusoImage
-	if req.Runtime == "image" {
+	if req.Runtime == "image" || imageWorker {
 		if req.Image == nil || strings.TrimSpace(req.Image.Repository) == "" {
 			return nil, fmt.Errorf("%w: runtime=image requires image.repository", ErrInvalid)
 		}
@@ -905,7 +908,7 @@ func (s *Service) AddService(ctx context.Context, project string, req CreateServ
 	var envImage, envPendingImage *kube.KusoImage
 	if created.Spec.Image != nil &&
 		created.Spec.Release != nil && len(created.Spec.Release.Command) > 0 &&
-		created.Spec.Runtime == "image" {
+		created.Spec.RegistryImage() {
 		envPendingImage = created.Spec.Image
 	} else {
 		envImage = created.Spec.Image
@@ -1002,7 +1005,7 @@ func (s *Service) AddService(ctx context.Context, project string, req CreateServ
 	}
 	if envPendingImage != nil {
 		kube.SetPendingImage(env, envPendingImage, "", time.Now())
-	} else if envImage != nil && created.Spec.Runtime == "image" {
+	} else if envImage != nil && created.Spec.RegistryImage() {
 		kube.StampPromotedAt(env, time.Now())
 	}
 	if _, err := s.Kube.CreateKusoEnvironment(ctx, ns, env); err != nil {
@@ -1015,7 +1018,7 @@ func (s *Service) AddService(ctx context.Context, project string, req CreateServ
 	s.levelNewEnv(ctx, ns, project, req.Name, env, created.Spec, nil)
 	// An image service's first tag is the oldest release it can roll back
 	// to, so it gets a replayable revision like every later tag change.
-	if created.Spec.Runtime == "image" && created.Spec.Image != nil && s.RecordRevision != nil {
+	if created.Spec.RegistryImage() && created.Spec.Image != nil && s.RecordRevision != nil {
 		patch := PatchServiceRequest{Image: &ServiceImageSpec{
 			Repository: created.Spec.Image.Repository,
 			Tag:        created.Spec.Image.Tag,
@@ -1443,7 +1446,7 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 	var envImage, envPendingImage *kube.KusoImage
 	if svc.Spec.Image != nil &&
 		svc.Spec.Release != nil && len(svc.Spec.Release.Command) > 0 &&
-		svc.Spec.Runtime == "image" {
+		svc.Spec.RegistryImage() {
 		envPendingImage = svc.Spec.Image
 	} else {
 		envImage = svc.Spec.Image
@@ -1557,7 +1560,7 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 	}
 	if envPendingImage != nil {
 		kube.SetPendingImage(env, envPendingImage, "", time.Now())
-	} else if envImage != nil && svc.Spec.Runtime == "image" {
+	} else if envImage != nil && svc.Spec.RegistryImage() {
 		kube.StampPromotedAt(env, time.Now())
 	}
 	created, err := s.Kube.CreateKusoEnvironment(ctx, ns, env)

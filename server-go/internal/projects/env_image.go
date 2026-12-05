@@ -58,7 +58,7 @@ func (s *Service) rollbackEnvImage(ctx context.Context, project, service, env st
 	if err := kube.ServiceWritable(svc); err != nil {
 		return err
 	}
-	if svc.Spec.Runtime != "image" {
+	if !svc.Spec.RegistryImage() {
 		return fmt.Errorf("%w: %s builds from source; roll back to a build instead", ErrInvalid, service)
 	}
 	if registryauth.ForeignRepo(project, img.Repository) && (svc.Spec.Image == nil || svc.Spec.Image.Repository != img.Repository) {
