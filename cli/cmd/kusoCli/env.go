@@ -317,7 +317,7 @@ The server keeps the list: kuso api GET config/exec-env-names`,
 					return err
 				}
 			}
-			fmt.Printf("set %d secret env var(s) on %s/%s [managed-secret]\n", len(kvs), project, service)
+			fmt.Printf("set %d secret env var(s) on %s/%s [managed-secret]; its pods restart to pick them up\n", len(kvs), project, service)
 			return nil
 		}
 
@@ -335,7 +335,7 @@ The server keeps the list: kuso api GET config/exec-env-names`,
 					return err
 				}
 			}
-			fmt.Printf("set %d env override(s) on %s/%s [env=%s]\n", len(kvs), project, service, envScopeFlag)
+			fmt.Printf("set %d env override(s) on %s/%s [env=%s]; its pods there restart to pick them up\n", len(kvs), project, service, envScopeFlag)
 			return nil
 		}
 
@@ -378,7 +378,7 @@ The server keeps the list: kuso api GET config/exec-env-names`,
 				return err
 			}
 		}
-		fmt.Printf("set %d env var(s) on %s/%s\n", len(kvs), project, service)
+		fmt.Printf("set %d env var(s) on %s/%s; its pods restart to pick them up\n", len(kvs), project, service)
 		return nil
 	},
 }
