@@ -2376,7 +2376,7 @@ func init() {
 	projectAddonCmd.AddCommand(addonUnsubscribeCmd)
 	addonAddCmd.Flags().StringVar(&addonAddKind, "kind", "", "addon kind (required: "+strings.Join(supportedAddonKinds, ", ")+")")
 	addonAddCmd.Flags().StringVar(&addonAddVersion, "version", "", "engine version (default: the newest kuso supports, e.g. postgres 18)")
-	addonAddCmd.Flags().StringVar(&addonAddSize, "size", "small", "tiny|small|medium|large (tiny: postgres, redis, valkey, nats, mailpit, meilisearch only)")
+	addonAddCmd.Flags().StringVar(&addonAddSize, "size", "", "tiny|small|medium|large (default: tiny for postgres, redis, valkey, nats, mailpit and meilisearch, the only kinds tiny allows; small for the rest)")
 	addonAddCmd.Flags().BoolVar(&addonAddHA, "ha", false, "use clustered chart variant where supported")
 	addonAddCmd.Flags().StringVar(&addonAddStorageSize, "storage-size", "", "PVC size, e.g. 20Gi (default from --size; growing it later needs a storage class that can expand)")
 	addonAddCmd.Flags().StringVar(&addonAddVariant, "variant", "", "postgres only: standard|pgvector|postgis (extension preinstalled; postgis needs an amd64 node; can't change later)")

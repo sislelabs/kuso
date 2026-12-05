@@ -116,3 +116,29 @@ func TestUpdate_TinySize(t *testing.T) {
 		t.Fatalf("redpanda small → tiny: got %v, want ErrInvalid", err)
 	}
 }
+
+// A new light engine reserves tiny's 96Mi; heavier engines and an explicit
+// size keep what they asked for.
+func TestAdd_DefaultSizeIsTinyForLightEngines(t *testing.T) {
+	t.Parallel()
+	s := fakeService(t, seedProj("alpha"))
+	for _, tc := range []struct{ name, kind, size, want string }{
+		{"pg", "postgres", "", "tiny"},
+		{"cache", "redis", "", "tiny"},
+		{"ch", "clickhouse", "", "small"},
+		{"big", "postgres", "small", "small"},
+	} {
+		got, err := s.Add(context.Background(), "alpha", CreateAddonRequest{Name: tc.name, Kind: tc.kind, Size: tc.size})
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if got.Spec.Size != tc.want {
+			t.Errorf("%s (%s, size %q): spec.size = %q, want %q", tc.name, tc.kind, tc.size, got.Spec.Size, tc.want)
+		}
+	}
+	for _, k := range SupportedKinds {
+		if want := map[bool]string{true: "tiny", false: "small"}[slices.Contains(tinyKinds, k)]; DefaultSize(k) != want {
+			t.Errorf("DefaultSize(%s) = %q, want %q", k, DefaultSize(k), want)
+		}
+	}
+}

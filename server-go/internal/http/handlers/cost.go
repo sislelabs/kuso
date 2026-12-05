@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"kuso/server/internal/addons"
 	"kuso/server/internal/auth"
 	"kuso/server/internal/cost"
 	"kuso/server/internal/db"
@@ -271,6 +272,8 @@ func (h *ProjectsHandler) planCost(ctx context.Context, ns string, f *spec.File,
 				if storage == "" {
 					storage = cur.StorageSize
 				}
+			} else if size == "" {
+				size = addons.DefaultSize(kind)
 			}
 			after = cost.AddonShape(kind, size, ha, storage, res)
 		}

@@ -59,8 +59,8 @@ const KINDS = [
 // operator drop a new addon (postgres / redis / etc) into the
 // project. Two-step: pick a kind from the grid, then name it. The
 // name auto-fills with the kind so single-of-each-type stays one
-// click. We don't surface size / version / HA toggles yet — defaults
-// from the chart cover ~all indie use cases; advanced lives in
+// click. We don't surface size / version / HA toggles yet — the server's
+// defaults cover ~all indie use cases; advanced lives in
 // kuso.yml.
 type Mode = "managed" | "external" | "instance";
 
