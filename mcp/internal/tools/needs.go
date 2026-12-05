@@ -101,7 +101,7 @@ func registerNeeds(server *mcp.Server, client *kusoclient.Client) {
 				case f.MCP != "":
 					fmt.Fprintf(&b, "  fix: %s → %s\n", f.Label, f.MCP)
 				case f.CLI != "":
-					fmt.Fprintf(&b, "  fix: %s → %s\n", f.Label, f.CLI)
+					fmt.Fprintf(&b, "  fix: %s → %s (a kuso CLI command; without a shell, call_api makes the same request)\n", f.Label, f.CLI)
 				default:
 					fmt.Fprintf(&b, "  fix: %s %s\n", f.Label, f.Link)
 				}
