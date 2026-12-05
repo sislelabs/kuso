@@ -166,6 +166,16 @@ var Sizes = []string{"tiny", "small", "medium", "large"}
 // mislead the scheduler. MUST stay in step with kusoaddon.resources.
 var tinyKinds = []string{"postgres", "redis", "valkey", "nats", "mailpit", "meilisearch"}
 
+// DefaultSize is the size a new addon of kind gets when none is asked for.
+// An empty spec.size still renders as small in the chart, so addons created
+// before tiny became the default keep their reservation.
+func DefaultSize(kind string) string {
+	if slices.Contains(tinyKinds, kind) {
+		return "tiny"
+	}
+	return "small"
+}
+
 // checkSize rejects a size the CRD doesn't know, or tiny on an engine that
 // doesn't fit in it.
 func checkSize(kind, size string) error {
@@ -617,7 +627,7 @@ func (s *Service) Add(ctx context.Context, project string, req CreateAddonReques
 
 	size := req.Size
 	if size == "" {
-		size = "small"
+		size = DefaultSize(req.Kind)
 	}
 	labels := map[string]string{
 		"kuso.sislelabs.com/project":    project,

@@ -171,6 +171,7 @@ kuso project update <name> [--domain <d>] [--previews=on|off] [--previews-ttl <d
 kuso project addon add <project> <name> --kind <kind> [--version <v>] \
        [--size tiny|small|medium|large] [--ha] [--tls disable|require] \
        [--storage-size 20Gi] [--database <name>] [--pooler [--pool-size N]]
+       # --size default: tiny for postgres/redis/valkey/nats/mailpit/meilisearch, small for the rest
 kuso project addon pooler enable|set|disable <project> <addon> [--pool-size N] \
        [--external-backend on|off --host h --port p]
 kuso project addon update <project> <addon> [--tls ...] [--version ...] [--size ...]

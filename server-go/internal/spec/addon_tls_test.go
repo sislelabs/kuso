@@ -37,3 +37,24 @@ func TestAddonTLSRoundTrip(t *testing.T) {
 		t.Errorf("exportAddon tls = %q, want require", exported.TLS)
 	}
 }
+
+// An addon made while small was the default keeps planning as a no-op after
+// tiny became the default: its export still says small, and a file that
+// leaves size out doesn't ask for the new default.
+func TestAddonSizeDefaultChangeKeepsOldAddonsStill(t *testing.T) {
+	t.Parallel()
+	for _, live := range []string{"small", ""} {
+		exported := exportAddon("shop", kube.KusoAddon{
+			ObjectMeta: metav1.ObjectMeta{Name: "shop-db", Namespace: "kuso"},
+			Spec:       kube.KusoAddonSpec{Project: "shop", Kind: "postgres", Size: live},
+		})
+		if exported.Size != live {
+			t.Errorf("live size %q exports as %q", live, exported.Size)
+		}
+		for _, desired := range []AddonSpec{exported, {Name: "db", Kind: "postgres"}} {
+			if _, f, d := diffAddon(exported, desired); len(f)+len(d) != 0 {
+				t.Errorf("live size %q, file size %q: plans %v %v", live, desired.Size, f, d)
+			}
+		}
+	}
+}

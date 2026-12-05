@@ -76,7 +76,7 @@ func TestPlanCost_LinesForWhatChanges(t *testing.T) {
 	want := map[string]string{
 		"service:web": "+0.1 vCPU, +256 MiB memory",
 		"addon:db":    "+0.15 vCPU, +256 MiB memory, +15 GiB disk",
-		"addon:cache": "+0.1 vCPU, +256 MiB memory, +5 GiB disk",
+		"addon:cache": "+0.05 vCPU, +96 MiB memory, +5 GiB disk",
 	}
 	for k, v := range want {
 		if got[k] != v {

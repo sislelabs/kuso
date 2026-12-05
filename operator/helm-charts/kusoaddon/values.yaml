@@ -21,7 +21,9 @@ kind: postgres
 # templates/<kind>.yaml.
 version: ""
 
-# size: small | medium | large; maps to default cpu/mem/storage requests.
+# size: tiny | small | medium | large; maps to default cpu/mem/storage requests.
+# kuso-server writes an explicit size on every new addon (addons.DefaultSize);
+# this empty-size fallback only covers older CRs.
 size: small
 
 # ha: when true, render a clustered/replicated variant of the engine.

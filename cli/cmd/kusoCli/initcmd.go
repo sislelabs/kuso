@@ -152,11 +152,11 @@ services:
     scale: { min: 1, max: 3, targetCPU: 70 }
 
 addons:
-  - { name: db,      kind: postgres, version: '16', size: small }
+  - { name: db,      kind: postgres, version: '16' }
   - { name: storage, kind: s3 }
   # Redis — injects REDIS_URL for the shared ISR/data cache (cache-handler.mjs).
   # Drop this if you run single-replica; keep it for multi-pod correctness.
-  - { name: cache,   kind: redis,    size: small }
+  - { name: cache,   kind: redis }
 `, project, project, project, repoLine, project, project, project, project)
 }
 

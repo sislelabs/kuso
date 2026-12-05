@@ -23,7 +23,7 @@ kuso project create shop \
 # 2. Addons. Their conn secret injects into every service that
 #    subscribes or has no list (references/env-vars.md; tighten in step 5b).
 #    --wait blocks until it is up.
-kuso project addon add shop db --kind postgres --version 16 --size small
+kuso project addon add shop db --kind postgres --version 16
 kuso project addon add shop storage --kind s3
 kuso project addon add shop cache --kind redis
 # All IMPLEMENTED kinds (chart renders a real workload + conn secret):

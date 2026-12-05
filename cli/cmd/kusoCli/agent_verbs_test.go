@@ -127,6 +127,27 @@ func TestDryRunsOnlyPreview(t *testing.T) {
 	}
 }
 
+// addon add leaves the size to the server's per-kind default unless --size
+// names one.
+func TestAddonAddSizeDefaultIsTheServers(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"project", "addon", "add", "shop", "db", "--kind", "postgres"}, `POST /api/projects/shop/addons {"name":"db","kind":"postgres"}`},
+		{[]string{"project", "addon", "add", "shop", "db", "--kind", "postgres", "--size", "small"}, `POST /api/projects/shop/addons {"name":"db","kind":"postgres","size":"small"}`},
+	} {
+		reqs := routedServer(t, map[string]string{"POST /api/projects/shop/addons": `{"metadata":{"name":"shop-db"}}`})
+		if _, err := grabStdout(func() error { _, err := runRoot(t, c.args...); return err }); err != nil {
+			t.Errorf("%v: %v", c.args, err)
+			continue
+		}
+		if !hasRequest(reqs(), c.want) {
+			t.Errorf("%v: requests %v, want %s", c.args, reqs(), c.want)
+		}
+	}
+}
+
 func TestDomainsAddWait(t *testing.T) {
 	fakeClock(t)
 	t.Cleanup(func() { domainsAddWait = false })
