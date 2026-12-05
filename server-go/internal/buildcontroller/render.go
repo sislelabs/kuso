@@ -1603,7 +1603,7 @@ PUSHED=$(sed -n "s|.*pushing manifest for ${IMAGE}@\(sha256:[0-9a-f]\{64\}\).* d
 # The pushed digest goes to the termination message; kuso-server pins the
 # promoted env to it so a later re-push of the tag can't swap the image.
 record_digest() {
-  if [ -n "$PUSHED" ]; then printf 'digest=%s\n' "$PUSHED" > "${KUSO_TERMINATION_LOG:-/dev/termination-message}" 2>/dev/null || true; fi
+  if [ -n "$PUSHED" ]; then { printf 'digest=%s\n' "$PUSHED" > "${KUSO_TERMINATION_LOG:-/dev/termination-log}"; } 2>/dev/null || true; fi
 }
 if [ "$RC" = "0" ]; then
   record_digest
