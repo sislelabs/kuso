@@ -85,6 +85,14 @@ func (h *ProjectsHandler) RunFix(w http.ResponseWriter, r *http.Request) {
 	}
 	project := chi.URLParam(r, "project")
 	pb, known := playbooks.Get(playbooks.ID(chi.URLParam(r, "playbook")))
+	claims, _ := auth.ClaimsFromContext(ctx)
+	envLimited := claims.EnvLimited(project)
+	// Viewers and outsiders get the commands from the list, not the button;
+	// each call a fix makes is judged again on its own. The role comes
+	// before the body, unless the environment the body names decides it.
+	if !envLimited && !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
+		return
+	}
 	var req fixRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
@@ -96,19 +104,14 @@ func (h *ProjectsHandler) RunFix(w http.ResponseWriter, r *http.Request) {
 	}
 	// A caller limited to environments may fix a service in one of them;
 	// an addon's fix is about what every environment of it shares.
-	if claims, ok := auth.ClaimsFromContext(ctx); ok && claims.EnvLimited(project) {
+	if envLimited {
 		targets := func(context.Context) ([]string, error) { return nil, errors.New("not one environment's") }
 		if pb.On == playbooks.OnService {
 			targets = serviceEnvTarget(h.Kube, h.Namespace, project, t.Name, t.Env)
 		}
-		if !requireEnvScope(ctx, w, project, targets) {
+		if !requireEnvScope(ctx, w, project, targets) || !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
 			return
 		}
-	}
-	// Viewers and outsiders get the commands from the list, not the button;
-	// each call a fix makes is judged again on its own.
-	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
-		return
 	}
 	if !known {
 		writeErr(w, http.StatusNotFound, "no such fix; GET /api/fixes lists them")

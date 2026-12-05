@@ -1647,7 +1647,7 @@ func (h *BackupsHandler) SQLTables(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !callerCanRunSQL(ctx, h.DB, project) {
-		refuseAdminOnly(ctx, w, "the SQL browser")
+		refuseSQL(ctx, w, h.DB, project, "the SQL browser")
 		return
 	}
 
@@ -1820,6 +1820,21 @@ func (h *BackupsHandler) SQLQuery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	// Admin-only — read-only is enforced inside the tx, but a
+	// SELECT on `users.password_hash` is plenty bad on its own. Same
+	// secret-bearing-read boundary as env values / shell in v2.
+	// Checked before the body, so a caller without the role learns nothing
+	// from a validation error.
+	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleViewer) {
+		return
+	}
+	if !callerCanRunSQL(ctx, h.DB, project) {
+		refuseSQL(ctx, w, h.DB, project, "the SQL browser")
+		return
+	}
+
 	var req SQLQueryRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
@@ -1832,19 +1847,6 @@ func (h *BackupsHandler) SQLQuery(w http.ResponseWriter, r *http.Request) {
 	limit := req.Limit
 	if limit <= 0 || limit > 1000 {
 		limit = 100
-	}
-
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-	defer cancel()
-	// Admin-only — read-only is enforced inside the tx, but a
-	// SELECT on `users.password_hash` is plenty bad on its own. Same
-	// secret-bearing-read boundary as env values / shell in v2.
-	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleViewer) {
-		return
-	}
-	if !callerCanRunSQL(ctx, h.DB, project) {
-		refuseAdminOnly(ctx, w, "the SQL browser")
-		return
 	}
 
 	// ClickHouse addons don't use the Postgres path (no read-only tx /
