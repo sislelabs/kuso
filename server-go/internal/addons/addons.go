@@ -159,7 +159,24 @@ var SupportedKinds = []string{
 var reservedKinds = []string{"memcached", "elasticsearch", "kafka", "cockroachdb", "couchdb"}
 
 // Sizes are the t-shirt sizes the CRD's spec.size enum accepts.
-var Sizes = []string{"small", "medium", "large"}
+var Sizes = []string{"tiny", "small", "medium", "large"}
+
+// tinyKinds are the engines that idle well under tiny's 96Mi request. The
+// others hold more than that from the start, so a tiny request would only
+// mislead the scheduler. MUST stay in step with kusoaddon.resources.
+var tinyKinds = []string{"postgres", "redis", "valkey", "nats", "mailpit", "meilisearch"}
+
+// checkSize rejects a size the CRD doesn't know, or tiny on an engine that
+// doesn't fit in it.
+func checkSize(kind, size string) error {
+	if !slices.Contains(Sizes, size) {
+		return fmt.Errorf("%w: unknown size %q; supported sizes: %s", ErrInvalid, size, strings.Join(Sizes, ", "))
+	}
+	if size == "tiny" && !slices.Contains(tinyKinds, kind) {
+		return fmt.Errorf("%w: size tiny is too small for %s, which uses more memory than that when idle; the smallest size for it is small", ErrInvalid, kind)
+	}
+	return nil
+}
 
 // validateCreateShape checks name, kind and size before anything touches the
 // cluster, so a typo gets a 400 naming the accepted values instead of a CRD
@@ -174,8 +191,10 @@ func validateCreateShape(req CreateAddonRequest) error {
 	if !slices.Contains(SupportedKinds, req.Kind) && !slices.Contains(reservedKinds, req.Kind) {
 		return fmt.Errorf("%w: unknown kind %q; supported kinds: %s", ErrInvalid, req.Kind, strings.Join(SupportedKinds, ", "))
 	}
-	if req.Size != "" && !slices.Contains(Sizes, req.Size) {
-		return fmt.Errorf("%w: unknown size %q; supported sizes: %s", ErrInvalid, req.Size, strings.Join(Sizes, ", "))
+	if req.Size != "" {
+		if err := checkSize(req.Kind, req.Size); err != nil {
+			return err
+		}
 	}
 	return nil
 }

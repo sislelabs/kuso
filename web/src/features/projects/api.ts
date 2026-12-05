@@ -2,6 +2,7 @@ import { api, ApiError } from "@/lib/api-client";
 import { env } from "@/lib/env";
 import { verifyCompleteGzip } from "@/lib/gzip-verify";
 import type {
+  AddonSize,
   KusoAddon,
   KusoEnvironment,
   KusoEnvironmentSummary,
@@ -359,7 +360,7 @@ export async function deleteAddon(project: string, addon: string): Promise<void>
 // don't want to change.
 export interface UpdateAddonBody {
   version?: string;
-  size?: "small" | "medium" | "large";
+  size?: AddonSize;
   ha?: boolean;
   storageSize?: string;
   database?: string;

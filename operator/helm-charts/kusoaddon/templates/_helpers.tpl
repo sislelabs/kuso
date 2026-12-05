@@ -263,6 +263,15 @@ Redpanda's --memory flag matches its cgroup limit.
 {{- define "kusoaddon.resources" -}}
 {{- if .Values.resources -}}
 {{- toYaml .Values.resources -}}
+{{- else if and (eq .Values.size "tiny") (has .Values.kind (list "postgres" "redis" "valkey" "nats" "mailpit" "meilisearch")) -}}
+{{- /* Same 1Gi ceiling as small; only the reservation shrinks. Other
+       engines idle above 96Mi and get small (addons.tinyKinds). */ -}}
+requests:
+  cpu: 50m
+  memory: 96Mi
+limits:
+  cpu: "1"
+  memory: 1Gi
 {{- else if eq .Values.size "medium" -}}
 requests:
   cpu: 250m

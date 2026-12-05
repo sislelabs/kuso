@@ -80,6 +80,12 @@ func TestAddon(t *testing.T) {
 	if got := Addon(&kube.KusoAddonSpec{Kind: "redis", StorageSize: "2Gi"}); got != (Usage{CPUMilli: 100, MemBytes: 256 << 20, DiskBytes: 2 << 30}) {
 		t.Fatalf("small redis = %+v", got)
 	}
+	if got := Addon(&kube.KusoAddonSpec{Kind: "postgres", Size: "tiny"}); got != (Usage{CPUMilli: 50, MemBytes: 96 << 20, DiskBytes: 5 << 30}) {
+		t.Fatalf("tiny postgres = %+v", got)
+	}
+	if got := Addon(&kube.KusoAddonSpec{Kind: "redpanda", Size: "tiny"}); got.MemBytes != 256<<20 {
+		t.Fatalf("tiny renders as small for redpanda: %+v", got)
+	}
 	if got := Addon(&kube.KusoAddonSpec{Kind: "valkey", HA: true}); got.CPUMilli != 100 {
 		t.Fatalf("kinds without HA run one pod: %+v", got)
 	}

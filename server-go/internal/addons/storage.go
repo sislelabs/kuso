@@ -3,7 +3,6 @@ package addons
 import (
 	"context"
 	"fmt"
-	"slices"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -23,7 +22,7 @@ func storageForSize(size string) string {
 		return "20Gi"
 	case "large":
 		return "100Gi"
-	default: // "small" and any unknown value fall through to the chart default
+	default: // "tiny", "small" and any unknown value fall through to the chart default
 		return "5Gi"
 	}
 }
@@ -47,8 +46,10 @@ func (s *Service) applyStorage(ctx context.Context, ns string, addon *kube.KusoA
 	spec := &addon.Spec
 	nextSize, nextStorage := spec.Size, spec.StorageSize
 	if size != nil {
-		if *size != spec.Size && !slices.Contains(Sizes, *size) {
-			return fmt.Errorf("%w: unknown size %q; supported sizes: %v", ErrInvalid, *size, Sizes)
+		if *size != spec.Size {
+			if err := checkSize(spec.Kind, *size); err != nil {
+				return err
+			}
 		}
 		nextSize = *size
 	}
