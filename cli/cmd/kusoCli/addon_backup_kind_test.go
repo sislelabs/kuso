@@ -25,6 +25,26 @@ func TestBackupKindNamesTheRestore(t *testing.T) {
 	}
 }
 
+func TestBackupPurgeNamesTheDeletedKeys(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"deleted":3,"reason":"addon-deleted","bytes":10,"keysDeleted":["kuso/shop-db-backup-key"]}`))
+	}))
+	defer srv.Close()
+	api = &kusoApi.KusoClient{}
+	api.Init(srv.URL, "test-token")
+	defer func() { api = nil }()
+
+	out := captureStdout(t, func() {
+		if _, err := runRoot(t, "backup", "purge", "shop", "db", "--yes"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if !strings.Contains(out, "deleted 3 objects (addon-deleted)") || !strings.Contains(out, "kuso/shop-db-backup-key") {
+		t.Fatalf("purge output:\n%s", out)
+	}
+}
+
 func TestAddonBackupStatusSaysWhyAJobWaits(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
