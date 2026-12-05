@@ -132,7 +132,7 @@ func searchLogs(ctx context.Context, client *kusoclient.Client, args logsArgs) (
 	}
 	n := len(out.Lines)
 	if n == 0 {
-		return "no matching log lines", nil
+		return "no matching log lines (lines reach the search a few seconds after they are written: for the newest, search again shortly or read the live logs)", nil
 	}
 	lines := make([]string, n)
 	for i, l := range out.Lines {
