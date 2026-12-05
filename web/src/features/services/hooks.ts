@@ -48,6 +48,7 @@ import {
   type EnvMaintenance,
 } from "./api";
 import { envsQueryKey, invalidateProjectDescribe } from "@/features/projects/hooks";
+import { serviceFromDescribe, serviceSeed } from "@/features/projects/describeSeed";
 import { Perms, useCanOnProject } from "@/features/auth";
 import { resourceGroup } from "@/lib/env-group";
 
@@ -71,10 +72,12 @@ export function useCanChangeService(project: string, service: string, perm: stri
 }
 
 export function useService(project: string, service: string) {
+  const qc = useQueryClient();
   return useQuery({
     queryKey: serviceQueryKey(project, service),
-    queryFn: () => getService(project, service),
+    queryFn: () => serviceFromDescribe(qc, project, service, () => getService(project, service)),
     enabled: !!project && !!service,
+    ...serviceSeed(qc, project, service),
   });
 }
 
