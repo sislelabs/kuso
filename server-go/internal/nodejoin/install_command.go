@@ -81,12 +81,30 @@ func BuildInstallCommand(k3sURL, k3sToken string, labels map[string]string, node
 		pin = " INSTALL_K3S_VERSION=" + shEscape(v)
 	}
 	return fmt.Sprintf(
-		`unset HISTFILE; k3si="$(mktemp)" && curl -fsSL --retry 3 %s -o "$k3si" && `+
+		`unset HISTFILE; %s && k3si="$(mktemp)" && curl -fsSL --retry 3 %s -o "$k3si" && `+
 			`echo "%s  $k3si" | sha256sum -c - >/dev/null && `+
 			`K3S_URL=%s K3S_TOKEN=%s%s INSTALL_K3S_EXEC=%s sh "$k3si"`,
+		systemReservedCmd(kubeletConfDir, "/proc/meminfo"),
 		shEscape(K3sInstallerURL), K3sInstallerSHA256,
 		shEscape(k3sURL), shEscape(k3sToken), pin, shEscape(execArg),
 	)
+}
+
+const kubeletConfDir = "/var/lib/rancher/k3s/agent/etc/kubelet.conf.d"
+
+// systemReservedCmd writes a kubelet drop-in that keeps memory back from
+// pods for the OS, the k3s agent and containerd: 384Mi + 1/32 of RAM,
+// 512Mi to 768Mi. Without it allocatable == capacity and the scheduler
+// fills the memory those processes use. Agent twin of install.sh's
+// system_reserved_mib. A node that already has the file keeps it.
+func systemReservedCmd(dir, meminfo string) string {
+	f := shEscape(dir + "/50-kuso-system-reserved.conf")
+	return `s=; [ "$(id -u)" = 0 ] || s=sudo; ` +
+		`if [ ! -e ` + f + ` ]; then ` +
+		`m=$(awk '/^MemTotal:/ { print int($2 / 1024) }' ` + shEscape(meminfo) + `); r=$((384 + ${m:-0} / 32)); ` +
+		`if [ "$r" -lt 512 ]; then r=512; fi; if [ "$r" -gt 768 ]; then r=768; fi; ` +
+		`$s mkdir -p ` + shEscape(dir) + ` && ` +
+		`printf 'apiVersion: kubelet.config.k8s.io/v1beta1\nkind: KubeletConfiguration\nsystemReserved:\n  memory: %sMi\n' "$r" | $s tee ` + f + ` >/dev/null; fi`
 }
 
 func buildAgentFlags(labels map[string]string, nodeName string) string {

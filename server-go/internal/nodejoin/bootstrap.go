@@ -398,9 +398,10 @@ REGISTRY_IP=$(extract registryIP)
 REGISTRY_USER=$(extract registryUsername)
 REGISTRY_PASS=$(extract registryPassword)
 REGISTRY_MARKER=$(extract registryAuthMarker)
-INSTALL_CMD=$(printf '%s' "$RESPONSE" | sed -n 's/.*"installCommand"[[:space:]]*:[[:space:]]*"\(.*\)"[[:space:]]*[},].*/\1/p' | head -n1)
-# JSON un-escape \" and \\ in the install command so it's a runnable shell line.
-INSTALL_CMD=$(printf '%s' "$INSTALL_CMD" | sed -e 's/\\"/"/g' -e 's/\\\\/\\/g')
+INSTALL_CMD=$(printf '%s' "$RESPONSE" | sed -nE 's/.*"installCommand"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)".*/\1/p' | head -n1)
+# JSON un-escape it into a runnable shell line: \" and \\, and the
+# & < > that Go's encoder writes for & < >.
+INSTALL_CMD=$(printf '%s' "$INSTALL_CMD" | sed -e 's/\\"/"/g' -e 's/\\u0026/\&/g' -e 's/\\u003c/</g' -e 's/\\u003e/>/g' -e 's/\\\\/\\/g')
 
 if [ -z "$INSTALL_CMD" ]; then
   err "register response missing installCommand — server bug?"

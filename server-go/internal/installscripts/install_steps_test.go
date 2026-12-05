@@ -123,6 +123,63 @@ func TestBuildkitdMemLimit(t *testing.T) {
 	}
 }
 
+// L9k-M1: k3s and containerd use ~1Gi with no pod request. Before the
+// reserve, allocatable == capacity and both the buildkitd limit and the
+// "Room for apps" line counted that memory as free.
+func TestAppMemMib(t *testing.T) {
+	fns := shellFunc(t, "install.sh", "system_reserved_mib") + "\n" +
+		shellFunc(t, "install.sh", "mem_mib") + "\n" +
+		shellFunc(t, "install.sh", "app_mem_mib") + "\n" +
+		shellFunc(t, "install.sh", "buildkitd_mem_limit") + "\n"
+	for _, c := range []struct{ in, want, bk string }{
+		{"true|3880200Ki|3880200Ki", "3021Mi", "1661Mi"},       // 4 GB server, no reserve: 3789 - 768
+		{"true|3880200Ki|3093768Ki", "3021Mi", "1661Mi"},       // same node reserved at install: not taken twice
+		{"true|8025284Ki|8025284Ki", "6836Mi", "3759Mi"},       // 7837 - (512 + 7837/16)
+		{"true|16Gi|16Gi", "15360Mi", "6Gi"},                   // cap 1Gi
+		{"|8025284Ki|8025284Ki", "7209Mi", "3964Mi"},           // agent: 7837 - (384 + 7837/32)
+		{"|3880200Ki|3880200Ki\ntrue|16Gi|16Gi", "", "1802Mi"}, // smallest build node wins
+		{"true|3880200Ki|3880200Ki|2", "3021Mi|2", ""},         // extra field kept
+	} {
+		if c.want != "" {
+			out, err := sh(t, fns+"printf '%s\\n' '"+c.in+"' | app_mem_mib")
+			if err != nil || strings.TrimSpace(out) != c.want {
+				t.Errorf("app_mem_mib %q: %q %v, want %s", c.in, out, err, c.want)
+			}
+		}
+		if c.bk != "" {
+			out, err := sh(t, fns+"printf '%s\\n' '"+c.in+"' | app_mem_mib | buildkitd_mem_limit")
+			if err != nil || strings.TrimSpace(out) != c.bk {
+				t.Errorf("buildkitd limit %q: %q %v, want %s", c.in, out, err, c.bk)
+			}
+		}
+	}
+}
+
+func TestClusterHeadroomLeavesSystemReserve(t *testing.T) {
+	fns := shellFunc(t, "install.sh", "system_reserved_mib") + "\n" +
+		shellFunc(t, "install.sh", "mem_mib") + "\n" +
+		shellFunc(t, "install.sh", "app_mem_mib") + "\n" +
+		shellFunc(t, "install.sh", "cluster_headroom") + "\n"
+	stub := `kubectl() { case "$*" in *pods*) printf 'R|100m|256Mi\nR||\n' ;; *) printf 'true|3880200Ki|3880200Ki|2\n' ;; esac; }` + "\n"
+	out, err := sh(t, stub+fns+"cluster_headroom")
+	if err != nil || strings.TrimSpace(out) != "2000 3021 100 256" {
+		t.Errorf("cluster_headroom: %q %v, want 2000 3021 100 256", out, err)
+	}
+}
+
+// A fresh k3s install writes the reserve as a kubelet drop-in before k3s
+// starts; an existing k3s is left alone (changing it means a restart).
+func TestFreshK3sReservesSystemMemory(t *testing.T) {
+	block := section(t, "install.sh", "# -------- 1. k3s", "K3S_FRESH=1")
+	drop := strings.Index(block, "/var/lib/rancher/k3s/agent/etc/kubelet.conf.d/50-kuso-system-reserved.conf")
+	if drop < 0 || drop > strings.Index(block, `sh "$k3s_installer"`) {
+		t.Error("the fresh k3s install no longer writes the system-reserved drop-in before running the installer")
+	}
+	if !strings.Contains(block, `systemReserved:\n  memory: %sMi`) || !strings.Contains(block, `system_reserved_mib true "$host_mem_mib"`) {
+		t.Error("the drop-in no longer sets systemReserved from system_reserved_mib")
+	}
+}
+
 // install.sh's sed rewrites this exact line; reformatting it would ship
 // the 6Gi limit to every host again.
 func TestBuildkitdMemLimitLineIsRewritable(t *testing.T) {
