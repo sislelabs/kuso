@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -45,5 +46,33 @@ func TestBuildNeed_SaysWhatServesAndFixesAMissingBranch(t *testing.T) {
 	gone.ErrorMessage = "fatal: couldn't find remote ref refs/heads/main"
 	if it := buildNeed(gone, envs); it.Fixes[0].Label != "Change branch" {
 		t.Fatalf("raw git line = %+v", it.Fixes)
+	}
+}
+
+// Records archived before the classified summary was kept carry only the
+// clone's exit code; the archived log still says the branch is gone.
+func TestRefineBuildCauses_BareExitGetsTheLoggedCause(t *testing.T) {
+	recs := []db.BuildRecord{
+		{BuildName: "b1", Project: "tools", Service: "tools-reports", Status: "failed", Branch: "feature-csv-export",
+			ErrorMessage: "container exited with code 1 (clone)"},
+		{BuildName: "b2", Project: "tools", Service: "tools-api", Status: "failed", Branch: "main",
+			ErrorMessage: "container exited with code 1 (build)"},
+	}
+	logs := map[string]string{
+		"b1": "--- container: clone ---\nfatal: couldn't find remote ref refs/heads/feature-csv-export\n",
+		"b2": "--- container: build ---\nsomething odd happened\n",
+	}
+	refineBuildCauses(context.Background(), recs, func(_ context.Context, project, build string) (string, error) {
+		if project != "tools" {
+			t.Fatalf("log fetched for project %q", project)
+		}
+		return logs[build], nil
+	})
+	it := buildNeed(recs[0], nil)
+	if it.Fixes[0].Label != "Change branch" || strings.Contains(it.Cause, "exited with code") {
+		t.Fatalf("missing branch with a bare exit message = %+v", it)
+	}
+	if recs[1].ErrorMessage != "container exited with code 1 (build)" {
+		t.Fatalf("unclassifiable failure rewritten to %q", recs[1].ErrorMessage)
 	}
 }

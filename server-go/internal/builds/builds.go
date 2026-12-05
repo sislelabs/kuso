@@ -2626,7 +2626,11 @@ func (p *Poller) archiveLogs(ctx context.Context, ns string, b *kube.KusoBuild, 
 		// The kubelet sees signals + OOM kills the application stream
 		// can't observe; trust it first.
 		reason := terminatedReason
-		if reason == "" {
+		// A bare exit code says less than the classifier, which already
+		// named the cause (a missing branch fails the clone with exit 1).
+		if c, ok := specificClassification(b); ok && (reason == "" || strings.HasPrefix(reason, bareExitPrefix)) {
+			reason = c.Summary
+		} else if reason == "" {
 			reason = extractFailureReason(logs)
 		}
 		if reason != "" {
@@ -2767,12 +2771,10 @@ func terminatedFromState(cs corev1.ContainerStatus) string {
 		// the heap cap belongs in the Dockerfile (NODE_OPTIONS et al) —
 		// keep this consistent with the failures.KindBuildOOM text.
 		return fmt.Sprintf("OOMKilled — build container hit its memory limit (exit %d). Cap the toolchain's heap in your Dockerfile (e.g. ENV NODE_OPTIONS=--max-old-space-size=3072); Settings → Build only raises the limit for buildpacks builds.", t.ExitCode)
-	case "Error":
+	case "Error", "":
 		// Bare "Error" is a non-zero exit; format with code so users
 		// can map 137 → SIGKILL, 143 → SIGTERM, 1 → app error, etc.
-		return fmt.Sprintf("container exited with code %d (%s)", t.ExitCode, cs.Name)
-	case "":
-		return fmt.Sprintf("container exited with code %d (%s)", t.ExitCode, cs.Name)
+		return fmt.Sprintf("%s %d (%s)", bareExitPrefix, t.ExitCode, cs.Name)
 	default:
 		return fmt.Sprintf("%s (exit %d, container %s)", t.Reason, t.ExitCode, cs.Name)
 	}
@@ -3205,12 +3207,10 @@ func (p *Poller) markFailedClassified(ctx context.Context, ns string, b *kube.Ku
 	// the moment the build is terminal instead of leaving it for the
 	// Job TTL to harvest.
 	p.deleteCloneTokenSecret(ns, b.Name)
-	if class != nil {
-		// archiveLogs reads this to keep the platform message instead of
-		// "refining" it from the (clone-only) log.
-		if cj, mErr := json.Marshal(classification); mErr == nil {
-			b.Annotations[annClassification] = string(cj)
-		}
+	// archiveLogs reads this to keep the classified message instead of
+	// "refining" it into a bare exit code or the (clone-only) log.
+	if cj, mErr := json.Marshal(classification); mErr == nil {
+		b.Annotations[annClassification] = string(cj)
 	}
 	p.queueArchive(ctx, ns, b, "failed")
 	// Persist the classification (incl. any actionable Remediation) on
