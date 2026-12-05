@@ -229,6 +229,15 @@ export function jobsToShow(jobs: readonly BackupJob[]): BackupJob[] {
   );
 }
 
+// preRestoreNote says which restore a pre-restore dump was taken before:
+// "Before restore of <backup> by <user>". undefined for any other dump.
+export function preRestoreNote(b: Pick<BackupObject, "kind" | "restoredKey" | "restoredBy">): string | undefined {
+  if (b.kind !== "pre-restore") return undefined;
+  const of = b.restoredKey ? ` of ${b.restoredKey.replace(/\/$/, "").split("/").pop()}` : "";
+  const by = b.restoredBy ? ` by ${b.restoredBy}` : "";
+  return `Before restore${of}${by}`;
+}
+
 // preRestoreBackups are the keys of stored backups taken right before a
 // restore, matched on time: the dump is uploaded while its job runs.
 export function isPreRestoreBackup(when: string | undefined, jobs: readonly BackupJob[]): boolean {

@@ -30,6 +30,7 @@ export {
   isJobDone,
   isPreRestoreBackup,
   jobsToShow,
+  preRestoreNote,
 } from "./backups";
 export {
   getPitr,

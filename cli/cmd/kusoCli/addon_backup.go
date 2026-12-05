@@ -8,7 +8,9 @@ import (
 	"mime"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
+	"strings"
 
 	"github.com/go-resty/resty/v2"
 	"github.com/olekukonko/tablewriter"
@@ -49,18 +51,35 @@ var addonBackupListCmd = &cobra.Command{
 			return jsonOut(items)
 		default:
 			t := tablewriter.NewWriter(os.Stdout)
-			t.SetHeader([]string{"KEY", "SIZE", "WHEN"})
+			t.SetHeader([]string{"KEY", "SIZE", "WHEN", "KIND"})
 			for _, b := range items {
 				t.Append([]string{
 					asString(b["key"]),
 					backupSize(b["size"]),
 					asString(b["when"]),
+					backupKind(b),
 				})
 			}
 			t.Render()
 			return nil
 		}
 	},
+}
+
+// backupKind is "" for a scheduled or manual dump, and for the copy a
+// restore took first: which backup that restore loaded and who ran it.
+func backupKind(b map[string]any) string {
+	if asString(b["kind"]) != "pre-restore" {
+		return asString(b["kind"])
+	}
+	s := "before restore"
+	if k := asString(b["restoredKey"]); k != "" {
+		s += " of " + path.Base(strings.TrimSuffix(k, "/"))
+	}
+	if by := asString(b["restoredBy"]); by != "" {
+		s += " by " + by
+	}
+	return s
 }
 
 func backupSize(v any) string {

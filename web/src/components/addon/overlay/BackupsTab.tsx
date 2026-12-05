@@ -12,6 +12,7 @@ import {
   useBackupJobs,
   jobsToShow,
   isPreRestoreBackup,
+  preRestoreNote,
   addonBackupsQueryKey,
   backupSummary,
   backupsListState,
@@ -324,12 +325,15 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
                 {!isSnapshot(b.key) && (
                   <span className="ml-2 text-xs text-[var(--text-tertiary)]">{formatBytes(b.size)}</span>
                 )}
-                {isPreRestoreBackup(b.when, jobs.data ?? []) && (
+                {(b.kind === "pre-restore" || isPreRestoreBackup(b.when, jobs.data ?? [])) && (
                   <Badge variant="outline" className="ml-2">
                     Before a restore
                   </Badge>
                 )}
               </div>
+              {b.kind === "pre-restore" && (
+                <div className="mt-0.5 text-xs text-[var(--text-secondary)]">{preRestoreNote(b)}</div>
+              )}
               <div className="mt-0.5 truncate font-mono text-xs text-[var(--text-tertiary)]" title={b.key}>
                 {tail(b.key.replace(/\/$/, ""))}
               </div>
