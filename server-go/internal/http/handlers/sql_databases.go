@@ -27,7 +27,7 @@ func (h *BackupsHandler) SQLDatabases(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !callerCanRunSQL(ctx, h.DB, project) {
-		refuseAdminOnly(ctx, w, "the SQL browser")
+		refuseSQL(ctx, w, h.DB, project, "the SQL browser")
 		return
 	}
 	conn, err := h.pgConn(ctx, project, addon, "", pgRead)

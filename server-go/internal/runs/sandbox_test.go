@@ -274,6 +274,22 @@ func TestSandboxQuota(t *testing.T) {
 
 // The poller deletes a sandbox at its expiry, also one that expired while
 // no poller ran, and says so; one with time left stays.
+// Exec into a sandbox without a running pod says it is starting, not
+// "not running yet (phase running)".
+func TestSandboxPodNotRunningSaysWhy(t *testing.T) {
+	s, dyn, _ := sandboxFixture(t)
+	sb := mustCreate(t, s, SandboxRequest{Service: "web", Env: "qa"})
+	setAnnotation(t, dyn, sb.Name, annRunPhase, "running")
+	_, _, err := s.SandboxPod(context.Background(), "alpha", sb.Name)
+	if !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), StillStarting) || strings.Contains(err.Error(), "phase") {
+		t.Errorf("no pod yet: %v", err)
+	}
+	setAnnotation(t, dyn, sb.Name, annRunPhase, "failed")
+	if _, _, err := s.SandboxPod(context.Background(), "alpha", sb.Name); err == nil || !strings.Contains(err.Error(), "has ended (failed)") {
+		t.Errorf("ended: %v", err)
+	}
+}
+
 func TestSandboxExpires(t *testing.T) {
 	s, dyn, _ := sandboxFixture(t)
 	rec := &recordingEmitter{}
