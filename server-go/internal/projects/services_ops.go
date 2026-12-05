@@ -1106,7 +1106,7 @@ func envNameValid(name string) bool { return envNameRE_pod.MatchString(name) }
 // service-account ambient env. Overriding them breaks API access
 // from the pod.
 var reservedEnvNames = map[string]string{
-	"PORT":     "kuso owns the pod's HTTP port — set it via Settings → Networking → Port",
+	"PORT":     "kuso owns the pod's HTTP port — set it with kuso service set <project> <service> --port N (web: Settings → Networking → Port)",
 	"HOSTNAME": "kubelet stamps HOSTNAME from the pod name; overriding breaks service discovery",
 }
 
