@@ -165,7 +165,6 @@ export function ProjectsList({
       memBytes: models.reduce((n, m) => n + (m.metrics?.memBytes ?? 0), 0),
       cpuMillicores: models.reduce((n, m) => n + (m.metrics?.cpuMillicores ?? 0), 0),
       lastDeploy: lastDeployedProject(models),
-      title: wallTitle({ attention, running }),
     };
   }, [entries, fleetErrors.byProject]);
 
@@ -305,7 +304,13 @@ export function ProjectsList({
     <>
       {header(
         <span className="block pb-1 font-display text-[28px] font-semibold leading-[1.1] tracking-[-0.01em] [font-stretch:108%] sm:text-[34px]">
-          {summaryQuery.data ? fleet.title : "Projects"}
+          {summaryQuery.data
+            ? wallTitle({
+                attention: fleet.attention,
+                running: fleet.running,
+                urgent: needs.data?.items.filter((i) => i.severity === "critical" && !i.hidden).length,
+              })
+            : "Projects"}
         </span>,
         null,
       )}

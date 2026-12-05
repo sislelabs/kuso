@@ -39,6 +39,9 @@ describe("wallTitle", () => {
     const attention = attentionItems([model("a", [{ name: "web", status: "deploying" }])]);
     expect(wallTitle({ attention, running: 2 })).toBe("Everything is up, 1 deploy in progress");
   });
+  it("doesn't call everything up while a Now item waits", () => {
+    expect(wallTitle({ attention: [], running: 2, urgent: 1 })).toBe("Services are up, 1 urgent item below");
+  });
   it("says so when nothing runs", () => {
     expect(wallTitle({ attention: [], running: 0 })).toBe("Nothing is running");
   });
