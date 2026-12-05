@@ -65,6 +65,20 @@ func revisionChangedKeys(r revisionRow) []string {
 	return nil
 }
 
+// changeWords is keys as a person reads them: "op:service.domains" is the
+// domains change.
+func changeWords(keys []string) string {
+	out := make([]string, len(keys))
+	for i, k := range keys {
+		k = strings.TrimPrefix(k, "op:")
+		if _, after, ok := strings.Cut(k, "."); ok {
+			k = after
+		}
+		out[i] = k
+	}
+	return strings.Join(out, ", ")
+}
+
 // revisionChangedText is the CHANGED cell: the fields a patch touched or
 // the env keys a secret write named, plus the revision it rolled back.
 func revisionChangedText(r revisionRow) string {
@@ -140,7 +154,7 @@ func revertedChange(change revisionRow, revs []revisionRow) string {
 			continue
 		}
 		if keys := revisionChangedKeys(r); keys != nil {
-			return fmt.Sprintf("the %s change from %s ago", strings.Join(keys, ", "), relativeAge(r.CreatedAt))
+			return fmt.Sprintf("the %s change from %s ago", changeWords(keys), relativeAge(r.CreatedAt))
 		}
 		if r.Summary != "" {
 			return fmt.Sprintf("the change from %s ago (%s)", relativeAge(r.CreatedAt), r.Summary)
@@ -209,7 +223,7 @@ func planUndo(revs []revisionRow) (*undoPlan, error) {
 	for _, k := range keys {
 		d, ok := revisionDefaults[k]
 		if !ok {
-			return nil, fmt.Errorf("the newest change (%s) has no earlier value and no default to go back to; pick a revision with 'kuso revision revert'", strings.Join(keys, ", "))
+			return nil, fmt.Errorf("the newest change (%s) has no earlier value and no default to go back to; pick a revision with 'kuso revision revert'", changeWords(keys))
 		}
 		d.apply(patch)
 		labels = append(labels, d.label)
@@ -265,7 +279,7 @@ func (p *undoPlan) describeChange() string {
 		}
 		return fmt.Sprintf("the variable change from %s ago (%s)", relativeAge(p.change.CreatedAt), what)
 	}
-	what := fmt.Sprintf("the %s change from %s ago", strings.Join(revisionChangedKeys(p.change), ", "), relativeAge(p.change.CreatedAt))
+	what := fmt.Sprintf("the %s change from %s ago", changeWords(revisionChangedKeys(p.change)), relativeAge(p.change.CreatedAt))
 	if p.exact {
 		return what + " by putting back the values it replaced"
 	}

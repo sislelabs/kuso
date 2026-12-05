@@ -203,6 +203,17 @@ func TestRevisionUndoEnvOnACopyUndoesNewestChangeOfAnyKind(t *testing.T) {
 	}
 }
 
+// S5: the plan named the change "op:service.domains".
+func TestUndoDescribesAnOpChangeInWords(t *testing.T) {
+	plan, err := planUndo([]revisionRow{rev("d", "2026-12-01T10:00:00Z", `{"op":"service.domains","before":{"op":"service.domains"}}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := plan.describe(); !strings.HasPrefix(got, "the domains change from") {
+		t.Errorf("describe = %q", got)
+	}
+}
+
 func TestPlanCopyUndoWithNothingToUndo(t *testing.T) {
 	_, err := planCopyUndo(nil, []revisionRow{rev("img", "2026-12-01T10:00:00Z", `{"op":"environment.image"}`)}, "staging")
 	if err == nil || err.Error() != "no change on staging to undo" {
