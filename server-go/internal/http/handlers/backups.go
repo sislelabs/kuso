@@ -54,6 +54,9 @@ type BackupsHandler struct {
 	Addons    *addons.Service
 	Namespace string
 	Logger    *slog.Logger
+	// CheckStorage is asked whether new backup settings can reach their
+	// bucket before they are saved (HeadBackupBucket); nil skips the check.
+	CheckStorage func(ctx context.Context, endpoint, region, accessKeyID, secretAccessKey, bucket string) error
 
 	// testStore replaces the bucket in tests.
 	testStore volumeS3
@@ -247,6 +250,14 @@ func (h *BackupsHandler) PutSettings(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "secretAccessKey required on first save")
 		return
 	}
+	// A wrong key used to be saved, fanned out to every project, and found
+	// only when the next nightly backup failed.
+	if h.CheckStorage != nil {
+		if err := h.CheckStorage(ctx, req.Endpoint, req.Region, req.AccessKeyID, string(data["secretAccessKey"]), req.Bucket); err != nil {
+			writeErr(w, http.StatusBadRequest, fmt.Sprintf("these settings cannot reach bucket %q, so nothing was saved: %v", req.Bucket, err))
+			return
+		}
+	}
 
 	sec := &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
@@ -305,6 +316,12 @@ type BackupObject struct {
 	Key  string    `json:"key"`
 	Size int64     `json:"size"`
 	When time.Time `json:"when"`
+	// Kind is "pre-restore" for the copy a restore took of the data it was
+	// about to overwrite, with the backup that restore loaded and who ran
+	// it; empty for a scheduled or manual run.
+	Kind        string `json:"kind,omitempty"`
+	RestoredKey string `json:"restoredKey,omitempty"`
+	RestoredBy  string `json:"restoredBy,omitempty"`
 }
 
 // isManifestKey reports whether an S3 key is a sidecar (a manifest, or the
@@ -571,6 +588,7 @@ func (h *BackupsHandler) List(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadGateway, "list failed: "+err.Error())
 		return
 	}
+	h.markPreRestoreDumps(ctx, project, cr.Name, items)
 	w.Header().Set("X-Total-Count", strconv.Itoa(total))
 	writeJSON(w, http.StatusOK, items)
 }
@@ -856,6 +874,7 @@ func (h *BackupsHandler) Restore(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp := map[string]string{}
+	var preSnap *db.PreRestoreSnapshot
 	if !req.SkipSnapshot {
 		snap, since, warning, err := h.startPreRestoreSnapshot(ctx, ns, destCR)
 		if err != nil {
@@ -868,6 +887,7 @@ func (h *BackupsHandler) Restore(w http.ResponseWriter, r *http.Request) {
 		}
 		if snap != nil {
 			resp["snapshotJob"] = snap.Name
+			preSnap = &db.PreRestoreSnapshot{Project: project, Addon: destCR.Name, Since: since, Job: snap.Name, RestoredKey: req.Key, RestoredBy: auditUsername(ctx)}
 			// Only postgres can be asked whether the database exists yet.
 			snapDB := siblingDB
 			if destCR.Spec.Kind != "postgres" {
@@ -900,6 +920,11 @@ func (h *BackupsHandler) Restore(w http.ResponseWriter, r *http.Request) {
 	}
 	if credCopy {
 		h.adoptJobSecret(ctx, ns, created, credSecret)
+	}
+	if preSnap != nil && h.DB != nil {
+		if err := h.DB.RecordPreRestoreSnapshot(ctx, *preSnap); err != nil {
+			h.Logger.Warn("backup: record pre-restore snapshot; the list will show it as a scheduled dump", "job", preSnap.Job, "err", err)
+		}
 	}
 	// Audit: destructive cross-DB write. Logged regardless of
 	// outcome so a half-completed restore (Job created but pod
@@ -1275,6 +1300,17 @@ func (h *BackupsHandler) s3Client(ctx context.Context) (*s3.Client, string, erro
 		return nil, "", err
 	}
 	return cli, string(sec.Data["bucket"]), nil
+}
+
+// HeadBackupBucket checks that the key can sign requests for bucket and
+// reach it.
+func HeadBackupBucket(ctx context.Context, endpoint, region, accessKeyID, secretAccessKey, bucket string) error {
+	cli, err := newBackupS3Client(ctx, endpoint, region, accessKeyID, secretAccessKey)
+	if err != nil {
+		return err
+	}
+	_, err = cli.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: aws.String(bucket)})
+	return err
 }
 
 // newBackupS3Client builds an S3 client for an admin-supplied endpoint.

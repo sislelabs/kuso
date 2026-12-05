@@ -60,11 +60,21 @@ const (
 	stateStuck          = "stuck"           // pods can't start: unschedulable, image pull, bad config, or rollout stalled >10m
 	stateRolloutFailing = "rollout_failing" // the new version's pods fail while the previous version keeps serving
 	stateUnknown        = "unknown"         // not enough data to say
+	stateDeleting       = "deleting"        // deletion requested; finalizers still hold the CR
 )
+
+// deletionStuckAfter is when a deletion still held by finalizers is called
+// blocked rather than in progress.
+const deletionStuckAfter = 5 * time.Minute
 
 // envStateInput is the pure input set for deriveEnvState. Kept flat
 // and kube-free so the derivation is trivially table-testable.
 type envStateInput struct {
+	// DeletingFor is how long ago the env's deletion was requested;
+	// Finalizers are what still hold it. Zero = not being deleted.
+	DeletingFor time.Duration
+	Deleting    bool
+	Finalizers  []string
 	// Stopped is env.spec.stopped — the explicit hard stop.
 	Stopped bool
 	// VolumeHold: stopped by kuso while a volume is backed up or restored.
@@ -101,6 +111,8 @@ type envStateInput struct {
 //
 // Precedence, first match wins — pinned by TestDeriveEnvState:
 //
+//  0. deleting       — a deletion was requested; nothing else about the
+//     env matters any more.
 //  1. stopped        — spec.stopped is an explicit operator decision;
 //     it outranks everything, including a build in
 //     flight (matches the canvas hard-stop override).
@@ -141,6 +153,12 @@ type envStateInput struct {
 //  11. degraded       — some but not all replicas ready.
 //  12. running        — all desired replicas ready.
 func deriveEnvState(in envStateInput) (string, string) {
+	if in.Deleting {
+		if in.DeletingFor >= deletionStuckAfter && len(in.Finalizers) > 0 {
+			return stateDeleting, fmt.Sprintf("deletion blocked by finalizer %s for %s", strings.Join(in.Finalizers, ", "), in.DeletingFor.Truncate(time.Minute))
+		}
+		return stateDeleting, "being deleted"
+	}
 	if in.VolumeHold {
 		return stateStopped, "stopped while a volume backup or restore runs; kuso starts it again afterwards"
 	}
@@ -350,12 +368,17 @@ func (s *Service) populateRollupState(ctx context.Context, ns string, e *kube.Ku
 		e.Status = map[string]any{}
 	}
 	in := envStateInput{
+		Deleting:   e.DeletionTimestamp != nil,
+		Finalizers: e.Finalizers,
 		Stopped:    e.Spec.Stopped,
 		VolumeHold: e.Annotations[kube.AnnVolumeHold] != "",
 		SleepMarked: (e.Spec.Sleep != nil && e.Spec.Sleep.Enabled) ||
 			e.Annotations[scaledown.PreSleepReplicasAnnotation] != "",
 		HasImage: (e.Spec.Image != nil && e.Spec.Image.Repository != "") ||
 			(e.Spec.PendingImage != nil && e.Spec.PendingImage.Repository != ""),
+	}
+	if e.DeletionTimestamp != nil {
+		in.DeletingFor = time.Since(e.DeletionTimestamp.Time)
 	}
 	if r, ok := e.Status["replicas"].(map[string]any); ok {
 		if v, ok := statusInt32(r, "desired"); ok {

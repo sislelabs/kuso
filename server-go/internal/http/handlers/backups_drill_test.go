@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
 
 	"kuso/server/internal/testsh"
@@ -42,6 +43,35 @@ func TestNewestPrimaryDump(t *testing.T) {
 	}
 	if got := newestPrimaryDump(items); got != "p/a/20261101T030000Z.sql.gz" {
 		t.Errorf("got %q", got)
+	}
+}
+
+func TestPreRestoreDumpsMarkedAndNotDrilled(t *testing.T) {
+	t.Parallel()
+	items := []BackupObject{
+		{Key: "p/a/20261105T120001Z.db-other.sql.gz"},
+		{Key: "p/a/20261105T120001Z.sql.gz"},
+		{Key: "p/a/20261104T030000Z.sql.gz"},
+		{Key: "p/a/20261103T030000Z.sql.gz"},
+		{Key: "p/a/20261101T090000Z.sql.gz"},
+	}
+	snaps := []db.PreRestoreSnapshot{
+		// Its run stamped one second after the restore started it.
+		{Since: time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC), RestoredKey: "p/a/20261103T030000Z.sql.gz", RestoredBy: "ivo"},
+		// A snapshot that never landed: the next dump, hours later, is a nightly.
+		{Since: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC), RestoredKey: "p/a/x.sql.gz"},
+	}
+	applyPreRestoreMarks(items, snaps)
+	for i, want := range []string{preRestoreKind, preRestoreKind, "", "", ""} {
+		if items[i].Kind != want {
+			t.Errorf("%s: kind %q, want %q", items[i].Key, items[i].Kind, want)
+		}
+	}
+	if items[1].RestoredKey != "p/a/20261103T030000Z.sql.gz" || items[1].RestoredBy != "ivo" {
+		t.Errorf("marked item = %+v", items[1])
+	}
+	if got := newestPrimaryDump(items); got != "p/a/20261104T030000Z.sql.gz" {
+		t.Errorf("drill picked %q, want the newest scheduled dump", got)
 	}
 }
 

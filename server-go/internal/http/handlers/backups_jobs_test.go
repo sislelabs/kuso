@@ -59,6 +59,24 @@ func TestAddonJobs_OutcomeOfEveryRestore(t *testing.T) {
 	}
 }
 
+func TestAddonJobs_UnschedulableBackupSaysWhy(t *testing.T) {
+	h := backupsHandlerWithAddons(t, &kube.KusoAddon{ObjectMeta: metav1.ObjectMeta{Name: "alpha-pg"}, Spec: kube.KusoAddonSpec{Project: "alpha", Kind: "postgres"}})
+	job := cronRunJob("alpha-pg-backup-1", "alpha-pg-backup", false)
+	job.Status.Active = 1
+	h.Kube.Clientset = fake.NewSimpleClientset(job, &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "alpha-pg-backup-1-x", Namespace: "kuso", Labels: map[string]string{"job-name": "alpha-pg-backup-1"}},
+		Status: corev1.PodStatus{Phase: corev1.PodPending, Conditions: []corev1.PodCondition{{Type: corev1.PodScheduled, Status: corev1.ConditionFalse,
+			Reason: corev1.PodReasonUnschedulable, Message: "0/3 nodes are available: 3 Insufficient memory."}}},
+	})
+	h.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
+	r := chi.NewRouter()
+	h.Mount(r)
+	rec := cronRunsReq(r, http.MethodGet, "/api/projects/alpha/addons/pg/backups/jobs")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"phase":"Running"`) || !strings.Contains(rec.Body.String(), "Insufficient memory") {
+		t.Fatalf("list: %d %s", rec.Code, rec.Body)
+	}
+}
+
 // A Job that gives up under OnFailure deletes its pod and the log with it.
 func TestManualBackupKeepsItsFailedPod(t *testing.T) {
 	j := &batchv1.Job{Spec: batchv1.JobSpec{Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{RestartPolicy: corev1.RestartPolicyOnFailure}}}}

@@ -220,6 +220,10 @@ kuso addon-backup restore  <project> <addon> <key> --confirm <addon>
 
 Both run with an append-only file, and that file is all they read at start, so copying an RDB into the volume does nothing. The restore loads the RDB in a private server of the same image, replays it into the addon as commands, and then rewrites the append-only file. Every key, in every database, and the functions are replaced. Stop the apps that write first. If the replay dies halfway the addon holds part of the data; run it again. The load container needs memory for the whole dataset. Restore drills are for Postgres only.
 
+### S3
+
+A restore copies the snapshot's objects into the bucket and overwrites those with the same name. Objects written after the snapshot stay, so the bucket ends up as the snapshot plus anything newer. For exactly the snapshot, restore into an empty s3 addon with `--into`.
+
 ### An addon deleted by mistake
 
 A plain delete keeps the data volume, the password and the backup key. Bring the addon back over them:

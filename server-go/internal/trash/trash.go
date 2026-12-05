@@ -281,7 +281,7 @@ func (m *mover) envGroup(ctx context.Context) error {
 			return err
 		}
 	}
-	svcs, err := m.s.Kube.ListKusoServicesByLabels(ctx, ns, labels)
+	svcs, err := m.s.Kube.ListKusoServicesLive(ctx, ns, labels)
 	if err != nil {
 		return fmt.Errorf("list services: %w", err)
 	}
@@ -349,7 +349,7 @@ func (m *mover) serviceWithCopies(ctx context.Context) error {
 
 // service stops a service and suspends its crons.
 func (m *mover) service(ctx context.Context, fqn string) error {
-	crons, err := m.s.Kube.ListProjectCrons(ctx, m.it.Namespace, m.it.Project)
+	crons, err := m.s.Kube.ListKusoCronsLive(ctx, m.it.Namespace, map[string]string{kube.LabelProject: m.it.Project})
 	if err != nil {
 		return fmt.Errorf("list crons: %w", err)
 	}
@@ -395,7 +395,9 @@ func (m *mover) stop(ctx context.Context, gvr schema.GroupVersionResource, kind,
 // in the bin already, then marks the project.
 func (m *mover) project(ctx context.Context) error {
 	project, ns := m.it.Project, m.it.Namespace
-	svcs, err := m.s.Kube.ListKusoServicesByLabels(ctx, ns, map[string]string{kube.LabelProject: project})
+	// Live lists: a service or cron created a moment ago that the informer
+	// hasn't seen would stay running in a binned project.
+	svcs, err := m.s.Kube.ListKusoServicesLive(ctx, ns, map[string]string{kube.LabelProject: project})
 	if err != nil {
 		return fmt.Errorf("list services: %w", err)
 	}
@@ -419,7 +421,7 @@ func (m *mover) project(ctx context.Context) error {
 			return err
 		}
 	}
-	crons, err := m.s.Kube.ListProjectCrons(ctx, ns, project)
+	crons, err := m.s.Kube.ListKusoCronsLive(ctx, ns, map[string]string{kube.LabelProject: project})
 	if err != nil {
 		return fmt.Errorf("list crons: %w", err)
 	}

@@ -765,8 +765,9 @@ func (s *Service) checkReleaseName(ctx context.Context, ns, fqn string) error {
 // defaultActiveDeadline bounds a new cron's runs when the request leaves
 // the deadline unset. Under the default Forbid policy a run that hangs
 // (a stuck socket, a lock wait) otherwise skips every later schedule
-// with nothing failing. 10x the schedule interval, kept within 1h-24h
-// so a slow run on a tight schedule isn't killed mid-work.
+// with nothing failing. One schedule interval, so a hung run costs at most
+// the next one, kept within 10m-24h so a run on a tight schedule still has
+// time to pull its image and start.
 func defaultActiveDeadline(v int, schedule string, now time.Time) int {
 	if v > 0 {
 		return v
@@ -774,7 +775,7 @@ func defaultActiveDeadline(v int, schedule string, now time.Time) int {
 	d := 24 * time.Hour
 	if s, err := cronsched.Parse(schedule); err == nil {
 		if iv := s.Interval(now.UTC()); iv > 0 {
-			d = min(max(10*iv, time.Hour), 24*time.Hour)
+			d = min(max(iv, 10*time.Minute), 24*time.Hour)
 		}
 	}
 	return int(d.Seconds())
