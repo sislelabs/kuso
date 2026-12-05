@@ -30,7 +30,7 @@ Deleting a service, environment, addon or project moves it to its project's recy
 
 ```bash
 kuso trash list [project]
-kuso trash restore shop service/web     # or addon/db, environment/<env>, project/shop
+kuso trash restore shop service/web     # or addon/db, environment/staging (a whole environment; envgroup/staging also works), project/shop
 kuso trash purge shop addon/db          # delete for good now, asks for the name
 kuso service delete shop web --now      # skip the bin
 ```
