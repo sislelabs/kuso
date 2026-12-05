@@ -166,6 +166,8 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
   // A restore into another addon is that addon's job, so it's followed by
   // name; one into this addon is in `jobs`.
   const [elsewhere, setElsewhere] = useState<{ job: string; into: string } | null>(null);
+  // Whether each restore this page started kept newer data (merge), by job.
+  const [mergedJobs, setMergedJobs] = useState<ReadonlyMap<string, boolean>>(new Map());
   const restore = useMutation({
     mutationFn: ({ key, into, confirm, replace }: { key: string; into?: string; confirm?: string; replace?: boolean }) =>
       // In-place restore (no `into`) is destructive; the server requires
@@ -177,6 +179,7 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
       if (res.warning) toast.warning("Restore started", { description: res.warning });
       else toast.success("Restore started");
       setElsewhere(vars.into ? { job: res.job, into: vars.into } : null);
+      setMergedJobs((m) => new Map(m).set(res.job, !vars.replace));
       setConfirmKey(null);
       qc.invalidateQueries({ queryKey: addonBackupsQueryKey(project, addon) });
     },
@@ -221,10 +224,25 @@ export function BackupsTab({ project, addon }: { project: string; addon: string 
   const jobStates = (
     <>
       {elsewhere && (
-        <FollowedRestore project={project} into={elsewhere.into} job={elsewhere.job} canRead={canWrite} addonKind={thisAddon?.spec.kind} />
+        <FollowedRestore
+          project={project}
+          into={elsewhere.into}
+          job={elsewhere.job}
+          canRead={canWrite}
+          addonKind={thisAddon?.spec.kind}
+          merged={mergedJobs.get(elsewhere.job)}
+        />
       )}
       {jobsToShow(jobs.data ?? []).map((j) => (
-        <BackupJobCallout key={j.name} project={project} addon={addon} job={j} canRead={canWrite} addonKind={thisAddon?.spec.kind} />
+        <BackupJobCallout
+          key={j.name}
+          project={project}
+          addon={addon}
+          job={j}
+          canRead={canWrite}
+          addonKind={thisAddon?.spec.kind}
+          merged={mergedJobs.get(j.name)}
+        />
       ))}
     </>
   );

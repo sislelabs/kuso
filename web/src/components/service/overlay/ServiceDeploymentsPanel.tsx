@@ -1405,13 +1405,12 @@ function ImageReleaseRow({
           )}
         </p>
       </div>
-      {canRollBack && (
+      {canRollBack && !neverRan && (
         <Button
           size="sm"
           variant="secondary"
           onClick={() => setConfirm(true)}
-          disabled={revert.isPending || neverRan}
-          title={neverRan ? `This image never became ready in ${envGroup}, so it isn't a safe rollback target` : undefined}
+          disabled={revert.isPending}
         >
           <Undo2 className="h-3.5 w-3.5" />
           Roll back to this image
