@@ -407,11 +407,14 @@ func prefixed(prefix, s string) string {
 // args[0] and args[1] are the project and service; envFlag is the
 // command's env flag, "" when it changes every environment. Without an env
 // it waits for production.
+const rolloutWaitUsage = "block until the change is serving and has passed its deploy check; non-zero exit if its pods fail or it regressed"
+
 func addRolloutWait(c *cobra.Command, envFlag string) {
 	var wait bool
 	var timeout time.Duration
-	c.Flags().BoolVar(&wait, "wait", false, "block until the change is serving; non-zero exit if its pods fail")
+	c.Flags().BoolVar(&wait, "wait", false, rolloutWaitUsage)
 	c.Flags().DurationVar(&timeout, "wait-timeout", 10*time.Minute, "with --wait, how long to wait")
+	c.Flags().BoolVar(&noVerify, "no-verify", false, "with --wait, return once it serves, without waiting for the deploy check's verdict")
 	run := c.RunE
 	c.RunE = func(cmd *cobra.Command, args []string) error {
 		if err := run(cmd, args); err != nil || !wait {
@@ -428,7 +431,10 @@ func addRolloutWait(c *cobra.Command, envFlag string) {
 			return err
 		}
 		fmt.Println(rolloutDone(args[0], servedWhat(args[0], args[1], group)+" is serving the change"))
-		return nil
+		if noVerify {
+			return nil
+		}
+		return waitVerdicts(args[0], time.Time{})
 	}
 }
 

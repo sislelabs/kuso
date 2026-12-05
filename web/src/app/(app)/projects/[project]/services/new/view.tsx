@@ -287,10 +287,10 @@ export function AddServiceView() {
       errs.image = imageRepositoryProblem(repository) ?? undefined;
       errs.tag = imageTagProblem(tag) ?? undefined;
     }
-    if (source === "image" || kind === "web") errs.port = createPortProblem(port);
+    if (kind === "web") errs.port = createPortProblem(port);
     if (source === "repo" && kind === "worker" && !fromService) errs.fromService = "Pick the service whose image this worker runs.";
     if (source === "repo" && picked && kind === "web" && !runtime) errs.runtime = "Pick a runtime.";
-    if (source === "repo" && kind === "worker" && command.trim()) {
+    if (kind === "worker" && command.trim()) {
       const parsed = parseCommand(command);
       if (parsed.kind === "error") errs.command = parsed.error;
     }
@@ -317,7 +317,7 @@ export function AddServiceView() {
 
     const body =
       source === "image"
-        ? buildCreateServiceBody({ source, name, image: repository.trim(), tag: specImageTag(tag), pullSecret, port, sizing: sized })
+        ? buildCreateServiceBody({ source, name, image: repository.trim(), tag: specImageTag(tag), pullSecret, port, sizing: sized, kind, command })
         : buildCreateServiceBody({
             source,
             name,
@@ -699,7 +699,7 @@ export function AddServiceView() {
                       className={inputClass}
                     />
                   </FormField>
-                  {(source === "image" || kind === "web") && (
+                  {kind === "web" && (
                     <FormField
                       label="Port"
                       hint={source === "image" ? "Defaults to 8080." : "Detected, or 8080."}
@@ -849,7 +849,54 @@ export function AddServiceView() {
                     )}
                   </>
                 )}
-  
+
+                {source === "image" && (
+                  <>
+                    <FormField
+                      label="Service type"
+                      hint={
+                        kind === "web"
+                          ? "Serves HTTP on a public URL."
+                          : "Runs the image as a background process. No port, URL or health checks."
+                      }
+                    >
+                      <SegmentedControl
+                        label="Service type"
+                        value={kind}
+                        options={[
+                          { value: "web", label: "Web service" },
+                          { value: "worker", label: "Worker" },
+                        ]}
+                        onChange={(k) => {
+                          setKind(k);
+                          clearFieldError("port");
+                        }}
+                      />
+                    </FormField>
+                    {kind === "worker" && (
+                      <>
+                        <FormField
+                          label="Command"
+                          hint="The process to run instead of the image's default."
+                          optional
+                          error={fieldErrors.command}
+                          htmlFor="svc-image-command"
+                        >
+                          <Input
+                            id="svc-image-command"
+                            value={command}
+                            onChange={(e) => setCommand(e.target.value)}
+                            placeholder="e.g. node worker.js"
+                            spellCheck={false}
+                            className={monoInputClass}
+                          />
+                        </FormField>
+                        <CommandPreview value={command} />
+                      </>
+                    )}
+                  </>
+                )}
+
                 <SizingFields value={sizing} onChange={setSizing} presets={podSizes.data ?? []} error={fieldErrors.sizing} />
   
                 {connectField}

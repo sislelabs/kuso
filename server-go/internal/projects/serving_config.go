@@ -452,7 +452,7 @@ func (s *Service) planServiceConfig(st *servingState, hist *kube.ConfigHistory) 
 	}
 	// A deploy to the env that owns the service's image moves both without a
 	// new service config.
-	if st.svc.Spec.Runtime == "image" && primaryEnv(st.env) && st.ran.Image != nil {
+	if st.svc.Spec.RegistryImage() && primaryEnv(st.env) && st.ran.Image != nil {
 		old.Image = st.svc.Spec.Image
 		if !sameTag(st.svc.Spec.Image, st.ran.Image) {
 			old.Image = &kube.KusoImage{Repository: st.ran.Image.Repository, Tag: st.ran.Image.Tag, PullSecret: st.ran.Image.PullSecret}
@@ -1151,7 +1151,7 @@ func (s *Service) writeServingEnv(ctx context.Context, st *servingState, svc *ku
 }
 
 func (s *Service) buildOfImage(ctx context.Context, st *servingState, img *kube.KusoImage) string {
-	if img == nil || st.svc.Spec.Runtime == "image" {
+	if img == nil || st.svc.Spec.RegistryImage() {
 		return ""
 	}
 	builds, err := s.Kube.ListKusoBuildsByLabels(ctx, st.ns, map[string]string{labelProject: st.project, labelService: st.service})

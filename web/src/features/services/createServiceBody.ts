@@ -44,6 +44,9 @@ export type CreateServiceInput =
       pullSecret?: string;
       port?: string;
       sizing?: SizingBody;
+      // A worker runs the image with no port, URL or health checks.
+      kind?: "web" | "worker";
+      command?: string;
     }
   | {
       source: "repo";
@@ -99,15 +102,18 @@ export function buildCreateServiceBody(input: CreateServiceInput): CreateService
 
   if (input.source === "image") {
     const pullSecret = input.pullSecret?.trim();
+    const worker = input.kind === "worker";
+    const command = worker && input.command?.trim() ? requireCommand(input.command) : [];
     return {
       ...base,
-      runtime: "image",
+      runtime: worker ? "worker" : "image",
       image: {
         repository: input.image.trim(),
         tag: input.tag.trim() || "latest",
         ...(pullSecret ? { pullSecret } : {}),
       },
-      ...(port ? { port } : {}),
+      ...(command.length ? { command } : {}),
+      ...(port && !worker ? { port } : {}),
       ...sizing,
     };
   }

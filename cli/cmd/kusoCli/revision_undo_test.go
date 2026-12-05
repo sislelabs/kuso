@@ -90,6 +90,28 @@ func TestPlanUndoUsesTheStoredEarlierValues(t *testing.T) {
 	}
 }
 
+// A dry run shows the values it would put back, not only which fields.
+func TestUndoDryRunShowsTheValues(t *testing.T) {
+	plan, err := planUndo([]revisionRow{rev("p", "2026-11-09T10:00:00Z", `{"patch":{"port":9999,"buildEnv":{"TOKEN":"s3cret"}},"before":{"port":8080,"buildEnv":{"TOKEN":"old"}}}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(plan.valueLines(), "\n")
+	if !strings.Contains(got, "port: 9999 → 8080") || strings.Contains(got, "s3cret") || strings.Contains(got, "old") || !strings.Contains(got, "buildEnv: changed back") {
+		t.Fatalf("lines:\n%s", got)
+	}
+	plan, err = planUndo([]revisionRow{
+		rev("new", "2026-11-09T10:00:00Z", `{"patch":{"port":9999}}`),
+		rev("old", "2026-11-09T09:00:00Z", `{"patch":{"port":3000}}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(plan.valueLines(), "\n"); !strings.Contains(got, "port: 9999 → 3000") {
+		t.Fatalf("replay lines:\n%s", got)
+	}
+}
+
 func TestRevisionChangedText(t *testing.T) {
 	r := rev("x", "2026-11-09T10:00:00Z", `{"patch":{"healthcheck":{},"port":1},"revertOf":"5144e1f1-591a-4fd4"}`)
 	if got := revisionChangedText(r); got != "healthcheck, port (revert of 5144e1f1)" {

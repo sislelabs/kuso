@@ -151,10 +151,20 @@ func (x *PromotionIndex) NotPromotedReason(branch string) string {
 }
 
 // WaitingFor names what a not-yet-started build is waiting on beyond the
-// build queue, or "".
+// build queue (or, once built, for its release hook to start), or "".
 func WaitingFor(b *kube.KusoBuild) string {
-	if b != nil && b.Annotations[annCIGate] == ciGateWaiting {
+	if b == nil {
+		return ""
+	}
+	if b.Annotations[annCIGate] == ciGateWaiting {
 		return "GitHub CI checks"
+	}
+	if w := b.Annotations[annReleaseWait]; w != "" {
+		switch buildPhase(b) {
+		case "succeeded", "failed", "cancelled", "release-failed":
+			return ""
+		}
+		return "the release hook to start (" + w + ")"
 	}
 	return ""
 }

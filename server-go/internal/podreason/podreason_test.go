@@ -124,8 +124,12 @@ func TestForPod_NotListening(t *testing.T) {
 				Name: container, Started: &started, State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{StartedAt: metav1.NewTime(now.Add(-ran))}}}}},
 		}
 	}
-	if is := ForPod(pod("app", 3*time.Minute, false), now); is == nil || is.Kind != KindNotListening || !strings.Contains(is.Summary, "port 8080") {
+	if is := ForPod(pod("app", 3*time.Minute, false), now); is == nil || is.Kind != KindNotListening || !strings.Contains(is.Summary, "port 8080") ||
+		!strings.Contains(is.Summary, "--runtime worker") {
 		t.Errorf("3 min without an answer: %+v", is)
+	}
+	if s := (&PortWait{Port: 8080}).Summary(3000); strings.Contains(s, "worker") || !strings.Contains(s, "listens on 3000") {
+		t.Errorf("listening on another port is a port fix, not a worker: %q", s)
 	}
 	if is := ForPod(pod("app", time.Minute, false), now); is != nil {
 		t.Errorf("a slow start is not a problem yet: %+v", is)

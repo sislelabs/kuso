@@ -27,7 +27,7 @@ type buildArgs struct {
 	Project     string `json:"project"`
 	Service     string `json:"service" jsonschema:"service short name"`
 	Branch      string `json:"branch,omitempty" jsonschema:"branch to build; defaults to the service's default branch"`
-	Ref         string `json:"ref,omitempty" jsonschema:"full 40-character commit SHA to build; overrides branch. Branch names, tags and short SHAs are rejected: use branch to build a branch head"`
+	Ref         string `json:"ref,omitempty" jsonschema:"full 40-char commit SHA to build; overrides branch (for a branch head use branch)"`
 	Env         string `json:"env,omitempty" jsonschema:"build for one environment (staging, preview-pr-N): uses its branch and build-time env vars; default production"`
 	CompileOnly bool   `json:"compileOnly,omitempty" jsonschema:"run a real build on the shared builder but push and promote nothing"`
 	Cancel      string `json:"cancel,omitempty" jsonschema:"stop a build instead: its id, or running"`
@@ -37,7 +37,7 @@ type buildArgs struct {
 type buildStatusArgs struct {
 	Project string `json:"project"`
 	Service string `json:"service" jsonschema:"service short name"`
-	Env     string `json:"env,omitempty" jsonschema:"only builds for this environment (production, staging, preview-pr-N); default: the newest build across all envs"`
+	Env     string `json:"env,omitempty" jsonschema:"only builds for this environment; default: all"`
 	Branch  string `json:"branch,omitempty" jsonschema:"only builds of this branch"`
 }
 

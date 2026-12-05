@@ -546,6 +546,16 @@ type KusoServiceSpec struct {
 	Verify *KusoServiceVerify `json:"verify,omitempty"`
 }
 
+// RegistryImage reports a service that runs an image from a registry instead
+// of building one: runtime=image, or a worker given its own image rather than
+// a sibling's.
+func (s *KusoServiceSpec) RegistryImage() bool {
+	if s.Runtime == "image" {
+		return true
+	}
+	return s.Runtime == "worker" && s.FromService == "" && s.Image != nil && s.Image.Repository != ""
+}
+
 // KusoReleaseSpec configures a release hook. The Job uses the new
 // build's image, the env's effective envVars + envFromSecrets, and
 // runs Command. TimeoutSeconds caps the Job; on timeout it's marked

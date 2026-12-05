@@ -342,9 +342,28 @@ func planUndo(revs []db.Revision) []undoStep {
 			varCount[k]++
 		}
 	}
+	// A cron the session created and then deleted is gone: neither change
+	// leaves anything to undo or to delete by hand.
+	cronDeleted := map[key]int{}
+	gone := map[int]bool{}
+	for i, rv := range revs {
+		k := key{rv.Project, rv.Kind, rv.Name}
+		switch {
+		case rv.Kind == "cron" && rv.Summary == "cron delete":
+			cronDeleted[k] = i
+		case rv.Kind == "cron" && strings.HasPrefix(rv.Summary, "cron create"):
+			if d, ok := cronDeleted[k]; ok {
+				gone[i], gone[d] = true, true
+				delete(cronDeleted, k)
+			}
+		}
+	}
 	var out []undoStep
 	emitted := map[key]bool{}
-	for _, rv := range revs {
+	for i, rv := range revs {
+		if gone[i] {
+			continue
+		}
 		st := undoStep{Revision: rv.ID, Project: rv.Project, Kind: rv.Kind, Name: rv.Name, Summary: rv.Summary, At: rv.CreatedAt, Covers: 1, Status: "planned"}
 		if _, _, _, isVar := projects.RevisionUndoRef(rv.Snapshot); isVar {
 			k := key{rv.Project, rv.Kind, rv.Name}

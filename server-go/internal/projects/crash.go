@@ -212,9 +212,9 @@ func livenessClassification(project, service string, envCR *kube.KusoEnvironment
 			Kind: failures.KindHealthcheckFailed, Tab: failures.TabSettings,
 			Summary: "The port check found nothing answering on the service's port, so the app was stopped and restarted." + exit,
 			Remediation: &failures.Remediation{
-				Title:  "Make the app listen on its port, or turn the port check off",
-				Detail: "A process that doesn't serve on its port (a worker, a queue consumer) shouldn't have the port check.",
-				Fix:    fmt.Sprintf("%s --port <port the app listens on>\n%s --tcp-liveness off", set, set),
+				Title:  "Make the app listen on its port, or run it as a worker",
+				Detail: "A process that serves no port (a queue consumer, a scheduler) should be a worker: no port checks, no address.",
+				Fix:    fmt.Sprintf("%s --port <port the app listens on>\n%s --runtime worker", set, set),
 			},
 		}
 	}
