@@ -1045,3 +1045,19 @@ CREATE TABLE IF NOT EXISTS "ChangeRequest" (
 );
 CREATE INDEX IF NOT EXISTS "ChangeRequest_project_status_idx" ON "ChangeRequest"("project", "status");
 CREATE INDEX IF NOT EXISTS "ChangeRequest_requester_idx" ON "ChangeRequest"("requestedBy");
+
+-- Pre-restore snapshots (handlers/backups_restore_guard.go): an in-place
+-- restore runs the destination's scheduled backup first. Its dump lands in
+-- the scheduled series, so this row is what tells it apart: the first dump
+-- stamped at or after "since".
+CREATE TABLE IF NOT EXISTS "PreRestoreSnapshot" (
+    "id"          BIGSERIAL PRIMARY KEY,
+    "project"     TEXT NOT NULL,
+    "addon"       TEXT NOT NULL,
+    "since"       TIMESTAMPTZ NOT NULL,
+    "job"         TEXT NOT NULL,
+    "restoredKey" TEXT NOT NULL,
+    "restoredBy"  TEXT NOT NULL DEFAULT '',
+    "createdAt"   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS "PreRestoreSnapshot_addon_idx" ON "PreRestoreSnapshot"("project", "addon", "since");

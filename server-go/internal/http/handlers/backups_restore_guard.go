@@ -11,7 +11,9 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"kuso/server/internal/auth"
 	"kuso/server/internal/backup"
+	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
 )
 
@@ -113,6 +115,68 @@ func (h *BackupsHandler) startPreRestoreSnapshot(ctx context.Context, ns string,
 		return nil, time.Time{}, "", fmt.Errorf("start pre-restore snapshot: %w", err)
 	}
 	return created, since, "", nil
+}
+
+// preRestoreKind is BackupObject.Kind for a dump a pre-restore snapshot wrote.
+const preRestoreKind = "pre-restore"
+
+func auditUsername(ctx context.Context) string {
+	if c, ok := auth.ClaimsFromContext(ctx); ok && c != nil {
+		if c.Username != "" {
+			return c.Username
+		}
+		return c.UserID
+	}
+	return ""
+}
+
+// markPreRestoreDumps sets Kind on the items the addon's recorded
+// pre-restore snapshots wrote. Best effort: without the records the dumps
+// read as scheduled ones, as they did before.
+func (h *BackupsHandler) markPreRestoreDumps(ctx context.Context, project, crName string, items []BackupObject) {
+	if h.DB == nil || len(items) == 0 {
+		return
+	}
+	snaps, err := h.DB.ListPreRestoreSnapshots(ctx, project, crName)
+	if err != nil {
+		h.Logger.Warn("backup: list pre-restore snapshots", "addon", crName, "err", err)
+		return
+	}
+	applyPreRestoreMarks(items, snaps)
+}
+
+// applyPreRestoreMarks marks, for each snapshot, every item carrying the
+// first stamp at or after its start: the snapshot's run stamps all its
+// dumps (primary and per-database) alike. A stamp later than snapshotWait
+// is a later run; that snapshot never landed.
+func applyPreRestoreMarks(items []BackupObject, snaps []db.PreRestoreSnapshot) {
+	stamps := make([]time.Time, len(items))
+	for i, it := range items {
+		m := backupStampRe.FindString(it.Key[strings.LastIndex(it.Key, "/")+1:])
+		if m == "" {
+			continue
+		}
+		if t, err := time.Parse(backupStampLayout, m); err == nil {
+			stamps[i] = t
+		}
+	}
+	for _, sn := range snaps {
+		since := sn.Since.UTC().Truncate(time.Second)
+		var first time.Time
+		for _, t := range stamps {
+			if !t.IsZero() && !t.Before(since) && !t.After(since.Add(snapshotWait)) && (first.IsZero() || t.Before(first)) {
+				first = t
+			}
+		}
+		if first.IsZero() {
+			continue
+		}
+		for i := range items {
+			if stamps[i].Equal(first) {
+				items[i].Kind, items[i].RestoredKey, items[i].RestoredBy = preRestoreKind, sn.RestoredKey, sn.RestoredBy
+			}
+		}
+	}
 }
 
 // SnapshotAddon runs an addon's scheduled backup now. It returns the Job, or
