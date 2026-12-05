@@ -11,7 +11,10 @@ package handlers
 // stdin as binary frames, ended by the text frame {"eof":true}.
 // Server frames: output as binary frames whose first byte is the stream
 // (1 stdout, 2 stderr), then one text frame {"exitCode":0} or
-// {"error":"..."}.
+// {"error":"...","mayBeRunning":true}. The upgrade response names the
+// pod in X-Kuso-Exec-Pod, so a client that loses the socket can say where
+// the command may still run: a non-TTY exec gets no signal when its stream
+// ends.
 
 import (
 	"context"
@@ -48,6 +51,8 @@ const (
 	// execMaxBytes caps each direction of one exec.
 	execMaxBytes = 1 << 30
 	execMaxTime  = 30 * time.Minute
+
+	execPodHeader = "X-Kuso-Exec-Pod"
 )
 
 type execRequest struct {
@@ -58,6 +63,8 @@ type execRequest struct {
 type execResult struct {
 	ExitCode *int   `json:"exitCode,omitempty"`
 	Error    string `json:"error,omitempty"`
+	// MayBeRunning: the command started and its end wasn't seen.
+	MayBeRunning bool `json:"mayBeRunning,omitempty"`
 }
 
 func (req execRequest) validate() error {
@@ -95,6 +102,10 @@ func (h *TerminalWSHandler) Exec(w http.ResponseWriter, r *http.Request) {
 	}
 	defer h.releaseSlot(claims.UserID)
 
+	if respHeader == nil {
+		respHeader = http.Header{}
+	}
+	respHeader.Set(execPodHeader, t.pod)
 	conn, err := upgrader.Upgrade(w, r, respHeader)
 	if err != nil {
 		return
@@ -169,6 +180,7 @@ func (h *TerminalWSHandler) Exec(w http.ResponseWriter, r *http.Request) {
 	default:
 		res.Error = err.Error()
 	}
+	res.MayBeRunning = res.ExitCode == nil
 	h.Logger.Info("service exec", "user", claims.Username, "project", project, "service", service, "pod", t.pod,
 		"stdoutBytes", stdout.sent.Load(), "err", res.Error)
 	finishExec(out, res)

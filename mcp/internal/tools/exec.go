@@ -9,6 +9,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -36,8 +38,10 @@ type execResult struct {
 	Stderr    string `json:"stderr"`
 	Truncated bool   `json:"truncated"`
 	Error     string `json:"error"`
-	Pod       string `json:"pod"`
-	Container string `json:"container"`
+	// MayBeRunning: the server didn't see the command end.
+	MayBeRunning bool   `json:"mayBeRunning"`
+	Pod          string `json:"pod"`
+	Container    string `json:"container"`
 }
 
 func registerExec(server *mcp.Server, client *kusoclient.Client) {
@@ -62,10 +66,43 @@ func registerExec(server *mcp.Server, client *kusoclient.Client) {
 		var res execResult
 		p := apiPath("api", "projects", a.Project, "services", a.Service, "exec")
 		if err := client.PostJSONTimeout(ctx, p, body, &res, time.Duration(timeout+30)*time.Second); err != nil {
+			if answerLost(err) {
+				return nil, struct{}{}, fmt.Errorf("exec: %w. %s", err, execMayBeRunning(a, ""))
+			}
 			return nil, struct{}{}, fmt.Errorf("exec: %w", err)
 		}
-		return exitResult(execText(res), res.ExitCode), struct{}{}, nil
+		text := execText(res)
+		if res.ExitCode == nil && res.MayBeRunning {
+			head, rest, _ := strings.Cut(text, "\n")
+			text = strings.TrimSuffix(head+"\n"+execMayBeRunning(a, res.Pod)+"\n"+rest, "\n")
+		}
+		return exitResult(text, res.ExitCode), struct{}{}, nil
 	})
+}
+
+// answerLost: the request may have reached the pod but its answer didn't
+// come back, as when kuso-server restarts mid-command.
+func answerLost(err error) bool {
+	var api *kusoclient.APIError
+	if errors.As(err, &api) {
+		return api.Status == http.StatusBadGateway || api.Status == http.StatusGatewayTimeout
+	}
+	return true
+}
+
+// execMayBeRunning: an exec is not stopped with its connection, so a re-run
+// could run the command twice.
+func execMayBeRunning(a execArgs, pod string) string {
+	where := "a pod of " + a.Service
+	if pod != "" {
+		where = "pod " + pod
+	}
+	env := ""
+	if a.Env != "" && a.Env != "production" {
+		env = " --env " + a.Env
+	}
+	return fmt.Sprintf("The command may still be running in %s: check with `kuso exec %s %s%s -- ps` or `kuso service pods %s %s%s` before running it again. A job that must outlive a kuso-server restart belongs in the run tool.",
+		where, a.Project, a.Service, env, a.Project, a.Service, env)
 }
 
 func execText(r execResult) string {

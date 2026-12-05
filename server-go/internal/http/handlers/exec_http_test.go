@@ -90,7 +90,7 @@ func TestRunExecTimeout(t *testing.T) {
 		return ctx.Err()
 	})
 	code, res, raw := post(execAdmin, `{"command":["sleep","100"],"timeoutSeconds":1}`)
-	if code != 200 || res.ExitCode != nil || !strings.Contains(res.Error, "stopped after 1s") || res.Stdout != "partial" {
+	if code != 200 || res.ExitCode != nil || !res.MayBeRunning || !strings.Contains(res.Error, "stopped after 1s") || res.Stdout != "partial" {
 		t.Errorf("%d %s", code, raw)
 	}
 }
