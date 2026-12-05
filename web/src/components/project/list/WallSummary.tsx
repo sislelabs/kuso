@@ -7,7 +7,7 @@ import { formatCpuOf, relativeTime } from "@/lib/format";
 import { SERVICE_STATUS, TONE_CLASSES } from "@/lib/status";
 import { cn } from "@/lib/utils";
 import type { ProjectsPulse } from "@/features/projects";
-import type { AttentionItem } from "./fleetModel";
+import { latestFleetDeploy, type AttentionItem } from "./fleetModel";
 import { formatBytes } from "./projectCardModel";
 import { DEFAULT_PANELS, PANELS, prodVerdict, type FleetBackups, type FleetRead, type FleetUptime, type FleetVulns, type PanelKey } from "./fleetPanels";
 
@@ -150,7 +150,7 @@ export function FleetStrip({
   const requests = pulse?.requestsAvailable ? pulse.requests : undefined;
   const requestTotal = requests ? requests.reduce((n, [, v]) => n + v, 0) * ((pulse?.stepSeconds ?? 600) / 60) : undefined;
   const deploys = pulse?.deploys ?? [];
-  const last = deploys[0] ? { name: deploys[0].project, at: deploys[0].at } : fallbackLastDeploy;
+  const last = latestFleetDeploy(pulse, fallbackLastDeploy);
   const since = pulse ? Date.parse(pulse.since) : Date.now() - 24 * 3600 * 1000;
   // The server answers from its last sweep; say so once that isn't recent.
   const backupsAge =

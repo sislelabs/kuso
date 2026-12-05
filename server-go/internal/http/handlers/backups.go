@@ -1767,7 +1767,11 @@ type SQLQueryResponse struct {
 	Rows    [][]string `json:"rows"`
 	// Nulls parallels Rows: true where the cell is SQL NULL, which Rows
 	// renders as "" and so can't tell apart from an empty string.
-	Nulls     [][]bool `json:"nulls"`
+	Nulls [][]bool `json:"nulls"`
+	// Types parallels Columns: the database's name for each column's type
+	// (Postgres "INT8", "BOOL", "NUMERIC"; ClickHouse "UInt64", "Bool"), so
+	// a client can turn the string cells back into numbers and booleans.
+	Types     []string `json:"types,omitempty"`
 	Truncated bool     `json:"truncated"`
 	Elapsed   string   `json:"elapsed"`
 }
@@ -1892,6 +1896,12 @@ func runReadOnlyPGQuery(ctx context.Context, conn *sql.DB, query string, limit i
 		cols = []string{} // SET etc. have no columns; clients expect [] not null
 	}
 	out := SQLQueryResponse{Columns: cols, Rows: make([][]string, 0, limit), Nulls: make([][]bool, 0, limit)}
+	if cts, err := rows.ColumnTypes(); err == nil && len(cts) == len(cols) && len(cols) > 0 {
+		out.Types = make([]string, len(cts))
+		for i, ct := range cts {
+			out.Types[i] = ct.DatabaseTypeName()
+		}
+	}
 	for rows.Next() {
 		if len(out.Rows) >= limit {
 			out.Truncated = true

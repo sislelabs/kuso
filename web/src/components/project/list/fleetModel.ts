@@ -1,3 +1,4 @@
+import type { ProjectsPulse } from "@/features/projects";
 import type { ProjectErrorSummary } from "@/features/services/api";
 import { SERVICE_STATUS, type ServiceStatus, type StatusTone } from "@/lib/status";
 import type { ProjectCardModel } from "./projectCardModel";
@@ -62,4 +63,16 @@ export function lastDeployedProject(
     if (!best || Date.parse(m.lastDeployAt) > Date.parse(best.at)) best = { name: m.name, at: m.lastDeployAt };
   }
   return best;
+}
+
+// latestFleetDeploy is the "latest" the deploys tile names. Once the pulse
+// has loaded it must come from the same deploys the tile counts: the
+// rollout fallback also moves on restarts and config changes.
+export function latestFleetDeploy(
+  pulse: Pick<ProjectsPulse, "deploys"> | undefined,
+  fallback: { name: string; at: string } | undefined,
+): { name: string; at: string } | undefined {
+  if (!pulse) return fallback;
+  const d = pulse.deploys[0];
+  return d ? { name: d.project, at: d.at } : undefined;
 }

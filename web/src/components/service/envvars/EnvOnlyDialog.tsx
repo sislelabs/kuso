@@ -13,7 +13,7 @@ import { ChangeRequested, useRequestMode } from "@/lib/requestMode";
 import { useProductionRule } from "@/features/auth";
 import { ENV_NAME_RE, reservedEnvWarning } from "@/components/service/envVarTransforms";
 import { refIssue, type RefNames } from "./refIssue";
-import { unrequestableValue } from "./requestable";
+import { envOnlyDescription, REQUEST_VALUE_NOTE } from "./requestable";
 
 export interface EnvOnlyDraft {
   name: string;
@@ -63,11 +63,10 @@ export function EnvOnlyDialog({
     trimmed && !ENV_NAME_RE.test(trimmed) ? "Use letters, digits and _ only, not starting with a digit." : reservedEnvWarning(trimmed);
   const issue = refIssue(value, refNames);
   // In request mode a write the production rule refuses becomes a change
-  // request, and the server never takes a literal value as one.
+  // request instead.
   const requestMode = useRequestMode(project);
   const productionRule = useProductionRule(project, env);
   const requesting = requestMode && !!productionRule;
-  const notRequestable = requesting ? unrequestableValue(value) : null;
 
   const submit = async () => {
     setError(null);
@@ -103,10 +102,7 @@ export function EnvOnlyDialog({
         >
           <DialogHeader>
             <DialogTitle>{draft?.existing ? `${draft.name} in ${env}` : `Variable only for ${env}`}</DialogTitle>
-            <DialogDescription>
-              {ownService ? "" : `Wins over the shared value in ${env}. Other environments keep theirs. `}It applies now and
-              restarts {env} only.
-            </DialogDescription>
+            <DialogDescription>{envOnlyDescription({ env, ownService, requesting })}</DialogDescription>
           </DialogHeader>
           <div className="space-y-1.5">
             <label htmlFor={`${id}-name`} className="text-xs font-medium text-[var(--text-primary)]">
@@ -145,7 +141,7 @@ export function EnvOnlyDialog({
               className="h-8 font-mono text-[13px]"
             />
             {issue && <p className="text-xs text-[var(--warning)]">{issue}</p>}
-            {notRequestable && <p className="text-xs text-[var(--text-secondary)]">{notRequestable}</p>}
+            {requesting && <p className="text-xs text-[var(--text-secondary)]">{REQUEST_VALUE_NOTE}</p>}
           </div>
           {error && (
             <p role="alert" className="text-xs text-[var(--error)]">
@@ -156,8 +152,8 @@ export function EnvOnlyDialog({
             <Button type="button" variant="ghost" size="sm" onClick={onClose} disabled={set.isPending}>
               Cancel
             </Button>
-            <Button type="submit" size="sm" disabled={!trimmed || !!nameError || !value || !!notRequestable || set.isPending}>
-              {set.isPending ? "Applying…" : requesting ? `Request for ${env}` : `Set in ${env}`}
+            <Button type="submit" size="sm" disabled={!trimmed || !!nameError || !value || set.isPending}>
+              {set.isPending ? (requesting ? "Sending…" : "Applying…") : requesting ? `Request for ${env}` : `Set in ${env}`}
             </Button>
           </DialogFooter>
         </form>
