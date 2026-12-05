@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { KusoAddon, KusoEnvironment } from "@/types/projects";
 import type { BuildSummary } from "./api";
-import { deriveAddonStatus, deriveCronStatus, deriveServiceStatus, lastDeployAt, podServingSplit, rolloutInFlight } from "./nodeStatus";
+import { deriveAddonStatus, deriveCronStatus, deriveServiceStatus, lastDeployAt, podServingSplit, rolloutInFlight, serviceBucketOf } from "./nodeStatus";
 
 function env(status: NonNullable<KusoEnvironment["status"]> = {}, annotations?: Record<string, string>): KusoEnvironment {
   return {
@@ -189,6 +189,17 @@ describe("deriveServiceStatus rollout", () => {
     });
     expect([s.kind, s.label, s.tone]).toEqual(["rollout_failing", "Rollout failing", "warning"]);
     expect(s.detail).toContain("→ 404");
+  });
+
+  it("shows a deletion, and a stuck one as a warning", () => {
+    const going = deriveServiceStatus({ env: env({ state: "deleting", stateDetail: "being deleted" }) });
+    expect([going.kind, going.label, going.tone]).toEqual(["deleting", "Deleting", "progress"]);
+    const held = deriveServiceStatus({
+      env: env({ state: "deleting", stateDetail: "deletion blocked by finalizer example.com/hold for 7m0s" }),
+    });
+    expect([held.kind, held.label, held.tone]).toEqual(["deleting", "Deletion stuck", "warning"]);
+    expect(serviceBucketOf(held)).toBe("attention");
+    expect(serviceBucketOf(going)).toBe("in_flight");
   });
 
   it("names an image pull failure instead of a bare Stuck", () => {

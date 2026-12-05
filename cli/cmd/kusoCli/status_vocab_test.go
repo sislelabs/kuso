@@ -18,6 +18,7 @@ func TestServiceStatusLabelMatchesWebVocabulary(t *testing.T) {
 		"build_failed":    "Failing",
 		"stuck":           "Stuck",
 		"rollout_failing": "Rollout failing",
+		"deleting":        "Deleting",
 		"sleeping":        "Sleeping",
 		"stopped":         "Stopped",
 		"no_image":        "Not deployed",
