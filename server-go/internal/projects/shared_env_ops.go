@@ -344,8 +344,7 @@ func (s *Service) NamedEnvInheritanceWarnings(ctx context.Context, project, serv
 		return nil
 	}
 	var out []string
-	if keys, err := s.listSecretKeys(ctx, ns, kube.ServiceSecretName(project, short)); err == nil && len(keys) > 0 {
-		keys = slices.Sorted(slices.Values(keys))
+	if keys := s.managedSecretKeys(ctx, ns, project, short); len(keys) > 0 {
 		out = append(out, fmt.Sprintf("%s: %d secret(s) shared with production, same value (%s); give %s its own with `kuso secret set %s %s KEY - --env %s`",
 			env, len(keys), strings.Join(keys, ", "), env, project, short, env))
 	}

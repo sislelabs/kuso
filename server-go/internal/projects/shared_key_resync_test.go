@@ -65,12 +65,15 @@ func TestNamedEnvInheritanceWarnings(t *testing.T) {
 		}
 		return &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "kuso"}, Data: d}
 	}
-	s := fakeServiceWithSecrets(t, []runtime.Object{sec("alpha-shared", "STRIPE_KEY", "OTHER"), sec("alpha-web-secrets", "DB_PASS", "API_KEY")},
+	// r9h A9H-L7: a plain variable kept in the same Secret is no secret.
+	web := sec("alpha-web-secrets", "DB_PASS", "API_KEY", "KEEP")
+	web.Annotations = map[string]string{envValueKindsAnnotation: `{"KEEP":"` + plainValueMark("v") + `"}`}
+	s := fakeServiceWithSecrets(t, []runtime.Object{sec("alpha-shared", "STRIPE_KEY", "OTHER"), web},
 		seedProject("alpha", kube.KusoProjectSpec{}),
 		seedService("alpha", "web", kube.KusoServiceSpec{SharedEnvKeys: []string{"STRIPE_KEY"}}),
 	)
 	got := s.NamedEnvInheritanceWarnings(context.Background(), "alpha", "web", "qa")
-	if len(got) != 2 || !strings.Contains(got[0], "(API_KEY, DB_PASS)") || !strings.Contains(got[1], "(STRIPE_KEY)") {
+	if len(got) != 2 || !strings.Contains(got[0], "2 secret(s)") || !strings.Contains(got[0], "(API_KEY, DB_PASS)") || !strings.Contains(got[1], "(STRIPE_KEY)") {
 		t.Fatalf("warnings = %q", got)
 	}
 }
