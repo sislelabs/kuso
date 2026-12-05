@@ -15,6 +15,13 @@ describe("auditActionLabel", () => {
     expect(auditActionLabel("service.applyChanges")).toBe("Applied staged changes");
     expect(auditActionLabel("")).toBe("Event");
   });
+
+  it("names the typed route actions", () => {
+    expect(auditActionLabel("service.env.set")).toBe("Set a variable");
+    expect(auditActionLabel("service.shared_vars.set")).toBe("Changed a service's shared variables");
+    expect(auditActionLabel("need.undismiss")).toBe("Showed a dismissed item again");
+    expect(auditActionLabel("build.start")).toBe("Started a build");
+  });
 });
 
 describe("humanizeAuditMessage", () => {
