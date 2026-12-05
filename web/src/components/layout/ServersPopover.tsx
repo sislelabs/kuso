@@ -25,6 +25,7 @@ export function ServersPopover() {
   const ready = list.filter((n) => n.ready).length;
   const total = list.length;
   const pressured = list.filter((n) => nodePressures(n).length > 0).length;
+  const unwell = list.filter((n) => !n.ready || nodePressures(n).length > 0).length;
 
   // Group by region (or "default" when unset). Region comes from the
   // upstream topology label OR our kuso/region label, whichever is
@@ -71,6 +72,7 @@ export function ServersPopover() {
         <span className="tabular-nums">
           {nodes.data ? `${ready}/${total}` : "–"}
           <span className="hidden md:inline"> nodes</span>
+          {unwell > 0 && <span className="text-[var(--warning)]"> · {unwell} need{unwell === 1 ? "s" : ""} a look</span>}
         </span>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-80 p-0">
