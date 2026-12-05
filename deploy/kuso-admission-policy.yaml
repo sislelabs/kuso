@@ -198,8 +198,8 @@ spec:
 # that namespace are privileged by design. This is the part of PodSecurity
 # `baseline` that gives a container the node, applied to the pods that carry
 # a project label. kuso renders none of it for an app, addon, cron, run or
-# build, and no kuso setting asks for it. Only pod creation is checked, so
-# running pods are untouched; capabilities stay audit-only below because an
+# build, and no kuso setting asks for it. Only pod creation and adding a
+# debug container are checked, so running pods are untouched; capabilities stay audit-only below because an
 # old service may still hold one from before the allowlist.
 #
 # Not applied to project namespaces: they enforce `baseline` themselves,
@@ -219,6 +219,11 @@ spec:
         apiVersions: [v1]
         operations: [CREATE]
         resources: [pods]
+      # A debug container added to a running pod (kubectl debug).
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [UPDATE]
+        resources: [pods/ephemeralcontainers]
   matchConditions:
     - name: tenant-pod
       expression: >-
@@ -227,7 +232,8 @@ spec:
     - name: containers
       expression: >-
         dyn(object.spec.containers) +
-        (has(object.spec.initContainers) ? dyn(object.spec.initContainers) : dyn([]))
+        (has(object.spec.initContainers) ? dyn(object.spec.initContainers) : dyn([])) +
+        (has(object.spec.ephemeralContainers) ? dyn(object.spec.ephemeralContainers) : dyn([]))
   validations:
     - expression: >-
         !(has(object.spec.hostNetwork) && object.spec.hostNetwork) &&
