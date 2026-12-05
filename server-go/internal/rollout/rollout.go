@@ -320,6 +320,28 @@ func CompletedAt(dep *appsv1.Deployment) time.Time {
 	return time.Time{}
 }
 
+// LivenessKill reads a kubelet "Killing" event: "liveness" for
+// "Container app failed liveness probe, will be restarted", "" for any
+// other stop (a rollout, a scale-down). An app that exits non-zero on
+// SIGTERM looks like a crash in its container status; this event is the
+// only place the kubelet says the health check stopped it.
+func LivenessKill(message string) string {
+	if strings.Contains(strings.ToLower(message), "failed liveness probe") {
+		return "liveness"
+	}
+	return ""
+}
+
+// LivenessCause is why a container its liveness check keeps stopping
+// dies. subject is "the new version" or "it"; hcPath "" means the TCP
+// port check.
+func LivenessCause(subject, hcPath string) string {
+	if hcPath != "" {
+		return fmt.Sprintf("%s fails its health check (GET %s), which restarts it; check the health check path and port", subject, hcPath)
+	}
+	return subject + " stops answering on its port, so the port check restarts it"
+}
+
 // ProbeOutcome pulls the HTTP result out of a kubelet probe event
 // ("Readiness probe failed: HTTP probe failed with statuscode: 404",
 // "… connect: connection refused", "… context deadline exceeded").

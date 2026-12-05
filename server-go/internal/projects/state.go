@@ -271,7 +271,7 @@ func rollingOutDetail(f rollout.Facts) string {
 // waiting reason is momentarily absent). Terminating pods and
 // completed Job pods (release hooks share the instance label) are
 // skipped. Pure function — table-tested alongside deriveEnvState.
-func crashLoopSignal(pods []*corev1.Pod) (bool, string) {
+func crashLoopSignal(pods []*corev1.Pod) (bool, string, string) {
 	const (
 		stormRestarts = 3
 		stormWindow   = 10 * time.Minute
@@ -286,19 +286,19 @@ func crashLoopSignal(pods []*corev1.Pod) (bool, string) {
 			// the pod list.
 			if w := cs.State.Waiting; w != nil && w.Reason == "CrashLoopBackOff" {
 				if t := cs.LastTerminationState.Terminated; t != nil {
-					return true, fmt.Sprintf("crashes on start, exit code %d (restarted %d times)", t.ExitCode, cs.RestartCount)
+					return true, fmt.Sprintf("crashes on start, exit code %d (restarted %d times)", t.ExitCode, cs.RestartCount), p.Name
 				}
-				return true, fmt.Sprintf("crashes on start (restarted %d times)", cs.RestartCount)
+				return true, fmt.Sprintf("crashes on start (restarted %d times)", cs.RestartCount), p.Name
 			}
 			if cs.Ready || cs.RestartCount < stormRestarts {
 				continue
 			}
 			if t := cs.LastTerminationState.Terminated; t != nil && time.Since(t.FinishedAt.Time) < stormWindow {
-				return true, fmt.Sprintf("keeps restarting, exit code %d (restarted %d times)", t.ExitCode, cs.RestartCount)
+				return true, fmt.Sprintf("keeps restarting, exit code %d (restarted %d times)", t.ExitCode, cs.RestartCount), p.Name
 			}
 		}
 	}
-	return false, ""
+	return false, "", ""
 }
 
 // buildsByService lists the project's live build CRs ONCE per describe
@@ -395,10 +395,11 @@ func (s *Service) populateRollupState(ctx context.Context, ns string, e *kube.Ku
 	if b := latestBuildFor(e, buildsBySvc[e.Spec.Service]); b != nil {
 		in.BuildPhase = builds.Phase(b)
 	}
+	crashPod := ""
 	if s.Kube != nil && s.Kube.Cache != nil {
 		dep, _ := s.Kube.Cache.GetDeployment(ns, e.Name)
 		if pods, ok := s.Kube.Cache.ListPodsByInstance(ns, e.Name); ok {
-			in.CrashLooping, in.CrashDetail = crashLoopSignal(pods)
+			in.CrashLooping, in.CrashDetail, crashPod = crashLoopSignal(pods)
 			in.Stuck = podreason.Worst(pods, time.Now())
 			in.Rollout = rollout.Analyze(pods, e.Spec.Healthcheck, rollout.DeadlineExceeded(dep), time.Now())
 			if w, pod := portWait(pods, time.Now()); w != nil {
@@ -423,8 +424,18 @@ func (s *Service) populateRollupState(ctx context.Context, ns string, e *kube.Ku
 			}
 		}
 	}
+	// An app that exits non-zero on SIGTERM reads as a crash; the kubelet's
+	// Killing event says its liveness check stopped it.
+	if livenessOn(&e.Spec) {
+		if in.Rollout.Failing && in.Rollout.Kind == rollout.KindCrash && s.livenessKilled(ctx, ns, in.Rollout.NewPod) {
+			in.Rollout.Kind, in.Rollout.Cause = rollout.KindHealthcheck, rollout.LivenessCause("the new version", hcPathOf(&e.Spec))
+		}
+		if in.CrashLooping && s.livenessKilled(ctx, ns, crashPod) {
+			in.CrashDetail = rollout.LivenessCause("it", hcPathOf(&e.Spec))
+		}
+	}
 	probe := ""
-	if in.Rollout.Failing && in.Rollout.Kind == rollout.KindHealthcheck && e.Spec.Healthcheck != nil {
+	if in.Rollout.Failing && in.Rollout.Kind == rollout.KindHealthcheck && hcPathOf(&e.Spec) != "" {
 		if probe = s.probeFailure(ctx, ns, in.Rollout.NewPod); probe != "" {
 			in.Rollout.Cause = fmt.Sprintf("the new version fails its health check (GET %s → %s)", e.Spec.Healthcheck.Path, probe)
 		}
