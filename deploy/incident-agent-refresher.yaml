@@ -87,7 +87,7 @@ spec:
                 secretName: kuso-incident-agent-cc
           containers:
             - name: refresh
-              image: ghcr.io/sislelabs/kuso-incident-agent:latest@sha256:7bdf4399cdec9b61a26255896408ed7ffd22f2e8465c664df952f02dab5deb41
+              image: ghcr.io/sislelabs/kuso-incident-agent:latest@sha256:73050a7de0cb72bd18d3e11961719a02f25c650204ad1868c9f9a55a57f6dc64
               env:
                 - { name: PHASE, value: "refresh" }
                 - { name: CC_SECRET_NAME, value: "kuso-incident-agent-cc" }

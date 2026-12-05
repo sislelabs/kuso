@@ -2,6 +2,11 @@
 
 Older release entries split out of the main CHANGELOG.md once it grew past 50 releases. Promoted out of the main file release-by-release.
 
+## [0.27.1] — 2026-09-28
+
+### Other
+- Watch pods in every namespace for crash alerts, skip Job pods ([f5b6744](https://github.com/sislelabs/kuso/commit/f5b6744d301c4e3aedad9d0375e63ad2d2977179))
+
 ## [0.27.0] — 2026-09-28
 
 ### Other
