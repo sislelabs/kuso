@@ -56,6 +56,42 @@ func TestEntrypointManualApplyList(t *testing.T) {
 	}
 }
 
+// An update named a policy to apply by hand; the next one, from the newer
+// version, has nothing new but must still name it until the admin deletes
+// the ConfigMap that records it.
+func TestEntrypointOwedManualApplyOutlivesTheUpdateThatNamedIt(t *testing.T) {
+	fn := entrypointFunc(t, "owed_manual_apply")
+	store := filepath.Join(t.TempDir(), "pending")
+	kubectl := `kubectl() {
+  case "$*" in
+    "get configmap"*) [ -f "$STORE" ] && cat "$STORE" || return 1 ;;
+    "create configmap"*) for a in "$@"; do case "$a" in --from-literal=pending=*) printf '%s' "${a#--from-literal=pending=}" > "$STORE";; esac; done ;;
+    "apply -f -") cat >/dev/null ;;
+  esac
+}`
+	run := func(list string) string {
+		return runBash(t, "set -euo pipefail\nNS=kuso STORE="+store+"\n"+kubectl+"\n"+fn+"\nowed_manual_apply '"+list+"'")
+	}
+	if got := run(""); got != "" {
+		t.Errorf("nothing owed: %q", got)
+	}
+	if got := run("ValidatingAdmissionPolicy/a (deploy/x.yaml)"); got != "ValidatingAdmissionPolicy/a (deploy/x.yaml)" {
+		t.Errorf("first update: %q", got)
+	}
+	if got := run(""); got != "ValidatingAdmissionPolicy/a (deploy/x.yaml)" {
+		t.Errorf("next update forgot it: %q", got)
+	}
+	if got := run("B/b (deploy/y.yaml), ValidatingAdmissionPolicy/a (deploy/x.yaml)"); got != "ValidatingAdmissionPolicy/a (deploy/x.yaml), B/b (deploy/y.yaml)" {
+		t.Errorf("merged: %q", got)
+	}
+	if err := os.Remove(store); err != nil {
+		t.Fatal(err)
+	}
+	if got := run(""); got != "" {
+		t.Errorf("after the admin deleted the ConfigMap: %q", got)
+	}
+}
+
 func TestEntrypointManifestsBehind(t *testing.T) {
 	fn := entrypointFunc(t, "manifests_behind")
 	run := func(report, tail string) string {

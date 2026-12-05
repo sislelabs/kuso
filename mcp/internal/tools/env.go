@@ -84,7 +84,9 @@ type envVarOut struct {
 	ValueFrom map[string]any `json:"valueFrom,omitempty"`
 	Source    string         `json:"source,omitempty"`
 	Addon     string         `json:"addon,omitempty"`
-	EnvOnly   bool           `json:"envOnly,omitempty"`
+	// Plain: a managed-secret row written as a plain value.
+	Plain   *bool `json:"plain,omitempty"`
+	EnvOnly bool  `json:"envOnly,omitempty"`
 }
 
 type getEnvResult struct {
@@ -150,6 +152,10 @@ func registerGetEnv(server *mcp.Server, client *kusoclient.Client) {
 				lines = append(lines, fmt.Sprintf("  %s  <from addon %s>", e.Name, e.Addon))
 			case e.Source == "env-secret" && e.Value == "":
 				lines = append(lines, fmt.Sprintf("  %s  <secret set on this env>", e.Name))
+			case e.Source == "managed-secret" && e.Plain != nil && *e.Plain:
+				lines = append(lines, fmt.Sprintf("  %s=%s  (plain)", e.Name, clip(e.Value, 500)))
+			case e.Source == "managed-secret" && e.Value == "":
+				lines = append(lines, fmt.Sprintf("  %s  <secret, masked>", e.Name))
 			case e.Source != "":
 				lines = append(lines, fmt.Sprintf("  %s=%s  (%s)", e.Name, clip(e.Value, 500), e.Source))
 			default:

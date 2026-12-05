@@ -114,7 +114,7 @@ All tools are project-shaped (intent-grouped, not REST-mirrored). Registered tod
 | `plan`              | diff a kuso.yaml against live state (read-only) |
 | `apply`             | reconcile kuso.yaml (mutating; `confirm: true` when the YAML sets `prune: true` or the plan has a destructive field change such as a dropped volume or domain — other creates/updates apply without it, so `plan` first) |
 | `list_builds`       | recent builds for a service, newest first (read-only) |
-| `wait`              | block until a change serves, or a build or run ends; FAILED carries the reason (read-only) |
+| `wait`              | block until a change serves, or a build, run or backup job ends; FAILED carries the reason (read-only) |
 | `undo`              | put back what the newest settings or variable change replaced (mutating; `confirm: true`; without it, names the change) |
 | `requests`          | the ingress request log (read-only) |
 | `manage_volume`     | add, grow or remove a service's disk (mutating; `confirm: true`; remove also needs `confirmName`) |

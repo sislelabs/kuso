@@ -23,7 +23,7 @@
 # package and wants a real Node runtime — alpine/musl is unsupported by
 # some of its native deps. Debian-slim also gives us apt for kubectl/gh/git.
 
-FROM node:24-bookworm-slim
+FROM node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f
 
 # Which kuso CLI release artifact to bake in. The CLI is published on the
 # GitHub release as kuso-linux-<arch> (see hack/release.sh). Override at

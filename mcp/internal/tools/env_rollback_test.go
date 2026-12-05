@@ -331,3 +331,18 @@ func TestGetEnv_EnvGroupCopy(t *testing.T) {
 		t.Fatalf("got:\n%s", text)
 	}
 }
+
+// A masked secret must not read as empty, and a value set as plain says
+// plain, as kuso env list does.
+func TestGetEnv_MaskedSecretAndPlain(t *testing.T) {
+	sess, _ := newRecordingSession(t, func(r *http.Request) (int, string) {
+		return http.StatusOK, `{"masked":true,"envVars":[{"name":"JWT_SECRET","source":"managed-secret"},{"name":"LOG_LEVEL","value":"debug","source":"managed-secret","plain":true}]}`
+	})
+	text, isErr, err := callText(t, sess, "get_env", map[string]any{"project": "shop", "service": "web"})
+	if err != nil || isErr {
+		t.Fatalf("get_env failed: err=%v text=%s", err, text)
+	}
+	if !strings.Contains(text, "JWT_SECRET  <secret, masked>") || !strings.Contains(text, "LOG_LEVEL=debug  (plain)") {
+		t.Fatalf("got:\n%s", text)
+	}
+}

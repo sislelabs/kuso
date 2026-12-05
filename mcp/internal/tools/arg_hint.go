@@ -42,7 +42,14 @@ func argHints() mcp.Middleware {
 	}
 }
 
+// runEnvName is run's env sent as a string: an environment name, which
+// every other tool takes as env but run takes as environment.
+var runEnvName = regexp.MustCompile(`validating /properties/env: type: (.*) has type "string"`)
+
 func argHint(tool, text string) string {
+	if m := runEnvName.FindStringSubmatch(text); m != nil && tool == "run" {
+		return fmt.Sprintf(" In run, env is extra variables ([{name, value}]); name the environment with environment=%q.", m[1])
+	}
 	m := unexpectedArgs.FindStringSubmatch(text)
 	v, known := toolArgs.Load(tool)
 	if m == nil || !known {

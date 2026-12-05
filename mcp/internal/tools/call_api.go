@@ -240,7 +240,11 @@ func registerCallAPI(server *mcp.Server, client *kusoclient.Client) {
 		if err != nil {
 			return nil, struct{}{}, err
 		}
-		return apiAnswer(method, full, status, resp), struct{}{}, nil
+		res := apiAnswer(method, full, status, resp)
+		if hint := client.Reauth(); status == http.StatusUnauthorized && hint != "" {
+			res.Content = append(res.Content, &mcp.TextContent{Text: hint})
+		}
+		return res, struct{}{}, nil
 	})
 }
 
@@ -261,7 +265,7 @@ func describeCall(ctx context.Context, client *kusoclient.Client, method, path, 
 		return err
 	}
 	if status >= 300 {
-		return &kusoclient.APIError{Status: status, Path: path, Body: string(resp)}
+		return client.APIError(status, path, resp)
 	}
 	return errors.New(what + ". The server's preview (nothing was changed):\n" + clip(string(resp), maxBodyBytes))
 }
