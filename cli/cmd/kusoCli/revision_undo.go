@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -293,6 +294,43 @@ func planCopyUndo(svcRevs, envRevs []revisionRow, env string) (*undoPlan, error)
 	return nil, fmt.Errorf("no change on %s to undo", env)
 }
 
+// valueLines is what a dry run shows the plan would put back, one
+// "  field: now → back" line per field. Fields that can carry variable
+// values or file contents are named only.
+func (p *undoPlan) valueLines() []string {
+	now := p.change.snapshot().Patch
+	var back map[string]json.RawMessage
+	switch {
+	case p.exact:
+		_ = json.Unmarshal(p.change.snapshot().Before, &back)
+	case p.target != nil:
+		back = p.target.snapshot().Patch
+	default:
+		return nil
+	}
+	var out []string
+	for _, k := range slices.Sorted(maps.Keys(now)) {
+		if revisionValueHidden(k) {
+			out = append(out, "  "+k+": changed back (values not shown)")
+			continue
+		}
+		out = append(out, "  "+printableText(k+": "+revisionValueText(now[k])+" → "+revisionValueText(back[k])))
+	}
+	return out
+}
+
+func revisionValueHidden(field string) bool {
+	f := strings.ToLower(field)
+	return strings.Contains(f, "env") || strings.Contains(f, "secret") || strings.Contains(f, "file") || strings.Contains(f, "buildarg")
+}
+
+func revisionValueText(v json.RawMessage) string {
+	if len(v) == 0 {
+		return "(unset)"
+	}
+	return truncate(string(v), 80)
+}
+
 // describe reads after "undo" / "undid": "the healthcheck change from 2m
 // ago by re-applying revision <id> (17h ago)".
 func (p *undoPlan) describe() string {
@@ -387,6 +425,9 @@ on any other environment, its newest variable change.
 		plan.reapplies = revertedChange(plan.change, revs)
 		if revisionUndoDryRun {
 			fmt.Printf("would undo %s\n", plan.describe())
+			for _, l := range plan.valueLines() {
+				fmt.Println(l)
+			}
 		}
 		if plan.undoVars && (revisionUndoDryRun || !revisionUndoYes) {
 			// Before the prompt too: removing a key this change added (a
