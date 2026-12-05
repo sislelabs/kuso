@@ -98,7 +98,7 @@ export function CronNode({ id, data }: { id: string; data: CronNodeData }) {
       data-node-context
       data-canvas-node={id}
       tabIndex={data.__tabIndex ?? -1}
-      role="group"
+      role="button"
       aria-roledescription="cron job"
       aria-label={`${displayName}, ${status.label}, ${suspended ? "paused" : describeSchedule(schedule)}`}
       onContextMenu={data.__onContext}

@@ -108,7 +108,7 @@ export function ServiceNode({ id, data }: { id: string; data: ServiceNodeData })
       data-canvas-node={id}
       data-focus-key={`service:${shortName}`}
       tabIndex={data.__tabIndex ?? -1}
-      role="group"
+      role="button"
       aria-roledescription="service"
       aria-label={[displayName, status.label, cause ?? "", data.errors?.occurrences ? `${plural(data.errors.occurrences, "error")} in 24h` : ""]
         .filter(Boolean)
