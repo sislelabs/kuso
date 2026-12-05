@@ -61,6 +61,28 @@ describe("staged sync", () => {
     expect(calls).toEqual([{ path: "/api/projects/shop/staged/web", method: "DELETE", body: undefined }]);
   });
 
+  it("drops my edit once another session deployed or discarded it", async () => {
+    const data = { env: { set: [{ name: "A", value: "1", before: null, sensitive: false }], unset: [] } };
+    takeRemote("shop", [{ service: "web", userId: "u", username: "ana", mine: true, data, updatedAt: "" }]);
+    expect(getStagedState().shop?.web).toBeDefined();
+    takeRemote("shop", [], Date.now() + 1);
+    expect(getStagedState().shop).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("keeps an edit the server list predates", async () => {
+    const set = (v: string) => [{ name: "A", value: v, before: null, sensitive: false }];
+    stageEnv("shop", "web", { set: set("1"), unset: [] });
+    const before = Date.now() - 1;
+    // Not yet written: a list without it says nothing.
+    takeRemote("shop", [], before);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(calls.map((c) => c.method)).toEqual(["PUT"]);
+    takeRemote("shop", [], before);
+    expect(getStagedState().shop?.web).toBeDefined();
+  });
+
   it("leaves teammates' edits to them", async () => {
     const data = { env: { set: [{ name: "A", value: "1", before: null, sensitive: false }], unset: [] } };
     takeRemote("shop", [{ service: "web", userId: "u2", username: "bo", mine: false, data, updatedAt: "" }]);
