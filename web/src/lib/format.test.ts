@@ -13,6 +13,8 @@ describe("relativeTime", () => {
   it("renders the future as 'in …', never a negative 'ago'", () => {
     expect(relativeTime(at(7 * 86400), now)).toBe("in 7d");
     expect(relativeTime(at(90 * 60), now)).toBe("in 1h");
+    expect(relativeTime(at(48 * 3600 - 60), now)).toBe("in 47h");
+    expect(relativeTime(at(-(48 * 3600 - 60)), now)).toBe("1d ago");
   });
 
   it("treats small clock skew as just now", () => {
