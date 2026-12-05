@@ -18,7 +18,14 @@ export {
 export type { ImageRelease } from "./imageReleases";
 export { holdsEarlierValue, isCurrentValue, isVarChange, mergeVarSets, revertedChange, settingMoves } from "./previous";
 export type { SettingMove } from "./previous";
-export { applyServingRevert, changeSubject, describeServingChange, servingChangeLabel, useServingRevert } from "./servingRevert";
+export {
+  applyServingRevert,
+  changeSubject,
+  describeServingChange,
+  servingChangeLabel,
+  useServingRevert,
+  withoutRegistry,
+} from "./servingRevert";
 export type { ServingChange, ServingRevert } from "./servingRevert";
 export { configRolloutOutcome } from "./outcome";
 export type { RolloutOutcome } from "./outcome";

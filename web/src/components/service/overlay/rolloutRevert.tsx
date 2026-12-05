@@ -15,6 +15,7 @@ import {
   servingChangeLabel,
   useReverting,
   useServingRevert,
+  withoutRegistry,
 } from "@/features/revisions";
 import type { KusoEnvironment } from "@/types/projects";
 
@@ -75,7 +76,7 @@ export function useRolloutRevert(project: string, service: string, env: KusoEnvi
               {plan.servingImage ? (
                 <>
                   {" "}
-                  (<span className="font-mono">{plan.servingImage}</span>)
+                  (<span className="break-all font-mono">{withoutRegistry(plan.servingImage)}</span>)
                 </>
               ) : null}
               :
