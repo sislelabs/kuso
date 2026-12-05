@@ -305,3 +305,47 @@ func TestSessionUndoIsTheCallersOwn(t *testing.T) {
 		t.Fatalf("admin's plan for everyone: %q", got)
 	}
 }
+
+// r9h A9H-1: a service-wide secret write is a variable revision the undo
+// takes back, so the plan names what happens to each key instead of
+// listing the secret as left as it is; an environment's own secret keeps
+// no earlier value and still is.
+func TestSessionUndoPlansSecretsPerKey(t *testing.T) {
+	d := openTestDB(t)
+	ctx := context.Background()
+	project := "sec" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	session := "claude-code:" + project
+	agentCtx := actor.With(ctx, actor.Info{Kind: actor.KindAgent, Agent: "claude-code", Session: session})
+	if err := d.InsertRevision(agentCtx, db.Revision{ID: project + "gen", Project: project, Kind: "service", Name: "web", Actor: "admin",
+		Summary: "secret generate JWT_SECRET", Snapshot: []byte(`{"op":"service.envSecret","informational":true,"keys":["JWT_SECRET"],"undo":"u1"}`),
+		CreatedAt: time.Now().Add(-time.Minute).UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	au := &audit.Service{DB: d, Enabled: true}
+	au.Log(agentCtx, audit.Entry{User: "a", Action: "secret.generate", Pipeline: project, App: "web", Message: `generated key="JWT_SECRET" env="" format=hex length=32 fp`})
+	au.Log(agentCtx, audit.Entry{User: "a", Action: "secret.set", Pipeline: project, App: "web", Message: `set key="TOKEN" env="staging" (value redacted)`})
+	claims := &auth.Claims{UserID: "a", Username: "admin", Permissions: []string{string(auth.PermSettingsAdmin)}}
+	withClaims := func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			next.ServeHTTP(w, r.WithContext(auth.WithClaimsForTest(r.Context(), claims)))
+		})
+	}
+	rec := &undoRecorder{}
+	sh := &SessionsHandler{Audit: au, DB: d, Logger: slog.New(slog.DiscardHandler), API: http.NotFoundHandler(), Vars: rec}
+	r := chi.NewRouter()
+	r.Use(withClaims)
+	sh.Mount(r)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/sessions/"+session, nil))
+	var v sessionView
+	if err := json.Unmarshal(w.Body.Bytes(), &v); err != nil || v.Undo == nil {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	rep := *v.Undo
+	if len(rep.Steps) != 1 || rep.Steps[0].Status != "planned" || len(rep.Steps[0].Changes) != 1 || rep.Steps[0].Changes[0].Action != "remove" {
+		t.Fatalf("steps: %+v", rep.Steps)
+	}
+	if len(rep.NotUndone) != 1 || !strings.Contains(rep.NotUndone[0].Message, `env="staging"`) {
+		t.Fatalf("left as they are: %+v", rep.NotUndone)
+	}
+}

@@ -291,22 +291,25 @@ alone ('kuso env set --env', 'kuso secret set --env'); only it rolls.
 		plan.reapplies = revertedChange(plan.change, revs)
 		if revisionUndoDryRun {
 			fmt.Printf("would undo %s\n", plan.describe())
-			if !plan.undoVars {
-				return nil
-			}
+		}
+		if plan.undoVars && (revisionUndoDryRun || !revisionUndoYes) {
+			// Before the prompt too: removing a key this change added (a
+			// generated secret) is what a bare "undo?" hides.
 			resp, err := api.PlanUndoRevision(project, plan.change.ID)
 			if err := checkRespErr(resp, err); err != nil {
 				return fmt.Errorf("plan undo: %w", err)
 			}
 			var planned struct {
-				Changes []struct{ Name, Action string } `json:"changes"`
+				Changes []varUndoChange `json:"changes"`
 			}
 			if err := json.Unmarshal(resp.Body(), &planned); err != nil {
 				return fmt.Errorf("decode: %w", err)
 			}
 			for _, c := range planned.Changes {
-				fmt.Printf("  %s %s\n", c.Action, c.Name)
+				fmt.Println("  " + printableText(describeVarUndo(c, "by this change or a later one")))
 			}
+		}
+		if revisionUndoDryRun {
 			return nil
 		}
 		rolls := "Every environment rolls."

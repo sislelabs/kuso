@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -36,6 +37,14 @@ type SessionsHandler struct {
 	// Kube names env steps as `kuso status` does. Optional.
 	Kube      *kube.Client
 	Namespace string
+	// Vars names what each variable step would do to each key. Optional.
+	Vars VarUndoPlanner
+}
+
+// VarUndoPlanner works out a variable undo without applying it.
+type VarUndoPlanner interface {
+	PlanVarUndo(ctx context.Context, project, service, env string, revs []projects.VarRevision) (*projects.VarUndo, error)
+	VarUndoChanges(ctx context.Context, u *projects.VarUndo) ([]projects.VarUndoChange, error)
 }
 
 // Mount registers the routes onto the bearer-protected router.
@@ -186,6 +195,12 @@ type undoStep struct {
 	Covers int    `json:"covers"`
 	Status string `json:"status"` // planned, undone, refused, failed, skipped
 	Reason string `json:"reason,omitempty"`
+	// Changes is what a variable step does to each key, worked out before
+	// it runs: "remove" for one the session added (a generated secret
+	// too), "change" for one put back to its earlier value, "add" for one
+	// the session removed.
+	Changes []projects.VarUndoChange `json:"changes,omitempty"`
+	vars    bool
 }
 
 // undoSkip is a change undo can't take back, and why.
@@ -205,18 +220,6 @@ const othersChanged = "this session also holds changes made without this token, 
 
 func (h *SessionsHandler) run(ctx context.Context, r *http.Request, session string, rows []audit.Entry, others, dryRun bool) *undoReport {
 	rep := &undoReport{Session: session, DryRun: dryRun, Steps: []undoStep{}, NotUndone: []undoSkip{}}
-	for _, e := range rows {
-		why := createdHint(e)
-		if why == "" {
-			why = binnedHint(e)
-		}
-		if why == "" {
-			why = notUndoable(e.Action)
-		}
-		if why != "" {
-			rep.NotUndone = append(rep.NotUndone, undoSkip{At: e.Timestamp, Action: e.Action, Project: e.Pipeline, Service: e.App, Message: e.Message, Reason: why})
-		}
-	}
 	revs, err := h.DB.ListSessionRevisions(ctx, session)
 	if err != nil {
 		h.Logger.Error("session revisions", "err", err)
@@ -227,11 +230,26 @@ func (h *SessionsHandler) run(ctx context.Context, r *http.Request, session stri
 		me := auth.ActorName(ctx)
 		revs = slices.DeleteFunc(revs, func(rv db.Revision) bool { return rv.Actor != me && rv.Actor != auditUser(ctx) })
 	}
-	if others && len(revs) > 0 {
+	dropped := others && len(revs) > 0
+	if dropped {
 		revs = nil
-		rep.NotUndone = append(rep.NotUndone, undoSkip{At: time.Now().UTC(), Action: "session", Message: "configuration changes", Reason: othersChanged})
 	}
 	steps := planUndo(revs)
+	for _, e := range rows {
+		why := createdHint(e)
+		if why == "" {
+			why = binnedHint(e)
+		}
+		if why == "" && !secretWriteInSteps(e, steps) {
+			why = notUndoable(e.Action)
+		}
+		if why != "" {
+			rep.NotUndone = append(rep.NotUndone, undoSkip{At: e.Timestamp, Action: e.Action, Project: e.Pipeline, Service: e.App, Message: e.Message, Reason: why})
+		}
+	}
+	if dropped {
+		rep.NotUndone = append(rep.NotUndone, undoSkip{At: time.Now().UTC(), Action: "session", Message: "configuration changes", Reason: othersChanged})
+	}
 	h.nameEnvSteps(ctx, steps)
 	// Checked for every step before any runs: each undo is itself a new
 	// revision, which would otherwise read as someone else's later change.
@@ -240,6 +258,9 @@ func (h *SessionsHandler) run(ctx context.Context, r *http.Request, session stri
 			if later := h.laterByOthers(ctx, session, steps[i]); later != "" {
 				steps[i].Status, steps[i].Reason = "refused", later
 			}
+		}
+		if steps[i].Status == "planned" && steps[i].vars {
+			steps[i].Changes = h.varChanges(ctx, steps[i])
 		}
 	}
 	for _, st := range steps {
@@ -330,7 +351,7 @@ func planUndo(revs []db.Revision) []undoStep {
 			if emitted[k] {
 				continue
 			}
-			emitted[k] = true
+			emitted[k], st.vars = true, true
 			first := revs[oldestVar[k]]
 			st.Revision, st.Summary, st.At, st.Covers = first.ID, first.Summary, first.CreatedAt, varCount[k]
 			if st.Covers > 1 {
@@ -348,6 +369,60 @@ func planUndo(revs []db.Revision) []undoStep {
 	}
 	return out
 }
+
+// varChanges is what undoing a variable step does to each key, nil when it
+// can't be worked out (the step itself then says why when it runs).
+func (h *SessionsHandler) varChanges(ctx context.Context, st undoStep) []projects.VarUndoChange {
+	if h.Vars == nil {
+		return nil
+	}
+	rev, err := h.DB.GetRevision(ctx, st.Revision)
+	if err != nil {
+		return nil
+	}
+	service, env, ok := varTarget(rev)
+	if !ok {
+		return nil
+	}
+	run, err := varRunOf(ctx, h.DB, rev, true)
+	if err != nil {
+		return nil
+	}
+	plan, err := h.Vars.PlanVarUndo(ctx, rev.Project, service, env, run)
+	if err != nil {
+		return nil
+	}
+	changes, err := h.Vars.VarUndoChanges(ctx, plan)
+	if err != nil {
+		h.Logger.Warn("plan session variable undo", "revision", st.Revision, "err", err)
+		return nil
+	}
+	return changes
+}
+
+// secretWriteInSteps: e is a service-wide secret write (secret set,
+// generate, unset) whose variable change one of steps takes back. Those
+// are recorded as variable revisions, so the undo removes a secret the
+// session added and restores one it changed; an environment's own secret
+// and a project-shared one keep no earlier value and stay as they are.
+func secretWriteInSteps(e audit.Entry, steps []undoStep) bool {
+	if !strings.HasPrefix(strings.ToLower(e.Action), "secret.") {
+		return false
+	}
+	m := secretAuditEnvRE.FindStringSubmatch(e.Message)
+	if m == nil {
+		return false
+	}
+	if env, err := strconv.Unquote(m[1]); err != nil || env != "" {
+		return false
+	}
+	return slices.ContainsFunc(steps, func(st undoStep) bool {
+		return st.vars && st.Kind == "service" && st.Project == e.Pipeline && (st.Name == e.App || st.Project+"-"+st.Name == e.App)
+	})
+}
+
+// secretAuditEnvRE reads the env=%q of a secret write's audit message.
+var secretAuditEnvRE = regexp.MustCompile(` env=("(?:[^"\\]|\\.)*")`)
 
 // laterByOthers names a change to the same resource made after the step by
 // someone outside the session, "" when there is none: undoing over it
@@ -491,7 +566,7 @@ func notUndoable(action string) string {
 	case strings.HasPrefix(a, "build.") || a == "deploy":
 		return "a build or deploy: roll back with 'kuso build rollback <project> <service> --previous'"
 	case strings.HasPrefix(a, "secret.") || strings.HasPrefix(a, "sharedsecret."):
-		return "a secret: earlier values aren't kept, set it again"
+		return "a secret this undo doesn't take back (kuso keeps no earlier value of an environment's own or a project-shared secret): set it again if you need it back"
 	case strings.HasPrefix(a, "token.") || strings.Contains(a, "password_rotate"):
 		return "a credential change: issue or revoke it by hand"
 	case strings.HasPrefix(a, "environment.overrides"):
