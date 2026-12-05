@@ -401,6 +401,22 @@ func (s *Service) secretValues(ctx context.Context, p *prepared) (map[string]str
 			out[fmt.Sprintf("%s (secret %s)", v.Name, name)] = string(sec.Data[key])
 		}
 	}
+	for _, f := range p.plan.Env.Spec.Files {
+		if f.Content != "" {
+			out["file "+f.Path] = f.Content
+			continue
+		}
+		if f.Secret == "" || copies[f.Secret] {
+			continue
+		}
+		sec, err := get(f.Secret)
+		if err != nil {
+			return nil, err
+		}
+		if sec != nil {
+			out[fmt.Sprintf("file %s (secret %s)", f.Path, f.Secret)] = string(sec.Data[f.SecretKey])
+		}
+	}
 	return out, nil
 }
 
