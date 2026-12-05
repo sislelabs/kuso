@@ -85,9 +85,13 @@ func addTool[In, Out any](server *mcp.Server, o toolOpts, t *mcp.Tool, h mcp.Too
 		}))
 	}
 	mcp.AddTool(server, t, func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
+		ctx, db := kusoclient.WithDBState(ctx)
 		res, out, err := h(ctx, req, in)
 		if err != nil {
 			return toolError(err), nil, nil
+		}
+		if db.Unavailable() {
+			res.Content = append([]mcp.Content{&mcp.TextContent{Text: kusoclient.DBUnavailableNote}}, res.Content...)
 		}
 		for _, c := range res.Content {
 			if tc, ok := c.(*mcp.TextContent); ok {

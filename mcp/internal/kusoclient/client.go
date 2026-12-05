@@ -62,6 +62,9 @@ func (c *Client) sendVia(hc *http.Client, req *http.Request) (*http.Response, er
 	sent := c.bearer()
 	req.Header.Set("Authorization", "Bearer "+sent)
 	resp, err := hc.Do(req)
+	if err == nil {
+		noteDBState(req.Context(), resp.Header)
+	}
 	if err != nil || resp.StatusCode != http.StatusUnauthorized || c.cfg.Refresh == nil {
 		return resp, err
 	}
@@ -79,7 +82,11 @@ func (c *Client) sendVia(hc *http.Client, req *http.Request) (*http.Response, er
 	// net/http resends the body through req.GetBody.
 	retry := req.Clone(req.Context())
 	retry.Header.Set("Authorization", "Bearer "+next)
-	return hc.Do(retry)
+	resp, err = hc.Do(retry)
+	if err == nil {
+		noteDBState(req.Context(), resp.Header)
+	}
+	return resp, err
 }
 
 // sessionHeader names the agent session a request belongs to.
