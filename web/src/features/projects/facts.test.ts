@@ -9,6 +9,7 @@ import {
   serviceIssues,
   projectHealthLine,
   PROMOTED_AT_ANNOTATION,
+  cronsForEnv,
 } from "./facts";
 
 const project: KusoProject = { metadata: { name: "shop" }, spec: {} } as KusoProject;
@@ -359,5 +360,28 @@ describe("lastDeployedAt never jumps back", () => {
     expect(
       lastDeployedAt(at({ state: "rollout_failing", rollout: { failing: true, previousServing: true, since: "2026-11-30T10:00:40Z", previousSince: "2026-11-30T09:40:00Z" } })),
     ).toBe("2026-11-30T10:00:11Z");
+  });
+});
+
+describe("cronsForEnv", () => {
+  const svc = (name: string, env?: string) =>
+    ({ metadata: { name, labels: env ? { "kuso.sislelabs.com/env": env } : {} }, spec: {} }) as unknown as KusoService;
+  const cron = (name: string, service: string, env?: string) => ({
+    metadata: { name, labels: env ? { "kuso.sislelabs.com/env": env } : undefined },
+    spec: { service },
+  });
+  const crons = [cron("p-web-tick", "p-web"), cron("p-web-staging-tick", "p-web-staging", "staging")];
+
+  // The staging copy's cron showed on the production canvas, and stayed
+  // there as "Paused" while staging sat in the recycle bin (its service
+  // gone from the list, the cron's own label still set).
+  it("keeps another group's crons off production", () => {
+    const services = [svc("p-web"), svc("p-web-staging", "staging")];
+    expect(cronsForEnv(crons, services, "production", "p").map((c) => c.metadata.name)).toEqual(["p-web-tick"]);
+    expect(cronsForEnv(crons, [svc("p-web")], "production", "p").map((c) => c.metadata.name)).toEqual(["p-web-tick"]);
+  });
+  it("lists the group's own crons on that group", () => {
+    const services = [svc("p-web"), svc("p-web-staging", "staging")];
+    expect(cronsForEnv(crons, services, "staging", "p").map((c) => c.metadata.name)).toEqual(["p-web-staging-tick"]);
   });
 });
