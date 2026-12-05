@@ -15,6 +15,21 @@ describe("getServiceEnvOverrides", () => {
     await getServiceEnvOverrides("shop", "api", "staging");
     expect(apiMock).toHaveBeenCalledWith("/api/projects/shop/services/api/env?env=staging&reveal=true");
   });
+
+  // An env group's copy returns its whole list with only the overrides
+  // marked envOnly; the rest are the copy's own vars, not overrides.
+  it("keeps only the environment's own entries for an env group copy", async () => {
+    apiMock.mockResolvedValue({
+      envService: "api-staging",
+      envVars: [
+        { name: "DATABASE_URL", value: "", source: "addon-secret" },
+        { name: "GREETING", value: "", source: "managed-secret" },
+        { name: "FEATURE_X", value: "on", envOnly: true },
+      ],
+    });
+    const out = await getServiceEnvOverrides("shop", "api-staging", "staging");
+    expect(out.envVars.map((v) => v.name)).toEqual(["FEATURE_X"]);
+  });
 });
 
 describe("wakeService", () => {

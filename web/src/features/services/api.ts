@@ -48,9 +48,12 @@ export async function getServiceEnvOverrides(
   service: string,
   env: string,
 ): Promise<{ envVars: KusoEnvVar[]; masked?: boolean }> {
-  return api(
+  const res = await api<{ envVars?: KusoEnvVar[] | null; masked?: boolean }>(
     `/api/projects/${encodeURIComponent(project)}/services/${encodeURIComponent(service)}/env?env=${encodeURIComponent(env)}&reveal=true`,
   );
+  // For an env group's copy the server returns the copy's whole list (what
+  // `kuso env list --env` shows); only the envOnly entries are overrides.
+  return { masked: res.masked, envVars: (res.envVars ?? []).filter((v) => v.envOnly) };
 }
 
 export async function setServiceEnv(
