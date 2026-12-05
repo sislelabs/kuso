@@ -1522,7 +1522,7 @@ export function EnvVarsEditor({
               size="sm"
               variant="outline"
               onClick={() => setEnvOnlyDraft({ name: "", value: "", existing: false })}
-              title={requestingHere ? "Only a ${{ reference }} can be requested. A value needs a project admin." : undefined}
+              title={requestingHere ? "Asks a project admin to set it. Secret values need an admin to set them directly." : undefined}
             >
               <Plus className="h-3.5 w-3.5" /> {requestingHere ? `Request for ${envScope}` : `Set in ${envScope}`}
             </Button>
