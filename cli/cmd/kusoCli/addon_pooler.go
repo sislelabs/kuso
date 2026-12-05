@@ -92,7 +92,7 @@ var addonPoolerEnableCmd = &cobra.Command{
 	Short: "Turn the pooler on (optionally setting its options)",
 	Example: `  kuso project addon pooler enable shop shop-db
   kuso project addon pooler enable shop shop-db --pool-size 10
-  kuso project addon pooler enable tickero psdb --external-backend=on --host host.psdb.cloud --port 5432 --pool-size 6`,
+  kuso project addon pooler enable shop psdb --external-backend=on --host host.psdb.cloud --port 5432 --pool-size 6`,
 	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
@@ -110,7 +110,7 @@ var addonPoolerSetCmd = &cobra.Command{
 	Use:   "set <project> <addon>",
 	Short: "Change pooler options without turning it on or off",
 	Example: `  kuso project addon pooler set shop shop-db --pool-size 20
-  kuso project addon pooler set tickero psdb --host new-host.psdb.cloud`,
+  kuso project addon pooler set shop psdb --host new-host.psdb.cloud`,
 	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {

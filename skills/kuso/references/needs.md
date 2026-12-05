@@ -7,7 +7,7 @@ says what is wrong, why, what happens if nobody acts, and how to fix it.
 
 ```bash
 kuso needs                       # everything you can see
-kuso needs --project shop -o json
+kuso needs shop -o json
 kuso needs dismiss <id>          # hide it until the problem starts over
 kuso needs dismiss <id> --for 1d # snooze it (1h, 1d, 7d, at most 90d)
 kuso needs restore <id>          # show it again

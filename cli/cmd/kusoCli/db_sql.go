@@ -16,8 +16,10 @@ package kusoCli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"strconv"
 	"strings"
@@ -42,15 +44,15 @@ var dbTablesCmd = &cobra.Command{
 	Long: `List the base tables in an addon's database (pg_catalog and
 information_schema are filtered out). Requires the project admin role.`,
 	Args: cobra.ExactArgs(2),
-	Example: `  kuso db tables scubatony scubatony-db
-  kuso db tables scubatony scubatony-db -o json | jq -r '.[].name'`,
+	Example: `  kuso db tables shop db
+  kuso db tables shop db -o json | jq -r '.[].name'`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
 		resp, err := api.SQLTables(args[0], args[1], sqlDatabase)
 		if err := checkRespErr(resp, err); err != nil {
-			return fmt.Errorf("list tables: %w", err)
+			return sqlErrHint(args[0], args[1], fmt.Errorf("list tables: %w", err))
 		}
 		var items []map[string]any
 		if err := json.Unmarshal(resp.Body(), &items); err != nil {
@@ -80,8 +82,8 @@ var dbColumnsCmd = &cobra.Command{
 enum values) plus its primary key. --schema defaults to "public".
 Requires the project admin role.`,
 	Args: cobra.RangeArgs(2, 3),
-	Example: `  kuso db columns scubatony scubatony-db users
-  kuso db columns scubatony scubatony-db --table users --schema public -o json`,
+	Example: `  kuso db columns shop db users
+  kuso db columns shop db --table users --schema public -o json`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
@@ -92,7 +94,7 @@ Requires the project admin role.`,
 		}
 		resp, err := api.SQLColumns(args[0], args[1], sqlSchema, table, sqlDatabase)
 		if err := checkRespErr(resp, err); err != nil {
-			return fmt.Errorf("list columns: %w", err)
+			return sqlErrHint(args[0], args[1], fmt.Errorf("list columns: %w", err))
 		}
 		var data map[string]any
 		if err := json.Unmarshal(resp.Body(), &data); err != nil {
@@ -142,8 +144,8 @@ var dbRowsCmd = &cobra.Command{
 table by default; wide tables wrap badly, so -o json is often nicer (and
 is the stable shape for scripts). Requires the project admin role.`,
 	Args: cobra.RangeArgs(2, 3),
-	Example: `  kuso db rows scubatony scubatony-db --table users
-  kuso db rows scubatony scubatony-db --table users --limit 10 -o json | jq '.rows'`,
+	Example: `  kuso db rows shop db --table users
+  kuso db rows shop db --table users --limit 10 -o json | jq '.rows'`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
@@ -154,7 +156,7 @@ is the stable shape for scripts). Requires the project admin role.`,
 		}
 		resp, err := api.SQLRows(args[0], args[1], sqlSchema, table, sqlLimit, sqlOffset, sqlDatabase)
 		if err := checkRespErr(resp, err); err != nil {
-			return fmt.Errorf("fetch rows: %w", err)
+			return sqlErrHint(args[0], args[1], fmt.Errorf("fetch rows: %w", err))
 		}
 		var data map[string]any
 		if err := json.Unmarshal(resp.Body(), &data); err != nil {
@@ -183,25 +185,35 @@ var dbSQLCmd = &cobra.Command{
 query executes inside a read-only transaction server-side; writes and a
 handful of high-blast-radius builtins (pg_read_file, dblink, COPY, …) are
 rejected. --limit caps the returned rows (default 100, max 1000).
+A query of "-" is read from stdin.
 
 With -o json, numeric and boolean columns come back as JSON numbers and
 booleans, SQL NULL as null, and "types" names each column's type.
 
 Requires the project admin role.`,
 	Args: cobra.ExactArgs(3),
-	Example: `  kuso db sql scubatony scubatony-db "SELECT 1 AS ok"
-  kuso db sql scubatony scubatony-db "SELECT id, email FROM users" --limit 20
-  kuso db sql scubatony scubatony-db "SELECT count(*) FROM users" -o json`,
+	Example: `  kuso db sql shop db "SELECT 1 AS ok"
+  kuso db sql shop db "SELECT id, email FROM users" --limit 20
+  kuso db sql shop db "SELECT count(*) FROM users" -o json
+  kuso db sql shop db - < report.sql`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
+		query := args[2]
+		if query == "-" {
+			b, err := io.ReadAll(sqlStdin)
+			if err != nil {
+				return fmt.Errorf("read stdin: %w", err)
+			}
+			query = string(b)
+		}
 		resp, err := api.SQLQuery(args[0], args[1], kusoApi.SQLQueryRequest{
-			Query: args[2],
+			Query: query,
 			Limit: sqlLimit,
 		}, sqlDatabase)
 		if err := checkRespErr(resp, err); err != nil {
-			return fmt.Errorf("run query: %w", err)
+			return sqlErrHint(args[0], args[1], fmt.Errorf("run query: %w", err))
 		}
 		var data map[string]any
 		if err := json.Unmarshal(resp.Body(), &data); err != nil {
@@ -220,6 +232,33 @@ Requires the project admin role.`,
 			return fmt.Errorf("unsupported output format %q", outputFormat)
 		}
 	},
+}
+
+var sqlStdin io.Reader = os.Stdin
+
+// sqlErrHint adds the next step to a db read error: the addons that do
+// exist when the named one doesn't, and the write paths when a write hit
+// the read-only transaction.
+func sqlErrHint(project, addon string, err error) error {
+	var ae *apiError
+	if !errors.As(err, &ae) {
+		return err
+	}
+	switch {
+	case ae.status == http.StatusNotFound:
+		resp, lerr := api.GetAddonsForProject(project)
+		if lerr != nil || resp.StatusCode() >= 300 {
+			return err
+		}
+		names := shortServiceNames(resp.Body(), project)
+		if len(names) == 0 {
+			return fmt.Errorf("%w\n%s has no addons", err, project)
+		}
+		return fmt.Errorf("%w\naddons in %s: %s", err, project, strings.Join(names, ", "))
+	case strings.Contains(ae.msg, "25006") || strings.Contains(ae.msg, "read-only transaction"):
+		return fmt.Errorf("%w\ndb sql only reads. To write, open a client on a tunnel: kuso db connect %s %s --exec\nor run a job in the app's image: kuso run %s <service> -- <command>", err, project, addon, project)
+	}
+	return err
 }
 
 // typedSQLRows rewrites the string cells of a query result in place: SQL
@@ -353,9 +392,9 @@ var dbDatabasesCmd = &cobra.Command{
 databases (multi-tenant platforms create one per tenant). List them here,
 then aim any other db subcommand at one with --database.`,
 	Args: cobra.ExactArgs(2),
-	Example: `  kuso db databases saiton stores
-  kuso db tables saiton stores --database store_acme
-  kuso db sql saiton stores "SELECT count(*) FROM orders" --database store_acme`,
+	Example: `  kuso db databases shop stores
+  kuso db tables shop stores --database store_acme
+  kuso db sql shop stores "SELECT count(*) FROM orders" --database store_acme`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")

@@ -41,10 +41,10 @@ var projectTopCmd = &cobra.Command{
 	Long: `Show live CPU and memory use (metrics-server) next to each container's
 requests and limits, for spotting over- and under-provisioned workloads.
 Without a project, covers every project you can see.`,
-	Example: `  kuso project top tickero
+	Example: `  kuso project top shop
   kuso project top --sort cpu
-  kuso project top tickero --env staging
-  kuso project top tickero -o json`,
+  kuso project top shop --env staging
+  kuso project top shop -o json`,
 	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {

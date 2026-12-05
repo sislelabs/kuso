@@ -22,8 +22,8 @@ var envDetectedCmd = &cobra.Command{
 sources are merged: a build-time scan of .env.example and source, plus
 runtime hints extracted from crash logs (missing-env errors). Cross-check
 against 'kuso env list' to find names that are referenced but unset.`,
-	Example: `  kuso env detected scubatony api
-  kuso env detected scubatony api -o json`,
+	Example: `  kuso env detected shop api
+  kuso env detected shop api -o json`,
 	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {

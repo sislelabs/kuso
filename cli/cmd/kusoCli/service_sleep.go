@@ -53,10 +53,10 @@ With no state and no flags, prints the current settings.
 Don't enable production sleep for services that receive third-party
 webhooks or payment callbacks: the cold start can outlast the sender's
 timeout.`,
-	Example: `  kuso project service sleep scubatony api
-  kuso project service sleep scubatony api on --after 15m
-  kuso project service sleep scubatony api off
-  kuso project service sleep scubatony api --non-production off
+	Example: `  kuso project service sleep shop api
+  kuso project service sleep shop api on --after 15m
+  kuso project service sleep shop api off
+  kuso project service sleep shop api --non-production off
   kuso project service sleep blog web on --serve-stale on
   kuso project service sleep shop api --exclude-path /webhooks/stripe --exclude-path /api/epay
   kuso project service sleep shop api --exclude-paths-clear`,

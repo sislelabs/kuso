@@ -2,7 +2,6 @@ package kusoCli
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -34,7 +33,7 @@ func resolveEnvForLocalUse(project, service string, o resolveOpts) (*kusoApi.Res
 		}
 	}
 	if env == "production" && !o.production {
-		return nil, errNeedsProduction
+		return nil, needsProduction()
 	}
 	resp, err := api.GetResolvedEnv(project, service, env)
 	if err := checkRespErr(resp, err); err != nil {
@@ -57,7 +56,18 @@ func resolveEnvForLocalUse(project, service string, o resolveOpts) (*kusoApi.Res
 	return &out, nil
 }
 
-var errNeedsProduction = errors.New("refusing to use production values locally; pass --production to do it anyway")
+// needsProduction names both flags where there is no terminal: the
+// confirmation --production leads to would refuse next.
+func needsProduction() error {
+	return fmt.Errorf("refusing to use production values locally; pass --production%s to do it anyway", yesIfNoTTY())
+}
+
+func yesIfNoTTY() string {
+	if stdinIsTTYFn() {
+		return ""
+	}
+	return " --yes"
+}
 
 // checkLocalProduction also covers a non-production environment whose
 // addons production uses: its DATABASE_URL is the production database.
@@ -73,9 +83,9 @@ func checkLocalProduction(env *kusoApi.ResolvedEnv, o resolveOpts) error {
 	case !env.Production && len(shared) == 0:
 		return nil
 	case !o.production && env.Production:
-		return errNeedsProduction
+		return needsProduction()
 	case !o.production:
-		return fmt.Errorf("environment %s uses addons that production uses too (%s), so local code would read and write production data; pass --production to do it anyway", env.Name, strings.Join(shared, ", "))
+		return fmt.Errorf("environment %s uses addons that production uses too (%s), so local code would read and write production data; pass --production%s to do it anyway", env.Name, strings.Join(shared, ", "), yesIfNoTTY())
 	}
 	what := "production values"
 	if !env.Production {

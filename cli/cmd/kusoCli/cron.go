@@ -279,8 +279,8 @@ only stays workable because the image sweep treats cron-referenced tags
 as in-use. Pin when the job must run a known-good build.
 
 Use ` + "`kuso cron edit`" + ` for project-scoped (http / command) crons.`,
-	Example: `  kuso cron edit-service scubatony internal-system daily-sweeps --pin-image
-  kuso cron edit-service scubatony internal-system daily-sweeps --schedule '0 4 * * *'
+	Example: `  kuso cron edit-service shop internal-system daily-sweeps --pin-image
+  kuso cron edit-service shop internal-system daily-sweeps --schedule '0 4 * * *'
   kuso cron edit-service myproj api report --cmd './bin/report --full' --concurrency Replace
   kuso cron edit-service myproj api report --display-name "Nightly report" --timeout 3600 --starting-deadline 600`,
 	Args: cobra.ExactArgs(3),

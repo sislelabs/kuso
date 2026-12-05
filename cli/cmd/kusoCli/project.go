@@ -1861,7 +1861,7 @@ build its userlist.`,
 	Args: cobra.ExactArgs(2),
 	Example: `  kuso project addon connect-external analiz pg --kind postgres --secret hetzner-pg-creds
   kuso project addon connect-external analiz pg --kind postgres --secret hetzner-pg-creds --key DATABASE_URL --key POSTGRES_HOST
-  kuso project addon connect-external tickero psdb --kind postgres \
+  kuso project addon connect-external shop psdb --kind postgres \
     --set DATABASE_URL='postgres://user:pw@host.psdb.cloud:5432/db?sslmode=require' \
     --set POSTGRES_HOST=host.psdb.cloud --set POSTGRES_USER=user --set POSTGRES_PASSWORD=pw`,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -1928,7 +1928,7 @@ re-mirror. Only works on a Secret kuso created (connect-external --set); a
 Secret you adopted is yours to edit. Keys not mentioned are kept, so a
 password rotation is just the two keys that changed:
 
-  kuso project addon resync-external tickero psdb \
+  kuso project addon resync-external shop psdb \
     --set DATABASE_URL='postgres://user:NEWPW@host/db?sslmode=require' \
     --set POSTGRES_PASSWORD=NEWPW
 
@@ -2291,7 +2291,7 @@ func init() {
 	projectUpdateCmd.Flags().StringVar(&projectUpdateBranchEnvsTTL, "branch-envs-ttl", "", "how long a branch environment lives after its last push (default 72h)")
 	projectUpdateCmd.Flags().IntVar(&projectUpdateBranchEnvsMax, "branch-envs-max", 0, "most branch environments running at once (default 10)")
 	projectUpdateCmd.Flags().IntVar(&projectUpdateReclaimDays, "previews-reclaim-days", 0, "remove previews and branch environments after this many days without a push, with a notice a day before (default 7, 0 = keep them)")
-	projectUpdateCmd.Flags().StringVar(&projectUpdatePreviewsDomain, "previews-domain", "", "base domain for preview hosts, e.g. tickero.bg (previews become <svc>-pr-N.<domain>); needs wildcard DNS for *.<domain>")
+	projectUpdateCmd.Flags().StringVar(&projectUpdatePreviewsDomain, "previews-domain", "", "base domain for preview hosts, e.g. example.com (previews become <svc>-pr-N.<domain>); needs wildcard DNS for *.<domain>")
 	projectUpdateCmd.Flags().StringVar(&projectUpdateAlwaysOn, "always-on", "", "force every service to never scale to zero (on|off)")
 	projectUpdateCmd.Flags().StringVar(&projectUpdateIncidentMon, "incident-monitoring", "", "let the incident-response agent watch this project (on|off)")
 	projectUpdateCmd.Flags().StringVar(&projectUpdateRepoPath, "repo-path", "", "default monorepo subpath new services build from, e.g. apps/api")

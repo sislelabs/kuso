@@ -253,7 +253,7 @@ Secret (mint it once with a cert-manager DNS-01 Certificate). No
 per-host Let's Encrypt certs are issued for covered subdomains, which
 lifts the ~50 certs/week LE ceiling for many-tenant platforms:
 
-  kuso domains add saiton saiton '*.getsaiton.com' --tls-secret wildcard-getsaiton-tls`,
+  kuso domains add shop web '*.example.com' --tls-secret wildcard-example-tls`,
 	Args: cobra.ExactArgs(3),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {

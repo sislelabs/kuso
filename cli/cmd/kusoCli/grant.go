@@ -91,13 +91,13 @@ var projectGrantAddCmd = &cobra.Command{
 	Long: `Grant a user or group access to a project. Granting again changes the role;
 the environment limit stays unless --env or --all-envs is given.`,
 	Args: cobra.ExactArgs(1),
-	Example: `  kuso project grant add tickero --user alice --role editor
-  kuso project grant add tickero --user alice@example.com --role viewer
-  kuso project grant add tickero --user 3f2a9c0e8b7d4e1fa6c5b4d3e2f1a0b9 --role editor
-  kuso project grant add tickero --group g_devs --role viewer
-  kuso project member set tickero --user alice --role editor --env staging
-  kuso project member set tickero --user alice --role editor --env non-production
-  kuso project member set tickero --user alice --role editor --all-envs`,
+	Example: `  kuso project grant add shop --user alice --role editor
+  kuso project grant add shop --user alice@example.com --role viewer
+  kuso project grant add shop --user 3f2a9c0e8b7d4e1fa6c5b4d3e2f1a0b9 --role editor
+  kuso project grant add shop --group g_devs --role viewer
+  kuso project member set shop --user alice --role editor --env staging
+  kuso project member set shop --user alice --role editor --env non-production
+  kuso project member set shop --user alice --role editor --all-envs`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
