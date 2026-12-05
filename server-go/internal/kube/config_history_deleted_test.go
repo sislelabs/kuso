@@ -18,10 +18,17 @@ func TestLiveSecret_SkipsSecretKusoDeleted(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "kuso", UID: "uid-1", Labels: map[string]string{LabelProject: "alpha"}},
 		Data:       map[string][]byte{"API_KEY": []byte("k")},
 	})}
+	sec, err := c.Clientset.CoreV1().Secrets("kuso").Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.KeepLiveSecret(ctx, "kuso", "alpha", "web", name, sec); err != nil {
+		t.Fatal(err)
+	}
 	if err := c.DeleteManagedSecret(ctx, "kuso", "alpha", "web", name, metav1.DeleteOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	err := c.editConfigHistory(ctx, "kuso", "alpha", "web", func(raw map[string][]byte, _ *configMeta) (bool, error) {
+	err = c.editConfigHistory(ctx, "kuso", "alpha", "web", func(raw map[string][]byte, _ *configMeta) (bool, error) {
 		return true, putPacked(raw, liveSecretsKey, map[string]map[string][]byte{name: {"API_KEY": []byte("k")}})
 	})
 	if err != nil {
