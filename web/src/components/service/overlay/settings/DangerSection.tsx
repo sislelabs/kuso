@@ -12,6 +12,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { deleteAddon, deleteEnvironment, useAddons, useEnvironments, useServices } from "@/features/projects";
 import { friendlyApiError } from "@/features/projects/names";
 import { discardService } from "@/features/staged";
+import { toastDeleted, type BinnedItem } from "@/features/trash";
 import { serviceShortName } from "@/lib/utils";
 import { resourceGroup } from "@/lib/env-group";
 import { Section, Code } from "./_primitives";
@@ -74,8 +75,9 @@ export function DangerSection({
 
   const onDelete = async () => {
     setWorking(true);
+    let binned: BinnedItem | null;
     try {
-      await del.mutateAsync();
+      binned = await del.mutateAsync();
     } catch (e) {
       toastError(e, "Failed to delete the service");
       setWorking(false);
@@ -95,7 +97,8 @@ export function DangerSection({
     if (failed.length > 0) {
       toast.error(`Service deleted, but these addons couldn't be: ${failed.join(", ")}. Delete them from the canvas.`);
     } else {
-      toast.success(alsoDelete.length > 0 ? `${service} and ${alsoDelete.length} addon(s) deleted` : `${service} deleted`);
+      toastDeleted({ what: service, binned, qc });
+      if (alsoDelete.length > 0) toast.success(`${alsoDelete.length} addon(s) deleted with it`);
     }
     setWorking(false);
     // The overlay's URL is gone; land on the project canvas.
@@ -140,7 +143,11 @@ export function DangerSection({
         body={
           <div className="max-h-[50vh] space-y-4 overflow-y-auto pr-1 text-[13px]">
             <div className="space-y-2">
-              <p className="font-medium text-[var(--text-primary)]">Permanently deleted</p>
+              <p className="font-medium text-[var(--text-primary)]">Moved to the recycle bin</p>
+              <p className="text-xs text-[var(--text-secondary)]">
+                It stops, and all of this can be restored from Project settings → Recycle bin until the bin empties (48
+                hours by default).
+              </p>
               <ul className="space-y-2">
                 <PlanItem
                   title={`${myEnvs.length || "All"} environment${myEnvs.length === 1 ? "" : "s"}`}
@@ -304,8 +311,8 @@ function DeleteEnvBlock({
   const del = useMutation({
     meta: { skipGlobalErrorToast: true },
     mutationFn: () => deleteEnvironment(project, env.crName),
-    onSuccess: () => {
-      toast.success(`${service} removed from ${env.group}`);
+    onSuccess: (binned) => {
+      toastDeleted({ what: `${service} in ${env.group}`, binned, qc });
       setOpen(false);
       qc.invalidateQueries({ queryKey: ["projects", project] });
       router.replace(`/projects/${encodeURIComponent(project)}`);

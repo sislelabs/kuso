@@ -1779,8 +1779,12 @@ the data that delete kept. Purged data is gone for good.`,
 			return fmt.Errorf("delete addon: %w", err)
 		}
 		if len(mounted) > 0 {
-			defer fmt.Printf("it was connected to %s, which restart without its variables; variables that reference it (${{ %s.KEY }}) stay set and need changing: kuso env list %s <service>\n",
-				strings.Join(mounted, ", "), args[1], args[0])
+			verb := "restarts"
+			if len(mounted) > 1 {
+				verb = "restart"
+			}
+			defer fmt.Printf("it was connected to %s, which %s without its variables; variables that reference it (${{ %s.KEY }}) stay set and need changing: kuso env list %s <service>\n",
+				strings.Join(mounted, ", "), verb, args[1], args[0])
 		}
 		if addonDeletePurge {
 			fmt.Printf("addon %s/%s deleted with its data\n", args[0], args[1])

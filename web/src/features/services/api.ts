@@ -1,4 +1,5 @@
 import { api } from "@/lib/api-client";
+import { binnedItem, type BinnedItem } from "@/features/trash/api";
 import type { DomainRules, KusoEnvVar, KusoEnvironment, KusoService, KusoVolumeBackup, VerifyCheck } from "@/types/projects";
 
 export async function getService(project: string, service: string): Promise<KusoService> {
@@ -402,11 +403,13 @@ export async function restartService(
   );
 }
 
-export async function deleteService(project: string, service: string): Promise<void> {
-  return api(
+// Resolves to the recycle-bin entry, or null when deleted for good.
+export async function deleteService(project: string, service: string): Promise<BinnedItem | null> {
+  const res = await api<unknown>(
     `/api/projects/${encodeURIComponent(project)}/services/${encodeURIComponent(service)}`,
     { method: "DELETE" }
   );
+  return binnedItem(res);
 }
 
 // renameService is clone-then-delete on the server side. The new

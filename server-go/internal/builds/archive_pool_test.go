@@ -2,12 +2,14 @@ package builds
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"kuso/server/internal/failures"
 	"kuso/server/internal/kube"
 )
 
@@ -82,5 +84,56 @@ func TestQueueArchive_WorkerDoesNotMutateCallerBuild(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	if got := b.Annotations[annMessage]; got != "generic" {
 		t.Fatalf("caller's build annotations mutated by archive worker: annMessage=%q", got)
+	}
+}
+
+func seedExitPod(t *testing.T, svc *Service, init bool, container string, code int32) {
+	t.Helper()
+	st := []corev1.ContainerStatus{{
+		Name:  container,
+		State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: "Error", ExitCode: code}},
+	}}
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "b1-pod", Namespace: "kuso",
+		Labels: map[string]string{"app.kubernetes.io/instance": "b1"}}}
+	if init {
+		pod.Status.InitContainerStatuses = st
+	} else {
+		pod.Status.ContainerStatuses = st
+	}
+	if _, err := svc.Kube.Clientset.CoreV1().Pods("kuso").Create(context.Background(), pod, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A missing branch fails the clone with exit 1. The archive refinement
+// must keep the classifier's "branch no longer exists" summary, which the
+// needs queue keys its Change-branch fix on, not swap in the bare exit.
+func TestArchiveLogs_KeepsClassifiedSummaryOverBareExit(t *testing.T) {
+	svc := fakeService(t)
+	seedExitPod(t, svc, true, "clone", 1)
+	c := failures.Classification{Kind: failures.KindCloneRefMissing}
+	failures.BranchMissing(&c, "feature-csv-export")
+	cj, _ := json.Marshal(c)
+	b := archiveBuild("b1")
+	b.Annotations[annClassification] = string(cj)
+	b.Annotations[annMessage] = c.Summary
+	p := &Poller{Svc: svc, LogArchive: &signalArchiver{logs: make(chan string, 4)}}
+	p.archiveLogs(context.Background(), "kuso", b, "failed")
+	if got := b.Annotations[annMessage]; got != c.Summary || !failures.IsRefMissing(got) {
+		t.Fatalf("message = %q, want the classified summary %q", got, c.Summary)
+	}
+}
+
+// With no specific classification the kubelet's exit still wins.
+func TestArchiveLogs_GenericClassificationKeepsExitReason(t *testing.T) {
+	svc := fakeService(t)
+	seedExitPod(t, svc, false, "build", 2)
+	cj, _ := json.Marshal(failures.Classification{Kind: failures.KindGeneric, Summary: "Deploy failed. See logs for details."})
+	b := archiveBuild("b1")
+	b.Annotations[annClassification] = string(cj)
+	p := &Poller{Svc: svc, LogArchive: &signalArchiver{logs: make(chan string, 4)}}
+	p.archiveLogs(context.Background(), "kuso", b, "failed")
+	if got := b.Annotations[annMessage]; got != "container exited with code 2 (build)" {
+		t.Fatalf("message = %q, want the exit reason", got)
 	}
 }

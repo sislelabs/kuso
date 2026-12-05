@@ -37,6 +37,7 @@ import { useNodes } from "@/features/cluster";
 import { cn, serviceShortName } from "@/lib/utils";
 import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
+import { toastDeleted } from "@/features/trash";
 import { useAddonOverlayDirty } from "@/components/addon/AddonOverlay";
 import { nodeMatchesLabels, placementLabels } from "./placementLabels";
 import { useCan, useCanOnProject, Perms } from "@/features/auth";
@@ -87,15 +88,9 @@ export function SettingsTab({
   const [purgeData, setPurgeData] = useState(false);
   const short = serviceShortName(project, addon);
   const del = useMutation({
-    mutationFn: () =>
-      purgeData
-        ? api(
-            `/api/projects/${encodeURIComponent(project)}/addons/${encodeURIComponent(addon)}?confirm=${encodeURIComponent(addon)}&purgeData=true`,
-            { method: "DELETE" },
-          )
-        : deleteAddon(project, addon),
-    onSuccess: () => {
-      toast.success(`Addon ${short} deleted`);
+    mutationFn: () => deleteAddon(project, addon, purgeData),
+    onSuccess: (binned) => {
+      toastDeleted({ what: `Addon ${short}`, binned, qc });
       qc.invalidateQueries({ queryKey: ["projects", project] });
       qc.invalidateQueries({ queryKey: ["projects", project, "addons"] });
       // Connection details (DSN, TLS, pooler) render from this cache.
@@ -176,8 +171,8 @@ export function SettingsTab({
                 </label>
                 <p className="text-xs text-[var(--text-tertiary)]">
                   {purgeData
-                    ? "Data and credentials are deleted. No undo."
-                    : `Data is kept. Bring ${short} back from Add database; the name can't be used again until the data is deleted.`}
+                    ? "It goes to the recycle bin, and its data and credentials are deleted when the bin empties (48 hours by default). Only a project admin can restore it."
+                    : "It goes to the recycle bin with its data, where it can be restored until the bin empties (48 hours by default)."}
                 </p>
               </div>
             )
