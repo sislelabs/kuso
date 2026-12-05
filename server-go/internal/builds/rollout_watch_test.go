@@ -130,8 +130,8 @@ func TestRolloutWatch_NeverRolledOut(t *testing.T) {
 	}
 }
 
-// Asleep or stopped: nothing to wait for. Replaced by a later build: that
-// one's card is the news.
+// Asleep or stopped: nothing runs the version, so the card says so instead
+// of "Deployed". Replaced by a later build: that one's card is the news.
 func TestRolloutWatch_AsleepAndSuperseded(t *testing.T) {
 	for name, mut := range map[string]func(*kube.KusoEnvironment){
 		"asleep":     func(e *kube.KusoEnvironment) { e.Spec.SetReplicaCount(0) },
@@ -142,15 +142,46 @@ func TestRolloutWatch_AsleepAndSuperseded(t *testing.T) {
 		if _, err := f.p.Svc.Kube.UpdateKusoEnvironmentWithRetry(context.Background(), "kuso", "alpha-web-production", func(e *kube.KusoEnvironment) error { mut(e); return nil }); err != nil {
 			t.Fatal(err)
 		}
-		want := 1
-		if name == "superseded" {
-			want = 0
-		}
-		if got := f.at(20 * time.Second); len(got) != want {
+		got := f.at(20 * time.Second)
+		switch {
+		case name == "superseded":
+			if len(got) != 0 {
+				t.Errorf("%s: %v", name, got)
+			}
+		case len(got) != 1 || !strings.HasPrefix(got[0], "build.succeeded ○ Deployed, not running · ") || !strings.Contains(f.em.events[0].Description, name):
 			t.Errorf("%s: %v", name, got)
 		}
 		if f.build().Labels[labelRolloutWatch] != "" {
 			t.Errorf("%s: still watched", name)
+		}
+	}
+}
+
+// The chaos repro: a crashlooping version is reported, then the user stops
+// it (or sleep parks it). That is no recovery; only a Ready pod of the new
+// image is.
+func TestRolloutWatch_StoppingAFailureIsNoCorrection(t *testing.T) {
+	for name, mut := range map[string]func(*kube.KusoEnvironment){
+		"stopped": func(e *kube.KusoEnvironment) { e.Spec.Stopped = true },
+		"asleep":  func(e *kube.KusoEnvironment) { e.Spec.SetReplicaCount(0) },
+	} {
+		f := newRolloutFixture(t)
+		f.pods = []*corev1.Pod{f.pod("t1", -1, "CrashLoopBackOff")}
+		if got := f.at(time.Minute); len(got) != 1 || !strings.HasPrefix(got[0], "build.failed ✗ Not serving") {
+			t.Fatalf("%s: events = %v", name, got)
+		}
+		if _, err := f.p.Svc.Kube.UpdateKusoEnvironmentWithRetry(context.Background(), "kuso", "alpha-web-production", func(e *kube.KusoEnvironment) error { mut(e); return nil }); err != nil {
+			t.Fatal(err)
+		}
+		f.pods = nil
+		if got := f.at(2 * time.Minute); len(got) != 1 {
+			t.Fatalf("%s: stopping a failure said %v", name, got)
+		}
+		if f.build().Labels[labelRolloutWatch] != rolloutReported {
+			t.Errorf("%s: stopped watching for a real recovery", name)
+		}
+		if f.at(2 * time.Hour); len(f.em.events) != 1 || f.build().Labels[labelRolloutWatch] != "" {
+			t.Errorf("%s: after the correction window: %d events, label %q", name, len(f.em.events), f.build().Labels[labelRolloutWatch])
 		}
 	}
 }

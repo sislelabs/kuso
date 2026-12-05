@@ -45,6 +45,8 @@ const (
 	rolloutWaiting rolloutVerdict = iota
 	rolloutServing
 	rolloutFailing
+	// rolloutIdle: stopped or asleep, so no pod proves the version serves.
+	rolloutIdle
 )
 
 func (p *Poller) instancePods(ns, env string) ([]*corev1.Pod, bool) {
@@ -118,8 +120,9 @@ func (p *Poller) watchRollout(ctx context.Context, ns string, b *kube.KusoBuild,
 		switch {
 		case v == rolloutFailing:
 			verdict, reason = v, why
-		case v == rolloutWaiting && verdict == rolloutServing:
-			verdict = v
+		case verdict == rolloutFailing:
+		case v == rolloutWaiting, v == rolloutIdle && verdict == rolloutServing:
+			verdict, reason = v, why
 		}
 	}
 	reported := b.Labels[labelRolloutWatch] == rolloutReported
@@ -137,14 +140,23 @@ func (p *Poller) watchRollout(ctx context.Context, ns string, b *kube.KusoBuild,
 		}
 		b.Labels[labelRolloutWatch] = ""
 		if reported || !p.noteWaveMember(ctx, ns, b, p.waveResultFor(ctx, ns, b, "succeeded", false)) {
-			p.emitRollout(ctx, ns, b, "")
+			p.emitRollout(ctx, ns, b, verdict, "")
+		}
+	case verdict == rolloutIdle && !reported:
+		// A reported failure stays reported: stopping it proves nothing.
+		if err := p.endRolloutWatch(ctx, ns, b); err != nil {
+			return err
+		}
+		b.Labels[labelRolloutWatch] = ""
+		if !p.noteWaveMember(ctx, ns, b, p.waveResultFor(ctx, ns, b, "not-running", false)) {
+			p.emitRollout(ctx, ns, b, verdict, reason)
 		}
 	case verdict == rolloutFailing && !reported:
 		if err := p.setRolloutWatch(ctx, ns, b, rolloutReported); err != nil {
 			return err
 		}
 		b.Labels[labelRolloutWatch] = rolloutReported
-		p.emitRollout(ctx, ns, b, reason)
+		p.emitRollout(ctx, ns, b, verdict, reason)
 		p.noteWaveMember(ctx, ns, b, p.waveResultFor(ctx, ns, b, "not-serving", false))
 	case reported && age > rolloutCorrection:
 		return p.endRolloutWatch(ctx, ns, b)
@@ -154,8 +166,11 @@ func (p *Poller) watchRollout(ctx context.Context, ns string, b *kube.KusoBuild,
 
 // rolloutOf judges one env by its pods running the env's own image.
 func rolloutOf(e *kube.KusoEnvironment, pods []*corev1.Pod, now time.Time) (rolloutVerdict, string) {
-	if e.Spec.Stopped || (e.Spec.ReplicaCount != nil && *e.Spec.ReplicaCount == 0) {
-		return rolloutServing, "" // asleep or stopped: starts with this version
+	if e.Spec.Stopped {
+		return rolloutIdle, "the service is stopped"
+	}
+	if e.Spec.ReplicaCount != nil && *e.Spec.ReplicaCount == 0 {
+		return rolloutIdle, "the service is asleep"
 	}
 	want := ""
 	if e.Spec.Image != nil {
@@ -191,8 +206,8 @@ func rolloutOf(e *kube.KusoEnvironment, pods []*corev1.Pod, now time.Time) (roll
 	return rolloutWaiting, ""
 }
 
-// emitRollout posts the one card of a rollout; failure "" means it serves.
-func (p *Poller) emitRollout(ctx context.Context, ns string, b *kube.KusoBuild, failure string) {
+// emitRollout posts the one card of a rollout.
+func (p *Poller) emitRollout(ctx context.Context, ns string, b *kube.KusoBuild, v rolloutVerdict, why string) {
 	short := strings.TrimPrefix(b.Spec.Service, b.Spec.Project+"-")
 	targets := lookupBuildTargets(ctx, p.Svc.Kube, ns, p.Svc.Namespace, b)
 	title, desc, fields := buildRichCard(b, serviceDisplayLabel(ctx, p.Svc.Kube, ns, b.Spec.Service, short), "succeeded", "", targets)
@@ -201,10 +216,14 @@ func (p *Poller) emitRollout(ctx context.Context, ns string, b *kube.KusoBuild, 
 		Env: singleTargetEnv(targets), URL: withEnvParam(buildEventURL(b.Spec.Project, short), targets), Severity: "info",
 		DurationMs: buildDurationMs(b), Fields: fields, Links: buildCardLinks(b.Spec.Project, short, "succeeded", targets, nil),
 	}
-	if failure != "" {
+	switch v {
+	case rolloutFailing:
 		ev.Type, ev.Severity = eventBuildFailed, buildSeverity(targets)
 		ev.Title = strings.Replace(title, "✓ Deployed", "✗ Not serving", 1)
-		ev.Description = "The build was promoted, but the new version doesn't serve: " + failure
+		ev.Description = "The build was promoted, but the new version doesn't serve: " + why
+	case rolloutIdle:
+		ev.Title = strings.Replace(title, "✓ Deployed", "○ Deployed, not running", 1)
+		ev.Description = "The build was promoted, but it isn't running: " + why + ". It starts with this version; check that it serves then."
 	}
 	p.Notifier.Emit(ev)
 }
