@@ -60,15 +60,18 @@ export function ChangeRequestsCard({ project, isProjectAdmin, me }: { project: s
                   {pending ? `expires ${relativeTime(cr.expiresAt)}` : `${cr.status}${cr.deciderName ? ` by ${cr.deciderName}` : ""}`}
                 </span>
                 {cr.reason && <span className="basis-full text-xs text-[var(--text-secondary)]">&ldquo;{cr.reason}&rdquo;</span>}
-                <code className="basis-full break-all font-mono text-xs text-[var(--text-secondary)]">
-                  {cr.method} {cr.path}
-                  {cr.query ? `?${cr.query}` : ""}
-                </code>
-                {cr.body?.trim() && (
-                  <pre className="max-h-48 basis-full overflow-auto rounded bg-[var(--bg-tertiary)] px-2 py-1 font-mono text-xs text-[var(--text-secondary)]">
-                    {prettyBody(cr.body)}
-                  </pre>
-                )}
+                <details className="basis-full text-xs text-[var(--text-secondary)]">
+                  <summary className="cursor-pointer select-none">Details</summary>
+                  <code className="mt-1 block break-all font-mono">
+                    {cr.method} {cr.path}
+                    {cr.query ? `?${cr.query}` : ""}
+                  </code>
+                  {cr.body?.trim() && (
+                    <pre className="mt-1 max-h-48 overflow-auto rounded bg-[var(--bg-tertiary)] px-2 py-1 font-mono">
+                      {prettyBody(cr.body)}
+                    </pre>
+                  )}
+                </details>
                 {cr.resultMessage && cr.status === "failed" && (
                   <span className="basis-full text-xs text-[var(--danger)]">{cr.resultMessage}</span>
                 )}

@@ -262,9 +262,7 @@ export function SQLTab({ project, addon }: { project: string; addon: string }) {
             </div>
             <div className="min-h-0 flex-1 overflow-auto p-3">
               {error ? (
-                <pre className="whitespace-pre-wrap rounded-md border border-[var(--error)]/30 bg-[var(--error-subtle)] p-3 font-mono text-xs text-[var(--error)]">
-                  {error}
-                </pre>
+                <SQLError message={error} />
               ) : resp ? (
                 <SQLResults resp={resp} />
               ) : (
@@ -276,6 +274,29 @@ export function SQLTab({ project, addon }: { project: string; addon: string }) {
           </>
         )}
       </section>
+    </div>
+  );
+}
+
+const SQL_ERROR_TEXT: ReadonlyArray<[RegExp, string]> = [
+  [/multiple commands into a prepared statement/i, "Run one statement at a time."],
+  [/read-only transaction/i, "Queries here are read-only: they can't change data or tables. Edit rows in Browse."],
+];
+
+// sqlErrorText words a database error for people; the driver's text stays
+// as the detail when it was reworded.
+export function sqlErrorText(message: string): { text: string; detail?: string } {
+  const raw = message.replace(/^pq:\s*/, "");
+  const known = SQL_ERROR_TEXT.find(([re]) => re.test(raw));
+  return known ? { text: known[1], detail: raw } : { text: raw };
+}
+
+function SQLError({ message }: { message: string }) {
+  const { text, detail } = sqlErrorText(message);
+  return (
+    <div className="rounded-md border border-[var(--error)]/30 bg-[var(--error-subtle)] p-3 text-xs text-[var(--error)]">
+      <p className={detail ? undefined : "whitespace-pre-wrap font-mono"}>{text}</p>
+      {detail && <p className="mt-1 whitespace-pre-wrap font-mono opacity-80">{detail}</p>}
     </div>
   );
 }
