@@ -100,7 +100,7 @@ func (s *Service) GetEnvForEnv(ctx context.Context, project, service, envName st
 	for _, e := range env.Spec.EnvVars {
 		if !seen[e.Name] && slices.Contains(env.Spec.EnvOverrides, e.Name) {
 			seen[e.Name] = true
-			ev := EnvVar{Name: e.Name, Value: e.Value, ValueFrom: e.ValueFrom, EnvOnly: true}
+			ev := EnvVar{Name: e.Name, Value: e.Value, ValueFrom: e.ValueFrom, EnvOnly: true, NoServiceValue: true}
 			if e.ValueFrom != nil {
 				ev.Value, ev.EnvRef = vals[e.Name].Value, addonKeyRef(project, e)
 			}
@@ -110,7 +110,7 @@ func (s *Service) GetEnvForEnv(ctx context.Context, project, service, envName st
 	for _, k := range slices.Sorted(maps.Keys(ownWins)) {
 		if _, inline := inEnv[k]; !seen[k] && !inline {
 			seen[k] = true
-			out = append(out, EnvVar{Name: k, Value: vals[k].Value, Source: envSecretSource, EnvOnly: true})
+			out = append(out, EnvVar{Name: k, Value: vals[k].Value, Source: envSecretSource, EnvOnly: true, NoServiceValue: true})
 		}
 	}
 	return out, nil

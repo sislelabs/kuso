@@ -75,17 +75,17 @@ func TestGetEnvForEnv_StagingNeverReadsProduction(t *testing.T) {
 			t.Errorf("%s must be marked and carry no shared value: %+v", name, r)
 		}
 	}
-	if r := st["SHARED"]; r.EnvOnly || r.Value != "all" {
+	if r := st["SHARED"]; r.EnvOnly || r.Value != "all" || r.NoServiceValue {
 		t.Errorf("SHARED: %+v", r)
 	}
-	if r := st["ONLY"]; r.Source != envSecretSource || r.Value != "s" {
+	if r := st["ONLY"]; r.Source != envSecretSource || r.Value != "s" || !r.NoServiceValue {
 		t.Errorf("ONLY: %+v", r)
 	}
 	// The env's own plain values show, beside a service value or alone.
 	if r := st["PINNED"]; r.EnvValue != "staging" {
 		t.Errorf("PINNED: %+v, want staging's own value", r)
 	}
-	if r := st["STAGING_ONLY"]; !r.EnvOnly || r.Value != "plain" {
+	if r := st["STAGING_ONLY"]; !r.EnvOnly || r.Value != "plain" || !r.NoServiceValue {
 		t.Errorf("STAGING_ONLY: %+v", r)
 	}
 	for name, r := range st {

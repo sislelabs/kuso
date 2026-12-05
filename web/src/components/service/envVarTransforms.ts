@@ -8,6 +8,12 @@
 
 import type { KusoEnvVar } from "@/types/projects";
 
+// The entries of an environment's effective read that are service rows.
+// A name only the environment sets renders as that environment's own row.
+export function serviceRowVars(envVars: readonly KusoEnvVar[]): KusoEnvVar[] {
+  return envVars.filter((v) => !v.noServiceValue && v.source !== "env-secret");
+}
+
 export interface Row {
   // Stable per-row id assigned at row-creation time. React's `key`
   // attribute reads this so renaming the var (which mutates `name`

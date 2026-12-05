@@ -49,6 +49,7 @@ import {
   reservedEnvWarning,
   rid,
   rowsShallowEqual,
+  serviceRowVars,
   rowUnchanged,
   toRow,
   type Row,
@@ -323,8 +324,7 @@ export function EnvVarsEditor({
   const [conflictNotified, setConflictNotified] = useState(false);
   useEffect(() => {
     if (!env.data) return;
-    const incoming = (env.data.envVars ?? [])
-      .filter((v) => v.source !== ENV_SECRET_SOURCE)
+    const incoming = serviceRowVars(env.data.envVars ?? [])
       .map((v) => toRow(v, project, addonByConn, knownScopes))
       .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
     if (!dirty) {
