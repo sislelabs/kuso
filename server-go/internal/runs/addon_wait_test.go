@@ -34,8 +34,8 @@ func TestObserve_AddonWaitIsTheReason(t *testing.T) {
 		t.Errorf("annotations = %v, want pending with the addon wait", r.Annotations)
 	}
 	p, _ = runFixture(t, nil, batchv1.JobStatus{Active: 1}, initWaiting(2*time.Second))
-	if r := observed(t, p); r.Annotations[annRunPhase] != "running" || r.Annotations[annRunMessage] != "" {
-		t.Errorf("a wait that only just began: %v", r.Annotations)
+	if r := observed(t, p); r.Annotations[annRunPhase] != "pending" || r.Annotations[annRunMessage] != StillStarting {
+		t.Errorf("a wait that only just began: %v, want only still starting", r.Annotations)
 	}
 }
 

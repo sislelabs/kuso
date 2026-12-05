@@ -817,10 +817,13 @@ func (s *Service) SandboxPod(ctx context.Context, project, name string) (ns, pod
 		}
 	}
 	msg := r.Annotations[annRunMessage]
-	if msg == "" {
-		msg = "phase " + r.Annotations[annRunPhase]
+	switch phase := r.Annotations[annRunPhase]; {
+	case phase == "succeeded" || phase == "failed" || phase == "cancelled":
+		return "", "", fmt.Errorf("%w: sandbox %s has ended (%s); create another", ErrConflict, name, phase)
+	case msg == "":
+		msg = StillStarting
 	}
-	return "", "", fmt.Errorf("%w: sandbox %s is not running yet (%s)", ErrConflict, name, msg)
+	return "", "", fmt.Errorf("%w: sandbox %s is not running yet: %s; retry in a few seconds", ErrConflict, name, msg)
 }
 
 // SandboxNamespace is the namespace project's sandboxes live in.
