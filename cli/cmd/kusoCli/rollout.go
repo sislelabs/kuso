@@ -180,7 +180,11 @@ func waitRollout(project string, services, groups []string, timeout time.Duratio
 		return okPolls >= 2, nil
 	})
 	if errors.Is(err, errPollTimeout) {
-		return &rolloutError{state: "timeout", msg: fmt.Sprintf("%s is not serving after %s: %s", target, timeout, last)}
+		msg := fmt.Sprintf("%s is not serving after %s: %s", target, timeout, last)
+		if strings.HasSuffix(last, rolloutLine(map[string]any{"rolloutPending": "applying"}, rolloutWaiting)) {
+			msg += "; nothing picked the change up, so check that kuso-operator is running: kuso health"
+		}
+		return &rolloutError{state: "timeout", msg: msg}
 	}
 	return err
 }
