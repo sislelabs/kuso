@@ -37,6 +37,7 @@ type launchPlan struct {
 	NeedValue []string `json:"needValue"`
 	Warnings  []string `json:"warnings"`
 	YAML      string   `json:"yaml"`
+	Refused   string   `json:"refused"`
 }
 
 // runLaunch is bootstrap_project with launch=true: plan from the repo's
@@ -52,6 +53,9 @@ func runLaunch(ctx context.Context, client *kusoclient.Client, args bootstrapPro
 	var plan launchPlan
 	if err := client.PostRaw(ctx, "/api/launch/plan", "application/json", body, true, &plan); err != nil {
 		return nil, fmt.Errorf("plan: %w", err)
+	}
+	if plan.Refused != "" {
+		return textResult(launchPlanText(plan) + "\nNothing changed, and this plan can't be applied as it is."), nil
 	}
 	if !args.Confirm {
 		return textResult(launchPlanText(plan) + "\nNothing changed. Call bootstrap_project again with launch=true confirm=true to apply this plan."), nil
