@@ -91,6 +91,8 @@ func (w *PortWait) Summary(listening int32) string {
 	s := fmt.Sprintf("The app is running but nothing is listening on port %d", w.Port)
 	if listening > 0 && listening != w.Port {
 		s += fmt.Sprintf("; its log says it listens on %d", listening)
+	} else if listening <= 0 {
+		s += " (if it serves no port, make it a worker: --runtime worker)"
 	}
 	return s
 }

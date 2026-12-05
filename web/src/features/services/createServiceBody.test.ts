@@ -87,6 +87,26 @@ describe("buildCreateServiceBody", () => {
       port: 80,
     });
   });
+
+  it("shapes a worker that runs a registry image with no port", () => {
+    expect(
+      buildCreateServiceBody({
+        source: "image",
+        name: "Jobs",
+        image: "postgres",
+        tag: "16-alpine",
+        port: "8080",
+        kind: "worker",
+        command: "sleep infinity",
+      }),
+    ).toEqual({
+      name: "jobs",
+      displayName: "Jobs",
+      runtime: "worker",
+      image: { repository: "postgres", tag: "16-alpine" },
+      command: ["sleep", "infinity"],
+    });
+  });
 });
 
 describe("followsProjectRepo", () => {

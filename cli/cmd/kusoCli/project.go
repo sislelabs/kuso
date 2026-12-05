@@ -521,7 +521,7 @@ var runServiceAdd = func(cmd *cobra.Command, args []string) error {
 	// repo. The server requires image.repository when runtime is
 	// "image" and rejects the request otherwise; the CLI mirrors
 	// that check so the failure is friendly.
-	if serviceAddRuntime == "image" {
+	if serviceAddRuntime == "image" || serviceAddRuntime == "worker" && serviceAddImageRepo != "" {
 		if serviceAddImageRepo == "" {
 			return fmt.Errorf("--runtime=image requires --image-repo (e.g. ghcr.io/owner/app)")
 		}
@@ -530,18 +530,18 @@ var runServiceAdd = func(cmd *cobra.Command, args []string) error {
 			Tag:        serviceAddImageTag,
 		}
 	} else if serviceAddImageRepo != "" || serviceAddImageTag != "" {
-		return fmt.Errorf("--image-repo / --image-tag only valid with --runtime=image")
+		return fmt.Errorf("--image-repo / --image-tag only valid with --runtime=image or --runtime=worker")
 	}
-	// runtime=worker: no repo of its own, inherits the sibling's
-	// image. Friendly client-side check so the user sees a clear
-	// message; the server enforces the same constraint server-side.
+	// runtime=worker: no repo of its own; runs the sibling's image
+	// (--from-service) or one from a registry (--image-repo). Friendly
+	// client-side check; the server enforces the same constraint.
 	if serviceAddRuntime == "worker" {
-		if serviceAddFromService == "" {
-			return fmt.Errorf("--runtime=worker requires --from-service (the sibling service whose image to reuse)")
+		if (serviceAddFromService == "") == (serviceAddImageRepo == "") {
+			return fmt.Errorf("--runtime=worker needs --from-service (the sibling service whose image to reuse) or --image-repo (an image from a registry), not both")
 		}
 		req.FromService = serviceAddFromService
 		if serviceAddRepo != "" || serviceAddBranch != "" {
-			return fmt.Errorf("--repo / --branch not valid with --runtime=worker (it reuses --from-service's image)")
+			return fmt.Errorf("--repo / --branch not valid with --runtime=worker (it runs an existing image)")
 		}
 		// Workers don't build independently. Drop the default "."
 		// repo path so the server-side spec stays clean (the worker
@@ -843,7 +843,9 @@ var serviceAddCmd = &cobra.Command{
   kuso service add analiz api --release-cmd 'npx prisma migrate deploy' --snapshot-before-deploy=on
   # Static site with build-time config:
   kuso service add analiz web --runtime static --static-build-cmd 'npm run build' --static-output-dir dist \
-    --build-arg NODE_ENV=production --public-env NEXT_PUBLIC_API_URL`,
+    --build-arg NODE_ENV=production --public-env NEXT_PUBLIC_API_URL
+  # A process that serves no port, from a registry image:
+  kuso service add analiz jobs --runtime worker --image-repo ghcr.io/acme/jobs --command 'node worker.js'`,
 	RunE: runServiceAdd,
 }
 
@@ -2314,8 +2316,8 @@ func init() {
 	serviceAddCmd.Flags().StringVar(&serviceAddRuntime, "runtime", "", "nixpacks|dockerfile|static|worker|image (default: detected from the repo — Dockerfile → dockerfile, else nixpacks); worker runs a headless argv (no Service/Ingress); image deploys an existing registry image without building")
 	serviceAddCmd.Flags().StringVar(&serviceAddDockerfile, "dockerfile", "", "Dockerfile filename relative to --path (runtime=dockerfile only; default \"Dockerfile\"), e.g. apps/web/Dockerfile.dev")
 	serviceAddCmd.Flags().IntVar(&serviceAddPort, "port", 8080, "container port")
-	serviceAddCmd.Flags().StringVar(&serviceAddImageRepo, "image-repo", "", "(runtime=image) registry image, e.g. ghcr.io/owner/app")
-	serviceAddCmd.Flags().StringVar(&serviceAddImageTag, "image-tag", "", "(runtime=image) tag — defaults to 'latest' server-side")
+	serviceAddCmd.Flags().StringVar(&serviceAddImageRepo, "image-repo", "", "(runtime=image, or runtime=worker for a headless process) registry image, e.g. ghcr.io/owner/app")
+	serviceAddCmd.Flags().StringVar(&serviceAddImageTag, "image-tag", "", "(runtime=image or worker) tag — defaults to 'latest' server-side")
 	serviceAddCmd.Flags().StringVar(&serviceAddFromService, "from-service", "", "(runtime=worker) sibling service whose image to reuse, e.g. api")
 	serviceAddCmd.Flags().StringArrayVar(&serviceAddCommand, "command", nil, "(runtime=worker) container command: one command line, or repeated once per argv word")
 	serviceAddCmd.Flags().BoolVar(&serviceSkipImageCheck, "skip-image-check", false, "don't ask the registry whether the image exists")
@@ -2339,7 +2341,7 @@ func init() {
 	serviceSetCmd.Flags().StringVar(&serviceSetDomains, "domains", "", "comma- or space-separated custom domains (replaces list; empty clears)")
 	serviceSetCmd.Flags().StringVar(&serviceSetInternal, "internal", "", "skip public Ingress (on|off)")
 	serviceSetCmd.Flags().StringVar(&serviceSetPrivateEgress, "private-egress", "", "deny public internet egress (on|off)")
-	serviceSetCmd.Flags().StringVar(&serviceSetTCPLiveness, "tcp-liveness", "", "default TCP liveness probe (on|off); off for a process that doesn't listen on its port; rolls the pods")
+	serviceSetCmd.Flags().StringVar(&serviceSetTCPLiveness, "tcp-liveness", "", "default TCP liveness probe (on|off); rolls the pods. A process that serves no port should be --runtime worker instead (no port checks at all)")
 	serviceSetCmd.Flags().StringVar(&serviceSetPlatformAPIEgress, "platform-api-egress", "", "allow pods to call the kuso API over in-cluster DNS (on|off)")
 	serviceSetCmd.Flags().StringVar(&serviceSetWaitForCI, "wait-for-ci", "", "hold push/PR builds until the commit's GitHub checks or GitLab jobs pass (on|off)")
 	serviceSetCmd.Flags().StringVar(&serviceSetStrictBuildSecrets, "strict-build-secrets", "", strictBuildSecretsHelp)
@@ -2431,8 +2433,8 @@ func init() {
 	serviceAddTopCmd.Flags().StringVar(&serviceAddRuntime, "runtime", "", "nixpacks|dockerfile|static|worker|image (default: detected from the repo — Dockerfile → dockerfile, else nixpacks); worker runs a headless argv (no Service/Ingress); image deploys an existing registry image without building")
 	serviceAddTopCmd.Flags().StringVar(&serviceAddDockerfile, "dockerfile", "", "Dockerfile filename relative to --path (runtime=dockerfile only; default \"Dockerfile\"), e.g. apps/web/Dockerfile.dev")
 	serviceAddTopCmd.Flags().IntVar(&serviceAddPort, "port", 8080, "container port")
-	serviceAddTopCmd.Flags().StringVar(&serviceAddImageRepo, "image-repo", "", "(runtime=image) registry image, e.g. ghcr.io/owner/app")
-	serviceAddTopCmd.Flags().StringVar(&serviceAddImageTag, "image-tag", "", "(runtime=image) tag — defaults to 'latest' server-side")
+	serviceAddTopCmd.Flags().StringVar(&serviceAddImageRepo, "image-repo", "", "(runtime=image, or runtime=worker for a headless process) registry image, e.g. ghcr.io/owner/app")
+	serviceAddTopCmd.Flags().StringVar(&serviceAddImageTag, "image-tag", "", "(runtime=image or worker) tag — defaults to 'latest' server-side")
 	serviceAddTopCmd.Flags().StringVar(&serviceAddFromService, "from-service", "", "(runtime=worker) sibling service whose image to reuse, e.g. api")
 	serviceAddTopCmd.Flags().StringArrayVar(&serviceAddCommand, "command", nil, "(runtime=worker) container command: one command line, or repeated once per argv word")
 	serviceAddTopCmd.Flags().BoolVar(&serviceSkipImageCheck, "skip-image-check", false, "don't ask the registry whether the image exists")
@@ -2454,7 +2456,7 @@ func init() {
 	serviceSetTopCmd.Flags().StringVar(&serviceSetDomains, "domains", "", "comma- or space-separated custom domains (replaces list; empty clears)")
 	serviceSetTopCmd.Flags().StringVar(&serviceSetInternal, "internal", "", "skip public Ingress (on|off)")
 	serviceSetTopCmd.Flags().StringVar(&serviceSetPrivateEgress, "private-egress", "", "deny public internet egress (on|off)")
-	serviceSetTopCmd.Flags().StringVar(&serviceSetTCPLiveness, "tcp-liveness", "", "default TCP liveness probe (on|off); off for a process that doesn't listen on its port; rolls the pods")
+	serviceSetTopCmd.Flags().StringVar(&serviceSetTCPLiveness, "tcp-liveness", "", "default TCP liveness probe (on|off); rolls the pods. A process that serves no port should be --runtime worker instead (no port checks at all)")
 	serviceSetTopCmd.Flags().StringVar(&serviceSetPlatformAPIEgress, "platform-api-egress", "", "allow pods to call the kuso API over in-cluster DNS (on|off)")
 	serviceSetTopCmd.Flags().StringVar(&serviceSetWaitForCI, "wait-for-ci", "", "hold push/PR builds until the commit's GitHub checks or GitLab jobs pass (on|off)")
 	serviceSetTopCmd.Flags().StringVar(&serviceSetStrictBuildSecrets, "strict-build-secrets", "", strictBuildSecretsHelp)

@@ -79,7 +79,7 @@ func (w rollbackEnvWire) result() rollbackResult {
 type rollbackArgs struct {
 	Project string `json:"project"`
 	Service string `json:"service" jsonschema:"service short name"`
-	Build   string `json:"build" jsonschema:"the build id to roll back TO — get one from list_builds; it must have status=succeeded and still have its image"`
+	Build   string `json:"build" jsonschema:"the build id to roll back TO (list_builds): succeeded, image still kept"`
 	Env     string `json:"env,omitempty" jsonschema:"environment; empty = production"`
 	Force   bool   `json:"force,omitempty" jsonschema:"allow a build of another branch than the environment deploys (project admin); only when the user asked for that build"`
 	Confirm bool   `json:"confirm,omitempty" jsonschema:"must be true: it deploys to a live environment"`
