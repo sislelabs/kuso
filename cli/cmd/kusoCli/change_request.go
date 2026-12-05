@@ -293,6 +293,10 @@ var trashRestoreCmd = &cobra.Command{
 		if outputFormat == "json" {
 			return jsonOut(it)
 		}
+		if it.Kind == "project" {
+			fmt.Printf("restored project %s\n", it.Project)
+			return nil
+		}
 		fmt.Printf("restored %s %s in %s\n", it.Kind, it.Name, it.Project)
 		return nil
 	},
