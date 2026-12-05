@@ -83,6 +83,8 @@ export function CronNode({ id, data }: { id: string; data: CronNodeData }) {
   const detail = summary(data.project, data.cron.spec);
 
   const status = deriveCronStatus(data.cron);
+  // Shown on the tile and part of its name, so a voice command can use it.
+  const scheduleLine = `${suspended ? "Paused · " : status.label === "Last run failed" ? "Last run failed · " : ""}${describeSchedule(schedule)}`;
   const tone = STATUS_TONE[status.tone];
   const kindLabel =
     kind === "http"
@@ -100,7 +102,7 @@ export function CronNode({ id, data }: { id: string; data: CronNodeData }) {
       tabIndex={data.__tabIndex ?? -1}
       role="button"
       aria-roledescription="cron job"
-      aria-label={`${displayName}, ${status.label}, ${suspended ? "paused" : describeSchedule(schedule)}`}
+      aria-label={`${displayName}, ${status.label}, ${scheduleLine}`}
       onContextMenu={data.__onContext}
       style={{ width: smallNodeWidth(displayName, CRON_NODE_CHROME) }}
       className={cn(
@@ -144,10 +146,7 @@ export function CronNode({ id, data }: { id: string; data: CronNodeData }) {
       <div className="mt-auto flex items-center justify-between gap-2 text-xs text-[var(--text-tertiary)]">
         <span className="flex min-w-0 items-center gap-1.5" title={scheduleTitle(schedule)}>
           <span aria-hidden className={cn("h-1.5 w-1.5 shrink-0 rounded-full", tone.dot)} />
-          <span className="truncate">
-            {suspended ? "Paused · " : status.label === "Last run failed" ? "Last run failed · " : ""}
-            {describeSchedule(schedule)}
-          </span>
+          <span className="truncate">{scheduleLine}</span>
         </span>
         <span className="min-w-0 max-w-[50%] shrink truncate" title={kindLabel}>{kindLabel}</span>
       </div>
