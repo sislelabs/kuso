@@ -1626,6 +1626,13 @@ if [[ "${KUSO_RELEASE_GH:-0}" == "1" ]]; then
     else
       git log --pretty=format:'- %s' "$(git describe --tags --abbrev=0 2>/dev/null || echo HEAD)..HEAD" > "$NOTES_FILE" || true
     fi
+    # GitHub rejects a release body over 125000 characters, and gh's
+    # error is swallowed below; leave room for the upgrade notes.
+    if [[ $(wc -c < "$NOTES_FILE") -gt 100000 ]]; then
+      head -c 100000 "$NOTES_FILE" | sed '$d' > "${NOTES_FILE}.cut"
+      printf '\n\n…list cut to fit GitHub; the full list is in CHANGELOG.md.\n' >> "${NOTES_FILE}.cut"
+      mv "${NOTES_FILE}.cut" "$NOTES_FILE"
+    fi
     if [[ -s "${RELEASE_IMPACT_FILE:-}" ]]; then
       printf '\n\n## Upgrade notes\n\n' >> "$NOTES_FILE"
       cat "$RELEASE_IMPACT_FILE" >> "$NOTES_FILE"
