@@ -145,7 +145,8 @@ Flags / env:
                                          request log (default off; errors = 4xx,
                                          5xx and slow requests only)
   KUSO_REGISTRY_STORAGE=100Gi            size of a new registry volume (default
-                                         20Gi; sizing: docs/LOG_PARTITIONING.md)
+                                         20Gi, less on a small disk; sizing:
+                                         docs/LOG_PARTITIONING.md)
   KUSO_SKIP_ARCH_CHECK=1                 skip the amd64-only architecture guard
                                          (only with self-built images)
   KUSO_REF                               git ref for manifests (default: the
@@ -640,6 +641,25 @@ buildkitd_mem_limit() {
     }'
 }
 
+# disk_sizes reads the free KiB of the disk kuso's data lands on and prints
+# the build cache cap, the registry, control-plane database and metrics
+# sizes. The defaults (48G together) apply when half the free disk holds
+# them; less scales each down, to no less than a floor. No input keeps the
+# defaults.
+disk_sizes() {
+  awk '
+    $1 ~ /^[0-9]+$/ { kib = $1 }
+    END {
+      f = kib / 1048576 / 2 / 48
+      if (kib == "" || f >= 1) { print "16GB 20Gi 10Gi 2GB"; exit }
+      bk = int(16 * f); if (bk < 4) bk = 4
+      reg = int(20 * f); if (reg < 5) reg = 5
+      pg = int(10 * f); if (pg < 2) pg = 2
+      pr = int(2048 * f); if (pr < 512) pr = 512
+      printf "%dGB %dGi %dGi %dMB\n", bk, reg, pg, pr
+    }'
+}
+
 ensure_registry_hosts_entry() {
   local ip="$1"
   if ! grep -q '\bkuso-registry\.kuso\.svc\.cluster\.local\b' /etc/hosts 2>/dev/null; then
@@ -979,10 +999,15 @@ if [[ "$REG_MINT" == "1" ]] && ! kubectl -n kuso get secret kuso-registry-auth >
   kubectl -n kuso label secret kuso-registry-auth app.kubernetes.io/name=kuso-registry --overwrite >/dev/null
 fi
 if [[ "$REG_MINT" == "1" ]]; then rm -f "$REG_MINT_FILE"; fi
+# A fresh install sizes the build cache, registry, control-plane database
+# and metrics from the free disk; a re-run keeps what is live.
+read -r BK_CACHE_NEW REGISTRY_NEW PG_STORAGE_NEW PROM_TSDB_NEW < <(
+  df -Pk /var/lib 2>/dev/null | awk 'NR == 2 { print $4 }' | disk_sizes
+)
 # An existing volume keeps its size: a claim can't shrink, and local-path
 # can't grow one, so applying any other size would fail the re-run.
 REGISTRY_STORAGE="$(kubectl -n kuso get pvc kuso-registry-data -o jsonpath='{.spec.resources.requests.storage}' 2>/dev/null || true)"
-REGISTRY_STORAGE="${REGISTRY_STORAGE:-${KUSO_REGISTRY_STORAGE:-20Gi}}"
+REGISTRY_STORAGE="${REGISTRY_STORAGE:-${KUSO_REGISTRY_STORAGE:-$REGISTRY_NEW}}"
 [[ "$REGISTRY_STORAGE" =~ ^[0-9]+(\.[0-9]+)?[KMGT]i?$ ]] \
   || die "KUSO_REGISTRY_STORAGE must be a size such as 100Gi, got '${REGISTRY_STORAGE}'"
 kuso_manifest "deploy/registry.yaml" \
@@ -1033,8 +1058,13 @@ BUILDKITD_MEM_LIMIT="$(
   } | buildkitd_mem_limit
 )" || BUILDKITD_MEM_LIMIT=6Gi
 log "buildkitd memory limit: ${BUILDKITD_MEM_LIMIT}"
+BK_CACHE="$(kubectl -n kuso get configmap kuso-buildkitd-config -o jsonpath='{.data.buildkitd\.toml}' 2>/dev/null \
+  | sed -n 's/^ *maxUsedSpace = "\([0-9.]*[KMGT]i*B*\)"$/\1/p' || true)"
+BK_CACHE="${BK_CACHE:-$BK_CACHE_NEW}"
+log "build cache cap per node: ${BK_CACHE}"
 kuso_manifest "deploy/buildkitd.yaml" \
   | sed "s/^              memory: 6Gi\$/              memory: ${BUILDKITD_MEM_LIMIT}/" \
+  | sed 's|^      maxUsedSpace = "16GB"$|      maxUsedSpace = "'"${BK_CACHE}"'"|' \
   | kubectl apply -f - >/dev/null
 if [[ "$BK_TLS_MINT" != "1" ]]; then
   kubectl -n kuso rollout status daemonset/kuso-buildkitd --timeout=180s \
@@ -1049,7 +1079,13 @@ fi
 # kuso-prometheus.kuso.svc.cluster.local:9090. CPU + memory still
 # work without prom (they read kube metrics-server).
 log "deploying in-cluster prometheus"
-kuso_manifest "deploy/prometheus.yaml" | kubectl apply -f - >/dev/null
+PROM_TSDB="$(kubectl -n kuso get deployment kuso-prometheus -o jsonpath='{.spec.template.spec.containers[0].args}' 2>/dev/null \
+  | grep -o 'retention\.size=[0-9.]*[KMGTP]*B' | head -n 1 | cut -d= -f2 || true)"
+PROM_TSDB="${PROM_TSDB:-$PROM_TSDB_NEW}"
+log "metrics storage cap: ${PROM_TSDB}"
+kuso_manifest "deploy/prometheus.yaml" \
+  | sed 's|retention\.size=2GB$|retention.size='"${PROM_TSDB}"'|' \
+  | kubectl apply -f - >/dev/null
 kubectl wait --for=condition=Available --timeout=120s \
   deployment/kuso-prometheus -n kuso || warn "kuso-prometheus not yet ready"
 
@@ -1199,7 +1235,12 @@ else
   #
   # A cluster that already runs more keeps its size on a re-run, whatever
   # the flag says now: applying 1 would drop its standbys.
-  PG_MANIFEST=$(kuso_manifest "deploy/postgres.yaml" | sed "s/^  replicas: 2\$/  replicas: ${PLATFORM_REPLICAS}/")
+  # A volume can't shrink, so a re-run keeps the live size.
+  PG_STORAGE="$(kubectl -n kuso get clusters.postgresql.cnpg.io kuso-postgres -o jsonpath='{.spec.storage.size}' 2>/dev/null || true)"
+  [[ "$PG_STORAGE" =~ ^[0-9]+(\.[0-9]+)?[KMGT]i?$ ]] || PG_STORAGE="$PG_STORAGE_NEW"
+  log "control-plane database volume: ${PG_STORAGE}"
+  PG_MANIFEST=$(kuso_manifest "deploy/postgres.yaml" | sed "s/^  replicas: 2\$/  replicas: ${PLATFORM_REPLICAS}/" \
+    | sed "s|^    size: 10Gi\$|    size: ${PG_STORAGE}|")
   PG_INSTANCES=$(pg_instances "$(kubectl -n kuso get clusters.postgresql.cnpg.io kuso-postgres -o jsonpath='{.spec.instances}' 2>/dev/null || true)" "${KUSO_POSTGRES_HA:-0}")
   if [[ "$PG_INSTANCES" -gt 1 ]]; then
     log "kuso-postgres Cluster: ${PG_INSTANCES} instances (primary + standbys)"
