@@ -14,9 +14,10 @@ func TestAdd_DefaultsActiveDeadline(t *testing.T) {
 		asked    int
 		want     int
 	}{
-		{"*/5 * * * *", 0, 3600},  // 10x5m is under the 1h floor
-		{"0 */2 * * *", 0, 72000}, // 10x2h
-		{"0 3 * * *", 0, 86400},   // 10x24h, capped at 24h
+		{"*/5 * * * *", 0, 600},   // 5m is under the 10m floor
+		{"0 * * * *", 0, 3600},    // one interval: a hung run skips at most the next one
+		{"0 */2 * * *", 0, 7200},  // 2h
+		{"0 3 * * *", 0, 86400},   // 24h
 		{"*/5 * * * *", 120, 120}, // an explicit deadline wins
 	}
 	for _, c := range cases {
