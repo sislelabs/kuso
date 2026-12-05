@@ -1051,4 +1051,8 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 - `kuso vulns show <project> <service|--addon addon>`: Findings for a service's or addon's live image
 - `kuso vulns update-image <project> <addon>`: Move an addon onto the newest image of its tag now (restarts it)
 
+### whoami
+
+- `kuso whoami`: Say whose credentials kuso sends (the Identity line of 'kuso version')
+
 <!-- END generated -->
