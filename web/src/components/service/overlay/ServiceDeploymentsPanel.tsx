@@ -1341,7 +1341,9 @@ function ImageReleaseRow({
   const { revision } = release;
   // Only a service revision can move every env; an env's own rollback row
   // belongs to that env.
-  const canAll = useCanChangeService(project, revision.name);
+  // An environment revision's name is the env ("web-production"), not a
+  // service: looking it up as one was a 404 on every service page.
+  const canAll = useCanChangeService(project, revision.kind === "service" ? revision.name : "");
   const canScopeAll = revision.kind === "service" && canAll;
   const onConfirm = () =>
     revert.mutate(
