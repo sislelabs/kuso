@@ -1,6 +1,7 @@
 package kusoCli
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -16,8 +17,8 @@ import (
 // `kuso audit` — read the audit log. Two modes:
 //
 //   kuso audit                          instance-wide (admin only)
-//   kuso audit --app <project>          project-scoped (Viewer is enough)
-//   kuso audit --app <project>/<svc>    one service's history
+//   kuso audit <project>                project-scoped (Viewer is enough)
+//   kuso audit <project> <svc>          one service's history
 //
 // --limit caps rows (default 30, max 1000). -o json dumps the
 // raw envelope.
@@ -30,30 +31,40 @@ var (
 )
 
 var auditCmd = &cobra.Command{
-	Use:   "audit",
-	Args:  cobra.NoArgs,
+	Use:   "audit [project] [service]",
+	Args:  cobra.MaximumNArgs(2),
 	Short: "Show the audit log (instance-wide, per-project, or per-service).",
 	Long: `Read the kuso audit log. With no flags this is the instance-wide view,
-which is admin-only. Pass --app <project> for a project-scoped read
-(project Viewer is enough), or --app <project>/<service> for one
-service's deploy history. Use --phase to narrow the per-service read to
+which is admin-only. Name a project for a project-scoped read
+(project Viewer is enough), or a project and a service for one
+service's deploy history (--app <project>[/<service>] does the same). Use --phase to narrow the per-service read to
 a deploy phase (default "production").`,
 	Example: `  kuso audit
   kuso audit --limit 50
-  kuso audit --app myproj
-  kuso audit --app myproj/web
-  kuso audit --app myproj/web --phase production -o json`,
+  kuso audit myproj
+  kuso audit myproj web
+  kuso audit myproj web --phase production -o json`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
 
 		project, service := "", ""
-		if auditApp != "" {
-			if i := strings.Index(auditApp, "/"); i >= 0 {
-				project, service = auditApp[:i], auditApp[i+1:]
+		app := auditApp
+		if len(args) > 0 {
+			if err := refuseSubcommandWord(cmd, args[0]); err != nil {
+				return err
+			}
+			if app != "" {
+				return fmt.Errorf("name the project either as an argument or with --app, not both")
+			}
+			app = strings.Join(args, "/")
+		}
+		if app != "" {
+			if i := strings.Index(app, "/"); i >= 0 {
+				project, service = app[:i], app[i+1:]
 			} else {
-				project = auditApp
+				project = app
 			}
 		}
 
@@ -98,7 +109,7 @@ a deploy phase (default "production").`,
 		for _, e := range out.Audit {
 			tw.Append([]string{
 				e.Timestamp,
-				dashIfEmpty(e.User),
+				dashIfEmpty(cmp.Or(e.UserName, e.User)),
 				dashIfEmpty(e.Severity),
 				dashIfEmpty(e.Action),
 				dashIfEmpty(e.Pipeline),

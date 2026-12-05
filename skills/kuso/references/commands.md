@@ -118,7 +118,7 @@ kuso project service placement show|set|clear <project> <service> [--label k=v].
 kuso project service deploy-hook <project> <service>   # show URL; --enable / --rotate / --disable; --secret prints the webhook secret
 
 # Prebuilt images, staging first (runtime=image; a deploy-level or env-limited token is enough)
-kuso deploy image <project> <service> --env staging --tag v2 --wait   # only staging; digest pinned; hook runs first
+kuso deploy image <project> <service> --env staging --tag v2 --wait   # only staging; digest pinned; hook runs first (no --env = production)
 kuso promote <project> <service> --from staging --wait --yes          # exactly that image to production, no rebuild
 kuso deploy image <project> <service> --env staging --follow-service  # back on the service's image
 #   CI without the CLI: curl -X POST '<deploy-hook url>?tag=v2&env=staging'
@@ -275,7 +275,7 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 
 ### audit
 
-- `kuso audit`: Show the audit log (instance-wide, per-project, or per-service).
+- `kuso audit [project] [service]`: Show the audit log (instance-wide, per-project, or per-service).
 - `kuso audit verify`: Check the audit log's hash chains for edited or deleted rows (admin only).
 
 ### backup
@@ -620,7 +620,7 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 
 ### needs
 
-- `kuso needs`: What needs you now, most urgent first, with the fix for each
+- `kuso needs [project]`: What needs you now, most urgent first, with the fix for each
 - `kuso needs dismiss <id>`: Hide an item until it starts over, or snooze it with --for
 - `kuso needs restore <id>`: Show a dismissed or snoozed item again
 

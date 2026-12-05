@@ -21,6 +21,7 @@ type AuditEntry struct {
 	ID        int64  `json:"id"`
 	Timestamp string `json:"timestamp"`
 	User      string `json:"user"`
+	UserName  string `json:"userName,omitempty"`
 	Severity  string `json:"severity"`
 	Action    string `json:"action"`
 	Namespace string `json:"namespace"`

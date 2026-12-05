@@ -55,6 +55,9 @@ var runCmd = &cobra.Command{
 		}
 		project, service := args[0], args[1]
 		command := args[2:]
+		if err := refuseSubcommandWord(cmd, project); err != nil {
+			return err
+		}
 		if strings.Contains(runEnvName, "=") {
 			return fmt.Errorf("--env names an environment; use --set-env %s to set a variable", runEnvName)
 		}
@@ -66,7 +69,6 @@ var runCmd = &cobra.Command{
 		if where == "" {
 			where = "production"
 		}
-		fmt.Fprintf(os.Stderr, "Running in the %s environment, with its image and secrets.\n", where)
 		req := kusoApi.CreateRunRequest{
 			Command:        command,
 			Env:            envVars,
@@ -104,6 +106,7 @@ var runCmd = &cobra.Command{
 		}
 		runName := data.Metadata.Name
 		phase := data.Metadata.Annotations["kuso.sislelabs.com/run-phase"]
+		fmt.Fprintf(os.Stderr, "Running in the %s environment, with its image and secrets.\n", where)
 		fmt.Fprintf(os.Stderr, "run %s created (phase=%s)\n  command: %s\n",
 			runName, phase, strings.Join(command, " "))
 
