@@ -55,6 +55,18 @@ describe("humanizeAuditMessage", () => {
     });
   });
 
+  // r9h UX-4: a typed route row showed "DELETE /api/projects/…", and an
+  // undo showed the internal "patch" summary and revision id.
+  it("keeps route paths, patch summaries and revision ids out of the text", () => {
+    expect(humanizeAuditMessage("staged.delete", "DELETE /api/projects/ux/staged/ux", nameOf)).toEqual({
+      text: "",
+      details: ["DELETE /api/projects/ux/staged/ux"],
+    });
+    expect(
+      humanizeAuditMessage("revision.undo", 'undid service change "patch" in staging (revision 0193a7c2f1e4)', nameOf),
+    ).toEqual({ text: "undid a settings change in staging", details: ["revision 0193a7c2f1e4"] });
+  });
+
   it("tidies secret messages and action echoes", () => {
     expect(humanizeAuditMessage("secret.set", 'set key="STRIPE_SECRET_KEY" env="" (value redacted)', nameOf).text).toBe(
       "set STRIPE_SECRET_KEY (value redacted)",

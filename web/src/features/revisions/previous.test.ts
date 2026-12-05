@@ -59,14 +59,22 @@ describe("settingMoves", () => {
   const snap = { patch: { port: 9090, image: { repository: "x" }, healthcheck: { path: "/up" } }, before: { port: 8080 } };
   it("lists each field the undo puts back, from and to", () => {
     expect(settingMoves(snap, true)).toEqual([
-      { field: "healthcheck", from: '{"path":"/up"}', to: "unset" },
+      { field: "healthcheck", from: "path: /up", to: "unset" },
       { field: "port", from: "9090", to: "8080" },
     ]);
   });
   it("lists the saved values for a revert", () => {
     expect(settingMoves(snap, false).map((m) => [m.field, m.to])).toEqual([
-      ["healthcheck", '{"path":"/up"}'],
+      ["healthcheck", "path: /up"],
       ["port", "9090"],
+    ]);
+  });
+  // r9h UX-4: the dialog showed the files' raw JSON, contents included.
+  it("names lists by their entries, not as JSON", () => {
+    const files = { patch: { files: [{ path: "/hello.txt", content: "hi" }], command: ["sh", "-c", "run"] }, before: { files: [] } };
+    expect(settingMoves(files, true)).toEqual([
+      { field: "command", from: "sh -c run", to: "unset" },
+      { field: "files", from: "/hello.txt", to: "none" },
     ]);
   });
 });

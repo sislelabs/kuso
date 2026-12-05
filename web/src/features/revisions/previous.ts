@@ -100,9 +100,36 @@ export interface SettingMove {
   to: string;
 }
 
+// A list entry by what names it (a file's path, a domain's host), so a
+// file's contents never land in the dialog.
+function entryName(v: unknown): string {
+  if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") return String(v);
+  if (v && typeof v === "object") {
+    for (const k of ["path", "host", "name", "key"]) {
+      const n: unknown = (v as Record<string, unknown>)[k];
+      if (typeof n === "string" && n) return n;
+    }
+  }
+  return "";
+}
+
+function plainValue(v: unknown): string {
+  if (Array.isArray(v)) {
+    if (v.length === 0) return "none";
+    const names = v.map(entryName);
+    return names.every(Boolean) ? names.join(v.every((x) => typeof x === "string") ? " " : ", ") : `${v.length} entries`;
+  }
+  if (v && typeof v === "object") {
+    return Object.entries(v)
+      .map(([k, x]) => `${k}: ${plainValue(x)}`)
+      .join(", ");
+  }
+  return String(v);
+}
+
 function showValue(v: unknown): string {
   if (v === undefined || v === null || v === "") return "unset";
-  const text = typeof v === "string" ? v : JSON.stringify(v);
+  const text = plainValue(v);
   return text.length > 60 ? `${text.slice(0, 59)}…` : text;
 }
 

@@ -274,8 +274,15 @@ export function humanizeAuditMessage(
   const details: string[] = [];
   if (!text) return { text, details };
 
-  // Route-named rows carry "PUT /api/…" as their message; the title says it.
-  if (action?.startsWith("api ") && /^[A-Z]+ \/api\//.test(text)) return { text: "", details: [text] };
+  // Route rows carry "PUT /api/…" as their message; the title says it.
+  if (/^[A-Z]+ \/api\//.test(text)) return { text: "", details: [text] };
+
+  // A settings save's revision summary is the internal "patch".
+  text = text.replace(/\b(\w+) change "patch"/, (_m, kind: string) => (kind === "service" ? "a settings change" : `a ${kind} change`));
+  text = text.replace(/\s*\((revision [^()]+)\)/, (_m, rev: string) => {
+    details.push(rev);
+    return "";
+  });
 
   // Some writers just echo the action ("deployhook.enable for a/b").
   if (action && text.startsWith(`${action} `)) text = text.slice(action.length).replace(/^\s*for\s+/, "");
