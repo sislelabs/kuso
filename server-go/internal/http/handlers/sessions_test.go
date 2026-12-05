@@ -58,6 +58,15 @@ func TestSessionUndoNamesWhatItCreated(t *testing.T) {
 		!strings.Contains(steps[1].Reason, "'kuso cron delete-project p report'") {
 		t.Fatalf("steps = %+v", steps)
 	}
+	// Created and deleted in the same session: nothing is left to delete.
+	steps = planUndo([]db.Revision{
+		{ID: "d", Project: "p", Kind: "cron", Name: "web-bad", Summary: "cron delete"},
+		{ID: "e", Project: "p", Kind: "cron", Name: "web-good", Summary: "cron create (0 4 * * *)", Snapshot: []byte(`{"informational":true,"service":"web","cron":"good"}`)},
+		{ID: "c", Project: "p", Kind: "cron", Name: "web-bad", Summary: "cron create (0 3 * * *)", Snapshot: []byte(`{"informational":true,"service":"web","cron":"bad"}`)},
+	})
+	if len(steps) != 1 || steps[0].Revision != "e" {
+		t.Fatalf("steps = %+v", steps)
+	}
 	for _, c := range []struct {
 		e    audit.Entry
 		want string

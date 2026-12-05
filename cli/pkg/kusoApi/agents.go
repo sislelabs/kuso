@@ -2,6 +2,7 @@ package kusoApi
 
 import (
 	"net/url"
+	"strconv"
 
 	"github.com/go-resty/resty/v2"
 
@@ -25,10 +26,10 @@ func (k *KusoClient) GenerateSecret(project, service string, req GenerateSecretR
 }
 
 // ListSessions is GET /api/sessions: agent sessions, newest first.
-func (k *KusoClient) ListSessions(mine bool) (*resty.Response, error) {
-	q := ""
+func (k *KusoClient) ListSessions(mine bool, limit int) (*resty.Response, error) {
+	q := "?limit=" + strconv.Itoa(limit)
 	if mine {
-		q = "?mine=1"
+		q += "&mine=1"
 	}
 	return k.client.Get("/api/sessions" + q)
 }
