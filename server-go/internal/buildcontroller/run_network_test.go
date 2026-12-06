@@ -54,8 +54,9 @@ func TestBuildRunNetworkIsDefaultIsolated(t *testing.T) {
 }
 
 // Under the shipped start.sh a RUN step has its own network namespace with
-// the pod's MTU, can't reach what listens on the daemon's loopback, and
-// still has DNS and internet access.
+// the pod's MTU, can't reach what listens on the daemon's loopback or the
+// registry port on a private address (M1: an anonymous kuso-registry), and
+// still has DNS and internet access. The daemon itself still pushes.
 func TestBuildRunNetwork_Docker(t *testing.T) {
 	if os.Getenv("KUSO_TEST_DOCKER") == "" {
 		t.Skip("docker-backed test: set KUSO_TEST_DOCKER=1 (make test-docker) to run it")
@@ -78,7 +79,8 @@ func TestBuildRunNetwork_Docker(t *testing.T) {
 		}
 	}
 	dockerfile := `FROM busybox:1.38
-RUN echo "MTU=$(cat /sys/class/net/eth*/mtu)"; ip -4 addr| grep inet; nc -z -w2 127.0.0.1 1234 && echo REACHED-DAEMON; wget -q -O /dev/null http://example.com && echo INTERNET-OK
+ARG REG
+RUN echo "MTU=$(cat /sys/class/net/eth*/mtu)"; ip -4 addr| grep inet; nc -z -w2 127.0.0.1 1234 && echo REACHED-DAEMON; wget -q -T 5 -O /dev/null http://$REG:5000/v2/ && echo REACHED-REGISTRY; wget -q -O /dev/null http://example.com && echo INTERNET-OK
 `
 	if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte(dockerfile), 0o644); err != nil {
 		t.Fatal(err)
@@ -86,6 +88,13 @@ RUN echo "MTU=$(cat /sys/class/net/eth*/mtu)"; ip -4 addr| grep inet; nc -z -w2 
 	id := fmt.Sprintf("kuso-runnet-%d", time.Now().UnixNano())
 	must("network", "create", "-o", "com.docker.network.driver.mtu=1430", id)
 	t.Cleanup(func() { _, _ = run("network", "rm", id) })
+	must("run", "-d", "--rm", "--name", id+"-reg", "--network", id, "--network-alias", "kuso-registry.kuso.svc.cluster.local", "registry:3.1.2")
+	t.Cleanup(func() { _, _ = run("rm", "-fv", id+"-reg") })
+	regIP, err := run("inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", id+"-reg")
+	if err != nil {
+		t.Fatalf("registry ip: %v\n%s", err, regIP)
+	}
+	regIP = strings.TrimSpace(regIP)
 	for _, tc := range []struct {
 		mode          string
 		sharesNetwork bool
@@ -106,7 +115,8 @@ RUN echo "MTU=$(cat /sys/class/net/eth*/mtu)"; ip -4 addr| grep inet; nc -z -w2 
 				time.Sleep(time.Second)
 			}
 			out, err := run("exec", name, "buildctl", "--addr", "tcp://127.0.0.1:1234", "build", "--no-cache", "--frontend", "dockerfile.v0",
-				"--local", "context=/etc/buildkit", "--local", "dockerfile=/etc/buildkit", "--progress", "plain")
+				"--local", "context=/etc/buildkit", "--local", "dockerfile=/etc/buildkit", "--progress", "plain",
+				"--opt", "build-arg:REG="+regIP, "--output", "type=image,name=kuso-registry.kuso.svc.cluster.local:5000/t/run:"+tc.mode+",push=true")
 			if err != nil {
 				t.Fatalf("build: %v\n%s", err, out)
 			}
@@ -118,7 +128,8 @@ RUN echo "MTU=$(cat /sys/class/net/eth*/mtu)"; ip -4 addr| grep inet; nc -z -w2 
 				}
 			}
 			got := strings.Join(lines, "\n")
-			if strings.Contains(got, "REACHED-DAEMON") != tc.sharesNetwork || strings.Contains(got, "198.18.") == tc.sharesNetwork {
+			if strings.Contains(got, "REACHED-DAEMON") != tc.sharesNetwork || strings.Contains(got, "REACHED-REGISTRY") != tc.sharesNetwork ||
+				strings.Contains(got, "198.18.") == tc.sharesNetwork {
 				t.Errorf("RUN step network:\n%s", got)
 			}
 			if !strings.Contains(got, "MTU=1430") || !strings.Contains(got, "INTERNET-OK") {
