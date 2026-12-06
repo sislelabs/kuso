@@ -27,6 +27,8 @@ type sweep struct {
 	pvcsErr  error
 	jobs     map[string][]batchv1.Job
 	jobsErr  error
+	pods     map[string][]*corev1.Pod
+	podsErr  error
 }
 
 func newSweep(kc *kube.Client) *sweep { return &sweep{kc: kc} }
@@ -84,6 +86,32 @@ func (s *sweep) volumeJobsIn(ctx context.Context, ns string) ([]batchv1.Job, err
 		}
 	}
 	return out, nil
+}
+
+// volumeBackupPods are the pods of volume backup Jobs in ns.
+func (s *sweep) volumeBackupPods(ctx context.Context, ns string) ([]*corev1.Pod, error) {
+	if s.pods == nil && s.podsErr == nil {
+		sel := labels.SelectorFromSet(labels.Set{volbackup.LabelRole: volbackup.RoleBackup})
+		pods, ok := s.kc.Cache.ListPodsByLabel(sel)
+		if !ok {
+			list, err := s.kc.Clientset.CoreV1().Pods(s.ns).List(ctx, metav1.ListOptions{LabelSelector: sel.String()})
+			if err != nil {
+				s.podsErr = err
+				return nil, err
+			}
+			pods = make([]*corev1.Pod, len(list.Items))
+			for i := range list.Items {
+				pods[i] = &list.Items[i]
+			}
+		}
+		s.pods = map[string][]*corev1.Pod{}
+		for _, p := range pods {
+			if s.ns == "" || p.Namespace == s.ns {
+				s.pods[p.Namespace] = append(s.pods[p.Namespace], p)
+			}
+		}
+	}
+	return s.pods[ns], s.podsErr
 }
 
 func (s *sweep) volumeBound(ctx context.Context, ns, name string) (bool, error) {
