@@ -303,6 +303,7 @@ func (w *Watcher) tick(ctx context.Context) {
 	// Dispatch deferred actions outside the lock. Any one of these can
 	// block on a slow kube apiserver — that's fine now because nothing
 	// else needs w.mu while we wait.
+	uncordonFailed := map[string]bool{}
 	for _, a := range actions {
 		switch a.kind {
 		case "cordon":
@@ -344,6 +345,7 @@ func (w *Watcher) tick(ctx context.Context) {
 				// on a Ready node and re-enqueues this uncordon automatically.
 				// So we just log and skip the emit; the retry is structural.
 				w.Logger.Warn("nodewatch uncordon (will retry next tick)", "node", a.node.Name, "err", err)
+				uncordonFailed[a.node.Name] = true
 				continue
 			}
 			// Only emit a "recovered" card when we assembled a real event —
@@ -364,6 +366,11 @@ func (w *Watcher) tick(ctx context.Context) {
 				w.Logger.Warn("nodewatch stamp notready-since", "node", a.node.Name, "err", err)
 			}
 		case "clear-notready-marker":
+			// The retry's recovered card is dated from this marker, so
+			// clearing it after a failed uncordon would make the retry silent.
+			if uncordonFailed[a.node.Name] {
+				continue
+			}
 			patch := []byte(fmt.Sprintf(
 				`{"metadata":{"annotations":{%q:null}}}`, NotReadySinceAnnotation))
 			if _, err := w.Kube.Clientset.CoreV1().Nodes().Patch(
