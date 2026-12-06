@@ -143,6 +143,46 @@ func TestTickRetriesUncordonAfterFailure(t *testing.T) {
 	}
 }
 
+// REL-1: a failed uncordon must keep the NotReady-since marker, or the
+// retry that succeeds next tick has no downtime to report and the
+// "node recovered" card never answers the earlier unreachable page.
+func TestTickRecoveredFiresAfterUncordonRetry(t *testing.T) {
+	t.Parallel()
+	node := readyNode("worker", true, map[string]string{
+		CordonAnnotation:        "true",
+		NotReadySinceAnnotation: time.Now().Add(-10 * time.Minute).UTC().Format(time.RFC3339),
+	})
+	cs := kubefake.NewSimpleClientset(node)
+	failNext := true
+	cs.PrependReactor("patch", "nodes", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		if failNext {
+			failNext = false
+			return true, nil, fmt.Errorf("simulated transient apiserver error")
+		}
+		return false, nil, nil
+	})
+	var got []notify.Event
+	d := notify.New(nil, slogDiscard(), 0)
+	d.SetEventHook(func(e notify.Event) { got = append(got, e) })
+	w := &Watcher{Kube: &kube.Client{Clientset: cs}, Notify: d, Logger: slogDiscard()}
+	w.notReadySince = map[string]time.Time{}
+	w.alerted = map[string]struct{}{}
+
+	w.tick(context.Background())
+	w.tick(context.Background())
+
+	n, _ := cs.CoreV1().Nodes().Get(context.Background(), "worker", metav1.GetOptions{})
+	if n.Spec.Unschedulable {
+		t.Fatal("uncordon retry should have succeeded on tick 2")
+	}
+	if len(got) != 1 || got[0].Type != notify.NodeRecovered("worker", 0).Type {
+		t.Fatalf("want one node-recovered event after the retried uncordon, got %+v", got)
+	}
+	if _, has := n.Annotations[NotReadySinceAnnotation]; has {
+		t.Error("NotReady-since marker should be cleared once the uncordon succeeds")
+	}
+}
+
 // TestCordonSkipsAlreadyUnschedulable covers the P2 bug where cordon()
 // stamped OUR ownership marker onto a node that was ALREADY unschedulable
 // (cordoned by an operator/pkgupdates/manual kubectl). That false claim
