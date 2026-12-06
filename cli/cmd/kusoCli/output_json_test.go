@@ -125,6 +125,28 @@ func TestRunFollowJSON(t *testing.T) {
 	}
 }
 
+// AG-2: the ingress's HTML 502 during a server roll carries no code of its
+// own; the JSON error still needs one an agent can retry on.
+func TestIngressGatewayErrorHasACode(t *testing.T) {
+	scriptedServer(t, []scriptedResp{{502, "<html><body>502 Bad Gateway</body></html>"}})
+	_, err := runRoot(t, "run", "cancel", "p", "r1")
+	var b strings.Builder
+	writeJSONError(&b, "x", err)
+	var got commandError
+	if json.Unmarshal([]byte(b.String()), &got) != nil || got.Code != "unavailable" || got.Status != 502 {
+		t.Errorf("got %s", b.String())
+	}
+}
+
+func TestStatusWithoutProjectIsUsage(t *testing.T) {
+	t.Chdir(t.TempDir())
+	scriptedServer(t, []scriptedResp{{200, `{}`}})
+	_, err := runRoot(t, "status")
+	if err == nil || exitCodeOf(classifyUsage(err)) != 2 {
+		t.Fatalf("want a usage error (exit 2), got %v", err)
+	}
+}
+
 func TestNetworkErrorHasACode(t *testing.T) {
 	scriptedServer(t, []scriptedResp{{0, ""}})
 	_, err := jsonRun(t, "run", "cancel", "p", "r1", "-o", "json")
