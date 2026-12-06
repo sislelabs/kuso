@@ -115,6 +115,8 @@ printf '{"schemaVersion":1,"createdAt":"%s","project":"%s","addon":"%s","addonKi
 aws s3 cp --endpoint-url "${S3_ENDPOINT}" /tmp/manifest.json "${URL}.manifest.json"
 DONE=1
 echo "==> backup done (sha256=${SHA} bytes=${BYTES} consistency=${CONSISTENCY})"
+# Backup health reads this to flag a volume whose copies keep coming out torn.
+{ printf 'consistency=%s\n' "${CONSISTENCY}" > "${KUSO_TERMINATION_LOG:-/dev/termination-log}"; } 2>/dev/null || true
 
 # Retention: the newest KEEP_MIN of each series (scheduled, manual,
 # pre-restore) survive whatever their age. A prune problem never fails the
