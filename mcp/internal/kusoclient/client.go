@@ -210,7 +210,9 @@ func (e *APIError) Envelope() Envelope {
 	return env
 }
 
-// statusCode mirrors server-go/internal/httperr.Code.
+// statusCode mirrors server-go/internal/httperr.Code, except that a 502 or
+// 504 without a code is the ingress answering for a restarting server, so
+// it is unavailable (retry) rather than internal.
 func statusCode(status int) string {
 	switch status {
 	case http.StatusBadRequest:
@@ -233,7 +235,7 @@ func statusCode(status int) string {
 		return "invalid"
 	case http.StatusTooManyRequests:
 		return "rate_limited"
-	case http.StatusServiceUnavailable:
+	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
 		return "unavailable"
 	}
 	if status >= 500 {
