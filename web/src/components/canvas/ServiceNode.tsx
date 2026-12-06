@@ -27,7 +27,8 @@ import { ErrorBadge, VulnBadge } from "./NodeBadges";
 import { failureCause } from "./failureCause";
 import type { ErrorSummary, VulnSummary } from "./badgeSummary";
 import { NodeHandles } from "./NodeHandles";
-import { nodeFocusClass, type CanvasNodeA11y } from "./nodeA11y";
+import type { CanvasNodeA11y } from "./nodeA11y";
+import { NodeActivator } from "./NodeActivator";
 import { COMPACT_SERVICE_NODE_HEIGHT, COMPACT_SERVICE_NODE_WIDTH, serviceNodeWidth } from "./geometry";
 import { nodeActionButtonClass, nodeBorderClass, nodeCardClass, nodeNameClass, nodeRailClass } from "./nodeStyle";
 import { StagedDot } from "@/components/staged";
@@ -105,14 +106,6 @@ export function ServiceNode({ id, data }: { id: string; data: ServiceNodeData })
   return (
     <div
       data-node-context
-      data-canvas-node={id}
-      data-focus-key={`service:${shortName}`}
-      tabIndex={data.__tabIndex ?? -1}
-      role="button"
-      aria-roledescription="service"
-      aria-label={[displayName, status.label, cause ?? "", data.errors?.occurrences ? `${plural(data.errors.occurrences, "error")} in 24h` : ""]
-        .filter(Boolean)
-        .join(", ")}
       onContextMenu={(e) => data.__onContext?.(e, neverServed ? undefined : url)}
       style={
         compact
@@ -127,9 +120,18 @@ export function ServiceNode({ id, data }: { id: string; data: ServiceNodeData })
         // Never deployed: a dashed outline, like the pending edges into it.
         status.kind === "not_deployed" && "border-dashed",
         dimmed && "opacity-70",
-        nodeFocusClass,
+        "isolate",
       )}
     >
+      <NodeActivator
+        id={id}
+        focusKey={`service:${shortName}`}
+        tabIndex={data.__tabIndex}
+        roleDescription="service"
+        label={[displayName, status.label, cause ?? "", data.errors?.occurrences ? `${plural(data.errors.occurrences, "error")} in 24h` : ""]
+          .filter(Boolean)
+          .join(", ")}
+      />
       <NodeHandles />
       <span aria-hidden className={cn(nodeRailClass, tone.dot)} />
 
