@@ -170,25 +170,31 @@ func (d *DB) InsertNotificationEvent(ctx context.Context, e NotificationEvent) e
 // alert.fired type for channel delivery). A rule firing for several
 // targets closes a fire row once every target it named ("targets") has
 // had its own all-clear, even while the rule keeps firing for others.
+// The CASE pins the order: the single-probe full all-clear check runs
+// first, so the per-target walk only sees the few fire rows it leaves.
 const attentionPredicate = `(("severity" IN ('warn','error') OR "type" = 'alert.fired' OR "type" = 'update.available' OR "type" LIKE 'security.%')
 	AND NOT ("type" = 'alert.fired' AND COALESCE(NULLIF("extra", '')::jsonb->>'state', '') = 'resolved')
-	AND NOT ("type" = 'alert.fired' AND COALESCE(NULLIF("extra", '')::jsonb->>'targets', '') <> ''
+	AND NOT ("type" = 'alert.fired' AND CASE WHEN EXISTS (
+		SELECT 1 FROM "NotificationEvent" r
+		WHERE r."type" = 'alert.fired'
+		  AND NULLIF(r."extra", '')::jsonb->>'rule_id' = NULLIF("NotificationEvent"."extra", '')::jsonb->>'rule_id'
+		  AND COALESCE(r."project", '') = COALESCE("NotificationEvent"."project", '')
+		  AND r."id" > "NotificationEvent"."id"
+		  AND r."project" IS NOT DISTINCT FROM "NotificationEvent"."project"
+		  AND NULLIF(r."extra", '')::jsonb->>'state' = 'resolved'
+		  AND COALESCE(NULLIF(r."extra", '')::jsonb->>'partial', '') = '')
+	  THEN TRUE
+	  ELSE COALESCE(NULLIF("extra", '')::jsonb->>'targets', '') <> ''
 		AND NOT EXISTS (
 			SELECT 1 FROM unnest(string_to_array(NULLIF("NotificationEvent"."extra", '')::jsonb->>'targets', ',')) AS tgt(name)
 			WHERE NOT EXISTS (
 				SELECT 1 FROM "NotificationEvent" p
 				WHERE p."id" > "NotificationEvent"."id" AND p."type" = 'alert.fired'
 				  AND NULLIF(p."extra", '')::jsonb->>'state' = 'resolved'
+				  AND COALESCE(NULLIF(p."extra", '')::jsonb->>'targets', '') <> ''
 				  AND NULLIF(p."extra", '')::jsonb->>'rule_id' = NULLIF("NotificationEvent"."extra", '')::jsonb->>'rule_id'
-				  AND tgt.name = ANY(string_to_array(NULLIF(p."extra", '')::jsonb->>'targets', ',')))))
-	AND NOT ("type" = 'alert.fired' AND EXISTS (
-		SELECT 1 FROM "NotificationEvent" r
-		WHERE r."type" = 'alert.fired'
-		  AND NULLIF(r."extra", '')::jsonb->>'rule_id' = NULLIF("NotificationEvent"."extra", '')::jsonb->>'rule_id'
-		  AND r."id" > "NotificationEvent"."id"
-		  AND r."project" IS NOT DISTINCT FROM "NotificationEvent"."project"
-		  AND NULLIF(r."extra", '')::jsonb->>'state' = 'resolved'
-		  AND COALESCE(NULLIF(r."extra", '')::jsonb->>'partial', '') = ''))
+				  AND tgt.name = ANY(string_to_array(NULLIF(p."extra", '')::jsonb->>'targets', ','))))
+	  END)
 	AND NOT EXISTS (
 		SELECT 1 FROM "NotificationEvent" r
 		WHERE COALESCE(r."project", '') = COALESCE("NotificationEvent"."project", '')
