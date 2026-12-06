@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -114,12 +115,33 @@ func classifyBuildStatus(id string, b buildSummaryRow) (terminal bool, err error
 // the deadline.
 const buildMissingGrace = time.Minute
 
+// maxSupersedeFollows bounds how many superseding builds one wait follows.
+const maxSupersedeFollows = 5
+
+var supersededByRe = regexp.MustCompile(`superseded by (\S+)`)
+
+// buildSupersededBy is the build that replaced b, when b was cancelled because
+// a newer build of its branch took over. The builds list carries that only
+// in the build's message ("superseded by <build>").
+func buildSupersededBy(b buildSummaryRow) string {
+	if b.Status != "cancelled" && b.Status != "superseded" {
+		return ""
+	}
+	if m := supersededByRe.FindStringSubmatch(b.ErrorMessage); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
 // pollBuildToTerminal polls the builds list until build buildID reaches a
-// terminal status, printing each status change, and returns that status.
+// terminal status, printing each status change, and returns the build it
+// ended on and that status. A build superseded by a newer build of its
+// branch is followed to that build, whose image carries its changes too.
 // Transport errors and 5xx (the server restarting mid-deploy) are retried
 // for about two minutes.
-func pollBuildToTerminal(project, service, buildID string, timeout time.Duration) (string, error) {
+func pollBuildToTerminal(project, service, buildID string, timeout time.Duration) (string, string, error) {
 	last, shown := "", ""
+	follows := 0
 	var missingSince time.Time
 	p := newPoller(5*time.Second, timeout, 24)
 	err := p.run("poll builds", func() (*resty.Response, error) {
@@ -139,6 +161,12 @@ func pollBuildToTerminal(project, service, buildID string, timeout time.Duration
 				shown = line
 			}
 			last = b.Status
+			if newer := buildSupersededBy(b); newer != "" && newer != buildID && follows < maxSupersedeFollows {
+				follows++
+				fmt.Printf("build %s was superseded by %s, a newer build of the same branch that includes its changes; following %s\n", buildID, newer, newer)
+				buildID, shown, last = newer, "", ""
+				return false, nil
+			}
 			return classifyBuildStatus(buildID, b)
 		}
 		if missingSince.IsZero() {
@@ -149,12 +177,9 @@ func pollBuildToTerminal(project, service, buildID string, timeout time.Duration
 		return false, nil
 	})
 	if errors.Is(err, errPollTimeout) {
-		return "", fmt.Errorf("build %s did not finish within %s (last status %q); re-attach with `kuso build wait %s %s %s`", buildID, timeout, last, project, service, buildID)
+		return buildID, "", fmt.Errorf("build %s did not finish within %s (last status %q); re-attach with `kuso build wait %s %s %s`", buildID, timeout, last, project, service, buildID)
 	}
-	if err != nil {
-		return last, err
-	}
-	return last, nil
+	return buildID, last, err
 }
 
 // pickBuildToWait returns the build `kuso build wait` attaches to when no
@@ -237,8 +262,8 @@ func waitBuild(project, service, id string, skipRollout bool, timeout time.Durat
 	until := pollNow().Add(timeout)
 	res := buildWaitResult{Build: id}
 	defer func() { jsonResult = res }()
-	status, err := pollBuildToTerminal(project, service, id, timeout)
-	res.Status = status
+	id, status, err := pollBuildToTerminal(project, service, id, timeout)
+	res.Build, res.Status = id, status
 	if err != nil {
 		return err
 	}
@@ -366,7 +391,7 @@ var buildTriggerCmd = &cobra.Command{
 		}
 		fmt.Println(line)
 		if buildTriggerFollow && !buildTriggerCompileOnly && id != "" {
-			status, ferr := pollBuildToTerminal(args[0], args[1], id, buildWaitTimeout)
+			id, status, ferr := pollBuildToTerminal(args[0], args[1], id, buildWaitTimeout)
 			if ferr != nil {
 				return ferr // non-zero exit on failed/timeout so CI/scripts catch it
 			}

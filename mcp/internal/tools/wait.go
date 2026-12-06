@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -72,6 +73,9 @@ func registerWait(server *mcp.Server, client *kusoclient.Client) {
 		if err != nil {
 			return nil, struct{}{}, err
 		}
+		if len(w.followed) > 0 {
+			text += "\nbuild " + strings.Join(w.followed, "\nbuild ")
+		}
 		r := textResult(text)
 		for _, bad := range []string{"FAILED", "REGRESSED"} {
 			if strings.HasPrefix(text, bad) {
@@ -94,6 +98,8 @@ type waiter struct {
 	servingSince map[string]string
 	// buildOf is the service whose builds hold args.Build, once found.
 	buildOf string
+	// followed notes each superseded build the wait moved past.
+	followed []string
 }
 
 func (w *waiter) run(ctx context.Context) (string, error) {
@@ -217,6 +223,11 @@ func (w *waiter) buildStep(ctx context.Context) (text string, done bool, live []
 		return "", false, nil, err
 	}
 	w.last = "build " + b.ID + " is " + b.Status + strings.ReplaceAll(promotionNotes(b), "\n  ", "; ")
+	if newer := supersededBy(b); newer != "" && newer != b.ID && len(w.followed) < maxSupersedeFollows {
+		w.followed = append(w.followed, b.ID+" was superseded by "+newer+", a newer build of the same branch that includes its changes; followed "+newer)
+		w.args.Build = newer
+		return "", false, nil, nil
+	}
 	switch b.Status {
 	case "succeeded":
 		if len(b.LiveEnvs) > 0 {
@@ -234,6 +245,25 @@ func (w *waiter) buildStep(ctx context.Context) (text string, done bool, live []
 		return text, true, nil, nil
 	}
 	return "", false, nil, nil
+}
+
+// maxSupersedeFollows bounds how many superseding builds one wait follows,
+// as `kuso build wait` does.
+const maxSupersedeFollows = 5
+
+var supersededByRe = regexp.MustCompile(`superseded by (\S+)`)
+
+// supersededBy is the build that replaced b, when b was cancelled because
+// a newer build of its branch took over. The builds list carries that only
+// in the build's message ("superseded by <build>").
+func supersededBy(b buildSummary) string {
+	if b.Status != "cancelled" && b.Status != "superseded" {
+		return ""
+	}
+	if m := supersededByRe.FindStringSubmatch(b.ErrorMessage); m != nil {
+		return m[1]
+	}
+	return ""
 }
 
 // commitAppear is how long a commit's build may take to show up, counted
