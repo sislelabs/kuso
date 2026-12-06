@@ -26,6 +26,21 @@ func (h *BackupsHandler) beginAddonOp(ctx context.Context, w http.ResponseWriter
 	})
 }
 
+// keepAddonOp is beginAddonOp for work that can outlast StartTTL: the lock
+// is renewed until release, and the returned context ends if it is lost.
+func (h *BackupsHandler) keepAddonOp(ctx context.Context, w http.ResponseWriter, ns, addonCR string, op addonop.Op) (context.Context, func(), bool) {
+	var l *addonop.Lock
+	if _, ok := h.holdOp(ctx, w, func(g addonop.Guard) (*addonop.Lock, error) {
+		var err error
+		l, err = g.Begin(ctx, ns, addonCR, op, addonop.KeepTTL)
+		return l, err
+	}); !ok {
+		return ctx, nil, false
+	}
+	held, stop := l.Keep(ctx)
+	return held, func() { stop(); l.Release(ctx) }, true
+}
+
 func (h *BackupsHandler) holdOp(ctx context.Context, w http.ResponseWriter, take func(addonop.Guard) (*addonop.Lock, error)) (func(), bool) {
 	l, err := take(addonop.For(h.Kube))
 	if errors.Is(err, addonop.ErrBusy) {

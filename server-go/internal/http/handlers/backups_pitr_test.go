@@ -15,6 +15,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	k8sfake "k8s.io/client-go/kubernetes/fake"
 
+	"kuso/server/internal/addonop"
 	"kuso/server/internal/auth"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/pitr"
@@ -125,6 +126,22 @@ func TestPITREndpoints(t *testing.T) {
 	if cr, _ := h.Kube.GetKusoAddon(context.Background(), "kuso", "alpha-db"); cr.PITREnabled() {
 		t.Errorf("a refused enable changed the addon")
 	}
+
+	// SetPITR or RestorePITR on another replica holds the addon's PITR lock:
+	// the purge must not start under it.
+	l, err := addonop.For(h.Kube).Begin(context.Background(), "kuso", "alpha-db", addonop.PITR, addonop.StartTTL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, body := do(h.PurgePITR, purge("db", "db")); code != http.StatusConflict || !strings.Contains(body, "busy") {
+		t.Errorf("purge under a held PITR lock: %d %s, want 409 busy", code, body)
+	}
+	l.Release(context.Background())
+	do(h.PurgePITR, purge("db", "db"))
+	if l, err = addonop.For(h.Kube).Begin(context.Background(), "kuso", "alpha-db", addonop.PITR, addonop.StartTTL); err != nil {
+		t.Errorf("a finished purge left the lock held: %v", err)
+	}
+	l.Release(context.Background())
 }
 
 func TestStripPITROnImport(t *testing.T) {

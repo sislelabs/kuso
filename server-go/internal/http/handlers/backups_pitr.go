@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"kuso/server/internal/addonop"
 	"kuso/server/internal/addons"
 	"kuso/server/internal/audit"
 	"kuso/server/internal/backup"
@@ -230,6 +231,13 @@ func (h *BackupsHandler) RestorePITR(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
 	}
+	// Until the new addon exists, the archive is read with nothing in the
+	// cluster saying so: PurgePITR's lock keeps it from deleting under us.
+	release, ok := h.beginAddonOp(ctx, w, ns, cr.Name, addonop.PITR)
+	if !ok {
+		return
+	}
+	defer release()
 	arch, err := store.LoadAddon(ctx, project, cr)
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, "read recovery archive: "+err.Error())
@@ -330,6 +338,18 @@ func (h *BackupsHandler) PurgePITR(w http.ResponseWriter, r *http.Request) {
 		writeAddonErr(w, err)
 		return
 	}
+	// Held for the whole purge: SetPITR and RestorePITR take the same lock,
+	// so neither can turn archiving back on or start reading the archive
+	// between the checks below and the delete.
+	ctx, release, ok := h.keepAddonOp(ctx, w, ns, cr.Name, addonop.PITR)
+	if !ok {
+		return
+	}
+	defer release()
+	if cr, err = h.Kube.GetKusoAddon(ctx, ns, cr.Name); err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
 	if cr.PITREnabled() {
 		writeErr(w, http.StatusConflict, "point-in-time recovery is on; its retention prunes the archive. Turn it off first to delete everything")
 		return
@@ -342,7 +362,9 @@ func (h *BackupsHandler) PurgePITR(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	prefix := pitr.Prefix(project, cr.Name)
-	list, err := h.Kube.ListProjectAddons(ctx, ns, project)
+	// Live, not the informer: a restore created on another replica a moment
+	// ago may not be in this one's cache yet.
+	list, err := addonop.For(h.Kube).Addons.InProject(ctx, ns, project)
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, "list addons: "+err.Error())
 		return
