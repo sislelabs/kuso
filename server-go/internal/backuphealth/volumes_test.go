@@ -10,6 +10,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	kubefake "k8s.io/client-go/kubernetes/fake"
 
 	"kuso/server/internal/kube"
@@ -113,5 +114,73 @@ func TestWatcher_VolumeAlerts(t *testing.T) {
 	ev := failedEvent(unhealthyReport{backupOK: true, gcOK: true, severity: "warn", failingVolumes: []VolumeBackupStatus{{Project: "alpha", Service: "alpha-web", Volume: "data", Detail: "last scheduled run has not succeeded"}}})
 	if !strings.Contains(ev.Title, "Volume backups failing") || !strings.Contains(ev.Description, "volume data") {
 		t.Errorf("event = %q / %q", ev.Title, ev.Description)
+	}
+}
+
+// D-1: a volume whose scheduled copies keep seeing files change mid-copy has
+// only possibly-torn backups, so it must not read healthy.
+func TestVolumeHealth_TornCopies(t *testing.T) {
+	t.Parallel()
+	ago := func(d time.Duration) *metav1.Time { m := metav1.NewTime(time.Now().Add(-d)); return &m }
+	controller := true
+	run := func(name string, done time.Duration, consistency string) []runtime.Object {
+		job := &batchv1.Job{
+			ObjectMeta: metav1.ObjectMeta{
+				Name: name, Namespace: "kuso", UID: types.UID(name),
+				Labels:          map[string]string{volbackup.LabelRole: volbackup.RoleBackup, volbackup.LabelEnv: "web-production", volbackup.LabelVolume: "data"},
+				OwnerReferences: []metav1.OwnerReference{{Kind: "CronJob", Name: volbackup.CronJobName("web-production", "data")}},
+			},
+			Status: batchv1.JobStatus{Succeeded: 1, StartTime: ago(done + time.Minute), CompletionTime: ago(done)},
+		}
+		msg := ""
+		if consistency != "" {
+			msg = "consistency=" + consistency + "\n"
+		}
+		pod := &corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{
+				Name: name + "-pod", Namespace: "kuso",
+				Labels:          map[string]string{volbackup.LabelRole: volbackup.RoleBackup},
+				OwnerReferences: []metav1.OwnerReference{{Kind: "Job", Name: name, UID: job.UID, Controller: &controller}},
+			},
+			Status: corev1.PodStatus{Phase: corev1.PodSucceeded, ContainerStatuses: []corev1.ContainerStatus{{
+				Name:  "backup",
+				State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 0, Message: msg}},
+			}}},
+		}
+		return []runtime.Object{job, pod}
+	}
+	status := batchv1.CronJobStatus{LastScheduleTime: ago(8 * time.Hour), LastSuccessfulTime: ago(8 * time.Hour)}
+	for _, c := range []struct {
+		name    string
+		runs    [][]runtime.Object
+		healthy bool
+	}{
+		{"two torn in a row", [][]runtime.Object{run("b2", 8*time.Hour, "changed"), run("b1", 32*time.Hour, "changed")}, false},
+		{"newest clean", [][]runtime.Object{run("b2", 8*time.Hour, "stable"), run("b1", 32*time.Hour, "changed")}, true},
+		{"one torn run so far", [][]runtime.Object{run("b1", 8*time.Hour, "changed")}, true},
+		{"older image wrote nothing", [][]runtime.Object{run("b2", 8*time.Hour, ""), run("b1", 32*time.Hour, "")}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var objs []runtime.Object
+			for _, o := range volumeObjects(status) {
+				objs = append(objs, o)
+			}
+			for _, r := range c.runs {
+				objs = append(objs, r...)
+			}
+			kc := fakeKube(t, svcCR("kuso", "web", map[string]any{"project": "alpha", "volumes": []any{scheduledVol("data")}}))
+			kc.Clientset = kubefake.NewSimpleClientset(objs...)
+			rows, complete := ComputeServiceVolumes(context.Background(), kc, "kuso")
+			if !complete || len(rows) != 1 || len(rows[0].Items) != 1 {
+				t.Fatalf("complete=%v rows=%+v", complete, rows)
+			}
+			v := rows[0].Items[0]
+			if v.Healthy != c.healthy {
+				t.Fatalf("healthy=%v detail=%q, want healthy=%v", v.Healthy, v.Detail, c.healthy)
+			}
+			if !c.healthy && (!strings.Contains(v.Detail, "torn") || !strings.Contains(v.Detail, "stopDuring") || len(FailingVolumes(rows)) != 1) {
+				t.Errorf("detail=%q failing=%d, want a torn-copy alert naming stopDuring", v.Detail, len(FailingVolumes(rows)))
+			}
+		})
 	}
 }

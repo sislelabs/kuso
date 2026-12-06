@@ -2,9 +2,12 @@ package backuphealth
 
 import (
 	"context"
+	"sort"
 	"strings"
 	"time"
 
+	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"kuso/server/internal/backup"
@@ -161,7 +164,65 @@ func (r *volumeReader) judge(ctx context.Context, project string, env *kube.Kuso
 	if st.Healthy && st.Unprotected {
 		st.Detail = "pending first backup"
 	}
+	if st.Healthy && !st.Unprotected {
+		pods, err := r.sweep.volumeBackupPods(ctx, ns)
+		if err != nil {
+			return st, err
+		}
+		if tornCopies(cj, jobs, pods) {
+			st.Healthy = false
+			st.Detail = "files changed during each of the last two scheduled backups, so a database file in them may be torn"
+			if !st.StopDuring {
+				st.Detail += "; turn on stopDuring for a clean copy"
+			}
+		}
+	}
 	return st, nil
+}
+
+// tornRuns is how many of the newest scheduled copies in a row must have
+// seen files change before the volume is flagged: one busy moment is not a
+// pattern.
+const tornRuns = 2
+
+func tornCopies(cj *batchv1.CronJob, jobs []batchv1.Job, pods []*corev1.Pod) bool {
+	var done []*batchv1.Job
+	for i := range jobs {
+		j := &jobs[i]
+		if ownedBy(j, cj) && !isManualRun(j) && j.Status.Succeeded > 0 && j.Status.CompletionTime != nil {
+			done = append(done, j)
+		}
+	}
+	if len(done) < tornRuns {
+		return false
+	}
+	sort.Slice(done, func(a, b int) bool { return done[a].Status.CompletionTime.After(done[b].Status.CompletionTime.Time) })
+	for _, j := range done[:tornRuns] {
+		if runConsistency(j, pods) != "changed" {
+			return false
+		}
+	}
+	return true
+}
+
+// runConsistency is the consistency volume-backup.sh wrote to the
+// termination message of the Job's successful pod, "" when unknown.
+func runConsistency(j *batchv1.Job, pods []*corev1.Pod) string {
+	for _, p := range pods {
+		if p.Status.Phase != corev1.PodSucceeded || !metav1.IsControlledBy(p, j) {
+			continue
+		}
+		for _, c := range p.Status.ContainerStatuses {
+			if t := c.State.Terminated; t != nil && t.ExitCode == 0 {
+				for _, line := range strings.Split(t.Message, "\n") {
+					if v, ok := strings.CutPrefix(line, "consistency="); ok {
+						return strings.TrimSpace(v)
+					}
+				}
+			}
+		}
+	}
+	return ""
 }
 
 // EnvVolumes judges the volumes of one env. complete=false when a read

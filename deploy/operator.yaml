@@ -169,6 +169,16 @@ spec:
     spec:
       serviceAccountName: kuso-operator
       terminationGracePeriodSeconds: 10
+      # Reschedule off a dead node after 30s instead of the default 300s.
+      tolerations:
+        - key: node.kubernetes.io/unreachable
+          operator: Exists
+          effect: NoExecute
+          tolerationSeconds: 30
+        - key: node.kubernetes.io/not-ready
+          operator: Exists
+          effect: NoExecute
+          tolerationSeconds: 30
       securityContext:
         runAsNonRoot: true
       containers:
