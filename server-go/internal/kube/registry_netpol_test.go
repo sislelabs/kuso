@@ -6,6 +6,10 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	networkingv1 "k8s.io/api/networking/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
 )
 
 // TestRegistryHasNoIngressNetpol is the regression guard for the
@@ -38,7 +42,7 @@ func TestProjectRegistryEgressIsBuildOnly(t *testing.T) {
 	// each rule's own body. The registry + buildkit egress rules must scope
 	// to $buildPodSelector (component=kusobuild), not the whole-project
 	// $projectSelector — else a tenant app pod could egress to the registry.
-	for _, name := range []string{"allow-registry-egress", "allow-buildkit-egress"} {
+	for name, selector := range map[string]string{"allow-registry-egress": "registryPodSelector", "allow-buildkit-egress": "buildPodSelector"} {
 		marker := ".Release.Name }}-" + name
 		idx := strings.Index(raw, marker)
 		if idx < 0 {
@@ -50,11 +54,72 @@ func TestProjectRegistryEgressIsBuildOnly(t *testing.T) {
 		if sep := strings.Index(rest, "\n---"); sep >= 0 {
 			rest = rest[:sep]
 		}
-		if !strings.Contains(rest, "buildPodSelector") {
-			t.Errorf("%s must scope its podSelector to $buildPodSelector "+
-				"(component=kusobuild), else tenant app pods can reach the registry", name)
+		if !strings.Contains(rest, "toYaml $"+selector) {
+			t.Errorf("%s must scope its podSelector to $%s "+
+				"(component=kusobuild), else tenant app pods can reach the registry", name, selector)
 		}
 	}
+}
+
+// M1: on a registry still running without auth, a pod that can reach
+// kuso-registry:5000 can overwrite any project's image. Only build pods
+// whose user code runs inside buildkitd (Dockerfile, nixpacks) may reach
+// it: their buildctl client checks the pushed digest. Static and
+// buildpacks build pods run user code in the pod itself.
+func TestProjectRegistryEgressExcludesUserCodeBuildPods(t *testing.T) {
+	t.Parallel()
+	pols := renderNetpols(t, "kusoproject", "p")
+	registry := map[string]string{"app.kubernetes.io/name": "kuso-registry"}
+	build := map[string]string{"kuso.sislelabs.com/project": "p", "app.kubernetes.io/component": "kusobuild"}
+	userCode := map[string]string{"kuso.sislelabs.com/build-runs-user-code": "true"}
+	for k, v := range build {
+		userCode[k] = v
+	}
+	app := map[string]string{"kuso.sislelabs.com/project": "p", "kuso.sislelabs.com/service": "web"}
+	for _, tc := range []struct {
+		name string
+		pod  map[string]string
+		want bool
+	}{{"dockerfile build", build, true}, {"static build", userCode, false}, {"app pod", app, false}} {
+		if got := egressAdmits(t, pols, tc.pod, registry, 5000); got != tc.want {
+			t.Errorf("%s reaches kuso-registry:5000 = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// egressAdmits evaluates the pod-selector peers (with or without a
+// namespace selector) of every Egress policy that selects from.
+func egressAdmits(t *testing.T, pols []networkingv1.NetworkPolicy, from, to map[string]string, port int32) bool {
+	t.Helper()
+	match := func(s *metav1.LabelSelector, l map[string]string) bool {
+		sel, err := metav1.LabelSelectorAsSelector(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sel.Matches(labels.Set(l))
+	}
+	for i := range pols {
+		if !match(&pols[i].Spec.PodSelector, from) {
+			continue
+		}
+		for _, r := range pols[i].Spec.Egress {
+			portOK := len(r.Ports) == 0
+			for _, p := range r.Ports {
+				if p.Port != nil && p.Port.IntVal == port {
+					portOK = true
+				}
+			}
+			if !portOK {
+				continue
+			}
+			for _, p := range r.To {
+				if p.PodSelector != nil && match(p.PodSelector, to) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func readRepoFile(t *testing.T, parts ...string) string {

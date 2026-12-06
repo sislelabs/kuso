@@ -1,10 +1,12 @@
 package buildcontroller
 
 import (
+	"os"
 	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"kuso/server/internal/builds"
 	"kuso/server/internal/kube"
@@ -71,5 +73,26 @@ func TestRenderBuildkit_CacheRepo(t *testing.T) {
 	b.Spec.Registry = &kube.KusoBuildRegistry{CacheRepo: "ghcr.io/acme/cache"}
 	if got := buildkitEnv(b)["CACHE_REF"]; got != "ghcr.io/acme/cache:buildcache" {
 		t.Errorf("CacheRepo CACHE_REF = %q", got)
+	}
+}
+
+// M1: a static or buildpacks build pod runs user code itself, so the project
+// chart keeps it off the registry. The label must be the one the chart's
+// allow-registry-egress excludes.
+func TestUserCodeBuildPodsAreLabelledOffRegistryEgress(t *testing.T) {
+	chart, err := os.ReadFile("../../../operator/helm-charts/kusoproject/templates/networkpolicy.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(chart), `"key" "`+labelBuildRunsUserCode+`" "operator" "NotIn"`) {
+		t.Errorf("project chart does not exclude %s from registry egress", labelBuildRunsUserCode)
+	}
+	for strategy, want := range map[string]bool{"dockerfile": false, "nixpacks": false, "static": true, "buildpacks": true} {
+		b := baseBuild()
+		b.Spec.Strategy = strategy
+		job := renderJob("b1", "kuso-alpha", b, metav1.OwnerReference{Name: "b1"}, testBuildkitHost)
+		if got := job.Spec.Template.Labels[labelBuildRunsUserCode] == "true"; got != want {
+			t.Errorf("%s build pod labelled %v, want %v", strategy, got, want)
+		}
 	}
 }
