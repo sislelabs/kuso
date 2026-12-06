@@ -107,7 +107,7 @@ spec:
       labels:
         app.kubernetes.io/name: kuso-buildkitd
       annotations:
-        kuso.sislelabs.com/config-sha: "5605fcba28dcd2ca"
+        kuso.sislelabs.com/config-sha: "330a0298310e233c"
     spec:
       # priorityClassName gives the daemons the same standing as the
       # other kuso-* control-plane pods so a tenant scale-up cannot evict
