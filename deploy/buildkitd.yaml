@@ -291,8 +291,23 @@ data:
       {"type":"bridge","bridge":"kusobuild0","isDefaultGateway":true,"ipMasq":true,
        "portIsolation":true,"mtu":$mtu,
        "ipam":{"type":"host-local","ranges":[[{"subnet":"198.18.64.0/20"}]]}},
-      {"type":"firewall"}]}
+      {"type":"firewall","iptablesAdminChainName":"KUSO-RUN-ADMIN"}]}
     EOF
+      # A RUN step holds no registry credential, but a kuso-registry that
+      # predates registry auth serves anyone who reaches it, and the egress
+      # policy below must let the daemon's own push through. So refuse the
+      # registry port to RUN steps here; the firewall plugin evaluates its
+      # admin chain before the accepts it adds per step. The daemon's push
+      # leaves from this namespace, not through the bridge, so it passes.
+      block_run_registry() {
+        iptables -N KUSO-RUN-ADMIN 2>/dev/null || iptables -F KUSO-RUN-ADMIN || return 1
+        for net in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10; do
+          iptables -A KUSO-RUN-ADMIN -s 198.18.64.0/20 -d "$net" -p tcp --dport 5000 -j REJECT --reject-with tcp-reset || return 1
+        done
+      }
+      if ! block_run_registry; then
+        echo "[buildkitd] could not install the RUN-step registry block; RUN steps can reach kuso-registry:5000" >&2
+      fi
       # In the file, not as flags: buildkitd drops --oci-cni-config-path.
       sed 's|^\( *\)\[worker\.oci\]$|&\n\1  networkMode = "cni"\n\1  cniConfigPath = "/run/kuso-cni/run.conflist"\n\1  cniBinaryPath = "/run/kuso-cni/bin"|' \
         /etc/buildkit/buildkitd.toml > /run/kuso-cni/buildkitd.toml
@@ -367,9 +382,9 @@ spec:
 #   - kuso-registry:5000 for push, cache export/import and FROM images
 #     from the in-cluster registry. Matched by pod, which works because
 #     kube-router evaluates after kube-proxy's DNAT (the project chart's
-#     allow-registry-egress relies on the same thing). With registry auth
-#     on, a RUN step holds no credential, so it can open a connection but
-#     not list, pull or push;
+#     allow-registry-egress relies on the same thing). A RUN step behind
+#     the bridge is refused this port by start.sh; in the shared-network
+#     fallback it gets through and only registry auth stops it;
 #   - the public internet (base images, package registries, git).
 # Denied: every RFC1918 / CGNAT / link-local address, so the control-plane
 # Postgres, kuso-server, kuso-prometheus, kuso-instance, tenant pods and the

@@ -988,8 +988,17 @@ func kusoBuildLabels(b *kube.KusoBuild, buildName string) map[string]string {
 		// bad ref degrades the label rather than bricking the build.
 		out["kuso.sislelabs.com/build-ref"] = sanitizeLabelValue(b.Spec.Ref)
 	}
+	if s := strategyOf(b); s == "static" || s == "buildpacks" {
+		out[labelBuildRunsUserCode] = "true"
+	}
 	return out
 }
+
+// labelBuildRunsUserCode marks build pods that execute user code in the pod
+// itself (static buildCmd / builderImage, buildpacks scripts). The project
+// chart's allow-registry-egress excludes them: on a registry still running
+// without auth they could otherwise push over another project's image.
+const labelBuildRunsUserCode = "kuso.sislelabs.com/build-runs-user-code"
 
 // sanitizeLabelValue coerces an arbitrary string into a valid kube
 // label value: lowercase alnum plus '-'/'_'/'.', trimmed to 63 chars
