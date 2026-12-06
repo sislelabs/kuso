@@ -75,7 +75,7 @@ func TestPollBuildToTerminal_SurvivesServerRestart(t *testing.T) {
 		{503, "unavailable"},
 		{200, `[{"id":"b1","status":"succeeded"}]`},
 	})
-	status, err := pollBuildToTerminal("p", "s", "b1", 20*time.Minute)
+	_, status, err := pollBuildToTerminal("p", "s", "b1", 20*time.Minute)
 	if err != nil || status != "succeeded" {
 		t.Fatalf("status=%q err=%v, want succeeded", status, err)
 	}
@@ -84,7 +84,7 @@ func TestPollBuildToTerminal_SurvivesServerRestart(t *testing.T) {
 func TestPollBuildToTerminal_GivesUpOnSustainedOutage(t *testing.T) {
 	fakeClock(t)
 	calls := scriptedServer(t, []scriptedResp{{200, runningBuild}, {502, "bad gateway"}})
-	_, err := pollBuildToTerminal("p", "s", "b1", 20*time.Minute)
+	_, _, err := pollBuildToTerminal("p", "s", "b1", 20*time.Minute)
 	if err == nil || !strings.Contains(err.Error(), "in a row failed") {
 		t.Fatalf("err = %v, want a sustained-failure error", err)
 	}
@@ -96,7 +96,7 @@ func TestPollBuildToTerminal_GivesUpOnSustainedOutage(t *testing.T) {
 func TestPollBuildToTerminal_ClientErrorFailsFast(t *testing.T) {
 	fakeClock(t)
 	calls := scriptedServer(t, []scriptedResp{{404, `{"error":"service not found"}`}})
-	if _, err := pollBuildToTerminal("p", "s", "b1", 20*time.Minute); err == nil {
+	if _, _, err := pollBuildToTerminal("p", "s", "b1", 20*time.Minute); err == nil {
 		t.Fatal("want error on 404")
 	}
 	if *calls != 1 {
@@ -107,7 +107,7 @@ func TestPollBuildToTerminal_ClientErrorFailsFast(t *testing.T) {
 func TestPollBuildToTerminal_MissingBuildFails(t *testing.T) {
 	fakeClock(t)
 	scriptedServer(t, []scriptedResp{{200, `[{"id":"other","status":"running"}]`}})
-	_, err := pollBuildToTerminal("p", "s", "b1", 20*time.Minute)
+	_, _, err := pollBuildToTerminal("p", "s", "b1", 20*time.Minute)
 	if err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Fatalf("err = %v, want not-found well before the 20m deadline", err)
 	}
@@ -116,7 +116,7 @@ func TestPollBuildToTerminal_MissingBuildFails(t *testing.T) {
 func TestPollBuildToTerminal_TimeoutNamesReattach(t *testing.T) {
 	fakeClock(t)
 	scriptedServer(t, []scriptedResp{{200, runningBuild}})
-	_, err := pollBuildToTerminal("p", "s", "b1", time.Minute)
+	_, _, err := pollBuildToTerminal("p", "s", "b1", time.Minute)
 	if err == nil || !strings.Contains(err.Error(), "kuso build wait p s b1") {
 		t.Fatalf("err = %v, want a timeout naming the re-attach command", err)
 	}
