@@ -1393,6 +1393,12 @@ export function ProjectCanvas({
           if (!e) return;
           userMovedRef.current = true;
           restoreView.current = null;
+          // Panning is a drag, not a pane click, so a focused or hovered
+          // node would otherwise keep its edges lit for the whole pan.
+          const el = document.activeElement;
+          if (el instanceof HTMLElement && el.dataset.canvasNode) el.blur();
+          setFocusedId(null);
+          setHoveredNode(null);
         }}
         // Roving focus lives on our node cards: React Flow's own node
         // wrappers and edges would add a tab stop per element, and its
