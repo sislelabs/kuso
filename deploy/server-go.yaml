@@ -628,6 +628,17 @@ spec:
         - key: node-role.kubernetes.io/control-plane
           operator: Exists
           effect: NoSchedule
+        # Reschedule off a dead node after 30s instead of the default 300s.
+        # nodewatch's early eviction of tenant pods runs in this pod, so
+        # it can't start until kuso-server is back.
+        - key: node.kubernetes.io/unreachable
+          operator: Exists
+          effect: NoExecute
+          tolerationSeconds: 30
+        - key: node.kubernetes.io/not-ready
+          operator: Exists
+          effect: NoExecute
+          tolerationSeconds: 30
       # Anti-affinity: when running multi-replica, prefer to spread
       # across nodes. Soft preference (ScheduleAnyway via
       # preferredDuringScheduling) so single-node clusters still
