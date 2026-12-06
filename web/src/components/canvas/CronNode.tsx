@@ -7,7 +7,8 @@ import { formatCommand } from "@/lib/command";
 import { cn } from "@/lib/utils";
 import { deriveCronStatus, STATUS_TONE } from "@/features/services";
 import { NodeHandles } from "./NodeHandles";
-import { nodeFocusClass, type CanvasNodeA11y } from "./nodeA11y";
+import type { CanvasNodeA11y } from "./nodeA11y";
+import { NodeActivator } from "./NodeActivator";
 import { CRON_NODE_CHROME, smallNodeWidth } from "./geometry";
 import { nodeActionButtonClass, nodeCardClass, nodeNameClass } from "./nodeStyle";
 
@@ -98,11 +99,6 @@ export function CronNode({ id, data }: { id: string; data: CronNodeData }) {
   return (
     <div
       data-node-context
-      data-canvas-node={id}
-      tabIndex={data.__tabIndex ?? -1}
-      role="button"
-      aria-roledescription="cron job"
-      aria-label={`${displayName}, ${status.label}, ${scheduleLine}`}
       onContextMenu={data.__onContext}
       style={{ width: smallNodeWidth(displayName, CRON_NODE_CHROME) }}
       className={cn(
@@ -115,9 +111,15 @@ export function CronNode({ id, data }: { id: string; data: CronNodeData }) {
         suspended
           ? "opacity-70 border-[var(--border-default)]"
           : "border-[var(--border-strong)]/70 hover:border-[var(--border-strong)]",
-        nodeFocusClass,
+        "isolate",
       )}
     >
+      <NodeActivator
+        id={id}
+        tabIndex={data.__tabIndex}
+        roleDescription="cron job"
+        label={`${displayName}, ${status.label}, ${scheduleLine}`}
+      />
       <NodeHandles />
       <button
         tabIndex={-1}

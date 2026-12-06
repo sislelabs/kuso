@@ -8,7 +8,8 @@ import { deriveAddonStatus, STATUS_TONE } from "@/features/services";
 import { VulnBadge } from "./NodeBadges";
 import type { VulnSummary } from "./badgeSummary";
 import { NodeHandles } from "./NodeHandles";
-import { nodeFocusClass, type CanvasNodeA11y } from "./nodeA11y";
+import type { CanvasNodeA11y } from "./nodeA11y";
+import { NodeActivator } from "./NodeActivator";
 import { addonVersionLabel } from "@/features/addons/version";
 import { addonNodeWidth } from "./geometry";
 import { nodeActionButtonClass, nodeBorderClass, nodeCardClass, nodeNameClass, nodeRailClass } from "./nodeStyle";
@@ -35,12 +36,6 @@ export function AddonNode({ id, data }: { id: string; data: AddonNodeData }) {
   return (
     <div
       data-node-context
-      data-canvas-node={id}
-      data-focus-key={`addon:${data.addon.metadata.name}`}
-      tabIndex={data.__tabIndex ?? -1}
-      role="button"
-      aria-roledescription="addon"
-      aria-label={`${shortName}, ${addonLabel(data.addon.spec.kind)}, ${status.label}`}
       onContextMenu={data.__onContext}
       title={status.detail ? `${status.label}: ${status.detail}` : undefined}
       style={{
@@ -52,9 +47,16 @@ export function AddonNode({ id, data }: { id: string; data: AddonNodeData }) {
         nodeCardClass,
         "flex min-h-[72px] flex-col justify-center px-3 py-2",
         nodeBorderClass(status.tone, tone.border),
-        nodeFocusClass,
+        "isolate",
       )}
     >
+      <NodeActivator
+        id={id}
+        focusKey={`addon:${data.addon.metadata.name}`}
+        tabIndex={data.__tabIndex}
+        roleDescription="addon"
+        label={`${shortName}, ${addonLabel(data.addon.spec.kind)}, ${status.label}`}
+      />
       <NodeHandles />
       <span aria-hidden className={cn(nodeRailClass, tone.dot)} />
       <button
