@@ -90,6 +90,10 @@ func projectSkill() (dir, ver string) {
 			if err != nil {
 				continue
 			}
+			// A linked skill follows its target, which the refresh leaves alone.
+			if fi, err := os.Lstat(p); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+				return "", ""
+			}
 			if m := skillVersionRE.FindSubmatch(b); m != nil {
 				return p, string(m[1])
 			}

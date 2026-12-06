@@ -81,6 +81,28 @@ func TestNoticeOldProjectSkill(t *testing.T) {
 	}
 }
 
+func TestNoNoticeForLinkedProjectSkill(t *testing.T) {
+	buf, repo := noticeFixture(t, "")
+	target := filepath.Join(t.TempDir(), "skills", "kuso")
+	if err := os.MkdirAll(target, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(target, "SKILL.md"), []byte("This skill is current to **v0.18.4**. Run"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(repo, ".claude", "skills", "kuso")
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	noticeOutdated(&cobra.Command{Use: "status"}, nil)
+	if strings.Contains(buf.String(), "--skills-only") {
+		t.Fatalf("a linked skill got the refresh notice the refresh would ignore: %q", buf.String())
+	}
+}
+
 func TestVersionLess(t *testing.T) {
 	for _, c := range []struct {
 		a, b string

@@ -26,6 +26,7 @@ var skillVersionRE = regexp.MustCompile(`current to \*\*(v[0-9]+\.[0-9]+\.[0-9]+
 type skillOutcome struct {
 	dir, from, to string
 	refreshed     bool
+	skipped       string
 	err           error
 }
 
@@ -33,6 +34,8 @@ func (o skillOutcome) line() string {
 	switch {
 	case o.err != nil:
 		return fmt.Sprintf("kuso skill in %s: %v", o.dir, o.err)
+	case o.skipped != "":
+		return fmt.Sprintf("kuso skill in %s: %s", o.dir, o.skipped)
 	case o.refreshed:
 		return fmt.Sprintf("refreshed the kuso skill in %s (%s → %s); commit it if it's tracked", o.dir, o.from, o.to)
 	}
@@ -81,6 +84,15 @@ func refreshSkills(manual bool) []skillOutcome {
 		}
 		if contains(recorded, dir) {
 			keep = append(keep, dir)
+		}
+		// A linked skill dir belongs to wherever it points (often another
+		// repo's checkout); rewriting it through the link edits that tree.
+		if fi, err := os.Lstat(dir); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+			if manual {
+				target, _ := os.Readlink(dir)
+				out = append(out, skillOutcome{dir: dir, skipped: fmt.Sprintf("left alone: it is a link to %s; update the skill there", target)})
+			}
+			continue
 		}
 		have := installedSkillVersion(dir)
 		if have == "" {
