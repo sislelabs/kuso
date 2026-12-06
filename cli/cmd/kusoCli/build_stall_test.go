@@ -17,7 +17,7 @@ func TestPollBuildToTerminal_PrintsStallOnce(t *testing.T) {
 		{200, `[{"id":"b1","status":"succeeded"}]`},
 	})
 	var status string
-	out, err := grabStdout(func() (err error) { status, err = pollBuildToTerminal("p", "s", "b1", 20*time.Minute); return err })
+	out, err := grabStdout(func() (err error) { _, status, err = pollBuildToTerminal("p", "s", "b1", 20*time.Minute); return err })
 	if err != nil || status != "succeeded" {
 		t.Fatalf("status=%q err=%v", status, err)
 	}

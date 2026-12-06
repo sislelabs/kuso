@@ -84,7 +84,41 @@ func newAPIError(status int, body string) *apiError {
 		RequestID string `json:"requestId"`
 	}
 	_ = json.Unmarshal([]byte(body), &env)
-	return &apiError{msg: apiErrorMessage(status, body), status: status, code: env.Code, requestID: env.RequestID}
+	return &apiError{msg: apiErrorMessage(status, body), status: status, code: cmp.Or(env.Code, statusCode(status)), requestID: env.RequestID}
+}
+
+// statusCode is the code of an answer whose body carries none, such as the
+// ingress's HTML 502 during a server roll. Mirrors kuso-mcp's statusCode
+// (mcp/internal/kusoclient/client.go).
+func statusCode(status int) string {
+	switch status {
+	case http.StatusBadRequest:
+		return "bad_request"
+	case http.StatusUnauthorized:
+		return "unauthorized"
+	case http.StatusForbidden:
+		return "forbidden"
+	case http.StatusNotFound:
+		return "not_found"
+	case http.StatusMethodNotAllowed:
+		return "method_not_allowed"
+	case http.StatusConflict:
+		return "conflict"
+	case http.StatusGone:
+		return "gone"
+	case http.StatusRequestEntityTooLarge:
+		return "too_large"
+	case http.StatusUnprocessableEntity:
+		return "invalid"
+	case http.StatusTooManyRequests:
+		return "rate_limited"
+	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return "unavailable"
+	}
+	if status >= 500 {
+		return "internal"
+	}
+	return "error"
 }
 
 // capturedError carries what a command had printed, and the API's answer,

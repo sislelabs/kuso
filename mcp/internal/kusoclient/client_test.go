@@ -90,6 +90,20 @@ func TestAPIErrorEnvelopeUnwrap(t *testing.T) {
 	}
 }
 
+// The ingress answers a restarting server with an HTML 502/504: that is a
+// retry, as the CLI's -o json error says.
+func TestIngressGatewayErrorIsUnavailable(t *testing.T) {
+	for _, status := range []int{502, 503, 504} {
+		e := &APIError{Status: status, Body: "<html>Bad Gateway</html>"}
+		if got := e.Envelope().Code; got != "unavailable" {
+			t.Errorf("%d: code %q, want unavailable", status, got)
+		}
+	}
+	if got := (&APIError{Status: 500}).Envelope().Code; got != "internal" {
+		t.Errorf("500: code %q, want internal", got)
+	}
+}
+
 func TestPostJSONReadOnlyRefused(t *testing.T) {
 	c := New(&config.Config{URL: "http://example.invalid", Token: "tok", ReadOnly: true})
 	err := c.PostJSON(context.Background(), "/api/apps", map[string]string{"name": "x"}, nil)
