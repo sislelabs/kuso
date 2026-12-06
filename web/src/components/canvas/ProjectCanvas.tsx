@@ -738,7 +738,10 @@ export function ProjectCanvas({
   const onCanvasKeyDown = (e: React.KeyboardEvent) => {
     if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
     const target = e.target instanceof HTMLElement ? e.target : null;
-    const nodeEl = target?.closest<HTMLElement>("[data-canvas-node]");
+    // A node's controls sit beside its activator, not inside it.
+    const nodeEl =
+      target?.closest<HTMLElement>("[data-canvas-node]") ??
+      target?.closest("[data-node-context]")?.querySelector<HTMLElement>("[data-canvas-node]");
     const id = nodeEl?.dataset.canvasNode;
     if (!nodeEl || !id) return;
     const onNode = target === nodeEl;
