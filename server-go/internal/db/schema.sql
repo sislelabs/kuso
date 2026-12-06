@@ -356,6 +356,17 @@ CREATE INDEX IF NOT EXISTS "NotificationEvent_closer_idx" ON "NotificationEvent"
     (COALESCE("project", ''), "type", COALESCE("service", ''), "id");
 CREATE INDEX IF NOT EXISTS "NotificationEvent_alert_rule_idx" ON "NotificationEvent"
     ((NULLIF("extra", '')::jsonb->>'rule_id'), "id") WHERE "type" = 'alert.fired';
+-- An alert's all-clears only. Probing the index above walked every later
+-- fire row of the rule for each fire row, quadratic in alerts per rule
+-- (20 rules, 25k alert rows: 5s+ per bell poll).
+CREATE INDEX IF NOT EXISTS "NotificationEvent_alert_resolved_idx" ON "NotificationEvent"
+    ((NULLIF("extra", '')::jsonb->>'rule_id'), COALESCE("project", ''), "id")
+    WHERE "type" = 'alert.fired' AND NULLIF("extra", '')::jsonb->>'state' = 'resolved'
+      AND COALESCE(NULLIF("extra", '')::jsonb->>'partial', '') = '';
+CREATE INDEX IF NOT EXISTS "NotificationEvent_alert_target_clear_idx" ON "NotificationEvent"
+    ((NULLIF("extra", '')::jsonb->>'rule_id'), "id")
+    WHERE "type" = 'alert.fired' AND NULLIF("extra", '')::jsonb->>'state' = 'resolved'
+      AND COALESCE(NULLIF("extra", '')::jsonb->>'targets', '') <> '';
 
 -- v0.12: notification outbox for durable webhook delivery.
 --
