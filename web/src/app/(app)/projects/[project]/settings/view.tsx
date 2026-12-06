@@ -657,7 +657,7 @@ export function ProjectSettingsView() {
               icon={RotateCcw}
               description="Deleted services, environments and addons wait here, stopped with their data, until they are deleted for good."
             >
-              <TrashCard project={projectName} canWrite={canWrite} />
+              <TrashCard project={projectName} />
             </Section>
 
             {isAdmin && (

@@ -7,7 +7,8 @@ import { toastError } from "@/lib/errors";
 import { relativeTime } from "@/lib/format";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
-import { trashItemName, usePurgeTrash, useRestoreTrash, useTrash, type TrashItem } from "@/features/trash";
+import { useSession } from "@/features/auth";
+import { canRestore, roleIn, trashItemName, usePurgeTrash, useRestoreTrash, useTrash, type TrashItem } from "@/features/trash";
 
 const KIND_LABEL: Record<TrashItem["kind"], string> = {
   service: "Service",
@@ -18,9 +19,12 @@ const KIND_LABEL: Record<TrashItem["kind"], string> = {
 };
 
 // The project's recycle bin: what was deleted, by whom, and when it goes
-// for good. Restore brings it back as it was; purge ends it now.
-export function TrashCard({ project, canWrite }: { project: string; canWrite: boolean }) {
+// for good. Restore brings it back as it was; purge ends it now. Both take
+// the same role on the server, per item, not project:write.
+export function TrashCard({ project }: { project: string }) {
   const list = useTrash(project);
+  const { data: session } = useSession();
+  const role = roleIn(session?.session, project);
   const restore = useRestoreTrash(project);
   const purge = usePurgeTrash(project);
   const [pendingPurge, setPendingPurge] = useState<TrashItem | null>(null);
@@ -53,7 +57,7 @@ export function TrashCard({ project, canWrite }: { project: string; canWrite: bo
               {it.lastError && (
                 <span className="basis-full text-xs text-[var(--danger)]">Deleting it failed: {it.lastError}</span>
               )}
-              {canWrite && (
+              {canRestore(it, role) && (
                 <>
                   <button
                     type="button"
