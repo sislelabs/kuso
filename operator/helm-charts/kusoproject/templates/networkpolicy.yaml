@@ -408,8 +408,11 @@ spec:
 # from pod NetworkPolicy — so scoping this to build pods only does not
 # break runtime pulls. Narrowing to component=kusobuild (HIGH-4/MED-7)
 # closes the path where any tenant app pod could dial the unauthenticated
-# registry and enumerate/pull/overwrite other projects' images. Pairs
-# with the kuso-registry-ingress policy in deploy/registry.yaml.
+# registry and enumerate/pull/overwrite other projects' images.
+# Build pods that run user code in the pod itself (static buildCmd or
+# builderImage, buildpacks) are excluded too: kuso-buildkitd does their
+# push, and on an install whose registry still runs without auth the
+# user code could otherwise overwrite another project's image.
 {{/* NOTE: plain `}}`, NOT `-}}`. A trailing dash here chomps the newline
      and glues `apiVersion:` onto the end of the comment above, so this
      document renders without an apiVersion and the WHOLE project chart
@@ -418,6 +421,7 @@ spec:
      and `helm template` does not show it -- it normalizes the output.
      Validate with `kubectl apply --dry-run=server`, not helm template. */}}
 {{- $buildPodSelector := dict "matchLabels" (dict "kuso.sislelabs.com/project" .Release.Name "app.kubernetes.io/component" "kusobuild") }}
+{{- $registryPodSelector := dict "matchLabels" (dict "kuso.sislelabs.com/project" .Release.Name "app.kubernetes.io/component" "kusobuild") "matchExpressions" (list (dict "key" "kuso.sislelabs.com/build-runs-user-code" "operator" "NotIn" "values" (list "true"))) }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -434,7 +438,7 @@ metadata:
     {{- include "kusoproject.labels" . | nindent 4 }}
 spec:
   podSelector:
-    {{- toYaml $buildPodSelector | nindent 4 }}
+    {{- toYaml $registryPodSelector | nindent 4 }}
   policyTypes: [Egress]
   egress:
     - to:
