@@ -47,7 +47,7 @@ var statusCmd = &cobra.Command{
 			}
 		}
 		if project == "" {
-			return fmt.Errorf("pass <project> or run from a directory containing kuso.yml (or kuso.yaml)")
+			return asUsage(fmt.Errorf("pass <project> or run from a directory containing kuso.yml (or kuso.yaml)"))
 		}
 		resp, err := api.GetProjectFull(project)
 		if err == nil && resp.StatusCode() == 404 {
