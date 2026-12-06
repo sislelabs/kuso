@@ -26,7 +26,6 @@ import { FleetStrip, ProblemList, type FleetStripCapacity } from "./WallSummary"
 import { useFleetBackups, useFleetUptime, useFleetVulns, usePanelPrefs } from "./fleetPanels";
 import type { ProjectCardActions } from "./ProjectCardMenu";
 import { ProjectsToolbar } from "./ProjectsToolbar";
-import { NeedsPanel } from "@/components/needs/NeedsPanel";
 import { useFleetCost, useNeeds } from "@/features/needs";
 import {
   buildCardModel,
@@ -314,7 +313,6 @@ export function ProjectsList({
         </span>,
         null,
       )}
-      <NeedsPanel />
       {summaryQuery.data && (
         <FleetStrip
           panels={panels}
@@ -336,7 +334,7 @@ export function ProjectsList({
         />
       )}
       {summaryQuery.data && (
-        <ProblemList items={needs.isError ? fleet.attention : fleet.attention.filter((a) => a.tone !== "danger" && a.tone !== "warning")} />
+        <ProblemList items={fleet.attention} />
       )}
       <ProjectsToolbar
         query={query}
