@@ -344,7 +344,8 @@ func create[T any](ctx context.Context, c *Client, gvr schema.GroupVersionResour
 // deletes newer spec fields on its first PUT. typedLive is live after a
 // typed round-trip, so "unknown" means "this binary has no field for it";
 // a key the caller's mutation set or cleared is known and left alone.
-// Lists are not descended: their elements are replaced wholesale.
+// List elements are paired by mergeUnknownList; elements the caller added
+// or removed are never touched or brought back.
 func preserveUnknownSpec(live, typedLive, out map[string]any) {
 	ls, ok := live["spec"].(map[string]any)
 	if !ok {
@@ -373,8 +374,84 @@ func mergeUnknown(live, typed, out map[string]any) {
 		om, ook := out[k].(map[string]any)
 		if lok && tok && ook {
 			mergeUnknown(lm, tm, om)
+			continue
+		}
+		ll, lok := lv.([]any)
+		tl, tok := tv.([]any)
+		ol, ook := out[k].([]any)
+		if lok && tok && ook {
+			mergeUnknownList(ll, tl, ol)
 		}
 	}
+}
+
+// listIdentityKeys are the fields that identify an element in the spec's
+// object lists (volumes/envVars by name, domains by host, files by path).
+var listIdentityKeys = []string{"name", "host", "path"}
+
+// mergeUnknownList pairs each live element with the out element that is
+// the same item and merges unknown keys into it. typed is live after the
+// typed round-trip, so it lines up with live by index. Out elements are
+// paired by the first identity key that is set and unique on both sides;
+// with no such key, by index only when the caller kept the length, since
+// after an add or remove index pairing grafts fields onto the wrong item.
+func mergeUnknownList(live, typed, out []any) {
+	if len(typed) != len(live) {
+		return
+	}
+	pair := func(i int) int { return -1 }
+	if key, ok := listItemKey(live, out); ok {
+		at := make(map[string]int, len(out))
+		for j, o := range out {
+			at[o.(map[string]any)[key].(string)] = j
+		}
+		pair = func(i int) int {
+			if j, ok := at[live[i].(map[string]any)[key].(string)]; ok {
+				return j
+			}
+			return -1
+		}
+	} else if len(out) == len(live) {
+		pair = func(i int) int { return i }
+	}
+	for i, lv := range live {
+		j := pair(i)
+		if j < 0 {
+			continue
+		}
+		lm, lok := lv.(map[string]any)
+		tm, tok := typed[i].(map[string]any)
+		om, ook := out[j].(map[string]any)
+		if lok && tok && ook {
+			mergeUnknown(lm, tm, om)
+		}
+	}
+}
+
+// listItemKey returns the first identity key that every element of both
+// lists carries as a non-empty string unique within its list.
+func listItemKey(a, b []any) (string, bool) {
+	unique := func(l []any, key string) bool {
+		seen := make(map[string]bool, len(l))
+		for _, e := range l {
+			m, ok := e.(map[string]any)
+			if !ok {
+				return false
+			}
+			v, ok := m[key].(string)
+			if !ok || v == "" || seen[v] {
+				return false
+			}
+			seen[v] = true
+		}
+		return true
+	}
+	for _, key := range listIdentityKeys {
+		if unique(a, key) && unique(b, key) {
+			return key, true
+		}
+	}
+	return "", false
 }
 
 func deleteCR(ctx context.Context, c *Client, gvr schema.GroupVersionResource, namespace, name string) error {
