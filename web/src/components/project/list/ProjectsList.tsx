@@ -26,7 +26,7 @@ import { FleetStrip, ProblemList, type FleetStripCapacity } from "./WallSummary"
 import { useFleetBackups, useFleetUptime, useFleetVulns, usePanelPrefs } from "./fleetPanels";
 import type { ProjectCardActions } from "./ProjectCardMenu";
 import { ProjectsToolbar } from "./ProjectsToolbar";
-import { useFleetCost, useNeeds } from "@/features/needs";
+import { useFleetCost } from "@/features/needs";
 import {
   buildCardModel,
   collapsedSummary,
@@ -103,7 +103,6 @@ export function ProjectsList({
   const { byProject } = useProjectPrefs();
   const setPref = useSetProjectPref();
   const summaryQuery = useProjectsSummary();
-  const needs = useNeeds();
   const fleetCost = useFleetCost();
   const costByProject = useMemo(() => {
     const m = new Map<string, string>();
@@ -307,7 +306,6 @@ export function ProjectsList({
             ? wallTitle({
                 attention: fleet.attention,
                 running: fleet.running,
-                urgent: needs.data?.items.filter((i) => i.severity === "critical" && !i.hidden).length,
               })
             : "Projects"}
         </span>,
