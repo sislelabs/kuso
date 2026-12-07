@@ -481,3 +481,67 @@ func TestRunNow_RefusesInstallationThatCannotPostStatuses(t *testing.T) {
 		}
 	}
 }
+
+// An installation token lasts an hour, and Renovate needed more than that
+// for an 18-repo installation: each Job takes a chunk of repos, and the
+// next tick continues the chain once it's done, failed or not.
+func TestWorkerTick_ChunksAnInstallationsRepos(t *testing.T) {
+	tw, cs := newTestWorker(t, true)
+	tw.ChunkRepos = 1
+	ctx := context.Background()
+
+	tw.tick(ctx)
+	jobs := listJobs(t, cs)
+	if len(jobs) != 2 {
+		t.Fatalf("jobs = %d, want one per installation", len(jobs))
+	}
+	var first batchv1.Job
+	for _, j := range jobs {
+		if j.Labels[labelInstallation] == "7" {
+			first = j
+		}
+	}
+	if got := first.Annotations[annotationPending]; got != "o/ra2" {
+		t.Fatalf("pending = %q, want o/ra2", got)
+	}
+	if repos := jobConfig(t, first)["repositories"].([]any); len(repos) != 1 {
+		t.Fatalf("first chunk repos = %v", repos)
+	}
+
+	tw.tick(ctx)
+	if n := len(listJobs(t, cs)); n != 2 {
+		t.Fatalf("continued while the chunk was still running: jobs = %d", n)
+	}
+
+	for _, j := range listJobs(t, cs) {
+		j.Status.Conditions = append(j.Status.Conditions, batchv1.JobCondition{Type: batchv1.JobFailed, Status: corev1.ConditionTrue})
+		if _, err := cs.BatchV1().Jobs(testNS).UpdateStatus(ctx, &j, metav1.UpdateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tw.now = tw.now.Add(time.Minute)
+	tw.tick(ctx)
+	jobs = listJobs(t, cs)
+	if len(jobs) != 3 {
+		t.Fatalf("after the chunk failed: jobs = %d, want 3", len(jobs))
+	}
+	var next batchv1.Job
+	for _, j := range jobs {
+		if j.Annotations[annotationContinues] != "" {
+			next = j
+		}
+	}
+	if next.Annotations[annotationContinues] != first.Name || next.Labels[labelRunKind] != runScheduled || next.Annotations[annotationPending] != "" {
+		t.Fatalf("continuation = %+v %+v", next.Labels, next.Annotations)
+	}
+	if last := tw.mints[len(tw.mints)-1]; len(last.repos) != 1 || last.repos[0] != "ra2" {
+		t.Fatalf("continuation token repos = %+v", last)
+	}
+
+	completeAll(t, cs)
+	tw.now = tw.now.Add(time.Minute)
+	tw.tick(ctx)
+	if n := len(listJobs(t, cs)); n != 3 {
+		t.Fatalf("chain ended but jobs = %d, want 3", n)
+	}
+}
