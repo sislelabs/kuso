@@ -1973,6 +1973,7 @@ func main() {
 					Requests:    logDB,
 					Actions:     deployCheckActions{proj: projSvc, builds: buildSvc},
 					Reporter:    &prReporter{gh: ghBridge, builds: buildSvc, kube: kubeClient, db: database, logger: logger.With("component", "pr-report"), deps: depsRun, notify: notifyDisp},
+					Bumps:       &bumpGuard{forge: bridgeForge{gh: ghBridge}, builds: buildSvc, notify: notifyDisp, logger: logger.With("component", "bump-guard")},
 					Notify:      notifyDisp,
 					Audit:       auditSvc,
 					Logger:      logger.With("component", "deploy-check"),
