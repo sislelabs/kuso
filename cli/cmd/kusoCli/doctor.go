@@ -248,8 +248,8 @@ output names the next concrete step for every finding.`,
 				jerr := json.Unmarshal(resp.Body(), &wh)
 				if jerr == nil {
 					for _, g := range wh.PermissionGaps {
-						report("github", fmt.Sprintf("installation %d (%s) lacks %s — commit statuses/CI gate will 403; add them in the App settings on GitHub, then accept the new permissions on that account",
-							g.InstallationID, g.Account, strings.Join(g.Missing, ", ")), "warn")
+						report("github", fmt.Sprintf("installation %d (%s) lacks %s — %s; add them in the App settings on GitHub, then accept the new permissions on that account",
+							g.InstallationID, g.Account, strings.Join(g.Missing, ", "), permissionGapEffect(g.Missing)), "warn")
 					}
 					if wh.PermissionCheckError != "" {
 						report("github", "could not check App installation permissions: "+wh.PermissionCheckError, "warn")
@@ -283,3 +283,23 @@ output names the next concrete step for every finding.`,
 }
 
 var errDoctorFailed = errors.New("doctor: failures above — fix the FAIL lines and re-run")
+
+// permissionGapEffect says what each missing "<permission>:<level>" breaks.
+func permissionGapEffect(missing []string) string {
+	effects := map[string]string{
+		"statuses": "kuso can't post build or deploy checks",
+		"checks":   "the wait-for-CI gate can't read CI results",
+		"issues":   "dependency bump runs fail on private repos",
+	}
+	var out []string
+	for _, m := range missing {
+		name, _, _ := strings.Cut(m, ":")
+		if e, ok := effects[name]; ok {
+			out = append(out, e)
+		}
+	}
+	if len(out) == 0 {
+		return "calls needing them will 403"
+	}
+	return strings.Join(out, ", ")
+}
