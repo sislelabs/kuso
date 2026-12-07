@@ -189,7 +189,8 @@ func (w *Worker) tick(ctx context.Context) {
 }
 
 // RunNow launches a full run for every installation that has no run in
-// progress, and returns how many Jobs it started. project narrows it to
+// progress, queues the repos of those that do, and returns how many Jobs
+// it started. project narrows it to
 // that project's repos; service (short or CR name) narrows it further to
 // the repo that service builds from, still under the repo's full policy.
 func (w *Worker) RunNow(ctx context.Context, project, service string) (int, error) {
@@ -210,6 +211,13 @@ func (w *Worker) RunNow(ctx context.Context, project, service string) (int, erro
 	var errs []error
 	for _, r := range runs {
 		if jobs[r.InstallationID].active {
+			// The tick drains these one repo per Job once the installation is free.
+			if w.repoQueued == nil {
+				w.repoQueued = map[string]bool{}
+			}
+			for _, p := range r.Repos {
+				w.repoQueued[repoName(p)] = true
+			}
 			continue
 		}
 		if err := w.launch(ctx, r, runManual, ""); err != nil {

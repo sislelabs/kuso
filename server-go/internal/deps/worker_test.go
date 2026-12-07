@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sort"
 	"testing"
 	"time"
@@ -585,5 +586,46 @@ func TestTriggerRepo_QueuedWhileInstallationRuns(t *testing.T) {
 	tw.tick(ctx)
 	if n := len(listJobs(t, cs)); n != before+1 {
 		t.Fatalf("queued trigger ran twice: jobs = %d", n)
+	}
+}
+
+// Back-to-back requests while every installation is busy must all run once
+// the installations free up: neither overwritten nor cleared unrun.
+func TestRunRequests_KeptWhileInstallationsRun(t *testing.T) {
+	tw, cs := newTestWorker(t, true)
+	ctx := context.Background()
+	seedKusoCR(t, tw.Kube, nil)
+	tw.tick(ctx)
+	before := len(listJobs(t, cs))
+
+	if err := RequestRun(ctx, tw.Kube, testNS, "a", "api"); err != nil {
+		t.Fatal(err)
+	}
+	if err := RequestRun(ctx, tw.Kube, testNS, "b", ""); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := runRequest(t, tw.Kube); v != "a/api,b" {
+		t.Fatalf("request = %q, want both kept", v)
+	}
+	tw.now = tw.now.Add(time.Minute)
+	tw.tick(ctx)
+	if n := len(listJobs(t, cs)); n != before {
+		t.Fatalf("launched beside running jobs: jobs = %d, want %d", n, before)
+	}
+
+	completeAll(t, cs)
+	tw.mints = nil
+	tw.now = tw.now.Add(time.Minute)
+	tw.tick(ctx)
+	var got []string
+	for _, m := range tw.mints {
+		got = append(got, m.repos...)
+	}
+	sort.Strings(got)
+	if want := []string{"ra2", "rb"}; !slices.Equal(got, want) {
+		t.Fatalf("ran %v, want %v", got, want)
+	}
+	if v, ok := runRequest(t, tw.Kube); ok {
+		t.Fatalf("request %q still present after it ran", v)
 	}
 }
