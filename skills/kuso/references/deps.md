@@ -15,13 +15,15 @@ its preview sends a `deps.failing` notification; a merged one sends `deps.merged
 
 ```bash
 kuso deps list --failing -o json     # red bump PRs you can see: repo, number, headRef, reason
-kuso deps list [project]             # all open bumps: STATE is green, red or waiting
+kuso deps list [project]             # all open bumps: STATE is green, red, waiting or unchecked
 ```
 
 `waiting` means checks are still running, or the preview deployed and its deploy check
 hasn't finished. `red` means a CI check, kuso's preview build or the deploy check
 failed, or the preview didn't become ready within 30 minutes (usually a crash on
-boot); `reason` says which.
+boot); `reason` says which. `unchecked` means no CI and no preview ran on the PR, so
+nothing tested it: don't merge it on that state. Build and run the branch yourself, or
+turn on previews for the project.
 
 ## Fix a red bump
 

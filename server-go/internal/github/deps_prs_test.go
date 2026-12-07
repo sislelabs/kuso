@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"net/http"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -56,6 +57,8 @@ func TestListBumpPRs_FiltersHeadPrefix(t *testing.T) {
 		pr(3, "renovate/lodash-4.x", "s3", "Update lodash to v4.17.21", ""),
 		pr(4, "renovate/", "s4", "bare prefix", ""),
 		pr(5, "renovate/pg-16.x", "s5", "Update pg", `[{"name":"major"}]`),
+		pr(6, "renovate/all-non-major-dependencies", "s6", "Update all non-major dependencies", ""),
+		pr(7, "renovate/major-react-monorepo", "s7", "Update react monorepo", ""),
 	}, ",") + "]"
 	gh := bumpServer(t, pulls, nil, nil)
 	got, err := listBumpPRs(context.Background(), gh, "acme", "shop")
@@ -66,16 +69,20 @@ func TestListBumpPRs_FiltersHeadPrefix(t *testing.T) {
 	for _, p := range got {
 		nums = append(nums, p.Number)
 	}
-	if len(got) != 3 || nums[0] != 1 || nums[1] != 3 || nums[2] != 5 {
-		t.Fatalf("PRs = %v, want [1 3 5]", nums)
+	if len(got) != 5 || nums[0] != 1 || nums[1] != 3 || nums[2] != 5 || nums[3] != 6 || nums[4] != 7 {
+		t.Fatalf("PRs = %v, want [1 3 5 6 7]", nums)
 	}
 	first := got[0]
 	if first.Repo != "acme/shop" || first.HeadRef != "renovate/react-19.x" || first.SHA != "s1" ||
 		first.URL != "https://github.com/acme/shop/pull/1" || first.OpenedAt.IsZero() {
 		t.Errorf("first = %+v", first)
 	}
-	if !got[0].Major || got[1].Major || !got[2].Major {
-		t.Errorf("major = %v %v %v, want true false true", got[0].Major, got[1].Major, got[2].Major)
+	var majors []bool
+	for _, p := range got {
+		majors = append(majors, p.Major)
+	}
+	if want := []bool{true, false, true, false, true}; !reflect.DeepEqual(majors, want) {
+		t.Errorf("major = %v, want %v", majors, want)
 	}
 }
 
@@ -88,7 +95,7 @@ func TestListBumpPRs_StateFromStatuses(t *testing.T) {
 	}{
 		{"all green", `[{"name":"test","status":"completed","conclusion":"success"}]`,
 			`[{"context":"kuso/web (preview-pr-1)","state":"success"},{"context":"kuso/web deploy check","state":"success"}]`, "green", ""},
-		{"nothing reported", `[]`, `[]`, "green", ""},
+		{"nothing reported", `[]`, `[]`, "unchecked", "no CI or kuso preview ran on this PR"},
 		{"check run failed", `[{"name":"lint","status":"completed","conclusion":"failure","output":{"title":"3 errors"}}]`, `[]`, "red", "3 errors"},
 		{"status failure beats pending", `[{"name":"test","status":"in_progress"}]`,
 			`[{"context":"kuso/web deploy check","state":"failure","description":"5xx rate 12% (was 0.1%)"}]`, "red", "5xx rate 12% (was 0.1%)"},

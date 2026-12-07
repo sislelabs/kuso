@@ -50,7 +50,7 @@ func TestRenovateConfig(t *testing.T) {
 	}
 
 	rules, _ := cfg["packageRules"].([]any)
-	var grouped bool
+	var grouped, majorLabelled bool
 	for _, r := range rules {
 		m := r.(map[string]any)
 		if _, ok := m["automerge"]; ok {
@@ -59,9 +59,17 @@ func TestRenovateConfig(t *testing.T) {
 		if m["groupName"] == "all non-major dependencies" && reflect.DeepEqual(m["matchUpdateTypes"], nonMajor) {
 			grouped = true
 		}
+		// kuso deps list reads majors off this label; Renovate's default
+		// major titles ("Update X to v4") don't say so.
+		if reflect.DeepEqual(m["matchUpdateTypes"], []any{"major"}) && reflect.DeepEqual(m["addLabels"], []any{"major"}) {
+			majorLabelled = true
+		}
 	}
 	if !grouped {
 		t.Errorf("missing non-major group rule in %v", rules)
+	}
+	if !majorLabelled {
+		t.Errorf("missing major label rule in %v", rules)
 	}
 }
 

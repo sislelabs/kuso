@@ -17,6 +17,9 @@ const (
 	BumpGreen   = "green"
 	BumpRed     = "red"
 	BumpWaiting = "waiting"
+	// BumpUnchecked: nothing ran on the PR (no CI, no preview), so nothing
+	// vouches for it. Not green, or an agent would merge it untested.
+	BumpUnchecked = "unchecked"
 )
 
 // BumpPR is one open Renovate PR and where its checks stand.
@@ -99,13 +102,13 @@ func isMajorBump(p *gogithub.PullRequest) bool {
 		}
 	}
 	return strings.Contains(strings.ToLower(p.GetTitle()), "(major)") ||
-		strings.Contains(p.GetHead().GetRef(), "major-")
+		strings.Contains(p.GetHead().GetRef(), "/major-")
 }
 
 // bumpState reads every check run and commit status on sha, kuso's own
 // included: a failing preview build or deploy check is what holds a bump.
 func bumpState(ctx context.Context, gh *gogithub.Client, owner, repo, sha string) (state, reason string, err error) {
-	pending := false
+	pending, signals := false, 0
 	opts := &gogithub.ListCheckRunsOptions{
 		Filter:      gogithub.String("latest"),
 		ListOptions: gogithub.ListOptions{PerPage: 100},
@@ -116,6 +119,7 @@ func bumpState(ctx context.Context, gh *gogithub.Client, owner, repo, sha string
 			return "", "", fmt.Errorf("github: list check runs for %s/%s@%.7s: %w", owner, repo, sha, err)
 		}
 		for _, run := range res.CheckRuns {
+			signals++
 			if run.GetStatus() != "completed" {
 				pending = true
 				continue
@@ -138,6 +142,7 @@ func bumpState(ctx context.Context, gh *gogithub.Client, owner, repo, sha string
 	}
 	kusoBuild, deployCheck := false, false
 	for _, st := range combined.Statuses {
+		signals++
 		ctxName := st.GetContext()
 		if strings.HasPrefix(ctxName, kusoContextPrefix) {
 			if strings.HasSuffix(ctxName, " deploy check") {
@@ -157,6 +162,9 @@ func bumpState(ctx context.Context, gh *gogithub.Client, owner, repo, sha string
 	// A green preview build with no deploy check yet hasn't been judged.
 	if pending || (kusoBuild && !deployCheck) {
 		return BumpWaiting, "", nil
+	}
+	if signals == 0 {
+		return BumpUnchecked, "no CI or kuso preview ran on this PR", nil
 	}
 	return BumpGreen, "", nil
 }
