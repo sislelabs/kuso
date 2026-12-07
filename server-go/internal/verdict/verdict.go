@@ -27,6 +27,11 @@ const (
 	StateBaseline = "baseline"
 )
 
+// MissedRolloutSummary is the deploy check of a bump preview first seen
+// after its window: its data may have aged out, so it is never judged
+// and posts failure rather than a guess.
+const MissedRolloutSummary = "Deploy check missed this rollout; push to the branch to re-run"
+
 // Evidence kinds. Wire strings: add, never rename.
 const (
 	KindCheckFailed = "check_failed"

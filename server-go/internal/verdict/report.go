@@ -104,7 +104,7 @@ func stateBadge(state string) string {
 // CommitState is the commit status a verdict posts.
 func CommitState(state string) string {
 	switch state {
-	case StateRegressed:
+	case StateRegressed, StateBaseline:
 		return "failure"
 	case StateWatching:
 		return "pending"

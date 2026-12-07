@@ -223,6 +223,7 @@ func (w *Watcher) Tick(ctx context.Context) {
 // it; a failed check decides it at once.
 func (w *Watcher) start(ctx context.Context, e Env, prev db.DeployVerdict, seen bool, now time.Time) {
 	since := e.ServingSince.UTC().Truncate(time.Microsecond)
+	bump := e.Preview && kube.IsBumpBranch(e.HeadRef)
 	deployed := since
 	if !e.PromotedAt.IsZero() && e.PromotedAt.Before(since) && since.Sub(e.PromotedAt) < baselineLookback {
 		deployed = e.PromotedAt.UTC().Truncate(time.Microsecond)
@@ -237,11 +238,13 @@ func (w *Watcher) start(ctx context.Context, e Env, prev db.DeployVerdict, seen 
 		if prev.Guard == GuardReverted && e.Image == prev.PreviousImage {
 			v.Guard, v.GuardDetail = GuardIsRevert, "the guard went back to this version after "+label(prev.Build, prev.Image)+" regressed"
 		}
-	} else if now.Sub(since) > e.Verify.WatchWindow()+staleRollout && !(e.Preview && kube.IsBumpBranch(e.HeadRef)) {
+	} else if now.Sub(since) > e.Verify.WatchWindow()+staleRollout {
 		// A rollout that finished long before kuso first saw the env (the
-		// upgrade that brought deploy checks): recorded, not judged. A bump
-		// preview is always judged: its pending deploy check gates automerge.
+		// upgrade that brought deploy checks): recorded, not judged.
 		v.State = StateBaseline
+		if bump {
+			v.Summary = MissedRolloutSummary
+		}
 	}
 	if v.State == StateWatching {
 		v.Signals = w.watchingSignals(ctx, e, v)
@@ -251,7 +254,14 @@ func (w *Watcher) start(ctx context.Context, e Env, prev db.DeployVerdict, seen 
 		w.Logger.Warn("deploy check: record rollout", "env", e.key(), "err", err)
 		return
 	}
-	if !inserted || v.State != StateWatching {
+	if !inserted {
+		return
+	}
+	if v.State == StateBaseline && bump && w.Reporter != nil {
+		// Its pending deploy check gates automerge: fail it, don't leave it.
+		w.Reporter.Report(ctx, e, v)
+	}
+	if v.State != StateWatching {
 		return
 	}
 	w.Logger.Info("deploy check: watching", "env", e.key(), "build", e.Build, "until", v.WindowEndsAt)
@@ -262,7 +272,7 @@ func (w *Watcher) start(ctx context.Context, e Env, prev db.DeployVerdict, seen 
 	// Only after the checks pass: the reporter posts asynchronously, so a
 	// watching report sent next to an immediate verdict could land last.
 	// Only bump previews get it, so normal PRs and deploys don't change.
-	if w.Reporter != nil && e.Preview && kube.IsBumpBranch(e.HeadRef) {
+	if w.Reporter != nil && bump {
 		w.Reporter.Report(ctx, e, v)
 	}
 }
