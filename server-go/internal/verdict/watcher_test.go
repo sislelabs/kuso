@@ -342,3 +342,18 @@ func TestEnvOf_HeadRef(t *testing.T) {
 		t.Fatalf("EnvOf = %+v", got)
 	}
 }
+
+func TestWatcherBumpPreviewFailedCheckReportsOnlyTheVerdict(t *testing.T) {
+	r := newRig(t)
+	r.w.Checker = Checker{Do: func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 500, Body: http.NoBody}, nil
+	}}
+	r.tick(bumpPreview("b1", "reg/web:1", r.now.Add(-time.Hour)))
+	r.now = r.now.Add(time.Hour)
+	e := bumpPreview("b2", "reg/web:2", r.now)
+	e.Verify = &kube.KusoServiceVerify{Checks: []kube.KusoVerifyCheck{{Path: "/checkout"}}}
+	r.tick(e)
+	if len(*r.reports) != 1 || (*r.reports)[0].State != StateRegressed {
+		t.Fatalf("an at-once failure reported %+v, want only the regressed verdict", *r.reports)
+	}
+}
