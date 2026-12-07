@@ -288,7 +288,7 @@ func TestWatcherPreviewReportsWithoutNotifying(t *testing.T) {
 	base := e
 	base.Build, base.Image, base.ServingSince = "b1", "reg/web:1", r.now.Add(-time.Hour)
 	r.tick(base)
-	*r.reports = nil // the earlier rollout is judged too; only b2 matters here
+	*r.reports = nil // the earlier rollout is reported too; only b2 matters here
 	r.now = r.now.Add(time.Hour)
 	e.ServingSince = r.now
 	r.tick(e)
@@ -361,18 +361,26 @@ func TestWatcherBumpPreviewFailedCheckReportsOnlyTheVerdict(t *testing.T) {
 	}
 }
 
-func TestWatcherStart_JudgesStaleBumpPreview(t *testing.T) {
+func TestWatcherStart_StaleBumpPreviewFailsClosed(t *testing.T) {
 	r := newRig(t)
 	e := bumpPreview("b1", "reg/web:1", r.now.Add(-time.Hour))
 	r.tick(e)
-	if got := r.row(0); got.State != StateWatching {
-		t.Fatalf("stale bump preview recorded as %s, want watching", got.State)
-	}
 	r.tick(e)
-	if got := r.row(0); got.State == StateWatching || got.State == StateBaseline {
-		t.Fatalf("stale bump preview left at %s, want a decided verdict", got.State)
+	if got := r.row(0); got.State != StateBaseline || got.Summary != MissedRolloutSummary {
+		t.Fatalf("stale bump preview recorded as %s %q, want baseline with the missed-rollout summary", got.State, got.Summary)
 	}
-	if n := len(*r.reports); n == 0 || (*r.reports)[n-1].State == StateWatching {
-		t.Errorf("reports %+v, want a decided report last", *r.reports)
+	if len(*r.reports) != 1 || (*r.reports)[0].State != StateBaseline {
+		t.Fatalf("reports %+v, want one baseline report", *r.reports)
+	}
+	if CommitState(StateBaseline) != "failure" {
+		t.Errorf("baseline posts %s, want failure", CommitState(StateBaseline))
+	}
+}
+
+func TestWatcherStart_StaleNonBumpBaselineNotReported(t *testing.T) {
+	r := newRig(t)
+	r.tick(env("b1", "reg/web:1", r.now.Add(-time.Hour)))
+	if got := r.row(0); got.State != StateBaseline || len(*r.reports) != 0 {
+		t.Fatalf("state %s reports %d, want baseline and no report", got.State, len(*r.reports))
 	}
 }

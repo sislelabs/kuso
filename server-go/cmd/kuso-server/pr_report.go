@@ -91,7 +91,7 @@ func (r *prReporter) report(ctx context.Context, e verdict.Env, v db.DeployVerdi
 		r.logger.Info("deploy check commit status not posted", "build", v.Build, "err", err)
 	}
 	r.reactToBump(e, v, st)
-	if v.State == verdict.StateWatching || !e.Preview || e.PRNumber <= 0 {
+	if v.State == verdict.StateWatching || v.State == verdict.StateBaseline || !e.Preview || e.PRNumber <= 0 {
 		return
 	}
 	verdicts, err := r.db.LatestDeployVerdictsForEnv(ctx, e.Project, e.Group)

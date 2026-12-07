@@ -10,6 +10,7 @@ import (
 
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/verdict"
 )
 
 type fakeDeployVerdicts struct {
@@ -118,7 +119,7 @@ func TestDesiredDeployCheck_SkipsNonBump(t *testing.T) {
 func TestDesiredDeployCheck_DecidedStamp(t *testing.T) {
 	for state, want := range map[string]string{
 		"healthy": "decided", "inconclusive": "decided", "regressed": "decided",
-		"watching": "posted", "baseline": "posted",
+		"watching": "posted", "baseline": "decided",
 	} {
 		t.Run(state, func(t *testing.T) {
 			svc := fakeService(t,
@@ -136,8 +137,13 @@ func TestDesiredDeployCheck_DecidedStamp(t *testing.T) {
 				t.Errorf("annotation = %q, want %q", got, want)
 			}
 			posts := deployCheckPosts(rep.snapshot())
-			if wantPost := want == "posted"; (len(posts) == 1 && posts[0].State == "pending") != wantPost {
-				t.Errorf("deploy check posts = %+v, want pending posted: %v", posts, wantPost)
+			switch {
+			case state == "baseline":
+				if len(posts) != 1 || posts[0].State != "failure" || posts[0].Description != verdict.MissedRolloutSummary {
+					t.Errorf("deploy check posts = %+v, want the missed-rollout failure", posts)
+				}
+			case (len(posts) == 1 && posts[0].State == "pending") != (want == "posted"):
+				t.Errorf("deploy check posts = %+v, want pending posted: %v", posts, want == "posted")
 			}
 		})
 	}
@@ -154,6 +160,7 @@ func TestDeployCheckTimeout(t *testing.T) {
 		{name: "no verdict after 30m posts failure", age: 31 * time.Minute, wantPost: true, wantMark: "timed-out"},
 		{name: "no verdict before 30m waits", age: 29 * time.Minute, wantMark: "posted"},
 		{name: "watching verdict waits", age: 31 * time.Minute, verdicts: []db.DeployVerdict{{Build: "b1", State: "watching"}}, wantMark: "posted"},
+		{name: "baseline verdict posts the missed-rollout failure", age: 31 * time.Minute, verdicts: []db.DeployVerdict{{Build: "b1", State: "baseline"}}, wantPost: true, wantMark: "decided"},
 		{name: "decided verdict stamps decided", age: 31 * time.Minute, verdicts: []db.DeployVerdict{{Build: "b1", State: "healthy"}}, wantMark: "decided"},
 	}
 	for _, tc := range cases {
@@ -178,7 +185,11 @@ func TestDeployCheckTimeout(t *testing.T) {
 
 			posts := deployCheckPosts(rep.snapshot())
 			if tc.wantPost {
-				if len(posts) != 1 || posts[0].State != "failure" || posts[0].Description != "Preview never became ready" {
+				desc := "Preview never became ready"
+				if tc.verdicts != nil {
+					desc = verdict.MissedRolloutSummary
+				}
+				if len(posts) != 1 || posts[0].State != "failure" || posts[0].Description != desc {
 					t.Fatalf("posts = %+v, want one failure", posts)
 				}
 			} else if len(posts) != 0 {

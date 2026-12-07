@@ -76,3 +76,16 @@ func TestPRReport_NonBumpNoTrigger(t *testing.T) {
 		t.Fatalf("non-bump reacted: %d triggers, %+v", len(tr.calls), em.events)
 	}
 }
+
+func TestPRReport_BumpBaselineNeitherTriggersNorNotifies(t *testing.T) {
+	r, tr, em := bumpReporter()
+	r.reactToBump(prEnv("renovate/lodash-4.x"), db.DeployVerdict{State: verdict.StateBaseline, Summary: verdict.MissedRolloutSummary}, ghStatus)
+	select {
+	case got := <-tr.calls:
+		t.Fatalf("baseline triggered a run for %q", got)
+	case <-time.After(200 * time.Millisecond):
+	}
+	if len(em.events) != 0 {
+		t.Fatalf("baseline emitted %+v", em.events)
+	}
+}

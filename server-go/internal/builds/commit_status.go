@@ -42,8 +42,9 @@ const (
 	// if the service's envs change mid-build.
 	annCommitStatusContext = "kuso.sislelabs.com/commit-status-context"
 	// annDeployCheckPending marks a bump build whose pending deploy check
-	// was posted ("posted"), found already decided ("decided"), or failed
-	// because the preview never became ready ("timed-out").
+	// was posted ("posted"), found already decided or missed by the
+	// watcher ("decided"), failed because the preview never became ready
+	// ("timed-out"), or has no forge to post to ("no-target").
 	annDeployCheckPending = "kuso.sislelabs.com/deploy-check-pending"
 	// annDeployCheckPendingAt is when the pending deploy check was posted.
 	annDeployCheckPendingAt = "kuso.sislelabs.com/deploy-check-pending-at"
@@ -365,21 +366,28 @@ func (p *Poller) syncDeployCheckPending(ctx context.Context, ns string, builds [
 				p.logger().Warn("deploy check pending: read verdicts", "build", build.Name, "err", err)
 				return
 			}
-			mark := "posted"
+			mark, state, desc := "posted", "pending", "Waiting for the deploy check"
+			post, judged := true, false
 			for _, v := range verdicts[build.Name] {
-				// A baseline row was recorded, not judged: it reports nothing.
 				switch v.State {
 				case verdict.StateHealthy, verdict.StateInconclusive, verdict.StateRegressed:
-					mark = "decided"
+					judged = true
+				case verdict.StateBaseline:
+					// Never judged. The watcher reports it as failure; post
+					// the same so a pending here can't land over it.
+					mark, state, desc = "decided", "failure", verdict.MissedRolloutSummary
 				}
 			}
-			if mark == "posted" {
+			if judged {
+				mark, post = "decided", false
+			}
+			if post {
 				facts, err := p.Svc.BuildFacts(sctx, ns, build.Name)
 				if err != nil || !facts.HasTarget {
 					return
 				}
 				st := facts.Target
-				st.State, st.Description = "pending", "Waiting for the deploy check"
+				st.State, st.Description = state, desc
 				st.TargetPath = buildEventURL(build.Spec.Project, short) + "?tab=deployments"
 				if err := p.CommitStatuses.PostCommitStatus(sctx, st); err != nil {
 					p.logger().Warn("deploy check pending: post", "build", build.Name, "err", err)
@@ -408,6 +416,7 @@ func (p *Poller) timeOutDeployCheck(ctx context.Context, ns string, build *kube.
 			p.logger().Warn("deploy check timeout: read verdicts", "build", build.Name, "err", err)
 			return
 		}
+		desc, mark := "Preview never became ready", "timed-out"
 		for _, v := range verdicts[build.Name] {
 			switch v.State {
 			case verdict.StateWatching:
@@ -415,20 +424,27 @@ func (p *Poller) timeOutDeployCheck(ctx context.Context, ns string, build *kube.
 			case verdict.StateHealthy, verdict.StateInconclusive, verdict.StateRegressed:
 				p.stampDeployCheck(sctx, ns, build.Name, map[string]string{annDeployCheckPending: "decided"})
 				return
+			case verdict.StateBaseline:
+				desc, mark = verdict.MissedRolloutSummary, "decided"
 			}
 		}
 		facts, err := p.Svc.BuildFacts(sctx, ns, build.Name)
-		if err != nil || !facts.HasTarget {
+		if err != nil {
+			return
+		}
+		if !facts.HasTarget {
+			// Nothing to post to; stop polling it.
+			p.stampDeployCheck(sctx, ns, build.Name, map[string]string{annDeployCheckPending: "no-target"})
 			return
 		}
 		st := facts.Target
-		st.State, st.Description = "failure", "Preview never became ready"
+		st.State, st.Description = "failure", desc
 		st.TargetPath = buildEventURL(build.Spec.Project, short) + "?tab=deployments"
 		if err := p.CommitStatuses.PostCommitStatus(sctx, st); err != nil {
 			p.logger().Warn("deploy check timeout: post", "build", build.Name, "err", err)
 			return
 		}
-		p.stampDeployCheck(sctx, ns, build.Name, map[string]string{annDeployCheckPending: "timed-out"})
+		p.stampDeployCheck(sctx, ns, build.Name, map[string]string{annDeployCheckPending: mark})
 	})
 }
 
