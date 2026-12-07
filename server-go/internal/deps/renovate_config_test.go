@@ -36,6 +36,7 @@ func TestRenovateConfig(t *testing.T) {
 		"repositories":      []any{"o/r"},
 		"gitAuthor":         "kuso-bot <bot@example.com>",
 		"github-actions":    map[string]any{"enabled": false},
+		"constraints":       map[string]any{"npm": "<12"},
 	}
 	for k, v := range want {
 		if !reflect.DeepEqual(cfg[k], v) {
