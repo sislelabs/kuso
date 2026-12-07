@@ -21,11 +21,14 @@ type repoOverride struct {
 }
 
 type renovateConfig struct {
-	Onboarding        bool     `json:"onboarding"`
-	RequireConfig     string   `json:"requireConfig"`
-	PlatformCommit    string   `json:"platformCommit"`
-	GitAuthor         string   `json:"gitAuthor,omitempty"`
+	Onboarding     bool   `json:"onboarding"`
+	RequireConfig  string `json:"requireConfig"`
+	PlatformCommit string `json:"platformCommit"`
+	GitAuthor      string `json:"gitAuthor,omitempty"`
+	// Schedule is all of Monday UTC, so new PRs open weekly whatever the
+	// worker's hour; automerge runs on every run.
 	Schedule          []string `json:"schedule"`
+	Timezone          string   `json:"timezone"`
 	AutomergeSchedule []string `json:"automergeSchedule"`
 	RebaseWhen        string   `json:"rebaseWhen"`
 	// PlatformAutomerge must stay false: GitHub native auto-merge only waits
@@ -48,7 +51,8 @@ func RenovateConfig(r Run, author string) ([]byte, error) {
 		RequireConfig:     "optional",
 		PlatformCommit:    "enabled",
 		GitAuthor:         author,
-		Schedule:          []string{"before 5am on monday"},
+		Schedule:          []string{"* * * * 1"},
+		Timezone:          "UTC",
 		AutomergeSchedule: []string{"at any time"},
 		RebaseWhen:        "behind-base-branch",
 		PlatformAutomerge: false,
