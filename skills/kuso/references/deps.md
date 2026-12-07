@@ -63,4 +63,7 @@ kuso deps run <project> <service>        # only the repo that service builds fro
 ```
 
 `kuso deps run` and the daily run both need a GitHub App on the instance and the
-switch on.
+switch on. Each App installation also needs `statuses: write` and `checks: read`
+(App settings on GitHub, then accept on the account); an installation without
+them is skipped, because kuso couldn't post the deploy check that gates the
+merge. `kuso doctor` lists installations that lack them.
