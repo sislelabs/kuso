@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -84,10 +86,11 @@ type Worker struct {
 	repoTriggered map[string]time.Time
 	// retryAt holds back the daily launch of an installation after a failure.
 	retryAt map[int64]time.Time
-	// repoQueued holds TriggerRepo calls that found their installation
-	// busy; tick runs them once it's free. Leader-local: a new leader
+	// repoQueued holds TriggerRepo calls and run requests that found their
+	// installation busy, keyed to when they were queued; tick runs them
+	// once it's free. Leader-local: a new leader
 	// leaves them to the daily run.
-	repoQueued map[string]bool
+	repoQueued map[string]time.Time
 }
 
 func (w *Worker) now() time.Time {
@@ -161,7 +164,11 @@ func (w *Worker) tick(ctx context.Context) {
 			jobs[inst] = st
 		}
 	}
-	for key := range w.repoQueued {
+	// Oldest first: green checks keep re-queueing repos, and map order
+	// would let them starve an earlier request.
+	queued := slices.Collect(maps.Keys(w.repoQueued))
+	slices.SortFunc(queued, func(a, b string) int { return w.repoQueued[a].Compare(w.repoQueued[b]) })
+	for _, key := range queued {
 		w.triggerRepoLocked(ctx, key, jobs)
 	}
 	due := time.Date(now.Year(), now.Month(), now.Day(), s.Hour, 0, 0, 0, time.UTC)
@@ -212,11 +219,8 @@ func (w *Worker) RunNow(ctx context.Context, project, service string) (int, erro
 	for _, r := range runs {
 		if jobs[r.InstallationID].active {
 			// The tick drains these one repo per Job once the installation is free.
-			if w.repoQueued == nil {
-				w.repoQueued = map[string]bool{}
-			}
 			for _, p := range r.Repos {
-				w.repoQueued[repoName(p)] = true
+				w.queueRepo(repoName(p))
 			}
 			continue
 		}
@@ -272,10 +276,7 @@ func (w *Worker) triggerRepoLocked(ctx context.Context, key string, jobs map[int
 		return
 	}
 	if st := jobs[target.InstallationID]; st.active {
-		if w.repoQueued == nil {
-			w.repoQueued = map[string]bool{}
-		}
-		w.repoQueued[key] = true
+		w.queueRepo(key)
 		return
 	}
 	delete(w.repoQueued, key)
@@ -290,6 +291,17 @@ func (w *Worker) triggerRepoLocked(ctx context.Context, key string, jobs map[int
 		w.repoTriggered = map[string]time.Time{}
 	}
 	w.repoTriggered[key] = now
+}
+
+// queueRepo queues key, keeping its place if it is already queued.
+func (w *Worker) queueRepo(key string) {
+	if _, ok := w.repoQueued[key]; ok {
+		return
+	}
+	if w.repoQueued == nil {
+		w.repoQueued = map[string]time.Time{}
+	}
+	w.repoQueued[key] = w.now()
 }
 
 // planScoped is plan(project) narrowed to the repo service builds from.

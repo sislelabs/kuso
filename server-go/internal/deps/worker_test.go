@@ -629,3 +629,21 @@ func TestRunRequests_KeptWhileInstallationsRun(t *testing.T) {
 		t.Fatalf("request %q still present after it ran", v)
 	}
 }
+
+// A repo queued earlier runs first, however often others are re-queued.
+func TestTriggerRepo_QueueRunsOldestFirst(t *testing.T) {
+	tw, cs := newTestWorker(t, true)
+	ctx := context.Background()
+	tw.tick(ctx)
+	tw.TriggerRepo(ctx, "o", "ra2")
+	tw.now = tw.now.Add(time.Minute)
+	tw.TriggerRepo(ctx, "o", "ra")
+
+	completeAll(t, cs)
+	tw.mints = nil
+	tw.now = tw.now.Add(time.Minute)
+	tw.tick(ctx)
+	if len(tw.mints) == 0 || tw.mints[0].inst != 7 || !slices.Equal(tw.mints[0].repos, []string{"ra2"}) {
+		t.Fatalf("mints = %v, want the earlier ra2 first", tw.mints)
+	}
+}
