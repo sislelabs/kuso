@@ -2,6 +2,11 @@
 
 Older release entries split out of the main CHANGELOG.md once it grew past 50 releases. Promoted out of the main file release-by-release.
 
+## [0.27.6] — 2026-09-30
+
+### Other
+- Find node-local data from PVCs instead of listing PersistentVolumes ([4c00978](https://github.com/sislelabs/kuso/commit/4c00978aec4b94f113d8e7af303014b4267bd4ec))
+
 ## [0.27.5] — 2026-09-30
 
 ### Other
