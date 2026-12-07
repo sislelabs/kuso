@@ -1831,6 +1831,9 @@ type Poller struct {
 	// CommitStatuses posts GitHub commit statuses as builds transition
 	// (commit_status.go). Optional: nil → no statuses.
 	CommitStatuses CommitStatusReporter
+	// DeployVerdicts holds a bump build's deploy check at pending until
+	// its verdict is in (commit_status.go). Optional: nil → off.
+	DeployVerdicts DeployVerdictReader
 	statusMu       sync.Mutex
 	statusPosted   map[string]string // ns/build → key posted, until the informer shows the stamp
 	statusRetry    map[string]statusRetryState

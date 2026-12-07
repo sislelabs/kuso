@@ -1310,6 +1310,7 @@ func main() {
 					ImageCopier: builds.NewInClusterImageCopier(builds.RegistryHost),
 					// GitHub commit statuses; inert until ghBridge.set.
 					CommitStatuses: ghBridge,
+					DeployVerdicts: database,
 				}
 				// Only a non-nil gate goes into the interface: a nil
 				// *Gate there would read as "gate present" and panic.

@@ -58,6 +58,7 @@ type Env struct {
 	Group      string
 	Preview    bool
 	PRNumber   int
+	HeadRef    string
 	// Host is the public host, "" for none.
 	Host       string
 	Worker     bool
@@ -255,6 +256,12 @@ func (w *Watcher) start(ctx context.Context, e Env, prev db.DeployVerdict, seen 
 	w.Logger.Info("deploy check: watching", "env", e.key(), "build", e.Build, "until", v.WindowEndsAt)
 	if checks := w.runChecks(ctx, e); len(checks) > 0 && !allOK(checks) {
 		w.decide(ctx, e, v, checks)
+		return
+	}
+	// Only after the checks pass: the reporter posts asynchronously, so a
+	// watching report sent next to an immediate verdict could land last.
+	if w.Reporter != nil {
+		w.Reporter.Report(ctx, e, v)
 	}
 }
 
