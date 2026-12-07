@@ -119,6 +119,23 @@ func TestDepsHandler_RunDisabled409(t *testing.T) {
 	if got := u.GetAnnotations()[deps.AnnotationRunRequested]; got != "a" {
 		t.Fatalf("run request = %q, want a", got)
 	}
+
+	if rr := depsDo(r, adminClaims, http.MethodPost, "/api/deps/run", `{"service":"web"}`); rr.Code != http.StatusBadRequest {
+		t.Fatalf("service without project: %d %s", rr.Code, rr.Body)
+	}
+	if rr := depsDo(r, adminClaims, http.MethodPost, "/api/deps/run", `{"project":"a","service":"nope"}`); rr.Code != http.StatusNotFound {
+		t.Fatalf("unknown service: %d %s", rr.Code, rr.Body)
+	}
+	if rr := depsDo(r, adminClaims, http.MethodPost, "/api/deps/run", `{"project":"a","service":"web"}`); rr.Code != http.StatusAccepted {
+		t.Fatalf("service run: %d %s", rr.Code, rr.Body)
+	}
+	u, err = kc.Dynamic.Resource(kube.GVRKuso).Namespace("kuso").Get(context.Background(), "kuso", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := u.GetAnnotations()[deps.AnnotationRunRequested]; got != "a/web" {
+		t.Fatalf("run request = %q, want a/web", got)
+	}
 }
 
 func TestDepsHandler_ListScopedToProject(t *testing.T) {

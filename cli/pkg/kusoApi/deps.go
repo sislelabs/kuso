@@ -52,9 +52,10 @@ func (k *KusoClient) ListDepsPRs(project string, failing bool) (*resty.Response,
 	return k.client.Get(path)
 }
 
-// RunDeps queues a Renovate run for one project, or all when project is
-// empty. The server answers 202; the leader starts it on its next tick.
-func (k *KusoClient) RunDeps(project string) (*resty.Response, error) {
-	k.client.SetBody(map[string]string{"project": project})
+// RunDeps queues a Renovate run for every project (project ""), one
+// project, or the repo of one service in it. The server answers 202; the
+// leader starts it on its next tick.
+func (k *KusoClient) RunDeps(project, service string) (*resty.Response, error) {
+	k.client.SetBody(map[string]string{"project": project, "service": service})
 	return k.client.Post("/api/deps/run")
 }

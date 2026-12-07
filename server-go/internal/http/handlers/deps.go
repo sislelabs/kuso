@@ -137,9 +137,14 @@ func (h *DepsHandler) Run(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var body struct {
 		Project string `json:"project"`
+		Service string `json:"service"`
 	}
 	if err := decodeJSON(w, r, &body); err != nil && !errors.Is(err, io.EOF) {
 		writeErr(w, http.StatusBadRequest, "invalid body")
+		return
+	}
+	if body.Service != "" && body.Project == "" {
+		writeErr(w, http.StatusBadRequest, "service needs a project")
 		return
 	}
 	if h.PRs == nil {
@@ -160,7 +165,20 @@ func (h *DepsHandler) Run(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := deps.RequestRun(ctx, h.Kube, h.Namespace, body.Project); err != nil {
+	if body.Service != "" {
+		svcs, err := h.Kube.ListProjectServices(ctx, "", body.Project)
+		if err != nil {
+			h.Logger.Error("deps run: list services", "project", body.Project, "err", err)
+			writeErr(w, http.StatusInternalServerError, "read services")
+			return
+		}
+		fqn := kube.ServiceFQN(body.Project, body.Service)
+		if !slices.ContainsFunc(svcs, func(s kube.KusoService) bool { return s.Name == fqn }) {
+			writeErr(w, http.StatusNotFound, "service "+body.Project+"/"+body.Service+" not found")
+			return
+		}
+	}
+	if err := deps.RequestRun(ctx, h.Kube, h.Namespace, body.Project, body.Service); err != nil {
 		h.Logger.Error("deps run: request", "project", body.Project, "err", err)
 		writeErr(w, http.StatusInternalServerError, "queue run: "+err.Error())
 		return

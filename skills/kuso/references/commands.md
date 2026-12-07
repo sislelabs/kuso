@@ -380,7 +380,7 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 
 - `kuso deps`: Dependency bump PRs opened by Renovate
 - `kuso deps list [project]`: List open dependency bump PRs and where their checks stand
-- `kuso deps run [project]`: Queue a Renovate run for one project, or for every project
+- `kuso deps run [project] [service]`: Bump dependencies now: every project, one project, or one service
 - `kuso deps settings`: Show or change the instance switch and the daily run hour
 
 ### dev
