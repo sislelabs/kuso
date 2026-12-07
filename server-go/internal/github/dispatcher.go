@@ -616,7 +616,7 @@ func (d *Dispatcher) handlePullRequest(ctx context.Context, pr *PullRequestEvent
 			continue
 		}
 		previewsOn := proj.Spec.Previews != nil && proj.Spec.Previews.Enabled
-		if !previewsOn && pr.Action != PRActionClosed {
+		if !previewsOn && pr.Action != PRActionClosed && !bumpBuildCheckEvent(pr) {
 			continue
 		}
 		// List services up front so repo matching can be PER-SERVICE
@@ -649,7 +649,8 @@ func (d *Dispatcher) handlePullRequest(ctx context.Context, pr *PullRequestEvent
 			d.teardownPreview(ctx, &proj, svcItems, pr, previewsOn)
 			continue
 		}
-		if !previewActionDeploys(proj.Spec.Previews, pr) {
+		d.runBumpBuildChecks(ctx, &proj, svcItems, pr)
+		if !previewsOn || !previewActionDeploys(proj.Spec.Previews, pr) {
 			continue
 		}
 		// Trigger gating (v0.17.0). When the project declares

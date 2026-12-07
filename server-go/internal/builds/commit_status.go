@@ -57,6 +57,13 @@ const (
 	// gate ignores statuses under it so kuso never waits on itself.
 	CommitStatusContextPrefix = "kuso/"
 
+	// BuildCheckContextSuffix ends the context of a bump PR's dry-run build
+	// for a service that gets no preview (BuildCheckContext).
+	BuildCheckContextSuffix = " build check"
+	// BuildCheckPendingDescription is a bump build check's pending status.
+	BuildCheckPendingDescription = "Building the bump"
+	buildCheckSuccessDescription = "Builds with the bump"
+
 	commitStatusDescMax = 140
 	// A build with no posted status that finished longer ago than this is
 	// history, not a transition — don't backfill it on first rollout.
@@ -87,6 +94,21 @@ type CommitStatus struct {
 // retried with backoff; they never affect the build.
 type CommitStatusReporter interface {
 	PostCommitStatus(ctx context.Context, s CommitStatus) error
+}
+
+// BuildCheckResult is a bump build check's final status, as posted.
+type BuildCheckResult struct {
+	Project string
+	Service string // short name
+	Branch  string
+	Build   string
+	Status  CommitStatus
+}
+
+// isBuildCheck reports whether b is a bump build check: a dry run pinned
+// to its service's build check context.
+func isBuildCheck(b *kube.KusoBuild) bool {
+	return b.Spec.DryRun && strings.HasSuffix(b.Annotations[annCommitStatusContext], BuildCheckContextSuffix)
 }
 
 // DeployVerdictReader reads deploy check verdicts (*db.DB).
@@ -130,6 +152,9 @@ func desiredCommitStatus(b *kube.KusoBuild) (key, state, desc string) {
 	msg := a[annMessage]
 	switch buildPhase(b) {
 	case "succeeded":
+		if isBuildCheck(b) {
+			return "success", "success", buildCheckSuccessDescription
+		}
 		if b.Spec.DryRun {
 			return "success", "success", "Build succeeded (dry run, not deployed)"
 		}
@@ -164,6 +189,9 @@ func desiredCommitStatus(b *kube.KusoBuild) (key, state, desc string) {
 	}
 	if a[annPromoteHold] != "" {
 		return "pending:held", "pending", "Built; waiting for sibling builds before deploying"
+	}
+	if isBuildCheck(b) {
+		return "pending:building", "pending", BuildCheckPendingDescription
 	}
 	return "pending:building", "pending", "Building"
 }
@@ -204,6 +232,12 @@ func statusDesc(prefix, detail string) string {
 	}
 	r := []rune(s)
 	return string(r[:commitStatusDescMax-1]) + "…"
+}
+
+// BuildCheckContext is the commit status context of service short's bump
+// build check.
+func BuildCheckContext(short string) string {
+	return CommitStatusContextPrefix + short + BuildCheckContextSuffix
 }
 
 // commitStatusContext returns the context for b plus the env it names
@@ -314,6 +348,11 @@ func (p *Poller) syncCommitStatuses(ctx context.Context, ns string, builds []kub
 			delete(p.statusRetry, id)
 			p.statusPosted[id] = key
 			p.statusMu.Unlock()
+			if p.OnBuildCheck != nil && isBuildCheck(build) && (state == "success" || state == "failure") {
+				p.OnBuildCheck(BuildCheckResult{
+					Project: build.Spec.Project, Service: short, Branch: build.Spec.Branch, Build: build.Name, Status: st,
+				})
+			}
 			patch := fmt.Sprintf(`{"metadata":{"annotations":{%q:%q,%q:%q}}}`,
 				annCommitStatus, key, annCommitStatusContext, statusCtx)
 			if _, perr := p.Svc.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace(ns).

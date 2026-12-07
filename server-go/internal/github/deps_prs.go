@@ -9,6 +9,7 @@ import (
 
 	gogithub "github.com/google/go-github/v66/github"
 
+	"kuso/server/internal/builds"
 	"kuso/server/internal/kube"
 )
 
@@ -145,9 +146,12 @@ func bumpState(ctx context.Context, gh *gogithub.Client, owner, repo, sha string
 		signals++
 		ctxName := st.GetContext()
 		if strings.HasPrefix(ctxName, kusoContextPrefix) {
-			if strings.HasSuffix(ctxName, " deploy check") {
+			switch {
+			case strings.HasSuffix(ctxName, " deploy check"):
 				deployCheck = true
-			} else {
+			case strings.HasSuffix(ctxName, builds.BuildCheckContextSuffix):
+				// The verdict on a service that gets no preview.
+			default:
 				kusoBuild = true
 			}
 		}

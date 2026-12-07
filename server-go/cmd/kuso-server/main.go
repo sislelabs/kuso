@@ -513,6 +513,7 @@ func main() {
 	// kube-less dev installs.
 	notifyDisp := notify.New(database, logger, 256)
 	goSafe(logger, "notify", func() { notifyDisp.Run(ctx) })
+	bumpChecks := &bumpBuildChecks{logger: logger.With("component", "bump-build-check"), notify: notifyDisp}
 	if jwtProblem != "" {
 		notifyDisp.Emit(notify.Event{
 			Type:        notify.EventAlertFired,
@@ -1311,6 +1312,7 @@ func main() {
 					ImageCopier: builds.NewInClusterImageCopier(builds.RegistryHost),
 					// GitHub commit statuses; inert until ghBridge.set.
 					CommitStatuses: ghBridge,
+					OnBuildCheck:   bumpChecks.react,
 				}
 				// With deploy checks off no verdict ever replaces the
 				// pending deploy check, so bump PRs would never go green.
@@ -1961,7 +1963,11 @@ func main() {
 					}
 				}
 				depsRun = depsWorker
-				goSafe(logger, "deps", func() { depsWorker.Run(workCtx) })
+				bumpChecks.setDeps(depsWorker)
+				goSafe(logger, "deps", func() {
+					depsWorker.Run(workCtx)
+					bumpChecks.clearDeps(depsWorker)
+				})
 			}
 			// Deploy checks: a verdict for every new version once its
 			// window ends, the guard, and the PR report.

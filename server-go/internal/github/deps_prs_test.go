@@ -103,6 +103,10 @@ func TestListBumpPRs_StateFromStatuses(t *testing.T) {
 		{"run in progress", `[{"name":"test","status":"queued"}]`, `[]`, "waiting", ""},
 		{"status pending", `[]`, `[{"context":"ci/jenkins","state":"pending"}]`, "waiting", ""},
 		{"kuso build without deploy check", `[]`, `[{"context":"kuso/web (preview-pr-1)","state":"success"}]`, "waiting", ""},
+		{"build check green", `[]`, `[{"context":"kuso/web build check","state":"success","description":"Builds with the bump"}]`, "green", ""},
+		{"build check green, preview not judged", `[]`,
+			`[{"context":"kuso/web build check","state":"success"},{"context":"kuso/api (preview-pr-1)","state":"success"}]`, "waiting", ""},
+		{"build check failed", `[]`, `[{"context":"kuso/web build check","state":"failure","description":"Build failed: tsc"}]`, "red", "Build failed: tsc"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
