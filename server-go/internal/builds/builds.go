@@ -4487,7 +4487,9 @@ func (p *Poller) getJobCached(ctx context.Context, ns, name string) (*batchv1.Jo
 // build ends (release hook outcome), which the recency check covers.
 func doneBuildNeedsPoll(u *unstructured.Unstructured, now time.Time) bool {
 	a := u.GetAnnotations()
-	if a[annRetryRelease] != "" {
+	// A pending deploy check stays in the poll set so its ready timeout
+	// still fires after a poller outage longer than the backfill window.
+	if a[annRetryRelease] != "" || a[annDeployCheckPending] == "posted" {
 		return true
 	}
 	finished := u.GetCreationTimestamp().Time
