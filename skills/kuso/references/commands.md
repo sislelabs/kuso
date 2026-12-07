@@ -376,6 +376,13 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 - `kuso deploy`: Deploy a prebuilt image to one environment
 - `kuso deploy image <project> <service>`: Deploy one tag of a runtime=image service to one environment
 
+### deps
+
+- `kuso deps`: Dependency bump PRs opened by Renovate
+- `kuso deps list [project]`: List open dependency bump PRs and where their checks stand
+- `kuso deps run [project]`: Queue a Renovate run for one project, or for every project
+- `kuso deps settings`: Show or change the instance switch and the daily run hour
+
 ### dev
 
 - `kuso dev <project> <service> -- <command> [args...]`: Run a local command with a service's environment and tunnels to its addons

@@ -29,6 +29,7 @@ import (
 	"kuso/server/internal/config"
 	"kuso/server/internal/crons"
 	"kuso/server/internal/db"
+	"kuso/server/internal/deps"
 	"kuso/server/internal/drains"
 	"kuso/server/internal/envisolation"
 	"kuso/server/internal/github"
@@ -750,6 +751,16 @@ func mountAuthenticatedRoutes(
 				}
 			}
 			usageH.Mount(r)
+		}
+		if d.Kube != nil && d.Config != nil {
+			depsH := &httphandlers.DepsHandler{
+				Kube: d.Kube, Namespace: d.Namespace, DB: d.DB, Logger: d.Logger,
+				Settings: func() deps.Settings { return deps.SettingsFrom(d.Config.Settings()) },
+			}
+			if d.Github != nil && d.Github.Client != nil {
+				depsH.PRs = d.Github.Client
+			}
+			depsH.Mount(r)
 		}
 		if d.Kube != nil {
 			// Control-plane reconcile-health report + one-click,

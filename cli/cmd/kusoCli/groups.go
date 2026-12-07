@@ -82,6 +82,7 @@ func registerCommandGroups(root *cobra.Command) {
 		"cost":          groupInspect,
 		"capacity":      groupInspect,
 		"vulns":         groupInspect,
+		"deps":          groupInspect,
 
 		// Databases, caches, queues, and their backups.
 		"db":             groupData,
