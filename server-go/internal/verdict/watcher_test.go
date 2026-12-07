@@ -288,6 +288,7 @@ func TestWatcherPreviewReportsWithoutNotifying(t *testing.T) {
 	base := e
 	base.Build, base.Image, base.ServingSince = "b1", "reg/web:1", r.now.Add(-time.Hour)
 	r.tick(base)
+	*r.reports = nil // the earlier rollout is judged too; only b2 matters here
 	r.now = r.now.Add(time.Hour)
 	e.ServingSince = r.now
 	r.tick(e)
@@ -311,6 +312,7 @@ func bumpPreview(build, image string, servingSince time.Time) Env {
 func TestWatcherStart_ReportsWatching(t *testing.T) {
 	r := newRig(t)
 	r.tick(bumpPreview("b1", "reg/web:1", r.now.Add(-time.Hour)))
+	*r.reports = nil
 	r.now = r.now.Add(time.Hour)
 	r.tick(bumpPreview("b2", "reg/web:2", r.now))
 	if len(*r.reports) != 1 || (*r.reports)[0].State != StateWatching || (*r.reports)[0].Build != "b2" {
@@ -349,11 +351,28 @@ func TestWatcherBumpPreviewFailedCheckReportsOnlyTheVerdict(t *testing.T) {
 		return &http.Response{StatusCode: 500, Body: http.NoBody}, nil
 	}}
 	r.tick(bumpPreview("b1", "reg/web:1", r.now.Add(-time.Hour)))
+	*r.reports = nil
 	r.now = r.now.Add(time.Hour)
 	e := bumpPreview("b2", "reg/web:2", r.now)
 	e.Verify = &kube.KusoServiceVerify{Checks: []kube.KusoVerifyCheck{{Path: "/checkout"}}}
 	r.tick(e)
 	if len(*r.reports) != 1 || (*r.reports)[0].State != StateRegressed {
 		t.Fatalf("an at-once failure reported %+v, want only the regressed verdict", *r.reports)
+	}
+}
+
+func TestWatcherStart_JudgesStaleBumpPreview(t *testing.T) {
+	r := newRig(t)
+	e := bumpPreview("b1", "reg/web:1", r.now.Add(-time.Hour))
+	r.tick(e)
+	if got := r.row(0); got.State != StateWatching {
+		t.Fatalf("stale bump preview recorded as %s, want watching", got.State)
+	}
+	r.tick(e)
+	if got := r.row(0); got.State == StateWatching || got.State == StateBaseline {
+		t.Fatalf("stale bump preview left at %s, want a decided verdict", got.State)
+	}
+	if n := len(*r.reports); n == 0 || (*r.reports)[n-1].State == StateWatching {
+		t.Errorf("reports %+v, want a decided report last", *r.reports)
 	}
 }

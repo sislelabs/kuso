@@ -113,3 +113,31 @@ func TestDesiredDeployCheck_SkipsNonBump(t *testing.T) {
 		t.Fatalf("posted for a non-bump branch: %+v", got)
 	}
 }
+
+func TestDesiredDeployCheck_DecidedStamp(t *testing.T) {
+	for state, want := range map[string]string{
+		"healthy": "decided", "inconclusive": "decided", "regressed": "decided",
+		"watching": "posted", "baseline": "posted",
+	} {
+		t.Run(state, func(t *testing.T) {
+			svc := fakeService(t,
+				seedProject("shop", "main", "https://github.com/acme/shop", 42),
+				seedProductionEnv("shop", "web"),
+				seedPRPreviewEnv("shop", "web", "renovate/next-15.x"),
+				seedBuild(githubBuild("b1", "renovate/next-15.x", "succeeded", nil)),
+			)
+			rep := &fakeStatusReporter{}
+			verdicts := &fakeDeployVerdicts{rows: map[string][]db.DeployVerdict{"b1": {{Build: "b1", State: state}}}}
+			p := &Poller{Svc: svc, CommitStatuses: rep, DeployVerdicts: verdicts}
+			syncOnce(t, p)
+			b, _ := svc.Kube.GetKusoBuild(context.Background(), "kuso", "b1")
+			if got := b.Annotations[annDeployCheckPending]; got != want {
+				t.Errorf("annotation = %q, want %q", got, want)
+			}
+			posts := deployCheckPosts(rep.snapshot())
+			if wantPost := want == "posted"; (len(posts) == 1 && posts[0].State == "pending") != wantPost {
+				t.Errorf("deploy check posts = %+v, want pending posted: %v", posts, wantPost)
+			}
+		})
+	}
+}
