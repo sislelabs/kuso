@@ -2,6 +2,12 @@
 
 Older release entries split out of the main CHANGELOG.md once it grew past 50 releases. Promoted out of the main file release-by-release.
 
+## [0.27.7] — 2026-09-30
+
+### Other
+- Keep live build logs and say when a build log has expired ([8c60ba3](https://github.com/sislelabs/kuso/commit/8c60ba319b6895cc91520cc2cec2bebc122e3661))
+- Let kuso-server read cert-manager Certificates ([ddb9308](https://github.com/sislelabs/kuso/commit/ddb9308a70af6961022ba06b0853a94a7b1cffc0))
+
 ## [0.27.6] — 2026-09-30
 
 ### Other
