@@ -545,3 +545,45 @@ func TestWorkerTick_ChunksAnInstallationsRepos(t *testing.T) {
 		t.Fatalf("chain ended but jobs = %d, want 3", n)
 	}
 }
+
+// A green check while its installation's run is going used to be dropped,
+// leaving the merge for the next day's run.
+func TestTriggerRepo_QueuedWhileInstallationRuns(t *testing.T) {
+	tw, cs := newTestWorker(t, true)
+	ctx := context.Background()
+	tw.tick(ctx)
+	before := len(listJobs(t, cs))
+
+	tw.TriggerRepo(ctx, "o", "ra")
+	if n := len(listJobs(t, cs)); n != before {
+		t.Fatalf("launched beside a running job: jobs = %d, want %d", n, before)
+	}
+	tw.now = tw.now.Add(time.Minute)
+	tw.tick(ctx)
+	if n := len(listJobs(t, cs)); n != before {
+		t.Fatalf("launched while the run is still going: jobs = %d", n)
+	}
+
+	completeAll(t, cs)
+	tw.now = tw.now.Add(time.Minute)
+	tw.tick(ctx)
+	jobs := listJobs(t, cs)
+	if len(jobs) != before+1 {
+		t.Fatalf("queued trigger not run: jobs = %d, want %d", len(jobs), before+1)
+	}
+	var repoRun *batchv1.Job
+	for i := range jobs {
+		if jobs[i].Labels[labelRunKind] == runRepo {
+			repoRun = &jobs[i]
+		}
+	}
+	if repoRun == nil {
+		t.Fatal("no repo run")
+	}
+	completeAll(t, cs)
+	tw.now = tw.now.Add(time.Minute)
+	tw.tick(ctx)
+	if n := len(listJobs(t, cs)); n != before+1 {
+		t.Fatalf("queued trigger ran twice: jobs = %d", n)
+	}
+}
