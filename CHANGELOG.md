@@ -19,6 +19,14 @@ messages on every release. The format is loosely based on
 > --cascade=orphan` (pods + PVCs survive) before the operator recreates the
 > clean StatefulSet. See `memory/addon-vct-annotation-breaks-helm-upgrades.md`.
 
+## [0.56.6] — 2026-12-07
+
+### Other
+- Match the operator manifest to platformharden's floors ([2c425f7](https://github.com/sislelabs/kuso/commit/2c425f7dc474442d5ec7d33ac02c3bef83c4cb22))
+- Say what each missing App permission breaks in kuso doctor ([8f4d36a](https://github.com/sislelabs/kuso/commit/8f4d36a6fb0391d969570953fb9fcf7f9da5b486))
+- Persist the deps repo queue across leader changes ([c78f380](https://github.com/sislelabs/kuso/commit/c78f380382cff82a9eecb86fdef12d3ae112501f))
+- Stop re-running Renovate on green major bump build checks ([413f43a](https://github.com/sislelabs/kuso/commit/413f43a1ea1680bf4999bfdbd9d054951321c73d))
+
 ## [0.56.5] — 2026-12-07
 
 ### Other
@@ -2504,11 +2512,6 @@ messages on every release. The format is loosely based on
 
 ### 🐛 Bug Fixes
 - Fix deploy lifecycle defects found by the e2e run ([81e340a](https://github.com/sislelabs/kuso/commit/81e340a07fff9306764af4f996b5ade5a3ba759d))
-
-## [0.28.0] — 2026-10-03
-
-### ✨ Features
-- Add uptime checks with Discord down and recovered alerts ([c6fc977](https://github.com/sislelabs/kuso/commit/c6fc9770dd00653c5d6fb1b807b9158eabd0603e))
 
 
 ---

@@ -2,6 +2,11 @@
 
 Older release entries split out of the main CHANGELOG.md once it grew past 50 releases. Promoted out of the main file release-by-release.
 
+## [0.28.0] — 2026-10-03
+
+### ✨ Features
+- Add uptime checks with Discord down and recovered alerts ([c6fc977](https://github.com/sislelabs/kuso/commit/c6fc9770dd00653c5d6fb1b807b9158eabd0603e))
+
 ## [0.27.8] — 2026-10-01
 
 ### Other

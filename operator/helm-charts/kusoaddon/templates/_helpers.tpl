@@ -799,7 +799,7 @@ data:
        (it must stay alone on its line). The :latest value only exists in
        an unreleased tree. .Values.backup.image still overrides. */ -}}
 {{- define "kusoaddon.backupImageDefault" -}}
-ghcr.io/sislelabs/kuso-backup:v0.56.5@sha256:3d95990158207baed6108ce7d3c047dfc91b013da0525e79b7cc0ef4b3c49eaf
+ghcr.io/sislelabs/kuso-backup:v0.56.6@sha256:c4021630faf5e05ec3fb1ce1db4bf1b247cc68a5c5eea6c0e605a70951ddae1f
 {{- end }}
 
 {{- define "kusoaddon.backupImage" -}}
